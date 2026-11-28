@@ -180,4 +180,11 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
     this.summaryCache.clearForScopePrefix(`${user.id}:`);
     return { rating, bookRatingChanged: bookId !== null };
   }
+
+  async remove(user: RequestUser, attemptId: number): Promise<void> {
+    if (attemptId < 1 || attemptId > 0x7fffffff) throw new NotFoundException('Read not found');
+    const libraryIds = await this.libraryScope.visibleIdsOrAll(user);
+    if (!(await this.repo.softDeleteRemovedBookRead(user.id, attemptId, libraryIds))) throw new NotFoundException('Read not found');
+    this.readingAttemptEvents.notifyChanged(user.id);
+  }
 }

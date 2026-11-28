@@ -15765,6 +15765,14 @@
       "notRated": "Not rated",
       "failed": "The rating could not be saved."
     },
+    "remove": {
+      "action": "Remove from history",
+      "description": "The entry for “{title}” ({date}) will be removed from your reading history and statistics.",
+      "confirm": "Remove read",
+      "success": "Read removed from history.",
+      "unavailable": "This reading history entry is no longer available to remove.",
+      "failed": "The read could not be removed. Try again."
+    },
     "panel": {
       "label": "Read of {title}",
       "close": "Close",

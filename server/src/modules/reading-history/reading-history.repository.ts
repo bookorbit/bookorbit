@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type SQL, and, sql } from 'drizzle-orm';
+import { type SQL, and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type {
   ContentFilterRules,
@@ -547,6 +547,25 @@ export class ReadingHistoryRepository {
     await this.db.execute(
       sql`update ${readingAttempts} set rating = ${rating} where ${readingAttempts.id} = ${attemptId} and ${readingAttempts.userId} = ${userId}`,
     );
+  }
+
+  async softDeleteRemovedBookRead(userId: number, attemptId: number, libraryIds: number[] | null): Promise<boolean> {
+    const now = new Date();
+    const rows = await this.db
+      .update(readingAttempts)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(readingAttempts.id, attemptId),
+          eq(readingAttempts.userId, userId),
+          isNull(readingAttempts.bookId),
+          isNotNull(readingAttempts.outcome),
+          isNull(readingAttempts.deletedAt),
+          libraryIds === null ? undefined : inArray(readingAttempts.bookLibraryIdSnapshot, libraryIds),
+        ),
+      )
+      .returning({ id: readingAttempts.id });
+    return rows.length > 0;
   }
 
   /** The first few highlights and journal entries made during a read, and how many in all. */

@@ -7,6 +7,7 @@ import { formatList, formatPercent } from '@/i18n/formatters'
 import BookFormatChip from '@/features/book/components/BookFormatChip.vue'
 import HistoryCover from './HistoryCover.vue'
 import HistoryReadNotes from './HistoryReadNotes.vue'
+import HistoryRemoveReadButton from './HistoryRemoveReadButton.vue'
 import HistoryStars from './HistoryStars.vue'
 import { formatDay, formatDayLong, formatReadingTime, formatWeekday, readSpanLabel } from '../lib/history-format'
 import { isReread, sourceBadges } from '../lib/read-facts'
@@ -20,7 +21,12 @@ const props = defineProps<{
   ratingBusy: boolean
 }>()
 
-const emit = defineEmits<{ toggle: [attemptId: number]; loadMarks: [attemptId: number]; rate: [attemptId: number, rating: number | null] }>()
+const emit = defineEmits<{
+  toggle: [attemptId: number]
+  loadMarks: [attemptId: number]
+  rate: [attemptId: number, rating: number | null]
+  remove: [attemptId: number, trigger: HTMLButtonElement]
+}>()
 
 const { t } = useI18n()
 
@@ -82,6 +88,10 @@ function handleLoadMarks(attemptId: number) {
 function handleRate(rating: number | null) {
   emit('rate', props.item.id, rating)
 }
+
+function handleRemove(attemptId: number, trigger: HTMLButtonElement) {
+  emit('remove', attemptId, trigger)
+}
 </script>
 
 <template>
@@ -139,6 +149,7 @@ function handleRate(rating: number | null) {
         >
           <BookX class="size-[11px]" aria-hidden="true" />{{ t('readingHistory.row.removed') }}
         </span>
+        <HistoryRemoveReadButton v-if="item.bookId === null" :attempt-id="item.id" @remove="handleRemove" />
         <button
           type="button"
           class="inline-flex h-[22px] items-center gap-1.5 rounded-md px-1.5 text-[11px] font-semibold whitespace-nowrap text-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
