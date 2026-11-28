@@ -63,7 +63,7 @@ function makeFullUser(overrides?: Partial<Record<string, unknown>>) {
 function makeService(dbOverrides?: Record<string, unknown>) {
   const db = makeDb(dbOverrides);
   const userService = {
-    findByUsername: vi.fn(),
+    findByUsernameIgnoreCase: vi.fn(),
     findByEmail: vi.fn(),
     findByIdWithPermissions: vi.fn(),
     create: vi.fn(),
@@ -436,27 +436,27 @@ describe('AuthService', () => {
       });
 
       await expect(service.login({ username: 'jdoe', password: 'wrong' }, makeReply())).rejects.toThrow(ForbiddenException);
-      expect(userService.findByUsername).not.toHaveBeenCalled();
+      expect(userService.findByUsernameIgnoreCase).not.toHaveBeenCalled();
       expect(db.update).not.toHaveBeenCalled();
     });
 
     it('throws UnauthorizedException when user not found', async () => {
       const { service, userService } = makeService();
-      userService.findByUsername.mockResolvedValue(null);
+      userService.findByUsernameIgnoreCase.mockResolvedValue(null);
 
       await expect(service.login({ username: 'ghost', password: 'pass' }, makeReply())).rejects.toThrow(UnauthorizedException);
     });
 
     it('throws UnauthorizedException when account is disabled', async () => {
       const { service, userService } = makeService();
-      userService.findByUsername.mockResolvedValue({ id: 1, active: false, passwordHash: 'hash', tokenVersion: 1 });
+      userService.findByUsernameIgnoreCase.mockResolvedValue({ id: 1, active: false, passwordHash: 'hash', tokenVersion: 1 });
 
       await expect(service.login({ username: 'jdoe', password: 'pass' }, makeReply())).rejects.toThrow(UnauthorizedException);
     });
 
     it('throws UnauthorizedException when password is wrong', async () => {
       const { service, userService } = makeService();
-      userService.findByUsername.mockResolvedValue({
+      userService.findByUsernameIgnoreCase.mockResolvedValue({
         id: 1,
         username: 'jdoe',
         active: true,
@@ -472,7 +472,7 @@ describe('AuthService', () => {
     it('rejects login attempts while account is locked', async () => {
       const { service, db, userService } = makeService();
       const lockedUntil = new Date(Date.now() + 60_000);
-      userService.findByUsername.mockResolvedValue({
+      userService.findByUsernameIgnoreCase.mockResolvedValue({
         id: 1,
         username: 'jdoe',
         active: true,
@@ -488,7 +488,7 @@ describe('AuthService', () => {
 
     it('reports the lockout with a retry time when the password is correct', async () => {
       const { service, userService } = makeService();
-      userService.findByUsername.mockResolvedValue({
+      userService.findByUsernameIgnoreCase.mockResolvedValue({
         id: 1,
         username: 'jdoe',
         active: true,
@@ -509,7 +509,7 @@ describe('AuthService', () => {
 
     it('hides the lockout behind the generic failure when the password is wrong', async () => {
       const { service, db, userService } = makeService();
-      userService.findByUsername.mockResolvedValue({
+      userService.findByUsernameIgnoreCase.mockResolvedValue({
         id: 1,
         username: 'jdoe',
         active: true,
@@ -528,7 +528,7 @@ describe('AuthService', () => {
 
     it('increments failed login attempts for wrong password and non-locked account', async () => {
       const { service, db, userService } = makeService();
-      userService.findByUsername.mockResolvedValue({
+      userService.findByUsernameIgnoreCase.mockResolvedValue({
         id: 1,
         username: 'jdoe',
         active: true,
@@ -544,7 +544,7 @@ describe('AuthService', () => {
 
     it('locks account for 15 minutes after five consecutive failed attempts', async () => {
       const { service, db, userService } = makeService();
-      userService.findByUsername.mockResolvedValue({
+      userService.findByUsernameIgnoreCase.mockResolvedValue({
         id: 1,
         username: 'jdoe',
         active: true,
@@ -568,7 +568,7 @@ describe('AuthService', () => {
     it('clears failed login state after successful authentication', async () => {
       const { service, db, userService } = makeService();
       const reply = makeReply();
-      userService.findByUsername.mockResolvedValue({
+      userService.findByUsernameIgnoreCase.mockResolvedValue({
         id: 1,
         username: 'jdoe',
         active: true,
@@ -588,7 +588,7 @@ describe('AuthService', () => {
     it('sets auth cookies with automatic Secure mode', async () => {
       const { service, userService } = makeService();
       const reply = makeReply();
-      userService.findByUsername.mockResolvedValue({
+      userService.findByUsernameIgnoreCase.mockResolvedValue({
         id: 1,
         active: true,
         passwordHash: 'mock-hash:pass',

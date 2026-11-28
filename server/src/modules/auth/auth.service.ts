@@ -244,7 +244,7 @@ export class AuthService {
 
   async login(dto: LoginDto, reply: FastifyReply, ip?: string) {
     this.authenticationPolicy.assertPasswordLoginEnabled();
-    const user = await this.userService.findByUsername(dto.username);
+    const user = await this.userService.findByUsernameIgnoreCase(dto.username);
     const now = new Date();
 
     const isLockedOut = Boolean(user?.lockedUntil && user.lockedUntil > now);

@@ -70,7 +70,7 @@ function makeService() {
   };
   const userService = {
     findById: vi.fn(),
-    findByUsername: vi.fn(),
+    findByUsernameExact: vi.fn(),
     linkOidcIdentity: vi.fn(),
     findPasswordHashById: vi.fn(),
     createOidcUser: vi.fn(),
