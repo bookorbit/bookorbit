@@ -623,6 +623,9 @@ describe('pauseWatcher() / resumeWatcher()', () => {
     // A paused watcher still owns handles, so a real stop must release them.
     expect(close).toHaveBeenCalledTimes(1);
     expect((service as any).pausedWatchers.has(1)).toBe(false);
+    // The run that paused it resumes later and must not bring back a watcher that was switched off.
+    expect(service.resumeWatcher(1)).toBe(false);
+    expect((service as any).subscriptions.has(1)).toBe(false);
   });
 
   it('closes a paused watcher on shutdown', async () => {

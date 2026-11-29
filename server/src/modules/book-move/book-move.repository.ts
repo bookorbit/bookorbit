@@ -494,24 +494,6 @@ export class BookMoveRepository {
       libraryIds: [...new Set([row.targetLibraryId, ...(row.sourceLibraryIds ?? [])])],
     }));
   }
-
-  async findLibraryFolders(libraryIds: number[]) {
-    if (libraryIds.length === 0) return [];
-    return this.db
-      .select({ libraryId: libraryFolders.libraryId, path: libraryFolders.path, readOnly: libraries.readOnly })
-      .from(libraryFolders)
-      .innerJoin(libraries, eq(libraries.id, libraryFolders.libraryId))
-      .where(and(inArray(libraryFolders.libraryId, libraryIds), eq(libraries.watch, true)));
-  }
-
-  async findWatchedLibraryIds(libraryIds: number[]): Promise<number[]> {
-    if (libraryIds.length === 0) return [];
-    const rows = await this.db
-      .select({ id: libraries.id })
-      .from(libraries)
-      .where(and(inArray(libraries.id, libraryIds), eq(libraries.watch, true)));
-    return rows.map((row) => row.id);
-  }
 }
 
 /**

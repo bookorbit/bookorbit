@@ -73,7 +73,7 @@ let executor: { execute: Mock<(input: unknown) => Promise<ExecuteResult>> };
 let bookService: { resolveSelectionToIds: ReturnType<typeof vi.fn> };
 let appSettings: Record<string, ReturnType<typeof vi.fn>>;
 let scannerService: { isScanRunning: ReturnType<typeof vi.fn>; startScanAsync: ReturnType<typeof vi.fn> };
-let fileWatcherService: { stopWatcher: ReturnType<typeof vi.fn>; startWatcher: ReturnType<typeof vi.fn> };
+let fileWatcherService: { pauseWatcher: Mock<(libraryId: number) => boolean>; resumeWatcher: Mock<(libraryId: number) => boolean> };
 let scanGateway: { emitBookTransferred: ReturnType<typeof vi.fn> };
 let notificationService: { notify: ReturnType<typeof vi.fn> };
 let service: BookMoveService;
@@ -225,11 +225,6 @@ beforeEach(() => {
     createJob: vi.fn().mockResolvedValue(101),
     finishJob: vi.fn().mockResolvedValue(undefined),
     markInterruptedJobs: vi.fn().mockResolvedValue([]),
-    findLibraryFolders: vi.fn().mockResolvedValue([
-      { libraryId: 1, path: '/libA', readOnly: false },
-      { libraryId: 2, path: '/libB', readOnly: false },
-    ]),
-    findWatchedLibraryIds: vi.fn().mockResolvedValue([1, 2]),
     applyBookMove: vi.fn(),
   };
   executor = { execute: vi.fn<(input: unknown) => Promise<ExecuteResult>>().mockResolvedValue({ status: 'success', crossDevice: false }) };
@@ -241,7 +236,10 @@ beforeEach(() => {
   };
   scannerService = { isScanRunning: vi.fn().mockReturnValue(false), startScanAsync: vi.fn() };
   libraryGate = new LibraryOperationGate();
-  fileWatcherService = { stopWatcher: vi.fn().mockResolvedValue(undefined), startWatcher: vi.fn().mockResolvedValue(undefined) };
+  fileWatcherService = {
+    pauseWatcher: vi.fn<(libraryId: number) => boolean>().mockReturnValue(true),
+    resumeWatcher: vi.fn<(libraryId: number) => boolean>().mockReturnValue(true),
+  };
   scanGateway = { emitBookTransferred: vi.fn() };
   notificationService = { notify: vi.fn().mockResolvedValue(undefined) };
   service = buildService();
@@ -404,7 +402,7 @@ describe('creating a run', () => {
     const releaseScan = libraryGate.tryAcquire(1, 'scan');
 
     await expect(service.planRun(makeDto(), USER)).rejects.toThrow(/scan is running/);
-    expect(fileWatcherService.stopWatcher).not.toHaveBeenCalled();
+    expect(fileWatcherService.pauseWatcher).not.toHaveBeenCalled();
     expect(libraryGate.current(2)).toBeNull();
 
     releaseScan?.();
@@ -516,28 +514,8 @@ describe('starting a run', () => {
     await expect(service.prepareRun(makeRun(plan), USER)).rejects.toThrow('db down');
     expect(libraryGate.current(1)).toBeNull();
     expect(libraryGate.current(2)).toBeNull();
-  });
-
-  it('frees the libraries and closes the job when the watchers cannot be stopped', async () => {
-    const plan = await service.planRun(makeDto(), USER);
-    moveRepo.findWatchedLibraryIds.mockRejectedValueOnce(new Error('db down'));
-
-    await expect(service.prepareRun(makeRun(plan), USER)).rejects.toThrow('db down');
-    expect(libraryGate.current(1)).toBeNull();
-    expect(libraryGate.current(2)).toBeNull();
-    expect(moveRepo.finishJob).toHaveBeenCalledWith(101, 'failed', { succeeded: 0, merged: 0, failed: 0, skipped: 0 }, 'db down');
-    expect(executor.execute).not.toHaveBeenCalled();
-  });
-
-  it('restarts a watcher it stopped before another one failed to stop', async () => {
-    const plan = await service.planRun(makeDto(), USER);
-    fileWatcherService.stopWatcher.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('close failed'));
-
-    await expect(service.prepareRun(makeRun(plan), USER)).rejects.toThrow('close failed');
-    expect(libraryGate.current(1)).toBeNull();
-    expect(libraryGate.current(2)).toBeNull();
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(1, ['/libA'], false);
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(2, ['/libB'], false);
+    // Nothing would resume a watcher paused by a run that never started.
+    expect(fileWatcherService.pauseWatcher).not.toHaveBeenCalled();
   });
 
   it('fails the run when the account lost editor access to the target', async () => {
@@ -559,31 +537,38 @@ describe('starting a run', () => {
 });
 
 describe('a run', () => {
-  it('stops and restarts watchers for every involved library', async () => {
-    await runMove();
+  it.each<BulkRunEnd>(['completed', 'failed', 'cancelled'])('pauses every involved watcher and resumes it once the run ends %s', async (end) => {
+    let pausedDuringMove: number[] = [];
+    let resumedDuringMove = -1;
+    executor.execute.mockImplementation(() => {
+      pausedDuringMove = fileWatcherService.pauseWatcher.mock.calls.map(([libraryId]) => libraryId).sort();
+      resumedDuringMove = fileWatcherService.resumeWatcher.mock.calls.length;
+      return Promise.resolve({ status: 'success', crossDevice: false });
+    });
 
-    expect(fileWatcherService.stopWatcher.mock.calls.map((call) => call[0]).sort()).toEqual([1, 2]);
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(1, ['/libA'], false);
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(2, ['/libB'], false);
+    await runMove(makeDto(), USER, { end });
+
+    expect(pausedDuringMove).toEqual([1, 2]);
+    expect(resumedDuringMove).toBe(0);
+    expect(fileWatcherService.resumeWatcher.mock.calls.map(([libraryId]) => libraryId).sort()).toEqual([1, 2]);
   });
 
-  it('restarts watchers and frees the libraries even when closing the job throws', async () => {
+  it('resumes the watchers and frees the libraries even when closing the job throws', async () => {
     moveRepo.finishJob.mockRejectedValueOnce(new Error('db gone'));
 
     await expect(runMove()).rejects.toThrow('db gone');
 
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(1, ['/libA'], false);
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(2, ['/libB'], false);
+    expect(fileWatcherService.resumeWatcher.mock.calls.map(([libraryId]) => libraryId).sort()).toEqual([1, 2]);
     expect(service.isBusy(1)).toBe(false);
   });
 
-  it('only stops watchers for libraries that are actually watched', async () => {
-    moveRepo.findWatchedLibraryIds.mockResolvedValue([2]);
+  it('resumes only the watchers it paused', async () => {
+    fileWatcherService.pauseWatcher.mockImplementation((libraryId) => libraryId === 2);
 
     await runMove();
 
-    expect(fileWatcherService.stopWatcher).toHaveBeenCalledTimes(1);
-    expect(fileWatcherService.stopWatcher).toHaveBeenCalledWith(2);
+    expect(fileWatcherService.resumeWatcher).toHaveBeenCalledTimes(1);
+    expect(fileWatcherService.resumeWatcher).toHaveBeenCalledWith(2);
   });
 
   it('emits one transfer event per source library', async () => {
@@ -738,7 +723,7 @@ describe('a run', () => {
     await service.finishRun(makeRun(plan, { status: 'cancelled' }), null, 'cancelled');
 
     expect(moveRepo.finishJob).not.toHaveBeenCalled();
-    expect(fileWatcherService.startWatcher).not.toHaveBeenCalled();
+    expect(fileWatcherService.resumeWatcher).not.toHaveBeenCalled();
     expect(notificationService.notify).not.toHaveBeenCalled();
   });
 });

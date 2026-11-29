@@ -86,7 +86,8 @@ export interface BookMoveRunState {
   /** Books the replanned run will not move, and why. */
   skips: Map<number, MoveSkip>;
   releaseGate: LibraryOperationRelease;
-  stoppedWatchers: number[];
+  /** Libraries whose live watcher the run paused, and so must resume. */
+  pausedWatchers: number[];
   movedByLibrary: Map<number, number[]>;
   /** This start's tallies for the `book_move_jobs` row; the run row keeps the totals. */
   counts: { succeeded: number; merged: number; failed: number; skipped: number };
@@ -229,8 +230,9 @@ export class BookMoveService implements OnApplicationBootstrap {
 
   /**
    * Starts or continues a move run: takes the gate on its libraries, plans the books still to do
-   * again (some may have moved, gone or changed since the run was queued), stops the watchers and
-   * opens the `book_move_jobs` row the boot check repairs from. Answers `busy` while a library is held.
+   * again (some may have moved, gone or changed since the run was queued), opens the
+   * `book_move_jobs` row the boot check repairs from and pauses the watchers. Answers `busy` while a
+   * library is held.
    */
   async prepareRun(run: BulkRunRow, actor: RequestUser): Promise<{ state: BookMoveRunState } | 'busy'> {
     const options = run.options as Partial<BookMoveRunOptions>;
@@ -247,7 +249,6 @@ export class BookMoveService implements OnApplicationBootstrap {
     const releaseGate: LibraryOperationRelease = () => {
       for (const release of releases) release();
     };
-    const stoppedWatchers: number[] = [];
     let jobId: number | null = null;
     try {
       const target = await this.moveRepo.findTargetLibrary(options.targetLibraryId, options.targetFolderId);
@@ -305,7 +306,8 @@ export class BookMoveService implements OnApplicationBootstrap {
           `sourceLibraryIds=${sourceLibraryIds.join(',')} bookCount=${remaining.length} resumeAt=${run.processed} - book move started`,
       );
 
-      await this.stopWatchers(held, stoppedWatchers);
+      // Last, so a failure above never leaves a watcher paused with no run to resume it.
+      const pausedWatchers = held.filter((libraryId) => this.fileWatcherService.pauseWatcher(libraryId));
 
       return {
         state: {
@@ -316,7 +318,7 @@ export class BookMoveService implements OnApplicationBootstrap {
           work,
           skips,
           releaseGate,
-          stoppedWatchers,
+          pausedWatchers,
           movedByLibrary: new Map(),
           counts: { succeeded: 0, merged: 0, failed: 0, skipped: 0 },
           editable: { actor, ids: editable },
@@ -329,11 +331,7 @@ export class BookMoveService implements OnApplicationBootstrap {
           .finishJob(jobId, 'failed', { succeeded: 0, merged: 0, failed: 0, skipped: 0 }, getErrorMessage(error))
           .catch(() => undefined);
       }
-      try {
-        await this.restartWatchers(stoppedWatchers);
-      } finally {
-        releaseGate();
-      }
+      releaseGate();
       throw error;
     }
   }
@@ -391,7 +389,7 @@ export class BookMoveService implements OnApplicationBootstrap {
 
   /**
    * Ends a started run however it ended: tells the libraries which books left them, closes the
-   * `book_move_jobs` row, notifies the requester, frees the libraries and restarts the watchers.
+   * `book_move_jobs` row, notifies the requester, resumes the watchers and frees the libraries.
    * A run cancelled or stopped before it started holds nothing, so there is nothing to do.
    */
   async finishRun(run: BulkRunRow, state: BookMoveRunState | null, end: BulkRunEnd): Promise<void> {
@@ -417,11 +415,8 @@ export class BookMoveService implements OnApplicationBootstrap {
       // The run's totals, so a move continued after a restart reports everything it moved.
       if (run.requestedBy !== null) await this.notifyCompletion(run.requestedBy, state.target, run.succeeded, run.failed);
     } finally {
-      try {
-        await this.restartWatchers(state.stoppedWatchers);
-      } finally {
-        state.releaseGate();
-      }
+      for (const libraryId of state.pausedWatchers) this.fileWatcherService.resumeWatcher(libraryId);
+      state.releaseGate();
     }
   }
 
@@ -443,35 +438,6 @@ export class BookMoveService implements OnApplicationBootstrap {
       if (holder) throw new ConflictException(`Another operation is running for library ${libraryId}. Wait for it to finish before moving books.`);
     }
     throw new ConflictException('A library operation is already running.');
-  }
-
-  /** Records each library before stopping it, so one whose stop fails part-way is restarted too. */
-  private async stopWatchers(libraryIds: number[], stopped: number[]): Promise<void> {
-    const watched = await this.moveRepo.findWatchedLibraryIds(libraryIds);
-    for (const libraryId of watched) {
-      stopped.push(libraryId);
-      await this.fileWatcherService.stopWatcher(libraryId);
-    }
-  }
-
-  private async restartWatchers(libraryIds: number[]): Promise<void> {
-    if (libraryIds.length === 0) return;
-
-    const folders = await this.moveRepo.findLibraryFolders(libraryIds);
-    const pathsByLibrary = new Map<number, { paths: string[]; readOnly: boolean }>();
-    for (const folder of folders) {
-      const list = pathsByLibrary.get(folder.libraryId);
-      if (list) list.paths.push(folder.path);
-      else pathsByLibrary.set(folder.libraryId, { paths: [folder.path], readOnly: folder.readOnly });
-    }
-
-    for (const [libraryId, { paths, readOnly }] of pathsByLibrary) {
-      await this.fileWatcherService.startWatcher(libraryId, paths, readOnly).catch((error: Error) => {
-        this.logger.error(
-          `[${MOVE_EVENT}] [fail] libraryId=${libraryId} error="${sanitizeLogValue(error.message)}" - could not restart watcher after move`,
-        );
-      });
-    }
   }
 
   private emitTransfers(movedByLibrary: Map<number, number[]>, targetLibraryId: number): void {
