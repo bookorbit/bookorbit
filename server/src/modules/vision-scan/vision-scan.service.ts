@@ -22,7 +22,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { AiClient } from '../ai/ai-client.service';
 import { isAiError, type AiResult } from '../ai/ai-client.types';
-import { AiSettingsService } from '../ai/ai-settings.service';
+import type { AiFeatureConfiguration } from '../ai/ai-settings.service';
 import { AI_VISION_MAX_OUTPUT_TOKENS, AI_VISION_SCHEMA, AI_VISION_SYSTEM, aiVisionUser, parseVisionBooks } from '../ai/ai-vision';
 import { VisualMatchService } from '../visual-match/visual-match.service';
 import { prepareVisionImage, VisionScanImageError } from './vision-scan-image';
@@ -61,7 +61,6 @@ export class VisionScanService {
 
   constructor(
     private readonly ai: AiClient,
-    private readonly settings: AiSettingsService,
     private readonly visualMatch: VisualMatchService,
   ) {}
 
@@ -112,8 +111,7 @@ export class VisionScanService {
   }
 
   /** In `app-info`: on when the admin turned the feature on and the Vision slot has a model. */
-  async appInfo(): Promise<VisionScanAppInfo> {
-    const [features, slots] = await Promise.all([this.settings.features(), this.settings.slots()]);
+  appInfo({ features, slots }: AiFeatureConfiguration): VisionScanAppInfo {
     const ready = DEFINITION.slots.every((slot) => slots[slot].connectionId !== null && slots[slot].model !== null);
     return { enabled: features[VISION_SCAN_FEATURE].enabled && ready };
   }

@@ -27,7 +27,7 @@ import {
 import type { RequestUser } from '../../common/types/request-user';
 import { rankFilesByFormatPriority } from '../../common/utils/primary-file-selection.utils';
 import type { AiJobRow, BookFileTextRow } from '../../db/schema';
-import { AiSettingsService } from '../ai/ai-settings.service';
+import { AiSettingsService, type AiFeatureConfiguration } from '../ai/ai-settings.service';
 import { slotsOf } from '../ai-jobs/ai-feature';
 import type { AiArtifactInfo } from '../ai-jobs/ai-artifact.repository';
 import { mayRun } from '../ai-jobs/ai-job-checks.service';
@@ -231,12 +231,8 @@ export class StoryGuidesService {
   }
 
   /** For `app-info`: whether builds are allowed now, and whether any guide exists. */
-  async appInfo(): Promise<StoryGuidesAppInfo> {
-    const [features, slots, count] = await Promise.all([
-      this.settings.features(),
-      this.settings.slots(),
-      this.jobs.countArtifacts(STORY_GUIDE_FEATURE),
-    ]);
+  async appInfo({ features, slots }: AiFeatureConfiguration): Promise<StoryGuidesAppInfo> {
+    const count = await this.jobs.countArtifacts(STORY_GUIDE_FEATURE);
     const ready = DEFINITION.slots.every((slot) => slots[slot].connectionId !== null && slots[slot].model !== null);
     return { building: features[STORY_GUIDE_FEATURE].enabled && ready, served: count > 0 };
   }

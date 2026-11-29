@@ -64,8 +64,6 @@ function setup(options: { enabled?: boolean; fast?: boolean; careful?: boolean; 
   const ai = { stream, resolveSlot: vi.fn((slot: 'fast' | 'careful') => Promise.resolve(choiceFor(slot, options.prices ?? true))) };
   const settings = {
     snapshot: vi.fn(() => Promise.resolve(structuredClone(snapshot))),
-    features: vi.fn(() => Promise.resolve(structuredClone(snapshot.features))),
-    slots: vi.fn(() => Promise.resolve(structuredClone(snapshot.slots))),
   };
   const budget = { checkRequest: vi.fn(() => Promise.resolve()) };
   const ledger = { readerSpend: vi.fn(() => Promise.resolve({ requests: 0, costMicros: 0 })) };
@@ -122,11 +120,12 @@ describe('ReadingHelpService', () => {
   afterEach(() => vi.restoreAllMocks());
 
   describe('appInfo', () => {
-    it('is on when the feature is on and Fast has a model, and says whether Careful does', async () => {
-      await expect(setup().service.appInfo()).resolves.toEqual({ enabled: true, careful: true, passageTokens: 8_000 });
-      await expect(setup({ careful: false }).service.appInfo()).resolves.toMatchObject({ enabled: true, careful: false });
-      await expect(setup({ enabled: false }).service.appInfo()).resolves.toMatchObject({ enabled: false });
-      await expect(setup({ fast: false }).service.appInfo()).resolves.toMatchObject({ enabled: false });
+    it('is on when the feature is on and Fast has a model, and says whether Careful does', () => {
+      const { service, snapshot } = setup();
+      expect(service.appInfo(snapshot)).toEqual({ enabled: true, careful: true, passageTokens: 8_000 });
+      expect(service.appInfo(setup({ careful: false }).snapshot)).toMatchObject({ enabled: true, careful: false });
+      expect(service.appInfo(setup({ enabled: false }).snapshot)).toMatchObject({ enabled: false });
+      expect(service.appInfo(setup({ fast: false }).snapshot)).toMatchObject({ enabled: false });
     });
   });
 

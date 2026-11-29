@@ -32,7 +32,7 @@ import { AiClient } from '../ai/ai-client.service';
 import { isAiError, type AiSlotChoice } from '../ai/ai-client.types';
 import { AiLedgerRepository } from '../ai/ai-ledger.repository';
 import { aiMonthKey } from '../ai/ai-month';
-import { AiSettingsService, type AiSettingsSnapshot } from '../ai/ai-settings.service';
+import { AiSettingsService, type AiFeatureConfiguration, type AiSettingsSnapshot } from '../ai/ai-settings.service';
 import { BookService } from '../book/book.service';
 import { READING_HELP_PROMPT_VERSIONS, answerLanguage, cappedAnswer, cleanAnswer, readingHelpPrompt } from './reading-help-prompts';
 import { ReadingHelpCacheRepository } from './reading-help-cache.repository';
@@ -109,8 +109,7 @@ export class ReadingHelpService {
   ) {}
 
   /** In `app-info`: on when the admin turned the feature on and the Fast slot has a model. */
-  async appInfo(): Promise<ReadingHelpAppInfo> {
-    const [features, slots] = await Promise.all([this.settings.features(), this.settings.slots()]);
+  appInfo({ features, slots }: AiFeatureConfiguration): ReadingHelpAppInfo {
     return {
       enabled: features[READING_HELP_FEATURE].enabled && hasModel(slots.fast),
       careful: hasModel(slots.careful),
