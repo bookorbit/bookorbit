@@ -525,6 +525,20 @@ describe('UserStatisticsRepository', () => {
     });
   });
 
+  it('joins chord metadata for ranking and uses the book alias for library filtering', async () => {
+    const execute = vi.fn<(query: SQL) => Promise<{ rows: [] }>>().mockResolvedValue({ rows: [] });
+    const repo = new UserStatisticsRepository({ execute } as never);
+
+    await repo.getAuthorGenreChord(5, [2, 3], [2, 4]);
+
+    const { sql: query, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(query.match(/join book_authors ba on/g) ?? []).toHaveLength(1);
+    expect(query.match(/join book_genres bg on/g) ?? []).toHaveLength(1);
+    expect(query.match(/b\.library_id in \(\$\d+\)/g) ?? []).toHaveLength(3);
+    expect(params.filter((param) => param === 2)).toHaveLength(3);
+    expect(params).not.toContain(4);
+  });
+
   it('recomputes recent daily stats with timezone-aware day segments inside a transaction', async () => {
     const dailyValues = vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) });
     const txSelectQueue = [
