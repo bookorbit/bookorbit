@@ -15348,6 +15348,8 @@
       "toggleBookmark": "Toggle bookmark",
       "cycleFooterMode": "Cycle footer info mode",
       "keyboardShortcutsHint": "Keyboard shortcuts (?)",
+      "pinToolbar": "Pin toolbar",
+      "unpinToolbar": "Unpin toolbar",
       "enterFullscreen": "Enter fullscreen",
       "exitFullscreen": "Exit fullscreen",
       "narrationPlaying": "Narration playing",
@@ -15373,6 +15375,8 @@
     "settings": {
       "title": "Settings",
       "ariaLabel": "Reader settings",
+      "pinToolbarByDefault": "Pin toolbar by default",
+      "pinToolbarByDefaultHint": "Start with the toolbar pinned each time a book opens.",
       "close": "Close settings",
       "reset": "Reset to defaults",
       "modeLabel": "Color mode",

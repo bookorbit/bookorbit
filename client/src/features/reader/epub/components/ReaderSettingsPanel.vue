@@ -21,6 +21,8 @@ import {
   ChevronDown,
   LayoutGrid,
   Moon,
+  Pin,
+  PinOff,
   RectangleHorizontal,
   RectangleVertical,
   RotateCcw,
@@ -47,11 +49,15 @@ const props = defineProps<{
   customFonts?: ReturnType<typeof useCustomFonts>
   isFixedLayout?: boolean
   canReset?: boolean
+  toolbarPinnedByDefault: boolean
+  toolbarPinned: boolean
 }>()
 
 const emit = defineEmits<{
   update: [partial: Partial<ReaderState>]
   reset: []
+  'update:toolbarPinnedByDefault': [pinned: boolean]
+  toggleToolbarPin: []
 }>()
 
 const COLUMN_MIN = 1
@@ -61,6 +67,8 @@ const contentRef = ref<HTMLElement | null>(null)
 const isScrolled = ref(false)
 
 const fontStyleLabelId = `reader-font-style-${useId()}`
+const toolbarPinLabelId = useId()
+const toolbarPinHintId = useId()
 const justifyLabelId = `reader-justify-${useId()}`
 const hyphenationLabelId = `reader-hyphenation-${useId()}`
 
@@ -252,6 +260,14 @@ function setHyphenate(value: boolean) {
   emit('update', { hyphenate: value })
 }
 
+function setToolbarPinnedByDefault(pinned: boolean) {
+  emit('update:toolbarPinnedByDefault', pinned)
+}
+
+function toggleToolbarPin() {
+  emit('toggleToolbarPin')
+}
+
 function requestReset() {
   emit('reset')
 }
@@ -403,6 +419,29 @@ const cardBaseClass =
     </div>
 
     <div ref="contentRef" class="min-h-0 flex-1 overflow-y-auto" @scroll="onContentScroll">
+      <div class="border-b border-border px-4 py-3.5">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <p :id="toolbarPinLabelId" class="text-[13px] font-medium text-foreground">{{ t('reader.settings.pinToolbarByDefault') }}</p>
+            <p :id="toolbarPinHintId" class="mt-0.5 text-xs text-muted-foreground">{{ t('reader.settings.pinToolbarByDefaultHint') }}</p>
+          </div>
+          <ToggleSwitch
+            :model-value="toolbarPinnedByDefault"
+            :aria-labelledby="toolbarPinLabelId"
+            :aria-describedby="toolbarPinHintId"
+            @update:model-value="setToolbarPinnedByDefault"
+          />
+        </div>
+        <button
+          type="button"
+          class="mt-2 flex min-h-10 items-center gap-2 rounded-md px-2 text-[13px] text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary sm:hidden"
+          @click="toggleToolbarPin"
+        >
+          <PinOff v-if="toolbarPinned" :size="16" aria-hidden="true" />
+          <Pin v-else :size="16" aria-hidden="true" />
+          {{ t(toolbarPinned ? 'reader.header.unpinToolbar' : 'reader.header.pinToolbar') }}
+        </button>
+      </div>
       <div v-if="!isFixedLayout" class="border-b border-border px-4 py-3.5">
         <p :class="groupLabelClass">{{ t('reader.settings.textSize') }}</p>
         <div class="flex items-center gap-2">

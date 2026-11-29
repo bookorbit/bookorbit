@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useLocalStorage } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useFoliate, type RelocateDetail } from './epub/composables/useFoliate'
@@ -57,6 +58,7 @@ import { findMatchingCfiRange } from './epub/utils'
 import { getFormatGroup } from '@bookorbit/types'
 import { resolveReaderResumeTarget } from '@/lib/reading-checkpoint'
 import { api } from '@/lib/api'
+import { useAuth } from '@/features/auth/composables/useAuth'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 
 const PdfV4ReaderView = defineAsyncComponent(() => import('./pdf-v4/PdfV4ReaderView.vue'))
@@ -146,8 +148,19 @@ const progress = useReaderProgress(bookId, fileId, elapsedMinutes, 0, {
 })
 const { cfi, chapterTitle, sectionIndex, totalSections, fraction, locationTotal, footerMode, cycleFooterMode, updateHeadsFeet } = progress
 
-const visibility = useVisibility()
+const { user } = useAuth()
+const toolbarPinnedByDefault = useLocalStorage(
+  computed(() => `reader:epub:toolbar-pinned-by-default:${user.value?.id}`),
+  false,
+  { writeDefaults: false },
+)
+const visibility = useVisibility(!isSpecializedReader && toolbarPinnedByDefault.value)
 const { headerVisible, footerVisible, isPinned, handleMiddleTap, togglePinned, hideOverlays, setVisibilityLock } = visibility
+const showReaderHeader = computed(() => headerVisible.value && !showTapZones.value)
+
+function setToolbarPinnedByDefault(pinned: boolean) {
+  toolbarPinnedByDefault.value = pinned
+}
 const { toggleFullscreen } = useFullscreen()
 
 useWakeLock()
@@ -1353,7 +1366,7 @@ onUnmounted(() => {
       shouldApplyStyles ? { background: activeMode.bg, colorScheme: isDark ? 'dark' : 'light' } : { background: '#ffffff', colorScheme: 'light' }
     "
   >
-    <div class="relative isolate min-w-0 flex-1">
+    <div class="relative isolate flex min-w-0 flex-1 flex-col">
       <ReaderHeader
         :chapterTitle="chapterTitle"
         :isBookmarked="bookmarks.isCurrentCfiBookmarked.value"
@@ -1366,7 +1379,8 @@ onUnmounted(() => {
         :isPinned="isPinned"
         :showTapZones="showTapZones"
         class="transition-all duration-300 motion-reduce:transition-none"
-        :class="headerVisible && !showTapZones ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-full pointer-events-none'"
+        :class="showReaderHeader ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-full pointer-events-none'"
+        :inert="!showReaderHeader"
         @back="goBack"
         @toggleSidebar="toggleSidebar"
         @toggleSearch="toggleSearch"
@@ -1386,17 +1400,15 @@ onUnmounted(() => {
             :customFonts="customFonts"
             :is-fixed-layout="isFixedLayout"
             :can-reset="bookSettings.isCustomized.value"
+            :toolbar-pinned-by-default="toolbarPinnedByDefault"
+            :toolbar-pinned="isPinned"
             @update="applyUpdate"
             @reset="resetSettings"
+            @update:toolbar-pinned-by-default="setToolbarPinnedByDefault"
+            @toggle-toolbar-pin="togglePinned"
           />
         </template>
       </ReaderHeader>
-
-      <Transition name="bookmark-fade">
-        <div v-if="bookmarks.isCurrentCfiBookmarked.value" class="absolute start-8 z-30 pointer-events-none" aria-hidden="true">
-          <div class="w-7 h-14 bg-primary" style="clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%)" />
-        </div>
-      </Transition>
 
       <div v-if="loading" class="absolute inset-0 flex items-center justify-center z-10 bg-background">
         <div class="flex flex-col items-center gap-3">
@@ -1416,7 +1428,14 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div ref="containerRef" class="absolute inset-0" />
+      <div class="relative min-h-0 flex-1" :class="{ 'mt-3': isPinned }">
+        <div ref="containerRef" class="absolute inset-0" />
+        <Transition name="bookmark-fade">
+          <div v-if="bookmarks.isCurrentCfiBookmarked.value" class="pointer-events-none absolute start-8 top-0 z-30" aria-hidden="true">
+            <div class="h-14 w-7 bg-primary" style="clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%)" />
+          </div>
+        </Transition>
+      </div>
       <div
         v-if="isNavigationLocked"
         class="absolute inset-0 z-[40] touch-none"

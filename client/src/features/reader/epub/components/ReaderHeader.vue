@@ -75,6 +75,10 @@ function toggleSettings() {
   emit('update:settingsOpen', !props.settingsOpen)
 }
 
+function togglePin() {
+  emit('togglePin')
+}
+
 function getFooterModeIcon(mode: 0 | 1 | 2) {
   if (mode === 0) return FileText
   if (mode === 1) return Clock3
@@ -90,7 +94,8 @@ function getFooterModeTooltip(mode: 0 | 1 | 2): string {
 
 <template>
   <header
-    class="absolute inset-x-0 top-0 h-10 sm:h-11 z-50 flex items-center px-2 sm:px-3 gap-1 bg-background/90 backdrop-blur-md border-b border-border"
+    class="z-50 flex h-10 shrink-0 items-center gap-1 border-b border-border bg-background/90 px-2 backdrop-blur-md sm:h-11 sm:px-3"
+    :class="props.isPinned ? 'relative' : 'absolute inset-x-0 top-0'"
   >
     <!-- Left button group -->
     <div class="flex items-center gap-1 shrink-0">
@@ -219,14 +224,14 @@ function getFooterModeTooltip(mode: 0 | 1 | 2): string {
           <button
             class="viewer-btn hidden sm:flex"
             :class="props.isPinned ? '!bg-muted !text-primary' : ''"
-            :aria-label="props.isPinned ? 'Unpin menu' : 'Pin menu'"
-            @click="emit('togglePin')"
+            :aria-label="t(props.isPinned ? 'reader.header.unpinToolbar' : 'reader.header.pinToolbar')"
+            @click="togglePin"
           >
             <PinOff v-if="props.isPinned" :size="18" />
             <Pin v-else :size="18" />
           </button>
         </TooltipTrigger>
-        <TooltipContent>{{ props.isPinned ? 'Unpin menu' : 'Pin menu' }}</TooltipContent>
+        <TooltipContent>{{ t(props.isPinned ? 'reader.header.unpinToolbar' : 'reader.header.pinToolbar') }}</TooltipContent>
       </Tooltip>
 
       <template v-if="isCompact">
