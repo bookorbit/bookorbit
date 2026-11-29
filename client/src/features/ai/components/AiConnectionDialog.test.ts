@@ -120,6 +120,30 @@ describe('AiConnectionDialog', () => {
     expect((field('Base URL') as HTMLInputElement).value).toBe('https://api.anthropic.com')
   })
 
+  it('lets a Zen user type a model when the listed models cannot be tested automatically', async () => {
+    const test = vi
+      .spyOn(aiApi, 'testDraftConnection')
+      .mockResolvedValueOnce({
+        ...PASSED,
+        ok: false,
+        model: null,
+        steps: [{ id: 'json', ok: false, code: 'no-model' }],
+        models: { listed: true, models: [{ id: 'big-pickle' }] },
+      })
+      .mockResolvedValueOnce(PASSED)
+    mountDialog({ presetId: 'opencodezen' })
+    await flushPromises()
+    await type(field('API key'), 'test-key')
+    await submit()
+
+    const model = field('Test model')
+    expect(model).toBeInstanceOf(HTMLInputElement)
+    await type(model, 'paid-model')
+    clickButton('Test again')
+    await flushPromises()
+    expect(test).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'paid-model' }))
+  })
+
   it('tests on entering the last step, and saves a passing connection', async () => {
     const test = vi.spyOn(aiApi, 'testDraftConnection').mockResolvedValue(PASSED)
     const create = vi.spyOn(aiApi, 'createConnection').mockResolvedValue({ ...SAVED, id: 9, name: 'Ollama' })

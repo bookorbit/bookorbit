@@ -2,6 +2,7 @@ import { BadGatewayException, BadRequestException, Injectable, Logger } from '@n
 import {
   AI_TEST_STEPS,
   AI_TEST_USAGE_FEATURE,
+  detectAiConnection,
   type AiConnectionTest,
   type AiConnectionTestResult,
   type AiFailureCode,
@@ -27,6 +28,7 @@ import { extractJson, validateJson } from './ai-json';
 import { AiLedgerRepository } from './ai-ledger.repository';
 import { aiMonthKey } from './ai-month';
 import { AiHttpService, AiNetworkError, type AiHttpRequest, type AiHttpResponse } from './ai-network';
+import { aiProviderTarget } from './ai-provider-target';
 import { scrubSecrets } from './ai-scrub';
 import { AiSettingsService } from './ai-settings.service';
 import { AI_IMAGE_TEST_SCHEMA, AI_IMAGE_TEST_USER, AI_TEST_MAX_OUTPUT_TOKENS, AI_TEST_SCHEMA, AI_TEST_SYSTEM, AI_TEST_USER } from './ai-try-sample';
@@ -109,12 +111,13 @@ export class AiConnectionTestService {
   async test(connection: ResolvedAiConnection, options: { model?: string; slotModel?: string | null } = {}): Promise<AiConnectionTestResult> {
     const adapter = AI_ADAPTERS[connection.apiType];
     const steps = Object.fromEntries(AI_TEST_STEPS.map((id) => [id, { id, ok: null }])) as Steps;
+    const target = aiProviderTarget(connection);
     const ctx: TestContext = {
       connection,
       adapter,
-      target: { baseUrl: connection.baseUrl, key: connection.key, headers: connection.headers },
+      target,
       steps,
-      secrets: AiConnectionService.secretsOf(connection),
+      secrets: AiConnectionService.secretsOf(target),
       send: (request) => this.http.send(request, { networkProfile: connection.networkProfile, timeoutMs: connection.timeoutMs }),
       prices: null,
       attempt: 0,
@@ -126,9 +129,9 @@ export class AiConnectionTestService {
     let jsonSupport: AiJsonSupport | null = null;
 
     if (steps.reach.ok && steps.key.ok !== false) {
-      model = options.model?.trim() || options.slotModel || firstTextModel(models);
+      model = options.model?.trim() || options.slotModel || firstTextModel(models, connection.baseUrl);
       if (!model) {
-        fail(steps.json, 'no-model', 'This provider has no model list; type the model name to test with');
+        fail(steps.json, 'no-model', 'No model to test with. Type the model name.');
       } else {
         ctx.prices = await this.pricesFor(connection.id, model, models);
         jsonSupport = await this.checkJson(ctx, model);
@@ -163,9 +166,10 @@ export class AiConnectionTestService {
       });
     }
     const adapter = AI_ADAPTERS[connection.apiType];
-    const secrets = AiConnectionService.secretsOf(connection);
+    const target = aiProviderTarget(connection);
+    const secrets = AiConnectionService.secretsOf(target);
     try {
-      return await adapter.listModels({ baseUrl: connection.baseUrl, key: connection.key, headers: connection.headers }, (request) =>
+      return await adapter.listModels(target, (request) =>
         this.http.send(request, { networkProfile: connection.networkProfile, timeoutMs: connection.timeoutMs }),
       );
     } catch (err) {
@@ -514,8 +518,12 @@ function readsSample(value: unknown): boolean {
   );
 }
 
-function firstTextModel(models: AiModelList | null): string | null {
+function firstTextModel(models: AiModelList | null, baseUrl: string): string | null {
   if (!models?.listed) return null;
+  if (detectAiConnection(baseUrl)?.preset === 'opencodezen') {
+    // Zen lists free chat models even though only the OpenCode client can call them.
+    return models.models.find(({ id }) => !NOT_TEXT_MODEL.test(id) && id !== 'big-pickle' && !id.endsWith('-free'))?.id ?? null;
+  }
   return (models.models.find((model) => !NOT_TEXT_MODEL.test(model.id)) ?? models.models[0])?.id ?? null;
 }
 
