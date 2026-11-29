@@ -25,6 +25,7 @@ import { DB } from '../../db';
 import { bookLastReadAtSql } from '../../db/book-last-read';
 import { seriesHasGapsSql } from '../../db/series-gaps-sql';
 import { isDateKey, resolveTimeZone, toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
+import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { accentInsensitiveIlike, buildSearchPattern, escapeLikePattern } from '../../common/utils/accent-insensitive-search.utils';
 import {
@@ -1127,24 +1128,36 @@ export class BookQueryBuilder {
 
   private readProgressRuleToSql(operator: string, userId?: number): SQL {
     if (userId === undefined) throw new BadRequestException('Reading progress filter requires an authenticated user');
-    const existsReadingProgress = (whereClause: SQL) => {
-      const sq = this.db
+    const existsMatchingProgress = (matchesPercentage: (percentage: AnyColumn) => SQL) => {
+      const fileProgress = this.db
         .select({ one: sql`1` })
         .from(readingProgress)
         .innerJoin(bookFiles, eq(readingProgress.bookFileId, bookFiles.id))
-        .where(and(eq(bookFiles.bookId, books.id), whereClause)!);
-      return sql`exists (${sq})`;
+        .where(and(eq(bookFiles.bookId, books.id), eq(readingProgress.userId, userId), matchesPercentage(readingProgress.percentage)));
+
+      // Counting playback on mixed-format books would silently change existing scopes for those books.
+      const listeningProgress = this.db
+        .select({ one: sql`1` })
+        .from(audiobookProgress)
+        .where(
+          and(
+            eq(audiobookProgress.bookId, books.id),
+            eq(audiobookProgress.userId, userId),
+            matchesPercentage(audiobookProgress.percentage),
+            not(excludeAudioOnlyBooks(audiobookProgress.bookId)),
+          ),
+        );
+
+      return sql`(exists (${fileProgress}) or exists (${listeningProgress}))`;
     };
 
     switch (operator) {
       case 'isUnread':
-        return not(existsReadingProgress(and(eq(readingProgress.userId, userId), gt(readingProgress.percentage, 0))!));
+        return not(existsMatchingProgress((percentage) => gt(percentage, 0)));
       case 'isInProgress':
-        return existsReadingProgress(
-          and(eq(readingProgress.userId, userId), gt(readingProgress.percentage, 0), lt(readingProgress.percentage, 100))!,
-        );
+        return existsMatchingProgress((percentage) => and(gt(percentage, 0), lt(percentage, 100))!);
       case 'isFinished':
-        return existsReadingProgress(and(eq(readingProgress.userId, userId), gte(readingProgress.percentage, 100))!);
+        return existsMatchingProgress((percentage) => gte(percentage, 100));
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for readProgress field`);
     }

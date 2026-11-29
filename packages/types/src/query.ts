@@ -8,7 +8,7 @@ import type { CommunityRatingProviderKey } from "./metadata-fetch";
  * - `fileAvailability` - derived from `books.status` ('present' | 'missing')
  * - `communityRating` - from `book_community_ratings.rating` (optionally provider-specific)
  * - `communityRatingCount` - from `book_community_ratings.rating_count` (optionally provider-specific)
- * - `readProgress` - aggregated from `reading_progress.percentage` (per-user, per-book-file)
+ * - `readProgress` - per-user file progress, with audiobook playback progress also considered for audio-only books
  * - `readStatus` - stored in `user_book_status.status` (per-user)
  * - `startedAt` - from `user_book_status.started_at` (per-user)
  * - `finishedAt` - from `user_book_status.finished_at` (per-user)
