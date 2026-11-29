@@ -63,4 +63,3 @@ allowBuilds:
   vue-demi: false
 patchedDependencies:
   "@storyteller/ghost-story@0.3.5": patches/@storyteller__ghost-story@0.3.5.patch
-  music-metadata@12.8.1: patches/music-metadata@12.8.1.patch
