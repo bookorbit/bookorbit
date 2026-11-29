@@ -109,7 +109,7 @@ function fileDetail(file: BookRequestReviewFile): string {
     </template>
 
     <template v-if="entryGone">
-      <p class="text-[13px] text-foreground">{{ t('bookRequests.review.missingEntryNext') }}</p>
+      <p class="text-[13px] text-foreground">{{ t('bookRequests.review.missingEntryNextDiscard') }}</p>
     </template>
 
     <template v-else>

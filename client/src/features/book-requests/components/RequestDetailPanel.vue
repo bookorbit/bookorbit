@@ -122,9 +122,12 @@ const busy = computed(() => actions.isPending(request.value?.id))
 const mediaIcon = computed(() => requestMediaIcon(request.value?.mediaKind ?? 'ebook'))
 const authorLine = computed(() => request.value?.authors.join(', ') ?? '')
 const bookCoverSources = computed(() => (request.value ? requestBookCoverSources(request.value) : []))
-/** Non-empty only while an attempt is held because its release turned out to hold several books. */
-const releaseUnits = computed(() => request.value?.download?.releaseUnits ?? [])
 const isHeld = computed(() => request.value?.status === 'needs_review')
+/**
+ * Non-empty only while an attempt is held because its release turned out to hold several books.
+ * A discarded attempt keeps its list, and the server refuses a choice from it.
+ */
+const releaseUnits = computed(() => (isHeld.value ? (request.value?.download?.releaseUnits ?? []) : []))
 const liveProgress = computed(() => {
   if (!request.value) return null
   return currentRequestProgress(request.value, progressByRequest.value[request.value.id])
@@ -217,8 +220,7 @@ const footerStage = computed<FooterStage | null>(() => {
   if (stagedUpload.value) return 'uploadReady'
   if (canGrab.value) return 'grab'
   if (isHeld.value && canFulfilThis.value && review.value) {
-    if (review.value.bookDockFileId !== null) return 'review'
-    return canFulfill.value ? 'reviewGone' : null
+    return review.value.bookDockFileId !== null ? 'review' : 'reviewGone'
   }
   if (goToBookId.value !== null) return 'done'
   return null
@@ -316,7 +318,7 @@ const releaseMeta = computed(() => {
   return parts
 })
 
-const confirming = ref<'cancel' | 'cancelDownload' | 'cancelUpload' | 'delete' | 'leave' | 'discardImport' | null>(null)
+const confirming = ref<'cancel' | 'cancelDownload' | 'cancelUpload' | 'delete' | 'leave' | 'discardImport' | 'discardRelease' | null>(null)
 
 /**
  * Each dialog names both of its answers, so "Cancel" never stands beside "Cancel request" meaning
@@ -326,6 +328,11 @@ const CONFIRM_COPY = {
   delete: { title: 'bookRequests.confirm.deleteTitle', label: 'bookRequests.confirm.deleteConfirm', keep: 'bookRequests.confirm.keep' },
   leave: { title: 'bookRequests.confirm.leaveTitle', label: 'bookRequests.confirm.leaveConfirm', keep: 'bookRequests.confirm.stay' },
   discardImport: { title: 'bookRequests.confirm.discardImportTitle', label: 'bookRequests.review.discard', keep: 'bookRequests.confirm.goBack' },
+  discardRelease: {
+    title: 'bookRequests.confirm.discardReleaseTitle',
+    label: 'bookRequests.review.discardAndPick',
+    keep: 'bookRequests.confirm.goBack',
+  },
   cancelDownload: {
     title: 'bookRequests.confirm.cancelDownloadTitle',
     label: 'bookRequests.actions.cancelDownload',
@@ -351,6 +358,7 @@ const confirmDescription = computed(() => {
         : 'bookRequests.confirm.discardImportDescription',
     )
   }
+  if (confirming.value === 'discardRelease') return t('bookRequests.confirm.discardReleaseDescription')
   if (confirming.value === 'cancelUpload') return t('bookRequests.confirm.cancelUploadDescription')
   if (confirming.value === 'cancelDownload') {
     return t(alwaysDeletesRemote ? 'bookRequests.confirm.cancelDownloadDescriptionRemoteDelete' : 'bookRequests.confirm.cancelDownloadDescription')
@@ -836,6 +844,10 @@ function handleDiscardImport() {
   confirming.value = 'discardImport'
 }
 
+function handleDiscardRelease() {
+  confirming.value = 'discardRelease'
+}
+
 /**
  * The dialog stays open until the action settles. Closing it first left `busy` with nothing to
  * render, so a cancellation that has to reach a download client looked instantaneous and finished
@@ -848,7 +860,8 @@ async function handleConfirm() {
   else if (pending === 'cancelDownload') await cancelDownload()
   else if (pending === 'cancelUpload') await cancelUpload()
   else if (pending === 'leave') await leaveRequest()
-  else if (pending === 'discardImport') await discardImport()
+  else if (pending === 'discardImport') await discardImport('bookRequests.toasts.importDiscarded')
+  else if (pending === 'discardRelease') await discardImport('bookRequests.toasts.releaseDiscarded')
   confirming.value = null
 }
 
@@ -867,12 +880,12 @@ async function leaveRequest() {
   drawer?.close()
 }
 
-async function discardImport() {
+async function discardImport(doneKey: string) {
   if (!request.value) return
   const outcome = await actions.discardImport(request.value.id)
   if (!applyUpdate(outcome, 'bookRequests.errors.discardImportFailed')) return
   resetReview()
-  toast.success(t('bookRequests.toasts.importDiscarded'))
+  toast.success(t(doneKey))
 }
 
 function handleConfirmCancel() {
@@ -1302,7 +1315,20 @@ async function handleFileAnyway() {
         </Button>
       </template>
 
-      <Button v-else-if="footerStage === 'reviewGone'" :disabled="busy" @click="openFulfil">{{ t('bookRequests.actions.closeRequest') }}</Button>
+      <!--
+        Nothing in the dock to file or discard, which is also where a release of several books
+        waits. Discarding is what hands the request back to the picker; cancelling ends it. On a
+        phone closing stays in the menu, so the one button that goes back to the picker fits.
+      -->
+      <template v-else-if="footerStage === 'reviewGone'">
+        <Button v-if="canFulfill" class="hidden @min-[30rem]:inline-flex" :disabled="busy" @click="openFulfil">
+          {{ t('bookRequests.actions.closeRequest') }}
+        </Button>
+        <Button variant="destructive-outline" :disabled="busy" @click="handleDiscardRelease">
+          <Trash2 :size="15" aria-hidden="true" />
+          {{ t('bookRequests.review.discardAndPick') }}
+        </Button>
+      </template>
 
       <Button v-else-if="footerStage === 'done' && goToBookId !== null" as-child>
         <RouterLink :to="{ name: 'book-detail', params: { bookId: goToBookId } }">
