@@ -60,6 +60,18 @@ describe('ensureSafeUrlFor', () => {
     await expect(ensureSafeUrlFor('https://files.lan-only.test/book.epub', { profile, allowPrivate: true })).resolves.toBeDefined();
   });
 
+  /** The proxy resolves the destination, so the profile's answer is not where the request goes. */
+  it('keeps the system resolver for a profile with resolvers and a proxy', async () => {
+    profileAnswers.set('files.lan-only.test', ['203.0.113.7']);
+    vi.mocked(lookup).mockResolvedValueOnce([{ address: '10.0.0.5', family: 4 }] as never);
+
+    await expect(
+      ensureSafeUrlFor('https://files.lan-only.test/book.epub', {
+        profile: { resolvers: ['192.0.2.53'], proxyUrl: 'http://proxy.example.com:8080' },
+      }),
+    ).rejects.toBeInstanceOf(PrivateAddressException);
+  });
+
   it('keeps the system resolver for a profile with only a proxy', async () => {
     profileAnswers.set('files.lan-only.test', ['203.0.113.7']);
 

@@ -68,14 +68,15 @@ export async function safeFetch(rawUrl: string, init: RequestInit = {}, options:
 }
 
 /**
- * The pre-flight URL check, resolving the host the way the request will: through the profile's
- * resolvers when it names any, since a host may resolve only there, and through the system resolver
- * otherwise. A proxy resolves the destination itself, so a proxy alone leaves the system check in
- * place, as before.
+ * The pre-flight URL check, resolving the host the way the request will. Without a proxy the
+ * connection resolves through the profile's resolvers, so the check does too: a host may resolve
+ * only there. With a proxy, the proxy resolves the destination itself and the profile's resolvers
+ * never see it, so the check stays on the system resolver, as before; checking a resolver answer
+ * there would approve a host the proxy may reach at a private address.
  */
 export function ensureSafeUrlFor(rawUrl: string, options: SafeFetchOptions = {}): Promise<URL> {
   const profile = options.profile;
-  if (!profile?.resolvers || profile.resolvers.length === 0) return ensureSafeUrl(rawUrl, options);
+  if (!profile?.resolvers || profile.resolvers.length === 0 || profile.proxyUrl) return ensureSafeUrl(rawUrl, options);
   return ensureSafeUrl(rawUrl, { ...options, resolveHost: (hostname) => resolveWith(profile, hostname) });
 }
 

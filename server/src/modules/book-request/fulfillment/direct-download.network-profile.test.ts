@@ -11,11 +11,11 @@ import { join } from 'node:path';
  */
 vi.mock('dns/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('dns/promises')>();
-  /** A source's own resolver, which alone knows `files.resolver-only.test`. */
+  /** A source's own resolver, which answers publicly for a host the system resolves privately. */
   class Resolver {
     setServers(): void {}
     resolve4(hostname: string): Promise<string[]> {
-      if (hostname === 'files.resolver-only.test') return Promise.resolve(['203.0.113.11']);
+      if (hostname === 'private.split-horizon.test') return Promise.resolve(['203.0.113.11']);
       return Promise.reject(Object.assign(new Error(`queryA ENOTFOUND ${hostname}`), { code: 'ENOTFOUND' }));
     }
     resolve6(hostname: string): Promise<string[]> {
@@ -25,9 +25,11 @@ vi.mock('dns/promises', async (importOriginal) => {
   return {
     ...actual,
     Resolver,
-    lookup: vi.fn(async (hostname: string, options: unknown) =>
-      hostname === 'files.example.com' ? [{ address: '203.0.113.10', family: 4 }] : actual.lookup(hostname, options as never),
-    ),
+    lookup: vi.fn(async (hostname: string, options: unknown) => {
+      if (hostname === 'files.example.com') return [{ address: '203.0.113.10', family: 4 }];
+      if (hostname === 'private.split-horizon.test') return [{ address: '10.0.0.5', family: 4 }];
+      return actual.lookup(hostname, options as never);
+    }),
   };
 });
 
@@ -99,18 +101,17 @@ describe('DirectDownloadService with a source network profile', () => {
   });
 
   /**
-   * A host only the source's own resolvers know: the system resolver cannot find it, so the URL
-   * check has to resolve it the way the request will, or the download never starts.
+   * A proxy resolves the destination itself, so a public answer from the source's own resolvers
+   * proves nothing about where the proxy connects. A host the system resolver places on the private
+   * network is refused before the proxy is asked for it.
    */
-  it('checks the URL through the resolvers of the source it came from', async () => {
+  it('refuses a host the system resolves privately although the source resolvers answer publicly', async () => {
     indexers.resolveNetworkProfile.mockResolvedValue({ resolvers: ['192.0.2.53'], proxyUrl });
-    const fileUrl = 'http://files.resolver-only.test/book.epub';
 
-    await service.add({ downloadId: 1, fileUrl, fileName: 'book.epub', clientKey: HASH, indexerId: 4 });
-    const status = await settle();
-
-    expect(status.state).toBe('completed');
-    expect(seenByProxy.map((request) => request.url)).toEqual([fileUrl]);
+    await expect(
+      service.add({ downloadId: 1, fileUrl: 'http://private.split-horizon.test/book.epub', fileName: 'book.epub', clientKey: HASH, indexerId: 4 }),
+    ).rejects.toThrow();
+    expect(seenByProxy).toEqual([]);
   });
 
   /** The point of sending a source through a proxy: with the proxy gone, nothing leaves another way. */
