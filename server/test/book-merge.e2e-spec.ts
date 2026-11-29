@@ -13,16 +13,18 @@ import { dirname, join } from 'path';
 import { pipeline } from 'stream/promises';
 
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { Logger } from '@nestjs/common';
 
 import type { BookMergeJob, BookMergeJobEvent, BookMergePreviewResponse } from '@bookorbit/types';
 import { BOOK_LINK_MAX_MEMBERS, Permission } from '@bookorbit/types';
 
+import { sanitizeLogValue } from '../src/common/utils/log-sanitize.utils';
 import * as schema from '../src/db/schema';
 import { BookConsolidationService } from '../src/modules/book-consolidation/book-consolidation.service';
 import { BookMergeRecoveryService } from '../src/modules/book-merge/book-merge-recovery.service';
 import { ScanGateway } from '../src/modules/scanner/scan.gateway';
 import { UserStatisticsService } from '../src/modules/user-statistics/user-statistics.service';
-import { createEpubFixture, createPdfFixture, writeFixtureFile } from './e2e/metadata-write/metadata-write-fixture-builder';
+import { createEpubFixture, createM4bFixture, createPdfFixture, writeFixtureFile } from './e2e/metadata-write/metadata-write-fixture-builder';
 import {
   authHeader,
   closeMetadataWriteE2EContext,
@@ -110,6 +112,55 @@ describe('Book merge (e2e)', () => {
     expect(started.status).toBe(202);
     return { preview: previewed.body, job: await waitForJob(token, started.body.jobId!) };
   }
+
+  it(
+    'keeps the audiobook, sidecar, and reader progress together after the merge rescan',
+    async () => {
+      const library = await createLibraryWithFolder(ctx, { name: `merge-sidecar-${randomUUID()}`, mode: 'book_per_folder' });
+      const audioPath = join('Dune', 'Dune.m4b');
+      const cuePath = join('Dune', 'Dune.cue');
+      const epubPath = join('Dune Ebook', 'Dune.epub');
+      await createM4bFixture(library.folderPath, audioPath, { title: 'Dune', durationSeconds: 5 });
+      await writeFixtureFile(library.folderPath, cuePath, 'FILE "Dune.m4b" MP4\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n');
+      await createEpubFixture(library.folderPath, epubPath, { title: 'Dune ebook' });
+      await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+
+      const audio = await locateBookFileByRelPath(ctx, library.libraryId, audioPath);
+      const ebook = await locateBookFileByRelPath(ctx, library.libraryId, epubPath);
+      const progress = { userId: await adminUserId(), bookId: audio.bookId, currentFileId: audio.bookFileId, positionSeconds: 2, percentage: 0.4 };
+      await ctx.db.insert(schema.audiobookProgress).values(progress);
+      const lockedTitle = 'Locked Dune title';
+      await ctx.db
+        .update(schema.bookMetadata)
+        .set({ title: lockedTitle, lockedFields: ['title'] })
+        .where(eq(schema.bookMetadata.bookId, audio.bookId));
+
+      const log = vi.spyOn(Logger.prototype, 'log');
+      const folderPath = dirname(audio.absolutePath);
+      try {
+        const { job } = await previewAndMerge(ctx.adminToken, { targetBookId: audio.bookId, sourceBookIds: [ebook.bookId] });
+        expect(job.status).toBe('done');
+        const completed = `[scanner.targeted_directory_scan] [end] libraryId=${library.libraryId} path="${sanitizeLogValue(folderPath)}"`;
+        await vi.waitFor(() => expect(log.mock.calls).toContainEqual([expect.stringContaining(completed)]), { timeout: 20_000 });
+      } finally {
+        log.mockRestore();
+      }
+
+      const books = await ctx.db.select().from(schema.books).where(eq(schema.books.libraryId, library.libraryId));
+      expect(books).toMatchObject([{ id: audio.bookId, folderPath, status: 'present' }]);
+      const files = await ctx.db.select().from(schema.bookFiles).where(eq(schema.bookFiles.bookId, audio.bookId)).orderBy(schema.bookFiles.relPath);
+      expect(files).toMatchObject([
+        { relPath: cuePath, role: 'supplement' },
+        { relPath: join('Dune', 'Dune.epub'), role: 'content' },
+        { id: audio.bookFileId, relPath: audioPath, role: 'content' },
+      ]);
+      const [savedProgress] = await ctx.db.select().from(schema.audiobookProgress).where(eq(schema.audiobookProgress.bookId, audio.bookId));
+      expect(savedProgress).toMatchObject(progress);
+      const [savedMetadata] = await ctx.db.select().from(schema.bookMetadata).where(eq(schema.bookMetadata.bookId, audio.bookId));
+      expect(savedMetadata).toMatchObject({ title: lockedTitle, lockedFields: ['title'] });
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
 
   it(
     'moves the files and every reader’s data onto the kept book, and leaves an alias',

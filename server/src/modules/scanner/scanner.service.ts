@@ -1263,14 +1263,17 @@ export class ScannerService implements OnApplicationBootstrap {
         candidates = walkResult.candidates;
         skippedDirs = walkResult.skippedDirs;
       } else {
+        const isLibraryRoot = dirPath === libraryFolder.path;
         const [singleCandidate, walkResult] = await Promise.all([
-          buildSingleBookCandidate(dirPath, libraryFolder.path, settings.excludePatterns, walkLogger),
+          isLibraryRoot ? null : buildSingleBookCandidate(dirPath, libraryFolder.path, settings.excludePatterns, walkLogger),
           findBookCandidates(dirPath, settings.excludePatterns, walkLogger, undefined, ownedElsewhere),
         ]);
-        const nestedCandidates = walkResult.candidates.filter(
-          (candidate) =>
-            !(candidate.files.length === 1 && candidate.files[0].absolutePath === candidate.folderPath && dirname(candidate.folderPath) === dirPath),
-        );
+        // The recursive walk treats dirPath as its root. Direct files belong to the folder book below the library root.
+        const nestedCandidates = isLibraryRoot
+          ? walkResult.candidates
+          : walkResult.candidates.filter(
+              (candidate) => candidate.files[0]?.absolutePath !== candidate.folderPath || dirname(candidate.folderPath) !== dirPath,
+            );
         candidates = singleCandidate ? [singleCandidate, ...nestedCandidates] : nestedCandidates;
         skippedDirs = walkResult.skippedDirs;
       }
