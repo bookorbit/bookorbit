@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import type { BookDetail, LinkedBookSummary } from '@bookorbit/types'
+import { i18n } from '@/i18n'
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn<(to: unknown) => void>(),
@@ -127,6 +128,7 @@ function mountTab(overrides: Partial<BookDetail> = {}) {
         Tooltip: { template: '<div><slot /></div>' },
         TooltipTrigger: { template: '<div><slot /></div>' },
         TooltipContent: { template: '<div><slot /></div>' },
+        PersonalRatingStars: false,
       },
     },
   })
@@ -159,6 +161,32 @@ describe('deleting from the detail page', () => {
     // there was no previous entry, such as a deep link or a reload.
     expect(mocks.push).toHaveBeenCalledWith({ name: 'dashboard' })
     expect(mocks.back).not.toHaveBeenCalled()
+  })
+})
+
+describe('personal ratings on the detail page', () => {
+  function ratingButton(star: number) {
+    return `button[aria-label="${i18n.global.t('book.table.rating.rate', { star })}"]`
+  }
+
+  it('saves a rating from a viewer account without metadata edit access', async () => {
+    mocks.hasPermission.mockReturnValue(false)
+    mocks.libraries.value = [{ id: 3, accessLevel: 'viewer' }]
+    const updated = makeBook({ rating: 4, ratingExact: 3.5 })
+    mocks.api.mockImplementation(async (url) => response(url === '/api/v1/books/12/personal-rating' ? updated : {}))
+    const wrapper = mountTab()
+
+    await wrapper.get(ratingButton(3.5)).trigger('click')
+    await flushPromises()
+
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/books/12/personal-rating', expect.objectContaining({ method: 'PATCH', body: '{"rating":3.5}' }))
+    expect(wrapper.emitted('saved')).toEqual([[updated]])
+  })
+
+  it('displays a locked rating without offering rating buttons', () => {
+    const wrapper = mountTab({ rating: 4, lockedFields: ['rating'] })
+
+    expect(wrapper.find(ratingButton(4)).exists()).toBe(false)
   })
 })
 

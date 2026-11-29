@@ -856,7 +856,7 @@ defineOptions({ name: 'AuthorDetailView' })
           />
 
           <div v-if="authorBooksViewMode === 'list' && books.length > 0" class="flex flex-col divide-y divide-border">
-            <BookListRow v-for="book in books" :key="book.id" :book="book" @action="handleBookAction(book, $event)" />
+            <BookListRow v-for="book in books" :key="book.id" :book="book" @action="handleBookAction(book, $event)" @update:book="handleBookUpdate" />
           </div>
 
           <div ref="sentinel" class="mt-4 flex h-8 items-center justify-center">

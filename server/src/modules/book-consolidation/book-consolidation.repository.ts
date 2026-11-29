@@ -517,7 +517,7 @@ export class BookConsolidationRepository {
   /** The rating of the latest completed read when there is one, else the kept book's, else the source's. Returns users whose rating changed. */
   async reconcileRatings(tx: ConsolidationTx, targetBookId: number, sourceBookId: number): Promise<number[]> {
     const before = rowsOf<{ user_id: number; rating: number | null }>(
-      await tx.execute(sql`select user_id, rating from user_book_ratings where book_id = ${targetBookId}`),
+      await tx.execute(sql`select user_id, coalesce(rating_exact, rating) as rating from user_book_ratings where book_id = ${targetBookId}`),
     );
     await tx.execute(sql`
       update user_book_ratings r set book_id = ${targetBookId}, updated_at = now()
@@ -525,17 +525,18 @@ export class BookConsolidationRepository {
     `);
     await tx.execute(sql`
       with latest as (
-        select distinct on (user_id) user_id, rating
+        select distinct on (user_id) user_id, rating, rating_exact
         from reading_attempts
         where book_id = ${targetBookId} and outcome = 'completed' and deleted_at is null
         order by user_id, coalesce(ended_on, started_on) desc nulls last, id desc
       )
-      update user_book_ratings r set rating = latest.rating, updated_at = now()
+      update user_book_ratings r set rating = latest.rating, rating_exact = latest.rating_exact, updated_at = now()
       from latest
-      where r.book_id = ${targetBookId} and r.user_id = latest.user_id and latest.rating is not null and r.rating is distinct from latest.rating
+      where r.book_id = ${targetBookId} and r.user_id = latest.user_id and latest.rating is not null
+        and (r.rating, r.rating_exact) is distinct from (latest.rating, latest.rating_exact)
     `);
     const after = rowsOf<{ user_id: number; rating: number | null }>(
-      await tx.execute(sql`select user_id, rating from user_book_ratings where book_id = ${targetBookId}`),
+      await tx.execute(sql`select user_id, coalesce(rating_exact, rating) as rating from user_book_ratings where book_id = ${targetBookId}`),
     );
     const previous = new Map(before.map((row) => [Number(row.user_id), row.rating]));
     return after.filter((row) => previous.get(Number(row.user_id)) !== row.rating).map((row) => Number(row.user_id));

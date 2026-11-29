@@ -158,6 +158,23 @@ describe('useTableCellEditor', () => {
     })
   })
 
+  it('saves and clears ratings through the personal rating endpoint', async () => {
+    const editor = useTableCellEditor()
+    const onSuccess = vi.fn<(patch: Partial<BookCard>) => void>()
+
+    for (const rating of [3.5, null]) {
+      const result = { rating: rating === null ? null : 4, ratingExact: rating }
+      mocks.api.mockResolvedValueOnce(Response.json(result))
+      await editor.saveCell(1, 'rating', rating, onSuccess)
+
+      expect(mocks.api).toHaveBeenLastCalledWith(
+        '/api/v1/books/1/personal-rating',
+        expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ rating }) }),
+      )
+      expect(onSuccess).toHaveBeenLastCalledWith(result)
+    }
+  })
+
   it('saveCell falls back to synthetic readStatus payload when status response JSON parsing fails', async () => {
     ;(mocks.api as Mock).mockResolvedValue({
       ok: true,

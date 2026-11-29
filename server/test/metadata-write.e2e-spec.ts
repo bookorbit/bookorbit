@@ -1609,7 +1609,9 @@ describe('Metadata write operations (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
       const before = await readFile(book.absolutePath);
       const metadataBefore = await context.db.query.bookMetadata.findFirst({ where: eq(schema.bookMetadata.bookId, book.bookId) });
       const caller = await createUserAndLogin(context, { permissions: [Permission.LibraryEditMetadata] });
+      const reader = await createUserAndLogin(context);
       await grantLibraryAccess(context, caller.userId, library.libraryId, 'viewer');
+      await grantLibraryAccess(context, reader.userId, library.libraryId, 'viewer');
       await setLibraryFileWriteSettings(context.db, library.libraryId, { fileWriteEnabled: true, fileWriteEpubEnabled: true });
       await context.db.update(schema.libraries).set({ fileRenameEnabled: true }).where(eq(schema.libraries.id, library.libraryId));
       const renameService = context.app.get(FileRenameService);
@@ -1625,6 +1627,29 @@ describe('Metadata write operations (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
         });
         expect(rename.statusCode).toBe(403);
         expect(performRename).not.toHaveBeenCalled();
+
+        const patchRating = (payload: Record<string, unknown>) =>
+          context.app.inject({
+            method: 'PATCH',
+            url: `/api/v1/books/${book.bookId}/personal-rating`,
+            headers: authHeader(reader.accessToken),
+            payload,
+          });
+        const legacyMetadata = await context.app.inject({
+          method: 'PATCH',
+          url: `/api/v1/books/${book.bookId}/metadata`,
+          headers: authHeader(reader.accessToken),
+          payload: { rating: 5 },
+        });
+        expect(legacyMetadata.statusCode).toBe(403);
+        expect((await patchRating({ rating: 0 })).statusCode).toBe(400);
+        expect((await patchRating({ rating: 3.25 })).statusCode).toBe(400);
+        expect((await patchRating({})).statusCode).toBe(400);
+        expect((await patchRating({ rating: 5, title: 'Other title' })).statusCode).toBe(400);
+        const rated = await patchRating({ rating: 3.5 });
+        expect(rated.statusCode).toBe(200);
+        expect(rated.json()).toMatchObject({ id: book.bookId, rating: 4, ratingExact: 3.5 });
+
         for (const rating of [4, null]) {
           const response = await context.app.inject({
             method: 'POST',
@@ -1636,11 +1661,34 @@ describe('Metadata write operations (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
           const personal = await context.db.query.userBookRatings.findFirst({ where: eq(schema.userBookRatings.userId, caller.userId) });
           expect(personal).toMatchObject({ bookId: book.bookId, rating });
         }
+        const stillRated = await context.app.inject({
+          method: 'GET',
+          url: `/api/v1/books/${book.bookId}`,
+          headers: authHeader(reader.accessToken),
+        });
+        expect(stillRated.json()).toMatchObject({ rating: 4, ratingExact: 3.5 });
+        const cleared = await patchRating({ rating: null });
+        expect(cleared.statusCode).toBe(200);
+        expect(cleared.json()).toMatchObject({ rating: null, ratingExact: null });
+        const bulk = await context.app.inject({
+          method: 'POST',
+          url: '/api/v1/books/bulk-set-rating',
+          headers: authHeader(reader.accessToken),
+          payload: { bookIds: [book.bookId, book.bookId], rating: 2.5 },
+        });
+        expect(bulk.statusCode).toBe(204);
+        const personal = await context.db.query.userBookRatings.findFirst({ where: eq(schema.userBookRatings.userId, reader.userId) });
+        expect(personal).toMatchObject({ bookId: book.bookId, rating: 3, ratingExact: 2.5 });
         expect(scheduleWrite).not.toHaveBeenCalled();
         expect(scheduleRename).not.toHaveBeenCalled();
         expect(await readFile(book.absolutePath)).toEqual(before);
         const metadataAfter = await context.db.query.bookMetadata.findFirst({ where: eq(schema.bookMetadata.bookId, book.bookId) });
         expect(metadataAfter).toEqual(metadataBefore);
+        await context.db
+          .update(schema.bookMetadata)
+          .set({ lockedFields: ['rating'] })
+          .where(eq(schema.bookMetadata.bookId, book.bookId));
+        expect((await patchRating({ rating: 1 })).statusCode).toBe(409);
       } finally {
         performRename.mockRestore();
         scheduleRename.mockRestore();

@@ -183,19 +183,22 @@ describe('Reading history (docker e2e)', { timeout: TIMEOUT }, () => {
 
   it('rates a read, and the latest finish carries the book rating both ways', async () => {
     expect((await rate(reader.token, comfortReads[1], 3)).json()).toEqual({ rating: 3, bookRatingChanged: false });
-    expect((await rate(reader.token, comfortReads[2], 5)).json()).toEqual({ rating: 5, bookRatingChanged: true });
+    expect((await rate(reader.token, comfortReads[2], 4.5)).json()).toEqual({ rating: 5, ratingExact: 4.5, bookRatingChanged: true });
     const [bookRating] = await ctx.db
-      .select({ rating: schema.userBookRatings.rating })
+      .select({ rating: schema.userBookRatings.rating, ratingExact: schema.userBookRatings.ratingExact })
       .from(schema.userBookRatings)
       .where(and(eq(schema.userBookRatings.userId, reader.id), eq(schema.userBookRatings.bookId, comfort)));
-    expect(bookRating.rating).toBe(5);
+    expect(bookRating).toEqual({ rating: 5, ratingExact: 4.5 });
+    const page = (await get<ReadingHistoryPage>(reader.token, `/reading-history?bookId=${comfort}`)).body;
+    expect(page.items.find((item) => item.id === comfortReads[2])).toMatchObject({ rating: 5, ratingExact: 4.5 });
 
     await ctx.app.get(BookRepository).bulkSetRating([comfort], 4, reader.id);
     const ratings = await ctx.db
-      .select({ id: schema.readingAttempts.id, rating: schema.readingAttempts.rating })
+      .select({ id: schema.readingAttempts.id, rating: schema.readingAttempts.rating, ratingExact: schema.readingAttempts.ratingExact })
       .from(schema.readingAttempts)
       .where(eq(schema.readingAttempts.bookId, comfort));
     expect(Object.fromEntries(ratings.map((row) => [row.id, row.rating]))).toMatchObject({ [comfortReads[1]]: 3, [comfortReads[2]]: 4 });
+    expect(ratings.find((row) => row.id === comfortReads[2])?.ratingExact).toBeNull();
     expect((await rate(reader.token, comfortReads[1], 9)).statusCode).toBe(400);
   });
 

@@ -50,6 +50,7 @@ const { t } = useI18n()
       :allow-move-to-library="true"
       @select="page.handleSelect(book.id, $event)"
       @action="page.handleBookAction(book, $event)"
+      @update:book="page.handleTableBookUpdate"
     />
   </div>
 

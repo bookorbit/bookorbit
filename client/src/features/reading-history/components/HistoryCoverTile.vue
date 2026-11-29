@@ -77,7 +77,7 @@ function handleSelect() {
     <span class="line-clamp-2 text-xs leading-4 font-semibold text-foreground">{{ title }}</span>
     <span class="-mt-0.5 flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
       <span class="truncate">{{ item.endedOn ? formatDay(item.endedOn) : t('readingHistory.row.noDate') }}</span>
-      <HistoryStars v-if="item.rating" :rating="item.rating" :size="10" />
+      <HistoryStars v-if="item.rating" :rating="item.ratingExact ?? item.rating" :size="10" />
     </span>
   </button>
 </template>

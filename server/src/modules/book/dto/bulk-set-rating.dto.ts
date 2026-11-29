@@ -1,10 +1,9 @@
-import { IsInt, IsOptional, Max, Min } from 'class-validator';
+import { PERSONAL_RATING_VALUES } from '@bookorbit/types';
+import { IsIn, IsOptional } from 'class-validator';
 import { BulkSelectionDto } from './bulk-selection.dto';
 
 export class BulkSetRatingDto extends BulkSelectionDto {
   @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(5)
+  @IsIn([...PERSONAL_RATING_VALUES])
   rating?: number | null;
 }

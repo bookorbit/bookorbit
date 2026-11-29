@@ -335,7 +335,14 @@ defineExpose({ openAddForm })
               <span class="font-medium text-foreground">{{ formatDuration(attempt.totalSeconds) }}</span>
             </template>
           </p>
-          <HistoryStars v-if="attempt.outcome" class="mt-1" interactive :rating="attempt.rating" :size="11" @rate="handleRate(attempt, $event)" />
+          <HistoryStars
+            v-if="attempt.outcome"
+            class="mt-1"
+            interactive
+            :rating="attempt.ratingExact ?? attempt.rating"
+            :size="11"
+            @rate="handleRate(attempt, $event)"
+          />
         </div>
       </li>
     </ol>

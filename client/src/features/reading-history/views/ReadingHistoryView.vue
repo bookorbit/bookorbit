@@ -121,14 +121,15 @@ function marksFor(attemptId: number) {
 async function handleRate(attemptId: number, rating: number | null) {
   const item = list.findItem(attemptId)
   if (!item || ratingBusyId.value !== null) return
-  const previous = item.rating
+  const previous = { rating: item.rating, ratingExact: item.ratingExact }
   ratingBusyId.value = attemptId
-  list.patchItem(attemptId, { rating })
+  list.patchItem(attemptId, { rating: rating === null ? null : Math.round(rating), ratingExact: rating })
   try {
-    await updateReadRating(attemptId, rating)
+    const updated = await updateReadRating(attemptId, rating)
+    list.patchItem(attemptId, { rating: updated.rating, ratingExact: updated.ratingExact ?? null })
     refreshSummary()
   } catch {
-    list.patchItem(attemptId, { rating: previous })
+    list.patchItem(attemptId, previous)
     toast.error(t('readingHistory.rating.failed'))
   } finally {
     ratingBusyId.value = null

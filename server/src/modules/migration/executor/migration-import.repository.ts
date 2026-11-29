@@ -562,6 +562,7 @@ export class MigrationImportRepository {
           target: [schema.userBookRatings.userId, schema.userBookRatings.bookId],
           set: {
             rating: sql`excluded.rating`,
+            ratingExact: sql`excluded.rating_exact`,
             updatedAt: sql`excluded.updated_at`,
           },
         });

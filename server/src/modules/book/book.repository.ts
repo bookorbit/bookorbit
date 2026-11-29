@@ -27,6 +27,8 @@ import {
   normalizeCoverAspectRatio,
 } from '@bookorbit/types';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
+import { chunk } from '../../common/utils/batch.utils';
+import { ratingColumns } from '../../common/utils/rating.utils';
 import { rankFileRowsByBook } from '../../common/utils/primary-file-selection.utils';
 import { accentInsensitiveIlike } from '../../common/utils/accent-insensitive-search.utils';
 import { advanceIsoTimestamp } from '../../common/utils/iso-timestamp.utils';
@@ -105,6 +107,7 @@ type CollapsedRawRow = {
   published_year: number | null;
   language: string | null;
   rating: number | null;
+  rating_exact: number | null;
   metadata_score: number | null;
   cover_source: string | null;
   locked_fields: string[] | null;
@@ -599,6 +602,7 @@ export class BookRepository {
         publishedYear: bookMetadata.publishedYear,
         language: bookMetadata.language,
         rating: userBookRatings.rating,
+        ratingExact: userBookRatings.ratingExact,
         coverSource: bookMetadata.coverSource,
         lockedFields: bookMetadata.lockedFields,
         subtitle: bookMetadata.subtitle,
@@ -1017,6 +1021,7 @@ export class BookRepository {
       publishedYear: number | null;
       language: string | null;
       rating: number | null;
+      ratingExact?: number | null;
       metadataScore: number | null;
       coverSource: string | null;
       lockedFields: string[] | null;
@@ -1265,6 +1270,7 @@ export class BookRepository {
           base.original_published_year,
           base.language,
           ubr.rating,
+          ubr.rating_exact,
           base.cover_source,
           base.locked_fields,
           base.publisher,
@@ -1350,6 +1356,7 @@ export class BookRepository {
       publishedYear: r.published_year,
       language: r.language,
       rating: r.rating,
+      ratingExact: r.rating_exact,
       metadataScore: r.metadata_score !== null ? Number(r.metadata_score) : null,
       coverSource: r.cover_source,
       lockedFields: r.locked_fields,
@@ -1744,11 +1751,11 @@ export class BookRepository {
 
   async findRatingByBookAndUser(bookId: number, userId: number): Promise<number | null> {
     const [row] = await this.db
-      .select({ rating: userBookRatings.rating })
+      .select({ rating: userBookRatings.rating, ratingExact: userBookRatings.ratingExact })
       .from(userBookRatings)
       .where(and(eq(userBookRatings.bookId, bookId), eq(userBookRatings.userId, userId)))
       .limit(1);
-    return row?.rating ?? null;
+    return row?.ratingExact ?? row?.rating ?? null;
   }
 
   async findCollectionsByBookId(bookId: number, userId: number): Promise<{ id: number; name: string }[]> {
@@ -2248,9 +2255,13 @@ export class BookRepository {
     return result.rows.map((row) => ({ format: row.format, count: Number(row.count) }));
   }
 
-  async findLibraryIdsByBookIds(bookIds: number[]): Promise<{ id: number; libraryId: number }[]> {
+  async findLibraryIdsByBookIds(bookIds: number[], contentFilters?: ContentFilterRules): Promise<{ id: number; libraryId: number }[]> {
     if (bookIds.length === 0) return [];
-    return this.db.select({ id: books.id, libraryId: books.libraryId }).from(books).where(inArray(books.id, bookIds));
+    const filterClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
+    return this.db
+      .select({ id: books.id, libraryId: books.libraryId })
+      .from(books)
+      .where(and(inArray(books.id, bookIds), ...filterClauses));
   }
 
   async findDeletionFiles(bookIds: number[]) {
@@ -2596,26 +2607,30 @@ export class BookRepository {
   async bulkSetRating(bookIds: number[], rating: number | null, userId: number): Promise<void> {
     if (bookIds.length === 0) return;
 
+    const updatedAt = new Date();
+    const columns = ratingColumns(rating);
     await this.db.transaction(async (tx) => {
-      await tx
-        .insert(userBookRatings)
-        .values(bookIds.map((bookId) => ({ userId, bookId, rating })))
-        .onConflictDoUpdate({
-          target: [userBookRatings.userId, userBookRatings.bookId],
-          set: { rating, updatedAt: new Date() },
-        });
-      await tx.execute(sql`
-        update ${schema.readingAttempts} set rating = ${rating}
-        where ${schema.readingAttempts.id} in (
-          select distinct on (ra.book_id) ra.id from ${schema.readingAttempts} ra
-          where ra.user_id = ${userId} and ra.book_id in (${sql.join(
-            bookIds.map((bookId) => sql`${bookId}`),
-            sql`, `,
-          )})
-            and ra.outcome = 'completed' and ra.deleted_at is null
-          order by ra.book_id, ra.ended_on desc nulls last, ra.id desc
-        )
-      `);
+      for (const ids of chunk(bookIds, 1000)) {
+        await tx
+          .insert(userBookRatings)
+          .values(ids.map((bookId) => ({ userId, bookId, ...columns, updatedAt })))
+          .onConflictDoUpdate({
+            target: [userBookRatings.userId, userBookRatings.bookId],
+            set: { ...columns, updatedAt },
+          });
+        await tx.execute(sql`
+          update ${schema.readingAttempts} set rating = ${columns.rating}, rating_exact = ${columns.ratingExact}
+          where ${schema.readingAttempts.id} in (
+            select distinct on (ra.book_id) ra.id from ${schema.readingAttempts} ra
+            where ra.user_id = ${userId} and ra.book_id in (${sql.join(
+              ids.map((bookId) => sql`${bookId}`),
+              sql`, `,
+            )})
+              and ra.outcome = 'completed' and ra.deleted_at is null
+            order by ra.book_id, ra.ended_on desc nulls last, ra.id desc
+          )
+        `);
+      }
     });
   }
 

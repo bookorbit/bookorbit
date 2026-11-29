@@ -715,7 +715,11 @@ export class KoreaderPluginRepository {
         .values(batch.map((entry) => ({ userId, bookId: entry.bookId, rating: entry.rating, updatedAt })))
         .onConflictDoUpdate({
           target: [schema.userBookRatings.userId, schema.userBookRatings.bookId],
-          set: { rating: sql`excluded.rating`, updatedAt: sql`excluded.updated_at` },
+          set: {
+            rating: sql`excluded.rating`,
+            ratingExact: sql`case when ${schema.userBookRatings.rating} = excluded.rating then ${schema.userBookRatings.ratingExact} end`,
+            updatedAt: sql`excluded.updated_at`,
+          },
         });
     }
   }
