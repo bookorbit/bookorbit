@@ -20,6 +20,11 @@ export interface ThemeStyleDefinition {
     glowTexture: boolean
   }
   /**
+   * Whether the top glow, past full reach, lets its light fall onto the main column's cards. A style with
+   * opaque panels needs it, or its reach stops at the strip above them.
+   */
+  glowSpill: boolean
+  /**
    * Shared settings this style fixes. While it is applied the pinned value is used and its control
    * is hidden; the user's own value stays stored for the styles that do not pin it.
    */
@@ -35,12 +40,14 @@ const STYLE_DEFINITIONS: Record<Style, Omit<ThemeStyleDefinition, 'id'>> = {
     labelKey: 'settings.appearance.theme.style.bookorbit.label',
     descriptionKey: 'settings.appearance.theme.style.bookorbit.description',
     controls: { surfacePalette: false, glowTexture: false },
+    glowSpill: false,
     pinned: {},
   },
   nostalgia: {
     labelKey: 'settings.appearance.theme.style.nostalgia.label',
     descriptionKey: 'settings.appearance.theme.style.nostalgia.description',
     controls: { surfacePalette: true, glowTexture: true },
+    glowSpill: true,
     // No pattern behind the glow, solid panels, and no lift: the dark ladder in styles/nostalgia.css is the
     // classic ash ladder as is.
     pinned: { background: 'none', brightness: 0, surfaceOpacity: 100 },

@@ -151,6 +151,7 @@
         "topGlow": {
           "label": "Top glow",
           "hint": "How far the accent glow reaches down the page. Slide all the way left to turn it off.",
+          "hintSpill": "How bright the accent glow is. Past 100%, its light also falls on the cards below it. Slide all the way left to turn it off.",
           "value": "{value}%",
           "off": "Off"
         },

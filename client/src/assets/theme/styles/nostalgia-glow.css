@@ -29,6 +29,45 @@ html[data-style='nostalgia'].dark {
   --glow-texture-squares: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 84' fill='%23fff'%3E%3Crect x='1' y='1' width='19' height='19' fill-opacity='0.056'/%3E%3Crect x='22' y='1' width='19' height='19' fill-opacity='0.042'/%3E%3Crect x='43' y='1' width='19' height='19' fill-opacity='0.082'/%3E%3Crect x='64' y='1' width='19' height='19' fill-opacity='0.036'/%3E%3Crect x='1' y='22' width='19' height='19' fill-opacity='0.073'/%3E%3Crect x='22' y='22' width='19' height='19' fill-opacity='0.059'/%3E%3Crect x='43' y='22' width='19' height='19' fill-opacity='0.035'/%3E%3Crect x='64' y='22' width='19' height='19' fill-opacity='0.071'/%3E%3Crect x='1' y='43' width='19' height='19' fill-opacity='0.033'/%3E%3Crect x='22' y='43' width='19' height='19' fill-opacity='0.065'/%3E%3Crect x='43' y='43' width='19' height='19' fill-opacity='0.036'/%3E%3Crect x='64' y='43' width='19' height='19' fill-opacity='0.037'/%3E%3Crect x='1' y='64' width='19' height='19' fill-opacity='0.064'/%3E%3Crect x='22' y='64' width='19' height='19' fill-opacity='0.096'/%3E%3Crect x='43' y='64' width='19' height='19' fill-opacity='0.04'/%3E%3Crect x='64' y='64' width='19' height='19' fill-opacity='0.048'/%3E%3C/svg%3E");
 }
 
+/* The reach in two halves. Up to 100% it sets how bright the glow and its drawing are in the open strip
+   above the panels, at a fixed height; 50% paints the drawing as it always has. Past 100% the light also
+   lands on the card surfaces below (main.css), and falls further down the page as the reach grows. */
+html[data-style='nostalgia'] {
+  --glow-fill: min(1, var(--glow-reach));
+  --glow-spill: max(0, var(--glow-reach) - 1);
+  --glow-fall: calc(14rem + var(--glow-spill) * 34rem);
+  --glow-height: var(--glow-fall);
+  --glow-texture-opacity: min(1, 0.3 + var(--glow-fill) * 1.4);
+  --glow-light-a: calc(var(--glow-fill) * 34%);
+  --glow-surface-a: calc(var(--glow-spill) * 9%);
+  --glow-light: radial-gradient(
+    62% 100% at 50% 0%,
+    color-mix(in oklch, var(--primary) var(--glow-light-a), transparent) 0%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-light-a) * 0.771), transparent) 15%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-light-a) * 0.565), transparent) 30%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-light-a) * 0.384), transparent) 45%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-light-a) * 0.231), transparent) 60%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-light-a) * 0.076), transparent) 80%,
+    transparent 100%
+  );
+  --glow-spill-surface: radial-gradient(
+    ellipse calc(var(--glow-cw, 100vw) * 0.62) var(--glow-fall) at var(--glow-cx, 50vw) var(--glow-cy, 0px),
+    color-mix(in oklch, var(--primary) var(--glow-surface-a), transparent) 0%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-surface-a) * 0.771), transparent) 15%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-surface-a) * 0.565), transparent) 30%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-surface-a) * 0.384), transparent) 45%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-surface-a) * 0.231), transparent) 60%,
+    color-mix(in oklch, var(--primary) calc(var(--glow-surface-a) * 0.076), transparent) 80%,
+    transparent 100%
+  );
+}
+
+html[data-style='nostalgia'].dark {
+  --glow-light-a: calc(var(--glow-fill) * 52%);
+  --glow-surface-a: calc(var(--glow-spill) * 18%);
+  --glow-texture-filter: brightness(calc(0.8 + var(--glow-fill) * 0.4));
+}
+
 :is(html[data-style='nostalgia'], .glow-texture-tile) {
   --glow-texture: var(--glow-texture-galaxy);
   --glow-texture-size: 2400px 720px;
