@@ -183,11 +183,11 @@ function handleRemove(attemptId: number, trigger: HTMLButtonElement) {
         />
         <span class="ms-1 truncate">{{ sourceLine }}</span>
       </span>
-      <HistoryStars v-if="item.rating" :rating="item.rating" class="mt-0.5 2xl:hidden" />
+      <HistoryStars v-if="item.rating" :rating="item.ratingExact ?? item.rating" class="mt-0.5 2xl:hidden" />
     </div>
 
     <div class="hidden justify-end pt-0.5 2xl:flex">
-      <HistoryStars v-if="item.rating" :rating="item.rating" />
+      <HistoryStars v-if="item.rating" :rating="item.ratingExact ?? item.rating" />
       <HistoryStars
         v-else
         interactive

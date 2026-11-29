@@ -172,6 +172,14 @@
   --glow-texture: none;
   --glow-texture-size: auto;
   --glow-texture-repeat: repeat;
+  /* What .shell-glow paints. By default the reach only stretches the band; a style may instead spend the
+     reach on brightness (--glow-texture-opacity, --glow-texture-filter) and, past full reach, on the
+     light it lets fall onto the cards below (--glow-spill-surface; see main.css). */
+  --glow-height: calc(var(--glow-band) * var(--glow-reach));
+  --glow-light: var(--glow-image);
+  --glow-texture-opacity: 1;
+  --glow-texture-filter: none;
+  --glow-spill-surface: none;
 
   /* How a grid cover answers the pointer. */
   --cover-hover-transform: scale(1.02);

@@ -2016,25 +2016,28 @@ describe('BookRepository', () => {
       return { tx, db: { transaction: vi.fn((callback: (executor: typeof tx) => Promise<void>) => callback(tx)) } };
     }
 
-    it('upserts a rating row per book id and gives each book the same stars on its latest finished read', async () => {
+    it.each([
+      { rating: 4, ratingExact: null, selectedRating: 4 },
+      { rating: 4, ratingExact: 3.5, selectedRating: 3.5 },
+    ])('stores $selectedRating on each book and its latest finished read', async ({ rating, ratingExact, selectedRating }) => {
       const insertChain = makeInsertChain();
       const { tx, db } = ratingDb(insertChain);
       const repo = new BookRepository(db as never);
 
-      await repo.bulkSetRating([10, 20], 4, 7);
+      await repo.bulkSetRating([10, 20], selectedRating, 7);
 
       const readUpdate = new PgDialect().sqlToQuery(tx.execute.mock.calls[0]![0]);
-      expect(readUpdate.sql).toContain('update "reading_attempts" set rating =');
+      expect(readUpdate.sql).toContain('update "reading_attempts" set rating = $1, rating_exact = $2');
       expect(readUpdate.sql).toContain('order by ra.book_id, ra.ended_on desc nulls last, ra.id desc');
-      expect(readUpdate.params).toEqual([4, 7, 10, 20]);
+      expect(readUpdate.params).toEqual([rating, ratingExact, 7, 10, 20]);
 
       expect(insertChain.values).toHaveBeenCalledWith([
-        { userId: 7, bookId: 10, rating: 4 },
-        { userId: 7, bookId: 20, rating: 4 },
+        { userId: 7, bookId: 10, rating, ratingExact, updatedAt: expect.any(Date) },
+        { userId: 7, bookId: 20, rating, ratingExact, updatedAt: expect.any(Date) },
       ]);
       expect(insertChain.onConflictDoUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
-          set: expect.objectContaining({ rating: 4 }),
+          set: expect.objectContaining({ rating, ratingExact }),
         }),
       );
     });
@@ -2046,10 +2049,10 @@ describe('BookRepository', () => {
 
       await repo.bulkSetRating([10], null, 7);
 
-      expect(insertChain.values).toHaveBeenCalledWith([{ userId: 7, bookId: 10, rating: null }]);
+      expect(insertChain.values).toHaveBeenCalledWith([{ userId: 7, bookId: 10, rating: null, ratingExact: null, updatedAt: expect.any(Date) }]);
       expect(insertChain.onConflictDoUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
-          set: expect.objectContaining({ rating: null }),
+          set: expect.objectContaining({ rating: null, ratingExact: null }),
         }),
       );
     });

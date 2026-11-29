@@ -258,8 +258,8 @@
 /* A zero-height flow item at the top of the main inset. Being in flow, it spans the inset's content box,
    which ends at the sidebar's edge, so the glow centres on the main column and follows the sidebar as it
    resizes or collapses. Its layers sit at a negative z-index, under the shell's content like the
-   background patterns. The texture is a layer of its own so its tiles keep their size; the reach only
-   moves the fade. */
+   background patterns. The texture is a layer of its own so its tiles keep their size; the reach moves
+   the fade, or for a style that sets the --glow-* tokens in tokens.css, the brightness. */
 .shell-glow {
   position: relative;
   flex: none;
@@ -272,7 +272,7 @@
   position: absolute;
   inset: 0 0 auto;
   z-index: -1;
-  height: calc(var(--glow-band) * var(--glow-reach));
+  height: var(--glow-height);
   pointer-events: none;
 }
 
@@ -283,15 +283,40 @@
   background-repeat: var(--glow-texture-repeat);
   -webkit-mask-image: radial-gradient(ellipse 62% 100% at 50% 0%, #000 0%, transparent 100%);
   mask-image: radial-gradient(ellipse 62% 100% at 50% 0%, #000 0%, transparent 100%);
+  opacity: var(--glow-texture-opacity);
+  filter: var(--glow-texture-filter);
 }
 
 .shell-glow::after {
-  background-image: var(--glow-image);
+  background-image: var(--glow-light);
   background-repeat: no-repeat;
 }
 
 html[data-glow='off'] .shell-glow {
   display: none;
+}
+
+/* Past full reach, a style that defines the spill light (Nostalgia) lets the glow land on the main
+   column's card surfaces, solid or see-through; the theme store sets data-glow-spill only then. The light is
+   one image fixed to the window and centred on the column (--glow-cx from AppLayout), so each card is lit
+   by where it sits on screen, neighbouring cards join up, and the light stays put while the page scrolls
+   under it. It is only a background image: cards keep their colour, borders, hover states and layout.
+   iOS WebKit draws fixed backgrounds as if they scrolled, which would light every card as if it sat at the
+   top, so it is left out there. */
+@supports not (-webkit-touch-callout: none) {
+  html[data-glow-spill]
+    .app-shell-scroll
+    :is([class^='bg-card'], [class*=' bg-card']):not(
+      [class*='bg-linear'],
+      [class*='bg-radial'],
+      [class*='bg-conic'],
+      [class*='bg-gradient'],
+      [class*='bg-[url'],
+      [class*='bg-(']
+    ) {
+    background-image: var(--glow-spill-surface);
+    background-attachment: fixed;
+  }
 }
 
 /* A glow texture picker tile: the top of the main column in miniature. Both layers are drawn at page scale

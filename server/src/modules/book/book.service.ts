@@ -24,6 +24,7 @@ import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { isUniqueViolation } from '../../common/utils/db-error.utils';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
 import { chunk, mapWithConcurrency } from '../../common/utils/batch.utils';
+import { ratingColumns } from '../../common/utils/rating.utils';
 import { SelfWriteRegistry } from '../../common/services/self-write-registry.service';
 import { FileLockService, bookOperationLockKey } from '../../common/services/file-lock.service';
 import { selectPrimaryFile } from '../../common/utils/primary-file-selection.utils';
@@ -409,10 +410,15 @@ export class BookService {
     bookIds: number[],
     user: RequestUser,
     required: AccessLevel = 'viewer',
+    contentFilters?: ContentFilterRules,
   ): Promise<{ id: number; libraryId: number }[]> {
     const uniqueBookIds = [...new Set(bookIds)];
     const rows: { id: number; libraryId: number }[] = [];
-    for (const ids of chunk(uniqueBookIds, BOOK_ID_QUERY_CHUNK)) rows.push(...(await this.bookRepo.findLibraryIdsByBookIds(ids)));
+    for (const ids of chunk(uniqueBookIds, BOOK_ID_QUERY_CHUNK)) {
+      rows.push(
+        ...(contentFilters ? await this.bookRepo.findLibraryIdsByBookIds(ids, contentFilters) : await this.bookRepo.findLibraryIdsByBookIds(ids)),
+      );
+    }
     if (rows.length !== uniqueBookIds.length) {
       throw new NotFoundException('One or more books were not found');
     }
@@ -2342,13 +2348,7 @@ export class BookService {
     }
 
     if (dto.rating !== undefined) {
-      const rating = dto.rating ?? null;
-      await this.bookRepo.bulkSetRating([id], rating, user.id);
-      this.achievementEvents?.emit(ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, {
-        userId: user.id,
-        bookIds: [id],
-        rating,
-      });
+      await this.writePersonalRatings([id], dto.rating, user.id);
     }
 
     // Clearing is intentionally not propagated, so it can't disrupt an unrelated active sync.
@@ -3013,20 +3013,22 @@ export class BookService {
     const event = 'book.bulk.set_rating';
     const startedAt = Date.now();
     this.logger.log(`[${event}] [start] userId=${user.id} count=${bookIds.length} rating=${rating ?? 'null'} - bulk set rating started`);
-    await this.verifyLibraryAccessForBookIds(bookIds, user);
-    const lockedIds = await this.bookMetadataLockService.getBookIdsWithLockedField(bookIds, 'rating');
-    const updatableIds = bookIds.filter((bookId) => !lockedIds.has(bookId));
-    if (updatableIds.length > 0) {
-      await this.bookRepo.bulkSetRating(updatableIds, rating, user.id);
-      this.achievementEvents?.emit(ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, {
-        userId: user.id,
-        bookIds: updatableIds,
-        rating,
-      });
+    const uniqueIds = [...new Set(bookIds)];
+    await this.verifyLibraryAccessForBookIds(uniqueIds, user, 'viewer', this.isSuperuser(user) ? undefined : user.contentFilters);
+    const updatableIds: number[] = [];
+    for (const ids of chunk(uniqueIds, BOOK_ID_QUERY_CHUNK)) {
+      const lockedIds = await this.bookMetadataLockService.getBookIdsWithLockedField(ids, 'rating');
+      updatableIds.push(...ids.filter((id) => !lockedIds.has(id)));
     }
+    if (updatableIds.length > 0) await this.writePersonalRatings(updatableIds, rating, user.id);
     this.logger.log(
-      `[${event}] [end] userId=${user.id} count=${bookIds.length} rating=${rating ?? 'null'} updated=${updatableIds.length} skippedLocked=${lockedIds.size} durationMs=${Date.now() - startedAt} - bulk set rating completed`,
+      `[${event}] [end] userId=${user.id} count=${uniqueIds.length} rating=${rating ?? 'null'} updated=${updatableIds.length} skippedLocked=${uniqueIds.length - updatableIds.length} durationMs=${Date.now() - startedAt} - bulk set rating completed`,
     );
+  }
+
+  private async writePersonalRatings(bookIds: number[], rating: number | null, userId: number): Promise<void> {
+    await this.bookRepo.bulkSetRating(bookIds, rating, userId);
+    this.achievementEvents?.emit(ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, { userId, bookIds, rating });
   }
 
   private parseBulkOriginalPublishedYear(value: string | number | string[] | null | undefined): number | null {
@@ -3898,7 +3900,7 @@ export class BookService {
       seriesName: meta?.seriesName ?? null,
       seriesIndex: meta?.seriesIndex ?? null,
       seriesMemberships: seriesMembershipRows,
-      rating: personalRating,
+      ...ratingColumns(personalRating),
       personalNote: personalNote?.note ?? null,
       personalNoteUpdatedAt: personalNote ? new Date(personalNote.updatedAt) : null,
       communityRatings: this.mapCommunityRatingRows(communityRatingRows),
@@ -4217,6 +4219,13 @@ export class BookService {
     // A body without `note` leaves the note alone, as an omitted key does on the other partial
     // routes; `null` clears it. The web and every iOS build send the key, null included.
     if (dto.note !== undefined) await this.userBookNoteService.setNote(user.id, id, dto.note);
+    return this.getDetail(id, user);
+  }
+
+  async updatePersonalRating(id: number, rating: number | null, user: RequestUser): Promise<BookDetailDto> {
+    await this.verifyBookAccess(id, user);
+    await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
+    await this.writePersonalRatings([id], rating, user.id);
     return this.getDetail(id, user);
   }
 

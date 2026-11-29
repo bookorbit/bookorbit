@@ -21,9 +21,18 @@ const props = withDefaults(
     showLabel?: boolean
     /** Leave the phone bar to search: the filter popover covers the same ground there. */
     hideOnPhone?: boolean
+    /** On a phone the folded button shows only its icon slot; its words stay for screen readers. */
+    phoneIconOnly?: boolean
     popoverClass?: string
   }>(),
-  { value: null, active: false, showLabel: true, hideOnPhone: false, popoverClass: 'w-auto max-w-[min(560px,calc(100vw-24px))] p-3' },
+  {
+    value: null,
+    active: false,
+    showLabel: true,
+    hideOnPhone: false,
+    phoneIconOnly: false,
+    popoverClass: 'w-auto max-w-[min(560px,calc(100vw-24px))] p-3',
+  },
 )
 
 const SEARCH_MIN = 240
@@ -82,7 +91,7 @@ defineExpose({ measure })
         <button type="button" :class="cn(barButton, props.active && barButtonOn)" :title="label">
           <slot name="icon" />
           <span v-if="value" class="hidden text-muted-foreground xl:inline">{{ label }}</span>
-          <span class="max-w-[10rem] truncate">{{ value ?? label }}</span>
+          <span class="max-w-[10rem] truncate" :class="phoneIconOnly && 'max-sm:sr-only'">{{ value ?? label }}</span>
           <ChevronDown :size="13" class="-ms-0.5" :class="props.active ? 'text-primary' : 'text-muted-foreground'" aria-hidden="true" />
         </button>
       </PopoverTrigger>

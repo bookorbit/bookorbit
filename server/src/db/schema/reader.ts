@@ -77,6 +77,7 @@ export const readingAttempts = pgTable(
     externalId: varchar('external_id', { length: 255 }),
     // This read's own 1-5 stars. The book's rating follows its latest finished read.
     rating: smallint('rating'),
+    ratingExact: real('rating_exact'),
     // Written just before the book is deleted, so the read can still be named afterwards.
     bookTitleSnapshot: varchar('book_title_snapshot', { length: 1000 }),
     // A JSON array of names: author names can contain commas.
@@ -107,6 +108,10 @@ export const readingAttempts = pgTable(
     check('reading_attempts_end_after_start_chk', sql`${t.endedOn} is null or ${t.startedOn} is null or ${t.endedOn} >= ${t.startedOn}`),
     check('reading_attempts_closed_has_outcome_chk', sql`${t.endedOn} is null or ${t.outcome} is not null`),
     check('reading_attempts_rating_range_chk', sql`${t.rating} is null or (${t.rating} >= 1 and ${t.rating} <= 5)`),
+    check(
+      'reading_attempts_rating_exact_chk',
+      sql`${t.ratingExact} is null or (${t.ratingExact} in (0.5, 1.5, 2.5, 3.5, 4.5) and ${t.rating} is not null and ${t.rating} = ceil(${t.ratingExact}))`,
+    ),
   ],
 );
 
@@ -123,6 +128,7 @@ export const userBookRatings = pgTable(
       .notNull()
       .references(() => books.id, { onDelete: 'cascade' }),
     rating: integer('rating'),
+    ratingExact: real('rating_exact'),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow()
@@ -134,6 +140,10 @@ export const userBookRatings = pgTable(
     index('ubr_book_id_idx').on(t.bookId),
     index('ubr_book_user_rating_idx').on(t.bookId, t.userId),
     check('user_book_ratings_rating_range_chk', sql`${t.rating} is null or (${t.rating} >= 1 and ${t.rating} <= 5)`),
+    check(
+      'user_book_ratings_rating_exact_chk',
+      sql`${t.ratingExact} is null or (${t.ratingExact} in (0.5, 1.5, 2.5, 3.5, 4.5) and ${t.rating} is not null and ${t.rating} = ceil(${t.ratingExact}))`,
+    ),
   ],
 );
 

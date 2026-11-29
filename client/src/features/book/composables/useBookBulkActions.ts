@@ -370,7 +370,8 @@ export function useBookBulkActions(
     const skippedCount = ids.length - editableIds.length
     updateSelectedBooks(editableIds, (book) => ({
       ...book,
-      rating,
+      rating: rating === null ? null : Math.round(rating),
+      ratingExact: rating !== null && !Number.isInteger(rating) ? rating : null,
     }))
     const count = querySelection?.value ? querySelection.value.total : editableIds.length
     if (rating === null) {

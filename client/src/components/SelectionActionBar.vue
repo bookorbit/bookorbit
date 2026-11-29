@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PersonalRatingStars from '@/features/book/components/PersonalRatingStars.vue'
 import { computed, nextTick, ref, useSlots, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -145,7 +146,6 @@ const slots = useSlots()
 const hasCustomContent = computed(() => Boolean(slots.content))
 const canBulkActions = computed(() => !isDemoRestrictedAccount.value)
 const canDownload = computed(() => hasPermission('library_download') && canBulkActions.value)
-const canSetRating = computed(() => hasPermission('library_edit_metadata') && canBulkActions.value)
 const canEditMetadata = computed(() => hasPermission('library_edit_metadata') && canBulkActions.value && props.metadataEditable !== false)
 const canMoveToLibrary = computed(() => hasPermission('library_edit_metadata') && canBulkActions.value && props.metadataEditable !== false)
 const canMerge = computed(() => props.merge !== null && canBulkActions.value)
@@ -469,7 +469,7 @@ watch(
               <TooltipContent side="top">{{ t('components.selectionActionBar.setReadingStatus') }}</TooltipContent>
             </Tooltip>
 
-            <Tooltip v-if="canSetRating">
+            <Tooltip v-if="canBulkActions">
               <TooltipTrigger as-child>
                 <button
                   data-testid="action-bulk-set-rating"
@@ -751,7 +751,7 @@ watch(
               t('components.selectionActionBar.setRatingLabel')
             }}</span>
             <div :class="DIVIDER" />
-            <button v-for="n in [1, 2, 3, 4, 5]" :key="n" :class="BTN_TEXT_PRIMARY" @click="onSetRating(n)">{{ n }}</button>
+            <PersonalRatingStars :rating="null" interactive :size="18" @rate="onSetRating" />
             <button :class="BTN_TEXT_CANCEL" @click="clearRating">{{ t('components.selectionActionBar.clear') }}</button>
             <div :class="DIVIDER" />
             <button :class="BTN_TEXT_CANCEL" @click="ratingMenuOpen = false">{{ t('common.cancel') }}</button>

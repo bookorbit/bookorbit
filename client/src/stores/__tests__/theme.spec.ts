@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_GLOW_TEXTURE, GLOW_REACH_DEFAULT } from '@bookorbit/types'
-import { useThemeStore } from '../theme'
+import { GLOW_FULL_REACH, useThemeStore } from '../theme'
 
 function createColorSchemeQuery(matches: boolean) {
   const listeners = new Set<(event: MediaQueryListEvent) => void>()
@@ -429,6 +429,41 @@ describe('useThemeStore', () => {
       expect(root.getAttribute('data-glow-texture')).toBe('milky-way')
       await nextTick()
       expect(localStorage.getItem('glowTexture')).toBe('"milky-way"')
+    })
+
+    it('lets the Nostalgia glow spill onto the cards only past full reach', () => {
+      setActivePinia(createPinia())
+      const store = useThemeStore()
+      const root = document.documentElement
+      store.setStyle('nostalgia')
+
+      expect(store.glowSpillAvailable).toBe(true)
+      expect(root.hasAttribute('data-glow-spill')).toBe(false)
+
+      store.setGlowReach(GLOW_FULL_REACH)
+      expect(root.hasAttribute('data-glow-spill')).toBe(false)
+
+      store.setGlowReach(GLOW_FULL_REACH + 10)
+      expect(root.hasAttribute('data-glow-spill')).toBe(true)
+
+      store.setStyle('bookorbit')
+      expect(store.glowSpillAvailable).toBe(false)
+      expect(root.hasAttribute('data-glow-spill')).toBe(false)
+    })
+
+    it('keeps the glow off the cards where fixed backgrounds scroll (iOS WebKit)', () => {
+      vi.stubGlobal('CSS', { supports: vi.fn<(property: string, value: string) => boolean>((property) => property === '-webkit-touch-callout') })
+      try {
+        setActivePinia(createPinia())
+        const store = useThemeStore()
+        store.setStyle('nostalgia')
+        store.setGlowReach(200)
+
+        expect(store.glowSpillAvailable).toBe(false)
+        expect(document.documentElement.hasAttribute('data-glow-spill')).toBe(false)
+      } finally {
+        vi.unstubAllGlobals()
+      }
     })
 
     it('falls back to the default glow texture for one this build does not know', () => {

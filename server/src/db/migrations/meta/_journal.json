@@ -1191,6 +1191,13 @@
       "when": 1795840969524,
       "tag": "0169_add_library_read_only",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1795921933964,
+      "tag": "0170_add_half_star_ratings",
+      "breakpoints": true
     }
   ]
 }

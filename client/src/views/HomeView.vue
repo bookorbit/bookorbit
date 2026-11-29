@@ -1050,6 +1050,7 @@ defineOptions({ name: 'HomeView' })
               :allow-move-to-library="true"
               @action="handleBookAction(book, $event)"
               @select="handleSelect(book.id, $event)"
+              @update:book="handleTableBookUpdate"
             />
           </div>
 

@@ -3,7 +3,7 @@ import { isAudioFormat } from '@bookorbit/types'
 import { COLUMN_DEF_MAP, isCustomColumnId, parseCustomFieldId, type ColumnDef } from './tableColumnSchema'
 import type { useTableLocks } from './useTableLocks'
 
-const PERSONAL_STATE_COLUMN_IDS = new Set(['readStatus'])
+const PERSONAL_STATE_COLUMN_IDS = new Set(['readStatus', 'rating'])
 
 export function useTableCellHelpers(
   locks: ReturnType<typeof useTableLocks>,
