@@ -138,6 +138,16 @@ describe('BookFilterBuilder', () => {
     expect(lastUpdate(wrapper)).toEqual(group({ type: 'rule', field: 'storyArc', operator: 'includesAny', value: values }))
   })
 
+  it('builds a Narrator rule from the selected names', async () => {
+    const wrapper = mountBuilder()
+    await addField(wrapper, 'narrator')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(rowOperators(rows(wrapper)[0]!)).toEqual(['includesAny', 'includesAll', 'excludesAll', 'isNotEmpty', 'isEmpty'])
+    const values = ['Ray Porter', 'Jeff Hays']
+    wrapper.getComponent({ name: 'FilterListValues' }).vm.$emit('update:modelValue', values)
+    expect(lastUpdate(wrapper)).toEqual(group({ type: 'rule', field: 'narrator', operator: 'includesAny', value: values }))
+  })
+
   it('leaves a row without a value on screen but out of what it sends', async () => {
     const wrapper = mountBuilder({ modelValue: group(dune) })
 

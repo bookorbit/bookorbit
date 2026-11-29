@@ -54,7 +54,7 @@ import {
 } from '@bookorbit/types';
 
 import { accentInsensitiveIlike } from '../../common/utils/accent-insensitive-search.utils';
-import { aiArtifacts, authors, bookCustomMetadataValues, bookFileTexts, bookMetadata, books, collections } from '../../db/schema';
+import { aiArtifacts, authors, bookCustomMetadataValues, bookFileTexts, bookMetadata, books, collections, narrators } from '../../db/schema';
 import { BookQueryBuilder } from './book-query-builder.service';
 import { BookSortBuilder } from './book-sort-builder.service';
 
@@ -1136,6 +1136,50 @@ describe('authorRuleToSql', () => {
     const { builder } = makeBuilder();
     const where = builder.buildWhere(wrapRule({ type: 'rule', field: 'author', operator: 'isNotEmpty' }) as never, USER_CTX) as any;
     expect(getRuleSql(where)).toMatchObject({ type: 'sql' });
+  });
+});
+
+describe('narratorRuleToSql', () => {
+  it('matches any linked narrator accent-insensitively', () => {
+    const { builder } = makeBuilder();
+    const where = builder.buildWhere(
+      wrapRule({ type: 'rule', field: 'narrator', operator: 'includesAny', value: ['Ray Porter'] }) as never,
+      USER_CTX,
+    ) as any;
+    expect(getRuleSql(where)).toMatchObject({ type: 'sql' });
+    expect(accentInsensitiveIlike).toHaveBeenCalledWith(narrators.name, '%Ray Porter%');
+  });
+
+  it('builds one narrator subquery per includesAll value', () => {
+    const { builder, db } = makeBuilder();
+    builder.buildWhere(wrapRule({ type: 'rule', field: 'narrator', operator: 'includesAll', value: ['Ray Porter', 'Jeff Hays'] }) as never, {
+      accessibleLibraryIds: [1],
+      userId: 10,
+    });
+    expect(db.select).toHaveBeenCalledTimes(2);
+    expect(accentInsensitiveIlike).toHaveBeenCalledWith(narrators.name, '%Ray Porter%');
+    expect(accentInsensitiveIlike).toHaveBeenCalledWith(narrators.name, '%Jeff Hays%');
+  });
+
+  it('excludesAll negates the narrator subquery', () => {
+    const { builder } = makeBuilder();
+    const where = builder.buildWhere(
+      wrapRule({ type: 'rule', field: 'narrator', operator: 'excludesAll', value: ['Ray Porter'] }) as never,
+      USER_CTX,
+    ) as any;
+    expect(getRuleSql(where)).toMatchObject({ type: 'not', value: { type: 'sql' } });
+  });
+
+  it('excludesAll with no names keeps every book', () => {
+    const { builder } = makeBuilder();
+    const where = builder.buildWhere(wrapRule({ type: 'rule', field: 'narrator', operator: 'excludesAll', value: [] }) as never, USER_CTX) as any;
+    expect(getRuleSql(where)).toMatchObject({ type: 'sql', text: '1 = 1' });
+  });
+
+  it('isEmpty matches books with no linked narrator', () => {
+    const { builder } = makeBuilder();
+    const where = builder.buildWhere(wrapRule({ type: 'rule', field: 'narrator', operator: 'isEmpty' }) as never, USER_CTX) as any;
+    expect(getRuleSql(where)).toMatchObject({ type: 'not', value: { type: 'sql' } });
   });
 });
 

@@ -235,6 +235,8 @@ export class BookQueryBuilder {
         return this.authorRuleToSql(operator, value as string[]);
       case 'authorGender':
         return this.authorGenderRuleToSql(operator, value as AuthorGender[]);
+      case 'narrator':
+        return this.narratorRuleToSql(operator, value as string[]);
       case 'storyArc':
         return this.storyArcRuleToSql(operator, value as string[]);
       case 'genre':
@@ -661,6 +663,37 @@ export class BookQueryBuilder {
         return existsAuthor();
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for author field`);
+    }
+  }
+
+  private narratorRuleToSql(operator: string, values?: string[]): SQL {
+    const existsNarrator = (whereClause?: SQL) => {
+      const predicates: SQL[] = [eq(bookNarrators.bookId, books.id)];
+      if (whereClause) predicates.push(whereClause);
+      const sq = this.db
+        .select({ one: sql`1` })
+        .from(bookNarrators)
+        .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+        .where(and(...predicates)!);
+      return sql`exists (${sq})`;
+    };
+
+    switch (operator) {
+      case 'includesAny':
+        if (!values?.length) return sql`1 = 0`;
+        return existsNarrator(or(...values.map((v) => accentInsensitiveIlike(narrators.name, `%${v}%`)))!);
+      case 'includesAll':
+        if (!values?.length) return sql`1 = 0`;
+        return and(...values.map((v) => existsNarrator(accentInsensitiveIlike(narrators.name, `%${v}%`))))!;
+      case 'excludesAll':
+        if (!values?.length) return sql`1 = 1`;
+        return not(existsNarrator(or(...values.map((v) => accentInsensitiveIlike(narrators.name, `%${v}%`)))!));
+      case 'isEmpty':
+        return not(existsNarrator());
+      case 'isNotEmpty':
+        return existsNarrator();
+      default:
+        throw new BadRequestException(`Invalid operator '${operator}' for narrator field`);
     }
   }
 

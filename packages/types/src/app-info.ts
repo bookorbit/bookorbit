@@ -166,6 +166,8 @@ export const SERVER_FEATURES = [
   "book-request-upload",
   "personal-book-rating",
   "half-star-ratings",
+  /** Book filters accept `narrator`; `GET /metadata/narrators` suggests visible narrator names. */
+  "narrator-filter",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

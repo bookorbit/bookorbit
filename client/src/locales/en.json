@@ -7380,6 +7380,7 @@
         "pageCount": "Page Count",
         "author": "Author",
         "authorGender": "Author Gender",
+        "narrator": "Narrator",
         "storyArc": "Story Arc",
         "genre": "Genre",
         "tag": "Tag",
@@ -7512,6 +7513,7 @@
       "ratingLt": "Less than {count}",
       "valueSearch": {
         "author": "Search authors",
+        "narrator": "Search narrators",
         "series": "Search series",
         "storyArc": "Search story arcs",
         "genre": "Search genres",

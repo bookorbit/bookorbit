@@ -19,6 +19,11 @@ import { isDateKey } from '../../../common/utils/timezone.utils';
 
 const DATE_VALUE_FIELDS = new Set<StaticRuleField>(['addedAt', 'startedAt', 'finishedAt', 'publishedDate']);
 const AUTHOR_GENDER_SET = new Set<string>(AUTHOR_GENDERS);
+const NAME_LIST_FIELD_MESSAGES = new Map<string, string>([
+  ['storyArc', 'Story arc rules require a list of names'],
+  ['narrator', 'Narrator rules require a list of names'],
+]);
+const NAME_LIST_OPERATORS = new Set<RuleOperator>(['includesAny', 'includesAll', 'excludesAll']);
 const DATE_VALUE_OPERATORS = new Set<RuleOperator>(['before', 'after', 'between']);
 const RELATIVE_DATE_OPERATORS = new Set<RuleOperator>(['moreThanAgo']);
 const CUSTOM_NUMERIC_OPERATORS = new Set<RuleOperator>(['gt', 'gte', 'lt', 'lte']);
@@ -121,9 +126,10 @@ const ruleSchema: z.ZodType<Rule> = z
       checkCustomFieldValue(rule, ctx);
       return;
     }
-    if (rule.field === 'storyArc' && ['includesAny', 'includesAll', 'excludesAll'].includes(rule.operator)) {
+    const nameListMessage = NAME_LIST_FIELD_MESSAGES.get(rule.field);
+    if (nameListMessage && NAME_LIST_OPERATORS.has(rule.operator as RuleOperator)) {
       if (!Array.isArray(rule.value) || rule.value.some((value) => typeof value !== 'string' || !value.trim())) {
-        ctx.addIssue({ code: 'custom', message: 'Story arc rules require a list of names', path: ['value'] });
+        ctx.addIssue({ code: 'custom', message: nameListMessage, path: ['value'] });
       }
     }
     if (rule.field === 'authorGender' && (rule.operator === 'includesAny' || rule.operator === 'excludesAll')) {

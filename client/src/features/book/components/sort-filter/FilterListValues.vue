@@ -43,6 +43,7 @@ interface ValueOption {
 
 const ENDPOINTS: Partial<Record<RuleField, string>> = {
   author: '/api/v1/metadata/authors',
+  narrator: '/api/v1/metadata/narrators',
   storyArc: '/api/v1/metadata/story-arcs',
   genre: '/api/v1/metadata/genres',
   tag: '/api/v1/metadata/tags',
