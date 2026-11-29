@@ -46,6 +46,8 @@ describe('normaliseAiBaseUrl', () => {
     ['https://myres.openai.azure.com', 'openai-chat', 'https://myres.openai.azure.com/openai/v1'],
     ['https://myres.openai.azure.com/openai/deployments/gpt/chat/completions', 'openai-chat', 'https://myres.openai.azure.com/openai/v1'],
     ['https://myres.services.ai.azure.com/', 'openai-chat', 'https://myres.services.ai.azure.com/openai/v1'],
+    ['https://opencode.ai/inference/go/openai/v1', 'anthropic-messages', 'https://opencode.ai/inference/go/anthropic'],
+    ['https://opencode.ai/inference/go/anthropic', 'openai-responses', 'https://opencode.ai/inference/go/openai/v1'],
     // Other versioned paths are kept.
     ['https://api.groq.com/openai/v1', 'openai-chat', 'https://api.groq.com/openai/v1'],
     ['https://example.com/proxy/v2', 'openai-chat', 'https://example.com/proxy/v2'],
@@ -93,6 +95,13 @@ describe('detectAiConnection', () => {
     ['https://opencode.ai/inference/openai/v1', 'opencodezen', 'openai-chat', 'https://opencode.ai/inference/openai/v1'],
     ['https://opencode.ai/inference/go/openai/v1', 'opencodego', 'openai-chat', 'https://opencode.ai/inference/go/openai/v1'],
     ['https://opencode.ai/inference/go/openai/v1/chat/completions', 'opencodego', 'openai-chat', 'https://opencode.ai/inference/go/openai/v1'],
+    ['https://opencode.ai/inference/go/v1/models', 'opencodego', 'openai-chat', 'https://opencode.ai/inference/go/openai/v1'],
+    ['https://opencode.ai/inference/v1/models', 'opencodezen', 'openai-chat', 'https://opencode.ai/inference/openai/v1'],
+    ['https://opencode.ai/inference/go/openai/v1/responses', 'opencodego', 'openai-responses', 'https://opencode.ai/inference/go/openai/v1'],
+    ['https://opencode.ai/inference/openai/v1/responses', 'opencodezen', 'openai-responses', 'https://opencode.ai/inference/openai/v1'],
+    ['https://opencode.ai/inference/go/anthropic/v1/messages', 'opencodego', 'anthropic-messages', 'https://opencode.ai/inference/go/anthropic'],
+    ['https://opencode.ai/zen/go/v1/responses', 'opencodego', 'openai-responses', 'https://opencode.ai/zen/go/v1'],
+    ['https://example.com/inference/go/v1/models', 'other', 'openai-chat', 'https://example.com/inference/go/v1'],
     ['https://opencode.ai/zen/v1', 'opencodezen', 'openai-chat', 'https://opencode.ai/zen/v1'],
     ['https://opencode.ai/zen/go/v1', 'opencodego', 'openai-chat', 'https://opencode.ai/zen/go/v1'],
     ['http://localhost:11434', 'ollama', 'openai-chat', 'http://localhost:11434/v1'],
@@ -121,10 +130,9 @@ describe('detectAiConnection', () => {
     expect(detectAiConnection('not a url at all')).toBeNull();
   });
 
-  it('prefills a fresh session header for OpenCode Go', () => {
-    expect(AI_PRESETS.opencodego.headers).toEqual([{ name: 'x-opencode-session', value: '', fresh: true }]);
-    expect(AI_PRESETS.opencodezen.headers).toEqual([]);
-    expect(detectAiConnection('https://opencode.ai/inference/go/openai/v1')?.keyOptional).toBe(false);
+  it('requires a key for both OpenCode presets', () => {
+    expect(AI_PRESETS.opencodego.keyOptional).toBe(false);
+    expect(AI_PRESETS.opencodezen.keyOptional).toBe(false);
   });
 
   it('normalises every preset URL to itself', () => {
