@@ -10,6 +10,9 @@ import { EventEmitter } from 'events';
  * `BookDockEventsService`, which the module already consumes for the same reason.
  */
 export const BOOK_REQUEST_DOWNLOAD_FAILED = 'book-request.download.failed';
+export const BOOK_REQUEST_DOWNLOAD_QUEUED = 'book-request.download.queued';
+/** Emitted with a `book_request_downloads.id` once every file of an `upload` attempt has arrived. */
+export const BOOK_REQUEST_UPLOAD_ARRIVED = 'book-request.upload.arrived';
 
 @Injectable()
 export class BookRequestEventsService extends EventEmitter {}

@@ -115,6 +115,9 @@
      is dark and mostly opaque in both themes and the ink near-white: above 7:1 even over a white cover. */
   --cover-chip: oklch(0.16 0.01 var(--tint-h) / 0.72);
   --cover-chip-foreground: oklch(0.985 0.002 var(--tint-h));
+  /* Secondary text over cover art (author, counts), always on the dark card scrim, so one step down
+     from the chip ink rather than faded with alpha. */
+  --cover-chip-muted-foreground: oklch(0.86 0.003 var(--tint-h));
 
   /* Shadows */
   --elevation-xs: 0 1px 2px oklch(0 0 0 / 0.05);
@@ -168,6 +171,15 @@
   --glow-band: 20rem;
   --glow-texture: none;
   --glow-texture-size: auto;
+  --glow-texture-repeat: repeat;
+  /* What .shell-glow paints. By default the reach only stretches the band; a style may instead spend the
+     reach on brightness (--glow-texture-opacity, --glow-texture-filter) and, past full reach, on the
+     light it lets fall onto the cards below (--glow-spill-surface; see main.css). */
+  --glow-height: calc(var(--glow-band) * var(--glow-reach));
+  --glow-light: var(--glow-image);
+  --glow-texture-opacity: 1;
+  --glow-texture-filter: none;
+  --glow-spill-surface: none;
 
   /* How a grid cover answers the pointer. */
   --cover-hover-transform: scale(1.02);
@@ -362,7 +374,7 @@
 
 .dark {
   /* Every style shares one glow reach and strength, so a percentage looks the same in each; only
-     Nostalgia lays its square texture over it. */
+     Nostalgia lays a texture under it. */
   --glow-image: radial-gradient(50% 50% at center -25px, color-mix(in oklch, var(--primary) 60%, transparent) 0%, transparent 100%);
 
   color-scheme: dark;
@@ -446,6 +458,7 @@
   /* Deeper on a dark page so the chip does not glow against the darkened card around the cover. */
   --cover-chip: oklch(0.12 0.01 var(--tint-h) / 0.78);
   --cover-chip-foreground: oklch(0.97 0.002 var(--tint-h));
+  --cover-chip-muted-foreground: oklch(0.85 0.003 var(--tint-h));
 
   /* Shadows */
   --elevation-xs: 0 1px 2px oklch(0 0 0 / 0.4);

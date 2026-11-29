@@ -93,6 +93,7 @@ const DIRECT_PATCH_FIELDS = [
   'authors',
   'genres',
   'publisher',
+  'originalPublishedYear',
   'language',
   'pageCount',
   'seriesName',
@@ -141,6 +142,7 @@ const fileWriteTargetSummary = computed(() => {
   return t('book.detail.editMetadata.formatFilesTarget', { formats: formatWritableFormatList(formats) })
 })
 const fileWriteManualDisabledReasonLabel = computed(() => {
+  if (props.book.libraryReadOnly) return t('library.readOnly.reason')
   if (!primaryFile.value) return t('book.detail.editMetadata.noPrimaryFile')
   switch (fileWriteStatus.value?.reason) {
     case 'no_primary_file':
@@ -171,6 +173,9 @@ const comicSectionOpen = ref(true)
 const FIELD_CONTROL_CLASS =
   'w-full h-10 sm:h-8 rounded-lg border border-input bg-background px-3 pr-11 text-sm outline-none focus:ring-1 focus:ring-ring transition-shadow disabled:opacity-50 disabled:cursor-not-allowed'
 const FIELD_CONTROL_MONO_CLASS = `${FIELD_CONTROL_CLASS} font-mono`
+// The lock button sits where a browser draws number spinners, and in a half-width box the
+// spinner would cover the digits of a year.
+const NUMBER_CONTROL_CLASS = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
 
 const { form, saving, error, isDirty, includeAudioMetadata, includeNarrators, syncFromBook, reset, save } = useMetadataEditor()
 const {
@@ -235,7 +240,23 @@ async function loadAvailableMetadataProviders(bookId: number) {
   }
 }
 
-function setIntField(field: 'publishedYear' | 'pageCount' | 'durationSeconds', e: Event) {
+function handleOriginalPublishedYearInput(e: Event) {
+  setIntField('originalPublishedYear', e)
+}
+
+function handlePublishedYearInput(e: Event) {
+  setIntField('publishedYear', e)
+}
+
+function handlePageCountInput(e: Event) {
+  setIntField('pageCount', e)
+}
+
+function handleDurationSecondsInput(e: Event) {
+  setIntField('durationSeconds', e)
+}
+
+function setIntField(field: 'publishedYear' | 'originalPublishedYear' | 'pageCount' | 'durationSeconds', e: Event) {
   const val = (e.target as HTMLInputElement).value
   if (val === '') {
     form[field] = null
@@ -347,7 +368,13 @@ const comicWideFields = computed(
 const hasLockedFields = computed(() => lockedFields.value.length > 0)
 const hasPendingChanges = computed(() => isDirty.value || locksDirty.value || Boolean(coverPanel.value?.hasPending))
 const hasInvalidSeriesIndex = computed(() =>
-  form.seriesMemberships.some((membership) => membership.seriesIndex !== null && !isValidSeriesIndex(membership.seriesIndex)),
+  form.seriesMemberships.some(
+    (membership) =>
+      (membership.seriesIndex !== null && !isValidSeriesIndex(membership.seriesIndex)) ||
+      (membership.volumeIndex != null &&
+        (membership.unit === 'chapter' || membership.unit === 'issue') &&
+        !isValidSeriesIndex(membership.volumeIndex)),
+  ),
 )
 const isSeriesLocked = computed(() => isLocked('seriesName') || isLocked('seriesIndex'))
 const communityRatingLines = computed(() =>
@@ -472,7 +499,7 @@ function applyPrimarySeriesPatch(field: 'seriesName' | 'seriesIndex', value: unk
   }
 
   const next = [...form.seriesMemberships]
-  const primary = next[0] ?? { seriesName: form.seriesName ?? '', seriesIndex: form.seriesIndex ?? null, expectedBookCount: null }
+  const primary = next[0] ?? { seriesName: form.seriesName ?? '', seriesIndex: form.seriesIndex ?? null, expectedBookCount: null, unit: null }
   const patched =
     field === 'seriesName'
       ? { ...primary, seriesName: typeof value === 'string' ? value : value == null ? '' : String(value) }
@@ -495,9 +522,10 @@ function applySeriesMembershipPatch(formPatch: MetadataPatch, skippedFields: Boo
     return 0
   }
 
-  // Providers do not report series length in this patch, so carry the current value across
-  // rather than letting an applied suggestion silently clear a total someone entered.
+  // Providers report neither series length nor unit in this patch, so carry the current values
+  // across rather than letting an applied suggestion silently clear what someone entered.
   const totalsByName = new Map(form.seriesMemberships.map((m) => [m.seriesName.trim().toLowerCase(), m.expectedBookCount ?? null]))
+  const unitsByName = new Map(form.seriesMemberships.map((m) => [m.seriesName.trim().toLowerCase(), m.unit ?? null]))
 
   setSeriesMemberships(
     normalizeSeriesMemberships(
@@ -505,6 +533,7 @@ function applySeriesMembershipPatch(formPatch: MetadataPatch, skippedFields: Boo
         seriesName: membership.seriesName,
         seriesIndex: normalizeSeriesIndex(membership.seriesIndex),
         expectedBookCount: totalsByName.get(membership.seriesName.trim().toLowerCase()) ?? null,
+        unit: unitsByName.get(membership.seriesName.trim().toLowerCase()) ?? null,
       })),
     ),
   )
@@ -774,6 +803,7 @@ function buildPreviewPatch(preview: MetadataRefreshPreview): MetadataPatch {
     publisher: preview.publisher,
     publishedDate: preview.publishedDate,
     publishedYear: preview.publishedYear,
+    originalPublishedYear: preview.originalPublishedYear,
     language: preview.language,
     pageCount: preview.pageCount,
     communityRatings: preview.communityRatings,
@@ -1206,6 +1236,7 @@ function handleCoverChanged(medium: CoverMedium | null) {
                   :model-value="form.seriesMemberships"
                   :search-fn="searchSeriesName"
                   :disabled="isSeriesLocked"
+                  unit-editable
                   @update:model-value="handleSeriesMembershipsUpdate"
                 />
               </MetadataFieldLabel>
@@ -1222,6 +1253,22 @@ function handleCoverChanged(medium: CoverMedium | null) {
                   :search-fn="searchPublisher"
                   :disabled="isLocked('publisher')"
                   :class="FIELD_CONTROL_CLASS"
+                />
+              </MetadataFieldLabel>
+
+              <MetadataFieldLabel
+                :label="t('book.detail.editMetadata.editionNameLabel')"
+                field="editionName"
+                :locked="isLocked('editionName')"
+                :is-updating="isUpdatingLock"
+                @toggle="handleLockToggle"
+              >
+                <input
+                  v-model="form.editionName"
+                  :placeholder="t('book.detail.editMetadata.editionNamePlaceholder')"
+                  :maxlength="500"
+                  :class="FIELD_CONTROL_CLASS"
+                  :disabled="isLocked('editionName')"
                 />
               </MetadataFieldLabel>
 
@@ -1269,7 +1316,7 @@ function handleCoverChanged(medium: CoverMedium | null) {
               </h3>
             </header>
             <div class="flex flex-1 flex-col gap-2.5 p-2.5">
-              <div class="grid grid-cols-2 gap-2.5">
+              <div class="@container grid grid-cols-2 gap-2.5">
                 <MetadataFieldLabel
                   class="col-span-2"
                   :label="t('book.detail.editMetadata.languageLabel')"
@@ -1305,6 +1352,7 @@ function handleCoverChanged(medium: CoverMedium | null) {
                 </MetadataFieldLabel>
 
                 <MetadataFieldLabel
+                  class="col-span-2 @min-[14rem]:col-span-1"
                   :label="t('book.detail.editMetadata.yearLabel')"
                   field="publishedYear"
                   :locked="isLocked('publishedYear')"
@@ -1316,13 +1364,14 @@ function handleCoverChanged(medium: CoverMedium | null) {
                     type="number"
                     min="1"
                     max="2100"
-                    :class="controlClass(form.publishedYear == null)"
+                    :class="[controlClass(form.publishedYear == null), NUMBER_CONTROL_CLASS]"
                     :disabled="isLocked('publishedYear')"
-                    @input="setIntField('publishedYear', $event)"
+                    @input="handlePublishedYearInput"
                   />
                 </MetadataFieldLabel>
 
                 <MetadataFieldLabel
+                  class="col-span-2 @min-[14rem]:col-span-1"
                   :label="t('book.detail.editMetadata.pageCountLabel')"
                   field="pageCount"
                   :locked="isLocked('pageCount')"
@@ -1333,9 +1382,28 @@ function handleCoverChanged(medium: CoverMedium | null) {
                     :value="form.pageCount ?? ''"
                     type="number"
                     min="1"
-                    :class="controlClass(form.pageCount == null)"
+                    :class="[controlClass(form.pageCount == null), NUMBER_CONTROL_CLASS]"
                     :disabled="isLocked('pageCount')"
-                    @input="setIntField('pageCount', $event)"
+                    @input="handlePageCountInput"
+                  />
+                </MetadataFieldLabel>
+
+                <MetadataFieldLabel
+                  class="col-span-2"
+                  :label="t('book.detail.editMetadata.firstPublishedLabel')"
+                  field="originalPublishedYear"
+                  :locked="isLocked('originalPublishedYear')"
+                  :is-updating="isUpdatingLock"
+                  @toggle="handleLockToggle"
+                >
+                  <input
+                    :value="form.originalPublishedYear ?? ''"
+                    type="number"
+                    min="1000"
+                    max="2200"
+                    :class="[controlClass(form.originalPublishedYear == null), NUMBER_CONTROL_CLASS]"
+                    :disabled="isLocked('originalPublishedYear')"
+                    @input="handleOriginalPublishedYearInput"
                   />
                 </MetadataFieldLabel>
 
@@ -1382,9 +1450,9 @@ function handleCoverChanged(medium: CoverMedium | null) {
                     :value="form.durationSeconds ?? ''"
                     type="number"
                     min="1"
-                    :class="controlClass(form.durationSeconds == null)"
+                    :class="[controlClass(form.durationSeconds == null), NUMBER_CONTROL_CLASS]"
                     :disabled="isLocked('durationSeconds')"
-                    @input="setIntField('durationSeconds', $event)"
+                    @input="handleDurationSecondsInput"
                   />
                 </MetadataFieldLabel>
 

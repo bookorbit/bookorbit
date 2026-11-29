@@ -4,7 +4,7 @@ ARG NODE_IMAGE=node:26.13.1-trixie-slim
 
 FROM ${NODE_IMAGE} AS builder
 WORKDIR /app
-RUN npm install -g pnpm@11.28.9
+RUN npm install -g pnpm@12.23.0
 
 # The image runs on CPU only: without this, onnxruntime-node downloads its CUDA provider on
 # linux/x64, which cannot load here (no CUDA or cuDNN libraries) and only adds size.
@@ -32,9 +32,9 @@ RUN pnpm --config.verify-deps-before-run=false --filter @bookorbit/types build &
 # Speech models reach the data volume (XDG_DATA_HOME) only through the ghost-story patch; without it
 # they go to the home folder, which is read-only under Compose, and every model download fails.
 RUN cd /deploy && \
-    patched="$(find node_modules/.pnpm -path '*/node_modules/@storyteller-platform/ghost-story/dist/utilities/FileSystem.js')" && \
+    patched="$(find node_modules/.pnpm -path '*/node_modules/@storyteller/ghost-story/dist/utilities/FileSystem.js')" && \
     if [ -z "$patched" ] || grep -L 'process.env\["XDG_DATA_HOME"\]' $patched | grep -q .; then \
-      echo "ghost-story in the image lacks patches/@storyteller-platform__ghost-story@0.3.4.patch" >&2; exit 1; \
+      echo "ghost-story in the image lacks patches/@storyteller__ghost-story@0.3.5.patch" >&2; exit 1; \
     fi
 
 FROM ${NODE_IMAGE} AS runtime

@@ -8,7 +8,7 @@ import type { CommunityRatingProviderKey } from "./metadata-fetch";
  * - `fileAvailability` - derived from `books.status` ('present' | 'missing')
  * - `communityRating` - from `book_community_ratings.rating` (optionally provider-specific)
  * - `communityRatingCount` - from `book_community_ratings.rating_count` (optionally provider-specific)
- * - `readProgress` - aggregated from `reading_progress.percentage` (per-user, per-book-file)
+ * - `readProgress` - per-user file progress, with audiobook playback progress also considered for audio-only books
  * - `readStatus` - stored in `user_book_status.status` (per-user)
  * - `startedAt` - from `user_book_status.started_at` (per-user)
  * - `finishedAt` - from `user_book_status.finished_at` (per-user)
@@ -26,7 +26,8 @@ import type { CommunityRatingProviderKey } from "./metadata-fetch";
  * - `cover` - either cover slot filled (`book_metadata.cover_source` is the summary of both)
  * - `audioCover` - books whose cover media include audio, by whether their audio cover slot is filled
  * - `lockStatus` - derived from `book_metadata.locked_fields` (non-empty array = locked)
- * - `seriesStatus` - computed per-user: "up next in series" (next unstarted book whose earlier series entries are all finished)
+ * - `seriesStatus` - `isUpNext` is computed per-user: "up next in series" (next unstarted book whose earlier series entries are all finished);
+ *   `hasGaps` matches books in a series the Series page lists under Gaps, judged over the books the query can see
  *
  * User-defined custom metadata fields are filterable too, as `CustomRuleField`.
  */
@@ -38,9 +39,11 @@ export type StaticRuleField =
   | "seriesIndex"
   | "publishedDate"
   | "publishedYear"
+  | "originalPublishedYear"
   | "pageCount"
   | "author"
   | "authorGender"
+  | "storyArc"
   | "genre"
   | "tag"
   | "collection"
@@ -107,6 +110,7 @@ export type RuleOperator =
   | "isLocked"
   | "isUnlocked"
   | "isUpNext"
+  | "hasGaps"
   | "isTrue"
   | "isFalse";
 
@@ -117,6 +121,7 @@ export const FIELD_OPERATORS: Record<StaticRuleField, RuleOperator[]> = {
   series: ["contains", "notContains", "eq", "notEq", "includesAny", "excludesAll", "isEmpty", "isNotEmpty"],
   author: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
   authorGender: ["includesAny", "excludesAll", "isEmpty", "isNotEmpty"],
+  storyArc: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
   genre: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
   tag: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
   collection: ["includesAny", "excludesAll", "isEmpty", "isNotEmpty"],
@@ -126,6 +131,7 @@ export const FIELD_OPERATORS: Record<StaticRuleField, RuleOperator[]> = {
   fileSize: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   publishedDate: ["before", "after", "between", "withinLast", "moreThanAgo", "isEmpty", "isNotEmpty"],
   publishedYear: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
+  originalPublishedYear: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   seriesIndex: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   pageCount: ["gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   addedAt: ["before", "after", "between", "withinLast", "moreThanAgo"],
@@ -143,7 +149,7 @@ export const FIELD_OPERATORS: Record<StaticRuleField, RuleOperator[]> = {
   cover: ["isMissing", "isPresent"],
   audioCover: ["isMissing", "isPresent"],
   lockStatus: ["isLocked", "isUnlocked"],
-  seriesStatus: ["isUpNext"],
+  seriesStatus: ["isUpNext", "hasGaps"],
 };
 
 export const RULE_FIELDS = Object.keys(FIELD_OPERATORS) as StaticRuleField[];
@@ -199,6 +205,7 @@ export const RULE_OPERATORS: RuleOperator[] = [
   "isLocked",
   "isUnlocked",
   "isUpNext",
+  "hasGaps",
   "isTrue",
   "isFalse",
 ];
@@ -248,7 +255,7 @@ export type GroupRule = {
  * - `fileSize` - fetched from `book_files.size_bytes` for the primary file (correlated subquery)
  * - `readProgress` - aggregated from `reading_progress.percentage` (per-user, correlated subquery)
  * - `readStatus` - from `user_book_status.status` (per-user, correlated subquery)
- * - `lastReadAt` - max `reading_progress.updated_at` across all files (per-user, correlated subquery)
+ * - `lastReadAt` - latest session start or saved reading progress across all files (per-user, correlated subquery)
  * - `startedAt` - from `user_book_status.started_at` (per-user, correlated subquery)
  * - `finishedAt` - from `user_book_status.finished_at` (per-user, correlated subquery)
  * - `rating` - from `user_book_ratings.rating` (per-user, correlated subquery)
@@ -272,6 +279,7 @@ export type StaticSortField =
   | "updatedAt"
   | "publishedDate"
   | "publishedYear"
+  | "originalPublishedYear"
   | "pageCount"
   | "rating"
   | "publisher"
@@ -311,6 +319,7 @@ export const SORT_FIELDS: StaticSortField[] = [
   "updatedAt",
   "publishedDate",
   "publishedYear",
+  "originalPublishedYear",
   "pageCount",
   "rating",
   "publisher",

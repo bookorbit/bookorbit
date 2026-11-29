@@ -16,6 +16,17 @@ describe('isUniqueViolation', () => {
     expect(isUniqueViolation(wrapped)).toBe(true);
   });
 
+  it('can restrict a match to specific constraints', () => {
+    const error = Object.assign(new DatabaseError('duplicate key', 0, 'error'), { code: '23505', constraint: 'users_username_lower_uidx' });
+    const wrapped = new DrizzleQueryError('insert into users', [], error);
+
+    expect(isUniqueViolation(error, ['users_username_lower_uidx'])).toBe(true);
+    expect(isUniqueViolation(wrapped, ['users_username_unique', 'users_username_lower_uidx'])).toBe(true);
+    expect(isUniqueViolation(wrapped, ['users_email_lower_uidx'])).toBe(false);
+    expect(isUniqueViolation({ code: '23505' }, ['users_username_lower_uidx'])).toBe(false);
+    expect(isUniqueViolation({ code: '23514', constraint: 'users_username_lower_uidx' }, ['users_username_lower_uidx'])).toBe(false);
+  });
+
   it('ignores other Postgres failures', () => {
     expect(isUniqueViolation(Object.assign(new Error('not null'), { code: '23502' }))).toBe(false);
     expect(isUniqueViolation(new Error('boom', { cause: { code: '23503' } }))).toBe(false);

@@ -20,7 +20,7 @@ import {
   type BookDockMetadata,
 } from '@bookorbit/types';
 import type { BookDockFileRow } from '../../db/schema/book-dock';
-import { BookDockFinalizeService } from './book-dock-finalize.service';
+import { BookDockFinalizeService, mergeBookDockMetadata } from './book-dock-finalize.service';
 import { joinError } from './book-dock-join.service';
 
 const mockAccess = vi.mocked(access);
@@ -80,6 +80,7 @@ function makeService() {
     coverSlotIsEmpty: vi.fn().mockResolvedValue(true),
     replaceAuthors: vi.fn().mockResolvedValue(undefined),
     replaceGenres: vi.fn().mockResolvedValue(undefined),
+    replaceTags: vi.fn().mockResolvedValue(undefined),
     replaceNarrators: vi.fn().mockResolvedValue(undefined),
     upsertComicMetadata: vi.fn().mockResolvedValue(undefined),
     measureMissingAudioDurations: vi.fn().mockResolvedValue({ measured: 0, failed: 0 }),
@@ -104,8 +105,10 @@ function makeService() {
     deleteUnitBookRecords: vi.fn().mockResolvedValue(undefined),
     reconcileCoversAsync: vi.fn(),
   };
+  const reportExit = vi.fn().mockResolvedValue(undefined);
   const events = {
     on: vi.fn(),
+    beforeOwnedFilesExit: vi.fn().mockResolvedValue(reportExit),
   };
   const gateway = {
     emitChanged: vi.fn(),
@@ -147,6 +150,7 @@ function makeService() {
   const digest = { recordFiled: vi.fn(), recordHeld: vi.fn() };
 
   const service = new BookDockFinalizeService(
+    { beginFileWrites: vi.fn().mockResolvedValue(null) } as never,
     db as never,
     repo as never,
     libraryService as never,
@@ -186,6 +190,7 @@ function makeService() {
     storage,
     processor,
     events,
+    reportExit,
     gateway,
     processingState,
     seriesMemberships,
@@ -972,6 +977,81 @@ describe('BookDockFinalizeService', () => {
   });
 
   describe('finalize', () => {
+    it('tells the owning module about each file a person filed, with the book it became', async () => {
+      const { service, repo, events, reportExit } = makeService();
+      const filed = makeRow({ id: 1, autoFinalizeSuppressed: true });
+      const refused = makeRow({ id: 2, autoFinalizeSuppressed: true });
+      repo.findByIds.mockResolvedValue([filed, refused]);
+      vi.spyOn(service as never, 'prepareFinalizeBatch').mockResolvedValue({
+        analyses: [
+          { fileId: 1, fileName: 'book.epub', row: filed, status: 'ready' },
+          { fileId: 2, fileName: 'book.epub', row: refused, status: 'ready' },
+        ],
+        existingDestinations: new Map(),
+      } as never);
+      const finalizeCandidate = vi
+        .spyOn(service as never, 'finalizePreparedCandidate')
+        .mockResolvedValueOnce({ fileId: 1, fileName: 'book.epub', success: true, bookId: 101 } as never)
+        .mockResolvedValueOnce({ fileId: 2, fileName: 'book.epub', success: false, message: 'destination taken' } as never);
+      vi.spyOn(service as never, 'emitChange').mockReturnValue(undefined as never);
+
+      await service.finalize(7, true, true, [1, 2], false, [], 5, 9);
+
+      expect(events.beforeOwnedFilesExit).toHaveBeenCalledExactlyOnceWith([filed, refused]);
+      expect(events.beforeOwnedFilesExit.mock.invocationCallOrder[0]!).toBeLessThan(finalizeCandidate.mock.invocationCallOrder[0]!);
+      expect(reportExit).toHaveBeenCalledExactlyOnceWith(1, { kind: 'filed', bookId: 101 });
+    });
+
+    it('reads selectAll batches for the owning module one batch at a time', async () => {
+      const { service, repo, events, reportExit } = makeService();
+      const first = [makeRow({ id: 1 })];
+      const second = [makeRow({ id: 2 })];
+      repo.findSelectionBatch.mockResolvedValueOnce(first).mockResolvedValueOnce(second).mockResolvedValueOnce([]);
+      vi.spyOn(service as never, 'prepareFinalizeBatch').mockImplementation(
+        (rows: unknown[]) =>
+          Promise.resolve({
+            analyses: rows.map((row: any) => ({ fileId: row.id, fileName: row.fileName, row, status: 'ready' })),
+            existingDestinations: new Map(),
+          }) as never,
+      );
+      vi.spyOn(service as never, 'finalizePreparedCandidate').mockImplementation(
+        (analysis: any) =>
+          Promise.resolve({ fileId: analysis.fileId, fileName: analysis.fileName, success: true, bookId: analysis.fileId + 100 }) as never,
+      );
+      vi.spyOn(service as never, 'emitChange').mockReturnValue(undefined as never);
+
+      await service.finalize(7, true, true, [], true, [], 5, 9);
+
+      expect(events.beforeOwnedFilesExit.mock.calls).toEqual([[first], [second]]);
+      expect(reportExit.mock.calls).toEqual([
+        [1, { kind: 'filed', bookId: 101 }],
+        [2, { kind: 'filed', bookId: 102 }],
+      ]);
+    });
+
+    /** The owner called this itself and settles its own record from the result. */
+    it('never reports a managed filing to the module that asked for it', async () => {
+      const { service, repo, events, reportExit } = makeService();
+      const owned = makeRow({ id: 9, autoFinalizeSuppressed: true });
+      repo.findById.mockResolvedValue(owned);
+      vi.spyOn(service as never, 'prepareFinalizeBatch').mockResolvedValue({
+        analyses: [{ fileId: 9, fileName: 'book.epub', row: owned, status: 'ready' }],
+        existingDestinations: new Map(),
+      } as never);
+      vi.spyOn(service as never, 'finalizePreparedCandidate').mockResolvedValue({
+        fileId: 9,
+        fileName: 'book.epub',
+        success: true,
+        bookId: 55,
+      } as never);
+      vi.spyOn(service as never, 'emitChange').mockReturnValue(undefined as never);
+
+      await expect(service.finalizeManagedFile(9, { libraryId: 3, folderId: 4 })).resolves.toMatchObject({ success: true, bookId: 55 });
+
+      expect(events.beforeOwnedFilesExit).not.toHaveBeenCalled();
+      expect(reportExit).not.toHaveBeenCalled();
+    });
+
     it('returns missing-row failures for explicit ids not found in repository', async () => {
       const { service, repo, notificationService } = makeService();
       const rowOne = makeRow({ id: 1 });
@@ -1327,6 +1407,7 @@ describe('BookDockFinalizeService', () => {
           selectedMetadata: {
             title: 'Dune (Unabridged)',
             authors: ['Simon Vance'],
+            tags: ['Favourites'],
             audibleId: 'B002V1OF70',
             goodreadsId: 'gr-1',
           } as BookDockMetadata,
@@ -1341,6 +1422,7 @@ describe('BookDockFinalizeService', () => {
         expect(patch).not.toHaveProperty('durationSeconds');
         expect(patch).not.toHaveProperty('title');
         expect(metadataService.replaceAuthors).not.toHaveBeenCalled();
+        expect(metadataService.replaceTags).not.toHaveBeenCalled();
         expect(metadataService.replaceNarrators).toHaveBeenCalledWith(42, [{ name: 'Simon Vance', sortName: null }]);
       });
 
@@ -1926,6 +2008,37 @@ describe('BookDockFinalizeService', () => {
       expect(mockUnlink).not.toHaveBeenCalledWith('/dock/ready.epub');
       expect(repo.deleteByIds).toHaveBeenCalledWith([1]);
     });
+
+    it('tells the owning module only about the duplicates it discarded, once their rows are gone', async () => {
+      const { service, repo, events, reportExit } = makeService();
+      const duplicateRow = makeRow({
+        id: 1,
+        fileName: 'duplicate.epub',
+        absolutePath: '/dock/duplicate.epub',
+        targetLibraryId: 5,
+        targetFolderId: 9,
+      });
+      const readyRow = makeRow({ id: 3, fileName: 'ready.epub', absolutePath: '/dock/ready.epub', targetLibraryId: 5, targetFolderId: 9 });
+      repo.findByIds.mockResolvedValue([duplicateRow, readyRow]);
+      repo.findExistingBooksByAbsolutePaths.mockResolvedValue([{ absolutePath: '/library/duplicate.epub', bookId: 77, libraryId: 5 }]);
+      vi.spyOn(service as never, 'findLibraryOrFail').mockResolvedValue({ id: 5, allowedFormats: ['epub'], fileNamingPattern: null } as never);
+      vi.spyOn(service as never, 'findFolderOrFail').mockResolvedValue({ id: 9, libraryId: 5, path: '/library' } as never);
+      vi.spyOn(service as never, 'resolveDestination').mockImplementation((_, __, row: { fileName: string }) =>
+        Promise.resolve(`/library/${row.fileName}`),
+      );
+      mockAccess.mockImplementation((path) => {
+        if (String(path).includes('ready.epub')) {
+          return Promise.reject(Object.assign(new Error('not found'), { code: 'ENOENT' })) as never;
+        }
+        return Promise.resolve(undefined) as never;
+      });
+
+      await service.discardDuplicateCandidates(1, true, true, [1, 3], false, [], undefined, undefined);
+
+      expect(events.beforeOwnedFilesExit).toHaveBeenCalledExactlyOnceWith([duplicateRow]);
+      expect(reportExit).toHaveBeenCalledExactlyOnceWith(1, { kind: 'discarded' });
+      expect(repo.deleteByIds.mock.invocationCallOrder[0]!).toBeLessThan(reportExit.mock.invocationCallOrder[0]!);
+    });
   });
 
   it('previewNames returns [] for empty explicit selection', async () => {
@@ -2050,7 +2163,7 @@ describe('BookDockFinalizeService', () => {
     expect(destPath).toBe(`/library/${preview.newName}`);
   });
 
-  it('applyMetadata updates scalar metadata fields and related author/genre rows', async () => {
+  it('applyMetadata updates scalar metadata fields and related author/genre/tag rows', async () => {
     const { service, db, metadataService, metadataScoreService } = makeService();
     const updateChain = {
       set: vi.fn(),
@@ -2072,6 +2185,7 @@ describe('BookDockFinalizeService', () => {
         seriesIndex: '2.5',
         authors: ['Author A'],
         genres: ['Fantasy'],
+        tags: ['Favourites', ' type:lightnovel '],
       } as BookDockMetadata,
       coverPath: null,
     });
@@ -2094,7 +2208,38 @@ describe('BookDockFinalizeService', () => {
     );
     expect(metadataService.replaceAuthors).toHaveBeenCalledWith(15, [{ name: 'Author A', sortName: null }]);
     expect(metadataService.replaceGenres).toHaveBeenCalledWith(15, ['Fantasy']);
+    expect(metadataService.replaceTags).toHaveBeenCalledWith(15, ['Favourites', 'type:lightnovel']);
     expect(metadataScoreService.calculateAndSave).toHaveBeenCalledWith(15);
+  });
+
+  it("applyMetadata files the file's own tags when nothing was edited", async () => {
+    const { service, db, metadataService } = makeService();
+    const updateChain = { set: vi.fn(), where: vi.fn().mockResolvedValue(undefined) };
+    updateChain.set.mockReturnValue(updateChain);
+    db.update.mockReturnValue(updateChain);
+
+    await (service as any).applyMetadata(
+      15,
+      makeRow({ selectedMetadata: null, embeddedMetadata: { title: 'Dune', tags: ['Calibre Tag'] } as BookDockMetadata, coverPath: null }),
+    );
+
+    expect(metadataService.replaceTags).toHaveBeenCalledWith(15, ['Calibre Tag']);
+  });
+
+  it('applyMetadata leaves tags alone when the file has none', async () => {
+    const { service, db, metadataService } = makeService();
+    const updateChain = { set: vi.fn(), where: vi.fn().mockResolvedValue(undefined) };
+    updateChain.set.mockReturnValue(updateChain);
+    db.update.mockReturnValue(updateChain);
+
+    await (service as any).applyMetadata(15, makeRow({ selectedMetadata: { title: 'Dune', tags: [] } as BookDockMetadata, coverPath: null }));
+
+    expect(metadataService.replaceTags).not.toHaveBeenCalled();
+  });
+
+  it('mergeBookDockMetadata keeps tags removed in an edit removed', () => {
+    expect(mergeBookDockMetadata({ title: 'Dune', tags: ['From File'] }, { title: 'Dune' }, { tags: [] })?.tags).toEqual([]);
+    expect(mergeBookDockMetadata({ title: 'Dune', tags: ['From File'] }, { title: 'Dune' }, { title: 'Dune' })?.tags).toEqual(['From File']);
   });
 
   it('applyMetadata propagates score persistence failures', async () => {
@@ -2185,6 +2330,7 @@ describe('BookDockFinalizeService', () => {
         selectedMetadata: {
           title: 'Dune',
           pageCount: 688,
+          originalPublishedYear: 1965,
           narrators: ['Simon Vance'],
           durationSeconds: 1200,
           abridged: false,
@@ -2215,6 +2361,7 @@ describe('BookDockFinalizeService', () => {
     expect(updateChain.set).toHaveBeenCalledWith(
       expect.objectContaining({
         pageCount: 688,
+        originalPublishedYear: 1965,
         durationSeconds: 1200,
         abridged: false,
         googleBooksId: 'google-id',
@@ -3125,8 +3272,9 @@ describe('BookDockFinalizeService', () => {
       mockStat.mockResolvedValue({ size: 10 } as never);
     }
 
-    function finalize(harness: ReturnType<typeof makeService>, row: ReturnType<typeof unitRow>) {
-      return (harness.service as any).finalizeFile(row, undefined, undefined, new Map(), 1, true);
+    function finalize(harness: ReturnType<typeof makeService>, row: ReturnType<typeof unitRow>, joinExisting = false) {
+      const overrides = joinExisting ? new Map([[row.id, { joinBook: { bookId: 77, folderPath: '/library/Neuromancer' } }]]) : new Map();
+      return (harness.service as any).finalizeFile(row, undefined, undefined, overrides, 1, true);
     }
 
     /**
@@ -3153,6 +3301,54 @@ describe('BookDockFinalizeService', () => {
         { role: 'content', sortOrder: 1 },
         { role: 'cover', sortOrder: null },
       ]);
+    });
+
+    it.each([
+      ['track-02.mp3', true, true],
+      ['cover.jpg', true, false],
+      ['cover.jpg', false, true],
+    ])('blocks a collision at %s (joining: %s, regular file: %s)', async (fileName, joinExisting, isFile) => {
+      const harness = makeService();
+      harness.repo.findUnitFiles.mockResolvedValue(AUDIO_UNIT_FILES);
+      arrange(harness);
+      mockLstat.mockImplementation((path) => {
+        if (path === `/library/Neuromancer/${fileName}`) return Promise.resolve({ isFile: () => isFile } as never);
+        return Promise.reject(Object.assign(new Error('not found'), { code: 'ENOENT' }));
+      });
+
+      const result = await finalize(harness, unitRow(), joinExisting);
+
+      expect(result).toMatchObject({ success: false, message: `A file named "${fileName}" already exists at the target location` });
+      expect(harness.storage.moveToPath).not.toHaveBeenCalled();
+      expect(mockUnlink).not.toHaveBeenCalled();
+    });
+
+    it.each(['keep-original', 'rollback'] as const)('retains a skipped sidecar source on %s', async (mode) => {
+      const harness = makeService();
+      harness.repo.findUnitFiles.mockResolvedValue(AUDIO_UNIT_FILES);
+      arrange(harness);
+      harness.processor.withFolderBookLock.mockImplementationOnce((_libraryId, _folderPath, work) => {
+        mockLstat.mockImplementation((path) => {
+          if (path === '/library/Neuromancer/cover.jpg') return Promise.resolve({ isFile: () => true } as never);
+          return Promise.reject(Object.assign(new Error('not found'), { code: 'ENOENT' }));
+        });
+        return work();
+      });
+      harness.processor.createUnitBookRecords.mockResolvedValue({ bookIds: [77], createdBookIds: [], attachedFileIds: [9, 10] });
+      harness.keptFiles.keepsOriginals.mockResolvedValue(mode === 'keep-original');
+      const applyJoinedMetadata = vi.spyOn(harness.service as never, 'applyJoinedMetadata').mockResolvedValue(undefined as never);
+      if (mode === 'rollback') applyJoinedMetadata.mockRejectedValue(new Error('metadata failed') as never);
+      const row = unitRow();
+
+      const result = await finalize(harness, row, true);
+
+      const coverSource = `${UNIT_DIR}/cover.jpg`;
+      expect(mockUnlink).not.toHaveBeenCalledWith(coverSource);
+      expect(harness.storage.moveToPath.mock.calls.flat()).not.toContain(coverSource);
+      expect(harness.storage.linkToPath.mock.calls.flat()).not.toContain(coverSource);
+      expect(result.success).toBe(mode === 'keep-original');
+      if (mode === 'keep-original') expect(harness.keptFiles.remember).toHaveBeenCalledWith(row, { bookId: 77 });
+      else expect(harness.processor.deleteUnitBookRecords).toHaveBeenCalledOnce();
     });
 
     /**

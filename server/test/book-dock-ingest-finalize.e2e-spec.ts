@@ -10,6 +10,7 @@ import { dirname, join } from 'path';
 import { afterEach } from 'vitest';
 
 import { eq, inArray } from 'drizzle-orm';
+import sharp from 'sharp';
 import {
   Permission,
   type AudiobookManifest,
@@ -31,11 +32,13 @@ import {
 
 import * as schema from '../src/db/schema';
 import { BookDockFinalizeService } from '../src/modules/book-dock/book-dock-finalize.service';
+import { directDownloadRoot } from '../src/modules/book-request/fulfillment/direct-download.service';
+import { RequestImportService } from '../src/modules/book-request/fulfillment/request-import.service';
 import { parseFb2File } from '../src/modules/metadata/lib/fb2-parser';
 import { ScannerService } from '../src/modules/scanner/scanner.service';
 import { waitForCondition } from './e2e/app-harness';
 import { buildFb2Fixture } from './e2e/book-dock/book-dock-fixture-builder';
-import { createM4bFixture, createPdfFixture } from './e2e/metadata-write/metadata-write-fixture-builder';
+import { createEpubFixture, createM4bFixture, createPdfFixture } from './e2e/metadata-write/metadata-write-fixture-builder';
 import {
   authHeader,
   buildMultipartBody,
@@ -1047,6 +1050,89 @@ describe('Book Dock ingest + finalize (e2e)', () => {
         .limit(1);
       return { folderPath: book!.folderPath, files, metadata };
     }
+
+    it.each(['automatically', 'on manual review'] as const)('joins a requested EPUB %s despite an existing cover.jpg', async (mode) => {
+      const manual = mode === 'on manual review';
+      const title = `Requested ebook ${mode}`;
+      const destination = await createLibraryWithFolder(context, { allowedFormats: ['epub', 'm4b'] });
+      const audioPath = await createM4bFixture(context.fixture.rootPath, `${randomUUID()}.m4b`, { title });
+      const audio = await createBookDockRow(context, {
+        fileName: 'Audiobook.m4b',
+        content: await readFile(audioPath),
+        selectedMetadata: { title, authors: ['Fixture Author'] },
+        targetLibraryId: destination.libraryId,
+        targetFolderId: destination.libraryFolderId,
+      });
+      const audioResult = await post<BookDockFinalizeResult>('finalize', context.adminToken, { fileIds: [audio.id] });
+      expect(audioResult.succeeded).toBe(1);
+      const bookId = audioResult.results[0]!.bookId!;
+      const before = await bookState(bookId);
+      const coverPath = join(before.folderPath, 'cover.jpg');
+      const metadataPath = join(before.folderPath, 'metadata.opf');
+      const makeCover = (background: string) =>
+        sharp({ create: { width: 24, height: 24, channels: 3, background } })
+          .jpeg()
+          .toBuffer();
+      const existingCover = await makeCover('blue');
+      const incomingCover = await makeCover('red');
+      await writeFile(coverPath, existingCover);
+      if (manual) await writeFile(metadataPath, 'existing audiobook metadata');
+
+      const headers = authHeader(context.adminToken);
+      const submit = await context.app.inject({
+        method: 'POST',
+        url: '/api/v1/book-requests',
+        headers,
+        payload: { title, mediaKind: 'ebook', targetBookId: bookId },
+      });
+      expect(submit.statusCode).toBe(201);
+      const requestId = submit.json().request.id as number;
+      const downloadRoot = directDownloadRoot(context.fixture.booksPath);
+      const epubPath = await createEpubFixture(downloadRoot, `${requestId}/Ebook.epub`, { title });
+      const release = dirname(epubPath);
+      await writeFile(join(release, 'cover.jpg'), incomingCover);
+      await writeFile(join(release, 'metadata.opf'), 'incoming ebook metadata');
+      const [download] = await context.db
+        .insert(schema.bookRequestDownloads)
+        .values({ requestId, source: 'direct_url', status: 'importing', releaseTitle: title, contentPath: release, holdForReview: manual })
+        .returning();
+      expect(await context.app.get(RequestImportService).importDownload(download!)).toBe(true);
+
+      const [staged] = await context.db.select().from(schema.bookRequestDownloads).where(eq(schema.bookRequestDownloads.id, download!.id));
+      const fileId = staged!.bookDockFileId!;
+      const requestState = async () => (await context.app.inject({ method: 'GET', url: `/api/v1/book-requests/${requestId}`, headers })).json();
+      if (manual) {
+        await waitForCondition(async () => expect(await requestState()).toMatchObject({ status: 'needs_review' }));
+        const review = await context.app.inject({ method: 'GET', url: `/api/v1/admin/book-requests/${requestId}/review`, headers });
+        expect(review.json()).toMatchObject({ verification: { score: 100, passed: true }, heldOnRequest: true });
+
+        const payload = { fileIds: [fileId], overrides: [{ fileId, joinBook: { bookId } }] };
+        const preview = await post<BookDockFinalizePreviewResult>('finalize/preview', context.adminToken, payload);
+        expect(preview).toMatchObject({ joining: 1, destinationConflicts: 0, items: [{ status: 'ready', joinsBook: { bookId } }] });
+
+        const epubDestination = join(destination.folderPath, preview.items[0]!.newName!);
+        await writeFile(epubDestination, 'existing ebook path');
+        const blocked = await post<BookDockFinalizePreviewResult>('finalize/preview', context.adminToken, payload);
+        expect(blocked).toMatchObject({ destinationConflicts: 1, items: [{ status: 'destination_conflict' }] });
+        expect(await post<BookDockFinalizeResult>('finalize', context.adminToken, payload)).toMatchObject({ succeeded: 0, failed: 1 });
+        expect(await readFile(epubDestination, 'utf8')).toBe('existing ebook path');
+        expect(await getBookDockRow(context, fileId)).toBeDefined();
+        await unlink(epubDestination);
+
+        const result = await post<BookDockFinalizeResult>('finalize', context.adminToken, payload);
+        expect(result).toMatchObject({ succeeded: 1, failed: 0, results: [{ bookId }] });
+      }
+
+      await waitForCondition(async () => expect(await requestState()).toMatchObject({ status: 'available', matchedBookId: bookId }));
+      const after = await bookState(bookId);
+      expect(after.files.map((file) => file.format).sort()).toEqual(manual ? ['epub', 'm4b'] : ['epub', 'm4b', 'opf']);
+      expect(after.metadata).toEqual(before.metadata);
+      expect(await readFile(coverPath)).toEqual(existingCover);
+      expect(await readFile(metadataPath, 'utf8')).toBe(manual ? 'existing audiobook metadata' : 'incoming ebook metadata');
+      expect(await readFile(join(release, 'cover.jpg'))).toEqual(incomingCover);
+      expect(await getBookDockRow(context, fileId)).toBeUndefined();
+      expect(await readdir(context.fixture.bookDockPath)).toEqual([]);
+    });
 
     it('suggests the book by ISBN, work id, or title and author, then files the format into its folder and keeps its metadata', async () => {
       const destination = await createLibraryWithFolder(context, { allowedFormats: ['fb2', 'pdf'] });

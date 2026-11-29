@@ -526,15 +526,35 @@ export class ScannerRepository {
     return created;
   }
 
-  async updateBookFile(id: number, data: Partial<typeof bookFiles.$inferInsert>) {
+  async updateBookFile(
+    id: number,
+    data: Partial<typeof bookFiles.$inferInsert>,
+    expected?: Pick<typeof bookFiles.$inferSelect, 'bookId' | 'absolutePath' | 'libraryFolderId' | 'updatedAt' | 'fileHash'>,
+  ) {
     return this.db.transaction(async (tx) => {
       let previousBookId: number | null = null;
-      if (data.fileHash || data.bookId !== undefined) {
+      if (expected || data.fileHash || data.bookId !== undefined) {
         const [previous] = await tx
-          .select({ fileHash: bookFiles.fileHash, bookId: bookFiles.bookId })
+          .select({
+            fileHash: bookFiles.fileHash,
+            bookId: bookFiles.bookId,
+            updatedAt: bookFiles.updatedAt,
+            path: bookFiles.absolutePath,
+            libraryFolderId: bookFiles.libraryFolderId,
+          })
           .from(bookFiles)
           .where(eq(bookFiles.id, id))
           .for('update');
+        if (
+          expected &&
+          (!previous ||
+            previous.updatedAt.getTime() !== expected.updatedAt.getTime() ||
+            previous.bookId !== expected.bookId ||
+            previous.fileHash !== expected.fileHash ||
+            previous.path !== expected.absolutePath ||
+            previous.libraryFolderId !== expected.libraryFolderId)
+        )
+          return;
         previousBookId = previous?.bookId ?? null;
         if (data.fileHash && previous?.fileHash && previous.fileHash !== data.fileHash) {
           await recordBookFileHashHistory(tx, id, previous.fileHash, 'rescan');
@@ -802,7 +822,7 @@ export class ScannerRepository {
         .set({ orphaned: true, orphanedHash: file.fileHash })
         .where(and(eq(koreaderDeviceProgress.bookFileId, id), eq(koreaderDeviceProgress.orphaned, false)));
     }
-    await deleteBookFilesWithHashInvalidation(this.db, eq(bookFiles.id, id));
+    await this.db.transaction((tx) => deleteBookFilesWithHashInvalidation(tx, eq(bookFiles.id, id), { keepReadingSessions: true }));
   }
 
   async findBookFileWithContextByIno(ino: bigint, libraryId?: number) {
@@ -1028,6 +1048,7 @@ export class ScannerRepository {
           lockedFields: bookMetadata.lockedFields,
           subtitle: bookMetadata.subtitle,
           publisher: bookMetadata.publisher,
+          editionName: bookMetadata.editionName,
           pageCount: bookMetadata.pageCount,
           isbn13: bookMetadata.isbn13,
           hardcoverId: bookMetadata.hardcoverId,

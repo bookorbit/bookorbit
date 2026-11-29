@@ -14,6 +14,7 @@ import {
   FileType,
   HardDrive,
   Headphones,
+  History,
   Image,
   Languages,
   Layers,
@@ -50,6 +51,7 @@ export const FILTER_FIELD_KINDS: Record<StaticRuleField, FilterKind> = {
   authorGender: 'list',
   series: 'list',
   seriesIndex: 'number',
+  storyArc: 'list',
   genre: 'list',
   tag: 'list',
   publisher: 'list',
@@ -74,6 +76,7 @@ export const FILTER_FIELD_KINDS: Record<StaticRuleField, FilterKind> = {
   audioCover: 'choice',
   publishedDate: 'date',
   publishedYear: 'number',
+  originalPublishedYear: 'number',
   communityRating: 'number',
   communityRatingCount: 'number',
   metadataScore: 'number',
@@ -86,6 +89,7 @@ export const FILTER_FIELD_ICONS: Record<StaticRuleField, Component> = {
   authorGender: VenusAndMars,
   series: Library,
   seriesIndex: ListOrdered,
+  storyArc: BookMarked,
   genre: Shapes,
   tag: Tag,
   publisher: Building,
@@ -110,6 +114,7 @@ export const FILTER_FIELD_ICONS: Record<StaticRuleField, Component> = {
   audioCover: Headphones,
   publishedDate: Calendar,
   publishedYear: CalendarDays,
+  originalPublishedYear: History,
   communityRating: Users,
   communityRatingCount: MessageSquareText,
   metadataScore: Sparkles,
@@ -119,7 +124,7 @@ export const FILTER_FIELD_ICONS: Record<StaticRuleField, Component> = {
 export const FILTER_FIELD_GROUPS: { key: Exclude<FilterGroupKey, 'custom'>; fields: StaticRuleField[] }[] = [
   {
     key: 'book',
-    fields: ['title', 'author', 'authorGender', 'series', 'seriesIndex', 'genre', 'tag', 'publisher', 'language', 'description', 'isbn'],
+    fields: ['title', 'author', 'authorGender', 'series', 'seriesIndex', 'storyArc', 'genre', 'tag', 'publisher', 'language', 'description', 'isbn'],
   },
   { key: 'reading', fields: ['readStatus', 'readProgress', 'rating', 'startedAt', 'finishedAt', 'seriesStatus'] },
   {
@@ -128,7 +133,16 @@ export const FILTER_FIELD_GROUPS: { key: Exclude<FilterGroupKey, 'custom'>; fiel
   },
   {
     key: 'metadata',
-    fields: ['publishedDate', 'publishedYear', 'communityRating', 'communityRatingCount', 'metadataScore', 'storyGuide', 'lockStatus'],
+    fields: [
+      'publishedDate',
+      'publishedYear',
+      'originalPublishedYear',
+      'communityRating',
+      'communityRatingCount',
+      'metadataScore',
+      'storyGuide',
+      'lockStatus',
+    ],
   },
 ]
 
@@ -143,6 +157,7 @@ export const NO_VALUE_OPERATORS: readonly RuleOperator[] = [
   'isLocked',
   'isUnlocked',
   'isUpNext',
+  'hasGaps',
   'isTrue',
   'isFalse',
 ]
@@ -177,6 +192,7 @@ const OPERATOR_RANK: readonly RuleOperator[] = [
   'isUnlocked',
   'isLocked',
   'isUpNext',
+  'hasGaps',
   'isTrue',
   'isFalse',
   'isNotEmpty',

@@ -1135,6 +1135,69 @@
       "when": 1794947035400,
       "tag": "0161_index_koreader_page_stats_page_start",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1795337203892,
+      "tag": "0162_add_book_editions",
+      "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1795625666494,
+      "tag": "0163_add_download_client_medium_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1795649105503,
+      "tag": "0164_add_reading_session_file_format_snapshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1795715481422,
+      "tag": "0165_add_annotation_page_position",
+      "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1795728272528,
+      "tag": "0166_add_series_units",
+      "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1795756796290,
+      "tag": "0167_add_series_run_order_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1795806106340,
+      "tag": "0168_add_book_request_uploads",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1795840969524,
+      "tag": "0169_add_library_read_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1795921933964,
+      "tag": "0170_add_half_star_ratings",
+      "breakpoints": true
     }
   ]
 }

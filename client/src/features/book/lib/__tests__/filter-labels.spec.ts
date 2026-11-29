@@ -103,12 +103,16 @@ describe('active locale', () => {
     catalog.book.filter.fields.title = 'Titel'
     catalog.book.filter.operators.contains = 'enthält'
     catalog.book.sort.fields.title = 'Titel'
+    catalog.book.readStatus.read = 'Abgeschlossen'
     i18n.global.setLocaleMessage('de', compileIcuCatalog(catalog, 'de'))
     activateI18nLocale('de')
 
     expect(fieldLabel('title')).toBe('Titel')
     expect(operatorLabel('contains')).toBe('enthält')
     expect(sortFieldLabel('title')).toBe('Titel')
+    const finished: Rule = { type: 'rule', field: 'readStatus', operator: 'includesAny', value: ['read'] }
+    expect(ruleToParts(finished).value).toBe('Abgeschlossen')
+    expect(ruleToTokenParts(finished).value).toBe('Abgeschlossen')
   })
 })
 
@@ -184,6 +188,11 @@ describe('ruleToParts', () => {
     expect(ruleToParts(rule)).toEqual({ field: 'Series Status', operator: 'is up next', value: null })
   })
 
+  it('renders a has-gaps rule with no value', () => {
+    const rule: Rule = { type: 'rule', field: 'seriesStatus', operator: 'hasGaps' }
+    expect(ruleToParts(rule)).toEqual({ field: 'Series Status', operator: 'has gaps', value: null })
+  })
+
   it('renders withinLast rules with a days suffix', () => {
     const rule: Rule = { type: 'rule', field: 'addedAt', operator: 'withinLast', value: 7 }
     expect(ruleToParts(rule)).toEqual({ field: 'Date Added', operator: 'within last', value: '7 days' })
@@ -227,5 +236,13 @@ describe('ruleToParts', () => {
   it('renders provider context for community review count rules', () => {
     const rule: Rule = { type: 'rule', field: 'communityRatingCount', provider: 'hardcover', operator: 'gte', value: 1000 }
     expect(ruleToParts(rule)).toEqual({ field: 'Community Review Count (Hardcover)', operator: 'at least', value: '1000' })
+  })
+})
+
+describe('first published labels', () => {
+  it('names the original publication year apart from the published year in filters and sorts', () => {
+    expect(fieldLabel('originalPublishedYear')).toBe('First published')
+    expect(sortFieldLabel('originalPublishedYear')).toBe('First published')
+    expect(fieldLabel('publishedYear')).not.toBe(fieldLabel('originalPublishedYear'))
   })
 })

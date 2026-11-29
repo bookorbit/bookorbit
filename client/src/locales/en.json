@@ -10,6 +10,7 @@
     "loading": "Loading...",
     "search": "Search",
     "back": "Back",
+    "openInNewTab": "Open in new tab",
     "next": "Next",
     "previous": "Previous",
     "retry": "Retry",
@@ -150,8 +151,23 @@
         "topGlow": {
           "label": "Top glow",
           "hint": "How far the accent glow reaches down the page. Slide all the way left to turn it off.",
+          "hintSpill": "How bright the accent glow is. Past 100%, its light also falls on the cards below it. Slide all the way left to turn it off.",
           "value": "{value}%",
           "off": "Off"
+        },
+        "glowTexture": {
+          "label": "Glow texture",
+          "hint": "The drawing under the top glow. It fades out with the glow, so a longer reach shows more of it.",
+          "options": {
+            "warp": "Warp",
+            "starfield": "Starfield",
+            "constellations": "Constellations",
+            "star-trails": "Star trails",
+            "milky-way": "Milky Way",
+            "galaxy": "Galaxy",
+            "squares": "Squares",
+            "none": "None"
+          }
         },
         "accents": {
           "grey": "Grey",
@@ -511,14 +527,6 @@
       },
       "behavior": {
         "title": "Library Behavior",
-        "thumbnailClicks": {
-          "label": "Thumbnail clicks",
-          "hint": "Choose what happens when opening a book from grid and list views",
-          "readFirst": "Read first",
-          "readFirstHint": "Open the reader when a readable file exists",
-          "openDetails": "Open details",
-          "openDetailsHint": "Go to the book details page from grid and list thumbnails"
-        },
         "highlightPeek": {
           "label": "Open highlights in Peek mode",
           "hint": "Jumping to a highlight leaves your reading progress and read status unchanged"
@@ -1644,6 +1652,9 @@
           "summaryUnsaved": "{count, plural, one {# voice configured} other {# voices configured}} - Unsaved changes",
           "importFromProvider": "Import from provider",
           "loadPreset": "Load {preset} preset",
+          "addVoice": "Add voice",
+          "duplicateVoiceId": "A voice with this ID already exists.",
+          "discardChanges": "Discard unsaved voice changes?",
           "importUnsupported": "This provider does not support voice discovery.",
           "importUnsupportedWithPreset": "This provider does not support voice discovery. Use the “Load {preset} preset” button instead.",
           "discoveryUnsupported": "This provider does not expose a voice list endpoint.",
@@ -2402,6 +2413,7 @@
         "authors": "Authors",
         "publisher": "Publisher",
         "publishedYear": "Published year",
+        "originalPublishedYear": "First published",
         "language": "Language",
         "pageCount": "Page count",
         "isbn": "ISBNs",
@@ -2578,6 +2590,7 @@
             "publisher": "No publisher",
             "isbn": "No ISBN",
             "publishedYear": "No published year",
+            "originalPublishedYear": "No first published year",
             "language": "No language",
             "pageCount": "No page count",
             "communityRating": "No community rating",
@@ -3762,6 +3775,9 @@
         "tokenSubtitle": "Book subtitle",
         "tokenAuthors": "Author(s), comma-separated",
         "tokenNarrators": "Narrator(s), comma-separated",
+        "tokenFirstPublishedYear": "Year the work was first published",
+        "tokenIndexedSeries": "Series name by position. Use [0] for primary, [1] for second.",
+        "tokenIndexedSeriesIndex": "Book number in the selected series, zero-padded",
         "tokenYear": "Publication year",
         "tokenSeries": "Series name",
         "tokenSeriesIndex": "Series index (zero-padded)",
@@ -3906,6 +3922,7 @@
         "previewWithAria": "Preview with {title}",
         "previewBook": {
           "sample": "Sample book",
+          "multipleSeries": "Two series with different book numbers",
           "longTitle": "Long title and series",
           "longSubtitle": "Long subtitle",
           "manyAuthors": "Five authors",
@@ -4540,6 +4557,11 @@
           "apiKeyWillClear": "The stored API key is removed when you save",
           "category": "Category",
           "categoryHint": "Tags the downloads BookOrbit adds, so it only ever acts on its own.",
+          "audiobookCategory": "Audiobook category",
+          "audiobookCategoryHint": "Audiobook downloads go here. Leave empty to use the category above.",
+          "comicCategory": "Comic category",
+          "comicCategoryHint": "CBZ, CBR and CB7 releases go here. Leave empty to use the category above.",
+          "categoryOverridesNote": "Use categories only BookOrbit files into. Each one's download folder needs a path mapping below.",
           "priority": "Priority",
           "enabled": "Enabled",
           "useHardlinks": "Use hardlinks",
@@ -5016,6 +5038,8 @@
           "failedAt": "failed {time}"
         },
         "categoryLabel": "category {category}",
+        "audiobookCategoryLabel": "audiobooks in {category}",
+        "comicCategoryLabel": "comics in {category}",
         "priorityLabel": "priority {priority}",
         "editClientName": "Edit {name}",
         "sections": {
@@ -5518,12 +5542,55 @@
     "resetLink": {
       "title": "Password Reset Link",
       "description": "Share this link with the user. It expires in 15 minutes.",
+      "descriptionWithExpiry": "Share this link with the user. It expires on {expiry}.",
       "copy": "Copy",
       "copied": "Copied!",
       "copyFailed": "Copy failed",
       "notShownAgain": "This link will not be shown again."
     },
     "userForm": {
+      "permissionLabels": {
+        "library_download": "Download books",
+        "library_upload": "Upload books",
+        "library_edit_metadata": "Edit metadata",
+        "library_delete_books": "Delete books",
+        "library_merge_books": "Merge books",
+        "library_generate_read_aloud": "Generate read-aloud books",
+        "library_generate_story_guide": "Build story guides",
+        "book_dock_access": "Library Dock",
+        "book_request_access": "Request books",
+        "demo_restricted": "Demo restricted",
+        "kobo_sync": "Kobo sync",
+        "koreader_sync": "KOReader sync",
+        "hardcover_sync": "Hardcover sync",
+        "readwise_sync": "Readwise sync",
+        "storygraph_sync": "StoryGraph sync",
+        "opds_access": "OPDS access",
+        "api_keys": "Create API keys",
+        "email_send": "Send by email",
+        "manage_email": "Manage email",
+        "manage_libraries": "Manage libraries",
+        "manage_metadata_config": "Metadata config",
+        "manage_icons": "Manage icons",
+        "manage_app_settings": "App settings",
+        "manage_book_dock": "Manage Library Dock",
+        "manage_book_requests": "Manage book requests",
+        "book_request_auto_approve": "Auto-approve requests",
+        "book_request_self_fulfill": "Download books directly",
+        "manage_users": "Manage users",
+        "view_audit_log": "View audit log",
+        "notification_access": "Notifications"
+      },
+      "kindle": {
+        "title": "Send to Kindle",
+        "hint": "Add a delivery address for this reader’s Kindle.",
+        "address": "Kindle email address",
+        "add": "Add Kindle recipient",
+        "discard": "Discard address",
+        "recent": "Recently added Kindle addresses",
+        "loadError": "The saved Kindle addresses could not be loaded.",
+        "permissionHint": "Enable Send by email in Permissions so this reader can send books."
+      },
       "editUser": "Edit User",
       "createUser": "Create User",
       "createSharedAccount": "Create Shared Account",
@@ -5609,6 +5676,9 @@
       "searchGenresPlaceholder": "Search genres...",
       "saving": "Saving...",
       "errors": {
+        "kindleConflict": "This address already belongs to a different type of recipient on this account.",
+        "invalidKindleEmail": "Enter a valid Kindle email address.",
+        "saveFailed": "The account could not be saved. Try again.",
         "updateUser": "Failed to update user",
         "updatePermissions": "Failed to update permissions",
         "updateLibraryAccess": "Failed to update library access",
@@ -5620,6 +5690,7 @@
         "usernameRequired": "Username is required"
       },
       "drawerDescription": "Edit this account's profile, library access, permissions and restrictions.",
+      "startingPermissionsHint": "Starting permissions are preselected. Adjust them in Permissions before saving.",
       "createHint": "New accounts hold no permissions until you grant them.",
       "sectionsLabel": "Account settings",
       "sections": {
@@ -5731,6 +5802,13 @@
         "loadError": "Failed to load the self-registration setting",
         "saveError": "Failed to update the self-registration setting"
       },
+      "invitationLifetime": {
+        "label": "Invitation link lifetime",
+        "hint": "Applies when a new account receives its first password link or an administrator reissues the invitation.",
+        "loadError": "The invitation link lifetime could not be loaded.",
+        "saveError": "The invitation link lifetime could not be saved.",
+        "saved": "Invitation link lifetime saved."
+      },
       "defaultLibraryAccess": {
         "title": "Default Library Access",
         "subtitle": "Viewer access granted to self-registered and OIDC-provisioned users.",
@@ -5815,6 +5893,13 @@
       "defaults": {
         "title": "Defaults for new accounts",
         "appliesTo": "Applies to self-registration and OIDC",
+        "permissions": "Starting permissions",
+        "permissionsHint": "Preselected when an admin creates an account. Adjust them for each reader before saving.",
+        "editPermissions": "Edit permissions",
+        "savePermissions": "Save defaults",
+        "permissionsLoadError": "Starting permissions could not be loaded.",
+        "permissionsSaveError": "Starting permissions could not be saved.",
+        "more": "+{count} more",
         "startingLibraries": "Starting libraries",
         "startingLibrariesHint": "Viewer access granted automatically to every new account."
       }
@@ -5881,7 +5966,8 @@
         "webReader": "Web reader",
         "koreader": "KOReader",
         "pdf": "PDF",
-        "kobo": "Kobo"
+        "kobo": "Kobo",
+        "page": "Page"
       },
       "status": {
         "exact": "Exact",
@@ -6034,7 +6120,8 @@
       "cyan": "Cyan",
       "purple": "Purple",
       "gray": "Gray"
-    }
+    },
+    "pageNote": "Note on page {page}"
   },
   "apiKeys": {
     "errors": {
@@ -7068,7 +7155,14 @@
       "readCount": "{count} read"
     },
     "card": {
-      "missing": "Missing"
+      "missing": "Missing",
+      "moreActions": "More actions for {title}",
+      "dock": {
+        "continue": "Continue",
+        "resume": "Resume",
+        "readAgain": "Read again",
+        "listenAgain": "Listen again"
+      }
     },
     "file": {
       "primary": "Primary",
@@ -7155,7 +7249,7 @@
       "reading": "Reading",
       "onHold": "On Hold",
       "rereading": "Rereading",
-      "read": "Read",
+      "read": "Finished",
       "skimmed": "Skimmed",
       "abandoned": "Abandoned"
     },
@@ -7193,6 +7287,7 @@
         "updatedAt": "Date Updated",
         "publishedDate": "Published Date",
         "publishedYear": "Published Year",
+        "originalPublishedYear": "First published",
         "pageCount": "Page Count",
         "rating": "Rating",
         "publisher": "Publisher",
@@ -7281,9 +7376,11 @@
         "seriesIndex": "Series Index",
         "publishedDate": "Published Date",
         "publishedYear": "Published Year",
+        "originalPublishedYear": "First published",
         "pageCount": "Page Count",
         "author": "Author",
         "authorGender": "Author Gender",
+        "storyArc": "Story Arc",
         "genre": "Genre",
         "tag": "Tag",
         "collection": "Collection",
@@ -7337,6 +7434,7 @@
         "isLocked": "is locked",
         "isUnlocked": "is unlocked",
         "isUpNext": "is up next",
+        "hasGaps": "has gaps",
         "isTrue": "is yes",
         "isFalse": "is no"
       },
@@ -7415,6 +7513,7 @@
       "valueSearch": {
         "author": "Search authors",
         "series": "Search series",
+        "storyArc": "Search story arcs",
         "genre": "Search genres",
         "tag": "Search tags",
         "publisher": "Search publishers",
@@ -7479,13 +7578,17 @@
     "deleteDialog": {
       "title": "Delete book?",
       "description": "This will permanently delete the book and all its metadata, files, reading progress, and bookmarks. This cannot be undone.",
+      "descriptionWithReadOnly": "This permanently deletes the book record, metadata, reading progress and bookmarks. Source files are deleted only in writable libraries. A scan can rediscover files in a read-only library.",
       "keepsHistory": "Finished reads stay in each reader's history, under the book's title and author.",
-      "linkedNotAffected": "Books linked with this one are not affected."
+      "linkedNotAffected": "Books linked with this one are not affected.",
+      "deleted": "Book deleted",
+      "failed": "Could not delete the book"
     },
     "bulkEdit": {
       "title": "{count, plural, =0 {Edit metadata - # book} one {Edit metadata - # book} other {Edit metadata - # books}}",
       "instructions": "Toggle fields to edit, then configure values. Only toggled fields will be changed.",
       "invalidYear": "Enter a valid year (numbers only)",
+      "yearOutOfRange": "Enter a year from {min} to {max}",
       "clearWarning": "This will remove all {field} from the selected books.",
       "searchPlaceholder": "Search {field}...",
       "enterPlaceholder": "Enter {field}",
@@ -7498,7 +7601,28 @@
         "remove": "Remove",
         "replace": "Replace",
         "clear": "Clear"
-      }
+      },
+      "saved": "{count, plural, one {Updated the metadata of # book} other {Updated the metadata of # books}}",
+      "savedSomeLocked": "{count, plural, one {Updated # book; some locked fields were skipped} other {Updated # books; some locked fields were skipped}}",
+      "allLocked": "Every selected book has these fields locked, so nothing changed",
+      "saveFailed": "Could not update the metadata",
+      "saveError": "Something went wrong while saving the changes"
+    },
+    "bulkActions": {
+      "deleted": "{count, plural, one {Deleted # book} other {Deleted # books}}",
+      "deleteFailed": "Could not delete the books",
+      "rated": "{count, plural, one {Rated # book {rating}/5} other {Rated # books {rating}/5}}",
+      "ratedSkipped": "{count, plural, one {Rated # book {rating}/5} other {Rated # books {rating}/5}}; {skipped, plural, one {# locked book skipped} other {# locked books skipped}}",
+      "ratingCleared": "{count, plural, one {Cleared the rating of # book} other {Cleared the ratings of # books}}",
+      "ratingClearedSkipped": "{count, plural, one {Cleared the rating of # book} other {Cleared the ratings of # books}}; {skipped, plural, one {# locked book skipped} other {# locked books skipped}}",
+      "ratingFailed": "Could not update the rating",
+      "updated": "{count, plural, one {Updated # book} other {Updated # books}}",
+      "updatedSkipped": "{count, plural, one {Updated # book} other {Updated # books}}; {skipped, plural, one {# locked book skipped} other {# locked books skipped}}",
+      "updateFailed": "Could not update the selected books",
+      "locked": "{count, plural, one {Locked the metadata of # book} other {Locked the metadata of # books}}",
+      "unlocked": "{count, plural, one {Unlocked the metadata of # book} other {Unlocked the metadata of # books}}",
+      "lockFailed": "Could not lock the metadata",
+      "unlockFailed": "Could not unlock the metadata"
     },
     "bulkReadingState": {
       "title": "{count, plural, =0 {Update reading state} one {Update reading state for # book} other {Update reading state for # books}}",
@@ -7672,6 +7796,7 @@
         "highlights": "Highlights"
       },
       "discover": {
+        "editions": "Editions",
         "moreInSeries": "More in Series",
         "byAuthor": "By Author",
         "similarBooks": "Similar Books"
@@ -7799,6 +7924,7 @@
         "primary": "Primary",
         "peek": "Peek",
         "sendViaEmail": "Send via Email",
+        "moreActions": "More actions",
         "personalReview": {
           "title": "Personal Review",
           "toggleAria": "Toggle personal review",
@@ -7910,6 +8036,8 @@
         "resetHoldReleasing": "Releasing...",
         "resetHoldReleaseFailed": "Could not use this position. Try again.",
         "editions": "Editions",
+        "formatsCard": "Formats",
+        "firstPublished": "First published",
         "editionsSummary": "{count} · {size}",
         "moreFormats": "+{count} more",
         "filesOnDisk": "Files on disk",
@@ -7937,7 +8065,8 @@
         "onDisk": "On disk",
         "detailsHeading": "Details",
         "percentUnderOne": "<1%",
-        "percentOverNinetyNine": ">99%"
+        "percentOverNinetyNine": ">99%",
+        "heroProgress": "{percent} read"
       },
       "editMetadata": {
         "fieldCount": "{count, plural, =0 {no fields} one {one field} other {# fields}}",
@@ -8004,9 +8133,12 @@
         "noProviderRatings": "No provider ratings",
         "seriesLabel": "Series",
         "publisherLabel": "Publisher",
+        "editionNameLabel": "Edition name",
+        "editionNamePlaceholder": "Full Cast, 25th Anniversary",
         "languageLabel": "Language",
         "yearLabel": "Year",
         "pageCountLabel": "Page Count",
+        "firstPublishedLabel": "First published",
         "isbn13Label": "ISBN-13",
         "isbn10Label": "ISBN-10",
         "isbnCandidates": {
@@ -8117,6 +8249,7 @@
             "description": "Description",
             "publisher": "Publisher",
             "publishedDate": "Published",
+            "originalPublishedYear": "First published",
             "language": "Language",
             "pageCount": "Page count",
             "communityRating": "Community rating",
@@ -8951,6 +9084,14 @@
           "description": "Your changes to the chapters have not been saved.",
           "confirm": "Discard"
         },
+        "saveConflict": {
+          "message": "The chapters or audio tracks changed while you were editing. Your draft is still here.",
+          "loading": "Loading the latest chapters and audio tracks...",
+          "loadFailed": "The latest chapters and audio tracks could not be loaded.",
+          "applyHint": "Check your chapter starts against the current audio. Applying your draft replaces the current chapter list.",
+          "apply": "Apply my draft",
+          "discard": "Discard draft and reload"
+        },
         "save": {
           "action": "Save chapters",
           "discard": "Discard",
@@ -9660,7 +9801,18 @@
         "invalidSeriesIndex": "Enter digits with at most one decimal point, such as 5.10.",
         "totalLabel": "Books in series",
         "totalPlaceholder": "of",
-        "totalHint": "Total books in this series. Shared with everyone who has this series."
+        "totalHint": "Total books in this series. Shared with everyone who has this series.",
+        "kindLabel": "Kind",
+        "kindButtonLabel": "Kind: {kind}",
+        "kindNone": "None",
+        "kindVolume": "Volume",
+        "kindChapter": "Chapter",
+        "kindIssue": "Issue",
+        "kindNoneHint": "None sorts with volumes.",
+        "volumeIndexLabel": "Volume this belongs to",
+        "volumeIndexPlaceholder": "Vol.",
+        "volumeIndexHint": "The volume this chapter or issue belongs to. Issue numbers that restart in each volume sort volume by volume.",
+        "invalidVolumeIndex": "Enter the volume number as digits, such as 2."
       },
       "storyGuide": {
         "title": "Story guide",
@@ -9713,6 +9865,9 @@
           "tooLarge": "This book's file is too large for a story guide.",
           "tooLong": "This book is longer than this server's limit of {limit} words.",
           "tooShort": "This book is too short for a story guide.",
+          "language": "Story guides support books in {languages}. This book's language isn't one of them yet.",
+          "languageNamed": "This book is in {language}. Story guides support books in {languages}.",
+          "languageUnsupported": "Story guides don't support this book's language yet.",
           "unreadable": "This book's file couldn't be read.",
           "lowCoverage": "The AI provider refused too much of this book. A different model may work.",
           "requester": "The person who started this build can no longer build story guides.",
@@ -9824,7 +9979,8 @@
         "lockField": "Lock field",
         "unlockField": "Unlock field",
         "clickToLock": "Click to lock",
-        "clickToUnlock": "Click to unlock"
+        "clickToUnlock": "Click to unlock",
+        "failed": "Could not update the locks"
       },
       "progress": {
         "complete": "{percent} complete"
@@ -10024,6 +10180,8 @@
         "description": "Description",
         "publisher": "Publisher",
         "publishedYear": "Published",
+        "editionName": "Edition name",
+        "originalPublishedYear": "First published",
         "language": "Language",
         "pageCount": "Page count",
         "series": "Series",
@@ -10375,6 +10533,101 @@
         "leadFailed": "The main book could not be changed."
       }
     },
+    "editions": {
+      "addAction": "Add edition...",
+      "selectionAction": "Group as editions...",
+      "remove": "Remove from editions",
+      "makeMain": "Make this the main edition",
+      "sheet": {
+        "title": "Editions of one book",
+        "description": "Group separate records of the same book, such as its audiobook, a translation or another printing, even across libraries. Each edition keeps its own files and reading progress.",
+        "selectedHeading": "{count, plural, one {# edition} other {# editions}}",
+        "mainHint": "The first one is the main edition. Where editions are listed together, each reader sees the one they read last, else the main edition.",
+        "confirm": "{count, plural, one {Group # edition} other {Group # editions}}",
+        "confirmEmpty": "Group editions",
+        "grouping": "Grouping...",
+        "grouped": "{count, plural, one {Grouped # edition} other {Grouped # editions}}",
+        "pickerHint": "Find another edition of this book in any library you can edit, such as its audiobook or a translation.",
+        "alreadyGrouped": "Already grouped with other editions",
+        "mainBadge": "Main edition",
+        "mainHintGrouped": "Some of these are already grouped as editions, so that group's main edition stays the main one. Where editions are listed together, each reader sees the one they read last, else the main edition.",
+        "overLimit": "{count, plural, one {That makes # edition, more than the {max} a book can have.} other {That makes # editions, more than the {max} a book can have.}}"
+      },
+      "suggestions": {
+        "heading": "Suggested editions",
+        "loading": "Looking for other editions...",
+        "failed": "Suggested editions could not be loaded.",
+        "otherFormat": "Other format",
+        "otherEdition": "Other edition",
+        "sameWorkAndTitle": "Same work, title and author",
+        "sameWork": "Same work on Hardcover or Open Library",
+        "titleAuthor": "Same title and author"
+      },
+      "strip": {
+        "label": "Editions",
+        "pill": "{label}, {formats}, in {library}",
+        "pillProgress": "{label}, {formats}, in {library}, {percent} read",
+        "pillFinished": "{label}, {formats}, in {library}, finished",
+        "pillMissing": "{label}, {formats}, in {library}, files missing",
+        "showAll": "{count, plural, one {All # edition} other {All # editions}}",
+        "showAllShort": "{count, plural, one {All #} other {All #}}",
+        "showAllLabel": "{count, plural, one {Show all # edition} other {Show all # editions}}"
+      },
+      "table": {
+        "edition": "Edition",
+        "format": "Format",
+        "published": "Published",
+        "narratedBy": "Narrated by",
+        "yourReading": "Your reading",
+        "main": "Main",
+        "viewing": "Viewing",
+        "titleInLibrary": "{title} · {library}",
+        "noNarrator": "Not narrated",
+        "moreNarrators": "{count, plural, one {+# more} other {+# more}}",
+        "finished": "Finished",
+        "reading": "Reading · {percent}",
+        "notStarted": "Not started",
+        "missing": "Files missing",
+        "actions": "Actions for {label}",
+        "open": "Open edition",
+        "makeMain": "Make main edition",
+        "add": "Add edition"
+      },
+      "card": {
+        "count": "{count, plural, one {# edition} other {# editions}}"
+      },
+      "disabled": {
+        "queryScoped": "Select the books one by one to group them as editions",
+        "tooFew": "Select at least two books to group as editions",
+        "tooMany": "{max, plural, one {Group up to # edition at a time} other {Group up to # editions at a time}}",
+        "notEditable": "Only books in libraries you can edit can be grouped as editions"
+      },
+      "delete": {
+        "groupLabel": "What to delete",
+        "this": "This edition",
+        "thisDetail": "{label}, {formats}, in {library}",
+        "all": "{count, plural, one {All # edition} other {All # editions}}",
+        "allDetail": "Also {labels}, in {libraries}",
+        "kept": "{count, plural, one {# edition is in a library you cannot delete from, so it stays.} other {# editions are in libraries you cannot delete from, so they stay.}}",
+        "deleted": "{count, plural, one {Deleted # edition} other {Deleted # editions}}",
+        "includeOthers": "{count, plural, one {Also delete # other edition} other {Also delete # other editions}}"
+      },
+      "toast": {
+        "removed": "Removed from its editions",
+        "madeMain": "This is now the main edition",
+        "madeMainOther": "{label} is now the main edition",
+        "removedOther": "{label} was removed from the editions"
+      },
+      "errors": {
+        "groupFailed": "The editions could not be grouped.",
+        "removeFailed": "The book could not be removed from its editions.",
+        "mainFailed": "The main edition could not be changed.",
+        "full": "{max, plural, one {A book can have at most # edition. Remove one first.} other {A book can have at most # editions. Remove some first.}}",
+        "notEditable": "One of these books is grouped with an edition you cannot edit."
+      },
+      "othersNotAffected": "Other editions of the selected books are not affected.",
+      "formatsWithEditions": "Formats: {formats}. Other editions: {editions}"
+    },
     "bulkRefresh": {
       "failed": "Failed to refresh metadata",
       "completed": "{processed, plural, one {Refreshed metadata for # book} other {Refreshed metadata for # books}}",
@@ -10502,6 +10755,7 @@
       "seriesIndex": "Series #",
       "genres": "Genres",
       "genresCommaSeparated": "Genres (comma-separated)",
+      "tags": "Tags",
       "description": "Description"
     },
     "upload": {
@@ -10552,6 +10806,7 @@
     },
     "sheet": {
       "saved": "Saved",
+      "waitingForExtraction": "Editing is available after embedded metadata has been read.",
       "providerMetadataFound": "Provider metadata found",
       "providerMetadataFoundEdited": "Provider metadata found - bulk apply will skip this file (you have edits)",
       "review": "Review",
@@ -11119,7 +11374,8 @@
       "bulkUnhidden": "{count, plural, one {# request back on your list} other {# requests back on your list}}",
       "bulkLeft": "{count, plural, one {Left # request} other {Left # requests}}",
       "bulkCancelled": "{count, plural, one {# request cancelled} other {# requests cancelled}}",
-      "bulkDeleted": "{count, plural, one {# request deleted} other {# requests deleted}}"
+      "bulkDeleted": "{count, plural, one {# request deleted} other {# requests deleted}}",
+      "uploadCancelled": "Upload cancelled"
     },
     "errors": {
       "loadFailed": "Could not load requests",
@@ -11146,7 +11402,8 @@
       "bulkLeaveFailed": "Could not leave the selected requests",
       "bulkCancelFailed": "Could not cancel the selected requests",
       "bulkDeleteFailed": "Could not delete the selected requests",
-      "selectAllFailed": "Could not select every matching request"
+      "selectAllFailed": "Could not select every matching request",
+      "cancelUploadFailed": "Could not cancel that upload"
     },
     "grab": {
       "title": "Send to a download client",
@@ -11597,7 +11854,10 @@
       "leaveManyDescription": "You stop following them and stop being notified about them. Whoever asked for them keeps their request.",
       "leaveConfirm": "{count, plural, one {Leave request} other {Leave # requests}}",
       "stay": "{count, plural, one {Stay on it} other {Stay on them}}",
-      "goBack": "Go back"
+      "goBack": "Go back",
+      "cancelUploadTitle": "Cancel this upload?",
+      "cancelUploadDescription": "The files sent so far are deleted, and the request stays open for another release or another upload.",
+      "discardUploadDescription": "The uploaded files are removed from the Library Dock and the request is marked failed."
     },
     "outcome": {
       "filedIn": "Filed in {library} {time}",
@@ -11679,18 +11939,21 @@
       "scoreShort": "The imported file scored {score} against this request, below the {threshold} needed to file it automatically.",
       "scoreClears": "The imported file scored {score}, which clears the {threshold} needed to file it automatically.",
       "verificationOff": "Import checking is off, so this file was never scored against the request.",
+      "editionHeld": "The title and author match, but the file looks like an older edition than the one requested, so it is waiting for you.",
       "heldOnRequest": "This release was sent to be checked before filing, so it is waiting for you.",
       "reason": {
         "isbn_match": "Its ISBN is the one that was requested.",
         "above_threshold": "It looks like the book that was asked for.",
         "below_threshold": "Check the fields below and decide whether it is the right book.",
         "author_mismatch": "The title is close, but the author is somebody else.",
-        "no_title": "The file carries no readable title, so there was nothing to compare."
+        "no_title": "The file carries no readable title, so there was nothing to compare.",
+        "edition_mismatch": "The title and author match, but the file says it is an older edition than the one that was requested."
       },
       "field": {
         "title": "Title",
         "authors": "Author",
-        "isbn13": "ISBN"
+        "isbn13": "ISBN",
+        "year": "Year"
       },
       "verdict": {
         "match": "Matches",
@@ -11973,6 +12236,132 @@
         "failed": "{step}: failed here",
         "upcoming": "{step}: not yet"
       }
+    },
+    "upload": {
+      "action": "Upload files",
+      "send": "{count, plural, one {Upload # file} other {Upload # files}}",
+      "clear": "Clear",
+      "cancel": "Cancel upload",
+      "retry": "{count, plural, one {Retry # file} other {Retry # files}}",
+      "addMissing": "Add missing files",
+      "section": "Your files",
+      "fileCount": "{count, plural, one {# file} other {# files}}",
+      "addMore": "Add more",
+      "planning": "Reading the files...",
+      "doneCount": "{done} of {total} done",
+      "arrivedCount": "{arrived} of {total} arrived",
+      "drop": {
+        "title": "Drop to upload to this request",
+        "body": "Book files, a whole audiobook folder, or an archive. Checked against the request before it is filed."
+      },
+      "plan": {
+        "ebook": "One e-book",
+        "ebookFormats": "One e-book in {count} formats",
+        "audiobook": "{count, plural, one {One audiobook · # track} other {One audiobook · # tracks}}",
+        "comic": "One comic",
+        "archive": "An archive",
+        "choose": "{count} different books",
+        "severalArchives": "{count} separate archives",
+        "noBook": "No book files",
+        "sub": "{formats} · {size}",
+        "subWithArt": "{formats} with cover art · {size}",
+        "subChoose": "Pick the one this request is for",
+        "subNoBook": "Nothing picked can become a book",
+        "subArchives": "One archive at a time",
+        "unitsLabel": "Which book this request is for",
+        "filesLabel": "Picked files",
+        "chip": {
+          "matches": "Matches the request",
+          "later": "Checked after upload",
+          "pickOne": "Pick one",
+          "notEbook": "Not an e-book",
+          "notAudiobook": "Not an audiobook",
+          "noBook": "No book",
+          "oneArchive": "One archive",
+          "tooLarge": "Too large",
+          "matchesTitle": "Matches the title",
+          "notComic": "Not a comic"
+        },
+        "destination": "Files into {library}",
+        "joins": {
+          "audiobook": "Joins {title} as its audiobook",
+          "ebook": "Joins {title} as its e-book"
+        },
+        "blocked": {
+          "wrongEbook": "This request is for the e-book. Audiobook files can close an audiobook request.",
+          "wrongAudiobook": "This request is for the audiobook. E-book files can close an e-book request.",
+          "noBook": "Pick the book's own files, such as an EPUB, a PDF or an audiobook's tracks.",
+          "severalArchives": "Upload one archive, or the files inside it.",
+          "tooLarge": "{name} is {size}, over this server's {limit} upload limit.",
+          "tooMany": "That is more than {max} files. Pick the book's own folder instead.",
+          "refused": "The server would not read these files.",
+          "network": "Could not reach the server to read these files.",
+          "wrongComic": "This request is for the comic. Comic files, such as a CBZ or CBR, can close it."
+        }
+      },
+      "moreTracks": "{count, plural, one {# more track} other {# more tracks}}",
+      "moreFiles": "{count, plural, one {# more file} other {# more files}}",
+      "moreWaiting": "{count, plural, one {# more waiting} other {# more waiting}}",
+      "othersArrived": "{count, plural, one {# other file arrived} other {# other files arrived}}",
+      "skipped": "Skipped: {reason}",
+      "skip": {
+        "hidden": "Hidden file",
+        "sample": "Sample",
+        "padding": "Padding",
+        "unsupported": "Not a book file",
+        "junk_folder": "Extra folder",
+        "other_book": "Another book",
+        "empty": "Empty file"
+      },
+      "fileDone": "Done",
+      "notSent": "Not sent yet",
+      "retryFile": "Retry {name}",
+      "hold": {
+        "title": "Let me check the match before it is filed",
+        "hint": "Without this, a good match is filed straight away. A poor one waits for a check either way."
+      },
+      "fileErrors": {
+        "connection": "Connection lost at {sent} of {total}",
+        "notABook": "The file is not what its name says",
+        "tooLarge": "Larger than this server accepts",
+        "storageFull": "The server is out of space",
+        "notExpected": "The request no longer expects this file",
+        "expired": "The upload took too long and expired",
+        "other": "Could not send this file"
+      },
+      "startFailed": "Could not start the upload",
+      "noneMatched": "None of those files are ones this upload is waiting for",
+      "progressLabel": "Upload progress for {title}",
+      "card": {
+        "uploading": "{total, plural, one {Uploading the file} other {Uploading {done} of # files}}",
+        "uploadingHere": "{sent} of {size}. Keep this tab open until the upload finishes.",
+        "uploadingElsewhere": "{sent} of {size}, sent by {name}.",
+        "uploadingSoFar": "{sent} of {size} so far.",
+        "paused": "{count, plural, one {Upload paused: # file did not arrive} other {Upload paused: # files did not arrive}}",
+        "pausedSentence": "{total, plural, one {The file is not on the server yet. Nothing is filed until it arrives.} other {{arrived} of # files are on the server. Nothing is filed until all of them arrive.}}",
+        "checking": "Checking the match",
+        "checkingSentence": "{total, plural, one {The file arrived. It is compared with the request before it is filed.} other {All # files arrived. They are compared with the request before they are filed.}}",
+        "filedIn": "Filed in {library}",
+        "joinedTold": {
+          "audiobook": "Joined {title} as its audiobook. {requester} was told it is ready.",
+          "ebook": "Joined {title} as its e-book. {requester} was told it is ready."
+        },
+        "joined": {
+          "audiobook": "Joined {title} as its audiobook.",
+          "ebook": "Joined {title} as its e-book."
+        },
+        "told": "{requester} was told it is ready.",
+        "cancelled": "Upload cancelled",
+        "cancelledSentence": "The files sent were deleted. Upload them again, or pick a release."
+      },
+      "steps": {
+        "filesChosen": "Files chosen",
+        "uploading": "Uploading",
+        "uploaded": "Uploaded"
+      },
+      "uploadedBy": "Uploaded by {name}",
+      "uploaded": "Uploaded",
+      "attemptStopped": "Upload stopped"
     }
   },
   "collection": {
@@ -12052,6 +12441,7 @@
       "style": "Style",
       "surfacePalette": "Surface",
       "topGlow": "Top glow",
+      "glowTexture": "Glow texture",
       "theme": "Theme",
       "accent": "Accent",
       "radius": "Radius",
@@ -12112,6 +12502,7 @@
       },
       "sectionHeader": {
         "add": "Add",
+        "addToSection": "Add to {section}",
         "showAll": "Show all",
         "showCount": "Show {count}",
         "rowsShown": "Rows shown",
@@ -12216,7 +12607,8 @@
         "grid": "Grid",
         "list": "List",
         "select": "Select",
-        "exitSelect": "Exit Select"
+        "exitSelect": "Exit Select",
+        "label": "View options"
       },
       "displayControls": {
         "display": "Display",
@@ -13413,6 +13805,12 @@
     }
   },
   "library": {
+    "readOnly": {
+      "title": "Read-only library",
+      "reason": "Files in this library are read-only.",
+      "hint": "Protect the files in this library. Metadata edits stay in BookOrbit, and deleting a book only removes its records. Folder watching uses polling.",
+      "option": "{name} (read-only)"
+    },
     "creator": {
       "createTitle": "Create Library",
       "editTitle": "Edit: {name}",
@@ -13730,6 +14128,8 @@
             "authors": "Authors",
             "series": "Series",
             "seriesIndex": "Series number",
+            "seriesUnit": "Series kind",
+            "seriesVolumeIndex": "Volume number",
             "publishedYear": "Published year",
             "publishedDate": "Published date"
           },
@@ -13842,14 +14242,14 @@
         },
         "markAsFinished": {
           "title": "Mark as finished",
-          "hint": "A book is automatically marked as \"read\" when this percentage of progress is reached.",
+          "hint": "A book is automatically marked as finished when this percentage of progress is reached.",
           "invalidThreshold": "Finished progress must be between 90% and 100%."
         },
         "statusTitle": "Reading status",
         "zones": {
           "notStarted": "Not started",
           "reading": "Reading",
-          "read": "Read"
+          "read": "Finished"
         },
         "range": "Between {min} and {max}.",
         "startSlider": "Drag to set when a book counts as started",
@@ -14335,7 +14735,9 @@
     }
   },
   "metadataScore": {
-    "missingFields": "{count, plural, =0 {no fields missing - edit metadata} one {# field missing - edit metadata} other {# fields missing - edit metadata}}"
+    "missingFields": "{count, plural, =0 {no fields missing - edit metadata} one {# field missing - edit metadata} other {# fields missing - edit metadata}}",
+    "chipLabel": "Metadata",
+    "chipAria": "Metadata score: {score}"
   },
   "migration": {
     "sidebarTitle": "Booklore Import",
@@ -14888,6 +15290,8 @@
         "navigation": "Document navigation",
         "previousPage": "Previous page",
         "currentPage": "Current page",
+        "pageLabelDescription": "PDF page label: {label}",
+        "pageLabelRange": "{start}–{end}",
         "nextPage": "Next page",
         "zoomOut": "Zoom out",
         "zoomIn": "Zoom in",
@@ -14921,7 +15325,8 @@
       "bookmarkSaveFailed": "Could not add the bookmark",
       "bookmarkDeleteFailed": "Could not remove the bookmark",
       "bookmarkUpdateFailed": "Could not save the bookmark",
-      "marksLoadFailed": "Could not load your highlights and bookmarks"
+      "marksLoadFailed": "Could not load your highlights and bookmarks",
+      "noteDeleteFailed": "Could not delete the note"
     },
     "newerPositionDialog": {
       "title": "Continue from another device?",
@@ -15190,8 +15595,34 @@
         "action": "Read next",
         "open": "Read next: {title}",
         "numbered": "#{index} {title}",
+        "positioned": "{position} {title}",
         "untitled": "Untitled",
         "autoAdvanceHint": "Turn the page again to continue"
+      },
+      "notes": {
+        "title": "Notes",
+        "button": "Notes",
+        "buttonOnPage": "{count, plural, one {Notes, # on this page} other {Notes, # on this page}}",
+        "buttonOnPages": "{count, plural, one {Notes, # on these pages} other {Notes, # on these pages}}",
+        "close": "Close notes",
+        "addToPage": "Add note to page {page}",
+        "addToPages": "Add note to pages {start}-{end}",
+        "empty": "No notes in this book yet",
+        "emptyHint": "Notes stay with the page they are added to.",
+        "loading": "Loading notes",
+        "loadError": "Could not load your notes",
+        "loadMore": "Load more notes",
+        "loadingMore": "Loading more notes…",
+        "page": "Page {page}",
+        "more": "More for the note on page {page}",
+        "edit": "Edit",
+        "delete": "Delete",
+        "addTitle": "Add note",
+        "editTitle": "Edit note",
+        "whichPage": "Which page",
+        "color": "Color",
+        "note": "Note",
+        "saveShortcut": "Press Ctrl+Enter or ⌘+Enter to save"
       }
     },
     "audiobook": {
@@ -15336,6 +15767,14 @@
       "ofFive": "{rating} of 5 stars",
       "notRated": "Not rated",
       "failed": "The rating could not be saved."
+    },
+    "remove": {
+      "action": "Remove from history",
+      "description": "The entry for “{title}” ({date}) will be removed from your reading history and statistics.",
+      "confirm": "Remove read",
+      "success": "Read removed from history.",
+      "unavailable": "This reading history entry is no longer available to remove.",
+      "failed": "The read could not be removed. Try again."
     },
     "panel": {
       "label": "Read of {title}",
@@ -15488,7 +15927,8 @@
   },
   "scanner": {
     "filesProgress": "{processed}/{total} files",
-    "booksFound": "{count, plural, =0 {no books found} one {# book found} other {# books found}}"
+    "booksFound": "{count, plural, =0 {no books found} one {# book found} other {# books found}}",
+    "booksAdded": "{count, plural, one {# new book added} other {# new books added}}"
   },
   "series": {
     "completion": {
@@ -15636,6 +16076,29 @@
       "complete": "Complete",
       "moreVolumes": "{count, plural, one {# more volume} other {# more volumes}}",
       "label": "{name}, {read} of {total} volumes read"
+    },
+    "units": {
+      "volumeToken": "Vol. {index}",
+      "chapterToken": "Ch. {index}",
+      "issueToken": "#{index}",
+      "issueInVolumeToken": "v{volume} #{index}",
+      "chapterInVolumeToken": "Vol. {volume} Ch. {index}",
+      "chapterCount": "{count, plural, one {# chapter} other {# chapters}}",
+      "issueCount": "{count, plural, one {# issue} other {# issues}}",
+      "volumesAndChapters": "{volumes, plural, one {# volume} other {# volumes}} · {chapters, plural, one {# chapter} other {# chapters}}",
+      "volumesAndIssues": "{volumes, plural, one {# volume} other {# volumes}} · {issues, plural, one {# issue} other {# issues}}",
+      "chaptersRead": "{count, plural, one {# chapter} other {# chapters}} · {read} read",
+      "issuesRead": "{count, plural, one {# issue} other {# issues}} · {read} read",
+      "missingList": "missing {list}",
+      "countChip": "{volumes} + {chapters}",
+      "cardLabel": "{name}, {read} of {total} read",
+      "tabs": {
+        "label": "Filter books by kind",
+        "all": "All",
+        "volumes": "Volumes",
+        "chapters": "Chapters",
+        "issues": "Issues"
+      }
     }
   },
   "smartScope": {
@@ -15643,6 +16106,51 @@
     "syncToKoboHint": "Books matching this scope will appear on your Kobo device",
     "visibleToAll": "Visible to all users",
     "visibleToAllHint": "Every user can see and use this smart scope",
+    "transfer": {
+      "shareAction": "Share as template",
+      "shareTitle": "Share {name}",
+      "shareDescription": "Copy or download this template so someone can import their own smart scope.",
+      "shareReminder": "Review the text before sharing. It includes the scope name, rules, sort order, and any library, collection, or custom field names used in those rules.",
+      "iconFallback": "The template uses the default smart scope icon because the original icon is unavailable outside this server.",
+      "templateText": "Template text",
+      "download": "Download JSON",
+      "copy": "Copy template",
+      "copied": "Template copied.",
+      "copyFailed": "Clipboard access failed. Select the template text to copy it, or download the JSON file.",
+      "importTitle": "Import smart scope",
+      "importDescription": "Choose a BookOrbit smart scope JSON file or paste the shared template text.",
+      "chooseFile": "Choose JSON file",
+      "pasteLabel": "Paste template text",
+      "review": "Review template",
+      "preparing": "Preparing template…",
+      "reviewDescription": "Review the rules and choose how they apply to your account.",
+      "mappingTitle": "Match to your account",
+      "mappingHint": "Exact matches are suggested. Confirm them or choose a replacement for each listed item.",
+      "reference": {
+        "library": "Library “{name}”",
+        "collection": "Collection “{name}”",
+        "customField": "Custom field “{name}”"
+      },
+      "chooseMapping": "Choose a match",
+      "noOptions": "No compatible items available",
+      "collectionOption": "{name} ({count, plural, one {# visible collection} other {# visible collections}})",
+      "customFieldOption": "{name} (field ID {id})",
+      "unmapped": "Choose a match for every item. If a match is unavailable, add the item or get access to it before importing.",
+      "sharedRules": "Rules and sort from the template",
+      "emptyRules": "This template has no rules. Add a rule after importing to start matching books.",
+      "sortSpec": "{field}, {direction}",
+      "privateCopy": "This creates a private copy with Kobo sync off. Reading status, progress, and ratings use your account’s data.",
+      "importCopy": "Import copy",
+      "importing": "Importing…",
+      "invalid": "This template is invalid or uses rules this version of BookOrbit does not support.",
+      "unsupportedVersion": "This smart scope template uses a format version this BookOrbit release does not support.",
+      "tooLarge": "Smart scope templates can be up to 128 KiB.",
+      "missingCustomField": "A referenced custom metadata field is missing or archived. Update the scope’s rules or sort before sharing.",
+      "catalogFailed": "Could not load the library, collection, or custom field options. Try again.",
+      "readFailed": "Could not read the file. Choose another JSON file or paste the template text.",
+      "validationFailed": "BookOrbit could not run the imported rules or sort. Check the template and try again.",
+      "importFailed": "Could not import the smart scope. Try again."
+    },
     "dialog": {
       "name": "Name",
       "namePlaceholder": "e.g. Unread Sci-Fi",
@@ -15727,6 +16235,11 @@
       "emptyTitle": "No data yet",
       "emptyDescription": "No data available for this chart",
       "unknownField": "{count, plural, =0 {no data for this field} one {# book has no data for this field} other {# books have no data for this field}}"
+    },
+    "drillDown": {
+      "entryBooks": "{name}, {count, plural, one {# book} other {# books}}",
+      "entrySize": "{name}, {size}",
+      "tapAgain": "Tap again to open"
     },
     "breakdown": {
       "ariaLabel": "Break down by source or format"
@@ -16119,6 +16632,7 @@
         "series_position": "Same series position"
       },
       "notDuplicates": "Not duplicates",
+      "notEditions": "Not editions",
       "unknownAuthor": "Unknown author",
       "unknown": "Unknown",
       "none": "None",
@@ -16179,7 +16693,9 @@
         "main": "Main book",
         "merge": "Merge in",
         "link": "Link",
-        "other": "Other copy"
+        "other": "Other copy",
+        "mainEdition": "Main edition",
+        "otherEdition": "Other edition"
       },
       "keepCopy": "Keep {name}",
       "selectGroup": "Select {title}",
@@ -16280,12 +16796,14 @@
         "show": "{count, plural, one {Show # dismissed pair} other {Show # dismissed pairs}}",
         "hide": "Hide dismissed pairs",
         "restore": "Restore this pair",
-        "restored": "Pair restored. It can match again on the next scan."
+        "restored": "Pair restored. It can match again on the next scan.",
+        "withDetail": "{title} ({detail})"
       },
       "kinds": {
         "label": "Match type",
         "duplicate": "Duplicates",
-        "other_format": "Same book, other format"
+        "other_format": "Same book, other format",
+        "other_edition": "Other editions"
       },
       "actions": {
         "label": "Action",
@@ -16293,17 +16811,20 @@
         "delete": "Delete extras",
         "merge": "Merge into keeper",
         "link": "Link",
+        "linkEditions": "Group as editions",
         "skip": "Leave as is"
       },
       "reviewMerge": "Review merge",
       "reviewLink": "Review link",
+      "reviewEditions": "Review grouping",
       "mergeUnavailable": {
         "TOO_MANY_BOOKS": "Merge is not available: the group has more books than one merge can take.",
         "DIFFERENT_LIBRARIES": "Merge is not available: the books are in different libraries.",
         "FILE_PER_BOOK_LIBRARY": "Merge is not available: the library keeps one book per file.",
         "TARGET_NOT_PRESENT": "Merge is not available: the kept book's files are missing.",
         "BOTH_HAVE_AUDIO": "Merge is not available: more than one book has an audiobook.",
-        "linkOffered": "Link keeps them as separate books shown together."
+        "linkOffered": "Link keeps them as separate books shown together.",
+        "editionsOffered": "Group as editions keeps them as separate books shown together."
       },
       "crossLibrary": {
         "into": "Into {library}",
@@ -16332,7 +16853,8 @@
         "deleted": "Deleted",
         "linked": "Linked",
         "skipped": "Skipped",
-        "failed": "Failed"
+        "failed": "Failed",
+        "grouped": "Grouped"
       },
       "outcomeReasons": {
         "STALE": "changed since the scan",
@@ -16578,6 +17100,7 @@
         "broken_covers": "{count, plural, =0 {Nothing to clean} one {Cleared one broken cover reference} other {Cleared # broken cover references}}",
         "orphaned_cover_dirs": "{count, plural, =0 {Nothing to clean} one {Removed one orphaned cover folder} other {Removed # orphaned cover folders}}"
       },
+      "stillOnDisk": "{count, plural, one {Kept one book because its file is still on disk. Rescan its library to bring it back.} other {Kept # books because their files are still on disk. Rescan their libraries to bring them back.}}",
       "pagination": {
         "label": "Missing resource pages",
         "page": "Page {page} of {total}"
@@ -17537,13 +18060,19 @@
       "koreaderDefaultHint": "The default applies to future downloads on devices using these credentials. Device settings can override it. Existing copies and interrupted downloads stay unchanged. Automatic preserves existing device choices.",
       "koreaderUseDefault": "Use credential default",
       "koreaderSaveFailed": "Could not save the KOReader EPUB delivery setting. Try again.",
-      "koreaderSaved": "KOReader EPUB delivery setting saved."
+      "koreaderSaved": "KOReader EPUB delivery setting saved.",
+      "bookOption": "{title} · {edition}"
     }
   },
   "commandPalette": {
     "title": "Search",
     "description": "Search books, authors, series and settings, jump to a place, or run an action.",
     "placeholder": "Search books, authors, series, or go to…",
+    "dockPlaceholder": "Search Library Dock filenames…",
+    "dockPrompt": "Enter at least two characters to find a file.",
+    "dockFiles": "Matching files",
+    "dockSearchFailed": "Library Dock search failed. Try again.",
+    "dockFileUnavailable": "This Library Dock file could not be opened.",
     "close": "Close search",
     "clear": "Clear search",
     "tabs": {

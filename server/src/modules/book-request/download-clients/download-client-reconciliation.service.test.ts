@@ -49,7 +49,13 @@ function makeService() {
     adoptFailedAttempt: vi.fn(),
   };
   const gateway = { emitChanged: vi.fn() };
-  const service = new DownloadClientReconciliationService(clients as never, registry as never, downloads as never, gateway as never);
+  const service = new DownloadClientReconciliationService(
+    { beginClientRemoval: vi.fn().mockResolvedValue(null) } as never,
+    clients as never,
+    registry as never,
+    downloads as never,
+    gateway as never,
+  );
 
   return { service, clients, adapter, registry, downloads, gateway };
 }
@@ -109,6 +115,22 @@ describe('DownloadClientReconciliationService', () => {
 
     await expect(service.reconcile(4)).resolves.toMatchObject({ supported: false, ownershipMarker: 'bookorbit', items: [] });
     expect(downloads.findTrackedForClientKeys).not.toHaveBeenCalled();
+  });
+
+  it('names every category the inventory covers, keeping the default as the single marker older callers read', async () => {
+    const { service, clients } = makeService();
+    clients.resolveConfig.mockResolvedValue({
+      id: 4,
+      adapterType: 'qbittorrent',
+      category: 'bookorbit',
+      audiobookCategory: 'bookorbit-audio',
+      comicCategory: null,
+    });
+
+    await expect(service.reconcile(4)).resolves.toMatchObject({
+      ownershipMarker: 'bookorbit',
+      ownershipMarkers: ['bookorbit', 'bookorbit-audio'],
+    });
   });
 
   it('rechecks the client item and adopts the exact failed attempt atomically', async () => {

@@ -17,6 +17,7 @@ import { UserModule } from '../user/user.module';
 import { UserBookNoteModule } from '../user-book-note/user-book-note.module';
 import { UserBookStatusModule } from '../user-book-status/user-book-status.module';
 import { KoreaderAnnotationExchangeService } from './koreader-annotation-exchange.service';
+import { KoreaderAuthFailureLimiter } from './koreader-auth-failure-limiter';
 import { KoreaderAuthGuard } from './koreader-auth.guard';
 import { KoreaderBookmarkExchangeService } from './koreader-bookmark-exchange.service';
 import { KoreaderBookmarkRepository } from './koreader-bookmark.repository';
@@ -64,6 +65,7 @@ import { KoreaderSyncEstimateCleanupService } from './koreader-sync-estimate-cle
     KoreaderService,
     KoreaderHashLinkService,
     KoreaderRepository,
+    KoreaderAuthFailureLimiter,
     KoreaderAuthGuard,
     KoreaderCatalogService,
     KoreaderPackageService,

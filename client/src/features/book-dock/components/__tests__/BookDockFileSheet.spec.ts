@@ -3,6 +3,7 @@ import { defineComponent, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BookDockFile, Library, MetadataCandidate } from '@bookorbit/types'
 import { i18n } from '@/i18n'
+import ChipInput from '@/components/ui/ChipInput.vue'
 import InputWithSuggestions from '@/components/ui/InputWithSuggestions.vue'
 import BookDockFileSheet from '../BookDockFileSheet.vue'
 
@@ -231,6 +232,63 @@ describe('BookDockFileSheet', () => {
     }
   })
 
+  describe('genres and tags', () => {
+    function mountWithFileTags() {
+      return mountSheet(makeFile({ embeddedMetadata: { title: 'Dune', genres: ['Science Fiction'], tags: ['Calibre Tag'] } }))
+    }
+
+    function chipInputLabelled(wrapper: ReturnType<typeof mountSheet>, name: string) {
+      const label = wrapper.findAll('label').find((item) => item.text() === name)
+      expect(label).toBeDefined()
+      const chips = wrapper.findAllComponents(ChipInput).find((item) => item.props('inputId') === label!.attributes('for'))
+      expect(chips).toBeDefined()
+      return chips!
+    }
+
+    it("fills both chip inputs from the file and offers the library's names as suggestions", () => {
+      const wrapper = mountWithFileTags()
+
+      const genres = chipInputLabelled(wrapper, 'Genres')
+      const tags = chipInputLabelled(wrapper, 'Tags')
+      expect(genres.props('modelValue')).toEqual(['Science Fiction'])
+      expect(tags.props('modelValue')).toEqual(['Calibre Tag'])
+      expect(genres.props('searchFn')).toBeTypeOf('function')
+      expect(tags.props('searchFn')).toBeTypeOf('function')
+      expect(genres.props('searchFn')).not.toBe(tags.props('searchFn'))
+    })
+
+    it('autosaves a genre moved into tags', async () => {
+      vi.useFakeTimers()
+      try {
+        const wrapper = mountWithFileTags()
+
+        chipInputLabelled(wrapper, 'Genres').vm.$emit('update:modelValue', [])
+        chipInputLabelled(wrapper, 'Tags').vm.$emit('update:modelValue', ['Calibre Tag', 'Science Fiction'])
+        await vi.advanceTimersByTimeAsync(1000)
+
+        const patch = mocks.saveMetadata.mock.lastCall?.[1] as Record<string, unknown>
+        expect(patch.genres).toBeUndefined()
+        expect(patch.tags).toEqual(['Calibre Tag', 'Science Fiction'])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("saves removed tags as an empty list, so filing does not bring back the file's own", async () => {
+      vi.useFakeTimers()
+      try {
+        const wrapper = mountWithFileTags()
+
+        chipInputLabelled(wrapper, 'Tags').vm.$emit('update:modelValue', [])
+        await vi.advanceTimersByTimeAsync(1000)
+
+        expect(mocks.saveMetadata).toHaveBeenLastCalledWith(1, expect.objectContaining({ tags: [], genres: ['Science Fiction'] }))
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   describe('series', () => {
     const providerSeries = [
       { seriesName: 'Expanse', seriesIndex: '3' },
@@ -293,6 +351,27 @@ describe('BookDockFileSheet', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('waits for extraction and preserves embedded metadata when applying a cover', async () => {
+    const pending = makeFile({ fileName: 'Dune.epub', format: 'epub', status: 'pending', embeddedMetadata: null })
+    const wrapper = mountSheet(pending)
+    const searchButton = () => wrapper.findAll('button').find((button) => button.text().trim() === 'Search')
+
+    expect(wrapper.get('[role="status"]').text()).toBe('Editing is available after embedded metadata has been read.')
+    expect(searchButton()).toBeUndefined()
+    await wrapper.setProps({ file: { ...pending, status: 'extracting' } })
+    expect(searchButton()).toBeUndefined()
+
+    const embeddedMetadata = { title: 'Dune', authors: ['Frank Herbert'], publisher: 'Original Press', language: 'en' }
+    await wrapper.setProps({ file: { ...pending, status: 'fetching', embeddedMetadata } })
+    await searchButton()!.trigger('click')
+    const workspace = wrapper.getComponent(WorkspaceStub)
+    expect(workspace.props('searchDefaults')).toMatchObject({ title: 'Dune', author: 'Frank Herbert' })
+
+    await wrapper.setProps({ file: { ...pending, status: 'ready', embeddedMetadata } })
+    workspace.vm.$emit('apply', { formPatch: {}, coverUrl: 'https://covers.example/dune.jpg' })
+    expect(mocks.saveMetadata).toHaveBeenCalledWith(1, expect.objectContaining({ ...embeddedMetadata, coverUrl: 'https://covers.example/dune.jpg' }))
   })
 
   it('persists every metadata field emitted by the search diff', async () => {

@@ -1,26 +1,31 @@
 <script setup lang="ts">
 import type { BookCard, BookFileRef, ConcreteBookMediaKind, CoverAspectRatio } from '@bookorbit/types'
-import { getBookMediaKind, getBookMediaProfile, isAudioFormat, READER_OPENABLE_FORMATS } from '@bookorbit/types'
+import { getBookMediaKind, getBookMediaProfile, isAudioFormat, READER_OPENABLE_FORMATS, READ_STATUSES } from '@bookorbit/types'
 import BookCardFormatBadges from './BookCardFormatBadges.vue'
-import BookCardFormatList from './BookCardFormatList.vue'
+import BookCardHoverPanel, { type CardDockAction } from './BookCardHoverPanel.vue'
+import BookCardLabel from './BookCardLabel.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '../lib/book-formats'
 import { cardMediaView } from '../lib/card-media'
+import { cardEditionCount } from '../lib/book-editions'
+import { readStatusLabel } from '../lib/read-status-label'
+import { formatNumber, formatPercent } from '@/i18n/formatters'
 import { computed, inject, ref, watch, onMounted, onUnmounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
   BookOpen,
   BookText,
   Check,
   Download,
+  ExternalLink,
   Eye,
   FolderInput,
   FolderPlus,
   Image,
+  Layers,
   Lock,
   LockOpen,
   Loader2,
   MoreVertical,
-  PanelRight,
   Pencil,
   Play,
   RefreshCw,
@@ -29,7 +34,7 @@ import {
   Trash2,
   TriangleAlert,
 } from '@lucide/vue'
-import { useBookStatus, STATUS_OPTIONS, STATUS_ICONS, STATUS_COLORS } from '../composables/useBookStatus'
+import { useBookStatus, STATUS_ICONS, STATUS_COLORS } from '../composables/useBookStatus'
 import type { ReadStatus } from '@bookorbit/types'
 import {
   DropdownMenu,
@@ -57,11 +62,15 @@ import BookCoverSurface from './BookCoverSurface.vue'
 import { fetchAuthors } from '@/features/author/api/author'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
+import { seriesNameWithPosition, seriesPositionToken } from '@/features/series/lib/series-unit-label'
+import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
+import { useLongPress } from '../composables/useLongPress'
 
 const { t } = useI18n()
 
 const route = useRoute()
 const router = useRouter()
+const { openInNewTab, openInNewTabIfRequested } = useOpenInNewTab()
 
 const props = defineProps<{
   book: BookCard
@@ -146,10 +155,9 @@ async function handleRefreshMetadata() {
   if (updated) emit('update:book', mergeBookCardWithDetail(props.book, updated))
 }
 const { hasPermission } = usePermissions()
-const { hasLibraryPermission } = useLibraryPermissions()
+const { hasLibraryPermission, isReadOnlyLibrary } = useLibraryPermissions()
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
-const { cardOverlays, formatBadgeStyle, bookCoverDisplayMode, gridCardPrimaryLabel, gridCardSecondaryLabel, cardInfoMode, thumbnailClickAction } =
-  useDisplaySettings()
+const { cardOverlays, formatBadgeStyle, bookCoverDisplayMode, gridCardPrimaryLabel, gridCardSecondaryLabel, cardInfoMode } = useDisplaySettings()
 const injectedCoverAspectRatio = inject(COVER_ASPECT_RATIO_KEY, ref(DEFAULT_COVER_ASPECT_RATIO))
 const effectiveCoverAspectRatio = computed<CoverAspectRatio>(
   () => props.coverAspectRatio ?? mediaView.value?.coverAspectRatio ?? props.book.coverAspectRatio ?? injectedCoverAspectRatio.value,
@@ -159,8 +167,6 @@ const showSendDialog = ref(false)
 const hasProgress = computed(() => props.book.readingProgress != null && props.book.readingProgress > 0)
 const showProgressBar = computed(() => cardOverlays.value.includes('progress-bar') && hasProgress.value)
 const showFormatOverlay = computed(() => cardOverlays.value.includes('format') && hasFormatBadges.value)
-/** Every badge style but the plain pill hides which formats a book has, so the hover overlay lists them. */
-const showFormatList = computed(() => showFormatOverlay.value && formatBadgeStyle.value !== 'primary')
 const showRatingOverlay = computed(() => cardOverlays.value.includes('rating') && props.book.rating != null)
 const showLockStatusPill = computed(() => cardOverlays.value.includes('lock-status') && !props.selectionMode && !isMissing.value)
 const metadataLocked = computed(() => props.book.hasMetadataLocks)
@@ -171,8 +177,13 @@ const showSeriesPositionBadge = computed(
 const seriesPositionLabel = computed(() => {
   const index = props.book.seriesIndex
   if (index == null) return ''
-  return `#${index}`
+  return seriesPositionToken(t, index, props.book.seriesUnit, props.book.seriesVolumeIndex)
 })
+/** Other editions this viewer can see stand behind the card; the pill says how many in all. */
+const editionCount = computed(() => cardEditionCount(props.book))
+const menuLabel = computed(() => t('book.card.moreActions', { title: props.book.title?.trim() || t('book.untitled') }))
+const showEditionsPill = computed(() => editionCount.value > 0 && !props.selectionMode && !isMissing.value)
+
 const seriesPositionTooltip = computed(() => {
   const label = seriesPositionLabel.value
   return props.book.seriesName ? `${props.book.seriesName} ${label}` : label
@@ -199,10 +210,6 @@ const coverOverlayFrameStyle = computed(() => {
   return fittedCoverFrameStyle(coverImageRatio.value, coverSlotRatio.value, 'bottom')
 })
 
-const isTouch = computed(
-  () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches,
-)
-
 watch(coverSrc, () => {
   coverLoaded.value = false
   coverFailed.value = false
@@ -221,12 +228,21 @@ function handleArtworkError() {
   coverImageRatio.value = null
 }
 
-function openFile(file: BookFileRef, mode?: 'peek') {
-  router.push({
+const detailsLocation = computed<RouteLocationRaw>(() => ({ name: 'book-detail', params: { bookId: props.book.id } }))
+const seriesLocation = computed<RouteLocationRaw | null>(() =>
+  props.book.seriesId == null ? null : { name: 'series-detail', params: { seriesId: props.book.seriesId }, query: { from: route.fullPath } },
+)
+
+function readerLocation(file: BookFileRef, mode?: 'peek'): RouteLocationRaw {
+  return {
     name: 'reader',
     params: { bookId: props.book.id, fileId: file.id },
     query: mode === 'peek' ? { format: file.format ?? 'epub', mode } : { format: file.format ?? 'epub' },
-  })
+  }
+}
+
+function openFile(file: BookFileRef, mode?: 'peek') {
+  router.push(readerLocation(file, mode))
 }
 
 function peekPrimaryFile() {
@@ -235,12 +251,16 @@ function peekPrimaryFile() {
 }
 
 function openBookDetails() {
-  void router.push({ name: 'book-detail', params: { bookId: props.book.id } })
+  void router.push(detailsLocation.value)
+}
+
+function openBookDetailsInNewTab() {
+  openInNewTab(detailsLocation.value)
 }
 
 function openSeriesDetails() {
-  if (props.book.seriesId == null) return
-  void router.push({ name: 'series-detail', params: { seriesId: props.book.seriesId }, query: { from: route.fullPath } })
+  if (seriesLocation.value == null) return
+  void router.push(seriesLocation.value)
 }
 
 async function openAuthorDetails() {
@@ -291,35 +311,21 @@ function handleSecondaryLabelClick(event: MouseEvent) {
   handleLabelClick(gridCardSecondaryLabel.value, event)
 }
 
-const isPrimaryClickAvailable = computed(() => thumbnailClickAction.value === 'details' || (primaryFile.value != null && !isMissing.value))
-const showPrimaryOverlayAction = computed(() => thumbnailClickAction.value === 'details' || (primaryFile.value != null && !isMissing.value))
-const primaryOverlayActionIcon = computed(() => {
-  if (thumbnailClickAction.value === 'details') return BookText
-  return isAudiobook.value ? Play : BookOpen
-})
-const primaryOverlayActionIconClass = computed(() => (thumbnailClickAction.value !== 'details' && isAudiobook.value ? 'ml-[2cqi]' : ''))
-const showExplicitReadButton = computed(() => thumbnailClickAction.value === 'details' && primaryFile.value != null && !isMissing.value)
-const readActionLabel = computed(() => {
-  if (isAudiobook.value) {
-    return hasProgress.value ? t('book.actions.continueListening') : t('book.actions.startListening')
-  }
-  return hasProgress.value ? t('book.actions.continueReading') : t('book.actions.startReading')
-})
-const primaryOverlayActionLabel = computed(() => (thumbnailClickAction.value === 'details' ? t('book.actions.bookDetails') : readActionLabel.value))
-
-function handlePrimaryOverlayAction() {
-  if (thumbnailClickAction.value === 'details') {
-    openBookDetails()
-    return
-  }
-
-  if (primaryFile.value && !isMissing.value) openFile(primaryFile.value)
+function revealTouchOverlay() {
+  if (props.selectionMode) return
+  showMobileOverlay.value = true
 }
 
-function openPrimaryFileExplicit() {
-  if (primaryFile.value && !isMissing.value) openFile(primaryFile.value)
-}
+/** Touch has no hover, so holding a card reveals the panel that hovering shows. */
+const {
+  onPointerDown: handleCoverPointerDown,
+  onPointerMove: handleCoverPointerMove,
+  onPointerUp: handleCoverPointerUp,
+  onPointerCancel: handleCoverPointerCancel,
+  consumeClick: consumeLongPressClick,
+} = useLongPress(revealTouchOverlay)
 
+/** A click on the card opens the book's details; reading has its own button in the hover dock. */
 function handleCardClick(event: MouseEvent) {
   const target = event.target
   if (target instanceof Element && target.closest('button, [data-card-click-blocker]')) return
@@ -327,18 +333,27 @@ function handleCardClick(event: MouseEvent) {
     emit('select', event)
     return
   }
-
-  if (thumbnailClickAction.value === 'details') {
-    openBookDetails()
+  if (consumeLongPressClick()) return
+  if (showMobileOverlay.value) {
+    showMobileOverlay.value = false
     return
   }
+  if (openInNewTabIfRequested(event, detailsLocation.value)) return
+  openBookDetails()
+}
 
-  if (isTouch.value) {
-    showMobileOverlay.value = !showMobileOverlay.value
-    return
-  }
+function handleCardAuxClick(event: MouseEvent) {
+  const target = event.target
+  if (target instanceof Element && target.closest('button, [data-card-click-blocker]')) return
+  if (props.selectionMode) return
+  openInNewTabIfRequested(event, detailsLocation.value)
+}
 
-  if (primaryFile.value && !isMissing.value) openFile(primaryFile.value)
+/** The browser's own menu is what offers "Open link in new tab", so it stays on links and is suppressed elsewhere on the card. */
+function handleContextMenu(event: MouseEvent) {
+  const target = event.target
+  if (target instanceof Element && target.closest('a[href]')) return
+  event.preventDefault()
 }
 
 function handleClickOutside(event: MouseEvent) {
@@ -368,11 +383,22 @@ function openAuthorBrowse() {
 const showHoverTitle = computed(
   () => (cardInfoMode.value === 'hover-overlay' || !props.showLabel) && (coverLoaded.value || !props.book.hasCover || coverFailed.value),
 )
-const showAuthorOnHover = computed(() => showHoverTitle.value && !!authorLine.value)
-const hoverTitleClampClass = computed(() => (effectiveCoverAspectRatio.value === '1/1' ? 'line-clamp-1' : 'line-clamp-2'))
-
-const overlayBackground = computed(() => (cardInfoMode.value === 'hover-overlay' || !props.showLabel ? 'bg-black/70' : 'bg-black/20'))
-const overlayFadeClass = computed(() => (cardInfoMode.value === 'hover-overlay' || !props.showLabel ? 'group-hover:opacity-0' : ''))
+/** The hover panel restates what the badges say, so every badge gives way to it. */
+const restFadeClass = computed(() => (showMobileOverlay.value ? 'opacity-0' : 'group-hover:opacity-0 group-focus-within:opacity-0'))
+/** Badges that take the pointer (for their tooltips) must also stop taking it once they fade. */
+const interactiveRestFadeClass = computed(() =>
+  showMobileOverlay.value
+    ? 'opacity-0 pointer-events-none'
+    : 'group-hover:opacity-0 group-hover:pointer-events-none group-focus-within:opacity-0 group-focus-within:pointer-events-none',
+)
+const overlayVisibilityClass = computed(() =>
+  showMobileOverlay.value
+    ? 'opacity-100'
+    : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100',
+)
+const panelRevealClass = computed(() =>
+  showMobileOverlay.value ? '' : 'translate-y-1.5 group-hover:translate-y-0 group-focus-within:translate-y-0 motion-reduce:translate-y-0',
+)
 const showBelowCoverLabelArea = computed(() => props.showLabel && cardInfoMode.value === 'below-cover')
 
 const { downloadFile, exportBooks } = useBookDownload()
@@ -421,6 +447,41 @@ async function handleSetStatus(status: ReadStatus) {
   }
 }
 
+const canOpenPrimaryFile = computed(() => primaryFile.value != null && !isMissing.value)
+const isUnderway = computed(() => {
+  const progress = props.book.readingProgress
+  return progress != null && progress > 0 && progress < 100 && localReadStatus.value !== 'read'
+})
+
+const dockAction = computed<CardDockAction>(() => {
+  if (!canOpenPrimaryFile.value) {
+    return { icon: BookText, label: t('book.actions.details'), ariaLabel: t('book.actions.bookDetails'), progress: null, progressLabel: null }
+  }
+  const icon = isAudiobook.value ? Play : BookOpen
+  if (localReadStatus.value === 'read') {
+    return isAudiobook.value
+      ? { icon, label: t('book.actions.listen'), ariaLabel: t('book.card.dock.listenAgain'), progress: null, progressLabel: null }
+      : { icon, label: t('book.actions.read'), ariaLabel: t('book.card.dock.readAgain'), progress: null, progressLabel: null }
+  }
+  const progress = isUnderway.value ? props.book.readingProgress! : null
+  const progressLabel = progress === null ? null : formatPercent(progress / 100)
+  if (isAudiobook.value) {
+    return progress === null
+      ? { icon, label: t('book.actions.listen'), ariaLabel: t('book.actions.startListening'), progress, progressLabel }
+      : { icon, label: t('book.card.dock.resume'), ariaLabel: t('book.actions.continueListening'), progress, progressLabel }
+  }
+  return progress === null
+    ? { icon, label: t('book.actions.read'), ariaLabel: t('book.actions.startReading'), progress, progressLabel }
+    : { icon, label: t('book.card.dock.continue'), ariaLabel: t('book.actions.continueReading'), progress, progressLabel }
+})
+
+function handleDockPrimary(event: MouseEvent) {
+  const file = canOpenPrimaryFile.value ? primaryFile.value : null
+  if (openInNewTabIfRequested(event, file ? readerLocation(file) : detailsLocation.value)) return
+  if (file) openFile(file)
+  else openBookDetails()
+}
+
 function resolveBookLabel(field: GridCardLabelField): string | null {
   if (field === 'hidden') return null
   if (field === 'book-title') return props.book.title?.trim() || null
@@ -428,7 +489,7 @@ function resolveBookLabel(field: GridCardLabelField): string | null {
   if (field === 'series-title-position') {
     const name = props.book.seriesName?.trim()
     if (!name) return null
-    return props.book.seriesIndex != null ? `${name} #${props.book.seriesIndex}` : name
+    return seriesNameWithPosition(t, name, props.book.seriesIndex, props.book.seriesUnit, props.book.seriesVolumeIndex)
   }
   if (field === 'author') return props.book.authors.length > 0 ? props.book.authors.join(', ') : null
   return null
@@ -436,18 +497,34 @@ function resolveBookLabel(field: GridCardLabelField): string | null {
 
 const primaryLabelText = computed(() => resolveBookLabel(gridCardPrimaryLabel.value))
 const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabel.value))
+
+function resolveLabelLocation(field: GridCardLabelField): RouteLocationRaw | null {
+  if (field === 'book-title') return detailsLocation.value
+  if (field === 'series-title' || field === 'series-title-position') return seriesLocation.value
+  return null
+}
+
+const primaryLabelLocation = computed(() => (props.selectionMode ? null : resolveLabelLocation(gridCardPrimaryLabel.value)))
+const secondaryLabelLocation = computed(() => (props.selectionMode ? null : resolveLabelLocation(gridCardSecondaryLabel.value)))
 </script>
 
 <template>
   <div
     ref="root"
-    class="flex flex-col @container touch-manipulation"
-    :class="[selectionMode || isPrimaryClickAvailable ? 'cursor-pointer' : 'cursor-default', selectionMode ? 'select-none' : '']"
+    class="flex flex-col @container touch-manipulation cursor-pointer"
+    :class="selectionMode ? 'select-none' : ''"
     @click="handleCardClick"
-    @contextmenu.prevent
+    @auxclick="handleCardAuxClick"
+    @contextmenu="handleContextMenu"
   >
     <!-- Cover -->
-    <div class="group">
+    <div
+      class="group [-webkit-touch-callout:none]"
+      @pointerdown="handleCoverPointerDown"
+      @pointermove="handleCoverPointerMove"
+      @pointerup="handleCoverPointerUp"
+      @pointercancel="handleCoverPointerCancel"
+    >
       <BookCoverSurface
         class="book-cover-surface--spine-fitted relative w-full rounded-sm overflow-hidden transition-[box-shadow,transform,ring] duration-150 will-change-transform"
         :class="isMissing || selectionMode ? '' : 'group-hover:[transform:var(--cover-hover-transform)] motion-reduce:group-hover:[transform:none]'"
@@ -480,12 +557,16 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
           @error="handleArtworkError"
         />
 
-        <div data-testid="cover-overlay-frame" class="absolute z-10 overflow-hidden rounded-[inherit]" :style="coverOverlayFrameStyle">
+        <div
+          data-testid="cover-overlay-frame"
+          class="absolute z-10 overflow-hidden rounded-[inherit] [container-type:size]"
+          :style="coverOverlayFrameStyle"
+        >
           <!-- Top-left overlay: read status -->
           <div
             v-if="showReadBadge && !isMissing"
             class="absolute top-1.5 left-1.5 z-10 flex items-center justify-center rounded-full bg-black/60 p-1 pointer-events-none transition-opacity duration-150"
-            :class="[overlayFadeClass, overlayFadeClass ? '' : showMobileOverlay ? 'opacity-0 pointer-events-none' : '']"
+            :class="restFadeClass"
           >
             <component :is="STATUS_ICONS[localReadStatus!]" :size="12" :class="STATUS_COLORS[localReadStatus!]" />
           </div>
@@ -495,7 +576,7 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
             <div
               v-if="showLockStatusPill"
               class="flex items-center justify-center rounded-full bg-black/60 p-1 transition-opacity duration-150"
-              :class="showMobileOverlay ? 'opacity-0 pointer-events-none' : 'group-hover:opacity-0'"
+              :class="restFadeClass"
             >
               <component :is="metadataLocked ? Lock : LockOpen" :size="12" :class="metadataLocked ? 'text-amber-400' : 'text-emerald-400'" />
             </div>
@@ -505,7 +586,7 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
                 <div
                   data-card-click-blocker
                   class="pointer-events-auto flex items-center bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150 cursor-default"
-                  :class="showMobileOverlay ? 'opacity-0 pointer-events-none' : 'group-hover:opacity-0 group-hover:pointer-events-none'"
+                  :class="interactiveRestFadeClass"
                 >
                   <span class="text-[9px] font-bold text-white leading-none">{{ seriesPositionLabel }}</span>
                 </div>
@@ -514,23 +595,42 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
                 <p>{{ seriesPositionTooltip }}</p>
               </TooltipContent>
             </Tooltip>
+
+            <Tooltip v-if="showEditionsPill">
+              <TooltipTrigger as-child>
+                <div
+                  data-card-click-blocker
+                  data-testid="card-editions-pill"
+                  class="pointer-events-auto flex items-center gap-[3px] bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150 cursor-default"
+                  :class="interactiveRestFadeClass"
+                  role="img"
+                  :aria-label="t('book.editions.card.count', { count: editionCount })"
+                >
+                  <Layers class="size-[9px] text-white" aria-hidden="true" />
+                  <span class="text-[9px] font-bold text-white leading-none" aria-hidden="true">{{ formatNumber(editionCount) }}</span>
+                </div>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{{ t('book.editions.card.count', { count: editionCount }) }}</p>
+              </TooltipContent>
+            </Tooltip>
           </div>
 
           <!-- Bottom-left overlay: rating -->
           <div
             v-if="showRatingOverlay && !selectionMode"
             class="absolute bottom-1.5 left-1.5 z-10 flex items-center gap-0.5 bg-black/60 rounded-full px-1.5 py-0.5 pointer-events-none transition-opacity duration-150"
-            :class="overlayFadeClass"
+            :class="restFadeClass"
           >
             <Star class="size-3" :style="{ fill: ratingColor, color: ratingColor }" />
-            <span class="text-[9px] font-bold text-white leading-none">{{ Math.round(book.rating!) }}</span>
+            <span class="text-[9px] font-bold text-white leading-none">{{ formatNumber(book.ratingExact ?? book.rating ?? 0) }}</span>
           </div>
 
           <!-- Bottom-right overlay: the format badge, in the style the user chose; it places itself -->
           <div
             v-if="showFormatOverlay && !selectionMode"
             class="absolute inset-0 z-10 pointer-events-none transition-opacity duration-150"
-            :class="overlayFadeClass"
+            :class="restFadeClass"
           >
             <BookCardFormatBadges :own-keys="ownFormatKeys" :linked="book.linked" :badge-style="formatBadgeStyle" />
           </div>
@@ -541,7 +641,7 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
             data-testid="reading-progress-bar"
             class="absolute bottom-0 left-0 z-10 h-0.75 transition-[width,opacity] duration-500 [box-shadow:0_-1px_0_rgba(255,255,255,0.25)]"
             style="transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1)"
-            :class="[localReadStatus === 'read' ? 'bg-green-500/80' : 'bg-primary/70', overlayFadeClass]"
+            :class="[localReadStatus === 'read' ? 'bg-green-500/80' : 'bg-primary/70', restFadeClass]"
             :style="{ width: `${book.readingProgress}%` }"
           />
 
@@ -575,86 +675,29 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
             </div>
           </Transition>
 
-          <!-- Hover overlay -->
+          <!-- Hover overlay: one panel at the foot of the cover -->
           <div
             v-if="!selectionMode"
-            class="absolute inset-0 flex flex-col p-2 transition-opacity duration-150"
-            :class="[
-              overlayBackground,
-              showMobileOverlay ? 'opacity-100' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto',
-            ]"
+            data-testid="grid-card-hover-overlay"
+            class="absolute inset-0 z-20 flex flex-col justify-end p-[clamp(6px,5cqi,12px)] transition-opacity duration-150"
+            :class="overlayVisibilityClass"
           >
-            <!-- Top row: Quick View + explicit Read (when thumbnail click prefers details) -->
-            <div class="shrink-0 flex items-center justify-end gap-1">
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <button
-                    class="p-[3cqi] rounded-[2.5cqi] bg-black/50 hover:bg-black/30 transition-colors text-white"
-                    :aria-label="t('book.actions.quickView')"
-                    @click.stop="openQuickView"
-                  >
-                    <PanelRight class="size-[12cqi]" aria-hidden="true" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{{ t('book.actions.quickView') }}</TooltipContent>
-              </Tooltip>
-              <Tooltip v-if="showExplicitReadButton">
-                <TooltipTrigger as-child>
-                  <button
-                    class="p-[3cqi] rounded-[2.5cqi] bg-black/50 hover:bg-black/30 transition-colors text-white"
-                    :aria-label="readActionLabel"
-                    @click.stop="openPrimaryFileExplicit"
-                  >
-                    <BookOpen class="size-[12cqi]" aria-hidden="true" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{{ readActionLabel }}</TooltipContent>
-              </Tooltip>
-            </div>
-
-            <!-- Center: primary thumbnail action -->
-            <div class="flex-1 flex items-center justify-center">
-              <Tooltip v-if="showPrimaryOverlayAction">
-                <TooltipTrigger as-child>
-                  <button
-                    data-testid="grid-card-primary-action"
-                    class="size-[30cqi] flex items-center justify-center rounded-full bg-primary text-white shadow-2xl transition-all duration-300 scale-75 hover:scale-110 active:scale-90"
-                    :class="[showMobileOverlay || 'group-hover:scale-100', showMobileOverlay ? 'scale-100' : '']"
-                    :aria-label="primaryOverlayActionLabel"
-                    @click.stop="handlePrimaryOverlayAction"
-                  >
-                    <component :is="primaryOverlayActionIcon" class="size-[16cqi]" :class="primaryOverlayActionIconClass" aria-hidden="true" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{{ primaryOverlayActionLabel }}</TooltipContent>
-              </Tooltip>
-            </div>
-
-            <!-- Bottom: title/author (hover-overlay mode only) + kebab (when not in below-cover label row) -->
-            <div class="shrink-0 flex flex-col pr-10">
-              <BookCardFormatList v-if="showFormatList" class="mb-1" :own-keys="ownFormatKeys" :linked="book.linked" />
-              <div class="flex items-start justify-between gap-2">
-                <p v-if="showHoverTitle" class="text-xs font-semibold text-white leading-tight min-w-0 flex-1" :class="hoverTitleClampClass">
-                  {{ book.title ?? '-' }}
-                </p>
-                <div v-else class="flex-1" />
-              </div>
-
-              <div v-if="showAuthorOnHover" class="min-w-0">
-                <button class="text-[10px] text-white/70 truncate hover:underline text-left block w-full" @click.stop="openAuthorBrowse">
-                  {{ authorLine }}
-                </button>
-              </div>
-            </div>
-
-            <!-- Kebab menu anchored to lower-right (not in below-cover mode, where it lives in the label row) -->
-            <div v-if="!showBelowCoverLabelArea" class="absolute bottom-2 right-2 z-20">
-              <DropdownMenu>
-                <DropdownMenuTrigger as-child>
-                  <button class="px-0.75 py-1.5 rounded-md bg-black/40 hover:bg-white/30 transition-colors text-white shrink-0">
-                    <MoreVertical class="size-3.5" />
-                  </button>
-                </DropdownMenuTrigger>
+            <BookCardHoverPanel
+              class="transition-transform duration-240 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none"
+              :class="panelRevealClass"
+              :action="dockAction"
+              :own-keys="ownFormatKeys"
+              :linked="book.linked"
+              :show-formats="showFormatOverlay"
+              :title="showHoverTitle ? (book.title ?? '-') : null"
+              :author="authorLine"
+              :show-menu="!showBelowCoverLabelArea"
+              :menu-label="menuLabel"
+              @primary="handleDockPrimary"
+              @quick-view="openQuickView"
+              @author="openAuthorBrowse"
+            >
+              <template #menu>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem v-if="openableFiles.length <= 1 && primaryFile && !isMissing" @click="openFile(primaryFile)">
                     <BookOpen class="size-4 mr-2" />
@@ -710,6 +753,10 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
                     <BookText class="size-4 mr-2" />
                     {{ t('book.actions.bookDetails') }}
                   </DropdownMenuItem>
+                  <DropdownMenuItem @click="openBookDetailsInNewTab">
+                    <ExternalLink class="size-4 mr-2" />
+                    {{ t('common.openInNewTab') }}
+                  </DropdownMenuItem>
                   <DropdownMenuSeparator v-if="canEditMetadata" />
                   <DropdownMenuSub v-if="canEditMetadata">
                     <DropdownMenuSubTrigger>
@@ -737,7 +784,12 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
                     <FolderPlus class="size-4 mr-2" />
                     {{ t('book.actions.addToCollection') }}
                   </DropdownMenuItem>
-                  <DropdownMenuItem v-if="allowMoveToLibrary && canEditMetadata" @click="emit('action', 'move-to-library')">
+                  <DropdownMenuItem
+                    v-if="allowMoveToLibrary && canEditMetadata"
+                    :disabled="isReadOnlyLibrary(book?.libraryId)"
+                    :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
+                    @click="emit('action', 'move-to-library')"
+                  >
                     <FolderInput class="size-4 mr-2" />
                     {{ t('book.move.action') }}
                   </DropdownMenuItem>
@@ -751,10 +803,10 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
                       {{ t('book.actions.setStatus') }}
                     </DropdownMenuSubTrigger>
                     <DropdownMenuSubContent>
-                      <DropdownMenuItem v-for="opt in STATUS_OPTIONS" :key="opt.value" @click="handleSetStatus(opt.value)">
-                        <component :is="STATUS_ICONS[opt.value]" class="size-4 mr-2" :class="STATUS_COLORS[opt.value]" />
-                        {{ opt.label }}
-                        <Check v-if="localReadStatus === opt.value" class="size-3 ml-auto text-primary" />
+                      <DropdownMenuItem v-for="status in READ_STATUSES" :key="status" @click="handleSetStatus(status)">
+                        <component :is="STATUS_ICONS[status]" class="size-4 mr-2" :class="STATUS_COLORS[status]" />
+                        {{ readStatusLabel(status) }}
+                        <Check v-if="localReadStatus === status" class="size-3 ml-auto text-primary" />
                       </DropdownMenuItem>
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
@@ -772,8 +824,8 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
                     {{ t('common.delete') }}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+              </template>
+            </BookCardHoverPanel>
           </div>
         </div>
       </BookCoverSurface>
@@ -782,19 +834,22 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
     <!-- Below-cover label row (below-cover mode only) -->
     <div v-if="showBelowCoverLabelArea" class="grid-card-label" data-testid="grid-card-label">
       <div class="grid-card-label__primary-row">
-        <button
+        <BookCardLabel
           v-if="primaryLabelText"
-          type="button"
-          class="grid-card-label__button grid-card-label__primary min-w-0 flex-1 truncate"
+          :text="primaryLabelText"
+          :to="primaryLabelLocation"
+          class="min-w-0 flex-1 text-xs/5 font-medium text-foreground"
           data-testid="grid-card-label-primary"
-          @click.stop="handlePrimaryLabelClick"
-        >
-          {{ primaryLabelText }}
-        </button>
+          @activate="handlePrimaryLabelClick"
+        />
         <div v-else class="flex-1" />
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
-            <button class="shrink-0 p-0.5 rounded-xs text-muted-foreground hover:text-foreground transition-colors" data-testid="grid-card-kebab">
+            <button
+              class="shrink-0 p-0.5 rounded-xs text-muted-foreground hover:text-foreground transition-colors"
+              data-testid="grid-card-kebab"
+              :aria-label="menuLabel"
+            >
               <MoreVertical class="size-3.5" />
             </button>
           </DropdownMenuTrigger>
@@ -852,6 +907,10 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
               <BookText class="size-4 mr-2" />
               {{ t('book.actions.bookDetails') }}
             </DropdownMenuItem>
+            <DropdownMenuItem @click="openBookDetailsInNewTab">
+              <ExternalLink class="size-4 mr-2" />
+              {{ t('common.openInNewTab') }}
+            </DropdownMenuItem>
             <DropdownMenuSeparator v-if="canEditMetadata" />
             <DropdownMenuSub v-if="canEditMetadata">
               <DropdownMenuSubTrigger>
@@ -885,10 +944,10 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
                 {{ t('book.actions.setStatus') }}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                <DropdownMenuItem v-for="opt in STATUS_OPTIONS" :key="opt.value" @click="handleSetStatus(opt.value)">
-                  <component :is="STATUS_ICONS[opt.value]" class="size-4 mr-2" :class="STATUS_COLORS[opt.value]" />
-                  {{ opt.label }}
-                  <Check v-if="localReadStatus === opt.value" class="size-3 ml-auto text-primary" />
+                <DropdownMenuItem v-for="status in READ_STATUSES" :key="status" @click="handleSetStatus(status)">
+                  <component :is="STATUS_ICONS[status]" class="size-4 mr-2" :class="STATUS_COLORS[status]" />
+                  {{ readStatusLabel(status) }}
+                  <Check v-if="localReadStatus === status" class="size-3 ml-auto text-primary" />
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
@@ -908,15 +967,14 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <button
+      <BookCardLabel
         v-if="secondaryLabelText"
-        type="button"
-        class="grid-card-label__button grid-card-label__secondary w-full"
+        :text="secondaryLabelText"
+        :to="secondaryLabelLocation"
+        class="mt-0.5 w-full text-[0.675rem]/3.5 text-muted-foreground hover:text-foreground focus-visible:text-foreground"
         data-testid="grid-card-label-secondary"
-        @click.stop="handleSecondaryLabelClick"
-      >
-        {{ secondaryLabelText }}
-      </button>
+        @activate="handleSecondaryLabelClick"
+      />
     </div>
   </div>
 
@@ -952,45 +1010,5 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
   align-items: center;
   gap: 2px;
   min-width: 0;
-}
-
-.grid-card-label__button {
-  display: block;
-  appearance: none;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-
-.grid-card-label__button:hover {
-  text-decoration-line: underline;
-}
-
-.grid-card-label__button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
-
-.grid-card-label__primary {
-  font-size: 0.75rem;
-  line-height: 1.25rem;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--foreground);
-}
-
-.grid-card-label__secondary {
-  font-size: 0.675rem;
-  line-height: 0.875rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted-foreground);
-  margin-top: 2px;
 }
 </style>

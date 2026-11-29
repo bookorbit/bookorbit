@@ -18,6 +18,20 @@ export class UploadSessionRepository {
     return row!;
   }
 
+  async findReceivingForRequestFiles(requestFileIds: number[]) {
+    if (requestFileIds.length === 0) return [];
+    return this.db
+      .select()
+      .from(uploadSessions)
+      .where(
+        and(
+          eq(uploadSessions.targetKind, 'book_request'),
+          inArray(uploadSessions.targetRequestFileId, requestFileIds),
+          eq(uploadSessions.status, 'receiving'),
+        ),
+      );
+  }
+
   async findById(id: string) {
     const [row] = await this.db.select().from(uploadSessions).where(eq(uploadSessions.id, id)).limit(1);
     return row ?? null;
@@ -75,7 +89,7 @@ export class UploadSessionRepository {
     return this.db
       .select({ id: libraries.id, name: libraries.name, allowedFormats: libraries.allowedFormats, organizationMode: libraries.organizationMode })
       .from(libraries)
-      .where(inArray(libraries.id, libraryIds));
+      .where(and(inArray(libraries.id, libraryIds), eq(libraries.readOnly, false)));
   }
 
   findCapabilityFolders(libraryIds: number[]) {
@@ -105,6 +119,7 @@ export class UploadSessionRepository {
       .select({
         libraryId: books.libraryId,
         allowedFormats: libraries.allowedFormats,
+        readOnly: libraries.readOnly,
         organizationMode: libraries.organizationMode,
         // Needed by validateTarget: a book whose folder path is a file cannot receive another file,
         // and without checking it the upload is accepted, transferred, and only fails at import.

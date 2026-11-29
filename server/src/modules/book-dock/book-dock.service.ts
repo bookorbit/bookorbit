@@ -1,3 +1,4 @@
+import { PathService } from '../path/path.service';
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { rmdir, unlink } from 'fs/promises';
 import { eq, inArray } from 'drizzle-orm';
@@ -21,6 +22,7 @@ import { LibraryService } from '../library/library.service';
 import { BookDockRepository, type BookDockFilter, type ListOptions } from './book-dock.repository';
 import { BookDockIngestService } from './book-dock-ingest.service';
 import { BookDockDuplicateService } from './book-dock-duplicate.service';
+import { BookDockEventsService } from './book-dock-events.service';
 import { BookDockKeptFilesService } from './book-dock-kept-files.service';
 import { BookDockFinalizeService, mergeBookDockMetadata } from './book-dock-finalize.service';
 import { BookDockGateway } from './book-dock.gateway';
@@ -39,6 +41,7 @@ export class BookDockService {
   private resumeWorkPromise: Promise<void> | null = null;
 
   constructor(
+    private readonly paths: PathService,
     @Inject(DB) private readonly db: Db,
     private readonly repo: BookDockRepository,
     private readonly ingestService: BookDockIngestService,
@@ -49,6 +52,7 @@ export class BookDockService {
     private readonly duplicates: BookDockDuplicateService,
     private readonly libraryService: LibraryService,
     private readonly keptFiles: BookDockKeptFilesService,
+    private readonly events: BookDockEventsService,
   ) {}
 
   async listFiles(query: ListOptions, viewer?: RequestUser): Promise<BookDockFilesPage> {
@@ -144,8 +148,10 @@ export class BookDockService {
   async discardFile(id: number, userId: number, canManageAll: boolean): Promise<void> {
     const row = await this.findFileForUser(id, userId, canManageAll);
 
+    const reportExit = await this.events.beforeOwnedFilesExit([row]);
     await this.cleanupFiles(row, await this.keptFiles.keepsOriginals(row));
     await this.repo.deleteById(id);
+    await reportExit(id, { kind: 'discarded' });
   }
 
   async bulkDiscard(
@@ -175,10 +181,12 @@ export class BookDockService {
         canManageAll,
       },
       async (rows) => {
+        const reportExit = await this.events.beforeOwnedFilesExit(rows);
         for (const row of rows) {
           await this.cleanupFiles(row, await keepsOriginals(row));
         }
         await this.repo.deleteByIds(rows.map((row) => row.id));
+        for (const row of rows) await reportExit(row.id, { kind: 'discarded' });
       },
     );
   }
@@ -281,8 +289,11 @@ export class BookDockService {
             skipped++;
             continue;
           }
+          const fetched = normalizeBookDockMetadata(row.fetchedMetadata) ?? {};
+          // Providers do not return tags, so taking the match whole would drop the file's own.
+          const tags = normalizeBookDockMetadata(row.selectedMetadata ?? row.embeddedMetadata)?.tags;
           await this.repo.update(row.id, {
-            selectedMetadata: normalizeBookDockMetadata(row.fetchedMetadata) ?? {},
+            selectedMetadata: tags && fetched.tags === undefined ? { ...fetched, tags } : fetched,
             metadataEditedAt: null,
             holdReason: null,
           });
@@ -518,7 +529,13 @@ export class BookDockService {
     if (keepOriginal) {
       await this.keptFiles.remember(row, { discarded: true });
     } else {
-      for (const file of await this.repo.findUnitFiles(row.id)) await safeUnlink(file.absolutePath);
+      const unitFiles = await this.repo.findUnitFiles(row.id);
+      using _paths = await this.paths.beginFileWrites([
+        row.absolutePath,
+        ...unitFiles.map((file) => file.absolutePath),
+        ...(row.unitDirectory ? [row.unitDirectory] : []),
+      ]);
+      for (const file of unitFiles) await safeUnlink(file.absolutePath);
       if (row.unitDirectory) {
         // Non-recursive: anything still in there is unaccounted for, and worth leaving for a human.
         await rmdir(row.unitDirectory).catch(() => {});

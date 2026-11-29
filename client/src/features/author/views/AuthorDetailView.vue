@@ -19,6 +19,7 @@ import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { useLibraryQueryParam } from '@/composables/useLibraryQueryParam'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useDeleteBook } from '@/features/book/composables/useDeleteBook'
 import AuthorHeader from '../components/AuthorHeader.vue'
@@ -76,6 +77,7 @@ const {
   collapseSeries,
   load: loadBooks,
 } = useAuthorBooks(authorId)
+useLibraryQueryParam(libraryId)
 
 // One flag for every author page, so the state carries from one author to the next rather than
 // being re-chosen per author; the toggle below writes it back. Tracked rather than read once,
@@ -175,6 +177,7 @@ type BookActionType = 'quick-view' | 'edit-metadata' | 'add-to-collection' | 'mo
 const {
   pendingId: deleteBookId,
   deleting: deletingBook,
+  editions: deleteEditions,
   promptDelete,
   cancelDelete,
   confirmDelete,
@@ -191,6 +194,7 @@ const {
     author.value = {
       ...author.value,
       bookCount: Math.max(0, author.value.bookCount - 1),
+      ...(author.value.workCount === undefined ? {} : { workCount: Math.max(0, author.value.workCount - 1) }),
     }
   }
 })
@@ -270,7 +274,7 @@ function handleBookAction(book: BookCard, action: BookActionType) {
   }
 
   if (action === 'delete') {
-    promptDelete(book.id)
+    promptDelete(book.id, book)
   }
 }
 
@@ -278,6 +282,9 @@ function handleBookUpdate(updated: BookCard) {
   const idx = books.value.findIndex((b) => b.id === updated.id)
   if (idx !== -1) books.value = books.value.map((b, i) => (i === idx ? updated : b))
 }
+
+// Folded editions count once, as in the header; collapsed series cards still speak for their books.
+const loadedBookCount = computed(() => (collapseSeries.value ? bookTotal.value : total.value))
 
 const collapseToggleLabel = computed(() => (collapseSeries.value ? t('views.bookView.expandSeries') : t('views.bookView.collapseSeries')))
 
@@ -849,13 +856,13 @@ defineOptions({ name: 'AuthorDetailView' })
           />
 
           <div v-if="authorBooksViewMode === 'list' && books.length > 0" class="flex flex-col divide-y divide-border">
-            <BookListRow v-for="book in books" :key="book.id" :book="book" @action="handleBookAction(book, $event)" />
+            <BookListRow v-for="book in books" :key="book.id" :book="book" @action="handleBookAction(book, $event)" @update:book="handleBookUpdate" />
           </div>
 
           <div ref="sentinel" class="mt-4 flex h-8 items-center justify-center">
             <span v-if="loadingBooks" class="text-xs text-muted-foreground">{{ t('common.loading') }}</span>
             <span v-else-if="!hasMore && books.length > 0" class="text-xs text-muted-foreground">{{
-              t('author.detail.books.allLoaded', { total: formatNumber(bookTotal) })
+              t('author.detail.books.allLoaded', { total: formatNumber(loadedBookCount) })
             }}</span>
           </div>
         </section>
@@ -883,6 +890,12 @@ defineOptions({ name: 'AuthorDetailView' })
       @cancel="confirmMergeOpen = false"
     />
 
-    <DeleteBookDialog :open="deleteBookId !== null" :deleting="deletingBook" @confirm="confirmDelete" @cancel="cancelDelete" />
+    <DeleteBookDialog
+      :open="deleteBookId !== null"
+      :deleting="deletingBook"
+      :editions="deleteEditions"
+      @confirm="confirmDelete"
+      @cancel="cancelDelete"
+    />
   </div>
 </template>

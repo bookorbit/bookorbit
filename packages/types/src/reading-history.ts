@@ -36,6 +36,8 @@ export type ReadingHistoryItem = {
   sources: ReadingSessionSource[];
   /** This read's stars. The latest completed read falls back to the book's rating. */
   rating: number | null;
+  /** Fractional rating when present. Fall back to rating. */
+  ratingExact?: number | null;
   /** Highlights and journal entries made between the read's start and finish. */
   highlightCount: number;
   journalCount: number;
@@ -129,6 +131,7 @@ export type ReadingHistoryMarks = {
 
 export type ReadingHistoryRatingResponse = {
   rating: number | null;
+  ratingExact?: number | null;
   /** True when the read is its book's latest completed read, so the book's rating changed too. */
   bookRatingChanged: boolean;
 };

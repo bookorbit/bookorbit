@@ -7,13 +7,19 @@ import { formatList, formatNumber } from '@/i18n/formatters'
 import BookFormatChip from '@/features/book/components/BookFormatChip.vue'
 import HistoryCover from './HistoryCover.vue'
 import HistoryReadNotes from './HistoryReadNotes.vue'
+import HistoryRemoveReadButton from './HistoryRemoveReadButton.vue'
 import { formatDayLong, formatDayWithWeekday, formatReadingTime, readSpanDays } from '../lib/history-format'
 import { sourceBadges } from '../lib/read-facts'
 
 type MarksState = { status: 'loading' } | { status: 'ready'; marks: ReadingHistoryMarks } | { status: 'error' } | undefined
 
 const props = defineProps<{ item: ReadingHistoryItem; marks: MarksState; ratingBusy: boolean }>()
-const emit = defineEmits<{ close: []; loadMarks: [attemptId: number]; rate: [attemptId: number, rating: number | null] }>()
+const emit = defineEmits<{
+  close: []
+  loadMarks: [attemptId: number]
+  rate: [attemptId: number, rating: number | null]
+  remove: [attemptId: number, trigger: HTMLButtonElement]
+}>()
 
 const { t } = useI18n()
 const panel = ref<HTMLElement | null>(null)
@@ -76,6 +82,10 @@ function handleLoadMarks(attemptId: number) {
 function handleRate(rating: number | null) {
   emit('rate', props.item.id, rating)
 }
+
+function handleRemove(attemptId: number, trigger: HTMLButtonElement) {
+  emit('remove', attemptId, trigger)
+}
 </script>
 
 <template>
@@ -115,6 +125,7 @@ function handleRate(rating: number | null) {
           >
             <BookX class="size-[11px]" aria-hidden="true" />{{ t('readingHistory.row.removed') }}
           </span>
+          <HistoryRemoveReadButton v-if="item.bookId === null" :attempt-id="item.id" @remove="handleRemove" />
         </div>
       </div>
     </div>

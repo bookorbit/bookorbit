@@ -3,12 +3,13 @@ import type { BookCard, BookFileRef } from '@bookorbit/types'
 import { getBookMediaProfile, getPrimaryBookFile } from '@bookorbit/types'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
-import { api } from '@/lib/api'
 import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
+import { toast } from 'vue-sonner'
 import {
   BookOpen,
+  BookText,
   Check,
   ChevronRight,
   Eye,
@@ -23,7 +24,6 @@ import {
   Pencil,
   RefreshCw,
   Send,
-  Star,
   Trash2,
   TriangleAlert,
 } from '@lucide/vue'
@@ -35,16 +35,20 @@ import { useRefreshMetadata } from '../composables/useRefreshMetadata'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
-import { RATING_STARS, getRatingStarClass } from '@/features/book/lib/rating-stars'
-import { useDisplaySettings } from '@/composables/useDisplaySettings'
+import PersonalRatingStars from './PersonalRatingStars.vue'
+import { savePersonalRating } from '@/features/book/lib/personal-rating'
 import { displayPublishedDate } from '../lib/published-date'
 import { bookFormatEntries, formatKeyCode, type BookFormatEntry } from '@/features/book/lib/book-formats'
 import { formatChipStyle } from '@/features/book/lib/format-colors'
+import ActivateLink from '@/components/ActivateLink.vue'
+import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
+import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
 
 const COLLAPSED_SERIES_COVER_LIMIT = 3
 
 const { t } = useI18n()
 const router = useRouter()
+const { openInNewTab, openInNewTabIfRequested } = useOpenInNewTab()
 
 const props = defineProps<{
   book: BookCard
@@ -58,13 +62,12 @@ type BookActionType = 'quick-view' | 'add-to-collection' | 'move-to-library' | '
 const emit = defineEmits<{
   action: [type: BookActionType]
   select: [event: MouseEvent]
-  'rating-change': [rating: number | null]
+  'update:book': [book: BookCard]
 }>()
 
 const { hasPermission } = usePermissions()
-const { hasLibraryPermission } = useLibraryPermissions()
+const { hasLibraryPermission, isReadOnlyLibrary } = useLibraryPermissions()
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
-const { thumbnailClickAction } = useDisplaySettings()
 const showSendDialog = ref(false)
 
 const collapsedSeries = computed(() => props.book.collapsedSeries ?? null)
@@ -93,8 +96,7 @@ const authorLine = computed(() => props.book.authors.join(', ') || null)
 const authorQuery = computed(() => props.book.authors[0] ?? null)
 const seriesLine = computed(() => {
   if (!props.book.seriesName) return null
-  const idx = props.book.seriesIndex
-  return idx != null ? `${props.book.seriesName} #${idx}` : props.book.seriesName
+  return seriesNameWithPosition(t, props.book.seriesName, props.book.seriesIndex, props.book.seriesUnit, props.book.seriesVolumeIndex)
 })
 
 const isMissing = computed(() => props.book.status === 'missing')
@@ -114,26 +116,31 @@ const metaLine = computed(() => {
 
 const visibleTags = computed(() => props.book.genres.slice(0, 2))
 
-const localRating = ref<number | null>(props.book.rating)
-const hoverRating = ref<number | null>(null)
-const displayRating = computed(() => hoverRating.value ?? localRating.value)
+const localRating = ref<number | null>(props.book.ratingExact ?? props.book.rating)
+const isRatingLocked = computed(() => props.book.lockedFields.includes('rating'))
+const isSavingRating = ref(false)
 
 watch(
-  () => props.book.rating,
+  () => props.book.ratingExact ?? props.book.rating,
   (rating) => {
     localRating.value = rating ?? null
   },
 )
 
-async function setRating(star: number) {
-  const newRating = localRating.value === star ? null : star
-  localRating.value = newRating
-  emit('rating-change', newRating)
-  await api(`/api/v1/books/${props.book.id}/metadata`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ rating: newRating }),
-  })
+async function setRating(rating: number | null) {
+  if (isRatingLocked.value || isSavingRating.value) return
+  const bookId = props.book.id
+  isSavingRating.value = true
+  try {
+    const updated = await savePersonalRating(bookId, rating)
+    if (props.book.id !== bookId) return
+    localRating.value = updated.ratingExact ?? updated.rating
+    emit('update:book', { ...props.book, rating: updated.rating, ratingExact: updated.ratingExact })
+  } catch {
+    toast.error(t('book.bulkActions.ratingFailed'))
+  } finally {
+    isSavingRating.value = false
+  }
 }
 
 const { coverUrl } = useCoverVersions()
@@ -176,13 +183,26 @@ function openAuthorBrowse() {
   void router.push({ name: 'authors', query: { q: authorQuery.value } })
 }
 
+const detailsLocation = computed<RouteLocationRaw>(() => ({ name: 'book-detail', params: { bookId: props.book.id } }))
+const seriesLocation = computed<RouteLocationRaw | null>(() =>
+  props.book.seriesId == null ? null : { name: 'series-detail', params: { seriesId: props.book.seriesId } },
+)
+const rowLocation = computed<RouteLocationRaw | null>(() => {
+  if (props.selectionMode) return null
+  return isCollapsedSeries.value ? seriesLocation.value : detailsLocation.value
+})
+
 function openBookDetails() {
-  void router.push({ name: 'book-detail', params: { bookId: props.book.id } })
+  void router.push(detailsLocation.value)
+}
+
+function openBookDetailsInNewTab() {
+  openInNewTab(detailsLocation.value)
 }
 
 function openSeriesDetails() {
-  if (props.book.seriesId == null) return
-  void router.push({ name: 'series-detail', params: { seriesId: props.book.seriesId } })
+  if (seriesLocation.value == null) return
+  void router.push(seriesLocation.value)
 }
 
 function collapsedCoverVersion(bookId: number): string | null | undefined {
@@ -200,18 +220,20 @@ function handleRowClick(event: MouseEvent) {
     emit('select', event)
     return
   }
+  if (openInNewTabIfRequested(event, rowLocation.value)) return
 
   if (isCollapsedSeries.value) {
     openSeriesDetails()
     return
   }
 
-  if (thumbnailClickAction.value === 'details') {
-    openBookDetails()
-    return
-  }
+  openBookDetails()
+}
 
-  emit('action', 'quick-view')
+function handleRowAuxClick(event: MouseEvent) {
+  const target = event.target
+  if (target instanceof Element && target.closest('button, a')) return
+  openInNewTabIfRequested(event, rowLocation.value)
 }
 </script>
 
@@ -225,6 +247,7 @@ function handleRowClick(event: MouseEvent) {
       selected ? 'bg-primary/8 ring-1 ring-primary/30' : '',
     ]"
     @click="handleRowClick"
+    @auxclick="handleRowAuxClick"
   >
     <div :class="collapsedCoverContainerClass">
       <template v-if="collapsedCoverIds.length > 0">
@@ -266,7 +289,15 @@ function handleRowClick(event: MouseEvent) {
 
     <div class="flex min-w-0 flex-1 flex-col gap-1">
       <div class="flex min-w-0 items-center gap-2">
-        <span class="truncate text-sm font-semibold leading-snug text-foreground">{{ collapsedSeriesName }}</span>
+        <ActivateLink
+          v-if="rowLocation"
+          :to="rowLocation"
+          class="truncate text-sm font-semibold leading-snug text-foreground hover:underline"
+          @activate="handleRowClick"
+        >
+          {{ collapsedSeriesName }}
+        </ActivateLink>
+        <span v-else class="truncate text-sm font-semibold leading-snug text-foreground">{{ collapsedSeriesName }}</span>
         <span class="hidden shrink-0 rounded-sm bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary sm:inline-flex">
           {{ t('book.collapsedSeries.label') }}
         </span>
@@ -303,6 +334,7 @@ function handleRowClick(event: MouseEvent) {
       isMissing ? 'grayscale opacity-60' : 'hover:bg-muted/50',
     ]"
     @click="handleRowClick"
+    @auxclick="handleRowAuxClick"
   >
     <!-- Selection checkbox -->
     <div
@@ -344,7 +376,18 @@ function handleRowClick(event: MouseEvent) {
 
     <!-- Main info -->
     <div class="flex flex-col min-w-0 flex-1 gap-0.5">
-      <span class="text-sm font-medium text-foreground truncate leading-snug" :class="isMissing ? 'opacity-60' : ''">{{ book.title ?? '-' }}</span>
+      <ActivateLink
+        v-if="rowLocation"
+        :to="rowLocation"
+        class="w-fit max-w-full text-sm font-medium text-foreground truncate leading-snug hover:underline"
+        :class="isMissing ? 'opacity-60' : ''"
+        @activate="handleRowClick"
+      >
+        {{ book.title ?? '-' }}
+      </ActivateLink>
+      <span v-else class="text-sm font-medium text-foreground truncate leading-snug" :class="isMissing ? 'opacity-60' : ''">{{
+        book.title ?? '-'
+      }}</span>
       <button v-if="authorLine" class="w-fit max-w-full text-xs text-muted-foreground truncate hover:underline" @click.stop="openAuthorBrowse">
         {{ authorLine }}
       </button>
@@ -364,17 +407,10 @@ function handleRowClick(event: MouseEvent) {
     </div>
 
     <!-- Right badges + actions -->
-    <div v-if="!selectionMode" class="flex items-center gap-1.5 shrink-0" @click.stop>
+    <div v-if="!selectionMode" class="flex items-center gap-1.5 shrink-0" @click.stop @auxclick.stop>
       <!-- Star rating -->
-      <div class="hidden sm:flex items-center gap-0.5" @mouseleave="hoverRating = null">
-        <Tooltip v-for="star in RATING_STARS" :key="star">
-          <TooltipTrigger as-child>
-            <button class="p-0.5 transition-colors" @mouseenter="hoverRating = star" @click="setRating(star)">
-              <Star class="size-3" :class="getRatingStarClass(star, displayRating)" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>{{ t('book.actions.rate', { star }) }}</TooltipContent>
-        </Tooltip>
+      <div class="hidden sm:flex items-center">
+        <PersonalRatingStars :rating="localRating" :interactive="!isRatingLocked" :disabled="isSavingRating" :size="12" @rate="setRating" />
       </div>
 
       <!-- Format badges -->
@@ -425,8 +461,12 @@ function handleRowClick(event: MouseEvent) {
             {{ t('book.actions.quickView') }}
           </DropdownMenuItem>
           <DropdownMenuItem @click="openBookDetails">
-            <ExternalLink class="size-4 mr-2" />
+            <BookText class="size-4 mr-2" />
             {{ t('book.actions.bookDetails') }}
+          </DropdownMenuItem>
+          <DropdownMenuItem @click="openBookDetailsInNewTab">
+            <ExternalLink class="size-4 mr-2" />
+            {{ t('common.openInNewTab') }}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem v-if="canEditMetadata" @click="router.push({ name: 'book-detail', params: { bookId: book.id }, query: { tab: 'edit' } })">
@@ -438,7 +478,12 @@ function handleRowClick(event: MouseEvent) {
             <RefreshCw v-else class="size-4 mr-2" />
             {{ t('book.actions.refreshMetadata') }}
           </DropdownMenuItem>
-          <DropdownMenuItem v-if="allowMoveToLibrary && canEditMetadata" @click="emit('action', 'move-to-library')">
+          <DropdownMenuItem
+            v-if="allowMoveToLibrary && canEditMetadata"
+            :disabled="isReadOnlyLibrary(book?.libraryId)"
+            :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
+            @click="emit('action', 'move-to-library')"
+          >
             <FolderInput class="size-4 mr-2" />
             {{ t('book.move.action') }}
           </DropdownMenuItem>

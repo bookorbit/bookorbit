@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { PackageOpen, CheckCircle2, AlertCircle } from '@lucide/vue'
@@ -26,6 +27,7 @@ import { useBookDockStatistics } from '@/features/book-dock/composables/useBookD
 import { useBookDockUpload, SUPPORTED_FORMATS, SUPPORTED_FORMATS_ACCEPT } from '@/features/book-dock/composables/useBookDockUpload'
 import { useBookDockConflicts } from '@/features/book-dock/composables/useBookDockConflicts'
 import { refetchBookDockMetadata } from '@/features/book-dock/api/book-dock.api'
+import { isAwaitingMetadataExtraction } from '@/features/book-dock/lib/file-display'
 import BookDockActionCluster from '@/features/book-dock/components/BookDockActionCluster.vue'
 import BookDockUploadFailures from '@/features/book-dock/components/BookDockUploadFailures.vue'
 import BookDockFilterBar from '@/features/book-dock/components/BookDockFilterBar.vue'
@@ -240,6 +242,7 @@ let prevTotal = -1
 const unsubscribeChange = onBookDockChange(() => {
   const currentTotal = summary.value.total
   fetchFiles()
+  void refreshSelectedFile()
   if (prevTotal >= 0 && currentTotal > prevTotal) {
     newFilesDetected.value = true
     if (newFilesTimer) clearTimeout(newFilesTimer)
@@ -252,6 +255,48 @@ const unsubscribeChange = onBookDockChange(() => {
 
 function openSheet(file: BookDockFile) {
   selectedFile.value = file
+  void refreshSelectedFile()
+}
+
+watch(
+  () => route.query.file,
+  async (file, _, onCleanup) => {
+    if (typeof file !== 'string' || !/^[1-9]\d*$/.test(file)) return
+    selectedFile.value = null
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    try {
+      const response = await api(`/api/v1/book-dock/files/${file}`, { signal: controller.signal })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const match: BookDockFile = await response.json()
+      if (!controller.signal.aborted && !selectedFile.value) selectedFile.value = match
+    } catch {
+      if (!controller.signal.aborted) toast.error(t('commandPalette.dockFileUnavailable'))
+    } finally {
+      if (!controller.signal.aborted) {
+        const query = { ...route.query }
+        delete query.file
+        void router.replace({ query })
+      }
+    }
+  },
+  { immediate: true },
+)
+
+async function refreshSelectedFile() {
+  const selected = selectedFile.value
+  if (!selected || (!isAwaitingMetadataExtraction(selected) && selected.status !== 'fetching')) return
+
+  // The file may have left the current list as its status or metadata changed.
+  try {
+    const res = await api(`/api/v1/book-dock/files/${selected.id}`)
+    if (!res.ok) return
+    const updated: BookDockFile = await res.json()
+    const current = selectedFile.value
+    if (current?.id === updated.id && current.updatedAt <= updated.updatedAt) selectedFile.value = updated
+  } catch {
+    // Keep the last known state until the next dock update.
+  }
 }
 
 function handleSelect(id: number, shiftKey: boolean) {
@@ -271,7 +316,8 @@ function refresh() {
 function onFileUpdated(updated: BookDockFile) {
   const idx = items.value.findIndex((f) => f.id === updated.id)
   if (idx !== -1) items.value[idx] = updated
-  if (selectedFile.value?.id === updated.id) selectedFile.value = updated
+  const current = selectedFile.value
+  if (current?.id === updated.id && current.updatedAt <= updated.updatedAt) selectedFile.value = updated
   scheduleVisibleNamePreview()
 }
 
@@ -587,6 +633,10 @@ function onDrop(e: DragEvent) {
 
 watch(isUploading, (uploading, was) => {
   if (was && !uploading) refresh()
+})
+
+watch(socketConnected, (connected) => {
+  if (connected) void refreshSelectedFile()
 })
 
 watch(

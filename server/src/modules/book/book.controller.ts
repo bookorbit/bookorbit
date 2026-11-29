@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -56,6 +57,7 @@ import { UpdateBookAddedAtDto } from './dto/update-book-added-at.dto';
 import { CoverImageQueryDto, CoverReadQueryDto } from './dto/cover-read-query.dto';
 import { CoverMediumQueryDto } from '../cover/dto/cover-medium-query.dto';
 import { UpdatePersonalNoteDto } from './dto/update-personal-note.dto';
+import { UpdatePersonalRatingDto } from './dto/update-personal-rating.dto';
 import { SearchBooksDto } from './dto/search-books.dto';
 import { UpdateBookFileDto } from './dto/update-book-file.dto';
 import { SetStatusDto } from '../user-book-status/dto/set-status.dto';
@@ -590,6 +592,12 @@ export class BookController {
     return this.bookService.updatePersonalNote(id, dto, user);
   }
 
+  @ResolvesMergedBook({ params: ['id'] })
+  @Patch(':id/personal-rating')
+  updatePersonalRating(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePersonalRatingDto, @CurrentUser() user: RequestUser) {
+    return this.bookService.updatePersonalRating(id, dto.rating, user);
+  }
+
   @Patch(':id/metadata')
   @RequirePermission(Permission.LibraryEditMetadata)
   @Auditable({
@@ -751,7 +759,6 @@ export class BookController {
 
   @Post('bulk-set-rating')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @RequirePermission(Permission.LibraryEditMetadata)
   @ForbidPermission(Permission.DemoRestricted, 'Demo-restricted account cannot perform bulk edits')
   @Auditable({
     action: AuditAction.BookBulkSetRating,
@@ -763,8 +770,13 @@ export class BookController {
     },
   })
   async bulkSetRating(@Body() dto: BulkSetRatingDto, @CurrentUser() user: RequestUser) {
-    const ids = await this.bookService.resolveSelectionToIds(dto, user);
-    return this.bookService.bulkSetRating(ids, dto.rating ?? null, user);
+    const ids = dto.bookIds && !dto.query ? dto.bookIds : await this.bookService.resolveSelectionToIds(dto, user);
+    try {
+      await this.bookService.bulkSetRating(ids, dto.rating ?? null, user);
+    } catch (error) {
+      if (error instanceof ForbiddenException) throw new NotFoundException('One or more books were not found');
+      throw error;
+    }
   }
 
   @Post('bulk-set-metadata')
