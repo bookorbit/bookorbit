@@ -11,6 +11,13 @@ import type { SeriesUnit } from "./series-unit";
 import type { EpubMediaOverlayCapability } from "./epub";
 import { READ_ALONG_FORMAT_PRIORITY } from "./format-priority";
 
+export const PERSONAL_RATING_VALUES = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5] as const;
+
+export interface UpdatePersonalRatingRequest {
+  /** Half-star increments from 0.5 to 5, or null to clear the caller's rating. */
+  rating: number | null;
+}
+
 // Derived rather than duplicated: these two lists describe the same set of formats,
 // and maintaining them separately let BOOK_FORMATS fall behind on azw and kepub.
 export const BOOK_FORMATS = DEFAULT_FORMAT_PRIORITY;
@@ -86,6 +93,7 @@ export type ReadingAttempt = {
   externalId: string | null;
   /** This read's own stars; null when unrated. */
   rating: number | null;
+  ratingExact?: number | null;
   totalSessions: number;
   totalSeconds: number;
   createdAt: string;
@@ -235,6 +243,8 @@ export type BookCard = {
   language: string | null;
   genres: string[];
   rating: number | null;
+  /** Fractional personal rating when present. Fall back to rating. */
+  ratingExact?: number | null;
   readingProgress: number | null;
   readStatus: UserBookStatus | null;
   addedAt: string;
@@ -353,6 +363,8 @@ export type BookDetail = {
   seriesIndex: SeriesIndex | null;
   seriesMemberships?: BookSeriesMembership[];
   rating: number | null;
+  /** Fractional personal rating when present. Fall back to rating. */
+  ratingExact?: number | null;
   personalNote: string | null;
   personalNoteUpdatedAt: string | null;
   communityRatings: BookCommunityRating[];
@@ -388,6 +400,7 @@ export type BookDetail = {
   customMetadata: CustomMetadataBookValue[];
   lockedFields: BookMetadataLockField[];
   collections: { id: number; name: string }[];
+  libraryReadOnly?: boolean;
   fileWriteStatus?: BookFileWriteStatus;
   /** Other books shown as this one, only those the viewer can see. Sent only by servers with `book-links`. */
   linkedBooks?: import("./book-link").LinkedBookSummary[];

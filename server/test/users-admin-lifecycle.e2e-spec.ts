@@ -445,6 +445,52 @@ describe('Users admin lifecycle (e2e)', { timeout: 180_000 }, () => {
       expectError(response, 409, 'Username already taken');
     });
 
+    it.each(['/api/v1/users', '/api/v1/users/shared'])('rejects a case-only duplicate username on %s', async (url) => {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url,
+        headers: authHeader(ctx.adminToken),
+        payload: {
+          username: regularA.username.toUpperCase(),
+          name: 'Duplicate Username User',
+          email: `dup-username-${randomUUID()}@example.com`,
+        },
+      });
+      expectError(response, 409, 'Username already taken');
+    });
+
+    it('creates one account when concurrent admin requests use case variants of the same username', async () => {
+      const username = `User-${randomUUID()}`;
+      const create = (candidate: string) =>
+        ctx.app.inject({
+          method: 'POST',
+          url: '/api/v1/users',
+          headers: authHeader(manageUsersAdmin.accessToken),
+          payload: { username: candidate, name: 'New User', email: `new-user-${randomUUID()}@example.com` },
+        });
+
+      const responses = await Promise.all([create(username), create(username.toLowerCase())]);
+
+      expect(responses.map((response) => response.statusCode).sort()).toEqual([201, 409]);
+      expectError(
+        responses.find((response) => response.statusCode === 409)!,
+        409,
+        'Username already taken',
+      );
+    });
+
+    it('reports an email conflict when the email unique index rejects an admin create', async () => {
+      const email = `existing-user-${randomUUID()}@example.com`;
+      await createUserAndLogin(ctx, { email });
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/users',
+        headers: authHeader(manageUsersAdmin.accessToken),
+        payload: { username: `User-${randomUUID()}`, name: 'New User', email: email.toUpperCase() },
+      });
+      expectError(response, 409, 'Email already in use');
+    });
+
     it('returns 401 for unauthenticated requests to admin routes', async () => {
       const cases: Array<{
         method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';

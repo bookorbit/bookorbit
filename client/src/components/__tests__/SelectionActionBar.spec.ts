@@ -144,6 +144,14 @@ describe('SelectionActionBar demo restriction', () => {
     expect(wrapper.find('[data-testid="action-add-to-collection"]').exists()).toBe(true)
   })
 
+  it('offers bulk personal ratings to an account without metadata edit access', () => {
+    permissionState.allowed = new Set()
+    const wrapper = mountBar()
+
+    expect(wrapper.find('[data-testid="action-bulk-set-rating"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="action-bulk-edit-metadata"]').exists()).toBe(false)
+  })
+
   it('emits add/send/download/metadata-export/reading-state/rating actions from default controls', async () => {
     const wrapper = mountBar()
 
@@ -170,11 +178,8 @@ describe('SelectionActionBar demo restriction', () => {
 
     await wrapper.find('[data-testid="action-bulk-set-rating"]').trigger('click')
     await nextTick()
-    await wrapper
-      .findAll('button')
-      .find((btn) => btn.text() === '5')
-      ?.trigger('click')
-    expect(wrapper.emitted('set-rating')?.[0]).toEqual([5])
+    await wrapper.get('[data-rating="4.5"]').trigger('click')
+    expect(wrapper.emitted('set-rating')?.[0]).toEqual([4.5])
   })
 
   it('emits bulk metadata actions from Metadata menu', async () => {

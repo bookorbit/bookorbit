@@ -164,6 +164,8 @@ export const SERVER_FEATURES = [
    * `book_request` target. Download items carry `uploadedByName` and the upload's file counts.
    */
   "book-request-upload",
+  "personal-book-rating",
+  "half-star-ratings",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

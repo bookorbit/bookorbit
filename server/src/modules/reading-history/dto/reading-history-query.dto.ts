@@ -1,7 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { IsArray, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import type { ReadingAttemptOutcome, ReadingHistorySort } from '@bookorbit/types';
-import { READING_ATTEMPT_OUTCOMES, READING_HISTORY_PAGE_SIZE_MAX, READING_HISTORY_SORTS } from '@bookorbit/types';
+import { PERSONAL_RATING_VALUES, READING_ATTEMPT_OUTCOMES, READING_HISTORY_PAGE_SIZE_MAX, READING_HISTORY_SORTS } from '@bookorbit/types';
 
 /** A period: a calendar year, optionally narrowed to one of its quarters. Neither means all time. */
 export class ReadingHistoryPeriodQueryDto {
@@ -58,10 +58,8 @@ export class ReadingHistoryQueryDto extends ReadingHistoryPeriodQueryDto {
 }
 
 export class UpdateReadRatingDto {
-  /** 1-5 stars, or null to clear this read's rating. */
+  /** Half-star increments from 0.5 to 5, or null to clear this read's rating. */
   @ValidateIf((_, value) => value !== null)
-  @IsInt()
-  @Min(1)
-  @Max(5)
+  @IsIn([...PERSONAL_RATING_VALUES])
   rating!: number | null;
 }

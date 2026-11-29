@@ -151,6 +151,7 @@
         "topGlow": {
           "label": "Top glow",
           "hint": "How far the accent glow reaches down the page. Slide all the way left to turn it off.",
+          "hintSpill": "How bright the accent glow is. Past 100%, its light also falls on the cards below it. Slide all the way left to turn it off.",
           "value": "{value}%",
           "off": "Off"
         },
@@ -2100,6 +2101,8 @@
             "anthropic": "Use Anthropic Messages with this URL. Anthropic's OpenAI-style /v1/ endpoint is not meant for production and ignores JSON schemas.",
             "gemini": "Google calls this endpoint beta, and rejects API keys that have no restrictions.",
             "openrouter": "Requests ask OpenRouter to use only providers that support every parameter, so a model without JSON schema support fails instead of returning loose text.",
+            "opencodezen": "Free-tier models are for OpenCode and return 403 from other clients. Use a paid model or OpenCode Go instead.",
+            "opencodego": "OpenCode Go needs a subscription and an API key from the OpenCode console. BookOrbit sends a session ID automatically.",
             "cliproxyapi": "Use a client key from its api-keys list, not the Management Center key. Its model list mixes every signed-in account.",
             "ollama": "Small local models are unreliable at JSON.",
             "lmstudio": "LM Studio warns that models under 7B often can't follow a JSON schema.",
@@ -7575,6 +7578,7 @@
     "deleteDialog": {
       "title": "Delete book?",
       "description": "This will permanently delete the book and all its metadata, files, reading progress, and bookmarks. This cannot be undone.",
+      "descriptionWithReadOnly": "This permanently deletes the book record, metadata, reading progress and bookmarks. Source files are deleted only in writable libraries. A scan can rediscover files in a read-only library.",
       "keepsHistory": "Finished reads stay in each reader's history, under the book's title and author.",
       "linkedNotAffected": "Books linked with this one are not affected.",
       "deleted": "Book deleted",
@@ -9079,6 +9083,14 @@
           "title": "Discard chapter edits?",
           "description": "Your changes to the chapters have not been saved.",
           "confirm": "Discard"
+        },
+        "saveConflict": {
+          "message": "The chapters or audio tracks changed while you were editing. Your draft is still here.",
+          "loading": "Loading the latest chapters and audio tracks...",
+          "loadFailed": "The latest chapters and audio tracks could not be loaded.",
+          "applyHint": "Check your chapter starts against the current audio. Applying your draft replaces the current chapter list.",
+          "apply": "Apply my draft",
+          "discard": "Discard draft and reload"
         },
         "save": {
           "action": "Save chapters",
@@ -12490,6 +12502,7 @@
       },
       "sectionHeader": {
         "add": "Add",
+        "addToSection": "Add to {section}",
         "showAll": "Show all",
         "showCount": "Show {count}",
         "rowsShown": "Rows shown",
@@ -13792,6 +13805,12 @@
     }
   },
   "library": {
+    "readOnly": {
+      "title": "Read-only library",
+      "reason": "Files in this library are read-only.",
+      "hint": "Protect the files in this library. Metadata edits stay in BookOrbit, and deleting a book only removes its records. Folder watching uses polling.",
+      "option": "{name} (read-only)"
+    },
     "creator": {
       "createTitle": "Create Library",
       "editTitle": "Edit: {name}",
@@ -15749,6 +15768,14 @@
       "notRated": "Not rated",
       "failed": "The rating could not be saved."
     },
+    "remove": {
+      "action": "Remove from history",
+      "description": "The entry for “{title}” ({date}) will be removed from your reading history and statistics.",
+      "confirm": "Remove read",
+      "success": "Read removed from history.",
+      "unavailable": "This reading history entry is no longer available to remove.",
+      "failed": "The read could not be removed. Try again."
+    },
     "panel": {
       "label": "Read of {title}",
       "close": "Close",
@@ -16079,6 +16106,51 @@
     "syncToKoboHint": "Books matching this scope will appear on your Kobo device",
     "visibleToAll": "Visible to all users",
     "visibleToAllHint": "Every user can see and use this smart scope",
+    "transfer": {
+      "shareAction": "Share as template",
+      "shareTitle": "Share {name}",
+      "shareDescription": "Copy or download this template so someone can import their own smart scope.",
+      "shareReminder": "Review the text before sharing. It includes the scope name, rules, sort order, and any library, collection, or custom field names used in those rules.",
+      "iconFallback": "The template uses the default smart scope icon because the original icon is unavailable outside this server.",
+      "templateText": "Template text",
+      "download": "Download JSON",
+      "copy": "Copy template",
+      "copied": "Template copied.",
+      "copyFailed": "Clipboard access failed. Select the template text to copy it, or download the JSON file.",
+      "importTitle": "Import smart scope",
+      "importDescription": "Choose a BookOrbit smart scope JSON file or paste the shared template text.",
+      "chooseFile": "Choose JSON file",
+      "pasteLabel": "Paste template text",
+      "review": "Review template",
+      "preparing": "Preparing template…",
+      "reviewDescription": "Review the rules and choose how they apply to your account.",
+      "mappingTitle": "Match to your account",
+      "mappingHint": "Exact matches are suggested. Confirm them or choose a replacement for each listed item.",
+      "reference": {
+        "library": "Library “{name}”",
+        "collection": "Collection “{name}”",
+        "customField": "Custom field “{name}”"
+      },
+      "chooseMapping": "Choose a match",
+      "noOptions": "No compatible items available",
+      "collectionOption": "{name} ({count, plural, one {# visible collection} other {# visible collections}})",
+      "customFieldOption": "{name} (field ID {id})",
+      "unmapped": "Choose a match for every item. If a match is unavailable, add the item or get access to it before importing.",
+      "sharedRules": "Rules and sort from the template",
+      "emptyRules": "This template has no rules. Add a rule after importing to start matching books.",
+      "sortSpec": "{field}, {direction}",
+      "privateCopy": "This creates a private copy with Kobo sync off. Reading status, progress, and ratings use your account’s data.",
+      "importCopy": "Import copy",
+      "importing": "Importing…",
+      "invalid": "This template is invalid or uses rules this version of BookOrbit does not support.",
+      "unsupportedVersion": "This smart scope template uses a format version this BookOrbit release does not support.",
+      "tooLarge": "Smart scope templates can be up to 128 KiB.",
+      "missingCustomField": "A referenced custom metadata field is missing or archived. Update the scope’s rules or sort before sharing.",
+      "catalogFailed": "Could not load the library, collection, or custom field options. Try again.",
+      "readFailed": "Could not read the file. Choose another JSON file or paste the template text.",
+      "validationFailed": "BookOrbit could not run the imported rules or sort. Check the template and try again.",
+      "importFailed": "Could not import the smart scope. Try again."
+    },
     "dialog": {
       "name": "Name",
       "namePlaceholder": "e.g. Unread Sci-Fi",
@@ -17996,6 +18068,11 @@
     "title": "Search",
     "description": "Search books, authors, series and settings, jump to a place, or run an action.",
     "placeholder": "Search books, authors, series, or go to…",
+    "dockPlaceholder": "Search Library Dock filenames…",
+    "dockPrompt": "Enter at least two characters to find a file.",
+    "dockFiles": "Matching files",
+    "dockSearchFailed": "Library Dock search failed. Try again.",
+    "dockFileUnavailable": "This Library Dock file could not be opened.",
     "close": "Close search",
     "clear": "Clear search",
     "tabs": {

@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { AiFailureCode, AiJsonSupport, AiModelPrices, AiSlot, AiUsageOutcome } from '@bookorbit/types';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
-import type { AiAdapter, AiAdapterResult, AiAdapterUsage, AiMessage, AiProviderError } from './adapters/ai-adapter.interface';
+import type { AiAdapter, AiAdapterResult, AiAdapterTarget, AiAdapterUsage, AiMessage, AiProviderError } from './adapters/ai-adapter.interface';
 import { EFFORT_PARAMETERS, isWebPage } from './adapters/ai-adapter-common';
 import { AI_ADAPTERS } from './adapters';
 import { AiBudgetService, toMicros } from './ai-budget.service';
@@ -15,6 +15,7 @@ import { AiLedgerRepository } from './ai-ledger.repository';
 import { AiLimiterAbortedError, AiLimiterService } from './ai-limiter';
 import { aiMonthKey } from './ai-month';
 import { AI_MAX_RESPONSE_BYTES, AiHttpService, AiNetworkError, classifyAiNetworkError, type AiHttpResponse } from './ai-network';
+import { aiProviderTarget } from './ai-provider-target';
 import { scrubSecrets } from './ai-scrub';
 import { AiSettingsService, type AiSettingsSnapshot } from './ai-settings.service';
 import { readSseEvents } from './ai-sse';
@@ -67,6 +68,7 @@ interface Run {
   choice: AiSlotChoice;
   connection: ResolvedAiConnection & { id: number };
   adapter: AiAdapter;
+  target: AiAdapterTarget;
   settings: AiSettingsSnapshot;
   json: AiJsonSupport | 'none';
   messages: AiMessage[];
@@ -176,11 +178,13 @@ export class AiClient {
       (request.jobId ? await this.bridge.jobSlotChoice(request.jobId, request.slot) : null) ??
       (await this.resolveSlot(request.slot, settings));
     const connection = (await this.connections.resolve(choice.connectionId)) as ResolvedAiConnection & { id: number };
+    const target = aiProviderTarget(connection);
     return {
       request,
       choice,
       connection,
       adapter: AI_ADAPTERS[connection.apiType],
+      target,
       settings,
       json: !request.schema ? 'none' : choice.jsonMode === 'auto' ? (connection.jsonSupport ?? 'schema') : choice.jsonMode,
       messages: [{ role: 'user', content: userContent(request) }],
@@ -190,7 +194,7 @@ export class AiClient {
       repaired: false,
       transientFailures: 0,
       lastTransient: null,
-      secrets: AiConnectionService.secretsOf(connection),
+      secrets: AiConnectionService.secretsOf(target),
       host: hostOf(connection.baseUrl),
       transientLimit: interactive ? AI_STREAM_TRIES : AI_MAX_TRIES,
       delays: interactive ? this.streamRetryDelaysMs : this.retryDelaysMs,
@@ -213,20 +217,17 @@ export class AiClient {
     const { request, choice, connection, adapter } = run;
     await this.budget.checkRequest({ feature: request.feature, jobId: request.jobId, worstCaseMicros: this.worstCase(run) });
 
-    const httpRequest = adapter.buildRequest(
-      { baseUrl: connection.baseUrl, key: connection.key, headers: connection.headers },
-      {
-        model: choice.model,
-        system: request.system,
-        messages: run.messages,
-        json: 'none',
-        maxOutputTokens: run.maxOutputTokens,
-        effort: choice.effort ?? request.effort,
-        effortChosen: choice.effort !== undefined,
-        omit: this.omitFor(run),
-        stream: true,
-      },
-    );
+    const httpRequest = adapter.buildRequest(run.target, {
+      model: choice.model,
+      system: request.system,
+      messages: run.messages,
+      json: 'none',
+      maxOutputTokens: run.maxOutputTokens,
+      effort: choice.effort ?? request.effort,
+      effortChosen: choice.effort !== undefined,
+      omit: this.omitFor(run),
+      stream: true,
+    });
 
     const release = await this.acquire(run);
     const attempt: Attempt = { number, startedAt: new Date() };
@@ -382,20 +383,17 @@ export class AiClient {
     const { request, choice, connection, adapter } = run;
     await this.budget.checkRequest({ feature: request.feature, jobId: request.jobId, worstCaseMicros: this.worstCase(run) });
 
-    const httpRequest = adapter.buildRequest(
-      { baseUrl: connection.baseUrl, key: connection.key, headers: connection.headers },
-      {
-        model: choice.model,
-        system: request.system,
-        messages: run.messages,
-        json: run.json,
-        schema: request.schema,
-        maxOutputTokens: run.maxOutputTokens,
-        effort: choice.effort ?? request.effort,
-        effortChosen: choice.effort !== undefined,
-        omit: this.omitFor(run),
-      },
-    );
+    const httpRequest = adapter.buildRequest(run.target, {
+      model: choice.model,
+      system: request.system,
+      messages: run.messages,
+      json: run.json,
+      schema: request.schema,
+      maxOutputTokens: run.maxOutputTokens,
+      effort: choice.effort ?? request.effort,
+      effortChosen: choice.effort !== undefined,
+      omit: this.omitFor(run),
+    });
 
     const release = await this.acquire(run);
     const attempt: Attempt = { number, startedAt: new Date() };

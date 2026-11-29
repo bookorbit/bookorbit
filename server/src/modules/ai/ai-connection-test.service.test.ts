@@ -149,10 +149,53 @@ function setup(apiType: AiApiType = 'openai-chat', connectionOverrides: Partial<
     events,
   );
   const tryService = new AiTryService(client, settings as unknown as AiSettingsService, repo as unknown as AiConnectionRepository);
-  return { connection, snapshot, settings, rows, repo, connections, ledgerRows, events, tester, tryService };
+  return { connection, snapshot, settings, rows, repo, connections, ledgerRows, events, http, tester, tryService };
 }
 
 const stepsOf = (test: AiConnectionTest) => Object.fromEntries(test.steps.map((step) => [step.id, step]));
+
+describe('OpenCode connections', () => {
+  function openCode(baseUrl: string) {
+    const result = setup('openai-chat', { baseUrl });
+    const send = result.http.send.bind(result.http);
+    vi.spyOn(result.http, 'send').mockImplementation((request, options) =>
+      send({ ...request, url: request.url.replace(baseUrl, stub.baseUrl('openai-chat')) }, options),
+    );
+    return result;
+  }
+
+  it('skips restricted Zen models for the automatic probe and keeps the full catalog', async () => {
+    stub.options.models = ['big-pickle', 'mimo-v2.6-flash-free', 'some-embedding', 'paid-model'];
+    const { tester, connection } = openCode('https://opencode.ai/inference/openai/v1');
+
+    const result = await tester.test(connection);
+    expect(result).toMatchObject({ ok: true, model: 'paid-model', modelCount: 4 });
+    expect(stub.requests.find((request) => request.method === 'POST')?.body?.model).toBe('paid-model');
+  });
+
+  it('waits for a model choice if Zen only lists restricted chat models', async () => {
+    stub.options.models = ['big-pickle', 'deepseek-v4.1-flash-free'];
+    const { tester, connection } = openCode('https://opencode.ai/zen/v1');
+
+    const result = await tester.test(connection);
+    expect(result.model).toBeNull();
+    expect(stepsOf(result).json).toMatchObject({ ok: false, code: 'no-model' });
+    expect(stub.requests.map((request) => request.method)).toEqual(['GET']);
+  });
+
+  it('sends Go attribution and a stable session across all connection checks', async () => {
+    const { tester, connection } = openCode('https://opencode.ai/inference/go/openai/v1');
+    const result = await tester.test(connection);
+    expect(result.ok).toBe(true);
+    expect(stub.requests.length).toBeGreaterThan(1);
+    const session = stub.requests[0].headers['x-opencode-session'];
+    expect(session).toMatch(/^[0-9a-f-]{36}$/);
+    for (const request of stub.requests) {
+      expect(request.headers['user-agent']).toMatch(/^BookOrbit\b/);
+      expect(request.headers['x-opencode-session']).toBe(session);
+    }
+  });
+});
 
 describe.each(AI_API_TYPES)('against a local %s provider', (apiType) => {
   it('passes every row with the JSON schema enforced', async () => {

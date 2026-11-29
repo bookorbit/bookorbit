@@ -30,6 +30,7 @@ type BookRow = {
   publishedYear: number | null;
   language: string | null;
   rating: number | null;
+  ratingExact?: number | null;
   metadataScore?: number | null;
   coverSource: string | null;
   lockedFields: string[] | null;
@@ -243,6 +244,7 @@ export function assembleBookCards(
       language: row.language ?? null,
       genres: genresByBook.get(row.id) ?? [],
       rating: row.rating ?? null,
+      ratingExact: row.ratingExact ?? null,
       readingProgress,
       readStatus: statusByBookId.get(row.id) ?? null,
       addedAt: row.addedAt.toISOString(),

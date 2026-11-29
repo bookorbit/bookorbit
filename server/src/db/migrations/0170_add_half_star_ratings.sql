@@ -1,0 +1,4 @@
+ALTER TABLE "reading_attempts" ADD COLUMN "rating_exact" real;--> statement-breakpoint
+ALTER TABLE "user_book_ratings" ADD COLUMN "rating_exact" real;--> statement-breakpoint
+ALTER TABLE "reading_attempts" ADD CONSTRAINT "reading_attempts_rating_exact_chk" CHECK ("reading_attempts"."rating_exact" is null or ("reading_attempts"."rating_exact" in (0.5, 1.5, 2.5, 3.5, 4.5) and "reading_attempts"."rating" is not null and "reading_attempts"."rating" = ceil("reading_attempts"."rating_exact")));--> statement-breakpoint
+ALTER TABLE "user_book_ratings" ADD CONSTRAINT "user_book_ratings_rating_exact_chk" CHECK ("user_book_ratings"."rating_exact" is null or ("user_book_ratings"."rating_exact" in (0.5, 1.5, 2.5, 3.5, 4.5) and "user_book_ratings"."rating" is not null and "user_book_ratings"."rating" = ceil("user_book_ratings"."rating_exact")));

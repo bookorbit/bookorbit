@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Query } from '@nestjs/common';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -28,5 +28,11 @@ export class ReadingHistoryController {
   @Patch(':attemptId/rating')
   setRating(@CurrentUser() user: RequestUser, @Param('attemptId', ParseIntPipe) attemptId: number, @Body() dto: UpdateReadRatingDto) {
     return this.service.setRating(user, attemptId, dto.rating);
+  }
+
+  @Delete(':attemptId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async remove(@CurrentUser() user: RequestUser, @Param('attemptId', ParseIntPipe) attemptId: number): Promise<void> {
+    await this.service.remove(user, attemptId);
   }
 }

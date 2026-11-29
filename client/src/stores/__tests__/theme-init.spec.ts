@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_GLOW_TEXTURE, DEFAULT_STYLE, DEFAULT_SURFACE_PALETTE, GLOW_REACH_DEFAULT } from '@bookorbit/types'
 import { DEFAULT_ACCENT } from '@/lib/theme-accent-meta'
-import { STANDALONE_ROUTE_PREFIXES, isAppShellPath } from '@/lib/theme-styles'
+import { STANDALONE_ROUTE_PREFIXES, THEME_STYLES, isAppShellPath } from '@/lib/theme-styles'
 import { routes } from '@/router'
 import { DEFAULT_RADIUS, useThemeStore } from '../theme'
 
@@ -32,6 +32,7 @@ describe('theme-init', () => {
     document.documentElement.removeAttribute('data-style')
     document.documentElement.removeAttribute('data-surface')
     document.documentElement.removeAttribute('data-glow-texture')
+    document.documentElement.removeAttribute('data-glow-spill')
   })
 
   it.each([
@@ -130,6 +131,25 @@ describe('theme-init', () => {
     expect(document.documentElement.getAttribute('data-glow')).toBe('off')
   })
 
+  it('lets the glow spill onto the cards past full reach, only in a style that spills', () => {
+    localStorage.setItem('style', JSON.stringify('nostalgia'))
+    localStorage.setItem('glowReach', JSON.stringify(100))
+    runThemeInit(false)
+    expect(document.documentElement.hasAttribute('data-glow-spill')).toBe(false)
+
+    localStorage.setItem('glowReach', JSON.stringify(150))
+    runThemeInit(false)
+    expect(document.documentElement.hasAttribute('data-glow-spill')).toBe(true)
+
+    document.documentElement.removeAttribute('data-glow-spill')
+    runThemeInit(false, '/login')
+    expect(document.documentElement.hasAttribute('data-glow-spill')).toBe(false)
+
+    localStorage.setItem('style', JSON.stringify('bookorbit'))
+    runThemeInit(false)
+    expect(document.documentElement.hasAttribute('data-glow-spill')).toBe(false)
+  })
+
   it('paints the stored glow texture, the default when none is stored', () => {
     runThemeInit(false)
     expect(document.documentElement.getAttribute('data-glow-texture')).toBe(DEFAULT_GLOW_TEXTURE)
@@ -149,6 +169,11 @@ describe('theme-init', () => {
 })
 
 describe('style scope paths', () => {
+  it('mirrors the styles whose glow spills onto the cards', () => {
+    const literal = /GLOW_SPILL_STYLES = (\[[^\]]*\])/.exec(themeInitSource)?.[1]
+    expect(JSON.parse(literal!.replace(/'/g, '"'))).toEqual(THEME_STYLES.filter((style) => style.glowSpill).map((style) => style.id))
+  })
+
   it('mirrors the standalone prefixes of the app', () => {
     const literal = /STANDALONE_ROUTE_PREFIXES = (\[[^\]]*\])/.exec(themeInitSource)?.[1]
     expect(JSON.parse(literal!.replace(/'/g, '"'))).toEqual([...STANDALONE_ROUTE_PREFIXES])

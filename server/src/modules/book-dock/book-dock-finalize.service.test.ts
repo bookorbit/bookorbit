@@ -150,6 +150,7 @@ function makeService() {
   const digest = { recordFiled: vi.fn(), recordHeld: vi.fn() };
 
   const service = new BookDockFinalizeService(
+    { beginFileWrites: vi.fn().mockResolvedValue(null) } as never,
     db as never,
     repo as never,
     libraryService as never,
@@ -3271,8 +3272,9 @@ describe('BookDockFinalizeService', () => {
       mockStat.mockResolvedValue({ size: 10 } as never);
     }
 
-    function finalize(harness: ReturnType<typeof makeService>, row: ReturnType<typeof unitRow>) {
-      return (harness.service as any).finalizeFile(row, undefined, undefined, new Map(), 1, true);
+    function finalize(harness: ReturnType<typeof makeService>, row: ReturnType<typeof unitRow>, joinExisting = false) {
+      const overrides = joinExisting ? new Map([[row.id, { joinBook: { bookId: 77, folderPath: '/library/Neuromancer' } }]]) : new Map();
+      return (harness.service as any).finalizeFile(row, undefined, undefined, overrides, 1, true);
     }
 
     /**
@@ -3299,6 +3301,54 @@ describe('BookDockFinalizeService', () => {
         { role: 'content', sortOrder: 1 },
         { role: 'cover', sortOrder: null },
       ]);
+    });
+
+    it.each([
+      ['track-02.mp3', true, true],
+      ['cover.jpg', true, false],
+      ['cover.jpg', false, true],
+    ])('blocks a collision at %s (joining: %s, regular file: %s)', async (fileName, joinExisting, isFile) => {
+      const harness = makeService();
+      harness.repo.findUnitFiles.mockResolvedValue(AUDIO_UNIT_FILES);
+      arrange(harness);
+      mockLstat.mockImplementation((path) => {
+        if (path === `/library/Neuromancer/${fileName}`) return Promise.resolve({ isFile: () => isFile } as never);
+        return Promise.reject(Object.assign(new Error('not found'), { code: 'ENOENT' }));
+      });
+
+      const result = await finalize(harness, unitRow(), joinExisting);
+
+      expect(result).toMatchObject({ success: false, message: `A file named "${fileName}" already exists at the target location` });
+      expect(harness.storage.moveToPath).not.toHaveBeenCalled();
+      expect(mockUnlink).not.toHaveBeenCalled();
+    });
+
+    it.each(['keep-original', 'rollback'] as const)('retains a skipped sidecar source on %s', async (mode) => {
+      const harness = makeService();
+      harness.repo.findUnitFiles.mockResolvedValue(AUDIO_UNIT_FILES);
+      arrange(harness);
+      harness.processor.withFolderBookLock.mockImplementationOnce((_libraryId, _folderPath, work) => {
+        mockLstat.mockImplementation((path) => {
+          if (path === '/library/Neuromancer/cover.jpg') return Promise.resolve({ isFile: () => true } as never);
+          return Promise.reject(Object.assign(new Error('not found'), { code: 'ENOENT' }));
+        });
+        return work();
+      });
+      harness.processor.createUnitBookRecords.mockResolvedValue({ bookIds: [77], createdBookIds: [], attachedFileIds: [9, 10] });
+      harness.keptFiles.keepsOriginals.mockResolvedValue(mode === 'keep-original');
+      const applyJoinedMetadata = vi.spyOn(harness.service as never, 'applyJoinedMetadata').mockResolvedValue(undefined as never);
+      if (mode === 'rollback') applyJoinedMetadata.mockRejectedValue(new Error('metadata failed') as never);
+      const row = unitRow();
+
+      const result = await finalize(harness, row, true);
+
+      const coverSource = `${UNIT_DIR}/cover.jpg`;
+      expect(mockUnlink).not.toHaveBeenCalledWith(coverSource);
+      expect(harness.storage.moveToPath.mock.calls.flat()).not.toContain(coverSource);
+      expect(harness.storage.linkToPath.mock.calls.flat()).not.toContain(coverSource);
+      expect(result.success).toBe(mode === 'keep-original');
+      if (mode === 'keep-original') expect(harness.keptFiles.remember).toHaveBeenCalledWith(row, { bookId: 77 });
+      else expect(harness.processor.deleteUnitBookRecords).toHaveBeenCalledOnce();
     });
 
     /**

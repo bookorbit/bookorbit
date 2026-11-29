@@ -7,6 +7,7 @@ import type {
   ReadingHistoryMarks,
   ReadingHistoryPage,
   ReadingHistorySummary,
+  UserCompletionTimelinePoint,
 } from '@bookorbit/types';
 
 import { deleteBookFilesWithHashInvalidation } from '../src/db/book-file-hash-history';
@@ -97,6 +98,14 @@ describe('Reading history (docker e2e)', { timeout: TIMEOUT }, () => {
     });
   }
 
+  async function removeRead(attemptId: number, token?: string) {
+    return ctx.app.inject({
+      method: 'DELETE',
+      url: `/api/v1/reading-history/${attemptId}`,
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    });
+  }
+
   let comfort: number;
   let comfortReads: number[];
   let novel: number;
@@ -174,19 +183,22 @@ describe('Reading history (docker e2e)', { timeout: TIMEOUT }, () => {
 
   it('rates a read, and the latest finish carries the book rating both ways', async () => {
     expect((await rate(reader.token, comfortReads[1], 3)).json()).toEqual({ rating: 3, bookRatingChanged: false });
-    expect((await rate(reader.token, comfortReads[2], 5)).json()).toEqual({ rating: 5, bookRatingChanged: true });
+    expect((await rate(reader.token, comfortReads[2], 4.5)).json()).toEqual({ rating: 5, ratingExact: 4.5, bookRatingChanged: true });
     const [bookRating] = await ctx.db
-      .select({ rating: schema.userBookRatings.rating })
+      .select({ rating: schema.userBookRatings.rating, ratingExact: schema.userBookRatings.ratingExact })
       .from(schema.userBookRatings)
       .where(and(eq(schema.userBookRatings.userId, reader.id), eq(schema.userBookRatings.bookId, comfort)));
-    expect(bookRating.rating).toBe(5);
+    expect(bookRating).toEqual({ rating: 5, ratingExact: 4.5 });
+    const page = (await get<ReadingHistoryPage>(reader.token, `/reading-history?bookId=${comfort}`)).body;
+    expect(page.items.find((item) => item.id === comfortReads[2])).toMatchObject({ rating: 5, ratingExact: 4.5 });
 
     await ctx.app.get(BookRepository).bulkSetRating([comfort], 4, reader.id);
     const ratings = await ctx.db
-      .select({ id: schema.readingAttempts.id, rating: schema.readingAttempts.rating })
+      .select({ id: schema.readingAttempts.id, rating: schema.readingAttempts.rating, ratingExact: schema.readingAttempts.ratingExact })
       .from(schema.readingAttempts)
       .where(eq(schema.readingAttempts.bookId, comfort));
     expect(Object.fromEntries(ratings.map((row) => [row.id, row.rating]))).toMatchObject({ [comfortReads[1]]: 3, [comfortReads[2]]: 4 });
+    expect(ratings.find((row) => row.id === comfortReads[2])?.ratingExact).toBeNull();
     expect((await rate(reader.token, comfortReads[1], 9)).statusCode).toBe(400);
   });
 
@@ -236,6 +248,52 @@ describe('Reading history (docker e2e)', { timeout: TIMEOUT }, () => {
     const strangerReads = await ctx.db.select().from(schema.readingAttempts).where(eq(schema.readingAttempts.userId, stranger.id));
     expect(strangerReads).toHaveLength(1);
     expect(strangerReads[0]).toMatchObject({ bookId: null, bookTitleSnapshot: 'A Novel, Unabridged' });
+  });
+
+  it('removes only the chosen retained read and refreshes cached completion totals', async () => {
+    const owner = await createUser(true);
+    const otherReader = await createUser(true);
+    const bookId = await createBook('A Read Entered by Mistake', [], 220);
+    const today = new Date().toISOString().slice(0, 10);
+    const year = today.slice(0, 4);
+    const month = Number(today.slice(5, 7));
+    const keptRead = await addRead(owner.id, bookId, today, today);
+    const removedRead = await addRead(owner.id, bookId, today, today);
+    const otherRead = await addRead(otherReader.id, bookId, today, today);
+
+    expect((await removeRead(removedRead, owner.token)).statusCode).toBe(404);
+    await ctx.app.get(BookRepository).deleteByIdsAndInvalidateScanState([bookId]);
+    expect((await removeRead(removedRead)).statusCode).toBe(401);
+    expect((await removeRead(removedRead, otherReader.token)).statusCode).toBe(404);
+
+    const summary = () => get<ReadingHistorySummary>(owner.token, `/reading-history/summary?year=${year}`);
+    const completions = async () => {
+      const { body, status } = await get<UserCompletionTimelinePoint[]>(owner.token, '/user-statistics/completion-timeline');
+      expect(status).toBe(200);
+      return body.find((point) => point.year === Number(year) && point.month === month)?.count;
+    };
+    const goal = () =>
+      ctx.app.get(DashboardWidgetRepository).countCompletedBooks(owner.id, [libraryId], `${year}-01-01`, `${Number(year) + 1}-01-01`);
+
+    expect((await summary()).body).toMatchObject({ reads: 2, pages: 440 });
+    await expect(completions()).resolves.toBe(2);
+    await expect(goal()).resolves.toBe(2);
+
+    const response = await removeRead(removedRead, owner.token);
+    expect(response.statusCode).toBe(204);
+    expect(response.body).toBe('');
+    expect((await removeRead(removedRead, owner.token)).statusCode).toBe(404);
+    expect((await removeRead(2_147_483_648, owner.token)).statusCode).toBe(404);
+    expect((await get<ReadingHistoryPage>(owner.token, '/reading-history')).body.items.map((item) => item.id)).toEqual([keptRead]);
+    expect((await get<ReadingHistoryPage>(otherReader.token, '/reading-history')).body.items.map((item) => item.id)).toEqual([otherRead]);
+    expect((await summary()).body).toMatchObject({ reads: 1, pages: 220 });
+    await expect(completions()).resolves.toBe(1);
+    await expect(goal()).resolves.toBe(1);
+
+    await ctx.db
+      .delete(schema.userLibraryAccess)
+      .where(and(eq(schema.userLibraryAccess.userId, otherReader.id), eq(schema.userLibraryAccess.libraryId, libraryId)));
+    expect((await removeRead(otherRead, otherReader.token)).statusCode).toBe(404);
   });
 
   it('counts two linked editions as one work, the later finish a re-read, and splits them again on unlink', async () => {

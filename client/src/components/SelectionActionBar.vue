@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PersonalRatingStars from '@/features/book/components/PersonalRatingStars.vue'
 import { computed, nextTick, ref, useSlots, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -83,6 +84,7 @@ const props = withDefaults(
     // Selection is query-scoped (all matching across pages), so individual ids aren't enumerable.
     queryScoped?: boolean
     metadataEditable?: boolean
+    readOnlySelection?: boolean
     /** Present when the user may merge books here; its reason says why this selection cannot be merged. */
     merge?: MergeSelectionState | null
     /** Present when the user may link books here; its reason says why this selection cannot be linked. */
@@ -144,12 +146,12 @@ const slots = useSlots()
 const hasCustomContent = computed(() => Boolean(slots.content))
 const canBulkActions = computed(() => !isDemoRestrictedAccount.value)
 const canDownload = computed(() => hasPermission('library_download') && canBulkActions.value)
-const canSetRating = computed(() => hasPermission('library_edit_metadata') && canBulkActions.value)
 const canEditMetadata = computed(() => hasPermission('library_edit_metadata') && canBulkActions.value && props.metadataEditable !== false)
 const canMoveToLibrary = computed(() => hasPermission('library_edit_metadata') && canBulkActions.value && props.metadataEditable !== false)
 const canMerge = computed(() => props.merge !== null && canBulkActions.value)
 const canLink = computed(() => props.link !== null && canBulkActions.value)
 const mergeDisabledText = computed(() => {
+  if (props.readOnlySelection) return t('library.readOnly.reason')
   switch (props.merge?.disabledReason) {
     case 'queryScoped':
       return t('book.merge.disabled.queryScoped')
@@ -467,7 +469,7 @@ watch(
               <TooltipContent side="top">{{ t('components.selectionActionBar.setReadingStatus') }}</TooltipContent>
             </Tooltip>
 
-            <Tooltip v-if="canSetRating">
+            <Tooltip v-if="canBulkActions">
               <TooltipTrigger as-child>
                 <button
                   data-testid="action-bulk-set-rating"
@@ -608,7 +610,12 @@ watch(
                           <ImageDown :size="14" />
                           <span>{{ t('components.selectionActionBar.reExtractCover') }}</span>
                         </DropdownMenuItem>
-                        <DropdownMenuItem data-testid="action-bulk-embed-audio-cover" @click="onEmbedAudioCover">
+                        <DropdownMenuItem
+                          data-testid="action-bulk-embed-audio-cover"
+                          :disabled="readOnlySelection"
+                          :title="readOnlySelection ? t('library.readOnly.reason') : undefined"
+                          @click="onEmbedAudioCover"
+                        >
                           <ImageUp :size="14" />
                           <span>{{ t('components.selectionActionBar.embedAudioCover') }}</span>
                         </DropdownMenuItem>
@@ -639,7 +646,12 @@ watch(
                       </template>
                       <template v-if="canMoveToLibrary">
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem data-testid="action-move-to-library" @click="onMoveToLibrary">
+                        <DropdownMenuItem
+                          data-testid="action-move-to-library"
+                          :disabled="readOnlySelection"
+                          :title="readOnlySelection ? t('library.readOnly.reason') : undefined"
+                          @click="onMoveToLibrary"
+                        >
                           <FolderInput :size="14" />
                           <span>{{ t('book.move.action') }}</span>
                         </DropdownMenuItem>
@@ -739,7 +751,7 @@ watch(
               t('components.selectionActionBar.setRatingLabel')
             }}</span>
             <div :class="DIVIDER" />
-            <button v-for="n in [1, 2, 3, 4, 5]" :key="n" :class="BTN_TEXT_PRIMARY" @click="onSetRating(n)">{{ n }}</button>
+            <PersonalRatingStars :rating="null" interactive :size="18" @rate="onSetRating" />
             <button :class="BTN_TEXT_CANCEL" @click="clearRating">{{ t('components.selectionActionBar.clear') }}</button>
             <div :class="DIVIDER" />
             <button :class="BTN_TEXT_CANCEL" @click="ratingMenuOpen = false">{{ t('common.cancel') }}</button>

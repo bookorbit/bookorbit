@@ -168,6 +168,33 @@ const request = (overrides: Partial<AiRequest> = {}): AiRequest => ({
   jobId: 'job-1',
   ...overrides,
 });
+it('identifies OpenCode Go requests and reuses the session only within a completion', async () => {
+  const { client, sent, respondInOrder } = setup({ conn: connection({ baseUrl: 'https://opencode.ai/inference/go/openai/v1' }) });
+  respondInOrder(status(503), reply(VALID_JSON));
+
+  await client.complete(request());
+  expect(sent).toHaveLength(2);
+  const session = sent[0].headers['x-opencode-session'];
+  expect(session).toMatch(/^[0-9a-f-]{36}$/);
+  expect(sent[0].headers['User-Agent']).toMatch(/^BookOrbit\b/);
+  expect(sent[1].headers['x-opencode-session']).toBe(session);
+
+  await client.complete(request());
+  expect(sent[2].headers['x-opencode-session']).toMatch(/^[0-9a-f-]{36}$/);
+  expect(sent[2].headers['x-opencode-session']).not.toBe(session);
+});
+
+it('preserves headers explicitly set on an existing OpenCode Go connection', async () => {
+  const headers = [
+    { name: 'user-agent', value: 'Configured agent' },
+    { name: 'X-OpenCode-Session', value: 'configured-session' },
+  ];
+  const { client, sent } = setup({ conn: connection({ baseUrl: 'https://opencode.ai/zen/go/v1', headers }) });
+  await client.complete(request());
+  expect(Object.keys(sent[0].headers).filter((name) => /^(user-agent|x-opencode-session)$/i.test(name))).toEqual(headers.map(({ name }) => name));
+  expect(sent[0].headers).toMatchObject({ 'user-agent': 'Configured agent', 'X-OpenCode-Session': 'configured-session' });
+});
+
 const bodyOf = (sent: AiHttpRequest) => JSON.parse(sent.body ?? '{}') as Record<string, any>;
 const errorOf = (promise: Promise<unknown>) =>
   promise.then(

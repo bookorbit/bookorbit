@@ -3,10 +3,10 @@ import type { BookCard, BookFileRef } from '@bookorbit/types'
 import { getBookMediaProfile, getPrimaryBookFile } from '@bookorbit/types'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
-import { api } from '@/lib/api'
 import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
+import { toast } from 'vue-sonner'
 import {
   BookOpen,
   BookText,
@@ -24,7 +24,6 @@ import {
   Pencil,
   RefreshCw,
   Send,
-  Star,
   Trash2,
   TriangleAlert,
 } from '@lucide/vue'
@@ -36,7 +35,8 @@ import { useRefreshMetadata } from '../composables/useRefreshMetadata'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
-import { RATING_STARS, getRatingStarClass } from '@/features/book/lib/rating-stars'
+import PersonalRatingStars from './PersonalRatingStars.vue'
+import { savePersonalRating } from '@/features/book/lib/personal-rating'
 import { displayPublishedDate } from '../lib/published-date'
 import { bookFormatEntries, formatKeyCode, type BookFormatEntry } from '@/features/book/lib/book-formats'
 import { formatChipStyle } from '@/features/book/lib/format-colors'
@@ -62,11 +62,11 @@ type BookActionType = 'quick-view' | 'add-to-collection' | 'move-to-library' | '
 const emit = defineEmits<{
   action: [type: BookActionType]
   select: [event: MouseEvent]
-  'rating-change': [rating: number | null]
+  'update:book': [book: BookCard]
 }>()
 
 const { hasPermission } = usePermissions()
-const { hasLibraryPermission } = useLibraryPermissions()
+const { hasLibraryPermission, isReadOnlyLibrary } = useLibraryPermissions()
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
 const showSendDialog = ref(false)
 
@@ -116,26 +116,31 @@ const metaLine = computed(() => {
 
 const visibleTags = computed(() => props.book.genres.slice(0, 2))
 
-const localRating = ref<number | null>(props.book.rating)
-const hoverRating = ref<number | null>(null)
-const displayRating = computed(() => hoverRating.value ?? localRating.value)
+const localRating = ref<number | null>(props.book.ratingExact ?? props.book.rating)
+const isRatingLocked = computed(() => props.book.lockedFields.includes('rating'))
+const isSavingRating = ref(false)
 
 watch(
-  () => props.book.rating,
+  () => props.book.ratingExact ?? props.book.rating,
   (rating) => {
     localRating.value = rating ?? null
   },
 )
 
-async function setRating(star: number) {
-  const newRating = localRating.value === star ? null : star
-  localRating.value = newRating
-  emit('rating-change', newRating)
-  await api(`/api/v1/books/${props.book.id}/metadata`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ rating: newRating }),
-  })
+async function setRating(rating: number | null) {
+  if (isRatingLocked.value || isSavingRating.value) return
+  const bookId = props.book.id
+  isSavingRating.value = true
+  try {
+    const updated = await savePersonalRating(bookId, rating)
+    if (props.book.id !== bookId) return
+    localRating.value = updated.ratingExact ?? updated.rating
+    emit('update:book', { ...props.book, rating: updated.rating, ratingExact: updated.ratingExact })
+  } catch {
+    toast.error(t('book.bulkActions.ratingFailed'))
+  } finally {
+    isSavingRating.value = false
+  }
 }
 
 const { coverUrl } = useCoverVersions()
@@ -404,15 +409,8 @@ function handleRowAuxClick(event: MouseEvent) {
     <!-- Right badges + actions -->
     <div v-if="!selectionMode" class="flex items-center gap-1.5 shrink-0" @click.stop @auxclick.stop>
       <!-- Star rating -->
-      <div class="hidden sm:flex items-center gap-0.5" @mouseleave="hoverRating = null">
-        <Tooltip v-for="star in RATING_STARS" :key="star">
-          <TooltipTrigger as-child>
-            <button class="p-0.5 transition-colors" @mouseenter="hoverRating = star" @click="setRating(star)">
-              <Star class="size-3" :class="getRatingStarClass(star, displayRating)" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>{{ t('book.actions.rate', { star }) }}</TooltipContent>
-        </Tooltip>
+      <div class="hidden sm:flex items-center">
+        <PersonalRatingStars :rating="localRating" :interactive="!isRatingLocked" :disabled="isSavingRating" :size="12" @rate="setRating" />
       </div>
 
       <!-- Format badges -->
@@ -480,7 +478,12 @@ function handleRowAuxClick(event: MouseEvent) {
             <RefreshCw v-else class="size-4 mr-2" />
             {{ t('book.actions.refreshMetadata') }}
           </DropdownMenuItem>
-          <DropdownMenuItem v-if="allowMoveToLibrary && canEditMetadata" @click="emit('action', 'move-to-library')">
+          <DropdownMenuItem
+            v-if="allowMoveToLibrary && canEditMetadata"
+            :disabled="isReadOnlyLibrary(book?.libraryId)"
+            :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
+            @click="emit('action', 'move-to-library')"
+          >
             <FolderInput class="size-4 mr-2" />
             {{ t('book.move.action') }}
           </DropdownMenuItem>

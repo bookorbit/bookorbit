@@ -14,6 +14,10 @@ import AppearancePreferenceStorage from './AppearancePreferenceStorage.vue'
 const { t } = useI18n()
 const themeStore = useThemeStore()
 const showSurfaceBrightness = computed(() => themeStore.resolvedTheme === 'dark' && themeStore.appearanceControls.brightness)
+// A style whose glow spills onto the cards spends the first half of the reach on brightness, not distance.
+const topGlowHint = computed(() =>
+  themeStore.glowSpillAvailable ? t('settings.appearance.theme.topGlow.hintSpill') : t('settings.appearance.theme.topGlow.hint'),
+)
 
 const backgroundGroups = computed<{ label: string; ids: string[] }[]>(() => [
   {
@@ -109,7 +113,7 @@ function handleBrightnessInput(event: Event) {
             {{ t('settings.appearance.theme.topGlow.label') }}
           </p>
           <p class="settings-hint mb-3">
-            {{ t('settings.appearance.theme.topGlow.hint') }}
+            {{ topGlowHint }}
           </p>
           <GlowReachPicker />
         </div>

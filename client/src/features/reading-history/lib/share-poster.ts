@@ -230,7 +230,7 @@ function drawTile(
     ctx.textBaseline = 'alphabetic'
   }
   if (style.showRatings && tile.rating) {
-    const label = '★'.repeat(tile.rating)
+    const label = Number.isInteger(tile.rating) ? '★'.repeat(tile.rating) : `${tile.rating} ★`
     ctx.font = font(700, badge * 0.7, style.sans)
     const bw = ctx.measureText(label).width + badge * 0.6
     roundRect(ctx, x + 5, y + 5, bw, badge, badge / 2)

@@ -93,7 +93,7 @@ function handleRetry() {
     </template>
     <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2" :class="hasMarks ? 'border-t border-border pt-2.5' : undefined">
       <span class="text-[11px] font-semibold text-muted-foreground">{{ t('readingHistory.notes.thisRead') }}</span>
-      <HistoryStars :rating="item.rating" interactive :size="14" :busy="ratingBusy" @rate="handleRate" />
+      <HistoryStars :rating="item.ratingExact ?? item.rating" interactive :size="14" :busy="ratingBusy" @rate="handleRate" />
       <span class="flex-1" aria-hidden="true" />
       <RouterLink
         v-if="highlightsRoute && item.highlightCount > 0"

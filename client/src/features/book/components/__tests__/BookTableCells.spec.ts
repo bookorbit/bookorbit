@@ -603,28 +603,26 @@ describe('BookTableNumberCell', () => {
 // ─── BookTableRatingCell ───────────────────────────────────────────────────────
 
 describe('BookTableRatingCell', () => {
-  it('renders 5 star buttons', () => {
+  it('renders a button for every half-star increment', () => {
     const wrapper = mount(BookTableRatingCell, {
       props: { value: 3 },
     })
-    expect(wrapper.findAll('button')).toHaveLength(5)
+    expect(wrapper.findAll('button')).toHaveLength(10)
   })
 
   it('emits save with clicked star value', async () => {
     const wrapper = mount(BookTableRatingCell, {
       props: { value: null },
     })
-    const buttons = wrapper.findAll('button')
-    await buttons[2]!.trigger('click')
-    expect(wrapper.emitted('save')?.[0]).toEqual([3])
+    await wrapper.get('[data-rating="2.5"]').trigger('click')
+    expect(wrapper.emitted('save')?.[0]).toEqual([2.5])
   })
 
   it('emits save with null when clicking the active star (toggle off)', async () => {
     const wrapper = mount(BookTableRatingCell, {
       props: { value: 3 },
     })
-    const buttons = wrapper.findAll('button')
-    await buttons[2]!.trigger('click')
+    await wrapper.get('[data-rating="3"]').trigger('click')
     expect(wrapper.emitted('save')?.[0]).toEqual([null])
   })
 
@@ -632,7 +630,7 @@ describe('BookTableRatingCell', () => {
     const wrapper = mount(BookTableRatingCell, {
       props: { value: 3, isReadOnly: true },
     })
-    await wrapper.findAll('button')[2]!.trigger('click')
+    expect(wrapper.find('button').exists()).toBe(false)
     expect(wrapper.emitted('save')).toBeFalsy()
   })
 
@@ -641,20 +639,21 @@ describe('BookTableRatingCell', () => {
       props: { value: 3 },
     })
     expect(wrapper.find('[role="group"]').attributes('aria-label')).toBe('Rating')
-    const buttons = wrapper.findAll('button')
-    expect(buttons[2]?.attributes('aria-pressed')).toBe('true')
-    expect(buttons[2]?.attributes('aria-label')).toBe('Remove rating')
-    expect(buttons[3]?.attributes('aria-label')).toBe('Rate 4 out of 5')
+    const selected = wrapper.get('[data-rating="3"]')
+    expect(selected.attributes('aria-pressed')).toBe('true')
+    expect(selected.attributes('aria-label')).toBe('Remove rating')
+    expect(wrapper.get('[data-rating="3.5"]').attributes('aria-label')).toBe('Rate 3.5 out of 5')
   })
 
   it('supports keyboard interaction', async () => {
     const wrapper = mount(BookTableRatingCell, {
       props: { value: 2 },
     })
-    const buttons = wrapper.findAll('button')
-    await buttons[1]!.trigger('keydown', { key: 'ArrowRight' })
-    await buttons[2]!.trigger('keydown', { key: 'Enter' })
-    expect(wrapper.emitted('save')?.[0]).toEqual([3])
+    await wrapper.get('[data-rating="2"]').trigger('keydown', { key: 'ArrowRight' })
+    const next = wrapper.get('[data-rating="2.5"]')
+    expect(next.attributes('tabindex')).toBe('0')
+    await next.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('save')?.[0]).toEqual([2.5])
   })
 })
 

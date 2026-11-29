@@ -16,6 +16,7 @@ import type {
   UserListSummary,
 } from '@bookorbit/types';
 import { RequestUser } from '../../common/types/request-user';
+import { isUniqueViolation } from '../../common/utils/db-error.utils';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import { AuthenticationPolicyService } from '../../common/services/authentication-policy.service';
@@ -312,8 +313,12 @@ export class UserRepository {
       .orderBy(schema.users.name);
   }
 
-  async findByUsername(username: string) {
+  async findByUsernameExact(username: string) {
     return this.db.query.users.findFirst({ where: eq(schema.users.username, username) });
+  }
+
+  async findByUsernameIgnoreCase(username: string) {
+    return this.db.query.users.findFirst({ where: sql`lower(${schema.users.username}) = lower(${username})` });
   }
 
   async findByIdWithPermissions(id: number): Promise<RequestUser | null> {
@@ -406,7 +411,16 @@ export class UserRepository {
       const [user] = await tx
         .insert(schema.users)
         .values(data)
-        .returning({ id: schema.users.id, username: schema.users.username, name: schema.users.name });
+        .returning({ id: schema.users.id, username: schema.users.username, name: schema.users.name })
+        .catch((error: unknown) => {
+          if (isUniqueViolation(error, ['users_username_unique', 'users_username_lower_uidx'])) {
+            throw new ConflictException('Username already taken');
+          }
+          if (isUniqueViolation(error, ['users_email_unique', 'users_email_lower_uidx'])) {
+            throw new ConflictException('Email already in use');
+          }
+          throw error;
+        });
       await this.insertPermissions(tx, user.id, permissionNames);
       await this.assignViewerLibraries(user.id, libraryIds, tx);
       if (kindleEmail) await this.addKindleRecipient(tx, user.id, kindleEmail);

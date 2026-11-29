@@ -1,3 +1,5 @@
+import { PathService } from '../path/path.service';
+import { libraryFilePolicy } from '../../common/services/library-file-policy';
 import {
   BadRequestException,
   ForbiddenException,
@@ -11,7 +13,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'path';
-import { access as fsAccess, readFile, rmdir, stat, unlink } from 'fs/promises';
+import { access as fsAccess, lstat, readFile, rmdir, stat, unlink } from 'fs/promises';
 import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DatabaseError } from 'pg';
@@ -224,6 +226,7 @@ type FinalizeCandidateAnalysis = {
   destPath?: string;
   /** Every file this row places, primary first. One entry for an ordinary single-file row. */
   placement?: PlacedUnitFile[];
+  skippedSidecars?: Set<PlacedUnitFile>;
   /**
    * The folder every file of the unit shares, which is what `books.folderPath` has to be. Not the
    * primary's own directory: a disc-foldered unit puts the primary inside `CD 1`, and taking the
@@ -306,6 +309,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
   private readonly holdReviewQueue: BookDockWorkQueue;
 
   constructor(
+    private readonly paths: PathService,
     @Inject(DB) private readonly db: Db,
     private readonly repo: BookDockRepository,
     private readonly libraryService: LibraryService,
@@ -494,24 +498,37 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
   ): Promise<BookDockFinalizeFileResult> {
     const row = preparedAnalysis.row;
     try {
-      const analysis = await this.classifyDestination(preparedAnalysis, existingDestinations);
-      if (analysis.status !== 'ready') return this.analysisToFileResult(analysis);
+      if (preparedAnalysis.status !== 'ready') return this.analysisToFileResult(preparedAnalysis);
 
-      const { destPath, folder, library, format, placement } = analysis;
+      const { destPath, folder, library, format, placement, bookFolderPath, joinBook, joinSummary, lookedUpCoverUrl } = preparedAnalysis;
       if (!destPath || !folder || !library || !format || !placement) {
         return { fileId: row.id, fileName: row.fileName, success: false, message: 'Finalization target could not be resolved' };
       }
 
+      using _write = libraryFilePolicy.beginWrite(library.id, library.readOnly);
       // Every file of the unit, or the single file that is the whole unit. Placed one at a time and
       // remembered as they land, so a failure part-way can undo exactly what was placed. A
       // keep-original dock links or copies instead of moving, and undoing that only ever removes
       // the library's copy: the original is never touched (D34).
+      using _sources = await this.paths.beginFileWrites([
+        ...placement.map((file) => file.sourcePath),
+        ...(row.unitDirectory ? [row.unitDirectory] : []),
+      ]);
+      using _destinations = await this.paths.beginFileWrites(
+        placement.map((file) => file.destPath),
+        [library.id],
+      );
       const keepOriginal = await this.keptFiles.keepsOriginals(row);
       const undo: Array<() => Promise<unknown>> = [];
       let copied = 0;
       const placeAndRecord = async () => {
+        // A concurrent filing into this book may have added one of the sidecars since preview.
+        const analysis = await this.classifyDestination(preparedAnalysis, existingDestinations);
+        if (analysis.status !== 'ready') return { failure: this.analysisToFileResult(analysis) };
+        const { skippedSidecars } = analysis;
+        const files = skippedSidecars ? placement.filter((file) => !skippedSidecars.has(file)) : placement;
         try {
-          for (const file of placement) {
+          for (const file of files) {
             if (keepOriginal) {
               if ((await this.storage.linkToPath(file.sourcePath, file.destPath)) === 'copied') copied++;
               undo.push(() => unlink(file.destPath));
@@ -525,8 +542,8 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
           // `primaryFileId` is the one created for the first file. Ordering here is the whole
           // mechanism by which a 31-track audiobook points at track one rather than at whichever
           // row happened to insert first.
-          const records = await this.createUnitBookRecord(library, folder, placement, persistedPath, format, preparedAnalysis.bookFolderPath);
-          return { persistedPath, records };
+          const records = await this.createUnitBookRecord(library, folder, files, persistedPath, format, bookFolderPath);
+          return { persistedPath, records, fileCount: files.length, skippedSidecars };
         } catch (err) {
           await this.undoPlacement(undo);
           throw err;
@@ -534,10 +551,12 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       };
       // A folder-per-book unit shares one folder, which may already be a book's: this file joining
       // it, or the naming pattern leading there. The files land in it under that book's lock.
-      const sharedFolder = library.organizationMode === 'book_per_file' ? undefined : preparedAnalysis.bookFolderPath;
-      const { persistedPath: persistedDestPath, records: written } = sharedFolder
-        ? await this.processor.withFolderBookLock(library.id, sharedFolder, placeAndRecord, analysis.joinBook?.bookId)
+      const sharedFolder = library.organizationMode === 'book_per_file' ? undefined : bookFolderPath;
+      const placed = sharedFolder
+        ? await this.processor.withFolderBookLock(library.id, sharedFolder, placeAndRecord, joinBook?.bookId)
         : await placeAndRecord();
+      if (placed.failure) return placed.failure;
+      const { persistedPath: persistedDestPath, records: written, fileCount, skippedSidecars } = placed;
 
       let bookId: number;
       try {
@@ -549,9 +568,9 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
           // whether this file was asked to join it or the naming pattern just led to its folder,
           // keeps what it has, and the new format brings only what belongs to that format (#1568).
           if (!written.createdBookIds.includes(created)) {
-            const requestedCoverUrl = created === analysis.joinBook?.bookId ? (analysis.joinBook.coverUrl ?? null) : null;
-            await this.applyJoinedMetadata(created, row, requestedCoverUrl, analysis.lookedUpCoverUrl ?? null);
-          } else await this.applyMetadata(created, row, created === bookId, analysis.lookedUpCoverUrl ?? null);
+            const requestedCoverUrl = created === joinBook?.bookId ? (joinBook.coverUrl ?? null) : null;
+            await this.applyJoinedMetadata(created, row, requestedCoverUrl, lookedUpCoverUrl ?? null);
+          } else await this.applyMetadata(created, row, created === bookId, lookedUpCoverUrl ?? null);
         }
       } catch (err) {
         // The books committed before the failure, and metadata runs against services that cannot
@@ -570,9 +589,11 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
         await this.keptFiles.remember(row, { bookId });
         if (copied > 0) {
           this.logger.warn(
-            `[book_dock.keep_original] [end] fileId=${row.id} bookId=${bookId} files=${placement.length} copied=${copied} - hardlink unavailable, copied instead; the file now uses disk space twice`,
+            `[book_dock.keep_original] [end] fileId=${row.id} bookId=${bookId} files=${fileCount} copied=${copied} - hardlink unavailable, copied instead; the file now uses disk space twice`,
           );
         }
+      } else if (skippedSidecars) {
+        for (const file of skippedSidecars) await safeUnlink(file.sourcePath);
       }
       await this.cleanupBookDockRecord(row);
       if (library.fileWriteEnabled) {
@@ -582,9 +603,9 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       }
       existingDestinations.set(this.destinationKey(library.id, destPath), bookId);
       existingDestinations.set(this.destinationKey(library.id, persistedDestPath), bookId);
-      if (analysis.joinSummary) {
+      if (joinSummary) {
         this.logger.log(
-          `[book_dock.join_book] [end] fileId=${row.id} bookId=${analysis.joinSummary.bookId} landedBookId=${bookId} files=${placement.length} - filed as another format of an existing book`,
+          `[book_dock.join_book] [end] fileId=${row.id} bookId=${joinSummary.bookId} landedBookId=${bookId} files=${fileCount} - filed as another format of an existing book`,
         );
       }
 
@@ -760,6 +781,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
 
       const library = await this.findLibraryOrFail(libraryId);
       await this.libraryService.verifyAccess(requester ?? { id: userId, isSuperuser }, libraryId);
+      libraryFilePolicy.assertWritable(library.id, library.readOnly);
       if (requestedJoin && requestedJoin.libraryId !== libraryId) {
         throw joinError('BOOK_DOCK_JOIN_OTHER_LIBRARY', 'The book this file was meant to join is in a different library');
       }
@@ -1082,23 +1104,28 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
   ): Promise<FinalizeCandidateAnalysis> {
     if (analysis.status !== 'ready' || !analysis.destPath || !analysis.library) return analysis;
 
-    // Every target path of a unit, not only the primary's: a folder that collides on track 7 is
-    // just as unplaceable as one that collides on track 1.
-    for (const file of analysis.placement ?? []) {
-      if (file.destPath === analysis.destPath) continue;
-      const taken = await fsAccess(file.destPath).then(
-        () => true,
-        () => false,
-      );
-      if (taken) {
-        return { ...analysis, status: 'destination_conflict', message: 'A file with this name already exists at the target location' };
-      }
-    }
-
+    const skippedSidecars = new Set<PlacedUnitFile>();
     try {
+      for (const file of analysis.placement?.slice(1) ?? []) {
+        const existing = await lstat(file.destPath).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        });
+        if (!existing) continue;
+        if (analysis.joinBook && existing.isFile() && (file.role === 'cover' || file.role === 'metadata')) {
+          skippedSidecars.add(file);
+          continue;
+        }
+        return {
+          ...analysis,
+          status: 'destination_conflict',
+          message: `A file named "${basename(file.destPath)}" already exists at the target location`,
+        };
+      }
+
       await fsAccess(analysis.destPath);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return analysis;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return skippedSidecars.size ? { ...analysis, skippedSidecars } : analysis;
       this.logFinalizeFailure(analysis.fileId, 'destination_check', error);
       return {
         ...analysis,
@@ -1876,7 +1903,13 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     if (keepOriginal) {
       await this.keptFiles.remember(row, { discarded: true });
     } else {
-      for (const file of await this.repo.findUnitFiles(row.id)) await safeUnlink(file.absolutePath);
+      const unitFiles = await this.repo.findUnitFiles(row.id);
+      using _paths = await this.paths.beginFileWrites([
+        row.absolutePath,
+        ...unitFiles.map((file) => file.absolutePath),
+        ...(row.unitDirectory ? [row.unitDirectory] : []),
+      ]);
+      for (const file of unitFiles) await safeUnlink(file.absolutePath);
       if (row.unitDirectory) {
         await removeEmptyDirectory(row.unitDirectory);
       }

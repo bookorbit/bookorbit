@@ -159,6 +159,29 @@ describe('Catalog visibility (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     }
   });
 
+  it('rejects personal ratings for hidden books and leaves a mixed bulk selection untouched', async () => {
+    const headers = authHeader(scopedReader.accessToken);
+    for (const { bookId } of [contentFiltered, hiddenLibrary]) {
+      const response = await ctx.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/books/${bookId}/personal-rating`,
+        headers,
+        payload: { rating: 5 },
+      });
+      expect(response.statusCode).toBe(404);
+    }
+    for (const { bookId } of [contentFiltered, hiddenLibrary]) {
+      const bulk = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/books/bulk-set-rating',
+        headers,
+        payload: { bookIds: [visible.bookId, bookId], rating: 5 },
+      });
+      expect(bulk.statusCode).toBe(404);
+    }
+    expect(await ctx.db.query.userBookRatings.findMany({ where: (ratings, { eq }) => eq(ratings.userId, scopedReader.userId) })).toEqual([]);
+  });
+
   it('returns current visible book counts when creating and updating a smart scope', async () => {
     const created = await ctx.app.inject({
       method: 'POST',

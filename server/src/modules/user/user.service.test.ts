@@ -23,7 +23,8 @@ function reqUser(overrides: Partial<{ id: number; isSuperuser: boolean; permissi
 
 describe('UserService', () => {
   const userRepo = {
-    findByUsername: vi.fn(),
+    findByUsernameExact: vi.fn(),
+    findByUsernameIgnoreCase: vi.fn(),
     findByEmail: vi.fn(),
     findByOidcSubject: vi.fn(),
     linkOidcIdentity: vi.fn(),
@@ -102,7 +103,7 @@ describe('UserService', () => {
   });
 
   it('createUser rejects duplicate usernames', async () => {
-    userRepo.findByUsername.mockResolvedValue({ id: 2 });
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue({ id: 2 });
 
     await expect(service.createUser({ username: 'taken', name: 'Name', email: 'taken@example.com' } as any)).rejects.toBeInstanceOf(
       ConflictException,
@@ -110,7 +111,8 @@ describe('UserService', () => {
   });
 
   it('delegates basic repository passthrough methods', async () => {
-    await service.findByUsername('alice');
+    await service.findByUsernameExact('Alice');
+    await service.findByUsernameIgnoreCase('alice');
     await service.findByEmail('alice@example.com');
     await service.findByOidcSubject('subject', 'issuer');
     await service.linkOidcIdentity(7, 'subject', 'issuer', 'https://img.example/a.jpg');
@@ -123,7 +125,8 @@ describe('UserService', () => {
     await service.findAssignable();
     await service.setPermissionsDirectly(7, [Permission.LibraryDownload]);
 
-    expect(userRepo.findByUsername).toHaveBeenCalledWith('alice');
+    expect(userRepo.findByUsernameExact).toHaveBeenCalledWith('Alice');
+    expect(userRepo.findByUsernameIgnoreCase).toHaveBeenCalledWith('alice');
     expect(userRepo.findByEmail).toHaveBeenCalledWith('alice@example.com');
     expect(userRepo.findByOidcSubject).toHaveBeenCalledWith('subject', 'issuer');
     expect(userRepo.linkOidcIdentity).toHaveBeenCalledWith(7, 'subject', 'issuer', 'https://img.example/a.jpg');
@@ -138,7 +141,7 @@ describe('UserService', () => {
   });
 
   it('createUser rejects duplicate emails', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
     userRepo.findByEmail.mockResolvedValue({ id: 3 });
 
     await expect(service.createUser({ username: 'newuser', name: 'Name', email: 'taken@example.com' } as any)).rejects.toBeInstanceOf(
@@ -147,7 +150,7 @@ describe('UserService', () => {
   });
 
   it('createUser creates user, deduplicates permission/library lists, and returns reset URL', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
 
     const result = await service.createUser({
       username: 'newuser',
@@ -180,7 +183,7 @@ describe('UserService', () => {
   });
 
   it('createUser applies default library access when libraries are omitted', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
     appSettingsService.getDefaultLibraryAccessLibraryIds.mockResolvedValue([2, 4]);
 
     await service.createUser({
@@ -203,7 +206,7 @@ describe('UserService', () => {
   });
 
   it('createUser rejects unknown library IDs', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
     userRepo.findExistingLibraryIds.mockResolvedValue([7]);
 
     await expect(
@@ -217,7 +220,7 @@ describe('UserService', () => {
   });
 
   it('createUser skips permission/library writes when lists are empty', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
 
     const result = await service.createUser({
       username: 'newuser',
@@ -841,7 +844,7 @@ describe('UserService', () => {
 describe('UserService.updateSeriesCollapsePreferences', () => {
   let service: UserService;
   const userRepo = {
-    findByUsername: vi.fn(),
+    findByUsernameIgnoreCase: vi.fn(),
     findByEmail: vi.fn(),
     findByOidcSubject: vi.fn(),
     linkOidcIdentity: vi.fn(),

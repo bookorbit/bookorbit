@@ -113,13 +113,16 @@ export function useReadingAttempts(bookIdRef: Ref<number>) {
   async function rate(attemptId: number, rating: number | null): Promise<boolean | null> {
     const index = attempts.value.findIndex((attempt) => attempt.id === attemptId)
     if (index === -1) return null
-    const previous = attempts.value[index]!.rating
-    attempts.value[index] = { ...attempts.value[index]!, rating }
+    const previous = attempts.value[index]!
+    attempts.value[index] = { ...previous, rating: rating === null ? null : Math.round(rating), ratingExact: rating }
     try {
-      return (await updateReadRating(attemptId, rating)).bookRatingChanged
+      const updated = await updateReadRating(attemptId, rating)
+      const current = attempts.value.findIndex((attempt) => attempt.id === attemptId)
+      if (current !== -1) attempts.value[current] = { ...attempts.value[current]!, rating: updated.rating, ratingExact: updated.ratingExact ?? null }
+      return updated.bookRatingChanged
     } catch {
       const current = attempts.value.findIndex((attempt) => attempt.id === attemptId)
-      if (current !== -1) attempts.value[current] = { ...attempts.value[current]!, rating: previous }
+      if (current !== -1) attempts.value[current] = { ...attempts.value[current]!, rating: previous.rating, ratingExact: previous.ratingExact }
       return null
     }
   }

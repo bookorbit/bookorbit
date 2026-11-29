@@ -4216,6 +4216,47 @@ describe('targeted book scan', () => {
     expect(repo.createBook).toHaveBeenCalledWith(expect.objectContaining({ folderPath: '/library/AJ Carter/Book', libraryId: 1 }));
     expect(repo.createBookFile).toHaveBeenCalledWith(expect.objectContaining({ relPath: 'AJ Carter/Book/book.epub' }));
   });
+
+  it('keeps loose books and their sidecars when the targeted directory is the library root', async () => {
+    const audio = makeFileStat({ absolutePath: '/library/Book.m4b', format: 'm4b', role: 'content' });
+    const cue = makeFileStat({ absolutePath: '/library/Book.cue', ino: 1002n, format: 'cue', role: 'supplement' });
+    mockFindCandidates.mockResolvedValue({
+      candidates: [makeCandidate(audio.absolutePath, [audio, cue])],
+      skippedDirs: new Set(),
+      unchangedDirs: new Set(),
+      dirMtimes: new Map(),
+    });
+    const repo = makeRepo();
+    const { service } = makeService(repo);
+
+    await (service as any).scanBookDirectory('/library', 1);
+
+    expect(mockBuildSingleCandidate).not.toHaveBeenCalled();
+    expect(repo.createBook).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ folderPath: audio.absolutePath }));
+    expect(repo.createBookFile).toHaveBeenCalledWith(expect.objectContaining({ relPath: 'Book.cue', role: 'supplement' }));
+  });
+
+  it('keeps direct files under the folder book when a retry finds files missed by the first folder read', async () => {
+    const path = '/library/Book';
+    const audio = makeFileStat({ absolutePath: `${path}/Book.m4b`, format: 'm4b', role: 'content' });
+    const cue = makeFileStat({ absolutePath: `${path}/Book.cue`, ino: 1002n, format: 'cue', role: 'supplement' });
+    mockFindCandidates.mockResolvedValue({
+      candidates: [makeCandidate(audio.absolutePath, [audio, cue])],
+      skippedDirs: new Set(),
+      unchangedDirs: new Set(),
+      dirMtimes: new Map(),
+    });
+    mockBuildSingleCandidate.mockResolvedValueOnce(null).mockResolvedValueOnce(makeCandidate(path, [audio, cue]));
+    const repo = makeRepo();
+    const { service } = makeService(repo);
+
+    await (service as any).scanBookDirectory(path, 1);
+    expect(repo.createBook).not.toHaveBeenCalled();
+
+    await (service as any).scanBookDirectory(path, 1);
+    expect(repo.createBook).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ folderPath: path }));
+    expect(repo.createBookFile).toHaveBeenCalledWith(expect.objectContaining({ relPath: 'Book/Book.cue', role: 'supplement' }));
+  });
 });
 
 // ── book_per_file mode — runScan ──────────────────────────────────────────────

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { formatDate as formatLocaleDate } from '@/i18n/formatters'
+import { formatDate as formatLocaleDate, formatNumber } from '@/i18n/formatters'
 import { formatBytes as formatFileSize } from '@/lib/formatting'
 import { useRouter } from 'vue-router'
 import {
@@ -19,7 +19,6 @@ import {
   Pencil,
   RotateCcw,
   Send,
-  Star,
   StickyNote,
   FolderInput,
   Trash2,
@@ -28,6 +27,7 @@ import {
   X,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import { savePersonalRating } from '@/features/book/lib/personal-rating'
 import BookFormatChip from '@/features/book/components/BookFormatChip.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '@/features/book/lib/book-formats'
 import { providerIconPathSafe } from '@/features/book/lib/provider-icons'
@@ -91,7 +91,7 @@ import { useMetadataScoreWeights } from '@/features/metadata-score/composables/u
 import { useSafeHtml } from '@/features/book/composables/useSafeHtml'
 import { useKoreaderBookProgress } from '@/features/koreader/composables/useKoreaderBookProgress'
 import KoreaderResetHoldNotice from '@/features/koreader/components/KoreaderResetHoldNotice.vue'
-import { RATING_STARS, getRatingStarClass } from '@/features/book/lib/rating-stars'
+import PersonalRatingStars from '@/features/book/components/PersonalRatingStars.vue'
 import { formatCommunityRatingValue } from '@/features/book/lib/community-rating'
 import BookCoverSurface from '@/features/book/components/BookCoverSurface.vue'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
@@ -603,8 +603,6 @@ function formatDuration(seconds: number | null | undefined): string {
 }
 
 const localRating = ref<number | null>(null)
-const hoverRating = ref<number | null>(null)
-const displayRating = computed(() => hoverRating.value ?? localRating.value)
 const { labels: providerLabels } = useMetadataProviderLabels()
 const communityRatingByProvider = computed(() => {
   const map: Record<string, { score: string; tooltip: string }> = {}
@@ -619,33 +617,30 @@ const communityRatingByProvider = computed(() => {
 })
 
 watch(
-  () => props.book.rating,
+  () => props.book.ratingExact ?? props.book.rating,
   (val) => {
     localRating.value = val ?? null
   },
   { immediate: true },
 )
 
-async function setRating(star: number) {
-  if (!canEditMetadata.value) return
-  const newRating = localRating.value === star ? null : star
-  localRating.value = newRating
+const isSavingRating = ref(false)
+
+async function setRating(rating: number | null) {
+  if (isRatingLocked.value || isSavingRating.value) return
+  const bookId = props.book.id
+  isSavingRating.value = true
   try {
-    const res = await api(`/api/v1/books/${props.book.id}/metadata`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rating: newRating }),
-    })
-    if (!res.ok) throw new Error()
-    const updated = (await res.json()) as BookDetail
-    localRating.value = updated.rating ?? null
+    const updated = await savePersonalRating(bookId, rating)
+    if (props.book.id !== bookId) return
+    localRating.value = updated.ratingExact ?? updated.rating
     emit('saved', updated)
   } catch {
-    localRating.value = props.book.rating ?? null
+    toast.error(t('book.bulkActions.ratingFailed'))
+  } finally {
+    isSavingRating.value = false
   }
 }
-
-const ratingStars = RATING_STARS
 
 const {
   draft: personalNoteDraft,
@@ -1736,6 +1731,8 @@ watch(
                 <button
                   v-if="canEditMetadata"
                   class="flex w-full items-center gap-2 px-2 py-1.5 text-start rounded-xs text-sm hover:bg-muted transition-colors"
+                  :disabled="book?.libraryReadOnly"
+                  :title="book?.libraryReadOnly ? t('library.readOnly.reason') : undefined"
                   @click="handleMoveFromMenu"
                 >
                   <FolderInput class="size-3.5 shrink-0" />
@@ -1745,6 +1742,8 @@ watch(
                   v-if="canMergeBook"
                   class="flex w-full items-center gap-2 px-2 py-1.5 text-start rounded-xs text-sm text-foreground hover:bg-muted transition-colors"
                   data-testid="detail-merge-book"
+                  :disabled="book?.libraryReadOnly"
+                  :title="book?.libraryReadOnly ? t('library.readOnly.reason') : undefined"
                   @click="handleMergeFromMenu"
                 >
                   <Combine class="size-3.5 shrink-0" aria-hidden="true" />
@@ -1849,30 +1848,10 @@ watch(
           </template>
         </div>
 
-        <div class="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1.5" @mouseleave="hoverRating = null">
+        <div class="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1.5">
           <div class="flex items-center gap-1">
-            <template v-if="canEditMetadata">
-              <Tooltip v-for="star in ratingStars" :key="star">
-                <TooltipTrigger as-child>
-                  <button
-                    type="button"
-                    class="p-0.5 transition-colors"
-                    :class="isRatingLocked ? 'pointer-events-none' : 'disabled:opacity-50'"
-                    :disabled="isRatingLocked"
-                    @mouseenter="hoverRating = star"
-                    @click="setRating(star)"
-                  >
-                    <Star class="size-3.5" :class="getRatingStarClass(star, displayRating)" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{{
-                  isRatingLocked ? t('book.detail.details.ratingLocked') : t('book.detail.details.rateStar', { star })
-                }}</TooltipContent>
-              </Tooltip>
-            </template>
-            <template v-else>
-              <Star v-for="star in ratingStars" :key="star" class="size-3.5" :class="getRatingStarClass(star, localRating)" />
-            </template>
+            <PersonalRatingStars :rating="localRating" :interactive="!isRatingLocked" :disabled="isSavingRating" :size="18" @rate="setRating" />
+            <span v-if="localRating !== null" class="text-xs tabular-nums text-muted-foreground">{{ formatNumber(localRating) }}</span>
           </div>
 
           <template v-if="isRatingLocked">

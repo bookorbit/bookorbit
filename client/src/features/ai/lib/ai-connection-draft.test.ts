@@ -49,6 +49,19 @@ describe('connection drafts', () => {
     expect(draftFromPreset('other').name).toBe('')
   })
 
+  it.each([
+    ['https://opencode.ai/inference/go/v1/models', 'openai-chat'],
+    ['https://opencode.ai/inference/go/openai/v1/responses', 'openai-responses'],
+  ])('keeps Go preset defaults when pasting %s', (url, apiType) => {
+    expect(draftFromUrl(url)).toMatchObject({
+      presetId: 'opencodego',
+      name: 'OpenCode Go',
+      apiType,
+      baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      headers: [],
+    })
+  })
+
   it('picks the preset and API type from a pasted URL', () => {
     expect(draftFromUrl('https://api.anthropic.com/v1/messages')).toMatchObject({
       presetId: 'anthropic',

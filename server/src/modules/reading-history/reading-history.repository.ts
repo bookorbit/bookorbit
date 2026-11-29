@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type SQL, and, sql } from 'drizzle-orm';
+import { type SQL, and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type {
   ContentFilterRules,
@@ -16,6 +16,7 @@ import type {
 import { READING_HISTORY_UNDATED_MONTH } from '@bookorbit/types';
 
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
+import { ratingColumns } from '../../common/utils/rating.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
@@ -120,6 +121,13 @@ export class ReadingHistoryRepository {
     ) end)`;
   }
 
+  private exactRating(userId: number): SQL {
+    return sql`coalesce(${readingAttempts.ratingExact}, case when numbered.latest_completed and ${readingAttempts.rating} is null then (
+      select ${userBookRatings.ratingExact} from ${userBookRatings}
+      where ${userBookRatings.userId} = ${userId} and ${userBookRatings.bookId} = ${readingAttempts.bookId}
+    ) end)`;
+  }
+
   private scopeClause(scope: ReadingHistoryScope): SQL {
     const contentFilters = scope.contentFilters ? buildContentFilterClauses(scope.contentFilters, this.db) : [];
     return finishedReadScope(scope.libraryIds, contentFilters);
@@ -215,6 +223,7 @@ export class ReadingHistoryRepository {
         st.sources,
         st.max_progress,
         ${this.rating(scope.userId)} as rating,
+        ${this.exactRating(scope.userId)} as rating_exact,
         case when ${readingAttempts.bookId} is null or ${readingAttempts.endedOn} is null then 0 else (
           select count(*) from ${annotations}
           where ${annotations.userId} = ${scope.userId} and ${annotations.bookId} = ${readingAttempts.bookId}
@@ -263,6 +272,7 @@ export class ReadingHistoryRepository {
       seconds: num(row.seconds),
       sources: parsePgArray(row.sources) as ReadingSessionSource[],
       rating: numOrNull(row.rating),
+      ratingExact: numOrNull(row.rating_exact),
       highlightCount: num(row.highlight_count),
       journalCount: num(row.journal_count),
       removedAt: row.book_id == null ? iso(row.removed_at) : null,
@@ -320,7 +330,7 @@ export class ReadingHistoryRepository {
         count(distinct numbered.work_key) filter (where ${readingAttempts.outcome} = 'completed')::int as books,
         count(*) filter (where numbered.read_number > 1)::int as rereads,
         coalesce(sum(${this.pages}) filter (where ${readingAttempts.outcome} = 'completed'), 0)::int as pages,
-        avg(${this.rating(scope.userId)}) filter (where ${readingAttempts.outcome} = 'completed')::float as average_rating,
+        avg(coalesce(${this.exactRating(scope.userId)}, ${this.rating(scope.userId)})) filter (where ${readingAttempts.outcome} = 'completed')::float as average_rating,
         count(${this.rating(scope.userId)}) filter (where ${readingAttempts.outcome} = 'completed')::int as rated,
         count(*) filter (where ${readingAttempts.outcome} = 'skimmed')::int as skimmed,
         count(*) filter (where ${readingAttempts.outcome} = 'abandoned')::int as abandoned
@@ -544,9 +554,29 @@ export class ReadingHistoryRepository {
   }
 
   async setReadRating(userId: number, attemptId: number, rating: number | null): Promise<void> {
-    await this.db.execute(
-      sql`update ${readingAttempts} set rating = ${rating} where ${readingAttempts.id} = ${attemptId} and ${readingAttempts.userId} = ${userId}`,
-    );
+    await this.db
+      .update(readingAttempts)
+      .set({ ...ratingColumns(rating), updatedAt: readingAttempts.updatedAt })
+      .where(and(eq(readingAttempts.id, attemptId), eq(readingAttempts.userId, userId)));
+  }
+
+  async softDeleteRemovedBookRead(userId: number, attemptId: number, libraryIds: number[] | null): Promise<boolean> {
+    const now = new Date();
+    const rows = await this.db
+      .update(readingAttempts)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(readingAttempts.id, attemptId),
+          eq(readingAttempts.userId, userId),
+          isNull(readingAttempts.bookId),
+          isNotNull(readingAttempts.outcome),
+          isNull(readingAttempts.deletedAt),
+          libraryIds === null ? undefined : inArray(readingAttempts.bookLibraryIdSnapshot, libraryIds),
+        ),
+      )
+      .returning({ id: readingAttempts.id });
+    return rows.length > 0;
   }
 
   /** The first few highlights and journal entries made during a read, and how many in all. */

@@ -1,4 +1,5 @@
 import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AuthSessionService } from '../src/modules/auth/auth-session.service';
 import { OidcSessionRepository } from '../src/modules/auth/oidc/oidc-session.repository';
 import type { NativeAuthResponse, NativeCredentials } from '@bookorbit/types';
@@ -15,6 +16,8 @@ import { DB } from '../src/db';
 import * as schema from '../src/db/schema';
 import { MetadataService } from '../src/modules/metadata/metadata.service';
 import { OidcDiscoveryService } from '../src/modules/auth/oidc/oidc-discovery.service';
+import { OidcTokenClientService } from '../src/modules/auth/oidc/oidc-token-client.service';
+import { OidcTokenValidatorService } from '../src/modules/auth/oidc/oidc-token-validator.service';
 import { AppSettingsService } from '../src/modules/app-settings/app-settings.service';
 import { SystemMailService } from '../src/modules/email/system-mail.service';
 import { makeMetadataNoopMock, type Db } from './e2e/app-harness';
@@ -164,6 +167,7 @@ async function createUser(
   db: Db,
   options?: {
     password?: string;
+    username?: string;
     provisioningMethod?: 'local' | 'oidc';
     active?: boolean;
     isDefaultPassword?: boolean;
@@ -171,7 +175,7 @@ async function createUser(
 ): Promise<LocalUserCredentials> {
   const suffix = randomUUID().replace(/-/g, '');
   const password = options?.password ?? 'AuthUser123';
-  const username = `auth-recovery-${suffix}`;
+  const username = options?.username ?? `auth-recovery-${suffix}`;
   const email = `${username}@example.com`;
   const passwordHash = await hash(password, 12);
 
@@ -692,8 +696,9 @@ describe('Auth recovery and OIDC logout hardening (e2e)', () => {
     });
 
     it('validates native DTOs and rejects conflicting credential transports', async () => {
-      const user = await createUser(context.db);
-      const native = await nativeLogin(user);
+      const user = await createUser(context.db, { username: `Auth_Recovery-${randomUUID()}` });
+      const native = await nativeLogin({ ...user, username: user.username.toLowerCase() });
+      expect(native.user).toMatchObject({ id: user.userId, username: user.username });
       const web = await login(context.app, user.username, user.password);
       const response = await context.app.inject({
         method: 'POST',
@@ -740,6 +745,56 @@ describe('Auth recovery and OIDC logout hardening (e2e)', () => {
       expect(await repository.revokeProviderSessions('https://second.example', { subject: 'subject' })).toBe(1);
       expect((await me(second.accessToken)).statusCode).toBe(401);
     });
+  });
+
+  it('requires an exact username for OIDC local auto-linking', async () => {
+    const user = await createUser(context.db, { username: `Oidc_Local-${randomUUID()}` });
+    const [provider] = await context.db
+      .insert(schema.oidcProviders)
+      .values({
+        slug: 'local-linking-test',
+        displayName: 'Local Linking Test',
+        issuerUri: defaultDiscoveryDoc().issuer,
+        clientId: 'test-client',
+        enabled: true,
+        autoProvision: { enabled: false, allowLocalLinking: true, defaultPermissionNames: [] },
+      })
+      .returning({ id: schema.oidcProviders.id, slug: schema.oidcProviders.slug });
+    const tokenClient = context.app.get(OidcTokenClientService);
+    const exchangeCode = vi.spyOn(tokenClient, 'exchangeCode').mockResolvedValue({ accessToken: 'test-access-token', idToken: 'test-id-token' });
+    const fetchUserInfo = vi.spyOn(tokenClient, 'fetchUserInfo').mockResolvedValue({});
+    const validateIdToken = vi.spyOn(context.app.get(OidcTokenValidatorService), 'validateIdToken');
+    const redirectUri = context.app.get(ConfigService).getOrThrow<string>('app.nativeRedirectUri');
+    const subject = randomUUID();
+
+    const callback = async (username: string) => {
+      validateIdToken.mockResolvedValueOnce({ sub: subject, preferred_username: username });
+      const stateResponse = await context.app.inject({ method: 'POST', url: `/api/v1/auth/oidc/${provider.slug}/state` });
+      expect(stateResponse.statusCode).toBe(200);
+      return context.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/oidc/callback',
+        payload: { state: stateResponse.json().state, code: 'test-code', codeVerifier: 'test-verifier', nonce: 'test-nonce', redirectUri },
+      });
+    };
+    const findIdentity = () => context.db.query.oidcIdentities.findFirst({ where: eq(schema.oidcIdentities.providerId, provider.id) });
+
+    try {
+      const differentCase = await callback(user.username.toLowerCase());
+      expect(differentCase.statusCode).toBe(401);
+      expect(differentCase.json()).toMatchObject({ errorCode: 'oidc_user_not_provisioned' });
+      expect(await findIdentity()).toBeUndefined();
+
+      const exactCase = await callback(user.username);
+      expect(exactCase.statusCode).toBe(200);
+      expect(exactCase.json()).toMatchObject({ mode: 'login', user: { id: user.userId, username: user.username } });
+      expect(await findIdentity()).toMatchObject({ userId: user.userId, oidcSubject: subject });
+    } finally {
+      exchangeCode.mockRestore();
+      fetchUserInfo.mockRestore();
+      validateIdToken.mockRestore();
+      await context.db.delete(schema.oidcProviders).where(eq(schema.oidcProviders.id, provider.id));
+    }
   });
 
   describe('OIDC logout', () => {

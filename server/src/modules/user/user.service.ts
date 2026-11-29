@@ -42,8 +42,12 @@ export class UserService {
     private readonly authenticationPolicy: AuthenticationPolicyService,
   ) {}
 
-  findByUsername(username: string) {
-    return this.userRepo.findByUsername(username);
+  findByUsernameExact(username: string) {
+    return this.userRepo.findByUsernameExact(username);
+  }
+
+  findByUsernameIgnoreCase(username: string) {
+    return this.userRepo.findByUsernameIgnoreCase(username);
   }
 
   findByEmail(email: string) {
@@ -145,7 +149,7 @@ export class UserService {
   }
 
   private async createManagedAccount(dto: CreateUserDto | CreateSharedUserDto, shared: boolean) {
-    if (await this.userRepo.findByUsername(dto.username)) throw new ConflictException('Username already taken');
+    if (await this.userRepo.findByUsernameIgnoreCase(dto.username)) throw new ConflictException('Username already taken');
     if (dto.email && (await this.userRepo.findByEmail(dto.email))) throw new ConflictException('Email already in use');
     const libraryIds = await this.resolveNewUserLibraryIds(dto.libraryIds);
     await this.assertKnownLibraryIds(libraryIds);

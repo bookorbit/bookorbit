@@ -25,6 +25,7 @@ function makeRow(overrides: Partial<HubAnnotationRow> = {}): HubAnnotationRow {
     cfiStatus: 'exact',
     cfiExtras: null,
     bookTitle: 'Test Book',
+    author: null,
     jumpFileId: 10,
     pageno: null,
     xpointer: null,
@@ -39,7 +40,7 @@ describe('AnnotationExportService', () => {
     const rows = [
       makeRow(),
       makeRow({ id: 2, text: 'Second highlight', note: 'my note', chapterTitle: 'Chapter 2' }),
-      makeRow({ id: 3, bookTitle: 'Another Book', chapterTitle: null, text: 'Other book text', origin: 'koreader' }),
+      makeRow({ id: 3, bookId: 21, bookTitle: 'Another Book', chapterTitle: null, text: 'Other book text', origin: 'koreader' }),
     ];
 
     const result = service.export(rows, 'md', 'library');
@@ -52,6 +53,17 @@ describe('AnnotationExportService', () => {
     expect(result.content).toContain('Note: my note');
     expect(result.content).toContain('## Another Book');
     expect(result.content).toContain('koreader');
+  });
+
+  it('renders one escaped author byline per book, including books with the same title', () => {
+    const author = 'Ada *Parker*,\nJo Reed';
+    const rows = [makeRow({ author }), makeRow({ id: 2, author }), makeRow({ id: 3, bookId: 21, author: 'Sam Lane' })];
+
+    const { content } = service.export(rows, 'md', 'library');
+
+    expect(content.split('\n').filter((line) => line.startsWith('*by '))).toEqual(['*by Ada \\*Parker\\*, Jo Reed*', '*by Sam Lane*']);
+    expect(content).toContain('## Test Book\n\n*by Ada \\*Parker\\*, Jo Reed*\n\n### Chapter 1');
+    expect(content).toContain('## Test Book\n\n*by Sam Lane*\n\n### Chapter 1');
   });
 
   it('quotes each paragraph of a multi-paragraph highlight without the source indentation', () => {
@@ -74,27 +86,32 @@ describe('AnnotationExportService', () => {
   });
 
   it('escapes CSV fields containing quotes, commas and newlines', () => {
-    const rows = [makeRow({ text: 'He said "hi", twice\nand left', note: 'plain' })];
+    const rows = [makeRow({ text: 'He said "hi", twice\nand left', note: 'plain', author: 'Ada "A.J." Parker, Jo Reed' }), makeRow({ id: 2 })];
 
     const result = service.export(rows, 'csv', 'book-20');
 
     expect(result.contentType).toContain('csv');
     expect(result.content).toContain('"He said ""hi"", twice\nand left"');
-    expect(result.content.split('\r\n')[0]).toBe('book,chapter,text,note,color,style,origin,page,cfi,xpointer,highlightedAt,createdAt');
+    const [header, authoredRow, anonymousRow] = result.content.split('\r\n');
+    expect(header).toBe('book,chapter,text,note,color,style,origin,page,cfi,xpointer,highlightedAt,createdAt,author');
+    expect(authoredRow).toMatch(/,"Ada ""A\.J\."" Parker, Jo Reed"$/);
+    expect(anonymousRow).toMatch(/,$/);
   });
 
   it('renders JSON with stable fields', () => {
-    const result = service.export([makeRow()], 'json', 'library');
+    const result = service.export([makeRow({ author: 'Ada Parker, Jo Reed' }), makeRow({ id: 2 })], 'json', 'library');
 
     const parsed = JSON.parse(result.content) as Array<Record<string, unknown>>;
-    expect(parsed).toHaveLength(1);
+    expect(parsed).toHaveLength(2);
     expect(parsed[0]).toMatchObject({
       id: 1,
       bookTitle: 'Test Book',
+      author: 'Ada Parker, Jo Reed',
       text: 'The quick brown fox',
       origin: 'web',
       cfi: 'epubcfi(/6/2!/4/2,/1:0,/1:5)',
     });
+    expect(parsed[1]).toHaveProperty('author', null);
   });
 
   it('exports source time and KOReader position while preserving ingestion time', () => {
