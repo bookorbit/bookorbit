@@ -263,7 +263,11 @@ export class AppSettingsService {
   }
 
   private clearRuntimeSettingCache(key: string): void {
-    if (key === APP_SETTING_KEYS.CROSS_PLATFORM_PATH_SANITIZATION_ENABLED || API_KEY_MANAGED_SETTING_KEYS.includes(key)) {
+    if (
+      key === APP_SETTING_KEYS.CROSS_PLATFORM_PATH_SANITIZATION_ENABLED ||
+      key === APP_SETTING_KEYS.METADATA_SCORE_WEIGHTS ||
+      API_KEY_MANAGED_SETTING_KEYS.includes(key)
+    ) {
       this.runtimeSettingCache.clearForScope('app-settings');
     }
   }
@@ -446,14 +450,19 @@ export class AppSettingsService {
     };
   }
 
+  /** Read for every book whose metadata is saved, so a scan would otherwise read it once a book. */
   async getMetadataScoreWeights(): Promise<MetadataScoreWeights> {
-    const row = await this.repo.findByKey(APP_SETTING_KEYS.METADATA_SCORE_WEIGHTS);
-    const stored = parseSafe<Partial<MetadataScoreWeights>>(APP_SETTING_KEYS.METADATA_SCORE_WEIGHTS, row?.value, {}, this.logger);
-    return { ...DEFAULT_METADATA_SCORE_WEIGHTS, ...stored };
+    const weights = await this.runtimeSettingCache.get('app-settings', APP_SETTING_KEYS.METADATA_SCORE_WEIGHTS, async () => {
+      const row = await this.repo.findByKey(APP_SETTING_KEYS.METADATA_SCORE_WEIGHTS);
+      const stored = parseSafe<Partial<MetadataScoreWeights>>(APP_SETTING_KEYS.METADATA_SCORE_WEIGHTS, row?.value, {}, this.logger);
+      return { ...DEFAULT_METADATA_SCORE_WEIGHTS, ...stored };
+    });
+    return { ...weights };
   }
 
   async setMetadataScoreWeights(weights: MetadataScoreWeights): Promise<MetadataScoreWeights> {
     await this.repo.upsert(APP_SETTING_KEYS.METADATA_SCORE_WEIGHTS, JSON.stringify(weights));
+    this.clearRuntimeSettingCache(APP_SETTING_KEYS.METADATA_SCORE_WEIGHTS);
     return weights;
   }
 

@@ -42,7 +42,9 @@ import { basename, dirname, join, relative, sep } from 'path';
 import { realpath, readdir, stat } from 'fs/promises';
 
 import { classifyFile, DEFAULT_FORMAT_PRIORITY, FileRole, isAudioFormat } from './lib/classify';
+import { createFileHasher, type FileHasher } from './lib/file-hasher';
 import { computeFileHash } from './lib/hash';
+import { IndexedMap } from './lib/indexed-map';
 import { waitForStability } from '../../common/utils/fs-stability.utils';
 import {
   BookCandidate,
@@ -91,11 +93,24 @@ interface FileByInoEntry {
   mtime: Date | null;
 }
 
+/** Known files by path, also found by file id and by fingerprint. */
+type FileByPathMap = IndexedMap<string, FileByPathEntry, 'id' | 'hash'>;
+/** Known files by inode, also found by file id. */
+type FileByInoMap = IndexedMap<bigint, FileByInoEntry, 'id'>;
+
+function createFileByPathMap(entries?: Iterable<readonly [string, FileByPathEntry]>): FileByPathMap {
+  return new IndexedMap<string, FileByPathEntry, 'id' | 'hash'>({ id: (entry) => entry.id, hash: (entry) => entry.fileHash }, entries);
+}
+
+function createFileByInoMap(entries?: Iterable<readonly [bigint, FileByInoEntry]>): FileByInoMap {
+  return new IndexedMap<bigint, FileByInoEntry, 'id'>({ id: (entry) => entry.id }, entries);
+}
+
 interface ScanLookupMaps {
   bookByFolderPath: Map<string, BookEntry>;
   booksByParentDir: Map<string, BookEntry[]>;
-  fileByPath: Map<string, FileByPathEntry>;
-  fileByIno: Map<bigint, FileByInoEntry>;
+  fileByPath: FileByPathMap;
+  fileByIno: FileByInoMap;
   fileIdsByBookId: Map<number, Set<number>>;
 }
 
@@ -149,8 +164,10 @@ const METADATA_FORMATS = new Set([
 const SCANNER_METADATA_SOURCES = ['embedded', 'opfFile'] as const;
 const COVER_RECONCILE_BATCH_SIZE = 500;
 const COVER_REFRESH_BATCH_SIZE = 5;
+// Books that become visible reach the library page in batches: a full one goes at once, a partial
+// one this long after its first book, which keeps a slow scan's books arriving one by one.
 const BOOK_EMIT_BUFFER_SIZE = 20;
-const BOOK_EMIT_FLUSH_INTERVAL_MS = 1000;
+const BOOK_EMIT_FLUSH_INTERVAL_MS = 250;
 const BOOK_STATUS_NOTIFY_DEBOUNCE_MS = 1000;
 const BOOK_MISSING_NOTIFY_DEBOUNCE_MS = 5000;
 const WATCHER_NOTIFY_DEBOUNCE_MS = 30_000;
@@ -462,7 +479,7 @@ export class ScannerService implements OnApplicationBootstrap {
       });
     }
 
-    const fileByPath = new Map<string, FileByPathEntry>(
+    const fileByPath = createFileByPathMap(
       knownFiles.map((f) => [
         f.absolutePath,
         {
@@ -482,7 +499,7 @@ export class ScannerService implements OnApplicationBootstrap {
       ]),
     );
 
-    const fileByIno = new Map<bigint, FileByInoEntry>(
+    const fileByIno = createFileByInoMap(
       knownFiles
         .filter((f) => f.ino !== 0n)
         .map((f) => [f.ino, { id: f.id, bookId: f.bookId, absolutePath: f.absolutePath, sizeBytes: f.sizeBytes, mtime: f.mtime }]),
@@ -539,6 +556,8 @@ export class ScannerService implements OnApplicationBootstrap {
     const ids = this.bookEmitBuffer.get(libraryId);
     this.bookEmitBuffer.delete(libraryId);
     if (!ids || ids.length === 0) return;
+    // Every open web tab joins every library's room, so an empty room means nobody is looking.
+    if (!this.scanGateway.hasLibraryListeners(libraryId)) return;
 
     this.buildAndEmitBookCards(libraryId, ids).catch((err) => {
       this.logger.warn(
@@ -1486,7 +1505,6 @@ export class ScannerService implements OnApplicationBootstrap {
   private emitTargetedScanResult(libraryId: number, result: { becameVisible: boolean; added: number; bookId: number }): void {
     if (result.becameVisible) {
       this.bufferBookForEmit(libraryId, result.bookId);
-      this.flushBookEmitBuffer(libraryId);
     }
     if (result.added > 0) {
       this.bufferWatcherNotification(libraryId, { added: result.added });
@@ -1994,7 +2012,6 @@ export class ScannerService implements OnApplicationBootstrap {
           counts.updatedCount += result.updated;
           if (result.becameVisible) {
             this.bufferBookForEmit(libraryId, result.bookId);
-            this.flushBookEmitBuffer(libraryId);
           }
 
           const entry = this.scanJobStore.increment(libraryId, { processed: 1 });
@@ -2276,6 +2293,7 @@ export class ScannerService implements OnApplicationBootstrap {
     const counts = { added: 0, updated: 0 };
     const fileCounts: ScanCounts = { addedCount: 0, updatedCount: 0, missingCount: 0 };
     const retainedFileIds = new Set<number>();
+    const hashFile = createFileHasher();
 
     const book = await this.upsertBook(
       candidate,
@@ -2288,6 +2306,7 @@ export class ScannerService implements OnApplicationBootstrap {
       fileCounts,
       candidateFolderPaths,
       addedAtSource,
+      hashFile,
     );
     // If the book was transferred from another library, its files exist globally
     // but not in our local maps - we need global lookups even on a "first scan"
@@ -2331,6 +2350,7 @@ export class ScannerService implements OnApplicationBootstrap {
           fileByIno,
           fileCount,
           skipGlobalLookups,
+          hashFile,
         );
       } catch (err) {
         this.logger.warn(
@@ -2717,11 +2737,12 @@ export class ScannerService implements OnApplicationBootstrap {
     libraryFolderId: number,
     bookByFolderPath: Map<string, BookEntry>,
     booksByParentDir: Map<string, BookEntry[]>,
-    fileByPath: Map<string, FileByPathEntry>,
-    fileByIno: Map<bigint, FileByInoEntry>,
+    fileByPath: FileByPathMap,
+    fileByIno: FileByInoMap,
     counts: ScanCounts,
     candidateFolderPaths: Set<string>,
     addedAtSource: AddedAtSource,
+    hashFile: FileHasher,
   ): Promise<UpsertBookResult> {
     const existing = bookByFolderPath.get(candidate.folderPath);
     const candidateOwnedBookIds = new Set<number>();
@@ -2772,10 +2793,11 @@ export class ScannerService implements OnApplicationBootstrap {
         fileByIno,
         counts,
         candidateFolderPaths,
+        hashFile,
       );
       if (movedInLibrary) return { ...movedInLibrary, created: false };
 
-      const transferred = await this.tryTransferMissingBook(candidate, libraryId, libraryFolderId, bookByFolderPath, counts);
+      const transferred = await this.tryTransferMissingBook(candidate, libraryId, libraryFolderId, bookByFolderPath, counts, hashFile);
       if (transferred) return { ...transferred, created: false };
 
       // date added per the library's addedAtSource: 'imported' leaves addedAt unset
@@ -2852,10 +2874,11 @@ export class ScannerService implements OnApplicationBootstrap {
     candidate: BookCandidate,
     libraryId: number,
     bookByFolderPath: Map<string, BookEntry>,
-    fileByPath: Map<string, FileByPathEntry>,
-    fileByIno: Map<bigint, FileByInoEntry>,
+    fileByPath: FileByPathMap,
+    fileByIno: FileByInoMap,
     counts: ScanCounts,
     candidateFolderPaths: Set<string>,
+    hashFile: FileHasher,
   ): Promise<BookEntry | null> {
     const contentFiles = candidate.files.filter((file) => {
       const role = file.role ?? classifyFile(file.absolutePath).role;
@@ -2880,7 +2903,7 @@ export class ScannerService implements OnApplicationBootstrap {
       for (const file of contentFiles) {
         let fileHash: string;
         try {
-          fileHash = await computeFileHash(file.absolutePath);
+          fileHash = await hashFile(file.absolutePath);
         } catch (err) {
           const code = (err as NodeJS.ErrnoException).code;
           if (code === 'ENOENT' || code === 'EACCES') continue;
@@ -2940,17 +2963,8 @@ export class ScannerService implements OnApplicationBootstrap {
     return null;
   }
 
-  private findLocalFileByHash(
-    fileHash: string,
-    absolutePath: string,
-    sizeBytes: number,
-    fileByPath: Map<string, FileByPathEntry>,
-  ): FileByPathEntry | null {
-    for (const [path, entry] of fileByPath) {
-      if (path === absolutePath) continue;
-      if (entry.fileHash === fileHash && entry.sizeBytes === sizeBytes) return entry;
-    }
-    return null;
+  private findLocalFileByHash(fileHash: string, absolutePath: string, sizeBytes: number, fileByPath: FileByPathMap): FileByPathEntry | null {
+    return fileByPath.first('hash', fileHash, (path, entry) => path !== absolutePath && entry.sizeBytes === sizeBytes)?.[1] ?? null;
   }
 
   private async pathExists(path: string): Promise<boolean> {
@@ -3022,6 +3036,7 @@ export class ScannerService implements OnApplicationBootstrap {
     libraryFolderId: number,
     bookByFolderPath: Map<string, BookEntry>,
     counts: ScanCounts,
+    hashFile: FileHasher,
   ): Promise<BookEntry | null> {
     const contentFiles = candidate.files.filter((file) => {
       const role = file.role ?? classifyFile(file.absolutePath).role;
@@ -3032,37 +3047,54 @@ export class ScannerService implements OnApplicationBootstrap {
     let sourceBookId: number | null = null;
     let sourceLibraryId: number | null = null;
 
-    for (const file of contentFiles) {
-      if (file.ino === 0n) continue;
-      const byIno = await this.scannerRepo.findMissingBookFileWithContextByIno(file.ino);
-      if (!byIno || (await this.pathExistsAsDistinctEntry(byIno.file.absolutePath, file.absolutePath))) continue;
-      sourceBookId = byIno.file.bookId;
-      sourceLibraryId = byIno.libraryId;
-      break;
-    }
-
-    if (sourceBookId == null) {
+    // The lookups below ask about one file at a time, four times over. A new book's files are known
+    // nowhere, so one question about all of them first spares it every lookup.
+    const inos = [...new Set(contentFiles.filter((file) => file.ino !== 0n).map((file) => file.ino))];
+    if (inos.length > 0 && (await this.scannerRepo.hasBookFileWithAnyIno(inos))) {
       for (const file of contentFiles) {
         if (file.ino === 0n) continue;
-        const byIno = await this.scannerRepo.findBookFileWithContextByIno(file.ino);
-        if (!byIno || byIno.file.absolutePath === file.absolutePath) continue;
-        if (await this.fileExistsAsDistinctEntry(byIno.file.absolutePath, file.absolutePath)) continue;
+        const byIno = await this.scannerRepo.findMissingBookFileWithContextByIno(file.ino);
+        if (!byIno || (await this.pathExistsAsDistinctEntry(byIno.file.absolutePath, file.absolutePath))) continue;
         sourceBookId = byIno.file.bookId;
         sourceLibraryId = byIno.libraryId;
         break;
       }
+
+      if (sourceBookId == null) {
+        for (const file of contentFiles) {
+          if (file.ino === 0n) continue;
+          const byIno = await this.scannerRepo.findBookFileWithContextByIno(file.ino);
+          if (!byIno || byIno.file.absolutePath === file.absolutePath) continue;
+          if (await this.fileExistsAsDistinctEntry(byIno.file.absolutePath, file.absolutePath)) continue;
+          sourceBookId = byIno.file.bookId;
+          sourceLibraryId = byIno.libraryId;
+          break;
+        }
+      }
     }
 
     if (sourceBookId == null) {
+      // Every file is fingerprinted before the one question about all of them. A file that could not
+      // be read is still skipped, or stops the scan of this book, only when its turn comes.
+      const fingerprints: Array<{ file: FileStat; hash: string } | { file: FileStat; error: unknown }> = [];
       for (const file of contentFiles) {
-        let fileHash: string;
         try {
-          fileHash = await computeFileHash(file.absolutePath);
-        } catch (err) {
-          const code = (err as NodeJS.ErrnoException).code;
-          if (code === 'ENOENT' || code === 'EACCES') continue;
-          throw err;
+          fingerprints.push({ file, hash: await hashFile(file.absolutePath) });
+        } catch (error) {
+          fingerprints.push({ file, error });
         }
+      }
+      const hashes = [...new Set(fingerprints.flatMap((fingerprint) => ('hash' in fingerprint ? [fingerprint.hash] : [])))];
+      const anyRecorded = hashes.length > 0 && (await this.scannerRepo.hasBookFileWithAnyHash(hashes));
+
+      for (const fingerprint of fingerprints) {
+        if ('error' in fingerprint) {
+          const code = (fingerprint.error as NodeJS.ErrnoException).code;
+          if (code === 'ENOENT' || code === 'EACCES') continue;
+          throw fingerprint.error;
+        }
+        if (!anyRecorded) continue;
+        const { file, hash: fileHash } = fingerprint;
 
         const byHash = await this.scannerRepo.findMissingBookFileWithContextByHash(fileHash);
         if (
@@ -3120,14 +3152,27 @@ export class ScannerService implements OnApplicationBootstrap {
     sortOrder: number,
     bookId: number,
     libraryFolderId: number,
-    fileByPath: Map<string, FileByPathEntry>,
-    fileByIno: Map<bigint, FileByInoEntry>,
+    fileByPath: FileByPathMap,
+    fileByIno: FileByInoMap,
     counts: ScanCounts,
     isFirstScan: boolean,
+    hashFile: FileHasher,
   ): Promise<ProcessedFileResult> {
     const byPath = fileByPath.get(fileStat.absolutePath);
     if (byPath) {
-      return this.resolveExistingFilePath(byPath, fileStat, format, role, sortOrder, bookId, libraryFolderId, fileByPath, fileByIno, counts);
+      return this.resolveExistingFilePath(
+        byPath,
+        fileStat,
+        format,
+        role,
+        sortOrder,
+        bookId,
+        libraryFolderId,
+        fileByPath,
+        fileByIno,
+        counts,
+        hashFile,
+      );
     }
 
     await waitForStability(fileStat.absolutePath, fileStat.mtime.getTime());
@@ -3152,7 +3197,19 @@ export class ScannerService implements OnApplicationBootstrap {
       }
     }
 
-    return this.resolveByHashOrCreate(fileStat, format, role, sortOrder, bookId, libraryFolderId, fileByPath, fileByIno, counts, isFirstScan);
+    return this.resolveByHashOrCreate(
+      fileStat,
+      format,
+      role,
+      sortOrder,
+      bookId,
+      libraryFolderId,
+      fileByPath,
+      fileByIno,
+      counts,
+      isFirstScan,
+      hashFile,
+    );
   }
 
   private async resolveExistingFilePath(
@@ -3163,9 +3220,10 @@ export class ScannerService implements OnApplicationBootstrap {
     sortOrder: number,
     bookId: number,
     libraryFolderId: number,
-    fileByPath: Map<string, FileByPathEntry>,
-    fileByIno: Map<bigint, FileByInoEntry>,
+    fileByPath: FileByPathMap,
+    fileByIno: FileByInoMap,
     counts: ScanCounts,
+    hashFile: FileHasher,
   ): Promise<ProcessedFileResult & { fileId: number }> {
     const sizeUnchanged = fileStat.sizeBytes === byPath.sizeBytes;
     const mtimeUnchanged = fileStat.mtime.getTime() === byPath.mtime?.getTime();
@@ -3202,7 +3260,7 @@ export class ScannerService implements OnApplicationBootstrap {
       mediaOverlayCheckedAt = mediaOverlayFields.mediaOverlayCheckedAt ?? null;
     }
 
-    const fileHash = !sizeUnchanged || !mtimeUnchanged ? await computeFileHash(fileStat.absolutePath) : byPath.fileHash;
+    const fileHash = !sizeUnchanged || !mtimeUnchanged ? await hashFile(fileStat.absolutePath) : byPath.fileHash;
     if (!sizeUnchanged || !mtimeUnchanged || !inoUnchanged || !relPathUnchanged || reassigned || !roleUnchanged) {
       await this.scannerRepo.updateBookFile(byPath.id, {
         fileHash,
@@ -3266,8 +3324,8 @@ export class ScannerService implements OnApplicationBootstrap {
     sortOrder: number,
     bookId: number,
     libraryFolderId: number,
-    fileByPath: Map<string, FileByPathEntry>,
-    fileByIno: Map<bigint, FileByInoEntry>,
+    fileByPath: FileByPathMap,
+    fileByIno: FileByInoMap,
     counts: ScanCounts,
   ): Promise<(ProcessedFileResult & { fileId: number }) | null> {
     const byIno = fileByIno.get(fileStat.ino);
@@ -3325,8 +3383,8 @@ export class ScannerService implements OnApplicationBootstrap {
     sortOrder: number,
     bookId: number,
     libraryFolderId: number,
-    fileByPath: Map<string, FileByPathEntry>,
-    fileByIno: Map<bigint, FileByInoEntry>,
+    fileByPath: FileByPathMap,
+    fileByIno: FileByInoMap,
     counts: ScanCounts,
   ): Promise<(ProcessedFileResult & { fileId: number }) | null> {
     let globalByIno = await this.scannerRepo.findBookFileWithContextByIno(fileStat.ino);
@@ -3409,14 +3467,15 @@ export class ScannerService implements OnApplicationBootstrap {
     sortOrder: number,
     bookId: number,
     libraryFolderId: number,
-    fileByPath: Map<string, FileByPathEntry>,
-    fileByIno: Map<bigint, FileByInoEntry>,
+    fileByPath: FileByPathMap,
+    fileByIno: FileByInoMap,
     counts: ScanCounts,
     isFirstScan: boolean,
+    hashFile: FileHasher,
   ): Promise<ProcessedFileResult> {
     let fileHash: string;
     try {
-      fileHash = await computeFileHash(fileStat.absolutePath);
+      fileHash = await hashFile(fileStat.absolutePath);
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === 'ENOENT' || code === 'EACCES') {
@@ -3602,6 +3661,7 @@ export class ScannerService implements OnApplicationBootstrap {
         fileByPath,
         fileByIno,
         counts,
+        hashFile,
       );
     }
     counts.addedCount++;
@@ -3633,8 +3693,8 @@ export class ScannerService implements OnApplicationBootstrap {
     bookId: number,
     retainedFileIds: Set<number>,
     fileIdsByBookId: Map<number, Set<number>>,
-    fileByPath: Map<string, FileByPathEntry>,
-    fileByIno: Map<bigint, FileByInoEntry>,
+    fileByPath: FileByPathMap,
+    fileByIno: FileByInoMap,
     counts: { added: number; updated: number },
   ): Promise<boolean> {
     // Use in-memory index instead of DB query per book
@@ -3653,19 +3713,10 @@ export class ScannerService implements OnApplicationBootstrap {
       await this.scannerRepo.deleteBookFile(fileId);
       counts.updated += 1;
 
-      // Clean up in-memory maps
-      for (const [path, entry] of fileByPath) {
-        if (entry.id === fileId) {
-          fileByPath.delete(path);
-          break;
-        }
-      }
-      for (const [ino, entry] of fileByIno) {
-        if (entry.id === fileId) {
-          fileByIno.delete(ino);
-          break;
-        }
-      }
+      const byPath = fileByPath.first('id', fileId);
+      if (byPath) fileByPath.delete(byPath[0]);
+      const byIno = fileByIno.first('id', fileId);
+      if (byIno) fileByIno.delete(byIno[0]);
     }
     return true;
   }

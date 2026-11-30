@@ -2,7 +2,7 @@ import { LibraryScopeService } from '../../common/library-scope/library-scope.se
 import { Inject, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit, SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
+import { Namespace, Server, Socket } from 'socket.io';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 
 import type {
@@ -199,5 +199,11 @@ export class ScanGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
   emitBooksAdded(event: ScanBooksAddedEvent): void {
     this.server?.to(`library:${event.libraryId}`).emit('scan:books:added', event);
+  }
+
+  /** Whether any socket has joined the library's room. A namespaced gateway's server is its namespace, which holds the rooms. */
+  hasLibraryListeners(libraryId: number): boolean {
+    const rooms = (this.server as unknown as Namespace | undefined)?.adapter?.rooms;
+    return (rooms?.get(`library:${libraryId}`)?.size ?? 0) > 0;
   }
 }

@@ -61,6 +61,25 @@ describe('emitBookMissing', () => {
   });
 });
 
+// ── library listeners ─────────────────────────────────────────────────────────
+
+describe('hasLibraryListeners', () => {
+  it('reports a library whose room has a socket in it', () => {
+    const { gateway } = makeGateway();
+    gateway['server'] = { adapter: { rooms: new Map([['library:7', new Set(['sock-1'])]]) } } as any;
+
+    expect(gateway.hasLibraryListeners(7)).toBe(true);
+    expect(gateway.hasLibraryListeners(8)).toBe(false);
+  });
+
+  it('reports nobody when no socket server is running (application context)', () => {
+    const { gateway } = makeGateway();
+    gateway['server'] = undefined as any;
+
+    expect(gateway.hasLibraryListeners(7)).toBe(false);
+  });
+});
+
 // ── pre-existing emit methods (regression) ────────────────────────────────────
 
 describe('emitProgress', () => {

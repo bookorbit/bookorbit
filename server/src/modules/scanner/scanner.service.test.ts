@@ -109,6 +109,9 @@ function makeRepo(overrides: Record<string, unknown> = {}) {
     updateBookFile: vi.fn().mockResolvedValue(makeBookFile()),
     findBookFileByAbsolutePath: vi.fn().mockResolvedValue(null),
     findBookFileByHash: vi.fn().mockResolvedValue(null),
+    // Says a file might be known elsewhere, so the per-file transfer lookups below decide.
+    hasBookFileWithAnyIno: vi.fn().mockResolvedValue(true),
+    hasBookFileWithAnyHash: vi.fn().mockResolvedValue(true),
     findBookFileWithContextByIno: vi.fn().mockResolvedValue(null),
     findMissingBookFileWithContextByIno: vi.fn().mockResolvedValue(null),
     findBookFileWithContextByHash: vi.fn().mockResolvedValue(null),
@@ -154,6 +157,7 @@ const mockGateway = {
   emitBooksAdded: vi.fn(),
   emitCoverRefreshed: vi.fn(),
   emitCoverRefreshProgress: vi.fn(),
+  hasLibraryListeners: vi.fn(() => true),
 };
 
 const mockMetadata = {
@@ -5621,5 +5625,158 @@ describe('nested library folders', () => {
 
     await expect(service.ownsPath(1, '/private/library/Dune/dune.epub')).resolves.toBe(true);
     expect(repo.findAllLibraryRoots).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Scan cost on large libraries (#2349) ──────────────────────────────────────
+
+describe('scan cost on large libraries', () => {
+  function newBookFolders(count: number, tracksPerBook = 1): BookCandidate[] {
+    return Array.from({ length: count }, (_, index) => {
+      const folderPath = `/library/Author/Book ${index + 1}`;
+      const files = Array.from({ length: tracksPerBook }, (_, track) =>
+        makeFileStat({
+          absolutePath: tracksPerBook === 1 ? `${folderPath}/book.epub` : `${folderPath}/part-${track + 1}.mp3`,
+          relPath: tracksPerBook === 1 ? `Author/Book ${index + 1}/book.epub` : `Author/Book ${index + 1}/part-${track + 1}.mp3`,
+          ino: BigInt(10_000 + index * 100 + track),
+        }),
+      );
+      return makeCandidate(folderPath, files);
+    });
+  }
+
+  function scanOf(candidates: BookCandidate[]) {
+    mockFindCandidates.mockResolvedValue({ candidates, skippedDirs: new Set(), unchangedDirs: new Set(), dirMtimes: new Map() });
+  }
+
+  function repoForNewBooks(overrides: Record<string, unknown> = {}) {
+    let nextFileId = 1000;
+    return makeRepo({
+      createBook: vi
+        .fn()
+        .mockImplementation(({ folderPath }: { folderPath: string }) =>
+          Promise.resolve({ id: Number(folderPath.split(' ').pop()), status: 'processing', libraryFolderId: 1, folderPath, libraryId: 1 }),
+        ),
+      createBookFile: vi.fn().mockImplementation((data: Record<string, unknown>) => Promise.resolve(makeBookFile({ ...data, id: nextFileId++ }))),
+      ...overrides,
+    });
+  }
+
+  /** Lets the scan's closing steps, which run after the job is marked complete, finish. */
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  it('sends the books a full scan adds to the library page in batches, not one at a time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      scanOf(newBookFolders(45));
+      const repo = repoForNewBooks();
+      const done = awaitScan(repo);
+      const { service } = makeService(repo);
+
+      await service.startScan(1, 'manual');
+      await done;
+      await settle();
+
+      const batches = (repo.findBookCardData as ReturnType<typeof vi.fn>).mock.calls.map(([ids]) => ids as number[]);
+      expect(batches.map((ids) => ids.length)).toEqual([20, 20, 5]);
+      expect(batches.flat()).toEqual(Array.from({ length: 45 }, (_, index) => index + 1));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('builds no book cards while nobody has the library open', async () => {
+    mockGateway.hasLibraryListeners.mockImplementation(() => false);
+    try {
+      scanOf(newBookFolders(3));
+      const repo = repoForNewBooks();
+      const done = awaitScan(repo);
+      const { service } = makeService(repo);
+
+      await service.startScan(1, 'manual');
+      await done;
+      await settle();
+
+      expect(mockGateway.hasLibraryListeners).toHaveBeenCalledWith(1);
+      expect(repo.findBookCardData).not.toHaveBeenCalled();
+      expect(mockGateway.emitBooksAdded).not.toHaveBeenCalled();
+    } finally {
+      mockGateway.hasLibraryListeners.mockImplementation(() => true);
+    }
+  });
+
+  it('fingerprints each file of a new book once while registering it', async () => {
+    scanOf(newBookFolders(1, 3));
+    const repo = repoForNewBooks();
+    const done = awaitScan(repo);
+    const { service } = makeService(repo);
+
+    await service.startScan(1, 'manual');
+    await done;
+
+    expect(mockFingerprint.mock.calls.map(([path]) => path).sort()).toEqual([
+      '/library/Author/Book 1/part-1.mp3',
+      '/library/Author/Book 1/part-2.mp3',
+      '/library/Author/Book 1/part-3.mp3',
+    ]);
+  });
+
+  it('asks once whether a new book is known in any library, and skips every per-file lookup when it is not', async () => {
+    scanOf(newBookFolders(1, 3));
+    const repo = repoForNewBooks({
+      hasBookFileWithAnyIno: vi.fn().mockResolvedValue(false),
+      hasBookFileWithAnyHash: vi.fn().mockResolvedValue(false),
+    });
+    const done = awaitScan(repo);
+    const { service } = makeService(repo);
+
+    await service.startScan(1, 'manual');
+    await done;
+
+    expect(repo.hasBookFileWithAnyIno).toHaveBeenCalledTimes(1);
+    expect(repo.hasBookFileWithAnyIno).toHaveBeenCalledWith([10_000n, 10_001n, 10_002n]);
+    expect(repo.hasBookFileWithAnyHash).toHaveBeenCalledTimes(1);
+    expect(repo.hasBookFileWithAnyHash).toHaveBeenCalledWith(['hash-abc']);
+    expect(repo.findMissingBookFileWithContextByIno).not.toHaveBeenCalled();
+    expect(repo.findBookFileWithContextByIno).not.toHaveBeenCalled();
+    expect(repo.findMissingBookFileWithContextByHash).not.toHaveBeenCalled();
+    expect(repo.findBookFileWithContextByHash).not.toHaveBeenCalled();
+    expect(repo.moveBookToLibrary).not.toHaveBeenCalled();
+    expect(repo.createBook).toHaveBeenCalledTimes(1);
+  });
+
+  it('still looks a file up when the one question finds its inode recorded elsewhere', async () => {
+    scanOf(newBookFolders(1));
+    const repo = repoForNewBooks({ hasBookFileWithAnyHash: vi.fn().mockResolvedValue(false) });
+    const done = awaitScan(repo);
+    const { service } = makeService(repo);
+
+    await service.startScan(1, 'manual');
+    await done;
+
+    expect(repo.findMissingBookFileWithContextByIno).toHaveBeenCalledWith(10_000n);
+    expect(repo.findBookFileWithContextByIno).toHaveBeenCalledWith(10_000n);
+    expect(repo.findMissingBookFileWithContextByHash).not.toHaveBeenCalled();
+  });
+
+  it('still stops at a file that cannot be fingerprinted when nothing about the book is known', async () => {
+    const loose = makeFileStat({ absolutePath: '/library/loose.epub', relPath: 'loose.epub', ino: 7001n });
+    scanOf([makeCandidate('/library/loose.epub', [loose])]);
+    mockFingerprint.mockRejectedValue(Object.assign(new Error('I/O error'), { code: 'EIO' }));
+    const repo = repoForNewBooks({
+      hasBookFileWithAnyIno: vi.fn().mockResolvedValue(false),
+      hasBookFileWithAnyHash: vi.fn().mockResolvedValue(false),
+    });
+    const done = awaitScan(repo);
+    const { service } = makeService(repo);
+
+    await service.startScan(1, 'manual');
+    await done;
+
+    expect(repo.hasBookFileWithAnyHash).not.toHaveBeenCalled();
+    expect(repo.createBook).not.toHaveBeenCalled();
+    expect(repo.failScanJob).toHaveBeenCalledWith(expect.any(Number), 'I/O error');
   });
 });

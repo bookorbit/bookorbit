@@ -850,6 +850,33 @@ export class MetadataService {
     });
   }
 
+  /**
+   * Replaces whichever of a book's name lists a file read produced, in one transaction: a scan
+   * saves thousands of books, and every commit waits for the database to reach disk. The lists go
+   * in the metadata editor's order, so the two never take each other's locks the other way round.
+   */
+  private async replaceBookRelations(
+    bookId: number,
+    relations: {
+      authors?: { name: string; sortName: string | null }[];
+      narrators?: Parameters<NarratorService['replaceForBook']>[1];
+      genres?: string[];
+      tags?: string[];
+    },
+  ): Promise<void> {
+    const { authors, narrators, genres, tags } = relations;
+    if (authors === undefined && narrators === undefined && genres === undefined && tags === undefined) return;
+
+    let linkedAuthorIds: number[] = [];
+    await this.db.transaction(async (tx) => {
+      if (authors !== undefined) linkedAuthorIds = await this.replaceAuthors(bookId, authors, { executor: tx, emitEvent: false });
+      if (narrators !== undefined) await this.narratorService.replaceForBook(bookId, narrators, { executor: tx });
+      if (genres !== undefined) await this.replaceGenres(bookId, genres, { executor: tx });
+      if (tags !== undefined) await this.replaceTags(bookId, tags, { executor: tx });
+    });
+    this.emitAuthorsReplaced(bookId, linkedAuthorIds);
+  }
+
   private async replaceAuthorsInExecutor(
     executor: RelationMutationExecutor,
     bookId: number,
@@ -1096,16 +1123,11 @@ export class MetadataService {
       }
     }
 
-    if (filtered.authors !== undefined) {
-      await this.replaceAuthors(bookId, data.authors);
-    }
-    if (filtered.genres !== undefined) {
-      await this.replaceGenres(bookId, filtered.genres);
-    }
-
-    if (filtered.audioMetadata?.narrators !== undefined) {
-      await this.narratorService.replaceForBook(bookId, filtered.audioMetadata.narrators);
-    }
+    await this.replaceBookRelations(bookId, {
+      authors: filtered.authors !== undefined ? data.authors : undefined,
+      narrators: filtered.audioMetadata?.narrators,
+      genres: filtered.genres,
+    });
 
     if (filtered.audioMetadata?.chapters !== undefined) {
       await this.audiobookChapters.applyFileChapters(bookId, filtered.audioMetadata.chapters);
@@ -1211,22 +1233,15 @@ export class MetadataService {
       }
     }
 
-    if (filtered.authors !== undefined) {
-      await this.replaceAuthors(bookId, data.authors);
-    }
-    if (filtered.genres !== undefined) {
-      await this.replaceGenres(bookId, filtered.genres);
-    }
-    if (filtered.tags !== undefined) {
-      await this.replaceTags(bookId, filtered.tags);
-    }
+    await this.replaceBookRelations(bookId, {
+      authors: filtered.authors !== undefined ? data.authors : undefined,
+      narrators: filtered.audioMetadata?.narrators,
+      genres: filtered.genres,
+      tags: filtered.tags,
+    });
 
     if (filtered.comicMetadata) {
       await this.comicMetadataRepository.upsert(bookId, filtered.comicMetadata);
-    }
-
-    if (filtered.audioMetadata?.narrators !== undefined) {
-      await this.narratorService.replaceForBook(bookId, filtered.audioMetadata.narrators);
     }
 
     // ComicInfo Count describes the series the file names, so it is read from the parsed file
