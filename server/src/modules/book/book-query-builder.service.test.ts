@@ -54,7 +54,17 @@ import {
 } from '@bookorbit/types';
 
 import { accentInsensitiveIlike } from '../../common/utils/accent-insensitive-search.utils';
-import { aiArtifacts, authors, bookCustomMetadataValues, bookFileTexts, bookMetadata, books, collections, narrators } from '../../db/schema';
+import {
+  aiArtifacts,
+  authors,
+  bookCustomMetadataValues,
+  bookFileTexts,
+  bookMetadata,
+  bookSeries,
+  books,
+  collections,
+  narrators,
+} from '../../db/schema';
 import { BookQueryBuilder } from './book-query-builder.service';
 import { BookSortBuilder } from './book-sort-builder.service';
 
@@ -850,78 +860,53 @@ describe('field coverage smoke tests', () => {
 });
 
 describe('buildQuickSearch', () => {
-  it('passes an unaccented author query through every accent-insensitive text predicate', () => {
-    const { builder } = makeBuilder();
-    vi.mocked(accentInsensitiveIlike).mockClear();
-
-    builder.buildQuickSearch('gracian');
-
-    expect(accentInsensitiveIlike).toHaveBeenCalledTimes(6);
-    expect(accentInsensitiveIlike).toHaveBeenCalledWith(expect.anything(), '%gracian%');
+  beforeEach(() => {
+    vi.clearAllMocks();
   });
 
-  it('matches subtitle alongside title, series, author, and narrator', () => {
+  it('collects matching book IDs from all six accent-insensitive fields', () => {
     const { builder } = makeBuilder();
 
-    const result = builder.buildQuickSearch('tolkien') as any;
+    const result = builder.buildQuickSearch('gracian', [1]);
 
-    expect(result).toMatchObject({ type: 'or' });
-    expect(result.clauses).toHaveLength(6);
-    expect(result.clauses[0]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.title, pattern: '%tolkien%' });
-    expect(result.clauses[1]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.subtitle, pattern: '%tolkien%' });
-    expect(result.clauses[2]).toMatchObject({ type: 'sql' });
-    expect(result.clauses[3]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.seriesName, pattern: '%tolkien%' });
-    expect(result.clauses[4]).toMatchObject({ type: 'sql' });
-    expect(result.clauses[5]).toMatchObject({ type: 'sql' });
+    expect(result).toMatchObject({ type: 'inArray', left: books.id });
+    expect(collectSqlText(result).join(' ')).toContain('union all');
+    expect(vi.mocked(accentInsensitiveIlike).mock.calls).toEqual(
+      [bookMetadata.title, bookMetadata.subtitle, bookMetadata.seriesName, authors.name, bookSeries.name, narrators.name].map((column) => [
+        column,
+        '%gracian%',
+      ]),
+    );
   });
 
-  it('uses phrase containment without trigram expansion for multi-word searches', () => {
-    const { builder } = makeBuilder();
-    vi.mocked(accentInsensitiveIlike).mockClear();
-
-    const result = builder.buildQuickSearch('The Wax Child');
-
-    expect(accentInsensitiveIlike).toHaveBeenCalledTimes(6);
-    expect(accentInsensitiveIlike).toHaveBeenCalledWith(expect.anything(), '%The Wax Child%');
-    expect(accentInsensitiveIlike).toHaveBeenCalledWith(bookMetadata.subtitle, '%The Wax Child%');
-    expect(collectSqlText(result).join(' ')).not.toContain(' % ');
-  });
-
-  it('escapes LIKE special characters in q', () => {
+  it.each([
+    ['The Wax Child', '%The Wax Child%'],
+    ['50% off', '%50\\% off%'],
+    ['book_one', '%book\\_one%'],
+  ])('uses literal phrase containment for %s', (query, pattern) => {
     const { builder } = makeBuilder();
 
-    const result = builder.buildQuickSearch('50% off') as any;
+    builder.buildQuickSearch(query, [1]);
 
-    expect(result.clauses[0]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%50\\% off%' });
-    expect(result.clauses[1]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.subtitle, pattern: '%50\\% off%' });
-    expect(result.clauses[3]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%50\\% off%' });
+    expect(vi.mocked(accentInsensitiveIlike).mock.calls.map(([, term]) => term)).toEqual(Array(6).fill(pattern));
   });
 
-  it('escapes underscore in q', () => {
-    const { builder } = makeBuilder();
-
-    const result = builder.buildQuickSearch('book_one') as any;
-
-    expect(result.clauses[0]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%book\\_one%' });
-    expect(result.clauses[1]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.subtitle, pattern: '%book\\_one%' });
-  });
-
-  it('uses the same containment predicate for two-character queries', () => {
-    const { builder } = makeBuilder();
-
-    const result = builder.buildQuickSearch('du') as any;
-
-    expect(result.clauses[0]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%du%' });
-    expect(result.clauses[1]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.subtitle, pattern: '%du%' });
-    expect(result.clauses[3]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%du%' });
-  });
-
-  it('calls db.select three times for author, series membership, and narrator exists subqueries', () => {
+  it.each(['du', 'a_b'])('retains per-book containment for %s', (query) => {
     const { builder, db } = makeBuilder();
 
-    builder.buildQuickSearch('dune');
+    const result = builder.buildQuickSearch(query, [1]);
 
+    expect(result).toMatchObject({ type: 'or', clauses: expect.arrayContaining([expect.objectContaining({ left: bookMetadata.subtitle })]) });
+    expect(collectSqlText(result).filter((text) => text.includes('exists'))).toHaveLength(3);
     expect(db.select).toHaveBeenCalledTimes(3);
+  });
+
+  it('supports trigram lookups for non-ASCII letters', () => {
+    const { builder } = makeBuilder();
+
+    const result = builder.buildQuickSearch('東京駅', [1]);
+
+    expect(result).toMatchObject({ type: 'inArray', left: books.id });
   });
 });
 
@@ -933,7 +918,7 @@ describe('buildWhere with q', () => {
 
     expect(where).toMatchObject({ type: 'and' });
     expect(where.clauses).toHaveLength(2);
-    expect(where.clauses[1]).toMatchObject({ type: 'or' });
+    expect(where.clauses[1]).toMatchObject({ type: 'inArray', left: books.id });
   });
 
   it('ANDs q condition with existing filter', () => {
@@ -945,7 +930,7 @@ describe('buildWhere with q', () => {
     }) as any;
 
     expect(where.clauses).toHaveLength(3);
-    expect(where.clauses[2]).toMatchObject({ type: 'or' });
+    expect(where.clauses[2]).toMatchObject({ type: 'inArray', left: books.id });
   });
 
   it('ignores q when empty string', () => {

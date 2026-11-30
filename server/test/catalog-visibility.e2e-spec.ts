@@ -159,6 +159,19 @@ describe('Catalog visibility (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     }
   });
 
+  it('counts a quick search hit once across matching fields and applies both visibility filters', async () => {
+    const headers = authHeader(scopedReader.accessToken);
+    for (const [url, q] of [
+      ['/api/v1/books/query', queryToken],
+      ['/api/v1/books/query', visible.names.narrators],
+      [`/api/v1/libraries/${accessibleLibrary.libraryId}/books`, queryToken],
+    ]) {
+      const page = await ctx.app.inject({ method: 'POST', url, headers, payload: { q, pagination: { page: 0, size: 1 } } });
+      expect(page.statusCode, page.body).toBe(201);
+      expect(page.json()).toMatchObject({ total: 1, items: [{ id: visible.bookId }] });
+    }
+  });
+
   it('rejects personal ratings for hidden books and leaves a mixed bulk selection untouched', async () => {
     const headers = authHeader(scopedReader.accessToken);
     for (const { bookId } of [contentFiltered, hiddenLibrary]) {
