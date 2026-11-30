@@ -125,6 +125,7 @@ const {
   setIsDark,
   setThemeName,
   setFlow,
+  setShowPageLines,
   setFixedLayoutSpread,
   setFontFaceCSS,
 } = readerState
@@ -146,7 +147,8 @@ const progress = useReaderProgress(bookId, fileId, elapsedMinutes, 0, {
   narrationSeconds: narrationSecondsAt,
   onNarrationMovedBack: handleNarrationMovedBack,
 })
-const { cfi, chapterTitle, sectionIndex, totalSections, fraction, locationTotal, footerMode, cycleFooterMode, updateHeadsFeet } = progress
+const { cfi, chapterTitle, sectionIndex, totalSections, fraction, locationTotal, footerMode, footerContent, cycleFooterMode, updateHeadsFeet } =
+  progress
 
 const { user } = useAuth()
 const toolbarPinnedByDefault = useLocalStorage(
@@ -1075,6 +1077,7 @@ const epubSetters: Record<string, (v: unknown) => void> = {
   isDark: (v) => setIsDark(v as boolean),
   themeName: (v) => setThemeName(v as string),
   flow: (v) => setFlow(v as 'paginated' | 'scrolled'),
+  showPageLines: (v) => setShowPageLines(v as boolean),
   fixedLayoutSpread: (v) => setFixedLayoutSpread(v as EpubReaderSettings['fixedLayoutSpread']),
 }
 
@@ -1400,10 +1403,12 @@ onUnmounted(() => {
             :customFonts="customFonts"
             :is-fixed-layout="isFixedLayout"
             :can-reset="bookSettings.isCustomized.value"
+            :footer-mode="footerMode"
             :toolbar-pinned-by-default="toolbarPinnedByDefault"
             :toolbar-pinned="isPinned"
             @update="applyUpdate"
             @reset="resetSettings"
+            @update:footer-mode="(mode) => (footerMode = mode)"
             @update:toolbar-pinned-by-default="setToolbarPinnedByDefault"
             @toggle-toolbar-pin="togglePinned"
           />
@@ -1435,6 +1440,17 @@ onUnmounted(() => {
             <div class="h-14 w-7 bg-primary" style="clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%)" />
           </div>
         </Transition>
+        <button
+          v-if="!isFixedLayout && state.flow === 'scrolled' && !isOverlayFooterVisible && (footerContent.left || footerContent.right)"
+          type="button"
+          class="absolute inset-x-0 bottom-0 z-20 flex h-8 cursor-pointer items-center justify-between px-4 text-xs tabular-nums opacity-60 transition-opacity hover:opacity-90"
+          :style="{ color: shouldApplyStyles ? activeMode.fg : undefined }"
+          :aria-label="t('reader.header.cycleFooterMode')"
+          @click.stop="cycleFooterMode"
+        >
+          <span class="truncate">{{ footerContent.left }}</span>
+          <span class="shrink-0">{{ footerContent.right }}</span>
+        </button>
       </div>
       <div
         v-if="isNavigationLocked"

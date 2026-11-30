@@ -329,4 +329,26 @@ describe('useReaderState', () => {
       expect(css).not.toContain('body *')
     })
   })
+
+  it('sets page-lines attribute only in scrolled flow when showPageLines is enabled', () => {
+    const state = useReaderState()
+    const setCalls: [string, string][] = []
+    const removeCalls: string[] = []
+    const renderer = {
+      setAttribute: (name: string, value: string) => setCalls.push([name, value]),
+      removeAttribute: (name: string) => removeCalls.push(name),
+      setStyles: () => {},
+    }
+
+    state.setFlow('scrolled')
+    state.setShowPageLines(true)
+    state.applyToRenderer(renderer)
+    expect(setCalls).toContainEqual(['page-lines', ''])
+
+    setCalls.length = 0
+    removeCalls.length = 0
+    state.setFlow('paginated')
+    state.applyToRenderer(renderer)
+    expect(removeCalls).toContain('page-lines')
+  })
 })

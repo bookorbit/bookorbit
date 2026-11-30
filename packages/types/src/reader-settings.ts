@@ -77,10 +77,7 @@ export function isOptInReaderFormat(format: string | null | undefined): boolean 
 /** Formats a given reader can open, so a caller can ask for "another file this same reader handles". */
 export function getOpenableFormatsForGroup(group: ReaderFormatGroup): string[] {
   return Object.entries(FORMAT_TO_GROUP)
-    .filter(
-      ([format, formatGroup]) =>
-        formatGroup === group && READER_OPENABLE_FORMATS.has(format),
-    )
+    .filter(([format, formatGroup]) => formatGroup === group && READER_OPENABLE_FORMATS.has(format))
     .map(([format]) => format);
 }
 
@@ -105,11 +102,13 @@ export interface EpubReaderSettings {
   justify: boolean;
   hyphenate: boolean;
   flow: "paginated" | "scrolled";
+  // Show subtle horizontal page-end divider lines when reading in scrolled flow.
+  showPageLines: boolean;
   // When false, new books open with the publisher's embedded styles instead of these defaults.
   // Per-book settings always apply regardless of this flag.
   overrideBookFormatting: boolean;
-  // In-page footer display mode: 0 = pages, 1 = time remaining + session, 2 = chapter info
-  footerDisplayMode: 0 | 1 | 2;
+  // In-page footer display mode: 0 = pages, 1 = time remaining + session, 2 = chapter time left, 3 = pages left in chapter
+  footerDisplayMode: 0 | 1 | 2 | 3;
   // Fixed-layout EPUB spread handling. auto = respect book metadata; none = force one spine item per page.
   fixedLayoutSpread: "auto" | "none";
 }
@@ -150,11 +149,7 @@ export type ReaderSettingsMap = {
   audio: AudioReaderSettings;
 };
 
-export type ReaderSettings =
-  | EpubReaderSettings
-  | PdfReaderSettings
-  | CbxReaderSettings
-  | AudioReaderSettings;
+export type ReaderSettings = EpubReaderSettings | PdfReaderSettings | CbxReaderSettings | AudioReaderSettings;
 
 export const EPUB_READER_DEFAULTS: EpubReaderSettings = {
   themeName: "default",
@@ -175,6 +170,7 @@ export const EPUB_READER_DEFAULTS: EpubReaderSettings = {
   justify: true,
   hyphenate: true,
   flow: "paginated",
+  showPageLines: false,
   overrideBookFormatting: true,
   footerDisplayMode: 0,
   fixedLayoutSpread: "auto",
@@ -216,9 +212,7 @@ export const AUDIO_READER_DEFAULTS: AudioReaderSettings = {
  * having to send, and therefore without having to know, the rest. The iOS app is the only caller:
  * it keeps the layout fields on the device and sends only the look fields.
  */
-export interface ReaderDefaultsPatchBody<
-  G extends ReaderFormatGroup = ReaderFormatGroup,
-> {
+export interface ReaderDefaultsPatchBody<G extends ReaderFormatGroup = ReaderFormatGroup> {
   set: Partial<ReaderSettingsMap[G]>;
 }
 
@@ -229,9 +223,7 @@ export interface ReaderDefaultsPatchBody<
  * default. At least one of the two must be non-empty, and a key may not appear in both. A row left
  * with no keys is deleted, which is the same state as never having been customized.
  */
-export interface ReaderPreferencePatchBody<
-  G extends ReaderFormatGroup = ReaderFormatGroup,
-> {
+export interface ReaderPreferencePatchBody<G extends ReaderFormatGroup = ReaderFormatGroup> {
   set?: Partial<ReaderSettingsMap[G]>;
   unset?: string[];
 }

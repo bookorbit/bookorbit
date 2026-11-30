@@ -245,6 +245,7 @@ class View {
   #iframe = document.createElement('iframe')
   #contentRange = document.createRange()
   #overlayer
+  #pageLines
   #vertical = false
   #rtl = false
   #column = true
@@ -434,7 +435,56 @@ class View {
         this.#overlayer.redraw()
       }
     }
+    this.renderPageLines(this.container.hasAttribute('page-lines'))
     this.onExpand()
+  }
+  renderPageLines(enabled) {
+    if (!enabled || this.#column || !this.document) {
+      this.#pageLines?.remove()
+      this.#pageLines = null
+      return
+    }
+    const pageSize = this.container.size
+    const side = this.#vertical ? 'width' : 'height'
+    const contentSize = parseFloat(this.#iframe.style[side]) || this.document.documentElement.getBoundingClientRect()[side]
+    if (!Number.isFinite(pageSize) || pageSize <= 0 || !Number.isFinite(contentSize) || contentSize <= pageSize) {
+      this.#pageLines?.remove()
+      this.#pageLines = null
+      return
+    }
+    if (!this.#pageLines) {
+      this.#pageLines = document.createElement('div')
+      this.#pageLines.className = 'page-lines'
+      this.#pageLines.setAttribute('aria-hidden', 'true')
+      this.#element.append(this.#pageLines)
+    }
+    const { margin = 0, columnWidth } = this.#layout
+    const bodyColor = this.document.defaultView?.getComputedStyle(this.document.body)?.color
+    const rootColor = this.document.defaultView?.getComputedStyle(this.document.documentElement)?.color
+    this.#pageLines.style.color = bodyColor || rootColor || 'currentColor'
+
+    const totalPages = Math.max(1, Math.ceil(contentSize / pageSize))
+    const fragment = document.createDocumentFragment()
+    for (let page = 1; page < totalPages; page++) {
+      const line = document.createElement('div')
+      line.className = this.#vertical ? 'page-line vertical' : 'page-line'
+      const offset = margin + page * pageSize
+      if (this.#vertical) {
+        line.style.left = `${offset}px`
+      } else {
+        line.style.top = `${offset}px`
+        if (columnWidth) {
+          line.style.maxWidth = `${columnWidth}px`
+          line.style.marginInline = 'auto'
+        }
+      }
+      const label = document.createElement('span')
+      label.className = 'page-line-label'
+      label.textContent = `${page} / ${totalPages}`
+      line.append(label)
+      fragment.append(line)
+    }
+    this.#pageLines.replaceChildren(fragment)
   }
   set overlayer(overlayer) {
     this.#overlayer = overlayer
@@ -451,7 +501,7 @@ class View {
 
 // NOTE: everything here assumes the so-called "negative scroll type" for RTL
 export class Paginator extends HTMLElement {
-  static observedAttributes = ['flow', 'gap', 'margin', 'max-inline-size', 'max-block-size', 'max-column-count']
+  static observedAttributes = ['flow', 'gap', 'margin', 'max-inline-size', 'max-block-size', 'max-column-count', 'page-lines']
   #root = this.attachShadow({ mode: 'closed' })
   #observer = new ResizeObserver(() => this.render())
   #top
@@ -566,6 +616,36 @@ export class Paginator extends HTMLElement {
             font-size: .75em;
             opacity: .6;
         }
+        .page-lines {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 2;
+            overflow: hidden;
+        }
+        .page-line {
+            position: absolute;
+            left: 0;
+            right: 0;
+            border-top: 1px dashed color-mix(in srgb, currentColor 24%, transparent);
+            display: flex;
+            justify-content: flex-end;
+            align-items: flex-start;
+        }
+        .page-line.vertical {
+            top: 0;
+            bottom: 0;
+            right: auto;
+            border-top: 0;
+            border-left: 1px dashed color-mix(in srgb, currentColor 24%, transparent);
+        }
+        .page-line-label {
+            font-size: .7rem;
+            line-height: 1;
+            padding: 3px 6px;
+            opacity: .45;
+            font-variant-numeric: tabular-nums;
+        }
         </style>
         <div id="top">
             <div id="background" part="filter"></div>
@@ -668,6 +748,9 @@ export class Paginator extends HTMLElement {
         // needs explicit `render()` as it doesn't necessarily resize
         this.#top.style.setProperty('--_' + name, value)
         this.render()
+        break
+      case 'page-lines':
+        this.#view?.renderPageLines(this.hasAttribute('page-lines'))
         break
     }
   }
@@ -973,12 +1056,23 @@ export class Paginator extends HTMLElement {
 
     const index = this.#index
     const detail = { reason, range, index }
-    if (this.scrolled) detail.fraction = this.start / this.viewSize
-    else if (this.pages > 0) {
+    if (this.scrolled) {
+      detail.fraction = this.start / this.viewSize
+      const pageSize = this.size
+      if (pageSize > 0) {
+        const total = Math.max(1, Math.ceil(this.viewSize / pageSize))
+        const atBottom = this.viewSize - this.end <= 2
+        const current = atBottom ? total : Math.min(total, Math.max(1, Math.floor(this.start / pageSize) + 1))
+        detail.sectionPages = { current, total, remaining: Math.max(0, total - current) }
+      }
+    } else if (this.pages > 0) {
       const { page, pages } = this
       this.#header.style.visibility = page > 1 ? 'visible' : 'hidden'
       detail.fraction = (page - 1) / (pages - 2)
       detail.size = 1 / (pages - 2)
+      const textPages = Math.max(1, pages - 2)
+      const current = Math.min(textPages, Math.max(1, page))
+      detail.sectionPages = { current, total: textPages, remaining: Math.max(0, textPages - current) }
     }
     this.dispatchEvent(new CustomEvent('relocate', { detail }))
   }
@@ -1131,7 +1225,11 @@ export class Paginator extends HTMLElement {
     } else $style.textContent = styles
 
     // NOTE: needs `requestAnimationFrame` in Chromium
-    requestAnimationFrame(() => (this.#background.style.background = getBackground(this.#view.document)))
+    requestAnimationFrame(() => {
+      if (!this.#view?.document) return
+      this.#background.style.background = getBackground(this.#view.document)
+      this.#view.renderPageLines(this.hasAttribute('page-lines'))
+    })
 
     // needed because the resize observer doesn't work in Firefox
     this.#view?.document?.fonts?.ready?.then(() => this.#view.expand())

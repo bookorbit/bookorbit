@@ -47,8 +47,9 @@ const EPUB_SETTINGS_SCHEMA = z
     justify: z.boolean(),
     hyphenate: z.boolean(),
     flow: z.enum(['paginated', 'scrolled']),
+    showPageLines: z.boolean().optional(),
     overrideBookFormatting: z.boolean(),
-    footerDisplayMode: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+    footerDisplayMode: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
     fixedLayoutSpread: z.enum(['auto', 'none']),
   })
   .strict();

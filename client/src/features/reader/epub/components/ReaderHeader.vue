@@ -11,6 +11,7 @@ import {
   Clock3,
   Columns3,
   FileText,
+  Hash,
   Headphones,
   Maximize,
   Minimize,
@@ -31,7 +32,7 @@ const props = defineProps<{
   chapterTitle: string
   isBookmarked: boolean
   settingsOpen: boolean
-  footerMode: 0 | 1 | 2
+  footerMode: 0 | 1 | 2 | 3
   peekMode?: boolean
   isTtsActive?: boolean
   isTtsAvailable?: boolean
@@ -79,16 +80,18 @@ function togglePin() {
   emit('togglePin')
 }
 
-function getFooterModeIcon(mode: 0 | 1 | 2) {
+function getFooterModeIcon(mode: 0 | 1 | 2 | 3) {
   if (mode === 0) return FileText
   if (mode === 1) return Clock3
-  return BookText
+  if (mode === 2) return BookText
+  return Hash
 }
 
-function getFooterModeTooltip(mode: 0 | 1 | 2): string {
+function getFooterModeTooltip(mode: 0 | 1 | 2 | 3): string {
   if (mode === 0) return t('reader.header.footerMode.pageProgress')
   if (mode === 1) return t('reader.header.footerMode.sessionTimeLeft')
-  return t('reader.header.footerMode.chapterTimeLeft')
+  if (mode === 2) return t('reader.header.footerMode.chapterTimeLeft')
+  return t('reader.header.footerMode.chapterPagesLeft')
 }
 </script>
 

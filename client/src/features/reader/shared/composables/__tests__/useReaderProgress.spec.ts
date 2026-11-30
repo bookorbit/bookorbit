@@ -127,7 +127,7 @@ describe('useReaderProgress', () => {
     expect(progress.totalSections.value).toBe(8)
   })
 
-  it('cycles footer mode 0 -> 1 -> 2 -> 0', () => {
+  it('cycles footer mode 0 -> 1 -> 2 -> 3 -> 0', () => {
     const progress = useReaderProgress(1, 1, elapsedMinutes, 0)
 
     expect(progress.footerMode.value).toBe(0)
@@ -135,6 +135,8 @@ describe('useReaderProgress', () => {
     expect(progress.footerMode.value).toBe(1)
     progress.cycleFooterMode()
     expect(progress.footerMode.value).toBe(2)
+    progress.cycleFooterMode()
+    expect(progress.footerMode.value).toBe(3)
     progress.cycleFooterMode()
     expect(progress.footerMode.value).toBe(0)
   })

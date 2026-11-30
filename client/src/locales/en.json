@@ -15361,7 +15361,8 @@
       "footerMode": {
         "pageProgress": "Footer info: page + progress",
         "sessionTimeLeft": "Footer info: reading session + time left",
-        "chapterTimeLeft": "Footer info: chapter + chapter time left"
+        "chapterTimeLeft": "Footer info: chapter + chapter time left",
+        "chapterPagesLeft": "Footer info: chapter + pages left in chapter"
       }
     },
     "footer": {
@@ -15415,6 +15416,15 @@
       "flow": {
         "paginated": "Pages",
         "scrolled": "Scroll"
+      },
+      "pageLines": "Page break lines",
+      "pageLinesHint": "Show a subtle line where each page ends while scrolling",
+      "footerDisplay": "Footer info",
+      "footerOptions": {
+        "pageProgress": "Page + progress",
+        "sessionTimeLeft": "Session + time left",
+        "chapterTimeLeft": "Chapter time left",
+        "chapterPagesLeft": "Pages left in chapter"
       },
       "pageSpreads": "Page spreads",
       "pageSpreadsHint": "Choose how this image-based EPUB pairs pages.",

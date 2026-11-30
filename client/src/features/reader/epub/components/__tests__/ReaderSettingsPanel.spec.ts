@@ -28,6 +28,7 @@ function makeState(overrides: Partial<ReaderState> = {}): ReaderState {
     isDark: false,
     themeName: 'default',
     flow: 'paginated',
+    showPageLines: false,
     fixedLayoutSpread: 'auto',
     ...overrides,
   }
@@ -321,6 +322,30 @@ describe('ReaderSettingsPanel', () => {
 
     expect(wrapper.text()).not.toContain('Page spreads')
     expect(wrapper.text()).not.toContain('Single page')
+  })
+
+  it('shows page break lines toggle only in scrolled flow and emits update', async () => {
+    const paginated = mountPanel({ state: makeState({ flow: 'paginated', showPageLines: false }) })
+    expect(paginated.text()).not.toContain('Page break lines')
+
+    const scrolled = mountPanel({ state: makeState({ flow: 'scrolled', showPageLines: false }) })
+    expect(scrolled.text()).toContain('Page break lines')
+    const toggle = scrolled.findAll('button[role="switch"]').find((btn) => {
+      const labelledBy = btn.attributes('aria-labelledby')
+      return labelledBy && scrolled.find(`#${labelledBy}`).text() === 'Page break lines'
+    })
+    expect(toggle).toBeDefined()
+    await toggle?.trigger('click')
+    expect(scrolled.emitted('update')?.[0]).toEqual([{ showPageLines: true }])
+  })
+
+  it('allows selecting pages left in chapter from the footer info selector', async () => {
+    const wrapper = mountPanel({ footerMode: 0 })
+    const select = wrapper.find('select')
+    expect(select.exists()).toBe(true)
+    expect(select.text()).toContain('Pages left in chapter')
+    await select.setValue('3')
+    expect(wrapper.emitted('update:footerMode')?.[0]).toEqual([3])
   })
 
   describe('font style', () => {

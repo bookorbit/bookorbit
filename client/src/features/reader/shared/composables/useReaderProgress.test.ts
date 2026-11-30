@@ -4,7 +4,7 @@ import { ref } from 'vue'
 vi.mock('@/lib/api', () => ({ api: vi.fn<(...args: unknown[]) => unknown>() }))
 
 import { api } from '@/lib/api'
-import { formatTimeRemaining, useReaderProgress, type NewerPosition } from './useReaderProgress'
+import { formatChapterPagesRemaining, formatTimeRemaining, useReaderProgress, type NewerPosition } from './useReaderProgress'
 
 const mockApi = vi.mocked(api)
 
@@ -1058,7 +1058,7 @@ describe('useReaderProgress', () => {
       expect(footerMode.value).toBe(2)
     })
 
-    it('cycles 0 -> 1 -> 2 -> 0', () => {
+    it('cycles 0 -> 1 -> 2 -> 3 -> 0', () => {
       const elapsedMinutes = ref(0)
       const { footerMode, cycleFooterMode } = useReaderProgress(1, 42, elapsedMinutes)
 
@@ -1068,7 +1068,35 @@ describe('useReaderProgress', () => {
       cycleFooterMode()
       expect(footerMode.value).toBe(2)
       cycleFooterMode()
+      expect(footerMode.value).toBe(3)
+      cycleFooterMode()
       expect(footerMode.value).toBe(0)
     })
+
+    it('renders pages left in chapter for footer mode 3', () => {
+      const elapsedMinutes = ref(0)
+      const { onRelocate, footerContent } = useReaderProgress(1, 42, elapsedMinutes, 3)
+
+      onRelocate({
+        fraction: 0.4,
+        section: { current: 2, total: 10 },
+        sectionPages: { current: 3, total: 7, remaining: 4 },
+      })
+
+      expect(footerContent.value).toEqual({
+        left: 'Ch. 3 of 10',
+        right: '4 pages left in ch.',
+      })
+    })
+  })
+})
+
+describe('formatChapterPagesRemaining', () => {
+  it('formats singular, plural, last page, and unavailable counts', () => {
+    expect(formatChapterPagesRemaining(null, 5)).toBe('')
+    expect(formatChapterPagesRemaining(2, 0)).toBe('')
+    expect(formatChapterPagesRemaining(0, 5)).toBe('Last page in ch.')
+    expect(formatChapterPagesRemaining(1, 5)).toBe('1 page left in ch.')
+    expect(formatChapterPagesRemaining(6, 10)).toBe('6 pages left in ch.')
   })
 })

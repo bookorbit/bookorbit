@@ -130,10 +130,13 @@ function sanitizeEpubPartialSettings(settings: unknown): Partial<EpubReaderSetti
   if (settings.flow === 'paginated' || settings.flow === 'scrolled') {
     out.flow = settings.flow
   }
+  if (typeof settings.showPageLines === 'boolean') {
+    out.showPageLines = settings.showPageLines
+  }
   if (typeof settings.overrideBookFormatting === 'boolean') {
     out.overrideBookFormatting = settings.overrideBookFormatting
   }
-  if (settings.footerDisplayMode === 0 || settings.footerDisplayMode === 1 || settings.footerDisplayMode === 2) {
+  if (settings.footerDisplayMode === 0 || settings.footerDisplayMode === 1 || settings.footerDisplayMode === 2 || settings.footerDisplayMode === 3) {
     out.footerDisplayMode = settings.footerDisplayMode
   }
   if (settings.fixedLayoutSpread === 'auto' || settings.fixedLayoutSpread === 'none') {

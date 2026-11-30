@@ -458,7 +458,7 @@ export class View extends HTMLElement {
     return this.dispatchEvent(new CustomEvent(name, { detail, cancelable }))
   }
 
-  #onRelocate({ reason, range, index, fraction, size }) {
+  #onRelocate({ reason, range, index, fraction, size, sectionPages }) {
     const progress = this.#sectionProgress?.getProgress(index, fraction, size) ?? {}
     const tocItem = this.#tocProgress?.getProgress(index, range)
     const pageItem = this.#pageProgress?.getProgress(index, range)
@@ -474,6 +474,7 @@ export class View extends HTMLElement {
       reason,
       tocItem,
       pageItem,
+      sectionPages,
       cfi,
       range,
       source,

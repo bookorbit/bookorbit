@@ -2,7 +2,7 @@ import { computed, onUnmounted, ref, unref, type MaybeRef, type Ref } from 'vue'
 import { fetchFileProgress, saveReadingProgress } from '@/lib/reading-progress'
 import type { FoliateRenderer, RelocateDetail } from '../../epub/composables/useFoliate'
 
-export type FooterDisplayMode = 0 | 1 | 2
+export type FooterDisplayMode = 0 | 1 | 2 | 3
 
 export interface ReaderProgressOptions {
   trackingEnabled?: MaybeRef<boolean>
@@ -77,6 +77,14 @@ export function formatTimeRemaining(minutes: number): string {
   return `${hours} hr ${remainder} min`
 }
 
+export function formatChapterPagesRemaining(remaining: number | null, total: number): string {
+  if (remaining === null || !Number.isFinite(remaining) || !Number.isFinite(total) || total <= 0) return ''
+  const clamped = Math.max(0, Math.round(remaining))
+  if (clamped === 0) return 'Last page in ch.'
+  if (clamped === 1) return '1 page left in ch.'
+  return `${clamped} pages left in ch.`
+}
+
 export function useReaderProgress(
   bookId: number,
   fileId: number,
@@ -107,6 +115,9 @@ export function useReaderProgress(
   const locationTotal = ref(0)
   const sectionCurrent = ref(0)
   const sectionTotal = ref(0)
+  const sectionPageCurrent = ref(0)
+  const sectionPageTotal = ref(0)
+  const sectionPagesRemaining = ref<number | null>(null)
   const timeSection = ref(0)
   const timeTotal = ref(0)
 
@@ -200,6 +211,15 @@ export function useReaderProgress(
     locationTotal.value = detail?.location?.total ?? 0
     sectionCurrent.value = detail?.section?.current ?? 0
     sectionTotal.value = detail?.section?.total ?? 0
+    if (detail?.sectionPages && Number.isFinite(detail.sectionPages.total) && detail.sectionPages.total > 0) {
+      sectionPageCurrent.value = Math.max(1, detail.sectionPages.current)
+      sectionPageTotal.value = Math.max(1, detail.sectionPages.total)
+      sectionPagesRemaining.value = Math.max(0, detail.sectionPages.remaining)
+    } else {
+      sectionPageCurrent.value = 0
+      sectionPageTotal.value = 0
+      sectionPagesRemaining.value = null
+    }
     timeSection.value = detail?.time?.section ?? 0
     timeTotal.value = detail?.time?.total ?? 0
 
@@ -348,7 +368,7 @@ export function useReaderProgress(
   }
 
   function cycleFooterMode() {
-    footerMode.value = ((footerMode.value + 1) % 3) as FooterDisplayMode
+    footerMode.value = ((footerMode.value + 1) % 4) as FooterDisplayMode
   }
 
   function buildFooterContent(mode: FooterDisplayMode): { left: string; right: string } {
@@ -370,8 +390,16 @@ export function useReaderProgress(
         const right = timeSection.value > 0 ? `${formatTimeRemaining(timeSection.value)} left in ch.` : `${pct}%`
         return { left, right }
       }
+      case 3: {
+        const left = sectionTotal.value > 0 ? `Ch. ${sectionCurrent.value + 1} of ${sectionTotal.value}` : ''
+        const pagesText = formatChapterPagesRemaining(sectionPagesRemaining.value, sectionPageTotal.value)
+        const right = pagesText || `${pct}%`
+        return { left, right }
+      }
     }
   }
+
+  const footerContent = computed(() => buildFooterContent(footerMode.value))
 
   function updateHeadsFeet(renderer: FoliateRenderer, theme: { fg: string; bg: string }) {
     if (!renderer || !renderer.heads?.length) return
@@ -483,9 +511,13 @@ export function useReaderProgress(
     locationTotal,
     sectionCurrent,
     sectionTotal,
+    sectionPageCurrent,
+    sectionPageTotal,
+    sectionPagesRemaining,
     timeSection,
     timeTotal,
     footerMode,
+    footerContent,
     load,
     checkForNewerPosition,
     adoptNewerPosition,

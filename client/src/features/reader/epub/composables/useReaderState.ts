@@ -40,6 +40,7 @@ export interface ReaderState {
   isDark: boolean
   themeName: string
   flow: 'paginated' | 'scrolled'
+  showPageLines: boolean
   fixedLayoutSpread: EpubReaderSettings['fixedLayoutSpread']
 }
 
@@ -66,6 +67,7 @@ const defaults: ReaderState = {
   isDark: false,
   themeName: 'default',
   flow: 'paginated',
+  showPageLines: EPUB_READER_DEFAULTS.showPageLines,
   fixedLayoutSpread: 'auto',
 }
 
@@ -88,6 +90,7 @@ export function useReaderState() {
   const isDark = ref(defaults.isDark)
   const themeName = ref(defaults.themeName)
   const flow = ref<'paginated' | 'scrolled'>(defaults.flow)
+  const showPageLines = ref(defaults.showPageLines)
   const fixedLayoutSpread = ref<EpubReaderSettings['fixedLayoutSpread']>(defaults.fixedLayoutSpread)
 
   const fontFaceCSS = ref('')
@@ -111,6 +114,7 @@ export function useReaderState() {
     isDark: isDark.value,
     themeName: themeName.value,
     flow: flow.value,
+    showPageLines: showPageLines.value,
     fixedLayoutSpread: fixedLayoutSpread.value,
   }))
 
@@ -303,6 +307,11 @@ export function useReaderState() {
       renderer.removeAttribute('margin')
     }
     renderer.setAttribute('flow', rendererFlow)
+    if (rendererFlow === 'scrolled' && s.showPageLines) {
+      renderer.setAttribute('page-lines', '')
+    } else {
+      renderer.removeAttribute('page-lines')
+    }
     if (typeof renderer.setStyles === 'function') {
       renderer.setStyles(generateCSS())
     }
@@ -362,6 +371,9 @@ export function useReaderState() {
   function setFlow(v: 'paginated' | 'scrolled') {
     flow.value = v
   }
+  function setShowPageLines(v: boolean) {
+    showPageLines.value = v
+  }
   function setFixedLayoutSpread(v: EpubReaderSettings['fixedLayoutSpread']) {
     fixedLayoutSpread.value = v
   }
@@ -390,6 +402,7 @@ export function useReaderState() {
     isDark,
     themeName,
     flow,
+    showPageLines,
     fixedLayoutSpread,
     currentTheme,
     activeMode,
@@ -414,6 +427,7 @@ export function useReaderState() {
     setIsDark,
     setThemeName,
     setFlow,
+    setShowPageLines,
     setFixedLayoutSpread,
     setFontFaceCSS,
   }

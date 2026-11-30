@@ -265,8 +265,8 @@ describe('ReaderPreferencesService', () => {
       fixedLayoutSpread: 'auto' as const,
     };
 
-    it('accepts valid footerDisplayMode values (0, 1, 2) in full epub defaults', async () => {
-      for (const mode of [0, 1, 2] as const) {
+    it('accepts valid footerDisplayMode values (0, 1, 2, 3) in full epub defaults', async () => {
+      for (const mode of [0, 1, 2, 3] as const) {
         vi.clearAllMocks();
         mockRepo.upsertDefault.mockResolvedValue(undefined);
         await service.upsertDefault(1, 'epub', {
@@ -277,11 +277,19 @@ describe('ReaderPreferencesService', () => {
       }
     });
 
+    it('accepts optional showPageLines in full and partial epub settings', async () => {
+      await service.upsertDefault(1, 'epub', {
+        ...validEpubDefaults,
+        showPageLines: true,
+      });
+      expect(mockRepo.upsertDefault).toHaveBeenCalledWith(1, 'epub', expect.objectContaining({ showPageLines: true }));
+    });
+
     it('rejects invalid footerDisplayMode values in epub defaults', async () => {
       await expect(
         service.upsertDefault(1, 'epub', {
           ...validEpubDefaults,
-          footerDisplayMode: 3,
+          footerDisplayMode: 4,
         }),
       ).rejects.toThrow(BadRequestException);
       await expect(

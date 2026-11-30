@@ -25,6 +25,7 @@ export interface RelocateDetail {
   total?: number
   tocItem?: { label?: string; href?: string }
   section?: { current: number; total: number }
+  sectionPages?: { current: number; total: number; remaining: number }
   location?: { current: number; next: number; total: number }
   time?: { section: number; total: number }
 }

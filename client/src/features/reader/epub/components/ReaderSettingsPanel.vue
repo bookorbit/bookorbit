@@ -32,6 +32,7 @@ import {
   Sun,
 } from '@lucide/vue'
 import type { ReaderState } from '../composables/useReaderState'
+import type { FooterDisplayMode } from '@/features/reader/shared/composables/useReaderProgress'
 import type { FontFamily, useCustomFonts } from '../composables/useCustomFonts'
 import { themes } from '../constants/themes'
 import { BUILTIN_READER_FONT_OPTIONS, type ReaderBuiltInFontOption } from '@/features/reader/shared/constants/font-options'
@@ -49,6 +50,7 @@ const props = defineProps<{
   customFonts?: ReturnType<typeof useCustomFonts>
   isFixedLayout?: boolean
   canReset?: boolean
+  footerMode?: FooterDisplayMode
   toolbarPinnedByDefault: boolean
   toolbarPinned: boolean
 }>()
@@ -56,6 +58,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [partial: Partial<ReaderState>]
   reset: []
+  'update:footerMode': [mode: FooterDisplayMode]
   'update:toolbarPinnedByDefault': [pinned: boolean]
   toggleToolbarPin: []
 }>()
@@ -69,6 +72,9 @@ const isScrolled = ref(false)
 const fontStyleLabelId = `reader-font-style-${useId()}`
 const toolbarPinLabelId = useId()
 const toolbarPinHintId = useId()
+const pageLinesLabelId = `reader-page-lines-${useId()}`
+const pageLinesHintId = `reader-page-lines-hint-${useId()}`
+const footerModeSelectId = `reader-footer-mode-${useId()}`
 const justifyLabelId = `reader-justify-${useId()}`
 const hyphenationLabelId = `reader-hyphenation-${useId()}`
 
@@ -228,6 +234,15 @@ function setPageWidth(value: number) {
 
 function setFlow(value: string) {
   emit('update', { flow: value as ReaderState['flow'] })
+}
+
+function setShowPageLines(value: boolean) {
+  emit('update', { showPageLines: value })
+}
+
+function setFooterMode(event: Event) {
+  const mode = Number((event.target as HTMLSelectElement).value) as FooterDisplayMode
+  emit('update:footerMode', mode)
 }
 
 function setFixedLayoutSpread(value: string) {
@@ -638,6 +653,32 @@ const cardBaseClass =
             :aria-label="t('reader.settings.readingFlow')"
             @update:model-value="setFlow"
           />
+          <div v-if="state.flow === 'scrolled'" class="mt-3 flex items-center justify-between gap-3">
+            <div>
+              <p :id="pageLinesLabelId" class="text-[13px] font-medium text-foreground">{{ t('reader.settings.pageLines') }}</p>
+              <p :id="pageLinesHintId" class="mt-0.5 text-xs text-muted-foreground">{{ t('reader.settings.pageLinesHint') }}</p>
+            </div>
+            <ToggleSwitch
+              :model-value="state.showPageLines"
+              :aria-labelledby="pageLinesLabelId"
+              :aria-describedby="pageLinesHintId"
+              @update:model-value="setShowPageLines"
+            />
+          </div>
+          <div v-if="footerMode !== undefined" class="mt-3 flex items-center justify-between gap-3">
+            <label :for="footerModeSelectId" class="text-[13px] font-medium text-foreground">{{ t('reader.settings.footerDisplay') }}</label>
+            <select
+              :id="footerModeSelectId"
+              class="rounded-md border border-border bg-card px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              :value="footerMode"
+              @change="setFooterMode"
+            >
+              <option :value="0">{{ t('reader.settings.footerOptions.pageProgress') }}</option>
+              <option :value="1">{{ t('reader.settings.footerOptions.sessionTimeLeft') }}</option>
+              <option :value="2">{{ t('reader.settings.footerOptions.chapterTimeLeft') }}</option>
+              <option :value="3">{{ t('reader.settings.footerOptions.chapterPagesLeft') }}</option>
+            </select>
+          </div>
         </div>
 
         <details class="group/adv">
