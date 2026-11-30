@@ -21,6 +21,7 @@ const props = withDefaults(
     decoding?: 'async' | 'auto' | 'sync'
     backdropClass?: string
     imageClass?: string
+    hoverBlur?: boolean
     resetKey?: string | number | null
     spine?: boolean
     isComic?: boolean
@@ -40,6 +41,7 @@ const props = withDefaults(
     decoding: 'async',
     backdropClass: 'blur-md brightness-90',
     imageClass: '',
+    hoverBlur: false,
     resetKey: null,
     spine: true,
     isComic: false,
@@ -187,6 +189,21 @@ function handleImageError() {
         @load="handleImageLoad"
         @error="handleImageError"
       />
+      <Transition
+        enter-active-class="transition-opacity duration-150 ease-out motion-reduce:transition-none"
+        leave-active-class="transition-opacity duration-150 ease-out motion-reduce:transition-none"
+        enter-from-class="opacity-0"
+        leave-to-class="opacity-0"
+      >
+        <span
+          v-if="hoverBlur && loaded"
+          class="pointer-events-none absolute inset-0 z-[2] [mask-image:linear-gradient(to_top,black_18%,transparent_52%)]"
+          data-testid="cover-hover-blur"
+          aria-hidden="true"
+        >
+          <img :key="src ?? ''" :src="src ?? ''" :class="['absolute inset-0 h-full w-full blur-[3px]', imageFitClass, imageClass]" alt="" />
+        </span>
+      </Transition>
       <span v-if="showSpineLayer" class="book-cover-spine-layer absolute inset-0 z-[3]" :data-cover-spine="spineMode" :style="spineStyle" />
     </span>
   </template>

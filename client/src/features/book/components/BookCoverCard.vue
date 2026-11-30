@@ -201,8 +201,11 @@ const ratingColor = computed(() => {
 const coverLoaded = ref(false)
 const coverFailed = ref(false)
 const coverImageRatio = ref<number | null>(null)
+const coverHovered = ref(false)
+const coverFocused = ref(false)
 const isMissing = computed(() => props.book.status === 'missing')
 const showMobileOverlay = ref(false)
+const showHoverBlur = computed(() => !props.selectionMode && (coverHovered.value || coverFocused.value || showMobileOverlay.value))
 const root = ref<HTMLElement | null>(null)
 const coverSlotRatio = computed(() => coverAspectRatioValue(String(effectiveCoverAspectRatio.value)))
 const coverOverlayFrameStyle = computed(() => {
@@ -316,6 +319,23 @@ function revealTouchOverlay() {
   showMobileOverlay.value = true
 }
 
+function handleCoverPointerEnter(event: PointerEvent) {
+  coverHovered.value = event.pointerType !== 'touch' && window.matchMedia('(hover: hover)').matches
+}
+
+function handleCoverPointerLeave() {
+  coverHovered.value = false
+}
+
+function handleCoverFocusIn() {
+  coverFocused.value = true
+}
+
+function handleCoverFocusOut(event: FocusEvent) {
+  coverFocused.value =
+    event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)
+}
+
 /** Touch has no hover, so holding a card reveals the panel that hovering shows. */
 const {
   onPointerDown: handleCoverPointerDown,
@@ -397,7 +417,7 @@ const overlayVisibilityClass = computed(() =>
     : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100',
 )
 const panelRevealClass = computed(() =>
-  showMobileOverlay.value ? '' : 'translate-y-1.5 group-hover:translate-y-0 group-focus-within:translate-y-0 motion-reduce:translate-y-0',
+  showMobileOverlay.value ? '' : 'translate-y-1 group-hover:translate-y-0 group-focus-within:translate-y-0 motion-reduce:translate-y-0',
 )
 const showBelowCoverLabelArea = computed(() => props.showLabel && cardInfoMode.value === 'below-cover')
 
@@ -520,6 +540,10 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
     <!-- Cover -->
     <div
       class="group [-webkit-touch-callout:none]"
+      @pointerenter="handleCoverPointerEnter"
+      @pointerleave="handleCoverPointerLeave"
+      @focusin="handleCoverFocusIn"
+      @focusout="handleCoverFocusOut"
       @pointerdown="handleCoverPointerDown"
       @pointermove="handleCoverPointerMove"
       @pointerup="handleCoverPointerUp"
@@ -546,6 +570,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
           :alt="book.title ?? ''"
           :frame-aspect-ratio="effectiveCoverAspectRatio"
           :image-class="isMissing ? 'brightness-50' : ''"
+          :hover-blur="showHoverBlur"
           :spine="!isAudiobook"
           :is-comic="isComic"
           :authors="book.authors"
@@ -679,11 +704,11 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
           <div
             v-if="!selectionMode"
             data-testid="grid-card-hover-overlay"
-            class="absolute inset-0 z-20 flex flex-col justify-end p-[clamp(6px,5cqi,12px)] transition-opacity duration-150"
+            class="absolute inset-0 z-20 flex flex-col justify-end p-[clamp(6px,5cqi,12px)] transition-opacity duration-150 ease-out motion-reduce:transition-none"
             :class="overlayVisibilityClass"
           >
             <BookCardHoverPanel
-              class="transition-transform duration-240 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none"
+              class="transition-transform duration-150 ease-out motion-reduce:transition-none"
               :class="panelRevealClass"
               :action="dockAction"
               :own-keys="ownFormatKeys"

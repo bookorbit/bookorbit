@@ -125,6 +125,24 @@ describe('BookCoverArtwork', () => {
     expect(frame.attributes('style')).toContain('translateX(-50%)')
   })
 
+  it('renders the decorative hover blur only for loaded, active artwork in its fitted frame', async () => {
+    const wrapper = mountArtwork({ mode: 'natural-bottom' })
+    const blurSelector = '[data-testid="cover-hover-blur"]'
+
+    await wrapper.setProps({ hoverBlur: true })
+    expect(wrapper.find(blurSelector).exists()).toBe(false)
+
+    const image = await triggerMainImageLoad(wrapper, 1200, 600)
+    const frame = wrapper.get('.book-cover-artwork-frame--natural')
+    const blur = frame.get(blurSelector)
+    expect(blur.attributes('aria-hidden')).toBe('true')
+    expect(blur.get('img').attributes()).toMatchObject({ src: image.attributes('src'), alt: '' })
+    expect(blur.get('img').classes()).toContain('object-cover')
+
+    await wrapper.setProps({ hoverBlur: false })
+    expect(wrapper.find(blurSelector).exists()).toBe(false)
+  })
+
   it('uses the global display mode when no explicit mode is provided', async () => {
     bookCoverDisplayMode.value = 'fill-crop'
     const wrapper = mountArtwork()
