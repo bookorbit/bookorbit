@@ -91,6 +91,14 @@ function groupLabelOf(prefix: string, tags: string[]): string | null {
   return label.length > 0 ? label : null;
 }
 
+/** One key for a group however it is written: `[GroupA] Chapter 1` and `GroupA_Chapter 2` match. */
+function groupKey(label: string | null): string {
+  return (label ?? "")
+    .toLowerCase()
+    .replace(/[\s_.\-]+/g, " ")
+    .trim();
+}
+
 /**
  * What a file name holds: a chapter (`c012`, `Ch. 10.5`, `Chapter 1A`, `#7`, or failing a marker, a
  * lone number outside brackets and volume tokens, `012.cbz`), a special (`Omake`, `Bonus Chapter 1`),
@@ -111,7 +119,7 @@ function parseFile(path: string): FileKind {
       parsed: {
         number: Number(marked[1].replace(",", ".")),
         suffix: (marked[2] ?? "").toLowerCase(),
-        group: `${prefix} ${tags.join(" ")}`.toLowerCase().replace(/\s+/g, " ").trim(),
+        group: groupKey(groupLabelOf(prefix, tags)),
         groupLabel: groupLabelOf(prefix, tags),
         title: titleAfter(stem.slice(marked.index + marked[0].length)),
         marked: true,
@@ -132,7 +140,7 @@ function parseFile(path: string): FileKind {
     parsed: {
       number: Number(chosen[1]),
       suffix: (chosen[2] ?? "").toLowerCase(),
-      group: `${prefix} ${tags.join(" ")}`.toLowerCase().replace(/\s+/g, " ").trim(),
+      group: groupKey(groupLabelOf(prefix, tags)),
       groupLabel: groupLabelOf(prefix, tags),
       title: titleAfter(bare.slice(chosen.index + chosen[0].length)),
       marked: false,

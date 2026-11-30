@@ -65,6 +65,14 @@ describe('comicChapters', () => {
     ]);
   });
 
+  it('knows a group as one however its name is written', () => {
+    const chapters = comicChapters(['[GroupA] Chapter 1.cbz', 'GroupA_Chapter 2.cbz', 'GroupB_Chapter 2.cbz'].map((name, id) => file(id, name)));
+    const groupOf = (id: number) => chapters.find((chapter) => chapter.file.id === id)!.group;
+
+    expect(groupOf(0)).toBe(groupOf(1));
+    expect(groupOf(1)).not.toBe(groupOf(2));
+  });
+
   it('keeps both formats of a chapter stored twice, told apart by format', () => {
     const chapters = comicChapters(['Chapter 1.cbr', 'Chapter 1.cbz', 'Chapter 2.cbz'].map((name, id) => file(id, name)));
 

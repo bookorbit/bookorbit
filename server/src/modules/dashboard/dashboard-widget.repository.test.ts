@@ -1,6 +1,8 @@
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { Test } from '@nestjs/testing';
 
+import { DB } from '../../db';
 import { readingAttempts, readingSessions, userReadingDailyStats } from '../../db/schema';
 import { computeLongestStreak, computeStreakData, resolveResumeModes } from './dashboard-widget.calculations';
 import { DashboardWidgetRepository } from './dashboard-widget.repository';
@@ -444,13 +446,18 @@ describe('DashboardWidgetRepository.getDiversityData', () => {
   });
 });
 
+async function moduleRepo(db: unknown): Promise<DashboardWidgetRepository> {
+  const module = await Test.createTestingModule({ providers: [DashboardWidgetRepository, { provide: DB, useValue: db }] }).compile();
+  return module.get(DashboardWidgetRepository);
+}
+
 describe('DashboardWidgetRepository chapter volumes', () => {
   const file = (id: number, name: string) => ({ bookId: 4, id, absolutePath: `/manga/Abyss/Volume 01/${name}`, format: 'cbz' });
   const read = (bookFileId: number, percentage: number, day: number) => ({ bookFileId, percentage, lastReadAt: new Date(Date.UTC(2026, 10, day)) });
 
-  function resume(rows: unknown[], files = [file(1, 'Chapter 1.cbz'), file(2, 'Chapter 2.cbz'), file(3, 'Chapter 3.cbz')]) {
+  async function resume(rows: unknown[], files = [file(1, 'Chapter 1.cbz'), file(2, 'Chapter 2.cbz'), file(3, 'Chapter 3.cbz')]) {
     const db = { select: vi.fn(() => makeQuery(rows)) };
-    const repo = new DashboardWidgetRepository(db as never);
+    const repo = await moduleRepo(db);
     return (
       repo as unknown as { findChapterVolumeResume: (userId: number, rows: unknown[]) => Promise<Map<number, unknown>> }
     ).findChapterVolumeResume(7, files);
@@ -477,7 +484,7 @@ describe('DashboardWidgetRepository currently reading order', () => {
   it('orders by the latest read across every file of a book, so a volume read in later chapters keeps its place', async () => {
     const query = makeQuery([]);
     const db = { select: vi.fn(() => query) };
-    const repo = new DashboardWidgetRepository(db as never);
+    const repo = await moduleRepo(db);
 
     await repo.getCurrentlyReadingBooks(7, [1]);
 

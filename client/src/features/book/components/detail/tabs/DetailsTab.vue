@@ -973,7 +973,7 @@ const readTargetReady = computed(() => !readsChapters.value || chapterProgressLo
 
 const activityStats = computed(() => {
   const stats = readingStats.value
-  return stats && volumePercentage.value !== null ? { ...stats, latestEndProgress: volumePercentage.value } : stats
+  return stats && readsChapters.value && volumePercentage.value !== null ? { ...stats, latestEndProgress: volumePercentage.value } : stats
 })
 
 const resumeChapterFileId = computed(() => {
