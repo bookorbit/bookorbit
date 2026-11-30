@@ -342,10 +342,12 @@ export class DashboardRepository {
         else ${audiobookProgress.updatedAt}
       end
     `;
-    // A volume kept as one archive per chapter is finished by its read status alone, which follows
-    // every chapter: its primary file at 100% is only its first chapter read.
-    const chapterVolume = sql<boolean>`(select count(*) from book_files sibling where sibling.book_id = ${books.id} and sibling.role = 'content' and lower(sibling.format) in (${COMIC_FORMATS_SQL})) > 1`;
-    const completionPredicate = sql<boolean>`${userBookStatus.status} in ('read', 'skimmed') or (${mergedProgress} >= 100 and not ${chapterVolume})`;
+    // A book of several comic archives may be a volume kept as one archive per chapter, whose
+    // primary file at 100% is only its first chapter read. Its read status follows every chapter, so
+    // once it has one, that decides. The chapter test reads file names and has no SQL form, so a
+    // book of whole volumes with no status yet still finishes by its progress, as before.
+    const severalComics = sql<boolean>`(select count(*) from book_files sibling where sibling.book_id = ${books.id} and sibling.role = 'content' and lower(sibling.format) in (${COMIC_FORMATS_SQL})) > 1`;
+    const completionPredicate = sql<boolean>`${userBookStatus.status} in ('read', 'skimmed') or (${mergedProgress} >= 100 and (${userBookStatus.status} is null or not ${severalComics}))`;
     const cfClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
     const libraryIdList = sql.join(
       accessibleLibraryIds.map((libraryId) => sql`${libraryId}`),

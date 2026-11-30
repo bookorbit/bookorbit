@@ -354,6 +354,27 @@ describe('BookCoverCard - present state', () => {
     expect(routerPushMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 2, fileId: 12 } }))
   })
 
+  it('listens from an audiobook card even when the book also holds comic chapters', async () => {
+    const book: BookCard = {
+      ...presentBook,
+      files: [
+        { id: 10, format: 'cbz', role: 'primary', sizeBytes: null },
+        { id: 11, format: 'cbz', role: 'content', sizeBytes: null },
+        { id: 20, format: 'm4b', role: 'content', sizeBytes: null },
+      ],
+      chapterCount: 2,
+      resumeFileId: 11,
+    }
+    const wrapper = mount(BookCoverCard, {
+      props: { book, mediaKind: 'audiobook' },
+      global: { ...globalStubs, provide: { [COVER_ASPECT_RATIO_KEY as symbol]: ref('2/3') } },
+    })
+
+    await wrapper.get('[data-testid="grid-card-primary-action"]').trigger('click')
+
+    expect(routerPushMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 2, fileId: 20 } }))
+  })
+
   it('opens book details on a card click', async () => {
     const wrapper = mountCard(presentBook)
 

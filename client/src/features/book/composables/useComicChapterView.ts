@@ -24,18 +24,28 @@ export function useComicChapterView(key: Ref<string>) {
     }
   }
 
-  async function setView(next: ComicChapterView): Promise<void> {
-    picked = true
-    view.value = next
+  // Saves go one at a time, so a quick grid, list, grid lands as grid: the server merges each into
+  // what it has, and two at once could finish in either order.
+  let saving: Promise<void> = Promise.resolve()
+
+  async function save(forKey: string, next: ComicChapterView): Promise<void> {
     try {
       await api(ENDPOINT, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings: { views: { [key.value]: next } } satisfies ComicChapterViewPreferences }),
+        body: JSON.stringify({ settings: { views: { [forKey]: next } } satisfies ComicChapterViewPreferences }),
       })
     } catch {
       // The view still changes here; it is only not remembered.
     }
+  }
+
+  function setView(next: ComicChapterView): Promise<void> {
+    picked = true
+    view.value = next
+    const forKey = key.value
+    saving = saving.then(() => save(forKey, next))
+    return saving
   }
 
   watch(

@@ -124,6 +124,7 @@ describe('comicChapters', () => {
 
   it('takes the number written before a title over one inside it, and passes over digits in a series name', () => {
     expect(names('002 - Part 1.cbz', '001 - Part 2.cbz')).toEqual(['001 - Part 2.cbz', '002 - Part 1.cbz']);
+    expect(names('002 - Part 1 - Dusk.cbz', '001 - Part 2 - Dawn.cbz')).toEqual(['001 - Part 2 - Dawn.cbz', '002 - Part 1 - Dusk.cbz']);
     expect(names('Fate 2 013.cbz', 'Fate 2 012.cbz')).toEqual(['Fate 2 012.cbz', 'Fate 2 013.cbz']);
   });
 

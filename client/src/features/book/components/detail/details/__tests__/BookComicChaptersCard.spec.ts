@@ -103,6 +103,34 @@ describe('BookComicChaptersCard', () => {
     expect(otherSeries.get('[data-test="chapter-list"]').attributes('data-layout')).toBe('tiles')
   })
 
+  it('saves quick switches one after another so the last choice is the one kept', async () => {
+    const wrapper = render()
+    await flushPromises()
+    const answers: Array<() => void> = []
+    apiMock.mockImplementation((_url, init) => {
+      if (init?.method !== 'PUT') return Promise.resolve({ ok: true, json: async () => ({ settings: { views: savedViews } }) })
+      return new Promise((resolve) =>
+        answers.push(() => {
+          Object.assign(savedViews, (JSON.parse(String(init.body)) as { settings: { views: Record<string, string> } }).settings.views)
+          resolve({ ok: true, json: async () => ({}) })
+        }),
+      )
+    })
+
+    await wrapper.get('[data-test="chapter-view-list"]').trigger('click')
+    await wrapper.get('[data-test="chapter-view-grid"]').trigger('click')
+    await flushPromises()
+    expect(answers).toHaveLength(1)
+
+    answers[0]!()
+    await flushPromises()
+    expect(answers).toHaveLength(2)
+    answers[1]!()
+    await flushPromises()
+
+    expect(savedViews).toEqual({ 'series:3': 'grid' })
+  })
+
   it('keeps a view picked before the saved one arrives', async () => {
     let answer: (value: { ok: boolean; json: () => Promise<unknown> }) => void = () => {}
     apiMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))

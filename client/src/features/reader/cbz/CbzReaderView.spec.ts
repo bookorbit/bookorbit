@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
     title: string | null
     release: string | null
     slot: string
+    group: string
   }>,
   nextBook: null as { bookId: number; fileId: number; format: string; title: string; seriesIndex: string } | null,
   loadNextBook: vi.fn<(seriesId: number | null, bookId: number) => Promise<void>>().mockResolvedValue(undefined),
@@ -429,8 +430,8 @@ describe('CbzReaderView', () => {
     mocks.savedPageNumber = 3
     mocks.nextBook = NEXT_BOOK
     mocks.chapters = [
-      { file: { id: 22, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null, release: null, slot: '1' },
-      { file: { id: 23, format: 'cbr', filename: 'Chapter 002.cbr' }, number: '2', title: null, release: null, slot: '2' },
+      { file: { id: 22, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null, release: null, slot: '1', group: '' },
+      { file: { id: 23, format: 'cbr', filename: 'Chapter 002.cbr' }, number: '2', title: null, release: null, slot: '2', group: '' },
     ]
 
     const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })
@@ -455,10 +456,10 @@ describe('CbzReaderView', () => {
     mocks.savedPageNumber = 3
     mocks.nextBook = NEXT_BOOK
     mocks.chapters = [
-      { file: { id: 21, format: 'cbz', filename: 'A_Chapter 001.cbz' }, number: '1', title: null, release: 'A', slot: '1' },
-      { file: { id: 22, format: 'cbz', filename: 'B_Chapter 001.cbz' }, number: '1', title: null, release: 'B', slot: '1' },
-      { file: { id: 23, format: 'cbz', filename: 'A_Chapter 002.cbz' }, number: '2', title: null, release: 'A', slot: '2' },
-      { file: { id: 24, format: 'cbz', filename: 'B_Chapter 002.cbz' }, number: '2', title: null, release: 'B', slot: '2' },
+      { file: { id: 21, format: 'cbz', filename: 'A_Chapter 001.cbz' }, number: '1', title: null, release: 'A', slot: '1', group: 'A_' },
+      { file: { id: 22, format: 'cbz', filename: 'B_Chapter 001.cbz' }, number: '1', title: null, release: 'B', slot: '1', group: 'B_' },
+      { file: { id: 23, format: 'cbz', filename: 'A_Chapter 002.cbz' }, number: '2', title: null, release: 'A', slot: '2', group: 'A_' },
+      { file: { id: 24, format: 'cbz', filename: 'B_Chapter 002.cbz' }, number: '2', title: null, release: 'B', slot: '2', group: 'B_' },
     ]
 
     const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })
@@ -472,14 +473,37 @@ describe('CbzReaderView', () => {
     wrapper.unmount()
   })
 
+  it('writes a one-page chapter as read before handing off to the next chapter', async () => {
+    mocks.savedMode = 'paginated'
+    mocks.pageCount = 1
+    mocks.savedPageNumber = 1
+    mocks.chapters = [
+      { file: { id: 22, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null, release: null, slot: '1', group: '' },
+      { file: { id: 23, format: 'cbz', filename: 'Chapter 002.cbz' }, number: '2', title: null, release: null, slot: '2', group: '' },
+    ]
+
+    const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })
+    await flushPromises()
+    await nextTick()
+    mocks.progressSave.mockClear()
+
+    wrapper.findComponent(NextIssueCard).vm.$emit('open')
+    await flushPromises()
+
+    expect(mocks.progressSave).toHaveBeenCalledTimes(1)
+    expect(mocks.progressSave.mock.invocationCallOrder[0]).toBeLessThan(mocks.routerPush.mock.invocationCallOrder.at(-1)!)
+
+    wrapper.unmount()
+  })
+
   it('offers the next book of the series after the last chapter of the volume', async () => {
     mocks.savedMode = 'paginated'
     mocks.pageCount = 3
     mocks.savedPageNumber = 3
     mocks.nextBook = NEXT_BOOK
     mocks.chapters = [
-      { file: { id: 21, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null, release: null, slot: '1' },
-      { file: { id: 22, format: 'cbz', filename: 'Chapter 002.cbz' }, number: '2', title: null, release: null, slot: '2' },
+      { file: { id: 21, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null, release: null, slot: '1', group: '' },
+      { file: { id: 22, format: 'cbz', filename: 'Chapter 002.cbz' }, number: '2', title: null, release: null, slot: '2', group: '' },
     ]
 
     const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })

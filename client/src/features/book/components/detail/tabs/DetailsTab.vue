@@ -966,8 +966,10 @@ const volumePercentage = computed<number | null>(() => {
   return volumeMarkedRead.value ? 100 : chapterVolumePercentage(chapterProgress.value)
 })
 
+/** Read continues a chapter only when the book reads as comics; an audiobook primary still listens. */
+const readsChapters = computed(() => comicChapterRows.value.length > 0 && !!primaryFile.value?.format && isComicFormat(primaryFile.value.format))
 /** Read is ready once a volume of chapters knows which chapter to open; other books are ready at once. */
-const readTargetReady = computed(() => comicChapterRows.value.length === 0 || chapterProgressLoaded.value)
+const readTargetReady = computed(() => !readsChapters.value || chapterProgressLoaded.value)
 
 const activityStats = computed(() => {
   const stats = readingStats.value
@@ -975,7 +977,7 @@ const activityStats = computed(() => {
 })
 
 const resumeChapterFileId = computed(() => {
-  if (!readTargetReady.value) return null
+  if (comicChapterRows.value.length > 0 && !chapterProgressLoaded.value) return null
   if (volumeMarkedRead.value) return comicChapterRows.value[0]?.fileId ?? null
   return resumeChapterFromProgress(chapterProgress.value)
 })
@@ -1361,7 +1363,8 @@ function openEditCover() {
 
 function openBookWithMode(mode?: 'peek') {
   if (!readTargetReady.value) return
-  const file = props.book.files.find((candidate) => candidate.id === resumeChapterFileId.value) ?? primaryFile.value
+  const chapter = readsChapters.value ? props.book.files.find((candidate) => candidate.id === resumeChapterFileId.value) : undefined
+  const file = chapter ?? primaryFile.value
   if (!file) return
   router.push({
     name: 'reader',

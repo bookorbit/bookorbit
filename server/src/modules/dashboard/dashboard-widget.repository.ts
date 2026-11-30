@@ -215,7 +215,13 @@ export class DashboardWidgetRepository {
           ...cfClauses,
         ),
       )
-      .orderBy(desc(sql`coalesce(${readingProgress.lastReadAt}, ${audiobookProgress.updatedAt}, ${userBookStatus.updatedAt})`))
+      // Read last across every file, not the primary alone: a volume kept as one archive per chapter
+      // is read on in its later chapters, which the primary file's own time does not see.
+      .orderBy(
+        desc(
+          sql`coalesce((select max(rp.last_read_at) from reading_progress rp inner join book_files bf on bf.id = rp.book_file_id where bf.book_id = ${books.id} and rp.user_id = ${userId}), ${readingProgress.lastReadAt}, ${audiobookProgress.updatedAt}, ${userBookStatus.updatedAt})`,
+        ),
+      )
       .limit(CURRENTLY_READING_LIMIT);
 
     if (rows.length === 0) return { books: [] };

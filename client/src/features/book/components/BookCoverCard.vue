@@ -116,7 +116,10 @@ const readFile = computed(() => {
     resumeId === undefined
       ? undefined
       : formatEntries.value.flatMap((entry) => entry.files).find((f) => f.id === resumeId && READER_OPENABLE_FORMATS.has(f.format!.toLowerCase()))
-  return resume ?? primaryFile.value
+  // An audiobook card listens; only a chapter of the medium the card opens takes over.
+  const primary = primaryFile.value
+  if (resume && primary && getBookMediaKind(resume.format) !== getBookMediaKind(primary.format)) return primary
+  return resume ?? primary
 })
 const primaryDownloadFile = computed(() => downloadableFiles.value[0] ?? null)
 const mediaProfile = computed(() => getBookMediaProfile(formatEntries.value.flatMap((entry) => entry.files)))

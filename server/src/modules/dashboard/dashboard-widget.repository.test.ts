@@ -472,3 +472,18 @@ describe('DashboardWidgetRepository chapter volumes', () => {
     expect(volumes.size).toBe(0);
   });
 });
+
+describe('DashboardWidgetRepository currently reading order', () => {
+  it('orders by the latest read across every file of a book, so a volume read in later chapters keeps its place', async () => {
+    const query = makeQuery([]);
+    const db = { select: vi.fn(() => query) };
+    const repo = new DashboardWidgetRepository(db as never);
+
+    await repo.getCurrentlyReadingBooks(7, [1]);
+
+    const order = render(query.orderBy.mock.calls[0]![0]).sql.replace(/\s+/g, ' ');
+    expect(order).toContain(
+      'select max(rp.last_read_at) from reading_progress rp inner join book_files bf on bf.id = rp.book_file_id where bf.book_id = "books"."id"',
+    );
+  });
+});

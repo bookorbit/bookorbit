@@ -51,13 +51,13 @@ describe('resumeChapterFileId', () => {
     ).toBe(1);
   });
 
-  it('moves past a chapter once any copy of it is finished, keeping to the release being read', () => {
+  it('moves past a chapter once any copy of it is finished, keeping to the group being read', () => {
     expect(
       resumeChapterFileId([
-        { fileId: 1, percentage: 100, lastReadAt: at(1), slot: '1', release: 'B' },
-        { fileId: 2, percentage: 0, lastReadAt: null, slot: '1', release: 'A' },
-        { fileId: 3, percentage: 0, lastReadAt: null, slot: '2', release: 'A' },
-        { fileId: 4, percentage: 0, lastReadAt: null, slot: '2', release: 'B' },
+        { fileId: 1, percentage: 100, lastReadAt: at(1), slot: '1', group: 'B' },
+        { fileId: 2, percentage: 0, lastReadAt: null, slot: '1', group: 'A' },
+        { fileId: 3, percentage: 0, lastReadAt: null, slot: '2', group: 'A' },
+        { fileId: 4, percentage: 0, lastReadAt: null, slot: '2', group: 'B' },
       ]),
     ).toBe(4);
   });
@@ -65,9 +65,19 @@ describe('resumeChapterFileId', () => {
   it('moves on from a second copy opened after the chapter was finished in another', () => {
     expect(
       resumeChapterFileId([
-        { fileId: 1, percentage: 100, lastReadAt: at(1), slot: '1', release: 'A' },
-        { fileId: 2, percentage: 20, lastReadAt: at(5), slot: '1', release: 'B' },
-        { fileId: 3, percentage: 0, lastReadAt: null, slot: '2', release: null },
+        { fileId: 1, percentage: 100, lastReadAt: at(1), slot: '1', group: 'A' },
+        { fileId: 2, percentage: 20, lastReadAt: at(5), slot: '1', group: 'B' },
+        { fileId: 3, percentage: 0, lastReadAt: null, slot: '2' },
+      ]),
+    ).toBe(3);
+  });
+
+  it('stays with the group read last even where its chapter was held once', () => {
+    expect(
+      resumeChapterFileId([
+        { fileId: 1, percentage: 100, lastReadAt: at(1), slot: '1', group: 'a' },
+        { fileId: 2, percentage: 0, lastReadAt: null, slot: '2', group: 'b' },
+        { fileId: 3, percentage: 0, lastReadAt: null, slot: '2', group: 'a' },
       ]),
     ).toBe(3);
   });

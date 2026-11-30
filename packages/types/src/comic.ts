@@ -21,6 +21,11 @@ export type ComicChapter<T extends ChapterCandidate = ChapterCandidate> = {
   release: string | null;
   /** The chapter this file is a copy of: copies of one chapter share it, so a volume counts it once. */
   slot: string;
+  /**
+   * The release group this file came from, as a stable key even for a chapter held once, so a
+   * reader can stay with one group from chapter to chapter. Empty for an unnamed group or a special.
+   */
+  group: string;
 };
 
 const CHAPTER_MARKER = /(?:^|[^\p{L}])(?:c|ch|chap|chapter|chapitre|cap|capitulo|ep|episode|#)\.?[\s_-]*(\d+(?:[.,]\d+)?)(\p{L})?(?!\p{L})/iu;
@@ -117,10 +122,9 @@ function parseFile(path: string): FileKind {
   if (new RegExp(VOLUME_TOKEN.source, "iu").test(stem.replace(BRACKETED, " "))) return { kind: "other" };
   const bare = stem.replace(BRACKETED, " ");
   const numbers = [...bare.matchAll(BARE_NUMBER)];
-  // A number written before a title wins over one inside it: `001 - Part 2` is chapter 1. Otherwise
-  // the last number is the chapter, so digits in a series name, `Fate 2 012`, are passed over.
-  const titled = numbers.filter((match) => TITLE_SEPARATOR.test(bare.slice(match.index + match[0].length)));
-  const chosen = titled[titled.length - 1] ?? numbers[numbers.length - 1];
+  // The number written before the title wins over any inside it: `001 - Part 2 - Dawn` is chapter 1.
+  // Otherwise the last number is the chapter, so digits in a series name, `Fate 2 012`, are passed over.
+  const chosen = numbers.find((match) => TITLE_SEPARATOR.test(bare.slice(match.index + match[0].length))) ?? numbers[numbers.length - 1];
   if (!chosen) return { kind: "other" };
   const prefix = bare.slice(0, chosen.index);
   return {
@@ -189,12 +193,12 @@ export function comicChapters<T extends ChapterCandidate>(files: readonly T[]): 
     )
     .map(({ file, parsed }) => {
       const number = chapterLabel(parsed);
-      return { file, number, title: parsed.title, release: release(file, parsed), slot: number };
+      return { file, number, title: parsed.title, release: release(file, parsed), slot: number, group: parsed.group };
     });
   const extras = candidates
     .flatMap(({ file, kind }) => (kind.kind === "special" ? [file] : []))
     .sort((a, b) => naturalCompare(fileName(a.absolutePath), fileName(b.absolutePath)) || a.id - b.id)
-    .map((file) => ({ file, number: null, title: stemOf(file.absolutePath), release: null, slot: `extra:${file.id}` }));
+    .map((file) => ({ file, number: null, title: stemOf(file.absolutePath), release: null, slot: `extra:${file.id}`, group: "" }));
   return [...numbered, ...extras];
 }
 
@@ -248,15 +252,15 @@ export type ChapterProgress = {
   lastReadAt: string | null;
   /** The chapter this file is a copy of; a file without one is its own chapter. */
   slot?: string;
-  /** The copy's release group or format, to keep a reader on the release they were following. */
-  release?: string | null;
+  /** The copy's release group, to keep a reader on the group they were following. */
+  group?: string;
 };
 
 /**
  * Where a volume of chapters is picked back up, given its chapters in reading order: the chapter
  * read last, or the next unfinished one once that is done, so a reader who stopped between chapters
  * starts the next instead of a last page. A chapter counts as done once any copy of it is finished,
- * and the next chapter opens in the release last read where the volume has it. An unread or
+ * and the next chapter opens from the group last read where the volume has it. An unread or
  * finished volume starts at its first chapter.
  */
 export function resumeChapterFileId(chapters: readonly ChapterProgress[]): number | null {
@@ -277,9 +281,8 @@ export function resumeChapterFileId(chapters: readonly ChapterProgress[]): numbe
   const unfinished = (chapter: ChapterProgress) => !done.has(slotOf(chapter));
   const next = chapters.slice(lastIndex + 1).find(unfinished) ?? chapters.find(unfinished);
   if (!next) return first.fileId;
-  const release = last.release ?? null;
-  const sameRelease = chapters.find((chapter) => slotOf(chapter) === slotOf(next) && (chapter.release ?? null) === release);
-  return (sameRelease ?? next).fileId;
+  const sameGroup = chapters.find((chapter) => slotOf(chapter) === slotOf(next) && (chapter.group ?? "") === (last!.group ?? ""));
+  return (sameGroup ?? next).fileId;
 }
 
 /** {@link ChapterProgress} for a volume's chapters, from each file's saved progress. */
@@ -287,9 +290,9 @@ export function chapterProgressOf<T extends ChapterCandidate>(
   chapters: readonly ComicChapter<T>[],
   progress: (fileId: number) => { percentage: number | null; lastReadAt: string | null } | undefined,
 ): ChapterProgress[] {
-  return chapters.map(({ file, slot, release }) => {
+  return chapters.map(({ file, slot, group }) => {
     const saved = progress(file.id);
-    return { fileId: file.id, percentage: saved?.percentage ?? 0, lastReadAt: saved?.lastReadAt ?? null, slot, release };
+    return { fileId: file.id, percentage: saved?.percentage ?? 0, lastReadAt: saved?.lastReadAt ?? null, slot, group };
   });
 }
 

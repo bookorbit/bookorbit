@@ -1308,6 +1308,18 @@ describe('DetailsTab volume of chapters', () => {
     expect(wrapper.findComponent(BookComicChaptersCard).props('resumeFileId')).toBe(202)
   })
 
+  it('keeps Read on an audiobook primary instead of a comic chapter', async () => {
+    const audio = { ...chapterFile(300, 'Book.m4b'), format: 'm4b', role: 'primary' }
+    const wrapper = mountDetails(makeBook({ files: [audio, chapterFile(202, 'Chapter 2.cbz'), chapterFile(203, 'Chapter 3.cbz')] as never }))
+    await flushPromises()
+
+    const read = wrapper.findAll('button').find((button) => button.attributes('disabled') === undefined && /listen|read/i.test(button.text()))
+    expect(read).toBeDefined()
+    await read!.trigger('click')
+
+    expect(mocks.push).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 12, fileId: 300 } }))
+  })
+
   it('shows a volume marked read as finished whatever its chapters hold', async () => {
     const readStatus = { status: 'read', source: 'manual', startedAt: null, finishedAt: null, updatedAt: '2026-11-30T10:00:00.000Z' } as const
     const wrapper = mountDetails(makeBook({ files: files as never, readStatus }))
