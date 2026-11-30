@@ -3,7 +3,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-// ffprobe always fails here, so every answer below comes from the in-process reader.
+// Most tests only need the in-process reader. Tag recovery tests supply the ffprobe output.
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>();
   return {
@@ -12,7 +12,8 @@ vi.mock('child_process', async (importOriginal) => {
   };
 });
 
-import { probeAudioFile } from './audio.extractor';
+import { execFile } from 'child_process';
+import { extractAudioMetadata, probeAudioFile } from './audio.extractor';
 
 const SAMPLE_RATE = 44_100;
 const SAMPLES_PER_FRAME = 1_152;
@@ -62,6 +63,73 @@ function id3Tag(frames: Buffer[]): Buffer {
   header[9] = body.length & 0x7f;
   return Buffer.concat([header, body]);
 }
+
+const legacyAlbum = 'Azt meséld el, Pista!';
+const legacyArtist = 'Örkény István';
+const legacyComment = 'Olvasópróba';
+
+function id3v1Tag(): Buffer {
+  const tag = Buffer.alloc(128);
+  tag.write('TAGTrack title', 0, 'latin1');
+  tag.write(legacyArtist, 33, 'latin1');
+  tag.write(legacyAlbum, 63, 'latin1');
+  tag.write('1996', 93, 'latin1');
+  tag.write(legacyComment, 97, 'latin1');
+  tag[127] = 255;
+  return tag;
+}
+
+function reportMp3Tags(tags: Record<string, string>) {
+  vi.mocked(execFile).mockImplementationOnce((...args: unknown[]) => {
+    const callback = args.at(-1) as (error: null, result: { stdout: string; stderr: string }) => void;
+    const stdout = JSON.stringify({ format: { format_name: 'mp3', duration: '1.0', tags } });
+    callback(null, { stdout, stderr: '' });
+    return {} as ReturnType<typeof execFile>;
+  });
+}
+
+describe('extractAudioMetadata with real ID3 tags', () => {
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'bookorbit-audio-tags-'));
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('repairs damaged ID3v1 text in an extensionless MP3 upload', async () => {
+    const path = join(dir, 'upload');
+    await writeFile(path, Buffer.concat([constantBitrateFrames(40), id3v1Tag()]));
+    reportMp3Tags({
+      title: 'Track title',
+      album: 'Azt mes\ufffdld el, Pista!',
+      artist: '\ufffdrk\ufffdny Istv\ufffdn',
+      comment: 'Olvas\ufffdpr\ufffdba',
+      date: '1996',
+    });
+
+    expect(await extractAudioMetadata(path)).toMatchObject({
+      title: legacyAlbum,
+      authors: [{ name: legacyArtist, sortName: null }],
+      description: legacyComment,
+      publishedYear: 1996,
+      durationSeconds: 1,
+    });
+  });
+
+  it('preserves an ID3v2 album containing a replacement character when an old ID3v1 footer exists', async () => {
+    const path = join(dir, 'mixed.mp3');
+    const modernAlbum = 'New \ufffd title';
+    const encodedAlbum = Buffer.concat([Buffer.from([1, 0xff, 0xfe]), Buffer.from(modernAlbum, 'utf16le')]);
+    const modernTag = id3Tag([id3Frame('TALB', encodedAlbum)]);
+    await writeFile(path, Buffer.concat([modernTag, constantBitrateFrames(40), id3v1Tag()]));
+    reportMp3Tags({ album: modernAlbum });
+
+    expect(await extractAudioMetadata(path)).toMatchObject({ title: modernAlbum, authors: [] });
+  });
+});
 
 describe('probeAudioFile with the built-in reader, on real file bytes', () => {
   let dir: string;
