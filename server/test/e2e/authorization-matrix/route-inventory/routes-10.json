@@ -533,6 +533,19 @@
     "apiKey": "write"
   },
   {
+    "file": "server/src/modules/achievement/achievement.controller.ts",
+    "className": "AchievementController",
+    "methodName": "reset",
+    "httpMethod": "POST",
+    "path": "/achievements/reset",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": ["JwtAuthGuard"],
+    "apiKey": "interactive"
+  },
+  {
     "file": "server/src/modules/book-request/download-clients/download-client.controller.ts",
     "className": "DownloadClientController",
     "methodName": "adopt",

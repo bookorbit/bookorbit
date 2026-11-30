@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { AchievementRepository } from '../achievement.repository';
+import type { AchievementCutoff } from '../achievement-cutoff';
 import {
   ACHIEVEMENT_EVENT_ANNOTATION_CREATED,
   ACHIEVEMENT_EVENT_BACKFILL,
@@ -50,15 +51,15 @@ export class LibraryEvaluator implements IAchievementEvaluator {
 
     if (ctx.eventName === ACHIEVEMENT_EVENT_ANNOTATION_CREATED) {
       const payload = ctx.payload as unknown as AnnotationCreatedPayload;
-      await this.evaluateAnnotatorTiers(ctx.userId, earnedKeys, awards);
-      await this.evaluateNoteKeeper(ctx.userId, earnedKeys, awards);
-      await this.evaluateDeepDiveSession(ctx.userId, ctx.timeZone, payload, earnedKeys, awards);
-      await this.evaluateWordsmith(ctx.userId, payload, earnedKeys, awards);
-      await this.evaluateBoxOfCrayons(ctx.userId, earnedKeys, awards);
+      await this.evaluateAnnotatorTiers(ctx.userId, ctx.cutoff, earnedKeys, awards);
+      await this.evaluateNoteKeeper(ctx.userId, ctx.cutoff, earnedKeys, awards);
+      await this.evaluateDeepDiveSession(ctx.userId, ctx.cutoff, ctx.timeZone, payload, earnedKeys, awards);
+      await this.evaluateWordsmith(ctx.userId, ctx.cutoff, payload, earnedKeys, awards);
+      await this.evaluateBoxOfCrayons(ctx.userId, ctx.cutoff, earnedKeys, awards);
     }
 
     if (ctx.eventName === ACHIEVEMENT_EVENT_COLLECTION_CREATED) {
-      await this.evaluateCurator(ctx.userId, earnedKeys, awards);
+      await this.evaluateCurator(ctx.userId, ctx.cutoff, earnedKeys, awards);
     }
 
     if (ctx.eventName === ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED) {
@@ -75,14 +76,14 @@ export class LibraryEvaluator implements IAchievementEvaluator {
     }
 
     if (ctx.eventName === ACHIEVEMENT_EVENT_BACKFILL) {
-      await this.evaluateAnnotatorTiers(ctx.userId, earnedKeys, awards);
-      await this.evaluateCurator(ctx.userId, earnedKeys, awards);
+      await this.evaluateAnnotatorTiers(ctx.userId, ctx.cutoff, earnedKeys, awards);
+      await this.evaluateCurator(ctx.userId, ctx.cutoff, earnedKeys, awards);
       await this.evaluateLibraryBuilderTiers(ctx.userId, ctx.isSuperuser, earnedKeys, awards);
       await this.evaluateMultiFormat(ctx.userId, ctx.isSuperuser, earnedKeys, awards);
-      await this.evaluateNoteKeeper(ctx.userId, earnedKeys, awards);
-      await this.evaluateDeepDiveSessionBackfill(ctx.userId, earnedKeys, awards);
-      await this.evaluateWordsmithBackfill(ctx.userId, earnedKeys, awards);
-      await this.evaluateBoxOfCrayons(ctx.userId, earnedKeys, awards);
+      await this.evaluateNoteKeeper(ctx.userId, ctx.cutoff, earnedKeys, awards);
+      await this.evaluateDeepDiveSessionBackfill(ctx.userId, ctx.cutoff, earnedKeys, awards);
+      await this.evaluateWordsmithBackfill(ctx.userId, ctx.cutoff, earnedKeys, awards);
+      await this.evaluateBoxOfCrayons(ctx.userId, ctx.cutoff, earnedKeys, awards);
     }
 
     return awards;
@@ -106,11 +107,16 @@ export class LibraryEvaluator implements IAchievementEvaluator {
     }
   }
 
-  private async evaluateAnnotatorTiers(userId: number, earnedKeys: Set<string>, awards: AchievementAward[]): Promise<void> {
+  private async evaluateAnnotatorTiers(
+    userId: number,
+    cutoff: AchievementCutoff | null,
+    earnedKeys: Set<string>,
+    awards: AchievementAward[],
+  ): Promise<void> {
     const unearnedTiers = ANNOTATOR_TIERS.filter((t) => !earnedKeys.has(t.key));
     if (unearnedTiers.length === 0) return;
 
-    const count = await this.repo.countAnnotations(userId);
+    const count = await this.repo.countAnnotations(userId, cutoff);
 
     for (const tier of unearnedTiers) {
       if (count >= tier.threshold) {
@@ -127,17 +133,27 @@ export class LibraryEvaluator implements IAchievementEvaluator {
     }
   }
 
-  private async evaluateCurator(userId: number, earnedKeys: Set<string>, awards: AchievementAward[]): Promise<void> {
+  private async evaluateCurator(
+    userId: number,
+    cutoff: AchievementCutoff | null,
+    earnedKeys: Set<string>,
+    awards: AchievementAward[],
+  ): Promise<void> {
     if (earnedKeys.has('curator')) return;
-    const count = await this.repo.countCollections(userId);
+    const count = await this.repo.countCollections(userId, cutoff);
     if (count >= 10) {
       awards.push({ key: 'curator', context: { count } });
     }
   }
 
-  private async evaluateNoteKeeper(userId: number, earnedKeys: Set<string>, awards: AchievementAward[]): Promise<void> {
+  private async evaluateNoteKeeper(
+    userId: number,
+    cutoff: AchievementCutoff | null,
+    earnedKeys: Set<string>,
+    awards: AchievementAward[],
+  ): Promise<void> {
     if (earnedKeys.has('note_keeper')) return;
-    const count = await this.repo.countAnnotationsWithNotes(userId);
+    const count = await this.repo.countAnnotationsWithNotes(userId, cutoff);
     if (count >= NOTE_KEEPER_THRESHOLD) {
       awards.push({ key: 'note_keeper', context: { count } });
     }
@@ -145,21 +161,27 @@ export class LibraryEvaluator implements IAchievementEvaluator {
 
   private async evaluateDeepDiveSession(
     userId: number,
+    cutoff: AchievementCutoff | null,
     timeZone: string,
     payload: AnnotationCreatedPayload,
     earnedKeys: Set<string>,
     awards: AchievementAward[],
   ): Promise<void> {
     if (earnedKeys.has('deep_dive_session')) return;
-    const count = await this.repo.countAnnotationsOnDay(userId, new Date(), timeZone);
+    const count = await this.repo.countAnnotationsOnDay(userId, cutoff, new Date(), timeZone);
     if (count >= DEEP_DIVE_SESSION_THRESHOLD) {
       awards.push({ key: 'deep_dive_session', context: { count, bookId: payload.bookId } });
     }
   }
 
-  private async evaluateDeepDiveSessionBackfill(userId: number, earnedKeys: Set<string>, awards: AchievementAward[]): Promise<void> {
+  private async evaluateDeepDiveSessionBackfill(
+    userId: number,
+    cutoff: AchievementCutoff | null,
+    earnedKeys: Set<string>,
+    awards: AchievementAward[],
+  ): Promise<void> {
     if (earnedKeys.has('deep_dive_session')) return;
-    const hasDay = await this.repo.hasAnyDayWithAnnotationCount(userId, DEEP_DIVE_SESSION_THRESHOLD);
+    const hasDay = await this.repo.hasAnyDayWithAnnotationCount(userId, cutoff, DEEP_DIVE_SESSION_THRESHOLD);
     if (hasDay) {
       awards.push({ key: 'deep_dive_session', context: {} });
     }
@@ -167,28 +189,39 @@ export class LibraryEvaluator implements IAchievementEvaluator {
 
   private async evaluateWordsmith(
     userId: number,
+    cutoff: AchievementCutoff | null,
     payload: AnnotationCreatedPayload,
     earnedKeys: Set<string>,
     awards: AchievementAward[],
   ): Promise<void> {
     if (earnedKeys.has('wordsmith')) return;
-    const length = await this.repo.getAnnotationNoteLength(payload.annotationId, userId);
+    const length = await this.repo.getAnnotationNoteLength(userId, cutoff, payload.annotationId);
     if (length !== null && length > WORDSMITH_MIN_LENGTH) {
       awards.push({ key: 'wordsmith', context: { length, bookId: payload.bookId } });
     }
   }
 
-  private async evaluateWordsmithBackfill(userId: number, earnedKeys: Set<string>, awards: AchievementAward[]): Promise<void> {
+  private async evaluateWordsmithBackfill(
+    userId: number,
+    cutoff: AchievementCutoff | null,
+    earnedKeys: Set<string>,
+    awards: AchievementAward[],
+  ): Promise<void> {
     if (earnedKeys.has('wordsmith')) return;
-    const maxLength = await this.repo.getMaxNoteLength(userId);
+    const maxLength = await this.repo.getMaxNoteLength(userId, cutoff);
     if (maxLength > WORDSMITH_MIN_LENGTH) {
       awards.push({ key: 'wordsmith', context: { length: maxLength } });
     }
   }
 
-  private async evaluateBoxOfCrayons(userId: number, earnedKeys: Set<string>, awards: AchievementAward[]): Promise<void> {
+  private async evaluateBoxOfCrayons(
+    userId: number,
+    cutoff: AchievementCutoff | null,
+    earnedKeys: Set<string>,
+    awards: AchievementAward[],
+  ): Promise<void> {
     if (earnedKeys.has('box_of_crayons')) return;
-    const colors = await this.repo.countDistinctColors(userId);
+    const colors = await this.repo.countDistinctColors(userId, cutoff);
     if (colors >= BOX_OF_CRAYONS_COLORS) {
       awards.push({ key: 'box_of_crayons', context: { colors } });
     }

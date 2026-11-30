@@ -694,6 +694,23 @@
         "achievementsDisabled": "Achievements disabled",
         "achievementsSaveFailed": "Failed to update the achievement preference"
       },
+      "achievementReset": {
+        "title": "Reset achievements",
+        "hint": "Start over and count only reading from a day you choose.",
+        "action": "Reset",
+        "dialogTitle": "Reset achievements?",
+        "dialogDescription": "Every earned achievement is removed, and only reading on or after the start day counts toward them again. Achievements about the library itself, such as how many books it holds, return right away.",
+        "startLegend": "Start counting",
+        "startTomorrow": "Tomorrow",
+        "startTomorrowHint": "Nothing recorded up to today counts, including a fresh import.",
+        "startDate": "From a date",
+        "startDateHint": "Reading on or after the day you pick counts again.",
+        "dateLabel": "First day that counts",
+        "confirm": "Reset achievements",
+        "done": "Achievements reset. Counting from {date}.",
+        "doneNoDate": "Achievements reset.",
+        "failed": "Failed to reset achievements"
+      },
       "preferences": {
         "saveFailed": "Failed to save preferences",
         "saved": "Preferences saved"
@@ -5236,6 +5253,7 @@
       "collection": "Collection",
       "shareOfTiers": "{percent} of every tier",
       "tiersEarned": "{earned} of {total} tiers earned",
+      "countingFrom": "Counting from {date}",
       "closest": "Closest to unlocking",
       "allInProgress": "All {count}",
       "tierOfSet": "Tier {tier} of {set}",

@@ -1198,6 +1198,13 @@
       "when": 1795921933964,
       "tag": "0170_add_half_star_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1796078456240,
+      "tag": "0171_add_user_achievement_resets",
+      "breakpoints": true
     }
   ]
 }
