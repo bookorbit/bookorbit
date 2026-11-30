@@ -12,6 +12,8 @@ import {
   BOOK_THUMBNAIL_CLICK_ACTION,
   BOOK_VIEW_MODES,
   CARD_INFO_MODES,
+  COMIC_CHAPTER_VIEW_MAX_ENTRIES,
+  COMIC_CHAPTER_VIEWS,
   CARD_OVERLAY_KEYS,
   COVER_SEARCH_DEFAULT_PROVIDERS,
   COVER_SIZE_SCOPES,
@@ -39,6 +41,7 @@ import {
   THEME_IDS,
   type AnnotationColorNamePreferences,
   type BookRequestPreferences,
+  type ComicChapterViewPreferences,
   type DisplayPreferences,
   type CoverSearchPreferences,
   type LocalePreferences,
@@ -180,6 +183,16 @@ const WHATS_NEW_PREFERENCES_SCHEMA = z
     popupEnabled: z.boolean().optional(),
   })
   .strict();
+
+const COMIC_CHAPTER_VIEW_PREFERENCES_SCHEMA = z
+  .object({
+    views: z
+      .record(z.string().regex(/^(series|book):[1-9]\d{0,9}$/, 'must be series:<id> or book:<id>'), z.enum(COMIC_CHAPTER_VIEWS))
+      .refine((views) => Object.keys(views).length <= COMIC_CHAPTER_VIEW_MAX_ENTRIES, {
+        message: `must hold at most ${COMIC_CHAPTER_VIEW_MAX_ENTRIES} views`,
+      }),
+  })
+  .strict() satisfies z.ZodType<ComicChapterViewPreferences>;
 
 const WHATS_NEW_DEFAULTS: WhatsNewPreferences = { lastSeenVersion: null, popupEnabled: true };
 // Bounded by the server font cap: a reader cannot hide more families than can exist.
@@ -430,6 +443,33 @@ export class UserPreferencesService {
     }
 
     await this.repo.upsert(userId, 'read-aloud', result.data);
+  }
+
+  async getComicChapterViewPreferences(userId: number): Promise<ComicChapterViewPreferences> {
+    const row = await this.repo.findByCategory(userId, 'comic-chapter-views');
+    const result = COMIC_CHAPTER_VIEW_PREFERENCES_SCHEMA.safeParse(row?.data);
+    return result.success ? result.data : { views: {} };
+  }
+
+  /** Merges the views sent into the saved ones, so each series is set on its own. */
+  async upsertComicChapterViewPreferences(userId: number, data: Record<string, unknown>): Promise<void> {
+    const result = COMIC_CHAPTER_VIEW_PREFERENCES_SCHEMA.safeParse(data);
+    if (!result.success) {
+      const firstIssue = result.error.issues[0];
+      const issuePath = firstIssue?.path.length ? firstIssue.path.join('.') : 'settings';
+      const issueMessage = firstIssue?.message ?? 'Invalid settings payload';
+      throw new BadRequestException(`Invalid chapter view preferences at "${issuePath}": ${issueMessage}`);
+    }
+
+    const views = { ...(await this.getComicChapterViewPreferences(userId)).views };
+    for (const [key, view] of Object.entries(result.data.views)) {
+      delete views[key];
+      views[key] = view;
+    }
+    const keys = Object.keys(views);
+    for (const key of keys.slice(0, Math.max(0, keys.length - COMIC_CHAPTER_VIEW_MAX_ENTRIES))) delete views[key];
+
+    await this.repo.upsert(userId, 'comic-chapter-views', { views });
   }
 
   async upsertThemePreferences(userId: number, data: Record<string, unknown>): Promise<void> {

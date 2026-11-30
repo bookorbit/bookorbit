@@ -44,6 +44,7 @@ import {
   comicChapters,
   getPrimaryBookFile,
   resumeChapterFileId as resumeChapterFromProgress,
+  comicChapterViewKey,
   Permission,
   READER_OPENABLE_FORMATS,
   READ_STATUSES,
@@ -2270,6 +2271,7 @@ watch(
       <BookComicChaptersCard
         v-if="comicChapterRows.length > 0"
         :book-id="book.id"
+        :view-key="comicChapterViewKey(book.seriesId, book.id)"
         :chapters="comicChapterRows"
         :resume-file-id="resumeChapterFileId"
       />

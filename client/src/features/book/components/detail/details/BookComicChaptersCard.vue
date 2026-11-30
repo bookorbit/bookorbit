@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
-import { useLocalStorage, usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
+import { usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import { BookOpen, Check, ChevronDown, ChevronRight, LayoutGrid, List, Search } from '@lucide/vue'
+import { useComicChapterView } from '@/features/book/composables/useComicChapterView'
 
 export type ComicChapterRow = {
   fileId: number
@@ -28,12 +29,14 @@ const router = useRouter()
 
 const props = defineProps<{
   bookId: number
+  /** Where the chosen view is remembered: the series, or the book when it has none. */
+  viewKey: string
   chapters: ComicChapterRow[]
   /** The chapter Read opens: offered in the header and kept in view inside the collapsed list. */
   resumeFileId: number | null
 }>()
 
-const view = useLocalStorage<'grid' | 'list'>('book:chapters:view', 'grid')
+const { view, setView } = useComicChapterView(toRef(props, 'viewKey'))
 const listed = computed(() => view.value === 'list')
 const expanded = ref(false)
 const query = ref('')
@@ -120,7 +123,7 @@ async function switchView(next: 'grid' | 'list') {
   if (view.value === next) return
   const list = grid.value
   if (!list || reducedMotion.value === 'reduce' || typeof list.animate !== 'function') {
-    view.value = next
+    void setView(next)
     await nextTick()
     revealResume()
     return
@@ -130,7 +133,7 @@ async function switchView(next: 'grid' | 'list') {
   const before = new Map(items.map((item) => [item, item.getBoundingClientRect()]))
   const heightBefore = list.getBoundingClientRect().height
 
-  view.value = next
+  void setView(next)
   await nextTick()
   revealResume()
 

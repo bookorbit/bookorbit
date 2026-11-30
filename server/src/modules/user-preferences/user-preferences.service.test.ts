@@ -12,6 +12,7 @@ import type {
 import {
   ANNOTATION_COLOR_NAME_MAX_ENTRIES,
   ANNOTATION_COLOR_NAME_PREFERENCES_DEFAULTS,
+  COMIC_CHAPTER_VIEW_MAX_ENTRIES,
   GLOW_TEXTURE_IDS,
   MAX_SERVER_FONTS,
   STYLE_IDS,
@@ -185,6 +186,46 @@ describe('UserPreferencesService', () => {
     await expect(service.upsertCoverSearchPreferences(11, { ...validCoverSearchPreferences, unexpected: true })).rejects.toBeInstanceOf(
       BadRequestException,
     );
+    expect(repo.upsert).not.toHaveBeenCalled();
+  });
+
+  it('getComicChapterViewPreferences returns no views when nothing or something malformed was saved', async () => {
+    await expect(service.getComicChapterViewPreferences(7)).resolves.toEqual({ views: {} });
+    expect(repo.findByCategory).toHaveBeenCalledWith(7, 'comic-chapter-views');
+
+    repo.findByCategory.mockResolvedValueOnce({ data: { views: { 'series:3': 'shelf' } } } as never);
+    await expect(service.getComicChapterViewPreferences(7)).resolves.toEqual({ views: {} });
+  });
+
+  it('upsertComicChapterViewPreferences sets one series without touching the others', async () => {
+    repo.findByCategory.mockResolvedValueOnce({ data: { views: { 'series:3': 'list', 'book:9': 'grid' } } } as never);
+
+    await service.upsertComicChapterViewPreferences(11, { views: { 'series:3': 'grid', 'series:4': 'list' } });
+
+    expect(repo.upsert).toHaveBeenCalledWith(11, 'comic-chapter-views', { views: { 'book:9': 'grid', 'series:3': 'grid', 'series:4': 'list' } });
+  });
+
+  it('upsertComicChapterViewPreferences drops the oldest view past the cap', async () => {
+    const views = Object.fromEntries(Array.from({ length: COMIC_CHAPTER_VIEW_MAX_ENTRIES }, (_, index) => [`series:${index + 1}`, 'list']));
+    repo.findByCategory.mockResolvedValueOnce({ data: { views } } as never);
+
+    await service.upsertComicChapterViewPreferences(11, { views: { 'book:5': 'list' } });
+
+    const saved = (repo.upsert.mock.calls[0]![2] as { views: Record<string, string> }).views;
+    expect(Object.keys(saved)).toHaveLength(COMIC_CHAPTER_VIEW_MAX_ENTRIES);
+    expect(saved['series:1']).toBeUndefined();
+    expect(saved['book:5']).toBe('list');
+  });
+
+  it('upsertComicChapterViewPreferences rejects bad keys, unknown views and unknown fields', async () => {
+    for (const settings of [
+      { views: { '3': 'list' } },
+      { views: { 'series:0': 'list' } },
+      { views: { 'series:3': 'shelf' } },
+      { views: {}, extra: true },
+    ]) {
+      await expect(service.upsertComicChapterViewPreferences(11, settings)).rejects.toBeInstanceOf(BadRequestException);
+    }
     expect(repo.upsert).not.toHaveBeenCalled();
   });
 

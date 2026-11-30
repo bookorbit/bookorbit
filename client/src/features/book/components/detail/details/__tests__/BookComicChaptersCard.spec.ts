@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, RouterLinkStub } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import BookComicChaptersCard, { type ComicChapterRow } from '../BookComicChaptersCard.vue'
 
 const push = vi.fn<(to: unknown) => void>()
 vi.mock('vue-router', async (importOriginal) => ({ ...(await importOriginal<typeof import('vue-router')>()), useRouter: () => ({ push }) }))
+
+let savedViews: Record<string, string> = {}
+const apiMock = vi.fn<(url: string, init?: RequestInit) => Promise<{ ok: boolean; json: () => Promise<unknown> }>>()
+vi.mock('@/lib/api', () => ({ api: (url: string, init?: RequestInit) => apiMock(url, init) }))
 
 const row = (fileId: number, number: string | null, percentage = 0, title: string | null = null): ComicChapterRow => ({
   fileId,
@@ -20,9 +24,9 @@ const longRun = Array.from({ length: 650 }, (_, index) =>
   row(index + 1, String(index + 1), index < 599 ? 100 : index === 599 ? 40 : 0, index % 3 === 2 ? `Arc ${index}` : null),
 )
 
-function render(resumeFileId: number | null = 2, rows = chapters) {
+function render(resumeFileId: number | null = 2, rows = chapters, viewKey = 'series:3') {
   return mount(BookComicChaptersCard, {
-    props: { bookId: 7, chapters: rows, resumeFileId },
+    props: { bookId: 7, viewKey, chapters: rows, resumeFileId },
     global: { stubs: { RouterLink: RouterLinkStub } },
     attachTo: document.body,
   })
@@ -34,8 +38,13 @@ function items(wrapper: ReturnType<typeof render>) {
 
 describe('BookComicChaptersCard', () => {
   beforeEach(() => {
-    localStorage.clear()
     push.mockClear()
+    savedViews = {}
+    apiMock.mockReset()
+    apiMock.mockImplementation(async (_url, init) => {
+      if (init?.method === 'PUT') Object.assign(savedViews, (JSON.parse(String(init.body)) as { settings: { views: Record<string, string> } }).settings.views)
+      return { ok: true, json: async () => ({ settings: { views: savedViews } }) }
+    })
   })
 
   it('shows how many chapters the volume has and how many are read', () => {
@@ -61,7 +70,7 @@ describe('BookComicChaptersCard', () => {
     expect(items(wrapper)[2]!.classes()).toContain('col-span-2')
   })
 
-  it('lists numbers with titles in the list view and remembers the choice', async () => {
+  it('lists numbers with titles in the list view', async () => {
     const wrapper = render(null, [row(1, '224', 0, 'Side Story 18'), row(2, '225'), row(3, null, 0, 'Afterword')])
 
     await wrapper.get('[data-test="chapter-view-list"]').trigger('click')
@@ -73,9 +82,35 @@ describe('BookComicChaptersCard', () => {
     expect(rows[1]!.text()).toBe('225')
     expect(rows[2]!.text()).toContain('Extra')
     expect(rows[2]!.text()).toContain('Afterword')
-    expect(render().get('[data-test="chapter-list"]').attributes('data-layout')).toBe('list')
 
     await wrapper.get('[data-test="chapter-view-grid"]').trigger('click')
+    expect(wrapper.get('[data-test="chapter-list"]').attributes('data-layout')).toBe('tiles')
+  })
+
+  it('saves the view on the account for the series and opens other volumes of it the same way', async () => {
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.get('[data-test="chapter-view-list"]').trigger('click')
+
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/user-preferences/comic-chapter-views', expect.objectContaining({ method: 'PUT' }))
+    expect(savedViews).toEqual({ 'series:3': 'list' })
+
+    const sameSeries = render(null, chapters, 'series:3')
+    const otherSeries = render(null, chapters, 'series:4')
+    await flushPromises()
+    expect(sameSeries.get('[data-test="chapter-list"]').attributes('data-layout')).toBe('list')
+    expect(otherSeries.get('[data-test="chapter-list"]').attributes('data-layout')).toBe('tiles')
+  })
+
+  it('keeps a view picked before the saved one arrives', async () => {
+    let answer: (value: { ok: boolean; json: () => Promise<unknown> }) => void = () => {}
+    apiMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const wrapper = render()
+    await wrapper.get('[data-test="chapter-view-list"]').trigger('click')
+    await wrapper.get('[data-test="chapter-view-grid"]').trigger('click')
+    answer({ ok: true, json: async () => ({ settings: { views: { 'series:3': 'list' } } }) })
+    await flushPromises()
+
     expect(wrapper.get('[data-test="chapter-list"]').attributes('data-layout')).toBe('tiles')
   })
 

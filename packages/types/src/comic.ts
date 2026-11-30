@@ -204,3 +204,20 @@ export function resumeChapterFileId(chapters: readonly ChapterProgress[]): numbe
   const next = chapters.slice(lastIndex + 1).find((chapter) => chapter.percentage < 100) ?? chapters.find((chapter) => chapter.percentage < 100);
   return (next ?? first).fileId;
 }
+
+export const COMIC_CHAPTER_VIEWS = ["grid", "list"] as const;
+export type ComicChapterView = (typeof COMIC_CHAPTER_VIEWS)[number];
+/** Most series a user can hold a chapter view for; the oldest choice drops first past it. */
+export const COMIC_CHAPTER_VIEW_MAX_ENTRIES = 2000;
+
+/**
+ * `user-preferences/comic-chapter-views`: the chapter view a user picked, per series. A volume with
+ * no series is keyed by its book instead. Keys are `series:<id>` or `book:<id>`.
+ */
+export interface ComicChapterViewPreferences {
+  views: Record<string, ComicChapterView>;
+}
+
+export function comicChapterViewKey(seriesId: number | null | undefined, bookId: number): string {
+  return seriesId ? `series:${seriesId}` : `book:${bookId}`;
+}
