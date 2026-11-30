@@ -4,7 +4,7 @@ import { sql, type SQL } from 'drizzle-orm';
 
 import * as schema from '../../db/schema';
 import { DashboardRepository } from './dashboard.repository';
-import { audiobookProgress, bookFiles, books, readingProgress, userBookStatus } from '../../db/schema';
+import { books, userBookStatus } from '../../db/schema';
 
 function makeLimitChain<T>(rows: T) {
   const chain: Record<string, vi.Mock> = {
@@ -86,25 +86,54 @@ describe('DashboardRepository', () => {
     expect(listChain.limit).toHaveBeenCalledWith(2);
   });
 
-  it('maps continue-reading rows to id list and excludes unread plus terminal read statuses', async () => {
-    const listChain = makeLimitChain([{ id: 40 }, { id: 9 }]);
-    const db = { select: vi.fn().mockReturnValue(listChain) };
-    const repo = new DashboardRepository(db as never);
+  describe('continue reading', () => {
+    function repositoryAnswering(rows: unknown[]) {
+      const db = drizzle.mock({ schema });
+      const queries: { sql: string; params: unknown[] }[] = [];
+      vi.spyOn((db as unknown as { session: { prepareQuery: (...args: unknown[]) => unknown } }).session, 'prepareQuery').mockImplementation(
+        (query: unknown) => {
+          const { sql, params } = query as { sql: string; params: unknown[] };
+          queries.push({ sql: sql.replaceAll(/\s+/g, ' '), params });
+          const prepared = { setToken: () => prepared, execute: () => Promise.resolve(rows) };
+          return prepared;
+        },
+      );
+      return { repo: new DashboardRepository(db as never), queries };
+    }
 
-    const result = await repo.findContinueReadingBookIds([8], 55, 10);
-    const whereArg = listChain.where.mock.calls[0]?.[0];
-    const whereValues = collectValues(whereArg);
+    it('maps continue-reading rows to id list and excludes unread plus terminal read statuses', async () => {
+      const { repo, queries } = repositoryAnswering([{ id: 40 }, { id: 9 }]);
 
-    expect(result).toEqual([40, 9]);
-    expect(listChain.leftJoin).toHaveBeenCalledTimes(3);
-    expect(listChain.leftJoin.mock.calls[0]?.[0]).toBe(bookFiles);
-    expect(listChain.leftJoin.mock.calls[1]?.[0]).toBe(readingProgress);
-    expect(listChain.leftJoin.mock.calls[2]?.[0]).toBe(userBookStatus);
-    expect(listChain.leftJoin.mock.calls.some((call) => call[0] === audiobookProgress)).toBe(false);
-    expect(whereValues).toEqual(expect.arrayContaining(['unread', 'read', 'skimmed', 'abandoned']));
-    expect(listChain.innerJoin).not.toHaveBeenCalled();
-    expect(listChain.orderBy).toHaveBeenCalledTimes(1);
-    expect(listChain.limit).toHaveBeenCalledWith(10);
+      await expect(repo.findContinueReadingBookIds([8], 55, 10)).resolves.toEqual([40, 9]);
+
+      const { sql: query, params } = queries[0]!;
+      expect(query).toContain('left join "book_files" on "book_files"."id" = "books"."primary_file_id"');
+      expect(query).toContain('left join "reading_progress" on');
+      expect(query).toContain('left join "user_book_status" on');
+      expect(query).not.toContain('audiobook_progress');
+      expect(params).toEqual(expect.arrayContaining(['unread', 'read', 'skimmed', 'abandoned', 10]));
+    });
+
+    it('keeps a volume underway while any chapter is, ordered by its latest chapter', async () => {
+      const { repo, queries } = repositoryAnswering([{ id: 7 }]);
+
+      await expect(repo.findContinueReadingBookIds([8], 55, 10)).resolves.toEqual([7]);
+
+      const query = queries[0]!.sql;
+      expect(query).toContain('chapter_volume_activity');
+      expect(query).toMatch(/group by "book_files"\."book_id" having \(select count\(\*\) from book_files sibling/);
+      expect(query).toContain(`lower(sibling.format) in ('cbz', 'cbr', 'cb7', 'cbx')`);
+      expect(query).toMatch(/or "chapter_volume_activity"\."book_id" is not null/);
+      expect(query).toMatch(/order by coalesce\("volume_last_read_at", "reading_progress"\."last_read_at"\) desc/);
+      expect(queries[0]!.params).toContain(55);
+    });
+
+    it('counts a volume underway on its chapters too', async () => {
+      const { repo, queries } = repositoryAnswering([{ value: 3 }]);
+
+      await expect(repo.countContinueReadingBooks([8], 55)).resolves.toBe(3);
+      expect(queries[0]!.sql).toMatch(/or "chapter_volume_activity"\."book_id" is not null/);
+    });
   });
 
   describe('continue listening', () => {

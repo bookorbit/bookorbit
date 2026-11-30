@@ -297,6 +297,14 @@ describe('BookCoverCard - present state', () => {
     expect(pill.attributes('aria-label')).toBe('3 editions')
   })
 
+  it('tells how many chapters a volume of chapters holds', () => {
+    const pill = mountCard({ ...presentBook, chapterCount: 28 }).get('[data-testid="card-chapters-pill"]')
+
+    expect(pill.text()).toBe('28')
+    expect(pill.attributes('aria-label')).toBe('28 chapters')
+    expect(mountCard(presentBook).find('[data-testid="card-chapters-pill"]').exists()).toBe(false)
+  })
+
   it('shows no editions pill on a book without other editions or in selection mode', () => {
     expect(mountCard(presentBook).find('[data-testid="card-editions-pill"]').exists()).toBe(false)
     const linked = mount(BookCoverCard, {

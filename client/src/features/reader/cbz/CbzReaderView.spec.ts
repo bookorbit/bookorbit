@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   savedPageNumber: 9_000,
   savedAutoAdvance: false,
   seriesId: 42 as number | null,
+  chapters: [] as Array<{ file: { id: number; format: string; filename: string }; number: string | null; title: string | null }>,
   nextBook: null as { bookId: number; fileId: number; format: string; title: string; seriesIndex: string } | null,
   loadNextBook: vi.fn<(seriesId: number | null, bookId: number) => Promise<void>>().mockResolvedValue(undefined),
   routerPush: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -80,6 +81,7 @@ vi.mock('./composables/useCbz', () => ({
       loading: ref(false),
       error: ref(null),
       seriesId: ref(mocks.seriesId),
+      chapters: ref(mocks.chapters),
       pageUrl: mocks.pageUrl,
       thumbnailUrl: (page: number) => `/thumb/${page}`,
       load: async () => {
@@ -219,6 +221,7 @@ describe('CbzReaderView', () => {
     vi.clearAllMocks()
     localStorage.clear()
     mocks.routeQuery = {}
+    mocks.chapters = []
     mocks.comicNotes = []
     mocks.savedMode = 'infinite'
     mocks.savedViewMode = 'single'
@@ -410,6 +413,53 @@ describe('CbzReaderView', () => {
     await flushPromises()
 
     expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'reader', params: { bookId: 91, fileId: 501 }, query: { format: 'cbz' } })
+
+    wrapper.unmount()
+  })
+
+  it('reads on into the next chapter of the volume before the next book of the series', async () => {
+    mocks.savedMode = 'paginated'
+    mocks.pageCount = 3
+    mocks.savedPageNumber = 3
+    mocks.nextBook = NEXT_BOOK
+    mocks.chapters = [
+      { file: { id: 22, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null },
+      { file: { id: 23, format: 'cbr', filename: 'Chapter 002.cbr' }, number: '2', title: null },
+    ]
+
+    const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })
+    await flushPromises()
+    await nextTick()
+
+    const card = wrapper.findComponent(NextIssueCard)
+    expect(card.props('chapter')).toBe(true)
+    expect(card.props('nextBook')).toMatchObject({ bookId: 11, fileId: 23, title: 'book.detail.details.chapters.number' })
+
+    card.vm.$emit('open')
+    await flushPromises()
+
+    expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'reader', params: { bookId: 11, fileId: 23 }, query: { format: 'cbr' } })
+
+    wrapper.unmount()
+  })
+
+  it('offers the next book of the series after the last chapter of the volume', async () => {
+    mocks.savedMode = 'paginated'
+    mocks.pageCount = 3
+    mocks.savedPageNumber = 3
+    mocks.nextBook = NEXT_BOOK
+    mocks.chapters = [
+      { file: { id: 21, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null },
+      { file: { id: 22, format: 'cbz', filename: 'Chapter 002.cbz' }, number: '2', title: null },
+    ]
+
+    const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })
+    await flushPromises()
+    await nextTick()
+
+    const card = wrapper.findComponent(NextIssueCard)
+    expect(card.props('chapter')).toBe(false)
+    expect(card.props('nextBook')).toEqual(NEXT_BOOK)
 
     wrapper.unmount()
   })

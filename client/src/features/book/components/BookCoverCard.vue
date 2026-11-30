@@ -22,6 +22,7 @@ import {
   FolderPlus,
   Image,
   Layers,
+  ListOrdered,
   Lock,
   LockOpen,
   Loader2,
@@ -105,6 +106,8 @@ const primaryFile = computed(() => {
   const fileOfKind = kind ? openableFiles.value.find((f) => getBookMediaKind(f.format) === kind) : undefined
   return fileOfKind ?? openableFiles.value.find((f) => f.role === 'primary') ?? openableFiles.value[0] ?? null
 })
+/** A volume of chapters reads on from the chapter it was left at, not its first. */
+const readFile = computed(() => openableFiles.value.find((f) => f.id === props.book.resumeFileId) ?? primaryFile.value)
 const primaryDownloadFile = computed(() => downloadableFiles.value[0] ?? null)
 const mediaProfile = computed(() => getBookMediaProfile(formatEntries.value.flatMap((entry) => entry.files)))
 const formatOverlayKey = computed(() => {
@@ -183,6 +186,10 @@ const seriesPositionLabel = computed(() => {
 const editionCount = computed(() => cardEditionCount(props.book))
 const menuLabel = computed(() => t('book.card.moreActions', { title: props.book.title?.trim() || t('book.untitled') }))
 const showEditionsPill = computed(() => editionCount.value > 0 && !props.selectionMode && !isMissing.value)
+const chapterCount = computed(() => props.book.chapterCount ?? 0)
+const showChaptersPill = computed(() => chapterCount.value > 0 && !props.selectionMode && !isMissing.value)
+// A volume of chapters is one book to open, not a list of files to pick from.
+const showSingleRead = computed(() => openableFiles.value.length <= 1 || chapterCount.value > 0)
 
 const seriesPositionTooltip = computed(() => {
   const label = seriesPositionLabel.value
@@ -476,7 +483,7 @@ const dockAction = computed<CardDockAction>(() => {
 })
 
 function handleDockPrimary(event: MouseEvent) {
-  const file = canOpenPrimaryFile.value ? primaryFile.value : null
+  const file = canOpenPrimaryFile.value ? readFile.value : null
   if (openInNewTabIfRequested(event, file ? readerLocation(file) : detailsLocation.value)) return
   if (file) openFile(file)
   else openBookDetails()
@@ -596,6 +603,19 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               </TooltipContent>
             </Tooltip>
 
+            <div
+              v-if="showChaptersPill"
+              data-testid="card-chapters-pill"
+              class="flex items-center gap-[3px] bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
+              :class="restFadeClass"
+              role="img"
+              :aria-label="t('book.card.chapterCount', { count: chapterCount })"
+              :title="t('book.card.chapterCount', { count: chapterCount })"
+            >
+              <ListOrdered class="size-[9px] text-white" aria-hidden="true" />
+              <span class="text-[9px] font-bold text-white leading-none" aria-hidden="true">{{ formatNumber(chapterCount) }}</span>
+            </div>
+
             <Tooltip v-if="showEditionsPill">
               <TooltipTrigger as-child>
                 <div
@@ -699,7 +719,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             >
               <template #menu>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem v-if="openableFiles.length <= 1 && primaryFile && !isMissing" @click="openFile(primaryFile)">
+                  <DropdownMenuItem v-if="showSingleRead && readFile && !isMissing" @click="openFile(readFile)">
                     <BookOpen class="size-4 mr-2" />
                     {{ t('book.actions.read') }}
                   </DropdownMenuItem>
@@ -854,7 +874,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem v-if="openableFiles.length <= 1 && primaryFile && !isMissing" @click="openFile(primaryFile)">
+            <DropdownMenuItem v-if="showSingleRead && readFile && !isMissing" @click="openFile(readFile)">
               <BookOpen class="size-4 mr-2" />
               {{ t('book.actions.read') }}
             </DropdownMenuItem>

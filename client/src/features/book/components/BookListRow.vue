@@ -101,6 +101,8 @@ const seriesLine = computed(() => {
 
 const isMissing = computed(() => props.book.status === 'missing')
 const primaryFile = computed(() => getPrimaryBookFile(props.book.files))
+/** A volume of chapters reads on from the chapter it was left at, not its first. */
+const readFile = computed(() => props.book.files.find((file) => file.id === props.book.resumeFileId) ?? primaryFile.value)
 const mediaProfile = computed(() => getBookMediaProfile(props.book.files))
 const isAudiobook = computed(() => mediaProfile.value.primaryMediaKind === 'audiobook')
 const isComic = computed(() => mediaProfile.value.primaryMediaKind === 'comic')
@@ -149,6 +151,10 @@ const coverSrc = computed(() => coverUrl(props.book.id, 'thumbnail', props.book.
 const { refreshing, refreshWithFeedback } = useRefreshMetadata()
 const injectedCoverAspectRatio = inject(COVER_ASPECT_RATIO_KEY, ref(DEFAULT_COVER_ASPECT_RATIO))
 const coverAspectRatio = computed(() => props.book.coverAspectRatio ?? injectedCoverAspectRatio.value)
+
+function entryReadFile(entry: (typeof formatEntries.value)[number]): BookFileRef {
+  return entry.files.find((file) => file.id === props.book.resumeFileId) ?? entry.files[0]!
+}
 
 function openFile(file: BookFileRef, mode?: 'peek') {
   router.push({
@@ -430,7 +436,7 @@ function handleRowAuxClick(event: MouseEvent) {
                 :class="formatButtonClasses(entry)"
                 :style="formatButtonStyle(entry)"
                 :aria-label="formatButtonTooltip(entry)"
-                @click="openFile(entry.files[0]!)"
+                @click="openFile(entryReadFile(entry))"
               >
                 <span aria-hidden="true">{{ formatKeyCode(entry.key) }}</span>
                 <Headphones v-if="entry.readAlong" class="size-2.5 shrink-0" :stroke-width="2.5" aria-hidden="true" />
@@ -448,7 +454,7 @@ function handleRowAuxClick(event: MouseEvent) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem :disabled="!primaryFile || isMissing" @click="primaryFile && !isMissing && openFile(primaryFile)">
+          <DropdownMenuItem :disabled="!readFile || isMissing" @click="readFile && !isMissing && openFile(readFile)">
             <BookOpen class="size-4 mr-2" />
             {{ t('book.actions.read') }}
           </DropdownMenuItem>

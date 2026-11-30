@@ -1,7 +1,14 @@
 import { basename } from 'path';
 
 import type { BookCard, BookMetadataLockField, CollapsedSeriesInfo, CustomMetadataBookValue, SeriesUnit, UserBookStatus } from '@bookorbit/types';
-import { BOOK_METADATA_LOCK_FIELDS, compareSeriesPositions, isContentBookFile, normalizeCoverAspectRatio, seriesRunOf } from '@bookorbit/types';
+import {
+  BOOK_METADATA_LOCK_FIELDS,
+  comicChapterFiles,
+  compareSeriesPositions,
+  isContentBookFile,
+  normalizeCoverAspectRatio,
+  seriesRunOf,
+} from '@bookorbit/types';
 import { mediaOverlayCapabilityFromFields } from '../../reader/epub/epub-media-overlay-capability';
 
 const LOCK_FIELD_SET = new Set<string>(BOOK_METADATA_LOCK_FIELDS);
@@ -59,6 +66,8 @@ type NarratorRow = { bookId: number; name: string };
 type FileRow = {
   bookId: number;
   id: number;
+  /** Lets a volume kept as one archive per chapter report its chapters. Absent from rows that never hold one. */
+  absolutePath?: string;
   format: string | null;
   role: string;
   sizeBytes: number | null;
@@ -76,7 +85,8 @@ type SeriesMembershipRow = {
   displayOrder: number;
   expectedBookCount?: number | null;
 };
-type ProgressRow = { bookFileId: number; percentage: number | null };
+/** `resumeFileId` is the chapter a volume of chapters picks back up at. */
+type ProgressRow = { bookFileId: number; percentage: number | null; resumeFileId?: number };
 type StatusRow = {
   bookId: number;
   status: string;
@@ -127,6 +137,7 @@ export function assembleBookCards(
     const list = filesByBook.get(row.bookId) ?? [];
     list.push({
       id: row.id,
+      absolutePath: row.absolutePath,
       format: row.format,
       role: row.role,
       sizeBytes: row.sizeBytes,
@@ -145,8 +156,10 @@ export function assembleBookCards(
   }
 
   const progressByFileId = new Map<number, number | null>();
+  const resumeByFileId = new Map<number, number>();
   for (const row of progressRows) {
     progressByFileId.set(row.bookFileId, row.percentage);
+    if (row.resumeFileId !== undefined) resumeByFileId.set(row.bookFileId, row.resumeFileId);
   }
 
   const statusByBookId = new Map<number, UserBookStatus>();
@@ -213,6 +226,8 @@ export function assembleBookCards(
       };
     });
     const readingProgress = primaryFile != null ? (progressByFileId.get(primaryFile.id) ?? null) : null;
+    const resumeFileId = primaryFile != null ? resumeByFileId.get(primaryFile.id) : undefined;
+    const chapterCount = comicChapterFiles(rawFiles.flatMap((f) => (f.absolutePath ? [{ ...f, absolutePath: f.absolutePath }] : []))).length;
 
     return {
       id: row.id,
@@ -246,6 +261,8 @@ export function assembleBookCards(
       rating: row.rating ?? null,
       ratingExact: row.ratingExact ?? null,
       readingProgress,
+      ...(chapterCount > 0 ? { chapterCount } : {}),
+      ...(chapterCount > 0 && resumeFileId !== undefined ? { resumeFileId } : {}),
       readStatus: statusByBookId.get(row.id) ?? null,
       addedAt: row.addedAt.toISOString(),
       updatedAt: row.updatedAt?.toISOString() ?? null,

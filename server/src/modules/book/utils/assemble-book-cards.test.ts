@@ -49,6 +49,31 @@ describe('assembleBookCards', () => {
     expect(card.coverAspectRatio).toBe('2/3');
   });
 
+  it('counts the chapters of a volume kept as one archive per chapter, without leaking file paths', () => {
+    const chapter = (id: number, name: string) => ({
+      bookId: 1,
+      id,
+      absolutePath: `/manga/Series/Volume 01/${name}`,
+      format: name.split('.').pop()!,
+      role: 'content',
+      sizeBytes: null,
+    });
+    const fileRows = [chapter(10, 'Chapter 1.cbz'), chapter(11, 'Chapter 2.cbz'), chapter(12, 'Chapter 2.cbr'), chapter(13, 'Omake.cbz')];
+
+    const [card] = assembleBookCards([makeBookRow(1, { primaryFileId: 10 })], [], fileRows, [], []);
+
+    expect(card.chapterCount).toBe(3);
+    expect(JSON.stringify(card.files)).not.toContain('/manga/');
+  });
+
+  it('gives a book of one comic archive no chapter count', () => {
+    const fileRows = [{ bookId: 1, id: 10, absolutePath: '/comics/Issue 1.cbz', format: 'cbz', role: 'content', sizeBytes: null }];
+
+    const [card] = assembleBookCards([makeBookRow(1)], [], fileRows, [], []);
+
+    expect(card).not.toHaveProperty('chapterCount');
+  });
+
   it('preserves square library cover slots independently of file format', () => {
     const rows = [makeBookRow(1, { coverAspectRatio: '1/1' })];
     const fileRows = [{ bookId: 1, id: 10, format: 'epub', role: 'primary', sizeBytes: null }];

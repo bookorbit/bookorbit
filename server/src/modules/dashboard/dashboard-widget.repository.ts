@@ -14,6 +14,7 @@ import type {
   ReadingStreakWidgetData,
 } from '@bookorbit/types';
 
+import { comicChapterFiles, isComicFormat, resumeChapterFileId } from '@bookorbit/types';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
@@ -236,6 +237,7 @@ export class DashboardWidgetRepository {
         .select({
           bookId: bookFiles.bookId,
           id: bookFiles.id,
+          absolutePath: bookFiles.absolutePath,
           format: bookFiles.format,
           mediaOverlayAvailable: bookFiles.mediaOverlayAvailable,
         })
@@ -258,18 +260,64 @@ export class DashboardWidgetRepository {
       filesByBookId.set(row.bookId, list);
     }
 
+    const volumes = await this.findChapterVolumeResume(userId, fileRows);
+
     const result: CurrentlyReadingBook[] = rows.map((row) => ({
       bookId: row.bookId,
       title: row.title,
       authors: authorsByBookId.get(row.bookId) ?? [],
-      progress: row.progress ?? 0,
+      progress: volumes.get(row.bookId)?.progress ?? row.progress ?? 0,
       hasCover: row.coverSource != null,
-      fileId: row.fileId ?? null,
-      fileFormat: row.fileFormat ?? null,
+      fileId: volumes.get(row.bookId)?.fileId ?? row.fileId ?? null,
+      fileFormat: volumes.get(row.bookId)?.fileFormat ?? row.fileFormat ?? null,
       ...resolveResumeModes(filesByBookId.get(row.bookId) ?? [], row.primaryFileId, row.formatPriority as string[] | null),
     }));
 
     return { books: result };
+  }
+
+  /**
+   * A volume kept as one archive per chapter continues at the chapter it was left at, and its
+   * progress is the whole volume's rather than its first chapter's.
+   */
+  private async findChapterVolumeResume(
+    userId: number,
+    fileRows: { bookId: number; id: number; absolutePath: string; format: string | null }[],
+  ): Promise<Map<number, { progress: number; fileId: number; fileFormat: string | null }>> {
+    const chaptersByBook = new Map<number, typeof fileRows>();
+    const comicFiles = fileRows.filter((row) => row.format !== null && isComicFormat(row.format));
+    for (const row of comicFiles) {
+      const list = chaptersByBook.get(row.bookId) ?? [];
+      list.push(row);
+      chaptersByBook.set(row.bookId, list);
+    }
+    for (const [bookId, files] of chaptersByBook) {
+      const chapters = comicChapterFiles(files.map((file) => ({ ...file, role: 'content' })));
+      if (chapters.length === 0) chaptersByBook.delete(bookId);
+      else chaptersByBook.set(bookId, chapters);
+    }
+    if (chaptersByBook.size === 0) return new Map();
+
+    const fileIds = [...chaptersByBook.values()].flat().map((file) => file.id);
+    const progressRows = await this.db
+      .select({ bookFileId: readingProgress.bookFileId, percentage: readingProgress.percentage, lastReadAt: readingProgress.lastReadAt })
+      .from(readingProgress)
+      .where(and(eq(readingProgress.userId, userId), inArray(readingProgress.bookFileId, fileIds)));
+    const progressByFileId = new Map(progressRows.map((row) => [row.bookFileId, row]));
+
+    const result = new Map<number, { progress: number; fileId: number; fileFormat: string | null }>();
+    for (const [bookId, files] of chaptersByBook) {
+      const chapters = files.map((file) => {
+        const progress = progressByFileId.get(file.id);
+        return { fileId: file.id, percentage: progress?.percentage ?? 0, lastReadAt: progress?.lastReadAt.toISOString() ?? null };
+      });
+      const resumeId = resumeChapterFileId(chapters);
+      const resume = files.find((file) => file.id === resumeId);
+      if (!resume) continue;
+      const progress = chapters.reduce((sum, chapter) => sum + chapter.percentage, 0) / chapters.length;
+      result.set(bookId, { progress, fileId: resume.id, fileFormat: resume.format });
+    }
+    return result;
   }
 
   async getReadingStreak(

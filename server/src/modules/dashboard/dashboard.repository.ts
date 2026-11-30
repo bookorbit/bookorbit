@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, max, min, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { BOOK_FORMATS, isAudioFormat, type ContentFilterRules, type ReadStatus } from '@bookorbit/types';
+import { BOOK_FORMATS, COMIC_FORMAT_LIST, isAudioFormat, type ContentFilterRules, type ReadStatus } from '@bookorbit/types';
 
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
@@ -20,6 +20,7 @@ export interface ScrollerSelectionOptions {
 }
 type RandomCandidateRow = { sampleIndex: number; id: number };
 const AUDIO_FORMATS = BOOK_FORMATS.filter(isAudioFormat);
+const COMIC_FORMATS_SQL = sql.raw(COMIC_FORMAT_LIST.map((format) => `'${format}'`).join(', '));
 const CONTINUE_SCROLLER_EXCLUDED_READ_STATUSES = ['unread', 'read', 'skimmed', 'abandoned'] as const satisfies readonly ReadStatus[];
 const DISCOVERY_EXCLUDED_READ_STATUSES = ['reading', 'rereading', 'on_hold', 'read', 'skimmed', 'abandoned'] as const satisfies readonly ReadStatus[];
 // Three independent pivots per requested row tolerate moderate collisions from
@@ -95,43 +96,73 @@ export class DashboardRepository {
     if (accessibleLibraryIds.length === 0) return [];
 
     const cfClauses = [...(contentFilters ? buildContentFilterClauses(contentFilters, this.db) : []), ...selectionClauses(options)];
+    const volumes = this.chapterVolumeActivity(userId);
     const rows = await this.db
       .select({ id: books.id })
       .from(books)
       .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
       .leftJoin(readingProgress, and(eq(readingProgress.bookFileId, bookFiles.id), eq(readingProgress.userId, userId)))
       .leftJoin(userBookStatus, and(eq(userBookStatus.bookId, books.id), eq(userBookStatus.userId, userId)))
+      .leftJoin(volumes, eq(volumes.bookId, books.id))
       .where(
         and(
           inArray(books.libraryId, accessibleLibraryIds),
           eq(books.status, 'present'),
           or(isNull(bookFiles.format), notInArray(bookFiles.format, AUDIO_FORMATS)),
-          sql`${readingProgress.percentage} > 0 and ${readingProgress.percentage} < 100`,
+          or(sql`${readingProgress.percentage} > 0 and ${readingProgress.percentage} < 100`, isNotNull(volumes.bookId)),
           or(isNull(userBookStatus.bookId), notInArray(userBookStatus.status, [...CONTINUE_SCROLLER_EXCLUDED_READ_STATUSES])),
           ...cfClauses,
         ),
       )
-      .orderBy(desc(readingProgress.lastReadAt), desc(books.id))
+      .orderBy(desc(sql`coalesce(${volumes.lastReadAt}, ${readingProgress.lastReadAt})`), desc(books.id))
       .limit(limit);
 
     return rows.map((row) => row.id);
   }
 
+  /**
+   * Volumes kept as one archive per chapter, with when any of their chapters was last read: their
+   * first chapter alone stops counting as underway once it is finished. Starting from the user's own
+   * progress rows keeps this to what they have read. A book with a comic kept in two formats is taken
+   * in too, which is harmless: its read status still decides whether it is underway.
+   */
+  private chapterVolumeActivity(userId: number) {
+    return this.db
+      .select({ bookId: bookFiles.bookId, lastReadAt: max(readingProgress.lastReadAt).as('volume_last_read_at') })
+      .from(readingProgress)
+      .innerJoin(bookFiles, eq(bookFiles.id, readingProgress.bookFileId))
+      .where(
+        and(
+          eq(readingProgress.userId, userId),
+          sql`${readingProgress.percentage} > 0`,
+          eq(bookFiles.role, 'content'),
+          sql`lower(${bookFiles.format}) in (${COMIC_FORMATS_SQL})`,
+        ),
+      )
+      .groupBy(bookFiles.bookId)
+      .having(
+        sql`(select count(*) from book_files sibling where sibling.book_id = ${bookFiles.bookId} and sibling.role = 'content' and lower(sibling.format) in (${COMIC_FORMATS_SQL})) > 1`,
+      )
+      .as('chapter_volume_activity');
+  }
+
   async countContinueReadingBooks(accessibleLibraryIds: number[], userId: number, contentFilters?: ContentFilterRules): Promise<number> {
     if (accessibleLibraryIds.length === 0) return 0;
     const cfClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
+    const volumes = this.chapterVolumeActivity(userId);
     const rows = await this.db
       .select({ value: sql<number>`count(*)::int` })
       .from(books)
       .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
       .leftJoin(readingProgress, and(eq(readingProgress.bookFileId, bookFiles.id), eq(readingProgress.userId, userId)))
       .leftJoin(userBookStatus, and(eq(userBookStatus.bookId, books.id), eq(userBookStatus.userId, userId)))
+      .leftJoin(volumes, eq(volumes.bookId, books.id))
       .where(
         and(
           inArray(books.libraryId, accessibleLibraryIds),
           eq(books.status, 'present'),
           or(isNull(bookFiles.format), notInArray(bookFiles.format, AUDIO_FORMATS)),
-          sql`${readingProgress.percentage} > 0 and ${readingProgress.percentage} < 100`,
+          or(sql`${readingProgress.percentage} > 0 and ${readingProgress.percentage} < 100`, isNotNull(volumes.bookId)),
           or(isNull(userBookStatus.bookId), notInArray(userBookStatus.status, [...CONTINUE_SCROLLER_EXCLUDED_READ_STATUSES])),
           ...cfClauses,
         ),

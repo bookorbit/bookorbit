@@ -41,7 +41,9 @@ import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 import { useBookCoverAspectRatio } from '@/features/book/composables/useBookCoverAspectRatio'
 import {
   FORMAT_TO_GROUP,
+  comicChapters,
   getPrimaryBookFile,
+  resumeChapterFileId as resumeChapterFromProgress,
   Permission,
   READER_OPENABLE_FORMATS,
   READ_STATUSES,
@@ -100,6 +102,7 @@ import StorygraphBookSyncGridItem from '@/features/storygraph/components/Storygr
 import BookEditionsCard, { type EditionProgress } from '@/features/book/components/detail/details/BookEditionsCard.vue'
 import HeroReadingProgress from '@/features/book/components/detail/details/HeroReadingProgress.vue'
 import BookReadingActivityCard from '@/features/book/components/detail/details/BookReadingActivityCard.vue'
+import BookComicChaptersCard, { type ComicChapterRow } from '@/features/book/components/detail/details/BookComicChaptersCard.vue'
 import ReadAloudSyncMeter from '@/features/book/components/detail/details/ReadAloudSyncMeter.vue'
 import StoryGuideCard from '@/features/story-guide/components/StoryGuideCard.vue'
 import BookMissingFormatRequest from '@/features/book-requests/components/BookMissingFormatRequest.vue'
@@ -927,6 +930,32 @@ function cancelReadingDateEdit(field: 'startedAt' | 'finishedAt') {
 }
 
 const fileProgressById = ref<Record<number, FileProgress>>({})
+
+const comicChapterRows = computed<ComicChapterRow[]>(() =>
+  comicChapters(props.book.files).map(({ file, number, title }) => ({
+    fileId: file.id,
+    format: file.format ?? 'cbz',
+    number,
+    title,
+    filename: file.filename ?? file.absolutePath.slice(file.absolutePath.lastIndexOf('/') + 1),
+    percentage: fileProgressById.value[file.id]?.percentage ?? 0,
+  })),
+)
+
+/** How far a volume of chapters is read as a whole; null for every other book. */
+const volumePercentage = computed<number | null>(() => {
+  const rows = comicChapterRows.value
+  return rows.length === 0 ? null : rows.reduce((sum, row) => sum + row.percentage, 0) / rows.length
+})
+
+const activityStats = computed(() => {
+  const stats = readingStats.value
+  return stats && volumePercentage.value !== null ? { ...stats, latestEndProgress: volumePercentage.value } : stats
+})
+
+const resumeChapterFileId = computed(() =>
+  resumeChapterFromProgress(comicChapterRows.value.map((row) => ({ ...row, lastReadAt: fileProgressById.value[row.fileId]?.updatedAt ?? null }))),
+)
 const audiobookProgress = ref<{ percentage: number; assetId: string; positionMs: number; capturedAt: string; revision: number } | null>(null)
 const collections = ref<CollectionMembership[]>([])
 const koboState = ref<BookKoboState | null>(null)
@@ -1013,6 +1042,13 @@ const editionProgress = computed<EditionProgress[]>(() => {
     const current = byKey.get(key)
     if (current && current.percentage >= percentage) continue
     byKey.set(key, { key, percentage, finished: percentage >= 100, resetFileId: file.id })
+  }
+  // One chapter's file says nothing about the volume, and resetting it would reset only that chapter.
+  const volume = volumePercentage.value
+  if (volume !== null) {
+    for (const [key, entry] of byKey) {
+      if (isComicFormat(key)) byKey.set(key, { ...entry, percentage: volume, finished: volume >= 100, resetFileId: null })
+    }
   }
   const audioEntry = formatEntries.value.find((entry) => entry.audio)
   const audioPercentage = audiobookProgress.value?.percentage ?? 0
@@ -1301,11 +1337,12 @@ function openEditCover() {
 }
 
 function openBookWithMode(mode?: 'peek') {
-  if (!primaryFile.value) return
+  const file = props.book.files.find((candidate) => candidate.id === resumeChapterFileId.value) ?? primaryFile.value
+  if (!file) return
   router.push({
     name: 'reader',
-    params: { bookId: props.book.id, fileId: primaryFile.value.id },
-    query: mode === 'peek' ? { format: primaryFile.value.format ?? 'epub', mode } : { format: primaryFile.value.format ?? 'epub' },
+    params: { bookId: props.book.id, fileId: file.id },
+    query: mode === 'peek' ? { format: file.format ?? 'epub', mode } : { format: file.format ?? 'epub' },
   })
 }
 
@@ -2229,7 +2266,14 @@ watch(
         </div>
       </section>
 
-      <BookReadingActivityCard :stats="readingStats" :sessions="readingSessions" :loading="readingLogLoading" />
+      <BookComicChaptersCard
+        v-if="comicChapterRows.length > 0"
+        :book-id="book.id"
+        :chapters="comicChapterRows"
+        :resume-file-id="resumeChapterFileId"
+      />
+
+      <BookReadingActivityCard :stats="activityStats" :sessions="readingSessions" :loading="readingLogLoading" />
     </div>
 
     <!-- Detail rail -->

@@ -51,6 +51,7 @@ const mockRepo = {
 
 const mockBookService = {
   verifyFileAccess: vi.fn<(...args: [number, RequestUser]) => Promise<void>>(),
+  comicVolumeShare: vi.fn().mockResolvedValue(null),
 };
 
 const mockUserStatistics = { invalidateUser: vi.fn() };
@@ -250,6 +251,7 @@ const mockRepoExtended = {
 const mockBookServiceExtended = {
   verifyFileAccess: vi.fn(),
   verifyBookAccess: vi.fn(),
+  comicVolumeShare: vi.fn().mockResolvedValue(null),
 };
 
 function makeServiceExtended() {
@@ -592,6 +594,7 @@ describe('ReadingSessionService - read status activity', () => {
   const bookService = {
     verifyFileAccess: vi.fn(),
     autoUpdateReadStatusForProgress: vi.fn(),
+    comicVolumeShare: vi.fn(),
   };
   let service: ReadingSessionService;
 
@@ -605,6 +608,7 @@ describe('ReadingSessionService - read status activity', () => {
     repo.saveSession.mockResolvedValue({ kind: 'saved' });
     bookService.verifyFileAccess.mockResolvedValue({ id: 6558, bookId: 2179, libraryId: 1 });
     bookService.autoUpdateReadStatusForProgress.mockResolvedValue(undefined);
+    bookService.comicVolumeShare.mockResolvedValue(null);
     service = new ReadingSessionService(
       repo as never,
       bookService as never,
@@ -640,6 +644,27 @@ describe('ReadingSessionService - read status activity', () => {
     const statusTimeZone = bookService.autoUpdateReadStatusForProgress.mock.calls[0]?.[3]?.timeZone;
     expect(sessionTimeZone).toBe('America/Chicago');
     expect(statusTimeZone).toBe(sessionTimeZone);
+  });
+
+  it('records a chapter of a volume as its share of the volume, but judges the status by the chapter', async () => {
+    bookService.comicVolumeShare.mockResolvedValue({ chapterCount: 4, endProgress: 25 });
+    const emit = vi.fn();
+    service = new ReadingSessionService(
+      repo as never,
+      bookService as never,
+      { emit } as never,
+      { invalidateUser: vi.fn() } as never,
+      mockKoreaderDevices as never,
+    );
+
+    await saveFinishingSession(chicagoReader);
+
+    expect(bookService.comicVolumeShare).toHaveBeenCalledWith(12, expect.objectContaining({ id: 6558 }), 100);
+    const [, , , , , , progressDelta, endProgress] = repo.saveSession.mock.calls[0] ?? [];
+    expect(progressDelta).toBe(14.5);
+    expect(endProgress).toBe(25);
+    expect(emit).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ progressDelta: 14.5, endProgress: 25 }));
+    expect(bookService.autoUpdateReadStatusForProgress).toHaveBeenCalledWith(12, expect.anything(), 100, expect.anything());
   });
 
   it('falls back to UTC for a reader who has set no timezone', async () => {

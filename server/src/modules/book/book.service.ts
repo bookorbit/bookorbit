@@ -53,9 +53,12 @@ import {
   DEFAULT_FORMAT_PRIORITY,
   MetadataProviderKey,
   Permission,
+  comicChapterFiles,
+  comicVolumePercentage,
   customSortFieldIds,
   hasCollectionScopedSort,
   isAudioFormat,
+  isComicFormat,
   isMetadataProviderKeySyntax,
   isSortField,
   jumpRailStrategyForSort,
@@ -324,6 +327,9 @@ type PostMetadataSaveMode = 'sync' | 'schedule';
 export type ProgressStatusFileContext = {
   bookId: number;
   libraryId: number;
+  /** The file the progress is for. A comic archive that is one chapter of a volume is judged with its siblings. */
+  id?: number;
+  format?: string | null;
 };
 
 /**
@@ -2643,7 +2649,7 @@ export class BookService {
       await this.userBookStatusService.autoUpdate(
         userId,
         file.bookId,
-        percentage,
+        await this.statusPercentage(userId, file, percentage),
         library.readingThreshold,
         library.markAsFinishedPercentComplete,
         activity,
@@ -2654,6 +2660,29 @@ export class BookService {
         `[book.progress_status_update] [fail] userId=${userId} bookId=${file.bookId} libraryId=${file.libraryId} durationMs=${Date.now() - startedAt} errorClass=${err.constructor.name} error="${sanitizeLogValue(err.message)}" - auto status update failed`,
       );
     }
+  }
+
+  /**
+   * A session on one chapter of a volume, restated for the volume: how many chapters it has, and
+   * the session's end progress as the volume's. Null for any file that is not such a chapter.
+   */
+  async comicVolumeShare(
+    userId: number,
+    file: { id: number; bookId: number; format: string | null },
+    endProgress: number | null,
+  ): Promise<{ chapterCount: number; endProgress: number | null } | null> {
+    if (!file.format || !isComicFormat(file.format)) return null;
+    const files = await this.bookRepo.findComicFileProgressByBook(userId, file.bookId);
+    const chapters = comicChapterFiles(files);
+    if (!chapters.some((chapter) => chapter.id === file.id)) return null;
+    return { chapterCount: chapters.length, endProgress: endProgress === null ? null : comicVolumePercentage(files, file.id, endProgress) };
+  }
+
+  /** A chapter of a volume finishes the volume only once the other chapters are read too. */
+  private async statusPercentage(userId: number, file: ProgressStatusFileContext, percentage: number): Promise<number> {
+    if (file.id === undefined || !file.format || !isComicFormat(file.format)) return percentage;
+    const files = await this.bookRepo.findComicFileProgressByBook(userId, file.bookId);
+    return comicVolumePercentage(files, file.id, percentage);
   }
 
   /**

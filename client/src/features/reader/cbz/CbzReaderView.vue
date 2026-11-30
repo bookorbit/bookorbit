@@ -29,7 +29,7 @@ import { useSeriesNextBook } from '../shared/composables/useSeriesNextBook'
 import { useCbzSettings } from './composables/useCbzSettings'
 import { useReaderSettings } from '../shared/composables/useReaderSettings'
 import { useFullscreen } from '../shared/composables/useFullscreen'
-import type { CbxReaderSettings } from '@bookorbit/types'
+import type { CbxReaderSettings, SeriesNextBook } from '@bookorbit/types'
 import { DEFAULT_WIDE_PAGE_RATIO_THRESHOLD, createCbzSpreadLayout } from './lib/spread-layout'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -72,7 +72,11 @@ const { onActivity, elapsedMinutes } = useReadingSession(
   { trackingEnabled },
 )
 const progress = useReaderProgress(props.bookId, props.fileId, elapsedMinutes, 0, { trackingEnabled })
-const { pageCount, bookTitle, seriesId, loading, error, pageUrl, thumbnailUrl, load } = useCbz(props.fileId, props.bookId, props.source ?? 'cbz')
+const { pageCount, bookTitle, seriesId, chapters, loading, error, pageUrl, thumbnailUrl, load } = useCbz(
+  props.fileId,
+  props.bookId,
+  props.source ?? 'cbz',
+)
 const {
   fitMode,
   viewMode,
@@ -633,7 +637,21 @@ function onStripImageLoad(pageIndex: number, e: Event) {
 // Peeking is a look inside one book, so it never crosses into another.
 const seriesFlowEnabled = computed(() => !props.peekMode)
 const isAtLastPage = computed(() => pageCount.value > 0 && !canGoNext.value)
-const showNextBookCard = computed(() => seriesFlowEnabled.value && nextBook.value !== null && !loading.value && error.value === null)
+// A volume kept as one archive per chapter reads through its chapters before the series moves on.
+const nextChapter = computed<SeriesNextBook | null>(() => {
+  const index = chapters.value.findIndex((chapter) => chapter.file.id === props.fileId)
+  const next = index === -1 ? undefined : chapters.value[index + 1]
+  if (!next?.file.format) return null
+  const title =
+    next.number === null
+      ? next.title
+      : next.title
+        ? t('book.detail.details.chapters.numberTitled', { number: next.number, title: next.title })
+        : t('book.detail.details.chapters.number', { number: next.number })
+  return { bookId: props.bookId, fileId: next.file.id, format: next.file.format, title, seriesIndex: null }
+})
+const handoff = computed(() => nextChapter.value ?? nextBook.value)
+const showNextBookCard = computed(() => seriesFlowEnabled.value && handoff.value !== null && !loading.value && error.value === null)
 const showNextBookOverlay = computed(() => showNextBookCard.value && scrollMode.value === 'paginated' && isAtLastPage.value)
 const canAutoAdvance = computed(() => autoAdvance.value && showNextBookCard.value && scrollMode.value === 'paginated')
 
@@ -650,7 +668,7 @@ function shouldAutoAdvance(): boolean {
 }
 
 async function openNextBook() {
-  const target = nextBook.value
+  const target = handoff.value
   if (!target || openingNextBook) return
   openingNextBook = true
 
@@ -1337,18 +1355,18 @@ onUnmounted(() => {
           />
         </div>
       </div>
-      <div v-if="showNextBookCard && nextBook" class="flex justify-center px-3 py-10">
-        <NextIssueCard :next-book="nextBook" @open="openNextBook" />
+      <div v-if="showNextBookCard && handoff" class="flex justify-center px-3 py-10">
+        <NextIssueCard :next-book="handoff" :chapter="nextChapter !== null" @open="openNextBook" />
       </div>
     </div>
 
     <!-- ── End of book: next in series ─────────────────────────────────────── -->
     <div
-      v-if="showNextBookOverlay && nextBook"
+      v-if="showNextBookOverlay && handoff"
       class="absolute inset-x-0 bottom-16 z-40 flex justify-center px-3 sm:bottom-20"
       :style="dockInsetStyle"
     >
-      <NextIssueCard :next-book="nextBook" :auto-advance="canAutoAdvance" @open="openNextBook" />
+      <NextIssueCard :next-book="handoff" :chapter="nextChapter !== null" :auto-advance="canAutoAdvance" @open="openNextBook" />
     </div>
 
     <!-- ── Footer ──────────────────────────────────────────────────────────── -->
