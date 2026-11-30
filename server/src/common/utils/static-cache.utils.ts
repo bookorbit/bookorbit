@@ -18,7 +18,6 @@ export function isImmutableStaticAsset(publicRoot: string, filePath: string): bo
   return PACKAGE_VERSION_SEGMENT.test(relative(join(assetsDir, 'lucide'), fileDir));
 }
 
-/** `@fastify/static` 10 hands `setHeaders` the Fastify reply, so the header goes through `reply.header`. */
 export function applyStaticCacheHeaders(reply: FastifyReply, publicRoot: string, filePath: string): void {
   if (isImmutableStaticAsset(publicRoot, filePath)) {
     reply.header('cache-control', IMMUTABLE_CACHE_CONTROL);
