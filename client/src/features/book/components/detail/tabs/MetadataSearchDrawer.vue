@@ -73,6 +73,7 @@ const currentSource = computed<MetadataSource>(() => ({
   narrators: props.book.audioMetadata?.narrators.map((n) => n.name) ?? [],
   durationSeconds: props.book.audioMetadata?.durationSeconds ?? null,
   abridged: props.book.audioMetadata?.abridged ?? null,
+  comicMetadata: props.book.comicMetadata,
   hardcoverEditionId: props.book.hardcoverEditionId,
 }))
 

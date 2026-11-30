@@ -60,7 +60,7 @@ vi.mock('../../../composables/useMetadataSearch', async () => {
 
 const WorkspaceStub = defineComponent({
   name: 'MetadataMatchWorkspace',
-  props: ['coverMedium', 'currentCoverUrl', 'secondCover', 'searchDefaults', 'coverPriority'],
+  props: ['coverMedium', 'current', 'currentCoverUrl', 'secondCover', 'searchDefaults', 'coverPriority'],
   emits: ['search', 'toggleProvider', 'selectAll', 'selectFieldRules', 'retryProvider', 'apply', 'cancel'],
   setup(_, { emit }) {
     return () =>
@@ -131,6 +131,14 @@ describe('MetadataSearchDrawer', () => {
     await wrapper.get('button[aria-label="Close"]').trigger('click')
 
     expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('passes the stored comic metadata to the comparison', () => {
+    const comicMetadata = { issueNumber: '7', volumeName: '2', pencillers: ['Mara Chen'] }
+    const wrapper = mountDrawer([makeFile('cbz', 'primary')], { comicMetadata })
+
+    expect(wrapper.getComponent(WorkspaceStub).props('current')).toMatchObject({ comicMetadata })
+    wrapper.unmount()
   })
 
   it("runs the search with the book's details as soon as the providers are loaded", async () => {
