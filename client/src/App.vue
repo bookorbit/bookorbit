@@ -15,16 +15,9 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { resolveRouteViewKey } from '@/router/view-key'
 import LegalNotices from '@/components/legal/LegalNotices.vue'
 
-// The bottom-edge TTS player publishes its measured height, so the toaster clears it.
-const TOASTER_OFFSET = {
-  right: '16px',
-  bottom: 'max(16px, var(--tts-mini-player-clearance, 0px))',
-}
-const TOASTER_MOBILE_OFFSET = {
-  left: '16px',
-  right: '16px',
-  bottom: 'max(16px, var(--tts-mini-player-clearance, 0px))',
-}
+const TOASTER_BOTTOM = 'max(16px, var(--tts-mini-player-clearance, 0px), var(--chapter-save-bar-clearance, 0px))'
+const TOASTER_OFFSET = { right: '16px', bottom: TOASTER_BOTTOM }
+const TOASTER_MOBILE_OFFSET = { ...TOASTER_OFFSET, left: '16px' }
 
 const { isOpen } = useChangePasswordDialog()
 
