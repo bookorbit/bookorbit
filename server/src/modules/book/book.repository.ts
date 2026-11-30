@@ -17,11 +17,13 @@ import type {
   TemporalJumpBucketPrecision,
   TemporalJumpBucketUnit,
 } from '@bookorbit/types';
-import type { BookCardLinkInfo, UnscopedBookRecommendation } from '@bookorbit/types';
+import type { BookCardLinkInfo, ComicChapter, UnscopedBookRecommendation } from '@bookorbit/types';
 import {
   COMIC_FORMAT_LIST,
   PLAIN_EPUB_FILTER_FORMAT,
-  comicChapterFiles,
+  chapterProgressOf,
+  chapterVolumePercentage,
+  comicChapters,
   resumeChapterFileId,
   READ_ALONG_FORMAT_PRIORITY,
   getBookMediaKind,
@@ -953,13 +955,16 @@ export class BookRepository {
 
     const fileProgressById = new Map(fileProgressRows.map((row) => [row.bookFileId, row]));
     const audiobookProgressByBookId = new Map(audiobookProgressRows.map((row) => [row.bookId, row]));
-    const volumeProgressByBookId = await this.findComicVolumeProgress(userId, fileRows);
+    const readBookIds = new Set(statusRows.filter((row) => row.status === 'read').map((row) => row.bookId));
+    const volumeProgressByBookId = await this.findComicVolumeProgress(userId, fileRows, readBookIds);
     const progressRows = bookRefs.flatMap((book) => {
       if (book.primaryFileId == null) return [];
 
       const volume = volumeProgressByBookId.get(book.id);
-      if (volume !== undefined) {
-        return volume === null ? [] : [{ bookFileId: book.primaryFileId, percentage: volume.percentage, resumeFileId: volume.resumeFileId }];
+      // Only a book whose primary file is one of its chapters reads as a volume; an EPUB primary
+      // beside a few comic archives keeps its own progress.
+      if (volume && volume.chapterIds.has(book.primaryFileId)) {
+        return [{ bookFileId: book.primaryFileId, percentage: volume.percentage, resumeFileId: volume.resumeFileId }];
       }
 
       const fileProgress = fileProgressById.get(book.primaryFileId);
@@ -981,13 +986,16 @@ export class BookRepository {
 
   /**
    * A volume kept as one archive per chapter shows how far the whole volume is read, not its first
-   * chapter, and continues at the chapter last read. Books without chapters are absent from the map;
-   * a volume with nothing read maps to null.
+   * chapter, and continues at the chapter last read; an unread volume opens at its first chapter,
+   * with no progress. A volume the reader has marked read shows as finished, whatever its chapters
+   * hold, such as a volume finished as one file before it was split. Books without chapters are
+   * absent from the map.
    */
   private async findComicVolumeProgress(
     userId: number,
     fileRows: { bookId: number; id: number; absolutePath: string; format: string | null; role: string }[],
-  ): Promise<Map<number, { percentage: number; resumeFileId: number } | null>> {
+    readBookIds: ReadonlySet<number> = new Set(),
+  ): Promise<Map<number, { percentage: number | null; resumeFileId: number; chapterIds: Set<number> }>> {
     const filesByBook = new Map<number, typeof fileRows>();
     for (const row of fileRows) {
       if (!row.format || !isComicFormat(row.format)) continue;
@@ -995,19 +1003,18 @@ export class BookRepository {
       list.push(row);
       filesByBook.set(row.bookId, list);
     }
-    const chaptersByBook = new Map<number, number[]>();
+    const chaptersByBook = new Map<number, ComicChapter<(typeof fileRows)[number]>[]>();
     for (const [bookId, files] of filesByBook) {
-      const chapters = comicChapterFiles(files);
-      if (chapters.length > 0)
-        chaptersByBook.set(
-          bookId,
-          chapters.map((chapter) => chapter.id),
-        );
+      const chapters = comicChapters(files);
+      if (chapters.length > 0) chaptersByBook.set(bookId, chapters);
     }
     if (chaptersByBook.size === 0) return new Map();
 
     const progressByFileId = new Map<number, { percentage: number; lastReadAt: Date }>();
-    for (const ids of chunk([...chaptersByBook.values()].flat(), 1000)) {
+    const unreadChapterIds = [...chaptersByBook].flatMap(([bookId, chapters]) =>
+      readBookIds.has(bookId) ? [] : chapters.map(({ file }) => file.id),
+    );
+    for (const ids of chunk(unreadChapterIds, 1000)) {
       const rows = await this.db
         .select({ bookFileId: readingProgress.bookFileId, percentage: readingProgress.percentage, lastReadAt: readingProgress.lastReadAt })
         .from(readingProgress)
@@ -1015,19 +1022,24 @@ export class BookRepository {
       for (const row of rows) progressByFileId.set(row.bookFileId, row);
     }
 
-    const result = new Map<number, { percentage: number; resumeFileId: number } | null>();
-    for (const [bookId, ids] of chaptersByBook) {
-      const chapters = ids.map((fileId) => {
-        const progress = progressByFileId.get(fileId);
-        return { fileId, percentage: progress?.percentage ?? 0, lastReadAt: progress?.lastReadAt.toISOString() ?? null };
-      });
-      if (!chapters.some((chapter) => chapter.lastReadAt !== null)) {
-        result.set(bookId, null);
+    const result = new Map<number, { percentage: number | null; resumeFileId: number; chapterIds: Set<number> }>();
+    for (const [bookId, chapters] of chaptersByBook) {
+      const chapterIds = new Set(chapters.map(({ file }) => file.id));
+      const first = chapters[0]!.file.id;
+      if (readBookIds.has(bookId)) {
+        result.set(bookId, { percentage: 100, resumeFileId: first, chapterIds });
         continue;
       }
-      const percentage = chapters.reduce((sum, chapter) => sum + chapter.percentage, 0) / chapters.length;
-      const resumeFileId = resumeChapterFileId(chapters);
-      if (resumeFileId !== null) result.set(bookId, { percentage, resumeFileId });
+      const progress = chapterProgressOf(chapters, (fileId) => {
+        const saved = progressByFileId.get(fileId);
+        return saved ? { percentage: saved.percentage, lastReadAt: saved.lastReadAt.toISOString() } : undefined;
+      });
+      const started = progress.some((chapter) => chapter.lastReadAt !== null);
+      result.set(bookId, {
+        percentage: started ? chapterVolumePercentage(progress) : null,
+        resumeFileId: resumeChapterFileId(progress) ?? first,
+        chapterIds,
+      });
     }
     return result;
   }

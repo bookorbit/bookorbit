@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comicChapterFiles, comicChapters, comicVolumePercentage } from '@bookorbit/types';
+import { comicChapterCount, comicChapterFiles, comicChapters, comicVolumePercentage } from '@bookorbit/types';
 
 const file = (id: number, name: string, role = 'content') => ({
   id,
@@ -100,11 +100,43 @@ describe('comicChapters', () => {
     ]);
   });
 
-  it('does not read a volume number or a year as a chapter', () => {
-    expect(names('A Silent Voice v02 (2015) (Digital).cbz', 'A Silent Voice v01 (2015) (Digital).cbz')).toEqual([
-      'A Silent Voice v01 (2015) (Digital).cbz',
-      'A Silent Voice v02 (2015) (Digital).cbz',
-    ]);
+  it('leaves a book of whole volumes alone, even with a year in their names', () => {
+    expect(names('A Silent Voice v02 (2015) (Digital).cbz', 'A Silent Voice v01 (2015) (Digital).cbz')).toEqual([]);
+    expect(names('Berserk Vol. 1.cbz', 'Berserk Vol. 2.cbz')).toEqual([]);
+  });
+
+  it('leaves a main file beside its extras alone', () => {
+    expect(names('Berserk.cbz', 'Berserk Extras.cbz')).toEqual([]);
+    expect(names('Chapter 1.cbz', 'Chapter 2.cbz', 'random scan.cbz')).toEqual([]);
+  });
+
+  it('needs every chapter named the same way, with a marker or by number alone', () => {
+    expect(names('Chapter 1.cbz', '002.cbz')).toEqual([]);
+  });
+
+  it('needs at least two different chapters beside any extras', () => {
+    expect(names('Chapter 1.cbz', 'Omake.cbz')).toEqual([]);
+  });
+
+  it('keeps a numbered bonus chapter with the extras', () => {
+    expect(names('Chapter 2.cbz', 'Bonus Chapter 1.cbz', 'Chapter 1.cbz')).toEqual(['Chapter 1.cbz', 'Chapter 2.cbz', 'Bonus Chapter 1.cbz']);
+  });
+
+  it('takes the number written before a title over one inside it, and passes over digits in a series name', () => {
+    expect(names('002 - Part 1.cbz', '001 - Part 2.cbz')).toEqual(['001 - Part 2.cbz', '002 - Part 1.cbz']);
+    expect(names('Fate 2 013.cbz', 'Fate 2 012.cbz')).toEqual(['Fate 2 012.cbz', 'Fate 2 013.cbz']);
+  });
+
+  it('reads the file name alone from a Windows path', () => {
+    const windows = (id: number, name: string) => ({ id, absolutePath: `C:\\Manga\\Chapter 99\\Extras\\${name}`, format: 'cbz', role: 'content' });
+    const chapters = comicChapters([windows(1, '002.cbz'), windows(2, '001.cbz'), windows(3, 'Omake.cbz')]);
+    expect(chapters.map((chapter) => chapter.number)).toEqual(['1', '2', null]);
+  });
+
+  it('counts a chapter held by two groups once', () => {
+    expect(
+      comicChapterCount(['GroupA_Chapter 1.cbz', 'GroupB_Chapter 1.cbz', 'GroupA_Chapter 2.cbz', 'Omake.cbz'].map((name, id) => file(id, name))),
+    ).toBe(3);
   });
 
   it('finds no chapters in copies of one issue', () => {
@@ -138,8 +170,9 @@ describe('comicVolumePercentage', () => {
     expect(comicVolumePercentage([{ ...file(1, 'Issue.cbz'), percentage: 0 }], 1, 100)).toBe(100);
   });
 
-  it('counts every copy of a chapter, since each is listed to read', () => {
+  it('counts a chapter once, at its furthest read copy', () => {
     const withCopy = [...volume, { ...file(4, 'Chapter 3.cbr'), percentage: 0 }];
-    expect(comicVolumePercentage(withCopy, 3, 100)).toBe(75);
+    expect(comicVolumePercentage(withCopy, 3, 100)).toBe(100);
+    expect(comicVolumePercentage(withCopy, 4, 40)).toBe(80);
   });
 });

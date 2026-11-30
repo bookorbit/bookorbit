@@ -106,8 +106,18 @@ const primaryFile = computed(() => {
   const fileOfKind = kind ? openableFiles.value.find((f) => getBookMediaKind(f.format) === kind) : undefined
   return fileOfKind ?? openableFiles.value.find((f) => f.role === 'primary') ?? openableFiles.value[0] ?? null
 })
-/** A volume of chapters reads on from the chapter it was left at, not its first. */
-const readFile = computed(() => openableFiles.value.find((f) => f.id === props.book.resumeFileId) ?? primaryFile.value)
+/**
+ * A volume of chapters reads on from the chapter it was left at, not its first. The chapter is
+ * looked up among every file, since an edition entry stands for all of its format's chapters.
+ */
+const readFile = computed(() => {
+  const resumeId = props.book.resumeFileId
+  const resume =
+    resumeId === undefined
+      ? undefined
+      : formatEntries.value.flatMap((entry) => entry.files).find((f) => f.id === resumeId && READER_OPENABLE_FORMATS.has(f.format!.toLowerCase()))
+  return resume ?? primaryFile.value
+})
 const primaryDownloadFile = computed(() => downloadableFiles.value[0] ?? null)
 const mediaProfile = computed(() => getBookMediaProfile(formatEntries.value.flatMap((entry) => entry.files)))
 const formatOverlayKey = computed(() => {

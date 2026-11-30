@@ -416,6 +416,22 @@ describe('DashboardRepository', () => {
     expect(query).toContain('select distinct on (nc.work_key) nc.id');
   });
 
+  it('finishes a volume of chapters by its read status, not by its first chapter reaching 100', async () => {
+    const db = {
+      select: vi.fn(),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
+    };
+    const repo = new DashboardRepository(db as never);
+
+    await repo.findUpNextInSeriesBookIds([9], 55, 10);
+    const query = compileSql(db.execute.mock.calls[0]?.[0]);
+
+    expect(query).toMatch(
+      />= 100 and not \(select count\(\*\) from book_files sibling where sibling\.book_id = "books"\."id" and sibling\.role = 'content'/,
+    );
+    expect(query).toContain('"user_book_status"."status" in (\'read\', \'skimmed\') or');
+  });
+
   it('returns empty up-next-in-series ids and does not query when limit is zero', async () => {
     const db = {
       select: vi.fn(),

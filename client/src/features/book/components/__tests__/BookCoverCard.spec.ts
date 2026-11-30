@@ -337,6 +337,23 @@ describe('BookCoverCard - present state', () => {
     expect(wrapper.get('[data-testid="card-format-badges"]').attributes('data-badge-style')).toBe('primary')
   })
 
+  it('continues a volume at its chapter even when every chapter shares one format', async () => {
+    const volume: BookCard = {
+      ...presentBook,
+      files: [
+        { id: 10, format: 'cbz', role: 'primary', sizeBytes: null },
+        { id: 11, format: 'cbz', role: 'content', sizeBytes: null },
+        { id: 12, format: 'cbz', role: 'content', sizeBytes: null },
+      ],
+      chapterCount: 3,
+      resumeFileId: 12,
+    }
+
+    await mountCard(volume).get('[data-testid="grid-card-primary-action"]').trigger('click')
+
+    expect(routerPushMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 2, fileId: 12 } }))
+  })
+
   it('opens book details on a card click', async () => {
     const wrapper = mountCard(presentBook)
 

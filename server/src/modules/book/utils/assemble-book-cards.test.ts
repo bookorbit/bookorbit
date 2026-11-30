@@ -49,7 +49,7 @@ describe('assembleBookCards', () => {
     expect(card.coverAspectRatio).toBe('2/3');
   });
 
-  it('counts the chapters of a volume kept as one archive per chapter, without leaking file paths', () => {
+  it('counts the chapters of a volume kept as one archive per chapter, a chapter in two formats once, without leaking file paths', () => {
     const chapter = (id: number, name: string) => ({
       bookId: 1,
       id,
@@ -62,7 +62,7 @@ describe('assembleBookCards', () => {
 
     const [card] = assembleBookCards([makeBookRow(1, { primaryFileId: 10 })], [], fileRows, [], []);
 
-    expect(card.chapterCount).toBe(4);
+    expect(card.chapterCount).toBe(3);
     expect(JSON.stringify(card.files)).not.toContain('/manga/');
   });
 

@@ -45,6 +45,8 @@ import {
   getPrimaryBookFile,
   resumeChapterFileId as resumeChapterFromProgress,
   comicChapterViewKey,
+  chapterProgressOf,
+  chapterVolumePercentage,
   Permission,
   READER_OPENABLE_FORMATS,
   READ_STATUSES,
@@ -932,32 +934,51 @@ function cancelReadingDateEdit(field: 'startedAt' | 'finishedAt') {
 
 const fileProgressById = ref<Record<number, FileProgress>>({})
 
+/** False until this book's chapter progress has been asked for, so Read does not guess chapter 1. */
+const chapterProgressLoaded = ref(false)
+const bookChapters = computed(() => comicChapters(props.book.files))
+/** A volume marked read reads as finished, even if its chapters were split from a file read whole. */
+const volumeMarkedRead = computed(() => localReadStatus.value === 'read')
+
 const comicChapterRows = computed<ComicChapterRow[]>(() =>
-  comicChapters(props.book.files).map(({ file, number, title, release }) => ({
+  bookChapters.value.map(({ file, number, title, release, slot }) => ({
     fileId: file.id,
     format: file.format ?? 'cbz',
     number,
     title,
     release,
-    filename: file.filename ?? file.absolutePath.slice(file.absolutePath.lastIndexOf('/') + 1),
-    percentage: fileProgressById.value[file.id]?.percentage ?? 0,
+    slot,
+    filename: file.filename ?? file.absolutePath.slice(Math.max(file.absolutePath.lastIndexOf('/'), file.absolutePath.lastIndexOf('\\')) + 1),
+    percentage: volumeMarkedRead.value ? 100 : (fileProgressById.value[file.id]?.percentage ?? 0),
   })),
 )
 
-/** How far a volume of chapters is read as a whole; null for every other book. */
+const chapterProgress = computed(() =>
+  chapterProgressOf(bookChapters.value, (fileId) => {
+    const saved = fileProgressById.value[fileId]
+    return saved ? { percentage: saved.percentage, lastReadAt: saved.updatedAt ?? null } : undefined
+  }),
+)
+
+/** How far a volume of chapters is read as a whole, each chapter once; null for every other book. */
 const volumePercentage = computed<number | null>(() => {
-  const rows = comicChapterRows.value
-  return rows.length === 0 ? null : rows.reduce((sum, row) => sum + row.percentage, 0) / rows.length
+  if (comicChapterRows.value.length === 0) return null
+  return volumeMarkedRead.value ? 100 : chapterVolumePercentage(chapterProgress.value)
 })
+
+/** Read is ready once a volume of chapters knows which chapter to open; other books are ready at once. */
+const readTargetReady = computed(() => comicChapterRows.value.length === 0 || chapterProgressLoaded.value)
 
 const activityStats = computed(() => {
   const stats = readingStats.value
   return stats && volumePercentage.value !== null ? { ...stats, latestEndProgress: volumePercentage.value } : stats
 })
 
-const resumeChapterFileId = computed(() =>
-  resumeChapterFromProgress(comicChapterRows.value.map((row) => ({ ...row, lastReadAt: fileProgressById.value[row.fileId]?.updatedAt ?? null }))),
-)
+const resumeChapterFileId = computed(() => {
+  if (!readTargetReady.value) return null
+  if (volumeMarkedRead.value) return comicChapterRows.value[0]?.fileId ?? null
+  return resumeChapterFromProgress(chapterProgress.value)
+})
 const audiobookProgress = ref<{ percentage: number; assetId: string; positionMs: number; capturedAt: string; revision: number } | null>(null)
 const collections = ref<CollectionMembership[]>([])
 const koboState = ref<BookKoboState | null>(null)
@@ -1339,6 +1360,7 @@ function openEditCover() {
 }
 
 function openBookWithMode(mode?: 'peek') {
+  if (!readTargetReady.value) return
   const file = props.book.files.find((candidate) => candidate.id === resumeChapterFileId.value) ?? primaryFile.value
   if (!file) return
   router.push({
@@ -1400,6 +1422,7 @@ let supplementalRequestId = 0
 async function loadSupplemental() {
   const requestId = ++supplementalRequestId
   supplementalLoading.value = true
+  chapterProgressLoaded.value = false
   const hasAudio = props.book.files.some((f) => f.format && FORMAT_TO_GROUP[f.format] === 'audio')
   try {
     const progressPromise = fetchBookProgress(props.book.id).catch(() => null)
@@ -1490,7 +1513,11 @@ async function loadSupplemental() {
         }
       : null
   } finally {
-    if (requestId === supplementalRequestId) supplementalLoading.value = false
+    if (requestId === supplementalRequestId) {
+      supplementalLoading.value = false
+      // A failed request still settles here, so Read falls back to the first chapter instead of staying off.
+      chapterProgressLoaded.value = true
+    }
   }
 }
 
@@ -1664,7 +1691,7 @@ watch(
             <div v-if="hasMultipleFiles" class="flex flex-1 h-9 rounded-md overflow-hidden">
               <button
                 class="flex flex-1 items-center justify-center gap-2 bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
-                :disabled="!primaryFile"
+                :disabled="!primaryFile || !readTargetReady"
                 @click="openBook"
               >
                 <Headphones v-if="isPrimaryAudio" class="size-4" />
@@ -1705,7 +1732,7 @@ watch(
             <button
               v-else
               class="flex flex-1 items-center justify-center gap-2 h-9 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
-              :disabled="!primaryFile"
+              :disabled="!primaryFile || !readTargetReady"
               @click="openBook"
             >
               <Headphones v-if="isPrimaryAudio" class="size-4" />
@@ -1717,7 +1744,7 @@ watch(
               <TooltipTrigger as-child>
                 <button
                   class="flex items-center justify-center h-9 w-12 shrink-0 rounded-md border border-input bg-background hover:bg-muted transition-colors disabled:opacity-50"
-                  :disabled="!primaryFile"
+                  :disabled="!primaryFile || !readTargetReady"
                   :aria-label="t('book.detail.details.peek')"
                   @click="peekBook"
                 >

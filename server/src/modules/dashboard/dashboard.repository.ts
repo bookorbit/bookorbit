@@ -342,7 +342,10 @@ export class DashboardRepository {
         else ${audiobookProgress.updatedAt}
       end
     `;
-    const completionPredicate = sql<boolean>`${userBookStatus.status} in ('read', 'skimmed') or ${mergedProgress} >= 100`;
+    // A volume kept as one archive per chapter is finished by its read status alone, which follows
+    // every chapter: its primary file at 100% is only its first chapter read.
+    const chapterVolume = sql<boolean>`(select count(*) from book_files sibling where sibling.book_id = ${books.id} and sibling.role = 'content' and lower(sibling.format) in (${COMIC_FORMATS_SQL})) > 1`;
+    const completionPredicate = sql<boolean>`${userBookStatus.status} in ('read', 'skimmed') or (${mergedProgress} >= 100 and not ${chapterVolume})`;
     const cfClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
     const libraryIdList = sql.join(
       accessibleLibraryIds.map((libraryId) => sql`${libraryId}`),

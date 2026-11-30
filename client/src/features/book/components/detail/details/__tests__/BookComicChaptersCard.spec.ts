@@ -17,6 +17,7 @@ const row = (fileId: number, number: string | null, percentage = 0, title: strin
   filename: `chapter-${fileId}.cbz`,
   percentage,
   release: null,
+  slot: number ?? `extra:${fileId}`,
 })
 
 const chapters = [row(1, '1', 100), row(2, '1.5', 40), row(3, '2'), row(4, null)]
@@ -116,11 +117,14 @@ describe('BookComicChaptersCard', () => {
 
   it('shows the copy of every group with the group named', async () => {
     const copies = [
-      { ...row(1, '3', 0, 'Arrival'), release: 'Art Lapsa' },
+      { ...row(1, '3', 100, 'Arrival'), release: 'Art Lapsa' },
       { ...row(2, '3', 0, 'Arrival'), release: 'Tootsie Scanlation' },
       row(3, '4'),
     ]
     const wrapper = render(null, copies)
+
+    expect(wrapper.get('[data-test="chapter-count"]').text()).toBe('2')
+    expect(wrapper.text()).toContain('1 of 2 read')
 
     expect(items(wrapper).map((tile) => tile.text())).toEqual(['3', '3', '4'])
     expect(items(wrapper)[1]!.getComponent(RouterLinkStub).attributes('aria-label')).toBe('Open Chapter 3: Arrival (Tootsie Scanlation)')

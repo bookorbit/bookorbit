@@ -2058,3 +2058,45 @@ describe('BookRepository', () => {
     });
   });
 });
+
+describe('BookRepository chapter volume progress', () => {
+  const file = (id: number, name: string, format = 'cbz') => ({
+    bookId: 3,
+    id,
+    absolutePath: `/manga/Abyss/Volume 01/${name}`,
+    format,
+    role: 'content',
+  });
+  const read = (bookFileId: number, percentage: number, day: number) => ({ bookFileId, percentage, lastReadAt: new Date(Date.UTC(2026, 10, day)) });
+
+  function volumeProgress(rows: unknown[], files: ReturnType<typeof file>[], readBookIds = new Set<number>()) {
+    const db = { select: vi.fn(() => makeSelectChain('where', rows)) };
+    const repo = new BookRepository(db as never);
+    const find = (
+      repo as unknown as { findComicVolumeProgress: (userId: number, files: unknown[], read: Set<number>) => Promise<Map<number, unknown>> }
+    ).findComicVolumeProgress;
+    return { db, result: find.call(repo, 7, files, readBookIds) };
+  }
+
+  it('opens an unread volume at its first chapter, not its primary file, with no progress', async () => {
+    const { result } = volumeProgress([], [file(10, 'Chapter 2.cbz'), file(11, 'Chapter 1.cbr')]);
+    expect((await result).get(3)).toEqual({ percentage: null, resumeFileId: 11, chapterIds: new Set([10, 11]) });
+  });
+
+  it('counts a chapter once across copies', async () => {
+    const files = [file(10, 'Chapter 1.cbz'), file(11, 'Chapter 1.cbr', 'cbr'), file(12, 'Chapter 2.cbz')];
+    const { result } = volumeProgress([read(11, 100, 1)], files);
+    expect((await result).get(3)).toMatchObject({ percentage: 50, resumeFileId: 12 });
+  });
+
+  it('shows a volume marked read as finished without asking for its chapters', async () => {
+    const { db, result } = volumeProgress([], [file(10, 'Chapter 1.cbz'), file(11, 'Chapter 2.cbz')], new Set([3]));
+    expect((await result).get(3)).toMatchObject({ percentage: 100, resumeFileId: 10 });
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('leaves whole volumes kept as one book out', async () => {
+    const { result } = volumeProgress([], [file(10, 'Abyss v01.cbz'), file(11, 'Abyss v02.cbz')]);
+    expect((await result).size).toBe(0);
+  });
+});

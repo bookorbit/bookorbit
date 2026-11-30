@@ -53,7 +53,7 @@ import {
   DEFAULT_FORMAT_PRIORITY,
   MetadataProviderKey,
   Permission,
-  comicChapterFiles,
+  comicChapters,
   comicVolumePercentage,
   customSortFieldIds,
   hasCollectionScopedSort,
@@ -2673,9 +2673,10 @@ export class BookService {
   ): Promise<{ chapterCount: number; endProgress: number | null } | null> {
     if (!file.format || !isComicFormat(file.format)) return null;
     const files = await this.bookRepo.findComicFileProgressByBook(userId, file.bookId);
-    const chapters = comicChapterFiles(files);
-    if (!chapters.some((chapter) => chapter.id === file.id)) return null;
-    return { chapterCount: chapters.length, endProgress: endProgress === null ? null : comicVolumePercentage(files, file.id, endProgress) };
+    const chapters = comicChapters(files);
+    if (!chapters.some((chapter) => chapter.file.id === file.id)) return null;
+    const chapterCount = new Set(chapters.map((chapter) => chapter.slot)).size;
+    return { chapterCount, endProgress: endProgress === null ? null : comicVolumePercentage(files, file.id, endProgress) };
   }
 
   /** A chapter of a volume finishes the volume only once the other chapters are read too. */

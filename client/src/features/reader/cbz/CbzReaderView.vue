@@ -640,7 +640,12 @@ const isAtLastPage = computed(() => pageCount.value > 0 && !canGoNext.value)
 // A volume kept as one archive per chapter reads through its chapters before the series moves on.
 const nextChapter = computed<SeriesNextBook | null>(() => {
   const index = chapters.value.findIndex((chapter) => chapter.file.id === props.fileId)
-  const next = index === -1 ? undefined : chapters.value[index + 1]
+  const current = chapters.value[index]
+  // Another group's copy of this chapter is not the next chapter. The next one opens in the
+  // release being read where the volume has it.
+  const following = current ? chapters.value.slice(index + 1).filter((chapter) => chapter.slot !== current.slot) : []
+  const nextSlot = following[0]?.slot
+  const next = following.find((chapter) => chapter.slot === nextSlot && chapter.release === current?.release) ?? following[0]
   if (!next?.file.format) return null
   const name =
     next.number === null

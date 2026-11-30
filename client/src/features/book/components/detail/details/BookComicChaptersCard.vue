@@ -15,6 +15,8 @@ export type ComicChapterRow = {
   title: string | null
   /** Tells this copy apart when the volume holds the chapter more than once, such as a group's name. */
   release: string | null
+  /** The chapter this file is a copy of; copies share it and count as one chapter. */
+  slot: string
   filename: string
   percentage: number
 }
@@ -49,9 +51,11 @@ useResizeObserver(grid, () => {
   if (element && !expanded.value) overflowing.value = element.scrollHeight > element.clientHeight + 1
 })
 
-const readCount = computed(() => props.chapters.filter((chapter) => chapter.percentage >= 100).length)
+/** Chapters, not files: two groups' copies of a chapter are one chapter, read once either is. */
+const chapterTotal = computed(() => new Set(props.chapters.map((chapter) => chapter.slot)).size)
+const readCount = computed(() => new Set(props.chapters.filter((chapter) => chapter.percentage >= 100).map((chapter) => chapter.slot)).size)
 const resumeChapter = computed(() => props.chapters.find((chapter) => chapter.fileId === props.resumeFileId) ?? null)
-const showResume = computed(() => resumeChapter.value !== null && readCount.value > 0 && readCount.value < props.chapters.length)
+const showResume = computed(() => resumeChapter.value !== null && readCount.value > 0 && readCount.value < chapterTotal.value)
 const showFind = computed(() => props.chapters.length > FIND_THRESHOLD)
 
 /** A number matches from its start (`6` finds 6, 60 and 600); anything else matches inside a title. */
@@ -198,9 +202,9 @@ async function clearFindOnEscape() {
       <h3 class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         {{ t('book.detail.details.chapters.title') }}
       </h3>
-      <span class="text-[11px] font-semibold tabular-nums text-foreground" data-test="chapter-count">{{ chapters.length }}</span>
+      <span class="text-[11px] font-semibold tabular-nums text-foreground" data-test="chapter-count">{{ chapterTotal }}</span>
       <span class="truncate whitespace-nowrap text-[11px] text-muted-foreground">
-        {{ t('book.detail.details.chapters.read', { read: readCount, total: chapters.length }) }}
+        {{ t('book.detail.details.chapters.read', { read: readCount, total: chapterTotal }) }}
       </span>
       <div
         class="ms-auto flex shrink-0 self-center rounded-md border border-border p-px"

@@ -51,6 +51,27 @@ describe('resumeChapterFileId', () => {
     ).toBe(1);
   });
 
+  it('moves past a chapter once any copy of it is finished, keeping to the release being read', () => {
+    expect(
+      resumeChapterFileId([
+        { fileId: 1, percentage: 100, lastReadAt: at(1), slot: '1', release: 'B' },
+        { fileId: 2, percentage: 0, lastReadAt: null, slot: '1', release: 'A' },
+        { fileId: 3, percentage: 0, lastReadAt: null, slot: '2', release: 'A' },
+        { fileId: 4, percentage: 0, lastReadAt: null, slot: '2', release: 'B' },
+      ]),
+    ).toBe(4);
+  });
+
+  it('moves on from a second copy opened after the chapter was finished in another', () => {
+    expect(
+      resumeChapterFileId([
+        { fileId: 1, percentage: 100, lastReadAt: at(1), slot: '1', release: 'A' },
+        { fileId: 2, percentage: 20, lastReadAt: at(5), slot: '1', release: 'B' },
+        { fileId: 3, percentage: 0, lastReadAt: null, slot: '2', release: null },
+      ]),
+    ).toBe(3);
+  });
+
   it('has nothing to resume without chapters', () => {
     expect(resumeChapterFileId([])).toBeNull();
   });

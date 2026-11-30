@@ -3,7 +3,7 @@ import { basename } from 'path';
 import type { BookCard, BookMetadataLockField, CollapsedSeriesInfo, CustomMetadataBookValue, SeriesUnit, UserBookStatus } from '@bookorbit/types';
 import {
   BOOK_METADATA_LOCK_FIELDS,
-  comicChapterFiles,
+  comicChapterCount,
   compareSeriesPositions,
   isContentBookFile,
   normalizeCoverAspectRatio,
@@ -227,7 +227,7 @@ export function assembleBookCards(
     });
     const readingProgress = primaryFile != null ? (progressByFileId.get(primaryFile.id) ?? null) : null;
     const resumeFileId = primaryFile != null ? resumeByFileId.get(primaryFile.id) : undefined;
-    const chapterCount = comicChapterFiles(rawFiles.flatMap((f) => (f.absolutePath ? [{ ...f, absolutePath: f.absolutePath }] : []))).length;
+    const chapterCount = comicChapterCount(rawFiles.flatMap((f) => (f.absolutePath ? [{ ...f, absolutePath: f.absolutePath }] : [])));
 
     return {
       id: row.id,
