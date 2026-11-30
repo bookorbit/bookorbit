@@ -150,6 +150,33 @@ describe('FilesHeroBar stacking', () => {
     expect(bar.get('.files-hero').attributes('data-stacked')).toBeUndefined()
   })
 
+  it('stays stacked at a fixed width when stacking removes the first stat’s start padding', async () => {
+    vi.stubGlobal('ResizeObserver', ImmediateResizeObserver)
+    const heroWidth = { value: SINGLE_ROW_NEED - 1 }
+    stubLayout(heroWidth)
+
+    const bar = mountBar()
+    await nextTick()
+    const hero = bar.get('.files-hero')
+    expect(hero.attributes('data-stacked')).toBe('1')
+
+    const firstStat = bar.get<HTMLElement>('.hero-stat').element
+    const totalStat = firstStat.nextElementSibling as HTMLElement
+    const firstStatRect = firstStat.getBoundingClientRect()
+    firstStat.style.paddingInlineStart = '0px'
+    totalStat.style.paddingInlineStart = '16px'
+    vi.spyOn(firstStat, 'getBoundingClientRect').mockReturnValue({ ...firstStatRect, width: firstStatRect.width - 16 })
+
+    await bar.setProps({ fileCount: 3 })
+    await flushPromises()
+    expect(hero.attributes('data-stacked')).toBe('1')
+
+    heroWidth.value = SINGLE_ROW_NEED + 12
+    await bar.setProps({ fileCount: 4 })
+    await flushPromises()
+    expect(hero.attributes('data-stacked')).toBeUndefined()
+  })
+
   it('unstacks only once the row has room to spare, and re-measures when the content changes', async () => {
     vi.stubGlobal('ResizeObserver', ImmediateResizeObserver)
     const heroWidth = { value: SINGLE_ROW_NEED - 40 }
