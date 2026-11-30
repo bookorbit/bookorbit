@@ -12,6 +12,8 @@ export type ComicChapterRow = {
   number: string | null
   /** The chapter's own name; a special's is its file name. */
   title: string | null
+  /** Tells this copy apart when the volume holds the chapter more than once, such as a group's name. */
+  release: string | null
   filename: string
   percentage: number
 }
@@ -55,16 +57,20 @@ const visibleChapters = computed(() => {
   if (!needle) return props.chapters
   return props.chapters.filter((chapter) => {
     if (chapter.number?.toLowerCase().startsWith(needle)) return true
-    return /^\d/.test(needle) ? false : (chapter.title ?? '').toLowerCase().includes(needle)
+    if (/^\d/.test(needle)) return false
+    return `${chapter.title ?? ''} ${chapter.release ?? ''}`.toLowerCase().includes(needle)
   })
 })
 const filtering = computed(() => query.value.trim().length > 0)
 
 function label(chapter: ComicChapterRow): string {
-  if (chapter.number === null) return chapter.title ?? chapter.filename
-  return chapter.title
-    ? t('book.detail.details.chapters.numberTitled', { number: chapter.number, title: chapter.title })
-    : t('book.detail.details.chapters.number', { number: chapter.number })
+  const name =
+    chapter.number === null
+      ? (chapter.title ?? chapter.filename)
+      : chapter.title
+        ? t('book.detail.details.chapters.numberTitled', { number: chapter.number, title: chapter.title })
+        : t('book.detail.details.chapters.number', { number: chapter.number })
+  return chapter.release ? t('book.detail.details.chapters.withRelease', { title: name, release: chapter.release }) : name
 }
 
 function readerLocation(chapter: ComicChapterRow): RouteLocationRaw {
@@ -281,6 +287,13 @@ async function clearFindOnEscape() {
             :class="isResume(chapter) ? '' : 'text-muted-foreground'"
           >
             {{ chapter.title ?? '' }}
+          </span>
+          <span
+            v-if="chapter.release"
+            class="max-w-[45%] shrink-0 truncate rounded-sm bg-muted px-1.5 py-px text-[10.5px] text-muted-foreground"
+            data-test="chapter-release"
+          >
+            {{ chapter.release }}
           </span>
           <Check v-if="chapter.percentage >= 100" class="size-3 shrink-0" aria-hidden="true" />
           <span

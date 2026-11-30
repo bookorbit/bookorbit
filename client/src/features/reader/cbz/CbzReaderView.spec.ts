@@ -20,7 +20,12 @@ const mocks = vi.hoisted(() => ({
   savedPageNumber: 9_000,
   savedAutoAdvance: false,
   seriesId: 42 as number | null,
-  chapters: [] as Array<{ file: { id: number; format: string; filename: string }; number: string | null; title: string | null }>,
+  chapters: [] as Array<{
+    file: { id: number; format: string; filename: string }
+    number: string | null
+    title: string | null
+    release: string | null
+  }>,
   nextBook: null as { bookId: number; fileId: number; format: string; title: string; seriesIndex: string } | null,
   loadNextBook: vi.fn<(seriesId: number | null, bookId: number) => Promise<void>>().mockResolvedValue(undefined),
   routerPush: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -423,8 +428,8 @@ describe('CbzReaderView', () => {
     mocks.savedPageNumber = 3
     mocks.nextBook = NEXT_BOOK
     mocks.chapters = [
-      { file: { id: 22, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null },
-      { file: { id: 23, format: 'cbr', filename: 'Chapter 002.cbr' }, number: '2', title: null },
+      { file: { id: 22, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null, release: null },
+      { file: { id: 23, format: 'cbr', filename: 'Chapter 002.cbr' }, number: '2', title: null, release: null },
     ]
 
     const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })
@@ -449,8 +454,8 @@ describe('CbzReaderView', () => {
     mocks.savedPageNumber = 3
     mocks.nextBook = NEXT_BOOK
     mocks.chapters = [
-      { file: { id: 21, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null },
-      { file: { id: 22, format: 'cbz', filename: 'Chapter 002.cbz' }, number: '2', title: null },
+      { file: { id: 21, format: 'cbz', filename: 'Chapter 001.cbz' }, number: '1', title: null, release: null },
+      { file: { id: 22, format: 'cbz', filename: 'Chapter 002.cbz' }, number: '2', title: null, release: null },
     ]
 
     const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })

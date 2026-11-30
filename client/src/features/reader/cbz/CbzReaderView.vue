@@ -642,12 +642,13 @@ const nextChapter = computed<SeriesNextBook | null>(() => {
   const index = chapters.value.findIndex((chapter) => chapter.file.id === props.fileId)
   const next = index === -1 ? undefined : chapters.value[index + 1]
   if (!next?.file.format) return null
-  const title =
+  const name =
     next.number === null
       ? next.title
       : next.title
         ? t('book.detail.details.chapters.numberTitled', { number: next.number, title: next.title })
         : t('book.detail.details.chapters.number', { number: next.number })
+  const title = next.release && name ? t('book.detail.details.chapters.withRelease', { title: name, release: next.release }) : name
   return { bookId: props.bookId, fileId: next.file.id, format: next.file.format, title, seriesIndex: null }
 })
 const handoff = computed(() => nextChapter.value ?? nextBook.value)

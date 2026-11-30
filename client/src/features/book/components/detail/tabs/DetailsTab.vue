@@ -932,11 +932,12 @@ function cancelReadingDateEdit(field: 'startedAt' | 'finishedAt') {
 const fileProgressById = ref<Record<number, FileProgress>>({})
 
 const comicChapterRows = computed<ComicChapterRow[]>(() =>
-  comicChapters(props.book.files).map(({ file, number, title }) => ({
+  comicChapters(props.book.files).map(({ file, number, title, release }) => ({
     fileId: file.id,
     format: file.format ?? 'cbz',
     number,
     title,
+    release,
     filename: file.filename ?? file.absolutePath.slice(file.absolutePath.lastIndexOf('/') + 1),
     percentage: fileProgressById.value[file.id]?.percentage ?? 0,
   })),

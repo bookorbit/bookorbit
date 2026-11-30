@@ -13,6 +13,12 @@ export type ComicChapter<T extends ChapterCandidate = ChapterCandidate> = {
   number: string | null;
   /** The chapter's name from its file name, such as `Afterword` from `Chapter 225.5_ Afterword`. */
   title: string | null;
+  /**
+   * What tells this copy apart when the volume holds more than one of its chapter, such as two
+   * scanlation groups' releases: the group, or the format when one group released it twice. Null
+   * for a chapter held once.
+   */
+  release: string | null;
 };
 
 const CHAPTER_MARKER = /(?:^|[^\p{L}])(?:c|ch|chap|chapter|chapitre|cap|capitulo|ep|episode|#)\.?[\s_-]*(\d+(?:[.,]\d+)?)(\p{L})?(?!\p{L})/iu;
@@ -40,7 +46,7 @@ function naturalCompare(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
-type ParsedChapter = { number: number; suffix: string; group: string; title: string | null } | null;
+type ParsedChapter = { number: number; suffix: string; group: string; groupLabel: string | null; title: string | null } | null;
 
 /** What follows the chapter number, without separators or bracketed tags: the chapter's own name. */
 function titleAfter(rest: string): string | null {
@@ -52,6 +58,19 @@ function titleAfter(rest: string): string | null {
   return title.length > 0 ? title : null;
 }
 
+/** A release group as written: a bracketed tag if there is one, else the text before the chapter. */
+function groupLabelOf(prefix: string, tags: string[]): string | null {
+  const tag = tags.map((t) => t.slice(1, -1).trim()).find((t) => t.length > 0);
+  if (tag) return tag;
+  const label = prefix
+    .replace(BRACKETED, " ")
+    .replace(VOLUME_TOKEN, " ")
+    .replace(/[\s_.:;,-]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return label.length > 0 ? label : null;
+}
+
 /**
  * The chapter a file name holds: `c012`, `Ch. 10.5`, `Chapter 1A`, `#7`, or failing a marker, a lone
  * number outside brackets and volume tokens (`012.cbz`). The text before the number, with any
@@ -61,11 +80,13 @@ function parseChapter(path: string): ParsedChapter {
   const stem = stemOf(path);
   const marked = CHAPTER_MARKER.exec(stem);
   if (marked) {
-    const tags = (stem.match(BRACKETED) ?? []).join(" ");
+    const tags = stem.match(BRACKETED) ?? [];
+    const prefix = stem.slice(0, marked.index);
     return {
       number: Number(marked[1].replace(",", ".")),
       suffix: (marked[2] ?? "").toLowerCase(),
-      group: `${stem.slice(0, marked.index)} ${tags}`.toLowerCase().replace(/\s+/g, " ").trim(),
+      group: `${prefix} ${tags.join(" ")}`.toLowerCase().replace(/\s+/g, " ").trim(),
+      groupLabel: groupLabelOf(prefix, tags),
       title: titleAfter(stem.slice(marked.index + marked[0].length)),
     };
   }
@@ -74,11 +95,13 @@ function parseChapter(path: string): ParsedChapter {
   const numbers = [...bare.matchAll(BARE_NUMBER)];
   const last = numbers[numbers.length - 1];
   if (!last) return null;
-  const tags = (stem.match(BRACKETED) ?? []).join(" ");
+  const tags = stem.match(BRACKETED) ?? [];
+  const prefix = bare.slice(0, last.index);
   return {
     number: Number(last[1]),
     suffix: (last[2] ?? "").toLowerCase(),
-    group: `${bare.slice(0, last.index)} ${tags}`.toLowerCase().replace(/\s+/g, " ").trim(),
+    group: `${prefix} ${tags.join(" ")}`.toLowerCase().replace(/\s+/g, " ").trim(),
+    groupLabel: groupLabelOf(prefix, tags),
     title: titleAfter(bare.slice(last.index + last[0].length)),
   };
 }
@@ -90,49 +113,51 @@ function chapterLabel(parsed: NonNullable<ParsedChapter>): string {
 /**
  * The chapters of a volume kept as one book, such as a `Volume 01` folder holding a CBZ per chapter,
  * in reading order: numbered chapters by number (`1`, `1A`, `1.5`, `2`), then specials such as an
- * extra or an omake by name. A chapter released twice, by two groups or in two formats, is read
- * once: the copy from the group with the most chapters in the volume is kept. A book with fewer than
- * two chapters yields an empty list, because its comic archives are then copies of one work.
+ * extra or an omake by name. Every file is a chapter, so a chapter released by two groups is listed
+ * twice, side by side, the group with the most chapters in the volume first. A book whose comic
+ * archives all share one name, `Issue 1.cbz` beside `Issue 1.cbr`, holds copies of one work rather
+ * than chapters, and yields an empty list.
  */
 export function comicChapters<T extends ChapterCandidate>(files: readonly T[]): ComicChapter<T>[] {
   const candidates = files
     .filter((file) => (file.role === "content" || file.role === "primary") && !!file.format && isComicFormat(file.format))
     .map((file) => ({ file, parsed: parseChapter(file.absolutePath) }));
+  if (new Set(candidates.map(({ file }) => stemOf(file.absolutePath).toLowerCase())).size < 2) return [];
 
   const groupSizes = new Map<string, number>();
-  for (const { parsed } of candidates) {
-    if (parsed) groupSizes.set(parsed.group, (groupSizes.get(parsed.group) ?? 0) + 1);
-  }
-
-  const numbered = new Map<string, { file: T; parsed: NonNullable<ParsedChapter> }>();
-  const specials = new Map<string, T>();
-  for (const { file, parsed } of candidates) {
-    if (!parsed) {
-      const key = stemOf(file.absolutePath).toLowerCase();
-      const kept = specials.get(key);
-      if (!kept || formatRank(file.format!) < formatRank(kept.format!)) specials.set(key, file);
-      continue;
-    }
+  const copies = new Map<string, typeof candidates>();
+  for (const candidate of candidates) {
+    const { parsed } = candidate;
+    if (!parsed) continue;
+    groupSizes.set(parsed.group, (groupSizes.get(parsed.group) ?? 0) + 1);
     const key = `${parsed.number}|${parsed.suffix}`;
-    const kept = numbered.get(key);
-    if (!kept) {
-      numbered.set(key, { file, parsed });
-      continue;
-    }
-    const bySize = (groupSizes.get(parsed.group) ?? 0) - (groupSizes.get(kept.parsed.group) ?? 0);
-    const byFormat = formatRank(kept.file.format!) - formatRank(file.format!);
-    const byPath = naturalCompare(kept.file.absolutePath, file.absolutePath);
-    if (bySize > 0 || (bySize === 0 && (byFormat > 0 || (byFormat === 0 && byPath > 0)))) numbered.set(key, { file, parsed });
+    copies.set(key, [...(copies.get(key) ?? []), candidate]);
   }
 
-  if (numbered.size + specials.size < 2) return [];
-  const ordered = [...numbered.values()]
-    .sort((a, b) => a.parsed.number - b.parsed.number || a.parsed.suffix.localeCompare(b.parsed.suffix) || a.file.id - b.file.id)
-    .map(({ file, parsed }) => ({ file, number: chapterLabel(parsed), title: parsed.title }));
-  const extras = [...specials.values()]
+  function release(file: T, parsed: NonNullable<ParsedChapter>): string | null {
+    const same = copies.get(`${parsed.number}|${parsed.suffix}`) ?? [];
+    if (same.length < 2) return null;
+    const groupsDiffer = new Set(same.map((copy) => copy.parsed!.group)).size > 1;
+    return groupsDiffer ? parsed.groupLabel : file.format!.toUpperCase();
+  }
+
+  const numbered = candidates
+    .flatMap(({ file, parsed }) => (parsed ? [{ file, parsed }] : []))
+    .sort(
+      (a, b) =>
+        a.parsed.number - b.parsed.number ||
+        a.parsed.suffix.localeCompare(b.parsed.suffix) ||
+        (groupSizes.get(b.parsed.group) ?? 0) - (groupSizes.get(a.parsed.group) ?? 0) ||
+        formatRank(a.file.format!) - formatRank(b.file.format!) ||
+        naturalCompare(a.file.absolutePath, b.file.absolutePath) ||
+        a.file.id - b.file.id,
+    )
+    .map(({ file, parsed }) => ({ file, number: chapterLabel(parsed), title: parsed.title, release: release(file, parsed) }));
+  const extras = candidates
+    .flatMap(({ file, parsed }) => (parsed ? [] : [file]))
     .sort((a, b) => naturalCompare(fileName(a.absolutePath), fileName(b.absolutePath)) || a.id - b.id)
-    .map((file) => ({ file, number: null, title: stemOf(file.absolutePath) }));
-  return [...ordered, ...extras];
+    .map((file) => ({ file, number: null, title: stemOf(file.absolutePath), release: null }));
+  return [...numbered, ...extras];
 }
 
 /** {@link comicChapters} as files alone, in reading order. */

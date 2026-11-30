@@ -62,7 +62,7 @@ describe('assembleBookCards', () => {
 
     const [card] = assembleBookCards([makeBookRow(1, { primaryFileId: 10 })], [], fileRows, [], []);
 
-    expect(card.chapterCount).toBe(3);
+    expect(card.chapterCount).toBe(4);
     expect(JSON.stringify(card.files)).not.toContain('/manga/');
   });
 

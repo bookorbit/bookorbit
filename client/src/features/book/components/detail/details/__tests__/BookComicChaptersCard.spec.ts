@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 import BookComicChaptersCard, { type ComicChapterRow } from '../BookComicChaptersCard.vue'
 
-const push = vi.fn()
+const push = vi.fn<(to: unknown) => void>()
 vi.mock('vue-router', async (importOriginal) => ({ ...(await importOriginal<typeof import('vue-router')>()), useRouter: () => ({ push }) }))
 
 const row = (fileId: number, number: string | null, percentage = 0, title: string | null = null): ComicChapterRow => ({
@@ -12,6 +12,7 @@ const row = (fileId: number, number: string | null, percentage = 0, title: strin
   title: number === null ? (title ?? 'Omake') : title,
   filename: `chapter-${fileId}.cbz`,
   percentage,
+  release: null,
 })
 
 const chapters = [row(1, '1', 100), row(2, '1.5', 40), row(3, '2'), row(4, null)]
@@ -78,8 +79,25 @@ describe('BookComicChaptersCard', () => {
     expect(wrapper.get('[data-test="chapter-list"]').attributes('data-layout')).toBe('tiles')
   })
 
+  it('shows the copy of every group with the group named', async () => {
+    const copies = [
+      { ...row(1, '3', 0, 'Arrival'), release: 'Art Lapsa' },
+      { ...row(2, '3', 0, 'Arrival'), release: 'Tootsie Scanlation' },
+      row(3, '4'),
+    ]
+    const wrapper = render(null, copies)
+
+    expect(items(wrapper).map((tile) => tile.text())).toEqual(['3', '3', '4'])
+    expect(items(wrapper)[1]!.getComponent(RouterLinkStub).attributes('aria-label')).toBe('Open Chapter 3: Arrival (Tootsie Scanlation)')
+
+    await wrapper.get('[data-test="chapter-view-list"]').trigger('click')
+    expect(wrapper.findAll('[data-test="chapter-release"]').map((pill) => pill.text())).toEqual(['Art Lapsa', 'Tootsie Scanlation'])
+
+    await wrapper.get('[data-test="chapter-view-grid"]').trigger('click')
+  })
+
   it('moves the visible chapters from tile to row when switching views', async () => {
-    const animate = vi.fn()
+    const animate = vi.fn<(frames: Keyframe[], options?: KeyframeAnimationOptions) => void>()
     const original = HTMLElement.prototype.animate
     HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate
     let call = 0
@@ -119,7 +137,7 @@ describe('BookComicChaptersCard', () => {
   })
 
   it('scrolls a long run to the chapter to continue without expanding it', () => {
-    const scrollTo = vi.fn()
+    const scrollTo = vi.fn<(options?: ScrollToOptions) => void>()
     const original = HTMLElement.prototype.scrollTo
     HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo
     const offset = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {

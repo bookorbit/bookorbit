@@ -43,21 +43,42 @@ describe('comicChapters', () => {
     expect(names('010.cbz', '001.cbz', '002.cbz')).toEqual(['001.cbz', '002.cbz', '010.cbz']);
   });
 
-  it('keeps one copy of a chapter released by several groups, from the group with the most chapters', () => {
-    expect(
-      names(
+  it('keeps the copy of every group side by side, the group with the most chapters first', () => {
+    const chapters = comicChapters(
+      [
         'GroupB_Chapter 10.cbz',
         'GroupA_Chapter 10.cbz',
         'GroupA_Chapter 11.cbz',
         'GroupB_Chapter 9.cbz',
         'GroupA_Chapter 9.cbz',
         '[Solo] Series c011.cbz',
-      ),
-    ).toEqual(['GroupA_Chapter 9.cbz', 'GroupA_Chapter 10.cbz', 'GroupA_Chapter 11.cbz']);
+      ].map((name, id) => file(id, name)),
+    );
+
+    expect(chapters.map((chapter) => [chapter.number, chapter.release])).toEqual([
+      ['9', 'GroupA'],
+      ['9', 'GroupB'],
+      ['10', 'GroupA'],
+      ['10', 'GroupB'],
+      ['11', 'GroupA'],
+      ['11', 'Solo'],
+    ]);
   });
 
-  it('keeps one format of a chapter stored twice', () => {
-    expect(names('Chapter 1.cbr', 'Chapter 1.cbz', 'Chapter 2.cbz')).toEqual(['Chapter 1.cbz', 'Chapter 2.cbz']);
+  it('keeps both formats of a chapter stored twice, told apart by format', () => {
+    const chapters = comicChapters(['Chapter 1.cbr', 'Chapter 1.cbz', 'Chapter 2.cbz'].map((name, id) => file(id, name)));
+
+    expect(chapters.map((chapter) => [chapter.number, chapter.release])).toEqual([
+      ['1', 'CBZ'],
+      ['1', 'CBR'],
+      ['2', null],
+    ]);
+  });
+
+  it('leaves a copy without a group name unlabelled beside named groups', () => {
+    const chapters = comicChapters(['Art Lapsa_Chapter 3.cbz', 'Chapter 3.cbz', 'Art Lapsa_Chapter 4.cbz'].map((name, id) => file(id, name)));
+
+    expect(chapters.map((chapter) => chapter.release)).toEqual(['Art Lapsa', null, null]);
   });
 
   it('labels numbered chapters and leaves specials unlabelled', () => {
@@ -117,8 +138,8 @@ describe('comicVolumePercentage', () => {
     expect(comicVolumePercentage([{ ...file(1, 'Issue.cbz'), percentage: 0 }], 1, 100)).toBe(100);
   });
 
-  it('leaves a duplicate copy of a chapter out of the mean', () => {
-    const withDuplicate = [...volume, { ...file(4, 'Chapter 3.cbr'), percentage: 0 }];
-    expect(comicVolumePercentage(withDuplicate, 3, 100)).toBe(100);
+  it('counts every copy of a chapter, since each is listed to read', () => {
+    const withCopy = [...volume, { ...file(4, 'Chapter 3.cbr'), percentage: 0 }];
+    expect(comicVolumePercentage(withCopy, 3, 100)).toBe(75);
   });
 });
