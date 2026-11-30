@@ -332,6 +332,7 @@ const isRatingLocked = computed(() => isLocked('rating'))
 const canViewKobo = computed(() => hasPermission('kobo_sync'))
 const canViewKoreader = computed(() => hasPermission('koreader_sync'))
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
+const canDeleteBook = computed(() => canDeleteInLibrary(props.book?.libraryId))
 const canManageReadingState = computed(() => hasPermission('library_edit_metadata'))
 const canMergeBook = computed(
   () => !isDemoRestrictedAccount.value && hasLibraryPermission(Permission.LibraryMergeBooks, props.book?.libraryId, 'editor'),
@@ -1241,8 +1242,8 @@ function handleDeleteFromMenu() {
   promptDelete(props.book.id, deleteEditionsChoice(props.book, canDeleteInLibrary))
 }
 
-function canDeleteInLibrary(libraryId: number): boolean {
-  return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId)
+function canDeleteInLibrary(libraryId: number | undefined): boolean {
+  return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId, 'editor')
 }
 
 function handleSendFromMenu() {
@@ -1708,7 +1709,7 @@ watch(
               <Send class="size-3.5" />
             </button>
             <Popover
-              v-if="canManageReadingState || canEditMetadata || canMergeBook || canLinkBook || canUnlinkBook || hasPermission('library_delete_books')"
+              v-if="canManageReadingState || canEditMetadata || canMergeBook || canLinkBook || canUnlinkBook || canDeleteBook"
               v-model:open="moreMenuOpen"
             >
               <PopoverTrigger as-child>
@@ -1779,7 +1780,7 @@ watch(
                   {{ t('book.editions.remove') }}
                 </button>
                 <button
-                  v-if="hasPermission('library_delete_books')"
+                  v-if="canDeleteBook"
                   class="flex w-full items-center gap-2 px-2 py-1.5 text-start rounded-xs text-sm text-destructive hover:bg-destructive/10 transition-colors"
                   @click="handleDeleteFromMenu"
                 >

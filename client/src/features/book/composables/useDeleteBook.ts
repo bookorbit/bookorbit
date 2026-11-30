@@ -19,7 +19,7 @@ export function useDeleteBook(onDeleted: (id: number) => void) {
   const editions = ref<DeleteEditionsChoice | null>(null)
 
   function canDeleteInLibrary(libraryId: number): boolean {
-    return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId)
+    return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId, 'editor')
   }
 
   /**

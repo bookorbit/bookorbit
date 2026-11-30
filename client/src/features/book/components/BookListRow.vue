@@ -68,6 +68,12 @@ const emit = defineEmits<{
 const { hasPermission } = usePermissions()
 const { hasLibraryPermission, isReadOnlyLibrary } = useLibraryPermissions()
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
+const canDeleteBook = computed(() => hasLibraryPermission('library_delete_books', props.book?.libraryId, 'editor'))
+
+function handleDeleteBook() {
+  emit('action', 'delete')
+}
+
 const showSendDialog = ref(false)
 
 const collapsedSeries = computed(() => props.book.collapsedSeries ?? null)
@@ -495,12 +501,8 @@ function handleRowAuxClick(event: MouseEvent) {
             <Send class="size-4 mr-2" />
             {{ t('book.actions.sendViaEmail') }}
           </DropdownMenuItem>
-          <DropdownMenuSeparator v-if="hasPermission('library_delete_books')" />
-          <DropdownMenuItem
-            v-if="hasPermission('library_delete_books')"
-            class="text-destructive focus:text-destructive"
-            @click="emit('action', 'delete')"
-          >
+          <DropdownMenuSeparator v-if="canDeleteBook" />
+          <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
             <Trash2 class="size-4 mr-2" />
             {{ t('common.delete') }}
           </DropdownMenuItem>

@@ -2978,7 +2978,9 @@ describe('BookService', () => {
 
       const result = await service.deleteBooks([3, 4], user);
 
-      expect(libraryService.verifyAccess).toHaveBeenCalledTimes(2);
+      expect(libraryService.verifyAccessLevel).toHaveBeenCalledTimes(2);
+      expect(libraryService.verifyAccessLevel).toHaveBeenCalledWith(user, 7, 'editor');
+      expect(libraryService.verifyAccessLevel).toHaveBeenCalledWith(user, 9, 'editor');
       expect(bookRepo.deleteByIdsAndInvalidateScanState).toHaveBeenCalledWith([3, 4]);
       expect(mockRm).toHaveBeenCalledWith('/tmp/books/covers/3', { recursive: true, force: true });
       expect(mockRm).toHaveBeenCalledWith('/tmp/books/covers/4', { recursive: true, force: true });
@@ -3230,13 +3232,15 @@ describe('BookService', () => {
       expect(mockRm).toHaveBeenCalledWith('/path/to/data/covers/3', { recursive: true, force: true });
     });
 
-    it('does not mutate any files or records when library access is denied', async () => {
+    it('does not mutate any files or records when one selected library grants viewer access only', async () => {
       const { service, bookRepo, libraryService } = makeService();
       bookRepo.findLibraryIdsByBookIds.mockResolvedValue([
         { id: 3, libraryId: 7 },
         { id: 4, libraryId: 9 },
       ]);
-      libraryService.verifyAccess.mockRejectedValue(new ForbiddenException());
+      libraryService.verifyAccessLevel.mockImplementation((_user: RequestUser, libraryId: number) =>
+        libraryId === 9 ? Promise.reject(new ForbiddenException()) : Promise.resolve(),
+      );
       await expect(service.deleteBooks([3, 4], makeUser())).rejects.toBeInstanceOf(ForbiddenException);
       expect(bookRepo.findDeletionFiles).not.toHaveBeenCalled();
       expect(bookRepo.deleteByIdsAndInvalidateScanState).not.toHaveBeenCalled();
@@ -3409,10 +3413,10 @@ describe('BookService', () => {
         await expect(service.deleteMissingBookRecords([3], makeUser())).resolves.toMatchObject({ total: 1 });
       });
 
-      it('does not delete anything when library access is denied', async () => {
+      it('does not delete anything when editor access is denied', async () => {
         const { service, bookRepo, libraryService } = makeService();
         bookRepo.findLibraryIdsByBookIds.mockResolvedValue([{ id: 3, libraryId: 7 }]);
-        libraryService.verifyAccess.mockRejectedValue(new ForbiddenException());
+        libraryService.verifyAccessLevel.mockRejectedValue(new ForbiddenException());
 
         await expect(service.deleteMissingBookRecords([3], makeUser())).rejects.toBeInstanceOf(ForbiddenException);
         expect(bookRepo.deleteByIdsAndInvalidateScanState).not.toHaveBeenCalled();
@@ -7536,6 +7540,20 @@ describe('BookService', () => {
   });
 
   describe('deleteFile', () => {
+    it('leaves the file and its record intact when editor access is denied', async () => {
+      const { service, bookRepo, libraryService } = makeService();
+      const user = makeUser();
+      bookRepo.findFileById.mockResolvedValue({ absolutePath: '/path/to/book.epub', bookId: 10, libraryId: 7 });
+      bookRepo.deleteBookFile = vi.fn();
+      libraryService.verifyAccessLevel.mockRejectedValue(new ForbiddenException());
+
+      await expect(service.deleteFile(100, user)).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(libraryService.verifyAccessLevel).toHaveBeenCalledWith(user, 7, 'editor');
+      expect(rm).not.toHaveBeenCalled();
+      expect(bookRepo.deleteBookFile).not.toHaveBeenCalled();
+    });
+
     it('deletes file on disk and updates db and marks missing if last file', async () => {
       const { service, bookRepo, libraryService } = makeService();
       const user = makeUser({ id: 1 });

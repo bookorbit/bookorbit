@@ -30,6 +30,7 @@ const { t } = useI18n()
 const { hasPermission } = usePermissions()
 const { hasLibraryPermission } = useLibraryPermissions()
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
+const canDeleteBook = computed(() => hasLibraryPermission('library_delete_books', props.book?.libraryId, 'editor'))
 const { refreshWithFeedback, refreshing } = useRefreshMetadata()
 const refreshFeedback = useBookRefreshFeedback()
 const { isRefreshing } = useRefreshingBooks()
@@ -38,6 +39,10 @@ const anyRefreshing = computed(() => refreshing.value || isRefreshing(props.book
 
 function handleAction(type: BookActionType) {
   emit('action', type)
+}
+
+function handleDeleteBook() {
+  handleAction('delete')
 }
 
 async function handleRefresh() {
@@ -87,12 +92,8 @@ async function handleRefresh() {
           <Send :size="13" class="mr-2" />
           {{ t('book.table.actions.sendToDevice') }}
         </DropdownMenuItem>
-        <DropdownMenuSeparator v-if="hasPermission('library_delete_books')" />
-        <DropdownMenuItem
-          v-if="hasPermission('library_delete_books')"
-          class="text-destructive focus:text-destructive"
-          @click="handleAction('delete')"
-        >
+        <DropdownMenuSeparator v-if="canDeleteBook" />
+        <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
           <Trash2 :size="13" class="mr-2" />
           {{ t('common.delete') }}
         </DropdownMenuItem>

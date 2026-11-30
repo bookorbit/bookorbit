@@ -38,6 +38,7 @@ function handleRemoveFromCollection() {
   <SelectionActionBar
     :read-only-selection="page.readOnlySelection"
     :metadata-editable="page.canEditSelectionMetadata"
+    :can-delete="page.canDeleteSelection"
     :visible="page.selectionMode"
     :count="page.selectedCount"
     :in-flight="page.inFlight"

@@ -556,6 +556,7 @@ const {
   selectedCount,
   readOnlySelection,
   canEditSelectionMetadata,
+  canDeleteSelection,
   mergeSelection,
   mergeOpen,
   mergeBookIds,
@@ -1138,6 +1139,7 @@ defineOptions({ name: 'HomeView' })
     <SelectionActionBar
       :read-only-selection="readOnlySelection"
       :metadata-editable="canEditSelectionMetadata"
+      :can-delete="canDeleteSelection"
       :visible="selectionMode"
       :count="querySelection ? querySelection.total : selectedCount"
       :in-flight="inFlight"

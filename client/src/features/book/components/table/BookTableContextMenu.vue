@@ -32,6 +32,7 @@ const { t } = useI18n()
 const { hasPermission } = usePermissions()
 const { hasLibraryPermission, isReadOnlyLibrary } = useLibraryPermissions()
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
+const canDeleteBook = computed(() => hasLibraryPermission('library_delete_books', props.book?.libraryId, 'editor'))
 const { refreshWithFeedback, refreshing } = useRefreshMetadata()
 const refreshFeedback = useBookRefreshFeedback()
 const { isRefreshing } = useRefreshingBooks()
@@ -122,6 +123,10 @@ async function refreshMetadata(): Promise<void> {
     refreshFeedback.markFailed(currentBook.id)
   }
   closeMenu()
+}
+
+function handleDeleteBook(): void {
+  emitAction('delete')
 }
 
 function openSendDialog(): void {
@@ -216,9 +221,9 @@ onBeforeUnmount(() => {
         {{ t('book.table.actions.sendToDevice') }}
       </button>
       <button
-        v-if="hasPermission('library_delete_books')"
+        v-if="canDeleteBook"
         class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
-        @click="emitAction('delete')"
+        @click="handleDeleteBook"
       >
         <Trash2 :size="14" />
         {{ t('common.delete') }}
