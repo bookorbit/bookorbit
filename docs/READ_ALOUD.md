@@ -62,7 +62,7 @@ Then start or update the deployment normally:
 docker compose up -d --wait
 ```
 
-The worker image runs on the CPU. It mounts two folders:
+The worker image runs on the CPU unless an AMD or Intel GPU is passed in; see [GPU in Docker](#gpu-in-docker). It mounts two folders:
 
 - The book library, read-only, at `/books`.
 - `data/app/read-aloud`, at `/data/read-aloud`. This holds job folders (`jobs/`), the speech model cache (`ghost-story/models/`), and temporary files (`tmp/read-aloud-worker/`, emptied when the worker starts). The worker cannot see the rest of BookOrbit's data folder.
@@ -145,19 +145,40 @@ pnpm --filter @bookorbit/read-aloud-worker start
 
 `READ_ALOUD_CTC_DEVICE` controls where QuartzNet runs:
 
-| Value    | Runtime                                                                   |
-| -------- | ------------------------------------------------------------------------- |
-| `auto`   | MLX on native macOS with Apple Silicon, otherwise CPU                     |
-| `cpu`    | Everywhere; the only option in the Docker image                           |
-| `mlx`    | Native macOS on Apple Silicon, through Metal                              |
-| `cuda`   | Native Linux x64 with CUDA 12 and cuDNN 9 installed; never chosen by auto |
-| `webgpu` | Experimental; native worker with a GPU, not available on Linux arm64      |
+| Value    | Runtime                                                                                                                                                          |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto`   | MLX on native macOS with Apple Silicon, otherwise CPU                                                                                                            |
+| `cpu`    | Everywhere                                                                                                                                                       |
+| `mlx`    | Native macOS on Apple Silicon, through Metal                                                                                                                     |
+| `cuda`   | Native Linux x64 with CUDA 12 and cuDNN 9 installed; never chosen by auto                                                                                        |
+| `webgpu` | Experimental; a native worker with a GPU, or the linux/amd64 Docker image with an AMD or Intel GPU passed in; never chosen by auto, not available on Linux arm64 |
 
-An explicit setting that cannot run on the host stops the worker at startup instead of silently falling back to the CPU. With `cuda` or `webgpu`, the worker also opens a tiny bundled model on that device at startup and refuses to start, with the reason in its log, if ONNX Runtime cannot use it. The Docker image includes neither CUDA nor a GPU driver for WebGPU, so both stop it at startup.
+An explicit setting that cannot run on the host stops the worker at startup instead of silently falling back to the CPU. With `cuda` or `webgpu`, the worker also opens a tiny bundled model on that device at startup and refuses to start, with the reason in its log, if ONNX Runtime cannot use it. The Docker image has no CUDA, so `cuda` always stops it there. It has Mesa's Vulkan drivers for AMD and Intel GPUs but not Mesa's CPU driver, so `webgpu` starts only when a GPU is passed in.
 
 Optional tuning values are `READ_ALOUD_CTC_DTYPE=fp16|fp32` and `READ_ALOUD_CTC_BATCH_SIZE=<1-64>`. Leave both unset or `auto` unless you have measured the target system. CPU always runs float32, and Storyteller chooses a batch size of one for CPU and two for a GPU.
 
 The worker health response reports its version (the release for the Docker image, the package version for a native worker), the configured device, the device in use, whether it was checked at startup, the library folders it can read, and the free space in its data folder.
+
+### GPU in Docker
+
+On linux/amd64, the worker image can run the speech model on an AMD or Intel GPU through WebGPU and Mesa's Vulkan drivers. Pass the host's `/dev/dri` into the worker, add the group that owns the GPU's render node, and set the device. In a Compose override:
+
+```yaml
+services:
+  read-aloud-worker:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "992"
+```
+
+```dotenv
+READ_ALOUD_CTC_DEVICE=webgpu
+```
+
+Replace `992` with the number that `stat -c %g /dev/dri/renderD128` prints on the host. Use the number, not a group name: the names inside the container do not match the host's. With more than one GPU, the render node can be `renderD129` or later.
+
+If the GPU cannot be reached, the worker refuses to start and its log says why; it never runs WebGPU on the CPU. A GPU runs the model in half precision. If the worker log shows Storyteller falling back to the CPU while loading the model, set `READ_ALOUD_CTC_DTYPE=fp32`. Mesa's drivers do not cover NVIDIA GPUs, and the arm64 image has no WebGPU.
 
 ## Disk space
 
