@@ -76,8 +76,7 @@ describe('probeAudioFile with the built-in reader, on real file bytes', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  // Unpatched, music-metadata divides by one frame's size, which at 44.1 kHz is a byte off the
-  // average and puts this file 0.57 s out. patches/music-metadata@*.patch divides by the bitrate.
+  // At 44.1 kHz, using a single frame size to estimate duration can skew this file by 0.57 s.
   it('measures a constant-bitrate MP3 with no frame count to the millisecond', async () => {
     const path = join(dir, 'constant-bitrate.mp3');
     await writeFile(path, constantBitrateFrames(frameCount));
