@@ -118,6 +118,12 @@ export class PluginUpdateService implements OnApplicationBootstrap, OnModuleDest
     }
   }
 
+  async checkAndInstall(type: string, installedBy: string): Promise<PluginUpdateStatus> {
+    const status = await this.checkOne(type, true);
+    if (status.state !== 'available') return status;
+    return this.apply(type, undefined, installedBy);
+  }
+
   async inspect(type: string): Promise<PluginUpdateReview> {
     const plugin = this.requirePlugin(type);
     const candidate = await this.candidateFor(plugin);

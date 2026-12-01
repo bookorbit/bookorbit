@@ -54,6 +54,8 @@ const {
   fetchPluginUpdates,
   inspectPluginUpdate,
   installPluginUpdate,
+  checkSinglePluginUpdate,
+  installLatestPluginUpdate,
   setPluginAutomaticUpdate,
 } = useIndexers()
 
@@ -193,6 +195,8 @@ const {
   handleRowPluginRemove,
   checkPluginUpdates,
   reviewPublishedUpdate,
+  checkOnePluginUpdate,
+  installLatestUpdate,
   setAutomaticUpdate,
   startPluginInstall,
   startPluginUpdate,
@@ -212,6 +216,8 @@ const {
   fetchPluginUpdates,
   inspectPluginUpdate,
   installPluginUpdate,
+  checkSinglePluginUpdate,
+  installLatestPluginUpdate,
   setPluginAutomaticUpdate,
   fetchIndexers,
   editingType,
@@ -539,7 +545,10 @@ function handleTestCurrent() {
                     :updateable="row.adapter.updateable === true"
                     :status="updateStatusFor(row.adapter.type)"
                     :busy="pluginBusy"
+                    :label="row.adapter.label"
                     @review="reviewPublishedUpdate(row.adapter.type)"
+                    @check="checkOnePluginUpdate(row.adapter.type)"
+                    @install="installLatestUpdate(row.adapter.type)"
                     @automatic="setAutomaticUpdate(row.adapter.type, $event)"
                   />
                 </div>
@@ -608,6 +617,8 @@ function handleTestCurrent() {
               @update-plugin="handleRowPluginUpdate(row.indexer.adapterType)"
               @remove-plugin="handleRowPluginRemove(row.indexer.adapterType)"
               @review-plugin-update="reviewPublishedUpdate(row.indexer.adapterType)"
+              @check-plugin-update="checkOnePluginUpdate(row.indexer.adapterType)"
+              @install-plugin-update="installLatestUpdate(row.indexer.adapterType)"
               @automatic-plugin-update="setAutomaticUpdate(row.indexer.adapterType, $event)"
             />
           </li>
