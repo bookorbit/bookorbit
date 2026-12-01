@@ -183,6 +183,29 @@ describe('OpenAiChatAdapter', () => {
       expect(adapter.parseError(response)).toMatchObject({ kind: 'bad-parameter', parameter: 'reasoning_effort' });
     });
 
+    it.each([
+      [400, '{"error":{"message":"Rate limit exceeded: 10 requests per minute","type":"invalid_request_error","code":null}}'],
+      [400, '{"error":{"message":"Quota exceeded for requests per minute","status":"RESOURCE_EXHAUSTED","code":"RESOURCE_EXHAUSTED"}}'],
+      [400, '{"error":{"message":"Too many concurrent requests for this model"}}'],
+      [422, '{"detail":"Throttled: slow down"}'],
+    ])('retries throttling a server answers with %i instead of 429', (status, text) => {
+      const response = { status, headers: new Headers({ 'content-type': 'application/json' }), text, durationMs: 1 };
+      expect(adapter.parseError(response)).toMatchObject({ kind: 'rate-limited', status });
+    });
+
+    it('keeps an exhausted quota as a credit problem, not throttling', () => {
+      const text =
+        '{"error":{"message":"You exceeded your current quota, rate limits apply","type":"insufficient_quota","code":"insufficient_quota"}}';
+      const response = { status: 400, headers: new Headers({ 'content-type': 'application/json' }), text, durationMs: 1 };
+      expect(adapter.parseError(response).kind).toBe('credit');
+    });
+
+    it('keeps a plain refusal as a refused request', () => {
+      const text = '{"error":{"message":"Invalid value for messages[0].role","type":"invalid_request_error"}}';
+      const response = { status: 400, headers: new Headers({ 'content-type': 'application/json' }), text, durationMs: 1 };
+      expect(adapter.parseError(response)).toMatchObject({ kind: 'bad-request', message: 'Invalid value for messages[0].role' });
+    });
+
     it('tells a missing endpoint from a missing model', () => {
       const response = { status: 404, headers: new Headers({ 'content-type': 'text/plain' }), text: '404 page not found', durationMs: 1 };
       expect(adapter.parseError(response).kind).toBe('endpoint-missing');

@@ -87,6 +87,15 @@ export function aiErrorCode(error: unknown): string | null {
   return null;
 }
 
+/** The provider's own words for a refusal, secrets already removed, recognised by shape like `aiErrorCode`. */
+export function aiProviderMessage(error: unknown): string | null {
+  if (aiErrorCode(error) === null) return null;
+  const details = (error as { details?: unknown }).details;
+  if (!details || typeof details !== 'object') return null;
+  const message = (details as { providerMessage?: unknown }).providerMessage;
+  return typeof message === 'string' && message.trim() ? message.trim() : null;
+}
+
 /** What a failed request was billed, recognised by shape like `aiErrorCode`. */
 export function aiErrorSpent(error: unknown): AiUsage | null {
   if (aiErrorCode(error) === null) return null;

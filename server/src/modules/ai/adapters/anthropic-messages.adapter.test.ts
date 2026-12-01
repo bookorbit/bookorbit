@@ -159,6 +159,16 @@ describe('AnthropicMessagesAdapter', () => {
       expect(adapter.parseError(fixture(name))).toMatchObject(expected);
     });
 
+    it('retries throttling a proxy answers with 400 instead of 429', () => {
+      const response = {
+        status: 400,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: '{"type":"error","error":{"type":"invalid_request_error","message":"Rate limit reached, please slow down"}}',
+        durationMs: 1,
+      };
+      expect(adapter.parseError(response)).toMatchObject({ kind: 'rate-limited', status: 400 });
+    });
+
     it('retries a request timeout', () => {
       const response = {
         status: 408,

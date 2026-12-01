@@ -28,6 +28,7 @@ import {
   retryAfterSeconds,
   streamedError,
   strictSchema,
+  throttledWithout429,
 } from './ai-adapter-common';
 
 /** Still accepted by Anthropic, and required by Bedrock and Ollama. */
@@ -139,6 +140,7 @@ export class AnthropicMessagesAdapter implements AiAdapter {
       // Without retry-after, Anthropic's 429 is a spend limit, not a pace to slow to.
       if (status === 429) return retryAfter === undefined ? 'spend-limit' : 'rate-limited';
       if (status >= 500 || status === 408 || type === 'overloaded_error' || type === 'api_error') return 'server';
+      if (throttledWithout429(status, type, message)) return 'rate-limited';
       if (parameter) return 'bad-parameter';
       return 'bad-request';
     })();

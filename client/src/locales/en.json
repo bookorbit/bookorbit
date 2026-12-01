@@ -17537,6 +17537,7 @@
         "source-changed": "The book's file changed during the build.",
         "unreadable": "The book's file couldn't be read.",
         "error": "Something went wrong on the server.",
+        "providerRefused": "The AI provider refused a request.",
         "pausedOther": "Waiting for its cause to clear."
       },
       "nextUp": "Next to start",
@@ -17610,6 +17611,10 @@
     "moreActions": "More actions: {name}",
     "moreActionsShort": "More actions",
     "whyLocked": "Why you can't change {name}",
+    "providerMessage": {
+      "show": "What the AI provider said about {name}",
+      "title": "The provider said"
+    },
     "noBulkActions": "Nothing applies to these jobs.",
     "bulkAppliesTo": "{total, plural, one {Applies to {count} of # selected job} other {Applies to {count} of # selected jobs}}",
     "views": {

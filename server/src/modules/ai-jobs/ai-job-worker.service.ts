@@ -157,10 +157,12 @@ export class AiJobWorker implements OnApplicationShutdown {
       case 'failed': {
         const failed = await this.jobs.fail(row.id, owner, outcome.reason);
         if (!failed) return;
-        // Anyone who can open the log sees this, and a raw message can carry SQL or server paths.
+        // Anyone who can open the log sees this, and a raw message can carry SQL or server paths. A
+        // provider's own words carry neither, and its secrets were removed before they got here.
         await this.activity.record(row.id, 'error', outcome.step, 'failed', {
           reason: outcome.reason,
           ...(outcome.reason === 'error' ? {} : { detail: outcome.detail }),
+          ...(outcome.providerMessage ? { providerMessage: outcome.providerMessage } : {}),
         });
         if (outcome.reason === 'error') {
           this.logger.warn(

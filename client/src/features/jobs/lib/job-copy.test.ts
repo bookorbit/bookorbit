@@ -143,6 +143,15 @@ describe('job copy', () => {
     expect(jobTypeIcon('bulk-run')).not.toBe(jobTypeIcon('time-machine'))
   })
 
+  it('says the AI provider refused a story guide when the row carries its words', () => {
+    const guide = { type: 'story-guide' as const, status: 'failed' as const, reason: 'error' }
+    expect(jobReasonText(job({ ...guide, extra: { providerMessage: 'Rate limit exceeded' } }))).toBe('The AI provider refused a request.')
+    expect(jobReasonText(job(guide))).toBe('Something went wrong on the server.')
+    expect(jobReasonText(job({ ...guide, reason: 'low-coverage', extra: { providerMessage: 'x' } }))).toBe(
+      'The AI provider refused too much of the book.',
+    )
+  })
+
   it('spells out every status, including one only the Jobs area has', () => {
     expect(jobStatusLabel('needs-you')).toBe('Needs you')
     expect(jobStatusLabel('failed')).toBe('Failed')

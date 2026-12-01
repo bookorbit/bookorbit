@@ -514,6 +514,34 @@ describe('AiClient', () => {
       await expect(pending).resolves.toMatchObject({ code: 'cancelled' });
     });
 
+    it('retries throttling a provider answers with 400, then succeeds', async () => {
+      const { client, respondInOrder, rows } = setup();
+      respondInOrder(status(400, {}, { error: { message: 'Rate limit exceeded: 10 requests per minute' } }), reply(VALID_JSON));
+      await client.complete(request());
+      expect(rows.map((row) => row.outcome)).toEqual(['rate-limited', 'ok']);
+    });
+
+    it("gives up on throttling answered with 400 in the provider's own words", async () => {
+      const { client, respond, connections } = setup();
+      respond(() => status(400, {}, { error: { message: 'Rate limit exceeded' } }));
+      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({ code: 'provider-down', details: { failure: 'rate-limited' } });
+      expect(connections.markFailing).toHaveBeenCalledWith(1, 'rate-limited', 'The provider kept answering 400: Rate limit exceeded');
+    });
+
+    it("logs the provider's words beside a refused attempt", async () => {
+      const { client, respondInOrder } = setup();
+      const warn = vi.spyOn(Logger.prototype, 'warn');
+      respondInOrder(status(400, {}, { error: { message: 'Invalid value for "messages[0].role"' } }));
+      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({
+        code: 'bad-request',
+        details: { providerMessage: 'Invalid value for "messages[0].role"' },
+      });
+      const line = warn.mock.calls.flat().find((value) => String(value).includes('[ai-client] [attempt]'));
+      expect(line).toContain('outcome=error:bad-request status=400');
+      expect(line).toContain('error="Invalid value for \\"messages[0].role\\""');
+      warn.mockRestore();
+    });
+
     it('removes the key from a provider message that echoes it', async () => {
       const { client, respondInOrder } = setup();
       const warn = vi.spyOn(Logger.prototype, 'warn');

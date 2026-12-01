@@ -84,13 +84,15 @@ export interface JobSubject {
   image: string | null;
 }
 
-/** Numbers a type shows beside its row. */
+/** What a type shows beside its row. */
 export interface JobExtra {
   failed?: number;
   review?: number;
   rateLimited?: number;
   /** When the row's result stops being available. */
   expiresAt?: string;
+  /** A failed AI job's provider refusal in the provider's own words, for viewers who manage AI. */
+  providerMessage?: string;
 }
 
 export interface JobListItem {

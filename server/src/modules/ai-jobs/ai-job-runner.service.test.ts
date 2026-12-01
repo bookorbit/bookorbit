@@ -219,4 +219,17 @@ describe('AiJobRunner outcomes for each client answer', () => {
     h.client.handler = () => Promise.reject(new AiError('bad-request', 'unsupported parameter'));
     expect(await h.run(h.job(2))).toMatchObject({ kind: 'failed', reason: 'error', detail: 'unsupported parameter', step: 'names' });
   });
+
+  it("carries the provider's words when a provider refused the request", async () => {
+    const h = createRunnerHarness();
+    const refusal = Object.assign(new Error('The provider refused the request: Invalid value'), {
+      name: 'AiError',
+      code: 'bad-request',
+      details: { providerMessage: 'Invalid value' },
+    });
+    h.client.handler = () => Promise.reject(refusal);
+    expect(await h.run(h.job(2))).toMatchObject({ kind: 'failed', reason: 'error', step: 'names', providerMessage: 'Invalid value' });
+    h.client.handler = () => Promise.reject(new AiError('bad-request', 'unsupported parameter'));
+    expect(await h.run(h.job(2))).not.toHaveProperty('providerMessage');
+  });
 });

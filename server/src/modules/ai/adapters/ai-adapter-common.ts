@@ -74,6 +74,12 @@ export function normaliseUsage(raw: unknown): AiAdapterUsage | null {
 
 const MODEL_WORDS = /\bmodels?\b|deployment|no endpoints found/i;
 const CONTEXT_WORDS = /context[ _-]?length|context window|too many tokens|prompt is too long|maximum context|input is too long|reduce the length/i;
+const THROTTLE_WORDS = /rate[ _-]?limit|too many requests|too many concurrent|resource[_ ]exhausted|throttl/i;
+
+/** Some servers and proxies answer throttling with a 400 or another 4xx instead of 429. */
+export function throttledWithout429(status: number, code: string, message: string): boolean {
+  return status >= 400 && status < 500 && THROTTLE_WORDS.test(`${code} ${message}`);
+}
 
 /**
  * The error shape most OpenAI-compatible servers use: `{ error: { message, type, code, param } }`,
@@ -98,6 +104,7 @@ export function parseOpenAiStyleError(response: AiHttpResponse): AiProviderError
     if (status === 429) return 'rate-limited';
     // 408: the provider or a proxy in front of it gave up waiting, such as a reply stream that dropped.
     if (status >= 500 || status === 408) return 'server';
+    if (throttledWithout429(status, code, message)) return 'rate-limited';
     if ((status === 400 || status === 422) && rejectedParameter(param, code, message)) return 'bad-parameter';
     return 'bad-request';
   })();
