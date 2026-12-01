@@ -63,6 +63,11 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
   private readonly coversPath: string;
   private readonly metadataQueue: BookDockWorkQueue;
   private readonly forcedAutoFetchFileIds = new Set<number>();
+  /**
+   * Claimed rows already reported as still being copied in. The watcher treats every write as a
+   * fresh sighting, so a slow copy reaches the metadata job again and again; it is logged once.
+   */
+  private readonly reportedUnplacedFileIds = new Set<number>();
 
   constructor(
     private readonly paths: PathService,
@@ -212,10 +217,31 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
     return row.id;
   }
 
-  /** Group a settled book folder, retaining the child directories absorbed by disc/stem folding. */
-  async ingestUnitDirectory(unitDirectory: string, arrival?: BookDockArrival): Promise<{ created: number; consumedDirectories: Set<string> }> {
+  /**
+   * The owner of a claimed row saying its files are now in place. Unlike a watcher sighting, this
+   * is never dropped because the row is already being processed: that run may have found the copy
+   * unfinished and left the row for exactly this call.
+   */
+  async queuePlacedFile(absolutePath: string): Promise<void> {
+    const row = await this.repo.findByAbsolutePath(absolutePath);
+    if (!row) {
+      await this.ingestFromWatchedFolder(absolutePath);
+      return;
+    }
+    this.requeueExistingIfProcessable(row, true);
+  }
+
+  /**
+   * Group a settled book folder, retaining the child directories absorbed by disc/stem folding.
+   * `settled` is false when the folder was still being written after a minute; nothing is created
+   * then, because grouping it would make a book of the tracks that happen to have arrived so far.
+   */
+  async ingestUnitDirectory(
+    unitDirectory: string,
+    arrival?: BookDockArrival,
+  ): Promise<{ created: number; consumedDirectories: Set<string>; settled: boolean }> {
     const startedAt = Date.now();
-    const result = { created: 0, consumedDirectories: new Set<string>() };
+    const result = { created: 0, consumedDirectories: new Set<string>(), settled: true };
     if (await this.processingState.isPaused()) return result;
     if ((await this.repo.findByUnitDirectory(unitDirectory))?.autoFinalizeSuppressed) return result;
     let candidate = await buildSingleBookCandidate(unitDirectory, unitDirectory, [], (message) =>
@@ -223,7 +249,7 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
     );
     if (!candidate) return result;
 
-    await waitForDirectoryStability(unitDirectory);
+    if (!(await waitForDirectoryStability(unitDirectory))) return { ...result, settled: false };
     if (await this.processingState.isPaused()) return result;
     const directoryOwner = await this.repo.findByUnitDirectory(unitDirectory);
     if (directoryOwner?.autoFinalizeSuppressed) return result;
@@ -362,12 +388,32 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
     return queued;
   }
 
-  private requeueExistingIfProcessable(row: BookDockFileRow): boolean {
+  private requeueExistingIfProcessable(row: BookDockFileRow, rerunIfRunning = false): boolean {
     if (!PROCESSABLE_METADATA_STATUSES.has(row.status)) return false;
     const format = resolveSupportedFormat(row);
     if (!format) return false;
     if (this.processingState.getCachedPaused()) this.metadataQueue.pause();
-    return this.metadataQueue.enqueue(row.id, metadataQueuePriority(row));
+    return this.metadataQueue.enqueue(row.id, metadataQueuePriority(row), { rerunIfRunning });
+  }
+
+  /**
+   * Whether every file of a claimed row has all of its bytes on disk. The import that claims a row
+   * records each file's size from its source before it starts copying, so a shorter or missing file
+   * is one still being copied in: by a slow mount, a source that stalled, or an import a restart
+   * cut off. Reading it then would verify and file part of a book (#2391).
+   */
+  private async findUnplacedFile(row: BookDockFileRow): Promise<{ path: string; expectedBytes: number; placedBytes: number | null } | null> {
+    const unitFiles = await this.repo.findUnitFiles(row.id);
+    const files = unitFiles.length > 0 ? unitFiles : [row];
+    for (const file of files) {
+      if (!file.fileSize) continue;
+      const placedBytes = await stat(file.absolutePath).then(
+        (info) => info.size,
+        () => null,
+      );
+      if (placedBytes === null || placedBytes < file.fileSize) return { path: file.absolutePath, expectedBytes: file.fileSize, placedBytes };
+    }
+    return null;
   }
 
   private async processMetadataJob(fileId: number): Promise<void> {
@@ -383,6 +429,23 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
 
       const format = resolveSupportedFormat(row);
       if (!format) return;
+
+      // A row another module claimed before placing its files is left for that module to queue
+      // once they are complete. The watcher sees the first bytes land and gives up waiting after a
+      // minute, or after ten quiet seconds of a stalled source, long before a slow copy finishes.
+      if (row.autoFinalizeSuppressed) {
+        const unplaced = await this.findUnplacedFile(row);
+        if (unplaced) {
+          if (!this.reportedUnplacedFileIds.has(fileId)) {
+            this.reportedUnplacedFileIds.add(fileId);
+            this.logger.log(
+              `[book_dock.metadata_queue] [end] fileId=${fileId} path="${sanitizeLogValue(unplaced.path)}" placedBytes=${unplaced.placedBytes ?? 'missing'} expectedBytes=${unplaced.expectedBytes} - still being copied in, left for its import to queue`,
+            );
+          }
+          return;
+        }
+        this.reportedUnplacedFileIds.delete(fileId);
+      }
 
       // What it waited on is worked out again once its metadata is in.
       await this.repo.update(fileId, { status: 'extracting', holdReason: null });
