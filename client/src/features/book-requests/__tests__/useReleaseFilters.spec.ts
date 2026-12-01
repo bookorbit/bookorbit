@@ -19,6 +19,11 @@ function release(overrides: Partial<ReleaseCandidateItem> = {}): ReleaseCandidat
     formats: [],
     language: null,
     narrators: [],
+    series: [],
+    abridged: null,
+    dramatized: false,
+    grabs: null,
+    hasCover: false,
     fileCount: null,
     freeleech: false,
     vipOnly: false,
@@ -128,6 +133,102 @@ describe('useReleaseFilters', () => {
 
     expect(filters.narrator.value).toBeNull()
     expect(guids(filters.visibleReleases.value)).toEqual(['serkis', 'inglis', 'pack', 'unnamed'])
+  })
+
+  /** A pack is keyed by the run it holds, so choosing book 3 leaves out the pack that also holds it. */
+  it('counts a release under every series it names and narrows to one', () => {
+    const filters = useReleaseFilters(
+      ref([
+        release({ guid: 'three', series: [{ name: 'Love at Stake', position: '3' }] }),
+        release({
+          guid: 'pack',
+          series: [
+            { name: 'Love at Stake', position: '1-16' },
+            { name: 'Vampire Universe', position: null },
+          ],
+        }),
+        release({ guid: 'other', series: [{ name: 'Vampire Universe', position: null }] }),
+        release({ guid: 'none' }),
+      ]),
+    )
+
+    expect(filters.seriesFacets.value).toEqual([
+      { value: 'Vampire Universe', count: 2 },
+      { value: 'Love at Stake #3', count: 1 },
+      { value: 'Love at Stake 1-16', count: 1 },
+    ])
+
+    filters.selectSeries('Love at Stake #3')
+    expect(filters.hasFilter.value).toBe(true)
+    expect(guids(filters.visibleReleases.value)).toEqual(['three'])
+
+    filters.selectSeries('Love at Stake #3')
+    expect(filters.series.value).toBeNull()
+
+    filters.selectSeries('Vampire Universe')
+    filters.clearFilters()
+    expect(filters.series.value).toBeNull()
+    expect(guids(filters.visibleReleases.value)).toEqual(['three', 'pack', 'other', 'none'])
+  })
+
+  /** Unknown is not abridged: only a release the source says is abridged is hidden. */
+  it('hides an abridged or a dramatized release on request, and counts each', () => {
+    const filters = useReleaseFilters(
+      ref([
+        release({ guid: 'full', abridged: false }),
+        release({ guid: 'unstated', abridged: null }),
+        release({ guid: 'short', abridged: true }),
+        release({ guid: 'cast', dramatized: true }),
+      ]),
+    )
+
+    expect(filters.abridgedCount.value).toBe(1)
+    expect(filters.dramatizedCount.value).toBe(1)
+    expect(filters.allAbridged.value).toBe(false)
+    expect(filters.allDramatized.value).toBe(false)
+
+    filters.toggleHideAbridged()
+    expect(filters.hasFilter.value).toBe(true)
+    expect(guids(filters.visibleReleases.value)).toEqual(['full', 'unstated', 'cast'])
+
+    filters.toggleHideDramatized()
+    expect(guids(filters.visibleReleases.value)).toEqual(['full', 'unstated'])
+
+    filters.clearFilters()
+    expect(filters.hideAbridged.value).toBe(false)
+    expect(filters.hideDramatized.value).toBe(false)
+    expect(filters.hasFilter.value).toBe(false)
+  })
+
+  it('knows when every release is dramatized', () => {
+    expect(useReleaseFilters(ref([release({ dramatized: true }), release({ guid: 'b', dramatized: true })])).allDramatized.value).toBe(true)
+    expect(useReleaseFilters(ref([])).allDramatized.value).toBe(false)
+  })
+
+  it('sorts by completed downloads only where a source counts them, uncounted last', () => {
+    const silent = useReleaseFilters(ref([release({ guid: 'a', grabs: null })]))
+    expect(silent.availableSortKeys.value).not.toContain('grabs')
+
+    const filters = useReleaseFilters(
+      ref([
+        release({ guid: 'unknown', grabs: null, score: 90 }),
+        release({ guid: 'few', grabs: 2, score: 80 }),
+        release({ guid: 'many', grabs: 900, score: 70 }),
+      ]),
+    )
+    expect(filters.availableSortKeys.value).toContain('grabs')
+
+    filters.selectSort('grabs')
+    expect(guids(filters.visibleReleases.value)).toEqual(['many', 'few', 'unknown'])
+  })
+
+  /** Two releases the server could not separate are put in the order of how many people finished them. */
+  it('breaks a tie on score and seeders by completed downloads', () => {
+    const filters = useReleaseFilters(
+      ref([release({ guid: 'quiet', score: 70, seeders: 5, grabs: 3 }), release({ guid: 'proven', score: 70, seeders: 5, grabs: 400 })]),
+    )
+
+    expect(guids(filters.visibleReleases.value)).toEqual(['proven', 'quiet'])
   })
 
   it('offers a bitrate floor only where it would separate the list', () => {

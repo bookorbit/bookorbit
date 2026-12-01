@@ -207,6 +207,12 @@ export class IndexerController {
   test(@Param('id', ParseIntPipe) id: number) {
     return this.service.test(id);
   }
+
+  /** Read-only, but it asks the source, so it is a request the settings page makes on demand. */
+  @Get(':id/account')
+  account(@Param('id', ParseIntPipe) id: number) {
+    return this.service.account(id);
+  }
 }
 
 /**

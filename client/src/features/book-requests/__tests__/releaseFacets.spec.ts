@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { ReleaseCandidateItem } from '@bookorbit/types'
-import { facetsOf, formatKey, formatKeys, languageKey } from '../releaseFacets'
+import { facetsOf, formatKey, formatKeys, isSingleSeriesPosition, languageKey, seriesKeys, seriesLabel } from '../releaseFacets'
 
 function release(overrides: Partial<ReleaseCandidateItem> = {}): ReleaseCandidateItem {
   return {
@@ -17,6 +17,11 @@ function release(overrides: Partial<ReleaseCandidateItem> = {}): ReleaseCandidat
     formats: [],
     language: null,
     narrators: [],
+    series: [],
+    abridged: null,
+    dramatized: false,
+    grabs: null,
+    hasCover: false,
     fileCount: null,
     freeleech: false,
     vipOnly: false,
@@ -95,5 +100,37 @@ describe('release format faceting', () => {
   it('normalises a single format the same way as a list', () => {
     expect(formatKey('epub')).toBe('EPUB')
     expect(formatKey(null)).toBeNull()
+  })
+})
+
+describe('release series labels', () => {
+  /** One book reads as "#3"; anything else is a run the source wrote, and is shown as written. */
+  it('marks a single position with # and leaves a run as the source wrote it', () => {
+    expect(seriesLabel({ name: 'The Expanse', position: '3' })).toBe('The Expanse #3')
+    expect(seriesLabel({ name: 'Discworld', position: '13.5' })).toBe('Discworld #13.5')
+    expect(seriesLabel({ name: 'Love at Stake', position: '1-16, 13.5' })).toBe('Love at Stake 1-16, 13.5')
+    expect(seriesLabel({ name: 'Vampire Universe', position: null })).toBe('Vampire Universe')
+  })
+
+  it('tells one position from a run or none', () => {
+    expect(isSingleSeriesPosition('7')).toBe(true)
+    expect(isSingleSeriesPosition('0.5')).toBe(true)
+    expect(isSingleSeriesPosition('1-3')).toBe(false)
+    expect(isSingleSeriesPosition('3, 5')).toBe(false)
+    expect(isSingleSeriesPosition(null)).toBe(false)
+  })
+
+  it('keys a release under every series it names', () => {
+    expect(
+      seriesKeys(
+        release({
+          series: [
+            { name: 'Love at Stake', position: '1-16' },
+            { name: 'Vampire Universe', position: null },
+          ],
+        }),
+      ),
+    ).toEqual(['Love at Stake 1-16', 'Vampire Universe'])
+    expect(seriesKeys(release())).toEqual([])
   })
 })

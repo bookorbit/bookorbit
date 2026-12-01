@@ -175,6 +175,8 @@ export interface IndexerAdapterDescriptor {
   version?: string;
   /** Whether the publisher supplied a signed update channel. */
   updateable?: boolean;
+  /** Whether the source can describe the account behind it, such as its tracker class and limits. */
+  reportsAccount?: boolean;
   requiresCredential: boolean;
   credentialKind: "apiKey" | "sessionId" | null;
   mediaKinds: BookRequestMediaKind[];
@@ -372,6 +374,7 @@ export const RELEASE_SCORE_REASONS = [
   "seeders",
   "freeleech",
   "likelySeveralBooks",
+  "abridged",
 ] as const;
 export type ReleaseScoreReasonCode = (typeof RELEASE_SCORE_REASONS)[number];
 
@@ -381,6 +384,29 @@ export interface ReleaseScoreReason {
   points: number;
   /** A value the copy interpolates, such as a format or a seeder count. Never translated. */
   detail?: string;
+}
+
+/** One series a release belongs to, with the source's own text for its position. */
+export interface ReleaseSeriesEntry {
+  name: string;
+  position: string | null;
+}
+
+/**
+ * The account behind an indexer, as its source describes it. Null fields are ones the source did not
+ * state. Names are the source's own words and are shown untranslated.
+ */
+export interface IndexerAccountStatus {
+  className: string | null;
+  /** When paid VIP status lapses, as an ISO 8601 timestamp. */
+  vipUntil: string | null;
+  ratio: number | null;
+  bonusPoints: number | null;
+  /** Freeleech tokens, which MyAnonaMouse calls wedges. */
+  freeleechTokens: number | null;
+  /** Downloads still to be seeded out, against the most allowed before new ones are refused. */
+  unsatisfied: { count: number; limit: number | null } | null;
+  checkedAt: string;
 }
 
 /**
@@ -436,6 +462,22 @@ export interface ReleaseCandidateItem {
    * otherwise. What tells two recordings of the same book apart. Shown and filtered on, never scored.
    */
   narrators: string[];
+  /**
+   * Every series the source files the release under, with the position as the source wrote it;
+   * empty where it names none. "1-16" is a pack, "3" is one book.
+   */
+  series: ReleaseSeriesEntry[];
+  /** True where the source calls the release abridged, false where unabridged, null where neither. */
+  abridged: boolean | null;
+  /** A full-cast or dramatized production rather than a reading. False where the source says nothing. */
+  dramatized: boolean;
+  /** How many downloads of the release completed, where the source counts them. */
+  grabs: number | null;
+  /**
+   * Whether the source offers a cover for this release, fetched through the request's own release
+   * cover route so a credential-gated image never reaches the client as an address.
+   */
+  hasCover: boolean;
   /**
    * How many files the release carries, where the indexer states a count. Null is "not stated",
    * which is not one file: a tier asking for a single file must not match a release whose source

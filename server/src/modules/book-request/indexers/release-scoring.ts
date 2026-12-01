@@ -10,7 +10,12 @@ import {
 import type { BookRequestMediaKind, ReleaseCandidateItem, ReleaseScoreReason, ReleaseTier } from '@bookorbit/types';
 
 import { normalizeIsbn, normalizeMetadataIsbn } from '../../../common/text-match/isbn-normalize';
-import { inferSeriesPositionFromTitle, sameSeriesPosition } from '../../../common/text-match/series-position-match';
+import {
+  inferSeriesPositionFromTitle,
+  parseSeriesPosition,
+  sameSeriesName,
+  sameSeriesPosition,
+} from '../../../common/text-match/series-position-match';
 import { normalizeTitleText, significantTokens, symmetricTitleSimilarity, tokenizeTitleText } from '../../../common/text-match/title-match';
 import type { ReleaseCandidate } from './indexer-adapter';
 
@@ -47,6 +52,12 @@ const WEIGHTS = {
    * than a broken import: the dock holds multi-file units, so ordinary packaging imports whole.
    */
   likelySeveralBooks: -5,
+  /**
+   * An abridged recording is a different, shorter book, and nothing in a request asks for one. As
+   * heavy as an implausible size, so a perfect abridged match lands below the default automatic
+   * grab floor of 80 while staying in the list for an approver who wants it.
+   */
+  abridged: -25,
 } as const;
 
 const TITLE_WEIGHT = 0.7;
@@ -183,6 +194,7 @@ export function scoreRelease(candidate: ReleaseCandidate, request: ScoringReques
   if (candidate.fileCount !== undefined && candidate.fileCount > SEVERAL_BOOKS_SUSPICION_THRESHOLD) {
     reasons.push({ code: 'likelySeveralBooks', points: WEIGHTS.likelySeveralBooks, detail: String(candidate.fileCount) });
   }
+  if (releaseIsAbridged(candidate) === true) reasons.push({ code: 'abridged', points: WEIGHTS.abridged });
 
   const total = reasons.reduce((sum, reason) => sum + reason.points, 0);
   return { candidate, score: Math.max(0, Math.min(100, round(total))), reasons };
@@ -205,6 +217,11 @@ export function toReleaseItem(scored: ScoredRelease, indexerName: string, reques
     formats,
     language: resolveLanguage(candidate),
     narrators: candidate.narrators ?? [],
+    series: (candidate.series ?? []).map((entry) => ({ name: entry.name, position: entry.position ?? null })),
+    abridged: releaseIsAbridged(candidate),
+    dramatized: candidate.dramatized ?? false,
+    grabs: candidate.grabs ?? null,
+    hasCover: candidate.coverUrl !== undefined,
     fileCount,
     freeleech: candidate.freeleech ?? false,
     vipOnly: candidate.vipOnly ?? false,
@@ -246,8 +263,11 @@ function matchReason(candidate: ReleaseCandidate, request: ScoringRequest): Rele
     .filter((title): title is string => Boolean(title?.trim()))
     .map((title) => inferSeriesPositionFromTitle(title, request.seriesName))
     .find((position) => position !== null);
+  // What the source states wins over what the title suggests: "Books 1-16" in a pack's name reads
+  // as book one, while the stated range says the requested book is in there.
   const seriesMismatch =
-    request.seriesIndex !== null && candidateSeriesIndex !== undefined && !sameSeriesPosition(request.seriesIndex, candidateSeriesIndex);
+    statedSeriesMismatch(candidate, request) ??
+    (request.seriesIndex !== null && candidateSeriesIndex !== undefined && !sameSeriesPosition(request.seriesIndex, candidateSeriesIndex));
 
   const requestedIsbns = [...request.isbns, normalizeMetadataIsbn(request.isbn13), normalizeMetadataIsbn(request.isbn10)].filter(Boolean);
   if (requestedIsbns.length > 0 && (titleScore > 0 || (authorScore ?? 0) > 0)) {
@@ -269,6 +289,59 @@ function matchReason(candidate: ReleaseCandidate, request: ScoringRequest): Rele
     code: authorScore !== null && authorScore > 0 && titleScore > 0 ? 'authorMatch' : 'titleMatch',
     points: round(combined * WEIGHTS.match),
   };
+}
+
+/**
+ * Whether the position the source states in the requested series leaves the requested book out:
+ * "3" when book 5 was asked for, or a pack's "1-4" when it was book 9. Null where the source states
+ * no position in that series, or one this cannot read, which leaves the title to decide.
+ */
+function statedSeriesMismatch(candidate: ReleaseCandidate, request: ScoringRequest): boolean | null {
+  if (request.seriesIndex === null || !request.seriesName?.trim()) return null;
+  const position = candidate.series?.find((series) => sameSeriesName(series.name, request.seriesName))?.position?.trim();
+  if (!position) return null;
+
+  const single = parseSeriesPosition(position);
+  if (single !== null) return !holdsRequested(single, single, request.seriesIndex);
+
+  const covered = positionCovers(position, request.seriesIndex);
+  return covered === null ? null : !covered;
+}
+
+/** "1-16, 13.5" read as ranges and single books. Null where any part is not one of those. */
+function positionCovers(position: string, index: number): boolean | null {
+  let covers = false;
+  for (const part of position.split(',').map((value) => value.trim())) {
+    const range = /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/.exec(part);
+    if (range) {
+      if (holdsRequested(Number(range[1]), Number(range[2]), index)) covers = true;
+      continue;
+    }
+    const single = parseSeriesPosition(part);
+    if (single === null) return null;
+    if (holdsRequested(single, single, index)) covers = true;
+  }
+  return covers;
+}
+
+/**
+ * Whether positions `from` to `to` can hold the requested book. A request keeps a whole number and
+ * the request form drops the fraction, so a novella numbered 3.5 is asked for as 3: a whole-number
+ * request stands for anything from that number up to the next, and the title tells 3 from 3.5.
+ */
+function holdsRequested(from: number, to: number, requested: number): boolean {
+  if (!Number.isInteger(requested)) return requested >= from && requested <= to;
+  return to >= requested && from < requested + 1;
+}
+
+/**
+ * What the source says, and otherwise what the release name says: a torznab feed has no field for
+ * it, but "(Abridged)" in a title is not there by accident. Null where neither says anything.
+ */
+export function releaseIsAbridged(candidate: ReleaseCandidate): boolean | null {
+  if (candidate.abridged !== undefined) return candidate.abridged;
+  if (/\babridged\b/i.test(candidate.title)) return true;
+  return /\bunabridged\b/i.test(candidate.title) ? false : null;
 }
 
 /**

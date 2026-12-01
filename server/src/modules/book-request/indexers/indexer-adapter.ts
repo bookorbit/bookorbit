@@ -1,5 +1,6 @@
 import type {
   BookRequestMediaKind,
+  IndexerAccountStatus,
   IndexerSettingsField,
   IndexerAdapterType,
   IndexerCategoryMap,
@@ -110,6 +111,24 @@ export interface ReleaseCandidate {
   /** Who reads an audiobook release, where the indexer names anyone. Shown and filtered on, never scored. */
   narrators?: string[];
   /**
+   * Series the indexer files the release under, with the position as it wrote it. A stated single
+   * position that differs from the request's counts against the match.
+   */
+  series?: ReleaseSeriesEntry[];
+  /** True where the indexer calls it abridged, false where unabridged, absent where it says neither. */
+  abridged?: boolean;
+  /** A full-cast or dramatized production rather than a reading. */
+  dramatized?: boolean;
+  /** Completed downloads, where the indexer counts them. Breaks ties after seeders, never scored. */
+  grabs?: number;
+  /**
+   * The cover on the source, as the adapter read it. Never handed to a client: it may need the
+   * indexer's credential, so it is only ever fetched through the adapter's own `fetchCover`.
+   */
+  coverUrl?: string;
+  /** The same cover at full size, for a picker that opens one larger. Never present without `coverUrl`. */
+  coverLargeUrl?: string;
+  /**
    * An identifier the indexer states for the edition. Deliberately not typed as an ISBN:
    * MyAnonaMouse returns `ASIN:B08G9PRS1K` in the same field, and normalisation rejects it.
    */
@@ -164,6 +183,21 @@ export class IndexerSearchException extends Error {
 /** The transport already spent its retry budget, so callers must not start another one. */
 export class IndexerRetryExhaustedException extends IndexerSearchException {}
 
+export interface ReleaseSeriesEntry {
+  name: string;
+  position?: string;
+}
+
+/** A cover image, its type read from the bytes rather than taken from the source. */
+export interface ReleaseCover {
+  bytes: Buffer;
+  contentType: string;
+}
+
+/** The row's thumbnail, or the full-size cover a picker opens larger. */
+export const RELEASE_COVER_SIZES = ['small', 'large'] as const;
+export type ReleaseCoverSize = (typeof RELEASE_COVER_SIZES)[number];
+
 /** One file, resolved from a release that is served over plain HTTP rather than as a torrent. */
 export interface ReleaseFile {
   url: string;
@@ -217,6 +251,10 @@ export interface IndexerAdapter {
   keepalive?(config: ResolvedIndexerConfig): Promise<void>;
   /** Drop anything cached against this indexer id when its URL or credential changes. */
   forget?(indexerId: number): void;
+  /** The account behind this indexer, where the source can describe it. */
+  account?(config: ResolvedIndexerConfig): Promise<IndexerAccountStatus>;
+  /** A release's cover, for a source whose images need its credential. Null where there is none. */
+  fetchCover?(release: ReleaseCandidate, config: ResolvedIndexerConfig): Promise<ReleaseCover | null>;
 }
 
 export const INDEXER_ADAPTERS = Symbol('INDEXER_ADAPTERS');

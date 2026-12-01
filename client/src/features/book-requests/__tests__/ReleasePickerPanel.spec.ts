@@ -94,6 +94,11 @@ function release(overrides: Partial<ReleaseCandidateItem> = {}): ReleaseCandidat
     formats: ['epub', 'azw3', 'mobi'],
     language: 'ENG',
     narrators: [],
+    series: [],
+    abridged: null,
+    dramatized: false,
+    grabs: null,
+    hasCover: false,
     fileCount: null,
     freeleech: false,
     vipOnly: false,
@@ -971,6 +976,285 @@ describe('ReleasePickerPanel', () => {
 
       expect(wrapper.text()).not.toContain('all narrated by')
       expect(chip(releaseRows(wrapper)[0]).exists()).toBe(true)
+    })
+  })
+
+  describe('covers', () => {
+    function cover(row: DOMWrapper<Element>) {
+      return row.find('[data-cover]')
+    }
+
+    it('gives every row a cover slot once any release has a cover, fetched through the request', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [release({ guid: 'a/b?c', indexerId: 3, hasCover: true, score: 90 }), release({ guid: 'plain', hasCover: false, score: 80 })],
+        indexers: [status()],
+      })
+      const [withCover, without] = releaseRows(wrapper)
+
+      const src = new URL(cover(withCover).get('img').attributes('src')!, 'http://localhost')
+      expect(src.pathname).toBe('/api/v1/admin/book-requests/7/releases/cover')
+      expect(src.searchParams.get('indexerId')).toBe('3')
+      expect(src.searchParams.get('releaseGuid')).toBe('a/b?c')
+      expect(cover(withCover).get('img').attributes('loading')).toBe('lazy')
+      // The slot keeps the rows aligned; a release without a cover shows the placeholder in it.
+      expect(cover(without).exists()).toBe(true)
+      expect(cover(without).find('img').exists()).toBe(false)
+    })
+
+    it('asks the self-fulfilment route for a requester sending their own request', async () => {
+      hasPermission.mockImplementation((permission: string) => permission !== Permission.ManageBookRequests)
+      const wrapper = await render({ ...MIXED, releases: [release({ hasCover: true })], indexers: [status()] })
+
+      expect(cover(releaseRows(wrapper)[0]).get('img').attributes('src')).toContain('/api/v1/book-request-fulfilment/7/releases/cover?')
+    })
+
+    it('falls back to the placeholder when a cover will not load', async () => {
+      const wrapper = await render({ ...MIXED, releases: [release({ hasCover: true })], indexers: [status()] })
+      await cover(releaseRows(wrapper)[0]).get('img').trigger('error')
+
+      expect(cover(releaseRows(wrapper)[0]).exists()).toBe(true)
+      expect(cover(releaseRows(wrapper)[0]).find('img').exists()).toBe(false)
+    })
+
+    /** An audiobook cover is square; a book-shaped slot cut its sides off. */
+    it('gives an audiobook list square cover slots and a book list book-shaped ones', async () => {
+      const books = await render({ ...MIXED, releases: [release({ hasCover: true })], indexers: [status()] })
+      expect(cover(releaseRows(books)[0]).classes()).toEqual(expect.arrayContaining(['h-[54px]', 'w-9']))
+      expect(cover(releaseRows(books)[0]).classes()).not.toContain('size-11')
+      books.unmount()
+      clearReleaseSearchCache()
+
+      const audio = await render({
+        ...MIXED,
+        criteria: { ...MIXED.criteria, mediaKind: 'audiobook' },
+        releases: [release({ format: 'm4b', formats: ['m4b'], hasCover: true })],
+        indexers: [status()],
+      })
+      const slot = cover(releaseRows(audio)[0])
+      expect(slot.classes()).toContain('size-11')
+      expect(slot.classes()).not.toContain('w-9')
+      expect(releaseRows(audio)[0].classes()).toContain('@min-[35rem]:grid-cols-[94px_minmax(0,1fr)_auto]')
+      // A cover of the other shape is shown whole rather than cropped to the slot.
+      expect(slot.get('img').classes()).toContain('object-contain')
+    })
+
+    it('leaves the cover column out of a list with no covers at all', async () => {
+      const wrapper = await render()
+
+      expect(releaseRows(wrapper).some((row) => cover(row).exists())).toBe(false)
+    })
+
+    it('opens a cover full size on click, naming its release and stepping through the others in list order', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [
+          release({ guid: 'first', title: 'Jurassic Park', narrators: ['Scott Brick'], hasCover: true, score: 90 }),
+          release({ guid: 'bare', title: 'No cover', hasCover: false, score: 85 }),
+          release({ guid: 'second', title: 'Jurassic Park (Abridged)', hasCover: true, score: 60 }),
+        ],
+        indexers: [status()],
+      })
+      const opener = cover(releaseRows(wrapper)[2]).get('[data-cover-open]')
+      expect(opener.attributes('aria-label')).toBe('Show the cover of Jurassic Park (Abridged) larger')
+      expect(cover(releaseRows(wrapper)[1]).attributes('aria-hidden')).toBe('true')
+
+      await opener.trigger('click')
+      await flushPromises()
+      const lightbox = document.body.querySelector<HTMLElement>('[data-release-cover-lightbox]')!
+      const large = () => new URL(lightbox.querySelector('[data-cover-large]')!.getAttribute('src')!, 'http://localhost')
+
+      expect(large().searchParams.get('releaseGuid')).toBe('second')
+      expect(large().searchParams.get('size')).toBe('large')
+      expect(lightbox.textContent).toContain('Jurassic Park (Abridged)')
+      expect(lightbox.textContent).toContain('2 of 2')
+
+      ;[...lightbox.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === 'Next cover')!.click()
+      await flushPromises()
+      expect(large().searchParams.get('releaseGuid')).toBe('first')
+      expect(lightbox.textContent).toContain('MyAnonaMouse · Narrated by Scott Brick')
+      wrapper.unmount()
+    })
+
+    it('steps only through the covers a filter leaves on show', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [
+          release({ guid: 'full', title: 'Jurassic Park', abridged: false, hasCover: true, score: 90 }),
+          release({ guid: 'short', title: 'Jurassic Park (Abridged)', abridged: true, hasCover: true, score: 60 }),
+        ],
+        indexers: [status()],
+      })
+      await wrapper
+        .findAll('[aria-pressed]')
+        .find((entry) => entry.text().startsWith('Hide abridged'))!
+        .trigger('click')
+      await cover(releaseRows(wrapper)[0]).get('[data-cover-open]').trigger('click')
+      await flushPromises()
+      const lightbox = document.body.querySelector<HTMLElement>('[data-release-cover-lightbox]')!
+
+      expect([...lightbox.querySelectorAll('button')].some((button) => button.getAttribute('aria-label') === 'Next cover')).toBe(false)
+      wrapper.unmount()
+    })
+  })
+
+  describe('series', () => {
+    const STAKE = {
+      ...MIXED,
+      releases: [
+        release({ guid: 'single', title: 'Be Still My Vampire Heart', series: [{ name: 'Love at Stake', position: '3' }], score: 90 }),
+        release({
+          guid: 'pack',
+          title: 'Love at Stake series',
+          series: [
+            { name: 'Love at Stake', position: '1-16, 13.5' },
+            { name: 'Vampire Universe', position: null },
+          ],
+          score: 70,
+        }),
+        release({ guid: 'none', title: 'Be Still My Vampire Heart', score: 60 }),
+      ],
+      indexers: [status()],
+    }
+
+    function chip(row: DOMWrapper<Element>) {
+      return row.find('[data-series]')
+    }
+
+    /** "#3" is one book; "1-16, 13.5" is the pack holding it, which is what an approver tells apart. */
+    it('names the book of the series, or the run a pack holds', async () => {
+      const rows = releaseRows(await render(STAKE))
+
+      expect(chip(rows[0]).find('span[aria-hidden="true"]').text()).toBe('Love at Stake #3')
+      expect(chip(rows[0]).attributes('title')).toBe('Book 3 of Love at Stake')
+      expect(chip(rows[1]).find('span[aria-hidden="true"]').text().replace(/\s+/g, ' ')).toBe('Love at Stake 1-16, 13.5 +1')
+      expect(chip(rows[1]).attributes('title')).toBe('Books 1-16, 13.5 of Love at Stake; Part of Vampire Universe')
+      expect(chip(rows[2]).exists()).toBe(false)
+    })
+
+    it('lists every series of a pack in the opened score', async () => {
+      const wrapper = await render(STAKE)
+      await releaseRows(wrapper)[1].get('button[aria-expanded]').trigger('click')
+
+      expect(
+        releaseRows(wrapper)[1]
+          .findAll('p')
+          .some((p) => p.text() === 'Books 1-16, 13.5 of Love at Stake; Part of Vampire Universe'),
+      ).toBe(true)
+    })
+
+    it('narrows the list to the single book, leaving the pack out', async () => {
+      const wrapper = await render(STAKE)
+      const option = wrapper.findAll('[aria-pressed]').find((entry) => entry.text().startsWith('Love at Stake #3'))
+      await option!.trigger('click')
+
+      expect(releaseRows(wrapper)).toHaveLength(1)
+      expect(chip(releaseRows(wrapper)[0]).attributes('title')).toBe('Book 3 of Love at Stake')
+    })
+
+    it('says a series every release shares once, above the list, and offers no filter for it', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [
+          release({ guid: 'a', series: [{ name: 'The Expanse', position: '1' }] }),
+          release({ guid: 'b', series: [{ name: 'The Expanse', position: '1' }] }),
+        ],
+        indexers: [status()],
+      })
+
+      expect(wrapper.text()).toContain('all The Expanse #1')
+      expect(releaseRows(wrapper).some((row) => chip(row).exists())).toBe(false)
+      expect(wrapper.findAll('[aria-pressed]').some((option) => option.text().startsWith('The Expanse'))).toBe(false)
+    })
+  })
+
+  describe('edition markers', () => {
+    const EDITIONS = {
+      ...MIXED,
+      releases: [
+        release({ guid: 'reading', title: 'Dune', abridged: false, score: 90 }),
+        release({ guid: 'cast', title: 'Dune (Full Cast)', dramatized: true, score: 80 }),
+        release({ guid: 'short', title: 'Dune (Abridged)', abridged: true, score: 60 }),
+      ],
+      indexers: [status()],
+    }
+
+    function row(wrapper: VueWrapper, title: string) {
+      return releaseRows(wrapper).find((entry) => entry.find('p').text() === title)!
+    }
+
+    it('marks an abridged and a dramatized release, and says nothing of an unabridged one', async () => {
+      const wrapper = await render(EDITIONS)
+
+      expect(row(wrapper, 'Dune (Abridged)').find('[data-abridged]').text()).toBe('Abridged')
+      expect(row(wrapper, 'Dune (Full Cast)').find('[data-dramatized]').text()).toBe('Dramatized')
+      expect(row(wrapper, 'Dune').find('[data-abridged]').exists()).toBe(false)
+      expect(row(wrapper, 'Dune').find('[data-dramatized]').exists()).toBe(false)
+    })
+
+    it('hides abridged and dramatized releases on request', async () => {
+      const wrapper = await render(EDITIONS)
+      await wrapper
+        .findAll('[aria-pressed]')
+        .find((entry) => entry.text().startsWith('Hide abridged'))!
+        .trigger('click')
+      expect(releaseRows(wrapper)).toHaveLength(2)
+
+      await wrapper
+        .findAll('[aria-pressed]')
+        .find((entry) => entry.text().startsWith('Hide dramatized'))!
+        .trigger('click')
+      expect(releaseRows(wrapper).map((entry) => entry.find('p').text())).toEqual(['Dune'])
+    })
+
+    it('says once that every release is dramatized, and offers no filter that would empty the list', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [release({ guid: 'a', dramatized: true }), release({ guid: 'b', dramatized: true })],
+        indexers: [status()],
+      })
+
+      expect(wrapper.text()).toContain('all dramatized')
+      expect(releaseRows(wrapper).some((entry) => entry.find('[data-dramatized]').exists())).toBe(false)
+      expect(wrapper.findAll('[aria-pressed]').some((entry) => entry.text().startsWith('Hide dramatized'))).toBe(false)
+    })
+  })
+
+  describe('completed downloads', () => {
+    const COUNTED = {
+      ...MIXED,
+      releases: [release({ guid: 'few', title: 'Few', grabs: 3, score: 90 }), release({ guid: 'many', title: 'Many', grabs: 1240, score: 70 })],
+      indexers: [status()],
+    }
+
+    it('states how many finished downloading each release, and offers to sort by it', async () => {
+      const wrapper = await render(COUNTED)
+
+      expect(releaseRows(wrapper)[0].text()).toContain('3 downloads')
+      expect(releaseRows(wrapper)[1].text()).toContain('1,240 downloads')
+      await wrapper
+        .findAll('[aria-pressed]')
+        .find((entry) => entry.text() === 'Downloads')!
+        .trigger('click')
+      expect(releaseRows(wrapper).map((entry) => entry.find('p').text())).toEqual(['Many', 'Few'])
+    })
+
+    it('offers no download sort where no source counts them', async () => {
+      const wrapper = await render()
+
+      expect(wrapper.findAll('[aria-pressed]').some((entry) => entry.text() === 'Downloads')).toBe(false)
+    })
+
+    /** A phone hides the count from the row, so the opened score is where it can be read. */
+    it('repeats the count in the opened score', async () => {
+      const wrapper = await render(COUNTED)
+      await releaseRows(wrapper)[0].get('button[aria-expanded]').trigger('click')
+
+      expect(
+        releaseRows(wrapper)[0]
+          .findAll('p')
+          .some((p) => p.text().includes('3 downloads')),
+      ).toBe(true)
     })
   })
 

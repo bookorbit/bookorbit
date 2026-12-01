@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type {
   IndexerPlugin,
+  PluginAccountStatus,
   PluginHost,
   PluginIndexerConfig,
   PluginReleaseCandidate,
@@ -9,13 +10,14 @@ import type {
   PluginSearchFailure,
 } from '@bookorbit/plugin-api';
 import { isBookRequestMediaKind } from '@bookorbit/types';
-import type { BookRequestMediaKind, IndexerAdapterType, IndexerSettingsField, ReleaseAudioInfo } from '@bookorbit/types';
+import type { BookRequestMediaKind, IndexerAccountStatus, IndexerAdapterType, IndexerSettingsField, ReleaseAudioInfo } from '@bookorbit/types';
 
 import { boundedResponse } from '../../../../common/utils/bounded-response';
 import { sanitizeLogValue } from '../../../../common/utils/log-sanitize.utils';
 import { safeFetch } from '../../../../common/utils/safe-fetch';
 import { withDeadline } from '../../../../common/utils/with-deadline.utils';
 import { ensureSafeUrl, RemoteHostResolutionException } from '../../../../common/utils/ssrf.utils';
+import { sniffImageType } from '../../../metadata-http-provider/http-provider.client';
 import { buildSearchText } from '../search-text';
 import { MAX_TORRENT_FILE_BYTES } from '../../fulfillment/torrent.utils';
 import type { IndexerCredentialStore } from '../indexer-credential-store';
@@ -23,7 +25,9 @@ import {
   IndexerSearchException,
   type IndexerAdapter,
   type ReleaseCandidate,
+  type ReleaseCover,
   type ReleaseFile,
+  type ReleaseSeriesEntry,
   type ReleaseQuery,
   type ResolvedIndexerConfig,
 } from '../indexer-adapter';
@@ -65,6 +69,17 @@ const MAX_PLUGIN_URL_LENGTH = 4_000;
  */
 const MAX_PLUGIN_NARRATORS = 50;
 const MAX_PLUGIN_NAME_LENGTH = 200;
+/** A book in a series and the universe that series sits in is two; past a handful it is noise. */
+const MAX_PLUGIN_SERIES = 10;
+/** "1-16, 13.5" and longer pack ranges, but never a sentence. */
+const MAX_SERIES_POSITION_LENGTH = 40;
+/** A cover thumbnail is tens of kilobytes. This one lands in memory and in the cover cache. */
+const MAX_PLUGIN_COVER_BYTES = 2 * 1024 * 1024;
+/**
+ * Raster types only, read from the bytes rather than taken from the plugin. Served as an image, an
+ * SVG is a document that can run script on this origin.
+ */
+const COVER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
 /**
  * Wraps a plugin so the rest of the module sees an ordinary `IndexerAdapter` and never learns
@@ -110,7 +125,8 @@ export class PluginIndexerAdapter implements IndexerAdapter {
       // `TimeoutError` is what rejects, which `guard` already reports as an indexer timeout.
       withDeadline(this.plugin.search(toPluginQuery(query), toPluginConfig(config), this.host(config, signal), signal), signal),
     );
-    return sanitizeCandidates(found, config);
+    // A cover address is only worth carrying for a plugin that can fetch it.
+    return sanitizeCandidates(found, config, typeof this.plugin.fetchCover === 'function');
   }
 
   async test(config: ResolvedIndexerConfig) {
@@ -148,6 +164,31 @@ export class PluginIndexerAdapter implements IndexerAdapter {
         throw error;
       }
       return file;
+    };
+  }
+
+  get account() {
+    if (typeof this.plugin.account !== 'function') return undefined;
+    return async (config: ResolvedIndexerConfig): Promise<IndexerAccountStatus> => {
+      const status = await this.guard(config, () => this.plugin.account!(toPluginConfig(config), this.host(config)));
+      return sanitizeAccount(status);
+    };
+  }
+
+  /**
+   * Null for anything that is not a raster image this host will serve: the plugin says what it
+   * fetched, and the bytes are what decide whether it was one.
+   */
+  get fetchCover() {
+    if (typeof this.plugin.fetchCover !== 'function') return undefined;
+    return async (release: ReleaseCandidate, config: ResolvedIndexerConfig): Promise<ReleaseCover | null> => {
+      const cover = await this.guard(config, () => this.plugin.fetchCover!(toPluginRelease(release), toPluginConfig(config), this.host(config)));
+      if (!cover || !(cover.bytes instanceof Uint8Array) || cover.bytes.byteLength === 0 || cover.bytes.byteLength > MAX_PLUGIN_COVER_BYTES) {
+        return null;
+      }
+      const bytes = Buffer.from(cover.bytes);
+      const contentType = sniffImageType(bytes);
+      return contentType && COVER_TYPES.has(contentType) ? { bytes, contentType } : null;
     };
   }
 
@@ -310,7 +351,7 @@ function deadlineFor(deadline?: AbortSignal): AbortSignal {
  * "NaN KB". None of that is a plugin bug worth propagating, so a row that cannot be read is
  * dropped here and its source keeps the rest of its results.
  */
-function sanitizeCandidates(found: readonly PluginReleaseCandidate[], config: ResolvedIndexerConfig): ReleaseCandidate[] {
+function sanitizeCandidates(found: readonly PluginReleaseCandidate[], config: ResolvedIndexerConfig, fetchesCovers: boolean): ReleaseCandidate[] {
   if (!Array.isArray(found)) {
     throw new IndexerSearchException('error', `${config.name} returned something that is not a list of releases`);
   }
@@ -318,7 +359,12 @@ function sanitizeCandidates(found: readonly PluginReleaseCandidate[], config: Re
   const releases: ReleaseCandidate[] = [];
   for (const raw of found.slice(0, MAX_PLUGIN_RELEASES)) {
     const candidate = sanitizeCandidate(raw, config.id);
-    if (candidate) releases.push(candidate);
+    if (!candidate) continue;
+    if (!fetchesCovers || !candidate.coverUrl) {
+      delete candidate.coverUrl;
+      delete candidate.coverLargeUrl;
+    }
+    releases.push(candidate);
   }
   return releases;
 }
@@ -347,6 +393,7 @@ function sanitizeCandidate(raw: PluginReleaseCandidate, indexerId: number): Rele
     ...optional('language', text(raw.language, MAX_PLUGIN_TEXT_LENGTH)),
     ...optional('author', text(raw.author, MAX_PLUGIN_TEXT_LENGTH)),
     ...optionalNames('narrators', raw.narrators),
+    ...editionFields(raw),
     ...optional('isbn', text(raw.isbn, MAX_PLUGIN_TEXT_LENGTH)),
     ...optional('publishedAt', text(raw.publishedAt, MAX_PLUGIN_TEXT_LENGTH)),
     freeleech: raw.freeleech === true,
@@ -408,6 +455,71 @@ function optionalNames<K extends string>(key: K, value: unknown): Record<K, stri
     if (names.length === MAX_PLUGIN_NARRATORS) break;
   }
   return names.length === 0 ? {} : ({ [key]: names } as Record<K, string[]>);
+}
+
+/**
+ * Typed as a partial release rather than spread one by one: TypeScript gives up on the union a
+ * dozen conditional spreads in one literal produces.
+ */
+function editionFields(raw: PluginReleaseCandidate): Partial<ReleaseCandidate> {
+  return {
+    ...optionalSeries(raw.series),
+    ...(typeof raw.abridged === 'boolean' ? { abridged: raw.abridged } : {}),
+    ...(raw.dramatized === true ? { dramatized: true } : {}),
+    ...optionalNumber('grabs', raw.grabs),
+    ...optional('coverUrl', httpUrl(raw.coverUrl)),
+    ...optional('coverLargeUrl', httpUrl(raw.coverLargeUrl)),
+  };
+}
+
+/** Each entry readable on its own, like the names: a series is kept once, at the first position stated. */
+function optionalSeries(value: unknown): { series: ReleaseSeriesEntry[] } | Record<string, never> {
+  if (!Array.isArray(value)) return {};
+  const seen = new Set<string>();
+  const series: ReleaseSeriesEntry[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rawName = (entry as { name?: unknown }).name;
+    const name = typeof rawName === 'string' ? text(rawName, MAX_PLUGIN_NAME_LENGTH) : null;
+    if (name === null) continue;
+    const position = text((entry as { position?: unknown }).position, MAX_SERIES_POSITION_LENGTH);
+    const key = `${name.toLocaleLowerCase()}|${position ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    series.push(position === null ? { name } : { name, position });
+    if (series.length === MAX_PLUGIN_SERIES) break;
+  }
+  return series.length === 0 ? {} : { series };
+}
+
+/** Only an absolute http(s) address: anything else is not something `fetchCover` could have meant. */
+function httpUrl(value: unknown): string | null {
+  const raw = text(value, MAX_PLUGIN_URL_LENGTH);
+  if (raw === null) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Every field nulled on its own, like the audio: an unreadable ratio loses the ratio, not the account. */
+function sanitizeAccount(raw: PluginAccountStatus | null | undefined): IndexerAccountStatus {
+  const status: PluginAccountStatus = raw && typeof raw === 'object' ? raw : {};
+  const unsatisfied = status.unsatisfied && typeof status.unsatisfied === 'object' ? status.unsatisfied : null;
+  const count = unsatisfied ? finite(unsatisfied.count) : null;
+  const limit = unsatisfied ? finite(unsatisfied.limit) : null;
+  const vipUntil = text(status.vipUntil, MAX_PLUGIN_TEXT_LENGTH);
+  return {
+    className: text(status.className, MAX_PLUGIN_NAME_LENGTH),
+    vipUntil: vipUntil !== null && !Number.isNaN(Date.parse(vipUntil)) ? new Date(vipUntil).toISOString() : null,
+    ratio: finite(status.ratio),
+    bonusPoints: finite(status.bonusPoints),
+    freeleechTokens: finite(status.freeleechTokens),
+    unsatisfied: count === null ? null : { count, limit: limit !== null && limit > 0 ? limit : null },
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 function optionalNumber<K extends string>(key: K, value: unknown): Record<K, number> | Record<string, never> {

@@ -16,6 +16,7 @@ import RequestSourceRow from './components/RequestSourceRow.vue'
 import PluginVersionBadge from './components/PluginVersionBadge.vue'
 import PluginUpdateControls from './components/PluginUpdateControls.vue'
 import RequestSourcesEmpty from './components/RequestSourcesEmpty.vue'
+import IndexerAccountSection from './components/IndexerAccountSection.vue'
 import IndexerManagersPanel from './IndexerManagersPanel.vue'
 import SettingsEditorSheet from './components/SettingsEditorSheet.vue'
 import SettingsField from './components/SettingsField.vue'
@@ -829,6 +830,13 @@ function handleTestCurrent() {
             </template>
           </SettingsField>
         </SettingsSection>
+
+        <!-- The stored session's account, so it waits for a saved credential rather than reading a draft. -->
+        <IndexerAccountSection
+          v-if="editingIndexer && editingIndexer.hasCredential && currentAdapter?.reportsAccount"
+          :key="editingIndexer.id"
+          :indexer-id="editingIndexer.id"
+        />
 
         <SettingsSection :title="t('settings.system.requests.sections.search')">
           <fieldset v-if="canScopeMediaKinds">

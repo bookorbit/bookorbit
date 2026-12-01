@@ -242,6 +242,85 @@ describe('PluginIndexerAdapter', () => {
       expect(long.narrators?.[0]).toHaveLength(200);
     });
 
+    it('keeps the series a plugin names with the position as written, once each', async () => {
+      const releases = await searched([
+        {
+          guid: 'g1',
+          title: 'Love at Stake',
+          series: [
+            { name: ' Love at Stake ', position: '1-16, 13.5' },
+            { name: 'love at stake', position: '1-16, 13.5' },
+            { name: 'Kerrelyn Sparks Universe' },
+            { name: '', position: '3' },
+            { name: 7, position: '3' },
+            'Love at Stake',
+            null,
+          ],
+        },
+        { guid: 'g2', title: 'Dune', series: 'Dune' },
+        { guid: 'g3', title: 'Dune', series: [{ name: '   ' }] },
+      ]);
+
+      expect(releases[0].series).toEqual([{ name: 'Love at Stake', position: '1-16, 13.5' }, { name: 'Kerrelyn Sparks Universe' }]);
+      expect(releases[1]).not.toHaveProperty('series');
+      expect(releases[2]).not.toHaveProperty('series');
+    });
+
+    it('bounds how many series a release can carry and how long a position can be', async () => {
+      const many = Array.from({ length: 30 }, (_, index) => ({ name: `Series ${index}`, position: '1' }));
+      const [release] = await searched([{ guid: 'g1', title: 'Pack', series: [...many] }]);
+      expect(release.series).toHaveLength(10);
+
+      const [long] = await searched([{ guid: 'g2', title: 'Pack', series: [{ name: 'S', position: '1, '.repeat(100) }] }]);
+      expect(long.series?.[0].position).toHaveLength(40);
+    });
+
+    it('reads edition markers only as the booleans and counts they are meant to be', async () => {
+      const releases = await searched([
+        { guid: 'g1', title: 'Dune', abridged: true, dramatized: true, grabs: 1240 },
+        { guid: 'g2', title: 'Dune', abridged: false, dramatized: false, grabs: '17' },
+        { guid: 'g3', title: 'Dune', abridged: 'yes', dramatized: 'yes', grabs: -1 },
+      ]);
+
+      expect(releases[0]).toMatchObject({ abridged: true, dramatized: true, grabs: 1240 });
+      expect(releases[1]).toMatchObject({ abridged: false, grabs: 17 });
+      expect(releases[1]).not.toHaveProperty('dramatized');
+      expect(releases[2]).not.toHaveProperty('abridged');
+      expect(releases[2]).not.toHaveProperty('dramatized');
+      expect(releases[2]).not.toHaveProperty('grabs');
+    });
+
+    it('carries a cover address only for a plugin that can fetch it, and only an http one', async () => {
+      const rows = [
+        { guid: 'g1', title: 'Dune', coverUrl: 'https://cdn.example.com/1.webp' },
+        { guid: 'g2', title: 'Dune', coverUrl: 'javascript:alert(1)' },
+        { guid: 'g3', title: 'Dune', coverUrl: '/relative.webp' },
+      ];
+      const { adapter } = makeAdapter({ search: () => Promise.resolve(rows as never), fetchCover: () => Promise.resolve(null) });
+      const withCovers = await adapter.search(query(), config(), AbortSignal.timeout(1000));
+
+      expect(withCovers[0].coverUrl).toBe('https://cdn.example.com/1.webp');
+      expect(withCovers[1]).not.toHaveProperty('coverUrl');
+      expect(withCovers[2]).not.toHaveProperty('coverUrl');
+      expect((await searched(rows))[0]).not.toHaveProperty('coverUrl');
+    });
+
+    it('carries a full-size cover only beside a thumbnail, and only an http one', async () => {
+      const rows = [
+        { guid: 'g1', title: 'Dune', coverUrl: 'https://cdn.example.com/1.webp', coverLargeUrl: 'https://cdn.example.com/large/1.jpeg' },
+        { guid: 'g2', title: 'Dune', coverLargeUrl: 'https://cdn.example.com/large/2.jpeg' },
+        { guid: 'g3', title: 'Dune', coverUrl: 'https://cdn.example.com/3.webp', coverLargeUrl: 'data:image/png;base64,AAAA' },
+      ];
+      const { adapter } = makeAdapter({ search: () => Promise.resolve(rows as never), fetchCover: () => Promise.resolve(null) });
+      const releases = await adapter.search(query(), config(), AbortSignal.timeout(1000));
+
+      expect(releases[0].coverLargeUrl).toBe('https://cdn.example.com/large/1.jpeg');
+      expect(releases[1]).not.toHaveProperty('coverLargeUrl');
+      expect(releases[2]).not.toHaveProperty('coverLargeUrl');
+      expect(releases[2].coverUrl).toBe('https://cdn.example.com/3.webp');
+      expect((await searched(rows))[0]).not.toHaveProperty('coverLargeUrl');
+    });
+
     it('caps how many releases one source can hand back', async () => {
       const releases = await searched(Array.from({ length: 500 }, (_, index) => ({ guid: `g${index}`, title: 'Dune' })));
 
@@ -250,6 +329,102 @@ describe('PluginIndexerAdapter', () => {
 
     it('reports something that is not a list as an indexer failure', async () => {
       await expect(searched({ releases: [] })).rejects.toBeInstanceOf(IndexerSearchException);
+    });
+  });
+
+  describe('covers', () => {
+    const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const release = {
+      indexerId: 4,
+      guid: 'g1',
+      title: 'Dune',
+      sizeBytes: null,
+      seeders: null,
+      leechers: null,
+      coverUrl: 'https://cdn.example.com/1',
+    };
+
+    it('is not offered by a plugin written before the hook', () => {
+      expect(makeAdapter().adapter.fetchCover).toBeUndefined();
+    });
+
+    it('hands the plugin the release without the indexer id, and types the image by its bytes', async () => {
+      const fetchCover = vi.fn().mockResolvedValue({ bytes: PNG, contentType: 'image/jpeg' });
+      const { adapter } = makeAdapter({ fetchCover });
+
+      const cover = await adapter.fetchCover!(release, config());
+
+      expect(fetchCover.mock.calls[0][0]).not.toHaveProperty('indexerId');
+      expect(fetchCover.mock.calls[0][0].coverUrl).toBe('https://cdn.example.com/1');
+      expect(cover?.contentType).toBe('image/png');
+      expect(Buffer.isBuffer(cover?.bytes)).toBe(true);
+    });
+
+    it.each([
+      ['an SVG', { bytes: new TextEncoder().encode('<svg onload="alert(1)"/>'), contentType: 'image/svg+xml' }],
+      ['HTML that says it is an image', { bytes: new TextEncoder().encode('<html></html>'), contentType: 'image/png' }],
+      ['an icon', { bytes: new Uint8Array([0, 0, 1, 0, 1, 2]), contentType: 'image/x-icon' }],
+      ['empty', { bytes: new Uint8Array(), contentType: 'image/png' }],
+      ['too large', { bytes: new Uint8Array(3 * 1024 * 1024).fill(0x89), contentType: 'image/png' }],
+      ['not bytes', { bytes: 'abc', contentType: 'image/png' }],
+      ['nothing', null],
+    ])('serves no cover when the plugin returns %s', async (_name, returned) => {
+      const { adapter } = makeAdapter({ fetchCover: () => Promise.resolve(returned as never) });
+
+      await expect(adapter.fetchCover!(release, config())).resolves.toBeNull();
+    });
+  });
+
+  describe('account', () => {
+    it('is not offered by a plugin written before the hook', () => {
+      expect(makeAdapter().adapter.account).toBeUndefined();
+    });
+
+    it('nulls each field it cannot read without losing the rest', async () => {
+      const { adapter } = makeAdapter({
+        account: () =>
+          Promise.resolve({
+            className: ' VIP ',
+            vipUntil: '2099-01-02T03:04:05Z',
+            ratio: 'lots' as never,
+            bonusPoints: 1234,
+            freeleechTokens: -2,
+            unsatisfied: { count: 12, limit: 0 },
+          }),
+      });
+
+      const status = await adapter.account!(config());
+
+      expect(status).toMatchObject({
+        className: 'VIP',
+        vipUntil: '2099-01-02T03:04:05.000Z',
+        ratio: null,
+        bonusPoints: 1234,
+        freeleechTokens: null,
+        unsatisfied: { count: 12, limit: null },
+      });
+      expect(Number.isNaN(Date.parse(status.checkedAt))).toBe(false);
+    });
+
+    it('reports an account it says nothing about as all unstated', async () => {
+      const { adapter } = makeAdapter({ account: () => Promise.resolve(null as never) });
+
+      expect(await adapter.account!(config())).toMatchObject({
+        className: null,
+        vipUntil: null,
+        ratio: null,
+        bonusPoints: null,
+        freeleechTokens: null,
+        unsatisfied: null,
+      });
+    });
+
+    it('keeps the failure code the plugin chose', async () => {
+      const { adapter } = makeAdapter({
+        account: (_config: unknown, host: PluginHost) => Promise.reject(host.fail('unauthorized', 'the session expired')),
+      });
+
+      await expect(adapter.account!(config())).rejects.toMatchObject({ failure: 'unauthorized' });
     });
   });
 

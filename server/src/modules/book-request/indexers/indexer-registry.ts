@@ -169,6 +169,7 @@ function describePlugin(adapter: PluginIndexerAdapter): IndexerAdapterDescriptor
     builtIn: false,
     ...(plugin.version ? { version: plugin.version } : {}),
     ...(plugin.update ? { updateable: true } : {}),
+    ...(typeof plugin.account === 'function' ? { reportsAccount: true } : {}),
     requiresCredential: plugin.requiresCredential,
     credentialKind: plugin.credentialKind,
     mediaKinds: plugin.mediaKinds.filter(isBookRequestMediaKind),

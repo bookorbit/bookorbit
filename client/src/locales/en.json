@@ -4681,6 +4681,23 @@
           "test": "Test connection",
           "testSaveFirst": "Save your changes before testing",
           "testOk": "Connected to {name}",
+          "account": {
+            "hint": "As the source describes this account. Read when this page opens.",
+            "refresh": "Read the account again",
+            "loading": "Reading the account...",
+            "failed": "The source did not describe the account: {error}",
+            "failedNoReason": "The source did not describe the account.",
+            "className": "Class",
+            "vipUntil": "VIP until {date}",
+            "unsatisfied": "Unsatisfied torrents",
+            "unsatisfiedOf": "{count} of {limit}",
+            "atLimit": "At the limit. The source refuses new downloads until some of these finish seeding.",
+            "nearLimit": "Close to the limit. The source refuses new downloads once it is reached.",
+            "freeleechTokens": "Freeleech wedges",
+            "bonusPoints": "Bonus points",
+            "ratio": "Ratio",
+            "checkedAt": "Read {time}"
+          },
           "toggleAria": "Search with {name}",
           "enabledNotice": "{name} will be searched",
           "disabledNotice": "{name} will not be searched",
@@ -5061,6 +5078,7 @@
         "editClientName": "Edit {name}",
         "sections": {
           "connection": "Connection",
+          "account": "Account",
           "search": "What to search",
           "access": "Access",
           "seeding": "Seeding",
@@ -11507,6 +11525,8 @@
       "allFreeleech": "all freeleech",
       "allLanguage": "all {language}",
       "allNarrator": "all narrated by {name}",
+      "allSeries": "all {series}",
+      "allDramatized": "all dramatized",
       "allFormat": "all {format}",
       "allIndexer": "all from {name}",
       "allProtocol": {
@@ -11596,6 +11616,7 @@
       "sort": {
         "score": "Best match",
         "seeders": "Seeders",
+        "grabs": "Downloads",
         "size": "Size",
         "bitrate": "Bitrate",
         "added": "Date added"
@@ -11666,6 +11687,11 @@
       "freeleech": "Freeleech",
       "vipOnly": "VIP only",
       "hideVipOnly": "Hide VIP only",
+      "abridged": "Abridged",
+      "dramatized": "Dramatized",
+      "hideAbridged": "Hide abridged",
+      "hideDramatized": "Hide dramatized",
+      "grabCount": "{count, plural, one {# download} other {# downloads}}",
       "noneMatchedProfile": "No release here matches your profile for this medium, so none of them will be downloaded automatically. You can still send one by hand. To widen it, add a tier with fewer conditions below the ones you have.",
       "profileMismatch": {
         "summary": "{count, plural, one {# release was found, but automatic download will skip it because it does not match any {medium} profile tier.} other {# releases were found, but automatic download will skip them because none matches a {medium} profile tier.}} Match score and profile rules are separate checks. You can still click Send.",
@@ -11713,6 +11739,20 @@
       "narrator": "Narrator",
       "narratedBy": "Narrated by {names}",
       "moreNarrators": "+{count}",
+      "series": "Series",
+      "seriesBook": "Book {position} of {name}",
+      "seriesBooks": "Books {position} of {name}",
+      "seriesPart": "Part of {name}",
+      "moreSeries": "+{count}",
+      "coverLightbox": {
+        "title": "Release cover",
+        "description": "The cover the source shows for this release.",
+        "open": "Show the cover of {title} larger",
+        "previous": "Previous cover",
+        "next": "Next cover",
+        "position": "{current} of {total}",
+        "peekHint": "Click for full size"
+      },
       "freeleechLabel": "Freeleech",
       "published": "Published",
       "scoreLabel": "Match score {score} out of 100",
@@ -11738,7 +11778,8 @@
         "suspiciousSize": "Unlikely size {detail}",
         "seeders": "{detail} seeders",
         "freeleech": "Freeleech",
-        "likelySeveralBooks": "{detail} files, may be several books"
+        "likelySeveralBooks": "{detail} files, may be several books",
+        "abridged": "Abridged"
       },
       "errors": {
         "loadFailed": "Could not search for releases"

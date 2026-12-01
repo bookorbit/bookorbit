@@ -90,6 +90,20 @@ export function useReleaseFacetGroups(filters: ReleaseFilters, colorByIndexer: R
       })
     }
 
+    if (filters.seriesFacets.value.length > 1) {
+      groups.push({
+        key: 'series',
+        label: t('bookRequests.releases.series'),
+        options: filters.seriesFacets.value.map((facet) => ({
+          id: `series-${facet.value}`,
+          label: facet.value,
+          count: facet.count,
+          active: filters.series.value === facet.value,
+          select: () => filters.selectSeries(facet.value),
+        })),
+      })
+    }
+
     if (filters.fileFacets.value.length > 1) {
       groups.push({
         key: 'files',
@@ -147,6 +161,26 @@ export function useReleaseFacetGroups(filters: ReleaseFilters, colorByIndexer: R
         count: filters.vipOnlyCount.value,
         active: filters.hideVipOnly.value,
         select: filters.toggleHideVipOnly,
+      })
+    }
+    // Offered only where hiding them would leave something: a list that is all dramatizations is
+    // what the approver is choosing between, not something to filter away.
+    if (filters.abridgedCount.value > 0 && !filters.allAbridged.value) {
+      flagOptions.push({
+        id: 'flag-abridged',
+        label: t('bookRequests.releases.hideAbridged'),
+        count: filters.abridgedCount.value,
+        active: filters.hideAbridged.value,
+        select: filters.toggleHideAbridged,
+      })
+    }
+    if (filters.dramatizedCount.value > 0 && !filters.allDramatized.value) {
+      flagOptions.push({
+        id: 'flag-dramatized',
+        label: t('bookRequests.releases.hideDramatized'),
+        count: filters.dramatizedCount.value,
+        active: filters.hideDramatized.value,
+        select: filters.toggleHideDramatized,
       })
     }
     if (flagOptions.length > 0) {

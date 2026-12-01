@@ -14,6 +14,8 @@ import {
   Eye,
   EyeOff,
   Globe,
+  ImageOff,
+  Library,
   Loader2,
   Magnet,
   Mic,
@@ -46,15 +48,20 @@ import { formatChipStyle } from '@/features/book/lib/format-colors'
 import { formatConjunctionList, formatDate, formatLanguageName, formatList, formatNumber } from '@/i18n/formatters'
 import { formatBytes } from '@/lib/formatting'
 import GrabReleaseDialog from './GrabReleaseDialog.vue'
+import ReleaseCoverLightbox from './ReleaseCoverLightbox.vue'
+import ReleaseCoverThumb from './ReleaseCoverThumb.vue'
+import type { ReleaseCoverItem } from './ReleaseCoverLightbox.vue'
 import ReleaseFileInspectionPanel from './ReleaseFileInspectionPanel.vue'
 import ReleasePairTabs from './ReleasePairTabs.vue'
 import type { ReleasePairTab } from './ReleasePairTabs.vue'
 import RequestDrawerToolbar from './RequestDrawerToolbar.vue'
 import RequestEmptyState from './RequestEmptyState.vue'
 import EntityNotFound from '@/components/EntityNotFound.vue'
-import { formatKey, formatKeys, languageKey } from '../releaseFacets'
+import { fulfilmentBase } from '../fulfilmentBase'
+import { formatKey, formatKeys, isSingleSeriesPosition, languageKey, seriesLabel } from '../releaseFacets'
 import { REQUEST_DRAWER } from '../requestDrawerContext'
 import { requestFailureText } from '../requestOutcome'
+import { scoreStyle } from '../releaseScoreColor'
 import { protocolChipClass, sourceChipClass, sourceDotClass } from '../sourceColors'
 import type { FacetGroup } from '../composables/useReleaseFacetGroups'
 import { useBookRequestActions } from '../composables/useBookRequests'
@@ -165,7 +172,7 @@ const pairTabs = computed<ReleasePairTab[] | null>(() => {
 })
 
 const filters = useReleaseFilters(releases)
-const { visibleReleases, hasFilter, showFacets, marksBest, tiedWithBest, clearFilters, resetFilters } = filters
+const { visibleReleases, hasFilter, showFacets, marksBest, tiedWithBest, allDramatized, clearFilters, resetFilters } = filters
 
 const expandedFiles = ref(new Set<string>())
 /**
@@ -408,6 +415,7 @@ const sharedFormat = computed(() => sharedValue((release) => (release.formats.le
  * is a different recording, and a release naming nobody might be one too.
  */
 const sharedNarrator = computed(() => sharedValue((release) => (release.narrators.length === 1 ? release.narrators[0] : null)))
+const sharedSeries = computed(() => sharedValue((release) => (release.series.length === 1 ? firstSeriesLabel(release) : null)))
 const sharedIndexerId = computed(() => sharedValue((release) => release.indexerId))
 const sharedIndexer = computed(() => sharedValue((release) => release.indexerName))
 const sharedIndexerDot = computed(() => (sharedIndexerId.value === null ? '' : sourceDotClass(colorByIndexer.value.get(sharedIndexerId.value))))
@@ -418,6 +426,8 @@ const summaryFacts = computed(() => {
   if (allFreeleech.value) facts.push(t('bookRequests.releases.allFreeleech'))
   if (sharedLanguage.value) facts.push(t('bookRequests.releases.allLanguage', { language: sharedLanguage.value }))
   if (sharedNarrator.value) facts.push(t('bookRequests.releases.allNarrator', { name: sharedNarrator.value }))
+  if (sharedSeries.value) facts.push(t('bookRequests.releases.allSeries', { series: sharedSeries.value }))
+  if (allDramatized.value) facts.push(t('bookRequests.releases.allDramatized'))
   if (sharedFormat.value) facts.push(t('bookRequests.releases.allFormat', { format: sharedFormat.value }))
   // A single source already implies its protocol; several that share one would otherwise never say it.
   if (sharedDelivery.value && !sharedIndexer.value) facts.push(t(`bookRequests.releases.allProtocol.${sharedDelivery.value}`))
@@ -438,7 +448,7 @@ const { facetGroups } = useReleaseFacetGroups(filters, colorByIndexer, allFreele
 
 /** Sort leads the bar; the facets that narrow the list sit behind it, the two toggles last. */
 const sortGroup = computed(() => facetGroups.value.find((group) => group.key === 'sort') ?? null)
-const FACET_ORDER = ['format', 'narrator', 'language', 'files', 'audio', 'source'] as const
+const FACET_ORDER = ['format', 'narrator', 'series', 'language', 'files', 'audio', 'source'] as const
 const facetMenus = computed(() => FACET_ORDER.flatMap((key) => facetGroups.value.filter((group) => group.key === key)))
 const flagToggles = computed(() => facetGroups.value.find((group) => group.key === 'flags')?.options ?? [])
 /** Which filter's menu is open, so choosing an option can close it. */
@@ -592,18 +602,6 @@ function skipInRun(): void {
 
 function releaseKey(release: ReleaseCandidateItem): string {
   return `${release.indexerId}:${release.guid}`
-}
-
-/** The band has to read before the number does, so the score square is tinted in it. */
-function scoreClass(score: number): string {
-  if (score >= 70) {
-    return 'border-[color-mix(in_oklab,var(--success)_45%,transparent)] bg-[color-mix(in_oklab,var(--success)_10%,transparent)] text-success'
-  }
-  if (score >= 55) return 'border-[color-mix(in_oklab,var(--info)_45%,transparent)] bg-[color-mix(in_oklab,var(--info)_10%,transparent)] text-info'
-  if (score >= 40) {
-    return 'border-[color-mix(in_oklab,var(--warning)_45%,transparent)] bg-[color-mix(in_oklab,var(--warning)_10%,transparent)] text-warning'
-  }
-  return 'border-[color-mix(in_oklab,var(--muted-foreground)_45%,transparent)] bg-[color-mix(in_oklab,var(--muted-foreground)_10%,transparent)] text-muted-foreground'
 }
 
 function isBest(index: number): boolean {
@@ -760,7 +758,73 @@ function hasBreakdown(release: ReleaseCandidateItem): boolean {
 
 /** Whether the score square has anything to open: how it scored, when it was added, its ties. */
 function hasDetails(release: ReleaseCandidateItem, index: number): boolean {
-  return hasBreakdown(release) || release.publishedAt !== null || release.narrators.length > 1 || (isBest(index) && tiedWithBest.value > 0)
+  return (
+    hasBreakdown(release) ||
+    release.publishedAt !== null ||
+    release.grabs !== null ||
+    release.narrators.length > 1 ||
+    release.series.length > 1 ||
+    (isBest(index) && tiedWithBest.value > 0)
+  )
+}
+
+/** "Book 3 of The Expanse", "Books 1-16, 13.5 of Love at Stake": the sentence behind a series chip. */
+function seriesTitle(entry: ReleaseCandidateItem['series'][number]): string {
+  if (entry.position === null) return t('bookRequests.releases.seriesPart', { name: entry.name })
+  const key = isSingleSeriesPosition(entry.position) ? 'seriesBook' : 'seriesBooks'
+  return t(`bookRequests.releases.${key}`, { position: entry.position, name: entry.name })
+}
+
+function firstSeriesLabel(release: ReleaseCandidateItem): string | null {
+  const [first] = release.series
+  return first ? seriesLabel(first) : null
+}
+
+function seriesTitles(release: ReleaseCandidateItem): string {
+  return release.series.map(seriesTitle).join('; ')
+}
+
+/**
+ * A cover column only when some release has one, so a list from sources without covers keeps its
+ * width. A cover that fails to load leaves its placeholder rather than a broken image.
+ */
+const showCovers = computed(() => releases.value.some((release) => release.hasCover))
+/**
+ * An audiobook's cover is square and a book's is about 2:3, so the slot takes the medium's shape.
+ * The two hold about the same area, and the square matches the score beside it.
+ */
+const squareCovers = computed(() => criteria.value?.mediaKind === 'audiobook')
+const failedCovers = ref(new Set<string>())
+
+function coverSrc(release: ReleaseCandidateItem): string | null {
+  if (!release.hasCover || failedCovers.value.has(releaseKey(release))) return null
+  const query = new URLSearchParams({ indexerId: String(release.indexerId), releaseGuid: release.guid })
+  return `${fulfilmentBase(canManage())}/${requestId.value}/releases/cover?${query.toString()}`
+}
+
+function markCoverFailed(release: ReleaseCandidateItem): void {
+  failedCovers.value = new Set(failedCovers.value).add(releaseKey(release))
+}
+
+/** Every cover on show, in the order the list shows them, so the arrows step down the list. */
+const coverItems = computed<ReleaseCoverItem[]>(() =>
+  visibleReleases.value.flatMap((release) => {
+    const smallSrc = coverSrc(release)
+    if (!smallSrc) return []
+    const caption = [release.indexerName, release.narrators.length ? narratedBy(release) : null, firstSeriesLabel(release)]
+      .filter(Boolean)
+      .join(' · ')
+    return [{ key: releaseKey(release), title: release.title, caption, smallSrc, largeSrc: `${smallSrc}&size=large` }]
+  }),
+)
+const coverLightboxOpen = ref(false)
+const coverLightboxIndex = ref(0)
+
+function openCover(release: ReleaseCandidateItem): void {
+  const index = coverItems.value.findIndex((item) => item.key === releaseKey(release))
+  if (index < 0) return
+  coverLightboxIndex.value = index
+  coverLightboxOpen.value = true
 }
 
 function narratedBy(release: ReleaseCandidateItem): string {
@@ -770,6 +834,16 @@ function narratedBy(release: ReleaseCandidateItem): string {
 /** The first `shown` readers; the chip counts the rest, and the opened score lists them all. */
 function narratorNames(release: ReleaseCandidateItem, shown: number): string {
   return formatList(release.narrators.slice(0, shown))
+}
+
+/** When it was added, how many finished downloading it, and whether the best match was a tie. */
+function detailFacts(release: ReleaseCandidateItem, index: number): string[] {
+  const facts: string[] = []
+  const added = addedDate(release)
+  if (added) facts.push(t('bookRequests.releases.addedOn', { date: added }))
+  if (release.grabs !== null) facts.push(t('bookRequests.releases.grabCount', { count: release.grabs }))
+  if (isBest(index) && tiedWithBest.value > 0) facts.push(t('bookRequests.releases.tiedWithBest', { count: tiedWithBest.value }))
+  return facts
 }
 
 function addedDate(release: ReleaseCandidateItem): string | null {
@@ -887,6 +961,8 @@ function rowFacts(release: ReleaseCandidateItem): RowFact[] {
   }
   if (release.sizeBytes) facts.push({ key: 'size', numeric: true, text: formatBytes(release.sizeBytes), tone: 'text-foreground' })
   if (showsSeeders(release)) facts.push({ key: 'seeders', numeric: true, text: seederText(release), tone: seederTone(release) })
+  if (release.grabs !== null)
+    facts.push({ key: 'grabs', numeric: true, wideOnly: true, text: t('bookRequests.releases.grabCount', { count: release.grabs }) })
   const audio = audioParts(release)
   if (audio.length) facts.push({ key: 'audio', numeric: true, text: audio.join(' · ') })
   const added = addedDate(release)
@@ -908,6 +984,7 @@ function goBack() {
 /** What a new list invalidates: the rows opened against the old one, and what it was refused. */
 function startFreshSearch(): void {
   expandedFiles.value = new Set()
+  failedCovers.value = new Set()
   forgetRefusals()
 }
 
@@ -1613,14 +1690,39 @@ function showEverySource(): void {
                     :key="releaseKey(release)"
                     data-release
                     class="grid grid-cols-[44px_minmax(0,1fr)_auto] content-center items-center gap-x-3 gap-y-1.5 rounded-lg border border-border bg-card px-3 @min-[35rem]:gap-x-3.5 @min-[35rem]:px-3.5"
-                    :class="isExpanded(release) || filesAreExpanded(release) ? 'py-3' : 'h-[122px] @min-[35rem]:h-[92px]'"
+                    :class="[
+                      isExpanded(release) || filesAreExpanded(release) ? 'py-3' : 'h-[122px] @min-[35rem]:h-[92px]',
+                      showCovers &&
+                        (squareCovers ? '@min-[35rem]:grid-cols-[94px_minmax(0,1fr)_auto]' : '@min-[35rem]:grid-cols-[86px_minmax(0,1fr)_auto]'),
+                    ]"
                   >
-                    <div class="row-[1/span_4] self-center @min-[35rem]:row-[1/span_3]">
+                    <!--
+                      The cover stacks above the score on a phone, where the row is tall and narrow,
+                      and sits beside it on a wide box, where the row is short; neither costs the
+                      title any width it had on a phone.
+                    -->
+                    <div class="row-[1/span_4] flex flex-col items-center gap-1.5 self-center @min-[35rem]:row-[1/span_3] @min-[35rem]:flex-row">
+                      <span
+                        v-if="showCovers"
+                        data-cover
+                        class="grid flex-none place-items-center overflow-hidden rounded-[4px] border border-border bg-muted"
+                        :class="squareCovers ? 'size-11' : 'h-[54px] w-9'"
+                        :aria-hidden="coverSrc(release) ? undefined : 'true'"
+                      >
+                        <ReleaseCoverThumb
+                          v-if="coverSrc(release)"
+                          :src="coverSrc(release) ?? ''"
+                          :title="release.title"
+                          @open="openCover(release)"
+                          @error="markCoverFailed(release)"
+                        />
+                        <ImageOff v-else :size="14" class="text-muted-foreground" />
+                      </span>
                       <button
                         v-if="hasDetails(release, index)"
                         type="button"
                         class="grid size-11 place-items-center rounded-[calc(var(--radius)+2px)] border text-[15px] font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-expanded:shadow-[0_0_0_2px_var(--background),0_0_0_3px_currentColor]"
-                        :class="scoreClass(release.score)"
+                        :style="scoreStyle(release.score)"
                         :aria-expanded="isExpanded(release)"
                         :aria-label="`${t('bookRequests.releases.scoreLabel', { score: release.score })}. ${t('bookRequests.releases.whyThisScore')}`"
                         @click="toggleWhy(release)"
@@ -1630,7 +1732,7 @@ function showEverySource(): void {
                       <span
                         v-else
                         class="grid size-11 place-items-center rounded-[calc(var(--radius)+2px)] border text-[15px] font-semibold tabular-nums"
-                        :class="scoreClass(release.score)"
+                        :style="scoreStyle(release.score)"
                       >
                         <span aria-hidden="true">{{ release.score }}</span>
                         <span class="sr-only">{{ t('bookRequests.releases.scoreLabel', { score: release.score }) }}</span>
@@ -1724,6 +1826,22 @@ function showEverySource(): void {
                             }}</span>
                           </span>
                         </span>
+                        <!-- Which book of the series, or which run of it a pack holds. -->
+                        <span
+                          v-if="release.series.length && !sharedSeries"
+                          data-series
+                          :class="[CHIP, 'min-w-0 border-border text-foreground']"
+                          :title="seriesTitles(release)"
+                        >
+                          <Library :size="12" class="flex-none text-muted-foreground" aria-hidden="true" />
+                          <span class="sr-only">{{ seriesTitles(release) }}</span>
+                          <span aria-hidden="true" class="truncate">
+                            {{ firstSeriesLabel(release) }}
+                            <span v-if="release.series.length > 1" class="text-muted-foreground">{{
+                              t('bookRequests.releases.moreSeries', { count: release.series.length - 1 })
+                            }}</span>
+                          </span>
+                        </span>
                       </div>
                       <div class="col-[2/-1] row-start-4 flex h-5 min-w-0 items-center gap-1.5 overflow-hidden @min-[35rem]:contents">
                         <span v-if="isBest(index)" :class="[CHIP, TONE_CHIPS.primary, '@min-[35rem]:order-first']">
@@ -1732,6 +1850,12 @@ function showEverySource(): void {
                         </span>
                         <span v-if="release.alreadyGrabbed" :class="[CHIP, TONE_CHIPS.info]">{{ t('bookRequests.releases.alreadyGrabbed') }}</span>
                         <span v-if="release.vipOnly" :class="[CHIP, TONE_CHIPS.warning]">{{ t('bookRequests.releases.vipOnly') }}</span>
+                        <span v-if="release.abridged === true" data-abridged :class="[CHIP, TONE_CHIPS.warning]">{{
+                          t('bookRequests.releases.abridged')
+                        }}</span>
+                        <span v-if="release.dramatized && !allDramatized" data-dramatized :class="[CHIP, TONE_CHIPS.info]">{{
+                          t('bookRequests.releases.dramatized')
+                        }}</span>
                         <span v-if="release.freeleech && !allFreeleech" :class="[CHIP, TONE_CHIPS.success]">{{
                           t('bookRequests.releases.freeleech')
                         }}</span>
@@ -1775,6 +1899,10 @@ function showEverySource(): void {
                           <Mic :size="14" class="me-1.5 inline-block align-[-2px] text-muted-foreground" aria-hidden="true" />
                           {{ narratedBy(release) }}
                         </p>
+                        <p v-if="release.series.length > 1" class="max-w-[70ch] text-[13px] text-foreground">
+                          <Library :size="14" class="me-1.5 inline-block align-[-2px] text-muted-foreground" aria-hidden="true" />
+                          {{ seriesTitles(release) }}
+                        </p>
                         <template v-if="release.reasons.length">
                           <p class="text-[13px] font-medium text-foreground">{{ t('bookRequests.releases.scoreBreakdown') }}</p>
                           <ul class="flex flex-wrap gap-1.5" :aria-label="t('bookRequests.releases.scoreBreakdown')">
@@ -1796,10 +1924,11 @@ function showEverySource(): void {
                             </li>
                           </ul>
                         </template>
-                        <p v-if="addedDate(release) || (isBest(index) && tiedWithBest > 0)" class="flex flex-wrap gap-x-1.5">
-                          <span v-if="addedDate(release)">{{ t('bookRequests.releases.addedOn', { date: addedDate(release) }) }}</span>
-                          <span v-if="addedDate(release) && isBest(index) && tiedWithBest > 0" aria-hidden="true">·</span>
-                          <span v-if="isBest(index) && tiedWithBest > 0">{{ t('bookRequests.releases.tiedWithBest', { count: tiedWithBest }) }}</span>
+                        <p v-if="detailFacts(release, index).length" class="flex flex-wrap gap-x-1.5">
+                          <template v-for="(fact, factIndex) in detailFacts(release, index)" :key="fact">
+                            <span v-if="factIndex > 0" aria-hidden="true">·</span>
+                            <span>{{ fact }}</span>
+                          </template>
                         </p>
                       </div>
                       <ReleaseFileInspectionPanel
@@ -1826,6 +1955,7 @@ function showEverySource(): void {
           @close="closeManual"
           @grab="handleManualGrab"
         />
+        <ReleaseCoverLightbox v-model:open="coverLightboxOpen" v-model:index="coverLightboxIndex" :items="coverItems" />
       </template>
     </div>
 

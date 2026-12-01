@@ -756,6 +756,55 @@ describe('RequestIndexersPanel', () => {
     })
   })
 
+  describe('the account behind a source', () => {
+    const REPORTING = descriptor({ ...PLUGIN, reportsAccount: true })
+    const TRACKER = indexer({ id: 9, adapterType: 'demo-tracker', name: 'A tracker' })
+
+    async function openWithAccount(options: { adapters: IndexerAdapterDescriptor[]; indexers: IndexerItem[] }) {
+      const wrapper = await mountPanel(options)
+      const base = apiMock.getMockImplementation()!
+      apiMock.mockImplementation((url: string, init?: RequestInit) =>
+        url.endsWith('/account')
+          ? Promise.resolve(
+              response({
+                className: 'Power User',
+                vipUntil: null,
+                ratio: 2,
+                bonusPoints: 10,
+                freeleechTokens: 1,
+                unsatisfied: { count: 3, limit: 50 },
+                checkedAt: '2026-08-19T00:00:00.000Z',
+              }),
+            )
+          : base(url, init),
+      )
+      await clickInPanel(wrapper, 'Edit A tracker')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('reads the account when the editor opens a source whose plugin reports one', async () => {
+      await openWithAccount({ adapters: [descriptor(), REPORTING], indexers: [TRACKER] })
+
+      expect(apiMock).toHaveBeenCalledWith(`${PATH}/9/account`)
+      expect(sheet().querySelector('[data-indexer-account]')?.textContent).toContain('Power User')
+    })
+
+    it('asks nothing of a plugin that does not report an account', async () => {
+      await openWithAccount({ adapters: [descriptor(), PLUGIN], indexers: [TRACKER] })
+
+      expect(apiMock).not.toHaveBeenCalledWith(`${PATH}/9/account`)
+      expect(sheet().querySelector('[data-indexer-account]')).toBeNull()
+    })
+
+    /** Without a credential there is no account to read, and the source would only say so. */
+    it('asks nothing of a source with no credential saved', async () => {
+      await openWithAccount({ adapters: [descriptor(), REPORTING], indexers: [{ ...TRACKER, hasCredential: false }] })
+
+      expect(apiMock).not.toHaveBeenCalledWith(`${PATH}/9/account`)
+    })
+  })
+
   /**
    * A fresh install. Two empty groups are two headings with nothing to head, and the page they made
    * said "no plugin installed" and "no indexer yet" without ever saying what that costs.
