@@ -347,14 +347,14 @@ describe('BookCoverCard - present state', () => {
     expect(routerPushMock).not.toHaveBeenCalledWith({ name: 'book-detail', params: { bookId: 2 } })
   })
 
-  it('labels and describes the quick-view and start-reading actions', () => {
+  it('labels the quick-view and start-reading actions without tooltips', () => {
     const wrapper = mountCard(presentBook)
 
     expect(wrapper.get('button[aria-label="Quick View"]')).toBeTruthy()
     expect(wrapper.get('[data-testid="grid-card-primary-action"]').attributes('aria-label')).toBe('Start reading')
-    expect(wrapper.findAll('[data-testid="tooltip-content"]').map((content) => content.text())).toEqual(
-      expect.arrayContaining(['Quick View', 'Start reading']),
-    )
+    const tooltips = wrapper.findAll('[data-testid="tooltip-content"]').map((content) => content.text())
+    expect(tooltips).not.toContain('Quick View')
+    expect(tooltips).not.toContain('Start reading')
   })
 
   it('uses a continue-reading label when the book has progress', () => {
@@ -580,12 +580,11 @@ describe('BookCoverCard — series position overlay', () => {
     expect(wrapper.text()).toContain('#3')
   })
 
-  it('marks the series badge as a card click blocker and disables hit-testing on hover', () => {
+  it('leaves the pointer to the cover on the series badge', () => {
     cardOverlays.value = ['series-position']
     const wrapper = mountCard(bookWithSeries)
-    const badge = wrapper.find('[data-card-click-blocker]')
-    expect(badge.exists()).toBe(true)
-    expect(badge.classes()).toContain('group-hover:pointer-events-none')
+    const badge = wrapper.get('[data-testid="card-series-position"]')
+    expect(badge.classes()).not.toContain('pointer-events-auto')
   })
 
   it('does not render the badge when series-position is not in overlays', () => {
@@ -612,20 +611,11 @@ describe('BookCoverCard — series position overlay', () => {
     expect(wrapper.text()).toContain('#1.5')
   })
 
-  it('tooltip content shows series name combined with number', () => {
+  it('shows the number without a tooltip naming the series', () => {
     cardOverlays.value = ['series-position']
     const wrapper = mountCard(bookWithSeries)
-    const tooltip = wrapper.find('[data-testid="tooltip-content"]')
-    expect(tooltip.exists()).toBe(true)
-    expect(tooltip.text()).toContain('The Expanse #3')
-  })
-
-  it('tooltip shows only number when seriesName is null', () => {
-    cardOverlays.value = ['series-position']
-    const wrapper = mountCard({ ...presentBook, seriesIndex: '5', seriesName: null })
-    const tooltip = wrapper.find('[data-testid="tooltip-content"]')
-    expect(tooltip.exists()).toBe(true)
-    expect(tooltip.text()).toBe('#5')
+    expect(wrapper.get('[data-testid="card-series-position"]').text()).toBe('#3')
+    expect(wrapper.text()).not.toContain('The Expanse #3')
   })
 
   it('lock and series badges coexist in the top-right container', () => {

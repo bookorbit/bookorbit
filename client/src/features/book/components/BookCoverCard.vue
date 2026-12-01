@@ -55,7 +55,6 @@ import { useLibraryPermissions } from '@/features/library/composables/useLibrary
 import { useDisplaySettings, type GridCardLabelField } from '@/composables/useDisplaySettings'
 import { COVER_ASPECT_RATIO_KEY, DEFAULT_COVER_ASPECT_RATIO, coverAspectRatioValue, fittedCoverFrameStyle } from '../lib/cover-aspect-ratio'
 import { useBookDownload } from '@/features/book/composables/useBookDownload'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
@@ -190,11 +189,6 @@ const editionCount = computed(() => cardEditionCount(props.book))
 const menuLabel = computed(() => t('book.card.moreActions', { title: props.book.title?.trim() || t('book.untitled') }))
 const showEditionsPill = computed(() => editionCount.value > 0 && !props.selectionMode && !isMissing.value)
 
-const seriesPositionTooltip = computed(() => {
-  const label = seriesPositionLabel.value
-  return props.book.seriesName ? `${props.book.seriesName} ${label}` : label
-})
-
 const ratingColor = computed(() => {
   const r = Math.round(props.book.rating ?? 0)
   if (r <= 1) return '#dc2626'
@@ -211,7 +205,10 @@ const coverHovered = ref(false)
 const coverFocused = ref(false)
 const isMissing = computed(() => props.book.status === 'missing')
 const showMobileOverlay = ref(false)
-const showHoverBlur = computed(() => !props.selectionMode && (coverHovered.value || coverFocused.value || showMobileOverlay.value))
+/** An open dock menu blocks the pointer from the page, so without this the card would lose its hover and slide the menu with it. */
+const dockMenuOpen = ref(false)
+const revealPinned = computed(() => showMobileOverlay.value || dockMenuOpen.value)
+const showHoverBlur = computed(() => !props.selectionMode && (coverHovered.value || coverFocused.value || revealPinned.value))
 const root = ref<HTMLElement | null>(null)
 const coverSlotRatio = computed(() => coverAspectRatioValue(String(effectiveCoverAspectRatio.value)))
 const coverOverlayFrameStyle = computed(() => {
@@ -333,8 +330,8 @@ function handleCoverPointerLeave() {
   coverHovered.value = false
 }
 
-function handleCoverFocusIn() {
-  coverFocused.value = true
+function handleCoverFocusIn(event: FocusEvent) {
+  coverFocused.value = event.target instanceof HTMLElement && event.target.matches(':focus-visible')
 }
 
 function handleCoverFocusOut(event: FocusEvent) {
@@ -354,7 +351,7 @@ const {
 /** A click on the card opens the book's details; reading has its own button in the hover dock. */
 function handleCardClick(event: MouseEvent) {
   const target = event.target
-  if (target instanceof Element && target.closest('button, [data-card-click-blocker]')) return
+  if (target instanceof Element && target.closest('button')) return
   if (props.selectionMode) {
     emit('select', event)
     return
@@ -370,7 +367,7 @@ function handleCardClick(event: MouseEvent) {
 
 function handleCardAuxClick(event: MouseEvent) {
   const target = event.target
-  if (target instanceof Element && target.closest('button, [data-card-click-blocker]')) return
+  if (target instanceof Element && target.closest('button')) return
   if (props.selectionMode) return
   openInNewTabIfRequested(event, detailsLocation.value)
 }
@@ -409,22 +406,41 @@ function openAuthorBrowse() {
 const showHoverTitle = computed(
   () => (cardInfoMode.value === 'hover-overlay' || !props.showLabel) && (coverLoaded.value || !props.book.hasCover || coverFailed.value),
 )
-/** The hover panel restates what the badges say, so every badge gives way to it. */
-const restFadeClass = computed(() => (showMobileOverlay.value ? 'opacity-0' : 'group-hover:opacity-0 group-focus-within:opacity-0'))
-/** Badges that take the pointer (for their tooltips) must also stop taking it once they fade. */
-const interactiveRestFadeClass = computed(() =>
-  showMobileOverlay.value
-    ? 'opacity-0 pointer-events-none'
-    : 'group-hover:opacity-0 group-hover:pointer-events-none group-focus-within:opacity-0 group-focus-within:pointer-events-none',
-)
+/**
+ * The hover panel restates what the badges say, so every badge gives way to it. Only keyboard focus reveals it: a click leaves focus
+ * on a dock button, and a closed sheet or menu hands it back, and neither should hold the card lit once the pointer has left.
+ */
+const restFadeClass = computed(() => (revealPinned.value ? 'opacity-0' : 'group-hover:opacity-0 group-has-[:focus-visible]:opacity-0'))
 const overlayVisibilityClass = computed(() =>
-  showMobileOverlay.value
+  revealPinned.value
     ? 'opacity-100'
-    : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100',
+    : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-has-[:focus-visible]:opacity-100',
 )
 const panelRevealClass = computed(() =>
-  showMobileOverlay.value ? '' : 'translate-y-1 group-hover:translate-y-0 group-focus-within:translate-y-0 motion-reduce:translate-y-0',
+  revealPinned.value ? '' : 'translate-y-1 group-hover:translate-y-0 group-has-[:focus-visible]:translate-y-0 motion-reduce:translate-y-0',
 )
+
+const coverLiftClass = computed(() => {
+  if (isMissing.value || props.selectionMode) return ''
+  return dockMenuOpen.value
+    ? '[transform:var(--cover-hover-transform)] motion-reduce:[transform:none]'
+    : 'group-hover:[transform:var(--cover-hover-transform)] motion-reduce:group-hover:[transform:none]'
+})
+
+/** Only opening pins the card: a closing menu still holds focus through its exit animation, so letting go then would drop the card and lift it again when focus returns. */
+function handleDockMenuOpenChange(open: boolean) {
+  if (open) dockMenuOpen.value = true
+}
+
+/** Reka hands focus back to the trigger on its own timer once the menu has gone; let that land first so keyboard focus takes over without a gap. */
+function handleDockMenuCloseAutoFocus() {
+  setTimeout(() => setTimeout(releaseDockMenu))
+}
+
+function releaseDockMenu() {
+  dockMenuOpen.value = false
+}
+
 const showBelowCoverLabelArea = computed(() => props.showLabel && cardInfoMode.value === 'below-cover')
 
 const { downloadFile, exportBooks } = useBookDownload()
@@ -557,7 +573,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
     >
       <BookCoverSurface
         class="book-cover-surface--spine-fitted relative w-full rounded-sm overflow-hidden transition-[box-shadow,transform,ring] duration-150 will-change-transform"
-        :class="isMissing || selectionMode ? '' : 'group-hover:[transform:var(--cover-hover-transform)] motion-reduce:group-hover:[transform:none]'"
+        :class="coverLiftClass"
         :interactive="!isMissing && !selectionMode"
         :disable-spine="isAudiobook"
         :is-comic="isComic"
@@ -612,39 +628,26 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               <component :is="metadataLocked ? Lock : LockOpen" :size="12" :class="metadataLocked ? 'text-amber-400' : 'text-emerald-400'" />
             </div>
 
-            <Tooltip v-if="showSeriesPositionBadge">
-              <TooltipTrigger as-child>
-                <div
-                  data-card-click-blocker
-                  class="pointer-events-auto flex items-center bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150 cursor-default"
-                  :class="interactiveRestFadeClass"
-                >
-                  <span class="text-[9px] font-bold text-white leading-none">{{ seriesPositionLabel }}</span>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>{{ seriesPositionTooltip }}</p>
-              </TooltipContent>
-            </Tooltip>
+            <div
+              v-if="showSeriesPositionBadge"
+              data-testid="card-series-position"
+              class="flex items-center bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
+              :class="restFadeClass"
+            >
+              <span class="text-[9px] font-bold text-white leading-none">{{ seriesPositionLabel }}</span>
+            </div>
 
-            <Tooltip v-if="showEditionsPill">
-              <TooltipTrigger as-child>
-                <div
-                  data-card-click-blocker
-                  data-testid="card-editions-pill"
-                  class="pointer-events-auto flex items-center gap-[3px] bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150 cursor-default"
-                  :class="interactiveRestFadeClass"
-                  role="img"
-                  :aria-label="t('book.editions.card.count', { count: editionCount })"
-                >
-                  <Layers class="size-[9px] text-white" aria-hidden="true" />
-                  <span class="text-[9px] font-bold text-white leading-none" aria-hidden="true">{{ formatNumber(editionCount) }}</span>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>{{ t('book.editions.card.count', { count: editionCount }) }}</p>
-              </TooltipContent>
-            </Tooltip>
+            <div
+              v-if="showEditionsPill"
+              data-testid="card-editions-pill"
+              class="flex items-center gap-[3px] bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
+              :class="restFadeClass"
+              role="img"
+              :aria-label="t('book.editions.card.count', { count: editionCount })"
+            >
+              <Layers class="size-[9px] text-white" aria-hidden="true" />
+              <span class="text-[9px] font-bold text-white leading-none" aria-hidden="true">{{ formatNumber(editionCount) }}</span>
+            </div>
           </div>
 
           <!-- Bottom-left overlay: rating -->
@@ -727,9 +730,10 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               @primary="handleDockPrimary"
               @quick-view="openQuickView"
               @author="openAuthorBrowse"
+              @menu-open-change="handleDockMenuOpenChange"
             >
               <template #menu>
-                <DropdownMenuContent align="end">
+                <DropdownMenuContent align="end" @close-auto-focus="handleDockMenuCloseAutoFocus">
                   <DropdownMenuItem v-if="openableFiles.length <= 1 && primaryFile && !isMissing" @click="openFile(primaryFile)">
                     <BookOpen class="size-4 mr-2" />
                     {{ t('book.actions.read') }}

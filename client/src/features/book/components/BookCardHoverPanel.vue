@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Ellipsis, PanelRight } from '@lucide/vue'
 import type { BookCardLinkInfo } from '@bookorbit/types'
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import BookCardFormatStripes from './BookCardFormatStripes.vue'
 import BookCardLabel from './BookCardLabel.vue'
 
@@ -12,7 +12,7 @@ export interface CardDockAction {
   icon: Component
   /** Short visible label: Read, Continue, Listen and so on. */
   label: string
-  /** Full name for assistive technology and the tooltip. */
+  /** Full name for assistive technology. */
   ariaLabel: string
   /** Reading progress (0-100) to tint the segment with, or null when the book is not under way. */
   progress: number | null
@@ -39,6 +39,7 @@ const emit = defineEmits<{
   primary: [event: MouseEvent]
   'quick-view': []
   author: [event: MouseEvent]
+  'menu-open-change': [open: boolean]
 }>()
 
 const { t } = useI18n()
@@ -55,6 +56,10 @@ function handleQuickView() {
 
 function handleAuthor(event: MouseEvent) {
   emit('author', event)
+}
+
+function handleMenuOpenChange(open: boolean) {
+  emit('menu-open-change', open)
 }
 </script>
 
@@ -84,60 +89,50 @@ function handleAuthor(event: MouseEvent) {
         class="mt-[clamp(6px,4.5cqi,11px)] flex h-(--dock-h) items-stretch gap-0.5 rounded-full bg-black/50 p-0.5 ring-1 ring-white/16 ring-inset"
         data-testid="grid-card-dock"
       >
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <button
-              type="button"
-              class="relative flex min-w-0 flex-1 items-center overflow-hidden rounded-full bg-primary px-[clamp(5px,3.6cqi,10px)] text-[clamp(10.5px,6cqi,13px)] font-[650] text-primary-foreground transition-[filter] duration-150 hover:brightness-107"
-              :class="coverButtonFocus"
-              :aria-label="action.ariaLabel"
-              data-testid="grid-card-primary-action"
-              @click.stop="handlePrimary"
+        <button
+          type="button"
+          class="relative flex min-w-0 flex-1 items-center overflow-hidden rounded-full bg-primary px-[clamp(5px,3.6cqi,10px)] text-[clamp(10.5px,6cqi,13px)] font-[650] text-primary-foreground transition-[filter] duration-150 hover:brightness-107"
+          :class="coverButtonFocus"
+          :aria-label="action.ariaLabel"
+          data-testid="grid-card-primary-action"
+          @click.stop="handlePrimary"
+        >
+          <span
+            v-if="action.progress !== null"
+            class="pointer-events-none absolute inset-y-0 start-0 bg-[color-mix(in_oklch,var(--primary-foreground)_14%,transparent)]"
+            :style="{ width: `${action.progress}%` }"
+            aria-hidden="true"
+            data-testid="grid-card-primary-progress"
+          />
+          <!-- Fit or hide, never truncate: a label or percentage that does not fit on the first line wraps
+             onto a second one, which the fixed height clips, leaving the icon centred on its own. -->
+          <span
+            class="relative flex h-[1.15em] min-w-0 flex-1 flex-wrap content-start items-center justify-center gap-x-[0.42em] overflow-hidden leading-none"
+            aria-hidden="true"
+          >
+            <component :is="action.icon" class="size-[1.15em] shrink-0" />
+            <span class="whitespace-nowrap" data-testid="grid-card-primary-label">{{ action.label }}</span>
+            <span
+              v-if="action.progressLabel"
+              class="ms-auto ps-[0.3em] font-semibold whitespace-nowrap tabular-nums"
+              data-testid="grid-card-primary-progress-label"
+              >{{ action.progressLabel }}</span
             >
-              <span
-                v-if="action.progress !== null"
-                class="pointer-events-none absolute inset-y-0 start-0 bg-[color-mix(in_oklch,var(--primary-foreground)_14%,transparent)]"
-                :style="{ width: `${action.progress}%` }"
-                aria-hidden="true"
-                data-testid="grid-card-primary-progress"
-              />
-              <!-- Fit or hide, never truncate: a label or percentage that does not fit on the first line wraps
-                 onto a second one, which the fixed height clips, leaving the icon centred on its own. -->
-              <span
-                class="relative flex h-[1.15em] min-w-0 flex-1 flex-wrap content-start items-center justify-center gap-x-[0.42em] overflow-hidden leading-none"
-                aria-hidden="true"
-              >
-                <component :is="action.icon" class="size-[1.15em] shrink-0" />
-                <span class="whitespace-nowrap" data-testid="grid-card-primary-label">{{ action.label }}</span>
-                <span
-                  v-if="action.progressLabel"
-                  class="ms-auto ps-[0.3em] font-semibold whitespace-nowrap tabular-nums"
-                  data-testid="grid-card-primary-progress-label"
-                  >{{ action.progressLabel }}</span
-                >
-              </span>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent class="motion-reduce:animate-none">{{ action.ariaLabel }}</TooltipContent>
-        </Tooltip>
+          </span>
+        </button>
 
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <button
-              type="button"
-              class="card-hover-dock__button grid shrink-0 place-items-center rounded-full text-cover-chip-foreground transition-colors duration-150 hover:bg-white/16"
-              :class="coverButtonFocus"
-              :aria-label="t('book.actions.quickView')"
-              data-testid="grid-card-quick-view"
-              @click.stop="handleQuickView"
-            >
-              <PanelRight class="size-[1em]" aria-hidden="true" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent class="motion-reduce:animate-none">{{ t('book.actions.quickView') }}</TooltipContent>
-        </Tooltip>
+        <button
+          type="button"
+          class="card-hover-dock__button grid shrink-0 place-items-center rounded-full text-cover-chip-foreground transition-colors duration-150 hover:bg-white/16"
+          :class="coverButtonFocus"
+          :aria-label="t('book.actions.quickView')"
+          data-testid="grid-card-quick-view"
+          @click.stop="handleQuickView"
+        >
+          <PanelRight class="size-[1em]" aria-hidden="true" />
+        </button>
 
-        <DropdownMenu v-if="showMenu">
+        <DropdownMenu v-if="showMenu" @update:open="handleMenuOpenChange">
           <DropdownMenuTrigger as-child>
             <button
               type="button"
