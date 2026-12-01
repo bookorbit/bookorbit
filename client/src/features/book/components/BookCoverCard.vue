@@ -20,6 +20,7 @@ import {
   Eye,
   FolderInput,
   FolderPlus,
+  FolderCog,
   Image,
   Layers,
   Lock,
@@ -56,6 +57,7 @@ import { useDisplaySettings, type GridCardLabelField } from '@/composables/useDi
 import { COVER_ASPECT_RATIO_KEY, DEFAULT_COVER_ASPECT_RATIO, coverAspectRatioValue, fittedCoverFrameStyle } from '../lib/cover-aspect-ratio'
 import { useBookDownload } from '@/features/book/composables/useBookDownload'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
+import BookCreateMenuItems from './BookCreateMenuItems.vue'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
 import { fetchAuthors } from '@/features/author/api/author'
@@ -160,6 +162,24 @@ const canDeleteBook = computed(() => hasLibraryPermission('library_delete_books'
 
 function handleDeleteBook() {
   emit('action', 'delete')
+}
+
+const offersMove = computed(() => props.allowMoveToLibrary === true && canEditMetadata.value)
+
+function handleAddToCollection() {
+  emit('action', 'add-to-collection')
+}
+
+function handleMoveToLibrary() {
+  emit('action', 'move-to-library')
+}
+
+function openEditMetadata() {
+  void router.push({ name: 'book-detail', params: { bookId: props.book.id }, query: { tab: 'edit' } })
+}
+
+function openSendDialog() {
+  showSendDialog.value = true
 }
 
 const { cardOverlays, formatBadgeStyle, bookCoverDisplayMode, gridCardPrimaryLabel, gridCardSecondaryLabel, cardInfoMode } = useDisplaySettings()
@@ -462,6 +482,10 @@ function handleDownloadFile(file: BookFileRef) {
   void downloadFile(file.id)
 }
 
+function handleDownloadPrimary() {
+  if (primaryDownloadFile.value) handleDownloadFile(primaryDownloadFile.value)
+}
+
 function handleExportAll() {
   void exportBooks([props.book.id], true)
 }
@@ -734,12 +758,8 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             >
               <template #menu>
                 <DropdownMenuContent align="end" @close-auto-focus="handleDockMenuCloseAutoFocus">
-                  <DropdownMenuItem v-if="openableFiles.length <= 1 && primaryFile && !isMissing" @click="openFile(primaryFile)">
-                    <BookOpen class="size-4 mr-2" />
-                    {{ t('book.actions.read') }}
-                  </DropdownMenuItem>
-                  <DropdownMenuSub v-else-if="openableFiles.length > 1 && !isMissing">
-                    <DropdownMenuSubTrigger>
+                  <DropdownMenuSub v-if="primaryFile && !isMissing">
+                    <DropdownMenuSubTrigger data-testid="book-menu-read">
                       <BookOpen class="size-4 mr-2" />
                       {{ t('book.actions.read') }}
                     </DropdownMenuSubTrigger>
@@ -747,21 +767,23 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                       <DropdownMenuItem v-for="file in openableFiles" :key="file.id" @click="openFile(file)">
                         <span v-if="isMultiTrackAudio && isAudioFile(file)">{{ t('book.file.audiobook') }}</span>
                         <span v-else>{{ fileFormatName(file) }}</span>
-                        <span v-if="file.role === 'primary' && !isMultiTrackAudio" class="ml-auto pl-4 text-[10px] text-primary">{{
-                          t('book.file.primary')
-                        }}</span>
+                        <span
+                          v-if="file.role === 'primary' && !isMultiTrackAudio && openableFiles.length > 1"
+                          class="ml-auto pl-4 text-[10px] text-primary"
+                          >{{ t('book.file.primary') }}</span
+                        >
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem @click="peekPrimaryFile">
+                        <Eye class="size-4 mr-2" />
+                        {{ t('book.actions.peek') }}
                       </DropdownMenuItem>
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
-                  <DropdownMenuItem v-if="primaryFile && !isMissing" @click="peekPrimaryFile">
-                    <Eye class="size-4 mr-2" />
-                    {{ t('book.actions.peek') }}
-                  </DropdownMenuItem>
 
-                  <!-- Download submenu -->
                   <DropdownMenuItem
                     v-if="hasPermission('library_download') && downloadableFiles.length === 1 && primaryDownloadFile"
-                    @click="handleDownloadFile(primaryDownloadFile)"
+                    @click="handleDownloadPrimary"
                   >
                     <Download class="size-4 mr-2" />
                     {{ t('book.actions.download') }}
@@ -792,42 +814,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                     <ExternalLink class="size-4 mr-2" />
                     {{ t('common.openInNewTab') }}
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator v-if="canEditMetadata" />
-                  <DropdownMenuSub v-if="canEditMetadata">
-                    <DropdownMenuSubTrigger>
-                      <Pencil class="size-4 mr-2" />
-                      {{ t('book.actions.metadata') }}
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent>
-                      <DropdownMenuItem @click="router.push({ name: 'book-detail', params: { bookId: book.id }, query: { tab: 'edit' } })">
-                        <Pencil class="size-4 mr-2" />
-                        {{ t('book.actions.editMetadata') }}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem :disabled="anyRefreshing" @click="handleRefreshMetadata">
-                        <Loader2 v-if="anyRefreshing" class="size-4 mr-2 animate-spin" />
-                        <RefreshCw v-else class="size-4 mr-2" />
-                        {{ t('book.actions.refreshMetadata') }}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem :disabled="reExtractingCover" @click="reExtractCover">
-                        <Loader2 v-if="reExtractingCover" class="size-4 mr-2 animate-spin" />
-                        <Image v-else class="size-4 mr-2" />
-                        {{ t('book.actions.regenerateCover') }}
-                      </DropdownMenuItem>
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                  <DropdownMenuItem @click="emit('action', 'add-to-collection')">
-                    <FolderPlus class="size-4 mr-2" />
-                    {{ t('book.actions.addToCollection') }}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    v-if="allowMoveToLibrary && canEditMetadata"
-                    :disabled="isReadOnlyLibrary(book?.libraryId)"
-                    :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
-                    @click="emit('action', 'move-to-library')"
-                  >
-                    <FolderInput class="size-4 mr-2" />
-                    {{ t('book.move.action') }}
-                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger>
                       <component
@@ -845,11 +832,58 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                       </DropdownMenuItem>
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
-                  <DropdownMenuItem v-if="hasPermission('email_send')" @click="showSendDialog = true">
+                  <DropdownMenuSub v-if="offersMove">
+                    <DropdownMenuSubTrigger data-testid="book-menu-organize">
+                      <FolderCog class="size-4 mr-2" />
+                      {{ t('book.actions.organize') }}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuItem @click="handleAddToCollection">
+                        <FolderPlus class="size-4 mr-2" />
+                        {{ t('book.actions.addToCollection') }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        :disabled="isReadOnlyLibrary(book?.libraryId)"
+                        :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
+                        @click="handleMoveToLibrary"
+                      >
+                        <FolderInput class="size-4 mr-2" />
+                        {{ t('book.move.action') }}
+                      </DropdownMenuItem>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                  <DropdownMenuItem v-else @click="handleAddToCollection">
+                    <FolderPlus class="size-4 mr-2" />
+                    {{ t('book.actions.addToCollection') }}
+                  </DropdownMenuItem>
+                  <DropdownMenuSub v-if="canEditMetadata">
+                    <DropdownMenuSubTrigger data-testid="book-menu-metadata">
+                      <Pencil class="size-4 mr-2" />
+                      {{ t('book.actions.metadata') }}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuItem @click="openEditMetadata">
+                        <Pencil class="size-4 mr-2" />
+                        {{ t('book.actions.editMetadata') }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem :disabled="anyRefreshing" @click="handleRefreshMetadata">
+                        <Loader2 v-if="anyRefreshing" class="size-4 mr-2 animate-spin" />
+                        <RefreshCw v-else class="size-4 mr-2" />
+                        {{ t('book.actions.refreshMetadata') }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem :disabled="reExtractingCover" @click="reExtractCover">
+                        <Loader2 v-if="reExtractingCover" class="size-4 mr-2 animate-spin" />
+                        <Image v-else class="size-4 mr-2" />
+                        {{ t('book.actions.regenerateCover') }}
+                      </DropdownMenuItem>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                  <BookCreateMenuItems :book="book" />
+                  <DropdownMenuItem v-if="hasPermission('email_send')" @click="openSendDialog">
                     <Send class="size-4 mr-2" />
                     {{ t('book.actions.sendViaEmail') }}
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator v-if="hasPermission('email_send') || canDeleteBook" />
+                  <DropdownMenuSeparator v-if="canDeleteBook" />
                   <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
                     <Trash2 class="size-4 mr-2" />
                     {{ t('common.delete') }}
@@ -885,12 +919,8 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem v-if="openableFiles.length <= 1 && primaryFile && !isMissing" @click="openFile(primaryFile)">
-              <BookOpen class="size-4 mr-2" />
-              {{ t('book.actions.read') }}
-            </DropdownMenuItem>
-            <DropdownMenuSub v-else-if="openableFiles.length > 1 && !isMissing">
-              <DropdownMenuSubTrigger>
+            <DropdownMenuSub v-if="primaryFile && !isMissing">
+              <DropdownMenuSubTrigger data-testid="book-menu-read">
                 <BookOpen class="size-4 mr-2" />
                 {{ t('book.actions.read') }}
               </DropdownMenuSubTrigger>
@@ -898,20 +928,23 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                 <DropdownMenuItem v-for="file in openableFiles" :key="file.id" @click="openFile(file)">
                   <span v-if="isMultiTrackAudio && isAudioFile(file)">{{ t('book.file.audiobook') }}</span>
                   <span v-else>{{ fileFormatName(file) }}</span>
-                  <span v-if="file.role === 'primary' && !isMultiTrackAudio" class="ml-auto pl-4 text-[10px] text-primary">{{
-                    t('book.file.primary')
-                  }}</span>
+                  <span
+                    v-if="file.role === 'primary' && !isMultiTrackAudio && openableFiles.length > 1"
+                    class="ml-auto pl-4 text-[10px] text-primary"
+                    >{{ t('book.file.primary') }}</span
+                  >
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem @click="peekPrimaryFile">
+                  <Eye class="size-4 mr-2" />
+                  {{ t('book.actions.peek') }}
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            <DropdownMenuItem v-if="primaryFile && !isMissing" @click="peekPrimaryFile">
-              <Eye class="size-4 mr-2" />
-              {{ t('book.actions.peek') }}
-            </DropdownMenuItem>
 
             <DropdownMenuItem
               v-if="hasPermission('library_download') && downloadableFiles.length === 1 && primaryDownloadFile"
-              @click="handleDownloadFile(primaryDownloadFile)"
+              @click="handleDownloadPrimary"
             >
               <Download class="size-4 mr-2" />
               {{ t('book.actions.download') }}
@@ -942,14 +975,51 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               <ExternalLink class="size-4 mr-2" />
               {{ t('common.openInNewTab') }}
             </DropdownMenuItem>
-            <DropdownMenuSeparator v-if="canEditMetadata" />
-            <DropdownMenuSub v-if="canEditMetadata">
+            <DropdownMenuSeparator />
+            <DropdownMenuSub>
               <DropdownMenuSubTrigger>
+                <component :is="STATUS_ICONS[localReadStatus ?? 'unread']" class="size-4 mr-2" :class="STATUS_COLORS[localReadStatus ?? 'unread']" />
+                {{ t('book.actions.setStatus') }}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem v-for="status in READ_STATUSES" :key="status" @click="handleSetStatus(status)">
+                  <component :is="STATUS_ICONS[status]" class="size-4 mr-2" :class="STATUS_COLORS[status]" />
+                  {{ readStatusLabel(status) }}
+                  <Check v-if="localReadStatus === status" class="size-3 ml-auto text-primary" />
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub v-if="offersMove">
+              <DropdownMenuSubTrigger data-testid="book-menu-organize">
+                <FolderCog class="size-4 mr-2" />
+                {{ t('book.actions.organize') }}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem @click="handleAddToCollection">
+                  <FolderPlus class="size-4 mr-2" />
+                  {{ t('book.actions.addToCollection') }}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  :disabled="isReadOnlyLibrary(book?.libraryId)"
+                  :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
+                  @click="handleMoveToLibrary"
+                >
+                  <FolderInput class="size-4 mr-2" />
+                  {{ t('book.move.action') }}
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem v-else @click="handleAddToCollection">
+              <FolderPlus class="size-4 mr-2" />
+              {{ t('book.actions.addToCollection') }}
+            </DropdownMenuItem>
+            <DropdownMenuSub v-if="canEditMetadata">
+              <DropdownMenuSubTrigger data-testid="book-menu-metadata">
                 <Pencil class="size-4 mr-2" />
                 {{ t('book.actions.metadata') }}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                <DropdownMenuItem @click="router.push({ name: 'book-detail', params: { bookId: book.id }, query: { tab: 'edit' } })">
+                <DropdownMenuItem @click="openEditMetadata">
                   <Pencil class="size-4 mr-2" />
                   {{ t('book.actions.editMetadata') }}
                 </DropdownMenuItem>
@@ -965,28 +1035,12 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            <DropdownMenuItem @click="emit('action', 'add-to-collection')">
-              <FolderPlus class="size-4 mr-2" />
-              {{ t('book.actions.addToCollection') }}
-            </DropdownMenuItem>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <component :is="STATUS_ICONS[localReadStatus ?? 'unread']" class="size-4 mr-2" :class="STATUS_COLORS[localReadStatus ?? 'unread']" />
-                {{ t('book.actions.setStatus') }}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuItem v-for="status in READ_STATUSES" :key="status" @click="handleSetStatus(status)">
-                  <component :is="STATUS_ICONS[status]" class="size-4 mr-2" :class="STATUS_COLORS[status]" />
-                  {{ readStatusLabel(status) }}
-                  <Check v-if="localReadStatus === status" class="size-3 ml-auto text-primary" />
-                </DropdownMenuItem>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuItem v-if="hasPermission('email_send')" @click="showSendDialog = true">
+            <BookCreateMenuItems :book="book" />
+            <DropdownMenuItem v-if="hasPermission('email_send')" @click="openSendDialog">
               <Send class="size-4 mr-2" />
               {{ t('book.actions.sendViaEmail') }}
             </DropdownMenuItem>
-            <DropdownMenuSeparator v-if="hasPermission('email_send') || canDeleteBook" />
+            <DropdownMenuSeparator v-if="canDeleteBook" />
             <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
               <Trash2 class="size-4 mr-2" />
               {{ t('common.delete') }}

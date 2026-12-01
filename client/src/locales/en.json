@@ -7229,7 +7229,21 @@
       "sendViaEmail": "Send via Email",
       "rate": "Rate {star}",
       "openAs": "Open as {format}",
-      "openReadAlong": "Open read-aloud EPUB"
+      "openReadAlong": "Open read-aloud EPUB",
+      "organize": "Organize",
+      "create": "Create",
+      "storyGuide": "Story Guide…",
+      "readAloud": "Read-Aloud…",
+      "buildStoryGuide": "Build Story Guide…",
+      "createReadAloud": "Create Read-Aloud…"
+    },
+    "storyGuideBuild": {
+      "cannotTitle": "Can't build a story guide",
+      "alreadyBuilding": "This book already has a story guide build. Its page shows how it's going.",
+      "alreadyBuilt": "This book already has a story guide.",
+      "unavailable": "A story guide can't be built for this book.",
+      "openBook": "Open book",
+      "queued": "Story guide queued for {title}."
     },
     "refreshMetadata": {
       "success": "Metadata refreshed",

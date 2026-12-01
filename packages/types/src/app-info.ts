@@ -1,3 +1,4 @@
+import type { ReadAloudAppInfo } from "./read-aloud";
 import type { StoryGuidesAppInfo } from "./story-guide";
 import type { ReadingHelpAppInfo } from "./reading-help";
 import type { VisionScanAppInfo } from "./vision-scan";
@@ -187,6 +188,8 @@ export interface AppInfoResponse {
   visionScan?: VisionScanAppInfo;
   /** Whether reading help can answer now; absent on servers without it. */
   readingHelp?: ReadingHelpAppInfo;
+  /** Whether a read-aloud worker is set up; absent on servers older than the field. */
+  readAloud?: ReadAloudAppInfo;
 }
 
 /** Public, credential-free identity check for explicitly enrolled connection aliases. */

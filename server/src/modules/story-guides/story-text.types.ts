@@ -1,11 +1,9 @@
+import { isStoryGuideTextFormat } from '@bookorbit/types';
+
 import type { BookFileTextRow } from '../../db/schema';
 
-/** The formats a story guide reads, as `book_files.format` names them. */
-export const STORY_TEXT_FORMATS: readonly string[] = ['epub', 'kepub', 'mobi', 'azw3', 'azw'];
-
-export function isStoryTextFormat(format: string | null | undefined): boolean {
-  return !!format && STORY_TEXT_FORMATS.includes(format.toLowerCase());
-}
+/** Shared with the web client, which offers a build only for books in one of these formats. */
+export const isStoryTextFormat = isStoryGuideTextFormat;
 
 export interface StoryTextFile {
   id: number;

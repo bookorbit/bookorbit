@@ -1,9 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
-import { BookOpen, BookText, ExternalLink, FolderInput, FolderPlus, Pencil, RefreshCw, Send, Trash2 } from '@lucide/vue'
+import { BookOpen, BookText, ExternalLink, FolderCog, FolderInput, FolderPlus, Pencil, RefreshCw, Send, Trash2 } from '@lucide/vue'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { useRefreshMetadata } from '@/features/book/composables/useRefreshMetadata'
@@ -11,6 +21,7 @@ import { useBookRefreshFeedback } from '@/features/book/composables/useBookRefre
 import { useRefreshingBooks } from '@/features/book/composables/useRefreshingBooks'
 import { detectChangedColumns, mergeBookCardWithDetail } from '@/features/book/lib/book-card-mapper'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
+import BookCreateMenuItems from '../BookCreateMenuItems.vue'
 import type { BookCard } from '@bookorbit/types'
 
 type BookActionType = 'quick-view' | 'add-to-collection' | 'move-to-library' | 'delete'
@@ -37,77 +48,69 @@ const { refreshWithFeedback, refreshing } = useRefreshMetadata()
 const refreshFeedback = useBookRefreshFeedback()
 const { isRefreshing } = useRefreshingBooks()
 
-const menuRef = ref<HTMLElement | null>(null)
-const menuSize = ref({ width: 180, height: 240 })
-const showSendDialog = ref(false)
+const open = computed(() => props.book !== null && props.position !== null)
+/** The book the Send dialog is for: it stays open after the menu, and the menu's book, have gone. */
+const sendBook = ref<BookCard | null>(null)
 const anyRefreshing = computed(() => {
   if (!props.book) return refreshing.value
   return refreshing.value || isRefreshing(props.book.id)
 })
+const anchorStyle = computed(() => (props.position ? { top: `${props.position.y}px`, left: `${props.position.x}px` } : undefined))
 
-const adjustedX = computed(() => {
-  if (!props.position) return 0
-  return Math.max(8, Math.min(props.position.x, window.innerWidth - menuSize.value.width - 8))
-})
+/** Choosing an item, Escape and a click elsewhere all close the menu through here. */
+function handleOpenChange(next: boolean): void {
+  if (!next && open.value) emit('close')
+}
 
-const adjustedY = computed(() => {
-  if (!props.position) return 0
-  return Math.max(8, Math.min(props.position.y, window.innerHeight - menuSize.value.height - 8))
-})
-
-function closeMenu(): void {
+/**
+ * The menu opens under the pointer and stays non-modal, so a right-click on another row lands on
+ * that row and moves the menu there. Scrolling the page would leave it floating over the wrong row.
+ */
+function handleScroll(event: Event): void {
+  if (!open.value) return
+  const target = event.target
+  if (target instanceof Element && target.closest('[role="menu"]')) return
   emit('close')
 }
 
-async function measureMenu(): Promise<void> {
-  await nextTick()
-  if (!menuRef.value) return
-  menuSize.value = {
-    width: menuRef.value.offsetWidth,
-    height: menuRef.value.offsetHeight,
-  }
-}
-
-function handleDocumentClick(event: MouseEvent): void {
-  if (!props.position) return
-  const target = event.target as Node | null
-  if (menuRef.value?.contains(target)) return
-  closeMenu()
-}
-
-function handleKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && props.position) {
-    event.preventDefault()
-    closeMenu()
-  }
-}
-
-function handleScroll(): void {
-  if (props.position) closeMenu()
+function handleResize(): void {
+  if (open.value) emit('close')
 }
 
 function emitAction(type: BookActionType): void {
   if (!props.book) return
   emit('action', props.book, type)
-  closeMenu()
+}
+
+function handleQuickView(): void {
+  emitAction('quick-view')
+}
+
+function handleAddToCollection(): void {
+  emitAction('add-to-collection')
+}
+
+function handleMoveToLibrary(): void {
+  emitAction('move-to-library')
+}
+
+function handleDeleteBook(): void {
+  emitAction('delete')
 }
 
 function openBookDetails(): void {
   if (!props.book) return
-  router.push({ name: 'book-detail', params: { bookId: props.book.id } })
-  closeMenu()
+  void router.push({ name: 'book-detail', params: { bookId: props.book.id } })
 }
 
 function openBookDetailsInNewTab(): void {
   if (!props.book) return
   openInNewTab({ name: 'book-detail', params: { bookId: props.book.id } })
-  closeMenu()
 }
 
 function openEditMetadata(): void {
   if (!props.book) return
-  router.push({ name: 'book-detail', params: { bookId: props.book.id }, query: { tab: 'edit' } })
-  closeMenu()
+  void router.push({ name: 'book-detail', params: { bookId: props.book.id }, query: { tab: 'edit' } })
 }
 
 async function refreshMetadata(): Promise<void> {
@@ -122,123 +125,107 @@ async function refreshMetadata(): Promise<void> {
   } else {
     refreshFeedback.markFailed(currentBook.id)
   }
-  closeMenu()
-}
-
-function handleDeleteBook(): void {
-  emitAction('delete')
 }
 
 function openSendDialog(): void {
-  showSendDialog.value = true
-  closeMenu()
+  sendBook.value = props.book
 }
 
-watch(
-  () => props.position,
-  (position) => {
-    if (position) {
-      void measureMenu()
-    }
-  },
-)
+function handleSendOpenChange(next: boolean): void {
+  if (!next) sendBook.value = null
+}
 
 onMounted(() => {
-  document.addEventListener('click', handleDocumentClick)
-  document.addEventListener('keydown', handleKeydown)
   window.addEventListener('scroll', handleScroll, true)
-  window.addEventListener('resize', handleScroll)
+  window.addEventListener('resize', handleResize)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('click', handleDocumentClick)
-  document.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('scroll', handleScroll, true)
-  window.removeEventListener('resize', handleScroll)
+  window.removeEventListener('resize', handleResize)
 })
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="book && position"
-      ref="menuRef"
-      class="fixed z-[100] min-w-[180px] rounded-md border border-border bg-popover p-1 shadow-md"
-      :style="{ top: `${adjustedY}px`, left: `${adjustedX}px` }"
-    >
-      <button class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm hover:bg-accent" @click="emitAction('quick-view')">
-        <BookOpen :size="14" />
+  <DropdownMenu :open="open" :modal="false" @update:open="handleOpenChange">
+    <DropdownMenuTrigger as-child>
+      <span class="pointer-events-none fixed size-0" :style="anchorStyle" aria-hidden="true" tabindex="-1" data-testid="table-context-anchor" />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent v-if="book" align="start" side="bottom" :side-offset="0" class="min-w-[180px]" data-testid="table-context-menu">
+      <DropdownMenuItem @click="handleQuickView">
+        <BookOpen class="size-4 mr-2" />
         {{ t('book.table.actions.quickView') }}
-      </button>
-      <button class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm hover:bg-accent" @click="openBookDetails">
-        <BookText :size="14" />
+      </DropdownMenuItem>
+      <DropdownMenuItem @click="openBookDetails">
+        <BookText class="size-4 mr-2" />
         {{ t('book.table.actions.bookDetails') }}
-      </button>
-      <button class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm hover:bg-accent" @click="openBookDetailsInNewTab">
-        <ExternalLink :size="14" />
+      </DropdownMenuItem>
+      <DropdownMenuItem @click="openBookDetailsInNewTab">
+        <ExternalLink class="size-4 mr-2" />
         {{ t('common.openInNewTab') }}
-      </button>
-      <button
-        v-if="canEditMetadata"
-        class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm hover:bg-accent"
-        @click="openEditMetadata"
-      >
-        <Pencil :size="14" />
-        {{ t('book.table.actions.editMetadata') }}
-      </button>
-      <button
-        v-if="canEditMetadata"
-        class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm hover:bg-accent"
-        :disabled="anyRefreshing"
-        @click="refreshMetadata"
-      >
-        <RefreshCw :size="14" :class="{ 'animate-spin': anyRefreshing }" />
-        {{ t('book.table.actions.refreshMetadata') }}
-      </button>
-      <button
-        class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm hover:bg-accent"
-        @click="emitAction('add-to-collection')"
-      >
-        <FolderPlus :size="14" />
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuSub v-if="canEditMetadata">
+        <DropdownMenuSubTrigger data-testid="book-menu-organize">
+          <FolderCog class="size-4 mr-2" />
+          {{ t('book.actions.organize') }}
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>
+          <DropdownMenuItem @click="handleAddToCollection">
+            <FolderPlus class="size-4 mr-2" />
+            {{ t('book.table.actions.addToCollection') }}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            :disabled="isReadOnlyLibrary(book.libraryId)"
+            :title="isReadOnlyLibrary(book.libraryId) ? t('library.readOnly.reason') : undefined"
+            @click="handleMoveToLibrary"
+          >
+            <FolderInput class="size-4 mr-2" />
+            {{ t('book.move.action') }}
+          </DropdownMenuItem>
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+      <DropdownMenuItem v-else @click="handleAddToCollection">
+        <FolderPlus class="size-4 mr-2" />
         {{ t('book.table.actions.addToCollection') }}
-      </button>
-      <button
-        v-if="canEditMetadata"
-        class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm hover:bg-accent"
-        :disabled="isReadOnlyLibrary(book?.libraryId)"
-        :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
-        @click="emitAction('move-to-library')"
-      >
-        <FolderInput :size="14" />
-        {{ t('book.move.action') }}
-      </button>
-      <button
-        v-if="hasPermission('email_send')"
-        class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm hover:bg-accent"
-        @click="openSendDialog"
-      >
-        <Send :size="14" />
+      </DropdownMenuItem>
+      <DropdownMenuSub v-if="canEditMetadata">
+        <DropdownMenuSubTrigger data-testid="book-menu-metadata">
+          <Pencil class="size-4 mr-2" />
+          {{ t('book.actions.metadata') }}
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>
+          <DropdownMenuItem @click="openEditMetadata">
+            <Pencil class="size-4 mr-2" />
+            {{ t('book.table.actions.editMetadata') }}
+          </DropdownMenuItem>
+          <DropdownMenuItem :disabled="anyRefreshing" @click="refreshMetadata">
+            <RefreshCw class="size-4 mr-2" :class="{ 'animate-spin': anyRefreshing }" />
+            {{ t('book.table.actions.refreshMetadata') }}
+          </DropdownMenuItem>
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+      <BookCreateMenuItems :book="book" />
+      <DropdownMenuItem v-if="hasPermission('email_send')" @click="openSendDialog">
+        <Send class="size-4 mr-2" />
         {{ t('book.table.actions.sendToDevice') }}
-      </button>
-      <button
-        v-if="canDeleteBook"
-        class="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
-        @click="handleDeleteBook"
-      >
-        <Trash2 :size="14" />
+      </DropdownMenuItem>
+      <DropdownMenuSeparator v-if="canDeleteBook" />
+      <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
+        <Trash2 class="size-4 mr-2" />
         {{ t('common.delete') }}
-      </button>
-    </div>
-  </Teleport>
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>
 
   <SendBookDialog
-    v-if="book && showSendDialog"
-    :selection-payload="{ bookIds: [book.id] }"
+    v-if="sendBook"
+    :selection-payload="{ bookIds: [sendBook.id] }"
     :selected-count="1"
-    :book-files="book.files"
-    :book-title="book.title ?? undefined"
-    :book-authors="book.authors.join(', ') || undefined"
-    :open="showSendDialog"
-    @update:open="showSendDialog = $event"
+    :book-files="sendBook.files"
+    :book-title="sendBook.title ?? undefined"
+    :book-authors="sendBook.authors.join(', ') || undefined"
+    :open="true"
+    @update:open="handleSendOpenChange"
   />
 </template>

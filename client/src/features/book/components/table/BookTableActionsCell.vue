@@ -3,7 +3,16 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { BookOpen, ExternalLink, FolderPlus, MoreHorizontal, Pencil, RefreshCw, Send, Trash2 } from '@lucide/vue'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
@@ -12,6 +21,8 @@ import { useBookRefreshFeedback } from '@/features/book/composables/useBookRefre
 import { useRefreshingBooks } from '@/features/book/composables/useRefreshingBooks'
 import { detectChangedColumns, mergeBookCardWithDetail } from '@/features/book/lib/book-card-mapper'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
+import BookCreateMenuItems from '../BookCreateMenuItems.vue'
+import { useBookCreateActions } from '../../composables/useBookCreateActions'
 import type { BookCard } from '@bookorbit/types'
 
 const props = defineProps<{
@@ -36,6 +47,12 @@ const refreshFeedback = useBookRefreshFeedback()
 const { isRefreshing } = useRefreshingBooks()
 const showSendDialog = ref(false)
 const anyRefreshing = computed(() => refreshing.value || isRefreshing(props.book.id))
+const { offersStoryGuide, offersReadAloud } = useBookCreateActions(() => props.book)
+/** The rule under Book Details only separates something; an account that can do nothing more gets none. */
+const hasMoreActions = computed(
+  () =>
+    hasPermission('library_edit_metadata') || canEditMetadata.value || offersStoryGuide.value || offersReadAloud.value || hasPermission('email_send'),
+)
 
 function handleAction(type: BookActionType) {
   emit('action', type)
@@ -43,6 +60,26 @@ function handleAction(type: BookActionType) {
 
 function handleDeleteBook() {
   handleAction('delete')
+}
+
+function handleQuickView() {
+  handleAction('quick-view')
+}
+
+function handleAddToCollection() {
+  handleAction('add-to-collection')
+}
+
+function openBookDetails() {
+  void router.push({ name: 'book-detail', params: { bookId: props.book.id } })
+}
+
+function openEditMetadata() {
+  void router.push({ name: 'book-detail', params: { bookId: props.book.id }, query: { tab: 'edit' } })
+}
+
+function openSendDialog() {
+  showSendDialog.value = true
 }
 
 async function handleRefresh() {
@@ -66,29 +103,38 @@ async function handleRefresh() {
           <MoreHorizontal :size="14" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" class="w-44">
-        <DropdownMenuItem @click="handleAction('quick-view')">
+      <DropdownMenuContent align="end" class="min-w-44">
+        <DropdownMenuItem @click="handleQuickView">
           <BookOpen :size="13" class="mr-2" />
           {{ t('book.table.actions.quickView') }}
         </DropdownMenuItem>
-        <DropdownMenuItem @click="router.push({ name: 'book-detail', params: { bookId: book.id } })">
+        <DropdownMenuItem @click="openBookDetails">
           <ExternalLink :size="13" class="mr-2" />
           {{ t('book.table.actions.bookDetails') }}
         </DropdownMenuItem>
-        <DropdownMenuSeparator v-if="canEditMetadata" />
-        <DropdownMenuItem v-if="canEditMetadata" @click="router.push({ name: 'book-detail', params: { bookId: book.id }, query: { tab: 'edit' } })">
-          <Pencil :size="13" class="mr-2" />
-          {{ t('book.table.actions.editMetadata') }}
-        </DropdownMenuItem>
-        <DropdownMenuItem v-if="canEditMetadata" :disabled="anyRefreshing" @click="handleRefresh">
-          <RefreshCw :size="13" class="mr-2" :class="{ 'animate-spin': anyRefreshing }" />
-          {{ t('book.table.actions.refreshMetadata') }}
-        </DropdownMenuItem>
-        <DropdownMenuItem v-if="hasPermission('library_edit_metadata')" @click="handleAction('add-to-collection')">
+        <DropdownMenuSeparator v-if="hasMoreActions" />
+        <DropdownMenuItem v-if="hasPermission('library_edit_metadata')" @click="handleAddToCollection">
           <FolderPlus :size="13" class="mr-2" />
           {{ t('book.table.actions.addToCollection') }}
         </DropdownMenuItem>
-        <DropdownMenuItem v-if="hasPermission('email_send')" @click="showSendDialog = true">
+        <DropdownMenuSub v-if="canEditMetadata">
+          <DropdownMenuSubTrigger data-testid="book-menu-metadata">
+            <Pencil :size="13" class="mr-2" />
+            {{ t('book.actions.metadata') }}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuItem @click="openEditMetadata">
+              <Pencil :size="13" class="mr-2" />
+              {{ t('book.table.actions.editMetadata') }}
+            </DropdownMenuItem>
+            <DropdownMenuItem :disabled="anyRefreshing" @click="handleRefresh">
+              <RefreshCw :size="13" class="mr-2" :class="{ 'animate-spin': anyRefreshing }" />
+              {{ t('book.table.actions.refreshMetadata') }}
+            </DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <BookCreateMenuItems :book="book" />
+        <DropdownMenuItem v-if="hasPermission('email_send')" @click="openSendDialog">
           <Send :size="13" class="mr-2" />
           {{ t('book.table.actions.sendToDevice') }}
         </DropdownMenuItem>

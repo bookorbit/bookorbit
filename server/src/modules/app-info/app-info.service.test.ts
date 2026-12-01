@@ -45,6 +45,8 @@ function makeAppSettings(enabled = true): AppSettingsService {
   } as unknown as AppSettingsService;
 }
 
+type ReadAloudSettings = { workerUrl?: string; workerToken?: string };
+
 function makeService(
   config = makeConfig(),
   appSettings = makeAppSettings(),
@@ -52,6 +54,7 @@ function makeService(
   storyGuidesService = storyGuides,
   visionScanService = visionScan,
   readingHelpService = readingHelp,
+  readAloud: ReadAloudSettings = {},
 ) {
   return new AppInfoService(
     config,
@@ -61,6 +64,7 @@ function makeService(
     visionScanService,
     readingHelpService,
     new AiSettingsService(appSettings),
+    readAloud as ConstructorParameters<typeof AppInfoService>[7],
   );
 }
 
@@ -133,6 +137,16 @@ describe('AppInfoService', () => {
       const service = makeService(makeConfig('Local build'), makeAppSettings());
       expect((await service.getAppInfo()).storyGuides).toEqual({ building: true, served: false });
       expect((await service.getAppInfo()).features).toContain('story-guides');
+    });
+
+    it('reports a read-aloud worker as set up only with both its address and token', async () => {
+      const service = (readAloud: ReadAloudSettings) =>
+        makeService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp, readAloud);
+      expect((await service({ workerUrl: 'http://worker:8000', workerToken: 'secret' }).getAppInfo()).readAloud).toEqual({
+        workerConfigured: true,
+      });
+      expect((await service({ workerUrl: 'http://worker:8000' }).getAppInfo()).readAloud).toEqual({ workerConfigured: false });
+      expect((await service({}).getAppInfo()).readAloud).toEqual({ workerConfigured: false });
     });
 
     it('omits storyGuides when it cannot be read, and still answers', async () => {

@@ -43,7 +43,7 @@ vi.mock('@/features/auth/composables/usePermissions', () => ({
 const globalStubs = {
   stubs: {
     DropdownMenu: { template: '<div><slot /></div>' },
-    DropdownMenuContent: { template: '<div><slot /></div>' },
+    DropdownMenuContent: { template: '<div data-test="dropdown-content"><slot /></div>' },
     DropdownMenuItem: { template: '<div data-test="dropdown-item"><slot /></div>' },
     DropdownMenuTrigger: { template: '<div><slot /></div>' },
     DropdownMenuSeparator: { template: '<div data-test="dropdown-separator" />' },
@@ -467,12 +467,14 @@ describe('BookCoverCard - present state', () => {
     expect(dock.find('[data-testid="grid-card-dock-menu"]').exists()).toBe(true)
   })
 
-  it('does not render a trailing separator when no post-status actions are visible', () => {
+  it('does not end the menu on a separator when nothing follows the status and organize entries', () => {
     const wrapper = mountCard(presentBook)
     expect(wrapper.text()).toContain('Set Status')
     expect(wrapper.text()).not.toContain('Send via Email')
     expect(wrapper.text()).not.toContain('Delete')
-    expect(wrapper.findAll('[data-test="dropdown-separator"]')).toHaveLength(0)
+    const menus = wrapper.findAll('[data-test="dropdown-content"]')
+    expect(menus.length).toBeGreaterThan(0)
+    for (const menu of menus) expect(menu.element.lastElementChild?.getAttribute('data-test')).not.toBe('dropdown-separator')
   })
 
   it('renders an orange lock pill when lock-status overlay is enabled and metadata is locked', () => {

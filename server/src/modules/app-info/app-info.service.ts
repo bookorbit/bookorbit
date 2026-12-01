@@ -1,10 +1,11 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { ConfigService, type ConfigType } from '@nestjs/config';
 
 import { SERVER_FEATURES, type AppInfoResponse } from '@bookorbit/types';
 
 import { readBoundedText } from '../../common/utils/bounded-response';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
+import { readAloudConfig } from '../../config/config';
 import { AiSettingsService } from '../ai/ai-settings.service';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 import { ReadingHelpService } from '../reading-help/reading-help.service';
@@ -35,6 +36,7 @@ export class AppInfoService implements OnApplicationBootstrap {
     private readonly visionScan: VisionScanService,
     private readonly readingHelp: ReadingHelpService,
     private readonly aiSettings: AiSettingsService,
+    @Inject(readAloudConfig.KEY) private readonly readAloud: ConfigType<typeof readAloudConfig>,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -59,6 +61,7 @@ export class AppInfoService implements OnApplicationBootstrap {
       maxUploadSizeMb,
       features: [...SERVER_FEATURES],
       ...aiInfo,
+      readAloud: { workerConfigured: Boolean(this.readAloud.workerUrl && this.readAloud.workerToken) },
     };
   }
 
