@@ -18,6 +18,7 @@ function release(overrides: Partial<ReleaseCandidateItem> = {}): ReleaseCandidat
     format: null,
     formats: [],
     language: null,
+    narrators: [],
     fileCount: null,
     freeleech: false,
     vipOnly: false,
@@ -99,6 +100,34 @@ describe('useReleaseFilters', () => {
 
     expect(filters.formatFacets.value.map((facet) => facet.value).sort()).toEqual(['EPUB', 'MOBI'])
     expect(filters.languageFacets.value.map((facet) => facet.count)).toEqual([1, 1])
+  })
+
+  /** A pack holding two recordings belongs under both readers, as a release in three formats counts under each. */
+  it('counts a release under every reader it names and narrows to one reader', () => {
+    const filters = useReleaseFilters(
+      ref([
+        release({ guid: 'serkis', narrators: ['Andy Serkis'] }),
+        release({ guid: 'inglis', narrators: ['Rob Inglis'] }),
+        release({ guid: 'pack', narrators: ['Rob Inglis', 'Andy Serkis'] }),
+        release({ guid: 'unnamed', narrators: [] }),
+      ]),
+    )
+
+    expect(filters.narratorFacets.value).toEqual([
+      { value: 'Andy Serkis', count: 2 },
+      { value: 'Rob Inglis', count: 2 },
+    ])
+
+    filters.selectNarrator('Rob Inglis')
+
+    expect(filters.hasFilter.value).toBe(true)
+    expect(guids(filters.visibleReleases.value)).toEqual(['inglis', 'pack'])
+    expect(filters.narratorFacets.value.map((facet) => facet.value)).toEqual(['Andy Serkis', 'Rob Inglis'])
+
+    filters.clearFilters()
+
+    expect(filters.narrator.value).toBeNull()
+    expect(guids(filters.visibleReleases.value)).toEqual(['serkis', 'inglis', 'pack', 'unnamed'])
   })
 
   it('offers a bitrate floor only where it would separate the list', () => {

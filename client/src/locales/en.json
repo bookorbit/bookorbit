@@ -11492,6 +11492,7 @@
       "summaryFiltered": "{shown} of {count, plural, one {# release} other {# releases}}",
       "allFreeleech": "all freeleech",
       "allLanguage": "all {language}",
+      "allNarrator": "all narrated by {name}",
       "allFormat": "all {format}",
       "allIndexer": "all from {name}",
       "allProtocol": {
@@ -11695,6 +11696,9 @@
         }
       },
       "alreadyGrabbed": "Already snatched",
+      "narrator": "Narrator",
+      "narratedBy": "Narrated by {names}",
+      "moreNarrators": "+{count}",
       "freeleechLabel": "Freeleech",
       "published": "Published",
       "scoreLabel": "Match score {score} out of 100",

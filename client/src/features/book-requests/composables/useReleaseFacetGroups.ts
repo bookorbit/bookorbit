@@ -76,6 +76,20 @@ export function useReleaseFacetGroups(filters: ReleaseFilters, colorByIndexer: R
       })
     }
 
+    if (filters.narratorFacets.value.length > 1) {
+      groups.push({
+        key: 'narrator',
+        label: t('bookRequests.releases.narrator'),
+        options: filters.narratorFacets.value.map((facet) => ({
+          id: `narrator-${facet.value}`,
+          label: facet.value,
+          count: facet.count,
+          active: filters.narrator.value === facet.value,
+          select: () => filters.selectNarrator(facet.value),
+        })),
+      })
+    }
+
     if (filters.fileFacets.value.length > 1) {
       groups.push({
         key: 'files',

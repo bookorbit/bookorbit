@@ -417,6 +417,20 @@ describe('toReleaseItem', () => {
     expect(item.format).toBe('epub');
   });
 
+  /** Shown and filtered on by the picker, never scored: who reads a recording says nothing about its match. */
+  it('carries the narrators an indexer names without scoring them, and an empty list where it names none', () => {
+    const named = release({ title: 'J.R.R. Tolkien - The Hobbit', narrators: ['Andy Serkis', 'Rob Inglis'] });
+    const unnamed = release({ title: 'J.R.R. Tolkien - The Hobbit' });
+
+    const namedItem = toReleaseItem(scoreRelease(named, request()), 'myanonamouse', request());
+    const unnamedItem = toReleaseItem(scoreRelease(unnamed, request()), 'myanonamouse', request());
+
+    expect(namedItem.narrators).toEqual(['Andy Serkis', 'Rob Inglis']);
+    expect(unnamedItem.narrators).toEqual([]);
+    expect(namedItem.score).toBe(unnamedItem.score);
+    expect(namedItem.reasons).toEqual(unnamedItem.reasons);
+  });
+
   /** With nothing preferred there is nothing to promote, so the indexer's order stands. */
   it('keeps the indexer order where the request prefers no format', () => {
     const candidate = release({ title: 'Frank Herbert - Dune', format: 'azw3 epub mobi' });

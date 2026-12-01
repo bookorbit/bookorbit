@@ -432,6 +432,11 @@ export interface ReleaseCandidateItem {
   formats: string[];
   language: string | null;
   /**
+   * Who reads an audiobook release, in the source's order, where the source names anyone; empty
+   * otherwise. What tells two recordings of the same book apart. Shown and filtered on, never scored.
+   */
+  narrators: string[];
+  /**
    * How many files the release carries, where the indexer states a count. Null is "not stated",
    * which is not one file: a tier asking for a single file must not match a release whose source
    * publishes no count at all.

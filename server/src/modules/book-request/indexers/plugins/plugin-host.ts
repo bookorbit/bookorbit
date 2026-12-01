@@ -59,6 +59,12 @@ const MAX_PLUGIN_RELEASES = 200;
 const MAX_PLUGIN_TEXT_LENGTH = 1_000;
 /** A URL, a magnet or a guid. Generous, because a tracker's one-shot links carry a lot of query. */
 const MAX_PLUGIN_URL_LENGTH = 4_000;
+/**
+ * Readers per release. A series pack names one per book and MyAnonaMouse's own example names 18, so
+ * this keeps every real cast while a row stays a row.
+ */
+const MAX_PLUGIN_NARRATORS = 50;
+const MAX_PLUGIN_NAME_LENGTH = 200;
 
 /**
  * Wraps a plugin so the rest of the module sees an ordinary `IndexerAdapter` and never learns
@@ -340,6 +346,7 @@ function sanitizeCandidate(raw: PluginReleaseCandidate, indexerId: number): Rele
     ...optional('format', text(raw.format, MAX_PLUGIN_TEXT_LENGTH)),
     ...optional('language', text(raw.language, MAX_PLUGIN_TEXT_LENGTH)),
     ...optional('author', text(raw.author, MAX_PLUGIN_TEXT_LENGTH)),
+    ...optionalNames('narrators', raw.narrators),
     ...optional('isbn', text(raw.isbn, MAX_PLUGIN_TEXT_LENGTH)),
     ...optional('publishedAt', text(raw.publishedAt, MAX_PLUGIN_TEXT_LENGTH)),
     freeleech: raw.freeleech === true,
@@ -383,6 +390,24 @@ function finite(value: unknown): number | null {
 
 function optional<K extends string>(key: K, value: string | null): Record<K, string> | Record<string, never> {
   return value === null ? {} : ({ [key]: value } as Record<K, string>);
+}
+
+/**
+ * A list of names, each readable on its own: blanks and non-strings are dropped rather than failing
+ * the release, and a name the source repeats is kept once, in the spelling it first used.
+ */
+function optionalNames<K extends string>(key: K, value: unknown): Record<K, string[]> | Record<string, never> {
+  if (!Array.isArray(value)) return {};
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const entry of value) {
+    const name = typeof entry === 'string' ? text(entry, MAX_PLUGIN_NAME_LENGTH) : null;
+    if (name === null || seen.has(name.toLocaleLowerCase())) continue;
+    seen.add(name.toLocaleLowerCase());
+    names.push(name);
+    if (names.length === MAX_PLUGIN_NARRATORS) break;
+  }
+  return names.length === 0 ? {} : ({ [key]: names } as Record<K, string[]>);
 }
 
 function optionalNumber<K extends string>(key: K, value: unknown): Record<K, number> | Record<string, never> {

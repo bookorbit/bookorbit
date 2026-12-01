@@ -116,6 +116,11 @@ export interface PluginReleaseCandidate {
   language?: string;
   author?: string;
   /**
+   * Who reads an audiobook release, where the source names anyone: what tells two recordings of the
+   * same book apart. Shown and filtered on, never scored. Ignored by hosts older than the field.
+   */
+  narrators?: string[];
+  /**
    * An identifier the source states for the edition, where it states one. Never trusted to be an
    * ISBN: MyAnonaMouse returns `ASIN:B08G9PRS1K` in the same field, which normalisation rejects.
    */

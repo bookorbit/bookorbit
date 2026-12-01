@@ -217,6 +217,31 @@ describe('PluginIndexerAdapter', () => {
       });
     });
 
+    it('keeps the narrators a plugin names, trimmed and once each, and drops what is not a name', async () => {
+      const releases = await searched([
+        { guid: 'g1', title: 'The Hobbit', narrators: [' Andy Serkis ', 'Rob Inglis', 'andy serkis', '', 7, null, { name: 'x' }] },
+        { guid: 'g2', title: 'The Hobbit', narrators: 'Andy Serkis' },
+        { guid: 'g3', title: 'The Hobbit', narrators: ['   '] },
+        { guid: 'g4', title: 'The Hobbit' },
+      ]);
+
+      expect(releases[0].narrators).toEqual(['Andy Serkis', 'Rob Inglis']);
+      expect(releases[1]).not.toHaveProperty('narrators');
+      expect(releases[2]).not.toHaveProperty('narrators');
+      expect(releases[3]).not.toHaveProperty('narrators');
+    });
+
+    it('bounds how many narrators one release can carry and how long each name is', async () => {
+      const cast = Array.from({ length: 80 }, (_, index) => `Reader ${index}`);
+      const [release] = await searched([{ guid: 'g1', title: 'Pack', narrators: [...cast, 'x'.repeat(5_000)] }]);
+
+      expect(release.narrators).toHaveLength(50);
+      expect(release.narrators?.[0]).toBe('Reader 0');
+
+      const [long] = await searched([{ guid: 'g2', title: 'Pack', narrators: ['x'.repeat(5_000)] }]);
+      expect(long.narrators?.[0]).toHaveLength(200);
+    });
+
     it('caps how many releases one source can hand back', async () => {
       const releases = await searched(Array.from({ length: 500 }, (_, index) => ({ guid: `g${index}`, title: 'Dune' })));
 

@@ -107,6 +107,8 @@ export interface ReleaseCandidate {
   format?: string;
   language?: string;
   author?: string;
+  /** Who reads an audiobook release, where the indexer names anyone. Shown and filtered on, never scored. */
+  narrators?: string[];
   /**
    * An identifier the indexer states for the edition. Deliberately not typed as an ISBN:
    * MyAnonaMouse returns `ASIN:B08G9PRS1K` in the same field, and normalisation rejects it.

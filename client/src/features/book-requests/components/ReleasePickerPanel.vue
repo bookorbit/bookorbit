@@ -16,6 +16,7 @@ import {
   Globe,
   Loader2,
   Magnet,
+  Mic,
   Newspaper,
   Pencil,
   Plus,
@@ -42,7 +43,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { formatChipStyle } from '@/features/book/lib/format-colors'
-import { formatDate, formatLanguageName, formatList, formatNumber } from '@/i18n/formatters'
+import { formatConjunctionList, formatDate, formatLanguageName, formatList, formatNumber } from '@/i18n/formatters'
 import { formatBytes } from '@/lib/formatting'
 import GrabReleaseDialog from './GrabReleaseDialog.vue'
 import ReleaseFileInspectionPanel from './ReleaseFileInspectionPanel.vue'
@@ -126,6 +127,9 @@ const TONE_CHIPS = {
   warning: 'border-warning/40 bg-warning/10 text-warning',
   destructive: 'border-destructive/40 bg-destructive/10 text-destructive',
 } as const
+
+/** How many readers a chip names on a phone, and on a wide box. */
+const NARRATORS_SHOWN = [1, 2] as const
 
 const requestId = computed(() => Number(route.params.id))
 
@@ -398,6 +402,12 @@ const sharedLanguage = computed(() => sharedValue((release) => languageKey(relea
  * something about the other two that is not true.
  */
 const sharedFormat = computed(() => sharedValue((release) => (release.formats.length === 1 ? formatKey(release.format) : null)))
+/**
+ * Most books have one recording, and then its reader is true of every row and tells none of them
+ * apart. Only where every release names that one reader and nobody else: a pack that adds a second
+ * is a different recording, and a release naming nobody might be one too.
+ */
+const sharedNarrator = computed(() => sharedValue((release) => (release.narrators.length === 1 ? release.narrators[0] : null)))
 const sharedIndexerId = computed(() => sharedValue((release) => release.indexerId))
 const sharedIndexer = computed(() => sharedValue((release) => release.indexerName))
 const sharedIndexerDot = computed(() => (sharedIndexerId.value === null ? '' : sourceDotClass(colorByIndexer.value.get(sharedIndexerId.value))))
@@ -407,6 +417,7 @@ const summaryFacts = computed(() => {
   const facts: string[] = []
   if (allFreeleech.value) facts.push(t('bookRequests.releases.allFreeleech'))
   if (sharedLanguage.value) facts.push(t('bookRequests.releases.allLanguage', { language: sharedLanguage.value }))
+  if (sharedNarrator.value) facts.push(t('bookRequests.releases.allNarrator', { name: sharedNarrator.value }))
   if (sharedFormat.value) facts.push(t('bookRequests.releases.allFormat', { format: sharedFormat.value }))
   // A single source already implies its protocol; several that share one would otherwise never say it.
   if (sharedDelivery.value && !sharedIndexer.value) facts.push(t(`bookRequests.releases.allProtocol.${sharedDelivery.value}`))
@@ -427,7 +438,7 @@ const { facetGroups } = useReleaseFacetGroups(filters, colorByIndexer, allFreele
 
 /** Sort leads the bar; the facets that narrow the list sit behind it, the two toggles last. */
 const sortGroup = computed(() => facetGroups.value.find((group) => group.key === 'sort') ?? null)
-const FACET_ORDER = ['format', 'language', 'files', 'audio', 'source'] as const
+const FACET_ORDER = ['format', 'narrator', 'language', 'files', 'audio', 'source'] as const
 const facetMenus = computed(() => FACET_ORDER.flatMap((key) => facetGroups.value.filter((group) => group.key === key)))
 const flagToggles = computed(() => facetGroups.value.find((group) => group.key === 'flags')?.options ?? [])
 /** Which filter's menu is open, so choosing an option can close it. */
@@ -749,7 +760,16 @@ function hasBreakdown(release: ReleaseCandidateItem): boolean {
 
 /** Whether the score square has anything to open: how it scored, when it was added, its ties. */
 function hasDetails(release: ReleaseCandidateItem, index: number): boolean {
-  return hasBreakdown(release) || release.publishedAt !== null || (isBest(index) && tiedWithBest.value > 0)
+  return hasBreakdown(release) || release.publishedAt !== null || release.narrators.length > 1 || (isBest(index) && tiedWithBest.value > 0)
+}
+
+function narratedBy(release: ReleaseCandidateItem): string {
+  return t('bookRequests.releases.narratedBy', { names: formatConjunctionList(release.narrators) })
+}
+
+/** The first `shown` readers; the chip counts the rest, and the opened score lists them all. */
+function narratorNames(release: ReleaseCandidateItem, shown: number): string {
+  return formatList(release.narrators.slice(0, shown))
 }
 
 function addedDate(release: ReleaseCandidateItem): string | null {
@@ -1678,6 +1698,32 @@ function showEverySource(): void {
                           <span class="sr-only @min-[35rem]:not-sr-only">{{ protocolText(release) }}</span>
                         </span>
                         <span v-if="!sharedIndexer" :class="[CHIP, indexerChipClass(release)]">{{ release.indexerName }}</span>
+                        <!--
+                          Who reads it, beside where it comes from: the one thing that tells two
+                          recordings of the same book apart. Two names on a wide box and one on a
+                          phone, where this line is otherwise a lone icon; the rest are counted.
+                        -->
+                        <span
+                          v-if="release.narrators.length && !sharedNarrator"
+                          data-narrators
+                          :class="[CHIP, 'min-w-0 border-border text-foreground']"
+                          :title="narratedBy(release)"
+                        >
+                          <Mic :size="12" class="flex-none text-muted-foreground" aria-hidden="true" />
+                          <span class="sr-only">{{ narratedBy(release) }}</span>
+                          <span
+                            v-for="shown in NARRATORS_SHOWN"
+                            :key="shown"
+                            aria-hidden="true"
+                            class="truncate"
+                            :class="shown === 1 ? '@min-[35rem]:hidden' : 'hidden @min-[35rem]:inline'"
+                          >
+                            {{ narratorNames(release, shown) }}
+                            <span v-if="release.narrators.length > shown" class="text-muted-foreground">{{
+                              t('bookRequests.releases.moreNarrators', { count: release.narrators.length - shown })
+                            }}</span>
+                          </span>
+                        </span>
                       </div>
                       <div class="col-[2/-1] row-start-4 flex h-5 min-w-0 items-center gap-1.5 overflow-hidden @min-[35rem]:contents">
                         <span v-if="isBest(index)" :class="[CHIP, TONE_CHIPS.primary, '@min-[35rem]:order-first']">
@@ -1725,6 +1771,10 @@ function showEverySource(): void {
                     >
                       <div v-if="isExpanded(release)" class="grid gap-1.5 text-[12.5px] text-muted-foreground">
                         <p v-if="skipText(release)" class="max-w-[70ch]">{{ skipText(release) }}</p>
+                        <p v-if="release.narrators.length > 1" class="max-w-[70ch] text-[13px] text-foreground">
+                          <Mic :size="14" class="me-1.5 inline-block align-[-2px] text-muted-foreground" aria-hidden="true" />
+                          {{ narratedBy(release) }}
+                        </p>
                         <template v-if="release.reasons.length">
                           <p class="text-[13px] font-medium text-foreground">{{ t('bookRequests.releases.scoreBreakdown') }}</p>
                           <ul class="flex flex-wrap gap-1.5" :aria-label="t('bookRequests.releases.scoreBreakdown')">

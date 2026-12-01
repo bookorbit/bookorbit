@@ -16,6 +16,7 @@ function release(overrides: Partial<ReleaseCandidateItem> = {}): ReleaseCandidat
     format: null,
     formats: [],
     language: null,
+    narrators: [],
     fileCount: null,
     freeleech: false,
     vipOnly: false,

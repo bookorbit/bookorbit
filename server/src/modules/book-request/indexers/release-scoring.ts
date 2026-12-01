@@ -204,6 +204,7 @@ export function toReleaseItem(scored: ScoredRelease, indexerName: string, reques
     format: formats[0] ?? null,
     formats,
     language: resolveLanguage(candidate),
+    narrators: candidate.narrators ?? [],
     fileCount,
     freeleech: candidate.freeleech ?? false,
     vipOnly: candidate.vipOnly ?? false,

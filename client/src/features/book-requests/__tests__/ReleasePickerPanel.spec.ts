@@ -93,6 +93,7 @@ function release(overrides: Partial<ReleaseCandidateItem> = {}): ReleaseCandidat
     format: 'epub',
     formats: ['epub', 'azw3', 'mobi'],
     language: 'ENG',
+    narrators: [],
     fileCount: null,
     freeleech: false,
     vipOnly: false,
@@ -881,6 +882,95 @@ describe('ReleasePickerPanel', () => {
       const wrapper = await render({ ...MIXED, releases: [release()], indexers: [status()] })
 
       expect(wrapper.findAll('[aria-pressed]').some((option) => option.text().startsWith('Hide VIP only'))).toBe(false)
+    })
+  })
+
+  describe('narrators', () => {
+    const HOBBIT = {
+      ...MIXED,
+      releases: [
+        release({ guid: 'serkis', title: 'The Hobbit', narrators: ['Andy Serkis'], score: 92 }),
+        release({ guid: 'inglis', title: 'The Hobbit', narrators: ['Rob Inglis'], score: 84 }),
+        release({
+          guid: 'bbc',
+          title: 'The Hobbit: BBC Radio Dramatisation',
+          narrators: ['Paul Daneman', 'Anthony Jackson', 'Heron Carvic'],
+          score: 71,
+        }),
+        release({ guid: 'unnamed', title: 'The Hobbit [Unabridged]', narrators: [], score: 49 }),
+      ],
+      indexers: [status()],
+    }
+
+    function chip(row: DOMWrapper<Element>) {
+      return row.find('[data-narrators]')
+    }
+
+    /** Three releases with one title, told apart by nothing but who reads them. */
+    it('names the reader on each release that has one, and nothing on a release that names nobody', async () => {
+      const wrapper = await render(HOBBIT)
+      const rows = releaseRows(wrapper)
+
+      expect(chip(rows[0]).attributes('title')).toBe('Narrated by Andy Serkis')
+      expect(chip(rows[1]).attributes('title')).toBe('Narrated by Rob Inglis')
+      expect(chip(rows[3]).exists()).toBe(false)
+    })
+
+    /** One name and the rest counted on a phone, two names and the rest counted on a wide box. */
+    it('shows the first readers of a cast and counts the rest', async () => {
+      const wrapper = await render(HOBBIT)
+      const variants = chip(releaseRows(wrapper)[2]).findAll('span[aria-hidden="true"]')
+
+      expect(variants.map((variant) => variant.text().replace(/\s+/g, ' '))).toEqual(['Paul Daneman +2', 'Paul Daneman, Anthony Jackson +1'])
+      expect(chip(releaseRows(wrapper)[2]).find('.sr-only').text()).toBe('Narrated by Paul Daneman, Anthony Jackson, and Heron Carvic')
+    })
+
+    it('lists every reader of a cast in the opened score', async () => {
+      const wrapper = await render(HOBBIT)
+      const row = releaseRows(wrapper)[2]
+      await row.get('button[aria-expanded]').trigger('click')
+
+      expect(
+        releaseRows(wrapper)[2]
+          .findAll('p')
+          .some((p) => p.text() === 'Narrated by Paul Daneman, Anthony Jackson, and Heron Carvic'),
+      ).toBe(true)
+    })
+
+    it('narrows the list to one reader, keeping a pack that includes them', async () => {
+      const wrapper = await render(HOBBIT)
+      const option = wrapper.findAll('[aria-pressed]').find((entry) => entry.text().startsWith('Rob Inglis'))
+      await option!.trigger('click')
+
+      expect(releaseRows(wrapper).map((row) => row.text())).toHaveLength(1)
+      expect(chip(releaseRows(wrapper)[0]).attributes('title')).toBe('Narrated by Rob Inglis')
+    })
+
+    /** Most books have one recording; its reader then settles nothing, so it is said once. */
+    it('says a reader every release shares once, above the list, and offers no filter for it', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [
+          release({ guid: 'a', title: 'Project Hail Mary', narrators: ['Ray Porter'] }),
+          release({ guid: 'b', title: 'Project Hail Mary', narrators: ['Ray Porter'] }),
+        ],
+        indexers: [status()],
+      })
+
+      expect(wrapper.text()).toContain('all narrated by Ray Porter')
+      expect(releaseRows(wrapper).some((row) => chip(row).exists())).toBe(false)
+      expect(wrapper.findAll('[aria-pressed]').some((option) => option.text().startsWith('Ray Porter'))).toBe(false)
+    })
+
+    it('keeps the reader on each row when one release names nobody', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [release({ guid: 'a', narrators: ['Ray Porter'] }), release({ guid: 'b', narrators: [] })],
+        indexers: [status()],
+      })
+
+      expect(wrapper.text()).not.toContain('all narrated by')
+      expect(chip(releaseRows(wrapper)[0]).exists()).toBe(true)
     })
   })
 

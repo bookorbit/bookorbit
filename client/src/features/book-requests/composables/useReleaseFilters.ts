@@ -8,7 +8,7 @@ export const RELEASE_SORT_KEYS = ['score', 'seeders', 'size', 'bitrate', 'added'
 export type ReleaseSortKey = (typeof RELEASE_SORT_KEYS)[number]
 
 /** Which filter a facet count must ignore so a chip never hides its own options. */
-export type ReleaseFilterKey = 'language' | 'format' | 'audio' | 'files' | 'flags' | 'source'
+export type ReleaseFilterKey = 'language' | 'format' | 'narrator' | 'audio' | 'files' | 'flags' | 'source'
 
 /** The rungs an audiobook encode actually lands on; anything between them separates nothing. */
 const BITRATE_STEPS = [64, 96, 128] as const
@@ -23,6 +23,7 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
   const sortKey = ref<ReleaseSortKey>('score')
   const language = ref<string | null>(null)
   const format = ref<string | null>(null)
+  const narrator = ref<string | null>(null)
   const channels = ref<number | null>(null)
   const fileLayout = ref<ReleaseFileLayout | null>(null)
   /** A floor rather than a band: an approver wants "this good or better", never "exactly this". */
@@ -37,6 +38,11 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
 
   function passesFormat(release: ReleaseCandidateItem): boolean {
     return format.value === null || formatKeys(release).includes(format.value)
+  }
+
+  /** A release that names no reader is not by the one asked for, so it fails any choice. */
+  function passesNarrator(release: ReleaseCandidateItem): boolean {
+    return narrator.value === null || release.narrators.includes(narrator.value)
   }
 
   function passesChannels(release: ReleaseCandidateItem): boolean {
@@ -70,6 +76,7 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
   function passesAllExcept(release: ReleaseCandidateItem, except?: ReleaseFilterKey): boolean {
     if (except !== 'language' && !passesLanguage(release)) return false
     if (except !== 'format' && !passesFormat(release)) return false
+    if (except !== 'narrator' && !passesNarrator(release)) return false
     if (except !== 'audio' && !passesChannels(release)) return false
     if (except !== 'audio' && !passesBitrate(release)) return false
     if (except !== 'files' && !passesFiles(release)) return false
@@ -109,6 +116,7 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
     () =>
       language.value !== null ||
       format.value !== null ||
+      narrator.value !== null ||
       channels.value !== null ||
       fileLayout.value !== null ||
       minBitrate.value > 0 ||
@@ -170,6 +178,8 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
 
   const languageFacets = computed(() => facetsOf(candidatesFor('language'), (release) => languageKey(release.language)))
   const formatFacets = computed(() => facetsOf(candidatesFor('format'), formatKeys))
+  /** A pack that names two readers counts under both, as a release in three formats counts under each. */
+  const narratorFacets = computed(() => facetsOf(candidatesFor('narrator'), (release) => release.narrators))
   const channelFacets = computed(() =>
     facetsOf(candidatesFor('audio'), (release) => (release.audio?.channels ? String(release.audio.channels) : null)).map((facet) => ({
       ...facet,
@@ -215,6 +225,10 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
     format.value = format.value === value ? null : value
   }
 
+  function selectNarrator(value: string) {
+    narrator.value = narrator.value === value ? null : value
+  }
+
   function selectChannels(value: number) {
     channels.value = channels.value === value ? null : value
   }
@@ -242,6 +256,7 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
   function clearFilters() {
     language.value = null
     format.value = null
+    narrator.value = null
     channels.value = null
     fileLayout.value = null
     minBitrate.value = 0
@@ -260,6 +275,7 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
     sortKey,
     language,
     format,
+    narrator,
     channels,
     fileLayout,
     minBitrate,
@@ -275,6 +291,7 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
     availableSortKeys,
     languageFacets,
     formatFacets,
+    narratorFacets,
     channelFacets,
     fileFacets,
     bitrateFacets,
@@ -284,6 +301,7 @@ export function useReleaseFilters(releases: Ref<ReleaseCandidateItem[]>) {
     selectSort,
     selectLanguage,
     selectFormat,
+    selectNarrator,
     selectChannels,
     selectFileLayout,
     selectMinBitrate,
