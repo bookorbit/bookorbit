@@ -4210,6 +4210,12 @@ export class BookService {
     }
   }
 
+  async getPersonalNote(id: number, user: RequestUser): Promise<Pick<BookDetailDto, 'personalNote'>> {
+    await this.verifyBookAccess(id, user);
+    const note = await this.userBookNoteService.findOne(user.id, id);
+    return { personalNote: note?.note ?? null };
+  }
+
   async updatePersonalNote(id: number, dto: UpdatePersonalNoteDto, user: RequestUser): Promise<BookDetailDto> {
     await this.verifyBookAccess(id, user);
     // A body without `note` leaves the note alone, as an omitted key does on the other partial

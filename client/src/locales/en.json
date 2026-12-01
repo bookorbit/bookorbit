@@ -7951,7 +7951,11 @@
           "editAria": "Edit personal review",
           "placeholder": "Private review",
           "clearAria": "Clear personal review",
-          "cancelEditAria": "Cancel personal review edit"
+          "cancelEditAria": "Cancel personal review edit",
+          "read": "Read review",
+          "add": "Add personal review",
+          "updated": "Updated {date}",
+          "saveFailed": "Failed to save personal review."
         },
         "editCover": "Edit cover",
         "viewCover": "View larger cover",
@@ -15789,6 +15793,10 @@
       "thisRead": "This read",
       "allHighlights": "{count, plural, one {The highlight from this read} other {All # highlights from this read}}",
       "readingLog": "Reading log"
+    },
+    "personalReview": {
+      "loading": "Loading personal review",
+      "failed": "The personal review could not load."
     },
     "rating": {
       "group": "Rate this read",
