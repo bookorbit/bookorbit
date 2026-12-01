@@ -23,10 +23,6 @@ const parser = new XMLParser({
   isArray: (name) => name === 'entry' || name === 'link' || name === 'author',
 });
 
-function makeService() {
-  return new OpdsService();
-}
-
 function parseFeed(xml: string): Record<string, any> {
   const root = parser.parse(xml);
   expect(root.feed).toBeDefined();
@@ -127,7 +123,7 @@ function assertNavigationFeed(xml: string, expectedEntryTypes: Record<string, st
 
 describe('OPDS 1.2 conformance', () => {
   it('generates a conformant root navigation feed', () => {
-    const xml = makeService().generateRootNavigation();
+    const xml = new OpdsService().generateRootNavigation();
     assertNavigationFeed(xml, {
       'All Books': OPDS_MIME_ACQ,
       'Recent Books': OPDS_MIME_ACQ,
@@ -141,7 +137,7 @@ describe('OPDS 1.2 conformance', () => {
   });
 
   it('generates a conformant libraries navigation feed', () => {
-    const xml = makeService().generateLibrariesNavigation([
+    const xml = new OpdsService().generateLibrariesNavigation([
       { id: 1, name: 'Fiction', bookCount: 42 },
       { id: 2, name: 'Non-Fiction', bookCount: 13 },
     ]);
@@ -149,27 +145,27 @@ describe('OPDS 1.2 conformance', () => {
   });
 
   it('generates a conformant collections navigation feed', () => {
-    const xml = makeService().generateCollectionsNavigation([{ id: 5, name: 'Favorites', bookCount: 7 }]);
+    const xml = new OpdsService().generateCollectionsNavigation([{ id: 5, name: 'Favorites', bookCount: 7 }]);
     assertNavigationFeed(xml, { Favorites: OPDS_MIME_ACQ });
   });
 
   it('generates a conformant smart-scopes navigation feed', () => {
-    const xml = makeService().generateSmartScopesNavigation([{ id: 3, name: 'Unread', icon: null }]);
+    const xml = new OpdsService().generateSmartScopesNavigation([{ id: 3, name: 'Unread', icon: null }]);
     assertNavigationFeed(xml, { Unread: OPDS_MIME_ACQ });
   });
 
   it('generates a conformant authors navigation feed', () => {
-    const xml = makeService().generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }]);
+    const xml = new OpdsService().generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }]);
     assertNavigationFeed(xml, { 'Frank Herbert': OPDS_MIME_ACQ });
   });
 
   it('generates a conformant series navigation feed', () => {
-    const xml = makeService().generateSeriesNavigation([{ id: 42, name: 'The Lord of the Rings', bookCount: 3 }]);
+    const xml = new OpdsService().generateSeriesNavigation([{ id: 42, name: 'The Lord of the Rings', bookCount: 3 }]);
     assertNavigationFeed(xml, { 'The Lord of the Rings': OPDS_MIME_ACQ });
   });
 
   it('generates a conformant acquisition feed and entry', () => {
-    const xml = makeService().generateAcquisitionFeed(
+    const xml = new OpdsService().generateAcquisitionFeed(
       'Catalog',
       'urn:bookorbit:catalog',
       [sampleBook()],
@@ -194,7 +190,7 @@ describe('OPDS 1.2 conformance', () => {
     const entry = entries(feed)[0];
     assertEntryEssentials(entry);
 
-    const acquisition = links(entry).find((link) => link['@_rel'] === ACQ_REL || link['@_rel'] === 'http://opds-spec.org/acquisition/open-access');
+    const acquisition = linkByRel(entry, ACQ_REL);
     expect(acquisition?.['@_type']).toBe('application/epub+zip');
     expect(linkByRel(entry, IMAGE_REL)?.['@_type']).toBe('image/jpeg');
     expect(linkByRel(entry, THUMBNAIL_REL)?.['@_type']).toBe('image/jpeg');
@@ -204,7 +200,7 @@ describe('OPDS 1.2 conformance', () => {
   });
 
   it('generates a conformant OpenSearch descriptor', () => {
-    const xml = makeService().generateOpenSearchDescription();
+    const xml = new OpdsService().generateOpenSearchDescription();
     const description = parser.parse(xml).OpenSearchDescription;
 
     expect(description).toBeDefined();
