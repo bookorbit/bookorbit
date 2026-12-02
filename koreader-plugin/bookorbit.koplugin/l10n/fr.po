@@ -250,15 +250,15 @@ msgstr "%1 h%2 m"
 
 #: bookorbit_board_data.lua bookorbit_catalog_util.lua bookorbit_menu_ui.lua
 msgid "just now"
-msgstr "Juste maintenant"
+msgstr "maintenant"
 
 #: bookorbit_board_data.lua bookorbit_catalog_util.lua bookorbit_menu_ui.lua
 msgid "%1 min ago"
-msgstr "%1 il y a peu"
+msgstr "hace %1 min"
 
 #: bookorbit_board_data.lua bookorbit_catalog_util.lua bookorbit_menu_ui.lua
 msgid "%1 h ago"
-msgstr "%1 h il y a"
+msgstr "hace %1 h"
 
 #: bookorbit_board_data.lua bookorbit_catalog_util.lua bookorbit_menu_ui.lua
 msgid "yesterday"
@@ -654,7 +654,7 @@ msgstr "Nouveau badge"
 #: bookorbit_detail_view.lua bookorbit_download_sheet.lua
 #: bookorbit_list_data.lua bookorbit_list_view.lua bookorbit_text_pages.lua
 msgid "%1 of %2"
-msgstr "%1 des%2"
+msgstr "%1 sur %2"
 
 #: bookorbit_board_decor.lua
 msgid "Books you download and never open collect dust here."
@@ -803,12 +803,12 @@ msgstr "Livres attendant leur tour"
 
 #: bookorbit_board_edit.lua bookorbit_board_widgets.lua
 msgid "Want to read"
-msgstr "Je veux lire"
+msgstr "À lire"
 
 #: bookorbit_board_edit.lua bookorbit_board_widgets.lua
 #: bookorbit_catalog_board.lua bookorbit_detail_data.lua
 msgid "Continue reading"
-msgstr "Continuer la lecture"
+msgstr "Poursuivre la lecture"
 
 #: bookorbit_board_edit.lua
 msgid "Your current book with Resume"
@@ -878,7 +878,7 @@ msgstr "Découvrir"
 #: bookorbit_board_edit.lua bookorbit_board_widgets.lua bookorbit_catalog.lua
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 msgid "Recently added"
-msgstr "Ajouté récemment"
+msgstr "Añadidos recientemente"
 
 #: bookorbit_board_edit.lua
 msgid "The newest books in your library"
@@ -928,7 +928,7 @@ msgstr "Chaque auteur"
 #: bookorbit_catalog_detail.lua bookorbit_detail_data.lua
 #: bookorbit_list_pages.lua bookorbit_menu_sheet.lua
 msgid "Collections"
-msgstr "Recouvrement"
+msgstr "Colecciones"
 
 #: bookorbit_board_edit.lua
 msgid "Your collections"
@@ -951,12 +951,12 @@ msgstr "Livres sur cet appareil, et espace gauche"
 #: bookorbit_catalog_lists.lua bookorbit_detail_view.lua
 #: bookorbit_menu_sheet.lua
 msgid "On device"
-msgstr "Sur le dispositif"
+msgstr "En el appareil"
 
 #: bookorbit_board_edit.lua bookorbit_board_widgets.lua
 #: bookorbit_catalog_lists.lua
 msgid "Search"
-msgstr "Recherche"
+msgstr "Rechercher"
 
 #: bookorbit_board_edit.lua
 msgid "Search your library"
@@ -977,7 +977,7 @@ msgstr "Dernière synchronisation, avec Sync maintenant"
 #: bookorbit_board_edit.lua bookorbit_menu_sheet.lua
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
 msgid "Sync status"
-msgstr "Statut sync"
+msgstr "État de synchronisation"
 
 #: bookorbit_board_edit.lua
 msgid "A cat that keeps you company"
@@ -1241,7 +1241,7 @@ msgstr "Réinitialiser"
 #: bookorbit_board_store.lua bookorbit_catalog_detail.lua
 #: bookorbit_menu_sheet.lua bookorbit_settings_page.lua
 msgid "Home"
-msgstr "Sommaire"
+msgstr "Inicio"
 
 #: bookorbit_board_store.lua
 msgid "Insights"
@@ -1266,7 +1266,7 @@ msgstr "Sélectionne dans votre bibliothèque"
 #: bookorbit_board_widgets.lua bookorbit_detail_data.lua
 #: bookorbit_download_sheet.lua
 msgid "Start reading"
-msgstr "Commencez à lire"
+msgstr "Empezar a lire"
 
 #: bookorbit_board_widgets.lua
 msgid "Shuffle"
@@ -1283,7 +1283,7 @@ msgstr "Continuer la lecture ·%1 des%2"
 #: bookorbit_board_widgets.lua bookorbit_detail_data.lua
 #: bookorbit_list_data.lua bookorbit_list_pages.lua
 msgid "%1 left"
-msgstr "%1 gauche"
+msgstr "%1 restantes"
 
 #: bookorbit_board_widgets.lua bookorbit_book_peek.lua
 #: bookorbit_catalog_detail.lua bookorbit_catalog_lists.lua
@@ -1388,8 +1388,8 @@ msgstr "%1 derrière le rythme"
 #: bookorbit_board_widgets.lua bookorbit_list_data.lua
 msgid "%1 of 1 book"
 msgid_plural "%1 of %2 books"
-msgstr[0] "%1 de 1 livre"
-msgstr[1] "%1 des%2 livres"
+msgstr[0] "%1 sur %2 livre"
+msgstr[1] "%1 sur %2 livres"
 
 #: bookorbit_board_widgets.lua
 msgid "Less"
@@ -1456,7 +1456,7 @@ msgstr[1] "%1 jours lire"
 #: bookorbit_board_widgets.lua bookorbit_catalog_lists.lua
 #: bookorbit_detail_view.lua
 msgid "All %1"
-msgstr "Tous%1"
+msgstr "Tous (%1)"
 
 #: bookorbit_board_widgets.lua
 msgid "Books you start show up here."
@@ -1469,7 +1469,7 @@ msgstr "Vos surlignages reviennent ici, un par jour."
 #: bookorbit_board_widgets.lua bookorbit_catalog_board.lua
 #: bookorbit_catalog_lists.lua bookorbit_detail_view.lua
 msgid "In progress"
-msgstr "En cours"
+msgstr "En progression"
 
 #: bookorbit_board_widgets.lua
 msgid "Mark books Want to read and they wait here."
@@ -1493,11 +1493,11 @@ msgstr "Terminé en%1"
 
 #: bookorbit_board_widgets.lua bookorbit_list_pages.lua
 msgid "See all"
-msgstr "Voir tout"
+msgstr "Ver todo"
 
 #: bookorbit_board_widgets.lua bookorbit_catalog.lua
 msgid "Loading…"
-msgstr "Chargement..."
+msgstr "Chargement…"
 
 #: bookorbit_board_widgets.lua
 msgid "Connect to Wi-Fi to fill this shelf."
@@ -1505,7 +1505,7 @@ msgstr "Connectez-vous au Wi-Fi pour remplir cette étagère."
 
 #: bookorbit_board_widgets.lua bookorbit_catalog.lua
 msgid "Nothing here yet."
-msgstr "Rien ici."
+msgstr "Aún no hay nada."
 
 #: bookorbit_board_widgets.lua
 msgid "book"
@@ -1575,15 +1575,15 @@ msgstr "Synchronisation"
 #: bookorbit_board_widgets.lua bookorbit_menu_sheet.lua
 #: bookorbit_status_page.lua
 msgid "Synced"
-msgstr "Synchronisé"
+msgstr "Synchronisedo"
 
 #: bookorbit_board_widgets.lua bookorbit_catalog_board.lua
 msgid "saved %1"
-msgstr "sauvé%1"
+msgstr "enregistré %1"
 
 #: bookorbit_board_widgets.lua bookorbit_menu_sheet.lua
 msgid "Connect"
-msgstr "Connexion"
+msgstr "Conectar"
 
 #: bookorbit_board_widgets.lua bookorbit_book_sheet.lua
 #: bookorbit_status_page.lua
@@ -1725,11 +1725,11 @@ msgstr "Impossible de dessiner ce widget."
 #: bookorbit_catalog_bulk_download.lua bookorbit_catalog_util.lua
 #: bookorbit_catalog_widgets.lua bookorbit_detail_data.lua
 msgid "Untitled"
-msgstr "Sans titre"
+msgstr "Sin título"
 
 #: bookorbit_book_peek.lua bookorbit_download_sheet.lua
 msgid "%1, to %2"
-msgstr "%1, pour%2"
+msgstr "%1, dans %2"
 
 #: bookorbit_book_peek.lua
 msgid "%1 · %2%"
@@ -1737,12 +1737,12 @@ msgstr "%1·%2%"
 
 #: bookorbit_book_peek.lua bookorbit_catalog_lists.lua
 msgid "Not on this device"
-msgstr "Pas sur ce dispositif"
+msgstr "No está dans este appareil"
 
 #: bookorbit_book_peek.lua bookorbit_catalog_lists.lua
 #: bookorbit_detail_data.lua bookorbit_update_sheet.lua
 msgid "On this device"
-msgstr "Sur ce dispositif"
+msgstr "En este appareil"
 
 #: bookorbit_book_peek.lua bookorbit_detail_data.lua
 msgctxt "Action"
@@ -1756,7 +1756,7 @@ msgstr "Détails"
 #: bookorbit_book_peek.lua bookorbit_catalog_detail.lua
 #: bookorbit_detail_view.lua bookorbit_text_pages.lua
 msgid "About this book"
-msgstr "A propos de ce livre"
+msgstr "Sobre este livre"
 
 #: bookorbit_book_peek.lua bookorbit_text_pages.lua
 msgid "Genres & tags"
@@ -1772,7 +1772,7 @@ msgstr "Séjours dans votre bibliothèque"
 
 #: bookorbit_book_peek.lua bookorbit_catalog_detail.lua
 msgid "Download options"
-msgstr "Options de téléchargement"
+msgstr "Opciones sur téléchargement"
 
 #: bookorbit_book_peek.lua
 msgid "Edition, folder and file name"
@@ -1793,7 +1793,7 @@ msgstr "Désélectionner"
 #: bookorbit_book_peek.lua bookorbit_catalog_board.lua
 #: bookorbit_catalog_detail.lua
 msgid "Open the file browser to remove this book."
-msgstr "Ouvrez le navigateur de fichiers pour supprimer ce livre."
+msgstr "Abre el explorateur sur fichiers para retirer este livre."
 
 #: bookorbit_book_sheet.lua
 msgid "%1, page %2 of %3"
@@ -1813,7 +1813,7 @@ msgstr "Non encore vérifié"
 
 #: bookorbit_book_sheet.lua bookorbit_main_menu.lua
 msgid "This device"
-msgstr "Ce dispositif"
+msgstr "Este appareil"
 
 #: bookorbit_book_sheet.lua bookorbit_catalog.lua bookorbit_main_menu.lua
 #: bookorbit_settings_page.lua bookorbit_sync_sheet.lua main.lua
@@ -1822,7 +1822,7 @@ msgstr "BookOrbit"
 
 #: bookorbit_book_sheet.lua bookorbit_settings_page.lua
 msgid "BookOrbit is further ahead"
-msgstr "Le BookOrbit est plus loin"
+msgstr "BookOrbit va dans avance"
 
 #: bookorbit_book_sheet.lua
 msgid "BookOrbit has an earlier place"
@@ -1860,7 +1860,7 @@ msgstr ""
 
 #: bookorbit_book_sheet.lua
 msgid "When BookOrbit is ahead"
-msgstr "Quand le livre est en avance"
+msgstr "Quand BookOrbit est en avance"
 
 #: bookorbit_book_sheet.lua
 msgid "When BookOrbit is behind"
@@ -1868,11 +1868,11 @@ msgstr "Quand le livre est derrière"
 
 #: bookorbit_book_sheet.lua bookorbit_settings_page.lua
 msgid "Ask"
-msgstr "Demande"
+msgstr "Preguntar"
 
 #: bookorbit_book_sheet.lua bookorbit_menu_sheet.lua
 msgid "Synced %1"
-msgstr "Synchronisé%1"
+msgstr "Synchronisedo %1"
 
 #: bookorbit_book_sheet.lua
 msgid "In BookOrbit"
@@ -1884,12 +1884,12 @@ msgstr "Non encore égalé"
 
 #: bookorbit_book_sheet.lua bookorbit_menu_sheet.lua bookorbit_status_page.lua
 msgid "Syncing…"
-msgstr "Synchronisation..."
+msgstr "Synchronisation…"
 
 #: bookorbit_book_sheet.lua bookorbit_main_menu.lua
 #: bookorbit_settings_page.lua
 msgid "Open BookOrbit"
-msgstr "Ouvrir le livre"
+msgstr "Ouvrir BookOrbit"
 
 #: bookorbit_book_sheet.lua
 msgid "Could not sync: %1"
@@ -1908,7 +1908,7 @@ msgstr ""
 
 #: bookorbit_book_sheet.lua bookorbit_settings_page.lua
 msgid "Auto-sync"
-msgstr "Synchronisation automatique"
+msgstr "Synchronisation automática"
 
 #: bookorbit_book_sheet.lua
 msgid "For every book"
@@ -1997,15 +1997,15 @@ msgstr "Dossier"
 #: bookorbit_bulk_sheet.lua bookorbit_catalog.lua
 #: bookorbit_catalog_bulk_download.lua bookorbit_catalog_lists.lua
 msgid "Format"
-msgstr "Format"
+msgstr "Formato"
 
 #: bookorbit_bulk_sheet.lua bookorbit_catalog_bulk_download.lua
 msgid "Files already there"
-msgstr "Fichiers déjà là"
+msgstr "Archivos ya existentes"
 
 #: bookorbit_bulk_sheet.lua bookorbit_catalog_bulk_download.lua
 msgid "Read-aloud EPUBs"
-msgstr "EPUBs à lecture orale"
+msgstr "EPUB dans voz alta"
 
 #: bookorbit_bulk_sheet.lua
 msgid "How"
@@ -2042,7 +2042,7 @@ msgstr "Téléchargement : %1 sur %2"
 
 #: bookorbit_bulk_sheet.lua bookorbit_catalog_bulk_download.lua
 msgid "Getting ready…"
-msgstr "Je me prépare..."
+msgstr "Preparando…"
 
 #: bookorbit_bulk_sheet.lua bookorbit_catalog_bulk_download.lua
 #: bookorbit_catalog_download.lua bookorbit_download_sheet.lua
@@ -2059,7 +2059,7 @@ msgstr "Échec"
 
 #: bookorbit_bulk_sheet.lua bookorbit_catalog_bulk_download.lua
 msgid "Failed"
-msgstr "Échec"
+msgstr "Fallido"
 
 #: bookorbit_bulk_sheet.lua
 msgid "Stop after this book"
@@ -2067,11 +2067,11 @@ msgstr "Arrête après ce livre"
 
 #: bookorbit_bulk_sheet.lua bookorbit_catalog_bulk_download.lua
 msgid "Stopping after this book…"
-msgstr "Arrêter après ce livre..."
+msgstr "Deteniéndose después sur este livre…"
 
 #: bookorbit_bulk_sheet.lua bookorbit_catalog_bulk_download.lua
 msgid "%1, and %2 more"
-msgstr "%1 et%2 plus"
+msgstr "%1 et %2 plus"
 
 #: bookorbit_bulk_sheet.lua
 msgid "These did not download"
@@ -2089,35 +2089,37 @@ msgstr "Affichage sur le périphérique"
 #: bookorbit_download_sheet.lua bookorbit_list_pages.lua
 #: bookorbit_signin_page.lua bookorbit_sync_sheet.lua
 msgid "Done"
-msgstr "Fait"
+msgstr "Hecho"
 
 #: bookorbit_catalog.lua
 msgid "BookOrbit login failed. Check your KOReader credentials."
-msgstr "La connexion a échoué. Vérifiez vos identifiants KOReader."
+msgstr ""
+"Erreur sur inicio sur sesión dans BookOrbit. Comprueba vos credenciales sur "
+"KOReader."
 
 #: bookorbit_catalog.lua bookorbit_main_menu.lua bookorbit_signin_page.lua
 msgid "Could not reach the BookOrbit server: %1"
-msgstr "Impossible d'atteindre le serveur --BookOrbit--%1"
+msgstr "No se pudo conectar con el servidor sur BookOrbit: %1"
 
 #: bookorbit_catalog.lua
 msgid "Could not reach the BookOrbit server."
-msgstr "Impossible d'atteindre le serveur ."
+msgstr "No se pudo conectar con el servidor sur BookOrbit."
 
 #: bookorbit_catalog.lua
 msgid "Refreshing..."
-msgstr "Rafraîchir..."
+msgstr "Actualizando..."
 
 #: bookorbit_catalog.lua bookorbit_catalog_detail.lua
 msgid "Offline cache"
-msgstr "cache hors ligne"
+msgstr "Caché hors ligne"
 
 #: bookorbit_catalog.lua
 msgid "Filter: %1"
-msgstr "Filtre & #160;: %1"
+msgstr "Filtro: %1"
 
 #: bookorbit_catalog.lua
 msgid "Results page %1"
-msgstr "Page des résultats%1"
+msgstr "Page sur resultados %1"
 
 #: bookorbit_catalog.lua
 msgid "Loading..."
@@ -2125,72 +2127,72 @@ msgstr "Chargement..."
 
 #: bookorbit_catalog.lua
 msgid "BookOrbit server error (%1)."
-msgstr "Erreur de serveur --%1) ."
+msgstr "Erreur del servidor BookOrbit (%1)."
 
 #: bookorbit_catalog.lua
 msgid "Could not reach the BookOrbit server. Check your connection."
-msgstr "Impossible d'atteindre le serveur . Vérifiez votre connexion."
+msgstr "No se pudo alcanzar el servidor BookOrbit. Comprueba votre connexion."
 
 #: bookorbit_catalog.lua
 msgid "No libraries you can access."
-msgstr "Aucune bibliothèque à laquelle vous pouvez accéder."
+msgstr "No tienes bibliothèques a las que acceder."
 
 #: bookorbit_catalog.lua
 msgid "No collections yet."
-msgstr "Pas encore de collections."
+msgstr "Aún no hay colecciones."
 
 #: bookorbit_catalog.lua
 msgid "No SmartScopes yet."
-msgstr "Pas encore de \"SmartScopes\"."
+msgstr "Aún no hay SmartScopes."
 
 #: bookorbit_catalog.lua
 msgid "No authors found."
-msgstr "Aucun auteur trouvé."
+msgstr "No se encontraron auteurs."
 
 #: bookorbit_catalog.lua
 msgid "No series found."
-msgstr "Aucune série trouvée."
+msgstr "No se han encontrado séries."
 
 #: bookorbit_catalog.lua
 msgid "No books match \"%1\"."
-msgstr "Aucun livre ne correspond \"%1\"."
+msgstr "No hay livres que coincidan con \"%1\"."
 
 #: bookorbit_catalog.lua
 msgid "No books match these filters."
-msgstr "Aucun livre ne correspond à ces filtres."
+msgstr "No hay livres que coincidan con estos filtres."
 
 #: bookorbit_catalog.lua
 msgid "No books here yet."
-msgstr "Pas encore de livres."
+msgstr "Aún no hay livres aquí."
 
 #: bookorbit_catalog.lua bookorbit_catalog_detail.lua
 #: bookorbit_catalog_lists.lua
 msgid "Opening %1…"
-msgstr "Ouverture%1..."
+msgstr "Abriendo %1…"
 
 #: bookorbit_catalog.lua
 msgid "Filter this list"
-msgstr "Filtrer cette liste"
+msgstr "Filtrer esta lista"
 
 #: bookorbit_catalog.lua
 msgid "Part of a name"
-msgstr "Partie d'une dénomination"
+msgstr "Parte sur un nombre"
 
 #: bookorbit_catalog.lua
 msgid "Filter"
-msgstr "Filtre"
+msgstr "Filtrer"
 
 #: bookorbit_catalog.lua bookorbit_text_entry.lua
 msgid "Or press Enter on the keyboard"
-msgstr "Ou appuyez sur Entrée sur le clavier"
+msgstr "O pulsa Enter dans el teclado"
 
 #: bookorbit_catalog.lua
 msgid "Filtered by: %1"
-msgstr "Filtré par : %1"
+msgstr "Filtrado por: %1"
 
 #: bookorbit_catalog.lua
 msgid "Show the whole list"
-msgstr "Afficher la liste complète"
+msgstr "Mostrar la lista terminé"
 
 #: bookorbit_catalog.lua bookorbit_list_pages.lua
 msgid "Libraries"
@@ -2198,11 +2200,11 @@ msgstr "Bibliothèques"
 
 #: bookorbit_catalog.lua bookorbit_catalog_lists.lua
 msgid "Opening books…"
-msgstr "Ouvrir des livres..."
+msgstr "Abriendo livres…"
 
 #: bookorbit_catalog.lua
 msgid "No downloaded books are linked on this device yet"
-msgstr "Aucun livre téléchargé n'est encore lié sur cet appareil"
+msgstr "Aún no hay livres téléchargés vinculados dans este appareil"
 
 #: bookorbit_catalog.lua
 msgid "%1 search: %2"
@@ -2210,7 +2212,7 @@ msgstr "%1 recherche: %2"
 
 #: bookorbit_catalog.lua bookorbit_catalog_lists.lua
 msgid "Search: %1"
-msgstr "Rechercher : %1"
+msgstr "Recherche: %1"
 
 #: bookorbit_catalog.lua
 msgid "Search BookOrbit"
@@ -2218,11 +2220,11 @@ msgstr "Rechercher dans BookOrbit"
 
 #: bookorbit_catalog.lua
 msgid "Search in %1"
-msgstr "Chercher dans%1"
+msgstr "Rechercher dans %1"
 
 #: bookorbit_catalog.lua
 msgid "Title, author, series or ISBN"
-msgstr "Titre, auteur, série ou ISBN"
+msgstr "Título, auteur, série ou ISBN"
 
 #: bookorbit_catalog.lua bookorbit_catalog_lists.lua
 #: bookorbit_catalog_util.lua bookorbit_detail_view.lua
@@ -2231,7 +2233,7 @@ msgstr "Tous"
 
 #: bookorbit_catalog.lua
 msgid "Order: %1"
-msgstr "Ordre : %1"
+msgstr "Orden: %1"
 
 #: bookorbit_catalog.lua bookorbit_main_menu.lua
 msgid "%1 (%2)"
@@ -2240,17 +2242,17 @@ msgstr "%1(%2)"
 #: bookorbit_catalog.lua
 msgid "%1 book - Sort: %2"
 msgid_plural "%1 books - Sort: %2"
-msgstr[0] "%1 livre - Tri: %2"
-msgstr[1] "%1 livres - Tri: %2"
+msgstr[0] "%1 livre - Orden: %2"
+msgstr[1] "%1 livres - Trier: %2"
 
 #: bookorbit_catalog.lua
 msgid "Sort: %1"
-msgstr "Tri : %1"
+msgstr "Trier: %1"
 
 #. TRANSLATORS: %1 is the line so far (count and sort), %2 the active filters.
 #: bookorbit_catalog.lua
 msgid "%1 - Filter: %2"
-msgstr "%1- Filtre : %2"
+msgstr "%1 - Filtro: %2"
 
 #: bookorbit_catalog.lua
 msgid "Read %1/%2 - %3"
@@ -2258,7 +2260,7 @@ msgstr "Lu %1/%2 - %3"
 
 #: bookorbit_catalog.lua
 msgid "Sort books"
-msgstr "Tri des livres"
+msgstr "Trier livres"
 
 #: bookorbit_catalog.lua
 msgid "%1 x %2"
@@ -2266,69 +2268,69 @@ msgstr "%1 x%2"
 
 #: bookorbit_catalog.lua
 msgid "Grid (columns x rows)"
-msgstr "Grille (colonnes x lignes)"
+msgstr "Rejilla (columnas x filas)"
 
 #: bookorbit_catalog.lua
 msgid "Read status"
-msgstr "Lire l'état"
+msgstr "Statut sur lectura"
 
 #: bookorbit_catalog.lua
 msgid "The books you selected"
-msgstr "Les livres que vous avez sélectionnés"
+msgstr "Los livres que seleccionaste"
 
 #: bookorbit_catalog.lua bookorbit_catalog_bulk_download.lua
 #: bookorbit_catalog_lists.lua
 msgid "Selected books"
-msgstr "Livres sélectionnés"
+msgstr "Livres la sélection"
 
 #: bookorbit_catalog.lua
 msgid "This page"
-msgstr "Cette page"
+msgstr "Esta page"
 
 #: bookorbit_catalog.lua bookorbit_catalog_bulk_download.lua
 msgid "Current page"
-msgstr "Page actuelle"
+msgstr "Page actual"
 
 #: bookorbit_catalog.lua
 msgid "Everything in this list"
-msgstr "Tout dans cette liste"
+msgstr "Todo dans esta lista"
 
 #: bookorbit_catalog.lua bookorbit_catalog_bulk_download.lua
 msgid "Current list"
-msgstr "Liste actuelle"
+msgstr "Lista actual"
 
 #: bookorbit_catalog.lua
 msgid "View: List"
-msgstr "Affichage : Liste"
+msgstr "Vista: Lista"
 
 #: bookorbit_catalog.lua
 msgid "View: Mosaic"
-msgstr "Vue: Mosaic"
+msgstr "Vista: Mosaico"
 
 #: bookorbit_catalog.lua
 msgid "Titles: Hidden"
-msgstr "Titres : cachés"
+msgstr "Títulos: Ocultos"
 
 #: bookorbit_catalog.lua
 msgid "Titles: Shown"
-msgstr "Titres: Montré"
+msgstr "Títulos: Mostrados"
 
 #: bookorbit_catalog.lua
 msgid "Refresh"
-msgstr "Actualiser"
+msgstr "Actualizar"
 
 #: bookorbit_catalog.lua
 msgid "Filter..."
-msgstr "Filtre..."
+msgstr "Filtrer..."
 
 #: bookorbit_catalog.lua
 msgid "Clear filter"
-msgstr "Effacer le filtre"
+msgstr "Borrar filtro"
 
 #: bookorbit_catalog.lua bookorbit_catalog_bulk_download.lua
 #: bookorbit_catalog_lists.lua
 msgid "Select books"
-msgstr "Choisir des livres"
+msgstr "Seleccionar livres"
 
 #: bookorbit_catalog.lua bookorbit_catalog_lists.lua
 msgid "Download..."
@@ -2336,19 +2338,19 @@ msgstr "Télécharger..."
 
 #: bookorbit_catalog.lua
 msgid "Status: %1"
-msgstr "État : %1"
+msgstr "Statut: %1"
 
 #: bookorbit_catalog.lua
 msgid "Format: %1"
-msgstr "Format: %1"
+msgstr "Formato: %1"
 
 #: bookorbit_catalog.lua
 msgid "Grid: %1"
-msgstr "Grille & #160;: %1"
+msgstr "Rejilla: %1"
 
 #: bookorbit_catalog.lua bookorbit_catalog_dashboard.lua
 msgid "Dashboard"
-msgstr "Tableau de bord"
+msgstr "Panel"
 
 #: bookorbit_catalog.lua bookorbit_menu_sheet.lua
 msgid "Close BookOrbit"
@@ -2356,50 +2358,49 @@ msgstr "Fermer BookOrbit"
 
 #: bookorbit_catalog.lua
 msgid "This BookOrbit server does not support catalog edits."
-msgstr "Ce serveur \"BookOrbit\" ne supporte pas les modifications de catalogue."
+msgstr "Este servidor sur BookOrbit no admite ediciones del catálogo."
 
 #: bookorbit_catalog.lua
 msgid "Loading the next page…"
-msgstr "Chargement de la page suivante..."
+msgstr "Chargement la siguiente page…"
 
 #: bookorbit_catalog_board.lua
 msgid "%1 widget does not fit at this interface size"
 msgid_plural "%1 widgets do not fit at this interface size"
-msgstr[0] "%1 widget ne correspond pas à cette taille d'interface"
-msgstr[1] "%1 widgets ne correspondent pas à cette taille d'interface"
+msgstr[0] "%1 widget no cabe dans este tamaño sur interfaz"
+msgstr[1] "%1 widgets no caben dans este tamaño sur interfaz"
 
 #: bookorbit_catalog_board.lua
 msgid "Tap a widget to move, resize or remove it"
-msgstr ""
-"Appuyez sur un widget pour le déplacer, le redimensionner ou le supprimer"
+msgstr "Toca un widget para moverlo, redimensionarlo ou retirerlo"
 
 #: bookorbit_catalog_board.lua
 msgid "Edit %1"
-msgstr "Modifier%1"
+msgstr "Modifier %1"
 
 #: bookorbit_catalog_board.lua
 msgid "Add widget"
-msgstr "Ajouter un widget"
+msgstr "Ajouter widget"
 
 #: bookorbit_catalog_board.lua bookorbit_catalog_lists.lua
 msgid "All books"
-msgstr "Tous les livres"
+msgstr "Tous los livres"
 
 #: bookorbit_catalog_board.lua
 msgid "Wide"
-msgstr "Large"
+msgstr "Ancho"
 
 #: bookorbit_catalog_board.lua
 msgid "Size"
-msgstr "Taille"
+msgstr "Tamaño"
 
 #: bookorbit_catalog_board.lua
 msgid "Earlier"
-msgstr "Plus tôt"
+msgstr "Antes"
 
 #: bookorbit_catalog_board.lua bookorbit_update_sheet.lua
 msgid "Later"
-msgstr "Plus tard"
+msgstr "Después"
 
 #: bookorbit_catalog_board.lua
 msgid "Page"
@@ -2407,7 +2408,7 @@ msgstr "Page"
 
 #: bookorbit_catalog_board.lua
 msgid "Remove"
-msgstr "Supprimer"
+msgstr "Retirer"
 
 #: bookorbit_catalog_board.lua
 msgid "Add a widget"
@@ -2415,129 +2416,131 @@ msgstr "Ajouter un widget"
 
 #: bookorbit_catalog_board.lua
 msgid "%1 widgets · %2 new"
-msgstr "%1 widgets ·%2 nouveaux"
+msgstr "Widgets: %1 · nouveaux: %2"
 
 #: bookorbit_catalog_board.lua bookorbit_settings_page.lua
 msgid "Reader"
-msgstr "Lecteur"
+msgstr "Lectura"
 
 #: bookorbit_catalog_board.lua
 msgid "Your book first, then your pile, highlight and shelves"
-msgstr "Votre livre d'abord, puis votre pile, surlignement et étagères"
+msgstr "Votre livre primero, luego votre pila, surlignages et estanterías"
 
 #: bookorbit_catalog_board.lua
 msgid "Year in reading, records and forecast up front"
-msgstr "Année de lecture, d'enregistrement et de prévision"
+msgstr "Año sur lectura, récords et pronóstico au frente"
 
 #: bookorbit_catalog_board.lua
 msgid "Pick back up, Up next and Want to read first"
-msgstr "Retirez-vous, En haut et voulez lire en premier"
+msgstr "Continuar lectura, siguiente et à lire primero"
 
 #: bookorbit_catalog_board.lua
 msgid "Set up your dashboard"
-msgstr "Configurez votre tableau de bord"
+msgstr "Configura votre panel"
 
 #: bookorbit_catalog_board.lua
 msgid ""
 "Pick a starting layout. Each comes with four pages, Home, Insights, Library "
 "and Decor, that you can change any time: hold a widget to edit it."
 msgstr ""
-"Choisissez une mise en page de départ. Chacun est livré avec quatre pages, "
-"Home, Insights, Library et Decor, que vous pouvez changer à tout moment: "
-"tenir un widget pour l'éditer."
+"Elige un diseño inicial. Cada uno incluye cuatro pages, Inicio, "
+"Statistiques, Bibliothèque et Decoración, que puedes modifier dans cualquier"
+" momento: mantén pulsado un widget para modifierlo."
 
 #: bookorbit_catalog_board.lua
 msgid "%1 comes with four pages"
-msgstr "%1 vient avec quatre pages"
+msgstr "%1 incluye cuatro pages"
 
 #: bookorbit_catalog_board.lua
 msgid "Start with %1"
-msgstr "Commencez par%1"
+msgstr "Empezar con %1"
 
 #: bookorbit_catalog_board.lua
 msgid "Finding books..."
-msgstr "Trouver des livres..."
+msgstr "Recherche livres..."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "EPUB first"
-msgstr "EPUB d'abord"
+msgstr "EPUB primero"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "PDF first"
-msgstr "PDF d'abord"
+msgstr "PDF primero"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Comics first"
-msgstr "Comics d'abord"
+msgstr "Cómics primero"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Skip existing"
-msgstr "Sauter l'existant"
+msgstr "Ignorer existentes"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Overwrite existing"
-msgstr "Suppression de l'existant"
+msgstr "Sobrescribir existentes"
 
 #: bookorbit_catalog_bulk_download.lua bookorbit_catalog_lists.lua
 msgid "1 selected"
 msgid_plural "%1 selected"
-msgstr[0] "1 sélectionné"
-msgstr[1] "%1 sélectionné"
+msgstr[0] "%1 sélectionné"
+msgstr[1] "%1 la sélection"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "%1 book selected"
 msgid_plural "%1 books selected"
 msgstr[0] "%1 livre sélectionné"
-msgstr[1] "%1 livres sélectionnés"
+msgstr[1] "%1 livres la sélection"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Download selected"
-msgstr "Télécharger sélectionné"
+msgstr "Télécharger la sélection"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Select this page"
-msgstr "Sélectionnez cette page"
+msgstr "Seleccionar esta page"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Clear the selection"
-msgstr "Effacer la sélection"
+msgstr "Borrar la selección"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Done selecting"
-msgstr "Sélection effectuée"
+msgstr "Finalizado"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "BookOrbit default"
-msgstr "Par défaut"
+msgstr "Predeterminé sur BookOrbit"
 
 #: bookorbit_catalog_bulk_download.lua bookorbit_detail_data.lua
 msgid "With narration"
-msgstr "Avec narration"
+msgstr "Con narración"
 
 #: bookorbit_catalog_bulk_download.lua bookorbit_detail_data.lua
 msgid "Text only"
-msgstr "Texte seulement"
+msgstr "Solo texto"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid ""
 "Saved in BookOrbit for this device. Books already here stay as they are."
-msgstr "Enregistré dans -BookOrbit. Les livres restent comme ils sont."
+msgstr ""
+"Enregistré dans BookOrbit para este appareil. Los livres que ya estén aquí "
+"se mantendrán como están."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Whatever your BookOrbit settings say"
-msgstr "Quels que soient les paramètres de votre --"
+msgstr "Lo que digan vos paramètres sur BookOrbit"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Narration taken out, so books stay small"
-msgstr "Narration sorti, donc les livres restent petits"
+msgstr "Se quita la narración para que los livres sigan siendo pequeños"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "The audio comes too"
-msgstr "L'audio vient aussi"
+msgstr "El audio también viene incluido"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Which file to take when a book has several"
-msgstr "Quel fichier prendre quand un livre a plusieurs"
+msgstr "Qué archivo tomar quand un livre tiene varios"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Can move a book's place and highlights"
@@ -2546,68 +2549,68 @@ msgstr "Peut modifier la position et les surlignages du livre"
 #: bookorbit_catalog_bulk_download.lua
 msgid "Download %1 book"
 msgid_plural "Download %1 books"
-msgstr[0] "Télécharger%1 livre"
-msgstr[1] "Télécharger%1 livres"
+msgstr[0] "Télécharger %1 livre"
+msgstr[1] "Télécharger %1 livres"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "A bulk download is already running."
-msgstr "Un téléchargement en vrac est déjà en cours."
+msgstr "Ya se está ejecutando una téléchargement masiva."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "No books to download."
-msgstr "Aucun livre à télécharger."
+msgstr "No hay livres para télécharger."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Could not prepare bulk download."
-msgstr "Impossible de préparer le téléchargement en vrac."
+msgstr "No se pudo preparar la téléchargement masiva."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Resuming previous bulk download..."
-msgstr "Reprise du téléchargement en vrac précédent..."
+msgstr "Reanudando la téléchargement masiva anterior..."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Could not load the selected books."
-msgstr "Impossible de charger les livres sélectionnés."
+msgstr "No se pudieron cargar los livres la sélection."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Loading list page %1..."
-msgstr "Chargement de la page de liste%1..."
+msgstr "Chargement page sur lista %1..."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Path conflict - using unique filename"
-msgstr "Conflit de chemin - utilisant un nom de fichier unique"
+msgstr "Conflicto sur ruta - usando nombre sur archivo único"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Checking book..."
-msgstr "Je vérifie le livre..."
+msgstr "Comprobando livre..."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Already on device - skipping"
-msgstr "Déjà sur l'appareil - sauter"
+msgstr "Ya dans el appareil - ignoré"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "No supported format - skipping"
-msgstr "Aucun format pris en charge - sauter"
+msgstr "Formato no admitido - ignoré"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Loading book details..."
-msgstr "Chargement des détails du livre..."
+msgstr "Chargement détails del livre..."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Could not load book details"
-msgstr "Impossible de charger les détails du livre"
+msgstr "No se pudieron cargar los détails del livre"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Already downloaded - skipping"
-msgstr "Déjà téléchargé - sauter"
+msgstr "Ya téléchargé - ignoré"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "File already exists - skipping"
-msgstr "Le fichier existe déjà - sauter"
+msgstr "El archivo ya existe - ignoré"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Download failed"
-msgstr "Le téléchargement a échoué"
+msgstr "Échec du téléchargement"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Download complete"
@@ -2615,7 +2618,7 @@ msgstr "Téléchargement terminé"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Downloading - %1"
-msgstr "Téléchargement -%1"
+msgstr "Téléchargement - %1"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Downloading..."
@@ -2623,64 +2626,64 @@ msgstr "Téléchargement..."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Bulk download complete"
-msgstr "Téléchargement en vrac terminé"
+msgstr "Téléchargement masiva terminé"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Bulk download stopped"
-msgstr "Téléchargement en vrac arrêté"
+msgstr "Téléchargement masiva detenida"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Linked for sync"
-msgstr "Lié pour synchroniser"
+msgstr "Vinculado para synchroniser"
 
 #: bookorbit_catalog_bulk_download.lua bookorbit_download_sheet.lua
 msgid "Already on this device"
-msgstr "Déjà sur ce périphérique"
+msgstr "Ya está dans este appareil"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Already downloaded"
-msgstr "Déjà téléchargé"
+msgstr "Ya téléchargé"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Kept a file not from BookOrbit"
-msgstr "Garder un fichier non à partir de -BookOrbit"
+msgstr "Se mantuvo un archivo que no es sur BookOrbit"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Saved under a new name"
-msgstr "Enregistré sous un nouveau nom"
+msgstr "Enregistré con un nombre nouveau"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "No format this reader opens"
-msgstr "Aucun format que ce lecteur ouvre"
+msgstr "Este lector no abre este formato"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Stopped at the %1 page enumeration limit. Run it again to continue."
 msgstr ""
-"Arrêt au%1 limite de dénombrement des pages. Encore une fois pour continuer."
+"Detenido dans el límite sur enumeración sur %1 pages. Ejecútalo sur nouveau "
+"para continuar."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid ""
 "The book list could not be loaded to the end. Run it again to continue."
 msgstr ""
-"La liste de livres ne pouvait pas être chargée jusqu'à la fin. Encore une "
-"fois pour continuer."
+"No se pudo cargar la lista sur livres hasta el final. Ejecútala sur nouveau "
+"para continuar."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid ""
 "Books whose file names clashed were saved with their BookOrbit ID added."
 msgstr ""
-"Les livres dont le nom de fichier s'est heurté ont été sauvegardés avec leur"
-" ID de \"BookOrbit\"."
+"Los livres cuyos nombres sur archivo coincidían se enregistreron con su ID "
+"sur BookOrbit añadido."
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Files not from BookOrbit were already there and were kept: %1"
 msgstr ""
-"Les fichiers qui n'appartenaient pas à l'ouvrage étaient déjà là et étaient "
-"conservés : %1"
+"Los archivos que no son sur BookOrbit ya estaban allí et se mantuvieron: %1"
 
 #: bookorbit_catalog_bulk_download.lua
 msgid "Failed downloads"
-msgstr "Défaillance des téléchargements"
+msgstr "Téléchargements échoués"
 
 #: bookorbit_catalog_dashboard.lua
 msgid "Updating Home…"
@@ -2698,7 +2701,7 @@ msgstr "%1♪%2"
 
 #: bookorbit_catalog_detail.lua
 msgid "%1 (text only)"
-msgstr "%1(texte seulement)"
+msgstr "%1 (solo texto)"
 
 #: bookorbit_catalog_detail.lua bookorbit_catalog_lists.lua
 msgctxt "Book field"
@@ -2707,16 +2710,16 @@ msgstr "Série"
 
 #: bookorbit_catalog_detail.lua bookorbit_detail_data.lua
 msgid "Publisher"
-msgstr "Éditeur"
+msgstr "Editorial"
 
 #: bookorbit_catalog_detail.lua bookorbit_detail_data.lua
 msgid "Published"
-msgstr "Publié"
+msgstr "Publicado"
 
 #: bookorbit_catalog_detail.lua bookorbit_detail_data.lua
 #: bookorbit_main_menu.lua
 msgid "Language"
-msgstr "Langue"
+msgstr "Idioma"
 
 #: bookorbit_catalog_detail.lua
 msgid "ISBN-13"
@@ -2730,40 +2733,40 @@ msgstr ""
 
 #: bookorbit_catalog_detail.lua
 msgid "File"
-msgstr "Fichier"
+msgstr "Archivo"
 
 #: bookorbit_catalog_detail.lua bookorbit_catalog_lists.lua
 #: bookorbit_detail_data.lua
 msgid "Added"
-msgstr "Ajouté"
+msgstr "Añadido"
 
 #: bookorbit_catalog_detail.lua
 msgid "Opening the book…"
-msgstr "Ouvrir le livre..."
+msgstr "Abriendo el livre…"
 
 #: bookorbit_catalog_detail.lua
 msgid "Saving the read status…"
-msgstr "Enregistrer l'état de lecture..."
+msgstr "Guardando el statut sur lectura…"
 
 #: bookorbit_catalog_detail.lua
 msgid "Marked %1"
-msgstr "Marqué%1"
+msgstr "Marcado %1"
 
 #: bookorbit_catalog_detail.lua
 msgid "Saving your rating…"
-msgstr "Enregistrant votre note..."
+msgstr "Guardando votre note…"
 
 #: bookorbit_catalog_detail.lua
 msgid "Rating cleared"
-msgstr "Évaluation approuvée"
+msgstr "Note borrada"
 
 #: bookorbit_catalog_detail.lua
 msgid "Rating saved"
-msgstr "Note enregistrée"
+msgstr "Note guardada"
 
 #: bookorbit_catalog_detail.lua
 msgid "No supported format"
-msgstr "Aucun format pris en charge"
+msgstr "Formato no admitido"
 
 #: bookorbit_catalog_detail.lua
 msgid "Download %1 - %2"
@@ -2775,32 +2778,32 @@ msgstr "Télécharger (%1)"
 
 #: bookorbit_catalog_detail.lua
 msgid "unsupported"
-msgstr "sans support"
+msgstr "no admitido"
 
 #: bookorbit_catalog_detail.lua bookorbit_highlight_sheet.lua
 msgid "Book details"
-msgstr "Détails du livre"
+msgstr "Détails del livre"
 
 #: bookorbit_catalog_detail.lua
 msgid "Mark as unread"
-msgstr "Marquer comme non lu"
+msgstr "Marcar como no lu"
 
 #: bookorbit_catalog_detail.lua
 msgid "Mark as read"
-msgstr "Marquer comme suit:"
+msgstr "Marcar como lu"
 
 #: bookorbit_catalog_detail.lua bookorbit_detail_data.lua
 #: bookorbit_detail_view.lua
 msgid "More by %1"
-msgstr "Plus par%1"
+msgstr "Plus sur %1"
 
 #: bookorbit_catalog_detail.lua bookorbit_detail_data.lua
 msgid "More by this author"
-msgstr "Plus par cet auteur"
+msgstr "Plus sur este auteur"
 
 #: bookorbit_catalog_detail.lua
 msgid "Open series"
-msgstr "Série ouverte"
+msgstr "Série abierta"
 
 #: bookorbit_catalog_detail.lua
 msgid "Highlights (%1)"
@@ -2808,15 +2811,15 @@ msgstr "Surlignages (%1)"
 
 #: bookorbit_catalog_detail.lua
 msgid "Refresh from BookOrbit"
-msgstr "Rafraîchissez-vous à partir d'Orbit"
+msgstr "Actualizar desde BookOrbit"
 
 #: bookorbit_catalog_detail.lua
 msgid "Remove from device"
-msgstr "Supprimer du dispositif"
+msgstr "Retirer del appareil"
 
 #: bookorbit_catalog_detail.lua bookorbit_download_sheet.lua
 msgid "Download cancelled"
-msgstr "Télécharger annulé"
+msgstr "Téléchargement annulé"
 
 #: bookorbit_catalog_detail.lua
 msgid "No highlights in this book yet"
@@ -2824,19 +2827,19 @@ msgstr "Aucun surlignage dans ce livre pour l'instant"
 
 #: bookorbit_catalog_download.lua
 msgid "Loading EPUB delivery preference..."
-msgstr "Chargement de la préférence de livraison EPUB..."
+msgstr "Chargement preferencia sur entrega EPUB..."
 
 #: bookorbit_catalog_download.lua
 msgid "Saving EPUB delivery preference..."
-msgstr "Sauver la préférence de livraison EPUB..."
+msgstr "Guardando preferencia sur entrega EPUB..."
 
 #: bookorbit_catalog_download.lua
 msgid "Loading book..."
-msgstr "Chargement du livre..."
+msgstr "Chargement livre..."
 
 #: bookorbit_catalog_download.lua bookorbit_download_sheet.lua
 msgid "No file this reader can open"
-msgstr "Aucun fichier que ce lecteur peut ouvrir"
+msgstr "Este lector no puede ouvrir este archivo"
 
 #: bookorbit_catalog_download.lua
 msgid ""
@@ -2853,16 +2856,16 @@ msgstr ""
 #: bookorbit_catalog_download.lua bookorbit_catalog_lists.lua
 msgid "This book is not on this device. Connect to BookOrbit to download it."
 msgstr ""
-"Ce livre n'est pas sur cet appareil. Connectez-vous à l'éditeur pour le "
-"télécharger."
+"Este livre no está dans este appareil. Conéctate a BookOrbit para "
+"téléchargerlo."
 
 #: bookorbit_catalog_lists.lua
 msgid "Opening shelves…"
-msgstr "Ouverture des étagères..."
+msgstr "Abriendo estanterías…"
 
 #: bookorbit_catalog_lists.lua
 msgid "Shelves"
-msgstr "Étagères"
+msgstr "Estanterías"
 
 #: bookorbit_catalog_lists.lua
 msgid "Searching for “%1”…"
@@ -2874,39 +2877,39 @@ msgstr "Recherche..."
 
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 msgid "Series order"
-msgstr "Commande série"
+msgstr "Orden sur série"
 
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 msgid "Publication date"
-msgstr "Date de publication"
+msgstr "Publicación"
 
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 msgid "Title"
-msgstr "Titre"
+msgstr "Título"
 
 #: bookorbit_catalog_lists.lua bookorbit_detail_view.lua
 msgid "Last read"
-msgstr "Dernière lecture"
+msgstr "Última lectura"
 
 #: bookorbit_catalog_lists.lua
 msgid "Added to library"
-msgstr "Ajouté à la bibliothèque"
+msgstr "Añadido"
 
 #: bookorbit_catalog_lists.lua
 msgid "First to last"
-msgstr "Première à dernière"
+msgstr "Del primero au último"
 
 #: bookorbit_catalog_lists.lua
 msgid "Last to first"
-msgstr "Dernière à première"
+msgstr "Del último au primero"
 
 #: bookorbit_catalog_lists.lua
 msgid "Newest"
-msgstr "Plus récent"
+msgstr "Plus recientes"
 
 #: bookorbit_catalog_lists.lua
 msgid "Oldest"
-msgstr "Plus vieux"
+msgstr "Plus antiguos"
 
 #: bookorbit_catalog_lists.lua
 msgid "A–Z"
@@ -2918,19 +2921,19 @@ msgstr "Z–A"
 
 #: bookorbit_catalog_lists.lua
 msgid "Oldest first"
-msgstr "Les plus vieux d'abord"
+msgstr "Plus antiguos primero"
 
 #: bookorbit_catalog_lists.lua
 msgid "Recent first"
-msgstr "Première"
+msgstr "Plus recientes primero"
 
 #: bookorbit_catalog_lists.lua
 msgid "Still checking which books are on this device"
-msgstr "Vérifiez toujours quels livres sont sur cet appareil"
+msgstr "Todavía se está comprobando qué livres hay dans este appareil"
 
 #: bookorbit_catalog_lists.lua
 msgid "Sort and filter"
-msgstr "Tri et filtre"
+msgstr "Trier et filtrer"
 
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 #: bookorbit_detail_view.lua
@@ -2940,24 +2943,24 @@ msgstr "Terminé"
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 #: bookorbit_list_data.lua
 msgid "Reading"
-msgstr "Lecture"
+msgstr "Leyendo"
 
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 #: bookorbit_detail_data.lua
 msgid "Unread"
-msgstr "Non lu"
+msgstr "No lu"
 
 #: bookorbit_catalog_lists.lua
 msgid "Saved for this list"
-msgstr "Enregistré pour cette liste"
+msgstr "Se guarda para esta lista"
 
 #: bookorbit_catalog_lists.lua
 msgid "All libraries"
-msgstr "Toutes les bibliothèques"
+msgstr "Todas las bibliothèques"
 
 #: bookorbit_catalog_lists.lua
 msgid "Any"
-msgstr "Toutes"
+msgstr "Cualquiera"
 
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 msgid "Author"
@@ -2966,11 +2969,11 @@ msgstr "Auteur"
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 #: bookorbit_list_data.lua bookorbit_list_pages.lua
 msgid "Read"
-msgstr "Lire"
+msgstr "Lu"
 
 #: bookorbit_catalog_lists.lua
 msgid "All series"
-msgstr "Toutes les séries"
+msgstr "Todas las séries"
 
 #: bookorbit_catalog_lists.lua
 msgid "Everyone"
@@ -2988,88 +2991,87 @@ msgstr "Lus"
 
 #: bookorbit_catalog_lists.lua
 msgid "Reading now"
-msgstr "Lecture maintenant"
+msgstr "Leyendo maintenant"
 
 #: bookorbit_catalog_lists.lua
 msgid "Most books"
-msgstr "La plupart des livres"
+msgstr "Plus livres"
 
 #: bookorbit_catalog_lists.lua
 msgid "Name"
-msgstr "Dénomination"
+msgstr "Nombre"
 
 #: bookorbit_catalog_lists.lua
 msgid "Loading libraries…"
-msgstr "Chargement des bibliothèques..."
+msgstr "Chargement bibliothèques…"
 
 #: bookorbit_catalog_lists.lua
 msgid "Marking %1 of %2 read…"
-msgstr "Marquage%1 des%2 lire..."
+msgstr "Marcando %1 sur %2 como lu…"
 
 #: bookorbit_catalog_lists.lua
 msgid "Marked %1 read. %2 could not be updated."
-msgstr "Marqué%1 lire.%2 n'a pas pu être mis à jour."
+msgstr "Marcado %1 como lu. No se pudo actualizar %2."
 
 #: bookorbit_catalog_lists.lua
 msgid "Marked %1 read"
-msgstr "Marqué%1 lire"
+msgstr "Marcado %1 como lu"
 
 #: bookorbit_catalog_lists.lua bookorbit_list_pages.lua
 msgid "Nothing matches “%1”"
-msgstr "Rien ne correspond%1 C'est-à-dire"
+msgstr "No hay résultats con \"%1\""
 
 #: bookorbit_catalog_lists.lua
 msgid "Try fewer words, or search the whole library from the header."
 msgstr ""
-"Essayez moins de mots, ou recherchez toute la bibliothèque depuis l'en-tête."
+"Intenta usar moins palabras ou busca dans toda la bibliothèque desde el "
+"encabezado."
 
 #: bookorbit_catalog_lists.lua
 msgid "Books you have not downloaded appear here."
-msgstr "Les livres que vous n'avez pas téléchargés apparaissent ici."
+msgstr "Aquí aparecen los livres que no has téléchargé."
 
 #: bookorbit_catalog_lists.lua
 msgid "Clear filters"
-msgstr "Effacer les filtres"
+msgstr "Borrar filtres"
 
 #: bookorbit_catalog_lists.lua
 msgid "Every book here is on this device"
-msgstr "Chaque livre ici est sur cet appareil"
+msgstr "Tous los livres sur aquí ya están dans este appareil"
 
 #: bookorbit_catalog_lists.lua
 msgid "Clear a filter to see more."
-msgstr "Effacer un filtre pour en voir plus."
+msgstr "Borra un filtro para ver plus."
 
 #: bookorbit_catalog_lists.lua
 msgid "Nothing matches these filters"
-msgstr "Rien ne correspond à ces filtres"
+msgstr "No hay résultats con estos filtres"
 
 #: bookorbit_catalog_lists.lua
 msgid "Authors appear here as books are added to your libraries."
 msgstr ""
-"Les auteurs apparaissent ici comme des livres sont ajoutés à vos "
-"bibliothèques."
+"Los auteurs aparecerán aquí a medida que añadas livres a vos bibliothèques."
 
 #: bookorbit_catalog_lists.lua
 msgid "No authors yet"
-msgstr "Pas encore d'auteurs"
+msgstr "Aún no hay auteurs"
 
 #: bookorbit_catalog_lists.lua
 msgid "No series yet"
-msgstr "Pas encore de série"
+msgstr "Aún no hay séries"
 
 #: bookorbit_catalog_lists.lua
 msgid "Series appear here as books that belong to one are added."
 msgstr ""
-"Les séries apparaissent ici comme des livres qui appartiennent à un sont "
-"ajoutés."
+"Las séries aparecen aquí a medida que se añaden livres que pertenecen a una."
 
 #: bookorbit_catalog_lists.lua
 msgid "Books you add to BookOrbit appear here."
-msgstr "Les livres que vous ajoutez à l'article -."
+msgstr "Los livres que añadas a BookOrbit aparecen aquí."
 
 #: bookorbit_catalog_lists.lua
 msgid "No books here yet"
-msgstr "Pas encore de livres."
+msgstr "Aún no hay livres aquí"
 
 #: bookorbit_catalog_lists.lua
 msgid "Author A–Z"
@@ -3077,11 +3079,11 @@ msgstr "Auteur A–Z"
 
 #: bookorbit_catalog_lists.lua
 msgid "Title A–Z"
-msgstr "Titre A–Z"
+msgstr "Título A–Z"
 
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 msgid "Recently updated"
-msgstr "Dernières mises à jour"
+msgstr "Actualizados recientemente"
 
 #: bookorbit_catalog_lists.lua
 msgid "Author Z–A"
@@ -3089,55 +3091,55 @@ msgstr "Auteur Z–A"
 
 #: bookorbit_catalog_lists.lua
 msgid "Reverse series order"
-msgstr "Ordre de série inversé"
+msgstr "Invertir orden sur série"
 
 #: bookorbit_catalog_lists.lua
 msgid "Title Z–A"
-msgstr "Titre Z–A"
+msgstr "Título Z–A"
 
 #: bookorbit_catalog_lists.lua
 msgid "%1 (oldest)"
-msgstr "%1(plus vieux)"
+msgstr "%1 (plus antigua)"
 
 #: bookorbit_catalog_lists.lua
 msgid "Publication date (oldest)"
-msgstr "Date de publication (la plus ancienne)"
+msgstr "Fecha sur publicación (plus antigua)"
 
 #: bookorbit_catalog_lists.lua
 msgid "Publication date (newest)"
-msgstr "Date de publication (la plus récente)"
+msgstr "Fecha sur publicación (plus reciente)"
 
 #: bookorbit_catalog_lists.lua
 msgid "Not on device"
-msgstr "Pas sur le dispositif"
+msgstr "No está dans el appareil"
 
 #: bookorbit_catalog_lists.lua
 msgid "Name A–Z"
-msgstr "Nom A–Z"
+msgstr "Nombre A–Z"
 
 #: bookorbit_catalog_lists.lua
 msgid "Name Z–A"
-msgstr "Nom Z–A"
+msgstr "Nombre Z–A"
 
 #: bookorbit_catalog_lists.lua
 msgid "Tap books to add or remove"
-msgstr "Tapez sur des livres à ajouter ou supprimer"
+msgstr "Toca los livres para ajouter ou retirer"
 
 #: bookorbit_catalog_lists.lua
 msgid "Tap covers to add or remove"
-msgstr "Appuyez sur les couvercles pour ajouter ou supprimer"
+msgstr "Toca las couvertures para ajouter ou retirer"
 
 #: bookorbit_catalog_lists.lua
 msgid "%1 · last read first"
-msgstr "%1· dernière lecture"
+msgstr "%1 · lectura plus reciente primero"
 
 #: bookorbit_catalog_lists.lua
 msgid "%1 · oldest read first"
-msgstr "%1· plus ancien lu en premier"
+msgstr "%1 · lectura plus antigua primero"
 
 #: bookorbit_catalog_lists.lua
 msgid "most books first"
-msgstr "La plupart des livres d'abord"
+msgstr "plus livres primero"
 
 #: bookorbit_catalog_lists.lua
 msgid "%1 author"
@@ -3148,28 +3150,28 @@ msgstr[1] "%1 auteurs"
 #: bookorbit_catalog_lists.lua
 msgid "1 series"
 msgid_plural "%1 series"
-msgstr[0] "1 série"
-msgstr[1] "%1 série"
+msgstr[0] "%1 série"
+msgstr[1] "%1 séries"
 
 #: bookorbit_catalog_lists.lua
 msgid "Pick a series"
-msgstr "Choisir une série"
+msgstr "Elegir una série"
 
 #: bookorbit_catalog_lists.lua
 msgid "Pick an author"
-msgstr "Choisir un auteur"
+msgstr "Elegir un auteur"
 
 #: bookorbit_catalog_lists.lua
 msgid "Their books become a shelf on Home"
-msgstr "Leurs livres deviennent une étagère sur Home"
+msgstr "Sus livres se convierten dans una estantería dans Inicio"
 
 #: bookorbit_catalog_lists.lua
 msgid "Author · %1 in your library"
-msgstr "Auteur%1 dans votre bibliothèque"
+msgstr "Auteur · %1 dans votre bibliothèque"
 
 #: bookorbit_catalog_lists.lua
 msgid "%1 results for “%2”"
-msgstr "%1 résultats pour Ohio%2 C'est-à-dire"
+msgstr "%1 resultados para “%2”"
 
 #: bookorbit_catalog_lists.lua
 msgid "%1 library"
@@ -3180,46 +3182,46 @@ msgstr[1] "%1 bibliothèques"
 #: bookorbit_catalog_lists.lua
 msgid "%1 collection"
 msgid_plural "%1 collections"
-msgstr[0] "%1 Recouvrement"
-msgstr[1] "%1 Recouvrement"
+msgstr[0] "%1 colección"
+msgstr[1] "%1 colecciones"
 
 #: bookorbit_catalog_lists.lua
 msgid "%1 scope"
 msgid_plural "%1 scopes"
-msgstr[0] "%1 Portée"
-msgstr[1] "%1 champ d'application"
+msgstr[0] "%1 alcance"
+msgstr[1] "%1 alcances"
 
 #: bookorbit_catalog_lists.lua
 msgid "Its books become a shelf on Home"
-msgstr "Ses livres deviennent une étagère sur Home"
+msgstr "Sus livres se convierten dans una estantería dans Inicio"
 
 #: bookorbit_catalog_lists.lua
 msgid "Pick a shelf"
-msgstr "Choisir une étagère"
+msgstr "Elegir una estantería"
 
 #: bookorbit_catalog_lists.lua
 msgid "Standalone"
-msgstr "Standalone"
+msgstr "Independiente"
 
 #: bookorbit_catalog_lists.lua
 msgid "Books %1 – %2"
-msgstr "Livres%1–%2"
+msgstr "Livres %1 – %2"
 
 #: bookorbit_catalog_lists.lua
 msgid "saved list from %1. Books on this device open."
-msgstr "Liste enregistrée depuis%1. Livres sur cet appareil ouvert."
+msgstr "lista guardada sur %1. Livres dans este appareil abiertos."
 
 #: bookorbit_catalog_lists.lua bookorbit_list_view.lua
 msgid "saved list. Books on this device open."
-msgstr "Liste enregistrée. Livres sur cet appareil ouvert."
+msgstr "lista guardada. Livres dans este appareil abiertos."
 
 #: bookorbit_catalog_lists.lua
 msgid "Mark read"
-msgstr "Marquer lire"
+msgstr "Marcar como lu"
 
 #: bookorbit_catalog_util.lua
 msgid "Recently read"
-msgstr "Récemment lu"
+msgstr "Lus recientemente"
 
 #: bookorbit_catalog_util.lua
 msgid "A-Z"
@@ -3231,80 +3233,80 @@ msgstr "Z-A"
 
 #: bookorbit_catalog_util.lua
 msgid "newest first"
-msgstr "Première"
+msgstr "plus recientes primero"
 
 #: bookorbit_catalog_util.lua
 msgid "oldest first"
-msgstr "première"
+msgstr "plus antiguos primero"
 
 #: bookorbit_catalog_util.lua bookorbit_list_data.lua
 msgid "To read"
-msgstr "Pour lire"
+msgstr "Para lire"
 
 #: bookorbit_catalog_util.lua
 msgid "On hold"
-msgstr "En attente"
+msgstr "En espera"
 
 #: bookorbit_catalog_util.lua bookorbit_list_data.lua
 msgid "Rereading"
-msgstr "Relecture"
+msgstr "Releyendo"
 
 #: bookorbit_catalog_util.lua
 msgid "Skimmed"
-msgstr "écrémé"
+msgstr "Ojeado"
 
 #: bookorbit_catalog_util.lua
 msgid "Abandoned"
-msgstr "Abandonné"
+msgstr "Abandonado"
 
 #: bookorbit_catalog_util.lua
 msgid "1 day ago"
 msgid_plural "%1 days ago"
-msgstr[0] "Il y a 1 jour"
-msgstr[1] "%1 il y a quelques jours"
+msgstr[0] "hace %1 día"
+msgstr[1] "hace %1 días"
 
 #: bookorbit_catalog_util.lua
 msgid ""
 "The download destination is outside the selected folder or contains a "
 "symbolic link."
 msgstr ""
-"La destination de téléchargement est en dehors du dossier sélectionné ou "
-"contient un lien symbolique."
+"El destino sur la téléchargement está fuera sur la dossier seleccionada ou "
+"contiene un enlace simbólico."
 
 #: bookorbit_catalog_util.lua
 msgid "Could not create a temporary download folder in the selected folder."
 msgstr ""
-"Impossible de créer un dossier de téléchargement temporaire dans le dossier "
-"sélectionné."
+"No se pudo crear una dossier sur téléchargement temporal dans la dossier "
+"seleccionada."
 
 #: bookorbit_catalog_util.lua
 msgid ""
 "The downloaded file failed its integrity check. Retry the download. The "
 "previous file was kept."
 msgstr ""
-"Le fichier téléchargé a échoué à sa vérification d'intégrité. Réessayez le "
-"téléchargement. Le dossier précédent a été conservé."
+"La comprobación sur integridad del archivo téléchargé ha fallado. Reintenta "
+"la téléchargement. Se ha conservado el archivo anterior."
 
 #: bookorbit_catalog_util.lua
 msgid ""
 "The download was incomplete. Retry the download. The previous file was kept."
 msgstr ""
-"Le téléchargement était incomplet. Réessayez le téléchargement. Le dossier "
-"précédent a été conservé."
+"La téléchargement ha sido interminé. Reintenta la téléchargement. Se ha "
+"conservado el archivo anterior."
 
 #: bookorbit_catalog_util.lua
 msgid "The download exceeded its expected size. The previous file was kept."
 msgstr ""
-"Le téléchargement a dépassé la taille prévue. Le dossier précédent a été "
-"conservé."
+"La téléchargement ha excedido el tamaño esperado. Se ha conservado el "
+"archivo anterior."
 
 #: bookorbit_catalog_util.lua
 msgid ""
 "Could not save the download. Check free space and folder permissions. The "
 "previous file was kept."
 msgstr ""
-"Impossible d'enregistrer le téléchargement. Vérifiez les permissions "
-"d'espace libre et de dossier. Le dossier précédent a été conservé."
+"No se pudo enregistrer la téléchargement. Comprueba el espacio libre et los "
+"permisos sur la dossier. Se ha conservado el archivo anterior."
 
 #: bookorbit_catalog_widgets.lua
 msgid "No cover"
@@ -3498,83 +3500,83 @@ msgstr ""
 
 #: bookorbit_detail_data.lua
 msgid "Audiobook"
-msgstr "Livre audio"
+msgstr "Audiolivre"
 
 #: bookorbit_detail_data.lua
 msgid "Read-along edition"
-msgstr "Édition longue lecture"
+msgstr "Edición sur lectura acompañada"
 
 #: bookorbit_detail_data.lua
 msgid "%1 file"
-msgstr "%1 fichier"
+msgstr "%1 archivo"
 
 #: bookorbit_detail_data.lua
 msgid "Another edition"
-msgstr "Une autre édition"
+msgstr "Otra edición"
 
 #: bookorbit_detail_data.lua
 msgid "Main edition"
-msgstr "Édition principale"
+msgstr "Edición principal"
 
 #: bookorbit_detail_data.lua
 msgid "Main file"
-msgstr "Fichier principal"
+msgstr "Archivo principal"
 
 #: bookorbit_detail_data.lua
 msgid "Also available"
-msgstr "Aussi disponible"
+msgstr "También disponible"
 
 #: bookorbit_detail_data.lua
 msgid "Text only here; narration plays in BookOrbit"
-msgstr "Texte seulement ici; la narration joue dans le livre"
+msgstr "Solo texto aquí; la narración se reproduce dans BookOrbit"
 
 #: bookorbit_detail_data.lua
 msgid "Text only; narration in BookOrbit"
-msgstr "Texte seulement; narration en -BookOrbit"
+msgstr "Solo texto; narración dans BookOrbit"
 
 #: bookorbit_detail_data.lua
 msgid "audiobook"
-msgstr "livre audio"
+msgstr "audiolivre"
 
 #: bookorbit_detail_data.lua
 msgid "audiobook, %1"
-msgstr "livre audio, %1"
+msgstr "audiolivre, %1"
 
 #: bookorbit_detail_data.lua
 msgid "%1 format"
-msgstr "%1 format"
+msgstr "formato %1"
 
 #: bookorbit_detail_data.lua
 msgid "Not for KOReader: %1. In BookOrbit."
-msgstr "Pas pour \"KOReader\" : %1. Dans le BookOrbit."
+msgstr "No para KOReader: %1. En BookOrbit."
 
 #: bookorbit_detail_data.lua
 msgid "Not for KOReader: %1"
-msgstr "Pas pour \"KOReader\" : %1"
+msgstr "No para KOReader: %1"
 
 #: bookorbit_detail_data.lua
 msgid "Not for KOReader"
-msgstr "Pas pour \"KOReader\""
+msgstr "No para KOReader"
 
 #: bookorbit_detail_data.lua
 msgid "Similar books"
-msgstr "Livres similaires"
+msgstr "Livres similares"
 
 #: bookorbit_detail_data.lua
 msgid "Book %1 of %2 · %3"
-msgstr "Livre%1 des%2·%3"
+msgstr "Livre %1 sur %2 · %3"
 
 #: bookorbit_detail_data.lua
 msgid "Book %1 · %2"
-msgstr "Livre%1·%2"
+msgstr "Livre %1 · %2"
 
 #: bookorbit_detail_data.lua
 msgid "%1, %2 and %3 more"
-msgstr "%1, %2 et%3 plus"
+msgstr "%1, %2 et %3 plus"
 
 #: bookorbit_detail_data.lua
 msgid "%1 and %2 more"
-msgstr "%1 et%2 plus"
+msgstr "%1 et %2 plus"
 
 #: bookorbit_detail_data.lua
 msgctxt "Book language"
@@ -3629,73 +3631,73 @@ msgstr "Tél."
 
 #: bookorbit_detail_data.lua
 msgid "Collection"
-msgstr "Recouvrement"
+msgstr "Colección"
 
 #: bookorbit_detail_data.lua
 msgid "Not downloaded"
-msgstr "Non téléchargé"
+msgstr "No téléchargé"
 
 #: bookorbit_detail_data.lua
 msgid "None"
-msgstr "Aucune"
+msgstr "Aucun"
 
 #: bookorbit_detail_data.lua
 msgid "Readable file"
-msgstr "Fichier lisible"
+msgstr "Archivo legible"
 
 #: bookorbit_detail_data.lua
 msgid "Read again"
-msgstr "Lire à nouveau"
+msgstr "Lire sur nouveau"
 
 #: bookorbit_detail_data.lua bookorbit_list_pages.lua
 msgid "Continue"
-msgstr "Continuer"
+msgstr "Continuar"
 
 #: bookorbit_detail_data.lua
 msgid "Audiobook only"
-msgstr "Livre audio seulement"
+msgstr "Solo audiolivre"
 
 #: bookorbit_detail_data.lua
 msgid "Audiobook · listen in BookOrbit"
-msgstr "Livre audio · écouter en -BookOrbit"
+msgstr "Audiolivre · escuchar dans BookOrbit"
 
 #: bookorbit_detail_data.lua
 msgid "No file KOReader can open"
-msgstr "Aucun fichier \"KOReader\" ne peut s'ouvrir"
+msgstr "Sin archivo que KOReader pueda ouvrir"
 
 #: bookorbit_detail_data.lua
 msgid "Unavailable"
-msgstr "Indisponible"
+msgstr "No disponible"
 
 #: bookorbit_detail_data.lua
 msgid "Download when online"
-msgstr "Télécharger quand en ligne"
+msgstr "Télécharger quand haya connexion"
 
 #: bookorbit_detail_data.lua
 msgid "Download %1 · %2"
-msgstr "Télécharger%1·%2"
+msgstr "Télécharger %1 · %2"
 
 #: bookorbit_detail_data.lua
 msgid "Download · %1"
-msgstr "Téléchargement ·%1"
+msgstr "Télécharger · %1"
 
 #: bookorbit_detail_data.lua
 msgid "Download %1"
-msgstr "Télécharger%1"
+msgstr "Télécharger %1"
 
 #: bookorbit_detail_data.lua
 msgid "p. %1 of %2"
-msgstr "p.%1 des%2"
+msgstr "p. %1 sur %2"
 
 #: bookorbit_detail_data.lua
 msgid "%1 / 1 page"
 msgid_plural "%1 / %2 pages"
-msgstr[0] "%1/ 1 page"
-msgstr[1] "%1/%2 page"
+msgstr[0] "%1 / %2 page"
+msgstr[1] "%1 / %2 pages"
 
 #: bookorbit_detail_data.lua
 msgid "Previous"
-msgstr "Précédent"
+msgstr "Anterior"
 
 #: bookorbit_detail_data.lua bookorbit_detail_view.lua
 msgctxt "Next book"
@@ -3705,8 +3707,8 @@ msgstr "Suivant"
 #: bookorbit_detail_data.lua
 msgid "1 page an hour"
 msgid_plural "%1 pages an hour"
-msgstr[0] "1 page par heure"
-msgstr[1] "%1 pages une heure"
+msgstr[0] "%1 page por hora"
+msgstr[1] "%1 pages por hora"
 
 #: bookorbit_detail_data.lua
 msgid "%1 p/h"
@@ -3719,149 +3721,149 @@ msgstr "Téléchargement"
 
 #: bookorbit_detail_view.lua bookorbit_list_pages.lua bookorbit_text_pages.lua
 msgid "Back"
-msgstr "Précédent"
+msgstr "Atrás"
 
 #: bookorbit_detail_view.lua
 msgid "Changes sync when you're back."
-msgstr "Les changements se synchronisent à votre retour."
+msgstr "Cambios synchronisedos au volver."
 
 #: bookorbit_detail_view.lua
 msgid "Author unknown"
-msgstr "Auteur inconnu"
+msgstr "Auteur desconocido"
 
 #: bookorbit_detail_view.lua
 msgid "%1 over 1 day"
 msgid_plural "%1 over %2 days"
-msgstr[0] "%1 sur 1 jour"
-msgstr[1] "%1 sur%2 jours"
+msgstr[0] "%1 dans %2 día"
+msgstr[1] "%1 dans %2 días"
 
 #: bookorbit_detail_view.lua
 msgid "Finished %1"
-msgstr "Terminé%1"
+msgstr "Terminé %1"
 
 #: bookorbit_detail_view.lua
 msgid "about %1 at your pace"
-msgstr "à propos%1 à votre rythme"
+msgstr "sobre %1 a votre ritmo"
 
 #: bookorbit_detail_view.lua
 msgid "about %1"
-msgstr "à propos%1"
+msgstr "sobre %1"
 
 #: bookorbit_detail_view.lua
 msgid "1 page"
 msgid_plural "%1 pages"
-msgstr[0] "1 page"
-msgstr[1] "%1 page"
+msgstr[0] "%1 page"
+msgstr[1] "%1 pages"
 
 #: bookorbit_detail_view.lua bookorbit_list_pages.lua
 msgid "Not started"
-msgstr "Pas commencé"
+msgstr "No iniciado"
 
 #: bookorbit_detail_view.lua
 msgid "Last read %1"
-msgstr "Dernière lecture%1"
+msgstr "Última lectura %1"
 
 #: bookorbit_detail_view.lua
 msgid "Finish %1, %2"
-msgstr "Finition%1, %2"
+msgstr "Terminar %1, %2"
 
 #: bookorbit_detail_view.lua
 msgid "Finish %1"
-msgstr "Finition%1"
+msgstr "Terminar %1"
 
 #: bookorbit_detail_view.lua
 msgid "Done %1"
-msgstr "Fait%1"
+msgstr "Hecho %1"
 
 #: bookorbit_detail_view.lua bookorbit_main_menu.lua
 msgid "This book"
-msgstr "Ce livre"
+msgstr "Este livre"
 
 #: bookorbit_detail_view.lua
 msgid "Next: Book %1, %2"
-msgstr "Suivant: Livre%1, %2"
+msgstr "Siguiente: livre %1, %2"
 
 #: bookorbit_detail_view.lua bookorbit_list_data.lua bookorbit_list_pages.lua
 msgid "%1 of %2 read"
-msgstr "%1 des%2 lire"
+msgstr "%1 sur %2 lus"
 
 #: bookorbit_detail_view.lua
 msgid "%1: %2 of %3 read"
-msgstr "%1: %2 des%3 lire"
+msgstr "%1: %2 sur %3 lu"
 
 #: bookorbit_detail_view.lua
 msgid "Next: Book %1"
-msgstr "Suivant: Livre%1"
+msgstr "Siguiente: livre %1"
 
 #: bookorbit_detail_view.lua
 msgid "No description yet."
-msgstr "Pas encore de description."
+msgstr "Aún no hay descripción."
 
 #: bookorbit_detail_view.lua
 msgid "Needs Wi-Fi"
-msgstr "Besoins en Wi-Fi"
+msgstr "Necesita Wi-Fi"
 
 #: bookorbit_detail_view.lua
 msgid "Get"
-msgstr "Obtenez"
+msgstr "Obtener"
 
 #: bookorbit_detail_view.lua
 msgid "Also in BookOrbit"
-msgstr "Aussi dans le BookOrbit"
+msgstr "También dans BookOrbit"
 
 #: bookorbit_detail_view.lua
 msgid "Read the full description"
-msgstr "Lire la description complète"
+msgstr "Lire la descripción terminé"
 
 #: bookorbit_detail_view.lua
 msgid "Read all"
-msgstr "Lire tout"
+msgstr "Lire todo"
 
 #: bookorbit_detail_view.lua
 msgid "Genres and tags"
-msgstr "Genres et étiquettes"
+msgstr "Géneros et etiquetas"
 
 #: bookorbit_detail_view.lua
 msgid "Pace"
-msgstr "Pace"
+msgstr "Ritmo"
 
 #: bookorbit_detail_view.lua
 msgid "Reading days"
-msgstr "Jours de lecture"
+msgstr "Días sur lectura"
 
 #: bookorbit_detail_view.lua
 msgid "Time read"
-msgstr "Temps lu"
+msgstr "Tiempo sur lectura"
 
 #: bookorbit_detail_view.lua
 msgid "Started"
-msgstr "Commencé"
+msgstr "Iniciado"
 
 #. TRANSLATORS: %1 is the time read, shown bold; %2 the number of reading
 #. days; %3 and %4 dates.
 #: bookorbit_detail_view.lua
 msgid "%1 over 1 day, finished %3"
 msgid_plural "%1 over %2 days, finished %3"
-msgstr[0] "%1 sur 1 jour, terminé%3"
-msgstr[1] "%1 sur%2 jours, terminés%3"
+msgstr[0] "%1 dans %2 día, terminé el %3"
+msgstr[1] "%1 dans %2 días, terminé el %3"
 
 #: bookorbit_detail_view.lua
 msgid "%1 over 1 day since %3"
 msgid_plural "%1 over %2 days since %3"
-msgstr[0] "%1 plus d'un jour depuis%3"
-msgstr[1] "%1 sur%2 jours depuis%3"
+msgstr[0] "%1 dans %2 día desde el %3"
+msgstr[1] "%1 dans %2 días desde el %3"
 
 #: bookorbit_detail_view.lua
 msgid "%1 over 1 day since %3, last read %4"
 msgid_plural "%1 over %2 days since %3, last read %4"
-msgstr[0] "%1 plus d'un jour depuis%3, dernière lecture%4"
-msgstr[1] "%1 sur%2 jours depuis%3, dernière lecture%4"
+msgstr[0] "%1 dans %2 día desde el %3, última lectura: %4"
+msgstr[1] "%1 dans %2 días desde el %3, última lectura: %4"
 
 #: bookorbit_detail_view.lua
 msgid "1 highlight"
 msgid_plural "%1 highlights"
-msgstr[0] "1 point fort"
-msgstr[1] "%1 Faits marquants"
+msgstr[0] "%1 surlignage"
+msgstr[1] "%1 surlignages"
 
 #: bookorbit_detail_view.lua
 msgid "Your highlights"
@@ -3869,31 +3871,31 @@ msgstr "Vos surlignages"
 
 #: bookorbit_detail_view.lua
 msgid "Your reading on this device"
-msgstr "Votre lecture sur cet appareil"
+msgstr "Votre lectura dans este appareil"
 
 #: bookorbit_detail_view.lua
 msgid "Formats"
-msgstr "Formats"
+msgstr "Formatos"
 
 #: bookorbit_detail_view.lua bookorbit_text_entry.lua
 msgid "Clear"
-msgstr "Effacer"
+msgstr "Borrar"
 
 #: bookorbit_detail_view.lua
 msgid "Tap a star"
-msgstr "Appuyez sur une étoile"
+msgstr "Toca una estrella"
 
 #: bookorbit_detail_view.lua
 msgid "Your verdict"
-msgstr "Votre verdict"
+msgstr "Votre veredicto"
 
 #: bookorbit_detail_view.lua
 msgid "Rating"
-msgstr "Évaluation"
+msgstr "Note"
 
 #: bookorbit_detail_view.lua
 msgid "Status"
-msgstr "État"
+msgstr "Statut"
 
 #: bookorbit_detail_view.lua
 msgid "Book"
@@ -3901,17 +3903,17 @@ msgstr "Livre"
 
 #: bookorbit_detail_view.lua
 msgid "More details"
-msgstr "Plus de détails"
+msgstr "Plus détails"
 
 #: bookorbit_diagnostics_page.lua bookorbit_settings_page.lua
 #: bookorbit_status_page.lua
 msgid "Testing…"
-msgstr "Essais..."
+msgstr "Probando…"
 
 #: bookorbit_diagnostics_page.lua bookorbit_main_menu.lua
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
 msgid "Connection works"
-msgstr "Fonctions de connexion"
+msgstr "Connexion réussie"
 
 #: bookorbit_diagnostics_page.lua
 msgid "Failed: %1"
@@ -3924,12 +3926,12 @@ msgstr "Revérifier..."
 #: bookorbit_diagnostics_page.lua bookorbit_settings_page.lua
 #: bookorbit_status_page.lua
 msgid "Done: every book was checked again"
-msgstr "Fait: chaque livre a été vérifié à nouveau"
+msgstr "Hecho: se ha vuelto a comprobar cada livre"
 
 #: bookorbit_diagnostics_page.lua bookorbit_settings_page.lua
 #: bookorbit_status_page.lua
 msgid "Could not recheck: %1"
-msgstr "Impossible de revérifier : %1"
+msgstr "No se pudo revisar: %1"
 
 #: bookorbit_diagnostics_page.lua
 msgid "Run from here"
@@ -3938,12 +3940,12 @@ msgstr "Fuyez d'ici"
 #: bookorbit_diagnostics_page.lua bookorbit_settings_page.lua
 #: bookorbit_status_page.lua
 msgid "Everything the sync knows, for bug reports"
-msgstr "Tout ce que la synchronisation sait, pour les rapports de bogues"
+msgstr "Todo lo que sabe la synchronisation, para informes sur erreures"
 
 #: bookorbit_diagnostics_page.lua bookorbit_settings_page.lua
 #: bookorbit_status_page.lua
 msgid "Technical details"
-msgstr "Détails techniques"
+msgstr "Détails técnicos"
 
 #: bookorbit_dialog_ui.lua bookorbit_download_sheet.lua
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
@@ -3956,63 +3958,63 @@ msgstr "Très bien."
 
 #: bookorbit_download_sheet.lua
 msgid "The ebook"
-msgstr "Le livre électronique"
+msgstr "El ebook"
 
 #: bookorbit_download_sheet.lua
 msgid "The ebook, for Kobo"
-msgstr "L'ebook, pour Kobo"
+msgstr "El ebook, para Kobo"
 
 #: bookorbit_download_sheet.lua
 msgid "Fixed pages"
-msgstr "Pages fixes"
+msgstr "Pages fijas"
 
 #: bookorbit_download_sheet.lua
 msgid "The comic"
-msgstr "La bande dessinée"
+msgstr "El cómic"
 
 #: bookorbit_download_sheet.lua
 msgid "Scanned pages"
-msgstr "Pages numérisées"
+msgstr "Pages escaneadas"
 
 #: bookorbit_download_sheet.lua
 msgid "Read-along EPUB, text only"
-msgstr "EPUB longue lecture, texte seulement"
+msgstr "EPUB sur lectura acompañada, solo texto"
 
 #: bookorbit_download_sheet.lua
 msgid "Narration taken out, %1"
-msgstr "Narration retirée, %1"
+msgstr "Narración eliminada, %1"
 
 #: bookorbit_download_sheet.lua
 msgid "Narration taken out, so it stays small"
-msgstr "Narration sorti, donc il reste petit"
+msgstr "Narración eliminada para que el tamaño sea pequeño"
 
 #: bookorbit_download_sheet.lua
 msgid "Read-along EPUB with narration"
-msgstr "EPU longue lecture avec narration"
+msgstr "EPUB sur lectura acompañada con narración"
 
 #: bookorbit_download_sheet.lua
 msgid "Includes the audio"
-msgstr "Comprend l'audio"
+msgstr "Incluye el audio"
 
 #: bookorbit_download_sheet.lua
 msgid "Includes the audio, %1"
-msgstr "Comprend l'audio, %1"
+msgstr "Incluye el audio, %1"
 
 #: bookorbit_download_sheet.lua
 msgid "Edition"
-msgstr "Édition"
+msgstr "Edición"
 
 #: bookorbit_download_sheet.lua
 msgid "Save to"
-msgstr "Enregistrer dans"
+msgstr "Enregistrer en"
 
 #: bookorbit_download_sheet.lua
 msgid "File name"
-msgstr "Nom du fichier"
+msgstr "Nombre sur archivo"
 
 #: bookorbit_download_sheet.lua bookorbit_settings_page.lua
 msgid "Replace"
-msgstr "Remplacer"
+msgstr "Reemplazar"
 
 #: bookorbit_download_sheet.lua
 msgid ""
@@ -4025,7 +4027,7 @@ msgstr ""
 #: bookorbit_download_sheet.lua bookorbit_sync_sheet.lua
 #: bookorbit_update_sheet.lua
 msgid "Starting…"
-msgstr "Commencer..."
+msgstr "Démarrage…"
 
 #: bookorbit_download_sheet.lua bookorbit_update_sheet.lua
 msgid "%1%"
@@ -4033,27 +4035,29 @@ msgstr "%1%"
 
 #: bookorbit_download_sheet.lua
 msgid "Linked to BookOrbit, so your place and highlights sync."
-msgstr "Lié à --BookOrbit, donc votre place et les surlignages synchroniser."
+msgstr ""
+"Vinculado a BookOrbit, así que votre posición et surlignages se "
+"synchronisen."
 
 #: bookorbit_download_sheet.lua
 msgid ""
 "Saved, but not linked for sync yet. Open it, then use Sync now in the "
 "BookOrbit menu."
 msgstr ""
-"Enregistrer, mais pas encore lié pour synchroniser. Ouvrez-le, puis utilisez"
-" Sync dès maintenant dans le menu \"BookOrbit\"."
+"Enregistré, pero aún no está vinculado para la synchronisation. Ábrelo et "
+"luego usa Synchroniser maintenant dans el menu sur BookOrbit."
 
 #: bookorbit_download_sheet.lua
 msgid "Saved to %1"
-msgstr "Enregistré sur%1"
+msgstr "Enregistré dans %1"
 
 #: bookorbit_download_sheet.lua
 msgid "The download did not finish"
-msgstr "Le téléchargement n'a pas fini"
+msgstr "La téléchargement no se completó"
 
 #: bookorbit_download_sheet.lua bookorbit_update_sheet.lua
 msgid "Try again"
-msgstr "Essaie encore"
+msgstr "Inténtalo sur nouveau"
 
 #: bookorbit_download_sheet.lua bookorbit_update_sheet.lua
 msgid "Close"
@@ -4061,11 +4065,11 @@ msgstr "Fermer"
 
 #: bookorbit_download_sheet.lua
 msgid "Getting that edition…"
-msgstr "J'ai cette édition..."
+msgstr "Obteniendo esa edición…"
 
 #: bookorbit_download_sheet.lua
 msgid "Saved as .%1 in %2"
-msgstr "Enregistrer sous .%1 en%2"
+msgstr "Enregistré como . %1 dans %2"
 
 #: bookorbit_download_sheet.lua bookorbit_main_menu.lua
 msgid "Save"
@@ -4085,12 +4089,12 @@ msgstr "%1, %2 non synchronisé (différente copie)"
 
 #: bookorbit_highlight_diagnostics.lua bookorbit_main_menu.lua
 msgid "%1 at %2"
-msgstr "%1 au%2"
+msgstr "%1 (%2)"
 
 #: bookorbit_highlight_diagnostics.lua bookorbit_highlight_summary.lua
 #: bookorbit_main_menu.lua
 msgid "none"
-msgstr "aucune"
+msgstr "no hay"
 
 #: bookorbit_highlight_diagnostics.lua
 msgid "%1 uploaded, %2 applied, %3 deleted, %4 failed"
@@ -4162,7 +4166,7 @@ msgstr ""
 
 #: bookorbit_list_data.lua
 msgid "with audio"
-msgstr "avec audio"
+msgstr "con audio"
 
 #: bookorbit_list_data.lua
 msgctxt "Read status"
@@ -4171,11 +4175,11 @@ msgstr "relecture"
 
 #: bookorbit_list_data.lua
 msgid "%1 and others"
-msgstr "%1 et autres"
+msgstr "%1 et otros"
 
 #: bookorbit_list_data.lua
 msgid "All %1 read"
-msgstr "Tous%1 lire"
+msgstr "Tous lus (%1)"
 
 #: bookorbit_list_data.lua
 msgctxt "Percent read"
@@ -4184,7 +4188,7 @@ msgstr "%1 lu"
 
 #: bookorbit_list_data.lua
 msgid "all %1"
-msgstr "Tous%1"
+msgstr "tous los %1"
 
 #: bookorbit_list_data.lua
 msgctxt "Books read"
@@ -4193,152 +4197,152 @@ msgstr "lus"
 
 #: bookorbit_list_data.lua bookorbit_list_pages.lua
 msgid "%1 reading"
-msgstr "%1 lecture"
+msgstr "%1 leyendo"
 
 #: bookorbit_list_data.lua
 msgid "Reading %1 of %2"
-msgstr "Lecture%1 des%2"
+msgstr "Leyendo %1 sur %2"
 
 #: bookorbit_list_data.lua bookorbit_list_pages.lua
 msgid "%1 read"
-msgstr "%1 lire"
+msgstr "%1 lus"
 
 #: bookorbit_list_pages.lua
 msgid "%1 in progress"
-msgstr "%1 en cours"
+msgstr "%1 dans curso"
 
 #: bookorbit_list_pages.lua
 msgid "Up next"
-msgstr "Suivant"
+msgstr "Siguiente"
 
 #: bookorbit_list_pages.lua
 msgid "Up next · Book %1"
-msgstr "Suivant · Livre%1"
+msgstr "Siguiente · Livre %1"
 
 #: bookorbit_list_pages.lua
 msgid "Start book"
-msgstr "Livre de démarrage"
+msgstr "Empezar livre"
 
 #: bookorbit_list_pages.lua
 msgid "Start book %1"
-msgstr "Livre de démarrage%1"
+msgstr "Empezar livre %1"
 
 #: bookorbit_list_pages.lua
 msgid "Reading order"
-msgstr "Ordre de lecture"
+msgstr "Orden sur lectura"
 
 #: bookorbit_list_pages.lua
 msgid "%1 on this device"
-msgstr "%1 sur ce dispositif"
+msgstr "%1 dans este appareil"
 
 #: bookorbit_list_pages.lua
 msgid "None on this device yet"
-msgstr "Aucun sur ce dispositif"
+msgstr "Aún aucun dans este appareil"
 
 #: bookorbit_list_pages.lua
 msgid "Born %1"
-msgstr "Né%1"
+msgstr "Nacido dans %1"
 
 #: bookorbit_list_pages.lua
 msgid "born %1"
-msgstr "né%1"
+msgstr "nacido dans %1"
 
 #: bookorbit_list_pages.lua
 msgid "Download all %1"
-msgstr "Télécharger tout%1"
+msgstr "Télécharger tous los %1"
 
 #: bookorbit_list_pages.lua
 msgid "Full bio"
-msgstr "Biologie complète"
+msgstr "Biografía terminé"
 
 #: bookorbit_list_pages.lua
 msgid "Everything %1"
-msgstr "Tout%1"
+msgstr "Todo %1"
 
 #: bookorbit_list_pages.lua
 msgid "Authors %1"
-msgstr "Auteurs%1"
+msgstr "Auteurs %1"
 
 #: bookorbit_list_pages.lua
 msgid "Series %1"
-msgstr "Série%1"
+msgstr "Série %1"
 
 #: bookorbit_list_pages.lua
 msgid "Books %1"
-msgstr "Livres%1"
+msgstr "Livres %1"
 
 #: bookorbit_list_pages.lua
 msgid "Check the spelling, or try fewer or different words."
-msgstr "Vérifiez l'orthographe, ou essayez moins ou des mots différents."
+msgstr "Comprueba la ortografía ou intenta con moins ou diferentes palabras."
 
 #: bookorbit_list_pages.lua
 msgid "Sort by"
-msgstr "Trier par"
+msgstr "Trier por"
 
 #: bookorbit_list_pages.lua
 msgid "Show"
-msgstr "Afficher"
+msgstr "Mostrar"
 
 #: bookorbit_list_pages.lua
 msgid "Reset to defaults"
-msgstr "Réinitialiser aux valeurs par défaut"
+msgstr "Réinitialiser los valores predeterminés"
 
 #: bookorbit_list_pages.lua
 msgid "Saved for every list"
-msgstr "Enregistré pour chaque liste"
+msgstr "Se guarda para cada lista"
 
 #: bookorbit_list_pages.lua
 msgid "Jump to"
-msgstr "Aller à"
+msgstr "Saltar a"
 
 #: bookorbit_list_view.lua
 msgid "Page %1"
-msgstr "Page%1"
+msgstr "Page %1"
 
 #: bookorbit_list_view.lua
 msgid "reading"
-msgstr "lecture"
+msgstr "leyendo"
 
 #: bookorbit_list_view.lua
 msgid "Updates as books change"
-msgstr "Mises à jour lorsque les livres changent"
+msgstr "Se actualiza quand cambian los livres"
 
 #. TRANSLATORS: how many items are selected; %1 is the count, shown bold.
 #: bookorbit_list_view.lua
 msgid "%1 selected"
 msgid_plural "%1 selected"
 msgstr[0] "%1 sélectionné"
-msgstr[1] "%1 sélectionné"
+msgstr[1] "%1 la sélection"
 
 #: bookorbit_list_view.lua
 msgid "of %1"
-msgstr "des%1"
+msgstr "de %1"
 
 #: bookorbit_list_view.lua
 msgid "First"
-msgstr "Première"
+msgstr "Primero"
 
 #: bookorbit_list_view.lua
 msgid "Last"
-msgstr "Dernier"
+msgstr "Último"
 
 #: bookorbit_main_menu.lua bookorbit_settings_page.lua
 msgid "Off"
-msgstr "Arrêt"
+msgstr "Desactivado"
 
 #: bookorbit_main_menu.lua
 msgid "On"
-msgstr "À"
+msgstr "Activado"
 
 #: bookorbit_main_menu.lua bookorbit_update_sheet.lua
 msgid "unknown"
-msgstr "inconnu"
+msgstr "desconocido"
 
 #: bookorbit_main_menu.lua
 msgid "%1, %2 string"
 msgid_plural "%1, %2 strings"
-msgstr[0] "%1, %2 chaîne"
-msgstr[1] "%1, %2 ficelles"
+msgstr[0] "%1, %2 cadena"
+msgstr[1] "%1, %2 cadenas"
 
 #: bookorbit_main_menu.lua
 msgid "English"
@@ -4347,11 +4351,11 @@ msgstr "Anglais"
 #. TRANSLATORS: %1 is KOReader's language code, such as de or pt_BR.
 #: bookorbit_main_menu.lua
 msgid "%1, no plugin translation"
-msgstr "%1, pas de traduction de plugin"
+msgstr "%1, sin traducción del plugin"
 
 #: bookorbit_main_menu.lua
 msgid "Device ID"
-msgstr "ID du périphérique"
+msgstr "ID del appareil"
 
 #: bookorbit_main_menu.lua
 msgid "Plugin"
@@ -4359,105 +4363,105 @@ msgstr "Greffon"
 
 #: bookorbit_main_menu.lua
 msgid "Latest plugin"
-msgstr "Dernier plugin"
+msgstr "Último plugin"
 
 #: bookorbit_main_menu.lua bookorbit_settings_page.lua
 msgid "Account"
-msgstr "Compte"
+msgstr "Cuenta"
 
 #: bookorbit_main_menu.lua bookorbit_settings_page.lua
 #: bookorbit_signin_page.lua
 msgid "Server"
-msgstr "Serveur"
+msgstr "Servidor"
 
 #: bookorbit_main_menu.lua
 msgid "not set"
-msgstr "non réglé"
+msgstr "no establecido"
 
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
 msgid "Username"
-msgstr "Nom d'utilisateur"
+msgstr "Nombre sur usuario"
 
 #: bookorbit_main_menu.lua
 msgid "Login"
-msgstr "Connexion"
+msgstr "Credenciales"
 
 #: bookorbit_main_menu.lua
 msgid "configured"
-msgstr "configuré"
+msgstr "configuradas"
 
 #: bookorbit_main_menu.lua
 msgid "not configured"
-msgstr "non configuré"
+msgstr "sin configurar"
 
 #: bookorbit_main_menu.lua
 msgid "Last error"
-msgstr "Dernière erreur"
+msgstr "Último erreur"
 
 #: bookorbit_main_menu.lua
 msgid "Last results"
-msgstr "Derniers résultats"
+msgstr "Últimos resultados"
 
 #: bookorbit_main_menu.lua bookorbit_settings_page.lua
 #: bookorbit_status_page.lua
 msgid "Test connection"
-msgstr "Connexion d'essai"
+msgstr "Probar connexion"
 
 #: bookorbit_main_menu.lua
 msgid "Last sync"
-msgstr "Dernière synchronisation"
+msgstr "Última synchronisation"
 
 #: bookorbit_main_menu.lua
 msgid "Last sweep"
-msgstr "Dernier balayage"
+msgstr "Último barrido"
 
 #: bookorbit_main_menu.lua
 msgid "Matched local books"
-msgstr "Livres locaux assortis"
+msgstr "Livres locales correspondntes"
 
 #: bookorbit_main_menu.lua
 msgid "Unmatched local books"
-msgstr "Livres locaux inédits"
+msgstr "Livres locales sin correspondncia"
 
 #: bookorbit_main_menu.lua
 msgid "Auto sync"
-msgstr "Synchronisation automatique"
+msgstr "Synchronisation automática"
 
 #: bookorbit_main_menu.lua bookorbit_settings_page.lua
 msgid "Two-way highlights & bookmarks"
-msgstr "surlignages et signets bidirectionnels"
+msgstr "Synchronisation bidireccional sur surlignages et signets"
 
 #: bookorbit_main_menu.lua
 msgid "Skip offline auto-sync"
-msgstr "Passer hors ligne auto-sync"
+msgstr "Ignorer synchronisation automática hors ligne"
 
 #: bookorbit_main_menu.lua
 msgid "Current sync"
-msgstr "Synchronisation actuelle"
+msgstr "Synchronisation actual"
 
 #: bookorbit_main_menu.lua
 msgid "Current sync started"
-msgstr "Synchronisation actuelle démarrée"
+msgstr "Inicio sur la synchronisation actual"
 
 #: bookorbit_main_menu.lua
 msgid "Next sync"
-msgstr "Synchronisation suivante"
+msgstr "Siguiente synchronisation"
 
 #: bookorbit_main_menu.lua
 msgid "Pending syncs"
-msgstr "Synchronisation en cours"
+msgstr "Synchroniseciones pendientes"
 
 #: bookorbit_main_menu.lua
 msgid "Pending lifecycle syncs"
-msgstr "Synchronisation du cycle de vie en attente"
+msgstr "Synchroniseciones sur ciclo sur vida pendientes"
 
 #: bookorbit_main_menu.lua
 msgid "Parked lifecycle syncs"
-msgstr "Synchronisation du cycle de vie en stationnement"
+msgstr "Synchroniseciones sur ciclo sur vida dans pausa"
 
 #: bookorbit_main_menu.lua
 msgid "Lifecycle sync storage"
-msgstr "Stockage de synchronisation du cycle de vie"
+msgstr "Almacenamiento sur synchronisation sur ciclo sur vida"
 
 #: bookorbit_main_menu.lua bookorbit_text_pages.lua
 msgid "Highlights"
@@ -4469,60 +4473,60 @@ msgstr "Ouvrir les surlignages"
 
 #: bookorbit_main_menu.lua
 msgid "Highlight apply retry"
-msgstr "surlignage appliquer réessayer"
+msgstr "Reintento au aplicar surlignages"
 
 #: bookorbit_main_menu.lua
 msgid "Last highlight sync"
-msgstr "Dernière synchronisation"
+msgstr "Última synchronisation sur surlignages"
 
 #: bookorbit_main_menu.lua
 msgid "Last bookmark sync"
-msgstr "Dernière synchronisation des signets"
+msgstr "Última synchronisation sur signets"
 
 #: bookorbit_main_menu.lua
 msgid "Retry highlight sync"
-msgstr "Réessayer la synchronisation des surlignages"
+msgstr "Reintentar synchroniser surlignages"
 
 #: bookorbit_main_menu.lua
 msgid "Retry open-book match"
-msgstr "Réessayer le match du livre ouvert"
+msgstr "Reintentar correspondncia sur livre abierto"
 
 #: bookorbit_main_menu.lua
 msgid "Recheck all book matches"
-msgstr "Revérifier toutes les correspondances de livres"
+msgstr "Revisar todas las résultats sur livres"
 
 #: bookorbit_main_menu.lua bookorbit_settings_page.lua
 msgid "Check for update"
-msgstr "Vérifier la mise à jour"
+msgstr "Rechercher mises à jour"
 
 #: bookorbit_main_menu.lua
 msgid "Run"
-msgstr "Cours"
+msgstr "Ejecutar"
 
 #: bookorbit_main_menu.lua
 msgid "Set the BookOrbit server address first."
-msgstr "Définissez d'abord l'adresse du serveur \"BookOrbit\"."
+msgstr "Configura primero la dirección del servidor sur BookOrbit."
 
 #: bookorbit_main_menu.lua
 msgid "No server address"
-msgstr "Aucune adresse du serveur"
+msgstr "Sin dirección sur servidor"
 
 #: bookorbit_main_menu.lua bookorbit_menu_sheet.lua
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
 msgid "Not signed in"
-msgstr "Non signé"
+msgstr "No has iniciado sesión"
 
 #: bookorbit_main_menu.lua
 msgid "Testing the connection…"
-msgstr "Tester la connexion..."
+msgstr "Comprobando la connexion…"
 
 #: bookorbit_main_menu.lua bookorbit_settings_page.lua
 msgid "Connection failed: %1"
-msgstr "La connexion a échoué : %1"
+msgstr "Erreur sur connexion: %1"
 
 #: bookorbit_main_menu.lua
 msgid "Not reachable"
-msgstr "Impossible d'atteindre"
+msgstr "No alcanzable"
 
 #: bookorbit_main_menu.lua bookorbit_menu_sheet.lua
 #: bookorbit_settings_page.lua
@@ -4531,120 +4535,121 @@ msgstr "Paramètres"
 
 #: bookorbit_main_menu.lua
 msgid "Stopped"
-msgstr "Arrêts"
+msgstr "Detenido"
 
 #: bookorbit_main_menu.lua
 msgid "Another sync is running"
-msgstr "Une autre synchronisation est en cours"
+msgstr "Hay otra synchronisation dans curso"
 
 #: bookorbit_main_menu.lua
 msgid "Not in your BookOrbit library"
-msgstr "Pas dans votre bibliothèque de livres"
+msgstr "No está dans votre bibliothèque sur BookOrbit"
 
 #: bookorbit_main_menu.lua
 msgid "Could not read this book"
-msgstr "Impossible de lire ce livre"
+msgstr "No se ha podido lire este livre"
 
 #: bookorbit_main_menu.lua
 msgid "Stop syncing?"
-msgstr "Arrête de synchroniser ?"
+msgstr "¿Detener synchronisation?"
 
 #: bookorbit_main_menu.lua
 msgid "What has synced so far is kept. The rest syncs next time."
 msgstr ""
-"Ce qui s'est synchronisé jusqu'à présent est conservé. Le reste se "
-"synchronise la prochaine fois."
+"Se conserva lo synchronisedo hasta maintenant. El resto se synchroniserá la "
+"próxima vez."
 
 #: bookorbit_main_menu.lua
 msgid "Stop"
-msgstr "Arrête"
+msgstr "Parar"
 
 #: bookorbit_main_menu.lua bookorbit_sweep.lua
 msgid "Rechecking"
-msgstr "Revérification"
+msgstr "Revisando"
 
 #: bookorbit_main_menu.lua bookorbit_menu_sheet.lua bookorbit_sweep.lua
 msgid "Starting"
-msgstr "Début"
+msgstr "Démarrage"
 
 #: bookorbit_main_menu.lua
 msgid "Sync stopped: %1"
-msgstr "Sync arrêté: %1"
+msgstr "Synchronisation detenida: %1"
 
 #: bookorbit_main_menu.lua bookorbit_sweep.lua
 msgid "Books rechecked"
-msgstr "Livres revérifiés"
+msgstr "Livres revisados"
 
 #: bookorbit_main_menu.lua bookorbit_sweep.lua
 msgid "Library synced"
-msgstr "Bibliothèque synchronisée"
+msgstr "Bibliothèque synchroniseda"
 
 #: bookorbit_main_menu.lua
 msgid "Turn on KOReader's Gestures plugin first: Settings, Taps and gestures."
 msgstr ""
-"Allumez d'abord le plugin Gestures de KOReader: Paramètres, Taps et gestes."
+"Activa primero el plugin Gestos sur KOReader: Configuration, Toques et "
+"gestos."
 
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
 msgid "Server address"
-msgstr "Adresse du serveur"
+msgstr "Dirección del servidor"
 
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
 msgid "Enter a valid http:// or https:// server address."
-msgstr "Saisissez une adresse valide http:// ou https:// serveur."
+msgstr "Introduce una dirección sur servidor válida con http:// ou https://."
 
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
 msgid "The address you open BookOrbit at in a browser."
-msgstr "L'adresse que vous ouvrez --BookOrbit-- dans un navigateur."
+msgstr "La dirección donde abres BookOrbit dans un navegador."
 
 #: bookorbit_main_menu.lua
 msgid "Server set to %1"
-msgstr "Serveur défini à%1"
+msgstr "Servidor establecido dans %1"
 
 #: bookorbit_main_menu.lua
 msgid "Logged in to BookOrbit."
-msgstr "Enclenché dans le BookOrbit."
+msgstr "Sesión iniciada dans BookOrbit."
 
 #: bookorbit_main_menu.lua
 msgid ""
 "Login failed. Create or check your KOReader credentials in BookOrbit web "
 "settings."
 msgstr ""
-"La connexion a échoué. Créez ou vérifiez vos identifiants -KOReader dans les"
-" paramètres web de -BookOrbit."
+"Erreur sur inicio sur sesión. Crea ou comprueba vos credenciales sur "
+"KOReader dans los paramètres web sur BookOrbit."
 
 #: bookorbit_main_menu.lua
 msgid "Signed in to BookOrbit"
-msgstr "S'est connectée à l'Orbite de Livre"
+msgstr "Sesión iniciada dans BookOrbit"
 
 #: bookorbit_menu_sheet.lua
 msgid "This list"
-msgstr "Cette liste"
+msgstr "Esta lista"
 
 #: bookorbit_menu_sheet.lua
 msgid "Here"
-msgstr "Ici."
+msgstr "Aquí"
 
 #: bookorbit_menu_sheet.lua
 msgid ", changes saved here"
-msgstr ", changements enregistrés ici"
+msgstr ", cambios enregistrés aquí"
 
 #: bookorbit_menu_sheet.lua
 msgid "Just now"
-msgstr "Juste maintenant"
+msgstr "Hace un momento"
 
 #: bookorbit_menu_sheet.lua
 msgid "1 waiting"
 msgid_plural "%1 waiting"
-msgstr[0] "1 attente"
-msgstr[1] "%1 attendre"
+msgstr[0] "%1 dans espera"
+msgstr[1] "%1 dans espera"
 
 #: bookorbit_menu_sheet.lua
 msgid "Wi-Fi is off"
-msgstr "Le Wi-Fi est éteint"
+msgstr "Wi-Fi desactivado"
 
 #: bookorbit_menu_sheet.lua
 msgid "Nothing waiting"
-msgstr "Rien à attendre"
+msgstr "Nada pendiente"
 
 #. TRANSLATORS: title of the sync tile at the top of the menu, which is
 #. narrow: keep it short, a noun is fine.
@@ -4659,83 +4664,83 @@ msgstr "Personnaliser"
 
 #: bookorbit_menu_sheet.lua
 msgid "Edit Home"
-msgstr "Modifier la page"
+msgstr "Modifier Inicio"
 
 #: bookorbit_menu_sheet.lua
 msgid "Your board"
-msgstr "Votre planche"
+msgstr "Votre panel"
 
 #: bookorbit_menu_sheet.lua
 msgid "Back to book"
-msgstr "Retour au livre"
+msgstr "Volver au livre"
 
 #: bookorbit_menu_sheet.lua
 msgid "Files"
-msgstr "Fichiers"
+msgstr "Archivos"
 
 #: bookorbit_menu_sheet.lua
 msgid "File browser"
-msgstr "Navigateur de fichiers"
+msgstr "Explorateur sur fichiers"
 
 #: bookorbit_menu_sheet.lua
 msgid "Close this book and open KOReader files"
-msgstr "Fermez ce livre et ouvrez les fichiers -KOReader"
+msgstr "Fermer este livre et ouvrir archivos sur KOReader"
 
 #: bookorbit_menu_sheet.lua
 msgid "Sort, filter and view"
-msgstr "Tri, filtre et vue"
+msgstr "Trier, filtrer et ver"
 
 #: bookorbit_menu_sheet.lua
 msgid "Opening, sync, Home, downloads"
-msgstr "Ouverture, synchronisation, Accueil, téléchargements"
+msgstr "Apertura, synchronisation, Inicio, téléchargements"
 
 #: bookorbit_menu_sheet.lua bookorbit_status_page.lua
 msgid "1 change waiting to send"
 msgid_plural "%1 changes waiting to send"
-msgstr[0] "1 changement en attente d'envoi"
-msgstr[1] "%1 changements en attente d'envoi"
+msgstr[0] "%1 cambio pendiente sur enviar"
+msgstr[1] "%1 cambios pendientes sur enviar"
 
 #: bookorbit_menu_sheet.lua bookorbit_settings_page.lua
 #: bookorbit_status_page.lua
 msgid "The last sync did not finish"
-msgstr "La dernière synchronisation n'a pas fini"
+msgstr "La última synchronisation no terminó"
 
 #: bookorbit_menu_sheet.lua bookorbit_settings_page.lua
 msgid "All synced"
-msgstr "Tous synchronisés"
+msgstr "Todo synchronisedo"
 
 #: bookorbit_menu_sheet.lua bookorbit_settings_page.lua
 #: bookorbit_status_page.lua
 msgid "Not synced yet"
-msgstr "Pas encore synchronisé"
+msgstr "Aún no synchronisedo"
 
 #: bookorbit_menu_sheet.lua
 msgid "Help & about"
-msgstr "Aide & à propos"
+msgstr "Aide et acerca de"
 
 #: bookorbit_menu_sheet.lua bookorbit_settings_page.lua
 msgid "Version %1"
-msgstr "Version%1"
+msgstr "Versión %1"
 
 #: bookorbit_menu_sheet.lua bookorbit_settings_page.lua
 msgid "Version %1 is ready"
-msgstr "Version%1 est prêt"
+msgstr "La versión %1 está lista"
 
 #: bookorbit_menu_sheet.lua
 msgid "Update"
-msgstr "Mise à jour"
+msgstr "Actualizar"
 
 #: bookorbit_menu_sheet.lua bookorbit_update_sheet.lua
 msgid "BookOrbit %1 is ready"
-msgstr "BookOrbit%1 est prêt"
+msgstr "BookOrbit %1 está listo"
 
 #: bookorbit_menu_sheet.lua
 msgid "Takes a few seconds, then KOReader restarts"
-msgstr "Il faut quelques secondes, puis le redémarrage de KOReader"
+msgstr "Tarda unos segundos et luego KOReader se reinicia"
 
 #: bookorbit_menu_sheet.lua
 msgid "Go to"
-msgstr "Allez à"
+msgstr "Ir a"
 
 #: bookorbit_progress_sync.lua
 msgid "Could not sync progress with BookOrbit"
@@ -4787,7 +4792,7 @@ msgstr "Jamais"
 
 #: bookorbit_settings_page.lua
 msgid "no shortcut"
-msgstr "Pas de raccourci"
+msgstr "aucun raccourci"
 
 #: bookorbit_settings_page.lua
 msgid "At startup"
@@ -4795,11 +4800,11 @@ msgstr "Au démarrage"
 
 #: bookorbit_settings_page.lua
 msgid "BookOrbit is home"
-msgstr "BookOrbit est à la maison"
+msgstr "BookOrbit est l'écran d'accueil"
 
 #: bookorbit_settings_page.lua
 msgid "File browser first"
-msgstr "Fichier navigateur d'abord"
+msgstr "Explorateur de fichiers d'abord"
 
 #: bookorbit_settings_page.lua
 msgid "Automatic"
@@ -4807,27 +4812,27 @@ msgstr "Automatique"
 
 #: bookorbit_settings_page.lua
 msgid "By hand"
-msgstr "À la main"
+msgstr "Manuel"
 
 #: bookorbit_settings_page.lua
 msgid "ask before jumping"
-msgstr "demander avant de sauter"
+msgstr "demander avant de changer"
 
 #: bookorbit_settings_page.lua
 msgid "jump to newer"
-msgstr "sauter à plus récent"
+msgstr "aller à la position la plus récente"
 
 #: bookorbit_settings_page.lua
 msgid "stay put"
-msgstr "Restez là."
+msgstr "rester en place"
 
 #: bookorbit_settings_page.lua
 msgid "%1 layout, %2 size"
-msgstr "%1 présentation, %2 taille"
+msgstr "Disposition %1, taille %2"
 
 #: bookorbit_settings_page.lua
 msgid "Opening BookOrbit"
-msgstr "Ouverture du livre"
+msgstr "À l'ouverture de BookOrbit"
 
 #: bookorbit_settings_page.lua
 msgid "Downloads"
@@ -4835,7 +4840,7 @@ msgstr "Téléchargements"
 
 #: bookorbit_settings_page.lua
 msgid "About & updates"
-msgstr "A propos des & mises à jour"
+msgstr "À propos et mises à jour"
 
 #: bookorbit_settings_page.lua
 msgid "Shortcut"
@@ -4844,8 +4849,8 @@ msgstr "Raccourci"
 #: bookorbit_settings_page.lua
 msgid "1 change waiting"
 msgid_plural "%1 changes waiting"
-msgstr[0] "1 changement en attente"
-msgstr[1] "%1 changements en attente"
+msgstr[0] "%1 modification en attente"
+msgstr[1] "%1 modifications en attente"
 
 #: bookorbit_settings_page.lua
 msgid "Help"
@@ -4853,229 +4858,229 @@ msgstr "Aide"
 
 #: bookorbit_settings_page.lua
 msgid "Open BookOrbit from the menu bar or your shortcut"
-msgstr "Ouvrir le --BookOrbit-- depuis la barre de menu ou votre raccourci"
+msgstr "Ouvrir BookOrbit depuis la barre de menus ou votre raccourci"
 
 #: bookorbit_settings_page.lua
 msgid "Show the file browser"
-msgstr "Afficher le navigateur du fichier"
+msgstr "Afficher l'explorateur de fichiers"
 
 #: bookorbit_settings_page.lua
 msgid "Once, when KOReader starts"
-msgstr "Une fois, quand le programme commence"
+msgstr "Une fois, au démarrage de KOReader"
 
 #: bookorbit_settings_page.lua
 msgid "At startup, and whenever you close a book"
-msgstr "Au démarrage, et chaque fois que vous fermez un livre"
+msgstr "Au démarrage et à chaque fermeture d'un livre"
 
 #: bookorbit_settings_page.lua
 msgid "Make BookOrbit home"
-msgstr "Faites la maison"
+msgstr "Définir BookOrbit comme écran d'accueil"
 
 #: bookorbit_settings_page.lua
 msgid ""
 "This device has no touchscreen. KOReader's keyboard shortcuts can open "
 "BookOrbit: its action is \"BookOrbit: open\"."
 msgstr ""
-"Cet appareil n'a pas d'écran tactile. Les raccourcis clavier d'KOReader "
-"peuvent ouvrir des raccourcis clavier d'orbite : son action est \"d'orbite "
-"de livre: ouvert\"."
+"Este appareil no tiene pantalla táctil. Los raccourcis sur teclado sur "
+"KOReader pueden ouvrir BookOrbit: su acción es \"BookOrbit: ouvrir\"."
 
 #: bookorbit_settings_page.lua
 msgid "Change"
-msgstr "Changement"
+msgstr "Modifier"
 
 #: bookorbit_settings_page.lua
 msgid "Pick one"
-msgstr "Choisissez une"
+msgstr "Choisir un geste"
 
 #: bookorbit_settings_page.lua
 msgid "Opens BookOrbit from any book"
-msgstr "Ouvre le livre d'un livre"
+msgstr "Ouvre BookOrbit depuis n'importe quel livre"
 
 #: bookorbit_settings_page.lua
 msgid "Opens BookOrbit from the file browser and from any book"
-msgstr "Ouvre le fichier \"BookOrbit\" à partir du navigateur et de tout livre"
+msgstr ""
+"Ouvre BookOrbit depuis l'explorateur de fichiers et depuis n'importe quel "
+"livre"
 
 #: bookorbit_settings_page.lua
 msgid "Pick a gesture to open BookOrbit"
-msgstr "Choisissez un geste pour ouvrir le livre"
+msgstr "Choisir un geste pour ouvrir BookOrbit"
 
 #: bookorbit_settings_page.lua
 msgid "No shortcut"
-msgstr "Pas de raccourci"
+msgstr "Aucun raccourci"
 
 #: bookorbit_settings_page.lua
 msgid "BookOrbit in the menu bar"
-msgstr "Dans la barre de menus"
+msgstr "BookOrbit dans la barre de menus"
 
 #: bookorbit_settings_page.lua
 msgid "One tap from KOReader's top menu"
-msgstr "Un seul clic depuis le menu supérieur de KOReader"
+msgstr "Un appui depuis le menu supérieur de KOReader"
 
 #: bookorbit_settings_page.lua
 msgid "Only under Tools in KOReader's menu"
-msgstr "Uniquement sous Outils dans le menu de l'éditeur"
+msgstr "Uniquement sous Outils dans le menu KOReader"
 
 #: bookorbit_settings_page.lua
 msgid "When KOReader starts"
-msgstr "Quand le lecteur commence"
+msgstr "Au démarrage de KOReader"
 
 #: bookorbit_settings_page.lua
 msgid "KOReader menu bar"
-msgstr "Barre de menus de KOReader"
+msgstr "Barre de menus KOReader"
 
 #: bookorbit_settings_page.lua
 msgid "Pull when a book opens, push when it closes and on sleep"
-msgstr ""
-"Tirer quand un livre s'ouvre, pousser quand il ferme et sur le sommeil"
+msgstr "Obtener au ouvrir un livre, enviar au fermerlo et au suspender"
 
 #: bookorbit_settings_page.lua
 msgid "Every few page turns"
-msgstr "Chaque page tourne"
+msgstr "Cada pocas pages"
 
 #: bookorbit_settings_page.lua
 msgid "Push while reading"
-msgstr "Poussez en lisant"
+msgstr "Enviar pendant la lecture"
 
 #: bookorbit_settings_page.lua
 msgid "pages"
-msgstr "page"
+msgstr "pages"
 
 #: bookorbit_settings_page.lua
 msgid "Never wake Wi-Fi just to sync"
-msgstr "Ne jamais réveiller Wi-Fi juste pour synchroniser"
+msgstr "Ne pas activer le Wi-Fi uniquement pour synchroniser"
 
 #: bookorbit_settings_page.lua
 msgid "Skip when offline"
-msgstr "Passer lorsque hors ligne"
+msgstr "Ignorer hors ligne"
 
 #: bookorbit_settings_page.lua
 msgid "Bring marks made elsewhere to this device"
-msgstr "Apportez des marques faites ailleurs sur cet appareil"
+msgstr "Traer las marcas hechas dans otros lugares a este appareil"
 
 #: bookorbit_settings_page.lua
 msgid "Jump"
-msgstr "Sauter"
+msgstr "Saltar"
 
 #: bookorbit_settings_page.lua
 msgid "Stay"
-msgstr "Rester"
+msgstr "Quedarse"
 
 #: bookorbit_settings_page.lua
 msgid "BookOrbit is ahead"
-msgstr "Le BookOrbit est devant"
+msgstr "BookOrbit est en avance"
 
 #: bookorbit_settings_page.lua
 msgid "Read further elsewhere"
-msgstr "Lire plus loin"
+msgstr "Lire plus dans otro lugar"
 
 #: bookorbit_settings_page.lua
 msgid "BookOrbit is behind"
-msgstr "BookOrbit"
+msgstr "BookOrbit est en retard"
 
 #: bookorbit_settings_page.lua
 msgid "This device read further"
-msgstr "Ce dispositif lisez plus loin"
+msgstr "Este appareil leyó plus"
 
 #: bookorbit_settings_page.lua
 msgid "Read further on another device"
-msgstr "Lire plus sur un autre appareil"
+msgstr "Leíste plus dans otro appareil"
 
 #: bookorbit_settings_page.lua
 msgid "BookOrbit is further behind"
-msgstr "BookOrbit"
+msgstr "BookOrbit est encore plus en retard"
 
 #: bookorbit_settings_page.lua
 msgid "When positions differ"
-msgstr "Lorsque les positions diffèrent"
+msgstr "Quand las posiciones difieren"
 
 #: bookorbit_settings_page.lua
 msgid "Customize Home"
-msgstr "Personnaliser la maison"
+msgstr "Personnaliser l'accueil"
 
 #: bookorbit_settings_page.lua
 msgid "Move, resize, add and remove widgets"
-msgstr "Déplacer, redimensionner, ajouter et supprimer les widgets"
+msgstr "Mover, redimensionar, ajouter et retirer widgets"
 
 #: bookorbit_settings_page.lua
 msgid "Opens the book when it is on this device"
-msgstr "Ouvre le livre quand il est sur cet appareil"
+msgstr "Abre el livre si está dans este appareil"
 
 #: bookorbit_settings_page.lua
 msgid "Shows the book's details"
-msgstr "Affiche les détails du livre"
+msgstr "Muestra los détails del livre"
 
 #: bookorbit_settings_page.lua
 msgid "Tap Continue reading"
-msgstr "Appuyez sur Continuer la lecture"
+msgstr "Al tocar «Poursuivre la lecture»"
 
 #: bookorbit_settings_page.lua
 msgid "Ink"
-msgstr "Encre"
+msgstr "Tinta"
 
 #: bookorbit_settings_page.lua
 msgid "Outline"
-msgstr "Aperçu"
+msgstr "Contorno"
 
 #: bookorbit_settings_page.lua
 msgid "Soft"
-msgstr "Souple"
+msgstr "Suave"
 
 #: bookorbit_settings_page.lua
 msgid "Accents"
-msgstr "Accents"
+msgstr "Acentuado"
 
 #: bookorbit_settings_page.lua
 msgid "Tinted"
-msgstr "Teint"
+msgstr "Teñido"
 
 #: bookorbit_settings_page.lua
 msgid "Colour"
-msgstr "Couleur"
+msgstr "Color"
 
 #: bookorbit_settings_page.lua
 msgid "Replaces your pages with a starter set"
-msgstr "Remplace vos pages par un ensemble de démarrage"
+msgstr "Reemplaza vos pages por un conjunto inicial"
 
 #: bookorbit_settings_page.lua
 msgid "Starting layout"
-msgstr "Mise en page de départ"
+msgstr "Diseño inicial"
 
 #: bookorbit_settings_page.lua
 msgid "Tile style"
-msgstr "Style de carreaux"
+msgstr "Estilo sur tarjeta"
 
 #: bookorbit_settings_page.lua
 msgid "Interface size"
-msgstr "Taille de l'interface"
+msgstr "Tamaño sur la interfaz"
 
 #: bookorbit_settings_page.lua
 msgid "Text and controls across BookOrbit"
-msgstr "Texte et contrôles sur l'ensemble de la bibliothèque"
+msgstr "Texto et controles dans BookOrbit"
 
 #: bookorbit_settings_page.lua
 msgid "Back to the starting layout and outline tiles"
-msgstr "Retour à la mise en page de départ et les tuiles de contour"
+msgstr "Volver au diseño inicial et a las tarjetas con contorno"
 
 #: bookorbit_settings_page.lua
 msgid "Reset Home"
-msgstr "Réinitialiser la page"
+msgstr "Réinitialiser Inicio"
 
 #: bookorbit_settings_page.lua
 msgid "Look"
-msgstr "Regarde."
+msgstr "Apariencia"
 
 #: bookorbit_settings_page.lua
 msgid "Download folder"
-msgstr "Télécharger le dossier"
+msgstr "Dossier de téléchargement"
 
 #: bookorbit_settings_page.lua
 msgid ""
 "Books you download from BookOrbit are saved here. KOReader uses the same "
 "folder for its own downloads."
 msgstr ""
-"Les livres que vous téléchargez à partir d'Orbit sont enregistrés ici. "
-"KOReader utilise le même dossier pour ses propres téléchargements."
+"Los livres que descargues sur BookOrbit se guardan aquí. KOReader usa la "
+"misma dossier para sus propias téléchargements."
 
 #: bookorbit_settings_page.lua
 msgid "Not set"
@@ -5087,90 +5092,91 @@ msgstr "Personne"
 
 #: bookorbit_settings_page.lua
 msgid "Signed in as"
-msgstr "Signé"
+msgstr "Connecté en tant que"
 
 #: bookorbit_settings_page.lua
 msgid "Sign out"
-msgstr "Déconnexion"
+msgstr "Fermer sesión"
 
 #: bookorbit_settings_page.lua
 msgid "This device stops syncing until you sign in again"
 msgstr ""
-"Cet appareil cesse de synchroniser jusqu'à ce que vous vous connectiez à "
-"nouveau"
+"Este appareil dejará sur synchroniser hasta que inicies sesión sur nouveau"
 
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
 msgid "Matches every book on this device again"
-msgstr "Correspond de nouveau à chaque livre sur cet appareil"
+msgstr "Comprueba sur nouveau cada livre sur este appareil"
 
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
 msgid "Recheck all books"
-msgstr "Revérifier tous les livres"
+msgstr "Revisar tous los livres"
 
 #: bookorbit_settings_page.lua
 msgid "Update to %1"
-msgstr "Mettre à jour%1"
+msgstr "Actualizar a %1"
 
 #: bookorbit_settings_page.lua
 msgid "BookOrbit for KOReader"
-msgstr "Livre d'orbite pour le lecteur"
+msgstr "BookOrbit para KOReader"
 
 #: bookorbit_settings_page.lua
 msgid "Version %1 is ready, you have %2"
-msgstr "Version%1 est prêt, vous avez%2"
+msgstr "La versión %1 está lista, tienes %2"
 
 #: bookorbit_settings_page.lua bookorbit_shortcut.lua
 msgid "another action"
-msgstr "une autre action"
+msgstr "otra acción"
 
 #: bookorbit_settings_page.lua
 msgid "Menu bar only"
-msgstr "Barre de menu seulement"
+msgstr "Solo barra sur menu"
 
 #: bookorbit_settings_page.lua
 msgid ""
 "Top-left hold and top-right tap work in books only. Other choices also work "
 "in the file browser. Existing actions are named before replacement."
 msgstr ""
-"Main en haut à gauche et robinet en haut à droite dans les livres seulement."
-" D'autres choix fonctionnent également dans le navigateur de fichiers. Les "
-"actions existantes sont nommées avant le remplacement."
+"Mantener dans la parte superior izquierda et tocar dans la superior derecha "
+"solo funciona dans livres. Otras opciones también funcionan dans el "
+"explorateur sur fichiers. Las acciones existentes se nombran antes sur ser "
+"reemplazadas."
 
 #: bookorbit_settings_page.lua
 msgid "Choose where to open BookOrbit"
-msgstr "Choisissez l'endroit où ouvrir le livre"
+msgstr "Elige dónde ouvrir BookOrbit"
 
 #: bookorbit_settings_page.lua
 msgid "BookOrbit for KOReader %1"
-msgstr "Livre d'orbite pour le lecteur%1"
+msgstr "BookOrbit para KOReader %1"
 
 #: bookorbit_settings_page.lua
 msgid "Start Home from this layout?"
-msgstr "Commencer la maison à partir de cette disposition ?"
+msgstr "¿Iniciar Home desde este diseño?"
 
 #: bookorbit_settings_page.lua
 msgid "Your pages are replaced by this layout's pages."
-msgstr "Vos pages sont remplacées par celles de cette mise en page."
+msgstr "Vos pages se sustituirán por las sur este diseño."
 
 #: bookorbit_settings_page.lua
 msgid "Reset Home?"
-msgstr "Réinitialisez chez vous ?"
+msgstr "¿Réinitialiser Inicio?"
 
 #: bookorbit_settings_page.lua
 msgid "Your pages and tile style go back to how they started."
-msgstr "Vos pages et votre style de tuile remontent à leur début."
+msgstr ""
+"Vos pages et el estilo sur mosaico volverán a como estaban au empezar."
 
 #: bookorbit_settings_page.lua
 msgid "Sign out of BookOrbit?"
-msgstr "S'inscrire en sortie de BookOrbit?"
+msgstr "¿Fermer sesión dans BookOrbit?"
 
 #: bookorbit_settings_page.lua
 msgid ""
 "This device stops syncing until you sign in again. Books already downloaded "
 "stay on it."
 msgstr ""
-"Cet appareil cesse de synchroniser jusqu'à ce que vous vous connectiez à "
-"nouveau. Les livres déjà téléchargés restent dessus."
+"Este appareil dejará sur synchroniser hasta que inicies sesión sur nouveau. "
+"Los livres ya téléchargés permanecerán dans él."
 
 #: bookorbit_settings_page.lua
 msgid "%1."
@@ -5178,7 +5184,7 @@ msgstr "%1."
 
 #: bookorbit_settings_page.lua
 msgid "Use it"
-msgstr "Utilisez-le."
+msgstr "Usarlo"
 
 #: bookorbit_settings_page.lua
 msgid "Use this gesture for BookOrbit?"
@@ -5376,7 +5382,7 @@ msgstr "Les événements sync seront affichés ici."
 
 #: bookorbit_status_page.lua bookorbit_sync_sheet.lua
 msgid "Stop syncing"
-msgstr "Arrête de synchroniser"
+msgstr "Detener synchronisation"
 
 #: bookorbit_status_page.lua
 msgid "Connect and sync"
@@ -5534,7 +5540,7 @@ msgstr ""
 
 #: bookorbit_sync_sheet.lua
 msgid "Rechecking books"
-msgstr "Revérifier les livres"
+msgstr "Revisando livres"
 
 #: bookorbit_sync_sheet.lua
 msgid "Syncing your library"
@@ -5542,7 +5548,7 @@ msgstr "Synchronisation de la bibliothèque en cours"
 
 #: bookorbit_sync_sheet.lua
 msgid "Stopping…"
-msgstr "Arrêter..."
+msgstr "Deteniendo…"
 
 #: bookorbit_text_entry.lua
 msgid "Search books, authors and series"
