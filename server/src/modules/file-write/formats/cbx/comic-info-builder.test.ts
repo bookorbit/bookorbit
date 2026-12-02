@@ -286,6 +286,22 @@ describe('buildComicInfoXml', () => {
     ]);
   });
 
+  it.each([
+    [1, '1.0'],
+    [4, '4.0'],
+    [5, '5.0'],
+  ])('writes a rating of %i stars as it is, since CommunityRating also goes to five', (rating, written) => {
+    expect(buildComicInfoXml(null, { rating }, new Set(['rating']))).toContain(`<CommunityRating>${written}</CommunityRating>`);
+  });
+
+  it.each([
+    [6, '3.0'],
+    [7, '3.5'],
+    [10, '5.0'],
+  ])('halves a rating of %i, which an import can only have brought from a ten-point scale', (rating, written) => {
+    expect(buildComicInfoXml(null, { rating }, new Set(['rating']))).toContain(`<CommunityRating>${written}</CommunityRating>`);
+  });
+
   it('omits Month and Day when the published date carries no month or day', () => {
     const xml = buildComicInfoXml(null, { publishedDate: '1991' }, new Set(['publishedDate']));
 

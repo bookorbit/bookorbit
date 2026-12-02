@@ -998,7 +998,7 @@ describe('Metadata write operations (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
 
       const written = await editComic(book, { pageCount: 30, rating: 4 });
       expect(written).toContain('<PageCount>30</PageCount>');
-      expect(written).not.toContain('<CommunityRating>4.3</CommunityRating>');
+      expect(written).toContain('<CommunityRating>4.0</CommunityRating>');
 
       const cleared = await editComic(book, { pageCount: null, rating: null });
       expect(cleared).not.toContain('<PageCount>');

@@ -179,8 +179,9 @@ function setNumericComicInfoElement(info: ComicInfoObject, comicInfoKey: string,
   info[comicInfoKey] = value;
 }
 
+// BookOrbit and ComicInfo both count to five. Only an import stores a higher value, from a ten-point scale.
 function formatRating(val: number): string {
-  return Math.min(5.0, Math.max(0.0, val / 2.0)).toFixed(1);
+  return Math.min(5, Math.max(0, val > 5 ? val / 2 : val)).toFixed(1);
 }
 
 function setVolumeField(info: ComicInfoObject, fieldMask: Set<BookWritePayloadKey>, payload: BookWritePayload): void {

@@ -226,20 +226,15 @@ describe('extractCbzMetadata', () => {
       expect(r?.description).toBe('Watchmen summary.');
     });
 
-    it('maps CommunityRating from 0-5 scale into 0-10 scale', async () => {
-      const xml = `<ComicInfo><CommunityRating>4.5</CommunityRating></ComicInfo>`;
-      mockZipFile(buildZipWithComicInfo(xml));
+    it.each([
+      ['4.5', 4.5],
+      ['8', 5],
+      ['-1', 0],
+    ])('reads a CommunityRating of %s as %d of five stars', async (value, rating) => {
+      mockZipFile(buildZipWithComicInfo(`<ComicInfo><CommunityRating>${value}</CommunityRating></ComicInfo>`));
 
       const r = await extractCbzMetadata('/book.cbz');
-      expect(r?.rating).toBe(9);
-    });
-
-    it('clamps CommunityRating to a maximum of 10 after scaling', async () => {
-      const xml = `<ComicInfo><CommunityRating>8</CommunityRating></ComicInfo>`;
-      mockZipFile(buildZipWithComicInfo(xml));
-
-      const r = await extractCbzMetadata('/book.cbz');
-      expect(r?.rating).toBe(10);
+      expect(r?.rating).toBe(rating);
     });
 
     it('reads every provider id when Web holds several links', async () => {
