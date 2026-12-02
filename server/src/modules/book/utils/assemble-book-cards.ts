@@ -1,6 +1,15 @@
 import { basename } from 'path';
 
-import type { BookCard, BookMetadataLockField, CollapsedSeriesInfo, CustomMetadataBookValue, SeriesUnit, UserBookStatus } from '@bookorbit/types';
+import type {
+  BookCard,
+  BookMetadataLockField,
+  CollapsedSeriesInfo,
+  CustomMetadataBookValue,
+  CustomMetadataFieldType,
+  CustomMetadataPrimitiveValue,
+  SeriesUnit,
+  UserBookStatus,
+} from '@bookorbit/types';
 import { BOOK_METADATA_LOCK_FIELDS, compareSeriesPositions, isContentBookFile, normalizeCoverAspectRatio, seriesRunOf } from '@bookorbit/types';
 import { mediaOverlayCapabilityFromFields } from '../../reader/epub/epub-media-overlay-capability';
 
@@ -90,9 +99,9 @@ type CustomMetadataRow = {
   fieldId: number;
   key: string;
   label: string;
-  type: string;
+  type: CustomMetadataFieldType;
   displayOrder: number;
-  value: string | number | boolean | null;
+  value: CustomMetadataPrimitiveValue;
 };
 
 function serializeDateByBookId(values: Record<number, Date | null> | null | undefined): Record<number, string | null> {
