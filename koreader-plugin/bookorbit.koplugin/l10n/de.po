@@ -4045,7 +4045,7 @@ msgstr "%1 wird gelesen"
 
 #: bookorbit_list_data.lua
 msgid "Reading %1 of %2"
-msgstr "Band %1 von %2 wird gelesen"
+msgstr "%1 von %2 Büchern werden gelesen"
 
 #: bookorbit_list_data.lua bookorbit_list_pages.lua
 msgid "%1 read"
