@@ -10,6 +10,7 @@ import type { AiConnectionService, ResolvedAiConnection } from './ai-connection.
 import { AI_EVENTS, AiEventsService } from './ai-events.service';
 import { AiJobsBridge } from './ai-jobs-bridge.service';
 import type { AiLedgerRepository } from './ai-ledger.repository';
+import { createInMemoryAiQuota } from './testing/in-memory-ai-quota';
 import { AiLimiterService } from './ai-limiter';
 import { AiNetworkError, type AiHttpOptions, type AiHttpRequest, type AiHttpResponse, type AiHttpService } from './ai-network';
 import { defaultFeatureSettings, emptySlot, type AiSettingsService, type AiSettingsSnapshot } from './ai-settings.service';
@@ -128,6 +129,7 @@ function setup(
   const bridge = new AiJobsBridge();
   const events = new AiEventsService();
   const limiters = new AiLimiterService();
+  const { quota, repo: quotaRows } = createInMemoryAiQuota(events);
   const client = new AiClient(
     connections as unknown as AiConnectionService,
     settings as unknown as AiSettingsService,
@@ -137,10 +139,13 @@ function setup(
     http as unknown as AiHttpService,
     bridge,
     events,
+    quota,
   );
   client.retryDelaysMs = [1, 1, 1, 1];
   return {
     client,
+    quota,
+    quotaRows,
     snapshot,
     settings,
     connections,
@@ -450,7 +455,7 @@ describe('AiClient', () => {
 
     it('waits 5, 20, 60 and 120 seconds by default', () => {
       expect(setup().client.retryDelaysMs).toBeDefined();
-      expect(new AiClient(...(Array(8).fill(null) as ConstructorParameters<typeof AiClient>)).retryDelaysMs).toEqual([
+      expect(new AiClient(...(Array(9).fill(null) as ConstructorParameters<typeof AiClient>)).retryDelaysMs).toEqual([
         5_000, 20_000, 60_000, 120_000,
       ]);
     });
@@ -512,6 +517,34 @@ describe('AiClient', () => {
       await vi.waitFor(() => expect(rows).toHaveLength(1));
       controller.abort();
       await expect(pending).resolves.toMatchObject({ code: 'cancelled' });
+    });
+
+    it('retries throttling a provider answers with 400, then succeeds', async () => {
+      const { client, respondInOrder, rows } = setup();
+      respondInOrder(status(400, {}, { error: { message: 'Rate limit exceeded: 10 requests per minute' } }), reply(VALID_JSON));
+      await client.complete(request());
+      expect(rows.map((row) => row.outcome)).toEqual(['rate-limited', 'ok']);
+    });
+
+    it("gives up on throttling answered with 400 in the provider's own words", async () => {
+      const { client, respond, connections } = setup();
+      respond(() => status(400, {}, { error: { message: 'Rate limit exceeded' } }));
+      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({ code: 'provider-down', details: { failure: 'rate-limited' } });
+      expect(connections.markFailing).toHaveBeenCalledWith(1, 'rate-limited', 'The provider kept answering 400: Rate limit exceeded');
+    });
+
+    it("logs the provider's words beside a refused attempt", async () => {
+      const { client, respondInOrder } = setup();
+      const warn = vi.spyOn(Logger.prototype, 'warn');
+      respondInOrder(status(400, {}, { error: { message: 'Invalid value for "messages[0].role"' } }));
+      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({
+        code: 'bad-request',
+        details: { providerMessage: 'Invalid value for "messages[0].role"' },
+      });
+      const line = warn.mock.calls.flat().find((value) => String(value).includes('[ai-client] [attempt]'));
+      expect(line).toContain('outcome=error:bad-request status=400');
+      expect(line).toContain('error="Invalid value for \\"messages[0].role\\""');
+      warn.mockRestore();
     });
 
     it('removes the key from a provider message that echoes it', async () => {
@@ -610,6 +643,100 @@ describe('AiClient', () => {
       const result = await client.complete(request({ schema: undefined }));
       expect(result.usage.cost).toBe(0.00008);
       expect(rows[0].costMicros).toBe(80);
+    });
+  });
+
+  describe('used-up quota', () => {
+    const cooldown = () => loadFixture('openai-chat', 'cliproxy-model-cooldown');
+
+    it("waits for CLIProxyAPI's reset instead of retrying, and leaves the connection working", async () => {
+      const { client, respondInOrder, http, rows, connections, quotaRows } = setup();
+      respondInOrder(cooldown());
+      const started = Date.now();
+      const error = await errorOf(client.complete(request()));
+      expect(error).toMatchObject({ code: 'quota', details: { failure: 'quota', retryAfterSeconds: 1119, connectionId: 1 } });
+      expect(http.send).toHaveBeenCalledTimes(1);
+      expect(rows.map((row) => row.outcome)).toEqual(['rate-limited']);
+      expect(connections.markFailing).not.toHaveBeenCalled();
+      const [wait] = [...quotaRows.rows.values()];
+      expect(wait).toMatchObject({ connectionId: 1, model: 'gpt-6-luna', known: true });
+      expect(wait.until.getTime() - started).toBeGreaterThanOrEqual((1119 + 60) * 1000);
+      expect(wait.until.getTime() - Date.now()).toBeLessThanOrEqual((1119 + 60) * 1000);
+      expect(error?.details.quotaUntil).toBe(wait.until.toISOString());
+    });
+
+    it('does not hold the connection, so a request on another model goes straight through', async () => {
+      const { client, respond, http } = setup();
+      respond((target) => (JSON.parse(target.body ?? '{}').model === 'gpt-6-luna' ? cooldown() : reply(VALID_JSON)));
+      await errorOf(client.complete(request()));
+      const other = { connectionId: 1, model: 'gpt-6-mini', prices: null, jsonMode: 'auto' as const, slot: 'careful' as const };
+      await expect(client.complete(request({ slot: 'careful', use: other }))).resolves.toMatchObject({ text: VALID_JSON });
+      expect(http.send).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the first refusal as since, and moves until to the newest reset', async () => {
+      const { client, respondInOrder, quotaRows } = setup();
+      respondInOrder(cooldown());
+      await errorOf(client.complete(request()));
+      const first = { ...[...quotaRows.rows.values()][0] };
+      const shorter = loadFixture('openai-chat', 'cliproxy-model-cooldown');
+      shorter.headers.set('retry-after', '700');
+      shorter.text = shorter.text.replace(/1119/g, '700').replace('18m39s', '11m40s');
+      respondInOrder(shorter);
+      await errorOf(client.complete(request()));
+      const second = [...quotaRows.rows.values()][0];
+      expect(second.since).toEqual(first.since);
+      expect(second.until.getTime()).toBeLessThan(first.until.getTime());
+    });
+
+    it('ends the wait once a request on the model goes through, and says so', async () => {
+      const { client, respondInOrder, quotaRows, events } = setup();
+      respondInOrder(cooldown());
+      await errorOf(client.complete(request()));
+      const cleared = vi.fn();
+      events.on(AI_EVENTS.QUOTA_CLEARED, cleared);
+      respondInOrder(reply(VALID_JSON));
+      await client.complete(request());
+      expect(quotaRows.rows.size).toBe(0);
+      expect(cleared).toHaveBeenCalledWith({ connectionId: 1, model: 'gpt-6-luna' });
+    });
+
+    it('ends the wait on any answer from the provider, a refusal of the content included', async () => {
+      const { client, respondInOrder, quotaRows } = setup();
+      respondInOrder(cooldown());
+      await errorOf(client.complete(request()));
+      respondInOrder(loadFixture('openai-chat', 'refusal'));
+      await client.complete(request());
+      expect(quotaRows.rows.size).toBe(0);
+    });
+
+    it('retries a quota that gives no reset time like any throttle, then waits for a check instead of failing the connection', async () => {
+      const { client, respond, http, connections, quotaRows } = setup();
+      respond(() => status(429, {}, { error: { type: 'usage_limit_reached', message: 'The usage limit has been reached' } }));
+      const started = Date.now();
+      const error = await errorOf(client.complete(request()));
+      expect(error).toMatchObject({ code: 'quota', details: { failure: 'quota' } });
+      expect(error?.details.retryAfterSeconds).toBeUndefined();
+      expect(http.send).toHaveBeenCalledTimes(5);
+      expect(connections.markFailing).not.toHaveBeenCalled();
+      const [wait] = [...quotaRows.rows.values()];
+      expect(wait.known).toBe(false);
+      expect(wait.until.getTime() - started).toBeGreaterThanOrEqual(15 * 60_000);
+    });
+
+    it('still fails the connection for a plain throttle that never lets up', async () => {
+      const { client, respond, connections, quotaRows } = setup();
+      respond(() => status(429, {}, { error: { code: 'rate_limit_exceeded', message: 'Too many requests' } }));
+      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({ code: 'provider-down', details: { failure: 'rate-limited' } });
+      expect(connections.markFailing).toHaveBeenCalledWith(1, 'rate-limited', expect.any(String));
+      expect(quotaRows.rows.size).toBe(0);
+    });
+
+    it('reads out-of-credit as something for the admin, not a wait', async () => {
+      const { client, respondInOrder, quotaRows } = setup();
+      respondInOrder(loadFixture('openai-chat', 'insufficient-quota'));
+      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({ code: 'provider-auth', details: { failure: 'out-of-credit' } });
+      expect(quotaRows.rows.size).toBe(0);
     });
   });
 

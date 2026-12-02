@@ -14,19 +14,15 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { resolveRouteViewKey } from '@/router/view-key'
 import LegalNotices from '@/components/legal/LegalNotices.vue'
+import StoryGuideBuildDialog from '@/features/story-guide/components/StoryGuideBuildDialog.vue'
+import { useStoryGuideBuildRequest } from '@/features/story-guide/composables/useStoryGuideBuildRequest'
 
-// The bottom-edge TTS player publishes its measured height, so the toaster clears it.
-const TOASTER_OFFSET = {
-  right: '16px',
-  bottom: 'max(16px, var(--tts-mini-player-clearance, 0px))',
-}
-const TOASTER_MOBILE_OFFSET = {
-  left: '16px',
-  right: '16px',
-  bottom: 'max(16px, var(--tts-mini-player-clearance, 0px))',
-}
+const TOASTER_BOTTOM = 'max(16px, var(--tts-mini-player-clearance, 0px), var(--chapter-save-bar-clearance, 0px))'
+const TOASTER_OFFSET = { right: '16px', bottom: TOASTER_BOTTOM }
+const TOASTER_MOBILE_OFFSET = { ...TOASTER_OFFSET, left: '16px' }
 
 const { isOpen } = useChangePasswordDialog()
+const { request: storyGuideBuildRequest, closeStoryGuideBuild } = useStoryGuideBuildRequest()
 
 const route = useRoute()
 const { user } = useAuth()
@@ -59,6 +55,12 @@ watch(
     </router-view>
     <ChangePasswordDialog v-if="isOpen" />
     <WhatsNewDialog v-if="popupOpen" />
+    <StoryGuideBuildDialog
+      v-if="storyGuideBuildRequest"
+      :key="storyGuideBuildRequest.bookId"
+      :request="storyGuideBuildRequest"
+      @close="closeStoryGuideBuild"
+    />
     <LegalNotices />
     <TtsMiniPlayer />
     <MediaOverlayMiniPlayer />

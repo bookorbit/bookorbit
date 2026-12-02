@@ -39,9 +39,13 @@ export type StoryGuideNotice =
         | 'lowCoverage'
         | 'requester'
         | 'sourceChanged'
+        /** The provider's quota stayed used up past the wait. */
+        | 'quotaGaveUp'
         /** `error`, and any reason this version does not know. */
         | 'couldNotBuild'
     }
+  /** Waiting on a used-up quota; `until` only when the provider said when it resets. */
+  | { kind: 'pausedQuota'; until: string | null }
   | { kind: 'tooLong'; limit: number | null }
   /** The book's language, when the server knows it, and the languages guides are built in; empty from a server that does not say. */
   | { kind: 'language'; language: string | null; languages: string[] }
@@ -128,6 +132,7 @@ const FIXABLE_IN_SETTINGS: ReadonlySet<StoryGuideNotice['kind']> = new Set([
 ])
 
 const OVER_ESTIMATE = 'over-estimate'
+const QUOTA = 'quota'
 const USER_PAUSE = 'user'
 
 function lookup(table: Record<string, StoryGuideNotice['kind']>, reason: string | null | undefined): StoryGuideNotice['kind'] | null {
@@ -141,6 +146,17 @@ function pausedNotice(reason: string | null | undefined): StoryGuideNotice {
 
 function failedNotice(reason: string | null | undefined): StoryGuideNotice {
   return { kind: lookup(FAILED_NOTICES, reason) ?? 'couldNotBuild' } as StoryGuideNotice
+}
+
+/** The server names a quota in `quota`, keeping `reason` at `provider-down` for apps that predate it. */
+function isQuota(job: StoryGuideJob): boolean {
+  return job.reason === QUOTA || (typeof job.quota === 'object' && job.quota !== null)
+}
+
+function quotaNotice(job: StoryGuideJob): StoryGuideNotice {
+  const quota = job.quota
+  const until = quota?.known === true && typeof quota.until === 'string' ? quota.until : null
+  return { kind: 'pausedQuota', until }
 }
 
 function stringsOf(value: unknown): string[] {
@@ -266,7 +282,7 @@ export function storyGuidePresentation({
         break
       }
       case 'paused': {
-        const notice = pausedNotice(job.reason)
+        const notice = isQuota(job) ? quotaNotice(job) : pausedNotice(job.reason)
         const overEstimate = job.reason === OVER_ESTIMATE
         const userPause = job.reason === USER_PAUSE
         const proceed: StoryGuideAction = overEstimate ? 'keepBuilding' : userPause ? 'resume' : 'retry'
@@ -282,7 +298,7 @@ export function storyGuidePresentation({
         break
       }
       case 'failed': {
-        const notice = failedNotice(job.reason)
+        const notice: StoryGuideNotice = isQuota(job) ? { kind: 'quotaGaveUp' } : failedNotice(job.reason)
         rows.push({ kind: 'notice', title, notice, actions: ['retry', 'dismiss'], settingsHint: hint(notice), stillTheCase: false })
         menu.push('retry', 'dismiss')
         break

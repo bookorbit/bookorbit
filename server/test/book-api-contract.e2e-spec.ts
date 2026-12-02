@@ -503,6 +503,27 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
   });
 
   describe('detail and reader state', () => {
+    it('reads only the current user’s personal review and checks library access', async () => {
+      const url = `/api/v1/books/${visibleEpub.bookId}/personal-note`;
+      const headers = authHeader(limitedUser.accessToken);
+      const note = 'A private review.\n\nA second paragraph.';
+      const saved = await ctx.app.inject({ method: 'PATCH', url, headers, payload: { note } });
+      expect(saved.statusCode).toBe(200);
+      expect(saved.json()).toMatchObject({ personalNote: note });
+
+      const own = await ctx.app.inject({ method: 'GET', url, headers });
+      expect(own.statusCode).toBe(200);
+      expect(own.headers['cache-control']).toBe('private, no-store');
+      expect(own.json()).toEqual({ personalNote: note });
+
+      const other = await ctx.app.inject({ method: 'GET', url, headers: authHeader(crossLibraryUser.accessToken) });
+      expect(other.statusCode).toBe(200);
+      expect(other.json()).toEqual({ personalNote: null });
+
+      const denied = await ctx.app.inject({ method: 'GET', url: `/api/v1/books/${hiddenEpub.bookId}/personal-note`, headers });
+      expect(denied.statusCode).toBe(404);
+    });
+
     it('returns detail payload fields and keeps progress and status isolated per user', async () => {
       const saveProgress = await ctx.app.inject({
         method: 'POST',

@@ -1,5 +1,6 @@
 import type { StoryGuideEstimate } from '@bookorbit/types'
 
+import { quotaResetTime } from '@/features/ai/lib/ai-format'
 import { i18n } from '@/i18n'
 import { formatDate, formatLanguageName, formatListParts, formatNumber, formatPercent } from '@/i18n/formatters'
 import type { StoryGuideAction, StoryGuideBuiltNote, StoryGuideNotice, StoryGuidePhase, StoryGuideProgressTitle } from './story-guide-presentation'
@@ -130,6 +131,12 @@ export function storyGuideNoticeSentence(notice: StoryGuideNotice): string {
       return t('book.detail.storyGuide.reasons.pausedProviderAuth')
     case 'pausedProviderDown':
       return t('book.detail.storyGuide.reasons.pausedProviderDown')
+    case 'pausedQuota': {
+      const time = quotaResetTime(notice.until)
+      return time ? t('book.detail.storyGuide.reasons.pausedQuotaUntil', { time }) : t('book.detail.storyGuide.reasons.pausedQuota')
+    }
+    case 'quotaGaveUp':
+      return t('book.detail.storyGuide.reasons.quotaGaveUp')
     case 'pausedModelMissing':
       return t('book.detail.storyGuide.reasons.pausedModelMissing')
     case 'pausedSlotEmpty':

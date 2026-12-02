@@ -163,6 +163,33 @@ describe('useStoryGuideStatus', () => {
     expect(api().presentation.value).toEqual({ rows: [], menu: [], builtNote: null })
   })
 
+  it('is answered only once the first ask has come back, whatever it said', async () => {
+    let answer!: (value: Awaited<ReturnType<typeof storyGuideApi.getStoryGuideStatus>>) => void
+    getStatus.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const { api } = mountStatus()
+    await flushPromises()
+    expect(api().answered.value).toBe(false)
+
+    answer({ kind: 'missing' })
+    await flushPromises()
+    expect(api().answered.value).toBe(true)
+    expect(api().status.value).toBeNull()
+  })
+
+  it('is answered at once when there is nothing to ask', async () => {
+    mocks.permissions = new Set()
+    const { api } = mountStatus()
+    await flushPromises()
+    expect(api().answered.value).toBe(true)
+
+    mocks.permissions = new Set(['library_generate_story_guide'])
+    mocks.storyGuides = { building: false, served: false }
+    const second = mountStatus()
+    await flushPromises()
+    expect(second.api().answered.value).toBe(true)
+    expect(getStatus).not.toHaveBeenCalled()
+  })
+
   it('does not poll a book with nothing building', async () => {
     getStatus.mockResolvedValue(fresh(status({ guide: GUIDE })))
     mountStatus()

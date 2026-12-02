@@ -19,7 +19,14 @@ function makeRatingPayload(overrides: Partial<Record<string, unknown>> = {}) {
 describe('RatingEvaluator', () => {
   let evaluator: RatingEvaluator;
   let repo: ReturnType<typeof makeRepo>;
-  const backfillCtx = { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BACKFILL, payload: { userId: 1 } as never };
+  const backfillCtx = {
+    userId: 1,
+    isSuperuser: false,
+    timeZone: 'UTC',
+    cutoff: null,
+    eventName: ACHIEVEMENT_EVENT_BACKFILL,
+    payload: { userId: 1 } as never,
+  };
 
   beforeEach(() => {
     repo = makeRepo();
@@ -27,7 +34,14 @@ describe('RatingEvaluator', () => {
   });
 
   function ratingCtx(payload = makeRatingPayload()) {
-    return { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, payload: payload as never };
+    return {
+      userId: 1,
+      isSuperuser: false,
+      timeZone: 'UTC',
+      cutoff: null,
+      eventName: ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED,
+      payload: payload as never,
+    };
   }
 
   it('supports rating-changed and backfill events', () => {
@@ -89,7 +103,7 @@ describe('RatingEvaluator', () => {
       repo.existsRatingValue.mockResolvedValue(true);
       const awards = await evaluator.evaluate(backfillCtx, new Set());
       expect(awards).toContainEqual(expect.objectContaining({ key: 'standing_ovation' }));
-      expect(repo.existsRatingValue).toHaveBeenCalledWith(1, 5);
+      expect(repo.existsRatingValue).toHaveBeenCalledWith(1, null, 5);
     });
   });
 
@@ -112,7 +126,7 @@ describe('RatingEvaluator', () => {
       repo.countRatingsAtMost.mockResolvedValue(10);
       const awards = await evaluator.evaluate(ratingCtx(), new Set());
       expect(awards).toContainEqual(expect.objectContaining({ key: 'tough_crowd' }));
-      expect(repo.countRatingsAtMost).toHaveBeenCalledWith(1, 2);
+      expect(repo.countRatingsAtMost).toHaveBeenCalledWith(1, null, 2);
     });
 
     it('does not award below 10 low ratings', async () => {

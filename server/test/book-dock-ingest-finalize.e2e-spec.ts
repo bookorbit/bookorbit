@@ -31,6 +31,7 @@ import {
 } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
+import { AppSettingsService } from '../src/modules/app-settings/app-settings.service';
 import { BookDockFinalizeService } from '../src/modules/book-dock/book-dock-finalize.service';
 import { directDownloadRoot } from '../src/modules/book-request/fulfillment/direct-download.service';
 import { RequestImportService } from '../src/modules/book-request/fulfillment/request-import.service';
@@ -1779,6 +1780,162 @@ describe('Book Dock ingest + finalize (e2e)', () => {
     expect(await fileExists(expectedPath)).toBe(true);
     expect(await fileExists(join(destination.folderPath, '02. Caliban Cove (2012).fb2'))).toBe(false);
     expect(book?.folderPath).toBe(expectedPath);
+  });
+
+  /**
+   * Issue 2437: a Usenet release with anything beside its book was filed under SABnzbd's job name with
+   * every sidecar it came with. The scans are the other half: a cover left in the folder named after
+   * the old file would be dropped by the first one.
+   */
+  it('files a requested Usenet ebook by the pattern, without its release junk, and scans leave it alone', async () => {
+    const title = 'Requested from Usenet';
+    const clientKey = 'a'.repeat(64);
+    const destination = await createLibraryWithFolder(context, { allowedFormats: ['epub'] });
+    await context.db
+      .update(schema.libraries)
+      .set({ fileNamingPattern: '{title}/{title} filed' })
+      .where(eq(schema.libraries.id, destination.libraryId));
+
+    const downloadsPath = join(context.fixture.rootPath, `sabnzbd-${randomUUID()}`);
+    const [client] = await context.db
+      .insert(schema.downloadClients)
+      .values({ name: `SABnzbd ${randomUUID()}`, adapterType: 'sabnzbd', baseUrl: 'http://127.0.0.1:9/sabnzbd' })
+      .returning();
+    await context.db
+      .insert(schema.downloadClientPathMappings)
+      .values({ downloadClientId: client!.id, remotePath: '/downloads', localPath: downloadsPath });
+    const job = `bookorbit-${client!.id}-${clientKey}-Author-Title.2025.EPUB`;
+    const release = join(downloadsPath, job);
+    await createEpubFixture(downloadsPath, `${job}/${job}.epub`, { title });
+    const cover = await sharp({ create: { width: 24, height: 24, channels: 3, background: 'red' } })
+      .jpeg()
+      .toBuffer();
+    await mkdir(join(release, job), { recursive: true });
+    await writeFile(join(release, job, 'cover.jpg'), cover);
+    for (const junk of ['release.nfo', 'release_1.nfo', 'file_id.diz', 'file_id_1.diz']) await writeFile(join(release, junk), 'junk');
+    const releaseFiles = (await readdir(release)).sort();
+
+    const headers = authHeader(context.adminToken);
+    const submit = await context.app.inject({
+      method: 'POST',
+      url: '/api/v1/book-requests',
+      headers,
+      payload: { title, mediaKind: 'ebook', targetLibraryId: destination.libraryId, targetFolderId: destination.libraryFolderId },
+    });
+    expect(submit.statusCode).toBe(201);
+    const requestId = submit.json().request.id as number;
+    const [download] = await context.db
+      .insert(schema.bookRequestDownloads)
+      .values({
+        requestId,
+        downloadClientId: client!.id,
+        clientKey,
+        source: 'nzb_file',
+        status: 'importing',
+        releaseTitle: title,
+        contentPath: `/downloads/${job}`,
+      })
+      .returning();
+    expect(await context.app.get(RequestImportService).importDownload(download!)).toBe(true);
+
+    await waitForCondition(async () => {
+      const state = await context.app.inject({ method: 'GET', url: `/api/v1/book-requests/${requestId}`, headers });
+      expect(state.json()).toMatchObject({ status: 'available' });
+    });
+
+    const bookFolder = join(destination.folderPath, title);
+    const filed = ['cover.jpg', `${title} filed.epub`].sort();
+    const readFiled = () =>
+      context.db
+        .select({ bookId: schema.bookFiles.bookId, path: schema.bookFiles.absolutePath, role: schema.bookFiles.role })
+        .from(schema.bookFiles)
+        .innerJoin(schema.books, eq(schema.books.id, schema.bookFiles.bookId))
+        .where(eq(schema.books.libraryId, destination.libraryId))
+        .orderBy(schema.bookFiles.absolutePath);
+    expect((await readdir(bookFolder)).sort()).toEqual(filed);
+    const before = await readFiled();
+    expect(before.map((file) => file.path).sort()).toEqual(filed.map((name) => join(bookFolder, name)));
+    expect(new Set(before.map((file) => file.bookId)).size).toBe(1);
+    expect(await readdir(context.fixture.bookDockPath)).toEqual([]);
+    expect((await readdir(release)).sort()).toEqual(releaseFiles);
+
+    for (let scan = 0; scan < 2; scan++) {
+      const { jobId } = await context.app.get(ScannerService).startScan(destination.libraryId, 'manual', true);
+      await waitForCondition(async () => {
+        const [scanJob] = await context.db.select().from(schema.scanJobs).where(eq(schema.scanJobs.id, jobId)).limit(1);
+        expect(scanJob).toMatchObject({ status: 'completed', addedCount: 0, missingCount: 0 });
+      });
+      expect(await readFiled()).toEqual(before);
+    }
+  });
+
+  /** "Preferred only" used to leave the other format in the dock, where the next scan took it in as a new book. */
+  it.each(['requested', 'dropped by hand'] as const)('settles the format "preferred only" does not keep of a book %s', async (origin) => {
+    const requested = origin === 'requested';
+    const title = `Preferred only ${origin}`;
+    const destination = await createLibraryWithFolder(context, { allowedFormats: ['fb2', 'pdf'] });
+    await context.db
+      .update(schema.libraries)
+      .set({ formatPriority: ['pdf', 'fb2'], fileNamingPattern: '{title}/{title}' })
+      .where(eq(schema.libraries.id, destination.libraryId));
+    const importFormats = vi.spyOn(context.app.get(AppSettingsService), 'getBookRequestImportFormats').mockResolvedValue('preferred');
+    const headers = authHeader(context.adminToken);
+    const rescan = () => context.app.inject({ method: 'POST', url: '/api/v1/book-dock/rescan', headers });
+    const dock = await realpath(context.fixture.bookDockPath);
+    const old = new Date(Date.now() - 120_000);
+
+    try {
+      const directory = requested ? join(directDownloadRoot(context.fixture.booksPath), randomUUID()) : join(dock, 'Dropped');
+      await mkdir(directory, { recursive: true });
+      const fb2Path = join(directory, 'book.fb2');
+      await writeFile(fb2Path, buildFb2Fixture({ title }));
+      const pdfPath = await createPdfFixture(directory, 'book.pdf', title);
+      for (const path of [fb2Path, pdfPath]) await utimes(path, old, old);
+
+      if (requested) {
+        const submit = await context.app.inject({
+          method: 'POST',
+          url: '/api/v1/book-requests',
+          headers,
+          payload: { title, mediaKind: 'ebook', targetLibraryId: destination.libraryId, targetFolderId: destination.libraryFolderId },
+        });
+        expect(submit.statusCode).toBe(201);
+        const requestId = submit.json().request.id as number;
+        const [download] = await context.db
+          .insert(schema.bookRequestDownloads)
+          .values({ requestId, source: 'direct_url', status: 'importing', releaseTitle: title, contentPath: directory })
+          .returning();
+        expect(await context.app.get(RequestImportService).importDownload(download!)).toBe(true);
+        await waitForCondition(async () => {
+          const state = await context.app.inject({ method: 'GET', url: `/api/v1/book-requests/${requestId}`, headers });
+          expect(state.json()).toMatchObject({ status: 'available' });
+        });
+      } else {
+        expect((await rescan()).statusCode).toBe(204);
+        const [row] = await context.db.select().from(schema.bookDockFiles);
+        await waitForBookDockStatus(context, row!.id, ['ready']);
+        const response = await context.app.inject({
+          method: 'POST',
+          url: '/api/v1/book-dock/finalize',
+          headers,
+          payload: { fileIds: [row!.id], defaultLibraryId: destination.libraryId, defaultFolderId: destination.libraryFolderId },
+        });
+        expect(response.json()).toMatchObject({ succeeded: 1, failed: 0 });
+      }
+
+      const files = await context.db
+        .select({ relPath: schema.bookFiles.relPath, format: schema.bookFiles.format })
+        .from(schema.bookFiles)
+        .innerJoin(schema.books, eq(schema.books.id, schema.bookFiles.bookId))
+        .where(eq(schema.books.libraryId, destination.libraryId));
+      expect(files).toEqual([{ relPath: `${title}/${title}.pdf`, format: 'pdf' }]);
+
+      expect((await rescan()).statusCode).toBe(204);
+      expect(await context.db.select().from(schema.bookDockFiles)).toEqual([]);
+      expect((await readdir(dock, { recursive: true })).sort()).toEqual(requested ? [] : ['Dropped', join('Dropped', 'book.fb2')]);
+    } finally {
+      importFormats.mockRestore();
+    }
   });
 
   it('finalize treats title duplicates as exact matches instead of wildcard patterns', async () => {

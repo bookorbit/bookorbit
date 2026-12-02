@@ -870,6 +870,24 @@ describe('IndexerSearchService', () => {
     expect(result.releases.map((item) => item.guid)).toEqual(['higher-priority', 'lower-priority']);
   });
 
+  it('breaks a tie of score and seeders on completed downloads, and an uncounted release goes last', async () => {
+    const torznab = {
+      search: vi
+        .fn()
+        .mockResolvedValue([
+          release({ guid: 'uncounted' }),
+          release({ guid: 'few', grabs: 3 }),
+          release({ guid: 'many', grabs: 1240 }),
+          release({ guid: 'more-seeded', seeders: 11, grabs: 0 }),
+        ]),
+    };
+    const { service } = makeService([indexer()], { torznab });
+
+    const result = await service.search(request());
+
+    expect(result.releases.map((item) => item.guid)).toEqual(['more-seeded', 'many', 'few', 'uncounted']);
+  });
+
   it('expands categories only after a successful empty response', async () => {
     const torznab = { search: vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([release()]) };
     const { service } = makeService([indexer({ autoExpandCategories: true })], { torznab });

@@ -93,6 +93,7 @@ function makeService() {
   };
   const validator = {
     validateFormat: vi.fn(),
+    isAllowedByLibrary: vi.fn((fileName: string, allowed: string[]) => allowed.length === 0 || allowed.includes(fileName.split('.').pop()!)),
     sanitizeFilename: vi.fn((s: string) => s),
   };
   const storage = {
@@ -145,6 +146,7 @@ function makeService() {
   const keptFiles = {
     keepsOriginals: vi.fn().mockResolvedValue(false),
     keepOriginalCheck: vi.fn().mockResolvedValue(() => Promise.resolve(false)),
+    ignore: vi.fn().mockResolvedValue(undefined),
     remember: vi.fn().mockResolvedValue(undefined),
   };
   const digest = { recordFiled: vi.fn(), recordHeld: vi.fn() };
@@ -3249,6 +3251,9 @@ describe('BookDockFinalizeService', () => {
         organizationMode?: string;
         formatPriority?: string[];
         destPath?: string;
+        allowedFormats?: string[];
+        /** Resolves names through the real pattern code instead of a fixed `destPath`. */
+        pattern?: string;
         importFormats?: string;
         fileWriteEnabled?: boolean;
       } = {},
@@ -3258,14 +3263,16 @@ describe('BookDockFinalizeService', () => {
       vi.spyOn(service as never, 'findLibraryOrFail').mockResolvedValue({
         id: 5,
         name: 'Loose',
-        allowedFormats: [],
-        fileNamingPattern: null,
+        allowedFormats: options.allowedFormats ?? [],
+        fileNamingPattern: options.pattern ?? null,
         formatPriority: options.formatPriority ?? [],
         organizationMode: options.organizationMode ?? 'book_per_folder',
         fileWriteEnabled: options.fileWriteEnabled ?? false,
       } as never);
       vi.spyOn(service as never, 'findFolderOrFail').mockResolvedValue({ id: 9, libraryId: 5, path: '/library' } as never);
-      vi.spyOn(service as never, 'resolveDestination').mockResolvedValue((options.destPath ?? '/library/Neuromancer/track-01.mp3') as never);
+      if (!options.pattern) {
+        vi.spyOn(service as never, 'resolveDestination').mockResolvedValue((options.destPath ?? '/library/Neuromancer/track-01.mp3') as never);
+      }
       vi.spyOn(service as never, 'applyMetadata').mockResolvedValue(undefined as never);
       vi.spyOn(service as never, 'cleanupBookDockRecord').mockResolvedValue(undefined as never);
       mockAccess.mockRejectedValue(Object.assign(new Error('not found'), { code: 'ENOENT' }));
@@ -3791,6 +3798,284 @@ describe('BookDockFinalizeService', () => {
     });
 
     /**
+     * Issue 2437: one extra file beside an ebook was enough to file it under the name it was
+     * downloaded as, because the rule that protects track order applied to every unit.
+     */
+    describe('naming the files of a unit', () => {
+      const BOOK_DIR = '/dock/request-7-Dune';
+      const PATTERN = '{authors}/{title} ({year})/{title} ({year})';
+      const FOLDER = '/library/Frank Herbert/Dune (1965)';
+
+      function unitFiles(...paths: string[]) {
+        return paths.map((path, index) => {
+          const fileName = path.split('/').pop()!;
+          const format = fileName.split('.').pop()!;
+          const role = ['jpg', 'opf', 'cue'].includes(format)
+            ? format === 'jpg'
+              ? 'cover'
+              : format === 'opf'
+                ? 'metadata'
+                : 'supplement'
+            : 'content';
+          return {
+            id: index + 1,
+            dockFileId: 42,
+            absolutePath: `${BOOK_DIR}/${path}`,
+            fileName,
+            fileSize: 10,
+            format,
+            role,
+            sortOrder: role === 'content' ? index : null,
+          };
+        });
+      }
+
+      async function file(paths: string[], options: Parameters<typeof arrange>[1] = {}, overrides = new Map<number, Record<string, unknown>>()) {
+        const harness = makeService();
+        const files = unitFiles(...paths);
+        harness.repo.findUnitFiles.mockResolvedValue(files);
+        arrange(harness, { pattern: PATTERN, ...options });
+        const row = unitRow({
+          fileName: files[0]!.fileName,
+          absolutePath: files[0]!.absolutePath,
+          format: files[0]!.format,
+          unitDirectory: BOOK_DIR,
+          embeddedMetadata: { title: 'Dune', authors: ['Frank Herbert'], publishedYear: 1965 },
+        });
+        const result = await (harness.service as any).finalizeFile(row, undefined, undefined, overrides, 1, true);
+        expect(result.success).toBe(true);
+        return harness.storage.moveToPath.mock.calls.map((call: string[]) => call[1]);
+      }
+
+      it('names the only book file by the pattern and leaves its cover and metadata names alone', async () => {
+        await expect(file(['author-title.2025.epub', 'cover.jpg', 'metadata.opf'])).resolves.toEqual([
+          `${FOLDER}/Dune (1965).epub`,
+          `${FOLDER}/cover.jpg`,
+          `${FOLDER}/metadata.opf`,
+        ]);
+      });
+
+      it('names a book file that has nothing beside it any more', async () => {
+        await expect(file(['author-title.2025.epub'])).resolves.toEqual([`${FOLDER}/Dune (1965).epub`]);
+      });
+
+      it('names an audiobook in one file by the pattern', async () => {
+        await expect(file(['dune_unabridged.m4b', 'dune_unabridged.cue'])).resolves.toEqual([
+          `${FOLDER}/Dune (1965).m4b`,
+          `${FOLDER}/dune_unabridged.cue`,
+        ]);
+      });
+
+      it('names every format of one ebook, each resolving the pattern for itself', async () => {
+        await expect(file(['x-dune.epub', 'x-dune.mobi'], { pattern: '{title}/{title} [{extension}]' })).resolves.toEqual([
+          '/library/Dune/Dune [epub].epub',
+          '/library/Dune/Dune [mobi].mobi',
+        ]);
+      });
+
+      it('names the format it kept after its own type when the one the row stood for is dropped', async () => {
+        await expect(
+          file(['x-dune.epub', 'x-dune.pdf', 'cover.jpg'], { importFormats: 'preferred', formatPriority: ['pdf', 'epub'] }),
+        ).resolves.toEqual([`${FOLDER}/Dune (1965).pdf`, `${FOLDER}/cover.jpg`]);
+      });
+
+      /** The dropped file's format used to be recorded for the one kept, and to name it in a loose-file library. */
+      it.each([
+        ['book_per_folder', `${FOLDER}/Dune (1965).pdf`],
+        ['book_per_file', `${FOLDER}/Dune (1965).pdf`],
+      ])('records the format it kept as what it is in a %s library', async (organizationMode, destination) => {
+        const harness = makeService();
+        harness.repo.findUnitFiles.mockResolvedValue(unitFiles('x-dune.epub', 'x-dune.pdf'));
+        arrange(harness, { pattern: PATTERN, organizationMode, importFormats: 'preferred', formatPriority: ['pdf', 'epub'] });
+
+        const result = await finalize(
+          harness,
+          unitRow({
+            fileName: 'x-dune.epub',
+            absolutePath: `${BOOK_DIR}/x-dune.epub`,
+            format: 'epub',
+            unitDirectory: BOOK_DIR,
+            embeddedMetadata: { title: 'Dune', authors: ['Frank Herbert'], publishedYear: 1965 },
+          }),
+        );
+
+        expect(result.success).toBe(true);
+        expect(harness.storage.moveToPath.mock.calls).toEqual([[`${BOOK_DIR}/x-dune.pdf`, destination]]);
+        const [, , files] = harness.processor.createUnitBookRecords.mock.calls[0];
+        expect(files).toEqual([expect.objectContaining({ absolutePath: destination, format: 'pdf' })]);
+      });
+
+      /** A format left in the dock was taken in as a new arrival by the next scan. */
+      describe('settling what the library does not keep', () => {
+        async function fileDropping(paths: string[], rowOverrides: Record<string, unknown>, options: Parameters<typeof arrange>[1] = {}) {
+          const harness = makeService();
+          harness.repo.findUnitFiles.mockResolvedValue(unitFiles(...paths));
+          arrange(harness, { pattern: PATTERN, importFormats: 'preferred', formatPriority: ['pdf', 'epub'], ...options });
+          const cleanup = vi.mocked((harness.service as any).cleanupBookDockRecord as () => void);
+          const result = await finalize(
+            harness,
+            unitRow({
+              fileName: 'dune.epub',
+              absolutePath: `${BOOK_DIR}/dune.epub`,
+              format: 'epub',
+              unitDirectory: BOOK_DIR,
+              dockId: 6,
+              ...rowOverrides,
+            }),
+          );
+          return { ...harness, result, cleanup };
+        }
+        const dropped = `${BOOK_DIR}/dune.epub`;
+
+        beforeEach(() => mockUnlink.mockClear());
+
+        it("deletes a requested book's other formats, which are BookOrbit's own staging copy", async () => {
+          const { result, keptFiles, cleanup } = await fileDropping(['dune.epub', 'dune.pdf', 'cover.jpg'], { autoFinalizeSuppressed: true });
+
+          expect(result.success).toBe(true);
+          expect(mockUnlink.mock.calls).toEqual([[dropped]]);
+          // Asked all the same: a file that could not be deleted is skipped from then on.
+          expect(keptFiles.ignore).toHaveBeenCalledWith([dropped], 6);
+          expect(keptFiles.ignore.mock.invocationCallOrder[0]).toBeLessThan(cleanup.mock.invocationCallOrder[0]!);
+          expect(cleanup).toHaveBeenCalledWith(expect.anything(), expect.arrayContaining([dropped, `${BOOK_DIR}/dune.pdf`]));
+        });
+
+        it('never deletes what a person dropped in by hand, and has it skipped instead', async () => {
+          const { result, keptFiles } = await fileDropping(['dune.epub', 'dune.pdf'], { autoFinalizeSuppressed: false });
+
+          expect(result.success).toBe(true);
+          expect(mockUnlink).not.toHaveBeenCalled();
+          expect(keptFiles.ignore).toHaveBeenCalledWith([dropped], 6);
+        });
+
+        it('deletes the sidecars a requested book leaves when its library stores loose files', async () => {
+          const { result, keptFiles } = await fileDropping(
+            ['dune.epub', 'cover.jpg'],
+            { autoFinalizeSuppressed: true },
+            { organizationMode: 'book_per_file', importFormats: 'all' },
+          );
+
+          expect(result.success).toBe(true);
+          expect(mockUnlink.mock.calls).toEqual([[`${BOOK_DIR}/cover.jpg`]]);
+          expect(keptFiles.ignore).toHaveBeenCalledWith([], 6);
+        });
+
+        /** Brackets are ignored when a release is read, so two volumes can arrive as one unit. */
+        it.each([
+          ['another volume in the kept format', ['dune.epub', 'dune (Vol 2).epub']],
+          ['another volume in several formats', ['dune.epub', 'dune.mobi', 'dune (Vol 2).epub', 'dune (Vol 3).mobi', 'cover.jpg']],
+        ])('leaves everything alone when it may hold %s', async (_name, paths) => {
+          const { result, keptFiles } = await fileDropping(paths, { autoFinalizeSuppressed: true }, { formatPriority: ['epub', 'mobi'] });
+
+          expect(result.success).toBe(true);
+          expect(mockUnlink).not.toHaveBeenCalled();
+          expect(keptFiles.ignore).not.toHaveBeenCalled();
+        });
+
+        it('keeps the format the library takes over a higher ranked one it does not', async () => {
+          const { result, storage } = await fileDropping(
+            ['dune.epub', 'dune.pdf'],
+            { autoFinalizeSuppressed: true },
+            { formatPriority: ['pdf', 'epub'], allowedFormats: ['epub'] },
+          );
+
+          expect(result.success).toBe(true);
+          expect(storage.moveToPath.mock.calls.map((call: string[]) => call[0])).toEqual([dropped]);
+          expect(mockUnlink.mock.calls).toEqual([[`${BOOK_DIR}/dune.pdf`]]);
+        });
+
+        it('touches nothing when every file was filed', async () => {
+          const { keptFiles } = await fileDropping(['dune.epub', 'dune.pdf'], { autoFinalizeSuppressed: true }, { importFormats: 'all' });
+
+          expect(mockUnlink).not.toHaveBeenCalled();
+          expect(keptFiles.ignore).not.toHaveBeenCalled();
+        });
+
+        it('deletes nothing when the book could not be filed', async () => {
+          const harness = makeService();
+          harness.repo.findUnitFiles.mockResolvedValue(unitFiles('dune.epub', 'dune.pdf'));
+          arrange(harness, { pattern: PATTERN, importFormats: 'preferred', formatPriority: ['pdf', 'epub'] });
+          harness.processor.createUnitBookRecords.mockRejectedValue(new Error('create failed'));
+
+          const result = await finalize(
+            harness,
+            unitRow({ fileName: 'dune.epub', absolutePath: dropped, format: 'epub', autoFinalizeSuppressed: true }),
+          );
+
+          expect(result.success).toBe(false);
+          expect(mockUnlink).not.toHaveBeenCalled();
+          expect(harness.keptFiles.ignore).not.toHaveBeenCalled();
+        });
+
+        it('still reports the book as filed when the leftovers cannot be settled', async () => {
+          const harness = makeService();
+          harness.repo.findUnitFiles.mockResolvedValue(unitFiles('dune.epub', 'dune.pdf'));
+          arrange(harness, { pattern: PATTERN, importFormats: 'preferred', formatPriority: ['pdf', 'epub'] });
+          harness.keptFiles.ignore.mockRejectedValue(new Error('database away'));
+          const warn = vi.spyOn((harness.service as any).logger, 'warn').mockImplementation(() => undefined);
+
+          const result = await finalize(harness, unitRow({ fileName: 'dune.epub', absolutePath: dropped, format: 'epub' }));
+
+          expect(result.success).toBe(true);
+          expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[book_dock\.settle_leftovers\] \[fail\] fileId=42 .*error="database away"/));
+        });
+      });
+
+      it('resolves the pattern for the format it kept, not the one it dropped', async () => {
+        await expect(
+          file(['x-dune.epub', 'x-dune.pdf'], {
+            pattern: '{extension}/{title} [{extension}]',
+            organizationMode: 'book_per_file',
+            importFormats: 'preferred',
+            formatPriority: ['pdf', 'epub'],
+          }),
+        ).resolves.toEqual(['/library/pdf/Dune [pdf].pdf']);
+      });
+
+      it('keeps track names in a multipart audiobook', async () => {
+        await expect(file(['01 Intro.mp3', '02 Arrakis.mp3', 'cover.jpg'])).resolves.toEqual([
+          `${FOLDER}/01 Intro.mp3`,
+          `${FOLDER}/02 Arrakis.mp3`,
+          `${FOLDER}/cover.jpg`,
+        ]);
+      });
+
+      it.each([
+        ['its own name', 'Dune.epub', 'Dune (retail).epub', 'Dune (retail).epub'],
+        ['a number when the main file took its own name', 'Dune (retail).epub', 'Dune.epub', 'Dune (2).epub'],
+      ])('gives a second file of the same format %s', async (_name, first, second, expected) => {
+        await expect(file([first, second], { pattern: '{title}/{title}' })).resolves.toEqual([
+          '/library/Dune/Dune.epub',
+          `/library/Dune/${expected}`,
+        ]);
+      });
+
+      /** The scanner folds `Dune/` into the book only while `Dune.epub` sits beside it. */
+      it('brings a cover out of the folder named after the old file name', async () => {
+        await expect(file(['Dune-x.epub', 'cover.jpg', 'Dune-x/cover.jpg'])).resolves.toEqual([
+          `${FOLDER}/Dune (1965).epub`,
+          `${FOLDER}/cover.jpg`,
+          `${FOLDER}/cover (2).jpg`,
+        ]);
+      });
+
+      it('files every format under a name typed to settle a conflict', async () => {
+        const typed = new Map([[42, { targetFileName: 'Dune second copy.epub' }]]);
+        await expect(file(['x-dune.epub', 'x-dune.mobi'], {}, typed)).resolves.toEqual([
+          `${FOLDER}/Dune second copy.epub`,
+          `${FOLDER}/Dune second copy.mobi`,
+        ]);
+      });
+
+      it('keeps the names it came with when no pattern is set', async () => {
+        await expect(file(['Dune-x.epub', 'cover.jpg'], { pattern: undefined, destPath: '/library/Dune-x/Dune-x.epub' })).resolves.toEqual([
+          '/library/Dune-x/Dune-x.epub',
+          '/library/Dune-x/cover.jpg',
+        ]);
+      });
+    });
+
+    /**
      * A pattern with no path separator resolves to a bare filename, and `dirname()` of that is the
      * library folder root. Without a floor every unit would land there and merge into one book.
      */
@@ -3889,7 +4174,7 @@ describe('BookDockFinalizeService', () => {
     const { service, repo } = makeService();
     mockUnlink.mockResolvedValue(undefined);
 
-    await (service as any).cleanupBookDockRecord(makeRow({ id: 44, coverPath: '/tmp/cover.png' }));
+    await (service as any).cleanupBookDockRecord(makeRow({ id: 44, coverPath: '/tmp/cover.png' }), []);
 
     expect(mockUnlink).toHaveBeenCalledWith('/tmp/cover.png');
     expect(mockUnlink).toHaveBeenCalledWith('/tmp/cover_thumb.jpg');

@@ -8,9 +8,10 @@ import { type AccessLevel, type ContentFilterRules, type LibraryStats } from '@b
 
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { DB } from '../../db';
+import { workCountSql } from '../../db/book-work-key';
 import { MIN_VALID_FILE_TIME_MS } from '../../common/utils/file-time.utils';
 import * as schema from '../../db/schema';
-import { bookFiles, books, libraries, libraryFolders } from '../../db/schema';
+import { bookFiles, bookLinks, books, libraries, libraryFolders } from '../../db/schema';
 import { LIBRARY_BOOK_STATUS_PRESENT } from './library.constants';
 
 type Db = NodePgDatabase<typeof schema>;
@@ -25,9 +26,11 @@ export class LibraryRepository {
         ...getTableColumns(libraries),
         accessLevel: sql<AccessLevel | null>`null`,
         bookCount: sql<number>`count(${books.id})::int`,
+        workCount: workCountSql,
       })
       .from(libraries)
       .leftJoin(books, and(eq(books.libraryId, libraries.id), eq(books.status, LIBRARY_BOOK_STATUS_PRESENT)))
+      .leftJoin(bookLinks, eq(bookLinks.bookId, books.id))
       .groupBy(libraries.id)
       .orderBy(libraries.displayOrder, libraries.name);
   }
@@ -54,10 +57,12 @@ export class LibraryRepository {
         createdAt: libraries.createdAt,
         updatedAt: libraries.updatedAt,
         bookCount: sql<number>`count(${books.id})::int`,
+        workCount: workCountSql,
       })
       .from(libraries)
       .innerJoin(schema.userLibraryAccess, and(eq(schema.userLibraryAccess.libraryId, libraries.id), eq(schema.userLibraryAccess.userId, userId)))
       .leftJoin(books, bookJoinOn)
+      .leftJoin(bookLinks, eq(bookLinks.bookId, books.id))
       .groupBy(libraries.id, schema.userLibraryAccess.accessLevel)
       .orderBy(libraries.displayOrder, libraries.name);
   }

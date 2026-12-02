@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   storyGuideActionLabel,
@@ -77,6 +77,8 @@ describe('story guide copy', () => {
       [{ kind: 'pausedOverEstimate' }, 'Paused: this build is costing more than expected.'],
       [{ kind: 'pausedProviderAuth' }, "Paused: the AI provider didn't accept the key."],
       [{ kind: 'pausedProviderDown' }, "Paused: the AI provider isn't responding. It'll keep trying."],
+      [{ kind: 'pausedQuota', until: null }, "Paused: the AI provider's quota is used up. It'll pick up again once it resets."],
+      [{ kind: 'quotaGaveUp' }, "Stopped: the AI provider's quota stayed used up for too long."],
       [{ kind: 'pausedModelMissing' }, 'Paused: the AI model is no longer available.'],
       [{ kind: 'pausedSlotEmpty' }, 'Paused: no AI model is chosen for story guides.'],
       [{ kind: 'pausedOff' }, 'Paused: story guides were turned off on this server.'],
@@ -115,5 +117,21 @@ describe('story guide copy', () => {
     expect(storyGuideBuiltLine({ ...note, coverage: null }, now)).toBe('Built Nov 9')
     expect(storyGuideBuiltLine({ ...note, builtAt: new Date('2025-03-02T12:00:00Z') }, now)).toBe('Built Mar 2, 2025 · whole book')
     expect(storyGuideBuiltLine({ ...note, builtAt: null }, now)).toBeNull()
+  })
+})
+
+describe('story guide copy for a used-up quota', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('says until when a build waits, and falls back once that time has passed', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 1, 13, 0))
+    const later = storyGuideNoticeSentence({ kind: 'pausedQuota', until: new Date(2026, 11, 2, 7, 30).toISOString() })
+    expect(later.replace(/\s/g, ' ')).toBe("Paused until Wed 7:30 AM: the AI provider's quota is used up.")
+    expect(storyGuideNoticeSentence({ kind: 'pausedQuota', until: new Date(2026, 11, 1, 12, 0).toISOString() })).toBe(
+      "Paused: the AI provider's quota is used up. It'll pick up again once it resets.",
+    )
   })
 })

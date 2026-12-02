@@ -17,6 +17,7 @@ function makeService() {
     findCoverBookIds: vi.fn().mockResolvedValue(new Map()),
     findEntry: vi.fn().mockResolvedValue({ id: 5, name: 'Fantasy' }),
     findLibraryCounts: vi.fn().mockResolvedValue([]),
+    countWorks: vi.fn().mockResolvedValue(0),
     findSimilar: vi.fn().mockResolvedValue([]),
     hasVisibleBooks: vi.fn().mockResolvedValue(true),
     membershipClause: vi.fn().mockReturnValue(sql`member`),
@@ -90,21 +91,23 @@ describe('TaxonomyService', () => {
   });
 
   describe('findDetail', () => {
-    it('sums the per-library counts', async () => {
+    it('sums the per-library book counts and counts works across libraries once', async () => {
       const { service, repo } = makeService();
       repo.findLibraryCounts.mockResolvedValue([
-        { id: 1, name: 'Fiction', bookCount: 30 },
-        { id: 2, name: 'Comics', bookCount: 4 },
+        { id: 1, name: 'Fiction', bookCount: 30, workCount: 28 },
+        { id: 2, name: 'Comics', bookCount: 4, workCount: 4 },
       ]);
+      repo.countWorks.mockResolvedValue(31);
 
       await expect(service.findDetail('genre', 5, reqUser())).resolves.toEqual({
         id: 5,
         kind: 'genre',
         name: 'Fantasy',
         bookCount: 34,
+        workCount: 31,
         libraries: [
-          { id: 1, name: 'Fiction', bookCount: 30 },
-          { id: 2, name: 'Comics', bookCount: 4 },
+          { id: 1, name: 'Fiction', bookCount: 30, workCount: 28 },
+          { id: 2, name: 'Comics', bookCount: 4, workCount: 4 },
         ],
       });
     });

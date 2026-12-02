@@ -259,7 +259,14 @@ export class SeriesService {
       chapterReadCount: members.filter((member) => member.status === 'read' && seriesUnitClass(member.unit) === 'chapter').length,
     };
 
-    return { items, total: bookPage.total, ...(dto.collapseLinked === true ? { bookTotal: bookPage.bookTotal } : {}), page, size, seriesInfo };
+    return {
+      items,
+      total: bookPage.total,
+      ...(dto.collapseLinked === true ? { bookTotal: bookPage.bookTotal, workTotal: bookPage.total } : {}),
+      page,
+      size,
+      seriesInfo,
+    };
   }
 
   /**

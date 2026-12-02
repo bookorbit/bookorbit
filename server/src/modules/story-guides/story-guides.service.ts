@@ -338,7 +338,11 @@ export class StoryGuidesService {
     const job: StoryGuideJob = { kind: row.kind as AiJobKind, state, phase: row.phase };
     if (!canManage) return job;
     if (withCost && row.costMicros !== null) job.spentCost = Math.round(row.costMicros / 100) / 10_000;
-    if (state === 'paused' || state === 'failed') job.reason = row.reason;
+    if (state === 'paused' || state === 'failed') {
+      // Apps released before `quota` existed read an unknown reason on a paused job as a failure.
+      job.reason = row.reason === 'quota' ? 'provider-down' : row.reason;
+      if (row.reason === 'quota') job.quota = (await this.jobs.quotaWait(row)) ?? {};
+    }
     if (state === 'queued' && ahead !== null) job.position = ahead + 1;
     if (state === 'running') {
       job.done = row.done;

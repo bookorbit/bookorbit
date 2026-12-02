@@ -30,6 +30,7 @@ import {
   unitRelativePath,
   type ReleaseFileInput,
   type ReleasePlan,
+  type ReleasePlanFile,
   type ReleaseUnit,
 } from '../../scanner/lib/release-plan';
 import { UploadValidatorService } from '../../upload/upload-validator.service';
@@ -38,6 +39,7 @@ import { BookRequestGateway } from '../book-request.gateway';
 import { DownloadClientConfigService } from '../download-clients/download-client-config.service';
 import { PathMappingService, type ResolvedDownloadPath } from '../download-clients/path-mapping.service';
 import { stagedDownloadRoot } from '../download-clients/download-client-adapter';
+import { withoutJobPrefix } from '../download-clients/adapters/sabnzbd.adapter';
 import { directDownloadRoot } from './direct-download.service';
 import { libraryFilePolicy } from '../../../common/services/library-file-policy';
 import { requestUploadRoot } from './request-upload-storage.service';
@@ -55,6 +57,13 @@ const MAX_UNIQUE_SUFFIX_ATTEMPTS = 100;
  * Two does. Anything deeper is not packaging, it is a nested-archive bomb.
  */
 const MAX_ARCHIVE_NESTING = 2;
+
+/**
+ * What release groups and Usenet posts pack beside a book: notes, checksums, repair data and links.
+ * Nothing in BookOrbit reads any of it. A list of what to leave out rather than what to keep,
+ * because a booklet scan or a cue sheet is worth having and no list would name them all.
+ */
+const RELEASE_JUNK_FORMATS = new Set(['nfo', 'diz', 'sfv', 'par2', 'srr', 'srs', 'nzb', 'url']);
 
 /** What a bounded walk found, and whether the bounds stopped it before it was done. */
 interface ReleaseWalk {
@@ -86,6 +95,10 @@ class ClassifiedImportError extends Error {
   ) {
     super(message);
   }
+}
+
+function isReleaseJunk(file: ReleasePlanFile): boolean {
+  return file.role !== 'content' && file.format !== null && RELEASE_JUNK_FORMATS.has(file.format);
 }
 
 @Injectable()
@@ -261,7 +274,7 @@ export class RequestImportService implements OnApplicationBootstrap {
     }
 
     const sourceFile = join(root, unit.primaryPath);
-    let { placement, dockRow, format, size, suffix } = await this.claimDestination(request, root, unit);
+    let { placement, dockRow, format, size, suffix } = await this.claimDestination(request, download, root, unit);
 
     // Claimed before the file is placed, not after: the claim is what stops a later resume sweep
     // from linking the same download a second time, and it has to outlive a crash mid-link.
@@ -315,7 +328,7 @@ export class RequestImportService implements OnApplicationBootstrap {
         await this.dockRepo.deleteById(dockRow.id).catch(() => {});
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || suffix >= MAX_UNIQUE_SUFFIX_ATTEMPTS - 1) throw error;
 
-        ({ placement, dockRow, format, size, suffix } = await this.claimDestination(request, root, unit, suffix + 1));
+        ({ placement, dockRow, format, size, suffix } = await this.claimDestination(request, download, root, unit, suffix + 1));
         // The request can be cancelled while a colliding name is being retried. The new dock row is
         // not entitled to replace that decision merely because the first one held the claim.
         if (!(await this.requests.updateIf(request.id, ['importing'], { bookDockFileId: dockRow.id }))) {
@@ -332,12 +345,12 @@ export class RequestImportService implements OnApplicationBootstrap {
       }
     }
 
-    // The watcher will also see the new file. `ingestFromWatchedFolder` short-circuits on the row
-    // we just created and simply requeues it, so calling both is idempotent - and it means a
-    // failed watcher startup does not silently strand every import at "importing".
-    await this.dockIngest.ingestFromWatchedFolder(placement.primaryDestPath).catch((err: unknown) => {
+    // This is what queues the row. The watcher sees the file as soon as its first bytes land and
+    // queues it too, but the dock leaves a claimed row alone until every file has the size its
+    // source had, so a copy that outlasts the watcher's patience is never read half-written.
+    await this.dockIngest.queuePlacedFile(placement.primaryDestPath).catch((err: unknown) => {
       this.logger.warn(
-        `[book_request.import] [fail] requestId=${request.id} dockFileId=${dockRow.id} error="${sanitizeLogValue(err instanceof Error ? err.message : String(err))}" - could not queue the dock row, leaving it to the watcher`,
+        `[book_request.import] [fail] requestId=${request.id} dockFileId=${dockRow.id} error="${sanitizeLogValue(err instanceof Error ? err.message : String(err))}" - could not queue the dock row, leaving it to the next Book Dock rescan`,
       );
     });
 
@@ -434,7 +447,7 @@ export class RequestImportService implements OnApplicationBootstrap {
     const choices: ReleaseUnitChoice[] = units.map((unit, index) => ({
       index,
       mediaKind: unit.mediaKind,
-      title: unit.title,
+      title: unit.title && withoutJobPrefix(unit.title, download),
       contentFileCount: unit.contentFileCount,
       totalFileCount: unit.files.length,
       sizeBytes: unit.sizeBytes,
@@ -513,12 +526,13 @@ export class RequestImportService implements OnApplicationBootstrap {
    */
   private async claimDestination(
     request: BookRequestRow,
+    download: BookRequestDownloadRow,
     root: string,
     unit: ReleaseUnit,
     from = 0,
   ): Promise<{ placement: UnitPlacement; dockRow: { id: number }; format: string; size: number; suffix: number }> {
     for (let suffix = from; ; suffix++) {
-      const placement = await this.planPlacement(request.id, root, unit, suffix);
+      const placement = await this.planPlacement(download, root, unit, suffix);
       const format = extname(placement.primaryDestPath).toLowerCase().slice(1);
       const size = placement.files.find((file) => file.destPath === placement.primaryDestPath)?.sizeBytes ?? 0;
 
@@ -561,15 +575,18 @@ export class RequestImportService implements OnApplicationBootstrap {
    * Where every file of the unit is going. A unit of one file keeps the flat
    * `request-<id>-<name>.epub` shape it has always had, so nothing about the ordinary single-book
    * import changes; anything larger gets a directory of its own and keeps the original file names
-   * inside it, because the scanner recovers track order from those names.
+   * inside it, because the scanner recovers track order from those names. A book left alone by
+   * dropping the junk beside it still gets its directory: verification falls back to that name when
+   * the file states no title. An upload keeps everything, since a person picked those files.
    *
    * `taken` is how many names the caller has already lost a race for, which is where the search
    * for a free one resumes.
    */
-  private async planPlacement(requestId: number, root: string, unit: ReleaseUnit, taken = 0): Promise<UnitPlacement> {
+  private async planPlacement(download: BookRequestDownloadRow, root: string, unit: ReleaseUnit, taken = 0): Promise<UnitPlacement> {
+    const requestId = download.requestId;
     if (unit.files.length === 1) {
       const file = unit.files[0]!;
-      const destPath = await this.resolveFreeName(requestId, basename(file.path), { directory: false }, taken);
+      const destPath = await this.resolveFreeName(requestId, withoutJobPrefix(basename(file.path), download), { directory: false }, taken);
       return {
         unitDirectory: null,
         primaryDestPath: destPath,
@@ -577,17 +594,32 @@ export class RequestImportService implements OnApplicationBootstrap {
       };
     }
 
-    const unitDirectory = await this.resolveFreeName(requestId, unit.title ?? basename(unit.primaryPath), { directory: true }, taken);
-    const files = unit.files.map((file) => ({
+    const title = withoutJobPrefix(unit.title ?? basename(unit.primaryPath), download);
+    const unitDirectory = await this.resolveFreeName(requestId, title, { directory: true }, taken);
+    const kept = download.source === 'upload' ? unit.files : unit.files.filter((file) => !isReleaseJunk(file));
+    const names = this.unitDestinationNames(unit, kept, download);
+    const files = kept.map((file) => ({
       sourcePath: join(root, file.path),
-      destPath: join(unitDirectory, this.unitDestinationName(unit, file.path)),
+      destPath: join(unitDirectory, names.get(file.path)!),
       sizeBytes: file.sizeBytes ?? 0,
       format: file.format,
       role: file.role,
       sortOrder: file.sortOrder,
     }));
 
-    return { unitDirectory, primaryDestPath: join(unitDirectory, this.unitDestinationName(unit, unit.primaryPath)), files };
+    return { unitDirectory, primaryDestPath: join(unitDirectory, names.get(unit.primaryPath)!), files };
+  }
+
+  /**
+   * Every file's name inside the unit, by its path in the release. Taking the job prefix off could
+   * turn two names into one, and the dock refuses a second file at the same path, so a unit where
+   * that would happen keeps the names it has.
+   */
+  private unitDestinationNames(unit: ReleaseUnit, files: ReleasePlanFile[], download: BookRequestDownloadRow): Map<string, string> {
+    const clean = new Map(files.map((file) => [file.path, this.unitDestinationName(unit, file.path, (name) => withoutJobPrefix(name, download))]));
+    const distinct = new Set([...clean.values()].map((name) => name.toLowerCase()));
+    if (distinct.size === files.length) return clean;
+    return new Map(files.map((file) => [file.path, this.unitDestinationName(unit, file.path)]));
   }
 
   /**
@@ -596,12 +628,12 @@ export class RequestImportService implements OnApplicationBootstrap {
    * folds `CD 1` and `CD 2` into one book: both hold a `track01.mp3`, and the dock's unique
    * `absolute_path` rejects the second before a single file has been placed.
    */
-  private unitDestinationName(unit: ReleaseUnit, path: string): string {
+  private unitDestinationName(unit: ReleaseUnit, path: string, clean: (name: string) => string = (name) => name): string {
     const segments = unitRelativePath(unit, path)
       .split('/')
       .filter((segment) => segment.length > 0 && segment !== '.' && segment !== '..')
-      .map((segment) => this.validator.sanitizeFilename(segment));
-    return segments.length > 0 ? join(...segments) : this.validator.sanitizeFilename(basename(path));
+      .map((segment) => this.validator.sanitizeFilename(clean(segment)));
+    return segments.length > 0 ? join(...segments) : this.validator.sanitizeFilename(clean(basename(path)));
   }
 
   /**

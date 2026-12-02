@@ -1263,20 +1263,29 @@ export class BookService {
     const hasQuery = Boolean(query.q?.trim());
     const narrowed = Boolean(query.filter) || hasQuery;
 
-    const [total, libraryTotal, formatCounts] = await Promise.all([
-      this.bookRepo.countWhere(where),
-      narrowed ? this.bookRepo.countWhere(this.queryBuilder.buildWhere(undefined, scope)) : null,
+    const [matching, wholeLibrary, formatCounts] = await Promise.all([
+      this.bookRepo.countBooksAndWorks(where),
+      narrowed ? this.bookRepo.countBooksAndWorks(this.queryBuilder.buildWhere(undefined, scope)) : null,
       this.bookRepo.countFormatFacets(formatWhere, BOOK_FILTER_FORMATS),
     ]);
-    const formats = formatCounts.filter((facet) => facet.count > 0).sort((a, b) => b.count - a.count || a.format.localeCompare(b.format));
+    const formats = formatCounts
+      .filter((facet) => facet.count > 0)
+      .sort((a, b) => b.workCount - a.workCount || b.count - a.count || a.format.localeCompare(b.format));
 
     const durationMs = Date.now() - start;
     if (durationMs >= 500) {
       this.logger.warn(
-        `[book.facets_query] [end] userId=${user.id} libraryId=${libraryId} filterCount=${query.filter?.rules?.length ?? 0} hasQuery=${hasQuery} total=${total} formatCount=${formats.length} durationMs=${durationMs} - slow query`,
+        `[book.facets_query] [end] userId=${user.id} libraryId=${libraryId} filterCount=${query.filter?.rules?.length ?? 0} hasQuery=${hasQuery} total=${matching.bookCount} formatCount=${formats.length} durationMs=${durationMs} - slow query`,
       );
     }
-    return { total, libraryTotal: libraryTotal ?? total, formats };
+    const library = wholeLibrary ?? matching;
+    return {
+      total: matching.bookCount,
+      libraryTotal: library.bookCount,
+      workTotal: matching.workCount,
+      libraryWorkTotal: library.workCount,
+      formats,
+    };
   }
 
   async globalQuery(user: RequestUser, query: BookQuery): Promise<BooksPage> {
@@ -1348,18 +1357,30 @@ export class BookService {
     const customFieldTypes = await this.resolveCustomSortFieldTypes(query.sort);
 
     if (shouldCollapse) {
-      const { rows, authorRows, fileRows, genreRows, tagRows, progressRows, statusRows, narratorRows, seriesMembershipRows, total, bookTotal } =
-        await this.bookRepo.findCardsCollapsed({
-          where,
-          sort: query.sort,
-          limit: size,
-          offset: page * size,
-          userId,
-          customFieldTypes,
-          ...(options?.defaultCollectionId !== undefined ? { defaultCollectionId: options.defaultCollectionId } : {}),
-          ...(query.randomSeed !== undefined ? { randomSeed: query.randomSeed } : {}),
-          ...(collapseLinked ? { collapseLinked: true } : {}),
-        });
+      const {
+        rows,
+        authorRows,
+        fileRows,
+        genreRows,
+        tagRows,
+        progressRows,
+        statusRows,
+        narratorRows,
+        seriesMembershipRows,
+        total,
+        workTotal,
+        bookTotal,
+      } = await this.bookRepo.findCardsCollapsed({
+        where,
+        sort: query.sort,
+        limit: size,
+        offset: page * size,
+        userId,
+        customFieldTypes,
+        ...(options?.defaultCollectionId !== undefined ? { defaultCollectionId: options.defaultCollectionId } : {}),
+        ...(query.randomSeed !== undefined ? { randomSeed: query.randomSeed } : {}),
+        ...(collapseLinked ? { collapseLinked: true } : {}),
+      });
       // Collapsed rows render BookTableCollapsedSeriesCell which does not display custom metadata.
       const cards = assembleCollapsedBookCards(
         rows,
@@ -1380,6 +1401,7 @@ export class BookService {
         page,
         size,
         bookTotal: bookTotal ?? total,
+        ...(query.collapseLinked === true ? { workTotal } : {}),
       };
       const durationMs = Date.now() - start;
       if (durationMs >= 500) {
@@ -1429,6 +1451,7 @@ export class BookService {
       page,
       size,
       ...(reportsBookTotal ? { bookTotal: bookTotal ?? total } : {}),
+      ...(query.collapseLinked === true ? { workTotal: total } : {}),
     };
     const durationMs = Date.now() - start;
     if (durationMs >= 500) {
@@ -1934,6 +1957,7 @@ export class BookService {
     this.logger.log(`[${event}] [start] fileId=${fileId} userId=${user.id} - delete file started`);
     try {
       const file = await this.verifyFileAccess(fileId, user);
+      await this.libraryService.verifyAccessLevel(user, file.libraryId, 'editor');
 
       using _write = libraryFilePolicy.beginWrite(file.libraryId, file.readOnly);
       using _paths = await this.paths.beginFileWrites([file.absolutePath], [file.libraryId]);
@@ -1988,7 +2012,7 @@ export class BookService {
         this.logger.log(`[${event}] [end] count=0 durationMs=${Date.now() - startedAt} deletedBooks=0 deletedFiles=0 - delete books completed`);
         return { total: 0, books: [], omitted: 0 };
       }
-      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user);
+      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user, 'editor');
       const rowIds = new Set(rows.map((row) => row.id));
       const deletedBookIds = [...new Set(bookIds)].filter((bookId) => rowIds.has(bookId));
       const auditedBookIds = deletedBookIds.slice(0, MAX_DELETION_AUDIT_BOOKS);
@@ -2061,7 +2085,7 @@ export class BookService {
         this.logger.log(`[${event}] [end] count=0 durationMs=${Date.now() - startedAt} deletedBooks=0 - missing book record deletion completed`);
         return { total: 0, books: [], omitted: 0 };
       }
-      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user);
+      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user, 'editor');
       const rowIds = new Set(rows.map((row) => row.id));
       const candidateIds = [...new Set(bookIds)].filter((bookId) => rowIds.has(bookId));
       // Audit titles are read first: the rows are gone once the delete commits.
@@ -4237,6 +4261,12 @@ export class BookService {
       );
       return { status: 'failed', code: 'failed', fieldsWritten: [], durationMs: 0, reason: 'unexpected error' };
     }
+  }
+
+  async getPersonalNote(id: number, user: RequestUser): Promise<Pick<BookDetailDto, 'personalNote'>> {
+    await this.verifyBookAccess(id, user);
+    const note = await this.userBookNoteService.findOne(user.id, id);
+    return { personalNote: note?.note ?? null };
   }
 
   async updatePersonalNote(id: number, dto: UpdatePersonalNoteDto, user: RequestUser): Promise<BookDetailDto> {

@@ -123,6 +123,36 @@ describe('metadata permissions for bulk selections', () => {
   })
 })
 
+describe('delete availability for bulk selections', () => {
+  it('allows Editor and Owner books with delete permission alone and blocks mixed selections', () => {
+    permissions.value = [Permission.LibraryDeleteBooks]
+    const ctx = context([1, 3])
+    expect(ctx.canDeleteSelection.value).toBe(true)
+    expect(ctx.canEditSelectionMetadata.value).toBe(false)
+
+    ctx.selectedIds.value.add(2)
+    expect(ctx.canDeleteSelection.value).toBe(false)
+    ctx.books.value = [{ id: 1, libraryId: 7 }] as BookCard[]
+    expect(ctx.canDeleteSelection.value).toBe(false)
+
+    ctx.selectedIds.value.delete(2)
+    expect(ctx.canDeleteSelection.value).toBe(true)
+    permissions.value = [Permission.LibraryEditMetadata]
+    expect(ctx.canDeleteSelection.value).toBe(false)
+  })
+
+  it('checks the library scope of a select-all query', () => {
+    permissions.value = [Permission.LibraryDeleteBooks]
+    const ctx = context()
+    ctx.query.value = { libraryId: 8, total: 10000 } as QuerySelectionState
+    expect(ctx.canDeleteSelection.value).toBe(false)
+    ctx.query.value = { libraryId: 9, total: 10000 } as QuerySelectionState
+    expect(ctx.canDeleteSelection.value).toBe(true)
+    ctx.query.value = { total: 10000 } as QuerySelectionState
+    expect(ctx.canDeleteSelection.value).toBe(false)
+  })
+})
+
 describe('merge availability for bulk selections', () => {
   function mergeContext(ids: number[]) {
     const ctx = context(ids)

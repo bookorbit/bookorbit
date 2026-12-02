@@ -36,15 +36,18 @@ describe('SidebarGithubStar', () => {
 
     await wrapper.get('button[aria-label="Star on GitHub"]').trigger('click')
 
-    expect(document.body.textContent).toContain('Enjoying BookOrbit?')
-    expect(document.body.textContent).toContain('Star BookOrbit on GitHub')
+    await vi.waitFor(() => {
+      const popover = document.body.querySelector('[role="dialog"]')?.textContent
+      expect(popover).toContain('Enjoying BookOrbit?')
+      expect(popover).toContain('Star BookOrbit on GitHub')
+    })
   })
 
   it('shows the GitHub star tooltip on focus', async () => {
     wrapper = mountStar()
 
-    await wrapper.get('button[aria-label="Star on GitHub"]').trigger('focus')
+    wrapper.get<HTMLButtonElement>('button[aria-label="Star on GitHub"]').element.focus()
 
-    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('Star on GitHub')
+    await vi.waitFor(() => expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('Star on GitHub'))
   })
 })

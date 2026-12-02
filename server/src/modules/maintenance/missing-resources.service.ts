@@ -136,9 +136,10 @@ export class MissingResourcesService {
   async cleanMissingBooks(user: RequestUser, dto: MissingResourceCleanupDto): Promise<MissingResourceCleanupResult> {
     const event = 'maintenance.clean_missing_books';
     const startedAt = Date.now();
-    const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
-    const requestedIds = dto.all ? await this.repo.findMissingBookIds(libraryIds, 0, MAX_CLEANUP_IDS) : this.requireBookIds(dto);
-    const targets = dto.all ? requestedIds : await this.repo.filterStillMissingBookIds(requestedIds, libraryIds);
+    const visibleLibraryIds = await this.libraryService.findAccessibleLibraryIds(user);
+    const editableLibraryIds = await this.libraryService.findEditableLibraryIds(user);
+    const requestedIds = dto.all ? await this.repo.findMissingBookIds(editableLibraryIds, 0, MAX_CLEANUP_IDS) : this.requireBookIds(dto);
+    const targets = dto.all ? requestedIds : await this.repo.filterStillMissingBookIds(requestedIds, editableLibraryIds);
 
     this.logger.log(`[${event}] [start] userId=${user.id} requested=${requestedIds.length} targets=${targets.length} - missing book cleanup started`);
     try {
@@ -154,7 +155,7 @@ export class MissingResourcesService {
           cleaned += result.total;
         }
       });
-      const remaining = await this.repo.countMissingBooks(libraryIds);
+      const remaining = await this.repo.countMissingBooks(visibleLibraryIds);
       this.logger.log(
         `[${event}] [end] userId=${user.id} requested=${requestedIds.length} cleaned=${cleaned} stillOnDisk=${stillOnDisk} remaining=${remaining} durationMs=${Date.now() - startedAt} - missing book cleanup completed`,
       );

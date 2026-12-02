@@ -1,6 +1,6 @@
 vi.mock('./lib/walk');
 vi.mock('./lib/hash');
-vi.mock('../../common/utils/fs-stability.utils', () => ({ waitForStability: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../../common/utils/fs-stability.utils', () => ({ waitForStability: vi.fn().mockResolvedValue(true) }));
 vi.mock('../../common/utils/path-identity.utils', () => ({ pathsReferToSameEntry: vi.fn() }));
 vi.mock('../reader/epub/epub-media-overlay-capability', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../reader/epub/epub-media-overlay-capability')>();

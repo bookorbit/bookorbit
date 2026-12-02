@@ -250,6 +250,11 @@ export type ReadAloudJob = {
   retryableUntil: string | null;
 };
 
+/** In `app-info`: whether this server has a read-aloud worker set up, reachable or not. */
+export interface ReadAloudAppInfo {
+  workerConfigured: boolean;
+}
+
 export type ReadAloudCapability = {
   model: "quartznet15x5";
   supportedLanguages: ReadAloudQuartzNetLanguage[];

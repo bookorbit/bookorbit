@@ -471,7 +471,8 @@ describe('Catalog visibility (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
         kind: segment === 'genres' ? 'genre' : 'tag',
         name: visible.names[segment],
         bookCount: 1,
-        libraries: [{ id: accessibleLibrary.libraryId, name: `${queryToken} Accessible Library`, bookCount: 1 }],
+        workCount: 1,
+        libraries: [{ id: accessibleLibrary.libraryId, name: `${queryToken} Accessible Library`, bookCount: 1, workCount: 1 }],
       });
 
       for (const hidden of [contentFiltered[idKey], hiddenLibrary[idKey]]) {

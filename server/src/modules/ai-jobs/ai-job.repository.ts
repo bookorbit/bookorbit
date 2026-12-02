@@ -102,6 +102,7 @@ const PAGE_COLUMNS = {
   done: aiJobs.done,
   total: aiJobs.total,
   reason: aiJobs.reason,
+  models: aiJobs.models,
   requestedBy: aiJobs.requestedBy,
   costMicros: aiJobs.costMicros,
   createdAt: aiJobs.createdAt,
@@ -372,6 +373,16 @@ export class AiJobRepository {
       .update(aiJobs)
       .set({ reason })
       .where(and(eq(aiJobs.id, id), eq(aiJobs.status, 'paused')))
+      .returning();
+    return this.announce(row ?? null, 'state');
+  }
+
+  /** A paused job's cause changed in kind; the pause counts from now, for the new cause's own limits. */
+  async switchPauseReason(id: string, from: AiJobPauseReason, to: AiJobPauseReason): Promise<AiJobRow | null> {
+    const [row] = await this.db
+      .update(aiJobs)
+      .set({ reason: to, pausedAt: new Date() })
+      .where(and(eq(aiJobs.id, id), eq(aiJobs.status, 'paused'), eq(aiJobs.reason, from)))
       .returning();
     return this.announce(row ?? null, 'state');
   }

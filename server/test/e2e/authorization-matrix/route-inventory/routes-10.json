@@ -429,6 +429,19 @@
     "apiKey": "write"
   },
   {
+    "file": "server/src/modules/reading-history/reading-history.controller.ts",
+    "className": "ReadingHistoryController",
+    "methodName": "remove",
+    "httpMethod": "DELETE",
+    "path": "/reading-history/:attemptId",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
     "file": "server/src/modules/watch-download/watch-download.controller.ts",
     "className": "WatchDownloadController",
     "methodName": "downloadCover",
@@ -518,6 +531,19 @@
     "allowDefault": false,
     "useGuards": ["JwtAuthGuard"],
     "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/achievement/achievement.controller.ts",
+    "className": "AchievementController",
+    "methodName": "reset",
+    "httpMethod": "POST",
+    "path": "/achievements/reset",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": ["JwtAuthGuard"],
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/book-request/download-clients/download-client.controller.ts",

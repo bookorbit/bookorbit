@@ -17,6 +17,7 @@ import {
   type AiClientPort,
   type AiFeatureSettings,
   type AiHealthReason,
+  type AiQuotaHold,
   type AiJobsPorts,
   type AiRequest,
   type AiResult,
@@ -245,6 +246,7 @@ export interface FakePortsState {
   missing: AiSlot[];
   health: AiHealthReason | null;
   retestHealth: AiHealthReason | null | undefined;
+  quota: AiQuotaHold | null;
   budget: 'ok' | 'budget';
   reserved: Set<string>;
   released: string[];
@@ -258,6 +260,7 @@ export function createFakePorts(client: FakeAiClient = new FakeAiClient()): { po
     missing: [],
     health: null,
     retestHealth: undefined,
+    quota: null,
     budget: 'ok',
     reserved: new Set(),
     released: [],
@@ -277,6 +280,7 @@ export function createFakePorts(client: FakeAiClient = new FakeAiClient()): { po
     health: {
       check: () => Promise.resolve(state.health),
       retest: () => Promise.resolve(state.retestHealth === undefined ? state.health : state.retestHealth),
+      quota: () => Promise.resolve(state.quota),
     },
     budget: {
       reserve: (input) => {

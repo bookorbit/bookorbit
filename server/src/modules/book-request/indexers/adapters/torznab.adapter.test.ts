@@ -378,6 +378,23 @@ describe('TorznabAdapter', () => {
     expect(release.seedTimeMinutes).toBe(4320);
   });
 
+  it('reads how many grabs completed, and states nothing where the feed does not count them', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        feed(
+          ITEM.replace(
+            '<torznab:attr name="seeders" value="42" />',
+            '<torznab:attr name="seeders" value="42" /><torznab:attr name="grabs" value="1240" />',
+          ) + ITEM.replace('/1<', '/2<'),
+        ),
+      ),
+    );
+
+    const [counted, uncounted] = await new TorznabAdapter().search(query(), config(), AbortSignal.timeout(1000));
+    expect(counted.grabs).toBe(1240);
+    expect(uncounted).not.toHaveProperty('grabs');
+  });
+
   it('leaves the seed requirements and booktitle unset when the indexer states none', async () => {
     fetchMock.mockResolvedValue(new Response(feed(ITEM)));
 

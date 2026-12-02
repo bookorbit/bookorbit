@@ -79,6 +79,8 @@ export interface AiErrorDetails {
   providerMessage?: string;
   /** For `invalid-json`: what the validator found. */
   validation?: string;
+  /** For `quota`: when work on the model tries again, as recorded. */
+  quotaUntil?: string;
 }
 
 /** What `AiClient.complete` throws. Jobs pause or skip by `code`. */

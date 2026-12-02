@@ -105,12 +105,12 @@ export class SmartScopeService {
 
   private async toCountedResponse(smartScope: SmartScope, user: RequestUser, koboSyncEnabled: boolean, accessibleLibraryIds?: number[]) {
     const response = this.toResponse(smartScope, user, koboSyncEnabled);
-    if (!smartScope.filter) return { ...response, bookCount: 0 };
+    if (!smartScope.filter) return { ...response, bookCount: 0, workCount: 0 };
 
     const startedAt = Date.now();
     try {
       const filter = validateGroupRule(smartScope.filter);
-      if (!filter) return { ...response, bookCount: 0 };
+      if (!filter) return { ...response, bookCount: 0, workCount: 0 };
       const libraryIds = accessibleLibraryIds ?? (await this.libraryService.findAccessibleLibraryIds(user));
       const timeZone = resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC');
       const where = this.queryBuilder.buildWhere(filter, {
@@ -119,8 +119,7 @@ export class SmartScopeService {
         timeZone,
         contentFilters: user.isSuperuser ? undefined : user.contentFilters,
       });
-      const bookCount = await this.bookReadService.countWhere(where);
-      return { ...response, bookCount };
+      return { ...response, ...(await this.bookReadService.countBooksAndWorks(where)) };
     } catch (err) {
       if (!(err instanceof BadRequestException)) throw err;
       const errorClass = err.constructor.name;
@@ -128,7 +127,7 @@ export class SmartScopeService {
       this.logger.error(
         `[smart_scope.count] [fail] scopeId=${smartScope.id} userId=${user.id} durationMs=${Date.now() - startedAt} errorClass=${errorClass} error="${error}" - smart scope filter is invalid`,
       );
-      return { ...response, bookCount: null };
+      return { ...response, bookCount: null, workCount: null };
     }
   }
 

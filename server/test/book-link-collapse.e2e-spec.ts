@@ -13,12 +13,16 @@ import type {
   BookCard,
   BookReadingSessionListResponse,
   BooksPage,
+  Collection,
   GroupRule,
   JumpBucketsResponse,
+  Library,
   LibraryBookFacets,
   SeriesBooksPage,
   SeriesPage,
+  SmartScope,
   SortSpec,
+  TaxonomyDetail,
 } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
@@ -530,6 +534,7 @@ describe('Linked books in listings (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () 
     expect(folded.items.map((item) => item.id)).toEqual([ids.leviathanEpub, ids.caliban]);
     expect(folded.total).toBe(2);
     expect(folded.bookTotal).toBe(3);
+    expect(folded.workTotal).toBe(2);
     expect(card(folded as BooksPage, ids.leviathanEpub).linked?.memberCount).toBe(2);
     expect(folded.seriesInfo).toMatchObject({ bookCount: 3, workCount: 2 });
 
@@ -571,11 +576,14 @@ describe('Linked books in listings (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () 
     expect(detail).toMatchObject({ bookCount: 3, workCount: 2 });
   });
 
-  it('G18: facet counts stay book counts when the listing folds links', async () => {
+  it('G18: facet counts stay book counts when the listing folds links, with work counts beside them', async () => {
     const facets = await post<LibraryBookFacets>(reader.accessToken, `/libraries/${ebooks.libraryId}/books/facets`, { collapseLinked: true });
 
-    expect(facets.total).toBe(9);
+    expect(facets).toMatchObject({ total: 9, libraryTotal: 9, workTotal: 7, libraryWorkTotal: 7 });
     expect(Object.fromEntries(facets.formats.map((facet) => [facet.format, facet.count]))).toEqual({ epub: 7, 'epub:plain': 7, pdf: 2 });
+
+    // Both formats of Hyperion and Leviathan Wakes are one work, and each still counts under both chips.
+    expect(Object.fromEntries(facets.formats.map((facet) => [facet.format, facet.workCount]))).toEqual({ epub: 7, 'epub:plain': 7, pdf: 2 });
   });
 
   it('G20: where no group has two members in scope, the plain listing runs and bookTotal equals total', async () => {
@@ -631,5 +639,57 @@ describe('Linked books in listings (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () 
     expect(page.total).toBe(7);
     expect(page.bookTotal).toBe(9);
     expect(page.items.find((item) => item.seriesName === 'Expanse')?.collapsedSeries?.bookCount).toBe(3);
+  });
+
+  it('reports the works behind series stacks, which neither the cards nor the books count', async () => {
+    const page = await listLibrary(reader.accessToken, ebooks.libraryId, { collapseSeries: true, collapseLinked: true });
+
+    expect(page.total).toBe(6);
+    expect(page.workTotal).toBe(7);
+    expect(page.bookTotal).toBe(9);
+  });
+
+  it('counts works beside books wherever a folded listing has a count of its own', async () => {
+    const everyBook = Object.values(ids);
+    const folded = (url: string) => post<BooksPage>(reader.accessToken, url, { pagination: { page: 0, size: 1 }, collapseLinked: true });
+
+    const libraries = await get<Library[]>(reader.accessToken, '/libraries');
+    expect(libraries.find((library) => library.id === ebooks.libraryId)).toMatchObject({ bookCount: 9, workCount: 7 });
+    // Two present books of different works: the missing Solaris is not part of a library's count.
+    expect(libraries.find((library) => library.id === audiobooks.libraryId)).toMatchObject({ bookCount: 2, workCount: 2 });
+
+    const collection = await post<Collection>(reader.accessToken, '/collections', { name: `Folded ${randomUUID()}`, icon: 'Star' });
+    expect(collection).toMatchObject({ bookCount: 0, workCount: 0 });
+    await ctx.db.insert(schema.collectionBooks).values(everyBook.map((bookId) => ({ bookId, collectionId: collection.id })));
+    const collections = await get<Collection[]>(reader.accessToken, '/collections');
+    expect(collections.find((entry) => entry.id === collection.id)).toMatchObject({ bookCount: 12, workCount: 8 });
+    expect((await folded(`/collections/${collection.id}/books/query`)).total).toBe(8);
+
+    const filter: GroupRule = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'title', operator: 'contains', value: 'n' }] };
+    const scope = await post<SmartScope>(reader.accessToken, '/smart-scopes', { name: `Folded ${randomUUID()}`, icon: 'Star', filter });
+    const scopePage = await folded(`/smart-scopes/${scope.id}/books/query`);
+    expect(scope).toMatchObject({ bookCount: scopePage.bookTotal, workCount: scopePage.total });
+    expect(scope.workCount).toBeLessThan(scope.bookCount!);
+    const scopes = await get<SmartScope[]>(reader.accessToken, '/smart-scopes');
+    expect(scopes.find((entry) => entry.id === scope.id)).toMatchObject({ bookCount: scope.bookCount, workCount: scope.workCount });
+
+    const [genre] = await ctx.db
+      .insert(schema.genres)
+      .values({ name: `Folded ${randomUUID()}` })
+      .returning({ id: schema.genres.id });
+    await ctx.db.insert(schema.bookGenres).values(everyBook.map((bookId) => ({ bookId, genreId: genre!.id })));
+    const detail = await get<TaxonomyDetail>(reader.accessToken, `/genres/${genre!.id}`);
+    expect(detail).toMatchObject({ bookCount: 12, workCount: 8 });
+    // Dune and Solaris have an edition in each library, so the libraries' works add up to more than the genre's.
+    expect(Object.fromEntries(detail.libraries.map((library) => [library.id, library.workCount]))).toEqual({
+      [ebooks.libraryId]: 7,
+      [audiobooks.libraryId]: 3,
+    });
+    expect((await folded(`/genres/${genre!.id}/books/query`)).total).toBe(8);
+  });
+
+  it('counts a work once for a user who sees a single edition of it', async () => {
+    const libraries = await get<Library[]>(ebooksOnly.accessToken, '/libraries');
+    expect(libraries.map((library) => [library.id, library.bookCount, library.workCount])).toEqual([[ebooks.libraryId, 9, 7]]);
   });
 });

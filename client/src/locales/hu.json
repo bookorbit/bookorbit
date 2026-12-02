@@ -151,6 +151,7 @@
         "topGlow": {
           "label": "Felső derengés",
           "hint": "A kiemelő derengés függőleges kiterjedése az oldalon. A kikapcsolásához húzd a csúszkát teljesen balra.",
+          "hintSpill": "Milyen erős legyen a kiemelő fény. 100% felett az alatta lévő kártyákra is vetül a fénye. Húzd teljesen balra a kikapcsoláshoz.",
           "value": "{value}%",
           "off": "Ki"
         },
@@ -691,6 +692,23 @@
         "achievementsEnabled": "Trófeák engedélyezve",
         "achievementsDisabled": "Trófeák letiltva",
         "achievementsSaveFailed": "Nem sikerült frissíteni a trófeákra vonatkozó beállításokat"
+      },
+      "achievementReset": {
+        "title": "Trófeák visszaállítása",
+        "hint": "Kezdd elölről, és csak az általad választott naptól számold az olvasást.",
+        "action": "Visszaállítás",
+        "dialogTitle": "Trófeák visszaállítása?",
+        "dialogDescription": "Minden megszerzett trófea törlődik, és onnantól csak a kezdőnapon vagy azután történt olvasás számít bele újra. A magára a könyvtárra vonatkozó trófeák, például a könyvek számára épülők, azonnal visszatérnek.",
+        "startLegend": "Számolás indítása",
+        "startTomorrow": "Holnap",
+        "startTomorrowHint": "A mai napig rögzített semmilyen adat nem számít bele, beleértve a friss importálást is.",
+        "startDate": "Egy adott dátumtól",
+        "startDateHint": "Az általad választott napon vagy azután történt olvasás újra beleszámít.",
+        "dateLabel": "Első beleszámító nap",
+        "confirm": "Trófeák visszaállítása",
+        "done": "Trófeák visszaállítva. Számolás ettől a naptól: {date}.",
+        "doneNoDate": "Trófeák visszaállítva.",
+        "failed": "A trófeák visszaállítása sikertelen volt"
       },
       "preferences": {
         "saveFailed": "Nem sikerült menteni a beállításokat",
@@ -2097,6 +2115,8 @@
             "anthropic": "Használd az Anthropic Messages típust ehhez az URL-címhez. Az Anthropic OpenAI-stílusú /v1/ végpontja nem éles használatra készült, és figyelmen kívül hagyja a JSON-sémákat.",
             "gemini": "A Google bétának nevezi ezt a végpontot, és elutasítja a korlátozások nélküli API-kulcsokat.",
             "openrouter": "A kérések arra utasítják az OpenRoutert, hogy csak olyan szolgáltatókat használjon, amelyek minden paramétert támogatnak, így a JSON-séma támogatása nélküli modell inkább hibával leáll, minthogy kötetlen szöveget adjon vissza.",
+            "opencodezen": "Az ingyenes csomag modelljei csak az OpenCode-hoz érhetők el, más kliensekből 403-as hibát adnak vissza. Használj helyette fizetős modellt vagy az OpenCode Go-t.",
+            "opencodego": "Az OpenCode Go használatához előfizetésre és az OpenCode konzolból származó API-kulcsra van szükség. A BookOrbit automatikusan küld egy munkamenet-azonosítót.",
             "cliproxyapi": "Használj egy ügyfélkulcsot az api-keys listából, ne a Management Center kulcsát. A modelllistája az összes bejelentkezett fiókot vegyíti.",
             "ollama": "A kis helyi modellek megbízhatatlanok a JSON-formátum kezelésében.",
             "lmstudio": "Az LM Studio figyelmeztet, hogy a 7B alatti modellek gyakran nem tudnak követni egy JSON-sémát.",
@@ -5230,6 +5250,7 @@
       "collection": "Gyűjtemény",
       "shareOfTiers": "{percent} az összes szintből",
       "tiersEarned": "{earned} / {total} szint megszerezve",
+      "countingFrom": "Számolás ettől a naptól: {date}",
       "closest": "Legközelebb a feloldáshoz",
       "allInProgress": "Összes {count}",
       "tierOfSet": "Szint {tier} / {set}",
@@ -7374,6 +7395,7 @@
         "pageCount": "Oldalszám",
         "author": "Szerző",
         "authorGender": "Szerző neme",
+        "narrator": "Felolvasó",
         "storyArc": "Történetszál",
         "genre": "Zsáner",
         "tag": "Címke",
@@ -7506,6 +7528,7 @@
       "ratingLt": "Kevesebb mint {count}",
       "valueSearch": {
         "author": "Szerzők keresése",
+        "narrator": "Felolvasók keresése",
         "series": "Sorozatok keresése",
         "storyArc": "Történetszálak keresése",
         "genre": "Zsánerek keresése",
@@ -7572,6 +7595,7 @@
     "deleteDialog": {
       "title": "Könyv törlése?",
       "description": "Ez véglegesen törli a könyvet, valamint az összes metaadatát, fájlját, olvasási haladását és könyvjelzőjét. Ez nem vonható vissza.",
+      "descriptionWithReadOnly": "Ez véglegesen törli a könyvbejegyzést, a metaadatokat, az olvasási haladást és a könyvjelzőket. A forrásfájlok csak az írható könyvtárakból törlődnek. A csak olvasható könyvtárban lévő fájlok egy beolvasással újra felfedezhetők.",
       "keepsHistory": "A befejezett olvasások megmaradnak az egyes olvasók előzményeiben, a könyv címe és szerzője alatt.",
       "linkedNotAffected": "Az ehhez kapcsolt könyveket ez nem érinti.",
       "deleted": "Könyv törölve",
@@ -7924,7 +7948,11 @@
           "editAria": "Személyes értékelés szerkesztése",
           "placeholder": "Privát értékelés",
           "clearAria": "Személyes értékelés törlése",
-          "cancelEditAria": "Személyes értékelés szerkesztésének megszakítása"
+          "cancelEditAria": "Személyes értékelés szerkesztésének megszakítása",
+          "read": "Értékelés elolvasása",
+          "add": "Saját értékelés hozzáadása",
+          "updated": "Frissítve {date}",
+          "saveFailed": "A saját értékelés mentése sikertelen volt."
         },
         "editCover": "Borító szerkesztése",
         "viewCover": "Nagyobb borító megtekintése",
@@ -9076,6 +9104,14 @@
           "title": "Elveted a fejezetmódosításokat?",
           "description": "A fejezeteken végzett módosításaid nincsenek elmentve.",
           "confirm": "Elvetés"
+        },
+        "saveConflict": {
+          "message": "A fejezetek vagy a hangsávok megváltoztak szerkesztés közben. A piszkozatod még megvan.",
+          "loading": "A legújabb fejezetek és hangsávok betöltése...",
+          "loadFailed": "A legújabb fejezetek és hangsávok betöltése sikertelen volt.",
+          "applyHint": "Ellenőrizd a fejezetek kezdőpontjait az aktuális hanganyaghoz képest. A piszkozat alkalmazása felülírja a jelenlegi fejezetlistát.",
+          "apply": "Piszkozat alkalmazása",
+          "discard": "Piszkozat elvetése és újratöltés"
         },
         "save": {
           "action": "Fejezetek mentése",
@@ -11354,6 +11390,7 @@
       "bulkRejected": "{count, plural,one {# kérés elutasítva} other {# kérés elutasítva}}",
       "bulkRejectedPartial": "{done} elutasítva, {failed} nem sikerült",
       "importDiscarded": "Az importált fájl elvetve",
+      "releaseDiscarded": "Elvetve. A kérelem ismét kiadásváltozatra vár.",
       "pairApproved": "Mindkettő jóváhagyva",
       "pairRejected": "Mindkettő elutasítva",
       "bulkUnhidden": "{count, plural, one {# kérés visszakerült a listádra} other {# kérés visszakerült a listádra}}",
@@ -11822,6 +11859,8 @@
       "deleteDescription": "A kérés és a kérelmezőre vonatkozó rekor mindenki számára véglegesen törlődik. A még megosztásban lévő torrentek el lesznek távolítva a letöltőkliensből, de a fájljaik megmaradnak. A közvetlen letöltések átmeneti fájljai automatikusan törlődnek. Ha ehelyett elveted a kérést, az csak a saját listádról tűnik el.",
       "deleteDescriptionRemoteDelete": "A kérés és a kérelmezőre vonatkozó rekor mindenki számára véglegesen törlődik. A még megosztásban lévő torrentek el lesznek távolítva a letöltőkliensből, amely véglegesen törli őket és a fájljaikat is. Ha ehelyett elveted a kérést, az csak a saját listádról tűnik el.",
       "discardImportTitle": "Elveted ezt az importálást?",
+      "discardReleaseTitle": "Elveted ezt a letöltést?",
+      "discardReleaseDescription": "Nem történik importálás, és a kérelem visszaáll kiadásváltozatra váró állapotba, hogy egy másik választható legyen.",
       "discardImportDescription": "A letöltött fájlok el lesznek távolítva a Könyvtárdokkból, a kérés pedig sikertelen megjelölést kap. A torrent megosztása folytatódik; állítsd le külön, ha el szeretnéd távolítani.",
       "leaveTitle": "Kilépsz a kérésből?",
       "leaveDescription": "A továbbiakban nem követed ezt a kérést, és nem kapsz róla értesítéseket. A kérést benyújtó felhasználónál megmarad a kérés.",
@@ -11913,6 +11952,7 @@
       "untitled": "Névtelen",
       "files": "{count, plural, one {# fájl} other {# fájl}}",
       "import": "Könyv importálása",
+      "cardSentence": "{count, plural, one {A letöltés # könyvet tartalmaz. Válaszd ki alább, vagy vesd el a letöltést, és válassz egy másik kiadásváltozatot.} other {A letöltés # különálló könyvet tartalmaz. Válaszd ki alább a kért könyvet, vagy vesd el a letöltést, és válassz egy másik kiadásváltozatot.}}",
       "mediaKind": {
         "ebook": "E-könyv",
         "audiobook": "Hangoskönyv",
@@ -11980,9 +12020,11 @@
       "openDock": "Könyvtárdokk megnyitása",
       "missingEntry": "A fájl, amely miatt ez a kérés függőben maradt, már nincs a Könyvtárdokkban. Kézzel lett besorolva vagy elvetve, így itt már nincs mit felülvizsgálni.",
       "missingEntryNext": "Ha a könyv már szerepel a könyvtáradban, zárd le vele ezt a kérést alább. Ha még nincs meg, szakítsd meg a kérést, és keress egy másik kiadásváltozatot.",
+      "missingEntryNextDiscard": "Ha a könyv már szerepel a könyvtáradban, zárd le vele szemben ezt a kérést alább. Ha még nincs meg, vesd el a letöltést, és válassz egy másik kiadásváltozatot.",
       "filed": "Besorolva a könyvtáradba.",
       "fileFailed": "Az importálás besorolása sikertelen volt",
       "discard": "Importálás elvetése",
+      "discardAndPick": "Elvetés és másik választása",
       "discardHint": "Akkor használd ezt, ha a kiadásváltozat nem a megfelelő könyvet tartalmazza. A fájlok törlődnek a Könyvtárdokkból, a kérés pedig sikertelen megjelölést kap.",
       "checkTitle": "Ellenőrizd a találatot",
       "fieldColumn": "Mező"
@@ -12487,6 +12529,7 @@
       },
       "sectionHeader": {
         "add": "Hozzáadás",
+        "addToSection": "Hozzáadás ehhez: {section}",
         "showAll": "Összes megjelenítése",
         "showCount": "{count} megjelenítése",
         "rowsShown": "Megjelenített sorok",
@@ -13789,6 +13832,12 @@
     }
   },
   "library": {
+    "readOnly": {
+      "title": "Csak olvasható könyvtár",
+      "reason": "A könyvtárban lévő fájlok csak olvashatók.",
+      "hint": "Védd meg a könyvtárban lévő fájlokat. A metaadat-módosítások a BookOrbitban maradnak, a könyv törlése pedig csak a bejegyzéseit távolítja el. A mappák figyelése lekérdezéssel történik.",
+      "option": "{name} (csak olvasható)"
+    },
     "creator": {
       "createTitle": "Könyvtár létrehozása",
       "editTitle": "Szerkesztés: {name}",
@@ -15318,6 +15367,8 @@
       "toggleBookmark": "Könyvjelző be/ki",
       "cycleFooterMode": "Lábléc-információs mód váltása",
       "keyboardShortcutsHint": "Gyorsbillentyűk (?)",
+      "pinToolbar": "Eszköztár rögzítése",
+      "unpinToolbar": "Eszköztár rögzítésének feloldása",
       "enterFullscreen": "Belépés teljes képernyős módba",
       "exitFullscreen": "Kilépés teljes képernyős módból",
       "narrationPlaying": "Narráció folyamatban",
@@ -15343,6 +15394,8 @@
     "settings": {
       "title": "Beállítások",
       "ariaLabel": "Olvasó beállításai",
+      "pinToolbarByDefault": "Eszköztár rögzítése alapértelmezés szerint",
+      "pinToolbarByDefaultHint": "Könyv megnyitásakor az eszköztár mindig rögzítve indul.",
       "close": "Beállítások bezárása",
       "reset": "Alapbeállítások visszaállítása",
       "modeLabel": "Színmód",
@@ -15738,6 +15791,10 @@
       "allHighlights": "{count, plural, one {Az ehhez az olvasáshoz tartozó kiemelés} other {Az ehhez az olvasáshoz tartozó # kiemelés}}",
       "readingLog": "Olvasási napló"
     },
+    "personalReview": {
+      "loading": "Saját értékelés betöltése",
+      "failed": "A saját értékelés betöltése sikertelen volt."
+    },
     "rating": {
       "group": "Értékeld ezt az olvasást",
       "rate": "{count, plural, one {# csillagos értékelés} other {# csillagos értékelés}}",
@@ -15745,6 +15802,14 @@
       "ofFive": "{rating} / 5 csillag",
       "notRated": "Nincs értékelve",
       "failed": "Az értékelést nem sikerült elmenteni."
+    },
+    "remove": {
+      "action": "Eltávolítás az előzményekből",
+      "description": "„{title}” ({date}) bejegyzése törlődik az olvasási előzményeidből és a statisztikáidból.",
+      "confirm": "Olvasás törlése",
+      "success": "Olvasás törölve az előzményekből.",
+      "unavailable": "Ez az olvasási előzmény-bejegyzés már nem érhető el a törléshez.",
+      "failed": "Az olvasás törlése sikertelen volt. Próbáld újra."
     },
     "panel": {
       "label": "{title} olvasása",
@@ -16076,6 +16141,51 @@
     "syncToKoboHint": "A hatókörnek megfelelő könyvek megjelennek a Kobo-eszközödön",
     "visibleToAll": "Minden felhasználó számára látható",
     "visibleToAllHint": "Minden felhasználó láthatja és használhatja ezt az okos gyűjtőkört",
+    "transfer": {
+      "shareAction": "Megosztás sablonként",
+      "shareTitle": "{name} megosztása",
+      "shareDescription": "Másold ki vagy töltsd le ezt a sablont, hogy más is importálhassa a saját okos gyűjtőkörét.",
+      "shareReminder": "Megosztás előtt ellenőrizd a szöveget. Tartalmazza a gyűjtőkör nevét, a szabályokat, a rendezési sorrendet, valamint a szabályokban használt könyvtár-, gyűjtemény- vagy egyéni mezőneveket.",
+      "iconFallback": "A sablon az alapértelmezett okos gyűjtőkör ikont használja, mert az eredeti ikon ezen a szerveren kívül nem érhető el.",
+      "templateText": "Sablonszöveg",
+      "download": "JSON letöltése",
+      "copy": "Sablon másolása",
+      "copied": "Sablon másolva.",
+      "copyFailed": "A vágólaphoz való hozzáférés sikertelen volt. A másoláshoz jelöld ki a sablonszöveget, vagy töltsd le a JSON-fájlt.",
+      "importTitle": "Okos gyűjtőkör importálása",
+      "importDescription": "Válassz egy BookOrbit okos gyűjtőkör JSON-fájlt, vagy illeszd be a megosztott sablonszöveget.",
+      "chooseFile": "JSON-fájl kiválasztása",
+      "pasteLabel": "Sablonszöveg beillesztése",
+      "review": "Sablon ellenőrzése",
+      "preparing": "Sablon előkészítése…",
+      "reviewDescription": "Ellenőrizd a szabályokat, és válaszd ki, hogyan érvényesüljenek a fiókodban.",
+      "mappingTitle": "Párosítás a fiókoddal",
+      "mappingHint": "A pontos egyezéseket a rendszer felajánlja. Hagyd jóvá őket, vagy válassz helyettesítő elemet minden felsorolt tételhez.",
+      "reference": {
+        "library": "„{name}” könyvtár",
+        "collection": "„{name}” gyűjtemény",
+        "customField": "„{name}” egyéni mező"
+      },
+      "chooseMapping": "Válassz egyezést",
+      "noOptions": "Nincsenek elérhető kompatibilis elemek",
+      "collectionOption": "{name} ({count, plural, one {# látható gyűjtemény} other {# látható gyűjtemény}})",
+      "customFieldOption": "{name} (mezőazonosító: {id})",
+      "unmapped": "Válassz egyezést minden elemhez. Ha egy egyezés nem érhető el, importálás előtt hozd létre az elemet, vagy szerezz hozzá jogosultságot.",
+      "sharedRules": "Szabályok és rendezés a sablonból",
+      "emptyRules": "Ez a sablon nem tartalmaz szabályokat. A könyvek párosításának megkezdéséhez adj hozzá egy szabályt az importálás után.",
+      "sortSpec": "{field}, {direction}",
+      "privateCopy": "Ez egy privát másolatot hoz létre kikapcsolt Kobo-szinkronizálással. Az olvasási állapot, a haladás és az értékelések a fiókod adatait használják.",
+      "importCopy": "Másolat importálása",
+      "importing": "Importálás…",
+      "invalid": "Ez a sablon érvénytelen, vagy olyan szabályokat használ, amelyeket a BookOrbit ezen verziója nem támogat.",
+      "unsupportedVersion": "Ez az okos gyűjtőkör-sablon olyan formátumverziót használ, amelyet a BookOrbit ezen kiadása nem támogat.",
+      "tooLarge": "Az okos gyűjtőkör-sablonok legfeljebb 128 KiB méretűek lehetnek.",
+      "missingCustomField": "Egy hivatkozott egyéni metaadatmező hiányzik vagy archiválva van. Megosztás előtt frissítsd a gyűjtőkör szabályait vagy rendezését.",
+      "catalogFailed": "A könyvtár-, gyűjtemény- vagy egyéni mezőbeállítások betöltése sikertelen volt. Próbáld újra.",
+      "readFailed": "A fájl beolvasása sikertelen volt. Válassz egy másik JSON-fájlt, vagy illeszd be a sablonszöveget.",
+      "validationFailed": "A BookOrbit nem tudta futtatni az importált szabályokat vagy rendezést. Ellenőrizd a sablont, és próbáld újra.",
+      "importFailed": "Az okos gyűjtőkör importálása sikertelen volt. Próbáld újra."
+    },
     "dialog": {
       "name": "Név",
       "namePlaceholder": "pl. Olvasatlan Sci-Fi",
@@ -17432,6 +17542,7 @@
         "source-changed": "A könyv fájlja megváltozott a készítés közben.",
         "unreadable": "A könyv fájljának beolvasása sikertelen volt.",
         "error": "Hiba történt a szerveren.",
+        "providerRefused": "Az AI-szolgáltató elutasított egy kérést.",
         "pausedOther": "Várakozás a kiváltó ok megszűnésére."
       },
       "nextUp": "Következő az indításhoz",
@@ -17505,6 +17616,10 @@
     "moreActions": "További műveletek: {name}",
     "moreActionsShort": "További műveletek",
     "whyLocked": "Miért nem módosíthatod a következőt: {name}",
+    "providerMessage": {
+      "show": "Mit mondott az AI-szolgáltató a következőről: {name}",
+      "title": "A szolgáltató ezt mondta"
+    },
     "noBulkActions": "Ezekre a feladatokra semmi sem vonatkozik.",
     "bulkAppliesTo": "{total, plural, one {A kiválasztott # feladatból {count} feladatra vonatkozik} other {A kiválasztott # feladatból {count} feladatra vonatkozik}}",
     "views": {
@@ -17993,6 +18108,11 @@
     "title": "Keresés",
     "description": "Keress könyvek, szerzők, sorozatok és beállítások között, ugorj egy nézetre, vagy futtass egy műveletet.",
     "placeholder": "Könyvek, szerzők, sorozatok keresése vagy ugrás…",
+    "dockPlaceholder": "Keresés a Könyvtárdokk fájlnevei között…",
+    "dockPrompt": "Adj meg legalább két karaktert a fájl kereséséhez.",
+    "dockFiles": "Egyező fájlok",
+    "dockSearchFailed": "A Könyvtárdokkban végzett keresés sikertelen volt. Próbáld újra.",
+    "dockFileUnavailable": "A Könyvtárdokk-fájl megnyitása sikertelen volt.",
     "close": "Keresés bezárása",
     "clear": "Keresés törlése",
     "tabs": {

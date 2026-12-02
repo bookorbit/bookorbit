@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MetadataProviderKey, Permission } from '@bookorbit/types'
 import type {
   BookRequestMediaKind,
@@ -166,8 +166,8 @@ import RequestSearchPanel from '../components/RequestSearchPanel.vue'
 
 const NO_DEFAULT: ResolvedRequestDestination = { libraryId: null, libraryName: null, folderId: null }
 
-async function render() {
-  const wrapper = mount(RequestSearchPanel)
+async function render(attachTo?: Element) {
+  const wrapper = mount(RequestSearchPanel, { attachTo })
   // The panel resolves its destination in an async `onMounted`.
   await new Promise((resolve) => setTimeout(resolve, 0))
   return wrapper
@@ -438,21 +438,21 @@ describe('RequestSearchPanel provider sources', () => {
   it('shows the recommended ISBN and explains the deterministic ranking', async () => {
     state.hasPermission.mockImplementation((permission: string) => permission === Permission.BookRequestSelfFulfill)
     state.defaultFor.mockReturnValue({ libraryId: 4, libraryName: 'Novels', folderId: null })
-    const wrapper = await render()
+    const wrapper = await render(document.body)
+    onTestFinished(() => wrapper.unmount())
 
     expect(wrapper.findAll('button').find((button) => button.text() === 'Choose release')).toBeDefined()
 
     await wrapper.get('button[aria-label="How BookOrbit chooses the recommended ISBN"]').trigger('click')
-    await wrapper.vm.$nextTick()
-
-    expect(document.body.textContent).toContain('How the recommended search is chosen')
-    expect(document.body.textContent).toContain('ISBN 9780441013593')
-    expect(document.body.textContent).toContain('Prefer the requested language')
+    await vi.waitFor(() => {
+      const explanation = document.body.querySelector('[role="dialog"]')?.textContent
+      expect(explanation).toContain('How the recommended search is chosen')
+      expect(explanation).toContain('ISBN 9780441013593')
+      expect(explanation).toContain('Prefer the requested language')
+    })
 
     await wrapper.get('button[aria-label="Choose an edition to search"]').trigger('click')
-    await wrapper.vm.$nextTick()
-
-    expect(document.body.textContent).toContain('Recommended')
+    await vi.waitFor(() => expect(document.body.querySelector('[role="menu"]')?.textContent).toContain('Recommended'))
   })
 
   it('makes the selected media kind visually distinct', async () => {

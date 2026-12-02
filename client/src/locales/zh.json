@@ -151,8 +151,23 @@
         "topGlow": {
           "label": "顶部发光",
           "hint": "重音到达页面的距离。向左滑动以关闭它。",
+          "hintSpill": "设置光效亮度。当亮度超过 100% 时，光线还会投射到下方的卡片上。向左滑动到底即可将其关闭。",
           "value": "{value}%",
           "off": "关闭"
+        },
+        "glowTexture": {
+          "label": "光效纹理",
+          "hint": "顶部光效下方的图案。它会随着光效渐淡，照射范围越远，显示的面积就越大。",
+          "options": {
+            "warp": "扭曲",
+            "starfield": "星空",
+            "constellations": "星座",
+            "star-trails": "星轨",
+            "milky-way": "银河系",
+            "galaxy": "星系",
+            "squares": "正方形",
+            "none": "无"
+          }
         },
         "accents": {
           "grey": "灰",
@@ -596,7 +611,27 @@
         "newLibraries": "后期添加的书库自动显示，除非在这里手动设置隐藏。",
         "syncLabel": "同步",
         "syncHint": "每个服务商页面都有独立的未同步书库列表。",
-        "syncHintOne": "其设置页面有独立的未同步书库列表。"
+        "syncHintOne": "其设置页面有独立的未同步书库列表。",
+        "places": {
+          "shelves": {
+            "label": "阅读书架",
+            "short": "书架",
+            "inSentence": "阅读方式",
+            "covers": "继续阅读、继续收听、系列后续作品、发现新内容以及正在阅读小部件--这些功能可在仪表板、iOS 端及 KOReader 中找到。"
+          },
+          "series": {
+            "label": "系列",
+            "short": "系列",
+            "inSentence": "系列",
+            "covers": "“系列”页面及其在侧边栏中的计数。若一个系列分布在多个书库中，该系列下的书籍仍会显示出来。"
+          },
+          "stats": {
+            "label": "状态",
+            "short": "状态",
+            "inSentence": "状态",
+            "covers": "状态、阅读历史、年度回顾，以及仪表盘上的阅读小组件，如阅读目标和连续阅读天数。阅读记录始终会被保存，因此再次显示书库即可让相关数据重新呈现。"
+          }
+        }
       },
       "tabs": {
         "theme": "主题",
@@ -604,6 +639,7 @@
         "icons": "图标",
         "layout": "布局",
         "behavior": "行为",
+        "library-visibility": "书库可见性",
         "language": "语言设置"
       }
     },
@@ -615,7 +651,8 @@
         "profile": "个人信息",
         "privacy": "隐私与共享",
         "notifications": "通知",
-        "restrictions": "限制"
+        "restrictions": "限制",
+        "apiKeys": "API 密钥"
       },
       "demoRestricted": {
         "cannotEdit": "演示版受限账户无法编辑账户设置",
@@ -1541,7 +1578,9 @@
         "magic-links": "魔法链接",
         "oidc": "OIDC / SSO",
         "tts": "文本转语音",
-        "server-fonts": "服务端字体"
+        "ai": "AI",
+        "server-fonts": "服务端字体",
+        "api-keys": "API 密钥"
       },
       "tts": {
         "title": "提供商",
@@ -1613,6 +1652,9 @@
           "summaryUnsaved": "{count, plural, other {已配置 # 个语音}} - 有未保存的更改",
           "importFromProvider": "从提供商导入",
           "loadPreset": "加载 {preset} 预设",
+          "addVoice": "添加语音",
+          "duplicateVoiceId": "已存在具有此 ID 的语音。",
+          "discardChanges": "放弃未保存的语音更改？",
           "importUnsupported": "该提供商不支持语音发现。",
           "importUnsupportedWithPreset": "该提供商不支持语音发现。请改用“加载 {preset} 预设”按钮。",
           "discoveryUnsupported": "此提供商没有显示音色列表端点。",
@@ -1634,6 +1676,99 @@
           "previewVoice": "预览 {name}",
           "stopPreview": "停止预览{name}",
           "saveVoices": "{count, plural, other {# folders}}"
+        }
+      },
+      "ai": {
+        "mobileAppsSubtitle": "您可以关联一家 AI 服务提供商，从而为官方 BookOrbit iOS 和 Android 应用中的“星座”及其他 AI 功能提供支持。仅当您使用这些应用时，才需要进行此项设置。书籍文本会被发送至您所选的服务提供商，但有关您读者的信息则不会被发送。",
+        "loading": "正在加载",
+        "costBelow": "< {cost}",
+        "apiTypes": {
+          "openai-chat": "OpenAI 兼容",
+          "anthropic-messages": "Anthropic Messages",
+          "openai-responses": "OpenAI Responses",
+          "unknown": "此服务器版本不支持"
+        },
+        "slots": {
+          "fast": "快速",
+          "careful": "详尽",
+          "vision": "视觉"
+        },
+        "featureNames": {
+          "story-guides": "星座故事导览",
+          "connection-test": "服务商测试",
+          "try-it": "试一下",
+          "vision-scan": "照片扫描",
+          "reading-help": "阅读帮助"
+        },
+        "status": {
+          "label": "AI 状态",
+          "requests": "本月请求数",
+          "spentOf": "已消费 {budget} 限额",
+          "spent": "本月消费",
+          "built": "已生成故事导览",
+          "failed": "失败请求",
+          "review": "审查",
+          "budgetUsed": "已用月度限额比例",
+          "connectionFailing": "{name} 自 {time} 开始出现故障。",
+          "connectionFailingFeatures": "{name} 自 {time} 开始出现故障，导致 {features} 无法运行。",
+          "testAgain": "重新测试",
+          "slotFailing": "{slot} 模型 {model} 于 {time} 开始出现故障。",
+          "show": "显示",
+          "budgetWarning": "本月 {budget} 限额已使用 {percent}。当达到 100% 时，新请求将被停止，构建流程也会暂停。",
+          "budgetExhausted": "本月的 {budget} 限额已用尽。新的请求已被暂停，构建任务将处于等待状态，直至限额提高或进入下一个月。",
+          "raiseLimit": "提高限额",
+          "unknownCost": "{count, plural, one {本月有 1 项请求未标明价格，因此其费用未计入总额。} other {本月有 # 项请求未标明价格，因此其费用未计入总额。}}",
+          "addPrices": "添加价格",
+          "setup": {
+            "title": "分三步设置 AI",
+            "brief": "每完成一个步骤，即可解锁后续步骤。只有在某项功能被启用后，相关信息才会发送给服务商。",
+            "provider": "添加服务商",
+            "providerBrief": "Anthropic, OpenAI, 本地服务器或其他",
+            "models": "选择模型",
+            "features": "启用功能",
+            "done": "完成"
+          }
+        },
+        "providers": {
+          "title": "服务商",
+          "emptyBrief": "你可以从预设中选择，或者选择“其他”以连接任何支持 OpenAI API 的服务器，例如 CLIProxyAPI、vLLM 或 Azure OpenAI。",
+          "presetsLabel": "服务商预设",
+          "columns": {
+            "provider": "服务商",
+            "address": "地址和密钥",
+            "status": "状态",
+            "month": "本月"
+          },
+          "requests": "{count, plural, one {# 个请求} other {# 个请求}}",
+          "testNamed": "测试 {name}",
+          "editNamed": "编辑 {name}"
+        },
+        "overview": {
+          "loadFailed": "无法加载本月的 AI 用量。",
+          "viewUsage": "查看用量",
+          "encryptionMissing": "在保存提供方密钥或标头值之前，请先在服务器上设置 AI_ENCRYPTION_KEY。可通过以下命令生成该密钥：openssl rand -hex 32"
+        },
+        "connections": {
+          "add": "添加服务商",
+          "emptyTitle": "暂未添加 AI 服务商",
+          "loadFailed": "无法加载 AI 服务商。",
+          "noKey": "没有密钥",
+          "keySaved": "密钥已保存",
+          "statusWorking": "运行中，已测试 {time}",
+          "statusFailing": "自 {time} 起持续失败",
+          "statusUntested": "未测试",
+          "unusable": "此服务器版本不支持此服务商的 API 类型。",
+          "providerSaid": "服务商返回：{message}",
+          "test": "测试",
+          "delete": "删除",
+          "deleteNamed": "删除 {name}",
+          "testPassed": "{name} 测试通过",
+          "testFailed": "{name} 测试未通过",
+          "deleteTitle": "删除 {name}？",
+          "deleteConfirm": "通过此服务方已记录的用量会保留在用量视图中。此操作无法撤销。",
+          "deleted": "{name} 已删除",
+          "deleteFailed": "无法删除该服务商。",
+          "inUseTitle": "{name} 已被使用"
         }
       },
       "serverFonts": {

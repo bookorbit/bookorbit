@@ -322,6 +322,20 @@ function ownedPrefix(clientId: number, key: string): string {
   return `${OWNERSHIP_PREFIX}${clientId}-${key}-`;
 }
 
+/**
+ * The release's own name from one SABnzbd made out of the job's. SABnzbd names the finished folder
+ * after the job, and the book inside it too when the posted name looks scrambled, so the ownership
+ * prefix has to come off before either is shown or filed. Only this exact job's prefix does, in
+ * whatever separators it arrives with: a release title has them all turned into spaces.
+ */
+export function withoutJobPrefix(name: string, download: { downloadClientId: number | null; clientKey: string | null }): string {
+  const { downloadClientId, clientKey } = download;
+  if (downloadClientId === null || !clientKey || !/^[a-f0-9]{40,64}$/i.test(clientKey)) return name;
+  const prefix = ownedPrefix(downloadClientId, clientKey).replaceAll('-', '[ ._-]');
+  const rest = name.replace(new RegExp(`^${prefix}`, 'i'), '');
+  return rest === '' || rest.startsWith('.') ? name : rest;
+}
+
 function requireApiKey(config: ResolvedClientConfig): string {
   if (!config.password) throw new BadRequestException('SABnzbd needs an API key');
   return config.password;

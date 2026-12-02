@@ -1,13 +1,14 @@
 import { computed, provide, reactive, ref, toValue, watch, type ComponentPublicInstance, type MaybeRefOrGetter, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useI18n } from 'vue-i18n'
 import type { BookCard, BookMergedEvent, ConcreteBookMediaKind, CoverAspectRatio, GroupRule, SortSpec } from '@bookorbit/types'
-import { formatNumber } from '@/i18n/formatters'
+import type { BrowseHeaderFact } from '@/components/browse-header/browse-header'
+import { useBookCountFacts } from '@/components/browse-header/useBookCountFacts'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useEffectiveViewMode } from '@/composables/useEffectiveViewMode'
 import { useInfiniteScrollSentinel } from '@/composables/useInfiniteScrollSentinel'
 import { useViewDisplaySettings } from '@/composables/useViewDisplaySettings'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
+import type { CountableEntity } from '@/lib/entity-count'
 import { COVER_ASPECT_RATIO_KEY, DEFAULT_COVER_ASPECT_RATIO } from '@/features/book/lib/cover-aspect-ratio'
 import { DEFAULT_SORT } from '@/features/book/lib/sort-defaults'
 import { sortFieldLabel } from '@/features/book/lib/filter-labels'
@@ -47,6 +48,8 @@ export interface BookListPageOptions {
   enabled?: Ref<boolean>
   /** Prefix of the downloaded table backup file name. */
   backupFilePrefix: string
+  /** Re-reads the entity's totals after editions are linked or unlinked, unless the app already keeps them current. */
+  refreshTotals?: () => void
 }
 
 type ScrollTarget = { scrollToIndex: (index: number) => void }
@@ -62,7 +65,7 @@ type ViewMode = ReturnType<typeof useEffectiveViewMode>['viewMode']['value']
  * Returned as one reactive object so it can travel to those components as a single prop.
  */
 export function useBookListPage(options: BookListPageOptions) {
-  const { t } = useI18n()
+  const { bookCountFacts } = useBookCountFacts()
   const router = useRouter()
   const { viewMode, effectiveViewMode } = useEffectiveViewMode()
   const { hasPermission, isDemoRestrictedAccount } = usePermissions()
@@ -96,7 +99,7 @@ export function useBookListPage(options: BookListPageOptions) {
     ...(options.enabled ? { enabled: options.enabled } : {}),
     ...(options.initialSort ? { defaultSort: options.initialSort } : {}),
   })
-  const { booksProxy: books, slots, total, bookTotal, loading, filter, sort: tableSort, loadMorePrefix, hasMorePrefix, registerScroller } = viewWindow
+  const { booksProxy: books, slots, total, workTotal, loading, filter, sort: tableSort, loadMorePrefix, hasMorePrefix, registerScroller } = viewWindow
 
   const { setBookContext } = useBookNavigation()
   useScrollRestoreOnActivate(mainRef)
@@ -126,7 +129,7 @@ export function useBookListPage(options: BookListPageOptions) {
   }
 
   const filterPanel = useFilterPanel()
-  const filterMatchCount = computed(() => (viewWindow.initialized.value ? bookTotal.value : null))
+  const filterMatchCount = computed(() => (viewWindow.initialized.value ? workTotal.value : null))
   const {
     tokens: filterTokens,
     ruleCount: filterRuleCount,
@@ -229,9 +232,14 @@ export function useBookListPage(options: BookListPageOptions) {
     exitSelectionMode()
   }
 
+  function reloadAfterLinkChange() {
+    reload()
+    options.refreshTotals?.()
+  }
+
   // Books from any library can sit here, and with linked books collapsed a link anywhere can fold or
   // split a card, so every link change reloads the listing.
-  const { scheduleRefresh: scheduleLinkRefresh } = useBookLinkSync({ books, refresh: reload, affectsScope: () => true })
+  const { scheduleRefresh: scheduleLinkRefresh } = useBookLinkSync({ books, refresh: reloadAfterLinkChange, affectsScope: () => true })
 
   function handleBooksLinked() {
     exitSelectionMode()
@@ -287,15 +295,12 @@ export function useBookListPage(options: BookListPageOptions) {
   }
 
   /**
-   * The count fact a header shows: the entity's total, or "N of M" once a search or filter narrows
-   * it. Collapsed series count cards rather than books, so a narrowed collapsed view keeps the total.
+   * The count facts a header shows: the entity's totals, or "N of M" once a search or filter narrows
+   * it. Collapsed series count cards rather than books, so a narrowed collapsed view keeps the totals.
    */
-  function countFact(entityTotal: number | null | undefined): string | null {
-    if (typeof entityTotal !== 'number') return null
-    if (isNarrowed.value && !effectiveCollapseEnabled.value && viewWindow.initialized.value) {
-      return t('components.browseHeader.facts.booksOf', { matching: formatNumber(bookTotal.value), total: entityTotal })
-    }
-    return t('components.browseHeader.facts.books', { count: entityTotal })
+  function countFacts(entity: CountableEntity | null | undefined): BrowseHeaderFact[] {
+    const narrowed = isNarrowed.value && !effectiveCollapseEnabled.value && viewWindow.initialized.value
+    return bookCountFacts(entity, narrowed ? workTotal.value : null)
   }
 
   const { sentinel } = useInfiniteScrollSentinel({ hasMore: hasMorePrefix, loading, loadMore: loadMorePrefix })
@@ -438,7 +443,7 @@ export function useBookListPage(options: BookListPageOptions) {
     clearAll,
     openFilterPanel,
     resetNarrowing,
-    countFact,
+    countFacts,
     allSavedViews: savedViews.allSavedViews,
     renameView: savedViews.renameView,
     deleteView: savedViews.deleteView,

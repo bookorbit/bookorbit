@@ -25,7 +25,7 @@ import { AiJobChecks } from './ai-job-checks.service';
 import { AiJobRepository } from './ai-job.repository';
 import { AiJobStepRepository, type CachedUnit, type CacheScope } from './ai-job-step.repository';
 import { AI_JOBS_MIN_COVERAGE, AI_JOBS_OVER_ESTIMATE_FACTOR, AI_JOBS_STATE_CHECK_MS, AI_JOBS_UNIT_CONCURRENCY } from './ai-jobs.constants';
-import { AI_JOBS_PORTS, aiErrorCode, aiErrorSpent, type AiJobsPorts, type AiResult, type AiUsage } from './ai-jobs.ports';
+import { AI_JOBS_PORTS, aiErrorCode, aiErrorSpent, aiProviderMessage, type AiJobsPorts, type AiResult, type AiUsage } from './ai-jobs.ports';
 
 export type AiArtifactValues = Omit<NewAiArtifactRow, 'jobId' | 'builtAt'>;
 
@@ -35,11 +35,12 @@ export type AiStepTiming = Omit<NewAiStepTimingRow, 'id' | 'createdAt'>;
 export type AiRunOutcome =
   | { kind: 'completed'; artifact: AiArtifactValues; timings: AiStepTiming[] }
   | { kind: 'paused'; reason: AiJobPauseReason; detail: string | null }
-  | { kind: 'failed'; reason: AiJobFailureReason; detail: string | null; step: string | null }
+  /** `providerMessage`: the provider's own words when it refused a request, for those who manage AI. */
+  | { kind: 'failed'; reason: AiJobFailureReason; detail: string | null; step: string | null; providerMessage?: string }
   /** Cancelled, or no longer this worker's: whoever moved the job owns what happens next. */
   | { kind: 'stopped' };
 
-const PAUSE_CODES = new Set<string>(['off', 'slot-empty', 'budget', 'provider-auth', 'model-missing', 'provider-down']);
+const PAUSE_CODES = new Set<string>(['off', 'slot-empty', 'budget', 'provider-auth', 'model-missing', 'provider-down', 'quota']);
 const PROGRESS_EVERY_MS = 1_000;
 
 /** Stops the run without a state change: the job was cancelled or another worker owns it now. */
@@ -466,5 +467,12 @@ function outcomeOf(error: unknown, signal: AbortSignal): AiRunOutcome {
   if (code && PAUSE_CODES.has(code))
     return { kind: 'paused', reason: code as AiJobPauseReason, detail: cause instanceof Error ? cause.message : null };
   if (signal.aborted) return { kind: 'stopped' };
-  return { kind: 'failed', reason: 'error', detail: cause instanceof Error ? cause.message : String(cause), step };
+  const providerMessage = aiProviderMessage(cause);
+  return {
+    kind: 'failed',
+    reason: 'error',
+    detail: cause instanceof Error ? cause.message : String(cause),
+    step,
+    ...(providerMessage ? { providerMessage } : {}),
+  };
 }

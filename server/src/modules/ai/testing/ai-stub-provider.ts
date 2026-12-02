@@ -26,6 +26,12 @@ export interface AiStubOptions {
   rejectImages: boolean;
   /** The reply text; the default answers the connection test and Try it correctly. */
   reply: (request: AiStubRequest) => string;
+  /**
+   * Refuse requests as a used-up quota, the way CLIProxyAPI does while every account cools down:
+   * `resetSeconds` sets Retry-After and the body's reset, null sends Codex's undated refusal.
+   * `models` limits it to those models.
+   */
+  quota: { resetSeconds: number | null; models?: string[] } | null;
 }
 
 export interface AiStubProvider {
@@ -79,6 +85,7 @@ export async function startAiStubProvider(options: Partial<AiStubOptions> = {}):
     webPage: false,
     rejectImages: false,
     reply: defaultStubReply,
+    quota: null,
     ...options,
   };
   const requests: AiStubRequest[] = [];
@@ -139,6 +146,8 @@ function handle(state: AiStubOptions, request: AiStubRequest, res: ServerRespons
   if (state.models && !state.models.includes(body.model)) {
     return send(res, 404, { error: { type: 'not_found_error', message: `The model '${body.model}' does not exist`, code: 'model_not_found' } });
   }
+  if (state.quota && (!state.quota.models || state.quota.models.includes(body.model)))
+    return quotaRefusal(res, String(body.model), state.quota.resetSeconds);
   const jsonParameter = { 'openai-chat': 'response_format', 'anthropic-messages': 'output_config', 'openai-responses': 'text' }[apiType];
   if (state.rejectJsonParameter && jsonParameter in body) return send(res, 400, parameterError(apiType, jsonParameter));
   if (state.rejectImages && /"type":"(image|image_url|input_image)"/.test(JSON.stringify(body))) {
@@ -176,6 +185,29 @@ function handle(state: AiStubOptions, request: AiStubRequest, res: ServerRespons
     output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
     ...(usage ? { usage: { input_tokens: usage.input, output_tokens: usage.output, output_tokens_details: { reasoning_tokens: 0 } } } : {}),
   });
+}
+
+/** CLIProxyAPI's answer while every account for the model cools down, or Codex's undated one. */
+function quotaRefusal(res: ServerResponse, model: string, resetSeconds: number | null): void {
+  if (resetSeconds === null) {
+    res.writeHead(429, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: { type: 'usage_limit_reached', message: 'The usage limit has been reached' } }));
+    return;
+  }
+  const minutes = Math.floor(resetSeconds / 60);
+  res.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(resetSeconds) });
+  res.end(
+    JSON.stringify({
+      error: {
+        code: 'model_cooldown',
+        last_upstream_error: 'usage_limit_reached: The usage limit has been reached',
+        message: `All credentials for model ${model} are cooling down (last error: usage_limit_reached: The usage limit has been reached)`,
+        model,
+        reset_seconds: resetSeconds,
+        reset_time: `${minutes}m${resetSeconds % 60}s`,
+      },
+    }),
+  );
 }
 
 /** The reply as server-sent events, a few words at a time, the way each API type streams. */

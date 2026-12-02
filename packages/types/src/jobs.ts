@@ -1,3 +1,4 @@
+import type { AiJobQuotaWait } from "./ai-jobs";
 import { Permission } from "./permissions";
 
 /**
@@ -84,13 +85,17 @@ export interface JobSubject {
   image: string | null;
 }
 
-/** Numbers a type shows beside its row. */
+/** What a type shows beside its row. */
 export interface JobExtra {
   failed?: number;
   review?: number;
   rateLimited?: number;
   /** When the row's result stops being available. */
   expiresAt?: string;
+  /** A failed AI job's provider refusal in the provider's own words, for viewers who manage AI. */
+  providerMessage?: string;
+  /** An AI job paused or failed on a used-up quota; `until` is when a paused one tries again. */
+  quota?: Partial<AiJobQuotaWait>;
 }
 
 export interface JobListItem {

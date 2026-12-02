@@ -8,6 +8,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import { formatListParts } from '@/i18n/formatters'
+import { entityCount } from '@/lib/entity-count'
 import { useLibraryVisibility } from './composables/useLibraryVisibility'
 
 const { t, locale } = useI18n()
@@ -53,7 +54,7 @@ function hiddenEverywhere(library: Library): boolean {
 }
 
 function bookCount(library: Library): string {
-  return t('settings.appearance.libraryVisibility.books', { count: library.bookCount ?? 0 })
+  return t('settings.appearance.libraryVisibility.books', { count: entityCount(library) ?? 0 })
 }
 
 /** The wide layout names every place a library is hidden from; the book count leads. */

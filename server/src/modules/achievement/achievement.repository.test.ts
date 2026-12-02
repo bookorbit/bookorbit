@@ -313,13 +313,23 @@ describe('AchievementRepository', () => {
   });
 
   describe('award', () => {
+    function makeAwardTx(options: { generation: number | null; inserted: unknown[] }) {
+      const insertChain = makeInsertChain(options.inserted);
+      const tx = {
+        execute: vi.fn().mockResolvedValue({ rows: [] }),
+        select: vi.fn().mockReturnValue(makeSelectChain(options.generation === null ? [] : [{ generation: options.generation }])),
+        insert: vi.fn().mockReturnValue(insertChain),
+      };
+      const db = { transaction: vi.fn().mockImplementation((callback: (value: typeof tx) => unknown) => callback(tx)) };
+      return { tx, db, insertChain };
+    }
+
     it('returns the awarded row on success', async () => {
       const row = { id: 1, userId: 1, achievementKey: 'books_1', awardedAt: new Date(), contextJson: null };
-      const insertChain = makeInsertChain([row]);
-      const db = { insert: vi.fn().mockReturnValue(insertChain) };
+      const { db, insertChain } = makeAwardTx({ generation: null, inserted: [row] });
       const repo = makeRepo(db);
 
-      const result = await repo.award(1, 'books_1', null);
+      const result = await repo.award(1, 'books_1', null, 0);
 
       expect(result).toEqual(row);
       expect(insertChain.onConflictDoNothing).toHaveBeenCalledOnce();
@@ -327,13 +337,134 @@ describe('AchievementRepository', () => {
     });
 
     it('returns null when a conflict prevents insertion (already awarded)', async () => {
-      const insertChain = makeInsertChain([]);
-      const db = { insert: vi.fn().mockReturnValue(insertChain) };
+      const { db } = makeAwardTx({ generation: null, inserted: [] });
       const repo = makeRepo(db);
 
-      const result = await repo.award(1, 'books_1', { bookCount: 1 });
+      const result = await repo.award(1, 'books_1', { bookCount: 1 }, 0);
 
       expect(result).toBeNull();
+    });
+
+    it('takes the shared award lock before checking the reset generation', async () => {
+      const { tx, db } = makeAwardTx({ generation: 2, inserted: [{ id: 1 }] });
+      const repo = makeRepo(db);
+
+      await repo.award(7, 'books_1', null, 2);
+
+      expect(flattenSql(tx.execute.mock.calls[0][0])).toContain('pg_advisory_xact_lock_shared');
+      expect(boundValues(tx.execute.mock.calls[0][0])).toEqual(expect.arrayContaining(['achievement_awards', 7]));
+      expect(tx.execute.mock.invocationCallOrder[0]).toBeLessThan(tx.select.mock.invocationCallOrder[0]);
+    });
+
+    it('drops an award decided before a reset that has since happened', async () => {
+      const { tx, db } = makeAwardTx({ generation: 3, inserted: [{ id: 1 }] });
+      const repo = makeRepo(db);
+
+      const result = await repo.award(1, 'books_1', null, 2);
+
+      expect(result).toBeNull();
+      expect(tx.insert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetUser', () => {
+    it('locks out awards, bumps the generation, and removes every award in one transaction', async () => {
+      const insertChain = makeInsertChain(undefined);
+      const deleteChain = makeDeleteChain();
+      const deleteReturning = vi.fn().mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }]);
+      deleteChain['returning'] = deleteReturning;
+      const tx = {
+        execute: vi.fn().mockResolvedValue({ rows: [] }),
+        insert: vi.fn().mockReturnValue(insertChain),
+        delete: vi.fn().mockReturnValue(deleteChain),
+      };
+      const db = { transaction: vi.fn().mockImplementation((callback: (value: typeof tx) => unknown) => callback(tx)) };
+      const repo = makeRepo(db);
+
+      const removed = await repo.resetUser(9, '2026-12-01');
+
+      expect(removed).toBe(3);
+      expect(db.transaction).toHaveBeenCalledOnce();
+      const lockSql = flattenSql(tx.execute.mock.calls[0][0]);
+      expect(lockSql).toContain('pg_advisory_xact_lock(');
+      expect(lockSql).not.toContain('shared');
+      expect(insertChain.values).toHaveBeenCalledWith(expect.objectContaining({ userId: 9, countFrom: '2026-12-01', generation: 1 }));
+      const conflict = insertChain.onConflictDoUpdate.mock.calls[0][0] as { set: { countFrom: string; generation: unknown } };
+      expect(conflict.set.countFrom).toBe('2026-12-01');
+      expect(flattenSql(conflict.set.generation)).toContain('+ 1');
+      expect(tx.execute.mock.invocationCallOrder[0]).toBeLessThan(tx.delete.mock.invocationCallOrder[0]);
+    });
+  });
+
+  describe('reset cutoff filters', () => {
+    const cutoff = { day: '2026-12-01', from: new Date('2026-12-01T05:00:00.000Z') };
+
+    function whereSql(chain: ReturnType<typeof makeSelectChain>): string {
+      return flattenSql(chain.where.mock.calls[0][0]);
+    }
+
+    it('adds nothing when the user never reset', async () => {
+      const chain = makeSelectChain([{ value: 4 }]);
+      const repo = makeRepo({ select: vi.fn().mockReturnValue(chain) });
+
+      await repo.countFinishedBooks(1, null);
+
+      expect(whereSql(chain)).not.toContain('counted_read');
+    });
+
+    it('counts a finished book only through a completed read that ended on or after the cutoff day', async () => {
+      const chain = makeSelectChain([{ value: 4 }]);
+      const repo = makeRepo({ select: vi.fn().mockReturnValue(chain) });
+
+      await repo.countFinishedBooks(1, cutoff);
+
+      const text = whereSql(chain);
+      expect(text).toContain('counted_read.ended_on >=');
+      expect(text).toContain('counted_read.deleted_at is null');
+      expect(boundValues(chain.where.mock.calls[0][0])).toEqual(expect.arrayContaining(['completed', '2026-12-01']));
+    });
+
+    it('judges sessions by when they started', async () => {
+      const chain = makeSelectChain([{ value: '7200' }]);
+      const repo = makeRepo({ select: vi.fn().mockReturnValue(chain) });
+
+      await repo.sumReadingHours(1, cutoff);
+
+      expect(boundValues(chain.where.mock.calls[0][0])).toContain('2026-12-01T05:00:00.000Z');
+    });
+
+    it('judges a device annotation by when it was made, not when it synced', async () => {
+      const chain = makeSelectChain([{ value: 3 }]);
+      const repo = makeRepo({ select: vi.fn().mockReturnValue(chain) });
+
+      await repo.countAnnotations(1, cutoff);
+
+      const where = chain.where.mock.calls[0][0] as { queryChunks: unknown[] };
+      const coalesced = JSON.stringify(where, (_key, value: unknown) =>
+        value && typeof value === 'object' && 'name' in value && 'table' in value ? `column:${String((value as { name: string }).name)}` : value,
+      );
+      expect(whereSql(chain)).toContain('coalesce(');
+      expect(coalesced).toContain('column:source_created_at');
+      expect(boundValues(where)).toContain('2026-12-01T05:00:00.000Z');
+    });
+
+    it('filters daily reading by the cutoff day in raw queries', async () => {
+      const execute = vi.fn().mockResolvedValue({ rows: [{ found: false }] });
+      const repo = makeRepo({ execute });
+
+      await repo.hasReadEveryDayInAnyMonth(1, cutoff);
+
+      expect(flattenSql(execute.mock.calls[0][0])).toContain('day >=');
+      expect(boundValues(execute.mock.calls[0][0])).toContain('2026-12-01');
+    });
+
+    it('treats a book as abandoned only through an abandoned read that ended on or after the cutoff day', async () => {
+      const chain = makeSelectChain([]);
+      const repo = makeRepo({ select: vi.fn().mockReturnValue(chain) });
+
+      await repo.hasAbandonedBook(1, cutoff);
+
+      expect(boundValues(chain.where.mock.calls[0][0])).toEqual(expect.arrayContaining(['abandoned', '2026-12-01']));
     });
   });
 
@@ -375,7 +506,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countFinishedBooks(1);
+      const result = await repo.countFinishedBooks(1, null);
 
       expect(result).toBe(5);
       expectCountsWorks(db, 'value');
@@ -386,7 +517,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countFinishedBooks(1);
+      const result = await repo.countFinishedBooks(1, null);
 
       expect(result).toBe(0);
     });
@@ -398,7 +529,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.sumPagesRead(1);
+      const result = await repo.sumPagesRead(1, null);
 
       expect(result).toBe(1234);
     });
@@ -408,7 +539,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.sumPagesRead(1);
+      const result = await repo.sumPagesRead(1, null);
 
       expect(result).toBe(0);
     });
@@ -418,7 +549,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.sumPagesRead(1);
+      const result = await repo.sumPagesRead(1, null);
 
       expect(result).toBe(0);
     });
@@ -430,7 +561,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.sumReadingHours(1);
+      const result = await repo.sumReadingHours(1, null);
 
       expect(result).toBe(2);
     });
@@ -440,7 +571,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.sumReadingHours(1);
+      const result = await repo.sumReadingHours(1, null);
 
       expect(result).toBe(1);
     });
@@ -450,7 +581,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.sumReadingHours(1);
+      const result = await repo.sumReadingHours(1, null);
 
       expect(result).toBe(0);
     });
@@ -462,7 +593,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countAnnotations(1);
+      const result = await repo.countAnnotations(1, null);
 
       expect(result).toBe(12);
     });
@@ -472,7 +603,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countAnnotations(1);
+      const result = await repo.countAnnotations(1, null);
 
       expect(result).toBe(0);
     });
@@ -532,7 +663,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countCollections(1);
+      const result = await repo.countCollections(1, null);
 
       expect(result).toBe(4);
     });
@@ -544,7 +675,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctGenresRead(1);
+      const result = await repo.countDistinctGenresRead(1, null);
 
       expect(result).toBe(7);
     });
@@ -556,7 +687,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctLanguagesRead(1);
+      const result = await repo.countDistinctLanguagesRead(1, null);
 
       expect(result).toBe(3);
     });
@@ -568,7 +699,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctCenturiesRead(1);
+      const result = await repo.countDistinctCenturiesRead(1, null);
 
       expect(result).toBe(3);
     });
@@ -578,34 +709,9 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctCenturiesRead(1);
+      const result = await repo.countDistinctCenturiesRead(1, null);
 
       expect(result).toBe(0);
-    });
-  });
-
-  describe('hasCompletedSeries', () => {
-    it('returns true when a complete series exists', async () => {
-      const db = { execute: vi.fn().mockResolvedValue({ rows: [{}] }) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasCompletedSeries(7);
-
-      expect(result).toBe(true);
-      const sqlText = flattenSql(db.execute.mock.calls[0][0]);
-      expect(sqlText).toContain('bm.series_id');
-      // A series is complete when every work in it has a read edition, not every edition.
-      expect(sqlText).toContain('book_links');
-      expect(sqlText).toContain('COUNT(DISTINCT series_works.work_key) FILTER (WHERE series_works.is_read)');
-    });
-
-    it('returns false when no complete series exists', async () => {
-      const db = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasCompletedSeries(7);
-
-      expect(result).toBe(false);
     });
   });
 
@@ -615,7 +721,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.maxBooksPerAuthor(1);
+      const result = await repo.maxBooksPerAuthor(1, null);
 
       expect(result).toBe(8);
       expectCountsWorks(db, 'cnt');
@@ -626,7 +732,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.maxBooksPerAuthor(1);
+      const result = await repo.maxBooksPerAuthor(1, null);
 
       expect(result).toBe(0);
     });
@@ -713,7 +819,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ streak_length: '7' }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.getCurrentStreak(1, 'UTC');
+      const result = await repo.getCurrentStreak(1, null, 'UTC');
 
       expect(result).toBe(7);
     });
@@ -722,7 +828,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.getCurrentStreak(1, 'UTC');
+      const result = await repo.getCurrentStreak(1, null, 'UTC');
 
       expect(result).toBe(0);
     });
@@ -737,7 +843,7 @@ describe('AchievementRepository', () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-08-23T22:30:00.000Z'));
 
-      await repo.getCurrentStreak(1, 'Pacific/Auckland');
+      await repo.getCurrentStreak(1, null, 'Pacific/Auckland');
 
       const sql = flattenSql(db.execute.mock.calls[0]![0]);
       expect(sql).not.toContain('CURRENT_DATE');
@@ -750,7 +856,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ max_pages: 10 }] }) };
       const repo = makeRepo(db);
 
-      await repo.getMaxPagesInADay(1, 'Pacific/Auckland');
+      await repo.getMaxPagesInADay(1, null, 'Pacific/Auckland');
 
       expect(flattenSql(db.execute.mock.calls[0]![0])).toContain('AT TIME ZONE');
       expect(boundValues(db.execute.mock.calls[0]![0])).toContain('Pacific/Auckland');
@@ -760,7 +866,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ max_pages: 10 }] }) };
       const repo = makeRepo(db);
 
-      await repo.getMaxPagesInADay(1, 'UTC');
+      await repo.getMaxPagesInADay(1, null, 'UTC');
 
       const sql = flattenSql(db.execute.mock.calls[0]![0]);
       expect(sql).toContain('LEFT JOIN book_files bf ON bf.id = rs.book_file_id');
@@ -772,7 +878,7 @@ describe('AchievementRepository', () => {
       const chain = makeSelectChain([{ value: 42 }]);
       const repo = makeRepo({ select: vi.fn().mockReturnValue(chain) });
 
-      await repo.getPagesOnDay(1, new Date('2026-08-23T22:30:00.000Z'), 'Pacific/Auckland');
+      await repo.getPagesOnDay(1, null, new Date('2026-08-23T22:30:00.000Z'), 'Pacific/Auckland');
 
       const bounds = boundValues(chain.where!.mock.calls[0]![0]);
       // Auckland is UTC+12, so their 24th runs from 12:00 UTC on the 23rd to 12:00 UTC on the 24th.
@@ -784,7 +890,7 @@ describe('AchievementRepository', () => {
       const chain = makeSelectChain([{ value: 3 }]);
       const repo = makeRepo({ select: vi.fn().mockReturnValue(chain) });
 
-      await repo.countAnnotationsOnDay(1, new Date('2026-08-23T22:30:00.000Z'), 'Pacific/Auckland');
+      await repo.countAnnotationsOnDay(1, null, new Date('2026-08-23T22:30:00.000Z'), 'Pacific/Auckland');
 
       const bounds = boundValues(chain.where!.mock.calls[0]![0]);
       expect(bounds).toContain('2026-08-23T12:00:00.000Z');
@@ -822,7 +928,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctMonthsWithReading(1, 2024);
+      const result = await repo.countDistinctMonthsWithReading(1, null, 2024);
 
       expect(result).toBe(3);
     });
@@ -832,7 +938,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctMonthsWithReading(1, 2020);
+      const result = await repo.countDistinctMonthsWithReading(1, null, 2020);
 
       expect(result).toBe(0);
     });
@@ -844,7 +950,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.wasBookAbandonedBefore(1, 5, 3);
+      const result = await repo.wasBookAbandonedBefore(1, null, 5, 3);
 
       expect(result).toBe(true);
     });
@@ -854,7 +960,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.wasBookAbandonedBefore(1, 5, 6);
+      const result = await repo.wasBookAbandonedBefore(1, null, 5, 6);
 
       expect(result).toBe(false);
     });
@@ -864,7 +970,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.wasBookAbandonedBefore(1, 5, 1);
+      const result = await repo.wasBookAbandonedBefore(1, null, 5, 1);
 
       expect(result).toBe(false);
     });
@@ -874,7 +980,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.wasBookAbandonedBefore(1, 5, 1);
+      const result = await repo.wasBookAbandonedBefore(1, null, 5, 1);
 
       expect(result).toBe(false);
     });
@@ -884,7 +990,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.wasBookAbandonedBefore(1, 5, 1);
+      const result = await repo.wasBookAbandonedBefore(1, null, 5, 1);
 
       expect(result).toBe(false);
     });
@@ -898,7 +1004,7 @@ describe('AchievementRepository', () => {
       const start = new Date('2024-01-01');
       const end = new Date('2024-12-31');
 
-      const result = await repo.countBooksFinishedInDateRange(1, start, end);
+      const result = await repo.countBooksFinishedInDateRange(1, null, start, end);
 
       expect(result).toBe(3);
     });
@@ -908,7 +1014,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countBooksFinishedInDateRange(1, new Date('2020-01-01'), new Date('2020-12-31'));
+      const result = await repo.countBooksFinishedInDateRange(1, null, new Date('2020-01-01'), new Date('2020-12-31'));
 
       expect(result).toBe(0);
     });
@@ -920,7 +1026,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.wasBookStartedAndFinishedOnSameDay(1, 5);
+      const result = await repo.wasBookStartedAndFinishedOnSameDay(1, null, 5);
 
       expect(result).toBe(true);
     });
@@ -930,7 +1036,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.wasBookStartedAndFinishedOnSameDay(1, 5);
+      const result = await repo.wasBookStartedAndFinishedOnSameDay(1, null, 5);
 
       expect(result).toBe(false);
     });
@@ -940,7 +1046,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.wasBookStartedAndFinishedOnSameDay(1, 5);
+      const result = await repo.wasBookStartedAndFinishedOnSameDay(1, null, 5);
 
       expect(result).toBe(false);
     });
@@ -950,7 +1056,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.wasBookStartedAndFinishedOnSameDay(1, 5);
+      const result = await repo.wasBookStartedAndFinishedOnSameDay(1, null, 5);
 
       expect(result).toBe(false);
     });
@@ -962,7 +1068,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.sumWeekendReadingHours(1, '2024-03-16');
+      const result = await repo.sumWeekendReadingHours(1, null, '2024-03-16');
 
       expect(result).toBe(4);
     });
@@ -972,7 +1078,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.sumWeekendReadingHours(1, '2024-03-16');
+      const result = await repo.sumWeekendReadingHours(1, null, '2024-03-16');
 
       expect(result).toBe(0);
     });
@@ -1007,7 +1113,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getPreviousSessionEndedAt(1, 'current-session-id');
+      const result = await repo.getPreviousSessionEndedAt(1, null, 'current-session-id');
 
       expect(result).toEqual(endedAt);
     });
@@ -1017,7 +1123,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getPreviousSessionEndedAt(1, 'current-session-id');
+      const result = await repo.getPreviousSessionEndedAt(1, null, 'current-session-id');
 
       expect(result).toBeNull();
     });
@@ -1049,7 +1155,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionLongerThan(1, 3600);
+      const result = await repo.hasSessionLongerThan(1, null, 3600);
 
       expect(result).toBe(true);
     });
@@ -1059,7 +1165,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionLongerThan(1, 3600);
+      const result = await repo.hasSessionLongerThan(1, null, 3600);
 
       expect(result).toBe(false);
     });
@@ -1071,7 +1177,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionInHourRange(1, 22, 6);
+      const result = await repo.hasSessionInHourRange(1, null, 22, 6);
 
       expect(result).toBe(true);
     });
@@ -1081,7 +1187,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionInHourRange(1, 22, 6);
+      const result = await repo.hasSessionInHourRange(1, null, 22, 6);
 
       expect(result).toBe(false);
     });
@@ -1093,7 +1199,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionStartingInHourRange(1, 5, 8);
+      const result = await repo.hasSessionStartingInHourRange(1, null, 5, 8);
 
       expect(result).toBe(true);
     });
@@ -1103,7 +1209,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionStartingInHourRange(1, 5, 8);
+      const result = await repo.hasSessionStartingInHourRange(1, null, 5, 8);
 
       expect(result).toBe(false);
     });
@@ -1115,7 +1221,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxFinishedBookPageCount(1);
+      const result = await repo.getMaxFinishedBookPageCount(1, null);
 
       expect(result).toBe(1200);
     });
@@ -1125,7 +1231,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxFinishedBookPageCount(1);
+      const result = await repo.getMaxFinishedBookPageCount(1, null);
 
       expect(result).toBe(0);
     });
@@ -1135,31 +1241,9 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxFinishedBookPageCount(1);
+      const result = await repo.getMaxFinishedBookPageCount(1, null);
 
       expect(result).toBe(0);
-    });
-  });
-
-  describe('hasFinishedBookWithMinPages', () => {
-    it('returns true when a qualifying book exists', async () => {
-      const chain = makeSelectChain([{ bookId: 7 }]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasFinishedBookWithMinPages(1, 500);
-
-      expect(result).toBe(true);
-    });
-
-    it('returns false when no qualifying book', async () => {
-      const chain = makeSelectChain([]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasFinishedBookWithMinPages(1, 500);
-
-      expect(result).toBe(false);
     });
   });
 
@@ -1169,7 +1253,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnyBookStartedAndFinishedOnSameDay(1);
+      const result = await repo.hasAnyBookStartedAndFinishedOnSameDay(1, null);
 
       expect(result).toBe(true);
     });
@@ -1179,7 +1263,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnyBookStartedAndFinishedOnSameDay(1);
+      const result = await repo.hasAnyBookStartedAndFinishedOnSameDay(1, null);
 
       expect(result).toBe(false);
     });
@@ -1191,7 +1275,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookPublishedBefore(1, 1900);
+      const result = await repo.hasFinishedBookPublishedBefore(1, null, 1900);
 
       expect(result).toBe(true);
     });
@@ -1201,7 +1285,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookPublishedBefore(1, 1900);
+      const result = await repo.hasFinishedBookPublishedBefore(1, null, 1900);
 
       expect(result).toBe(false);
     });
@@ -1213,7 +1297,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookPublishedInYear(1, 2001);
+      const result = await repo.hasFinishedBookPublishedInYear(1, null, 2001);
 
       expect(result).toBe(true);
     });
@@ -1223,7 +1307,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookPublishedInYear(1, 2001);
+      const result = await repo.hasFinishedBookPublishedInYear(1, null, 2001);
 
       expect(result).toBe(false);
     });
@@ -1235,7 +1319,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnyBookRebornFromAbandoned(1, 6);
+      const result = await repo.hasAnyBookRebornFromAbandoned(1, null, 6);
 
       expect(result).toBe(true);
     });
@@ -1245,7 +1329,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnyBookRebornFromAbandoned(1, 6);
+      const result = await repo.hasAnyBookRebornFromAbandoned(1, null, 6);
 
       expect(result).toBe(false);
     });
@@ -1256,7 +1340,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: true }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasLargeGapBetweenAnySessions(1, 30);
+      const result = await repo.hasLargeGapBetweenAnySessions(1, null, 30);
 
       expect(result).toBe(true);
     });
@@ -1265,7 +1349,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: false }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasLargeGapBetweenAnySessions(1, 30);
+      const result = await repo.hasLargeGapBetweenAnySessions(1, null, 30);
 
       expect(result).toBe(false);
     });
@@ -1274,7 +1358,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasLargeGapBetweenAnySessions(1, 30);
+      const result = await repo.hasLargeGapBetweenAnySessions(1, null, 30);
 
       expect(result).toBe(false);
     });
@@ -1286,7 +1370,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionOnJanFirst(1);
+      const result = await repo.hasSessionOnJanFirst(1, null);
 
       expect(result).toBe(true);
     });
@@ -1296,7 +1380,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionOnJanFirst(1);
+      const result = await repo.hasSessionOnJanFirst(1, null);
 
       expect(result).toBe(false);
     });
@@ -1308,7 +1392,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxSessionMinutes(1);
+      const result = await repo.getMaxSessionMinutes(1, null);
 
       expect(result).toBe(125);
     });
@@ -1318,7 +1402,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxSessionMinutes(1);
+      const result = await repo.getMaxSessionMinutes(1, null);
 
       expect(result).toBe(0);
     });
@@ -1329,7 +1413,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: true }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasWeekendMarathon(1, 6);
+      const result = await repo.hasWeekendMarathon(1, null, 6);
 
       expect(result).toBe(true);
     });
@@ -1338,7 +1422,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: false }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasWeekendMarathon(1, 6);
+      const result = await repo.hasWeekendMarathon(1, null, 6);
 
       expect(result).toBe(false);
     });
@@ -1350,7 +1434,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countBooksFinishedInYear(1, 2024);
+      const result = await repo.countBooksFinishedInYear(1, null, 2024);
 
       expect(result).toBe(12);
       const where = chain.where.mock.calls[0];
@@ -1364,7 +1448,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countBooksFinishedInMonth(1, 2024, 3);
+      const result = await repo.countBooksFinishedInMonth(1, null, 2024, 3);
 
       expect(result).toBe(3);
     });
@@ -1375,7 +1459,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{}] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasCompletedSeriesOfSize(7, 3);
+      const result = await repo.hasCompletedSeriesOfSize(7, null, 3);
 
       expect(result).toBe(true);
       const sqlText = flattenSql(db.execute.mock.calls[0][0]);
@@ -1388,7 +1472,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasCompletedSeriesOfSize(7, 3);
+      const result = await repo.hasCompletedSeriesOfSize(7, null, 3);
 
       expect(result).toBe(false);
     });
@@ -1400,7 +1484,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctDecadesRead(1);
+      const result = await repo.countDistinctDecadesRead(1, null);
 
       expect(result).toBe(3);
     });
@@ -1410,7 +1494,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctDecadesRead(1);
+      const result = await repo.countDistinctDecadesRead(1, null);
 
       expect(result).toBe(0);
     });
@@ -1422,7 +1506,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countFinishedBooksByMaxPageCount(1, 200);
+      const result = await repo.countFinishedBooksByMaxPageCount(1, null, 200);
 
       expect(result).toBe(5);
       expectCountsWorks(db, 'value');
@@ -1435,7 +1519,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookUnderPages(1, 100);
+      const result = await repo.hasFinishedBookUnderPages(1, null, 100);
 
       expect(result).toBe(true);
     });
@@ -1445,7 +1529,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookUnderPages(1, 100);
+      const result = await repo.hasFinishedBookUnderPages(1, null, 100);
 
       expect(result).toBe(false);
     });
@@ -1457,7 +1541,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookOverPages(1, 800);
+      const result = await repo.hasFinishedBookOverPages(1, null, 800);
 
       expect(result).toBe(true);
     });
@@ -1467,7 +1551,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookOverPages(1, 800);
+      const result = await repo.hasFinishedBookOverPages(1, null, 800);
 
       expect(result).toBe(false);
     });
@@ -1479,7 +1563,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.maxBooksPerGenre(1);
+      const result = await repo.maxBooksPerGenre(1, null);
 
       expect(result).toBe(15);
       expectCountsWorks(db, 'cnt');
@@ -1490,7 +1574,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.maxBooksPerGenre(1);
+      const result = await repo.maxBooksPerGenre(1, null);
 
       expect(result).toBe(0);
     });
@@ -1502,7 +1586,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countAnnotationsOnDay(1, new Date('2024-03-15'));
+      const result = await repo.countAnnotationsOnDay(1, null, new Date('2024-03-15'));
 
       expect(result).toBe(8);
     });
@@ -1514,21 +1598,9 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countAnnotationsWithNotes(1);
+      const result = await repo.countAnnotationsWithNotes(1, null);
 
       expect(result).toBe(4);
-    });
-  });
-
-  describe('countCollectionBookLinks', () => {
-    it('returns total book-collection links for user', async () => {
-      const chain = makeSelectChain([{ value: 20 }]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.countCollectionBookLinks(1);
-
-      expect(result).toBe(20);
     });
   });
 
@@ -1564,32 +1636,6 @@ describe('AchievementRepository', () => {
     });
   });
 
-  describe('countDistinctFinishedAnnotatedBooks', () => {
-    it('returns count of distinct finished books that also have annotations', async () => {
-      const chain = makeSelectChain([{ value: 5 }]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.countDistinctFinishedAnnotatedBooks(1);
-
-      expect(result).toBe(5);
-      expectCountsWorks(db, 'value');
-    });
-  });
-
-  describe('countDistinctFinishedBooksInCollections', () => {
-    it('returns count of distinct finished books in collections', async () => {
-      const chain = makeSelectChain([{ value: 7 }]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.countDistinctFinishedBooksInCollections(1);
-
-      expect(result).toBe(7);
-      expectCountsWorks(db, 'value');
-    });
-  });
-
   describe('countDistinctEarnedCategories', () => {
     it('returns count of distinct achievement categories earned', async () => {
       const chain = makeSelectChain([{ value: 3 }]);
@@ -1607,7 +1653,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: true }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasConsecutiveWeekendsWithReading(1, 4);
+      const result = await repo.hasConsecutiveWeekendsWithReading(1, null, 4);
 
       expect(result).toBe(true);
     });
@@ -1616,7 +1662,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: false }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasConsecutiveWeekendsWithReading(1, 4);
+      const result = await repo.hasConsecutiveWeekendsWithReading(1, null, 4);
 
       expect(result).toBe(false);
     });
@@ -1627,7 +1673,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ season: 1 }, { season: 2 }, { season: 3 }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctSeasonsWithReading(1, 2024);
+      const result = await repo.countDistinctSeasonsWithReading(1, null, 2024);
 
       expect(result).toBe(3);
     });
@@ -1636,7 +1682,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctSeasonsWithReading(1, 2020);
+      const result = await repo.countDistinctSeasonsWithReading(1, null, 2020);
 
       expect(result).toBe(0);
     });
@@ -1647,7 +1693,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: true }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasReadEveryDayInAnyMonth(1);
+      const result = await repo.hasReadEveryDayInAnyMonth(1, null);
 
       expect(result).toBe(true);
     });
@@ -1656,7 +1702,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: false }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasReadEveryDayInAnyMonth(1);
+      const result = await repo.hasReadEveryDayInAnyMonth(1, null);
 
       expect(result).toBe(false);
     });
@@ -1667,7 +1713,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: true }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasConsecutiveDaysWithMinReading(1, 7, 1800);
+      const result = await repo.hasConsecutiveDaysWithMinReading(1, null, 7, 1800);
 
       expect(result).toBe(true);
     });
@@ -1676,21 +1722,9 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: false }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasConsecutiveDaysWithMinReading(1, 7, 1800);
+      const result = await repo.hasConsecutiveDaysWithMinReading(1, null, 7, 1800);
 
       expect(result).toBe(false);
-    });
-  });
-
-  describe('countSessionsLongerThan', () => {
-    it('returns count of sessions exceeding minSeconds', async () => {
-      const chain = makeSelectChain([{ value: 6 }]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.countSessionsLongerThan(1, 3600);
-
-      expect(result).toBe(6);
     });
   });
 
@@ -1702,7 +1736,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getBookStartedAndFinishedAt(1, 5);
+      const result = await repo.getBookStartedAndFinishedAt(1, null, 5);
 
       expect(result).toEqual({ startedAt, finishedAt });
     });
@@ -1712,7 +1746,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getBookStartedAndFinishedAt(1, 5);
+      const result = await repo.getBookStartedAndFinishedAt(1, null, 5);
 
       expect(result).toBeNull();
     });
@@ -1724,7 +1758,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnySlowBurnBook(1, 90);
+      const result = await repo.hasAnySlowBurnBook(1, null, 90);
 
       expect(result).toBe(true);
     });
@@ -1734,7 +1768,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnySlowBurnBook(1, 90);
+      const result = await repo.hasAnySlowBurnBook(1, null, 90);
 
       expect(result).toBe(false);
     });
@@ -1745,7 +1779,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: true }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasMonthWithBooksFinished(1, 5);
+      const result = await repo.hasMonthWithBooksFinished(1, null, 5);
 
       expect(result).toBe(true);
     });
@@ -1754,7 +1788,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: false }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasMonthWithBooksFinished(1, 5);
+      const result = await repo.hasMonthWithBooksFinished(1, null, 5);
 
       expect(result).toBe(false);
     });
@@ -1766,7 +1800,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionWithProgressDeltaAtLeast(1, 50);
+      const result = await repo.hasSessionWithProgressDeltaAtLeast(1, null, 50);
 
       expect(result).toBe(true);
     });
@@ -1776,7 +1810,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasSessionWithProgressDeltaAtLeast(1, 50);
+      const result = await repo.hasSessionWithProgressDeltaAtLeast(1, null, 50);
 
       expect(result).toBe(false);
     });
@@ -1787,7 +1821,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: true }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnyDayWithAnnotationCount(1, 10);
+      const result = await repo.hasAnyDayWithAnnotationCount(1, null, 10);
 
       expect(result).toBe(true);
     });
@@ -1796,7 +1830,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ found: false }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnyDayWithAnnotationCount(1, 10);
+      const result = await repo.hasAnyDayWithAnnotationCount(1, null, 10);
 
       expect(result).toBe(false);
     });
@@ -1808,7 +1842,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookInSeries(1);
+      const result = await repo.hasFinishedBookInSeries(1, null);
 
       expect(result).toBe(true);
     });
@@ -1818,7 +1852,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasFinishedBookInSeries(1);
+      const result = await repo.hasFinishedBookInSeries(1, null);
 
       expect(result).toBe(false);
     });
@@ -1830,7 +1864,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countRatings(1);
+      const result = await repo.countRatings(1, null);
 
       expect(result).toBe(9);
     });
@@ -1840,7 +1874,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      await repo.countRatings(1);
+      await repo.countRatings(1, null);
 
       const whereSql = flattenSql(chain.where.mock.calls[0][0]);
       expect(whereSql).toContain('is not null');
@@ -1853,7 +1887,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countRatingsAtMost(1, 2);
+      const result = await repo.countRatingsAtMost(1, null, 2);
 
       expect(result).toBe(3);
     });
@@ -1865,7 +1899,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctRatingValues(1);
+      const result = await repo.countDistinctRatingValues(1, null);
 
       expect(result).toBe(5);
     });
@@ -1875,7 +1909,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      await repo.countDistinctRatingValues(1);
+      await repo.countDistinctRatingValues(1, null);
 
       const whereSql = flattenSql(chain.where.mock.calls[0][0]);
       expect(whereSql).toContain('is not null');
@@ -1888,7 +1922,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.existsRatingValue(1, 10);
+      const result = await repo.existsRatingValue(1, null, 10);
 
       expect(result).toBe(true);
     });
@@ -1898,7 +1932,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.existsRatingValue(1, 10);
+      const result = await repo.existsRatingValue(1, null, 10);
 
       expect(result).toBe(false);
     });
@@ -1932,7 +1966,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxSessionPages(1);
+      const result = await repo.getMaxSessionPages(1, null);
 
       expect(result).toBe(87);
     });
@@ -1942,7 +1976,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxSessionPages(1);
+      const result = await repo.getMaxSessionPages(1, null);
 
       expect(result).toBe(0);
     });
@@ -1954,7 +1988,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getPagesOnDay(1, new Date('2024-03-15'));
+      const result = await repo.getPagesOnDay(1, null, new Date('2024-03-15'));
 
       expect(result).toBe(55);
     });
@@ -1964,7 +1998,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getPagesOnDay(1, new Date('2024-03-15'));
+      const result = await repo.getPagesOnDay(1, null, new Date('2024-03-15'));
 
       expect(result).toBe(0);
     });
@@ -1975,7 +2009,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ max_pages: 203.7 }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxPagesInADay(1, 'UTC');
+      const result = await repo.getMaxPagesInADay(1, null, 'UTC');
 
       expect(result).toBe(203);
     });
@@ -1984,7 +2018,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ max_pages: 0 }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxPagesInADay(1, 'UTC');
+      const result = await repo.getMaxPagesInADay(1, null, 'UTC');
 
       expect(result).toBe(0);
     });
@@ -1993,7 +2027,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxPagesInADay(1, 'UTC');
+      const result = await repo.getMaxPagesInADay(1, null, 'UTC');
 
       expect(result).toBe(0);
     });
@@ -2005,7 +2039,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getAnnotationNoteLength(1, 1);
+      const result = await repo.getAnnotationNoteLength(1, null, 1);
 
       expect(result).toBe(24);
     });
@@ -2015,7 +2049,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getAnnotationNoteLength(1, 1);
+      const result = await repo.getAnnotationNoteLength(1, null, 1);
 
       expect(result).toBeNull();
     });
@@ -2025,7 +2059,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getAnnotationNoteLength(999, 1);
+      const result = await repo.getAnnotationNoteLength(1, null, 999);
 
       expect(result).toBeNull();
     });
@@ -2037,7 +2071,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxNoteLength(1);
+      const result = await repo.getMaxNoteLength(1, null);
 
       expect(result).toBe(500);
     });
@@ -2047,7 +2081,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.getMaxNoteLength(1);
+      const result = await repo.getMaxNoteLength(1, null);
 
       expect(result).toBe(0);
     });
@@ -2059,75 +2093,9 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctColors(1);
+      const result = await repo.countDistinctColors(1, null);
 
       expect(result).toBe(4);
-    });
-  });
-
-  describe('hasWebSession', () => {
-    it('returns true when a web source session exists', async () => {
-      const chain = makeSelectChain([{ id: 1 }]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasWebSession(1);
-
-      expect(result).toBe(true);
-    });
-
-    it('returns false when no web session', async () => {
-      const chain = makeSelectChain([]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasWebSession(1);
-
-      expect(result).toBe(false);
-    });
-  });
-
-  describe('hasKoreaderSync', () => {
-    it('returns true when a non-orphaned koreader progress entry exists', async () => {
-      const chain = makeSelectChain([{ id: 1 }]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasKoreaderSync(1);
-
-      expect(result).toBe(true);
-    });
-
-    it('returns false when no koreader progress found', async () => {
-      const chain = makeSelectChain([]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasKoreaderSync(1);
-
-      expect(result).toBe(false);
-    });
-  });
-
-  describe('hasKoboSync', () => {
-    it('returns true when a kobo reading state exists', async () => {
-      const chain = makeSelectChain([{ id: 1 }]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasKoboSync(1);
-
-      expect(result).toBe(true);
-    });
-
-    it('returns false when no kobo state found', async () => {
-      const chain = makeSelectChain([]);
-      const db = { select: vi.fn().mockReturnValue(chain) };
-      const repo = makeRepo(db);
-
-      const result = await repo.hasKoboSync(1);
-
-      expect(result).toBe(false);
     });
   });
 
@@ -2144,7 +2112,7 @@ describe('AchievementRepository', () => {
       };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnyExternalDevice(1);
+      const result = await repo.hasAnyExternalDevice(1, null);
 
       expect(result).toBe(true);
     });
@@ -2161,7 +2129,7 @@ describe('AchievementRepository', () => {
       };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnyExternalDevice(1);
+      const result = await repo.hasAnyExternalDevice(1, null);
 
       expect(result).toBe(true);
     });
@@ -2171,7 +2139,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(emptyChain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAnyExternalDevice(1);
+      const result = await repo.hasAnyExternalDevice(1, null);
 
       expect(result).toBe(false);
     });
@@ -2182,7 +2150,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ source_count: 5 }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctSources(1);
+      const result = await repo.countDistinctSources(1, null);
 
       expect(result).toBe(5);
       expect(db.execute).toHaveBeenCalledOnce();
@@ -2192,7 +2160,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ source_count: 0 }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctSources(1);
+      const result = await repo.countDistinctSources(1, null);
 
       expect(result).toBe(0);
     });
@@ -2201,7 +2169,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.countDistinctSources(1);
+      const result = await repo.countDistinctSources(1, null);
 
       expect(result).toBe(0);
     });
@@ -2212,7 +2180,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ max_sources: 3 }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.maxSourcesOnSingleBook(1);
+      const result = await repo.maxSourcesOnSingleBook(1, null);
 
       expect(result).toBe(3);
     });
@@ -2221,7 +2189,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [{ max_sources: 0 }] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.maxSourcesOnSingleBook(1);
+      const result = await repo.maxSourcesOnSingleBook(1, null);
 
       expect(result).toBe(0);
     });
@@ -2230,7 +2198,7 @@ describe('AchievementRepository', () => {
       const db = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
       const repo = makeRepo(db);
 
-      const result = await repo.maxSourcesOnSingleBook(1);
+      const result = await repo.maxSourcesOnSingleBook(1, null);
 
       expect(result).toBe(0);
     });
@@ -2242,7 +2210,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAbandonedBook(1);
+      const result = await repo.hasAbandonedBook(1, null);
 
       expect(result).toBe(true);
     });
@@ -2252,7 +2220,7 @@ describe('AchievementRepository', () => {
       const db = { select: vi.fn().mockReturnValue(chain) };
       const repo = makeRepo(db);
 
-      const result = await repo.hasAbandonedBook(1);
+      const result = await repo.hasAbandonedBook(1, null);
 
       expect(result).toBe(false);
     });

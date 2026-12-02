@@ -12,6 +12,7 @@ vi.mock('../../db/reading-attempt-retention', () => ({ retainFinishedReads: vi.f
 vi.mock('../../db/kobo-entitlement-tombstones', () => ({ writeKoboTombstones: vi.fn() }));
 
 import { writeKoboTombstones } from '../../db/kobo-entitlement-tombstones';
+import { workCountSql } from '../../db/book-work-key';
 import { retainFinishedReads } from '../../db/reading-attempt-retention';
 import { bookLinkGroups, bookLinks, books, libraries, libraryFolders } from '../../db/schema';
 import { LIBRARY_BOOK_STATUS_PRESENT } from './library.constants';
@@ -88,12 +89,15 @@ describe('LibraryRepository', () => {
   it('findAll counts only present books while retaining empty libraries', async () => {
     const orderBy = vi.fn().mockResolvedValue([]);
     const groupBy = vi.fn().mockReturnValue({ orderBy });
-    const leftJoin = vi.fn().mockReturnValue({ groupBy });
+    const leftJoin = vi.fn();
+    leftJoin.mockReturnValue({ leftJoin, groupBy });
     const from = vi.fn().mockReturnValue({ leftJoin });
     db.select.mockReturnValue({ from });
 
     await repo.findAll();
 
+    expect(db.select).toHaveBeenCalledWith(expect.objectContaining({ workCount: workCountSql }));
+    expect(leftJoin).toHaveBeenCalledWith(bookLinks, { op: 'eq', left: bookLinks.bookId, right: books.id });
     expect(leftJoin).toHaveBeenCalledWith(books, {
       op: 'and',
       clauses: [
@@ -106,13 +110,16 @@ describe('LibraryRepository', () => {
   it('findAllForUser includes organization and automation settings and counts only present books', async () => {
     const orderBy = vi.fn().mockResolvedValue([]);
     const groupBy = vi.fn().mockReturnValue({ orderBy });
-    const leftJoin = vi.fn().mockReturnValue({ groupBy });
+    const leftJoin = vi.fn();
+    leftJoin.mockReturnValue({ leftJoin, groupBy });
     const innerJoin = vi.fn().mockReturnValue({ leftJoin });
     const from = vi.fn().mockReturnValue({ innerJoin });
     db.select.mockReturnValue({ from });
 
     await repo.findAllForUser(42);
 
+    expect(db.select).toHaveBeenCalledWith(expect.objectContaining({ workCount: workCountSql }));
+    expect(leftJoin).toHaveBeenCalledWith(bookLinks, { op: 'eq', left: bookLinks.bookId, right: books.id });
     expect(db.select).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationMode: libraries.organizationMode,

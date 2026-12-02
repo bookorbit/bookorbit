@@ -23,10 +23,19 @@ interface PendingEntry {
   priority: BookDockWorkPriority;
 }
 
+export interface BookDockEnqueueOptions {
+  /**
+   * A file that is already running runs once more after that run ends, instead of the request
+   * being dropped. For a caller whose news may postdate what the running job already read.
+   */
+  rerunIfRunning?: boolean;
+}
+
 export class BookDockWorkQueue {
   private readonly pending: PendingEntry[] = [];
   private readonly queued = new Set<number>();
   private readonly running = new Set<number>();
+  private readonly reruns = new Map<number, BookDockWorkPriority | undefined>();
   private readonly idleResolvers: Array<() => void> = [];
   private drainTimer: ReturnType<typeof setTimeout> | null = null;
   private nextDrainNotBeforeMs = 0;
@@ -41,12 +50,16 @@ export class BookDockWorkQueue {
     private readonly options: BookDockWorkQueueOptions = {},
   ) {}
 
-  enqueue(fileId: number, priority?: BookDockWorkPriority): boolean {
+  enqueue(fileId: number, priority?: BookDockWorkPriority, options: BookDockEnqueueOptions = {}): boolean {
     if (this.stopped || !Number.isInteger(fileId) || fileId < 1) return false;
-    if (this.queued.has(fileId) || this.running.has(fileId)) return false;
+    if (this.queued.has(fileId)) return false;
+    if (this.running.has(fileId)) {
+      if (!options.rerunIfRunning) return false;
+      this.reruns.set(fileId, priority);
+      return true;
+    }
 
-    this.queued.add(fileId);
-    this.pending.push({ fileId, priority: priority ?? { primary: fileId, secondary: fileId } });
+    this.addPending(fileId, priority);
     this.scheduleDrain({ includeDrainDelay: true });
     return true;
   }
@@ -74,6 +87,7 @@ export class BookDockWorkQueue {
     }
     this.pending.length = 0;
     this.queued.clear();
+    this.reruns.clear();
     this.resolveIdleIfNeeded();
   }
 
@@ -111,6 +125,11 @@ export class BookDockWorkQueue {
         .finally(() => {
           this.running.delete(fileId);
           this.activeCount--;
+          if (this.reruns.has(fileId)) {
+            const priority = this.reruns.get(fileId);
+            this.reruns.delete(fileId);
+            if (!this.stopped) this.addPending(fileId, priority);
+          }
           this.markInterJobDelay();
           this.scheduleDrain({ includeDrainDelay: false });
           this.resolveIdleIfNeeded();
@@ -118,6 +137,11 @@ export class BookDockWorkQueue {
     }
 
     this.resolveIdleIfNeeded();
+  }
+
+  private addPending(fileId: number, priority: BookDockWorkPriority | undefined): void {
+    this.queued.add(fileId);
+    this.pending.push({ fileId, priority: priority ?? { primary: fileId, secondary: fileId } });
   }
 
   private takeNextPending(): PendingEntry {

@@ -174,6 +174,38 @@ describe('storyGuidePresentation', () => {
     expect(present(value, { managesSettings: true }).rows[0]).toMatchObject({ settingsHint: fixable })
   })
 
+  it('explains a build waiting on a used-up quota, which the server sends as provider-down for older apps', () => {
+    const until = '2026-12-01T18:40:00.000Z'
+    const value = status({ job: job({ state: 'paused', reason: 'provider-down', quota: { until, known: true } }) })
+    expect(present(value, { managesSettings: true }).rows).toEqual([
+      { kind: 'notice', title: 'storyGuide', notice: { kind: 'pausedQuota', until }, actions: ['retry'], settingsHint: false, stillTheCase: false },
+    ])
+    expect(present(value).menu).toEqual(['retry', 'cancelBuild'])
+  })
+
+  it('leaves out a reset time the provider did not give, and reads a bare quota reason too', () => {
+    const checking = status({ job: job({ state: 'paused', reason: 'provider-down', quota: { until: '2026-12-01T13:15:00.000Z', known: false } }) })
+    expect(present(checking).rows[0]).toMatchObject({ notice: { kind: 'pausedQuota', until: null } })
+    const ended = status({ job: job({ state: 'paused', reason: 'provider-down', quota: {} }) })
+    expect(present(ended).rows[0]).toMatchObject({ notice: { kind: 'pausedQuota', until: null } })
+    const bare = status({ job: job({ state: 'paused', reason: 'quota' }) })
+    expect(present(bare).rows[0]).toMatchObject({ notice: { kind: 'pausedQuota', until: null } })
+  })
+
+  it('says a build gave up on the quota instead of that it could not be built', () => {
+    const value = status({ job: job({ state: 'failed', reason: 'provider-down', quota: {} }) })
+    expect(present(value).rows).toEqual([
+      {
+        kind: 'notice',
+        title: 'storyGuide',
+        notice: { kind: 'quotaGaveUp' },
+        actions: ['retry', 'dismiss'],
+        settingsHint: false,
+        stillTheCase: false,
+      },
+    ])
+  })
+
   it('offers Continue and Cancel build for a build costing more than estimated', () => {
     const value = status({ job: job({ state: 'paused', reason: 'over-estimate' }) })
     expect(present(value).rows).toEqual([

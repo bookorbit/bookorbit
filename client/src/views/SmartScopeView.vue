@@ -9,10 +9,11 @@ import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator } fro
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EntityNotFound from '@/components/EntityNotFound.vue'
 import BrowseHeader from '@/components/browse-header/BrowseHeader.vue'
+import BrowseHeaderFacts from '@/components/browse-header/BrowseHeaderFacts.vue'
 import BrowseInlineGroup from '@/components/browse-header/BrowseInlineGroup.vue'
 import BrowseRuleChips from '@/components/browse-header/BrowseRuleChips.vue'
 import BrowsePageMenu from '@/components/browse-header/BrowsePageMenu.vue'
-import { barDivider, outlineButton } from '@/components/browse-header/browse-header'
+import { barDivider, outlineButton, type BrowseHeaderFact } from '@/components/browse-header/browse-header'
 import BookListContent from '@/features/book/components/list-page/BookListContent.vue'
 import BookListDialogs from '@/features/book/components/list-page/BookListDialogs.vue'
 import BookListToolbar from '@/features/book/components/list-page/BookListToolbar.vue'
@@ -23,6 +24,7 @@ import ShareSmartScopeDialog from '@/features/smart-scope/components/ShareSmartS
 import { useSmartScopes } from '@/features/smart-scope/composables/useSmartScopes'
 import { useSmartScopeKoboSync } from '@/features/smart-scope/composables/useSmartScopeKoboSync'
 import { usePageTitle } from '@/composables/usePageTitle'
+import { entityCount } from '@/lib/entity-count'
 import { cn } from '@/lib/utils'
 import { normalizeCoverAspectRatio, type CoverAspectRatio, type GroupRule, type SortSpec } from '@bookorbit/types'
 
@@ -99,22 +101,15 @@ async function handleToggleKoboSync() {
 
 const hasPageMenu = computed(() => isSmartScopeOwner.value || page.canExport || canToggleKoboSync.value)
 
-interface HeaderFact {
-  key: string
-  text: string
-}
-
-const headerFacts = computed<HeaderFact[]>(() => {
-  const facts: HeaderFact[] = []
-  const count = page.countFact(smartScope.value?.bookCount)
-  if (count) facts.push({ key: 'count', text: count })
-  if (koboSyncEnabled.value) facts.push({ key: 'kobo', text: t('components.browseHeader.facts.syncsToKobo') })
+const headerFacts = computed<BrowseHeaderFact[]>(() => {
+  const facts = page.countFacts(smartScope.value)
+  if (koboSyncEnabled.value) facts.push({ key: 'kobo', text: t('components.browseHeader.facts.syncsToKobo'), icon: Tablet })
   return facts
 })
 
 const foldedCount = computed(() => {
-  const count = smartScope.value?.bookCount
-  return typeof count === 'number' ? formatNumber(count) : undefined
+  const count = smartScope.value ? entityCount(smartScope.value) : null
+  return count === null ? undefined : formatNumber(count)
 })
 
 function requestDelete() {
@@ -211,13 +206,7 @@ defineOptions({ name: 'SmartScopeView' })
         :scroll-container="page.mainEl"
       >
         <template #facts>
-          <template v-for="(fact, index) in headerFacts" :key="fact.key">
-            <span v-if="index > 0" class="size-[3px] shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
-            <span class="inline-flex min-w-0 items-center gap-1.5 truncate" :class="fact.key === 'count' ? 'shrink-0' : ''">
-              <Tablet v-if="fact.key === 'kobo'" :size="13" class="shrink-0" aria-hidden="true" />
-              {{ fact.text }}
-            </span>
-          </template>
+          <BrowseHeaderFacts :facts="headerFacts" />
         </template>
 
         <template #actions>

@@ -16,6 +16,8 @@ export const AI_EVENTS = {
   SLOTS_CHANGED: 'slots.changed',
   BUDGET_CHANGED: 'budget.changed',
   FEATURE_CHANGED: 'feature.changed',
+  /** A model's used-up quota is back: a request on it went through. */
+  QUOTA_CLEARED: 'quota.cleared',
 } as const;
 
 export interface AiConnectionEvent {
@@ -30,6 +32,10 @@ export interface AiSlotFailingEvent {
   slot: AiSlot;
   model: string;
   code: AiFailureCode;
+}
+
+export interface AiQuotaClearedEvent extends AiConnectionEvent {
+  model: string;
 }
 
 export interface AiSlotHealthyEvent {

@@ -1,6 +1,7 @@
 import { BadGatewayException, BadRequestException, ConflictException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { BOOK_REQUEST_MEDIA_KINDS, INDEXER_ADAPTER_TYPES, pickUnusedIndexerColor } from '@bookorbit/types';
 import type {
+  IndexerAccountStatus,
   BookRequestMediaKind,
   BookRequestSourceStatus,
   IndexerAdapterType,
@@ -18,7 +19,7 @@ import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
 import { PrivateAddressException, ensureSafeUrl } from '../../../common/utils/ssrf.utils';
 import type { RequestIndexerManagerRow, RequestIndexerRow } from '../../../db/schema';
 import { RequestCredentialService } from '../request-credential.service';
-import type { ResolvedIndexerConfig, ResolvedIndexerSeedPolicy } from './indexer-adapter';
+import { IndexerSearchException, type ResolvedIndexerConfig, type ResolvedIndexerSeedPolicy } from './indexer-adapter';
 import { IndexerRegistry } from './indexer-registry';
 import { IndexerRepository } from './indexer.repository';
 import { IndexerManagerRepository } from './indexer-manager.repository';
@@ -188,6 +189,23 @@ export class IndexerConfigService {
       throw new BadGatewayException({ message: reason, errorCode: 'INDEXER_TEST_FAILED', statusCode: HttpStatus.BAD_GATEWAY });
     }
     return result;
+  }
+
+  /**
+   * The account behind a source, where its adapter can describe one. Asked while the settings page
+   * is open rather than on a schedule: it costs the source a request, and is only worth one while
+   * somebody is looking.
+   */
+  async account(id: number): Promise<IndexerAccountStatus> {
+    const config = await this.resolveConfig(id);
+    const adapter = this.registry.require(config.adapterType);
+    if (!adapter.account) throw new NotFoundException('This source does not describe its account');
+    try {
+      return await adapter.account(config);
+    } catch (error) {
+      if (!(error instanceof IndexerSearchException)) throw error;
+      throw new BadGatewayException({ message: error.message, errorCode: 'INDEXER_ACCOUNT_FAILED', statusCode: HttpStatus.BAD_GATEWAY });
+    }
   }
 
   /**

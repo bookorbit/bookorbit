@@ -6,6 +6,7 @@ import { AuditAction, AuditResource, NotificationType, Permission, type AiJobSub
 
 import type { RequestUser } from '../src/common/types/request-user';
 import * as schema from '../src/db/schema';
+import { AiJobEventRepository } from '../src/modules/ai-jobs/ai-job-event.repository';
 import { AI_JOBS_MAX_ATTEMPTS } from '../src/modules/ai-jobs/ai-jobs.constants';
 import { AiError, type AiRequest } from '../src/modules/ai-jobs/ai-jobs.ports';
 import { defaultAnswer, hangUntilAborted } from '../src/modules/ai-jobs/testing/fake-ai-feature';
@@ -684,6 +685,25 @@ describe('AI jobs (e2e)', { timeout: 120_000 }, () => {
       expect(names.filter((unit) => unit === 'p3')).toHaveLength(2);
       for (const unit of ['p0', 'p1', 'p2', 'p4', 'p5']) expect(names.filter((value) => value === unit)).toHaveLength(1);
       expect(engine.sent.filter((notice) => notice.meta?.jobId === target.job.id)).toHaveLength(2);
+    });
+
+    it("keeps a provider's refusal in its own words, for the latest failure only", async () => {
+      const events = new AiJobEventRepository(db);
+      const target = await queued(2);
+      const refusal = Object.assign(new Error('The provider refused the request: Rate limit exceeded'), {
+        name: 'AiError',
+        code: 'bad-request',
+        details: { providerMessage: 'Rate limit exceeded' },
+      });
+      engine.client.handler = () => Promise.reject(refusal);
+      expect(await engine.runUntil(target.job.id, ['failed'])).toMatchObject({ status: 'failed', reason: 'error' });
+      expect(await events.latestFailureProviderMessages([target.job.id])).toEqual(new Map([[target.job.id, 'Rate limit exceeded']]));
+
+      await act('retry', target);
+      engine.client.handler = () => Promise.reject(new Error('unexpected reply'));
+      await engine.runUntil(target.job.id, ['failed']);
+      expect(await events.latestFailureProviderMessages([target.job.id])).toEqual(new Map());
+      engine.client.handler = (request) => defaultAnswer(request);
     });
 
     async function failed(passages = 2) {

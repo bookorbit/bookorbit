@@ -1,11 +1,18 @@
 import type { AiEffort, AiSlotEffort } from "./ai";
-import type { AiJobKind, AiJobModels } from "./ai-jobs";
+import type { AiJobKind, AiJobModels, AiJobQuotaWait } from "./ai-jobs";
 
 /** The AI feature id story guides run under. */
 export const STORY_GUIDE_FEATURE = "story-guides";
 
 /** Payload formats this server can serve, oldest first. */
 export const STORY_GUIDE_FORMATS = [1] as const;
+
+/** The book file formats a story guide reads, as `book_files.format` names them. */
+export const STORY_GUIDE_TEXT_FORMATS: readonly string[] = ["epub", "kepub", "mobi", "azw3", "azw"];
+
+export function isStoryGuideTextFormat(format: string | null | undefined): boolean {
+  return !!format && STORY_GUIDE_TEXT_FORMATS.includes(format.toLowerCase());
+}
 
 export const STORY_GUIDE_BUILD_REASONS = ["off", "no-text-file", "language", "too-short", "too-long", "too-large", "unreadable", "checking"] as const;
 /** Why a book cannot be built now. A client that does not know a reason shows the generic sentence. */
@@ -44,8 +51,16 @@ export type StoryGuideJobState = "queued" | "running" | "paused" | "failed";
 export interface StoryGuideJob {
   kind: AiJobKind;
   state: StoryGuideJobState;
-  /** Managers only: why a job is paused or failed. */
+  /**
+   * Managers only: why a job is paused or failed. A job waiting on a used-up AI quota reads
+   * `provider-down` here, which apps released before `quota` existed already show; `quota` says more.
+   */
   reason?: string | null;
+  /**
+   * Managers only: the job waits (paused) or stopped (failed) on a used-up AI quota. `until` is absent
+   * once it failed, or while no time is known.
+   */
+  quota?: Partial<AiJobQuotaWait>;
   /** Managers only, queued: this job's place, 1 for next. */
   position?: number;
   phase?: string | null;

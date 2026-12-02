@@ -56,7 +56,15 @@ export class BookDockKeptFilesService {
   async remember(row: Pick<BookDockFileRow, 'id' | 'absolutePath' | 'dockId'>, outcome: { bookId: number } | { discarded: true }): Promise<void> {
     const unitFiles = await this.repo.findUnitFiles(row.id);
     const paths = unitFiles.length > 0 ? unitFiles.map((file) => file.absolutePath) : [row.absolutePath];
-    const ignored = 'discarded' in outcome;
+    await this.record(paths, row.dockId, 'discarded' in outcome ? null : outcome.bookId);
+  }
+
+  /** Remembers files that stay on disk and are not wanted as books, in any dock, as if each had been discarded. */
+  async ignore(paths: string[], dockId: number | null): Promise<void> {
+    await this.record(paths, dockId, null);
+  }
+
+  private async record(paths: string[], dockId: number | null, bookId: number | null): Promise<void> {
     const entries: NewBookDockKeptFileRow[] = [];
     for (const [path, info] of await statAll(paths)) {
       if (!info?.isFile()) continue;
@@ -64,9 +72,9 @@ export class BookDockKeptFilesService {
         absolutePath: path,
         fileSize: info.size,
         mtimeMs: Math.trunc(info.mtimeMs),
-        dockId: row.dockId,
-        bookId: ignored ? null : outcome.bookId,
-        ignored,
+        dockId,
+        bookId,
+        ignored: bookId === null,
       });
     }
     await this.kept.upsert(entries);

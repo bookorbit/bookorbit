@@ -150,8 +150,26 @@ describe('AiJobRunner', () => {
   });
 });
 
+describe('AiJobRunner with a used-up quota', () => {
+  it('does not start while a model it needs waits on a quota, and sends nothing', async () => {
+    const h = createRunnerHarness();
+    h.portsState.health = 'quota';
+    expect(await h.run(h.job(3))).toMatchObject({ kind: 'paused', reason: 'quota' });
+    expect(h.client.calls).toHaveLength(0);
+  });
+
+  it('keeps the units that finished before the quota ran out, for the run after the reset', async () => {
+    const h = createRunnerHarness();
+    let calls = 0;
+    const answer = h.client.handler;
+    h.client.handler = (request) => (++calls > 2 ? Promise.reject(new AiError('quota')) : answer(request));
+    expect(await h.run(h.job(6))).toMatchObject({ kind: 'paused', reason: 'quota' });
+    expect(h.saves.filter((save) => save.value.outcome === 'ok').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('AiJobRunner outcomes for each client answer', () => {
-  it.each(['off', 'slot-empty', 'budget', 'provider-auth', 'model-missing', 'provider-down'] as const)(
+  it.each(['off', 'slot-empty', 'budget', 'provider-auth', 'model-missing', 'provider-down', 'quota'] as const)(
     'pauses %s without leaving any unit out',
     async (code) => {
       const h = createRunnerHarness();
@@ -218,5 +236,18 @@ describe('AiJobRunner outcomes for each client answer', () => {
     expect(await h.run(h.job(2))).toEqual({ kind: 'stopped' });
     h.client.handler = () => Promise.reject(new AiError('bad-request', 'unsupported parameter'));
     expect(await h.run(h.job(2))).toMatchObject({ kind: 'failed', reason: 'error', detail: 'unsupported parameter', step: 'names' });
+  });
+
+  it("carries the provider's words when a provider refused the request", async () => {
+    const h = createRunnerHarness();
+    const refusal = Object.assign(new Error('The provider refused the request: Invalid value'), {
+      name: 'AiError',
+      code: 'bad-request',
+      details: { providerMessage: 'Invalid value' },
+    });
+    h.client.handler = () => Promise.reject(refusal);
+    expect(await h.run(h.job(2))).toMatchObject({ kind: 'failed', reason: 'error', step: 'names', providerMessage: 'Invalid value' });
+    h.client.handler = () => Promise.reject(new AiError('bad-request', 'unsupported parameter'));
+    expect(await h.run(h.job(2))).not.toHaveProperty('providerMessage');
   });
 });
