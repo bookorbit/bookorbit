@@ -14,7 +14,7 @@ import { i18n } from '@/i18n'
 import { formatNumber } from '@/i18n/formatters'
 import { api } from '@/lib/api'
 import { toast } from 'vue-sonner'
-import { useLibraryCountsRefresh } from '@/features/library/composables/useLibraryCountsRefresh'
+import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useCoverVersions } from './useCoverVersions'
 import { useRefreshingBooks } from './useRefreshingBooks'
 import { useBookDownload } from './useBookDownload'
@@ -107,7 +107,7 @@ export function useBookBulkActions(
   const { markRefreshing, clearRefreshing } = useRefreshingBooks()
   const refreshFeedback = useBookRefreshFeedback()
   const { exportBooks } = useBookDownload()
-  const refreshLibraryCounts = useLibraryCountsRefresh()
+  const { refreshLibraries } = useLibraries()
 
   const tracker = useBulkRunTracker()
   const inFlight = tracker.inFlight
@@ -486,7 +486,7 @@ export function useBookBulkActions(
       return
     }
     onDeleted(ids)
-    refreshLibraryCounts()
+    void refreshLibraries()
     toast.success(t('book.bulkActions.deleted', { count }))
   }
 

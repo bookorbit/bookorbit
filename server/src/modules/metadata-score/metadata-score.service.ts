@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import type { MetadataScoreRecalculationState, MetadataScoreWeights } from '@bookorbit/types';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 import { MetadataScoreRepository } from './metadata-score.repository';
 import { MetadataScoreScorer, type ScoreData } from './metadata-score.scorer';
@@ -40,6 +41,7 @@ export class MetadataScoreService {
     private readonly repo: MetadataScoreRepository,
     private readonly scorer: MetadataScoreScorer,
     private readonly appSettings: AppSettingsService,
+    private readonly bookChanges: BookChangesService,
   ) {}
 
   async getWeights(): Promise<MetadataScoreWeights> {
@@ -68,21 +70,35 @@ export class MetadataScoreService {
     return { started: true, status: this.getRecalculationStatus() };
   }
 
-  calculateAndSave(bookId: number): Promise<void> {
-    return this.enqueueBookCalculation(bookId, async () => {
-      const weights = await this.appSettings.getMetadataScoreWeights();
-      await this.calculateAndSaveWithWeights(bookId, weights);
-    });
+  /**
+   * Every metadata write ends here, so this is also where the change is announced: sooner, and a
+   * rule on the score would be judged by the old one. A failed score does not undo the write, so the
+   * change is announced either way.
+   */
+  async calculateAndSave(bookId: number): Promise<void> {
+    try {
+      await this.enqueueBookCalculation(bookId, async () => {
+        const weights = await this.appSettings.getMetadataScoreWeights();
+        await this.calculateAndSaveWithWeights(bookId, weights);
+      });
+    } finally {
+      this.bookChanges.notify({ bookIds: [bookId] });
+    }
   }
 
+  /** {@link calculateAndSave} for many books, announced as one change. */
   async calculateAndSaveMany(bookIds: number[]): Promise<void> {
     const uniqueBookIds = [...new Set(bookIds)].filter((bookId) => Number.isInteger(bookId) && bookId > 0);
     if (uniqueBookIds.length === 0) return;
 
-    const weights = await this.appSettings.getMetadataScoreWeights();
-    for (let index = 0; index < uniqueBookIds.length; index += ON_DEMAND_WRITE_CONCURRENCY) {
-      const chunk = uniqueBookIds.slice(index, index + ON_DEMAND_WRITE_CONCURRENCY);
-      await Promise.all(chunk.map((bookId) => this.enqueueBookCalculation(bookId, () => this.calculateAndSaveWithWeights(bookId, weights))));
+    try {
+      const weights = await this.appSettings.getMetadataScoreWeights();
+      for (let index = 0; index < uniqueBookIds.length; index += ON_DEMAND_WRITE_CONCURRENCY) {
+        const chunk = uniqueBookIds.slice(index, index + ON_DEMAND_WRITE_CONCURRENCY);
+        await Promise.all(chunk.map((bookId) => this.enqueueBookCalculation(bookId, () => this.calculateAndSaveWithWeights(bookId, weights))));
+      }
+    } finally {
+      this.bookChanges.notify({ bookIds: uniqueBookIds });
     }
   }
 
@@ -156,6 +172,8 @@ export class MetadataScoreService {
       this.logger.warn(
         `[${RECALCULATION_EVENT}] [fail] trigger=${trigger} durationMs=${Date.now() - startedAt} processed=${this.status.processed} succeeded=${this.status.succeeded} failed=${this.status.failed} errorClass=${errorClass} error="${errorMessage}" - metadata score recalculation failed`,
       );
+    } finally {
+      this.bookChanges.notify({ everyone: true });
     }
   }
 

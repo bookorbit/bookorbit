@@ -7,6 +7,7 @@ import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { isAudioFormat } from '@bookorbit/types';
 import type { FileRole as BookFileRole } from '../scanner/lib/classify';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { FileLockService, bookOperationLockKey } from '../../common/services/file-lock.service';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { selectPrimaryFileKeepingCurrent } from '../../common/utils/primary-file-selection.utils';
@@ -113,6 +114,7 @@ export class UploadProcessorService {
     @Optional() private readonly autoFetchOrchestrator?: BookMetadataFetchOrchestratorService,
     @Optional() private readonly coverReconciler?: CoverSlotReconciler,
     @Optional() private readonly scanner?: ScannerService,
+    @Optional() private readonly bookChanges?: BookChangesService,
   ) {}
 
   /**
@@ -200,6 +202,7 @@ export class UploadProcessorService {
       }
       return upserted;
     });
+    this.bookChanges?.notify({ bookIds: [result.bookId] });
     return { bookId: result.bookId, created: result.createdBook };
   }
 
@@ -219,7 +222,7 @@ export class UploadProcessorService {
     const measured: MeasuredFile[] = [];
     for (const file of files) measured.push(await this.measureFile(file.absolutePath, file.format));
 
-    return this.db.transaction(async (tx) => {
+    const records = await this.db.transaction(async (tx) => {
       const bookIds: number[] = [];
       const createdBookIds: number[] = [];
       const attachedFileIds: number[] = [];
@@ -254,6 +257,8 @@ export class UploadProcessorService {
 
       return { bookIds, createdBookIds, attachedFileIds, replacedPrimaries };
     });
+    this.bookChanges?.notify({ bookIds: records.bookIds });
+    return records;
   }
 
   /**

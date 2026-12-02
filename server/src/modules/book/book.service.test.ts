@@ -292,6 +292,7 @@ function makeService(
     getBookIdsWithLockedField: vi.fn().mockResolvedValue(new Set()),
     getLockedFieldsMap: vi.fn().mockResolvedValue(new Map()),
     replaceLockedFields: vi.fn().mockResolvedValue([]),
+    bulkReplaceLockedFields: vi.fn().mockResolvedValue(undefined),
   };
   const userBookStatusService = {
     autoUpdate: vi.fn().mockResolvedValue(undefined),
@@ -337,6 +338,7 @@ function makeService(
   const selfWriteRegistry = new SelfWriteRegistry();
   const fileLocks = new FileLockService();
   const readingEvents = new ReadingAttemptEventsService();
+  const bookChanges = { notify: vi.fn() };
 
   const service = new BookService(
     { beginFileWrites: vi.fn().mockResolvedValue(null) } as never,
@@ -370,10 +372,17 @@ function makeService(
     undefined,
     overrides.metadataExtraction as never,
     overrides.positionConverter as never,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    bookChanges as never,
   );
 
   return {
     service,
+    bookChanges,
     readingEvents,
     bookRepo,
     libraryService,
@@ -2494,7 +2503,7 @@ describe('BookService', () => {
     });
 
     it('updateMetadataLocks replaces lock state and returns updated detail', async () => {
-      const { service, bookMetadataLockService } = makeService();
+      const { service, bookMetadataLockService, bookChanges } = makeService();
       const user = makeUser();
       vi.spyOn(service, 'verifyBookAccess').mockResolvedValue(undefined);
       const detailSpy = vi.spyOn(service, 'getDetail').mockResolvedValue({ id: 5, lockedFields: ['title'] } as never);
@@ -2505,6 +2514,19 @@ describe('BookService', () => {
       expect(bookMetadataLockService.replaceLockedFields).toHaveBeenCalledWith(5, ['title', 'title']);
       expect(detailSpy).toHaveBeenCalledWith(5, user);
       expect(result).toEqual({ id: 5, lockedFields: ['title'] });
+      expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ bookIds: [5] });
+    });
+
+    it('bulkSetMetadataLock reports every book as one change', async () => {
+      const { service, bookRepo, bookChanges } = makeService();
+      bookRepo.findLibraryIdsByBookIds.mockResolvedValue([
+        { id: 5, libraryId: 1 },
+        { id: 6, libraryId: 1 },
+      ]);
+
+      await service.bulkSetMetadataLock([5, 6], true, makeUser());
+
+      expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ bookIds: [5, 6] });
     });
   });
 
@@ -3518,6 +3540,26 @@ describe('BookService', () => {
           updatedAt: new Date('2026-01-04T00:00:00.000Z'),
         },
       ]);
+    });
+  });
+
+  describe('saveProgress - book changes', () => {
+    it.each([
+      ['the first page', null, 2, true],
+      ['a page turn', 40, 41, false],
+      ['the last page', 98, 100, true],
+      ['starting over', 100, 0, true],
+      ['opening an unread book', 0, 0, false],
+    ])('reports %s (%s to %s) as a change: %s', async (_label, before, after, reported) => {
+      const { service, bookRepo, libraryService, bookChanges } = makeService();
+      const user = makeUser();
+      bookRepo.findFileById.mockResolvedValue({ id: 7, bookId: 10, libraryId: 1, absolutePath: '/books/a.pdf', format: 'pdf' });
+      bookRepo.findProgress.mockResolvedValue(before === null ? null : { percentage: before });
+      libraryService.findOne = vi.fn().mockResolvedValue({ readingThreshold: 1, markAsFinishedPercentComplete: 99 });
+
+      await service.saveProgress(user.id, 7, { percentage: after } as never, user);
+
+      expect(bookChanges.notify.mock.calls).toEqual(reported ? [[{ userId: user.id }]] : []);
     });
   });
 
@@ -7590,6 +7632,7 @@ describe('BookService', () => {
       expect(bookRepo.deleteBookFile).toHaveBeenCalledWith(fileId);
       expect(bookRepo.updateBookPrimaryFile).toHaveBeenCalledWith(10, null);
       expect(coverReconciler.enqueue).toHaveBeenCalledWith([10], { filesChanged: true });
+      expect((service as unknown as { bookChanges: { notify: unknown } }).bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ bookIds: [10] });
     });
 
     it('elects new primary file if deleted file was primary and other files exist', async () => {

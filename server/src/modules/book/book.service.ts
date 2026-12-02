@@ -1,4 +1,5 @@
 import { PathService } from '../path/path.service';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { libraryFilePolicy, readOnlyLibraryError } from '../../common/services/library-file-policy';
 import { ReadingAttemptEventsService } from '../user-book-status/reading-attempt-events.service';
 import {
@@ -204,6 +205,12 @@ export type ExportScope = 'primary' | 'all' | 'audio';
 
 const NARRATION_PERCENT_TOLERANCE = 5;
 
+/** All a smart scope can ask about progress, so a page turn within a stage changes no count. */
+function progressStage(percentage: number | null | undefined): 'unread' | 'inProgress' | 'finished' {
+  if (!percentage) return 'unread';
+  return percentage < 100 ? 'inProgress' : 'finished';
+}
+
 export type BulkEditFieldResult = { updated: number; skippedLocked: number };
 export type BulkEditMetadataResult = {
   updatedBooks: number;
@@ -385,6 +392,7 @@ export class BookService {
     @Optional() private readonly providerRegistry?: ProviderRegistry,
     @Optional() private readonly bookAlias?: BookAliasService,
     @Optional() private readonly linkMembers?: BookLinkMembersRepository,
+    @Optional() private readonly bookChanges?: BookChangesService,
   ) {
     this.appDataPath = this.config.get<string>('storage.appDataPath')!;
   }
@@ -1979,6 +1987,7 @@ export class BookService {
         await this.bookRepo.updateBookPrimaryFile(file.bookId, newPrimary?.id ?? null);
       }
       void this.coverReconciler?.enqueue([file.bookId], { filesChanged: true });
+      this.bookChanges?.notify({ bookIds: [file.bookId] });
 
       this.logger.log(`[${event}] [end] fileId=${fileId} durationMs=${Date.now() - startedAt} - delete file completed`);
     } catch (err) {
@@ -2408,6 +2417,8 @@ export class BookService {
         }
       }
       await this.scoreService.calculateAndSave(id);
+    } else if (normalizedLockedFields !== undefined) {
+      this.bookChanges?.notify({ bookIds: [id] });
     }
 
     const detail = await this.getDetail(id, user);
@@ -2479,6 +2490,7 @@ export class BookService {
     try {
       await this.verifyBookAccess(id, user, 'editor');
       const normalizedLockedFields = await this.bookMetadataLockService.replaceLockedFields(id, lockedFields);
+      this.bookChanges?.notify({ bookIds: [id] });
       const detail = await this.getDetail(id, user);
       this.logger.log(
         `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} lockedFields=${normalizedLockedFields.length} - metadata lock update completed`,
@@ -2777,6 +2789,7 @@ export class BookService {
       dto.source === 'narration' ? { percentage: dto.percentage, updatedAt: now } : null,
       text.moved ? now : null,
     );
+    if (progressStage(previous?.percentage) !== progressStage(text.percentage)) this.bookChanges?.notify({ userId });
     // Everything downstream reads the position the file now holds, not the one the client sent.
     // A narration write that did not move the text position must not move a Kobo bookmark, an
     // audiobook position, or a read status either.
@@ -2870,6 +2883,7 @@ export class BookService {
     const file = await this.verifyFileAccess(fileId, user);
     const resetAt = new Date();
     await this.bookRepo.clearFileProgress(userId, fileId);
+    this.bookChanges?.notify({ userId });
     await this.audiobookEbookProgressSync?.startNarrationAfterReset({ userId, bookId: file.bookId, fileIds: [fileId], resetAt });
   }
 
@@ -2877,6 +2891,7 @@ export class BookService {
     await this.verifyBookAccess(bookId, user);
     const resetAt = new Date();
     await this.bookRepo.clearBookProgress(userId, bookId);
+    this.bookChanges?.notify({ userId });
     await this.audiobookEbookProgressSync?.startNarrationAfterReset({ userId, bookId, resetAt });
   }
 
@@ -3158,6 +3173,7 @@ export class BookService {
     await this.verifyLibraryAccessForBookIds(bookIds, user, 'editor');
     const fields: BookMetadataLockField[] = locked ? [...BOOK_METADATA_LOCK_FIELDS] : [];
     await this.bookMetadataLockService.bulkReplaceLockedFields(bookIds, fields);
+    this.bookChanges?.notify({ bookIds });
     this.logger.log(
       `[${event}] [end] userId=${user.id} count=${bookIds.length} locked=${locked} durationMs=${Date.now() - startedAt} - bulk set metadata lock completed`,
     );

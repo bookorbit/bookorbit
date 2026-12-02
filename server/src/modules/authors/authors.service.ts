@@ -15,6 +15,7 @@ import type {
   MetadataCacheUsage,
 } from '@bookorbit/types';
 import { assembleBookCards, assembleCollapsedBookCards } from '../book/utils/assemble-book-cards';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pagination.constants';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { normalizeMetadataText } from '../../common/utils/metadata-text-normalize.utils';
@@ -128,6 +129,7 @@ export class AuthorsService {
     private readonly enrichmentOrchestrator: AuthorEnrichmentOrchestratorService,
     private readonly metadataScoreService: MetadataScoreService,
     private readonly coverStore: BookCoverStore,
+    private readonly bookChanges: BookChangesService,
   ) {}
 
   private assertPaginationWindow(page: number, size: number): void {
@@ -482,6 +484,7 @@ export class AuthorsService {
 
       const updated = await this.authorsRepo.updateAuthorById(authorId, values);
       if (!updated) throw new NotFoundException('Author not found');
+      if (values.name !== undefined || values.gender !== undefined) this.bookChanges.notify({ everyone: true });
       if (values.name !== undefined) {
         await this.enrichmentOrchestrator.schedule(authorId, AUTHOR_ENRICHMENT_REASONS.AUTHOR_RENAME);
       }

@@ -1,4 +1,5 @@
 import { PathService } from '../path/path.service';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { libraryFilePolicy } from '../../common/services/library-file-policy';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
@@ -65,6 +66,7 @@ export class UploadService {
     private readonly pathPolicy: PathPolicyService,
     private readonly fileLocks: FileLockService,
     private readonly regexMetadata: RegexMetadataService,
+    private readonly bookChanges: BookChangesService,
   ) {}
 
   private resolveFileRenameService(): FileRenameService | null {
@@ -431,6 +433,7 @@ export class UploadService {
     this.processor.extractAudioDurationAsync(bookId, destination, format);
     this.processor.extractAddedAudioChaptersAsync(bookId, format);
     this.processor.reconcileCoversAsync([bookId]);
+    this.bookChanges.notify({ bookIds: [bookId] });
 
     return {
       id: inserted.id,

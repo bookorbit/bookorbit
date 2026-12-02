@@ -116,6 +116,7 @@ describe('UploadService', () => {
   const moduleRef = { get: vi.fn().mockReturnValue(null) };
   const pathPolicy = { assertWithinRoot: vi.fn() };
   const regexMetadata = { readIncomingVolume: vi.fn() };
+  const bookChanges = { notify: vi.fn() };
 
   let service: UploadService;
 
@@ -137,6 +138,7 @@ describe('UploadService', () => {
       pathPolicy as any,
       new FileLockService(),
       regexMetadata as any,
+      bookChanges as any,
     );
 
     validator.sanitizeFilename.mockReturnValue('book.epub');
@@ -1123,6 +1125,7 @@ describe('UploadService', () => {
         pathPolicy as any,
         locks,
         regexMetadata as any,
+        bookChanges as any,
       );
       db.select
         .mockReturnValueOnce(selectJoinChain([makeBookRow()]))
