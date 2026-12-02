@@ -181,4 +181,17 @@ describe('BookDockKeptFilesService', () => {
       expect(keptRepo.findPage.mock.calls.map(([afterId]) => afterId)).toEqual([undefined, 500, 1000, 1201]);
     });
   });
+
+  it('remembers an unwanted file as discarded whatever the dock, until it changes', async () => {
+    const { service, kept } = makeService();
+    const unwanted = join(root, 'dune.epub');
+    await writeFile(unwanted, 'epub');
+
+    await service.ignore([unwanted, join(root, 'already-deleted.mobi')], 4);
+
+    expect(kept()).toEqual([expect.objectContaining({ absolutePath: unwanted, dockId: 4, bookId: null, ignored: true })]);
+    expect(await service.unchangedKept([unwanted])).toEqual(new Set([unwanted]));
+    await writeFile(unwanted, 'another epub');
+    expect(await service.unchangedKept([unwanted])).toEqual(new Set());
+  });
 });
