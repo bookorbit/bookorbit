@@ -26,6 +26,8 @@ export const AI_RETRY_DELAYS_MS = [5_000, 20_000, 60_000, 120_000];
 export const AI_MAX_TRIES = AI_RETRY_DELAYS_MS.length + 1;
 /** A `retry-after` longer than this gives up instead of waiting. */
 const MAX_RETRY_AFTER_SECONDS = 600;
+/** Enough of a provider's error to tell throttling from a refused parameter. */
+const PROVIDER_MESSAGE_LOG_LENGTH = 300;
 /** Every attempt of one request, retries of all kinds together; a backstop against loops. */
 const MAX_ATTEMPTS = 12;
 /** A conservative token count for text: three bytes of UTF-8 per token. */
@@ -477,7 +479,7 @@ export class AiClient {
     const message = scrubSecrets(error.message, run.secrets);
     const details: AiErrorDetails = { connectionId: run.connection.id, providerMessage: message };
     const usage = { input: 0, output: 0, reasoning: 0, cached: 0 };
-    const record = (outcome: AiUsageOutcome) => this.record(run, attempt, outcome, usage, null, response.durationMs, error.status);
+    const record = (outcome: AiUsageOutcome) => this.record(run, attempt, outcome, usage, null, response.durationMs, error.status, message);
 
     switch (error.kind) {
       case 'bad-parameter': {
@@ -500,7 +502,11 @@ export class AiClient {
       }
       case 'rate-limited': {
         await record('rate-limited');
-        run.lastTransient = { failure: 'rate-limited', message: 'The provider kept answering 429 Too Many Requests' };
+        run.lastTransient = {
+          failure: 'rate-limited',
+          message:
+            error.status === 429 ? 'The provider kept answering 429 Too Many Requests' : `The provider kept answering ${error.status}: ${message}`,
+        };
         if (error.retryAfterSeconds === undefined) return { retry: true, transient: 'rate-limited', delayMs: this.backoff(run) };
         if (error.retryAfterSeconds > MAX_RETRY_AFTER_SECONDS) {
           await this.markFailing(run, 'rate-limited', `The provider asked to wait ${error.retryAfterSeconds} seconds`);
@@ -633,6 +639,7 @@ export class AiClient {
     cost: number | null,
     durationMs: number,
     status?: number,
+    providerMessage?: string,
   ): Promise<void> {
     const { request, choice, connection } = run;
     run.spent.usage = {
@@ -666,7 +673,8 @@ export class AiClient {
         `[ai-client] [ledger] feature=${sanitizeLogValue(request.feature)} outcome=${outcome} - Could not record usage: ${sanitizeLogValue(err instanceof Error ? err.message : String(err))}`,
       );
     }
-    const line = `[ai-client] [attempt] host=${sanitizeLogValue(run.host)} model=${sanitizeLogValue(choice.model)} attempt=${attempt.number} outcome=${outcome}${status ? ` status=${status}` : ''} input=${usage.input} output=${usage.output} durationMs=${Math.round(durationMs)} - Request finished`;
+    const error = providerMessage ? ` error="${sanitizeLogValue(providerMessage, PROVIDER_MESSAGE_LOG_LENGTH)}"` : '';
+    const line = `[ai-client] [attempt] host=${sanitizeLogValue(run.host)} model=${sanitizeLogValue(choice.model)} attempt=${attempt.number} outcome=${outcome}${status ? ` status=${status}` : ''} input=${usage.input} output=${usage.output} durationMs=${Math.round(durationMs)}${error} - Request finished`;
     if (outcome === 'ok') this.logger.debug(line);
     else this.logger.warn(line);
   }

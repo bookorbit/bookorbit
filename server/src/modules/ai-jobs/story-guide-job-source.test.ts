@@ -57,9 +57,10 @@ function makeSource() {
       Promise.resolve({ results: ids.map((id) => ({ id, outcome: 'done', status: 'cancelled', reason: null })) }),
     ),
   };
-  const source = new StoryGuideJobSource(registry, changes, aiChanges, features as never, jobs as never, queue as never);
+  const events = { latestFailureProviderMessages: vi.fn<(ids: readonly string[]) => Promise<Map<string, string>>>(() => Promise.resolve(new Map())) };
+  const source = new StoryGuideJobSource(registry, changes, aiChanges, features as never, jobs as never, events as never, queue as never);
   source.onModuleInit();
-  return { source, registry, changes, aiChanges, jobs, queue };
+  return { source, registry, changes, aiChanges, jobs, events, queue };
 }
 
 const viewerOf = (who: RequestUser, all = false) => ({ user: who, access: { own: true, all } });
@@ -96,6 +97,26 @@ describe('StoryGuideJobSource', () => {
       viewerOf(manager, true),
     );
     expect(row?.item).toMatchObject({ status: 'running', position: null, done: 4, total: 10, startedAt: '2026-11-15T10:05:00.000Z' });
+  });
+
+  it("shows a failed build's provider refusal to managers only", async () => {
+    const { source, jobs, events } = makeSource();
+    const failed = page({ status: 'failed', reason: 'error', rank: 0 });
+    const running = page({ id: 'a1b2c3d4-0000-4000-8000-000000000000', status: 'running', rank: 0 });
+    jobs.pageForJobs.mockResolvedValue([failed, running]);
+    events.latestFailureProviderMessages.mockImplementation((ids) =>
+      Promise.resolve(new Map(ids.filter((id) => id === JOB_ID).map((id) => [id, 'Rate limit exceeded']))),
+    );
+    const query = { view: 'failed' as const, owner: null, cutoffAt: new Date(0), after: null, typeIndex: 0, limit: 51 };
+
+    const managed = await source.list(query, viewerOf(manager, true));
+    expect(events.latestFailureProviderMessages).toHaveBeenCalledWith([JOB_ID]);
+    expect(managed.map((row) => row.item.extra)).toEqual([{ providerMessage: 'Rate limit exceeded' }, null]);
+
+    events.latestFailureProviderMessages.mockClear();
+    const own = await source.list({ ...query, owner: { id: 4, ownerless: false } }, viewerOf(builder));
+    expect(events.latestFailureProviderMessages).toHaveBeenCalledWith([]);
+    expect(own.map((row) => row.item.extra)).toEqual([null, null]);
   });
 
   it('has nothing waiting on a person', async () => {

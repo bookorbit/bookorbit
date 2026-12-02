@@ -15,6 +15,7 @@ import { useChangePasswordDialog } from '@/composables/useChangePasswordDialog'
 import SettingsPageHeader from './SettingsPageHeader.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import AchievementResetSetting from './components/AchievementResetSetting.vue'
 import { useOnboardingTour } from '@/features/onboarding/composables/useOnboardingTour'
 import { useLoginOptions } from '@/features/auth/composables/useLoginOptions'
 
@@ -489,6 +490,8 @@ function closeUnlinkDialog() {
             @update:model-value="handleAchievementsToggle"
           />
         </div>
+
+        <AchievementResetSetting v-if="achievementsEnabled" :time-zone="savedTimezone" :disabled="accountEditBlocked" />
 
         <div class="hidden items-center justify-between gap-4 px-4 py-4 md:flex md:px-5 md:py-5">
           <div class="flex min-w-0 max-w-2xl items-start gap-2.5">

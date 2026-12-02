@@ -113,6 +113,9 @@ export function jobReasonText(item: Pick<JobListItem, 'type' | 'shape' | 'status
   if (item.type === 'read-along') return readAlongReasonText(item)
   if (item.shape === 'queue') return summaryReasonText(item)
   if (item.status !== 'paused' && item.status !== 'failed' && item.status !== 'needs-you') return null
+  if (item.type === 'story-guide' && item.status === 'failed' && item.reason === 'error' && item.extra?.providerMessage) {
+    return t('aiArea.activity.reasons.providerRefused')
+  }
   if (item.type === 'story-guide' && item.reason && AI_REASONS.has(item.reason)) return t(`aiArea.activity.reasons.${item.reason}`)
   const key = reasonKey(item.type, item.reason)
   if (key) return t(key)

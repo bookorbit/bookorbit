@@ -5,6 +5,7 @@ import {
   type AiJobQueueAction,
   type JobActionKind,
   type JobCounts,
+  type JobExtra,
   type JobStatus,
   type JobSubject,
 } from '@bookorbit/types';
@@ -16,6 +17,7 @@ import { JobSourceRegistry } from '../jobs/job-source.registry';
 import { AiFeatureRegistry } from './ai-feature.registry';
 import { AI_JOB_CHANGED, AiJobChanges, type AiJobChange } from './ai-job-changes.service';
 import { mayRun } from './ai-job-checks.service';
+import { AiJobEventRepository } from './ai-job-event.repository';
 import { AiJobQueueService, managesAiJobs } from './ai-job-queue.service';
 import { AiJobRepository, type AiJobPageRow } from './ai-job.repository';
 import { AI_JOBS_FAILED_VISIBLE_MS } from './ai-jobs.constants';
@@ -24,6 +26,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface StoryGuideJobRow extends SourceRow {
   job: AiJobPageRow;
+}
+
+function extraOf(providerMessage: string | undefined): JobExtra | null {
+  return providerMessage ? { providerMessage } : null;
 }
 
 function isAiAction(action: JobActionKind): action is AiJobQueueAction {
@@ -50,6 +56,7 @@ export class StoryGuideJobSource implements JobSource<StoryGuideJobRow>, OnModul
     private readonly aiChanges: AiJobChanges,
     private readonly features: AiFeatureRegistry,
     private readonly jobs: AiJobRepository,
+    private readonly events: AiJobEventRepository,
     private readonly queue: AiJobQueueService,
   ) {}
 
@@ -78,6 +85,9 @@ export class StoryGuideJobSource implements JobSource<StoryGuideJobRow>, OnModul
       typeIndex: query.typeIndex,
       limit: query.limit,
     });
+    // The provider's words are for those who manage AI; a reader who asked for the guide sees the reason alone.
+    const failed = viewer.access.all ? rows.filter((job) => job.status === 'failed').map((job) => job.id) : [];
+    const providerMessages = await this.events.latestFailureProviderMessages(failed);
     return rows.map((job) => ({
       nativeId: job.id,
       key: job.key,
@@ -99,7 +109,7 @@ export class StoryGuideJobSource implements JobSource<StoryGuideJobRow>, OnModul
         startedAt: job.startedAt?.toISOString() ?? null,
         pausedAt: job.pausedAt?.toISOString() ?? null,
         finishedAt: job.finishedAt?.toISOString() ?? null,
-        extra: null,
+        extra: extraOf(providerMessages.get(job.id)),
       },
     }));
   }

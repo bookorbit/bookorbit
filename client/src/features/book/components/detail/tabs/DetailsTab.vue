@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDate as formatLocaleDate, formatNumber } from '@/i18n/formatters'
 import { formatBytes as formatFileSize } from '@/lib/formatting'
@@ -19,7 +19,6 @@ import {
   Pencil,
   RotateCcw,
   Send,
-  StickyNote,
   FolderInput,
   Trash2,
   TriangleAlert,
@@ -92,6 +91,7 @@ import { useSafeHtml } from '@/features/book/composables/useSafeHtml'
 import { useKoreaderBookProgress } from '@/features/koreader/composables/useKoreaderBookProgress'
 import KoreaderResetHoldNotice from '@/features/koreader/components/KoreaderResetHoldNotice.vue'
 import PersonalRatingStars from '@/features/book/components/PersonalRatingStars.vue'
+import PersonalReviewText from '@/features/book/components/PersonalReviewText.vue'
 import { formatCommunityRatingValue } from '@/features/book/lib/community-rating'
 import BookCoverSurface from '@/features/book/components/BookCoverSurface.vue'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
@@ -100,6 +100,7 @@ import StorygraphBookSyncGridItem from '@/features/storygraph/components/Storygr
 import BookEditionsCard, { type EditionProgress } from '@/features/book/components/detail/details/BookEditionsCard.vue'
 import HeroReadingProgress from '@/features/book/components/detail/details/HeroReadingProgress.vue'
 import BookReadingActivityCard from '@/features/book/components/detail/details/BookReadingActivityCard.vue'
+import PersonalReviewToggle from '@/features/book/components/detail/details/PersonalReviewToggle.vue'
 import ReadAloudSyncMeter from '@/features/book/components/detail/details/ReadAloudSyncMeter.vue'
 import StoryGuideCard from '@/features/story-guide/components/StoryGuideCard.vue'
 import BookMissingFormatRequest from '@/features/book-requests/components/BookMissingFormatRequest.vue'
@@ -173,7 +174,12 @@ const mobileMoreMenuOpen = ref(false)
 const readMenuOpen = ref(false)
 const mobileReadMenuOpen = ref(false)
 const showSendDialog = ref(false)
-const showPersonalReview = ref(false)
+const showPersonalReview = ref(Boolean(props.book.personalNote?.trim()))
+const personalReviewExpanded = ref(false)
+const personalReviewId = useId()
+const personalReviewHeading = ref<HTMLElement | null>(null)
+const personalReviewEditor = ref<HTMLTextAreaElement | null>(null)
+const personalReviewEditButton = ref<HTMLButtonElement | null>(null)
 
 function togglePersonalReview() {
   showPersonalReview.value = !showPersonalReview.value
@@ -332,6 +338,7 @@ const isRatingLocked = computed(() => isLocked('rating'))
 const canViewKobo = computed(() => hasPermission('kobo_sync'))
 const canViewKoreader = computed(() => hasPermission('koreader_sync'))
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
+const canDeleteBook = computed(() => canDeleteInLibrary(props.book?.libraryId))
 const canManageReadingState = computed(() => hasPermission('library_edit_metadata'))
 const canMergeBook = computed(
   () => !isDemoRestrictedAccount.value && hasLibraryPermission(Permission.LibraryMergeBooks, props.book?.libraryId, 'editor'),
@@ -658,23 +665,39 @@ const {
   save: savePersonalNoteDraft,
 } = usePersonalNote(computed(() => props.book))
 
-const personalNoteUpdatedLabel = computed(() => (props.book.personalNoteUpdatedAt ? formatDateTime(props.book.personalNoteUpdatedAt) : null))
+const personalNoteUpdatedLabel = computed(() => (props.book.personalNoteUpdatedAt ? formatDate(props.book.personalNoteUpdatedAt) : null))
 
-function startVisiblePersonalNoteEdit() {
+function handleEditPersonalReview() {
   showPersonalReview.value = true
   startPersonalNoteEdit()
+  void nextTick(() => personalReviewEditor.value?.focus())
+}
+
+function handleReadPersonalReview() {
+  showPersonalReview.value = true
+  personalReviewExpanded.value = true
+  void nextTick(() => personalReviewHeading.value?.focus())
+}
+
+function handleCancelPersonalReview() {
+  cancelPersonalNoteEdit()
+  void nextTick(() => personalReviewEditButton.value?.focus())
 }
 
 watch(
   () => props.book.id,
   () => {
-    showPersonalReview.value = false
+    showPersonalReview.value = hasPersonalNote.value
+    personalReviewExpanded.value = false
   },
 )
 
 async function savePersonalNote() {
   const updated = await savePersonalNoteDraft()
-  if (updated) emit('saved', updated)
+  if (updated) {
+    emit('saved', updated)
+    void nextTick(() => personalReviewEditButton.value?.focus())
+  }
 }
 
 const bookIdRef = computed(() => props.book.id)
@@ -1089,10 +1112,6 @@ const seriesLinks = computed<SeriesDisplayLink[]>(() => {
   ]
 })
 
-function formatDateTime(iso: string): string {
-  return formatLocaleDate(new Date(iso), { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-}
-
 function formatAddedDateTime(iso: string): string {
   return formatLocaleDate(new Date(iso), {
     year: 'numeric',
@@ -1241,8 +1260,8 @@ function handleDeleteFromMenu() {
   promptDelete(props.book.id, deleteEditionsChoice(props.book, canDeleteInLibrary))
 }
 
-function canDeleteInLibrary(libraryId: number): boolean {
-  return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId)
+function canDeleteInLibrary(libraryId: number | undefined): boolean {
+  return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId, 'editor')
 }
 
 function handleSendFromMenu() {
@@ -1606,6 +1625,12 @@ watch(
               </DropdownMenuContent>
             </DropdownMenu>
             <HeroReadingProgress v-if="heroProgress !== null" :percentage="heroProgress" />
+            <PersonalReviewToggle
+              :expanded="showPersonalReview"
+              :controls="personalReviewId"
+              :has-review="hasPersonalNote"
+              @toggle="togglePersonalReview"
+            />
           </div>
         </div>
       </div>
@@ -1708,7 +1733,7 @@ watch(
               <Send class="size-3.5" />
             </button>
             <Popover
-              v-if="canManageReadingState || canEditMetadata || canMergeBook || canLinkBook || canUnlinkBook || hasPermission('library_delete_books')"
+              v-if="canManageReadingState || canEditMetadata || canMergeBook || canLinkBook || canUnlinkBook || canDeleteBook"
               v-model:open="moreMenuOpen"
             >
               <PopoverTrigger as-child>
@@ -1779,7 +1804,7 @@ watch(
                   {{ t('book.editions.remove') }}
                 </button>
                 <button
-                  v-if="hasPermission('library_delete_books')"
+                  v-if="canDeleteBook"
                   class="flex w-full items-center gap-2 px-2 py-1.5 text-start rounded-xs text-sm text-destructive hover:bg-destructive/10 transition-colors"
                   @click="handleDeleteFromMenu"
                 >
@@ -1887,17 +1912,12 @@ watch(
 
           <div class="w-px h-3.5 bg-border mx-1.5" />
 
-          <button
-            type="button"
-            :aria-label="t('book.detail.details.personalReview.toggleAria')"
-            class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
-            :class="{ 'text-primary hover:text-primary': showPersonalReview }"
-            @click="togglePersonalReview"
-          >
-            <StickyNote class="size-3.5" />
-            <span>{{ t('book.detail.details.personalReview.title') }}</span>
-            <span v-if="hasPersonalNote" class="size-1.5 rounded-full bg-primary" />
-          </button>
+          <PersonalReviewToggle
+            :expanded="showPersonalReview"
+            :controls="personalReviewId"
+            :has-review="hasPersonalNote"
+            @toggle="togglePersonalReview"
+          />
         </div>
       </div>
 
@@ -2092,42 +2112,55 @@ watch(
         </div>
       </div>
 
-      <!-- Collapsible Personal Review container -->
-      <div v-show="showPersonalReview" class="mt-4 p-4 border border-border/70 rounded-lg bg-card/60 shadow-sm">
-        <div class="mb-3 flex items-start justify-between gap-3">
+      <section
+        v-show="showPersonalReview"
+        :id="personalReviewId"
+        :aria-labelledby="`${personalReviewId}-heading`"
+        class="min-w-0 rounded-lg border border-border bg-card px-3 py-2.5"
+      >
+        <div class="mb-1.5 flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <p class="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
+            <h2
+              :id="`${personalReviewId}-heading`"
+              ref="personalReviewHeading"
+              tabindex="-1"
+              class="rounded-sm text-[11px] font-semibold tracking-wider text-muted-foreground uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
               {{ t('book.detail.details.personalReview.title') }}
-            </p>
-            <p v-if="personalNoteUpdatedLabel && !personalNoteEditing" class="mt-0.5 text-[11px] text-muted-foreground">
-              Updated {{ personalNoteUpdatedLabel }}
+            </h2>
+            <p v-if="personalNoteUpdatedLabel && !personalNoteEditing && hasPersonalNote" class="mt-0.5 text-[11px] text-muted-foreground">
+              {{ t('book.detail.details.personalReview.updated', { date: personalNoteUpdatedLabel }) }}
             </p>
           </div>
           <Tooltip v-if="!personalNoteEditing">
             <TooltipTrigger as-child>
               <button
+                ref="personalReviewEditButton"
                 type="button"
-                class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xs border border-input text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                class="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-input text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-11"
                 :aria-label="t('book.detail.details.personalReview.editAria')"
-                @click="startPersonalNoteEdit"
+                @click="handleEditPersonalReview"
               >
-                <Pencil class="size-3.5" />
+                <Pencil class="size-3.5" aria-hidden="true" />
               </button>
             </TooltipTrigger>
-            <TooltipContent>{{ hasPersonalNote ? 'Edit personal review' : 'Add personal review' }}</TooltipContent>
+            <TooltipContent>{{ t('book.detail.details.personalReview.editAria') }}</TooltipContent>
           </Tooltip>
         </div>
 
         <template v-if="personalNoteEditing">
           <textarea
+            ref="personalReviewEditor"
             v-model="personalNoteDraft"
-            class="min-h-24 max-h-72 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-relaxed text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
+            class="min-h-24 max-h-72 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-base leading-relaxed text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary sm:text-sm"
             rows="4"
+            dir="auto"
+            :aria-labelledby="`${personalReviewId}-heading`"
             :maxlength="PERSONAL_NOTE_MAX_LENGTH"
             :placeholder="t('book.detail.details.personalReview.placeholder')"
           />
           <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p class="text-[11px] text-muted-foreground">{{ personalNoteCharCount }}/{{ PERSONAL_NOTE_MAX_LENGTH }}</p>
+            <p class="text-[11px] text-muted-foreground">{{ formatNumber(personalNoteCharCount) }}/{{ formatNumber(PERSONAL_NOTE_MAX_LENGTH) }}</p>
             <div class="flex items-center gap-1.5">
               <Tooltip>
                 <TooltipTrigger as-child>
@@ -2150,7 +2183,7 @@ watch(
                     class="inline-flex h-8 w-8 items-center justify-center rounded-xs border border-input text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     :aria-label="t('book.detail.details.personalReview.cancelEditAria')"
                     :disabled="personalNoteSaving"
-                    @click="cancelPersonalNoteEdit"
+                    @click="handleCancelPersonalReview"
                   >
                     <X class="size-3.5" />
                   </button>
@@ -2164,27 +2197,27 @@ watch(
                 @click="savePersonalNote"
               >
                 <Check class="size-3.5" />
-                {{ personalNoteSaving ? 'Saving...' : 'Save' }}
+                {{ personalNoteSaving ? t('book.detail.details.saving') : t('common.save') }}
               </button>
             </div>
           </div>
-          <p v-if="personalNoteError" class="mt-2 text-xs text-rose-500">{{ personalNoteError }}</p>
+          <p v-if="personalNoteError" class="mt-2 text-xs text-destructive" role="alert">
+            {{ t('book.detail.details.personalReview.saveFailed') }}
+          </p>
         </template>
-        <template v-else-if="hasPersonalNote">
-          <p class="line-clamp-4 whitespace-pre-line break-words text-sm leading-relaxed text-foreground">{{ personalNotePreview }}</p>
-        </template>
+        <PersonalReviewText v-else-if="hasPersonalNote" v-model:expanded="personalReviewExpanded" :text="personalNotePreview" />
         <button
           v-else
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-md border border-dashed border-input px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
-          @click="startPersonalNoteEdit"
+          class="inline-flex items-center gap-1.5 rounded-md border border-dashed border-input px-3 py-2 text-sm text-foreground transition-colors hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
+          @click="handleEditPersonalReview"
         >
-          <Pencil class="size-3.5" />
-          Add personal review
+          <Pencil class="size-3.5" aria-hidden="true" />
+          {{ t('book.detail.details.personalReview.add') }}
         </button>
-      </div>
+      </section>
 
-      <section class="rounded-xl border border-border bg-card px-4 py-3.5">
+      <section class="@container/review-summary rounded-xl border border-border bg-card px-4 py-3.5">
         <div>
           <div class="flex items-baseline gap-3">
             <p class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -2211,19 +2244,33 @@ watch(
           />
           <p v-else class="mt-2 text-sm italic text-muted-foreground">{{ t('book.detail.details.noDescription') }}</p>
         </div>
-        <div class="mt-3 flex items-center gap-2.5 border-t border-border pt-3">
-          <p class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <div
+          class="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 border-t border-border pt-3 @min-[24rem]/review-summary:grid-cols-[auto_minmax(0,1fr)_auto]"
+        >
+          <p class="col-span-full text-[10px] font-semibold tracking-wider text-muted-foreground uppercase @min-[24rem]/review-summary:col-span-1">
             {{ t('book.detail.details.yourReview') }}
           </p>
-          <p class="truncate text-[11px] text-muted-foreground">
+          <p dir="auto" class="min-w-0 truncate text-start text-[11px] text-muted-foreground">
             {{ hasPersonalNote ? personalNotePreview : t('book.detail.details.reviewNotWritten') }}
           </p>
           <button
+            v-if="hasPersonalNote"
             type="button"
-            class="ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs font-medium transition-colors hover:bg-muted"
-            @click="startVisiblePersonalNoteEdit"
+            class="min-h-7 max-w-40 rounded-md border border-input px-2.5 text-xs font-medium wrap-anywhere text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 pointer-coarse:min-h-11"
+            :aria-controls="personalReviewId"
+            :disabled="personalNoteEditing"
+            @click="handleReadPersonalReview"
           >
-            <Pencil class="size-3" />
+            {{ t('book.detail.details.personalReview.read') }}
+          </button>
+          <button
+            v-else
+            type="button"
+            class="inline-flex min-h-7 max-w-40 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs font-medium wrap-anywhere text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
+            :aria-controls="personalReviewId"
+            @click="handleEditPersonalReview"
+          >
+            <Pencil class="size-3 shrink-0" aria-hidden="true" />
             {{ t('book.detail.details.writeReview') }}
           </button>
         </div>

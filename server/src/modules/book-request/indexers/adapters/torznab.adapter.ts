@@ -285,6 +285,7 @@ function parseItems(xml: string, indexerId: number, isProwlarrMam: boolean): Rel
     const downloadUrl = link && !isMagnetLink(link) ? link : undefined;
     // A bare count includes cover art, so it is a scoring penalty rather than a hard filter.
     const fileCount = toNumber(attrs.get('files'));
+    const grabs = toNumber(attrs.get('grabs'));
     const publishedAt = parseDate(item.pubDate);
     // What the tracker asks of a grab, which a proxy passes through from the tracker's own rules.
     // Torznab states the seed time in seconds; our column and the download clients want minutes.
@@ -313,6 +314,7 @@ function parseItems(xml: string, indexerId: number, isProwlarrMam: boolean): Rel
       ...(isProwlarrMam && title.endsWith(' [VIP]') ? { vipOnly: true } : {}),
       ...(publishedAt ? { publishedAt } : {}),
       ...(fileCount !== null ? { fileCount } : {}),
+      ...(grabs !== null && grabs >= 0 ? { grabs } : {}),
       ...(seedRatioGoal !== undefined ? { seedRatioGoal } : {}),
       ...(seedTimeMinutes !== undefined ? { seedTimeMinutes } : {}),
     });

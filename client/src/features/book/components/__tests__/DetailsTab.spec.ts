@@ -366,6 +366,32 @@ describe('DetailsTab - present state', () => {
     expect(wrapper.find('textarea').isVisible()).toBe(true)
   })
 
+  it('opens the full saved review from the synopsis without entering edit mode', async () => {
+    const note = 'The first paragraph.\n\nThe second paragraph.'
+    const wrapper = mount(DetailsTab, {
+      props: { book: makeBook({ personalNote: note }) },
+      global: globalStubs,
+    })
+    await flushPromises()
+
+    const toggle = wrapper.get('button[aria-label="Toggle personal review"]')
+    const review = wrapper.get(`[id="${toggle.attributes('aria-controls')}"]`)
+    expect(review.find('p.line-clamp-4').exists()).toBe(true)
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(review.attributes('style')).toContain('display: none')
+
+    const readButton = wrapper.findAll('button').find((button) => button.text() === 'Read review')
+    expect(readButton).toBeDefined()
+    await readButton!.trigger('click')
+
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(review.isVisible()).toBe(true)
+    expect(review.get('p[dir="auto"]').element.textContent).toBe(note)
+    expect(review.find('p.line-clamp-4').exists()).toBe(false)
+    expect(review.find('textarea').exists()).toBe(false)
+  })
+
   it('shows reading date fields when both dates are null and status is null', () => {
     const wrapper = mount(DetailsTab, {
       props: { book: makeBook({ status: 'present', readStatus: null }) },

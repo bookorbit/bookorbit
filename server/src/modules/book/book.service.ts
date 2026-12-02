@@ -1928,6 +1928,7 @@ export class BookService {
     this.logger.log(`[${event}] [start] fileId=${fileId} userId=${user.id} - delete file started`);
     try {
       const file = await this.verifyFileAccess(fileId, user);
+      await this.libraryService.verifyAccessLevel(user, file.libraryId, 'editor');
 
       using _write = libraryFilePolicy.beginWrite(file.libraryId, file.readOnly);
       using _paths = await this.paths.beginFileWrites([file.absolutePath], [file.libraryId]);
@@ -1982,7 +1983,7 @@ export class BookService {
         this.logger.log(`[${event}] [end] count=0 durationMs=${Date.now() - startedAt} deletedBooks=0 deletedFiles=0 - delete books completed`);
         return { total: 0, books: [], omitted: 0 };
       }
-      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user);
+      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user, 'editor');
       const rowIds = new Set(rows.map((row) => row.id));
       const deletedBookIds = [...new Set(bookIds)].filter((bookId) => rowIds.has(bookId));
       const auditedBookIds = deletedBookIds.slice(0, MAX_DELETION_AUDIT_BOOKS);
@@ -2055,7 +2056,7 @@ export class BookService {
         this.logger.log(`[${event}] [end] count=0 durationMs=${Date.now() - startedAt} deletedBooks=0 - missing book record deletion completed`);
         return { total: 0, books: [], omitted: 0 };
       }
-      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user);
+      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user, 'editor');
       const rowIds = new Set(rows.map((row) => row.id));
       const candidateIds = [...new Set(bookIds)].filter((bookId) => rowIds.has(bookId));
       // Audit titles are read first: the rows are gone once the delete commits.
@@ -4207,6 +4208,12 @@ export class BookService {
       );
       return { status: 'failed', code: 'failed', fieldsWritten: [], durationMs: 0, reason: 'unexpected error' };
     }
+  }
+
+  async getPersonalNote(id: number, user: RequestUser): Promise<Pick<BookDetailDto, 'personalNote'>> {
+    await this.verifyBookAccess(id, user);
+    const note = await this.userBookNoteService.findOne(user.id, id);
+    return { personalNote: note?.note ?? null };
   }
 
   async updatePersonalNote(id: number, dto: UpdatePersonalNoteDto, user: RequestUser): Promise<BookDetailDto> {

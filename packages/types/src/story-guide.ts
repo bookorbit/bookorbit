@@ -7,6 +7,13 @@ export const STORY_GUIDE_FEATURE = "story-guides";
 /** Payload formats this server can serve, oldest first. */
 export const STORY_GUIDE_FORMATS = [1] as const;
 
+/** The book file formats a story guide reads, as `book_files.format` names them. */
+export const STORY_GUIDE_TEXT_FORMATS: readonly string[] = ["epub", "kepub", "mobi", "azw3", "azw"];
+
+export function isStoryGuideTextFormat(format: string | null | undefined): boolean {
+  return !!format && STORY_GUIDE_TEXT_FORMATS.includes(format.toLowerCase());
+}
+
 export const STORY_GUIDE_BUILD_REASONS = ["off", "no-text-file", "language", "too-short", "too-long", "too-large", "unreadable", "checking"] as const;
 /** Why a book cannot be built now. A client that does not know a reason shows the generic sentence. */
 export type StoryGuideBuildReason = (typeof STORY_GUIDE_BUILD_REASONS)[number];

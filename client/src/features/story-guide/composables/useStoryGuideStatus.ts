@@ -60,6 +60,8 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
   const pending = ref<StoryGuideAction | null>(null)
   /** Shown under a paused job's sentence for a few seconds after Try again found the same cause. */
   const stillTheCase = ref(false)
+  /** The first ask for this book has finished, or there was nothing to ask; a null status then means there is none. */
+  const answered = ref(false)
 
   const mayBuild = computed(() => hasPermission(Permission.LibraryGenerateStoryGuide))
   const managesSettings = computed(() => hasPermission(Permission.ManageAppSettings))
@@ -269,11 +271,20 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
     checkingWait = STORY_GUIDE_CHECKING_AGAIN_MS
     pending.value = null
     stillTheCase.value = false
-    if (!mayBuild.value) return
+    answered.value = false
+    if (!mayBuild.value) {
+      answered.value = true
+      return
+    }
     await ensureAppInfo()
-    if (current !== generation || !serverOffersGuides()) return
+    if (current !== generation) return
+    if (!serverOffersGuides()) {
+      answered.value = true
+      return
+    }
     await fetchStatus(current)
     if (current !== generation) return
+    answered.value = true
     startWatching(current)
     schedule()
   }
@@ -355,5 +366,5 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
   })
 
-  return { status, presentation, pending, perform, reload: load }
+  return { status, presentation, pending, answered, perform, reload: load }
 }

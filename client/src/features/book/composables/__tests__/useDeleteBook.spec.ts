@@ -18,6 +18,7 @@ vi.mock('@/features/library/composables/useLibraries', () => ({
     libraries: ref([
       { id: 1, accessLevel: 'editor' },
       { id: 2, accessLevel: 'editor' },
+      { id: 9, accessLevel: 'viewer' },
     ]),
   }),
 }))
@@ -56,7 +57,7 @@ const detail = {
       status: 'present',
       isLead: false,
     },
-    { bookId: 30, libraryId: 9, libraryName: 'Hidden', title: 'Dune', formats: ['pdf'], mediaKind: 'ebook', status: 'present', isLead: false },
+    { bookId: 30, libraryId: 9, libraryName: 'Shared', title: 'Dune', formats: ['pdf'], mediaKind: 'ebook', status: 'present', isLead: false },
   ],
 } as unknown as BookDetail
 
@@ -68,7 +69,7 @@ describe('useDeleteBook', () => {
     mocks.refreshLibraryCounts.mockReset()
   })
 
-  it('looks up a linked card’s editions and deletes them all when asked', async () => {
+  it('looks up a linked card’s editions and deletes only editable editions when asked', async () => {
     const deleted: number[] = []
     const del = useDeleteBook((id) => deleted.push(id))
     mocks.api.mockResolvedValueOnce(json(detail))

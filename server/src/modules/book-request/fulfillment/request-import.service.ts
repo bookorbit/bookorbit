@@ -332,12 +332,12 @@ export class RequestImportService implements OnApplicationBootstrap {
       }
     }
 
-    // The watcher will also see the new file. `ingestFromWatchedFolder` short-circuits on the row
-    // we just created and simply requeues it, so calling both is idempotent - and it means a
-    // failed watcher startup does not silently strand every import at "importing".
-    await this.dockIngest.ingestFromWatchedFolder(placement.primaryDestPath).catch((err: unknown) => {
+    // This is what queues the row. The watcher sees the file as soon as its first bytes land and
+    // queues it too, but the dock leaves a claimed row alone until every file has the size its
+    // source had, so a copy that outlasts the watcher's patience is never read half-written.
+    await this.dockIngest.queuePlacedFile(placement.primaryDestPath).catch((err: unknown) => {
       this.logger.warn(
-        `[book_request.import] [fail] requestId=${request.id} dockFileId=${dockRow.id} error="${sanitizeLogValue(err instanceof Error ? err.message : String(err))}" - could not queue the dock row, leaving it to the watcher`,
+        `[book_request.import] [fail] requestId=${request.id} dockFileId=${dockRow.id} error="${sanitizeLogValue(err instanceof Error ? err.message : String(err))}" - could not queue the dock row, leaving it to the next Book Dock rescan`,
       );
     });
 

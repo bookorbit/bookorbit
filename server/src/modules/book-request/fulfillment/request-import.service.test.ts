@@ -62,7 +62,7 @@ async function makeHarness(options: { useHardlinks?: boolean; stagesLocally?: bo
   };
   const gateway = { emitProgress: vi.fn(), emitChanged: vi.fn() };
   const fulfillment = { failDownload: vi.fn().mockResolvedValue(undefined), holdForReview: vi.fn().mockResolvedValue(undefined) };
-  const dockIngest = { ingestFromWatchedFolder: vi.fn().mockResolvedValue(null) };
+  const dockIngest = { queuePlacedFile: vi.fn().mockResolvedValue(undefined) };
   const audit = { record: vi.fn().mockResolvedValue(undefined) };
   const removal = {
     cleanupStagedDirectDownload: vi.fn().mockResolvedValue(undefined),
@@ -330,7 +330,7 @@ describe('RequestImportService.importDownload', () => {
       await harness.service.importDownload(download(source));
 
       expect(harness.dockRepo.deleteById).toHaveBeenCalledWith(100);
-      expect(harness.dockIngest.ingestFromWatchedFolder).not.toHaveBeenCalled();
+      expect(harness.dockIngest.queuePlacedFile).not.toHaveBeenCalled();
       await expect(readFile(join(harness.bookDockPath, 'request-7-dune.epub'), 'utf8')).rejects.toThrow();
     });
 
@@ -825,7 +825,7 @@ describe('RequestImportService.importDownload', () => {
 
     await harness.service.importDownload(download(source));
 
-    expect(harness.dockIngest.ingestFromWatchedFolder).toHaveBeenCalledWith(join(harness.bookDockPath, 'request-7-dune.epub'));
+    expect(harness.dockIngest.queuePlacedFile).toHaveBeenCalledWith(join(harness.bookDockPath, 'request-7-dune.epub'));
     expect(harness.downloads.update).toHaveBeenCalledWith(11, expect.objectContaining({ status: 'importing', bookDockFileId: 100 }));
     expect(harness.requests.updateIf).toHaveBeenCalledWith(
       7,

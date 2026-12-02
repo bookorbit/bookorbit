@@ -1,7 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { primeServerTextCatalog, resetServerTextCache } from '../../common/i18n/server-text';
 import { AchievementService } from './achievement.service';
-import { AchievementEventsService, ACHIEVEMENT_EVENT_BACKFILL, ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED } from './achievement-events.service';
+import { BadRequestException } from '@nestjs/common';
+import {
+  AchievementEventsService,
+  ACHIEVEMENT_EVENT_ANNOTATION_CREATED,
+  ACHIEVEMENT_EVENT_BACKFILL,
+  ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED,
+  ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+  ACHIEVEMENT_EVENT_COLLECTION_CREATED,
+  ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
+} from './achievement-events.service';
 
 function makeRepo() {
   return {
@@ -11,6 +20,10 @@ function makeRepo() {
     findUserEarnedKeys: vi.fn().mockResolvedValue(new Set()),
     findUserIsSuperuser: vi.fn().mockResolvedValue(false),
     findUserTimeZone: vi.fn().mockResolvedValue('UTC'),
+    findUserReset: vi.fn().mockResolvedValue(null),
+    resetUser: vi.fn().mockResolvedValue(0),
+    hasReadClosedSince: vi.fn().mockResolvedValue(true),
+    isAnnotationCounted: vi.fn().mockResolvedValue(true),
     award: vi.fn().mockResolvedValue({ id: 1, achievementKey: 'test', userId: 1, awardedAt: new Date(), contextJson: null }),
     upsertCatalogue: vi.fn().mockResolvedValue(undefined),
     backfillExistingCelebrations: vi.fn().mockResolvedValue(0),
@@ -336,7 +349,7 @@ describe('AchievementService', () => {
       const result = await service.getCatalogue({ id: 1, isSuperuser: false } as never);
       const item = result.categories.find((c) => c.key === 'reading')?.achievements.find((a) => a.key === 'marathoner');
       expect(item?.currentProgress).toBe(45);
-      expect(repo.getMaxSessionMinutes).toHaveBeenCalledWith(1);
+      expect(repo.getMaxSessionMinutes).toHaveBeenCalledWith(1, null);
     });
 
     it('skips progress computation for earned single-badge achievements', async () => {
@@ -393,7 +406,7 @@ describe('AchievementService', () => {
       const result = await service.getCatalogue({ id: 1, isSuperuser: false } as never);
       const item = result.categories.find((c) => c.key === 'library')?.achievements.find((a) => a.key === 'curator');
       expect(item?.currentProgress).toBe(6);
-      expect(repo.countCollections).toHaveBeenCalledWith(1);
+      expect(repo.countCollections).toHaveBeenCalledWith(1, null);
     });
 
     it('returns author_deep_dive progress from max books per author', async () => {
@@ -541,7 +554,7 @@ describe('AchievementService', () => {
       const result = await service.getCatalogue({ id: 1, isSuperuser: false } as never);
       const item = result.categories.find((c) => c.key === 'dedication')?.achievements.find((a) => a.key === 'year_round_reader');
       expect(item?.currentProgress).toBe(10);
-      expect(repo.countDistinctMonthsWithReading).toHaveBeenCalledWith(1, new Date().getUTCFullYear());
+      expect(repo.countDistinctMonthsWithReading).toHaveBeenCalledWith(1, null, new Date().getUTCFullYear());
     });
 
     it('returns null progress for consistent_reader', async () => {
@@ -707,7 +720,7 @@ describe('AchievementService', () => {
       await service.handleEvent(ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, { userId: 1, bookId: 5, newStatus: 'read' });
 
       expect(registry.evaluate).toHaveBeenCalledTimes(2);
-      expect(repo.award).toHaveBeenCalledWith(1, 'books_finished_1', { count: 1 });
+      expect(repo.award).toHaveBeenCalledWith(1, 'books_finished_1', { count: 1 }, 0);
       expect(notificationService.notify).toHaveBeenCalledOnce();
       expect(notificationService.notify).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -751,7 +764,7 @@ describe('AchievementService', () => {
 
       await service.handleEvent(ACHIEVEMENT_EVENT_BACKFILL, { userId: 1 });
 
-      expect(repo.award).toHaveBeenCalledWith(1, 'power_hour', { pages: 112 });
+      expect(repo.award).toHaveBeenCalledWith(1, 'power_hour', { pages: 112 }, 0);
       expect(notificationService.notify).not.toHaveBeenCalled();
     });
 
@@ -766,6 +779,117 @@ describe('AchievementService', () => {
     it('handles errors gracefully', async () => {
       registry.evaluate.mockRejectedValue(new Error('DB timeout'));
       await expect(service.handleEvent(ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, { userId: 1, bookId: 5, newStatus: 'read' })).resolves.toBeUndefined();
+    });
+  });
+
+  describe('after a reset', () => {
+    const user = { id: 1, isSuperuser: false, settings: { timezone: 'America/New_York' } } as never;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      // 03:00 UTC on 1 Dec is still 30 Nov in New York.
+      vi.setSystemTime(new Date('2026-12-01T03:00:00.000Z'));
+      repo.findUserTimeZone.mockResolvedValue('America/New_York');
+      repo.findUserReset.mockResolvedValue({ countFrom: '2026-11-20', generation: 3 });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('passes the cutoff, as the start of that day in the reader timezone, to every evaluation', async () => {
+      await service.handleEvent(ACHIEVEMENT_EVENT_BACKFILL, { userId: 1 });
+
+      expect(registry.evaluate).toHaveBeenCalledWith(
+        expect.objectContaining({ cutoff: { day: '2026-11-20', from: new Date('2026-11-20T05:00:00.000Z') } }),
+        expect.any(Set),
+      );
+    });
+
+    it('awards under the reset generation it read before evaluating', async () => {
+      registry.evaluate.mockResolvedValueOnce([{ key: 'bookmarked', context: null }]).mockResolvedValueOnce([]);
+
+      await service.handleEvent(ACHIEVEMENT_EVENT_BACKFILL, { userId: 1 });
+
+      expect(repo.award).toHaveBeenCalledWith(1, 'bookmarked', null, 3);
+      expect(repo.findUserReset.mock.invocationCallOrder[0]).toBeLessThan(registry.evaluate.mock.invocationCallOrder[0]);
+    });
+
+    it('ignores a session that started before the cutoff, such as a device catching up', async () => {
+      await service.handleEvent(ACHIEVEMENT_EVENT_READING_SESSION_SAVED, { userId: 1, startedAt: new Date('2026-11-19T23:00:00.000Z') });
+
+      expect(registry.evaluate).not.toHaveBeenCalled();
+    });
+
+    it('evaluates a session that started on or after the cutoff', async () => {
+      await service.handleEvent(ACHIEVEMENT_EVENT_READING_SESSION_SAVED, { userId: 1, startedAt: new Date('2026-11-20T06:00:00.000Z') });
+
+      expect(registry.evaluate).toHaveBeenCalledOnce();
+    });
+
+    it('ignores a book finished on a date before the cutoff', async () => {
+      repo.hasReadClosedSince.mockResolvedValue(false);
+
+      await service.handleEvent(ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, { userId: 1, bookId: 5, newStatus: 'read' });
+
+      expect(repo.hasReadClosedSince).toHaveBeenCalledWith(1, expect.objectContaining({ day: '2026-11-20' }), 5, 'completed');
+      expect(registry.evaluate).not.toHaveBeenCalled();
+    });
+
+    it('checks an abandoned book by its abandoned read', async () => {
+      await service.handleEvent(ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, { userId: 1, bookId: 5, newStatus: 'abandoned' });
+
+      expect(repo.hasReadClosedSince).toHaveBeenCalledWith(1, expect.anything(), 5, 'abandoned');
+      expect(registry.evaluate).toHaveBeenCalledOnce();
+    });
+
+    it('ignores an annotation made before the cutoff', async () => {
+      repo.isAnnotationCounted.mockResolvedValue(false);
+
+      await service.handleEvent(ACHIEVEMENT_EVENT_ANNOTATION_CREATED, { userId: 1, bookId: 5, annotationId: 44 });
+
+      expect(repo.isAnnotationCounted).toHaveBeenCalledWith(1, expect.anything(), 44);
+      expect(registry.evaluate).not.toHaveBeenCalled();
+    });
+
+    it('ignores a rating given before a cutoff that starts tomorrow', async () => {
+      repo.findUserReset.mockResolvedValue({ countFrom: '2026-12-01', generation: 3 });
+
+      await service.handleEvent(ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, { userId: 1, bookIds: [5], rating: 5 });
+
+      expect(registry.evaluate).not.toHaveBeenCalled();
+    });
+
+    it('leaves events that only lead to filtered database reads alone', async () => {
+      await service.handleEvent(ACHIEVEMENT_EVENT_COLLECTION_CREATED, { userId: 1, collectionId: 2 });
+
+      expect(registry.evaluate).toHaveBeenCalledOnce();
+    });
+
+    it('resets from tomorrow in the reader timezone by default, then backfills before returning the catalogue', async () => {
+      repo.resetUser.mockResolvedValue(12);
+      repo.findUserReset.mockResolvedValue({ countFrom: '2026-12-01', generation: 4 });
+
+      const result = await service.resetAchievements(user, undefined);
+
+      expect(repo.resetUser).toHaveBeenCalledWith(1, '2026-12-01');
+      expect(registry.evaluate).toHaveBeenCalledWith(expect.objectContaining({ eventName: ACHIEVEMENT_EVENT_BACKFILL }), expect.any(Set));
+      expect(repo.resetUser.mock.invocationCallOrder[0]).toBeLessThan(registry.evaluate.mock.invocationCallOrder[0]);
+      expect(result.countingFrom).toBe('2026-12-01');
+      expect(notificationService.notify).not.toHaveBeenCalled();
+    });
+
+    it('accepts a past day', async () => {
+      await service.resetAchievements(user, '2026-10-16');
+
+      expect(repo.resetUser).toHaveBeenCalledWith(1, '2026-10-16');
+    });
+
+    it('rejects a day after tomorrow and impossible dates without touching anything', async () => {
+      await expect(service.resetAchievements(user, '2026-12-02')).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.resetAchievements(user, '2026-02-30')).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(repo.resetUser).not.toHaveBeenCalled();
     });
   });
 

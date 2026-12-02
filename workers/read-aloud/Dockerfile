@@ -38,12 +38,24 @@ RUN cd /deploy && \
     fi
 
 FROM ${NODE_IMAGE} AS runtime
+ARG TARGETARCH
 WORKDIR /app
 # The worker never runs npm, and the npm bundled with the base image carries its own copies of
 # packages such as undici and brace-expansion that the workspace overrides cannot reach.
+# Mesa's Vulkan drivers let READ_ALOUD_CTC_DEVICE=webgpu reach an AMD or Intel GPU passed in through
+# /dev/dri; ONNX Runtime has no WebGPU provider on linux/arm64. Lavapipe, Mesa's CPU driver, is
+# removed: WebGPU on it is slower than the cpu device, and it would let the startup probe pass on a
+# host whose GPU was never passed in.
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     apt-get install -y --no-install-recommends ca-certificates ffmpeg tini && \
+    if [ "$TARGETARCH" = "amd64" ]; then \
+      apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers && \
+      rm -f /usr/share/vulkan/icd.d/lvp_icd*.json && \
+      ls /usr/share/vulkan/icd.d | grep -q '^radeon_icd' && \
+      ls /usr/share/vulkan/icd.d | grep -q '^intel_icd' && \
+      ! ls /usr/share/vulkan/icd.d | grep -q '^lvp_icd'; \
+    fi && \
     rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
     mkdir -p /data/read-aloud/jobs /data/read-aloud/tmp /data/read-aloud/ghost-story && \
     chown -R node:node /data

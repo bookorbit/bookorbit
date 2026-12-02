@@ -5,6 +5,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -146,7 +147,7 @@ export class BookController {
     },
   })
   async deleteBooks(@Body() dto: DeleteBooksDto, @CurrentUser() user: RequestUser) {
-    const ids = await this.bookService.resolveSelectionToIds(dto, user);
+    const ids = await this.bookService.resolveSelectionToIds(dto, user, 'editor');
     return this.bookService.deleteBooks(ids, user);
   }
 
@@ -584,6 +585,13 @@ export class BookController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async saveAudioProgress(@Param('id', ParseIntPipe) id: number, @Body() dto: UpsertAudioProgressDto, @CurrentUser() user: RequestUser) {
     await this.bookService.saveAudioProgress(user.id, id, dto, user);
+  }
+
+  @ResolvesMergedBook({ params: ['id'] })
+  @Get(':id/personal-note')
+  @Header('Cache-Control', 'private, no-store')
+  getPersonalNote(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
+    return this.bookService.getPersonalNote(id, user);
   }
 
   @ResolvesMergedBook({ params: ['id'] })

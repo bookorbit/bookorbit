@@ -84,6 +84,7 @@ const props = withDefaults(
     // Selection is query-scoped (all matching across pages), so individual ids aren't enumerable.
     queryScoped?: boolean
     metadataEditable?: boolean
+    canDelete?: boolean
     readOnlySelection?: boolean
     /** Present when the user may merge books here; its reason says why this selection cannot be merged. */
     merge?: MergeSelectionState | null
@@ -217,7 +218,7 @@ function handleHideInFlight() {
   emit('hide-in-flight')
 }
 
-const canConfirmDelete = computed(() => props.count <= 50 || deleteInput.value === 'DELETE')
+const canConfirmDelete = computed(() => props.canDelete && props.count > 0 && (props.count <= 50 || deleteInput.value === 'DELETE'))
 const canApplyFieldValue = computed(() => {
   if (!numericFieldSelected.value) return true
   const trimmed = fieldValue.value.trim()
@@ -235,6 +236,10 @@ function onConfirmDelete() {
   confirmingDelete.value = false
   deleteInput.value = ''
   includeOtherEditions.value = false
+}
+
+function openDeleteConfirmation() {
+  confirmingDelete.value = true
 }
 
 function openReadingStateEditor() {
@@ -368,6 +373,13 @@ function applyFieldEdit() {
   emit('set-field', bulkField.value, value)
   resetFieldEditor()
 }
+
+watch(
+  () => props.canDelete,
+  (allowed) => {
+    if (!allowed) cancelDelete()
+  },
+)
 
 watch(
   () => props.visible,
@@ -699,16 +711,16 @@ watch(
               <TooltipContent side="top">{{ t('components.selectionActionBar.moreActions') }}</TooltipContent>
             </Tooltip>
 
-            <div v-if="hasPermission('library_delete_books')" :class="DIVIDER" />
+            <div v-if="canDelete" :class="DIVIDER" />
 
-            <Tooltip v-if="hasPermission('library_delete_books')">
+            <Tooltip v-if="canDelete">
               <TooltipTrigger as-child>
                 <button
                   data-testid="action-delete"
                   :disabled="count === 0"
                   :class="[BTN_ICON, count > 0 ? BTN_DESTRUCTIVE : BTN_DISABLED]"
                   :aria-label="t('components.selectionActionBar.deleteSelected')"
-                  @click="confirmingDelete = true"
+                  @click="openDeleteConfirmation"
                 >
                   <Trash2 :size="ICON_SIZE" />
                 </button>
