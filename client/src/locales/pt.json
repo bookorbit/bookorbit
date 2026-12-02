@@ -694,6 +694,23 @@
         "achievementsDisabled": "Conquistas desabilitadas",
         "achievementsSaveFailed": "Falha ao atualizar a preferência de conquista"
       },
+      "achievementReset": {
+        "title": "Redefinir conquistas",
+        "hint": "Comece novamente e conte apenas leituras a partir de um dia escolhido.",
+        "action": "Redefinir",
+        "dialogTitle": "Redefinir conquistas?",
+        "dialogDescription": "Cada conquista adquirida é removida, e somente a leitura em ou depois do dia inicial conta para eles novamente. As conquistas sobre a própria biblioteca, tais como quantos livros ela possui, regressam imediatamente.",
+        "startLegend": "Comece a contar",
+        "startTomorrow": "Amanhã",
+        "startTomorrowHint": "Nenhum registro até hoje, incluindo uma nova importação.",
+        "startDate": "De uma data",
+        "startDateHint": "Leitura em ou após o dia em que você escolher novamente conta.",
+        "dateLabel": "Primeiro dia que conta",
+        "confirm": "Redefinir conquistas",
+        "done": "Conquistas redefinidas. Contagem de {date}.",
+        "doneNoDate": "Conquistas redefinidas.",
+        "failed": "Falha ao redefinir conquistas"
+      },
       "preferences": {
         "saveFailed": "Falha ao salvar preferências",
         "saved": "Preferências salvas"
@@ -1930,12 +1947,18 @@
             "deleteFixes": "Apagar também",
             "continue": "Avançar",
             "typeTitle": "Isso não pode ser desfeito",
+            "typeBody": "A construção das mesmas envia novamente o texto de cada livro para o provedor novamente.",
             "delete": "Apagar tudo",
+            "deleted": "{count, plural, one {# guia da história deletado} other {# guias da história deletados}}",
+            "countChanged": "O número de guias de história mudou, então nada foi excluído. Verifique o novo número e tente novamente.",
             "deleteFailed": "Não foi possível excluir as guias de história.",
             "speeds": {
               "title": "Velocidade do modelo",
+              "brief": "Os tempos de construção são estimados das construções terminadas mais recentes em cada modelo. Até que um modelo tenha terminado, apenas o custo é mostrado.",
               "loading": "Lendo velocidades do modelo",
               "loadFailed": "Falha ao ler as velocidades do modelo.",
+              "none": "Nenhum modelo possui a velocidade medida. A velocidade de cada modelo é aprendida com a próxima compilação termina.",
+              "learned": "{count, plural, one {Ganhou por # construir, o mais novo em {date}} other {Ganhou por até # construções, o mais novo em {date}}}",
               "onConnection": "em {connection}",
               "modelAtEffort": "{model} a {level} esforço",
               "perCall": "{time} por chamada",
@@ -1950,13 +1973,16 @@
               "reset": "Redefinir",
               "resetLabel": "Redefinir a velocidade do {model}",
               "resetTitle": "Redefinir a velocidade deste modelo?",
+              "resetBody": "As execuções em {model} não mostrarão um horário novamente até que uma delas termine.",
               "resetDone": "Redefinir velocidade para {model}",
               "resetFailed": "Não foi possível redefinir a velocidade."
             }
           },
           "errors": {
-            "range": "Insira um número natural do {min} ao {max}."
+            "range": "Insira um número natural do {min} ao {max}.",
+            "dollars": "Insira um valor em dólares até {max}, ou deixe-o vazio."
           },
+          "hint": "Desligar um recurso para novos trabalhos e pausa compilações em execução. O que já foi construído permanece disponível.",
           "columns": {
             "feature": "Recurso",
             "runsOn": "Executa em",
@@ -1979,13 +2005,24 @@
           "stateFailing": "Falhando",
           "optionalSlot": "{slot}, opcional",
           "limitsLine": {
-            "readerNone": "Sem limite para cada leitor"
+            "builds": "{count, plural, one {Livros até {words} palavras, # contrução por vez} other {Livros até {words} palavras, # construções por vez}}",
+            "reader": "{count, plural, one {Cada leitor: {dollars} ou # responde um mês} other {Cada leitor: {dollars} ou # responde um mês}}",
+            "readerDollars": "Cada leitor: {dollars} um mês",
+            "readerAnswers": "{count, plural, one {Cada leitor: # responde um mês} other {Cada leitor: # responde um mês}}",
+            "readerNone": "Sem limite para cada leitor",
+            "none": "Nenhum do seu"
           },
+          "monthBuilds": "{count, plural, one {# construa} other {# construa}}",
+          "monthRequests": "{count, plural, one {# solicitação} other {# solicitações}}",
           "editNamed": "Editar {name}",
-          "goToSlot": "Ir para {slot}"
+          "slotFailing": "O slot {slot} está falhando, então novas solicitações falharão até que ele funcione novamente.",
+          "goToSlot": "Ir para {slot}",
+          "noOwnLimits": "{name} não há nenhum limite próprio. O seu limite mensal está abaixo do Spending.",
+          "privacyFirst": "A decisão de ativar pede para confirmar o que é enviado primeiro para o fornecedor."
         },
         "spending": {
           "title": "Despesas",
+          "hint": "Os meses são executados no fuso horário do servidor. Em 80% desta página, há um aviso; em 100% novos pedidos param e pausa até que o limite seja aumentado ou o mês seja girado.",
           "loadFailed": "Não foi possível carregar os limites de gastos.",
           "columns": {
             "appliesTo": "Aplica-se a",
@@ -1994,10 +2031,15 @@
             "used": "Usado"
           },
           "server": "Todo o servidor",
+          "serverSub": "Cada recurso, teste e experimente",
           "builds": "Construções sem preços",
+          "buildsSub": "Conta compilações de guias de história quando um modelo em uso não tem preço",
           "noLimit": "Sem limite",
           "sharesServer": "Compartilha os servidores",
           "sharesPlaceholder": "Compartilha o {amount} do servidor",
+          "buildsLimit": "{count, plural, one {# constrói um mês} other {# constróem um mês}}",
+          "buildsCount": "{count, plural, one {# compila} other {# compilam}}",
+          "reserved": "{amount} reservada para compilações em andamento",
           "usedLabel": "{name}: parte do limite mensal usado",
           "editNamed": "Editar o limite para {name}",
           "monthlyLimit": "Limite mensal ($)",
@@ -2007,6 +2049,7 @@
           "featureBuildsBrief": "Aplica-se quando um slot que ele usa não tem preços. Vazio para nenhum limite.",
           "serverBuildsBrief": "Aplica-se quando um slot em uso não tem preços. Vazio para nenhum limite.",
           "countsBuilds": "Um modelo em uso não tem preço, então seu custo não pode ser contabilizado. Construções por mês é o limite que se aplica.",
+          "checks": "Testes de provedor e Experimente custará {cost} este mês, contado no total do servidor.",
           "save": "Salvar",
           "saved": "Limite {name} salvo",
           "saveFailed": "Impossível salvar o limite."
@@ -2022,6 +2065,7 @@
           "months": "Por mês",
           "byFeature": "Por recurso",
           "byModel": "Por modelo",
+          "costliest": "Compilações mais custosa",
           "recentErrors": "Erros recentes",
           "empty": "Nenhum pedido neste período.",
           "noJobs": "Nenhuma construção neste período.",
@@ -2071,9 +2115,15 @@
           "other": "Outro",
           "otherBrief": "Qualquer servidor que fale a API OpenAI",
           "warnings": {
+            "anthropic": "Use Anthropic Messages com esta URL. O estilo OpenAI-v1/ endpoint da Anthropic's não é destinado a produção e ignora esquemas JSON.",
             "gemini": "O Google chama esse beta de extremidade, e rejeita chaves de API que não têm restrições.",
+            "openrouter": "Solicita ao OpenRouter que use apenas provedores que suportam cada parâmetro, então um modelo sem suporte a esquema JSON falha ao invés de retornar texto perdido.",
+            "opencodezen": "Modelos livres são para OpenCode e retornam 403 de outros clientes. Use um modelo pago ou OpenCode Go.",
+            "opencodego": "O OpenCode Go precisa de uma assinatura e uma chave API do console OpenCode. A BookOrbit envia automaticamente um ID de sessão.",
+            "cliproxyapi": "Use uma chave de cliente de sua lista de chaves, não da chave do Centro de Gerenciamento. Sua lista de modelos mistura cada conta conectada.",
             "ollama": "Pequenos modelos locais são pouco confiáveis em JSON.",
-            "lmstudio": "O LM Studio avisa que modelos sob 7B muitas vezes não podem seguir um esquema JSON."
+            "lmstudio": "O LM Studio avisa que modelos sob 7B muitas vezes não podem seguir um esquema JSON.",
+            "azure": "O campo modelo recebe um nome de implantação. Coloque a chave no cabeçalho de api-key abaixo."
           }
         },
         "sheet": {
@@ -2085,12 +2135,18 @@
             "details": "Detalhes",
             "test": "Testar"
           },
+          "descriptions": {
+            "provider": "Escolha um provedor, ou cole o URL. Escolhendo apenas um preenchimento na próxima etapa.",
+            "details": "Onde chegar ao provedor e à chave que ele espera.",
+            "test": "Cada checagem é executada contra o fornecedor com uma solicitação muito pequena."
+          },
           "next": "Seguinte",
           "back": "Voltar",
           "runTest": "Testar",
           "save": "Salvar",
           "saving": "Salvando",
           "pasteLabel": "Ou cole uma URL",
+          "pasteBrief": "O provedor e o tipo de API são escolhidos a partir do endereço.",
           "pastePlaceholder": "https://api.example.com/v1",
           "pasteUse": "Usar URL",
           "name": "Nome",
@@ -2108,6 +2164,7 @@
           "hideKey": "Ocultar chave",
           "advanced": "Avançado",
           "headers": "Cabeçalhos extras",
+          "headersBrief": "Enviado com todas as solicitações. Os valores são ocultos após salvar.",
           "headerName": "Nome do cabeçalho",
           "headerValue": "Valor",
           "addHeader": "Adicionar cabeçalho",
@@ -2127,6 +2184,7 @@
           "testModelBrief": "O modelo de pedidos de teste. Altere-o para testar outro.",
           "testAgain": "Testar novamente",
           "saveWithFailureTitle": "Salvar sem teste de passagem?",
+          "saveWithFailureBody": "Um provedor pode ser brevemente cair. A conexão aparece como não testada até que um teste passe.",
           "saveAnyway": "Salvar mesmo assim",
           "saved": "{name} salvo",
           "saveFailed": "Não foi possível salvar a conexão.",
@@ -2146,8 +2204,10 @@
           "notRun": "Não foi marcado, porque uma verificação anterior falhou.",
           "steps": {
             "reach": "Alcançou o servidor",
+            "reachDone": "Buscando {host} em {ms} ms",
             "key": "Chave aceita",
             "models": "Modelos encontrados",
+            "modelsDone": "{count, plural, one {# modelo encontrado} other {# modelos encontrados}}",
             "json": "Respondido em JSON",
             "jsonDone": "Respondido em JSON: {how}",
             "usage": "Uso de token reportado",
@@ -2163,8 +2223,11 @@
           "unreachable": "Não foi possível acessar o servidor. Verifique a URL e se o servidor está rodando.",
           "timeout": "O servidor levou muito tempo para responder.",
           "tls": "O certificado do servidor não foi aceito.",
+          "redirect": "Esta URL redireciona para outro lugar. Digite o endereço apontado.",
+          "web-page": "Essa URL foi respondida com uma página da web, não com uma API.",
           "blocked-address": "Este endereço não é permitido.",
           "invalid-url": "Esta não é uma URL de provedor que o servidor pode usar.",
+          "key-rejected": "O provedor rejeitou a chave. Verifique a chave.",
           "key-unreadable": "A chave salva não pode ser lida. Insira novamente.",
           "out-of-credit": "A conta do provedor está sem crédito.",
           "spend-limit": "A conta do provedor atingiu seu limite de gastos.",
@@ -3549,6 +3612,11 @@
         "metadataModeSafeMerge": "Mesclagem segura (recomendado)",
         "metadataModeFetchedOnly": "Apenas buscados",
         "metadataModeEmbeddedOnly": "Apenas embutidos",
+        "metadataModeHint": {
+          "safe_merge": "Usa o que os provedores encontraram onde o possuem, e os próprios detalhes de todo o arquivo. As suas edições sempre ganham.",
+          "fetched_only": "Usa apenas os provedores que foram encontrados e ignora os detalhes do próprio arquivo. As suas edições sempre vencem.",
+          "embedded_only": "Usa apenas os detalhes do próprio arquivo e arquivos todos os arquivos prontos que correspondem. As suas edições sempre ganham."
+        },
         "destinationFolder": "Pasta de destino",
         "selectFolder": "Selecione uma pasta...",
         "saveSettingFailed": "Falha ao salvar configuração",
@@ -3563,8 +3631,11 @@
         "metadataModeUpdated": "Modo de metadados atualizado",
         "docks": {
           "subtitle": "Arraste pastas e mostre por biblioteca.",
+          "containerPathHint": "Os arquivos caídos aqui vão para não ordenados. A doca de cada biblioteca é uma pasta dentro de _libraries, criada quando sua doca está ativada. Subdiretórios são suportados.",
           "defaults": "Padrões",
+          "autoFetchDefaultHint": "Cada doca busca metadados depois que chega um arquivo, a menos que suas próprias configurações digam o contrário.",
           "autoFile": "Arquivo automático",
+          "autoFileDefaultHint": "Arquivos dentro ou acima serão arquivados sem revisão, a menos que uma doca diga o contrário.",
           "title": "Abas",
           "defaultExplained": "\"Padrão\" segue as configurações acima.",
           "columnLibrary": "Biblioteca",
@@ -3575,6 +3646,7 @@
           "unsortedHint": "A raiz do dock. Sempre ligado.",
           "unsortedAlwaysOn": "Não ordenado está sempre ligado",
           "unsortedDescription": "A raiz da doca. Sempre fica ligada e usa os padrões.",
+          "unsortedLibrary": "Biblioteca para arquivos sem nenhum",
           "unsortedOnly": "Somente não ordenado",
           "unsortedSaved": "Configurações não ordenadas salvas",
           "noDock": "Sem doca",
@@ -3596,26 +3668,40 @@
           "editDock": "Editar a doca {dock}",
           "editTitle": "{library} doca",
           "editDescription": "Arquivos soltos aqui são obtidos e arquivados em {library}.",
+          "renamedCallout": "Esta biblioteca é agora chamada {library}. Sua pasta de doca manteve o nome {folder}.",
           "renameToMatch": "Renomear pasta para {folder}",
           "folder": "Pasta",
+          "folderHint": "Renomear move a pasta e tudo o que ela tem. Scripts, baixe clientes ou ferramentas de sincronização que usam o caminho antigo para parar de funcionar.",
           "folderCaseHint": "Nomes de pastas ignoram maiúsculas.",
           "filesInto": "Arquivado em",
           "fetchAndFile": "Buscar e obter arquivo",
+          "autoFetch": "Baixar metadados automaticamente",
           "matchNeeded": "Resultado necessário",
           "thisDockOnly": "Apenas esta doca",
           "autoJoin": "Juntar livros correspondentes",
+          "autoJoinHint": "Adiciona um arquivo a um livro existente somente quando eles compartilham um ISBN, ASIN ou id do provedor. Título e autor sozinho, nunca se juntam.",
           "keepOriginal": "Manter originais",
+          "keepOriginalHint": "Hardlinks para a biblioteca e deixar o arquivo aqui para um cliente de download. Cópia quando um link completo não é possível.",
           "turnOnTitle": "Ativar a doca {library}",
+          "turnOnDescription": "Arquivos arrastados em sua pasta são obtidos, nomeados e arquivados no {library} com as configurações padrão.",
+          "turnOnExisting": "Uma pasta chamada {folder} já está em _libraries. A doca a usa e seus arquivos foram coletados.",
           "unownedFolders": "Pastas que nenhuma doca possui",
           "error": {
+            "generic": "A doca não pode ser alterada. Tente novamente.",
             "LIBRARY_DOCK_NOT_FOUND": "Esta biblioteca não tem doca.",
             "LIBRARY_DOCK_NOT_ENABLED": "Esta doca está desativada.",
             "LIBRARY_DOCK_EXISTS": "Esta biblioteca já tem uma doca.",
+            "LIBRARY_DOCK_BUSY": "Os arquivos nesta dock ainda estão sendo trabalhados. Tente novamente assim que se instalarem.",
+            "LIBRARY_DOCK_TARGET_FOLDER_INVALID": "Essa pasta não pertence a esta biblioteca.",
+            "LIBRARY_DOCK_FOLDER_NAME_INVALID": "Este nome de pasta não pode ser usado.",
+            "LIBRARY_DOCK_FOLDER_NAME_TAKEN": "Outra doca já usa esse nome da pasta.",
+            "LIBRARY_DOCK_FOLDER_EXISTS": "Uma pasta com este nome já está em _libraries.",
             "LIBRARY_DOCK_FOLDER_NOT_FOUND": "Esta pasta não está mais em _libraries.",
             "LIBRARY_DOCK_FOLDER_OWNED": "Uma doca já possui essa pasta.",
             "LIBRARY_DOCK_FOLDER_NOT_EMPTY": "A pasta ainda tem arquivos.",
             "LIBRARY_DOCK_FOLDER_UNWRITABLE": "O BookOrbit não consegue gravar na pasta doca.",
-            "LIBRARY_DOCK_OTHER_FILESYSTEM": "A pasta está em um disco diferente da doca."
+            "LIBRARY_DOCK_OTHER_FILESYSTEM": "A pasta está em um disco diferente da doca.",
+            "LIBRARY_DOCKS_FOLDER_IS_BOOK": "_libraries é um livro em uma biblioteca, então a doca da biblioteca não pode iniciar até que seja movida."
           }
         }
       },
@@ -3707,6 +3793,8 @@
         "tokenAuthors": "Autor(es), separado por vírgulas",
         "tokenNarrators": "Narrador(es) separados por vírgulas",
         "tokenFirstPublishedYear": "Ano de publicação do trabalho pela primeira vez",
+        "tokenIndexedSeries": "Nome da série por posição. Use [0] para o primeiro, [1] para segundo.",
+        "tokenIndexedSeriesIndex": "Número de Livros na série selecionada, agregada a zero",
         "tokenYear": "Ano de publicação",
         "tokenSeries": "Nome da série",
         "tokenSeriesIndex": "Índice da série (zero-padded)",
@@ -4490,6 +4578,7 @@
           "audiobookCategoryHint": "Os downloads de Audiobook estão aqui. Deixe em branco para usar a categoria acima.",
           "comicCategory": "Categoria de quadrinhos",
           "comicCategoryHint": "As versões CBZ, CBR e CB7 estão aqui. Deixe em branco para usar a categoria acima.",
+          "categoryOverridesNote": "Use as categorias apenas de arquivos BookOrbit. A pasta de download de cada um precisa de um mapeamento de caminho abaixo.",
           "priority": "Prioridade",
           "enabled": "Ativado",
           "useHardlinks": "Usar hardlinks",
@@ -5049,10 +5138,12 @@
         "oidc": "Provedor de logon único, reivindicações e provisionamento.",
         "serverFonts": "Fontes instaladas para todos leitores neste servidor.",
         "bookDock": "Ações rápidas exibidas nas páginas de livros.",
+        "bookDockIntake": "Pasta para arrastar, metadados buscam e autofilmagem para os livros recebidos.",
         "auditLog": "Quem mudou o quê e quando.",
         "requests": "Fontes, downloads de clientes e o que acontece com um livro uma vez que ele baixa.",
         "readerTts": "Voz, velocidade e narração em voz alta.",
         "adminTts": "Mecanismos de conversão de texto em fala disponíveis para todos os leitores deste servidor.",
+        "adminAi": "Provedores de IA, modelos e limites de gastos para recursos de IA.",
         "apiKeys": "Chaves que permitem que os scripts e outros aplicativos usem o BookOrbit como você.",
         "adminApiKeys": "Permitir chaves de API neste servidor e limitar quanto tempo elas duram."
       },
@@ -5064,6 +5155,7 @@
         "appearance-icons": "Carregue seus próprios ícones para usar junto com o conjunto embutido para bibliotecas, escopos inteligentes e coleções.",
         "appearance-layout": "Cubra os tamanhos e o espaçamento para a grade da biblioteca, a capa mostrada para uma série colapsada e como a grade do autor é fornecida.",
         "appearance-behavior": "O que abrir um livro a partir de uma grade ou lista, caso a série caia em um só cartão, e se os Book Requests aparecem nesta conta.",
+        "appearance-library-visibility": "Quais bibliotecas aparecem em suas prateleiras de leitura, na página das séries e suas estatísticas.",
         "appearance-language": "O idioma que o BookOrbit usa para menus, rótulos e mensagens e formatos regionais para datas e números.",
         "reader-ebook": "Padrão para o leitor de ebook: se novos livros começam com suas configurações, fluxo de página e colunas, tema e tipografia, como fonte, tamanho e espaçamento.",
         "reader-pdf": "Como os PDFs abrem: página por página ou uma rolagem contínua, qual página inicia um \"spread\" de duas páginas e o zoom padrão se ajusta.",
@@ -5161,6 +5253,7 @@
       "collection": "Coleção",
       "shareOfTiers": "{percent} de todos os níveis",
       "tiersEarned": "{earned} de {total} níveis ganhos",
+      "countingFrom": "Contagem de {date}",
       "closest": "Mais próximo do desbloqueio",
       "allInProgress": "Todos {count}",
       "tierOfSet": "Nível {tier} de {set}",
@@ -5729,6 +5822,9 @@
       },
       "invitationLifetime": {
         "label": "Duração do link de convite",
+        "hint": "Aplica-se quando uma nova conta recebe seu primeiro link de senha ou um administrador reemite o convite.",
+        "loadError": "O tempo de vida do link do convite não pôde ser carregado.",
+        "saveError": "O tempo restante do link do convite não pôde ser salvo.",
         "saved": "Duração do link do convite salvo."
       },
       "defaultLibraryAccess": {
@@ -5816,6 +5912,7 @@
         "title": "Padrões para novas contas",
         "appliesTo": "Aplica-se ao auto-registro e ao OIDC",
         "permissions": "Permissões iniciais",
+        "permissionsHint": "Pré-selecionado quando um administrador cria uma conta. Ajuste-os para cada leitor antes de salvar.",
         "editPermissions": "Editar permissões",
         "savePermissions": "Salvar padrões",
         "permissionsLoadError": "Permissões iniciais não puderam ser carregadas.",
@@ -6380,6 +6477,7 @@
       "BookBulkMetadataRefresh": "Atualizar metadados",
       "BookBulkDelete": "Livros excluídos",
       "BookBulkCoverReextract": "Reextrair capas de livros",
+      "BookBulkEmbedAudioCover": "Capas de audiobook incorporadas em EPUBs ao longo da leitura",
       "BookBulkSetStatus": "Defina o status do livro",
       "BookBulkSetRating": "Definir avaliação do livro",
       "BookBulkSetMetadata": "Definir metadados do livro",
@@ -6393,6 +6491,7 @@
       "BookDuplicatesResolve": "Resolver livros duplicados",
       "BookReadingStateReset": "Redefinir estado de leitura",
       "BookWriteAndRename": "Escrever metadados e renomear arquivo",
+      "BookEmbedAudioCover": "Capa de audiolivro incorporada no EPUB ao longo da leitura",
       "CollectionCreate": "Criar nova coleção",
       "CollectionUpdate": "Editar coleção",
       "CollectionDelete": "Excluir coleção",
@@ -6402,6 +6501,7 @@
       "SmartScopeUpdate": "Atualizar escopo inteligente",
       "SmartScopeDelete": "Excluir escopo inteligente",
       "BookDockFinalize": "Finalizar arquivo Doca de Livro",
+      "LibraryDockUpdate": "Atualizar doca da biblioteca",
       "LibraryDockFolderRename": "Renomear pasta base de biblioteca",
       "LibraryDockFolderAdopt": "Adotar pasta como base de biblioteca",
       "LibraryDockFolderMove": "Mover pasta de docas da biblioteca para não ordenada",
@@ -7142,12 +7242,16 @@
     },
     "audioCoverEmbed": {
       "action": "Incorporar em EPUB ao longo da leitura",
+      "actionHint": "Escreve esta capa do audioobook no arquivo EPUB leitura em voz alta do livro, para que viaje com o arquivo.",
       "inProgress": "Incorporando...",
       "bulkInProgress": "Incorporando capas de audiolivro",
       "requestFailed": "Não foi possível incorporar a capa do audiolivro",
       "bulkFailed": "Não foi possível incorporar capas do audiolivro",
+      "bulkCompleted": "Incorpore a capa do audiobook em {embedded} de {processed, plural, one {# livro} other {# livros}}",
       "results": {
         "embedded": "Capa de Audiobook incorporada na leitura em voz alta do EPUB",
+        "unchanged": "A leitura em voz alta do EPUB já possui esta capa do audiolivro",
+        "no_read_along_file": "Este livro não tem leitura em voz alta EPUB",
         "no_audio_cover": "Este livro não tem uma capa de audiolivro para incorporar"
       }
     },
@@ -7287,6 +7391,7 @@
         "pageCount": "Número de páginas",
         "author": "Autor",
         "authorGender": "Gênero do autor",
+        "narrator": "Narrador",
         "storyArc": "Arco de História",
         "genre": "Gênero",
         "tag": "Etiqueta",
@@ -7419,6 +7524,7 @@
       "ratingLt": "Menos de {count}",
       "valueSearch": {
         "author": "Buscar autores",
+        "narrator": "Pesquisar narradores",
         "series": "Buscar séries",
         "storyArc": "Procurar arcos da história",
         "genre": "Buscar gêneros",
@@ -7824,7 +7930,11 @@
           "editAria": "Editar revisão pessoal",
           "placeholder": "Revisão privada",
           "clearAria": "Limpar revisão pessoal",
-          "cancelEditAria": "Cancelar edição da revisão pessoal"
+          "cancelEditAria": "Cancelar edição da revisão pessoal",
+          "read": "Ler avaliação",
+          "add": "Adicionar avaliação pessoal",
+          "updated": "Atualizado em {date}",
+          "saveFailed": "Não foi possível salvar a avaliação pessoal."
         },
         "editCover": "Editar capa",
         "viewCover": "Ver capa maior",
@@ -7946,6 +8056,7 @@
         "activityReached": "{percent} alcançado",
         "activityDaily": "Diariamente",
         "readingNotStarted": "Não iniciado",
+        "readingNotStartedHint": "Abrir este livro no tempo, ritmo e progresso do leitor no dispositivo.",
         "durationS": "{seconds}s",
         "durationM": "{minutes}m",
         "durationHm": "{hours}h {minutes}m",
@@ -8506,6 +8617,7 @@
             "queuedTitle": "Esperando para começar",
             "queueAhead": "{count, plural, =0 {Na próxima linha} one {# trabalho adiante} other {# trabalhos adiante}}",
             "pausedTitle": "Pausado",
+            "pausedDescription": "Ele não vai começar até que seja retomado. Retomando o coloca em seu lugar na fila.",
             "elapsed": "Executando por {duration}",
             "justStarted": "Iniciado recentemente",
             "firstRunForLanguage": "Primeira execução para este idioma",
@@ -8651,6 +8763,8 @@
               "file_added": "Salvo como um novo arquivo",
               "file_replaced": "Substituído a leitura existente em voz alta",
               "file_already_attached": "O livro já tinha este arquivo",
+              "audio_cover_embedded": "Adicionamos a capa do audiolivro ao arquivo",
+              "audio_cover_failed": "Não foi possível adicionar a capa do audiolivro ao arquivo",
               "replace_target_missing": "A substituição em voz alta foi eliminada, então um novo arquivo foi adicionado",
               "replace_not_permitted": "Substituir a leitura em voz alta não foi permitido, por isso um novo arquivo foi adicionado",
               "job_completed": "O serviço terminou",
@@ -8973,6 +9087,9 @@
           "confirm": "Descartar"
         },
         "saveConflict": {
+          "loading": "Carregando os últimos capítulos e faixas de áudio...",
+          "loadFailed": "Os últimos capítulos e faixas de áudio não puderam ser carregados.",
+          "applyHint": "Verifique se seu capítulo começa contra o áudio atual. Aplicar seu rascunho substitui a lista de capítulos atual.",
           "apply": "Aplicar o meu rascunho",
           "discard": "Descartar rascunho e recarregar"
         },
@@ -9694,13 +9811,15 @@
         "kindIssue": "Edição",
         "kindNoneHint": "Nenhum tipo de volume.",
         "volumeIndexLabel": "Volume que isto pertence",
-        "volumeIndexPlaceholder": "Vol."
+        "volumeIndexPlaceholder": "Vol.",
+        "invalidVolumeIndex": "Insira o número do volume como dígitos, como 2."
       },
       "storyGuide": {
         "title": "Guias da história",
         "menu": "Ações guia de histórias",
         "build": "Construções",
         "update": "Atualizar",
+        "estimateNoTime": "O tempo mostra após a primeira compilação terminada.",
         "checking": "Verificando este livro",
         "waiting": "Guia da história esperando para começar",
         "updating": "Atualizando o guia de história",
@@ -9737,7 +9856,13 @@
           "pausedUser": "Pausado. Espera até que alguém o recomeçe.",
           "turnedOff": "Guias da história estão desativados neste servidor.",
           "tooLarge": "O arquivo deste livro é grande demais para o guia de histórias.",
-          "tooShort": "Este livro é muito curto para um guia de história."
+          "tooShort": "Este livro é muito curto para um guia de história.",
+          "languageNamed": "Este livro está em {language}. Guias da história de suporte em {languages}.",
+          "languageUnsupported": "Os guias de história não suportam o idioma deste livro ainda.",
+          "unreadable": "O arquivo deste livro não pôde ser lido.",
+          "lowCoverage": "O fornecedor de IA recusou grande parte desse livro. Um modelo diferente pode funcionar.",
+          "sourceChanged": "O arquivo deste livro foi alterado durante a construção.",
+          "couldNotBuild": "Não foi possível construir o guia de história."
         },
         "actions": {
           "build": "Construa um guia de história",
@@ -9773,7 +9898,8 @@
         "failed": {
           "load": "Não foi possível carregar o guia da história.",
           "build": "Não foi possível iniciar a compilação do guia de história.",
-          "retry": "Não foi possível reiniciar a compilação do guia da história."
+          "retry": "Não foi possível reiniciar a compilação do guia da história.",
+          "delete": "Não foi possível excluir as guias de história."
         }
       }
     },
@@ -9836,7 +9962,8 @@
         "lockField": "Bloquear campo",
         "unlockField": "Desbloquear campo",
         "clickToLock": "Clique para bloquear",
-        "clickToUnlock": "Clique para desbloquear"
+        "clickToUnlock": "Clique para desbloquear",
+        "failed": "Não foi possível atualizar os bloqueios"
       },
       "progress": {
         "complete": "{percent} concluído"
@@ -9924,7 +10051,8 @@
         "summary": "Foram movidos {count} livros para {library}",
         "merged": "{count} já existe uma combinação com cópias",
         "skipped": "{count} ignorado",
-        "failed": "{count} falharam"
+        "failed": "{count} falharam",
+        "cancelled": "A movimentação foi cancelada antes de terminar."
       },
       "toast": {
         "success": "Foram movidos {count} livros para {library}",
@@ -10435,6 +10563,10 @@
         "makeMain": "Fazer a edição principal",
         "add": "Adicionar edição"
       },
+      "disabled": {
+        "queryScoped": "Selecione os livros um por um para agrupá-los como edições",
+        "tooFew": "Selecione pelo menos dois livros para o grupo como edições"
+      },
       "delete": {
         "groupLabel": "O que apagar",
         "this": "Esta edição",
@@ -10837,11 +10969,17 @@
       }
     },
     "facts": {
+      "defaultSettings": "Configurações padrão",
+      "dropHint": "Solte os arquivos aqui para arquivá-los no {library}",
       "filesInto": "Arquivado em",
+      "autoFileAt": "Arquivo automático em {threshold}%",
+      "autoFileOff": "Arquivo automático desligado",
       "moves": "Move arquivos",
       "copies": "Copias de arquivos",
+      "copiesHint": "A doca e a biblioteca estão em discos diferentes, então filtrar cópias de cada arquivo",
       "hardlinks": "Hardlinks",
       "keepsOriginals": "Mantém os originais",
+      "joinsBooks": "Junções correspondentes a livros",
       "dockSettings": "Configurações da doca"
     },
     "strip": {
@@ -11449,6 +11587,7 @@
           "fileLayoutUnknownMulti": "Sem contagem de arquivos, o nível necessita de vários",
           "fileLayoutSingle": "Vários arquivos, o nível precisa de um",
           "fileLayoutMulti": "Um arquivo, nível precisa de vários",
+          "channelsMono": "Estéreo, nível precisa de mono",
           "channelsStereo": "Mono, faixa precisa de estéreo",
           "languageUnknown": "Sem indicação de idioma, a faixa precisa de {expected}",
           "language": "{actual}, o nível precisa de {expected}",
@@ -11461,6 +11600,9 @@
         }
       },
       "alreadyGrabbed": "Já encontrado",
+      "narrator": "Narrador",
+      "narratedBy": "Narrado por {names}",
+      "moreNarrators": "+{count}",
       "freeleechLabel": "FreeLeech",
       "published": "Publicado",
       "scoreLabel": "Pontuação de partida {score} de 100",
@@ -11500,7 +11642,8 @@
       "tableCaption": "Todos os outros lançamentos, classificado",
       "moreOptions": "Mais opções",
       "group": {
-        "outside": "Fora de todos os níveis"
+        "outside": "Fora de todos os níveis",
+        "inTierHint": "Download automático pode fazer isto"
       },
       "onlyBestMatch": "Essa é a única versão correspondida.",
       "tiedWithBest": "{count, plural, one {# outro release obteve a mesma pontuação} other {# outros releases obtiveram a mesma pontuação}}",
@@ -11625,6 +11768,8 @@
       "deleteDescription": "O pedido e o registo de quem o pediu apontam corretamente, para todos. Qualquer torrent ainda semeamento é removido do cliente de download com seus arquivos mantidos. O staging de download direto é limpo automaticamente. Dispensar a solicitação em vez disso, esconde-a apenas de sua própria lista.",
       "deleteDescriptionRemoteDelete": "A solicitação e o registo de quem o pediu são válidos, para todos. Qualquer torrent ainda semeamento é removido do cliente de download, o que o deleta e seus arquivos lá para sempre. Dispensar a solicitação apenas a oculta da sua própria lista.",
       "discardImportTitle": "Descartar esta importação?",
+      "discardReleaseTitle": "Descartar este download?",
+      "discardReleaseDescription": "Nada é importado, e a requisição volta à espera de uma versão para que outra possa ser escolhida.",
       "discardImportDescription": "Os arquivos baixados são removidos da Doca de Livros e a solicitação será marcada com sucesso. O torrent continua semeando; pare-o separadamente se você quiser que tenha ido.",
       "leaveTitle": "Deixar este pedido?",
       "leaveDescription": "Você deixará de acompanhar e não receberá mais notificações sobre este item. A solicitação de quem o pediu será mantida.",
@@ -11768,6 +11913,7 @@
       "filed": "Arquivado em sua biblioteca.",
       "fileFailed": "Não foi possível arquivar esta importação",
       "discard": "Descartar esta importação",
+      "discardAndPick": "Descartar e escolher outro",
       "discardHint": "Use isto quando o release for o livro errado. Os arquivos são removidos do Book Dock e a solicitação é marcada como com falha.",
       "checkTitle": "Verificar a correspondência",
       "fieldColumn": "Campo"
@@ -11966,6 +12112,7 @@
     },
     "statusCard": {
       "label": "Onde esta solicitação é",
+      "filesAt": "{threshold} arquivos",
       "copyPath": "Copie o caminho",
       "pathCopied": "Caminho copiado",
       "copyFailed": "Não foi possível copiar o caminho",
@@ -11984,6 +12131,8 @@
       "section": "Seus Arquivos",
       "addMore": "Adicionar mais",
       "planning": "Lendo os arquivos...",
+      "doneCount": "{done} de {total} concluído",
+      "arrivedCount": "{arrived} de {total} chegou",
       "drop": {
         "title": "Solte para enviar para esta solicitação"
       },
@@ -12020,6 +12169,7 @@
           "ebook": "Junta-se a {title} como seu e-book"
         }
       },
+      "skipped": "Ignorado: {reason}",
       "skip": {
         "hidden": "Arquivo oculto",
         "sample": "Exemplo",
@@ -12036,9 +12186,16 @@
         "title": "Deixe-me verificar a correspondência antes de ser arquivado"
       },
       "fileErrors": {
+        "connection": "Conexão perdida em {sent} do {total}",
+        "tooLarge": "Maior do que este servidor aceita",
+        "storageFull": "O servidor está sem espaço suficiente",
+        "notExpected": "A solicitação não espera mais este arquivo",
+        "expired": "O upload demorou muito tempo e expirou",
         "other": "Não foi possível enviar este arquivo"
       },
       "startFailed": "Não foi possível iniciar o upload",
+      "noneMatched": "Nenhum desses arquivos são aqueles que este upload está esperando",
+      "progressLabel": "Progresso do carregamento para {title}",
       "card": {
         "cancelled": "Upload cancelado"
       },
@@ -13487,7 +13644,8 @@
   "library": {
     "readOnly": {
       "title": "Biblioteca somente leitura",
-      "reason": "Os arquivos nesta biblioteca são somente de leitura."
+      "reason": "Os arquivos nesta biblioteca são somente de leitura.",
+      "option": "{name} (somente leitura)"
     },
     "creator": {
       "createTitle": "Criar Biblioteca",
@@ -14998,6 +15156,8 @@
       "toggleBookmark": "Alternar marcador",
       "cycleFooterMode": "Alternar modo de informação do rodapé",
       "keyboardShortcutsHint": "Atalhos de teclado (?)",
+      "pinToolbar": "Fixar barra de ferramentas",
+      "unpinToolbar": "Desafixar barra de ferramentas",
       "enterFullscreen": "Entrar em tela cheia",
       "exitFullscreen": "Sair da tela cheia",
       "narrationPlaying": "Reproduzindo Narração",
@@ -15023,6 +15183,7 @@
     "settings": {
       "title": "Configurações",
       "ariaLabel": "Configurações do Leitor",
+      "pinToolbarByDefault": "Fixar barra de ferramentas por padrão",
       "close": "Fechar configurações",
       "reset": "Redefinir para os padrões",
       "modeLabel": "Esquema de cor",
@@ -17055,9 +17216,45 @@
       "columns": {
         "position": "Lugar na fila",
         "book": "Livro",
-        "status": "Status"
+        "status": "Status",
+        "when": "Quando",
+        "requester": "Pedido por",
+        "cost": "Custo",
+        "actions": "Ações"
+      },
+      "loadFailed": "Não foi possível ler os trabalhos da IA.",
+      "actionFailed": "Não foi possível mudar os trabalhos da IA.",
+      "empty": {
+        "queue": "Nada está enfileirado, executando ou pausado."
+      },
+      "kinds": {
+        "build": "Construir",
+        "update": "Atualizar",
+        "rebuild": "Reconstruir"
+      },
+      "status": {
+        "queued": "Na fila",
+        "running": "Executando",
+        "paused": "Pausado",
+        "completed": "Concluídos",
+        "failed": "Falhou",
+        "cancelled": "Cancelado"
       },
       "reasons": {
+        "budget": "O orçamento da IA deste mês está esgotado.",
+        "over-estimate": "Custará mais do que o esperado e espera pelo Retomar.",
+        "provider-auth": "O fornecedor de IA não aceitou a chave.",
+        "provider-down": "O provedor de IA não responde.",
+        "model-missing": "O modelo de IA não está mais disponível.",
+        "off": "Este recurso de IA está desativado.",
+        "slot-empty": "Nenhum modelo de AI foi escolhido para isso.",
+        "user": "Pausado até que alguém o retome.",
+        "low-coverage": "O fornecedor de IA recusou o excesso do livro.",
+        "requester": "A pessoa que pediu não pode mais construí-la.",
+        "source-changed": "O arquivo do livro foi alterado durante a compilação.",
+        "unreadable": "O arquivo do livro não pôde ser lido.",
+        "error": "Algo deu errado no servidor.",
+        "providerRefused": "O fornecedor de IA recusou uma solicitação.",
         "pausedOther": "Esperando que a sua causa seja clara."
       },
       "nextUp": "Próximo a começar",
@@ -17108,6 +17305,7 @@
     "unknownType": "Tarefa",
     "unavailable": "Algo que você não pode mais abrir",
     "loading": "Carregando tarefas",
+    "loadFailed": "A lista de tarefas não pode ser carregada.",
     "cost": "Custo",
     "costSoFar": "Custo até agora",
     "moreActions": "Mais ações: {name}",
