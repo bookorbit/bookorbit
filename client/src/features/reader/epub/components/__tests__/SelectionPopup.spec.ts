@@ -1,5 +1,6 @@
 import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { i18n } from '@/i18n'
 import SelectionPopup from '../SelectionPopup.vue'
 
@@ -26,8 +27,7 @@ function mountPopup(props: Partial<InstanceType<typeof SelectionPopup>['$props']
   return mount(SelectionPopup, {
     props: {
       visible: true,
-      position: { x: 100, y: 200 },
-      showBelow: false,
+      getAnchor: () => ({ x: 100, top: 200, bottom: 220 }),
       selectedText: 'Text',
       overlappingAnnotationId: null,
       isTtsAvailable: false,
@@ -37,9 +37,108 @@ function mountPopup(props: Partial<InstanceType<typeof SelectionPopup>['$props']
   })
 }
 
+function mockPopupLayout() {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const width = Math.min(288, parseFloat(this.style.maxWidth))
+    const contentHeight = this.textContent?.includes('Apply') ? 120 : 44
+    return new DOMRect(0, 0, width, Math.min(contentHeight, parseFloat(this.style.maxHeight)))
+  })
+}
+
+function getPopupStyle(wrapper: VueWrapper) {
+  return getButtonByName(wrapper, 'Highlight').element.closest<HTMLElement>('.fixed')!.style
+}
+
 describe('SelectionPopup', () => {
   beforeEach(() => {
     i18n.global.locale.value = 'en'
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    { anchor: { x: 1, top: 1, bottom: 21 }, left: '8px', top: '31px' },
+    { anchor: { x: 399, top: 227, bottom: 249 }, left: '104px', top: '173px' },
+  ])('keeps a menu anchored near the corner at $left, $top', async ({ anchor, left, top }) => {
+    vi.stubGlobal('innerWidth', 400)
+    vi.stubGlobal('innerHeight', 250)
+    mockPopupLayout()
+    const wrapper = mountPopup({ getAnchor: () => anchor, overlappingAnnotationId: 7, isTtsAvailable: true })
+    await nextTick()
+
+    expect(getPopupStyle(wrapper)).toMatchObject({ left, top })
+    wrapper.unmount()
+  })
+
+  it('moves below the selection when only the expanded picker needs more room above', async () => {
+    vi.stubGlobal('innerWidth', 400)
+    vi.stubGlobal('innerHeight', 250)
+    mockPopupLayout()
+    const wrapper = mountPopup({ getAnchor: () => ({ x: 200, top: 82, bottom: 112 }) })
+    await nextTick()
+    expect(getPopupStyle(wrapper).top).toBe('28px')
+
+    await getButtonByName(wrapper, 'Highlight').trigger('click')
+
+    expect(getPopupStyle(wrapper).top).toBe('122px')
+    getButtonByName(wrapper, 'Apply')
+    wrapper.unmount()
+  })
+
+  it('clamps the expanded picker inside the viewport when a selection fills both columns', async () => {
+    vi.stubGlobal('innerWidth', 1440)
+    vi.stubGlobal('innerHeight', 853)
+    mockPopupLayout()
+    const wrapper = mountPopup({ getAnchor: () => ({ x: 720, top: 40, bottom: 788 }) })
+    await nextTick()
+    expect(getPopupStyle(wrapper).top).toBe('798px')
+
+    await getButtonByName(wrapper, 'Highlight').trigger('click')
+
+    expect(getPopupStyle(wrapper).top).toBe('725px')
+    await getButtonByName(wrapper, 'Apply').trigger('click')
+    expect(wrapper.emitted('highlight')).toEqual([['#FACC15', 'highlight']])
+    wrapper.unmount()
+  })
+
+  it('sizes and repositions the open picker when the visual viewport resizes or pans', async () => {
+    const visualViewport = Object.assign(new EventTarget(), { width: 180, height: 80, offsetLeft: 60, offsetTop: 100 })
+    vi.stubGlobal('visualViewport', visualViewport)
+    mockPopupLayout()
+    const wrapper = mountPopup({ getAnchor: () => ({ x: 60, top: 40, bottom: 90 }) })
+    await getButtonByName(wrapper, 'Highlight').trigger('click')
+
+    expect(getPopupStyle(wrapper)).toMatchObject({ left: '68px', top: '108px', maxWidth: '164px', maxHeight: '64px' })
+
+    visualViewport.height = 300
+    visualViewport.dispatchEvent(new Event('resize'))
+    await nextTick()
+    expect(getPopupStyle(wrapper).maxHeight).toBe('284px')
+
+    visualViewport.offsetLeft = 170
+    visualViewport.offsetTop = 140
+    visualViewport.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(getPopupStyle(wrapper)).toMatchObject({ left: '178px', top: '148px' })
+    wrapper.unmount()
+  })
+
+  it('opens a fresh selection with its picker closed and preserves the selected color', async () => {
+    const wrapper = mountPopup()
+    await getButtonByName(wrapper, 'Highlight').trigger('click')
+    await getButtonByName(wrapper, 'Highlight color: Red').trigger('click')
+    expect(getButtonByName(wrapper, 'Highlight color: Red').attributes('aria-pressed')).toBe('true')
+
+    await wrapper.setProps({ visible: false })
+    await wrapper.setProps({ visible: true })
+    expect(wrapper.text()).not.toContain('Apply')
+
+    await getButtonByName(wrapper, 'Highlight').trigger('click')
+    expect(getButtonByName(wrapper, 'Highlight color: Red').attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
   })
 
   it('gives every icon-only action a localized accessible name', () => {
@@ -84,17 +183,7 @@ describe('SelectionPopup', () => {
       value: { writeText },
     })
 
-    const wrapper = mount(SelectionPopup, {
-      props: {
-        visible: true,
-        position: { x: 100, y: 200 },
-        showBelow: false,
-        selectedText: 'Important quote',
-        overlappingAnnotationId: null,
-        isTtsAvailable: true,
-      },
-      global: globalStubs,
-    })
+    const wrapper = mountPopup({ selectedText: 'Important quote', isTtsAvailable: true })
 
     await wrapper.findAll('button')[0]!.trigger('click')
     await vi.runAllTicks()
@@ -110,24 +199,14 @@ describe('SelectionPopup', () => {
   })
 
   it('emits highlight from picker apply and from second highlight click', async () => {
-    const wrapper = mount(SelectionPopup, {
-      props: {
-        visible: true,
-        position: { x: 100, y: 200 },
-        showBelow: false,
-        selectedText: 'Text',
-        overlappingAnnotationId: null,
-        isTtsAvailable: true,
-      },
-      global: globalStubs,
-    })
+    const wrapper = mountPopup({ isTtsAvailable: true })
 
     const highlightButton = wrapper.findAll('button')[1]!
     await highlightButton.trigger('click')
 
     expect(wrapper.text()).toContain('Apply')
 
-    await wrapper.get('button[class*="flex-1"]').trigger('click')
+    await getButtonByName(wrapper, 'Apply').trigger('click')
     expect(wrapper.emitted('highlight')?.[0]).toEqual(['#FACC15', 'highlight'])
 
     await highlightButton.trigger('click')
@@ -136,17 +215,7 @@ describe('SelectionPopup', () => {
   })
 
   it('shows KOReader-equivalent highlight colors in the picker', async () => {
-    const wrapper = mount(SelectionPopup, {
-      props: {
-        visible: true,
-        position: { x: 100, y: 200 },
-        showBelow: false,
-        selectedText: 'Text',
-        overlappingAnnotationId: null,
-        isTtsAvailable: false,
-      },
-      global: globalStubs,
-    })
+    const wrapper = mountPopup()
 
     const highlightButton = wrapper.findAll('button')[1]!
     await highlightButton.trigger('click')
@@ -159,29 +228,9 @@ describe('SelectionPopup', () => {
   })
 
   it('shows delete action only when overlapping annotation exists', async () => {
-    const withDelete = mount(SelectionPopup, {
-      props: {
-        visible: true,
-        position: { x: 100, y: 200 },
-        showBelow: false,
-        selectedText: 'Text',
-        overlappingAnnotationId: 55,
-        isTtsAvailable: false,
-      },
-      global: globalStubs,
-    })
+    const withDelete = mountPopup({ overlappingAnnotationId: 55 })
 
-    const withoutDelete = mount(SelectionPopup, {
-      props: {
-        visible: true,
-        position: { x: 100, y: 200 },
-        showBelow: false,
-        selectedText: 'Text',
-        overlappingAnnotationId: null,
-        isTtsAvailable: false,
-      },
-      global: globalStubs,
-    })
+    const withoutDelete = mountPopup()
 
     expect(withDelete.findAll('button').length).toBeGreaterThan(withoutDelete.findAll('button').length)
 
