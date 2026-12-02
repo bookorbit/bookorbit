@@ -12,6 +12,11 @@ then follow KOReader's rule for the language.
 ]]
 
 return {
+    de = {
+        forms = 2,
+        plural_forms = "nplurals=2; plural=n != 1;",
+        plural = function(n) return n ~= 1 and 1 or 0 end,
+    },
     es = {
         forms = 2,
         plural_forms = "nplurals=2; plural=n != 1;",
