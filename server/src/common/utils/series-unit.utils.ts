@@ -10,8 +10,8 @@ export function seriesUnitsApplyToPath(relativePath: string | null | undefined):
 }
 
 /**
- * 0 for volumes and unclassified books, 1 for chapters and issues. It leads every series order and
- * the series indexes, so it must stay the exact expression those indexes were built on.
+ * The class of a book as a number: 0 for volumes and unclassified books, 1 for chapters and issues.
+ * It filters, partitions and counts; series order leads on `seriesOrderRank` instead.
  */
 export function seriesUnitRank(unit: SQLWrapper): SQL {
   return sql`(CASE WHEN ${unit} IN ('chapter', 'issue') THEN 1 ELSE 0 END)`;

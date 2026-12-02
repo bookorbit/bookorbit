@@ -33,10 +33,11 @@ import {
   compareSeriesIndexSql,
   seriesIndexSortKey,
   seriesIndexSortKeySql,
+  seriesOrderRankSql,
   seriesVolumeSortKey,
   seriesVolumeSortKeySql,
 } from '../../common/utils/series-index-sql.utils';
-import { seriesUnitRank, seriesUnitRankSql } from '../../common/utils/series-unit.utils';
+import { seriesUnitRank } from '../../common/utils/series-unit.utils';
 import * as schema from '../../db/schema';
 import { activeCoverSlotSql, coverMediaSql } from '../book-cover-store/book-cover-store.repository';
 import { BookSortBuilder, customMetadataValueColumn, resolveRandomSortSeed, type BookSortContext } from './book-sort-builder.service';
@@ -1382,7 +1383,7 @@ export class BookQueryBuilder {
           parts.push(`sort_collection_position ${D} NULLS LAST`);
           break;
         case 'seriesIndex':
-          parts.push(`${seriesUnitRankSql('series_unit')} ${D}`);
+          parts.push(`${seriesOrderRankSql('series_unit', 'series_index', D)} ${D}`);
           parts.push(`${seriesVolumeSortKeySql('series_volume_index')} ${D}`);
           parts.push(`${seriesIndexSortKeySql('series_index')} ${D} NULLS LAST`);
           parts.push(`series_index COLLATE "C" ${D} NULLS LAST`);

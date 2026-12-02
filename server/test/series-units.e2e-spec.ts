@@ -395,4 +395,102 @@ describe('Series units (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       expect(await membership(noYear)).toEqual({ unit: null, volumeIndex: null });
     });
   });
+
+  describe('specials with neither a unit nor a number', () => {
+    let specialsLibrary!: CreatedLibrary;
+    let issues = 0;
+    let mixedWithSpecial = 0;
+    let plain = 0;
+    const book: Record<string, number> = {};
+
+    beforeAll(async () => {
+      specialsLibrary = await createLibraryWithFolder(ctx, { name: `series-specials-${randomUUID()}` });
+      issues = await createSeries('Little Nemo Specials');
+      // The special is seeded first, so neither its id nor its age puts it last.
+      book.special = await seedBook(specialsLibrary, issues, 'Little Nemo Specials', 'Specials/Christmas.cbz', null, null);
+      book.v2n1 = await seedBook(specialsLibrary, issues, 'Little Nemo Specials', 'v2 001.cbz', '1', 'issue', '2');
+      book.v1n1 = await seedBook(specialsLibrary, issues, 'Little Nemo Specials', 'v1 001.cbz', '1', 'issue', '1');
+      book.v1n3 = await seedBook(specialsLibrary, issues, 'Little Nemo Specials', 'v1 003.cbz', '3', 'issue', '1');
+      book.otherSpecial = await seedBook(specialsLibrary, issues, 'Little Nemo Specials', 'Specials/Easter.cbz', null, null);
+
+      mixedWithSpecial = await createSeries('Berserk Specials');
+      book.mixedSpecial = await seedBook(specialsLibrary, mixedWithSpecial, 'Berserk Specials', 'Specials/Guide.cbz', null, null);
+      book.c80 = await seedBook(specialsLibrary, mixedWithSpecial, 'Berserk Specials', 'c080.cbz', '80', 'chapter');
+      book.v1 = await seedBook(specialsLibrary, mixedWithSpecial, 'Berserk Specials', 'v01.cbz', '1', 'volume');
+      book.v2 = await seedBook(specialsLibrary, mixedWithSpecial, 'Berserk Specials', 'v02.cbz', '2', 'volume');
+
+      plain = await createSeries('Plain Specials');
+      book.plainSpecial = await seedBook(specialsLibrary, plain, 'Plain Specials', 'Specials/Annual.cbz', null, null);
+      book.plain1 = await seedBook(specialsLibrary, plain, 'Plain Specials', '001.cbz', '1', null);
+      book.plain3 = await seedBook(specialsLibrary, plain, 'Plain Specials', '003.cbz', '3', null);
+    });
+
+    const ids = async (seriesId: number, query = '') => (await seriesBooks(seriesId, query)).items.map((item) => item.id);
+    const next = async (seriesId: number, bookId: number) =>
+      (await get<SeriesNextBookResponse>(`/series/${seriesId}/books/${bookId}/next?formatGroup=cbx`)).next?.bookId ?? null;
+
+    it('lists them after every issue, every chapter and every plain number, in both directions', async () => {
+      expect((await ids(issues)).slice(0, 3)).toEqual([book.v1n1, book.v1n3, book.v2n1]);
+      expect((await ids(issues)).slice(3).sort((a, b) => a - b)).toEqual([book.special, book.otherSpecial]);
+      expect((await ids(issues, '&order=desc')).slice(0, 3)).toEqual([book.v2n1, book.v1n3, book.v1n1]);
+      expect(await ids(mixedWithSpecial)).toEqual([book.v1, book.v2, book.c80, book.mixedSpecial]);
+      expect(await ids(plain)).toEqual([book.plain1, book.plain3, book.plainSpecial]);
+      expect(await ids(plain, '&order=desc')).toEqual([book.plain3, book.plain1, book.plainSpecial]);
+    });
+
+    it('ends every line in them, and leads on only to another special', async () => {
+      expect(await next(issues, book.v1n3!)).toBe(book.v2n1);
+      expect(await next(issues, book.v2n1!)).toBe(book.special);
+      expect(await next(issues, book.special!)).toBe(book.otherSpecial);
+      expect(await next(issues, book.otherSpecial!)).toBeNull();
+      expect(await next(mixedWithSpecial, book.v2!)).toBe(book.mixedSpecial);
+      expect(await next(mixedWithSpecial, book.c80!)).toBe(book.mixedSpecial);
+      expect(await next(plain, book.plain3!)).toBe(book.plainSpecial);
+      expect(await next(plain, book.plainSpecial!)).toBeNull();
+    });
+
+    it('counts them with the issues of a series that has no volumes, on the page and in the list alike', async () => {
+      const { seriesInfo } = await seriesBooks(issues);
+      const list = await get<SeriesPage>(`/series?size=100&libraryId=${specialsLibrary.libraryId}`);
+      const summary = list.items.find((item) => item.id === issues)!;
+
+      expect(seriesInfo.unitCounts).toEqual({ volume: 0, chapter: 0, issue: 5 });
+      expect(seriesInfo.ownedVolumeCount).toBe(5);
+      expect(seriesInfo.chapterGapPositions).toEqual([{ index: 2, volumeIndex: '1' }]);
+      expect(summary.unitCounts).toEqual({ volume: 0, chapter: 0, issue: 5 });
+      expect(summary.ownedVolumeCount).toBe(5);
+      expect(summary.volumes.map((slot) => `${slot.volumeIndex ?? '-'}:${slot.index ?? 'special'}`)).toEqual([
+        '1:1',
+        '1:2',
+        '1:3',
+        '2:1',
+        '-:special',
+        '-:special',
+      ]);
+      expect(summary.coverBookIds).toEqual([]);
+    });
+
+    it('keeps counting them as volumes beside real ones and in a series of plain numbers', async () => {
+      expect((await seriesBooks(mixedWithSpecial)).seriesInfo.unitCounts).toEqual({ volume: 3, chapter: 1, issue: 0 });
+      expect(await ids(mixedWithSpecial, '&unit=volume')).toEqual([book.v1, book.v2, book.mixedSpecial]);
+      const { seriesInfo } = await seriesBooks(plain);
+      expect(seriesInfo.unitCounts).toEqual({ volume: 3, chapter: 0, issue: 0 });
+      expect(seriesInfo.possibleGaps).toEqual([2]);
+    });
+
+    it('shows the first issue, not the special, as the book a collapsed series opens on', async () => {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/libraries/${specialsLibrary.libraryId}/books`,
+        headers: authHeader(admin.accessToken),
+        payload: { sort: [{ field: 'title', dir: 'asc' }], collapseSeries: true, pagination: { page: 0, size: 50 } },
+      });
+      expect(response.statusCode, response.body).toBeLessThan(300);
+      const collapsed = (response.json() as { items: { id: number; seriesId: number | null }[] }).items;
+
+      expect(collapsed.find((item) => item.seriesId === issues)?.id).toBe(book.v1n1);
+      expect(collapsed.find((item) => item.seriesId === mixedWithSpecial)?.id).toBe(book.v1);
+      expect(collapsed.find((item) => item.seriesId === plain)?.id).toBe(book.plain1);
+    });
+  });
 });

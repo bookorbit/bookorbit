@@ -1226,6 +1226,13 @@
       "when": 1796247499012,
       "tag": "0174_preserve_hardcover_half_star_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1796247908441,
+      "tag": "0175_close_series_with_unplaced_books",
+      "breakpoints": true
     }
   ]
 }

@@ -9,7 +9,7 @@ import * as schema from '../../db/schema';
 import { audiobookProgress, bookFiles, bookMetadata, books, readingProgress, userBookStatus } from '../../db/schema';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
-import { seriesIndexSortKey, seriesVolumeSortKey } from '../../common/utils/series-index-sql.utils';
+import { seriesIndexSortKey, seriesOrderRank, seriesVolumeSortKey } from '../../common/utils/series-index-sql.utils';
 import { seriesUnitRank } from '../../common/utils/series-unit.utils';
 
 type Db = NodePgDatabase<typeof schema>;
@@ -464,19 +464,25 @@ export class DashboardRepository {
     // Discovery offers a series only at its first volume present in the library; a started series
     // belongs to Up Next in Series. Earlier volumes count whatever the reader's filters or status,
     // so the series stays out rather than surfacing mid-way. The probe stops at the first earlier
-    // present volume it finds.
+    // present volume it finds. A book with neither a unit nor a number has no known place among
+    // volumes, so only chapters or issues come before it.
     const isSeriesOpener = sql`not exists (
       select 1
       from ${bookMetadata} candidate_metadata
       inner join ${bookMetadata} earlier_metadata on earlier_metadata.series_id = candidate_metadata.series_id
         and (
-          ${seriesUnitRank(sql.raw('earlier_metadata.series_unit'))},
+          ${seriesOrderRank(sql.raw('earlier_metadata.series_unit'), sql.raw('earlier_metadata.series_index'))},
           ${seriesVolumeSortKey(sql.raw('earlier_metadata.series_volume_index'))},
           ${seriesIndexSortKey(sql.raw('earlier_metadata.series_index'))}
         ) < (
-          ${seriesUnitRank(sql.raw('candidate_metadata.series_unit'))},
+          ${seriesOrderRank(sql.raw('candidate_metadata.series_unit'), sql.raw('candidate_metadata.series_index'))},
           ${seriesVolumeSortKey(sql.raw('candidate_metadata.series_volume_index'))},
           ${seriesIndexSortKey(sql.raw('candidate_metadata.series_index'))}
+        )
+        and (
+          candidate_metadata.series_index is not null
+          or candidate_metadata.series_unit is not null
+          or ${seriesUnitRank(sql.raw('earlier_metadata.series_unit'))} = 1
         )
       inner join ${books} earlier_book on earlier_book.id = earlier_metadata.book_id
       where candidate_metadata.book_id = ${books.id}
