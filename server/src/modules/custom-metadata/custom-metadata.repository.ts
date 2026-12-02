@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
@@ -8,6 +8,8 @@ import { bookCustomMetadataValues, books, customMetadataFields, customMetadataLi
 
 type Db = NodePgDatabase<typeof schema>;
 type DbExecutor = Pick<Db, 'delete' | 'insert' | 'select' | 'update'>;
+
+const LIST_VALUE_SEARCH_LIMIT = 20;
 
 @Injectable()
 export class CustomMetadataRepository {
@@ -126,6 +128,7 @@ export class CustomMetadataRepository {
         valueNumber: bookCustomMetadataValues.valueNumber,
         valueDate: bookCustomMetadataValues.valueDate,
         valueBoolean: bookCustomMetadataValues.valueBoolean,
+        valueJson: bookCustomMetadataValues.valueJson,
       })
       .from(bookCustomMetadataValues)
       .innerJoin(customMetadataFields, eq(customMetadataFields.id, bookCustomMetadataValues.fieldId))
@@ -155,6 +158,7 @@ export class CustomMetadataRepository {
         valueNumber: bookCustomMetadataValues.valueNumber,
         valueDate: bookCustomMetadataValues.valueDate,
         valueBoolean: bookCustomMetadataValues.valueBoolean,
+        valueJson: bookCustomMetadataValues.valueJson,
       })
       .from(books)
       .innerJoin(customMetadataLibraryFields, eq(customMetadataLibraryFields.libraryId, books.libraryId))
@@ -195,5 +199,29 @@ export class CustomMetadataRepository {
         target: [bookCustomMetadataValues.bookId, bookCustomMetadataValues.fieldId],
         set: { ...value, updatedAt: new Date() },
       });
+  }
+
+  /**
+   * Distinct chip values already stored for a list field, limited to books in the caller's
+   * visible libraries. Matching is case-insensitive substring against the chip text.
+   */
+  async searchListValues(fieldId: number, q: string, libraryIds: number[]): Promise<string[]> {
+    const term = q.trim();
+    if (!term || libraryIds.length === 0) return [];
+    const pattern = `%${term.replace(/[%_\\]/g, '\\$&')}%`;
+    const rows = await this.db.execute<{ value: string }>(sql`
+      select distinct trim(elem.value) as value
+      from ${bookCustomMetadataValues}
+      inner join ${books} on ${books.id} = ${bookCustomMetadataValues.bookId}
+      cross join lateral jsonb_array_elements_text(${bookCustomMetadataValues.valueJson}) as elem(value)
+      where ${bookCustomMetadataValues.fieldId} = ${fieldId}
+        and ${inArray(books.libraryId, libraryIds)}
+        and ${bookCustomMetadataValues.valueJson} is not null
+        and trim(elem.value) <> ''
+        and trim(elem.value) ilike ${pattern} escape '\\'
+      order by value
+      limit ${LIST_VALUE_SEARCH_LIMIT}
+    `);
+    return rows.rows.map((row) => row.value);
   }
 }

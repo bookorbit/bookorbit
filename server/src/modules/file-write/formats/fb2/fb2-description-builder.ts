@@ -335,7 +335,8 @@ export function buildFb2Description(
   }
   for (const entry of payload.customMetadata ?? []) {
     if (entry.value === null || entry.value === undefined) continue;
-    managedCustomInfo.push(customInfoElement(`custom:${entry.key}`, String(entry.value), indent));
+    const value = Array.isArray(entry.value) ? JSON.stringify(entry.value) : String(entry.value);
+    managedCustomInfo.push(customInfoElement(`custom:${entry.key}`, value, indent));
   }
 
   // ── reassemble ─────────────────────────────────────────────────────────────
