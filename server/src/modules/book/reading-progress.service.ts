@@ -23,6 +23,7 @@ interface ProgressRow {
   koboContentSourceProgressPercent: number | null;
   koreaderProgress: string | null;
   updatedAt: Date | null;
+  lastReadAt?: Date | null;
 }
 
 function iso(value: Date | null | undefined): string | null {
@@ -34,6 +35,7 @@ export function toReadingProgressEntry(fileId: number, row: ProgressRow | null):
     fileId,
     percentage: row?.percentage ?? 0,
     updatedAt: iso(row?.updatedAt),
+    lastReadAt: iso(row?.lastReadAt),
     text: { cfi: row?.cfi ?? null, page: row?.pageNumber ?? null, updatedAt: iso(row?.textUpdatedAt) },
     narration: {
       seconds: row?.positionSeconds ?? null,

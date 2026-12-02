@@ -1308,6 +1308,19 @@ describe('DetailsTab volume of chapters', () => {
     expect(wrapper.findComponent(BookComicChaptersCard).props('resumeFileId')).toBe(202)
   })
 
+  it('ranks chapters by when they were last read, not when they were last saved', async () => {
+    const wrapper = mountDetails(makeBook({ files: files as never }))
+    await flushPromises()
+
+    answerProgress([
+      { ...item(201, 30, 5), lastReadAt: '2026-11-30T10:01:00.000Z' },
+      { ...item(202, 40, 1), lastReadAt: '2026-11-30T10:09:00.000Z' },
+    ])
+    await flushPromises()
+
+    expect(wrapper.findComponent(BookComicChaptersCard).props('resumeFileId')).toBe(202)
+  })
+
   it('keeps Read on an audiobook primary instead of a comic chapter', async () => {
     const audio = { ...chapterFile(300, 'Book.m4b'), format: 'm4b', role: 'primary' }
     const wrapper = mountDetails(makeBook({ files: [audio, chapterFile(202, 'Chapter 2.cbz'), chapterFile(203, 'Chapter 3.cbz')] as never }))

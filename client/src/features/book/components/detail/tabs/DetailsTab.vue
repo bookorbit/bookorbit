@@ -128,6 +128,7 @@ type FileProgress = {
   mediaOverlayFragment: string | null
   mediaOverlaySectionIndex: number | null
   updatedAt: string | null
+  lastReadAt?: string | null
 }
 
 type FileProgressRow = FileProgress & {
@@ -979,7 +980,7 @@ const comicChapterRows = computed<ComicChapterRow[]>(() =>
 const chapterProgress = computed(() =>
   chapterProgressOf(bookChapters.value, (fileId) => {
     const saved = fileProgressById.value[fileId]
-    return saved ? { percentage: saved.percentage, lastReadAt: saved.updatedAt ?? null } : undefined
+    return saved ? { percentage: saved.percentage, lastReadAt: saved.lastReadAt ?? saved.updatedAt ?? null } : undefined
   }),
 )
 
@@ -1480,6 +1481,7 @@ async function loadSupplemental() {
         mediaOverlaySectionIndex:
           typeof row.mediaOverlaySectionIndex === 'number' && Number.isFinite(row.mediaOverlaySectionIndex) ? row.mediaOverlaySectionIndex : null,
         updatedAt: row.updatedAt,
+        lastReadAt: row.lastReadAt ?? null,
       }
     }
     fileProgressById.value = progressMap

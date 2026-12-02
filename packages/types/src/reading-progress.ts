@@ -42,6 +42,8 @@ export interface ReadingProgressEntry {
   percentage: number;
   /** When any position on the file was last saved; null when none ever was. */
   updatedAt: string | null;
+  /** When the file was last read. A KOReader sync moves this without moving `updatedAt`. */
+  lastReadAt: string | null;
   text: ReadingTextPosition;
   narration: ReadingNarrationPosition;
   kobo: ReadingKoboLocation;
