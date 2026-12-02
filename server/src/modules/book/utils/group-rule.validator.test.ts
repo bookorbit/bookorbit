@@ -90,6 +90,8 @@ function validCustomRuleValue(operator: RuleOperator, type: CustomMetadataFieldT
     case 'text':
     case 'url':
       return { value: 'test' };
+    case 'list':
+      return { value: ['test'] };
   }
 }
 
@@ -628,8 +630,19 @@ describe('custom metadata field rules', () => {
   });
 
   it('rejects operators no custom field type offers', () => {
-    expect(() => validate({ operator: 'includesAny', value: ['a'] })).toThrow(BadRequestException);
     expect(() => validate({ operator: 'isUpNext' })).toThrow(BadRequestException);
+  });
+
+  it.each(['includesAny', 'includesAll', 'excludesAll'] as const)('accepts array values for %s on custom fields', (operator) => {
+    expect(() => validate({ operator, value: ['a', 'b'] })).not.toThrow();
+  });
+
+  it.each(['includesAny', 'includesAll', 'excludesAll'] as const)('rejects a defined non-array value for %s on custom fields', (operator) => {
+    expect(() => validate({ operator, value: 'a' })).toThrow(BadRequestException);
+  });
+
+  it.each(['includesAny', 'includesAll', 'excludesAll'] as const)('allows a missing value for %s on custom fields', (operator) => {
+    expect(() => validate({ operator })).not.toThrow();
   });
 
   it('rejects list values, which would not resolve to a single typed column', () => {
