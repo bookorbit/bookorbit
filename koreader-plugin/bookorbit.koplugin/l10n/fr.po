@@ -434,11 +434,11 @@ msgstr[1] "À propos%1 mois à venir"
 
 #: bookorbit_board_data.lua
 msgid "Earned today"
-msgstr "Gagne aujourd'hui"
+msgstr "Gagné aujourd'hui"
 
 #: bookorbit_board_data.lua
 msgid "Earned yesterday"
-msgstr "Gagner hier"
+msgstr "Gagné hier"
 
 #: bookorbit_board_data.lua
 msgid "Earned %1"
