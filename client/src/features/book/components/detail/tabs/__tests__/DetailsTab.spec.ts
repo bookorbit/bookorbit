@@ -1279,14 +1279,18 @@ describe('DetailsTab volume of chapters', () => {
   beforeEach(() => {
     mocks.api.mockReset()
     mocks.hasPermission.mockReturnValue(true)
-    vi.stubGlobal('ResizeObserver', class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    })
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
     mocks.api.mockImplementation(async (input) => {
       const url = String(input)
-      if (url.startsWith('/api/v1/reading-progress')) return new Promise<Response>((resolve) => (answerProgress = (items) => resolve(response({ items }))))
+      if (url.startsWith('/api/v1/reading-progress'))
+        return new Promise<Response>((resolve) => (answerProgress = (items) => resolve(response({ items }))))
       if (url.includes('/collections/membership')) return response([])
       if (url.includes('/kobo-state')) return response({ eligibleForKoboSync: false, syncCollections: [], readingState: null, snapshots: [] })
       if (url.includes('/koreader/books/')) return response(null)
