@@ -27,6 +27,9 @@ function makeService() {
       Promise.resolve({ ...h.job(1), id, status: 'queued', capRaises: change.raiseCap ? 1 : 0, requestedBy: change.requestedBy } as AiJobRow | null),
     ),
     setPauseReason: vi.fn((id: string, reason: string) => Promise.resolve({ id, status: 'paused', reason } as AiJobRow | null)),
+    switchPauseReason: vi.fn((id: string, _from: string, to: string) =>
+      Promise.resolve({ id, status: 'paused', reason: to, pausedAt: new Date() } as AiJobRow | null),
+    ),
     cancel: vi.fn((id: string) => Promise.resolve({ ...h.job(1), id, status: 'cancelled', phase: 'names' } as AiJobRow | null)),
     dismiss: vi.fn((id: string) => Promise.resolve({ id, status: 'failed', dismissedAt: new Date() } as AiJobRow | null)),
     pauseByUser: vi.fn((id: string) => Promise.resolve({ ...h.job(1), id, status: 'paused', reason: 'user', phase: 'names' } as AiJobRow | null)),
@@ -231,6 +234,29 @@ describe('AiJobsService.retry', () => {
     s.pauses.blocker.mockResolvedValueOnce('provider-down');
     s.jobs.setPauseReason.mockResolvedValueOnce(null);
     expect(await retry(s)).toMatchObject({ kind: 'still-paused', reason: 'provider-down', job: paused });
+  });
+
+  it.each([
+    ['quota', 'provider-down'],
+    ['provider-down', 'quota'],
+  ] as const)('restarts the pause clock when a %s pause turns out to be %s, so the new cause gets its own time', async (from, to) => {
+    const s = makeService();
+    const paused = s.h.job(1, { status: 'paused', reason: from, pausedAt: new Date('2026-11-01T00:00:00Z') });
+    s.jobs.findUnfinished.mockResolvedValueOnce(paused);
+    s.pauses.blocker.mockResolvedValueOnce(to);
+    expect(await retry(s)).toMatchObject({ kind: 'still-paused', reason: to, job: { reason: to } });
+    expect(s.jobs.switchPauseReason).toHaveBeenCalledWith(paused.id, from, to);
+    expect(s.jobs.setPauseReason).not.toHaveBeenCalled();
+  });
+
+  it('keeps the pause clock when a quota pause moves to a cause that is not timed', async () => {
+    const s = makeService();
+    const paused = s.h.job(1, { status: 'paused', reason: 'quota' });
+    s.jobs.findUnfinished.mockResolvedValueOnce(paused);
+    s.pauses.blocker.mockResolvedValueOnce('provider-auth');
+    await retry(s);
+    expect(s.jobs.setPauseReason).toHaveBeenCalledWith(paused.id, 'provider-auth');
+    expect(s.jobs.switchPauseReason).not.toHaveBeenCalled();
   });
 
   it('answers with the job as it is when it moved before it could resume', async () => {
@@ -563,5 +589,25 @@ describe('AiJobsService.readArtifact', () => {
     expect(await s.service.readArtifact(s.h.feature.id, s.key, [2, 3])).toEqual({ kind: 'format' });
     s.h.feature.render = () => null;
     expect(await s.service.readArtifact(s.h.feature.id, s.key, [1])).toEqual({ kind: 'format' });
+  });
+});
+
+describe('AiJobsService.quotaWait', () => {
+  const hold = { until: new Date('2026-12-01T18:00:00Z'), known: true, since: new Date('2026-12-01T13:00:00Z') };
+
+  it('says when a job paused on a quota tries again', async () => {
+    const s = makeService();
+    s.h.portsState.quota = hold;
+    const job = s.h.job(1, { status: 'paused', reason: 'quota', models: MODELS });
+    expect(await s.service.quotaWait(job)).toEqual({ until: '2026-12-01T18:00:00.000Z', known: true });
+  });
+
+  it('has nothing for a job paused on anything else, a failed one, or once the wait is over', async () => {
+    const s = makeService();
+    s.h.portsState.quota = hold;
+    expect(await s.service.quotaWait(s.h.job(1, { status: 'paused', reason: 'provider-down' }))).toBeNull();
+    expect(await s.service.quotaWait(s.h.job(1, { status: 'failed', reason: 'quota' }))).toBeNull();
+    s.h.portsState.quota = null;
+    expect(await s.service.quotaWait(s.h.job(1, { status: 'paused', reason: 'quota' }))).toBeNull();
   });
 });

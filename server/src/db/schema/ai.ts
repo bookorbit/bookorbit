@@ -1,5 +1,21 @@
 import { sql } from 'drizzle-orm';
-import { bigint, bigserial, char, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  bigserial,
+  boolean,
+  char,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  serial,
+  text,
+  timestamp,
+  uniqueIndex,
+  varchar,
+} from 'drizzle-orm/pg-core';
 import type { AiConnectionTest, AiFailureCode, NetworkProfile } from '@bookorbit/types';
 
 import { users } from './auth';
@@ -124,6 +140,34 @@ export const aiBudgetReservations = pgTable(
 
 export type AiConnectionRow = typeof aiConnections.$inferSelect;
 export type NewAiConnectionRow = typeof aiConnections.$inferInsert;
+
+/**
+ * A model whose usage quota the provider said is used up: a five-hour window, a daily or weekly
+ * limit, a proxy cooling all its accounts down. Per model, because proxies cool models down apart.
+ * Not a failure of the connection; the row goes once a request on the model goes through.
+ */
+export const aiQuotaWaits = pgTable(
+  'ai_quota_waits',
+  {
+    connectionId: integer('connection_id')
+      .notNull()
+      .references(() => aiConnections.id, { onDelete: 'cascade' }),
+    model: varchar('model', { length: 200 }).notNull(),
+    /** The first refusal since a request on the model last went through. */
+    since: timestamp('since', { withTimezone: true }).notNull(),
+    /** When work tries again: the provider's reset time when it gave one, otherwise the next check. */
+    until: timestamp('until', { withTimezone: true }).notNull(),
+    /** The provider said when the quota resets. */
+    known: boolean('known').notNull(),
+    /** The provider's words, secrets removed. */
+    message: text('message'),
+    /** The last time a request or a check heard the provider refuse. */
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.model] }), index('ai_quota_waits_until_idx').on(t.until)],
+);
+
+export type AiQuotaWaitRow = typeof aiQuotaWaits.$inferSelect;
 /**
  * Short answers a model wrote from passages of a book, keyed by everything that shaped them: the
  * kind, the prompt's version, the connection and model, the language and the passages. Nothing in a

@@ -2,6 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AiConnection, AiOverview, AiSettings, AiSlotSettings, AiUsageReport } from '@bookorbit/types'
 
+import { toast } from 'vue-sonner'
+
 import { ApiError } from '@/lib/api-json'
 import * as aiApi from './api/ai.api'
 import AiAdminSettings from './AiAdminSettings.vue'
@@ -28,6 +30,7 @@ function connection(overrides: Partial<AiConnection> = {}): AiConnection {
     failingCode: null,
     failingReason: null,
     month: { requests: 12, costMicros: 420_000 },
+    quotas: [],
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
     ...overrides,
@@ -171,6 +174,68 @@ describe('AiAdminSettings', () => {
     expect(failure).toContain('The provider account is out of credit.')
     expect(failure).toContain('Insufficient credits')
     expect(wrapper.find('[data-testid="ai-status-connection-failing"]').text()).toContain('Router started failing')
+  })
+
+  it('shows a used-up quota per model, with when it resets and the provider own words', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 1, 13, 0))
+    stubApi({
+      connections: [
+        connection({
+          status: 'working',
+          quotas: [
+            {
+              model: 'gpt-5.5',
+              until: new Date(2026, 11, 1, 18, 40).toISOString(),
+              known: true,
+              since: '2026-12-01T12:30:00.000Z',
+              message: 'All credentials for model gpt-5.5 are cooling down',
+            },
+            {
+              model: 'gpt-5.4-mini',
+              until: new Date(2026, 11, 1, 13, 15).toISOString(),
+              known: false,
+              since: '2026-12-01T12:50:00.000Z',
+              message: null,
+            },
+          ],
+        }),
+      ],
+    })
+    const wrapper = await mountPage()
+    vi.useRealTimers()
+    const notes = wrapper.findAll('[data-testid="ai-connection-quota"]')
+    expect(notes.map((note) => note.attributes('data-model'))).toEqual(['gpt-5.5', 'gpt-5.4-mini'])
+    expect(notes[0]!.text().replace(/\s/g, ' ')).toContain('gpt-5.5: quota used up until 6:40 PM.')
+    expect(notes[0]!.text()).toContain('All credentials for model gpt-5.5 are cooling down')
+    expect(notes[1]!.text()).toBe("gpt-5.4-mini: quota used up. It's checked again every 15 minutes.")
+    expect(wrapper.find('[data-connection-id="1"]').text()).toContain('Quota used up')
+    expect(wrapper.find('[data-testid="ai-connection-failure"]').exists()).toBe(false)
+  })
+
+  it('warns, rather than reporting a failure, when a test finds only a used-up quota', async () => {
+    stubApi({ connections: [connection()] })
+    const warning = vi.spyOn(toast, 'warning').mockReturnValue(1)
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1)
+    const step = (id: string, ok: boolean | null, extra: object = {}) => ({ id, ok, code: null, message: null, ...extra })
+    vi.spyOn(aiApi, 'testSavedConnection').mockResolvedValue({
+      ok: false,
+      host: 'openrouter.ai',
+      model: 'model-a',
+      modelCount: 1,
+      jsonSupport: null,
+      steps: [
+        step('reach', true),
+        step('key', null),
+        step('models', true),
+        step('json', false, { code: 'quota', message: 'usage limit reached', retryAfterSeconds: 18_000 }),
+      ],
+    } as never)
+    const wrapper = await mountPage()
+    await wrapper.find('[aria-label="Test Router"]').trigger('click')
+    await flushPromises()
+    expect(warning).toHaveBeenCalledWith('Router answered, but its quota is used up. Requests wait until it resets.')
+    expect(error).not.toHaveBeenCalled()
   })
 
   it('keeps the providers usable when the overview fails to load', async () => {

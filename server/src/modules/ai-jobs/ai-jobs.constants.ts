@@ -26,6 +26,13 @@ export const AI_JOBS_OVER_ESTIMATE_FACTOR = 3;
 /** A job paused `provider-down` this long fails. */
 export const AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS = 24 * 60 * 60_000;
 
+/**
+ * A job waiting on a used-up quota fails once the quota has stayed used up this long: long enough
+ * for a monthly allowance when the provider said when it resets, and for a weekly one when it did not.
+ */
+export const AI_JOBS_QUOTA_GIVE_UP_MS = 35 * 24 * 60 * 60_000;
+export const AI_JOBS_QUOTA_UNKNOWN_GIVE_UP_MS = 8 * 24 * 60 * 60_000;
+
 /** Failed jobs leave status after this long. */
 export const AI_JOBS_FAILED_VISIBLE_MS = 30 * 24 * 60 * 60_000;
 

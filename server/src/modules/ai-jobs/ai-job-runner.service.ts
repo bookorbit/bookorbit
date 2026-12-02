@@ -40,7 +40,7 @@ export type AiRunOutcome =
   /** Cancelled, or no longer this worker's: whoever moved the job owns what happens next. */
   | { kind: 'stopped' };
 
-const PAUSE_CODES = new Set<string>(['off', 'slot-empty', 'budget', 'provider-auth', 'model-missing', 'provider-down']);
+const PAUSE_CODES = new Set<string>(['off', 'slot-empty', 'budget', 'provider-auth', 'model-missing', 'provider-down', 'quota']);
 const PROGRESS_EVERY_MS = 1_000;
 
 /** Stops the run without a state change: the job was cancelled or another worker owns it now. */

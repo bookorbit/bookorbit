@@ -1,7 +1,7 @@
 import { isAiApiType } from '@bookorbit/types'
 
 import { i18n } from '@/i18n'
-import { formatDate, formatListParts, formatNumber } from '@/i18n/formatters'
+import { formatDate, formatListParts, formatNumber, formatUpcomingTime } from '@/i18n/formatters'
 import { ApiError, errorMessage } from '@/lib/api-json'
 
 const MICROS_PER_DOLLAR = 1_000_000
@@ -104,8 +104,18 @@ export function slotList(slots: readonly string[]): string {
 
 export interface AiFailureDetails {
   retryAfterSeconds?: number
+  /** When a used-up quota resets, as the provider said; absent when it did not say. */
+  resetsAt?: string | null
   /** The provider's own words, already scrubbed of keys and header values by the server. */
   message?: string | null
+}
+
+/** When a used-up quota resets, for a sentence; null for a time that is missing, unreadable or already past. */
+export function quotaResetTime(value: string | null | undefined, now: Date = new Date()): string | null {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime()) || date.getTime() <= now.getTime()) return null
+  return formatUpcomingTime(date, now)
 }
 
 /**
@@ -115,6 +125,10 @@ export interface AiFailureDetails {
 export function failureText(code: string | null | undefined, details: AiFailureDetails = {}): string {
   if (code === 'rate-limited' && details.retryAfterSeconds) {
     return i18n.global.t('settings.admin.ai.failures.rateLimitedRetry', { seconds: details.retryAfterSeconds })
+  }
+  if (code === 'quota') {
+    const time = quotaResetTime(details.resetsAt)
+    return time ? i18n.global.t('settings.admin.ai.failures.quotaUntil', { time }) : i18n.global.t('settings.admin.ai.failures.quota')
   }
   const key = code ? `settings.admin.ai.failures.${code}` : null
   if (key && i18n.global.te(key)) return i18n.global.t(key)

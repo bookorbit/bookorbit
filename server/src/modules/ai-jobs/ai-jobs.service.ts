@@ -1,6 +1,6 @@
 import { gunzipSync } from 'zlib';
 import { ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AuditAction, type AiJobKind, type AiJobModels, type AiJobPauseReason, type AiJobSubjectRef } from '@bookorbit/types';
+import { AuditAction, type AiJobKind, type AiJobModels, type AiJobPauseReason, type AiJobQuotaWait, type AiJobSubjectRef } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { isUniqueViolation } from '../../common/utils/db-error.utils';
@@ -11,7 +11,7 @@ import { AiFeatureRegistry } from './ai-feature.registry';
 import { AiArtifactRepository, type AiArtifactInfo } from './ai-artifact.repository';
 import { AiJobActivityService } from './ai-job-activity.service';
 import { mayRun } from './ai-job-checks.service';
-import { AiJobPauses } from './ai-job-pauses.service';
+import { AiJobPauses, restartsPause } from './ai-job-pauses.service';
 import { AiJobRepository } from './ai-job.repository';
 import { AiJobWorker } from './ai-job-worker.service';
 import { AI_JOBS_FAILED_VISIBLE_MS } from './ai-jobs.constants';
@@ -382,6 +382,20 @@ export class AiJobsService {
   }
 
   /** Unfinished jobs that recorded this connection for a slot. */
+  /** The cause that still holds a paused job; between an outage and a quota the pause counts from now. */
+  private movePause(job: AiJobRow, blocker: AiJobPauseReason): Promise<AiJobRow | null> {
+    return restartsPause(job.reason, blocker)
+      ? this.jobs.switchPauseReason(job.id, job.reason as AiJobPauseReason, blocker)
+      : this.jobs.setPauseReason(job.id, blocker);
+  }
+
+  /** When a job paused on a used-up quota tries again; null once the wait is over or for any other job. */
+  async quotaWait(row: Pick<AiJobRow, 'feature' | 'status' | 'reason' | 'models'>): Promise<AiJobQuotaWait | null> {
+    if (row.status !== 'paused' || row.reason !== 'quota') return null;
+    const hold = await this.ports.health.quota(row.feature, row.models ?? {});
+    return hold ? { until: hold.until.toISOString(), known: hold.known } : null;
+  }
+
   async countUnfinishedUsing(connectionId: number): Promise<number> {
     return await this.jobs.countUnfinishedUsing(connectionId);
   }
@@ -405,7 +419,7 @@ export class AiJobsService {
     }
     const blocker = await this.pauses.blocker(job, feature, true);
     if (blocker) {
-      const current = blocker === job.reason ? job : ((await this.jobs.setPauseReason(job.id, blocker)) ?? job);
+      const current = blocker === job.reason ? job : ((await this.movePause(job, blocker)) ?? job);
       await this.activity.record(job.id, 'info', null, 'still_paused', { userId: actor.id, reason: blocker });
       return { kind: 'still-paused', job: current, reason: blocker };
     }

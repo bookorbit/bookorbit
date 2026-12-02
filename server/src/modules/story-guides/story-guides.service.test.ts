@@ -80,6 +80,7 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
     removeAll: vi.fn().mockResolvedValue({ kind: 'removed', removed: 2, cancelled: 0 }),
     models: vi.fn().mockResolvedValue({ fast: { connectionId: 1, model: 'm' }, careful: { connectionId: 1, model: 'c' } }),
     request: vi.fn(),
+    quotaWait: vi.fn().mockResolvedValue(null),
   };
   const repository = {
     findBook: vi.fn().mockResolvedValue({ id: 3, primaryFileId: null, formatPriority: null, title: 'A Book' }),
@@ -443,5 +444,45 @@ describe('StoryGuideEstimator', () => {
     expect(forget).toHaveBeenLastCalledWith({ feature: 'story-guides', connectionId: 1, model: 'm', effort: 'high' });
     await estimator(rates).resetSpeed({ connectionId: 1, model: 'm', effort: 'auto' });
     expect(forget).toHaveBeenLastCalledWith({ feature: 'story-guides', connectionId: 1, model: 'm', effort: null });
+  });
+});
+
+describe('StoryGuidesService.status for a job waiting on a used-up quota', () => {
+  const builder = user({ permissions: [Permission.LibraryGenerateStoryGuide] });
+
+  function waiting(status: 'paused' | 'failed') {
+    return {
+      job: { kind: 'build', status, reason: 'quota', phase: 'names', done: 0, total: 0, estimate: null, startedAt: null, costMicros: null },
+      ahead: null,
+      artifact: null,
+    };
+  }
+
+  it('reads provider-down for apps that do not know the quota reason, and says when it tries again', async () => {
+    const { service, jobs } = setup();
+    jobs.status.mockResolvedValue(waiting('paused'));
+    jobs.quotaWait.mockResolvedValue({ until: '2026-12-01T18:00:00.000Z', known: true });
+    expect((await service.status(3, undefined, builder)).status.job).toEqual({
+      kind: 'build',
+      state: 'paused',
+      phase: 'names',
+      reason: 'provider-down',
+      quota: { until: '2026-12-01T18:00:00.000Z', known: true },
+    });
+  });
+
+  it('still marks the quota when the wait has just ended, and when the job gave up', async () => {
+    const { service, jobs } = setup();
+    jobs.status.mockResolvedValue(waiting('paused'));
+    expect((await service.status(3, undefined, builder)).status.job).toMatchObject({ reason: 'provider-down', quota: {} });
+    jobs.status.mockResolvedValue(waiting('failed'));
+    expect((await service.status(3, undefined, builder)).status.job).toMatchObject({ state: 'failed', reason: 'provider-down', quota: {} });
+  });
+
+  it('tells a reader nothing about it', async () => {
+    const { service, jobs } = setup();
+    jobs.status.mockResolvedValue(waiting('paused'));
+    expect((await service.status(3, undefined, user())).status.job).toEqual({ kind: 'build', state: 'paused', phase: 'names' });
+    expect(jobs.quotaWait).not.toHaveBeenCalled();
   });
 });

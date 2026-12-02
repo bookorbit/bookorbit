@@ -9,6 +9,7 @@ import {
   type AiConnectionStatus,
   type AiFailureCode,
   type AiJsonSupport,
+  type AiQuotaWait,
   type CreateAiConnectionRequest,
   type NetworkProfile,
   type UpdateAiConnectionRequest,
@@ -22,6 +23,7 @@ import { AiConnectionRepository } from './ai-connection.repository';
 import { AI_EVENTS, AiEventsService, type AiConnectionFailingEvent } from './ai-events.service';
 import { AiLedgerRepository, type AiConnectionMonthTotals } from './ai-ledger.repository';
 import { aiMonthKey } from './ai-month';
+import { AiQuotaService } from './ai-quota.service';
 import { AiSecretsService, type AiHeaderSecret } from './ai-secrets.service';
 import { normaliseAiBaseUrl } from './ai-url';
 
@@ -62,6 +64,7 @@ export class AiConnectionService implements OnApplicationBootstrap {
     private readonly ledger: AiLedgerRepository,
     private readonly secrets: AiSecretsService,
     private readonly events: AiEventsService,
+    private readonly quota: AiQuotaService,
   ) {}
 
   /** A changed or removed env key shows up as failing connections, rather than as a job failing later. */
@@ -80,8 +83,12 @@ export class AiConnectionService implements OnApplicationBootstrap {
   }
 
   async list(): Promise<AiConnection[]> {
-    const [rows, totals] = await Promise.all([this.repo.list(), this.ledger.connectionMonthTotals(aiMonthKey())]);
-    return rows.map((row) => this.toResponse(row, totals.get(row.id)));
+    const [rows, totals, quotas] = await Promise.all([
+      this.repo.list(),
+      this.ledger.connectionMonthTotals(aiMonthKey()),
+      this.quota.activeByConnection(),
+    ]);
+    return rows.map((row) => this.toResponse(row, totals.get(row.id), quotas.get(row.id)));
   }
 
   async getRow(id: number): Promise<AiConnectionRow> {
@@ -92,8 +99,8 @@ export class AiConnectionService implements OnApplicationBootstrap {
 
   async get(id: number): Promise<AiConnection> {
     const row = await this.getRow(id);
-    const totals = await this.ledger.connectionMonthTotals(aiMonthKey());
-    return this.toResponse(row, totals.get(id));
+    const [totals, quotas] = await Promise.all([this.ledger.connectionMonthTotals(aiMonthKey()), this.quota.activeByConnection([id])]);
+    return this.toResponse(row, totals.get(id), quotas.get(id));
   }
 
   isEncryptionConfigured(): boolean {
@@ -281,7 +288,7 @@ export class AiConnectionService implements OnApplicationBootstrap {
     return [connection.key, ...connection.headers.map((header) => header.value)].filter((value): value is string => Boolean(value));
   }
 
-  toResponse(row: AiConnectionRow, totals?: AiConnectionMonthTotals): AiConnection {
+  toResponse(row: AiConnectionRow, totals?: AiConnectionMonthTotals, quotas: AiQuotaWait[] = []): AiConnection {
     const usable = isAiApiType(row.apiType);
     const unreadable = this.unreadable(row);
     let status: AiConnectionStatus = row.lastTest?.ok ? 'working' : 'untested';
@@ -318,6 +325,7 @@ export class AiConnectionService implements OnApplicationBootstrap {
       failingSince: status === 'failing' ? failingSince : null,
       failingCode: status === 'failing' ? failingCode : null,
       failingReason: status === 'failing' ? failingReason : null,
+      quotas,
       month: { requests: totals?.requests ?? 0, costMicros: totals?.costMicros ?? 0 },
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
