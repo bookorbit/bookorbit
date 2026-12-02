@@ -57,7 +57,8 @@ function serializeCustomMetadataValue(value: string | number | boolean | string[
   return Array.isArray(value) ? JSON.stringify(value) : String(value);
 }
 
-function creatorId(name: string): string {  return (
+function creatorId(name: string): string {
+  return (
     'creator-' +
     name
       .toLowerCase()
