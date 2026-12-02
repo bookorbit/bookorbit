@@ -226,20 +226,22 @@ describe('extractCbzMetadata', () => {
       expect(r?.description).toBe('Watchmen summary.');
     });
 
-    it('maps CommunityRating from 0-5 scale into 0-10 scale', async () => {
-      const xml = `<ComicInfo><CommunityRating>4.5</CommunityRating></ComicInfo>`;
-      mockZipFile(buildZipWithComicInfo(xml));
+    it.each([
+      ['4.5', 4.5],
+      ['8', 5],
+      ['-1', 0],
+    ])('reads a CommunityRating of %s as %d of five stars', async (value, rating) => {
+      mockZipFile(buildZipWithComicInfo(`<ComicInfo><CommunityRating>${value}</CommunityRating></ComicInfo>`));
 
       const r = await extractCbzMetadata('/book.cbz');
-      expect(r?.rating).toBe(9);
+      expect(r?.rating).toBe(rating);
     });
 
-    it('clamps CommunityRating to a maximum of 10 after scaling', async () => {
-      const xml = `<ComicInfo><CommunityRating>8</CommunityRating></ComicInfo>`;
-      mockZipFile(buildZipWithComicInfo(xml));
+    it('reads every provider id when Web holds several links', async () => {
+      const links = 'https://www.goodreads.com/book/show/111 https://metron.cloud/issue/1/ https://comicvine.gamespot.com/a/4000-222/';
+      mockZipFile(buildZipWithComicInfo(`<ComicInfo><Web>${links}</Web></ComicInfo>`));
 
-      const r = await extractCbzMetadata('/book.cbz');
-      expect(r?.rating).toBe(10);
+      expect(await extractCbzMetadata('/book.cbz')).toMatchObject({ goodreadsId: '111', comicvineId: '222' });
     });
 
     it('truncates fractional year to integer', async () => {

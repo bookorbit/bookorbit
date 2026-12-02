@@ -3,7 +3,7 @@ import { Permission, type BookCard, type BookDetail } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { toast } from 'vue-sonner'
 import { i18n } from '@/i18n'
-import { useLibraryCountsRefresh } from '@/features/library/composables/useLibraryCountsRefresh'
+import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { cardEditionCount, deleteEditionsChoice, type DeleteEditionsChoice } from '@/features/book/lib/book-editions'
 
@@ -12,7 +12,7 @@ export type DeleteScope = 'edition' | 'all'
 
 export function useDeleteBook(onDeleted: (id: number) => void) {
   const { hasLibraryPermission } = useLibraryPermissions()
-  const refreshLibraryCounts = useLibraryCountsRefresh()
+  const { refreshLibraries } = useLibraries()
   const pendingId = ref<number | null>(null)
   const deleting = ref(false)
   /** Set when the pending book has other editions; the prompt then offers to delete them too. */
@@ -70,7 +70,7 @@ export function useDeleteBook(onDeleted: (id: number) => void) {
         return
       }
       for (const deletedId of ids) onDeleted(deletedId)
-      refreshLibraryCounts()
+      void refreshLibraries()
       toast.success(
         ids.length > 1 ? i18n.global.t('book.editions.delete.deleted', { count: ids.length }) : i18n.global.t('book.deleteDialog.deleted'),
       )

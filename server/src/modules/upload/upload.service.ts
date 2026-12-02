@@ -1,4 +1,5 @@
 import { PathService } from '../path/path.service';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { libraryFilePolicy } from '../../common/services/library-file-policy';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
@@ -9,7 +10,12 @@ import { and, asc, eq } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { splitMetadataIsbn } from '../../common/text-match/isbn-normalize';
-import { buildPatternTokens, patternReferencesToken, type PatternTokenMetadata } from '../../common/utils/pattern-tokens.utils';
+import {
+  buildPatternTokens,
+  patternReferencesPrimaryVolume,
+  patternReferencesToken,
+  type PatternTokenMetadata,
+} from '../../common/utils/pattern-tokens.utils';
 import { selectPrimaryFileKeepingCurrent } from '../../common/utils/primary-file-selection.utils';
 
 import { DB } from '../../db';
@@ -25,12 +31,13 @@ import { UploadStorageService } from './upload-storage.service';
 import { UploadProcessorService } from './upload-processor.service';
 import { FileRenameService } from '../file-write/file-rename.service';
 import { isAudioFormat, resolveUploadPath } from '@bookorbit/types';
-import type { AddBookFileResult, UploadResult } from '@bookorbit/types';
+import type { AddBookFileResult, RegexMetadataConfig, UploadResult } from '@bookorbit/types';
 import { extractEpubMetadata } from '../metadata/lib/epub';
 import { extractCbzMetadata, extractCbrMetadata, extractCb7Metadata } from '../metadata/lib/cbz-metadata';
 import { parseMobiFile } from '../metadata/lib/mobi-parser';
 import { parsePdfFile, type PdfParseWarning } from '../metadata/lib/pdf-parser';
 import { extractAudioMetadata } from '../metadata/extractors/audio.extractor';
+import { type FiledSeriesVolume, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
 import { computeFileHash } from '../scanner/lib/hash';
 import { resolveExistingPathSpelling } from '../../common/utils/path-identity.utils';
 import { resolveSingleFileBookPath } from '../../common/utils/book-path.utils';
@@ -41,7 +48,7 @@ import { UploadDestinationExistsError } from './upload-storage.service';
 import { uploadError } from './upload-errors';
 
 type Db = NodePgDatabase<typeof schema>;
-type StoredUploadResult = UploadResult & { absolutePath: string; created: boolean; libraryId: number };
+type StoredUploadResult = UploadResult & { absolutePath: string; created: boolean; libraryId: number; volume?: FiledSeriesVolume };
 
 @Injectable()
 export class UploadService {
@@ -58,6 +65,8 @@ export class UploadService {
     private readonly moduleRef: ModuleRef,
     private readonly pathPolicy: PathPolicyService,
     private readonly fileLocks: FileLockService,
+    private readonly regexMetadata: RegexMetadataService,
+    private readonly bookChanges: BookChangesService,
   ) {}
 
   private resolveFileRenameService(): FileRenameService | null {
@@ -80,9 +89,9 @@ export class UploadService {
   async upload(libraryId: number, folderId: number | undefined, rawFilename: string, fileStream: Readable, user: RequestUser): Promise<UploadResult> {
     const stored = await this.storeUpload(libraryId, folderId, rawFilename, fileStream, user);
     if (stored.created) {
-      this.processor.processNewBookImportAsync(stored.bookId, stored.libraryId, stored.absolutePath, stored.format);
+      this.processor.processNewBookImportAsync(stored.bookId, stored.libraryId, stored.absolutePath, stored.format, stored.volume);
     } else {
-      this.processor.extractMetadataAsync(stored.bookId, stored.absolutePath, stored.format);
+      this.processor.extractMetadataAsync(stored.bookId, stored.absolutePath, stored.format, stored.volume);
     }
     return { bookId: stored.bookId, filename: stored.filename, format: stored.format, sizeBytes: stored.sizeBytes };
   }
@@ -100,9 +109,9 @@ export class UploadService {
 
   async processStoredUpload(stored: StoredUploadResult): Promise<void> {
     if (stored.created) {
-      await this.processor.processNewBookImport(stored.bookId, stored.libraryId, stored.absolutePath, stored.format);
+      await this.processor.processNewBookImport(stored.bookId, stored.libraryId, stored.absolutePath, stored.format, stored.volume);
     } else {
-      await this.processor.extractMetadata(stored.bookId, stored.absolutePath, stored.format);
+      await this.processor.extractMetadata(stored.bookId, stored.absolutePath, stored.format, stored.volume);
     }
   }
 
@@ -140,7 +149,7 @@ export class UploadService {
 
     try {
       await this.validator.validateContent(tempPath, format);
-      const { absolutePath, bookFolderPath } = await this.resolveDestination(library, folder.path, tempPath, filename, format);
+      const { absolutePath, bookFolderPath, volume } = await this.resolveDestination(library, folder.path, tempPath, filename, format);
       activePaths.use(await this.paths.beginFileWrites([absolutePath], [libraryId]));
       await this.pathPolicy.assertWithinRoot(absolutePath, folder.path);
       destinationPath = absolutePath;
@@ -179,6 +188,7 @@ export class UploadService {
         absolutePath: persistedAbsolutePath,
         created,
         libraryId,
+        volume,
       };
     } catch (caught) {
       let err = caught;
@@ -423,6 +433,7 @@ export class UploadService {
     this.processor.extractAudioDurationAsync(bookId, destination, format);
     this.processor.extractAddedAudioChaptersAsync(bookId, format);
     this.processor.reconcileCoversAsync([bookId]);
+    this.bookChanges.notify({ bookIds: [bookId] });
 
     return {
       id: inserted.id,
@@ -465,12 +476,17 @@ export class UploadService {
    * the book: in `book_per_file` the file itself is the book key, not the folder holding it.
    */
   private async resolveDestination(
-    library: { name?: string | null; fileNamingPattern?: string | null; organizationMode?: string | null },
+    library: {
+      name?: string | null;
+      fileNamingPattern?: string | null;
+      organizationMode?: string | null;
+      regexMetadata?: RegexMetadataConfig | null;
+    },
     libraryFolderPath: string,
     tempPath: string,
     filename: string,
     format: string,
-  ): Promise<{ absolutePath: string; bookFolderPath: string }> {
+  ): Promise<{ absolutePath: string; bookFolderPath: string; volume?: FiledSeriesVolume }> {
     const pattern =
       library.fileNamingPattern ??
       (library.organizationMode === 'book_per_folder'
@@ -480,16 +496,16 @@ export class UploadService {
     const isBookPerFile = library.organizationMode === 'book_per_file';
 
     if (pattern) {
-      const stem = basename(filename, extname(filename));
       const mediaOverlayAvailable = patternReferencesToken(pattern, 'readaloud')
         ? (await this.inspectMediaOverlayFields(tempPath, format)).mediaOverlayAvailable
         : false;
-      const tokens = await this.buildUploadPatternTokens(tempPath, format, stem, library.name, mediaOverlayAvailable);
+      const volumeRules = patternReferencesPrimaryVolume(pattern) ? library.regexMetadata : null;
+      const { tokens, volume } = await this.buildUploadPatternTokens(tempPath, format, filename, library.name, mediaOverlayAvailable, volumeRules);
       const resolved = resolveUploadPath(pattern, tokens, format, { sanitizeForCrossPlatform });
 
       if (resolved) {
         const absolutePath = join(libraryFolderPath, resolved);
-        return { absolutePath, bookFolderPath: resolveSingleFileBookPath(absolutePath, libraryFolderPath, library.organizationMode) };
+        return { absolutePath, bookFolderPath: resolveSingleFileBookPath(absolutePath, libraryFolderPath, library.organizationMode), volume };
       }
     }
 
@@ -506,11 +522,13 @@ export class UploadService {
   private async buildUploadPatternTokens(
     tempPath: string,
     format: string,
-    stem: string,
+    filename: string,
     libraryName?: string | null,
     mediaOverlayAvailable = false,
-  ): Promise<Record<string, string>> {
-    const fallback = buildPatternTokens({ metadata: {}, originalStem: stem, format, libraryName, mediaOverlayAvailable });
+    volumeRules?: RegexMetadataConfig | null,
+  ): Promise<{ tokens: Record<string, string>; volume?: FiledSeriesVolume }> {
+    const stem = basename(filename, extname(filename));
+    const fallback = { tokens: buildPatternTokens({ metadata: {}, originalStem: stem, format, libraryName, mediaOverlayAvailable }) };
     const event = 'upload.pattern_tokens';
     const startedAt = Date.now();
 
@@ -556,8 +574,13 @@ export class UploadService {
 
       if (!parsed) return fallback;
 
-      return buildPatternTokens({
-        metadata: parsed,
+      const volume = await this.regexMetadata.readIncomingVolume(volumeRules, {
+        fileName: filename,
+        seriesName: parsed.seriesName,
+        seriesIndex: parsed.seriesIndex,
+      });
+      const tokens = buildPatternTokens({
+        metadata: { ...parsed, ...volume },
         authors: parsed.authors.map((author) => author.name),
         narrators: parsed.narrators,
         originalStem: stem,
@@ -565,6 +588,7 @@ export class UploadService {
         libraryName,
         mediaOverlayAvailable,
       });
+      return volume && parsed.seriesIndex ? { tokens, volume: { ...volume, seriesIndex: parsed.seriesIndex } } : { tokens };
     } catch (err) {
       const { errorClass, errorMessage } = this.parseError(err);
       this.logger.warn(

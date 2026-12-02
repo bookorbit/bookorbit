@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import type { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { Permission } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
@@ -117,6 +118,7 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
     connections as unknown as AiConnectionService,
     options.rates ?? learned(['m', 'c']),
   );
+  const bookChanges = { notify: vi.fn() };
   const service = new StoryGuidesService(
     feature as unknown as StoryGuideFeature,
     jobs as unknown as AiJobsService,
@@ -126,8 +128,9 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
     settings as unknown as AiSettingsService,
     fixes as unknown as StoryGuideFixesService,
     estimator,
+    bookChanges as unknown as BookChangesService,
   );
-  return { service, texts, jobs, books, fixes, connections };
+  return { service, texts, jobs, books, fixes, connections, bookChanges };
 }
 
 describe('StoryGuidesService.status', () => {
@@ -317,16 +320,18 @@ describe('StoryGuidesService and fixes for everyone', () => {
   });
 
   it('deletes fixes with the guide only when asked', async () => {
-    const { service, fixes } = setup();
+    const { service, fixes, bookChanges } = setup();
     await service.remove(3, undefined, 'keep', builder());
+    expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ bookIds: [3] });
     expect(fixes.removeForText).not.toHaveBeenCalled();
     await service.remove(3, undefined, 'delete', builder());
     expect(fixes.removeForText).toHaveBeenCalledWith('a'.repeat(64), expect.objectContaining({ id: 7 }));
   });
 
   it('deletes every fix with every guide only when asked, and nothing when the count changed', async () => {
-    const { service, jobs, fixes } = setup();
+    const { service, jobs, fixes, bookChanges } = setup();
     await service.removeAll(2, 'keep', builder());
+    expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ everyone: true });
     expect(fixes.removeAll).not.toHaveBeenCalled();
     await service.removeAll(2, 'delete', builder());
     expect(fixes.removeAll).toHaveBeenCalledOnce();

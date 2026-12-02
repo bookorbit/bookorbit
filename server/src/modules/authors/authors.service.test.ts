@@ -104,6 +104,7 @@ describe('AuthorsService', () => {
   const metadataScoreService = {
     calculateAndSaveMany: vi.fn(),
   };
+  const bookChanges = { notify: vi.fn() };
 
   let service: AuthorsService;
 
@@ -120,6 +121,7 @@ describe('AuthorsService', () => {
       enrichmentOrchestrator as any,
       metadataScoreService as any,
       { enrichCardFaces: vi.fn().mockResolvedValue(undefined) } as any,
+      bookChanges as any,
     );
     libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
     libraryService.findEditableLibraryIds.mockResolvedValue([1, 2]);
@@ -816,6 +818,14 @@ describe('AuthorsService', () => {
       authorsRepo.findRelatedLibraryIds.mockResolvedValue([1]);
       authorsRepo.updateAuthorById.mockResolvedValue({ id: 32 });
       authorsRepo.findById.mockResolvedValue({ id: 32, name: 'John Reid', sortName: null, description: null, bookCount: 3, lastAddedAt: null });
+    });
+
+    it('update reports changed books only for the fields a smart scope can ask about', async () => {
+      await service.update(reqUser(), 32, { website: 'https://johnreid.example' });
+      expect(bookChanges.notify).not.toHaveBeenCalled();
+
+      await service.update(reqUser(), 32, { gender: null });
+      expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ everyone: true });
     });
 
     it('update writes facts, takes the year from a full date and tidies lists', async () => {

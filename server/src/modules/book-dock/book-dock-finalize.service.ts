@@ -37,6 +37,7 @@ import type {
   BookDockMetadata,
   ComicMetadataFields,
   MetadataSeriesMembership,
+  RegexMetadataConfig,
 } from '@bookorbit/types';
 import {
   appendToPathStem,
@@ -63,7 +64,7 @@ import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveExistingPathSpelling } from '../../common/utils/path-identity.utils';
 import { resolveSingleFileBookPath } from '../../common/utils/book-path.utils';
 import { normalizePublishedDate, publishedYearFromDateKey } from '../../common/utils/published-date.utils';
-import { buildPatternTokens, patternReferencesToken } from '../../common/utils/pattern-tokens.utils';
+import { buildPatternTokens, patternReferencesPrimaryVolume, patternReferencesToken } from '../../common/utils/pattern-tokens.utils';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import { bookMetadata, bookNarrators, libraries, libraryFolders } from '../../db/schema';
@@ -72,6 +73,7 @@ import { FileWriteService } from '../file-write/file-write.service';
 import { LibraryService } from '../library/library.service';
 import { UserService } from '../user/user.service';
 import { MetadataService } from '../metadata/metadata.service';
+import { type IncomingSeriesVolume, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
 import { MetadataScoreService } from '../metadata-score/metadata-score.service';
 import { UploadProcessorService, type UnitBookFileInput, type UnitBookRecords } from '../upload/upload-processor.service';
 import { UploadStorageService } from '../upload/upload-storage.service';
@@ -102,7 +104,12 @@ import type { BookDockFileRow, BookDockUnitFileRow } from '../../db/schema';
 type Db = NodePgDatabase<typeof schema>;
 type LibraryRow = typeof libraries.$inferSelect;
 type LibraryFolderRow = typeof libraryFolders.$inferSelect;
-type NamingLibrary = { name?: string | null; fileNamingPattern?: string | null; organizationMode?: string | null };
+type NamingLibrary = {
+  name?: string | null;
+  fileNamingPattern?: string | null;
+  organizationMode?: string | null;
+  regexMetadata?: RegexMetadataConfig | null;
+};
 
 type JoinBook = { bookId: number; folderPath: string; coverUrl?: string | null; storedAsFile?: boolean };
 
@@ -243,6 +250,8 @@ type FinalizeCandidateAnalysis = {
   joinSummary?: BookDockJoinBook;
   errorCode?: BookDockJoinErrorCode;
   lookedUpCoverUrl?: string | null;
+  /** The volume the pattern filed this comic under. */
+  volume?: IncomingSeriesVolume;
 };
 
 /**
@@ -379,6 +388,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     private readonly users: UserService,
     private readonly keptFiles: BookDockKeptFilesService,
     private readonly digest: BookDockDigestService,
+    private readonly regexMetadata: RegexMetadataService,
     @Optional() private readonly seriesIdentity?: SeriesIdentityService,
     @Optional() private readonly seriesMemberships?: SeriesMembershipService,
     @Optional() private readonly providerIdStore?: ProviderIdStore,
@@ -560,6 +570,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
         joinBook,
         joinSummary,
         lookedUpCoverUrl,
+        volume,
       } = preparedAnalysis;
       if (!destPath || !folder || !library || !format || !placement) {
         return { fileId: row.id, fileName: row.fileName, success: false, message: 'Finalization target could not be resolved' };
@@ -631,7 +642,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
           if (!written.createdBookIds.includes(created)) {
             const requestedCoverUrl = created === joinBook?.bookId ? (joinBook.coverUrl ?? null) : null;
             await this.applyJoinedMetadata(created, row, requestedCoverUrl, lookedUpCoverUrl ?? null);
-          } else await this.applyMetadata(created, row, created === bookId, lookedUpCoverUrl ?? null);
+          } else await this.applyMetadata(created, row, created === bookId, lookedUpCoverUrl ?? null, volume ?? null);
         }
       } catch (err) {
         // The books committed before the failure, and metadata runs against services that cannot
@@ -867,6 +878,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       const filedRow = rowAsFiled(row, reduced.files);
       const format = filedRow.format ?? extname(filedRow.fileName).toLowerCase().slice(1);
       const patternDestPath = await this.resolveDestination(library, folder.path, filedRow, format);
+      const volume = await this.readIncomingVolume(library, filedRow, await this.namingPattern(library));
       let destPath = patternDestPath;
       if (override?.targetFileName) {
         const stem = format ? override.targetFileName.replace(new RegExp(`\\.${format}$`, 'i'), '') : override.targetFileName;
@@ -921,6 +933,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
         ...(joinBook ? { joinBook } : {}),
         ...(requestedJoin ? { joinSummary: requestedJoin.summary } : {}),
         ...(override?.lookedUpCoverUrl ? { lookedUpCoverUrl: override.lookedUpCoverUrl } : {}),
+        ...(volume ? { volume } : {}),
       };
     } catch (error) {
       const status = classifyFinalizePreviewError(error);
@@ -1730,12 +1743,17 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     );
   }
 
-  private async resolveDestination(library: NamingLibrary, folderPath: string, row: BookDockFileRow, format: string): Promise<string> {
-    const pattern =
+  private async namingPattern(library: NamingLibrary): Promise<string | null> {
+    return (
       library.fileNamingPattern ??
       (library.organizationMode === 'book_per_folder'
         ? await this.appSettings.getUploadPatternBookPerFolder()
-        : await this.appSettings.getUploadPattern());
+        : await this.appSettings.getUploadPattern())
+    );
+  }
+
+  private async resolveDestination(library: NamingLibrary, folderPath: string, row: BookDockFileRow, format: string): Promise<string> {
+    const pattern = await this.namingPattern(library);
     const sanitizeForCrossPlatform = await this.appSettings.isCrossPlatformPathSanitizationEnabled();
 
     return join(folderPath, await this.resolveRelativeDestination(library, row, format, pattern, sanitizeForCrossPlatform));
@@ -1761,7 +1779,8 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       const mediaOverlayAvailable = patternReferencesToken(pattern, 'readaloud')
         ? await this.inspectMediaOverlayAvailable(row.absolutePath, format)
         : false;
-      const tokens = this.buildFilePatternTokens(meta, row.fileName, format, library?.name, mediaOverlayAvailable);
+      const volume = await this.readIncomingVolume(library, row, pattern);
+      const tokens = this.buildFilePatternTokens(meta, row.fileName, format, library?.name, mediaOverlayAvailable, volume);
       const resolved = resolveUploadPath(pattern, tokens, format, { sanitizeForCrossPlatform });
       if (resolved) return resolved;
     }
@@ -1773,16 +1792,33 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     return row.fileName;
   }
 
+  /** The volume the file's own name gives it, read only for a pattern that files by volume. */
+  private async readIncomingVolume(
+    library: NamingLibrary | undefined,
+    row: BookDockFileRow,
+    pattern: string | null,
+  ): Promise<IncomingSeriesVolume | null> {
+    if (!pattern || !patternReferencesPrimaryVolume(pattern)) return null;
+    const meta = row.selectedMetadata ?? row.embeddedMetadata ?? {};
+    return this.regexMetadata.readIncomingVolume(library?.regexMetadata, {
+      fileName: row.fileName,
+      seriesName: meta.seriesName,
+      seriesIndex: meta.seriesIndex,
+    });
+  }
+
   private buildFilePatternTokens(
     meta: BookDockMetadata,
     fileName: string,
     format: string,
     libraryName?: string | null,
     mediaOverlayAvailable = false,
+    volume: IncomingSeriesVolume | null = null,
   ): Record<string, string> {
     return buildPatternTokens({
       metadata: {
         ...meta,
+        ...volume,
         originalPublishedYear: normalizePublishedYear(meta.originalPublishedYear),
         seriesMemberships: finalizeSeriesMemberships(meta.seriesMemberships, meta.seriesName ?? null, meta.seriesIndex ?? null),
       },
@@ -1930,9 +1966,16 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
    * `lookedUpCoverUrl`: see `applyUnpickedCover`. A cover picked in the Book Dock is used as it is.
    * The staged cover was read from the unit's primary file, so it fills only that file's medium on
    * the book that owns it (`ownsStagedCover`); the other books of a loose-file unit get their own
-   * art from reconcile.
+   * art from reconcile. `volume` is the one the file was filed under: the book has to keep it, or its
+   * next rename would move it back out.
    */
-  private async applyMetadata(bookId: number, row: BookDockFileRow, ownsStagedCover = true, lookedUpCoverUrl: string | null = null): Promise<void> {
+  private async applyMetadata(
+    bookId: number,
+    row: BookDockFileRow,
+    ownsStagedCover = true,
+    lookedUpCoverUrl: string | null = null,
+    volume: IncomingSeriesVolume | null = null,
+  ): Promise<void> {
     const meta = normalizeFinalizeMetadata(row.selectedMetadata ?? row.embeddedMetadata);
     const audio = resolveAudioFinalizeFields(row.embeddedMetadata, row.selectedMetadata);
 
@@ -1955,6 +1998,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       language: meta.language ?? null,
       seriesName: meta.seriesName ?? null,
       seriesIndex: meta.seriesIndex ?? null,
+      ...volume,
       pageCount: meta.pageCount ?? null,
       googleBooksId: meta.googleBooksId,
       goodreadsId: meta.goodreadsId,
@@ -1979,7 +2023,10 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       .set({ ...patch, ...buildAudioMetadataPatch(audio) })
       .where(eq(bookMetadata.bookId, bookId));
     if (meta.seriesMemberships !== undefined) {
-      await this.seriesMemberships?.replaceForBook(bookId, meta.seriesMemberships);
+      const [primary, ...others] = meta.seriesMemberships;
+      const memberships =
+        volume && primary ? [{ ...primary, unit: volume.seriesUnit, volumeIndex: volume.seriesVolumeIndex }, ...others] : meta.seriesMemberships;
+      await this.seriesMemberships?.replaceForBook(bookId, memberships);
     } else {
       await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
     }

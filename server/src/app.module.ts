@@ -26,6 +26,7 @@ import {
 import { validateEnv } from './config/env.validation';
 import { loggerConfig } from './common/logger.config';
 import { CommonModule } from './common/common.module';
+import { BookChangesModule } from './common/book-changes/book-changes.module';
 import { LibraryScopeModule } from './common/library-scope/library-scope.module';
 import { SeriesIdentityModule } from './common/series-identity.module';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
@@ -163,6 +164,7 @@ import { BulkRunsModule } from './modules/bulk-runs/bulk-runs.module';
     SeriesIdentityModule,
     CommonModule,
     LibraryScopeModule,
+    BookChangesModule,
     SeedModule,
     AuthModule,
     AppSettingsModule,

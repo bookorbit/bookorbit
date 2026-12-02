@@ -24,6 +24,7 @@ import {
   type StoryGuidesSummary,
 } from '@bookorbit/types';
 
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { rankFilesByFormatPriority } from '../../common/utils/primary-file-selection.utils';
 import type { AiJobRow, BookFileTextRow } from '../../db/schema';
@@ -99,6 +100,7 @@ export class StoryGuidesService {
     private readonly settings: AiSettingsService,
     private readonly fixes: StoryGuideFixesService,
     private readonly estimator: StoryGuideEstimator,
+    private readonly bookChanges: BookChangesService,
   ) {}
 
   async status(bookId: number, fileId: number | undefined, user: RequestUser): Promise<StoryGuideStatusView> {
@@ -143,6 +145,7 @@ export class StoryGuidesService {
     const key = file ? (await this.texts.cached(await this.fullFile(file)))?.textKey : null;
     if (file && key) {
       await this.jobs.remove({ feature: STORY_GUIDE_FEATURE, subjectKey: key, subjectRef: { bookId, fileId: file.id }, actor: user });
+      this.bookChanges.notify({ bookIds: [bookId] });
       if (fixes === 'delete') await this.fixes.removeForText(key, user);
     }
     return await this.statusFor(file, user, null);
@@ -226,6 +229,7 @@ export class StoryGuidesService {
   async removeAll(count: number, fixes: StoryGuideFixesChoice, user: RequestUser): Promise<StoryGuideDeleteAllResponse | { countChanged: number }> {
     const result = await this.jobs.removeAll(STORY_GUIDE_FEATURE, count, user);
     if (result.kind === 'count-changed') return { countChanged: result.count };
+    this.bookChanges.notify({ everyone: true });
     if (fixes === 'delete') await this.fixes.removeAll(user);
     return { deleted: result.removed, cancelled: result.cancelled };
   }

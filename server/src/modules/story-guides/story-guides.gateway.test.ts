@@ -20,14 +20,15 @@ function makeGateway() {
       return () => textListeners.delete(listener);
     }),
   };
+  const bookChanges = { notify: vi.fn() };
   const textComputed = (bookId: number) => textListeners.forEach((listener) => listener(bookId));
-  const gateway = new StoryGuidesGateway(authenticator as never, books as never, changes, texts as never);
+  const gateway = new StoryGuidesGateway(authenticator as never, books as never, changes, texts as never, bookChanges as never);
   const emit = vi.fn();
   const to = vi.fn().mockReturnValue({ emit });
   const serverEmit = vi.fn();
   gateway.server = { to, emit: serverEmit } as never;
   gateway.onModuleInit();
-  return { gateway, authenticator, books, changes, textComputed, to, emit, serverEmit };
+  return { gateway, authenticator, books, changes, textComputed, to, emit, serverEmit, bookChanges };
 }
 
 function socket(user: object | null) {
@@ -145,6 +146,14 @@ describe('StoryGuidesGateway', () => {
       changes.changed(change({ kind: 'state' }));
       vi.advanceTimersByTime(STORY_GUIDE_PUSH_MS);
       expect(serverEmit).toHaveBeenCalledWith('story-guide:queue-changed');
+    });
+
+    it('reports the book as changed when a job changes status, not on every step of it', () => {
+      const { changes, bookChanges } = makeGateway();
+      changes.changed(change());
+      changes.changed(change({ feature: 'other', kind: 'state' }));
+      changes.changed(change({ kind: 'state' }));
+      expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ bookIds: [7] });
     });
 
     it('ignores other features and subjects without a book', () => {

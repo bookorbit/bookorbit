@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   markRefreshing: vi.fn<(bookIds: number[]) => void>(),
   clearRefreshing: vi.fn<(bookIds: number[]) => void>(),
   exportBooks: vi.fn<(bookIds: number[], includeAll?: boolean, formatGroup?: string) => Promise<void>>(),
-  refreshLibraryCounts: vi.fn<() => void>(),
+  refreshLibraries: vi.fn<() => Promise<void>>(),
 }))
 
 function makeSseStream(lines: string[]): { ok: true; body: { getReader: () => { read: () => Promise<{ done: boolean; value?: Uint8Array }> } } } {
@@ -49,7 +49,7 @@ vi.mock('vue-sonner', () => ({
 }))
 
 vi.mock('@/features/jobs/api/jobs.api', () => ({ actOnJobs: mocks.actOnJobs }))
-vi.mock('@/features/library/composables/useLibraryCountsRefresh', () => ({ useLibraryCountsRefresh: () => mocks.refreshLibraryCounts }))
+vi.mock('@/features/library/composables/useLibraries', () => ({ useLibraries: () => ({ refreshLibraries: mocks.refreshLibraries }) }))
 
 /** A bulk route's answer whose stream the test feeds by hand, naming its run in the header. */
 function liveSse(runId = 'run-7') {
@@ -154,7 +154,7 @@ describe('useBookBulkActions', () => {
     mocks.api.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.toastError.mockReset()
-    mocks.refreshLibraryCounts.mockReset()
+    mocks.refreshLibraries.mockReset()
   })
 
   afterEach(() => {
@@ -460,7 +460,7 @@ describe('useBookBulkActions', () => {
       }),
     )
     expect(onDeleted).toHaveBeenCalledWith([])
-    expect(mocks.refreshLibraryCounts).toHaveBeenCalledOnce()
+    expect(mocks.refreshLibraries).toHaveBeenCalledOnce()
     expect(mocks.toastSuccess).toHaveBeenCalledWith('Deleted 500 books')
   })
 

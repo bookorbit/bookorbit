@@ -220,6 +220,7 @@
   --pill-android: oklch(0.58 0.11 95);
   --pill-koreader: oklch(0.52 0.2 295);
   --pill-kobo: oklch(0.55 0.1 195);
+  --pill-import: oklch(0.55 0.17 355);
   --pill-repaired: oklch(0.62 0.14 70);
   --pill-pending: oklch(0.55 0.09 255);
   --pill-file-as-book: oklch(0.58 0.15 150);
@@ -487,6 +488,7 @@
   --pill-android: oklch(0.75 0.14 95);
   --pill-koreader: oklch(0.72 0.17 295);
   --pill-kobo: oklch(0.74 0.1 195);
+  --pill-import: oklch(0.73 0.15 355);
   --pill-repaired: oklch(0.78 0.13 70);
   --pill-pending: oklch(0.72 0.09 255);
   --pill-file-as-book: oklch(0.75 0.13 150);

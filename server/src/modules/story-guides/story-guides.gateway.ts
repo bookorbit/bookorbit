@@ -3,6 +3,7 @@ import { OnGatewayConnection, OnGatewayDisconnect, SubscribeMessage, WebSocketGa
 import { Permission, STORY_GUIDE_FEATURE, type StoryGuideChangedEvent } from '@bookorbit/types';
 import { Server, Socket } from 'socket.io';
 
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { rejectSocketConnection, resolveSocketUser, trackSocketHandshake } from '../../common/utils/ws-auth.utils';
@@ -49,6 +50,7 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
     private readonly books: BookService,
     private readonly changes: AiJobChanges,
     private readonly texts: StoryTextService,
+    private readonly bookChanges: BookChangesService,
   ) {}
 
   onModuleInit(): void {
@@ -118,7 +120,10 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
     if (change.feature !== STORY_GUIDE_FEATURE) return;
     const bookId = change.subjectRef.bookId;
     if (isBookId(bookId)) this.changedBooks.add(bookId);
-    if (change.kind === 'state') this.queueChanged = true;
+    if (change.kind === 'state') {
+      this.queueChanged = true;
+      if (isBookId(bookId)) this.bookChanges.notify({ bookIds: [bookId] });
+    }
     this.scheduleFlush();
   }
 

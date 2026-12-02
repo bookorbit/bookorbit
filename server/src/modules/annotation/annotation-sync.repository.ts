@@ -372,7 +372,14 @@ export class AnnotationSyncRepository {
                 this.db
                   .select({ one: sql`1` })
                   .from(annotationPositions)
-                  .where(and(eq(annotationPositions.annotationId, annotations.id), inArray(annotationPositions.format, requiredPositionFormats))),
+                  .where(
+                    and(
+                      eq(annotationPositions.annotationId, annotations.id),
+                      inArray(annotationPositions.format, requiredPositionFormats),
+                      // A row can record that no place was found. A page full of those would hold back every highlight after them.
+                      isNotNull(annotationPositions.pos0),
+                    ),
+                  ),
               )
             : undefined,
         ),

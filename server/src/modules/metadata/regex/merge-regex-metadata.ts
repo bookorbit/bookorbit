@@ -1,8 +1,9 @@
 import type { RegexMetadataFields, SeriesUnit } from '@bookorbit/types';
+import { normalizeMetadataTextKey } from '../../../common/utils/metadata-text-normalize.utils';
 import { isRunYearQualifiedName } from '../../../common/utils/series-run-year.utils';
 import type { ParsedBookData } from '../extractors/format-extractor.interface';
 
-/** What path rules supply over a book's own metadata. A null unit clears a stored one. */
+/** What path rules supply over a book's own metadata. A null unit clears a stored one, unless `silentPathKeepsVolume`. */
 export type DecidedRegexFields = Omit<RegexMetadataFields, 'seriesUnit' | 'seriesVolumeIndex'> & {
   seriesUnit?: SeriesUnit | null;
   seriesVolumeIndex?: string | null;
@@ -66,6 +67,19 @@ export function mergeRegexMetadata(
     result.publishedDate = decided.publishedDate;
   }
   return result;
+}
+
+/**
+ * Whether a path that gives a number but no unit leaves the stored volume standing. A naming pattern
+ * need not write a marker, so such a path says nothing about the volume while the book stays at the
+ * same number of the same series. Clearing it would let the next rename move the file out of its volume.
+ */
+export function silentPathKeepsVolume(
+  stored: { seriesName: string | null; seriesIndex: string | null; seriesVolumeIndex: string | null } | undefined,
+  next: { seriesName: string | null | undefined; seriesIndex: string | null },
+): boolean {
+  if (!stored?.seriesVolumeIndex || next.seriesIndex === null || !sameSeriesNumber(stored.seriesIndex, next.seriesIndex)) return false;
+  return next.seriesName === undefined || normalizeMetadataTextKey(next.seriesName) === normalizeMetadataTextKey(stored.seriesName);
 }
 
 function sameSeriesNumber(left: string | null | undefined, right: string): boolean {

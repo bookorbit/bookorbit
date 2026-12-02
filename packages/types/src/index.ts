@@ -87,6 +87,7 @@ export * from "./reading-session";
 export * from "./reading-session-source-bucket";
 export * from "./shared-reading-insights";
 export * from "./annotation";
+export * from "./annotation-import";
 export * from "./book-journal";
 export * from "./notebook";
 export * from "./hardcover";

@@ -378,7 +378,8 @@ function selectRating(records: CalibreWebAutomatedRatingLinkRecord[], counters: 
   if (ratings.length !== records.length) counters.add('invalid_ratings');
   if (ratings.length > 1) counters.add('multiple_ratings');
   const selected = ratings[0];
-  return selected && selected >= 1 ? selected : null;
+  // Calibre counts half stars, so ten is five stars and zero is unrated.
+  return selected ? Math.ceil(selected / 2) : null;
 }
 
 function selectSingleText(records: Array<{ id: number; text: string }>, counters: CounterCollector, category: string): string | null {

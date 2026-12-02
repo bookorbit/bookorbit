@@ -6,6 +6,7 @@ import { BookModule } from '../book/book.module';
 import { AnnotationController } from './annotation.controller';
 import { AnnotationHubController } from './annotation-hub.controller';
 import { AnnotationHubService } from './annotation-hub.service';
+import { AnnotationImportController } from './annotation-import.controller';
 import { AnnotationModule } from './annotation.module';
 import { AnnotationRepository } from './annotation.repository';
 import { AnnotationService } from './annotation.service';
@@ -18,7 +19,7 @@ describe('AnnotationModule', () => {
     const providers = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AnnotationModule);
 
     expect(imports).toEqual(expect.arrayContaining([BookModule]));
-    expect(controllers).toEqual([AnnotationController, AnnotationHubController]);
+    expect(controllers).toEqual([AnnotationController, AnnotationImportController, AnnotationHubController]);
     expect(providers).toEqual(expect.arrayContaining([AnnotationService, AnnotationRepository, AnnotationSyncService, AnnotationHubService]));
   });
 });
