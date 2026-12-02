@@ -1,0 +1,2 @@
+ALTER TABLE "annotations" DROP CONSTRAINT "annotations_origin_chk";--> statement-breakpoint
+ALTER TABLE "annotations" ADD CONSTRAINT "annotations_origin_chk" CHECK ("annotations"."origin" in ('web', 'koreader', 'kobo', 'import'));

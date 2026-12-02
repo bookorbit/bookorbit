@@ -6094,7 +6094,9 @@
         "syncKoboBody": "Marks made on the device arrive on the next sync.",
         "syncKoreader": "Sync KOReader",
         "syncKoreaderBody": "The plugin uploads annotations with their positions.",
-        "goToLibrary": "Go to the library"
+        "goToLibrary": "Go to the library",
+        "importFile": "Import a file",
+        "importFileBody": "Bring in highlights from a CSV or JSON file."
       },
       "toast": {
         "movedToTrash": "Moved to trash",
@@ -6163,7 +6165,8 @@
       "web": "Web",
       "bookorbit": "BookOrbit",
       "koreader": "KOReader",
-      "kobo": "Kobo"
+      "kobo": "Kobo",
+      "import": "Import"
     },
     "colors": {
       "yellow": "Yellow",
@@ -6177,7 +6180,96 @@
       "purple": "Purple",
       "gray": "Gray"
     },
-    "pageNote": "Note on page {page}"
+    "pageNote": "Note on page {page}",
+    "import": {
+      "title": "Import highlights",
+      "reviewTitle": "Review import",
+      "description": "From a BookOrbit export, or any file in the same layout",
+      "drop": "Drop a file here, or click to choose",
+      "chooseFile": "Choose a file",
+      "fileTypes": "CSV or JSON",
+      "columns": "Columns",
+      "required": "Required",
+      "optional": "Optional",
+      "template": "Download a template",
+      "reading": "Reading the file",
+      "checking": "{total, plural, one {Looking for # book} other {Looking for # books}}",
+      "checkedOf": "{done} of {total}",
+      "fileTotals": "{highlights, plural, one {# highlight} other {# highlights}} in {books, plural, one {# book} other {# books}}",
+      "skippedRows": "{count, plural, one {# row had no book or text} other {# rows had no book or text}}",
+      "alreadyHere": "{count} already here",
+      "restore": "{count, plural, one {Bring back # deleted highlight} other {Bring back # deleted highlights}}",
+      "show": "Show",
+      "filters": {
+        "all": "All",
+        "need": "Needs a book",
+        "needShort": "No match",
+        "check": "Check",
+        "ready": "Ready",
+        "none": "Nothing new",
+        "skip": "Left out"
+      },
+      "headers": {
+        "file": "In the file",
+        "book": "Book in BookOrbit",
+        "highlights": "Highlights",
+        "found": "Found in the text",
+        "status": "Status"
+      },
+      "status": {
+        "need": "Needs a book",
+        "fewFound": "Few found",
+        "noPlaces": "No places",
+        "ready": "Ready",
+        "none": "Nothing new",
+        "skip": "Left out",
+        "pending": "Checking"
+      },
+      "newOf": "{fresh} new of {total}",
+      "foundOf": "{found} of {total}",
+      "notInFormat": "Not in {format} files yet",
+      "noFile": "The book has no file",
+      "unreadable": "Can't read the file",
+      "pickBook": "Choose a book",
+      "possibleBooks": "{count, plural, one {# possible book} other {# possible books}}",
+      "notImporting": "Not importing",
+      "pickFor": "Choose a book for {title}",
+      "changeBook": "{book}, for {title}. Change the book",
+      "detail": {
+        "noMatch": "{count, plural, one {# highlight, no match} other {# highlights, no match}}",
+        "possible": "{count, plural, one {# highlight} other {# highlights}}, {books, plural, one {# possible book} other {# possible books}}",
+        "allHere": "{count, plural, one {Already here} other {All # already here}}",
+        "noPlaces": "{count, plural, one {# highlight, no place} other {# highlights, no places}}",
+        "allFound": "{count, plural, one {# highlight, found} other {# highlights, all found}}",
+        "someFound": "{count, plural, one {# highlight} other {# highlights}}, {found} found"
+      },
+      "picker": {
+        "search": "Search the library",
+        "several": "{count, plural, one {Matches the title and author} other {# books match the title and author}}",
+        "closest": "Closest in the library",
+        "results": "Search results",
+        "empty": "No books found.",
+        "failed": "The search did not work. Try again.",
+        "byline": "{author}, {year}",
+        "found": "{found} of {total} found",
+        "skip": "{count, plural, one {Don't import this highlight} other {Don't import these # highlights}}"
+      },
+      "summary": "{highlights, plural, one {# highlight} other {# highlights}} from {books, plural, one {# book} other {# books}}.",
+      "withoutPlace": "{count, plural, one {# has no place in its book.} other {# have no place in their book.}}",
+      "leftOut": "{count, plural, one {# book without a match will be left out.} other {# books without a match will be left out.}}",
+      "submit": "{count, plural, one {Import # highlight} other {Import # highlights}}",
+      "nothing": "Nothing to import",
+      "noRows": "No books here.",
+      "tooLarge": "The file is larger than {size}.",
+      "readFailed": "The file could not be read. Try again.",
+      "running": "Importing highlights",
+      "runningOf": "{done} of {total} books",
+      "done": "{count, plural, =0 {Nothing new to import} one {Imported # highlight} other {Imported # highlights}}",
+      "doneBooks": "{count, plural, one {From # book.} other {From # books.}}",
+      "reviewThem": "Review them",
+      "stopped": "{count, plural, =0 {The import did not start} one {The import stopped after # highlight} other {The import stopped after # highlights}}",
+      "stoppedHint": "Import the same file again to add the rest. Nothing is added twice."
+    }
   },
   "apiKeys": {
     "errors": {
@@ -13689,7 +13781,11 @@
       "AI_CONNECTION_IN_USE": "{unfinishedJobs, plural, =0 {A slot uses this connection. Choose another connection for it first.} one {# unfinished build is using this connection.} other {# unfinished builds are using this connection.}}",
       "AI_PRIVACY_CONFIRMATION_REQUIRED": "Confirm what is sent to the provider before turning this feature on.",
       "AI_SLOT_EMPTY": "Choose a connection and a model for this slot first.",
-      "AI_PROVIDER_FAILED": "The provider couldn't be reached, or refused the request."
+      "AI_PROVIDER_FAILED": "The provider couldn't be reached, or refused the request.",
+      "ANNOTATION_IMPORT_UNREADABLE": "This is not a CSV or JSON file of highlights.",
+      "ANNOTATION_IMPORT_MISSING_COLUMNS": "The file needs a book and a text column.",
+      "ANNOTATION_IMPORT_EMPTY": "There are no highlights in this file.",
+      "ANNOTATION_IMPORT_TOO_MANY_ROWS": "The file holds too many highlights. Split it into smaller files."
     }
   },
   "hardcover": {

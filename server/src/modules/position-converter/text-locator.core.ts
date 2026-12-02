@@ -235,7 +235,7 @@ export function findDensestMatch(book: readonly string[], query: readonly string
  * Maps a candidate back to a chapter and its collapsed code point range. A match that runs over a
  * chapter's end is cut at that end, so the range always lies within one chapter document.
  */
-export function resolveLocatedRange(index: LocateBookIndex, candidate: LocateCandidate): LocatedRange | null {
+export function resolveLocatedRange(index: LocateBookIndex, candidate: Pick<LocateCandidate, 'firstWord' | 'lastWord'>): LocatedRange | null {
   let chapterSlot = -1;
   let low = 0;
   let high = index.chapters.length - 1;
