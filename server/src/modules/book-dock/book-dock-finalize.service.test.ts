@@ -150,6 +150,7 @@ function makeService() {
     remember: vi.fn().mockResolvedValue(undefined),
   };
   const digest = { recordFiled: vi.fn(), recordHeld: vi.fn() };
+  const regexMetadata = { readIncomingVolume: vi.fn().mockResolvedValue(null) };
 
   const service = new BookDockFinalizeService(
     { beginFileWrites: vi.fn().mockResolvedValue(null) } as never,
@@ -173,6 +174,7 @@ function makeService() {
     users as never,
     keptFiles as never,
     digest as never,
+    regexMetadata as never,
     undefined as never,
     seriesMemberships as never,
     undefined as never,
@@ -198,6 +200,7 @@ function makeService() {
     seriesMemberships,
     notificationService,
     fileWriteService,
+    regexMetadata,
     joinService,
     dockRegistry,
     duplicates,
@@ -1607,7 +1610,7 @@ describe('BookDockFinalizeService', () => {
         expect(processor.createUnitBookRecords).toHaveBeenNthCalledWith(index + 1, 5, 9, [
           expect.objectContaining({ folderPath: destPath, absolutePath: destPath }),
         ]);
-        expect(applyMetadata).toHaveBeenNthCalledWith(index + 1, 101 + index, row, true, null);
+        expect(applyMetadata).toHaveBeenNthCalledWith(index + 1, 101 + index, row, true, null, null);
       }
     });
 
@@ -2127,6 +2130,31 @@ describe('BookDockFinalizeService', () => {
     expect(inspect).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['{series}/<Volume {volume}/>{series} #{seriesIndex}', 'Batman/Volume 02/Batman #17.cbz', 2],
+    ['{series}/{series} #{seriesIndex}', 'Batman/Batman #17.cbz', 0],
+  ])('previews and files a comic by the volume in its name for %s', async (fileNamingPattern, expected, reads) => {
+    const { service, repo, db, regexMetadata } = makeService();
+    const row = makeRow({
+      id: 1,
+      targetLibraryId: 10,
+      fileName: 'Batman v02 017.cbz',
+      format: 'cbz',
+      selectedMetadata: { title: 'Knightfall', seriesName: 'Batman', seriesIndex: '17' } as BookDockMetadata,
+    });
+    const library = { id: 10, name: 'Comics', fileNamingPattern, organizationMode: 'book_per_file', regexMetadata: { rules: [] } };
+    repo.findByIds.mockResolvedValue([row]);
+    db.select.mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([library]) }) });
+    regexMetadata.readIncomingVolume.mockResolvedValue({ seriesUnit: 'issue', seriesVolumeIndex: '2' });
+
+    const [preview] = await service.previewNames([1], false, [], undefined, 1, true);
+    const destination = await (service as any).resolveDestination(library, '/library', row, 'cbz');
+
+    expect(preview.newName).toBe(expected);
+    expect(destination).toBe(`/library/${expected}`);
+    expect(regexMetadata.readIncomingVolume).toHaveBeenCalledTimes(reads);
+  });
+
   it('previewNames sanitizes generated names when cross-platform mode is enabled', async () => {
     const { service, repo, appSettings, db } = makeService();
     appSettings.isCrossPlatformPathSanitizationEnabled.mockResolvedValue(true);
@@ -2445,6 +2473,43 @@ describe('BookDockFinalizeService', () => {
 
     expect(seriesMemberships.replaceForBook).toHaveBeenCalledWith(20, expected);
     expect(seriesMemberships.syncPrimaryFromMetadata).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      case: 'the series list',
+      stored: [
+        { seriesName: 'Batman', seriesIndex: '17' },
+        { seriesName: 'Knightfall', seriesIndex: '4' },
+      ],
+    },
+    { case: 'the series alone', stored: undefined },
+  ])('applyMetadata keeps the volume a comic was filed under, from $case', async ({ stored }) => {
+    const { service, db, seriesMemberships } = makeService();
+    const updateChain = { set: vi.fn(), where: vi.fn().mockResolvedValue(undefined) };
+    updateChain.set.mockReturnValue(updateChain);
+    db.update.mockReturnValue(updateChain);
+
+    await (service as any).applyMetadata(
+      20,
+      makeRow({
+        coverPath: null,
+        selectedMetadata: { title: 'Knightfall', seriesName: 'Batman', seriesIndex: '17', seriesMemberships: stored } as BookDockMetadata,
+      }),
+      true,
+      null,
+      { seriesUnit: 'issue', seriesVolumeIndex: '2' },
+    );
+
+    expect(updateChain.set).toHaveBeenCalledWith(expect.objectContaining({ seriesUnit: 'issue', seriesVolumeIndex: '2' }));
+    if (stored) {
+      expect(seriesMemberships.replaceForBook).toHaveBeenCalledWith(20, [
+        { seriesName: 'Batman', seriesIndex: '17', unit: 'issue', volumeIndex: '2' },
+        { seriesName: 'Knightfall', seriesIndex: '4' },
+      ]);
+    } else {
+      expect(seriesMemberships.syncPrimaryFromMetadata).toHaveBeenCalledWith(20);
+    }
   });
 
   it('applyMetadata prefers selected coverUrl and skips extracted cover copy when download succeeds', async () => {
@@ -3190,7 +3255,7 @@ describe('BookDockFinalizeService', () => {
 
       await (service as any).finalizeFile(pdfRow({ targetLibraryId: 5, targetFolderId: 9 }), undefined, undefined, new Map(), 0, true);
 
-      expect(applyMetadata).toHaveBeenCalledWith(101, expect.objectContaining({ id: 1 }), true, null);
+      expect(applyMetadata).toHaveBeenCalledWith(101, expect.objectContaining({ id: 1 }), true, null, null);
       expect(applyJoined).not.toHaveBeenCalled();
     });
   });

@@ -1,5 +1,6 @@
 import { type RegexMetadataFields, seriesUnitClass } from '@bookorbit/types';
-import { decideRegexFields, mergeRegexMetadata, type RegexDecisionOptions } from './regex/merge-regex-metadata';
+import { decideRegexFields, mergeRegexMetadata, type RegexDecisionOptions, silentPathKeepsVolume } from './regex/merge-regex-metadata';
+import type { FiledSeriesVolume } from './regex/regex-metadata.service';
 import { stat } from 'fs/promises';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
@@ -238,6 +239,7 @@ export class MetadataService {
       decided.seriesUnit !== undefined &&
       numberAfter !== null &&
       Number(numberAfter) === Number(regex.seriesIndex) &&
+      !(decided.seriesUnit === null && silentPathKeepsVolume(current, { seriesName: seriesName ?? undefined, seriesIndex: numberAfter })) &&
       (decided.seriesUnit !== current.seriesUnit || (decided.seriesVolumeIndex ?? null) !== current.seriesVolumeIndex);
     // The unit shares the series lock; sending the number with it lets the lock filter decide both.
     if (unitChanged) update.seriesIndex = numberAfter;
@@ -292,6 +294,36 @@ export class MetadataService {
     }
     await this.scoreService.calculateAndSave(bookId);
     return 'updated';
+  }
+
+  /**
+   * Gives a book back the volume its file was filed under. Path rules read the path the file was
+   * given, and a naming pattern need not leave the number or its marker there to be read, so the
+   * volume would be lost and the book's next rename would move it out. A volume the path does name
+   * stands, as does a number that is no longer the one filed.
+   */
+  async keepFiledVolume(bookId: number, filed: FiledSeriesVolume): Promise<void> {
+    const [current] = await this.db
+      .select({
+        seriesName: bookMetadata.seriesName,
+        seriesIndex: bookMetadata.seriesIndex,
+        seriesVolumeIndex: bookMetadata.seriesVolumeIndex,
+      })
+      .from(bookMetadata)
+      .where(eq(bookMetadata.bookId, bookId))
+      .limit(1);
+    if (!current?.seriesName || current.seriesVolumeIndex !== null) return;
+    if (current.seriesIndex === null || Number(current.seriesIndex) !== Number(filed.seriesIndex)) return;
+
+    // The unit and volume share the series number's lock.
+    const { dto: filtered } = await this.bookMetadataLockService.filterAutomatedBookUpdate(bookId, { seriesIndex: current.seriesIndex });
+    if (filtered.seriesIndex === undefined) return;
+
+    await this.db
+      .update(bookMetadata)
+      .set({ seriesUnit: filed.seriesUnit, seriesVolumeIndex: filed.seriesVolumeIndex, updatedAt: new Date() })
+      .where(eq(bookMetadata.bookId, bookId));
+    await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
   }
 
   /** The first configured source that yields metadata, with a failing source logged and skipped. */
@@ -1137,10 +1169,29 @@ export class MetadataService {
   }
 
   /** The unit class the book holds once this write lands: the one written, else the one stored. */
-  private async unitClassAfterWrite(bookId: number, data: ParsedBookData): Promise<'volume' | 'chapter'> {
-    if (data.seriesUnit !== undefined) return seriesUnitClass(data.seriesUnit);
+  private async unitClassAfterWrite(bookId: number, written: ParsedBookData['seriesUnit']): Promise<'volume' | 'chapter'> {
+    if (written !== undefined) return seriesUnitClass(written);
     const [row] = await this.db.select({ seriesUnit: bookMetadata.seriesUnit }).from(bookMetadata).where(eq(bookMetadata.bookId, bookId)).limit(1);
     return seriesUnitClass(row?.seriesUnit);
+  }
+
+  /** The unit to write: undefined leaves the stored one, which a path that names none does for a book with a volume. */
+  private async resolveUnitToWrite(
+    bookId: number,
+    unit: ParsedBookData['seriesUnit'],
+    next: { seriesName?: string | null; seriesIndex?: string | null },
+  ): Promise<ParsedBookData['seriesUnit']> {
+    if (unit !== null || next.seriesIndex == null) return unit;
+    const [stored] = await this.db
+      .select({
+        seriesName: bookMetadata.seriesName,
+        seriesIndex: bookMetadata.seriesIndex,
+        seriesVolumeIndex: bookMetadata.seriesVolumeIndex,
+      })
+      .from(bookMetadata)
+      .where(eq(bookMetadata.bookId, bookId))
+      .limit(1);
+    return silentPathKeepsVolume(stored, { seriesName: next.seriesName, seriesIndex: next.seriesIndex }) ? undefined : null;
   }
 
   private async persistBookMetadata(bookId: number, data: ParsedBookData, format: string, preserveAbsentRelations = false): Promise<void> {
@@ -1204,8 +1255,9 @@ export class MetadataService {
     if (filtered.seriesName !== undefined) scalarFields.seriesName = normalizeMetadataText(filtered.seriesName);
     if (filtered.seriesIndex !== undefined) scalarFields.seriesIndex = filtered.seriesIndex;
     // Path rules set a unit only beside a number, so a number the lock kept out keeps the unit out too.
-    if (data.seriesUnit !== undefined && filtered.seriesIndex !== undefined) {
-      scalarFields.seriesUnit = data.seriesUnit;
+    const seriesUnit = await this.resolveUnitToWrite(bookId, data.seriesUnit, filtered);
+    if (seriesUnit !== undefined && filtered.seriesIndex !== undefined) {
+      scalarFields.seriesUnit = seriesUnit;
       scalarFields.seriesVolumeIndex = data.seriesVolumeIndex ?? null;
     }
     if (filtered.rating !== undefined) scalarFields.rating = filtered.rating;
@@ -1247,7 +1299,7 @@ export class MetadataService {
     // ComicInfo Count describes the series the file names, so it is read from the parsed file
     // rather than the lock-filtered patch: a locked seriesName still leaves the count truthful.
     // A chapter's or an issue's Count totals the run's chapters, not the volumes the series counts.
-    if (data.seriesTotalBooks == null || (await this.unitClassAfterWrite(bookId, data)) === 'volume') {
+    if (data.seriesTotalBooks == null || (await this.unitClassAfterWrite(bookId, seriesUnit)) === 'volume') {
       await this.seriesExpectedCount?.record(data.seriesName, data.seriesTotalBooks);
     }
 

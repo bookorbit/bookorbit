@@ -2132,6 +2132,28 @@ describe('KoreaderCatalogService', () => {
       expect(detail.files[0]?.devicePath).toBe(expected);
     });
 
+    it('uses the volume of an issue for both manifest and detail paths', async () => {
+      const metadata = {
+        title: 'Knightfall',
+        seriesName: 'Batman',
+        seriesIndex: '17',
+        seriesMemberships: [{ seriesName: 'Batman', seriesIndex: '17', unit: 'issue' as const, volumeIndex: '2' }],
+      };
+      const { service, opdsBookService, bookService } = makeService({
+        ...seriesPattern,
+        seriesFileNamingPattern: '{series}/<Volume {volume}/>{seriesIndex} - {title}',
+      });
+      opdsBookService.getBookManifestPage.mockResolvedValueOnce({ rows: [makeManifestRow(metadata)], hasNext: false });
+      bookService.getDetail.mockResolvedValue(makeDetail(metadata));
+
+      const user = makeUser({ id: 7 });
+      const manifest = await service.getBulkManifest(user, makeQuery({ deviceId: 'device-1' }));
+      const detail = await service.getBookDetail(user, 10, 'device-1');
+      const expected = 'Batman/Volume 02/17 - Knightfall.epub';
+      expect(manifest.items[0]!.files[0]!.devicePath).toBe(expected);
+      expect(detail.files[0]?.devicePath).toBe(expected);
+    });
+
     it('pads only the whole part of a fractional index', async () => {
       await expect(manifestDevicePath('5.10')).resolves.toBe('Dune/05.10 - Dune.epub');
       await expect(detailDevicePath('5.10')).resolves.toBe('Dune/05.10 - Dune.epub');

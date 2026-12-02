@@ -407,6 +407,66 @@ describe('MetadataService', () => {
         }
       });
 
+      describe('when the path names no volume', () => {
+        const silent = { seriesName: 'Batman', seriesIndex: '17' };
+        const stored = { title: 'Knightfall', seriesName: 'Batman', seriesIndex: '17', seriesUnit: 'issue', seriesVolumeIndex: '2' };
+
+        it.each([
+          ['keeps the stored volume at the same number', '17', false],
+          ['clears it when the number changed', '16', true],
+        ])('a rescan %s', async (_case, seriesIndex, clears) => {
+          const { db, updateSet, selectLimit } = makeDb();
+          selectLimit.mockResolvedValueOnce([{ ...stored, seriesIndex }]);
+          vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ ...silent, authors: [], genres: [], cover: null });
+
+          await makeService(db).extractAndSaveWithRegex(9, comic, silent, ['embedded', 'regex'], { units: true });
+
+          const written = updateSet.mock.calls.map((call) => call[0]).find((patch) => 'seriesIndex' in patch);
+          if (clears) expect(written).toMatchObject({ seriesUnit: null, seriesVolumeIndex: null });
+          else {
+            expect(written).not.toHaveProperty('seriesUnit');
+            expect(written).not.toHaveProperty('seriesVolumeIndex');
+          }
+        });
+
+        it('a kept issue still keeps its run Count off the series', async () => {
+          const { db, selectLimit } = makeDb();
+          selectLimit.mockResolvedValueOnce([stored]).mockResolvedValueOnce([{ seriesUnit: 'issue' }]);
+          const seriesExpectedCount = { record: vi.fn() };
+          vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({
+            ...silent,
+            seriesTotalBooks: 52,
+            authors: [],
+            genres: [],
+            cover: null,
+          });
+
+          const service = makeService(db);
+          Object.assign(service, { seriesExpectedCount });
+          await service.extractAndSaveWithRegex(9, comic, silent, ['embedded', 'regex'], { units: true });
+
+          expect(seriesExpectedCount.record).not.toHaveBeenCalled();
+        });
+
+        it('re-applying the rules keeps the stored volume', async () => {
+          const { db, updateSet, selectLimit } = makeDb();
+          selectLimit.mockResolvedValueOnce([{ ...stored, publishedYear: null, publishedDate: null }]);
+          vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ ...silent, authors: [], genres: [], cover: null });
+
+          expect(await makeService(db).applyRegexMetadataRules(9, comic, silent, ['embedded', 'regex'], { units: true })).toBe('unchanged');
+          expect(updateSet).not.toHaveBeenCalled();
+        });
+
+        it('re-applying the rules still clears a unit that has no volume', async () => {
+          const { db, updateSet, selectLimit } = makeDb();
+          selectLimit.mockResolvedValueOnce([{ ...stored, seriesUnit: 'volume', seriesVolumeIndex: null, publishedYear: null, publishedDate: null }]);
+          vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ ...silent, authors: [], genres: [], cover: null });
+
+          expect(await makeService(db).applyRegexMetadataRules(9, comic, silent, ['embedded', 'regex'], { units: true })).toBe('updated');
+          expect(updateSet.mock.calls[0][0]).toMatchObject({ seriesUnit: null, seriesVolumeIndex: null });
+        });
+      });
+
       it('never writes a unit for a file that is not a comic', async () => {
         const { db, updateSet } = makeDb();
         const service = makeService(db);
@@ -476,6 +536,45 @@ describe('MetadataService', () => {
         });
 
         expect(await service.applyRegexMetadataRules(9, comic, chapter, ['embedded', 'regex'], { units: true })).toBe('unchanged');
+        expect(updateSet).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('keeping the volume a file was filed under', () => {
+      const filed = { seriesUnit: 'issue', seriesVolumeIndex: '2', seriesIndex: '17' } as const;
+      const stored = { seriesName: 'Batman', seriesIndex: '17', seriesVolumeIndex: null };
+
+      it('puts it back on a book whose new path did not name it', async () => {
+        const { db, updateSet, selectLimit } = makeDb();
+        selectLimit.mockResolvedValueOnce([{ ...stored, seriesIndex: '017' }]);
+
+        await makeService(db).keepFiledVolume(9, filed);
+
+        expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ seriesUnit: 'issue', seriesVolumeIndex: '2' }));
+      });
+
+      it.each([
+        ['a volume the path named', { ...stored, seriesVolumeIndex: '3' }],
+        ['a number the path changed', { ...stored, seriesIndex: '18' }],
+        ['a book with no number', { ...stored, seriesIndex: null }],
+        ['a book in no series', { ...stored, seriesName: null }],
+      ])('leaves %s alone', async (_case, current) => {
+        const { db, updateSet, selectLimit } = makeDb();
+        selectLimit.mockResolvedValueOnce([current]);
+
+        await makeService(db).keepFiledVolume(9, filed);
+
+        expect(updateSet).not.toHaveBeenCalled();
+      });
+
+      it('leaves a locked series number alone', async () => {
+        const { db, updateSet, selectLimit } = makeDb();
+        selectLimit.mockResolvedValueOnce([stored]);
+        const filterAutomatedBookUpdate = vi.fn().mockResolvedValue({ dto: {}, skippedFields: ['seriesIndex'] });
+        const service = makeService(db, undefined, { bookMetadataLockService: { isFieldLocked: vi.fn(), filterAutomatedBookUpdate } });
+
+        await service.keepFiledVolume(9, filed);
+
         expect(updateSet).not.toHaveBeenCalled();
       });
     });

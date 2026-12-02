@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -12,7 +12,12 @@ import {
   type RegexMetadataDiagnosticCode,
   type RegexMetadataPreview,
   type RegexMetadataValidation,
+  resolveRegexMetadataConfig,
+  type SeriesUnit,
 } from '@bookorbit/types';
+import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
+import { seriesUnitsApplyToPath } from '../../../common/utils/series-unit.utils';
+import { decideRegexFields } from './merge-regex-metadata';
 import { prepareRegexMetadataPath } from './regex-metadata-path';
 import type { RegexMetadataTask, RegexMetadataWorkerData } from './regex-metadata-engine';
 
@@ -22,6 +27,23 @@ const TRANSIENT_CODES: ReadonlySet<RegexMetadataDiagnosticCode> = new Set(['time
 /** Whether the result failed because of the worker pool rather than the rules. */
 export function isTransientRegexFailure(code: RegexMetadataDiagnosticCode): boolean {
   return TRANSIENT_CODES.has(code);
+}
+
+/** An incoming comic as it is about to be filed: the series and number its name has to agree with. */
+export interface IncomingSeriesFile {
+  fileName: string;
+  seriesName?: string | null;
+  seriesIndex?: string | null;
+}
+
+export interface IncomingSeriesVolume {
+  seriesUnit: SeriesUnit;
+  seriesVolumeIndex: string;
+}
+
+/** The volume a file was filed under, with the series number it was filed as. */
+export interface FiledSeriesVolume extends IncomingSeriesVolume {
+  seriesIndex: string;
 }
 
 interface Task {
@@ -39,6 +61,7 @@ interface Slot {
 
 @Injectable()
 export class RegexMetadataService implements OnModuleDestroy {
+  private readonly logger = new Logger(RegexMetadataService.name);
   private readonly slots = new Set<Slot>();
   private readonly queue: Task[] = [];
   private stopped = false;
@@ -69,6 +92,37 @@ export class RegexMetadataService implements OnModuleDestroy {
   /** Scanner entry point: never refused for a full queue, and retried once after a pool failure. */
   evaluate(config: RegexMetadataConfig, relativePath: string): Promise<RegexMetadataPreview> {
     return this.runWithRetry({ config, inputPath: prepareRegexMetadataPath(relativePath) });
+  }
+
+  /**
+   * The volume a comic's own file name gives it, for filing a file that is not a book yet. Path rules
+   * look for the series in the folder above, so the name is read as if it already sat there. A rule
+   * that reads another number than the one being filed says nothing about this issue's volume.
+   */
+  async readIncomingVolume(config: RegexMetadataConfig | null | undefined, file: IncomingSeriesFile): Promise<IncomingSeriesVolume | null> {
+    const rules = resolveRegexMetadataConfig(config);
+    const seriesFolder = file.seriesName?.replace(/[/\\:]/g, ' ').trim();
+    if (!rules || !seriesFolder || !file.seriesIndex || !seriesUnitsApplyToPath(file.fileName)) return null;
+
+    const startedAt = Date.now();
+    try {
+      const result = await this.evaluate(rules, `${seriesFolder}/${file.fileName}`);
+      const failure = result.diagnostics.find((entry) => entry.code !== 'invalid_value');
+      if (failure) throw new Error(failure.code);
+      const { seriesUnit, seriesVolumeIndex } = decideRegexFields(
+        { authors: [], genres: [], cover: null, seriesName: file.seriesName, seriesIndex: file.seriesIndex },
+        result.metadata,
+        false,
+        { units: true },
+      );
+      return seriesUnit && seriesVolumeIndex ? { seriesUnit, seriesVolumeIndex } : null;
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.logger.warn(
+        `[regex_metadata.incoming_volume] [fail] file="${sanitizeLogValue(file.fileName)}" durationMs=${Date.now() - startedAt} errorClass=${error.name} error="${sanitizeLogValue(error.message)}" - volume not read; filing without it`,
+      );
+      return null;
+    }
   }
 
   private async runWithRetry(input: RegexMetadataTask): Promise<RegexMetadataPreview> {

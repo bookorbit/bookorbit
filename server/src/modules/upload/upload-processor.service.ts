@@ -20,6 +20,7 @@ import { BookMetadataFetchOrchestratorService } from '../book-metadata-fetch/boo
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import { CoverSlotReconciler } from '../metadata/cover-slot-reconciler.service';
 import { MetadataService } from '../metadata/metadata.service';
+import type { FiledSeriesVolume } from '../metadata/regex/regex-metadata.service';
 import { ScannerService } from '../scanner/scanner.service';
 import { METADATA_AUDIO_FORMATS } from '../metadata/metadata-extraction.service';
 import { computeFileHash } from '../scanner/lib/hash';
@@ -408,33 +409,40 @@ export class UploadProcessorService {
       );
   }
 
-  processNewBookImportAsync(bookId: number, libraryId: number, absolutePath: string, format: string): void {
-    void this.processNewBookImport(bookId, libraryId, absolutePath, format);
+  processNewBookImportAsync(bookId: number, libraryId: number, absolutePath: string, format: string, volume?: FiledSeriesVolume): void {
+    void this.processNewBookImport(bookId, libraryId, absolutePath, format, volume);
   }
 
-  processNewBookImport(bookId: number, libraryId: number, absolutePath: string, format: string): Promise<void> {
-    return this.runNewBookImport(bookId, libraryId, absolutePath, format);
+  processNewBookImport(bookId: number, libraryId: number, absolutePath: string, format: string, volume?: FiledSeriesVolume): Promise<void> {
+    return this.runNewBookImport(bookId, libraryId, absolutePath, format, volume);
   }
 
   /**
    * Fires-and-forgets metadata + cover extraction.
    * Errors are logged but never surfaced to the caller.
    */
-  extractMetadataAsync(bookId: number, absolutePath: string, format: string): void {
+  extractMetadataAsync(bookId: number, absolutePath: string, format: string, volume?: FiledSeriesVolume): void {
     if (!METADATA_FORMATS.has(format)) return;
 
     const event = 'upload.extract_metadata';
     const startedAt = Date.now();
     this.logger.debug(`[${event}] [start] bookId=${bookId} format=${format} - metadata extraction started`);
-    void this.runMetadataExtraction(bookId, absolutePath, format, event, startedAt);
+    void this.runMetadataExtraction(bookId, absolutePath, format, event, startedAt, volume);
   }
 
-  extractMetadata(bookId: number, absolutePath: string, format: string): Promise<void> {
+  extractMetadata(bookId: number, absolutePath: string, format: string, volume?: FiledSeriesVolume): Promise<void> {
     if (!METADATA_FORMATS.has(format)) return Promise.resolve();
-    return this.runMetadataExtraction(bookId, absolutePath, format, 'upload.extract_metadata', Date.now());
+    return this.runMetadataExtraction(bookId, absolutePath, format, 'upload.extract_metadata', Date.now(), volume);
   }
 
-  private async runMetadataExtraction(bookId: number, absolutePath: string, format: string, event: string, startedAt: number): Promise<void> {
+  private async runMetadataExtraction(
+    bookId: number,
+    absolutePath: string,
+    format: string,
+    event: string,
+    startedAt: number,
+    volume?: FiledSeriesVolume,
+  ): Promise<void> {
     try {
       const fileSize = await stat(absolutePath)
         .then((value) => value.size)
@@ -448,6 +456,7 @@ export class UploadProcessorService {
       // An upload records its own file, so no later scan would apply the library's regex rules to it.
       const extractedWithRules = (await this.scanner?.extractMetadataWithLibraryRules(bookId)) ?? false;
       if (!extractedWithRules) await this.metadataService.extractAndSave(bookId, absolutePath, format);
+      if (volume) await this.metadataService.keepFiledVolume(bookId, volume);
       // The embedded extractor writes the aggregate duration to book_metadata, but the
       // per-file book_files.durationSeconds the player sums is only populated here.
       if (isAudioFormat(format)) {
@@ -465,13 +474,13 @@ export class UploadProcessorService {
     }
   }
 
-  private async runNewBookImport(bookId: number, libraryId: number, absolutePath: string, format: string): Promise<void> {
+  private async runNewBookImport(bookId: number, libraryId: number, absolutePath: string, format: string, volume?: FiledSeriesVolume): Promise<void> {
     const event = 'upload.process_new_book_import';
     const startedAt = Date.now();
     this.logger.debug(`[${event}] [start] libraryId=${libraryId} bookId=${bookId} format=${format} - new book import processing started`);
 
     if (METADATA_FORMATS.has(format)) {
-      await this.runMetadataExtraction(bookId, absolutePath, format, 'upload.extract_metadata', startedAt);
+      await this.runMetadataExtraction(bookId, absolutePath, format, 'upload.extract_metadata', startedAt, volume);
     }
 
     if (!this.autoFetchOrchestrator) {
