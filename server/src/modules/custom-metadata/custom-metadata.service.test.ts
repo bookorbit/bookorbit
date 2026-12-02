@@ -1,6 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
+import { CustomMetadataRepository } from './custom-metadata.repository';
 import { CustomMetadataService } from './custom-metadata.service';
 
 const createdAt = new Date('2026-01-01T00:00:00.000Z');
@@ -58,11 +61,18 @@ describe('CustomMetadataService', () => {
   let tx: ReturnType<typeof makeRepository>['tx'];
   let service: CustomMetadataService;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     const mocked = makeRepository();
     repo = mocked.repository;
     tx = mocked.tx;
-    service = new CustomMetadataService(repo as never, makeLibraryScope() as never);
+    const module = await Test.createTestingModule({
+      providers: [
+        CustomMetadataService,
+        { provide: CustomMetadataRepository, useValue: repo },
+        { provide: LibraryScopeService, useValue: makeLibraryScope() },
+      ],
+    }).compile();
+    service = module.get(CustomMetadataService);
   });
 
   it('returns stored boolean false values instead of treating them as empty', async () => {
