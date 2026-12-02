@@ -19,6 +19,7 @@ The web app is translated separately, in Crowdin; see [LOCALIZATION.md](../../do
 
 | Language | Catalog | Reviewers       |
 | -------- | ------- | --------------- |
+| French   | `fr.po` | thomasdelorge   |
 | Spanish  | `es.po` | Reviewer wanted |
 | Russian  | `ru.po` | Reviewer wanted |
 
