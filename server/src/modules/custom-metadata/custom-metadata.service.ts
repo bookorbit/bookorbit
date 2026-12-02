@@ -8,6 +8,8 @@ import type {
   CustomMetadataPrimitiveValue,
 } from '@bookorbit/types';
 
+import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
+import type { RequestUser } from '../../common/types/request-user';
 import type { CustomMetadataField } from '../../db/schema';
 import { CreateCustomMetadataFieldDto } from './dto/create-custom-metadata-field.dto';
 import { CustomMetadataValueDto } from './dto/custom-metadata-value.dto';
@@ -19,11 +21,15 @@ type ValueColumns = {
   valueNumber: number | null;
   valueDate: string | null;
   valueBoolean: boolean | null;
+  valueJson: string[] | null;
 };
 
 @Injectable()
 export class CustomMetadataService {
-  constructor(private readonly repository: CustomMetadataRepository) {}
+  constructor(
+    private readonly repository: CustomMetadataRepository,
+    private readonly libraryScope: LibraryScopeService,
+  ) {}
 
   async listFields(includeArchived = false): Promise<CustomMetadataFieldDefinition[]> {
     const [fields, enablements, usageRows] = await Promise.all([
@@ -141,6 +147,16 @@ export class CustomMetadataService {
     const existing = await this.repository.findFieldById(fieldId);
     if (!existing) throw new NotFoundException('Custom metadata field not found');
     await this.repository.deleteField(fieldId);
+  }
+
+  async searchListValues(user: RequestUser, fieldId: number, q: string): Promise<string[]> {
+    const field = await this.repository.findFieldById(fieldId);
+    if (!field || field.archivedAt) throw new NotFoundException('Custom metadata field not found');
+    if (field.type !== 'list') throw new BadRequestException('Value search is only available for list custom metadata fields');
+    if (!q.trim()) return [];
+    const libraryIds = await this.libraryScope.visibleIds(user);
+    if (libraryIds.length === 0) return [];
+    return this.repository.searchListValues(fieldId, q, libraryIds);
   }
 
   async getBookValues(bookId: number, libraryId: number): Promise<CustomMetadataBookValue[]> {
@@ -313,7 +329,48 @@ function normalizeValue(type: CustomMetadataFieldType, raw: unknown): CustomMeta
       return normalizeDate(raw);
     case 'boolean':
       return normalizeBoolean(raw);
+    case 'list':
+      return normalizeList(raw);
   }
+}
+
+/** Trim, drop empties, and dedupe case-insensitively while keeping the first casing seen. */
+function normalizeList(raw: unknown): string[] | null {
+  const items = coerceListItems(raw);
+  if (items === null) return null;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (typeof item !== 'string') throw new BadRequestException('Custom metadata list values must be strings');
+    const value = item.trim();
+    if (!value) continue;
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(value);
+  }
+  return out.length ? out : null;
+}
+
+function coerceListItems(raw: unknown): unknown[] | null {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw !== 'string') throw new BadRequestException('Custom metadata list values must be a string array');
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (!Array.isArray(parsed)) throw new BadRequestException('Custom metadata list values must be a string array');
+      return parsed;
+    } catch (err) {
+      if (err instanceof BadRequestException) throw err;
+      throw new BadRequestException('Custom metadata list values must be a JSON string array');
+    }
+  }
+  return trimmed
+    .split(/[,;]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 function normalizeText(raw: unknown): string | null {
@@ -369,9 +426,11 @@ function columnsForValue(type: CustomMetadataFieldType, value: CustomMetadataPri
     valueNumber: type === 'number' ? (value as number) : null,
     valueDate: type === 'date' ? (value as string) : null,
     valueBoolean: type === 'boolean' ? (value as boolean) : null,
+    valueJson: type === 'list' ? (value as string[]) : null,
   };
 }
 
 function valueFromColumns(columns: ValueColumns): CustomMetadataPrimitiveValue {
+  if (columns.valueJson != null) return columns.valueJson;
   return columns.valueText ?? columns.valueNumber ?? columns.valueDate ?? columns.valueBoolean ?? null;
 }

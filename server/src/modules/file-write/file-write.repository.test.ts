@@ -237,6 +237,7 @@ describe('FileWriteRepository', () => {
           valueNumber: null,
           valueDate: null,
           valueBoolean: null,
+          valueJson: null,
         },
         {
           fieldId: 4,
@@ -248,6 +249,7 @@ describe('FileWriteRepository', () => {
           valueNumber: null,
           valueDate: null,
           valueBoolean: false,
+          valueJson: null,
         },
       ]),
     };

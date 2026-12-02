@@ -264,6 +264,7 @@ export function customFieldFilterKind(type: CustomMetadataFieldType | null | und
   if (type === 'number') return 'number'
   if (type === 'date') return 'date'
   if (type === 'boolean') return 'choice'
+  if (type === 'list') return 'list'
   return 'text'
 }
 

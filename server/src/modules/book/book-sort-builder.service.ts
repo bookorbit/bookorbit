@@ -35,18 +35,19 @@ export function resolveRandomSortSeed(context: BookSortContext | undefined, user
   return Math.floor(Date.now() / 86_400_000) + (userId ?? 0);
 }
 
-const CUSTOM_VALUE_COLUMNS: Record<CustomMetadataFieldType, string> = {
+const CUSTOM_VALUE_COLUMNS: Partial<Record<CustomMetadataFieldType, string>> = {
   text: 'value_text',
   url: 'value_text',
   number: 'value_number',
   date: 'value_date',
   boolean: 'value_boolean',
+  // list fields are filterable but not sortable — multi-value chips have no single order key
 };
 
 /**
  * Column of `book_custom_metadata_values` holding this field's values, or null
  * when the id does not resolve to an active field (archived or deleted since
- * the sort was saved).
+ * the sort was saved), or when the field type cannot be sorted (list).
  */
 export function customMetadataValueColumn(fieldId: number, fieldTypes: CustomMetadataFieldTypeMap | undefined): string | null {
   const type = fieldTypes?.get(fieldId);

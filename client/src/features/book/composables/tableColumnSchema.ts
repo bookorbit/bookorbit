@@ -77,6 +77,8 @@ function customFieldCellType(type: CustomMetadataFieldType): CellType {
       return 'date'
     case 'boolean':
       return 'customBoolean'
+    case 'list':
+      return 'chips'
     default:
       return 'text'
   }
@@ -85,20 +87,25 @@ function customFieldCellType(type: CustomMetadataFieldType): CellType {
 export function buildCustomColumnDef(field: CustomMetadataFieldSummary): ColumnDef {
   const id: CustomColumnId = `custom:${field.id}`
   // date fields use BookTableDateCell which is display-only (no edit UI in the table).
+  // list fields are filterable chips but have no single sort key.
   const isEditable = field.type !== 'date'
   return {
     id,
     header: field.label,
     cellType: customFieldCellType(field.type),
     isEditable,
-    sortField: customSortField(field.id),
+    sortField: field.type === 'list' ? null : customSortField(field.id),
     defaultWidth: 160,
     minWidth: 80,
     defaultVisible: false,
     pinned: null,
     customFieldId: field.id,
     customFieldType: field.type,
-    accessor: (book: BookCard) => book.customMetadata.find((f) => f.fieldId === field.id)?.value ?? null,
+    accessor: (book: BookCard) => {
+      const value = book.customMetadata.find((f) => f.fieldId === field.id)?.value ?? null
+      if (field.type === 'list') return Array.isArray(value) ? value : []
+      return value
+    },
   }
 }
 
