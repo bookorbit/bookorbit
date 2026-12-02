@@ -693,6 +693,23 @@
         "achievementsDisabled": "Trófeák letiltva",
         "achievementsSaveFailed": "Nem sikerült frissíteni a trófeákra vonatkozó beállításokat"
       },
+      "achievementReset": {
+        "title": "Trófeák visszaállítása",
+        "hint": "Kezdd elölről, és csak az általad választott naptól számold az olvasást.",
+        "action": "Visszaállítás",
+        "dialogTitle": "Trófeák visszaállítása?",
+        "dialogDescription": "Minden megszerzett trófea törlődik, és onnantól csak a kezdőnapon vagy azután történt olvasás számít bele újra. A magára a könyvtárra vonatkozó trófeák, például a könyvek számára épülők, azonnal visszatérnek.",
+        "startLegend": "Számolás indítása",
+        "startTomorrow": "Holnap",
+        "startTomorrowHint": "A mai napig rögzített semmilyen adat nem számít bele, beleértve a friss importálást is.",
+        "startDate": "Egy adott dátumtól",
+        "startDateHint": "Az általad választott napon vagy azután történt olvasás újra beleszámít.",
+        "dateLabel": "Első beleszámító nap",
+        "confirm": "Trófeák visszaállítása",
+        "done": "Trófeák visszaállítva. Számolás ettől a naptól: {date}.",
+        "doneNoDate": "Trófeák visszaállítva.",
+        "failed": "A trófeák visszaállítása sikertelen volt"
+      },
       "preferences": {
         "saveFailed": "Nem sikerült menteni a beállításokat",
         "saved": "Beállítások elmentve"
@@ -5233,6 +5250,7 @@
       "collection": "Gyűjtemény",
       "shareOfTiers": "{percent} az összes szintből",
       "tiersEarned": "{earned} / {total} szint megszerezve",
+      "countingFrom": "Számolás ettől a naptól: {date}",
       "closest": "Legközelebb a feloldáshoz",
       "allInProgress": "Összes {count}",
       "tierOfSet": "Szint {tier} / {set}",
@@ -7930,7 +7948,11 @@
           "editAria": "Személyes értékelés szerkesztése",
           "placeholder": "Privát értékelés",
           "clearAria": "Személyes értékelés törlése",
-          "cancelEditAria": "Személyes értékelés szerkesztésének megszakítása"
+          "cancelEditAria": "Személyes értékelés szerkesztésének megszakítása",
+          "read": "Értékelés elolvasása",
+          "add": "Saját értékelés hozzáadása",
+          "updated": "Frissítve {date}",
+          "saveFailed": "A saját értékelés mentése sikertelen volt."
         },
         "editCover": "Borító szerkesztése",
         "viewCover": "Nagyobb borító megtekintése",
@@ -15769,6 +15791,10 @@
       "allHighlights": "{count, plural, one {Az ehhez az olvasáshoz tartozó kiemelés} other {Az ehhez az olvasáshoz tartozó # kiemelés}}",
       "readingLog": "Olvasási napló"
     },
+    "personalReview": {
+      "loading": "Saját értékelés betöltése",
+      "failed": "A saját értékelés betöltése sikertelen volt."
+    },
     "rating": {
       "group": "Értékeld ezt az olvasást",
       "rate": "{count, plural, one {# csillagos értékelés} other {# csillagos értékelés}}",
@@ -17516,6 +17542,7 @@
         "source-changed": "A könyv fájlja megváltozott a készítés közben.",
         "unreadable": "A könyv fájljának beolvasása sikertelen volt.",
         "error": "Hiba történt a szerveren.",
+        "providerRefused": "Az AI-szolgáltató elutasított egy kérést.",
         "pausedOther": "Várakozás a kiváltó ok megszűnésére."
       },
       "nextUp": "Következő az indításhoz",
@@ -17589,6 +17616,10 @@
     "moreActions": "További műveletek: {name}",
     "moreActionsShort": "További műveletek",
     "whyLocked": "Miért nem módosíthatod a következőt: {name}",
+    "providerMessage": {
+      "show": "Mit mondott az AI-szolgáltató a következőről: {name}",
+      "title": "A szolgáltató ezt mondta"
+    },
     "noBulkActions": "Ezekre a feladatokra semmi sem vonatkozik.",
     "bulkAppliesTo": "{total, plural, one {A kiválasztott # feladatból {count} feladatra vonatkozik} other {A kiválasztott # feladatból {count} feladatra vonatkozik}}",
     "views": {
