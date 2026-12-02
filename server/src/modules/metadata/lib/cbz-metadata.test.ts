@@ -242,6 +242,13 @@ describe('extractCbzMetadata', () => {
       expect(r?.rating).toBe(10);
     });
 
+    it('reads every provider id when Web holds several links', async () => {
+      const links = 'https://www.goodreads.com/book/show/111 https://metron.cloud/issue/1/ https://comicvine.gamespot.com/a/4000-222/';
+      mockZipFile(buildZipWithComicInfo(`<ComicInfo><Web>${links}</Web></ComicInfo>`));
+
+      expect(await extractCbzMetadata('/book.cbz')).toMatchObject({ goodreadsId: '111', comicvineId: '222' });
+    });
+
     it('truncates fractional year to integer', async () => {
       const xml = `<ComicInfo><Year>1986.5</Year></ComicInfo>`;
       mockZipFile(buildZipWithComicInfo(xml));

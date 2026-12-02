@@ -336,6 +336,16 @@ describe('FileWriteRepository', () => {
     );
   });
 
+  it('findFieldsEverWritten returns the fields a successful write recorded, and asks nothing for none', async () => {
+    const c = { from: vi.fn().mockReturnThis(), where: vi.fn().mockResolvedValue([{ rating: true, pageCount: false, tags: null }]) };
+    const db = { select: vi.fn().mockReturnValue(c) };
+    const repo = new FileWriteRepository(db as never);
+
+    await expect(repo.findFieldsEverWritten(4, ['rating', 'pageCount', 'tags'])).resolves.toEqual(new Set(['rating']));
+    await expect(repo.findFieldsEverWritten(4, [])).resolves.toEqual(new Set());
+    expect(db.select).toHaveBeenCalledTimes(1);
+  });
+
   it('findWriteLog normalizes fieldsWritten and writtenAt', async () => {
     const rowDate = new Date('2025-01-02T03:04:05.000Z');
 

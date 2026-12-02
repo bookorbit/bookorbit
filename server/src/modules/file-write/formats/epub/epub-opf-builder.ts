@@ -4,6 +4,26 @@ import type { BookWritePayload, BookWritePayloadKey } from '../../interfaces/boo
 import { EPUB_PROVIDER_IDENTIFIER_SCHEMES } from '../../file-write.constants';
 import { BOOKORBIT_NS_PREFIX as APP_WRITE_NAMESPACE, BOOKORBIT_NS_URI as APP_NS_URI } from '../shared/bookorbit-ns';
 import { resolveFieldsWritten } from '../shared/resolve-fields-written';
+import {
+  attr,
+  createIdMinter,
+  DC_NS_URI,
+  getChildNodes,
+  getNodeAttrs,
+  localName,
+  makeEmptyNode,
+  makeTextNode,
+  nodeTagName,
+  type OrderedNode,
+} from './epub-opf-nodes';
+import {
+  isRewrittenOnEverySave,
+  MAIN_TITLE_ID,
+  reconcileMetadata,
+  SERIES_COLLECTION_ID,
+  SUBTITLE_ID,
+  type ReconciledMetadata,
+} from './epub-opf-reconciler';
 
 const writerParser = new XMLParser({
   ignoreAttributes: false,
@@ -28,19 +48,9 @@ const writerBuilder = new XMLBuilder({
   suppressBooleanAttributes: false,
 });
 
-type OrderedNode = Record<string, unknown>;
-
 const EPUB_WRITABLE_FIELDS = new Set<BookWritePayloadKey>(EPUB_BOOK_FILE_WRITE_FIELDS);
 const CUSTOM_METADATA_PREFIX = `${APP_WRITE_NAMESPACE}:custom:`;
 const OPF_NS_URI = 'http://www.idpf.org/2007/opf';
-const DC_NS_URI = 'http://purl.org/dc/elements/1.1/';
-const MAIN_TITLE_ID = 't-main';
-const SUBTITLE_ID = 't-sub';
-
-function attr(obj: Record<string, unknown>, key: string): string {
-  const v = obj[key];
-  return typeof v === 'string' ? v : '';
-}
 
 function creatorId(name: string): string {
   return (
@@ -85,130 +95,26 @@ function findMetadata(pkgContent: OrderedNode[]): { node: OrderedNode; tag: stri
   return null;
 }
 
-function nodeTagName(node: OrderedNode): string {
-  return Object.keys(node).find((k) => k !== ':@') ?? '';
-}
-
-function localName(tag: string): string {
-  return tag.split(':').at(-1) ?? '';
-}
-
-// A file may bind Dublin Core to any prefix, on <package>, <metadata>, or the element itself. A
-// literal dc: always counts: older files bind it to a legacy URI or leave it undeclared.
-function isDublinCore(tag: string, scopes: Record<string, unknown>[]): boolean {
-  if (tag.startsWith('dc:')) return true;
-  const separatorIndex = tag.indexOf(':');
-  const declaration = separatorIndex === -1 ? '@_xmlns' : `@_xmlns:${tag.slice(0, separatorIndex)}`;
-  const binding = scopes.map((scope) => attr(scope, declaration)).find((uri) => uri !== '');
-  return binding === DC_NS_URI;
-}
-
 function childTag(parentTag: string, name: string): string {
   const separatorIndex = parentTag.indexOf(':');
   return separatorIndex === -1 ? name : `${parentTag.slice(0, separatorIndex)}:${name}`;
 }
 
-function getNodeAttrs(node: OrderedNode): Record<string, unknown> {
-  return (node[':@'] as Record<string, unknown>) ?? {};
-}
-
-function makeTextNode(tag: string, text: string, attrs: Record<string, unknown> = {}): OrderedNode {
-  const node: OrderedNode = { [tag]: [{ '#text': text }] };
-  if (Object.keys(attrs).length > 0) node[':@'] = attrs;
-  return node;
-}
-
-function makeEmptyNode(tag: string, attrs: Record<string, unknown> = {}): OrderedNode {
-  const node: OrderedNode = { [tag]: [] };
-  if (Object.keys(attrs).length > 0) node[':@'] = attrs;
-  return node;
-}
-
-// Strips known metadata elements, returns cleaned array + UID node. Elements are matched by local
-// name: a file can bind the OPF namespace to any prefix, and buildFreshMetadata writes its metas
-// under whatever prefix <metadata> carries, so matching a literal prefix would leave them behind.
-function stripMetadata(
-  children: OrderedNode[],
-  uidRef: string,
-  ancestorAttrs: Record<string, unknown>[],
-): { cleaned: OrderedNode[]; uidNode: OrderedNode | null } {
-  const KNOWN_DC = new Set(['title', 'creator', 'description', 'publisher', 'date', 'language', 'subject', 'identifier']);
-
-  const CALIBRE_SERIES_NAMES = new Set(['calibre:series', 'calibre:series_index']);
-
-  const BELONGS_TO_COLLECTION_PROPS = new Set(['belongs-to-collection', 'collection-type', 'group-position', 'dcterms:modified']);
-
-  const knownDcName = (node: OrderedNode): string | null => {
-    const tag = nodeTagName(node);
-    const name = localName(tag);
-    return KNOWN_DC.has(name) && isDublinCore(tag, [getNodeAttrs(node), ...ancestorAttrs]) ? name : null;
-  };
-  const isUidNode = (node: OrderedNode): boolean => knownDcName(node) === 'identifier' && attr(getNodeAttrs(node), '@_id') === uidRef;
-  const isMeta = (node: OrderedNode): boolean => localName(nodeTagName(node)) === 'meta';
-
-  // Collect the id of every element being replaced so the metas refining it are removed with it.
-  // The replacements get new ids, so a refinement left behind dangles, and the ones written for
-  // the title ids would pile up on every save. Those two ids are always included: earlier versions
-  // left their refinements in the file when the title or subtitle itself was removed.
-  const replacedIds = new Set<string>([MAIN_TITLE_ID, SUBTITLE_ID]);
-
-  for (const node of children) {
-    const nodeAttrs = getNodeAttrs(node);
-    const id = attr(nodeAttrs, '@_id');
-    if (!id) continue;
-    const isReplaced = knownDcName(node) !== null ? !isUidNode(node) : isMeta(node) && attr(nodeAttrs, '@_property') === 'belongs-to-collection';
-    if (isReplaced) replacedIds.add(id);
-  }
-
-  let uidNode: OrderedNode | null = null;
-  const cleaned: OrderedNode[] = [];
-
-  for (const node of children) {
-    const nodeAttrs = getNodeAttrs(node);
-
-    if (knownDcName(node) !== null) {
-      // Preserve the unique-identifier dc:identifier; all other known DC elements are stripped
-      if (isUidNode(node)) uidNode = node;
-      continue;
-    }
-
-    if (isMeta(node)) {
-      const name = attr(nodeAttrs, '@_name');
-      const prop = attr(nodeAttrs, '@_property');
-      const refines = attr(nodeAttrs, '@_refines');
-
-      // Strip calibre:series metas
-      if (CALIBRE_SERIES_NAMES.has(name)) continue;
-      // Strip belongs-to-collection and its refines
-      if (BELONGS_TO_COLLECTION_PROPS.has(prop)) continue;
-      // Strip refines that point to a replaced element
-      if (refines) {
-        const refId = refines.startsWith('#') ? refines.slice(1) : refines;
-        if (replacedIds.has(refId)) continue;
-      }
-      // Strip bookorbit: named metas
-      if (name.startsWith(`${APP_WRITE_NAMESPACE}:`)) continue;
-      // Strip bookorbit: property metas
-      if (prop.startsWith(`${APP_WRITE_NAMESPACE}:`)) continue;
-    }
-
-    cleaned.push(node);
-  }
-
-  return { cleaned, uidNode };
-}
-
-function buildFreshMetadata(payload: BookWritePayload, epubVersion: 3 | 2, uidNode: OrderedNode | null, metaTag: string): OrderedNode[] {
-  const nodes: OrderedNode[] = [];
-
-  // Always re-insert UID node first
-  if (uidNode) nodes.push(uidNode);
+// Writes the values the file does not hold yet, in front of the ones it does.
+function buildFreshMetadata(
+  { missing: payload, movedTitle, movedAuthors }: ReconciledMetadata,
+  epubVersion: 3 | 2,
+  metaTag: string,
+  mintId: (base: string) => string,
+): OrderedNode[] {
+  const nodes: OrderedNode[] = [...movedTitle];
 
   // dc:title
   if (payload.title != null) {
     if (epubVersion === 3) {
-      nodes.push(makeTextNode('dc:title', payload.title, { '@_id': MAIN_TITLE_ID }));
-      nodes.push(makeTextNode(metaTag, 'main', { '@_refines': `#${MAIN_TITLE_ID}`, '@_property': 'title-type' }));
+      const id = mintId(MAIN_TITLE_ID);
+      nodes.push(makeTextNode('dc:title', payload.title, { '@_id': id }));
+      nodes.push(makeTextNode(metaTag, 'main', { '@_refines': `#${id}`, '@_property': 'title-type' }));
     } else {
       nodes.push(makeTextNode('dc:title', payload.title));
     }
@@ -217,8 +123,9 @@ function buildFreshMetadata(payload: BookWritePayload, epubVersion: 3 | 2, uidNo
   // subtitle (EPUB3 as second dc:title, EPUB2 as bookorbit:subtitle meta)
   if (payload.subtitle != null) {
     if (epubVersion === 3) {
-      nodes.push(makeTextNode('dc:title', payload.subtitle, { '@_id': SUBTITLE_ID }));
-      nodes.push(makeTextNode(metaTag, 'subtitle', { '@_refines': `#${SUBTITLE_ID}`, '@_property': 'title-type' }));
+      const id = mintId(SUBTITLE_ID);
+      nodes.push(makeTextNode('dc:title', payload.subtitle, { '@_id': id }));
+      nodes.push(makeTextNode(metaTag, 'subtitle', { '@_refines': `#${id}`, '@_property': 'title-type' }));
     } else {
       nodes.push(makeEmptyNode(metaTag, { '@_name': `${APP_WRITE_NAMESPACE}:subtitle`, '@_content': payload.subtitle }));
     }
@@ -227,9 +134,14 @@ function buildFreshMetadata(payload: BookWritePayload, epubVersion: 3 | 2, uidNo
   // dc:creator for each author
   if (payload.authors?.length) {
     for (const author of payload.authors) {
-      const id = creatorId(author.name);
+      const inFile = movedAuthors.get(author);
+      if (inFile) {
+        nodes.push(...inFile);
+        continue;
+      }
       const fileAs = author.sortName ?? author.name;
       if (epubVersion === 3) {
+        const id = mintId(creatorId(author.name));
         nodes.push(makeTextNode('dc:creator', author.name, { '@_id': id }));
         nodes.push(makeTextNode(metaTag, 'aut', { '@_refines': `#${id}`, '@_property': 'role', '@_scheme': 'marc:relators' }));
         nodes.push(makeTextNode(metaTag, fileAs, { '@_refines': `#${id}`, '@_property': 'file-as' }));
@@ -299,7 +211,7 @@ function buildFreshMetadata(payload: BookWritePayload, epubVersion: 3 | 2, uidNo
       nodes.push(makeEmptyNode(metaTag, { '@_name': 'calibre:series_index', '@_content': String(payload.seriesIndex) }));
     }
 
-    const collectionId = 'series-col';
+    const collectionId = mintId(SERIES_COLLECTION_ID);
     nodes.push(makeTextNode(metaTag, payload.seriesName, { '@_id': collectionId, '@_property': 'belongs-to-collection' }));
     nodes.push(makeTextNode(metaTag, 'series', { '@_refines': `#${collectionId}`, '@_property': 'collection-type' }));
     if (payload.seriesIndex != null) {
@@ -355,10 +267,6 @@ function buildFreshMetadata(payload: BookWritePayload, epubVersion: 3 | 2, uidNo
   return nodes;
 }
 
-function getPkgContentAll(pkgNode: OrderedNode, pkgTag: string): OrderedNode[] {
-  return pkgNode[pkgTag] as OrderedNode[];
-}
-
 export function build(opfXml: string, payload: BookWritePayload): { newOpfXml: string; fieldsWritten: string[] } {
   const parsed = writerParser.parse(opfXml) as OrderedNode[];
   const pkgResult = getPackageNode(parsed);
@@ -366,7 +274,6 @@ export function build(opfXml: string, payload: BookWritePayload): { newOpfXml: s
 
   const { pkgNode, pkgTag, pkgAttrs } = pkgResult;
   const epubVersion = detectEpubVersion(pkgAttrs);
-  const uidRef = getUniqueIdentifierRef(pkgAttrs);
 
   // Ensure bookorbit namespace prefix is declared on the <package> element for EPUB3.
   // pkgAttrs is a live reference to the :@ object inside the parsed tree, so
@@ -396,16 +303,36 @@ export function build(opfXml: string, payload: BookWritePayload): { newOpfXml: s
   // Some EPUBs scope xmlns:dc to each dc:* element. Rebuilding metadata removes those
   // declarations, so bind the regenerated elements from their common package ancestor.
   if (!attr(pkgAttrs, '@_xmlns:dc')) {
-    pkgAttrs['@_xmlns:dc'] = 'http://purl.org/dc/elements/1.1/';
+    pkgAttrs['@_xmlns:dc'] = DC_NS_URI;
   }
 
-  const pkgContent = getPkgContentAll(pkgNode, pkgTag);
+  const pkgContent = getChildNodes(pkgNode);
   const metadata = findMetadata(pkgContent);
   if (!metadata) throw new Error('Cannot find <metadata> element in OPF');
-  const { cleaned, uidNode } = stripMetadata(metadata.children, uidRef, [getNodeAttrs(metadata.node), pkgAttrs]);
-  const freshNodes = buildFreshMetadata(payload, epubVersion, uidNode, childTag(metadata.tag, 'meta'));
-  const newMetaChildren = [...freshNodes, ...cleaned];
-  metadata.node[metadata.tag] = newMetaChildren;
+
+  const metaTag = childTag(metadata.tag, 'meta');
+  const reconciled = reconcileMetadata(metadata.children, payload, {
+    epubVersion,
+    uniqueIdentifierId: getUniqueIdentifierRef(pkgAttrs),
+    metaTag,
+    ancestorAttrs: [getNodeAttrs(metadata.node), pkgAttrs],
+  });
+  const { kept, movedTitle, movedAuthors } = reconciled;
+  const mintId = createIdMinter([
+    ...pkgContent.filter((node) => node !== metadata.node),
+    ...kept,
+    ...movedTitle,
+    ...[...movedAuthors.values()].flat(),
+  ]);
+
+  // BookOrbit's own entries are written anew on every save. Behind everything else they keep their
+  // place, so saving twice gives the same document.
+  const freshNodes = buildFreshMetadata(reconciled, epubVersion, metaTag, mintId);
+  metadata.node[metadata.tag] = [
+    ...freshNodes.filter((node) => !isRewrittenOnEverySave(node)),
+    ...kept,
+    ...freshNodes.filter((node) => isRewrittenOnEverySave(node)),
+  ];
 
   const newOpfXml = String(writerBuilder.build(parsed));
 
