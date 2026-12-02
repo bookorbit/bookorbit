@@ -281,6 +281,7 @@ export class FileWriteRepository {
           valueNumber: bookCustomMetadataValues.valueNumber,
           valueDate: bookCustomMetadataValues.valueDate,
           valueBoolean: bookCustomMetadataValues.valueBoolean,
+          valueJson: bookCustomMetadataValues.valueJson,
         })
         .from(bookCustomMetadataValues)
         .innerJoin(customMetadataFields, eq(customMetadataFields.id, bookCustomMetadataValues.fieldId))
@@ -344,7 +345,7 @@ export class FileWriteRepository {
           label: row.label,
           type: row.type,
           displayOrder: row.displayOrder,
-          value: row.valueText ?? row.valueNumber ?? row.valueDate ?? row.valueBoolean ?? null,
+          value: row.valueJson ?? row.valueText ?? row.valueNumber ?? row.valueDate ?? row.valueBoolean ?? null,
         }))
         .filter((row) => row.value !== null),
     };

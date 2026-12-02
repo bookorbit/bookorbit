@@ -229,6 +229,8 @@ function buildValueForCustomType(operator: RuleOperator, type: CustomMetadataFie
       return operator === 'withinLast' || operator === 'moreThanAgo' ? { value: 7 } : { value: '2024-01-01' };
     case 'boolean':
       return {};
+    case 'list':
+      return operator === 'isEmpty' || operator === 'isNotEmpty' ? {} : { value: ['test'] };
     case 'text':
     case 'url':
       return { value: 'test' };
@@ -1677,19 +1679,35 @@ describe('customFieldRuleToSql', () => {
     });
   });
 
-  it('answers isNotEmpty from all four value columns so it works whatever the field type is', () => {
+  it('answers isNotEmpty from every value column so it works whatever the field type is', () => {
     const clause = buildCustomRule({ operator: 'isNotEmpty' });
 
     const presence = valuePredicate(clause);
     expect(presence).toMatchObject({ type: 'or' });
-    expect(collectColumnNames(presence)).toEqual(['value_text', 'value_number', 'value_date', 'value_boolean']);
+    expect(collectColumnNames(presence)).toEqual([
+      'value_text',
+      'value_number',
+      'value_date',
+      'value_boolean',
+      'value_json',
+      'value_json',
+      'value_json',
+    ]);
   });
 
   it('negates the whole EXISTS for isEmpty so books with no value for the field match', () => {
     const clause = buildCustomRule({ operator: 'isEmpty' });
 
     expect(clause).toMatchObject({ type: 'not' });
-    expect(collectColumnNames(valuePredicate(clause.value))).toEqual(['value_text', 'value_number', 'value_date', 'value_boolean']);
+    expect(collectColumnNames(valuePredicate(clause.value))).toEqual([
+      'value_text',
+      'value_number',
+      'value_date',
+      'value_boolean',
+      'value_json',
+      'value_json',
+      'value_json',
+    ]);
   });
 
   it.each([
@@ -1733,8 +1751,25 @@ describe('customFieldRuleToSql', () => {
     expect(collectSqlText(clause).join(' ')).toContain('timezone(');
   });
 
-  it('rejects list values that no custom field operator accepts', () => {
-    expect(() => buildCustomRule({ operator: 'includesAny', value: ['a'] })).toThrow(BadRequestException);
+  it('matches includesAny against jsonb list chips with one EXISTS per chip OR-ed together', () => {
+    const clause = buildCustomRule({ operator: 'includesAny', value: ['a', 'b'] });
+
+    expect(clause).toMatchObject({ type: 'or' });
+    expect(collectSqlText(clause).join(' ')).toContain('jsonb_array_elements_text');
+  });
+
+  it('matches includesAll against jsonb list chips with one EXISTS per chip AND-ed together', () => {
+    const clause = buildCustomRule({ operator: 'includesAll', value: ['a', 'b'] });
+
+    expect(clause).toMatchObject({ type: 'and' });
+    expect(collectSqlText(clause).join(' ')).toContain('jsonb_array_elements_text');
+  });
+
+  it('negates includesAny for excludesAll so books missing every listed chip match', () => {
+    const clause = buildCustomRule({ operator: 'excludesAll', value: ['a'] });
+
+    expect(clause).toMatchObject({ type: 'not' });
+    expect(collectSqlText(clause).join(' ')).toContain('jsonb_array_elements_text');
   });
 
   it('rejects a numeric operator without a numeric value', () => {

@@ -6,6 +6,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   serial,
@@ -37,7 +38,7 @@ export const customMetadataFields = pgTable(
   (t) => [
     uniqueIndex('custom_metadata_fields_key_uidx').on(t.key),
     index('custom_metadata_fields_active_order_idx').on(t.archivedAt, t.displayOrder, t.label),
-    check('custom_metadata_fields_type_chk', sql`${t.type} in ('text', 'url', 'number', 'date', 'boolean')`),
+    check('custom_metadata_fields_type_chk', sql`${t.type} in ('text', 'url', 'number', 'date', 'boolean', 'list')`),
     check('custom_metadata_fields_key_format_chk', sql`${t.key} ~ '^[a-z0-9][a-z0-9_]{0,99}$'`),
     check('custom_metadata_fields_label_not_blank_chk', sql`length(btrim(${t.label})) > 0`),
     check('custom_metadata_fields_display_order_nonnegative_chk', sql`${t.displayOrder} >= 0`),
@@ -81,6 +82,8 @@ export const bookCustomMetadataValues = pgTable(
     valueNumber: doublePrecision('value_number'),
     valueDate: date('value_date', { mode: 'string' }),
     valueBoolean: boolean('value_boolean'),
+    /** Multi-value custom fields (`list`) store a JSON string array here. */
+    valueJson: jsonb('value_json').$type<string[]>(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .defaultNow()
       .notNull()
@@ -95,7 +98,8 @@ export const bookCustomMetadataValues = pgTable(
         (${t.valueText} is not null)::int +
         (${t.valueNumber} is not null)::int +
         (${t.valueDate} is not null)::int +
-        (${t.valueBoolean} is not null)::int
+        (${t.valueBoolean} is not null)::int +
+        (${t.valueJson} is not null)::int
       ) <= 1`,
     ),
   ],

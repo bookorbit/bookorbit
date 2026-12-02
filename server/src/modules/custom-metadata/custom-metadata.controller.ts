@@ -15,7 +15,9 @@ import {
 } from '@nestjs/common';
 import { Permission } from '@bookorbit/types';
 
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import type { RequestUser } from '../../common/types/request-user';
 import { CreateCustomMetadataFieldDto } from './dto/create-custom-metadata-field.dto';
 import { ReorderCustomMetadataFieldsDto } from './dto/reorder-custom-metadata-fields.dto';
 import { UpdateCustomMetadataFieldDto } from './dto/update-custom-metadata-field.dto';
@@ -28,6 +30,11 @@ export class CustomMetadataController {
   @Get('fields/active')
   listActiveFields() {
     return this.service.listFieldSummaries();
+  }
+
+  @Get('fields/:id/values')
+  searchListValues(@CurrentUser() user: RequestUser, @Param('id', ParseIntPipe) id: number, @Query('q', new DefaultValuePipe('')) q: string) {
+    return this.service.searchListValues(user, id, q);
   }
 
   @Get('fields')

@@ -27,8 +27,15 @@ function makeRepository() {
       deleteField: vi.fn(),
       deleteValue: vi.fn(),
       upsertValue: vi.fn(),
+      searchListValues: vi.fn(),
       withTransaction: vi.fn((callback: (executor: unknown) => Promise<unknown>) => callback(tx)),
     },
+  };
+}
+
+function makeLibraryScope() {
+  return {
+    visibleIds: vi.fn().mockResolvedValue([1, 2]),
   };
 }
 
@@ -55,7 +62,7 @@ describe('CustomMetadataService', () => {
     const mocked = makeRepository();
     repo = mocked.repository;
     tx = mocked.tx;
-    service = new CustomMetadataService(repo as never);
+    service = new CustomMetadataService(repo as never, makeLibraryScope() as never);
   });
 
   it('returns stored boolean false values instead of treating them as empty', async () => {
@@ -97,8 +104,44 @@ describe('CustomMetadataService', () => {
       tx as never,
     );
 
-    expect(repo.upsertValue).toHaveBeenCalledWith(5, 7, { valueText: null, valueNumber: null, valueDate: null, valueBoolean: false }, tx);
+    expect(repo.upsertValue).toHaveBeenCalledWith(
+      5,
+      7,
+      { valueText: null, valueNumber: null, valueDate: null, valueBoolean: false, valueJson: null },
+      tx,
+    );
     expect(repo.deleteValue).toHaveBeenCalledWith(5, 8, tx);
+  });
+
+  it('normalizes list values into trimmed, case-insensitive unique chips and stores them in valueJson', async () => {
+    repo.findEnabledFieldsForLibrary.mockResolvedValue([field({ id: 11, key: 'pairings', label: 'Pairings', type: 'list' })]);
+
+    await service.updateBookValues(5, 2, [{ fieldId: 11, value: [' Harry/Draco ', 'slow burn', 'HARRY/DRACO', ''] }], tx as never);
+
+    expect(repo.upsertValue).toHaveBeenCalledWith(
+      5,
+      11,
+      { valueText: null, valueNumber: null, valueDate: null, valueBoolean: null, valueJson: ['Harry/Draco', 'slow burn'] },
+      tx,
+    );
+  });
+
+  it('parses list file values from JSON arrays and comma-separated fallbacks', async () => {
+    repo.findBookLibraryId.mockResolvedValue(2);
+    repo.findEnabledFieldsForLibrary.mockResolvedValue([
+      field({ id: 11, key: 'pairings', label: 'Pairings', type: 'list' }),
+      field({ id: 12, key: 'fandoms', label: 'Fandoms', type: 'list' }),
+    ]);
+
+    await expect(
+      service.parseFileValuesForBook(5, {
+        pairings: '["Harry/Draco","Slow burn"]',
+        fandoms: 'Harry Potter; Dramione',
+      }),
+    ).resolves.toEqual([
+      { fieldId: 11, value: ['Harry/Draco', 'Slow burn'] },
+      { fieldId: 12, value: ['Harry Potter', 'Dramione'] },
+    ]);
   });
 
   it('rejects values for fields that are not enabled for the book library', async () => {

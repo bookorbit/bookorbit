@@ -1212,6 +1212,13 @@
       "when": 1796172406887,
       "tag": "0172_add_ai_quota_waits",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1796238000000,
+      "tag": "0173_add_custom_metadata_list_values",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@ import {
   PLAIN_EPUB_FILTER_FORMAT,
   READ_ALONG_FORMAT_PRIORITY,
   READ_STATUSES,
+  parseCustomRuleFieldId,
   withReadAlongFormatPriority,
   type RuleField,
 } from '@bookorbit/types'
@@ -68,7 +69,13 @@ const FILTER_FORMATS = withReadAlongFormatPriority(BOOK_FORMATS).flatMap((format
 const query = ref('')
 const pinned = ref<string[]>([...props.modelValue])
 const results = ref<string[]>([])
-const endpoint = computed(() => ENDPOINTS[props.field] ?? null)
+const endpoint = computed(() => {
+  const builtIn = ENDPOINTS[props.field]
+  if (builtIn) return builtIn
+  const customFieldId = parseCustomRuleFieldId(props.field)
+  return customFieldId !== null ? `/api/v1/custom-metadata/fields/${customFieldId}/values` : null
+})
+const endpointReturnsNames = computed(() => ENDPOINTS[props.field] != null)
 
 const fixedOptions = computed<ValueOption[] | null>(() => {
   switch (props.field) {
@@ -127,8 +134,14 @@ async function search(q: string) {
   try {
     const res = await api(`${url}?q=${encodeURIComponent(q)}`)
     if (requestId !== latestRequest || !res.ok) return
-    const data = (await res.json()) as { name: string }[]
-    results.value = data.map((item) => item.name)
+    const data = (await res.json()) as unknown
+    if (!Array.isArray(data)) {
+      results.value = []
+      return
+    }
+    results.value = endpointReturnsNames.value
+      ? data.map((item) => (item && typeof item === 'object' && 'name' in item ? String((item as { name: string }).name) : '')).filter(Boolean)
+      : data.map((item) => String(item)).filter(Boolean)
   } catch {
     if (requestId === latestRequest) results.value = []
   }

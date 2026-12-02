@@ -3273,6 +3273,11 @@
             "label": "Yes / No",
             "hint": "A checkbox",
             "example": "Yes"
+          },
+          "list": {
+            "label": "List",
+            "hint": "Multiple chips, like tags",
+            "example": "Harry/Draco, Slow burn"
           }
         },
         "sheet": {

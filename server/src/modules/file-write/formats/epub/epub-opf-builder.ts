@@ -37,6 +37,11 @@ const DC_NS_URI = 'http://purl.org/dc/elements/1.1/';
 const MAIN_TITLE_ID = 't-main';
 const SUBTITLE_ID = 't-sub';
 
+/** List fields are stored as a JSON array string; scalars stringify as before. */
+function serializeCustomMetadataValue(value: string | number | boolean | string[]): string {
+  return Array.isArray(value) ? JSON.stringify(value) : String(value);
+}
+
 function attr(obj: Record<string, unknown>, key: string): string {
   const v = obj[key];
   return typeof v === 'string' ? v : '';
@@ -339,7 +344,7 @@ function buildFreshMetadata(payload: BookWritePayload, epubVersion: 3 | 2, uidNo
   for (const entry of payload.customMetadata ?? []) {
     if (entry.value === null || entry.value === undefined) continue;
     const property = `${CUSTOM_METADATA_PREFIX}${entry.key}`;
-    const value = String(entry.value);
+    const value = serializeCustomMetadataValue(entry.value);
     if (epubVersion === 3) {
       nodes.push(makeTextNode(metaTag, value, { '@_property': property }));
     } else {
