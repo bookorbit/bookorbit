@@ -7,6 +7,7 @@ import {
   seriesRunOf,
   getOpenableFormatsForGroup,
   isOptInReaderFormat,
+  isUnplacedInSeries,
   seriesUnitClass,
 } from '@bookorbit/types';
 import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pagination.constants';
@@ -20,7 +21,7 @@ import { LibraryService } from '../library/library.service';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
-import { SeriesRepository } from './series.repository';
+import { SeriesRepository, type SeriesVolumeMember } from './series.repository';
 import { computeSeriesClassGaps, computeSeriesGaps } from './utils/series-gaps.utils';
 import { buildVolumeLadder, countSeriesVolumes } from './utils/series-ladder.utils';
 
@@ -97,12 +98,14 @@ export class SeriesService {
         nextTitle: ladder.next?.title ?? null,
         nextUnit: ladder.next?.unit ?? null,
         nextVolumeIndex: ladder.next?.volumeIndex ?? null,
-        unitCounts: {
-          volume: row.bookCount - row.chapterCount - row.issueCount,
+        ...countUnits({
+          bookCount: row.bookCount,
           chapter: row.chapterCount,
           issue: row.issueCount,
-        },
-        chapterReadCount: row.chapterReadCount,
+          unplaced: row.unplacedCount,
+          chapterRead: row.chapterReadCount,
+          unplacedRead: row.unplacedReadCount,
+        }),
         chapterGaps: ladder.chapterGaps.slice(0, SERIES_GAP_PREVIEW_LIMIT),
         chapterGapCount: ladder.chapterGaps.length,
         chapterGapPositions: ladder.chapterGapPositions.slice(0, SERIES_GAP_PREVIEW_LIMIT),
@@ -253,10 +256,9 @@ export class SeriesService {
       authors: detail.authors,
       possibleGaps,
       expectedBookCount: detail.expectedBookCount ?? null,
-      unitCounts: countUnits(detail.bookCount, members),
+      ...countMemberUnits(detail.bookCount, members),
       chapterGaps,
       chapterGapPositions,
-      chapterReadCount: members.filter((member) => member.status === 'read' && seriesUnitClass(member.unit) === 'chapter').length,
     };
 
     return {
@@ -317,9 +319,34 @@ export class SeriesService {
   }
 }
 
-/** Unclassified books count as volumes, so the three always add up to the series' book count. */
-function countUnits(bookCount: number, members: readonly { unit: string | null }[]): SeriesUnitCounts {
-  const chapter = members.filter((member) => member.unit === 'chapter').length;
-  const issue = members.filter((member) => member.unit === 'issue').length;
-  return { volume: Math.max(0, bookCount - chapter - issue), chapter, issue };
+/**
+ * Books per unit, always adding up to the series' book count. Unclassified books count as volumes.
+ * In a series without any volume the unplaced ones count with its chapters or issues, so a special
+ * does not make a series of issues look like one that holds a volume too.
+ */
+function countUnits(books: { bookCount: number; chapter: number; issue: number; unplaced: number; chapterRead: number; unplacedRead: number }): {
+  unitCounts: SeriesUnitCounts;
+  chapterReadCount: number;
+} {
+  const { chapter, issue, unplaced } = books;
+  const volume = Math.max(0, books.bookCount - chapter - issue);
+  const joinsChapters = unplaced > 0 && unplaced === volume && chapter + issue > 0;
+  if (!joinsChapters) return { unitCounts: { volume, chapter, issue }, chapterReadCount: books.chapterRead };
+  return {
+    unitCounts: issue > chapter ? { volume: 0, chapter, issue: issue + unplaced } : { volume: 0, chapter: chapter + unplaced, issue },
+    chapterReadCount: books.chapterRead + books.unplacedRead,
+  };
+}
+
+function countMemberUnits(bookCount: number, members: readonly SeriesVolumeMember[]): ReturnType<typeof countUnits> {
+  const chapters = members.filter((member) => seriesUnitClass(member.unit) === 'chapter');
+  const unplaced = members.filter(isUnplacedInSeries);
+  return countUnits({
+    bookCount,
+    chapter: chapters.filter((member) => member.unit === 'chapter').length,
+    issue: chapters.filter((member) => member.unit === 'issue').length,
+    unplaced: unplaced.length,
+    chapterRead: chapters.filter((member) => member.status === 'read').length,
+    unplacedRead: unplaced.filter((member) => member.status === 'read').length,
+  });
 }

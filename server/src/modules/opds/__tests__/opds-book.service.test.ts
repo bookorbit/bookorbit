@@ -705,7 +705,7 @@ describe('OpdsBookService', () => {
       );
       const ranked = selectFields(db, 3) as { rn: { getSQL(): SQL } };
       expect(renderSql(ranked.rn).sql).toContain(
-        `PARTITION BY "book_series_memberships"."series_id" ORDER BY (CASE WHEN "book_series_memberships"."series_unit" IN ('chapter', 'issue') THEN 1 ELSE 0 END) ASC, ARRAY[`,
+        `PARTITION BY "book_series_memberships"."series_id" ORDER BY (CASE WHEN "book_series_memberships"."series_unit" IN ('chapter', 'issue') THEN 1 WHEN "book_series_memberships"."series_unit" IS NULL AND "book_series_memberships"."series_index" IS NULL THEN 2 ELSE 0 END) ASC, ARRAY[`,
       );
       expect(renderSql(ranked.rn).sql).toContain(
         `"book_series_memberships"."series_volume_index" IS NULL THEN NULL WHEN strpos("book_series_memberships"."series_volume_index"::text, '.') = 0`,

@@ -1223,8 +1223,22 @@
     {
       "idx": 174,
       "version": "7",
-      "when": 1796238000000,
-      "tag": "0174_add_custom_metadata_list_values",
+      "when": 1796247099012,
+      "tag": "0174_preserve_hardcover_half_star_ratings",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1796247988441,
+      "tag": "0175_clear_series_with_unplaced_books",
+      "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1796247988442,
+      "tag": "0176_add_custom_metadata_list_values",
       "breakpoints": true
     }
   ]

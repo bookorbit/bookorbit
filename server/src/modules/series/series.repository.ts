@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import { type ContentFilterRules, type SeriesUnit, type SeriesUnitClass, seriesRunOf, seriesUnitClass } from '@bookorbit/types';
+import { type ContentFilterRules, type SeriesUnit, type SeriesUnitClass, isUnplacedInSeries, seriesRunOf, seriesUnitClass } from '@bookorbit/types';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { accentInsensitiveIlike, buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
 import { compareSeriesIndexSql, compareSeriesVolumeSql, seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
@@ -29,6 +29,9 @@ type SeriesSummaryRow = {
   chapterCount: number;
   issueCount: number;
   chapterReadCount: number;
+  /** Books with neither a unit nor a number; see `isUnplacedInSeries`. */
+  unplacedCount: number;
+  unplacedReadCount: number;
   expectedBookCount: number | null;
   authors: string[];
   coverBookIds: number[];
@@ -66,6 +69,9 @@ export type SeriesFacetRow = {
  * because naming a volume missing needs every sibling in hand.
  */
 const SERIES_MEMBER_SCAN_LIMIT = 400;
+
+/** `isUnplacedInSeries` over the memberships. */
+const unplacedInSeries = and(isNull(bookSeriesMemberships.seriesUnit), isNull(bookSeriesMemberships.seriesIndex))!;
 
 export type SeriesNextBookRow = {
   bookId: number;
@@ -188,6 +194,8 @@ export class SeriesRepository {
         chapterCount: sql<number>`count(distinct CASE WHEN ${bookSeriesMemberships.seriesUnit} = 'chapter' THEN ${books.id} END)::int`,
         issueCount: sql<number>`count(distinct CASE WHEN ${bookSeriesMemberships.seriesUnit} = 'issue' THEN ${books.id} END)::int`,
         chapterReadCount: sql<number>`count(distinct CASE WHEN ${userBookStatus.status} = 'read' AND ${bookSeriesMemberships.seriesUnit} IN ('chapter', 'issue') THEN ${books.id} END)::int`,
+        unplacedCount: sql<number>`count(distinct CASE WHEN ${unplacedInSeries} THEN ${books.id} END)::int`,
+        unplacedReadCount: sql<number>`count(distinct CASE WHEN ${userBookStatus.status} = 'read' AND ${unplacedInSeries} THEN ${books.id} END)::int`,
         expectedBookCount: bookSeries.expectedBookCount,
         lastAddedAt: lastAddedExpr,
       })
@@ -236,6 +244,8 @@ export class SeriesRepository {
         chapterCount: Number(row.chapterCount),
         issueCount: Number(row.issueCount),
         chapterReadCount: Number(row.chapterReadCount),
+        unplacedCount: Number(row.unplacedCount),
+        unplacedReadCount: Number(row.unplacedReadCount),
         expectedBookCount: row.expectedBookCount ?? null,
         authors: authorData.get(row.id) ?? [],
         coverBookIds: coverData.get(row.id) ?? [],
@@ -500,6 +510,10 @@ export class SeriesRepository {
 
     // A volume leads to the next volume and a chapter to the next chapter, never across (v1 to c1).
     const sameClass = seriesUnitClassFilter(bookSeriesMemberships.seriesUnit, seriesUnitClass(current.unit));
+    // Unplaced books close the series, so every line ends in them and they lead only to each other.
+    const follows = isUnplacedInSeries(current)
+      ? and(unplacedInSeries, gt(books.id, params.bookId))!
+      : or(unplacedInSeries, and(sameClass, afterCurrent))!;
     const filterClauses = params.contentFilters ? buildContentFilterClauses(params.contentFilters, this.db) : [];
 
     const [row] = await this.db
@@ -519,16 +533,7 @@ export class SeriesRepository {
         bookFiles,
         and(eq(bookFiles.bookId, books.id), eq(bookFiles.role, 'content'), inArray(sql`lower(${bookFiles.format})`, params.formats))!,
       )
-      .where(
-        and(
-          eq(bookSeriesMemberships.seriesId, params.seriesId),
-          eq(books.status, 'present'),
-          libraryFilter,
-          sameClass,
-          afterCurrent,
-          ...filterClauses,
-        ),
-      )
+      .where(and(eq(bookSeriesMemberships.seriesId, params.seriesId), eq(books.status, 'present'), libraryFilter, follows, ...filterClauses))
       .orderBy(
         ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, 'ASC'),
         asc(books.id),

@@ -803,6 +803,24 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     expect(sync?.attemptsUpdatedAt ?? null).toBeNull();
   });
 
+  it('uses exact personal ratings for Hardcover snapshots and falls back to legacy whole stars', async () => {
+    const book = await createBook();
+    const hardcover = ctx.app.get(HardcoverRepository);
+    const snapshot = () => hardcover.findBookSyncData(adminUserId, book.bookId);
+
+    await expect(snapshot()).resolves.toMatchObject({ rating: null });
+    await ctx.db.insert(schema.userBookRatings).values({ userId: adminUserId, bookId: book.bookId, rating: 5 });
+    await expect(snapshot()).resolves.toMatchObject({ rating: 5 });
+
+    await ctx.db
+      .update(schema.userBookRatings)
+      .set({ ratingExact: 4.5 })
+      .where(and(eq(schema.userBookRatings.userId, adminUserId), eq(schema.userBookRatings.bookId, book.bookId)));
+    await expect(snapshot()).resolves.toMatchObject({ rating: 4.5 });
+    await hardcover.upsertBookState({ userId: adminUserId, bookId: book.bookId, lastSyncedRating: 4.5 });
+    await expect(hardcover.findBookState(adminUserId, book.bookId)).resolves.toMatchObject({ lastSyncedRating: 4.5 });
+  });
+
   it('25a. moves a Hardcover link to another book and releases only its live read links', async () => {
     const book = await createBook();
     const attempts = ctx.app.get(ReadingAttemptService);
