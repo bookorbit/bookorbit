@@ -12751,6 +12751,7 @@
       "facts": {
         "books": "{count, plural, one {# book} other {# books}}",
         "booksOf": "{matching} of {total, plural, one {# book} other {# books}}",
+        "editions": "{count, plural, one {# edition} other {# editions}}",
         "authors": "{count, plural, one {# author} other {# authors}}",
         "series": "{count, plural, one {# series} other {# series}}",
         "scanned": "Scanned {time}",

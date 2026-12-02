@@ -1,7 +1,7 @@
 import { BOOK_FILTER_FORMATS, type BookFilterFormat, type BooksPage, type GroupRule, type LibraryBookFacets, type Rule } from '@bookorbit/types';
 import { eq } from 'drizzle-orm';
 
-import { bookFiles, bookMetadata, books, userBookStatus, users } from '../src/db/schema';
+import { bookFiles, bookLinkGroups, bookLinks, bookMetadata, books, userBookStatus, users } from '../src/db/schema';
 import {
   authHeader,
   closeMetadataWriteE2EContext,
@@ -23,22 +23,24 @@ type SeedSpec = {
   files: Array<{ format: string; role?: 'content' | 'cover' | 'metadata' }>;
   adminStatus?: SeededStatus;
   viewerStatus?: SeededStatus;
+  /** Seeds sharing a value are linked editions of one work. */
+  work?: string;
 };
 
 // Two-format books, a missing book, a processing book (the only fb2 holder), a book with no files,
 // an audiobook with two files of one format and a book carrying cover and OPF sidecars.
 const SEEDS: SeedSpec[] = [
-  { title: 'Dune', files: [{ format: 'epub' }], adminStatus: 'read' },
+  { title: 'Dune', files: [{ format: 'epub' }], adminStatus: 'read', work: 'dune' },
   { title: 'Dune Messiah', files: [{ format: 'epub' }, { format: 'mobi' }], adminStatus: 'reading', viewerStatus: 'read' },
   { title: 'Children of Dune', files: [{ format: 'epub' }, { format: 'mobi' }] },
-  { title: 'Foundation', files: [{ format: 'pdf' }], viewerStatus: 'reading' },
-  { title: 'Foundation and Empire', files: [{ format: 'pdf' }, { format: 'epub' }], adminStatus: 'read' },
+  { title: 'Foundation', files: [{ format: 'pdf' }], viewerStatus: 'reading', work: 'foundation' },
+  { title: 'Foundation and Empire', files: [{ format: 'pdf' }, { format: 'epub' }], adminStatus: 'read', work: 'foundation' },
   { title: 'Second Foundation', files: [{ format: 'pdf' }], adminStatus: 'want_to_read' },
   { title: 'Watchmen', files: [{ format: 'cbz' }], viewerStatus: 'read' },
   { title: 'Saga Volume One', files: [{ format: 'cbz' }, { format: 'cbr' }], adminStatus: 'reading' },
   { title: 'Project Hail Mary', files: [{ format: 'm4b' }, { format: 'epub' }] },
   { title: 'The Martian', files: [{ format: 'm4b' }], adminStatus: 'read', viewerStatus: 'want_to_read' },
-  { title: 'Dune Audio Drama', files: [{ format: 'mp3' }, { format: 'mp3' }] },
+  { title: 'Dune Audio Drama', files: [{ format: 'mp3' }, { format: 'mp3' }], work: 'dune' },
   {
     title: 'Hyperion',
     files: [{ format: 'azw3' }, { format: 'jpg', role: 'cover' }, { format: 'opf', role: 'metadata' }],
@@ -46,11 +48,13 @@ const SEEDS: SeedSpec[] = [
   },
   { title: 'Lost Dune Notes', status: 'missing', files: [{ format: 'epub' }, { format: 'pdf' }] },
   { title: 'Missing Watchmen', status: 'missing', files: [{ format: 'cbz' }], adminStatus: 'read' },
-  { title: 'Dune Processing', status: 'processing', files: [{ format: 'epub' }, { format: 'fb2' }], adminStatus: 'reading' },
+  { title: 'Dune Processing', status: 'processing', files: [{ format: 'epub' }, { format: 'fb2' }], adminStatus: 'reading', work: 'dune' },
   { title: 'Bookless', files: [] },
 ];
 
-const VISIBLE_SEED_COUNT = SEEDS.filter((seed) => seed.status !== 'processing').length;
+const VISIBLE_SEEDS = SEEDS.filter((seed) => seed.status !== 'processing');
+const VISIBLE_SEED_COUNT = VISIBLE_SEEDS.length;
+const VISIBLE_WORK_COUNT = new Set(VISIBLE_SEEDS.map((seed) => seed.work ?? seed.title)).size;
 
 function formatRule(format: string): Rule {
   return { type: 'rule', field: 'format', operator: 'includesAny', value: [format] };
@@ -130,6 +134,7 @@ describe('Browse facets invariant (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =
     await grantLibraryAccess(ctx, viewer.userId, libraryId, 'viewer');
 
     let ino = 910_000;
+    const groupIds = new Map<string, number>();
     for (const [index, seed] of SEEDS.entries()) {
       const [book] = await ctx.db
         .insert(books)
@@ -142,6 +147,13 @@ describe('Browse facets invariant (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =
         .returning({ id: books.id });
       const bookId = book!.id;
       await ctx.db.insert(bookMetadata).values({ bookId, title: seed.title });
+      if (seed.work) {
+        if (!groupIds.has(seed.work)) {
+          const [group] = await ctx.db.insert(bookLinkGroups).values({}).returning({ id: bookLinkGroups.id });
+          groupIds.set(seed.work, group!.id);
+        }
+        await ctx.db.insert(bookLinks).values({ bookId, groupId: groupIds.get(seed.work)! });
+      }
 
       if (seed.files.length > 0) {
         const files = await ctx.db
@@ -187,12 +199,12 @@ describe('Browse facets invariant (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =
     return response.json() as LibraryBookFacets;
   }
 
-  async function listingTotal(token: string, body: { filter?: GroupRule; q?: string }): Promise<number> {
+  async function listingTotal(token: string, body: { filter?: GroupRule; q?: string }, collapseLinked = false): Promise<number> {
     const response = await ctx.app.inject({
       method: 'POST',
       url: `/api/v1/libraries/${libraryId}/books`,
       headers: authHeader(token),
-      payload: { ...body, sort: [{ field: 'title', dir: 'asc' }], pagination: { page: 0, size: 1 }, collapseSeries: false },
+      payload: { ...body, sort: [{ field: 'title', dir: 'asc' }], pagination: { page: 0, size: 1 }, collapseSeries: false, collapseLinked },
     });
     expect(response.statusCode).toBe(201);
     return (response.json() as BooksPage).total;
@@ -208,22 +220,30 @@ describe('Browse facets invariant (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =
       it(`matches the listing for ${scenario.name} as the ${persona.name}`, async () => {
         const token = persona.token();
         const body = { ...(scenario.filter ? { filter: scenario.filter } : {}), ...(scenario.q !== undefined ? { q: scenario.q } : {}) };
-        const [facets, total, libraryTotal] = await Promise.all([fetchFacets(token, body), listingTotal(token, body), listingTotal(token, {})]);
+        const [facets, total, libraryTotal, workTotal, libraryWorkTotal] = await Promise.all([
+          fetchFacets(token, body),
+          listingTotal(token, body),
+          listingTotal(token, {}),
+          listingTotal(token, body, true),
+          listingTotal(token, {}, true),
+        ]);
 
         expect(facets.total).toBe(total);
         expect(facets.libraryTotal).toBe(libraryTotal);
         expect(facets.libraryTotal).toBe(VISIBLE_SEED_COUNT);
+        expect(facets.workTotal).toBe(workTotal);
+        expect(facets.libraryWorkTotal).toBe(libraryWorkTotal);
+        expect(facets.libraryWorkTotal).toBe(VISIBLE_WORK_COUNT);
 
         const formatTotals = await Promise.all(
-          BOOK_FILTER_FORMATS.map(async (format) => ({
-            format,
-            count: await listingTotal(token, {
-              filter: scenario.formatListingFilter(format),
-              ...(scenario.q !== undefined ? { q: scenario.q } : {}),
-            }),
-          })),
+          BOOK_FILTER_FORMATS.map(async (format) => {
+            const formatBody = { filter: scenario.formatListingFilter(format), ...(scenario.q !== undefined ? { q: scenario.q } : {}) };
+            return { format, count: await listingTotal(token, formatBody), workCount: await listingTotal(token, formatBody, true) };
+          }),
         );
-        const expected = formatTotals.filter((facet) => facet.count > 0).sort((a, b) => b.count - a.count || a.format.localeCompare(b.format));
+        const expected = formatTotals
+          .filter((facet) => facet.count > 0)
+          .sort((a, b) => b.workCount - a.workCount || b.count - a.count || a.format.localeCompare(b.format));
 
         expect(facets.formats).toEqual(expected);
       });

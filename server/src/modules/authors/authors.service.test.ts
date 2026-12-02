@@ -43,6 +43,7 @@ describe('AuthorsService', () => {
     findById: vi.fn(),
     findBookIdsPage: vi.fn(),
     buildBooksWhere: vi.fn(),
+    buildVisibleBooksWhere: vi.fn(),
     updateAuthorById: vi.fn(),
     findVisibleAuthorIds: vi.fn(),
     countDistinctBooks: vi.fn(),
@@ -59,7 +60,8 @@ describe('AuthorsService', () => {
   const bookReadService = {
     findCardsByBookIds: vi.fn(),
     findCardsCollapsed: vi.fn(),
-    countWhere: vi.fn(),
+    attachCardLinks: vi.fn(),
+    countBooksAndWorks: vi.fn(),
   };
 
   const libraryService = {
@@ -443,7 +445,7 @@ describe('AuthorsService', () => {
       };
     }
 
-    function emptyCollapsedResult(rows: ReturnType<typeof collapsedRow>[], total: number, bookTotal = total) {
+    function emptyCollapsedResult(rows: ReturnType<typeof collapsedRow>[], total: number, bookTotal = total, workTotal = bookTotal) {
       return {
         rows,
         authorRows: [],
@@ -455,6 +457,7 @@ describe('AuthorsService', () => {
         narratorRows: [],
         seriesMembershipRows: [],
         total,
+        workTotal,
         bookTotal,
       };
     }
@@ -485,13 +488,24 @@ describe('AuthorsService', () => {
       expect(result.bookTotal).toBe(200);
     });
 
+    it('reports the works behind the rows only when linked editions fold too', async () => {
+      bookReadService.findCardsCollapsed.mockResolvedValue(emptyCollapsedResult([], 30, 200, 180));
+
+      await expect(service.findBooks(reqUser(), 10, { collapseSeries: true, collapseLinked: true })).resolves.toMatchObject({
+        total: 30,
+        bookTotal: 200,
+        workTotal: 180,
+      });
+      await expect(service.findBooks(reqUser(), 10, { collapseSeries: true })).resolves.not.toHaveProperty('workTotal');
+    });
+
     it('uses counts returned with the collapsed rows without a second query', async () => {
       bookReadService.findCardsCollapsed.mockResolvedValue(emptyCollapsedResult([], 30, 200));
 
       const result = await service.findBooks(reqUser(), 10, { collapseSeries: true, page: 20 });
 
       expect(result).toEqual({ items: [], total: 30, bookTotal: 200, page: 20, size: 50 });
-      expect(bookReadService.countWhere).not.toHaveBeenCalled();
+      expect(bookReadService.countBooksAndWorks).not.toHaveBeenCalled();
     });
 
     it('maps the author sort onto the collapsed sort spec', async () => {

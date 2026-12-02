@@ -45,6 +45,7 @@ import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_BY_SORT_SQL, LINK_FOLDED_COU
 import { preserveOutgoingChapters } from '../../db/preserve-audiobook-revision';
 import { DB } from '../../db';
 import { bookLastReadAtSql, bookLastReadJoinSql, bookLastReadOnSql, bookLastReadRowsSql } from '../../db/book-last-read';
+import { workCountSql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
 import {
   authors,
@@ -129,6 +130,7 @@ type CollapsedRawRow = {
   latest_volume_book_id: number | null;
   first_unread_book_id: number | null;
   total_count: string;
+  work_total: string;
   book_total: string;
 };
 type PatternMetadataRow = {
@@ -1075,6 +1077,8 @@ export class BookRepository {
       expectedBookCount: number | null;
     }[];
     total: number;
+    /** `bookTotal` with linked editions counted once when the listing folds them. */
+    workTotal: number;
     bookTotal: number;
   }> {
     const { where, sort, limit, offset, userId, defaultCollectionId } = opts;
@@ -1318,10 +1322,11 @@ export class BookRepository {
       totals AS (
         SELECT
           COUNT(*) AS total_count,
+          COALESCE(SUM(COALESCE(book_count, 1)), 0) AS work_total,
           COALESCE(SUM(COALESCE(book_count, 1)), 0)${link.addFolded} AS book_total
         FROM representatives
       )
-      SELECT r.*, totals.total_count, totals.book_total
+      SELECT r.*, totals.total_count, totals.work_total, totals.book_total
       FROM totals
       LEFT JOIN LATERAL (
         SELECT r.*
@@ -1336,6 +1341,7 @@ export class BookRepository {
 
     const queryRows = result.rows as CollapsedRawRow[];
     const total = Number(queryRows[0]?.total_count ?? 0);
+    const workTotal = Number(queryRows[0]?.work_total ?? 0);
     const bookTotal = Number(queryRows[0]?.book_total ?? 0);
     const rawRows = queryRows.filter((row): row is CollapsedRawRow & { id: number } => row.id !== null);
 
@@ -1380,7 +1386,7 @@ export class BookRepository {
     const bookRefs = mappedRows.map((row) => ({ id: row.id, primaryFileId: row.primaryFileId ?? null }));
     const enrichment = await this.enrichBookIds(bookRefs, userId);
 
-    return { rows: mappedRows, ...enrichment, total, bookTotal };
+    return { rows: mappedRows, ...enrichment, total, workTotal, bookTotal };
   }
 
   async findJumpBuckets(opts: {
@@ -2224,17 +2230,32 @@ export class BookRepository {
     return Number(total);
   }
 
+  /** Books matching `where`, and how many works they are once linked editions count as one. */
+  async countBooksAndWorks(where: SQL | undefined): Promise<{ bookCount: number; workCount: number }> {
+    const [counts] = await this.db
+      .select({ bookCount: sql<number>`count(*)::int`, workCount: workCountSql })
+      .from(books)
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .leftJoin(bookLinks, eq(bookLinks.bookId, books.id))
+      .where(this.visibleWhere(where));
+    return counts!;
+  }
+
   /**
    * Books matching `where` per file format, counting a book under every format it holds a file in,
    * the way the `format` filter matches. The joined files are aliased so a `format` rule's correlated
    * `book_files` subquery inside `where` visibly binds to its own rows, never to this join.
    */
-  async countFormatFacets<F extends string>(where: SQL | undefined, formats: readonly F[]): Promise<Array<{ format: F; count: number }>> {
+  async countFormatFacets<F extends string>(
+    where: SQL | undefined,
+    formats: readonly F[],
+  ): Promise<Array<{ format: F; count: number; workCount: number }>> {
     if (formats.length === 0) return [];
-    const result = await this.db.execute<{ format: F; count: string | number }>(sql`
-      SELECT facet_key.format AS format, count(DISTINCT ${books.id}) AS count
+    const result = await this.db.execute<{ format: F; count: string | number; work_count: number }>(sql`
+      SELECT facet_key.format AS format, count(DISTINCT ${books.id}) AS count, ${workCountSql} AS work_count
       FROM ${books}
       LEFT JOIN ${bookMetadata} ON ${bookMetadata.bookId} = ${books.id}
+      LEFT JOIN ${bookLinks} ON ${bookLinks.bookId} = ${books.id}
       INNER JOIN ${bookFiles} AS facet_file ON facet_file.book_id = ${books.id}
       CROSS JOIN LATERAL (
         SELECT facet_file.format AS format
@@ -2252,7 +2273,7 @@ export class BookRepository {
         )})
       GROUP BY facet_key.format
     `);
-    return result.rows.map((row) => ({ format: row.format, count: Number(row.count) }));
+    return result.rows.map((row) => ({ format: row.format, count: Number(row.count), workCount: Number(row.work_count) }));
   }
 
   async findLibraryIdsByBookIds(bookIds: number[], contentFilters?: ContentFilterRules): Promise<{ id: number; libraryId: number }[]> {

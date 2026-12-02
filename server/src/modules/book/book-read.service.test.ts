@@ -7,7 +7,7 @@ function makeService() {
     findPrimaryFilesByBookIds: vi.fn(),
     findCards: vi.fn(),
     findCardsByBookIds: vi.fn(),
-    countWhere: vi.fn(),
+    countBooksAndWorks: vi.fn(),
     findLibraryIdsByBookIds: vi.fn(),
     findRecommendationTitlesByBookIds: vi.fn(),
     findById: vi.fn(),
@@ -61,11 +61,11 @@ describe('BookReadService', () => {
     const where = {} as never;
     const patch = { title: 'Updated' };
 
-    bookRepo.countWhere.mockResolvedValue(12);
+    bookRepo.countBooksAndWorks.mockResolvedValue({ bookCount: 12, workCount: 10 });
     bookRepo.updateMetadataFields.mockResolvedValue(undefined);
 
-    await expect(service.countWhere(where)).resolves.toBe(12);
-    expect(bookRepo.countWhere).toHaveBeenCalledWith(where);
+    await expect(service.countBooksAndWorks(where)).resolves.toEqual({ bookCount: 12, workCount: 10 });
+    expect(bookRepo.countBooksAndWorks).toHaveBeenCalledWith(where);
 
     await expect(service.updateMetadataFields(3, patch)).resolves.toBeUndefined();
     expect(bookRepo.updateMetadataFields).toHaveBeenCalledWith(3, patch);

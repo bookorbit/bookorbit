@@ -142,6 +142,7 @@ function makeService(
   const bookRepo = {
     findCards: vi.fn(),
     countWhere: vi.fn(),
+    countBooksAndWorks: vi.fn(),
     countFormatFacets: vi.fn(),
     findPatternMetadataByBookIds: vi.fn(),
     findLibraryIdsByBookIds: vi.fn(),
@@ -6285,11 +6286,17 @@ describe('BookService', () => {
   describe('facetsForLibrary', () => {
     type WhereToken = { filter: GroupRule | undefined; q: string | undefined };
 
-    function makeFacetService(counts: { total?: number; libraryTotal?: number } = {}) {
+    type Counts = { bookCount: number; workCount: number };
+
+    function makeFacetService(counts: { matching?: Counts; library?: Counts } = {}) {
       const harness = makeService();
       harness.queryBuilder.buildWhere.mockImplementation(((filter: GroupRule | undefined, ctx: { q?: string }) => ({ filter, q: ctx.q })) as never);
-      harness.bookRepo.countWhere.mockImplementation((where: WhereToken) =>
-        Promise.resolve(where.filter === undefined && where.q === undefined ? (counts.libraryTotal ?? 40) : (counts.total ?? 12)),
+      harness.bookRepo.countBooksAndWorks.mockImplementation((where: WhereToken) =>
+        Promise.resolve(
+          where.filter === undefined && where.q === undefined
+            ? (counts.library ?? { bookCount: 40, workCount: 33 })
+            : (counts.matching ?? { bookCount: 12, workCount: 9 }),
+        ),
       );
       harness.bookRepo.countFormatFacets.mockResolvedValue([]);
       return harness;
@@ -6320,10 +6327,10 @@ describe('BookService', () => {
       expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filter, { ...scope, q: 'dune' });
       expect(queryBuilder.buildWhere).toHaveBeenCalledWith(undefined, scope);
       expect(queryBuilder.buildWhere).toHaveBeenCalledTimes(2);
-      expect(bookRepo.countWhere).toHaveBeenCalledWith({ filter, q: 'dune' });
-      expect(bookRepo.countWhere).toHaveBeenCalledWith({ filter: undefined, q: undefined });
+      expect(bookRepo.countBooksAndWorks).toHaveBeenCalledWith({ filter, q: 'dune' });
+      expect(bookRepo.countBooksAndWorks).toHaveBeenCalledWith({ filter: undefined, q: undefined });
       expect(bookRepo.countFormatFacets).toHaveBeenCalledWith({ filter, q: 'dune' }, BOOK_FILTER_FORMATS);
-      expect(result).toEqual({ total: 12, libraryTotal: 40, formats: [] });
+      expect(result).toEqual({ total: 12, libraryTotal: 40, workTotal: 9, libraryWorkTotal: 33, formats: [] });
     });
 
     it('leaves content filters off for superusers', async () => {
@@ -6350,7 +6357,7 @@ describe('BookService', () => {
       const stripped: GroupRule = { type: 'group', join: 'AND', rules: [unreadRule, nested] };
       expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filter, expect.objectContaining({ q: 'dune' }));
       expect(queryBuilder.buildWhere).toHaveBeenCalledWith(stripped, expect.objectContaining({ q: 'dune' }));
-      expect(bookRepo.countWhere).toHaveBeenCalledWith({ filter, q: 'dune' });
+      expect(bookRepo.countBooksAndWorks).toHaveBeenCalledWith({ filter, q: 'dune' });
       expect(bookRepo.countFormatFacets).toHaveBeenCalledWith({ filter: stripped, q: 'dune' }, BOOK_FILTER_FORMATS);
       expect(filter.rules).toHaveLength(4);
     });
@@ -6362,7 +6369,7 @@ describe('BookService', () => {
       await service.facetsForLibrary(makeUser(), 7, facetQuery(filter));
 
       expect(queryBuilder.buildWhere).toHaveBeenCalledTimes(2);
-      expect(bookRepo.countWhere).toHaveBeenCalledWith({ filter, q: undefined });
+      expect(bookRepo.countBooksAndWorks).toHaveBeenCalledWith({ filter, q: undefined });
       expect(bookRepo.countFormatFacets).toHaveBeenCalledWith({ filter, q: undefined }, BOOK_FILTER_FORMATS);
     });
 
@@ -6399,40 +6406,40 @@ describe('BookService', () => {
       await service.facetsForLibrary(makeUser(), 7, facetQuery(filter, 'dune'));
 
       expect(queryBuilder.buildWhere).toHaveBeenCalledWith(undefined, expect.objectContaining({ q: 'dune' }));
-      expect(bookRepo.countWhere).toHaveBeenCalledWith({ filter, q: 'dune' });
+      expect(bookRepo.countBooksAndWorks).toHaveBeenCalledWith({ filter, q: 'dune' });
       expect(bookRepo.countFormatFacets).toHaveBeenCalledWith({ filter: undefined, q: 'dune' }, BOOK_FILTER_FORMATS);
     });
 
-    it('sorts formats by count then name and omits empty ones', async () => {
+    it('sorts formats by works, then books, then name, and omits empty ones', async () => {
       const { service, bookRepo } = makeFacetService();
       bookRepo.countFormatFacets.mockResolvedValue([
-        { format: 'epub:readalong', count: 4 },
-        { format: 'pdf', count: 3 },
-        { format: 'epub', count: 7 },
-        { format: 'cbz', count: 0 },
-        { format: 'mobi', count: 3 },
-        { format: 'azw3', count: 1 },
+        { format: 'epub:readalong', count: 4, workCount: 4 },
+        { format: 'pdf', count: 3, workCount: 3 },
+        { format: 'epub', count: 7, workCount: 3 },
+        { format: 'cbz', count: 0, workCount: 0 },
+        { format: 'mobi', count: 3, workCount: 3 },
+        { format: 'azw3', count: 1, workCount: 1 },
       ]);
 
       const result = await service.facetsForLibrary(makeUser(), 7, facetQuery({ type: 'group', join: 'AND', rules: [unreadRule] }));
 
       expect(result.formats).toEqual([
-        { format: 'epub', count: 7 },
-        { format: 'epub:readalong', count: 4 },
-        { format: 'mobi', count: 3 },
-        { format: 'pdf', count: 3 },
-        { format: 'azw3', count: 1 },
+        { format: 'epub:readalong', count: 4, workCount: 4 },
+        { format: 'epub', count: 7, workCount: 3 },
+        { format: 'mobi', count: 3, workCount: 3 },
+        { format: 'pdf', count: 3, workCount: 3 },
+        { format: 'azw3', count: 1, workCount: 1 },
       ]);
     });
 
     it('reuses the total as the library total when neither a filter nor q narrows it', async () => {
-      const { service, queryBuilder, bookRepo } = makeFacetService({ total: 40 });
+      const { service, queryBuilder, bookRepo } = makeFacetService({ matching: { bookCount: 40, workCount: 33 } });
 
       const result = await service.facetsForLibrary(makeUser(), 7, facetQuery(undefined, '   '));
 
       expect(queryBuilder.buildWhere).toHaveBeenCalledTimes(1);
-      expect(bookRepo.countWhere).toHaveBeenCalledTimes(1);
-      expect(result).toEqual({ total: 40, libraryTotal: 40, formats: [] });
+      expect(bookRepo.countBooksAndWorks).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ total: 40, libraryTotal: 40, workTotal: 33, libraryWorkTotal: 33, formats: [] });
     });
 
     it('refuses before querying when the user cannot see the library', async () => {
@@ -6440,7 +6447,7 @@ describe('BookService', () => {
       libraryService.verifyAccess.mockRejectedValue(new ForbiddenException('No library access'));
 
       await expect(service.facetsForLibrary(makeUser(), 7, facetQuery(undefined))).rejects.toBeInstanceOf(ForbiddenException);
-      expect(bookRepo.countWhere).not.toHaveBeenCalled();
+      expect(bookRepo.countBooksAndWorks).not.toHaveBeenCalled();
       expect(bookRepo.countFormatFacets).not.toHaveBeenCalled();
     });
   });
@@ -6561,12 +6568,13 @@ describe('BookService', () => {
     it('reports the series-collapsed book total beside the card total', async () => {
       const { service, bookRepo } = makeService();
       vi.spyOn(BookQueryBuilder, 'hasSeriesSelectionFilter').mockReturnValue(false);
-      bookRepo.findCardsCollapsed.mockResolvedValue({ ...emptyCardQueryResult, total: 3, bookTotal: 7 });
+      bookRepo.findCardsCollapsed.mockResolvedValue({ ...emptyCardQueryResult, total: 3, workTotal: 7, bookTotal: 7 });
 
       const result = await service.executeBooksQuery(12, undefined, { pagination: { page: 0, size: 50 }, sort: [], collapseSeries: true });
 
       expect(result.total).toBe(3);
       expect(result.bookTotal).toBe(7);
+      expect(result).not.toHaveProperty('workTotal');
     });
 
     it('leaves bookTotal out and skips the link probe when no collapse flag is set', async () => {
@@ -6579,6 +6587,7 @@ describe('BookService', () => {
       expect(bookRepo.hasCollapsibleLinks).not.toHaveBeenCalled();
       expect(bookRepo.findCardsLinkCollapsed).not.toHaveBeenCalled();
       expect(result).not.toHaveProperty('bookTotal');
+      expect(result).not.toHaveProperty('workTotal');
     });
 
     it('runs the plain query and reports bookTotal = total when no link group has two matching members', async () => {
@@ -6594,6 +6603,7 @@ describe('BookService', () => {
       expect(bookRepo.findCardsLinkCollapsed).not.toHaveBeenCalled();
       expect(result.total).toBe(4);
       expect(result.bookTotal).toBe(4);
+      expect(result.workTotal).toBe(4);
     });
 
     it('folds linked books with the listing order when a link group matches twice', async () => {
@@ -6608,13 +6618,14 @@ describe('BookService', () => {
       expect(bookRepo.findCards).not.toHaveBeenCalled();
       expect(result.total).toBe(5);
       expect(result.bookTotal).toBe(6);
+      expect(result.workTotal).toBe(5);
     });
 
     it('folds links inside the series-collapsed query when both flags are set', async () => {
       const { service, bookRepo } = makeService();
       vi.spyOn(BookQueryBuilder, 'hasSeriesSelectionFilter').mockReturnValue(false);
       bookRepo.hasCollapsibleLinks.mockResolvedValue(true);
-      bookRepo.findCardsCollapsed.mockResolvedValue({ ...emptyCardQueryResult, total: 2, bookTotal: 5 });
+      bookRepo.findCardsCollapsed.mockResolvedValue({ ...emptyCardQueryResult, total: 2, workTotal: 4, bookTotal: 5 });
 
       const result = await service.executeBooksQuery(12, undefined, {
         pagination: { page: 0, size: 50 },
@@ -6625,6 +6636,7 @@ describe('BookService', () => {
 
       expect(bookRepo.findCardsCollapsed).toHaveBeenCalledWith(expect.objectContaining({ collapseLinked: true }));
       expect(bookRepo.findCardsLinkCollapsed).not.toHaveBeenCalled();
+      expect(result.workTotal).toBe(4);
       expect(result.bookTotal).toBe(5);
     });
 

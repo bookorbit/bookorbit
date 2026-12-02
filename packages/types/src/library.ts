@@ -80,6 +80,8 @@ export interface Library {
   fileRenameEnabled: boolean;
   folders: LibraryFolder[];
   bookCount?: number;
+  /** `bookCount` with linked editions counted once. */
+  workCount?: number;
   createdAt: string;
   updatedAt: string;
 }

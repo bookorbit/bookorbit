@@ -36,7 +36,7 @@ function fakePage(overrides: Record<string, unknown> = {}) {
     contiguousPrefix: [BOOK],
     loading: false,
     hasMorePrefix: false,
-    bookTotal: 1,
+    workTotal: 1,
     total: 1,
     booksInitialized: true,
     selectedIds: new Set<number>(),

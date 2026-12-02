@@ -1,7 +1,8 @@
 import { BookRepository } from './book.repository';
 import { sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { audiobookProgress, bookMetadata, books, koreaderDeviceProgress, koreaderProgressResets, readingProgress } from '../../db/schema';
+import { workCountSql } from '../../db/book-work-key';
+import { audiobookProgress, bookLinks, bookMetadata, books, koreaderDeviceProgress, koreaderProgressResets, readingProgress } from '../../db/schema';
 
 function makeSelectChain<T>(terminalMethod: string, terminalResult: T) {
   const chain: Record<string, vi.Mock> = {
@@ -463,7 +464,7 @@ describe('BookRepository', () => {
 
   it('returns totals from the sentinel row when a collapsed page is empty', async () => {
     const execute = vi.fn().mockResolvedValue({
-      rows: [{ id: null, total_count: '30', book_total: '200' }],
+      rows: [{ id: null, total_count: '30', work_total: '180', book_total: '200' }],
     });
     const repo = new BookRepository({ execute } as never);
 
@@ -477,12 +478,13 @@ describe('BookRepository', () => {
 
     expect(result.rows).toEqual([]);
     expect(result.total).toBe(30);
+    expect(result.workTotal).toBe(180);
     expect(result.bookTotal).toBe(200);
   });
 
   it('returns zero totals when the collapsed scope has no books', async () => {
     const execute = vi.fn().mockResolvedValue({
-      rows: [{ id: null, total_count: '0', book_total: '0' }],
+      rows: [{ id: null, total_count: '0', work_total: '0', book_total: '0' }],
     });
     const repo = new BookRepository({ execute } as never);
 
@@ -496,6 +498,7 @@ describe('BookRepository', () => {
 
     expect(result.rows).toEqual([]);
     expect(result.total).toBe(0);
+    expect(result.workTotal).toBe(0);
     expect(result.bookTotal).toBe(0);
   });
 
@@ -1284,12 +1287,22 @@ describe('BookRepository', () => {
     expect(total).toBe(42);
   });
 
+  it('counts books and works over the same visible rows', async () => {
+    const countsChain = makeSelectChain('where', [{ bookCount: 42, workCount: 37 }]);
+    const db = { select: vi.fn().mockReturnValue(countsChain) };
+    const repo = new BookRepository(db as never);
+
+    await expect(repo.countBooksAndWorks(undefined)).resolves.toEqual({ bookCount: 42, workCount: 37 });
+    expect(db.select).toHaveBeenCalledWith(expect.objectContaining({ workCount: workCountSql }));
+    expect(countsChain.leftJoin).toHaveBeenCalledWith(bookLinks, expect.anything());
+  });
+
   it('countFormatFacets counts distinct visible books per requested format through an aliased file join', async () => {
     const db = {
       execute: vi.fn().mockResolvedValue({
         rows: [
-          { format: 'epub', count: '7' },
-          { format: 'pdf', count: 3 },
+          { format: 'epub', count: '7', work_count: 6 },
+          { format: 'pdf', count: 3, work_count: 3 },
         ],
       }),
     };
@@ -1301,6 +1314,7 @@ describe('BookRepository', () => {
     const normalized = query.sql.replace(/\s+/g, ' ');
     expect(normalized).toContain('count(DISTINCT "books"."id")');
     expect(normalized).toContain('LEFT JOIN "book_metadata" ON "book_metadata"."book_id" = "books"."id"');
+    expect(normalized).toContain('LEFT JOIN "book_links" ON "book_links"."book_id" = "books"."id"');
     expect(normalized).toContain('INNER JOIN "book_files" AS facet_file ON facet_file.book_id = "books"."id"');
     expect(normalized).toContain('CROSS JOIN LATERAL');
     expect(normalized).toContain("facet_file.format = 'epub' AND facet_file.media_overlay_available = true");
@@ -1311,8 +1325,8 @@ describe('BookRepository', () => {
     expect(normalized).toContain('GROUP BY facet_key.format');
     expect(query.params).toEqual(['epub:readalong', 'epub:plain', 'processing', 'epub', 'pdf']);
     expect(result).toEqual([
-      { format: 'epub', count: 7 },
-      { format: 'pdf', count: 3 },
+      { format: 'epub', count: 7, workCount: 6 },
+      { format: 'pdf', count: 3, workCount: 3 },
     ]);
   });
 

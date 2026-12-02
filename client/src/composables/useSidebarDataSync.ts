@@ -1,6 +1,7 @@
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { Permission } from '@bookorbit/types'
 import { useBrowseCounts } from '@/composables/useBrowseCounts'
+import { useEditionCountsRefresh } from '@/composables/useEditionCountsRefresh'
 import { useSidebarLibraryActivity } from '@/composables/useSidebarLibraryActivity'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useBookDockSummary } from '@/features/book-dock/composables/useBookDockSummary'
@@ -35,6 +36,7 @@ export function useSidebarDataSync() {
   const requestProgress = hasPermission(Permission.BookRequestAccess) ? useBookRequestProgress() : null
   useLibraryScanRefresh()
   useLibraryMergeRefresh()
+  useEditionCountsRefresh()
 
   const outstandingRequestTotal = computed(() =>
     hasPermission(Permission.ManageBookRequests) ? (bookRequestSummary.value?.active ?? 0) : (bookRequestSummary.value?.mine ?? 0),
