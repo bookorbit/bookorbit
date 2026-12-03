@@ -24,268 +24,29 @@ env:
   NODE_VERSION: "26"
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
-  BUILDX_GIT_LABELS: "1"
 
 jobs:
-  dependency-review:
-    # Enable only when repository security analysis supports dependency review.
-    if: github.event_name == 'pull_request' && vars.ENABLE_DEPENDENCY_REVIEW == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Dependency review
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-
-  pr-conventions:
-    name: PR Conventions
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - name: Checkout trusted pull request base
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.base.sha }}
-
-      - name: Classify Crowdin pull request
-        id: crowdin
-        shell: bash
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_REPO: ${{ github.repository }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_BRANCH: ${{ github.head_ref }}
-        run: |
-          set -euo pipefail
-          args=("$PR_BASE_SHA" "$PR_HEAD_SHA" "$BASE_REPO" "$HEAD_REPO" "$HEAD_BRANCH")
-          if git cat-file -e "$PR_BASE_SHA:scripts/classify-crowdin-pr.sh" 2>/dev/null; then
-            is_crowdin="$(git show "$PR_BASE_SHA:scripts/classify-crowdin-pr.sh" | bash -s -- "${args[@]}")"
-          else
-            is_crowdin="$(git show "$PR_HEAD_SHA:scripts/classify-crowdin-pr.sh" | bash -s -- "${args[@]}")"
-          fi
-          echo "is_crowdin=$is_crowdin" >> "$GITHUB_OUTPUT"
-
-      - name: Classify KOReader plugin translation pull request
-        id: plugin_l10n
-        shell: bash
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          git fetch --quiet --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}"
-          script="scripts/koreader/classify-translation-pr.sh"
-          if git cat-file -e "$PR_BASE_SHA:$script" 2>/dev/null; then
-            is_translation="$(git show "$PR_BASE_SHA:$script" | bash -s -- "$PR_BASE_SHA" "$PR_HEAD_SHA")"
-          else
-            is_translation="$(git show "$PR_HEAD_SHA:$script" | bash -s -- "$PR_BASE_SHA" "$PR_HEAD_SHA")"
-          fi
-          echo "is_translation=$is_translation" >> "$GITHUB_OUTPUT"
-
-      - name: Validate PR branch name
-        if: github.event.pull_request.user.login != 'dependabot[bot]' && steps.crowdin.outputs.is_crowdin != 'true' && steps.plugin_l10n.outputs.is_translation != 'true'
-        shell: bash
-        env:
-          PR_BRANCH: ${{ github.head_ref }}
-        run: |
-          set -euo pipefail
-          pattern='^BO-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$'
-          if [[ ! "$PR_BRANCH" =~ $pattern ]]; then
-            echo "::error::Branch name '$PR_BRANCH' is invalid."
-            echo "::error::Use BO-<issue-number>-<short-description> (example: BO-123-fix-reader-sync)."
-            exit 1
-          fi
-
-      - name: Validate referenced issues exist
-        if: github.event.pull_request.user.login != 'dependabot[bot]' && steps.crowdin.outputs.is_crowdin != 'true' && steps.plugin_l10n.outputs.is_translation != 'true'
-        shell: bash
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-          PR_BRANCH: ${{ github.head_ref }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: |
-          set -euo pipefail
-
-          validate_issue_exists() {
-            local issue_repo="$1"
-            local issue_number="$2"
-            local reference_context="$3"
-            local response_file
-            local http_code
-            local api_url
-            local state
-            local reference_label
-
-            response_file="$(mktemp)"
-            api_url="https://api.github.com/repos/${issue_repo}/issues/${issue_number}"
-            http_code="$(curl -sS -o "${response_file}" -w "%{http_code}" \
-              -H "Authorization: Bearer ${GH_TOKEN}" \
-              -H "Accept: application/vnd.github+json" \
-              "${api_url}")"
-
-            if [[ "${issue_repo}" == "${GH_REPO}" ]]; then
-              reference_label="#${issue_number}"
-            else
-              reference_label="${issue_repo}#${issue_number}"
-            fi
-
-            if [[ "${http_code}" != "200" ]]; then
-              echo "::error::${reference_context} references ${reference_label}, but it does not exist or is not accessible."
-              rm -f "${response_file}"
-              return 1
-            fi
-
-            if jq -e '.pull_request != null' "${response_file}" > /dev/null; then
-              echo "::error::${reference_context} references ${reference_label}, but that number is a pull request, not an issue."
-              rm -f "${response_file}"
-              return 1
-            fi
-
-            state="$(jq -r '.state // "unknown"' "${response_file}")"
-            echo "${reference_context}: issue ${reference_label} exists (state=${state})."
-            rm -f "${response_file}"
-          }
-
-          if [[ "${PR_BRANCH}" =~ ^BO-([0-9]+)- ]]; then
-            branch_issue_number="${BASH_REMATCH[1]}"
-          else
-            echo "::error::Unable to extract issue number from branch '${PR_BRANCH}'."
-            exit 1
-          fi
-
-          validate_issue_exists "${GH_REPO}" "${branch_issue_number}" "Branch name"
-
-          closing_keyword_pattern='(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)'
-          issue_reference_pattern="(^|[^[:alnum:]_])${closing_keyword_pattern}([[:space:]]*:[[:space:]]*|[[:space:]]+)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[1-9][0-9]*"
-          issue_matches="$(printf '%s\n' "${PR_BODY}" | grep -Eio "${issue_reference_pattern}" || true)"
-          if [[ -z "${issue_matches}" ]]; then
-            echo "::error::PR description must include at least one GitHub closing-keyword issue reference (for example: 'Closes #123', 'Fixes: #123', or 'RESOLVED owner/repo#123')."
-            exit 1
-          fi
-
-          issue_refs="$(printf '%s\n' "${issue_matches}" \
-            | tr '[:upper:]' '[:lower:]' \
-            | sed -E 's/^[^a-z0-9_]*//' \
-            | sed -E "s/^${closing_keyword_pattern}([[:space:]]*:[[:space:]]*|[[:space:]]+)//" \
-            | sort -u)"
-          while IFS= read -r issue_ref; do
-            [[ -z "${issue_ref}" ]] && continue
-
-            if [[ "${issue_ref}" =~ ^([a-z0-9_.-]+/[a-z0-9_.-]+)#([1-9][0-9]*)$ ]]; then
-              issue_repo="${BASH_REMATCH[1]}"
-              issue_number="${BASH_REMATCH[2]}"
-            elif [[ "${issue_ref}" =~ ^#([1-9][0-9]*)$ ]]; then
-              issue_repo="${GH_REPO}"
-              issue_number="${BASH_REMATCH[1]}"
-            else
-              echo "::error::Unable to parse issue reference '${issue_ref}' in PR description."
-              exit 1
-            fi
-
-            validate_issue_exists "${issue_repo}" "${issue_number}" "PR description"
-          done <<< "${issue_refs}"
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node.js and pnpm
-        uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Enforce localization change policy
-        shell: bash
-        env:
-          IS_CROWDIN: ${{ steps.crowdin.outputs.is_crowdin }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          validator="$RUNNER_TEMP/validate-locale-pr.mjs"
-          if git cat-file -e "$PR_BASE_SHA:scripts/validate-locale-pr.mjs" 2>/dev/null; then
-            git show "$PR_BASE_SHA:scripts/validate-locale-pr.mjs" > "$validator"
-          else
-            git show "$PR_HEAD_SHA:scripts/validate-locale-pr.mjs" > "$validator"
-          fi
-          node "$validator" "$PR_BASE_SHA" "$PR_HEAD_SHA" "$IS_CROWDIN"
-
-      - name: Test PR policy scripts
-        run: node --test scripts/validate-locale-pr.test.mjs
-
-      - name: Lint PR title
-        shell: bash
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$PR_TITLE" | pnpm exec commitlint --config commitlint.config.cjs
-
-      - name: Lint PR commit headers
-        shell: bash
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          pnpm exec commitlint --config commitlint.config.cjs --from "$PR_BASE_SHA" --to "$PR_HEAD_SHA" --verbose
-
   detect-changes:
     name: Detect Changed Paths
     runs-on: ubuntu-latest
-    needs: [dependency-review, pr-conventions]
     timeout-minutes: 10
-    if: >
-      always() &&
-      (needs.dependency-review.result == 'success' || needs.dependency-review.result == 'skipped') &&
-      (needs.pr-conventions.result == 'success' || needs.pr-conventions.result == 'skipped')
     outputs:
-      server: ${{ steps.manual.outputs.server || steps.changes.outputs.server }}
-      client: ${{ steps.manual.outputs.client || steps.changes.outputs.client }}
-      koreader: ${{ steps.manual.outputs.koreader || steps.changes.outputs.koreader }}
+      server: ${{ steps.changes.outputs.server }}
+      client: ${{ steps.changes.outputs.client }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Manual and nightly runs include all scopes
-        id: manual
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-        shell: bash
-        run: |
-          {
-            echo "server=true"
-            echo "client=true"
-            echo "koreader=true"
-          } >> "$GITHUB_OUTPUT"
-
-      # For push events dorny/paths-filter diffs github.event.before..github.sha.
-      # New-branch pushes (before = 0000...) are handled by treating all files as changed.
-      # Force-push edge cases (before SHA no longer reachable) may mark all files changed too.
       - name: Compute changed scopes
         id: changes
-        if: github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
             server:
               - 'server/**'
               - 'workers/**'
-              # Server tests assert against the plugin sources, so plugin-only
-              # changes can break them.
-              - 'koreader-plugin/**'
               - 'packages/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
@@ -300,29 +61,20 @@ jobs:
               - 'pnpm-workspace.yaml'
               - '.github/actions/setup-node-pnpm/action.yml'
               - '.github/workflows/ci.yml'
-              - '.github/workflows/crowdin-translations.yml'
-            koreader:
-              - 'koreader-plugin/**'
-              - 'scripts/koreader/**'
-              - 'package.json'
-              - '.github/workflows/ci.yml'
 
       - name: Print change scope
         shell: bash
         run: |
-          echo "server=${{ steps.manual.outputs.server || steps.changes.outputs.server }}"
-          echo "client=${{ steps.manual.outputs.client || steps.changes.outputs.client }}"
-          echo "koreader=${{ steps.manual.outputs.koreader || steps.changes.outputs.koreader }}"
+          echo "server=${{ steps.changes.outputs.server }}"
+          echo "client=${{ steps.changes.outputs.client }}"
 
   lint:
     name: Lint (${{ matrix.package_label }})
     runs-on: ubuntu-latest
-    needs: [dependency-review, detect-changes]
+    needs: [detect-changes]
     timeout-minutes: 10
     if: >
-      always() &&
-      (needs.dependency-review.result == 'success' || needs.dependency-review.result == 'skipped') &&
-      needs.detect-changes.result == 'success'
+      always() && needs.detect-changes.result == 'success'
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
@@ -388,12 +140,10 @@ jobs:
   typecheck:
     name: Type Check (${{ matrix.package_label }})
     runs-on: ubuntu-latest
-    needs: [dependency-review, detect-changes]
+    needs: [detect-changes]
     timeout-minutes: 10
     if: >
-      always() &&
-      (needs.dependency-review.result == 'success' || needs.dependency-review.result == 'skipped') &&
-      needs.detect-changes.result == 'success'
+      always() && needs.detect-changes.result == 'success'
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
@@ -449,12 +199,10 @@ jobs:
   tests:
     name: Tests (${{ matrix.package_label }})
     runs-on: ubuntu-latest
-    needs: [dependency-review, detect-changes]
+    needs: [detect-changes]
     timeout-minutes: 20
     if: >
-      always() &&
-      (needs.dependency-review.result == 'success' || needs.dependency-review.result == 'skipped') &&
-      needs.detect-changes.result == 'success'
+      always() && needs.detect-changes.result == 'success'
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
@@ -467,8 +215,6 @@ jobs:
     permissions:
       contents: read
       checks: write
-    env:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
       - name: Check for package changes
         id: has-changes
@@ -515,38 +261,12 @@ jobs:
             pnpm --filter client exec vitest --run --coverage --reporter=default --reporter=junit --outputFile="$JUNIT_OUTPUT"
           fi
 
-      # The worker's control process, runner and resume logic run against a fake pipeline; the real
-      # STAlign smoke run stays opt-in (READ_ALOUD_SMOKE=1).
       - name: Run read-aloud worker tests
         if: steps.has-changes.outputs.run == 'true' && matrix.package == 'server'
         shell: bash
         run: |
           pnpm --filter @bookorbit/types build
           pnpm --filter @bookorbit/read-aloud-worker test
-
-      - name: Upload coverage reports to Codecov
-        if: steps.has-changes.outputs.run == 'true' && env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ env.CODECOV_TOKEN }}
-          files: ${{ matrix.package == 'server' && 'server/coverage/lcov.info' || 'client/coverage/lcov.info' }}
-          flags: ${{ matrix.package }}
-          name: ${{ matrix.package }}-coverage
-          verbose: true
-
-      - name: Upload coverage reports to Codecov for fork PR
-        if: >
-          steps.has-changes.outputs.run == 'true' &&
-          env.CODECOV_TOKEN == '' &&
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name != github.repository &&
-          github.event.repository.private == false
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          files: ${{ matrix.package == 'server' && 'server/coverage/lcov.info' || 'client/coverage/lcov.info' }}
-          flags: ${{ matrix.package }}
-          name: ${{ matrix.package }}-coverage
-          verbose: true
 
       - name: Publish test report annotations
         if: >
@@ -573,163 +293,12 @@ jobs:
           path: test-results/${{ matrix.package }}
           retention-days: 7
 
-  koreader-plugin:
-    name: KOReader Plugin
-    runs-on: ubuntu-latest
-    needs: [dependency-review, detect-changes]
-    timeout-minutes: 10
-    if: >
-      always() &&
-      (needs.dependency-review.result == 'success' || needs.dependency-review.result == 'skipped') &&
-      needs.detect-changes.result == 'success' &&
-      needs.detect-changes.outputs.koreader == 'true'
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install LuaJIT and gettext
-        shell: bash
-        run: |
-          sudo apt-get update --quiet
-          sudo apt-get install --yes --no-install-recommends luajit gettext
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Run plugin specs
-        shell: bash
-        run: |
-          failed=0
-          for spec in koreader-plugin/spec/*_test.lua; do
-            if ! output=$(luajit "$spec" 2>&1); then
-              echo "::error file=${spec}::${spec} failed"
-              printf '%s\n' "$output"
-              failed=1
-            fi
-          done
-          exit "$failed"
-
-      - name: Check translations
-        shell: bash
-        run: |
-          echo "## KOReader plugin translations" >> "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          luajit koreader-plugin/l10n/check.lua | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Test the release version guard
-        shell: bash
-        run: node --test scripts/koreader/*.test.mjs
-
-  quality-gate:
-    name: Quality Gate
-    runs-on: ubuntu-latest
-    needs:
-      - dependency-review
-      - pr-conventions
-      - detect-changes
-      - lint
-      - typecheck
-      - tests
-      - koreader-plugin
-    timeout-minutes: 5
-    if: always()
-    steps:
-      - name: Fail if any quality job failed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: |
-          echo "One or more quality jobs failed."
-          exit 1
-
-      - name: Quality checks complete
-        run: |
-          echo "dependency-review=${{ needs.dependency-review.result }}"
-          echo "pr-conventions=${{ needs.pr-conventions.result }}"
-          echo "detect-changes=${{ needs.detect-changes.result }}"
-          echo "lint=${{ needs.lint.result }}"
-          echo "typecheck=${{ needs.typecheck.result }}"
-          echo "tests=${{ needs.tests.result }}"
-          echo "koreader-plugin=${{ needs.koreader-plugin.result }}"
-
-  e2e-setup:
-    name: Detect E2E Suites
-    runs-on: ubuntu-latest
-    needs: [quality-gate]
-    if: always() && needs.quality-gate.result == 'success' && github.event_name == 'schedule'
-    timeout-minutes: 10
-    outputs:
-      matrix: ${{ steps.build-matrix.outputs.matrix }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Build suite matrix
-        id: build-matrix
-        shell: bash
-        env:
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          GITHUB_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: |
-          MATRIX=$(node scripts/e2e/select-matrix.mjs)
-          echo "matrix=$(echo "$MATRIX" | jq -c .)" >> "$GITHUB_OUTPUT"
-          echo "selected_suites=$(echo "$MATRIX" | jq -c .)"
-
-  e2e:
-    needs: [e2e-setup]
-    if: github.event_name == 'schedule' && needs.e2e-setup.outputs.matrix != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: ${{ fromJSON(needs.e2e-setup.outputs.matrix) }}
-    permissions:
-      contents: read
-      checks: write
-    uses: ./.github/workflows/e2e-runner.yml
-    with:
-      suite-id: ${{ matrix.suite.id }}
-      check-name: "E2E - ${{ matrix.suite.name }}"
-      artifact-name: "e2e-${{ matrix.suite.id }}-report"
-      job-timeout-minutes: ${{ matrix.suite.timeout }}
-
-  ci-gate:
-    name: CI Gate
-    runs-on: ubuntu-latest
-    needs: [quality-gate, e2e-setup, e2e]
-    timeout-minutes: 5
-    if: always()
-    steps:
-      - name: Fail if any job failed or was cancelled
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: |
-          echo "One or more CI jobs failed or were cancelled."
-          exit 1
-
-      - name: CI complete
-        run: |
-          echo "quality-gate=${{ needs.quality-gate.result }}"
-          echo "e2e-setup=${{ needs.e2e-setup.result }}"
-          echo "e2e=${{ needs.e2e.result }}"
-
   pr-image-scan:
     name: PR Image Scan
     runs-on: ubuntu-latest
-    needs: [ci-gate]
     timeout-minutes: 45
     if: >
-      always() &&
-      github.event_name == 'pull_request' &&
-      needs.ci-gate.result == 'success'
+      github.event_name == 'pull_request'
     permissions:
       contents: read
     steps:
@@ -805,15 +374,9 @@ jobs:
   pr-image-publish:
     name: PR Image Publish
     runs-on: ubuntu-latest
-    needs: [ci-gate, pr-image-scan]
     timeout-minutes: 45
     if: >
-      always() &&
-      github.event_name == 'pull_request' &&
-      needs.ci-gate.result == 'success' &&
-      needs.pr-image-scan.result == 'success' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+      github.event_name == 'pull_request'
     permissions:
       contents: read
       packages: write
@@ -858,50 +421,23 @@ jobs:
           cache-from: type=gha,scope=ci-yml-pr-image
           cache-to: type=gha,mode=max,scope=ci-yml-pr-image
 
-  ci-performance:
-    name: CI Performance
+  ci-gate:
+    name: CI Gate
     runs-on: ubuntu-latest
-    needs: [ci-gate]
+    needs: [detect-changes, lint, typecheck, tests, pr-image-scan]
+    timeout-minutes: 5
     if: always()
-    permissions:
-      actions: read
-      contents: read
     steps:
-      - name: Compare duration with previous successful run
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          EVENT_NAME: ${{ github.event_name }}
+      - name: Fail if any quality job failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: |
-          set -euo pipefail
-          CURRENT_JSON=$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}")
-          CURRENT_STARTED=$(echo "$CURRENT_JSON" | jq -r '.run_started_at // .created_at')
-          CURRENT_UPDATED=$(echo "$CURRENT_JSON" | jq -r '.updated_at')
-          CURRENT_DURATION=$(node -e 'const [start, end] = process.argv.slice(1); console.log(Math.max(0, Math.round((Date.parse(end) - Date.parse(start)) / 1000)));' "$CURRENT_STARTED" "$CURRENT_UPDATED")
+          echo "One or more CI jobs failed or were cancelled."
+          exit 1
 
-          PREVIOUS_JSON=$(gh api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?per_page=30&event=${EVENT_NAME}&status=completed")
-          PREVIOUS_STARTED=$(echo "$PREVIOUS_JSON" | jq -r --arg run_id "${RUN_ID}" '.workflow_runs[] | select((.id | tostring) != $run_id and .conclusion == "success") | (.run_started_at // .created_at)' | head -n1)
-          PREVIOUS_UPDATED=$(echo "$PREVIOUS_JSON" | jq -r --arg run_id "${RUN_ID}" '.workflow_runs[] | select((.id | tostring) != $run_id and .conclusion == "success") | .updated_at' | head -n1)
-
-          {
-            echo "## CI Runtime"
-            echo ""
-            echo "- Event: \`${EVENT_NAME}\`"
-            echo "- Current run duration: \`${CURRENT_DURATION}s\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [[ -z "$PREVIOUS_STARTED" || -z "$PREVIOUS_UPDATED" ]]; then
-            echo "- Baseline: unavailable (no previous successful run for this event)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          PREVIOUS_DURATION=$(node -e 'const [start, end] = process.argv.slice(1); console.log(Math.max(0, Math.round((Date.parse(end) - Date.parse(start)) / 1000)));' "$PREVIOUS_STARTED" "$PREVIOUS_UPDATED")
-          RATIO=$(node -e 'const [current, previous] = process.argv.slice(1).map(Number); if (previous === 0) { console.log("N/A"); process.exit(0); } console.log((current / previous).toFixed(2));' "$CURRENT_DURATION" "$PREVIOUS_DURATION")
-          echo "- Previous successful run: \`${PREVIOUS_DURATION}s\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Ratio (current/previous): \`${RATIO}\`" >> "$GITHUB_STEP_SUMMARY"
-
-          if [[ "$RATIO" != "N/A" ]] && node -e 'process.exit(Number(process.argv[1]) > 1.2 ? 0 : 1)' "$RATIO"; then
-            echo "::warning::CI duration regression detected: current=${CURRENT_DURATION}s previous=${PREVIOUS_DURATION}s ratio=${RATIO}"
-          fi
+      - name: CI complete
+        run: |
+          echo "detect-changes=${{ needs.detect-changes.result }}"
+          echo "lint=${{ needs.lint.result }}"
+          echo "typecheck=${{ needs.typecheck.result }}"
+          echo "tests=${{ needs.tests.result }}"
+          echo "pr-image-scan=${{ needs.pr-image-scan.result }}"

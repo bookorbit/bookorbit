@@ -40,24 +40,6 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.base.sha }}
 
-      - name: Classify Crowdin pull request
-        id: crowdin
-        shell: bash
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_REPO: ${{ github.repository }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          HEAD_BRANCH: ${{ github.head_ref }}
-        run: |
-          set -euo pipefail
-          args=("$PR_BASE_SHA" "$PR_HEAD_SHA" "$BASE_REPO" "$HEAD_REPO" "$HEAD_BRANCH")
-          if git cat-file -e "$PR_BASE_SHA:scripts/classify-crowdin-pr.sh" 2>/dev/null; then
-            is_crowdin="$(git show "$PR_BASE_SHA:scripts/classify-crowdin-pr.sh" | bash -s -- "${args[@]}")"
-          else
-            is_crowdin="$(git show "$PR_HEAD_SHA:scripts/classify-crowdin-pr.sh" | bash -s -- "${args[@]}")"
-          fi
-          echo "is_crowdin=$is_crowdin" >> "$GITHUB_OUTPUT"
 
       - name: Checkout pull request
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,26 +64,9 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: pnpm exec commitlint --config commitlint.config.cjs --from "$PR_BASE_SHA" --to "$PR_HEAD_SHA" --verbose
 
-      - name: Classify KOReader plugin translation pull request
-        id: plugin_l10n
-        shell: bash
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          git fetch --quiet --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-${PR_NUMBER}"
-          script="scripts/koreader/classify-translation-pr.sh"
-          if git cat-file -e "$PR_BASE_SHA:$script" 2>/dev/null; then
-            is_translation="$(git show "$PR_BASE_SHA:$script" | bash -s -- "$PR_BASE_SHA" "$PR_HEAD_SHA")"
-          else
-            is_translation="$(git show "$PR_HEAD_SHA:$script" | bash -s -- "$PR_BASE_SHA" "$PR_HEAD_SHA")"
-          fi
-          echo "is_translation=$is_translation" >> "$GITHUB_OUTPUT"
 
       - name: Validate referenced issues exist
-        if: github.event.pull_request.user.login != 'dependabot[bot]' && steps.crowdin.outputs.is_crowdin != 'true' && steps.plugin_l10n.outputs.is_translation != 'true'
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
         shell: bash
         env:
           GH_REPO: ${{ github.repository }}

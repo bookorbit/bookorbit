@@ -1,0 +1,141 @@
+name: Sync Upstream
+run-name: Sync upstream/main → ${{ github.ref_name }}
+
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Sync Upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Add upstream remote
+        run: |
+          git remote add upstream https://github.com/bookorbit/bookorbit.git || true
+          git fetch upstream --tags --quiet
+
+      - name: Resolve sync branch
+        id: branch
+        run: |
+          sync_branch="sync/upstream"
+          echo "sync_branch=${sync_branch}" >> "$GITHUB_OUTPUT"
+
+      - name: Check for upstream changes
+        id: changes
+        run: |
+          set -euo pipefail
+          upstream_head="$(git rev-parse upstream/main)"
+          if git rev-parse --verify --quiet refs/heads/"${{ steps.branch.outputs.sync_branch }}" > /dev/null; then
+            sync_head="$(git rev-parse refs/heads/${{ steps.branch.outputs.sync_branch }})"
+          else
+            sync_head="$(git rev-parse origin/main)"
+          fi
+
+          if [[ "${upstream_head}" == "${sync_head}" ]]; then
+            echo "upstream_changed=false" >> "$GITHUB_OUTPUT"
+            echo "No new commits on upstream/main since last sync."
+            exit 0
+          fi
+
+          echo "upstream_changed=true" >> "$GITHUB_OUTPUT"
+          echo "upstream_head=${upstream_head}" >> "$GITHUB_OUTPUT"
+          echo "upstream_count=$(git rev-list --count "${sync_head}..${upstream_head}")" >> "$GITHUB_OUTPUT"
+          echo "Found ${{ steps.changes.outputs.upstream_count }} new commit(s) on upstream/main."
+
+      - name: Create sync branch
+        if: steps.changes.outputs.upstream_changed == 'true'
+        run: |
+          if ! git rev-parse --verify --quiet "refs/heads/${{ steps.branch.outputs.sync_branch }}" > /dev/null; then
+            git checkout -b "${{ steps.branch.outputs.sync_branch }}" origin/main
+          else
+            git checkout "${{ steps.branch.outputs.sync_branch }}"
+          fi
+
+      - name: Merge upstream
+        if: steps.changes.outputs.upstream_changed == 'true'
+        run: |
+          git merge upstream/main --no-edit --allow-unrelated-histories || {
+            echo "::warning::Merge conflict detected — aborting sync."
+            git merge --abort || true
+            exit 1
+          }
+
+      - name: Run remove-decorators script
+        if: steps.changes.outputs.upstream_changed == 'true'
+        run: bash ./remove-decorators.sh
+
+      - name: Commit decorator changes
+        if: steps.changes.outputs.upstream_changed == 'true'
+        run: |
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git add -A
+            git commit -m "chore: remove @RequireAppAttest decorators after upstream sync"
+          fi
+
+      - name: Push sync branch
+        if: steps.changes.outputs.upstream_changed == 'true'
+        run: |
+          git push origin "${{ steps.branch.outputs.sync_branch }}" --force-with-lease
+
+      - name: Create pull request
+        if: steps.changes.outputs.upstream_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sync_branch="${{ steps.branch.outputs.sync_branch }}"
+          upstream_count="${{ steps.changes.outputs.upstream_count }}"
+
+          pr_title="sync: merge upstream/main (${upstream_count} commit${upstream_count > 1 && 's' || ''})"
+          pr_body="$(cat <<EOF
+Auto-sync of upstream/main from https://github.com/bookorbit/bookorbit.git
+
+**${upstream_count} new commit${upstream_count > 1 && 's' || ''}** since last sync.
+
+\`\`\`
+$(git log --oneline --no-merges "${{ steps.branch.outputs.sync_branch }}~${upstream_count}..${{ steps.changes.outputs.upstream_head }}" 2>/dev/null || git log --oneline -"${upstream_count}" upstream/main)
+\`\`\`
+
+> This PR was created automatically by the Sync Upstream workflow.
+EOF
+          )"
+
+          existing_pr="$(gh pr list \
+            --head "${sync_branch}" \
+            --base main \
+            --state open \
+            --json number \
+            --jq '.[0].number')"
+
+          if [[ -n "${existing_pr}" ]]; then
+            gh pr edit "${existing_pr}" --title "${pr_title}" --body "${pr_body}"
+            echo "Updated existing PR #${existing_pr}"
+          else
+            gh pr create \
+              --base main \
+              --head "${sync_branch}" \
+              --title "${pr_title}" \
+              --body "${pr_body}"
+            echo "Created new PR"
+          fi
