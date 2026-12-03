@@ -23,6 +23,7 @@ overrides:
   form-data: ^4.0.6
   piscina: ^4.9.4
   qs: ^6.17.1
+  tar: ^8.0.2
   typescript-eslint: ^8.74.0
   "undici@>=6.0.0 <6.29.1": ^6.29.1
   "undici@>=7.0.0 <7.30.1": ^7.30.2
