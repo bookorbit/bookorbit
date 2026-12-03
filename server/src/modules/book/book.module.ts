@@ -13,6 +13,7 @@ import { LibraryModule } from '../library/library.module';
 import { BookMetadataLockModule } from '../book-metadata-lock/book-metadata-lock.module';
 import { BookCoverStoreModule } from '../book-cover-store/book-cover-store.module';
 import { CustomMetadataModule } from '../custom-metadata/custom-metadata.module';
+import { FanficWatchModule } from '../fanfic-watch/fanfic-watch.module';
 import { MetadataModule } from '../metadata/metadata.module';
 import { MetadataFetchModule } from '../metadata-fetch/metadata-fetch.module';
 import { MetadataScoreModule } from '../metadata-score/metadata-score.module';
@@ -51,6 +52,7 @@ import { ReadingProgressService } from './reading-progress.service';
     BookMetadataLockModule,
     BookCoverStoreModule,
     CustomMetadataModule,
+    FanficWatchModule,
     MetadataModule,
     EmbeddingModule,
     MetadataFetchModule,

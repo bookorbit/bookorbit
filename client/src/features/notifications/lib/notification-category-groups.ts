@@ -6,6 +6,7 @@ import {
   HardDriveDownload,
   Layers,
   Mail,
+  Newspaper,
   RefreshCw,
   ScanLine,
   Sparkles,
@@ -20,7 +21,7 @@ export const NOTIFICATION_CATEGORY_GROUPS = [
   { id: 'library', categories: ['scanning', 'metadata', 'authorEnrichment', 'bulkActions'] },
   { id: 'files', categories: ['fileWriteBack', 'fileRename', 'bulkRename', 'readAloud', 'storyGuides', 'migration'] },
   { id: 'integrations', categories: ['bookDock', 'bookRequests', 'email'] },
-  { id: 'personal', categories: ['achievements'] },
+  { id: 'personal', categories: ['achievements', 'fanficUpdates'] },
 ] as const satisfies ReadonlyArray<{ id: string; categories: readonly NotificationCategory[] }>
 
 export const NOTIFICATION_CATEGORY_ICONS: Record<NotificationCategory, LucideIcon> = {
@@ -38,4 +39,5 @@ export const NOTIFICATION_CATEGORY_ICONS: Record<NotificationCategory, LucideIco
   readAloud: AudioLines,
   storyGuides: Sparkles,
   achievements: Trophy,
+  fanficUpdates: Newspaper,
 }

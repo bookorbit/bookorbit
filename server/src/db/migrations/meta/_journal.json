@@ -1254,6 +1254,13 @@
       "when": 1796272041233,
       "tag": "0178_add_story_guide_import_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1796308482455,
+      "tag": "0179_fanfic_watches",
+      "breakpoints": true
     }
   ]
 }

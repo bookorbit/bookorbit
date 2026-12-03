@@ -30,6 +30,7 @@ export * from './download-clients';
 export * from './request-indexers';
 export * from './request-indexer-managers';
 export * from './file-write';
+export * from './fanfic-watches';
 export * from './email-templates';
 export * from './email-providers';
 export * from './email-recipients';

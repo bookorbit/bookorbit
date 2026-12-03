@@ -45,6 +45,8 @@ export const NotificationType = {
   BulkRunCompletedWithErrors: "bulk_run_completed_with_errors",
   BulkRunFailed: "bulk_run_failed",
   BulkRunInterrupted: "bulk_run_interrupted",
+  /** Watched fanfic has new chapters on the source site; EPUB not replaced until Pull. */
+  FanficNewChapters: "fanfic_new_chapters",
 } as const;
 
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
@@ -77,6 +79,7 @@ export const NOTIFICATION_CATEGORY_IDS = [
   "readAloud",
   "storyGuides",
   "bulkActions",
+  "fanficUpdates",
 ] as const;
 
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORY_IDS)[number];
@@ -134,6 +137,7 @@ export const NOTIFICATION_TYPE_META: Record<NotificationType, NotificationTypeMe
   [NotificationType.BulkRunCompletedWithErrors]: { category: "bulkActions", severity: "warning" },
   [NotificationType.BulkRunFailed]: { category: "bulkActions", severity: "error" },
   [NotificationType.BulkRunInterrupted]: { category: "bulkActions", severity: "warning" },
+  [NotificationType.FanficNewChapters]: { category: "fanficUpdates", severity: "success" },
 };
 
 export const NOTIFICATION_CATEGORIES: Record<NotificationCategory, readonly NotificationType[]> = NOTIFICATION_CATEGORY_IDS.reduce(

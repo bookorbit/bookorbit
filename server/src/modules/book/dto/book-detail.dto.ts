@@ -6,6 +6,7 @@ import type {
   BookMetadataLockField,
   BookCommunityRating,
   CustomMetadataBookValue,
+  FanficWatch,
   LinkedBookSummary,
   ComicMetadataFields,
   BookCoverSlot,
@@ -93,6 +94,7 @@ export class BookDetailDto {
   formatPriority: string[];
   comicMetadata: ComicMetadataFields | null;
   customMetadata: CustomMetadataBookValue[];
+  fanficWatch?: FanficWatch | null;
   lockedFields: BookMetadataLockField[];
   collections: { id: number; name: string }[];
   libraryReadOnly?: boolean;

@@ -7556,6 +7556,7 @@
         "library": "Library",
         "format": "Format",
         "storyGuide": "Story Guide",
+        "fanficNewChapters": "New Chapters",
         "fileSize": "Primary File Size",
         "addedAt": "Added Date",
         "startedAt": "Date Started",
@@ -15590,6 +15591,10 @@
           "label": "Achievements",
           "description": "When you unlock a new reading achievement."
         },
+        "fanficUpdates": {
+          "label": "Fanfic updates",
+          "description": "When a watched fanfic has new chapters available to pull."
+        },
         "bookRequests": {
           "label": "Book requests",
           "description": "When a book request is submitted, decided, or the book becomes available."
@@ -19536,5 +19541,23 @@
       "failed": "Couldn't export the story guides."
     },
     "dismiss": "Dismiss"
+  },
+  "fanficWatch": {
+    "title": "Fanfic updates",
+    "description": "Watch the Link URL for new chapters. BookOrbit only detects updates; pull when you want a new EPUB.",
+    "watch": "Watch",
+    "newChapters": "New chapters are available on the source site.",
+    "pullUpdate": "Pull update",
+    "pullPending": "Waiting for extension",
+    "dismiss": "Dismiss",
+    "badge": "New",
+    "enabledToast": "Watching for updates",
+    "disabledToast": "Stopped watching",
+    "pullRequestedToast": "Pull requested. Keep the BookOrbit extension available to finish.",
+    "dismissedToast": "Update dismissed",
+    "bookPerFileWarning": "Pull update needs a book-per-folder library so reading progress can be preserved.",
+    "upsertFailed": "Could not update the watch.",
+    "pullFailed": "Could not request a pull update.",
+    "dismissFailed": "Could not dismiss the update."
   }
 }

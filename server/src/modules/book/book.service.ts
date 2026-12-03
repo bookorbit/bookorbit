@@ -393,6 +393,7 @@ export class BookService {
     @Optional() private readonly bookAlias?: BookAliasService,
     @Optional() private readonly linkMembers?: BookLinkMembersRepository,
     @Optional() private readonly bookChanges?: BookChangesService,
+    @Optional() private readonly fanficWatchService?: import('../fanfic-watch/fanfic-watch.service').FanficWatchService,
   ) {
     this.appDataPath = this.config.get<string>('storage.appDataPath')!;
   }
@@ -1447,6 +1448,7 @@ export class BookService {
     );
     await this.coverStore.enrichCardFaces(cards);
     await this.attachCardLinks(cards, options?.viewer);
+    if (this.fanficWatchService) await this.fanficWatchService.attachCardFlags(cards, userId);
     const result: BooksPage = {
       items: cards,
       total,
@@ -3886,6 +3888,7 @@ export class BookService {
     const { book, authorRows, genreRows, tagRows, fileRows, narratorRows, seriesMembershipRows, communityRatingRows } = result;
     const meta = book.book_metadata;
     const customMetadata = await this.customMetadataService.getBookValues(id, book.books.libraryId);
+    const fanficWatch = (await this.fanficWatchService?.getForBook(id, user)) ?? null;
     const externalProviderIds = (await this.providerIdStore?.readMany([id]))?.get(id);
     const hasAudioFiles = fileRows.some((f) => f.format && isAudioFormat(f.format));
     const orderedFileRows = hasAudioFiles ? [...fileRows].sort((a, b) => compareBookFilePaths(a.absolutePath, b.absolutePath)) : fileRows;
@@ -3985,6 +3988,7 @@ export class BookService {
       readAloudSync,
       formatPriority: (book.libraries?.formatPriority as string[] | null) ?? [],
       customMetadata,
+      fanficWatch,
       fileWriteStatus: this.fileWriteService?.resolveBookFileWriteStatus(
         book.libraries,
         // An EPUB inspected for the first time just above has a fresh read-along answer the row lacks.

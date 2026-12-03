@@ -60,6 +60,7 @@ import {
   collectionBooks,
   collections,
   comicMetadata,
+  fanficWatches,
   readingProgress,
   userBookRatings,
   userBookStatus,
@@ -254,6 +255,8 @@ export class BookQueryBuilder {
         return this.formatRuleToSql(operator, value as string[]);
       case 'storyGuide':
         return this.storyGuideRuleToSql(operator);
+      case 'fanficNewChapters':
+        return this.fanficNewChaptersRuleToSql(operator, userId);
       case 'fileSize':
         return this.numericRuleToSql(
           sql<number>`(SELECT ${bookFiles.sizeBytes} FROM ${bookFiles} WHERE ${bookFiles.id} = ${books.primaryFileId})`,
@@ -744,6 +747,31 @@ export class BookQueryBuilder {
         return not(hasStoryGuide);
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for storyGuide field`);
+    }
+  }
+
+  private fanficNewChaptersRuleToSql(operator: string, userId?: number): SQL {
+    if (userId === undefined) throw new BadRequestException('fanficNewChapters filter requires an authenticated user');
+    const sq = this.db
+      .select({ one: sql`1` })
+      .from(fanficWatches)
+      .where(
+        and(
+          eq(fanficWatches.bookId, books.id),
+          eq(fanficWatches.userId, userId),
+          eq(fanficWatches.enabled, true),
+          eq(fanficWatches.updateAvailable, true),
+        )!,
+      );
+    const hasUpdate = sql`exists (${sq})`;
+
+    switch (operator) {
+      case 'isPresent':
+        return hasUpdate;
+      case 'isMissing':
+        return not(hasUpdate);
+      default:
+        throw new BadRequestException(`Invalid operator '${operator}' for fanficNewChapters field`);
     }
   }
 

@@ -268,6 +268,8 @@ export type BookCard = {
   collapsedSeries?: import("./series-collapse").CollapsedSeriesInfo;
   /** Present when the book is linked with others the viewer can see. Sent only by servers with `book-links`. */
   linked?: import("./book-link").BookCardLinkInfo;
+  /** True when this viewer has a fanfic watch with new chapters available. Absent on older servers. */
+  fanficUpdateAvailable?: boolean;
 };
 
 export type BookDetailFile = {
@@ -414,6 +416,8 @@ export type BookDetail = {
   editionName?: string | null;
   /** The work's first publication year, which this edition's `publishedYear` may be later than. Sent like `editionName`. */
   originalPublishedYear?: number | null;
+  /** Fanfic watch state for this viewer when the book has a Link URL. Absent on older servers. */
+  fanficWatch?: import("./fanfic-watch").FanficWatch | null;
 };
 
 export type BookCoverSlot = {

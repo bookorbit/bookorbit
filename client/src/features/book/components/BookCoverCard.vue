@@ -12,6 +12,7 @@ import { formatNumber, formatPercent } from '@/i18n/formatters'
 import { computed, inject, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import {
+  Bell,
   BookOpen,
   BookText,
   Check,
@@ -723,6 +724,19 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             >
               <TriangleAlert class="size-2.5 shrink-0" />
               {{ t('book.card.missing') }}
+            </span>
+          </div>
+
+          <div
+            v-else-if="book.fanficUpdateAvailable && !selectionMode"
+            class="absolute top-1.5 right-1.5 z-20"
+            data-testid="fanfic-new-chapters-badge"
+          >
+            <span
+              class="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-widest px-1.5 py-0.5 rounded-xs bg-primary/95 text-primary-foreground"
+            >
+              <Bell class="size-2.5 shrink-0" aria-hidden="true" />
+              {{ t('fanficWatch.badge') }}
             </span>
           </div>
 
