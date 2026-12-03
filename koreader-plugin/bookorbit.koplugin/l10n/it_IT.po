@@ -637,7 +637,7 @@ msgid "The newest books in your library"
 msgstr "I libri più recenti della biblioteca"
 
 msgid "One library, collection, SmartScope, author or series"
-msgstr "Una biblioteca, raccolta, SmartScope, autore o serie"
+msgstr "Una biblioteca, raccolta, Raccolta Smart, autore o serie"
 
 msgid "Shelf from your library"
 msgstr "Scaffale della biblioteca"
@@ -667,10 +667,10 @@ msgid "Your collections"
 msgstr "Le tue raccolte"
 
 msgid "SmartScopes"
-msgstr "SmartScopes"
+msgstr "Raccolte Smart"
 
 msgid "Your saved SmartScopes"
-msgstr "I tuoi SmartScopes salvati"
+msgstr "Le tue Raccolte Smart salvate"
 
 msgid "Books on this device, and space left"
 msgstr "Libri sul dispositivo e spazio libero"
@@ -855,7 +855,7 @@ msgid "Pick where its books come from"
 msgstr "Scegli da dove provengono i libri"
 
 msgid "A library, collection or SmartScope"
-msgstr "Una biblioteca, raccolta o SmartScope"
+msgstr "Una biblioteca, raccolta o Raccolta Smart"
 
 msgid "An author"
 msgstr "Un autore"
@@ -1533,7 +1533,7 @@ msgid "No collections yet."
 msgstr "Ancora nessuna raccolta."
 
 msgid "No SmartScopes yet."
-msgstr "Ancora nessuno SmartScope."
+msgstr "Ancora nessuna Raccolta Smart."
 
 msgid "No authors found."
 msgstr "Nessun autore trovato."
