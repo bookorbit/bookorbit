@@ -7,6 +7,7 @@ import { NOTIFICATION_TYPE_META, NotificationSeverity, type NotificationItem, ty
 import { dockDigestNotificationCopy } from '@/features/book-dock/lib/dock-digest-notification-copy'
 import { bulkRunNotificationCopy } from '@/features/jobs/lib/bulk-run-notification-copy'
 import { readAloudNotificationCopy } from '@/features/read-aloud/lib/read-aloud'
+import { storyGuideNotificationCopy } from '@/features/story-guide/lib/story-guide-notification-copy'
 import { useNotifications } from '../composables/useNotifications'
 import { NOTIFICATION_CATEGORY_ICONS } from '../lib/notification-category-groups'
 
@@ -22,6 +23,7 @@ const copy = computed(
   () =>
     readAloudNotificationCopy(props.notification, t, te) ??
     bulkRunNotificationCopy(props.notification, t, te) ??
+    storyGuideNotificationCopy(props.notification, t) ??
     dockDigestNotificationCopy(props.notification, t) ?? { title: props.notification.title, message: props.notification.message },
 )
 

@@ -169,6 +169,14 @@ export const SERVER_FEATURES = [
   "half-star-ratings",
   /** Book filters accept `narrator`; `GET /metadata/narrators` suggests visible narrator names. */
   "narrator-filter",
+  /**
+   * A story guide is carried to the other copies of its book: other formats, other editions, a file
+   * that replaced another. Its status carries `guide.origin`, `guide.source` and `guide.copies`, and
+   * `offer` for one that fits only in part, answered by `POST /books/:bookId/story-guide/match`.
+   * `DELETE /books/:bookId/story-guide` removes it from every copy, or with `copies=this` from one.
+   */
+  "story-guide-copies",
+  "story-guide-files",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

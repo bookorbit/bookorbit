@@ -653,6 +653,19 @@
   {
     "file": "server/src/modules/book-request/book-request-admin.controller.ts",
     "className": "BookRequestAdminController",
+    "methodName": "releaseCover",
+    "httpMethod": "GET",
+    "path": "/admin/book-requests/:id/releases/cover",
+    "permissions": ["Permission.ManageBookRequests"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/book-request/book-request-admin.controller.ts",
+    "className": "BookRequestAdminController",
     "methodName": "approveMany",
     "httpMethod": "POST",
     "path": "/admin/book-requests/approve",
@@ -1121,6 +1134,19 @@
   {
     "file": "server/src/modules/book-request/indexers/indexer.controller.ts",
     "className": "IndexerController",
+    "methodName": "account",
+    "httpMethod": "GET",
+    "path": "/admin/request-indexers/:id/account",
+    "permissions": ["Permission.ManageAppSettings"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/book-request/indexers/indexer.controller.ts",
+    "className": "IndexerController",
     "methodName": "listPluginUpdates",
     "httpMethod": "GET",
     "path": "/admin/request-indexers/plugins/updates",
@@ -1147,6 +1173,19 @@
   {
     "file": "server/src/modules/book-request/indexers/indexer.controller.ts",
     "className": "IndexerController",
+    "methodName": "checkPluginUpdate",
+    "httpMethod": "POST",
+    "path": "/admin/request-indexers/plugins/:type/update/check",
+    "permissions": ["Permission.ManageAppSettings"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/book-request/indexers/indexer.controller.ts",
+    "className": "IndexerController",
     "methodName": "inspectPluginUpdate",
     "httpMethod": "POST",
     "path": "/admin/request-indexers/plugins/:type/update/inspect",
@@ -1163,6 +1202,19 @@
     "methodName": "installPluginUpdate",
     "httpMethod": "POST",
     "path": "/admin/request-indexers/plugins/:type/update",
+    "permissions": ["Permission.ManageAppSettings"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/book-request/indexers/indexer.controller.ts",
+    "className": "IndexerController",
+    "methodName": "installLatestPluginUpdate",
+    "httpMethod": "POST",
+    "path": "/admin/request-indexers/plugins/:type/update/latest",
     "permissions": ["Permission.ManageAppSettings"],
     "libraryAccess": [],
     "isPublic": false,
@@ -1338,6 +1390,19 @@
     "allowDefault": false,
     "useGuards": [],
     "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/book-request/book-request-self-fulfil.controller.ts",
+    "className": "BookRequestSelfFulfilController",
+    "methodName": "releaseCover",
+    "httpMethod": "GET",
+    "path": "/book-request-fulfilment/:id/releases/cover",
+    "permissions": ["Permission.BookRequestAccess", "Permission.BookRequestSelfFulfill"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
   },
   {
     "file": "server/src/modules/book-request/book-request-self-fulfil.controller.ts",

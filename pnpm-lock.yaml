@@ -296,6 +296,9 @@ importers:
       '@vueuse/core':
         specifier: ^15.1.0
         version: 15.1.0(vue@3.5.46(typescript@6.0.3))
+      '@zip.js/zip.js':
+        specifier: ^2.25.1
+        version: 2.25.1
       canvas-confetti:
         specifier: ^1.9.4
         version: 1.9.4

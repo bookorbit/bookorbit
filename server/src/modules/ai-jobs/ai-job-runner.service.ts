@@ -1,5 +1,3 @@
-import { createHash } from 'crypto';
-import { gzipSync } from 'zlib';
 import { Inject, Injectable } from '@nestjs/common';
 import type { AiJobFailureReason, AiJobModels, AiJobPauseReason, AiJobSkipReason } from '@bookorbit/types';
 
@@ -18,6 +16,7 @@ import {
   type AiSubject,
   type AiUnit,
 } from './ai-feature';
+import { artifactPayload } from './ai-artifact-payload';
 import { AiFeatureRegistry } from './ai-feature.registry';
 import { unitFingerprint, upstreamDigest } from './ai-fingerprint';
 import { AiJobActivityService } from './ai-job-activity.service';
@@ -27,7 +26,7 @@ import { AiJobStepRepository, type CachedUnit, type CacheScope } from './ai-job-
 import { AI_JOBS_MIN_COVERAGE, AI_JOBS_OVER_ESTIMATE_FACTOR, AI_JOBS_STATE_CHECK_MS, AI_JOBS_UNIT_CONCURRENCY } from './ai-jobs.constants';
 import { AI_JOBS_PORTS, aiErrorCode, aiErrorSpent, aiProviderMessage, type AiJobsPorts, type AiResult, type AiUsage } from './ai-jobs.ports';
 
-export type AiArtifactValues = Omit<NewAiArtifactRow, 'jobId' | 'builtAt'>;
+export type AiArtifactValues = Omit<NewAiArtifactRow, 'jobId' | 'builtAt' | 'copyOf' | 'origin'>;
 
 /** How long a model step took for the units this run sent itself, saved once the job completes. */
 export type AiStepTiming = Omit<NewAiStepTimingRow, 'id' | 'createdAt'>;
@@ -287,17 +286,13 @@ export class AiJobRunner {
     const coverage = Math.min(1, ...run.coverage.values());
     const artifact = await run.feature.assemble({ ...run.context(), coverage, format });
     run.throwIfStopped();
-    const json = Buffer.from(JSON.stringify(artifact));
-    const payload = gzipSync(json);
     return {
       feature: run.feature.id,
       subjectKey: run.row.subjectKey,
       format,
       pipeline: run.feature.pipeline,
       generation: run.row.generation,
-      payload,
-      sha256: createHash('sha256').update(json).digest('hex'),
-      size: payload.length,
+      ...artifactPayload(artifact),
       coverage,
       models: run.models,
       costMicros: run.costMicros,

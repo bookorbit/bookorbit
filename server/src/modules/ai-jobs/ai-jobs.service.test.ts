@@ -40,7 +40,7 @@ function makeService() {
   const artifacts = {
     findInfo: vi.fn((): Promise<AiArtifactInfo | null> => Promise.resolve(null)),
     findWithPayload: vi.fn((): Promise<AiArtifactRow | null> => Promise.resolve(null)),
-    remove: vi.fn(() => Promise.resolve(true)),
+    remove: vi.fn((_feature: string, key: string) => Promise.resolve([key])),
   };
   const activity = { record: vi.fn(() => Promise.resolve()) };
   const pauses = { blocker: vi.fn((): Promise<string | null> => Promise.resolve(null)) };
@@ -552,7 +552,7 @@ describe('AiJobsService.remove', () => {
     s.jobs.findUnfinished.mockResolvedValueOnce(running);
     s.jobs.cancel.mockResolvedValueOnce({ ...running, status: 'cancelled' });
     const result = await s.service.remove({ feature: s.h.feature.id, subjectKey: s.key, subjectRef: s.ref, actor: s.actor });
-    expect(result).toEqual({ removed: true, cancelled: expect.objectContaining({ id: running.id, status: 'cancelled' }) });
+    expect(result).toEqual({ removed: [s.key], cancelled: expect.objectContaining({ id: running.id, status: 'cancelled' }) });
     expect(s.artifacts.remove).toHaveBeenCalledWith(s.h.feature.id, s.key);
     expect(s.audit.record).toHaveBeenLastCalledWith(
       expect.objectContaining({ action: AuditAction.AiJobOutputDelete, meta: { feature: s.h.feature.id, cancelledJobId: running.id } }),
@@ -561,9 +561,9 @@ describe('AiJobsService.remove', () => {
 
   it('records nothing when there was nothing to remove', async () => {
     const s = makeService();
-    s.artifacts.remove.mockResolvedValueOnce(false);
+    s.artifacts.remove.mockResolvedValueOnce([]);
     expect(await s.service.remove({ feature: s.h.feature.id, subjectKey: s.key, subjectRef: s.ref, actor: s.actor })).toEqual({
-      removed: false,
+      removed: [],
       cancelled: null,
     });
     expect(s.audit.record).not.toHaveBeenCalled();

@@ -1233,6 +1233,27 @@
       "when": 1796247908441,
       "tag": "0175_close_series_with_unplaced_books",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1796264385797,
+      "tag": "0176_add_story_guide_copies",
+      "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1796268036029,
+      "tag": "0177_add_story_guide_imports",
+      "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1796272041233,
+      "tag": "0178_add_story_guide_import_batches",
+      "breakpoints": true
     }
   ]
 }

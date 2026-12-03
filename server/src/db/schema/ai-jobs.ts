@@ -146,7 +146,8 @@ export type NewAiJobEventRow = typeof aiJobEvents.$inferInsert;
 /**
  * A feature's finished output for one subject, stored in the newest format the feature writes. One
  * row per feature and subject: a new build replaces it in one statement, so the previous output is
- * served until the new one is ready.
+ * served until the new one is ready. Output no job made names where it came from in `origin`, and
+ * the subject it was copied from in `copyOf`.
  */
 export const aiArtifacts = pgTable(
   'ai_artifacts',
@@ -155,7 +156,7 @@ export const aiArtifacts = pgTable(
     feature: varchar('feature', { length: 40 }).notNull(),
     subjectKey: varchar('subject_key', { length: 128 }).notNull(),
     format: smallint('format').notNull(),
-    pipeline: varchar('pipeline', { length: 40 }).notNull(),
+    pipeline: varchar('pipeline', { length: 100 }).notNull(),
     generation: integer('generation').notNull(),
     /** Gzipped. */
     payload: bytea('payload').notNull(),
@@ -166,10 +167,18 @@ export const aiArtifacts = pgTable(
     costMicros: bigint('cost_micros', { mode: 'number' }),
     jobId: uuid('job_id').references(() => aiJobs.id, { onDelete: 'set null' }),
     builtAt: timestamp('built_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The subject whose artifact this is a copy of. Copies are not counted as output, and go when it goes. */
+    copyOf: varchar('copy_of', { length: 128 }),
+    /** Where output no job made came from, in the feature's own terms. Null for a job's output. */
+    origin: jsonb('origin').$type<Record<string, unknown>>(),
   },
   (t) => [
     uniqueIndex('ai_artifacts_subject_uidx').on(t.feature, t.subjectKey),
     index('ai_artifacts_job_idx').on(t.jobId),
+    index('ai_artifacts_copy_of_idx')
+      .on(t.feature, t.copyOf)
+      .where(sql`${t.copyOf} is not null`),
+    check('ai_artifacts_copy_chk', sql`${t.copyOf} is null or (${t.copyOf} <> ${t.subjectKey} and ${t.origin} is not null)`),
     check('ai_artifacts_coverage_chk', sql`${t.coverage} >= 0 and ${t.coverage} <= 1`),
   ],
 );

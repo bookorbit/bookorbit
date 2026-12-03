@@ -8,6 +8,7 @@ import type {
   AnnotationImportResult,
 } from '@bookorbit/types';
 
+import type { BookTitleHit } from '../../common/book-clues/book-clues';
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { BookService } from '../book/book.service';
@@ -16,7 +17,7 @@ import { type QuotePlace, TextLocatorService } from '../position-converter/text-
 import { AnnotationImportFileError, parseAnnotationImportFile, type ParsedImportBook } from './annotation-import-file';
 import { matchImportBook } from './annotation-import-match';
 import { planImport } from './annotation-import-plan';
-import { AnnotationImportRepository, type ImportCandidateRow, type ImportedAnnotation, type ImportTitleHit } from './annotation-import.repository';
+import { AnnotationImportRepository, type ImportCandidateRow, type ImportedAnnotation } from './annotation-import.repository';
 import { normalizeAnnotationNote } from './annotation-note.utils';
 import { DEFAULT_ANNOTATION_COLOR_HEX } from './annotation-style-map';
 import { DEFAULT_ANNOTATION_STYLE } from './annotation.constants';
@@ -157,7 +158,7 @@ export class AnnotationImportService {
     ]);
     const byIsbn = new Map<string, Set<number>>();
     for (const [isbn, bookId] of isbnHits) byIsbn.set(isbn, (byIsbn.get(isbn) ?? new Set()).add(bookId));
-    const byTitle = new Map<number, ImportTitleHit[]>();
+    const byTitle = new Map<number, BookTitleHit[]>();
     for (const hit of titleHits) byTitle.set(hit.at, [...(byTitle.get(hit.at) ?? []), hit]);
 
     const candidates = await this.importRepo.findCandidates([...new Set([...isbnHits.map(([, id]) => id), ...titleHits.map((hit) => hit.bookId)])]);

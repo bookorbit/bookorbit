@@ -118,6 +118,7 @@ export * from "./jobs";
 export * from "./bulk-runs";
 export * from "./story-guide-ties";
 export * from "./story-guide-payload";
+export * from "./story-guide-sharing";
 export * from "./story-guide";
 export * from "./story-guide-fixes";
 export * from "./setup-overview";

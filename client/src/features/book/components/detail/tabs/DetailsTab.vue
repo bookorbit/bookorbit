@@ -1828,7 +1828,7 @@ watch(
         </Tooltip>
       </div>
 
-      <StoryGuideCard v-if="storyGuideBesideCover === true" :book-id="book.id" />
+      <StoryGuideCard v-if="storyGuideBesideCover === true" :book-id="book.id" :book-title="book.title" />
     </div>
 
     <!-- Main column -->
@@ -2523,7 +2523,7 @@ watch(
         </template>
       </BookEditionsCard>
 
-      <StoryGuideCard v-if="storyGuideBesideCover === false" :book-id="book.id" />
+      <StoryGuideCard v-if="storyGuideBesideCover === false" :book-id="book.id" :book-title="book.title" />
 
       <div v-if="filledCustomMetadata.length > 0" class="mt-6 pt-5 border-t border-border">
         <p class="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground mb-3">{{ t('book.detail.details.customMetadata') }}</p>

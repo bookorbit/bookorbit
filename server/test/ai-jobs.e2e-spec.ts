@@ -380,6 +380,146 @@ describe('AI jobs (e2e)', { timeout: 120_000 }, () => {
    *   failed   -> queued (Try again) | dismissed (Dismiss) | out of status after 30 days
    *   completed, cancelled: Cancel and Try again change nothing.
    */
+  describe('output no job made', () => {
+    let engine!: AiJobsEngine;
+
+    beforeEach(() => {
+      engine = createAiJobsEngine(db);
+    });
+
+    afterEach(async () => {
+      await engine.stopWorkers();
+    });
+
+    const OUTPUT = { pipeline: 'carried.1', coverage: 0.9, format: 2, origin: { from: 'elsewhere' } };
+
+    function replace(key: string, expected: string | null, output: unknown, within?: () => Promise<void>) {
+      return engine.service.replaceArtifact({
+        feature: engine.feature.id,
+        subjectKey: key,
+        artifact: { ...OUTPUT, output },
+        expected,
+        within,
+      });
+    }
+
+    it('is written once where none is expected, and over exactly the one that is', async () => {
+      const { key } = engine.book();
+      const first = await replace(key, null, { n: 1 });
+      expect(first.result).toBe('replaced');
+      expect(await replace(key, null, { n: 2 })).toMatchObject({ result: 'changed' });
+      expect(await replace(key, 'f'.repeat(64), { n: 2 })).toMatchObject({ result: 'changed' });
+      const info = (await engine.artifacts.findInfo(engine.feature.id, key))!;
+      expect(info).toMatchObject({ ...OUTPUT, sha256: first.sha256, generation: 1, models: null, costMicros: null, jobId: null });
+
+      const second = await replace(key, first.sha256, { n: 2 });
+      expect(second.result).toBe('replaced');
+      const stored = (await engine.artifacts.findWithPayload(engine.feature.id, key))!;
+      expect(JSON.parse(gunzipSync(stored.payload).toString())).toEqual({ n: 2 });
+      expect(stored).toMatchObject({ sha256: second.sha256, generation: 2, id: info.id });
+      const [{ n }] = (await db.execute(`select count(*)::int as n from ai_artifacts where subject_key = '${key}'`)).rows as { n: number }[];
+      expect(n).toBe(1);
+    });
+
+    it('takes a generation no build of the subject has used, so it shares no cached unit', async () => {
+      const actor = await engine.user();
+      const { ref, key } = engine.book(4);
+      const job = await engine.request('build', ref, actor);
+      await engine.runUntil(job.id);
+      await engine.service.remove({ feature: engine.feature.id, subjectKey: key, subjectRef: ref, actor });
+      expect((await replace(key, null, { n: 1 })).result).toBe('replaced');
+      expect((await engine.artifacts.findInfo(engine.feature.id, key))!.generation).toBe(job.generation + 1);
+    });
+
+    it('steps back while a job of the subject is unfinished, and never hides what a job then makes', async () => {
+      const actor = await engine.user();
+      const { ref, key } = engine.book(4);
+      const job = await engine.request('build', ref, actor);
+      expect((await replace(key, null, { n: 1 })).result).toBe('unfinished-job');
+      expect(await engine.artifacts.findInfo(engine.feature.id, key)).toBeNull();
+      await engine.runUntil(job.id);
+      const built = (await engine.artifacts.findInfo(engine.feature.id, key))!;
+      expect((await replace(key, null, { n: 1 })).result).toBe('changed');
+      expect((await engine.artifacts.findInfo(engine.feature.id, key))!.sha256).toBe(built.sha256);
+      expect((await replace(key, built.sha256, { n: 1 })).result).toBe('replaced');
+    });
+
+    it('is undone with everything written beside it when that fails', async () => {
+      const { key } = engine.book();
+      const first = await replace(key, null, { n: 1 });
+      await expect(replace(key, first.sha256, { n: 2 }, () => Promise.reject(new Error('no')))).rejects.toThrow('no');
+      expect((await engine.artifacts.findInfo(engine.feature.id, key))!.sha256).toBe(first.sha256);
+    });
+
+    it('goes to one of many writers at once', async () => {
+      const { key } = engine.book();
+      const results = await Promise.all(Array.from({ length: 8 }, (_, n) => replace(key, null, { n })));
+      expect(results.filter(({ result }) => result === 'replaced')).toHaveLength(1);
+      const { sha256 } = (await engine.artifacts.findInfo(engine.feature.id, key))!;
+      const over = await Promise.all(Array.from({ length: 8 }, (_, n) => replace(key, sha256, { n: n + 10 })));
+      expect(over.filter(({ result }) => result === 'replaced')).toHaveLength(1);
+    });
+
+    it('counts and lists copies with the output they are copies of, and a build ends one', async () => {
+      const actor = await engine.user();
+      const source = engine.book(4);
+      const copy = engine.book(4);
+      const { sha256 } = await replace(source.key, null, { n: 1 });
+      const asCopy = (key: string) =>
+        engine.service.replaceArtifact({
+          feature: engine.feature.id,
+          subjectKey: key,
+          artifact: { ...OUTPUT, output: { n: 1, of: key }, copyOf: source.key },
+          expected: null,
+        });
+      expect((await asCopy(copy.key)).result).toBe('replaced');
+      await expect(asCopy(source.key)).rejects.toThrow();
+      expect(await engine.service.countArtifacts(engine.feature.id)).toBe(1);
+      const { count, bytes } = await engine.service.artifactSummary(engine.feature.id);
+      const sizes = await Promise.all([source.key, copy.key].map(async (key) => (await engine.artifacts.findInfo(engine.feature.id, key))!.size));
+      expect({ count, bytes }).toEqual({ count: 1, bytes: sizes[0] + sizes[1] });
+
+      const job = await engine.request('rebuild', copy.ref, actor);
+      await engine.runUntil(job.id);
+      expect(await engine.artifacts.findInfo(engine.feature.id, copy.key)).toMatchObject({ copyOf: null, origin: null, jobId: job.id });
+      expect(await engine.service.countArtifacts(engine.feature.id)).toBe(2);
+      expect((await engine.artifacts.findInfo(engine.feature.id, source.key))!.sha256).toBe(sha256);
+    });
+
+    it('moves and deletes an output with its copies', async () => {
+      const actor = await engine.user();
+      const source = engine.book();
+      const copies = [engine.book(), engine.book()];
+      await replace(source.key, null, { n: 1 });
+      for (const { key } of copies) {
+        await engine.service.replaceArtifact({
+          feature: engine.feature.id,
+          subjectKey: key,
+          artifact: { ...OUTPUT, output: { of: key }, copyOf: source.key },
+          expected: null,
+        });
+      }
+      const moved = `text-${randomUUID()}`;
+      expect(await engine.service.moveArtifact(engine.feature.id, source.key, moved)).toBe(true);
+      for (const { key } of copies) expect((await engine.artifacts.findInfo(engine.feature.id, key))!.copyOf).toBe(moved);
+      const result = await engine.service.remove({ feature: engine.feature.id, subjectKey: moved, subjectRef: source.ref, actor });
+      expect([...result.removed].sort()).toEqual([moved, ...copies.map(({ key }) => key)].sort());
+      expect(engine.audits.at(-1)).toMatchObject({ action: AuditAction.AiJobOutputDelete, meta: { copies: 2 } });
+    });
+
+    it('refuses a format the feature does not write', async () => {
+      const { key } = engine.book();
+      await expect(
+        engine.service.replaceArtifact({
+          feature: engine.feature.id,
+          subjectKey: key,
+          artifact: { ...OUTPUT, format: 99, output: {} },
+          expected: null,
+        }),
+      ).rejects.toThrow('no format 99');
+    });
+  });
+
   describe('states and transitions', () => {
     const AUTO_REASONS = ['off', 'slot-empty', 'provider-auth', 'model-missing', 'provider-down', 'budget'] as const;
     type AutoReason = (typeof AUTO_REASONS)[number];
@@ -1316,7 +1456,7 @@ describe('AI jobs (e2e)', { timeout: 120_000 }, () => {
         subjectRef: target.book.ref,
         actor: target.actor,
       });
-      expect(result).toMatchObject({ removed: true, cancelled: { id: rebuild.id, status: 'cancelled' } });
+      expect(result).toMatchObject({ removed: [target.book.key], cancelled: { id: rebuild.id, status: 'cancelled' } });
       await engine.local.idle();
       expect(await engine.artifacts.findInfo(engine.feature.id, target.book.key)).toBeNull();
       expect(await engine.service.readArtifact(engine.feature.id, target.book.key, [1, 2])).toEqual({ kind: 'none' });

@@ -1,4 +1,4 @@
-import type { StoryGuideBuildKind, StoryGuideFixesChoice, StoryGuideStatus } from '@bookorbit/types'
+import type { StoryGuideBuildKind, StoryGuideCopiesChoice, StoryGuideFixesChoice, StoryGuideStatus } from '@bookorbit/types'
 
 import { api } from '@/lib/api'
 import { apiError, jsonBody } from '@/lib/api-json'
@@ -64,9 +64,26 @@ export async function cancelStoryGuide(bookId: number, fileId: number | null): P
   return (await response.json()) as StoryGuideStatus
 }
 
-/** Cancels any unfinished job, then removes the guide; its fixes for everyone go too with `delete`. */
-export async function deleteStoryGuide(bookId: number, fileId: number | null, fixes: StoryGuideFixesChoice): Promise<StoryGuideStatus> {
+/** Uses the guide of another copy that the status offers, or keeps it off this one. */
+export async function matchStoryGuide(bookId: number, fileId: number | null, use: boolean): Promise<StoryGuideStatus> {
+  const response = await api(`${base(bookId)}/match`, jsonBody('POST', { ...fileBody(fileId), use }))
+  if (!response.ok) throw await apiError(response, 'book.detail.storyGuide.failed.match')
+  return (await response.json()) as StoryGuideStatus
+}
+
+/**
+ * Cancels any unfinished job, then removes the guide from every copy that has it, or from this one
+ * alone with `this`; its fixes for everyone go too with `delete`.
+ */
+export async function deleteStoryGuide(
+  bookId: number,
+  fileId: number | null,
+  fixes: StoryGuideFixesChoice,
+  copies: StoryGuideCopiesChoice = 'all',
+): Promise<StoryGuideStatus> {
   const params = new URLSearchParams({ fixes })
+  // A server without copies refuses the parameter, and only one with them is ever asked for this one alone.
+  if (copies === 'this') params.set('copies', copies)
   if (fileId !== null) params.set('fileId', String(fileId))
   const response = await api(`${base(bookId)}?${params.toString()}`, { method: 'DELETE' })
   if (!response.ok) throw await apiError(response, 'book.detail.storyGuide.failed.delete')
