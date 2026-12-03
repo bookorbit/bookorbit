@@ -201,6 +201,7 @@ overrides:
   form-data: ^4.0.6
   piscina: ^4.9.4
   qs: ^6.17.1
+  tar: ^8.0.2
   typescript-eslint: ^8.74.0
   undici@>=6.0.0 <6.29.1: ^6.29.1
   undici@>=7.0.0 <7.30.1: ^7.30.2
@@ -209,7 +210,7 @@ overrides:
   zod@>=4.0.0 <4.6.6: ^4.6.7
 
 patchedDependencies:
-  '@storyteller/ghost-story@0.3.5': 33487017dde10116de956234017057ad5318841171b366792343543935874849
+  '@storyteller/ghost-story@0.3.5': ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98
 
 importers:
 
@@ -756,7 +757,7 @@ importers:
         version: 0.2.17(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
       '@storyteller/ghost-story':
         specifier: 0.3.5
-        version: 0.3.5(patch_hash=33487017dde10116de956234017057ad5318841171b366792343543935874849)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
+        version: 0.3.5(patch_hash=ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
       onnxruntime-node:
         specifier: 1.31.1
         version: 1.31.1
@@ -2676,10 +2677,6 @@ packages:
   '@isaacs/cliui@9.0.0':
     resolution: {integrity: sha512-AokJm4tuBHillT+FpMtxQ60n8ObyXBatq7jD2/JA9dxbDDokKQm8KMht5ibGzLVU9IJDIKK4TPKgMHEYMn3lMg==}
     engines: {node: '>=18'}
-
-  '@isaacs/fs-minipass@4.0.1':
-    resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
-    engines: {node: '>=18.0.0'}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
@@ -5284,10 +5281,6 @@ packages:
     resolution: {integrity: sha512-Ec2Z7wpcKBiMpR7DxteoqS/sq5G5d2A4fpxzPv6+fD7xNNdrTghn7L11YwV5EN1B3i72Erc3XVT5FkWIDx90+A==}
     engines: {node: '>= 22.22'}
 
-  chownr@3.0.0:
-    resolution: {integrity: sha512-+IxzY9BZOQd/XuYPRmrvEVjF/nqj5kgT4kEq7VofrDoM1MxoRjEWkrCC3EtLi59TVawxTAn+orJwFQcrqEN1+g==}
-    engines: {node: '>=18'}
-
   chrome-trace-event@1.0.4:
     resolution: {integrity: sha512-rNjApaLzuwaOTjCiT8lSDdGN1APCiqkChLMJxJPWLunPAt5fy8xgU9/jNOchV84wfIxrA0lRQB7oCT8jrn/wrQ==}
     engines: {node: '>=6.0'}
@@ -7396,10 +7389,6 @@ packages:
     resolution: {integrity: sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==}
     engines: {node: '>=16 || 14 >=14.17'}
 
-  minizlib@3.1.0:
-    resolution: {integrity: sha512-KZxYo1BUkWD2TVFLr0MQoM8vUUigWD3LlD83a/75BqC+4qE0Hb1Vo5v1FgcfaNXvfXzr+5EhQ6ing/CaBijTlw==}
-    engines: {node: '>= 18'}
-
   mlly@1.8.2:
     resolution: {integrity: sha512-d+ObxMQFmbt10sretNDytwt85VrbkhhUA/JBGm1MPaWJ65Cl4wOgLaB1NYvJSZ0Ef03MMEU/0xpPMXUIQ29UfA==}
 
@@ -8770,9 +8759,9 @@ packages:
   tar-stream@3.3.0:
     resolution: {integrity: sha512-rQZZfW2Q4YDCFJyP8KFDG+gfMzcOHaMYq0gb9jzH2gsK0P5qXVpu+UoKE1qaZcs3/R6QVkJr2228nlZoM1V5PA==}
 
-  tar@7.5.24:
-    resolution: {integrity: sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==}
-    engines: {node: '>=18'}
+  tar@8.0.5:
+    resolution: {integrity: sha512-iYroSHv/iVs5Bfy7uXCZVTye64oecqEETP3jvxksDcJlf8E3hreHYyhT+Qu7b+JgniditLaQbk4ZujNAnPEX9w==}
+    engines: {node: '>=22'}
 
   teex@1.0.1:
     resolution: {integrity: sha512-eYE6iEI62Ni1H8oIa7KlDU6uQBtqr4Eajni3wX7rpfXD8ysFx8z0+dri+KWEPWpBsxXfxu58x/0jvTVT1ekOSg==}
@@ -9636,10 +9625,6 @@ packages:
 
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
-
-  yallist@5.0.0:
-    resolution: {integrity: sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==}
-    engines: {node: '>=18'}
 
   yaml@2.9.1:
     resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
@@ -11913,10 +11898,6 @@ snapshots:
 
   '@isaacs/cliui@9.0.0': {}
 
-  '@isaacs/fs-minipass@4.0.1':
-    dependencies:
-      minipass: 7.1.3
-
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
   '@jitl/quickjs-ffi-types@0.31.0': {}
@@ -12886,7 +12867,7 @@ snapshots:
       '@storyteller/audiobooks': 0.7.2
       '@storyteller/epub': 1.1.1
       '@storyteller/fs': 0.3.2
-      '@storyteller/ghost-story': 0.3.5(patch_hash=33487017dde10116de956234017057ad5318841171b366792343543935874849)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
+      '@storyteller/ghost-story': 0.3.5(patch_hash=ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
       '@storyteller/mapping': 0.2.1
       '@storyteller/media-types': 0.2.3
       '@storyteller/transliteration': 4.1.0
@@ -12936,7 +12917,7 @@ snapshots:
 
   '@storyteller/fs@0.3.2': {}
 
-  '@storyteller/ghost-story@0.3.5(patch_hash=33487017dde10116de956234017057ad5318841171b366792343543935874849)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)':
+  '@storyteller/ghost-story@0.3.5(patch_hash=ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)':
     dependencies:
       '@aws-sdk/client-s3': 3.1179.0
       '@aws-sdk/client-transcribe': 3.1179.0
@@ -12957,7 +12938,7 @@ snapshots:
       onnxruntime-node: 1.30.0
       openai: 4.103.0(ws@8.23.1)(zod@4.6.7)
       p-queue: 9.3.5
-      tar: 7.5.24
+      tar: 8.0.5
       undici: 8.14.0
       zod: 4.6.7
     optionalDependencies:
@@ -14511,8 +14492,6 @@ snapshots:
   chokidar@6.0.0:
     dependencies:
       readdirp: 5.1.1
-
-  chownr@3.0.0: {}
 
   chrome-trace-event@1.0.4: {}
 
@@ -16608,10 +16587,6 @@ snapshots:
 
   minipass@7.1.3: {}
 
-  minizlib@3.1.0:
-    dependencies:
-      minipass: 7.1.3
-
   mlly@1.8.2:
     dependencies:
       acorn: 8.19.0
@@ -18117,13 +18092,7 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  tar@7.5.24:
-    dependencies:
-      '@isaacs/fs-minipass': 4.0.1
-      chownr: 3.0.0
-      minipass: 7.1.3
-      minizlib: 3.1.0
-      yallist: 5.0.0
+  tar@8.0.5: {}
 
   teex@1.0.1:
     dependencies:
@@ -18991,8 +18960,6 @@ snapshots:
   y18n@5.0.8: {}
 
   yallist@3.1.1: {}
-
-  yallist@5.0.0: {}
 
   yaml@2.9.1:
     optional: true
