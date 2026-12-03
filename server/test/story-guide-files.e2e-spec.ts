@@ -268,17 +268,25 @@ describe('Story guide files (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       await ctx.db.delete(schema.storyGuideFixes);
     });
 
-    it('makes the print when there is none yet, and says so when no file can be read for it', async () => {
+    it('makes the print when there is none yet and keeps it, and says so when no file can be read for it', async () => {
       await ctx.db.delete(schema.storyGuidePrints);
       expect(unpack(await exportFile(builder, epub)).text).toEqual(unpack(file).text);
-      await ctx.db.delete(schema.storyGuidePrints);
+      const [own] = await ctx.db.select().from(schema.aiArtifacts).where(eq(schema.aiArtifacts.subjectKey, epubKey));
+      const prints = await ctx.db.select().from(schema.storyGuidePrints);
+      expect(prints).toEqual([expect.objectContaining({ textKey: epubKey, artifactSha256: own.sha256 })]);
+      await harness.settle();
+
       const { absolutePath } = (await harness.texts.file(epub.bookFileId))!;
       await ctx.db
         .update(schema.bookFiles)
         .set({ absolutePath: `${absolutePath}.away` })
         .where(eq(schema.bookFiles.id, epub.bookFileId));
+      // With the print that was kept it needs no file.
+      const kept = await harness.call(builder, 'GET', `/books/${epub.bookId}/story-guide/export`);
+      await ctx.db.delete(schema.storyGuidePrints);
       const refused = await harness.call(builder, 'GET', `/books/${epub.bookId}/story-guide/export`);
       await ctx.db.update(schema.bookFiles).set({ absolutePath }).where(eq(schema.bookFiles.id, epub.bookFileId));
+      expect(kept.statusCode).toBe(200);
       expect(refused.statusCode).toBe(409);
       expect(refused.json()).toMatchObject({ errorCode: STORY_GUIDE_EXPORT_UNREADABLE });
     });

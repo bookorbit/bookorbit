@@ -22,6 +22,12 @@ export type StoryPrintReader = (absolutePath: string, request: StoryPrintRequest
 /** Told the books whose guide came from another copy just now, or came anew. */
 export type StoryGuideCarriedListener = (bookIds: readonly number[]) => void;
 
+/** A print just made, and why it could not be kept when that failed. */
+interface MadePrint {
+  print: NewStoryGuidePrintRow;
+  unsaved: { error: unknown } | null;
+}
+
 /** Where a copy of a guide came from, as its artifact keeps it. */
 export interface StoryGuideCopyOrigin {
   kind: 'copy';
@@ -78,6 +84,8 @@ export class StoryGuideCopiesService implements OnModuleInit, OnModuleDestroy {
   /** Guides whose print could not be made, and when to try again. */
   private readonly failedPrints = new Map<string, { attempts: number; until: number }>();
   private readonly noticed = new Map<string, number>();
+  /** Prints under way, so a guide asked for twice at once has its book read once. */
+  private readonly printing = new Map<string, Promise<MadePrint>>();
   private readonly timers = new Set<NodeJS.Timeout>();
   private readonly handleJob = (change: AiJobChange): void => {
     if (change.feature === STORY_GUIDE_FEATURE && change.kind === 'state') this.wakeSoon();
@@ -249,20 +257,51 @@ export class StoryGuideCopiesService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * A guide with its print, as a file takes both. The stored print is used when it is of this very
-   * guide, and else made now. Null when there is no guide; throws when its text cannot be read.
+   * guide, and else made now and kept. Null when there is no guide; throws when its text cannot be read.
    */
   async guideWithPrint(textKey: string): Promise<{ guide: StoryGuidePayloadV1; print: NewStoryGuidePrintRow } | null> {
     const read = await this.jobs.readArtifact(STORY_GUIDE_FEATURE, textKey, [1]);
     if (read.kind !== 'found' || !isGuide(read.body)) return null;
     const stored = await this.repository.findPrint(textKey);
     if (stored?.artifactSha256 === read.sha256 && stored.version === PRINT_VERSION) return { guide: read.body, print: stored };
-    return { guide: read.body, print: await this.makePrintOf(textKey, read.body, read.sha256) };
+    const { print, unsaved } = await this.printOnce(textKey, read.body, read.sha256);
+    if (unsaved) this.failed('keep', `textKey=${textKey}`, unsaved.error);
+    // Its other copies are looked for now, not only at the next hourly check.
+    else this.wakeSoon();
+    return { guide: read.body, print };
   }
 
   private async printGuide(textKey: string): Promise<void> {
     const read = await this.jobs.readArtifact(STORY_GUIDE_FEATURE, textKey, [1]);
     if (read.kind !== 'found' || !isGuide(read.body)) throw new Error('the guide cannot be read');
-    await this.repository.savePrint(await this.makePrintOf(textKey, read.body, read.sha256));
+    const { unsaved } = await this.printOnce(textKey, read.body, read.sha256);
+    if (unsaved) throw unsaved.error;
+  }
+
+  private printOnce(textKey: string, guide: StoryGuidePayloadV1, sha256: string): Promise<MadePrint> {
+    const id = `${textKey}:${sha256}`;
+    let made = this.printing.get(id);
+    if (!made) {
+      made = this.makePrintOf(textKey, guide, sha256)
+        .then((print) => this.keep(print))
+        .finally(() => this.printing.delete(id));
+      this.printing.set(id, made);
+    }
+    return made;
+  }
+
+  /**
+   * Other copies are looked for from every stored print, so a copy's is not kept, nor is that of a
+   * guide deleted or replaced while its book was read.
+   */
+  private async keep(print: NewStoryGuidePrintRow): Promise<MadePrint> {
+    try {
+      const info = await this.jobs.artifactInfo(STORY_GUIDE_FEATURE, print.textKey);
+      if (info?.sha256 === print.artifactSha256 && info.copyOf === null) await this.repository.savePrint(print);
+      return { print, unsaved: null };
+    } catch (error) {
+      return { print, unsaved: { error } };
+    }
   }
 
   private async makePrintOf(textKey: string, guide: StoryGuidePayloadV1, sha256: string): Promise<NewStoryGuidePrintRow> {

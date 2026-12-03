@@ -2,12 +2,15 @@ import { EventEmitter } from 'events';
 import { join } from 'path';
 
 import { BookTextError } from '../text/book-text.types';
+import { startTextWorker } from '../text/text-worker';
+import { TextWorkerPool } from '../text/text-worker-pool';
 import { FIXTURES_DIR } from '../testing/story-guide-fixtures';
 import { foldText } from './fold';
 import { guideBody, mapGuideBody } from './guide-body';
 import { packLandmarks, unpackLandmarks } from './pack';
 import { publicDomainGuide } from './public-domain-guide.testing';
 import { readStoryPrint, type StoryPrintAnswer } from './story-print-reader';
+import type { StoryPrintWorkerData } from './story-print-tasks';
 import { anchorKey, guideAnchors } from './spots';
 
 const file = (format: string) => join(FIXTURES_DIR, `a-study-in-scarlet.${format}`);
@@ -70,17 +73,36 @@ describe('a guide on every file of its book', () => {
 describe('readStoryPrint', () => {
   it('fails for a missing file, a worker that dies and one that takes too long', async () => {
     await expect(readStoryPrint('/nowhere/book.epub', {})).rejects.toMatchObject({ reason: 'unreadable' });
-    const worker = () => Object.assign(new EventEmitter(), { terminate: vi.fn(() => Promise.resolve(0)) });
+    const worker = () =>
+      Object.assign(new EventEmitter(), { terminate: vi.fn(() => Promise.resolve(0)), postMessage: vi.fn(), ref: vi.fn(), unref: vi.fn() });
+    const alone = (fake: ReturnType<typeof worker>) => new TextWorkerPool<StoryPrintWorkerData, StoryPrintAnswer>(() => fake as never);
     const dying = worker();
-    const died = readStoryPrint(file('epub'), {}, { createWorker: () => dying as never });
+    const died = readStoryPrint(file('epub'), {}, { workers: alone(dying) });
     setTimeout(() => dying.emit('exit', 1), 5);
     await expect(died).rejects.toMatchObject({ reason: 'unreadable', message: 'the text worker exited with code 1' });
     const slow = worker();
-    await expect(readStoryPrint(file('epub'), {}, { timeoutMs: 5, createWorker: () => slow as never })).rejects.toMatchObject({
+    await expect(readStoryPrint(file('epub'), {}, { timeoutMs: 5, workers: alone(slow) })).rejects.toMatchObject({
       message: 'reading the book timed out',
     });
     expect(slow.terminate).toHaveBeenCalled();
   });
+
+  it('reads book after book in one worker, each as a fresh worker reads it', async () => {
+    const request = { print: { anchors: guideAnchors(await publicDomainGuide()) } };
+    const own = () => {
+      const create = vi.fn(() => startTextWorker(__dirname, 'story-print.worker'));
+      return { create, workers: new TextWorkerPool<StoryPrintWorkerData, StoryPrintAnswer>(create) };
+    };
+    const fresh = await readStoryPrint(file('epub'), request, own());
+    const { create, workers } = own();
+    await readStoryPrint(file('mobi'), {}, { workers });
+    await expect(readStoryPrint(file('epub'), request, { workers })).resolves.toEqual(fresh);
+    expect(create).toHaveBeenCalledOnce();
+    // A book it cannot read fails in a fresh worker too, and the next one is read as ever.
+    await expect(readStoryPrint(__filename, {}, { workers })).rejects.toBeInstanceOf(BookTextError);
+    expect(create).toHaveBeenCalledTimes(2);
+    await expect(readStoryPrint(file('epub'), request, { workers })).resolves.toEqual(fresh);
+  }, 60_000);
 
   it('leaves the reason a book cannot be read as it is', async () => {
     await expect(readStoryPrint(file('epub'), {}, { limits: { maxTextBytes: 10 } })).rejects.toMatchObject({ reason: 'too-large' });
