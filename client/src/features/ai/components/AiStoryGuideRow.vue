@@ -5,7 +5,7 @@ import { RotateCcw, Trash2 } from '@lucide/vue'
 import type { StoryGuideListItem } from '@bookorbit/types'
 
 import { Button } from '@/components/ui/button'
-import { formatDateTime, formatRelativeTimeFromNow } from '@/i18n/formatters'
+import { formatConjunctionList, formatDateTime, formatRelativeTimeFromNow } from '@/i18n/formatters'
 import { formatBytes } from '@/lib/formatting'
 import { formatAiDollars, formatBuildTime, modelPairLabel } from '../lib/ai-format'
 import AiJobCover from './AiJobCover.vue'
@@ -25,9 +25,18 @@ const name = computed(() => props.item.title ?? t('aiArea.storyGuides.list.noBoo
 const bookUrl = computed(() => (props.item.bookId === null ? null : `/book/${props.item.bookId}`))
 const builtText = computed(() => formatRelativeTimeFromNow(props.item.builtAt, { smallestUnit: 'minute' }))
 const builtTitle = computed(() => formatDateTime(new Date(props.item.builtAt)))
-const modelsText = computed(() => modelPairLabel(props.item.models?.fast?.model, props.item.models?.careful?.model))
+const modelsText = computed(() =>
+  props.item.modelNames
+    ? formatConjunctionList(props.item.modelNames)
+    : modelPairLabel(props.item.models?.fast?.model, props.item.models?.careful?.model),
+)
 const timeText = computed(() => (props.item.seconds === null ? null : formatBuildTime(props.item.seconds)))
 const costText = computed(() => (props.item.cost === null ? null : formatAiDollars(props.item.cost)))
+/** What the byline goes on with: where the guide came from, and how many other copies have it. */
+const notes = computed(() => [
+  ...(props.item.origin === 'import' ? [{ id: 'imported', text: t('aiArea.storyGuides.list.imported') }] : []),
+  ...(props.item.copies ? [{ id: 'copies', text: t('aiArea.storyGuides.list.copies', { count: props.item.copies }) }] : []),
+])
 const sizeText = computed(() => formatBytes(props.item.bytes))
 const actionable = computed(() => props.canAct && props.item.bookId !== null)
 
@@ -56,7 +65,11 @@ function handleDelete() {
           <span v-else class="block truncate text-sm font-medium text-muted-foreground">{{ name }}</span>
           <p class="truncate text-xs text-muted-foreground">
             <span v-if="item.byline">{{ item.byline }}</span>
-            <span v-if="item.byline" class="sm:hidden" aria-hidden="true"> · </span>
+            <template v-for="(note, index) in notes" :key="note.id">
+              <span v-if="item.byline || index > 0" aria-hidden="true"> · </span>
+              <span :data-testid="`ai-story-guide-${note.id}`">{{ note.text }}</span>
+            </template>
+            <span v-if="item.byline || notes.length > 0" class="sm:hidden" aria-hidden="true"> · </span>
             <span class="sm:hidden">{{ builtText }}</span>
           </p>
         </div>

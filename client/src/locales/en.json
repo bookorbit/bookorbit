@@ -6644,6 +6644,9 @@
       "AiJobPause": "Pause AI build",
       "AiJobPrioritize": "Move AI build to the front of the queue",
       "AiJobOutputDelete": "Delete AI output",
+      "StoryGuideExport": "Export story guide",
+      "StoryGuideImport": "Import story guide",
+      "StoryGuideRestore": "Put back story guide",
       "BookRequestCreate": "Create book request",
       "BookRequestApprove": "Approve book request",
       "BookRequestReject": "Reject book request",
@@ -7373,7 +7376,10 @@
       "alreadyBuilt": "This book already has a story guide.",
       "unavailable": "A story guide can't be built for this book.",
       "openBook": "Open book",
-      "queued": "Story guide queued for {title}."
+      "queued": "Story guide queued for {title}.",
+      "offerTitle": "Use another copy's story guide?",
+      "offerUsed": "{title} has a story guide now.",
+      "buildInstead": "Build one instead"
     },
     "refreshMetadata": {
       "success": "Metadata refreshed",
@@ -10005,7 +10011,25 @@
         "readyInApps": "Ready in the BookOrbit apps",
         "builtWholeBook": "Built {date} · whole book",
         "builtPartOfBook": "Built {date} · {percent} of the book",
+        "importedOn": "Imported {date}",
         "models": "Models",
+        "copy": {
+          "file": "file",
+          "sameBook": "From another file of this book ({format})",
+          "otherBook": "From your {format} of {book}",
+          "unknown": "From another copy of this book"
+        },
+        "offer": {
+          "sameBook": "Another file of this book ({format}) has a story guide that fits most of this one.",
+          "otherBook": "Your {format} of {book} has a story guide that fits most of this copy.",
+          "missing": "This copy doesn't have {chapters}, so what the guide says about it is left out.",
+          "chapter": "“{title}”",
+          "gap": "Part of the book isn't in this copy, so what the guide says about it is left out.",
+          "close": "The text differs a little, so some details may show later than they should.",
+          "more": "{count, plural, one {# more chapter} other {# more chapters}}",
+          "use": "Use it",
+          "skip": "Not for this copy"
+        },
         "stillTheCase": "Still the case",
         "settingsHint": "Change this in the server's AI settings.",
         "phases": {
@@ -10054,7 +10078,13 @@
           "resume": "Resume",
           "cancelBuild": "Cancel build",
           "dismiss": "Dismiss",
-          "delete": "Delete story guide"
+          "delete": "Delete story guide",
+          "useOffer": "Use another copy's guide",
+          "skipOffer": "Not for this copy",
+          "restore": "Put it back",
+          "export": "Export",
+          "import": "Import",
+          "decideImport": "Decide about the import"
         },
         "confirm": {
           "estimate": "{count, plural, one {About # minute.} other {About # minutes.}}",
@@ -10068,10 +10098,16 @@
           "updateAction": "Update",
           "rebuildTitle": "Rebuild the story guide from scratch?",
           "rebuildBody": "Replaces the guide for everyone who reads this book. Fixes made for everyone are kept.",
+          "rebuildBodyCopies": "Replaces the guide for everyone who reads this book, on every copy that has it. Fixes made for everyone are kept.",
+          "rebuildBodyThisCopy": "Builds a guide for this copy alone, at the cost of a whole build. It replaces the one that came from another copy. Fixes made for everyone are kept.",
+          "rebuildBodyImported": "Builds a new guide, at the cost of a whole build. It replaces the imported one for everyone who reads this book. Fixes made for everyone are kept.",
           "rebuildAction": "Rebuild",
           "deleteTitle": "Delete the story guide?",
           "deleteBody": "Everyone who reads this book loses it.",
           "deleteBodyStopsBuild": "Everyone who reads this book loses it. The build in progress stops too.",
+          "deleteBodyCopies": "{count, plural, one {Everyone who reads this book loses it, on this copy and # other.} other {Everyone who reads this book loses it, on this copy and # others.}}",
+          "deleteBodyCopiesStopsBuild": "{count, plural, one {Everyone who reads this book loses it, on this copy and # other. The build in progress stops too.} other {Everyone who reads this book loses it, on this copy and # others. The build in progress stops too.}}",
+          "deleteThisCopy": "Remove from this copy only",
           "deleteKeepFixes": "Delete guide, keep fixes",
           "deleteWithFixes": "Delete guide and fixes",
           "cancelTitle": "Cancel the build?",
@@ -10087,7 +10123,144 @@
           "build": "Couldn't start the story guide build.",
           "retry": "Couldn't restart the story guide build.",
           "cancel": "Couldn't stop the story guide build.",
-          "delete": "Couldn't delete the story guide."
+          "delete": "Couldn't delete the story guide.",
+          "match": "Couldn't use the other copy's story guide.",
+          "restore": "Couldn't put the other story guide back."
+        },
+        "facts": {
+          "people": "{count, plural, one {# person} other {# people}}",
+          "places": "{count, plural, one {# place} other {# places}}",
+          "terms": "{count, plural, one {# term} other {# terms}}",
+          "ties": "{count, plural, one {# tie} other {# ties}}",
+          "summaries": "{count, plural, one {# chapter summary} other {# chapter summaries}}"
+        },
+        "previous": {
+          "earlierUntil": "The earlier guide is kept until {date}.",
+          "earlierKept": "The earlier guide is still kept.",
+          "importedUntil": "The imported guide is kept until {date}.",
+          "importedKept": "The imported guide is still kept."
+        },
+        "export": {
+          "title": "Export story guide",
+          "preparing": "Getting the guide ready",
+          "about": "The book's title, author and ISBN, the AI models and the day it was built",
+          "without": "No text from the book, no names from this server, no costs",
+          "fixes": "{count, plural, one {Include the # fix made for everyone} other {Include the # fixes made for everyone}}",
+          "fixesHint": "Hidden names, removed lines and the like, without who made them",
+          "fileSize": "{extension} file, {size}",
+          "file": "{extension} file",
+          "download": "Download",
+          "failed": "Couldn't export the story guide."
+        },
+        "import": {
+          "action": "Import",
+          "title": "Import a story guide",
+          "cardHint": "This server can't build one now, but it can use one from another server.",
+          "settingsHint": "Set up AI to build them here.",
+          "drop": "Drop a file here, or click to choose",
+          "chooseFile": "Choose a file",
+          "fileType": "A {extension} file from another BookOrbit",
+          "trust": "Everyone who reads this book sees the guide. Import from people you trust: a bad one can give the story away.",
+          "reading": "Sending the file",
+          "read": "File read",
+          "comparing": "Comparing it with this book",
+          "checking": "Checking the imported guide",
+          "waiting": "An imported guide is waiting for a choice.",
+          "compare": "Compare",
+          "decide": "Choose",
+          "most": "This guide fits most of this copy",
+          "chaptersLabel": "{total, plural, one {{here} of # chapter is in this copy} other {{here} of # chapters are in this copy}}",
+          "chaptersHere": "{count, plural, one {# chapter in this copy} other {# chapters in this copy}}",
+          "chaptersMissing": "{count, plural, one {# chapter missing} other {# chapters missing}}",
+          "skip": "Don't import",
+          "use": "Use it",
+          "there": "Import it there",
+          "another": "Choose another file",
+          "added": "Story guide imported",
+          "addedTo": "Story guide imported into {title}",
+          "addedFacts": "{facts}. Ready in the BookOrbit apps.",
+          "openBook": "Open",
+          "answers": {
+            "noMatchTitle": "This guide is for another book",
+            "noMatchUnknown": "It doesn't fit the text of this one.",
+            "madeFor": "It was made for {title}.",
+            "madeForBy": "It was made for {title} by {authors}.",
+            "suggestion": "That book is in your library.",
+            "otherEditionTitle": "This guide doesn't fit this copy",
+            "otherEdition": "It was made for an edition with a different text. Only {percent} of that text is in this copy.",
+            "boxSetTitle": "This copy holds more than one book",
+            "boxSet": "The guide covers one of them, so it can't be used for the whole file.",
+            "unchangedTitle": "This guide is already here",
+            "unchanged": "It's the same as the one in use. Nothing changed.",
+            "unchangedFixes": "{count, plural, one {It's the same as the one in use. # fix for everyone came with it.} other {It's the same as the one in use. # fixes for everyone came with it.}}",
+            "buildingTitle": "A build is running for this book",
+            "building": "Try again when it's finished, or cancel the build first.",
+            "spoilersTitle": "This guide gives too much away",
+            "spoilers": "{count, plural, one {# of its lines names people before the book does. Nothing was imported.} other {# of its lines name people before the book does. Nothing was imported.}}",
+            "spoilersSome": "Some of its lines name people before the book does. Nothing was imported.",
+            "languageTitle": "This guide is in {language}",
+            "languageUnknownTitle": "This guide is in a language that isn't supported",
+            "language": "Story guides support books in {languages}.",
+            "languageUnsupported": "Story guides don't support that language yet.",
+            "damagedTitle": "This file is damaged",
+            "damaged": "It may not have been copied in full. Export it again and try the new file.",
+            "notAGuideTitle": "This isn't a story guide",
+            "notAGuide": "Choose a file that was exported from a story guide.",
+            "newerTitle": "This file needs a newer BookOrbit",
+            "newer": "It was made by version {version}. Update this server to use it.",
+            "newerUnknown": "Update this server to use it.",
+            "tooLargeTitle": "This file is too large",
+            "tooLarge": "A story guide can be {size} at most.",
+            "unreadableTitle": "This book's file couldn't be read",
+            "unreadable": "The guide can't be compared with the book until the file can be opened.",
+            "noAccessTitle": "This book can't be opened",
+            "noAccess": "It was removed, or you no longer have access to it.",
+            "failedTitle": "The guide couldn't be imported",
+            "failed": "Something went wrong on the server. Nothing was changed."
+          },
+          "failed": {
+            "send": "Couldn't send the file. Check the connection and try again.",
+            "load": "Couldn't load the imported guide.",
+            "gone": "This import is no longer on the server.",
+            "decide": "Couldn't save the choice. Try again.",
+            "cancel": "Couldn't cancel the import. Try again.",
+            "keep": "Couldn't keep the guide. Try again."
+          },
+          "keep": "Keep it until the book arrives",
+          "kept": "The guide is kept until its book arrives",
+          "keptOpen": "See imported guides"
+        },
+        "compare": {
+          "title": "Choose a story guide",
+          "description": "{title} already has one",
+          "caption": "The guide in use and the imported one",
+          "current": "In use now",
+          "imported": "Imported",
+          "rows": {
+            "built": "Built",
+            "models": "AI models",
+            "fit": "Fits this copy",
+            "people": "People",
+            "places": "Places",
+            "terms": "Terms",
+            "ties": "Ties",
+            "summaries": "Chapter summaries",
+            "fixes": "Fixes for everyone"
+          },
+          "fitWhole": "The whole book",
+          "fitMost": "{percent}, some details may show late",
+          "fitChapters": "{here} of {total} chapters",
+          "fixesStay": "kept either way",
+          "fixesCome": "come with it",
+          "unknown": "Unknown",
+          "moved": "The guide in use changed in the meantime. This compares with the new one.",
+          "people": "How each describes",
+          "person": "Person",
+          "noPeople": "Once you've read some of the book, both descriptions of the people you've met show here.",
+          "kept": "{count, plural, one {The guide in use is kept for # day, so this can be changed back.} other {The guide in use is kept for # days, so this can be changed back.}}",
+          "later": "Decide later",
+          "keep": "Keep the current one",
+          "use": "Use the imported one"
         }
       }
     },
@@ -12792,7 +12965,8 @@
       "fieldPlaceholder": "Leave blank to clear",
       "fieldPlaceholderArray": "Comma-separated (leave blank to clear)",
       "deleteConfirm": "{count, plural, =0 {Delete # book?} one {Delete # book?} other {Delete # books?}}",
-      "typeDelete": "Type DELETE"
+      "typeDelete": "Type DELETE",
+      "exportStoryGuides": "Export story guides"
     },
     "viewHeader": {
       "select": "Select",
@@ -13785,7 +13959,9 @@
       "ANNOTATION_IMPORT_UNREADABLE": "This is not a CSV or JSON file of highlights.",
       "ANNOTATION_IMPORT_MISSING_COLUMNS": "The file needs a book and a text column.",
       "ANNOTATION_IMPORT_EMPTY": "There are no highlights in this file.",
-      "ANNOTATION_IMPORT_TOO_MANY_ROWS": "The file holds too many highlights. Split it into smaller files."
+      "ANNOTATION_IMPORT_TOO_MANY_ROWS": "The file holds too many highlights. Split it into smaller files.",
+      "STORY_GUIDE_IMPORTS_FULL": "Too many imported story guides are waiting. Decide about some of them first.",
+      "STORY_GUIDE_EXPORT_UNREADABLE": "The book's file can't be read now, so its guide can't be exported."
     }
   },
   "hardcover": {
@@ -15392,7 +15568,7 @@
         },
         "storyGuides": {
           "label": "Story guides",
-          "description": "When a story guide you started building is ready or fails."
+          "description": "When a story guide you started building is ready or fails, or the ones you imported have been checked."
         },
         "migration": {
           "label": "Data migration",
@@ -15419,6 +15595,18 @@
           "description": "When a book request is submitted, decided, or the book becomes available."
         }
       }
+    },
+    "storyGuides": {
+      "importedTitle": "{count, plural, one {# story guide imported} other {# story guides imported}}",
+      "arrivedTitle": "Books arrived for imported story guides",
+      "added": "{count, plural, one {# added} other {# added}}",
+      "choose": "{count, plural, one {# to choose about} other {# to choose about}}",
+      "waiting": "{count, plural, one {# waiting for its book} other {# waiting for their books}}",
+      "refused": "{count, plural, one {# can't be used} other {# can't be used}}",
+      "nothingNew": "Nothing new.",
+      "readyTitle": "Story guide ready: {title}",
+      "arrivedMessage": "The imported guide had waited for this book since {date}.",
+      "untitledBook": "Untitled book"
     }
   },
   "reader": {
@@ -17623,10 +17811,12 @@
         "noMatch": "No stored guide matches that title.",
         "clearSearch": "Clear search",
         "noBook": "A book no longer in any library",
+        "copies": "{count, plural, one {# other copy} other {# other copies}}",
         "rebuild": "Rebuild",
         "rebuildOn": "Rebuild the story guide for {name}",
         "delete": "Delete",
-        "deleteOn": "Delete the story guide for {name}"
+        "deleteOn": "Delete the story guide for {name}",
+        "imported": "Imported"
       },
       "models": {
         "title": "Builds by model",
@@ -17651,6 +17841,7 @@
       "delete": {
         "title": "Delete this story guide?",
         "body": "The story guide for {name} is deleted for everyone. Fixes made for everyone are kept, so building it again applies them.",
+        "bodyCopies": "{count, plural, one {The story guide for {name} is deleted for everyone, on # other copy too. Fixes made for everyone are kept, so building it again applies them.} other {The story guide for {name} is deleted for everyone, on # other copies too. Fixes made for everyone are kept, so building it again applies them.}}",
         "confirm": "Delete",
         "done": "Story guide for {name} deleted.",
         "failed": "Couldn't delete the story guide."
@@ -18032,6 +18223,12 @@
           "error": "Stopped on an error.",
           "unknown-kind": "This server can't run this kind of bulk action."
         }
+      },
+      "story-guide-import": {
+        "label": "Story guide import",
+        "title": "Imported story guides",
+        "progress": "{done} of {total}",
+        "toReview": "{count, plural, one {# guide to choose about} other {# guides to choose about}}"
       }
     },
     "reasons": {
@@ -18169,7 +18366,8 @@
     "readingHistory": "Reading History",
     "aiActivity": "AI activity",
     "aiStoryGuides": "Story guides",
-    "jobs": "Jobs"
+    "jobs": "Jobs",
+    "importedGuides": "Imported story guides"
   },
   "tts": {
     "readerControls": {
@@ -19186,5 +19384,157 @@
         "email": "Email"
       }
     }
+  },
+  "storyGuideImports": {
+    "title": "Imported guides",
+    "drop": {
+      "title": "Drop story guides here",
+      "chooseTitle": "Import story guides",
+      "hint": "{extension} files, or a ZIP of them. Each one finds its own book.",
+      "action": "Choose files",
+      "reading": "Looking through the files"
+    },
+    "trust": "Everyone who reads a book sees its guide. Import from people you trust: a bad one can give the story away.",
+    "progress": {
+      "checking": "Checking {done} of {total}",
+      "checkingCount": "{count, plural, one {Checking # guide} other {Checking # guides}}",
+      "sending": "Keep this tab open until all files are sent.",
+      "sent": "You can leave this page.",
+      "stop": "Stop",
+      "stopLabel": "Stop importing"
+    },
+    "unsent": {
+      "title": "{count, plural, one {# file wasn't sent} other {# files weren't sent}}",
+      "connection": "The server couldn't be reached.",
+      "full": "So many imported guides are waiting that there is no room for more. Decide about some or remove some first.",
+      "ended": "Sending was stopped.",
+      "refused": "This account can't import story guides any more.",
+      "failed": "Something went wrong with them.",
+      "elsewhere": "Open Imported guides in Jobs to send them again.",
+      "again": "Send again"
+    },
+    "problems": {
+      "zip-empty": "{name} has no story guides in it.",
+      "zip-damaged": "{name} couldn't be opened. It may be damaged.",
+      "unreadable": "{name} couldn't be read.",
+      "nothing": "There was no story guide among them."
+    },
+    "empty": {
+      "title": "Nothing imported yet",
+      "body": "A guide from somebody else with the same book works here too, without any AI. Export one from a book's story guide card, or ask whoever has it."
+    },
+    "loadFailed": "Couldn't read the imported guides.",
+    "groups": {
+      "choose": "Needs you",
+      "waiting": "Waiting for the book",
+      "refused": "Can't be used",
+      "done": "Done"
+    },
+    "notes": {
+      "choose": "Nothing changes until you choose",
+      "waiting": "Added when it arrives in your library",
+      "done": "{added, plural, one {# added} other {# added}}"
+    },
+    "useAll": "Use all imported",
+    "keepAll": "Keep all current",
+    "chooseEach": "Choose one by one",
+    "removeAll": "Remove all",
+    "clear": "Clear",
+    "more": "Show {count} more",
+    "row": {
+      "hasGuide": "Has a guide. People {people} → {newPeople}, ties {ties} → {newTies}",
+      "fitsMost": "Fits most of this copy",
+      "missing": "This copy doesn't have {chapters}",
+      "notHere": "Not in your library yet",
+      "building": "Added once the build for this book has ended",
+      "picked": {
+        "no-match": "{title} isn't the book it was made for",
+        "box-set": "{title} holds more than one book",
+        "unreadable": "The file of {title} couldn't be read"
+      },
+      "added": "Added",
+      "addedFixes": "{count, plural, one {Added, with # fix} other {Added, with # fixes}}",
+      "replaced": "Added in the place of the guide it had",
+      "superseded": "Added. The book no longer uses it.",
+      "unchanged": "The book already had this guide",
+      "unchangedFixes": "{count, plural, one {The book already had this guide. # fix was added.} other {The book already had this guide. # fixes were added.}}",
+      "kept": "Not used",
+      "built": "Built {date}",
+      "since": "Since {date}",
+      "compare": "Compare",
+      "compareOn": "Compare the two guides for {title}",
+      "review": "Review",
+      "reviewOn": "Review the guide for {title}",
+      "pick": "Pick a book",
+      "pickOn": "Pick a book for the guide for {title}",
+      "again": "Try again",
+      "againOn": "Try the guide for {title} again",
+      "putBack": "Put back",
+      "putBackOn": "Put back the guide {title} had before",
+      "remove": "Remove",
+      "removeOn": "Remove the import for {title}"
+    },
+    "queue": {
+      "two": "Two guides for this book",
+      "most": "This guide fits most of your copy",
+      "position": "{at} of {total}",
+      "previous": "Previous book",
+      "next": "Next book",
+      "skip": "Skip"
+    },
+    "pick": {
+      "title": "Pick a book",
+      "description": "For the guide made for {title}",
+      "search": "Search your library",
+      "hint": "The guide is compared with the book's text first, so nothing happens when it's the wrong one.",
+      "empty": "No book found.",
+      "failed": "Couldn't search your library."
+    },
+    "confirm": {
+      "useTitle": "{count, plural, one {Use the imported guide for # book?} other {Use the imported guides for # books?}}",
+      "useBody": "{count, plural, one {The guides in use now are kept for # day and can be put back. Where a copy has only part of a book, what the guide says about the rest is left out.} other {The guides in use now are kept for # days and can be put back. Where a copy has only part of a book, what the guide says about the rest is left out.}}",
+      "keepTitle": "{count, plural, one {Keep things as they are for # book?} other {Keep things as they are for # books?}}",
+      "keepBody": "The imported guides aren't used. To use one later, import its file again.",
+      "removeTitle": "{count, plural, one {Remove # waiting guide?} other {Remove # waiting guides?}}",
+      "removeBody": "They won't be added when their books arrive. To use one later, import its file again."
+    },
+    "changed": {
+      "used": "{count, plural, =0 {Nothing was left to change.} one {Using # imported guide.} other {Using # imported guides.}}",
+      "kept": "{count, plural, =0 {Nothing was left to change.} one {# book stays as it is.} other {# books stay as they are.}}",
+      "removed": "{count, plural, =0 {Nothing was left to remove.} one {# removed.} other {# removed.}}"
+    },
+    "putBack": {
+      "done": "The earlier guide for {title} is back",
+      "refused": "The earlier guide for {title} can't be put back now."
+    },
+    "failed": {
+      "load": "Couldn't load the imported guides.",
+      "send": "Couldn't send the file.",
+      "decide": "Couldn't save the choice. Try again.",
+      "remove": "Couldn't remove the imports. Try again.",
+      "move": "Couldn't try the guide on that book.",
+      "stop": "Couldn't stop the import. Try again."
+    },
+    "export": {
+      "action": "Export story guides",
+      "all": "Export all",
+      "title": "Export story guides",
+      "titleAll": "Export all story guides",
+      "description": "For another BookOrbit, or anyone with these books",
+      "descriptionAll": "For a backup, or for another BookOrbit",
+      "preparing": "Looking for story guides",
+      "found": "{guides, plural, one {# story guide} other {# story guides}} for {books, plural, one {# selected book} other {# selected books}}",
+      "foundAll": "{guides, plural, one {# guide, one {extension} file each, in a ZIP} other {# guides, one {extension} file each, in a ZIP}}",
+      "unreadable": "{count, plural, one {# guide can't be exported now, because its book's file can't be read. The ZIP lists it.} other {# guides can't be exported now, because their books' files can't be read. The ZIP lists them.}}",
+      "tooMany": "{limit, plural, one {One ZIP holds # guide at most. Select fewer books.} other {One ZIP holds # guides at most. Select fewer books.}}",
+      "none": "{count, plural, one {The selected book has no story guide.} other {None of the # selected books has a story guide.}}",
+      "noneAll": "There is no story guide to export.",
+      "without": "No text from the books, no names from this server, no costs",
+      "fixes": "Include fixes made for everyone",
+      "fixesHint": "Renames, hidden lines and merged people, without who made them",
+      "fileSize": "ZIP file, about {size}",
+      "failed": "Couldn't export the story guides."
+    },
+    "dismiss": "Dismiss"
   }
 }

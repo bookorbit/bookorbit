@@ -6,6 +6,7 @@ import type { BookFileTextRow, NewBookFileTextRow } from '../../db/schema';
 import { EpubFormatWriter } from '../file-write/formats/epub/epub-format-writer';
 import { extractBookText } from './text/foliate-book-text';
 import { STORY_TEXT_EXTRACTION_VERSION } from './text/extraction-version';
+import { PRINT_VERSION } from './print/print-rules';
 import { isFresh, StoryTextService, storyTextRefusal } from './story-text.service';
 import type { StoryTextRepository } from './story-text.repository';
 import type { StoryTextFile } from './story-text.types';
@@ -36,6 +37,22 @@ class MemoryRepository {
       .map((row) => row.fileId)
       .sort((a, b) => a - b);
     return Promise.resolve(ids.slice(0, limit));
+  }
+
+  fileIdsWithoutSketch(version: number, after: number, limit: number) {
+    const ids = [...this.rows.values()]
+      .filter((row) => row.outcome === 'ready' && (row.sketchVersion ?? 0) < version && row.fileId > after)
+      .map((row) => row.fileId)
+      .sort((a, b) => a - b);
+    return Promise.resolve(ids.slice(0, limit));
+  }
+
+  saveSketch(fileId: number, textKey: string, sketch: number[], sketchVersion: number) {
+    const row = this.rows.get(fileId);
+    if (row?.textKey !== textKey) return Promise.resolve(null);
+    const saved = { ...row, sketch, sketchVersion };
+    this.rows.set(fileId, saved);
+    return Promise.resolve(saved);
   }
 }
 
@@ -165,6 +182,23 @@ describe('StoryTextService', () => {
     expect(moves.move).toHaveBeenCalledWith('a'.repeat(64), row?.textKey);
   });
 
+  it('moves the guide when the same bytes are read differently, and not when the file was replaced', async () => {
+    const moves = { move: vi.fn().mockResolvedValue(true) };
+    const { repository, service } = setup(moves);
+    const file = fileFor(4, FIXTURE);
+    repository.files.set(4, file);
+    const old = { fileId: 4, extractionVersion: STORY_TEXT_EXTRACTION_VERSION, outcome: 'ready', textKey: 'b'.repeat(64), sections: [] };
+
+    await repository.save({ ...old, sizeBytes: file.sizeBytes! + 1, mtime: file.mtime });
+    expect((await service.compute(4))?.previousKey).toBeNull();
+    expect(moves.move).not.toHaveBeenCalled();
+
+    await repository.save({ ...old, sizeBytes: file.sizeBytes, mtime: file.mtime });
+    const row = await service.compute(4);
+    expect(row?.previousKey).toBe('b'.repeat(64));
+    expect(moves.move).toHaveBeenCalledWith('b'.repeat(64), row?.textKey);
+  });
+
   it('checks a file refused as too large again at the next start', async () => {
     const { repository, service } = setup();
     const file = fileFor(6, FIXTURE);
@@ -230,6 +264,82 @@ describe('StoryTextService', () => {
     expect(isFresh(row, file)).toBe(true);
     expect(isFresh({ ...row, language: 'pt' }, file)).toBe(true);
     expect(isFresh({ ...row, language: null }, file)).toBe(false);
-    expect(isFresh({ ...row, outcome: 'unreadable', textKey: null, language: null }, file)).toBe(true);
+  });
+
+  it('tries a file again that could not be read a while ago', () => {
+    const file = { sizeBytes: 10, mtime: new Date(1000) };
+    const row = {
+      outcome: 'unreadable',
+      textKey: null,
+      language: null,
+      extractionVersion: STORY_TEXT_EXTRACTION_VERSION,
+      ...file,
+    } as BookFileTextRow;
+    expect(isFresh({ ...row, updatedAt: new Date(Date.now() - 59 * 60_000) }, file)).toBe(true);
+    expect(isFresh({ ...row, updatedAt: new Date(Date.now() - 61 * 60_000) }, file)).toBe(false);
+    expect(isFresh({ ...row, outcome: 'too-large', updatedAt: new Date(0) }, file)).toBe(true);
+  });
+
+  describe('sketches', () => {
+    function withOldRow() {
+      const all = setup();
+      const file = fileFor(1, FIXTURE);
+      all.repository.files.set(1, file);
+      const row = {
+        fileId: 1,
+        textKey: 'k',
+        outcome: 'ready',
+        language: 'en',
+        sketch: null,
+        sketchVersion: null,
+        extractionVersion: STORY_TEXT_EXTRACTION_VERSION,
+        sizeBytes: file.sizeBytes,
+        mtime: file.mtime,
+      } as unknown as BookFileTextRow;
+      return { ...all, file, row };
+    }
+
+    it('are saved with the key, and heard of before the book is told', async () => {
+      const { repository, service, reader } = withOldRow();
+      reader.mockImplementation(async (path: string) => ({ ...(await extractBookText(path)), sketch: [1, 2] }));
+      const heard: string[] = [];
+      const stop = service.onSaved(async (row) => {
+        await Promise.resolve();
+        heard.push(`saved ${row.sketch?.length}`);
+      });
+      service.onSaved(() => Promise.reject(new Error('busy')));
+      service.onComputed(() => heard.push('computed'));
+      await service.compute(1);
+      expect(heard).toEqual(['saved 2', 'computed']);
+      expect(repository.rows.get(1)).toMatchObject({ sketch: [1, 2], sketchVersion: PRINT_VERSION });
+      stop();
+      await service.compute(1);
+      expect(heard).toEqual(['saved 2', 'computed', 'computed']);
+    });
+
+    it('are added to texts read before them without touching anything else', async () => {
+      const { repository, service, reader, row } = withOldRow();
+      const book = await extractBookText(FIXTURE);
+      const key = (await service.compute(1))!.textKey!;
+      reader.mockClear();
+      repository.rows.set(1, { ...row, textKey: key });
+      reader.mockResolvedValue({ ...book, sketch: [3] });
+      expect(await service.fillSketches()).toBe(1);
+      expect(repository.rows.get(1)).toEqual({ ...row, textKey: key, sketch: [3], sketchVersion: PRINT_VERSION });
+      expect(await service.fillSketches()).toBe(0);
+      expect(reader).toHaveBeenCalledOnce();
+    });
+
+    it('leave a row as it is when its file cannot be read now or is another one', async () => {
+      const { repository, service, reader, row, file } = withOldRow();
+      repository.rows.set(1, row);
+      reader.mockRejectedValue(new Error('the drive is away'));
+      expect(await service.fillSketches()).toBe(0);
+      expect(repository.rows.get(1)).toEqual(row);
+      reader.mockClear();
+      repository.files.set(1, { ...file, sizeBytes: file.sizeBytes! + 1 });
+      expect(await service.fillSketches()).toBe(0);
+      expect(reader).not.toHaveBeenCalled();
+    });
   });
 });

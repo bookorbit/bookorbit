@@ -696,6 +696,13 @@ export class BookConsolidationRepository {
     await tx.execute(sql`update upload_sessions set result_book_id = ${k}, updated_at = now() where result_book_id = ${s}`);
     // A kept Book Dock original follows the book its copy now belongs to.
     await tx.execute(sql`update book_dock_kept_files set book_id = ${k} where book_id = ${s}`);
+    // The same guide file open on both books is one import.
+    await tx.execute(sql`
+      delete from story_guide_imports x using story_guide_imports y
+      where x.book_id = ${s} and y.book_id = ${k} and y.user_id = x.user_id and y.file_sha256 = x.file_sha256
+        and x.status in ('checking', 'choose') and y.status in ('checking', 'choose')
+    `);
+    await tx.execute(sql`update story_guide_imports set book_id = ${k} where book_id = ${s}`);
     await tx.execute(sql`
       insert into book_duplicate_dismissals (user_id, kind, book_id_a, book_id_b, created_at)
       select user_id, kind,
@@ -914,6 +921,7 @@ export class BookConsolidationRepository {
     await tx.execute(sql`update audiobook_progress set current_file_id = ${w} where current_file_id = ${l}`);
     await tx.execute(sql`update read_aloud_jobs set output_file_id = ${w} where output_file_id = ${l}`);
     await tx.execute(sql`update read_aloud_jobs set replace_file_id = ${w} where replace_file_id = ${l}`);
+    await tx.execute(sql`update story_guide_imports set file_id = ${w} where file_id = ${l}`);
     await tx.execute(sql`delete from kobo_device_deliveries where source_file_id = ${l}`);
     await deleteBookFilesWithHashInvalidation(tx, eq(schema.bookFiles.id, l));
   }

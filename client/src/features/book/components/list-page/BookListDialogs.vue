@@ -11,6 +11,7 @@ import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
 import type { BookListPage } from '@/features/book/composables/useBookListPage'
 
 const MergeBooksSheet = defineAsyncComponent(() => import('@/features/book/components/merge/MergeBooksSheet.vue'))
+const StoryGuideBulkExportDialog = defineAsyncComponent(() => import('@/features/story-guide/components/sharing/StoryGuideBulkExportDialog.vue'))
 const LinkBooksSheet = defineAsyncComponent(() => import('@/features/book/components/link/LinkBooksSheet.vue'))
 
 /** The selection bar and every sheet and dialog a book listing opens from it or from a book's menu. */
@@ -50,6 +51,7 @@ function handleRemoveFromCollection() {
     @send="page.openSendBook"
     @download="page.handleDownloadFiles"
     @export-metadata="page.openMetadataExport"
+    @export-story-guides="page.openStoryGuideExport"
     @add-to-collection="page.openAddToCollection"
     @remove-from-collection="handleRemoveFromCollection"
     @edit="page.handleEditSelected"
@@ -80,6 +82,13 @@ function handleRemoveFromCollection() {
     :visible-columns="page.visibleExportColumns"
     default-scope="selected"
     @update:open="page.setMetadataExportOpen"
+  />
+
+  <StoryGuideBulkExportDialog
+    v-if="page.storyGuideExportOpen"
+    open
+    :selection="{ bookIds: [...page.selectedIds] }"
+    @close="page.closeStoryGuideExport"
   />
 
   <AddToCollectionSheet

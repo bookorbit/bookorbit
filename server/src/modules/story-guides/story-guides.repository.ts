@@ -1,7 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { STORY_GUIDE_FEATURE, type AiJobModels, type StoryGuideListDirection, type StoryGuideListSort } from '@bookorbit/types';
+import {
+  STORY_GUIDE_FEATURE,
+  type AiJobModels,
+  type StoryGuideListDirection,
+  type StoryGuideListSort,
+  type StoryGuidePayloadV1,
+} from '@bookorbit/types';
 
 import { accentInsensitiveIlike, buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
 import { DB } from '../../db';
@@ -47,6 +53,9 @@ export interface StoryGuideListRow {
   bookId: number | null;
   fileId: number | null;
   words: number | null;
+  copies: number;
+  /** Of a guide that was not built here. */
+  origin: { kind: string; builtAt: string; models: StoryGuidePayloadV1['models'] } | null;
 }
 
 export interface StoryGuideModelHistoryRow {
@@ -75,6 +84,8 @@ type RawGuideRow = {
   book_id: number | null;
   file_id: number | null;
   words: number | null;
+  copies: number;
+  origin: StoryGuideListRow['origin'];
 };
 
 /** Seconds a stored guide's build ran, from its job; null once the job is gone. */
@@ -154,7 +165,8 @@ export class StoryGuidesRepository {
 
   /**
    * One page of stored guides with the build that made each and the file it reads. Copies of one
-   * text share a guide, so each guide is shown with its lowest file id.
+   * text share a guide, so each guide is shown with its lowest file id, or with a file it was carried
+   * to when its own is gone. A carried guide is counted with the one it came from.
    */
   async listGuides(filter: StoryGuideListFilter): Promise<{ rows: StoryGuideListRow[]; total: number }> {
     const search = filter.search ? sql`and ${accentInsensitiveIlike(sql`m.title`, buildSearchPattern(filter.search))}` : sql``;
@@ -166,16 +178,21 @@ export class StoryGuidesRepository {
         from book_file_texts t
         join book_files f on f.id = t.file_id
         where t.text_key = a.subject_key
-        order by t.file_id
+          or t.text_key in (select c.subject_key from ai_artifacts c where c.feature = a.feature and c.copy_of = a.subject_key)
+        order by t.text_key <> a.subject_key, t.file_id
         limit 1
       ) source on true
       left join book_metadata m on m.book_id = source.book_id
-      where a.feature = ${STORY_GUIDE_FEATURE} ${search}`;
+      where a.feature = ${STORY_GUIDE_FEATURE} and a.copy_of is null ${search}`;
     const direction = filter.direction === 'asc' ? sql`asc` : sql`desc`;
     const [page, counted] = await Promise.all([
       this.db.execute<RawGuideRow>(sql`
         select a.subject_key as key, a.built_at, a.size as bytes, a.coverage, a.models, a.cost_micros, j.kind,
-          ${BUILD_SECONDS} as seconds, source.book_id, source.file_id, source.words
+          case when a.origin is not null then a.origin - 'fixIds' end as origin,
+          ${BUILD_SECONDS} as seconds, source.book_id, source.file_id, source.words,
+          (select count(*)::int from ai_artifacts c
+            where c.feature = a.feature and c.copy_of = a.subject_key
+              and exists (select 1 from book_file_texts ct where ct.text_key = c.subject_key)) as copies
         ${from}
         order by ${GUIDE_SORTS[filter.sort]} ${direction} nulls last, a.id desc
         limit ${filter.limit} offset ${filter.offset}`),
@@ -194,14 +211,16 @@ export class StoryGuidesRepository {
         bookId: row.book_id,
         fileId: row.file_id,
         words: row.words,
+        copies: row.copies,
+        origin: row.origin,
       })),
       total: counted.rows[0]?.total ?? 0,
     };
   }
 
-  /** What the stored guides took to build: the total spent, the middle build time, and each pair of models. */
+  /** What the stored guides that were built here took to build: the total spent, the middle build time, and each pair of models. */
   async guideHistory(): Promise<StoryGuideHistoryRow> {
-    const from = sql`from ai_artifacts a left join ai_jobs j on j.id = a.job_id where a.feature = ${STORY_GUIDE_FEATURE}`;
+    const from = sql`from ai_artifacts a left join ai_jobs j on j.id = a.job_id where a.feature = ${STORY_GUIDE_FEATURE} and a.origin is null`;
     const [totals, models] = await Promise.all([
       this.db.execute<{ cost_micros: string | number | null; median_seconds: string | number | null }>(sql`
         select coalesce(sum(a.cost_micros), 0) as cost_micros,

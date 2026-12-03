@@ -325,7 +325,7 @@ export class AiJobRepository {
   }
 
   /** Marks the job completed and replaces the subject's artifact in one transaction, or does neither. */
-  async complete(id: string, owner: string, artifact: Omit<NewAiArtifactRow, 'jobId' | 'builtAt'>): Promise<AiJobRow | null> {
+  async complete(id: string, owner: string, artifact: Omit<NewAiArtifactRow, 'jobId' | 'builtAt' | 'copyOf' | 'origin'>): Promise<AiJobRow | null> {
     const completed = await this.db.transaction(async (tx) => {
       const now = new Date();
       const [row] = await tx
@@ -334,7 +334,7 @@ export class AiJobRepository {
         .where(this.runningFor(id, owner))
         .returning();
       if (!row) return null;
-      const values = { ...artifact, jobId: id, builtAt: now };
+      const values = { ...artifact, jobId: id, builtAt: now, copyOf: null, origin: null };
       await tx
         .insert(aiArtifacts)
         .values(values)

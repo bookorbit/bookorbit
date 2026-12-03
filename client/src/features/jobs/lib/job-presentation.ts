@@ -7,6 +7,7 @@ import {
   Download,
   EyeOff,
   FolderSearch,
+  Import,
   Layers,
   ListOrdered,
   ListStart,
@@ -49,6 +50,7 @@ const TYPE_ICONS: Partial<Record<JobType, Component>> = {
   'metadata-fetch': BookSearch,
   'author-enrichment': UserSearch,
   'bulk-run': Layers,
+  'story-guide-import': Import,
 }
 
 /** A type this page does not know yet still gets an icon. */

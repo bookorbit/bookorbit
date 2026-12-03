@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, eq, gt, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, notInArray, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import type { StoryGuideFixTarget } from '@bookorbit/types';
@@ -30,6 +30,12 @@ export interface StoryGuideFixWrite {
   deleted: boolean;
   userId: number;
 }
+
+/** A fix as it is taken from one text to another: everything but the text and the revision. */
+export type StoryGuideFixCopy = Pick<
+  StoryGuideFixRow,
+  'id' | 'kind' | 'target' | 'data' | 'fromSection' | 'fromOffset' | 'clientUpdatedAt' | 'madeAt' | 'deleted' | 'updatedBy'
+>;
 
 /** `kept` when the stored row is newer than the write, `refused` when a new live row would pass the cap. */
 export type StoryGuideFixWriteOutcome = { outcome: 'written' | 'kept'; row: StoryGuideFixRow } | { outcome: 'refused' };
@@ -65,6 +71,11 @@ export class StoryGuideFixesRepository {
       .from(storyGuideFixes)
       .where(and(eq(storyGuideFixes.textKey, textKey), eq(storyGuideFixes.deleted, false)))
       .orderBy(asc(storyGuideFixes.madeAt), asc(storyGuideFixes.createdAt), asc(storyGuideFixes.id));
+  }
+
+  /** Every fix of a text, deleted ones included. */
+  listAll(textKey: string): Promise<StoryGuideFixRow[]> {
+    return this.db.select().from(storyGuideFixes).where(eq(storyGuideFixes.textKey, textKey)).orderBy(asc(storyGuideFixes.revision));
   }
 
   async state(textKey: string): Promise<StoryGuideFixesState> {
@@ -125,6 +136,80 @@ export class StoryGuideFixesRepository {
         .returning();
       return { outcome: 'written', row: row! };
     });
+  }
+
+  /**
+   * Writes fixes made on another copy of a text's guide, keeping when each was made and changed. One
+   * only replaces its own older version, so writing the same ones again changes nothing. With
+   * `revive`, a live one also replaces the same version deleted here.
+   */
+  async copyIn(textKey: string, rows: readonly StoryGuideFixCopy[], perTextMax: number, revive: boolean): Promise<number> {
+    if (rows.length === 0) return 0;
+    return this.db.transaction(async (tx) => {
+      await this.lock(tx, textKey);
+      const existing = new Map(
+        (await tx.select().from(storyGuideFixes).where(eq(storyGuideFixes.textKey, textKey))).map((row) => [row.id, row] as const),
+      );
+      let live = [...existing.values()].filter((row) => !row.deleted).length;
+      let written = 0;
+      for (const row of rows) {
+        const own = existing.get(row.id);
+        if (own) {
+          const newer = row.clientUpdatedAt.getTime() - own.clientUpdatedAt.getTime();
+          if (newer < 0 || (newer === 0 && !(revive && own.deleted && !row.deleted))) continue;
+        }
+        if (!row.deleted && (!own || own.deleted)) {
+          if (live >= perTextMax) continue;
+          live++;
+        }
+        const { id, ...fields } = row;
+        if (own) {
+          await tx
+            .update(storyGuideFixes)
+            .set({ ...fields, revision: NEXT_REVISION })
+            .where(and(eq(storyGuideFixes.textKey, textKey), eq(storyGuideFixes.id, id)));
+        } else {
+          await tx.insert(storyGuideFixes).values({ textKey, id, ...fields });
+        }
+        written++;
+      }
+      return written;
+    });
+  }
+
+  /** Adds fixes a text never had, in the caller's transaction: one it deleted stays deleted. Answers with the ids of those added. */
+  async addNew(tx: Tx, textKey: string, rows: readonly StoryGuideFixCopy[], perTextMax: number): Promise<string[]> {
+    if (rows.length === 0) return [];
+    await this.lock(tx, textKey);
+    const existing = await tx
+      .select({ id: storyGuideFixes.id, deleted: storyGuideFixes.deleted })
+      .from(storyGuideFixes)
+      .where(eq(storyGuideFixes.textKey, textKey));
+    const known = new Set(existing.map((row) => row.id));
+    const room = Math.max(0, perTextMax - existing.filter((row) => !row.deleted).length);
+    const added = rows.filter((row) => !known.has(row.id)).slice(0, room);
+    if (added.length > 0) await tx.insert(storyGuideFixes).values(added.map((row) => ({ textKey, ...row })));
+    return added.map((row) => row.id);
+  }
+
+  /**
+   * Deletes some of a text's fixes, or brings them back, in the caller's transaction, as a change made
+   * now, so that it reaches every device and copy. Answers with the ids of those it changed.
+   */
+  async setDeleted(tx: Tx, textKey: string, ids: readonly string[], deleted: boolean, userId: number): Promise<string[]> {
+    if (ids.length === 0) return [];
+    await this.lock(tx, textKey);
+    const rows = await tx
+      .update(storyGuideFixes)
+      .set({
+        deleted,
+        revision: NEXT_REVISION,
+        updatedBy: userId,
+        clientUpdatedAt: sql`greatest(now(), ${storyGuideFixes.clientUpdatedAt} + interval '1 millisecond')`,
+      })
+      .where(and(eq(storyGuideFixes.textKey, textKey), inArray(storyGuideFixes.id, [...ids]), eq(storyGuideFixes.deleted, !deleted)))
+      .returning({ id: storyGuideFixes.id });
+    return rows.map((row) => row.id);
   }
 
   /** Turns a text's live fixes into tombstones, so every device learns of the delete. */

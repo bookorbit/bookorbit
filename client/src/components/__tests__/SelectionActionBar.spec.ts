@@ -131,6 +131,16 @@ describe('SelectionActionBar demo restriction', () => {
     expect(wrapper.find('[data-testid="action-bulk-embed-audio-cover"]').exists()).toBe(false)
   })
 
+  it('exports the story guides of a selection for those who may build them', async () => {
+    expect(mountBar().find('[data-testid="action-export-story-guides"]').exists()).toBe(false)
+    permissionState.allowed = new Set(['library_generate_story_guide'])
+    const wrapper = mountBar()
+    await wrapper.get('[data-testid="action-export-story-guides"]').trigger('click')
+    expect(wrapper.emitted('export-story-guides')).toHaveLength(1)
+    permissionState.demoRestricted = true
+    expect(mountBar().find('[data-testid="action-bulk-metadata-menu"]').exists()).toBe(false)
+  })
+
   it('hides bulk-edit controls for demo-restricted accounts', () => {
     permissionState.demoRestricted = true
     const wrapper = mountBar()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -19,16 +19,26 @@ const router = useRouter()
 
 const { status, presentation, pending, answered, perform, reload } = useStoryGuideStatus(() => props.request.bookId)
 
-const view = computed(() => storyGuideBuildView({ answered: answered.value, status: status.value, presentation: presentation.value }))
+const buildInstead = ref(false)
+const view = computed(() =>
+  storyGuideBuildView({
+    answered: answered.value,
+    status: status.value,
+    presentation: presentation.value,
+    buildInstead: buildInstead.value,
+  }),
+)
 const bookTitle = computed(() => props.request.title?.trim() || t('book.untitled'))
 const busy = computed(() => pending.value !== null)
-const asking = computed(() => view.value.kind === 'loading' || view.value.kind === 'confirm')
+const asking = computed(() => view.value.kind === 'loading' || view.value.kind === 'confirm' || view.value.kind === 'offer')
 
 const title = computed(() => {
   switch (view.value.kind) {
     case 'loading':
     case 'confirm':
       return t('book.detail.storyGuide.confirm.buildTitle')
+    case 'offer':
+      return t('book.storyGuideBuild.offerTitle')
     case 'refused':
       return t('book.storyGuideBuild.cannotTitle')
     default:
@@ -43,6 +53,7 @@ const message = computed(() => {
     case 'confirm':
       return t('book.detail.storyGuide.confirm.buildBody')
     case 'refused':
+    case 'offer':
       return view.value.sentence
     case 'building':
       return t('book.storyGuideBuild.alreadyBuilding')
@@ -104,6 +115,19 @@ async function handleBuild() {
   }
 }
 
+function handleBuildInstead() {
+  buildInstead.value = true
+}
+
+async function handleUseOffer() {
+  if (view.value.kind !== 'offer' || busy.value) return
+  await perform('useOffer')
+  if (status.value?.guide) {
+    toast.success(t('book.storyGuideBuild.offerUsed', { title: bookTitle.value }))
+    emit('close')
+  }
+}
+
 function handleOpenBook() {
   void router.push({ name: 'book-detail', params: { bookId: props.request.bookId } })
   emit('close')
@@ -151,7 +175,16 @@ function handleSettingsLink() {
           <Button variant="outline" data-choice="cancel" :disabled="busy" @click="handleCancel">
             {{ asking ? t('common.cancel') : t('common.close') }}
           </Button>
-          <Button v-if="asking" :disabled="view.kind !== 'confirm' || busy" data-choice="build" @click="handleBuild">
+          <template v-if="view.kind === 'offer'">
+            <Button v-if="view.canBuild" variant="outline" :disabled="busy" data-choice="build-instead" @click="handleBuildInstead">
+              {{ t('book.storyGuideBuild.buildInstead') }}
+            </Button>
+            <Button :disabled="busy" data-choice="use-offer" @click="handleUseOffer">
+              <Loader2 v-if="pending === 'useOffer'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              {{ t('book.detail.storyGuide.offer.use') }}
+            </Button>
+          </template>
+          <Button v-else-if="asking" :disabled="view.kind !== 'confirm' || busy" data-choice="build" @click="handleBuild">
             <Loader2 v-if="pending === 'build'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
             {{ t('book.detail.storyGuide.confirm.buildAction') }}
           </Button>

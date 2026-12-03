@@ -8,10 +8,10 @@ import * as aiApi from '../api/ai.api'
 import { STORY_GUIDE_SEARCH_DELAY_MS } from '../composables/useStoryGuideShelf'
 import AiStoryGuidesView from './AiStoryGuidesView.vue'
 
-const mocks = vi.hoisted(() => ({ permissions: new Set<string>() }))
+const mocks = vi.hoisted(() => ({ permissions: new Set<string>(), demo: { value: false } }))
 
 vi.mock('@/features/auth/composables/usePermissions', () => ({
-  usePermissions: () => ({ hasPermission: (name: string) => mocks.permissions.has(name) }),
+  usePermissions: () => ({ hasPermission: (name: string) => mocks.permissions.has(name), isDemoRestrictedAccount: mocks.demo }),
 }))
 
 vi.mock('vue-sonner', () => ({
@@ -25,6 +25,7 @@ const stubs = {
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
   AiStoryGuideSpeeds: true,
   AiStoryGuidesData: true,
+  StoryGuideBulkExportDialog: { props: ['open', 'selection'], template: '<div v-if="open" data-testid="export-dialog">{{ selection }}</div>' },
 }
 
 function guide(overrides: Partial<StoryGuideListItem> = {}): StoryGuideListItem {
@@ -84,6 +85,7 @@ function clickDialogButton(text: string) {
 describe('AiStoryGuidesView', () => {
   beforeEach(() => {
     mocks.permissions.clear()
+    mocks.demo.value = false
     vi.mocked(toast.success).mockClear()
     vi.mocked(toast.error).mockClear()
   })
@@ -109,6 +111,18 @@ describe('AiStoryGuidesView', () => {
     expect(row!.text()).toContain('haiku + sonnet')
     expect(row!.text()).toContain('3m 29s')
     expect(row!.text()).toContain('$0.20')
+  })
+
+  it('says where a guide came from when it was not built here, and how many copies have it', async () => {
+    vi.spyOn(aiApi, 'listStoryGuides').mockResolvedValue({
+      total: 1,
+      items: [guide({ origin: 'import', modelNames: ['gpt-6.1-terra', 'gpt-6-luna'], models: null, seconds: null, cost: null, copies: 2 })],
+    } as never)
+    const wrapper = await mountView()
+    const [row] = rows(wrapper)
+    expect(row!.get('[data-testid="ai-story-guide-imported"]').text()).toBe('Imported')
+    expect(row!.get('[data-testid="ai-story-guide-copies"]').text()).toBe('2 other copies')
+    expect(row!.text()).toContain('gpt-6.1-terra and gpt-6-luna')
   })
 
   it('averages past builds by model, naming a pair once when both slots used it', async () => {
@@ -240,6 +254,20 @@ describe('AiStoryGuidesView', () => {
     expect(remove).toHaveBeenCalledWith(7, 70, 'keep')
     expect(toast.success).toHaveBeenCalledWith('Story guide for The Hound of the Baskervilles deleted.')
     expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('exports every guide and links to the imported ones, for those who may share them', async () => {
+    mockOverview()
+    vi.spyOn(aiApi, 'listStoryGuides').mockResolvedValue({ items: [guide()], total: 1 })
+    const shared = '[data-testid="ai-story-guides-export"], [data-testid="ai-story-guides-import"]'
+    expect((await mountView()).findAll(shared)).toHaveLength(0)
+    mocks.permissions.add('library_generate_story_guide')
+    const wrapper = await mountView()
+    expect(wrapper.findAll(shared)).toHaveLength(2)
+    await wrapper.find('[data-testid="ai-story-guides-export"]').trigger('click')
+    expect(wrapper.find('[data-testid="export-dialog"]').text()).toBe('all')
+    mocks.demo.value = true
+    expect((await mountView()).findAll(shared)).toHaveLength(0)
   })
 
   it('offers a retry when the list cannot be read', async () => {

@@ -20,6 +20,7 @@ import {
   MoreHorizontal,
   Pencil,
   RefreshCw,
+  Sparkles,
   SquareArrowOutUpRight,
   SquarePen,
   Star,
@@ -106,6 +107,7 @@ const emit = defineEmits<{
   send: []
   download: [scope: ExportScope]
   'export-metadata': []
+  'export-story-guides': []
   'refresh-metadata': [options: IgnoreCacheOptions]
   're-extract-cover': []
   'embed-audio-cover': []
@@ -147,6 +149,7 @@ const slots = useSlots()
 const hasCustomContent = computed(() => Boolean(slots.content))
 const canBulkActions = computed(() => !isDemoRestrictedAccount.value)
 const canDownload = computed(() => hasPermission('library_download') && canBulkActions.value)
+const canExportGuides = computed(() => hasPermission('library_generate_story_guide') && canBulkActions.value)
 const canEditMetadata = computed(() => hasPermission('library_edit_metadata') && canBulkActions.value && props.metadataEditable !== false)
 const canMoveToLibrary = computed(() => hasPermission('library_edit_metadata') && canBulkActions.value && props.metadataEditable !== false)
 const canMerge = computed(() => props.merge !== null && canBulkActions.value)
@@ -180,7 +183,9 @@ const linkDisabledText = computed(() => {
       return null
   }
 })
-const canShowMoreMenu = computed(() => canDownload.value || canEditMetadata.value || canMoveToLibrary.value || canMerge.value || canLink.value)
+const canShowMoreMenu = computed(
+  () => canDownload.value || canExportGuides.value || canEditMetadata.value || canMoveToLibrary.value || canMerge.value || canLink.value,
+)
 const canShare = computed(() => hasPermission('email_send') || canDownload.value)
 const numericFieldSelected = computed(() => bulkField.value === 'publishedYear')
 const arrayFieldSelected = computed(() => (BULK_EDITABLE_ARRAY_FIELDS as readonly string[]).includes(bulkField.value))
@@ -209,6 +214,10 @@ const inFlightAnnouncement = computed(() => {
   if (run.cancelling) return t('jobsArea.bulk.cancelling')
   return run.waiting ? t('jobsArea.bulk.waiting') : inFlightLabel.value
 })
+
+function onExportStoryGuides() {
+  emit('export-story-guides')
+}
 
 function handleCancelInFlight() {
   emit('cancel-in-flight')
@@ -649,13 +658,15 @@ watch(
                           </DropdownMenuSubContent>
                         </DropdownMenuSub>
                       </template>
-                      <template v-if="canDownload">
-                        <DropdownMenuSeparator v-if="canEditMetadata" />
-                        <DropdownMenuItem data-testid="action-export-metadata" @click="emit('export-metadata')">
-                          <FileSpreadsheet :size="14" />
-                          <span>{{ t('components.selectionActionBar.exportMetadata') }}</span>
-                        </DropdownMenuItem>
-                      </template>
+                      <DropdownMenuSeparator v-if="canEditMetadata && (canDownload || canExportGuides)" />
+                      <DropdownMenuItem v-if="canDownload" data-testid="action-export-metadata" @click="emit('export-metadata')">
+                        <FileSpreadsheet :size="14" />
+                        <span>{{ t('components.selectionActionBar.exportMetadata') }}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem v-if="canExportGuides" data-testid="action-export-story-guides" @click="onExportStoryGuides">
+                        <Sparkles :size="14" />
+                        <span>{{ t('components.selectionActionBar.exportStoryGuides') }}</span>
+                      </DropdownMenuItem>
                       <template v-if="canMoveToLibrary">
                         <DropdownMenuSeparator />
                         <DropdownMenuItem

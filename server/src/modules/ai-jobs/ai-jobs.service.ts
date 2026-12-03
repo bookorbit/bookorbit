@@ -5,10 +5,11 @@ import { AuditAction, type AiJobKind, type AiJobModels, type AiJobPauseReason, t
 import type { RequestUser } from '../../common/types/request-user';
 import { isUniqueViolation } from '../../common/utils/db-error.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
-import type { AiJobRow } from '../../db/schema';
+import type { AiArtifactRow, AiJobRow } from '../../db/schema';
 import { AiJobFailure, slotsOf, type AiFeature, type AiRefusal, type AiSubject } from './ai-feature';
 import { AiFeatureRegistry } from './ai-feature.registry';
-import { AiArtifactRepository, type AiArtifactInfo } from './ai-artifact.repository';
+import { artifactPayload } from './ai-artifact-payload';
+import { AiArtifactRepository, type AiArtifactInfo, type AiArtifactReplaceResult, type AiArtifactWithin } from './ai-artifact.repository';
 import { AiJobActivityService } from './ai-job-activity.service';
 import { mayRun } from './ai-job-checks.service';
 import { AiJobPauses, restartsPause } from './ai-job-pauses.service';
@@ -92,8 +93,8 @@ export class AiJobsService {
   ) {}
 
   /**
-   * Queues a build, update or rebuild. An update needs an artifact from an older pipeline or older
-   * models, a rebuild any artifact. A rebuild starts a new generation, which no cached unit matches.
+   * Queues a build, update or rebuild. An update needs an artifact a job made, from an older pipeline or
+   * older models, a rebuild any artifact. A rebuild starts a new generation, which no cached unit matches.
    */
   async request(input: AiJobRequest): Promise<AiJobRequestResult> {
     const feature = this.manageable(input.feature, input.actor);
@@ -109,7 +110,7 @@ export class AiJobsService {
     if (input.kind === 'rebuild' && !artifact) return { kind: 'refused', refusal: { reason: 'no-artifact' } };
     if (
       input.kind === 'update' &&
-      !(artifact && (artifact.pipeline !== feature.pipeline || modelsChanged(artifact.models, models, slotsOf(feature))))
+      !(artifact && !artifact.origin && (artifact.pipeline !== feature.pipeline || modelsChanged(artifact.models, models, slotsOf(feature))))
     ) {
       return { kind: 'refused', refusal: { reason: artifact ? 'up-to-date' : 'no-artifact' } };
     }
@@ -141,6 +142,11 @@ export class AiJobsService {
       generation,
     });
     return { kind: 'created', job };
+  }
+
+  /** Whether a job that will replace the subject's artifact is queued, running or paused. */
+  async isUnfinished(feature: string, subjectKey: string): Promise<boolean> {
+    return (await this.jobs.findUnfinished(feature, subjectKey)) !== null;
   }
 
   async artifactInfo(feature: string, subjectKey: string): Promise<AiArtifactInfo | null> {
@@ -267,15 +273,16 @@ export class AiJobsService {
   }
 
   /**
-   * Removes a subject's artifact, cancelling its unfinished job first so it cannot write a new one.
-   * Its cached units stay until the sweep finds them unused.
+   * Removes a subject's artifact with every copy of it, cancelling its unfinished job first so it
+   * cannot write a new one. Its cached units stay until the sweep finds them unused. `removed` is the
+   * subjects that had one.
    */
-  async remove(input: AiJobAction & { subjectRef: AiJobSubjectRef }): Promise<{ removed: boolean; cancelled: AiJobRow | null }> {
+  async remove(input: AiJobAction & { subjectRef: AiJobSubjectRef }): Promise<{ removed: string[]; cancelled: AiJobRow | null }> {
     const feature = this.manageable(input.feature, input.actor);
     const unfinished = await this.jobs.findUnfinished(feature.id, input.subjectKey);
     const cancel = unfinished ? await this.cancelJob(unfinished.id, input.actor) : null;
     const removed = await this.artifacts.remove(feature.id, input.subjectKey);
-    if (removed) {
+    if (removed.length > 0) {
       await this.recordAudit(
         feature,
         { subjectRef: input.subjectRef },
@@ -284,6 +291,7 @@ export class AiJobsService {
         `Deleted AI output (${feature.id})`,
         {
           cancelledJobId: cancel?.kind === 'cancelled' ? cancel.job.id : null,
+          ...(removed.length > 1 ? { copies: removed.length - 1 } : {}),
         },
       );
     }
@@ -297,6 +305,37 @@ export class AiJobsService {
   async moveArtifact(feature: string, fromKey: string, toKey: string): Promise<boolean> {
     this.feature(feature);
     return await this.artifacts.move(feature, fromKey, toKey);
+  }
+
+  /**
+   * Gives a subject an output no job made, such as one carried over from another copy of the same
+   * text. `expected` is the artifact it replaces, or null when there must be none, so a newer build
+   * is never written over. `origin` says where it came from, in the feature's own terms, and `copyOf`
+   * names the subject it is a copy of. `within` joins the write's transaction.
+   */
+  async replaceArtifact(input: {
+    feature: string;
+    subjectKey: string;
+    artifact: { format: number; pipeline: string; coverage: number; output: unknown; origin: Record<string, unknown>; copyOf?: string };
+    expected: string | null;
+    within?: AiArtifactWithin;
+  }): Promise<{ result: AiArtifactReplaceResult; sha256: string }> {
+    const feature = this.feature(input.feature);
+    const { output, ...facts } = input.artifact;
+    if (!feature.formats.includes(facts.format)) throw new Error(`${feature.id} has no format ${facts.format}`);
+    const payload = artifactPayload(output);
+    const result = await this.artifacts.replace(
+      { feature: feature.id, subjectKey: input.subjectKey, ...facts, ...payload },
+      input.expected,
+      input.within,
+    );
+    return { result, sha256: payload.sha256 };
+  }
+
+  /** Puts back an artifact that was kept, when the subject's artifact still is `expected`. `within` joins the write's transaction. */
+  async restoreArtifact(kept: Omit<AiArtifactRow, 'id'>, expected: string | null, within?: AiArtifactWithin): Promise<AiArtifactReplaceResult> {
+    this.feature(kept.feature);
+    return await this.artifacts.restore(kept, expected, within);
   }
 
   /**

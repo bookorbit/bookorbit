@@ -54,6 +54,7 @@
     "@tiptap/vue-3": "^3.35.1",
     "@types/howler": "^2.2.13",
     "@vueuse/core": "^15.1.0",
+    "@zip.js/zip.js": "^2.25.1",
     "canvas-confetti": "^1.9.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

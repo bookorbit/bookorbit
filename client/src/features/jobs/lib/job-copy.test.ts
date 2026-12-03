@@ -45,6 +45,16 @@ describe('job copy', () => {
     expect(jobPlaceText(job({ type: 'story-guide', status: 'running', position: 1 }))).toBeNull()
   })
 
+  it('words imported story guides as files on their way and choices to make', () => {
+    expect(jobTypeLabel('story-guide-import')).toBe('Story guide import')
+    const running = job({ type: 'story-guide-import', status: 'running', done: 17, total: 63 })
+    expect(jobSubjectLabel(running)).toBe('Imported story guides')
+    expect(jobOutcomeText(running) ?? jobPhaseText(running)).toBe('17 of 63')
+    expect(jobReasonText(job({ type: 'story-guide-import', shape: 'queue', status: 'needs-you', extra: { review: 3 } }))).toBe(
+      '3 guides to choose about',
+    )
+  })
+
   it('words read-aloud jobs the way the book page does', () => {
     expect(jobTypeLabel('read-along')).toBe('Read-aloud')
     expect(jobPlaceText(job({ type: 'read-along', status: 'queued', position: 2 }))).toBe('#2 in read-alouds')

@@ -15,6 +15,7 @@ import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
 import type { StoryGuideFixRow } from '../../../db/schema';
 import { AiJobsService } from '../../ai-jobs/ai-jobs.service';
 import { BookService } from '../../book/book.service';
+import { StoryGuideFixCopies } from '../copies/story-guide-fix-copies.service';
 import type { PutStoryGuideFixDto, StoryGuideFixesQueryDto } from '../dto/story-guide-fix.dto';
 import { StoryTextService } from '../story-text.service';
 import { isStoryTextFormat } from '../story-text.types';
@@ -88,6 +89,7 @@ export class StoryGuideFixesService {
     private readonly texts: StoryTextService,
     private readonly books: BookService,
     private readonly jobs: AiJobsService,
+    private readonly copies: StoryGuideFixCopies,
   ) {}
 
   /** Fixes changed after `since`, oldest change first, tombstones included, with the current matching. */
@@ -135,6 +137,7 @@ export class StoryGuideFixesService {
         errorMeta: { limit: STORY_GUIDE_FIXES_PER_TEXT_MAX },
       });
     }
+    if (result.outcome === 'written') await this.copies.spread(textKey);
     return toStoryGuideFix(result.row);
   }
 

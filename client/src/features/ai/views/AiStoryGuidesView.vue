@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import { ArrowDown, ArrowUp, ArrowUpDown, BookOpen, ChevronLeft, ChevronRight, Search, X } from '@lucide/vue'
+import { ArrowDown, ArrowUp, ArrowUpDown, BookOpen, ChevronLeft, ChevronRight, Download, Search, Upload, X } from '@lucide/vue'
 import { Permission, type StoryGuideListItem, type StoryGuideListSort, type StoryGuideModelHistory } from '@bookorbit/types'
 
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { buildStoryGuide, deleteStoryGuide } from '@/features/story-guide/api/story-guide.api'
+import StoryGuideBulkExportDialog from '@/features/story-guide/components/sharing/StoryGuideBulkExportDialog.vue'
 import { formatNumber } from '@/i18n/formatters'
 import { errorMessage } from '@/lib/api-json'
 import { formatBytes } from '@/lib/formatting'
@@ -37,11 +38,13 @@ const COLUMNS: readonly Column[] = [
 ]
 
 const { t } = useI18n()
-const { hasPermission } = usePermissions()
+const { hasPermission, isDemoRestrictedAccount } = usePermissions()
 const shelf = useStoryGuideShelf()
 const { query, sort, direction, offset, items, total, loading, failed, searching, summary, history, overviewLoading, overviewFailed } = shelf
 
 const canAct = computed(() => hasPermission(Permission.LibraryGenerateStoryGuide))
+const canShare = computed(() => canAct.value && !isDemoRestrictedAccount.value)
+const exporting = ref(false)
 const pageEnd = computed(() => Math.min(total.value, offset.value + items.value.length))
 const hasPrevious = computed(() => offset.value > 0)
 const hasNext = computed(() => offset.value + STORY_GUIDE_PAGE_SIZE < total.value)
@@ -76,6 +79,12 @@ const rebuildBody = computed(() => {
   const item = rebuilding.value
   if (item?.cost != null) return t('aiArea.storyGuides.rebuild.bodyCost', { name: guideName(item), cost: formatAiDollars(item.cost) })
   return t('aiArea.storyGuides.rebuild.body', { name: guideName(item) })
+})
+
+const deleteBody = computed(() => {
+  const name = guideName(deleting.value)
+  const copies = deleting.value?.copies ?? 0
+  return copies > 0 ? t('aiArea.storyGuides.delete.bodyCopies', { name, count: copies }) : t('aiArea.storyGuides.delete.body', { name })
 })
 
 function columnLabel(column: Column): string {
@@ -181,6 +190,14 @@ async function confirmDelete() {
   }
 }
 
+function startExport() {
+  exporting.value = true
+}
+
+function closeExport() {
+  exporting.value = false
+}
+
 function handleAllDeleted() {
   shelf.refresh()
 }
@@ -216,16 +233,38 @@ function handleAllDeleted() {
     <section class="overflow-hidden rounded-xl border border-border bg-card shadow-xs" aria-labelledby="ai-story-guides-list-title">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
         <h3 id="ai-story-guides-list-title" class="text-sm font-semibold text-foreground">{{ t('aiArea.storyGuides.list.title') }}</h3>
-        <div class="relative w-full sm:w-64">
-          <Search class="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            v-model="query"
-            type="search"
-            class="h-8 ps-8 text-sm"
-            :placeholder="t('aiArea.storyGuides.list.search')"
-            :aria-label="t('aiArea.storyGuides.list.search')"
-            data-testid="ai-story-guides-search"
-          />
+        <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div class="relative w-full sm:w-64">
+            <Search class="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              v-model="query"
+              type="search"
+              class="h-8 ps-8 text-sm"
+              :placeholder="t('aiArea.storyGuides.list.search')"
+              :aria-label="t('aiArea.storyGuides.list.search')"
+              data-testid="ai-story-guides-search"
+            />
+          </div>
+          <template v-if="canShare">
+            <Button size="sm" variant="outline" class="max-sm:flex-1" as-child>
+              <RouterLink :to="{ name: 'jobs-imported-guides' }" data-testid="ai-story-guides-import">
+                <Download class="size-[15px]" aria-hidden="true" />
+                {{ t('book.detail.storyGuide.actions.import') }}
+              </RouterLink>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              class="max-sm:flex-1"
+              :disabled="!summary || summary.count === 0"
+              data-testid="ai-story-guides-export"
+              @click="startExport"
+            >
+              <Upload class="size-[15px]" aria-hidden="true" />
+              {{ t('storyGuideImports.export.all') }}
+            </Button>
+          </template>
         </div>
       </div>
 
@@ -365,6 +404,7 @@ function handleAllDeleted() {
       <AiStoryGuidesData @deleted="handleAllDeleted" />
     </div>
 
+    <StoryGuideBulkExportDialog :open="exporting" selection="all" @close="closeExport" />
     <ConfirmDialog
       :open="rebuildOpen"
       :title="t('aiArea.storyGuides.rebuild.title')"
@@ -378,7 +418,7 @@ function handleAllDeleted() {
     <ConfirmDialog
       :open="deleteOpen"
       :title="t('aiArea.storyGuides.delete.title')"
-      :description="t('aiArea.storyGuides.delete.body', { name: guideName(deleting) })"
+      :description="deleteBody"
       :confirm-label="t('aiArea.storyGuides.delete.confirm')"
       :busy="busy"
       @confirm="confirmDelete"

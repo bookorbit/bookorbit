@@ -215,6 +215,21 @@ describe('Book merge (e2e)', () => {
         .returning({ revision: schema.storyEdits.revision });
       const highestBefore = Math.max(...before.map((row) => row.revision));
 
+      // Story guide files waiting for a decision: one was sent to both books, the other to the source alone.
+      const guideFile = (bookId: number, name: string) => ({
+        userId: adminId,
+        fileName: `${name}.storyguide`,
+        fileSha256: createHash('sha256').update(name).digest('hex'),
+        size: 3,
+        file: Buffer.from('abc'),
+        bookId,
+        status: 'choose',
+      });
+      const [keptImport, , movedImport] = await ctx.db
+        .insert(schema.storyGuideImports)
+        .values([guideFile(keptId, 'both'), guideFile(sourceId, 'both'), guideFile(sourceId, 'source')])
+        .returning({ id: schema.storyGuideImports.id });
+
       const { preview: previewed, job } = await previewAndMerge(ctx.adminToken, { targetBookId: keptId, sourceBookIds: [sourceId] });
       expect(previewed.userData.own.map((count) => count.category)).toEqual(expect.arrayContaining(['readingHistory', 'annotations', 'collections']));
       expect(previewed.userData.otherReadersAffected).toBe(true);
@@ -258,6 +273,11 @@ describe('Book merge (e2e)', () => {
         [keptOnly]: { name: 'Stilgar' },
       });
       expect(corrections.every((row) => row.revision > highestBefore)).toBe(true);
+      const imports = await ctx.db.select().from(schema.storyGuideImports).where(eq(schema.storyGuideImports.userId, adminId));
+      expect(imports.map((row) => [row.id, row.bookId])).toEqual([
+        [keptImport.id, keptId],
+        [movedImport.id, keptId],
+      ]);
       const shelved = await ctx.db.select().from(schema.collectionBooks).where(eq(schema.collectionBooks.collectionId, shelf.id));
       expect(shelved.map((row) => row.bookId)).toEqual([keptId]);
 

@@ -11,7 +11,7 @@ import { usePermissions } from '@/features/auth/composables/usePermissions'
 
 const route = useRoute()
 const { t } = useI18n()
-const { hasPermission } = usePermissions()
+const { hasPermission, isDemoRestrictedAccount } = usePermissions()
 
 interface JobsSection {
   label: string
@@ -19,10 +19,12 @@ interface JobsSection {
 }
 
 const manages = computed(() => hasPermission(Permission.ManageAppSettings))
+const imports = computed(() => hasPermission(Permission.LibraryGenerateStoryGuide) && !isDemoRestrictedAccount.value)
 
 const sections = computed<JobsSection[]>(() => {
   const result: JobsSection[] = [{ label: t('aiArea.sections.activity'), routeName: 'jobs-activity' }]
   if (manages.value) result.push({ label: t('aiArea.sections.storyGuides'), routeName: 'jobs-story-guides' })
+  if (imports.value) result.push({ label: t('storyGuideImports.title'), routeName: 'jobs-imported-guides' })
   return result
 })
 </script>

@@ -704,6 +704,19 @@
   {
     "file": "server/src/modules/book/book.controller.ts",
     "className": "BookController",
+    "methodName": "getPersonalNote",
+    "httpMethod": "GET",
+    "path": "/books/:id/personal-note",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/book/book.controller.ts",
+    "className": "BookController",
     "methodName": "updateMetadata",
     "httpMethod": "PATCH",
     "path": "/books/:id/metadata",
