@@ -694,6 +694,23 @@
         "achievementsDisabled": "Erfolge deaktiviert",
         "achievementsSaveFailed": "Fehler beim Aktualisieren der Erfolgseinstellung"
       },
+      "achievementReset": {
+        "title": "Erfolge zurücksetzen",
+        "hint": "Neu beginnen und nur Lesezeit ab einem gewählten Tag zählen.",
+        "action": "Zurücksetzen",
+        "dialogTitle": "Erfolge zurücksetzen?",
+        "dialogDescription": "Alle erhaltenen Erfolge werden entfernt, und nur Lesezeit ab dem Starttag zählt wieder dafür. Erfolge zur Bibliothek selbst, etwa zur Anzahl der Bücher, werden sofort wieder vergeben.",
+        "startLegend": "Zählung beginnt",
+        "startTomorrow": "Morgen",
+        "startTomorrowHint": "Nichts, was bis einschließlich heute erfasst wurde, zählt, auch kein neuer Import.",
+        "startDate": "Ab einem Datum",
+        "startDateHint": "Lesezeit ab dem gewählten Tag zählt wieder.",
+        "dateLabel": "Erster Tag, der zählt",
+        "confirm": "Erfolge zurücksetzen",
+        "done": "Erfolge zurückgesetzt. Zählung ab {date}.",
+        "doneNoDate": "Erfolge zurückgesetzt.",
+        "failed": "Erfolge konnten nicht zurückgesetzt werden"
+      },
       "preferences": {
         "saveFailed": "Einstellungen konnten nicht gespeichert werden",
         "saved": "Einstellungen gespeichert"
@@ -1757,6 +1774,9 @@
           "statusWorking": "Funktioniert, getestet {time}",
           "statusFailing": "Fehlerhaft seit {time}",
           "statusUntested": "Nicht getestet",
+          "statusQuota": "Kontingent aufgebraucht",
+          "quotaUntil": "{model}: Kontingent bis {time} aufgebraucht.",
+          "quotaChecking": "{model}: Kontingent aufgebraucht. Es wird alle 15 Minuten erneut geprüft.",
           "unusable": "Diese Serverversion unterstützt den API-Typ dieses Anbieters nicht.",
           "providerSaid": "Meldung des Anbieters: {message}",
           "test": "Testen",
@@ -1764,6 +1784,8 @@
           "deleteNamed": "{name} löschen",
           "testPassed": "{name} hat den Test bestanden",
           "testFailed": "{name} hat den Test nicht bestanden",
+          "testQuota": "{name} hat geantwortet, aber das Kontingent ist aufgebraucht. Anfragen warten, bis es zurückgesetzt wird.",
+          "testQuotaUntil": "{name} hat geantwortet, aber das Kontingent ist bis {time} aufgebraucht. Anfragen warten bis dahin.",
           "deleteTitle": "{name} löschen?",
           "deleteConfirm": "Bereits über diesen Anbieter erfasste Nutzung bleibt in der Nutzungsansicht erhalten. Dies kann nicht rückgängig gemacht werden.",
           "deleted": "{name} gelöscht",
@@ -2216,6 +2238,8 @@
           "spend-limit": "Das Anbieterkonto hat sein Ausgabenlimit erreicht.",
           "rate-limited": "Der Anbieter hat Anfragen begrenzt. Versuchen Sie es gleich noch einmal.",
           "rateLimitedRetry": "Der Anbieter hat Anfragen begrenzt. Versuchen Sie es in {seconds} s erneut.",
+          "quota": "Das Kontingent des Anbieters ist aufgebraucht. Anfragen warten, bis es zurückgesetzt wird.",
+          "quotaUntil": "Das Kontingent des Anbieters ist bis {time} aufgebraucht. Anfragen warten bis dahin.",
           "model-missing": "Modell nicht gefunden.",
           "no-model": "Kein Modell zum Testen vorhanden. Geben Sie den Modellnamen ein.",
           "no-model-list": "Dieser Anbieter hat keine Modellliste; geben Sie den Modellnamen ein.",
@@ -2934,7 +2958,7 @@
           "makeFirst": "Setze überall an erster Stelle",
           "makeLast": "Setze überall an letzter Stelle",
           "removeEverywhere": "Aus allen Feldern entfernen",
-          "audioCoverOrderKept": "Durch die Neuordnung wird die Hörbuch-Cover-Regel übersprungen, die die Hörbuchquellen zuerst behält.",
+          "audioCoverOrderKept": "Durch die Neuordnung wird die Hörbuchcover-Regel übersprungen, die die Hörbuchquellen zuerst behält.",
           "allFields": "Alle Felder",
           "overridesOnly": "Nur Überschriebene",
           "clearFilters": "Filter zurücksetzen"
@@ -3850,8 +3874,8 @@
         "resultCopyFailed": "Fehler beim Kopieren des gefundenen Ergebnisses",
         "sampleBookNote": "Beispielbuch für jede Vorschau verwendet",
         "missingMetadata": "Wenn Metadaten fehlen",
-        "readaloudComparison": "Vorlesevergleich",
-        "readaloudEpub": "Vorlesen EPUB",
+        "readaloudComparison": "Mitlesefassungvergleich",
+        "readaloudEpub": "Mitlese-EPUB",
         "plainEpub": "Einfach EPUB",
         "caseNoSeriesLabel": "Ohne Reihe",
         "caseNoYearLabel": "Ohne Jahr",
@@ -4664,6 +4688,23 @@
           "test": "Verbindung testen",
           "testSaveFirst": "Änderungen vor dem Testen speichern",
           "testOk": "Verbunden mit ${name}",
+          "account": {
+            "hint": "So, wie die Quelle dieses Konto beschreibt. Wird beim Öffnen dieser Seite abgerufen.",
+            "refresh": "Konto erneut abrufen",
+            "loading": "Konto wird abgerufen ...",
+            "failed": "Die Quelle hat keine Kontodaten geliefert: {error}",
+            "failedNoReason": "Die Quelle hat keine Kontodaten geliefert.",
+            "className": "Benutzerklasse",
+            "vipUntil": "VIP bis {date}",
+            "unsatisfied": "Unerfüllte Torrents",
+            "unsatisfiedOf": "{count} von {limit}",
+            "atLimit": "Limit erreicht. Die Quelle lehnt neue Downloads ab, bis einige davon das Seeding abgeschlossen haben.",
+            "nearLimit": "Limit fast erreicht. Sobald es erreicht ist, lehnt die Quelle neue Downloads ab.",
+            "freeleechTokens": "Freeleech-Wedges",
+            "bonusPoints": "Bonuspunkte",
+            "ratio": "Ratio",
+            "checkedAt": "Abgerufen {time}"
+          },
           "toggleAria": "Suche mit {name}",
           "enabledNotice": "{name} wird durchsucht",
           "disabledNotice": "{name} wird nicht durchsucht",
@@ -4830,6 +4871,16 @@
             "unused": "Keine Quelle verwendet es noch",
             "update": "Plugin updaten",
             "checkUpdates": "Nach Updates suchen",
+            "checkNow": "Jetzt prüfen",
+            "checkNowAria": "Jetzt nach Updates für {label} suchen",
+            "checkAndInstall": "Prüfen und installieren",
+            "checkAndInstallAria": "Neuestes Update für {label} suchen und installieren",
+            "installVersion": "{version} installieren",
+            "installVersionAria": "Update {version} für {label} installieren",
+            "checkedAt": "Geprüft {time}",
+            "checkedCurrent": "{label} ist aktuell.",
+            "checkedAvailable": "Version {version} von {label} ist verfügbar.",
+            "checkedCustom": "{label} ist ein eigener Build, daher gibt es nichts zu installieren.",
             "updateCheckComplete": "Plugin-Update-Überprüfung abgeschlossen.",
             "updateCheckFailed": "Es konnte nicht nach Plugin-Updates gesucht werden.",
             "updateInspectFailed": "Das veröffentlichte Plugin-Update konnte nicht überprüft werden.",
@@ -5044,6 +5095,7 @@
         "editClientName": "{name} bearbeiten",
         "sections": {
           "connection": "Verbindung",
+          "account": "Konto",
           "search": "Was gesucht werden soll",
           "access": "Zugriff",
           "seeding": "Seeding",
@@ -5124,7 +5176,7 @@
         "bookDockIntake": "Ablageordner, Metadatenabruf und automatisches Einsortieren für eingehende Bücher.",
         "auditLog": "Wer was wann geändert hat.",
         "requests": "Quellen, Download-Clients und was mit einem Buch passiert, wenn es heruntergeladen wird.",
-        "readerTts": "Standardwerte für Stimme, Geschwindigkeit und Vorlesen.",
+        "readerTts": "Mitlese Standardwerte für Stimme, Geschwindigkeit und Vorlesen.",
         "adminTts": "Text-to-Speech-Engines, die allen Lesern auf diesem Server zur Verfügung stehen.",
         "adminAi": "KI-Anbieter, Modelle und Ausgabenlimits für KI-Funktionen.",
         "apiKeys": "Schlüssel, mit denen Skripte und andere Apps BookOrbit in Ihrem Namen nutzen können.",
@@ -5236,6 +5288,7 @@
       "collection": "Sammlung",
       "shareOfTiers": "{percent} jeder Stufe",
       "tiersEarned": "{earned} von {total} Stufen erreicht",
+      "countingFrom": "Zählung ab {date}",
       "closest": "Kurz vor der Freischaltung",
       "allInProgress": "Alle {count}",
       "tierOfSet": "Stufe {tier} von {set}",
@@ -6458,7 +6511,7 @@
       "BookBulkMetadataRefresh": "Buchmetadaten aktualisieren",
       "BookBulkDelete": "Bücher löschen",
       "BookBulkCoverReextract": "Buchcover neu extrahieren",
-      "BookBulkEmbedAudioCover": "Hörbuch-Cover in Mitlese-EPUBs einbetten",
+      "BookBulkEmbedAudioCover": "Hörbuchcover in Mitlese-EPUBs einbetten",
       "BookBulkSetStatus": "Buchstatus festlegen",
       "BookBulkSetRating": "Buchbewertung festlegen",
       "BookBulkSetMetadata": "Buchmetadaten festlegen",
@@ -6472,7 +6525,7 @@
       "BookDuplicatesResolve": "Doppelte Bücher auflösen",
       "BookReadingStateReset": "Lesestatus zurücksetzen",
       "BookWriteAndRename": "Metadaten schreiben und Datei umbenennen",
-      "BookEmbedAudioCover": "Hörbuch-Cover in Mitlese-EPUB einbetten",
+      "BookEmbedAudioCover": "Hörbuchcover in Mitlese-EPUB einbetten",
       "CollectionCreate": "Sammlung erstellen",
       "CollectionUpdate": "Sammlung aktualisieren",
       "CollectionDelete": "Sammlung löschen",
@@ -7210,7 +7263,21 @@
       "sendViaEmail": "Per E-Mail senden",
       "rate": "Mit {star} bewerten",
       "openAs": "Als {format} öffnen",
-      "openReadAlong": "Mitlese-EPUB öffnen"
+      "openReadAlong": "Mitlese-EPUB öffnen",
+      "organize": "Organisieren",
+      "create": "Erstellen",
+      "storyGuide": "Story-Guide …",
+      "readAloud": "Mitlese-EPUB …",
+      "buildStoryGuide": "Story-Guide erstellen …",
+      "createReadAloud": "Mitlese-EPUB erstellen …"
+    },
+    "storyGuideBuild": {
+      "cannotTitle": "Story-Guide kann nicht erstellt werden",
+      "alreadyBuilding": "Für dieses Buch wird bereits ein Story-Guide erstellt. Den Fortschritt sehen Sie auf seiner Seite.",
+      "alreadyBuilt": "Dieses Buch hat bereits einen Story-Guide.",
+      "unavailable": "Für dieses Buch kann kein Story-Guide erstellt werden.",
+      "openBook": "Buch öffnen",
+      "queued": "Story-Guide für {title} eingereiht."
     },
     "refreshMetadata": {
       "success": "Metadaten aktualisiert",
@@ -7224,22 +7291,22 @@
     },
     "audioCoverEmbed": {
       "action": "In Mitlese-EPUB einbetten",
-      "actionHint": "Schreibt dieses Hörbuch-Cover in die Mitlese-EPUB-Datei des Buchs, damit es mit der Datei mitreist.",
+      "actionHint": "Schreibt dieses Hörbuchcover in die Mitlese-EPUB-Datei des Buchs, damit es mit der Datei mitreist.",
       "inProgress": "Wird eingebettet ...",
-      "bulkInProgress": "Hörbuch-Cover werden eingebettet",
-      "requestFailed": "Das Hörbuch-Cover konnte nicht eingebettet werden",
-      "bulkFailed": "Die Hörbuch-Cover konnten nicht eingebettet werden",
-      "bulkCompleted": "Hörbuch-Cover in {embedded} von {processed, plural, one {# Buch} other {# Büchern}} eingebettet",
-      "bulkCompletedWithFailures": "Hörbuch-Cover in {embedded} von {processed, plural, one {# Buch} other {# Büchern}} eingebettet, {failed} fehlgeschlagen",
+      "bulkInProgress": "Hörbuchcover werden eingebettet",
+      "requestFailed": "Das Hörbuchcover konnte nicht eingebettet werden",
+      "bulkFailed": "Die Hörbuchcover konnten nicht eingebettet werden",
+      "bulkCompleted": "Hörbuchcover in {embedded} von {processed, plural, one {# Buch} other {# Büchern}} eingebettet",
+      "bulkCompletedWithFailures": "Hörbuchcover in {embedded} von {processed, plural, one {# Buch} other {# Büchern}} eingebettet, {failed} fehlgeschlagen",
       "results": {
-        "embedded": "Hörbuch-Cover in das Mitlese-EPUB eingebettet",
-        "unchanged": "Das Mitlese-EPUB enthält dieses Hörbuch-Cover bereits",
+        "embedded": "Hörbuchcover in das Mitlese-EPUB eingebettet",
+        "unchanged": "Das Mitlese-EPUB enthält dieses Hörbuchcover bereits",
         "no_read_along_file": "Dieses Buch hat kein Mitlese-EPUB",
-        "no_audio_cover": "Dieses Buch hat kein Hörbuch-Cover zum Einbetten",
+        "no_audio_cover": "Dieses Buch hat kein Hörbuchcover zum Einbetten",
         "write_disabled": "Diese Bibliothek schreibt nicht in Mitlese-EPUBs. Aktivieren Sie dies in den Einstellungen der Bibliothek zum Schreiben in Dateien.",
         "over_size_limit": "Das Mitlese-EPUB ist größer als das Größenlimit dieser Bibliothek für Schreibvorgänge",
         "unsupported": "In das Mitlese-EPUB kann nicht geschrieben werden",
-        "failed": "Das Hörbuch-Cover konnte nicht eingebettet werden: {reason}"
+        "failed": "Das Hörbuchcover konnte nicht eingebettet werden: {reason}"
       }
     },
     "readStatus": {
@@ -7875,11 +7942,11 @@
         "slotEbookName": "Buchcover",
         "slotAudioName": "Hörbuch-Cover",
         "editingEbook": "Buchcover wird bearbeitet",
-        "editingAudio": "Hörbuch-Cover wird bearbeitet",
+        "editingAudio": "Hörbuchcover wird bearbeitet",
         "lockEbookCover": "Buchcover sperren",
         "unlockEbookCover": "Buchcover entsperren",
         "lockAudioCover": "Hörbuch-Cover sperren",
-        "unlockAudioCover": "Hörbuch-Cover entsperren",
+        "unlockAudioCover": "Hörbuchcover entsperren",
         "viewLarger": "Vergrößert anzeigen",
         "viewLargerEbook": "Größeres Buchcover anzeigen",
         "viewLargerAudio": "Größeres Hörbuch-Cover anzeigen",
@@ -7902,7 +7969,7 @@
         "authorField": "Autor",
         "sourceField": "Quelle",
         "allSources": "Alle Quellen",
-        "audiobookCovers": "Hörbuch-Cover",
+        "audiobookCovers": "Hörbuchcover",
         "squareHint": "(quadratisch)",
         "searching": "Suche läuft ...",
         "findCovers": "Cover finden",
@@ -7932,22 +7999,26 @@
           "editAria": "Persönliche Rezension bearbeiten",
           "placeholder": "Private Rezension",
           "clearAria": "Persönliche Rezension löschen",
-          "cancelEditAria": "Bearbeitung der persönlichen Rezension abbrechen"
+          "cancelEditAria": "Bearbeitung der persönlichen Rezension abbrechen",
+          "read": "Rezension lesen",
+          "add": "Persönliche Rezension hinzufügen",
+          "updated": "Aktualisiert {date}",
+          "saveFailed": "Die persönliche Rezension konnte nicht gespeichert werden."
         },
         "editCover": "Cover bearbeiten",
         "viewCover": "Größeres Cover anzeigen",
         "coverStack": {
           "show": {
             "ebook": "Buchcover anzeigen",
-            "audio": "Hörbuch-Cover anzeigen"
+            "audio": "Hörbuchcover anzeigen"
           },
           "front": {
             "ebook": "Buchcover wird angezeigt",
-            "audio": "Hörbuch-Cover wird angezeigt"
+            "audio": "Hörbuchcover wird angezeigt"
           }
         },
         "readAloudInvite": {
-          "chip": "Vorlesen",
+          "chip": "Mitlesen",
           "title": "Ein Mitlese-EPUB aus EPUB und Hörbuch dieses Buchs erstellen"
         },
         "finished": "Beendet",
@@ -7973,7 +8044,7 @@
             "disabled": "Synchronisierung aus",
             "unavailable": "Synchronisierungsproblem"
           },
-          "chipAria": "Fortschrittssynchronisierung beim Vorlesen: {status}",
+          "chipAria": "Fortschrittssynchronisierung beim Mitlesen: {status}",
           "noneYet": "Noch kein Mitlese-EPUB. Erstellen Sie eines, um Positionen zwischen Hörbuch und Text zu synchronisieren.",
           "enabledDescription": "Hörbuch, Webreader, Kobo und KOReader bleiben synchron.",
           "disabledDescription": "Jedes Format behält seine eigene Leseposition.",
@@ -8760,8 +8831,8 @@
               "file_added": "Als neue Datei gespeichert",
               "file_replaced": "Das vorhandene Mitlese-EPUB wurde ersetzt",
               "file_already_attached": "Das Buch hatte diese Datei bereits",
-              "audio_cover_embedded": "Hörbuch-Cover zur Datei hinzugefügt",
-              "audio_cover_failed": "Das Hörbuch-Cover konnte der Datei nicht hinzugefügt werden",
+              "audio_cover_embedded": "Hörbuchcover zur Datei hinzugefügt",
+              "audio_cover_failed": "Das Hörbuchcover konnte der Datei nicht hinzugefügt werden",
               "replace_target_missing": "Das zu ersetzende Mitlese-EPUB war nicht mehr vorhanden, daher wurde eine neue Datei hinzugefügt",
               "replace_not_permitted": "Das Ersetzen des Mitlese-EPUBs war nicht mehr erlaubt, daher wurde eine neue Datei hinzugefügt",
               "job_completed": "Der Worker ist fertig",
@@ -9170,8 +9241,8 @@
             "title": "Titel aus dem E-Book"
           },
           "readAlong": {
-            "menu": "Aus dem Vorlese-EPUB",
-            "title": "Kapitel aus der Vorlesefassung"
+            "menu": "Aus dem Mitlese-EPUB",
+            "title": "Kapitel aus der Mitlesefassung"
           },
           "import": {
             "menu": "Importieren...",
@@ -9857,6 +9928,9 @@
           "pausedOverEstimate": "Pausiert: Diese Erstellung kostet mehr als erwartet.",
           "pausedProviderAuth": "Pausiert: Der KI-Anbieter hat den Schlüssel nicht akzeptiert.",
           "pausedProviderDown": "Pausiert: Der KI-Anbieter antwortet nicht. Es wird weiter versucht.",
+          "pausedQuota": "Pausiert: Das Kontingent des KI-Anbieters ist aufgebraucht. Der Vorgang wird fortgesetzt, sobald es zurückgesetzt ist.",
+          "pausedQuotaUntil": "Pausiert bis {time}: Das Kontingent des KI-Anbieters ist aufgebraucht.",
+          "quotaGaveUp": "Gestoppt: Das Kontingent des KI-Anbieters war zu lange aufgebraucht.",
           "pausedModelMissing": "Pausiert: Das KI-Modell ist nicht mehr verfügbar.",
           "pausedSlotEmpty": "Pausiert: Für Story-Guides ist kein KI-Modell ausgewählt.",
           "pausedOff": "Pausiert: Story-Guides wurden auf diesem Server deaktiviert.",
@@ -9942,7 +10016,7 @@
         "missingFiles": "Auf fehlende Dateien filtern",
         "withCovers": "Auf Bücher mit Cover filtern",
         "missingCovers": "Auf Bücher ohne Cover filtern",
-        "missingAudioCovers": "Auf Bücher ohne Hörbuch-Cover filtern",
+        "missingAudioCovers": "Auf Bücher ohne Hörbuchcover filtern",
         "withValues": "Auf Zeilen mit Werten filtern",
         "emptyRows": "Leere Zeilen filtern"
       },
@@ -11468,6 +11542,9 @@
       "summaryFiltered": "{shown} von {count, plural, one {# Veröffentlichung} other {# Veröffentlichungen}}",
       "allFreeleech": "alles Freeleech",
       "allLanguage": "alle {language}",
+      "allNarrator": "alle gesprochen von {name}",
+      "allSeries": "alle aus {series}",
+      "allDramatized": "alle als Hörspiel",
       "allFormat": "alle {format}",
       "allIndexer": "alle von {name}",
       "allProtocol": {
@@ -11557,6 +11634,7 @@
       "sort": {
         "score": "Beste Übereinstimmung",
         "seeders": "Sämaschinen",
+        "grabs": "Downloads",
         "size": "Größe",
         "bitrate": "Bitrate",
         "added": "Datum hinzugefügt"
@@ -11627,6 +11705,11 @@
       "freeleech": "Freeleech",
       "vipOnly": "Nur VIP",
       "hideVipOnly": "Nur VIP ausblenden",
+      "abridged": "Gekürzt",
+      "dramatized": "Hörspiel",
+      "hideAbridged": "Gekürzte ausblenden",
+      "hideDramatized": "Hörspiele ausblenden",
+      "grabCount": "{count, plural, one {# Download} other {# Downloads}}",
       "noneMatchedProfile": "Keine Veröffentlichung entspricht Ihrem Profil für dieses Medium, daher wird keine automatisch heruntergeladen. Sie können weiterhin eine manuell senden. Um die Auswahl zu erweitern, fügen Sie unter den vorhandenen Stufen eine Stufe mit weniger Bedingungen hinzu.",
       "profileMismatch": {
         "summary": "{count, plural, one {# Veröffentlichung wurde gefunden, aber der automatische Download überspringt sie, weil sie keiner Profilstufe für {medium} entspricht.} other {# Veröffentlichungen wurden gefunden, aber der automatische Download überspringt sie, weil keine einer Profilstufe für {medium} entspricht.}} Übereinstimmungswert und Profilregeln werden getrennt geprüft. Sie können weiterhin auf Senden klicken.",
@@ -11671,6 +11754,23 @@
         }
       },
       "alreadyGrabbed": "Bereits entführt",
+      "narrator": "Sprecher",
+      "narratedBy": "Gesprochen von {names}",
+      "moreNarrators": "+{count}",
+      "series": "Reihe",
+      "seriesBook": "Band {position} von {name}",
+      "seriesBooks": "Bände {position} von {name}",
+      "seriesPart": "Teil von {name}",
+      "moreSeries": "+{count}",
+      "coverLightbox": {
+        "title": "Cover des Releases",
+        "description": "Das Cover, das die Quelle für dieses Release anzeigt.",
+        "open": "Cover von {title} vergrößern",
+        "previous": "Vorheriges Cover",
+        "next": "Nächstes Cover",
+        "position": "{current} von {total}",
+        "peekHint": "Zum Vergrößern klicken"
+      },
       "freeleechLabel": "Freeleech",
       "published": "Veröffentlicht",
       "scoreLabel": "Match-Score {score} von 100",
@@ -11696,7 +11796,8 @@
         "suspiciousSize": "Unwahrscheinliche Größe {detail}",
         "seeders": "{detail} Sämaschinen",
         "freeleech": "Freeleech",
-        "likelySeveralBooks": "{detail} Dateien, möglicherweise mehrere Bücher"
+        "likelySeveralBooks": "{detail} Dateien, möglicherweise mehrere Bücher",
+        "abridged": "Gekürzt"
       },
       "errors": {
         "loadFailed": "Es konnte nicht nach Veröffentlichungen gesucht werden"
@@ -12574,8 +12675,8 @@
       "refreshConfirm": "{count, plural, one {Metadaten für # Buch aktualisieren?} other {Metadaten für # Bücher aktualisieren?}}",
       "refreshConfirmAction": "Aktualisieren",
       "reExtractCover": "Cover erneut extrahieren",
-      "embedAudioCover": "Hörbuch-Cover in Mitlese-EPUBs einbetten",
-      "embedAudioCoverConfirm": "{count, plural, one {Hörbuch-Cover in das Mitlese-EPUB von # Buch einbetten? Jedes EPUB wird neu geschrieben.} other {Hörbuch-Cover in die Mitlese-EPUBs von # Büchern einbetten? Jedes EPUB wird neu geschrieben.}}",
+      "embedAudioCover": "Hörbuchcover in Mitlese-EPUBs einbetten",
+      "embedAudioCoverConfirm": "{count, plural, one {Hörbuchcover in das Mitlese-EPUB von # Buch einbetten? Jedes EPUB wird neu geschrieben.} other {Hörbuchcover in die Mitlese-EPUBs von # Büchern einbetten? Jedes EPUB wird neu geschrieben.}}",
       "embedAudioCoverConfirmAction": "Einbetten",
       "metadataLock": "Metadatensperre",
       "lockAll": "Alle sperren",
@@ -12648,6 +12749,7 @@
       "facts": {
         "books": "{count, plural, one {# Buch} other {# Bücher}}",
         "booksOf": "{matching} von {total, plural, one {# Buch} other {# Bücher}}",
+        "editions": "{count, plural, one {# Ausgabe} other {# Ausgaben}}",
         "authors": "{count, plural, one {# Autor} other {# Autoren}}",
         "series": "{count, plural, one {# Reihe} other {# Reihen}}",
         "scanned": "{time} gescannt",
@@ -13385,7 +13487,7 @@
       "total": "{size} insgesamt",
       "send": "{count, plural, one {Senden Sie} other {Senden Sie # E-Mails}}",
       "noFormat": "Kein {format}, bekommt {got}",
-      "readAlong": "Vorlesen, {size}",
+      "readAlong": "Mitlesefassung, {size}",
       "overKindle": "{size}, über das 50-MB-Limit von Kindle",
       "overGmail": "{size}, über das 25 MB Limit von Google Mail",
       "kindleRejects": "Kindle lehnt {format} ab",
@@ -13851,7 +13953,7 @@
           "portrait": "Hochformat",
           "square": "Quadratisch",
           "hint": "Hochformat für E-Book- oder gemischte Bibliotheken. Quadratisch für reine Hörbuch-Bibliotheken.",
-          "hintSlots": "Hochformat für E-Book- oder gemischte Bibliotheken, quadratisch für reine Hörbuch-Bibliotheken. Ein Buch mit E-Book und Hörbuch zeigt in einer Hochformat-Bibliothek sein Buchcover und in einer quadratischen Bibliothek sein Hörbuch-Cover."
+          "hintSlots": "Hochformat für E-Book- oder gemischte Bibliotheken, quadratisch für reine Hörbuch-Bibliotheken. Ein Buch mit E-Book und Hörbuch zeigt in einer Hochformat-Bibliothek sein Buchcover und in einer quadratischen Bibliothek sein Hörbuchcover."
         },
         "icon": {
           "label": "Symbol",
@@ -14187,7 +14289,7 @@
         "cover": {
           "title": "Cover-Bild einbeziehen",
           "hint": "Schreibt das gespeicherte Cover zurück in unterstützte Dateiformate.",
-          "mediumHint": "Schreibt das gespeicherte Cover auch in die Datei. E-Book-Dateien erhalten das Buchcover, Audiodateien das Hörbuch-Cover; eine Datei, für die kein Cover vorhanden ist, behält ihr eigenes."
+          "mediumHint": "Schreibt das gespeicherte Cover auch in die Datei. E-Book-Dateien erhalten das Buchcover, Audiodateien das Hörbuchcover; eine Datei, für die kein Cover vorhanden ist, behält ihr eigenes."
         },
         "allFiles": {
           "title": "In jede Datei eines Buches schreiben",
@@ -15770,6 +15872,10 @@
       "allHighlights": "{count, plural, one {Die Markierung aus diesem Lesedurchgang} other {Alle # Markierungen aus diesem Lesedurchgang}}",
       "readingLog": "Leseprotokoll"
     },
+    "personalReview": {
+      "loading": "Persönliche Rezension wird geladen",
+      "failed": "Die persönliche Rezension konnte nicht geladen werden."
+    },
     "rating": {
       "group": "Diesen Lesedurchgang bewerten",
       "rate": "{count, plural, one {Mit # Stern bewerten} other {Mit # Sternen bewerten}}",
@@ -16488,18 +16594,18 @@
     },
     "bulkRename": {
       "library": "Bibliothek",
-      "selectLibraryPlaceholder": "Bibliothek auswählen...",
+      "selectLibraryPlaceholder": "Bibliothek auswählen ...",
       "noEligibleLibraries": "Für keine Bibliothek ist das Umbenennen von Dateien aktiviert. Aktivieren Sie es in den Bibliothekseinstellungen.",
       "refresh": "Aktualisieren",
       "previewFailed": "Vorschau konnte nicht geladen werden",
       "executionFailed": "Massenumbenennung fehlgeschlagen",
       "openBookDetails": "Buchdetails öffnen",
       "openBook": "Buch öffnen",
-      "toRenameCount": "{count, plural, =0 {nichts zum Umbenennen} one {# zum Umbenennen} other {# zum Umbenennen}}",
-      "applyCount": "{count, plural, one {Umbenennen # anwenden} other {# Umbenennungen anwenden}}",
+      "toRenameCount": "{count, plural, =0 {nichts umzubenennen} one {# umzubenennen} other {# umzubenennen}}",
+      "applyCount": "{count, plural, one {# Umbenennung anwenden} other {# Umbenennungen anwenden}}",
       "search": {
-        "placeholder": "Finden Sie ein Buch oder einen Pfad",
-        "label": "Finde ein Buch",
+        "placeholder": "Buch oder Pfad suchen",
+        "label": "Buch suchen",
         "clear": "Suche löschen"
       },
       "filter": {
@@ -16520,19 +16626,19 @@
         "unchanged": "Bereits korrekt",
         "noPattern": "Kein Benennungsmuster",
         "error": "Fehlerhaft",
-        "includeAll": "Alle {kind} Umbenennungen einbeziehen",
+        "includeAll": "Alle Umbenennungen vom Typ {kind} einbeziehen",
         "expand": "{kind} erweitern",
-        "collapse": "Reduzieren {kind}",
+        "collapse": "{kind} reduzieren",
         "heldBack": "Diese können nicht umbenannt werden"
       },
       "changeKind": {
-        "ungroup": "Seriengruppierung entfernt",
+        "ungroup": "Reihengruppierung entfernt",
         "flatten": "Doppelte Ordnerebene entfernt",
         "yearRemoved": "Erscheinungsjahr entfernt",
         "yearAdded": "Erscheinungsjahr hinzugefügt",
         "yearCorrected": "Erscheinungsjahr korrigiert",
         "authorSpelling": "Schreibweise des Autorennamens",
-        "capitalisation": "Groß- und Kleinschreibung und Leerzeichen",
+        "capitalisation": "Groß-/Kleinschreibung und Leerzeichen",
         "unsafeCharacters": "Unsichere Zeichen ersetzt",
         "filenameRebuilt": "Dateiname aus Metadaten neu erstellt",
         "folderRenamed": "Ordner umbenannt",
@@ -16542,8 +16648,8 @@
       },
       "select": {
         "ofSelected": "von {total} ausgewählt",
-        "toggleAll": "Alle Umbenennungen auswählen oder löschen",
-        "toggleGroup": "Alle {kind} Umbenennungen auswählen oder löschen",
+        "toggleAll": "Alle Umbenennungen auswählen oder abwählen",
+        "toggleGroup": "Alle Umbenennungen vom Typ {kind} auswählen oder abwählen",
         "toggleBook": "{title} umbenennen"
       },
       "review": {
@@ -16568,22 +16674,22 @@
         "showLibraryFolders": "Bibliotheksordner anzeigen",
         "hideLibraryFolders": "Bibliotheksordner ausblenden",
         "currentPath": "Aktueller Pfad",
-        "whyItMoves": "Warum es sich bewegt",
+        "whyItMoves": "Warum es verschoben wird",
         "levelTop": "Hauptordner",
         "levelFolder": "Ordner {depth}",
         "levelFilename": "Dateiname",
         "levelRemoved": "Entfernt",
         "tokenCount": "{count, plural, one {# Token} other {# Token}}",
         "optionalLevel": "Eine optionale Ordnerebene, die von einer Gruppe im Muster erstellt wird.",
-        "removedExplainer": "Das Benennungsmuster hat auf dieser Ebene keinen Ordner, daher wird {folder} gelöscht und sein Inhalt wird nach oben verschoben.",
+        "removedExplainer": "Das Benennungsmuster hat auf dieser Ebene keinen Ordner, daher wird {folder} gelöscht und sein Inhalt eine Ebene nach oben verschoben.",
         "conflictTitle": "Eine andere Datei beansprucht dieses Ziel bereits.",
         "conflictBody": "Eine Umbenennung würde es überschreiben, daher wird dieses Buch zurückgehalten, bis der Konflikt gelöst ist.",
-        "siblings": "{count, plural, one {# mehr mit der gleichen Änderung} other {# mehr mit der gleichen Änderung}}",
+        "siblings": "{count, plural, one {# weiteres mit derselben Änderung} other {# weitere mit derselben Änderung}}",
         "siblingsMore": "+{count} weitere"
       },
       "empty": {
         "title": "Bibliothek zum Starten auswählen",
-        "description": "Wählen Sie oben eine Bibliothek aus, um Umbenennungsänderungen in der Vorschau anzuzeigen, nach Status zu filtern und den Massenumbenennungslauf anzuwenden.",
+        "description": "Wählen Sie eine Bibliothek, um die Umbenennungen in der Vorschau zu sehen, einzeln zu prüfen und den Lauf anzuwenden.",
         "chooseLibrary": "Bibliothek wählen",
         "noneTitle": "Nichts zu überprüfen",
         "noneDescription": "Kein Buch entspricht dem aktuellen Filter. Löschen Sie die Suche oder wechseln Sie zu „Alle“.",
@@ -16591,23 +16697,23 @@
       },
       "confirmDialog": {
         "title": "{count, plural, one {# Datei auf dem Datenträger umbenennen?} other {# Dateien auf dem Datenträger umbenennen?}}",
-        "body": "Dadurch werden echte Dateien innerhalb von {library} verschoben. BookOrbit zeichnet jede Verschiebung auf, aber zum Rückgängigmachen müssen die Dateien wieder ihre ursprünglichen Namen erhalten.",
+        "body": "Dadurch werden echte Dateien innerhalb von {library} verschoben. BookOrbit protokolliert jede Verschiebung, rückgängig machen lässt sie sich aber nur durch erneutes Umbenennen.",
         "willRename": "Wird umbenannt",
         "skippedByYou": "Von Ihnen übersprungen",
         "heldBack": "Als Konflikte zurückgehalten",
-        "untouched": "Unangetastet gelassen",
-        "confirm": "{count, plural, one {Datei # umbenennen} other {# Dateien umbenennen}}",
+        "untouched": "Unverändert",
+        "confirm": "{count, plural, one {# Datei umbenennen} other {# Dateien umbenennen}}",
         "cannotRename": "Kann nicht umbenannt werden"
       },
       "run": {
-        "preparing": "Vorbereiten…",
-        "preparingHint": "Überprüfen Sie jede Datei anhand des Benennungsmusters, bevor etwas verschoben wird.",
-        "title": "Umbenennung von {done} von {total}",
-        "runningHint": "Dateien werden umbenannt. Sie können anhalten, nachdem die aktuelle Datei beendet ist.",
-        "stop": "Stoppen Sie nach dieser Datei",
+        "preparing": "Wird vorbereitet …",
+        "preparingHint": "Jede Datei wird anhand des Benennungsmusters geprüft, bevor etwas verschoben wird.",
+        "title": "{done} von {total} werden umbenannt",
+        "runningHint": "Dateien werden umbenannt. Sie können nach der aktuellen Datei anhalten.",
+        "stop": "Nach dieser Datei anhalten",
         "resultTitle": "{done, plural, one {# von {total} Dateien umbenannt} other {# von {total} Dateien umbenannt}}",
         "resultFailed": "{count, plural, one {# fehlgeschlagen} other {# fehlgeschlagen}}",
-        "resultSkipped": "{count, plural, one {# Übersprungen} other {# Übersprungen}}",
+        "resultSkipped": "{count, plural, one {# übersprungen} other {# übersprungen}}",
         "dismiss": "Verwerfen"
       },
       "executionError": {
@@ -16622,16 +16728,16 @@
       "scope": "Bibliotheksumfang",
       "allLibraries": "Alle verfügbaren Bibliotheken",
       "similarity": "Ähnliche Titel",
-      "explainSimilarity": "Erklären Sie den Schwellenwert für ähnliche Titel",
-      "similarityHelp": "Nur für Übereinstimmungen mit ähnlichen Titeln und Autoren. Mindestens ein Autor und der Buchtyp müssen ebenfalls übereinstimmen. Lower findet mehr mögliche Duplikate; Höher erfordert nähere Titel. Identische Dateien, ISBN und genaue Metadaten werden separat geprüft.",
+      "explainSimilarity": "Schwellenwert für ähnliche Titel erklären",
+      "similarityHelp": "Gilt nur für Treffer mit ähnlichem Titel und Autor. Mindestens ein Autor und der Buchtyp müssen ebenfalls übereinstimmen. Ein niedrigerer Wert findet mehr mögliche Duplikate, ein höherer erfordert ähnlichere Titel. Identische Dateien, ISBN und exakte Metadaten werden separat geprüft.",
       "runScan": "Scan ausführen",
       "rescan": "Erneut scannen",
       "status": {
         "queued": "Scan in Warteschlange",
-        "running": "Scanne Bücher"
+        "running": "Bücher werden gescannt"
       },
-      "filter": "Übereinstimmungstyp",
-      "allReasons": "Alle Übereinstimmungstypen",
+      "filter": "Nach Treffertyp filtern",
+      "allReasons": "Alle Treffertypen",
       "reasons": {
         "file_hash": "Identischer Dateisatz",
         "isbn": "Gleiche ISBN",
@@ -16646,8 +16752,8 @@
       "unknownAuthor": "Unbekannter Autor",
       "unknown": "Unbekannt",
       "none": "Keine",
-      "accessDenied": "Sie sind nicht berechtigt, das Tool zum Duplizieren von Büchern zu verwenden.",
-      "pairDetails": "Übereinstimmungsdetails",
+      "accessDenied": "Sie sind nicht berechtigt, das Werkzeug für doppelte Bücher zu verwenden.",
+      "pairDetails": "Warum diese übereinstimmen",
       "pairLabel": "{first} und {second}",
       "fields": {
         "library": "Bibliothek",
@@ -16660,7 +16766,7 @@
         "reading": "Lesen",
         "folder": "Ordner",
         "noIsbn": "Nicht festgelegt",
-        "notStarted": "Nicht gestartet",
+        "notStarted": "Nicht begonnen",
         "outOfHundred": "/100",
         "percentRead": "{percent} gelesen",
         "fileCount": "{count, plural, one {# Datei} other {# Dateien}}"
@@ -16675,8 +16781,8 @@
         "description": "Keine Bücher entsprachen dem aktuellen Umfang, der Ähnlichkeitsstufe und dem Übereinstimmungsfilter."
       },
       "deleteDialog": {
-        "warning": "Metadaten, Sammlungen, Lesedaten und Gerätestatus werden nicht in das geführte Buch übertragen. Zugehörige Daten für andere Benutzer werden ebenfalls entfernt.",
-        "confirm": "{count, plural, =0 {# Buch löschen} one {# Buch löschen} other {Lösche # Bücher}}",
+        "warning": "Metadaten, Sammlungen, Lesedaten und Gerätestatus werden nicht auf das behaltene Buch übertragen. Zugehörige Daten anderer Benutzer werden ebenfalls entfernt.",
+        "confirm": "{count, plural, =0 {# Buch löschen} one {# Buch löschen} other {# Bücher löschen}}",
         "success": "{count, plural, =0 {Keine Bücher gelöscht} one {Ein doppeltes Buch gelöscht} other {# doppelte Bücher gelöscht}}"
       },
       "errors": {
@@ -16685,16 +16791,16 @@
         "scan": "Duplikats-Scan ist fehlgeschlagen. Erneut versuchen.",
         "results": "Doppelte Gruppen konnten nicht geladen werden.",
         "delete": "Die ausgewählten doppelten Bücher konnten nicht gelöscht werden.",
-        "dismiss": "Diese Gruppe konnte nicht geschlossen werden.",
+        "dismiss": "Diese Gruppe konnte nicht ausgeblendet werden.",
         "restore": "Dieses Paar konnte nicht wiederhergestellt werden.",
         "resolve": "Das Auflösen der ausgewählten Gruppen konnte nicht gestartet werden."
       },
       "pagination": {
-        "label": "Doppelte Gruppenseiten",
+        "label": "Seiten der Duplikatgruppen",
         "page": "Seite {page} von {total}"
       },
       "similarityOption": "{percent} und höher",
-      "scannedBooks": "{count} Bücher · überprüft {when}",
+      "scannedBooks": "{count} Bücher · geprüft {when}",
       "scanProgress": "{processed} von {total} Büchern",
       "recommended": "Empfohlen",
       "keeping": "Behalten",
@@ -16709,18 +16815,18 @@
       },
       "keepCopy": "Behalte {name}",
       "selectGroup": "{title} auswählen",
-      "selectAll": "Wählen Sie jede Gruppe auf dieser Seite aus",
-      "compareCopies": "Vergleichen Sie die Kopien von {title}",
-      "compareCaption": "Feldweiser Vergleich von {count} Kopien",
+      "selectAll": "Alle Gruppen auf dieser Seite auswählen",
+      "compareCopies": "Exemplare von {title} vergleichen",
+      "compareCaption": "Feldweiser Vergleich von {count} Exemplaren",
       "fieldColumn": "Feld",
-      "filesEach": "{count, plural, one {# Datei jeweils} other {# Dateien jeweils}}",
+      "filesEach": "{count, plural, one {je # Datei} other {je # Dateien}}",
       "moreFilesCount": "{count, plural, one {und # weitere Datei} other {und # weitere Dateien}}",
-      "identicalAcross": "{count, plural, one {In beiden Exemplaren identisch:} other {Identisch in allen # Kopien:}}",
-      "deleteGroup": "{count, plural, one {# Kopie löschen, kostenlos {size}} other {# Kopien löschen, kostenlos {size}}}",
+      "identicalAcross": "{count, plural, one {In beiden Exemplaren identisch:} other {In allen # Exemplaren identisch:}}",
+      "deleteGroup": "{count, plural, one {# Exemplar löschen, gibt {size} frei} other {# Exemplare löschen, gibt {size} frei}}",
       "confidence": {
         "file_hash": "Identisch",
         "isbn": "Gleiche ISBN",
-        "exact_metadata": "Genaue Übereinstimmung",
+        "exact_metadata": "Exakter Treffer",
         "fuzzy_metadata": "Ähnlich",
         "withSimilarity": "{label} {percent}",
         "same_work": "Gleiches Werk",
@@ -16729,17 +16835,17 @@
       },
       "summary": {
         "groups": "{count, plural, one {Gruppe} other {Gruppen}}",
-        "extraCopies": "{count, plural, one {zusätzliche Kopie} other {zusätzliche Kopien}}",
-        "reclaimable": "Freigebbar",
+        "extraCopies": "{count, plural, one {zusätzliches Exemplar} other {zusätzliche Exemplare}}",
+        "reclaimable": "freigebbar",
         "pairs": "{count, plural, one {Paar} other {Paare}}"
       },
       "columns": {
-        "match": "Übereinstimmung",
+        "match": "Treffer",
         "book": "Buch",
-        "copies": "Kopien",
+        "copies": "Exemplare",
         "libraries": "Bibliotheken",
         "frees": "Gibt frei",
-        "reclaimable": "Freigebbar",
+        "reclaimable": "freigebbar",
         "keeping": "Behalten"
       },
       "keepRule": {
@@ -16747,34 +16853,34 @@
         "metadata": "Beste Metadaten",
         "size": "Größte Dateien",
         "formats": "Die meisten Formate",
-        "oldest": "Älteste Kopie",
-        "newest": "Neueste Kopie",
-        "hint": "Wählt in jeder Gruppe einen Torwart aus. Sie können jede Zeile überschreiben."
+        "oldest": "Ältestes Exemplar",
+        "newest": "Neuestes Exemplar",
+        "hint": "Wählt in jeder Gruppe ein zu behaltendes Exemplar. Sie können jede Zeile überschreiben."
       },
       "sort": {
         "label": "Sortieren",
-        "reclaimable": "Der größte Teil des Speicherplatzes wurde freigegeben",
-        "copies": "Die meisten Exemplare",
-        "confidence": "Stärkste Übereinstimmung",
+        "reclaimable": "Größter Speichergewinn",
+        "copies": "Meiste Exemplare",
+        "confidence": "Stärkster Treffer",
         "title": "Titel A bis Z"
       },
       "keeper": {
-        "yourChoice": "Your choice",
+        "yourChoice": "Ihre Wahl",
         "reading": "Sie haben {percent} gelesen",
         "collection": "es ist in {name}",
         "metadata": "Metadaten {score}",
-        "largest": "am größten bei {size}",
+        "largest": "am größten mit {size}",
         "formats": "{count} Formate",
-        "isbn": "hat ein ISBN",
+        "isbn": "hat eine ISBN",
         "added": "hinzugefügt {date}",
-        "riskReading": "löscht eine Kopie, die Sie gerade {percent} durchlaufen",
-        "riskCollection": "löscht eine Kopie in {name}"
+        "riskReading": "löscht ein Exemplar, das Sie zu {percent} gelesen haben",
+        "riskCollection": "löscht ein Exemplar in {name}"
       },
       "selection": {
-        "summary": "{groups} Gruppen ausgewählt, {copies} kopiert zum Löschen, gibt {size} frei",
-        "clear": "Klar",
-        "review": "{count, plural, one {# Kopie überprüfen} other {# Kopien überprüfen}}",
-        "hint": "Markieren Sie die Gruppen, denen Sie vertrauen, oder öffnen Sie eine, um die Kopien zu vergleichen.",
+        "summary": "{groups} Gruppen ausgewählt, {copies} Exemplare zu löschen, gibt {size} frei",
+        "clear": "Aufheben",
+        "review": "{count, plural, one {# Exemplar prüfen} other {# Exemplare prüfen}}",
+        "hint": "Markieren Sie die Gruppen, denen Sie vertrauen, oder öffnen Sie eine, um die Exemplare zu vergleichen.",
         "groups": "{count, plural, one {# Gruppe ausgewählt} other {# Gruppen ausgewählt}}",
         "frees": "gibt {size} frei",
         "selectAllGroups": "{count, plural, one {Die # Gruppe auf allen Seiten auswählen} other {Alle # Gruppen auf allen Seiten auswählen}}",
@@ -16789,8 +16895,8 @@
       },
       "review": {
         "title": "{count, plural, one {# Kopie löschen} other {Löschen Sie # Kopien}}",
-        "description": "In {groups} Gruppen, wodurch {size} freigegeben wird. Bis Sie dies bestätigen, wird nichts gelöscht.",
-        "riskWarning": "{count, plural, one {# löscht eine Kopie mit Ihren Lesedaten.} other {# Gruppen löschen eine Kopie mit Ihren Lesedaten.}}",
+        "description": "In {groups} Gruppen, gibt {size} frei. Bis zu Ihrer Bestätigung wird nichts gelöscht.",
+        "riskWarning": "{count, plural, one {# Gruppe löscht ein Exemplar mit Ihren Lesedaten.} other {# Gruppen löschen ein Exemplar mit Ihren Lesedaten.}}",
         "footer": "Gibt {size} frei",
         "mergeTitle": "In das behaltene Buch zusammenführen",
         "mergeDescription": "Alles wandert zum behaltenen Buch: Dateien, Details und die Lesedaten aller Leser.",
@@ -16806,7 +16912,7 @@
         "show": "{count, plural, one {# verworfenes Paar anzeigen} other {# verworfene Paare anzeigen}}",
         "hide": "Verworfene Paare ausblenden",
         "restore": "Dieses Paar wiederherstellen",
-        "restored": "Paar wiederhergestellt. Es kann beim nächsten Scan wieder übereinstimmen.",
+        "restored": "Paar wiederhergestellt. Es kann beim nächsten Scan wieder als Treffer erscheinen.",
         "withDetail": "{title} ({detail})"
       },
       "kinds": {
@@ -16903,7 +17009,7 @@
       "writeChangesToFiles": "Änderungen in Dateien schreiben",
       "mergeIntoTarget": "{count} in Ziel zusammenführen",
       "modes": {
-        "browse": "Durchsuchen & Verwalten",
+        "browse": "Durchsuchen und verwalten",
         "duplicates": "Duplikate finden"
       },
       "actions": {
@@ -16914,8 +17020,8 @@
       "duplicates": {
         "similarity": "Ähnlichkeit:",
         "scan": "Scannen",
-        "scanning": "Wird gescannt...",
-        "computing": "Kandidaten werden berechnet...",
+        "scanning": "Wird gescannt ...",
+        "computing": "Kandidaten werden berechnet ...",
         "computedAt": "Kandidaten berechnet am {date}",
         "recompute": "Neu berechnen",
         "noneComputed": "Noch keine Kandidaten berechnet.",
@@ -16931,7 +17037,7 @@
         "dismissEntityTitle": "Alle Paare für diese Entität verwerfen",
         "dismissPairTitle": "Dieses Paar verwerfen",
         "groupsLabel": "Mögliche doppelte Gruppen",
-        "keepThisOne": "Behalte dieses",
+        "keepThisOne": "Dieses behalten",
         "mergeAway": "Trotzdem Zusammenführen",
         "notAMatch": "Kein Treffer",
         "notAMatchTitle": "Jedes Paar in dieser Gruppe verwerfen",
@@ -16940,12 +17046,12 @@
         "backToList": "Zurück zu den Gruppen",
         "noBookTitles": "Mit diesem Datensatz sind keine Bücher verknüpft",
         "thresholdLabel": "Minimale Ähnlichkeit",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# wird zusammengeführt und entfernt} other {# Entitäten werden zusammengeführt und entfernt}}",
-        "chooseTargetHint": "Wählen Sie die Entität aus, die Sie behalten möchten. Alles andere in der Gruppe verschmilzt darin."
+        "thresholdValue": "{percent} %+",
+        "willBeMerged": "{count, plural, one {# Entität wird zusammengeführt und entfernt} other {# Entitäten werden zusammengeführt und entfernt}}",
+        "chooseTargetHint": "Wählen Sie die Entität aus, die Sie behalten möchten. Alle anderen der Gruppe werden darin zusammengeführt."
       },
       "dismissed": {
-        "loading": "Verworfene Paare werden geladen...",
+        "loading": "Verworfene Paare werden geladen ...",
         "empty": "Keine verworfenen Paare",
         "restore": "Wiederherstellen",
         "restoreTitle": "Dieses Paar wiederherstellen",
@@ -16953,7 +17059,7 @@
         "showPairs": "Verworfene Paare anzeigen"
       },
       "browse": {
-        "searchPlaceholder": "Suchen...",
+        "searchPlaceholder": "Suchen ...",
         "emptyOnly": "Nur leere",
         "clear": "Löschen",
         "noEntities": "Keine Entitäten gefunden",
@@ -16973,12 +17079,12 @@
         "selectedCount": "{count, plural, one {# ausgewählt} other {# ausgewählt}}",
         "columns": {
           "name": "Name",
-          "sortName": "Name sortieren",
+          "sortName": "Sortiername",
           "books": "Bücher",
           "status": "Status",
           "actions": "Aktionen"
         },
-        "selectAllOnPage": "Wählen Sie alle Entitäten auf dieser Seite aus",
+        "selectAllOnPage": "Alle Entitäten auf dieser Seite auswählen",
         "selectEntity": "{name} auswählen",
         "actionsFor": "Aktionen für {name}",
         "status": {
@@ -16989,7 +17095,7 @@
           "noBooks": "Keine Bücher"
         },
         "density": {
-          "label": "Zeilen-Höhe",
+          "label": "Zeilenhöhe",
           "comfortable": "Komfortabel",
           "compact": "Kompakt"
         },
@@ -16998,7 +17104,7 @@
         "pagination": "Seitennummerierung",
         "previousPage": "Vorherige Seite",
         "nextPage": "Nächste Seite",
-        "goToPage": "Gehe zur Seite {page}",
+        "goToPage": "Zu Seite {page} springen",
         "morePages": "Weitere Seiten",
         "noEntitiesDescription": "Zu diesem Entitätstyp wurde noch nichts hinzugefügt.",
         "noMatchesTitle": "Keine Treffer",
@@ -17027,36 +17133,36 @@
         "title": "Entität aufteilen",
         "splitting": "Wird aufgeteilt",
         "newNames": "Neue Namen (mind. 2)",
-        "namePlaceholder": "Namen eingeben...",
+        "namePlaceholder": "Namen eingeben ...",
         "addAnother": "Weiteren hinzufügen"
       },
       "bulkDeleteModal": {
         "title": "Massenlöschung",
-        "confirm": "{count, plural, =0 {Sind Sie sicher, dass Sie # ausgewählte Entitäten löschen möchten?} one {Sind Sie sicher, dass Sie # ausgewählte Entität löschen möchten?} other {Sind Sie sicher, dass Sie # ausgewählte Entitäten löschen möchten?}}",
+        "confirm": "{count, plural, =0 {Möchten Sie # ausgewählte Entitäten wirklich löschen?} one {Möchten Sie # ausgewählte Entität wirklich löschen?} other {Möchten Sie # ausgewählte Entitäten wirklich löschen?}}",
         "deleteButton": "{count} löschen"
       },
       "mergeModal": {
         "title": "Entitäten zusammenführen",
-        "description": "Wählen Sie, welche Entität behalten werden soll. Die anderen werden in sie zusammengeführt und entfernt."
+        "description": "Wählen Sie, welche Entität behalten werden soll. Die anderen werden darin zusammengeführt und entfernt."
       }
     },
     "missingResources": {
       "title": "Fehlende Ressourcen",
       "accessDenied": "Sie sind nicht berechtigt, fehlende Ressourcen zu bereinigen.",
       "categoriesLabel": "Bereinigungskategorie",
-      "untitled": "Unbenannt",
-      "clearSelection": "Auswahl leeren",
-      "cleanSelected": "Bereinigen Sie {count} ausgewählt",
-      "selectAllMatching": "Wählen Sie alle {count} passenden Einträge aus",
-      "allSelected": "Alle {count} passenden Einträge werden ausgewählt.",
+      "untitled": "Ohne Titel",
+      "clearSelection": "Auswahl aufheben",
+      "cleanSelected": "{count} ausgewählte bereinigen",
+      "selectAllMatching": "Alle {count} passenden Einträge auswählen",
+      "allSelected": "Alle {count} passenden Einträge sind ausgewählt.",
       "sweep": {
-        "title": "Cover-Überprüfung",
-        "description": "Überprüft jedes Buch, das ein Cover beansprucht, anhand der Dateien auf der Festplatte und sucht nach Cover-Ordnern, die von gelöschten Büchern zurückgelassen wurden. Bei der Prüfung wird nichts entfernt.",
-        "run": "Überprüfung ausführen",
-        "running": "Überprüfe",
-        "progress": "{processed} von {total} Büchern überprüft",
-        "lastRun": "Zuletzt überprüfte {at}",
-        "truncated": "Es werden nur die ersten Ergebnisse aufgelistet. Reinigen Sie diese und führen Sie dann die Prüfung erneut durch, um den Rest zu sehen."
+        "title": "Cover-Prüfung",
+        "description": "Prüft jedes Buch, das ein Cover angibt, anhand der Dateien auf dem Datenträger und sucht nach Cover-Ordnern, die gelöschte Bücher hinterlassen haben. Bei der Prüfung wird nichts entfernt.",
+        "run": "Prüfung starten",
+        "running": "Wird geprüft",
+        "progress": "{processed} von {total} Büchern geprüft",
+        "lastRun": "Zuletzt geprüft {at}",
+        "truncated": "Es werden nur die ersten Ergebnisse aufgelistet. Bereinigen Sie diese und führen Sie die Prüfung erneut aus, um den Rest zu sehen."
       },
       "categories": {
         "missing_books": "Fehlende Bücher",
@@ -17072,11 +17178,11 @@
         "missing_books": "Keine fehlenden Bücher",
         "broken_covers": "Keine defekten Cover-Referenzen",
         "orphaned_cover_dirs": "Keine verwaisten Cover-Ordner",
-        "description": "Alles in dieser Kategorie wird berücksichtigt."
+        "description": "In dieser Kategorie ist alles in Ordnung."
       },
       "needsSweep": {
-        "title": "Führen Sie zuerst die Deckungsprüfung durch",
-        "description": "Die Cover-Ergebnisse stammen aus einer Datenträgerprüfung. Führen Sie es aus, um fehlerhafte Verweise und verwaiste Ordner anzuzeigen."
+        "title": "Führen Sie zuerst die Cover-Prüfung aus",
+        "description": "Die Cover-Ergebnisse stammen aus einer Datenträgerprüfung. Führen Sie sie aus, um defekte Verweise und verwaiste Ordner zu sehen."
       },
       "coverSource": {
         "extracted": "Extrahiert",
@@ -17084,12 +17190,12 @@
       },
       "brokenSlot": {
         "ebookExtracted": "Buchcover, extrahiert",
-        "ebookCustom": "Buchcover, individuell",
+        "ebookCustom": "Buchcover, benutzerdefiniert",
         "audioExtracted": "Hörbuchcover, extrahiert",
-        "audioCustom": "Hörbuchcover, individuell"
+        "audioCustom": "Hörbuchcover, benutzerdefiniert"
       },
       "table": {
-        "selectPage": "Wählen Sie alles auf dieser Seite aus",
+        "selectPage": "Alles auf dieser Seite auswählen",
         "coverFolder": "Cover-Ordner für Buch #{bookId}",
         "fileCount": "{count, plural, one {# Datei} other {# Dateien}}",
         "orphanMedia": {
@@ -17102,13 +17208,13 @@
         "title": "Fehlende Ressourcen bereinigen?",
         "action": "Bereinigen",
         "missing_books": "{count, plural, one {Löscht den Datenbankeintrag für ein Buch, dessen Dateien verschwunden sind. Das Buch, seine Metadaten, der Lesefortschritt und das Cover werden entfernt. Dies kann nicht rückgängig gemacht werden.} other {Löscht die Datenbankeinträge für # Bücher, deren Dateien verschwunden sind. Die Bücher, ihre Metadaten, der Lesefortschritt und die Cover werden entfernt. Dies kann nicht rückgängig gemacht werden.}}",
-        "broken_covers": "{count, plural, one {Löscht die Cover-Referenz für ein Buch, sodass angezeigt wird, dass es kein Cover hat. Metadaten werden ansonsten nicht verändert.} other {Löscht die Cover-Referenzen für # Bücher, sodass sie als ohne Cover angezeigt werden. Metadaten werden ansonsten nicht verändert.}}",
-        "orphaned_cover_dirs": "{count, plural, one {Löscht einen Cover-Ordner von der Festplatte. Sein Buch ist nicht mehr in der Datenbank. Dies kann nicht rückgängig gemacht werden.} other {Löscht # Cover-Ordner von der Festplatte. Ihre Bücher sind nicht mehr in der Datenbank. Dies kann nicht rückgängig gemacht werden.}}"
+        "broken_covers": "{count, plural, one {Entfernt die Cover-Referenz für ein Buch, sodass es ohne Cover angezeigt wird. Die Metadaten bleiben ansonsten unverändert.} other {Entfernt die Cover-Referenzen für # Bücher, sodass sie ohne Cover angezeigt werden. Die Metadaten bleiben ansonsten unverändert.}}",
+        "orphaned_cover_dirs": "{count, plural, one {Löscht einen Cover-Ordner vom Datenträger. Das zugehörige Buch ist nicht mehr in der Datenbank. Dies kann nicht rückgängig gemacht werden.} other {Löscht # Cover-Ordner vom Datenträger. Die zugehörigen Bücher sind nicht mehr in der Datenbank. Dies kann nicht rückgängig gemacht werden.}}"
       },
       "cleaned": {
-        "missing_books": "{count, plural, =0 {Nichts zu reinigen} one {Ein fehlendes Buch entfernt} other {# fehlende Bücher entfernt}}",
-        "broken_covers": "{count, plural, =0 {Nichts zu reinigen} one {Eine defekte Cover-Referenz wurde gelöscht} other {# defekte Cover-Referenzen gelöscht}}",
-        "orphaned_cover_dirs": "{count, plural, =0 {Nichts zu reinigen} one {Ein verwaister Cover-Ordner wurde entfernt} other {# verwaiste Cover-Ordner entfernt}}"
+        "missing_books": "{count, plural, =0 {Nichts zu bereinigen} one {Ein fehlendes Buch entfernt} other {# fehlende Bücher entfernt}}",
+        "broken_covers": "{count, plural, =0 {Nichts zu bereinigen} one {Eine defekte Cover-Referenz entfernt} other {# defekte Cover-Referenzen entfernt}}",
+        "orphaned_cover_dirs": "{count, plural, =0 {Nichts zu bereinigen} one {Ein verwaister Cover-Ordner entfernt} other {# verwaiste Cover-Ordner entfernt}}"
       },
       "stillOnDisk": "{count, plural, one {Ein Buch wurde behalten, weil seine Datei noch auf dem Datenträger liegt. Scannen Sie seine Bibliothek erneut, um es wiederherzustellen.} other {# Bücher wurden behalten, weil ihre Dateien noch auf dem Datenträger liegen. Scannen Sie ihre Bibliotheken erneut, um sie wiederherzustellen.}}",
       "pagination": {
@@ -17117,8 +17223,8 @@
       },
       "errors": {
         "summary": "Die Zusammenfassung der fehlenden Ressourcen konnte nicht geladen werden.",
-        "sweepStart": "Die Deckungsprüfung konnte nicht gestartet werden.",
-        "sweep": "Die Deckungsprüfung ist fehlgeschlagen.",
+        "sweepStart": "Die Cover-Prüfung konnte nicht gestartet werden.",
+        "sweep": "Die Cover-Prüfung ist fehlgeschlagen.",
         "list": "Diese Einträge konnten nicht geladen werden.",
         "clean": "Bereinigung fehlgeschlagen."
       }
@@ -17508,6 +17614,9 @@
         "over-estimate": "Es hat mehr als erwartet gekostet und wartet auf „Fortsetzen“.",
         "provider-auth": "Der KI-Anbieter hat den Schlüssel nicht akzeptiert.",
         "provider-down": "Der KI-Anbieter antwortet nicht.",
+        "quota": "Das Kontingent des KI-Anbieters ist aufgebraucht. Der Vorgang wird fortgesetzt, sobald es zurückgesetzt ist.",
+        "quotaUntil": "Das Kontingent des KI-Anbieters ist bis {time} aufgebraucht.",
+        "quotaGaveUp": "Das Kontingent des KI-Anbieters war zu lange aufgebraucht.",
         "model-missing": "Das KI-Modell ist nicht mehr verfügbar.",
         "off": "Diese KI-Funktion ist deaktiviert.",
         "slot-empty": "Dafür ist kein KI-Modell ausgewählt.",
@@ -17517,6 +17626,7 @@
         "source-changed": "Die Datei des Buchs hat sich während der Erstellung geändert.",
         "unreadable": "Die Datei des Buchs konnte nicht gelesen werden.",
         "error": "Auf dem Server ist ein Fehler aufgetreten.",
+        "providerRefused": "Der KI-Anbieter hat eine Anfrage abgelehnt.",
         "pausedOther": "Wartet, bis die Ursache behoben ist."
       },
       "nextUp": "Startet als Nächstes",
@@ -17590,6 +17700,10 @@
     "moreActions": "Weitere Aktionen: {name}",
     "moreActionsShort": "Weitere Aktionen",
     "whyLocked": "Warum Sie {name} nicht ändern können",
+    "providerMessage": {
+      "show": "Antwort des KI-Anbieters zu {name}",
+      "title": "Antwort des Anbieters"
+    },
     "noBulkActions": "Für diese Jobs ist nichts anwendbar.",
     "bulkAppliesTo": "{total, plural, one {Gilt für {count} von # ausgewähltem Job} other {Gilt für {count} von # ausgewählten Jobs}}",
     "views": {
@@ -17795,7 +17909,7 @@
         "titles": {
           "book-refresh-metadata": "Buchmetadaten aktualisieren",
           "book-re-extract-cover": "Cover neu extrahieren",
-          "book-embed-audio-cover": "Hörbuch-Cover einbetten",
+          "book-embed-audio-cover": "Hörbuchcover einbetten",
           "author-refresh-metadata": "Autoren-Metadaten aktualisieren",
           "book-move": "Bücher verschieben"
         },
