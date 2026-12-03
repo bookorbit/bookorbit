@@ -8969,7 +8969,7 @@
               "worker_unavailable": "The read-aloud worker couldn't be reached.",
               "worker_incompatible": "The read-aloud worker needs an update to work with this server.",
               "worker_crashed": "The read-aloud worker stopped unexpectedly.",
-              "library_not_mounted": "The read-aloud worker can't reach this library's folder.",
+              "library_not_mounted": "The read-aloud worker can't reach this library's folder. Check that the folder is shared with the worker and mounted.",
               "source_missing": "A selected file is no longer available.",
               "source_changed": "A selected file changed after the job started.",
               "invalid_source": "The selected EPUB or audiobook couldn't be read.",

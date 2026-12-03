@@ -1,3 +1,7 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { Logger } from '@nestjs/common';
 import type { ReadAloudWorkerEvent, ReadAloudWorkerJob } from '@bookorbit/types';
 
@@ -296,6 +300,57 @@ describe('ReadAloudWorkerService', () => {
       expect(t.workspace.remove).not.toHaveBeenCalled();
     },
   );
+
+  describe('when the worker reports a source as missing', () => {
+    let library: string;
+
+    beforeEach(async () => {
+      library = await mkdtemp(join(tmpdir(), 'read-aloud-sources-'));
+      await writeFile(join(library, 'novel.epub'), 'epub');
+      await writeFile(join(library, '01.mp3'), 'audio');
+    });
+
+    afterEach(async () => {
+      await rm(library, { recursive: true, force: true });
+    });
+
+    function useSources(t: ReturnType<typeof setup>, audio = '01.mp3') {
+      t.readAloud.resolveProcessingContext.mockResolvedValue({
+        user: OWNER,
+        request: { jobId: JOB_ID, epubPath: join(library, 'novel.epub'), audioPaths: [join(library, audio)] },
+      });
+    }
+
+    it('blames the library mount when the server can still see every source', async () => {
+      const t = setup();
+      useSources(t);
+      t.worker.start.mockRejectedValue(new WorkerRejectedError('source_missing', 'The EPUB does not exist'));
+      await drive(t.run());
+
+      expect(t.jobs.fail).toHaveBeenCalledWith(JOB_ID, 'library_not_mounted', 'The EPUB does not exist', expect.any(Date));
+      expect(t.activity.record).toHaveBeenCalledWith(JOB_ID, 'error', null, 'library_not_mounted');
+      expect(t.workspace.remove).not.toHaveBeenCalled();
+    });
+
+    it('does the same when the library drops while the job runs, and keeps the work', async () => {
+      const t = setup();
+      useSources(t);
+      t.worker.start.mockResolvedValue(workerJob({ status: 'failed', errorCode: 'source_missing', error: 'The audio file 1 does not exist' }));
+      await drive(t.run());
+
+      expect(t.jobs.fail).toHaveBeenCalledWith(JOB_ID, 'library_not_mounted', 'The audio file 1 does not exist', expect.any(Date));
+      expect(t.workspace.remove).not.toHaveBeenCalled();
+    });
+
+    it('still reports a missing file when the server cannot see it either', async () => {
+      const t = setup();
+      useSources(t, 'gone.mp3');
+      t.worker.start.mockRejectedValue(new WorkerRejectedError('source_missing', 'The audio file 1 does not exist'));
+      await drive(t.run());
+
+      expect(t.jobs.fail).toHaveBeenCalledWith(JOB_ID, 'source_missing', 'The audio file 1 does not exist', expect.any(Date));
+    });
+  });
 
   it('stops the worker when the user cancels mid-run', async () => {
     const t = setup();
