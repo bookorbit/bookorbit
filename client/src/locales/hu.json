@@ -1771,6 +1771,9 @@
           "statusWorking": "Működik, tesztelve {time}",
           "statusFailing": "Hibázik ekkortól: {time}",
           "statusUntested": "Nincs tesztelve",
+          "statusQuota": "A kvóta elfogyott",
+          "quotaUntil": "{model}: a kvóta elfogyott eddig: {time}.",
+          "quotaChecking": "{model}: a kvóta elfogyott. Az ellenőrzés 15 percenként ismétlődik.",
           "unusable": "Ez a szerververzió nem támogatja ennek a szolgáltatónak az API-típusát.",
           "providerSaid": "A szolgáltató válasza: {message}",
           "test": "Tesztelés",
@@ -1778,6 +1781,8 @@
           "deleteNamed": "{name} törlése",
           "testPassed": "{name} átment a teszten",
           "testFailed": "{name} nem ment át a teszten",
+          "testQuota": "{name} válaszolt, de a kvótája elfogyott. A kérések várakoznak a visszaállásig.",
+          "testQuotaUntil": "{name} válaszolt, de a kvótája elfogyott eddig: {time}. A kérések addig várakoznak.",
           "deleteTitle": "{name} törlése?",
           "deleteConfirm": "A szolgáltatón keresztül már rögzített használati adatok megmaradnak a használati nézetben. Ez a művelet nem vonható vissza.",
           "deleted": "{name} törölve",
@@ -2230,6 +2235,8 @@
           "spend-limit": "A szolgáltatói fiók elérte a költési korlátját.",
           "rate-limited": "A szolgáltató korlátozta a kéréseket. Próbáld újra egy pillanat múlva.",
           "rateLimitedRetry": "A szolgáltató korlátozta a kéréseket. Próbáld újra {seconds} másodperc múlva.",
+          "quota": "A szolgáltató kvótája elfogyott. A kérések várakoznak a visszaállásig.",
+          "quotaUntil": "A szolgáltató kvótája elfogyott eddig: {time}. A kérések addig várakoznak.",
           "model-missing": "Modell nem található.",
           "no-model": "Nincs modell a teszteléshez. Írd be a modell nevét.",
           "no-model-list": "Ennek a szolgáltatónak nincs modell-listája; írd be a modell nevét.",
@@ -3792,9 +3799,11 @@
         "tokenFirstPublishedYear": "A mű első megjelenésének éve",
         "tokenIndexedSeries": "A sorozat neve pozíció szerint. Használd a [0] értéket az elsődlegeshez, az [1] értéket a másodlagoshoz.",
         "tokenIndexedSeriesIndex": "A könyv sorszáma a kiválasztott sorozatban, nullákkal kiegészítve",
+        "tokenIndexedVolume": "Kötetszám a kiválasztott sorozatban, nullákkal kiegészítve",
         "tokenYear": "Kiadás éve",
         "tokenSeries": "Sorozat neve",
         "tokenSeriesIndex": "Sorozatindex (vezető nullákkal)",
+        "tokenVolume": "Fejezet vagy lapstám kötetszáma (nullákkal kiegészítve)",
         "tokenPublisher": "Kiadó",
         "tokenIsbn": "ISBN-13",
         "tokenLanguage": "Nyelv",
@@ -3940,6 +3949,7 @@
           "longTitle": "Hosszú cím és sorozat",
           "longSubtitle": "Hosszú alcím",
           "manyAuthors": "Öt szerző",
+          "comicIssue": "Képregényszám a 2. kötetben",
           "audiobook": "Hangoskönyv",
           "standalone": "Nincs sorozat"
         },
@@ -4678,6 +4688,23 @@
           "test": "Kapcsolat tesztelése",
           "testSaveFirst": "A tesztelés előtt mentsd el a módosításokat",
           "testOk": "Csatlakoztatva ehhez: {name}",
+          "account": {
+            "hint": "Ahogyan a forrás leírja ezt a fiókot. Az oldal megnyitásakor olvasva.",
+            "refresh": "Fiók újbóli beolvasása",
+            "loading": "Fiók beolvasása...",
+            "failed": "A forrás nem adott leírást a fiókról: {error}",
+            "failedNoReason": "A forrás nem adott leírást a fiókról.",
+            "className": "Osztály",
+            "vipUntil": "VIP eddig: {date}",
+            "unsatisfied": "Nem teljesített torrentek",
+            "unsatisfiedOf": "{count} / {limit}",
+            "atLimit": "Elérted a limitet. A forrás megtagadja az új letöltéseket, amíg ezek közül néhány be nem fejezi a megosztást.",
+            "nearLimit": "Közel a limithez. A forrás megtagadja az új letöltéseket, amint elérted.",
+            "freeleechTokens": "Freeleech kuponok",
+            "bonusPoints": "Bónuszpontok",
+            "ratio": "Arány",
+            "checkedAt": "Olvasás {time}"
+          },
           "toggleAria": "Keresés ezzel: {name}",
           "enabledNotice": "{name} lesz keresve",
           "disabledNotice": "{name} nem lesz keresve",
@@ -4844,6 +4871,16 @@
             "unused": "még egyetlen forrás sem használja",
             "update": "Bővítmény frissítése",
             "checkUpdates": "Frissítések keresése",
+            "checkNow": "Ellenőrzés most",
+            "checkNowAria": "Frissítések keresése ehhez: {label}",
+            "checkAndInstall": "Ellenőrzés és telepítés",
+            "checkAndInstallAria": "A legújabb frissítés ellenőrzése és telepítése ehhez: {label}",
+            "installVersion": "Telepítés: {version}",
+            "installVersionAria": "{version} frissítés telepítése ehhez: {label}",
+            "checkedAt": "Ellenőrizve: {time}",
+            "checkedCurrent": "{label} naprakész.",
+            "checkedAvailable": "{label} frissíthető erre a verzióra: {version}.",
+            "checkedCustom": "{label} egy egyedi build, így nincs mit telepíteni.",
             "updateCheckComplete": "A bővítményfrissítések ellenőrzése befejeződött.",
             "updateCheckFailed": "Nem sikerült ellenőrizni a bővítményfrissítéseket.",
             "updateInspectFailed": "A közzétett bővítményfrissítést nem sikerült ellenőrizni.",
@@ -5058,6 +5095,7 @@
         "editClientName": "{name} szerkesztése",
         "sections": {
           "connection": "Kapcsolat",
+          "account": "Fiók",
           "search": "Keresendő adatok",
           "access": "Hozzáférés",
           "seeding": "Visszatöltés",
@@ -6053,7 +6091,9 @@
         "syncKoboBody": "Az eszközön létrehozott jelölések a következő szinkronizáláskor jelennek meg.",
         "syncKoreader": "KOReader szinkronizálása",
         "syncKoreaderBody": "A bővítmény feltölti az annotációkat a pozíciójukkal együtt.",
-        "goToLibrary": "Ugrás a könyvtárba"
+        "goToLibrary": "Ugrás a könyvtárba",
+        "importFile": "Fájl importálása",
+        "importFileBody": "Kiemelések beolvasása CSV- vagy JSON-fájlból."
       },
       "toast": {
         "movedToTrash": "Áthelyezve a kukába",
@@ -6122,7 +6162,8 @@
       "web": "Web",
       "bookorbit": "BookOrbit",
       "koreader": "KOReader",
-      "kobo": "Kobo"
+      "kobo": "Kobo",
+      "import": "Importálás"
     },
     "colors": {
       "yellow": "Sárga",
@@ -6136,7 +6177,59 @@
       "purple": "Lila",
       "gray": "Szürke"
     },
-    "pageNote": "Jegyzet ezen az oldalon: {page}"
+    "pageNote": "Jegyzet ezen az oldalon: {page}",
+    "import": {
+      "title": "Kiemelések importálása",
+      "reviewTitle": "Importálás áttekintése",
+      "description": "BookOrbit-exportálásból vagy bármilyen azonos elrendezésű fájlból",
+      "drop": "Húzz ide egy fájlt, vagy kattints a kiválasztáshoz",
+      "chooseFile": "Válassz egy fájlt",
+      "fileTypes": "CSV vagy JSON",
+      "columns": "Oszlopok",
+      "required": "Kötelező",
+      "optional": "Választható",
+      "template": "Sablon letöltése",
+      "reading": "Fájl beolvasása",
+      "checking": "{total, plural, one {# könyv keresése} other {# könyv keresése}}",
+      "checkedOf": "{done} / {total}",
+      "fileTotals": "{highlights, plural, one {# kiemelés} other {# kiemelés}} {books, plural, one {# könyvben} other {# könyvben}}",
+      "skippedRows": "{count, plural, one {# sorban nem volt könyv vagy szöveg} other {# sorban nem volt könyv vagy szöveg}}",
+      "alreadyHere": "{count} már itt van",
+      "restore": "{count, plural, one {# törölt kiemelés visszaállítása} other {# törölt kiemelés visszaállítása}}",
+      "show": "Megjelenítés",
+      "filters": {
+        "all": "Összes",
+        "need": "Könyv szükséges",
+        "needShort": "Nincs találat",
+        "check": "Ellenőrzés",
+        "ready": "Kész",
+        "none": "Nincs új elem",
+        "skip": "Kihagyva"
+      },
+      "headers": {
+        "file": "A fájlban",
+        "book": "Könyv a BookOrbitban",
+        "highlights": "Kiemelések",
+        "found": "A szövegben található",
+        "status": "Állapot"
+      },
+      "status": {
+        "need": "Könyv szükséges",
+        "fewFound": "Kevés találat",
+        "noPlaces": "Nincsenek helyek",
+        "ready": "Kész",
+        "none": "Nincs új elem",
+        "skip": "Kihagyva",
+        "pending": "Ellenőrzés"
+      },
+      "newOf": "{fresh} új / {total}",
+      "foundOf": "{found} / {total}",
+      "notInFormat": "Még nem érhető el {format}-fájlokban",
+      "noFile": "A könyvhöz nem tartozik fájl",
+      "unreadable": "A fájl nem olvasható",
+      "pickBook": "Válassz egy könyvet",
+      "possibleBooks": "{count, plural, one {# lehetséges könyv} other {# lehetséges könyv}}"
+    }
   },
   "apiKeys": {
     "errors": {
@@ -7226,7 +7319,21 @@
       "sendViaEmail": "Küldés emailben",
       "rate": "Értékelés {star}",
       "openAs": "Megnyitás: {format}",
-      "openReadAlong": "Felolvasható EPUB megnyitása"
+      "openReadAlong": "Felolvasható EPUB megnyitása",
+      "organize": "Rendezés",
+      "create": "Létrehozás",
+      "storyGuide": "Történetkalauz…",
+      "readAloud": "Felolvasás…",
+      "buildStoryGuide": "Történetkalauz készítése…",
+      "createReadAloud": "Felolvasás létrehozása…"
+    },
+    "storyGuideBuild": {
+      "cannotTitle": "Nem sikerült elkészíteni a történetkalauzt",
+      "alreadyBuilding": "Ehhez a könyvhöz már készül egy történetkalauz. A könyv oldalán követheted a folyamatot.",
+      "alreadyBuilt": "Ehhez a könyvhöz már tartozik történetkalauz.",
+      "unavailable": "Ehhez a könyvhöz nem készíthető történetkalauz.",
+      "openBook": "Könyv megnyitása",
+      "queued": "Történetkalauz várólistára téve ehhez: {title}."
     },
     "refreshMetadata": {
       "success": "Metaadatok frissítve",
@@ -9878,6 +9985,9 @@
           "pausedOverEstimate": "Szüneteltetve: a készítés a vártnál többe kerül.",
           "pausedProviderAuth": "Szüneteltetve: az AI-szolgáltató nem fogadta el a kulcsot.",
           "pausedProviderDown": "Szüneteltetve: az AI-szolgáltató nem válaszol. A rendszer tovább próbálkozik.",
+          "pausedQuota": "Szüneteltetve: az AI-szolgáltató kvótája elfogyott. A folyamat folytatódik, amint visszaáll.",
+          "pausedQuotaUntil": "Szüneteltetve eddig: {time} - az AI-szolgáltató kvótája elfogyott.",
+          "quotaGaveUp": "Leállítva: az AI-szolgáltató kvótája túl sokáig maradt kimerülve.",
           "pausedModelMissing": "Szüneteltetve: az AI-modell már nem érhető el.",
           "pausedSlotEmpty": "Szüneteltetve: nincs kiválasztva AI-modell a történetkalauzokhoz.",
           "pausedOff": "Szüneteltetve: a történetkalauzokat kikapcsolták ezen a szerveren.",
@@ -11489,6 +11599,9 @@
       "summaryFiltered": "{shown} / {count, plural, one {# kiadásváltozat} other {# kiadásváltozat}}",
       "allFreeleech": "összes freeleech",
       "allLanguage": "összes {language}",
+      "allNarrator": "összes, aminek a felolvasója {name}",
+      "allSeries": "összes {series}",
+      "allDramatized": "összes dramatizált",
       "allFormat": "összes {format}",
       "allIndexer": "összes ebből: {name}",
       "allProtocol": {
@@ -11578,6 +11691,7 @@
       "sort": {
         "score": "Legjobb egyezés",
         "seeders": "Feltöltők",
+        "grabs": "Letöltések",
         "size": "Méret",
         "bitrate": "Bitráta",
         "added": "Hozzáadás dátuma"
@@ -11648,6 +11762,11 @@
       "freeleech": "Freeleech",
       "vipOnly": "Csak VIP",
       "hideVipOnly": "Csak VIP elrejtése",
+      "abridged": "Rövidített",
+      "dramatized": "Dramatizált",
+      "hideAbridged": "Rövidítettek elrejtése",
+      "hideDramatized": "Dramatizáltak elrejtése",
+      "grabCount": "{count, plural, one {# letöltés} other {# letöltés}}",
       "noneMatchedProfile": "Itt egyetlen kiadásváltozat sem felel meg az ehhez a médiatípushoz tartozó profilodnak, ezért egyik sem töltődik le automatikusan. Kézzel továbbra is elküldhetsz egyet. A szűrés bővítéséhez adj hozzá egy kevesebb feltételt tartalmazó szintet a meglévők alá.",
       "profileMismatch": {
         "summary": "{count, plural, one {# kiadásváltozat található, de az automatikus letöltés kihagyja, mert egyik {medium} profilszintnek sem felel meg.} other {# kiadásváltozat található, de az automatikus letöltés kihagyja őket, mert egyik sem felel meg egyetlen {medium} profilszintnek sem.}} Az egyezési pontszám és a profilszabályok külön ellenőrzések. A Küldés gombra továbbra is rákattinthatsz.",
@@ -11692,6 +11811,23 @@
         }
       },
       "alreadyGrabbed": "Már begyűjtve",
+      "narrator": "Felolvasó",
+      "narratedBy": "Felolvasó: {names}",
+      "moreNarrators": "+{count}",
+      "series": "Sorozatok",
+      "seriesBook": "Könyv {position} / {name}",
+      "seriesBooks": "Könyvek {position} / {name}",
+      "seriesPart": "Része ennek: {name}",
+      "moreSeries": "+{count}",
+      "coverLightbox": {
+        "title": "Kiadásváltozat borítója",
+        "description": "A borító, amelyet a forrás ehhez a kiadásváltozathoz megjelenít.",
+        "open": "Borító megjelenítése nagyobban ehhez: {title}",
+        "previous": "Előző borító",
+        "next": "Következő borító",
+        "position": "{current} / {total}",
+        "peekHint": "Kattints a teljes mérethez"
+      },
       "freeleechLabel": "Freeleech",
       "published": "Kiadva",
       "scoreLabel": "Egyezési pontszám: {score} / 100",
@@ -11717,7 +11853,8 @@
         "suspiciousSize": "Valószínűtlen méret {detail}",
         "seeders": "{detail} feltöltő",
         "freeleech": "Freeleech",
-        "likelySeveralBooks": "{detail} fájl, több könyvet is tartalmazhat"
+        "likelySeveralBooks": "{detail} fájl, több könyvet is tartalmazhat",
+        "abridged": "Rövidített"
       },
       "errors": {
         "loadFailed": "A kiadásváltozatok keresése sikertelen volt"
@@ -12669,6 +12806,7 @@
       "facts": {
         "books": "{count, plural, one {# könyv} other {# könyv}}",
         "booksOf": "{matching} / {total, plural, one {# könyv} other {# könyv}}",
+        "editions": "{count, plural, one {# kiadás} other {# kiadás}}",
         "authors": "{count, plural, one {# szerző} other {# szerző}}",
         "series": "{count, plural, one {# sorozat} other {# sorozat}}",
         "scanned": "Beolvasva {time}",
@@ -17533,6 +17671,9 @@
         "over-estimate": "A vártnál többe került, és a folytatásra vár.",
         "provider-auth": "Az AI-szolgáltató nem fogadta el a kulcsot.",
         "provider-down": "Az AI-szolgáltató nem válaszol.",
+        "quota": "Az AI-szolgáltató kvótája elfogyott. A folyamat folytatódik, amint visszaáll.",
+        "quotaUntil": "Az AI-szolgáltató kvótája elfogyott eddig: {time}.",
+        "quotaGaveUp": "Az AI-szolgáltató kvótája túl sokáig maradt kimerülve.",
         "model-missing": "Az AI-modell már nem érhető el.",
         "off": "Ez az AI-funkció ki van kapcsolva.",
         "slot-empty": "Nincs hozzá AI-modell kiválasztva.",

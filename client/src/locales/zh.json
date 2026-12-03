@@ -694,6 +694,11 @@
         "achievementsDisabled": "成就已禁用",
         "achievementsSaveFailed": "更新成就首选项失败"
       },
+      "achievementReset": {
+        "title": "重置成就",
+        "action": "重置",
+        "dialogTitle": "是否重置成就？"
+      },
       "preferences": {
         "saveFailed": "保存首选项失败",
         "saved": "首选项已保存"
@@ -1817,7 +1822,7 @@
         "footerHint": "每个读者在读者的字体列表中看到这些内容，并且可以在阅读器的 释义词下隐藏其中任何内容。",
         "empty": {
           "dropHint": "或丢弃此页面上任何地方的文件",
-          "tip": "一个家庭读起来最好为四个文件：定期文件，意大利文文件，粗体和粗体斜体。一个变量文件每个重量都可以站在一起。"
+          "tip": "一个字体家族最好包含四种字体文件：常规体、斜体、粗体和粗斜体。一个可变字体文件即可替代所有字重的独立字体文件。"
         },
         "drop": {
           "title": "{count, plural, one {放下来为每个阅读者添加 # 文件} other {放下来为每个阅读者添加# 文件}}"
