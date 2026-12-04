@@ -517,22 +517,29 @@ export type BooksPage = {
   size: number;
   /** Books behind the cards, set when a collapse flag folded any together. Equals `total` otherwise. */
   bookTotal?: number;
+  /** `bookTotal` with linked editions counted once, set when the listing folds them (`collapseLinked`). */
+  workTotal?: number;
 };
 
 export type BookFormatFacet = {
   format: BookFilterFormat;
   count: number;
+  /** `count` with linked editions counted once. */
+  workCount: number;
 };
 
 /**
  * Counts for a library's browse header, from the same query as its listing. `total` and the
  * format counts are books, never collapsed-series cards. A format counts every book holding a
  * file in it, which is how the `format` filter matches, and it is counted without the root-level
- * format rule so picking one format still shows the others.
+ * format rule so picking one format still shows the others. The work counts are the same with
+ * linked editions counted once, as a listing with `collapseLinked` shows them.
  */
 export type LibraryBookFacets = {
   total: number;
   libraryTotal: number;
+  workTotal: number;
+  libraryWorkTotal: number;
   formats: BookFormatFacet[];
 };
 

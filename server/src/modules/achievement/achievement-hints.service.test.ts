@@ -28,6 +28,7 @@ function makeAchievementRepo(earned: string[] = []) {
   return {
     findAllAchievements: vi.fn().mockResolvedValue(CATALOGUE),
     findUserEarnedKeys: vi.fn().mockResolvedValue(new Set(earned)),
+    findUserReset: vi.fn().mockResolvedValue(null),
     sumReadingHours: vi.fn().mockResolvedValue(0),
   };
 }
@@ -183,7 +184,7 @@ describe('AchievementHintsService', () => {
   });
 
   it('points at the largest unfinished decade and says when too few centuries exist', async () => {
-    hints.findFinishedPeriods.mockImplementation((_userId: number, years: number) =>
+    hints.findFinishedPeriods.mockImplementation((_userId: number, _cutoff: unknown, years: number) =>
       Promise.resolve(years === 10 ? [1980, 2000, 2010, 2020] : [1900, 2000]),
     );
     hints.findUnfinishedByPeriod.mockImplementation((_scope, years: number) =>
@@ -226,7 +227,7 @@ describe('AchievementHintsService', () => {
 
     const { hints: result } = await service.getHints(makeUser());
 
-    expect(hints.findAuthorToDeepen).toHaveBeenCalledWith(expect.anything(), 5);
+    expect(hints.findAuthorToDeepen).toHaveBeenCalledWith(expect.anything(), null, 5);
     expect(hintFor(result, 'author_deep_dive')).toEqual({
       key: 'author_deep_dive',
       kind: 'author_unread',
@@ -275,7 +276,7 @@ describe('AchievementHintsService', () => {
 
     const { hints: result } = await service.getHints(makeUser());
 
-    expect(hints.findMonthsWithReading).toHaveBeenCalledWith(7, 2026);
+    expect(hints.findMonthsWithReading).toHaveBeenCalledWith(7, null, 2026);
     expect(hintFor(result, 'year_round_reader')).toEqual({
       key: 'year_round_reader',
       kind: 'months_left',
@@ -301,7 +302,7 @@ describe('AchievementHintsService', () => {
 
     await service.getHints(makeUser({ settings: { timezone: 'Pacific/Kiritimati' } }));
 
-    expect(hints.findMonthsWithReading).toHaveBeenCalledWith(7, 2027);
+    expect(hints.findMonthsWithReading).toHaveBeenCalledWith(7, null, 2027);
   });
 
   it('leaves out a hint whose query fails and keeps the rest', async () => {

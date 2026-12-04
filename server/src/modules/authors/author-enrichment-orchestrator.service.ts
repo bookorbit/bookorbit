@@ -25,6 +25,12 @@ const MAX_RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
 const PROCESSING_STALE_AFTER_MS = 10 * 60 * 1000;
 /** A row only goes stale after ten minutes, so looking for one every few polls finds it nearly as soon. */
 const STALE_RECOVERY_INTERVAL_MS = 5 * 60 * 1000;
+/**
+ * A library scan replaces one book's authors after another. Gathering them for a moment schedules
+ * the lot with one look at the settings and the queue, rather than one per book.
+ */
+const REPLACED_AUTHORS_BATCH_MS = 250;
+const REPLACED_AUTHORS_BATCH_MAX = 500;
 
 @Injectable()
 export class AuthorEnrichmentOrchestratorService implements OnApplicationBootstrap, OnModuleInit, OnModuleDestroy {
@@ -34,9 +40,16 @@ export class AuthorEnrichmentOrchestratorService implements OnApplicationBootstr
   private running = false;
   private paused = false;
   private lastRecoveryAt = 0;
+  private readonly replacedAuthorIds = new Set<number>();
+  private replacedAuthorsTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly handleMetadataAuthorsReplaced = (event: MetadataAuthorsReplacedEvent) => {
-    void this.scheduleMany(event.authorIds, AUTHOR_ENRICHMENT_REASONS.METADATA_REPLACE);
+    for (const authorId of event.authorIds) this.replacedAuthorIds.add(authorId);
+    if (this.replacedAuthorIds.size >= REPLACED_AUTHORS_BATCH_MAX) {
+      void this.flushReplacedAuthors();
+      return;
+    }
+    this.replacedAuthorsTimer ??= setTimeout(() => void this.flushReplacedAuthors(), REPLACED_AUTHORS_BATCH_MS);
   };
 
   constructor(
@@ -64,11 +77,32 @@ export class AuthorEnrichmentOrchestratorService implements OnApplicationBootstr
     void this.pollOnce();
   }
 
-  onModuleDestroy() {
+  async onModuleDestroy() {
     this.metadataEvents.off(METADATA_AUTHORS_REPLACED, this.handleMetadataAuthorsReplaced);
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
+    }
+    // Authors gathered just before shutdown are still scheduled, while the database is still open.
+    await this.flushReplacedAuthors();
+  }
+
+  private async flushReplacedAuthors(): Promise<void> {
+    if (this.replacedAuthorsTimer) {
+      clearTimeout(this.replacedAuthorsTimer);
+      this.replacedAuthorsTimer = null;
+    }
+    if (this.replacedAuthorIds.size === 0) return;
+    const authorIds = [...this.replacedAuthorIds];
+    this.replacedAuthorIds.clear();
+    try {
+      await this.scheduleMany(authorIds, AUTHOR_ENRICHMENT_REASONS.METADATA_REPLACE);
+    } catch (error) {
+      const errorClass = error instanceof Error ? error.name : 'Error';
+      const message = sanitizeLogValue(error instanceof Error ? error.message : String(error));
+      this.logger.warn(
+        `[author.enrichment.queue] [fail] reason=${AUTHOR_ENRICHMENT_REASONS.METADATA_REPLACE} authorCount=${authorIds.length} errorClass=${errorClass} error="${message}" - imported authors were not queued for enrichment`,
+      );
     }
   }
 

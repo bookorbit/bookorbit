@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 
-import { PAGE_NOTE_FORMATS, type AnnotationListResponse } from '@bookorbit/types';
+import { PAGE_NOTE_FORMATS, type AnnotationListResponse, type AnnotationOrigin } from '@bookorbit/types';
 import type { RequestUser } from '../../common/types/request-user';
 import { BookService } from '../book/book.service';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_ANNOTATION_CREATED } from '../achievement/achievement-events.service';
@@ -77,7 +77,7 @@ export class AnnotationService {
           style: dto.style,
           note: dto.note,
           chapterTitle: dto.chapterTitle,
-          origin: dto.origin as 'web' | 'koreader' | 'kobo',
+          origin: dto.origin as AnnotationOrigin,
           positionStatus: dto.positionStatus as AnnotationListResponse['items'][number]['positionStatus'],
           chapterIndex: dto.chapterIndex,
           highlightedAt: dto.highlightedAt.toISOString(),

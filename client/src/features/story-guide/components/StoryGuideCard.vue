@@ -1,11 +1,29 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import { ArrowUpCircle, Ellipsis, Galaxy, Loader2, Play, RefreshCw, RotateCcw, Sparkles, Trash2, X, XCircle } from '@lucide/vue'
+import {
+  ArrowUpCircle,
+  Check,
+  Download,
+  Ellipsis,
+  Galaxy,
+  Loader2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Scale,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Upload,
+  X,
+  XCircle,
+} from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { formatPercent } from '@/i18n/formatters'
+import { useStoryGuideImport } from '../composables/useStoryGuideImport'
 import { useStoryGuideStatus } from '../composables/useStoryGuideStatus'
 import { storyGuideConfirmation, type StoryGuideConfirmation, type StoryGuideConfirmationChoice } from '../lib/story-guide-confirmation'
 import {
@@ -13,19 +31,36 @@ import {
   storyGuideBuiltLine,
   storyGuideBuiltText,
   storyGuideEstimateLine,
+  storyGuideImportedLine,
   storyGuideNoticeSentence,
+  storyGuideOfferDetail,
   storyGuidePhaseText,
+  storyGuidePreviousText,
   storyGuideProgressTitle,
 } from '../lib/story-guide-copy'
-import { DESTRUCTIVE_STORY_GUIDE_ACTIONS, type StoryGuideAction, type StoryGuidePhase } from '../lib/story-guide-presentation'
+import {
+  DESTRUCTIVE_STORY_GUIDE_ACTIONS,
+  isStoryGuideDialogAction,
+  type StoryGuideAction,
+  type StoryGuidePhase,
+} from '../lib/story-guide-presentation'
 import StoryGuideConfirmDialog from './StoryGuideConfirmDialog.vue'
+import StoryGuideCopyName from './StoryGuideCopyName.vue'
+import StoryGuideOrigin from './StoryGuideOrigin.vue'
+import StoryGuideExportDialog from './sharing/StoryGuideExportDialog.vue'
+import StoryGuideImportDialog from './sharing/StoryGuideImportDialog.vue'
 
-const props = defineProps<{ bookId: number }>()
+const props = defineProps<{ bookId: number; bookTitle?: string | null }>()
 
 const { t } = useI18n()
 const headingId = useId()
 
-const { status, presentation, pending, perform } = useStoryGuideStatus(() => props.bookId)
+const { status, presentation, pending, perform, refresh } = useStoryGuideStatus(() => props.bookId)
+
+const fileId = computed(() => status.value?.fileId ?? null)
+const title = computed(() => props.bookTitle?.trim() || t('book.untitled'))
+const importFlow = useStoryGuideImport({ bookId: () => props.bookId, fileId, changed: () => void refresh() })
+const exporting = ref(false)
 
 const confirming = ref<StoryGuideConfirmation | null>(null)
 const busyChoice = ref<string | null>(null)
@@ -38,6 +73,7 @@ watch(
   () => props.bookId,
   () => {
     confirming.value = null
+    exporting.value = false
   },
 )
 
@@ -47,6 +83,8 @@ const builtLine = computed(() =>
   presentation.value.rows.length === 0 && presentation.value.builtNote ? storyGuideBuiltLine(presentation.value.builtNote) : null,
 )
 const builtModels = computed(() => presentation.value.builtNote?.models ?? [])
+const builtFrom = computed(() => presentation.value.builtNote?.from ?? null)
+const importedLine = computed(() => (presentation.value.builtNote ? storyGuideImportedLine(presentation.value.builtNote) : null))
 const shown = computed(() => presentation.value.rows.length > 0 || presentation.value.menu.length > 0 || builtText.value !== null)
 const busy = computed(() => pending.value !== null)
 
@@ -60,6 +98,12 @@ const ICONS = {
   cancelBuild: XCircle,
   dismiss: X,
   delete: Trash2,
+  useOffer: Check,
+  skipOffer: X,
+  restore: Undo2,
+  export: Upload,
+  import: Download,
+  decideImport: Scale,
 } as const
 
 function isDestructive(action: StoryGuideAction): boolean {
@@ -80,6 +124,13 @@ function progressLabel(fraction: number): string {
 
 /** Asks first when the action has a confirmation; Try again and Dismiss go straight through. */
 function request(action: StoryGuideAction, from: HTMLElement | null) {
+  if (isStoryGuideDialogAction(action)) {
+    opener.value = from
+    if (action === 'export') exporting.value = true
+    else if (action === 'import') importFlow.start()
+    else if (status.value?.pendingImport) importFlow.resume(status.value.pendingImport.id)
+    return
+  }
   const confirmation = storyGuideConfirmation(action, status.value)
   if (!confirmation) {
     void perform(action)
@@ -110,17 +161,46 @@ function handleUpdate(event: Event) {
   request('update', control(event))
 }
 
+function handleImport(event: Event) {
+  request('import', control(event))
+}
+
+function handleDecideImport(event: Event) {
+  request('decideImport', control(event))
+}
+
+function handleRestore() {
+  void perform('restore')
+}
+
+function handleCloseExport() {
+  exporting.value = false
+}
+
+function handleUseOffer() {
+  void perform('useOffer')
+}
+
+function handleSkipOffer() {
+  void perform('skipOffer')
+}
+
 /** The control that asked, or the menu button when a finished action took that control away. */
 function returnFocus(): HTMLElement | null {
   if (opener.value?.isConnected) return opener.value
   return menuTrigger.value?.isConnected ? menuTrigger.value : null
 }
 
+/** An import can take the button away that opened it, but the card always has its menu then. */
+function returnFocusToMenu(): HTMLElement | null {
+  return menuTrigger.value
+}
+
 async function handleChoice(choice: StoryGuideConfirmationChoice) {
   if (!choice.action) return
   busyChoice.value = choice.id
   try {
-    await perform(choice.action, choice.fixes)
+    await perform(choice.action, choice.fixes, choice.copies)
   } finally {
     busyChoice.value = null
     confirming.value = null
@@ -176,6 +256,9 @@ function handleCloseConfirmation() {
               <Sparkles v-else aria-hidden="true" />
               {{ t('book.detail.storyGuide.build') }}
             </Button>
+            <Button v-if="row.canImport" size="sm" variant="outline" :disabled="busy" data-testid="story-guide-import" @click="handleImport">
+              {{ t('book.detail.storyGuide.import.action') }}
+            </Button>
             <span
               v-if="storyGuideEstimateLine(row.estimate)"
               class="text-[11px] tabular-nums text-muted-foreground"
@@ -184,6 +267,43 @@ function handleCloseConfirmation() {
               {{ storyGuideEstimateLine(row.estimate) }}
             </span>
           </div>
+        </div>
+
+        <div v-else-if="row.kind === 'importCard'" data-testid="story-guide-import-card">
+          <p class="text-[13px] leading-snug text-muted-foreground">{{ t('book.detail.storyGuide.cardSummary') }}</p>
+          <p class="mt-1 text-[13px] leading-snug text-muted-foreground">{{ t('book.detail.storyGuide.import.cardHint') }}</p>
+          <p v-if="row.settingsHint" class="mt-1 text-[11px] leading-snug">
+            <RouterLink
+              :to="{ name: 'settings-admin-ai' }"
+              class="text-foreground underline decoration-border underline-offset-2 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {{ t('book.detail.storyGuide.import.settingsHint') }}
+            </RouterLink>
+          </p>
+          <Button class="mt-2.5" size="sm" variant="outline" :disabled="busy" data-testid="story-guide-import" @click="handleImport">
+            {{ t('book.detail.storyGuide.import.action') }}
+          </Button>
+        </div>
+
+        <div v-else-if="row.kind === 'pendingImport'" data-testid="story-guide-pending-import">
+          <p v-if="row.checking" class="flex items-center gap-2 text-[13px] text-muted-foreground" role="status">
+            <Loader2 class="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            {{ t('book.detail.storyGuide.import.checking') }}
+          </p>
+          <template v-else>
+            <p class="text-[13px] leading-snug text-foreground" role="status">{{ t('book.detail.storyGuide.import.waiting') }}</p>
+            <Button class="mt-2.5" size="sm" variant="outline" :disabled="busy" data-action="decideImport" @click="handleDecideImport">
+              {{ t(row.hasGuide ? 'book.detail.storyGuide.import.compare' : 'book.detail.storyGuide.import.decide') }}
+            </Button>
+          </template>
+        </div>
+
+        <div v-else-if="row.kind === 'previous'" data-testid="story-guide-previous">
+          <p class="text-[13px] leading-snug text-foreground">{{ storyGuidePreviousText(row) }}</p>
+          <Button class="mt-2.5" size="sm" variant="outline" :disabled="busy" data-action="restore" @click="handleRestore">
+            <Loader2 v-if="pending === 'restore'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            {{ storyGuideActionLabel('restore') }}
+          </Button>
         </div>
 
         <p v-else-if="row.kind === 'checking'" class="flex items-center gap-2 text-[13px] text-muted-foreground" role="status">
@@ -263,6 +383,23 @@ function handleCloseConfirmation() {
             {{ t('book.detail.storyGuide.update') }}
           </Button>
         </div>
+
+        <div v-else-if="row.kind === 'offer'" data-testid="story-guide-offer">
+          <p class="text-[13px] leading-snug text-foreground">
+            <StoryGuideCopyName :copy="row.from" says="offer" />
+          </p>
+          <p class="mt-0.5 text-[13px] leading-snug text-muted-foreground">{{ storyGuideOfferDetail(row) }}</p>
+          <div class="mt-2.5 flex flex-wrap gap-2">
+            <Button size="sm" :disabled="busy" data-action="useOffer" @click="handleUseOffer">
+              <Loader2 v-if="pending === 'useOffer'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              {{ t('book.detail.storyGuide.offer.use') }}
+            </Button>
+            <Button size="sm" variant="outline" :disabled="busy" data-action="skipOffer" @click="handleSkipOffer">
+              <Loader2 v-if="pending === 'skipOffer'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              {{ t('book.detail.storyGuide.offer.skip') }}
+            </Button>
+          </div>
+        </div>
       </template>
     </div>
 
@@ -277,6 +414,10 @@ function handleCloseConfirmation() {
         <div class="min-w-0">
           <p class="text-[13px] font-semibold leading-tight text-foreground">{{ t('book.detail.storyGuide.readyInApps') }}</p>
           <p class="mt-px text-[11.5px] leading-snug tabular-nums text-muted-foreground">{{ builtLine }}</p>
+          <StoryGuideOrigin v-if="builtFrom" class="mt-px block text-[11.5px] leading-snug text-muted-foreground" :from="builtFrom" />
+          <p v-if="importedLine" class="mt-px text-[11.5px] leading-snug text-muted-foreground" data-testid="story-guide-imported">
+            {{ importedLine }}
+          </p>
         </div>
       </div>
       <ul
@@ -301,6 +442,8 @@ function handleCloseConfirmation() {
       data-testid="story-guide-built"
     >
       {{ builtText }}
+      <StoryGuideOrigin v-if="builtFrom" class="block" :from="builtFrom" />
+      <span v-if="importedLine" class="block" data-testid="story-guide-imported">{{ importedLine }}</span>
     </p>
 
     <StoryGuideConfirmDialog
@@ -310,5 +453,14 @@ function handleCloseConfirmation() {
       @choose="handleChoice"
       @close="handleCloseConfirmation"
     />
+    <StoryGuideExportDialog
+      :open="exporting"
+      :book-id="bookId"
+      :file-id="fileId"
+      :book-title="title"
+      :return-focus="returnFocus"
+      @close="handleCloseExport"
+    />
+    <StoryGuideImportDialog :flow="importFlow" :book-title="title" :return-focus="returnFocusToMenu" />
   </section>
 </template>

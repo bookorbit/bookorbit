@@ -159,6 +159,19 @@ describe('Catalog visibility (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     }
   });
 
+  it('counts a quick search hit once across matching fields and applies both visibility filters', async () => {
+    const headers = authHeader(scopedReader.accessToken);
+    for (const [url, q] of [
+      ['/api/v1/books/query', queryToken],
+      ['/api/v1/books/query', visible.names.narrators],
+      [`/api/v1/libraries/${accessibleLibrary.libraryId}/books`, queryToken],
+    ]) {
+      const page = await ctx.app.inject({ method: 'POST', url, headers, payload: { q, pagination: { page: 0, size: 1 } } });
+      expect(page.statusCode, page.body).toBe(201);
+      expect(page.json()).toMatchObject({ total: 1, items: [{ id: visible.bookId }] });
+    }
+  });
+
   it('rejects personal ratings for hidden books and leaves a mixed bulk selection untouched', async () => {
     const headers = authHeader(scopedReader.accessToken);
     for (const { bookId } of [contentFiltered, hiddenLibrary]) {
@@ -290,6 +303,75 @@ describe('Catalog visibility (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     }
   });
 
+  it('matches narrators accent-insensitively in book queries and saved scopes', async () => {
+    const library = await createLibraryWithFolder(ctx, { name: `${queryToken} Narrators` });
+    // Kept out of the catalog search token so the suggestion tests still see only their seeded names.
+    const castToken = `Cast${randomUUID().replaceAll('-', '').slice(0, 10)}`;
+    const porter = `${castToken} Ray Porter`;
+    const hays = `${castToken} Jeff Hays`;
+    const zoe = `${castToken} Zoë Narrator`;
+    const inserted = await ctx.db
+      .insert(schema.narrators)
+      .values([{ name: porter }, { name: hays }, { name: zoe }])
+      .returning({ id: schema.narrators.id, name: schema.narrators.name });
+    const narratorId = new Map(inserted.map(({ id, name }) => [name, id]));
+    const casts = [[porter, hays], [porter], [zoe], []];
+    const ids: number[] = [];
+    for (const [index, cast] of casts.entries()) {
+      const [book] = await ctx.db
+        .insert(schema.books)
+        .values({
+          libraryId: library.libraryId,
+          libraryFolderId: library.libraryFolderId,
+          folderPath: `${library.folderPath}/audiobook-${index}`,
+          status: 'present',
+        })
+        .returning({ id: schema.books.id });
+      ids.push(book!.id);
+      await ctx.db.insert(schema.bookMetadata).values({ bookId: book!.id, title: `Audiobook ${index}` });
+      if (cast.length) {
+        await ctx.db
+          .insert(schema.bookNarrators)
+          .values(cast.map((name, displayOrder) => ({ bookId: book!.id, narratorId: narratorId.get(name)!, displayOrder })));
+      }
+    }
+
+    const headers = authHeader(superuser.accessToken);
+    for (const [operator, value, expected] of [
+      ['includesAny', [porter], ids.slice(0, 2)],
+      ['includesAll', [porter, hays], ids.slice(0, 1)],
+      ['includesAny', [`${castToken} Zoe Narrator`], ids.slice(2, 3)],
+      ['excludesAll', [porter], ids.slice(2)],
+      ['isEmpty', undefined, ids.slice(3)],
+      ['isNotEmpty', undefined, ids.slice(0, 3)],
+    ] as const) {
+      const filter = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'narrator', operator, value }] };
+      const page = await ctx.app.inject({ method: 'POST', url: `/api/v1/libraries/${library.libraryId}/books`, headers, payload: { filter } });
+      expect(page.statusCode, page.body).toBe(201);
+      expect(
+        page
+          .json<{ items: { id: number }[] }>()
+          .items.map(({ id }) => id)
+          .sort((a, b) => a - b),
+        `${operator} ${JSON.stringify(value)}`,
+      ).toEqual(expected);
+    }
+
+    const filter = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'narrator', operator: 'includesAll', value: [porter, hays] }] };
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/smart-scopes',
+      headers,
+      payload: { name: `${queryToken} Narrators`, icon: 'Mic', defaultSort: [], filter },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const scope = created.json();
+    expect(scope).toMatchObject({ bookCount: 1, filter });
+    const scoped = await ctx.app.inject({ method: 'POST', url: `/api/v1/smart-scopes/${scope.id}/books/query`, headers, payload: {} });
+    expect(scoped.statusCode).toBe(201);
+    expect(scoped.json()).toMatchObject({ total: 1, items: [{ id: ids[0] }] });
+  });
+
   it('returns no suggestions when the reader cannot access a library', async () => {
     for (const endpoint of Object.keys(visible.names) as Array<keyof CatalogNames>) {
       await expect(search(endpoint, noLibraryReader.accessToken)).resolves.toEqual([]);
@@ -389,7 +471,8 @@ describe('Catalog visibility (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
         kind: segment === 'genres' ? 'genre' : 'tag',
         name: visible.names[segment],
         bookCount: 1,
-        libraries: [{ id: accessibleLibrary.libraryId, name: `${queryToken} Accessible Library`, bookCount: 1 }],
+        workCount: 1,
+        libraries: [{ id: accessibleLibrary.libraryId, name: `${queryToken} Accessible Library`, bookCount: 1, workCount: 1 }],
       });
 
       for (const hidden of [contentFiltered[idKey], hiddenLibrary[idKey]]) {

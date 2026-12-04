@@ -64,15 +64,15 @@
     "pnpm": ">=12"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@semantic-release/commit-analyzer": "^13.0.1",
     "@semantic-release/github": "^12.0.11",
     "@semantic-release/release-notes-generator": "^14.1.1",
     "concurrently": "^10.0.7",
     "conventional-changelog-conventionalcommits": "^10.4.1",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.2",
+    "lint-staged": "^17.6.3",
     "prettier": "^3.10.1",
     "semantic-release": "^26.0.1"
   },

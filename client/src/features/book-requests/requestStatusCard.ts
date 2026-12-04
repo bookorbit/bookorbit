@@ -76,7 +76,9 @@ function transferSentence(input: RequestCardInput): string | null {
   return done > 0 ? t('bookRequests.download.transferredUnknown', { done: formatBytes(done) }) : null
 }
 
-function reviewSentence(review: BookRequestReview, t: RequestCardInput['t']): string {
+function reviewSentence(review: BookRequestReview, unitCount: number, t: RequestCardInput['t']): string {
+  // A release of several books waits before anything reaches the dock, so its entry was never there.
+  if (unitCount > 0) return t('bookRequests.chooser.cardSentence', { count: unitCount })
   if (review.bookDockFileId === null) return t('bookRequests.review.missingEntry')
   if (review.heldOnRequest) return t('bookRequests.review.heldOnRequest')
   const detail = review.verification
@@ -210,7 +212,7 @@ export function requestCardModel(input: RequestCardInput): RequestCardModel {
         ...base,
         icon: 'review',
         headline: t('bookRequests.outcome.awaitingReview'),
-        sentence: review ? reviewSentence(review, t) : failure,
+        sentence: review ? reviewSentence(review, request.download?.releaseUnits?.length ?? 0, t) : failure,
         score: verification && verification.reason !== 'edition_mismatch' ? { score: verification.score, threshold: verification.threshold } : null,
       }
     }

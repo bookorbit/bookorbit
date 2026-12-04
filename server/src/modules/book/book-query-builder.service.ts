@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { AnyColumn, SQL, and, arrayContains, arrayOverlaps, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, not, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { alias } from 'drizzle-orm/pg-core';
 
 import {
   PLAIN_EPUB_FILTER_FORMAT,
@@ -32,10 +33,11 @@ import {
   compareSeriesIndexSql,
   seriesIndexSortKey,
   seriesIndexSortKeySql,
+  seriesOrderRankSql,
   seriesVolumeSortKey,
   seriesVolumeSortKeySql,
 } from '../../common/utils/series-index-sql.utils';
-import { seriesUnitRank, seriesUnitRankSql } from '../../common/utils/series-unit.utils';
+import { seriesUnitRank } from '../../common/utils/series-unit.utils';
 import * as schema from '../../db/schema';
 import { activeCoverSlotSql, coverMediaSql } from '../book-cover-store/book-cover-store.repository';
 import { BookSortBuilder, customMetadataValueColumn, resolveRandomSortSeed, type BookSortContext } from './book-sort-builder.service';
@@ -120,7 +122,8 @@ export class BookQueryBuilder {
     }
 
     if (ctx.q?.trim()) {
-      clauses.push(this.buildQuickSearch(ctx.q.trim()));
+      const searchLibraryIds = ctx.implicitLibraryId === undefined ? ctx.accessibleLibraryIds : [ctx.implicitLibraryId];
+      clauses.push(this.buildQuickSearch(ctx.q.trim(), searchLibraryIds));
     }
 
     if (ctx.contentFilters) {
@@ -130,44 +133,44 @@ export class BookQueryBuilder {
     return and(...clauses);
   }
 
-  buildQuickSearch(q: string): SQL {
+  buildQuickSearch(q: string, libraryIds: number[]): SQL {
     const pattern = buildSearchPattern(q);
+    // Unanchored patterns without a run of three word characters can scan the entire trigram index.
+    const useTrigramSearch = /[\p{L}\p{N}]{3}/u.test(q);
 
-    const existsAuthor = (() => {
-      const sq = this.db
-        .select({ one: sql`1` })
-        .from(bookAuthors)
-        .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
-        .where(and(eq(bookAuthors.bookId, books.id), accentInsensitiveIlike(authors.name, pattern))!);
-      return sql`exists (${sq})`;
-    })();
-
-    const existsNarrator = (() => {
-      const sq = this.db
-        .select({ one: sql`1` })
-        .from(bookNarrators)
-        .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
-        .where(and(eq(bookNarrators.bookId, books.id), accentInsensitiveIlike(narrators.name, pattern))!);
-      return sql`exists (${sq})`;
-    })();
-
-    const existsSeries = (() => {
-      const sq = this.db
-        .select({ one: sql`1` })
-        .from(bookSeriesMemberships)
-        .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
-        .where(and(eq(bookSeriesMemberships.bookId, books.id), accentInsensitiveIlike(bookSeries.name, pattern))!);
-      return sql`exists (${sq})`;
-    })();
-
-    return or(
+    const metadataPredicates = [
       accentInsensitiveIlike(bookMetadata.title, pattern),
       accentInsensitiveIlike(bookMetadata.subtitle, pattern),
-      existsAuthor,
       accentInsensitiveIlike(bookMetadata.seriesName, pattern),
-      existsSeries,
-      existsNarrator,
-    )!;
+    ];
+    const authorMatches = this.db
+      .select({ bookId: bookAuthors.bookId })
+      .from(bookAuthors)
+      .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
+      .where(and(accentInsensitiveIlike(authors.name, pattern), useTrigramSearch ? undefined : eq(bookAuthors.bookId, books.id)));
+    const seriesMatches = this.db
+      .select({ bookId: bookSeriesMemberships.bookId })
+      .from(bookSeriesMemberships)
+      .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
+      .where(and(accentInsensitiveIlike(bookSeries.name, pattern), useTrigramSearch ? undefined : eq(bookSeriesMemberships.bookId, books.id)));
+    const narratorMatches = this.db
+      .select({ bookId: bookNarrators.bookId })
+      .from(bookNarrators)
+      .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+      .where(and(accentInsensitiveIlike(narrators.name, pattern), useTrigramSearch ? undefined : eq(bookNarrators.bookId, books.id)));
+
+    if (!useTrigramSearch) {
+      return or(...metadataPredicates, sql`exists (${authorMatches})`, sql`exists (${seriesMatches})`, sql`exists (${narratorMatches})`)!;
+    }
+
+    // Keeping the metadata predicates together lets Postgres combine their indexes or start from the library for broad matches.
+    const scopedBooks = alias(books, 'quick_search_books');
+    const metadataMatches = this.db
+      .select({ bookId: bookMetadata.bookId })
+      .from(bookMetadata)
+      .innerJoin(scopedBooks, eq(scopedBooks.id, bookMetadata.bookId))
+      .where(and(inArray(scopedBooks.libraryId, libraryIds), or(...metadataPredicates)));
+    return inArray(books.id, sql`(${metadataMatches} union all ${authorMatches} union all ${seriesMatches} union all ${narratorMatches})`);
   }
 
   buildOrderBy(sort: SortSpec[], userId?: number, customFieldTypes?: CustomMetadataFieldTypeMap, context?: BookSortContext): SQL[] {
@@ -235,6 +238,8 @@ export class BookQueryBuilder {
         return this.authorRuleToSql(operator, value as string[]);
       case 'authorGender':
         return this.authorGenderRuleToSql(operator, value as AuthorGender[]);
+      case 'narrator':
+        return this.narratorRuleToSql(operator, value as string[]);
       case 'storyArc':
         return this.storyArcRuleToSql(operator, value as string[]);
       case 'genre':
@@ -661,6 +666,37 @@ export class BookQueryBuilder {
         return existsAuthor();
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for author field`);
+    }
+  }
+
+  private narratorRuleToSql(operator: string, values?: string[]): SQL {
+    const existsNarrator = (whereClause?: SQL) => {
+      const predicates: SQL[] = [eq(bookNarrators.bookId, books.id)];
+      if (whereClause) predicates.push(whereClause);
+      const sq = this.db
+        .select({ one: sql`1` })
+        .from(bookNarrators)
+        .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+        .where(and(...predicates)!);
+      return sql`exists (${sq})`;
+    };
+
+    switch (operator) {
+      case 'includesAny':
+        if (!values?.length) return sql`1 = 0`;
+        return existsNarrator(or(...values.map((v) => accentInsensitiveIlike(narrators.name, `%${v}%`)))!);
+      case 'includesAll':
+        if (!values?.length) return sql`1 = 0`;
+        return and(...values.map((v) => existsNarrator(accentInsensitiveIlike(narrators.name, `%${v}%`))))!;
+      case 'excludesAll':
+        if (!values?.length) return sql`1 = 1`;
+        return not(existsNarrator(or(...values.map((v) => accentInsensitiveIlike(narrators.name, `%${v}%`)))!));
+      case 'isEmpty':
+        return not(existsNarrator());
+      case 'isNotEmpty':
+        return existsNarrator();
+      default:
+        throw new BadRequestException(`Invalid operator '${operator}' for narrator field`);
     }
   }
 
@@ -1347,7 +1383,7 @@ export class BookQueryBuilder {
           parts.push(`sort_collection_position ${D} NULLS LAST`);
           break;
         case 'seriesIndex':
-          parts.push(`${seriesUnitRankSql('series_unit')} ${D}`);
+          parts.push(`${seriesOrderRankSql('series_unit', 'series_index', D)} ${D}`);
           parts.push(`${seriesVolumeSortKeySql('series_volume_index')} ${D}`);
           parts.push(`${seriesIndexSortKeySql('series_index')} ${D} NULLS LAST`);
           parts.push(`series_index COLLATE "C" ${D} NULLS LAST`);

@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const permissions = ref<string[]>(['library_delete_books', 'library_edit_metadata', 'manage_libraries'])
 const demoRestricted = ref(false)
+const libraries = ref([{ id: 1, accessLevel: 'editor' }])
+
+vi.mock('@/features/library/composables/useLibraries', () => ({ useLibraries: () => ({ libraries }) }))
 
 vi.mock('@/features/auth/composables/usePermissions', () => ({
   usePermissions: () => ({
@@ -58,6 +61,7 @@ describe('MissingResourcesView', () => {
   beforeEach(() => {
     permissions.value = ['library_delete_books', 'library_edit_metadata', 'manage_libraries']
     demoRestricted.value = false
+    libraries.value = [{ id: 1, accessLevel: 'editor' }]
     vi.mocked(api.getMissingResourcesSummary).mockResolvedValue(summary)
     vi.mocked(api.getMissingBooks).mockResolvedValue({ items: [missingBook(1), missingBook(2)], total: 2, page: 1, pageSize: 50 })
     vi.mocked(api.getBrokenCovers).mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50 })
@@ -99,6 +103,15 @@ describe('MissingResourcesView', () => {
     const tabs = wrapper.findAll('[role="tab"]')
     expect((tabs[1]!.element as HTMLButtonElement).disabled).toBe(true)
     expect((tabs[2]!.element as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows missing books without offering cleanup to a viewer', async () => {
+    libraries.value = [{ id: 1, accessLevel: 'viewer' }]
+    const wrapper = await mountView()
+
+    await wrapper.get('li input[type="checkbox"]').setValue(true)
+    expect(wrapper.text()).toContain('Book 1')
+    expect(wrapper.find('button.bg-destructive').exists()).toBe(false)
   })
 
   it('confirms before cleaning the selected books', async () => {

@@ -3,12 +3,12 @@ import { mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { useVisibility } from '../useVisibility'
 
-function mountVisibility() {
+function mountVisibility(initiallyPinned = false) {
   let visibility!: ReturnType<typeof useVisibility>
   const wrapper = mount(
     defineComponent({
       setup() {
-        visibility = useVisibility()
+        visibility = useVisibility(initiallyPinned)
         return () => h('div')
       },
     }),
@@ -20,6 +20,21 @@ function mountVisibility() {
 describe('useVisibility', () => {
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('starts pinned when requested and resumes auto-hide when manually unpinned', async () => {
+    vi.useFakeTimers()
+    const { visibility, wrapper } = mountVisibility(true)
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(visibility.isPinned.value).toBe(true)
+    expect(visibility.headerVisible.value).toBe(true)
+
+    visibility.togglePinned()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(visibility.isPinned.value).toBe(false)
+    expect(visibility.headerVisible.value).toBe(false)
+    wrapper.unmount()
   })
 
   it('temporarily reveals unpinned controls from a middle tap', async () => {

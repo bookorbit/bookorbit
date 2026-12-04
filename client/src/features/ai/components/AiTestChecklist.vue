@@ -52,7 +52,7 @@ const rows = computed<Row[]>(() =>
       const detail = step.code === 'no-model-list' ? failureText(step.code) : null
       return { id, state: 'pass', label: passLabel(step, props.result.host), detail, providerMessage: null }
     }
-    const detail = failureText(step.code, { retryAfterSeconds: step.retryAfterSeconds, message: step.message })
+    const detail = failureText(step.code, { retryAfterSeconds: step.retryAfterSeconds, resetsAt: step.resetsAt, message: step.message })
     const providerMessage = step.message && detail !== step.message ? step.message : null
     return { id, state: step.code === 'no-image-input' ? 'limited' : 'fail', label, detail, providerMessage }
   }),

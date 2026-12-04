@@ -54,7 +54,17 @@ import {
 } from '@bookorbit/types';
 
 import { accentInsensitiveIlike } from '../../common/utils/accent-insensitive-search.utils';
-import { aiArtifacts, authors, bookCustomMetadataValues, bookFileTexts, bookMetadata, books, collections } from '../../db/schema';
+import {
+  aiArtifacts,
+  authors,
+  bookCustomMetadataValues,
+  bookFileTexts,
+  bookMetadata,
+  bookSeries,
+  books,
+  collections,
+  narrators,
+} from '../../db/schema';
 import { BookQueryBuilder } from './book-query-builder.service';
 import { BookSortBuilder } from './book-sort-builder.service';
 
@@ -850,78 +860,53 @@ describe('field coverage smoke tests', () => {
 });
 
 describe('buildQuickSearch', () => {
-  it('passes an unaccented author query through every accent-insensitive text predicate', () => {
-    const { builder } = makeBuilder();
-    vi.mocked(accentInsensitiveIlike).mockClear();
-
-    builder.buildQuickSearch('gracian');
-
-    expect(accentInsensitiveIlike).toHaveBeenCalledTimes(6);
-    expect(accentInsensitiveIlike).toHaveBeenCalledWith(expect.anything(), '%gracian%');
+  beforeEach(() => {
+    vi.clearAllMocks();
   });
 
-  it('matches subtitle alongside title, series, author, and narrator', () => {
+  it('collects matching book IDs from all six accent-insensitive fields', () => {
     const { builder } = makeBuilder();
 
-    const result = builder.buildQuickSearch('tolkien') as any;
+    const result = builder.buildQuickSearch('gracian', [1]);
 
-    expect(result).toMatchObject({ type: 'or' });
-    expect(result.clauses).toHaveLength(6);
-    expect(result.clauses[0]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.title, pattern: '%tolkien%' });
-    expect(result.clauses[1]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.subtitle, pattern: '%tolkien%' });
-    expect(result.clauses[2]).toMatchObject({ type: 'sql' });
-    expect(result.clauses[3]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.seriesName, pattern: '%tolkien%' });
-    expect(result.clauses[4]).toMatchObject({ type: 'sql' });
-    expect(result.clauses[5]).toMatchObject({ type: 'sql' });
+    expect(result).toMatchObject({ type: 'inArray', left: books.id });
+    expect(collectSqlText(result).join(' ')).toContain('union all');
+    expect(vi.mocked(accentInsensitiveIlike).mock.calls).toEqual(
+      [bookMetadata.title, bookMetadata.subtitle, bookMetadata.seriesName, authors.name, bookSeries.name, narrators.name].map((column) => [
+        column,
+        '%gracian%',
+      ]),
+    );
   });
 
-  it('uses phrase containment without trigram expansion for multi-word searches', () => {
-    const { builder } = makeBuilder();
-    vi.mocked(accentInsensitiveIlike).mockClear();
-
-    const result = builder.buildQuickSearch('The Wax Child');
-
-    expect(accentInsensitiveIlike).toHaveBeenCalledTimes(6);
-    expect(accentInsensitiveIlike).toHaveBeenCalledWith(expect.anything(), '%The Wax Child%');
-    expect(accentInsensitiveIlike).toHaveBeenCalledWith(bookMetadata.subtitle, '%The Wax Child%');
-    expect(collectSqlText(result).join(' ')).not.toContain(' % ');
-  });
-
-  it('escapes LIKE special characters in q', () => {
+  it.each([
+    ['The Wax Child', '%The Wax Child%'],
+    ['50% off', '%50\\% off%'],
+    ['book_one', '%book\\_one%'],
+  ])('uses literal phrase containment for %s', (query, pattern) => {
     const { builder } = makeBuilder();
 
-    const result = builder.buildQuickSearch('50% off') as any;
+    builder.buildQuickSearch(query, [1]);
 
-    expect(result.clauses[0]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%50\\% off%' });
-    expect(result.clauses[1]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.subtitle, pattern: '%50\\% off%' });
-    expect(result.clauses[3]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%50\\% off%' });
+    expect(vi.mocked(accentInsensitiveIlike).mock.calls.map(([, term]) => term)).toEqual(Array(6).fill(pattern));
   });
 
-  it('escapes underscore in q', () => {
-    const { builder } = makeBuilder();
-
-    const result = builder.buildQuickSearch('book_one') as any;
-
-    expect(result.clauses[0]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%book\\_one%' });
-    expect(result.clauses[1]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.subtitle, pattern: '%book\\_one%' });
-  });
-
-  it('uses the same containment predicate for two-character queries', () => {
-    const { builder } = makeBuilder();
-
-    const result = builder.buildQuickSearch('du') as any;
-
-    expect(result.clauses[0]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%du%' });
-    expect(result.clauses[1]).toMatchObject({ type: 'accentInsensitiveIlike', left: bookMetadata.subtitle, pattern: '%du%' });
-    expect(result.clauses[3]).toMatchObject({ type: 'accentInsensitiveIlike', pattern: '%du%' });
-  });
-
-  it('calls db.select three times for author, series membership, and narrator exists subqueries', () => {
+  it.each(['du', 'a_b'])('retains per-book containment for %s', (query) => {
     const { builder, db } = makeBuilder();
 
-    builder.buildQuickSearch('dune');
+    const result = builder.buildQuickSearch(query, [1]);
 
+    expect(result).toMatchObject({ type: 'or', clauses: expect.arrayContaining([expect.objectContaining({ left: bookMetadata.subtitle })]) });
+    expect(collectSqlText(result).filter((text) => text.includes('exists'))).toHaveLength(3);
     expect(db.select).toHaveBeenCalledTimes(3);
+  });
+
+  it('supports trigram lookups for non-ASCII letters', () => {
+    const { builder } = makeBuilder();
+
+    const result = builder.buildQuickSearch('東京駅', [1]);
+
+    expect(result).toMatchObject({ type: 'inArray', left: books.id });
   });
 });
 
@@ -933,7 +918,7 @@ describe('buildWhere with q', () => {
 
     expect(where).toMatchObject({ type: 'and' });
     expect(where.clauses).toHaveLength(2);
-    expect(where.clauses[1]).toMatchObject({ type: 'or' });
+    expect(where.clauses[1]).toMatchObject({ type: 'inArray', left: books.id });
   });
 
   it('ANDs q condition with existing filter', () => {
@@ -945,7 +930,7 @@ describe('buildWhere with q', () => {
     }) as any;
 
     expect(where.clauses).toHaveLength(3);
-    expect(where.clauses[2]).toMatchObject({ type: 'or' });
+    expect(where.clauses[2]).toMatchObject({ type: 'inArray', left: books.id });
   });
 
   it('ignores q when empty string', () => {
@@ -1136,6 +1121,50 @@ describe('authorRuleToSql', () => {
     const { builder } = makeBuilder();
     const where = builder.buildWhere(wrapRule({ type: 'rule', field: 'author', operator: 'isNotEmpty' }) as never, USER_CTX) as any;
     expect(getRuleSql(where)).toMatchObject({ type: 'sql' });
+  });
+});
+
+describe('narratorRuleToSql', () => {
+  it('matches any linked narrator accent-insensitively', () => {
+    const { builder } = makeBuilder();
+    const where = builder.buildWhere(
+      wrapRule({ type: 'rule', field: 'narrator', operator: 'includesAny', value: ['Ray Porter'] }) as never,
+      USER_CTX,
+    ) as any;
+    expect(getRuleSql(where)).toMatchObject({ type: 'sql' });
+    expect(accentInsensitiveIlike).toHaveBeenCalledWith(narrators.name, '%Ray Porter%');
+  });
+
+  it('builds one narrator subquery per includesAll value', () => {
+    const { builder, db } = makeBuilder();
+    builder.buildWhere(wrapRule({ type: 'rule', field: 'narrator', operator: 'includesAll', value: ['Ray Porter', 'Jeff Hays'] }) as never, {
+      accessibleLibraryIds: [1],
+      userId: 10,
+    });
+    expect(db.select).toHaveBeenCalledTimes(2);
+    expect(accentInsensitiveIlike).toHaveBeenCalledWith(narrators.name, '%Ray Porter%');
+    expect(accentInsensitiveIlike).toHaveBeenCalledWith(narrators.name, '%Jeff Hays%');
+  });
+
+  it('excludesAll negates the narrator subquery', () => {
+    const { builder } = makeBuilder();
+    const where = builder.buildWhere(
+      wrapRule({ type: 'rule', field: 'narrator', operator: 'excludesAll', value: ['Ray Porter'] }) as never,
+      USER_CTX,
+    ) as any;
+    expect(getRuleSql(where)).toMatchObject({ type: 'not', value: { type: 'sql' } });
+  });
+
+  it('excludesAll with no names keeps every book', () => {
+    const { builder } = makeBuilder();
+    const where = builder.buildWhere(wrapRule({ type: 'rule', field: 'narrator', operator: 'excludesAll', value: [] }) as never, USER_CTX) as any;
+    expect(getRuleSql(where)).toMatchObject({ type: 'sql', text: '1 = 1' });
+  });
+
+  it('isEmpty matches books with no linked narrator', () => {
+    const { builder } = makeBuilder();
+    const where = builder.buildWhere(wrapRule({ type: 'rule', field: 'narrator', operator: 'isEmpty' }) as never, USER_CTX) as any;
+    expect(getRuleSql(where)).toMatchObject({ type: 'not', value: { type: 'sql' } });
   });
 });
 

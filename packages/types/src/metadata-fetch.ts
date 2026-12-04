@@ -360,6 +360,7 @@ export interface MetadataSource {
   narrators: string[];
   durationSeconds: number | null;
   abridged: boolean | null;
+  comicMetadata?: ComicMetadataFields | null;
   hardcoverEditionId: string | null;
   communityRatings: BookCommunityRating[];
 }

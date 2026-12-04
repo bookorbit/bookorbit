@@ -172,4 +172,92 @@ describe('useSmartScopes', () => {
     expect(loaded.value).toBe(false)
     expect(loading.value).toBe(false)
   })
+
+  describe('refreshSmartScopeCounts', () => {
+    async function setup(scopes: SmartScope[]) {
+      apiMock.mockResolvedValueOnce(makeResponse(scopes))
+      const { useSmartScopes } = await import('../useSmartScopes')
+      const store = useSmartScopes()
+      await store.fetchSmartScopes()
+      return store
+    }
+
+    it('changes the counts in place, so nothing watching a scope sees a new one', async () => {
+      const { smartScopes, refreshSmartScopeCounts } = await setup([makeSmartScope({ bookCount: 42, workCount: 40 })])
+      const list = smartScopes.value
+      const scope = smartScopes.value[0]
+      apiMock.mockResolvedValueOnce(makeResponse([makeSmartScope({ name: 'Renamed elsewhere', bookCount: 41, workCount: 39 })]))
+
+      await refreshSmartScopeCounts()
+
+      expect(smartScopes.value).toBe(list)
+      expect(smartScopes.value[0]).toBe(scope)
+      expect(scope).toMatchObject({ name: 'Unread Sci-Fi', bookCount: 41, workCount: 39 })
+    })
+
+    it('does not undo a scope created, saved, deleted or moved while the count was on its way', async () => {
+      const { smartScopes, refreshSmartScopeCounts, createSmartScope, updateSmartScope, deleteSmartScope } = await setup([
+        makeSmartScope({ id: 1, bookCount: 10 }),
+        makeSmartScope({ id: 2, bookCount: 20 }),
+        makeSmartScope({ id: 3, bookCount: 30 }),
+      ])
+      let answer!: (response: Response) => void
+      apiMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      const counting = refreshSmartScopeCounts()
+
+      apiMock.mockResolvedValueOnce(makeResponse(makeSmartScope({ id: 1, bookCount: 5 })))
+      await updateSmartScope(1, { filter: null })
+      apiMock.mockResolvedValueOnce(makeResponse(undefined))
+      await deleteSmartScope(2)
+      apiMock.mockResolvedValueOnce(makeResponse(makeSmartScope({ id: 4, bookCount: 7 })))
+      await createSmartScope({ name: 'New', icon: 'Aperture', defaultSort: [] })
+      smartScopes.value = [...smartScopes.value].reverse()
+
+      answer(makeResponse([1, 2, 3].map((id) => makeSmartScope({ id, bookCount: 99 }))))
+      await counting
+
+      expect(smartScopes.value.map((scope) => [scope.id, scope.bookCount])).toEqual([
+        [4, 7],
+        [3, 99],
+        [1, 5],
+      ])
+    })
+
+    it.each([
+      ['the server refuses', () => Promise.resolve(makeResponse(undefined, false))],
+      ['the request fails', () => Promise.reject(new Error('offline'))],
+    ])('keeps the last counts, and shows no error, when %s', async (_label, respond) => {
+      const { smartScopes, loading, error, refreshSmartScopeCounts } = await setup([makeSmartScope({ bookCount: 42 })])
+      apiMock.mockImplementationOnce(respond)
+
+      const counting = refreshSmartScopeCounts()
+      expect(loading.value).toBe(false)
+      await counting
+
+      expect(smartScopes.value[0]?.bookCount).toBe(42)
+      expect(error.value).toBeNull()
+    })
+
+    it('counts again after a first load still on its way, which may predate the change', async () => {
+      const { useSmartScopes } = await import('../useSmartScopes')
+      const { smartScopes, fetchSmartScopes, refreshSmartScopeCounts } = useSmartScopes()
+      let answerLoad!: (response: Response) => void
+      apiMock
+        .mockReturnValueOnce(new Promise((resolve) => (answerLoad = resolve)))
+        .mockResolvedValueOnce(makeResponse([makeSmartScope({ bookCount: 41 })]))
+
+      void fetchSmartScopes()
+      const counting = refreshSmartScopeCounts()
+      answerLoad(makeResponse([makeSmartScope({ bookCount: 42 })]))
+      await counting
+
+      expect(smartScopes.value[0]?.bookCount).toBe(41)
+    })
+
+    it('asks nothing when there are no scopes', async () => {
+      const { refreshSmartScopeCounts } = await setup([])
+      await refreshSmartScopeCounts()
+      expect(apiMock).toHaveBeenCalledOnce()
+    })
+  })
 })

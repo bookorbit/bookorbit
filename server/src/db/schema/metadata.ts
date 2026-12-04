@@ -137,14 +137,14 @@ export const bookMetadata = pgTable(
       .where(sql`${t.chaptersUpdatedBy} is not null`),
     index('bm_series_id_order_book_id_idx').on(
       t.seriesId,
-      sql`(CASE WHEN ${t.seriesUnit} IN ('chapter', 'issue') THEN 1 ELSE 0 END)`,
+      sql`(CASE WHEN ${t.seriesUnit} IN ('chapter', 'issue') THEN 1 WHEN ${t.seriesUnit} IS NULL AND ${t.seriesIndex} IS NULL THEN 2 ELSE 0 END)`,
       sql`(ARRAY[split_part(${t.seriesVolumeIndex}, '.', 1)::numeric, CASE WHEN ${t.seriesVolumeIndex} IS NULL THEN NULL WHEN strpos(${t.seriesVolumeIndex}, '.') = 0 THEN -1::numeric ELSE split_part(${t.seriesVolumeIndex}, '.', 2)::numeric END])`,
       sql`(CASE WHEN ${t.seriesIndex} IS NULL THEN NULL ELSE ARRAY[split_part(${t.seriesIndex}, '.', 1)::numeric, CASE WHEN strpos(${t.seriesIndex}, '.') = 0 THEN -1::numeric ELSE split_part(${t.seriesIndex}, '.', 2)::numeric END] END)`,
       sql`${t.seriesIndex} COLLATE "C"`,
       t.bookId,
     ),
     index('bm_series_order_sort_idx').on(
-      sql`(CASE WHEN ${t.seriesUnit} IN ('chapter', 'issue') THEN 1 ELSE 0 END)`,
+      sql`(CASE WHEN ${t.seriesUnit} IN ('chapter', 'issue') THEN 1 WHEN ${t.seriesUnit} IS NULL AND ${t.seriesIndex} IS NULL THEN 2 ELSE 0 END)`,
       sql`(ARRAY[split_part(${t.seriesVolumeIndex}, '.', 1)::numeric, CASE WHEN ${t.seriesVolumeIndex} IS NULL THEN NULL WHEN strpos(${t.seriesVolumeIndex}, '.') = 0 THEN -1::numeric ELSE split_part(${t.seriesVolumeIndex}, '.', 2)::numeric END])`,
       sql`(CASE WHEN ${t.seriesIndex} IS NULL THEN NULL ELSE ARRAY[split_part(${t.seriesIndex}, '.', 1)::numeric, CASE WHEN strpos(${t.seriesIndex}, '.') = 0 THEN -1::numeric ELSE split_part(${t.seriesIndex}, '.', 2)::numeric END] END)`,
       sql`${t.seriesIndex} COLLATE "C"`,
@@ -163,7 +163,7 @@ export const bookMetadata = pgTable(
     index('bm_published_date_sort_idx').on(sql`coalesce(${t.publishedDate}, make_date(${t.publishedYear}, 1, 1))`),
     index('bm_series_name_index_idx').on(
       t.seriesName,
-      sql`(CASE WHEN ${t.seriesUnit} IN ('chapter', 'issue') THEN 1 ELSE 0 END)`,
+      sql`(CASE WHEN ${t.seriesUnit} IN ('chapter', 'issue') THEN 1 WHEN ${t.seriesUnit} IS NULL AND ${t.seriesIndex} IS NULL THEN 2 ELSE 0 END)`,
       sql`(CASE WHEN ${t.seriesIndex} IS NULL THEN NULL ELSE ARRAY[split_part(${t.seriesIndex}, '.', 1)::numeric, CASE WHEN strpos(${t.seriesIndex}, '.') = 0 THEN -1::numeric ELSE split_part(${t.seriesIndex}, '.', 2)::numeric END] END)`,
       sql`${t.seriesIndex} COLLATE "C"`,
     ),

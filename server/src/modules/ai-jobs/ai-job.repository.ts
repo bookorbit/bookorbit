@@ -102,6 +102,7 @@ const PAGE_COLUMNS = {
   done: aiJobs.done,
   total: aiJobs.total,
   reason: aiJobs.reason,
+  models: aiJobs.models,
   requestedBy: aiJobs.requestedBy,
   costMicros: aiJobs.costMicros,
   createdAt: aiJobs.createdAt,
@@ -324,7 +325,7 @@ export class AiJobRepository {
   }
 
   /** Marks the job completed and replaces the subject's artifact in one transaction, or does neither. */
-  async complete(id: string, owner: string, artifact: Omit<NewAiArtifactRow, 'jobId' | 'builtAt'>): Promise<AiJobRow | null> {
+  async complete(id: string, owner: string, artifact: Omit<NewAiArtifactRow, 'jobId' | 'builtAt' | 'copyOf' | 'origin'>): Promise<AiJobRow | null> {
     const completed = await this.db.transaction(async (tx) => {
       const now = new Date();
       const [row] = await tx
@@ -333,7 +334,7 @@ export class AiJobRepository {
         .where(this.runningFor(id, owner))
         .returning();
       if (!row) return null;
-      const values = { ...artifact, jobId: id, builtAt: now };
+      const values = { ...artifact, jobId: id, builtAt: now, copyOf: null, origin: null };
       await tx
         .insert(aiArtifacts)
         .values(values)
@@ -372,6 +373,16 @@ export class AiJobRepository {
       .update(aiJobs)
       .set({ reason })
       .where(and(eq(aiJobs.id, id), eq(aiJobs.status, 'paused')))
+      .returning();
+    return this.announce(row ?? null, 'state');
+  }
+
+  /** A paused job's cause changed in kind; the pause counts from now, for the new cause's own limits. */
+  async switchPauseReason(id: string, from: AiJobPauseReason, to: AiJobPauseReason): Promise<AiJobRow | null> {
+    const [row] = await this.db
+      .update(aiJobs)
+      .set({ reason: to, pausedAt: new Date() })
+      .where(and(eq(aiJobs.id, id), eq(aiJobs.status, 'paused'), eq(aiJobs.reason, from)))
       .returning();
     return this.announce(row ?? null, 'state');
   }

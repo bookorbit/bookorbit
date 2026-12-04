@@ -48,7 +48,7 @@ vi.mock('@/composables/useSidebarSections', () => ({
 vi.mock('@/features/library/composables/useLibraries', async () => {
   const { ref: vueRef } = await import('vue')
   const libraries = vueRef([
-    { id: 1, name: 'Novels', bookCount: 454 },
+    { id: 1, name: 'Novels', bookCount: 512, workCount: 454 },
     { id: 2, name: 'Comics', bookCount: 10 },
   ])
   return { useLibraries: () => ({ libraries }) }

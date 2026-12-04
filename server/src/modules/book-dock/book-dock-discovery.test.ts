@@ -14,8 +14,8 @@ import { waitForDirectoryStability } from '../../common/utils/fs-stability.utils
 import { UploadValidatorService } from '../upload/upload-validator.service';
 
 vi.mock('../../common/utils/fs-stability.utils', () => ({
-  waitForStability: vi.fn().mockResolvedValue(undefined),
-  waitForDirectoryStability: vi.fn().mockResolvedValue(undefined),
+  waitForStability: vi.fn().mockResolvedValue(true),
+  waitForDirectoryStability: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('chokidar', () => ({ watch: vi.fn() }));
 
@@ -184,7 +184,7 @@ describe('Book Dock filesystem discovery', () => {
   afterEach(async () => {
     await module?.close();
     await rm(root, { recursive: true, force: true });
-    vi.mocked(waitForDirectoryStability).mockReset().mockResolvedValue(undefined);
+    vi.mocked(waitForDirectoryStability).mockReset().mockResolvedValue(true);
   });
 
   it('rescans nested ebooks and audiobooks alongside root files, without duplicates', async () => {
@@ -323,7 +323,7 @@ describe('Book Dock filesystem discovery', () => {
     await put('request-book/CD 2/01.mp3');
     vi.mocked(waitForDirectoryStability).mockImplementationOnce(() => {
       create({ fileName: '01.mp3', absolutePath: path, unitDirectory: join(root, 'request-book'), autoFinalizeSuppressed: true });
-      return Promise.resolve();
+      return Promise.resolve(true);
     });
     await watcher.rescan();
     expect(rows).toHaveLength(1);
@@ -334,17 +334,32 @@ describe('Book Dock filesystem discovery', () => {
     await put('Audio/01.mp3');
     vi.mocked(waitForDirectoryStability).mockImplementationOnce(async () => {
       await put('Audio/02.mp3');
+      return true;
     });
     await Promise.all([watcher.rescan(), watcher.rescan()]);
     expect(rows).toHaveLength(1);
     expect(contentPaths(rows[0].id)).toEqual(['Audio/01.mp3', 'Audio/02.mp3']);
   });
 
+  it('takes in nothing of a folder still being written after a minute, then all of it once it stops', async () => {
+    await put('Audio/CD 1/01.mp3');
+    vi.mocked(waitForDirectoryStability).mockImplementationOnce(async () => {
+      await put('Audio/CD 2/01.mp3');
+      return false;
+    });
+
+    await watcher.rescan();
+    expect(rows).toHaveLength(0);
+
+    await vi.waitFor(() => expect(rows).toHaveLength(1), { timeout: 2500 });
+    expect(contentPaths(rows[0].id)).toEqual(['Audio/CD 1/01.mp3', 'Audio/CD 2/01.mp3']);
+  });
+
   it('stops before ingestion when paused during settling and recovers on rescan', async () => {
     await put('ebooks/Title/book.epub');
     vi.mocked(waitForDirectoryStability).mockImplementationOnce(() => {
       paused = true;
-      return Promise.resolve();
+      return Promise.resolve(true);
     });
     await watcher.rescan();
     expect(rows).toHaveLength(0);
@@ -359,8 +374,8 @@ describe('Book Dock filesystem discovery', () => {
     let release!: () => void;
     vi.mocked(waitForDirectoryStability).mockImplementationOnce(
       () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
+        new Promise<boolean>((resolve) => {
+          release = () => resolve(true);
         }),
     );
     const scanning = watcher.rescan();
@@ -380,6 +395,7 @@ describe('Book Dock filesystem discovery', () => {
     vi.mocked(waitForDirectoryStability).mockImplementationOnce(async () => {
       const second = await put('ebooks/Author/second.epub');
       events.emit('all', 'add', second);
+      return true;
     });
     events.emit('all', 'add', first);
     await watcher.rescan();

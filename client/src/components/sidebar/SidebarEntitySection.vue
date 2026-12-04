@@ -10,17 +10,16 @@ import SidebarSectionHeader from '@/components/sidebar/SidebarSectionHeader.vue'
 import SidebarSectionBody from '@/components/sidebar/SidebarSectionBody.vue'
 import SidebarBadge from '@/components/sidebar/SidebarBadge.vue'
 import { formatCompactNumber, formatNumber } from '@/i18n/formatters'
-import { entityCount } from '@/lib/entity-count'
+import { entityCount, type CountableEntity } from '@/lib/entity-count'
 import { useDraggableOrder } from '@/composables/useDraggableOrder'
 import { useSidebarPrefs } from '@/composables/useSidebarPrefs'
 import type { SidebarItemActivity } from '@/composables/useSidebarLibraryActivity'
 
-export interface SidebarEntity {
+export interface SidebarEntity extends CountableEntity {
   id: number
   displayOrder: number
   name: string
   icon?: string | null
-  bookCount?: number | null
 }
 
 const props = withDefaults(

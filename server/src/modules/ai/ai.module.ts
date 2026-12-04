@@ -10,6 +10,8 @@ import { AiBudgetRepository } from './ai-budget.repository';
 import { AiBudgetService } from './ai-budget.service';
 import { AiClient } from './ai-client.service';
 import { AiConnectionTestService } from './ai-connection-test.service';
+import { AiQuotaRepository } from './ai-quota.repository';
+import { AiQuotaService } from './ai-quota.service';
 import { AiConnectionRepository } from './ai-connection.repository';
 import { AiConnectionService } from './ai-connection.service';
 import { AiEventsService } from './ai-events.service';
@@ -28,6 +30,8 @@ import { AiUsageFoldJob } from './ai-usage-fold.job';
   providers: [
     AiSetupFlow,
     AiConnectionRepository,
+    AiQuotaRepository,
+    AiQuotaService,
     AiLedgerRepository,
     AiBudgetRepository,
     AiSecretsService,
@@ -46,6 +50,7 @@ import { AiUsageFoldJob } from './ai-usage-fold.job';
   ],
   exports: [
     AiClient,
+    AiQuotaService,
     AiBudgetService,
     AiSettingsService,
     AiEventsService,

@@ -131,6 +131,16 @@ describe('SelectionActionBar demo restriction', () => {
     expect(wrapper.find('[data-testid="action-bulk-embed-audio-cover"]').exists()).toBe(false)
   })
 
+  it('exports the story guides of a selection for those who may build them', async () => {
+    expect(mountBar().find('[data-testid="action-export-story-guides"]').exists()).toBe(false)
+    permissionState.allowed = new Set(['library_generate_story_guide'])
+    const wrapper = mountBar()
+    await wrapper.get('[data-testid="action-export-story-guides"]').trigger('click')
+    expect(wrapper.emitted('export-story-guides')).toHaveLength(1)
+    permissionState.demoRestricted = true
+    expect(mountBar().find('[data-testid="action-bulk-metadata-menu"]').exists()).toBe(false)
+  })
+
   it('hides bulk-edit controls for demo-restricted accounts', () => {
     permissionState.demoRestricted = true
     const wrapper = mountBar()
@@ -313,7 +323,7 @@ describe('SelectionActionBar demo restriction', () => {
 
   it('requires DELETE confirmation text when count exceeds 50', async () => {
     const wrapper = mount(SelectionActionBar, {
-      props: { visible: true, count: 75, inCollection: false, inFlight: null },
+      props: { visible: true, count: 75, canDelete: true, inCollection: false, inFlight: null },
       global: globalStubs,
     })
 
@@ -415,7 +425,7 @@ describe('SelectionActionBar link action', () => {
 
   function mountWithLink(link: LinkSelectionState | null, extra: Record<string, unknown> = {}) {
     return mount(SelectionActionBar, {
-      props: { visible: true, count: 2, inCollection: false, inFlight: null, link, ...extra },
+      props: { visible: true, count: 2, canDelete: true, inCollection: false, inFlight: null, link, ...extra },
       global: linkStubs,
     })
   }
@@ -482,6 +492,18 @@ describe('SelectionActionBar link action', () => {
     await wrapper.get('[data-testid="action-delete"]').trigger('click')
     expect(wrapper.text()).toContain('Delete 2 books?')
     expect(wrapper.find('[data-testid="delete-linked-note"]').exists()).toBe(false)
+  })
+
+  it('dismisses the delete confirmation when the selection becomes ineligible', async () => {
+    const wrapper = mountWithLink(null)
+    await wrapper.get('[data-testid="action-delete"]').trigger('click')
+    expect(wrapper.text()).toContain('Delete 2 books?')
+
+    await wrapper.setProps({ canDelete: false })
+
+    expect(wrapper.find('[data-testid="action-delete"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Delete 2 books?')
+    expect(wrapper.emitted('delete')).toBeUndefined()
   })
 })
 

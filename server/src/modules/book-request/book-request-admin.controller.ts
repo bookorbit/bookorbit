@@ -24,6 +24,8 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import { imageContentTypeFromPath } from '../../common/image-content-type';
 import type { RequestUser } from '../../common/types/request-user';
 import { BookRequestService } from './book-request.service';
+import { ReleaseCoverService } from './indexers/release-cover.service';
+import { sendReleaseCover } from './indexers/release-cover.reply';
 import { DownloadClientConfigService } from './download-clients/download-client-config.service';
 import { RequestFulfillmentService } from './fulfillment/request-fulfillment.service';
 import { RequestImportService } from './fulfillment/request-import.service';
@@ -35,6 +37,7 @@ import { BulkBookRequestsDto, BulkRejectBookRequestsDto } from './dto/bulk-book-
 import { DecideBookRequestDto } from './dto/decide-book-request.dto';
 import { GRAB_BODY_LIMIT_BYTES, GrabBookRequestDto } from './dto/grab-book-request.dto';
 import { InspectBookRequestReleaseDto } from './dto/inspect-book-request-release.dto';
+import { ReleaseCoverQueryDto } from './dto/release-cover-query.dto';
 import { FulfillBookRequestDto } from './dto/fulfill-book-request.dto';
 import { ListAllBookRequestsDto } from './dto/list-book-requests.dto';
 import { ListRequesterOptionsDto } from './dto/list-requester-options.dto';
@@ -57,6 +60,7 @@ export class BookRequestAdminController {
     private readonly imports: RequestImportService,
     private readonly verification: RequestVerificationService,
     private readonly uploads: RequestUploadService,
+    private readonly covers: ReleaseCoverService,
   ) {}
 
   @Get()
@@ -112,6 +116,15 @@ export class BookRequestAdminController {
   @HttpCode(HttpStatus.OK)
   inspectRelease(@Param('id', ParseIntPipe) id: number, @Body() dto: InspectBookRequestReleaseDto) {
     return this.fulfillment.inspectRelease(id, dto);
+  }
+
+  /**
+   * One release's cover, fetched from its source through the server. Named by the release rather
+   * than by an address, because the address can need the source's credential.
+   */
+  @Get(':id/releases/cover')
+  async releaseCover(@Param('id', ParseIntPipe) id: number, @Query() dto: ReleaseCoverQueryDto, @Res() reply: FastifyReply) {
+    return sendReleaseCover(reply, await this.covers.cover(id, dto.indexerId, dto.releaseGuid.trim(), dto.size));
   }
 
   /**

@@ -70,7 +70,10 @@ describe('MissingResourcesService', () => {
       findContentFilePaths: vi.fn().mockResolvedValue([]),
       ...overrides,
     };
-    const libraryService = { findAccessibleLibraryIds: vi.fn().mockResolvedValue([1, 2]) };
+    const libraryService = {
+      findAccessibleLibraryIds: vi.fn().mockResolvedValue([1, 2]),
+      findEditableLibraryIds: vi.fn().mockResolvedValue([1]),
+    };
     const bookService = {
       deleteBooks: vi.fn(),
       deleteMissingBookRecords: vi.fn().mockImplementation((ids: number[]) => Promise.resolve({ total: ids.length, books: [], omitted: 0 })),
@@ -232,7 +235,7 @@ describe('MissingResourcesService', () => {
   });
 
   describe('cleanMissingBooks', () => {
-    it('deletes only ids that are still missing', async () => {
+    it('deletes only ids that are still missing in editable libraries', async () => {
       const { service, repo, bookService } = setup({
         filterStillMissingBookIds: vi.fn().mockResolvedValue([1, 3]),
         countMissingBooks: vi.fn().mockResolvedValue(4),
@@ -240,7 +243,8 @@ describe('MissingResourcesService', () => {
 
       const result = await service.cleanMissingBooks(user, { bookIds: [1, 2, 3] });
 
-      expect(repo.filterStillMissingBookIds).toHaveBeenCalledWith([1, 2, 3], [1, 2]);
+      expect(repo.filterStillMissingBookIds).toHaveBeenCalledWith([1, 2, 3], [1]);
+      expect(repo.countMissingBooks).toHaveBeenCalledWith([1, 2]);
       expect(bookService.deleteMissingBookRecords).toHaveBeenCalledWith([1, 3], user);
       expect(result).toEqual({ category: 'missing_books', requested: 3, cleaned: 2, skipped: 1, remaining: 4, stillOnDisk: 0 });
     });
@@ -320,7 +324,7 @@ describe('MissingResourcesService', () => {
 
       const result = await service.cleanMissingBooks(user, { all: true });
 
-      expect(repo.findMissingBookIds).toHaveBeenCalledWith([1, 2], 0, 5000);
+      expect(repo.findMissingBookIds).toHaveBeenCalledWith([1], 0, 5000);
       expect(bookService.deleteMissingBookRecords).toHaveBeenCalledWith([8, 9], user);
       expect(result).toMatchObject({ cleaned: 2, remaining: 0 });
     });

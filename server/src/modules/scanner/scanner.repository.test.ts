@@ -142,6 +142,8 @@ describe('ScannerRepository', () => {
     await repo.markBooksAsMissing([11, 12]);
 
     expect(created).toEqual({ id: 11, libraryId: 9, folderPath: '/books/Book', status: 'present' });
+    // The book and its metadata row commit together.
+    expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(db.insert).toHaveBeenCalledTimes(2);
     expect(chains.insert[0].mocks.onConflictDoUpdate).toHaveBeenCalledTimes(1);
     expect(chains.insert[1].mocks.onConflictDoNothing).toHaveBeenCalledTimes(1);

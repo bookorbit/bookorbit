@@ -1,7 +1,30 @@
-import { decideRegexFields, mergeRegexMetadata } from './merge-regex-metadata';
+import { decideRegexFields, mergeRegexMetadata, silentPathKeepsVolume } from './merge-regex-metadata';
 
 const chapter = { seriesName: 'Berserk', seriesIndex: '12', seriesUnit: 'chapter' as const, seriesVolumeIndex: '3' };
 const file = (seriesIndex: string | null) => ({ seriesName: 'Berserk', seriesIndex, authors: [], genres: [], cover: null });
+
+describe('a path that names no volume', () => {
+  const stored = { seriesName: 'Batman', seriesIndex: '17', seriesVolumeIndex: '2' };
+
+  it.each([
+    ['the same number', { seriesName: 'Batman', seriesIndex: '17' }],
+    ['the same number written differently', { seriesName: 'batman', seriesIndex: '017' }],
+    ['a series name nothing supplied', { seriesName: undefined, seriesIndex: '17' }],
+  ])('keeps the stored one at %s', (_case, next) => {
+    expect(silentPathKeepsVolume(stored, next)).toBe(true);
+  });
+
+  it.each([
+    ['another number', stored, { seriesName: 'Batman', seriesIndex: '18' }],
+    ['no number', stored, { seriesName: 'Batman', seriesIndex: null }],
+    ['another series', stored, { seriesName: 'Detective Comics', seriesIndex: '17' }],
+    ['no series', stored, { seriesName: null, seriesIndex: '17' }],
+    ['a book with no volume', { ...stored, seriesVolumeIndex: null }, { seriesName: 'Batman', seriesIndex: '17' }],
+    ['a book with no metadata', undefined, { seriesName: 'Batman', seriesIndex: '17' }],
+  ])('keeps nothing at %s', (_case, current, next) => {
+    expect(silentPathKeepsVolume(current, next)).toBe(false);
+  });
+});
 
 describe('path rule units', () => {
   it('takes the unit with the number when the rule leads', () => {

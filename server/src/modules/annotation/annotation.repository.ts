@@ -66,6 +66,7 @@ export type AnnotationWithCfi = AnnotationRow & {
 export type HubAnnotationRow = AnnotationWithCfi & {
   bookTitle: string | null;
   author: string | null;
+  isbn: string | null;
   jumpFileFormat: string | null;
   xpointer: string | null;
 };
@@ -170,6 +171,7 @@ export class AnnotationRepository {
       cfiStatus: annotationPositions.status,
       cfiExtras: annotationPositions.extras,
       bookTitle: bookMetadata.title,
+      isbn: sql<string | null>`coalesce(${bookMetadata.isbn13}, ${bookMetadata.isbn10})`,
       author: sql<
         string | null
       >`(select string_agg(${authors.name}, ', ' order by ${bookAuthors.displayOrder}) from ${bookAuthors} inner join ${authors} on ${authors.id} = ${bookAuthors.authorId} where ${bookAuthors.bookId} = ${annotations.bookId})`,
@@ -473,9 +475,9 @@ export class AnnotationRepository {
   }
 
   /** Restores trashed rows exactly like {@link restore}, one transaction for the batch. */
-  async bulkRestore(userId: number, ids: number[], access?: HubAccess): Promise<number> {
+  async bulkRestore(userId: number, ids: number[], access?: HubAccess, within?: DbTx): Promise<number> {
     if (ids.length === 0) return 0;
-    return this.db.transaction(async (tx) => {
+    const restoreAll = async (tx: DbTx) => {
       const restored = await tx
         .update(annotations)
         .set({ deletedAt: null, version: sql`${annotations.version} + 1`, updatedAt: sql`now()` })
@@ -487,7 +489,8 @@ export class AnnotationRepository {
         tx,
       );
       return restored.length;
-    });
+    };
+    return within ? restoreAll(within) : this.db.transaction(restoreAll);
   }
 
   // A device may have removed the highlight even when its delete ack was lost. Re-deliver the
@@ -620,6 +623,7 @@ export class AnnotationRepository {
         web: sql<number>`count(*) filter (where ${annotations.origin} = 'web')`,
         koreader: sql<number>`count(*) filter (where ${annotations.origin} = 'koreader')`,
         kobo: sql<number>`count(*) filter (where ${annotations.origin} = 'kobo')`,
+        import: sql<number>`count(*) filter (where ${annotations.origin} = 'import')`,
       })
       .from(annotations)
       .where(and(...conditions));

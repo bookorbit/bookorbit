@@ -35,6 +35,7 @@ describe('TaxonomyRepository', () => {
 
     await expect(repo.countVisible('genre', { libraryIds: [] })).resolves.toBe(0);
     await expect(repo.findLibraryCounts('genre', 1, { libraryIds: [] })).resolves.toEqual([]);
+    await expect(repo.countWorks('genre', 1, { libraryIds: [] })).resolves.toBe(0);
     await expect(repo.hasVisibleBooks('genre', 1, { libraryIds: [] })).resolves.toBe(false);
     await expect(repo.findSimilar('tag', { id: 1, name: 'x' }, { libraryIds: [] }, 10)).resolves.toEqual([]);
     await expect(repo.findCoverBookIds('tag', [], { libraryIds: [1] })).resolves.toEqual(new Map());

@@ -543,6 +543,55 @@ describe('Authorization matrix (e2e)', () => {
   });
 
   describe('guard matrix - jwt/permission/library/default-password', () => {
+    it('enforces the library role for book and file deletion alongside the global permission', async () => {
+      const user = await createUserAndLogin(ctx, { permissions: [Permission.LibraryDeleteBooks] });
+      await grantLibraryAccess(ctx, user.userId, libraryA.libraryId, 'editor');
+      await grantLibraryAccess(ctx, user.userId, libraryB.libraryId, 'viewer');
+      await grantLibraryAccess(ctx, user.userId, libraryC.libraryId, 'owner');
+      const headers = authHeader(user.accessToken);
+
+      for (const payload of [{ bookIds: [bookB.bookId] }, { bookIds: [bookA.bookId, bookB.bookId] }, { query: {} }]) {
+        const response = await ctx.app.inject({ method: 'DELETE', url: '/api/v1/books', headers, payload });
+        expectError(response, 403, 'Insufficient library access level');
+      }
+      const fileResponse = await ctx.app.inject({ method: 'DELETE', url: `/api/v1/books/files/${bookB.bookFileId}`, headers });
+      expectError(fileResponse, 403, 'Insufficient library access level');
+
+      const protectedBooks = [bookA, bookB, bookC];
+      await Promise.all(protectedBooks.map((book) => access(book.absolutePath)));
+      const rows = await ctx.db
+        .select({ id: schema.bookFiles.id, bookId: schema.bookFiles.bookId })
+        .from(schema.bookFiles)
+        .where(
+          inArray(
+            schema.bookFiles.bookId,
+            protectedBooks.map((book) => book.bookId),
+          ),
+        );
+      expect(rows).toEqual(expect.arrayContaining(protectedBooks.map((book) => ({ id: book.bookFileId, bookId: book.bookId }))));
+
+      const editorPath = await createEpubFixture(libraryA.folderPath, `editor-delete-${randomUUID()}.epub`);
+      const ownerPath = await createEpubFixture(libraryC.folderPath, `owner-delete-${randomUUID()}.epub`);
+      await triggerAndWaitForLibraryScan(ctx, libraryA.libraryId);
+      await triggerAndWaitForLibraryScan(ctx, libraryC.libraryId);
+      const editorBook = await locateBookByAbsolutePath(ctx, editorPath);
+      const ownerBook = await locateBookByAbsolutePath(ctx, ownerPath);
+      const deleted = await ctx.app.inject({
+        method: 'DELETE',
+        url: '/api/v1/books',
+        headers,
+        payload: { bookIds: [editorBook.bookId, ownerBook.bookId] },
+      });
+      expect(deleted.statusCode).toBe(204);
+      await expect(access(editorPath)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(access(ownerPath)).rejects.toMatchObject({ code: 'ENOENT' });
+      const deletedRows = await ctx.db
+        .select({ id: schema.books.id })
+        .from(schema.books)
+        .where(inArray(schema.books.id, [editorBook.bookId, ownerBook.bookId]));
+      expect(deletedRows).toEqual([]);
+    });
+
     it('blocks per-file mutations for a download-only viewer without changing the file record', async () => {
       const renameResponse = await ctx.app.inject({
         method: 'PATCH',

@@ -224,6 +224,26 @@ export function useIndexers() {
     }
   }
 
+  async function checkSinglePluginUpdate(type: string): Promise<{ status: PluginUpdateStatus | null; error: string | null }> {
+    try {
+      const res = await api(`${BASE_PATH}/plugins/${encodeURIComponent(type)}/update/check`, { method: 'POST' })
+      if (!res.ok) return { status: null, error: (await toFailure(res)).message }
+      return { status: (await res.json()) as PluginUpdateStatus, error: null }
+    } catch {
+      return { status: null, error: null }
+    }
+  }
+
+  async function installLatestPluginUpdate(type: string): Promise<{ status: PluginUpdateStatus | null; error: string | null }> {
+    try {
+      const res = await api(`${BASE_PATH}/plugins/${encodeURIComponent(type)}/update/latest`, { method: 'POST' })
+      if (!res.ok) return { status: null, error: (await toFailure(res)).message }
+      return { status: (await res.json()) as PluginUpdateStatus, error: null }
+    } catch {
+      return { status: null, error: null }
+    }
+  }
+
   async function setPluginAutomaticUpdate(type: string, enabled: boolean): Promise<{ status: PluginUpdateStatus | null; error: string | null }> {
     try {
       const res = await api(`${BASE_PATH}/plugins/${encodeURIComponent(type)}/auto-update`, {
@@ -258,6 +278,8 @@ export function useIndexers() {
     fetchPluginUpdates,
     inspectPluginUpdate,
     installPluginUpdate,
+    checkSinglePluginUpdate,
+    installLatestPluginUpdate,
     setPluginAutomaticUpdate,
   }
 }

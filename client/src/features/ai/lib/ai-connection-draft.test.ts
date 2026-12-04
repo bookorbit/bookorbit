@@ -31,6 +31,7 @@ const SAVED: AiConnection = {
   failingCode: null,
   failingReason: null,
   month: { requests: 0, costMicros: 0 },
+  quotas: [],
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
 }

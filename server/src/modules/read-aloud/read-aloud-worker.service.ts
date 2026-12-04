@@ -1,3 +1,5 @@
+import { stat } from 'node:fs/promises';
+
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
@@ -14,6 +16,7 @@ import {
   publicationErrorCode,
   ReadAloudCancelledError,
   ReadAloudJobError,
+  ReadAloudLibraryUnreachableError,
   ReadAloudWorkerLostError,
 } from './read-aloud-errors';
 import { ReadAloudJobRepository } from './read-aloud-job.repository';
@@ -59,8 +62,15 @@ const NOT_RETRYABLE = new Set<ReadAloudErrorCode>([
  */
 const WORKER_MOUNT_GAPS = new Set<ReadAloudErrorCode>(['source_missing', 'library_not_mounted']);
 
+function isFile(path: string): Promise<boolean> {
+  return stat(path).then(
+    (info) => info.isFile(),
+    () => false,
+  );
+}
+
 function isRetryable(error: unknown, code: ReadAloudErrorCode): boolean {
-  if (!NOT_RETRYABLE.has(code)) return true;
+  if (!NOT_RETRYABLE.has(code) || error instanceof ReadAloudLibraryUnreachableError) return true;
   return error instanceof WorkerRejectedError && WORKER_MOUNT_GAPS.has(code);
 }
 
@@ -150,7 +160,9 @@ export class ReadAloudWorkerService {
       const context = await this.readAloud.resolveProcessingContext(job);
       await this.workspace.ensure(job.id);
       const request: ReadAloudWorkerRequest = { ...context.request, maxOutputBytes: this.config.maxOutputBytes };
-      const finalState = await this.runOnWorker(job, request);
+      const finalState = await this.runOnWorker(job, request).catch(async (error: unknown) => {
+        throw await this.explainMissingSource(error, request);
+      });
       if (finalState.status === 'cancelled') {
         // A worker that is shutting down cancels its running job itself. Only a cancel someone asked
         // for ends the job; otherwise it goes back to the queue and resumes from its cached work.
@@ -158,7 +170,8 @@ export class ReadAloudWorkerService {
         throw new ReadAloudWorkerLostError('The worker stopped the job without being asked to, usually because it was shutting down');
       }
       if (finalState.status === 'failed') {
-        throw new ReadAloudJobError(finalState.errorCode ?? 'unknown', finalState.error ?? 'The read-aloud worker reported a failure');
+        const failure = new ReadAloudJobError(finalState.errorCode ?? 'unknown', finalState.error ?? 'The read-aloud worker reported a failure');
+        throw await this.explainMissingSource(failure, request);
       }
       await this.finish(job, context.user, startedAt);
     } catch (error) {
@@ -166,6 +179,18 @@ export class ReadAloudWorkerService {
     } finally {
       clearInterval(heartbeat);
     }
+  }
+
+  /**
+   * The worker calls any source it cannot find missing. When this server can still see every one of
+   * them, the book is fine and the worker has lost the library, usually through an unmounted share.
+   */
+  private async explainMissingSource(error: unknown, request: ReadAloudWorkerRequest): Promise<unknown> {
+    if (classifyReadAloudError(error) !== 'source_missing') return error;
+    for (const path of [request.epubPath, ...request.audioPaths]) {
+      if (!(await isFile(path))) return error;
+    }
+    return new ReadAloudLibraryUnreachableError(errorMessage(error));
   }
 
   /** Submits the job and follows it until the worker reports a final state. */

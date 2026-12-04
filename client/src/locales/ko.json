@@ -10,6 +10,7 @@
     "loading": "로딩 중...",
     "search": "검색",
     "back": "뒤로",
+    "openInNewTab": "새 탭에서 열기",
     "next": "다음",
     "previous": "이전",
     "retry": "재시도",
@@ -107,9 +108,66 @@
       },
       "theme": {
         "title": "테마",
+        "style": {
+          "label": "스타일",
+          "hint": "앱의 전체적인 모양새입니다. 모드, 악센트, 모서리 및 배경 설정은 유지됩니다.",
+          "bookorbit": {
+            "label": "BookOrbit",
+            "description": "색조가 들어간 표면, 유리 패널, 세리프체 제목."
+          },
+          "nostalgia": {
+            "label": "노스탤지어",
+            "description": "중립 배경, 시스템 유형, 평판 패널 및 상단 글로우."
+          }
+        },
         "colorScheme": {
           "label": "색상 구성",
           "hint": "라이트 모드 또는 다크 모드"
+        },
+        "surfacePalette": {
+          "label": "표면",
+          "hint": "패널과 카드 뒤의 중립적인 배경.",
+          "palettes": {
+            "onyx": "오닉스",
+            "carbon": "카본",
+            "neutral": "중립",
+            "zinc": "아연",
+            "iron": "철",
+            "steel": "스틸",
+            "ash": "애쉬",
+            "smoke": "스모크",
+            "charcoal": "차콜",
+            "slate": "슬레이트",
+            "midnight-blue": "미드나잇 블루",
+            "ocean": "오션",
+            "pine": "소나무",
+            "olive": "올리브",
+            "stone": "스톤",
+            "sepia": "세피아",
+            "crimson": "크림슨",
+            "plum": "자두"
+          }
+        },
+        "topGlow": {
+          "label": "상단 글로우",
+          "hint": "악센트 글로우가 페이지 아래쪽으로 얼마나 멀리 퍼지는지 조절합니다. 완전히 왼쪽으로 밀면 꺼집니다.",
+          "hintSpill": "악센트 글로우 강도를 조절합니다. 100%를 넘으면 아래쪽 카드에도 빛이 비칩니다. 완전히 왼쪽으로 밀면 꺼집니다.",
+          "value": "{value}%",
+          "off": "꺼짐"
+        },
+        "glowTexture": {
+          "label": "글로우 텍스쳐",
+          "hint": "상단 글로우 효과 아래에 있는 그림입니다. 글로우 효과와 함께 서서히 사라지므로, 범위를 넓히면 그림이 더 많이 보입니다.",
+          "options": {
+            "warp": "워프",
+            "starfield": "별밭",
+            "constellations": "별자리",
+            "star-trails": "별 궤적",
+            "milky-way": "우리 은하",
+            "galaxy": "은하계",
+            "squares": "정사각형",
+            "none": "없음"
+          }
         },
         "accents": {
           "grey": "그레이",
@@ -183,7 +241,13 @@
         },
         "cornerRadius": {
           "label": "모서리 곡률",
-          "hint": "카드 및 UI 요소의 둥근 정도"
+          "hint": "카드 및 UI 요소의 둥근 정도",
+          "options": {
+            "sharp": "날카로운",
+            "default": "기본",
+            "rounded": "둥근",
+            "pill": "알약형"
+          }
         },
         "surfaceBrightness": {
           "label": "배경 밝기",
@@ -202,7 +266,8 @@
           "structural": "구조",
           "ambient": "엠비언트",
           "refractive": "스펙트럼"
-        }
+        },
+        "syncSaveFailed": "테마 설정을 저장하지 못했습니다"
       },
       "storage": {
         "title": "디스플레이 설정 저장 위치",
@@ -233,6 +298,21 @@
           "hint": "온라인에서 표지를 찾을 때 사용할 소스를 지정합니다. 이 설정은 계정에 저장되므로 모든 기기에 적용됩니다.",
           "loadError": "기본 표지 검색 제공자를 로드하는 데 실패했습니다.",
           "saveError": "기본 표지 검색 제공자 저장에 실패했습니다."
+        },
+        "placeholderStyle": {
+          "title": "임시 표지 스타일",
+          "hint": "표지가 없는 책은 이 스타일로 표현됩니다.",
+          "options": {
+            "bauhaus": "바우하우스",
+            "constructivist": "구성주의",
+            "memphis": "멤피스",
+            "clothbound": "천 표지",
+            "poster": "포스터",
+            "aurora": "오로라",
+            "vista": "비스타",
+            "marbled": "대리석",
+            "paperback": "페이퍼백"
+          }
         },
         "displayMode": {
           "title": "표지 디스플레이 모드",
@@ -324,6 +404,15 @@
           "lockStatus": {
             "label": "잠금 상태",
             "hint": "우측 상단에 표시되는 메타데이터 잠금 상태를 나타내는 아이콘 (주황색: 잠김, 초록색: 잠기지 않음)"
+          }
+        },
+        "formatBadgeStyle": {
+          "title": "형식 배지 스타일",
+          "hint": "여러 형식이 있는 책은 배지가 어떻게 표시되는지 보여 줍니다. 형식이 하나뿐인 책에는 기본 배지가 항상 표시됩니다.",
+          "options": {
+            "primary": {
+              "label": "기본 형식"
+            }
           }
         }
       },
@@ -472,12 +561,47 @@
           "bulkDelete": "아이콘 삭제에 실패했습니다."
         }
       },
+      "libraryVisibility": {
+        "librariesLabel": "라이브러리",
+        "shown": "보임",
+        "hidden": "숨김",
+        "toggleLabel": "{place}에서 {library} 숨기기",
+        "books": "{count, plural, other {#권}}",
+        "hiddenFrom": "{places}에서 숨김",
+        "hiddenInOne": "{place}에서 숨겨짐",
+        "hiddenInMany": "{count}개의 공간에서 숨겨짐",
+        "hiddenEverywhere": "모든 곳에서 숨겨짐",
+        "legendLabel": "{place}:",
+        "newLibraries": "나중에 추가된 라이브러리는 여기서 숨기기 전까지 모든 곳에서 보입니다.",
+        "syncLabel": "동기화",
+        "places": {
+          "shelves": {
+            "label": "독서 선반",
+            "short": "선반",
+            "inSentence": "독서 선반",
+            "covers": "대시보드와 iOS 및 KOReader 카탈로그에 나오는 계속 읽기, 계속 듣기, 시리즈 다음 컨텐츠, 새로운 콘텐츠 발견, 현재 읽는 중 위젯입니다."
+          },
+          "series": {
+            "label": "시리즈",
+            "short": "시리즈",
+            "inSentence": "시리즈",
+            "covers": "시리즈 페이지와 사이드바에 나오는 갯수입니다. 여러 라이브러리에 걸친 시리즈는 각 라이브러리에 속한 책이 계속 표시됩니다."
+          },
+          "stats": {
+            "label": "통계",
+            "short": "통계",
+            "inSentence": "통계",
+            "covers": "통계, 독서 기록, 연말 리뷰, 목표와 연속 기록 같은 대시보드 위젯을 포함합니다. 읽기 기록은 계속 저장되므로, 라이브러리를 다시 표시하면 내역이 복구됩니다."
+          }
+        }
+      },
       "tabs": {
         "theme": "테마",
         "book-covers": "책 표지",
         "icons": "아이콘",
         "layout": "레이아웃",
         "behavior": "동작",
+        "library-visibility": "라이브러리 노출",
         "language": "언어"
       }
     },
@@ -489,7 +613,8 @@
         "profile": "프로필",
         "privacy": "개인 정보 및 공유",
         "notifications": "알림",
-        "restrictions": "제한"
+        "restrictions": "제한",
+        "apiKeys": "API 키"
       },
       "demoRestricted": {
         "cannotEdit": "데모 전용 계정은 계정 설정을 수정할 수 없습니다.",
@@ -530,6 +655,11 @@
         "achievementsEnabled": "업적 활성화됨",
         "achievementsDisabled": "업적 비활성화됨",
         "achievementsSaveFailed": "업적 설정을 업데이트하는 데 실패했습니다"
+      },
+      "achievementReset": {
+        "startTomorrow": "내일",
+        "doneNoDate": "업적 초기화됨.",
+        "failed": "업적 초기화가 실패했습니다"
       },
       "preferences": {
         "saveFailed": "설정 저장에 실패했습니다.",
@@ -1410,7 +1540,9 @@
         "magic-links": "매직 링크",
         "oidc": "OIDC / SSO",
         "tts": "텍스트 음성 변환",
-        "server-fonts": "서버 폰트"
+        "ai": "AI",
+        "server-fonts": "서버 글꼴",
+        "api-keys": "API 키"
       },
       "tts": {
         "title": "제공자",
@@ -1482,6 +1614,9 @@
           "summaryUnsaved": "{count, plural, other {# 음성이 구성됨}} - 저장되지 않은 변경사항",
           "importFromProvider": "제공자에서 가져오기",
           "loadPreset": "{preset} 사전 설정 로드",
+          "addVoice": "음성 추가",
+          "duplicateVoiceId": "이 ID를 가진 음성이 이미 존재합니다.",
+          "discardChanges": "저장하지 않은 음성 변경사항을 버릴까요?",
           "importUnsupported": "이 제공자는 음성 검색을 지원하지 않습니다.",
           "importUnsupportedWithPreset": "이 제공자는 음성 검색을 지원하지 않습니다. 대신 \"{preset} 사전 설정 로드\" 버튼을 사용하세요.",
           "discoveryUnsupported": "이 제공자는 음성 목록 엔드포인트를 노출하지 않습니다.",
@@ -1505,12 +1640,187 @@
           "saveVoices": "{count, plural, other {음성 #개 저장}}"
         }
       },
+      "ai": {
+        "loading": "불러오는 중",
+        "costBelow": "< {cost}",
+        "apiTypes": {
+          "openai-chat": "OpenAI 호환",
+          "anthropic-messages": "Anthropic 메시지",
+          "openai-responses": "OpenAI 응답",
+          "unknown": "현재 서버 버전에서 지원하지 않습니다"
+        },
+        "slots": {
+          "fast": "빠름",
+          "careful": "신중",
+          "vision": "시각"
+        },
+        "featureNames": {
+          "connection-test": "제공자 테스트",
+          "try-it": "시도해 보기",
+          "reading-help": "읽기 도움"
+        },
+        "status": {
+          "label": "AI 상태",
+          "requests": "이번 달 요청 수",
+          "spentOf": "{budget} 한도 중 사용됨",
+          "spent": "이번 달 사용량",
+          "built": "만든 스토리 가이드",
+          "failed": "실패한 요청",
+          "review": "검토",
+          "budgetUsed": "월간 한도 사용 비율",
+          "connectionFailing": "{name}에서 {time}부터 오류가 발생하고 있습니다.",
+          "connectionFailingFeatures": "{name}에서 {time}부터 오류가 발생하고 있어 {features} 기능을 실행할 수 없습니다.",
+          "testAgain": "다시 시도",
+          "show": "보기",
+          "raiseLimit": "한도 올리기",
+          "addPrices": "가격 추가",
+          "setup": {
+            "provider": "제공자 추가",
+            "providerBrief": "Anthropic, OpenAI, 로컬 서버 등",
+            "models": "모델 선택",
+            "features": "기능 켜기",
+            "done": "완료"
+          }
+        },
+        "providers": {
+          "title": "제공자",
+          "presetsLabel": "제공자 프리셋",
+          "columns": {
+            "provider": "제공자",
+            "address": "주소 및 키",
+            "status": "상태",
+            "month": "이번 달"
+          },
+          "requests": "{count, plural, other {#개 요청}}",
+          "testNamed": "{name} 테스트",
+          "editNamed": "{name} 편집"
+        },
+        "overview": {
+          "loadFailed": "이번 달의 AI 사용량을 불러오지 못했습니다.",
+          "viewUsage": "사용량 보기"
+        },
+        "connections": {
+          "add": "제공자 추가",
+          "emptyTitle": "아직 AI 제공자가 없습니다",
+          "loadFailed": "AI 제공자를 불러오지 못했습니다.",
+          "noKey": "키 없음",
+          "keySaved": "키 저장됨",
+          "statusWorking": "동작 중, {time} 테스트됨",
+          "statusFailing": "{time}부터 장애 발생 중",
+          "statusUntested": "검사 안 됨",
+          "statusQuota": "한도 도달함",
+          "quotaUntil": "{model}: {time}까지 한도가 소진되었습니다.",
+          "quotaChecking": "{model}: 한도가 소진되었습니다. 15분마다 다시 확인합니다.",
+          "unusable": "현재 서버 버전은 이 제공자의 API 종류를 지원하지 않습니다.",
+          "providerSaid": "제공자 메시지: {message}",
+          "test": "테스트",
+          "delete": "삭제",
+          "deleteNamed": "{name} 삭제",
+          "testPassed": "{name}이 테스트를 완료했습니다",
+          "testFailed": "{name}이 테스트를 실패했습니다",
+          "testQuota": "{name}에서 응답했지만, 한도가 소진되었습니다. 요청은 한도가 초기화될 때까지 대기합니다.",
+          "testQuotaUntil": "{name}에서 응답했지만, {time}까지 한도가 소진되었습니다. 요청은 한도가 초기화될 때까지 대기합니다.",
+          "deleteTitle": "{name}을/를 제거할까요?",
+          "deleted": "{name} 삭제됨",
+          "deleteFailed": "이 제공자를 삭제할 수 없었습니다.",
+          "inUseTitle": "{name}은/는 사용 중입니다",
+          "goToModels": "모델 보러가기"
+        },
+        "models": {
+          "title": "모델",
+          "loadFailed": "AI 설정을 불러오지 못했습니다.",
+          "listFailed": "모델 리스트를 불러오지 못했습니다.",
+          "measured": "스토리 가이드는 빠른 모델로 GPT-6 Luna를, 신중 모델로 GPT-6.1 Terra를 사용해 측정했습니다. 다른 모델도 사용 가능하나, 정확도가 떨어질 수 있습니다.",
+          "none": "없음",
+          "model": "모델",
+          "deployment": "배포 이름",
+          "modelPlaceholder": "검색하거나 모델 ID 입력",
+          "listLoading": "모델 목록 불러오는 중",
+          "listFailedHint": "모델 목록을 불러오지 못했습니다. 모델 ID를 입력하거나 다시 시도하세요.",
+          "priceShort": "백만 토큰마다 입력에 {input}, 출력에 {output}",
+          "contextShort": "{tokens} 컨텍스트",
+          "priceInput": "입력 가격",
+          "priceOutput": "출력 가격",
+          "priceInvalid": "두 가격을 숫자로 입력하거나, 둘 다 비워두세요.",
+          "advanced": "고급",
+          "jsonMode": "JSON 모드",
+          "jsonModeBrief": "자동은 마지막 제공자 테스트에서 확인된 방식을 사용합니다.",
+          "jsonModes": {
+            "auto": "자동",
+            "schema": "JSON 스키마",
+            "json": "JSON 모드"
+          },
+          "effort": "추론 강도",
+          "efforts": {
+            "auto": "자동",
+            "none": "없음",
+            "minimal": "최소",
+            "low": "낮음",
+            "medium": "중간",
+            "high": "높음",
+            "xhigh": "매우 높음",
+            "max": "최대"
+          },
+          "save": "저장",
+          "saved": "{slot} 슬롯 저장됨",
+          "saveFailed": "슬롯을 저장하지 못했습니다.",
+          "try": "시도해 보기",
+          "trying": "시도 중",
+          "tryFailed": "시도하지 못했습니다.",
+          "tryDone": "{count, plural, other {{model} 모델이 책 #권을 찾음}}, 소요 시간 {time}, 비용 {cost}.",
+          "tryDoneBooks": "{count, plural, other {{model} 모델이 책 #권을 읽음}}, 소요 시간 {time}, 비용 {cost}.",
+          "durationMs": "{ms} 밀리초",
+          "durationSeconds": "{seconds} 초",
+          "tryJson": "응답 형식: {how}",
+          "costUnknown": "비용 알 수 없음",
+          "tryErrors": {
+            "off": "이 서버에서 AI 요청이 꺼져 있습니다."
+          }
+        }
+      },
       "serverFonts": {
-        "title": "서버 폰트",
+        "title": "서버 글꼴",
         "subtitle": "사용자가 일일이 자체적으로 업로드할 필요 없이, 모든 사용자가 전자책 리더에서 사용할 수 있는 폰트를 업로드합니다.",
-        "listLabel": "서버 폰트",
-        "noFontsYet": "아직 서버 폰트가 없습니다",
-        "noFontsHint": "이곳에 추가하는 폰트는 모든 사용자의 리더에서 표시됩니다."
+        "listLabel": "서버 글꼴",
+        "noFontsYet": "아직 서버 글꼴이 없습니다",
+        "noFontsHint": "여기에 추가하는 글꼴은 모든 사용자의 리더에서 표시됩니다.",
+        "addFonts": "글꼴 추가",
+        "filterLabel": "글꼴 필터",
+        "filterPlaceholder": "글꼴 필터",
+        "filterClear": "필터 지우기",
+        "noMatches": "\"{query}\"하고 일치하는 글꼴 없음",
+        "previewLabel": "텍스트 미리보기",
+        "previewPlaceholder": "입력해서 모든 글꼴로 미리보기",
+        "previewSize": "미리보기 크기",
+        "previewSizeOption": "{size} px",
+        "familiesUnit": "{count, plural, other {글꼴}}",
+        "filesOfMax": "{max}개 파일 중 {count}",
+        "onDisk": "디스크 점유량 {size}",
+        "columns": {
+          "family": "글꼴",
+          "specimen": "미리보기",
+          "styles": "스타일",
+          "readers": "사용 현황"
+        },
+        "fileSummary": "{count, plural, one {#개 파일} other {#개 파일}} · {size}",
+        "newBadge": "신규",
+        "styles": {
+          "single": "{style} 만",
+          "many": "스타일 {count}개",
+          "manyNoItalics": "스타일 {count}개, 기울임꼴 없음"
+        },
+        "facts": {
+          "books": "{count, plural, other {책 #권에 적용}}",
+          "booksDetail": "{books, plural, other {책 #권}}에 {readers, plural, other {독자 #명}}이 설정함",
+          "defaults": "{count, plural, other {독자 #명의 기본 글꼴}}",
+          "hidden": "{count, plural, other {독자 #명이 숨김}}"
+        },
+        "moreActions": "{name} 더 보기",
+        "menu": {
+          "rename": "글꼴 이름 변경",
+          "addFiles": "파일 추가",
+          "remove": "글꼴 제거..."
+        }
       }
     },
     "common": {

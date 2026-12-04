@@ -1,7 +1,13 @@
 import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-import { DEFAULT_DOWNLOAD_PATTERN, DEFAULT_UPLOAD_PATTERN_BOOK_PER_FILE, DEFAULT_UPLOAD_PATTERN_BOOK_PER_FOLDER } from '@bookorbit/types';
+import {
+  DEFAULT_DOWNLOAD_PATTERN,
+  DEFAULT_METADATA_SCORE_WEIGHTS,
+  DEFAULT_UPLOAD_PATTERN_BOOK_PER_FILE,
+  DEFAULT_UPLOAD_PATTERN_BOOK_PER_FOLDER,
+  type MetadataScoreWeights,
+} from '@bookorbit/types';
 
 vi.mock('../../common/utils/ssrf.utils', () => ({
   ensureSafeUrl: vi.fn().mockImplementation((url: string) => Promise.resolve(new URL(url.replace(/\/$/, '')))),
@@ -149,6 +155,44 @@ describe('AppSettingsService', () => {
     it('keeps the generic setting route away from the API key settings', async () => {
       await expect(service.update('api_keys_enabled', 'false')).rejects.toBeInstanceOf(BadRequestException);
       expect(repo.updateByKey).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('metadata score weights', () => {
+    const field = Object.keys(DEFAULT_METADATA_SCORE_WEIGHTS)[0] as keyof MetadataScoreWeights;
+    const stored = (weight: number) => ({ key: 'metadata_score_weights', value: JSON.stringify({ [field]: weight }) }) as never;
+
+    it('reads the stored weights once for a run of books, filling the rest from the defaults', async () => {
+      repo.findByKey.mockResolvedValue(stored(7));
+
+      const first = await service.getMetadataScoreWeights();
+      await service.getMetadataScoreWeights();
+      await service.getMetadataScoreWeights();
+
+      expect(first).toEqual({ ...DEFAULT_METADATA_SCORE_WEIGHTS, [field]: 7 });
+      expect(repo.findByKey).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers a saved change at once, whichever route saved it', async () => {
+      repo.findByKey.mockResolvedValue(stored(1));
+      await service.getMetadataScoreWeights();
+
+      repo.findByKey.mockResolvedValue(stored(2));
+      await service.setMetadataScoreWeights({ ...DEFAULT_METADATA_SCORE_WEIGHTS, [field]: 2 });
+      await expect(service.getMetadataScoreWeights()).resolves.toMatchObject({ [field]: 2 });
+
+      repo.findByKey.mockResolvedValue(stored(3));
+      repo.updateByKey.mockResolvedValue({ key: 'metadata_score_weights', value: '{}' } as never);
+      await service.update('metadata_score_weights', JSON.stringify({ [field]: 3 }));
+      await expect(service.getMetadataScoreWeights()).resolves.toMatchObject({ [field]: 3 });
+    });
+
+    it('hands each caller its own copy', async () => {
+      repo.findByKey.mockResolvedValue(stored(4));
+      const first = await service.getMetadataScoreWeights();
+      first[field] = 99;
+
+      await expect(service.getMetadataScoreWeights()).resolves.toMatchObject({ [field]: 4 });
     });
   });
 

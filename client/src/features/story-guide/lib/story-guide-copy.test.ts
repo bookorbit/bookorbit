@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   storyGuideActionLabel,
@@ -6,8 +6,12 @@ import {
   storyGuideBuiltText,
   storyGuideEstimateLine,
   storyGuideEstimateSentence,
+  storyGuideFormat,
+  storyGuideImportedLine,
   storyGuideNoticeSentence,
+  storyGuideOfferDetail,
   storyGuidePhaseText,
+  storyGuidePreviousText,
   storyGuideProgressTitle,
 } from './story-guide-copy'
 import type { StoryGuideAction, StoryGuideNotice } from './story-guide-presentation'
@@ -48,8 +52,29 @@ describe('story guide copy', () => {
       cancelBuild: 'Cancel build',
       dismiss: 'Dismiss',
       delete: 'Delete story guide',
+      useOffer: "Use another copy's guide",
+      skipOffer: 'Not for this copy',
+      restore: 'Put it back',
+      export: 'Export',
+      import: 'Import',
+      decideImport: 'Decide about the import',
     }
     for (const [action, label] of Object.entries(labels)) expect(storyGuideActionLabel(action as StoryGuideAction)).toBe(label)
+  })
+
+  it('says what using a guide that fits only mostly would mean', () => {
+    expect(storyGuideOfferDetail({ gap: false, missing: [] })).toBe('The text differs a little, so some details may show later than they should.')
+    expect(storyGuideOfferDetail({ gap: true, missing: [] })).toBe(
+      "Part of the book isn't in this copy, so what the guide says about it is left out.",
+    )
+    expect(storyGuideOfferDetail({ gap: true, missing: ['Chapter 4', 'Chapter 5'] })).toBe(
+      "This copy doesn't have “Chapter 4” and “Chapter 5”, so what the guide says about it is left out.",
+    )
+    expect(storyGuideOfferDetail({ gap: true, missing: ['One', 'Two', 'Three', 'Four', 'Five'] })).toContain(
+      '“One”, “Two”, “Three”, and 2 more chapters',
+    )
+    expect(storyGuideFormat('azw3')).toBe('AZW3')
+    expect(storyGuideFormat(null)).toBe('file')
   })
 
   it('titles a build by whose it is', () => {
@@ -77,6 +102,8 @@ describe('story guide copy', () => {
       [{ kind: 'pausedOverEstimate' }, 'Paused: this build is costing more than expected.'],
       [{ kind: 'pausedProviderAuth' }, "Paused: the AI provider didn't accept the key."],
       [{ kind: 'pausedProviderDown' }, "Paused: the AI provider isn't responding. It'll keep trying."],
+      [{ kind: 'pausedQuota', until: null }, "Paused: the AI provider's quota is used up. It'll pick up again once it resets."],
+      [{ kind: 'quotaGaveUp' }, "Stopped: the AI provider's quota stayed used up for too long."],
       [{ kind: 'pausedModelMissing' }, 'Paused: the AI model is no longer available.'],
       [{ kind: 'pausedSlotEmpty' }, 'Paused: no AI model is chosen for story guides.'],
       [{ kind: 'pausedOff' }, 'Paused: story guides were turned off on this server.'],
@@ -98,7 +125,7 @@ describe('story guide copy', () => {
   it('notes when and with which models a guide was built, adding the year for another year', () => {
     const now = new Date('2026-11-10T12:00:00Z')
     const builtAt = new Date('2026-11-09T12:00:00Z')
-    const note = { builtAt, models: ['gpt-6-luna', 'gpt-6.1-terra'], coverage: 1 }
+    const note = { builtAt, models: ['gpt-6-luna', 'gpt-6.1-terra'], coverage: 1, from: null, importedAt: null }
     expect(storyGuideBuiltText(note, now)).toBe('Built Nov 9 with gpt-6-luna and gpt-6.1-terra')
     expect(storyGuideBuiltText({ ...note, models: ['gpt-6-luna'] }, now)).toBe('Built Nov 9 with gpt-6-luna')
     expect(storyGuideBuiltText({ ...note, models: [] }, now)).toBe('Built Nov 9')
@@ -108,12 +135,39 @@ describe('story guide copy', () => {
 
   it('states when a guide was built and how much of the book it covers', () => {
     const now = new Date('2026-11-10T12:00:00Z')
-    const note = { builtAt: new Date('2026-11-09T12:00:00Z'), models: ['gpt-6-luna'], coverage: 1 }
+    const note = { builtAt: new Date('2026-11-09T12:00:00Z'), models: ['gpt-6-luna'], coverage: 1, from: null, importedAt: null }
     expect(storyGuideBuiltLine(note, now)).toBe('Built Nov 9 · whole book')
     expect(storyGuideBuiltLine({ ...note, coverage: 0.996 }, now)).toBe('Built Nov 9 · whole book')
     expect(storyGuideBuiltLine({ ...note, coverage: 0.92 }, now)).toBe('Built Nov 9 · 92% of the book')
     expect(storyGuideBuiltLine({ ...note, coverage: null }, now)).toBe('Built Nov 9')
     expect(storyGuideBuiltLine({ ...note, builtAt: new Date('2025-03-02T12:00:00Z') }, now)).toBe('Built Mar 2, 2025 · whole book')
     expect(storyGuideBuiltLine({ ...note, builtAt: null }, now)).toBeNull()
+  })
+
+  it('says when a guide was imported, and until when the other one is kept', () => {
+    const now = new Date('2026-12-02T12:00:00Z')
+    const note = { builtAt: null, models: [], coverage: 1, from: null, importedAt: new Date('2026-12-02T09:00:00Z') }
+    expect(storyGuideImportedLine(note, now)).toBe('Imported Dec 2')
+    expect(storyGuideImportedLine({ ...note, importedAt: null }, now)).toBeNull()
+    const until = new Date('2027-01-01T09:00:00Z')
+    expect(storyGuidePreviousText({ imported: false, until }, now)).toBe('The earlier guide is kept until Jan 1, 2027.')
+    expect(storyGuidePreviousText({ imported: true, until }, now)).toBe('The imported guide is kept until Jan 1, 2027.')
+    expect(storyGuidePreviousText({ imported: false, until: null }, now)).toBe('The earlier guide is still kept.')
+  })
+})
+
+describe('story guide copy for a used-up quota', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('says until when a build waits, and falls back once that time has passed', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 1, 13, 0))
+    const later = storyGuideNoticeSentence({ kind: 'pausedQuota', until: new Date(2026, 11, 2, 7, 30).toISOString() })
+    expect(later.replace(/\s/g, ' ')).toBe("Paused until Wed 7:30 AM: the AI provider's quota is used up.")
+    expect(storyGuideNoticeSentence({ kind: 'pausedQuota', until: new Date(2026, 11, 1, 12, 0).toISOString() })).toBe(
+      "Paused: the AI provider's quota is used up. It'll pick up again once it resets.",
+    )
   })
 })

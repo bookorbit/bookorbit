@@ -108,6 +108,7 @@ export class AnnotationHubService {
           { origin: 'web', count: Number(statsRow?.web ?? 0) },
           { origin: 'koreader', count: Number(statsRow?.koreader ?? 0) },
           { origin: 'kobo', count: Number(statsRow?.kobo ?? 0) },
+          { origin: 'import', count: Number(statsRow?.import ?? 0) },
         ] as AnnotationHubStats['originBreakdown']
       ).filter((entry) => entry.count > 0),
     };
@@ -155,6 +156,7 @@ export class AnnotationHubService {
           { origin: 'web', count: Number(statsRow?.web ?? 0) },
           { origin: 'koreader', count: Number(statsRow?.koreader ?? 0) },
           { origin: 'kobo', count: Number(statsRow?.kobo ?? 0) },
+          { origin: 'import', count: Number(statsRow?.import ?? 0) },
         ] as AnnotationHubOverview['originBreakdown']
       )
         .filter((entry) => entry.count > 0)
@@ -223,6 +225,7 @@ export class AnnotationHubService {
         cfi: null,
         cfiStatus: null,
         cfiExtras: null,
+        isbn: null,
         bookTitle: null,
         author: null,
         jumpFileId: null,

@@ -1,11 +1,19 @@
 import type { AiEffort, AiSlotEffort } from "./ai";
-import type { AiJobKind, AiJobModels } from "./ai-jobs";
+import type { AiJobKind, AiJobModels, AiJobQuotaWait } from "./ai-jobs";
+import type { StoryGuidePendingImport, StoryGuidePrevious } from "./story-guide-sharing";
 
 /** The AI feature id story guides run under. */
 export const STORY_GUIDE_FEATURE = "story-guides";
 
 /** Payload formats this server can serve, oldest first. */
 export const STORY_GUIDE_FORMATS = [1] as const;
+
+/** The book file formats a story guide reads, as `book_files.format` names them. */
+export const STORY_GUIDE_TEXT_FORMATS: readonly string[] = ["epub", "kepub", "mobi", "azw3", "azw"];
+
+export function isStoryGuideTextFormat(format: string | null | undefined): boolean {
+  return !!format && STORY_GUIDE_TEXT_FORMATS.includes(format.toLowerCase());
+}
 
 export const STORY_GUIDE_BUILD_REASONS = ["off", "no-text-file", "language", "too-short", "too-long", "too-large", "unreadable", "checking"] as const;
 /** Why a book cannot be built now. A client that does not know a reason shows the generic sentence. */
@@ -25,6 +33,15 @@ export type StoryGuideBuild =
       languages?: string[];
     };
 
+/** The copy of a book that another copy's guide was built from. */
+export interface StoryGuideSource {
+  bookId: number;
+  fileId: number;
+  format: string | null;
+  /** The book's title, for a copy that is another book. */
+  title: string | null;
+}
+
 export interface StoryGuideInfo {
   builtAt: string;
   /** Managers only. */
@@ -37,6 +54,34 @@ export interface StoryGuideInfo {
   modelsChanged: boolean;
   /** Managers only, on servers with `story-guide-fixes`: fixes for everyone that find no target in this guide. */
   orphanedFixes?: number;
+  /**
+   * On servers with `story-guide-copies`, when the guide was not built for this file's text: `copy`
+   * when it came from another copy of the book here. Update and Rebuild then act on that copy's guide,
+   * and this one follows; without `source` they build this file's own. `import`, on servers with
+   * `story-guide-files`, when it came from a file: it cannot be updated, only rebuilt.
+   */
+  origin?: "copy" | "import";
+  /** With `origin: "import"`: when it was imported. */
+  importedAt?: string;
+  /** Managers only, when the guide was not built here: the names of the models that built it. */
+  modelNames?: string[];
+  /** With `origin: "copy"`: where it came from. Absent when the caller cannot open that book, or no file holds its text any more. */
+  source?: StoryGuideSource;
+  /** Managers only, on servers with `story-guide-copies`: how many other copies have this guide, which Delete removes too. */
+  copies?: number;
+}
+
+/** Managers only: a guide of another copy of the book that this one does not have by itself. */
+export interface StoryGuideOffer {
+  source: StoryGuideSource;
+  /** How much of that copy's text is in this one, 0 to 1. */
+  located: number;
+  /** A part of that copy's text is not in this one, and what the guide says about it is left out. */
+  gap: boolean;
+  /** With `gap`: the titles of the chapters that are not here, as far as they are known. */
+  missing: string[];
+  /** Somebody said no to it here before. */
+  skipped: boolean;
 }
 
 export type StoryGuideJobState = "queued" | "running" | "paused" | "failed";
@@ -44,8 +89,16 @@ export type StoryGuideJobState = "queued" | "running" | "paused" | "failed";
 export interface StoryGuideJob {
   kind: AiJobKind;
   state: StoryGuideJobState;
-  /** Managers only: why a job is paused or failed. */
+  /**
+   * Managers only: why a job is paused or failed. A job waiting on a used-up AI quota reads
+   * `provider-down` here, which apps released before `quota` existed already show; `quota` says more.
+   */
   reason?: string | null;
+  /**
+   * Managers only: the job waits (paused) or stopped (failed) on a used-up AI quota. `until` is absent
+   * once it failed, or while no time is known.
+   */
+  quota?: Partial<AiJobQuotaWait>;
   /** Managers only, queued: this job's place, 1 for next. */
   position?: number;
   phase?: string | null;
@@ -79,6 +132,12 @@ export interface StoryGuideStatus {
   estimate?: StoryGuideEstimate;
   /** Managers: Update, when the guide is outdated or its models changed. */
   updateEstimate?: StoryGuideEstimate;
+  /** On servers with `story-guide-copies`, when there is no guide: answer with `POST .../story-guide/match`. */
+  offer?: StoryGuideOffer;
+  /** Managers only, on servers with `story-guide-files`. */
+  previous?: StoryGuidePrevious;
+  /** Managers only, on servers with `story-guide-files`. */
+  pendingImport?: StoryGuidePendingImport;
 }
 
 export type StoryGuideBuildKind = AiJobKind;
@@ -100,7 +159,18 @@ export interface StoryGuideFileRequest {
   fileId?: number;
 }
 
+/** `POST books/:bookId/story-guide/match`: use the guide the status offers, or never on this copy. */
+export interface StoryGuideMatchRequest extends StoryGuideFileRequest {
+  use: boolean;
+}
+
 export type StoryGuideFixesChoice = "keep" | "delete";
+
+/**
+ * What `DELETE books/:bookId/story-guide` removes: the guide from every copy that has it (`all`, the
+ * default), or from this copy alone, where it then stays away.
+ */
+export type StoryGuideCopiesChoice = "all" | "this";
 
 export interface StoryGuideDeleteAllRequest {
   fixes: StoryGuideFixesChoice;
@@ -157,6 +227,11 @@ export interface StoryGuideListItem {
   /** Share of the book the guide covers, 0 to 1. */
   coverage: number;
   models: AiJobModels | null;
+  /** Other copies of the book that have this guide; absent on servers without `story-guide-copies`. */
+  copies?: number;
+  /** It came from a file; `modelNames` then says what built it. */
+  origin?: "import";
+  modelNames?: string[];
 }
 
 /** `GET admin/ai/features/story-guides/guides`. */

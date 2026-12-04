@@ -107,6 +107,14 @@ describe('requestCardModel', () => {
     expect(card.sentence).toBe('bookRequests.review.missingEntry')
   })
 
+  it('asks for a book to be chosen when the release held several, rather than calling a dock entry gone', () => {
+    const review = { bookDockFileId: null, heldOnRequest: false, verification: null } as unknown as BookRequestReview
+    const download = { ...DOWNLOAD, status: 'needs_review', releaseUnits: [{ index: 0 }, { index: 1 }, { index: 2 }] } as BookRequestDownloadItem
+    const card = model({ request: request({ status: 'needs_review', download }), review })
+
+    expect(card.sentence).toBe('bookRequests.chooser.cardSentence {"count":3}')
+  })
+
   describe('a download whose files could not be read', () => {
     const failed = request({
       status: 'failed',

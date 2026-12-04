@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { and, type SQL } from 'drizzle-orm';
 
 import { normalizeCoverAspectRatio, type BookQuery, type BooksPage, type JumpBucketsQuery, type JumpBucketsResponse } from '@bookorbit/types';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import type { RequestUser } from '../../common/types/request-user';
@@ -41,6 +42,7 @@ export class CollectionService {
     private readonly queryBuilder: BookQueryBuilder,
     private readonly bookService: BookService,
     private readonly achievementEvents: AchievementEventsService,
+    private readonly bookChanges: BookChangesService,
   ) {}
 
   private assertReadAccess(collection: CollectionRow, user: RequestUser): void {
@@ -53,6 +55,11 @@ export class CollectionService {
     if (collection.userId !== user.id && !user.isSuperuser) {
       throw new ForbiddenException('Cannot modify this collection');
     }
+  }
+
+  /** Smart scopes can ask for a collection by name, and a shared one answers for everybody. */
+  private announceChange(collection: CollectionRow, alsoShared = false): void {
+    this.bookChanges.notify(collection.isPublic || alsoShared ? { everyone: true } : { userId: collection.userId });
   }
 
   private async getCollectionOrThrow(id: number): Promise<CollectionRow> {
@@ -191,12 +198,14 @@ export class CollectionService {
 
     const [updated] = await this.collectionRepo.findById(id);
     if (!updated) throw new NotFoundException(COLLECTION_NOT_FOUND_MESSAGE);
+    if (updated.name !== existing.name || updated.isPublic !== existing.isPublic) this.announceChange(updated, existing.isPublic);
     return this.hydrateForViewer(updated, user);
   }
 
   async remove(id: number, user: RequestUser) {
     const existing = await this.getWritableCollectionOrThrow(id, user);
     await this.collectionRepo.delete(id, existing.userId);
+    this.announceChange(existing);
   }
 
   async reorder(dto: ReorderCollectionsDto, user: RequestUser) {
@@ -235,6 +244,7 @@ export class CollectionService {
       const bookIds = await this.resolveSelectionBookIds(dto, user);
       if (bookIds.length > 0) {
         await this.collectionRepo.addBooks(id, bookIds);
+        this.announceChange(collection);
       }
       this.logger.log(`[${event}] [end] collectionId=${id} durationMs=${Date.now() - startedAt} bookCount=${bookIds.length} - add books completed`);
       return this.hydrateForViewer(collection, user);
@@ -258,6 +268,7 @@ export class CollectionService {
       const bookIds = await this.resolveSelectionBookIds(dto, user);
       if (bookIds.length > 0) {
         await this.collectionRepo.removeBooks(id, bookIds);
+        this.announceChange(collection);
       }
       this.logger.log(
         `[${event}] [end] collectionId=${id} durationMs=${Date.now() - startedAt} bookCount=${bookIds.length} - remove books completed`,

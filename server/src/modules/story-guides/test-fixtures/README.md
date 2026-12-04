@@ -12,5 +12,10 @@ domain; each file keeps Project Gutenberg's licence section unchanged, as its li
   for the step tests. Offsets in it are into that pipeline's own text, not the reader's.
 - `public-domain/a-study-in-scarlet.hand.json`: every tie the opening chapters state, each with
   its quote, checked by hand against the book.
+- `a-study-in-scarlet-v1.storyguide`: the first exported guide, in version 1 of the file format
+  (`docs/STORY_GUIDE_FILE.md`). It is never made again: every later server must read it. A new
+  version of the format adds a file of its own beside it.
+- `print-vectors.json`: what folding, both hashes and packing give for a few texts, as the file
+  format quotes them. Other programs can test against it.
 
 This is the server's whole public-domain set: one first-person novel.

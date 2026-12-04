@@ -44,6 +44,46 @@ describe('interpretRelease: the scenario matrix', () => {
     expect(plan.units[0]!.primaryPath).toBe('Dune/Dune.epub');
   });
 
+  it('folds hash-named files in different formats into one book titled after the release', () => {
+    const plan = interpretRelease(
+      files(
+        '68601d5584d08cb58bd930453a19fcca.azw3',
+        'a004a027c1d57480bf6c1966f2951736.mobi',
+        'ece4a7be13e9dd2e7c5cc136da7a7294.epub',
+        'f313fd31538e0f86a2bcc7c06aad619d.par2',
+      ),
+      { rootName: 'Arthur Conan Doyle - A Study in Scarlet (azw3.epub.mobi)' },
+    );
+
+    expect(plan.units).toHaveLength(1);
+    expect(plan.units[0]).toMatchObject({
+      title: 'Arthur Conan Doyle - A Study in Scarlet (azw3.epub.mobi)',
+      contentFileCount: 3,
+      primaryPath: 'ece4a7be13e9dd2e7c5cc136da7a7294.epub',
+    });
+    expect(selectReleaseUnit(plan).kind).toBe('unit');
+  });
+
+  it('keeps hash-named files apart when a format repeats, since two epubs can be two books', () => {
+    const plan = interpretRelease(
+      files('68601d5584d08cb58bd930453a19fcca.epub', 'a004a027c1d57480bf6c1966f2951736.epub', 'ece4a7be13e9dd2e7c5cc136da7a7294.mobi'),
+    );
+
+    expect(plan.units).toHaveLength(3);
+  });
+
+  it('keeps named books apart even when each is in its own format', () => {
+    const plan = interpretRelease(files('Pack/Mort.epub', 'Pack/Small Gods.mobi', 'Pack/Guards Guards.azw3'));
+
+    expect(plan.units).toHaveLength(3);
+  });
+
+  it('does not fold a hash-named book into a named one in another format', () => {
+    const plan = interpretRelease(files('Pack/Mort.epub', 'Pack/a004a027c1d57480bf6c1966f2951736.mobi'));
+
+    expect(plan.units).toHaveLength(2);
+  });
+
   it('treats a release-group suffix as the same title rather than a second book', () => {
     const plan = interpretRelease(files('Dune/Dune (retail).epub', 'Dune/Dune.mobi'));
 

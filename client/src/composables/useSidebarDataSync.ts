@@ -1,18 +1,20 @@
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { Permission } from '@bookorbit/types'
 import { useBrowseCounts } from '@/composables/useBrowseCounts'
+import { useEditionCountsRefresh } from '@/composables/useEditionCountsRefresh'
 import { useSidebarLibraryActivity } from '@/composables/useSidebarLibraryActivity'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useBookDockSummary } from '@/features/book-dock/composables/useBookDockSummary'
 import { useBookRequestProgress } from '@/features/book-requests/composables/useBookRequestProgress'
 import { useBookRequestSummary } from '@/features/book-requests/composables/useBookRequestSummary'
 import { useBookRequestVisibility } from '@/features/book-requests/composables/useBookRequestVisibility'
+import { useRefreshOnBookChanges } from '@/features/book/composables/useRefreshOnBookChanges'
 import { useCollections } from '@/features/collection/composables/useCollections'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useLibraryMergeRefresh } from '@/features/library/composables/useLibraryMergeRefresh'
 import { useLibraryScanRefresh } from '@/features/library/composables/useLibraryScanRefresh'
 import { useLibraryUploadEvents } from '@/features/library/composables/useLibraryUploadEvents'
-import { getSocket } from '@/features/scanner/composables/useScanProgress'
+import { openScanSocket } from '@/features/scanner/composables/useScanProgress'
 import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { useSmartScopes } from '@/features/smart-scope/composables/useSmartScopes'
 
@@ -24,9 +26,9 @@ export function useSidebarDataSync() {
   const { hasPermission } = usePermissions()
   const { showBookRequests } = useBookRequestVisibility()
   const { libraries, fetchLibraries, refreshLibraries } = useLibraries()
-  const { fetchSmartScopes } = useSmartScopes()
+  const { loaded: smartScopesLoaded, fetchSmartScopes, refreshSmartScopeCounts } = useSmartScopes()
   const { fetchCollections } = useCollections()
-  const { fetchCounts: fetchBrowseCounts, refreshCounts: refreshBrowseCounts } = useBrowseCounts()
+  const { counts: browseCounts, fetchCounts: fetchBrowseCounts, refreshCounts: refreshBrowseCounts } = useBrowseCounts()
   const { loadAppInfo } = useAppInfo()
   const { fetchSummary: fetchBookDockSummary, subscribe: subscribeBookDockSummary } = useBookDockSummary()
   const { summary: bookRequestSummary, fetchSummary: fetchBookRequestSummary, refreshSummary: refreshBookRequestSummary } = useBookRequestSummary()
@@ -35,13 +37,16 @@ export function useSidebarDataSync() {
   const requestProgress = hasPermission(Permission.BookRequestAccess) ? useBookRequestProgress() : null
   useLibraryScanRefresh()
   useLibraryMergeRefresh()
+  useEditionCountsRefresh()
+  useRefreshOnBookChanges(refreshSmartScopeCounts, smartScopesLoaded.value)
+  useRefreshOnBookChanges(refreshBrowseCounts, browseCounts.value !== null)
 
   const outstandingRequestTotal = computed(() =>
     hasPermission(Permission.ManageBookRequests) ? (bookRequestSummary.value?.active ?? 0) : (bookRequestSummary.value?.mine ?? 0),
   )
 
   onMounted(async () => {
-    getSocket()
+    openScanSocket()
     await fetchLibraries()
     for (const library of libraries.value) {
       subscribeLibraryActivity(library)
@@ -74,7 +79,6 @@ export function useSidebarDataSync() {
   const stopLibraryUploadListener = onLibraryUploadCompleted((event) => {
     if (event.uploadedCount === 0) return
     void refreshLibraries()
-    void refreshBrowseCounts()
   })
 
   onUnmounted(() => stopLibraryUploadListener())

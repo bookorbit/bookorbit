@@ -1,3 +1,4 @@
+import type { ReadAloudAppInfo } from "./read-aloud";
 import type { StoryGuidesAppInfo } from "./story-guide";
 import type { ReadingHelpAppInfo } from "./reading-help";
 import type { VisionScanAppInfo } from "./vision-scan";
@@ -166,6 +167,16 @@ export const SERVER_FEATURES = [
   "book-request-upload",
   "personal-book-rating",
   "half-star-ratings",
+  /** Book filters accept `narrator`; `GET /metadata/narrators` suggests visible narrator names. */
+  "narrator-filter",
+  /**
+   * A story guide is carried to the other copies of its book: other formats, other editions, a file
+   * that replaced another. Its status carries `guide.origin`, `guide.source` and `guide.copies`, and
+   * `offer` for one that fits only in part, answered by `POST /books/:bookId/story-guide/match`.
+   * `DELETE /books/:bookId/story-guide` removes it from every copy, or with `copies=this` from one.
+   */
+  "story-guide-copies",
+  "story-guide-files",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];
@@ -185,6 +196,8 @@ export interface AppInfoResponse {
   visionScan?: VisionScanAppInfo;
   /** Whether reading help can answer now; absent on servers without it. */
   readingHelp?: ReadingHelpAppInfo;
+  /** Whether a read-aloud worker is set up; absent on servers older than the field. */
+  readAloud?: ReadAloudAppInfo;
 }
 
 /** Public, credential-free identity check for explicitly enrolled connection aliases. */

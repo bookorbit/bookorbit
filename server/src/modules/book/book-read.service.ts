@@ -47,8 +47,8 @@ export class BookReadService {
     return attachCardLinks(this.bookRepo, cards, () => accessWhere);
   }
 
-  countWhere(where: SQL | undefined): Promise<number> {
-    return this.bookRepo.countWhere(where);
+  countBooksAndWorks(where: SQL | undefined): Promise<{ bookCount: number; workCount: number }> {
+    return this.bookRepo.countBooksAndWorks(where);
   }
 
   findLibraryIdsByBookIds(bookIds: number[]) {

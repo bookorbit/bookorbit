@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { useFoliateSelection } from '../useFoliateSelection'
+import { type SelectionDetail, useFoliateSelection } from '../useFoliateSelection'
 
 interface RectLike {
   left: number
@@ -19,8 +19,14 @@ function makeRange(text: string, rect: RectLike): Range {
   return r
 }
 
-function makeDoc(options: { selection: Selection | null; iframeRect?: RectLike }): Document {
-  const frameElement = options.iframeRect ? ({ getBoundingClientRect: () => options.iframeRect as DOMRect } as unknown as HTMLIFrameElement) : null
+function makeDoc(options: { selection: Selection | null; iframeRect?: RectLike; iframeSize?: { width: number; height: number } }): Document {
+  const frameElement = options.iframeRect
+    ? ({
+        getBoundingClientRect: () => options.iframeRect as DOMRect,
+        offsetWidth: options.iframeSize?.width,
+        offsetHeight: options.iframeSize?.height,
+      } as unknown as HTMLIFrameElement)
+    : null
 
   return {
     defaultView: {
@@ -31,7 +37,7 @@ function makeDoc(options: { selection: Selection | null; iframeRect?: RectLike }
 }
 
 describe('useFoliateSelection', () => {
-  it('emits selection details including popup position and CFI', () => {
+  it('emits the CFI and measures the selection relative to its scaled iframe', () => {
     vi.useFakeTimers()
 
     const range = makeRange('  picked text  ', {
@@ -54,12 +60,14 @@ describe('useFoliateSelection', () => {
     })
 
     const foliateSelection = useFoliateSelection(getView)
-    const onSelected = vi.fn<(detail: { text: string; cfi: string | null; popupPosition: { x: number; y: number; showBelow: boolean } }) => void>()
+    const onSelected = vi.fn<(detail: SelectionDetail) => void>()
     foliateSelection.setHandler(onSelected)
 
+    const iframeRect = { left: 30, top: 40, bottom: 440, width: 300, height: 400 }
     const doc = makeDoc({
       selection,
-      iframeRect: { left: 30, top: 40, bottom: 440, width: 300 },
+      iframeRect,
+      iframeSize: { width: 600, height: 800 },
     })
 
     foliateSelection.handleSelectionEnd(doc)
@@ -70,12 +78,12 @@ describe('useFoliateSelection', () => {
       text: 'picked text',
       cfi: 'epubcfi(/6/2)',
       range: expect.objectContaining({ toString: expect.any(Function) }),
-      popupPosition: {
-        x: 100,
-        y: 130,
-        showBelow: true,
-      },
+      getAnchor: expect.any(Function),
     })
+    const anchor = onSelected.mock.calls[0]?.[0].getAnchor
+    expect(anchor?.()).toEqual({ x: 40, top: 65, bottom: 80 })
+    iframeRect.top = 20
+    expect(anchor?.()).toEqual({ x: 40, top: 45, bottom: 60 })
 
     vi.useRealTimers()
   })

@@ -3,13 +3,17 @@ import { mkdir, readFile, stat, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
 
 import { eq } from 'drizzle-orm';
+import { PDFDocument, PDFName } from 'pdf-lib';
 import { Permission, type LibraryFileSyncProgressEvent } from '@bookorbit/types';
 
+import { extractXmpXml } from '../src/common/pdf-xmp-reader';
 import * as schema from '../src/db/schema';
 import { BookService, type MetadataUpdateFailpoint } from '../src/modules/book/book.service';
 import { FileWriteService } from '../src/modules/file-write/file-write.service';
 import { FileRenameService } from '../src/modules/file-write/file-rename.service';
+import { readComicInfoFromZip, writeComicInfoToZip } from '../src/modules/file-write/formats/cbx/cbz-zip-patcher';
 import { extractCb7Metadata, extractCbzMetadata } from '../src/modules/metadata/lib/cbz-metadata';
+import * as EpubZipPatcher from '../src/modules/file-write/formats/epub/epub-zip-patcher';
 import { extractEpubMetadata } from '../src/modules/metadata/lib/epub';
 import { parseFb2File } from '../src/modules/metadata/lib/fb2-parser';
 import { parsePdfFile } from '../src/modules/metadata/lib/pdf-parser';
@@ -937,6 +941,152 @@ describe('Metadata write operations (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
       expect(response.json()).toMatchObject({
         message: expect.stringContaining('Metadata file write is not enabled'),
       });
+    });
+  });
+
+  describe('metadata the file already has', () => {
+    const TAGGED_COMIC = [
+      '<?xml version="1.0"?><ComicInfo>',
+      '<Title>Tagged Title</Title><Series>Tagged Series</Series><Number>003</Number><Year>1991</Year><Month>7</Month>',
+      '<Writer>Tagged Writer</Writer><Web>https://metron.cloud/issue/tagged-3/</Web><PageCount>24</PageCount>',
+      '<Manga>YesAndRightToLeft</Manga><AlternateNumber>001</AlternateNumber>',
+      '<CommunityRating>4.3</CommunityRating><GTIN>761941200019</GTIN></ComicInfo>',
+    ].join('');
+    const KEPT_TAGS = [
+      '<Number>003</Number>',
+      '<Month>7</Month>',
+      '<Web>https://metron.cloud/issue/tagged-3/</Web>',
+      '<PageCount>24</PageCount>',
+      '<Manga>YesAndRightToLeft</Manga>',
+      '<AlternateNumber>001</AlternateNumber>',
+      '<CommunityRating>4.3</CommunityRating>',
+      '<GTIN>761941200019</GTIN>',
+    ];
+
+    async function scanTaggedComic(): Promise<LocatedBookFile> {
+      const library = await createLibraryWithFolder(context, { mode: 'book_per_file', fileWriteEnabled: true, fileWriteCbxEnabled: true });
+      const absolutePath = await createCbzFixture(library.folderPath, 'tagged/comic.cbz');
+      await writeComicInfoToZip(absolutePath, TAGGED_COMIC);
+      await triggerAndWaitForLibraryScan(context, library.libraryId);
+      return locateBookFileByRelPath(context, library.libraryId, 'tagged/comic.cbz');
+    }
+
+    async function editAndWrite(book: LocatedBookFile, payload: Record<string, unknown>): Promise<void> {
+      const response = await context.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/books/${book.bookId}/metadata`,
+        headers: authHeader(context.adminToken),
+        payload,
+      });
+      expect(response.statusCode).toBe(200);
+      await drainScheduledFileWrites(context);
+      const result = await context.app.get(FileWriteService).writeToFile(book.bookId, 'sync');
+      expect(result.status).toBe('success');
+    }
+
+    async function editComic(book: LocatedBookFile, payload: Record<string, unknown>): Promise<string> {
+      await editAndWrite(book, payload);
+      return (await readComicInfoFromZip(book.absolutePath))!;
+    }
+
+    it('keeps the tags of a scanned comic when it is edited, until BookOrbit has written a value and it is cleared', async () => {
+      const book = await scanTaggedComic();
+
+      const edited = await editComic(book, { title: 'Edited Title' });
+      expect(edited).toContain('<Title>Edited Title</Title>');
+      for (const tag of KEPT_TAGS) expect(edited).toContain(tag);
+
+      const written = await editComic(book, { pageCount: 30, rating: 4 });
+      expect(written).toContain('<PageCount>30</PageCount>');
+      expect(written).toContain('<CommunityRating>4.0</CommunityRating>');
+
+      const cleared = await editComic(book, { pageCount: null, rating: null });
+      expect(cleared).not.toContain('<PageCount>');
+      expect(cleared).not.toContain('<CommunityRating>');
+      expect(cleared).toContain('<GTIN>761941200019</GTIN>');
+    });
+
+    it('keeps the credits, identifiers and date of a scanned EPUB when it is edited, until a value is cleared', async () => {
+      const library = await createLibraryWithFolder(context, { mode: 'book_per_file', fileWriteEnabled: true });
+      const absolutePath = await createEpubFixture(library.folderPath, 'tagged/book.epub', { title: 'Tagged Title' });
+      const keptMetadata = [
+        '<dc:creator id="author">Tagged Author</dc:creator>',
+        '<meta refines="#author" property="file-as">Author, Tagged</meta>',
+        '<dc:creator id="illustrator">Tagged Illustrator</dc:creator>',
+        '<meta refines="#illustrator" property="role">ill</meta>',
+        '<dc:identifier id="doi">doi:10.1000/182</dc:identifier>',
+        '<dc:identifier>urn:isbn:9780575081505</dc:identifier>',
+        '<dc:date>1991-07</dc:date>',
+        '<dc:language>fr</dc:language>',
+      ];
+      const firstIsbn = '<dc:identifier id="isbn">urn:isbn:9780441172719</dc:identifier>';
+      const readOpf = () => EpubZipPatcher.readEntry(absolutePath, 'OPS/content.opf');
+      const opfXml = (await readOpf()).replace('</metadata>', `${firstIsbn}${keptMetadata.join('')}</metadata>`);
+      await EpubZipPatcher.patch(absolutePath, new Map([['OPS/content.opf', Buffer.from(opfXml)]]));
+      await triggerAndWaitForLibraryScan(context, library.libraryId);
+      const book = await locateBookFileByRelPath(context, library.libraryId, 'tagged/book.epub');
+
+      await editAndWrite(book, { title: 'Edited Title' });
+
+      const edited = await readOpf();
+      expect(edited).toContain('>Edited Title</dc:title>');
+      expect(edited).not.toContain('Tagged Title');
+      for (const element of [firstIsbn, ...keptMetadata]) expect(edited).toContain(element);
+      expect(edited.match(/<dc:creator/g)).toHaveLength(2);
+
+      await editAndWrite(book, { isbn13: null, publishedDate: null, publishedYear: null, authors: [] });
+
+      const cleared = await readOpf();
+      for (const gone of ['urn:isbn:', '<dc:date', 'Tagged Author', '#author', 'Author, Tagged']) expect(cleared).not.toContain(gone);
+      for (const element of keptMetadata.slice(2, 5)) expect(cleared).toContain(element);
+    });
+
+    it('keeps the XMP properties and Info entries of a scanned PDF when it is edited, until a value is cleared', async () => {
+      const library = await createLibraryWithFolder(context, { mode: 'book_per_file', fileWriteEnabled: true });
+      const absolutePath = await createPdfFixture(library.folderPath, 'tagged/book.pdf', 'Tagged Title');
+      const keptProperties = [
+        '<dc:rights>CC BY 4.0</dc:rights>',
+        '<dc:identifier>doi:10.1000/182</dc:identifier>',
+        '<dc:publisher><rdf:Bag><rdf:li>Tagged Publisher</rdf:li><rdf:li>Second Publisher</rdf:li></rdf:Bag></dc:publisher>',
+        '<dc:date>1991-07</dc:date>',
+        '<pdf:Producer>pdfTeX</pdf:Producer>',
+      ];
+      const packet = [
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">',
+        '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">',
+        '<dc:title>Tagged Title</dc:title>',
+        ...keptProperties,
+        '</rdf:Description></rdf:RDF></x:xmpmeta>',
+      ].join('');
+      const openPdf = async () => PDFDocument.load(await readFile(absolutePath), { updateMetadata: false });
+      const tagged = await openPdf();
+      tagged.setCreator('LaTeX');
+      tagged.setProducer('pdfTeX');
+      tagged.setKeywords(['alpha, beta']);
+      tagged.catalog.set(PDFName.of('Metadata'), tagged.context.register(tagged.context.stream(packet, { Type: 'Metadata', Subtype: 'XML' })));
+      await writeFile(absolutePath, await tagged.save());
+      await triggerAndWaitForLibraryScan(context, library.libraryId);
+      const book = await locateBookFileByRelPath(context, library.libraryId, 'tagged/book.pdf');
+
+      await editAndWrite(book, { title: 'Edited Title', tags: ['gamma'] });
+
+      const edited = await openPdf();
+      const editedPacket = extractXmpXml(edited)!;
+      expect(editedPacket).toContain('<dc:title>Edited Title</dc:title>');
+      for (const property of keptProperties) expect(editedPacket).toContain(property);
+      expect(edited.getTitle()).toBe('Edited Title');
+      expect(edited.getCreator()).toBe('LaTeX');
+      expect(edited.getProducer()).toBe('pdfTeX');
+      expect(edited.getKeywords()).toBe('alpha, beta, gamma');
+
+      await editAndWrite(book, { publisher: null, publishedDate: null, publishedYear: null, tags: [], pageCount: null });
+
+      const cleared = await openPdf();
+      const clearedPacket = extractXmpXml(cleared)!;
+      for (const gone of ['dc:publisher', 'dc:date', 'gamma']) expect(clearedPacket).not.toContain(gone);
+      for (const property of [keptProperties[0], keptProperties[1], keptProperties[4]]) expect(clearedPacket).toContain(property);
+      expect(cleared.getKeywords()).toBe('alpha, beta');
+      expect((await parsePdfFile(absolutePath, { extractCover: false }))?.pageCount).toBeNull();
     });
   });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StoryGuideStatus } from '@bookorbit/types'
 
+import { i18n } from '@/i18n'
 import { storyGuideConfirmation } from './story-guide-confirmation'
 
 const GUIDE = { builtAt: '2026-11-09T18:20:00.000Z', coverage: 1, format: 1, outdated: true, modelsChanged: false }
@@ -78,6 +79,33 @@ describe('storyGuideConfirmation', () => {
     ])
   })
 
+  it('says how many other copies lose the guide, and lets a copy lose it alone', () => {
+    const source = { bookId: 8, fileId: 40, format: 'epub', title: 'Dune' }
+    const copy = storyGuideConfirmation('delete', status({ guide: { ...GUIDE, origin: 'copy', source, copies: 2 } }))
+    expect(copy?.message).toBe('Everyone who reads this book loses it, on this copy and 2 others.')
+    expect(copy?.choices.at(-1)).toMatchObject({ label: 'Remove from this copy only', action: 'delete', fixes: 'keep', copies: 'this' })
+    const itself = storyGuideConfirmation('delete', status({ guide: { ...GUIDE, copies: 1 } }))
+    expect(itself?.message).toBe('Everyone who reads this book loses it, on this copy and 1 other.')
+    expect(itself?.choices.map((choice) => choice.id)).toEqual(['cancel', 'delete-keep', 'delete-all'])
+    const alone = storyGuideConfirmation('delete', status({ guide: { ...GUIDE, origin: 'copy' } }))
+    expect(alone?.message).toBe('Everyone who reads this book loses it.')
+    expect(alone?.choices).toHaveLength(3)
+  })
+
+  it('says what a rebuild replaces when copies are involved', () => {
+    const source = { bookId: 8, fileId: 40, format: 'epub', title: 'Dune' }
+    expect(storyGuideConfirmation('rebuild', status({ guide: { ...GUIDE, origin: 'copy', source, copies: 1 } }))?.message).toContain(
+      'every copy that has it',
+    )
+    expect(storyGuideConfirmation('rebuild', status({ guide: { ...GUIDE, origin: 'copy' } }))?.message).toContain('for this copy alone')
+  })
+
+  it('says a rebuild of an imported guide is a whole build that replaces it', () => {
+    const message = storyGuideConfirmation('rebuild', status({ guide: { ...GUIDE, origin: 'import' } }))?.message
+    expect(message).toBe(i18n.global.t('book.detail.storyGuide.confirm.rebuildBodyImported'))
+    expect(message).toContain('imported')
+  })
+
   it('says a delete stops the build in progress, but not a failed one', () => {
     const running = status({ guide: GUIDE, job: { kind: 'rebuild', state: 'running', phase: 'ties' } })
     expect(storyGuideConfirmation('delete', running)?.message).toBe('Everyone who reads this book loses it. The build in progress stops too.')
@@ -120,8 +148,11 @@ describe('storyGuideConfirmation', () => {
     )
   })
 
-  it('asks nothing before Try again or Dismiss', () => {
+  it('asks nothing before what undoes itself, or asks in its own dialog', () => {
     expect(storyGuideConfirmation('retry', status())).toBeNull()
     expect(storyGuideConfirmation('dismiss', status())).toBeNull()
+    for (const action of ['useOffer', 'skipOffer', 'restore', 'export', 'import', 'decideImport'] as const) {
+      expect(storyGuideConfirmation(action, status())).toBeNull()
+    }
   })
 })

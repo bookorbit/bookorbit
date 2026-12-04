@@ -170,6 +170,21 @@ describe('scan gateway over socket.io behind the global guards', () => {
     expect(exceptions).toEqual([]);
   });
 
+  it('counts a library as watched only while a subscribed socket is connected', async () => {
+    authService.validateSessionUser.mockResolvedValue(reader);
+    // Sockets from earlier tests leave their rooms a moment after they close.
+    await vi.waitFor(() => expect(gateway.hasLibraryListeners(READABLE_LIBRARY)).toBe(false));
+
+    const client = connect();
+    await nextEvent(client, 'connect');
+    client.emit('subscribe:library', READABLE_LIBRARY);
+    await vi.waitFor(() => expect(gateway.hasLibraryListeners(READABLE_LIBRARY)).toBe(true));
+    expect(gateway.hasLibraryListeners(UNREADABLE_LIBRARY)).toBe(false);
+
+    client.close();
+    await vi.waitFor(() => expect(gateway.hasLibraryListeners(READABLE_LIBRARY)).toBe(false));
+  });
+
   it('drops a subscribe that arrives mid-handshake from a session that turns out to be revoked', async () => {
     holdSessionCheckUntilSubscribe(null);
     const client = connect();

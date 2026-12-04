@@ -10,7 +10,6 @@ import type {
   CustomMetadataFieldTypeMap,
   JumpBucketKind,
   JumpBucketsResponse,
-  MetadataSeriesMembership,
   SeriesUnit,
   SortField,
   SortSpec,
@@ -30,12 +29,12 @@ import { buildContentFilterClauses } from '../../common/utils/content-filter-sql
 import { chunk } from '../../common/utils/batch.utils';
 import { ratingColumns } from '../../common/utils/rating.utils';
 import { rankFileRowsByBook } from '../../common/utils/primary-file-selection.utils';
+import type { PatternSeriesMembership } from '../../common/utils/pattern-tokens.utils';
 import { accentInsensitiveIlike } from '../../common/utils/accent-insensitive-search.utils';
 import { advanceIsoTimestamp } from '../../common/utils/iso-timestamp.utils';
 import { parsePgTimestamptz } from '../../common/utils/pg-timestamp.utils';
 import { scanStateInvalidationPaths } from '../../common/utils/scan-state-paths.utils';
-import { seriesIndexSortKeySql, seriesVolumeSortKeySql } from '../../common/utils/series-index-sql.utils';
-import { seriesUnitRankSql } from '../../common/utils/series-unit.utils';
+import { seriesIndexSortKeySql, seriesOrderRankSql, seriesVolumeSortKeySql } from '../../common/utils/series-index-sql.utils';
 import { hasReachedProgressThreshold } from '../../common/utils/progress-threshold.utils';
 import { SeriesIdentityService } from '../../common/services/series-identity.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
@@ -45,6 +44,7 @@ import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_BY_SORT_SQL, LINK_FOLDED_COU
 import { preserveOutgoingChapters } from '../../db/preserve-audiobook-revision';
 import { DB } from '../../db';
 import { bookLastReadAtSql, bookLastReadJoinSql, bookLastReadOnSql, bookLastReadRowsSql } from '../../db/book-last-read';
+import { workCountSql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
 import {
   authors,
@@ -129,6 +129,7 @@ type CollapsedRawRow = {
   latest_volume_book_id: number | null;
   first_unread_book_id: number | null;
   total_count: string;
+  work_total: string;
   book_total: string;
 };
 type PatternMetadataRow = {
@@ -140,7 +141,7 @@ type PatternMetadataRow = {
   publishedDate: string | null;
   publishedYear: number | null;
   originalPublishedYear: number | null;
-  seriesMemberships: MetadataSeriesMembership[] | null;
+  seriesMemberships: PatternSeriesMembership[] | null;
   language: string | null;
   seriesId: number | null;
   seriesName: string | null;
@@ -176,7 +177,7 @@ const PROGRESS_EPSILON = 0.0001;
 // drift from listing offsets. Guarded by the jump-buckets invariant e2e test.
 const COLLAPSE_GROUP_KEY_SQL = `base.library_id, COALESCE(base.series_id::text, 'book_' || base.id::text)`;
 const COLLAPSE_REPRESENTATIVE_PICK_SQL = `${COLLAPSE_GROUP_KEY_SQL},
-          ${seriesUnitRankSql('base.series_unit')} ASC,
+          ${seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC')} ASC,
           ${seriesVolumeSortKeySql('base.series_volume_index')} ASC,
           ${seriesIndexSortKeySql('base.series_index')} ASC NULLS LAST,
           base.series_index COLLATE "C" ASC NULLS LAST,
@@ -1075,6 +1076,8 @@ export class BookRepository {
       expectedBookCount: number | null;
     }[];
     total: number;
+    /** `bookTotal` with linked editions counted once when the listing folds them. */
+    workTotal: number;
     bookTotal: number;
   }> {
     const { where, sort, limit, offset, userId, defaultCollectionId } = opts;
@@ -1160,7 +1163,7 @@ export class BookRepository {
           base.added_at,
           ROW_NUMBER() OVER (
             PARTITION BY base.series_id, base.library_id
-            ORDER BY ${sql.raw(seriesUnitRankSql('base.series_unit'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} ASC,
+            ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} ASC,
               ${sql.raw(seriesIndexSortKeySql('base.series_index'))} ASC NULLS LAST,
               base.series_index COLLATE "C" ASC NULLS LAST, base.added_at ASC, base.id ASC
           ) AS rn
@@ -1172,7 +1175,7 @@ export class BookRepository {
           scc.series_id,
           scc.library_id,
           COALESCE(
-            ARRAY_AGG(scc.id ORDER BY ${sql.raw(seriesUnitRankSql('scc.series_unit'))} ASC, ${sql.raw(seriesVolumeSortKeySql('scc.series_volume_index'))} ASC,
+            ARRAY_AGG(scc.id ORDER BY ${sql.raw(seriesOrderRankSql('scc.series_unit', 'scc.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('scc.series_volume_index'))} ASC,
               ${sql.raw(seriesIndexSortKeySql('scc.series_index'))} ASC NULLS LAST,
               scc.series_index COLLATE "C" ASC NULLS LAST, scc.added_at ASC, scc.id ASC) FILTER (WHERE scc.rn <= 4),
             ARRAY[]::int[]
@@ -1194,7 +1197,7 @@ export class BookRepository {
             base.id,
             ROW_NUMBER() OVER (
               PARTITION BY base.series_id, base.library_id
-              ORDER BY ${sql.raw(seriesUnitRankSql('base.series_unit'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} DESC,
+              ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} DESC,
               ${sql.raw(seriesIndexSortKeySql('base.series_index'))} DESC NULLS LAST,
                 base.series_index COLLATE "C" DESC NULLS LAST, base.added_at DESC, base.id DESC
             ) AS rn
@@ -1212,7 +1215,7 @@ export class BookRepository {
             base.id,
             ROW_NUMBER() OVER (
               PARTITION BY base.series_id, base.library_id
-              ORDER BY ${sql.raw(seriesUnitRankSql('base.series_unit'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} ASC,
+              ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} ASC,
               ${sql.raw(seriesIndexSortKeySql('base.series_index'))} ASC NULLS LAST,
                 base.series_index COLLATE "C" ASC NULLS LAST, base.added_at ASC, base.id ASC
             ) AS rn
@@ -1318,10 +1321,11 @@ export class BookRepository {
       totals AS (
         SELECT
           COUNT(*) AS total_count,
+          COALESCE(SUM(COALESCE(book_count, 1)), 0) AS work_total,
           COALESCE(SUM(COALESCE(book_count, 1)), 0)${link.addFolded} AS book_total
         FROM representatives
       )
-      SELECT r.*, totals.total_count, totals.book_total
+      SELECT r.*, totals.total_count, totals.work_total, totals.book_total
       FROM totals
       LEFT JOIN LATERAL (
         SELECT r.*
@@ -1336,6 +1340,7 @@ export class BookRepository {
 
     const queryRows = result.rows as CollapsedRawRow[];
     const total = Number(queryRows[0]?.total_count ?? 0);
+    const workTotal = Number(queryRows[0]?.work_total ?? 0);
     const bookTotal = Number(queryRows[0]?.book_total ?? 0);
     const rawRows = queryRows.filter((row): row is CollapsedRawRow & { id: number } => row.id !== null);
 
@@ -1380,7 +1385,7 @@ export class BookRepository {
     const bookRefs = mappedRows.map((row) => ({ id: row.id, primaryFileId: row.primaryFileId ?? null }));
     const enrichment = await this.enrichBookIds(bookRefs, userId);
 
-    return { rows: mappedRows, ...enrichment, total, bookTotal };
+    return { rows: mappedRows, ...enrichment, total, workTotal, bookTotal };
   }
 
   async findJumpBuckets(opts: {
@@ -2224,17 +2229,32 @@ export class BookRepository {
     return Number(total);
   }
 
+  /** Books matching `where`, and how many works they are once linked editions count as one. */
+  async countBooksAndWorks(where: SQL | undefined): Promise<{ bookCount: number; workCount: number }> {
+    const [counts] = await this.db
+      .select({ bookCount: sql<number>`count(*)::int`, workCount: workCountSql })
+      .from(books)
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .leftJoin(bookLinks, eq(bookLinks.bookId, books.id))
+      .where(this.visibleWhere(where));
+    return counts!;
+  }
+
   /**
    * Books matching `where` per file format, counting a book under every format it holds a file in,
    * the way the `format` filter matches. The joined files are aliased so a `format` rule's correlated
    * `book_files` subquery inside `where` visibly binds to its own rows, never to this join.
    */
-  async countFormatFacets<F extends string>(where: SQL | undefined, formats: readonly F[]): Promise<Array<{ format: F; count: number }>> {
+  async countFormatFacets<F extends string>(
+    where: SQL | undefined,
+    formats: readonly F[],
+  ): Promise<Array<{ format: F; count: number; workCount: number }>> {
     if (formats.length === 0) return [];
-    const result = await this.db.execute<{ format: F; count: string | number }>(sql`
-      SELECT facet_key.format AS format, count(DISTINCT ${books.id}) AS count
+    const result = await this.db.execute<{ format: F; count: string | number; work_count: number }>(sql`
+      SELECT facet_key.format AS format, count(DISTINCT ${books.id}) AS count, ${workCountSql} AS work_count
       FROM ${books}
       LEFT JOIN ${bookMetadata} ON ${bookMetadata.bookId} = ${books.id}
+      LEFT JOIN ${bookLinks} ON ${bookLinks.bookId} = ${books.id}
       INNER JOIN ${bookFiles} AS facet_file ON facet_file.book_id = ${books.id}
       CROSS JOIN LATERAL (
         SELECT facet_file.format AS format
@@ -2252,7 +2272,7 @@ export class BookRepository {
         )})
       GROUP BY facet_key.format
     `);
-    return result.rows.map((row) => ({ format: row.format, count: Number(row.count) }));
+    return result.rows.map((row) => ({ format: row.format, count: Number(row.count), workCount: Number(row.work_count) }));
   }
 
   async findLibraryIdsByBookIds(bookIds: number[], contentFilters?: ContentFilterRules): Promise<{ id: number; libraryId: number }[]> {

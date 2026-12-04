@@ -1,15 +1,19 @@
 import { createHash } from 'crypto';
-import { readFileSync, writeFileSync } from 'fs';
+import { mkdtempSync, openAsBlob, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { pathToFileURL } from 'url';
 import { gunzipSync } from 'zlib';
 
+import { sketchShare } from '../print/hashes';
+import { SKETCH_SIZE } from '../print/print-rules';
 import { BOOK_TEXT_LIMITS } from './book-text-limits';
 import { readBookText } from './book-text-reader';
 import { BookTextError } from './book-text.types';
-import { cssEscape, extractBookText, FOLIATE_DIR } from './foliate-book-text';
+import { cssEscape, extractBookText, FOLIATE_DIR, installFoliateGlobals } from './foliate-book-text';
 import { countWords, LONG_SECTION_WORDS, sectionParts } from './section-parts';
 import { flattenSectionText, rawSectionText, sectionHash } from './section-text';
+import { storySections } from './story-sections';
 
 const FIXTURES = join(__dirname, '..', 'test-fixtures');
 
@@ -25,6 +29,46 @@ interface ExpectedSection {
 
 function expected(format: string): { kind: string; sections: ExpectedSection[] } {
   return JSON.parse(gunzipSync(readFileSync(join(FIXTURES, 'expected', `a-study-in-scarlet.${format}.json.gz`))).toString('utf8'));
+}
+
+interface KindleEntry {
+  offset: number;
+  size: number;
+  fid: number;
+}
+
+/** A Kindle index number: seven bits a byte, the last one marked. */
+function varLen(value: number): number[] {
+  const out = [(value & 0x7f) | 0x80];
+  for (let rest = value >> 7; rest > 0; rest >>= 7) out.unshift(rest & 0x7f);
+  return out;
+}
+
+function skipVarLen(bytes: Buffer, at: number): number {
+  while (!(bytes[at] & 0x80)) at++;
+  return at + 1;
+}
+
+/** The contents entries of a Kindle file as foliate reads them, before it makes links of them. */
+async function kindleContents(path: string): Promise<{ entries: KindleEntry[]; sectionOf: (fid: number) => number }> {
+  installFoliateGlobals();
+  interface Entry {
+    offset: number;
+    size: number;
+    pos: [number, number];
+    children?: Entry[];
+  }
+  interface Book {
+    mobi: { getNCX(): Promise<Entry[]> };
+    getIndexByFID(fid: number): number;
+  }
+  const load = (file: string) => import(pathToFileURL(join(FOLIATE_DIR, file)).href);
+  const { MOBI } = (await load('mobi.js')) as { MOBI: new (options: object) => { open(blob: Blob): Promise<Book> } };
+  const { unzlibSync } = (await load('vendor/fflate.js')) as { unzlibSync: unknown };
+  const book = await new MOBI({ unzlib: unzlibSync }).open(await openAsBlob(path));
+  const flat = (items: Entry[]): Entry[] => items.flatMap((item) => [item, ...flat(item.children ?? [])]);
+  const entries = flat(await book.mobi.getNCX()).map((item) => ({ offset: item.offset, size: item.size, fid: item.pos[0] }));
+  return { entries, sectionOf: (fid) => book.getIndexByFID(fid) };
 }
 
 describe('book text', () => {
@@ -63,9 +107,45 @@ describe('book text', () => {
     expect(titled.some((section) => section.titles.some((title) => /MR\. SHERLOCK HOLMES/i.test(title)))).toBe(true);
   });
 
+  it('trusts the text offset when a Kindle contents entry names the wrong fragment', async () => {
+    const source = join(FIXTURES, 'a-study-in-scarlet.azw3');
+    const want = (await extractBookText(source)).sections.map((section) => section.titles);
+    const bytes = readFileSync(source);
+    const { entries, sectionOf } = await kindleContents(source);
+    const late = entries.filter((entry) => sectionOf(entry.fid) > 5);
+    expect(late.length).toBeGreaterThan(5);
+    // Every later chapter now claims to be in the book's first fragment, as in files that count sections.
+    for (const entry of late) {
+      const at = bytes.indexOf(Buffer.from([...varLen(entry.offset), ...varLen(entry.size)]));
+      expect(at).toBeGreaterThan(0);
+      const fid = skipVarLen(bytes, skipVarLen(bytes, at + varLen(entry.offset).length + varLen(entry.size).length));
+      expect(bytes[fid]).toBe(entry.fid | 0x80);
+      bytes[fid] = 0x80;
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'kindle-contents-'));
+    try {
+      const drifted = join(dir, 'drifted.azw3');
+      writeFileSync(drifted, bytes);
+      const book = await extractBookText(drifted);
+      expect(book.sections.map((section) => section.titles)).toEqual(want);
+      expect(storySections(book)).toEqual(storySections(await extractBookText(source)));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('reads a book in a worker thread', async () => {
     const book = await readBookText(join(FIXTURES, 'a-study-in-scarlet.epub'));
     expect(book.sections.map((section) => section.hash)).toEqual(expected('epub').sections.map((section) => section.hash ?? sectionHash('')));
+    expect(book.sketch).toBeUndefined();
+  }, 60_000);
+
+  it('makes the same sketch of a book from each of its files when asked', async () => {
+    const [epub, mobi] = await Promise.all(
+      ['epub', 'mobi'].map((format) => readBookText(join(FIXTURES, `a-study-in-scarlet.${format}`), { sketch: true })),
+    );
+    expect(epub.sketch).toHaveLength(SKETCH_SIZE);
+    expect(sketchShare(epub.sketch!, mobi.sketch!)).toBeGreaterThan(0.95);
   }, 60_000);
 
   describe('limits', () => {

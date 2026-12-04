@@ -20,14 +20,41 @@ function makeGateway() {
       return () => textListeners.delete(listener);
     }),
   };
+  const bookChanges = { notify: vi.fn() };
   const textComputed = (bookId: number) => textListeners.forEach((listener) => listener(bookId));
-  const gateway = new StoryGuidesGateway(authenticator as never, books as never, changes, texts as never);
+  const carriedListeners = new Set<(bookIds: readonly number[]) => void>();
+  const copies = {
+    onCarried: vi.fn((listener: (bookIds: readonly number[]) => void) => {
+      carriedListeners.add(listener);
+      return () => carriedListeners.delete(listener);
+    }),
+  };
+  const carried = (bookIds: number[]) => carriedListeners.forEach((listener) => listener(bookIds));
+  const copiesRepository = { booksWithCopiesFrom: vi.fn().mockResolvedValue([]) };
+  const importListeners = new Set<(bookId: number) => void>();
+  const imports = {
+    onChecked: vi.fn((listener: (bookId: number) => void) => {
+      importListeners.add(listener);
+      return () => importListeners.delete(listener);
+    }),
+  };
+  const importChecked = (bookId: number) => importListeners.forEach((listener) => listener(bookId));
+  const gateway = new StoryGuidesGateway(
+    authenticator as never,
+    books as never,
+    changes,
+    texts as never,
+    bookChanges as never,
+    copies as never,
+    copiesRepository as never,
+    imports as never,
+  );
   const emit = vi.fn();
   const to = vi.fn().mockReturnValue({ emit });
   const serverEmit = vi.fn();
   gateway.server = { to, emit: serverEmit } as never;
   gateway.onModuleInit();
-  return { gateway, authenticator, books, changes, textComputed, to, emit, serverEmit };
+  return { gateway, authenticator, books, changes, textComputed, carried, importChecked, copiesRepository, to, emit, serverEmit, bookChanges };
 }
 
 function socket(user: object | null) {
@@ -147,6 +174,14 @@ describe('StoryGuidesGateway', () => {
       expect(serverEmit).toHaveBeenCalledWith('story-guide:queue-changed');
     });
 
+    it('reports the book as changed when a job changes status, not on every step of it', () => {
+      const { changes, bookChanges } = makeGateway();
+      changes.changed(change());
+      changes.changed(change({ feature: 'other', kind: 'state' }));
+      changes.changed(change({ kind: 'state' }));
+      expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ bookIds: [7] });
+    });
+
     it('ignores other features and subjects without a book', () => {
       const { changes, to, serverEmit } = makeGateway();
       changes.changed(change({ feature: 'other', kind: 'state' }));
@@ -189,6 +224,51 @@ describe('StoryGuidesGateway', () => {
       textComputed(7);
       vi.advanceTimersByTime(STORY_GUIDE_PUSH_MS);
       expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('tells the pages of the books a guide was carried to', () => {
+      const { gateway, carried, emit } = makeGateway();
+      carried([12, 13]);
+      vi.advanceTimersByTime(STORY_GUIDE_PUSH_MS);
+      expect(emit.mock.calls).toEqual([
+        ['story-guide:changed', { bookId: 12 }],
+        ['story-guide:changed', { bookId: 13 }],
+      ]);
+      gateway.onModuleDestroy();
+      carried([14]);
+      vi.advanceTimersByTime(STORY_GUIDE_PUSH_MS);
+      expect(emit).toHaveBeenCalledTimes(2);
+    });
+
+    it('tells a book that an imported guide was checked, until the server stops', async () => {
+      const { gateway, importChecked, to, emit } = makeGateway();
+      importChecked(7);
+      await gateway.flush();
+      expect(to).toHaveBeenCalledWith('story-guide:book:7');
+      expect(emit).toHaveBeenCalledWith('story-guide:changed', { bookId: 7 });
+      emit.mockClear();
+      gateway.onModuleDestroy();
+      importChecked(7);
+      await gateway.flush();
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('tells the books that follow a guide when its job moves, each once', async () => {
+      const { gateway, changes, copiesRepository, textComputed, to } = makeGateway();
+      copiesRepository.booksWithCopiesFrom.mockResolvedValue([7, 21]);
+      changes.changed(change());
+      textComputed(9);
+      await gateway.flush();
+      expect(copiesRepository.booksWithCopiesFrom).toHaveBeenCalledExactlyOnceWith([7]);
+      expect(to.mock.calls).toEqual([['story-guide:book:7'], ['story-guide:book:9'], ['story-guide:book:21']]);
+    });
+
+    it('still tells the book itself when the books that follow cannot be looked up', async () => {
+      const { gateway, changes, copiesRepository, to } = makeGateway();
+      copiesRepository.booksWithCopiesFrom.mockRejectedValue(new Error('gone'));
+      changes.changed(change());
+      await gateway.flush();
+      expect(to.mock.calls).toEqual([['story-guide:book:7']]);
     });
 
     it('does not throw without a socket server, as in a script context', () => {

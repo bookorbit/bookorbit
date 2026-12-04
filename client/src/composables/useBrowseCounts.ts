@@ -1,45 +1,43 @@
 import { ref } from 'vue'
 import { api } from '@/lib/api'
+import { createCoalescedFetch, createRequestGeneration } from '@/lib/async'
 import type { BrowseCounts } from '@bookorbit/types'
 
 const counts = ref<BrowseCounts | null>(null)
-let fetchPromise: Promise<void> | null = null
-let requestGeneration = 0
+const session = createRequestGeneration()
+
+const loadCounts = createCoalescedFetch(async (): Promise<void> => {
+  const asked = session.current()
+  try {
+    const res = await api('/api/v1/browse-counts')
+    if (!res.ok) return
+    const next: BrowseCounts = await res.json()
+    if (session.isCurrent(asked)) counts.value = next
+  } catch {
+    // Badges are supplementary; a failure leaves them as they were.
+  }
+})
 
 export function resetBrowseCounts(): void {
-  requestGeneration += 1
+  session.invalidate()
   counts.value = null
-  fetchPromise = null
+  loadCounts.clear()
 }
 
 /**
- * Totals behind the sidebar Browse badges. One request per shell mount, refetched only when a
- * scan or upload changed the library; a failed request leaves the badges hidden rather than
- * showing a stale or zero count.
+ * Totals behind the sidebar Browse badges. Loaded once and kept; `useSidebarDataSync` reads them again
+ * as books change. The badges stay hidden until a first load succeeds.
  */
 export function useBrowseCounts() {
-  function fetchCounts(force = false): Promise<void> {
-    if (!force && counts.value) return Promise.resolve()
-    if (fetchPromise) return fetchPromise
-    const generation = requestGeneration
-    fetchPromise = api('/api/v1/browse-counts')
-      .then(async (res) => {
-        if (!res.ok) return
-        const next: BrowseCounts = await res.json()
-        if (generation !== requestGeneration) return
-        counts.value = next
-      })
-      .catch(() => {
-        // Badges are supplementary; a failure just leaves them out.
-      })
-      .finally(() => {
-        if (generation === requestGeneration) fetchPromise = null
-      })
-    return fetchPromise
+  async function fetchCounts(): Promise<void> {
+    if (!counts.value) await loadCounts()
   }
 
-  function refreshCounts(): Promise<void> {
-    return fetchCounts(true)
+  /** Counts again, after any request already on its way: that one may have been counted before the change. */
+  async function refreshCounts(): Promise<void> {
+    const asked = session.current()
+    if (loadCounts.inFlight()) await loadCounts()
+    if (session.isCurrent(asked)) await loadCounts()
   }
 
   return { counts, fetchCounts, refreshCounts }

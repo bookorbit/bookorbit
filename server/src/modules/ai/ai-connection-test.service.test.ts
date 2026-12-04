@@ -11,6 +11,7 @@ import type { AiConnectionService, ResolvedAiConnection } from './ai-connection.
 import { AI_EVENTS, AiEventsService } from './ai-events.service';
 import { AiJobsBridge } from './ai-jobs-bridge.service';
 import type { AiLedgerRepository } from './ai-ledger.repository';
+import { createInMemoryAiQuota } from './testing/in-memory-ai-quota';
 import { AiLimiterService } from './ai-limiter';
 import { AiHttpService } from './ai-network';
 import { defaultFeatureSettings, emptySlot, type AiSettingsService, type AiSettingsSnapshot } from './ai-settings.service';
@@ -35,6 +36,7 @@ beforeEach(() => {
     omitUsage: false,
     webPage: false,
     rejectImages: false,
+    quota: null,
   });
 });
 
@@ -130,6 +132,7 @@ function setup(apiType: AiApiType = 'openai-chat', connectionOverrides: Partial<
   const ledger = { insert: (entry: NewAiUsageRow) => Promise.resolve(void ledgerRows.push(entry)) };
   const events = new AiEventsService();
   const http = new AiHttpService();
+  const { quota, repo: quotaRows } = createInMemoryAiQuota(events);
   const tester = new AiConnectionTestService(
     connections as unknown as AiConnectionService,
     repo as unknown as AiConnectionRepository,
@@ -137,6 +140,7 @@ function setup(apiType: AiApiType = 'openai-chat', connectionOverrides: Partial<
     ledger as unknown as AiLedgerRepository,
     http,
     events,
+    quota,
   );
   const client = new AiClient(
     connections as unknown as AiConnectionService,
@@ -147,9 +151,10 @@ function setup(apiType: AiApiType = 'openai-chat', connectionOverrides: Partial<
     http,
     new AiJobsBridge(),
     events,
+    quota,
   );
   const tryService = new AiTryService(client, settings as unknown as AiSettingsService, repo as unknown as AiConnectionRepository);
-  return { connection, snapshot, settings, rows, repo, connections, ledgerRows, events, http, tester, tryService };
+  return { connection, snapshot, settings, rows, repo, connections, ledgerRows, events, http, tester, tryService, quota, quotaRows };
 }
 
 const stepsOf = (test: AiConnectionTest) => Object.fromEntries(test.steps.map((step) => [step.id, step]));
@@ -381,6 +386,85 @@ describe('AiConnectionTestService', () => {
     const spy = vi.spyOn(tester, 'testSaved');
     await tester.retestFailing();
     expect(spy.mock.calls.map((call) => call[0])).toEqual([1]);
+  });
+
+  describe('used-up quota', () => {
+    it('says the quota is used up and when it resets, records the wait, and calls an earlier rate limit a quota', async () => {
+      const { tester, rows, connections, quotaRows } = setup();
+      rows[0].failingSince = new Date(Date.now() - 60 * 60_000);
+      rows[0].failingCode = 'rate-limited';
+      stub.options.quota = { resetSeconds: 6519 };
+      const result = await tester.testSaved(1);
+      expect(result.ok).toBe(false);
+      expect(stepsOf(result).json).toMatchObject({ ok: false, code: 'quota', retryAfterSeconds: 6519, resetsAt: expect.any(String) });
+      expect(stepsOf(result).json.message).toContain('cooling down');
+      expect([...quotaRows.rows.values()]).toEqual([expect.objectContaining({ connectionId: 1, model: 'stub-model-b', known: true })]);
+      // The step names the time jobs wait for, so the test and the provider row agree.
+      expect(stepsOf(result).json.resetsAt).toBe([...quotaRows.rows.values()][0]!.until.toISOString());
+      expect(connections.markHealthy).toHaveBeenCalledWith(1);
+    });
+
+    it('leaves a connection failing for its key alone when the quota is also used up', async () => {
+      const { tester, rows, connections } = setup();
+      rows[0].failingSince = new Date();
+      rows[0].failingCode = 'model-missing';
+      stub.options.quota = { resetSeconds: 6519 };
+      await tester.testSaved(1);
+      expect(connections.markHealthy).not.toHaveBeenCalled();
+    });
+
+    it('ends the wait when a test passes', async () => {
+      const { tester, quota, quotaRows } = setup();
+      await quota.record(1, 'stub-model-b', { resetAfterSeconds: 6519, message: null });
+      await expect(tester.testSaved(1)).resolves.toMatchObject({ ok: true });
+      expect(quotaRows.rows.size).toBe(0);
+    });
+
+    it('asks again about waits more than ten minutes out, and lets the newest answer move the reset', async () => {
+      const { tester, quota, quotaRows, ledgerRows } = setup();
+      const long = await quota.record(1, 'stub-model-b', { resetAfterSeconds: 13_446, message: null }, new Date(Date.now() - 20 * 60_000));
+      await quota.record(1, 'stub-model-a', { resetAfterSeconds: 300, message: null }, new Date(Date.now() - 20 * 60_000));
+      stub.options.quota = { resetSeconds: 6519 };
+      await tester.recheckQuotas();
+      expect(stub.requests.filter((request) => request.method === 'POST').map((request) => request.body?.model)).toEqual(['stub-model-b']);
+      const moved = quotaRows.rows.get('1\u0000stub-model-b')!;
+      expect(moved.until.getTime()).toBeLessThan(long.until.getTime());
+      expect(moved.since).toEqual(long.since);
+      expect(ledgerRows.map((entry) => [entry.feature, entry.outcome])).toEqual([['connection-test', 'rate-limited']]);
+    });
+
+    it('ends the wait and resumes the work when the check goes through, as after a free reset', async () => {
+      const { tester, quota, quotaRows, events } = setup();
+      await quota.record(1, 'stub-model-b', { resetAfterSeconds: 13_446, message: null }, new Date(Date.now() - 20 * 60_000));
+      const cleared = vi.fn();
+      events.on(AI_EVENTS.QUOTA_CLEARED, cleared);
+      await tester.recheckQuotas();
+      expect(quotaRows.rows.size).toBe(0);
+      expect(cleared).toHaveBeenCalledWith({ connectionId: 1, model: 'stub-model-b' });
+    });
+
+    it('does not ask again about a wait it asked about in the last quarter hour', async () => {
+      const { tester, quota } = setup();
+      await quota.record(1, 'stub-model-b', { resetAfterSeconds: 13_446, message: null });
+      await tester.recheckQuotas();
+      expect(stub.requests).toHaveLength(0);
+    });
+
+    it('keeps the wait when the check cannot reach the provider', async () => {
+      const { tester, quota, quotaRows, connections } = setup();
+      await quota.record(1, 'stub-model-b', { resetAfterSeconds: 13_446, message: null }, new Date(Date.now() - 20 * 60_000));
+      connections.resolveRow.mockResolvedValueOnce(resolved('openai-chat', { baseUrl: 'http://127.0.0.1:9/v1', timeoutMs: 10_000 }));
+      await tester.recheckQuotas();
+      const wait = quotaRows.rows.get('1\u0000stub-model-b')!;
+      expect(wait.checkedAt.getTime()).toBeGreaterThan(Date.now() - 5_000);
+    });
+
+    it('drops waits that ended two days ago and that nothing cleared', async () => {
+      const { tester, quota, quotaRows } = setup();
+      await quota.record(1, 'stub-model-b', { resetAfterSeconds: 60, message: null }, new Date(Date.now() - 3 * 24 * 60 * 60_000));
+      await tester.recheckQuotas();
+      expect(quotaRows.rows.size).toBe(0);
+    });
   });
 
   it('lists models, and reports a provider failure without the key', async () => {

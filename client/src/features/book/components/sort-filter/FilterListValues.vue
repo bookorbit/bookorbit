@@ -13,6 +13,7 @@ import {
   type RuleField,
 } from '@bookorbit/types'
 import { api } from '@/lib/api'
+import { entityCount } from '@/lib/entity-count'
 import { formatNumber } from '@/i18n/formatters'
 import { useCollections } from '@/features/collection/composables/useCollections'
 import { useLibraries } from '@/features/library/composables/useLibraries'
@@ -43,6 +44,7 @@ interface ValueOption {
 
 const ENDPOINTS: Partial<Record<RuleField, string>> = {
   author: '/api/v1/metadata/authors',
+  narrator: '/api/v1/metadata/narrators',
   storyArc: '/api/v1/metadata/story-arcs',
   genre: '/api/v1/metadata/genres',
   tag: '/api/v1/metadata/tags',
@@ -83,11 +85,11 @@ const fixedOptions = computed<ValueOption[] | null>(() => {
     case 'library':
       return [...libraries.value]
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((library) => ({ value: library.name, label: library.name, count: library.bookCount }))
+        .map((library) => ({ value: library.name, label: library.name, count: entityCount(library) ?? undefined }))
     case 'collection':
       return [...collections.value]
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((collection) => ({ value: collection.name, label: collection.name, count: collection.bookCount }))
+        .map((collection) => ({ value: collection.name, label: collection.name, count: entityCount(collection) ?? undefined }))
     default:
       return null
   }

@@ -9,6 +9,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import type { AchievementRow } from '../../db/schema';
 import { AchievementRepository } from './achievement.repository';
 import { AchievementHintsRepository, type HintBookGroup, type HintResumeRow, type HintScope } from './achievement-hints.repository';
+import { toAchievementCutoff, type AchievementCutoff } from './achievement-cutoff';
 import { OLD_SOUL_BEFORE_YEAR, SHORT_STORY_MAX_PAGES } from './evaluators/exploration.evaluator';
 import { SLOW_BURN_DAYS } from './evaluators/reading.evaluator';
 
@@ -35,7 +36,11 @@ export class AchievementHintsService {
   ) {}
 
   async getHints(user: RequestUser): Promise<AchievementHintsResponse> {
-    const [catalogue, earnedKeys] = await Promise.all([this.achievements.findAllAchievements(), this.achievements.findUserEarnedKeys(user.id)]);
+    const [catalogue, earnedKeys, reset] = await Promise.all([
+      this.achievements.findAllAchievements(),
+      this.achievements.findUserEarnedKeys(user.id),
+      this.achievements.findUserReset(user.id),
+    ]);
     const targets = nextTargets(catalogue, earnedKeys);
     const scope: HintScope = {
       userId: user.id,
@@ -44,24 +49,25 @@ export class AchievementHintsService {
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
     };
     const timeZone = resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC');
+    const cutoff = toAchievementCutoff(reset?.countFrom, timeZone);
 
     let unrated: Promise<HintBookGroup> | null = null;
     const unratedFinished = (): Promise<HintBookGroup> => (unrated ??= this.hints.findUnratedFinished(scope));
 
     const builders: Record<string, HintBuilder> = {
-      hours_read: (target) => this.readingPace(user.id, target),
+      hours_read: (target) => this.readingPace(user.id, cutoff, target),
       books_finished: (target) => this.nearlyFinished(scope, target),
       long_book: (target) => this.longBooks(scope, target),
       slow_burn: (target) => this.stalledBook(scope, target),
       critic: (target) => this.unrated(target, unratedFinished),
       first_verdict: (target) => this.unrated(target, unratedFinished),
-      decade_sampler: (target) => this.period(scope, target, 10),
-      century_span: (target) => this.period(scope, target, 100),
+      decade_sampler: (target) => this.period(scope, cutoff, target, 10),
+      century_span: (target) => this.period(scope, cutoff, target, 100),
       short_story_fan: (target) => this.shortBooks(scope, target),
       old_soul: (target) => this.oldBooks(scope, target),
-      author_deep_dive: (target) => this.author(scope, target),
-      polyglot: (target) => this.language(scope, target),
-      year_round_reader: (target) => this.monthsLeft(user.id, timeZone, target),
+      author_deep_dive: (target) => this.author(scope, cutoff, target),
+      polyglot: (target) => this.language(scope, cutoff, target),
+      year_round_reader: (target) => this.monthsLeft(user.id, cutoff, timeZone, target),
     };
 
     const built = await Promise.all(
@@ -87,9 +93,13 @@ export class AchievementHintsService {
     }
   }
 
-  private async readingPace(userId: number, target: AchievementRow): Promise<AchievementHint | null> {
+  // The pace is how fast the user reads, so it uses all recent reading; only the total toward the tier honours a reset.
+  private async readingPace(userId: number, cutoff: AchievementCutoff | null, target: AchievementRow): Promise<AchievementHint | null> {
     const since = new Date(Date.now() - PACE_DAYS * DAY_MS);
-    const [seconds, totalHours] = await Promise.all([this.hints.sumReadingSecondsSince(userId, since), this.achievements.sumReadingHours(userId)]);
+    const [seconds, totalHours] = await Promise.all([
+      this.hints.sumReadingSecondsSince(userId, since),
+      this.achievements.sumReadingHours(userId, cutoff),
+    ]);
     const hours = seconds / 3600;
     const remaining = (target.threshold ?? 0) - totalHours;
     if (hours < 1 || remaining <= 0) return null;
@@ -153,10 +163,10 @@ export class AchievementHintsService {
     return { key: target.key, kind: 'unrated_finished', count: group.count, bookIds: group.bookIds, bookTitles: group.bookTitles, values: {} };
   }
 
-  private async period(scope: HintScope, target: AchievementRow, years: 10 | 100): Promise<AchievementHint | null> {
+  private async period(scope: HintScope, cutoff: AchievementCutoff | null, target: AchievementRow, years: 10 | 100): Promise<AchievementHint | null> {
     const needed = target.threshold;
     if (!needed) return null;
-    const finished = await this.hints.findFinishedPeriods(scope.userId, years);
+    const finished = await this.hints.findFinishedPeriods(scope.userId, cutoff, years);
     // Before a first finished book the advice is just to finish one, and the query would span the whole library.
     if (finished.length === 0) return null;
     const groups = await this.hints.findUnfinishedByPeriod(scope, years, finished);
@@ -200,9 +210,9 @@ export class AchievementHintsService {
     };
   }
 
-  private async author(scope: HintScope, target: AchievementRow): Promise<AchievementHint | null> {
+  private async author(scope: HintScope, cutoff: AchievementCutoff | null, target: AchievementRow): Promise<AchievementHint | null> {
     if (!target.threshold) return null;
-    const author = await this.hints.findAuthorToDeepen(scope, target.threshold);
+    const author = await this.hints.findAuthorToDeepen(scope, cutoff, target.threshold);
     if (!author || author.count === 0) return null;
     return {
       key: target.key,
@@ -219,8 +229,8 @@ export class AchievementHintsService {
    * suggested "en-US" to someone who reads English would be gaming that, so languages are compared as one
    * key per language here, and the hint names a language the user has not read at all.
    */
-  private async language(scope: HintScope, target: AchievementRow): Promise<AchievementHint | null> {
-    const finished = await this.hints.findFinishedLanguages(scope.userId);
+  private async language(scope: HintScope, cutoff: AchievementCutoff | null, target: AchievementRow): Promise<AchievementHint | null> {
+    const finished = await this.hints.findFinishedLanguages(scope.userId, cutoff);
     if (finished.length === 0) return null;
     const groups = await this.hints.findUnfinishedByLanguage(scope, finished);
     const finishedKeys = new Set(finished.map(languageKey));
@@ -246,9 +256,14 @@ export class AchievementHintsService {
     };
   }
 
-  private async monthsLeft(userId: number, timeZone: string, target: AchievementRow): Promise<AchievementHint | null> {
+  private async monthsLeft(
+    userId: number,
+    cutoff: AchievementCutoff | null,
+    timeZone: string,
+    target: AchievementRow,
+  ): Promise<AchievementHint | null> {
     const [year, month] = toDateKeyInTimeZone(new Date(), timeZone).split('-').map(Number);
-    const read = new Set(await this.hints.findMonthsWithReading(userId, year));
+    const read = new Set(await this.hints.findMonthsWithReading(userId, cutoff, year));
     for (let past = 1; past < month; past++) {
       if (!read.has(past)) return { key: target.key, kind: 'unavailable', values: { reason: 'missed_month', year, month: past } };
     }

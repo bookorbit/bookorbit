@@ -698,6 +698,273 @@ describe('epub-opf-builder', () => {
     });
   });
 
+  describe('values the file already holds', () => {
+    const UID = '<dc:identifier id="uid">urn:uuid:abc</dc:identifier>';
+
+    function save(version: '2.0' | '3.0', metadata: string, payload: BookWritePayload): MetadataElement[] {
+      const [first, second] = saveRepeatedly(
+        opfDocument(version, '', () => `${UID}${metadata}`),
+        payload,
+        2,
+      );
+      expect(second).toBe(first);
+      return metadataElements(first).filter((element) => element.attrs.property !== 'dcterms:modified' && element.attrs.id !== 'uid');
+    }
+
+    function textsOf(elements: MetadataElement[], tag: string): string[] {
+      return elements.filter((element) => element.tag === tag).map((element) => element.text);
+    }
+
+    function refinementsOf(elements: MetadataElement[], id: string): string[] {
+      return elements.filter((element) => element.attrs.refines === `#${id}`).map((element) => `${element.attrs.property}=${element.text}`);
+    }
+
+    describe('creators', () => {
+      const CREATORS = `
+        <dc:creator id="a">First Author</dc:creator>
+        <meta refines="#a" property="role">aut</meta>
+        <meta refines="#a" property="display-seq">1</meta>
+        <dc:creator id="b">Second Author</dc:creator>
+        <meta refines="#b" property="role">aut</meta>
+        <meta refines="#b" property="role">ill</meta>
+        <meta refines="#b" property="display-seq">2</meta>
+        <dc:creator id="i">Illustrator One</dc:creator>
+        <meta refines="#i" property="role">ill</meta>
+        <meta refines="#i" property="file-as">One, Illustrator</meta>`;
+      const author = (name: string, sortName: string | null = null) => ({ name, sortName });
+
+      it('keeps the other credits when every author is replaced', () => {
+        const elements = save('3.0', CREATORS, { authors: [author('New Author', 'Author, New')] });
+
+        expect(textsOf(elements, 'dc:creator')).toEqual(['New Author', 'Illustrator One']);
+        expect(refinementsOf(elements, 'i')).toEqual(['role=ill', 'file-as=One, Illustrator']);
+        expect([...refinementsOf(elements, 'a'), ...refinementsOf(elements, 'b')]).toEqual([]);
+      });
+
+      it('writes a new author where the book lists it, and drops the old numbering', () => {
+        const elements = save('3.0', CREATORS, { authors: [author('First Author'), author('New Author'), author('Second Author')] });
+
+        expect(textsOf(elements, 'dc:creator')).toEqual(['First Author', 'New Author', 'Second Author', 'Illustrator One']);
+        expect(refinementsOf(elements, 'a')).toEqual(['role=aut']);
+        expect(refinementsOf(elements, 'b')).toEqual(['role=aut', 'role=ill']);
+      });
+
+      it('follows a changed author order', () => {
+        const elements = save('3.0', CREATORS, { authors: [author('Second Author'), author('First Author')] });
+
+        expect(textsOf(elements, 'dc:creator')).toEqual(['Second Author', 'First Author', 'Illustrator One']);
+      });
+
+      it('lists an illustrator who becomes an author as both', () => {
+        const elements = save('3.0', CREATORS, { authors: [author('Illustrator One')] });
+
+        expect(textsOf(elements, 'dc:creator')).toEqual(['Illustrator One', 'Illustrator One']);
+        expect(refinementsOf(elements, 'creator-illustrator-one')).toEqual(['role=aut', 'file-as=Illustrator One']);
+        expect(refinementsOf(elements, 'i')).toEqual(['role=ill', 'file-as=One, Illustrator']);
+      });
+
+      it('changes a name or sort name on the element that has it', () => {
+        const elements = save('3.0', CREATORS, { authors: [author('FIRST AUTHOR', 'Author, First'), author('Second Author')] });
+
+        expect(textsOf(elements, 'dc:creator')).toEqual(['FIRST AUTHOR', 'Second Author', 'Illustrator One']);
+        expect(refinementsOf(elements, 'a')).toEqual(['file-as=Author, First', 'role=aut', 'display-seq=1']);
+      });
+
+      it('keeps the sort name of the file when BookOrbit has none', () => {
+        const elements = save('2.0', '<dc:creator opf:role="aut" opf:file-as="Herbert, Frank">Frank Herbert</dc:creator>', {
+          authors: [author('Frank Herbert')],
+        });
+
+        expect(elements).toEqual([{ tag: 'dc:creator', attrs: { 'opf:role': 'aut', 'opf:file-as': 'Herbert, Frank' }, text: 'Frank Herbert' }]);
+      });
+
+      it('adds a sort name to an author without one', () => {
+        const payload = { authors: [author('Frank Herbert', 'Herbert, Frank')] };
+
+        expect(save('2.0', '<dc:creator>Frank Herbert</dc:creator>', payload)).toEqual([
+          { tag: 'dc:creator', attrs: { 'opf:file-as': 'Herbert, Frank' }, text: 'Frank Herbert' },
+        ]);
+        expect(refinementsOf(save('3.0', '<dc:creator>Frank Herbert</dc:creator>', payload), 'creator-frank-herbert')).toEqual([
+          'role=aut',
+          'file-as=Herbert, Frank',
+        ]);
+      });
+
+      it('gives authors whose names have no Latin letters an id of their own', () => {
+        const payload = { authors: [author('村上春樹', 'むらかみ'), author('天下霸唱', 'てんか')] };
+        const damaged = `
+          <dc:creator id="creator--">村上春樹</dc:creator>
+          <meta refines="#creator--" property="file-as">むらかみ</meta>
+          <dc:creator id="creator--">天下霸唱</dc:creator>
+          <meta refines="#creator--" property="file-as">てんか</meta>`;
+
+        for (const source of ['', damaged]) {
+          const elements = save('3.0', source, payload);
+          expect(refinementsOf(elements, 'creator--')).toEqual(['role=aut', 'file-as=むらかみ']);
+          expect(refinementsOf(elements, 'creator---2')).toEqual(['role=aut', 'file-as=てんか']);
+        }
+      });
+    });
+
+    describe('identifiers', () => {
+      const IDENTIFIERS = `
+        <dc:identifier opf:scheme="calibre">17</dc:identifier>
+        <dc:identifier>doi:10.1000/182</dc:identifier>
+        <dc:identifier opf:scheme="ISBN">978-0-441-17271-9</dc:identifier>
+        <dc:identifier opf:scheme="ISBN">9780575081505</dc:identifier>
+        <dc:identifier>asin:B00B7NPRY8</dc:identifier>`;
+      const isbn = (identifiers: string[]) => identifiers.filter((identifier) => identifier.replace(/\D/g, '').length >= 13);
+
+      it('keeps the form an unchanged one is written in', () => {
+        const elements = save('2.0', IDENTIFIERS, { isbn13: '9780441172719', amazonId: 'B00B7NPRY8' });
+
+        expect(textsOf(elements, 'dc:identifier')).toEqual(['17', 'doi:10.1000/182', '978-0-441-17271-9', '9780575081505', 'asin:B00B7NPRY8']);
+      });
+
+      it('replaces only the one that was changed, and puts the new one first', () => {
+        const elements = save('2.0', IDENTIFIERS, { isbn13: '9780306406157', amazonId: 'B00B7NPRY8' });
+
+        expect(isbn(textsOf(elements, 'dc:identifier'))).toEqual(['urn:isbn:9780306406157', '9780575081505']);
+        expect(textsOf(elements, 'dc:identifier')).toContain('asin:B00B7NPRY8');
+      });
+
+      it('removes every ISBN once it is cleared, since a scan would read the next one', () => {
+        const elements = save('2.0', IDENTIFIERS, { isbn13: null });
+
+        expect(textsOf(elements, 'dc:identifier')).toEqual(['17', 'doi:10.1000/182']);
+      });
+
+      it('lists an ISBN once when it becomes the first of several', () => {
+        const elements = save('2.0', `${IDENTIFIERS}<dc:identifier opf:scheme="ISBN">9780306406157</dc:identifier>`, { isbn13: '9780306406157' });
+
+        expect(isbn(textsOf(elements, 'dc:identifier'))).toEqual(['urn:isbn:9780306406157', '9780575081505']);
+      });
+
+      it('does not repeat an ISBN the unique identifier already holds, and writes a corrected one before it', () => {
+        const opf = opfDocument('2.0', '', () => '<dc:identifier id="uid">urn:isbn:9780441172719</dc:identifier>');
+        const identifiersFor = (isbn13: string) => textsOf(metadataElements(saveRepeatedly(opf, { isbn13 }, 2)[1]), 'dc:identifier');
+
+        expect(identifiersFor('9780441172719')).toEqual(['urn:isbn:9780441172719']);
+        expect(identifiersFor('9780306406157')).toEqual(['urn:isbn:9780306406157', 'urn:isbn:9780441172719']);
+      });
+
+      it('writes an ISBN-10 that replaces the one in an identifier', () => {
+        const elements = save('2.0', '<dc:identifier opf:scheme="ISBN">0441172717</dc:identifier>', { isbn10: '0306406152' });
+
+        expect(elements).toEqual([{ tag: 'meta', attrs: { name: 'bookorbit:isbn10', content: '0306406152' }, text: '' }]);
+      });
+    });
+
+    describe('dates', () => {
+      it.each(['1991', '1991-07', 'July 1991', '1991-07-00'])('keeps %s while the year stands', (date) => {
+        expect(textsOf(save('3.0', `<dc:date>${date}</dc:date>`, { publishedDate: null, publishedYear: 1991 }), 'dc:date')).toEqual([date]);
+      });
+
+      it('keeps the time of an unchanged date', () => {
+        const date = '1991-07-15T22:00:00+00:00';
+
+        expect(textsOf(save('3.0', `<dc:date>${date}</dc:date>`, { publishedDate: '1991-07-15', publishedYear: 1991 }), 'dc:date')).toEqual([date]);
+      });
+
+      it('replaces a partial date once the year or the day is another', () => {
+        expect(textsOf(save('3.0', '<dc:date>1991-07</dc:date>', { publishedYear: 1992 }), 'dc:date')).toEqual(['1992-01-01']);
+        expect(textsOf(save('3.0', '<dc:date>1991-07</dc:date>', { publishedDate: '1991-07-15', publishedYear: 1991 }), 'dc:date')).toEqual([
+          '1991-07-15',
+        ]);
+      });
+
+      it('replaces a full date when only its year is left', () => {
+        expect(textsOf(save('3.0', '<dc:date>1991-07-15</dc:date>', { publishedDate: null, publishedYear: 1991 }), 'dc:date')).toEqual([
+          '1991-01-01',
+        ]);
+      });
+
+      it('keeps the dates of other events behind a new publication date and removes them with it', () => {
+        const dates = '<dc:date opf:event="publication">1991-07-15</dc:date><dc:date opf:event="modification">2012-05-01</dc:date>';
+
+        expect(textsOf(save('2.0', dates, { publishedDate: '1992-08-09', publishedYear: 1992 }), 'dc:date')).toEqual(['1992-08-09', '2012-05-01']);
+        expect(textsOf(save('2.0', dates, { publishedDate: null, publishedYear: null }), 'dc:date')).toEqual([]);
+      });
+    });
+
+    it.each(['language', 'publisher'] as const)('keeps a second %s when the first one is changed', (field) => {
+      const tag = `dc:${field}`;
+      const source = `<${tag}>One</${tag}><${tag}>Two</${tag}>`;
+
+      expect(textsOf(save('3.0', source, { [field]: 'One' }), tag)).toEqual(['One', 'Two']);
+      expect(textsOf(save('3.0', source, { [field]: 'Three' }), tag)).toEqual(['Three', 'Two']);
+      expect(textsOf(save('3.0', source, { [field]: 'Two' }), tag)).toEqual(['Two', 'One']);
+    });
+
+    it.each(['language', 'publisher'] as const)('removes a cleared %s, unless the file names several', (field) => {
+      const tag = `dc:${field}`;
+
+      expect(textsOf(save('3.0', `<${tag}>One</${tag}>`, { [field]: null }), tag)).toEqual([]);
+      expect(textsOf(save('3.0', `<${tag}>One</${tag}><${tag}>Two</${tag}>`, { [field]: null }), tag)).toEqual(['One', 'Two']);
+    });
+
+    it('keeps the classification of a genre that stays', () => {
+      const source = `
+        <dc:subject id="s1">Fantasy</dc:subject>
+        <meta refines="#s1" property="authority">BISAC</meta>
+        <dc:subject id="s2">Removed</dc:subject>
+        <meta refines="#s2" property="authority">BISAC</meta>`;
+
+      const elements = save('3.0', source, { genres: ['Added', 'fantasy'] });
+
+      expect(textsOf(elements, 'dc:subject')).toEqual(['Added', 'fantasy']);
+      expect(refinementsOf(elements, 's1')).toEqual(['authority=BISAC']);
+      expect(refinementsOf(elements, 's2')).toEqual([]);
+    });
+
+    it('puts a new subtitle behind the title the file already has', () => {
+      const source = `<dc:title id="title">Dune</dc:title><meta refines="#title" property="file-as">Dune</meta>`;
+
+      const elements = save('3.0', source, { title: 'Dune', subtitle: 'Book One' });
+
+      expect(textsOf(elements, 'dc:title')).toEqual(['Dune', 'Book One']);
+      expect(refinementsOf(elements, 'title')).toEqual(['file-as=Dune']);
+    });
+
+    describe('series', () => {
+      const COLLECTIONS = `
+        <meta property="belongs-to-collection" id="c1">Dune</meta>
+        <meta refines="#c1" property="collection-type">series</meta>
+        <meta refines="#c1" property="group-position">1</meta>
+        <meta refines="#c1" property="dcterms:identifier" id="c1-id">urn:issn:1234-5679</meta>
+        <meta refines="#c1-id" property="identifier-type">issn</meta>
+        <meta property="belongs-to-collection" id="c2">Masterworks</meta>
+        <meta refines="#c2" property="collection-type">set</meta>`;
+      const collections = (elements: MetadataElement[]) =>
+        elements.filter((element) => element.attrs.property === 'belongs-to-collection').map((element) => element.text);
+
+      it('replaces the series and what refines it, and keeps another collection', () => {
+        const elements = save('3.0', COLLECTIONS, { seriesName: 'Dune Chronicles', seriesIndex: '2' });
+
+        expect(collections(elements)).toEqual(['Dune Chronicles', 'Masterworks']);
+        expect(elements.filter((element) => /^#c1/.test(element.attrs.refines ?? ''))).toEqual([]);
+        expect(refinementsOf(elements, 'c2')).toEqual(['collection-type=set']);
+      });
+
+      it('removes every collection once the series is cleared, since a scan would read the next one', () => {
+        expect(save('3.0', COLLECTIONS, { seriesName: null, seriesIndex: null })).toEqual([]);
+      });
+    });
+
+    it('does not give a new element an id the package already uses', () => {
+      const opf = opfDocument('3.0', '', () => `${UID}<dc:title>Old title</dc:title>`).replace(
+        '<manifest>',
+        '<manifest><item id="t-main" href="title.xhtml" />',
+      );
+
+      const [first, second] = saveRepeatedly(opf, { title: 'Dune' }, 2);
+
+      expect(first).toContain('<dc:title id="t-main-2">Dune</dc:title>');
+      expect(first).toContain('refines="#t-main-2"');
+      expect(second).toBe(first);
+    });
+  });
+
   // epubBuilder spells the package's default namespace `mlns`, so foliate found no <spine> once a
   // save bound opf: on <package> (bookorbit/bookorbit#1680).
   describe('packages without a default namespace', () => {

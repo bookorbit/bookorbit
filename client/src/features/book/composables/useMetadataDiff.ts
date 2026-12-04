@@ -339,7 +339,7 @@ export function useMetadataDiff(input: MetadataDiffInput) {
       if (row) rows.push(row)
     }
 
-    if (active.comicMetadata) {
+    if (current.comicMetadata || active.comicMetadata) {
       for (const def of COMIC_FIELD_DEFS) {
         const row = makeRow(def.key, def.labelKey, active, current)
         if (row) rows.push(row)

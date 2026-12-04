@@ -1124,7 +1124,7 @@ export class UserStatisticsRepository {
     const since = this.sinceDateForDays(days);
     const sinceStr = since.toISOString().slice(0, 10);
 
-    const libCondition = libFilter === null ? sql`true` : libFilter.length === 0 ? sql`false` : inArray(books.libraryId, libFilter);
+    const libCondition = libFilter === null ? sql`true` : libFilter.length === 0 ? sql`false` : inArray(sql`b.library_id`, libFilter);
 
     const rows = await this.db.execute<{ author: string; genre: string; reading_seconds: number }>(sql`
       with top_authors as (
@@ -1159,11 +1159,9 @@ export class UserStatisticsRepository {
         sum(rs.duration_seconds)::int as reading_seconds
       from reading_sessions rs
       inner join books b on b.id = rs.book_id
-      inner join book_authors ba on ba.book_id = b.id
       inner join top_authors a on a.name = (
         select a2.name from book_authors ba2 inner join authors a2 on a2.id = ba2.author_id where ba2.book_id = b.id order by ba2.display_order, ba2.author_id limit 1
       )
-      inner join book_genres bg on bg.book_id = b.id
       inner join top_genres g on g.name = (
         select g2.name from book_genres bg2 inner join genres g2 on g2.id = bg2.genre_id where bg2.book_id = b.id order by bg2.genre_id limit 1
       )

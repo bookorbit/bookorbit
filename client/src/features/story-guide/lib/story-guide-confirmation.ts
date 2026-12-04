@@ -1,8 +1,8 @@
-import type { StoryGuideFixesChoice, StoryGuideStatus } from '@bookorbit/types'
+import type { StoryGuideCopiesChoice, StoryGuideFixesChoice, StoryGuideStatus } from '@bookorbit/types'
 
 import { i18n } from '@/i18n'
 import { storyGuideDollars, storyGuideEstimateSentence } from './story-guide-copy'
-import type { StoryGuideAction } from './story-guide-presentation'
+import type { StoryGuideAction, StoryGuideServerAction } from './story-guide-presentation'
 
 const t = i18n.global.t
 
@@ -12,8 +12,9 @@ export interface StoryGuideConfirmationChoice {
   label: string
   variant: 'default' | 'destructive' | 'destructive-outline' | 'outline'
   /** What it sends; absent for a button that only closes the dialog. */
-  action?: StoryGuideAction
+  action?: StoryGuideServerAction
   fixes?: StoryGuideFixesChoice
+  copies?: StoryGuideCopiesChoice
 }
 
 export interface StoryGuideConfirmation {
@@ -28,6 +29,26 @@ export interface StoryGuideConfirmation {
 
 function cancel(label = t('common.cancel')): StoryGuideConfirmationChoice {
   return { id: 'cancel', label, variant: 'outline' }
+}
+
+/** A copy follows the guide it came from, unless that one is out of reach: then it is built by itself. */
+function rebuildMessage(status: StoryGuideStatus | null): string {
+  const guide = status?.guide
+  if (guide?.origin === 'copy' && !guide.source) return t('book.detail.storyGuide.confirm.rebuildBodyThisCopy')
+  if (guide?.origin === 'import') return t('book.detail.storyGuide.confirm.rebuildBodyImported')
+  if ((guide?.copies ?? 0) > 0) return t('book.detail.storyGuide.confirm.rebuildBodyCopies')
+  return t('book.detail.storyGuide.confirm.rebuildBody')
+}
+
+function deleteMessage(status: StoryGuideStatus | null, others: number): string {
+  const state = status?.job?.state
+  const jobUnfinished = state !== undefined && state !== 'failed'
+  if (others > 0) {
+    return jobUnfinished
+      ? t('book.detail.storyGuide.confirm.deleteBodyCopiesStopsBuild', { count: others })
+      : t('book.detail.storyGuide.confirm.deleteBodyCopies', { count: others })
+  }
+  return jobUnfinished ? t('book.detail.storyGuide.confirm.deleteBodyStopsBuild') : t('book.detail.storyGuide.confirm.deleteBody')
 }
 
 /**
@@ -55,30 +76,41 @@ export function storyGuideConfirmation(action: StoryGuideAction, status: StoryGu
     case 'rebuild':
       return {
         title: t('book.detail.storyGuide.confirm.rebuildTitle'),
-        message: t('book.detail.storyGuide.confirm.rebuildBody'),
+        message: rebuildMessage(status),
         estimate: storyGuideEstimateSentence(status?.estimate),
         destructive: false,
         choices: [cancel(), { id: 'rebuild', label: t('book.detail.storyGuide.confirm.rebuildAction'), variant: 'default', action: 'rebuild' }],
       }
     case 'delete': {
-      const state = status?.job?.state
-      const jobUnfinished = state !== undefined && state !== 'failed'
+      const guide = status?.guide
+      const others = guide?.copies ?? 0
+      const choices: StoryGuideConfirmationChoice[] = [
+        cancel(),
+        { id: 'delete-keep', label: t('book.detail.storyGuide.confirm.deleteKeepFixes'), variant: 'destructive', action: 'delete', fixes: 'keep' },
+        {
+          id: 'delete-all',
+          label: t('book.detail.storyGuide.confirm.deleteWithFixes'),
+          variant: 'destructive-outline',
+          action: 'delete',
+          fixes: 'delete',
+        },
+      ]
+      if (guide?.origin === 'copy' && others > 0) {
+        choices.push({
+          id: 'delete-this',
+          label: t('book.detail.storyGuide.confirm.deleteThisCopy'),
+          variant: 'outline',
+          action: 'delete',
+          fixes: 'keep',
+          copies: 'this',
+        })
+      }
       return {
         title: t('book.detail.storyGuide.confirm.deleteTitle'),
-        message: jobUnfinished ? t('book.detail.storyGuide.confirm.deleteBodyStopsBuild') : t('book.detail.storyGuide.confirm.deleteBody'),
+        message: deleteMessage(status, others),
         estimate: null,
         destructive: true,
-        choices: [
-          cancel(),
-          { id: 'delete-keep', label: t('book.detail.storyGuide.confirm.deleteKeepFixes'), variant: 'destructive', action: 'delete', fixes: 'keep' },
-          {
-            id: 'delete-all',
-            label: t('book.detail.storyGuide.confirm.deleteWithFixes'),
-            variant: 'destructive-outline',
-            action: 'delete',
-            fixes: 'delete',
-          },
-        ],
+        choices,
       }
     }
     case 'cancelBuild':
@@ -115,6 +147,12 @@ export function storyGuideConfirmation(action: StoryGuideAction, status: StoryGu
     case 'retry':
     case 'resume':
     case 'dismiss':
+    case 'useOffer':
+    case 'skipOffer':
+    case 'restore':
+    case 'export':
+    case 'import':
+    case 'decideImport':
       return null
   }
 }

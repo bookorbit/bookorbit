@@ -82,7 +82,7 @@ const { t } = useI18n()
   <div v-if="page.effectiveViewMode === 'list'" :ref="page.bindSentinel" class="mt-4 flex h-8 items-center justify-center">
     <span v-if="page.loading" class="text-xs text-muted-foreground">{{ t('common.loading') }}</span>
     <span v-else-if="!page.hasMorePrefix && page.contiguousPrefix.length > 0" class="text-xs text-muted-foreground">
-      {{ t('views.bookView.allBooksLoaded', { count: formatNumber(page.bookTotal) }) }}
+      {{ t('views.bookView.allBooksLoaded', { count: formatNumber(page.workTotal) }) }}
     </span>
   </div>
 

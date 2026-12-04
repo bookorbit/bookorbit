@@ -213,6 +213,21 @@ describe('AiJobWorker', () => {
     expect(w.activity.record).toHaveBeenCalledWith(row.id, 'error', null, 'failed', { reason: 'error' });
   });
 
+  it("logs a provider's refusal in its own words, still without the raw message", async () => {
+    const w = makeWorker({
+      kind: 'failed',
+      reason: 'error',
+      detail: 'The provider refused the request: Invalid value',
+      step: 'names',
+      providerMessage: 'Invalid value',
+    });
+    const row = w.h.job();
+    w.queue.push(row);
+    await w.worker.tick();
+    await w.worker.idle();
+    expect(w.activity.record).toHaveBeenCalledWith(row.id, 'error', 'names', 'failed', { reason: 'error', providerMessage: 'Invalid value' });
+  });
+
   it('does nothing more when a failing job left this owner first', async () => {
     const w = makeWorker({ kind: 'failed', reason: 'requester', detail: null, step: null });
     w.jobs.fail.mockResolvedValueOnce(null as never);

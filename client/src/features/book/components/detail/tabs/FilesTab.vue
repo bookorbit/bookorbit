@@ -56,7 +56,7 @@ const {
 const canUpload = computed(() => !props.book?.libraryReadOnly && hasPermission(Permission.LibraryUpload))
 const canDownload = computed(() => hasPermission('library_download'))
 const canEdit = computed(() => canEditMetadata.value && !props.book?.libraryReadOnly)
-const canDelete = computed(() => !props.book?.libraryReadOnly && hasPermission('library_delete_books'))
+const canDelete = computed(() => !props.book?.libraryReadOnly && hasLibraryPermission(Permission.LibraryDeleteBooks, props.book?.libraryId, 'editor'))
 /** Demo accounts are refused by every read-aloud route, so they never see the entry or probe for it. */
 const canGenerateReadAloud = computed(() => hasPermission(Permission.LibraryGenerateReadAloud) && !isDemoRestrictedAccount.value)
 const readAloudBookId = computed(() => props.book.id)

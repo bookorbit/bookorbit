@@ -14,6 +14,7 @@ import type { CommunityRatingProviderKey } from "./metadata-fetch";
  * - `finishedAt` - from `user_book_status.finished_at` (per-user)
  * - `author` - resolved via `book_authors` join to `authors.name`
  * - `authorGender` - resolved via `book_authors` join to `authors.gender`
+ * - `narrator` - resolved via `book_narrators` join to `narrators.name`, matched like `author`
  * - `genre` - resolved via `book_genres` join to `genres.name`
  * - `tag` - resolved via `book_tags` join to `tags.name`
  * - `collection` - resolved via `collection_books` join to `collections.name`
@@ -43,6 +44,7 @@ export type StaticRuleField =
   | "pageCount"
   | "author"
   | "authorGender"
+  | "narrator"
   | "storyArc"
   | "genre"
   | "tag"
@@ -121,6 +123,7 @@ export const FIELD_OPERATORS: Record<StaticRuleField, RuleOperator[]> = {
   series: ["contains", "notContains", "eq", "notEq", "includesAny", "excludesAll", "isEmpty", "isNotEmpty"],
   author: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
   authorGender: ["includesAny", "excludesAll", "isEmpty", "isNotEmpty"],
+  narrator: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
   storyArc: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
   genre: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
   tag: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
