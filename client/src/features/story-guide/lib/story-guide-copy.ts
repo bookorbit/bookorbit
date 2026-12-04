@@ -244,11 +244,16 @@ export function storyGuidePreviousText(
   return t(row.imported ? 'book.detail.storyGuide.previous.importedUntil' : 'book.detail.storyGuide.previous.earlierUntil', { date })
 }
 
-/** "Built Nov 9 · whole book" or "Built Nov 9 · 92% of the book"; null without a date. */
-export function storyGuideBuiltLine(note: StoryGuideBuiltNote, now: Date = new Date()): string | null {
+/** The date and coverage of a built guide, with coverage first in the compact card. */
+export function storyGuideBuiltLine(note: StoryGuideBuiltNote, now: Date = new Date(), layout: 'standard' | 'compact' = 'standard'): string | null {
   if (!note.builtAt) return null
   const date = builtDate(note.builtAt, now)
   if (note.coverage === null) return t('book.detail.storyGuide.builtOn', { date })
-  if (note.coverage >= WHOLE_BOOK_COVERAGE) return t('book.detail.storyGuide.builtWholeBook', { date })
-  return t('book.detail.storyGuide.builtPartOfBook', { date, percent: formatPercent(note.coverage) })
+  if (note.coverage >= WHOLE_BOOK_COVERAGE) {
+    return t(layout === 'compact' ? 'book.detail.storyGuide.cardWholeBook' : 'book.detail.storyGuide.builtWholeBook', { date })
+  }
+  return t(layout === 'compact' ? 'book.detail.storyGuide.cardPartOfBook' : 'book.detail.storyGuide.builtPartOfBook', {
+    date,
+    percent: formatPercent(note.coverage),
+  })
 }

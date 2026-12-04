@@ -21,7 +21,14 @@ import {
 import { useI18n } from 'vue-i18n'
 
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { formatPercent } from '@/i18n/formatters'
 import { useStoryGuideImport } from '../composables/useStoryGuideImport'
 import { useStoryGuideStatus } from '../composables/useStoryGuideStatus'
@@ -49,6 +56,7 @@ import StoryGuideCopyName from './StoryGuideCopyName.vue'
 import StoryGuideOrigin from './StoryGuideOrigin.vue'
 import StoryGuideExportDialog from './sharing/StoryGuideExportDialog.vue'
 import StoryGuideImportDialog from './sharing/StoryGuideImportDialog.vue'
+import StoryGuidePublish from './sharing/StoryGuidePublish.vue'
 
 const props = defineProps<{ bookId: number; bookTitle?: string | null }>()
 
@@ -77,15 +85,15 @@ watch(
   },
 )
 
-const builtText = computed(() => (presentation.value.builtNote ? storyGuideBuiltText(presentation.value.builtNote) : null))
-/** A built guide with nothing else to show gets a status row; beside other rows it stays a footnote. */
+const compact = computed(() => presentation.value.rows.length === 0 && presentation.value.builtNote !== null)
+const builtText = computed(() => (!compact.value && presentation.value.builtNote ? storyGuideBuiltText(presentation.value.builtNote) : null))
 const builtLine = computed(() =>
-  presentation.value.rows.length === 0 && presentation.value.builtNote ? storyGuideBuiltLine(presentation.value.builtNote) : null,
+  compact.value && presentation.value.builtNote ? storyGuideBuiltLine(presentation.value.builtNote, undefined, 'compact') : null,
 )
 const builtModels = computed(() => presentation.value.builtNote?.models ?? [])
 const builtFrom = computed(() => presentation.value.builtNote?.from ?? null)
 const importedLine = computed(() => (presentation.value.builtNote ? storyGuideImportedLine(presentation.value.builtNote) : null))
-const shown = computed(() => presentation.value.rows.length > 0 || presentation.value.menu.length > 0 || builtText.value !== null)
+const shown = computed(() => compact.value || presentation.value.rows.length > 0 || presentation.value.menu.length > 0 || builtText.value !== null)
 const busy = computed(() => pending.value !== null)
 
 const ICONS = {
@@ -214,16 +222,37 @@ function handleCloseConfirmation() {
 
 <template>
   <section v-if="shown" class="rounded-xl border border-border bg-card px-3.5 py-3" :aria-labelledby="headingId" data-testid="story-guide-card">
-    <div class="flex min-h-5 items-center gap-2">
-      <h3 :id="headingId" class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-        {{ t('book.detail.storyGuide.title') }}
-      </h3>
-      <DropdownMenu v-if="presentation.menu.length > 0">
+    <div class="flex min-h-5 items-center gap-2.5">
+      <span
+        v-if="compact"
+        class="flex size-[34px] shrink-0 items-center justify-center rounded-[10px] bg-primary/14 text-primary ring-1 ring-inset ring-primary/30"
+        aria-hidden="true"
+      >
+        <Galaxy class="size-[17px]" />
+      </span>
+      <div class="min-w-0 flex-1">
+        <h3
+          :id="headingId"
+          :class="
+            compact
+              ? 'text-sm font-semibold leading-tight tracking-tight text-foreground'
+              : 'text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
+          "
+        >
+          {{ t('book.detail.storyGuide.title') }}
+        </h3>
+        <div v-if="compact" class="mt-0.5 text-[11.5px] leading-snug text-muted-foreground" data-testid="story-guide-built">
+          <p v-if="builtLine">{{ builtLine }}</p>
+          <StoryGuideOrigin v-if="builtFrom" class="block" :from="builtFrom" />
+          <p v-if="importedLine" data-testid="story-guide-imported">{{ importedLine }}</p>
+        </div>
+      </div>
+      <DropdownMenu v-if="presentation.menu.length > 0 || builtModels.length > 0">
         <DropdownMenuTrigger as-child>
           <button
             ref="menuTrigger"
             type="button"
-            class="-my-1 -me-1.5 ms-auto inline-flex size-7 items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+            class="-my-1 -me-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
             :aria-label="t('book.detail.storyGuide.menu')"
             :disabled="busy"
             data-testid="story-guide-menu"
@@ -231,7 +260,7 @@ function handleCloseConfirmation() {
             <Ellipsis class="size-4" aria-hidden="true" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="min-w-48">
+        <DropdownMenuContent align="end" class="min-w-48 max-w-[min(18rem,calc(100vw-2rem))]">
           <DropdownMenuItem
             v-for="action in presentation.menu"
             :key="action"
@@ -242,6 +271,17 @@ function handleCloseConfirmation() {
             <component :is="ICONS[action]" aria-hidden="true" />
             {{ storyGuideActionLabel(action) }}
           </DropdownMenuItem>
+          <template v-if="builtModels.length > 0">
+            <DropdownMenuSeparator v-if="presentation.menu.length > 0" />
+            <DropdownMenuLabel class="pb-1 text-xs text-muted-foreground">{{ t('book.detail.storyGuide.models') }}</DropdownMenuLabel>
+            <ul
+              class="space-y-1 px-2 pb-1.5 font-mono text-[11px] leading-snug break-all text-muted-foreground"
+              :aria-label="t('book.detail.storyGuide.models')"
+              data-testid="story-guide-models"
+            >
+              <li v-for="model in builtModels" :key="model">{{ model }}</li>
+            </ul>
+          </template>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -403,40 +443,8 @@ function handleCloseConfirmation() {
       </template>
     </div>
 
-    <template v-if="builtLine">
-      <div class="mt-2.5 flex items-center gap-2.5" data-testid="story-guide-built">
-        <span
-          class="flex size-[34px] shrink-0 items-center justify-center rounded-[10px] bg-primary/14 text-primary ring-1 ring-inset ring-primary/30"
-          aria-hidden="true"
-        >
-          <Galaxy class="size-[17px]" />
-        </span>
-        <div class="min-w-0">
-          <p class="text-[13px] font-semibold leading-tight text-foreground">{{ t('book.detail.storyGuide.readyInApps') }}</p>
-          <p class="mt-px text-[11.5px] leading-snug tabular-nums text-muted-foreground">{{ builtLine }}</p>
-          <StoryGuideOrigin v-if="builtFrom" class="mt-px block text-[11.5px] leading-snug text-muted-foreground" :from="builtFrom" />
-          <p v-if="importedLine" class="mt-px text-[11.5px] leading-snug text-muted-foreground" data-testid="story-guide-imported">
-            {{ importedLine }}
-          </p>
-        </div>
-      </div>
-      <ul
-        v-if="builtModels.length > 0"
-        class="mt-2.5 flex flex-wrap gap-1.5 border-t border-border pt-2.5"
-        :aria-label="t('book.detail.storyGuide.models')"
-        data-testid="story-guide-models"
-      >
-        <li
-          v-for="model in builtModels"
-          :key="model"
-          class="rounded-md bg-muted px-[7px] py-1 font-mono text-[10.5px] leading-none text-muted-foreground"
-        >
-          {{ model }}
-        </li>
-      </ul>
-    </template>
     <p
-      v-else-if="builtText"
+      v-if="builtText"
       class="text-muted-foreground"
       :class="presentation.rows.length > 0 ? 'mt-3 border-t border-border pt-2 text-[11px]' : 'mt-1.5 text-[13px] leading-snug'"
       data-testid="story-guide-built"
@@ -462,5 +470,11 @@ function handleCloseConfirmation() {
       @close="handleCloseExport"
     />
     <StoryGuideImportDialog :flow="importFlow" :book-title="title" :return-focus="returnFocusToMenu" />
+    <StoryGuidePublish
+      v-if="status?.guide && presentation.menu.includes('export')"
+      :book-id="bookId"
+      :file-id="fileId"
+      :built-at="status.guide.builtAt"
+    />
   </section>
 </template>

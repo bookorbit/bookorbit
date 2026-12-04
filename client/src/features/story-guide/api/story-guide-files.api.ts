@@ -55,10 +55,15 @@ export function getStoryGuideExport(bookId: number, fileId: number | null): Prom
   return apiJson(`/api/v1/books/${bookId}/story-guide/export${suffix}`, { cache: 'no-store' }, 'book.detail.storyGuide.export.failed')
 }
 
-export async function downloadStoryGuideFile(bookId: number, fileId: number | null, fixes: StoryGuideExportFixes): Promise<Blob> {
+export async function downloadStoryGuideFile(
+  bookId: number,
+  fileId: number | null,
+  fixes: StoryGuideExportFixes,
+  signal?: AbortSignal,
+): Promise<Blob> {
   const params = new URLSearchParams({ fixes })
   if (fileId !== null) params.set('fileId', String(fileId))
-  const response = await api(`/api/v1/books/${bookId}/story-guide/file?${params.toString()}`, { cache: 'no-store' })
+  const response = await api(`/api/v1/books/${bookId}/story-guide/file?${params.toString()}`, { cache: 'no-store', signal })
   if (!response.ok) throw await apiError(response, 'book.detail.storyGuide.export.failed')
   return await response.blob()
 }

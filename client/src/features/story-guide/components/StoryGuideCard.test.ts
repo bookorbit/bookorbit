@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   storyGuides: { building: true, served: true } as StoryGuidesAppInfo | null,
 }))
 
+vi.mock('@/features/auth/composables/useAuth', () => ({ useAuth: () => ({ user: { value: null } }) }))
+
 vi.mock('@/features/auth/composables/usePermissions', () => ({
   usePermissions: () => ({ hasPermission: (name: string) => mocks.permissions.has(name), isDemoRestrictedAccount: { value: false } }),
 }))
@@ -91,6 +93,8 @@ const stubs = {
   DropdownMenuTrigger: { template: '<div><slot /></div>' },
   DropdownMenuContent: { template: '<div data-testid="menu-items"><slot /></div>' },
   DropdownMenuItem: { emits: ['select'], template: '<button type="button" role="menuitem" @click="$emit(\'select\')"><slot /></button>' },
+  DropdownMenuLabel: { template: '<div><slot /></div>' },
+  DropdownMenuSeparator: { template: '<hr>' },
   RouterLink: { props: ['to'], template: '<a :data-to="to.name"><slot /></a>' },
 }
 
@@ -215,12 +219,11 @@ describe('StoryGuideCard', () => {
       expect(wrapper.find('[data-testid="story-guide-built"]').text()).toBe('Built Nov 9 with gpt-6-luna and gpt-6.1-terra')
     })
 
-    it('built: a status row with when and how much, the models as a list, and Rebuild and Delete in the menu', async () => {
+    it('built: coverage and date in the header, with model details and actions in the menu', async () => {
       const wrapper = await mountCard(status({ guide: GUIDE }))
       const built = wrapper.get('[data-testid="story-guide-built"]')
-      expect(built.text()).toContain('Ready in the BookOrbit apps')
-      expect(built.text()).toContain('Built Nov 9 · whole book')
-      const models = wrapper.get('[data-testid="story-guide-models"]')
+      expect(built.text()).toBe('Whole book · Built Nov 9')
+      const models = wrapper.get('[data-testid="menu-items"]').get('[data-testid="story-guide-models"]')
       expect(models.attributes('aria-label')).toBe('Models')
       expect(models.findAll('li').map((item) => item.text())).toEqual(['gpt-6-luna', 'gpt-6.1-terra'])
       expect(menuItems(wrapper)).toEqual(['Rebuild from scratch', 'Delete story guide'])
@@ -343,7 +346,7 @@ describe('StoryGuideCard', () => {
 
     it('built over part of the book: the share it covers', async () => {
       const wrapper = await mountCard(status({ guide: { ...GUIDE, coverage: 0.92 } }))
-      expect(wrapper.get('[data-testid="story-guide-built"]').text()).toContain('Built Nov 9 · 92% of the book')
+      expect(wrapper.get('[data-testid="story-guide-built"]').text()).toBe('92% of the book · Built Nov 9')
     })
 
     it('outdated: the update row, and Update first in the menu', async () => {
