@@ -1,0 +1,76 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AnnotationHubItem } from '../types.js';
+import { fetchHighlightsData, writeHighlights, type HighlightsData } from './highlights.js';
+
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'bo-highlights-test-'));
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+function dataForBook(bookId: number, title: string): HighlightsData {
+  const highlight: AnnotationHubItem = {
+    id: bookId * 10,
+    bookId,
+    cfi: null,
+    jumpFileId: null,
+    pageno: null,
+    positionStatus: null,
+    chapterIndex: null,
+    text: 'A line worth keeping.',
+    note: null,
+    color: 'yellow',
+    style: 'highlight',
+    chapterTitle: null,
+    origin: 'web',
+    highlightedAt: '2026-01-01T00:00:00.000Z',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    bookTitle: title,
+    author: null,
+    deletedAt: null,
+    jumpFileFormat: null,
+  };
+  return {
+    latest: highlight,
+    books: [{ bookId, title, author: null, highlights: [highlight] }],
+    totalHighlights: 1,
+    totalWithNotes: 0,
+  };
+}
+
+describe('fetchHighlightsData', () => {
+  it('propagates an API failure instead of returning an empty set', async () => {
+    const client = { listAllAnnotations: () => Promise.reject(new Error('api down')) };
+    await expect(fetchHighlightsData(client as never)).rejects.toThrow('api down');
+  });
+});
+
+describe('writeHighlights pruning', () => {
+  it('removes the old generated note when a book title changes', async () => {
+    const oldPath = join(dir, 'Highlights', 'Old Title-1.md');
+    await mkdir(join(dir, 'Highlights'), { recursive: true });
+    await writeFile(oldPath, '---\nbookorbit-generated: true\nbook-id: 1\n---\n\nold\n');
+
+    await writeHighlights(dataForBook(1, 'New Title'), dir, '2026-10-05T00:00:00.000Z');
+
+    await expect(readFile(oldPath, 'utf8')).rejects.toThrow();
+    await expect(readFile(join(dir, 'Highlights', 'New Title-1.md'), 'utf8')).resolves.toContain('# ✍️ New Title');
+  });
+
+  it('leaves notes it did not generate alone', async () => {
+    const manual = join(dir, 'Highlights', 'Manual.md');
+    await mkdir(join(dir, 'Highlights'), { recursive: true });
+    await writeFile(manual, '# My own note\n');
+
+    await writeHighlights(dataForBook(1, 'New Title'), dir, '2026-10-05T00:00:00.000Z');
+
+    await expect(readFile(manual, 'utf8')).resolves.toContain('My own note');
+  });
+});
