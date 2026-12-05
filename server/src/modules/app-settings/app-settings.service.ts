@@ -36,11 +36,9 @@ import {
   MAX_AUDIT_RETENTION_DAYS,
   type OidcFullConfig,
 } from '../../common/constants/app-settings.constants';
-import { ensureSafeUrl } from '../../common/utils/ssrf.utils';
 import { DEFAULT_MAX_UPLOAD_SIZE_MB, HARD_MAX_UPLOAD_SIZE_MB } from '../../common/constants/upload.constants';
 import { AppSettingsRepository } from './app-settings.repository';
 
-const OIDC_TEST_TIMEOUT_MS = 10_000;
 const RUNTIME_SETTING_CACHE_TTL_MS = 30_000;
 
 function parseSafe<T>(key: string, val: string | undefined, fallback: T, logger: Logger): T {
@@ -348,75 +346,6 @@ export class AppSettingsService {
     }
   }
 
-  async testOidcConnection(issuerUri?: string): Promise<{
-    success: boolean;
-    issuer?: string;
-    authorizationEndpoint?: string;
-    tokenEndpoint?: string;
-    userinfoEndpoint?: string;
-    jwksUri?: string;
-    supportedScopes?: string[];
-    supportedGrantTypes?: string[];
-    codeChallengeMethodsSupported?: string[];
-    backchannelLogoutSupported?: boolean;
-    error?: string;
-  }> {
-    const uri = issuerUri || (await this.getOidcConfig()).issuerUri;
-    if (!uri) {
-      throw new BadRequestException('Issuer URI is not configured');
-    }
-
-    const isProduction = this.config.get<string>('app.nodeEnv') === 'production';
-    const allowPrivateOidcIssuers = !isProduction || this.config.get<boolean>('app.oidcAllowLocalIssuers') === true;
-    const parsedIssuer = await ensureSafeUrl(uri, { allowLocal: allowPrivateOidcIssuers, allowPrivate: allowPrivateOidcIssuers });
-    const normalizedIssuer = parsedIssuer.href.replace(/\/$/, '');
-    const discoveryUrl = `${normalizedIssuer}/.well-known/openid-configuration`;
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), OIDC_TEST_TIMEOUT_MS);
-
-    const start = Date.now();
-    try {
-      const res = await fetch(discoveryUrl, { signal: controller.signal, redirect: 'manual' });
-      if (!res.ok) {
-        throw new BadRequestException(`Provider returned HTTP ${res.status}`);
-      }
-      const json: unknown = await res.json();
-      if (!isOidcDiscoveryDoc(json)) {
-        throw new BadRequestException('Provider returned an invalid discovery document');
-      }
-      this.logger.log(`[app-settings.oidc_test] [end] issuerUri=${uri} durationMs=${Date.now() - start} - OIDC connection test succeeded`);
-      return {
-        success: true,
-        issuer: json.issuer,
-        authorizationEndpoint: json.authorization_endpoint,
-        tokenEndpoint: (json as Record<string, unknown>).token_endpoint as string | undefined,
-        userinfoEndpoint: (json as Record<string, unknown>).userinfo_endpoint as string | undefined,
-        jwksUri: (json as Record<string, unknown>).jwks_uri as string | undefined,
-        supportedScopes: (json as Record<string, unknown>).scopes_supported as string[] | undefined,
-        supportedGrantTypes: (json as Record<string, unknown>).grant_types_supported as string[] | undefined,
-        codeChallengeMethodsSupported: (json as Record<string, unknown>).code_challenge_methods_supported as string[] | undefined,
-        backchannelLogoutSupported: (json as Record<string, unknown>).backchannel_logout_supported as boolean | undefined,
-      };
-    } catch (err) {
-      const durationMs = Date.now() - start;
-      const errorClass = err instanceof Error ? err.constructor.name : 'UnknownError';
-      const message = err instanceof Error ? err.message : String(err);
-      if (err instanceof BadRequestException) {
-        this.logger.warn(
-          `[app-settings.oidc_test] [fail] issuerUri=${uri} durationMs=${durationMs} errorClass=${errorClass} error="${message}" - OIDC test rejected by provider`,
-        );
-        throw err;
-      }
-      this.logger.warn(
-        `[app-settings.oidc_test] [fail] issuerUri=${uri} durationMs=${durationMs} errorClass=${errorClass} error="${message}" - OIDC connection test failed`,
-      );
-      throw new BadRequestException(`OIDC connection test failed: ${message}`);
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
   async getAutoFinalizeSettings(): Promise<{
     enabled: boolean;
     threshold: number;
@@ -512,13 +441,4 @@ function normalizeDefaultLibraryAccess(value: unknown): DefaultLibraryAccessConf
     (id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0,
   );
   return { libraryIds: Array.from(new Set(libraryIds)) };
-}
-
-function isOidcDiscoveryDoc(val: unknown): val is { issuer: string; authorization_endpoint: string } {
-  return (
-    typeof val === 'object' &&
-    val !== null &&
-    typeof (val as Record<string, unknown>)['issuer'] === 'string' &&
-    typeof (val as Record<string, unknown>)['authorization_endpoint'] === 'string'
-  );
 }
