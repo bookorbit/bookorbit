@@ -66,4 +66,5 @@ allowBuilds:
   unrs-resolver: true
   vue-demi: false
 patchedDependencies:
+  "@storyteller/epub@1.1.1": patches/@storyteller__epub@1.1.1.patch
   "@storyteller/ghost-story@0.3.5": patches/@storyteller__ghost-story@0.3.5.patch

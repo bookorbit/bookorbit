@@ -210,6 +210,7 @@ overrides:
   zod@>=4.0.0 <4.6.6: ^4.6.7
 
 patchedDependencies:
+  '@storyteller/epub@1.1.1': add83674f5414a4ca6052b03f82ad796a539e732844fd4f6c4df884d1de44147
   '@storyteller/ghost-story@0.3.5': ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98
 
 importers:
@@ -12865,7 +12866,7 @@ snapshots:
       '@optique/run': 1.4.0
       '@readium/shared': 2.9.0
       '@storyteller/audiobooks': 0.7.2
-      '@storyteller/epub': 1.1.1
+      '@storyteller/epub': 1.1.1(patch_hash=add83674f5414a4ca6052b03f82ad796a539e732844fd4f6c4df884d1de44147)
       '@storyteller/fs': 0.3.2
       '@storyteller/ghost-story': 0.3.5(patch_hash=ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
       '@storyteller/mapping': 0.2.1
@@ -12902,7 +12903,7 @@ snapshots:
       yauzl-promise: 4.0.0
       yazl: 3.3.1
 
-  '@storyteller/epub@1.1.1':
+  '@storyteller/epub@1.1.1(patch_hash=add83674f5414a4ca6052b03f82ad796a539e732844fd4f6c4df884d1de44147)':
     dependencies:
       '@esfx/async-readerwriterlock': 1.0.0
       '@storyteller/fs': 0.3.2
