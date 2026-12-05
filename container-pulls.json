@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "image": "ghcr.io/bookorbit/bookorbit",
+  "updatedAt": "2026-12-05",
+  "points": [
+    {
+      "date": "2026-12-05",
+      "pulls": 5382716
+    }
+  ]
+}
