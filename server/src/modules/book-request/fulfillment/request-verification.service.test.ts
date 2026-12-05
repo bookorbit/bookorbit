@@ -526,6 +526,8 @@ describe('RequestVerificationService review surface', () => {
       requestRow?: Record<string, unknown>;
       downloadRow?: Record<string, unknown>;
       firstFolderId?: number | null;
+      /** The folder the instance default names inside the request's library, when it names one. */
+      defaultFolderId?: number | null;
       finalizeResult?: Record<string, unknown>;
       threshold?: number;
       verificationEnabled?: boolean;
@@ -577,6 +579,7 @@ describe('RequestVerificationService review surface', () => {
         verificationThreshold: overrides.threshold ?? 70,
       }),
       resolveDestinationFor: vi.fn(),
+      defaultFolderIn: vi.fn().mockResolvedValue(overrides.defaultFolderId ?? null),
     };
     const companions = { resolveJoin: vi.fn().mockResolvedValue(null), handOn: vi.fn().mockResolvedValue(false) };
     const libraryService = { findUserIdsWithAccess: vi.fn().mockResolvedValue(new Set()) };
@@ -812,6 +815,60 @@ describe('RequestVerificationService review surface', () => {
       expect.objectContaining({ status: 'available', matchedBookId: 55, statusReason: null }),
     );
     expect(notifier.notifyBookAvailable).toHaveBeenCalled();
+  });
+
+  describe('a request that names a library but no folder', () => {
+    it("files into the instance default's folder when the library is the default one", async () => {
+      const { service, finalizeService, settings, requests } = makeService({
+        requestRow: { targetFolderId: null, mediaKind: 'ebook' },
+        defaultFolderId: 21,
+      });
+
+      await service.fileHeldImport(7, { id: 9 } as never);
+
+      expect(settings.defaultFolderIn).toHaveBeenCalledWith('ebook', 2);
+      expect(requests.findFirstFolderId).not.toHaveBeenCalled();
+      expect(finalizeService.finalizeManagedFile).toHaveBeenCalledWith(100, { libraryId: 2, folderId: 21 });
+    });
+
+    it('files into the first folder of a library the instance has no default for', async () => {
+      const { service, finalizeService, requests, settings } = makeService({
+        requestRow: { targetFolderId: null, mediaKind: 'ebook' },
+        defaultFolderId: null,
+      });
+
+      await service.fileHeldImport(7, { id: 9 } as never);
+
+      expect(settings.defaultFolderIn).toHaveBeenCalledWith('ebook', 2);
+      expect(requests.findFirstFolderId).toHaveBeenCalledWith(2);
+      expect(finalizeService.finalizeManagedFile).toHaveBeenCalledWith(100, { libraryId: 2, folderId: 3 });
+    });
+
+    it('never replaces a folder the request already carries', async () => {
+      const { service, finalizeService, settings } = makeService({ requestRow: { mediaKind: 'ebook' }, defaultFolderId: 21 });
+
+      await service.fileHeldImport(7, { id: 9 } as never);
+
+      expect(settings.defaultFolderIn).not.toHaveBeenCalled();
+      expect(finalizeService.finalizeManagedFile).toHaveBeenCalledWith(100, { libraryId: 2, folderId: 3 });
+    });
+
+    it('reads the default of the request own medium', async () => {
+      const { service, settings } = makeService({ requestRow: { targetFolderId: null, mediaKind: 'audiobook' }, defaultFolderId: 21 });
+
+      await service.fileHeldImport(7, { id: 9 } as never);
+
+      expect(settings.defaultFolderIn).toHaveBeenCalledWith('audiobook', 2);
+    });
+
+    it('goes straight to the first folder for a retired medium, which has no default', async () => {
+      const { service, finalizeService, settings } = makeService({ requestRow: { targetFolderId: null, mediaKind: 'comic' }, defaultFolderId: 21 });
+
+      await service.fileHeldImport(7, { id: 9 } as never);
+
+      expect(settings.defaultFolderIn).not.toHaveBeenCalled();
+      expect(finalizeService.finalizeManagedFile).toHaveBeenCalledWith(100, { libraryId: 2, folderId: 3 });
+    });
   });
 
   it("files a half of a pair into the book it joins, in that book's own library and folder", async () => {

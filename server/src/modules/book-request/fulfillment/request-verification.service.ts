@@ -232,9 +232,10 @@ export class RequestVerificationService implements OnModuleInit {
     const fallback = join ? null : await this.resolvePinnedFormatFallback(request, file.fileName);
     const libraryId = join?.libraryId ?? fallback?.libraryId ?? request.targetLibraryId;
 
-    // A request with no folder still has a library; take its first folder rather than falling
-    // through to the Book Dock's global default, which is usually unset and never the point here.
-    const folderId = join?.folderId ?? fallback?.folderId ?? request.targetFolderId ?? (await this.resolveFolder(libraryId));
+    // A request with no folder still has a library; take the instance default's folder when that is
+    // this library, and its first folder otherwise, rather than falling through to the Book Dock's
+    // global default, which is usually unset and never the point here.
+    const folderId = join?.folderId ?? fallback?.folderId ?? request.targetFolderId ?? (await this.resolveFolder(libraryId, request.mediaKind));
     if (folderId === null) return { ok: false, reason: 'the destination library has no folder to file the book into' };
 
     const result = await this.finalizeService.finalizeManagedFile(file.id, {
@@ -345,7 +346,7 @@ export class RequestVerificationService implements OnModuleInit {
     const { request, download, fileId } = await this.loadHeld(requestId);
 
     const row = fileId === null ? undefined : await this.dockRepo.findById(fileId);
-    const canFile = (request.targetFolderId ?? (await this.resolveFolder(request.targetLibraryId))) !== null;
+    const canFile = (request.targetFolderId ?? (await this.resolveFolder(request.targetLibraryId, request.mediaKind))) !== null;
 
     const heldOnRequest = download?.holdForReview ?? false;
     const releaseInfoUrl = download?.releaseInfoUrl ?? null;
@@ -656,9 +657,10 @@ export class RequestVerificationService implements OnModuleInit {
     await this.fulfillment.holdForReview(download, request, outcome.reason);
   }
 
-  private async resolveFolder(libraryId: number | null): Promise<number | null> {
+  private async resolveFolder(libraryId: number | null, mediaKind: string): Promise<number | null> {
     if (libraryId === null) return null;
-    return this.requests.findFirstFolderId(libraryId);
+    const preferred = isBookRequestMediaKind(mediaKind) ? await this.settings.defaultFolderIn(mediaKind, libraryId) : null;
+    return preferred ?? (await this.requests.findFirstFolderId(libraryId));
   }
 }
 

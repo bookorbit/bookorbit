@@ -47,6 +47,26 @@ function current(): BookRequestPreferences {
 }
 
 /**
+ * The folder a request starts on once a library is chosen: the folder the instance default names
+ * when this is the library that default points at, and the library's first folder otherwise.
+ *
+ * Starting on the first folder regardless sent every request filed through an untouched form into
+ * whichever folder the library lists first, even when the operator had picked another one. A folder
+ * the default names that this library does not list is ignored, so a stale default cannot select
+ * something the picker cannot show.
+ */
+export function startingFolderId(
+  libraries: readonly DestinationLibrary[],
+  libraryId: number | null,
+  instanceDefault: ResolvedRequestDestination,
+): number | null {
+  if (libraryId === null) return null
+  const folders = libraries.find((library) => library.id === libraryId)?.folders ?? []
+  const preferredId = instanceDefault.libraryId === libraryId ? instanceDefault.folderId : null
+  return folders.find((folder) => folder.id === preferredId)?.id ?? folders[0]?.id ?? null
+}
+
+/**
  * The server already checked that these still name something; this only settles the shape, so a
  * malformed body reads as "no default" rather than as a destination made of undefined.
  */
@@ -147,17 +167,21 @@ export function useRequestDestinationDefault() {
    * cannot browse, so it must not become the value of a select they are expected to read and
    * change; it is shown as the placeholder instead, and applied by the server when nothing was
    * picked.
+   *
+   * A folder the request does not carry starts on the default's folder for `mediaKind` when the
+   * resolved library is the default's library, and on the library's first folder otherwise.
    */
   function resolveDestination(
     libraries: readonly DestinationLibrary[],
     carried: RequestDestination = NO_REQUEST_DESTINATION,
     allowOnlyLibrary = true,
+    mediaKind?: BookRequestMediaKind,
   ): RequestDestination {
     const onlyLibraryId = allowOnlyLibrary && libraries.length === 1 ? (libraries[0]?.id ?? null) : null
     const libraryId = carried.libraryId ?? onlyLibraryId
-    const firstFolderId = libraries.find((library) => library.id === libraryId)?.folders[0]?.id ?? null
+    const instanceDefault = mediaKind ? defaultFor(mediaKind) : NO_RESOLVED_REQUEST_DESTINATION
 
-    return { libraryId, folderId: carried.folderId ?? firstFolderId }
+    return { libraryId, folderId: carried.folderId ?? startingFolderId(libraries, libraryId, instanceDefault) }
   }
 
   return { destinations, load, defaultFor, resolveDestination }

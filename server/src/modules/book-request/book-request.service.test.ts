@@ -170,6 +170,7 @@ function makeService(
   // Nothing pinned for the instance, so the destination stays whatever the request itself names.
   const automationSettings = {
     resolveDestinationFor: vi.fn().mockResolvedValue({ libraryId: null, folderId: null }),
+    defaultFolderIn: vi.fn().mockResolvedValue(null),
     ...overrides.automationSettings,
   };
   const removal = {
@@ -583,6 +584,45 @@ describe('BookRequestService.submit', () => {
 
     expect(automationSettings.resolveDestinationFor).not.toHaveBeenCalled();
     expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ targetLibraryId: 5 }), expect.any(Array));
+  });
+
+  /**
+   * A form that preselects the one library a requester can see names that library and a folder it
+   * chose itself. Naming only the library must not turn the operator's folder into the first one.
+   */
+  it('files a request that names the default library but no folder into the default folder', async () => {
+    const { service, repo, automationSettings } = makeService({ automationSettings: { defaultFolderIn: vi.fn().mockResolvedValue(21) } });
+
+    await service.submit({ ...dto, targetLibraryId: 7 }, user());
+
+    expect(automationSettings.defaultFolderIn).toHaveBeenCalledWith('ebook', 7);
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ targetLibraryId: 7, targetFolderId: 21 }), expect.any(Array));
+  });
+
+  it('keeps the folder the requester named inside the default library', async () => {
+    const { service, repo, automationSettings } = makeService({ automationSettings: { defaultFolderIn: vi.fn().mockResolvedValue(21) } });
+
+    await service.submit({ ...dto, targetLibraryId: 7, targetFolderId: 20 }, user());
+
+    expect(automationSettings.defaultFolderIn).not.toHaveBeenCalled();
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ targetLibraryId: 7, targetFolderId: 20 }), expect.any(Array));
+  });
+
+  it('leaves the folder open for a library the instance has no default for', async () => {
+    const { service, repo, automationSettings } = makeService();
+
+    await service.submit({ ...dto, targetLibraryId: 5 }, user());
+
+    expect(automationSettings.defaultFolderIn).toHaveBeenCalledWith('ebook', 5);
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ targetLibraryId: 5, targetFolderId: null }), expect.any(Array));
+  });
+
+  it('does not look for a default folder when no library was named', async () => {
+    const { service, automationSettings } = makeService();
+
+    await service.submit(dto, user());
+
+    expect(automationSettings.defaultFolderIn).not.toHaveBeenCalled();
   });
 
   /**
@@ -1321,6 +1361,45 @@ describe('BookRequestService.approve', () => {
     await service.approve(10, { targetLibraryId: 5 }, approver);
     expect(repo.folderBelongsToLibrary).not.toHaveBeenCalled();
     expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 5, targetFolderId: null }));
+  });
+
+  it('uses the default folder when the approver reroutes to the default library without naming one', async () => {
+    const defaultFolderIn = vi.fn().mockResolvedValue(21);
+    const { service, repo } = makeService({
+      repo: { findById: vi.fn().mockResolvedValue(joined({ targetLibraryId: 3, targetFolderId: 8 })) },
+      automationSettings: { defaultFolderIn },
+    });
+    await service.approve(10, { targetLibraryId: 7 }, approver);
+    expect(defaultFolderIn).toHaveBeenCalledWith('ebook', 7);
+    expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 7, targetFolderId: 21 }));
+  });
+
+  it('fills the default folder into a stored library that never had a folder', async () => {
+    const { service, repo } = makeService({
+      repo: { findById: vi.fn().mockResolvedValue(joined({ targetLibraryId: 7, targetFolderId: null })) },
+      automationSettings: { defaultFolderIn: vi.fn().mockResolvedValue(21) },
+    });
+    await service.approve(10, {}, approver);
+    expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 7, targetFolderId: 21 }));
+  });
+
+  it('keeps the folder the approver names over the default folder', async () => {
+    const defaultFolderIn = vi.fn().mockResolvedValue(21);
+    const { service, repo } = makeService({ automationSettings: { defaultFolderIn } });
+    await service.approve(10, { targetLibraryId: 7, targetFolderId: 20 }, approver);
+    expect(defaultFolderIn).not.toHaveBeenCalled();
+    expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 7, targetFolderId: 20 }));
+  });
+
+  it('keeps the stored folder over the default folder when the approver does not reroute', async () => {
+    const defaultFolderIn = vi.fn().mockResolvedValue(21);
+    const { service, repo } = makeService({
+      repo: { findById: vi.fn().mockResolvedValue(joined({ targetLibraryId: 7, targetFolderId: 8 })) },
+      automationSettings: { defaultFolderIn },
+    });
+    await service.approve(10, {}, approver);
+    expect(defaultFolderIn).not.toHaveBeenCalled();
+    expect(repo.updateIf).toHaveBeenCalledWith(10, expect.anything(), expect.objectContaining({ targetLibraryId: 7, targetFolderId: 8 }));
   });
 
   it('still refuses a named folder that does not belong to the library the approver rerouted to', async () => {
@@ -2258,6 +2337,22 @@ describe('BookRequestService.submitPair', () => {
     expect(result.ebook.request.companionRequestId).toBe(11);
     expect(result.audiobook.request.companionRequestId).toBe(10);
     expect(result.ebook.subscribed).toBe(false);
+  });
+
+  it('asks for each half the default folder of its own medium', async () => {
+    const defaultFolderIn = vi.fn().mockImplementation((mediaKind: string) => Promise.resolve(mediaKind === 'ebook' ? 21 : 22));
+    const { ebook, audiobook } = pairRows();
+    const { service, repo } = makeService({
+      repo: { createPair: vi.fn().mockResolvedValue([ebook, audiobook]), findById: findByIdFor([ebook, audiobook]) },
+      automationSettings: { defaultFolderIn },
+    });
+
+    await service.submitPair(pairDto, user());
+
+    const [entries] = repo.createPair.mock.calls[0] as [Array<{ data: Record<string, unknown> }>];
+    expect(entries.map((entry) => entry.data.targetFolderId)).toEqual([21, 22]);
+    expect(defaultFolderIn).toHaveBeenCalledWith('ebook', 3);
+    expect(defaultFolderIn).toHaveBeenCalledWith('audiobook', 3);
   });
 
   it('tells the approvers once, naming both media, rather than once per half', async () => {
