@@ -261,14 +261,14 @@ describe('Auth session security (e2e)', () => {
       expect(setupAgain.statusCode).toBe(409);
     });
 
-    it('allows admin login and rejects invalid credentials', async () => {
-      const credentials = await createLocalUser(context.db, { password: 'AuthUserLogin123' });
+    it('accepts a different username casing and still requires the correct password', async () => {
+      const credentials = await createLocalUser(context.db, { username: `Auth_User-${randomUUID()}`, password: 'AuthUserLogin123' });
 
       const loginResponse = await context.app.inject({
         method: 'POST',
         url: '/api/v1/auth/login',
         payload: {
-          username: credentials.username,
+          username: credentials.username.toLowerCase(),
           password: credentials.password,
         },
       });
@@ -276,6 +276,7 @@ describe('Auth session security (e2e)', () => {
       expect(loginResponse.statusCode).toBe(200);
       expect(loginResponse.json()).toMatchObject({
         user: {
+          id: credentials.userId,
           username: credentials.username,
         },
       });
@@ -294,6 +295,7 @@ describe('Auth session security (e2e)', () => {
       });
 
       expect(invalidLoginResponse.statusCode).toBe(401);
+      expect(invalidLoginResponse.json()).toMatchObject({ message: 'Invalid credentials' });
       expect(getSetCookieLines(invalidLoginResponse.headers)).toHaveLength(0);
     });
   });
@@ -394,8 +396,9 @@ describe('Auth session security (e2e)', () => {
     }
 
     async function lockAccount(credentials: LocalUserCredentials) {
+      const usernames = [credentials.username, credentials.username.toUpperCase()];
       for (let attempt = 0; attempt < 5; attempt++) {
-        const response = await attemptLogin(credentials.username, 'DefinitelyWrong123');
+        const response = await attemptLogin(usernames[attempt % usernames.length], 'DefinitelyWrong123');
         expect(response.statusCode).toBe(401);
       }
       const locked = await context.db.query.users.findFirst({ where: eq(schema.users.id, credentials.userId) });
@@ -445,8 +448,9 @@ describe('Auth session security (e2e)', () => {
       });
       expect(resetResponse.statusCode).toBe(204);
 
-      const afterReset = await attemptLogin(credentials.username, 'UnlockedPass123');
+      const afterReset = await attemptLogin(credentials.username.toUpperCase(), 'UnlockedPass123');
       expect(afterReset.statusCode).toBe(200);
+      expect(afterReset.json()).toMatchObject({ user: { id: credentials.userId, username: credentials.username } });
     });
   });
 

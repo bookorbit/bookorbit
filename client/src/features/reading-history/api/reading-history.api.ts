@@ -67,3 +67,10 @@ export async function updateReadRating(attemptId: number, rating: number | null)
     'Read rating request',
   )
 }
+
+export async function removeRead(attemptId: number): Promise<boolean> {
+  const res = await api(`/api/v1/reading-history/${attemptId}`, { method: 'DELETE' })
+  if (res.status === 404) return false
+  if (!res.ok) throw new Error(`Read removal request failed: ${res.status}`)
+  return true
+}

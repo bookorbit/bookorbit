@@ -211,8 +211,8 @@ export class BookConsolidationRepository {
   async replaceSeries(tx: ConsolidationTx, targetBookId: number, sourceBookId: number): Promise<void> {
     await tx.delete(schema.bookSeriesMemberships).where(eq(schema.bookSeriesMemberships.bookId, targetBookId));
     await tx.execute(sql`
-      insert into book_series_memberships (book_id, series_id, series_index, display_order, created_at, updated_at)
-      select ${targetBookId}::int, series_id, series_index, display_order, created_at, now()
+      insert into book_series_memberships (book_id, series_id, series_index, series_unit, series_volume_index, display_order, created_at, updated_at)
+      select ${targetBookId}::int, series_id, series_index, series_unit, series_volume_index, display_order, created_at, now()
       from book_series_memberships where book_id = ${sourceBookId}
     `);
   }
@@ -517,7 +517,7 @@ export class BookConsolidationRepository {
   /** The rating of the latest completed read when there is one, else the kept book's, else the source's. Returns users whose rating changed. */
   async reconcileRatings(tx: ConsolidationTx, targetBookId: number, sourceBookId: number): Promise<number[]> {
     const before = rowsOf<{ user_id: number; rating: number | null }>(
-      await tx.execute(sql`select user_id, rating from user_book_ratings where book_id = ${targetBookId}`),
+      await tx.execute(sql`select user_id, coalesce(rating_exact, rating) as rating from user_book_ratings where book_id = ${targetBookId}`),
     );
     await tx.execute(sql`
       update user_book_ratings r set book_id = ${targetBookId}, updated_at = now()
@@ -525,17 +525,18 @@ export class BookConsolidationRepository {
     `);
     await tx.execute(sql`
       with latest as (
-        select distinct on (user_id) user_id, rating
+        select distinct on (user_id) user_id, rating, rating_exact
         from reading_attempts
         where book_id = ${targetBookId} and outcome = 'completed' and deleted_at is null
         order by user_id, coalesce(ended_on, started_on) desc nulls last, id desc
       )
-      update user_book_ratings r set rating = latest.rating, updated_at = now()
+      update user_book_ratings r set rating = latest.rating, rating_exact = latest.rating_exact, updated_at = now()
       from latest
-      where r.book_id = ${targetBookId} and r.user_id = latest.user_id and latest.rating is not null and r.rating is distinct from latest.rating
+      where r.book_id = ${targetBookId} and r.user_id = latest.user_id and latest.rating is not null
+        and (r.rating, r.rating_exact) is distinct from (latest.rating, latest.rating_exact)
     `);
     const after = rowsOf<{ user_id: number; rating: number | null }>(
-      await tx.execute(sql`select user_id, rating from user_book_ratings where book_id = ${targetBookId}`),
+      await tx.execute(sql`select user_id, coalesce(rating_exact, rating) as rating from user_book_ratings where book_id = ${targetBookId}`),
     );
     const previous = new Map(before.map((row) => [Number(row.user_id), row.rating]));
     return after.filter((row) => previous.get(Number(row.user_id)) !== row.rating).map((row) => Number(row.user_id));
@@ -695,6 +696,13 @@ export class BookConsolidationRepository {
     await tx.execute(sql`update upload_sessions set result_book_id = ${k}, updated_at = now() where result_book_id = ${s}`);
     // A kept Book Dock original follows the book its copy now belongs to.
     await tx.execute(sql`update book_dock_kept_files set book_id = ${k} where book_id = ${s}`);
+    // The same guide file open on both books is one import.
+    await tx.execute(sql`
+      delete from story_guide_imports x using story_guide_imports y
+      where x.book_id = ${s} and y.book_id = ${k} and y.user_id = x.user_id and y.file_sha256 = x.file_sha256
+        and x.status in ('checking', 'choose') and y.status in ('checking', 'choose')
+    `);
+    await tx.execute(sql`update story_guide_imports set book_id = ${k} where book_id = ${s}`);
     await tx.execute(sql`
       insert into book_duplicate_dismissals (user_id, kind, book_id_a, book_id_b, created_at)
       select user_id, kind,
@@ -913,6 +921,7 @@ export class BookConsolidationRepository {
     await tx.execute(sql`update audiobook_progress set current_file_id = ${w} where current_file_id = ${l}`);
     await tx.execute(sql`update read_aloud_jobs set output_file_id = ${w} where output_file_id = ${l}`);
     await tx.execute(sql`update read_aloud_jobs set replace_file_id = ${w} where replace_file_id = ${l}`);
+    await tx.execute(sql`update story_guide_imports set file_id = ${w} where file_id = ${l}`);
     await tx.execute(sql`delete from kobo_device_deliveries where source_file_id = ${l}`);
     await deleteBookFilesWithHashInvalidation(tx, eq(schema.bookFiles.id, l));
   }

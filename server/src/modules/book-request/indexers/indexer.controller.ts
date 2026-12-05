@@ -116,6 +116,13 @@ export class IndexerController {
     return { updates: await this.pluginUpdates.refreshAll(true, false) };
   }
 
+  @Post('plugins/:type/update/check')
+  @HttpCode(HttpStatus.OK)
+  async checkPluginUpdate(@CurrentUser() user: RequestUser, @Param('type') type: string): Promise<PluginUpdateStatus> {
+    assertSuperuser(user);
+    return this.pluginUpdates.checkOne(type, true);
+  }
+
   @Post('plugins/:type/update/inspect')
   @HttpCode(HttpStatus.OK)
   async inspectPluginUpdate(@CurrentUser() user: RequestUser, @Param('type') type: string): Promise<PluginUpdateReview> {
@@ -138,6 +145,19 @@ export class IndexerController {
   ): Promise<PluginUpdateStatus> {
     assertSuperuser(user);
     return this.pluginUpdates.apply(type, dto.sha256, user.email ?? `user:${user.id}`);
+  }
+
+  @Post('plugins/:type/update/latest')
+  @HttpCode(HttpStatus.OK)
+  @Auditable({
+    action: AuditAction.RequestIndexerPluginInstall,
+    resource: AuditResource.RequestIndexer,
+    description: (req: unknown) =>
+      `Installed latest signed update for indexer plugin '${(req as { params?: { type?: string } })?.params?.type ?? 'unknown'}'`,
+  })
+  async installLatestPluginUpdate(@CurrentUser() user: RequestUser, @Param('type') type: string): Promise<PluginUpdateStatus> {
+    assertSuperuser(user);
+    return this.pluginUpdates.checkAndInstall(type, user.email ?? `user:${user.id}`);
   }
 
   @Put('plugins/:type/auto-update')
@@ -206,6 +226,12 @@ export class IndexerController {
   @HttpCode(HttpStatus.OK)
   test(@Param('id', ParseIntPipe) id: number) {
     return this.service.test(id);
+  }
+
+  /** Read-only, but it asks the source, so it is a request the settings page makes on demand. */
+  @Get(':id/account')
+  account(@Param('id', ParseIntPipe) id: number) {
+    return this.service.account(id);
   }
 }
 

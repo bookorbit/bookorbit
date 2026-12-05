@@ -288,6 +288,41 @@ describe('VirtualBookGrid', () => {
     expect(wrapper.findAll('[data-testid="book-card"]').map((card) => card.attributes('data-media-kind'))).toEqual(['comic', 'comic'])
   })
 
+  describe('while the grid scrolls', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+      document.body.innerHTML = ''
+    })
+
+    it('turns pointer events off until the scroll settles, so cards passing under the pointer do not light up', async () => {
+      vi.useFakeTimers()
+      const scrollBox = document.createElement('div')
+      scrollBox.style.overflowY = 'auto'
+      document.body.appendChild(scrollBox)
+      const wrapper = mount(VirtualBookGrid, {
+        props: { books: [makeBook(1)], coverSize: 120, gridGap: 12 },
+        attachTo: scrollBox,
+      })
+      await nextTick()
+      const scroller = () => wrapper.get('[data-testid="recycle-scroller"]')
+
+      scrollBox.dispatchEvent(new Event('scroll'))
+      await nextTick()
+      expect(scroller().classes()).toContain('book-grid-scroller--scrolling')
+
+      vi.advanceTimersByTime(100)
+      scrollBox.dispatchEvent(new Event('scroll'))
+      vi.advanceTimersByTime(100)
+      await nextTick()
+      expect(scroller().classes()).toContain('book-grid-scroller--scrolling')
+
+      vi.advanceTimersByTime(60)
+      await nextTick()
+      expect(scroller().classes()).not.toContain('book-grid-scroller--scrolling')
+      wrapper.unmount()
+    })
+  })
+
   describe('windowed slots', () => {
     it('renders skeletons for placeholder slots and cards for loaded slots', () => {
       const wrapper = mount(VirtualBookGrid, {
@@ -300,6 +335,16 @@ describe('VirtualBookGrid', () => {
 
       expect(wrapper.findAll('[data-testid="book-cover-skeleton"]')).toHaveLength(1)
       expect(wrapper.findAll('[data-testid="book-card"]')).toHaveLength(2)
+    })
+
+    it("draws a placeholder slot in the grid's cover shape, like a card still loading its cover", () => {
+      const wrapper = mount(VirtualBookGrid, {
+        props: { books: [{ id: -1, placeholder: true as const }], coverSize: 120, gridGap: 12 },
+        global: { provide: { [COVER_ASPECT_RATIO_KEY as symbol]: ref('1/1') } },
+      })
+
+      const surface = wrapper.get('[data-testid="book-cover-skeleton"] .book-cover-surface')
+      expect(surface.attributes('style')).toContain('aspect-ratio: 1 / 1')
     })
 
     it('re-emits the scroller update event as a range event', async () => {

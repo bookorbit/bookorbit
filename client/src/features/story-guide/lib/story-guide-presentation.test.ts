@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { StoryGuideInfo, StoryGuideJob, StoryGuideStatus } from '@bookorbit/types'
 
-import { isStoryGuideBuilding, isStoryGuideChecking, storyGuidePresentation } from './story-guide-presentation'
+import {
+  isStoryGuideBuilding,
+  isStoryGuideChecking,
+  isStoryGuideImporting,
+  storyGuidePresentation,
+  type StoryGuidePresentationInput,
+} from './story-guide-presentation'
 
 const GUIDE: StoryGuideInfo = {
   builtAt: '2026-11-09T18:20:00.000Z',
@@ -29,7 +35,7 @@ function job(overrides: Partial<StoryGuideJob>): StoryGuideJob {
   return { kind: 'build', state: 'running', phase: 'lines', ...overrides }
 }
 
-function present(value: StoryGuideStatus | null, options: { managesSettings?: boolean; stillTheCase?: boolean } = {}) {
+function present(value: StoryGuideStatus | null, options: Omit<StoryGuidePresentationInput, 'status'> = {}) {
   return storyGuidePresentation({ status: value, ...options })
 }
 
@@ -42,7 +48,7 @@ describe('storyGuidePresentation', () => {
 
   it('offers the build card and Build in the menu when nothing is built and building is allowed', () => {
     const result = present(status())
-    expect(result.rows).toEqual([{ kind: 'buildCard', estimate: { words: 98_000, minutes: 6, cost: 0.1 } }])
+    expect(result.rows).toEqual([{ kind: 'buildCard', estimate: { words: 98_000, minutes: 6, cost: 0.1 }, canImport: false }])
     expect(result.menu).toEqual(['build'])
     expect(result.builtNote).toBeNull()
   })
@@ -53,8 +59,32 @@ describe('storyGuidePresentation', () => {
     expect(result.menu).toEqual([])
   })
 
-  it.each(['no-text-file', 'language'] as const)('shows nothing at all for %s', (reason) => {
-    expect(present(status({ build: { allowed: false, reason }, estimate: undefined }))).toEqual({ rows: [], menu: [], builtNote: null })
+  it('shows nothing at all for a book with no file a guide reads', () => {
+    expect(present(status({ build: { allowed: false, reason: 'no-text-file' }, estimate: undefined }))).toEqual({
+      rows: [],
+      menu: [],
+      builtNote: null,
+    })
+  })
+
+  it('names the book language and the supported ones for a book in another language, with no actions', () => {
+    const result = present(status({ build: { allowed: false, reason: 'language', language: 'pt', languages: ['en', 'es'] }, estimate: undefined }))
+    expect(result).toEqual({
+      rows: [
+        {
+          kind: 'notice',
+          title: 'storyGuide',
+          notice: { kind: 'language', language: 'pt', languages: ['en', 'es'] },
+          actions: [],
+          settingsHint: false,
+          stillTheCase: false,
+        },
+      ],
+      menu: [],
+      builtNote: null,
+    })
+    const older = present(status({ build: { allowed: false, reason: 'language' }, estimate: undefined }), { managesSettings: true })
+    expect(older.rows[0]).toMatchObject({ notice: { kind: 'language', language: null, languages: [] }, settingsHint: false })
   })
 
   it.each([
@@ -150,6 +180,38 @@ describe('storyGuidePresentation', () => {
     expect(present(value, { managesSettings: true }).rows[0]).toMatchObject({ settingsHint: fixable })
   })
 
+  it('explains a build waiting on a used-up quota, which the server sends as provider-down for older apps', () => {
+    const until = '2026-12-01T18:40:00.000Z'
+    const value = status({ job: job({ state: 'paused', reason: 'provider-down', quota: { until, known: true } }) })
+    expect(present(value, { managesSettings: true }).rows).toEqual([
+      { kind: 'notice', title: 'storyGuide', notice: { kind: 'pausedQuota', until }, actions: ['retry'], settingsHint: false, stillTheCase: false },
+    ])
+    expect(present(value).menu).toEqual(['retry', 'cancelBuild'])
+  })
+
+  it('leaves out a reset time the provider did not give, and reads a bare quota reason too', () => {
+    const checking = status({ job: job({ state: 'paused', reason: 'provider-down', quota: { until: '2026-12-01T13:15:00.000Z', known: false } }) })
+    expect(present(checking).rows[0]).toMatchObject({ notice: { kind: 'pausedQuota', until: null } })
+    const ended = status({ job: job({ state: 'paused', reason: 'provider-down', quota: {} }) })
+    expect(present(ended).rows[0]).toMatchObject({ notice: { kind: 'pausedQuota', until: null } })
+    const bare = status({ job: job({ state: 'paused', reason: 'quota' }) })
+    expect(present(bare).rows[0]).toMatchObject({ notice: { kind: 'pausedQuota', until: null } })
+  })
+
+  it('says a build gave up on the quota instead of that it could not be built', () => {
+    const value = status({ job: job({ state: 'failed', reason: 'provider-down', quota: {} }) })
+    expect(present(value).rows).toEqual([
+      {
+        kind: 'notice',
+        title: 'storyGuide',
+        notice: { kind: 'quotaGaveUp' },
+        actions: ['retry', 'dismiss'],
+        settingsHint: false,
+        stillTheCase: false,
+      },
+    ])
+  })
+
   it('offers Continue and Cancel build for a build costing more than estimated', () => {
     const value = status({ job: job({ state: 'paused', reason: 'over-estimate' }) })
     expect(present(value).rows).toEqual([
@@ -208,7 +270,13 @@ describe('storyGuidePresentation', () => {
     const result = present(status({ guide: GUIDE }))
     expect(result.rows).toEqual([])
     expect(result.menu).toEqual(['rebuild', 'delete'])
-    expect(result.builtNote).toEqual({ builtAt: new Date('2026-11-09T18:20:00.000Z'), models: ['gpt-6-luna', 'gpt-6.1-terra'], coverage: 1 })
+    expect(result.builtNote).toEqual({
+      builtAt: new Date('2026-11-09T18:20:00.000Z'),
+      models: ['gpt-6-luna', 'gpt-6.1-terra'],
+      coverage: 1,
+      from: null,
+      importedAt: null,
+    })
   })
 
   it('names a model once when both slots used it', () => {
@@ -244,6 +312,110 @@ describe('storyGuidePresentation', () => {
     const failed = present(status({ guide: GUIDE, job: job({ kind, state: 'failed', reason: 'error' }) }))
     expect(failed.rows[0]).toMatchObject({ kind: 'notice', title })
     expect(failed.menu).toEqual(['retry', 'dismiss', 'delete'])
+  })
+})
+
+describe('a guide of another copy', () => {
+  const source = { bookId: 8, fileId: 40, format: 'epub', title: 'Dune' }
+  const offer = { source, located: 0.94, gap: true, missing: ['Chapter 4'], skipped: false }
+
+  it('is named by its file in the same book, and by its book otherwise', () => {
+    const copied = status({ guide: { ...GUIDE, origin: 'copy', source } })
+    expect(present(copied, { bookId: 8 }).builtNote?.from).toEqual({ format: 'epub', book: null })
+    expect(present(copied, { bookId: 3 }).builtNote?.from).toEqual({ format: 'epub', book: { id: 8, title: 'Dune' } })
+    expect(present(status({ guide: { ...GUIDE, origin: 'copy' } })).builtNote?.from).toBe('unknown')
+    expect(present(status({ guide: GUIDE })).builtNote?.from).toBeNull()
+  })
+
+  it('is offered instead of a build, which stays in the menu', () => {
+    const result = present(status({ offer }), { bookId: 8 })
+    expect(result.rows).toEqual([{ kind: 'offer', from: { format: 'epub', book: null }, gap: true, missing: ['Chapter 4'] }])
+    expect(result.menu).toEqual(['useOffer', 'build'])
+  })
+
+  it('is offered even when nothing can be built here', () => {
+    const result = present(status({ offer, build: { allowed: false, reason: 'off' }, estimate: undefined }))
+    expect(result.rows.map((row) => row.kind)).toEqual(['offer'])
+    expect(result.menu).toEqual(['useOffer'])
+  })
+
+  it('stays in the menu once somebody said no', () => {
+    const result = present(status({ offer: { ...offer, skipped: true } }))
+    expect(result.rows.map((row) => row.kind)).toEqual(['buildCard'])
+    expect(result.menu).toEqual(['useOffer', 'build'])
+  })
+})
+
+describe('guides as files', () => {
+  const FILES = { exports: true, imports: true }
+  const IMPORTED: StoryGuideInfo = {
+    ...GUIDE,
+    models: null,
+    origin: 'import',
+    importedAt: '2026-12-02T10:00:00.000Z',
+    modelNames: ['gpt-6.1-terra', 'gpt-6-luna'],
+  }
+  const previous = { tag: 'b'.repeat(64), imported: false, builtAt: '2026-08-14T12:00:00.000Z', until: '2027-01-01T10:00:00.000Z' }
+
+  it('offers Import beside Build, and by itself where this server builds none', () => {
+    const result = present(status(), FILES)
+    expect(result.rows).toEqual([{ kind: 'buildCard', estimate: { words: 98_000, minutes: 6, cost: 0.1 }, canImport: true }])
+    expect(result.menu).toEqual(['build', 'import'])
+    const off = status({ build: { allowed: false, reason: 'off' }, estimate: undefined })
+    expect(present(off, FILES)).toMatchObject({ rows: [{ kind: 'importCard', settingsHint: false }], menu: ['import'] })
+    expect(present(off, { ...FILES, managesSettings: true }).rows).toEqual([{ kind: 'importCard', settingsHint: true }])
+    expect(present(off).rows).toMatchObject([{ kind: 'notice', notice: { kind: 'turnedOff' } }])
+  })
+
+  it('takes a guide for a book that is too long to build one for, but not for one that has no use for it', () => {
+    const tooLong = present(status({ build: { allowed: false, reason: 'too-long', limit: 400_000 }, estimate: undefined }), FILES)
+    expect(tooLong.rows).toMatchObject([{ kind: 'notice', notice: { kind: 'tooLong' }, actions: ['import'] }])
+    expect(tooLong.menu).toEqual(['import'])
+    for (const reason of ['no-text-file', 'checking', 'language', 'too-short', 'too-large', 'unreadable'] as const) {
+      const result = present(status({ build: { allowed: false, reason }, estimate: undefined }), FILES)
+      const offered = result.rows.flatMap((row) => (row.kind === 'notice' ? row.actions : []))
+      expect({ reason, menu: result.menu, offered }).toEqual({ reason, menu: [], offered: [] })
+    }
+  })
+
+  it('has Export and Import in the menu of a guide, and no import while one is being built', () => {
+    expect(present(status({ guide: GUIDE }), FILES).menu).toEqual(['rebuild', 'export', 'import', 'delete'])
+    expect(present(status({ guide: GUIDE }), { exports: true }).menu).toEqual(['rebuild', 'export', 'delete'])
+    const building = status({ guide: GUIDE, job: job({ kind: 'update' }), previous, pendingImport: { id: 4, status: 'choose', fileName: 'a' } })
+    expect(present(building, FILES)).toMatchObject({ rows: [{ kind: 'progress' }], menu: ['cancelBuild', 'export', 'delete'] })
+    expect(present(status({ guide: GUIDE, job: job({ state: 'failed', reason: 'error' }) }), FILES).menu).toEqual([
+      'retry',
+      'dismiss',
+      'export',
+      'import',
+      'delete',
+    ])
+  })
+
+  it('says when a guide was imported and which models built it, and offers the earlier one', () => {
+    const result = present(status({ guide: IMPORTED, previous }), FILES)
+    expect(result.rows).toEqual([{ kind: 'previous', imported: false, until: new Date(previous.until) }])
+    expect(result.builtNote).toMatchObject({
+      models: ['gpt-6.1-terra', 'gpt-6-luna'],
+      from: null,
+      importedAt: new Date('2026-12-02T10:00:00.000Z'),
+    })
+    expect(present(status({ guide: IMPORTED, previous }), { exports: true }).rows).toEqual([])
+    expect(present(status({ previous }), FILES).rows.map((row) => row.kind)).toEqual(['buildCard', 'previous'])
+  })
+
+  it('shows an import that is being checked or waits for a decision, in place of the build card', () => {
+    const pendingImport = { id: 4, status: 'checking', fileName: 'a.storyguide' } as const
+    const checking = status({ pendingImport })
+    expect(present(checking, FILES)).toMatchObject({
+      rows: [{ kind: 'pendingImport', id: 4, checking: true, hasGuide: false }],
+      menu: ['build', 'import'],
+    })
+    expect(isStoryGuideImporting(checking)).toBe(true)
+    const waiting = status({ guide: { ...GUIDE, outdated: true }, pendingImport: { ...pendingImport, status: 'choose' } })
+    expect(present(waiting, FILES).rows).toEqual([{ kind: 'pendingImport', id: 4, checking: false, hasGuide: true }, { kind: 'update' }])
+    expect(isStoryGuideImporting(waiting)).toBe(false)
+    expect(isStoryGuideImporting(null)).toBe(false)
   })
 })
 

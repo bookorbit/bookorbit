@@ -98,7 +98,11 @@ const dirty = computed(() => JSON.stringify(draft.value) !== initial.value)
 const modelLabel = computed(() =>
   preset.value.modelLabel === 'deployment' ? t('settings.admin.ai.sheet.testDeployment') : t('settings.admin.ai.sheet.testModel'),
 )
-const listedModels = computed(() => (testResult.value?.models?.listed ? testResult.value.models.models : []))
+const listedModels = computed(() => {
+  const result = testResult.value
+  if (!result?.models?.listed || result.steps.some(({ code }) => code === 'no-model')) return []
+  return result.models.models
+})
 const advancedOpen = computed(
   () =>
     draft.value.headers.length > 0 ||

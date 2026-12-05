@@ -1,3 +1,4 @@
+import type { ReadAloudAppInfo } from "./read-aloud";
 import type { StoryGuidesAppInfo } from "./story-guide";
 import type { ReadingHelpAppInfo } from "./reading-help";
 import type { VisionScanAppInfo } from "./vision-scan";
@@ -123,6 +124,59 @@ export const SERVER_FEATURES = [
    * (`AudioCoverEmbedCode`), where a client that does not know a code reads `status`.
    */
   "audio-cover-embed",
+  /**
+   * Linked books are editions of one work. Book detail always carries `editionName` and
+   * `originalPublishedYear` (null when unset) and both are editable and lockable; `linkedBooks`
+   * members carry the edition fields and the viewer's progress; a folded card stands for the edition
+   * the viewer read last; `GET /series/:id/books` and `GET /authors/:id/books` accept
+   * `collapseLinked`; series and author summaries carry `workCount`.
+   */
+  "book-editions",
+  /**
+   * Book filters accept the `hasGaps` operator on the `seriesStatus` field: books in a series the
+   * Series page lists under Gaps.
+   */
+  "series-gaps-filter",
+  /** Book filters accept `storyArc` and `GET /metadata/story-arcs` suggests visible arc names. */
+  "story-arc-filter",
+  /**
+   * Series books carry a unit (volume, chapter, issue or null). Series orders list volumes and
+   * unclassified books before chapters and issues; next-in-series stays within the unit class of the
+   * book being read. `GET /series/:id/books` accepts `unit=volume|chapter` (chapter includes issue);
+   * `seriesInfo` carries `unitCounts` and `chapterGaps`, and `possibleGaps` covers volumes only.
+   * Book cards carry `seriesUnit`, memberships carry `unit` and `volumeIndex`, series summaries carry
+   * `unitCounts`, `chapterReadCount`, `chapterGaps`, `chapterGapCount` and `nextUnit`, and
+   * `SeriesNextBook` carries `seriesUnit`. Metadata updates accept `unit` on each series membership.
+   */
+  "series-units",
+  /**
+   * Chapters and issues are ordered run by run: by `volumeIndex`, then number, with chapters that
+   * name no volume after every run, so v2 #1, v2 #2, v3 #1. Next-in-series, counts, the ladder and
+   * gaps follow runs; a chapter line with several runs reports its gaps only in
+   * `chapterGapPositions`. Book cards carry `seriesVolumeIndex`, ladder slots `volumeIndex`, series
+   * summaries `nextVolumeIndex`, `chapterGapPositions` and `chapterGapPositionCount`, `seriesInfo`
+   * `chapterGapPositions`, and `SeriesNextBook` `seriesVolumeIndex`. Metadata updates accept
+   * `volumeIndex` on each series membership; leaving it out keeps the stored one.
+   */
+  "series-runs",
+  /**
+   * `POST .../book-requests/:id/upload/plan` describes picked files, `POST .../:id/upload` starts an
+   * `upload` attempt, `GET .../:id/upload` reads its manifest, and upload sessions accept a
+   * `book_request` target. Download items carry `uploadedByName` and the upload's file counts.
+   */
+  "book-request-upload",
+  "personal-book-rating",
+  "half-star-ratings",
+  /** Book filters accept `narrator`; `GET /metadata/narrators` suggests visible narrator names. */
+  "narrator-filter",
+  /**
+   * A story guide is carried to the other copies of its book: other formats, other editions, a file
+   * that replaced another. Its status carries `guide.origin`, `guide.source` and `guide.copies`, and
+   * `offer` for one that fits only in part, answered by `POST /books/:bookId/story-guide/match`.
+   * `DELETE /books/:bookId/story-guide` removes it from every copy, or with `copies=this` from one.
+   */
+  "story-guide-copies",
+  "story-guide-files",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];
@@ -142,6 +196,8 @@ export interface AppInfoResponse {
   visionScan?: VisionScanAppInfo;
   /** Whether reading help can answer now; absent on servers without it. */
   readingHelp?: ReadingHelpAppInfo;
+  /** Whether a read-aloud worker is set up; absent on servers older than the field. */
+  readAloud?: ReadAloudAppInfo;
 }
 
 /** Public, credential-free identity check for explicitly enrolled connection aliases. */

@@ -7,14 +7,13 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import AppIcon from '@/components/AppIcon.vue'
 import PageTitleRow from '@/components/page-header/PageTitleRow.vue'
 import { formatNumber } from '@/i18n/formatters'
-import { entityCount } from '@/lib/entity-count'
+import { entityCount, type CountableEntity } from '@/lib/entity-count'
 
-export interface EntityIndexItem {
+export interface EntityIndexItem extends CountableEntity {
   id: number
   displayOrder: number
   name: string
   icon?: string | null
-  bookCount?: number | null
 }
 
 type SortField = 'custom' | 'name' | 'bookCount'
@@ -182,6 +181,8 @@ function itemCountText(item: EntityIndexItem): string {
         >
           <X :size="13" aria-hidden="true" />
         </button>
+
+        <slot name="secondary-actions" />
 
         <button
           v-if="canAdd"

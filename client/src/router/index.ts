@@ -746,6 +746,16 @@ export const routes: RouteRecordRaw[] = [
               title: () => t('titles.aiStoryGuides'),
             },
           },
+          {
+            path: 'imported-guides',
+            name: 'jobs-imported-guides',
+            component: () => import('@/features/story-guide/views/ImportedGuidesView.vue'),
+            meta: {
+              requiredPermission: Permission.LibraryGenerateStoryGuide,
+              permissionFallback: 'jobs-activity',
+              title: () => t('titles.importedGuides'),
+            },
+          },
           { path: ':pathMatch(.*)*', redirect: '/jobs/activity' },
         ],
       },

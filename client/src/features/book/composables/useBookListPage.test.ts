@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   windowOptions: null as null | Record<string, unknown>,
   reset: vi.fn<() => void>(),
   refreshBuckets: vi.fn<() => void>(),
+  linkSync: null as null | { refresh: () => void },
   handleBookAction: vi.fn<(book: BookCard, action: string) => void>(),
   setPreference: vi.fn<(ctx: unknown, value: boolean | null) => Promise<void>>(),
   getEffectivePreference: vi.fn<(ctx: unknown) => boolean>(),
@@ -26,7 +27,8 @@ vi.mock('./useBookViewWindow', async () => {
         booksProxy: books,
         slots: books,
         total: ref(0),
-        bookTotal: ref(3),
+        bookTotal: ref(5),
+        workTotal: ref(3),
         loading: ref(false),
         initialized: ref(true),
         error: ref<string | null>(null),
@@ -97,7 +99,12 @@ vi.mock('./useSeriesCollapsePreference', async () => {
 vi.mock('./useBookViewContext', () => ({ useBookViewContext: vi.fn<(...args: unknown[]) => void>() }))
 vi.mock('./useScrollRestoreOnActivate', () => ({ useScrollRestoreOnActivate: vi.fn<(...args: unknown[]) => void>() }))
 vi.mock('./useBookProgressRefresh', () => ({ useBookProgressRefresh: vi.fn<(...args: unknown[]) => void>() }))
-vi.mock('./useBookLinkSync', () => ({ useBookLinkSync: () => ({ scheduleRefresh: vi.fn<(...args: unknown[]) => void>() }) }))
+vi.mock('./useBookLinkSync', () => ({
+  useBookLinkSync: (options: { refresh: () => void }) => {
+    mocks.linkSync = options
+    return { scheduleRefresh: vi.fn<(...args: unknown[]) => void>() }
+  },
+}))
 vi.mock('./useBookMergeSync', () => ({ useBookMergeSync: () => ({ applyMerged: vi.fn<(...args: unknown[]) => void>() }) }))
 vi.mock('./useBulkEditMetadata', async () => {
   const { ref } = await import('vue')
@@ -163,15 +170,29 @@ describe('useBookListPage', () => {
     expect(page.effectiveCollapseEnabled).toBe(false)
   })
 
-  it('counts the entity total until a search narrows it', () => {
+  it('counts the entity with linked editions as one until a search narrows it', () => {
     const page = mountPage()
+    const texts = (entity: Parameters<typeof page.countFacts>[0]) => page.countFacts(entity).map((fact) => fact.text)
 
-    expect(page.countFact(12)).toBe('12 books')
-    expect(page.countFact(undefined)).toBeNull()
+    expect(texts({ bookCount: 12, workCount: 9 })).toEqual(['9 books', '12 editions'])
+    expect(texts({ bookCount: 12, workCount: 12 })).toEqual(['12 books'])
+    expect(texts(undefined)).toEqual([])
+    expect(page.filterMatchCount).toBe(3)
 
     page.setFilter({ type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'title', operator: 'contains', value: 'x' }] } as GroupRule)
 
-    expect(page.countFact(12)).toBe('3 of 12 books')
+    expect(texts({ bookCount: 12, workCount: 9 })).toEqual(['3 of 9 books'])
+  })
+
+  it('re-reads the totals with the listing when editions are linked or unlinked', () => {
+    const refreshTotals = vi.fn<() => void>()
+    mountPage({ refreshTotals })
+
+    mocks.linkSync!.refresh()
+
+    expect(mocks.reset).toHaveBeenCalledOnce()
+    expect(mocks.refreshBuckets).toHaveBeenCalledOnce()
+    expect(refreshTotals).toHaveBeenCalledOnce()
   })
 
   it('remembers a sort chosen through the setter under the view type', () => {

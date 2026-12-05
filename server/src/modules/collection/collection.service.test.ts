@@ -77,6 +77,7 @@ function makeService() {
   const achievementEvents = {
     emit: vi.fn(),
   };
+  const bookChanges = { notify: vi.fn() };
 
   const service = new CollectionService(
     collectionRepo as never,
@@ -84,8 +85,9 @@ function makeService() {
     queryBuilder as never,
     bookService as never,
     achievementEvents as never,
+    bookChanges as never,
   );
-  return { service, collectionRepo, libraryService, queryBuilder, bookService, achievementEvents };
+  return { service, collectionRepo, libraryService, queryBuilder, bookService, achievementEvents, bookChanges };
 }
 
 describe('CollectionService', () => {
@@ -409,6 +411,54 @@ describe('CollectionService', () => {
 
       await expect(service.remove(12, makeUser({ id: 4 }))).rejects.toThrow(ForbiddenException);
       expect(collectionRepo.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('announcing changed books', () => {
+    const membershipChanges = [
+      ['addBooks', (service: CollectionService) => service.addBooks(10, { bookIds: [7] }, makeUser())],
+      ['removeBooks', (service: CollectionService) => service.removeBooks(10, { bookIds: [7] }, makeUser())],
+      ['remove', (service: CollectionService) => service.remove(10, makeUser())],
+    ] as const;
+
+    it.each(membershipChanges)('%s tells the owner of a private collection, and everyone about a shared one', async (_name, act) => {
+      for (const [isPublic, expected] of [
+        [false, { userId: 1 }],
+        [true, { everyone: true }],
+      ] as const) {
+        const { service, collectionRepo, bookService, bookChanges } = makeService();
+        collectionRepo.findById.mockResolvedValue([makeCollection({ isPublic })]);
+        collectionRepo.findByIdForViewer.mockResolvedValue([makeCollection({ isPublic })]);
+        bookService.resolveSelectionToIds.mockResolvedValue([7]);
+
+        await act(service);
+
+        expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith(expected);
+      }
+    });
+
+    it.each([
+      ['a new name', { name: 'Renamed' }, { userId: 1 }],
+      ['sharing', { isPublic: true }, { everyone: true }],
+      ['a new description', { description: 'Read these' }, null],
+    ])('update with %s announces %j as %j', async (_label, change, expected) => {
+      const { service, collectionRepo, bookChanges } = makeService();
+      collectionRepo.findById.mockResolvedValueOnce([makeCollection()]).mockResolvedValueOnce([makeCollection(change)]);
+      collectionRepo.findByIdForViewer.mockResolvedValue([makeCollection(change)]);
+
+      await service.update(10, change, makeUser());
+
+      expect(bookChanges.notify.mock.calls).toEqual(expected ? [[expected]] : []);
+    });
+
+    it('tells everyone when a shared collection becomes private', async () => {
+      const { service, collectionRepo, bookChanges } = makeService();
+      collectionRepo.findById.mockResolvedValueOnce([makeCollection({ isPublic: true })]).mockResolvedValueOnce([makeCollection()]);
+      collectionRepo.findByIdForViewer.mockResolvedValue([makeCollection()]);
+
+      await service.update(10, { isPublic: false }, makeUser());
+
+      expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ everyone: true });
     });
   });
 

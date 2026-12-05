@@ -134,13 +134,14 @@ const checkedFileCount = computed(() => {
   return checked > 0 ? files : null
 })
 
+const heldFormatCounts = computed(() => stats.value?.heldFormatCounts ?? stats.value?.formatCounts ?? null)
+
 const leadFormat = computed(() => {
-  const held = stats.value ? new Set(Object.keys(stats.value.formatCounts).filter((format) => (stats.value?.formatCounts[format] ?? 0) > 0)) : null
   // Read-along EPUBs are a subset of EPUBs the counts cannot see, so the summary names the plain format.
   const lead = form.formatPriority.find((key) => {
     if (isReadAlongFormatKey(key)) return false
     const imported = form.allowedFormats.length === 0 || form.allowedFormats.includes(key)
-    return imported && (!held || held.has(key))
+    return imported && (!heldFormatCounts.value || (heldFormatCounts.value[key] ?? 0) > 0)
   })
   return lead ? lead.toUpperCase() : ''
 })
@@ -192,6 +193,7 @@ function summaryFor(id: LibraryCreatorSectionId): string {
       return t('library.creator.summary.manualOnly')
     }
     case 'fileWrite':
+      if (form.readOnly) return t('library.readOnly.title')
       if (form.fileWriteEnabled && form.fileRenameEnabled) return t('library.creator.summary.writesAndRenames', { count: writtenKinds.value })
       if (form.fileWriteEnabled) return t('library.creator.summary.writes', { count: writtenKinds.value })
       if (form.fileRenameEnabled) return t('library.creator.summary.renames')
@@ -287,7 +289,7 @@ const sectionProps = computed(() => ({
     libraryId: creator.editingLibraryId.value ?? undefined,
     formatPriority: form.formatPriority,
     allowedFormats: form.allowedFormats,
-    formatCounts: stats.value?.formatCounts ?? null,
+    formatCounts: heldFormatCounts.value,
     organizationMode: form.organizationMode,
     canReapplyRules: !creating.value,
     storedRegexMetadata: creator.storedRegexMetadata.value ?? null,
@@ -305,6 +307,7 @@ const sectionProps = computed(() => ({
   },
   fileWrite: {
     fileRenameEnabled: form.fileRenameEnabled,
+    readOnly: form.readOnly,
     fileWriteEnabled: form.fileWriteEnabled,
     fileWriteWriteCover: form.fileWriteWriteCover,
     fileWriteEpubEnabled: form.fileWriteEpubEnabled,
@@ -502,6 +505,7 @@ const sectionListeners = {
   'update:watch': handleWatchUpdate,
   'update:autoScanCronExpression': (value: string | null) => (form.autoScanCronExpression = value),
   'update:fileRenameEnabled': (value: boolean) => (form.fileRenameEnabled = value),
+  'update:readOnly': (value: boolean) => (form.readOnly = value),
   'update:fileWriteEnabled': (value: boolean) => (form.fileWriteEnabled = value),
   'update:fileWriteWriteCover': handleWriteCoverUpdate,
   'update:fileWriteEpubEnabled': (value: boolean) => (form.fileWriteEpubEnabled = value),
@@ -804,7 +808,11 @@ onMounted(async () => {
                   <Images :size="14" aria-hidden="true" />
                   {{ t('settings.admin.libraries.refreshCovers') }}
                 </DropdownMenuItem>
-                <DropdownMenuItem :disabled="!library.fileWriteEnabled" @click="runSyncFiles">
+                <DropdownMenuItem
+                  :title="library.readOnly ? t('library.readOnly.reason') : undefined"
+                  :disabled="library.readOnly || !library.fileWriteEnabled"
+                  @click="runSyncFiles"
+                >
                   <FileCode :size="14" aria-hidden="true" />
                   {{ t('settings.admin.libraries.syncMetadataToFiles') }}
                 </DropdownMenuItem>

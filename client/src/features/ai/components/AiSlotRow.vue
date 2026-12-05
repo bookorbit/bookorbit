@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleCheck, FlaskConical, Info, Loader2, Plus } from '@lucide/vue'
+import { ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleCheck, FlaskConical, Hourglass, Info, Loader2, Plus } from '@lucide/vue'
 import {
   AI_EFFORTS,
   AI_JSON_MODES,
@@ -25,7 +25,16 @@ import { Button } from '@/components/ui/button'
 import { formatCompactNumber, formatNumber } from '@/i18n/formatters'
 import { relativeTimestamp } from '@/lib/relative-time'
 import SettingsField from '@/features/settings/components/SettingsField.vue'
-import { failureText, featureShortName, formatAiCost, formatTokenPrice, formatTokenPriceShort, slotLabel, tryKindLabel } from '../lib/ai-format'
+import {
+  failureText,
+  featureShortName,
+  formatAiCost,
+  formatTokenPrice,
+  formatTokenPriceShort,
+  quotaResetTime,
+  slotLabel,
+  tryKindLabel,
+} from '../lib/ai-format'
 import { aiColumns, aiTable, slotDotClass, type AiStatusTone } from '../lib/ai-settings-ui'
 import AiStatusText from './AiStatusText.vue'
 
@@ -272,12 +281,24 @@ const anthropicOffer = computed(
     draft.value.model.trim().toLowerCase().startsWith('claude'),
 )
 
+/** The saved model's used-up quota, with when it resets when the provider said. */
+const quota = computed(() => {
+  const wait = savedConnection.value?.quotas.find((entry) => entry.model === props.value.model)
+  if (!wait) return null
+  const time = wait.known ? quotaResetTime(wait.until) : null
+  return time
+    ? t('settings.admin.ai.connections.quotaUntil', { model: wait.model, time })
+    : t('settings.admin.ai.connections.quotaChecking', { model: wait.model })
+})
+
 const status = computed<{ tone: AiStatusTone; label: string }>(() => {
   if (props.health)
     return { tone: 'error', label: t('settings.admin.ai.models.statusFailing', { time: relativeTimestamp(props.health.failingSince) }) }
   if (!filled.value) return { tone: 'idle', label: t('settings.admin.ai.models.statusNotSet') }
   const saved = savedConnection.value
   if (saved?.status === 'failing') return { tone: 'error', label: t('settings.admin.ai.models.statusProviderFailing') }
+  // A quota means the provider answered, which says more than a test that never passed.
+  if (quota.value) return { tone: 'warning', label: t('settings.admin.ai.connections.statusQuota') }
   if (saved?.status === 'untested') return { tone: 'idle', label: t('settings.admin.ai.models.statusUntested') }
   return { tone: 'ok', label: t('settings.admin.ai.models.statusWorking') }
 })
@@ -383,6 +404,10 @@ const tryLine = computed(() => {
           <ChevronDown v-else class="size-4" />
         </Button>
       </div>
+      <p v-if="!problem && quota" :class="[aiTable.note, 'text-foreground']" data-testid="ai-slot-quota">
+        <Hourglass :class="[aiTable.noteIcon, 'text-warning']" aria-hidden="true" />
+        <span class="min-w-0">{{ quota }}</span>
+      </p>
       <p v-if="problem" :class="[aiTable.note, 'text-destructive']" data-testid="ai-slot-health">
         <CircleAlert :class="aiTable.noteIcon" aria-hidden="true" />
         <span class="min-w-0">

@@ -1,10 +1,12 @@
-import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import {
   AI_JOB_ACTIONS,
   STORY_GUIDE_FEATURE,
+  type AiJobModels,
   type AiJobQueueAction,
   type JobActionKind,
   type JobCounts,
+  type JobExtra,
   type JobStatus,
   type JobSubject,
 } from '@bookorbit/types';
@@ -16,14 +18,33 @@ import { JobSourceRegistry } from '../jobs/job-source.registry';
 import { AiFeatureRegistry } from './ai-feature.registry';
 import { AI_JOB_CHANGED, AiJobChanges, type AiJobChange } from './ai-job-changes.service';
 import { mayRun } from './ai-job-checks.service';
+import { AiJobEventRepository } from './ai-job-event.repository';
 import { AiJobQueueService, managesAiJobs } from './ai-job-queue.service';
 import { AiJobRepository, type AiJobPageRow } from './ai-job.repository';
 import { AI_JOBS_FAILED_VISIBLE_MS } from './ai-jobs.constants';
+import { AI_JOBS_PORTS, type AiJobsPorts, type AiQuotaHold } from './ai-jobs.ports';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface StoryGuideJobRow extends SourceRow {
   job: AiJobPageRow;
+}
+
+function extraOf(providerMessage: string | undefined, quota: JobExtra['quota']): JobExtra | null {
+  if (!providerMessage && !quota) return null;
+  return { ...(providerMessage ? { providerMessage } : {}), ...(quota ? { quota } : {}) };
+}
+
+/** A job waiting on, or stopped by, a used-up quota; a paused one says when it tries again. */
+function quotaOf(job: AiJobPageRow, holds: ReadonlyMap<string, AiQuotaHold | null>): JobExtra['quota'] {
+  if (job.reason !== 'quota') return undefined;
+  if (job.status !== 'paused') return job.status === 'failed' ? {} : undefined;
+  const hold = holds.get(modelsKey(job.models));
+  return hold ? { until: hold.until.toISOString(), known: hold.known } : {};
+}
+
+function modelsKey(models: AiJobModels | null): string {
+  return JSON.stringify(models ?? {});
 }
 
 function isAiAction(action: JobActionKind): action is AiJobQueueAction {
@@ -50,7 +71,9 @@ export class StoryGuideJobSource implements JobSource<StoryGuideJobRow>, OnModul
     private readonly aiChanges: AiJobChanges,
     private readonly features: AiFeatureRegistry,
     private readonly jobs: AiJobRepository,
+    private readonly events: AiJobEventRepository,
     private readonly queue: AiJobQueueService,
+    @Inject(AI_JOBS_PORTS) private readonly ports: AiJobsPorts,
   ) {}
 
   onModuleInit(): void {
@@ -78,6 +101,10 @@ export class StoryGuideJobSource implements JobSource<StoryGuideJobRow>, OnModul
       typeIndex: query.typeIndex,
       limit: query.limit,
     });
+    // The provider's words are for those who manage AI; a reader who asked for the guide sees the reason alone.
+    const failed = viewer.access.all ? rows.filter((job) => job.status === 'failed').map((job) => job.id) : [];
+    const providerMessages = await this.events.latestFailureProviderMessages(failed);
+    const holds = await this.quotaHolds(rows);
     return rows.map((job) => ({
       nativeId: job.id,
       key: job.key,
@@ -99,9 +126,20 @@ export class StoryGuideJobSource implements JobSource<StoryGuideJobRow>, OnModul
         startedAt: job.startedAt?.toISOString() ?? null,
         pausedAt: job.pausedAt?.toISOString() ?? null,
         finishedAt: job.finishedAt?.toISOString() ?? null,
-        extra: null,
+        extra: extraOf(providerMessages.get(job.id), quotaOf(job, holds)),
       },
     }));
+  }
+
+  /** One look per set of models: every job waiting on the same connection and model shares it. */
+  private async quotaHolds(rows: AiJobPageRow[]): Promise<Map<string, AiQuotaHold | null>> {
+    const holds = new Map<string, AiQuotaHold | null>();
+    for (const job of rows) {
+      if (job.status !== 'paused' || job.reason !== 'quota') continue;
+      const key = modelsKey(job.models);
+      if (!holds.has(key)) holds.set(key, await this.ports.health.quota(job.feature, job.models ?? {}));
+    }
+    return holds;
   }
 
   async counts(query: SourceCountQuery): Promise<JobCounts> {

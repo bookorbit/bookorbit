@@ -3,7 +3,7 @@ vi.mock('../scanner/lib/classify', () => ({
 }));
 
 vi.mock('../../common/utils/fs-stability.utils', () => ({
-  waitForStability: vi.fn(),
+  waitForStability: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock('fs/promises', () => ({
@@ -22,6 +22,7 @@ vi.mock('chokidar', () => ({
 
 import { mkdir, readdir, realpath, stat, unlink } from 'fs/promises';
 import { watch } from 'chokidar';
+import { Logger } from '@nestjs/common';
 
 import { waitForStability } from '../../common/utils/fs-stability.utils';
 import { isPrimaryFormat } from '../scanner/lib/classify';
@@ -33,7 +34,7 @@ function makeService(bookDockPath = '/data/book-dock') {
   };
   const ingestService = {
     ingestFromWatchedFolder: vi.fn(),
-    ingestUnitDirectory: vi.fn().mockResolvedValue({ created: 0, consumedDirectories: new Set() }),
+    ingestUnitDirectory: vi.fn().mockResolvedValue({ created: 0, consumedDirectories: new Set(), settled: true }),
   };
   const repo = {
     findByAbsolutePath: vi.fn(),
@@ -174,7 +175,7 @@ describe('BookDockWatcherService', () => {
   it('process(create) waits for stability and ingests supported file types', async () => {
     const { service, ingestService, gateway } = makeService();
     vi.mocked(isPrimaryFormat).mockReturnValue(true);
-    vi.mocked(waitForStability).mockResolvedValue(undefined);
+    vi.mocked(waitForStability).mockResolvedValue(true);
     ingestService.ingestFromWatchedFolder.mockResolvedValue(42);
 
     await (service as any).process('create', '/data/book-dock/book.epub');
@@ -182,6 +183,55 @@ describe('BookDockWatcherService', () => {
     expect(waitForStability).toHaveBeenCalledWith('/data/book-dock/book.epub');
     expect(ingestService.ingestFromWatchedFolder).toHaveBeenCalledWith('/data/book-dock/book.epub', undefined);
     expect(gateway.emitChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps waiting for a loose file still being written after a minute, then ingests it once', async () => {
+    const { service, ingestService } = makeService();
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    vi.mocked(isPrimaryFormat).mockReturnValue(true);
+    vi.mocked(waitForStability).mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true);
+    ingestService.ingestFromWatchedFolder.mockResolvedValue(42);
+
+    await (service as any).process('create', '/data/book-dock/Dune.m4b');
+
+    expect(waitForStability).toHaveBeenCalledTimes(3);
+    expect(ingestService.ingestFromWatchedFolder).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('[book_dock.settle] [start] path="/data/book-dock/Dune.m4b"'));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('[book_dock.settle] [end] path="/data/book-dock/Dune.m4b"'));
+  });
+
+  it('runs one wait per file, however many writes fire events while it runs', async () => {
+    const { service, ingestService } = makeService();
+    vi.mocked(isPrimaryFormat).mockReturnValue(true);
+    let settle!: (settled: boolean) => void;
+    vi.mocked(waitForStability).mockImplementationOnce(() => new Promise<boolean>((resolve) => (settle = resolve)));
+    ingestService.ingestFromWatchedFolder.mockResolvedValue(42);
+
+    const first = (service as any).process('create', '/data/book-dock/Dune.m4b');
+    await vi.waitFor(() => expect(waitForStability).toHaveBeenCalledTimes(1));
+    await (service as any).process('create', '/data/book-dock/Dune.m4b');
+    await (service as any).process('create', '/data/book-dock/Dune.m4b');
+    settle(true);
+    await first;
+
+    expect(waitForStability).toHaveBeenCalledTimes(1);
+    expect(ingestService.ingestFromWatchedFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting for a file that is still being written when the watcher shuts down', async () => {
+    const { service, ingestService } = makeService();
+    vi.mocked(isPrimaryFormat).mockReturnValue(true);
+    let settle!: (settled: boolean) => void;
+    vi.mocked(waitForStability).mockImplementationOnce(() => new Promise<boolean>((resolve) => (settle = resolve)));
+
+    const waiting = (service as any).process('create', '/data/book-dock/Dune.m4b');
+    await vi.waitFor(() => expect(waitForStability).toHaveBeenCalledTimes(1));
+    await service.onModuleDestroy();
+    settle(false);
+    await waiting;
+
+    expect(waitForStability).toHaveBeenCalledTimes(1);
+    expect(ingestService.ingestFromWatchedFolder).not.toHaveBeenCalled();
   });
 
   it('rescan skips discovery while paused and emits current summary', async () => {
@@ -259,6 +309,19 @@ describe('BookDockWatcherService', () => {
     expect(ingestService.ingestFromWatchedFolder).not.toHaveBeenCalledWith('/data/book-dock/nested/inner.pdf');
     expect(ingestService.ingestUnitDirectory).toHaveBeenCalledWith('/data/book-dock/nested', undefined);
     expect(ingestService.ingestUnitDirectory).not.toHaveBeenCalledWith('/data/book-dock/covers');
+  });
+
+  it('comes back to a folder still being written, without taking in its sub-folders meanwhile', async () => {
+    const { service, ingestService } = makeService();
+    ingestService.ingestUnitDirectory.mockResolvedValueOnce({ created: 0, consumedDirectories: new Set(), settled: false });
+    vi.mocked(readdir).mockResolvedValue([{ name: 'CD 1', isDirectory: () => true, isFile: () => false }] as never);
+    const schedule = vi.spyOn(service as any, 'schedule').mockImplementation(() => {});
+
+    await (service as any).walkAndIngest('/data/book-dock/Neuromancer');
+
+    expect(ingestService.ingestUnitDirectory).toHaveBeenCalledTimes(1);
+    expect(ingestService.ingestUnitDirectory).toHaveBeenCalledWith('/data/book-dock/Neuromancer', undefined);
+    expect(schedule).toHaveBeenCalledWith('create', '/data/book-dock/Neuromancer');
   });
 
   it('leaves a directory alone once a unit row has claimed it', async () => {

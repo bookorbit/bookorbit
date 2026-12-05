@@ -58,11 +58,14 @@ export const AI_ERROR_CODES = [
   'too-long',
   'bad-request',
   'cancelled',
+  'quota',
 ] as const;
 export type AiErrorCode = (typeof AI_ERROR_CODES)[number];
 
 export class AiError extends Error {
   override readonly name = 'AiError';
+  /** What the request's attempts were billed before it failed. */
+  spent?: AiUsage;
 
   constructor(
     readonly code: AiErrorCode | (string & {}),
@@ -85,6 +88,24 @@ export function aiErrorCode(error: unknown): string | null {
   return null;
 }
 
+/** The provider's own words for a refusal, secrets already removed, recognised by shape like `aiErrorCode`. */
+export function aiProviderMessage(error: unknown): string | null {
+  if (aiErrorCode(error) === null) return null;
+  const details = (error as { details?: unknown }).details;
+  if (!details || typeof details !== 'object') return null;
+  const message = (details as { providerMessage?: unknown }).providerMessage;
+  return typeof message === 'string' && message.trim() ? message.trim() : null;
+}
+
+/** What a failed request was billed, recognised by shape like `aiErrorCode`. */
+export function aiErrorSpent(error: unknown): AiUsage | null {
+  if (aiErrorCode(error) === null) return null;
+  const spent = (error as { spent?: unknown }).spent;
+  if (!spent || typeof spent !== 'object') return null;
+  const { input, output } = spent as Partial<AiUsage>;
+  return typeof input === 'number' && typeof output === 'number' ? (spent as AiUsage) : null;
+}
+
 export interface AiClientPort {
   /** Throws an `AiError` with a typed code. */
   complete(request: AiRequest): Promise<AiResult>;
@@ -95,13 +116,25 @@ export interface AiSlotsPort {
   resolve(feature: string, slots: readonly AiSlot[]): Promise<{ models: AiJobModels; missing: AiSlot[] }>;
 }
 
-export type AiHealthReason = Extract<AiJobPauseReason, 'provider-auth' | 'provider-down' | 'model-missing' | 'slot-empty'>;
+export type AiHealthReason = Extract<AiJobPauseReason, 'provider-auth' | 'provider-down' | 'model-missing' | 'slot-empty' | 'quota'>;
+
+/** A used-up quota a job's models wait on: the one that ends last, since the job needs them all. */
+export interface AiQuotaHold {
+  /** When the job tries again: the stated reset, or the next check. */
+  until: Date;
+  /** The provider said when the quota resets. */
+  known: boolean;
+  /** The first refusal since a request on the model last went through. */
+  since: Date;
+}
 
 export interface AiHealthPort {
   /** Null while the recorded connections and models work; otherwise why they do not. No request is sent. */
   check(feature: string, models: AiJobModels): Promise<AiHealthReason | null>;
   /** The same answer after testing the connections now. */
   retest(feature: string, models: AiJobModels): Promise<AiHealthReason | null>;
+  /** The used-up quota these models still wait on, or null. No request is sent. */
+  quota(feature: string, models: AiJobModels): Promise<AiQuotaHold | null>;
 }
 
 export type AiReservation = { ok: true } | { ok: false; reason: 'budget' };
@@ -143,7 +176,7 @@ export const DISCONNECTED_AI_JOBS_PORTS: AiJobsPorts = {
     complete: () => Promise.reject(new AiError('off', 'No AI connection is configured')),
   },
   slots: { resolve: (_feature, slots) => Promise.resolve({ models: {}, missing: [...slots] }) },
-  health: { check: () => Promise.resolve('slot-empty'), retest: () => Promise.resolve('slot-empty') },
+  health: { check: () => Promise.resolve('slot-empty'), retest: () => Promise.resolve('slot-empty'), quota: () => Promise.resolve(null) },
   budget: { reserve: () => Promise.resolve({ ok: true }), release: () => Promise.resolve() },
   settings: { get: () => Promise.resolve({ enabled: false, buildsAtOnce: 1 }) },
 };

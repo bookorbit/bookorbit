@@ -4,7 +4,7 @@ ARG NODE_IMAGE=node:26.13.1-trixie-slim
 
 FROM ${NODE_IMAGE} AS builder
 WORKDIR /app
-RUN npm install -g pnpm@11.28.9
+RUN npm install -g pnpm@12.23.0
 
 # The image runs on CPU only: without this, onnxruntime-node downloads its CUDA provider on
 # linux/x64, which cannot load here (no CUDA or cuDNN libraries) and only adds size.
@@ -32,18 +32,30 @@ RUN pnpm --config.verify-deps-before-run=false --filter @bookorbit/types build &
 # Speech models reach the data volume (XDG_DATA_HOME) only through the ghost-story patch; without it
 # they go to the home folder, which is read-only under Compose, and every model download fails.
 RUN cd /deploy && \
-    patched="$(find node_modules/.pnpm -path '*/node_modules/@storyteller-platform/ghost-story/dist/utilities/FileSystem.js')" && \
+    patched="$(find node_modules/.pnpm -path '*/node_modules/@storyteller/ghost-story/dist/utilities/FileSystem.js')" && \
     if [ -z "$patched" ] || grep -L 'process.env\["XDG_DATA_HOME"\]' $patched | grep -q .; then \
-      echo "ghost-story in the image lacks patches/@storyteller-platform__ghost-story@0.3.4.patch" >&2; exit 1; \
+      echo "ghost-story in the image lacks patches/@storyteller__ghost-story@0.3.5.patch" >&2; exit 1; \
     fi
 
 FROM ${NODE_IMAGE} AS runtime
+ARG TARGETARCH
 WORKDIR /app
 # The worker never runs npm, and the npm bundled with the base image carries its own copies of
 # packages such as undici and brace-expansion that the workspace overrides cannot reach.
+# Mesa's Vulkan drivers let READ_ALOUD_CTC_DEVICE=webgpu reach an AMD or Intel GPU passed in through
+# /dev/dri; ONNX Runtime has no WebGPU provider on linux/arm64. Lavapipe, Mesa's CPU driver, is
+# removed: WebGPU on it is slower than the cpu device, and it would let the startup probe pass on a
+# host whose GPU was never passed in.
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     apt-get install -y --no-install-recommends ca-certificates ffmpeg tini && \
+    if [ "$TARGETARCH" = "amd64" ]; then \
+      apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers && \
+      rm -f /usr/share/vulkan/icd.d/lvp_icd*.json && \
+      ls /usr/share/vulkan/icd.d | grep -q '^radeon_icd' && \
+      ls /usr/share/vulkan/icd.d | grep -q '^intel_icd' && \
+      ! ls /usr/share/vulkan/icd.d | grep -q '^lvp_icd'; \
+    fi && \
     rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
     mkdir -p /data/read-aloud/jobs /data/read-aloud/tmp /data/read-aloud/ghost-story && \
     chown -R node:node /data

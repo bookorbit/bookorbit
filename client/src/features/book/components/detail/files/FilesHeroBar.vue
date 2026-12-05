@@ -56,12 +56,7 @@ function childrenWidth(element: HTMLElement): number {
   return children.reduce((total, child) => total + child.getBoundingClientRect().width, 0) + Math.max(0, children.length - 1) * gap
 }
 
-/**
- * Stack once one row would leave the title less than its minimum. A container breakpoint guessed
- * this and guessed wrong: the stat values, the read-aloud entry and every translation change how
- * much room the row needs, and a squeezed title painted its folder over the stats. The children's
- * own widths do not depend on the arrangement, so one sum decides in both directions.
- */
+/** Stack once the single-row layout would leave less than the minimum space for the title. */
 function measureStacking(): void {
   const hero = heroRef.value
   const stats = statsRef.value
@@ -71,9 +66,16 @@ function measureStacking(): void {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
   const available = hero.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0)
   const cover = hero.querySelector('.hero-cover')?.getBoundingClientRect().width ?? 0
+  const [fileCountStat, totalSizeStat] = stats.children
+  // Stacking removes the first stat's start padding. The total stat retains the single-row inset.
+  const statPaddingAdjustment =
+    stacked.value && fileCountStat && totalSizeStat
+      ? (parseFloat(getComputedStyle(totalSizeStat).paddingInlineStart) || 0) - (parseFloat(getComputedStyle(fileCountStat).paddingInlineStart) || 0)
+      : 0
+  const statsWidth = childrenWidth(stats) + statPaddingAdjustment
   // The hairline and inset that divide the actions from the stats in a single row.
   const divider = 1 + rem
-  const needed = cover + childrenWidth(stats) + divider + childrenWidth(actions) + ID_MIN_REM * rem + 3 * (parseFloat(style.columnGap) || 0)
+  const needed = cover + statsWidth + divider + childrenWidth(actions) + ID_MIN_REM * rem + 3 * (parseFloat(style.columnGap) || 0)
   stacked.value = stacked.value ? needed > available - UNSTACK_SLACK_PX : needed > available
 }
 

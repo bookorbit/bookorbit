@@ -2,6 +2,7 @@ import type { JobActionKind, JobListItem, JobStatus } from '@bookorbit/types'
 
 import { i18n } from '@/i18n'
 import { formatDate, formatNumber } from '@/i18n/formatters'
+import { quotaResetTime } from '@/features/ai/lib/ai-format'
 import { jobErrorMessageKey, stageLabelKey } from '@/features/read-aloud/lib/read-aloud'
 import { storyGuidePhaseText } from '@/features/story-guide/lib/story-guide-copy'
 import { storyGuidePhase } from '@/features/story-guide/lib/story-guide-presentation'
@@ -113,12 +114,24 @@ export function jobReasonText(item: Pick<JobListItem, 'type' | 'shape' | 'status
   if (item.type === 'read-along') return readAlongReasonText(item)
   if (item.shape === 'queue') return summaryReasonText(item)
   if (item.status !== 'paused' && item.status !== 'failed' && item.status !== 'needs-you') return null
+  if (item.type === 'story-guide' && item.status === 'failed' && item.reason === 'error' && item.extra?.providerMessage) {
+    return t('aiArea.activity.reasons.providerRefused')
+  }
+  if (item.type === 'story-guide' && item.reason === 'quota') return quotaReasonText(item)
   if (item.type === 'story-guide' && item.reason && AI_REASONS.has(item.reason)) return t(`aiArea.activity.reasons.${item.reason}`)
   const key = reasonKey(item.type, item.reason)
   if (key) return t(key)
   if (item.status === 'needs-you') return t('jobsArea.reasons.needsYou')
   if (item.status === 'paused') return item.reason === 'user' ? t('aiArea.activity.reasons.user') : t('aiArea.activity.reasons.pausedOther')
   return t(typeKey(item.type, 'failedDefault') ?? 'aiArea.activity.reasons.error')
+}
+
+/** A build waiting on a used-up quota says when it picks up again, when the provider said. */
+function quotaReasonText(item: Pick<JobListItem, 'status' | 'extra'>): string {
+  if (item.status === 'failed') return t('aiArea.activity.reasons.quotaGaveUp')
+  const quota = item.extra?.quota
+  const time = quota?.known ? quotaResetTime(quota.until) : null
+  return time ? t('aiArea.activity.reasons.quotaUntil', { time }) : t('aiArea.activity.reasons.quota')
 }
 
 /** A summary row counts what it stands for: the books to review, or the ones that failed. */

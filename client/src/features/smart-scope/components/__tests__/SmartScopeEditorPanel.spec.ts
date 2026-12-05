@@ -87,6 +87,20 @@ describe('SmartScopeEditorPanel', () => {
     expect(wrapper.find(KOBO_SWITCH).attributes('aria-checked')).toBe('false')
   })
 
+  it('previews the match count with linked editions counted once, like the scope itself', async () => {
+    vi.useFakeTimers()
+    try {
+      await openPanel(makeSmartScope())
+      await vi.advanceTimersByTimeAsync(450)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const [url, init] = mockState.api.mock.calls[0]!
+    expect(url).toBe('/api/v1/books/query')
+    expect(JSON.parse(String(init?.body))).toMatchObject({ collapseLinked: true })
+  })
+
   it('shows a private scope as not shared', async () => {
     const wrapper = await openPanel(makeSmartScope({ isPublic: false, syncToKobo: true }))
 

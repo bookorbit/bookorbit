@@ -35,6 +35,8 @@ export type TaxonomyLibraryCount = {
   id: number;
   name: string;
   bookCount: number;
+  /** `bookCount` with linked editions counted once. */
+  workCount: number;
 };
 
 export type TaxonomyDetail = {
@@ -43,6 +45,8 @@ export type TaxonomyDetail = {
   name: string;
   /** Visible books across every library the viewer can open. */
   bookCount: number;
+  /** `bookCount` with linked editions counted once, also when they sit in different libraries. */
+  workCount: number;
   /** The libraries holding those books, most books first. */
   libraries: TaxonomyLibraryCount[];
 };

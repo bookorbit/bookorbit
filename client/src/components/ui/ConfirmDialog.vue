@@ -21,7 +21,7 @@ const props = withDefaults(
   { busy: false, destructive: true, confirmDisabled: false },
 )
 
-const emit = defineEmits<{ confirm: []; cancel: [] }>()
+const emit = defineEmits<{ confirm: []; cancel: []; closeAutoFocus: [event: Event] }>()
 
 const { t } = useI18n()
 
@@ -47,6 +47,10 @@ function handleConfirm() {
 function handleCancel() {
   if (!props.busy) emit('cancel')
 }
+
+function handleCloseAutoFocus(event: Event) {
+  emit('closeAutoFocus', event)
+}
 </script>
 
 <template>
@@ -56,6 +60,7 @@ function handleCancel() {
       <DialogContent
         aria-modal="true"
         class="fixed left-1/2 top-1/2 z-[70] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-card p-6 shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        @close-auto-focus="handleCloseAutoFocus"
       >
         <div class="flex items-start gap-3">
           <div v-if="destructive" class="flex size-10 shrink-0 items-center justify-center rounded-full bg-destructive/10">

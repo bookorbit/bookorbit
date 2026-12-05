@@ -182,6 +182,7 @@ export interface BookPlacement {
   folderPath: string;
   status: string;
   organizationMode: string;
+  allowedFormats: string[];
 }
 
 /** The other half of a pair, joined back onto the same table. */
@@ -197,6 +198,7 @@ export interface BookRequestJoinedRow {
   decidedByUsername: string | null;
   decidedByName: string | null;
   targetLibraryName: string | null;
+  targetLibraryReadOnly?: boolean | null;
 }
 
 /** A book that shares a title with a search candidate, plus the authors that decide the match. */
@@ -520,6 +522,7 @@ export class BookRequestRepository {
         requesterUsername: users.username,
         requesterName: users.name,
         targetLibraryName: libraries.name,
+        targetLibraryReadOnly: libraries.readOnly,
       })
       .from(bookRequests)
       .innerJoin(users, eq(users.id, bookRequests.userId))
@@ -661,6 +664,7 @@ export class BookRequestRepository {
         folderPath: books.folderPath,
         status: books.status,
         organizationMode: libraries.organizationMode,
+        allowedFormats: libraries.allowedFormats,
       })
       .from(books)
       .innerJoin(libraries, eq(libraries.id, books.libraryId))

@@ -25,6 +25,7 @@ import { AnnotationSyncRepository } from './annotation-sync.repository';
 import { AnnotationRepository, type HubAccess, type HubAnnotationRow, type HubFilters, type HubSort } from './annotation.repository';
 import { DevicePositionRebuilderRegistry } from './device-position-rebuilder';
 import type { AnnotationBulkDto, AnnotationExportQueryDto, AnnotationHubQueryDto } from './dto/annotation-hub.dto';
+import { parsePagePosition } from './dto/annotation-response.dto';
 
 const BULK_EVENT = 'annotation.bulk';
 const RETRY_EVENT = 'annotation.position_retry';
@@ -107,6 +108,7 @@ export class AnnotationHubService {
           { origin: 'web', count: Number(statsRow?.web ?? 0) },
           { origin: 'koreader', count: Number(statsRow?.koreader ?? 0) },
           { origin: 'kobo', count: Number(statsRow?.kobo ?? 0) },
+          { origin: 'import', count: Number(statsRow?.import ?? 0) },
         ] as AnnotationHubStats['originBreakdown']
       ).filter((entry) => entry.count > 0),
     };
@@ -154,6 +156,7 @@ export class AnnotationHubService {
           { origin: 'web', count: Number(statsRow?.web ?? 0) },
           { origin: 'koreader', count: Number(statsRow?.koreader ?? 0) },
           { origin: 'kobo', count: Number(statsRow?.kobo ?? 0) },
+          { origin: 'import', count: Number(statsRow?.import ?? 0) },
         ] as AnnotationHubOverview['originBreakdown']
       )
         .filter((entry) => entry.count > 0)
@@ -222,6 +225,7 @@ export class AnnotationHubService {
         cfi: null,
         cfiStatus: null,
         cfiExtras: null,
+        isbn: null,
         bookTitle: null,
         author: null,
         jumpFileId: null,
@@ -335,6 +339,7 @@ export class AnnotationHubService {
       jumpFileId: row.jumpFileId,
       jumpFileFormat: row.jumpFileFormat,
       pageno: row.pageno,
+      page: parsePagePosition(row.pagePos0),
       starredAt: row.starredAt ? row.starredAt.toISOString() : null,
     };
   }

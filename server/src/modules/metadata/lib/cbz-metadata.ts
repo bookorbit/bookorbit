@@ -4,6 +4,7 @@ import { createExtractorFromData, UnrarError } from 'node-unrar-js';
 import { parseSeriesIndex } from '@bookorbit/types';
 import { extractCbzZipEntry, isSupportedCbzZipCompression, readCbzZipIndex } from '../../../common/cbz-zip-reader';
 import { getSevenZip } from '../../../common/sevenzip';
+import { identifyComicInfoLink, splitComicInfoWeb, type ComicInfoLinkProviderKey } from '../../../common/utils/comic-info-web.utils';
 import { parsePublishedDateKey, parsePublishedYear } from '../../../common/utils/published-date.utils';
 import { normalizeSeriesTotalBooks } from '../../../common/utils/series-total-books.utils';
 import { cleanupSevenZipArtifacts, createSevenZipTempId, type SevenZipInstance } from './sevenzip-vfs';
@@ -89,38 +90,13 @@ function parseProjectxManagedNotes(notes: string | null): Map<string, string> {
   return fields;
 }
 
-function parseProviderIdsFromWebUrl(
-  webUrl: string | null,
-): Partial<Record<'goodreadsId' | 'amazonId' | 'hardcoverId' | 'googleBooksId' | 'openLibraryId' | 'koboId', string>> {
-  if (!webUrl) return {};
-
-  if (webUrl.startsWith('https://www.goodreads.com/book/show/')) {
-    return { goodreadsId: webUrl.slice('https://www.goodreads.com/book/show/'.length) || '' };
+function parseProviderIdsFromWeb(web: string | null): Partial<Record<ComicInfoLinkProviderKey, string>> {
+  const ids: Partial<Record<ComicInfoLinkProviderKey, string>> = {};
+  for (const link of splitComicInfoWeb(web)) {
+    const provider = identifyComicInfoLink(link);
+    if (provider) ids[provider.key] ??= provider.id;
   }
-  if (webUrl.startsWith('https://www.amazon.com/dp/')) {
-    return { amazonId: webUrl.slice('https://www.amazon.com/dp/'.length) || '' };
-  }
-  if (webUrl.startsWith('https://hardcover.app/books/')) {
-    return { hardcoverId: webUrl.slice('https://hardcover.app/books/'.length) || '' };
-  }
-  if (webUrl.startsWith('https://books.google.com/books?id=')) {
-    return { googleBooksId: webUrl.slice('https://books.google.com/books?id='.length) || '' };
-  }
-  if (webUrl.startsWith('https://openlibrary.org/works/')) {
-    return { openLibraryId: webUrl.slice('https://openlibrary.org/works/'.length) || '' };
-  }
-  if (webUrl.startsWith('https://www.kobo.com/us/en/ebook/')) {
-    return { koboId: webUrl.slice('https://www.kobo.com/us/en/ebook/'.length) || '' };
-  }
-
-  return {};
-}
-
-function parseComicVineIdFromWebUrl(webUrl: string | null): string | null {
-  if (!webUrl) return null;
-  // Web may hold multiple space-separated URLs, so scan rather than match a fixed prefix.
-  // 4000- must start a path segment, otherwise a segment merely ending in it, such as "14000-777", matches too.
-  return /comicvine\.gamespot\.com\/(?:[^\s]*\/)?4000-(\d+)/i.exec(webUrl)?.[1] ?? null;
+  return ids;
 }
 
 function parseComicVineIdFromNotes(notes: string | null): string | null {
@@ -134,7 +110,7 @@ function parseCbxRating(value: string | null): number | null {
   if (!value) return null;
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return null;
-  return Math.min(10, Math.max(0, parsed * 2));
+  return Math.min(5, Math.max(0, parsed));
 }
 
 function parseIsbn13(value: string | null): string | null {
@@ -170,10 +146,9 @@ function parseComicInfoXml(xmlBuf: Buffer): ParsedCbzMetadata | null {
         ? (parsePublishedDateKey(`${year}-${String(Math.floor(month)).padStart(2, '0')}-${String(Math.floor(day)).padStart(2, '0')}`) ?? null)
         : null;
     const notesText = str('Notes');
-    const webText = str('Web');
     const managedNotes = parseProjectxManagedNotes(notesText);
-    const providerIdsFromWeb = parseProviderIdsFromWebUrl(webText);
-    const comicvineId = managedNotes.get('comicvineId') ?? parseComicVineIdFromWebUrl(webText) ?? parseComicVineIdFromNotes(notesText) ?? null;
+    const providerIdsFromWeb = parseProviderIdsFromWeb(str('Web'));
+    const comicvineId = managedNotes.get('comicvineId') ?? providerIdsFromWeb.comicvineId ?? parseComicVineIdFromNotes(notesText) ?? null;
 
     const genres = splitDelimited(str('Genre'));
     const tags = splitDelimited(str('Tags'));

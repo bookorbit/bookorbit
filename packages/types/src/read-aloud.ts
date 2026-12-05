@@ -62,6 +62,7 @@ export type ReadAloudQuartzNetLanguage = (typeof READ_ALOUD_QUARTZNET_LANGUAGES)
 export const READ_ALOUD_MAX_AUDIO_FILES = 2000;
 
 export type ReadAloudEligibilityReason =
+  | "library_read_only"
   | "worker_not_configured"
   | "worker_unavailable"
   | "worker_incompatible"
@@ -248,6 +249,11 @@ export type ReadAloudJob = {
   /** Until when a failed job keeps its work files, so Retry resumes instead of starting over. */
   retryableUntil: string | null;
 };
+
+/** In `app-info`: whether this server has a read-aloud worker set up, reachable or not. */
+export interface ReadAloudAppInfo {
+  workerConfigured: boolean;
+}
 
 export type ReadAloudCapability = {
   model: "quartznet15x5";

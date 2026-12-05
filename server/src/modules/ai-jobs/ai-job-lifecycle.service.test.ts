@@ -1,6 +1,12 @@
 import type { AiJobRow } from '../../db/schema';
 import { AiJobLifecycle } from './ai-job-lifecycle.service';
-import { AI_JOBS_MAX_ATTEMPTS, AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS, AI_JOBS_STEP_CACHE_TTL_MS } from './ai-jobs.constants';
+import {
+  AI_JOBS_MAX_ATTEMPTS,
+  AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS,
+  AI_JOBS_QUOTA_GIVE_UP_MS,
+  AI_JOBS_QUOTA_UNKNOWN_GIVE_UP_MS,
+  AI_JOBS_STEP_CACHE_TTL_MS,
+} from './ai-jobs.constants';
 import { createRunnerHarness } from './testing/in-memory-ai-jobs';
 
 function makeLifecycle() {
@@ -10,6 +16,7 @@ function makeLifecycle() {
     listResumable: vi.fn<(features: readonly string[], limit: number) => Promise<AiJobRow[]>>(() => Promise.resolve([])),
     resumePaused: vi.fn((id: string) => Promise.resolve({ id, status: 'queued' } as AiJobRow)),
     failPaused: vi.fn((id: string) => Promise.resolve({ id, status: 'failed', reason: 'provider-down' } as AiJobRow)),
+    switchPauseReason: vi.fn((id: string, _from: string, to: string) => Promise.resolve({ id, status: 'paused', reason: to } as AiJobRow)),
   };
   const steps = { removeUnused: vi.fn(() => Promise.resolve(0)) };
   const pauses = { blocker: vi.fn((): Promise<string | null> => Promise.resolve(null)) };
@@ -152,6 +159,96 @@ describe('AiJobLifecycle.resumePaused', () => {
 
     l.jobs.listResumable.mockRejectedValueOnce(new Error('database down'));
     await expect(l.lifecycle.resumePaused()).resolves.toBeUndefined();
+  });
+
+  describe('used-up quota', () => {
+    const hold = (sinceAgoMs: number, known: boolean, untilInMs = 60_000) => ({
+      since: new Date(Date.now() - sinceAgoMs),
+      until: new Date(Date.now() + untilInMs),
+      known,
+    });
+
+    it('keeps waiting while the quota holds, and resumes once the wait is over', async () => {
+      const l = makeLifecycle();
+      const row = l.h.job(2, { status: 'paused', reason: 'quota', pausedAt: new Date() });
+      l.h.portsState.quota = hold(60 * 60_000, true);
+      l.pauses.blocker.mockResolvedValueOnce('quota');
+      l.jobs.listResumable.mockResolvedValueOnce([row]);
+      await l.lifecycle.resumePaused();
+      expect(l.jobs.resumePaused).not.toHaveBeenCalled();
+      expect(l.jobs.switchPauseReason).not.toHaveBeenCalled();
+
+      l.h.portsState.quota = null;
+      l.jobs.listResumable.mockResolvedValueOnce([row]);
+      await l.lifecycle.resumePaused();
+      expect(l.jobs.resumePaused).toHaveBeenCalledWith(row.id);
+      expect(l.activity.record).toHaveBeenCalledWith(row.id, 'info', null, 'resumed', { reason: 'quota', by: 'auto' });
+    });
+
+    it('waits up to 35 days for a quota whose reset the provider stated, so a monthly allowance comes back', async () => {
+      const l = makeLifecycle();
+      const row = l.h.job(2, { status: 'paused', reason: 'quota', pausedAt: new Date() });
+      l.h.portsState.quota = hold(AI_JOBS_QUOTA_GIVE_UP_MS - 60_000, true);
+      l.pauses.blocker.mockResolvedValueOnce('quota');
+      l.jobs.listResumable.mockResolvedValueOnce([row]);
+      await l.lifecycle.resumePaused();
+      expect(l.jobs.failPaused).not.toHaveBeenCalled();
+
+      l.h.portsState.quota = hold(AI_JOBS_QUOTA_GIVE_UP_MS + 60_000, true);
+      l.jobs.listResumable.mockResolvedValueOnce([row]);
+      await l.lifecycle.resumePaused();
+      expect(l.jobs.failPaused).toHaveBeenCalledWith(row.id, 'quota');
+    });
+
+    it('gives up after 8 days on a quota that never said when it resets, releasing the budget and notifying', async () => {
+      const l = makeLifecycle();
+      const row = l.h.job(2, { status: 'paused', reason: 'quota', pausedAt: new Date() });
+      l.h.portsState.quota = hold(AI_JOBS_QUOTA_UNKNOWN_GIVE_UP_MS + 60_000, false);
+      l.jobs.listResumable.mockResolvedValueOnce([row]);
+      await l.lifecycle.resumePaused();
+      expect(l.jobs.failPaused).toHaveBeenCalledWith(row.id, 'quota');
+      expect(l.activity.record).toHaveBeenCalledWith(row.id, 'error', null, 'failed', {
+        reason: 'quota',
+        detail: "The provider's quota stayed used up for 8 days",
+      });
+      expect(l.release).toHaveBeenCalledWith(row.id);
+      expect(l.notifier.notify).toHaveBeenCalledTimes(1);
+      expect(l.pauses.blocker).not.toHaveBeenCalled();
+    });
+
+    it('never applies the one-day outage limit to a quota wait', async () => {
+      const l = makeLifecycle();
+      const row = l.h.job(2, { status: 'paused', reason: 'quota', pausedAt: new Date(Date.now() - AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS - 60_000) });
+      l.h.portsState.quota = hold(AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS + 60_000, true);
+      l.pauses.blocker.mockResolvedValueOnce('quota');
+      l.jobs.listResumable.mockResolvedValueOnce([row]);
+      await l.lifecycle.resumePaused();
+      expect(l.jobs.failPaused).not.toHaveBeenCalled();
+    });
+
+    it('turns an outage pause into a quota wait once the quota explains it, restarting the clock, and back', async () => {
+      const l = makeLifecycle();
+      const outage = l.h.job(2, { status: 'paused', reason: 'provider-down', pausedAt: new Date(Date.now() - 60 * 60_000) });
+      l.pauses.blocker.mockResolvedValueOnce('quota');
+      l.jobs.listResumable.mockResolvedValueOnce([outage]);
+      await l.lifecycle.resumePaused();
+      expect(l.jobs.switchPauseReason).toHaveBeenCalledWith(outage.id, 'provider-down', 'quota');
+      expect(l.activity.record).toHaveBeenCalledWith(outage.id, 'info', null, 'paused', { reason: 'quota' });
+
+      const waiting = l.h.job(2, { status: 'paused', reason: 'quota', pausedAt: new Date() });
+      l.pauses.blocker.mockResolvedValueOnce('provider-down');
+      l.jobs.listResumable.mockResolvedValueOnce([waiting]);
+      await l.lifecycle.resumePaused();
+      expect(l.jobs.switchPauseReason).toHaveBeenCalledWith(waiting.id, 'quota', 'provider-down');
+    });
+
+    it('leaves other causes as they are', async () => {
+      const l = makeLifecycle();
+      l.pauses.blocker.mockResolvedValueOnce('provider-auth');
+      l.jobs.listResumable.mockResolvedValueOnce([l.h.job(2, { status: 'paused', reason: 'budget', pausedAt: new Date() })]);
+      await l.lifecycle.resumePaused();
+      expect(l.jobs.switchPauseReason).not.toHaveBeenCalled();
+    });
   });
 
   it('runs one pass at a time', async () => {

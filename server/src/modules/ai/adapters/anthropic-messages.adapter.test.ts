@@ -159,6 +159,58 @@ describe('AnthropicMessagesAdapter', () => {
       expect(adapter.parseError(fixture(name))).toMatchObject(expected);
     });
 
+    const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => ({
+      status,
+      headers: new Headers({ 'content-type': 'application/json', ...headers }),
+      text: JSON.stringify(body),
+      durationMs: 1,
+    });
+
+    it("reads a Claude subscription's used-up window as a wait until its reset, even without retry-after", () => {
+      const reset = String(Math.floor(Date.now() / 1000) + 3 * 3600);
+      const error = adapter.parseError(
+        answer(
+          429,
+          { type: 'error', error: { type: 'rate_limit_error', message: 'This request would exceed your rate limit' } },
+          {
+            'anthropic-ratelimit-unified-status': 'rejected',
+            'anthropic-ratelimit-unified-reset': reset,
+            'anthropic-ratelimit-unified-representative-claim': 'five_hour',
+          },
+        ),
+      );
+      expect(error).toMatchObject({ kind: 'rate-limited', status: 429, quota: true });
+      expect(error.resetAfterSeconds).toBeGreaterThan(3 * 3600 - 5);
+    });
+
+    it('reads a spend limit that names when access returns as a wait, on a 429 or a 400', () => {
+      const date = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+      const cases: Array<[number, string]> = [
+        [429, `You have reached your usage tier's monthly spend limit. You will regain access on ${date} at 00:00 UTC.`],
+        [400, `You have reached your specified API usage limits. You will regain access on ${date} at 00:00 UTC.`],
+      ];
+      for (const [status, message] of cases) {
+        const error = adapter.parseError(answer(status, { type: 'error', error: { type: 'rate_limit_error', message } }));
+        expect(error).toMatchObject({ kind: 'rate-limited', status });
+        expect(error.resetAfterSeconds).toBeGreaterThan(4 * 86_400);
+      }
+    });
+
+    it('keeps a spend limit with no date one for the admin', () => {
+      const message = 'You have reached your specified API usage limits.';
+      expect(adapter.parseError(answer(400, { type: 'error', error: { type: 'invalid_request_error', message } })).kind).toBe('spend-limit');
+    });
+
+    it('retries throttling a proxy answers with 400 instead of 429', () => {
+      const response = {
+        status: 400,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: '{"type":"error","error":{"type":"invalid_request_error","message":"Rate limit reached, please slow down"}}',
+        durationMs: 1,
+      };
+      expect(adapter.parseError(response)).toMatchObject({ kind: 'rate-limited', status: 400 });
+    });
+
     it('retries a request timeout', () => {
       const response = {
         status: 408,

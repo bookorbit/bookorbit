@@ -10,8 +10,8 @@ export function useAuthorBooks(authorId: Ref<number>) {
   const items = ref<BookCard[]>([])
   /** Rows, so it keeps matching `items` once a series arrives as a single collapsed card. */
   const total = ref(0)
-  /** Books behind those rows. Equal to `total` while the list is flat. */
-  const bookTotal = ref(0)
+  /** Books behind those rows, linked editions counted once. Equal to `total` until series collapse. */
+  const workTotal = ref(0)
   const loading = ref(false)
   const error = ref<string | null>(null)
 
@@ -53,13 +53,14 @@ export function useAuthorBooks(authorId: Ref<number>) {
         order: order.value,
         libraryId: libraryId.value,
         collapseSeries: collapseSeries.value,
+        collapseLinked: true,
       })
 
       // Dropped on purpose when a reset is queued: these rows answer the previous query.
       if (!resetQueued) {
         items.value = reset ? data.items : [...items.value, ...data.items]
         total.value = data.total
-        bookTotal.value = data.bookTotal
+        workTotal.value = data.workTotal ?? data.bookTotal
         page.value += 1
       }
     } catch (err) {
@@ -76,7 +77,7 @@ export function useAuthorBooks(authorId: Ref<number>) {
   return {
     items,
     total,
-    bookTotal,
+    workTotal,
     loading,
     error,
     hasMore,

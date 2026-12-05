@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { NotificationType } from '@bookorbit/types';
 
+import { METADATA_AUTHORS_REPLACED } from '../metadata/metadata-events.service';
 import { AUTHOR_ENRICHMENT_REASONS } from './author-enrichment-reasons';
 import { AuthorEnrichmentSessionService } from './author-enrichment-session.service';
 import { AuthorMetadataPreferenceResolver } from './metadata/author-metadata-preference-resolver';
@@ -116,6 +118,71 @@ describe('AuthorEnrichmentOrchestratorService', () => {
     );
   });
 
+  describe('authors replaced by imported books', () => {
+    function replacedHandler(): (event: { bookId: number; authorIds: number[] }) => void {
+      service.onModuleInit();
+      const [, handler] = metadataEvents.on.mock.calls.find(([name]) => name === METADATA_AUTHORS_REPLACED)!;
+      return handler;
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('schedules a burst of books with one look at the settings and the queue', async () => {
+      vi.useFakeTimers();
+      const handle = replacedHandler();
+
+      handle({ bookId: 1, authorIds: [10, 11] });
+      handle({ bookId: 2, authorIds: [11] });
+      handle({ bookId: 3, authorIds: [12] });
+      expect(enrichmentConfig.getConfig).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(enrichmentConfig.getConfig).toHaveBeenCalledTimes(1);
+      expect(queueRepo.filterEligibleAuthorIds).toHaveBeenCalledTimes(1);
+      expect(queueRepo.filterEligibleAuthorIds).toHaveBeenCalledWith([10, 11, 12], expect.anything());
+      expect(queueRepo.upsertSchedule).toHaveBeenCalledWith([10, 11, 12], AUTHOR_ENRICHMENT_REASONS.METADATA_REPLACE);
+    });
+
+    it('schedules a large burst without waiting for the window to close', async () => {
+      vi.useFakeTimers();
+      const handle = replacedHandler();
+
+      handle({ bookId: 1, authorIds: Array.from({ length: 500 }, (_, index) => index + 1) });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(queueRepo.upsertSchedule).toHaveBeenCalledTimes(1);
+      expect(queueRepo.upsertSchedule.mock.calls[0][0]).toHaveLength(500);
+    });
+
+    it('still schedules authors gathered just before shutdown', async () => {
+      vi.useFakeTimers();
+      const handle = replacedHandler();
+
+      handle({ bookId: 1, authorIds: [21] });
+      await service.onModuleDestroy();
+
+      expect(queueRepo.upsertSchedule).toHaveBeenCalledWith([21], AUTHOR_ENRICHMENT_REASONS.METADATA_REPLACE);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(queueRepo.upsertSchedule).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs a burst that could not be scheduled instead of leaving the rejection unhandled', async () => {
+      vi.useFakeTimers();
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      enrichmentConfig.getConfig.mockRejectedValue(new Error('settings unavailable'));
+      const handle = replacedHandler();
+
+      handle({ bookId: 1, authorIds: [31, 32] });
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('[author.enrichment.queue] [fail] reason=metadata_replace authorCount=2'));
+      expect(queueRepo.upsertSchedule).not.toHaveBeenCalled();
+    });
+  });
+
   it('does not auto-schedule when auto enrichment is disabled', async () => {
     enrichmentConfig.getConfig.mockResolvedValue({
       enabled: false,
@@ -125,6 +192,54 @@ describe('AuthorEnrichmentOrchestratorService', () => {
 
     await expect(service.scheduleMany([1, 2], AUTHOR_ENRICHMENT_REASONS.METADATA_REPLACE)).resolves.toBe(0);
     expect(queueRepo.upsertSchedule).not.toHaveBeenCalled();
+  });
+
+  it('backs off an empty queue and wakes for authors added by a metadata import', async () => {
+    await (service as any).pollOnce();
+    await (service as any).pollOnce();
+    expect(queueRepo.fetchDue).toHaveBeenCalledTimes(1);
+
+    queueRepo.upsertSchedule.mockResolvedValue(1);
+    await service.schedule(21, AUTHOR_ENRICHMENT_REASONS.METADATA_REPLACE);
+    await (service as any).pollOnce();
+    expect(queueRepo.fetchDue).toHaveBeenCalledTimes(2);
+  });
+
+  it('backs off while a rate-limited author waits, and skips the status count with no session open', async () => {
+    queueRepo.getStatusSummary.mockResolvedValue({ queued: 0, processing: 0, rateLimited: 1, failed: 0, total: 1 });
+    await (service as any).pollOnce();
+    await (service as any).pollOnce();
+    expect(queueRepo.fetchDue).toHaveBeenCalledTimes(1);
+    expect(queueRepo.getStatusSummary).not.toHaveBeenCalled();
+  });
+
+  it('stops polling while paused and wakes when a backfill unpauses it', async () => {
+    (service as any).paused = true;
+    await (service as any).pollOnce();
+    await (service as any).pollOnce();
+    expect(queueRepo.recoverStuckProcessing).toHaveBeenCalledTimes(1);
+    expect(queueRepo.fetchDue).not.toHaveBeenCalled();
+
+    queueRepo.enqueueEligibleLinkedAuthors.mockResolvedValue(2);
+    await service.backfillLinkedAuthors();
+    await vi.waitFor(() => expect(queueRepo.fetchDue).toHaveBeenCalledOnce());
+  });
+
+  it('looks for stuck rows at most every five minutes', async () => {
+    vi.useFakeTimers();
+    try {
+      await (service as any).pollOnce();
+      service['idlePoll'].wake();
+      await (service as any).pollOnce();
+      expect(queueRepo.recoverStuckProcessing).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      service['idlePoll'].wake();
+      await (service as any).pollOnce();
+      expect(queueRepo.recoverStuckProcessing).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('pollOnce processes due rows and marks them done on success', async () => {
@@ -362,7 +477,7 @@ describe('AuthorEnrichmentOrchestratorService', () => {
 
   it('resets processing rows and starts polling on bootstrap', async () => {
     await service.onApplicationBootstrap();
-    service.onModuleDestroy();
+    await service.onModuleDestroy();
 
     expect(queueRepo.resetAllProcessingOnBoot).toHaveBeenCalled();
     expect(enrichmentConfig.isPaused).toHaveBeenCalled();

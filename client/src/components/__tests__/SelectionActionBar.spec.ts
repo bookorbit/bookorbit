@@ -97,6 +97,16 @@ describe('SelectionActionBar demo restriction', () => {
     expect(wrapper.find('[data-testid="action-bulk-unlock-metadata"]').exists()).toBe(true)
   })
 
+  it('names every icon-only control for assistive technology', async () => {
+    const wrapper = mountBar()
+    await wrapper.setProps({ inCollection: true })
+
+    const unnamed = wrapper
+      .findAll('button')
+      .filter((button) => button.find('svg').exists() && button.text().trim() === '' && !button.attributes('aria-label'))
+    expect(unnamed.map((button) => button.html().slice(0, 80))).toEqual([])
+  })
+
   it('hides edit-individually while the selection is query-scoped but keeps the bulk editor', () => {
     const wrapper = mount(SelectionActionBar, {
       props: { visible: true, count: 5000, inCollection: false, inFlight: null, queryScoped: true },
@@ -121,6 +131,16 @@ describe('SelectionActionBar demo restriction', () => {
     expect(wrapper.find('[data-testid="action-bulk-embed-audio-cover"]').exists()).toBe(false)
   })
 
+  it('exports the story guides of a selection for those who may build them', async () => {
+    expect(mountBar().find('[data-testid="action-export-story-guides"]').exists()).toBe(false)
+    permissionState.allowed = new Set(['library_generate_story_guide'])
+    const wrapper = mountBar()
+    await wrapper.get('[data-testid="action-export-story-guides"]').trigger('click')
+    expect(wrapper.emitted('export-story-guides')).toHaveLength(1)
+    permissionState.demoRestricted = true
+    expect(mountBar().find('[data-testid="action-bulk-metadata-menu"]').exists()).toBe(false)
+  })
+
   it('hides bulk-edit controls for demo-restricted accounts', () => {
     permissionState.demoRestricted = true
     const wrapper = mountBar()
@@ -132,6 +152,14 @@ describe('SelectionActionBar demo restriction', () => {
     expect(wrapper.find('[data-testid="action-bulk-set-rating"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="action-bulk-metadata-menu"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="action-add-to-collection"]').exists()).toBe(true)
+  })
+
+  it('offers bulk personal ratings to an account without metadata edit access', () => {
+    permissionState.allowed = new Set()
+    const wrapper = mountBar()
+
+    expect(wrapper.find('[data-testid="action-bulk-set-rating"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="action-bulk-edit-metadata"]').exists()).toBe(false)
   })
 
   it('emits add/send/download/metadata-export/reading-state/rating actions from default controls', async () => {
@@ -160,11 +188,8 @@ describe('SelectionActionBar demo restriction', () => {
 
     await wrapper.find('[data-testid="action-bulk-set-rating"]').trigger('click')
     await nextTick()
-    await wrapper
-      .findAll('button')
-      .find((btn) => btn.text() === '5')
-      ?.trigger('click')
-    expect(wrapper.emitted('set-rating')?.[0]).toEqual([5])
+    await wrapper.get('[data-rating="4.5"]').trigger('click')
+    expect(wrapper.emitted('set-rating')?.[0]).toEqual([4.5])
   })
 
   it('emits bulk metadata actions from Metadata menu', async () => {
@@ -298,7 +323,7 @@ describe('SelectionActionBar demo restriction', () => {
 
   it('requires DELETE confirmation text when count exceeds 50', async () => {
     const wrapper = mount(SelectionActionBar, {
-      props: { visible: true, count: 75, inCollection: false, inFlight: null },
+      props: { visible: true, count: 75, canDelete: true, inCollection: false, inFlight: null },
       global: globalStubs,
     })
 
@@ -400,7 +425,7 @@ describe('SelectionActionBar link action', () => {
 
   function mountWithLink(link: LinkSelectionState | null, extra: Record<string, unknown> = {}) {
     return mount(SelectionActionBar, {
-      props: { visible: true, count: 2, inCollection: false, inFlight: null, link, ...extra },
+      props: { visible: true, count: 2, canDelete: true, inCollection: false, inFlight: null, link, ...extra },
       global: linkStubs,
     })
   }
@@ -424,17 +449,17 @@ describe('SelectionActionBar link action', () => {
     const wrapper = mountWithLink({ disabledReason: null })
     const item = wrapper.get('[data-testid="action-link-books"]')
     expect(item.attributes('aria-disabled')).toBeUndefined()
-    expect(item.text()).toContain('Link...')
+    expect(item.text()).toContain('Group as editions...')
 
     await item.trigger('click')
     expect(wrapper.emitted('link')).toHaveLength(1)
   })
 
   it.each([
-    { reason: 'queryScoped', text: 'Select the books one by one to link them' },
-    { reason: 'tooFew', text: 'Select at least two books to link' },
-    { reason: 'tooMany', text: `Link up to ${BOOK_LINK_MAX_MEMBERS} books at a time` },
-    { reason: 'notEditable', text: 'Only books in libraries you can edit can be linked' },
+    { reason: 'queryScoped', text: 'Select the books one by one to group them as editions' },
+    { reason: 'tooFew', text: 'Select at least two books to group as editions' },
+    { reason: 'tooMany', text: `Group up to ${BOOK_LINK_MAX_MEMBERS} editions at a time` },
+    { reason: 'notEditable', text: 'Only books in libraries you can edit can be grouped as editions' },
   ] as const)('shows the $reason reason and does not emit', async ({ reason, text }) => {
     const wrapper = mountWithLink({ disabledReason: reason })
     const item = wrapper.get('[data-testid="action-link-books"]')
@@ -456,10 +481,10 @@ describe('SelectionActionBar link action', () => {
     expect(wrapper.get('[data-testid="action-merge-books-reason"]').text()).toBe('Only books in libraries you can edit can be merged')
   })
 
-  it('says linked books are not affected when deleting a selection that holds them', async () => {
+  it('says other editions are not affected when deleting a selection that holds them', async () => {
     const wrapper = mountWithLink(null, { linkedSelected: true })
     await wrapper.get('[data-testid="action-delete"]').trigger('click')
-    expect(wrapper.get('[data-testid="delete-linked-note"]').text()).toBe('Books linked with the selection are not affected.')
+    expect(wrapper.get('[data-testid="delete-linked-note"]').text()).toBe('Other editions of the selected books are not affected.')
   })
 
   it('leaves the delete confirmation alone for a selection without linked books', async () => {
@@ -467,6 +492,18 @@ describe('SelectionActionBar link action', () => {
     await wrapper.get('[data-testid="action-delete"]').trigger('click')
     expect(wrapper.text()).toContain('Delete 2 books?')
     expect(wrapper.find('[data-testid="delete-linked-note"]').exists()).toBe(false)
+  })
+
+  it('dismisses the delete confirmation when the selection becomes ineligible', async () => {
+    const wrapper = mountWithLink(null)
+    await wrapper.get('[data-testid="action-delete"]').trigger('click')
+    expect(wrapper.text()).toContain('Delete 2 books?')
+
+    await wrapper.setProps({ canDelete: false })
+
+    expect(wrapper.find('[data-testid="action-delete"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Delete 2 books?')
+    expect(wrapper.emitted('delete')).toBeUndefined()
   })
 })
 

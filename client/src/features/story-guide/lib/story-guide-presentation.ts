@@ -1,4 +1,4 @@
-import type { AiJobModels, StoryGuideEstimate, StoryGuideJob, StoryGuideStatus } from '@bookorbit/types'
+import type { AiJobModels, StoryGuideBuildReason, StoryGuideEstimate, StoryGuideJob, StoryGuideSource, StoryGuideStatus } from '@bookorbit/types'
 
 /** Something a manager can do to a book's guide, from the card's menu or a row's own button. */
 export type StoryGuideAction =
@@ -15,6 +15,24 @@ export type StoryGuideAction =
   /** Clears a failed job: the cancel route. */
   | 'dismiss'
   | 'delete'
+  /** Yes to the guide of another copy that the status offers. */
+  | 'useOffer'
+  /** No to it, for this copy. */
+  | 'skipOffer'
+  /** Puts back the guide an import replaced. */
+  | 'restore'
+  | 'export'
+  | 'import'
+  /** Opens an imported guide that waits for a decision. */
+  | 'decideImport'
+
+/** The actions that open a dialog of their own. The others are sent to the server at once, or after a confirmation. */
+export type StoryGuideDialogAction = Extract<StoryGuideAction, 'export' | 'import' | 'decideImport'>
+export type StoryGuideServerAction = Exclude<StoryGuideAction, StoryGuideDialogAction>
+
+export function isStoryGuideDialogAction(action: StoryGuideAction): action is StoryGuideDialogAction {
+  return action === 'export' || action === 'import' || action === 'decideImport'
+}
 
 export const DESTRUCTIVE_STORY_GUIDE_ACTIONS: ReadonlySet<StoryGuideAction> = new Set(['cancelBuild', 'delete'])
 
@@ -39,10 +57,16 @@ export type StoryGuideNotice =
         | 'lowCoverage'
         | 'requester'
         | 'sourceChanged'
+        /** The provider's quota stayed used up past the wait. */
+        | 'quotaGaveUp'
         /** `error`, and any reason this version does not know. */
         | 'couldNotBuild'
     }
+  /** Waiting on a used-up quota; `until` only when the provider said when it resets. */
+  | { kind: 'pausedQuota'; until: string | null }
   | { kind: 'tooLong'; limit: number | null }
+  /** The book's language, when the server knows it, and the languages guides are built in; empty from a server that does not say. */
+  | { kind: 'language'; language: string | null; languages: string[] }
 
 /** Whose build a row is about: a book's first, or a new one beside the guide in use. */
 export type StoryGuideProgressTitle = 'storyGuide' | 'updating' | 'rebuilding'
@@ -52,9 +76,17 @@ export type StoryGuidePhase =
   | { kind: 'reading' | 'findingNames' | 'checkingWho' | 'findingTies' | 'finishing' | 'building' }
   | { kind: 'writing' | 'summarizing'; chapter: number | null; total: number | null }
 
+/** Another copy of the book: its format, and its book when that is not this one. */
+export interface StoryGuideCopy {
+  format: string | null
+  book: { id: number; title: string | null } | null
+}
+
 export type StoryGuideRow =
   /** No guide and no job, building allowed. */
-  | { kind: 'buildCard'; estimate: StoryGuideEstimate | null }
+  | { kind: 'buildCard'; estimate: StoryGuideEstimate | null; canImport: boolean }
+  /** No guide, and this server builds none, but one from a file can be used. */
+  | { kind: 'importCard'; settingsHint: boolean }
   /** The server has not read the file yet. */
   | { kind: 'checking' }
   /** Why a book cannot be built or a job stopped, with the actions that fix it. */
@@ -71,12 +103,22 @@ export type StoryGuideRow =
   | { kind: 'progress'; title: StoryGuideProgressTitle; phase: StoryGuidePhase; fraction: number | null; minutesLeft: number | null }
   /** An outdated guide, or one built with models the slots no longer use. */
   | { kind: 'update' }
+  /** Another copy of the book has a guide that fits this one, but not all of it: a person decides. */
+  | { kind: 'offer'; from: StoryGuideCopy; gap: boolean; missing: string[] }
+  /** An imported guide of the caller's is being checked, or waits for a decision. */
+  | { kind: 'pendingImport'; id: number; checking: boolean; hasGuide: boolean }
+  /** The guide that an import, or putting an earlier one back, replaced can be put back. */
+  | { kind: 'previous'; imported: boolean; until: Date | null }
 
 /** When the guide in use was built, with which models, and how much of the book it covers (0 to 1). */
 export interface StoryGuideBuiltNote {
   builtAt: Date | null
   models: string[]
   coverage: number | null
+  /** Whose guide it is when it was not built for this copy; `unknown` when that copy cannot be opened. */
+  from: StoryGuideCopy | 'unknown' | null
+  /** When it was imported, for one that came from a file. */
+  importedAt: Date | null
 }
 
 /** Everything the book page shows from a status, derived in one place. */
@@ -126,6 +168,7 @@ const FIXABLE_IN_SETTINGS: ReadonlySet<StoryGuideNotice['kind']> = new Set([
 ])
 
 const OVER_ESTIMATE = 'over-estimate'
+const QUOTA = 'quota'
 const USER_PAUSE = 'user'
 
 function lookup(table: Record<string, StoryGuideNotice['kind']>, reason: string | null | undefined): StoryGuideNotice['kind'] | null {
@@ -141,8 +184,31 @@ function failedNotice(reason: string | null | undefined): StoryGuideNotice {
   return { kind: lookup(FAILED_NOTICES, reason) ?? 'couldNotBuild' } as StoryGuideNotice
 }
 
-function refusalNotice(reason: string, limit: number | undefined): StoryGuideNotice {
+/** The server names a quota in `quota`, keeping `reason` at `provider-down` for apps that predate it. */
+function isQuota(job: StoryGuideJob): boolean {
+  return job.reason === QUOTA || (typeof job.quota === 'object' && job.quota !== null)
+}
+
+function quotaNotice(job: StoryGuideJob): StoryGuideNotice {
+  const quota = job.quota
+  const until = quota?.known === true && typeof quota.until === 'string' ? quota.until : null
+  return { kind: 'pausedQuota', until }
+}
+
+function stringsOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.length > 0) : []
+}
+
+function refusalNotice(reason: string, build: Extract<StoryGuideStatus['build'], { allowed: false }>): StoryGuideNotice {
+  const limit = build.limit
   if (reason === 'too-long') return { kind: 'tooLong', limit: typeof limit === 'number' ? limit : null }
+  if (reason === 'language') {
+    return {
+      kind: 'language',
+      language: typeof build.language === 'string' && build.language ? build.language : null,
+      languages: stringsOf(build.languages),
+    }
+  }
   return { kind: lookup(REFUSAL_NOTICES, reason) ?? 'couldNotBuild' } as StoryGuideNotice
 }
 
@@ -215,13 +281,26 @@ function parseDate(value: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
+function copyOf(source: StoryGuideSource, bookId: number | null): StoryGuideCopy {
+  return { format: source.format || null, book: source.bookId === bookId ? null : { id: source.bookId, title: source.title } }
+}
+
 export interface StoryGuidePresentationInput {
   status: StoryGuideStatus | null
+  /** The book the status is for, to tell its own other files from other books. */
+  bookId?: number | null
   /** The account manages app settings: the AI settings hint under reasons it can fix there. */
   managesSettings?: boolean
   /** Try again just found the same cause still applies. */
   stillTheCase?: boolean
+  /** The server writes guides to files. */
+  exports?: boolean
+  /** The server takes guides from files, and this account may import. */
+  imports?: boolean
 }
+
+/** Why a book cannot be built that says nothing against a guide from a file. */
+const IMPORTABLE_REFUSALS: ReadonlySet<StoryGuideBuildReason | undefined> = new Set(['off', 'too-long'])
 
 /**
  * What the book page shows for a status. Only people who can manage guides see anything: the page
@@ -229,8 +308,11 @@ export interface StoryGuidePresentationInput {
  */
 export function storyGuidePresentation({
   status,
+  bookId = null,
   managesSettings = false,
   stillTheCase = false,
+  exports = false,
+  imports = false,
 }: StoryGuidePresentationInput): StoryGuidePresentation {
   if (!status?.canManage) return { rows: [], menu: [], builtNote: null }
   const rows: StoryGuideRow[] = []
@@ -238,9 +320,15 @@ export function storyGuidePresentation({
   const guide = status.guide
   const job = status.job
   const allowed = status.build?.allowed === true
+  const building = job !== null && job.state !== 'failed'
+  const canImport = imports && !building && (allowed || (status.build?.allowed === false && IMPORTABLE_REFUSALS.has(status.build.reason)))
+  const pendingImport = imports && !building ? status.pendingImport : undefined
 
   const hint = (notice: StoryGuideNotice) => managesSettings && FIXABLE_IN_SETTINGS.has(notice.kind)
 
+  if (pendingImport) {
+    rows.push({ kind: 'pendingImport', id: pendingImport.id, checking: pendingImport.status === 'checking', hasGuide: guide !== null })
+  }
   if (job) {
     const title = progressTitle(job, guide !== null)
     switch (job.state) {
@@ -252,7 +340,7 @@ export function storyGuidePresentation({
         break
       }
       case 'paused': {
-        const notice = pausedNotice(job.reason)
+        const notice = isQuota(job) ? quotaNotice(job) : pausedNotice(job.reason)
         const overEstimate = job.reason === OVER_ESTIMATE
         const userPause = job.reason === USER_PAUSE
         const proceed: StoryGuideAction = overEstimate ? 'keepBuilding' : userPause ? 'resume' : 'retry'
@@ -268,7 +356,7 @@ export function storyGuidePresentation({
         break
       }
       case 'failed': {
-        const notice = failedNotice(job.reason)
+        const notice: StoryGuideNotice = isQuota(job) ? { kind: 'quotaGaveUp' } : failedNotice(job.reason)
         rows.push({ kind: 'notice', title, notice, actions: ['retry', 'dismiss'], settingsHint: hint(notice), stillTheCase: false })
         menu.push('retry', 'dismiss')
         break
@@ -284,18 +372,29 @@ export function storyGuidePresentation({
         })
         menu.push('cancelBuild')
     }
+  } else if (!guide && pendingImport) {
+    if (allowed) menu.push('build')
+  } else if (!guide && status.offer && !status.offer.skipped) {
+    const { source, gap, missing } = status.offer
+    rows.push({ kind: 'offer', from: copyOf(source, bookId), gap: gap === true, missing: stringsOf(missing) })
+    menu.push('useOffer')
+    if (allowed) menu.push('build')
   } else if (!guide) {
+    if (status.offer) menu.push('useOffer')
     if (allowed) {
-      rows.push({ kind: 'buildCard', estimate: status.estimate ?? null })
+      rows.push({ kind: 'buildCard', estimate: status.estimate ?? null, canImport })
       menu.push('build')
     } else {
-      const reason = status.build && !status.build.allowed ? status.build.reason : undefined
-      const limit = status.build && !status.build.allowed ? status.build.limit : undefined
+      const refusal = status.build && !status.build.allowed ? status.build : null
+      const reason = refusal?.reason
       if (reason === 'checking') {
         rows.push({ kind: 'checking' })
-      } else if (reason && reason !== 'no-text-file' && reason !== 'language') {
-        const notice = refusalNotice(reason, limit)
-        rows.push({ kind: 'notice', title: 'storyGuide', notice, actions: [], settingsHint: hint(notice), stillTheCase: false })
+      } else if (reason === 'off' && canImport) {
+        rows.push({ kind: 'importCard', settingsHint: managesSettings })
+      } else if (refusal && reason && reason !== 'no-text-file') {
+        const notice = refusalNotice(reason, refusal)
+        const actions: StoryGuideAction[] = canImport ? ['import'] : []
+        rows.push({ kind: 'notice', title: 'storyGuide', notice, actions, settingsHint: hint(notice), stillTheCase: false })
       }
     }
   } else if (allowed) {
@@ -309,10 +408,17 @@ export function storyGuidePresentation({
   const builtNote = guide
     ? {
         builtAt: parseDate(guide.builtAt),
-        models: modelNames(guide.models),
+        models: guide.modelNames ? stringsOf(guide.modelNames) : modelNames(guide.models),
         coverage: Number.isFinite(guide.coverage) ? guide.coverage : null,
+        from: guide.origin !== 'copy' ? null : guide.source ? copyOf(guide.source, bookId) : ('unknown' as const),
+        importedAt: guide.origin === 'import' ? parseDate(guide.importedAt) : null,
       }
     : null
+  if (status.previous && imports && !building) {
+    rows.push({ kind: 'previous', imported: status.previous.imported, until: parseDate(status.previous.until) })
+  }
+  if (guide && exports) menu.push('export')
+  if (canImport) menu.push('import')
   if (guide) menu.push('delete')
   return { rows, menu, builtNote }
 }
@@ -321,6 +427,11 @@ export function storyGuidePresentation({
 export function isStoryGuideBuilding(status: StoryGuideStatus | null): boolean {
   const state = status?.job?.state
   return state !== undefined && state !== 'paused' && state !== 'failed'
+}
+
+/** An imported guide is being compared with the book. */
+export function isStoryGuideImporting(status: StoryGuideStatus | null): boolean {
+  return status?.pendingImport?.status === 'checking'
 }
 
 /** The server has not read the book's file yet; asking once more shortly finds out. */

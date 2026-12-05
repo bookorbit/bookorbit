@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import type { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { Permission } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
@@ -8,8 +9,11 @@ import type { AiSettingsService } from '../ai/ai-settings.service';
 import type { AiJobsService } from '../ai-jobs/ai-jobs.service';
 import { AiStepRateTable, type AiStepRates } from '../ai-jobs/ai-step-rates.service';
 import type { BookService } from '../book/book.service';
+import type { StoryGuideCopiesRepository } from './copies/story-guide-copies.repository';
+import type { StoryGuideCopiesService } from './copies/story-guide-copies.service';
 import type { StoryGuideFixesService } from './fixes/story-guide-fixes.service';
 import { changedSteps, storyGuidePipelineName, type StoryGuideFeature } from './story-guide.feature';
+import type { StoryGuideSharingRepository } from './sharing/story-guide-sharing.repository';
 import { StoryGuideEstimator } from './story-guide-estimator.service';
 import type { StoryGuidesRepository } from './story-guides.repository';
 import { StoryGuidesService, storyGuideFiles } from './story-guides.service';
@@ -75,11 +79,15 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
   };
   const jobs = {
     status: vi.fn().mockResolvedValue({ job: null, ahead: null, artifact: options.artifact ?? null }),
+    artifactInfo: vi.fn().mockResolvedValue(options.artifact ?? null),
     readArtifact: vi.fn(),
-    remove: vi.fn().mockResolvedValue({ removed: true, cancelled: null }),
+    remove: vi.fn((input: { subjectKey: string }) => Promise.resolve({ removed: [input.subjectKey], cancelled: null })),
     removeAll: vi.fn().mockResolvedValue({ kind: 'removed', removed: 2, cancelled: 0 }),
     models: vi.fn().mockResolvedValue({ fast: { connectionId: 1, model: 'm' }, careful: { connectionId: 1, model: 'c' } }),
     request: vi.fn(),
+    retry: vi.fn(),
+    cancel: vi.fn(),
+    quotaWait: vi.fn().mockResolvedValue(null),
   };
   const repository = {
     findBook: vi.fn().mockResolvedValue({ id: 3, primaryFileId: null, formatPriority: null, title: 'A Book' }),
@@ -87,6 +95,22 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
       { id: 10, bookId: 3, format: 'pdf', role: 'content', sizeBytes: 5, mediaOverlayAvailable: false },
       { id: 11, bookId: 3, format: 'epub', role: 'content', sizeBytes: 5, mediaOverlayAvailable: false },
     ]),
+    titles: vi.fn((ids: number[]) => Promise.resolve(new Map(ids.map((id) => [id, `Book ${id}`])))),
+  };
+  const copies = {
+    notice: vi.fn(),
+    comparing: vi.fn().mockResolvedValue(false),
+    carryNow: vi.fn().mockResolvedValue(undefined),
+    keepAway: vi.fn().mockResolvedValue(undefined),
+    changed: vi.fn().mockResolvedValue(undefined),
+  };
+  const sharing = { pending: vi.fn().mockResolvedValue(null), previousInfo: vi.fn().mockResolvedValue(null), clearPrevious: vi.fn() };
+  const copiesRepository = {
+    filesOfText: vi.fn().mockResolvedValue([]),
+    offers: vi.fn().mockResolvedValue([]),
+    countCopies: vi.fn().mockResolvedValue(0),
+    choose: vi.fn().mockResolvedValue(true),
+    clear: vi.fn().mockResolvedValue(undefined),
   };
   const books = { verifyBookAccess: vi.fn().mockResolvedValue(undefined) };
   const prices = { input: 0.1, output: 0.5 };
@@ -116,6 +140,7 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
     connections as unknown as AiConnectionService,
     options.rates ?? learned(['m', 'c']),
   );
+  const bookChanges = { notify: vi.fn() };
   const service = new StoryGuidesService(
     feature as unknown as StoryGuideFeature,
     jobs as unknown as AiJobsService,
@@ -125,8 +150,12 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
     settings as unknown as AiSettingsService,
     fixes as unknown as StoryGuideFixesService,
     estimator,
+    bookChanges as unknown as BookChangesService,
+    copies as unknown as StoryGuideCopiesService,
+    copiesRepository as unknown as StoryGuideCopiesRepository,
+    sharing as unknown as StoryGuideSharingRepository,
   );
-  return { service, texts, jobs, books, fixes, connections };
+  return { service, texts, jobs, books, fixes, connections, bookChanges, copies, copiesRepository, sharing };
 }
 
 describe('StoryGuidesService.status', () => {
@@ -249,6 +278,25 @@ describe('StoryGuidesService.status', () => {
     expect(status.build).toEqual({ allowed: false, reason: 'too-long', limit: 400_000 });
   });
 
+  it('names the book language and the supported ones for a book in another language', async () => {
+    const admin = user({ isSuperuser: true });
+    const portuguese = setup({ text: textRow({ language: 'pt' }) });
+    expect((await portuguese.service.status(3, undefined, admin)).status.build).toEqual({
+      allowed: false,
+      reason: 'language',
+      language: 'pt',
+      languages: ['en', 'es'],
+    });
+    const undetermined = setup({ text: textRow({ language: 'und' }) });
+    expect((await undetermined.service.status(3, undefined, admin)).status.build).toEqual({
+      allowed: false,
+      reason: 'language',
+      languages: ['en', 'es'],
+    });
+    const spanish = setup({ text: textRow({ language: 'es' }) });
+    expect((await spanish.service.status(3, undefined, admin)).status.build).toEqual({ allowed: true });
+  });
+
   it('answers 404 for a file of another book', async () => {
     const { service } = setup();
     await expect(service.status(3, 99, user())).rejects.toBeInstanceOf(NotFoundException);
@@ -263,7 +311,7 @@ describe('StoryGuidesService.status', () => {
 
 describe('StoryGuidesService and fixes for everyone', () => {
   const builder = () => user({ permissions: [Permission.LibraryGenerateStoryGuide] });
-  const artifact = { builtAt: new Date(), models: null, coverage: 1, format: 1, pipeline: 'x0', sha256: 'f'.repeat(64) };
+  const artifact = { builtAt: new Date(), models: null, coverage: 1, format: 1, pipeline: 'x0', sha256: 'f'.repeat(64), copyOf: null, origin: null };
 
   it('tells managers how many fixes find no target in the guide, and readers nothing', async () => {
     const { service, fixes } = setup({ artifact });
@@ -297,22 +345,240 @@ describe('StoryGuidesService and fixes for everyone', () => {
   });
 
   it('deletes fixes with the guide only when asked', async () => {
-    const { service, fixes } = setup();
-    await service.remove(3, undefined, 'keep', builder());
+    const { service, fixes, copies } = setup();
+    await service.remove(3, undefined, { fixes: 'keep', copies: 'all' }, builder());
+    expect(copies.changed).toHaveBeenCalledExactlyOnceWith(['a'.repeat(64)]);
     expect(fixes.removeForText).not.toHaveBeenCalled();
-    await service.remove(3, undefined, 'delete', builder());
+    await service.remove(3, undefined, { fixes: 'delete', copies: 'all' }, builder());
     expect(fixes.removeForText).toHaveBeenCalledWith('a'.repeat(64), expect.objectContaining({ id: 7 }));
   });
 
   it('deletes every fix with every guide only when asked, and nothing when the count changed', async () => {
-    const { service, jobs, fixes } = setup();
+    const { service, jobs, fixes, bookChanges } = setup();
     await service.removeAll(2, 'keep', builder());
+    expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ everyone: true });
     expect(fixes.removeAll).not.toHaveBeenCalled();
     await service.removeAll(2, 'delete', builder());
     expect(fixes.removeAll).toHaveBeenCalledOnce();
     jobs.removeAll.mockResolvedValue({ kind: 'count-changed', count: 4 });
     expect(await service.removeAll(2, 'delete', builder())).toEqual({ countChanged: 4 });
     expect(fixes.removeAll).toHaveBeenCalledOnce();
+  });
+});
+
+describe('StoryGuidesService and a guide that came from another copy', () => {
+  const builder = () => user({ permissions: [Permission.LibraryGenerateStoryGuide] });
+  const COPY = 'a'.repeat(64);
+  const SOURCE = 'b'.repeat(64);
+  const sourceFile = { id: 40, bookId: 8, absolutePath: '/books/b.epub', sizeBytes: 9, mtime: null, format: 'epub' };
+  const source = {
+    builtAt: new Date('2026-11-01T10:00:00Z'),
+    models: { fast: { connectionId: 1, model: 'old' }, careful: { connectionId: 1, model: 'c' } },
+    coverage: 1,
+    format: 1,
+    pipeline: 'x0',
+    generation: 2,
+    sha256: 'e'.repeat(64),
+    copyOf: null,
+    origin: null,
+  };
+  const copy = {
+    ...source,
+    builtAt: new Date('2026-12-01T10:00:00Z'),
+    models: null,
+    generation: 1,
+    sha256: 'f'.repeat(64),
+    copyOf: SOURCE,
+    origin: {
+      kind: 'copy',
+      sourceSha256: 'e'.repeat(64),
+      located: 1,
+      builtAt: '2026-11-01T10:00:00.000Z',
+      models: { fast: 'small', careful: 'large' },
+    },
+  };
+
+  const own = textRow({ words: 10_000, sections: [{ s: 0, title: null, chars: 1, h: 'h', start: 0, end: 1, words: 10_000 }] });
+  const sources = textRow({ words: 20_000, textKey: SOURCE, sections: [{ s: 0, title: null, chars: 1, h: 'h', start: 0, end: 1, words: 20_000 }] });
+
+  function withCopy(options: { reachable?: boolean } = {}) {
+    const all = setup({ text: own });
+    const { jobs, texts, books, copiesRepository } = all;
+    const artifacts: Record<string, unknown> = { [COPY]: copy, [SOURCE]: source };
+    jobs.artifactInfo.mockImplementation((_feature: string, key: string) => Promise.resolve(artifacts[key] ?? null));
+    jobs.status.mockImplementation((_feature: string, key: string) => Promise.resolve({ job: null, ahead: null, artifact: artifacts[key] ?? null }));
+    jobs.request.mockResolvedValue({ kind: 'created' });
+    copiesRepository.filesOfText.mockResolvedValue([{ ...sourceFile, id: 39, bookId: 7 }, sourceFile]);
+    copiesRepository.countCopies.mockResolvedValue(2);
+    texts.cached.mockImplementation((file: { id: number }) => Promise.resolve(file.id === 11 ? own : { ...sources, fileId: file.id }));
+    texts.current.mockImplementation((file: { id: number }) => texts.cached(file));
+    books.verifyBookAccess.mockImplementation((bookId: number) =>
+      bookId === 3 || (bookId === 8 && options.reachable !== false) ? Promise.resolve() : Promise.reject(new NotFoundException()),
+    );
+    return { ...all, artifacts };
+  }
+
+  it('follows the copy it came from, in the first of its books the caller can open', async () => {
+    const { service, copies } = withCopy();
+    const { status } = await service.status(3, undefined, builder());
+    expect(status).toMatchObject({
+      fileId: 11,
+      textKey: COPY,
+      build: { allowed: true },
+      estimate: { words: 20_000 },
+      guide: {
+        builtAt: '2026-11-01T10:00:00.000Z',
+        models: source.models,
+        outdated: true,
+        modelsChanged: true,
+        origin: 'copy',
+        source: { bookId: 8, fileId: 40, format: 'epub', title: 'Book 8' },
+        copies: 2,
+      },
+    });
+    expect(status).toHaveProperty('updateEstimate');
+    expect(copies.notice).not.toHaveBeenCalled();
+  });
+
+  it('stands alone for a caller who cannot open that copy: no link, no update, its own words', async () => {
+    const { service } = withCopy({ reachable: false });
+    const { status } = await service.status(3, undefined, builder());
+    expect(status).toMatchObject({ build: { allowed: true }, estimate: { words: 10_000 } });
+    expect(status.guide).toEqual({
+      builtAt: '2026-11-01T10:00:00.000Z',
+      models: null,
+      coverage: 1,
+      format: 1,
+      outdated: false,
+      modelsChanged: false,
+      origin: 'copy',
+      modelNames: ['large', 'small'],
+      orphanedFixes: 2,
+    });
+    expect(status).not.toHaveProperty('updateEstimate');
+  });
+
+  it('tells a reader where it came from and nothing about its build', async () => {
+    const { service } = withCopy();
+    const { status } = await service.status(3, undefined, user());
+    expect(status.guide).toMatchObject({ origin: 'copy', source: { fileId: 40 } });
+    expect(status.guide).not.toHaveProperty('models');
+    expect(status.guide).not.toHaveProperty('copies');
+  });
+
+  it('builds, tries again and cancels on the copy it follows', async () => {
+    const { service, jobs } = withCopy();
+    expect((await service.build(3, undefined, 'update', builder())).kind).toBe('queued');
+    expect(jobs.request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'update', subjectRef: { bookId: 8, fileId: 40 } }));
+    await service.retry(3, undefined, builder());
+    expect(jobs.retry).toHaveBeenCalledWith(expect.objectContaining({ subjectRef: { bookId: 8, fileId: 40 } }));
+    await service.cancel(3, undefined, builder());
+    expect(jobs.cancel).toHaveBeenCalledWith(expect.objectContaining({ subjectKey: SOURCE }));
+  });
+
+  it('refuses an update that would cost a whole build, and rebuilds this copy alone', async () => {
+    const { service, jobs } = withCopy({ reachable: false });
+    expect((await service.build(3, undefined, 'update', builder())).kind).toBe('refused');
+    expect(jobs.request).not.toHaveBeenCalled();
+    expect((await service.build(3, undefined, 'rebuild', builder())).kind).toBe('queued');
+    expect(jobs.request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'rebuild', subjectRef: { bookId: 3, fileId: 11 } }));
+  });
+
+  it('is deleted from every copy, with the fixes of each when asked', async () => {
+    const { service, jobs, copies, copiesRepository, fixes } = withCopy();
+    const OTHER = 'c'.repeat(64);
+    jobs.remove.mockResolvedValue({ removed: [SOURCE, COPY, OTHER], cancelled: null });
+    await service.remove(3, undefined, { fixes: 'delete', copies: 'all' }, builder());
+    expect(jobs.remove).toHaveBeenCalledWith(expect.objectContaining({ subjectKey: SOURCE, subjectRef: { bookId: 8, fileId: 40 } }));
+    expect(copiesRepository.choose).not.toHaveBeenCalled();
+    expect(copies.keepAway).toHaveBeenCalledWith([COPY, SOURCE, OTHER], 7);
+    expect(fixes.removeForText.mock.calls.map(([key]) => key as string)).toEqual([COPY, SOURCE, OTHER]);
+    expect(copies.changed).toHaveBeenCalledWith([COPY, SOURCE, OTHER]);
+  });
+
+  it.each([
+    ['this copy only was asked for', true, 'this'],
+    ['the copy it came from is out of reach', false, 'all'],
+  ] as const)('is deleted here alone and stays away when %s', async (_name, reachable, choice) => {
+    const { service, jobs, copies, copiesRepository } = withCopy({ reachable });
+    await service.remove(3, undefined, { fixes: 'keep', copies: choice }, builder());
+    expect(jobs.remove).toHaveBeenCalledWith(expect.objectContaining({ subjectKey: COPY, subjectRef: { bookId: 3, fileId: 11 } }));
+    expect(copiesRepository.choose).toHaveBeenCalledWith(COPY, SOURCE, 'skip', 7);
+    expect(copies.keepAway).toHaveBeenCalledWith([COPY], 7);
+  });
+
+  it('is deleted from every copy when the one it came from is in no file any more', async () => {
+    const { service, jobs, copiesRepository } = withCopy();
+    copiesRepository.filesOfText.mockResolvedValue([]);
+    expect((await service.status(3, undefined, builder())).status.guide).toMatchObject({ origin: 'copy', copies: 1 });
+    await service.remove(3, undefined, { fixes: 'keep', copies: 'all' }, builder());
+    expect(jobs.remove).toHaveBeenCalledWith(expect.objectContaining({ subjectKey: SOURCE, subjectRef: { bookId: 3, fileId: 11 } }));
+    expect(copiesRepository.choose).not.toHaveBeenCalled();
+  });
+
+  it('removes nothing more when only this copy is asked for on the guide itself', async () => {
+    const { service, jobs } = withCopy();
+    jobs.artifactInfo.mockResolvedValue(source);
+    await service.remove(3, undefined, { fixes: 'keep', copies: 'this' }, builder());
+    expect(jobs.remove).toHaveBeenCalledWith(expect.objectContaining({ subjectKey: COPY }));
+  });
+
+  describe('that a person has to decide about', () => {
+    function withOffer() {
+      const all = withCopy();
+      delete all.artifacts[COPY];
+      all.copiesRepository.offers.mockResolvedValue([
+        { sourceKey: 'd'.repeat(64), reason: 'close', located: 0.97, missing: null, choice: null },
+        { sourceKey: SOURCE, reason: 'gap', located: 0.95, missing: ['Chapter 4'], choice: null },
+      ]);
+      all.copiesRepository.filesOfText.mockImplementation((key: string) =>
+        Promise.resolve(key === SOURCE ? [sourceFile] : [{ ...sourceFile, id: 70, bookId: 99 }]),
+      );
+      return all;
+    }
+
+    it('is offered to those who may build, from the first copy they can open', async () => {
+      const { service, copies } = withOffer();
+      const { status } = await service.status(3, undefined, builder());
+      expect(status.offer).toEqual({
+        source: { bookId: 8, fileId: 40, format: 'epub', title: 'Book 8' },
+        located: 0.95,
+        gap: true,
+        missing: ['Chapter 4'],
+        skipped: false,
+      });
+      expect(status.build).toEqual({ allowed: true });
+      expect(copies.notice).toHaveBeenCalledWith(COPY);
+      expect((await service.status(3, undefined, user())).status).not.toHaveProperty('offer');
+    });
+
+    it('is used or kept off as answered, and nothing happens when the offer is gone', async () => {
+      const { service, copies, copiesRepository } = withOffer();
+      await service.match(3, undefined, true, builder());
+      expect(copiesRepository.choose).toHaveBeenCalledWith(COPY, SOURCE, 'use', 7);
+      expect(copies.carryNow).toHaveBeenCalledExactlyOnceWith(COPY);
+      await service.match(3, undefined, false, builder());
+      expect(copiesRepository.choose).toHaveBeenLastCalledWith(COPY, SOURCE, 'skip', 7);
+      expect(copies.carryNow).toHaveBeenCalledOnce();
+      copiesRepository.offers.mockResolvedValue([]);
+      await service.match(3, undefined, true, builder());
+      expect(copiesRepository.choose).toHaveBeenCalledTimes(2);
+    });
+
+    it('holds back a build while a guide may be about to arrive, unless one is being built', async () => {
+      const { service, copies, jobs } = withOffer();
+      copies.comparing.mockResolvedValue(true);
+      const { status } = await service.status(3, undefined, builder());
+      expect(status.build).toEqual({ allowed: false, reason: 'checking' });
+      expect(status).not.toHaveProperty('offer');
+      expect(status).not.toHaveProperty('estimate');
+      jobs.status.mockResolvedValue({
+        job: { kind: 'build', status: 'queued', reason: null, phase: null, costMicros: null },
+        ahead: 0,
+        artifact: null,
+      });
+      expect((await service.status(3, undefined, builder())).status.build).toEqual({ allowed: true });
+    });
   });
 });
 
@@ -424,5 +690,45 @@ describe('StoryGuideEstimator', () => {
     expect(forget).toHaveBeenLastCalledWith({ feature: 'story-guides', connectionId: 1, model: 'm', effort: 'high' });
     await estimator(rates).resetSpeed({ connectionId: 1, model: 'm', effort: 'auto' });
     expect(forget).toHaveBeenLastCalledWith({ feature: 'story-guides', connectionId: 1, model: 'm', effort: null });
+  });
+});
+
+describe('StoryGuidesService.status for a job waiting on a used-up quota', () => {
+  const builder = user({ permissions: [Permission.LibraryGenerateStoryGuide] });
+
+  function waiting(status: 'paused' | 'failed') {
+    return {
+      job: { kind: 'build', status, reason: 'quota', phase: 'names', done: 0, total: 0, estimate: null, startedAt: null, costMicros: null },
+      ahead: null,
+      artifact: null,
+    };
+  }
+
+  it('reads provider-down for apps that do not know the quota reason, and says when it tries again', async () => {
+    const { service, jobs } = setup();
+    jobs.status.mockResolvedValue(waiting('paused'));
+    jobs.quotaWait.mockResolvedValue({ until: '2026-12-01T18:00:00.000Z', known: true });
+    expect((await service.status(3, undefined, builder)).status.job).toEqual({
+      kind: 'build',
+      state: 'paused',
+      phase: 'names',
+      reason: 'provider-down',
+      quota: { until: '2026-12-01T18:00:00.000Z', known: true },
+    });
+  });
+
+  it('still marks the quota when the wait has just ended, and when the job gave up', async () => {
+    const { service, jobs } = setup();
+    jobs.status.mockResolvedValue(waiting('paused'));
+    expect((await service.status(3, undefined, builder)).status.job).toMatchObject({ reason: 'provider-down', quota: {} });
+    jobs.status.mockResolvedValue(waiting('failed'));
+    expect((await service.status(3, undefined, builder)).status.job).toMatchObject({ state: 'failed', reason: 'provider-down', quota: {} });
+  });
+
+  it('tells a reader nothing about it', async () => {
+    const { service, jobs } = setup();
+    jobs.status.mockResolvedValue(waiting('paused'));
+    expect((await service.status(3, undefined, user())).status.job).toEqual({ kind: 'build', state: 'paused', phase: 'names' });
+    expect(jobs.quotaWait).not.toHaveBeenCalled();
   });
 });

@@ -270,6 +270,7 @@ export interface BookDockMetadata {
   publisher?: string | null;
   publishedDate?: string | null;
   publishedYear?: number | null;
+  originalPublishedYear?: number | null;
   language?: string | null;
   pageCount?: number | null;
   isbn10?: string | null;
@@ -278,6 +279,8 @@ export interface BookDockMetadata {
   seriesIndex?: SeriesIndex | null;
   seriesMemberships?: MetadataSeriesMembership[] | null;
   genres?: string[];
+  /** Absent on older servers, which also reject it in an edit. */
+  tags?: string[];
   coverUrl?: string | null;
   durationSeconds?: number | null;
   abridged?: boolean | null;

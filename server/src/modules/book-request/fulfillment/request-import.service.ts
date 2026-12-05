@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
+import { PathService } from '../../path/path.service';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditAction, AuditResource, UNSETTLED_BOOK_REQUEST_DOWNLOAD_STATUSES, WORKER_WRITABLE_BOOK_REQUEST_STATUSES } from '@bookorbit/types';
 import type { ReleaseUnitChoice } from '@bookorbit/types';
@@ -24,19 +25,24 @@ import {
 } from '../../../common/archive/release-archive';
 import {
   interpretRelease,
+  isContinuationVolume,
   selectReleaseUnit,
   unitRelativePath,
   type ReleaseFileInput,
   type ReleasePlan,
+  type ReleasePlanFile,
   type ReleaseUnit,
 } from '../../scanner/lib/release-plan';
 import { UploadValidatorService } from '../../upload/upload-validator.service';
-import { BookRequestRepository } from '../book-request.repository';
+import { BookRequestRepository, type BookRequestJoinedRow } from '../book-request.repository';
 import { BookRequestGateway } from '../book-request.gateway';
 import { DownloadClientConfigService } from '../download-clients/download-client-config.service';
 import { PathMappingService, type ResolvedDownloadPath } from '../download-clients/path-mapping.service';
 import { stagedDownloadRoot } from '../download-clients/download-client-adapter';
+import { withoutJobPrefix } from '../download-clients/adapters/sabnzbd.adapter';
 import { directDownloadRoot } from './direct-download.service';
+import { libraryFilePolicy } from '../../../common/services/library-file-policy';
+import { requestUploadRoot } from './request-upload-storage.service';
 import { BookRequestDownloadRepository } from './book-request-download.repository';
 import { DownloadRemovalService } from './download-removal.service';
 import { RequestFulfillmentService, type ClassifiedRequestFailure } from './request-fulfillment.service';
@@ -51,6 +57,13 @@ const MAX_UNIQUE_SUFFIX_ATTEMPTS = 100;
  * Two does. Anything deeper is not packaging, it is a nested-archive bomb.
  */
 const MAX_ARCHIVE_NESTING = 2;
+
+/**
+ * What release groups and Usenet posts pack beside a book: notes, checksums, repair data and links.
+ * Nothing in BookOrbit reads any of it. A list of what to leave out rather than what to keep,
+ * because a booklet scan or a cue sheet is worth having and no list would name them all.
+ */
+const RELEASE_JUNK_FORMATS = new Set(['nfo', 'diz', 'sfv', 'par2', 'srr', 'srs', 'nzb', 'url']);
 
 /** What a bounded walk found, and whether the bounds stopped it before it was done. */
 interface ReleaseWalk {
@@ -84,6 +97,10 @@ class ClassifiedImportError extends Error {
   }
 }
 
+function isReleaseJunk(file: ReleasePlanFile): boolean {
+  return file.role !== 'content' && file.format !== null && RELEASE_JUNK_FORMATS.has(file.format);
+}
+
 @Injectable()
 export class RequestImportService implements OnApplicationBootstrap {
   private readonly logger = new Logger(RequestImportService.name);
@@ -92,6 +109,7 @@ export class RequestImportService implements OnApplicationBootstrap {
   private readonly stagingPath: string;
 
   constructor(
+    private readonly paths: PathService,
     private readonly config: ConfigService,
     private readonly downloads: BookRequestDownloadRepository,
     private readonly requests: BookRequestRepository,
@@ -130,7 +148,7 @@ export class RequestImportService implements OnApplicationBootstrap {
     }
 
     try {
-      await this.runImport(download, joined.request);
+      await this.runImport(download, joined);
       return true;
     } catch (error) {
       await this.failImport(download, error);
@@ -163,7 +181,7 @@ export class RequestImportService implements OnApplicationBootstrap {
     if (!download) throw new BadRequestException('This download is not waiting for a book to be chosen');
 
     try {
-      await this.runImport(download, joined.request, choice.primaryPath);
+      await this.runImport(download, joined, choice.primaryPath);
     } catch (error) {
       throw new BadRequestException(await this.failImport(download, error));
     }
@@ -177,7 +195,9 @@ export class RequestImportService implements OnApplicationBootstrap {
     return message;
   }
 
-  private async runImport(download: BookRequestDownloadRow, request: BookRequestRow, chosenPrimaryPath?: string): Promise<void> {
+  private async runImport(download: BookRequestDownloadRow, joined: BookRequestJoinedRow, chosenPrimaryPath?: string): Promise<void> {
+    const request = joined.request;
+    if (request.targetLibraryId != null) libraryFilePolicy.assertWritable(request.targetLibraryId, joined.targetLibraryReadOnly ?? false);
     const extractionDirectory = extractionDirectoryFor(this.stagingPath, download.id, randomUUID().slice(0, 8));
     try {
       await this.runImportFromDisk(download, request, extractionDirectory, chosenPrimaryPath);
@@ -196,6 +216,11 @@ export class RequestImportService implements OnApplicationBootstrap {
    * configured for it, which is also what declares the directory the import may read out of.
    */
   private async resolveLocalPath(download: BookRequestDownloadRow, contentPath: string): Promise<ResolvedDownloadPath> {
+    if (download.source === 'upload') {
+      const containmentRoot = requestUploadRoot(this.config.getOrThrow<string>('storage.appDataPath'));
+      await this.pathMappings.assertWithinRoot(containmentRoot, contentPath);
+      return { localPath: contentPath, containmentRoot };
+    }
     if (download.source === 'direct_url') {
       const containmentRoot = directDownloadRoot(this.config.getOrThrow<string>('storage.appDataPath'));
       await this.pathMappings.assertWithinRoot(containmentRoot, contentPath);
@@ -249,7 +274,7 @@ export class RequestImportService implements OnApplicationBootstrap {
     }
 
     const sourceFile = join(root, unit.primaryPath);
-    let { placement, dockRow, format, size, suffix } = await this.claimDestination(request, root, unit);
+    let { placement, dockRow, format, size, suffix } = await this.claimDestination(request, download, root, unit);
 
     // Claimed before the file is placed, not after: the claim is what stops a later resume sweep
     // from linking the same download a second time, and it has to outlive a crash mid-link.
@@ -303,7 +328,7 @@ export class RequestImportService implements OnApplicationBootstrap {
         await this.dockRepo.deleteById(dockRow.id).catch(() => {});
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || suffix >= MAX_UNIQUE_SUFFIX_ATTEMPTS - 1) throw error;
 
-        ({ placement, dockRow, format, size, suffix } = await this.claimDestination(request, root, unit, suffix + 1));
+        ({ placement, dockRow, format, size, suffix } = await this.claimDestination(request, download, root, unit, suffix + 1));
         // The request can be cancelled while a colliding name is being retried. The new dock row is
         // not entitled to replace that decision merely because the first one held the claim.
         if (!(await this.requests.updateIf(request.id, ['importing'], { bookDockFileId: dockRow.id }))) {
@@ -320,12 +345,12 @@ export class RequestImportService implements OnApplicationBootstrap {
       }
     }
 
-    // The watcher will also see the new file. `ingestFromWatchedFolder` short-circuits on the row
-    // we just created and simply requeues it, so calling both is idempotent - and it means a
-    // failed watcher startup does not silently strand every import at "importing".
-    await this.dockIngest.ingestFromWatchedFolder(placement.primaryDestPath).catch((err: unknown) => {
+    // This is what queues the row. The watcher sees the file as soon as its first bytes land and
+    // queues it too, but the dock leaves a claimed row alone until every file has the size its
+    // source had, so a copy that outlasts the watcher's patience is never read half-written.
+    await this.dockIngest.queuePlacedFile(placement.primaryDestPath).catch((err: unknown) => {
       this.logger.warn(
-        `[book_request.import] [fail] requestId=${request.id} dockFileId=${dockRow.id} error="${sanitizeLogValue(err instanceof Error ? err.message : String(err))}" - could not queue the dock row, leaving it to the watcher`,
+        `[book_request.import] [fail] requestId=${request.id} dockFileId=${dockRow.id} error="${sanitizeLogValue(err instanceof Error ? err.message : String(err))}" - could not queue the dock row, leaving it to the next Book Dock rescan`,
       );
     });
 
@@ -352,6 +377,7 @@ export class RequestImportService implements OnApplicationBootstrap {
       });
 
     await this.removal.cleanupStagedDirectDownload(download);
+    await this.removal.cleanupStagedUpload(download);
     await this.removal.cleanupStagedClientDownload(download);
     await this.removal.removeCompletedDownload(download);
   }
@@ -421,7 +447,7 @@ export class RequestImportService implements OnApplicationBootstrap {
     const choices: ReleaseUnitChoice[] = units.map((unit, index) => ({
       index,
       mediaKind: unit.mediaKind,
-      title: unit.title,
+      title: unit.title && withoutJobPrefix(unit.title, download),
       contentFileCount: unit.contentFileCount,
       totalFileCount: unit.files.length,
       sizeBytes: unit.sizeBytes,
@@ -500,12 +526,13 @@ export class RequestImportService implements OnApplicationBootstrap {
    */
   private async claimDestination(
     request: BookRequestRow,
+    download: BookRequestDownloadRow,
     root: string,
     unit: ReleaseUnit,
     from = 0,
   ): Promise<{ placement: UnitPlacement; dockRow: { id: number }; format: string; size: number; suffix: number }> {
     for (let suffix = from; ; suffix++) {
-      const placement = await this.planPlacement(request.id, root, unit, suffix);
+      const placement = await this.planPlacement(download, root, unit, suffix);
       const format = extname(placement.primaryDestPath).toLowerCase().slice(1);
       const size = placement.files.find((file) => file.destPath === placement.primaryDestPath)?.sizeBytes ?? 0;
 
@@ -548,15 +575,18 @@ export class RequestImportService implements OnApplicationBootstrap {
    * Where every file of the unit is going. A unit of one file keeps the flat
    * `request-<id>-<name>.epub` shape it has always had, so nothing about the ordinary single-book
    * import changes; anything larger gets a directory of its own and keeps the original file names
-   * inside it, because the scanner recovers track order from those names.
+   * inside it, because the scanner recovers track order from those names. A book left alone by
+   * dropping the junk beside it still gets its directory: verification falls back to that name when
+   * the file states no title. An upload keeps everything, since a person picked those files.
    *
    * `taken` is how many names the caller has already lost a race for, which is where the search
    * for a free one resumes.
    */
-  private async planPlacement(requestId: number, root: string, unit: ReleaseUnit, taken = 0): Promise<UnitPlacement> {
+  private async planPlacement(download: BookRequestDownloadRow, root: string, unit: ReleaseUnit, taken = 0): Promise<UnitPlacement> {
+    const requestId = download.requestId;
     if (unit.files.length === 1) {
       const file = unit.files[0]!;
-      const destPath = await this.resolveFreeName(requestId, basename(file.path), { directory: false }, taken);
+      const destPath = await this.resolveFreeName(requestId, withoutJobPrefix(basename(file.path), download), { directory: false }, taken);
       return {
         unitDirectory: null,
         primaryDestPath: destPath,
@@ -564,17 +594,32 @@ export class RequestImportService implements OnApplicationBootstrap {
       };
     }
 
-    const unitDirectory = await this.resolveFreeName(requestId, unit.title ?? basename(unit.primaryPath), { directory: true }, taken);
-    const files = unit.files.map((file) => ({
+    const title = withoutJobPrefix(unit.title ?? basename(unit.primaryPath), download);
+    const unitDirectory = await this.resolveFreeName(requestId, title, { directory: true }, taken);
+    const kept = download.source === 'upload' ? unit.files : unit.files.filter((file) => !isReleaseJunk(file));
+    const names = this.unitDestinationNames(unit, kept, download);
+    const files = kept.map((file) => ({
       sourcePath: join(root, file.path),
-      destPath: join(unitDirectory, this.unitDestinationName(unit, file.path)),
+      destPath: join(unitDirectory, names.get(file.path)!),
       sizeBytes: file.sizeBytes ?? 0,
       format: file.format,
       role: file.role,
       sortOrder: file.sortOrder,
     }));
 
-    return { unitDirectory, primaryDestPath: join(unitDirectory, this.unitDestinationName(unit, unit.primaryPath)), files };
+    return { unitDirectory, primaryDestPath: join(unitDirectory, names.get(unit.primaryPath)!), files };
+  }
+
+  /**
+   * Every file's name inside the unit, by its path in the release. Taking the job prefix off could
+   * turn two names into one, and the dock refuses a second file at the same path, so a unit where
+   * that would happen keeps the names it has.
+   */
+  private unitDestinationNames(unit: ReleaseUnit, files: ReleasePlanFile[], download: BookRequestDownloadRow): Map<string, string> {
+    const clean = new Map(files.map((file) => [file.path, this.unitDestinationName(unit, file.path, (name) => withoutJobPrefix(name, download))]));
+    const distinct = new Set([...clean.values()].map((name) => name.toLowerCase()));
+    if (distinct.size === files.length) return clean;
+    return new Map(files.map((file) => [file.path, this.unitDestinationName(unit, file.path)]));
   }
 
   /**
@@ -583,12 +628,12 @@ export class RequestImportService implements OnApplicationBootstrap {
    * folds `CD 1` and `CD 2` into one book: both hold a `track01.mp3`, and the dock's unique
    * `absolute_path` rejects the second before a single file has been placed.
    */
-  private unitDestinationName(unit: ReleaseUnit, path: string): string {
+  private unitDestinationName(unit: ReleaseUnit, path: string, clean: (name: string) => string = (name) => name): string {
     const segments = unitRelativePath(unit, path)
       .split('/')
       .filter((segment) => segment.length > 0 && segment !== '.' && segment !== '..')
-      .map((segment) => this.validator.sanitizeFilename(segment));
-    return segments.length > 0 ? join(...segments) : this.validator.sanitizeFilename(basename(path));
+      .map((segment) => this.validator.sanitizeFilename(clean(segment)));
+    return segments.length > 0 ? join(...segments) : this.validator.sanitizeFilename(clean(basename(path)));
   }
 
   /**
@@ -599,6 +644,21 @@ export class RequestImportService implements OnApplicationBootstrap {
    * turning a harmless name collision into data loss.
    */
   private async placeUnit(placement: UnitPlacement, containmentRoot: string, download: BookRequestDownloadRow): Promise<void> {
+    using _destinations = await this.paths.beginFileWrites(placement.files.map((file) => file.destPath));
+    const wantsHardlink =
+      download.source === 'direct_url' ||
+      download.source === 'upload' ||
+      (download.downloadClientId !== null && (await this.clients.useHardlinks(download.downloadClientId)));
+    using sourceWrites = new DisposableStack();
+    let linkSources = wantsHardlink;
+    if (wantsHardlink) {
+      try {
+        sourceWrites.use(await this.paths.beginFileWrites(placement.files.map((file) => file.sourcePath)));
+      } catch (error) {
+        if (!(error instanceof ForbiddenException)) throw error;
+        linkSources = false;
+      }
+    }
     const placed: string[] = [];
     const createdDirectories: string[] = [];
 
@@ -615,7 +675,7 @@ export class RequestImportService implements OnApplicationBootstrap {
         if (placement.unitDirectory !== null) {
           await this.createDestinationDirectories(placement.unitDirectory, dirname(file.destPath), createdDirectories);
         }
-        await this.placeFile(file.sourcePath, file.destPath, download);
+        await this.placeFile(file.sourcePath, file.destPath, download, linkSources);
         placed.push(file.destPath);
       }
     } catch (error) {
@@ -674,17 +734,14 @@ export class RequestImportService implements OnApplicationBootstrap {
    * Radarr and Sonarr fall back to a copy silently; for book-sized files a copy is a perfectly
    * workable steady state, so this says so rather than raising an alarm.
    */
-  private async placeFile(sourceFile: string, destPath: string, download: BookRequestDownloadRow): Promise<void> {
-    const wantsHardlink =
-      download.source === 'direct_url' || (download.downloadClientId !== null && (await this.clients.useHardlinks(download.downloadClientId)));
-
+  private async placeFile(sourceFile: string, destPath: string, download: BookRequestDownloadRow, wantsHardlink: boolean): Promise<void> {
     if (wantsHardlink) {
       try {
         await link(sourceFile, destPath);
         return;
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
-        if (code !== 'EXDEV' && code !== 'EPERM' && code !== 'ENOSYS') throw error;
+        if (code !== 'EXDEV' && code !== 'EPERM' && code !== 'ENOSYS' && code !== 'EROFS') throw error;
         this.logger.warn(
           `[book_request.hardlink] [fail] requestId=${download.requestId} downloadId=${download.id} errorClass=${(error as Error)?.constructor?.name ?? 'Error'} error="${sanitizeLogValue(code ?? '')}" - hardlink unavailable, copying instead; the file now uses disk space twice`,
         );
@@ -695,14 +752,6 @@ export class RequestImportService implements OnApplicationBootstrap {
     // free when it was named and taken by the time it is written would be silently clobbered.
     await copyFile(sourceFile, destPath, constants.COPYFILE_EXCL);
   }
-}
-
-/**
- * `.r00`, `.r01` and `.002` are parts of the archive their first volume opens, not archives in
- * their own right. Feeding them in separately would extract the same release several times over.
- */
-function isContinuationVolume(path: string): boolean {
-  return /\.(?:r\d{2,3}|\d{3})$/i.test(path) && !/\.(?:rar|7z|zip)$/i.test(path);
 }
 
 /**

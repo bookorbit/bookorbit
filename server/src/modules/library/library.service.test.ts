@@ -418,7 +418,7 @@ describe('LibraryService', () => {
 
     await service.create({ name: 'Watched', icon: 'BookOpen', folders: ['/watch-a', '/watch-b'], watch: true } as any);
 
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(6, ['/watch-a', '/watch-b']);
+    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(6, ['/watch-a', '/watch-b'], undefined);
     expect(scannerService.startScanAsync).toHaveBeenCalledWith(6);
   });
 
@@ -571,7 +571,7 @@ describe('LibraryService', () => {
 
     await service.update(7, { watch: true } as any);
 
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(7, ['/watched']);
+    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(7, ['/watched'], undefined);
     expect(fileWatcherService.stopWatcher).not.toHaveBeenCalled();
   });
 
@@ -601,7 +601,7 @@ describe('LibraryService', () => {
 
     await service.update(9, { folders: ['/keep', '/add'] } as any);
 
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(9, ['/keep', '/add']);
+    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(9, ['/keep', '/add'], undefined);
   });
 
   it('update triggers a background scan when format selection settings change', async () => {
@@ -946,8 +946,8 @@ describe('LibraryService', () => {
     ]);
     libraryRepo.getStatsForLibraries.mockResolvedValue(
       new Map([
-        [1, { totalBooks: 381, totalSizeBytes: 727, formatCounts: { epub: 305 } }],
-        [2, { totalBooks: 0, totalSizeBytes: 0, formatCounts: {} }],
+        [1, { totalBooks: 381, totalSizeBytes: 727, formatCounts: { epub: 305 }, heldFormatCounts: { epub: 305, kepub: 1 } }],
+        [2, { totalBooks: 0, totalSizeBytes: 0, formatCounts: {}, heldFormatCounts: {} }],
       ]),
     );
     const lastScan = {
@@ -968,8 +968,8 @@ describe('LibraryService', () => {
     expect(scopeRepo.findAllIds).not.toHaveBeenCalled();
     expect(libraryRepo.getStatsForLibraries).toHaveBeenCalledWith([1, 2]);
     expect(result).toEqual([
-      { libraryId: 1, totalBooks: 381, totalSizeBytes: 727, formatCounts: { epub: 305 }, lastScan },
-      { libraryId: 2, totalBooks: 0, totalSizeBytes: 0, formatCounts: {}, lastScan: null },
+      { libraryId: 1, totalBooks: 381, totalSizeBytes: 727, formatCounts: { epub: 305 }, heldFormatCounts: { epub: 305, kepub: 1 }, lastScan },
+      { libraryId: 2, totalBooks: 0, totalSizeBytes: 0, formatCounts: {}, heldFormatCounts: {}, lastScan: null },
     ]);
   });
 

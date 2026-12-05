@@ -45,6 +45,7 @@ export interface Library {
   icon?: string | null;
   displayOrder: number;
   coverAspectRatio: CoverAspectRatio;
+  readOnly?: boolean;
   watch: boolean;
   autoScanCronExpression?: string | null;
   metadataPrecedence: string[];
@@ -79,6 +80,8 @@ export interface Library {
   fileRenameEnabled: boolean;
   folders: LibraryFolder[];
   bookCount?: number;
+  /** `bookCount` with linked editions counted once. */
+  workCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -102,7 +105,10 @@ export interface AddedAtRecomputeJob {
 export interface LibraryStats {
   totalBooks: number;
   totalSizeBytes: number;
+  /** Books grouped by primary file format. */
   formatCounts: Record<string, number>;
+  /** Books holding each content format, counted once per format. Older servers omit this field. */
+  heldFormatCounts?: Record<string, number>;
 }
 
 /**

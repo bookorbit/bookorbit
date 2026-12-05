@@ -1,8 +1,16 @@
 import type { StoryGuideEstimate } from '@bookorbit/types'
 
+import { quotaResetTime } from '@/features/ai/lib/ai-format'
 import { i18n } from '@/i18n'
-import { formatDate, formatListParts, formatNumber, formatPercent } from '@/i18n/formatters'
-import type { StoryGuideAction, StoryGuideBuiltNote, StoryGuideNotice, StoryGuidePhase, StoryGuideProgressTitle } from './story-guide-presentation'
+import { formatDate, formatLanguageName, formatListParts, formatNumber, formatPercent } from '@/i18n/formatters'
+import type {
+  StoryGuideAction,
+  StoryGuideBuiltNote,
+  StoryGuideNotice,
+  StoryGuidePhase,
+  StoryGuideProgressTitle,
+  StoryGuideRow,
+} from './story-guide-presentation'
 
 const t = i18n.global.t
 
@@ -67,6 +75,18 @@ export function storyGuideActionLabel(action: StoryGuideAction): string {
       return t('book.detail.storyGuide.actions.dismiss')
     case 'delete':
       return t('book.detail.storyGuide.actions.delete')
+    case 'useOffer':
+      return t('book.detail.storyGuide.actions.useOffer')
+    case 'skipOffer':
+      return t('book.detail.storyGuide.actions.skipOffer')
+    case 'restore':
+      return t('book.detail.storyGuide.actions.restore')
+    case 'export':
+      return t('book.detail.storyGuide.actions.export')
+    case 'import':
+      return t('book.detail.storyGuide.actions.import')
+    case 'decideImport':
+      return t('book.detail.storyGuide.actions.decideImport')
   }
 }
 
@@ -109,6 +129,17 @@ export function storyGuidePhaseText(phase: StoryGuidePhase): string {
 /** The server's default longest-book setting, for a `too-long` that somehow came without its limit. */
 const DEFAULT_WORD_LIMIT = 400_000
 
+/** "This book is in Portuguese. Story guides support books in English and Spanish.", less what the server did not say. */
+function languageSentence(language: string | null, languages: readonly string[]): string {
+  if (languages.length === 0) return t('book.detail.storyGuide.reasons.languageUnsupported')
+  const supported = formatListParts(languages.map(formatLanguageName))
+    .map((part) => part.value)
+    .join('')
+  const name = language ? formatLanguageName(language) : null
+  if (name && name !== language) return t('book.detail.storyGuide.reasons.languageNamed', { language: name, languages: supported })
+  return t('book.detail.storyGuide.reasons.language', { languages: supported })
+}
+
 export function storyGuideNoticeSentence(notice: StoryGuideNotice): string {
   switch (notice.kind) {
     case 'pausedBudget':
@@ -119,6 +150,12 @@ export function storyGuideNoticeSentence(notice: StoryGuideNotice): string {
       return t('book.detail.storyGuide.reasons.pausedProviderAuth')
     case 'pausedProviderDown':
       return t('book.detail.storyGuide.reasons.pausedProviderDown')
+    case 'pausedQuota': {
+      const time = quotaResetTime(notice.until)
+      return time ? t('book.detail.storyGuide.reasons.pausedQuotaUntil', { time }) : t('book.detail.storyGuide.reasons.pausedQuota')
+    }
+    case 'quotaGaveUp':
+      return t('book.detail.storyGuide.reasons.quotaGaveUp')
     case 'pausedModelMissing':
       return t('book.detail.storyGuide.reasons.pausedModelMissing')
     case 'pausedSlotEmpty':
@@ -135,6 +172,8 @@ export function storyGuideNoticeSentence(notice: StoryGuideNotice): string {
       return t('book.detail.storyGuide.reasons.tooLong', { limit: formatNumber(notice.limit ?? DEFAULT_WORD_LIMIT) })
     case 'tooShort':
       return t('book.detail.storyGuide.reasons.tooShort')
+    case 'language':
+      return languageSentence(notice.language, notice.languages)
     case 'unreadable':
       return t('book.detail.storyGuide.reasons.unreadable')
     case 'lowCoverage':
@@ -146,6 +185,26 @@ export function storyGuideNoticeSentence(notice: StoryGuideNotice): string {
     case 'couldNotBuild':
       return t('book.detail.storyGuide.reasons.couldNotBuild')
   }
+}
+
+/** A file's format as a person writes it; without one, the word for any file. */
+export function storyGuideFormat(format: string | null): string {
+  return format ? format.toUpperCase() : t('book.detail.storyGuide.copy.file')
+}
+
+/** Chapters named in an offer before the rest are only counted. */
+const MISSING_CHAPTERS_NAMED = 3
+
+/** What using another copy's guide would mean here. */
+export function storyGuideOfferDetail(offer: Pick<Extract<StoryGuideRow, { kind: 'offer' }>, 'gap' | 'missing'>): string {
+  if (!offer.gap) return t('book.detail.storyGuide.offer.close')
+  if (offer.missing.length === 0) return t('book.detail.storyGuide.offer.gap')
+  const named = offer.missing.slice(0, MISSING_CHAPTERS_NAMED).map((title) => t('book.detail.storyGuide.offer.chapter', { title }))
+  const more = offer.missing.length - named.length
+  const chapters = formatListParts(more > 0 ? [...named, t('book.detail.storyGuide.offer.more', { count: more })] : named)
+    .map((part) => part.value)
+    .join('')
+  return t('book.detail.storyGuide.offer.missing', { chapters })
 }
 
 function sameYear(date: Date, now: Date): boolean {
@@ -168,6 +227,21 @@ export function storyGuideBuiltText(note: StoryGuideBuiltNote, now: Date = new D
     .map((part) => part.value)
     .join('')
   return t('book.detail.storyGuide.builtWith', { date, models })
+}
+
+/** "Imported Dec 2"; null for a guide that did not come from a file. */
+export function storyGuideImportedLine(note: StoryGuideBuiltNote, now: Date = new Date()): string | null {
+  return note.importedAt ? t('book.detail.storyGuide.importedOn', { date: builtDate(note.importedAt, now) }) : null
+}
+
+/** Which guide can be put back, and until when. */
+export function storyGuidePreviousText(
+  row: Pick<Extract<StoryGuideRow, { kind: 'previous' }>, 'imported' | 'until'>,
+  now: Date = new Date(),
+): string {
+  if (!row.until) return t(row.imported ? 'book.detail.storyGuide.previous.importedKept' : 'book.detail.storyGuide.previous.earlierKept')
+  const date = builtDate(row.until, now)
+  return t(row.imported ? 'book.detail.storyGuide.previous.importedUntil' : 'book.detail.storyGuide.previous.earlierUntil', { date })
 }
 
 /** "Built Nov 9 · whole book" or "Built Nov 9 · 92% of the book"; null without a date. */

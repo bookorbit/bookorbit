@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { Socket } from 'socket.io-client'
 import { toast } from 'vue-sonner'
 import type { CoverRefreshedEvent, CoverRefreshProgressEvent, ScanProgressEvent } from '@bookorbit/types'
+import { i18n } from '@/i18n'
 import { createAuthenticatedSocket } from '@/lib/socket'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 
@@ -11,6 +12,7 @@ let completionToastClaims = 0
 const progressMap = ref<Map<number, ScanProgressEvent>>(new Map())
 const coverRefreshMap = ref<Map<number, CoverRefreshProgressEvent>>(new Map())
 const subscribedLibraries = new Set<number>()
+let closedOnSignOut = false
 
 function getSocket(): Socket {
   if (!socket) {
@@ -21,7 +23,7 @@ function getSocket(): Socket {
       progressMap.value = new Map(progressMap.value)
       if (event.status !== 'running') {
         if (event.status === 'completed' && event.added > 0 && completionToastClaims === 0) {
-          toast.success(`${event.added} new ${event.added === 1 ? 'book' : 'books'} added`)
+          toast.success(i18n.global.t('scanner.booksAdded', { count: event.added }))
         }
         // Keep the final event for a short time so UI can show completion, then clear.
         setTimeout(() => {
@@ -59,6 +61,27 @@ function getSocket(): Socket {
     })
   }
   return socket
+}
+
+/** For the app shell: opens the connection, or reopens the one the last sign-out closed. */
+export function openScanSocket(): void {
+  const current = getSocket()
+  if (!closedOnSignOut) return
+  closedOnSignOut = false
+  current.connect()
+}
+
+/**
+ * On sign-out. The server files a socket under the reader who opened it, so one left open would keep
+ * hearing the last reader's changes and miss the next one's. The same socket is kept for the next
+ * session, because the listeners registered on it stay. `getSocket` never reopens it: pages leaving
+ * the screen after a sign-out still call it to remove their listeners.
+ */
+export function disconnectScanSocket(): void {
+  if (!socket) return
+  closedOnSignOut = true
+  subscribedLibraries.clear()
+  socket.disconnect()
 }
 
 export { getSocket }

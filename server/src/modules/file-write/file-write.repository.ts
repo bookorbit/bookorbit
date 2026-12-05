@@ -76,9 +76,12 @@ export class FileWriteRepository {
     return row ?? null;
   }
 
-  async findLibraryWriteSettingsForBook(bookId: number): Promise<{ fileWriteEnabled: boolean; fileRenameEnabled: boolean } | null> {
+  async findLibraryWriteSettingsForBook(
+    bookId: number,
+  ): Promise<{ readOnly: boolean; fileWriteEnabled: boolean; fileRenameEnabled: boolean } | null> {
     const [row] = await this.db
       .select({
+        readOnly: libraries.readOnly,
         fileWriteEnabled: libraries.fileWriteEnabled,
         fileRenameEnabled: libraries.fileRenameEnabled,
       })
@@ -92,6 +95,7 @@ export class FileWriteRepository {
   async findLibraryFileWriteConfig(libraryId: number) {
     const [row] = await this.db
       .select({
+        readOnly: libraries.readOnly,
         fileWriteEnabled: libraries.fileWriteEnabled,
         fileWriteWriteCover: libraries.fileWriteWriteCover,
         fileWriteEpubEnabled: libraries.fileWriteEpubEnabled,
@@ -365,6 +369,21 @@ export class FileWriteRepository {
       durationMs: entry.result.durationMs,
       triggeredBy: entry.triggeredBy,
     });
+  }
+
+  /** Which of `fields` BookOrbit has at some point written into this file. */
+  async findFieldsEverWritten<TField extends string>(bookFileId: number, fields: readonly TField[]): Promise<Set<TField>> {
+    if (fields.length === 0) return new Set();
+
+    const [row] = await this.db
+      .select(
+        Object.fromEntries(
+          fields.map((field) => [field, sql<boolean | null>`bool_or(${fileWriteLog.fieldsWritten} @> ${JSON.stringify([field])}::jsonb)`]),
+        ),
+      )
+      .from(fileWriteLog)
+      .where(and(eq(fileWriteLog.bookFileId, bookFileId), eq(fileWriteLog.status, 'success')));
+    return new Set(fields.filter((field) => row?.[field] === true));
   }
 
   async setLastWrittenAt(bookId: number, writtenAt: Date): Promise<void> {

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { useI18n } from 'vue-i18n'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 import { STATUS_COLORS, STATUS_ICONS } from '@/features/book/composables/useBookStatus'
+import { readStatusLabel } from '@/features/book/lib/read-status-label'
 import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import BookCoverSurface from '@/features/book/components/BookCoverSurface.vue'
 import type { CoverAspectRatio, ReadStatus, UserBookStatus } from '@bookorbit/types'
@@ -49,8 +49,6 @@ const cardWidthClass = computed(() => {
   return { square, portrait }
 })
 
-const router = useRouter()
-const { t } = useI18n()
 const { coverUrl } = useCoverVersions()
 const scrollEl = ref<HTMLElement | null>(null)
 const coverResetVersion = ref(0)
@@ -60,8 +58,8 @@ function scroll(direction: 'left' | 'right') {
   scrollEl.value.scrollBy({ left: direction === 'left' ? -240 : 240, behavior: 'smooth' })
 }
 
-function navigateToBook(bookId: number) {
-  router.push({ name: 'book-detail', params: { bookId } })
+function bookLocation(bookId: number): RouteLocationRaw {
+  return { name: 'book-detail', params: { bookId } }
 }
 
 function formatSeriesIndex(index: string | null | undefined): string {
@@ -80,11 +78,6 @@ function isComic(book: CarouselBook): boolean {
 function readStatus(book: CarouselBook): ReadStatus | null {
   const status = book.readStatus?.status
   return status != null && status !== 'unread' ? status : null
-}
-
-function readStatusLabel(status: ReadStatus): string {
-  const key = status.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
-  return t(`book.readStatus.${key}`)
 }
 
 function cardAspectRatio(book: CarouselBook): string {
@@ -140,14 +133,14 @@ defineExpose({ scroll })
     </div>
 
     <div v-else ref="scrollEl" class="flex gap-6 overflow-x-auto pb-2">
-      <button
+      <RouterLink
         v-for="(book, index) in books"
         :key="book.id"
+        :to="bookLocation(book.id)"
         :data-book-id="book.id"
         class="shrink-0 text-left group animate-fade-up"
         :class="book.coverAspectRatio === '1/1' ? cardWidthClass.square : cardWidthClass.portrait"
         :style="{ animationDelay: `${index * 40}ms` }"
-        @click="navigateToBook(book.id)"
       >
         <BookCoverSurface
           class="book-cover-surface--spine-fitted relative w-full rounded-sm overflow-hidden transition-transform duration-150 group-hover:[transform:var(--cover-hover-transform)] motion-reduce:group-hover:[transform:none]"
@@ -185,7 +178,7 @@ defineExpose({ scroll })
             {{ formatSeriesIndex(book.seriesIndex) }}
           </span>
         </BookCoverSurface>
-      </button>
+      </RouterLink>
     </div>
   </div>
 </template>

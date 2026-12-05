@@ -142,6 +142,8 @@ describe('ScannerRepository', () => {
     await repo.markBooksAsMissing([11, 12]);
 
     expect(created).toEqual({ id: 11, libraryId: 9, folderPath: '/books/Book', status: 'present' });
+    // The book and its metadata row commit together.
+    expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(db.insert).toHaveBeenCalledTimes(2);
     expect(chains.insert[0].mocks.onConflictDoUpdate).toHaveBeenCalledTimes(1);
     expect(chains.insert[1].mocks.onConflictDoNothing).toHaveBeenCalledTimes(1);
@@ -263,6 +265,15 @@ describe('ScannerRepository', () => {
     expect(db.insert).toHaveBeenCalledTimes(1);
   });
 
+  it('discards a stale repair before writing file state or invalidating reading progress', async () => {
+    const { repo, queues, db } = makeRepo();
+    const expected = { bookId: 1, libraryFolderId: 2, absolutePath: '/books/sample.epub', fileHash: 'old', updatedAt: new Date(1000) };
+    queues.select.push([{ ...expected, path: expected.absolutePath, updatedAt: new Date(2000), fileHash: 'newer' }]);
+    await expect(repo.updateBookFile(3, { fileHash: 'observed' }, expected)).resolves.toBeUndefined();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
   it('handles missing/present transitions and moving books across libraries', async () => {
     const { repo, queues, db } = makeRepo();
     queues.select.push([
@@ -322,7 +333,9 @@ describe('ScannerRepository', () => {
     await repo.deleteBookFile(21);
     await repo.updateBookFolderPath(4, '/books/D');
 
-    expect(db.execute).toHaveBeenCalledTimes(1);
+    // Keeping the file's reading sessions and deleting it commit in one transaction.
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(db.execute).toHaveBeenCalledTimes(2);
     expect(db.update).toHaveBeenCalledTimes(1);
   });
 

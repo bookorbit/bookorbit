@@ -1,3 +1,5 @@
+import { PathService } from '../path/path.service';
+import { libraryFilePolicy } from '../../common/services/library-file-policy';
 import {
   BadRequestException,
   ForbiddenException,
@@ -11,7 +13,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'path';
-import { access as fsAccess, readFile, rmdir, stat, unlink } from 'fs/promises';
+import { access as fsAccess, lstat, readFile, stat, unlink } from 'fs/promises';
 import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DatabaseError } from 'pg';
@@ -35,8 +37,10 @@ import type {
   BookDockMetadata,
   ComicMetadataFields,
   MetadataSeriesMembership,
+  RegexMetadataConfig,
 } from '@bookorbit/types';
 import {
+  appendToPathStem,
   formatKeyRank,
   isAudioFormat,
   MetadataProviderKey,
@@ -60,7 +64,7 @@ import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveExistingPathSpelling } from '../../common/utils/path-identity.utils';
 import { resolveSingleFileBookPath } from '../../common/utils/book-path.utils';
 import { normalizePublishedDate, publishedYearFromDateKey } from '../../common/utils/published-date.utils';
-import { buildPatternTokens, patternReferencesToken } from '../../common/utils/pattern-tokens.utils';
+import { buildPatternTokens, patternReferencesPrimaryVolume, patternReferencesToken } from '../../common/utils/pattern-tokens.utils';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import { bookMetadata, bookNarrators, libraries, libraryFolders } from '../../db/schema';
@@ -69,6 +73,7 @@ import { FileWriteService } from '../file-write/file-write.service';
 import { LibraryService } from '../library/library.service';
 import { UserService } from '../user/user.service';
 import { MetadataService } from '../metadata/metadata.service';
+import { type IncomingSeriesVolume, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
 import { MetadataScoreService } from '../metadata-score/metadata-score.service';
 import { UploadProcessorService, type UnitBookFileInput, type UnitBookRecords } from '../upload/upload-processor.service';
 import { UploadStorageService } from '../upload/upload-storage.service';
@@ -78,7 +83,7 @@ import { BookDockRepository, type BookDockFilter } from './book-dock.repository'
 import { BookDockDuplicateService, IDENTIFIER_MATCH_REASONS, type DuplicateMatch } from './book-dock-duplicate.service';
 import { BookDockKeptFilesService } from './book-dock-kept-files.service';
 import { BookDockDigestService } from './book-dock-digest.service';
-import { BookDockEventsService, BOOK_DOCK_FILE_INGESTED } from './book-dock-events.service';
+import { BookDockEventsService, BOOK_DOCK_FILE_INGESTED, type BookDockOwnedFileExitReport } from './book-dock-events.service';
 import { BookDockGateway } from './book-dock.gateway';
 import {
   BookDockJoinService,
@@ -91,6 +96,7 @@ import {
 import { normalizeBookDockMetadata } from './book-dock-metadata.utils';
 import { BookDockProcessingStateService } from './book-dock-processing-state.service';
 import { BookDockWorkQueue } from './book-dock-work-queue';
+import { removeEmptiedUnitDirectories } from './library-dock-fs';
 import { LibraryDockRegistry } from './library-dock-registry.service';
 import { resolveDockSettings } from './library-dock-settings';
 import type { BookDockFileRow, BookDockUnitFileRow } from '../../db/schema';
@@ -98,7 +104,12 @@ import type { BookDockFileRow, BookDockUnitFileRow } from '../../db/schema';
 type Db = NodePgDatabase<typeof schema>;
 type LibraryRow = typeof libraries.$inferSelect;
 type LibraryFolderRow = typeof libraryFolders.$inferSelect;
-type NamingLibrary = { name?: string | null; fileNamingPattern?: string | null; organizationMode?: string | null };
+type NamingLibrary = {
+  name?: string | null;
+  fileNamingPattern?: string | null;
+  organizationMode?: string | null;
+  regexMetadata?: RegexMetadataConfig | null;
+};
 
 type JoinBook = { bookId: number; folderPath: string; coverUrl?: string | null; storedAsFile?: boolean };
 
@@ -173,12 +184,14 @@ type NormalizedFinalizeMetadata = {
   publisher: string | null;
   publishedDate: string | null;
   publishedYear: number | null;
+  originalPublishedYear: number | null;
   language: string | null;
   pageCount: number | null;
   seriesName: string | null;
   seriesIndex: string | null;
   authors: string[];
   genres: string[];
+  tags: string[];
   coverUrl: string | null;
   googleBooksId: string | null;
   goodreadsId: string | null;
@@ -222,6 +235,9 @@ type FinalizeCandidateAnalysis = {
   destPath?: string;
   /** Every file this row places, primary first. One entry for an ordinary single-file row. */
   placement?: PlacedUnitFile[];
+  /** Files of the unit this library has no use for, which filing leaves behind. See `settleLeftovers`. */
+  leftovers?: BookDockUnitFileRow[];
+  skippedSidecars?: Set<PlacedUnitFile>;
   /**
    * The folder every file of the unit shares, which is what `books.folderPath` has to be. Not the
    * primary's own directory: a disc-foldered unit puts the primary inside `CD 1`, and taking the
@@ -234,6 +250,8 @@ type FinalizeCandidateAnalysis = {
   joinSummary?: BookDockJoinBook;
   errorCode?: BookDockJoinErrorCode;
   lookedUpCoverUrl?: string | null;
+  /** The volume the pattern filed this comic under. */
+  volume?: IncomingSeriesVolume;
 };
 
 /**
@@ -252,6 +270,7 @@ function reduceUnitForLibrary(
   unitFiles: BookDockUnitFileRow[],
   library: LibraryRow,
   importFormats: BookRequestImportFormats,
+  isAllowed: (file: BookDockUnitFileRow) => boolean,
 ): { files: BookDockUnitFileRow[]; hold?: string } {
   if (unitFiles.length === 0) return { files: unitFiles };
 
@@ -274,9 +293,35 @@ function reduceUnitForLibrary(
   if (importFormats === 'all') return { files: kept };
 
   const priority = normalizeFormatPriority(library.formatPriority);
-  const best = [...content].sort((a, b) => formatRank(a.format, priority) - formatRank(b.format, priority))[0]!;
+  // A library can rank a format it does not take. Keeping that one would drop the file it does.
+  const allowed = content.filter(isAllowed);
+  const best = (allowed.length > 0 ? allowed : [...content]).sort((a, b) => formatRank(a.format, priority) - formatRank(b.format, priority))[0]!;
   // The chosen format keeps the artwork and sidecars that came with the unit; the other formats go.
   return { files: looseFileLibrary ? [best] : [best, ...unitFiles.filter((file) => file.role !== 'content')] };
+}
+
+/**
+ * The row as the file that really gets filed. A row stands for one file of its unit, and a library
+ * that keeps only the format it prefers can drop exactly that one; naming and recording what is left
+ * by the dropped file's format would call a PDF an EPUB.
+ */
+function rowAsFiled(row: BookDockFileRow, files: BookDockUnitFileRow[]): BookDockFileRow {
+  if (files.length === 0 || files.some((file) => file.absolutePath === row.absolutePath)) return row;
+  const kept = files.find((file) => file.role === 'content') ?? files[0]!;
+  return { ...row, fileName: kept.fileName, absolutePath: kept.absolutePath, format: kept.format };
+}
+
+/**
+ * The files of a unit its library has no use for, once `kept` is filed. None when a format repeats
+ * among them: brackets are ignored when a release is read, so `Dune (Vol 1).epub` and
+ * `Dune (Vol 2).epub` arrive as one unit, and the volume that was not filed has to stay where a person
+ * will find it. Without a repeat, format is the only difference, which is one book in several.
+ */
+function leftoversOf(unitFiles: BookDockUnitFileRow[], kept: BookDockUnitFileRow[]): BookDockUnitFileRow[] {
+  const left = unitFiles.filter((file) => !kept.includes(file));
+  const formats = unitFiles.filter((file) => file.role === 'content').map((file) => file.format);
+  const mayHoldAnotherBook = left.some((file) => file.role === 'content') && new Set(formats).size < formats.length;
+  return mayHoldAnotherBook ? [] : left;
 }
 
 /** Dock files are not inspected for media overlays yet, so an EPUB ranks by the plain `epub` entry. */
@@ -296,6 +341,24 @@ function unitDestinationFolder(destPath: string, folderPath: string): string {
   return join(folderPath, basename(destPath, extname(destPath)));
 }
 
+/** Multipart audio is the one unit whose file names mean something: the scanner orders tracks by them. */
+function keepsOriginalNames(unitFiles: BookDockUnitFileRow[]): boolean {
+  const content = unitFiles.filter((file) => file.role === 'content');
+  return content.length > 1 && content.some((file) => file.format !== null && isAudioFormat(file.format));
+}
+
+/** The first of the names nothing in this folder has taken yet, numbering the last one when all are gone. */
+function claimFreeName(candidates: [string, ...string[]], taken: Set<string>): string {
+  const last = candidates[candidates.length - 1]!;
+  let name = candidates.find((candidate) => !taken.has(candidate.toLowerCase()));
+  for (let number = 2; name === undefined; number++) {
+    const numbered = appendToPathStem(last, ` (${number})`, extname(last));
+    if (!taken.has(numbered.toLowerCase())) name = numbered;
+  }
+  taken.add(name.toLowerCase());
+  return name;
+}
+
 @Injectable()
 export class BookDockFinalizeService implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(BookDockFinalizeService.name);
@@ -304,6 +367,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
   private readonly holdReviewQueue: BookDockWorkQueue;
 
   constructor(
+    private readonly paths: PathService,
     @Inject(DB) private readonly db: Db,
     private readonly repo: BookDockRepository,
     private readonly libraryService: LibraryService,
@@ -324,6 +388,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     private readonly users: UserService,
     private readonly keptFiles: BookDockKeptFilesService,
     private readonly digest: BookDockDigestService,
+    private readonly regexMetadata: RegexMetadataService,
     @Optional() private readonly seriesIdentity?: SeriesIdentityService,
     @Optional() private readonly seriesMemberships?: SeriesMembershipService,
     @Optional() private readonly providerIdStore?: ProviderIdStore,
@@ -400,9 +465,10 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
         });
         if (rows.length === 0) break;
 
+        const reportExit = await this.events.beforeOwnedFilesExit(rows);
         const prepared = await this.prepareFinalizeBatch(rows, defaultLibraryId, defaultFolderId, overrideMap, userId, isSuperuser, requester);
         for (const analysis of prepared.analyses) {
-          const result = await this.finalizePreparedCandidate(analysis, prepared.existingDestinations);
+          const result = await this.fileForPerson(analysis, prepared.existingDestinations, reportExit);
           results.push(result);
           if (result.success) succeeded++;
           else failed++;
@@ -414,6 +480,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       for (let i = 0; i < ids.length; i += BATCH_SIZE) {
         const batch = ids.slice(i, i + BATCH_SIZE);
         const rows = await this.repo.findByIds(batch, userId, canManageAll);
+        const reportExit = await this.events.beforeOwnedFilesExit(rows);
         const prepared = await this.prepareFinalizeBatch(rows, defaultLibraryId, defaultFolderId, overrideMap, userId, isSuperuser, requester);
         const analysisById = new Map(prepared.analyses.map((analysis) => [analysis.fileId, analysis]));
 
@@ -430,7 +497,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
             continue;
           }
 
-          const result = await this.finalizePreparedCandidate(analysis, prepared.existingDestinations);
+          const result = await this.fileForPerson(analysis, prepared.existingDestinations, reportExit);
           results.push(result);
           if (result.success) succeeded++;
           else failed++;
@@ -451,6 +518,21 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       .catch(() => {});
 
     return { total: results.length, succeeded, failed, results };
+  }
+
+  /**
+   * A person's filing, which a module that owns the file has to hear about. Auto-file and
+   * `finalizeManagedFile` never report: auto-file skips owned files, and the owner's own filing
+   * already knows how it ended.
+   */
+  private async fileForPerson(
+    analysis: FinalizeCandidateAnalysis,
+    existingDestinations: Map<string, number>,
+    reportExit: BookDockOwnedFileExitReport,
+  ): Promise<BookDockFinalizeFileResult> {
+    const result = await this.finalizePreparedCandidate(analysis, existingDestinations);
+    if (result.success && result.bookId !== undefined) await reportExit(result.fileId, { kind: 'filed', bookId: result.bookId });
+    return result;
   }
 
   private async finalizeFile(
@@ -475,24 +557,50 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
   ): Promise<BookDockFinalizeFileResult> {
     const row = preparedAnalysis.row;
     try {
-      const analysis = await this.classifyDestination(preparedAnalysis, existingDestinations);
-      if (analysis.status !== 'ready') return this.analysisToFileResult(analysis);
+      if (preparedAnalysis.status !== 'ready') return this.analysisToFileResult(preparedAnalysis);
 
-      const { destPath, folder, library, format, placement } = analysis;
+      const {
+        destPath,
+        folder,
+        library,
+        format,
+        placement,
+        leftovers = [],
+        bookFolderPath,
+        joinBook,
+        joinSummary,
+        lookedUpCoverUrl,
+        volume,
+      } = preparedAnalysis;
       if (!destPath || !folder || !library || !format || !placement) {
         return { fileId: row.id, fileName: row.fileName, success: false, message: 'Finalization target could not be resolved' };
       }
 
+      using _write = libraryFilePolicy.beginWrite(library.id, library.readOnly);
       // Every file of the unit, or the single file that is the whole unit. Placed one at a time and
       // remembered as they land, so a failure part-way can undo exactly what was placed. A
       // keep-original dock links or copies instead of moving, and undoing that only ever removes
       // the library's copy: the original is never touched (D34).
+      using _sources = await this.paths.beginFileWrites([
+        ...placement.map((file) => file.sourcePath),
+        ...leftovers.map((file) => file.absolutePath),
+        ...(row.unitDirectory ? [row.unitDirectory] : []),
+      ]);
+      using _destinations = await this.paths.beginFileWrites(
+        placement.map((file) => file.destPath),
+        [library.id],
+      );
       const keepOriginal = await this.keptFiles.keepsOriginals(row);
       const undo: Array<() => Promise<unknown>> = [];
       let copied = 0;
       const placeAndRecord = async () => {
+        // A concurrent filing into this book may have added one of the sidecars since preview.
+        const analysis = await this.classifyDestination(preparedAnalysis, existingDestinations);
+        if (analysis.status !== 'ready') return { failure: this.analysisToFileResult(analysis) };
+        const { skippedSidecars } = analysis;
+        const files = skippedSidecars ? placement.filter((file) => !skippedSidecars.has(file)) : placement;
         try {
-          for (const file of placement) {
+          for (const file of files) {
             if (keepOriginal) {
               if ((await this.storage.linkToPath(file.sourcePath, file.destPath)) === 'copied') copied++;
               undo.push(() => unlink(file.destPath));
@@ -506,8 +614,8 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
           // `primaryFileId` is the one created for the first file. Ordering here is the whole
           // mechanism by which a 31-track audiobook points at track one rather than at whichever
           // row happened to insert first.
-          const records = await this.createUnitBookRecord(library, folder, placement, persistedPath, format, preparedAnalysis.bookFolderPath);
-          return { persistedPath, records };
+          const records = await this.createUnitBookRecord(library, folder, files, persistedPath, format, bookFolderPath);
+          return { persistedPath, records, fileCount: files.length, skippedSidecars };
         } catch (err) {
           await this.undoPlacement(undo);
           throw err;
@@ -515,10 +623,12 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       };
       // A folder-per-book unit shares one folder, which may already be a book's: this file joining
       // it, or the naming pattern leading there. The files land in it under that book's lock.
-      const sharedFolder = library.organizationMode === 'book_per_file' ? undefined : preparedAnalysis.bookFolderPath;
-      const { persistedPath: persistedDestPath, records: written } = sharedFolder
-        ? await this.processor.withFolderBookLock(library.id, sharedFolder, placeAndRecord, analysis.joinBook?.bookId)
+      const sharedFolder = library.organizationMode === 'book_per_file' ? undefined : bookFolderPath;
+      const placed = sharedFolder
+        ? await this.processor.withFolderBookLock(library.id, sharedFolder, placeAndRecord, joinBook?.bookId)
         : await placeAndRecord();
+      if (placed.failure) return placed.failure;
+      const { persistedPath: persistedDestPath, records: written, fileCount, skippedSidecars } = placed;
 
       let bookId: number;
       try {
@@ -530,9 +640,9 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
           // whether this file was asked to join it or the naming pattern just led to its folder,
           // keeps what it has, and the new format brings only what belongs to that format (#1568).
           if (!written.createdBookIds.includes(created)) {
-            const requestedCoverUrl = created === analysis.joinBook?.bookId ? (analysis.joinBook.coverUrl ?? null) : null;
-            await this.applyJoinedMetadata(created, row, requestedCoverUrl, analysis.lookedUpCoverUrl ?? null);
-          } else await this.applyMetadata(created, row, created === bookId, analysis.lookedUpCoverUrl ?? null);
+            const requestedCoverUrl = created === joinBook?.bookId ? (joinBook.coverUrl ?? null) : null;
+            await this.applyJoinedMetadata(created, row, requestedCoverUrl, lookedUpCoverUrl ?? null);
+          } else await this.applyMetadata(created, row, created === bookId, lookedUpCoverUrl ?? null, volume ?? null);
         }
       } catch (err) {
         // The books committed before the failure, and metadata runs against services that cannot
@@ -551,11 +661,15 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
         await this.keptFiles.remember(row, { bookId });
         if (copied > 0) {
           this.logger.warn(
-            `[book_dock.keep_original] [end] fileId=${row.id} bookId=${bookId} files=${placement.length} copied=${copied} - hardlink unavailable, copied instead; the file now uses disk space twice`,
+            `[book_dock.keep_original] [end] fileId=${row.id} bookId=${bookId} files=${fileCount} copied=${copied} - hardlink unavailable, copied instead; the file now uses disk space twice`,
           );
         }
+      } else {
+        for (const file of skippedSidecars ?? []) await safeUnlink(file.sourcePath);
+        // Before the row goes, so no scan in between finds these unclaimed.
+        await this.settleLeftovers(row, leftovers, bookId);
       }
-      await this.cleanupBookDockRecord(row);
+      await this.cleanupBookDockRecord(row, [...placement.map((file) => file.sourcePath), ...leftovers.map((file) => file.absolutePath)]);
       if (library.fileWriteEnabled) {
         for (const created of written.bookIds) {
           this.fileWriteService.scheduleWrite(created, 'auto', row.uploadedBy ?? undefined);
@@ -563,9 +677,9 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       }
       existingDestinations.set(this.destinationKey(library.id, destPath), bookId);
       existingDestinations.set(this.destinationKey(library.id, persistedDestPath), bookId);
-      if (analysis.joinSummary) {
+      if (joinSummary) {
         this.logger.log(
-          `[book_dock.join_book] [end] fileId=${row.id} bookId=${analysis.joinSummary.bookId} landedBookId=${bookId} files=${placement.length} - filed as another format of an existing book`,
+          `[book_dock.join_book] [end] fileId=${row.id} bookId=${joinSummary.bookId} landedBookId=${bookId} files=${fileCount} - filed as another format of an existing book`,
         );
       }
 
@@ -683,6 +797,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
 
           if (duplicateRows.length === 0) return;
 
+          const reportExit = await this.events.beforeOwnedFilesExit(duplicateRows);
           const keepsOriginals = await this.keptFiles.keepOriginalCheck();
           for (const row of duplicateRows) {
             await this.cleanupDiscardedBookDockFile(row, await keepsOriginals(row));
@@ -690,6 +805,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
           }
           await this.repo.deleteByIds(duplicateRows.map((row) => row.id));
           discarded += duplicateRows.length;
+          for (const row of duplicateRows) await reportExit(row.id, { kind: 'discarded' });
         },
       );
 
@@ -739,6 +855,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
 
       const library = await this.findLibraryOrFail(libraryId);
       await this.libraryService.verifyAccess(requester ?? { id: userId, isSuperuser }, libraryId);
+      libraryFilePolicy.assertWritable(library.id, library.readOnly);
       if (requestedJoin && requestedJoin.libraryId !== libraryId) {
         throw joinError('BOOK_DOCK_JOIN_OTHER_LIBRARY', 'The book this file was meant to join is in a different library');
       }
@@ -747,16 +864,21 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       }
 
       const folder = await this.findFolderOrFail(folderId, libraryId);
-      const format = row.format ?? extname(row.fileName).toLowerCase().slice(1);
       this.validator.validateFormat(row.fileName, library.allowedFormats);
 
       const unitFiles = await this.repo.findUnitFiles(row.id);
-      const reduced = reduceUnitForLibrary(unitFiles, library, await this.appSettings.getBookRequestImportFormats());
+      const reduced = reduceUnitForLibrary(unitFiles, library, await this.appSettings.getBookRequestImportFormats(), (file) =>
+        this.validator.isAllowedByLibrary(file.fileName, library.allowedFormats),
+      );
       if (reduced.hold) {
         return { fileId: row.id, fileName: row.fileName, row, status: 'unsupported_layout', message: reduced.hold };
       }
 
-      const patternDestPath = await this.resolveDestination(library, folder.path, row, format);
+      const leftovers = leftoversOf(unitFiles, reduced.files);
+      const filedRow = rowAsFiled(row, reduced.files);
+      const format = filedRow.format ?? extname(filedRow.fileName).toLowerCase().slice(1);
+      const patternDestPath = await this.resolveDestination(library, folder.path, filedRow, format);
+      const volume = await this.readIncomingVolume(library, filedRow, await this.namingPattern(library));
       let destPath = patternDestPath;
       if (override?.targetFileName) {
         const stem = format ? override.targetFileName.replace(new RegExp(`\\.${format}$`, 'i'), '') : override.targetFileName;
@@ -781,7 +903,14 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       }
       if (joinBook) destPath = join(joinBook.folderPath, basename(destPath));
 
-      const { files: placement, bookFolderPath } = this.resolvePlacement(row, reduced.files, destPath, folder.path, library);
+      const { files: placement, bookFolderPath } = await this.resolvePlacement(
+        filedRow,
+        reduced.files,
+        destPath,
+        folder.path,
+        library,
+        Boolean(override?.targetFileName),
+      );
       // The primary's own destination follows the placement, which for a unit means it sits inside
       // the unit folder rather than at the path the naming pattern produced directly.
       destPath = placement[0]!.destPath;
@@ -799,10 +928,12 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
         format,
         destPath,
         placement,
+        leftovers,
         bookFolderPath,
         ...(joinBook ? { joinBook } : {}),
         ...(requestedJoin ? { joinSummary: requestedJoin.summary } : {}),
         ...(override?.lookedUpCoverUrl ? { lookedUpCoverUrl: override.lookedUpCoverUrl } : {}),
+        ...(volume ? { volume } : {}),
       };
     } catch (error) {
       const status = classifyFinalizePreviewError(error);
@@ -898,18 +1029,20 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
   }
 
   /**
-   * Where each file of the unit lands. A single-file row keeps today's rename-by-pattern exactly,
-   * so nothing about an ordinary upload changes. A unit takes the **directory** of the pattern
-   * result and keeps the original file names inside it: the scanner recovers track order from
-   * those names, and renaming tracks by pattern would need an index token for no gain.
+   * Where each file of the unit lands. A lone file is renamed by the pattern, and so is the book
+   * file of a unit: a cover beside it is no reason to keep the name it was downloaded under.
+   * Multipart audio takes only the **directory** of the pattern result and keeps the original file
+   * names inside it: the scanner recovers track order from those names, and renaming tracks by
+   * pattern would need an index token for no gain.
    */
-  private resolvePlacement(
+  private async resolvePlacement(
     row: BookDockFileRow,
     unitFiles: BookDockUnitFileRow[],
     destPath: string,
     folderPath: string,
     library: LibraryRow,
-  ): { files: PlacedUnitFile[]; bookFolderPath: string } {
+    nameWasTyped: boolean,
+  ): Promise<{ files: PlacedUnitFile[]; bookFolderPath: string }> {
     if (unitFiles.length === 0) {
       return {
         files: [{ sourcePath: row.absolutePath, destPath, format: row.format, role: 'content', sortOrder: 0 }],
@@ -938,6 +1071,21 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       };
     }
 
+    const destinationFolder = unitDestinationFolder(destPath, folderPath);
+    if (!keepsOriginalNames(ordered)) {
+      const names = await this.resolveUnitFileNames(row, ordered, destPath, folderPath, library, nameWasTyped);
+      return {
+        files: ordered.map((file, index) => ({
+          sourcePath: file.absolutePath,
+          destPath: join(destinationFolder, names[index]!),
+          format: file.format,
+          role: (file.role as FileRole) ?? 'content',
+          sortOrder: file.sortOrder,
+        })),
+        bookFolderPath: destinationFolder,
+      };
+    }
+
     // Shared folders have no exclusive owner, but disc paths must still survive placement.
     let root = row.unitDirectory ?? dirname(row.absolutePath);
     if (!row.unitDirectory) {
@@ -945,7 +1093,6 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
         while (!member.absolutePath.startsWith(root + sep) && dirname(root) !== root) root = dirname(root);
       }
     }
-    const destinationFolder = unitDestinationFolder(destPath, folderPath);
     return {
       files: ordered.map((file) => ({
         sourcePath: file.absolutePath,
@@ -958,6 +1105,50 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       })),
       bookFolderPath: destinationFolder,
     };
+  }
+
+  /**
+   * The name each file of a unit takes, in order, when nothing depends on the ones it came with.
+   * Content files are named as each would be alone, which is also where a later rename would put
+   * them. Everything lands directly in the book's folder: the scanner reads `Dune/cover.jpg` as part
+   * of the book only while `Dune.epub` sits beside that folder, so once the book is renamed a cover
+   * left in there would be dropped by the next scan.
+   */
+  private async resolveUnitFileNames(
+    row: BookDockFileRow,
+    files: BookDockUnitFileRow[],
+    destPath: string,
+    folderPath: string,
+    library: LibraryRow,
+    nameWasTyped: boolean,
+  ): Promise<string[]> {
+    const taken = new Set<string>();
+    const names: string[] = [];
+    for (const file of files) {
+      const ownName = this.validator.sanitizeFilename(file.fileName);
+      if (file.role !== 'content') {
+        names.push(claimFreeName([ownName], taken));
+        continue;
+      }
+
+      let name = basename(destPath);
+      if (file.absolutePath !== row.absolutePath) {
+        const format = file.format ?? extname(file.fileName).toLowerCase().slice(1);
+        // A typed name settles a conflict, so the other formats have to follow it out of the way.
+        name = nameWasTyped
+          ? this.validator.sanitizeFilename(`${basename(destPath, extname(destPath))}${extname(file.fileName)}`)
+          : basename(
+              await this.resolveDestination(
+                library,
+                folderPath,
+                { ...row, fileName: file.fileName, absolutePath: file.absolutePath, format },
+                format,
+              ),
+            );
+      }
+      names.push(claimFreeName([name, ownName], taken));
+    }
+    return names;
   }
 
   /** Each segment sanitized on its own, so the subdirectory survives rather than the separator. */
@@ -1061,23 +1252,28 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
   ): Promise<FinalizeCandidateAnalysis> {
     if (analysis.status !== 'ready' || !analysis.destPath || !analysis.library) return analysis;
 
-    // Every target path of a unit, not only the primary's: a folder that collides on track 7 is
-    // just as unplaceable as one that collides on track 1.
-    for (const file of analysis.placement ?? []) {
-      if (file.destPath === analysis.destPath) continue;
-      const taken = await fsAccess(file.destPath).then(
-        () => true,
-        () => false,
-      );
-      if (taken) {
-        return { ...analysis, status: 'destination_conflict', message: 'A file with this name already exists at the target location' };
-      }
-    }
-
+    const skippedSidecars = new Set<PlacedUnitFile>();
     try {
+      for (const file of analysis.placement?.slice(1) ?? []) {
+        const existing = await lstat(file.destPath).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        });
+        if (!existing) continue;
+        if (analysis.joinBook && existing.isFile() && (file.role === 'cover' || file.role === 'metadata')) {
+          skippedSidecars.add(file);
+          continue;
+        }
+        return {
+          ...analysis,
+          status: 'destination_conflict',
+          message: `A file named "${basename(file.destPath)}" already exists at the target location`,
+        };
+      }
+
       await fsAccess(analysis.destPath);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return analysis;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return skippedSidecars.size ? { ...analysis, skippedSidecars } : analysis;
       this.logFinalizeFailure(analysis.fileId, 'destination_check', error);
       return {
         ...analysis,
@@ -1547,12 +1743,17 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     );
   }
 
-  private async resolveDestination(library: NamingLibrary, folderPath: string, row: BookDockFileRow, format: string): Promise<string> {
-    const pattern =
+  private async namingPattern(library: NamingLibrary): Promise<string | null> {
+    return (
       library.fileNamingPattern ??
       (library.organizationMode === 'book_per_folder'
         ? await this.appSettings.getUploadPatternBookPerFolder()
-        : await this.appSettings.getUploadPattern());
+        : await this.appSettings.getUploadPattern())
+    );
+  }
+
+  private async resolveDestination(library: NamingLibrary, folderPath: string, row: BookDockFileRow, format: string): Promise<string> {
+    const pattern = await this.namingPattern(library);
     const sanitizeForCrossPlatform = await this.appSettings.isCrossPlatformPathSanitizationEnabled();
 
     return join(folderPath, await this.resolveRelativeDestination(library, row, format, pattern, sanitizeForCrossPlatform));
@@ -1578,7 +1779,8 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       const mediaOverlayAvailable = patternReferencesToken(pattern, 'readaloud')
         ? await this.inspectMediaOverlayAvailable(row.absolutePath, format)
         : false;
-      const tokens = this.buildFilePatternTokens(meta, row.fileName, format, library?.name, mediaOverlayAvailable);
+      const volume = await this.readIncomingVolume(library, row, pattern);
+      const tokens = this.buildFilePatternTokens(meta, row.fileName, format, library?.name, mediaOverlayAvailable, volume);
       const resolved = resolveUploadPath(pattern, tokens, format, { sanitizeForCrossPlatform });
       if (resolved) return resolved;
     }
@@ -1590,15 +1792,36 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     return row.fileName;
   }
 
+  /** The volume the file's own name gives it, read only for a pattern that files by volume. */
+  private async readIncomingVolume(
+    library: NamingLibrary | undefined,
+    row: BookDockFileRow,
+    pattern: string | null,
+  ): Promise<IncomingSeriesVolume | null> {
+    if (!pattern || !patternReferencesPrimaryVolume(pattern)) return null;
+    const meta = row.selectedMetadata ?? row.embeddedMetadata ?? {};
+    return this.regexMetadata.readIncomingVolume(library?.regexMetadata, {
+      fileName: row.fileName,
+      seriesName: meta.seriesName,
+      seriesIndex: meta.seriesIndex,
+    });
+  }
+
   private buildFilePatternTokens(
     meta: BookDockMetadata,
     fileName: string,
     format: string,
     libraryName?: string | null,
     mediaOverlayAvailable = false,
+    volume: IncomingSeriesVolume | null = null,
   ): Record<string, string> {
     return buildPatternTokens({
-      metadata: meta,
+      metadata: {
+        ...meta,
+        ...volume,
+        originalPublishedYear: normalizePublishedYear(meta.originalPublishedYear),
+        seriesMemberships: finalizeSeriesMemberships(meta.seriesMemberships, meta.seriesName ?? null, meta.seriesIndex ?? null),
+      },
       authors: meta.authors,
       narrators: meta.narrators,
       originalStem: basename(fileName, extname(fileName)),
@@ -1743,9 +1966,16 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
    * `lookedUpCoverUrl`: see `applyUnpickedCover`. A cover picked in the Book Dock is used as it is.
    * The staged cover was read from the unit's primary file, so it fills only that file's medium on
    * the book that owns it (`ownsStagedCover`); the other books of a loose-file unit get their own
-   * art from reconcile.
+   * art from reconcile. `volume` is the one the file was filed under: the book has to keep it, or its
+   * next rename would move it back out.
    */
-  private async applyMetadata(bookId: number, row: BookDockFileRow, ownsStagedCover = true, lookedUpCoverUrl: string | null = null): Promise<void> {
+  private async applyMetadata(
+    bookId: number,
+    row: BookDockFileRow,
+    ownsStagedCover = true,
+    lookedUpCoverUrl: string | null = null,
+    volume: IncomingSeriesVolume | null = null,
+  ): Promise<void> {
     const meta = normalizeFinalizeMetadata(row.selectedMetadata ?? row.embeddedMetadata);
     const audio = resolveAudioFinalizeFields(row.embeddedMetadata, row.selectedMetadata);
 
@@ -1764,9 +1994,11 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       publisher: meta.publisher ?? null,
       publishedDate: meta.publishedDate ?? null,
       publishedYear: meta.publishedYear ?? null,
+      originalPublishedYear: meta.originalPublishedYear ?? undefined,
       language: meta.language ?? null,
       seriesName: meta.seriesName ?? null,
       seriesIndex: meta.seriesIndex ?? null,
+      ...volume,
       pageCount: meta.pageCount ?? null,
       googleBooksId: meta.googleBooksId,
       goodreadsId: meta.goodreadsId,
@@ -1791,7 +2023,10 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       .set({ ...patch, ...buildAudioMetadataPatch(audio) })
       .where(eq(bookMetadata.bookId, bookId));
     if (meta.seriesMemberships !== undefined) {
-      await this.seriesMemberships?.replaceForBook(bookId, meta.seriesMemberships);
+      const [primary, ...others] = meta.seriesMemberships;
+      const memberships =
+        volume && primary ? [{ ...primary, unit: volume.seriesUnit, volumeIndex: volume.seriesVolumeIndex }, ...others] : meta.seriesMemberships;
+      await this.seriesMemberships?.replaceForBook(bookId, memberships);
     } else {
       await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
     }
@@ -1816,6 +2051,10 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       await this.metadataService.replaceGenres(bookId, meta.genres);
     }
 
+    if (meta.tags.length > 0) {
+      await this.metadataService.replaceTags(bookId, meta.tags);
+    }
+
     if (audio.narrators.length > 0) {
       await this.metadataService.replaceNarrators(
         bookId,
@@ -1826,15 +2065,43 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     await this.metadataScoreService.calculateAndSave(bookId);
   }
 
-  private async cleanupBookDockRecord(row: BookDockFileRow): Promise<void> {
+  /**
+   * What is left in the dock once a unit's book is filed: the formats "preferred only" does not keep,
+   * and sidecars a loose-file library has nowhere to put. A format left here would be taken in as a
+   * new arrival by the next scan. A request import's files are BookOrbit's own staging copy, so they
+   * go. Anything a person dropped may be their only copy, so it stays and discovery skips it.
+   *
+   * Never throws: the book is already filed, and the worst outcome is a file that shows up again.
+   */
+  private async settleLeftovers(row: BookDockFileRow, leftovers: BookDockUnitFileRow[], bookId: number): Promise<void> {
+    if (leftovers.length === 0) return;
+    const remove = row.autoFinalizeSuppressed;
+    try {
+      if (remove) for (const file of leftovers) await safeUnlink(file.absolutePath);
+      // Covers a file that could not be deleted too; one that is gone is not remembered.
+      await this.keptFiles.ignore(
+        leftovers.filter((file) => file.role === 'content').map((file) => file.absolutePath),
+        row.dockId,
+      );
+      this.logger.log(
+        `[book_dock.settle_leftovers] [end] fileId=${row.id} bookId=${bookId} files=${leftovers.length} removed=${remove} - settled the files this library does not keep`,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `[book_dock.settle_leftovers] [fail] fileId=${row.id} bookId=${bookId} files=${leftovers.length} errorClass=${err instanceof Error ? err.name : 'Error'} error="${sanitizeLogValue(err instanceof Error ? err.message : String(err))}" - files this library does not keep may show up in the dock again`,
+      );
+    }
+  }
+
+  private async cleanupBookDockRecord(row: BookDockFileRow, sourcePaths: string[]): Promise<void> {
     if (row.coverPath) {
       await safeUnlink(row.coverPath);
       const thumbPath = row.coverPath.replace(/\.\w+$/, '_thumb.jpg');
       await safeUnlink(thumbPath);
     }
     // The unit's files have all been moved into the library by now, so what is left is the empty
-    // directory they came out of. The child rows go with the anchor via the cascade.
-    if (row.unitDirectory) await removeEmptyDirectory(row.unitDirectory);
+    // directories they came out of. The child rows go with the anchor via the cascade.
+    if (row.unitDirectory) await removeEmptiedUnitDirectories(row.unitDirectory, sourcePaths);
     await this.repo.deleteById(row.id);
   }
 
@@ -1846,9 +2113,18 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     if (keepOriginal) {
       await this.keptFiles.remember(row, { discarded: true });
     } else {
-      for (const file of await this.repo.findUnitFiles(row.id)) await safeUnlink(file.absolutePath);
+      const unitFiles = await this.repo.findUnitFiles(row.id);
+      using _paths = await this.paths.beginFileWrites([
+        row.absolutePath,
+        ...unitFiles.map((file) => file.absolutePath),
+        ...(row.unitDirectory ? [row.unitDirectory] : []),
+      ]);
+      for (const file of unitFiles) await safeUnlink(file.absolutePath);
       if (row.unitDirectory) {
-        await removeEmptyDirectory(row.unitDirectory);
+        await removeEmptiedUnitDirectories(
+          row.unitDirectory,
+          unitFiles.map((file) => file.absolutePath),
+        );
       }
       await safeUnlink(row.absolutePath);
     }
@@ -1882,14 +2158,6 @@ async function safeUnlink(path: string): Promise<void> {
   } catch {
     // file may already be deleted
   }
-}
-
-/**
- * Deliberately non-recursive. A directory that still holds files is one the dock did not fully
- * account for, and leaving it for a human to look at is far better than deleting what is in it.
- */
-async function removeEmptyDirectory(path: string): Promise<void> {
-  await rmdir(path).catch(() => {});
 }
 
 function createFinalizePreviewSummary(): BookDockFinalizePreviewResult {
@@ -2017,12 +2285,14 @@ function normalizeFinalizeMetadata(meta: BookDockMetadata | null | undefined): N
     publisher: normalizeText(normalizedMeta?.publisher, 500),
     publishedDate,
     publishedYear: publishedDate ? publishedYearFromDateKey(publishedDate) : normalizePublishedYear(normalizedMeta?.publishedYear),
+    originalPublishedYear: normalizePublishedYear(normalizedMeta?.originalPublishedYear),
     language: normalizeLanguage(normalizedMeta?.language),
     pageCount: normalizeInteger(normalizedMeta?.pageCount),
     seriesName,
     seriesIndex,
     authors: normalizeStringArray(normalizedMeta?.authors, 500),
     genres: normalizeStringArray(normalizedMeta?.genres, 200),
+    tags: normalizeStringArray(normalizedMeta?.tags, 200),
     coverUrl: normalizeText(normalizedMeta?.coverUrl),
     googleBooksId: normalizeText(normalizedMeta?.googleBooksId, 50),
     goodreadsId: normalizeText(normalizedMeta?.goodreadsId, 50),
@@ -2038,7 +2308,7 @@ function normalizeFinalizeMetadata(meta: BookDockMetadata | null | undefined): N
     ranobedbId: normalizeText(normalizedMeta?.ranobedbId, 50),
     lubimyczytacId: normalizeText(normalizedMeta?.lubimyczytacId, 512),
     aladinId: normalizeText(normalizedMeta?.aladinId, 20),
-    seriesMemberships: withPrimarySeries(normalizeSeriesMemberships(normalizedMeta?.seriesMemberships), seriesName, seriesIndex),
+    seriesMemberships: finalizeSeriesMemberships(normalizedMeta?.seriesMemberships, seriesName, seriesIndex),
     communityRatings: normalizeCommunityRatings(normalizedMeta?.communityRatings),
     externalProviderIds: normalizedMeta?.externalProviderIds ?? undefined,
     comicMetadata: normalizeComicMetadata(normalizedMeta?.comicMetadata),
@@ -2067,11 +2337,12 @@ function normalizeSeriesMemberships(value: BookDockMetadata['seriesMemberships']
  * the series name and number. The form's values replace that entry, so a corrected series is filed
  * instead of the provider's spelling.
  */
-function withPrimarySeries(
-  memberships: MetadataSeriesMembership[] | undefined,
+function finalizeSeriesMemberships(
+  value: BookDockMetadata['seriesMemberships'],
   seriesName: string | null,
   seriesIndex: string | null,
 ): MetadataSeriesMembership[] | undefined {
+  const memberships = normalizeSeriesMemberships(value);
   if (memberships === undefined || !seriesName) return memberships;
   const key = seriesName.toLowerCase();
   const others = memberships.slice(1).filter((membership) => membership.seriesName.toLowerCase() !== key);

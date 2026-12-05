@@ -36,7 +36,6 @@ vi.mock('../../../composables/useMetadataSearch', async () => {
     useMetadataSearch: () => {
       const first = metadataSearchMocks.instances++ % 2 === 0
       return {
-        results: vue.ref([]),
         filteredResults: vue.ref([]),
         providerCounts: vue.reactive({}),
         interruptedProviders: vue.ref([]),
@@ -61,7 +60,7 @@ vi.mock('../../../composables/useMetadataSearch', async () => {
 
 const WorkspaceStub = defineComponent({
   name: 'MetadataMatchWorkspace',
-  props: ['coverMedium', 'currentCoverUrl', 'secondCover', 'searchDefaults', 'coverPriority'],
+  props: ['coverMedium', 'current', 'currentCoverUrl', 'secondCover', 'searchDefaults', 'coverPriority'],
   emits: ['search', 'toggleProvider', 'selectAll', 'selectFieldRules', 'retryProvider', 'apply', 'cancel'],
   setup(_, { emit }) {
     return () =>
@@ -132,6 +131,14 @@ describe('MetadataSearchDrawer', () => {
     await wrapper.get('button[aria-label="Close"]').trigger('click')
 
     expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('passes the stored comic metadata to the comparison', () => {
+    const comicMetadata = { issueNumber: '7', volumeName: '2', pencillers: ['Mara Chen'] }
+    const wrapper = mountDrawer([makeFile('cbz', 'primary')], { comicMetadata })
+
+    expect(wrapper.getComponent(WorkspaceStub).props('current')).toMatchObject({ comicMetadata })
+    wrapper.unmount()
   })
 
   it("runs the search with the book's details as soon as the providers are loaded", async () => {
@@ -210,7 +217,7 @@ describe('MetadataSearchDrawer', () => {
     expect(wrapper.getComponent(WorkspaceStub).props('coverPriority')).toEqual(['audible', 'itunes'])
   })
 
-  it('searches the other medium too for a book with both, without the ISBN and with its cover rule providers', async () => {
+  it('searches the other medium without the primary edition ISBN and keeps its cover rule priority', async () => {
     const wrapper = mountDrawer([makeFile('epub', 'primary'), makeFile('m4b', 'content')])
 
     await wrapper.find('[data-testid="search"]').trigger('click')
@@ -220,7 +227,6 @@ describe('MetadataSearchDrawer', () => {
       author: 'Frank Herbert',
       bookId: 42,
       mediaKind: 'audiobook',
-      providers: ['audible', 'itunes'],
     })
     expect(wrapper.getComponent(WorkspaceStub).props('secondCover')).toMatchObject({ medium: 'audio', priority: ['audible', 'itunes'] })
   })
@@ -230,7 +236,8 @@ describe('MetadataSearchDrawer', () => {
 
     await wrapper.find('[data-testid="search"]').trigger('click')
 
-    expect(metadataSearchMocks.secondSearch).toHaveBeenCalledWith(expect.objectContaining({ mediaKind: 'ebook', providers: ['amazon', 'itunes'] }))
+    expect(metadataSearchMocks.secondSearch).toHaveBeenCalledWith(expect.objectContaining({ mediaKind: 'ebook' }))
+    expect(wrapper.getComponent(WorkspaceStub).props('secondCover')).toMatchObject({ medium: 'ebook', priority: ['amazon', 'itunes'] })
   })
 
   it('makes no second search for a book with one medium', async () => {

@@ -26,6 +26,7 @@ function connection(overrides: Partial<AiConnection> = {}): AiConnection {
     failingCode: null,
     failingReason: null,
     month: { requests: 0, costMicros: 0 },
+    quotas: [],
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
     ...overrides,
@@ -272,6 +273,24 @@ describe('AiSlotRow', () => {
     expect(toggle.attributes('aria-expanded')).toBe('false')
     await toggle.trigger('click')
     expect(wrapper.emitted('setOpen')?.[0]).toEqual([true])
+  })
+
+  it("notes the saved model's used-up quota, and leaves another model's alone", () => {
+    const waiting = connection({
+      quotas: [{ model: 'vendor/fast-model', until: '2099-01-01T00:00:00.000Z', known: false, since: '2026-12-01T12:00:00.000Z', message: null }],
+    })
+    const wrapper = mountRow({ open: false, connections: [waiting], value: { ...EMPTY, connectionId: 1, model: 'vendor/fast-model' } })
+    expect(wrapper.text()).toContain('Quota used up')
+    const untested = mountRow({
+      open: false,
+      connections: [{ ...waiting, status: 'untested' }],
+      value: { ...EMPTY, connectionId: 1, model: 'vendor/fast-model' },
+    })
+    expect(untested.text()).toContain('Quota used up')
+    expect(untested.text()).not.toContain('Provider not tested')
+    expect(wrapper.find('[data-testid="ai-slot-quota"]').text()).toBe("vendor/fast-model: quota used up. It's checked again every 15 minutes.")
+    const other = mountRow({ open: false, connections: [waiting], value: { ...EMPTY, connectionId: 1, model: 'vendor/plain-model' } })
+    expect(other.find('[data-testid="ai-slot-quota"]').exists()).toBe(false)
   })
 
   it('says why a slot fails and offers another provider', async () => {

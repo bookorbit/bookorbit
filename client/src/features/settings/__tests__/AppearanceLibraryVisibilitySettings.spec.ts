@@ -24,7 +24,7 @@ vi.mock('@/features/library/composables/useLibraries', () => ({
 vi.mock('vue-sonner', () => ({ toast: { success: state.toastSuccess, error: state.toastError } }))
 
 function library(id: number, name: string, bookCount: number): Partial<Library> {
-  return { id, name, icon: null, bookCount }
+  return { id, name, icon: null, bookCount: bookCount + 5, workCount: bookCount }
 }
 
 function mountPage() {

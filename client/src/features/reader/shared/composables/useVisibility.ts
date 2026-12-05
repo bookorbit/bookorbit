@@ -2,10 +2,10 @@ import { onUnmounted, ref } from 'vue'
 
 const AUTO_HIDE_DELAY_MS = 3000
 
-export function useVisibility() {
-  const headerVisible = ref(false)
-  const footerVisible = ref(false)
-  const isPinned = ref(false)
+export function useVisibility(initiallyPinned = false) {
+  const headerVisible = ref(initiallyPinned)
+  const footerVisible = ref(initiallyPinned)
+  const isPinned = ref(initiallyPinned)
 
   let isVisibilityLocked = false
   let hideTimer: ReturnType<typeof setTimeout> | null = null

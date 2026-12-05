@@ -274,8 +274,7 @@ export class OidcService {
     let user = identity ? await this.userService.findById(identity.userId) : null;
 
     if (!user && autoProvision.allowLocalLinking) {
-      // Case-insensitive username matching for auto-link
-      const byUsername = await this.userService.findByUsername(claims.username);
+      const byUsername = await this.userService.findByUsernameExact(claims.username);
       if (byUsername) {
         let linkConflict: unknown;
         try {

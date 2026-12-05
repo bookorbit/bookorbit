@@ -2,8 +2,10 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SERVER_FEATURES } from '@bookorbit/types';
 
+import { AI_SETTING_KEYS } from '../../common/constants/app-settings.constants';
+import { AiSettingsService } from '../ai/ai-settings.service';
 import { AppSettingsService } from '../app-settings/app-settings.service';
-import { GITHUB_RELEASES_API } from './app-info.constants';
+import { GITHUB_RELEASES_API, UPDATE_CHECK_INTERVAL_MS, UPDATE_CHECK_MAX_RESPONSE_BYTES, UPDATE_CHECK_TIMEOUT_MS } from './app-info.constants';
 import { AppInfoService } from './app-info.service';
 import { ServerIdentityService } from '../server-identity/server-identity.service';
 import type { ReadingHelpService } from '../reading-help/reading-help.service';
@@ -19,35 +21,55 @@ const storyGuides = {
 } as unknown as StoryGuidesService;
 
 const visionScan = {
-  appInfo: vi.fn().mockResolvedValue({ enabled: true }),
+  appInfo: vi.fn().mockReturnValue({ enabled: true }),
 } as unknown as VisionScanService;
 
 const readingHelp = {
-  appInfo: vi.fn().mockResolvedValue({ enabled: true, careful: false, passageTokens: 8000 }),
+  appInfo: vi.fn().mockReturnValue({ enabled: true, careful: false, passageTokens: 8000 }),
 } as unknown as ReadingHelpService;
 
-function makeConfig(version = 'v1.2.3'): jest.Mocked<ConfigService> {
+function makeConfig(version = 'v1.2.3'): ConfigService {
   return {
     get: vi.fn().mockImplementation((key: string) => {
       if (key === 'app.version') return version;
       return undefined;
     }),
-  } as unknown as jest.Mocked<ConfigService>;
+  } as unknown as ConfigService;
 }
 
-function makeAppSettings(enabled = true): jest.Mocked<AppSettingsService> {
+function makeAppSettings(enabled = true): AppSettingsService {
   return {
     isUpdateCheckEnabled: vi.fn().mockResolvedValue(enabled),
     getMaxUploadSizeMb: vi.fn().mockResolvedValue(500),
-  } as unknown as jest.Mocked<AppSettingsService>;
+    getValues: vi.fn().mockResolvedValue(new Map()),
+  } as unknown as AppSettingsService;
 }
 
-function makeGithubResponse(tagName: string, status = 200): Response {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: vi.fn().mockResolvedValue({ tag_name: tagName }),
-  } as unknown as Response;
+type ReadAloudSettings = { workerUrl?: string; workerToken?: string };
+
+function makeService(
+  config = makeConfig(),
+  appSettings = makeAppSettings(),
+  identityService = identity,
+  storyGuidesService = storyGuides,
+  visionScanService = visionScan,
+  readingHelpService = readingHelp,
+  readAloud: ReadAloudSettings = {},
+) {
+  return new AppInfoService(
+    config,
+    appSettings,
+    identityService,
+    storyGuidesService,
+    visionScanService,
+    readingHelpService,
+    new AiSettingsService(appSettings),
+    readAloud as ConstructorParameters<typeof AppInfoService>[7],
+  );
+}
+
+function makeGithubResponse(tagName: string): Response {
+  return Response.json({ tag_name: tagName });
 }
 
 describe('AppInfoService', () => {
@@ -61,29 +83,30 @@ describe('AppInfoService', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('getAppInfo', () => {
     it('returns version from config', async () => {
-      const service = new AppInfoService(makeConfig('v2.0.0'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('v2.0.0'), makeAppSettings(false));
       expect((await service.getAppInfo()).version).toBe('v2.0.0');
     });
 
     it('defaults to "Local build" when config returns undefined', async () => {
       const config = { get: vi.fn().mockReturnValue(undefined) } as unknown as ConfigService;
-      const service = new AppInfoService(config, makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(config, makeAppSettings());
       expect((await service.getAppInfo()).version).toBe('Local build');
     });
 
     it('returns null for updateAvailable when update check is skipped', async () => {
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings());
       const info = await service.getAppInfo();
       expect(info.updateAvailable).toBeNull();
       expect(info.latestVersion).toBeNull();
     });
 
     it('does not expose the Book Dock filesystem path', async () => {
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings());
       const info = await service.getAppInfo();
       expect(info).toMatchObject({
         version: 'Local build',
@@ -95,7 +118,7 @@ describe('AppInfoService', () => {
     });
 
     it('includes the installation identity for connection verification', async () => {
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings());
       expect((await service.getAppInfo()).instanceId).toBe('538a27ca-87ef-47bc-a195-13c8597c3529');
     });
 
@@ -103,7 +126,7 @@ describe('AppInfoService', () => {
       const unavailable = {
         getIdentity: vi.fn().mockRejectedValue(new Error('database unavailable')),
       } as unknown as ServerIdentityService;
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), unavailable, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings(), unavailable);
       const info = await service.getAppInfo();
       expect(info).not.toHaveProperty('instanceId');
       expect(info.features).toEqual([...SERVER_FEATURES]);
@@ -111,14 +134,24 @@ describe('AppInfoService', () => {
     });
 
     it('reports whether story guides build and are served', async () => {
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings());
       expect((await service.getAppInfo()).storyGuides).toEqual({ building: true, served: false });
       expect((await service.getAppInfo()).features).toContain('story-guides');
     });
 
+    it('reports a read-aloud worker as set up only with both its address and token', async () => {
+      const service = (readAloud: ReadAloudSettings) =>
+        makeService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp, readAloud);
+      expect((await service({ workerUrl: 'http://worker:8000', workerToken: 'secret' }).getAppInfo()).readAloud).toEqual({
+        workerConfigured: true,
+      });
+      expect((await service({ workerUrl: 'http://worker:8000' }).getAppInfo()).readAloud).toEqual({ workerConfigured: false });
+      expect((await service({}).getAppInfo()).readAloud).toEqual({ workerConfigured: false });
+    });
+
     it('omits storyGuides when it cannot be read, and still answers', async () => {
       const failing = { appInfo: vi.fn().mockRejectedValue(new Error('database unavailable')) } as unknown as StoryGuidesService;
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, failing, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings(), identity, failing);
       const info = await service.getAppInfo();
       expect(info).not.toHaveProperty('storyGuides');
       expect(info.features).toEqual([...SERVER_FEATURES]);
@@ -126,15 +159,19 @@ describe('AppInfoService', () => {
     });
 
     it('reports whether photo scans can run', async () => {
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings());
       const info = await service.getAppInfo();
       expect(info.visionScan).toEqual({ enabled: true });
       expect(info.features).toContain('vision-scan');
     });
 
     it('omits visionScan when it cannot be read, and still answers', async () => {
-      const failing = { appInfo: vi.fn().mockRejectedValue(new Error('database unavailable')) } as unknown as VisionScanService;
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, failing, readingHelp);
+      const failing = {
+        appInfo: () => {
+          throw new Error('vision settings unavailable');
+        },
+      } as unknown as VisionScanService;
+      const service = makeService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, failing);
       const info = await service.getAppInfo();
       expect(info).not.toHaveProperty('visionScan');
       expect(info).toHaveProperty('storyGuides');
@@ -142,23 +179,52 @@ describe('AppInfoService', () => {
     });
 
     it('reports whether reading help can answer', async () => {
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings());
       const info = await service.getAppInfo();
       expect(info.readingHelp).toEqual({ enabled: true, careful: false, passageTokens: 8000 });
       expect(info.features).toContain('reading-help');
     });
 
     it('omits readingHelp when it cannot be read, and still answers', async () => {
-      const failing = { appInfo: vi.fn().mockRejectedValue(new Error('database unavailable')) } as unknown as ReadingHelpService;
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, failing);
+      const failing = {
+        appInfo: () => {
+          throw new Error('reading help settings unavailable');
+        },
+      } as unknown as ReadingHelpService;
+      const service = makeService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, failing);
       const info = await service.getAppInfo();
       expect(info).not.toHaveProperty('readingHelp');
       expect(info).toHaveProperty('visionScan');
       expect(warnSpy).toHaveBeenCalledOnce();
     });
 
+    it('batches the two AI settings and passes the same configuration to every feature', async () => {
+      const appSettings = makeAppSettings(false);
+      const service = makeService(makeConfig(), appSettings);
+
+      await service.getAppInfo();
+
+      expect(appSettings.getValues).toHaveBeenCalledExactlyOnceWith([AI_SETTING_KEYS.FEATURES, AI_SETTING_KEYS.SLOTS]);
+      const [settings] = vi.mocked(storyGuides.appInfo).mock.calls[0];
+      expect(settings.features).toBeDefined();
+      expect(vi.mocked(visionScan.appInfo).mock.calls[0][0]).toBe(settings);
+      expect(vi.mocked(readingHelp.appInfo).mock.calls[0][0]).toBe(settings);
+    });
+
+    it('still answers when the shared AI configuration cannot be read', async () => {
+      const appSettings = makeAppSettings(false);
+      vi.mocked(appSettings.getValues).mockRejectedValue(new Error('database unavailable'));
+      const info = await makeService(makeConfig(), appSettings).getAppInfo();
+
+      expect(info.features).toEqual([...SERVER_FEATURES]);
+      expect(info).not.toHaveProperty('storyGuides');
+      expect(info).not.toHaveProperty('visionScan');
+      expect(info).not.toHaveProperty('readingHelp');
+      expect(warnSpy).toHaveBeenCalledOnce();
+    });
+
     it('advertises every server feature so clients can detect support', async () => {
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings());
       const info = await service.getAppInfo();
       expect(info.features).toEqual([...SERVER_FEATURES]);
       expect(info.features).toEqual(
@@ -176,54 +242,70 @@ describe('AppInfoService', () => {
     });
 
     it('returns a fresh features array per call so a caller cannot mutate the shared list', async () => {
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings());
       const first = await service.getAppInfo();
       first.features?.push('book-journal');
       expect((await service.getAppInfo()).features).toEqual([...SERVER_FEATURES]);
     });
 
-    it('fetches from GitHub if checked for the first time', async () => {
-      vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('v1.3.0'));
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+    it('returns the cached result while a stale check runs and starts only one check at a time', async () => {
+      const fresh = Promise.withResolvers<Response>();
+      const stalled = Promise.withResolvers<Response>();
+      const fetchSpy = vi.spyOn(global, 'fetch').mockReturnValueOnce(fresh.promise).mockReturnValueOnce(stalled.promise);
+      const start = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+      const service = makeService();
 
-      const info = await service.getAppInfo();
-      expect(info.updateAvailable).toBe(true);
-      expect(fetch).toHaveBeenCalledTimes(1);
-    });
+      await expect(service.getAppInfo()).resolves.toMatchObject({ updateAvailable: null, latestVersion: null });
+      expect(fetchSpy).toHaveBeenCalledOnce();
+      fresh.resolve(makeGithubResponse('v1.3.0'));
+      await vi.waitFor(() => expect(service.getAppInfo()).resolves.toMatchObject({ updateAvailable: true, latestVersion: 'v1.3.0' }));
+      expect(fetchSpy).toHaveBeenCalledOnce();
 
-    it('returns cached result and does not fetch if less than 10 minutes have passed', async () => {
-      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('v1.3.0'));
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
-
-      await service.getAppInfo(); // First call triggers fetch
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-
-      await service.getAppInfo(); // Second call within 10 min uses cache
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-    });
-
-    it('re-fetches if more than 10 minutes have elapsed', async () => {
-      const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('v1.3.0'));
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
-
-      await service.getAppInfo(); // First call
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-
-      // Fast-forward time by 10 minutes and 1 millisecond
-      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600001);
-
-      await service.getAppInfo(); // Second call after TTL expires
+      clock.mockReturnValue(start + UPDATE_CHECK_INTERVAL_MS + 1);
+      await expect(service.getAppInfo()).resolves.toMatchObject({ updateAvailable: true, latestVersion: 'v1.3.0' });
+      clock.mockReturnValue(start + 2 * (UPDATE_CHECK_INTERVAL_MS + 1));
+      await expect(service.getAppInfo()).resolves.toMatchObject({ updateAvailable: true, latestVersion: 'v1.3.0' });
       expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-      vi.restoreAllMocks();
+      stalled.reject(new TypeError('fetch failed'));
+      await vi.waitFor(() => expect(warnSpy).toHaveBeenCalledOnce());
+      fetchSpy.mockResolvedValue(makeGithubResponse('v1.4.0'));
+      await vi.waitFor(() => expect(service.getAppInfo()).resolves.toMatchObject({ updateAvailable: true, latestVersion: 'v1.4.0' }));
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
     });
   });
 
   describe('onApplicationBootstrap', () => {
+    it('finishes bootstrap while the release response body is pending and aborts it at the timeout', async () => {
+      const timeout = new AbortController();
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+      const readBody = vi.fn();
+      const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation((_url, init) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true });
+          },
+          pull: readBody,
+        });
+        return Promise.resolve(new Response(body));
+      });
+      const service = makeService();
+
+      await service.onApplicationBootstrap();
+      expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(UPDATE_CHECK_TIMEOUT_MS);
+      expect(readBody).toHaveBeenCalled();
+      await expect(service.getAppInfo()).resolves.toMatchObject({ updateAvailable: null, latestVersion: null });
+      expect(fetchSpy).toHaveBeenCalledOnce();
+
+      timeout.abort();
+      await vi.waitFor(() => expect(warnSpy).toHaveBeenCalledOnce());
+    });
+
     it('fetches GitHub API and sets updateAvailable: true when newer version exists', async () => {
       vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('v1.3.0'));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
       const info = await service.getAppInfo();
@@ -235,7 +317,7 @@ describe('AppInfoService', () => {
     it('sets updateAvailable: false when already on latest', async () => {
       vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('v1.2.3'));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
       expect((await service.getAppInfo()).updateAvailable).toBe(false);
@@ -244,7 +326,7 @@ describe('AppInfoService', () => {
     it('sets updateAvailable: false when running newer than latest (downgrade scenario)', async () => {
       vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('v1.2.2'));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
       expect((await service.getAppInfo()).updateAvailable).toBe(false);
@@ -253,7 +335,7 @@ describe('AppInfoService', () => {
     it('correctly compares minor version bumps', async () => {
       vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('v1.3.0'));
 
-      const service = new AppInfoService(makeConfig('v1.2.9'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('v1.2.9'), makeAppSettings(true));
       await service.onApplicationBootstrap();
 
       expect((await service.getAppInfo()).updateAvailable).toBe(true);
@@ -262,7 +344,7 @@ describe('AppInfoService', () => {
     it('correctly compares major version bumps', async () => {
       vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('v2.0.0'));
 
-      const service = new AppInfoService(makeConfig('v1.9.9'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('v1.9.9'), makeAppSettings(true));
       await service.onApplicationBootstrap();
 
       expect((await service.getAppInfo()).updateAvailable).toBe(true);
@@ -271,7 +353,7 @@ describe('AppInfoService', () => {
     it('skips fetch and leaves updateAvailable: null when version is "Local build"', async () => {
       const fetchSpy = vi.spyOn(global, 'fetch');
 
-      const service = new AppInfoService(makeConfig('Local build'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('Local build'), makeAppSettings(true));
       await service.onApplicationBootstrap();
 
       expect(fetchSpy).not.toHaveBeenCalled();
@@ -281,7 +363,7 @@ describe('AppInfoService', () => {
     it('skips fetch when version is a sha-prefixed string', async () => {
       const fetchSpy = vi.spyOn(global, 'fetch');
 
-      const service = new AppInfoService(makeConfig('sha-abc1234'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('sha-abc1234'), makeAppSettings(true));
       await service.onApplicationBootstrap();
 
       expect(fetchSpy).not.toHaveBeenCalled();
@@ -291,7 +373,7 @@ describe('AppInfoService', () => {
     it('skips fetch when update checks are disabled', async () => {
       const fetchSpy = vi.spyOn(global, 'fetch');
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(false), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService(makeConfig('v1.2.3'), makeAppSettings(false));
       await service.onApplicationBootstrap();
 
       expect(fetchSpy).not.toHaveBeenCalled();
@@ -301,7 +383,7 @@ describe('AppInfoService', () => {
     it('leaves updateAvailable: null on network error (does not throw)', async () => {
       vi.spyOn(global, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await expect(service.onApplicationBootstrap()).resolves.not.toThrow();
 
       expect((await service.getAppInfo()).updateAvailable).toBeNull();
@@ -313,7 +395,7 @@ describe('AppInfoService', () => {
       abortError.name = 'AbortError';
       vi.spyOn(global, 'fetch').mockRejectedValue(abortError);
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await expect(service.onApplicationBootstrap()).resolves.not.toThrow();
 
       expect((await service.getAppInfo()).updateAvailable).toBeNull();
@@ -321,14 +403,9 @@ describe('AppInfoService', () => {
     });
 
     it('leaves updateAvailable: null when GitHub API returns non-200', async () => {
-      const badResponse: Response = {
-        ok: false,
-        status: 403,
-        json: vi.fn(),
-      } as unknown as Response;
-      vi.spyOn(global, 'fetch').mockResolvedValue(badResponse);
+      vi.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 403 }));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
       expect((await service.getAppInfo()).updateAvailable).toBeNull();
@@ -336,14 +413,9 @@ describe('AppInfoService', () => {
     });
 
     it('leaves updateAvailable: null when GitHub API returns null body', async () => {
-      const response: Response = {
-        ok: true,
-        status: 200,
-        json: vi.fn().mockResolvedValue(null),
-      } as unknown as Response;
-      vi.spyOn(global, 'fetch').mockResolvedValue(response);
+      vi.spyOn(global, 'fetch').mockResolvedValue(Response.json(null));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
       expect((await service.getAppInfo()).updateAvailable).toBeNull();
@@ -351,14 +423,9 @@ describe('AppInfoService', () => {
     });
 
     it('leaves updateAvailable: null when tag_name is missing from response', async () => {
-      const response: Response = {
-        ok: true,
-        status: 200,
-        json: vi.fn().mockResolvedValue({ name: 'Release 1.3.0' }),
-      } as unknown as Response;
-      vi.spyOn(global, 'fetch').mockResolvedValue(response);
+      vi.spyOn(global, 'fetch').mockResolvedValue(Response.json({ name: 'Release 1.3.0' }));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
       expect((await service.getAppInfo()).updateAvailable).toBeNull();
@@ -366,14 +433,9 @@ describe('AppInfoService', () => {
     });
 
     it('leaves updateAvailable: null when tag_name is not a valid semver', async () => {
-      const response: Response = {
-        ok: true,
-        status: 200,
-        json: vi.fn().mockResolvedValue({ tag_name: 'not-a-version' }),
-      } as unknown as Response;
-      vi.spyOn(global, 'fetch').mockResolvedValue(response);
+      vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('not-a-version'));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
       expect((await service.getAppInfo()).updateAvailable).toBeNull();
@@ -381,27 +443,33 @@ describe('AppInfoService', () => {
     });
 
     it('leaves updateAvailable: null when response body is not an object', async () => {
-      const response: Response = {
-        ok: true,
-        status: 200,
-        json: vi.fn().mockResolvedValue('just a string'),
-      } as unknown as Response;
-      vi.spyOn(global, 'fetch').mockResolvedValue(response);
+      vi.spyOn(global, 'fetch').mockResolvedValue(Response.json('just a string'));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
       expect((await service.getAppInfo()).updateAvailable).toBeNull();
       expect(warnSpy).toHaveBeenCalledOnce();
     });
 
+    it('drops a release response that exceeds the configured body limit', async () => {
+      const response = Response.json({ tag_name: 'v1.3.0', body: 'x'.repeat(UPDATE_CHECK_MAX_RESPONSE_BYTES) });
+      vi.spyOn(global, 'fetch').mockResolvedValue(response);
+
+      const service = makeService();
+      await service.onApplicationBootstrap();
+
+      await vi.waitFor(() => expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('errorClass=ResponseTooLargeError')));
+      await expect(service.getAppInfo()).resolves.toMatchObject({ updateAvailable: null, latestVersion: null });
+    });
+
     it('logs start and end on success', async () => {
       vi.spyOn(global, 'fetch').mockResolvedValue(makeGithubResponse('v1.3.0'));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
-      expect(logSpy).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(logSpy).toHaveBeenCalledTimes(2));
       expect(logSpy.mock.calls[0][0]).toContain('[start]');
       expect(logSpy.mock.calls[1][0]).toContain('[end]');
     });
@@ -409,7 +477,7 @@ describe('AppInfoService', () => {
     it('logs warn on failure', async () => {
       vi.spyOn(global, 'fetch').mockRejectedValue(new Error('network error'));
 
-      const service = new AppInfoService(makeConfig('v1.2.3'), makeAppSettings(true), identity, storyGuides, visionScan, readingHelp);
+      const service = makeService();
       await service.onApplicationBootstrap();
 
       expect(warnSpy).toHaveBeenCalledOnce();

@@ -1,22 +1,32 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { ConfigService, type ConfigType } from '@nestjs/config';
 
-import { SERVER_FEATURES, type AppInfoResponse, type ReadingHelpAppInfo, type StoryGuidesAppInfo, type VisionScanAppInfo } from '@bookorbit/types';
+import { SERVER_FEATURES, type AppInfoResponse } from '@bookorbit/types';
 
+import { readBoundedText } from '../../common/utils/bounded-response';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
+import { readAloudConfig } from '../../config/config';
+import { AiSettingsService } from '../ai/ai-settings.service';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 import { ReadingHelpService } from '../reading-help/reading-help.service';
 import { ServerIdentityService } from '../server-identity/server-identity.service';
 import { StoryGuidesService } from '../story-guides/story-guides.service';
 import { VisionScanService } from '../vision-scan/vision-scan.service';
-import { GITHUB_RELEASES_API, SEMVER_RE, UPDATE_CHECK_TIMEOUT_MS } from './app-info.constants';
+import {
+  GITHUB_RELEASES_API,
+  SEMVER_RE,
+  UPDATE_CHECK_INTERVAL_MS,
+  UPDATE_CHECK_MAX_RESPONSE_BYTES,
+  UPDATE_CHECK_TIMEOUT_MS,
+} from './app-info.constants';
 
 @Injectable()
 export class AppInfoService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AppInfoService.name);
   private updateAvailable: boolean | null = null;
   private latestVersion: string | null = null;
-  private lastCheckTime = 0;
+  private lastCheckTime: number | null = null;
+  private updateCheckInFlight = false;
 
   constructor(
     private readonly config: ConfigService,
@@ -25,38 +35,23 @@ export class AppInfoService implements OnApplicationBootstrap {
     private readonly storyGuides: StoryGuidesService,
     private readonly visionScan: VisionScanService,
     private readonly readingHelp: ReadingHelpService,
+    private readonly aiSettings: AiSettingsService,
+    @Inject(readAloudConfig.KEY) private readonly readAloud: ConfigType<typeof readAloudConfig>,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     const version = this.config.get<string>('app.version') ?? 'Local build';
     const enabled = await this.appSettingsService.isUpdateCheckEnabled();
-
-    if (!enabled || !SEMVER_RE.test(version)) {
-      return;
-    }
-
-    this.lastCheckTime = Date.now();
-    await this.checkForUpdate(version);
+    void this.checkForUpdate(version, enabled);
   }
 
   async getAppInfo(): Promise<AppInfoResponse> {
     const version = this.config.get<string>('app.version') ?? 'Local build';
     const enabled = await this.appSettingsService.isUpdateCheckEnabled();
-    if (enabled && SEMVER_RE.test(version)) {
-      const now = Date.now();
-      if (now - this.lastCheckTime > 600_000) {
-        this.lastCheckTime = now;
-        await this.checkForUpdate(version);
-      }
-    }
+    void this.checkForUpdate(version, enabled);
 
     const maxUploadSizeMb = await this.appSettingsService.getMaxUploadSizeMb();
-    const [instanceId, storyGuides, visionScan, readingHelp] = await Promise.all([
-      this.instanceId(),
-      this.storyGuidesInfo(),
-      this.visionScanInfo(),
-      this.readingHelpInfo(),
-    ]);
+    const [instanceId, aiInfo] = await Promise.all([this.instanceId(), this.aiInfo()]);
 
     return {
       ...(instanceId ? { instanceId } : {}),
@@ -65,44 +60,36 @@ export class AppInfoService implements OnApplicationBootstrap {
       latestVersion: this.latestVersion,
       maxUploadSizeMb,
       features: [...SERVER_FEATURES],
+      ...aiInfo,
+      readAloud: { workerConfigured: Boolean(this.readAloud.workerUrl && this.readAloud.workerToken) },
+    };
+  }
+
+  private async aiInfo(): Promise<Pick<AppInfoResponse, 'storyGuides' | 'visionScan' | 'readingHelp'>> {
+    const settings = await this.optionalAiInfo('ai_settings', () => this.aiSettings.featureConfiguration());
+    if (!settings) return {};
+
+    const [storyGuides, visionScan, readingHelp] = await Promise.all([
+      this.optionalAiInfo('story_guides', () => this.storyGuides.appInfo(settings)),
+      this.optionalAiInfo('vision_scan', () => this.visionScan.appInfo(settings)),
+      this.optionalAiInfo('reading_help', () => this.readingHelp.appInfo(settings)),
+    ]);
+    return {
       ...(storyGuides ? { storyGuides } : {}),
       ...(visionScan ? { visionScan } : {}),
       ...(readingHelp ? { readingHelp } : {}),
     };
   }
 
-  /** A failure omits the field, and the app then relies on the `story-guides` feature alone. */
-  private async storyGuidesInfo(): Promise<StoryGuidesAppInfo | undefined> {
+  private async optionalAiInfo<T>(section: string, read: () => T | Promise<T>): Promise<T | undefined> {
     try {
-      return await this.storyGuides.appInfo();
+      return await read();
     } catch (error) {
       const errorClass = error instanceof Error ? error.constructor.name : 'UnknownError';
       const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`[app-info.story_guides] [fail] errorClass=${errorClass} error="${sanitizeLogValue(message)}" - omitting storyGuides`);
-      return undefined;
-    }
-  }
-
-  /** A failure omits the field, which the app reads as photo scans being off. */
-  private async visionScanInfo(): Promise<VisionScanAppInfo | undefined> {
-    try {
-      return await this.visionScan.appInfo();
-    } catch (error) {
-      const errorClass = error instanceof Error ? error.constructor.name : 'UnknownError';
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`[app-info.vision_scan] [fail] errorClass=${errorClass} error="${sanitizeLogValue(message)}" - omitting visionScan`);
-      return undefined;
-    }
-  }
-
-  /** A failure omits the field, which the app reads as reading help being off. */
-  private async readingHelpInfo(): Promise<ReadingHelpAppInfo | undefined> {
-    try {
-      return await this.readingHelp.appInfo();
-    } catch (error) {
-      const errorClass = error instanceof Error ? error.constructor.name : 'UnknownError';
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`[app-info.reading_help] [fail] errorClass=${errorClass} error="${sanitizeLogValue(message)}" - omitting readingHelp`);
+      this.logger.warn(
+        `[app-info.${section}] [fail] errorClass=${errorClass} error="${sanitizeLogValue(message)}" - omitting AI capability information`,
+      );
       return undefined;
     }
   }
@@ -121,25 +108,23 @@ export class AppInfoService implements OnApplicationBootstrap {
     }
   }
 
-  private async checkForUpdate(currentVersion: string): Promise<void> {
+  private async checkForUpdate(currentVersion: string, enabled: boolean): Promise<void> {
+    if (!enabled || !SEMVER_RE.test(currentVersion) || this.updateCheckInFlight) return;
+
     const start = Date.now();
-    this.logger.log(`[app-info.update_check] [start] version=${currentVersion} - checking for updates`);
+    if (this.lastCheckTime !== null && start - this.lastCheckTime <= UPDATE_CHECK_INTERVAL_MS) return;
 
+    this.lastCheckTime = start;
+    this.updateCheckInFlight = true;
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), UPDATE_CHECK_TIMEOUT_MS);
-
-      let response: Response;
-      try {
-        response = await fetch(GITHUB_RELEASES_API, {
-          headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timer);
-      }
+      this.logger.log(`[app-info.update_check] [start] version=${currentVersion} - checking for updates`);
+      const response = await fetch(GITHUB_RELEASES_API, {
+        headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+        signal: AbortSignal.timeout(UPDATE_CHECK_TIMEOUT_MS),
+      });
 
       if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
         const durationMs = Date.now() - start;
         this.logger.warn(
           `[app-info.update_check] [fail] version=${currentVersion} durationMs=${durationMs} errorClass=HttpError error="GitHub API returned ${response.status}" - update check failed`,
@@ -147,7 +132,7 @@ export class AppInfoService implements OnApplicationBootstrap {
         return;
       }
 
-      const data: unknown = await response.json();
+      const data: unknown = JSON.parse(await readBoundedText(response, UPDATE_CHECK_MAX_RESPONSE_BYTES));
       const tagName = this.extractTagName(data);
 
       if (!tagName) {
@@ -172,6 +157,8 @@ export class AppInfoService implements OnApplicationBootstrap {
       this.logger.warn(
         `[app-info.update_check] [fail] version=${currentVersion} durationMs=${durationMs} errorClass=${errorClass} error="${sanitizeLogValue(message)}" - update check failed`,
       );
+    } finally {
+      this.updateCheckInFlight = false;
     }
   }
 
