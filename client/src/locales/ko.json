@@ -1820,6 +1820,87 @@
           "rename": "글꼴 이름 변경",
           "addFiles": "파일 추가",
           "remove": "글꼴 제거..."
+        },
+        "footerHint": "모든 독자는 리더의 글꼴 목록에서 이를 볼 수 있으며 리더 › 글꼴에서 숨길 수도 있습니다.",
+        "empty": {
+          "dropHint": "또는 이 페이지의 아무 곳에나 파일을 끌어다 놓으세요",
+          "tip": "글꼴은 보통체, 이탤릭체, 굵은체, 굵은 이탤릭체 네 개의 파일을 갖추는 것이 가장 좋습니다. 가변 글꼴 파일 하나로 모든 굵기 스타일을 표현할 수 있습니다."
+        },
+        "drop": {
+          "title": "{count, plural, other {놓아서 모든 독자에게 파일 #개 추가}}"
+        },
+        "upload": {
+          "ariaLabel": "업로드 진행 상황",
+          "title": "{count, plural, other {파일 #개 추가 중}}",
+          "progress": "{total}개 중 {done}개 추가됨",
+          "addedCount": "{count}개 추가됨",
+          "duplicateCount": "{count}개 이미 있음",
+          "refusedCount": "{count}개 추가 안 됨",
+          "dismiss": "닫기",
+          "newFamily": "새 글꼴",
+          "states": {
+            "queued": "대기 중",
+            "uploading": "업로드 중",
+            "added": "추가됨",
+            "duplicate": "이미 서버에 있음",
+            "refused": "추가되지 않음",
+            "failed": "실패"
+          },
+          "reasons": {
+            "tooLarge": "{maxMb} MB보다 큽니다.",
+            "unsupportedType": "글꼴 파일이 아닙니다. TTF, OTF, WOFF나 WOFF2 파일을 올려주세요.",
+            "invalidFile": "파일이 손상되었거나 글꼴이 아닙니다.",
+            "faceTaken": "{familyName} 글꼴에 이미 이 두께와 스타일의 파일이 있습니다.",
+            "limitReached": "서버에 이미 {limit}개의 글꼴 파일이 있습니다.",
+            "failed": "업로드에 실패했습니다. 다시 시도해 주세요."
+          }
+        },
+        "sheet": {
+          "description": "{name}의 미리보기, 이름 변경 및 파일 관리",
+          "variable": "변수",
+          "preview": "미리보기",
+          "pageColour": "페이지 색상",
+          "papers": {
+            "app": "앱 표면",
+            "white": "흰색 페이지",
+            "sepia": "세피아 페이지",
+            "night": "야간 페이지"
+          },
+          "previewHeading": "살아 있는 꽃들의 정원",
+          "previewParagraph1": "앨리스는 깜짝 놀라 주위를 둘러보았어요. “어머, 우리 여태 이 나무 아래에 있었던 것 같아! 모든 게 아까랑 똑같잖아!”",
+          "previewParagraph2": "“자, 여기서는 말이야, 같은 자리에 있으려면 있는 힘껏 달려야 해. 다른 곳에 가고 싶다면 적어도 그보다 두 배는 빨리 달려야 하고!”",
+          "styles": "스타일",
+          "stylesHint": "리더의 스타일 항목에 표시되는 선택지",
+          "singleStyleNote": "스타일이 하나뿐이라 독자에게 스타일 항목이 표시되지 않습니다. 책의 굵은 글씨와 기울임꼴은 브라우저가 {style} 스타일을 변형해 흉내 냅니다.",
+          "inReader": "리더에서",
+          "inReaderHint": "모든 독자가 리더 › 설정에서 보게 되는 폰트 목록으로, {name} 폰트가 선택된 상태입니다.",
+          "pickerLabel": "리더 폰트 목록 미리보기",
+          "files": "파일",
+          "filesUsed": "이 서버에서 {max}개 중 {count}개 사용 중",
+          "fileDetail": "{summary} · {date} 추가됨",
+          "upright": "정체",
+          "italic": "기울임꼴",
+          "fileActions": "{name} 작업 더 보기",
+          "changeStyle": "굵기 및 스타일 변경",
+          "removeFile": "파일 삭제",
+          "removeFileQuestion": "모든 독자에게서 이 파일을 삭제할까요?",
+          "weight": "굵기",
+          "style": "스타일",
+          "name": "글꼴 이름",
+          "nameHint": "독자는 이 이름을 보고 글꼴을 선택합니다.",
+          "nameHiddenWarning": "{count, plural, other {독자 #명이 {name} 폰트를 숨겼습니다}}; 이름을 바꾸면 다시 표시됩니다.",
+          "nameBooksWarning": "이름을 바꾸면 {count, plural, other {이 폰트를 사용하는 책 #권}}이 책 고유의 폰트로 돌아갑니다.",
+          "readers": "독자",
+          "stats": {
+            "books": "{count, plural, other {이 폰트를 사용하는 책}}",
+            "defaults": "{count, plural, other {기본 폰트로 쓰는 독자}}",
+            "hidden": "{count, plural, other {숨긴 독자}}"
+          },
+          "readersPrivacy": "개수만 표시됩니다. 어떤 책과 어떤 독자인지는 공개되지 않습니다.",
+          "removeLabel": "글꼴 삭제",
+          "removeQuestion": "모든 독자에게서 {name} 글꼴을 삭제할까요?",
+          "removeConsequenceBooks": "{books, plural, other {책 #권}}에 {readers, plural, other {독자 #명}}이 이 글꼴을 설정했습니다; 해당 책은 책 고유의 글꼴로 돌아갑니다.",
+          "removeConsequenceFiles": "{count, plural, other {서버에서 파일 #개가 삭제됩니다.}}"
         }
       }
     },
