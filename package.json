@@ -33,7 +33,7 @@
     "format": "pnpm --filter server format && pnpm --filter client format",
     "format:check": "pnpm --filter server format:check && pnpm --filter client format:check",
     "test": "pnpm run test:charts && pnpm run test:pr-policy && pnpm run test:worker && pnpm run test:server && pnpm run test:client",
-    "test:charts": "node --test scripts/star-history/generate.test.mjs scripts/crowdin-stats/generate.test.mjs",
+    "test:charts": "node --test scripts/chart-kit/*.test.mjs scripts/growth/*.test.mjs scripts/crowdin-stats/generate.test.mjs scripts/commit-activity/generate.test.mjs",
     "test:pr-policy": "node --test scripts/validate-locale-pr.test.mjs scripts/stale-prs/*.test.mjs scripts/koreader/*.test.mjs",
     "test:worker": "pnpm --filter @bookorbit/read-aloud-worker test",
     "test:server": "pnpm --filter server test",
