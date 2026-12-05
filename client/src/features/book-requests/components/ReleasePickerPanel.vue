@@ -11,15 +11,9 @@ import {
   CircleCheck,
   CircleX,
   Ellipsis,
-  Eye,
-  EyeOff,
-  Globe,
+  ListTree,
   ImageOff,
-  Library,
   Loader2,
-  Magnet,
-  Mic,
-  Newspaper,
   Pencil,
   Plus,
   RefreshCw,
@@ -27,7 +21,6 @@ import {
   SearchX,
   TriangleAlert,
   X,
-  Zap,
 } from '@lucide/vue'
 import { isBookRequestFulfiller, isGrabbableBookRequestStatus, Permission, releaseInspectionBlocksGrab } from '@bookorbit/types'
 import type {
@@ -44,7 +37,6 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
-import { formatChipStyle } from '@/features/book/lib/format-colors'
 import { formatConjunctionList, formatDate, formatLanguageName, formatList, formatNumber } from '@/i18n/formatters'
 import { formatBytes } from '@/lib/formatting'
 import GrabReleaseDialog from './GrabReleaseDialog.vue'
@@ -61,9 +53,8 @@ import { fulfilmentBase } from '../fulfilmentBase'
 import { formatKey, formatKeys, isSingleSeriesPosition, languageKey, seriesLabel } from '../releaseFacets'
 import { REQUEST_DRAWER } from '../requestDrawerContext'
 import { requestFailureText } from '../requestOutcome'
-import { scoreStyle } from '../releaseScoreColor'
 import { releaseBibliography } from '../releaseBibliography'
-import { protocolChipClass, sourceChipClass, sourceDotClass } from '../sourceColors'
+import { sourceDotClass } from '../sourceColors'
 import type { FacetGroup } from '../composables/useReleaseFacetGroups'
 import { useBookRequestActions } from '../composables/useBookRequests'
 import { useBookRequestDetail } from '../composables/useBookRequestDetail'
@@ -122,22 +113,6 @@ const COMMON_SAMPLING_RATE_HZ = 44100
 const MAX_LISTED_SOURCES = 4
 /** Seeders from which a swarm reads as healthy rather than thin. */
 const HEALTHY_SWARM = 20
-
-/**
- * Every chip on a release box: one height, one shape, the colour carried by the text over a faint
- * tint of itself. The tones are written out because Tailwind only generates literal classes.
- */
-const CHIP = 'inline-flex h-5 items-center gap-1 rounded-full border px-[7px] text-xs leading-none font-medium whitespace-nowrap'
-const TONE_CHIPS = {
-  primary: 'border-primary/40 bg-primary/10 text-primary',
-  info: 'border-[var(--pill-info)]/40 bg-[var(--pill-info)]/10 text-[var(--pill-info)]',
-  success: 'border-success/40 bg-success/10 text-success',
-  warning: 'border-warning/40 bg-warning/10 text-warning',
-  destructive: 'border-destructive/40 bg-destructive/10 text-destructive',
-} as const
-
-/** How many readers a chip names on a phone, and on a wide box. */
-const NARRATORS_SHOWN = [1, 2] as const
 
 const requestId = computed(() => Number(route.params.id))
 
@@ -513,16 +488,11 @@ const mediumLabel = computed(() => t(`bookRequests.mediaKind.${criteria.value?.m
 /** Only what separates this release from the others; the rest is already in the summary line. */
 const expandedScores = ref(new Set<string>())
 
-/** One fact on a box's line of facts, after the format pills that lead it. */
-interface RowFact {
+interface ReleaseDetailRow {
   key: string
-  text: string
-  /** Aligns digits between boxes, for the facts that are numbers rather than names. */
-  numeric?: boolean
-  /** Where the fact's colour says something of its own, such as how healthy the swarm is. */
+  label: string
+  value: string
   tone?: string
-  /** Left to the score details on a phone, where the line has no room for it. */
-  wideOnly?: boolean
 }
 
 onMounted(async () => {
@@ -685,17 +655,9 @@ function protocolText(release: ReleaseCandidateItem): string {
   return t(`bookRequests.releases.protocol.${deliveryFor(release) === 'file' ? 'directPill' : deliveryFor(release)}`)
 }
 
-/** The eye button is an icon, so its name says what it opens and for which release. */
+/** Inspection stays separate from the metadata already returned by search. */
 function fileToggleLabel(release: ReleaseCandidateItem): string {
-  const open = filesAreExpanded(release)
-  if (deliveryFor(release) === 'usenet') {
-    return t(open ? 'bookRequests.releases.hideDetailsOf' : 'bookRequests.releases.viewDetailsOf', { title: release.title })
-  }
-  return t(open ? 'bookRequests.releases.hideFilesOf' : 'bookRequests.releases.viewFilesOf', { title: release.title })
-}
-
-function indexerChipClass(release: ReleaseCandidateItem): string {
-  return sourceChipClass(colorByIndexer.value.get(release.indexerId))
+  return t(filesAreExpanded(release) ? 'bookRequests.releases.hideReleaseFiles' : 'bookRequests.releases.showReleaseFiles', { title: release.title })
 }
 
 /** The full reason the profile skipped a release, with the tier it came closest to. */
@@ -757,9 +719,10 @@ function hasBreakdown(release: ReleaseCandidateItem): boolean {
   return release.reasons.length > 0 || release.profileMismatch !== null
 }
 
-/** Whether the score square has anything to open: how it scored, when it was added, its ties. */
+/** Show Details when search supplied metadata or score explanations to disclose. */
 function hasDetails(release: ReleaseCandidateItem, index: number): boolean {
   return (
+    Boolean(release.indexerName) ||
     hasBreakdown(release) ||
     releaseBibliography(release).length > 0 ||
     release.publishedAt !== null ||
@@ -786,15 +749,7 @@ function seriesTitles(release: ReleaseCandidateItem): string {
   return release.series.map(seriesTitle).join('; ')
 }
 
-/**
- * A cover column only when some release has one, so a list from sources without covers keeps its
- * width. A cover that fails to load leaves its placeholder rather than a broken image.
- */
-const showCovers = computed(() => releases.value.some((release) => release.hasCover))
-/**
- * An audiobook's cover is square and a book's is about 2:3, so the slot takes the medium's shape.
- * The two hold about the same area, and the square matches the score beside it.
- */
+/** Preserve the source cover's shape, including square audiobook artwork. */
 const squareCovers = computed(() => criteria.value?.mediaKind === 'audiobook')
 const failedCovers = ref(new Set<string>())
 
@@ -833,19 +788,28 @@ function narratedBy(release: ReleaseCandidateItem): string {
   return t('bookRequests.releases.narratedBy', { names: formatConjunctionList(release.narrators) })
 }
 
-/** The first `shown` readers; the chip counts the rest, and the opened score lists them all. */
-function narratorNames(release: ReleaseCandidateItem, shown: number): string {
-  return formatList(release.narrators.slice(0, shown))
-}
-
-/** When it was added, how many finished downloading it, and whether the best match was a tie. */
-function detailFacts(release: ReleaseCandidateItem, index: number): string[] {
-  const facts: string[] = []
+function additionalDetails(release: ReleaseCandidateItem, index: number): ReleaseDetailRow[] {
+  const label = (key: string) => t(`bookRequests.releases.detailFields.${key}`)
+  const rows: ReleaseDetailRow[] = [
+    { key: 'source', label: label('source'), value: release.indexerName },
+    { key: 'delivery', label: label('delivery'), value: protocolText(release) },
+  ]
+  if (release.narrators.length)
+    rows.push({ key: 'narrators', label: t('bookRequests.releases.narrator'), value: formatConjunctionList(release.narrators) })
+  if (release.series.length) rows.push({ key: 'series', label: t('bookRequests.releases.series'), value: seriesTitles(release) })
+  const audio = audioParts(release)
+  if (audio.length) rows.push({ key: 'audio', label: label('audio'), value: audio.join(' · ') })
+  if (release.fileCount !== null)
+    rows.push({ key: 'files', label: label('files'), value: t('bookRequests.releases.fileCount', { count: release.fileCount }) })
+  if (showsSeeders(release)) rows.push({ key: 'seeders', label: label('seeders'), value: seederText(release), tone: seederTone(release) })
+  if (release.leechers !== null && seedsBack(release)) rows.push({ key: 'leechers', label: label('leechers'), value: formatNumber(release.leechers) })
+  if (release.grabs !== null)
+    rows.push({ key: 'grabs', label: label('downloads'), value: t('bookRequests.releases.grabCount', { count: release.grabs }) })
   const added = addedDate(release)
-  if (added) facts.push(t('bookRequests.releases.addedOn', { date: added }))
-  if (release.grabs !== null) facts.push(t('bookRequests.releases.grabCount', { count: release.grabs }))
-  if (isBest(index) && tiedWithBest.value > 0) facts.push(t('bookRequests.releases.tiedWithBest', { count: tiedWithBest.value }))
-  return facts
+  if (added) rows.push({ key: 'added', label: label('added'), value: added })
+  if (isBest(index) && tiedWithBest.value > 0)
+    rows.push({ key: 'ties', label: label('ranking'), value: t('bookRequests.releases.tiedWithBest', { count: tiedWithBest.value }) })
+  return rows
 }
 
 function addedDate(release: ReleaseCandidateItem): string | null {
@@ -884,18 +848,6 @@ function formatDuration(seconds: number): string {
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.round((seconds % 3600) / 60)
   return hours > 0 ? t('bookRequests.releases.durationHm', { hours, minutes }) : t('bookRequests.releases.durationM', { minutes })
-}
-
-/**
- * What actually separates one release from another. A signal every release shares, such as the
- * same title match, costs a line of attention and settles nothing, so only penalties stay inline.
- */
-function penalties(release: ReleaseCandidateItem): ReleaseCandidateItem['reasons'] {
-  return release.reasons.filter((reason) => reason.points < 0)
-}
-
-function credits(release: ReleaseCandidateItem): ReleaseCandidateItem['reasons'] {
-  return release.reasons.filter((reason) => reason.points > 0)
 }
 
 function reasonText(reason: ReleaseCandidateItem['reasons'][number]): string {
@@ -944,32 +896,6 @@ function profileFailureText(release: ReleaseCandidateItem, failure: ReleaseProfi
     case 'vipOnly':
       return t(key)
   }
-}
-
-/**
- * A box's facts as one ordered run, so the template can separate them instead of relying on a gap
- * between spans of identical text to say where one fact ends and the next begins. Where the
- * release comes from is not here: the protocol and source chips above the line say it in colour.
- *
- * Facts already stated once above the list are dropped here rather than repeated per box.
- */
-function rowFacts(release: ReleaseCandidateItem): RowFact[] {
-  const facts: RowFact[] = []
-  if (release.language && !sharedLanguage.value) {
-    facts.push({ key: 'language', text: formatLanguageName(release.language), tone: 'text-foreground' })
-  }
-  if (release.fileCount !== null) {
-    facts.push({ key: 'files', numeric: true, text: t('bookRequests.releases.fileCount', { count: release.fileCount }), tone: 'text-foreground' })
-  }
-  if (release.sizeBytes) facts.push({ key: 'size', numeric: true, text: formatBytes(release.sizeBytes), tone: 'text-foreground' })
-  if (showsSeeders(release)) facts.push({ key: 'seeders', numeric: true, text: seederText(release), tone: seederTone(release) })
-  if (release.grabs !== null)
-    facts.push({ key: 'grabs', numeric: true, wideOnly: true, text: t('bookRequests.releases.grabCount', { count: release.grabs }) })
-  const audio = audioParts(release)
-  if (audio.length) facts.push({ key: 'audio', numeric: true, text: audio.join(' · ') })
-  const added = addedDate(release)
-  if (added) facts.push({ key: 'added', numeric: true, wideOnly: true, text: added })
-  return facts
 }
 
 function seederText(release: ReleaseCandidateItem): string {
@@ -1691,24 +1617,14 @@ function showEverySource(): void {
                     v-for="{ release, index } in group.rows"
                     :key="releaseKey(release)"
                     data-release
-                    class="grid grid-cols-[44px_minmax(0,1fr)_auto] content-center items-center gap-x-3 gap-y-1.5 rounded-lg border border-border bg-card px-3 @min-[35rem]:gap-x-3.5 @min-[35rem]:px-3.5"
-                    :class="[
-                      isExpanded(release) || filesAreExpanded(release) ? 'py-3' : 'min-h-[122px] py-3 @min-[35rem]:min-h-[92px]',
-                      showCovers &&
-                        (squareCovers ? '@min-[35rem]:grid-cols-[94px_minmax(0,1fr)_auto]' : '@min-[35rem]:grid-cols-[86px_minmax(0,1fr)_auto]'),
-                    ]"
+                    class="rounded-lg border border-border bg-card px-3 py-2.5 @min-[35rem]:px-3.5"
                   >
-                    <!--
-                      The cover stacks above the score on a phone, where the row is tall and narrow,
-                      and sits beside it on a wide box, where the row is short; neither costs the
-                      title any width it had on a phone.
-                    -->
-                    <div class="row-[1/span_4] flex flex-col items-center gap-1.5 self-center @min-[35rem]:row-[1/span_3] @min-[35rem]:flex-row">
+                    <div class="flex items-start gap-3">
                       <span
-                        v-if="showCovers"
+                        v-if="release.hasCover"
                         data-cover
-                        class="grid flex-none place-items-center overflow-hidden rounded-[4px] border border-border bg-muted"
-                        :class="squareCovers ? 'size-11' : 'h-[54px] w-9'"
+                        class="mt-0.5 grid flex-none place-items-center overflow-hidden rounded-[4px] border border-border bg-muted"
+                        :class="squareCovers ? 'size-11' : 'h-12 w-8'"
                         :aria-hidden="coverSrc(release) ? undefined : 'true'"
                       >
                         <ReleaseCoverThumb
@@ -1718,261 +1634,211 @@ function showEverySource(): void {
                           @open="openCover(release)"
                           @error="markCoverFailed(release)"
                         />
-                        <ImageOff v-else :size="14" class="text-muted-foreground" />
+                        <ImageOff v-else :size="12" class="text-muted-foreground" />
                       </span>
-                      <button
-                        v-if="hasDetails(release, index)"
-                        type="button"
-                        class="grid size-11 place-items-center rounded-[calc(var(--radius)+2px)] border text-[15px] font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-expanded:shadow-[0_0_0_2px_var(--background),0_0_0_3px_currentColor]"
-                        :style="scoreStyle(release.score)"
-                        :aria-expanded="isExpanded(release)"
-                        :aria-label="`${t('bookRequests.releases.scoreLabel', { score: release.score })}. ${t('bookRequests.releases.releaseDetails')}`"
-                        @click="toggleWhy(release)"
-                      >
-                        {{ release.score }}
-                      </button>
-                      <span
-                        v-else
-                        class="grid size-11 place-items-center rounded-[calc(var(--radius)+2px)] border text-[15px] font-semibold tabular-nums"
-                        :style="scoreStyle(release.score)"
-                      >
-                        <span aria-hidden="true">{{ release.score }}</span>
-                        <span class="sr-only">{{ t('bookRequests.releases.scoreLabel', { score: release.score }) }}</span>
-                      </span>
-                    </div>
-
-                    <!--
-                      The title is the link because it is what the source page describes.
-                      `noreferrer` keeps a private tracker from learning this instance's address.
-                    -->
-                    <div class="col-start-2 row-start-1 min-w-0">
-                      <p class="truncate text-sm leading-5 font-medium text-foreground" :title="release.title">
-                        <a
-                          v-if="release.infoUrl"
-                          :href="release.infoUrl"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          :aria-label="t('bookRequests.releases.releasePageLabel', { title: release.title, indexer: release.indexerName })"
-                          class="rounded-xs underline decoration-border underline-offset-2 hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        >
-                          {{ release.title }}
-                        </a>
-                        <template v-else>{{ release.title }}</template>
-                      </p>
-                      <p
-                        v-if="release.author?.trim()"
-                        data-release-author
-                        class="truncate text-xs leading-5 text-muted-foreground"
-                        :title="release.author.trim()"
-                      >
-                        {{ release.author.trim() }}
-                      </p>
-                    </div>
-
-                    <div class="col-start-3 row-start-1 flex items-center gap-1.5 @min-[35rem]:row-[1/span_3]">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        class="size-7"
-                        :aria-label="fileToggleLabel(release)"
-                        :aria-expanded="filesAreExpanded(release)"
-                        @click="toggleFiles(release)"
-                      >
-                        <EyeOff v-if="filesAreExpanded(release)" :size="16" aria-hidden="true" />
-                        <Eye v-else :size="16" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        :variant="isBest(index) ? 'default' : 'outline'"
-                        size="sm"
-                        class="h-7 min-w-[52px] gap-1 px-2.5 text-[13px]"
-                        :disabled="busy || isInspecting(release) || inspectionBlocksSend(release) || isRefused(release)"
-                        @click="handleGrab(release)"
-                      >
-                        <template v-if="isInspecting(release)">
-                          <Loader2 class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                          <span class="sr-only">{{ t('bookRequests.releases.inspectingShort') }}</span>
-                        </template>
-                        <template v-else>{{ t('bookRequests.releases.send') }}</template>
-                      </Button>
-                    </div>
-
-                    <!--
-                      One line of chips on a wide box, Best match first. On a phone the line comes
-                      apart: where the release comes from takes the second line and what sets it
-                      apart the fourth, each a fixed height whether or not it has anything to say.
-                    -->
-                    <div
-                      class="contents @min-[35rem]:col-start-2 @min-[35rem]:row-start-2 @min-[35rem]:flex @min-[35rem]:h-5 @min-[35rem]:min-w-0 @min-[35rem]:items-center @min-[35rem]:gap-1.5 @min-[35rem]:overflow-hidden"
-                    >
-                      <div class="col-[2/-1] row-start-2 flex h-5 min-w-0 items-center gap-1.5 overflow-hidden @min-[35rem]:contents">
-                        <a
-                          v-if="release.infoUrl"
-                          data-release-source
-                          :href="release.infoUrl"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          :aria-label="t('bookRequests.releases.viewSourceLabel', { title: release.title, indexer: release.indexerName })"
-                          class="inline-flex flex-none items-center gap-1 rounded-xs text-xs text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                        >
-                          {{ t('bookRequests.releases.viewSource') }}
-                          <ArrowUpRight :size="12" aria-hidden="true" />
-                        </a>
-                        <span :class="[CHIP, protocolChipClass(deliveryFor(release))]">
-                          <Magnet v-if="deliveryFor(release) === 'torrent'" :size="12" class="flex-none" aria-hidden="true" />
-                          <Newspaper v-else-if="deliveryFor(release) === 'usenet'" :size="12" class="flex-none" aria-hidden="true" />
-                          <Globe v-else :size="12" class="flex-none" aria-hidden="true" />
-                          <span class="sr-only @min-[35rem]:not-sr-only">{{ protocolText(release) }}</span>
-                        </span>
-                        <span v-if="!sharedIndexer" :class="[CHIP, indexerChipClass(release)]">{{ release.indexerName }}</span>
-                        <!--
-                          Who reads it, beside where it comes from: the one thing that tells two
-                          recordings of the same book apart. Two names on a wide box and one on a
-                          phone, where this line is otherwise a lone icon; the rest are counted.
-                        -->
-                        <span
-                          v-if="release.narrators.length && !sharedNarrator"
-                          data-narrators
-                          :class="[CHIP, 'min-w-0 border-border text-foreground']"
-                          :title="narratedBy(release)"
-                        >
-                          <Mic :size="12" class="flex-none text-muted-foreground" aria-hidden="true" />
-                          <span class="sr-only">{{ narratedBy(release) }}</span>
-                          <span
-                            v-for="shown in NARRATORS_SHOWN"
-                            :key="shown"
-                            aria-hidden="true"
-                            class="truncate"
-                            :class="shown === 1 ? '@min-[35rem]:hidden' : 'hidden @min-[35rem]:inline'"
-                          >
-                            {{ narratorNames(release, shown) }}
-                            <span v-if="release.narrators.length > shown" class="text-muted-foreground">{{
-                              t('bookRequests.releases.moreNarrators', { count: release.narrators.length - shown })
-                            }}</span>
-                          </span>
-                        </span>
-                        <!-- Which book of the series, or which run of it a pack holds. -->
-                        <span
-                          v-if="release.series.length && !sharedSeries"
-                          data-series
-                          :class="[CHIP, 'min-w-0 border-border text-foreground']"
-                          :title="seriesTitles(release)"
-                        >
-                          <Library :size="12" class="flex-none text-muted-foreground" aria-hidden="true" />
-                          <span class="sr-only">{{ seriesTitles(release) }}</span>
-                          <span aria-hidden="true" class="truncate">
-                            {{ firstSeriesLabel(release) }}
-                            <span v-if="release.series.length > 1" class="text-muted-foreground">{{
-                              t('bookRequests.releases.moreSeries', { count: release.series.length - 1 })
-                            }}</span>
-                          </span>
-                        </span>
-                      </div>
-                      <div class="col-[2/-1] row-start-4 flex h-5 min-w-0 items-center gap-1.5 overflow-hidden @min-[35rem]:contents">
-                        <span v-if="isBest(index)" :class="[CHIP, TONE_CHIPS.primary, '@min-[35rem]:order-first']">
-                          <Zap :size="12" class="flex-none" aria-hidden="true" />
-                          {{ t('bookRequests.releases.bestMatch') }}
-                        </span>
-                        <span v-if="release.alreadyGrabbed" :class="[CHIP, TONE_CHIPS.info]">{{ t('bookRequests.releases.alreadyGrabbed') }}</span>
-                        <span v-if="release.vipOnly" :class="[CHIP, TONE_CHIPS.warning]">{{ t('bookRequests.releases.vipOnly') }}</span>
-                        <span v-if="release.abridged === true" data-abridged :class="[CHIP, TONE_CHIPS.warning]">{{
-                          t('bookRequests.releases.abridged')
-                        }}</span>
-                        <span v-if="release.dramatized && !allDramatized" data-dramatized :class="[CHIP, TONE_CHIPS.info]">{{
-                          t('bookRequests.releases.dramatized')
-                        }}</span>
-                        <span v-if="release.freeleech && !allFreeleech" :class="[CHIP, TONE_CHIPS.success]">{{
-                          t('bookRequests.releases.freeleech')
-                        }}</span>
-                        <span v-if="refusalText(release)" :class="[CHIP, TONE_CHIPS.destructive]">{{ refusalText(release) }}</span>
-                        <span v-if="skipShortText(release)" :class="[CHIP, TONE_CHIPS.warning, 'min-w-0']" :title="skipText(release) ?? undefined">
-                          <TriangleAlert :size="12" class="flex-none" aria-hidden="true" />
-                          <span class="truncate">{{ skipShortText(release) }}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    <p class="col-[2/-1] row-start-3 h-5 truncate text-[12.5px] leading-5 text-muted-foreground @min-[35rem]:col-[2/3]">
-                      <span v-if="release.formats.length" class="inline-flex gap-1 align-[1px]">
-                        <span
-                          v-for="format in formatKeys(release)"
-                          :key="format"
-                          data-format
-                          class="rounded-[4px] border px-1.5 text-[11.5px] leading-[17px] font-semibold tracking-[0.02em]"
-                          :style="formatChipStyle(format)"
-                        >
-                          {{ format }}
-                        </span>
-                      </span>
-                      <span
-                        v-for="(fact, factIndex) in rowFacts(release)"
-                        :key="fact.key"
-                        :class="[fact.wideOnly && 'hidden @min-[35rem]:inline', fact.numeric && 'tabular-nums']"
-                      >
-                        <span v-if="factIndex > 0 || release.formats.length" class="mx-1.5" aria-hidden="true">·</span>
-                        <span :class="fact.tone">{{ fact.text }}</span>
-                      </span>
-                    </p>
-
-                    <div
-                      v-if="isExpanded(release) || filesAreExpanded(release)"
-                      class="col-[1/-1] row-start-5 grid gap-3 pt-1.5 @min-[35rem]:col-[2/-1] @min-[35rem]:row-start-4"
-                    >
-                      <div v-if="isExpanded(release)" class="grid gap-1.5 text-[12.5px] text-muted-foreground">
-                        <dl v-if="releaseBibliography(release).length" data-release-bibliography class="grid gap-1">
-                          <div
-                            v-for="fact in releaseBibliography(release)"
-                            :key="fact.field"
-                            class="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-3"
-                          >
-                            <dt>{{ t(`bookRequests.releases.bibliography.${fact.field}`) }}</dt>
-                            <dd class="min-w-0 wrap-anywhere text-foreground">{{ fact.value }}</dd>
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-start justify-between gap-3">
+                          <div class="min-w-0 flex-1">
+                            <p
+                              data-release-title
+                              class="text-sm leading-5 font-medium wrap-anywhere text-foreground"
+                              :class="!isExpanded(release) && 'line-clamp-2 @min-[35rem]:line-clamp-none'"
+                              :title="release.title"
+                            >
+                              {{ release.title }}
+                            </p>
+                            <p
+                              v-if="release.author?.trim()"
+                              data-release-author
+                              class="mt-0.5 text-xs leading-4 wrap-anywhere text-muted-foreground"
+                              :class="!isExpanded(release) && 'line-clamp-2'"
+                              :title="release.author.trim()"
+                            >
+                              {{ release.author.trim() }}
+                            </p>
                           </div>
-                        </dl>
-                        <p v-if="skipText(release)" class="max-w-[70ch]">{{ skipText(release) }}</p>
-                        <p v-if="release.narrators.length > 1" class="max-w-[70ch] text-[13px] text-foreground">
-                          <Mic :size="14" class="me-1.5 inline-block align-[-2px] text-muted-foreground" aria-hidden="true" />
-                          {{ narratedBy(release) }}
-                        </p>
-                        <p v-if="release.series.length > 1" class="max-w-[70ch] text-[13px] text-foreground">
-                          <Library :size="14" class="me-1.5 inline-block align-[-2px] text-muted-foreground" aria-hidden="true" />
-                          {{ seriesTitles(release) }}
-                        </p>
-                        <template v-if="release.reasons.length">
-                          <p class="text-[13px] font-medium text-foreground">{{ t('bookRequests.releases.scoreBreakdown') }}</p>
-                          <ul class="flex flex-wrap gap-1.5" :aria-label="t('bookRequests.releases.scoreBreakdown')">
-                            <li
-                              v-for="reason in credits(release)"
-                              :key="reason.code"
-                              class="inline-flex items-baseline gap-1.5 rounded-full border border-border px-2 py-px text-xs text-foreground"
+                          <Button
+                            :variant="isBest(index) ? 'default' : 'outline'"
+                            size="sm"
+                            class="h-7 flex-none px-3 text-xs"
+                            :disabled="busy || isInspecting(release) || inspectionBlocksSend(release) || isRefused(release)"
+                            @click="handleGrab(release)"
+                          >
+                            <template v-if="isInspecting(release)">
+                              <Loader2 class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                              <span class="sr-only">{{ t('bookRequests.releases.inspectingShort') }}</span>
+                            </template>
+                            <template v-else>{{ t('bookRequests.releases.send') }}</template>
+                          </Button>
+                        </div>
+                        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
+                          <p data-release-summary class="basis-full @min-[35rem]:basis-auto">
+                            <span v-for="(format, formatIndex) in formatKeys(release)" :key="format" data-format>
+                              <span v-if="formatIndex" aria-hidden="true"> / </span>{{ format }}
+                            </span>
+                            <span v-if="release.language"
+                              ><span v-if="release.formats.length" class="mx-1.5" aria-hidden="true">·</span
+                              >{{ formatLanguageName(release.language) }}</span
                             >
-                              {{ reasonText(reason) }}
-                              <b class="font-semibold text-success tabular-nums">{{ reasonPoints(reason.points) }}</b>
-                            </li>
-                            <li
-                              v-for="reason in penalties(release)"
-                              :key="reason.code"
-                              class="inline-flex items-baseline gap-1.5 rounded-full border border-border px-2 py-px text-xs text-foreground"
+                            <span v-if="release.sizeBytes !== null"
+                              ><span v-if="release.formats.length || release.language" class="mx-1.5" aria-hidden="true">·</span
+                              >{{ formatBytes(release.sizeBytes) }}</span
                             >
-                              {{ reasonText(reason) }}
-                              <b class="font-semibold text-destructive tabular-nums">{{ reasonPoints(reason.points) }}</b>
+                          </p>
+                          <div class="order-last ms-auto flex min-w-0 items-center gap-1.5 @min-[35rem]:order-none @min-[35rem]:ms-0">
+                            <span
+                              data-release-score
+                              class="text-xs tabular-nums"
+                              :aria-label="t('bookRequests.releases.scoreLabel', { score: release.score })"
+                            >
+                              <span class="font-medium text-foreground">{{ release.score }}</span><span aria-hidden="true"> / 100</span>
+                            </span>
+                            <span
+                              v-if="isBest(index)"
+                              data-best-match
+                              :title="t('bookRequests.releases.bestMatch')"
+                              class="inline-flex items-center text-muted-foreground"
+                            >
+                              <Check :size="12" aria-hidden="true" /><span class="sr-only">{{ t('bookRequests.releases.bestMatch') }}</span>
+                            </span>
+                          </div>
+                          <div data-release-actions class="flex flex-wrap items-center gap-x-3 gap-y-1 @min-[35rem]:ms-auto">
+                            <button
+                              v-if="hasDetails(release, index)"
+                              type="button"
+                              class="inline-flex min-h-6 items-center gap-1 rounded-xs text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                              :aria-expanded="isExpanded(release)"
+                              :aria-label="t('bookRequests.releases.releaseDetails')"
+                              @click="toggleWhy(release)"
+                            >
+                              {{ t('bookRequests.releases.detailsAction')
+                              }}<ChevronUp v-if="isExpanded(release)" :size="12" aria-hidden="true" /><ChevronDown
+                                v-else
+                                :size="12"
+                                aria-hidden="true"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              class="inline-flex min-h-6 items-center gap-1 rounded-xs text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                              :aria-label="fileToggleLabel(release)"
+                              :aria-expanded="filesAreExpanded(release)"
+                              @click="toggleFiles(release)"
+                            >
+                              <ListTree :size="12" aria-hidden="true" />{{ t('bookRequests.releases.filesAction') }}
+                            </button>
+                            <a
+                              v-if="release.infoUrl"
+                              data-release-source
+                              :href="release.infoUrl"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              :aria-label="t('bookRequests.releases.sourceActionLabel', { title: release.title, indexer: release.indexerName })"
+                              class="inline-flex min-h-6 items-center gap-1 rounded-xs text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            >
+                              {{ t('bookRequests.releases.sourceAction') }}<ArrowUpRight :size="12" aria-hidden="true" />
+                            </a>
+                          </div>
+                        </div>
+                        <div
+                          v-if="
+                            release.alreadyGrabbed ||
+                            release.vipOnly ||
+                            release.abridged === true ||
+                            (release.dramatized && !allDramatized) ||
+                            (release.freeleech && !allFreeleech) ||
+                            refusalText(release) ||
+                            skipShortText(release)
+                          "
+                          class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs leading-5"
+                        >
+                          <span v-if="release.alreadyGrabbed" class="text-muted-foreground">{{ t('bookRequests.releases.alreadyGrabbed') }}</span>
+                          <span v-if="release.vipOnly" class="text-warning">{{ t('bookRequests.releases.vipOnly') }}</span>
+                          <span v-if="release.abridged === true" data-abridged class="text-warning">{{ t('bookRequests.releases.abridged') }}</span>
+                          <span v-if="release.dramatized && !allDramatized" data-dramatized class="text-muted-foreground">{{
+                            t('bookRequests.releases.dramatized')
+                          }}</span>
+                          <span v-if="release.freeleech && !allFreeleech" class="text-muted-foreground">{{
+                            t('bookRequests.releases.freeleech')
+                          }}</span>
+                          <span v-if="refusalText(release)" class="text-destructive">{{ refusalText(release) }}</span>
+                          <span
+                            v-if="skipShortText(release)"
+                            class="inline-flex items-center gap-1 text-warning"
+                            :title="skipText(release) ?? undefined"
+                            ><TriangleAlert :size="12" aria-hidden="true" />{{ skipShortText(release) }}</span
+                          >
+                        </div>
+                      </div>
+                    </div>
+                    <div v-if="isExpanded(release) || filesAreExpanded(release)" class="mt-2.5 grid gap-3 border-t border-border pt-3">
+                      <div v-if="isExpanded(release)" class="grid gap-x-6 gap-y-3 text-xs text-muted-foreground @min-[35rem]:grid-cols-2">
+                        <div class="grid content-start gap-3">
+                          <dl v-if="releaseBibliography(release).length" data-release-bibliography class="grid gap-1.5">
+                            <div
+                              v-for="fact in releaseBibliography(release)"
+                              :key="fact.field"
+                              class="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-3"
+                            >
+                              <dt>{{ t(`bookRequests.releases.bibliography.${fact.field}`) }}</dt>
+                              <dd class="min-w-0 wrap-anywhere text-foreground">{{ fact.value }}</dd>
+                            </div>
+                          </dl>
+                          <dl data-release-additional class="grid gap-1.5">
+                            <div
+                              v-for="fact in additionalDetails(release, index)"
+                              :key="fact.key"
+                              class="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-3"
+                            >
+                              <dt>{{ fact.label }}</dt>
+                              <dd
+                                class="min-w-0 wrap-anywhere text-foreground"
+                                :class="fact.tone"
+                                :data-narrators="fact.key === 'narrators' ? '' : undefined"
+                                :data-series="fact.key === 'series' ? '' : undefined"
+                              >
+                                {{ fact.value }}
+                              </dd>
+                            </div>
+                          </dl>
+                          <p v-if="skipText(release)" class="max-w-[70ch]">{{ skipText(release) }}</p>
+                        </div>
+                        <section
+                          v-if="release.reasons.length"
+                          class="border-t border-border pt-3 @min-[35rem]:border-s @min-[35rem]:border-t-0 @min-[35rem]:ps-6 @min-[35rem]:pt-0"
+                          :aria-label="t('bookRequests.releases.scoreBreakdown')"
+                        >
+                          <p class="mb-2 text-xs font-medium text-foreground">{{ t('bookRequests.releases.scoreBreakdown') }}</p>
+                          <ul class="grid gap-1.5" :aria-label="t('bookRequests.releases.scoreBreakdown')">
+                            <li
+                              v-for="reason in release.reasons"
+                              :key="reason.code"
+                              data-score-reason
+                              class="flex items-baseline justify-between gap-4 text-xs"
+                            >
+                              <span>{{ reasonText(reason) }}</span><span
+                                class="flex-none tabular-nums"
+                                :class="reason.points < 0 ? 'text-warning' : 'text-foreground'"
+                                >{{ reasonPoints(reason.points) }}</span
+                              >
                             </li>
                           </ul>
-                        </template>
-                        <p v-if="detailFacts(release, index).length" class="flex flex-wrap gap-x-1.5">
-                          <template v-for="(fact, factIndex) in detailFacts(release, index)" :key="fact">
-                            <span v-if="factIndex > 0" aria-hidden="true">·</span>
-                            <span>{{ fact }}</span>
-                          </template>
-                        </p>
+                        </section>
                       </div>
-                      <ReleaseFileInspectionPanel
+                      <section
                         v-if="filesAreExpanded(release)"
-                        :inspection="inspectionFor(release)"
-                        :delivery="deliveryFor(release)"
-                        :loading="isInspecting(release)"
-                        :failed="inspectionHasFailed(release)"
-                        :failure-reason="inspectionFailureReason(release)"
-                      />
+                        :class="isExpanded(release) && 'border-t border-border pt-3'"
+                        :aria-label="t('bookRequests.releases.filesAction')"
+                      >
+                        <p class="mb-2 text-xs font-medium text-foreground">{{ t('bookRequests.releases.filesAction') }}</p>
+                        <ReleaseFileInspectionPanel
+                          :inspection="inspectionFor(release)"
+                          :delivery="deliveryFor(release)"
+                          :loading="isInspecting(release)"
+                          :failed="inspectionHasFailed(release)"
+                          :failure-reason="inspectionFailureReason(release)"
+                        />
+                      </section>
                     </div>
                   </li>
                 </ul>

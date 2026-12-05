@@ -7,10 +7,24 @@ function bibliography(fields: Partial<ReleaseCandidateItem>) {
 }
 
 describe('releaseBibliography', () => {
+  it.each([
+    'Pride and Prejudice',
+    'Pride and Prejudice [EPUB]',
+    'Jane Austen - Pride and Prejudice [EPUB]',
+    'Pride and Prejudice by Jane Austen [EPUB]',
+  ])('omits a bibliographic title already visible as %s', (title) => {
+    expect(bibliography({ title, bookTitle: 'Pride and Prejudice', author: 'Jane Austen', formats: ['epub'] })).toEqual([])
+  })
+  it('retains a meaningful subtitle or bracketed title distinction', () => {
+    expect(bibliography({ title: 'Pride and Prejudice [Letters]', bookTitle: 'Pride and Prejudice', formats: ['epub'] })).toEqual([
+      { field: 'bookTitle', value: 'Pride and Prejudice' },
+    ])
+  })
+
   it('omits absent, null and blank fields from legacy or partial responses', () => {
     expect(bibliography({})).toEqual([])
     expect(bibliography({ bookTitle: null, author: ' ', sourceIdentifier: '' })).toEqual([])
-    expect(bibliography({ author: ' Jane Austen ' })).toEqual([{ field: 'author', value: 'Jane Austen' }])
+    expect(bibliography({ author: ' Jane Austen ' })).toEqual([])
   })
 
   it.each(['978-0-14-143951-8', '0141439513', 'ISBN-13: 9780141439518', 'ISBN 0141439513'])(

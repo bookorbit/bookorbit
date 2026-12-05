@@ -497,10 +497,15 @@ describe('toReleaseItem', () => {
       isbn: 'ASIN:B00FIXTURE1',
       downloadUrl: 'https://source.example/download?apikey=private',
       coverUrl: 'https://source.example/cover?token=private',
+      coverLargeUrl: 'https://source.example/large-cover?token=private',
       magnet: 'magnet:?xt=private',
       infoHash: 'private-hash',
     });
-    const criteria = request({ title: 'Pride and Prejudice', authors: ['Jane Austen'] });
+    const criteria = request({
+      title: 'Pride and Prejudice',
+      authors: ['Jane Austen'],
+      tiers: [{ id: 'epub', name: 'EPUB', conditions: { formats: ['epub'] } }],
+    });
     const before = structuredClone(candidate);
     const scored = scoreRelease(candidate, criteria);
     const item = toReleaseItem(scored, 'Synthetic source', criteria);
@@ -508,9 +513,10 @@ describe('toReleaseItem', () => {
     expect(item).toMatchObject({ bookTitle: 'Pride and Prejudice', author: 'Jane Austen', sourceIdentifier: 'ASIN:B00FIXTURE1' });
     expect(item.score).toBe(scored.score);
     expect(item.reasons).toEqual(scored.reasons);
-    expect(scoreRelease(candidate, criteria)).toEqual(scored);
+    expect(item).toMatchObject({ tier: 0, tierName: 'EPUB', profileMismatch: null });
     expect(candidate).toEqual(before);
-    for (const secret of ['isbn', 'downloadUrl', 'coverUrl', 'magnet', 'infoHash']) expect(item).not.toHaveProperty(secret);
+    for (const secret of ['candidate', 'isbn', 'downloadUrl', 'coverUrl', 'coverLargeUrl', 'magnet', 'infoHash'])
+      expect(item).not.toHaveProperty(secret);
   });
 
   it.each([
@@ -523,7 +529,8 @@ describe('toReleaseItem', () => {
     ],
   ])('handles sparse or blank bibliography without using request metadata: %j', (metadata, expected) => {
     const candidate = release(metadata);
-    expect(toReleaseItem(scoreRelease(candidate, request()), 'Synthetic source', request())).toMatchObject(expected);
+    const criteria = request({ isbn13: '9780141439518' });
+    expect(toReleaseItem(scoreRelease(candidate, criteria), 'Synthetic source', criteria)).toMatchObject(expected);
   });
 
   /**

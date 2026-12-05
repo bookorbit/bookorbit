@@ -34,7 +34,14 @@ const releases = [
     author: "Jane Austen; Synthetic Edition Editor With a Long Name",
     language: "en",
   },
-  { id: "missing", title: "Pride and Prejudice - legacy response [EPUB]" },
+  { id: "missing", title: "Pride and Prejudice [EPUB]" },
+  {
+    id: "long",
+    title: "Pride and Prejudice: letters, annotations and historical context for the modern reader - long title [EPUB]",
+    booktitle: "Pride and Prejudice",
+    author: "Jane Austen; Eleanor Elizabeth Ashworth and the Public-Domain Editorial Collective",
+    language: "en",
+  },
   { id: "unsafe", title: "Pride and Prejudice - unsafe page omitted [EPUB]", author: "Jane Austen", isbn: "9780141439519", unsafe: true },
 ];
 const feed = `<?xml version="1.0"?><rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel><title>Synthetic bibliography</title>${releases
@@ -61,7 +68,7 @@ const server = createServer((request, response) => {
     response.setHeader("Content-Type", "text/html; charset=utf-8");
     response.end("<h1>Synthetic source details</h1><p>Public-domain title, synthetic release metadata. No downloadable files.</p>");
   } else {
-    response.writeHead(404).end("Fixture downloads are disabled");
+    response.writeHead(404).end("No downloadable book files are served");
   }
 });
 
@@ -128,7 +135,7 @@ try {
     )
   ).rows[0].id;
   children.push(
-    spawn(process.execPath, ["--watch", "dist/main.js"], {
+    spawn(process.execPath, ["--watch", "--require", fileURLToPath(new URL("scripts/fixtures/release-metadata-api.cjs", root)), "dist/main.js"], {
       cwd: fileURLToPath(new URL("server/", root)),
       env: { ...process.env, HOST: "127.0.0.1", PORT: "6264", BOOK_REQUEST_ENCRYPTION_KEY: fixtureKey.toString("hex") },
       stdio: ["ignore", "ignore", "inherit"],
