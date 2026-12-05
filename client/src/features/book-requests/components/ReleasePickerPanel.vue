@@ -62,6 +62,7 @@ import { formatKey, formatKeys, isSingleSeriesPosition, languageKey, seriesLabel
 import { REQUEST_DRAWER } from '../requestDrawerContext'
 import { requestFailureText } from '../requestOutcome'
 import { scoreStyle } from '../releaseScoreColor'
+import { releaseBibliography } from '../releaseBibliography'
 import { protocolChipClass, sourceChipClass, sourceDotClass } from '../sourceColors'
 import type { FacetGroup } from '../composables/useReleaseFacetGroups'
 import { useBookRequestActions } from '../composables/useBookRequests'
@@ -760,6 +761,7 @@ function hasBreakdown(release: ReleaseCandidateItem): boolean {
 function hasDetails(release: ReleaseCandidateItem, index: number): boolean {
   return (
     hasBreakdown(release) ||
+    releaseBibliography(release).length > 0 ||
     release.publishedAt !== null ||
     release.grabs !== null ||
     release.narrators.length > 1 ||
@@ -1691,7 +1693,7 @@ function showEverySource(): void {
                     data-release
                     class="grid grid-cols-[44px_minmax(0,1fr)_auto] content-center items-center gap-x-3 gap-y-1.5 rounded-lg border border-border bg-card px-3 @min-[35rem]:gap-x-3.5 @min-[35rem]:px-3.5"
                     :class="[
-                      isExpanded(release) || filesAreExpanded(release) ? 'py-3' : 'h-[122px] @min-[35rem]:h-[92px]',
+                      isExpanded(release) || filesAreExpanded(release) ? 'py-3' : 'min-h-[122px] py-3 @min-[35rem]:min-h-[92px]',
                       showCovers &&
                         (squareCovers ? '@min-[35rem]:grid-cols-[94px_minmax(0,1fr)_auto]' : '@min-[35rem]:grid-cols-[86px_minmax(0,1fr)_auto]'),
                     ]"
@@ -1724,7 +1726,7 @@ function showEverySource(): void {
                         class="grid size-11 place-items-center rounded-[calc(var(--radius)+2px)] border text-[15px] font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-expanded:shadow-[0_0_0_2px_var(--background),0_0_0_3px_currentColor]"
                         :style="scoreStyle(release.score)"
                         :aria-expanded="isExpanded(release)"
-                        :aria-label="`${t('bookRequests.releases.scoreLabel', { score: release.score })}. ${t('bookRequests.releases.whyThisScore')}`"
+                        :aria-label="`${t('bookRequests.releases.scoreLabel', { score: release.score })}. ${t('bookRequests.releases.releaseDetails')}`"
                         @click="toggleWhy(release)"
                       >
                         {{ release.score }}
@@ -1743,19 +1745,29 @@ function showEverySource(): void {
                       The title is the link because it is what the source page describes.
                       `noreferrer` keeps a private tracker from learning this instance's address.
                     -->
-                    <p class="col-start-2 row-start-1 min-w-0 truncate text-sm leading-5 font-medium text-foreground" :title="release.title">
-                      <a
-                        v-if="release.infoUrl"
-                        :href="release.infoUrl"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        :aria-label="t('bookRequests.releases.releasePageLabel', { title: release.title, indexer: release.indexerName })"
-                        class="rounded-xs hover:underline hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    <div class="col-start-2 row-start-1 min-w-0">
+                      <p class="truncate text-sm leading-5 font-medium text-foreground" :title="release.title">
+                        <a
+                          v-if="release.infoUrl"
+                          :href="release.infoUrl"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          :aria-label="t('bookRequests.releases.releasePageLabel', { title: release.title, indexer: release.indexerName })"
+                          class="rounded-xs underline decoration-border underline-offset-2 hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        >
+                          {{ release.title }}
+                        </a>
+                        <template v-else>{{ release.title }}</template>
+                      </p>
+                      <p
+                        v-if="release.author?.trim()"
+                        data-release-author
+                        class="truncate text-xs leading-5 text-muted-foreground"
+                        :title="release.author.trim()"
                       >
-                        {{ release.title }}
-                      </a>
-                      <template v-else>{{ release.title }}</template>
-                    </p>
+                        {{ release.author.trim() }}
+                      </p>
+                    </div>
 
                     <div class="col-start-3 row-start-1 flex items-center gap-1.5 @min-[35rem]:row-[1/span_3]">
                       <Button
@@ -1793,6 +1805,18 @@ function showEverySource(): void {
                       class="contents @min-[35rem]:col-start-2 @min-[35rem]:row-start-2 @min-[35rem]:flex @min-[35rem]:h-5 @min-[35rem]:min-w-0 @min-[35rem]:items-center @min-[35rem]:gap-1.5 @min-[35rem]:overflow-hidden"
                     >
                       <div class="col-[2/-1] row-start-2 flex h-5 min-w-0 items-center gap-1.5 overflow-hidden @min-[35rem]:contents">
+                        <a
+                          v-if="release.infoUrl"
+                          data-release-source
+                          :href="release.infoUrl"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          :aria-label="t('bookRequests.releases.viewSourceLabel', { title: release.title, indexer: release.indexerName })"
+                          class="inline-flex flex-none items-center gap-1 rounded-xs text-xs text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        >
+                          {{ t('bookRequests.releases.viewSource') }}
+                          <ArrowUpRight :size="12" aria-hidden="true" />
+                        </a>
                         <span :class="[CHIP, protocolChipClass(deliveryFor(release))]">
                           <Magnet v-if="deliveryFor(release) === 'torrent'" :size="12" class="flex-none" aria-hidden="true" />
                           <Newspaper v-else-if="deliveryFor(release) === 'usenet'" :size="12" class="flex-none" aria-hidden="true" />
@@ -1894,6 +1918,16 @@ function showEverySource(): void {
                       class="col-[1/-1] row-start-5 grid gap-3 pt-1.5 @min-[35rem]:col-[2/-1] @min-[35rem]:row-start-4"
                     >
                       <div v-if="isExpanded(release)" class="grid gap-1.5 text-[12.5px] text-muted-foreground">
+                        <dl v-if="releaseBibliography(release).length" data-release-bibliography class="grid gap-1">
+                          <div
+                            v-for="fact in releaseBibliography(release)"
+                            :key="fact.field"
+                            class="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-3"
+                          >
+                            <dt>{{ t(`bookRequests.releases.bibliography.${fact.field}`) }}</dt>
+                            <dd class="min-w-0 wrap-anywhere text-foreground">{{ fact.value }}</dd>
+                          </div>
+                        </dl>
                         <p v-if="skipText(release)" class="max-w-[70ch]">{{ skipText(release) }}</p>
                         <p v-if="release.narrators.length > 1" class="max-w-[70ch] text-[13px] text-foreground">
                           <Mic :size="14" class="me-1.5 inline-block align-[-2px] text-muted-foreground" aria-hidden="true" />

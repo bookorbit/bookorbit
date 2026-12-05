@@ -438,6 +438,11 @@ export interface ReleaseCandidateItem {
   indexerName: string;
   guid: string;
   title: string;
+  /** Bibliographic title stated by the source, separate from the decorated release title. */
+  bookTitle?: string | null;
+  author?: string | null;
+  /** Source-stated identifier. May be an ISBN, an ASIN, or another identifier. */
+  sourceIdentifier?: string | null;
   /**
    * The release's own page on its source, where the source publishes one: the description, file
    * list and comments an approver checks an edition against. Never a download link, and never a

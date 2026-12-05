@@ -256,6 +256,70 @@ beforeEach(() => {
 })
 
 describe('ReleasePickerPanel', () => {
+  describe('release bibliography', () => {
+    it('shows the source author below the title and all bibliography in the opened details', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [
+          release({ title: 'Synthetic release', bookTitle: 'Pride and Prejudice', author: 'Jane Austen', sourceIdentifier: '9780141439518' }),
+        ],
+      })
+      const row = releaseRows(wrapper)[0]!
+      expect(row.get('[data-release-author]').text()).toBe('Jane Austen')
+      expect(row.get('[data-release-author]').element.previousElementSibling?.textContent).toContain('Synthetic release')
+      expect(row.find('[data-release-bibliography]').exists()).toBe(false)
+      await row.get('button[aria-expanded]').trigger('click')
+      const facts = row.get('[data-release-bibliography]')
+      expect(facts.findAll('dt').map((entry) => entry.text())).toEqual(['Book title', 'Author', 'ISBN'])
+      expect(facts.findAll('dd').map((entry) => entry.text())).toEqual(['Pride and Prejudice', 'Jane Austen', '9780141439518'])
+      expect(row.text()).toContain('How this release scored')
+    })
+
+    it.each(['ASIN:B00FIXTURE1', '9780141439519'])('labels %s accurately and opens metadata-only details', async (identifier) => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [release({ sourceIdentifier: identifier, reasons: [], profileMismatch: null, publishedAt: null, grabs: null })],
+      })
+      const row = releaseRows(wrapper)[0]!
+      const toggle = row.get('button[aria-expanded]')
+      expect(toggle.attributes('aria-label')).toContain('Show release metadata and score details')
+      await toggle.trigger('click')
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      expect(row.get('[data-release-bibliography] dt').text()).toBe('Source identifier')
+      expect(row.get('[data-release-bibliography] dd').text()).toBe(identifier)
+      expect(row.text()).not.toContain('How this release scored')
+    })
+
+    it('handles legacy and blank metadata without substituting the requested author or ISBN', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [release(), release({ guid: 'blank', bookTitle: ' ', author: '', sourceIdentifier: null })],
+      })
+      for (const row of releaseRows(wrapper)) {
+        expect(row.find('[data-release-author]').exists()).toBe(false)
+        await row.get('button[aria-expanded]').trigger('click')
+        expect(row.find('[data-release-bibliography]').exists()).toBe(false)
+        expect(row.text()).not.toContain('Penn Cole')
+        expect(row.text()).not.toContain('9781234567897')
+      }
+    })
+
+    it('offers an explicit source link with the same vetted destination and privacy attributes', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [release({ infoUrl: 'https://source.example/details/1' }), release({ guid: 'missing-page', infoUrl: null })],
+      })
+      const [linked, missing] = releaseRows(wrapper)
+      const link = linked!.get('[data-release-source]')
+      expect(link.text()).toBe('View source')
+      expect(link.attributes('aria-label')).toMatch(/^View source for .+ on MyAnonaMouse$/)
+      expect(link.attributes('href')).toBe('https://source.example/details/1')
+      expect(link.attributes('target')).toBe('_blank')
+      expect(link.attributes('rel')).toBe('noopener noreferrer')
+      expect(missing!.find('[data-release-source]').exists()).toBe(false)
+    })
+  })
+
   it('states the searched key once, and what every source did with it', async () => {
     const wrapper = await render()
     const panel = wrapper.get('[aria-label="Active search"]')
