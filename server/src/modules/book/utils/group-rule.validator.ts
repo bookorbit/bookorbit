@@ -66,6 +66,13 @@ type UnvalidatedRule = { field: string; operator: string; value?: unknown; value
  */
 function checkCustomFieldValue(rule: UnvalidatedRule, ctx: z.RefinementCtx): void {
   const { operator, value, valueTo } = rule;
+  if (NAME_LIST_OPERATORS.has(operator as RuleOperator)) {
+    // List custom fields need a chip array; a missing value stays allowed so empty drafts still parse.
+    if (value !== undefined && !Array.isArray(value)) {
+      ctx.addIssue({ code: 'custom', message: `Operator '${operator}' requires a list of values`, path: ['value'] });
+    }
+    return;
+  }
   if (Array.isArray(value)) {
     ctx.addIssue({ code: 'custom', message: 'Custom metadata field rules do not accept list values', path: ['value'] });
     return;

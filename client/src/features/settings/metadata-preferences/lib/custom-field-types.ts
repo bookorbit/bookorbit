@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { Calendar, Hash, Link, SquareCheck, Type } from '@lucide/vue'
+import { Calendar, Hash, Link, List, SquareCheck, Type } from '@lucide/vue'
 import type { CustomMetadataFieldType, RuleOperator } from '@bookorbit/types'
 import { CUSTOM_FIELD_TYPE_OPERATORS, CUSTOM_METADATA_FIELD_TYPES } from '@bookorbit/types'
 
@@ -16,6 +16,7 @@ export const CUSTOM_FIELD_TYPE_META: Record<CustomMetadataFieldType, CustomField
   number: { icon: Hash, color: 'var(--pill-source-orange)' },
   date: { icon: Calendar, color: 'var(--pill-source-teal)' },
   boolean: { icon: SquareCheck, color: 'var(--pill-source-pink)' },
+  list: { icon: List, color: 'var(--pill-source-green)' },
 }
 
 export const CUSTOM_FIELD_TYPE_ORDER: readonly CustomMetadataFieldType[] = CUSTOM_METADATA_FIELD_TYPES

@@ -18,6 +18,7 @@ import {
   Layers,
   Library,
   Link2,
+  List,
   ListOrdered,
   Percent,
   Shuffle,
@@ -130,6 +131,7 @@ export const CUSTOM_FIELD_ICONS: Record<CustomMetadataFieldType, Component> = {
   number: Hash,
   date: Calendar,
   boolean: ToggleLeft,
+  list: List,
 }
 
 /** The i18n key of a direction's words for a field kind; random has none because it has no order to flip. */

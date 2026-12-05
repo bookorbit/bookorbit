@@ -42,6 +42,8 @@ import { sortFieldLabel } from '@/features/book/lib/filter-labels'
 import { DEFAULT_SORT } from '@/features/book/lib/sort-defaults'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useActiveCustomFields } from '@/features/book/composables/useActiveCustomFields'
+import { createCustomFieldValueSearcher } from '@/features/book/composables/useCustomFieldValueSearch'
+import { parseCustomFieldId } from '@/features/book/composables/tableColumnSchema'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { useI18n } from 'vue-i18n'
 
@@ -135,6 +137,7 @@ const { search: searchNarrators } = useNarratorSearch()
 const { search: searchPublisher } = usePublisherSearch()
 const { search: searchSeriesName } = useSeriesNameSearch()
 const { search: searchLanguage } = useLanguageSearch()
+const searchCustomListValues = createCustomFieldValueSearcher()
 const { refreshWithFeedback } = useRefreshMetadata()
 const { isRefreshing } = useRefreshingBooks()
 const refreshFeedback = useBookRefreshFeedback()
@@ -167,6 +170,8 @@ function getChipsSearchFn(colId: string): (q: string) => Promise<string[]> {
   if (colId === 'genres') return searchGenres
   if (colId === 'tags') return searchTags
   if (colId === 'narrators') return searchNarrators
+  const customFieldId = parseCustomFieldId(colId)
+  if (customFieldId !== null) return searchCustomListValues(customFieldId)
   return () => Promise.resolve([])
 }
 

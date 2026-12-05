@@ -1301,6 +1301,7 @@ function handleCoverChanged(medium: CoverMedium | null) {
                   v-model="field.value"
                   :label="field.label"
                   :type="field.type"
+                  :field-id="field.fieldId"
                 />
               </div>
             </div>
