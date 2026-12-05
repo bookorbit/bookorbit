@@ -55,7 +55,7 @@ const dispatchers = new Map<string, Dispatcher>();
 export async function safeFetch(rawUrl: string, init: RequestInit = {}, options: SafeFetchOptions = {}): Promise<Response> {
   // A pre-flight so a bad host fails with a clear message rather than as a socket error, and so
   // a caller with no profile behaves exactly as it did before this existed.
-  const url = await ensureSafeUrl(rawUrl, options);
+  const url = await ensureSafeUrlFor(rawUrl, options);
 
   if (!hasNetworkProfile(options.profile) && !options.pinResolvedAddress) {
     return fetch(url, init);
@@ -65,6 +65,19 @@ export async function safeFetch(rawUrl: string, init: RequestInit = {}, options:
   // undici's own fetch, not the global one: the global fetch rejects a dispatcher built from this
   // package, because Node bundles a separate copy of undici and type-checks against its own.
   return undiciFetch(url.href, { ...(init as Record<string, unknown>), dispatcher } as never) as unknown as Promise<Response>;
+}
+
+/**
+ * The pre-flight URL check, resolving the host the way the request will. Without a proxy the
+ * connection resolves through the profile's resolvers, so the check does too: a host may resolve
+ * only there. With a proxy, the proxy resolves the destination itself and the profile's resolvers
+ * never see it, so the check stays on the system resolver, as before; checking a resolver answer
+ * there would approve a host the proxy may reach at a private address.
+ */
+export function ensureSafeUrlFor(rawUrl: string, options: SafeFetchOptions = {}): Promise<URL> {
+  const profile = options.profile;
+  if (!profile?.resolvers || profile.resolvers.length === 0 || profile.proxyUrl) return ensureSafeUrl(rawUrl, options);
+  return ensureSafeUrl(rawUrl, { ...options, resolveHost: (hostname) => resolveWith(profile, hostname) });
 }
 
 /** Drop pooled agents, so a settings change is not served by a connection opened under the old one. */
