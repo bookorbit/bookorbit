@@ -385,6 +385,10 @@ function handleCardClick(event: MouseEvent) {
   openBookDetails()
 }
 
+function handleSelectBook(event: MouseEvent) {
+  emit('select', event)
+}
+
 function handleCardAuxClick(event: MouseEvent) {
   const target = event.target
   if (target instanceof Element && target.closest('button')) return
@@ -703,18 +707,23 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             :style="{ width: `${book.readingProgress}%` }"
           />
 
-          <div
+          <button
             v-if="selectionMode"
-            class="absolute inset-0 z-30 pointer-events-none rounded-sm"
+            type="button"
+            :aria-label="t('book.card.selectBook', { title: book.title ?? t('book.untitled') })"
+            :aria-pressed="selected === true"
+            class="absolute inset-0 z-30 rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
             :class="selected ? 'bg-primary/20 ring-2 ring-inset ring-primary' : ''"
+            @click.stop="handleSelectBook"
           >
-            <div
+            <span
               class="absolute top-1.5 left-1.5 h-5 w-5 rounded-xs flex items-center justify-center transition-colors"
               :class="selected ? 'bg-primary' : 'bg-black/40 border border-white/50'"
+              aria-hidden="true"
             >
               <Check v-if="selected" class="text-primary-foreground" :size="12" />
-            </div>
-          </div>
+            </span>
+          </button>
 
           <!-- Missing badge -->
           <div v-if="isMissing" class="absolute top-1.5 right-1.5 z-20">

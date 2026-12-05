@@ -585,11 +585,12 @@ describe('BookCoverCard', () => {
   // ── selection mode UI ─────────────────────────────────────────────────────
 
   describe('selection mode', () => {
-    it('renders selection checkbox overlay in selection mode', () => {
-      const wrapper = mountCard({ selectionMode: true })
-      // There is a selection overlay div (absolute inset-0 z-30)
-      const selectionOverlay = wrapper.find('.z-30')
-      expect(selectionOverlay.exists()).toBe(true)
+    it('offers a named selection button that emits one selection event', async () => {
+      const wrapper = mountCard({ selectionMode: true, book: makeBook({ title: 'The Orchard Clock' }) })
+      const selection = wrapper.get('button[aria-label="Select The Orchard Clock"]')
+      expect(selection.attributes('aria-pressed')).toBe('false')
+      await selection.trigger('click')
+      expect(wrapper.emitted('select')).toHaveLength(1)
     })
 
     it('shows checkmark when selected', () => {
@@ -597,6 +598,7 @@ describe('BookCoverCard', () => {
       // Check that the selection overlay has primary styling
       const selectionOverlay = wrapper.find('.z-30')
       expect(selectionOverlay.classes()).toContain('bg-primary/20')
+      expect(selectionOverlay.attributes('aria-pressed')).toBe('true')
     })
 
     it('does not show check in unselected state', () => {

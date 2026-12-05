@@ -2299,13 +2299,17 @@ export class BookRepository {
       .where(inArray(bookFiles.bookId, bookIds));
   }
 
-  async findDeletionAuditBooksByIds(bookIds: number[]): Promise<{ id: number; title: string | null }[]> {
-    if (bookIds.length === 0) return [];
+  findDeletionAuditBooksByIds(bookIds: number[]): Promise<{ id: number; title: string | null }[]> {
+    return this.findTitlesByIds(bookIds);
+  }
+
+  findTitlesByIds(bookIds: number[], scope?: SQL): Promise<{ id: number; title: string | null }[]> {
+    if (bookIds.length === 0) return Promise.resolve([]);
     return this.db
       .select({ id: books.id, title: bookMetadata.title })
       .from(books)
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .where(inArray(books.id, bookIds));
+      .where(and(inArray(books.id, bookIds), scope));
   }
 
   async findRecommendationTitlesByBookIds(bookIds: number[]): Promise<UnscopedBookRecommendation[]> {

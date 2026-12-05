@@ -9,6 +9,7 @@ import {
   type AiJobKind,
   type AiJobModels,
   type StoryGuideBuild,
+  type StoryGuideBatchPreview,
   type StoryGuideBuildReason,
   type StoryGuideContentMissing,
   type StoryGuideCopiesChoice,
@@ -48,7 +49,7 @@ import { previousGuide, type StoryGuideImportOrigin } from './sharing/imported-g
 import { StoryGuideSharingRepository } from './sharing/story-guide-sharing.repository';
 import { StoryGuideEstimator } from './story-guide-estimator.service';
 import { StoryGuidesRepository, type StoryGuideBookFile, type StoryGuideListFilter } from './story-guides.repository';
-import { StoryTextService, storyTextRefusal } from './story-text.service';
+import { isFresh, StoryTextService, storyTextRefusal } from './story-text.service';
 import { isStoryTextFormat, type StoryTextFile } from './story-text.types';
 import { STORY_GUIDE_LANGUAGES, UNDETERMINED_LANGUAGE } from './text/story-language';
 
@@ -115,11 +116,11 @@ function etagOf(body: unknown): string {
 }
 
 /** The book's files a story guide can read, in the order the book page would open them. */
-export function storyGuideFiles(
-  files: readonly StoryGuideBookFile[],
+export function storyGuideFiles<T extends StoryGuideBookFile>(
+  files: readonly T[],
   formatPriority: readonly string[] | null,
   primaryFileId: number | null,
-): StoryGuideBookFile[] {
+): T[] {
   return rankFilesByFormatPriority(
     files.filter((file) => isContentBookFile(file) && isStoryTextFormat(file.format)),
     formatPriority,
@@ -186,6 +187,106 @@ export class StoryGuidesService {
     const status = await this.statusFor(file, user, text);
     if (result.kind === 'created') return { kind: 'queued', status };
     return { kind: result.kind, status };
+  }
+
+  async batchPreview(bookIds: number[], user: RequestUser): Promise<StoryGuideBatchPreview> {
+    await this.books.verifySelectedBooks(bookIds, user);
+    const [rows, features] = await Promise.all([this.repository.batchPreviewFiles(bookIds), this.settings.features()]);
+    const setting = features[STORY_GUIDE_FEATURE];
+    const maxWords = setting.limits.maxWords ?? DEFINITION.limits.maxWords.default;
+    const reasons: Record<string, number> = {};
+    function skip(reason: string) {
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
+      return [];
+    }
+    const byBook = new Map<number, typeof rows>();
+    for (const row of rows) {
+      const list = byBook.get(row.file.bookId);
+      if (list) list.push(row);
+      else byBook.set(row.file.bookId, [row]);
+    }
+    const files = bookIds.flatMap((id) => {
+      const candidates = byBook.get(id);
+      const first = candidates?.[0];
+      if (!setting.enabled) return skip('off');
+      if (!candidates || !first) return skip('no-story-text');
+      if (first.status === 'missing') return skip('book_missing');
+      const file = storyGuideFiles(
+        candidates.map((row) => row.file),
+        first.formatPriority,
+        first.primaryFileId,
+      )[0];
+      return file ? [file] : skip('no-story-text');
+    });
+    const textRows = files.length > 0 ? await this.repository.batchPreviewText(files.map(({ id }) => id)) : [];
+    const textByFile = new Map(textRows.map((row) => [row.text.fileId, row]));
+    const counted = new Set<string>();
+    const pricedTexts: BookFileTextRow[] = [];
+    let pending = false;
+
+    for (const file of files) {
+      const row = textByFile.get(file.id);
+      if (!row || !isFresh(row.text, file)) {
+        pending = true;
+        continue;
+      }
+      const key = row.text.textKey;
+      const refusal = storyTextRefusal(row.text, maxWords);
+      if (refusal || !key) {
+        skip(refusal ?? 'unreadable');
+        continue;
+      }
+      if (row.artifactKey || row.jobId || counted.has(key)) {
+        skip(row.artifactKey ? 'already-guide' : row.jobId ? 'job_active' : 'same-story-text');
+        continue;
+      }
+      counted.add(key);
+      pricedTexts.push(row.text);
+    }
+
+    const preview: StoryGuideBatchPreview = {
+      selected: bookIds.length,
+      skipped: Object.values(reasons).reduce((total, count) => total + count, 0),
+      reasons,
+    };
+    if (!seesCost(user)) return preview;
+    preview.estimatedCost = null;
+    if (!pending && pricedTexts.length > 0) {
+      const models = await this.jobs.models(STORY_GUIDE_FEATURE);
+      const steps = this.feature.stepsToRun({ kind: 'build', models, artifact: null });
+      preview.estimatedCost = await this.estimator.totalCost(pricedTexts, steps);
+    }
+    return preview;
+  }
+
+  async queueBatchItem(bookId: number, jobId: string, user: RequestUser): Promise<string | null> {
+    await this.books.verifyBookAccess(bookId, user);
+    if (await this.jobs.hasRequestedBuild(STORY_GUIDE_FEATURE, jobId, user)) return null;
+    const setting = (await this.settings.features())[STORY_GUIDE_FEATURE];
+    if (!setting.enabled) return 'off';
+    const [book, files] = await Promise.all([this.repository.findBook(bookId), this.repository.findFiles(bookId)]);
+    if (!book || book.status === 'missing') return 'book_missing';
+    const file = storyGuideFiles(files, book.formatPriority, book.primaryFileId)[0];
+    if (!file) return 'no-story-text';
+    const full = await this.texts.file(file.id);
+    const text = full ? await this.texts.current(full) : null;
+    const key = text?.textKey;
+    if (!key || !text) return text?.outcome === 'too-large' ? 'too-large' : 'unreadable';
+    if (await this.jobs.artifactInfo(STORY_GUIDE_FEATURE, key)) return 'already-guide';
+    if (await this.jobs.isUnfinished(STORY_GUIDE_FEATURE, key)) return 'job_active';
+    if (await this.copies.comparing(key)) return 'guide-offer';
+    const offer = await this.findOffer(key, user);
+    if (offer && !offer.skipped) return 'guide-offer';
+
+    const result = await this.jobs.request({
+      feature: STORY_GUIDE_FEATURE,
+      kind: 'build',
+      subjectRef: { bookId, fileId: file.id },
+      actor: user,
+      firstBuildId: jobId,
+    });
+    if (result.kind === 'created') return null;
+    return result.kind === 'conflict' ? 'job_active' : result.refusal.reason;
   }
 
   async retry(bookId: number, fileId: number | undefined, user: RequestUser): Promise<StoryGuideStatus> {

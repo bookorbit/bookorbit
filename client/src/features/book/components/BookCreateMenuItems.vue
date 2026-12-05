@@ -7,7 +7,7 @@ import { AudioLines, Galaxy, Sparkles } from '@lucide/vue'
 import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@/components/ui/dropdown-menu'
 import { useBookCreateActions } from '../composables/useBookCreateActions'
 
-const props = defineProps<{ book: Pick<BookCard, 'id' | 'title' | 'status' | 'libraryId' | 'files'> }>()
+const props = defineProps<{ book: Pick<BookCard, 'id' | 'title' | 'status' | 'libraryId' | 'files'> & Partial<Pick<BookCard, 'language'>> }>()
 
 const { t } = useI18n()
 const { offersStoryGuide, offersReadAloud, openStoryGuide, openReadAloud } = useBookCreateActions(() => props.book)
@@ -19,8 +19,8 @@ function handleStoryGuide(event: Event) {
   openStoryGuide(event)
 }
 
-function handleReadAloud() {
-  openReadAloud()
+function handleReadAloud(event: Event) {
+  openReadAloud(event)
 }
 </script>
 

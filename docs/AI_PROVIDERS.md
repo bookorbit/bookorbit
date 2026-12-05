@@ -67,6 +67,7 @@ Reading help writes short answers for readers while they read: who or what a sel
 - A monthly budget in dollars for the whole server, and optionally per feature. Months run in the server's time zone (`TZ`).
 - At 80% the page warns. At 100% new requests stop and builds pause until the budget is raised or the month turns.
 - A build reserves its estimate when it starts, so one that does not fit in what is left waits instead of stopping halfway. A build that has spent three times its estimate pauses until someone continues or cancels it.
+- **Build story guides** in the book selection menu prepares up to 50 selected books in the background. The confirmation shows known skips from cached book information and an estimated total for settings managers when text information and prices are already available. Each build still estimates and reserves its budget through the regular queue.
 - When a slot has no prices, dollars cannot be counted, so a builds-per-month limit applies instead.
 
 ## Usage

@@ -101,6 +101,7 @@ export const SERVER_FEATURES = [
    * `storyGuides`.
    */
   "story-guides",
+  "bulk-book-generation",
   /**
    * `GET /mobile/books/files/:fileId/story-guide/fixes` pages the fixes made to a text's story guide
    * for everyone by revision cursor, with the ones that find no target marked, and

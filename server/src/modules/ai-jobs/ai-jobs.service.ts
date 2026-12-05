@@ -24,6 +24,8 @@ export interface AiJobRequest {
   kind: AiJobKind;
   subjectRef: AiJobSubjectRef;
   actor: RequestUser;
+  /** A resumable batch item requests a first build once, even if the item is replayed. */
+  firstBuildId?: string;
 }
 
 export type AiJobRequestResult =
@@ -98,6 +100,10 @@ export class AiJobsService {
    */
   async request(input: AiJobRequest): Promise<AiJobRequestResult> {
     const feature = this.manageable(input.feature, input.actor);
+    if (input.firstBuildId) {
+      const prior = await this.jobs.findById(input.firstBuildId);
+      if (prior) return { kind: 'created', job: prior };
+    }
     const subject = await resolve(feature, input.subjectRef);
     if ('refusal' in subject) return { kind: 'refused', refusal: subject.refusal };
     const refusal = await feature.check(subject);
@@ -106,6 +112,7 @@ export class AiJobsService {
     if (unfinished) return { kind: 'conflict', job: unfinished };
 
     const artifact = await this.artifacts.findInfo(feature.id, subject.key);
+    if (input.firstBuildId && artifact) return { kind: 'refused', refusal: { reason: 'already-guide' } };
     const models = await this.currentModels(feature);
     if (input.kind === 'rebuild' && !artifact) return { kind: 'refused', refusal: { reason: 'no-artifact' } };
     if (
@@ -121,7 +128,7 @@ export class AiJobsService {
       models,
       artifact: artifact ? { pipeline: artifact.pipeline, generation: artifact.generation, models: artifact.models } : null,
     });
-    const job = await this.jobs.create({
+    const values = {
       feature: feature.id,
       kind: input.kind,
       subjectKey: subject.key,
@@ -130,10 +137,18 @@ export class AiJobsService {
       generation,
       requestedBy: input.actor.id,
       estimate,
-    });
+    };
+    const job = input.firstBuildId ? await this.jobs.create({ ...values, id: input.firstBuildId }, true) : await this.jobs.create(values);
     if (!job) {
+      if (input.firstBuildId) {
+        const prior = await this.jobs.findById(input.firstBuildId);
+        if (prior) return { kind: 'created', job: prior };
+      }
       const winner = await this.jobs.findUnfinished(feature.id, subject.key);
       if (winner) return { kind: 'conflict', job: winner };
+      if (input.firstBuildId && (await this.artifacts.findInfo(feature.id, subject.key))) {
+        return { kind: 'refused', refusal: { reason: 'already-guide' } };
+      }
       throw new Error('The job was neither created nor found');
     }
     await this.activity.record(job.id, 'info', null, 'requested', { kind: input.kind, generation, userId: input.actor.id });
@@ -147,6 +162,12 @@ export class AiJobsService {
   /** Whether a job that will replace the subject's artifact is queued, running or paused. */
   async isUnfinished(feature: string, subjectKey: string): Promise<boolean> {
     return (await this.jobs.findUnfinished(feature, subjectKey)) !== null;
+  }
+
+  async hasRequestedBuild(feature: string, jobId: string, actor: RequestUser): Promise<boolean> {
+    this.manageable(feature, actor);
+    const row = await this.jobs.findById(jobId);
+    return row?.feature === feature && row.requestedBy === actor.id && row.kind === 'build';
   }
 
   async artifactInfo(feature: string, subjectKey: string): Promise<AiArtifactInfo | null> {

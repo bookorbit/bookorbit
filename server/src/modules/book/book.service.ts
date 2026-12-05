@@ -750,6 +750,21 @@ export class BookService {
     throw new BadRequestException('Either bookIds or query must be provided');
   }
 
+  async verifySelectedBooks(bookIds: number[], user: RequestUser): Promise<void> {
+    try {
+      await this.verifyLibraryAccessForBookIds(bookIds, user, 'viewer', this.isSuperuser(user) ? undefined : user.contentFilters);
+    } catch (error) {
+      if (error instanceof ForbiddenException) throw new NotFoundException('One or more books were not found');
+      throw error;
+    }
+  }
+
+  async visibleBookTitles(bookIds: number[], user: RequestUser): Promise<Map<number, string | null>> {
+    if (bookIds.length === 0) return new Map();
+    const rows = await this.bookRepo.findTitlesByIds(bookIds, await this.accessibleBooksWhere(user));
+    return new Map(rows.map(({ id, title }) => [id, title]));
+  }
+
   acquireExportSlot(userId: number): () => void {
     const current = this.activeExportCounts.get(userId) ?? 0;
     if (current >= EXPORT_LIMITS.MAX_CONCURRENT_PER_USER) {
