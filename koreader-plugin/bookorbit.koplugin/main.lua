@@ -111,6 +111,7 @@ BookOrbit.default_settings = {
     catalog_dashboard_cache = nil,
     catalog_detail_cache = nil,
     update_check_last_at = 0,
+    custom_headers = {},
 }
 
 function BookOrbit:init()
@@ -227,13 +228,27 @@ function BookOrbit:applyProvision()
         return
     end
 
-    local fingerprint = md5(table.concat({
+    local custom_headers = type(provision.custom_headers) == "table"
+        and BookOrbitApi.normalizeCustomHeaders(provision.custom_headers) or nil
+    local fingerprint_parts = {
         server_url, provision.username, provision.userkey, tostring(provision.generated_at),
-    }, "\0"))
+    }
+    if custom_headers then
+        local keys = {}
+        for k in pairs(custom_headers) do table.insert(keys, k) end
+        table.sort(keys)
+        for _, k in ipairs(keys) do
+            table.insert(fingerprint_parts, k .. "=" .. custom_headers[k])
+        end
+    end
+    local fingerprint = md5(table.concat(fingerprint_parts, "\0"))
     if self.settings.provision_fingerprint ~= fingerprint then
         self.settings.server_url = server_url
         self.settings.username = provision.username
         self.settings.userkey = provision.userkey
+        if custom_headers then
+            self.settings.custom_headers = custom_headers
+        end
         self.settings.provision_fingerprint = fingerprint
         self.provision_applied = true
         G_reader_settings:flush()
@@ -255,7 +270,32 @@ function BookOrbit:apiOpts(background_requests)
         device_model = Device.model,
         plugin_version = PLUGIN_VERSION,
         background_requests = background_requests == true,
+        custom_headers = self.settings.custom_headers,
     }
+end
+
+function BookOrbit:setCustomHeader(name, value)
+    local clean_name, clean_value, err = BookOrbitApi.validateCustomHeader(name, value)
+    if not clean_name then return nil, err end
+    local headers = BookOrbitApi.normalizeCustomHeaders(self.settings.custom_headers)
+    local lower = clean_name:lower()
+    for existing in pairs(headers) do
+        if existing:lower() == lower and existing ~= clean_name then
+            headers[existing] = nil
+        end
+    end
+    headers[clean_name] = clean_value
+    self.settings.custom_headers = headers
+    G_reader_settings:flush()
+    return clean_name, clean_value
+end
+
+function BookOrbit:removeCustomHeader(name)
+    if type(name) ~= "string" then return end
+    local headers = BookOrbitApi.normalizeCustomHeaders(self.settings.custom_headers)
+    headers[name] = nil
+    self.settings.custom_headers = headers
+    G_reader_settings:flush()
 end
 
 function BookOrbit:newClient()
