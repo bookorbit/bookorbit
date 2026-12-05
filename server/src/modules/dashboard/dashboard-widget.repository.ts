@@ -14,6 +14,7 @@ import type {
   ReadingStreakWidgetData,
 } from '@bookorbit/types';
 
+import { chapterProgressOf, chapterVolumePercentage, comicChapters, isComicFormat, resumeChapterFileId, type ComicChapter } from '@bookorbit/types';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
@@ -214,7 +215,13 @@ export class DashboardWidgetRepository {
           ...cfClauses,
         ),
       )
-      .orderBy(desc(sql`coalesce(${readingProgress.lastReadAt}, ${audiobookProgress.updatedAt}, ${userBookStatus.updatedAt})`))
+      // Read last across every file, not the primary alone: a volume kept as one archive per chapter
+      // is read on in its later chapters, which the primary file's own time does not see.
+      .orderBy(
+        desc(
+          sql`coalesce((select max(rp.last_read_at) from reading_progress rp inner join book_files bf on bf.id = rp.book_file_id where bf.book_id = ${books.id} and rp.user_id = ${userId}), ${readingProgress.lastReadAt}, ${audiobookProgress.updatedAt}, ${userBookStatus.updatedAt})`,
+        ),
+      )
       .limit(CURRENTLY_READING_LIMIT);
 
     if (rows.length === 0) return { books: [] };
@@ -236,6 +243,7 @@ export class DashboardWidgetRepository {
         .select({
           bookId: bookFiles.bookId,
           id: bookFiles.id,
+          absolutePath: bookFiles.absolutePath,
           format: bookFiles.format,
           mediaOverlayAvailable: bookFiles.mediaOverlayAvailable,
         })
@@ -258,18 +266,67 @@ export class DashboardWidgetRepository {
       filesByBookId.set(row.bookId, list);
     }
 
-    const result: CurrentlyReadingBook[] = rows.map((row) => ({
-      bookId: row.bookId,
-      title: row.title,
-      authors: authorsByBookId.get(row.bookId) ?? [],
-      progress: row.progress ?? 0,
-      hasCover: row.coverSource != null,
-      fileId: row.fileId ?? null,
-      fileFormat: row.fileFormat ?? null,
-      ...resolveResumeModes(filesByBookId.get(row.bookId) ?? [], row.primaryFileId, row.formatPriority as string[] | null),
-    }));
+    const volumes = await this.findChapterVolumeResume(userId, fileRows);
+
+    const result: CurrentlyReadingBook[] = rows.map((row) => {
+      const volume = volumes.get(row.bookId);
+      return {
+        bookId: row.bookId,
+        title: row.title,
+        authors: authorsByBookId.get(row.bookId) ?? [],
+        progress: volume?.progress ?? row.progress ?? 0,
+        hasCover: row.coverSource != null,
+        fileId: volume?.fileId ?? row.fileId ?? null,
+        fileFormat: volume?.fileFormat ?? row.fileFormat ?? null,
+        // Read opens the chapter being continued, the same file `fileId` names.
+        ...resolveResumeModes(filesByBookId.get(row.bookId) ?? [], volume?.fileId ?? row.primaryFileId, row.formatPriority as string[] | null),
+      };
+    });
 
     return { books: result };
+  }
+
+  /**
+   * A volume kept as one archive per chapter continues at the chapter it was left at, and its
+   * progress is the whole volume's rather than its first chapter's.
+   */
+  private async findChapterVolumeResume(
+    userId: number,
+    fileRows: { bookId: number; id: number; absolutePath: string; format: string | null }[],
+  ): Promise<Map<number, { progress: number; fileId: number; fileFormat: string | null }>> {
+    const filesByBook = new Map<number, typeof fileRows>();
+    for (const row of fileRows) {
+      if (row.format === null || !isComicFormat(row.format)) continue;
+      const list = filesByBook.get(row.bookId) ?? [];
+      list.push(row);
+      filesByBook.set(row.bookId, list);
+    }
+    const chaptersByBook = new Map<number, ComicChapter<(typeof fileRows)[number] & { role: string }>[]>();
+    for (const [bookId, files] of filesByBook) {
+      const chapters = comicChapters(files.map((file) => ({ ...file, role: 'content' })));
+      if (chapters.length > 0) chaptersByBook.set(bookId, chapters);
+    }
+    if (chaptersByBook.size === 0) return new Map();
+
+    const fileIds = [...chaptersByBook.values()].flat().map(({ file }) => file.id);
+    const progressRows = await this.db
+      .select({ bookFileId: readingProgress.bookFileId, percentage: readingProgress.percentage, lastReadAt: readingProgress.lastReadAt })
+      .from(readingProgress)
+      .where(and(eq(readingProgress.userId, userId), inArray(readingProgress.bookFileId, fileIds)));
+    const progressByFileId = new Map(progressRows.map((row) => [row.bookFileId, row]));
+
+    const result = new Map<number, { progress: number; fileId: number; fileFormat: string | null }>();
+    for (const [bookId, chapters] of chaptersByBook) {
+      const progress = chapterProgressOf(chapters, (fileId) => {
+        const saved = progressByFileId.get(fileId);
+        return saved ? { percentage: saved.percentage, lastReadAt: saved.lastReadAt.toISOString() } : undefined;
+      });
+      const resumeId = resumeChapterFileId(progress);
+      const resume = chapters.find(({ file }) => file.id === resumeId)?.file;
+      if (!resume) continue;
+      result.set(bookId, { progress: chapterVolumePercentage(progress), fileId: resume.id, fileFormat: resume.format });
+    }
+    return result;
   }
 
   async getReadingStreak(

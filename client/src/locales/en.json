@@ -7308,6 +7308,7 @@
       "readCount": "{count} read"
     },
     "card": {
+      "chapterCount": "{count, plural, one {# chapter} other {# chapters}}",
       "missing": "Missing",
       "selectBook": "Select {title}",
       "moreActions": "More actions for {title}",
@@ -8292,6 +8293,24 @@
         "editionsSummary": "{count} · {size}",
         "moreFormats": "+{count} more",
         "filesOnDisk": "Files on disk",
+        "chapters": {
+          "title": "Chapters",
+          "read": "{read} of {total} read",
+          "number": "Chapter {number}",
+          "numberTitled": "Chapter {number}: {title}",
+          "withRelease": "{title} ({release})",
+          "special": "Extra",
+          "view": "Chapter view",
+          "grid": "Grid",
+          "list": "List",
+          "find": "Find a chapter",
+          "findPlaceholder": "Find a chapter by number or title",
+          "findEmpty": "No chapter matches.",
+          "continueAt": "Continue: {title}",
+          "showAll": "Show all {count}",
+          "showLess": "Show less",
+          "open": "Open {title}"
+        },
         "yourReading": "Your reading",
         "lastRead": "last read {when}",
         "notStarted": "not started",
@@ -16098,6 +16117,7 @@
       },
       "nextIssue": {
         "eyebrow": "Next in series",
+        "chapterEyebrow": "Next chapter",
         "action": "Read next",
         "open": "Read next: {title}",
         "numbered": "#{index} {title}",

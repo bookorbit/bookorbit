@@ -5,6 +5,7 @@ import type { BookDetail } from '@bookorbit/types'
 import DetailsTab from '../DetailsTab.vue'
 import BookReadingActivityCard from '../../details/BookReadingActivityCard.vue'
 import ReadAloudSyncMeter from '../../details/ReadAloudSyncMeter.vue'
+import BookComicChaptersCard from '../../details/BookComicChaptersCard.vue'
 import BookCoverStack from '../../details/BookCoverStack.vue'
 import BookCoverLightbox from '@/features/book/components/BookCoverLightbox.vue'
 import ReadAloudInviteChip from '@/features/read-aloud/components/ReadAloudInviteChip.vue'
@@ -1258,5 +1259,92 @@ describe('DetailsTab cover surface', () => {
 
       expect(wrapper.findComponent(BookCoverStack).exists()).toBe(false)
     })
+  })
+})
+
+describe('DetailsTab volume of chapters', () => {
+  const chapterFile = (id: number, name: string) => ({
+    id,
+    format: 'cbz',
+    role: id === 201 ? 'primary' : 'content',
+    sizeBytes: 1,
+    absolutePath: `/manga/Abyss/Volume 01/${name}`,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    filename: name,
+    durationSeconds: null,
+  })
+  const files = [chapterFile(201, 'Chapter 1.cbz'), chapterFile(202, 'Chapter 2.cbz'), chapterFile(203, 'Chapter 3.cbz')]
+  let answerProgress: (items: unknown[]) => void = () => {}
+
+  beforeEach(() => {
+    mocks.api.mockReset()
+    mocks.hasPermission.mockReturnValue(true)
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    mocks.api.mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.startsWith('/api/v1/reading-progress'))
+        return new Promise<Response>((resolve) => (answerProgress = (items) => resolve(response({ items }))))
+      if (url.includes('/collections/membership')) return response([])
+      if (url.includes('/kobo-state')) return response({ eligibleForKoboSync: false, syncCollections: [], readingState: null, snapshots: [] })
+      if (url.includes('/koreader/books/')) return response(null)
+      return response({})
+    })
+  })
+
+  const item = (fileId: number, percentage: number, minute: number) => ({ fileId, percentage, updatedAt: `2026-11-30T10:0${minute}:00.000Z` })
+
+  it('waits for chapter progress before Read picks a chapter, then continues where the volume was left', async () => {
+    const wrapper = mountDetails(makeBook({ files: files as never }))
+    await flushPromises()
+
+    expect(wrapper.findComponent(BookComicChaptersCard).props('resumeFileId')).toBeNull()
+
+    answerProgress([item(201, 100, 1), item(202, 40, 2)])
+    await flushPromises()
+
+    expect(wrapper.findComponent(BookComicChaptersCard).props('resumeFileId')).toBe(202)
+  })
+
+  it('ranks chapters by when they were last read, not when they were last saved', async () => {
+    const wrapper = mountDetails(makeBook({ files: files as never }))
+    await flushPromises()
+
+    answerProgress([
+      { ...item(201, 30, 5), lastReadAt: '2026-11-30T10:01:00.000Z' },
+      { ...item(202, 40, 1), lastReadAt: '2026-11-30T10:09:00.000Z' },
+    ])
+    await flushPromises()
+
+    expect(wrapper.findComponent(BookComicChaptersCard).props('resumeFileId')).toBe(202)
+  })
+
+  it('keeps Read on an audiobook primary instead of a comic chapter', async () => {
+    const audio = { ...chapterFile(300, 'Book.m4b'), format: 'm4b', role: 'primary' }
+    const wrapper = mountDetails(makeBook({ files: [audio, chapterFile(202, 'Chapter 2.cbz'), chapterFile(203, 'Chapter 3.cbz')] as never }))
+    await flushPromises()
+
+    const read = wrapper.findAll('button').find((button) => button.attributes('disabled') === undefined && /listen|read/i.test(button.text()))
+    expect(read).toBeDefined()
+    await read!.trigger('click')
+
+    expect(mocks.push).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 12, fileId: 300 } }))
+  })
+
+  it('shows a volume marked read as finished whatever its chapters hold', async () => {
+    const readStatus = { status: 'read', source: 'manual', startedAt: null, finishedAt: null, updatedAt: '2026-11-30T10:00:00.000Z' } as const
+    const wrapper = mountDetails(makeBook({ files: files as never, readStatus }))
+    answerProgress([item(202, 40, 2)])
+    await flushPromises()
+
+    const card = wrapper.findComponent(BookComicChaptersCard)
+    expect(card.props('resumeFileId')).toBe(201)
+    expect(card.props('chapters').every((chapter: { percentage: number }) => chapter.percentage === 100)).toBe(true)
   })
 })

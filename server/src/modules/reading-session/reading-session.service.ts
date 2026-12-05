@@ -74,6 +74,12 @@ export class ReadingSessionService {
       // span to prevent the client from reporting more time than physically elapsed.
       const durationSeconds = Math.min(dto.durationSeconds, wallClockSeconds);
 
+      // A chapter of a volume is a share of a book: stats and achievements count pages and finished
+      // books from these figures, so they are kept relative to the volume, not the chapter's file.
+      const volume = await this.bookService.comicVolumeShare(user.id, file, dto.endProgress ?? null);
+      const progressDelta = dto.progressDelta == null ? null : volume ? dto.progressDelta / volume.chapterCount : dto.progressDelta;
+      const endProgress = volume ? volume.endProgress : (dto.endProgress ?? null);
+
       const saveArgs = [
         user.id,
         fileId,
@@ -81,8 +87,8 @@ export class ReadingSessionService {
         startedAt,
         endedAt,
         durationSeconds,
-        dto.progressDelta ?? null,
-        dto.endProgress ?? null,
+        progressDelta,
+        endProgress,
         source,
         this.resolveUserTimeZone(user),
       ] as const;
@@ -109,8 +115,8 @@ export class ReadingSessionService {
           durationSeconds,
           startedAt,
           endedAt,
-          progressDelta: dto.progressDelta ?? null,
-          endProgress: dto.endProgress ?? null,
+          progressDelta,
+          endProgress,
           timezone: resolveTimeZone((user.settings as unknown as UserSettings)?.timezone, 'UTC'),
           source,
         });

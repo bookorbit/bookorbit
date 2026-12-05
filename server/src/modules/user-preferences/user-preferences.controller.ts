@@ -70,6 +70,18 @@ export class UserPreferencesController {
     await this.userPreferencesService.upsertReadAloudPreferences(user.id, dto.settings);
   }
 
+  @Get('comic-chapter-views')
+  async getComicChapterViewPreferences(@CurrentUser() user: RequestUser) {
+    const settings = await this.userPreferencesService.getComicChapterViewPreferences(user.id);
+    return { settings };
+  }
+
+  @Put('comic-chapter-views')
+  @HttpCode(204)
+  async upsertComicChapterViewPreferences(@Body() dto: UpsertUserPreferenceDto, @CurrentUser() user: RequestUser) {
+    await this.userPreferencesService.upsertComicChapterViewPreferences(user.id, dto.settings);
+  }
+
   @Get('locale')
   async getLocalePreferences(@CurrentUser() user: RequestUser) {
     const settings = await this.userPreferencesService.getLocalePreferences(user.id);

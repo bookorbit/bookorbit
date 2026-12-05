@@ -170,6 +170,10 @@ const { refreshing, refreshWithFeedback } = useRefreshMetadata()
 const injectedCoverAspectRatio = inject(COVER_ASPECT_RATIO_KEY, ref(DEFAULT_COVER_ASPECT_RATIO))
 const coverAspectRatio = computed(() => props.book.coverAspectRatio ?? injectedCoverAspectRatio.value)
 
+function entryReadFile(entry: (typeof formatEntries.value)[number]): BookFileRef {
+  return entry.files.find((file) => file.id === props.book.resumeFileId) ?? entry.files[0]!
+}
+
 function openFile(file: BookFileRef, mode?: 'peek') {
   router.push({
     name: 'reader',
@@ -194,7 +198,7 @@ function readEntryLabel(entry: BookFormatEntry): string {
 }
 
 function openEntry(entry: BookFormatEntry) {
-  openFile(entry.files[0]!)
+  openFile(entryReadFile(entry))
 }
 
 function openQuickView() {
@@ -482,7 +486,7 @@ function handleRowAuxClick(event: MouseEvent) {
                 :class="formatButtonClasses(entry)"
                 :style="formatButtonStyle(entry)"
                 :aria-label="formatButtonTooltip(entry)"
-                @click="openFile(entry.files[0]!)"
+                @click="openFile(entryReadFile(entry))"
               >
                 <span aria-hidden="true">{{ formatKeyCode(entry.key) }}</span>
                 <Headphones v-if="entry.readAlong" class="size-2.5 shrink-0" :stroke-width="2.5" aria-hidden="true" />

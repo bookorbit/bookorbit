@@ -23,6 +23,7 @@ import {
   FolderCog,
   Image,
   Layers,
+  ListOrdered,
   Lock,
   LockOpen,
   Loader2,
@@ -106,6 +107,26 @@ const primaryFile = computed(() => {
   const fileOfKind = kind ? openableFiles.value.find((f) => getBookMediaKind(f.format) === kind) : undefined
   return fileOfKind ?? openableFiles.value.find((f) => f.role === 'primary') ?? openableFiles.value[0] ?? null
 })
+/**
+ * A volume of chapters reads on from the chapter it was left at, not its first. The chapter is
+ * looked up among every file, since an edition entry stands for all of its format's chapters.
+ */
+const readFile = computed(() => {
+  const resumeId = props.book.resumeFileId
+  const resume =
+    resumeId === undefined
+      ? undefined
+      : formatEntries.value.flatMap((entry) => entry.files).find((f) => f.id === resumeId && READER_OPENABLE_FORMATS.has(f.format!.toLowerCase()))
+  // An audiobook card listens; only a chapter of the medium the card opens takes over.
+  const primary = primaryFile.value
+  if (resume && primary && getBookMediaKind(resume.format) !== getBookMediaKind(primary.format)) return primary
+  return resume ?? primary
+})
+/** An edition of chapters opens at the chapter it was left at. */
+function editionReadFile(file: BookFileRef): BookFileRef {
+  const entry = formatEntries.value.find((e) => e.files[0]?.id === file.id)
+  return entry?.files.find((f) => f.id === props.book.resumeFileId) ?? file
+}
 const primaryDownloadFile = computed(() => downloadableFiles.value[0] ?? null)
 const mediaProfile = computed(() => getBookMediaProfile(formatEntries.value.flatMap((entry) => entry.files)))
 const formatOverlayKey = computed(() => {
@@ -208,6 +229,8 @@ const seriesPositionLabel = computed(() => {
 const editionCount = computed(() => cardEditionCount(props.book))
 const menuLabel = computed(() => t('book.card.moreActions', { title: props.book.title?.trim() || t('book.untitled') }))
 const showEditionsPill = computed(() => editionCount.value > 0 && !props.selectionMode && !isMissing.value)
+const chapterCount = computed(() => props.book.chapterCount ?? 0)
+const showChaptersPill = computed(() => chapterCount.value > 0 && !props.selectionMode && !isMissing.value)
 
 const ratingColor = computed(() => {
   const r = Math.round(props.book.rating ?? 0)
@@ -546,7 +569,7 @@ const dockAction = computed<CardDockAction>(() => {
 })
 
 function handleDockPrimary(event: MouseEvent) {
-  const file = canOpenPrimaryFile.value ? primaryFile.value : null
+  const file = canOpenPrimaryFile.value ? readFile.value : null
   if (openInNewTabIfRequested(event, file ? readerLocation(file) : detailsLocation.value)) return
   if (file) openFile(file)
   else openBookDetails()
@@ -666,6 +689,18 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             </div>
 
             <div
+              v-if="showChaptersPill"
+              data-testid="card-chapters-pill"
+              class="flex items-center gap-[3px] bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
+              :class="restFadeClass"
+              role="img"
+              :aria-label="t('book.card.chapterCount', { count: chapterCount })"
+            >
+              <ListOrdered class="size-[9px] text-white" aria-hidden="true" />
+              <span class="text-[9px] font-bold text-white leading-none" aria-hidden="true">{{ formatNumber(chapterCount) }}</span>
+            </div>
+
+            <div
               v-if="showEditionsPill"
               data-testid="card-editions-pill"
               class="flex items-center gap-[3px] bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
@@ -773,7 +808,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                       {{ t('book.actions.read') }}
                     </DropdownMenuSubTrigger>
                     <DropdownMenuSubContent>
-                      <DropdownMenuItem v-for="file in openableFiles" :key="file.id" @click="openFile(file)">
+                      <DropdownMenuItem v-for="file in openableFiles" :key="file.id" @click="openFile(editionReadFile(file))">
                         <span v-if="isMultiTrackAudio && isAudioFile(file)">{{ t('book.file.audiobook') }}</span>
                         <span v-else>{{ fileFormatName(file) }}</span>
                         <span
@@ -934,7 +969,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                 {{ t('book.actions.read') }}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                <DropdownMenuItem v-for="file in openableFiles" :key="file.id" @click="openFile(file)">
+                <DropdownMenuItem v-for="file in openableFiles" :key="file.id" @click="openFile(editionReadFile(file))">
                   <span v-if="isMultiTrackAudio && isAudioFile(file)">{{ t('book.file.audiobook') }}</span>
                   <span v-else>{{ fileFormatName(file) }}</span>
                   <span

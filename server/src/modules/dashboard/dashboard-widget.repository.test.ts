@@ -1,6 +1,8 @@
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { Test } from '@nestjs/testing';
 
+import { DB } from '../../db';
 import { readingAttempts, readingSessions, userReadingDailyStats } from '../../db/schema';
 import { computeLongestStreak, computeStreakData, resolveResumeModes } from './dashboard-widget.calculations';
 import { DashboardWidgetRepository } from './dashboard-widget.repository';
@@ -441,5 +443,54 @@ describe('DashboardWidgetRepository.getDiversityData', () => {
     await repository.getDiversityData(1, [3]);
 
     expect(selectedField(db, 3, 'count')).toBe(READ_WORKS);
+  });
+});
+
+async function moduleRepo(db: unknown): Promise<DashboardWidgetRepository> {
+  const module = await Test.createTestingModule({ providers: [DashboardWidgetRepository, { provide: DB, useValue: db }] }).compile();
+  return module.get(DashboardWidgetRepository);
+}
+
+describe('DashboardWidgetRepository chapter volumes', () => {
+  const file = (id: number, name: string) => ({ bookId: 4, id, absolutePath: `/manga/Abyss/Volume 01/${name}`, format: 'cbz' });
+  const read = (bookFileId: number, percentage: number, day: number) => ({ bookFileId, percentage, lastReadAt: new Date(Date.UTC(2026, 10, day)) });
+
+  async function resume(rows: unknown[], files = [file(1, 'Chapter 1.cbz'), file(2, 'Chapter 2.cbz'), file(3, 'Chapter 3.cbz')]) {
+    const db = { select: vi.fn(() => makeQuery(rows)) };
+    const repo = await moduleRepo(db);
+    return (
+      repo as unknown as { findChapterVolumeResume: (userId: number, rows: unknown[]) => Promise<Map<number, unknown>> }
+    ).findChapterVolumeResume(7, files);
+  }
+
+  it('continues at the next chapter with the whole volume as progress', async () => {
+    const volumes = await resume([read(1, 100, 1), read(2, 50, 2)]);
+    expect(volumes.get(4)).toEqual({ progress: 50, fileId: 2, fileFormat: 'cbz' });
+  });
+
+  it('counts a chapter once when two groups released it, and moves past it once either copy is read', async () => {
+    const files = [file(1, 'GroupA_Chapter 1.cbz'), file(2, 'GroupB_Chapter 1.cbz'), file(3, 'GroupA_Chapter 2.cbz')];
+    const volumes = await resume([read(1, 100, 1)], files);
+    expect(volumes.get(4)).toEqual({ progress: 50, fileId: 3, fileFormat: 'cbz' });
+  });
+
+  it('leaves whole volumes kept as one book alone', async () => {
+    const volumes = await resume([], [file(1, 'Abyss v01.cbz'), file(2, 'Abyss v02.cbz')]);
+    expect(volumes.size).toBe(0);
+  });
+});
+
+describe('DashboardWidgetRepository currently reading order', () => {
+  it('orders by the latest read across every file of a book, so a volume read in later chapters keeps its place', async () => {
+    const query = makeQuery([]);
+    const db = { select: vi.fn(() => query) };
+    const repo = await moduleRepo(db);
+
+    await repo.getCurrentlyReadingBooks(7, [1]);
+
+    const order = render(query.orderBy.mock.calls[0]![0]).sql.replace(/\s+/g, ' ');
+    expect(order).toContain(
+      'select max(rp.last_read_at) from reading_progress rp inner join book_files bf on bf.id = rp.book_file_id where bf.book_id = "books"."id"',
+    );
   });
 });

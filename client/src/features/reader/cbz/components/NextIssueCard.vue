@@ -12,6 +12,8 @@ const props = defineProps<{
   nextBook: SeriesNextBook
   /** Adds the hint that a further page turn opens the next book on its own. */
   autoAdvance?: boolean
+  /** The next chapter of the same volume rather than the next book of the series. */
+  chapter?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -40,6 +42,8 @@ const label = computed(() => {
   return t('reader.cbz.nextIssue.positioned', { position, title: title.value })
 })
 
+const eyebrow = computed(() => (props.chapter ? t('reader.cbz.nextIssue.chapterEyebrow') : t('reader.cbz.nextIssue.eyebrow')))
+
 function handleCoverError() {
   coverFailed.value = true
 }
@@ -60,7 +64,7 @@ function handleOpen() {
       @error="handleCoverError"
     />
     <div class="min-w-0 flex-1">
-      <p class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{{ t('reader.cbz.nextIssue.eyebrow') }}</p>
+      <p class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{{ eyebrow }}</p>
       <p class="truncate text-sm font-medium text-foreground">{{ label }}</p>
       <p v-if="autoAdvance" class="truncate text-xs text-muted-foreground">{{ t('reader.cbz.nextIssue.autoAdvanceHint') }}</p>
     </div>
