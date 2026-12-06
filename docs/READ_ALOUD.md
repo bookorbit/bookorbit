@@ -143,7 +143,7 @@ pnpm --filter @bookorbit/read-aloud-worker start
 
 ## Hardware acceleration
 
-`READ_ALOUD_CTC_DEVICE` controls where QuartzNet runs:
+For local emissions, `READ_ALOUD_CTC_DEVICE` controls where QuartzNet runs:
 
 | Value    | Runtime                                                                                                                                                          |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -156,6 +156,29 @@ pnpm --filter @bookorbit/read-aloud-worker start
 An explicit setting that cannot run on the host stops the worker at startup instead of silently falling back to the CPU. With `cuda` or `webgpu`, the worker also opens a tiny bundled model on that device at startup and refuses to start, with the reason in its log, if ONNX Runtime cannot use it. The Docker image has no CUDA, so `cuda` always stops it there. It has Mesa's Vulkan drivers for AMD and Intel GPUs but not Mesa's CPU driver, so `webgpu` starts only when a GPU is passed in.
 
 Optional tuning values are `READ_ALOUD_CTC_DTYPE=fp16|fp32` and `READ_ALOUD_CTC_BATCH_SIZE=<1-64>`. Leave both unset or `auto` unless you have measured the target system. CPU always runs float32, and Storyteller chooses a batch size of one for CPU and two for a GPU.
+
+### Remote emissions server
+
+Set `READ_ALOUD_CTC_SERVER_URL` to send processed audio to a [Ghost Story](https://www.npmjs.com/package/@storyteller/ghost-story) server for QuartzNet inference. The BookOrbit worker prepares the audio, marks up the EPUB, downloads the emissions and aligns the book. The inference server needs no access to the library or the job folder.
+
+On the inference host, install `ffmpeg` and start the same Ghost Story version listed in `workers/read-aloud/package.json`. For example, on Apple Silicon:
+
+```bash
+GHOST_STORY_API_KEY='replace-with-server-key' npx '@storyteller/ghost-story@<worker-version>' serve --device mlx
+```
+
+Set these environment variables on the worker. For the bundled Compose deployment, add them to `.env`:
+
+```dotenv
+READ_ALOUD_CTC_SERVER_URL=http://gpu-machine:8765
+READ_ALOUD_CTC_SERVER_API_KEY=replace-with-server-key
+```
+
+The worker sends processed audiobook audio and the bearer key to this host. Use HTTP on a trusted private network or use HTTPS. In Compose, a mounted secret file can replace the inline key. Mount it into the worker at a path readable by `PUID` and set `READ_ALOUD_CTC_SERVER_API_KEY_FILE` to that path. The Ghost Story server requires the key unless a proxy adds it to the requests.
+
+Remote mode skips the worker's local model download and device check. Set the inference device and batch size on the Ghost Story host. The worker reports `device: cpu` and `deviceCheck: not_checked` in `/health` in this mode.
+
+If the server is unavailable, the emissions stage fails and the job can be retried. The server can reuse uploads that are still in its cache.
 
 The worker health response reports its version (the release for the Docker image, the package version for a native worker), the configured device, the device in use, whether it was checked at startup, the library folders it can read, and the free space in its data folder.
 

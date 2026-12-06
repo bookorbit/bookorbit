@@ -211,7 +211,7 @@ overrides:
 
 patchedDependencies:
   '@storyteller/epub@1.1.1': add83674f5414a4ca6052b03f82ad796a539e732844fd4f6c4df884d1de44147
-  '@storyteller/ghost-story@0.3.5': ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98
+  '@storyteller/ghost-story@0.3.5': 91a1ebe59a4b361b5132765b589a803d2a9de1dff815f4f40ec7c1079d4df4e2
 
 importers:
 
@@ -758,7 +758,7 @@ importers:
         version: 0.2.17(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
       '@storyteller/ghost-story':
         specifier: 0.3.5
-        version: 0.3.5(patch_hash=ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
+        version: 0.3.5(patch_hash=91a1ebe59a4b361b5132765b589a803d2a9de1dff815f4f40ec7c1079d4df4e2)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
       onnxruntime-node:
         specifier: 1.31.1
         version: 1.31.1
@@ -12868,7 +12868,7 @@ snapshots:
       '@storyteller/audiobooks': 0.7.2
       '@storyteller/epub': 1.1.1(patch_hash=add83674f5414a4ca6052b03f82ad796a539e732844fd4f6c4df884d1de44147)
       '@storyteller/fs': 0.3.2
-      '@storyteller/ghost-story': 0.3.5(patch_hash=ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
+      '@storyteller/ghost-story': 0.3.5(patch_hash=91a1ebe59a4b361b5132765b589a803d2a9de1dff815f4f40ec7c1079d4df4e2)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)
       '@storyteller/mapping': 0.2.1
       '@storyteller/media-types': 0.2.3
       '@storyteller/transliteration': 4.1.0
@@ -12918,7 +12918,7 @@ snapshots:
 
   '@storyteller/fs@0.3.2': {}
 
-  '@storyteller/ghost-story@0.3.5(patch_hash=ae3641e888ece8de3fa06a312f3b853cbb9d2391179464d86b34171aaf4c5c98)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)':
+  '@storyteller/ghost-story@0.3.5(patch_hash=91a1ebe59a4b361b5132765b589a803d2a9de1dff815f4f40ec7c1079d4df4e2)(@types/node@26.6.11)(supports-color@10.2.2)(ws@8.23.1)':
     dependencies:
       '@aws-sdk/client-s3': 3.1179.0
       '@aws-sdk/client-transcribe': 3.1179.0
