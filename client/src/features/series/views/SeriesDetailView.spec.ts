@@ -66,7 +66,9 @@ vi.mock('@/features/book/composables/useBookNavigation', () => ({
 }))
 
 vi.mock('@/features/book/composables/useCoverVersions', () => ({
-  useCoverVersions: () => ({ coverUrl: (bookId: number) => `/covers/${bookId}` }),
+  useCoverVersions: () => ({
+    coverUrl: (bookId: number, _type?: string, version?: string) => (version ? `/covers/${bookId}?v=${version}` : `/covers/${bookId}`),
+  }),
 }))
 
 vi.mock('@/composables/useDisplaySettings', () => ({
@@ -705,6 +707,22 @@ describe('SeriesDetailView', () => {
     await nextTick()
     const secondStyle = wrapper.get('[data-testid="lead-cover-artwork"]').element.parentElement?.getAttribute('style') ?? ''
     expect(secondStyle).toBe(style)
+  })
+
+  it('requests each lead cover by the version its book card carries, so a changed cover is a new url', async () => {
+    mocks.fetchSeriesBooks.mockResolvedValueOnce({
+      items: [makeBook({ id: 7, seriesIndex: '1', hasCover: true, coverVersion: 'ebook:v2:-' })],
+      total: 1,
+      page: 0,
+      size: 8,
+      seriesInfo: makeSeriesInfo(),
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="lead-cover-artwork"]').attributes('src')).toBe('/covers/7?v=ebook:v2:-')
   })
 
   it('keeps its loaded books when the route moves on and back while the view is kept alive', async () => {

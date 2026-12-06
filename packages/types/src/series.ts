@@ -37,6 +37,12 @@ export const SERIES_VOLUME_SLOT_LIMIT = 60;
 /** Missing numbers named in a list row before the rest collapse into `gapCount`. */
 export const SERIES_GAP_PREVIEW_LIMIT = 8;
 
+/**
+ * Covers a series card draws. `SeriesSummary.coverVersionByBookId` names a version for this many
+ * of a series' books, so a card never has to ask for a cover by its bare, cache-forever URL.
+ */
+export const SERIES_COVER_PREVIEW_LIMIT = 5;
+
 export type SeriesSummary = {
   id: number;
   name: string;
@@ -46,6 +52,13 @@ export type SeriesSummary = {
   readCount: number;
   authors: string[];
   coverBookIds: number[];
+  /**
+   * Cover version of each book a series card can draw, the same token a book card carries as
+   * `coverVersion`. Asking for `?t=<version>` makes a cover that changed a new URL, so no cache
+   * serves the old image. Covers {@link SERIES_COVER_PREVIEW_LIMIT} books from `volumes` and from
+   * `coverBookIds`. Absent from servers without `cover-versions`.
+   */
+  coverVersionByBookId?: Record<number, string>;
   lastAddedAt: string | null;
   /** Books the user has in progress. */
   readingCount: number;

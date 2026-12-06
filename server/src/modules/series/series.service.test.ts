@@ -60,16 +60,18 @@ describe('SeriesService', () => {
     findAccessibleLibraryIds: vi.fn(),
   };
 
+  const coverStore = {
+    enrichCardFaces: vi.fn(),
+    versionsFor: vi.fn(),
+  };
+
   let service: SeriesService;
 
   beforeEach(() => {
     vi.resetAllMocks();
-    service = new SeriesService(
-      seriesRepo as any,
-      bookReadService as any,
-      libraryService as any,
-      { enrichCardFaces: vi.fn().mockResolvedValue(undefined) } as any,
-    );
+    coverStore.enrichCardFaces.mockResolvedValue(undefined);
+    coverStore.versionsFor.mockResolvedValue(new Map());
+    service = new SeriesService(seriesRepo as any, bookReadService as any, libraryService as any, coverStore as any);
     libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
   });
 
@@ -281,6 +283,118 @@ describe('SeriesService', () => {
 
       const result = await service.findAll(reqUser(), {});
       expect(result.items[0]!.lastAddedAt).toBeNull();
+    });
+
+    describe('cover versions', () => {
+      it('names the cover version of every book a card can draw, so the cover is requested by version', async () => {
+        seriesRepo.findPage.mockResolvedValue({
+          items: [
+            summaryRow({
+              id: 42,
+              name: 'Harry Potter',
+              bookCount: 3,
+              coverBookIds: [11, 12],
+              members: [
+                { bookId: 10, seriesIndex: '1', title: 'Stone', status: 'read' },
+                { bookId: 11, seriesIndex: '2', title: 'Chamber', status: 'unread' },
+                { bookId: 12, seriesIndex: '3', title: 'Azkaban', status: 'unread' },
+              ],
+            }),
+          ],
+          total: 1,
+          facets: { ...EMPTY_FACETS, all: 1 },
+          page: 0,
+          size: 50,
+        });
+        coverStore.versionsFor.mockResolvedValue(
+          new Map([
+            [10, 'ebook:2026-12-06T00:00:00.000Z:-'],
+            [11, 'ebook:2026-12-06T00:00:01.000Z:-'],
+            [12, 'legacy:2026-01-01T00:00:00.000Z'],
+          ]),
+        );
+
+        const result = await service.findAll(reqUser(), {});
+
+        expect(result.items[0]!.coverVersionByBookId).toEqual({
+          10: 'ebook:2026-12-06T00:00:00.000Z:-',
+          11: 'ebook:2026-12-06T00:00:01.000Z:-',
+          12: 'legacy:2026-01-01T00:00:00.000Z',
+        });
+        expect(result.items[0]!.coverBookIds).toEqual([11, 12]);
+      });
+
+      it('looks up the whole page at once, once per book, and only for the covers a card draws', async () => {
+        const members = (firstBookId: number) =>
+          Array.from({ length: 8 }, (_, i) => ({
+            bookId: firstBookId + i,
+            seriesIndex: String(i + 1),
+            title: `Vol ${i + 1}`,
+            status: 'unread' as const,
+          }));
+        seriesRepo.findPage.mockResolvedValue({
+          items: [
+            summaryRow({ id: 1, name: 'Long', bookCount: 8, coverBookIds: [100, 101, 102, 103, 104, 105, 106, 107], members: members(100) }),
+            summaryRow({ id: 2, name: 'Other', bookCount: 8, coverBookIds: [200, 201], members: members(200) }),
+          ],
+          total: 2,
+          facets: { ...EMPTY_FACETS, all: 2 },
+          page: 0,
+          size: 50,
+        });
+
+        await service.findAll(reqUser(), {});
+
+        expect(coverStore.versionsFor).toHaveBeenCalledTimes(1);
+        expect(coverStore.versionsFor.mock.calls[0]![0]).toEqual([100, 101, 102, 103, 104, 200, 201, 202, 203, 204]);
+      });
+
+      it('leaves out a book the cover store cannot resolve instead of failing the page', async () => {
+        seriesRepo.findPage.mockResolvedValue({
+          items: [
+            summaryRow({
+              id: 42,
+              name: 'Partial',
+              bookCount: 2,
+              coverBookIds: [10],
+              members: [
+                { bookId: 10, seriesIndex: '1', title: 'One', status: 'unread' },
+                { bookId: 11, seriesIndex: '2', title: 'Two', status: 'unread' },
+              ],
+            }),
+          ],
+          total: 1,
+          facets: { ...EMPTY_FACETS, all: 1 },
+          page: 0,
+          size: 50,
+        });
+        coverStore.versionsFor.mockResolvedValue(new Map([[10, 'ebook:2026-12-06T00:00:00.000Z:-']]));
+
+        const result = await service.findAll(reqUser(), {});
+
+        expect(result.items[0]!.coverVersionByBookId).toEqual({ 10: 'ebook:2026-12-06T00:00:00.000Z:-' });
+      });
+
+      it('versions the covers of a series whose ladder could not be drawn, from its cover ids', async () => {
+        seriesRepo.findPage.mockResolvedValue({
+          items: [summaryRow({ id: 42, name: 'Too long', bookCount: 300, coverBookIds: [7, 8], members: [], membersTruncated: true })],
+          total: 1,
+          facets: { ...EMPTY_FACETS, all: 1 },
+          page: 0,
+          size: 50,
+        });
+        coverStore.versionsFor.mockResolvedValue(
+          new Map([
+            [7, 'v7'],
+            [8, 'v8'],
+          ]),
+        );
+
+        const result = await service.findAll(reqUser(), {});
+
+        expect(coverStore.versionsFor.mock.calls[0]![0]).toEqual([7, 8]);
+        expect(result.items[0]!.coverVersionByBookId).toEqual({ 7: 'v7', 8: 'v8' });
+      });
     });
   });
 

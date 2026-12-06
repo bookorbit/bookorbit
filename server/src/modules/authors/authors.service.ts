@@ -160,9 +160,14 @@ export class AuthorsService {
     });
 
     const mapped = page.items.map((item) => this.mapAuthorSummary(item));
+    const versions = await this.coverStore.versionsFor(mapped.flatMap((item) => (item.coverBookId ? [item.coverBookId] : [])));
+    const versioned = mapped.map((item) => {
+      const coverVersion = item.coverBookId ? versions.get(item.coverBookId) : undefined;
+      return coverVersion === undefined ? item : { ...item, coverVersion };
+    });
     return {
       ...page,
-      items: await this.withAuthorImageUrls(mapped),
+      items: await this.withAuthorImageUrls(versioned),
     };
   }
 

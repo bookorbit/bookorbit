@@ -105,6 +105,7 @@ describe('AuthorsService', () => {
     calculateAndSaveMany: vi.fn(),
   };
   const bookChanges = { notify: vi.fn() };
+  const coverStore = { enrichCardFaces: vi.fn(), versionsFor: vi.fn() };
 
   let service: AuthorsService;
 
@@ -120,9 +121,11 @@ describe('AuthorsService', () => {
       enrichmentExecutor as any,
       enrichmentOrchestrator as any,
       metadataScoreService as any,
-      { enrichCardFaces: vi.fn().mockResolvedValue(undefined) } as any,
+      coverStore as any,
       bookChanges as any,
     );
+    coverStore.enrichCardFaces.mockResolvedValue(undefined);
+    coverStore.versionsFor.mockResolvedValue(new Map());
     libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
     libraryService.findEditableLibraryIds.mockResolvedValue([1, 2]);
     authorImageStorage.getThumbnailUrlIfExists.mockResolvedValue(null);
@@ -392,6 +395,44 @@ describe('AuthorsService', () => {
         imageUrl: 'https://cdn.example.com/a10-thumb.jpg',
       }),
     );
+  });
+
+  describe('findAll cover versions', () => {
+    const author = (id: number, coverBookId: number | null) => ({
+      id,
+      name: `Author ${id}`,
+      sortName: null,
+      description: null,
+      bookCount: 1,
+      lastAddedAt: null,
+      coverBookId,
+    });
+
+    it('names the cover version of each author cover book, in one lookup for the page', async () => {
+      authorsRepo.findPage.mockResolvedValue({ items: [author(1, 11), author(2, 12), author(3, null)], total: 3, page: 0, size: 50 });
+      coverStore.versionsFor.mockResolvedValue(
+        new Map([
+          [11, 'ebook:2026-12-06T00:00:00.000Z:-'],
+          [12, 'legacy:2026-01-01T00:00:00.000Z'],
+        ]),
+      );
+
+      const page = await service.findAll(reqUser(), {});
+
+      expect(coverStore.versionsFor).toHaveBeenCalledTimes(1);
+      expect(coverStore.versionsFor).toHaveBeenCalledWith([11, 12]);
+      expect(page.items.map((item) => item.coverVersion)).toEqual(['ebook:2026-12-06T00:00:00.000Z:-', 'legacy:2026-01-01T00:00:00.000Z', undefined]);
+      expect(page.items.map((item) => item.coverBookId)).toEqual([11, 12, null]);
+    });
+
+    it('leaves the version out for a cover book the cover store cannot resolve', async () => {
+      authorsRepo.findPage.mockResolvedValue({ items: [author(1, 11)], total: 1, page: 0, size: 50 });
+
+      const page = await service.findAll(reqUser(), {});
+
+      expect(page.items[0]).not.toHaveProperty('coverVersion');
+      expect(page.items[0]!.coverBookId).toBe(11);
+    });
   });
 
   it('findAll rejects excessively deep offsets', async () => {

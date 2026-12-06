@@ -16,6 +16,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import { BookService } from '../book/book.service';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
+import { BookCoverStore, pickCoverVersions } from '../book-cover-store/book-cover-store.service';
 import { LibraryService } from '../library/library.service';
 import type { ListTaxonomyDto } from './dto/list-taxonomy.dto';
 import { TaxonomyRepository, type TaxonomyEntry, type TaxonomyVisibility } from './taxonomy.repository';
@@ -36,6 +37,7 @@ export class TaxonomyService {
     private readonly libraryService: LibraryService,
     private readonly bookService: BookService,
     private readonly queryBuilder: BookQueryBuilder,
+    private readonly coverStore: BookCoverStore,
   ) {}
 
   async findPage(kind: TaxonomyKind, user: RequestUser, dto: ListTaxonomyDto): Promise<TaxonomyPage> {
@@ -71,8 +73,13 @@ export class TaxonomyService {
       visibility,
     );
 
+    const versions = await this.coverStore.versionsFor([...covers.values()].flat());
+
     return {
-      items: result.items.map((item) => ({ ...item, coverBookIds: covers.get(item.id) ?? [] })),
+      items: result.items.map((item) => {
+        const coverBookIds = covers.get(item.id) ?? [];
+        return { ...item, coverBookIds, coverVersionByBookId: pickCoverVersions(coverBookIds, versions) };
+      }),
       total: result.total,
       page,
       size,

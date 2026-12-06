@@ -52,8 +52,9 @@ function makeService() {
   };
 
   const events = new ReadingAttemptEventsService();
-  const service = new DashboardWidgetService(widgetRepo as never, libraryService as never, events);
-  return { service, widgetRepo, libraryService, events };
+  const coverStore = { versionsFor: vi.fn().mockResolvedValue(new Map()) };
+  const service = new DashboardWidgetService(widgetRepo as never, libraryService as never, events, coverStore as never);
+  return { service, widgetRepo, libraryService, events, coverStore };
 }
 
 describe('DashboardWidgetService', () => {
@@ -181,6 +182,111 @@ describe('DashboardWidgetService', () => {
       expect(initial.books[0]?.progress).toBe(10);
       expect(refreshed.books[0]?.progress).toBe(25);
       expect(widgetRepo.getCurrentlyReadingBooks).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('cover versions', () => {
+    const highlight = (bookId: number, text: string) => ({
+      text,
+      note: null,
+      bookTitle: `Book ${bookId}`,
+      bookId,
+      hasCover: true,
+      chapterTitle: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    it('names the cover version of each book currently being read', async () => {
+      const { service, widgetRepo, libraryService, coverStore } = makeService();
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
+      widgetRepo.getCurrentlyReadingBooks.mockResolvedValue({
+        books: [
+          { bookId: 10, title: 'A', authors: [], progress: 10, hasCover: true },
+          { bookId: 11, title: 'B', authors: [], progress: 20, hasCover: true },
+        ],
+      });
+      coverStore.versionsFor.mockResolvedValue(new Map([[10, 'ebook:v10:-']]));
+
+      const result = await service.getCurrentlyReading(makeUser());
+
+      expect(coverStore.versionsFor).toHaveBeenCalledWith([10, 11]);
+      expect(result.books.map((book) => book.coverVersion)).toEqual(['ebook:v10:-', undefined]);
+    });
+
+    it('names the version of the highlight book and of every shelf highlight', async () => {
+      const { service, widgetRepo, libraryService, coverStore } = makeService();
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
+      widgetRepo.getAnnotationCount.mockResolvedValue(10);
+      widgetRepo.getAnnotationByOffset.mockResolvedValue(highlight(5, 'first'));
+      widgetRepo.getHighlightsFromOtherBooks.mockResolvedValue([highlight(6, 'second'), highlight(7, 'third')]);
+      coverStore.versionsFor.mockResolvedValue(
+        new Map([
+          [5, 'ebook:v5:-'],
+          [6, 'ebook:v6:-'],
+          [7, 'ebook:v7:-'],
+        ]),
+      );
+
+      const single = await service.getHighlightOfTheDay(makeUser());
+      const shelf = await service.getHighlights(makeUser());
+
+      expect(single!.coverVersion).toBe('ebook:v5:-');
+      expect(shelf.map((item) => item.coverVersion)).toEqual(['ebook:v5:-', 'ebook:v6:-', 'ebook:v7:-']);
+    });
+
+    it('names the version of each neglected gem and of the long-wait book', async () => {
+      const { service, widgetRepo, libraryService, coverStore } = makeService();
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
+      widgetRepo.getNeglectedGems.mockResolvedValue({
+        gems: [{ bookId: 1, title: 'Gem', hasCover: true, rating: 5, waitingDays: 100, genre: null }],
+      });
+      widgetRepo.getLongWait.mockResolvedValue({
+        bookId: 7,
+        title: 'Old',
+        hasCover: true,
+        addedAt: '2024-01-01T00:00:00.000Z',
+        waitingDays: 847,
+        pageCount: null,
+        genre: null,
+        fileId: null,
+        fileFormat: null,
+      });
+      coverStore.versionsFor.mockResolvedValue(
+        new Map([
+          [1, 'ebook:v1:-'],
+          [7, 'ebook:v7:-'],
+        ]),
+      );
+
+      const gems = await service.getNeglectedGems(makeUser());
+      const longWait = await service.getLongWait(makeUser());
+
+      expect(gems.gems[0]!.coverVersion).toBe('ebook:v1:-');
+      expect(longWait!.coverVersion).toBe('ebook:v7:-');
+    });
+
+    it('answers no long-wait book without asking the cover store', async () => {
+      const { service, widgetRepo, libraryService, coverStore } = makeService();
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
+      widgetRepo.getLongWait.mockResolvedValue(null);
+
+      await expect(service.getLongWait(makeUser())).resolves.toBeNull();
+      expect(coverStore.versionsFor).not.toHaveBeenCalled();
+    });
+
+    it('reads the version on every request, so a changed cover reaches a cached payload at once', async () => {
+      const { service, widgetRepo, libraryService, coverStore } = makeService();
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
+      const fromRepo = { gems: [{ bookId: 1, title: 'Gem', hasCover: true, rating: 5, waitingDays: 100, genre: null }] };
+      widgetRepo.getNeglectedGems.mockResolvedValue(fromRepo);
+      coverStore.versionsFor.mockResolvedValueOnce(new Map([[1, 'ebook:v1:-']])).mockResolvedValueOnce(new Map([[1, 'ebook:v2:-']]));
+
+      const first = await service.getNeglectedGems(makeUser());
+      const second = await service.getNeglectedGems(makeUser());
+
+      expect(widgetRepo.getNeglectedGems).toHaveBeenCalledTimes(1);
+      expect([first.gems[0]!.coverVersion, second.gems[0]!.coverVersion]).toEqual(['ebook:v1:-', 'ebook:v2:-']);
+      expect(fromRepo.gems[0]).not.toHaveProperty('coverVersion');
     });
   });
 
