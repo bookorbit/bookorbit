@@ -109,6 +109,9 @@ const mockProbeAudioFile = probeAudioFile as MockedFunction<typeof probeAudioFil
 const audioProbe = (durationSeconds: number | null): AudioFileProbe | null =>
   durationSeconds === null ? null : { durationSeconds, durationMs: durationSeconds * 1000, chapters: [] };
 const mockProbeAudioChapters = probeAudioChapters as MockedFunction<typeof probeAudioChapters>;
+// A file read writes all of a book's name lists in one transaction and announces the authors after it.
+const IN_RELATION_TRANSACTION = expect.objectContaining({ executor: expect.anything() });
+const AUTHORS_IN_RELATION_TRANSACTION = expect.objectContaining({ executor: expect.anything(), emitEvent: false });
 
 const makeDb = () => {
   const updateWhere = vi.fn().mockResolvedValue(undefined);
@@ -291,7 +294,7 @@ describe('MetadataService', () => {
         const { db, updateSet } = makeDb();
         const service = makeService(db);
         vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ title: 'File title', authors, genres, cover: null });
-        const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+        const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
         const replaceGenres = vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
         await service.extractAndSaveWithRegex(
           9,
@@ -300,9 +303,9 @@ describe('MetadataService', () => {
           ['regex', 'embedded'],
         );
         expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ title: 'File title', seriesName: 'Path Series' }));
-        if (authors.length) expect(replaceAuthors).toHaveBeenCalledWith(9, authors);
+        if (authors.length) expect(replaceAuthors).toHaveBeenCalledWith(9, authors, AUTHORS_IN_RELATION_TRANSACTION);
         else expect(replaceAuthors).not.toHaveBeenCalled();
-        if (genres.length) expect(replaceGenres).toHaveBeenCalledWith(9, genres);
+        if (genres.length) expect(replaceGenres).toHaveBeenCalledWith(9, genres, IN_RELATION_TRANSACTION);
         else expect(replaceGenres).not.toHaveBeenCalled();
       });
 
@@ -314,7 +317,7 @@ describe('MetadataService', () => {
         const { db } = makeDb();
         const service = makeService(db);
         vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ authors: fileAuthors, genres: [], cover: null });
-        const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+        const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
         const replaceGenres = vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
         await service.extractAndSaveWithRegex(
           9,
@@ -322,7 +325,7 @@ describe('MetadataService', () => {
           { authors: ['Regex Author'] },
           precedence,
         );
-        expect(replaceAuthors).toHaveBeenCalledWith(9, [{ name: expected, sortName: null }]);
+        expect(replaceAuthors).toHaveBeenCalledWith(9, [{ name: expected, sortName: null }], AUTHORS_IN_RELATION_TRANSACTION);
         expect(replaceGenres).not.toHaveBeenCalled();
       });
 
@@ -356,10 +359,223 @@ describe('MetadataService', () => {
         const replaceAuthors = vi.spyOn(service, 'replaceAuthors');
         const replaceGenres = vi.spyOn(service, 'replaceGenres');
         await service.extractAndSave(9, `/books/file.${format}`, format);
-        expect(replaceAuthors).toHaveBeenCalledWith(9, []);
-        expect(replaceGenres).toHaveBeenCalledWith(9, []);
+        expect(replaceAuthors).toHaveBeenCalledWith(9, [], AUTHORS_IN_RELATION_TRANSACTION);
+        expect(replaceGenres).toHaveBeenCalledWith(9, [], IN_RELATION_TRANSACTION);
         expect(db.delete).toHaveBeenCalledWith(bookAuthors);
         expect(db.delete).toHaveBeenCalledWith(bookGenres);
+      });
+    });
+
+    describe('series units from path rules', () => {
+      const comic = [{ key: 'embedded', absolutePath: '/comics/Berserk/Berserk v03 c012.cbz', format: 'cbz' }];
+      const chapter = { seriesName: 'Berserk', seriesIndex: '12', seriesUnit: 'chapter' as const, seriesVolumeIndex: '3' };
+
+      afterEach(() => vi.restoreAllMocks());
+
+      it('writes the unit and volume number with the number the rule read', async () => {
+        const { db, updateSet } = makeDb();
+        const service = makeService(db);
+        vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ authors: [], genres: [], cover: null });
+
+        await service.extractAndSaveWithRegex(9, comic, chapter, ['regex', 'embedded'], { units: true });
+
+        expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ seriesIndex: '12', seriesUnit: 'chapter', seriesVolumeIndex: '3' }));
+      });
+
+      it('keeps the unit when ComicInfo supplied the same number, and drops it when the numbers differ', async () => {
+        for (const [fileNumber, expectUnit] of [
+          ['12', true],
+          ['5', false],
+        ] as const) {
+          const { db, updateSet } = makeDb();
+          const service = makeService(db);
+          vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({
+            seriesName: 'Berserk',
+            seriesIndex: fileNumber,
+            authors: [],
+            genres: [],
+            cover: null,
+          });
+
+          await service.extractAndSaveWithRegex(9, comic, chapter, ['embedded', 'regex'], { units: true });
+
+          const written = updateSet.mock.calls.map((call) => call[0]).find((patch) => 'seriesIndex' in patch);
+          expect(written).toMatchObject({ seriesIndex: fileNumber });
+          if (expectUnit) expect(written).toMatchObject({ seriesUnit: 'chapter' });
+          else expect(written).not.toHaveProperty('seriesUnit');
+          vi.restoreAllMocks();
+        }
+      });
+
+      describe('when the path names no volume', () => {
+        const silent = { seriesName: 'Batman', seriesIndex: '17' };
+        const stored = { title: 'Knightfall', seriesName: 'Batman', seriesIndex: '17', seriesUnit: 'issue', seriesVolumeIndex: '2' };
+
+        it.each([
+          ['keeps the stored volume at the same number', '17', false],
+          ['clears it when the number changed', '16', true],
+        ])('a rescan %s', async (_case, seriesIndex, clears) => {
+          const { db, updateSet, selectLimit } = makeDb();
+          selectLimit.mockResolvedValueOnce([{ ...stored, seriesIndex }]);
+          vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ ...silent, authors: [], genres: [], cover: null });
+
+          await makeService(db).extractAndSaveWithRegex(9, comic, silent, ['embedded', 'regex'], { units: true });
+
+          const written = updateSet.mock.calls.map((call) => call[0]).find((patch) => 'seriesIndex' in patch);
+          if (clears) expect(written).toMatchObject({ seriesUnit: null, seriesVolumeIndex: null });
+          else {
+            expect(written).not.toHaveProperty('seriesUnit');
+            expect(written).not.toHaveProperty('seriesVolumeIndex');
+          }
+        });
+
+        it('a kept issue still keeps its run Count off the series', async () => {
+          const { db, selectLimit } = makeDb();
+          selectLimit.mockResolvedValueOnce([stored]).mockResolvedValueOnce([{ seriesUnit: 'issue' }]);
+          const seriesExpectedCount = { record: vi.fn() };
+          vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({
+            ...silent,
+            seriesTotalBooks: 52,
+            authors: [],
+            genres: [],
+            cover: null,
+          });
+
+          const service = makeService(db);
+          Object.assign(service, { seriesExpectedCount });
+          await service.extractAndSaveWithRegex(9, comic, silent, ['embedded', 'regex'], { units: true });
+
+          expect(seriesExpectedCount.record).not.toHaveBeenCalled();
+        });
+
+        it('re-applying the rules keeps the stored volume', async () => {
+          const { db, updateSet, selectLimit } = makeDb();
+          selectLimit.mockResolvedValueOnce([{ ...stored, publishedYear: null, publishedDate: null }]);
+          vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ ...silent, authors: [], genres: [], cover: null });
+
+          expect(await makeService(db).applyRegexMetadataRules(9, comic, silent, ['embedded', 'regex'], { units: true })).toBe('unchanged');
+          expect(updateSet).not.toHaveBeenCalled();
+        });
+
+        it('re-applying the rules still clears a unit that has no volume', async () => {
+          const { db, updateSet, selectLimit } = makeDb();
+          selectLimit.mockResolvedValueOnce([{ ...stored, seriesUnit: 'volume', seriesVolumeIndex: null, publishedYear: null, publishedDate: null }]);
+          vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ ...silent, authors: [], genres: [], cover: null });
+
+          expect(await makeService(db).applyRegexMetadataRules(9, comic, silent, ['embedded', 'regex'], { units: true })).toBe('updated');
+          expect(updateSet.mock.calls[0][0]).toMatchObject({ seriesUnit: null, seriesVolumeIndex: null });
+        });
+      });
+
+      it('never writes a unit for a file that is not a comic', async () => {
+        const { db, updateSet } = makeDb();
+        const service = makeService(db);
+        vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ authors: [], genres: [], cover: null });
+
+        await service.extractAndSaveWithRegex(9, comic, chapter, ['regex', 'embedded'], { units: false });
+
+        const written = updateSet.mock.calls.map((call) => call[0]).find((patch) => 'seriesIndex' in patch);
+        expect(written).not.toHaveProperty('seriesUnit');
+      });
+
+      it('keeps the unit out when the series number is locked', async () => {
+        const { db, updateSet } = makeDb();
+        const filter = vi
+          .fn()
+          .mockImplementation((_bookId, dto) =>
+            Promise.resolve({ dto: { ...dto, seriesName: undefined, seriesIndex: undefined }, skippedFields: ['seriesName', 'seriesIndex'] }),
+          );
+        const service = makeService(db, undefined, { bookMetadataLockService: { isFieldLocked: vi.fn(), filterAutomatedBookUpdate: filter } });
+        vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ title: 'Kept', authors: [], genres: [], cover: null });
+
+        await service.extractAndSaveWithRegex(9, comic, chapter, ['regex', 'embedded'], { units: true });
+
+        for (const [patch] of updateSet.mock.calls) expect(patch).not.toHaveProperty('seriesUnit');
+      });
+
+      it('re-applying rules sets a unit on a book that already has the number', async () => {
+        const { db, updateSet, selectLimit } = makeDb();
+        selectLimit.mockResolvedValueOnce([
+          {
+            title: 'Berserk',
+            seriesName: 'Berserk',
+            seriesIndex: '12',
+            seriesUnit: null,
+            seriesVolumeIndex: null,
+            publishedYear: null,
+            publishedDate: null,
+          },
+        ]);
+        const service = makeService(db);
+        vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ authors: [], genres: [], cover: null });
+
+        expect(await service.applyRegexMetadataRules(9, comic, chapter, ['regex', 'embedded'], { units: true })).toBe('updated');
+        expect(updateSet.mock.calls[0][0]).toMatchObject({ seriesIndex: '12', seriesUnit: 'chapter', seriesVolumeIndex: '3' });
+      });
+
+      it('re-applying rules leaves a unit alone on a book whose number was changed by hand', async () => {
+        const { db, updateSet, selectLimit } = makeDb();
+        selectLimit.mockResolvedValueOnce([
+          {
+            title: 'Berserk',
+            seriesName: 'Berserk',
+            seriesIndex: '40',
+            seriesUnit: null,
+            seriesVolumeIndex: null,
+            publishedYear: null,
+            publishedDate: null,
+          },
+        ]);
+        const service = makeService(db);
+        vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({
+          seriesName: 'Berserk',
+          seriesIndex: '40',
+          authors: [],
+          genres: [],
+          cover: null,
+        });
+
+        expect(await service.applyRegexMetadataRules(9, comic, chapter, ['embedded', 'regex'], { units: true })).toBe('unchanged');
+        expect(updateSet).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('keeping the volume a file was filed under', () => {
+      const filed = { seriesUnit: 'issue', seriesVolumeIndex: '2', seriesIndex: '17' } as const;
+      const stored = { seriesName: 'Batman', seriesIndex: '17', seriesVolumeIndex: null };
+
+      it('puts it back on a book whose new path did not name it', async () => {
+        const { db, updateSet, selectLimit } = makeDb();
+        selectLimit.mockResolvedValueOnce([{ ...stored, seriesIndex: '017' }]);
+
+        await makeService(db).keepFiledVolume(9, filed);
+
+        expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ seriesUnit: 'issue', seriesVolumeIndex: '2' }));
+      });
+
+      it.each([
+        ['a volume the path named', { ...stored, seriesVolumeIndex: '3' }],
+        ['a number the path changed', { ...stored, seriesIndex: '18' }],
+        ['a book with no number', { ...stored, seriesIndex: null }],
+        ['a book in no series', { ...stored, seriesName: null }],
+      ])('leaves %s alone', async (_case, current) => {
+        const { db, updateSet, selectLimit } = makeDb();
+        selectLimit.mockResolvedValueOnce([current]);
+
+        await makeService(db).keepFiledVolume(9, filed);
+
+        expect(updateSet).not.toHaveBeenCalled();
+      });
+
+      it('leaves a locked series number alone', async () => {
+        const { db, updateSet, selectLimit } = makeDb();
+        selectLimit.mockResolvedValueOnce([stored]);
+        const filterAutomatedBookUpdate = vi.fn().mockResolvedValue({ dto: {}, skippedFields: ['seriesIndex'] });
+        const service = makeService(db, undefined, { bookMetadataLockService: { isFieldLocked: vi.fn(), filterAutomatedBookUpdate } });
+
+        await service.keepFiledVolume(9, filed);
+
+        expect(updateSet).not.toHaveBeenCalled();
       });
     });
 
@@ -497,14 +713,14 @@ describe('MetadataService', () => {
           .spyOn(MetadataExtractionService.prototype, 'extract')
           .mockRejectedValueOnce(new Error('unreadable file'))
           .mockResolvedValueOnce({ title: 'OPF title', authors: [{ name: 'OPF Author', sortName: null }], genres: [], cover: null });
-        const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+        const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
 
         await service.extractAndSaveWithRegex(9, sources, { title: 'Regex title', seriesName: 'Path Series' }, ['embedded', 'opfFile', 'regex']);
 
         expect(extraction).toHaveBeenNthCalledWith(1, '/books/file.epub', 'epub');
         expect(extraction).toHaveBeenNthCalledWith(2, '/books/metadata.opf', 'opf');
         expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ title: 'OPF title', seriesName: 'Path Series' }));
-        expect(replaceAuthors).toHaveBeenCalledWith(9, [{ name: 'OPF Author', sortName: null }]);
+        expect(replaceAuthors).toHaveBeenCalledWith(9, [{ name: 'OPF Author', sortName: null }], AUTHORS_IN_RELATION_TRANSACTION);
       });
 
       it('saves regex metadata and preserves omitted relations when every file source rejects', async () => {
@@ -575,7 +791,7 @@ describe('MetadataService', () => {
         genres: [],
         cover: null,
       });
-      const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+      const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
       vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
       await service.extractAndSaveWithRegex(
         9,
@@ -589,7 +805,7 @@ describe('MetadataService', () => {
       );
       expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ seriesName: 'Path Series' }));
       expect(updateSet.mock.calls[0][0]).not.toHaveProperty('title');
-      expect(replaceAuthors).toHaveBeenCalledWith(9, [{ name: 'Embedded Author', sortName: null }]);
+      expect(replaceAuthors).toHaveBeenCalledWith(9, [{ name: 'Embedded Author', sortName: null }], AUTHORS_IN_RELATION_TRANSACTION);
       extraction.mockRestore();
     });
   });
@@ -851,7 +1067,7 @@ describe('MetadataService', () => {
   it('extractAndSaveIfAvailable(opf) persists standalone sidecar OPF metadata', async () => {
     const { db, updateSet } = makeDb();
     const service = makeService(db);
-    const replaceAuthorsSpy = vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+    const replaceAuthorsSpy = vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
 
     mockReadFile.mockResolvedValue(`
       <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
@@ -872,7 +1088,7 @@ describe('MetadataService', () => {
         updatedAt: expect.any(Date),
       }),
     );
-    expect(replaceAuthorsSpy).toHaveBeenCalledWith(55, [{ name: 'Sidecar Author', sortName: null }]);
+    expect(replaceAuthorsSpy).toHaveBeenCalledWith(55, [{ name: 'Sidecar Author', sortName: null }], AUTHORS_IN_RELATION_TRANSACTION);
   });
 
   it('refreshCoverForBook returns false and avoids db writes when extractor reports no cover', async () => {
@@ -1060,7 +1276,7 @@ describe('MetadataService', () => {
   it('extractAndSave(pdf) persists fallback title/year, page count, and extracted cover bytes', async () => {
     const { db, updateSet } = makeDb();
     const service = makeService(db);
-    const replaceAuthorsSpy = vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+    const replaceAuthorsSpy = vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
     const replaceGenresSpy = vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
     const replaceTagsSpy = vi.spyOn(service, 'replaceTags').mockResolvedValue(undefined);
 
@@ -1125,16 +1341,70 @@ describe('MetadataService', () => {
       }),
     );
     expect(defaultCoverStore.saveExtracted).toHaveBeenCalledWith(22, 'ebook', Buffer.from('jpeg-bytes'), { origin: 'embedded', overwrite: true });
-    expect(replaceAuthorsSpy).toHaveBeenCalledWith(22, [{ name: 'Author A', sortName: null }]);
-    expect(replaceGenresSpy).toHaveBeenCalledWith(22, ['Fantasy']);
-    expect(replaceTagsSpy).toHaveBeenCalledWith(22, ['Shelf']);
+    expect(replaceAuthorsSpy).toHaveBeenCalledWith(22, [{ name: 'Author A', sortName: null }], AUTHORS_IN_RELATION_TRANSACTION);
+    expect(replaceGenresSpy).toHaveBeenCalledWith(22, ['Fantasy'], IN_RELATION_TRANSACTION);
+    expect(replaceTagsSpy).toHaveBeenCalledWith(22, ['Shelf'], IN_RELATION_TRANSACTION);
     expect(embedder.embedBook).toHaveBeenCalledWith(22);
+  });
+
+  describe('name lists from a file read', () => {
+    function stubPdfWithRelations() {
+      mockParsePdfFile.mockResolvedValue({
+        title: 'Title',
+        authors: [{ name: 'Author A', sortName: null }],
+        narrators: [],
+        genres: ['Fantasy'],
+        tags: ['Shelf'],
+      } as never);
+    }
+
+    it('writes authors, genres and tags in one transaction and announces the authors once it commits', async () => {
+      const { db, transaction } = makeDb();
+      const order: string[] = [];
+      transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+        const result = await callback(db);
+        order.push('commit');
+        return result;
+      });
+      const metadataEvents = { emit: vi.fn(() => order.push('announce')) };
+      const service = makeService(db, metadataEvents);
+      const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue([7]);
+      const replaceGenres = vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
+      const replaceTags = vi.spyOn(service, 'replaceTags').mockResolvedValue(undefined);
+      stubPdfWithRelations();
+
+      await service.extractAndSave(22, '/tmp/book.pdf', 'pdf');
+
+      expect(transaction).toHaveBeenCalledTimes(1);
+      const executor = replaceAuthors.mock.calls[0][2]?.executor;
+      expect(executor).toBe(db);
+      expect(replaceGenres.mock.calls[0][2]?.executor).toBe(executor);
+      expect(replaceTags.mock.calls[0][2]?.executor).toBe(executor);
+      expect(metadataEvents.emit).toHaveBeenCalledWith(METADATA_AUTHORS_REPLACED, { bookId: 22, authorIds: [7] });
+      expect(order).toEqual(['commit', 'announce']);
+    });
+
+    it('announces no authors when a later list fails and the transaction rolls back', async () => {
+      const { db } = makeDb();
+      const metadataEvents = { emit: vi.fn() };
+      const service = makeService(db, metadataEvents);
+      vi.spyOn(service, 'replaceAuthors').mockResolvedValue([7]);
+      vi.spyOn(service, 'replaceGenres').mockRejectedValue(new Error('genre write failed'));
+      const replaceTags = vi.spyOn(service, 'replaceTags').mockResolvedValue(undefined);
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      stubPdfWithRelations();
+
+      await expect(service.extractAndSave(22, '/tmp/book.pdf', 'pdf')).rejects.toThrow('genre write failed');
+
+      expect(replaceTags).not.toHaveBeenCalled();
+      expect(metadataEvents.emit).not.toHaveBeenCalled();
+    });
   });
 
   it('extractAndSave(cbz) persists comicvineId parsed from the embedded ComicInfo.xml', async () => {
     const { db, updateSet } = makeDb();
     const service = makeService(db);
-    vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+    vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
     vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
 
     mockExtractCbzMetadata.mockResolvedValue({
@@ -1220,7 +1490,7 @@ describe('MetadataService', () => {
       const { db } = makeDb();
       const seriesExpectedCount = { record: vi.fn().mockResolvedValue(1) };
       const service = makeService(db, undefined, { seriesExpectedCount });
-      vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+      vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
       vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
       mockExtractCbzMetadata.mockResolvedValue(metadata);
 
@@ -1243,7 +1513,7 @@ describe('MetadataService', () => {
     it('scans without error when the expected-count service is not provided', async () => {
       const { db } = makeDb();
       const service = makeService(db);
-      vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+      vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
       vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
       mockExtractCbzMetadata.mockResolvedValue(comicMetadata({ seriesTotalBooks: 12 }));
 
@@ -1254,7 +1524,7 @@ describe('MetadataService', () => {
   it('extractAndSave(mobi) ignores malformed publishedDate values from providers', async () => {
     const { db, updateSet } = makeDb();
     const service = makeService(db);
-    vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+    vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
     vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
 
     mockParseMobiFile.mockResolvedValue({
@@ -1276,7 +1546,7 @@ describe('MetadataService', () => {
   it('extractAndSave(mobi) normalizes out-of-range 4-digit years to null before db writes', async () => {
     const { db, updateSet } = makeDb();
     const service = makeService(db);
-    vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+    vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
     vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
 
     mockParseMobiFile.mockResolvedValue({
@@ -1308,7 +1578,7 @@ describe('MetadataService', () => {
       narratorService,
       bookMetadataLockService: lockService,
     });
-    const replaceAuthorsSpy = vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+    const replaceAuthorsSpy = vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
     const replaceGenresSpy = vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
 
     mockExtractAudioMetadata.mockResolvedValueOnce({
@@ -1366,9 +1636,9 @@ describe('MetadataService', () => {
     );
     expect(updateSet).not.toHaveBeenCalledWith(expect.objectContaining({ chapters: expect.anything() }));
     expect(audiobookChapters.applyFileChapters).toHaveBeenCalledWith(41, [{ title: 'Chapter 1', startMs: 0 }]);
-    expect(replaceAuthorsSpy).toHaveBeenCalledWith(41, [{ name: 'Audio Author', sortName: null }]);
-    expect(replaceGenresSpy).toHaveBeenCalledWith(41, ['Fantasy', 'Adventure']);
-    expect(narratorService.replaceForBook).toHaveBeenCalledWith(41, ['Audio Narrator']);
+    expect(replaceAuthorsSpy).toHaveBeenCalledWith(41, [{ name: 'Audio Author', sortName: null }], AUTHORS_IN_RELATION_TRANSACTION);
+    expect(replaceGenresSpy).toHaveBeenCalledWith(41, ['Fantasy', 'Adventure'], IN_RELATION_TRANSACTION);
+    expect(narratorService.replaceForBook).toHaveBeenCalledWith(41, ['Audio Narrator'], IN_RELATION_TRANSACTION);
   });
 
   it('replaceAuthors normalizes names and deduplicates case-insensitively before db writes', async () => {
@@ -1638,7 +1908,7 @@ describe('MetadataService', () => {
 
       await service.extractAndSave(31, '/books/Book/book.opf', 'opf');
 
-      expect(narratorService.replaceForBook).toHaveBeenCalledWith(31, ['First Narrator', 'Second Narrator']);
+      expect(narratorService.replaceForBook).toHaveBeenCalledWith(31, ['First Narrator', 'Second Narrator'], IN_RELATION_TRANSACTION);
     });
 
     it('leaves narrators untouched when the OPF declares none', async () => {
@@ -2294,7 +2564,7 @@ describe('MetadataService', () => {
     it('writes nothing for a format whose extractor cannot report a layout', async () => {
       const { db, updateSet } = makeDb();
       const service = makeService(db);
-      vi.spyOn(service, 'replaceAuthors').mockResolvedValue(undefined);
+      vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
       vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
       vi.spyOn(service, 'replaceTags').mockResolvedValue(undefined);
       mockParsePdfFile.mockResolvedValueOnce({

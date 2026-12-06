@@ -83,8 +83,9 @@ services:
 
   # Opt-in: set COMPOSE_PROFILES=read-aloud, READ_ALOUD_WORKER_URL=http://read-aloud-worker:8787,
   # and a shared READ_ALOUD_WORKER_TOKEN. The worker is private to the compose network and runs on
-  # CPU. It reads libraries read-only and writes only its own read-aloud folder; libraries mounted
-  # elsewhere in the app need the same read-only mount here and a READ_ALOUD_LIBRARY_ROOTS entry.
+  # CPU; "GPU in Docker" in docs/READ_ALOUD.md covers passing in an AMD or Intel GPU. It reads
+  # libraries read-only and writes only its own read-aloud folder; libraries mounted elsewhere in
+  # the app need the same read-only mount here and a READ_ALOUD_LIBRARY_ROOTS entry.
   read-aloud-worker:
     container_name: bookorbit-read-aloud-worker
     image: ${READ_ALOUD_WORKER_IMAGE:-ghcr.io/bookorbit/bookorbit-read-aloud-worker:latest}
@@ -101,6 +102,7 @@ services:
       READ_ALOUD_CTC_BATCH_SIZE: ${READ_ALOUD_CTC_BATCH_SIZE:-}
       READ_ALOUD_CTC_SERVER_URL: ${READ_ALOUD_CTC_SERVER_URL:-}
       READ_ALOUD_CTC_SERVER_API_KEY: ${READ_ALOUD_CTC_SERVER_API_KEY:-}
+      READ_ALOUD_CTC_SERVER_API_KEY_FILE: ${READ_ALOUD_CTC_SERVER_API_KEY_FILE:-}
     depends_on:
       app:
         condition: service_healthy

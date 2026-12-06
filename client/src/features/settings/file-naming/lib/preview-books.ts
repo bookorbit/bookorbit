@@ -3,11 +3,21 @@ import { EXAMPLE_PATTERN_METADATA } from '@bookorbit/types'
 /**
  * Books the result can be previewed with. The shipped sample stays the default; the others are
  * the shapes that actually break a naming scheme: a long title inside a long series, a very long
- * subtitle, more than three authors, an audiobook, and a book that belongs to no series.
+ * subtitle, more than three authors, a comic issue inside a volume, an audiobook, and a book that
+ * belongs to no series.
  *
  * Titles and names are bibliographic data and are never translated; only the note is.
  */
-export const PREVIEW_BOOK_IDS = ['sample', 'longTitle', 'longSubtitle', 'manyAuthors', 'audiobook', 'standalone'] as const
+export const PREVIEW_BOOK_IDS = [
+  'sample',
+  'multipleSeries',
+  'longTitle',
+  'longSubtitle',
+  'manyAuthors',
+  'comicIssue',
+  'audiobook',
+  'standalone',
+] as const
 export type PreviewBookId = (typeof PREVIEW_BOOK_IDS)[number]
 
 export interface PreviewBook {
@@ -24,6 +34,7 @@ const book = (fields: Partial<Record<string, string>>): Record<string, string> =
   year: '',
   series: '',
   seriesIndex: '',
+  volume: '',
   language: 'English',
   publisher: '',
   isbn: '',
@@ -36,6 +47,22 @@ const book = (fields: Partial<Record<string, string>>): Record<string, string> =
 
 export const PREVIEW_BOOKS: Record<PreviewBookId, PreviewBook> = {
   sample: { id: 'sample', extension: 'epub', metadata: { ...EXAMPLE_PATTERN_METADATA } },
+  multipleSeries: {
+    id: 'multipleSeries',
+    extension: 'epub',
+    metadata: book({
+      title: 'Men at Arms',
+      authors: 'Terry Pratchett',
+      firstPublishedYear: '1993',
+      year: '2013',
+      series: 'Discworld',
+      seriesIndex: '15',
+      'series[1]': 'City Watch',
+      'seriesIndex[1]': '02',
+      originalFilename: 'men-at-arms',
+      extension: 'epub',
+    }),
+  },
   longTitle: {
     id: 'longTitle',
     extension: 'epub',
@@ -78,6 +105,21 @@ export const PREVIEW_BOOKS: Record<PreviewBookId, PreviewBook> = {
       extension: 'cbz',
     }),
   },
+  comicIssue: {
+    id: 'comicIssue',
+    extension: 'cbz',
+    metadata: book({
+      title: 'Guardian Devil, Part One',
+      authors: 'Kevin Smith',
+      year: '1998',
+      series: 'Daredevil',
+      seriesIndex: '01',
+      volume: '02',
+      publisher: 'Marvel Comics',
+      originalFilename: 'daredevil-v2-001',
+      extension: 'cbz',
+    }),
+  },
   audiobook: {
     id: 'audiobook',
     extension: 'm4b',
@@ -111,9 +153,11 @@ export const PREVIEW_BOOKS: Record<PreviewBookId, PreviewBook> = {
 /** Written out so a renamed message key fails the locale check instead of rendering raw. */
 export const PREVIEW_BOOK_NOTE_KEYS: Record<PreviewBookId, string> = {
   sample: 'settings.reader.fileNaming.previewBook.sample',
+  multipleSeries: 'settings.reader.fileNaming.previewBook.multipleSeries',
   longTitle: 'settings.reader.fileNaming.previewBook.longTitle',
   longSubtitle: 'settings.reader.fileNaming.previewBook.longSubtitle',
   manyAuthors: 'settings.reader.fileNaming.previewBook.manyAuthors',
+  comicIssue: 'settings.reader.fileNaming.previewBook.comicIssue',
   audiobook: 'settings.reader.fileNaming.previewBook.audiobook',
   standalone: 'settings.reader.fileNaming.previewBook.standalone',
 }
@@ -121,6 +165,8 @@ export const PREVIEW_BOOK_NOTE_KEYS: Record<PreviewBookId, string> = {
 /** The book with some fields blanked, for previewing what a pattern does without them. */
 export function withoutFields(metadata: Record<string, string>, fields: readonly string[]): Record<string, string> {
   const copy = { ...metadata }
-  for (const field of fields) copy[field] = ''
+  for (const key of Object.keys(copy)) {
+    if (fields.includes(key.replace(/\[\d+\]$/, ''))) copy[key] = ''
+  }
   return copy
 }

@@ -87,7 +87,7 @@ export class TaxonomyService {
   async findDetail(kind: TaxonomyKind, id: number, user: RequestUser): Promise<TaxonomyDetail> {
     const visibility = await this.visibility(user);
     const entry = await this.findVisibleEntry(kind, id, visibility);
-    const libraries = await this.repo.findLibraryCounts(kind, id, visibility);
+    const [libraries, workCount] = await Promise.all([this.repo.findLibraryCounts(kind, id, visibility), this.repo.countWorks(kind, id, visibility)]);
     if (libraries.length === 0) throw this.notFound(kind);
 
     return {
@@ -95,6 +95,7 @@ export class TaxonomyService {
       kind,
       name: entry.name,
       bookCount: libraries.reduce((sum, library) => sum + library.bookCount, 0),
+      workCount,
       libraries,
     };
   }

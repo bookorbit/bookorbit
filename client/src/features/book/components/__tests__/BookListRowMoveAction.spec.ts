@@ -58,6 +58,9 @@ function mountRow(allowMoveToLibrary: boolean) {
         DropdownMenuTrigger: { template: '<div><slot /></div>' },
         DropdownMenuContent: { template: '<div><slot /></div>' },
         DropdownMenuSeparator: true,
+        DropdownMenuSub: { template: '<div><slot /></div>' },
+        DropdownMenuSubTrigger: { template: '<div><slot /></div>' },
+        DropdownMenuSubContent: { template: '<div><slot /></div>' },
         // Declare the emit so the native click is not also treated as a fallthrough listener.
         DropdownMenuItem: { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' },
         RouterLink: { template: '<a><slot /></a>' },

@@ -29,6 +29,7 @@ import {
   userLibraryAccess,
   users,
 } from '../../db/schema';
+import { chunk } from '../../common/utils/batch.utils';
 import { rankFileRowsByBook } from '../../common/utils/primary-file-selection.utils';
 import { afterPosition, keysetOrder, microseconds, type JobKey, type JobPosition, type KeysetColumns } from '../jobs/job-keyset';
 import type { LibraryRoot } from './lib/library-roots';
@@ -41,6 +42,7 @@ type MoveBookToLibraryResult = Pick<typeof books.$inferSelect, 'id' | 'libraryId
 };
 
 const CLAIM_LOOKUP_BATCH_SIZE = 1000;
+const LIBRARY_LOOKUP_CHUNK = 1000;
 
 /** When a finished scan ended, never null, so no row drops out of a keyset comparison. */
 const SCAN_FINISH = sql`coalesce(${scanJobs.completedAt}, ${scanJobs.startedAt})`;
@@ -431,24 +433,27 @@ export class ScannerRepository {
       .where(eq(books.id, bookId));
   }
 
+  /** One commit for the book and its metadata row: a full scan creates its books one after another. */
   async createBook(data: typeof books.$inferInsert) {
-    const rows = await this.db
-      .insert(books)
-      .values(data)
-      .onConflictDoUpdate({
-        target: [books.libraryId, books.folderPath],
-        set: {
-          // Keep processing rows hidden until candidate processing completes.
-          // Only restore missing rows to present on conflict.
-          status: sql`CASE WHEN ${books.status} = 'missing' THEN 'present' ELSE ${books.status} END`,
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
-    const book = rows[0]!;
-    // Always create an empty metadata row so joins never return null.
-    await this.db.insert(bookMetadata).values({ bookId: book.id }).onConflictDoNothing();
-    return book;
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .insert(books)
+        .values(data)
+        .onConflictDoUpdate({
+          target: [books.libraryId, books.folderPath],
+          set: {
+            // Keep processing rows hidden until candidate processing completes.
+            // Only restore missing rows to present on conflict.
+            status: sql`CASE WHEN ${books.status} = 'missing' THEN 'present' ELSE ${books.status} END`,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      const book = rows[0]!;
+      // Always create an empty metadata row so joins never return null.
+      await tx.insert(bookMetadata).values({ bookId: book.id }).onConflictDoNothing();
+      return book;
+    });
   }
 
   async updateBookStatus(id: number, status: 'present' | 'missing') {
@@ -822,7 +827,29 @@ export class ScannerRepository {
         .set({ orphaned: true, orphanedHash: file.fileHash })
         .where(and(eq(koreaderDeviceProgress.bookFileId, id), eq(koreaderDeviceProgress.orphaned, false)));
     }
-    await deleteBookFilesWithHashInvalidation(this.db, eq(bookFiles.id, id));
+    await this.db.transaction((tx) => deleteBookFilesWithHashInvalidation(tx, eq(bookFiles.id, id), { keepReadingSessions: true }));
+  }
+
+  /** Whether any recorded file, in any library, has one of these inodes. */
+  async hasBookFileWithAnyIno(inos: readonly bigint[]): Promise<boolean> {
+    if (inos.length === 0) return false;
+    const [row] = await this.db
+      .select({ id: bookFiles.id })
+      .from(bookFiles)
+      .where(inArray(bookFiles.ino, [...inos]))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  /** Whether any recorded file, in any library, has one of these fingerprints. */
+  async hasBookFileWithAnyHash(fileHashes: readonly string[]): Promise<boolean> {
+    if (fileHashes.length === 0) return false;
+    const [row] = await this.db
+      .select({ id: bookFiles.id })
+      .from(bookFiles)
+      .where(inArray(bookFiles.fileHash, [...fileHashes]))
+      .limit(1);
+    return row !== undefined;
   }
 
   async findBookFileWithContextByIno(ino: bigint, libraryId?: number) {
@@ -1009,6 +1036,16 @@ export class ScannerRepository {
       .where(and(eq(books.libraryId, libraryId), eq(books.status, 'present'), gt(books.id, afterId), lte(books.id, maxId)))
       .orderBy(asc(books.id))
       .limit(limit);
+  }
+
+  /** The libraries holding any of these books, each once. */
+  async findLibraryIdsOfBooks(bookIds: readonly number[]): Promise<number[]> {
+    const libraryIds = new Set<number>();
+    for (const ids of chunk(bookIds, LIBRARY_LOOKUP_CHUNK)) {
+      const rows = await this.db.selectDistinct({ libraryId: books.libraryId }).from(books).where(inArray(books.id, ids));
+      for (const row of rows) libraryIds.add(row.libraryId);
+    }
+    return [...libraryIds];
   }
 
   async findBooksByIds(bookIds: number[]) {

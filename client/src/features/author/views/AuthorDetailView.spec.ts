@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
   authorNotFound: null as unknown as Ref<boolean>,
   books: null as unknown as Ref<BookCard[]>,
   total: null as unknown as Ref<number>,
-  bookTotal: null as unknown as Ref<number>,
+  workTotal: null as unknown as Ref<number>,
   loadingBooks: null as unknown as Ref<boolean>,
   booksError: null as unknown as Ref<string | null>,
   hasMore: null as unknown as Ref<boolean>,
@@ -111,7 +111,7 @@ vi.mock('../composables/useAuthorBooks', () => ({
   useAuthorBooks: () => ({
     items: mocks.books,
     total: mocks.total,
-    bookTotal: mocks.bookTotal,
+    workTotal: mocks.workTotal,
     loading: mocks.loadingBooks,
     error: mocks.booksError,
     hasMore: mocks.hasMore,
@@ -258,7 +258,7 @@ describe('AuthorDetailView', () => {
     mocks.authorNotFound = ref(false)
     mocks.books = ref([makeBook(101), makeBook(102)])
     mocks.total = ref(2)
-    mocks.bookTotal = ref(2)
+    mocks.workTotal = ref(2)
     mocks.loadingBooks = ref(false)
     mocks.booksError = ref(null)
     mocks.hasMore = ref(false)
@@ -352,24 +352,12 @@ describe('AuthorDetailView', () => {
       // 2 collapsed rows standing for 200 books: the reader should be told about the books.
       mocks.collapsePreference = true
       mocks.total = ref(2)
-      mocks.bookTotal = ref(200)
+      mocks.workTotal = ref(200)
       mocks.hasMore = ref(false)
 
       const wrapper = await mountView()
 
       expect(wrapper.text()).toContain(i18n.global.t('author.detail.books.allLoaded', { total: '200' }))
-    })
-
-    it('counts folded editions once in the all-loaded label', async () => {
-      // One work with five editions, folded into one card: the header says 1, so does the footer.
-      mocks.total = ref(1)
-      mocks.bookTotal = ref(5)
-      mocks.hasMore = ref(false)
-
-      const wrapper = await mountView()
-
-      expect(wrapper.text()).toContain(i18n.global.t('author.detail.books.allLoaded', { total: '1' }))
-      expect(wrapper.text()).not.toContain(i18n.global.t('author.detail.books.allLoaded', { total: '5' }))
     })
   })
 
@@ -555,6 +543,7 @@ describe('AuthorDetailView', () => {
     })
     expect(mocks.books.value.map((book) => book.id)).toEqual([102])
     expect(mocks.total.value).toBe(1)
+    expect(mocks.workTotal.value).toBe(1)
     expect(mocks.author.value?.bookCount).toBe(1)
     expect(mocks.refreshLibraries).toHaveBeenCalledTimes(1)
 

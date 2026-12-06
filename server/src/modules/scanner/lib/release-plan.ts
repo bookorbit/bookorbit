@@ -82,6 +82,9 @@ const JUNK_DIRECTORIES = new Set(['sample', 'samples', 'screens', 'screenshots',
  */
 const PADDING_FILE_PATTERN = /^_{4,}padding_file|^\.____padding_file|^\.pad$/i;
 
+/** An MD5 or SHA-1 style name, which is what obfuscated Usenet posts and their par2 sets carry. */
+const HASH_STEM_PATTERN = /^[0-9a-f]{24,}$/i;
+
 /** Whole stem or a trailing token only, so `preview.pdf` is a sample and `Preview of Death` is not. */
 const SAMPLE_FILE_PATTERN = /^(?:sample|preview|excerpt)$|[\s._-](?:sample|preview|excerpt)$/i;
 
@@ -102,6 +105,14 @@ function containerKind(format: string | null, role: FileRole): ReleaseContainerK
     if (test(format)) return kind;
   }
   return null;
+}
+
+/**
+ * `.r00`, `.r01` and `.002` are parts of the archive their first volume opens, not archives in
+ * their own right. Feeding them in separately would extract the same release several times over.
+ */
+export function isContinuationVolume(path: string): boolean {
+  return /\.(?:r\d{2,3}|\d{3})$/i.test(path) && !/\.(?:rar|7z|zip)$/i.test(path);
 }
 
 /** Strips the noise release groups add to a stem so `Book (retail)` and `Book [v2]` are one book. */
@@ -268,6 +279,7 @@ function unitsForDirectory(dir: string, group: WorkingFile[], ignored: ReleasePl
     if (existing) existing.push(file);
     else buckets.set(key, [file]);
   }
+  foldHashNamedFormats(buckets);
 
   const dirName = dir ? (dir.split('/').pop() ?? null) : rootName;
   const singleUnit = buckets.size === 1;
@@ -303,6 +315,26 @@ function unitsForDirectory(dir: string, group: WorkingFile[], ignored: ReleasePl
   }
 
   return units;
+}
+
+/**
+ * Usenet posters often replace every file name with a hash, and a par2 set carrying the same hashes
+ * leaves the downloader nothing to restore real names from. Stems then say nothing, so one book
+ * posted as epub, azw3 and mobi would read as three books. When every e-book in the directory is
+ * hash-named and no format repeats, format is the only difference between the files, which is what
+ * one book in several formats looks like. Two hash-named epubs could be two books, so a repeated
+ * format keeps them apart for the chooser.
+ */
+function foldHashNamedFormats(buckets: Map<string, WorkingFile[]>): void {
+  const ebookKeys = [...buckets.keys()].filter((key) => key.startsWith('ebook:'));
+  if (ebookKeys.length < 2) return;
+
+  const ebooks = ebookKeys.flatMap((key) => buckets.get(key)!);
+  if (!ebooks.every((file) => HASH_STEM_PATTERN.test(stemOf(file.name)))) return;
+  if (new Set(ebooks.map((file) => file.format)).size !== ebooks.length) return;
+
+  for (const key of ebookKeys.slice(1)) buckets.delete(key);
+  buckets.set(ebookKeys[0]!, ebooks);
 }
 
 /**
@@ -355,11 +387,12 @@ export function unitRelativePath(unit: ReleaseUnit, path: string): string {
 
 function formatRank(format: string | null): number {
   if (!format) return Number.MAX_SAFE_INTEGER;
-  const index = FORMAT_RANK.indexOf(format.toLowerCase());
+  const index = RELEASE_FORMAT_RANK.indexOf(format.toLowerCase());
   return index === -1 ? Number.MAX_SAFE_INTEGER : index;
 }
 
-const FORMAT_RANK: string[] = [
+/** Best format first, which is also the order a release's formats are named in. */
+export const RELEASE_FORMAT_RANK: readonly string[] = [
   'epub',
   'kepub',
   'azw3',

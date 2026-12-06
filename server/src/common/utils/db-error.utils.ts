@@ -14,12 +14,15 @@ import { DatabaseError } from 'pg';
 /** Postgres `unique_violation`. */
 const UNIQUE_VIOLATION = '23505';
 
-export function isUniqueViolation(error: unknown): boolean {
+type PostgresErrorFields = { code?: unknown; constraint?: string };
+
+export function isUniqueViolation(error: unknown, constraints?: readonly string[]): boolean {
   if (!error || typeof error !== 'object') return false;
 
-  if ((error as { code?: unknown }).code === UNIQUE_VIOLATION) return true;
-
-  return (error as { cause?: { code?: unknown } }).cause?.code === UNIQUE_VIOLATION;
+  const candidate = error as PostgresErrorFields & { cause?: PostgresErrorFields };
+  const violation = candidate.code === UNIQUE_VIOLATION ? candidate : candidate.cause;
+  if (violation?.code !== UNIQUE_VIOLATION) return false;
+  return !constraints || (violation.constraint !== undefined && constraints.includes(violation.constraint));
 }
 
 /**

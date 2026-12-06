@@ -12,6 +12,7 @@ import type {
 import {
   ANNOTATION_COLOR_NAME_MAX_ENTRIES,
   ANNOTATION_COLOR_NAME_PREFERENCES_DEFAULTS,
+  GLOW_TEXTURE_IDS,
   MAX_SERVER_FONTS,
   STYLE_IDS,
   SUPPORTED_LOCALES,
@@ -118,6 +119,7 @@ const repo = {
     >
   >(),
   upsert: vi.fn<(...args: [number, string, Record<string, unknown>]) => Promise<void>>(),
+  merge: vi.fn<(...args: [number, string, Record<string, unknown>]) => Promise<void>>(),
   delete: vi.fn<(...args: [number, string]) => Promise<void>>(),
 };
 
@@ -202,17 +204,24 @@ describe('UserPreferencesService', () => {
 
   it('upsertReadAloudPreferences saves and clears the default language', async () => {
     await expect(service.upsertReadAloudPreferences(11, { defaultLanguage: 'de' })).resolves.toBeUndefined();
-    expect(repo.upsert).toHaveBeenCalledWith(11, 'read-aloud', { defaultLanguage: 'de' });
+    expect(repo.merge).toHaveBeenCalledWith(11, 'read-aloud', { defaultLanguage: 'de' });
 
     await expect(service.upsertReadAloudPreferences(11, { defaultLanguage: null })).resolves.toBeUndefined();
-    expect(repo.upsert).toHaveBeenLastCalledWith(11, 'read-aloud', { defaultLanguage: null });
+    expect(repo.merge).toHaveBeenLastCalledWith(11, 'read-aloud', { defaultLanguage: null });
+  });
+
+  it('patches highlighting independently of the language fallback', async () => {
+    await service.upsertReadAloudPreferences(11, { defaultGranularity: 'word' });
+    expect(repo.merge).toHaveBeenCalledWith(11, 'read-aloud', { defaultGranularity: 'word' });
+    await expect(service.upsertReadAloudPreferences(11, { defaultGranularity: 'paragraph' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(repo.merge).toHaveBeenCalledTimes(1);
   });
 
   it('upsertReadAloudPreferences rejects a language name, a full tag and unknown fields', async () => {
     for (const settings of [{ defaultLanguage: 'English' }, { defaultLanguage: 'en-US' }, { defaultLanguage: 'en', unexpected: true }]) {
       await expect(service.upsertReadAloudPreferences(11, settings)).rejects.toBeInstanceOf(BadRequestException);
     }
-    expect(repo.upsert).not.toHaveBeenCalled();
+    expect(repo.merge).not.toHaveBeenCalled();
   });
 
   it('getBookRequestPreferences returns no language when nothing was saved', async () => {
@@ -369,6 +378,18 @@ describe('UserPreferencesService', () => {
 
   it.each([-10, 201, 50.5, 'off'])('upsertThemePreferences rejects glowReach %s', async (glowReach) => {
     await expect(service.upsertThemePreferences(11, { ...validThemePreferences, glowReach } as never)).rejects.toBeInstanceOf(BadRequestException);
+    expect(repo.upsert).not.toHaveBeenCalled();
+  });
+
+  it.each(GLOW_TEXTURE_IDS)('upsertThemePreferences accepts the %s glow texture', async (glowTexture) => {
+    const preferences = { ...validThemePreferences, glowTexture };
+
+    await expect(service.upsertThemePreferences(11, preferences)).resolves.toBeUndefined();
+    expect(repo.upsert).toHaveBeenCalledWith(11, 'theme', preferences);
+  });
+
+  it.each(['checkers', 'Warp', 1])('upsertThemePreferences rejects glowTexture %s', async (glowTexture) => {
+    await expect(service.upsertThemePreferences(11, { ...validThemePreferences, glowTexture } as never)).rejects.toBeInstanceOf(BadRequestException);
     expect(repo.upsert).not.toHaveBeenCalled();
   });
 

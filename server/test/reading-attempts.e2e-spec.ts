@@ -350,6 +350,28 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     expect((await listAttempts(book.bookId)).total).toBe(0);
   });
 
+  it('starts the first reading attempt at the configured threshold and keeps it if progress moves back', async () => {
+    const { bookId } = await createBook();
+    const statuses = ctx.app.get(UserBookStatusService);
+    const readingThreshold = 5;
+    const finishThreshold = 98;
+
+    await statuses.autoUpdate(adminUserId, bookId, 1, readingThreshold, finishThreshold, { origin: 'koreader' });
+    await statuses.autoUpdate(adminUserId, bookId, 0, readingThreshold, finishThreshold, { meaningfulActivity: true });
+    await statuses.autoUpdate(adminUserId, bookId, 1, readingThreshold, finishThreshold, { strongRereadEvidence: true });
+    expect(await statuses.findOne(adminUserId, bookId)).toBeNull();
+    expect((await listAttempts(bookId)).total).toBe(0);
+
+    await statuses.autoUpdate(adminUserId, bookId, 5, readingThreshold, finishThreshold, { origin: 'koreader' });
+    expect(await statuses.findOne(adminUserId, bookId)).toMatchObject({ status: 'reading', source: 'auto' });
+    const history = await listAttempts(bookId);
+    expect(history.items).toEqual([expect.objectContaining({ origin: 'koreader', outcome: null })]);
+
+    await statuses.autoUpdate(adminUserId, bookId, 1, readingThreshold, finishThreshold);
+    expect(await statuses.findOne(adminUserId, bookId)).toMatchObject({ status: 'reading' });
+    expect(await listAttempts(bookId)).toEqual(history);
+  });
+
   it('9. detects web rereads from a substantial progress rollback and completes the same attempt', async () => {
     const book = await createBook();
     await patchStatus(book.bookId, { status: 'read', startedAt: '2024-01-01', finishedAt: '2024-01-10' });
@@ -470,6 +492,7 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
         occurredOn: '2026-04-01',
         origin: 'kobo',
         progress: 10,
+        readingThreshold: 5,
         finishThreshold: 98,
         strongRereadEvidence: true,
         meaningfulActivity: false,
@@ -480,6 +503,7 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
         occurredOn: '2026-04-01',
         origin: 'kobo',
         progress: 12,
+        readingThreshold: 5,
         finishThreshold: 98,
         strongRereadEvidence: true,
         meaningfulActivity: false,
@@ -777,6 +801,24 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     const sync = await hardcover.findBookSyncData(adminUserId, book.bookId);
 
     expect(sync?.attemptsUpdatedAt ?? null).toBeNull();
+  });
+
+  it('uses exact personal ratings for Hardcover snapshots and falls back to legacy whole stars', async () => {
+    const book = await createBook();
+    const hardcover = ctx.app.get(HardcoverRepository);
+    const snapshot = () => hardcover.findBookSyncData(adminUserId, book.bookId);
+
+    await expect(snapshot()).resolves.toMatchObject({ rating: null });
+    await ctx.db.insert(schema.userBookRatings).values({ userId: adminUserId, bookId: book.bookId, rating: 5 });
+    await expect(snapshot()).resolves.toMatchObject({ rating: 5 });
+
+    await ctx.db
+      .update(schema.userBookRatings)
+      .set({ ratingExact: 4.5 })
+      .where(and(eq(schema.userBookRatings.userId, adminUserId), eq(schema.userBookRatings.bookId, book.bookId)));
+    await expect(snapshot()).resolves.toMatchObject({ rating: 4.5 });
+    await hardcover.upsertBookState({ userId: adminUserId, bookId: book.bookId, lastSyncedRating: 4.5 });
+    await expect(hardcover.findBookState(adminUserId, book.bookId)).resolves.toMatchObject({ lastSyncedRating: 4.5 });
   });
 
   it('25a. moves a Hardcover link to another book and releases only its live read links', async () => {
@@ -1387,6 +1429,7 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
       occurredOn: '2026-01-02',
       origin: 'kobo',
       progress: 25,
+      readingThreshold: 5,
       finishThreshold: 98,
       strongRereadEvidence: false,
       meaningfulActivity: true,

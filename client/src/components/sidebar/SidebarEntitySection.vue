@@ -10,17 +10,16 @@ import SidebarSectionHeader from '@/components/sidebar/SidebarSectionHeader.vue'
 import SidebarSectionBody from '@/components/sidebar/SidebarSectionBody.vue'
 import SidebarBadge from '@/components/sidebar/SidebarBadge.vue'
 import { formatCompactNumber, formatNumber } from '@/i18n/formatters'
-import { entityCount } from '@/lib/entity-count'
+import { entityCount, type CountableEntity } from '@/lib/entity-count'
 import { useDraggableOrder } from '@/composables/useDraggableOrder'
 import { useSidebarPrefs } from '@/composables/useSidebarPrefs'
 import type { SidebarItemActivity } from '@/composables/useSidebarLibraryActivity'
 
-export interface SidebarEntity {
+export interface SidebarEntity extends CountableEntity {
   id: number
   displayOrder: number
   name: string
   icon?: string | null
-  bookCount?: number | null
 }
 
 const props = withDefaults(
@@ -39,6 +38,7 @@ const props = withDefaults(
     seeAllLabel: string
     canAdd?: boolean
     addLabel?: string
+    importLabel?: string
     canReorder?: boolean
     persistOrder?: (order: { id: number; displayOrder: number }[]) => Promise<void>
     tourId?: string
@@ -52,6 +52,7 @@ const props = withDefaults(
     canAdd: false,
     canReorder: false,
     addLabel: undefined,
+    importLabel: undefined,
     persistOrder: undefined,
     tourId: undefined,
     alwaysOpen: false,
@@ -59,7 +60,7 @@ const props = withDefaults(
   },
 )
 
-const emit = defineEmits<{ add: []; navigate: [] }>()
+const emit = defineEmits<{ add: []; import: [trigger: HTMLButtonElement]; navigate: [] }>()
 
 const { t } = useI18n()
 const { sections, toggleSection, setSectionCap } = useSidebarPrefs()
@@ -144,6 +145,10 @@ function handleAdd() {
   emit('add')
 }
 
+function handleImport(trigger: HTMLButtonElement) {
+  emit('import', trigger)
+}
+
 function handleNavigate() {
   emit('navigate')
 }
@@ -189,6 +194,7 @@ function onGripBlur(id: number) {
       :count="total"
       :can-add="canAdd"
       :add-label="addLabel"
+      :import-label="importLabel"
       :cap="cap"
       :can-change-cap="total > 0"
       :can-reorder="canEnterReorder && !isFiltering"
@@ -196,6 +202,7 @@ function onGripBlur(id: number) {
       :collapsible="!alwaysOpen"
       @toggle="handleToggle"
       @add="handleAdd"
+      @import="handleImport"
       @update:cap="handleCapChange"
       @toggle-reorder="toggleReorder"
     />

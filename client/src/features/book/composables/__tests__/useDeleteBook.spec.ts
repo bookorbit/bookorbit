@@ -7,17 +7,18 @@ import { useDeleteBook } from '../useDeleteBook'
 const mocks = vi.hoisted(() => ({
   api: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(),
   toast: { success: vi.fn<(message: string) => void>(), error: vi.fn<(message: string) => void>() },
-  refreshLibraryCounts: vi.fn<() => void>(),
+  refreshLibraries: vi.fn<() => Promise<void>>(),
 }))
 
 vi.mock('@/lib/api', () => ({ api: mocks.api }))
 vi.mock('vue-sonner', () => ({ toast: mocks.toast }))
-vi.mock('@/features/library/composables/useLibraryCountsRefresh', () => ({ useLibraryCountsRefresh: () => mocks.refreshLibraryCounts }))
 vi.mock('@/features/library/composables/useLibraries', () => ({
   useLibraries: () => ({
+    refreshLibraries: mocks.refreshLibraries,
     libraries: ref([
       { id: 1, accessLevel: 'editor' },
       { id: 2, accessLevel: 'editor' },
+      { id: 9, accessLevel: 'viewer' },
     ]),
   }),
 }))
@@ -56,7 +57,7 @@ const detail = {
       status: 'present',
       isLead: false,
     },
-    { bookId: 30, libraryId: 9, libraryName: 'Hidden', title: 'Dune', formats: ['pdf'], mediaKind: 'ebook', status: 'present', isLead: false },
+    { bookId: 30, libraryId: 9, libraryName: 'Shared', title: 'Dune', formats: ['pdf'], mediaKind: 'ebook', status: 'present', isLead: false },
   ],
 } as unknown as BookDetail
 
@@ -65,10 +66,10 @@ describe('useDeleteBook', () => {
     mocks.api.mockReset()
     mocks.toast.success.mockReset()
     mocks.toast.error.mockReset()
-    mocks.refreshLibraryCounts.mockReset()
+    mocks.refreshLibraries.mockReset()
   })
 
-  it('looks up a linked card’s editions and deletes them all when asked', async () => {
+  it('looks up a linked card’s editions and deletes only editable editions when asked', async () => {
     const deleted: number[] = []
     const del = useDeleteBook((id) => deleted.push(id))
     mocks.api.mockResolvedValueOnce(json(detail))
@@ -99,7 +100,7 @@ describe('useDeleteBook', () => {
     expect(JSON.parse(String(mocks.api.mock.calls[0]![1]?.body))).toEqual({ bookIds: [10] })
     expect(deleted).toEqual([10])
     expect(mocks.toast.success).toHaveBeenCalledWith('Book deleted')
-    expect(mocks.refreshLibraryCounts).toHaveBeenCalledOnce()
+    expect(mocks.refreshLibraries).toHaveBeenCalledOnce()
   })
 
   it('keeps the book and the counts when the delete fails', async () => {
@@ -111,6 +112,6 @@ describe('useDeleteBook', () => {
     await del.confirmDelete()
     expect(deleted).toEqual([])
     expect(mocks.toast.error).toHaveBeenCalledWith('Could not delete the book')
-    expect(mocks.refreshLibraryCounts).not.toHaveBeenCalled()
+    expect(mocks.refreshLibraries).not.toHaveBeenCalled()
   })
 })

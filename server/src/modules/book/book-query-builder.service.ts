@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { AnyColumn, SQL, and, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, not, or, sql } from 'drizzle-orm';
+import { AnyColumn, SQL, and, arrayContains, arrayOverlaps, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, not, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { alias } from 'drizzle-orm/pg-core';
 
 import {
   PLAIN_EPUB_FILTER_FORMAT,
@@ -23,10 +24,20 @@ import type {
 } from '@bookorbit/types';
 import { DB } from '../../db';
 import { bookLastReadAtSql } from '../../db/book-last-read';
+import { seriesHasGapsSql } from '../../db/series-gaps-sql';
 import { isDateKey, resolveTimeZone, toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
+import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { accentInsensitiveIlike, buildSearchPattern, escapeLikePattern } from '../../common/utils/accent-insensitive-search.utils';
-import { compareSeriesIndexSql, seriesIndexSortKey, seriesIndexSortKeySql } from '../../common/utils/series-index-sql.utils';
+import {
+  compareSeriesIndexSql,
+  seriesIndexSortKey,
+  seriesIndexSortKeySql,
+  seriesOrderRankSql,
+  seriesVolumeSortKey,
+  seriesVolumeSortKeySql,
+} from '../../common/utils/series-index-sql.utils';
+import { seriesUnitRank } from '../../common/utils/series-unit.utils';
 import * as schema from '../../db/schema';
 import { activeCoverSlotSql, coverMediaSql } from '../book-cover-store/book-cover-store.repository';
 import { BookSortBuilder, customMetadataValueColumn, resolveRandomSortSeed, type BookSortContext } from './book-sort-builder.service';
@@ -48,6 +59,7 @@ import {
   bookTags,
   collectionBooks,
   collections,
+  comicMetadata,
   readingProgress,
   userBookRatings,
   userBookStatus,
@@ -58,6 +70,15 @@ import {
 } from '../../db/schema';
 
 type Db = NodePgDatabase<typeof schema>;
+
+/** What a rule can see beyond its own fields: who is asking and which books the query is limited to. */
+type RuleContext = {
+  userId?: number;
+  timeZone: string;
+  accessibleLibraryIds: number[];
+  implicitLibraryId?: number;
+  contentFilters?: ContentFilterRules;
+};
 
 @Injectable()
 export class BookQueryBuilder {
@@ -89,11 +110,20 @@ export class BookQueryBuilder {
     }
 
     if (filter) {
-      clauses.push(this.groupToSql(filter, 0, ctx.userId, timeZone));
+      clauses.push(
+        this.groupToSql(filter, 0, {
+          userId: ctx.userId,
+          timeZone,
+          accessibleLibraryIds: ctx.accessibleLibraryIds,
+          implicitLibraryId: ctx.implicitLibraryId,
+          contentFilters: ctx.contentFilters,
+        }),
+      );
     }
 
     if (ctx.q?.trim()) {
-      clauses.push(this.buildQuickSearch(ctx.q.trim()));
+      const searchLibraryIds = ctx.implicitLibraryId === undefined ? ctx.accessibleLibraryIds : [ctx.implicitLibraryId];
+      clauses.push(this.buildQuickSearch(ctx.q.trim(), searchLibraryIds));
     }
 
     if (ctx.contentFilters) {
@@ -103,59 +133,58 @@ export class BookQueryBuilder {
     return and(...clauses);
   }
 
-  buildQuickSearch(q: string): SQL {
+  buildQuickSearch(q: string, libraryIds: number[]): SQL {
     const pattern = buildSearchPattern(q);
+    // Unanchored patterns without a run of three word characters can scan the entire trigram index.
+    const useTrigramSearch = /[\p{L}\p{N}]{3}/u.test(q);
 
-    const existsAuthor = (() => {
-      const sq = this.db
-        .select({ one: sql`1` })
-        .from(bookAuthors)
-        .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
-        .where(and(eq(bookAuthors.bookId, books.id), accentInsensitiveIlike(authors.name, pattern))!);
-      return sql`exists (${sq})`;
-    })();
-
-    const existsNarrator = (() => {
-      const sq = this.db
-        .select({ one: sql`1` })
-        .from(bookNarrators)
-        .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
-        .where(and(eq(bookNarrators.bookId, books.id), accentInsensitiveIlike(narrators.name, pattern))!);
-      return sql`exists (${sq})`;
-    })();
-
-    const existsSeries = (() => {
-      const sq = this.db
-        .select({ one: sql`1` })
-        .from(bookSeriesMemberships)
-        .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
-        .where(and(eq(bookSeriesMemberships.bookId, books.id), accentInsensitiveIlike(bookSeries.name, pattern))!);
-      return sql`exists (${sq})`;
-    })();
-
-    return or(
+    const metadataPredicates = [
       accentInsensitiveIlike(bookMetadata.title, pattern),
       accentInsensitiveIlike(bookMetadata.subtitle, pattern),
-      existsAuthor,
       accentInsensitiveIlike(bookMetadata.seriesName, pattern),
-      existsSeries,
-      existsNarrator,
-    )!;
+    ];
+    const authorMatches = this.db
+      .select({ bookId: bookAuthors.bookId })
+      .from(bookAuthors)
+      .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
+      .where(and(accentInsensitiveIlike(authors.name, pattern), useTrigramSearch ? undefined : eq(bookAuthors.bookId, books.id)));
+    const seriesMatches = this.db
+      .select({ bookId: bookSeriesMemberships.bookId })
+      .from(bookSeriesMemberships)
+      .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
+      .where(and(accentInsensitiveIlike(bookSeries.name, pattern), useTrigramSearch ? undefined : eq(bookSeriesMemberships.bookId, books.id)));
+    const narratorMatches = this.db
+      .select({ bookId: bookNarrators.bookId })
+      .from(bookNarrators)
+      .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+      .where(and(accentInsensitiveIlike(narrators.name, pattern), useTrigramSearch ? undefined : eq(bookNarrators.bookId, books.id)));
+
+    if (!useTrigramSearch) {
+      return or(...metadataPredicates, sql`exists (${authorMatches})`, sql`exists (${seriesMatches})`, sql`exists (${narratorMatches})`)!;
+    }
+
+    // Keeping the metadata predicates together lets Postgres combine their indexes or start from the library for broad matches.
+    const scopedBooks = alias(books, 'quick_search_books');
+    const metadataMatches = this.db
+      .select({ bookId: bookMetadata.bookId })
+      .from(bookMetadata)
+      .innerJoin(scopedBooks, eq(scopedBooks.id, bookMetadata.bookId))
+      .where(and(inArray(scopedBooks.libraryId, libraryIds), or(...metadataPredicates)));
+    return inArray(books.id, sql`(${metadataMatches} union all ${authorMatches} union all ${seriesMatches} union all ${narratorMatches})`);
   }
 
   buildOrderBy(sort: SortSpec[], userId?: number, customFieldTypes?: CustomMetadataFieldTypeMap, context?: BookSortContext): SQL[] {
     return this.sortBuilder.build(sort, userId, customFieldTypes, context);
   }
 
-  private groupToSql(node: GroupRule, depth: number, userId?: number, timeZone = 'UTC'): SQL {
+  private groupToSql(node: GroupRule, depth: number, ctx: RuleContext): SQL {
     if (depth > 5) throw new BadRequestException('Filter nesting exceeds maximum depth of 5');
-    const clauses = node.rules.map((r) =>
-      r.type === 'group' ? this.groupToSql(r, depth + 1, userId, timeZone) : this.ruleToSql(r, userId, timeZone),
-    );
+    const clauses = node.rules.map((r) => (r.type === 'group' ? this.groupToSql(r, depth + 1, ctx) : this.ruleToSql(r, ctx)));
     return node.join === 'AND' ? and(...clauses)! : or(...clauses)!;
   }
 
-  private ruleToSql(rule: Rule, userId?: number, timeZone = 'UTC'): SQL {
+  private ruleToSql(rule: Rule, ctx: RuleContext): SQL {
+    const { userId, timeZone } = ctx;
     const { field, operator, value, valueTo } = rule;
     const customFieldId = parseCustomRuleFieldId(field);
     if (customFieldId !== null) {
@@ -209,6 +238,10 @@ export class BookQueryBuilder {
         return this.authorRuleToSql(operator, value as string[]);
       case 'authorGender':
         return this.authorGenderRuleToSql(operator, value as AuthorGender[]);
+      case 'narrator':
+        return this.narratorRuleToSql(operator, value as string[]);
+      case 'storyArc':
+        return this.storyArcRuleToSql(operator, value as string[]);
       case 'genre':
         return this.genreRuleToSql(operator, value as string[]);
       case 'tag':
@@ -252,7 +285,7 @@ export class BookQueryBuilder {
       case 'lockStatus':
         return this.lockStatusRuleToSql(operator);
       case 'seriesStatus':
-        return this.seriesStatusRuleToSql(operator, userId);
+        return this.seriesStatusRuleToSql(operator, ctx);
       default:
         throw new BadRequestException(`Unknown filter field: ${String(field)}`);
     }
@@ -636,6 +669,37 @@ export class BookQueryBuilder {
     }
   }
 
+  private narratorRuleToSql(operator: string, values?: string[]): SQL {
+    const existsNarrator = (whereClause?: SQL) => {
+      const predicates: SQL[] = [eq(bookNarrators.bookId, books.id)];
+      if (whereClause) predicates.push(whereClause);
+      const sq = this.db
+        .select({ one: sql`1` })
+        .from(bookNarrators)
+        .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+        .where(and(...predicates)!);
+      return sql`exists (${sq})`;
+    };
+
+    switch (operator) {
+      case 'includesAny':
+        if (!values?.length) return sql`1 = 0`;
+        return existsNarrator(or(...values.map((v) => accentInsensitiveIlike(narrators.name, `%${v}%`)))!);
+      case 'includesAll':
+        if (!values?.length) return sql`1 = 0`;
+        return and(...values.map((v) => existsNarrator(accentInsensitiveIlike(narrators.name, `%${v}%`))))!;
+      case 'excludesAll':
+        if (!values?.length) return sql`1 = 1`;
+        return not(existsNarrator(or(...values.map((v) => accentInsensitiveIlike(narrators.name, `%${v}%`)))!));
+      case 'isEmpty':
+        return not(existsNarrator());
+      case 'isNotEmpty':
+        return existsNarrator();
+      default:
+        throw new BadRequestException(`Invalid operator '${operator}' for narrator field`);
+    }
+  }
+
   private authorGenderRuleToSql(operator: string, values?: AuthorGender[]): SQL {
     const existsAuthorGender = (whereClause?: SQL) => {
       const predicates: SQL[] = [eq(bookAuthors.bookId, books.id)];
@@ -680,6 +744,28 @@ export class BookQueryBuilder {
         return not(hasStoryGuide);
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for storyGuide field`);
+    }
+  }
+
+  private storyArcRuleToSql(operator: string, values: string[]): SQL {
+    const arcs = comicMetadata.storyArcs;
+    const hasArcs = (condition: SQL) => sql`exists (
+      select 1 from ${comicMetadata} where ${comicMetadata.bookId} = ${books.id} and ${condition}
+    )`;
+
+    switch (operator) {
+      case 'includesAny':
+        return hasArcs(arrayOverlaps(arcs, values));
+      case 'includesAll':
+        return hasArcs(arrayContains(arcs, values));
+      case 'excludesAll':
+        return not(hasArcs(arrayOverlaps(arcs, values)));
+      case 'isEmpty':
+        return not(hasArcs(sql`cardinality(${arcs}) > 0`));
+      case 'isNotEmpty':
+        return hasArcs(sql`cardinality(${arcs}) > 0`);
+      default:
+        throw new BadRequestException(`Invalid operator '${operator}' for storyArc field`);
     }
   }
 
@@ -964,14 +1050,44 @@ export class BookQueryBuilder {
     }
   }
 
-  private seriesStatusRuleToSql(operator: string, userId?: number): SQL {
-    if (userId === undefined) throw new BadRequestException('Series status filter requires an authenticated user');
+  private seriesStatusRuleToSql(operator: string, ctx: RuleContext): SQL {
     switch (operator) {
       case 'isUpNext':
-        return this.upNextInSeriesSql(userId);
+        if (ctx.userId === undefined) throw new BadRequestException('Series status filter requires an authenticated user');
+        return this.upNextInSeriesSql(ctx.userId);
+      case 'hasGaps':
+        return this.inSeriesWithGapsSql(ctx);
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for seriesStatus field`);
     }
+  }
+
+  /**
+   * Books in a series the Series page lists under Gaps, decided by the same `seriesHasGapsSql`.
+   * A series is judged on every member the query is allowed to see (its libraries and content
+   * filters), not only the books the rest of the filter keeps: "by this author and has gaps" must
+   * still count a volume by a co-author, or it would name a gap the Series page does not. Books
+   * outside the user's libraries are left out for the same reason, and so they cannot fill a gap
+   * or reveal one.
+   */
+  private inSeriesWithGapsSql(ctx: RuleContext): SQL {
+    const scope: SQL[] = [inArray(books.libraryId, ctx.accessibleLibraryIds)];
+    if (ctx.implicitLibraryId !== undefined) scope.push(eq(books.libraryId, ctx.implicitLibraryId));
+    if (ctx.contentFilters) scope.push(...buildContentFilterClauses(ctx.contentFilters, this.db));
+
+    return sql`${books.id} in (
+      select ${bookSeriesMemberships.bookId} from ${bookSeriesMemberships}
+      where ${bookSeriesMemberships.seriesId} in (
+        select ${bookSeries.id}
+        from ${books}
+        inner join ${bookMetadata} on ${bookMetadata.bookId} = ${books.id}
+        inner join ${bookSeriesMemberships} on ${bookSeriesMemberships.bookId} = ${books.id}
+        inner join ${bookSeries} on ${bookSeries.id} = ${bookSeriesMemberships.seriesId}
+        where ${and(...scope)}
+        group by ${bookSeries.id}, ${bookSeries.expectedBookCount}
+        having ${seriesHasGapsSql()}
+      )
+    )`;
   }
 
   /**
@@ -1004,6 +1120,8 @@ export class BookQueryBuilder {
           b.library_id as library_id,
           m.series_id as series_id,
           m.series_index as series_index,
+          ${seriesUnitRank(sql.raw('m.series_unit'))} as unit_rank,
+          ${seriesVolumeSortKey(sql.raw('m.series_volume_index'))} as run_key,
           b.added_at as added_at,
           ${mergedProgress} as current_progress,
           ubs.status as read_status,
@@ -1022,46 +1140,60 @@ export class BookQueryBuilder {
           s.library_id,
           s.series_id,
           s.series_index,
+          s.unit_rank,
+          s.run_key,
           s.added_at,
           s.is_completed,
           s.current_progress,
           s.read_status,
           lag(s.is_completed) over (
-            partition by s.library_id, s.series_id
-            order by ${seriesIndexSortKey(sql.raw('s.series_index'))} asc,
+            partition by s.library_id, s.series_id, s.unit_rank
+            order by s.run_key asc, ${seriesIndexSortKey(sql.raw('s.series_index'))} asc,
               s.series_index collate "C" asc, s.added_at asc, s.id asc
           ) as previous_is_completed
         from scoped s
       )
-      select distinct on (o.library_id, o.series_id) o.id
+      select distinct on (o.library_id, o.series_id, o.unit_rank) o.id
       from ordered o
       where o.previous_is_completed = true and o.is_completed = false and o.current_progress = 0
         and (o.read_status is null or o.read_status in ('unread', 'want_to_read'))
-      order by o.library_id, o.series_id, ${seriesIndexSortKey(sql.raw('o.series_index'))} asc,
+      order by o.library_id, o.series_id, o.unit_rank, o.run_key asc, ${seriesIndexSortKey(sql.raw('o.series_index'))} asc,
         o.series_index collate "C" asc, o.added_at asc, o.id asc
     )`;
   }
 
   private readProgressRuleToSql(operator: string, userId?: number): SQL {
     if (userId === undefined) throw new BadRequestException('Reading progress filter requires an authenticated user');
-    const existsReadingProgress = (whereClause: SQL) => {
-      const sq = this.db
+    const existsMatchingProgress = (matchesPercentage: (percentage: AnyColumn) => SQL) => {
+      const fileProgress = this.db
         .select({ one: sql`1` })
         .from(readingProgress)
         .innerJoin(bookFiles, eq(readingProgress.bookFileId, bookFiles.id))
-        .where(and(eq(bookFiles.bookId, books.id), whereClause)!);
-      return sql`exists (${sq})`;
+        .where(and(eq(bookFiles.bookId, books.id), eq(readingProgress.userId, userId), matchesPercentage(readingProgress.percentage)));
+
+      // Counting playback on mixed-format books would silently change existing scopes for those books.
+      const listeningProgress = this.db
+        .select({ one: sql`1` })
+        .from(audiobookProgress)
+        .where(
+          and(
+            eq(audiobookProgress.bookId, books.id),
+            eq(audiobookProgress.userId, userId),
+            matchesPercentage(audiobookProgress.percentage),
+            not(excludeAudioOnlyBooks(audiobookProgress.bookId)),
+          ),
+        );
+
+      return sql`(exists (${fileProgress}) or exists (${listeningProgress}))`;
     };
 
     switch (operator) {
       case 'isUnread':
-        return not(existsReadingProgress(and(eq(readingProgress.userId, userId), gt(readingProgress.percentage, 0))!));
+        return not(existsMatchingProgress((percentage) => gt(percentage, 0)));
       case 'isInProgress':
-        return existsReadingProgress(
-          and(eq(readingProgress.userId, userId), gt(readingProgress.percentage, 0), lt(readingProgress.percentage, 100))!,
-        );
+        return existsMatchingProgress((percentage) => and(gt(percentage, 0), lt(percentage, 100))!);
       case 'isFinished':
-        return existsReadingProgress(and(eq(readingProgress.userId, userId), gte(readingProgress.percentage, 100))!);
+        return existsMatchingProgress((percentage) => gte(percentage, 100));
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for readProgress field`);
     }
@@ -1251,6 +1383,8 @@ export class BookQueryBuilder {
           parts.push(`sort_collection_position ${D} NULLS LAST`);
           break;
         case 'seriesIndex':
+          parts.push(`${seriesOrderRankSql('series_unit', 'series_index', D)} ${D}`);
+          parts.push(`${seriesVolumeSortKeySql('series_volume_index')} ${D}`);
           parts.push(`${seriesIndexSortKeySql('series_index')} ${D} NULLS LAST`);
           parts.push(`series_index COLLATE "C" ${D} NULLS LAST`);
           if (!sort.some((s) => s.field === 'series')) {

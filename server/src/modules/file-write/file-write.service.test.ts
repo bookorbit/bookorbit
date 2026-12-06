@@ -86,6 +86,7 @@ describe('FileWriteService', () => {
       setLastWrittenAt: vi.fn().mockResolvedValue(undefined),
       updateFileStateAfterMetadataWrite: vi.fn().mockResolvedValue(undefined),
       recordHashHistory: vi.fn().mockResolvedValue(undefined),
+      findFieldsEverWritten: vi.fn().mockResolvedValue(new Set()),
     };
     const writer = {
       write: vi.fn(),
@@ -115,6 +116,7 @@ describe('FileWriteService', () => {
     };
     const selfWriteRegistry = new SelfWriteRegistry();
     const service = new FileWriteService(
+      { beginFileWrites: vi.fn().mockResolvedValue(null) } as never,
       fileWriteRepo as never,
       registry as never,
       lockService as never,
@@ -465,6 +467,43 @@ describe('FileWriteService', () => {
     expect(fileWriteRepo.insertLog).toHaveBeenCalledTimes(1);
     expect(fileWriteRepo.setLastWrittenAt).toHaveBeenCalledWith(5, expect.any(Date));
     expect(fileWriteRepo.recordHashHistory).toHaveBeenCalledWith(1, 'oldhash', 'file_write');
+  });
+
+  describe('comic fields BookOrbit may never have stored', () => {
+    async function maskFor(format: string, payload: Record<string, unknown>, everWritten: string[] = [], dryRun = false) {
+      const { service, fileWriteRepo, writer } = makeService();
+      fileWriteRepo.findPrimaryFileForBook.mockResolvedValue({ id: 9, absolutePath: `/books/a.${format}`, format, sizeBytes: 40, libraryId: 2 });
+      fileWriteRepo.loadPayload.mockResolvedValue({ title: 'Nemo', ...payload });
+      fileWriteRepo.findFieldsEverWritten.mockResolvedValue(new Set(everWritten));
+      writer.write.mockResolvedValue({ status: 'success', fieldsWritten: ['title'], durationMs: 1 });
+
+      await service.writeToFile(5, 'auto', undefined, dryRun);
+      return { mask: writer.write.mock.calls[0][2].fieldMask as Set<string>, fileWriteRepo };
+    }
+
+    it.each(['cbz', 'cb7'])('leaves an empty one out of a %s write until BookOrbit has written it there', async (format) => {
+      const { mask, fileWriteRepo } = await maskFor(format, { pageCount: null, rating: null, isbn13: null, tags: [], comicvineId: '' }, ['rating']);
+
+      expect(fileWriteRepo.findFieldsEverWritten).toHaveBeenCalledWith(9, ['pageCount', 'rating', 'isbn13', 'tags', 'comicvineId']);
+      expect([mask.has('pageCount'), mask.has('rating'), mask.has('isbn13'), mask.has('tags')]).toEqual([false, true, false, false]);
+      expect(mask.has('publisher')).toBe(true);
+    });
+
+    it('writes a value BookOrbit holds without asking what was written before', async () => {
+      const { mask, fileWriteRepo } = await maskFor('cbz', { pageCount: 24, rating: 4, isbn13: '9781888963144', tags: ['dream'], comicvineId: '7' });
+
+      expect(fileWriteRepo.findFieldsEverWritten).not.toHaveBeenCalled();
+      expect(mask.has('pageCount')).toBe(true);
+    });
+
+    it('applies to comics only, and not to a dry run', async () => {
+      const epub = await maskFor('epub', { pageCount: null });
+      const dryRun = await maskFor('cbz', { pageCount: null }, [], true);
+
+      expect(epub.mask.has('pageCount')).toBe(true);
+      expect(epub.fileWriteRepo.findFieldsEverWritten).not.toHaveBeenCalled();
+      expect(dryRun.fileWriteRepo.findFieldsEverWritten).not.toHaveBeenCalled();
+    });
   });
 
   it('updates file hash and scanner identity fields after successful write', async () => {
@@ -1215,6 +1254,17 @@ describe('FileWriteService', () => {
   });
 
   describe('force parameter', () => {
+    it.each([false, true])('keeps a read-only library out of the writer with force=%s', async (force) => {
+      const { service, fileWriteRepo, writer } = makeService();
+      fileWriteRepo.findPrimaryFileForBook.mockResolvedValue({ id: 1, absolutePath: 'book.epub', format: 'epub', sizeBytes: 40, libraryId: 2 });
+      fileWriteRepo.findLibraryFileWriteConfig.mockResolvedValue({ ...DEFAULT_LIB_CONFIG, readOnly: true, fileWriteEnabled: true });
+      await expect(service.writeToFile(5, 'sync', 1, false, force)).resolves.toMatchObject({
+        status: 'skipped',
+        reason: 'This library is read-only.',
+      });
+      expect(writer.write).not.toHaveBeenCalled();
+    });
+
     it('bypasses fileWriteEnabled=false when force=true', async () => {
       const { service, fileWriteRepo, writer } = makeService();
       fileWriteRepo.findPrimaryFileForBook.mockResolvedValue({
@@ -1293,6 +1343,7 @@ describe('FileWriteService', () => {
       const { fileWriteRepo, writer } = makeService();
       const notificationService = { notify: vi.fn().mockResolvedValue(undefined) };
       const serviceWithNotif = new (FileWriteService as never)(
+        { beginFileWrites: vi.fn().mockResolvedValue(null) } as never,
         fileWriteRepo as never,
         { supports: vi.fn().mockReturnValue(true), get: vi.fn().mockReturnValue(writer) } as never,
         { withLock: vi.fn().mockImplementation(async (_: string, fn: () => Promise<unknown>) => fn()) } as never,
@@ -1323,6 +1374,7 @@ describe('FileWriteService', () => {
       const { fileWriteRepo, writer } = makeService();
       const notificationService = { notify: vi.fn().mockResolvedValue(undefined) };
       const serviceWithNotif = new (FileWriteService as never)(
+        { beginFileWrites: vi.fn().mockResolvedValue(null) } as never,
         fileWriteRepo as never,
         { supports: vi.fn().mockReturnValue(true), get: vi.fn().mockReturnValue(writer) } as never,
         { withLock: vi.fn().mockImplementation(async (_: string, fn: () => Promise<unknown>) => fn()) } as never,

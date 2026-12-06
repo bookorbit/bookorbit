@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useLocalStorage } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useFoliate, type RelocateDetail } from './epub/composables/useFoliate'
-import type { SelectionDetail } from './epub/composables/useFoliateSelection'
+import { getSelectionAnchor, type SelectionDetail } from './epub/composables/useFoliateSelection'
 import { useReaderProgress, type NewerPosition } from './shared/composables/useReaderProgress'
 import { useReadingSession } from './shared/composables/useReadingSession'
 import { useReaderPageTitle } from './shared/composables/useReaderPageTitle'
@@ -57,6 +58,7 @@ import { findMatchingCfiRange } from './epub/utils'
 import { getFormatGroup } from '@bookorbit/types'
 import { resolveReaderResumeTarget } from '@/lib/reading-checkpoint'
 import { api } from '@/lib/api'
+import { useAuth } from '@/features/auth/composables/useAuth'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 
 const PdfV4ReaderView = defineAsyncComponent(() => import('./pdf-v4/PdfV4ReaderView.vue'))
@@ -74,6 +76,8 @@ const isAudioFormat = getFormatGroup(fileFormat) === 'audio'
 const isPdfFormat = fileFormat === 'pdf'
 const isDjvuFormat = normalizedFileFormat === 'djvu'
 const isComicFormat = fileFormat === 'cbz' || fileFormat === 'cbr' || fileFormat === 'cb7' || isDjvuFormat
+// PDF, comic and audiobook files open in their own readers, which own their lifecycle and their keys.
+const isSpecializedReader = isAudioFormat || isPdfFormat || isComicFormat
 const pageImageSource = isDjvuFormat ? 'djvu' : 'cbz'
 const isPeekMode = computed(() => {
   const mode = route.query.mode
@@ -144,8 +148,19 @@ const progress = useReaderProgress(bookId, fileId, elapsedMinutes, 0, {
 })
 const { cfi, chapterTitle, sectionIndex, totalSections, fraction, locationTotal, footerMode, cycleFooterMode, updateHeadsFeet } = progress
 
-const visibility = useVisibility()
+const { user } = useAuth()
+const toolbarPinnedByDefault = useLocalStorage(
+  computed(() => `reader:epub:toolbar-pinned-by-default:${user.value?.id}`),
+  false,
+  { writeDefaults: false },
+)
+const visibility = useVisibility(!isSpecializedReader && toolbarPinnedByDefault.value)
 const { headerVisible, footerVisible, isPinned, handleMiddleTap, togglePinned, hideOverlays, setVisibilityLock } = visibility
+const showReaderHeader = computed(() => headerVisible.value && !showTapZones.value)
+
+function setToolbarPinnedByDefault(pinned: boolean) {
+  toolbarPinnedByDefault.value = pinned
+}
 const { toggleFullscreen } = useFullscreen()
 
 useWakeLock()
@@ -160,7 +175,27 @@ const search = useSearch()
 const { results: searchResults, isSearching, search: doSearch, clear: clearSearch } = search
 
 const selection = useReaderSelection()
-const { isSidebarPinned, toggleSidebarPinned, shouldCloseAfterNavigation } = useReaderSidebarPin(fileId)
+const { canPinSidebar, isSidebarPinned, toggleSidebarPinned, shouldCloseAfterNavigation } = useReaderSidebarPin(fileId)
+
+function toggleSidebar() {
+  showSidebar.value = !showSidebar.value
+}
+
+function closeSidebar() {
+  showSidebar.value = false
+}
+
+function goBack() {
+  router.back()
+}
+
+function toggleSearch() {
+  showSearch.value = !showSearch.value
+}
+
+function toggleTapZones() {
+  showTapZones.value = !showTapZones.value
+}
 
 async function toggleBookmark() {
   const wasBookmarked = bookmarks.isCurrentCfiBookmarked.value
@@ -178,7 +213,7 @@ function closeAnyPanel() {
   } else if (showSearch.value) {
     closeSearch()
   } else if (showSidebar.value) {
-    showSidebar.value = false
+    closeSidebar()
   } else if (showSettings.value) {
     showSettings.value = false
   } else {
@@ -186,20 +221,19 @@ function closeAnyPanel() {
   }
 }
 
-const { showHelpModal } = useReaderKeyboardShortcuts({
-  toggleSidebar: () => {
-    showSidebar.value = !showSidebar.value
+const { showHelpModal } = useReaderKeyboardShortcuts(
+  {
+    toggleSidebar,
+    toggleSearch,
+    toggleBookmark: handleToggleBookmark,
+    toggleFullscreen,
+    cycleFooterMode,
+    closePanel: closeAnyPanel,
+    goToStart: () => navigateToFraction(0),
+    goToEnd: () => navigateToFraction(1),
   },
-  toggleSearch: () => {
-    showSearch.value = !showSearch.value
-  },
-  toggleBookmark: handleToggleBookmark,
-  toggleFullscreen,
-  cycleFooterMode,
-  closePanel: closeAnyPanel,
-  goToStart: () => navigateToFraction(0),
-  goToEnd: () => navigateToFraction(1),
-})
+  { enabled: !isSpecializedReader },
+)
 
 function toggleHelpModal() {
   showHelpModal.value = !showHelpModal.value
@@ -235,24 +269,22 @@ const translationText = ref('')
 const translationPosition = ref({ x: 0, y: 0, showBelow: false })
 const isMobile = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)
 
+function getLookupPosition() {
+  const { x, top, bottom } = selection.getAnchor.value?.() ?? getSelectionAnchor()
+  const showBelow = top < 120
+  return { x: Math.max(100, Math.min(x, window.innerWidth - 150)), y: showBelow ? bottom + 10 : top - 50, showBelow }
+}
+
 function handleDefine() {
   dictionaryWord.value = selection.text.value
-  dictionaryPosition.value = {
-    x: selection.position.value.x,
-    y: selection.position.value.y,
-    showBelow: selection.showBelow.value,
-  }
+  dictionaryPosition.value = getLookupPosition()
   selection.dismiss()
   showDictionary.value = true
 }
 
 function handleTranslate() {
   translationText.value = selection.text.value
-  translationPosition.value = {
-    x: selection.position.value.x,
-    y: selection.position.value.y,
-    showBelow: selection.showBelow.value,
-  }
+  translationPosition.value = getLookupPosition()
   selection.dismiss()
   showTranslation.value = true
 }
@@ -929,10 +961,10 @@ function handleTextSelected(detail: SelectionDetail) {
   selection.show(detail, match?.id ?? null)
 }
 
-function handleAnnotationClick(cfi: string, popupPosition: { x: number; y: number; showBelow: boolean }) {
+function handleAnnotationClick(cfi: string, getAnchor: SelectionDetail['getAnchor']) {
   const ann = annotations.annotations.value.find((a) => a.cfi === cfi)
   if (!ann) return
-  selection.show({ text: ann.text, cfi, range: null, popupPosition }, ann.id)
+  selection.show({ text: ann.text, cfi, range: null, getAnchor }, ann.id)
 }
 
 setTextSelectedHandler(handleTextSelected)
@@ -942,8 +974,7 @@ setAnnotationClickHandler(handleAnnotationClick)
 onUnmounted(clearFoliateSource)
 
 onMounted(async () => {
-  // Specialized readers own their own progress/settings/loading lifecycle.
-  if (isAudioFormat || isPdfFormat || isComicFormat) return
+  if (isSpecializedReader) return
 
   if (isTtsAvailable) void loadUserPreferences().catch(() => {})
 
@@ -1246,13 +1277,21 @@ function navigateToSection(targetSection: number) {
   return goToSection(targetSection)
 }
 
+function navigatePreviousSection() {
+  navigateToSection(sectionIndex.value - 1)
+}
+
+function navigateNextSection() {
+  navigateToSection(sectionIndex.value + 1)
+}
+
 function navigateSearch(cfiTarget: string) {
   navigateToTarget(cfiTarget)
 }
 
 function closeSidebarAfterNavigation() {
   if (shouldCloseAfterNavigation()) {
-    showSidebar.value = false
+    closeSidebar()
   }
 }
 
@@ -1292,6 +1331,10 @@ watch(showSidebar, (open) => {
   }
 })
 
+watch(isSidebarPinned, (pinned, wasPinned) => {
+  if (wasPinned && !pinned && !canPinSidebar.value) closeSidebar()
+})
+
 watch(
   () => [bookmarks.bookmarks.value.map((bm) => bm.cfi).join('|'), annotations.annotations.value.map((ann) => ann.cfi).join('|')],
   () => {
@@ -1316,56 +1359,55 @@ onUnmounted(() => {
   <AudiobookReaderView v-else-if="isAudioFormat" :bookId="bookId" :fileId="fileId" :peek-mode="isPeekMode" />
   <div
     v-else
-    class="fixed inset-0 overflow-hidden"
+    class="fixed inset-0 flex overflow-hidden"
     :style="
       shouldApplyStyles ? { background: activeMode.bg, colorScheme: isDark ? 'dark' : 'light' } : { background: '#ffffff', colorScheme: 'light' }
     "
   >
-    <ReaderHeader
-      :chapterTitle="chapterTitle"
-      :isBookmarked="bookmarks.isCurrentCfiBookmarked.value"
-      :settings-open="showSettings"
-      :footerMode="footerMode"
-      :peek-mode="isPeekMode"
-      :isTtsActive="isTtsActive || (mediaOverlay.isActive.value && mediaOverlay.isPlaying.value)"
-      :isTtsAvailable="isTtsAvailable"
-      :isMediaOverlay="isMediaOverlayAvailable"
-      :isPinned="isPinned"
-      :showTapZones="showTapZones"
-      class="transition-all duration-300"
-      :class="headerVisible && !showTapZones ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-full pointer-events-none'"
-      @back="router.back()"
-      @toggleSidebar="showSidebar = !showSidebar"
-      @toggleSearch="showSearch = !showSearch"
-      @toggleBookmark="handleToggleBookmark"
-      @update:settings-open="setSettingsOpen"
-      @toggleFullscreen="toggleFullscreen"
-      @toggleHelp="toggleHelpModal"
-      @cycleFooterMode="cycleFooterMode"
-      @startReading="startTrackedReading"
-      @startTts="handleStartListen"
-      @togglePin="togglePinned"
-      @toggleTapZones="showTapZones = !showTapZones"
-    >
-      <template #settingsPanel>
-        <ReaderSettingsPanel
-          :state="state"
-          :customFonts="customFonts"
-          :is-fixed-layout="isFixedLayout"
-          :can-reset="bookSettings.isCustomized.value"
-          @update="applyUpdate"
-          @reset="resetSettings"
-        />
-      </template>
-    </ReaderHeader>
+    <div class="relative isolate flex min-w-0 flex-1 flex-col">
+      <ReaderHeader
+        :chapterTitle="chapterTitle"
+        :isBookmarked="bookmarks.isCurrentCfiBookmarked.value"
+        :settings-open="showSettings"
+        :footerMode="footerMode"
+        :peek-mode="isPeekMode"
+        :isTtsActive="isTtsActive || (mediaOverlay.isActive.value && mediaOverlay.isPlaying.value)"
+        :isTtsAvailable="isTtsAvailable"
+        :isMediaOverlay="isMediaOverlayAvailable"
+        :isPinned="isPinned"
+        :showTapZones="showTapZones"
+        class="transition-all duration-300 motion-reduce:transition-none"
+        :class="showReaderHeader ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-full pointer-events-none'"
+        :inert="!showReaderHeader"
+        @back="goBack"
+        @toggleSidebar="toggleSidebar"
+        @toggleSearch="toggleSearch"
+        @toggleBookmark="handleToggleBookmark"
+        @update:settings-open="setSettingsOpen"
+        @toggleFullscreen="toggleFullscreen"
+        @toggleHelp="toggleHelpModal"
+        @cycleFooterMode="cycleFooterMode"
+        @startReading="startTrackedReading"
+        @startTts="handleStartListen"
+        @togglePin="togglePinned"
+        @toggleTapZones="toggleTapZones"
+      >
+        <template #settingsPanel>
+          <ReaderSettingsPanel
+            :state="state"
+            :customFonts="customFonts"
+            :is-fixed-layout="isFixedLayout"
+            :can-reset="bookSettings.isCustomized.value"
+            :toolbar-pinned-by-default="toolbarPinnedByDefault"
+            :toolbar-pinned="isPinned"
+            @update="applyUpdate"
+            @reset="resetSettings"
+            @update:toolbar-pinned-by-default="setToolbarPinnedByDefault"
+            @toggle-toolbar-pin="togglePinned"
+          />
+        </template>
+      </ReaderHeader>
 
-    <Transition name="bookmark-fade">
-      <div v-if="bookmarks.isCurrentCfiBookmarked.value" class="absolute left-8 z-30 pointer-events-none" aria-hidden="true">
-        <div class="w-7 h-14 bg-primary" style="clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%)" />
-      </div>
-    </Transition>
-
-    <div class="absolute inset-0">
       <div v-if="loading" class="absolute inset-0 flex items-center justify-center z-10 bg-background">
         <div class="flex flex-col items-center gap-3">
           <div class="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
@@ -1384,7 +1426,14 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div ref="containerRef" class="absolute inset-0" />
+      <div class="relative min-h-0 flex-1" :class="{ 'mt-3': isPinned }">
+        <div ref="containerRef" class="absolute inset-0" />
+        <Transition name="bookmark-fade">
+          <div v-if="bookmarks.isCurrentCfiBookmarked.value" class="pointer-events-none absolute start-8 top-0 z-30" aria-hidden="true">
+            <div class="h-14 w-7 bg-primary" style="clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%)" />
+          </div>
+        </Transition>
+      </div>
       <div
         v-if="isNavigationLocked"
         class="absolute inset-0 z-[40] touch-none"
@@ -1633,23 +1682,23 @@ onUnmounted(() => {
           </div>
         </div>
       </Transition>
-    </div>
 
-    <ReaderFooter
-      :fraction="fraction"
-      :sectionIndex="sectionIndex"
-      :totalSections="totalSections"
-      :sectionFractions="sectionFractions"
-      :chapterStartFraction="chapterStartFraction"
-      :chapterEndFraction="chapterEndFraction"
-      :locationTotal="locationTotal"
-      :navigationLocked="isNavigationLocked"
-      class="transition-all duration-300"
-      :class="footerVisible && !showTapZones ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-full pointer-events-none'"
-      @prevSection="navigateToSection(sectionIndex - 1)"
-      @nextSection="navigateToSection(sectionIndex + 1)"
-      @seek="navigateToFraction($event)"
-    />
+      <ReaderFooter
+        :fraction="fraction"
+        :sectionIndex="sectionIndex"
+        :totalSections="totalSections"
+        :sectionFractions="sectionFractions"
+        :chapterStartFraction="chapterStartFraction"
+        :chapterEndFraction="chapterEndFraction"
+        :locationTotal="locationTotal"
+        :navigationLocked="isNavigationLocked"
+        class="transition-all duration-300 motion-reduce:transition-none"
+        :class="footerVisible && !showTapZones ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-full pointer-events-none'"
+        @prevSection="navigatePreviousSection"
+        @nextSection="navigateNextSection"
+        @seek="navigateToFraction"
+      />
+    </div>
 
     <ReaderSidebar
       v-if="showSidebar"
@@ -1660,9 +1709,10 @@ onUnmounted(() => {
       :locationMetaByCfi="sidebarLocationMetaByCfi"
       :activeHref="activeHref"
       :expandedHrefs="expandedHrefs"
+      :canPin="canPinSidebar"
       :pinned="isSidebarPinned"
       :navigationLocked="isNavigationLocked"
-      @close="showSidebar = false"
+      @close="closeSidebar"
       @togglePinned="toggleSidebarPinned"
       @navigateChapter="navigateChapterFromSidebar"
       @navigateBookmark="navigateFromSidebar"
@@ -1698,8 +1748,7 @@ onUnmounted(() => {
 
     <SelectionPopup
       :visible="selection.visible.value"
-      :position="selection.position.value"
-      :showBelow="selection.showBelow.value"
+      :getAnchor="selection.getAnchor.value"
       :selectedText="selection.text.value"
       :overlappingAnnotationId="selection.overlappingAnnotationId.value"
       :isTtsAvailable="isTtsAvailable"

@@ -447,6 +447,14 @@ describe('useMetadataDiff', () => {
     expect(field(diff, 'comicIssueNumber')).toMatchObject({ candidateDisplay: '42', kind: 'fill' })
   })
 
+  it('keeps stored comic metadata available when the result provides none', () => {
+    const current = { ...mockCurrent, comicMetadata: { issueNumber: '42', pencillers: ['Mara Chen'] } }
+    const diff = setup(google, { current })
+
+    expect(field(diff, 'comicIssueNumber')).toMatchObject({ bookValue: '42', kind: 'missing', hasDiff: false })
+    expect(field(diff, 'comicPencillers')).toMatchObject({ bookList: ['Mara Chen'], kind: 'missing', hasDiff: false })
+  })
+
   it('marks locked fields and prevents them from being picked', () => {
     const diff = setup(google, { lockedFields: ['title'] })
 

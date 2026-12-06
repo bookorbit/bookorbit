@@ -243,8 +243,12 @@ export function getCandidateList(candidate: MetadataCandidate, key: DiffFieldKey
   return []
 }
 
-/** A list field's items on the book. The book carries no comic metadata here, so those read as empty. */
+/** A list field's items on the book. */
 export function getSourceList(current: MetadataSource, key: DiffFieldKey): string[] {
+  if (isComicDiffFieldKey(key)) {
+    const val = current.comicMetadata?.[COMIC_KEY_MAP[key]]
+    return Array.isArray(val) ? val : []
+  }
   if (key === 'authors') return current.authors
   if (key === 'genres') return current.genres
   if (key === 'narrators') return current.narrators ?? []
@@ -253,8 +257,11 @@ export function getSourceList(current: MetadataSource, key: DiffFieldKey): strin
 
 /** The book's value for a field, as the same string `getCandidateValueFrom` gives a candidate. */
 export function getSourceValue(current: MetadataSource, key: DiffFieldKey, provider: MetadataProviderKey, currentCoverUrl = ''): string {
-  if (isComicDiffFieldKey(key)) return ''
   if (LIST_FIELD_KEYS.has(key)) return getSourceList(current, key).join(', ')
+  if (isComicDiffFieldKey(key)) {
+    const val = current.comicMetadata?.[COMIC_KEY_MAP[key]]
+    return typeof val === 'string' ? val : ''
+  }
   if (key === 'coverUrl') return currentCoverUrl
   if (key === 'communityRating') {
     const existing = current.communityRatings?.find((r) => r.provider === provider)

@@ -3,6 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 
 import { BOOKORBIT_NS_PREFIX } from '../../../common/bookorbit-ns';
 import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
+import { splitPdfInfoList } from '../../../common/utils/pdf-info.utils';
 import { parsePdfFileInWorker } from './pdf-parse-worker-runner';
 import { pickSingleIsbn } from './isbn-detect';
 import { extractPdfCover } from './pdf-cover';
@@ -61,23 +62,6 @@ function clean(value: string | undefined): string | null {
   if (!value) return null;
   const s = value.trim();
   return s.length > 0 ? s : null;
-}
-
-function splitCommaList(value: string | null): string[] {
-  if (!value) return [];
-  return value
-    .split(/[,;]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function splitAuthorList(value: string | null): { name: string; sortName: string | null }[] {
-  if (!value) return [];
-  return value
-    .split(/[,;]/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((name) => ({ name, sortName: null }));
 }
 
 function createWarning(code: PdfParseWarning['code'], absolutePath: string, error: unknown): PdfParseWarning {
@@ -142,9 +126,9 @@ export async function parsePdfBuffer(absolutePath: string, buf: Buffer, options:
   const infoCreator = popplerMetadata ? popplerMetadata.creator : canTrustPdfLibInfo ? clean(doc.getCreator()) : null;
   const infoProducer = popplerMetadata ? popplerMetadata.producer : canTrustPdfLibInfo ? clean(doc.getProducer()) : null;
   const infoSubject = popplerMetadata ? popplerMetadata.subject : canTrustPdfLibInfo ? clean(doc.getSubject()) : null;
-  const infoKeywords = splitCommaList(popplerMetadata ? popplerMetadata.keywords : canTrustPdfLibInfo ? clean(doc.getKeywords()) : null);
+  const infoKeywords = splitPdfInfoList(popplerMetadata ? popplerMetadata.keywords : canTrustPdfLibInfo ? clean(doc.getKeywords()) : null);
   const isBookorbitInfo = infoCreator === BOOKORBIT_NS_PREFIX;
-  const infoAuthors = splitAuthorList(infoAuthorRaw);
+  const infoAuthors = splitPdfInfoList(infoAuthorRaw).map((name) => ({ name, sortName: null }));
 
   // With no ISBN in the XMP, the one ISBN the first and last pages print, if they print exactly one.
   const isbn =
@@ -179,7 +163,7 @@ export async function parsePdfBuffer(absolutePath: string, buf: Buffer, options:
     seriesIndex: xmp?.seriesIndex ?? null,
     rating: xmp?.rating ?? null,
     pageCount: hasXmp
-      ? (xmp.pageCount ?? (isBookorbitInfo ? null : (popplerMetadata?.pageCount ?? doc.getPageCount())))
+      ? (xmp.pageCount ?? (xmp.pageCountCleared || isBookorbitInfo ? null : (popplerMetadata?.pageCount ?? doc.getPageCount())))
       : (popplerMetadata?.pageCount ?? doc.getPageCount()),
     googleBooksId: xmp?.googleBooksId ?? null,
     goodreadsId: xmp?.goodreadsId ?? null,

@@ -62,7 +62,7 @@ Then start or update the deployment normally:
 docker compose up -d --wait
 ```
 
-The worker image runs on the CPU. It mounts two folders:
+The worker image runs on the CPU unless an AMD or Intel GPU is passed in; see [GPU in Docker](#gpu-in-docker). It mounts two folders:
 
 - The book library, read-only, at `/books`.
 - `data/app/read-aloud`, at `/data/read-aloud`. This holds job folders (`jobs/`), the speech model cache (`ghost-story/models/`), and temporary files (`tmp/read-aloud-worker/`, emptied when the worker starts). The worker cannot see the rest of BookOrbit's data folder.
@@ -143,39 +143,65 @@ pnpm --filter @bookorbit/read-aloud-worker start
 
 ## Hardware acceleration
 
-`READ_ALOUD_CTC_DEVICE` controls where QuartzNet runs:
+For local emissions, `READ_ALOUD_CTC_DEVICE` controls where QuartzNet runs:
 
-| Value    | Runtime                                                                   |
-| -------- | ------------------------------------------------------------------------- |
-| `auto`   | MLX on native macOS with Apple Silicon, otherwise CPU                     |
-| `cpu`    | Everywhere; the only option in the Docker image                           |
-| `mlx`    | Native macOS on Apple Silicon, through Metal                              |
-| `cuda`   | Native Linux x64 with CUDA 12 and cuDNN 9 installed; never chosen by auto |
-| `webgpu` | Experimental; native worker with a GPU, not available on Linux arm64      |
+| Value    | Runtime                                                                                                                                                          |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto`   | MLX on native macOS with Apple Silicon, otherwise CPU                                                                                                            |
+| `cpu`    | Everywhere                                                                                                                                                       |
+| `mlx`    | Native macOS on Apple Silicon, through Metal                                                                                                                     |
+| `cuda`   | Native Linux x64 with CUDA 12 and cuDNN 9 installed; never chosen by auto                                                                                        |
+| `webgpu` | Experimental; a native worker with a GPU, or the linux/amd64 Docker image with an AMD or Intel GPU passed in; never chosen by auto, not available on Linux arm64 |
 
-An explicit setting that cannot run on the host stops the worker at startup instead of silently falling back to the CPU. With `cuda` or `webgpu`, the worker also opens a tiny bundled model on that device at startup and refuses to start, with the reason in its log, if ONNX Runtime cannot use it. The Docker image includes neither CUDA nor a GPU driver for WebGPU, so both stop it at startup.
+An explicit setting that cannot run on the host stops the worker at startup instead of silently falling back to the CPU. With `cuda` or `webgpu`, the worker also opens a tiny bundled model on that device at startup and refuses to start, with the reason in its log, if ONNX Runtime cannot use it. The Docker image has no CUDA, so `cuda` always stops it there. It has Mesa's Vulkan drivers for AMD and Intel GPUs but not Mesa's CPU driver, so `webgpu` starts only when a GPU is passed in.
 
 Optional tuning values are `READ_ALOUD_CTC_DTYPE=fp16|fp32` and `READ_ALOUD_CTC_BATCH_SIZE=<1-64>`. Leave both unset or `auto` unless you have measured the target system. CPU always runs float32, and Storyteller chooses a batch size of one for CPU and two for a GPU.
 
 ### Remote emissions server
 
-The emissions stage (running QuartzNet over the audio) is most of a run's compute: on a few CPU cores it runs at roughly 15x realtime, so a 10 hour book spends about 40 minutes there and well under a minute in every other stage combined. `READ_ALOUD_CTC_SERVER_URL` sends just that stage to a [ghost-story](https://www.npmjs.com/package/@storyteller/ghost-story) emission server, the same one Storyteller uses, for example on a machine with a GPU:
+Set `READ_ALOUD_CTC_SERVER_URL` to send processed audio to a [Ghost Story](https://www.npmjs.com/package/@storyteller/ghost-story) server for QuartzNet inference. The BookOrbit worker prepares the audio, marks up the EPUB, downloads the emissions and aligns the book. The inference server needs no access to the library or the job folder.
+
+On the inference host, install `ffmpeg` and start the same Ghost Story version listed in `workers/read-aloud/package.json`. For example, on Apple Silicon:
 
 ```bash
-# On the GPU machine (macOS on Apple Silicon uses MLX; see `ghost-story serve --help` for devices)
-GHOST_STORY_API_KEY=<server-key> npx @storyteller/ghost-story@<version> serve --device mlx
-
-# On the worker
-READ_ALOUD_CTC_SERVER_URL=http://gpu-machine:8765
-READ_ALOUD_CTC_SERVER_API_KEY=<server-key>   # or READ_ALOUD_CTC_SERVER_API_KEY_FILE
+GHOST_STORY_API_KEY='replace-with-server-key' npx '@storyteller/ghost-story@<worker-version>' serve --device mlx
 ```
 
-- The worker uploads each processed audio track (skipping tracks the server already has) and downloads the emissions file. The server never reads the library or the job folder, so no shared folders or path map are needed; preparing audio, marking up the EPUB and alignment still run in the worker.
-- Use the ghost-story version the worker ships (see `workers/read-aloud/package.json`); the two speak ghost-story's protocol.
-- With a server set, the worker skips its own model download. `READ_ALOUD_CTC_DEVICE` and the tuning values then only describe the worker itself; the server chooses its own device.
-- If the server cannot be reached, the emissions stage fails and the job can be retried; tracks already done are reused.
+Set these environment variables on the worker. For the bundled Compose deployment, add them to `.env`:
+
+```dotenv
+READ_ALOUD_CTC_SERVER_URL=http://gpu-machine:8765
+READ_ALOUD_CTC_SERVER_API_KEY=replace-with-server-key
+```
+
+The worker sends processed audiobook audio and the bearer key to this host. Use HTTP on a trusted private network or use HTTPS. In Compose, a mounted secret file can replace the inline key. Mount it into the worker at a path readable by `PUID` and set `READ_ALOUD_CTC_SERVER_API_KEY_FILE` to that path. The Ghost Story server requires the key unless a proxy adds it to the requests.
+
+Remote mode skips the worker's local model download and device check. Set the inference device and batch size on the Ghost Story host. The worker reports `device: cpu` and `deviceCheck: not_checked` in `/health` in this mode.
+
+If the server is unavailable, the emissions stage fails and the job can be retried. The server can reuse uploads that are still in its cache.
 
 The worker health response reports its version (the release for the Docker image, the package version for a native worker), the configured device, the device in use, whether it was checked at startup, the library folders it can read, and the free space in its data folder.
+
+### GPU in Docker
+
+On linux/amd64, the worker image can run the speech model on an AMD or Intel GPU through WebGPU and Mesa's Vulkan drivers. Pass the host's `/dev/dri` into the worker, add the group that owns the GPU's render node, and set the device. In a Compose override:
+
+```yaml
+services:
+  read-aloud-worker:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "992"
+```
+
+```dotenv
+READ_ALOUD_CTC_DEVICE=webgpu
+```
+
+Replace `992` with the number that `stat -c %g /dev/dri/renderD128` prints on the host. Use the number, not a group name: the names inside the container do not match the host's. With more than one GPU, the render node can be `renderD129` or later.
+
+If the GPU cannot be reached, the worker refuses to start and its log says why; it never runs WebGPU on the CPU. A GPU runs the model in half precision. If the worker log shows Storyteller falling back to the CPU while loading the model, set `READ_ALOUD_CTC_DTYPE=fp32`. Mesa's drivers do not cover NVIDIA GPUs, and the arm64 image has no WebGPU.
 
 ## Disk space
 
@@ -193,7 +219,8 @@ Job, stage, cancellation and startup lines carry the job id and durations; STAli
 
 ## Jobs, review and publishing
 
-- The entry point is Book Details, then Files, then Create read-aloud. The button is hidden when no worker is configured or the book can never qualify (no audiobook, or a single-file library). When the book cannot qualify right now, the reason is shown under the toolbar.
+- Choose **Create Read-Aloud** from a book's menu or its Files tab. The book menu opens the setup dialog in place. When a book cannot qualify right now, the Files tab shows the reason under its toolbar.
+- Select up to 50 books and choose **Create read-alouds** to queue them together. A batch uses each book's language and the saved language fallback for missing metadata, plus the saved highlighting setting. The dialog offers a language override and a highlighting choice for the batch. Books that need an EPUB or language choice, already have a read-aloud or an active job, or are missing a required source are skipped with a reason in the batch results.
 - The dialog picks the plain EPUB, the audio tracks in the book's own order (change it under "Change order"), and the spoken language. One job takes at most 2,000 audio files. Sentence highlighting is the default; word highlighting is under Advanced and is experimental.
 - If the book already has a read-along, the dialog offers to replace it or keep both. Replace is the default when BookOrbit generated the existing one, and Keep both when it was imported, for example from Storyteller. A replacement overwrites the file in place, so reading progress, sessions and highlights tied to it are kept, and it happens only after the new output has been validated. Because the old content is gone for good, replacing needs the Delete books permission, like deleting a file does; without it the new read-along is always added as another file. The permission is checked again when the output is published, and a job whose publisher no longer has it adds a new file instead.
 - Jobs run one at a time in the background and survive page navigation. The job card shows the current step, the track or chapter it is on, elapsed time, the place in the queue, and an activity log.

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, ExternalLink, Eye, Folder, FolderPlus, Headphones, Pencil, Star, Trash2, X } from '@lucide/vue'
-import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { BookOpen, ExternalLink, Eye, Folder, FolderPlus, Headphones, Pencil, Trash2, X } from '@lucide/vue'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -22,14 +21,17 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useSafeHtml } from '@/features/book/composables/useSafeHtml'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
+import PersonalRatingStars from './PersonalRatingStars.vue'
+import { formatNumber } from '@/i18n/formatters'
 import { useI18n } from 'vue-i18n'
+import { primarySeriesUnit, primarySeriesVolumeIndex, seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
 
 const { t } = useI18n()
 
 const props = defineProps<{ bookId: number | null; open: boolean }>()
-const { hasPermission } = usePermissions()
 const { hasLibraryPermission } = useLibraryPermissions()
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', detail.value?.libraryId, 'editor'))
+const canDeleteBook = computed(() => hasLibraryPermission('library_delete_books', detail.value?.libraryId, 'editor'))
 const emit = defineEmits<{
   'update:open': [value: boolean]
   action: [type: 'add-to-collection' | 'delete']
@@ -70,13 +72,17 @@ const coverPlaceholderTitle = computed(() => (detail.value ? (detail.value.title
 
 const seriesLine = computed(() => {
   if (!detail.value?.seriesName) return null
-  const idx = detail.value.seriesIndex
-  return idx != null ? `${detail.value.seriesName} #${idx}` : detail.value.seriesName
+  return seriesNameWithPosition(
+    t,
+    detail.value.seriesName,
+    detail.value.seriesIndex,
+    primarySeriesUnit(detail.value),
+    primarySeriesVolumeIndex(detail.value),
+  )
 })
 
 const authorLine = computed(() => detail.value?.authors.map((a) => a.name).join(', ') ?? null)
 const coverAuthors = computed(() => detail.value?.authors.map((a) => a.name) ?? null)
-const ratingStars = [1, 2, 3, 4, 5]
 const providerLinks = computed(() => (detail.value ? createBookProviderLinks(detail.value.providerIds) : []))
 
 const safeDescription = useSafeHtml(() => detail.value?.description)
@@ -258,13 +264,8 @@ function handleDelete() {
                 <p v-if="authorLine" class="text-xs text-foreground mt-2">{{ authorLine }}</p>
                 <p v-if="seriesLine" class="text-xs text-muted-foreground mt-0.5 italic">{{ seriesLine }}</p>
                 <div v-if="detail.rating != null" class="mt-2 flex items-center gap-1">
-                  <Star
-                    v-for="star in ratingStars"
-                    :key="star"
-                    class="size-3"
-                    :class="detail.rating >= star ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground'"
-                  />
-                  <span class="text-[10px] text-muted-foreground ml-1">{{ detail.rating }}/5</span>
+                  <PersonalRatingStars :rating="detail.ratingExact ?? detail.rating" :size="12" />
+                  <span class="text-[10px] text-muted-foreground ml-1">{{ formatNumber(detail.ratingExact ?? detail.rating) }}/5</span>
                 </div>
               </div>
             </div>
@@ -444,7 +445,7 @@ function handleDelete() {
               </TooltipTrigger>
               <TooltipContent>{{ t('book.actions.addToCollection') }}</TooltipContent>
             </Tooltip>
-            <Tooltip v-if="hasPermission('library_delete_books')">
+            <Tooltip v-if="canDeleteBook">
               <TooltipTrigger as-child>
                 <button
                   data-testid="quick-view-action-delete"

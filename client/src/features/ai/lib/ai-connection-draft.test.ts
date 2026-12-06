@@ -31,6 +31,7 @@ const SAVED: AiConnection = {
   failingCode: null,
   failingReason: null,
   month: { requests: 0, costMicros: 0 },
+  quotas: [],
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
 }
@@ -47,6 +48,19 @@ describe('connection drafts', () => {
     })
     expect(draft.headers.map((header) => header.name)).toEqual(['HTTP-Referer', 'X-Title'])
     expect(draftFromPreset('other').name).toBe('')
+  })
+
+  it.each([
+    ['https://opencode.ai/inference/go/v1/models', 'openai-chat'],
+    ['https://opencode.ai/inference/go/openai/v1/responses', 'openai-responses'],
+  ])('keeps Go preset defaults when pasting %s', (url, apiType) => {
+    expect(draftFromUrl(url)).toMatchObject({
+      presetId: 'opencodego',
+      name: 'OpenCode Go',
+      apiType,
+      baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      headers: [],
+    })
   })
 
   it('picks the preset and API type from a pasted URL', () => {

@@ -46,6 +46,8 @@ describe('normaliseAiBaseUrl', () => {
     ['https://myres.openai.azure.com', 'openai-chat', 'https://myres.openai.azure.com/openai/v1'],
     ['https://myres.openai.azure.com/openai/deployments/gpt/chat/completions', 'openai-chat', 'https://myres.openai.azure.com/openai/v1'],
     ['https://myres.services.ai.azure.com/', 'openai-chat', 'https://myres.services.ai.azure.com/openai/v1'],
+    ['https://opencode.ai/inference/go/openai/v1', 'anthropic-messages', 'https://opencode.ai/inference/go/anthropic'],
+    ['https://opencode.ai/inference/go/anthropic', 'openai-responses', 'https://opencode.ai/inference/go/openai/v1'],
     // Other versioned paths are kept.
     ['https://api.groq.com/openai/v1', 'openai-chat', 'https://api.groq.com/openai/v1'],
     ['https://example.com/proxy/v2', 'openai-chat', 'https://example.com/proxy/v2'],
@@ -90,6 +92,18 @@ describe('detectAiConnection', () => {
     ['https://contoso.openai.azure.com/', 'azure', 'openai-chat', 'https://contoso.openai.azure.com/openai/v1'],
     ['https://contoso.services.ai.azure.com/models', 'azure', 'openai-chat', 'https://contoso.services.ai.azure.com/openai/v1'],
     ['https://openrouter.ai/api/v1', 'openrouter', 'openai-chat', 'https://openrouter.ai/api/v1'],
+    ['https://opencode.ai/inference/openai/v1', 'opencodezen', 'openai-chat', 'https://opencode.ai/inference/openai/v1'],
+    ['https://opencode.ai/inference/go/openai/v1', 'opencodego', 'openai-chat', 'https://opencode.ai/inference/go/openai/v1'],
+    ['https://opencode.ai/inference/go/openai/v1/chat/completions', 'opencodego', 'openai-chat', 'https://opencode.ai/inference/go/openai/v1'],
+    ['https://opencode.ai/inference/go/v1/models', 'opencodego', 'openai-chat', 'https://opencode.ai/inference/go/openai/v1'],
+    ['https://opencode.ai/inference/v1/models', 'opencodezen', 'openai-chat', 'https://opencode.ai/inference/openai/v1'],
+    ['https://opencode.ai/inference/go/openai/v1/responses', 'opencodego', 'openai-responses', 'https://opencode.ai/inference/go/openai/v1'],
+    ['https://opencode.ai/inference/openai/v1/responses', 'opencodezen', 'openai-responses', 'https://opencode.ai/inference/openai/v1'],
+    ['https://opencode.ai/inference/go/anthropic/v1/messages', 'opencodego', 'anthropic-messages', 'https://opencode.ai/inference/go/anthropic'],
+    ['https://opencode.ai/zen/go/v1/responses', 'opencodego', 'openai-responses', 'https://opencode.ai/zen/go/v1'],
+    ['https://example.com/inference/go/v1/models', 'other', 'openai-chat', 'https://example.com/inference/go/v1'],
+    ['https://opencode.ai/zen/v1', 'opencodezen', 'openai-chat', 'https://opencode.ai/zen/v1'],
+    ['https://opencode.ai/zen/go/v1', 'opencodego', 'openai-chat', 'https://opencode.ai/zen/go/v1'],
     ['http://localhost:11434', 'ollama', 'openai-chat', 'http://localhost:11434/v1'],
     ['http://192.168.1.5:1234/v1', 'lmstudio', 'openai-chat', 'http://192.168.1.5:1234/v1'],
     ['http://gpu-box:8000/v1/chat/completions', 'vllm', 'openai-chat', 'http://gpu-box:8000/v1'],
@@ -114,6 +128,11 @@ describe('detectAiConnection', () => {
   it('never decides from anything but the URL', () => {
     expect(detectAiConnection('http://localhost:8317/v1')?.preset).toBe('cliproxyapi');
     expect(detectAiConnection('not a url at all')).toBeNull();
+  });
+
+  it('requires a key for both OpenCode presets', () => {
+    expect(AI_PRESETS.opencodego.keyOptional).toBe(false);
+    expect(AI_PRESETS.opencodezen.keyOptional).toBe(false);
   });
 
   it('normalises every preset URL to itself', () => {

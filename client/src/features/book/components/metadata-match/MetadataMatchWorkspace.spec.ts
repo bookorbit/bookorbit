@@ -110,6 +110,51 @@ describe('MetadataMatchWorkspace', () => {
     wrapper.unmount()
   })
 
+  it('only offers to fill genuinely empty comic metadata', async () => {
+    const comicMetadata = { issueNumber: '7', volumeName: '2', pencillers: ['Mara Chen'] }
+    const candidate: MetadataCandidate = {
+      provider: 'comicvine',
+      providerId: '42',
+      title: current.title!,
+      authors: current.authors,
+      comicMetadata: { ...comicMetadata, volumeName: 'Signal City' },
+    }
+    const wrapper = mountWorkspace({
+      current: { ...current, comicMetadata },
+      providers: [{ key: 'comicvine', label: 'ComicVine', identifiable: true }],
+      providerIds: {},
+      results: [candidate],
+      providerCounts: { comicvine: 1 },
+      selectedProviders: ['comicvine'],
+    })
+
+    const volume = fieldRow(wrapper, 'comicVolumeName')
+    expect(volume.text()).toContain('Differs')
+    expect(volume.text()).toContain('2')
+    expect(volume.text()).toContain('Signal City')
+    expect(wrapper.find('[data-field-key="comicIssueNumber"]').exists()).toBe(false)
+    expect(wrapper.find('[data-field-key="comicPencillers"]').exists()).toBe(false)
+
+    const fill = wrapper.findAll('button').find((button) => button.text() === 'Fill 1 empty')!
+    await fill.trigger('click')
+    expect(wrapper.get('footer').text()).toContain('Apply 1 change')
+    expect(volume.get('[data-option="keep"]').attributes('aria-checked')).toBe('true')
+    expect(fieldRow(wrapper, 'comicvineId').get('[data-option="use"]').attributes('aria-checked')).toBe('true')
+
+    await wrapper
+      .findAll('[role="radio"]')
+      .find((radio) => radio.text().startsWith('All fields'))!
+      .trigger('click')
+    expect(fieldRow(wrapper, 'comicIssueNumber').text()).toContain('Same')
+    expect(fieldRow(wrapper, 'comicPencillers').text()).toContain('Same')
+    expect(
+      fieldRow(wrapper, 'comicPencillers')
+        .text()
+        .match(/Mara Chen/g),
+    ).toHaveLength(2)
+    wrapper.unmount()
+  })
+
   it('moves to a better match that arrives later, until someone picks a result', async () => {
     const wrapper = mountWorkspace({ results: [goodreads], isStreaming: true })
     await wrapper.setProps({ results: [goodreads, amazon], isStreaming: false })

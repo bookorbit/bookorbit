@@ -2,7 +2,8 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { ChevronDown, Library, Rows3, X } from '@lucide/vue'
+import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
+import { BookOpenCheck, ChevronDown, Library, Rows3, X } from '@lucide/vue'
 
 import BrowseHeader from '@/components/browse-header/BrowseHeader.vue'
 import BrowseSearchField from '@/components/browse-header/BrowseSearchField.vue'
@@ -105,6 +106,12 @@ const statusLabels = computed<Record<CompletionStatus, string>>(() => ({
 
 const libraryOptions = computed(() => libraries.value.map((library) => ({ id: library.id, name: library.name })))
 const foldedCount = computed(() => formatNumber(total.value))
+
+// A phone's bar also carries the status and library pickers, so it drops the rules between groups
+// and asks for a shorter search prompt, which leaves the field room to show its words whole.
+const { sm } = useBreakpoints(breakpointsTailwind)
+const searchPlaceholder = computed(() => (sm.value ? t('series.list.searchPlaceholder') : t('common.search')))
+const groupDivider = cn(barDivider, 'max-md:hidden')
 
 const activeFilterCount = computed(() => {
   let count = 0
@@ -326,8 +333,8 @@ defineOptions({ name: 'SeriesView' })
       </template>
 
       <template #bar>
-        <BrowseSearchField v-model="q" :placeholder="t('series.list.searchPlaceholder')" :active="isFiltered" @clear="clearFilters" />
-        <span :class="barDivider" aria-hidden="true" />
+        <BrowseSearchField v-model="q" :placeholder="searchPlaceholder" :active="isFiltered" @clear="clearFilters" />
+        <span :class="groupDivider" aria-hidden="true" />
         <BrowseSortControl
           :label="sortSummary"
           :direction="order"
@@ -385,23 +392,31 @@ defineOptions({ name: 'SeriesView' })
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <span :class="barDivider" aria-hidden="true" />
+        <span :class="groupDivider" aria-hidden="true" />
         <BrowseInlineGroup
           :label="t('components.browseHeader.facets.status')"
           :value="completionStatus === null ? null : statusLabels[completionStatus]"
           :active="completionStatus !== null"
           :show-label="false"
+          phone-icon-only
         >
+          <template #icon>
+            <BookOpenCheck
+              :size="14"
+              class="sm:hidden"
+              :class="completionStatus === null ? 'text-muted-foreground' : 'text-primary'"
+              aria-hidden="true"
+            />
+          </template>
           <SeriesStatusTabs :status="completionStatus" :facets="facets" @select="setCompletionStatus" />
         </BrowseInlineGroup>
         <BrowseLibraryPicker
           v-if="libraryOptions.length > 1"
-          hide-on-phone
           :libraries="libraryOptions"
           :model-value="libraryId"
           @update:model-value="setLibraryId"
         />
-        <span :class="barDivider" aria-hidden="true" />
+        <span :class="groupDivider" aria-hidden="true" />
         <BrowseViewControls
           :view-mode="headerViewMode"
           :allowed-view-modes="['grid', 'list']"

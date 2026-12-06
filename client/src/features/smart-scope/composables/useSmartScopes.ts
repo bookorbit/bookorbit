@@ -44,8 +44,30 @@ export function useSmartScopes() {
     return loadSmartScopeList()
   }
 
-  async function refreshSmartScopes(): Promise<void> {
-    return loadSmartScopeList()
+  /**
+   * Counts again without touching anything else about the scopes. The scope objects stay the same
+   * ones, so a scope page that is open keeps its sort and its place, and a drag in the sidebar its
+   * order. A scope saved while the answer was on its way already holds a newer count and is left
+   * alone. A failed read leaves the last counts standing.
+   */
+  async function refreshSmartScopeCounts(): Promise<void> {
+    // A first load still on its way may have been counted before the change.
+    if (loadSmartScopeList.inFlight()) await loadSmartScopeList()
+    if (smartScopes.value.length === 0) return
+    const asked = new Set(smartScopes.value)
+    try {
+      const res = await api('/api/v1/smart-scopes')
+      if (!res.ok) return
+      const counted = new Map(((await res.json()) as SmartScope[]).map((scope) => [scope.id, scope]))
+      for (const scope of smartScopes.value) {
+        const next = counted.get(scope.id)
+        if (!next || !asked.has(scope)) continue
+        scope.bookCount = next.bookCount
+        scope.workCount = next.workCount
+      }
+    } catch {
+      // The next change counts again.
+    }
   }
 
   async function createSmartScope(payload: CreateSmartScopePayload): Promise<SmartScope> {
@@ -105,7 +127,7 @@ export function useSmartScopes() {
     loading,
     error,
     fetchSmartScopes,
-    refreshSmartScopes,
+    refreshSmartScopeCounts,
     createSmartScope,
     updateSmartScope,
     setKoboSync,

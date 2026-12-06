@@ -9,6 +9,7 @@
 @import './theme/radius.css';
 @import './theme/surfaces.css';
 @import './theme/styles/nostalgia.css';
+@import './theme/styles/nostalgia-glow.css';
 @import './theme/bridge.css';
 @import './theme/cover-effects.css';
 
@@ -257,8 +258,8 @@
 /* A zero-height flow item at the top of the main inset. Being in flow, it spans the inset's content box,
    which ends at the sidebar's edge, so the glow centres on the main column and follows the sidebar as it
    resizes or collapses. Its layers sit at a negative z-index, under the shell's content like the
-   background patterns. The texture is a layer of its own so its tiles keep their size; the reach only
-   moves the fade. */
+   background patterns. The texture is a layer of its own so its tiles keep their size; the reach moves
+   the fade, or for a style that sets the --glow-* tokens in tokens.css, the brightness. */
 .shell-glow {
   position: relative;
   flex: none;
@@ -271,7 +272,7 @@
   position: absolute;
   inset: 0 0 auto;
   z-index: -1;
-  height: calc(var(--glow-band) * var(--glow-reach));
+  height: var(--glow-height);
   pointer-events: none;
 }
 
@@ -279,17 +280,92 @@
   background-image: var(--glow-texture);
   background-position: top center;
   background-size: var(--glow-texture-size);
+  background-repeat: var(--glow-texture-repeat);
   -webkit-mask-image: radial-gradient(ellipse 62% 100% at 50% 0%, #000 0%, transparent 100%);
   mask-image: radial-gradient(ellipse 62% 100% at 50% 0%, #000 0%, transparent 100%);
+  opacity: var(--glow-texture-opacity);
+  filter: var(--glow-texture-filter);
 }
 
 .shell-glow::after {
-  background-image: var(--glow-image);
+  background-image: var(--glow-light);
   background-repeat: no-repeat;
 }
 
 html[data-glow='off'] .shell-glow {
   display: none;
+}
+
+/* Past full reach, a style that defines the spill light (Nostalgia) lets the glow land on the main
+   column's card surfaces, solid or see-through; the theme store sets data-glow-spill only then. The light is
+   one image fixed to the window and centred on the column (--glow-cx from AppLayout), so each card is lit
+   by where it sits on screen, neighbouring cards join up, and the light stays put while the page scrolls
+   under it. It is only a background image: cards keep their colour, borders, hover states and layout.
+   iOS WebKit draws fixed backgrounds as if they scrolled, which would light every card as if it sat at the
+   top, so it is left out there. */
+@supports not (-webkit-touch-callout: none) {
+  html[data-glow-spill]
+    .app-shell-scroll
+    :is([class^='bg-card'], [class*=' bg-card']):not(
+      [class*='bg-linear'],
+      [class*='bg-radial'],
+      [class*='bg-conic'],
+      [class*='bg-gradient'],
+      [class*='bg-[url'],
+      [class*='bg-(']
+    ) {
+    background-image: var(--glow-spill-surface);
+    background-attachment: fixed;
+  }
+}
+
+/* A glow texture picker tile: the top of the main column in miniature. Both layers are drawn at page scale
+   and shrunk, so a drawing keeps its proportions. The page's fade would leave too little of a drawing to
+   tell them apart at this size, so a tile fades straight down and dims the glow. Warp is pulled back to
+   show its streaks running out from the centre, and Starfield brought closer so single stars show. */
+.glow-texture-tile {
+  --glow-tile-scale: 0.3;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background-color: var(--background);
+}
+
+.glow-texture-tile::before,
+.glow-texture-tile::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: -1;
+  width: calc(100% / var(--glow-tile-scale));
+  height: calc(100% / var(--glow-tile-scale));
+  transform: translateX(-50%) scale(var(--glow-tile-scale));
+  transform-origin: top center;
+  pointer-events: none;
+}
+
+.glow-texture-tile::before {
+  background-image: var(--glow-texture);
+  background-position: top center;
+  background-size: var(--glow-texture-size);
+  background-repeat: var(--glow-texture-repeat);
+  -webkit-mask-image: linear-gradient(#000 40%, transparent);
+  mask-image: linear-gradient(#000 40%, transparent);
+}
+
+.glow-texture-tile::after {
+  background-image: var(--glow-image);
+  background-repeat: no-repeat;
+  opacity: 0.55;
+}
+
+.glow-texture-tile[data-glow-texture='warp'] {
+  --glow-tile-scale: 0.16;
+}
+
+.glow-texture-tile[data-glow-texture='starfield'] {
+  --glow-tile-scale: 0.4;
 }
 
 @layer base {

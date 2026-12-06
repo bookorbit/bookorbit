@@ -258,6 +258,27 @@ describe('useBookWindow', () => {
     expect(window.bookTotal.value).toBe(30)
   })
 
+  it('counts works apart from cards and books, and falls back to the books', async () => {
+    fetchMock.mockImplementation((_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { pagination: { page: number } }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...pageFor(body.pagination.page, 40), workTotal: 48, bookTotal: 55 }) })
+    })
+    const { window, query } = makeWindow()
+    await flush()
+
+    expect([window.total.value, window.workTotal.value, window.bookTotal.value]).toEqual([40, 48, 55])
+
+    window.removeBooks([1])
+    expect(window.workTotal.value).toBe(47)
+    window.prependBooks([makeBook(900)])
+    expect(window.workTotal.value).toBe(48)
+
+    mockBlocks(30)
+    query.value = { sort: [{ field: 'title', dir: 'desc' }] }
+    await flush()
+    expect(window.workTotal.value).toBe(30)
+  })
+
   it('discards in-flight block writes after a removal shifts indexes', async () => {
     mockBlocks(300)
     const { window } = makeWindow()

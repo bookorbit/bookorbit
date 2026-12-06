@@ -6,8 +6,14 @@ describe('entityCount', () => {
     expect(entityCount({ bookCount: 7 })).toBe(7)
   })
 
+  it('counts linked editions once when the server says how many works there are', () => {
+    expect(entityCount({ bookCount: 655, workCount: 473 })).toBe(473)
+    expect(entityCount({ bookCount: 655, workCount: 0 })).toBe(0)
+  })
+
   it('reports no badge rather than a misleading zero when the count is unavailable', () => {
     expect(entityCount({ bookCount: null })).toBeNull()
+    expect(entityCount({ bookCount: null, workCount: null })).toBeNull()
     expect(entityCount({})).toBeNull()
   })
 

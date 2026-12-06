@@ -2,6 +2,7 @@ import { BadGatewayException, BadRequestException, Injectable, Logger } from '@n
 import {
   AI_TEST_STEPS,
   AI_TEST_USAGE_FEATURE,
+  detectAiConnection,
   type AiConnectionTest,
   type AiConnectionTestResult,
   type AiFailureCode,
@@ -27,6 +28,8 @@ import { extractJson, validateJson } from './ai-json';
 import { AiLedgerRepository } from './ai-ledger.repository';
 import { aiMonthKey } from './ai-month';
 import { AiHttpService, AiNetworkError, type AiHttpRequest, type AiHttpResponse } from './ai-network';
+import { AiQuotaService, isQuotaWait } from './ai-quota.service';
+import { aiProviderTarget } from './ai-provider-target';
 import { scrubSecrets } from './ai-scrub';
 import { AiSettingsService } from './ai-settings.service';
 import { AI_IMAGE_TEST_SCHEMA, AI_IMAGE_TEST_USER, AI_TEST_MAX_OUTPUT_TOKENS, AI_TEST_SCHEMA, AI_TEST_SYSTEM, AI_TEST_USER } from './ai-try-sample';
@@ -78,6 +81,7 @@ export class AiConnectionTestService {
     private readonly ledger: AiLedgerRepository,
     private readonly http: AiHttpService,
     private readonly events: AiEventsService,
+    private readonly quota: AiQuotaService,
   ) {}
 
   /** Tests a saved connection, stores the result, and clears its failing state when it passes. */
@@ -94,9 +98,21 @@ export class AiConnectionTestService {
       result = this.blocked(row.baseUrl, model ?? slotModel, err.details.failure, err.message);
     }
 
+    const quotaStep = result.steps.find((step) => step.code === 'quota');
+    if (quotaStep && result.model) {
+      const wait = await this.quota.record(id, result.model, {
+        resetAfterSeconds: quotaStep.retryAfterSeconds ?? null,
+        message: quotaStep.message ?? null,
+      });
+      // The time jobs wait for, margin included, so the test and the row name the same minute.
+      if (wait.known) quotaStep.resetsAt = wait.until.toISOString();
+      // The provider answered, so what fails is the quota, not the connection.
+      if (row.failingSince && row.failingCode && RETEST_CODES.has(row.failingCode)) await this.connections.markHealthy(id);
+    }
     await this.repo.setLastTest(id, storedTest(result));
     if (result.ok) {
       if (row.failingSince) await this.connections.markHealthy(id);
+      if (result.model) await this.quota.clear(id, result.model);
       await this.clearSlotHealth(id, result.model);
     }
     this.logger.log(
@@ -109,12 +125,13 @@ export class AiConnectionTestService {
   async test(connection: ResolvedAiConnection, options: { model?: string; slotModel?: string | null } = {}): Promise<AiConnectionTestResult> {
     const adapter = AI_ADAPTERS[connection.apiType];
     const steps = Object.fromEntries(AI_TEST_STEPS.map((id) => [id, { id, ok: null }])) as Steps;
+    const target = aiProviderTarget(connection);
     const ctx: TestContext = {
       connection,
       adapter,
-      target: { baseUrl: connection.baseUrl, key: connection.key, headers: connection.headers },
+      target,
       steps,
-      secrets: AiConnectionService.secretsOf(connection),
+      secrets: AiConnectionService.secretsOf(target),
       send: (request) => this.http.send(request, { networkProfile: connection.networkProfile, timeoutMs: connection.timeoutMs }),
       prices: null,
       attempt: 0,
@@ -126,9 +143,9 @@ export class AiConnectionTestService {
     let jsonSupport: AiJsonSupport | null = null;
 
     if (steps.reach.ok && steps.key.ok !== false) {
-      model = options.model?.trim() || options.slotModel || firstTextModel(models);
+      model = options.model?.trim() || options.slotModel || firstTextModel(models, connection.baseUrl);
       if (!model) {
-        fail(steps.json, 'no-model', 'This provider has no model list; type the model name to test with');
+        fail(steps.json, 'no-model', 'No model to test with. Type the model name.');
       } else {
         ctx.prices = await this.pricesFor(connection.id, model, models);
         jsonSupport = await this.checkJson(ctx, model);
@@ -163,9 +180,10 @@ export class AiConnectionTestService {
       });
     }
     const adapter = AI_ADAPTERS[connection.apiType];
-    const secrets = AiConnectionService.secretsOf(connection);
+    const target = aiProviderTarget(connection);
+    const secrets = AiConnectionService.secretsOf(target);
     try {
-      return await adapter.listModels({ baseUrl: connection.baseUrl, key: connection.key, headers: connection.headers }, (request) =>
+      return await adapter.listModels(target, (request) =>
         this.http.send(request, { networkProfile: connection.networkProfile, timeoutMs: connection.timeoutMs }),
       );
     } catch (err) {
@@ -198,6 +216,80 @@ export class AiConnectionTestService {
         );
       }
     }
+  }
+
+  /**
+   * Every 15 minutes, asks again about each used-up quota still more than ten minutes from its
+   * reset: a proxy may free another account sooner, or someone may have used a free reset. Waits
+   * that ended long ago and that nothing cleared are dropped.
+   */
+  @SystemCron('*/15 * * * *')
+  async recheckQuotas(): Promise<void> {
+    const now = new Date();
+    try {
+      for (const wait of await this.quota.due(now)) {
+        try {
+          await this.probeQuota(wait.connectionId, wait.model);
+        } catch (err) {
+          await this.quota.touch(wait.connectionId, wait.model).catch(() => undefined);
+          this.logger.warn(
+            `[ai-quota] [check] connection=${wait.connectionId} model=${sanitizeLogValue(wait.model)} - Quota check failed to run: ${sanitizeLogValue(err instanceof Error ? err.message : String(err))}`,
+          );
+        }
+      }
+      await this.quota.removeEnded(now);
+    } catch (err) {
+      this.logger.warn(`[ai-quota] [check] - Quota checks failed: ${sanitizeLogValue(err instanceof Error ? err.message : String(err))}`);
+    }
+  }
+
+  /**
+   * One small request on the model. An answer ends the wait and resumes what waited on it; a
+   * quota refusal moves the wait to the newest reset, so a proxy's earlier one is picked up.
+   */
+  async probeQuota(connectionId: number, model: string): Promise<'clear' | 'quota' | 'unchanged'> {
+    const connection = await this.connections.resolveRow(await this.connections.getRow(connectionId));
+    const adapter = AI_ADAPTERS[connection.apiType];
+    const target = aiProviderTarget(connection);
+    const ctx: TestContext = {
+      connection,
+      adapter,
+      target,
+      steps: Object.fromEntries(AI_TEST_STEPS.map((id) => [id, { id, ok: null }])) as Steps,
+      secrets: AiConnectionService.secretsOf(target),
+      send: (request) => this.http.send(request, { networkProfile: connection.networkProfile, timeoutMs: connection.timeoutMs }),
+      prices: null,
+      attempt: 0,
+      omit: new Set(),
+    };
+    const request = adapter.buildRequest(target, {
+      model,
+      system: AI_TEST_SYSTEM,
+      messages: [{ role: 'user', content: AI_TEST_USER }],
+      json: 'none',
+      maxOutputTokens: AI_TEST_MAX_OUTPUT_TOKENS,
+      omit: new Set(),
+    });
+    let response: AiHttpResponse;
+    try {
+      response = await this.sendRecorded(ctx, request, model);
+    } catch (err) {
+      if (!(err instanceof AiNetworkError)) throw err;
+      await this.quota.touch(connectionId, model);
+      return 'unchanged';
+    }
+    if (response.status >= 200 && response.status < 300) {
+      await this.quota.clear(connectionId, model);
+      return 'clear';
+    }
+    const error = adapter.parseError(response);
+    const wait = error.resetAfterSeconds ?? error.retryAfterSeconds;
+    if (error.kind === 'rate-limited' && (error.quota || isQuotaWait(wait))) {
+      await this.quota.record(connectionId, model, { resetAfterSeconds: wait ?? null, message: scrubSecrets(error.message, ctx.secrets) || null });
+      return 'quota';
+    }
+    await this.quota.touch(connectionId, model);
+    return 'unchanged';
   }
 
   /** Rows 1 to 3: reach the server, the key, the model list. */
@@ -479,7 +571,12 @@ function failProvider(step: AiTestStep, error: AiProviderError, secrets: string[
     case 'model-missing':
       return fail(step, 'model-missing', message || 'Model not found');
     case 'rate-limited': {
-      const wait = error.retryAfterSeconds;
+      const wait = error.resetAfterSeconds ?? error.retryAfterSeconds;
+      if (isQuotaWait(wait) || (error.quota && wait === undefined)) {
+        return fail(step, 'quota', message || "The provider's usage quota is used up", {
+          ...(wait !== undefined ? { retryAfterSeconds: wait, resetsAt: new Date(Date.now() + wait * 1000).toISOString() } : {}),
+        });
+      }
       return fail(
         step,
         'rate-limited',
@@ -514,8 +611,12 @@ function readsSample(value: unknown): boolean {
   );
 }
 
-function firstTextModel(models: AiModelList | null): string | null {
+function firstTextModel(models: AiModelList | null, baseUrl: string): string | null {
   if (!models?.listed) return null;
+  if (detectAiConnection(baseUrl)?.preset === 'opencodezen') {
+    // Zen lists free chat models even though only the OpenCode client can call them.
+    return models.models.find(({ id }) => !NOT_TEXT_MODEL.test(id) && id !== 'big-pickle' && !id.endsWith('-free'))?.id ?? null;
+  }
   return (models.models.find((model) => !NOT_TEXT_MODEL.test(model.id)) ?? models.models[0])?.id ?? null;
 }
 

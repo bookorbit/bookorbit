@@ -3,6 +3,7 @@ import { OnGatewayConnection, OnGatewayDisconnect, SubscribeMessage, WebSocketGa
 import { Permission, STORY_GUIDE_FEATURE, type StoryGuideChangedEvent } from '@bookorbit/types';
 import { Server, Socket } from 'socket.io';
 
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { rejectSocketConnection, resolveSocketUser, trackSocketHandshake } from '../../common/utils/ws-auth.utils';
@@ -10,6 +11,9 @@ import { wsCorsOrigin } from '../../common/utils/ws-cors.utils';
 import { AI_JOB_CHANGED, AiJobChanges, type AiJobChange } from '../ai-jobs/ai-job-changes.service';
 import { AuthenticatorService } from '../auth/authenticator.service';
 import { BookService } from '../book/book.service';
+import { StoryGuideCopiesRepository } from './copies/story-guide-copies.repository';
+import { StoryGuideCopiesService } from './copies/story-guide-copies.service';
+import { StoryGuideImportChecks } from './sharing/story-guide-import-checks.service';
 import { StoryTextService } from './story-text.service';
 
 /** Changes heard within this window go out together, so a build's many writes reach a page as a few events. */
@@ -39,28 +43,42 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
   @WebSocketServer() server?: Server;
   private readonly logger = new Logger(StoryGuidesGateway.name);
   private readonly changedBooks = new Set<number>();
+  /** Those of them whose job moved, which the copies of their guide show too. */
+  private readonly builtBooks = new Set<number>();
   private queueChanged = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly handleChange = (change: AiJobChange): void => this.note(change);
   private stopHearingTexts: (() => void) | null = null;
+  private stopHearingCopies: (() => void) | null = null;
+  private stopHearingImports: (() => void) | null = null;
 
   constructor(
     private readonly authenticator: AuthenticatorService,
     private readonly books: BookService,
     private readonly changes: AiJobChanges,
     private readonly texts: StoryTextService,
+    private readonly bookChanges: BookChangesService,
+    private readonly copies: StoryGuideCopiesService,
+    private readonly copiesRepository: StoryGuideCopiesRepository,
+    private readonly imports: StoryGuideImportChecks,
   ) {}
 
   onModuleInit(): void {
     this.changes.on(AI_JOB_CHANGED, this.handleChange);
     // A page showing "Checking this book" is waiting for exactly this.
     this.stopHearingTexts = this.texts.onComputed((bookId) => this.noteBook(bookId));
+    this.stopHearingCopies = this.copies.onCarried((bookIds) => bookIds.forEach((bookId) => this.noteBook(bookId)));
+    this.stopHearingImports = this.imports.onChecked((bookId) => this.noteBook(bookId));
   }
 
   onModuleDestroy(): void {
     this.changes.off(AI_JOB_CHANGED, this.handleChange);
     this.stopHearingTexts?.();
     this.stopHearingTexts = null;
+    this.stopHearingCopies?.();
+    this.stopHearingCopies = null;
+    this.stopHearingImports?.();
+    this.stopHearingImports = null;
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
   }
@@ -99,26 +117,42 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
   }
 
   /** Sends what the last window heard. Public for tests; the timer calls it otherwise. */
-  flush(): void {
+  async flush(): Promise<void> {
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
-    const books = [...this.changedBooks];
+    const books = new Set(this.changedBooks);
+    const built = [...this.builtBooks];
     const queueChanged = this.queueChanged;
     this.changedBooks.clear();
+    this.builtBooks.clear();
     this.queueChanged = false;
     if (!this.server) return;
+    this.send(books);
+    if (queueChanged) this.server.emit('story-guide:queue-changed');
+    // A copy shows the progress of the guide it follows.
+    if (built.length === 0) return;
+    const following = await this.copiesRepository.booksWithCopiesFrom(built).catch(() => []);
+    this.send(following.filter((bookId) => !books.has(bookId)));
+  }
+
+  private send(books: Iterable<number>): void {
     for (const bookId of books) {
       const event: StoryGuideChangedEvent = { bookId };
-      this.server.to(bookRoom(bookId)).emit('story-guide:changed', event);
+      this.server?.to(bookRoom(bookId)).emit('story-guide:changed', event);
     }
-    if (queueChanged) this.server.emit('story-guide:queue-changed');
   }
 
   private note(change: AiJobChange): void {
     if (change.feature !== STORY_GUIDE_FEATURE) return;
     const bookId = change.subjectRef.bookId;
-    if (isBookId(bookId)) this.changedBooks.add(bookId);
-    if (change.kind === 'state') this.queueChanged = true;
+    if (isBookId(bookId)) {
+      this.changedBooks.add(bookId);
+      this.builtBooks.add(bookId);
+    }
+    if (change.kind === 'state') {
+      this.queueChanged = true;
+      if (isBookId(bookId)) this.bookChanges.notify({ bookIds: [bookId] });
+    }
     this.scheduleFlush();
   }
 
@@ -130,7 +164,7 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
 
   private scheduleFlush(): void {
     if (this.flushTimer) return;
-    this.flushTimer = setTimeout(() => this.flush(), STORY_GUIDE_PUSH_MS);
+    this.flushTimer = setTimeout(() => void this.flush(), STORY_GUIDE_PUSH_MS);
     this.flushTimer.unref?.();
   }
 

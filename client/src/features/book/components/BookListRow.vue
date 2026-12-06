@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { BookCard, BookFileRef } from '@bookorbit/types'
-import { getBookMediaProfile, getPrimaryBookFile } from '@bookorbit/types'
+import { getBookMediaProfile, getPrimaryBookFile, READER_OPENABLE_FORMATS } from '@bookorbit/types'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
-import { api } from '@/lib/api'
 import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
+import { toast } from 'vue-sonner'
 import {
   BookOpen,
   BookText,
@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Eye,
   ExternalLink,
+  FolderCog,
   FolderPlus,
   Headphones,
   LibraryBig,
@@ -24,11 +25,19 @@ import {
   Pencil,
   RefreshCw,
   Send,
-  Star,
   Trash2,
   TriangleAlert,
 } from '@lucide/vue'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCoverVersions } from '../composables/useCoverVersions'
 import { COVER_ASPECT_RATIO_KEY, DEFAULT_COVER_ASPECT_RATIO } from '../lib/cover-aspect-ratio'
@@ -36,13 +45,15 @@ import { useRefreshMetadata } from '../composables/useRefreshMetadata'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
-import { RATING_STARS, getRatingStarClass } from '@/features/book/lib/rating-stars'
-import { useDisplaySettings } from '@/composables/useDisplaySettings'
+import PersonalRatingStars from './PersonalRatingStars.vue'
+import { savePersonalRating } from '@/features/book/lib/personal-rating'
 import { displayPublishedDate } from '../lib/published-date'
-import { bookFormatEntries, formatKeyCode, type BookFormatEntry } from '@/features/book/lib/book-formats'
+import { bookFormatEntries, formatKeyCode, formatKeyName, type BookFormatEntry } from '@/features/book/lib/book-formats'
+import BookCreateMenuItems from './BookCreateMenuItems.vue'
 import { formatChipStyle } from '@/features/book/lib/format-colors'
 import ActivateLink from '@/components/ActivateLink.vue'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
+import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
 
 const COLLAPSED_SERIES_COVER_LIMIT = 3
 
@@ -62,13 +73,18 @@ type BookActionType = 'quick-view' | 'add-to-collection' | 'move-to-library' | '
 const emit = defineEmits<{
   action: [type: BookActionType]
   select: [event: MouseEvent]
-  'rating-change': [rating: number | null]
+  'update:book': [book: BookCard]
 }>()
 
 const { hasPermission } = usePermissions()
-const { hasLibraryPermission } = useLibraryPermissions()
+const { hasLibraryPermission, isReadOnlyLibrary } = useLibraryPermissions()
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
-const { thumbnailClickAction } = useDisplaySettings()
+const canDeleteBook = computed(() => hasLibraryPermission('library_delete_books', props.book?.libraryId, 'editor'))
+
+function handleDeleteBook() {
+  emit('action', 'delete')
+}
+
 const showSendDialog = ref(false)
 
 const collapsedSeries = computed(() => props.book.collapsedSeries ?? null)
@@ -97,8 +113,7 @@ const authorLine = computed(() => props.book.authors.join(', ') || null)
 const authorQuery = computed(() => props.book.authors[0] ?? null)
 const seriesLine = computed(() => {
   if (!props.book.seriesName) return null
-  const idx = props.book.seriesIndex
-  return idx != null ? `${props.book.seriesName} #${idx}` : props.book.seriesName
+  return seriesNameWithPosition(t, props.book.seriesName, props.book.seriesIndex, props.book.seriesUnit, props.book.seriesVolumeIndex)
 })
 
 const isMissing = computed(() => props.book.status === 'missing')
@@ -107,6 +122,9 @@ const mediaProfile = computed(() => getBookMediaProfile(props.book.files))
 const isAudiobook = computed(() => mediaProfile.value.primaryMediaKind === 'audiobook')
 const isComic = computed(() => mediaProfile.value.primaryMediaKind === 'comic')
 const formatEntries = computed(() => bookFormatEntries(props.book.files))
+const readableEntries = computed(() => formatEntries.value.filter((entry) => READER_OPENABLE_FORMATS.has(entry.files[0]!.format!.toLowerCase())))
+const canRead = computed(() => primaryFile.value !== null && !isMissing.value)
+const offersMove = computed(() => props.allowMoveToLibrary === true && canEditMetadata.value)
 
 const metaLine = computed(() => {
   const parts: string[] = []
@@ -118,26 +136,31 @@ const metaLine = computed(() => {
 
 const visibleTags = computed(() => props.book.genres.slice(0, 2))
 
-const localRating = ref<number | null>(props.book.rating)
-const hoverRating = ref<number | null>(null)
-const displayRating = computed(() => hoverRating.value ?? localRating.value)
+const localRating = ref<number | null>(props.book.ratingExact ?? props.book.rating)
+const isRatingLocked = computed(() => props.book.lockedFields.includes('rating'))
+const isSavingRating = ref(false)
 
 watch(
-  () => props.book.rating,
+  () => props.book.ratingExact ?? props.book.rating,
   (rating) => {
     localRating.value = rating ?? null
   },
 )
 
-async function setRating(star: number) {
-  const newRating = localRating.value === star ? null : star
-  localRating.value = newRating
-  emit('rating-change', newRating)
-  await api(`/api/v1/books/${props.book.id}/metadata`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ rating: newRating }),
-  })
+async function setRating(rating: number | null) {
+  if (isRatingLocked.value || isSavingRating.value) return
+  const bookId = props.book.id
+  isSavingRating.value = true
+  try {
+    const updated = await savePersonalRating(bookId, rating)
+    if (props.book.id !== bookId) return
+    localRating.value = updated.ratingExact ?? updated.rating
+    emit('update:book', { ...props.book, rating: updated.rating, ratingExact: updated.ratingExact })
+  } catch {
+    toast.error(t('book.bulkActions.ratingFailed'))
+  } finally {
+    isSavingRating.value = false
+  }
 }
 
 const { coverUrl } = useCoverVersions()
@@ -164,6 +187,38 @@ function formatButtonClasses(entry: BookFormatEntry): string {
 
 function formatButtonStyle(entry: BookFormatEntry): Record<string, string> | undefined {
   return entry.readAlong ? formatChipStyle(entry.key, 'solid') : undefined
+}
+
+function readEntryLabel(entry: BookFormatEntry): string {
+  return entry.audio && entry.files.length > 1 ? t('book.file.audiobook') : formatKeyName(entry.key)
+}
+
+function openEntry(entry: BookFormatEntry) {
+  openFile(entry.files[0]!)
+}
+
+function openQuickView() {
+  emit('action', 'quick-view')
+}
+
+function openEditMetadata() {
+  void router.push({ name: 'book-detail', params: { bookId: props.book.id }, query: { tab: 'edit' } })
+}
+
+function handleRefreshMetadata() {
+  void refreshWithFeedback(props.book.id)
+}
+
+function handleAddToCollection() {
+  emit('action', 'add-to-collection')
+}
+
+function handleMoveToLibrary() {
+  emit('action', 'move-to-library')
+}
+
+function openSendDialog() {
+  showSendDialog.value = true
 }
 
 function formatButtonTooltip(entry: BookFormatEntry): string {
@@ -224,12 +279,7 @@ function handleRowClick(event: MouseEvent) {
     return
   }
 
-  if (thumbnailClickAction.value === 'details') {
-    openBookDetails()
-    return
-  }
-
-  emit('action', 'quick-view')
+  openBookDetails()
 }
 
 function handleRowAuxClick(event: MouseEvent) {
@@ -411,15 +461,8 @@ function handleRowAuxClick(event: MouseEvent) {
     <!-- Right badges + actions -->
     <div v-if="!selectionMode" class="flex items-center gap-1.5 shrink-0" @click.stop @auxclick.stop>
       <!-- Star rating -->
-      <div class="hidden sm:flex items-center gap-0.5" @mouseleave="hoverRating = null">
-        <Tooltip v-for="star in RATING_STARS" :key="star">
-          <TooltipTrigger as-child>
-            <button class="p-0.5 transition-colors" @mouseenter="hoverRating = star" @click="setRating(star)">
-              <Star class="size-3" :class="getRatingStarClass(star, displayRating)" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>{{ t('book.actions.rate', { star }) }}</TooltipContent>
-        </Tooltip>
+      <div class="hidden sm:flex items-center">
+        <PersonalRatingStars :rating="localRating" :interactive="!isRatingLocked" :disabled="isSavingRating" :size="12" @rate="setRating" />
       </div>
 
       <!-- Format badges -->
@@ -457,15 +500,26 @@ function handleRowAuxClick(event: MouseEvent) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem :disabled="!primaryFile || isMissing" @click="primaryFile && !isMissing && openFile(primaryFile)">
-            <BookOpen class="size-4 mr-2" />
-            {{ t('book.actions.read') }}
-          </DropdownMenuItem>
-          <DropdownMenuItem :disabled="!primaryFile || isMissing" @click="peekPrimaryFile">
-            <Eye class="size-4 mr-2" />
-            {{ t('book.actions.peek') }}
-          </DropdownMenuItem>
-          <DropdownMenuItem @click="emit('action', 'quick-view')">
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger :disabled="!canRead" data-testid="book-menu-read">
+              <BookOpen class="size-4 mr-2" />
+              {{ t('book.actions.read') }}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuItem v-for="entry in readableEntries" :key="entry.key" @click="openEntry(entry)">
+                <span>{{ readEntryLabel(entry) }}</span>
+                <span v-if="entry.primary && readableEntries.length > 1" class="ml-auto pl-4 text-[10px] text-primary">{{
+                  t('book.file.primary')
+                }}</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem @click="peekPrimaryFile">
+                <Eye class="size-4 mr-2" />
+                {{ t('book.actions.peek') }}
+              </DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuItem @click="openQuickView">
             <PanelRight class="size-4 mr-2" />
             {{ t('book.actions.quickView') }}
           </DropdownMenuItem>
@@ -478,33 +532,54 @@ function handleRowAuxClick(event: MouseEvent) {
             {{ t('common.openInNewTab') }}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem v-if="canEditMetadata" @click="router.push({ name: 'book-detail', params: { bookId: book.id }, query: { tab: 'edit' } })">
-            <Pencil class="size-4 mr-2" />
-            {{ t('book.actions.editMetadata') }}
-          </DropdownMenuItem>
-          <DropdownMenuItem v-if="canEditMetadata" :disabled="refreshing" @click="refreshWithFeedback(book.id)">
-            <Loader2 v-if="refreshing" class="size-4 mr-2 animate-spin" />
-            <RefreshCw v-else class="size-4 mr-2" />
-            {{ t('book.actions.refreshMetadata') }}
-          </DropdownMenuItem>
-          <DropdownMenuItem v-if="allowMoveToLibrary && canEditMetadata" @click="emit('action', 'move-to-library')">
-            <FolderInput class="size-4 mr-2" />
-            {{ t('book.move.action') }}
-          </DropdownMenuItem>
-          <DropdownMenuItem @click="emit('action', 'add-to-collection')">
+          <DropdownMenuSub v-if="offersMove">
+            <DropdownMenuSubTrigger data-testid="book-menu-organize">
+              <FolderCog class="size-4 mr-2" />
+              {{ t('book.actions.organize') }}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuItem @click="handleAddToCollection">
+                <FolderPlus class="size-4 mr-2" />
+                {{ t('book.actions.addToCollection') }}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                :disabled="isReadOnlyLibrary(book?.libraryId)"
+                :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
+                @click="handleMoveToLibrary"
+              >
+                <FolderInput class="size-4 mr-2" />
+                {{ t('book.move.action') }}
+              </DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuItem v-else @click="handleAddToCollection">
             <FolderPlus class="size-4 mr-2" />
             {{ t('book.actions.addToCollection') }}
           </DropdownMenuItem>
-          <DropdownMenuItem v-if="hasPermission('email_send')" @click="showSendDialog = true">
+          <DropdownMenuSub v-if="canEditMetadata">
+            <DropdownMenuSubTrigger data-testid="book-menu-metadata">
+              <Pencil class="size-4 mr-2" />
+              {{ t('book.actions.metadata') }}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuItem @click="openEditMetadata">
+                <Pencil class="size-4 mr-2" />
+                {{ t('book.actions.editMetadata') }}
+              </DropdownMenuItem>
+              <DropdownMenuItem :disabled="refreshing" @click="handleRefreshMetadata">
+                <Loader2 v-if="refreshing" class="size-4 mr-2 animate-spin" />
+                <RefreshCw v-else class="size-4 mr-2" />
+                {{ t('book.actions.refreshMetadata') }}
+              </DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <BookCreateMenuItems :book="book" />
+          <DropdownMenuItem v-if="hasPermission('email_send')" @click="openSendDialog">
             <Send class="size-4 mr-2" />
             {{ t('book.actions.sendViaEmail') }}
           </DropdownMenuItem>
-          <DropdownMenuSeparator v-if="hasPermission('library_delete_books')" />
-          <DropdownMenuItem
-            v-if="hasPermission('library_delete_books')"
-            class="text-destructive focus:text-destructive"
-            @click="emit('action', 'delete')"
-          >
+          <DropdownMenuSeparator v-if="canDeleteBook" />
+          <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
             <Trash2 class="size-4 mr-2" />
             {{ t('common.delete') }}
           </DropdownMenuItem>

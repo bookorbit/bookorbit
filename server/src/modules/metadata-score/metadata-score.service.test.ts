@@ -56,8 +56,9 @@ function makeService() {
     setMetadataScoreWeights: vi.fn(),
   };
 
-  const service = new MetadataScoreService(repo as never, scorer as never, appSettings as never);
-  return { service, repo, scorer, appSettings };
+  const bookChanges = { notify: vi.fn() };
+  const service = new MetadataScoreService(repo as never, scorer as never, appSettings as never, bookChanges as never);
+  return { service, repo, scorer, appSettings, bookChanges };
 }
 
 async function waitForNonRunningStatus(service: MetadataScoreService): Promise<void> {
@@ -129,6 +130,63 @@ describe('MetadataScoreService', () => {
 
     expect(scorer.compute).not.toHaveBeenCalled();
     expect(repo.updateMetadataScore).not.toHaveBeenCalled();
+  });
+
+  it('announces a book only once its new score is saved', async () => {
+    const { service, repo, scorer, appSettings, bookChanges } = makeService();
+    repo.loadScoreData.mockResolvedValue({ title: 'Dune' });
+    appSettings.getMetadataScoreWeights.mockResolvedValue(makeWeights());
+    scorer.compute.mockReturnValue(87);
+    repo.updateMetadataScore.mockImplementation(() => {
+      expect(bookChanges.notify).not.toHaveBeenCalled();
+      return Promise.resolve();
+    });
+
+    await service.calculateAndSave(12);
+
+    expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ bookIds: [12] });
+  });
+
+  it('announces many books as one change', async () => {
+    const { service, repo, scorer, appSettings, bookChanges } = makeService();
+    repo.loadScoreData.mockResolvedValue({ title: 'Dune' });
+    appSettings.getMetadataScoreWeights.mockResolvedValue(makeWeights());
+    scorer.compute.mockReturnValue(87);
+
+    await service.calculateAndSaveMany([1, 2, 2, 3]);
+
+    expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ bookIds: [1, 2, 3] });
+  });
+
+  it('still announces the metadata write when scoring it fails', async () => {
+    const { service, repo, appSettings, bookChanges } = makeService();
+    appSettings.getMetadataScoreWeights.mockResolvedValue(makeWeights());
+    repo.loadScoreData.mockRejectedValue(new Error('db down'));
+
+    await expect(service.calculateAndSave(12)).rejects.toThrow('db down');
+    await expect(service.calculateAndSaveMany([13, 14])).rejects.toThrow('db down');
+
+    expect(bookChanges.notify.mock.calls).toEqual([[{ bookIds: [12] }], [{ bookIds: [13, 14] }]]);
+  });
+
+  it('announces a full recalculation once, to everyone', async () => {
+    const { service, repo, scorer, appSettings, bookChanges } = makeService();
+    appSettings.getMetadataScoreWeights.mockResolvedValue(makeWeights());
+    scorer.compute.mockReturnValue(50);
+    repo.loadScoreDataPage
+      .mockResolvedValueOnce({
+        rows: [
+          { bookId: 1, data: {} },
+          { bookId: 2, data: {} },
+        ],
+        nextCursor: 2,
+      })
+      .mockResolvedValueOnce({ rows: [], nextCursor: null });
+
+    service.requestRecalculation(MetadataRecalculationTrigger.MANUAL);
+    await waitForNonRunningStatus(service);
+
+    expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ everyone: true });
   });
 
   it('serializes concurrent score calculations for the same book', async () => {

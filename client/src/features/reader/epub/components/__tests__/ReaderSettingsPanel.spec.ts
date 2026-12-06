@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { computed, ref } from 'vue'
 import type { UserFont } from '@bookorbit/types'
 import { fontCssFamilyGroupName } from '@bookorbit/types'
+import { i18n } from '@/i18n'
 import ReaderSettingsPanel from '../ReaderSettingsPanel.vue'
 import type { ReaderState } from '../../composables/useReaderState'
 import type { FontFamily, useCustomFonts } from '../../composables/useCustomFonts'
@@ -34,7 +35,7 @@ function makeState(overrides: Partial<ReaderState> = {}): ReaderState {
 
 function mountPanel(props: Partial<InstanceType<typeof ReaderSettingsPanel>['$props']> = {}) {
   return mount(ReaderSettingsPanel, {
-    props: { state: makeState(), ...props },
+    props: { state: makeState(), toolbarPinnedByDefault: false, toolbarPinned: false, ...props },
   })
 }
 
@@ -119,6 +120,20 @@ function makeCustomFonts(families: FontFamily[]) {
 }
 
 describe('ReaderSettingsPanel', () => {
+  it('changes the opening preference independently of the current toolbar pin', async () => {
+    i18n.global.locale.value = 'en'
+    const wrapper = mountPanel({ toolbarPinned: true })
+    const pinPreference = switchByLabel(wrapper, 'Pin toolbar by default')
+
+    expect(pinPreference?.attributes('aria-checked')).toBe('false')
+    await pinPreference?.trigger('click')
+    expect(wrapper.emitted('update:toolbarPinnedByDefault')).toEqual([[true]])
+    expect(wrapper.emitted('toggleToolbarPin')).toBeUndefined()
+
+    await buttonByText(wrapper, 'Unpin toolbar')?.trigger('click')
+    expect(wrapper.emitted('toggleToolbarPin')).toEqual([[]])
+  })
+
   it('presents every reflowable setting without tab navigation', () => {
     const wrapper = mountPanel()
 

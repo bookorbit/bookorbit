@@ -8,6 +8,7 @@ import type { AiConnectionRepository } from './ai-connection.repository';
 import { AI_EVENTS, AiEventsService } from './ai-events.service';
 import type { AiLedgerRepository } from './ai-ledger.repository';
 import { scrubSecrets } from './ai-scrub';
+import { createInMemoryAiQuota } from './testing/in-memory-ai-quota';
 import { AiSecretsService } from './ai-secrets.service';
 
 const ENV_KEY = 'a'.repeat(64);
@@ -83,7 +84,13 @@ const ledger = { connectionMonthTotals: vi.fn().mockResolvedValue(new Map()) } a
 
 function build(envKey: string | undefined, repo = new MemoryRepo()) {
   const events = new AiEventsService();
-  const service = new AiConnectionService(repo as unknown as AiConnectionRepository, ledger, secretsWith(envKey), events);
+  const service = new AiConnectionService(
+    repo as unknown as AiConnectionRepository,
+    ledger,
+    secretsWith(envKey),
+    events,
+    createInMemoryAiQuota(events).quota,
+  );
   return { service, repo, events };
 }
 

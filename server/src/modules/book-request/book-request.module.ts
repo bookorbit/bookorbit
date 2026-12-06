@@ -1,3 +1,4 @@
+import { PathModule } from '../path/path.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { SetupOverviewModule } from '../setup-overview/setup-overview.module';
 
@@ -57,6 +58,7 @@ import { PluginInstallService } from './indexers/plugins/plugin-install.service'
 import { PluginUpdateService } from './indexers/plugins/plugin-update.service';
 import { IndexerRepository } from './indexers/indexer.repository';
 import { IndexerSearchService } from './indexers/indexer-search.service';
+import { ReleaseCoverService } from './indexers/release-cover.service';
 import { TorznabAdapter } from './indexers/adapters/torznab.adapter';
 import { NewznabAdapter } from './indexers/adapters/newznab.adapter';
 import { BookRequestDownloadRepository } from './fulfillment/book-request-download.repository';
@@ -68,6 +70,10 @@ import { RequestAutomationSearchDelay } from './fulfillment/request-automation-s
 import { RequestAutomationSettingsService } from './fulfillment/request-automation-settings.service';
 import { RequestFulfillmentService } from './fulfillment/request-fulfillment.service';
 import { RequestImportService } from './fulfillment/request-import.service';
+import { RequestUploadFileRepository } from './fulfillment/request-upload-file.repository';
+import { RequestUploadService } from './fulfillment/request-upload.service';
+import { RequestUploadStorageService } from './fulfillment/request-upload-storage.service';
+import { RequestUploadReceiver } from '../upload/request-upload-receiver';
 import { RequestSeedService } from './fulfillment/request-seed.service';
 import { RequestUserCleanupService } from './fulfillment/request-user-cleanup.service';
 import { RequestCompanionService } from './fulfillment/request-companion.service';
@@ -80,6 +86,7 @@ import { RequestWatchdogService } from './fulfillment/request-watchdog.service';
  */
 @Module({
   imports: [
+    PathModule,
     SetupOverviewModule,
     LibraryModule,
     AppSettingsModule,
@@ -152,6 +159,7 @@ import { RequestWatchdogService } from './fulfillment/request-watchdog.service';
     PluginLoaderService,
     IndexerCredentialStore,
     IndexerSearchService,
+    ReleaseCoverService,
     IndexerKeepaliveService,
     IndexerOperationLock,
     TorznabAdapter,
@@ -167,6 +175,11 @@ import { RequestWatchdogService } from './fulfillment/request-watchdog.service';
     DownloadRemovalService,
     RequestFulfillmentService,
     RequestImportService,
+    RequestUploadFileRepository,
+    RequestUploadStorageService,
+    RequestUploadService,
+    // How a `book_request` upload session reaches this module without the upload module importing it.
+    { provide: RequestUploadReceiver, useExisting: RequestUploadService },
     RequestCompanionService,
     RequestVerificationService,
     RequestSeedService,

@@ -1,0 +1,17 @@
+{
+  "status": 429,
+  "headers": {
+    "content-type": "application/json",
+    "retry-after": "1119"
+  },
+  "body": {
+    "error": {
+      "code": "model_cooldown",
+      "last_upstream_error": "usage_limit_reached: The usage limit has been reached",
+      "message": "All credentials for model gpt-6.1-terra are cooling down (last error: usage_limit_reached: The usage limit has been reached)",
+      "model": "gpt-6.1-terra",
+      "reset_seconds": 1119,
+      "reset_time": "18m39s"
+    }
+  }
+}

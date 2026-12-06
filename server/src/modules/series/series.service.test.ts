@@ -57,7 +57,6 @@ describe('SeriesService', () => {
   };
 
   const libraryService = {
-    findAll: vi.fn(),
     findAccessibleLibraryIds: vi.fn(),
   };
 
@@ -71,7 +70,6 @@ describe('SeriesService', () => {
       libraryService as any,
       { enrichCardFaces: vi.fn().mockResolvedValue(undefined) } as any,
     );
-    libraryService.findAll.mockResolvedValue([{ id: 1 }, { id: 2 }]);
     libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
   });
 
@@ -93,7 +91,7 @@ describe('SeriesService', () => {
 
   describe('findAll', () => {
     it('returns empty page when user has no library access', async () => {
-      libraryService.findAll.mockResolvedValue([]);
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([]);
       const result = await service.findAll(reqUser(), { page: 0, size: 50 });
       expect(result).toEqual({ items: [], total: 0, page: 0, size: 50, facets: EMPTY_FACETS });
       expect(seriesRepo.findPage).not.toHaveBeenCalled();
@@ -288,7 +286,7 @@ describe('SeriesService', () => {
 
   describe('findBooks', () => {
     it('throws NotFoundException when no libraries accessible', async () => {
-      libraryService.findAll.mockResolvedValue([]);
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([]);
       await expect(service.findBooks(reqUser(), 42, {})).rejects.toBeInstanceOf(NotFoundException);
     });
 
@@ -396,6 +394,29 @@ describe('SeriesService', () => {
         readVolumeCount: 2,
         possibleGaps: [3],
       });
+    });
+
+    it('counts the chapters read beside the volumes', async () => {
+      seriesRepo.findDetail.mockResolvedValue({
+        id: 42,
+        name: 'Mixed',
+        bookCount: 4,
+        readCount: 3,
+        authors: [],
+        indices: ['1', '2', '80', '81'],
+        expectedBookCount: null,
+        members: [
+          { seriesIndex: '1', unit: 'volume', status: 'read' },
+          { seriesIndex: '2', unit: 'volume', status: null },
+          { seriesIndex: '80', unit: 'chapter', status: 'read' },
+          { seriesIndex: '81', unit: 'issue', status: 'read' },
+        ],
+      });
+      seriesRepo.findBookIds.mockResolvedValue({ bookIds: [], total: 4 });
+
+      const result = await service.findBooks(reqUser(), 42, {});
+
+      expect(result.seriesInfo).toMatchObject({ ownedVolumeCount: 2, readVolumeCount: 1, chapterReadCount: 2 });
     });
 
     it('preserves book order from repository', async () => {
@@ -714,7 +735,7 @@ describe('SeriesService', () => {
       seriesRepo.findNextReadableBook.mockResolvedValue(row);
 
       await expect(service.findNextBook(reqUser(), 42, 90, { formatGroup: 'cbx' })).resolves.toEqual({
-        next: { bookId: 91, fileId: 501, format: 'cbr', title: 'Issue 10', seriesIndex: '10' },
+        next: { bookId: 91, fileId: 501, format: 'cbr', title: 'Issue 10', seriesIndex: '10', seriesUnit: null, seriesVolumeIndex: null },
       });
     });
 
@@ -760,7 +781,7 @@ describe('SeriesService', () => {
     });
 
     it('returns no next book without querying when the user has no library access', async () => {
-      libraryService.findAll.mockResolvedValue([]);
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([]);
 
       await expect(service.findNextBook(reqUser(), 42, 90, {})).resolves.toEqual({ next: null });
       expect(seriesRepo.findNextReadableBook).not.toHaveBeenCalled();

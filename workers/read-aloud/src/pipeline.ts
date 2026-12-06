@@ -96,14 +96,12 @@ export const pipeline: Pipeline = {
       if (message.startsWith("Found existing emissions for ")) cached += 1;
     });
     const job = context.job;
+    const engineOptions = job.ctcServer
+      ? { engine: "ctc-server" as const, serverUrl: job.ctcServer.url, serverApiKey: job.ctcServer.apiKey }
+      : { engine: "ctc-local" as const, device: job.device, dtype: job.dtype, batchSize: job.batchSize };
     await emit(context.paths.processedAudioDir, context.paths.emissionsDir, {
-      engine: job.ctcServer ? "ctc-server" : "ctc-local",
-      serverUrl: job.ctcServer?.url,
-      serverApiKey: job.ctcServer?.apiKey ?? undefined,
-      device: job.device,
+      ...engineOptions,
       model: job.model,
-      dtype: job.dtype,
-      batchSize: job.batchSize,
       language: new Intl.Locale(job.language),
       concurrency: 1,
       signal: context.signal,

@@ -144,6 +144,78 @@ describe('buildComicInfoXml', () => {
 
       expect(volumeOf('Bone', existing)).toBeUndefined();
     });
+
+    it('keeps the integer the file has when the volume name cannot replace it', () => {
+      const existing = `<?xml version="1.0"?><ComicInfo><Series>Bone</Series><Volume>1991</Volume></ComicInfo>`;
+
+      expect(volumeOf('Bone', existing)).toBe('1991');
+      expect(volumeOf('3', existing)).toBe('3');
+      expect(volumeOf('', existing)).toBeUndefined();
+    });
+  });
+
+  describe('publication date', () => {
+    function dateOf(existing: string, payload: { publishedYear?: number | null; publishedDate?: string | null }) {
+      const xml = buildComicInfoXml(`<ComicInfo>${existing}</ComicInfo>`, payload, new Set(['publishedDate', 'publishedYear']));
+      const { Year, Month, Day } = (parser.parse(xml) as { ComicInfo: Record<string, string> }).ComicInfo;
+      return [Year, Month, Day];
+    }
+
+    it('keeps a month without a day while the year stands', () => {
+      expect(dateOf('<Year>1991</Year><Month>7</Month>', { publishedYear: 1991 })).toEqual(['1991', '7', undefined]);
+    });
+
+    it('drops the month and day when the year changes or a full date was cut to its year', () => {
+      expect(dateOf('<Year>1991</Year><Month>7</Month>', { publishedYear: 1992 })).toEqual(['1992', undefined, undefined]);
+      expect(dateOf('<Year>1991</Year><Month>7</Month><Day>2</Day>', { publishedYear: 1991 })).toEqual(['1991', undefined, undefined]);
+      expect(dateOf('<Year>1991</Year><Month>7</Month>', {})).toEqual([undefined, undefined, undefined]);
+    });
+  });
+
+  describe('Web', () => {
+    const METRON = 'https://metron.cloud/issue/bone-1991-39/';
+    const COMIC_VINE = 'https://comicvine.gamespot.com/bone-39/4000-140529/';
+
+    function webOf(existing: string, payload: Parameters<typeof buildComicInfoXml>[1]): string | undefined {
+      const xml = buildComicInfoXml(`<ComicInfo><Web>${existing}</Web></ComicInfo>`, payload, new Set(['goodreadsId', 'comicvineId']));
+      return (parser.parse(xml) as { ComicInfo: Record<string, string> }).ComicInfo.Web;
+    }
+
+    it('keeps a link BookOrbit does not manage, with or without a provider id', () => {
+      expect(webOf(METRON, {})).toBe(METRON);
+      expect(webOf(METRON, { comicvineId: '140529' })).toBe(`https://comicvine.gamespot.com/-/4000-140529/ ${METRON}`);
+    });
+
+    it('keeps the link the file has for a provider record that has not changed', () => {
+      expect(webOf(`${COMIC_VINE} ${METRON}`, { comicvineId: '140529' })).toBe(`${COMIC_VINE} ${METRON}`);
+    });
+
+    it('drops only the link to a record the book no longer points at', () => {
+      expect(webOf(`${COMIC_VINE} ${METRON}`, { comicvineId: null })).toBe(METRON);
+      expect(webOf(`${COMIC_VINE} ${METRON}`, { comicvineId: '7' })).toBe(`https://comicvine.gamespot.com/-/4000-7/ ${METRON}`);
+      expect(webOf(COMIC_VINE, { comicvineId: null })).toBeUndefined();
+    });
+  });
+
+  it('keeps the rest of a document full of character references', () => {
+    const review = '&quot;caf&#233;&quot; '.repeat(5_000).trim();
+
+    const xml = buildComicInfoXml(`<ComicInfo><Editor>Editor</Editor><Review>${review}</Review></ComicInfo>`, { title: 'New' }, new Set(['title']));
+
+    const parsed = parser.parse(xml) as { ComicInfo: Record<string, string> };
+    expect(parsed.ComicInfo.Editor).toBe('Editor');
+    expect(parsed.ComicInfo.Review).toHaveLength('"caf\u00e9" '.length * 5_000 - 1);
+  });
+
+  it('returns elements it does not manage exactly as they were', () => {
+    const existing =
+      '<ComicInfo><AlternateNumber>001</AlternateNumber><StoryArcNumber>1.10</StoryArcNumber><Review>a caf&#233; &amp; a bar</Review></ComicInfo>';
+
+    const xml = buildComicInfoXml(existing, { title: 'New' }, new Set(['title']));
+
+    expect(xml).toContain('<AlternateNumber>001</AlternateNumber>');
+    expect(xml).toContain('<StoryArcNumber>1.10</StoryArcNumber>');
+    expect(xml).toContain('<Review>a caf\u00e9 &amp; a bar</Review>');
   });
 
   it('emits elements in ComicInfo schema sequence order', () => {
@@ -212,6 +284,22 @@ describe('buildComicInfoXml', () => {
       'GTIN',
       'CustomThing',
     ]);
+  });
+
+  it.each([
+    [1, '1.0'],
+    [4, '4.0'],
+    [5, '5.0'],
+  ])('writes a rating of %i stars as it is, since CommunityRating also goes to five', (rating, written) => {
+    expect(buildComicInfoXml(null, { rating }, new Set(['rating']))).toContain(`<CommunityRating>${written}</CommunityRating>`);
+  });
+
+  it.each([
+    [6, '3.0'],
+    [7, '3.5'],
+    [10, '5.0'],
+  ])('halves a rating of %i, which an import can only have brought from a ten-point scale', (rating, written) => {
+    expect(buildComicInfoXml(null, { rating }, new Set(['rating']))).toContain(`<CommunityRating>${written}</CommunityRating>`);
   });
 
   it('omits Month and Day when the published date carries no month or day', () => {

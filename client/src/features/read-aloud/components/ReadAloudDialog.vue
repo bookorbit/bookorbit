@@ -15,6 +15,7 @@ import {
 import { formatBytes } from '@/lib/formatting'
 import { formatLanguageName } from '@/i18n/formatters'
 import { Select } from '@/components/ui/select'
+import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useReadAloudPreferences } from '../composables/useReadAloudPreferences'
 import { deviceLabel, formatReadAloudDuration } from '../lib/read-aloud'
@@ -25,6 +26,8 @@ const MODEL_NAMES: Record<string, string> = { quartznet15x5: 'QuartzNet15x5' }
 
 const props = defineProps<{
   open: boolean
+  opener?: HTMLElement | null
+  bookTitle?: string | null
   capability: ReadAloudCapability
   defaultLanguage: string | null
   /** A previous job's input, for "Start over"; null starts from the book's defaults. */
@@ -39,6 +42,10 @@ const emit = defineEmits<{ close: []; create: [input: CreateReadAloudJobRequest]
 const { t, locale } = useI18n()
 const { hasPermission } = usePermissions()
 const preferences = useReadAloudPreferences()
+const { supportsFeature } = useAppInfo()
+const canSaveHighlighting = computed(() => supportsFeature('bulk-book-generation'))
+const highlightingSaveFailed = ref(false)
+let highlightingChanged = false
 const savingDefault = preferences.saving
 const ids = useId()
 const trackListId = `${ids}-tracks`
@@ -140,7 +147,14 @@ const lowDiskWarning = computed(() => {
   return t('book.detail.files.readAloud.dialog.lowDisk', { needed: formatBytes(needed), free: formatBytes(free) })
 })
 
-const canSubmit = computed(() => epubFileId.value !== null && includedTrackIds.value.length > 0 && language.value.length > 0 && !props.busy)
+const canSubmit = computed(
+  () =>
+    epubFileId.value !== null &&
+    includedTrackIds.value.length > 0 &&
+    language.value.length > 0 &&
+    !props.busy &&
+    (!canSaveHighlighting.value || props.initial !== null || preferences.loaded.value),
+)
 
 function isSupportedLanguage(code: string): boolean {
   return (props.capability.supportedLanguages as readonly string[]).includes(code)
@@ -183,7 +197,9 @@ function initialise(): void {
   language.value = preferredLanguage()
   defaultSaved.value = false
   defaultSaveFailed.value = false
-  granularity.value = initial?.granularity ?? 'sentence'
+  granularity.value = initial?.granularity ?? preferences.defaultGranularity.value ?? 'sentence'
+  highlightingChanged = false
+  highlightingSaveFailed.value = false
 
   const existingIds = capability.existingReadAlongs.map((file) => file.fileId)
   existingChoice.value =
@@ -221,7 +237,7 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return
-    returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    returnFocusTo = props.opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     initialise()
     void loadPreferences()
   },
@@ -231,7 +247,9 @@ watch(
 /** The saved default arrives after the dialog opens; it only fills a selection nobody has made yet. */
 async function loadPreferences(): Promise<void> {
   await preferences.load()
-  if (props.open && !language.value) language.value = preferredLanguage()
+  if (!props.open) return
+  if (!language.value) language.value = preferredLanguage()
+  if (!props.initial && !highlightingChanged) granularity.value = preferences.defaultGranularity.value ?? 'sentence'
 }
 
 watch(language, () => {
@@ -285,6 +303,16 @@ async function handleSetDefaultLanguage(): Promise<void> {
   document.getElementById(`${ids}-language`)?.focus()
 }
 
+function handleHighlightingChange(): void {
+  highlightingChanged = true
+  highlightingSaveFailed.value = false
+}
+
+async function handleSetDefaultHighlighting(): Promise<void> {
+  if (preferences.saving.value || granularity.value === preferences.defaultGranularity.value) return
+  highlightingSaveFailed.value = !(await preferences.saveDefaultGranularity(granularity.value))
+}
+
 function existingOrigin(generatedByJobId: string | null): string {
   return generatedByJobId ? t('book.detail.files.readAloud.dialog.existing.generated') : t('book.detail.files.readAloud.dialog.existing.imported')
 }
@@ -317,6 +345,7 @@ function handleSubmit(): void {
           <div class="min-w-0 flex-1">
             <DialogTitle class="text-base font-semibold text-foreground">{{ t('book.detail.files.readAloud.dialog.title') }}</DialogTitle>
             <DialogDescription class="mt-1 text-sm text-muted-foreground">
+              <span v-if="bookTitle" class="mb-1 block break-words font-medium text-foreground">{{ bookTitle }}</span>
               {{ t('book.detail.files.readAloud.dialog.description') }}
             </DialogDescription>
           </div>
@@ -527,6 +556,7 @@ function handleSubmit(): void {
               <label class="flex cursor-pointer items-start gap-3 rounded-md px-1 py-1">
                 <input
                   v-model="granularity"
+                  @change="handleHighlightingChange"
                   type="radio"
                   :name="`${ids}-granularity`"
                   value="sentence"
@@ -540,6 +570,7 @@ function handleSubmit(): void {
               <label class="flex cursor-pointer items-start gap-3 rounded-md px-1 py-1">
                 <input
                   v-model="granularity"
+                  @change="handleHighlightingChange"
                   type="radio"
                   :name="`${ids}-granularity`"
                   value="word"
@@ -558,6 +589,19 @@ function handleSubmit(): void {
                 </span>
               </label>
             </div>
+            <button
+              v-if="canSaveHighlighting && preferences.loaded.value"
+              type="button"
+              class="mt-2 rounded text-xs font-medium underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
+              :class="granularity === preferences.defaultGranularity.value ? 'text-muted-foreground' : 'text-foreground underline'"
+              :aria-disabled="savingDefault || granularity === preferences.defaultGranularity.value"
+              @click="handleSetDefaultHighlighting"
+            >
+              {{
+                t(granularity === preferences.defaultGranularity.value ? 'book.generation.highlightingDefault' : 'book.generation.saveHighlighting')
+              }}
+            </button>
+            <p v-if="highlightingSaveFailed" role="alert" class="mt-1 text-xs text-destructive">{{ t('book.generation.saveHighlightingFailed') }}</p>
           </fieldset>
 
           <!-- What runs it -->

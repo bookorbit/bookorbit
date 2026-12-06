@@ -1,4 +1,7 @@
-import { formatSeriesIndex } from './series-index-format.utils';
+import { formatSeriesIndex, type MetadataSeriesMembership, type SeriesUnit, seriesRunOf } from '@bookorbit/types';
+
+/** A series membership as naming reads it: the provider shape plus the volume only a saved book has. */
+export type PatternSeriesMembership = MetadataSeriesMembership & { volumeIndex?: string | null };
 
 /**
  * The metadata a naming pattern can draw on. Every consumer reads these same field names
@@ -13,8 +16,13 @@ export interface PatternTokenMetadata {
   isbn13?: string | null;
   isbn10?: string | null;
   publishedYear?: number | null;
+  originalPublishedYear?: number | null;
+  seriesMemberships?: readonly PatternSeriesMembership[] | null;
   seriesName?: string | null;
   seriesIndex?: string | null;
+  /** The primary series' unit and volume, for files not saved yet; a saved book carries them on its first membership. */
+  seriesUnit?: SeriesUnit | null;
+  seriesVolumeIndex?: string | null;
 }
 
 export interface PatternTokenInput {
@@ -32,6 +40,11 @@ export function patternReferencesToken(pattern: string, token: string): boolean 
     if (match[1] === token) return true;
   }
   return false;
+}
+
+/** Whether the pattern names the primary series' volume, which an incoming file has to be read for. */
+export function patternReferencesPrimaryVolume(pattern: string): boolean {
+  return patternReferencesToken(pattern, 'volume') || patternReferencesToken(pattern, 'volume[0]');
 }
 
 /**
@@ -55,10 +68,26 @@ export function buildPatternTokens(input: PatternTokenInput): Record<string, str
   const isbn = metadata.isbn13?.trim() || metadata.isbn10?.trim();
   if (isbn) tokens['isbn'] = isbn;
   if (metadata.publishedYear) tokens['year'] = String(metadata.publishedYear);
-  if (metadata.seriesName) tokens['series'] = metadata.seriesName;
-
-  const seriesIndex = formatSeriesIndex(metadata.seriesIndex ?? null);
+  if (metadata.originalPublishedYear != null) tokens['firstPublishedYear'] = String(metadata.originalPublishedYear);
+  const memberships = metadata.seriesMemberships ?? [];
+  const primary = metadata.seriesName || metadata.seriesIndex != null ? metadata : memberships[0];
+  if (primary?.seriesName) tokens['series'] = primary.seriesName;
+  const seriesIndex = formatSeriesIndex(primary?.seriesIndex ?? null);
   if (seriesIndex) tokens['seriesIndex'] = seriesIndex;
+  const volume = formatSeriesIndex(
+    metadata.seriesVolumeIndex != null
+      ? seriesRunOf(metadata.seriesUnit, metadata.seriesVolumeIndex)
+      : seriesRunOf(memberships[0]?.unit, memberships[0]?.volumeIndex),
+  );
+  if (volume) tokens['volume'] = volume;
+  for (let position = 1; position < memberships.length; position++) {
+    const membership = memberships[position];
+    tokens[`series[${position}]`] = membership.seriesName;
+    const index = formatSeriesIndex(membership.seriesIndex ?? null);
+    if (index) tokens[`seriesIndex[${position}]`] = index;
+    const membershipVolume = formatSeriesIndex(seriesRunOf(membership.unit, membership.volumeIndex));
+    if (membershipVolume) tokens[`volume[${position}]`] = membershipVolume;
+  }
   if (authors.length > 0) tokens['authors'] = authors.join(', ');
   if (narrators.length > 0) tokens['narrators'] = narrators.join(', ');
   if (format.toLowerCase() === 'epub' && mediaOverlayAvailable === true) tokens['readaloud'] = 'readaloud';

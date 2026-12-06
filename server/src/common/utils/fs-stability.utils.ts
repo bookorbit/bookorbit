@@ -12,14 +12,18 @@ const RECENTLY_MODIFIED_THRESHOLD_MS = 60_000;
  * Wait until a file's mtime stops changing for STABLE_DURATION_MS.
  * Handles slow copies, P2P downloads, and network writes.
  * Skips the check entirely for files that haven't been touched in the last minute.
- * Returns silently if the file disappears - the caller handles the missing case.
+ *
+ * Resolves true once the file has settled, and also when there is nothing to wait for: it was
+ * already idle, or it disappeared, which the caller handles. Resolves false when it was still
+ * changing at MAX_WAIT_MS; a copy over a slow share easily outlasts that, so a caller that reads or
+ * moves the file has to wait again rather than treat it as finished.
  */
-export async function waitForStability(absolutePath: string, knownMtimeMs?: number): Promise<void> {
+export async function waitForStability(absolutePath: string, knownMtimeMs?: number): Promise<boolean> {
   try {
     const mtimeMs = knownMtimeMs ?? (await stat(absolutePath)).mtimeMs;
-    if (Date.now() - mtimeMs > RECENTLY_MODIFIED_THRESHOLD_MS) return;
+    if (Date.now() - mtimeMs > RECENTLY_MODIFIED_THRESHOLD_MS) return true;
   } catch {
-    return;
+    return true;
   }
 
   const deadline = Date.now() + MAX_WAIT_MS;
@@ -33,14 +37,15 @@ export async function waitForStability(absolutePath: string, knownMtimeMs?: numb
         lastMtime = s.mtimeMs;
         stableSince = Date.now();
       } else if (Date.now() - stableSince >= STABLE_DURATION_MS) {
-        return;
+        return true;
       }
     } catch {
-      return;
+      return true;
     }
 
     await new Promise<void>((r) => setTimeout(r, POLL_INTERVAL_MS));
   }
+  return false;
 }
 
 /**
@@ -63,12 +68,13 @@ interface DirectorySnapshot {
  *
  * Same shortcut as {@link waitForStability}: a tree whose newest file has not been touched in the
  * last minute is already settled, so a rescan of an idle dock costs one walk rather than a wait.
- * Returns silently if the directory disappears - the caller handles the missing case.
+ * Resolves like it too: true once settled or when the directory is gone, false when it was still
+ * growing at MAX_WAIT_MS.
  */
-export async function waitForDirectoryStability(absolutePath: string): Promise<void> {
+export async function waitForDirectoryStability(absolutePath: string): Promise<boolean> {
   let previous = await snapshotDirectory(absolutePath);
-  if (!previous) return;
-  if (Date.now() - previous.latestMtimeMs > RECENTLY_MODIFIED_THRESHOLD_MS) return;
+  if (!previous) return true;
+  if (Date.now() - previous.latestMtimeMs > RECENTLY_MODIFIED_THRESHOLD_MS) return true;
 
   const deadline = Date.now() + MAX_WAIT_MS;
   let stableSince = Date.now();
@@ -77,15 +83,16 @@ export async function waitForDirectoryStability(absolutePath: string): Promise<v
     await new Promise<void>((r) => setTimeout(r, POLL_INTERVAL_MS));
 
     const current = await snapshotDirectory(absolutePath);
-    if (!current) return;
+    if (!current) return true;
 
     if (current.entries !== previous.entries || current.sizeBytes !== previous.sizeBytes || current.latestMtimeMs !== previous.latestMtimeMs) {
       previous = current;
       stableSince = Date.now();
     } else if (Date.now() - stableSince >= STABLE_DURATION_MS) {
-      return;
+      return true;
     }
   }
+  return false;
 }
 
 async function snapshotDirectory(root: string): Promise<DirectorySnapshot | null> {

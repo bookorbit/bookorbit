@@ -61,6 +61,7 @@ const mocks = vi.hoisted(() => ({
   routerPush: vi.fn<(to: unknown) => Promise<void>>(),
   routerReplace: vi.fn<(to: unknown) => Promise<void>>(),
   fetchLibraries: vi.fn<() => Promise<void>>(),
+  libraries: null as unknown as { value: { id: number; name: string }[] },
   load: vi.fn<(reset?: boolean) => Promise<void>>(),
   storageSet: vi.fn<(key: string, value: unknown) => void>(),
   storageValues: {} as Record<string, unknown>,
@@ -81,7 +82,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 }))
 
 vi.mock('@/features/library/composables/useLibraries', () => ({
-  useLibraries: () => ({ libraries: ref([{ id: 5, name: 'Novels' }]), fetchLibraries: mocks.fetchLibraries }),
+  useLibraries: () => ({ libraries: mocks.libraries, fetchLibraries: mocks.fetchLibraries }),
 }))
 
 vi.mock('../composables/useSeriesList', () => ({
@@ -149,6 +150,7 @@ describe('SeriesView', () => {
     mocks.routerPush.mockResolvedValue()
     mocks.routerReplace.mockResolvedValue()
     mocks.fetchLibraries.mockResolvedValue()
+    mocks.libraries = ref([{ id: 5, name: 'Novels' }])
     mocks.load.mockResolvedValue()
     mocks.items = ref([makeSeries()])
     mocks.total = ref(1)
@@ -239,5 +241,16 @@ describe('SeriesView', () => {
     const wrapper = await mountView()
 
     expect(wrapper.text()).toContain(en.series.list.empty)
+  })
+
+  it('offers the library picker on phones as well as wider screens', async () => {
+    mocks.libraries = ref([
+      { id: 5, name: 'Novels' },
+      { id: 6, name: 'Manga' },
+    ])
+    const wrapper = await mountView()
+
+    const picker = wrapper.get(`button[aria-label="${en.components.browseHeader.facets.library}"]`)
+    expect(picker.classes()).not.toContain('hidden')
   })
 })

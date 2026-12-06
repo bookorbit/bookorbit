@@ -65,6 +65,8 @@ export enum AuditAction {
   BookBulkSetMetadataLock = "book.bulk.set_metadata_lock",
   BookBulkEditMetadata = "book.bulk.edit_metadata",
   BookBulkMoveLibrary = "book.bulk.move_library",
+  BookBulkReadAloud = "book.bulk.read_aloud",
+  BookBulkStoryGuide = "book.bulk.story_guide",
   BulkRunCancel = "book.bulk.run_cancel",
   BookMerge = "book.merge",
   BookLink = "book.link",
@@ -100,6 +102,10 @@ export enum AuditAction {
   AiJobPause = "ai_job.pause",
   AiJobPrioritize = "ai_job.prioritize",
   AiJobOutputDelete = "ai_job.output.delete",
+
+  StoryGuideExport = "story_guide.export",
+  StoryGuideImport = "story_guide.import",
+  StoryGuideRestore = "story_guide.restore",
 
   BookRequestCreate = "book_request.create",
   BookRequestApprove = "book_request.approve",
@@ -273,7 +279,7 @@ export const AUDIT_CATEGORY_PREFIXES: Record<Exclude<AuditCategory, "other">, re
   access: ["auth.", "magic_link."],
   users: ["user.", "reading_insights."],
   libraries: ["library."],
-  books: ["book.", "book_dock.", "ai_job."],
+  books: ["book.", "book_dock.", "ai_job.", "story_guide."],
   requests: ["book_request.", "download_client.", "request_indexer."],
   collections: ["collection.", "smart_scope."],
   devices: ["kobo.", "email."],

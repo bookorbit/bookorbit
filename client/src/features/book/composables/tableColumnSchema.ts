@@ -238,7 +238,7 @@ export const COLUMN_DEFS: ColumnDef[] = [
     minWidth: 88,
     defaultVisible: true,
     pinned: null,
-    accessor: (book) => book.rating,
+    accessor: (book) => book.ratingExact ?? book.rating,
     lockField: 'rating',
   },
   {

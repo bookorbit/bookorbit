@@ -115,6 +115,14 @@ test("config: a remote emission server URL with an optional API key", () => {
   assert.throws(() => loadConfig({ READ_ALOUD_WORKER_TOKEN: TOKEN, READ_ALOUD_CTC_SERVER_API_KEY: "secret" }), /READ_ALOUD_CTC_SERVER_URL is not/);
 });
 
+test("config: rejects a remote URL containing credentials, a query or a fragment without printing it", () => {
+  for (const url of ["https://user:example-secret@gpu-box", "https://gpu-box?key=example-secret", "https://gpu-box#example-secret"]) {
+    assert.throws(() => loadConfig({ READ_ALOUD_WORKER_TOKEN: TOKEN, READ_ALOUD_CTC_SERVER_URL: url }), {
+      message: "READ_ALOUD_CTC_SERVER_URL must omit credentials, query parameters and fragments",
+    });
+  }
+});
+
 test("data folders: only the worker's own temp subfolder is emptied, and a temp folder holding the jobs is refused", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "read-aloud-config-test-")));
   try {

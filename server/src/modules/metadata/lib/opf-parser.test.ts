@@ -602,6 +602,13 @@ describe('parseOpf', () => {
       expect(parseOpf(xml).language).toBe('en');
     });
 
+    it('takes the first language and publisher of a file that names several', () => {
+      const xml = epub2Opf(
+        '<dc:language>en</dc:language><dc:language>fr</dc:language><dc:publisher>Ace Books</dc:publisher><dc:publisher>Orion</dc:publisher>',
+      );
+      expect(parseOpf(xml)).toMatchObject({ language: 'en', publisher: 'Ace Books' });
+    });
+
     it('parses published year from date element', () => {
       const xml = epub2Opf(`<dc:date>1965-08-01</dc:date>`);
       expect(parseOpf(xml).publishedYear).toBe(1965);

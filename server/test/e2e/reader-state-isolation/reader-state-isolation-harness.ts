@@ -12,6 +12,7 @@ import { DEFAULT_FORMAT_PRIORITY, type Permission } from '@bookorbit/types';
 
 import { AppModule } from '../../../src/app.module';
 import { GlobalExceptionFilter } from '../../../src/common/filters/http-exception.filter';
+import { registerDeclaredBodyLimits } from '../../../src/common/utils/bootstrap.utils';
 import { DB } from '../../../src/db';
 import * as schema from '../../../src/db/schema';
 import { MetadataService } from '../../../src/modules/metadata/metadata.service';
@@ -85,7 +86,9 @@ export async function createReaderStateIsolationE2EContext(
   if (!options.realMetadata) builder.overrideProvider(MetadataService).useValue(makeMetadataNoopMock());
   const moduleFixture = await builder.compile();
 
-  const app = moduleFixture.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+  const adapter = new FastifyAdapter();
+  registerDeclaredBodyLimits(adapter.getInstance());
+  const app = moduleFixture.createNestApplication<NestFastifyApplication>(adapter);
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(
     new ValidationPipe({

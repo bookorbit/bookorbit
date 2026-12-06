@@ -53,6 +53,7 @@ function mountHeader(props: Record<string, unknown> = {}) {
 
 describe('ReaderHeader', () => {
   it('emits main toolbar actions', async () => {
+    i18n.global.locale.value = 'en'
     const wrapper = mountHeader()
 
     await wrapper.get('button[aria-label="Go back"]').trigger('click')
@@ -63,7 +64,7 @@ describe('ReaderHeader', () => {
     await wrapper.get('button[aria-label="Keyboard Shortcuts"]').trigger('click')
     await wrapper.get('button[aria-label="Enter fullscreen"]').trigger('click')
     await wrapper.get('button[aria-label="Toggle tap zones"]').trigger('click')
-    await wrapper.get('button[aria-label="Pin menu"]').trigger('click')
+    await wrapper.get('button[aria-label="Pin toolbar"]').trigger('click')
 
     expect(wrapper.emitted('back')?.length).toBe(1)
     expect(wrapper.emitted('toggleSidebar')?.length).toBe(1)

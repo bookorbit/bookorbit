@@ -1,0 +1,19 @@
+diff --git a/dist/index.js b/dist/index.js
+index ca37ed2e373e0125de2e15282929c1379915fe1b..1c33674037d79926ae72413b0a90f75f94baa268 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2591,8 +2591,13 @@ export class EpubFactory {
+             }
+             const navHref = await Upgrade.chooseNavHref(epub);
+             const navContent = await Upgrade.buildNavDocument(epub, tocEntries, landmarks);
++            // EPUB 2 books may already use "nav" as the id of one of their own pages.
++            const takenIds = new Set(Object.keys(await epub.getManifest()));
++            let navId = "nav";
++            for (let i = 1; takenIds.has(navId); i++)
++                navId = `nav-${i}`;
+             await epub.addManifestItem({
+-                id: "nav",
++                id: navId,
+                 href: navHref,
+                 mediaType: MediaType.XHTML.mime,
+                 properties: ["nav"],

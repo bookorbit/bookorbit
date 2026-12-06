@@ -11,6 +11,7 @@ import { hintView } from '../lib/achievement-hints'
 import { tierSetOf } from '../lib/achievement-sets'
 import { awardDateLabel, awardDateLong, progressNumber, remainingCount } from '../lib/achievement-format'
 import { medalRarity } from '../lib/medal-geometry'
+import { formatCountingFrom } from '../lib/achievement-reset'
 import { RARITY_FILL_CLASS } from '../lib/rarity-classes'
 import AchievementCoinStacks from './AchievementCoinStacks.vue'
 import AchievementHintNote from './AchievementHintNote.vue'
@@ -28,8 +29,10 @@ const props = withDefaults(
     inProgressCount: number
     /** "How to get it" hints by achievement key; empty until they arrive. */
     hints?: ReadonlyMap<string, AchievementHint>
+    /** Set after a reset: the first day whose reading counts. */
+    countingFrom?: string | null
   }>(),
-  { hints: () => new Map() },
+  { hints: () => new Map(), countingFrom: null },
 )
 
 const emit = defineEmits<{
@@ -47,6 +50,7 @@ const tally = computed(() => rarityTally(props.items))
 const closest = computed(() => closestUnlocks(props.displayItems, 4, isBlocked))
 const lead = computed(() => closest.value[0] ?? null)
 const leadHint = computed(() => (lead.value ? hintView(props.hints.get(lead.value.item.key)) : null))
+const countingFromLabel = computed(() => (props.countingFrom ? formatCountingFrom(props.countingFrom) : null))
 const sharePercent = computed(() => formatPercent(props.totalAvailable ? props.totalEarned / props.totalAvailable : 0))
 
 const latestRarity = computed(() => medalRarity(latest.value?.rarity))
@@ -206,6 +210,9 @@ function handleShowInProgress() {
         </template>
         <template #total>{{ formatNumber(totalAvailable) }}</template>
       </i18n-t>
+      <p v-if="countingFromLabel" class="mt-1 text-xs text-muted-foreground" data-testid="achievements-counting-from">
+        {{ t('achievements.showcase.countingFrom', { date: countingFromLabel }) }}
+      </p>
       <AchievementCoinStacks :tally="tally" class="mt-auto pt-2" />
     </div>
 

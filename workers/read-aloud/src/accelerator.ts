@@ -34,7 +34,8 @@ export function resolveCtcDevice(configured: ConfiguredCtcDevice, runtime: Runti
 
 /**
  * GPU devices are probed because a missing runtime does not fail until inference, hours into a job. In the Docker image
- * neither probe can pass (no CUDA libraries, no Vulkan driver for WebGPU), which keeps it on the CPU as documented.
+ * the CUDA probe never passes (no CUDA libraries), and the WebGPU one passes only with a GPU passed in, because the
+ * image leaves out Mesa's CPU Vulkan driver.
  */
 export function needsDeviceProbe(device: ResolvedCtcDevice): boolean {
   return device === "cuda" || device === "webgpu";
@@ -42,10 +43,12 @@ export function needsDeviceProbe(device: ResolvedCtcDevice): boolean {
 
 export const PROBE_MODEL_PATH = fileURLToPath(new URL("../assets/cuda-probe.onnx", import.meta.url));
 const PROBE_SCRIPT_PATH = fileURLToPath(new URL("./probe.js", import.meta.url));
+const PROBE_DETAIL_LENGTH = 200;
 
 const PROBE_HINTS: Partial<Record<ResolvedCtcDevice, string>> = {
   cuda: "CUDA needs native Linux x64 with CUDA 12 and cuDNN 9 installed and onnxruntime-node's CUDA provider",
-  webgpu: "WebGPU needs a native worker with a GPU ONNX Runtime can reach; the Docker image has none",
+  webgpu:
+    "WebGPU needs a GPU ONNX Runtime can reach; in Docker that is an AMD or Intel GPU on linux/amd64, with /dev/dri passed in and its render group added",
 };
 
 /**
@@ -61,10 +64,13 @@ export function probeDevice(device: ResolvedCtcDevice, options: { timeoutMs?: nu
       (error, _stdout, stderr) => {
         if (!error) return resolve();
         const detail = stderr.trim().split("\n").filter(Boolean).at(-1) ?? error.message;
+        // ONNX Runtime leads with its source location and ends with the reason, and log values stop at
+        // 500 characters, so only the tail of its message leaves room for the hint.
+        const reason = detail.length > PROBE_DETAIL_LENGTH ? `...${detail.slice(-PROBE_DETAIL_LENGTH)}` : detail;
         const hint = PROBE_HINTS[device];
         reject(
           new Error(
-            `READ_ALOUD_CTC_DEVICE=${device} could not start ONNX Runtime's ${device} provider (${detail.slice(0, 400)}). ` +
+            `READ_ALOUD_CTC_DEVICE=${device} could not start ONNX Runtime's ${device} provider (${reason}). ` +
               `${hint ? `${hint}; ` : ""}use READ_ALOUD_CTC_DEVICE=cpu otherwise.`,
           ),
         );

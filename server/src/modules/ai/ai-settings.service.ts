@@ -31,10 +31,13 @@ export type AiSlotHealthMap = Partial<Record<AiSlot, AiSlotHealth>>;
 export type AiFeatureSettingsMap = Record<AiFeatureId, AiFeatureSettings>;
 export type AiPrivacyMap = Partial<Record<AiFeatureId, AiPrivacyConfirmation>>;
 
-export interface AiSettingsSnapshot {
+export interface AiFeatureConfiguration {
   slots: AiSlotsSettings;
-  slotHealth: AiSlotHealthMap;
   features: AiFeatureSettingsMap;
+}
+
+export interface AiSettingsSnapshot extends AiFeatureConfiguration {
+  slotHealth: AiSlotHealthMap;
   budget: AiBudgetSettings;
   privacy: AiPrivacyMap;
 }
@@ -56,12 +59,16 @@ export class AiSettingsService {
   async snapshot(): Promise<AiSettingsSnapshot> {
     const values = await this.appSettings.getValues(ALL_KEYS);
     return {
-      slots: decodeSlots(this.parse(values.get(AI_SETTING_KEYS.SLOTS), AI_SETTING_KEYS.SLOTS)),
+      ...this.decodeFeatureConfiguration(values),
       slotHealth: decodeSlotHealth(this.parse(values.get(AI_SETTING_KEYS.SLOT_HEALTH), AI_SETTING_KEYS.SLOT_HEALTH)),
-      features: decodeFeatures(this.parse(values.get(AI_SETTING_KEYS.FEATURES), AI_SETTING_KEYS.FEATURES)),
       budget: decodeBudget(this.parse(values.get(AI_SETTING_KEYS.BUDGET), AI_SETTING_KEYS.BUDGET)),
       privacy: decodePrivacy(this.parse(values.get(AI_SETTING_KEYS.PRIVACY), AI_SETTING_KEYS.PRIVACY)),
     };
+  }
+
+  async featureConfiguration(): Promise<AiFeatureConfiguration> {
+    const values = await this.appSettings.getValues([AI_SETTING_KEYS.FEATURES, AI_SETTING_KEYS.SLOTS]);
+    return this.decodeFeatureConfiguration(values);
   }
 
   async slots(): Promise<AiSlotsSettings> {
@@ -116,6 +123,13 @@ export class AiSettingsService {
 
   private async read(key: string): Promise<unknown> {
     return this.parse(await this.appSettings.getValue(key), key);
+  }
+
+  private decodeFeatureConfiguration(values: ReadonlyMap<string, string>): AiFeatureConfiguration {
+    return {
+      slots: decodeSlots(this.parse(values.get(AI_SETTING_KEYS.SLOTS), AI_SETTING_KEYS.SLOTS)),
+      features: decodeFeatures(this.parse(values.get(AI_SETTING_KEYS.FEATURES), AI_SETTING_KEYS.FEATURES)),
+    };
   }
 
   /** Writes `patch` over what is stored, keeping keys this build does not know. */

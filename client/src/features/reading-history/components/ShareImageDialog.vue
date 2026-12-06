@@ -204,7 +204,7 @@ async function draw() {
     image: images.get(key) ?? null,
     title: item.title ?? t('readingHistory.row.untitled'),
     count,
-    rating: item.rating,
+    rating: item.ratingExact ?? item.rating,
   }))
   drawPoster(
     target,

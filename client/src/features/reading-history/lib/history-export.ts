@@ -1,6 +1,6 @@
 import type { ReadingHistoryItem } from '@bookorbit/types'
 import { READING_HISTORY_UNDATED_MONTH } from '@bookorbit/types'
-import { formatList } from '@/i18n/formatters'
+import { formatList, formatNumber } from '@/i18n/formatters'
 import { formatMonthKey, readSpanDays } from './history-format'
 import { sourceBadges } from './read-facts'
 
@@ -32,7 +32,8 @@ export function toMarkdown(items: ReadingHistoryItem[], heading: string, t: Tran
     if (item.format) parts.push(item.format.toUpperCase())
     const span = readSpanDays(item)
     if (span !== null) parts.push(span === 1 ? t('readingHistory.row.sameDay') : t('readingHistory.rail.days', { count: span }))
-    if (item.rating) parts.push('★'.repeat(item.rating))
+    if (item.ratingExact != null) parts.push(t('readingHistory.rating.ofFive', { rating: formatNumber(item.ratingExact) }))
+    else if (item.rating) parts.push('★'.repeat(item.rating))
     if (item.removedAt) parts.push(t('readingHistory.row.removed'))
     lines.push(`- ${parts.join(' · ')}`)
   }
@@ -78,7 +79,7 @@ export function toCsv(items: ReadingHistoryItem[]): string {
       item.pageCount,
       item.seconds ? Math.round(item.seconds / 60) : 0,
       item.sessions,
-      item.rating,
+      item.ratingExact ?? item.rating,
       sourceBadges(item.sources)
         .map((source) => source.label)
         .join('; '),

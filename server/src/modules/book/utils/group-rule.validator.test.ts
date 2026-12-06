@@ -37,6 +37,7 @@ function validRuleValue(operator: RuleOperator, field: RuleField): { value?: unk
     case 'isLocked':
     case 'isUnlocked':
     case 'isUpNext':
+    case 'hasGaps':
     case 'isTrue':
     case 'isFalse':
       return {};
@@ -103,6 +104,37 @@ describe('validateGroupRule', () => {
 
     const result = validateGroupRule(rule);
     expect(result).toEqual(rule);
+  });
+
+  it.each([undefined, 'Civil War', [1], [], ['  '], Array(21).fill('Civil War')].map((value) => ({ value })))(
+    'rejects invalid story arc selections (%j)',
+    ({ value }) => {
+      const group = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'storyArc', operator: 'includesAny', value }] };
+      expect(() => validateGroupRule(group)).toThrow(BadRequestException);
+    },
+  );
+
+  it.each([undefined, 'Ray Porter', [1], [], ['  '], Array(21).fill('Ray Porter')].map((value) => ({ value })))(
+    'rejects invalid narrator selections (%j)',
+    ({ value }) => {
+      const group = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'narrator', operator: 'includesAll', value }] };
+      expect(() => validateGroupRule(group)).toThrow(BadRequestException);
+    },
+  );
+
+  it.each([
+    { operator: 'includesAny', value: ['Ray Porter', 'Jeff Hays'] },
+    { operator: 'excludesAll', value: ['Ray Porter'] },
+    { operator: 'isEmpty' },
+    { operator: 'isNotEmpty' },
+  ])('accepts a narrator $operator rule', ({ operator, value }) => {
+    const group = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'narrator', operator, value }] };
+    expect(validateGroupRule(group)).toEqual(group);
+  });
+
+  it('rejects text operators on narrator rules', () => {
+    const group = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'narrator', operator: 'contains', value: 'Porter' }] };
+    expect(() => validateGroupRule(group)).toThrow(BadRequestException);
   });
 
   it('accepts valid OR join', () => {

@@ -6,7 +6,7 @@ import type { BookCard, ShelfMatchRequest, VisualMatch } from '@bookorbit/types'
 import type { RequestUser } from '../../common/types/request-user';
 import type { AiClient } from '../ai/ai-client.service';
 import { AiError, type AiRequest, type AiResult } from '../ai/ai-client.types';
-import { defaultFeatureSettings, emptySlot, type AiSettingsService } from '../ai/ai-settings.service';
+import { defaultFeatureSettings, emptySlot, type AiFeatureConfiguration } from '../ai/ai-settings.service';
 import type { VisualMatchService } from '../visual-match/visual-match.service';
 import { VISION_SCAN_TIMEOUT_MS, VisionScanService } from './vision-scan.service';
 
@@ -28,7 +28,7 @@ function reply(json: unknown, finish: AiResult['finish'] = 'stop'): AiResult {
   return { text: JSON.stringify(json), json, finish, usage: { input: 900, output: 80 }, model: 'vision-model' };
 }
 
-function setup(options: { enabled?: boolean; slot?: boolean } = {}) {
+function setup() {
   const complete = vi.fn<(request: AiRequest) => Promise<AiResult>>();
   const matchShelf = vi.fn((_user: RequestUser, request: ShelfMatchRequest) =>
     Promise.resolve({
@@ -39,24 +39,7 @@ function setup(options: { enabled?: boolean; slot?: boolean } = {}) {
       })),
     }),
   );
-  const settings = {
-    features: () =>
-      Promise.resolve({
-        'story-guides': defaultFeatureSettings('story-guides'),
-        'vision-scan': { ...defaultFeatureSettings('vision-scan'), enabled: options.enabled ?? true },
-      }),
-    slots: () =>
-      Promise.resolve({
-        fast: emptySlot(),
-        careful: emptySlot(),
-        vision: options.slot === false ? emptySlot() : { ...emptySlot(), connectionId: 1, model: 'vision-model' },
-      }),
-  };
-  const service = new VisionScanService(
-    { complete } as unknown as AiClient,
-    settings as unknown as AiSettingsService,
-    { matchShelf } as unknown as VisualMatchService,
-  );
+  const service = new VisionScanService({ complete } as unknown as AiClient, { matchShelf } as unknown as VisualMatchService);
   return { service, complete, matchShelf };
 }
 
@@ -185,9 +168,23 @@ describe('VisionScanService', () => {
     await expect(service.scan(user, { kind: 'shelf', image: await photo(800, 600) }, gone.signal)).rejects.toMatchObject({ code: 'cancelled' });
   });
 
-  it('is on in app-info only with the feature on and the Vision slot set', async () => {
-    await expect(setup().service.appInfo()).resolves.toEqual({ enabled: true });
-    await expect(setup({ enabled: false }).service.appInfo()).resolves.toEqual({ enabled: false });
-    await expect(setup({ slot: false }).service.appInfo()).resolves.toEqual({ enabled: false });
+  it.each([
+    { enabled: true, hasModel: true, expected: true },
+    { enabled: false, hasModel: true, expected: false },
+    { enabled: true, hasModel: false, expected: false },
+  ])('reports enabled=$expected when the feature is enabled=$enabled and hasModel=$hasModel', ({ enabled, hasModel, expected }) => {
+    const settings: AiFeatureConfiguration = {
+      features: {
+        'story-guides': defaultFeatureSettings('story-guides'),
+        'vision-scan': { ...defaultFeatureSettings('vision-scan'), enabled },
+        'reading-help': defaultFeatureSettings('reading-help'),
+      },
+      slots: {
+        fast: emptySlot(),
+        careful: emptySlot(),
+        vision: hasModel ? { ...emptySlot(), connectionId: 1, model: 'vision-model' } : emptySlot(),
+      },
+    };
+    expect(setup().service.appInfo(settings)).toEqual({ enabled: expected });
   });
 });

@@ -87,4 +87,26 @@ describe('BrowseInlineGroup', () => {
     await remeasure()
     expect(wrapper.find('[data-testid="popover"]').exists()).toBe(true)
   })
+
+  it('keeps the folded words for screen readers when a phone shows only the icon', () => {
+    const mountFolded = (phoneIconOnly: boolean) =>
+      mount(BrowseInlineGroup, {
+        props: { label: 'Status', value: 'Reading', phoneIconOnly },
+        slots: { default: '<button class="chip">Reading</button>', icon: '<svg data-testid="icon" />' },
+        global: { stubs },
+      })
+
+    const compact = mountFolded(true).get('button[title="Status"]')
+    expect(compact.find('[data-testid="icon"]').exists()).toBe(true)
+    const words = compact.findAll('span').find((span) => span.text() === 'Reading')
+    expect(words?.classes()).toContain('max-sm:sr-only')
+
+    const plain = mountFolded(false).get('button[title="Status"]')
+    expect(
+      plain
+        .findAll('span')
+        .find((span) => span.text() === 'Reading')
+        ?.classes(),
+    ).not.toContain('max-sm:sr-only')
+  })
 })

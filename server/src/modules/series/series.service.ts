@@ -1,7 +1,15 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
-import type { BooksPage, SeriesBooksPage, SeriesDetail, SeriesNextBookResponse, SeriesPage, SeriesSummary } from '@bookorbit/types';
-import { READER_OPENABLE_FORMATS, SERIES_GAP_PREVIEW_LIMIT, getOpenableFormatsForGroup, isOptInReaderFormat } from '@bookorbit/types';
+import type { BooksPage, SeriesBooksPage, SeriesDetail, SeriesNextBookResponse, SeriesPage, SeriesSummary, SeriesUnitCounts } from '@bookorbit/types';
+import {
+  READER_OPENABLE_FORMATS,
+  SERIES_GAP_PREVIEW_LIMIT,
+  seriesRunOf,
+  getOpenableFormatsForGroup,
+  isOptInReaderFormat,
+  isUnplacedInSeries,
+  seriesUnitClass,
+} from '@bookorbit/types';
 import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pagination.constants';
 import { withoutHiddenLibraries } from '../../common/library-visibility/library-visibility';
 import type { RequestUser } from '../../common/types/request-user';
@@ -13,8 +21,8 @@ import { LibraryService } from '../library/library.service';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
-import { SeriesRepository } from './series.repository';
-import { computeSeriesGaps } from './utils/series-gaps.utils';
+import { SeriesRepository, type SeriesVolumeMember } from './series.repository';
+import { computeSeriesClassGaps, computeSeriesGaps } from './utils/series-gaps.utils';
 import { buildVolumeLadder, countSeriesVolumes } from './utils/series-ladder.utils';
 
 @Injectable()
@@ -88,6 +96,20 @@ export class SeriesService {
         nextBookId: ladder.next?.bookId ?? null,
         nextIndex: ladder.next?.index ?? null,
         nextTitle: ladder.next?.title ?? null,
+        nextUnit: ladder.next?.unit ?? null,
+        nextVolumeIndex: ladder.next?.volumeIndex ?? null,
+        ...countUnits({
+          bookCount: row.bookCount,
+          chapter: row.chapterCount,
+          issue: row.issueCount,
+          unplaced: row.unplacedCount,
+          chapterRead: row.chapterReadCount,
+          unplacedRead: row.unplacedReadCount,
+        }),
+        chapterGaps: ladder.chapterGaps.slice(0, SERIES_GAP_PREVIEW_LIMIT),
+        chapterGapCount: ladder.chapterGaps.length,
+        chapterGapPositions: ladder.chapterGapPositions.slice(0, SERIES_GAP_PREVIEW_LIMIT),
+        chapterGapPositionCount: ladder.chapterGapPositions.length,
       };
     });
 
@@ -128,6 +150,7 @@ export class SeriesService {
           libraryIds,
           contentFilters: user.isSuperuser ? undefined : user.contentFilters,
           ...(dto.collapseLinked === true ? { collapseLinked: { userId: user.id } } : {}),
+          ...(dto.unit ? { unitClass: dto.unit } : {}),
         }),
       ]);
 
@@ -158,6 +181,10 @@ export class SeriesService {
             authors: existsInAnyLibrary.authors,
             possibleGaps: [],
             expectedBookCount: existsInAnyLibrary.expectedBookCount ?? null,
+            unitCounts: { volume: 0, chapter: 0, issue: 0 },
+            chapterGaps: [],
+            chapterGapPositions: [],
+            chapterReadCount: 0,
           };
           return { items: [], total: 0, page, size, seriesInfo: emptyInfo };
         }
@@ -165,7 +192,15 @@ export class SeriesService {
       throw new NotFoundException('Series not found');
     }
 
-    const possibleGaps = computeSeriesGaps(detail.indices, detail.bookCount, detail.expectedBookCount);
+    const members = detail.members ?? [];
+    // A series with nothing classified keeps exactly the gaps it always had.
+    const {
+      gaps: possibleGaps,
+      chapterGaps,
+      chapterGapPositions,
+    } = members.some((member) => seriesUnitClass(member.unit) === 'chapter')
+      ? computeSeriesClassGaps(members, detail.expectedBookCount)
+      : { gaps: computeSeriesGaps(detail.indices, detail.bookCount, detail.expectedBookCount), chapterGaps: [], chapterGapPositions: [] };
     const volumeCounts = detail.members
       ? countSeriesVolumes({ members: detail.members, bookCount: detail.bookCount, expectedBookCount: detail.expectedBookCount })
       : { ownedVolumeCount: detail.bookCount, readVolumeCount: detail.readCount };
@@ -202,6 +237,8 @@ export class SeriesService {
                 seriesId: contextualSeries.seriesId,
                 seriesName: contextualSeries.seriesName,
                 seriesIndex: contextualSeries.seriesIndex,
+                seriesUnit: contextualSeries.unit ?? null,
+                seriesVolumeIndex: seriesRunOf(contextualSeries.unit, contextualSeries.volumeIndex),
               }
             : card;
         })
@@ -219,9 +256,19 @@ export class SeriesService {
       authors: detail.authors,
       possibleGaps,
       expectedBookCount: detail.expectedBookCount ?? null,
+      ...countMemberUnits(detail.bookCount, members),
+      chapterGaps,
+      chapterGapPositions,
     };
 
-    return { items, total: bookPage.total, ...(dto.collapseLinked === true ? { bookTotal: bookPage.bookTotal } : {}), page, size, seriesInfo };
+    return {
+      items,
+      total: bookPage.total,
+      ...(dto.collapseLinked === true ? { bookTotal: bookPage.bookTotal, workTotal: bookPage.total } : {}),
+      page,
+      size,
+      seriesInfo,
+    };
   }
 
   /**
@@ -252,6 +299,8 @@ export class SeriesService {
         format: row.format,
         title: row.title,
         seriesIndex: row.seriesIndex,
+        seriesUnit: row.seriesUnit ?? null,
+        seriesVolumeIndex: seriesRunOf(row.seriesUnit, row.seriesVolumeIndex),
       },
     };
   }
@@ -263,10 +312,41 @@ export class SeriesService {
   }
 
   private async resolveLibraryIds(user: RequestUser, scopedLibraryId?: number): Promise<number[]> {
-    const libraries = await this.libraryService.findAll(user);
-    const accessibleIds = libraries.map((library) => library.id);
+    const accessibleIds = await this.libraryService.findAccessibleLibraryIds(user);
 
     if (!scopedLibraryId) return accessibleIds;
     return accessibleIds.includes(scopedLibraryId) ? [scopedLibraryId] : [];
   }
+}
+
+/**
+ * Books per unit, always adding up to the series' book count. Unclassified books count as volumes.
+ * In a series without any volume the unplaced ones count with its chapters or issues, so a special
+ * does not make a series of issues look like one that holds a volume too.
+ */
+function countUnits(books: { bookCount: number; chapter: number; issue: number; unplaced: number; chapterRead: number; unplacedRead: number }): {
+  unitCounts: SeriesUnitCounts;
+  chapterReadCount: number;
+} {
+  const { chapter, issue, unplaced } = books;
+  const volume = Math.max(0, books.bookCount - chapter - issue);
+  const joinsChapters = unplaced > 0 && unplaced === volume && chapter + issue > 0;
+  if (!joinsChapters) return { unitCounts: { volume, chapter, issue }, chapterReadCount: books.chapterRead };
+  return {
+    unitCounts: issue > chapter ? { volume: 0, chapter, issue: issue + unplaced } : { volume: 0, chapter: chapter + unplaced, issue },
+    chapterReadCount: books.chapterRead + books.unplacedRead,
+  };
+}
+
+function countMemberUnits(bookCount: number, members: readonly SeriesVolumeMember[]): ReturnType<typeof countUnits> {
+  const chapters = members.filter((member) => seriesUnitClass(member.unit) === 'chapter');
+  const unplaced = members.filter(isUnplacedInSeries);
+  return countUnits({
+    bookCount,
+    chapter: chapters.filter((member) => member.unit === 'chapter').length,
+    issue: chapters.filter((member) => member.unit === 'issue').length,
+    unplaced: unplaced.length,
+    chapterRead: chapters.filter((member) => member.status === 'read').length,
+    unplacedRead: unplaced.filter((member) => member.status === 'read').length,
+  });
 }

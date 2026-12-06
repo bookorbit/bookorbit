@@ -59,7 +59,14 @@ function makeStatusPayload(overrides: Partial<Record<string, unknown>> = {}) {
 describe('ReadingEvaluator', () => {
   let evaluator: ReadingEvaluator;
   let repo: ReturnType<typeof makeRepo>;
-  const backfillCtx = { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BACKFILL, payload: { userId: 1 } as never };
+  const backfillCtx = {
+    userId: 1,
+    isSuperuser: false,
+    timeZone: 'UTC',
+    cutoff: null,
+    eventName: ACHIEVEMENT_EVENT_BACKFILL,
+    payload: { userId: 1 } as never,
+  };
 
   beforeEach(() => {
     repo = makeRepo();
@@ -77,7 +84,14 @@ describe('ReadingEvaluator', () => {
     it('awards tier 1 when 1 book finished', async () => {
       repo.countFinishedBooks.mockResolvedValue(1);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'books_finished_1' }));
@@ -86,7 +100,14 @@ describe('ReadingEvaluator', () => {
     it('awards multiple tiers at once when count is high enough', async () => {
       repo.countFinishedBooks.mockResolvedValue(55);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       const keys = awards.map((a) => a.key);
@@ -100,7 +121,14 @@ describe('ReadingEvaluator', () => {
       repo.countFinishedBooks.mockResolvedValue(55);
       const earned = new Set(['books_finished_1', 'books_finished_2']);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         earned,
       );
       const keys = awards.map((a) => a.key);
@@ -116,6 +144,7 @@ describe('ReadingEvaluator', () => {
           userId: 1,
           isSuperuser: false,
           timeZone: 'UTC',
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
           payload: makeStatusPayload({ newStatus: 'reading' }) as never,
         },
@@ -130,7 +159,14 @@ describe('ReadingEvaluator', () => {
       repo.countFinishedBooks.mockResolvedValue(1);
       repo.sumPagesRead.mockResolvedValue(500);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'pages_read_1' }));
@@ -143,6 +179,7 @@ describe('ReadingEvaluator', () => {
           userId: 1,
           isSuperuser: false,
           timeZone: 'UTC',
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload() as never,
         },
@@ -160,6 +197,7 @@ describe('ReadingEvaluator', () => {
           userId: 1,
           isSuperuser: false,
           timeZone: 'UTC',
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload() as never,
         },
@@ -174,6 +212,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({ durationSeconds: 5400 }) as never,
         },
@@ -186,6 +225,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({ durationSeconds: 1800 }) as never,
         },
@@ -200,6 +240,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({
             startedAt: new Date(Date.UTC(2026, 2, 15, 1, 0, 0)),
@@ -216,6 +257,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({
             startedAt: new Date('2026-03-15T05:00:00Z'),
@@ -233,6 +275,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({
             startedAt: new Date('2026-03-15T04:00:00Z'),
@@ -251,6 +294,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({
             startedAt: new Date(Date.UTC(2026, 2, 15, 5, 0, 0)),
@@ -266,6 +310,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({
             startedAt: new Date(Date.UTC(2026, 2, 15, 4, 0, 0)),
@@ -282,6 +327,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({
             startedAt: new Date('2026-03-15T09:00:00Z'),
@@ -298,6 +344,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({
             startedAt: new Date('2026-03-15T09:00:00Z'),
@@ -316,7 +363,14 @@ describe('ReadingEvaluator', () => {
       repo.countFinishedBooks.mockResolvedValue(1);
       repo.getBookPageCount.mockResolvedValue(320);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'long_book_1' }));
@@ -327,7 +381,14 @@ describe('ReadingEvaluator', () => {
       repo.countFinishedBooks.mockResolvedValue(1);
       repo.getBookPageCount.mockResolvedValue(550);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'long_book_1' }));
@@ -340,7 +401,14 @@ describe('ReadingEvaluator', () => {
       repo.countFinishedBooks.mockResolvedValue(1);
       repo.getBookPageCount.mockResolvedValue(780);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'long_book_1' }));
@@ -353,7 +421,14 @@ describe('ReadingEvaluator', () => {
       repo.countFinishedBooks.mockResolvedValue(1);
       repo.getBookPageCount.mockResolvedValue(1100);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'long_book_1' }));
@@ -366,7 +441,14 @@ describe('ReadingEvaluator', () => {
       repo.countFinishedBooks.mockResolvedValue(1);
       repo.getBookPageCount.mockResolvedValue(1200);
       await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(repo.getBookPageCount).toHaveBeenCalledOnce();
@@ -378,7 +460,14 @@ describe('ReadingEvaluator', () => {
       repo.countFinishedBooks.mockResolvedValue(1);
       repo.wasBookStartedAndFinishedOnSameDay.mockResolvedValue(true);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'sprint' }));
@@ -390,7 +479,14 @@ describe('ReadingEvaluator', () => {
       repo.countFinishedBooks.mockResolvedValue(3);
       repo.countBooksFinishedInDateRange.mockResolvedValue(3);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'binge_reader' }));
@@ -473,7 +569,14 @@ describe('ReadingEvaluator', () => {
       const finishedAt = new Date('2025-04-15T00:00:00Z'); // 104 days later
       repo.getBookStartedAndFinishedAt.mockResolvedValue({ startedAt, finishedAt });
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'slow_burn' }));
@@ -484,7 +587,14 @@ describe('ReadingEvaluator', () => {
       const finishedAt = new Date('2025-04-01T00:00:00Z'); // exactly 90 days
       repo.getBookStartedAndFinishedAt.mockResolvedValue({ startedAt, finishedAt });
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards.find((a) => a.key === 'slow_burn')).toBeUndefined();
@@ -493,7 +603,14 @@ describe('ReadingEvaluator', () => {
     it('does not award slow_burn when dates are missing', async () => {
       repo.getBookStartedAndFinishedAt.mockResolvedValue({ startedAt: null, finishedAt: null });
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards.find((a) => a.key === 'slow_burn')).toBeUndefined();
@@ -502,7 +619,14 @@ describe('ReadingEvaluator', () => {
     it('does not award slow_burn when status book info returns null', async () => {
       repo.getBookStartedAndFinishedAt.mockResolvedValue(null);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards.find((a) => a.key === 'slow_burn')).toBeUndefined();
@@ -513,7 +637,14 @@ describe('ReadingEvaluator', () => {
       const finishedAt = new Date('2025-05-01T00:00:00Z');
       repo.getBookStartedAndFinishedAt.mockResolvedValue({ startedAt, finishedAt });
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(['slow_burn']),
       );
       expect(awards.find((a) => a.key === 'slow_burn')).toBeUndefined();
@@ -537,6 +668,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({ progressDelta: 90 }) as never,
         },
@@ -549,6 +681,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({ progressDelta: 95 }) as never,
         },
@@ -561,6 +694,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({ progressDelta: 85 }) as never,
         },
@@ -573,6 +707,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({ progressDelta: null }) as never,
         },
@@ -585,6 +720,7 @@ describe('ReadingEvaluator', () => {
       const awards = await evaluator.evaluate(
         {
           userId: 1,
+          cutoff: null,
           eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
           payload: makeSessionPayload({ progressDelta: 100 }) as never,
         },
@@ -610,7 +746,14 @@ describe('ReadingEvaluator', () => {
     it('awards monthly_reader_2 when 10+ books finished in current month', async () => {
       repo.countBooksFinishedInMonth.mockResolvedValue(10);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'monthly_reader_2' }));
@@ -619,7 +762,14 @@ describe('ReadingEvaluator', () => {
     it('does not award monthly_reader_2 when fewer than 10 books', async () => {
       repo.countBooksFinishedInMonth.mockResolvedValue(9);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(),
       );
       expect(awards.find((a) => a.key === 'monthly_reader_2')).toBeUndefined();
@@ -628,7 +778,14 @@ describe('ReadingEvaluator', () => {
     it('does not award monthly_reader_2 when already earned', async () => {
       repo.countBooksFinishedInMonth.mockResolvedValue(15);
       const awards = await evaluator.evaluate(
-        { userId: 1, isSuperuser: false, timeZone: 'UTC', eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, payload: makeStatusPayload() as never },
+        {
+          userId: 1,
+          isSuperuser: false,
+          timeZone: 'UTC',
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED,
+          payload: makeStatusPayload() as never,
+        },
         new Set(['monthly_reader_2']),
       );
       expect(awards.find((a) => a.key === 'monthly_reader_2')).toBeUndefined();
@@ -666,7 +823,7 @@ describe('ReadingEvaluator', () => {
     it('awards power_hour for 75+ pages in a session', async () => {
       repo.getPageCountByBookFile.mockResolvedValue(300);
       const awards = await evaluator.evaluate(
-        { userId: 1, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload({ progressDelta: 30 }) as never },
+        { userId: 1, cutoff: null, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload({ progressDelta: 30 }) as never },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'power_hour' }));
@@ -675,7 +832,7 @@ describe('ReadingEvaluator', () => {
     it('does not award power_hour below 75 pages', async () => {
       repo.getPageCountByBookFile.mockResolvedValue(300);
       const awards = await evaluator.evaluate(
-        { userId: 1, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload({ progressDelta: 10 }) as never },
+        { userId: 1, cutoff: null, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload({ progressDelta: 10 }) as never },
         new Set(),
       );
       expect(awards.find((a) => a.key === 'power_hour')).toBeUndefined();
@@ -684,7 +841,12 @@ describe('ReadingEvaluator', () => {
     it('does not award power_hour when progressDelta is null', async () => {
       repo.getPageCountByBookFile.mockResolvedValue(1000);
       const awards = await evaluator.evaluate(
-        { userId: 1, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload({ progressDelta: null }) as never },
+        {
+          userId: 1,
+          cutoff: null,
+          eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED,
+          payload: makeSessionPayload({ progressDelta: null }) as never,
+        },
         new Set(),
       );
       expect(awards.find((a) => a.key === 'power_hour')).toBeUndefined();
@@ -693,7 +855,7 @@ describe('ReadingEvaluator', () => {
     it('does not award power_hour when page count is unknown', async () => {
       repo.getPageCountByBookFile.mockResolvedValue(null);
       const awards = await evaluator.evaluate(
-        { userId: 1, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload({ progressDelta: 50 }) as never },
+        { userId: 1, cutoff: null, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload({ progressDelta: 50 }) as never },
         new Set(),
       );
       expect(awards.find((a) => a.key === 'power_hour')).toBeUndefined();
@@ -710,7 +872,7 @@ describe('ReadingEvaluator', () => {
     it('awards speed_reader for 100+ pages in a day', async () => {
       repo.getPagesOnDay.mockResolvedValue(120);
       const awards = await evaluator.evaluate(
-        { userId: 1, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload() as never },
+        { userId: 1, cutoff: null, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload() as never },
         new Set(),
       );
       expect(awards).toContainEqual(expect.objectContaining({ key: 'speed_reader' }));
@@ -719,7 +881,7 @@ describe('ReadingEvaluator', () => {
     it('does not award speed_reader below 100 pages', async () => {
       repo.getPagesOnDay.mockResolvedValue(99);
       const awards = await evaluator.evaluate(
-        { userId: 1, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload() as never },
+        { userId: 1, cutoff: null, eventName: ACHIEVEMENT_EVENT_READING_SESSION_SAVED, payload: makeSessionPayload() as never },
         new Set(),
       );
       expect(awards.find((a) => a.key === 'speed_reader')).toBeUndefined();

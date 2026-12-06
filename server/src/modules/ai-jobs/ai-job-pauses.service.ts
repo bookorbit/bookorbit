@@ -5,6 +5,12 @@ import type { AiJobRow } from '../../db/schema';
 import { slotsOf, type AiFeature } from './ai-feature';
 import { AI_JOBS_PORTS, type AiJobsPorts } from './ai-jobs.ports';
 
+/** An outage and a used-up quota each give up on their own clock, so moving between them restarts the pause. */
+export function restartsPause(from: string | null, to: AiJobPauseReason): boolean {
+  const clocked = (reason: string | null) => reason === 'quota' || reason === 'provider-down';
+  return from !== to && clocked(from) && clocked(to);
+}
+
 /**
  * Whether a paused job could run now. The auto-resume reads each cause's last known state; Try again
  * tests the connections now.

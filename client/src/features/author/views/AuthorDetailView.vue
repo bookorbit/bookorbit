@@ -19,6 +19,7 @@ import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { useLibraryQueryParam } from '@/composables/useLibraryQueryParam'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useDeleteBook } from '@/features/book/composables/useDeleteBook'
 import AuthorHeader from '../components/AuthorHeader.vue'
@@ -66,7 +67,7 @@ const { author, loading: loadingAuthor, error: authorError, notFound: authorNotF
 const {
   items: books,
   total,
-  bookTotal,
+  workTotal,
   loading: loadingBooks,
   error: booksError,
   hasMore,
@@ -76,6 +77,7 @@ const {
   collapseSeries,
   load: loadBooks,
 } = useAuthorBooks(authorId)
+useLibraryQueryParam(libraryId)
 
 // One flag for every author page, so the state carries from one author to the next rather than
 // being re-chosen per author; the toggle below writes it back. Tracked rather than read once,
@@ -187,7 +189,7 @@ const {
   // Only a plain book card carries a delete action - a collapsed series row opens the series
   // instead - so the card that just went is worth exactly one row and one book.
   total.value = Math.max(0, total.value - 1)
-  bookTotal.value = Math.max(0, bookTotal.value - 1)
+  workTotal.value = Math.max(0, workTotal.value - 1)
   if (author.value) {
     author.value = {
       ...author.value,
@@ -280,9 +282,6 @@ function handleBookUpdate(updated: BookCard) {
   const idx = books.value.findIndex((b) => b.id === updated.id)
   if (idx !== -1) books.value = books.value.map((b, i) => (i === idx ? updated : b))
 }
-
-// Folded editions count once, as in the header; collapsed series cards still speak for their books.
-const loadedBookCount = computed(() => (collapseSeries.value ? bookTotal.value : total.value))
 
 const collapseToggleLabel = computed(() => (collapseSeries.value ? t('views.bookView.expandSeries') : t('views.bookView.collapseSeries')))
 
@@ -854,13 +853,13 @@ defineOptions({ name: 'AuthorDetailView' })
           />
 
           <div v-if="authorBooksViewMode === 'list' && books.length > 0" class="flex flex-col divide-y divide-border">
-            <BookListRow v-for="book in books" :key="book.id" :book="book" @action="handleBookAction(book, $event)" />
+            <BookListRow v-for="book in books" :key="book.id" :book="book" @action="handleBookAction(book, $event)" @update:book="handleBookUpdate" />
           </div>
 
           <div ref="sentinel" class="mt-4 flex h-8 items-center justify-center">
             <span v-if="loadingBooks" class="text-xs text-muted-foreground">{{ t('common.loading') }}</span>
             <span v-else-if="!hasMore && books.length > 0" class="text-xs text-muted-foreground">{{
-              t('author.detail.books.allLoaded', { total: formatNumber(loadedBookCount) })
+              t('author.detail.books.allLoaded', { total: formatNumber(workTotal) })
             }}</span>
           </div>
         </section>

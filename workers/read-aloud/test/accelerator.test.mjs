@@ -49,9 +49,10 @@ test("a probe for a provider that cannot load fails with a clear message", async
 test("a failed WebGPU probe stops startup and points at the CPU", async () => {
   await assert.rejects(
     probeDevice("webgpu", { modelPath: join(tmpdir(), `read-aloud-missing-${process.pid}.onnx`) }),
-    /READ_ALOUD_CTC_DEVICE=webgpu could not start .*the Docker image has none; use READ_ALOUD_CTC_DEVICE=cpu/,
+    /READ_ALOUD_CTC_DEVICE=webgpu could not start .*\/dev\/dri passed in and its render group added; use READ_ALOUD_CTC_DEVICE=cpu/,
   );
-  // On a host without a GPU adapter, such as the Docker image or a GPU-less CI runner, the real probe fails the same way.
+  // On a host without a GPU adapter, such as a GPU-less CI runner or the Docker image with no GPU passed in, the real probe
+  // fails the same way.
   const real = await probeDevice("webgpu").then(
     () => null,
     (error) => error,

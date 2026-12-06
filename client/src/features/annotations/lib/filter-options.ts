@@ -24,6 +24,7 @@ export const ORIGIN_OPTIONS: FilterOption[] = [
   { value: 'web', label: 'Web' },
   { value: 'koreader', label: 'KOReader' },
   { value: 'kobo', label: 'Kobo' },
+  { value: 'import', label: 'Import' },
 ]
 
 function labelFor(options: FilterOption[], value: string): string {

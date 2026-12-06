@@ -23,6 +23,7 @@ import {
   FORMAT_BADGE_STYLES,
   GLOW_REACH_MAX,
   GLOW_REACH_MIN,
+  GLOW_TEXTURE_IDS,
   GRID_CARD_LABEL_FIELDS,
   MAX_SERVER_FONTS,
   PLACEHOLDER_COVER_STYLES,
@@ -63,6 +64,7 @@ const THEME_PREFERENCES_SCHEMA = z
     style: z.enum(STYLE_IDS).optional(),
     surfacePalette: z.enum(SURFACE_PALETTE_IDS).optional(),
     glowReach: z.number().int().min(GLOW_REACH_MIN).max(GLOW_REACH_MAX).optional(),
+    glowTexture: z.enum(GLOW_TEXTURE_IDS).optional(),
   })
   .strict();
 
@@ -163,6 +165,7 @@ const READ_ALOUD_PREFERENCES_SCHEMA = z
       .regex(/^[a-z]{2,3}$/, 'must be a lowercase language subtag')
       .nullable()
       .default(null),
+    defaultGranularity: z.enum(['sentence', 'word']).optional(),
   })
   .strict() satisfies z.ZodType<ReadAloudPreferences>;
 
@@ -427,7 +430,11 @@ export class UserPreferencesService {
       throw new BadRequestException(`Invalid read-aloud preferences at "${issuePath}": ${issueMessage}`);
     }
 
-    await this.repo.upsert(userId, 'read-aloud', result.data);
+    const { defaultLanguage, defaultGranularity } = result.data;
+    await this.repo.merge(userId, 'read-aloud', {
+      ...(defaultGranularity === undefined || 'defaultLanguage' in data ? { defaultLanguage } : {}),
+      ...(defaultGranularity === undefined ? {} : { defaultGranularity }),
+    });
   }
 
   async upsertThemePreferences(userId: number, data: Record<string, unknown>): Promise<void> {

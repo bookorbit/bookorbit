@@ -2,14 +2,15 @@ import { Inject, Injectable } from '@nestjs/common';
 import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import type { ContentFilterRules } from '@bookorbit/types';
+import { type ContentFilterRules, type SeriesUnit, type SeriesUnitClass, isUnplacedInSeries, seriesRunOf, seriesUnitClass } from '@bookorbit/types';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { accentInsensitiveIlike, buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
-import { MAX_SERIES_TOTAL_BOOKS } from '../../common/utils/series-total-books.utils';
-import { compareSeriesIndexSql, seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
+import { compareSeriesIndexSql, compareSeriesVolumeSql, seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
+import { seriesUnitClassFilter } from '../../common/utils/series-unit.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
 import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_COUNT_SQL, linkMembersCte } from '../../db/link-collapse-sql';
+import { seriesHasGapsSql } from '../../db/series-gaps-sql';
 import * as schema from '../../db/schema';
 import { authors, bookAuthors, bookFiles, bookMetadata, books, bookSeries, bookSeriesMemberships, libraries, userBookStatus } from '../../db/schema';
 import type { SeriesListSort, SortDirection } from './dto/list-series.dto';
@@ -25,6 +26,12 @@ type SeriesSummaryRow = {
   workCount: number;
   readCount: number;
   readingCount: number;
+  chapterCount: number;
+  issueCount: number;
+  chapterReadCount: number;
+  /** Books with neither a unit nor a number; see `isUnplacedInSeries`. */
+  unplacedCount: number;
+  unplacedReadCount: number;
   expectedBookCount: number | null;
   authors: string[];
   coverBookIds: number[];
@@ -36,6 +43,9 @@ type SeriesSummaryRow = {
 
 export type SeriesVolumeMember = {
   seriesIndex: string | null;
+  unit: SeriesUnit | null;
+  /** The run a chapter or issue belongs to. */
+  volumeIndex?: string | null;
   status: string | null;
 };
 
@@ -60,10 +70,15 @@ export type SeriesFacetRow = {
  */
 const SERIES_MEMBER_SCAN_LIMIT = 400;
 
+/** `isUnplacedInSeries` over the memberships. */
+const unplacedInSeries = and(isNull(bookSeriesMemberships.seriesUnit), isNull(bookSeriesMemberships.seriesIndex))!;
+
 export type SeriesNextBookRow = {
   bookId: number;
   title: string | null;
   seriesIndex: string | null;
+  seriesUnit: SeriesUnit | null;
+  seriesVolumeIndex: string | null;
   fileId: number;
   format: string | null;
 };
@@ -136,7 +151,7 @@ export class SeriesRepository {
       END`;
     const nameExpr = sql<string>`${bookSeries.name}`;
 
-    const hasGapsExpr = this.buildHasGapsExpression(bookCountExpr);
+    const hasGapsExpr = seriesHasGapsSql();
     const completionHaving = this.buildCompletionHaving(params.completionStatus, bookCountExpr, readCountExpr, hasGapsExpr);
     const sortExpr = this.buildSortExpression(params.sort, params.order, nameExpr, bookCountExpr, lastAddedExpr, readProgressExpr, params.q);
 
@@ -176,6 +191,11 @@ export class SeriesRepository {
         bookCount: bookCountExpr,
         readCount: readCountExpr,
         readingCount: readingCountExpr,
+        chapterCount: sql<number>`count(distinct CASE WHEN ${bookSeriesMemberships.seriesUnit} = 'chapter' THEN ${books.id} END)::int`,
+        issueCount: sql<number>`count(distinct CASE WHEN ${bookSeriesMemberships.seriesUnit} = 'issue' THEN ${books.id} END)::int`,
+        chapterReadCount: sql<number>`count(distinct CASE WHEN ${userBookStatus.status} = 'read' AND ${bookSeriesMemberships.seriesUnit} IN ('chapter', 'issue') THEN ${books.id} END)::int`,
+        unplacedCount: sql<number>`count(distinct CASE WHEN ${unplacedInSeries} THEN ${books.id} END)::int`,
+        unplacedReadCount: sql<number>`count(distinct CASE WHEN ${userBookStatus.status} = 'read' AND ${unplacedInSeries} THEN ${books.id} END)::int`,
         expectedBookCount: bookSeries.expectedBookCount,
         lastAddedAt: lastAddedExpr,
       })
@@ -221,6 +241,11 @@ export class SeriesRepository {
         workCount: workCounts.get(row.id) ?? row.bookCount,
         readCount: row.readCount,
         readingCount: row.readingCount,
+        chapterCount: Number(row.chapterCount),
+        issueCount: Number(row.issueCount),
+        chapterReadCount: Number(row.chapterReadCount),
+        unplacedCount: Number(row.unplacedCount),
+        unplacedReadCount: Number(row.unplacedReadCount),
         expectedBookCount: row.expectedBookCount ?? null,
         authors: authorData.get(row.id) ?? [],
         coverBookIds: coverData.get(row.id) ?? [],
@@ -298,6 +323,8 @@ export class SeriesRepository {
       this.db
         .select({
           seriesIndex: bookSeriesMemberships.seriesIndex,
+          unit: bookSeriesMemberships.seriesUnit,
+          volumeIndex: bookSeriesMemberships.seriesVolumeIndex,
           status: userBookStatus.status,
         })
         .from(books)
@@ -337,6 +364,8 @@ export class SeriesRepository {
     contentFilters?: ContentFilterRules;
     /** Fold linked editions into the one this user read last, else the main one. */
     collapseLinked?: { userId: number };
+    /** Only volumes (with unclassified books) or only chapters and issues; omitted lists all. */
+    unitClass?: SeriesUnitClass;
   }): Promise<{ bookIds: number[]; total: number; bookTotal: number }> {
     const libraryFilter = this.buildLibraryFilter(params.libraryIds);
     const filterClauses = params.contentFilters ? buildContentFilterClauses(params.contentFilters, this.db) : [];
@@ -344,7 +373,8 @@ export class SeriesRepository {
     if (params.collapseLinked) {
       return this.findBookIdsLinkCollapsed({ ...params, userId: params.collapseLinked.userId, filterClauses, orderBy });
     }
-    const where = and(eq(bookSeriesMemberships.seriesId, params.seriesId), libraryFilter, ...filterClauses)!;
+    const unitFilter = params.unitClass ? seriesUnitClassFilter(bookSeriesMemberships.seriesUnit, params.unitClass) : undefined;
+    const where = and(eq(bookSeriesMemberships.seriesId, params.seriesId), unitFilter, libraryFilter, ...filterClauses)!;
 
     const [dataRows, [{ total }]] = await Promise.all([
       this.db
@@ -380,8 +410,10 @@ export class SeriesRepository {
     userId: number;
     filterClauses: SQL[];
     orderBy: SQL[];
+    unitClass?: SeriesUnitClass;
   }): Promise<{ bookIds: number[]; total: number; bookTotal: number }> {
-    const inSeries = sql`${books.id} IN (SELECT bsm.book_id FROM book_series_memberships bsm WHERE bsm.series_id = ${params.seriesId})`;
+    const unitFilter = params.unitClass ? sql` AND ${seriesUnitClassFilter(sql.raw('bsm.series_unit'), params.unitClass)}` : sql``;
+    const inSeries = sql`${books.id} IN (SELECT bsm.book_id FROM book_series_memberships bsm WHERE bsm.series_id = ${params.seriesId}${unitFilter})`;
     const visibleWhere = and(inSeries, this.buildLibraryFilter(params.libraryIds), ...params.filterClauses)!;
     const members = linkMembersCte(visibleWhere, params.userId);
     const [page, counts] = await Promise.all([
@@ -447,7 +479,11 @@ export class SeriesRepository {
     const libraryFilter = this.buildLibraryFilter(params.libraryIds);
 
     const [current] = await this.db
-      .select({ seriesIndex: bookSeriesMemberships.seriesIndex })
+      .select({
+        seriesIndex: bookSeriesMemberships.seriesIndex,
+        unit: bookSeriesMemberships.seriesUnit,
+        volumeIndex: bookSeriesMemberships.seriesVolumeIndex,
+      })
       .from(bookSeriesMemberships)
       .innerJoin(books, eq(books.id, bookSeriesMemberships.bookId))
       .where(and(eq(bookSeriesMemberships.seriesId, params.seriesId), eq(bookSeriesMemberships.bookId, params.bookId), libraryFilter))
@@ -457,7 +493,7 @@ export class SeriesRepository {
 
     // Mirrors the ascending series order, where unindexed books sort after every indexed one:
     // an indexed book can be followed by an unindexed one, an unindexed one only by another.
-    const afterCurrent =
+    const laterInRun =
       current.seriesIndex === null
         ? and(isNull(bookSeriesMemberships.seriesIndex), gt(books.id, params.bookId))!
         : or(
@@ -465,7 +501,19 @@ export class SeriesRepository {
             and(compareSeriesIndexSql(bookSeriesMemberships.seriesIndex, '>=', current.seriesIndex), gt(books.id, params.bookId)),
             isNull(bookSeriesMemberships.seriesIndex),
           )!;
+    // Runs read in order, so the last issue of v2 leads to the first of v3.
+    const currentRun = seriesRunOf(current.unit, current.volumeIndex);
+    const afterCurrent = or(
+      compareSeriesVolumeSql(bookSeriesMemberships.seriesVolumeIndex, '>', currentRun),
+      and(compareSeriesVolumeSql(bookSeriesMemberships.seriesVolumeIndex, '=', currentRun), laterInRun),
+    )!;
 
+    // A volume leads to the next volume and a chapter to the next chapter, never across (v1 to c1).
+    const sameClass = seriesUnitClassFilter(bookSeriesMemberships.seriesUnit, seriesUnitClass(current.unit));
+    // Unplaced books close the series, so every line ends in them and they lead only to each other.
+    const follows = isUnplacedInSeries(current)
+      ? and(unplacedInSeries, gt(books.id, params.bookId))!
+      : or(unplacedInSeries, and(sameClass, afterCurrent))!;
     const filterClauses = params.contentFilters ? buildContentFilterClauses(params.contentFilters, this.db) : [];
 
     const [row] = await this.db
@@ -473,6 +521,8 @@ export class SeriesRepository {
         bookId: books.id,
         title: bookMetadata.title,
         seriesIndex: bookSeriesMemberships.seriesIndex,
+        seriesUnit: bookSeriesMemberships.seriesUnit,
+        seriesVolumeIndex: bookSeriesMemberships.seriesVolumeIndex,
         fileId: bookFiles.id,
         format: bookFiles.format,
       })
@@ -483,9 +533,9 @@ export class SeriesRepository {
         bookFiles,
         and(eq(bookFiles.bookId, books.id), eq(bookFiles.role, 'content'), inArray(sql`lower(${bookFiles.format})`, params.formats))!,
       )
-      .where(and(eq(bookSeriesMemberships.seriesId, params.seriesId), eq(books.status, 'present'), libraryFilter, afterCurrent, ...filterClauses))
+      .where(and(eq(bookSeriesMemberships.seriesId, params.seriesId), eq(books.status, 'present'), libraryFilter, follows, ...filterClauses))
       .orderBy(
-        ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, 'ASC'),
+        ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, 'ASC'),
         asc(books.id),
         sql`(${bookFiles.id} = ${books.primaryFileId}) DESC`,
         sql`${bookFiles.sortOrder} ASC NULLS LAST`,
@@ -547,7 +597,11 @@ export class SeriesRepository {
           isNotNull(bookMetadata.coverSource),
         ),
       )
-      .orderBy(bookSeriesMemberships.seriesId, ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, 'ASC'), asc(books.addedAt));
+      .orderBy(
+        bookSeriesMemberships.seriesId,
+        ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, 'ASC'),
+        asc(books.addedAt),
+      );
 
     const result = new Map<number, number[]>();
     for (const row of rows) {
@@ -584,48 +638,6 @@ export class SeriesRepository {
   }
 
   /**
-   * "This series is missing a volume", decided in SQL so the filter and its facet count can run
-   * over the whole library instead of a page. It mirrors `computeSeriesGaps` branch for branch:
-   * a provider total is only trusted when every book is numbered with a plain integer and none
-   * of them runs past the total, and without a trusted total only interior holes are knowable.
-   *
-   * Indices of ten digits or more are treated as unusable rather than cast, which is where this
-   * is fractionally stricter than the TypeScript: that function drops them for exceeding the
-   * safe-integer range, and either way the series reports no gaps.
-   */
-  private buildHasGapsExpression(bookCountExpr: SQL<number>): SQL<boolean> {
-    const idx = bookSeriesMemberships.seriesIndex;
-    const intIdx = sql`CASE WHEN ${idx} ~ '^[0-9]{1,9}$' THEN ${idx}::int END`;
-
-    const numberedCount = sql`count(distinct CASE WHEN ${idx} IS NOT NULL THEN ${books.id} END)`;
-    const integerCount = sql`count(distinct CASE WHEN ${idx} ~ '^[0-9]{1,9}$' THEN ${books.id} END)`;
-    const oversizedCount = sql`count(distinct CASE WHEN ${idx} ~ '^[0-9]{10,}$' THEN ${books.id} END)`;
-    const minIdx = sql`min(${intIdx})`;
-    const maxIdx = sql`max(${intIdx})`;
-    const distinctIdx = sql`count(distinct ${intIdx})`;
-    const expected = sql`${bookSeries.expectedBookCount}`;
-
-    const trusted = sql`(
-      ${expected} IS NOT NULL
-      AND ${expected} BETWEEN 1 AND ${MAX_SERIES_TOTAL_BOOKS}
-      AND ${numberedCount} = ${bookCountExpr}
-      AND ${integerCount} = ${numberedCount}
-      AND ${maxIdx} <= ${expected}
-    )`;
-
-    return sql<boolean>`(
-      ${integerCount} > 0
-      AND ${oversizedCount} = 0
-      AND ${minIdx} >= 1
-      AND ${maxIdx} <= ${MAX_SERIES_TOTAL_BOOKS}
-      AND CASE
-        WHEN ${trusted} THEN ${distinctIdx} < ${expected}
-        ELSE ${integerCount} >= 2 AND ${distinctIdx} < (${maxIdx} - ${minIdx} + 1)
-      END
-    )`;
-  }
-
-  /**
    * Every book of the listed series in one pass, ordered the way the series reads. The ladder,
    * the shelf covers' order, the up-next volume and the gap list are all derived from this, so
    * it is fetched once per page rather than once per row.
@@ -640,7 +652,11 @@ export class SeriesRepository {
 
     const filterClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
     const orderInWindow = sql.join(
-      [...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, 'ASC'), sql`${books.addedAt} ASC`, sql`${books.id} ASC`],
+      [
+        ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, 'ASC'),
+        sql`${books.addedAt} ASC`,
+        sql`${books.id} ASC`,
+      ],
       sql`, `,
     );
 
@@ -649,6 +665,8 @@ export class SeriesRepository {
         seriesId: bookSeriesMemberships.seriesId,
         bookId: books.id,
         seriesIndex: bookSeriesMemberships.seriesIndex,
+        unit: bookSeriesMemberships.seriesUnit,
+        volumeIndex: bookSeriesMemberships.seriesVolumeIndex,
         title: bookMetadata.title,
         status: userBookStatus.status,
         libraryName: libraries.name,
@@ -680,7 +698,14 @@ export class SeriesRepository {
         entry.truncated = true;
         continue;
       }
-      entry.rows.push({ bookId: row.bookId, seriesIndex: row.seriesIndex, title: row.title, status: row.status });
+      entry.rows.push({
+        bookId: row.bookId,
+        seriesIndex: row.seriesIndex,
+        unit: row.unit ?? null,
+        volumeIndex: row.volumeIndex ?? null,
+        title: row.title,
+        status: row.status,
+      });
       if (row.libraryName && !entry.libraryNames.includes(row.libraryName)) entry.libraryNames.push(row.libraryName);
     }
     for (const entry of result.values()) entry.libraryNames.sort((a, b) => a.localeCompare(b));
@@ -733,7 +758,15 @@ export class SeriesRepository {
         return [dir(books.addedAt), asc(books.id)];
       case 'seriesIndex':
       default:
-        return [...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, order === 'asc' ? 'ASC' : 'DESC'), asc(books.id)];
+        return [
+          ...seriesIndexOrderBy(
+            bookSeriesMemberships.seriesIndex,
+            bookSeriesMemberships.seriesUnit,
+            bookSeriesMemberships.seriesVolumeIndex,
+            order === 'asc' ? 'ASC' : 'DESC',
+          ),
+          asc(books.id),
+        ];
     }
   }
 }

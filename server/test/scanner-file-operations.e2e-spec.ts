@@ -3,9 +3,12 @@ import { mkdir, realpath, rename, rm, stat, writeFile } from 'fs/promises';
 import { dirname, join, relative } from 'path';
 
 import { and, count, eq, like } from 'drizzle-orm';
+import { Logger } from '@nestjs/common';
 
+import { sanitizeLogValue } from '../src/common/utils/log-sanitize.utils';
 import * as schema from '../src/db/schema';
 import { WATCHER_DEBOUNCE_MS } from '../src/modules/scanner/file-watcher.service';
+import { createM4bFixture } from './e2e/metadata-write/metadata-write-fixture-builder';
 import type { FixtureEntry, FixtureTree } from './e2e/scanner/scanner-fixture-builder';
 import { jpeg, writeEpubWithCover, writeImage } from './e2e/scanner/cover-slot-fixtures';
 import { createFixtureTree, file } from './e2e/scanner/scanner-fixture-builder';
@@ -1704,6 +1707,50 @@ describe('Scanner file operations (e2e)', () => {
       );
     }
   });
+
+  it(
+    'imports a dropped audiobook folder and its same-stem sidecar as one book',
+    async () => {
+      if (!context) throw new Error('E2E context not initialized');
+      const ctx = context;
+      const fixture = await createFixtureTree(
+        [file('incoming/Test Book/Test Book.cue', 'FILE "Test Book.m4b" MP4\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n')],
+        'scanner-file-ops-sidecar-',
+      );
+      const log = vi.spyOn(Logger.prototype, 'log');
+      let libraryId: number | undefined;
+      try {
+        await resetScannerFileOpsState(ctx.db);
+        await createM4bFixture(fixture.rootPath, 'incoming/Test Book/Test Book.m4b', { title: 'Test Book' });
+        const root = join(await realpath(fixture.rootPath), 'library');
+        const bookPath = join(root, 'Test Book');
+        const audioPath = join(bookPath, 'Test Book.m4b');
+        const cuePath = join(bookPath, 'Test Book.cue');
+        await mkdir(root);
+        ({ libraryId } = await seedLibrary(ctx.db, {
+          rootPath: root,
+          mode: 'book_per_folder',
+          name: 'scanner-file-ops-sidecar',
+        }));
+        await triggerAndWaitForLibraryScan(ctx, libraryId);
+        await startLibraryWatcher(ctx, libraryId, [root]);
+
+        await rename(join(fixture.rootPath, 'incoming', 'Test Book'), bookPath);
+        const completed = `[scanner.targeted_directory_scan] [end] libraryId=${libraryId} path="${sanitizeLogValue(bookPath)}"`;
+        await vi.waitFor(() => expect(log.mock.calls).toContainEqual([expect.stringContaining(completed)]), { timeout: 20_000 });
+
+        expect(await loadLibraryBookState(ctx.db, libraryId)).toEqual([
+          { folderPath: bookPath, status: 'present', primaryPath: audioPath, filePaths: [cuePath, audioPath] },
+        ]);
+        await assertNoIntegrityViolations(ctx.db);
+      } finally {
+        log.mockRestore();
+        if (libraryId !== undefined) await stopLibraryWatcher(ctx, libraryId);
+        await fixture.cleanup();
+      }
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
 
   // Installs created before overlapping folders were refused can still have one library's folder
   // inside another's. The innermost folder owns everything under it.

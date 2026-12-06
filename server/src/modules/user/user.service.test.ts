@@ -23,7 +23,8 @@ function reqUser(overrides: Partial<{ id: number; isSuperuser: boolean; permissi
 
 describe('UserService', () => {
   const userRepo = {
-    findByUsername: vi.fn(),
+    findByUsernameExact: vi.fn(),
+    findByUsernameIgnoreCase: vi.fn(),
     findByEmail: vi.fn(),
     findByOidcSubject: vi.fn(),
     linkOidcIdentity: vi.fn(),
@@ -33,6 +34,7 @@ describe('UserService', () => {
     incrementTokenVersion: vi.fn(),
     findByIdWithPermissions: vi.fn(),
     create: vi.fn(),
+    createManagedAccount: vi.fn(),
     findAll: vi.fn(),
     findAssignable: vi.fn(),
     update: vi.fn(),
@@ -53,8 +55,10 @@ describe('UserService', () => {
     replaceFilters: vi.fn(),
   };
 
+  const issuedToken = { rawToken: 'reset-token', expiresAt: new Date('2026-07-01T12:00:00Z') };
   const appConfiguration = { appUrl: '' };
   const appSettingsService = {
+    getInvitationLifetimeMinutes: vi.fn(),
     getDefaultLibraryAccessLibraryIds: vi.fn(),
   };
   const userStatistics = {
@@ -84,12 +88,14 @@ describe('UserService', () => {
     mockHash.mockResolvedValue('hashed-secret');
     mockRandomBytes.mockReturnValue(Buffer.from('abcd', 'hex'));
     appConfiguration.appUrl = 'https://app.example.com';
+    appSettingsService.getInvitationLifetimeMinutes.mockResolvedValue(1440);
     appSettingsService.getDefaultLibraryAccessLibraryIds.mockResolvedValue([]);
 
+    userRepo.createManagedAccount.mockResolvedValue({ id: 10, username: 'newuser', name: 'New User', resetToken: issuedToken });
     userRepo.create.mockResolvedValue({ id: 10, username: 'newuser', name: 'New User' });
     userRepo.createOidcUser.mockResolvedValue({ id: 11, username: 'oidcuser', name: 'OIDC User' });
     userRepo.findByEmail.mockResolvedValue(null);
-    userRepo.generateResetToken.mockResolvedValue('reset-token');
+    userRepo.generateResetToken.mockResolvedValue(issuedToken);
     userRepo.findExistingLibraryIds.mockImplementation((ids: number[]) => Promise.resolve(ids));
     userRepo.updateManagedUser.mockResolvedValue({ status: 'updated', user: { id: 2 } });
     userRepo.deleteManagedUser.mockResolvedValue('updated');
@@ -97,7 +103,7 @@ describe('UserService', () => {
   });
 
   it('createUser rejects duplicate usernames', async () => {
-    userRepo.findByUsername.mockResolvedValue({ id: 2 });
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue({ id: 2 });
 
     await expect(service.createUser({ username: 'taken', name: 'Name', email: 'taken@example.com' } as any)).rejects.toBeInstanceOf(
       ConflictException,
@@ -105,12 +111,13 @@ describe('UserService', () => {
   });
 
   it('delegates basic repository passthrough methods', async () => {
-    await service.findByUsername('alice');
+    await service.findByUsernameExact('Alice');
+    await service.findByUsernameIgnoreCase('alice');
     await service.findByEmail('alice@example.com');
     await service.findByOidcSubject('subject', 'issuer');
     await service.linkOidcIdentity(7, 'subject', 'issuer', 'https://img.example/a.jpg');
     await service.createOidcUser({ username: 'oidc', name: 'OIDC', email: 'oidc@example.com', oidcSubject: 'sub', oidcIssuer: 'iss' });
-    await service.generatePasswordResetToken(7);
+    await expect(service.generatePasswordResetToken(7)).resolves.toBe(issuedToken.rawToken);
     await service.incrementTokenVersion(7);
     await service.findByIdWithPermissions(7);
     await service.create({ username: 'new' } as any);
@@ -118,7 +125,8 @@ describe('UserService', () => {
     await service.findAssignable();
     await service.setPermissionsDirectly(7, [Permission.LibraryDownload]);
 
-    expect(userRepo.findByUsername).toHaveBeenCalledWith('alice');
+    expect(userRepo.findByUsernameExact).toHaveBeenCalledWith('Alice');
+    expect(userRepo.findByUsernameIgnoreCase).toHaveBeenCalledWith('alice');
     expect(userRepo.findByEmail).toHaveBeenCalledWith('alice@example.com');
     expect(userRepo.findByOidcSubject).toHaveBeenCalledWith('subject', 'issuer');
     expect(userRepo.linkOidcIdentity).toHaveBeenCalledWith(7, 'subject', 'issuer', 'https://img.example/a.jpg');
@@ -133,7 +141,7 @@ describe('UserService', () => {
   });
 
   it('createUser rejects duplicate emails', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
     userRepo.findByEmail.mockResolvedValue({ id: 3 });
 
     await expect(service.createUser({ username: 'newuser', name: 'Name', email: 'taken@example.com' } as any)).rejects.toBeInstanceOf(
@@ -142,7 +150,7 @@ describe('UserService', () => {
   });
 
   it('createUser creates user, deduplicates permission/library lists, and returns reset URL', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
 
     const result = await service.createUser({
       username: 'newuser',
@@ -152,7 +160,7 @@ describe('UserService', () => {
       libraryIds: [3, 5, 3],
     } as any);
 
-    expect(userRepo.create).toHaveBeenCalledWith(
+    expect(userRepo.createManagedAccount).toHaveBeenCalledWith(
       expect.objectContaining({
         username: 'newuser',
         name: 'New User',
@@ -160,14 +168,22 @@ describe('UserService', () => {
         passwordHash: 'hashed-secret',
         isDefaultPassword: true,
       }),
+      [Permission.LibraryDownload, Permission.KoboSync],
+      [3, 5],
+      undefined,
+      1440,
     );
-    expect(userRepo.setPermissions).toHaveBeenCalledWith(10, [Permission.LibraryDownload, Permission.KoboSync]);
-    expect(userRepo.assignViewerLibraries).toHaveBeenCalledWith(10, [3, 5]);
-    expect(result).toEqual({ id: 10, username: 'newuser', name: 'New User', resetUrl: 'https://app.example.com/reset-password?token=reset-token' });
+    expect(result).toEqual({
+      id: 10,
+      username: 'newuser',
+      name: 'New User',
+      resetUrl: 'https://app.example.com/reset-password?token=reset-token',
+      resetLinkExpiresAt: issuedToken.expiresAt.toISOString(),
+    });
   });
 
   it('createUser applies default library access when libraries are omitted', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
     appSettingsService.getDefaultLibraryAccessLibraryIds.mockResolvedValue([2, 4]);
 
     await service.createUser({
@@ -177,7 +193,7 @@ describe('UserService', () => {
       permissionNames: [],
     } as any);
 
-    expect(userRepo.assignViewerLibraries).toHaveBeenCalledWith(10, [2, 4]);
+    expect(userRepo.createManagedAccount).toHaveBeenCalledWith(expect.anything(), [], [2, 4], undefined, 1440);
   });
 
   it('createOidcUser applies default library access', async () => {
@@ -190,7 +206,7 @@ describe('UserService', () => {
   });
 
   it('createUser rejects unknown library IDs', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
     userRepo.findExistingLibraryIds.mockResolvedValue([7]);
 
     await expect(
@@ -204,7 +220,7 @@ describe('UserService', () => {
   });
 
   it('createUser skips permission/library writes when lists are empty', async () => {
-    userRepo.findByUsername.mockResolvedValue(null);
+    userRepo.findByUsernameIgnoreCase.mockResolvedValue(null);
 
     const result = await service.createUser({
       username: 'newuser',
@@ -214,8 +230,7 @@ describe('UserService', () => {
       libraryIds: [],
     } as any);
 
-    expect(userRepo.setPermissions).not.toHaveBeenCalled();
-    expect(userRepo.assignViewerLibraries).not.toHaveBeenCalled();
+    expect(userRepo.createManagedAccount).toHaveBeenCalledWith(expect.anything(), [], [], undefined, 1440);
     expect(result.resetUrl).toBe('https://app.example.com/reset-password?token=reset-token');
   });
 
@@ -802,30 +817,26 @@ describe('UserService', () => {
   });
 
   it('adminResetPassword forbids non-superuser reset of superuser account', async () => {
-    userRepo.findByIdWithPermissions.mockResolvedValue({ id: 2, isSuperuser: true, provisioningMethod: 'local' });
-
+    userRepo.generateResetToken.mockImplementation((_id, lifetimeFor) => lifetimeFor({ isSuperuser: true, provisioningMethod: 'local' }));
     await expect(service.adminResetPassword(2, reqUser())).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('adminResetPassword throws when target user does not exist', async () => {
-    userRepo.findByIdWithPermissions.mockResolvedValue(null);
-
-    await expect(service.adminResetPassword(9, reqUser({ isSuperuser: true }))).rejects.toBeInstanceOf(NotFoundException);
+  it.each(['oidc', 'shared'])('adminResetPassword rejects %s users', async (provisioningMethod) => {
+    userRepo.generateResetToken.mockImplementation((_id, lifetimeFor) => lifetimeFor({ provisioningMethod }));
+    await expect(service.adminResetPassword(2, reqUser())).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('adminResetPassword rejects OIDC users', async () => {
-    userRepo.findByIdWithPermissions.mockResolvedValue({ id: 2, isSuperuser: false, provisioningMethod: 'oidc' });
-
-    await expect(service.adminResetPassword(2, reqUser({ isSuperuser: true }))).rejects.toBeInstanceOf(BadRequestException);
-  });
-
-  it('adminResetPassword builds the reset link from the configured app URL', async () => {
-    userRepo.findByIdWithPermissions.mockResolvedValue({ id: 2, isSuperuser: false, provisioningMethod: 'local' });
-    userRepo.generateResetToken.mockResolvedValue('token-2');
-    appConfiguration.appUrl = 'http://localhost:6263';
-
-    await expect(service.adminResetPassword(2, reqUser({ isSuperuser: true }))).resolves.toEqual({
-      resetUrl: 'http://localhost:6263/reset-password?token=token-2',
+  it.each([
+    [true, 1440],
+    [false, 15],
+  ] as const)('adminResetPassword chooses the lifetime for isDefaultPassword=%s', async (isDefaultPassword, expected) => {
+    userRepo.generateResetToken.mockImplementation((_id, lifetimeFor) => {
+      expect(lifetimeFor({ provisioningMethod: 'local', isDefaultPassword })).toBe(expected);
+      return issuedToken;
+    });
+    await expect(service.adminResetPassword(2, reqUser())).resolves.toEqual({
+      resetUrl: 'https://app.example.com/reset-password?token=reset-token',
+      resetLinkExpiresAt: issuedToken.expiresAt.toISOString(),
     });
   });
 });
@@ -833,7 +844,7 @@ describe('UserService', () => {
 describe('UserService.updateSeriesCollapsePreferences', () => {
   let service: UserService;
   const userRepo = {
-    findByUsername: vi.fn(),
+    findByUsernameIgnoreCase: vi.fn(),
     findByEmail: vi.fn(),
     findByOidcSubject: vi.fn(),
     linkOidcIdentity: vi.fn(),

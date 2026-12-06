@@ -33,6 +33,7 @@ export default defineConfigWithVueTs(
   {
     files: [
       'src/components/FormSheet.vue',
+      'src/features/annotations/components/import/*.vue',
       'src/features/collection/components/CollectionMembershipList.vue',
       'src/features/book/components/metadata-match/*.vue',
       'src/features/book/components/merge/*.vue',

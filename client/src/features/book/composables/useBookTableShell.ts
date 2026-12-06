@@ -30,7 +30,11 @@ export function useBookTableShell({ books, selectionMode, querySelection, onMove
   const { setBookContext } = useBookNavigation()
   const tableControls = useTableViewControls()
   const selection = useBookViewSelection(books, selectionMode)
-  const { canEditSelectionMetadata, mergeSelection, linkSelection } = useBookSelectionPermissions(books, selection.selectedIds, querySelection)
+  const { readOnlySelection, canEditSelectionMetadata, canDeleteSelection, mergeSelection, linkSelection } = useBookSelectionPermissions(
+    books,
+    selection.selectedIds,
+    querySelection,
+  )
 
   const {
     pendingId: deleteBookId,
@@ -79,8 +83,8 @@ export function useBookTableShell({ books, selectionMode, querySelection, onMove
     return books.value.some((book) => selected.has(book.id) && hasLinkedBooks(book))
   })
   const { hasLibraryPermission } = useLibraryPermissions()
-  function canDeleteInLibrary(libraryId: number): boolean {
-    return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId)
+  function canDeleteInLibrary(libraryId: number | undefined): boolean {
+    return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId, 'editor')
   }
   /** Other editions a delete of the selection could take along: the confirmation offers them. */
   const selectionOtherEditions = computed(() => {
@@ -96,8 +100,9 @@ export function useBookTableShell({ books, selectionMode, querySelection, onMove
     }
     return others.size
   })
-  function handleDeleteSelected(includeOtherEditions = false): Promise<void> {
-    return bulk.handleDeleteSelected(includeOtherEditions, canDeleteInLibrary)
+  async function handleDeleteSelected(includeOtherEditions = false): Promise<void> {
+    if (!canDeleteSelection.value) return
+    await bulk.handleDeleteSelected(includeOtherEditions, canDeleteInLibrary)
   }
   const pendingDeleteLinked = computed(() => {
     const id = deleteBookId.value
@@ -127,7 +132,7 @@ export function useBookTableShell({ books, selectionMode, querySelection, onMove
       return
     }
 
-    promptDelete(book.id, book)
+    if (canDeleteInLibrary(book.libraryId)) promptDelete(book.id, book)
   }
 
   function handleTableBookUpdate(updated: BookCard): void {
@@ -186,7 +191,9 @@ export function useBookTableShell({ books, selectionMode, querySelection, onMove
   return {
     ...tableControls,
     ...selection,
+    readOnlySelection,
     canEditSelectionMetadata,
+    canDeleteSelection,
     mergeSelection,
     mergeOpen,
     mergeBookIds,

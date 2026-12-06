@@ -67,7 +67,7 @@ export function buildCspDirectives(options: CspOptions = {}) {
     mediaSrc: ["'self'", 'data:', 'blob:'],
     fontSrc: ["'self'", 'data:', 'blob:', 'https://fonts.gstatic.com'],
     objectSrc: ["'none'"],
-    frameSrc: ["'self'", 'blob:'],
+    frameSrc: ["'self'", 'blob:', 'https://guides.bookorbit.app'],
     frameAncestors: ["'self'"],
     workerSrc: ["'self'", 'blob:'],
     upgradeInsecureRequests: null,

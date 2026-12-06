@@ -56,29 +56,21 @@ export function loadConfig(env: Env): WorkerConfig {
   };
 }
 
-/**
- * READ_ALOUD_CTC_SERVER_URL (http or https) and an optional READ_ALOUD_CTC_SERVER_API_KEY: the
- * emissions stage, the bulk of a run's compute, then runs on a ghost-story emission server such as
- * one on a GPU machine. The worker uploads only its processed audio and downloads the emissions, so
- * the server needs no access to the library or the job folder.
- */
-export function parseCtcServer(env: Env): CtcServer | null {
+function parseCtcServer(env: Env): CtcServer | null {
   const url = env.READ_ALOUD_CTC_SERVER_URL?.trim();
   const apiKey = env.READ_ALOUD_CTC_SERVER_API_KEY?.trim() || null;
   if (!url) {
     if (apiKey) throw new Error("READ_ALOUD_CTC_SERVER_API_KEY is set but READ_ALOUD_CTC_SERVER_URL is not");
     return null;
   }
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`READ_ALOUD_CTC_SERVER_URL must be an http or https URL, got "${url}"`);
+  const parsed = URL.parse(url);
+  if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+    throw new Error("READ_ALOUD_CTC_SERVER_URL must be an http or https URL");
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`READ_ALOUD_CTC_SERVER_URL must be an http or https URL, got "${url}"`);
+  if (parsed.username || parsed.password || /[?#]/.test(url)) {
+    throw new Error("READ_ALOUD_CTC_SERVER_URL must omit credentials, query parameters and fragments");
   }
-  return { url: url.replace(/\/+$/, ""), apiKey };
+  return { url: parsed.href.replace(/\/+$/, ""), apiKey };
 }
 
 /** READ_ALOUD_LIBRARY_ROOTS (comma-separated), else READ_ALOUD_LIBRARY_ROOT (one folder), else /books. */
