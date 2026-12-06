@@ -168,16 +168,20 @@ describe('ReadAloudService.capability', () => {
 
   it('offers the MMS languages only when the worker runs MMS', async () => {
     const quartznetOnly = await makeService().service.capability(12, OWNER);
-    expect(quartznetOnly.supportedLanguages).toEqual([...READ_ALOUD_QUARTZNET_LANGUAGES]);
+    expect(quartznetOnly.supportedLanguages.sort()).toEqual([...READ_ALOUD_QUARTZNET_LANGUAGES].sort());
 
     const withMms = await makeService({ health: okHealth({ models: ['quartznet15x5', 'mms'] }) }).service.capability(12, OWNER);
     expect(withMms.supportedLanguages).toEqual([...READ_ALOUD_LANGUAGES]);
     expect(withMms.supportedLanguages).toContain('nl');
+
+    const mmsOnly = await makeService({ health: okHealth({ models: ['mms'] }) }).service.capability(12, OWNER);
+    expect(mmsOnly.supportedLanguages).toContain('nl');
+    expect(mmsOnly.supportedLanguages).not.toContain('en');
   });
 
   it('offers only the QuartzNet languages while the worker has not answered', async () => {
     const capability = await makeService({ health: { state: 'unreachable' } }).service.capability(12, OWNER);
-    expect(capability.supportedLanguages).toEqual([...READ_ALOUD_QUARTZNET_LANGUAGES]);
+    expect(capability.supportedLanguages.sort()).toEqual([...READ_ALOUD_QUARTZNET_LANGUAGES].sort());
   });
 
   it('says up front when the audiobook has more files than a job takes', async () => {

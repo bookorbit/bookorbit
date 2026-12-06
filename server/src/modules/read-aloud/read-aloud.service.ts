@@ -29,7 +29,6 @@ import {
   READ_ALOUD_ACTIVE_JOB_STATUSES,
   READ_ALOUD_LANGUAGES,
   READ_ALOUD_MAX_AUDIO_FILES,
-  READ_ALOUD_QUARTZNET_LANGUAGES,
   readAloudModelFor,
   readAloudWorkerModels,
 } from '@bookorbit/types';
@@ -53,10 +52,10 @@ import { ReadAloudWorkerClientService, type WorkerHealthState } from './read-alo
 import { ReadAloudWorkspace } from './read-aloud-workspace.service';
 import { READ_ALOUD_FAILED_WORK_TTL_MS } from './read-aloud.constants';
 
-/** What the worker can align, or the QuartzNet15x5 languages every worker handles while it has not answered. */
+/** The languages whose model the worker runs, or the QuartzNet15x5 ones every worker handles while it has not answered. */
 function workerLanguages(health: WorkerHealthState): ReadAloudLanguage[] {
-  const models = 'health' in health ? readAloudWorkerModels(health.health) : [];
-  return [...(models.includes('mms') ? READ_ALOUD_LANGUAGES : READ_ALOUD_QUARTZNET_LANGUAGES)];
+  const models = 'health' in health ? readAloudWorkerModels(health.health) : ['quartznet15x5'];
+  return READ_ALOUD_LANGUAGES.filter((code) => models.includes(readAloudModelFor(code)));
 }
 
 /** Sees and reorders everyone's read-along jobs in the Jobs area. */

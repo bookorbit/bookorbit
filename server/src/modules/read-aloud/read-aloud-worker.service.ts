@@ -110,8 +110,10 @@ export class ReadAloudWorkerService {
       const running = health.health.activeJobId;
       const job = running ? await this.adoptRunning(running) : await this.jobs.claimNext();
       if (!job) return;
+      // Adopting can refresh the health before it claims, and the job runs on what that refresh found.
+      const latest = running ? await this.worker.healthState() : health;
       this.activeJobId = job.id;
-      void this.process(job, health.health)
+      void this.process(job, latest.state === 'ok' ? latest.health : health.health)
         .catch((error: unknown) => this.logUnhandled(job, error))
         .finally(() => {
           this.activeJobId = null;

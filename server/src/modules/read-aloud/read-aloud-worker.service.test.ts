@@ -628,5 +628,20 @@ describe('ReadAloudWorkerService', () => {
       expect(t.worker.cancel).not.toHaveBeenCalled();
       expect(t.jobs.claimNext).toHaveBeenCalled();
     });
+
+    it('checks the claimed job against the refreshed health, not the stale one', async () => {
+      const t = setup();
+      const context = await t.readAloud.resolveProcessingContext();
+      t.readAloud.resolveProcessingContext.mockResolvedValue({ ...context, request: { ...context.request, model: 'mms' } });
+      t.worker.status.mockResolvedValueOnce(workerJob({ status: 'failed', errorCode: 'inference_failed', error: 'stop here' }));
+      t.worker.healthState
+        .mockResolvedValueOnce(okHealth({ activeJobId: RUNNING }))
+        .mockResolvedValue(okHealth({ models: ['quartznet15x5', 'mms'] }));
+      t.jobs.findById.mockResolvedValue(jobRow({ id: RUNNING, status: 'completed' }));
+      await t.service.tick();
+      for (let step = 0; step < 50 && t.service.currentJobId !== null; step++) await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(t.worker.start).toHaveBeenCalledWith(expect.objectContaining({ model: 'mms' }));
+    });
   });
 });
