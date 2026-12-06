@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 import type { SeriesSummary } from '@bookorbit/types'
+import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import SeriesIndexRow from './SeriesIndexRow.vue'
 
 const base: SeriesSummary = {
@@ -102,5 +103,29 @@ describe('SeriesIndexRow', () => {
 
   it('says how much of the series is read in its accessible name', () => {
     expect(mountRow().get('a').attributes('aria-label')).toBe('Harbor of Lanterns, 22 of 30 read')
+  })
+
+  describe('cover urls', () => {
+    function coverSrcs(wrapper: ReturnType<typeof mountRow>) {
+      return wrapper.findAllComponents(BookCoverArtwork).map((cover) => cover.props('src'))
+    }
+
+    it('requests each cover by the version the server names, so a changed cover is a new url', () => {
+      const wrapper = mountRow({ coverVersionByBookId: { 1: 'ebook:v2:-', 2: 'ebook:v1:-', 3: 'ebook:v1:-' } })
+
+      expect(coverSrcs(wrapper)).toEqual([
+        `/api/v1/books/1/thumbnail?t=${encodeURIComponent('ebook:v2:-')}`,
+        `/api/v1/books/2/thumbnail?t=${encodeURIComponent('ebook:v1:-')}`,
+        `/api/v1/books/3/thumbnail?t=${encodeURIComponent('ebook:v1:-')}`,
+      ])
+    })
+
+    it('still draws the covers when the server names no versions at all', () => {
+      expect(coverSrcs(mountRow({ coverVersionByBookId: undefined }))).toEqual([
+        '/api/v1/books/1/thumbnail',
+        '/api/v1/books/2/thumbnail',
+        '/api/v1/books/3/thumbnail',
+      ])
+    })
   })
 })

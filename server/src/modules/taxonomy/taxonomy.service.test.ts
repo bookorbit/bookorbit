@@ -28,8 +28,9 @@ function makeService() {
     executeJumpBucketsQuery: vi.fn().mockResolvedValue({ buckets: [], total: 0, kind: 'letter', granularity: null }),
   };
   const queryBuilder = { buildWhere: vi.fn().mockReturnValue(sql`visible`) };
-  const service = new TaxonomyService(repo as never, libraryService as never, bookService as never, queryBuilder as never);
-  return { service, repo, libraryService, bookService, queryBuilder };
+  const coverStore = { versionsFor: vi.fn().mockResolvedValue(new Map()) };
+  const service = new TaxonomyService(repo as never, libraryService as never, bookService as never, queryBuilder as never, coverStore as never);
+  return { service, repo, libraryService, bookService, queryBuilder, coverStore };
 }
 
 describe('TaxonomyService', () => {
@@ -54,6 +55,31 @@ describe('TaxonomyService', () => {
       });
       expect(repo.findPage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'genre', q: 'fan', sort: 'bookCount', order: 'desc', userId: 7 }));
       expect(repo.findCoverBookIds).toHaveBeenCalledWith('genre', [3], expect.objectContaining({ libraryIds: [1, 2] }));
+    });
+
+    it('names the cover version of each cover book, in one lookup for the whole page', async () => {
+      const { service, repo, coverStore } = makeService();
+      const row = (id: number) => ({ id, name: `Name ${id}`, bookCount: 2, readCount: 0, readingCount: 0, libraryCount: 1, lastAddedAt: null });
+      repo.findPage.mockResolvedValue({ items: [row(3), row(4), row(5)], total: 3 });
+      repo.findCoverBookIds.mockResolvedValue(
+        new Map([
+          [3, [10, 11]],
+          [4, [11, 12]],
+        ]),
+      );
+      coverStore.versionsFor.mockResolvedValue(
+        new Map([
+          [10, 'ebook:v10:-'],
+          [11, 'ebook:v11:-'],
+        ]),
+      );
+
+      const page = await service.findPage('genre', reqUser(), {});
+
+      expect(coverStore.versionsFor).toHaveBeenCalledTimes(1);
+      expect(coverStore.versionsFor).toHaveBeenCalledWith([10, 11, 11, 12]);
+      expect(page.items.map((item) => item.coverVersionByBookId)).toEqual([{ 10: 'ebook:v10:-', 11: 'ebook:v11:-' }, { 11: 'ebook:v11:-' }, {}]);
+      expect(page.items.map((item) => item.coverBookIds)).toEqual([[10, 11], [11, 12], []]);
     });
 
     it('narrows to one library the viewer can open', async () => {

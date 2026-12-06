@@ -12,6 +12,7 @@ import {
   type StoryGuideBatchPreview,
   type StoryGuideBuildReason,
   type StoryGuideContentMissing,
+  type StoryGuideCounts,
   type StoryGuideCopiesChoice,
   type StoryGuideDeleteAllResponse,
   type StoryGuideEstimate,
@@ -44,9 +45,11 @@ import { StoryGuideCopiesRepository } from './copies/story-guide-copies.reposito
 import { StoryGuideCopiesService, type StoryGuideCopyOrigin } from './copies/story-guide-copies.service';
 import { StoryGuideFixesService } from './fixes/story-guide-fixes.service';
 import { StoryGuideFeature, storyGuideBookImage } from './story-guide.feature';
-import { modelNamesOf } from './sharing/guide-facts';
+import { guideBody } from './print/guide-body';
+import { guideCounts, modelNamesOf } from './sharing/guide-facts';
 import { previousGuide, type StoryGuideImportOrigin } from './sharing/imported-guide';
 import { StoryGuideSharingRepository } from './sharing/story-guide-sharing.repository';
+import { StoryGuideCountsMemo } from './story-guide-counts';
 import { StoryGuideEstimator } from './story-guide-estimator.service';
 import { StoryGuidesRepository, type StoryGuideBookFile, type StoryGuideListFilter } from './story-guides.repository';
 import { isFresh, StoryTextService, storyTextRefusal } from './story-text.service';
@@ -134,6 +137,9 @@ export function storyGuideFiles<T extends StoryGuideBookFile>(
  */
 @Injectable()
 export class StoryGuidesService {
+  /** What each guide holds, counted once from its payload: status is read on every page view, the payload is not. */
+  private readonly counts = new StoryGuideCountsMemo((key) => this.countFor(key));
+
   constructor(
     private readonly feature: StoryGuideFeature,
     private readonly jobs: AiJobsService,
@@ -609,6 +615,12 @@ export class StoryGuidesService {
     return storyTextRefusal(text, maxWords);
   }
 
+  /** From the payload in the format every client reads, which holds the whole guide; null when it cannot be read now. */
+  private async countFor(key: string): Promise<StoryGuideCounts | null> {
+    const read = await this.jobs.readArtifact(STORY_GUIDE_FEATURE, key, [1]);
+    return read.kind === 'found' ? guideCounts(guideBody(read.body as StoryGuidePayloadV1)) : null;
+  }
+
   /** `basis` is the guide an update starts from; without one nothing is offered. */
   private async guideInfo(view: GuideView, basis: AiArtifactInfo | null, current: AiJobModels, canManage: boolean): Promise<StoryGuideInfo> {
     const artifact = view.artifact!;
@@ -622,6 +634,8 @@ export class StoryGuidesService {
       outdated: basis !== null && basis.pipeline !== this.feature.pipeline,
       modelsChanged: basis !== null && modelsChanged(basis.models, current, slotsOf(this.feature)),
     };
+    const counts = view.key ? await this.counts.get(artifact.sha256, view.key) : null;
+    if (counts) info.counts = counts;
     if (origin) {
       info.origin = origin.kind;
       if (origin.kind === 'import') info.importedAt = origin.importedAt;

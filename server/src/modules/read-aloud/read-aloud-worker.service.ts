@@ -329,7 +329,7 @@ export class ReadAloudWorkerService {
     } catch (error) {
       throw new ReadAloudJobError(publicationErrorCode(error), errorMessage(error), { cause: error });
     }
-    const completed = await this.jobs.complete(job.id, fileId, validation.report, validation.warnings, validation.coverage);
+    const completed = await this.jobs.complete(job.id, fileId, validation.report, validation.warnings, validation.coverage, validation.sourceTracks);
     await this.workspace.remove(job.id);
     await this.activity.record(job.id, 'info', 'completed', 'published', null, { fileId, durationMs: Date.now() - startedAt });
     if (completed) {

@@ -218,6 +218,12 @@ function bookSubtitle(item: PaletteItem) {
   return item.book.authors.join(', ')
 }
 
+function seriesCoverVersion(item: PaletteItem) {
+  if (item.kind !== 'series') return undefined
+  const [leadBookId] = item.series.coverBookIds
+  return leadBookId === undefined ? undefined : item.series.coverVersionByBookId?.[leadBookId]
+}
+
 function seriesLabel(item: PaletteItem) {
   if (item.kind !== 'book' || !item.book.seriesName) return ''
   return item.book.seriesIndex
@@ -453,6 +459,7 @@ const highlightClass = 'rounded-[2px] bg-(--shell-accent-tint) font-semibold tex
                   <BookCoverImage
                     v-if="item.series.coverBookIds[0]"
                     :book-id="item.series.coverBookIds[0]"
+                    :version="seriesCoverVersion(item)"
                     type="thumbnail"
                     class="relative h-12 w-8 rounded-[2px] bg-muted object-cover"
                     alt=""

@@ -113,3 +113,68 @@ export function timelineSecondsToNarratedSeconds(items: readonly TimelineItem[],
   const into = Math.min(Math.max(0, local - found.item.clipBeginSeconds), found.item.durationSeconds ?? 0);
   return Math.min(elapsed, found.startSeconds + into);
 }
+
+type MappedClip = {
+  item: EpubMediaOverlayPlaylistItem;
+  narrationStart: number;
+  audioStart: number;
+  duration: number;
+};
+
+export type MappedAudioTimeline = {
+  totalSeconds: number;
+  byNarration: readonly MappedClip[];
+  byAudio: readonly MappedClip[];
+};
+
+export function buildMappedAudioTimeline(
+  items: readonly EpubMediaOverlayPlaylistItem[],
+  tracks: ReadonlyMap<string, AudioTimelineTrack>,
+  totalSeconds: number,
+): MappedAudioTimeline | null {
+  const byNarration: MappedClip[] = [];
+  let narrationStart = 0;
+  for (const item of items) {
+    const duration = item.durationSeconds;
+    if (duration === 0) continue;
+    const track = tracks.get(item.audioHref);
+    if (!track || !isPositiveFinite(duration) || !Number.isFinite(item.clipBeginSeconds) || item.clipBeginSeconds < 0) return null;
+    // Splitting and encoding can leave a small difference between the source range and the clip end.
+    if (item.clipBeginSeconds + duration > track.spanSeconds + 1) return null;
+    byNarration.push({ item, narrationStart, audioStart: track.startSeconds + item.clipBeginSeconds, duration });
+    narrationStart += duration;
+  }
+  if (byNarration.length === 0) return null;
+  const byAudio = byNarration.toSorted((left, right) => left.audioStart - right.audioStart || left.narrationStart - right.narrationStart);
+  return { totalSeconds, byNarration, byAudio };
+}
+
+function indexAt(clips: readonly MappedClip[], seconds: number, clock: 'narrationStart' | 'audioStart'): number {
+  let lo = 0;
+  let hi = clips.length;
+  while (lo < hi) {
+    const middle = (lo + hi) >>> 1;
+    if (clips[middle]![clock] <= seconds) lo = middle + 1;
+    else hi = middle;
+  }
+  return lo - 1;
+}
+
+export function mappedNarrationToAudio(timeline: MappedAudioTimeline, seconds: number): number {
+  const clip = timeline.byNarration[Math.max(0, indexAt(timeline.byNarration, seconds, 'narrationStart'))]!;
+  const into = Math.min(clip.duration, Math.max(0, seconds - clip.narrationStart));
+  return Math.min(timeline.totalSeconds, clip.audioStart + into);
+}
+
+export function mappedAudioToNarration(
+  timeline: MappedAudioTimeline,
+  seconds: number,
+): { item: EpubMediaOverlayPlaylistItem; positionSeconds: number } {
+  const index = indexAt(timeline.byAudio, seconds, 'audioStart');
+  const current = timeline.byAudio[index];
+  const next = timeline.byAudio[index + 1];
+  // During a gap the next spoken clip may be earlier in the EPUB, such as an epigraph.
+  const clip = next && (!current || seconds >= current.audioStart + current.duration) ? next : current!;
+  const into = Math.min(clip.duration, Math.max(0, seconds - clip.audioStart));
+  return { item: clip.item, positionSeconds: clip.narrationStart + into };
+}

@@ -4,7 +4,7 @@ import type { ReadAloudNarrationCoverage, ReadAloudReportSummary, ReadAloudWarni
 
 import type { RequestUser } from '../../common/types/request-user';
 import { readAloudConfig } from '../../config/config';
-import type { ReadAloudJobRow } from '../../db/schema';
+import type { ReadAloudJobRow, ReadAloudSourceTrack } from '../../db/schema';
 import { buildEpubMediaOverlayPlaylistFromFile } from '../reader/epub/epub-media-overlay';
 import { FileWriteService } from '../file-write/file-write.service';
 import { GENERATED_FILENAME_MAX_BYTES, GeneratedBookFileService, truncateUtf8 } from '../upload/generated-book-file.service';
@@ -24,6 +24,7 @@ export type ReadAloudValidation = {
   warnings: ReadAloudWarningCode[];
   requiresReview: boolean;
   outputBytes: number;
+  sourceTracks: ReadAloudSourceTrack[] | null;
 };
 
 @Injectable()
@@ -52,11 +53,11 @@ export class ReadAloudPublisher {
     }
     const raw = await this.workspace.readReport(row.id);
     if (raw == null) throw new ReadAloudJobError('invalid_output', 'The alignment report is missing');
-    const parsed = parseAlignmentReport(raw);
+    const parsed = parseAlignmentReport(raw, row.input.audioFileIds);
     const { coverage, chapters } = assessCoverage(parsed.totals, parsed.chapters);
     const { warnings, requiresReview } = reportWarnings(parsed.totals, coverage, parsed.tracks);
     await this.jobs.saveReportChapters(row.id, chapters);
-    return { report: parsed.totals, coverage, warnings, requiresReview, outputBytes: output.size };
+    return { report: parsed.totals, coverage, warnings, requiresReview, outputBytes: output.size, sourceTracks: parsed.sourceTracks };
   }
 
   /** Keeps the job's lease alive while `fn` runs; validating and copying a large audiobook takes minutes. */

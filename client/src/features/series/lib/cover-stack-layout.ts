@@ -1,5 +1,10 @@
-/** Covers in the fan. Past this the outer ones are slivers and the count badge says the rest. */
-export const STACK_MAX_VISIBLE = 5
+import { SERIES_COVER_PREVIEW_LIMIT } from '@bookorbit/types'
+
+/**
+ * Covers in the fan. Past this the outer ones are slivers and the count badge says the rest. The
+ * server names a cover version for this many books, so it is the shared limit, not a layout number.
+ */
+export const STACK_MAX_VISIBLE = SERIES_COVER_PREVIEW_LIMIT
 
 const COVER_WIDTH_PCT = 43
 const BASE_BOTTOM_PCT = 4

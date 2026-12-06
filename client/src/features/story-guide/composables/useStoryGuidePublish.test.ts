@@ -88,6 +88,66 @@ describe('publishing from the Story Guide card', () => {
     expect(card.guideLink.value).toBe(url)
   })
 
+  describe('when the Hub already has the guide', () => {
+    const existing = `/guides/${id}`
+
+    async function refused(statusReply: Awaited<ReturnType<GuideHubFrame['request']>>) {
+      saved()
+      vi.mocked(downloadStoryGuideFile).mockResolvedValue(new Blob(['guide']))
+      frame.request.mockResolvedValueOnce({ status: 409, data: { existing } }).mockResolvedValueOnce(statusReply)
+      const card = open()
+      await card.handlePublish()
+      return card
+    }
+
+    it("takes the link of the account's own guide, found through the status call", async () => {
+      const card = await refused({ status: 200, data: { state: 'public' } })
+
+      expect(frame.request).toHaveBeenLastCalledWith({ kind: 'status', guide: id, grant: connection.grant })
+      expect(card.problem.value).toBeNull()
+      expect(card.publication.value).toEqual({ id, state: 'public' })
+      expect(card.guideLink.value).toBe(url)
+      expect(card.copied.value).toBe(true)
+      expect(JSON.parse(localStorage.getItem(guideHubStorageKey(7))!).guides[bookKey]).toEqual({ id, state: 'public' })
+    })
+
+    it("waits for review when the account's own guide is held", async () => {
+      const card = await refused({ status: 200, data: { state: 'held' } })
+
+      expect(card.problem.value).toBeNull()
+      expect(card.publication.value).toEqual({ id, state: 'held' })
+      expect(card.guideLink.value).toBe('')
+    })
+
+    it("only says so for somebody else's guide, and offers no link to it", async () => {
+      const card = await refused({ status: 200, data: { state: 'gone' } })
+
+      expect(card.problem.value).toBe('exists')
+      expect(card.publication.value).toBeNull()
+      expect(card.guideLink.value).toBe('')
+      expect(card.copied.value).toBeFalsy()
+    })
+
+    it('says so without asking when the refusal names no guide page', async () => {
+      saved()
+      vi.mocked(downloadStoryGuideFile).mockResolvedValue(new Blob(['guide']))
+      frame.request.mockResolvedValueOnce({ status: 409, data: { existing: 'https://elsewhere.example/guides/abc123def4' } })
+      const card = open()
+
+      await card.handlePublish()
+
+      expect(frame.request).toHaveBeenCalledOnce()
+      expect(card.problem.value).toBe('exists')
+    })
+
+    it('forgets the connection when the Hub no longer accepts it', async () => {
+      const card = await refused({ status: 401, data: { state: 'disconnected' } })
+
+      expect(card.connection.value).toBeNull()
+      expect(card.problem.value).toBe('expired')
+    })
+  })
+
   it('presents the Hub retry time when publishing is rate limited', async () => {
     vi.setSystemTime(new Date('2026-12-04T23:01:20Z'))
     saved()

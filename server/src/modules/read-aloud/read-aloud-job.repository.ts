@@ -17,7 +17,17 @@ import { READ_ALOUD_ACTIVE_JOB_STATUSES, READ_ALOUD_TERMINAL_JOB_STATUSES } from
 
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
-import { bookFiles, bookMetadata, books, libraries, readAloudJobReports, readAloudJobs, users, type ReadAloudJobRow } from '../../db/schema';
+import {
+  bookFiles,
+  bookMetadata,
+  books,
+  libraries,
+  readAloudJobReports,
+  readAloudJobs,
+  users,
+  type ReadAloudJobRow,
+  type ReadAloudSourceTrack,
+} from '../../db/schema';
 import { afterPosition, keysetOrder, microseconds, type JobKey, type JobPosition, type KeysetColumns } from '../jobs/job-keyset';
 import { READ_ALOUD_LEASE_MS } from './read-aloud.constants';
 
@@ -574,6 +584,7 @@ export class ReadAloudJobRepository {
     report: ReadAloudReportSummary,
     warnings: ReadAloudWarningCode[],
     coverage: ReadAloudNarrationCoverage | null,
+    sourceTracks: readonly ReadAloudSourceTrack[] | null,
   ) {
     const now = new Date();
     const [row] = await this.db
@@ -586,6 +597,11 @@ export class ReadAloudJobRepository {
         stageTotal: null,
         stageUnit: null,
         outputFileId,
+        audioSourceMap: sourceTracks
+          ? sql`(select jsonb_build_object('outputHash', ${bookFiles.fileHash}, 'tracks', ${JSON.stringify(sourceTracks)}::jsonb)
+              from ${bookFiles}
+              where ${bookFiles.id} = ${outputFileId} and ${bookFiles.bookId} = ${readAloudJobs.bookId} and ${bookFiles.fileHash} is not null)`
+          : null,
         report,
         warnings,
         coverage,

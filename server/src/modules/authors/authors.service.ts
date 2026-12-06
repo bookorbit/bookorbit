@@ -160,9 +160,14 @@ export class AuthorsService {
     });
 
     const mapped = page.items.map((item) => this.mapAuthorSummary(item));
+    const versions = await this.coverStore.versionsFor(mapped.flatMap((item) => (item.coverBookId ? [item.coverBookId] : [])));
+    const versioned = mapped.map((item) => {
+      const coverVersion = item.coverBookId ? versions.get(item.coverBookId) : undefined;
+      return coverVersion === undefined ? item : { ...item, coverVersion };
+    });
     return {
       ...page,
-      items: await this.withAuthorImageUrls(mapped),
+      items: await this.withAuthorImageUrls(versioned),
     };
   }
 
@@ -258,6 +263,7 @@ export class AuthorsService {
       cardData.seriesMembershipRows,
     );
     await this.coverStore.enrichCardFaces(items);
+    await this.bookReadService.attachCardGuides(items);
     items.sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0));
 
     return { items, total: page.total, bookTotal: page.total, page: page.page, size: page.size };
@@ -303,6 +309,7 @@ export class AuthorsService {
       collapsed.seriesMembershipRows,
     );
     await this.coverStore.enrichCardFaces(items);
+    await this.bookReadService.attachCardGuides(items);
     if (dto.collapseLinked === true) await this.attachCardLinks(user, items);
 
     return {
@@ -346,6 +353,7 @@ export class AuthorsService {
       folded.seriesMembershipRows,
     );
     await this.coverStore.enrichCardFaces(items);
+    await this.bookReadService.attachCardGuides(items);
     await this.attachCardLinks(user, items);
     return { items, total: folded.total, bookTotal: folded.bookTotal, workTotal: folded.total, page, size };
   }

@@ -12,7 +12,7 @@ logLine("read_aloud.worker.boot", "start", { version, pid: process.pid }, "worke
 
 try {
   const config = loadConfig(process.env);
-  const device = resolveCtcDevice(config.configuredDevice);
+  const device = config.ctcServer ? "cpu" : resolveCtcDevice(config.configuredDevice);
   let deviceCheck: DeviceCheck = "not_checked";
   if (needsDeviceProbe(device)) {
     await probeDevice(device);

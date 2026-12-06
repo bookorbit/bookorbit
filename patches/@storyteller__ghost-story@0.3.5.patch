@@ -20,6 +20,19 @@ index 9b072aaed29967e10974949789244e623958d7f5..bbf0e90470bbea47f966d15c816b5bdc
      await rm(tmpDir, { recursive: true }).catch(() => { });
      if (printOutput) {
          console.log(`CoreML model ${model} installed successfully`);
+diff --git a/dist/emission/CtcServerClient.js b/dist/emission/CtcServerClient.js
+index 3361b28293b06ca997d9bcf6f1b4e16c04dd7982..3c7a46cc0d9e250c7108d1cacf79380b61611199 100644
+--- a/dist/emission/CtcServerClient.js
++++ b/dist/emission/CtcServerClient.js
+@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
+ import { createReadStream, openAsBlob } from "node:fs";
+ import { extname } from "node:path";
+ import { Readable } from "node:stream";
++// Use the fetch implementation that matches the dispatcher from createTimeoutAgent.
++import { fetch } from "undici";
+ import { createTimeoutAgent } from "../fetch.js";
+ import { PROTOCOL_VERSION, } from "../server/protocol.js";
+ const DEFAULT_TIMEOUT = 60 * 60 * 1000;
 diff --git a/dist/utilities/FileSystem.js b/dist/utilities/FileSystem.js
 index a77ff43ef155ff5b9e448d9491cff136e4763412..f1cd385c75769982774f34746ce2c379c04e8634 100644
 --- a/dist/utilities/FileSystem.js

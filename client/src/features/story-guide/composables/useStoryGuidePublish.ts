@@ -5,7 +5,7 @@ import { useAuth } from '@/features/auth/composables/useAuth'
 import { formatDateTime } from '@/i18n/formatters'
 import { copyDeferredText, copyToClipboard } from '@/lib/clipboard'
 import { downloadStoryGuideFile } from '../api/story-guide-files.api'
-import { GUIDE_HUB_ORIGIN, guideHubStorageKey, useGuideHubFrame } from '../lib/story-guide-hub'
+import { GUIDE_HUB_ORIGIN, guideHubBookKey, guideHubGuideLink, guideHubStorageKey, useGuideHubFrame } from '../lib/story-guide-hub'
 
 export function useStoryGuidePublish(props: { bookId: number; fileId: number | null; builtAt: string }) {
   const { user } = useAuth()
@@ -15,7 +15,7 @@ export function useStoryGuidePublish(props: { bookId: number; fileId: number | n
   type Connection = { grant: string; login: string }
   type Pair = { id: string; proof: string }
   type Publication = { id: string; state: 'public' | 'held' }
-  type Problem = 'unavailable' | 'expired' | 'tooLarge' | 'refused' | 'captcha' | 'rateLimited'
+  type Problem = 'unavailable' | 'expired' | 'tooLarge' | 'refused' | 'captcha' | 'rateLimited' | 'exists'
 
   const connection = ref<Connection | null>(null)
   const pair = ref<Pair | null>(null)
@@ -28,14 +28,14 @@ export function useStoryGuidePublish(props: { bookId: number; fileId: number | n
   const retryAt = ref<number | null>(null)
   const retryTime = computed(() => (retryAt.value === null ? '' : formatDateTime(retryAt.value)))
   const userStorage = computed(() => (user.value ? guideHubStorageKey(user.value.id) : null))
-  const bookKey = computed(() => `${props.bookId}/${props.fileId ?? ''}/${props.builtAt}`)
+  const bookKey = computed(() => guideHubBookKey(props.bookId, props.fileId, props.builtAt))
   const connectLink = computed(() => {
     if (!pair.value) return ''
     const address = new URL('/bookorbit/connect', GUIDE_HUB_ORIGIN)
     address.searchParams.set('pair', pair.value.id)
     return address.href
   })
-  const guideLink = computed(() => (publication.value?.state === 'public' ? `${GUIDE_HUB_ORIGIN}/guides/${publication.value.id}` : ''))
+  const guideLink = computed(() => (publication.value?.state === 'public' ? guideHubGuideLink(publication.value.id) : ''))
   let generation = 0
   let poll = 0
   let copyFeedbackTimer = 0
@@ -201,6 +201,34 @@ export function useStoryGuidePublish(props: { bookId: number; fileId: number | n
     }
   }
 
+  /**
+   * The hub answers 409 when it already has the guide, or one like it. The status call tells whose it
+   * is: the caller's own guide becomes this card's, anybody else's is only reported, since the hub
+   * does not say whether its page is public yet.
+   */
+  async function settleRefusal(grant: string, existing: string | undefined): Promise<string | null> {
+    const current = generation
+    const id = existing?.match(/^\/guides\/([a-z0-9]{10})$/)?.[1]
+    if (!id) {
+      problem.value = 'exists'
+      return null
+    }
+    const reply = await hub.request({ kind: 'status', guide: id, grant })
+    if (current !== generation) return null
+    const state = reply.data?.state
+    if (reply.status === 401) {
+      forgetConnection()
+    } else if (state === 'public' || state === 'held') {
+      publication.value = { id, state }
+      save()
+      if (state === 'held') queueStatus()
+      return guideLink.value || null
+    } else {
+      problem.value = 'exists'
+    }
+    return null
+  }
+
   async function publish(grant: string): Promise<string | null> {
     const current = generation
     const controller = new AbortController()
@@ -221,6 +249,8 @@ export function useStoryGuidePublish(props: { bookId: number; fileId: number | n
         save()
         if (!data.public) queueStatus()
         return guideLink.value || null
+      } else if (status === 409) {
+        return await settleRefusal(grant, data?.existing)
       } else if (status === 413) {
         problem.value = 'tooLarge'
       } else if (status === 428 || status === 403) {

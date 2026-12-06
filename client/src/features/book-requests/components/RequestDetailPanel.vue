@@ -40,7 +40,7 @@ import { useBookRequestDetail } from '../composables/useBookRequestDetail'
 import { useBookRequestProgress } from '../composables/useBookRequestProgress'
 import { useCoalescedRefresh } from '../composables/useCoalescedRefresh'
 import { formatLanguageName } from '@/i18n/formatters'
-import { requestLanguageOptions, useRequestDestinationDefault } from '../composables/useRequestDestinationDefault'
+import { requestLanguageOptions, startingFolderId, useRequestDestinationDefault } from '../composables/useRequestDestinationDefault'
 import { useRequestReview } from '../composables/useRequestReview'
 import { plannedUploadFiles, requestUploadSummary, useRequestUpload } from '../composables/useRequestUpload'
 import { prefetchRequestAttempts } from '../composables/useRequestAttempts'
@@ -103,6 +103,8 @@ const languageOptions = computed(() => {
 })
 const targetLibraryId = ref<number | null>(null)
 const targetFolderId = ref<number | null>(null)
+/** Whether the approver has changed the destination since it was last worked out from the request. */
+const destinationEdited = ref(false)
 
 const requestId = computed(() => Number(route.params.id))
 const canManage = computed(() => hasPermission(Permission.ManageBookRequests))
@@ -510,38 +512,48 @@ watch(libraries, () => {
   if (targetLibraryId.value === null) resetDestination()
 })
 
-/** What approving without touching this would do, which is the instance default for its medium. */
-const unpickedDestinationLabel = computed(() => {
+/** The medium this request is for, unless it is a retired one that has no instance default. */
+const requestMediaKind = computed(() => {
   const kind = request.value?.mediaKind
-  const fallback = kind && isBookRequestMediaKind(kind) ? instanceDefaultFor(kind) : NO_RESOLVED_REQUEST_DESTINATION
-  return fallback.libraryName === null
+  return kind && isBookRequestMediaKind(kind) ? kind : undefined
+})
+
+/** What approving without touching this would do, which is the instance default for its medium. */
+const unpickedDestination = computed(() => (requestMediaKind.value ? instanceDefaultFor(requestMediaKind.value) : NO_RESOLVED_REQUEST_DESTINATION))
+
+const unpickedDestinationLabel = computed(() =>
+  unpickedDestination.value.libraryName === null
     ? t('bookRequests.detail.destinationLibraryPlaceholder')
-    : t('bookRequests.search.libraryDefault', { library: fallback.libraryName })
+    : t('bookRequests.search.libraryDefault', { library: unpickedDestination.value.libraryName }),
+)
+
+// The instance default can land after the destination was first worked out, and an approver who has
+// not changed anything yet should see it applied rather than the library's first folder.
+watch(unpickedDestination, () => {
+  if (!destinationEdited.value) resetDestination()
 })
 
 /** What the request already carries, or the only library there is. */
 function resetDestination() {
   const carried = { libraryId: request.value?.targetLibraryId ?? null, folderId: request.value?.targetFolderId ?? null }
-  const destination = resolveDestination(libraries.value, carried)
+  const destination = resolveDestination(libraries.value, carried, true, requestMediaKind.value)
   targetLibraryId.value = destination.libraryId
   targetFolderId.value = destination.folderId
-}
-
-function firstFolderId(libraryId: number | null): number | null {
-  if (libraryId === null) return null
-  return libraries.value.find((library) => library.id === libraryId)?.folders?.[0]?.id ?? null
+  destinationEdited.value = false
 }
 
 function handleLibraryChange(event: Event) {
   const value = Number((event.target as HTMLSelectElement).value)
   targetLibraryId.value = Number.isInteger(value) && value > 0 ? value : null
   // A folder from the library we just left would file the book back into it.
-  targetFolderId.value = firstFolderId(targetLibraryId.value)
+  targetFolderId.value = startingFolderId(libraries.value, targetLibraryId.value, unpickedDestination.value)
+  destinationEdited.value = true
 }
 
 function handleFolderChange(event: Event) {
   const value = Number((event.target as HTMLSelectElement).value)
   targetFolderId.value = Number.isInteger(value) && value > 0 ? value : null
+  destinationEdited.value = true
 }
 
 /** A load that failed once otherwise leaves closing and reopening the drawer as the only retry. */

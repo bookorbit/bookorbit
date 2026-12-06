@@ -62,6 +62,16 @@ export type BookCoverFaceInput = Omit<BookCoverFaceRow, 'bookId' | 'primaryForma
 
 export type BookCoverFace = { coverAspectRatio: CoverAspectRatio; coverVersion: string };
 
+/** The versions of just these books, as the id-keyed record a summary carries. */
+export function pickCoverVersions(bookIds: readonly number[], versions: ReadonlyMap<number, string>): Record<number, string> {
+  const picked: Record<number, string> = {};
+  for (const bookId of bookIds) {
+    const version = versions.get(bookId);
+    if (version !== undefined) picked[bookId] = version;
+  }
+  return picked;
+}
+
 // A grid of books with missing thumbnails would otherwise resize every cover at once.
 const THUMBNAIL_REPAIR_CONCURRENCY = 4;
 
@@ -460,6 +470,16 @@ export class BookCoverStore {
     const [rows, slotsByBookId] = await Promise.all([this.repository.findFaceRows(ids), this.repository.slotsFor(ids)]);
     for (const row of rows) faces.set(row.bookId, this.faceOf({ ...row, slots: slotsByBookId.get(row.bookId) ?? [] }));
     return faces;
+  }
+
+  /**
+   * The version a cover is requested by, for lists that name books by id alone: asking for
+   * `?t=<version>` makes a cover that changed a new URL to every cache. Books the store cannot find
+   * are left out, so a client falls back to the bare path for them.
+   */
+  async versionsFor(bookIds: readonly number[]): Promise<Map<number, string>> {
+    const faces = await this.facesFor(bookIds);
+    return new Map([...faces].map(([bookId, face]) => [bookId, face.coverVersion]));
   }
 
   /** Cards arrive carrying their library's shape, which this replaces with the shape of their face. */
