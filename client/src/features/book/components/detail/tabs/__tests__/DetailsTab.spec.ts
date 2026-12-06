@@ -262,7 +262,7 @@ describe('DetailsTab cover surface', () => {
     expect(surfaces.every((surface) => surface.attributes('style')?.includes('aspect-ratio: 2 / 1'))).toBe(true)
   })
 
-  it('constrains cover width to the column height remaining above its actions', async () => {
+  it('sizes the cover from its column width, never from the height of the column that contains it', async () => {
     const wrapper = mountDetails(makeBook())
     await flushPromises()
 
@@ -271,15 +271,17 @@ describe('DetailsTab cover surface', () => {
     const column = wrapper.get<HTMLElement>('[data-test="cover-column"]')
     const actions = wrapper.get<HTMLElement>('[data-test="cover-actions"]')
 
-    Object.defineProperty(column.element, 'clientHeight', { configurable: true, value: 320 })
+    const readColumnHeight = vi.fn<() => number>(() => 320)
+    Object.defineProperty(column.element, 'clientHeight', { configurable: true, get: readColumnHeight })
     vi.spyOn(actions.element, 'getBoundingClientRect').mockReturnValue({ height: 84 } as DOMRect)
 
     for (const callback of resizeObserverCallbacks) callback([], {} as ResizeObserver)
     await flushPromises()
 
-    expect(frame.style.maxWidth).toBe('')
-    expect(frame.style.getPropertyValue('--detail-cover-max-width')).toBe('146px')
-    expect(frame.classList).toContain('@min-[46rem]/book-detail:max-w-[var(--detail-cover-max-width)]')
+    expect(readColumnHeight).not.toHaveBeenCalled()
+    expect(frame.style.getPropertyValue('--detail-cover-max-width')).toBe('')
+    expect(frame.className).not.toContain('detail-cover-max-width')
+    expect(frame.classList).toContain('w-full')
   })
 
   it('anchors wide-layout covers beside the top of the metadata column', async () => {

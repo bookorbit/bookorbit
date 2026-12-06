@@ -107,7 +107,7 @@ import BookMissingFormatRequest from '@/features/book-requests/components/BookMi
 import { useBookReadingLog } from '@/features/book/composables/useBookReadingLog'
 import { useProviderLinkSettings } from '@/features/book/composables/useProviderLinkSettings'
 import { hasReadAlong } from '@/features/book/lib/file-capabilities'
-import { COVER_STACK_ASPECT_RATIO, hasCoverPair } from '@/features/book/lib/cover-stack'
+import { hasCoverPair } from '@/features/book/lib/cover-stack'
 import BookCoverStack from '@/features/book/components/detail/details/BookCoverStack.vue'
 import ReadAloudInviteChip from '@/features/read-aloud/components/ReadAloudInviteChip.vue'
 import ReadAloudSparkles from '@/features/read-aloud/components/ReadAloudSparkles.vue'
@@ -396,56 +396,9 @@ watch(coverSrc, () => {
   coverImageRatio.value = null
 })
 
-/**
- * The cover frame follows the library's aspect ratio, so a 1/1 library makes it much shorter than
- * a 2/3 one. The column height is fixed by the grid, so the width is derived from the space left
- * after the actions: that keeps the group top-packed without overflowing short viewports.
- */
-const coverColumnEl = ref<HTMLElement | null>(null)
-const coverActionsEl = ref<HTMLElement | null>(null)
-const coverColumnHeight = ref(0)
-const coverActionsHeight = ref(0)
-let coverLayoutObserver: ResizeObserver | null = null
-const COVER_GROUP_GAP_PX = 16
-
-const coverMaxWidth = computed(() => {
-  const availableHeight = coverColumnHeight.value - coverActionsHeight.value - COVER_GROUP_GAP_PX
-  if (availableHeight <= 0) return undefined
-  const parts = (showCoverStack.value ? COVER_STACK_ASPECT_RATIO : detailCoverAspectRatio.value).split('/').map((part) => Number(part.trim()))
-  const width = parts[0]
-  const height = parts[1]
-  if (width === undefined || height === undefined) return undefined
-  if (!Number.isFinite(width) || !Number.isFinite(height) || height <= 0) return undefined
-  return `${Math.floor(availableHeight * (width / height))}px`
-})
-
-function measureCoverLayout() {
-  coverColumnHeight.value = coverColumnEl.value?.clientHeight ?? 0
-  coverActionsHeight.value = coverActionsEl.value?.getBoundingClientRect().height ?? 0
-}
-
 function toggleDescription() {
   descriptionExpanded.value = !descriptionExpanded.value
 }
-
-onMounted(() => {
-  coverLayoutObserver = new ResizeObserver(measureCoverLayout)
-  if (coverColumnEl.value) coverLayoutObserver.observe(coverColumnEl.value)
-  if (coverActionsEl.value) coverLayoutObserver.observe(coverActionsEl.value)
-  measureCoverLayout()
-})
-
-onBeforeUnmount(() => {
-  coverLayoutObserver?.disconnect()
-  coverLayoutObserver = null
-})
-
-watch([coverColumnEl, coverActionsEl], ([column, actions]) => {
-  coverLayoutObserver?.disconnect()
-  if (column) coverLayoutObserver?.observe(column)
-  if (actions) coverLayoutObserver?.observe(actions)
-  measureCoverLayout()
-})
 
 /**
  * From 46rem of pane width, Story Guide sits under the cover's actions instead of in the rail. The
@@ -1504,7 +1457,6 @@ watch(
   >
     <!-- Cover column -->
     <div
-      ref="coverColumnEl"
       data-test="cover-column"
       class="flex min-w-0 flex-col gap-4 @min-[46rem]/book-detail:col-start-1 @min-[46rem]/book-detail:row-start-1 @min-[46rem]/book-detail:min-h-0 @min-[46rem]/book-detail:self-start"
     >
@@ -1513,10 +1465,7 @@ watch(
           class="w-28 shrink-0 sm:w-36 @min-[46rem]/book-detail:flex @min-[46rem]/book-detail:w-full @min-[46rem]/book-detail:items-start @min-[46rem]/book-detail:justify-end"
           :class="!showCoverStack && hasCover && coverLoaded && !coverFailed ? 'cursor-zoom-in' : ''"
         >
-          <div
-            class="w-full @min-[46rem]/book-detail:max-h-full @min-[46rem]/book-detail:max-w-[var(--detail-cover-max-width)]"
-            :style="{ '--detail-cover-max-width': coverMaxWidth }"
-          >
+          <div class="w-full @min-[46rem]/book-detail:max-h-full">
             <BookCoverStack
               v-if="showCoverStack"
               :book="book"
@@ -1643,7 +1592,7 @@ watch(
         @show-all="handleShowAllEditions"
       />
 
-      <div ref="coverActionsEl" data-test="cover-actions">
+      <div data-test="cover-actions">
         <div class="space-y-2">
           <div class="flex gap-2">
             <!-- Read/Play button: split when multiple files, plain when single -->
