@@ -196,7 +196,7 @@ ${chapters
     <item id="s${n}" href="c${n}.smil" media-type="application/smil+xml" />`,
   )
   .join('\n')}
-    <item id="audio" href="audio/0001.mp3" media-type="audio/mpeg" />
+    <item id="audio" href="Audio/00001-00001.mp3" media-type="audio/mpeg" />
   </manifest>
   <spine>${chapters.map((n) => `<itemref idref="c${n}" />`).join('')}</spine>
 </package>`,
@@ -210,11 +210,11 @@ ${chapters
         path: `OPS/c${n}.smil`,
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <smil xmlns="http://www.w3.org/ns/SMIL" xmlns:epub="http://www.idpf.org/2007/ops" version="3.0">
-  <body><seq epub:textref="c${n}.xhtml"><par><text src="c${n}.xhtml#c${n}-s1" /><audio src="audio/0001.mp3" clipBegin="${(n - 1) * 10}s" clipEnd="${n * 10}s" /></par></seq></body>
+  <body><seq epub:textref="c${n}.xhtml"><par><text src="c${n}.xhtml#c${n}-s1" /><audio src="Audio/00001-00001.mp3" clipBegin="${(n - 1) * 10}s" clipEnd="${n * 10}s" /></par></seq></body>
 </smil>`,
       },
     ]),
-    { path: 'OPS/audio/0001.mp3', content: Buffer.alloc(4096, 7) },
+    { path: 'OPS/Audio/00001-00001.mp3', content: Buffer.alloc(4096, 7) },
   ];
   await createZipArchiveFixture(workDir, 'output.epub', entries);
   const totals = weak ? { ...TOTALS, matchedSentences: 1, unmatchedSentences: 2 } : TOTALS;
@@ -236,7 +236,16 @@ ${chapters
     lastMatch: null,
   }));
   const { writeFile } = await import('node:fs/promises');
-  await writeFile(`${workDir}/report.json`, JSON.stringify({ version: 4, aligner: 'ctc', autoExclude: true, spine, totals }));
+  const tracks = [
+    {
+      name: '00001-00001.mp3',
+      duration: 30,
+      matchedSeconds: 30,
+      interpolatedSeconds: 0,
+      source: { file: '0001.mp3', start: 0, end: 30 },
+    },
+  ];
+  await writeFile(`${workDir}/report.json`, JSON.stringify({ version: 4, aligner: 'ctc', autoExclude: true, spine, totals, tracks }));
 }
 
 function send(response: ServerResponse, status: number, body: unknown): void {

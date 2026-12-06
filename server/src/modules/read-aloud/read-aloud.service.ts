@@ -515,7 +515,14 @@ export class ReadAloudService {
         const validation = await this.publisher.validate(row);
         return { validation, fileId: await this.publisher.publish(row, user) };
       });
-      const completed = await this.jobs.complete(row.id, fileId, validation.report, validation.warnings, validation.coverage);
+      const completed = await this.jobs.complete(
+        row.id,
+        fileId,
+        validation.report,
+        validation.warnings,
+        validation.coverage,
+        validation.sourceTracks,
+      );
       await this.workspace.remove(row.id);
       await this.activity.record(row.id, 'info', 'completed', 'published', null, { fileId, durationMs: Date.now() - startedAt });
       if (completed) {

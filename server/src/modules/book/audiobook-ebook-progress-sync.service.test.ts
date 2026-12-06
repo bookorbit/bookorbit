@@ -20,6 +20,7 @@ function makeFiles(audioDuration: number | null = 100) {
         absolutePath: '/library/audio.mp3',
         format: 'mp3',
         role: 'content',
+        fileHash: 'audio-hash',
         sortOrder: 0,
         durationSeconds: audioDuration,
         mediaOverlayAvailable: false,
@@ -30,6 +31,7 @@ function makeFiles(audioDuration: number | null = 100) {
         absolutePath: '/library/standard.epub',
         format: 'epub',
         role: 'content',
+        fileHash: 'original-epub-hash',
         sortOrder: 1,
         durationSeconds: null,
         mediaOverlayAvailable: false,
@@ -40,6 +42,7 @@ function makeFiles(audioDuration: number | null = 100) {
         absolutePath: '/library/read-along.epub',
         format: 'epub',
         role: 'content',
+        fileHash: 'read-aloud-epub-hash',
         sortOrder: 2,
         durationSeconds: null,
         mediaOverlayAvailable: true,
@@ -134,6 +137,7 @@ function makeFilesWithoutAudio() {
 
 function makeFixture(audioDuration = 100, syncFiles: ReturnType<typeof makeFiles> = makeFiles(audioDuration)) {
   const bookRepo = {
+    findReadAloudAudioSource: vi.fn().mockResolvedValue(null),
     findReadAloudSyncMode: vi.fn().mockResolvedValue('auto'),
     findAudioEbookProgressSyncFiles: vi.fn().mockResolvedValue(syncFiles),
     upsertSyncedEpubProgressIfNewer: vi.fn().mockResolvedValue(true),
@@ -432,6 +436,96 @@ describe('AudiobookEbookProgressSyncService', () => {
 
     expect(bookRepo.upsertAudioProgress).toHaveBeenCalledWith(7, 5, 10, 10, 10, SOURCE_TIME);
     expect(bookRepo.upsertSyncedEpubProgressIfNewer).not.toHaveBeenCalled();
+  });
+
+  describe('when the EPUB visits the last track before Chapter One', () => {
+    function withSourceMap(sourceHash = 'audio-hash', audiobookSeconds = 53) {
+      const fixture = makeFixture(audiobookSeconds);
+      const tracks = [
+        { name: '00001-00001.mp4', sourceFileId: 10, startSeconds: 0, endSeconds: 8 },
+        { name: '00001-00002.mp4', sourceFileId: 10, startSeconds: 8, endSeconds: 26 },
+        { name: '00001-00003.mp4', sourceFileId: 10, startSeconds: 26, endSeconds: 53 },
+      ];
+      fixture.bookRepo.findReadAloudAudioSource.mockResolvedValue({
+        id: 'job',
+        input: { audioFileIds: [10], sourceHashes: { 10: sourceHash } },
+        map: { outputHash: 'read-aloud-epub-hash', tracks },
+      });
+      const playlist = makePlaylist();
+      const orderedClips = [
+        { track: 0, begin: 0, end: 8, fragment: 'dedication' },
+        { track: 2, begin: 19, end: 27, fragment: 'epigraph' },
+        { track: 1, begin: 0, end: 18, fragment: 'chapter-one' },
+        { track: 2, begin: 0, end: 19, fragment: 'coda' },
+      ];
+      mockBuildPlaylist.mockResolvedValue({
+        ...playlist,
+        durationSeconds: 53,
+        items: orderedClips.map(({ track, begin, end, fragment }, index) => ({
+          ...playlist.items[0]!,
+          index,
+          sectionIndex: index,
+          audioHref: `OPS/Audio/${tracks[track]!.name}`,
+          textFragment: fragment,
+          clipBeginSeconds: begin,
+          clipEndSeconds: end,
+          durationSeconds: end - begin,
+        })),
+      });
+      return fixture;
+    }
+
+    it('saves Chapter One at 8 seconds, including when the audiobook has extra closing audio', async () => {
+      const { service, bookRepo } = withSourceMap('audio-hash', 70);
+      await expect(
+        service.syncFromEbookProgress({
+          userId: 7,
+          bookId: 5,
+          bookFileId: 30,
+          percentage: 32,
+          positionSeconds: 16,
+          mediaOverlayFragment: 'OPS/chapter.xhtml#chapter-one',
+          mediaOverlaySectionIndex: 2,
+          sourceUpdatedAt: SOURCE_TIME,
+          syncSiblingEpubs: false,
+        }),
+      ).resolves.toBe(true);
+      expect(bookRepo.upsertAudioProgress).toHaveBeenCalledWith(7, 5, 10, 8, (8 / 70) * 100, SOURCE_TIME);
+    });
+
+    it.each([
+      [9, 17, 2, 'chapter-one'],
+      [27, 35, 3, 'coda'],
+      [46, 9, 1, 'epigraph'],
+    ])('maps audiobook second %i to narration second %i', async (audioSeconds, positionSeconds, section, fragment) => {
+      const { service, bookRepo } = withSourceMap();
+      await expect(
+        service.syncFromAudioProgress({
+          userId: 7,
+          bookId: 5,
+          currentFileId: 10,
+          positionSeconds: audioSeconds,
+          percentage: 50,
+          syncKobo: false,
+        }),
+      ).resolves.toBe(true);
+      expect(bookRepo.upsertSyncedEpubProgressIfNewer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fileId: 30,
+          positionSeconds,
+          mediaOverlayFragment: `OPS/chapter.xhtml#${fragment}`,
+          mediaOverlaySectionIndex: section,
+        }),
+      );
+    });
+
+    it('refuses to carry audiobook progress if the source file has changed', async () => {
+      const { service, bookRepo } = withSourceMap('different-hash');
+      await expect(
+        service.syncFromAudioProgress({ userId: 7, bookId: 5, currentFileId: 10, positionSeconds: 9, percentage: 17, syncKobo: false }),
+      ).resolves.toBe(false);
+      expect(bookRepo.upsertSyncedEpubProgressIfNewer).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects mapping when audiobook and overlay durations exceed tolerance', async () => {

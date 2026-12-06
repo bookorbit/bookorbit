@@ -157,6 +157,7 @@ import { READING_DATE_ERROR_CODES } from '../user-book-status/user-book-status.c
 import { readEpubAudioTimelineSeconds } from '../reader/epub/epub-audio-timeline';
 import { inspectEpubMediaOverlayFields, mediaOverlayCapabilityFromFields } from '../reader/epub/epub-media-overlay-capability';
 import { readAloudDurationsMatch } from '../reader/epub/epub-media-overlay-timeline';
+import type { AudioSyncFile } from './read-aloud-source-timeline';
 import { computeFileHash } from '../scanner/lib/hash';
 import { compareCfi } from '../position-converter/cfi.utils';
 import { PositionConverterService } from '../position-converter/position-converter.service';
@@ -3944,7 +3945,7 @@ export class BookService {
       collections: collectionRows,
     });
     const mediaOverlayByFileId = await this.resolveMediaOverlayCapabilities(fileRows);
-    const readAloudSync = await this.resolveReadAloudProgressSync(fileRows, mediaOverlayByFileId, book.books.primaryFileId, readAloudSyncMode);
+    const readAloudSync = await this.resolveReadAloudProgressSync(id, fileRows, mediaOverlayByFileId, book.books.primaryFileId, readAloudSyncMode);
 
     return {
       id: book.books.id,
@@ -4100,15 +4101,21 @@ export class BookService {
   }
 
   private async resolveReadAloudProgressSync(
-    fileRows: Array<{ id: number; format: string | null; absolutePath: string; durationSeconds: number | null }>,
+    bookId: number,
+    fileRows: AudioSyncFile[],
     mediaOverlayByFileId: Map<number, EpubMediaOverlayCapability | null>,
     primaryFileId: number | null,
     mode: ReadAloudProgressSyncMode,
   ): Promise<ReadAloudProgressSync> {
     const overlayFile = this.selectReadAloudOverlay(fileRows, mediaOverlayByFileId, primaryFileId);
     const hasAudio = fileRows.some((file) => file.format && isAudioFormat(file.format));
-    const timelineSeconds = overlayFile && hasAudio && mode !== 'disabled' ? await this.measureReadAloudTimeline(overlayFile) : null;
-    return this.buildReadAloudProgressSync(fileRows, overlayFile, timelineSeconds, mode);
+    if (!overlayFile || !hasAudio || mode === 'disabled') return this.buildReadAloudProgressSync(fileRows, overlayFile, null, mode);
+
+    const [timelineSeconds, generatedSync] = await Promise.all([
+      this.measureReadAloudTimeline(overlayFile),
+      this.audiobookEbookProgressSync?.supportsGeneratedSync(bookId, overlayFile, fileRows).catch(() => false),
+    ]);
+    return this.buildReadAloudProgressSync(fileRows, overlayFile, timelineSeconds, mode, generatedSync);
   }
 
   /**
@@ -4141,6 +4148,7 @@ export class BookService {
     overlayFile: { id: number } | null,
     overlayDurationSeconds: number | null,
     mode: ReadAloudProgressSyncMode,
+    generatedSync?: boolean,
   ): ReadAloudProgressSync {
     const audioFiles = fileRows.filter((file) => file.format && isAudioFormat(file.format));
     const audioDurationSeconds = this.sumPositiveDurations(audioFiles);
@@ -4170,6 +4178,9 @@ export class BookService {
     if (audioFiles.length === 0) {
       return { ...base, state: 'unavailable', unavailableReason: 'no_audio_files' };
     }
+    if (generatedSync === true) return { ...base, state: 'enabled', unavailableReason: null };
+    if (generatedSync === false) return { ...base, state: 'unavailable', unavailableReason: null };
+
     if (audioDurationSeconds == null || overlayDurationSeconds == null || overlayDurationSeconds <= 0) {
       return { ...base, state: 'unavailable', unavailableReason: 'missing_duration' };
     }
