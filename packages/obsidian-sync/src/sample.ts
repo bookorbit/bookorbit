@@ -22,7 +22,6 @@ import type {
   DashboardScrollerResponse,
   FormatDistributionItem,
   GenreDistributionItem,
-  LibraryOverviewWidgetData,
   StatisticsSummary,
   TopAuthorItem,
   UserCompletionTimelinePoint,
@@ -263,14 +262,6 @@ const completionTimeline: UserCompletionTimelinePoint[] = (() => {
   return points;
 })();
 
-const libraryOverview: LibraryOverviewWidgetData = {
-  totalBooks: 128,
-  totalAuthors: 86,
-  totalSeries: 31,
-  totalStorageBytes: 14_221_447_168,
-  booksAddedThisYear: 22,
-};
-
 const librarySummary: StatisticsSummary = {
   totalBooks: 128,
   totalAuthors: 86,
@@ -494,7 +485,6 @@ const files: Array<[string, string]> = [
     'Library Stats.md',
     renderLibrary(
       {
-        overview: libraryOverview,
         summary: librarySummary,
         formats,
         genres,

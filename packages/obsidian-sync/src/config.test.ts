@@ -50,4 +50,10 @@ describe('loadConfig', () => {
       expect(() => loadConfig(['--only=true'])).toThrow('Unknown note name in --only: true');
     });
   });
+
+  it('rejects an explicitly empty --only value', () => {
+    withEnv(baseEnv, () => {
+      expect(() => loadConfig(['--only='])).toThrow('--only requires at least one note name');
+    });
+  });
 });

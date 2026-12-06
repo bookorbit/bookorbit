@@ -1,16 +1,8 @@
 import type { BookOrbitClient } from '../api.js';
 import { formatBytes, frontmatter, inlineField, mdTable } from '../markdown.js';
-import type {
-  BooksAddedDataPoint,
-  FormatDistributionItem,
-  GenreDistributionItem,
-  LibraryOverviewWidgetData,
-  StatisticsSummary,
-  TopAuthorItem,
-} from '../types.js';
+import type { BooksAddedDataPoint, FormatDistributionItem, GenreDistributionItem, StatisticsSummary, TopAuthorItem } from '../types.js';
 
 export interface LibraryData {
-  overview: LibraryOverviewWidgetData;
   summary: StatisticsSummary;
   formats: FormatDistributionItem[];
   genres: GenreDistributionItem[];
@@ -19,8 +11,7 @@ export interface LibraryData {
 }
 
 export async function fetchLibraryData(client: BookOrbitClient): Promise<LibraryData> {
-  const [overview, summary, formats, genres, topAuthors, booksAdded] = await Promise.all([
-    client.getLibraryOverview(),
+  const [summary, formats, genres, topAuthors, booksAdded] = await Promise.all([
     client.getLibrarySummary(),
     client.getFormatDistribution(),
     client.getGenreDistribution(),
@@ -29,7 +20,6 @@ export async function fetchLibraryData(client: BookOrbitClient): Promise<Library
   ]);
   const sortByCount = <T extends { count: number }>(items: T[]): T[] => [...items].sort((a, b) => b.count - a.count);
   return {
-    overview,
     summary,
     formats: sortByCount(formats.items),
     genres: sortByCount(genres.items),
@@ -39,7 +29,7 @@ export async function fetchLibraryData(client: BookOrbitClient): Promise<Library
 }
 
 export function renderLibrary(data: LibraryData, generatedAt: string): string {
-  const { overview, summary, formats, genres, topAuthors, booksAdded } = data;
+  const { summary, formats, genres, topAuthors, booksAdded } = data;
   const parts: string[] = [];
 
   parts.push(
@@ -55,13 +45,13 @@ export function renderLibrary(data: LibraryData, generatedAt: string): string {
   );
 
   /* ---- Headline numbers ---- */
-  const totalBooks = overview?.totalBooks ?? summary?.totalBooks ?? 0;
-  const totalStorage = overview?.totalStorageBytes ?? summary?.totalStorageBytes ?? 0;
-  const booksAddedThisYear = overview?.booksAddedThisYear ?? summary?.booksAddedThisYear ?? 0;
+  const totalBooks = summary.totalBooks;
+  const totalStorage = summary.totalStorageBytes;
+  const booksAddedThisYear = summary.booksAddedThisYear;
   parts.push('## Overview', '');
   parts.push(inlineField('total-books', totalBooks));
-  parts.push(inlineField('total-authors', overview?.totalAuthors ?? summary?.totalAuthors ?? 0));
-  parts.push(inlineField('total-series', overview?.totalSeries ?? summary?.totalSeries ?? 0));
+  parts.push(inlineField('total-authors', summary.totalAuthors));
+  parts.push(inlineField('total-series', summary.totalSeries));
   if (summary) parts.push(inlineField('total-genres', summary.totalGenres));
   if (summary) parts.push(inlineField('total-languages', summary.totalLanguages));
   parts.push(inlineField('total-storage', formatBytes(totalStorage)));

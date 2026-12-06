@@ -91,7 +91,8 @@ export function loadConfig(argv: string[]): Config {
 
   const parseOnly = (): NoteName[] | null => {
     const raw = flags.get('only');
-    if (!raw) return null;
+    if (raw === undefined) return null;
+    if (!raw) throw new ConfigError('--only requires at least one note name.');
     const names = raw.split(',').map((s) => s.trim()) as NoteName[];
     const valid = new Set<NoteName>(['overview', 'heatmap', 'books', 'library', 'highlights']);
     for (const name of names) {

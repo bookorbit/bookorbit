@@ -21,12 +21,14 @@ export interface BooksOptions {
   showWantToRead: boolean;
 }
 
+const COMPLETION_HISTORY_DAYS = 1825;
+
 export async function fetchBooksData(client: BookOrbitClient, opts: BooksOptions): Promise<BooksData> {
   const [summary, shelf, recentSessions, completionTimeline, wantToRead] = await Promise.all([
     client.getUserSummary(),
     client.getScroller('continue-reading', 25),
     client.getRecentSessions(4),
-    client.getCompletionTimeline(1825),
+    client.getCompletionTimeline(COMPLETION_HISTORY_DAYS),
     opts.showWantToRead ? client.getScroller('want-to-read', 25) : Promise.resolve(null),
   ]);
   return {
@@ -106,7 +108,7 @@ export function renderBooks(data: BooksData, generatedAt: string): string {
   const now = new Date();
   const thisYear = now.getUTCFullYear();
   parts.push('## ✅ Finished Books', '');
-  parts.push(inlineField('finished-all-time', summary.completedBooks));
+  parts.push(inlineField('completed-current-status', summary.completedBooks));
 
   const byYear = new Map<number, number>();
   for (const p of completionTimeline) byYear.set(p.year, (byYear.get(p.year) ?? 0) + p.count);
@@ -126,7 +128,13 @@ export function renderBooks(data: BooksData, generatedAt: string): string {
   parts.push('### Last 12 months', '');
   parts.push(mdTable(['Month', 'Finished'], monthRows), '');
 
-  const yearRows = [...byYear.entries()].sort(([a], [b]) => b - a).map(([y, c]) => [y, c]);
+  const coverageStart = new Date(Date.now() - (COMPLETION_HISTORY_DAYS - 1) * 86_400_000);
+  const oldestYear = coverageStart.getUTCFullYear();
+  const oldestYearComplete = coverageStart.getUTCMonth() === 0 && coverageStart.getUTCDate() === 1;
+  const yearRows = [...byYear.entries()]
+    .filter(([year]) => year !== oldestYear || oldestYearComplete)
+    .sort(([a], [b]) => b - a)
+    .map(([year, count]) => [year, count]);
   parts.push('### By year', '');
   parts.push(mdTable(['Year', 'Finished'], yearRows), '');
 

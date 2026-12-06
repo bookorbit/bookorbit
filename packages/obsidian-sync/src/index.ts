@@ -1,4 +1,4 @@
-#!/usr/bin/env tsx
+#!/usr/bin/env node
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BookOrbitClient } from './api.js';
@@ -84,7 +84,7 @@ function buildJobs(client: BookOrbitClient, config: Config): Job[] {
       // stale generated notes - so it writes itself and returns the index path.
       render: async () => {
         const data = await fetchHighlightsData(client);
-        const index = await writeHighlights(data, outDir(), generatedAt(), config.vaultPath);
+        const index = await writeHighlights(data, outDir(), generatedAt(), config.vaultPath, client);
         const content = await readFile(index, 'utf8');
         return { path: index, content };
       },

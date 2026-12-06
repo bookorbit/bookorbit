@@ -74,6 +74,26 @@ describe('writeHighlights pruning', () => {
     await expect(readFile(manual, 'utf8')).resolves.toContain('My own note');
   });
 
+  it('keeps a stale note when the book still has annotations', async () => {
+    const stale = join(dir, 'Highlights', 'Stale-999.md');
+    await mkdir(join(dir, 'Highlights'), { recursive: true });
+    await writeFile(stale, '---\nbookorbit-generated: true\nbook-id: 999\n---\n\nold\n');
+
+    const client = { getBookAnnotationCount: async () => 1 };
+    await writeHighlights(dataForBook(1, 'New Title'), dir, '2026-10-05T00:00:00.000Z', dir, client as never);
+    await expect(readFile(stale, 'utf8')).resolves.toContain('old');
+  });
+
+  it('removes a stale note after confirming the book has no annotations', async () => {
+    const stale = join(dir, 'Highlights', 'Stale-999.md');
+    await mkdir(join(dir, 'Highlights'), { recursive: true });
+    await writeFile(stale, '---\nbookorbit-generated: true\nbook-id: 999\n---\n\nold\n');
+
+    const client = { getBookAnnotationCount: async () => 0 };
+    await writeHighlights(dataForBook(1, 'New Title'), dir, '2026-10-05T00:00:00.000Z', dir, client as never);
+    await expect(readFile(stale, 'utf8')).rejects.toThrow();
+  });
+
   it('does not delete a note whose marker is false or mentioned only in prose', async () => {
     const disabled = join(dir, 'Highlights', 'Disabled.md');
     const prose = join(dir, 'Highlights', 'Prose.md');

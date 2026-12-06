@@ -211,29 +211,41 @@ const GENERATED_MARKER = 'bookorbit-generated';
  * Write the index + per-book notes into `outDir` and prune stale generated
  * notes. Returns the path of the index note.
  */
-export async function writeHighlights(data: HighlightsData, outDir: string, generatedAt: string, vaultRoot = outDir): Promise<string> {
+export async function writeHighlights(
+  data: HighlightsData,
+  outDir: string,
+  generatedAt: string,
+  vaultRoot = outDir,
+  client?: BookOrbitClient,
+): Promise<string> {
   const highlightsDir = join(outDir, 'Highlights');
   const indexPath = join(outDir, 'Highlights.md');
   await assertInsideRoot(vaultRoot, outDir);
   await assertInsideRoot(vaultRoot, highlightsDir);
 
-  // Always rewrite the index (it is fully generated).
-  await writeFileAtomic(indexPath, renderHighlightsIndex(data, generatedAt), vaultRoot);
-
-  // Per-book notes. Keyed by filename rather than book id so a renamed book
-  // does not leave the old slug behind as a second generated note.
+  // Publish the index only after every book note is safely written, so a failed
+  // write cannot replace the previous index with links to missing notes.
+  const indexContent = renderHighlightsIndex(data, generatedAt);
   const freshFiles = new Set(data.books.map((book) => bookFileName(book)));
   for (const book of data.books) {
     await writeFileAtomic(join(highlightsDir, bookFileName(book)), renderBookHighlightNote(book, generatedAt), vaultRoot);
   }
+  await writeFileAtomic(indexPath, indexContent, vaultRoot);
 
   // Prune stale generated notes (deleted highlights or a changed title).
-  await pruneStaleNotes(highlightsDir, freshFiles, vaultRoot);
+  const freshBookIds = new Set(data.books.map((book) => book.bookId));
+  await pruneStaleNotes(highlightsDir, freshFiles, freshBookIds, vaultRoot, client);
 
   return indexPath;
 }
 
-async function pruneStaleNotes(dir: string, freshFiles: Set<string>, vaultRoot: string): Promise<void> {
+async function pruneStaleNotes(
+  dir: string,
+  freshFiles: Set<string>,
+  freshBookIds: Set<number>,
+  vaultRoot: string,
+  client?: BookOrbitClient,
+): Promise<void> {
   await assertInsideRoot(vaultRoot, dir);
   let entries: string[];
   try {
@@ -252,7 +264,13 @@ async function pruneStaleNotes(dir: string, freshFiles: Set<string>, vaultRoot: 
           const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head)?.[1];
           if (!frontmatter) return;
           if (!new RegExp(`^${GENERATED_MARKER}:\\s*true\\s*$`, 'm').test(frontmatter)) return;
-          if (!/^book-id:\s*\d+\s*$/m.test(frontmatter)) return;
+          const idMatch = /^book-id:\s*(\d+)\s*$/m.exec(frontmatter);
+          if (!idMatch) return;
+          const bookId = Number(idMatch[1]);
+          if (!freshBookIds.has(bookId) && client) {
+            const active = await client.getBookAnnotationCount(bookId);
+            if (active > 0) return;
+          }
           await unlink(path);
         } catch {
           // Unreadable/unremovable - leave it alone rather than failing the sync.

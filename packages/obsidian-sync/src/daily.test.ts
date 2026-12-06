@@ -25,5 +25,20 @@ describe('mergeDailyStats', () => {
     );
     expect(noZeroing[0].readingSeconds).toBe(600);
     expect(noZeroing[0].eventsCount).toBe(1);
+
+    const mismatch = mergeDailyStats(
+      [
+        {
+          day: '2026-12-06',
+          readingSeconds: 600,
+          progressDelta: 1,
+          eventsCount: 1,
+          bySource: { bookorbit: 300, ios: 0, watchos: 0, android: 0, koreader: 0, kobo: 0 },
+        },
+      ],
+      [{ day: '2026-12-06', readingSeconds: 900, progressDelta: 2, eventsCount: 2 }],
+    );
+    expect(mismatch[0].readingSeconds).toBe(900);
+    expect(mismatch[0].bySource).toBeUndefined();
   });
 });

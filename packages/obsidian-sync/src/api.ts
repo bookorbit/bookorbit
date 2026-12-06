@@ -22,12 +22,12 @@ import { loadSessionFile, saveSessionFile } from './session-store.js';
 import type {
   AnnotationHubItem,
   AnnotationHubResponse,
+  AnnotationListResponse,
   AuthUser,
   BooksAddedDataPoint,
   DashboardScrollerResponse,
   FormatDistributionItem,
   GenreDistributionItem,
-  LibraryOverviewWidgetData,
   LoginResponse,
   StatisticsResult,
   StatisticsSummary,
@@ -286,10 +286,6 @@ export class BookOrbitClient {
   /* Dashboard shelves and widgets                                       */
   /* ------------------------------------------------------------------ */
 
-  getLibraryOverview(): Promise<LibraryOverviewWidgetData> {
-    return this.getJSON('/dashboard/widgets/library-overview');
-  }
-
   /** Shelf types are the shared `ScrollerType` values (`continue-reading`, etc.). */
   getScroller(type: string, limit: number): Promise<DashboardScrollerResponse> {
     return this.getJSON(`/dashboard/scrollers/${type}?limit=${limit}`);
@@ -346,6 +342,12 @@ export class BookOrbitClient {
       }
     }
     throw new ApiError('Annotation export exceeded the 1000-page limit; refusing a partial export.');
+  }
+
+  /** Number of active annotations on one book, for safe pruning. */
+  async getBookAnnotationCount(bookId: number): Promise<number> {
+    const res = await this.getJSON<AnnotationListResponse>(`/books/${bookId}/annotations?page=1&pageSize=1`);
+    return res.total;
   }
 
   /** Deprecated convenience kept for scripts that want the raw built-in export. */
