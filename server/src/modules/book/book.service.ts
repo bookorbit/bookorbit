@@ -133,6 +133,7 @@ import { AudiobookEbookProgressSyncService } from './audiobook-ebook-progress-sy
 import type { DeliveryArtifact } from './delivery-artifact.service';
 import { DeliverySelectionService } from './delivery-selection.service';
 import { AudiolessEpubService } from './audioless-epub.service';
+import { attachCardGuides } from './book-card-guides';
 import { attachCardLinks } from './book-card-links';
 import { BookLinkMembersRepository, toLinkedBookSummary } from './book-link-members.repository';
 import { BookRepository } from './book.repository';
@@ -1412,6 +1413,7 @@ export class BookService {
       );
       await this.coverStore.enrichCardFaces(cards);
       await this.attachCardLinks(cards, options?.viewer);
+      await attachCardGuides(this.bookRepo, cards);
       const result: BooksPage = {
         items: cards,
         total,
@@ -1462,6 +1464,7 @@ export class BookService {
     );
     await this.coverStore.enrichCardFaces(cards);
     await this.attachCardLinks(cards, options?.viewer);
+    await attachCardGuides(this.bookRepo, cards);
     const result: BooksPage = {
       items: cards,
       total,

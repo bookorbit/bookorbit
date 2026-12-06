@@ -5,7 +5,7 @@ import { useAuth } from '@/features/auth/composables/useAuth'
 import { formatDateTime } from '@/i18n/formatters'
 import { copyDeferredText, copyToClipboard } from '@/lib/clipboard'
 import { downloadStoryGuideFile } from '../api/story-guide-files.api'
-import { GUIDE_HUB_ORIGIN, guideHubStorageKey, useGuideHubFrame } from '../lib/story-guide-hub'
+import { GUIDE_HUB_ORIGIN, guideHubBookKey, guideHubGuideLink, guideHubStorageKey, useGuideHubFrame } from '../lib/story-guide-hub'
 
 export function useStoryGuidePublish(props: { bookId: number; fileId: number | null; builtAt: string }) {
   const { user } = useAuth()
@@ -28,14 +28,14 @@ export function useStoryGuidePublish(props: { bookId: number; fileId: number | n
   const retryAt = ref<number | null>(null)
   const retryTime = computed(() => (retryAt.value === null ? '' : formatDateTime(retryAt.value)))
   const userStorage = computed(() => (user.value ? guideHubStorageKey(user.value.id) : null))
-  const bookKey = computed(() => `${props.bookId}/${props.fileId ?? ''}/${props.builtAt}`)
+  const bookKey = computed(() => guideHubBookKey(props.bookId, props.fileId, props.builtAt))
   const connectLink = computed(() => {
     if (!pair.value) return ''
     const address = new URL('/bookorbit/connect', GUIDE_HUB_ORIGIN)
     address.searchParams.set('pair', pair.value.id)
     return address.href
   })
-  const guideLink = computed(() => (publication.value?.state === 'public' ? `${GUIDE_HUB_ORIGIN}/guides/${publication.value.id}` : ''))
+  const guideLink = computed(() => (publication.value?.state === 'public' ? guideHubGuideLink(publication.value.id) : ''))
   let generation = 0
   let poll = 0
   let copyFeedbackTimer = 0

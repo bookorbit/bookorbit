@@ -198,6 +198,7 @@ function makeService(
     findCardsLinkCollapsed: vi.fn(),
     hasCollapsibleLinks: vi.fn().mockResolvedValue(false),
     findLinkedBookIds: vi.fn().mockResolvedValue([]),
+    findBookIdsWithStoryGuide: vi.fn().mockResolvedValue(new Set<number>()),
     findCardLinks: vi.fn().mockResolvedValue(new Map()),
     findJumpBuckets: vi.fn(),
     findJumpBucketsCollapsed: vi.fn(),
@@ -6897,6 +6898,33 @@ describe('BookService', () => {
       expect(bookRepo.findCardLinks).toHaveBeenCalledWith([1], 'access-where');
       expect(result.items.find((card) => card.id === 1)?.linked).toEqual(info);
       expect(result.items.find((card) => card.id === 2)).not.toHaveProperty('linked');
+    });
+
+    it('marks the cards of books that have a story guide, for any viewer, with one query for the page', async () => {
+      const { service, bookRepo, queryBuilder } = makeService();
+      vi.spyOn(BookQueryBuilder, 'hasSeriesSelectionFilter').mockReturnValue(false);
+      queryBuilder.buildOrderBy.mockReturnValue(['order-by']);
+      const row = (id: number) => ({
+        id,
+        status: 'present',
+        primaryFileId: null,
+        folderPath: `/books/${id}`,
+        addedAt: new Date('2026-01-01T00:00:00.000Z'),
+        title: `Book ${id}`,
+        seriesName: null,
+        seriesIndex: null,
+        publishedYear: null,
+        language: null,
+        rating: null,
+      });
+      bookRepo.findCards.mockResolvedValue({ ...emptyCardQueryResult, rows: [row(1), row(2), row(3)], total: 3 });
+      bookRepo.findBookIdsWithStoryGuide.mockResolvedValue(new Set([2]));
+
+      const result = await service.executeBooksQuery(12, undefined, { pagination: { page: 0, size: 50 }, sort: [] });
+
+      expect(bookRepo.findBookIdsWithStoryGuide).toHaveBeenCalledExactlyOnceWith([1, 2, 3]);
+      expect(result.items.map((card) => card.hasStoryGuide)).toEqual([undefined, true, undefined]);
+      expect(result.items[0]).not.toHaveProperty('hasStoryGuide');
     });
 
     it('does not look up links when no viewer is given', async () => {

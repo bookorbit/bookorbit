@@ -57,11 +57,8 @@ export const STORY_GUIDE_IMPORT_REASONS = [
 ] as const;
 export type StoryGuideImportReason = (typeof STORY_GUIDE_IMPORT_REASONS)[number];
 
-/** What a guide holds, for an export and for choosing between two. */
-export interface StoryGuideFacts {
-  builtAt: string;
-  /** Names of the models that built it. */
-  models: string[];
+/** How much of each kind a guide holds. A kind it holds none of is zero. */
+export interface StoryGuideCounts {
   people: number;
   places: number;
   /** Everything that is neither a person, a group nor a place. */
@@ -69,6 +66,13 @@ export interface StoryGuideFacts {
   ties: number;
   /** Chapters with a summary. */
   summaries: number;
+}
+
+/** What a guide holds, for an export and for choosing between two. */
+export interface StoryGuideFacts extends StoryGuideCounts {
+  builtAt: string;
+  /** Names of the models that built it. */
+  models: string[];
   /** Fixes for everyone. */
   fixes: number;
 }

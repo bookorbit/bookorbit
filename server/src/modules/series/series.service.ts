@@ -242,6 +242,7 @@ export class SeriesService {
         cardData.seriesMembershipRows,
       );
       await this.coverStore.enrichCardFaces(cards);
+      await this.bookReadService.attachCardGuides(cards);
       if (dto.collapseLinked === true) {
         const visibleLibraryIds = await this.resolveLibraryIds(user);
         await this.bookReadService.attachCardLinks(

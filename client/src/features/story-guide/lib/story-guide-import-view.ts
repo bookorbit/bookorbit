@@ -1,6 +1,7 @@
 import {
   STORY_GUIDE_IMPORT_MAX_BYTES,
   type StoryGuideCompare,
+  type StoryGuideCounts,
   type StoryGuideFacts,
   type StoryGuideImport,
   type StoryGuideImportFit,
@@ -139,7 +140,7 @@ export function storyGuideImportAnswer(outcome: StoryGuideImportOutcome): StoryG
 type CountedFact = 'people' | 'places' | 'terms' | 'ties' | 'summaries'
 
 /** "29 people, 24 places and 31 ties", leaving out what there is none of. */
-export function storyGuideFactsText(facts: StoryGuideFacts, counted: readonly CountedFact[]): string {
+export function storyGuideFactsText(facts: StoryGuideCounts, counted: readonly CountedFact[]): string {
   return formatConjunctionList(
     counted.filter((fact) => facts[fact] > 0).map((fact) => t(`book.detail.storyGuide.facts.${fact}`, { count: facts[fact] })),
   )

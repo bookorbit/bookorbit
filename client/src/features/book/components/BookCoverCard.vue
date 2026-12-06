@@ -21,6 +21,7 @@ import {
   FolderInput,
   FolderPlus,
   FolderCog,
+  Galaxy,
   Image,
   Layers,
   Lock,
@@ -193,6 +194,8 @@ const hasProgress = computed(() => props.book.readingProgress != null && props.b
 const showProgressBar = computed(() => cardOverlays.value.includes('progress-bar') && hasProgress.value)
 const showFormatOverlay = computed(() => cardOverlays.value.includes('format') && hasFormatBadges.value)
 const showRatingOverlay = computed(() => cardOverlays.value.includes('rating') && props.book.rating != null)
+/** Only where the server says the book has a guide, and the person turned the mark on: it is off by default. */
+const showStoryGuideMark = computed(() => cardOverlays.value.includes('story-guide') && props.book.hasStoryGuide === true && !isMissing.value)
 const showLockStatusPill = computed(() => cardOverlays.value.includes('lock-status') && !props.selectionMode && !isMissing.value)
 const metadataLocked = computed(() => props.book.hasMetadataLocks)
 
@@ -678,14 +681,29 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             </div>
           </div>
 
-          <!-- Bottom-left overlay: rating -->
+          <!-- Bottom-left overlay: rating, and the story guide mark beside it -->
           <div
-            v-if="showRatingOverlay && !selectionMode"
-            class="absolute bottom-1.5 left-1.5 z-10 flex items-center gap-0.5 bg-black/60 rounded-full px-1.5 py-0.5 pointer-events-none transition-opacity duration-150"
-            :class="restFadeClass"
+            v-if="(showRatingOverlay || showStoryGuideMark) && !selectionMode"
+            class="absolute bottom-1.5 left-1.5 z-10 flex items-center gap-1 pointer-events-none"
           >
-            <Star class="size-3" :style="{ fill: ratingColor, color: ratingColor }" />
-            <span class="text-[9px] font-bold text-white leading-none">{{ formatNumber(book.ratingExact ?? book.rating ?? 0) }}</span>
+            <div
+              v-if="showRatingOverlay"
+              class="flex items-center gap-0.5 bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
+              :class="restFadeClass"
+            >
+              <Star class="size-3" :style="{ fill: ratingColor, color: ratingColor }" />
+              <span class="text-[9px] font-bold text-white leading-none">{{ formatNumber(book.ratingExact ?? book.rating ?? 0) }}</span>
+            </div>
+            <div
+              v-if="showStoryGuideMark"
+              data-testid="card-story-guide"
+              class="flex items-center justify-center rounded-full bg-black/60 p-1 transition-opacity duration-150"
+              :class="restFadeClass"
+              role="img"
+              :aria-label="t('book.card.storyGuide')"
+            >
+              <Galaxy :size="12" class="text-white" aria-hidden="true" />
+            </div>
           </div>
 
           <!-- Bottom-right overlay: the format badge, in the style the user chose; it places itself -->

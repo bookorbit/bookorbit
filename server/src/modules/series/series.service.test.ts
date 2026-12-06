@@ -54,6 +54,7 @@ describe('SeriesService', () => {
 
   const bookReadService = {
     findCardsByBookIds: vi.fn(),
+    attachCardGuides: vi.fn(),
   };
 
   const libraryService = {
@@ -479,6 +480,46 @@ describe('SeriesService', () => {
       expect(result.seriesInfo.authors).toEqual(['Frank Herbert']);
       expect(result.items).toHaveLength(3);
       expect(result.total).toBe(3);
+    });
+
+    it('marks the books that have a story guide', async () => {
+      seriesRepo.findDetail.mockResolvedValue({ id: 42, name: 'Dune', bookCount: 2, readCount: 0, authors: [], indices: ['1', '2'] });
+      seriesRepo.findBookIds.mockResolvedValue({ bookIds: [10, 11], total: 2 });
+      const row = (id: number, title: string) => ({
+        id,
+        status: 'present',
+        folderPath: `/${id}`,
+        addedAt: new Date(),
+        title,
+        seriesName: 'Dune',
+        seriesIndex: id - 9,
+        publishedYear: null,
+        language: null,
+        rating: null,
+        coverSource: null,
+        lockedFields: null,
+      });
+      bookReadService.findCardsByBookIds.mockResolvedValue({
+        rows: [row(10, 'Dune'), row(11, 'Dune Messiah')],
+        authorRows: [],
+        fileRows: [],
+        genreRows: [],
+        progressRows: [],
+        statusRows: [],
+        total: 2,
+      });
+      bookReadService.attachCardGuides.mockImplementationOnce((cards: Array<{ id: number; hasStoryGuide?: true }>) => {
+        for (const card of cards) if (card.id === 11) card.hasStoryGuide = true;
+        return Promise.resolve();
+      });
+
+      const result = await service.findBooks(reqUser(), 42, {});
+
+      expect(bookReadService.attachCardGuides).toHaveBeenCalledOnce();
+      expect(result.items.map((card) => [card.id, card.hasStoryGuide])).toEqual([
+        [10, undefined],
+        [11, true],
+      ]);
     });
 
     it('reports logical volume counts without changing raw book counts', async () => {

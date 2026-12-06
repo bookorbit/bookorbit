@@ -404,6 +404,10 @@
           "lockStatus": {
             "label": "Lock status",
             "hint": "Metadata lock icon at top-right - orange when locked, green when unlocked"
+          },
+          "storyGuide": {
+            "label": "Story guide",
+            "hint": "Galaxy icon at bottom-left on books with a story guide ready in the apps"
           }
         },
         "formatBadgeStyle": {
@@ -7311,6 +7315,7 @@
       "missing": "Missing",
       "selectBook": "Select {title}",
       "moreActions": "More actions for {title}",
+      "storyGuide": "Story guide ready in the apps",
       "dock": {
         "continue": "Continue",
         "resume": "Resume",
@@ -10086,6 +10091,48 @@
         "builtOn": "Built {date}",
         "builtWith": "Built {date} with {models}",
         "readyInApps": "Ready in the BookOrbit apps",
+        "ready": "Ready in the apps",
+        "readyPartial": "Ready · {percent} of the book",
+        "builtShort": "Built {date}",
+        "onGuideHub": "On Guide Hub",
+        "info": "How the story guide works in the apps",
+        "memberBuilding": "Building the story guide",
+        "memberBuildingHint": "It will be ready in the BookOrbit apps when it finishes.",
+        "counts": {
+          "label": "What this guide holds",
+          "people": "{count, plural, one {Person} other {People}}",
+          "places": "{count, plural, one {Place} other {Places}}",
+          "terms": "{count, plural, one {Term} other {Terms}}",
+          "ties": "{count, plural, one {Tie} other {Ties}}",
+          "summaries": "{count, plural, one {Summary} other {Summaries}}"
+        },
+        "howItWorks": {
+          "title": "Story guide in the apps",
+          "link": "How it works",
+          "description": "{title} · {covers} · Built {date}",
+          "coversWhole": "Covers the whole book",
+          "coversPart": "Covers {percent} of the book",
+          "lead": "Everyone in the book, only as far as you have read.",
+          "intro": "The BookOrbit apps use this guide to show who is who, how they are tied and what has happened so far. The web keeps to the numbers, so nothing here can spoil the story.",
+          "constellations": {
+            "title": "Constellations",
+            "body": "People, places and terms, each with what the book has said about them so far."
+          },
+          "sky": {
+            "title": "The Sky",
+            "body": "Who appears together and how they are tied, drawn as stars."
+          },
+          "recap": {
+            "title": "Where you left off",
+            "body": "A short summary of each chapter, to pick the book back up after a break."
+          },
+          "spoilers": {
+            "title": "No spoilers",
+            "body": "Names, descriptions and ties unlock as you read. Nothing shows before you reach it."
+          },
+          "platforms": "For iPhone and Apple Watch.",
+          "appStore": "Download on the App Store"
+        },
         "builtWholeBook": "Built {date} · whole book",
         "builtPartOfBook": "Built {date} · {percent} of the book",
         "cardWholeBook": "Whole book · Built {date}",
@@ -10163,7 +10210,10 @@
           "restore": "Put it back",
           "export": "Export",
           "import": "Import",
-          "decideImport": "Decide about the import"
+          "decideImport": "Decide about the import",
+          "howItWorks": "How it works in the apps",
+          "publish": "Publish to Guide Hub…",
+          "copyLink": "Copy Guide Hub link"
         },
         "confirm": {
           "estimate": "{count, plural, one {About # minute.} other {About # minutes.}}",
@@ -10239,7 +10289,6 @@
           "connect": "Connect GitHub",
           "continueToGitHub": "Continue to GitHub",
           "preparingConnection": "Preparing connection",
-          "connectHint": "Publish publicly under your GitHub account.",
           "connecting": "Waiting for GitHub approval",
           "publisher": "Publishing as {login}",
           "publishesPublicAs": "Publishes a public link as {login}",
@@ -10257,6 +10306,13 @@
           "refused": "The Guide Hub could not publish this guide.",
           "exists": "The Guide Hub already has this guide or one very like it, so nothing new was published.",
           "captcha": "The human check did not pass. Try publishing again."
+        },
+        "publishDialog": {
+          "title": "Publish to Guide Hub",
+          "hint": "Publish publicly as your GitHub user.",
+          "public": "Published guides are public. Fixes made in BookOrbit stay on this server.",
+          "where": "On guides.bookorbit.app",
+          "credit": "Anyone can download it there. It is credited to {login}."
         },
         "import": {
           "action": "Import",
