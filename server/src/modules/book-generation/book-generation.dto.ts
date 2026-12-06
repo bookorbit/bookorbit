@@ -1,4 +1,4 @@
-import { BOOK_GENERATION_MAX, READ_ALOUD_QUARTZNET_LANGUAGES, type ReadAloudQuartzNetLanguage, type ReadAloudGranularity } from '@bookorbit/types';
+import { BOOK_GENERATION_MAX, READ_ALOUD_LANGUAGES, type ReadAloudLanguage, type ReadAloudGranularity } from '@bookorbit/types';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
 export class BookGenerationDto {
@@ -13,12 +13,12 @@ export class BookGenerationDto {
 
 export class ReadAloudBatchDto extends BookGenerationDto {
   @IsOptional()
-  @IsIn(READ_ALOUD_QUARTZNET_LANGUAGES)
-  language?: ReadAloudQuartzNetLanguage;
+  @IsIn(READ_ALOUD_LANGUAGES)
+  language?: ReadAloudLanguage;
 
   @IsOptional()
-  @IsIn(READ_ALOUD_QUARTZNET_LANGUAGES)
-  fallbackLanguage?: ReadAloudQuartzNetLanguage | null;
+  @IsIn(READ_ALOUD_LANGUAGES)
+  fallbackLanguage?: ReadAloudLanguage | null;
 
   @IsOptional()
   @IsIn(['sentence', 'word'])

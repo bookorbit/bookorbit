@@ -64,6 +64,7 @@ function setup() {
         epubPath: '/library/novel/novel.epub',
         audioPaths: ['/library/novel/01.mp3'],
         workDir: `/data/read-aloud/jobs/${JOB_ID}`,
+        model: 'quartznet15x5',
       },
     }),
   };
@@ -85,7 +86,8 @@ function setup() {
     activity as never,
     notifier as never,
   );
-  const run = () => (service as unknown as { process(job: unknown, device: string): Promise<void> }).process(claimed, 'cpu');
+  const run = (health = okHealth().health) =>
+    (service as unknown as { process(job: unknown, health: unknown): Promise<void> }).process(claimed, health);
   return { service, run, jobs, worker, readAloud, publisher, workspace, activity, notifier };
 }
 
@@ -269,6 +271,27 @@ describe('ReadAloudWorkerService', () => {
     expect(t.notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }), 'failed');
   });
 
+  it('fails an MMS job without contacting a worker that predates MMS, and keeps the work for a retry', async () => {
+    const t = setup();
+    const context = await t.readAloud.resolveProcessingContext();
+    t.readAloud.resolveProcessingContext.mockResolvedValue({ ...context, request: { ...context.request, model: 'mms' } });
+    await drive(t.run());
+
+    expect(t.worker.start).not.toHaveBeenCalled();
+    expect(t.jobs.fail).toHaveBeenCalledWith(JOB_ID, 'worker_incompatible', expect.stringContaining('mms'), expect.any(Date));
+    expect(t.workspace.remove).not.toHaveBeenCalled();
+  });
+
+  it('sends an MMS job to a worker that runs MMS', async () => {
+    const t = setup();
+    const context = await t.readAloud.resolveProcessingContext();
+    t.readAloud.resolveProcessingContext.mockResolvedValue({ ...context, request: { ...context.request, model: 'mms' } });
+    t.worker.status.mockResolvedValueOnce(workerJob({ status: 'failed', errorCode: 'inference_failed', error: 'stop here' }));
+    await drive(t.run(okHealth({ models: ['quartznet15x5', 'mms'] }).health));
+
+    expect(t.worker.start).toHaveBeenCalledWith(expect.objectContaining({ model: 'mms' }));
+  });
+
   it('drops the work for failures a retry cannot fix', async () => {
     const t = setup();
     t.worker.start.mockRejectedValue(new WorkerRejectedError('invalid_source', 'not a regular file'));
@@ -317,7 +340,7 @@ describe('ReadAloudWorkerService', () => {
     function useSources(t: ReturnType<typeof setup>, audio = '01.mp3') {
       t.readAloud.resolveProcessingContext.mockResolvedValue({
         user: OWNER,
-        request: { jobId: JOB_ID, epubPath: join(library, 'novel.epub'), audioPaths: [join(library, audio)] },
+        request: { jobId: JOB_ID, epubPath: join(library, 'novel.epub'), audioPaths: [join(library, audio)], model: 'quartznet15x5' },
       });
     }
 

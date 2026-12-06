@@ -48,7 +48,6 @@ export function makeJob(overrides: Partial<ReadAloudJob> = {}): ReadAloudJob {
 
 export function makeCapability(overrides: Partial<ReadAloudCapability> = {}): ReadAloudCapability {
   return {
-    model: 'quartznet15x5',
     supportedLanguages: ['en', 'de', 'fr'],
     workerConfigured: true,
     workerAvailable: true,
