@@ -267,11 +267,31 @@ async function pruneStaleNotes(
           const idMatch = /^book-id:\s*(\d+)\s*$/m.exec(frontmatter);
           if (!idMatch) return;
           const bookId = Number(idMatch[1]);
-          if (!freshBookIds.has(bookId) && client) {
-            const active = await client.getBookAnnotationCount(bookId);
-            if (active > 0) return;
+          if (!client) {
+            await unlink(path);
+            return;
           }
-          await unlink(path);
+
+          // A current filename for an exported book is handled by freshFiles.
+          // This is either a renamed book or one missing from the export.
+          if (freshBookIds.has(bookId)) {
+            await unlink(path);
+            return;
+          }
+
+          const effectiveId = await client.resolveBookId(bookId);
+          if (effectiveId === null) return; // deleted or no longer visible: keep
+          if (effectiveId !== bookId) {
+            // Merged away: the old note goes once the target is exported or has
+            // no annotations left. A failed target lookup keeps the note.
+            if (freshBookIds.has(effectiveId) || (await client.getBookAnnotationCount(effectiveId)) === 0) {
+              await unlink(path);
+            }
+            return;
+          }
+
+          const active = await client.getBookAnnotationCount(bookId);
+          if (active === 0) await unlink(path);
         } catch {
           // Unreadable/unremovable - leave it alone rather than failing the sync.
         }

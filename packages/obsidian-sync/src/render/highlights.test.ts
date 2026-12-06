@@ -79,7 +79,7 @@ describe('writeHighlights pruning', () => {
     await mkdir(join(dir, 'Highlights'), { recursive: true });
     await writeFile(stale, '---\nbookorbit-generated: true\nbook-id: 999\n---\n\nold\n');
 
-    const client = { getBookAnnotationCount: async () => 1 };
+    const client = { resolveBookId: async (id: number) => id, getBookAnnotationCount: async () => 1 };
     await writeHighlights(dataForBook(1, 'New Title'), dir, '2026-10-05T00:00:00.000Z', dir, client as never);
     await expect(readFile(stale, 'utf8')).resolves.toContain('old');
   });
@@ -89,9 +89,29 @@ describe('writeHighlights pruning', () => {
     await mkdir(join(dir, 'Highlights'), { recursive: true });
     await writeFile(stale, '---\nbookorbit-generated: true\nbook-id: 999\n---\n\nold\n');
 
-    const client = { getBookAnnotationCount: async () => 0 };
+    const client = { resolveBookId: async (id: number) => id, getBookAnnotationCount: async () => 0 };
     await writeHighlights(dataForBook(1, 'New Title'), dir, '2026-10-05T00:00:00.000Z', dir, client as never);
     await expect(readFile(stale, 'utf8')).rejects.toThrow();
+  });
+
+  it('removes the old note of a book merged into an exported target', async () => {
+    const stale = join(dir, 'Highlights', 'Merged-999.md');
+    await mkdir(join(dir, 'Highlights'), { recursive: true });
+    await writeFile(stale, '---\nbookorbit-generated: true\nbook-id: 999\n---\n\nold\n');
+
+    const client = { resolveBookId: async () => 1, getBookAnnotationCount: async () => 2 };
+    await writeHighlights(dataForBook(1, 'New Title'), dir, '2026-10-05T00:00:00.000Z', dir, client as never);
+    await expect(readFile(stale, 'utf8')).rejects.toThrow();
+  });
+
+  it('keeps a note when the book resolves to a plain 404', async () => {
+    const stale = join(dir, 'Highlights', 'Unknown-999.md');
+    await mkdir(join(dir, 'Highlights'), { recursive: true });
+    await writeFile(stale, '---\nbookorbit-generated: true\nbook-id: 999\n---\n\nold\n');
+
+    const client = { resolveBookId: async () => null, getBookAnnotationCount: async () => 0 };
+    await writeHighlights(dataForBook(1, 'New Title'), dir, '2026-10-05T00:00:00.000Z', dir, client as never);
+    await expect(readFile(stale, 'utf8')).resolves.toContain('old');
   });
 
   it('does not delete a note whose marker is false or mentioned only in prose', async () => {

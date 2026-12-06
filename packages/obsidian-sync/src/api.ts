@@ -49,6 +49,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status?: number,
+    public readonly body?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -210,7 +211,7 @@ export class BookOrbitClient {
       return this.requestText(path, opts, true);
     }
     if (!res.ok) {
-      throw new ApiError(`${opts.method ?? 'GET'} ${path} failed (${res.status})${text ? `: ${text.slice(0, 200)}` : ''}`, res.status);
+      throw new ApiError(`${opts.method ?? 'GET'} ${path} failed (${res.status})${text ? `: ${text.slice(0, 200)}` : ''}`, res.status, text);
     }
     return text;
   }
@@ -342,6 +343,27 @@ export class BookOrbitClient {
       }
     }
     throw new ApiError('Annotation export exceeded the 1000-page limit; refusing a partial export.');
+  }
+
+  /**
+   * The book an id currently names: itself when it exists, the target when it
+   * was merged away, or null on a plain 404 (deleted or no longer visible).
+   */
+  async resolveBookId(bookId: number): Promise<number | null> {
+    try {
+      await this.getJSON(`/books/${bookId}`);
+      return bookId;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404 && error.body) {
+        try {
+          const target = (JSON.parse(error.body) as { errorMeta?: { targetBookId?: unknown } }).errorMeta?.targetBookId;
+          return typeof target === 'number' && Number.isInteger(target) ? target : null;
+        } catch {
+          return null;
+        }
+      }
+      throw error;
+    }
   }
 
   /** Number of active annotations on one book, for safe pruning. */
