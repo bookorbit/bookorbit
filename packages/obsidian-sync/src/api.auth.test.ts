@@ -116,7 +116,9 @@ describe('refresh-token reuse flow', () => {
     expect(state.loginCount).toBe(1);
     expect(state.refreshCount).toBe(0);
     expect(readFileSync(sessionFile, 'utf8')).toContain('refresh-1');
-    expect(statSync(sessionFile).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') {
+      expect(statSync(sessionFile).mode & 0o777).toBe(0o600);
+    }
 
     // Second client (fresh instance, persisted access token expired): refresh, no login.
     expect((await summary()).trackedBooks).toBe(12);
