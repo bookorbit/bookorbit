@@ -69,7 +69,7 @@ export class OidcDiscoveryService {
     const ssrfOpts = {
       allowLocal: this.allowPrivateOidcIssuers,
       allowPrivate: this.allowPrivateOidcIssuers,
-      blockCleartextProtocols: parsed.protocol === 'https',
+      blockCleartextProtocols: parsed.protocol === 'https:',
     };
 
     const discoveryUrl = `${normalized}/.well-known/openid-configuration`;

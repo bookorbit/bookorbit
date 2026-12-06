@@ -136,7 +136,7 @@ export class OidcProviderService {
     const ssrfOpts = {
       allowLocal: allowPrivateOidcIssuers,
       allowPrivate: allowPrivateOidcIssuers,
-      blockCleartextProtocols: parsed.protocol === 'https',
+      blockCleartextProtocols: parsed.protocol === 'https:',
     };
 
     const normalized = parsed.href.replace(/\/$/, '');
