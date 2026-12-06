@@ -19,9 +19,11 @@ import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
 import { seriesUnitsApplyToPath } from '../../../common/utils/series-unit.utils';
 import { decideRegexFields } from './merge-regex-metadata';
 import { prepareRegexMetadataPath } from './regex-metadata-path';
-import type { RegexMetadataTask, RegexMetadataWorkerData } from './regex-metadata-engine';
+import type { RegexMetadataTask, RegexMetadataWorkerData, RegexMetadataWorkerMessage } from './regex-metadata-engine';
 
 const INTERACTIVE_QUEUE_LIMIT = 32;
+const TASK_CPU_LIMIT_MS = 100;
+const TASK_WALL_LIMIT_MS = 2_000;
 const TRANSIENT_CODES: ReadonlySet<RegexMetadataDiagnosticCode> = new Set(['timeout', 'busy', 'worker_failed']);
 
 /** Whether the result failed because of the worker pool rather than the rules. */
@@ -55,7 +57,9 @@ interface Slot {
   worker: Worker;
   ready: boolean;
   task?: Task;
-  timer?: ReturnType<typeof setTimeout>;
+  cpuUsage?: NodeJS.CpuUsage;
+  cpuTimer?: ReturnType<typeof setTimeout>;
+  wallTimer?: ReturnType<typeof setTimeout>;
   discarding?: boolean;
 }
 
@@ -74,9 +78,15 @@ export class RegexMetadataService implements OnModuleDestroy {
   /** Rejects rules that cannot be saved; a pool failure is reported as unavailable, never as invalid rules. */
   async validate(config: RegexMetadataConfig | null | undefined): Promise<void> {
     if (config == null) return;
+    const startedAt = Date.now();
     const { diagnostics } = await this.runWithRetry({ config });
-    if (diagnostics.some((diagnostic) => isTransientRegexFailure(diagnostic.code)))
+    const failure = diagnostics.find((diagnostic) => isTransientRegexFailure(diagnostic.code));
+    if (failure) {
+      this.logger.warn(
+        `[regex_metadata.validate] [fail] ruleCount=${config.rules.length} durationMs=${Date.now() - startedAt} errorClass=ServiceUnavailableException error="${sanitizeLogValue(failure.code)}" - regex rules could not be checked`,
+      );
       throw new ServiceUnavailableException('Regex metadata rules could not be checked right now');
+    }
     if (diagnostics.length) throw new BadRequestException({ message: 'Invalid regex metadata configuration', diagnostics });
   }
 
@@ -127,7 +137,6 @@ export class RegexMetadataService implements OnModuleDestroy {
 
   private async runWithRetry(input: RegexMetadataTask): Promise<RegexMetadataPreview> {
     const result = await this.run(input, false);
-    // The timeout runs on the main thread, so a stalled event loop can trip it; a second attempt tells that apart from a slow expression.
     return result.diagnostics.some((diagnostic) => isTransientRegexFailure(diagnostic.code)) ? this.run(input, false) : result;
   }
 
@@ -166,19 +175,36 @@ export class RegexMetadataService implements OnModuleDestroy {
       if (!slot.ready || slot.discarding || slot.task || !this.queue.length) continue;
       const task = this.queue.shift()!;
       slot.task = task;
-      // The limit is timed on the main thread, so a stalled event loop runs it out while the answer
-      // already waits to be read. setImmediate runs after pending worker messages are handled, so
-      // only a task still unanswered by then counts as slow.
-      slot.timer = setTimeout(
+      // Let pending worker messages run first when the main thread has been stalled.
+      slot.wallTimer = setTimeout(
         () =>
           setImmediate(() => {
             if (slot.task === task) this.discard(slot, 'timeout');
           }),
-        100,
+        TASK_WALL_LIMIT_MS,
       );
+      if (slot.cpuUsage && typeof slot.worker.cpuUsage === 'function') {
+        const baseline = slot.cpuUsage;
+        slot.cpuTimer = setTimeout(() => void this.checkCpu(slot, task, baseline), TASK_CPU_LIMIT_MS);
+      }
       slot.worker.postMessage(task.input);
     }
     if (this.queue.length && this.slots.size < 2) this.spawn();
+  }
+
+  private async checkCpu(slot: Slot, task: Task, baseline: NodeJS.CpuUsage): Promise<void> {
+    if (slot.task !== task) return;
+    let usage: NodeJS.CpuUsage;
+    try {
+      usage = await slot.worker.cpuUsage(baseline);
+    } catch {
+      // The wall limit remains armed if CPU accounting fails or the worker exits mid-sample.
+      return;
+    }
+    if (slot.task !== task) return;
+    const remainingMs = TASK_CPU_LIMIT_MS - (usage.user + usage.system) / 1_000;
+    if (remainingMs <= 0) this.discard(slot, 'timeout');
+    else slot.cpuTimer = setTimeout(() => void this.checkCpu(slot, task, baseline), Math.max(25, remainingMs));
   }
 
   private spawn(): void {
@@ -197,13 +223,14 @@ export class RegexMetadataService implements OnModuleDestroy {
     });
     const slot: Slot = { worker, ready: false };
     this.slots.add(slot);
-    slot.timer = setTimeout(() => this.discard(slot, 'worker_failed'), 10_000);
-    worker.on('message', (message: RegexMetadataPreview | 'ready') => {
+    slot.wallTimer = setTimeout(() => this.discard(slot, 'worker_failed'), 10_000);
+    worker.on('message', ({ result, cpuUsage }: RegexMetadataWorkerMessage) => {
       if (!this.slots.has(slot) || slot.discarding) return;
-      clearTimeout(slot.timer);
-      if (message === 'ready') slot.ready = true;
+      this.clearTimers(slot);
+      slot.cpuUsage = cpuUsage;
+      if (result === 'ready') slot.ready = true;
       else {
-        slot.task?.resolve(message);
+        slot.task?.resolve(result);
         slot.task = undefined;
       }
       this.dispatch();
@@ -212,10 +239,15 @@ export class RegexMetadataService implements OnModuleDestroy {
     worker.on('exit', () => this.discard(slot, 'worker_failed'));
   }
 
+  private clearTimers(slot: Slot): void {
+    clearTimeout(slot.cpuTimer);
+    clearTimeout(slot.wallTimer);
+  }
+
   private discard(slot: Slot, code: RegexMetadataDiagnosticCode): void {
     if (!this.slots.has(slot) || slot.discarding) return;
     slot.discarding = true;
-    clearTimeout(slot.timer);
+    this.clearTimers(slot);
     if (slot.task) slot.task.resolve(this.failure(slot.task.input, code));
     else if (!slot.ready) {
       // A broken worker entrypoint must not create an endless respawn loop.
@@ -239,8 +271,9 @@ export class RegexMetadataService implements OnModuleDestroy {
     this.slots.clear();
     await Promise.all(
       slots.map((slot) => {
-        clearTimeout(slot.timer);
+        this.clearTimers(slot);
         if (slot.task) slot.task.resolve(this.failure(slot.task.input, 'worker_failed'));
+        slot.task = undefined;
         return slot.worker.terminate();
       }),
     );

@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RegexMetadataService } from './regex-metadata.service';
@@ -198,6 +199,37 @@ describe('RegexMetadataService', () => {
     expect(await pending).toMatchObject({ matched: true, metadata: { seriesName: 'Series' }, diagnostics: [] });
   });
 
+  it('validates the built-in preset when the worker waits longer than its CPU budget to run', async () => {
+    const postMessage = Worker.prototype.postMessage;
+    const delayed = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (this: Worker, input: unknown) {
+      setTimeout(() => postMessage.call(this, input), 200);
+    });
+    try {
+      await expect(service.validate(FOLDER_SERIES_REGEX_METADATA)).resolves.toBeUndefined();
+      expect(delayed).toHaveBeenCalledTimes(1);
+    } finally {
+      delayed.mockRestore();
+    }
+  });
+
+  it('times out an unresponsive worker even when CPU usage cannot be sampled', async () => {
+    const config = { rules: [{ pattern: '(?<title>.+)', flags: '' }] };
+    await expect(service.check(config)).resolves.toEqual({ valid: true, diagnostics: [] });
+    const postMessage = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(() => undefined);
+    const cpuUsage =
+      typeof Worker.prototype.cpuUsage === 'function' ? vi.spyOn(Worker.prototype, 'cpuUsage').mockRejectedValue(new Error()) : undefined;
+    vi.useFakeTimers();
+    try {
+      const pending = service.check(config);
+      await vi.advanceTimersByTimeAsync(2_001);
+      await expect(pending).resolves.toEqual({ valid: false, diagnostics: [{ code: 'timeout' }] });
+    } finally {
+      vi.useRealTimers();
+      cpuUsage?.mockRestore();
+      postMessage.mockRestore();
+    }
+  });
+
   it('bounds queued work and resolves pending requests on shutdown', async () => {
     const config = { rules: [{ pattern: '^(?<title>.+)$', flags: '' }] };
     const tasks = Array.from({ length: 40 }, () => service.preview(config, 'Book.epub'));
@@ -222,8 +254,14 @@ describe('RegexMetadataService', () => {
   });
 
   it('reports a pool failure on save as unavailable rather than invalid rules', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     vi.spyOn(service as any, 'run').mockResolvedValue({ diagnostics: [{ code: 'worker_failed' }] });
-    await expect(service.validate({ rules: [{ pattern: '(?<title>.+)', flags: '' }] })).rejects.toBeInstanceOf(ServiceUnavailableException);
+    try {
+      await expect(service.validate({ rules: [{ pattern: '(?<title>.+)', flags: '' }] })).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('error="worker_failed"'));
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('rejects excessive rules, pattern length, and stateful flags', async () => {
