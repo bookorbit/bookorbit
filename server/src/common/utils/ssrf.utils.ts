@@ -27,13 +27,13 @@ export class RemoteHostResolutionException extends BadRequestException {
 export interface SafeRemoteHostOptions {
   allowLocal?: boolean;
   allowPrivate?: boolean;
-  allowCleartextProtocols?: boolean;
   /**
    * Refuse link-local and cloud metadata addresses whatever else is allowed. For a caller that
    * allows private addresses but holds a server secret, which must never be one URL away from the
    * metadata service.
    */
   blockLinkLocal?: boolean;
+  blockCleartextProtocols?: boolean;
 }
 
 export async function ensureSafeUrl(rawUrl: string, options?: SafeRemoteHostOptions): Promise<URL> {
@@ -47,7 +47,7 @@ export async function ensureSafeUrl(rawUrl: string, options?: SafeRemoteHostOpti
     throw new BadRequestException('Invalid URL');
   }
 
-  if (CLEARTEXT_PROTOCOLS.has(parsed.protocol) && !options?.allowCleartextProtocols) {
+  if (CLEARTEXT_PROTOCOLS.has(parsed.protocol) && options?.blockCleartextProtocols) {
     throw new BadRequestException('URL may not use cleartext protocols');
   }
 

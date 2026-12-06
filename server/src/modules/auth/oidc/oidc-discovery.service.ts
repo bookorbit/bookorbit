@@ -69,7 +69,7 @@ export class OidcDiscoveryService {
     const ssrfOpts = {
       allowLocal: this.allowPrivateOidcIssuers,
       allowPrivate: this.allowPrivateOidcIssuers,
-      allowCleartextProtocols: parsed.protocol === 'http',
+      blockCleartextProtocols: parsed.protocol === 'https',
     };
 
     const discoveryUrl = `${normalized}/.well-known/openid-configuration`;
@@ -84,7 +84,8 @@ export class OidcDiscoveryService {
           const location = res.headers.get('location');
           void res.body?.cancel().catch(() => undefined);
           if (!location) throw new Error(`That URL answered ${res.status} without saying where to go`);
-          const target = new URL(await ensureSafeUrl(location, ssrfOpts));
+          const absolute = new URL(location, current);
+          const target = new URL(await ensureSafeUrl(absolute.href, ssrfOpts));
           if (target.origin !== parsed.origin) {
             throw new Error('Cross-origin redirect not allowed for OIDC discovery');
           }
