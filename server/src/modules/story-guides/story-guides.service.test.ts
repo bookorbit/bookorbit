@@ -366,6 +366,56 @@ describe('StoryGuidesService and fixes for everyone', () => {
   });
 });
 
+describe('StoryGuidesService.status and what a guide holds', () => {
+  const artifact = { builtAt: new Date(), models: null, coverage: 1, format: 1, pipeline: 'x0', sha256: 'f'.repeat(64), copyOf: null, origin: null };
+  const entity = (name: string, kind: string) => ({ key: name, name, kind, names: [], joins: [], lines: [], fixed: false });
+  const payload = {
+    format: 1,
+    entities: [entity('Holmes', 'character'), entity('Watson', 'character'), entity('London', 'place'), entity('Rache', 'idea')],
+    ties: [{}, {}, {}],
+    summaries: [{}, {}],
+  };
+  const found = (sha256 = artifact.sha256) => ({ kind: 'found', format: 1, body: payload, sha256, builtAt: new Date() });
+
+  it('tells anyone who can see the book, and counts the guide once', async () => {
+    const { service, jobs } = setup({ artifact });
+    jobs.readArtifact.mockResolvedValue(found());
+    const reader = (await service.status(3, undefined, user())).status;
+    expect(reader.guide?.counts).toEqual({ people: 2, places: 1, terms: 1, ties: 3, summaries: 2 });
+    const builder = (await service.status(3, undefined, user({ permissions: [Permission.LibraryGenerateStoryGuide] }))).status;
+    expect(builder.guide?.counts).toEqual(reader.guide?.counts);
+    expect(jobs.readArtifact).toHaveBeenCalledOnce();
+    expect(jobs.readArtifact).toHaveBeenCalledWith('story-guides', 'a'.repeat(64), [1]);
+  });
+
+  it('says nothing about counts when the guide cannot be read now, and asks again next time', async () => {
+    const { service, jobs } = setup({ artifact });
+    jobs.readArtifact.mockResolvedValue({ kind: 'none' });
+    expect((await service.status(3, undefined, user())).status.guide).not.toHaveProperty('counts');
+    jobs.readArtifact.mockResolvedValue(found());
+    expect((await service.status(3, undefined, user())).status.guide?.counts).toMatchObject({ people: 2 });
+  });
+
+  it('counts a guide again once it has been replaced', async () => {
+    const { service, jobs } = setup({ artifact });
+    jobs.readArtifact.mockResolvedValue(found());
+    await service.status(3, undefined, user());
+    jobs.artifactInfo.mockResolvedValue({ ...artifact, sha256: 'e'.repeat(64) });
+    jobs.status.mockResolvedValue({ job: null, ahead: null, artifact: { ...artifact, sha256: 'e'.repeat(64) } });
+    jobs.readArtifact.mockResolvedValue({ ...found('e'.repeat(64)), body: { ...payload, ties: [{}] } });
+    expect((await service.status(3, undefined, user())).status.guide?.counts).toMatchObject({ ties: 1 });
+    expect(jobs.readArtifact).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts no name, line or tie in what it says', async () => {
+    const { service, jobs } = setup({ artifact });
+    jobs.readArtifact.mockResolvedValue(found());
+    const { guide } = (await service.status(3, undefined, user())).status;
+    expect(Object.keys(guide?.counts ?? {}).sort()).toEqual(['people', 'places', 'summaries', 'terms', 'ties']);
+    expect(JSON.stringify(guide)).not.toMatch(/Holmes|Watson|London|Rache/);
+  });
+});
+
 describe('StoryGuidesService and a guide that came from another copy', () => {
   const builder = () => user({ permissions: [Permission.LibraryGenerateStoryGuide] });
   const COPY = 'a'.repeat(64);

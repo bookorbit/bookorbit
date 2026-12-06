@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 import type { SeriesSummary } from '@bookorbit/types'
+import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import SeriesGridCard from './SeriesGridCard.vue'
 
 const series: SeriesSummary = {
@@ -66,6 +67,42 @@ describe('SeriesGridCard', () => {
     await wrapper.get('a').trigger('keydown', { key: ' ' })
 
     expect(wrapper.emitted('open')).toEqual([[4]])
+  })
+
+  describe('cover urls', () => {
+    function coverSrcs(wrapper: ReturnType<typeof mountCard>) {
+      return wrapper
+        .findAllComponents(BookCoverArtwork)
+        .map((cover) => cover.props('src'))
+        .sort()
+    }
+
+    it('requests each cover by the version the server names, so a changed cover is a new url', () => {
+      const wrapper = mountCard({ coverVersionByBookId: { 10: 'ebook:v2:-', 12: 'ebook:v1:-' } })
+
+      expect(coverSrcs(wrapper)).toEqual([
+        `/api/v1/books/10/thumbnail?t=${encodeURIComponent('ebook:v2:-')}`,
+        `/api/v1/books/12/thumbnail?t=${encodeURIComponent('ebook:v1:-')}`,
+      ])
+    })
+
+    it('requests a cover with no named version by its bare path, as a server without versions would leave it', () => {
+      const wrapper = mountCard({ coverVersionByBookId: { 10: 'ebook:v2:-' } })
+
+      expect(coverSrcs(wrapper)).toEqual([`/api/v1/books/10/thumbnail?t=${encodeURIComponent('ebook:v2:-')}`, '/api/v1/books/12/thumbnail'])
+    })
+
+    it('still draws the covers when the server names no versions at all', () => {
+      const wrapper = mountCard({ coverVersionByBookId: undefined })
+
+      expect(coverSrcs(wrapper)).toEqual(['/api/v1/books/10/thumbnail', '/api/v1/books/12/thumbnail'])
+    })
+
+    it('versions the covers named by coverBookIds when the volume ladder could not be drawn', () => {
+      const wrapper = mountCard({ volumes: [], coverBookIds: [31], coverVersionByBookId: { 31: 'ebook:v3:-' } })
+
+      expect(coverSrcs(wrapper)).toEqual([`/api/v1/books/31/thumbnail?t=${encodeURIComponent('ebook:v3:-')}`])
+    })
   })
 
   describe('series units', () => {

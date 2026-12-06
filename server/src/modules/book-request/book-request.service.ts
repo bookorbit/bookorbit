@@ -549,6 +549,13 @@ export class BookRequestService {
       targetLibraryId = await this.resolveRequestedLibrary(half.targetLibraryId, subject);
       targetFolderId = await this.resolveDestinationFolder(half.targetFolderId, targetLibraryId);
 
+      // Naming the library the operator set as this medium's default, but no folder in it, still
+      // means the operator's folder. A library with no default of its own is left to file into its
+      // first folder, as before.
+      if (targetLibraryId !== null && targetFolderId === null) {
+        targetFolderId = await this.automationSettings.defaultFolderIn(half.mediaKind, targetLibraryId);
+      }
+
       // The instance default for this medium, which is the last rung: the requester named nowhere,
       // and the medium is the only thing about the eventual file that is known this early.
       //
@@ -1247,6 +1254,8 @@ export class BookRequestService {
       const fallback = await this.automationSettings.resolveDestinationFor(mediaKind);
       targetLibraryId = fallback.libraryId;
       carriedFolderId ??= fallback.folderId;
+    } else {
+      carriedFolderId ??= await this.automationSettings.defaultFolderIn(mediaKind, targetLibraryId);
     }
 
     // Fulfilment has nowhere to file the book without one, and an approval that skips it only

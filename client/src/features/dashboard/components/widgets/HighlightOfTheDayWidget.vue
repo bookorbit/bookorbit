@@ -56,7 +56,7 @@ function bookLocation(bookId: number): RouteLocationRaw {
       >
         <BookCoverSurface size="mini" class="book-cover-surface--spine-fitted h-9 w-6 shrink-0 overflow-hidden rounded-xs">
           <BookCoverArtwork
-            :src="coverUrl(data.bookId)"
+            :src="coverUrl(data.bookId, 'thumbnail', data.coverVersion)"
             :has-cover="data.hasCover"
             :title="data.bookTitle"
             :author-line="null"

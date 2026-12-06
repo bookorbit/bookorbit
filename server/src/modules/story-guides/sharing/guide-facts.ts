@@ -1,4 +1,4 @@
-import type { StoryGuideAnchor, StoryGuideComparedPerson, StoryGuideFacts, StoryGuidePayloadV1 } from '@bookorbit/types';
+import type { StoryGuideAnchor, StoryGuideComparedPerson, StoryGuideCounts, StoryGuideFacts, StoryGuidePayloadV1 } from '@bookorbit/types';
 
 import { storyGuideKey } from '../pipeline/assemble-step';
 import type { GuideBody, GuideEntity, GuideLine } from '../print/guide-body';
@@ -17,20 +17,22 @@ export function modelNamesOf(models: ModelNames): string[] {
   return [...new Set([models.careful, models.fast].filter((name): name is string => !!name))];
 }
 
-export function guideFacts(body: GuideBody<unknown>, facts: { builtAt: string; models: ModelNames; fixes: number }): StoryGuideFacts {
+/** How much of each kind a guide holds, from the guide as built: shared fixes are not applied. */
+export function guideCounts(body: GuideBody<unknown>): StoryGuideCounts {
   const ofKind = (...kinds: string[]) => body.entities.filter((entity) => kinds.includes(entity.kind)).length;
   const people = ofKind('character');
   const places = ofKind('place');
   return {
-    builtAt: facts.builtAt,
-    models: modelNamesOf(facts.models),
     people,
     places,
     terms: body.entities.length - people - places - ofKind('group'),
     ties: body.ties.length,
     summaries: body.summaries?.length ?? 0,
-    fixes: facts.fixes,
   };
+}
+
+export function guideFacts(body: GuideBody<unknown>, facts: { builtAt: string; models: ModelNames; fixes: number }): StoryGuideFacts {
+  return { builtAt: facts.builtAt, models: modelNamesOf(facts.models), ...guideCounts(body), fixes: facts.fixes };
 }
 
 /**

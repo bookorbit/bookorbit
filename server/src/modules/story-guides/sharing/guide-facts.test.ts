@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StoryGuideEntity, StoryGuidePayloadV1 } from '@bookorbit/types';
 
-import { comparePeople, guideFacts, modelNamesOf, sectionReached } from './guide-facts';
+import { comparePeople, guideCounts, guideFacts, modelNamesOf, sectionReached } from './guide-facts';
 
 const person = (
   name: string,
@@ -42,6 +42,29 @@ describe('guideFacts', () => {
     });
     expect(modelNamesOf({ fast: 'one', careful: 'one' })).toEqual(['one']);
     expect(modelNamesOf({})).toEqual([]);
+  });
+});
+
+describe('guideCounts', () => {
+  it('counts each kind, and leaves groups out of the terms', () => {
+    const body = {
+      ...guide(
+        person('Holmes'),
+        person('Watson'),
+        person('London', { kind: 'place' }),
+        person('The Agency', { kind: 'group' }),
+        person('Rache', { kind: 'idea' }),
+        person('A revolver', { kind: 'object' }),
+      ),
+      ties: [{}, {}, {}],
+      summaries: [{}, {}],
+    };
+    expect(guideCounts(body as unknown as Parameters<typeof guideCounts>[0])).toEqual({ people: 2, places: 1, terms: 2, ties: 3, summaries: 2 });
+  });
+
+  it('reads a guide built before chapter summaries as having none, and an empty one as holding nothing', () => {
+    expect(guideCounts(guide(person('Holmes')) as unknown as Parameters<typeof guideCounts>[0])).toMatchObject({ people: 1, summaries: 0 });
+    expect(guideCounts({ entities: [], ties: [] })).toEqual({ people: 0, places: 0, terms: 0, ties: 0, summaries: 0 });
   });
 });
 

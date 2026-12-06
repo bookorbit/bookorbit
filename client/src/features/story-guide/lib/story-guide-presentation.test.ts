@@ -5,7 +5,9 @@ import {
   isStoryGuideBuilding,
   isStoryGuideChecking,
   isStoryGuideImporting,
+  storyGuideMenu,
   storyGuidePresentation,
+  storyGuideReaderView,
   type StoryGuidePresentationInput,
 } from './story-guide-presentation'
 
@@ -41,9 +43,9 @@ function present(value: StoryGuideStatus | null, options: Omit<StoryGuidePresent
 
 describe('storyGuidePresentation', () => {
   it('shows nothing without a status, and nothing to someone who cannot manage guides', () => {
-    expect(present(null)).toEqual({ rows: [], menu: [], builtNote: null })
+    expect(present(null)).toEqual({ rows: [], menu: [], builtNote: null, canPublish: false })
     const reader = status({ canManage: false, build: { allowed: false }, guide: { ...GUIDE, models: undefined }, job: job({ state: 'running' }) })
-    expect(present(reader)).toEqual({ rows: [], menu: [], builtNote: null })
+    expect(present(reader)).toEqual({ rows: [], menu: [], builtNote: null, canPublish: false })
   })
 
   it('offers the build card and Build in the menu when nothing is built and building is allowed', () => {
@@ -64,6 +66,7 @@ describe('storyGuidePresentation', () => {
       rows: [],
       menu: [],
       builtNote: null,
+      canPublish: false,
     })
   })
 
@@ -82,6 +85,7 @@ describe('storyGuidePresentation', () => {
       ],
       menu: [],
       builtNote: null,
+      canPublish: false,
     })
     const older = present(status({ build: { allowed: false, reason: 'language' }, estimate: undefined }), { managesSettings: true })
     expect(older.rows[0]).toMatchObject({ notice: { kind: 'language', language: null, languages: [] }, settingsHint: false })
@@ -404,6 +408,15 @@ describe('guides as files', () => {
     expect(present(status({ previous }), FILES).rows.map((row) => row.kind)).toEqual(['buildCard', 'previous'])
   })
 
+  it('offers to publish a guide this server holds, but never one that came from an imported file', () => {
+    expect(present(status({ guide: GUIDE }), FILES).canPublish).toBe(true)
+    expect(present(status({ guide: { ...GUIDE, origin: 'copy' } }), FILES).canPublish).toBe(true)
+    expect(present(status({ guide: IMPORTED }), FILES).canPublish).toBe(false)
+    expect(present(status({ guide: IMPORTED }), FILES).menu).toContain('export')
+    expect(present(status({ guide: GUIDE })).canPublish).toBe(false)
+    expect(present(status()).canPublish).toBe(false)
+  })
+
   it('shows an import that is being checked or waits for a decision, in place of the build card', () => {
     const pendingImport = { id: 4, status: 'checking', fileName: 'a.storyguide' } as const
     const checking = status({ pendingImport })
@@ -433,5 +446,87 @@ describe('isStoryGuideBuilding and isStoryGuideChecking', () => {
     expect(isStoryGuideChecking(status({ build: { allowed: false, reason: 'checking' } }))).toBe(true)
     expect(isStoryGuideChecking(status({ build: { allowed: false, reason: 'too-short' } }))).toBe(false)
     expect(isStoryGuideChecking(status({ build: { allowed: false, reason: 'checking' }, guide: GUIDE }))).toBe(false)
+  })
+})
+
+describe('storyGuideMenu', () => {
+  const FILES = { exports: true, imports: true }
+  const IMPORTED_GUIDE: StoryGuideInfo = { ...GUIDE, origin: 'import', importedAt: '2026-12-02T10:00:00.000Z' }
+
+  it('puts the explainer first and Publish beside Export when there is a guide', () => {
+    expect(storyGuideMenu(present(status({ guide: GUIDE }), FILES))).toEqual(['howItWorks', 'rebuild', 'export', 'publish', 'import', 'delete'])
+  })
+
+  it('says Copy link where the guide has been published already', () => {
+    expect(storyGuideMenu(present(status({ guide: GUIDE }), FILES), true)).toEqual([
+      'howItWorks',
+      'rebuild',
+      'export',
+      'copyLink',
+      'import',
+      'delete',
+    ])
+  })
+
+  it('has no explainer and no Publish where there is no guide, and the same menu as before', () => {
+    expect(storyGuideMenu(present(status()))).toEqual(['build'])
+    expect(storyGuideMenu(present(status(), FILES))).toEqual(['build', 'import'])
+  })
+
+  it('explains an imported guide but never offers to publish it', () => {
+    const items = storyGuideMenu(present(status({ guide: IMPORTED_GUIDE }), FILES))
+    expect(items[0]).toBe('howItWorks')
+    expect(items).not.toContain('publish')
+    expect(items).toContain('export')
+  })
+
+  it('does not offer Publish where the server writes no files', () => {
+    expect(storyGuideMenu(present(status({ guide: GUIDE })))).toEqual(['howItWorks', 'rebuild', 'delete'])
+  })
+
+  it('leaves the menu of the presentation itself as it was', () => {
+    const presentation = present(status({ guide: GUIDE }), FILES)
+    storyGuideMenu(presentation)
+    expect(presentation.menu).toEqual(['rebuild', 'export', 'import', 'delete'])
+  })
+})
+
+describe('storyGuideReaderView', () => {
+  const COUNTS = { people: 29, places: 24, terms: 16, ties: 31, summaries: 14 }
+  const reader = (overrides: Partial<StoryGuideStatus> = {}) =>
+    status({ canManage: false, build: { allowed: false }, estimate: undefined, ...overrides })
+
+  it('shows a ready guide with what it holds and how much of the book it covers', () => {
+    const guide: StoryGuideInfo = { builtAt: GUIDE.builtAt, coverage: 0.91, format: 1, outdated: false, modelsChanged: false, counts: COUNTS }
+    expect(storyGuideReaderView(reader({ guide }))).toEqual({ kind: 'ready', counts: COUNTS, coverage: 0.91 })
+  })
+
+  it('shows a ready guide from a server that does not count, without counts', () => {
+    const guide: StoryGuideInfo = { builtAt: GUIDE.builtAt, coverage: 1, format: 1, outdated: false, modelsChanged: false }
+    expect(storyGuideReaderView(reader({ guide }))).toEqual({ kind: 'ready', counts: null, coverage: 1 })
+  })
+
+  it('shows a guide that is on its way, whether it waits, runs or is paused, and the guide in use while one is updated', () => {
+    for (const state of ['queued', 'running', 'paused'] as const)
+      expect(storyGuideReaderView(reader({ job: job({ state }) }))).toEqual({ kind: 'building' })
+    const guide: StoryGuideInfo = { builtAt: GUIDE.builtAt, coverage: 1, format: 1, outdated: false, modelsChanged: false, counts: COUNTS }
+    expect(storyGuideReaderView(reader({ guide, job: job({ state: 'running', kind: 'update' }) }))).toMatchObject({ kind: 'ready' })
+  })
+
+  it('shows nothing for a book with no guide, one whose build failed, or without a status', () => {
+    expect(storyGuideReaderView(reader())).toBeNull()
+    expect(storyGuideReaderView(reader({ job: job({ state: 'failed' }) }))).toBeNull()
+    expect(storyGuideReaderView(null)).toBeNull()
+  })
+
+  it('is for readers only: someone who can build guides has the presentation instead', () => {
+    expect(storyGuideReaderView(status({ guide: GUIDE }))).toBeNull()
+  })
+
+  it('carries nothing about who built a guide, with what or at what cost', () => {
+    const guide: StoryGuideInfo = { ...GUIDE, counts: COUNTS, modelNames: ['secret-model'], copies: 3, orphanedFixes: 2 }
+    const view = storyGuideReaderView(reader({ guide }))
+    expect(Object.keys(view ?? {}).sort()).toEqual(['counts', 'coverage', 'kind'])
+    expect(JSON.stringify(view)).not.toMatch(/gpt|secret-model|copies|orphaned/)
   })
 })

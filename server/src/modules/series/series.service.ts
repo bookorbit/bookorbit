@@ -3,6 +3,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import type { BooksPage, SeriesBooksPage, SeriesDetail, SeriesNextBookResponse, SeriesPage, SeriesSummary, SeriesUnitCounts } from '@bookorbit/types';
 import {
   READER_OPENABLE_FORMATS,
+  SERIES_COVER_PREVIEW_LIMIT,
   SERIES_GAP_PREVIEW_LIMIT,
   seriesRunOf,
   getOpenableFormatsForGroup,
@@ -16,7 +17,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { normalizeSeriesTotalBooks } from '../../common/utils/series-total-books.utils';
 import { assembleBookCards } from '../book/utils/assemble-book-cards';
 import { BookReadService } from '../book/book-read.service';
-import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
+import { BookCoverStore, pickCoverVersions } from '../book-cover-store/book-cover-store.service';
 import { LibraryService } from '../library/library.service';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
@@ -113,7 +114,28 @@ export class SeriesService {
       };
     });
 
+    await this.attachCoverVersions(items);
+
     return { items, total: result.total, facets: result.facets, page: result.page, size: result.size };
+  }
+
+  /**
+   * A card requests its covers by version, as a book card does, so a cover that changed is a new URL
+   * to every cache. Without it the request is the bare path, which a client that missed the change
+   * keeps answering with the old image. One lookup serves the whole page, whatever its size.
+   */
+  private async attachCoverVersions(items: SeriesSummary[]): Promise<void> {
+    const previewIdsByItem = items.map((item) => [
+      ...new Set([
+        ...item.volumes.flatMap((slot) => (slot.bookId === null ? [] : [slot.bookId])).slice(0, SERIES_COVER_PREVIEW_LIMIT),
+        ...item.coverBookIds.slice(0, SERIES_COVER_PREVIEW_LIMIT),
+      ]),
+    ]);
+    const versions = await this.coverStore.versionsFor(previewIdsByItem.flat());
+
+    items.forEach((item, index) => {
+      item.coverVersionByBookId = pickCoverVersions(previewIdsByItem[index]!, versions);
+    });
   }
 
   /** Total series the user can browse; matches the unfiltered total of {@link findAll}. */
@@ -220,6 +242,7 @@ export class SeriesService {
         cardData.seriesMembershipRows,
       );
       await this.coverStore.enrichCardFaces(cards);
+      await this.bookReadService.attachCardGuides(cards);
       if (dto.collapseLinked === true) {
         const visibleLibraryIds = await this.resolveLibraryIds(user);
         await this.bookReadService.attachCardLinks(

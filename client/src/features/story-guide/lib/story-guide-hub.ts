@@ -6,6 +6,34 @@ export function guideHubStorageKey(userId: number) {
   return `bookorbit:guide-hub:${userId}`
 }
 
+/** What the browser remembers a publication under: the guide as it was built for this file. */
+export function guideHubBookKey(bookId: number, fileId: number | null, builtAt: string): string {
+  return `${bookId}/${fileId ?? ''}/${builtAt}`
+}
+
+/** The page of a guide on the hub, from its id. */
+export function guideHubGuideLink(id: string): string {
+  return `${GUIDE_HUB_ORIGIN}/guides/${id}`
+}
+
+/**
+ * The link of a guide the person has published and the hub has made public, from what the browser
+ * remembers. It asks the hub nothing, so the card can say so without waking the connection; a guide
+ * still under review, a forgotten connection and a guide published elsewhere all read as none.
+ */
+export function storedGuideLink(userId: number, bookId: number, fileId: number | null, builtAt: string): string | null {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(guideHubStorageKey(userId)) ?? 'null')
+    if (!saved || typeof saved !== 'object') return null
+    const { connection, guides } = saved as { connection?: unknown; guides?: Record<string, { id?: unknown; state?: unknown }> }
+    const publication = connection && guides ? guides[guideHubBookKey(bookId, fileId, builtAt)] : undefined
+    if (publication?.state !== 'public' || typeof publication.id !== 'string' || !/^[a-z0-9]{10}$/.test(publication.id)) return null
+    return guideHubGuideLink(publication.id)
+  } catch {
+    return null
+  }
+}
+
 export function forgetGuideHubUser(userId: number) {
   try {
     localStorage.removeItem(guideHubStorageKey(userId))
@@ -32,6 +60,8 @@ interface Reply {
     public?: boolean
     underReview?: boolean
     guide?: { id: string }
+    /** With a refusal: the page of the guide the hub already has, as `/guides/<id>`. */
+    existing?: string
   }
 }
 

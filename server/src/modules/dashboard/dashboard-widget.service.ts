@@ -29,6 +29,7 @@ import { mapWithConcurrency } from '../../common/utils/batch.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { addDateKeyDays } from '../../common/utils/reading-daily-stats.utils';
 import { toTimeZoneStartOfDay } from '../../common/utils/timezone.utils';
+import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import { LibraryService } from '../library/library.service';
 import {
   READING_ATTEMPT_CHANGED,
@@ -78,6 +79,7 @@ export class DashboardWidgetService implements OnModuleInit, OnModuleDestroy {
     private readonly widgetRepo: DashboardWidgetRepository,
     private readonly libraryService: LibraryService,
     private readonly readingAttemptEvents: ReadingAttemptEventsService,
+    private readonly coverStore: BookCoverStore,
   ) {}
 
   private readonly onReadingAttemptChanged = ({ userId }: ReadingAttemptChangedPayload): void => {
@@ -93,6 +95,26 @@ export class DashboardWidgetService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy(): void {
     this.readingAttemptEvents.removeListener(READING_ATTEMPT_CHANGED, this.onReadingAttemptChanged);
+  }
+
+  /**
+   * Names the version each book's cover is requested by, so a changed cover is a new URL to every
+   * cache. Runs after the cache read, on every request: a cached payload can be minutes old, and a
+   * version taken from it would keep a changed cover looking unchanged for as long. It returns new
+   * objects, because the cached ones are shared with other requests.
+   */
+  private async withCoverVersions<T extends { bookId: number }>(rows: readonly T[]): Promise<Array<T & { coverVersion?: string }>> {
+    const versions = await this.coverStore.versionsFor(rows.map((row) => row.bookId));
+    return rows.map((row) => {
+      const coverVersion = versions.get(row.bookId);
+      return coverVersion === undefined ? row : { ...row, coverVersion };
+    });
+  }
+
+  private async withCoverVersion<T extends { bookId: number }>(row: T | null): Promise<(T & { coverVersion?: string }) | null> {
+    if (!row) return null;
+    const [stamped] = await this.withCoverVersions([row]);
+    return stamped!;
   }
 
   private getContentFilters(user: RequestUser) {
@@ -169,10 +191,11 @@ export class DashboardWidgetService implements OnModuleInit, OnModuleDestroy {
   async getCurrentlyReading(user: RequestUser): Promise<CurrentlyReadingWidgetData> {
     const accessibleLibraryIds = await this.getLibraryIds(user, 'shelves');
     this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.liveCache.get(this.cacheOwnerKey(user, accessibleLibraryIds), 'currently-reading', async () => {
+    const data = await this.liveCache.get(this.cacheOwnerKey(user, accessibleLibraryIds), 'currently-reading', async () => {
       const contentFilters = this.getContentFilters(user);
       return this.widgetRepo.getCurrentlyReadingBooks(user.id, accessibleLibraryIds, contentFilters);
     });
+    return { ...data, books: await this.withCoverVersions(data.books) };
   }
 
   async getReadingStreak(user: RequestUser): Promise<ReadingStreakWidgetData> {
@@ -229,41 +252,51 @@ export class DashboardWidgetService implements OnModuleInit, OnModuleDestroy {
     const accessibleLibraryIds = await this.getLibraryIds(user);
     const clock = this.readerClock(user);
     this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.liveCache.get(this.cacheOwnerKey(user, accessibleLibraryIds), this.calendarCacheKey('highlight-of-the-day', clock), async () => {
-      const contentFilters = this.getContentFilters(user);
-      const total = await this.widgetRepo.getAnnotationCount(user.id, accessibleLibraryIds, contentFilters);
-      if (total === 0) return null;
-      const offset = pickAnnotationIndex(user.id, clock.today, total);
-      return this.widgetRepo.getAnnotationByOffset(user.id, accessibleLibraryIds, offset, contentFilters);
-    });
+    const highlight = await this.liveCache.get(
+      this.cacheOwnerKey(user, accessibleLibraryIds),
+      this.calendarCacheKey('highlight-of-the-day', clock),
+      async () => {
+        const contentFilters = this.getContentFilters(user);
+        const total = await this.widgetRepo.getAnnotationCount(user.id, accessibleLibraryIds, contentFilters);
+        if (total === 0) return null;
+        const offset = pickAnnotationIndex(user.id, clock.today, total);
+        return this.widgetRepo.getAnnotationByOffset(user.id, accessibleLibraryIds, offset, contentFilters);
+      },
+    );
+    return this.withCoverVersion(highlight);
   }
 
   async getHighlights(user: RequestUser): Promise<HighlightsWidgetData> {
     const accessibleLibraryIds = await this.getLibraryIds(user);
     const clock = this.readerClock(user);
     this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.liveCache.get(this.cacheOwnerKey(user, accessibleLibraryIds), this.calendarCacheKey('highlights', clock), async () => {
-      const contentFilters = this.getContentFilters(user);
-      const total = await this.widgetRepo.getAnnotationCount(user.id, accessibleLibraryIds, contentFilters);
-      if (total === 0) return [];
-      const start = pickAnnotationIndex(user.id, clock.today, total);
-      const first = await this.widgetRepo.getAnnotationByOffset(user.id, accessibleLibraryIds, start, contentFilters);
-      if (!first) return [];
-      const others = await this.widgetRepo.getHighlightsFromOtherBooks(user.id, accessibleLibraryIds, first.bookId, 2, contentFilters);
-      const highlights = [first, ...others];
-      // An account with highlights in one or two books can still fill its remaining cards with
-      // other annotations. The offset scan never repeats the first row and skips selected rows.
-      for (let step = 1; highlights.length < Math.min(total, 3) && step < total; step++) {
-        const candidate = await this.widgetRepo.getAnnotationByOffset(user.id, accessibleLibraryIds, (start + step) % total, contentFilters);
-        if (
-          candidate &&
-          !highlights.some((item) => item.bookId === candidate.bookId && item.createdAt === candidate.createdAt && item.text === candidate.text)
-        ) {
-          highlights.push(candidate);
+    const highlights = await this.liveCache.get(
+      this.cacheOwnerKey(user, accessibleLibraryIds),
+      this.calendarCacheKey('highlights', clock),
+      async () => {
+        const contentFilters = this.getContentFilters(user);
+        const total = await this.widgetRepo.getAnnotationCount(user.id, accessibleLibraryIds, contentFilters);
+        if (total === 0) return [];
+        const start = pickAnnotationIndex(user.id, clock.today, total);
+        const first = await this.widgetRepo.getAnnotationByOffset(user.id, accessibleLibraryIds, start, contentFilters);
+        if (!first) return [];
+        const others = await this.widgetRepo.getHighlightsFromOtherBooks(user.id, accessibleLibraryIds, first.bookId, 2, contentFilters);
+        const shelf = [first, ...others];
+        // An account with highlights in one or two books can still fill its remaining cards with
+        // other annotations. The offset scan never repeats the first row and skips selected rows.
+        for (let step = 1; shelf.length < Math.min(total, 3) && step < total; step++) {
+          const candidate = await this.widgetRepo.getAnnotationByOffset(user.id, accessibleLibraryIds, (start + step) % total, contentFilters);
+          if (
+            candidate &&
+            !shelf.some((item) => item.bookId === candidate.bookId && item.createdAt === candidate.createdAt && item.text === candidate.text)
+          ) {
+            shelf.push(candidate);
+          }
         }
-      }
-      return highlights;
-    });
+        return shelf;
+      },
+    );
+    return this.withCoverVersions(highlights);
   }
 
   async getMonthlyChallenge(user: RequestUser, locale: Locale = DEFAULT_LOCALE): Promise<MonthlyChallengeWidgetData> {
@@ -355,10 +388,11 @@ export class DashboardWidgetService implements OnModuleInit, OnModuleDestroy {
   async getNeglectedGems(user: RequestUser): Promise<NeglectedGemsWidgetData> {
     const accessibleLibraryIds = await this.getLibraryIds(user);
     this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.staleCache.get(this.cacheOwnerKey(user, accessibleLibraryIds), 'neglected-gems', async () => {
+    const data = await this.staleCache.get(this.cacheOwnerKey(user, accessibleLibraryIds), 'neglected-gems', async () => {
       const contentFilters = this.getContentFilters(user);
       return this.widgetRepo.getNeglectedGems(user.id, accessibleLibraryIds, new Date(), contentFilters);
     });
+    return { ...data, gems: await this.withCoverVersions(data.gems) };
   }
 
   async getReadingDna(user: RequestUser): Promise<ReadingDnaWidgetData> {
@@ -377,10 +411,11 @@ export class DashboardWidgetService implements OnModuleInit, OnModuleDestroy {
   async getLongWait(user: RequestUser): Promise<LongWaitWidgetData | null> {
     const accessibleLibraryIds = await this.getLibraryIds(user);
     this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.staleCache.get(this.cacheOwnerKey(user, accessibleLibraryIds), 'long-wait', async () => {
+    const longWait = await this.staleCache.get(this.cacheOwnerKey(user, accessibleLibraryIds), 'long-wait', async () => {
       const contentFilters = this.getContentFilters(user);
       return this.widgetRepo.getLongWait(user.id, accessibleLibraryIds, new Date(), contentFilters);
     });
+    return this.withCoverVersion(longWait);
   }
 
   async getDiversityScore(user: RequestUser): Promise<DiversityScoreWidgetData> {

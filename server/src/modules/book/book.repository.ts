@@ -20,6 +20,7 @@ import type { BookCardLinkInfo, UnscopedBookRecommendation } from '@bookorbit/ty
 import {
   PLAIN_EPUB_FILTER_FORMAT,
   READ_ALONG_FORMAT_PRIORITY,
+  STORY_GUIDE_FEATURE,
   getBookMediaKind,
   isAudioFormat,
   isComicFormat,
@@ -47,11 +48,13 @@ import { bookLastReadAtSql, bookLastReadJoinSql, bookLastReadOnSql, bookLastRead
 import { workCountSql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
 import {
+  aiArtifacts,
   authors,
   bookAuthors,
   bookFileAudioTimelines,
   bookCommunityRatings,
   bookFiles,
+  bookFileTexts,
   bookGenres,
   bookLinks,
   bookMetadata,
@@ -718,6 +721,21 @@ export class BookRepository {
     if (bookIds.length === 0) return [];
     const rows = await this.db.select({ bookId: bookLinks.bookId }).from(bookLinks).where(inArray(bookLinks.bookId, bookIds));
     return rows.map((row) => row.bookId);
+  }
+
+  /**
+   * Which of these books have a file whose text has a built story guide: one query for the page, the
+   * same test as the `storyGuide` filter. Shown to anyone who sees the book, as the guide's status is.
+   */
+  async findBookIdsWithStoryGuide(bookIds: number[]): Promise<Set<number>> {
+    if (bookIds.length === 0) return new Set();
+    const rows = await this.db
+      .selectDistinct({ bookId: bookFiles.bookId })
+      .from(bookFiles)
+      .innerJoin(bookFileTexts, eq(bookFileTexts.fileId, bookFiles.id))
+      .innerJoin(aiArtifacts, and(eq(aiArtifacts.feature, STORY_GUIDE_FEATURE), eq(aiArtifacts.subjectKey, bookFileTexts.textKey)))
+      .where(inArray(bookFiles.bookId, bookIds));
+    return new Set(rows.map((row) => row.bookId));
   }
 
   /**
@@ -2795,6 +2813,17 @@ export class BookRepository {
       await this.seriesMemberships?.syncPrimaryFromMetadataForBooks(bookIds, executor);
     }
     await executor.update(books).set({ updatedAt: new Date() }).where(inArray(books.id, bookIds));
+  }
+
+  /** For edits that change what a book lists (authors, genres, tags, narrators) without writing a metadata column. */
+  async touchUpdatedAt(bookIds: readonly number[], executor: MetadataUpdateExecutor = this.db): Promise<void> {
+    const uniqueIds = [...new Set(bookIds)];
+    if (uniqueIds.length === 0) return;
+
+    const updatedAt = new Date();
+    for (const ids of chunk(uniqueIds, 1000)) {
+      await executor.update(books).set({ updatedAt }).where(inArray(books.id, ids));
+    }
   }
 
   async upsertProgress(

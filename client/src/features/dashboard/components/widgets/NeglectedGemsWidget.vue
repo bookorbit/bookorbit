@@ -70,7 +70,7 @@ async function addToQueue() {
           class="book-cover-surface--spine-fitted h-19 w-13 cursor-pointer overflow-hidden rounded-xs transition-opacity hover:opacity-80"
         >
           <BookCoverArtwork
-            :src="coverUrl(currentGem.bookId)"
+            :src="coverUrl(currentGem.bookId, 'thumbnail', currentGem.coverVersion)"
             :has-cover="currentGem.hasCover"
             :title="currentGem.title"
             :author-line="null"

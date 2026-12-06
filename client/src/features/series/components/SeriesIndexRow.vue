@@ -90,6 +90,10 @@ const addedLabel = computed(() => {
   return date ? formatRelativeFromNow(date) : '-'
 })
 
+function slotCoverSrc(bookId: number | null): string | null {
+  return bookId === null ? null : coverUrl(bookId, 'thumbnail', props.series.coverVersionByBookId?.[bookId])
+}
+
 const location = computed<RouteLocationRaw>(() => ({ name: 'series-detail', params: { seriesId: props.series.id } }))
 
 const rowLabel = computed(() =>
@@ -121,7 +125,7 @@ function handleOpen() {
         :style="{ zIndex: 3 - i, height: 'var(--index-cover-height)', width: 'var(--index-cover-width)' }"
       >
         <BookCoverArtwork
-          :src="slot.bookId === null ? null : coverUrl(slot.bookId)"
+          :src="slotCoverSrc(slot.bookId)"
           :has-cover="slot.bookId !== null"
           :title="slot.title ?? series.name"
           :seed="`${series.name}-${slot.bookId ?? i}`"

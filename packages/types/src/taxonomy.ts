@@ -20,6 +20,8 @@ export type TaxonomySummary = {
   lastAddedAt: string | null;
   /** Up to three recently added books with a cover, newest first. */
   coverBookIds: number[];
+  /** Cover version of each book in `coverBookIds`, as a book card's `coverVersion`. Absent from servers without `cover-versions`. */
+  coverVersionByBookId?: Record<number, string>;
 };
 
 export type TaxonomyPage = {

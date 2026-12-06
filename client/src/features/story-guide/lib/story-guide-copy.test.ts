@@ -3,16 +3,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   storyGuideActionLabel,
   storyGuideBuiltLine,
+  storyGuideBuiltShort,
   storyGuideBuiltText,
   storyGuideEstimateLine,
   storyGuideEstimateSentence,
   storyGuideFormat,
+  storyGuideHowDescription,
   storyGuideImportedLine,
   storyGuideNoticeSentence,
   storyGuideOfferDetail,
   storyGuidePhaseText,
   storyGuidePreviousText,
   storyGuideProgressTitle,
+  storyGuideReadyLine,
 } from './story-guide-copy'
 import type { StoryGuideAction, StoryGuideNotice } from './story-guide-presentation'
 
@@ -58,6 +61,9 @@ describe('story guide copy', () => {
       export: 'Export',
       import: 'Import',
       decideImport: 'Decide about the import',
+      howItWorks: 'How it works in the apps',
+      publish: 'Publish to Guide Hub…',
+      copyLink: 'Copy Guide Hub link',
     }
     for (const [action, label] of Object.entries(labels)) expect(storyGuideActionLabel(action as StoryGuideAction)).toBe(label)
   })
@@ -169,5 +175,28 @@ describe('story guide copy for a used-up quota', () => {
     expect(storyGuideNoticeSentence({ kind: 'pausedQuota', until: new Date(2026, 11, 1, 12, 0).toISOString() })).toBe(
       "Paused: the AI provider's quota is used up. It'll pick up again once it resets.",
     )
+  })
+
+  it('says ready in the apps, and how much of the book only when it is not all of it', () => {
+    expect(storyGuideReadyLine(1)).toBe('Ready in the apps')
+    expect(storyGuideReadyLine(0.996)).toBe('Ready in the apps')
+    expect(storyGuideReadyLine(null)).toBe('Ready in the apps')
+    expect(storyGuideReadyLine(0.91)).toBe('Ready · 91% of the book')
+  })
+
+  it('keeps one short line about when a guide was built', () => {
+    const now = new Date('2026-12-05T12:00:00Z')
+    const note = { builtAt: new Date('2026-11-28T12:00:00Z'), models: ['gpt-6-luna'], coverage: 1, from: null, importedAt: null }
+    expect(storyGuideBuiltShort(note, now)).toBe('Built Nov 28')
+    expect(storyGuideBuiltShort({ ...note, builtAt: new Date('2025-11-28T12:00:00Z') }, now)).toBe('Built Nov 28, 2025')
+    expect(storyGuideBuiltShort({ ...note, builtAt: null }, now)).toBeNull()
+  })
+
+  it('describes the dialog by the book, how much the guide covers and when it was built', () => {
+    const now = new Date('2026-12-05T12:00:00Z')
+    const built = new Date('2026-11-28T12:00:00Z')
+    expect(storyGuideHowDescription('A Study in Scarlet', 1, built, now)).toBe('A Study in Scarlet · Covers the whole book · Built Nov 28')
+    expect(storyGuideHowDescription('A Study in Scarlet', 0.91, built, now)).toBe('A Study in Scarlet · Covers 91% of the book · Built Nov 28')
+    expect(storyGuideHowDescription('A Study in Scarlet', 1, null, now)).toBe('A Study in Scarlet')
   })
 })

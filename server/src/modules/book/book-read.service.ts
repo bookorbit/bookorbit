@@ -3,6 +3,7 @@ import { SQL } from 'drizzle-orm';
 
 import type { BookCard } from '@bookorbit/types';
 
+import { attachCardGuides } from './book-card-guides';
 import { attachCardLinks } from './book-card-links';
 import { BookRepository } from './book.repository';
 
@@ -45,6 +46,11 @@ export class BookReadService {
   /** Fills `linked` on cards whose book has editions the viewer can see (`accessWhere`). */
   attachCardLinks(cards: BookCard[], accessWhere: SQL | undefined): Promise<void> {
     return attachCardLinks(this.bookRepo, cards, () => accessWhere);
+  }
+
+  /** Marks cards of books that have a built story guide, for pages that assemble cards outside the book module. */
+  attachCardGuides(cards: BookCard[]): Promise<void> {
+    return attachCardGuides(this.bookRepo, cards);
   }
 
   countBooksAndWorks(where: SQL | undefined): Promise<{ bookCount: number; workCount: number }> {

@@ -238,3 +238,7 @@ Publishing copies the output into the book's folder as `<book>.readaloud.epub` (
 Just before that copy, if the book has an audiobook cover, BookOrbit writes it into the generated EPUB as its square audiobook cover, the way Storyteller does (see [READ_ALOUD_AUDIO_COVER.md](READ_ALOUD_AUDIO_COVER.md)). The EPUB is rewritten in the job folder, which needs one more copy of the output there while it runs. A book with no audiobook cover, an unusable image or a full disk leaves the EPUB as the worker made it, the job still publishes, and the job's activity log says so.
 
 The source EPUB and audiobook are not modified.
+
+## Credits
+
+Thanks to the Storyteller team for the libraries and models behind BookOrbit's EPUB 3 read-alongs. The worker uses `@storyteller/align` to align ebook text with audiobook narration and build the EPUB. It uses `@storyteller/ghost-story` to load the QuartzNet alignment models from Storyteller's model registry. [Storyteller project](https://gitlab.com/storyteller-platform/storyteller)

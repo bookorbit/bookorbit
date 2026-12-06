@@ -178,6 +178,12 @@ export const SERVER_FEATURES = [
    */
   "story-guide-copies",
   "story-guide-files",
+  /**
+   * `guide.counts` on `GET /books/:bookId/story-guide` says how many people, places, terms, ties and
+   * chapter summaries a guide holds, to anyone who can see the book; book cards carry
+   * `hasStoryGuide` for a book that has one; and `story-guide` is a card overlay a person may turn on.
+   */
+  "story-guide-counts",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

@@ -496,6 +496,56 @@ describe('BookCoverCard - present state', () => {
   })
 })
 
+describe('BookCoverCard - story guide mark', () => {
+  afterEach(() => {
+    cardOverlays.value = ['progress-bar', 'format', 'rating', 'read-status']
+  })
+
+  const guided = { ...presentBook, hasStoryGuide: true as const }
+
+  it('marks a book that has a story guide once the person has turned the mark on', () => {
+    cardOverlays.value = ['story-guide']
+    const mark = mountCard(guided).get('[data-testid="card-story-guide"]')
+    expect(mark.attributes('role')).toBe('img')
+    expect(mark.attributes('aria-label')).toBe('Story guide ready in the apps')
+    expect(mark.classes()).toContain('bg-black/60')
+  })
+
+  it('is off unless the person turned it on, as every new overlay is', () => {
+    cardOverlays.value = ['progress-bar', 'format', 'rating', 'read-status']
+    expect(mountCard(guided).find('[data-testid="card-story-guide"]').exists()).toBe(false)
+  })
+
+  it('marks nothing for a book the server does not say has a guide', () => {
+    cardOverlays.value = ['story-guide']
+    expect(mountCard(presentBook).find('[data-testid="card-story-guide"]').exists()).toBe(false)
+  })
+
+  it('sits beside the rating in the bottom-left corner, and leaves the pointer to the cover', () => {
+    cardOverlays.value = ['story-guide', 'rating']
+    const wrapper = mountCard({ ...guided, rating: 4 })
+    const row = wrapper.get('[data-testid="card-story-guide"]').element.parentElement
+    expect(row?.className).toContain('bottom-1.5')
+    expect(row?.className).toContain('left-1.5')
+    expect(row?.className).toContain('pointer-events-none')
+    expect(row?.textContent).toContain('4')
+  })
+
+  it('fades out on hover like the other overlays, when the dock takes the cover', () => {
+    cardOverlays.value = ['story-guide']
+    expect(mountCard(guided).get('[data-testid="card-story-guide"]').classes()).toContain('group-hover:opacity-0')
+  })
+
+  it('stays out of the way of selecting books', () => {
+    cardOverlays.value = ['story-guide']
+    const wrapper = mount(BookCoverCard, {
+      props: { book: guided, selectionMode: true },
+      global: { ...globalStubs, provide: { [COVER_ASPECT_RATIO_KEY as symbol]: ref('2/3') } },
+    })
+    expect(wrapper.find('[data-testid="card-story-guide"]').exists()).toBe(false)
+  })
+})
+
 describe('BookCoverCard — cover style preferences', () => {
   it('applies the reusable cover surface class to the main cover container', () => {
     const wrapper = mountCard(presentBook)

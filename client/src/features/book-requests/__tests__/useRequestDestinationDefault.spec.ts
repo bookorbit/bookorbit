@@ -118,6 +118,100 @@ describe('useRequestDestinationDefault', () => {
     expect(preferences.resolveDestination([LIBRARIES[1]!])).toEqual({ libraryId: 5, folderId: 10 })
     expect(preferences.resolveDestination([LIBRARIES[1]!], undefined, false)).toEqual({ libraryId: null, folderId: null })
   })
+
+  describe('with an instance default', () => {
+    async function withDefaults() {
+      apiMock.mockResolvedValueOnce(
+        response({
+          ...NO_DEFAULTS,
+          ebook: { libraryId: 4, libraryName: 'Novels', folderId: 9 },
+          audiobook: { libraryId: 5, libraryName: 'Audiobooks', folderId: 10 },
+        }),
+      )
+      const preferences = await freshComposable()
+      await preferences.load()
+      return preferences
+    }
+
+    it('starts a library the request names without a folder on the default folder', async () => {
+      const preferences = await withDefaults()
+
+      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: null }, true, 'ebook')).toEqual({ libraryId: 4, folderId: 9 })
+    })
+
+    it('starts the only library there is on the default folder rather than its first', async () => {
+      const preferences = await withDefaults()
+
+      expect(preferences.resolveDestination([LIBRARIES[0]!], undefined, true, 'ebook')).toEqual({ libraryId: 4, folderId: 9 })
+    })
+
+    it('reads the default of the medium it is asked about', async () => {
+      const preferences = await withDefaults()
+
+      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: null }, true, 'audiobook')).toEqual({ libraryId: 4, folderId: 8 })
+    })
+
+    it('keeps a folder the request already carries over the default folder', async () => {
+      const preferences = await withDefaults()
+
+      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: 8 }, true, 'ebook')).toEqual({ libraryId: 4, folderId: 8 })
+    })
+
+    it('does not apply a default when the caller names no medium', async () => {
+      const preferences = await withDefaults()
+
+      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: null })).toEqual({ libraryId: 4, folderId: 8 })
+    })
+
+    it('still never preselects the default library itself', async () => {
+      const preferences = await withDefaults()
+
+      expect(preferences.resolveDestination(LIBRARIES, undefined, true, 'ebook')).toEqual({ libraryId: null, folderId: null })
+    })
+  })
+})
+
+describe('startingFolderId', () => {
+  const instanceDefault = { libraryId: 4, libraryName: 'Novels', folderId: 9 }
+  const noDefault = { libraryId: null, libraryName: null, folderId: null }
+
+  it("starts on the default's folder inside the library the default points at", async () => {
+    const { startingFolderId } = await import('../composables/useRequestDestinationDefault')
+
+    expect(startingFolderId(LIBRARIES, 4, instanceDefault)).toBe(9)
+  })
+
+  it('starts on the first folder of any other library', async () => {
+    const { startingFolderId } = await import('../composables/useRequestDestinationDefault')
+
+    expect(startingFolderId(LIBRARIES, 5, instanceDefault)).toBe(10)
+  })
+
+  it('starts on the first folder when there is no default', async () => {
+    const { startingFolderId } = await import('../composables/useRequestDestinationDefault')
+
+    expect(startingFolderId(LIBRARIES, 4, noDefault)).toBe(8)
+  })
+
+  it('ignores a default folder the library does not list', async () => {
+    const { startingFolderId } = await import('../composables/useRequestDestinationDefault')
+
+    expect(startingFolderId(LIBRARIES, 4, { ...instanceDefault, folderId: 99 })).toBe(8)
+  })
+
+  it('starts on the first folder when the default names a library but no folder', async () => {
+    const { startingFolderId } = await import('../composables/useRequestDestinationDefault')
+
+    expect(startingFolderId(LIBRARIES, 4, { ...instanceDefault, folderId: null })).toBe(8)
+  })
+
+  it('has no folder without a library, for a library it was not given, or for one with no folders', async () => {
+    const { startingFolderId } = await import('../composables/useRequestDestinationDefault')
+
+    expect(startingFolderId(LIBRARIES, null, instanceDefault)).toBeNull()
+    expect(startingFolderId(LIBRARIES, 99, instanceDefault)).toBeNull()
+    expect(startingFolderId([{ id: 4, folders: [] }], 4, instanceDefault)).toBeNull()
+  })
 })
 
 describe('useRequestLanguageDefault', () => {
