@@ -183,6 +183,7 @@ function makeService(
     upsertAudioProgress: vi.fn(),
     bulkSetRating: vi.fn(),
     bulkUpdateMetadataFields: vi.fn(),
+    touchUpdatedAt: vi.fn(),
     updateMetadataFields: vi.fn(),
     setHardcoverEditionIdIfEmpty: vi.fn(),
     updateAddedAt: vi.fn(),
@@ -2396,6 +2397,85 @@ describe('BookService', () => {
         expect.objectContaining({ seriesName: 'Dune Saga', seriesIndex: 2 }),
         expect.anything(),
       );
+    });
+
+    describe('updatedAt for list edits', () => {
+      async function updateWith(patch: Record<string, unknown>) {
+        const ctx = makeService();
+        const tx = { id: 'tx-updated-at' };
+        vi.spyOn(ctx.service, 'verifyBookAccess').mockResolvedValue(undefined);
+        vi.spyOn(ctx.service, 'getDetail').mockResolvedValue({ id: 5 } as never);
+        ctx.bookRepo.withTransaction.mockImplementation(async (callback: (value: unknown) => Promise<unknown>) => callback(tx));
+        await ctx.service.updateMetadata(5, Object.assign(new UpdateBookMetadataDto(), patch), makeUser());
+        return { ...ctx, tx };
+      }
+
+      it.each([
+        ['genres', { genres: ['Fantasy'] }],
+        ['tags', { tags: ['to-read'] }],
+        ['authors', { authors: ['Frank Herbert'] }],
+        ['narrators', { audioMetadata: { narrators: ['Scott Brick'] } }],
+        ['genres, once cleared,', { genres: [] }],
+      ])('moves updatedAt in the edit transaction when only %s change', async (_name, patch) => {
+        const { bookRepo, tx } = await updateWith(patch);
+
+        expect(bookRepo.updateMetadataFields).not.toHaveBeenCalled();
+        expect(bookRepo.touchUpdatedAt).toHaveBeenCalledTimes(1);
+        expect(bookRepo.touchUpdatedAt).toHaveBeenCalledWith([5], tx);
+      });
+
+      it('leaves the move to the scalar write when a plain field changes too', async () => {
+        const { bookRepo } = await updateWith({ title: 'Dune', genres: ['Science Fiction'] });
+
+        expect(bookRepo.updateMetadataFields).toHaveBeenCalledWith(5, expect.objectContaining({ updatedAt: expect.any(Date) }), expect.anything());
+        expect(bookRepo.touchUpdatedAt).not.toHaveBeenCalled();
+      });
+
+      it('does not move updatedAt for edits that change no list', async () => {
+        const { bookRepo } = await updateWith({ audioMetadata: { abridged: true } });
+
+        expect(bookRepo.touchUpdatedAt).not.toHaveBeenCalled();
+      });
+
+      it('does not move updatedAt when only locks are saved', async () => {
+        const { service, bookRepo, bookMetadataLockService } = makeService();
+        vi.spyOn(service, 'verifyBookAccess').mockResolvedValue(undefined);
+        vi.spyOn(service, 'getDetail').mockResolvedValue({ id: 5 } as never);
+        bookRepo.withTransaction.mockImplementation(async (callback: (value: unknown) => Promise<unknown>) => callback({}));
+        bookMetadataLockService.replaceLockedFields.mockResolvedValue(['genres']);
+
+        await service.updateMetadataAndLocks(5, { metadata: {}, lockedFields: ['genres'] }, makeUser());
+
+        expect(bookRepo.touchUpdatedAt).not.toHaveBeenCalled();
+      });
+
+      it('locks the books row after every list and lock write', async () => {
+        const { service, bookRepo, metadataService, narratorService, bookMetadataLockService } = makeService();
+        vi.spyOn(service, 'verifyBookAccess').mockResolvedValue(undefined);
+        vi.spyOn(service, 'getDetail').mockResolvedValue({ id: 5 } as never);
+        bookRepo.withTransaction.mockImplementation(async (callback: (value: unknown) => Promise<unknown>) => callback({}));
+        bookMetadataLockService.replaceLockedFields.mockResolvedValue(['genres']);
+
+        await service.updateMetadataAndLocks(
+          5,
+          {
+            metadata: Object.assign(new UpdateBookMetadataDto(), { authors: ['A'], genres: ['G'], tags: ['T'], audioMetadata: { narrators: ['N'] } }),
+            lockedFields: ['genres'],
+          },
+          makeUser(),
+        );
+
+        const touched = bookRepo.touchUpdatedAt.mock.invocationCallOrder[0]!;
+        for (const written of [
+          metadataService.replaceAuthors,
+          metadataService.replaceGenres,
+          metadataService.replaceTags,
+          narratorService.replaceForBook,
+          bookMetadataLockService.replaceLockedFields,
+        ]) {
+          expect(written.mock.invocationCallOrder[0]!).toBeLessThan(touched);
+        }
+      });
     });
 
     it('updateMetadata applies single-field language patch', async () => {
@@ -4949,6 +5029,44 @@ describe('BookService', () => {
       expect(scoreService.calculateAndSave).toHaveBeenCalledWith(7);
     });
 
+    it.each(['authors', 'genres', 'tags', 'narrators'] as const)(
+      'bulkSetMetadata moves updatedAt for the editable books when %s are set',
+      async (field) => {
+        const { service, bookRepo, bookMetadataLockService } = makeService();
+        const tx = { select: vi.fn(), delete: vi.fn(), insert: vi.fn(), update: vi.fn() };
+        bookRepo.withTransaction.mockImplementation(async (callback: (value: unknown) => Promise<unknown>) => callback(tx));
+        vi.spyOn(service, 'verifyLibraryAccessForBookIds').mockResolvedValue(undefined);
+        bookMetadataLockService.getBookIdsWithLockedField.mockResolvedValue(new Set([9]));
+
+        await service.bulkSetMetadata([7, 9], field, ['Value'], makeUser());
+
+        expect(bookRepo.touchUpdatedAt).toHaveBeenCalledTimes(1);
+        expect(bookRepo.touchUpdatedAt).toHaveBeenCalledWith([7], tx);
+      },
+    );
+
+    it('bulkSetMetadata leaves a scalar field to the scalar write', async () => {
+      const { service, bookRepo } = makeService();
+      vi.spyOn(service, 'verifyLibraryAccessForBookIds').mockResolvedValue(undefined);
+
+      await service.bulkSetMetadata([7], 'publisher', 'Ace', makeUser());
+
+      expect(bookRepo.touchUpdatedAt).not.toHaveBeenCalled();
+    });
+
+    it.each(['add', 'remove', 'replace'] as const)('bulkUpdateTags moves updatedAt for every selected book in %s mode', async (mode) => {
+      const { service, bookRepo } = makeService();
+      const tx = { select: vi.fn(), delete: vi.fn(), insert: vi.fn() };
+      bookRepo.withTransaction.mockImplementation(async (callback: (value: unknown) => Promise<unknown>) => callback(tx));
+      bookRepo.findTagsByBookIds.mockResolvedValue(new Map());
+      vi.spyOn(service, 'verifyLibraryAccessForBookIds').mockResolvedValue(undefined);
+
+      await service.bulkUpdateTags([7, 9], mode, ['new'], makeUser());
+
+      expect(bookRepo.touchUpdatedAt).toHaveBeenCalledTimes(1);
+      expect(bookRepo.touchUpdatedAt).toHaveBeenCalledWith([7, 9], tx);
+    });
+
     it('bulkUpdateTags performs all tag changes in one transaction and queues follow-up work', async () => {
       const { service, bookRepo, metadataService, fileWriteService, fileRenameService, scoreService } = makeService();
       const user = makeUser({ id: 11 });
@@ -5012,6 +5130,69 @@ describe('BookService', () => {
       expect(result.fields.publisher).toEqual({ updated: 2, skippedLocked: 0 });
       expect(result.fields.language).toEqual({ updated: 2, skippedLocked: 0 });
       expect(triggerSpy).toHaveBeenCalledWith([7, 9], user.id);
+    });
+
+    describe('updatedAt for list edits', () => {
+      async function editWith(fields: Record<string, unknown>, locked: Map<number, string[]> = new Map()) {
+        const ctx = makeService();
+        const tx = {};
+        vi.spyOn(ctx.service, 'verifyLibraryAccessForBookIds').mockResolvedValue(undefined);
+        ctx.bookMetadataLockService.getLockedFieldsMap.mockResolvedValue(locked);
+        ctx.bookRepo.withTransaction.mockImplementation(async (cb: (value: unknown) => Promise<unknown>) => cb(tx));
+        ctx.bookRepo.findGenresByBookIds.mockResolvedValue(new Map());
+        ctx.bookRepo.findTagsByBookIds.mockResolvedValue(new Map());
+        ctx.bookRepo.findAuthorsByBookIds.mockResolvedValue(new Map());
+        ctx.bookRepo.findNarratorsByBookIds.mockResolvedValue(new Map());
+        await ctx.service.bulkEditMetadata([7, 9], makeFields(fields), makeUser());
+        return { ...ctx, tx };
+      }
+
+      it.each([
+        ['authors', 'replace'],
+        ['authors', 'add'],
+        ['genres', 'replace'],
+        ['genres', 'remove'],
+        ['tags', 'add'],
+        ['tags', 'replace'],
+        ['narrators', 'replace'],
+        ['narrators', 'remove'],
+      ])('moves updatedAt for the selected books when %s change in %s mode', async (field, mode) => {
+        const { bookRepo, tx } = await editWith({ [field]: { mode, values: ['Value'] } });
+
+        expect(bookRepo.touchUpdatedAt).toHaveBeenCalledTimes(1);
+        expect(bookRepo.touchUpdatedAt).toHaveBeenCalledWith([7, 9], tx);
+      });
+
+      it('skips books that lock the field, and moves each book once for several lists', async () => {
+        const { bookRepo, tx } = await editWith(
+          { genres: { mode: 'add', values: ['G'] }, tags: { mode: 'add', values: ['T'] } },
+          new Map([
+            [9, ['genres']],
+            [11, ['tags']],
+          ]),
+        );
+
+        expect(bookRepo.touchUpdatedAt).toHaveBeenCalledTimes(1);
+        expect(bookRepo.touchUpdatedAt).toHaveBeenCalledWith([7, 9], tx);
+      });
+
+      it('leaves a book alone when every list it was selected for is locked', async () => {
+        const { bookRepo } = await editWith(
+          { genres: { mode: 'add', values: ['G'] } },
+          new Map([
+            [7, ['genres']],
+            [9, ['genres']],
+          ]),
+        );
+
+        expect(bookRepo.touchUpdatedAt).not.toHaveBeenCalled();
+      });
+
+      it('leaves scalar fields to the scalar write', async () => {
+        const { bookRepo } = await editWith({ publisher: { value: 'Ace' } });
+
+        expect(bookRepo.touchUpdatedAt).not.toHaveBeenCalled();
+      });
     });
 
     it('updates publishedYear as integer', async () => {

@@ -1053,6 +1053,50 @@ describe('BookRepository', () => {
     expect(updateWhere).toHaveBeenCalledTimes(2);
   });
 
+  describe('touchUpdatedAt', () => {
+    function makeUpdateDb() {
+      const where = vi.fn().mockResolvedValue(undefined);
+      const set = vi.fn().mockReturnValue({ where });
+      return { db: { update: vi.fn().mockReturnValue({ set }) }, set, where };
+    }
+
+    it('stamps the books row once per distinct id, in batches that keep the parameter count bounded', async () => {
+      const { db, set, where } = makeUpdateDb();
+      const repo = new BookRepository({} as never);
+      const ids = Array.from({ length: 2500 }, (_, index) => index + 1);
+
+      await repo.touchUpdatedAt([...ids, ...ids.slice(0, 10)], db as never);
+
+      expect(db.update).toHaveBeenCalledTimes(3);
+      expect(db.update).toHaveBeenCalledWith(books);
+      expect(where).toHaveBeenCalledTimes(3);
+      expect(set).toHaveBeenCalledTimes(3);
+      const stamps = set.mock.calls.map(([patch]) => (patch as { updatedAt: Date }).updatedAt);
+      expect(stamps[0]).toBeInstanceOf(Date);
+      expect(new Set(stamps.map((stamp) => stamp.getTime())).size).toBe(1);
+      for (const [patch] of set.mock.calls) expect(Object.keys(patch as object)).toEqual(['updatedAt']);
+    });
+
+    it('writes through its own connection when no transaction is given', async () => {
+      const { db, where } = makeUpdateDb();
+      const repo = new BookRepository(db as never);
+
+      await repo.touchUpdatedAt([4]);
+
+      expect(db.update).toHaveBeenCalledWith(books);
+      expect(where).toHaveBeenCalledTimes(1);
+    });
+
+    it('does nothing for an empty selection', async () => {
+      const { db } = makeUpdateDb();
+      const repo = new BookRepository(db as never);
+
+      await repo.touchUpdatedAt([], db as never);
+
+      expect(db.update).not.toHaveBeenCalled();
+    });
+  });
+
   it('replaces all community rating rows: deletes old then inserts new', async () => {
     const deleteWhere = vi.fn().mockResolvedValue(undefined);
     const deleteBuilder = { where: vi.fn().mockReturnValue(deleteWhere) };

@@ -2797,6 +2797,17 @@ export class BookRepository {
     await executor.update(books).set({ updatedAt: new Date() }).where(inArray(books.id, bookIds));
   }
 
+  /** For edits that change what a book lists (authors, genres, tags, narrators) without writing a metadata column. */
+  async touchUpdatedAt(bookIds: readonly number[], executor: MetadataUpdateExecutor = this.db): Promise<void> {
+    const uniqueIds = [...new Set(bookIds)];
+    if (uniqueIds.length === 0) return;
+
+    const updatedAt = new Date();
+    for (const ids of chunk(uniqueIds, 1000)) {
+      await executor.update(books).set({ updatedAt }).where(inArray(books.id, ids));
+    }
+  }
+
   async upsertProgress(
     userId: number,
     fileId: number,

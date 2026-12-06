@@ -81,6 +81,7 @@ async function createContext(role: AccessLevel | null = 'viewer') {
     updateMetadataFields: vi.fn(),
     updateAddedAt: vi.fn(),
     bulkUpdateMetadataFields: vi.fn(),
+    touchUpdatedAt: vi.fn(),
     bulkSetRating: vi.fn(),
     findCoverSourceFilesByBookIds: vi.fn().mockResolvedValue([]),
     findProgress: vi.fn().mockResolvedValue(null),
