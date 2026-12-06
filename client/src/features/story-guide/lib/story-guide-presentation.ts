@@ -127,6 +127,11 @@ export interface StoryGuidePresentation {
   /** The card's menu, in order. Empty: no menu. */
   menu: StoryGuideAction[]
   builtNote: StoryGuideBuiltNote | null
+  /**
+   * The card offers to publish the guide on the Guide Hub. Never for an imported guide: the hub
+   * refuses a guide it already has, and each try spends its shared daily upload allowance.
+   */
+  canPublish: boolean
 }
 
 /** Reasons a job waits on. Anything else on a paused job reads as a failure's sentence. */
@@ -314,7 +319,7 @@ export function storyGuidePresentation({
   exports = false,
   imports = false,
 }: StoryGuidePresentationInput): StoryGuidePresentation {
-  if (!status?.canManage) return { rows: [], menu: [], builtNote: null }
+  if (!status?.canManage) return { rows: [], menu: [], builtNote: null, canPublish: false }
   const rows: StoryGuideRow[] = []
   const menu: StoryGuideAction[] = []
   const guide = status.guide
@@ -420,7 +425,7 @@ export function storyGuidePresentation({
   if (guide && exports) menu.push('export')
   if (canImport) menu.push('import')
   if (guide) menu.push('delete')
-  return { rows, menu, builtNote }
+  return { rows, menu, builtNote, canPublish: Boolean(guide && exports && guide.origin !== 'import') }
 }
 
 /** A status calls for polling while a job is queued or running. */

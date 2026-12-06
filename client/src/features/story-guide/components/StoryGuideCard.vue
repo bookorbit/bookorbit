@@ -470,11 +470,6 @@ function handleCloseConfirmation() {
       @close="handleCloseExport"
     />
     <StoryGuideImportDialog :flow="importFlow" :book-title="title" :return-focus="returnFocusToMenu" />
-    <StoryGuidePublish
-      v-if="status?.guide && presentation.menu.includes('export')"
-      :book-id="bookId"
-      :file-id="fileId"
-      :built-at="status.guide.builtAt"
-    />
+    <StoryGuidePublish v-if="status?.guide && presentation.canPublish" :book-id="bookId" :file-id="fileId" :built-at="status.guide.builtAt" />
   </section>
 </template>

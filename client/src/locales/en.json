@@ -10242,7 +10242,7 @@
           "connectHint": "Publish publicly under your GitHub account.",
           "connecting": "Waiting for GitHub approval",
           "publisher": "Publishing as {login}",
-          "publicLinkAs": "Public link · {login}",
+          "publishesPublicAs": "Publishes a public link as {login}",
           "copy": "Copy link",
           "copied": "Link copied",
           "link": "Public guide link",
@@ -10255,6 +10255,7 @@
           "expired": "The connection expired. Connect GitHub and try again.",
           "tooLarge": "This guide is larger than the Guide Hub accepts.",
           "refused": "The Guide Hub could not publish this guide.",
+          "exists": "The Guide Hub already has this guide or one very like it, so nothing new was published.",
           "captcha": "The human check did not pass. Try publishing again."
         },
         "import": {

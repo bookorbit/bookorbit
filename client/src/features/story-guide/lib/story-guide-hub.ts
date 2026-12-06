@@ -32,6 +32,8 @@ interface Reply {
     public?: boolean
     underReview?: boolean
     guide?: { id: string }
+    /** With a refusal: the page of the guide the hub already has, as `/guides/<id>`. */
+    existing?: string
   }
 }
 

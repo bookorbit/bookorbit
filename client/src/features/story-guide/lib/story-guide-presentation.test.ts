@@ -41,9 +41,9 @@ function present(value: StoryGuideStatus | null, options: Omit<StoryGuidePresent
 
 describe('storyGuidePresentation', () => {
   it('shows nothing without a status, and nothing to someone who cannot manage guides', () => {
-    expect(present(null)).toEqual({ rows: [], menu: [], builtNote: null })
+    expect(present(null)).toEqual({ rows: [], menu: [], builtNote: null, canPublish: false })
     const reader = status({ canManage: false, build: { allowed: false }, guide: { ...GUIDE, models: undefined }, job: job({ state: 'running' }) })
-    expect(present(reader)).toEqual({ rows: [], menu: [], builtNote: null })
+    expect(present(reader)).toEqual({ rows: [], menu: [], builtNote: null, canPublish: false })
   })
 
   it('offers the build card and Build in the menu when nothing is built and building is allowed', () => {
@@ -64,6 +64,7 @@ describe('storyGuidePresentation', () => {
       rows: [],
       menu: [],
       builtNote: null,
+      canPublish: false,
     })
   })
 
@@ -82,6 +83,7 @@ describe('storyGuidePresentation', () => {
       ],
       menu: [],
       builtNote: null,
+      canPublish: false,
     })
     const older = present(status({ build: { allowed: false, reason: 'language' }, estimate: undefined }), { managesSettings: true })
     expect(older.rows[0]).toMatchObject({ notice: { kind: 'language', language: null, languages: [] }, settingsHint: false })
@@ -402,6 +404,15 @@ describe('guides as files', () => {
     })
     expect(present(status({ guide: IMPORTED, previous }), { exports: true }).rows).toEqual([])
     expect(present(status({ previous }), FILES).rows.map((row) => row.kind)).toEqual(['buildCard', 'previous'])
+  })
+
+  it('offers to publish a guide this server holds, but never one that came from an imported file', () => {
+    expect(present(status({ guide: GUIDE }), FILES).canPublish).toBe(true)
+    expect(present(status({ guide: { ...GUIDE, origin: 'copy' } }), FILES).canPublish).toBe(true)
+    expect(present(status({ guide: IMPORTED }), FILES).canPublish).toBe(false)
+    expect(present(status({ guide: IMPORTED }), FILES).menu).toContain('export')
+    expect(present(status({ guide: GUIDE })).canPublish).toBe(false)
+    expect(present(status()).canPublish).toBe(false)
   })
 
   it('shows an import that is being checked or waits for a decision, in place of the build card', () => {

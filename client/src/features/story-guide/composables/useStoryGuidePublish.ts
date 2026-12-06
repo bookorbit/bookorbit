@@ -15,7 +15,7 @@ export function useStoryGuidePublish(props: { bookId: number; fileId: number | n
   type Connection = { grant: string; login: string }
   type Pair = { id: string; proof: string }
   type Publication = { id: string; state: 'public' | 'held' }
-  type Problem = 'unavailable' | 'expired' | 'tooLarge' | 'refused' | 'captcha' | 'rateLimited'
+  type Problem = 'unavailable' | 'expired' | 'tooLarge' | 'refused' | 'captcha' | 'rateLimited' | 'exists'
 
   const connection = ref<Connection | null>(null)
   const pair = ref<Pair | null>(null)
@@ -201,6 +201,34 @@ export function useStoryGuidePublish(props: { bookId: number; fileId: number | n
     }
   }
 
+  /**
+   * The hub answers 409 when it already has the guide, or one like it. The status call tells whose it
+   * is: the caller's own guide becomes this card's, anybody else's is only reported, since the hub
+   * does not say whether its page is public yet.
+   */
+  async function settleRefusal(grant: string, existing: string | undefined): Promise<string | null> {
+    const current = generation
+    const id = existing?.match(/^\/guides\/([a-z0-9]{10})$/)?.[1]
+    if (!id) {
+      problem.value = 'exists'
+      return null
+    }
+    const reply = await hub.request({ kind: 'status', guide: id, grant })
+    if (current !== generation) return null
+    const state = reply.data?.state
+    if (reply.status === 401) {
+      forgetConnection()
+    } else if (state === 'public' || state === 'held') {
+      publication.value = { id, state }
+      save()
+      if (state === 'held') queueStatus()
+      return guideLink.value || null
+    } else {
+      problem.value = 'exists'
+    }
+    return null
+  }
+
   async function publish(grant: string): Promise<string | null> {
     const current = generation
     const controller = new AbortController()
@@ -221,6 +249,8 @@ export function useStoryGuidePublish(props: { bookId: number; fileId: number | n
         save()
         if (!data.public) queueStatus()
         return guideLink.value || null
+      } else if (status === 409) {
+        return await settleRefusal(grant, data?.existing)
       } else if (status === 413) {
         problem.value = 'tooLarge'
       } else if (status === 428 || status === 403) {

@@ -79,7 +79,7 @@ function handlePrimaryAction() {
       <p v-if="!publication && !working" class="text-[11.5px] leading-snug break-words text-muted-foreground">
         {{
           connection
-            ? t('book.detail.storyGuide.publish.publicLinkAs', { login: `@${connection.login}` })
+            ? t('book.detail.storyGuide.publish.publishesPublicAs', { login: `@${connection.login}` })
             : t('book.detail.storyGuide.publish.connectHint')
         }}
       </p>

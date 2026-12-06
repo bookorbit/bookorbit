@@ -344,6 +344,22 @@ describe('StoryGuideCard', () => {
       expect(document.body.querySelector('[data-testid="story-guide-dialog"]')?.textContent).toContain('Export story guide')
     })
 
+    it('offers to publish a guide built here, but not one that came from an imported file', async () => {
+      mocks.features = ['story-guides', 'story-guide-files']
+      mocks.permissions = new Set(ADMIN)
+      const publication = { StoryGuidePublish: { template: '<div data-testid="story-guide-publication" />' } }
+      async function publishable(value: StoryGuideStatus) {
+        vi.mocked(storyGuideApi.getStoryGuideStatus).mockResolvedValue({ kind: 'fresh', status: value, etag: '"e"' })
+        const wrapper = mount(StoryGuideCard, { props: { bookId: 7, bookTitle: 'Emma' }, global: { stubs: { ...stubs, ...publication } } })
+        await flushPromises()
+        return wrapper.find('[data-testid="story-guide-publication"]').exists()
+      }
+
+      expect(await publishable(status({ guide: GUIDE }))).toBe(true)
+      const imported = { ...GUIDE, models: null, origin: 'import' as const, importedAt: GUIDE.builtAt, modelNames: ['gpt-6.1-terra'] }
+      expect(await publishable(status({ guide: imported }))).toBe(false)
+    })
+
     it('built over part of the book: the share it covers', async () => {
       const wrapper = await mountCard(status({ guide: { ...GUIDE, coverage: 0.92 } }))
       expect(wrapper.get('[data-testid="story-guide-built"]').text()).toBe('92% of the book · Built Nov 9')

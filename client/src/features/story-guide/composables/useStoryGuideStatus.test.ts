@@ -214,7 +214,7 @@ describe('useStoryGuideStatus', () => {
     const { api } = mountStatus()
     await flushPromises()
     expect(api().status.value).toBeNull()
-    expect(api().presentation.value).toEqual({ rows: [], menu: [], builtNote: null })
+    expect(api().presentation.value).toEqual({ rows: [], menu: [], builtNote: null, canPublish: false })
   })
 
   it('is answered only once the first ask has come back, whatever it said', async () => {
@@ -567,7 +567,7 @@ describe('useStoryGuideStatus', () => {
     await api().perform('delete')
     expect(mocks.toastError).toHaveBeenCalledWith("Couldn't delete the story guide.")
     expect(getStatus).toHaveBeenCalledTimes(2)
-    expect(api().presentation.value).toEqual({ rows: [], menu: [], builtNote: null })
+    expect(api().presentation.value).toEqual({ rows: [], menu: [], builtNote: null, canPublish: false })
     expect(api().pending.value).toBeNull()
   })
 
