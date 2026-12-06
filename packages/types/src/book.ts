@@ -246,6 +246,10 @@ export type BookCard = {
   /** Fractional personal rating when present. Fall back to rating. */
   ratingExact?: number | null;
   readingProgress: number | null;
+  /** How many chapters a volume kept as one archive per chapter holds. Absent from every other book. */
+  chapterCount?: number;
+  /** The chapter of such a volume to continue at, once any of it is read. Absent from every other book. */
+  resumeFileId?: number;
   readStatus: UserBookStatus | null;
   addedAt: string;
   updatedAt: string | null;

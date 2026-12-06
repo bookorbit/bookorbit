@@ -16,9 +16,14 @@ import type {
   TemporalJumpBucketPrecision,
   TemporalJumpBucketUnit,
 } from '@bookorbit/types';
-import type { BookCardLinkInfo, UnscopedBookRecommendation } from '@bookorbit/types';
+import type { BookCardLinkInfo, ComicChapter, UnscopedBookRecommendation } from '@bookorbit/types';
 import {
+  COMIC_FORMAT_LIST,
   PLAIN_EPUB_FILTER_FORMAT,
+  chapterProgressOf,
+  chapterVolumePercentage,
+  comicChapters,
+  resumeChapterFileId,
   READ_ALONG_FORMAT_PRIORITY,
   STORY_GUIDE_FEATURE,
   getBookMediaKind,
@@ -840,6 +845,7 @@ export class BookRepository {
         fileRows: [] as {
           bookId: number;
           id: number;
+          absolutePath: string;
           format: string | null;
           role: string;
           sizeBytes: number | null;
@@ -849,7 +855,7 @@ export class BookRepository {
         }[],
         genreRows: [] as { bookId: number; name: string }[],
         tagRows: [] as { bookId: number; name: string }[],
-        progressRows: [] as { bookFileId: number; percentage: number }[],
+        progressRows: [] as { bookFileId: number; percentage: number; resumeFileId?: number }[],
         statusRows: [] as {
           bookId: number;
           status: string;
@@ -885,6 +891,7 @@ export class BookRepository {
         .select({
           bookId: bookFiles.bookId,
           id: bookFiles.id,
+          absolutePath: bookFiles.absolutePath,
           format: bookFiles.format,
           role: bookFiles.role,
           sizeBytes: bookFiles.sizeBytes,
@@ -967,8 +974,17 @@ export class BookRepository {
 
     const fileProgressById = new Map(fileProgressRows.map((row) => [row.bookFileId, row]));
     const audiobookProgressByBookId = new Map(audiobookProgressRows.map((row) => [row.bookId, row]));
+    const readBookIds = new Set(statusRows.filter((row) => row.status === 'read').map((row) => row.bookId));
+    const volumeProgressByBookId = await this.findComicVolumeProgress(userId, fileRows, readBookIds);
     const progressRows = bookRefs.flatMap((book) => {
       if (book.primaryFileId == null) return [];
+
+      const volume = volumeProgressByBookId.get(book.id);
+      // Only a book whose primary file is one of its chapters reads as a volume; an EPUB primary
+      // beside a few comic archives keeps its own progress.
+      if (volume && volume.chapterIds.has(book.primaryFileId)) {
+        return [{ bookFileId: book.primaryFileId, percentage: volume.percentage, resumeFileId: volume.resumeFileId }];
+      }
 
       const fileProgress = fileProgressById.get(book.primaryFileId);
       const audioProgress = audiobookProgressByBookId.get(book.id);
@@ -985,6 +1001,66 @@ export class BookRepository {
     });
 
     return { authorRows, fileRows, genreRows, tagRows, progressRows, statusRows, narratorRows, seriesMembershipRows };
+  }
+
+  /**
+   * A volume kept as one archive per chapter shows how far the whole volume is read, not its first
+   * chapter, and continues at the chapter last read; an unread volume opens at its first chapter,
+   * with no progress. A volume the reader has marked read shows as finished, whatever its chapters
+   * hold, such as a volume finished as one file before it was split. Books without chapters are
+   * absent from the map.
+   */
+  private async findComicVolumeProgress(
+    userId: number,
+    fileRows: { bookId: number; id: number; absolutePath: string; format: string | null; role: string }[],
+    readBookIds: ReadonlySet<number> = new Set(),
+  ): Promise<Map<number, { percentage: number | null; resumeFileId: number; chapterIds: Set<number> }>> {
+    const filesByBook = new Map<number, typeof fileRows>();
+    for (const row of fileRows) {
+      if (!row.format || !isComicFormat(row.format)) continue;
+      const list = filesByBook.get(row.bookId) ?? [];
+      list.push(row);
+      filesByBook.set(row.bookId, list);
+    }
+    const chaptersByBook = new Map<number, ComicChapter<(typeof fileRows)[number]>[]>();
+    for (const [bookId, files] of filesByBook) {
+      const chapters = comicChapters(files);
+      if (chapters.length > 0) chaptersByBook.set(bookId, chapters);
+    }
+    if (chaptersByBook.size === 0) return new Map();
+
+    const progressByFileId = new Map<number, { percentage: number; lastReadAt: Date }>();
+    const unreadChapterIds = [...chaptersByBook].flatMap(([bookId, chapters]) =>
+      readBookIds.has(bookId) ? [] : chapters.map(({ file }) => file.id),
+    );
+    for (const ids of chunk(unreadChapterIds, 1000)) {
+      const rows = await this.db
+        .select({ bookFileId: readingProgress.bookFileId, percentage: readingProgress.percentage, lastReadAt: readingProgress.lastReadAt })
+        .from(readingProgress)
+        .where(and(eq(readingProgress.userId, userId), inArray(readingProgress.bookFileId, ids)));
+      for (const row of rows) progressByFileId.set(row.bookFileId, row);
+    }
+
+    const result = new Map<number, { percentage: number | null; resumeFileId: number; chapterIds: Set<number> }>();
+    for (const [bookId, chapters] of chaptersByBook) {
+      const chapterIds = new Set(chapters.map(({ file }) => file.id));
+      const first = chapters[0]!.file.id;
+      if (readBookIds.has(bookId)) {
+        result.set(bookId, { percentage: 100, resumeFileId: first, chapterIds });
+        continue;
+      }
+      const progress = chapterProgressOf(chapters, (fileId) => {
+        const saved = progressByFileId.get(fileId);
+        return saved ? { percentage: saved.percentage, lastReadAt: saved.lastReadAt.toISOString() } : undefined;
+      });
+      const started = progress.some((chapter) => chapter.lastReadAt !== null);
+      result.set(bookId, {
+        percentage: started ? chapterVolumePercentage(progress) : null,
+        resumeFileId: resumeChapterFileId(progress) ?? first,
+        chapterIds,
+      });
+    }
+    return result;
   }
 
   async findCardsByBookIds(bookIds: number[], userId: number) {
@@ -1073,7 +1149,7 @@ export class BookRepository {
     }[];
     genreRows: { bookId: number; name: string }[];
     tagRows: { bookId: number; name: string }[];
-    progressRows: { bookFileId: number; percentage: number | null }[];
+    progressRows: { bookFileId: number; percentage: number | null; resumeFileId?: number }[];
     statusRows: {
       bookId: number;
       status: string;
@@ -2017,6 +2093,21 @@ export class BookRepository {
       .leftJoin(readingProgress, and(eq(readingProgress.bookFileId, bookFiles.id), eq(readingProgress.userId, userId)))
       .where(eq(bookFiles.bookId, bookId))
       .orderBy(asc(bookFiles.sortOrder), asc(bookFiles.id));
+  }
+
+  /** A book's comic archives with the user's progress in each, for judging a volume kept as chapters. */
+  async findComicFileProgressByBook(userId: number, bookId: number) {
+    return this.db
+      .select({
+        id: bookFiles.id,
+        format: bookFiles.format,
+        role: bookFiles.role,
+        absolutePath: bookFiles.absolutePath,
+        percentage: readingProgress.percentage,
+      })
+      .from(bookFiles)
+      .leftJoin(readingProgress, and(eq(readingProgress.bookFileId, bookFiles.id), eq(readingProgress.userId, userId)))
+      .where(and(eq(bookFiles.bookId, bookId), inArray(sql`lower(${bookFiles.format})`, [...COMIC_FORMAT_LIST])));
   }
 
   async findProgressByBooks(userId: number, bookIds: number[]) {

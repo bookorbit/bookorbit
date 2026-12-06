@@ -297,6 +297,14 @@ describe('BookCoverCard - present state', () => {
     expect(pill.attributes('aria-label')).toBe('3 editions')
   })
 
+  it('tells how many chapters a volume of chapters holds', () => {
+    const pill = mountCard({ ...presentBook, chapterCount: 28 }).get('[data-testid="card-chapters-pill"]')
+
+    expect(pill.text()).toBe('28')
+    expect(pill.attributes('aria-label')).toBe('28 chapters')
+    expect(mountCard(presentBook).find('[data-testid="card-chapters-pill"]').exists()).toBe(false)
+  })
+
   it('shows no editions pill on a book without other editions or in selection mode', () => {
     expect(mountCard(presentBook).find('[data-testid="card-editions-pill"]').exists()).toBe(false)
     const linked = mount(BookCoverCard, {
@@ -327,6 +335,44 @@ describe('BookCoverCard - present state', () => {
     const wrapper = mountCard(presentBook)
 
     expect(wrapper.get('[data-testid="card-format-badges"]').attributes('data-badge-style')).toBe('primary')
+  })
+
+  it('continues a volume at its chapter even when every chapter shares one format', async () => {
+    const volume: BookCard = {
+      ...presentBook,
+      files: [
+        { id: 10, format: 'cbz', role: 'primary', sizeBytes: null },
+        { id: 11, format: 'cbz', role: 'content', sizeBytes: null },
+        { id: 12, format: 'cbz', role: 'content', sizeBytes: null },
+      ],
+      chapterCount: 3,
+      resumeFileId: 12,
+    }
+
+    await mountCard(volume).get('[data-testid="grid-card-primary-action"]').trigger('click')
+
+    expect(routerPushMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 2, fileId: 12 } }))
+  })
+
+  it('listens from an audiobook card even when the book also holds comic chapters', async () => {
+    const book: BookCard = {
+      ...presentBook,
+      files: [
+        { id: 10, format: 'cbz', role: 'primary', sizeBytes: null },
+        { id: 11, format: 'cbz', role: 'content', sizeBytes: null },
+        { id: 20, format: 'm4b', role: 'content', sizeBytes: null },
+      ],
+      chapterCount: 2,
+      resumeFileId: 11,
+    }
+    const wrapper = mount(BookCoverCard, {
+      props: { book, mediaKind: 'audiobook' },
+      global: { ...globalStubs, provide: { [COVER_ASPECT_RATIO_KEY as symbol]: ref('2/3') } },
+    })
+
+    await wrapper.get('[data-testid="grid-card-primary-action"]').trigger('click')
+
+    expect(routerPushMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 2, fileId: 20 } }))
   })
 
   it('opens book details on a card click', async () => {

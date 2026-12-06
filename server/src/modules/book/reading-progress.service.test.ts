@@ -22,6 +22,7 @@ function storedRow(overrides: Record<string, unknown> = {}) {
     koboContentSourceProgressPercent: 50,
     koreaderProgress: '/body/DocFragment[10]/body/p[3]',
     updatedAt: new Date('2026-10-21T10:00:00.000Z'),
+    lastReadAt: new Date('2026-10-23T08:00:00.000Z'),
     ...overrides,
   };
 }
@@ -47,6 +48,7 @@ describe('toReadingProgressEntry', () => {
       fileId: 64,
       percentage: 42.5,
       updatedAt: '2026-10-21T10:00:00.000Z',
+      lastReadAt: '2026-10-23T08:00:00.000Z',
       text: { cfi: 'epubcfi(/6/22!/4/108/1:0)', page: null, updatedAt: '2026-10-21T10:00:00.000Z' },
       narration: { seconds: 812.4, fragment: 'c9R.xhtml#s12', sectionIndex: 9, percentage: 40, updatedAt: '2026-10-20T10:00:00.000Z' },
       kobo: { source: 'OEBPS/c9R.xhtml', type: 'KoboSpan', value: 'kobo.12.3', contentPercent: 50 },
@@ -58,6 +60,7 @@ describe('toReadingProgressEntry', () => {
     const entry = toReadingProgressEntry(64, null);
     expect(entry.percentage).toBe(0);
     expect(entry.updatedAt).toBeNull();
+    expect(entry.lastReadAt).toBeNull();
     expect(entry.text).toEqual({ cfi: null, page: null, updatedAt: null });
     expect(entry.narration.fragment).toBeNull();
     expect(entry.kobo.value).toBeNull();

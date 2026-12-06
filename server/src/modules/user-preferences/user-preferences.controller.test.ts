@@ -97,6 +97,8 @@ describe('UserPreferencesController', () => {
       upsertBookRequestPreferences: vi.fn(),
       getReadAloudPreferences: vi.fn(),
       upsertReadAloudPreferences: vi.fn(),
+      getComicChapterViewPreferences: vi.fn(),
+      upsertComicChapterViewPreferences: vi.fn(),
       getAnnotationColorNamePreferences: vi.fn(),
       upsertAnnotationColorNamePreferences: vi.fn(),
     } as unknown as Mocked<UserPreferencesService>;
@@ -203,6 +205,16 @@ describe('UserPreferencesController', () => {
 
     await expect(controller.upsertReadAloudPreferences(dto, makeUser({ id: 42 }))).resolves.toBeUndefined();
     expect(service.upsertReadAloudPreferences).toHaveBeenCalledWith(42, dto.settings);
+  });
+
+  it('GET and PUT /comic-chapter-views pass the current user through', async () => {
+    service.getComicChapterViewPreferences.mockResolvedValueOnce({ views: { 'series:3': 'list' } });
+    await expect(controller.getComicChapterViewPreferences(makeUser({ id: 11 }))).resolves.toEqual({ settings: { views: { 'series:3': 'list' } } });
+    expect(service.getComicChapterViewPreferences).toHaveBeenCalledWith(11);
+
+    const dto = { settings: { views: { 'series:3': 'grid' } } };
+    await expect(controller.upsertComicChapterViewPreferences(dto, makeUser({ id: 42 }))).resolves.toBeUndefined();
+    expect(service.upsertComicChapterViewPreferences).toHaveBeenCalledWith(42, dto.settings);
   });
 
   it('GET /locale returns null settings when no saved preferences exist', async () => {

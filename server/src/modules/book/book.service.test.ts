@@ -172,6 +172,7 @@ function makeService(
     updateBookPrimaryFile: vi.fn().mockResolvedValue(undefined),
     findLibraryIdByBookId: vi.fn(),
     findProgress: vi.fn(),
+    findComicFileProgressByBook: vi.fn().mockResolvedValue([]),
     findProgressByBook: vi.fn(),
     upsertProgress: vi.fn(),
     findReadAloudSyncMode: vi.fn().mockResolvedValue('auto'),
@@ -3709,6 +3710,56 @@ describe('BookService', () => {
         timeZone: 'UTC',
         strongRereadEvidence: false,
       });
+    });
+
+    it('judges a chapter of a volume by the progress of every chapter', async () => {
+      const { service, bookRepo, libraryService, userBookStatusService } = makeService();
+      const user = makeUser();
+
+      bookRepo.findFileById.mockResolvedValue({ id: 8, bookId: 11, libraryId: 2, absolutePath: '/manga/Vol 01/Chapter 001.cbz', format: 'cbz' });
+      bookRepo.findComicFileProgressByBook.mockResolvedValue([
+        { id: 8, format: 'cbz', role: 'content', absolutePath: '/manga/Vol 01/Chapter 001.cbz', percentage: 40 },
+        { id: 9, format: 'cbz', role: 'content', absolutePath: '/manga/Vol 01/Chapter 002.cbz', percentage: null },
+        { id: 10, format: 'cbr', role: 'content', absolutePath: '/manga/Vol 01/Chapter 003.cbr', percentage: 50 },
+      ]);
+      bookRepo.upsertProgress.mockResolvedValue(undefined);
+      libraryService.verifyAccess.mockResolvedValue(undefined);
+      libraryService.findOne = vi.fn().mockResolvedValue({ readingThreshold: 3, markAsFinishedPercentComplete: 97 });
+
+      await service.saveProgress(user.id, 8, { percentage: 100 } as never, user);
+
+      expect(bookRepo.findComicFileProgressByBook).toHaveBeenCalledWith(user.id, 11);
+      expect(userBookStatusService.autoUpdate).toHaveBeenCalledWith(user.id, 11, 50, 3, 97, expect.anything());
+    });
+
+    it('restates a chapter session for its volume and leaves other files alone', async () => {
+      const { service, bookRepo } = makeService();
+      bookRepo.findComicFileProgressByBook.mockResolvedValue([
+        { id: 8, format: 'cbz', role: 'content', absolutePath: '/manga/Vol 01/Chapter 001.cbz', percentage: 100 },
+        { id: 9, format: 'cbz', role: 'content', absolutePath: '/manga/Vol 01/Chapter 002.cbz', percentage: 20 },
+      ]);
+
+      await expect(service.comicVolumeShare(1, { id: 9, bookId: 11, format: 'cbz' }, 60)).resolves.toEqual({ chapterCount: 2, endProgress: 80 });
+      await expect(service.comicVolumeShare(1, { id: 9, bookId: 11, format: 'cbz' }, null)).resolves.toEqual({ chapterCount: 2, endProgress: null });
+      await expect(service.comicVolumeShare(1, { id: 3, bookId: 11, format: 'epub' }, 60)).resolves.toBeNull();
+    });
+
+    it('judges a lone comic archive by its own progress', async () => {
+      const { service, bookRepo, libraryService, userBookStatusService } = makeService();
+      const user = makeUser();
+
+      bookRepo.findFileById.mockResolvedValue({ id: 8, bookId: 11, libraryId: 2, absolutePath: '/comics/Issue 1.cbz', format: 'cbz' });
+      bookRepo.findComicFileProgressByBook.mockResolvedValue([
+        { id: 8, format: 'cbz', role: 'content', absolutePath: '/comics/Issue 1.cbz', percentage: 10 },
+        { id: 9, format: 'cbr', role: 'content', absolutePath: '/comics/Issue 1.cbr', percentage: 0 },
+      ]);
+      bookRepo.upsertProgress.mockResolvedValue(undefined);
+      libraryService.verifyAccess.mockResolvedValue(undefined);
+      libraryService.findOne = vi.fn().mockResolvedValue({ readingThreshold: 3, markAsFinishedPercentComplete: 97 });
+
+      await service.saveProgress(user.id, 8, { percentage: 100 } as never, user);
+
+      expect(userBookStatusService.autoUpdate).toHaveBeenCalledWith(user.id, 11, 100, 3, 97, expect.anything());
     });
 
     it('does not fail progress save when auto status update fails', async () => {

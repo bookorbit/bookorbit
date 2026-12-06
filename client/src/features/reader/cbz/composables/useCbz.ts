@@ -1,5 +1,5 @@
 import { onScopeDispose, ref } from 'vue'
-import type { BookDetail, ComicPageCountResponse } from '@bookorbit/types'
+import { comicChapters, type BookDetail, type BookDetailFile, type ComicChapter, type ComicPageCountResponse } from '@bookorbit/types'
 import { api } from '@/lib/api'
 
 /** The series a book is read as part of: its first membership, matching how the book pages order them. */
@@ -13,6 +13,7 @@ export function useCbz(fileId: number, bookId: number, source: 'cbz' | 'djvu' = 
   const pageCount = ref(0)
   const bookTitle = ref('')
   const seriesId = ref<number | null>(null)
+  const chapters = ref<ComicChapter<BookDetailFile>[]>([])
   const loading = ref(true)
   const error = ref<string | null>(null)
 
@@ -54,6 +55,7 @@ export function useCbz(fileId: number, bookId: number, source: 'cbz' | 'djvu' = 
       pageCount.value = pagesData.pageCount
       bookTitle.value = bookData?.title || bookData?.files?.find((file) => file.id === fileId)?.filename?.replace(/\.[^.]+$/, '') || ''
       seriesId.value = primarySeriesId(bookData)
+      chapters.value = comicChapters(bookData?.files ?? [])
     } catch {
       if (!disposed && controller === request && !request.signal.aborted) error.value = 'reader.pageImages.loadFailed'
     } finally {
@@ -61,5 +63,5 @@ export function useCbz(fileId: number, bookId: number, source: 'cbz' | 'djvu' = 
     }
   }
 
-  return { pageCount, bookTitle, seriesId, loading, error, pageUrl, thumbnailUrl, load }
+  return { pageCount, bookTitle, seriesId, chapters, loading, error, pageUrl, thumbnailUrl, load }
 }
