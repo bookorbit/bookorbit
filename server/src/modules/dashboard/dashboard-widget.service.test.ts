@@ -831,6 +831,23 @@ describe('DashboardWidgetService', () => {
       expect(result).toEqual(candidates);
     });
 
+    it('starts the year-ago window at the first instant of a local day whose midnight a clock change skips', async () => {
+      // Santiago went from 00:00 straight to 01:00 on 2025-09-07, the first day of this window.
+      vi.setSystemTime(new Date('2026-09-21T15:00:00Z'));
+      const { service, widgetRepo, libraryService } = makeService();
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
+
+      await service.getYearAgoCandidates(makeUser({ id: 42, settings: { timezone: 'America/Santiago' } }), 5);
+
+      expect(widgetRepo.getTopBooksReadBetween).toHaveBeenCalledWith(
+        42,
+        new Date('2025-09-07T04:00:00.000Z'),
+        new Date('2025-10-06T03:00:00.000Z'),
+        'America/Santiago',
+        5,
+      );
+    });
+
     it('does not serve the previous local day from the live cache after local midnight', async () => {
       const { service, widgetRepo, libraryService } = makeService();
       libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
