@@ -388,6 +388,9 @@
           "lockStatus": {
             "label": "ロック状態",
             "hint": "ロック解除時はオレンジ色、ロック解除時は緑"
+          },
+          "storyGuide": {
+            "label": "ストーリーガイド"
           }
         }
       },
@@ -534,6 +537,14 @@
           "replace": "アイコンの置き換えに失敗しました",
           "delete": "アイコンの削除に失敗しました",
           "bulkDelete": "アイコンの削除に失敗しました"
+        }
+      },
+      "libraryVisibility": {
+        "places": {
+          "shelves": {
+            "short": "本棚",
+            "inSentence": "本棚を読み込み中"
+          }
         }
       },
       "tabs": {
@@ -3128,7 +3139,7 @@
         "forceHyphenationHint": "一貫したテキストの正当化を保証します。これによりキャッシュされたKEPUBが再生成されます。",
         "progressThresholds": "進行状況のしきい値",
         "progressThresholdsHint": "Kobo reading progress がライブラリの状態を更新するタイミングを定義します。",
-        "markAsReading": "読書としてマーク",
+        "markAsReading": "既読としてマーク",
         "markAsReadingHint": "本を「読書」に移動する最小パーセンテージ。",
         "markAsFinished": "完了としてマーク",
         "markAsFinishedHint": "ブックを「完了」としてマークするパーセンテージしきい値。",

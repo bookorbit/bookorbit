@@ -151,8 +151,23 @@
         "topGlow": {
           "label": "Brillo superior",
           "hint": "Hasta dónde se extiende el brillo de acento hacia abajo en la página. Desliza el control completamente hacia la izquierda para desactivarlo.",
+          "hintSpill": "Que tan acentuado es el brillo. Pasado el 100%, la luz también caerá sobre las cartas debajo. Desliza completamente hacia la izquierda para apagarlo.",
           "value": "{value}%",
           "off": "Desactivado"
+        },
+        "glowTexture": {
+          "label": "Textura del brillo",
+          "hint": "El dibujo debajo del resplandor superior. Se desvanece con el brillo, por lo que un alcance más largo mostrará más.",
+          "options": {
+            "warp": "Deformar",
+            "starfield": "Campo Estelar",
+            "constellations": "Constelaciones",
+            "star-trails": "Estelas de estrellas",
+            "milky-way": "Vía Láctea",
+            "galaxy": "Galaxia",
+            "squares": "Cuadrados",
+            "none": "Ninguno"
+          }
         },
         "accents": {
           "grey": "Gris",
@@ -389,6 +404,10 @@
           "lockStatus": {
             "label": "Estado de bloqueo",
             "hint": "Icono de bloqueo de metadatos en la parte superior derecha - naranja cuando está bloqueado, verde cuando está desbloqueado"
+          },
+          "storyGuide": {
+            "label": "Guía de historia",
+            "hint": "Icono de galaxia en la parte inferior izquierda"
           }
         },
         "formatBadgeStyle": {
@@ -512,6 +531,10 @@
       },
       "behavior": {
         "title": "Comportamiento de la biblioteca",
+        "highlightPeek": {
+          "label": "Abrir destacados en el modo Vistazo",
+          "hint": "Ir a un punto destacado deja tu progreso y estado de lectura sin cambios"
+        },
         "filterPreview": {
           "label": "Mostrar vista previa de filtro predeterminado",
           "hint": "Expandir el filtro activo y ordenar el resumen al abrir un SmartScope"

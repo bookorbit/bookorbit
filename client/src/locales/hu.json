@@ -403,6 +403,10 @@
           "lockStatus": {
             "label": "Zárolás állapota",
             "hint": "Metaadat-zárolás ikon a jobb felső sarokban - zárolva narancssárga, feloldva zöld"
+          },
+          "storyGuide": {
+            "label": "Történetkalauz",
+            "hint": "Galaxis ikon a bal alsó sarokban azokon a könyveken, amelyekhez már elkészült a történetkalauz az alkalmazásokban"
           }
         },
         "formatBadgeStyle": {
@@ -6228,7 +6232,44 @@
       "noFile": "A könyvhöz nem tartozik fájl",
       "unreadable": "A fájl nem olvasható",
       "pickBook": "Válassz egy könyvet",
-      "possibleBooks": "{count, plural, one {# lehetséges könyv} other {# lehetséges könyv}}"
+      "possibleBooks": "{count, plural, one {# lehetséges könyv} other {# lehetséges könyv}}",
+      "notImporting": "Nem kerül importálásra",
+      "pickFor": "Könyv kiválasztása ehhez: {title}",
+      "changeBook": "{book}, ehhez: {title}. Könyv módosítása",
+      "detail": {
+        "noMatch": "{count, plural, one {# kiemelés, nincs egyezés} other {# kiemelés, nincs egyezés}}",
+        "possible": "{count, plural, one {# kiemelés} other {# kiemelés}}, {books, plural, one {# lehetséges könyv} other {# lehetséges könyv}}",
+        "allHere": "{count, plural, one {Már itt van} other {# már itt van}}",
+        "noPlaces": "{count, plural, one {# kiemelés, nincs hely} other {# kiemelés, nincsenek helyek}}",
+        "allFound": "{count, plural, one {# kiemelés, megtalálva} other {# kiemelés, mind megtalálva}}",
+        "someFound": "{count, plural, one {# kiemelés} other {# kiemelés}}, {found} megtalálva"
+      },
+      "picker": {
+        "search": "Keresés a könyvtárban",
+        "several": "{count, plural, one {Egyezik a címmel és a szerzővel} other {# könyv egyezik a címmel és a szerzővel}}",
+        "closest": "Legközelebbi a könyvtárban",
+        "results": "Keresési eredmények",
+        "empty": "Nem találhatók könyvek.",
+        "failed": "A keresés sikertelen volt. Próbáld meg újra.",
+        "byline": "{author}, {year}",
+        "found": "{found} / {total} megtalálva",
+        "skip": "{count, plural, one {Ne importálja ezt a kiemelést} other {Ne importáljon # kiemelést}}"
+      },
+      "summary": "{highlights, plural, one {# kiemelés} other {# kiemelés}} {books, plural, one {# könyvből} other {# könyvből}}.",
+      "withoutPlace": "{count, plural, one {# nem illeszkedik a könyvébe.} other {# nem illeszkedik a könyvébe.}}",
+      "leftOut": "{count, plural, one {# egyezés nélküli könyv ki lesz hagyva.} other {# egyezés nélküli könyv ki lesz hagyva.}}",
+      "submit": "{count, plural, one {Importáljon # kiemelést} other {Importáljon # kiemelést}}",
+      "nothing": "Nincs mit importálni",
+      "noRows": "Itt nincsenek könyvek.",
+      "tooLarge": "A fájl nagyobb, mint {size}.",
+      "readFailed": "A fájlt nem sikerült beolvasni. Próbálja újra.",
+      "running": "Kiemelések importálása",
+      "runningOf": "{done} / {total} könyv",
+      "done": "{count, plural, =0 {Nincs új importálható elem} one {# kiemelés importálva} other {# kiemelés importálva}}",
+      "doneBooks": "{count, plural, one {# könyvből.} other {# könyvből.}}",
+      "reviewThem": "Áttekintés",
+      "stopped": "{count, plural, =0 {Az importálás nem indult el} one {Az importálás # kiemelés után leállt} other {Az importálás # kiemelés után leállt}}",
+      "stoppedHint": "Importálja újra ugyanazt a fájlt a többi hozzáadásához. Semmi sem kerül hozzáadásra kétszer."
     }
   },
   "apiKeys": {
@@ -6575,6 +6616,8 @@
       "BookBulkSetMetadataLock": "Metaadat-zárolások beállítása",
       "BookBulkEditMetadata": "Könyv metaadatainak szerkesztése",
       "BookBulkMoveLibrary": "Könyvek áthelyezése egy másik könyvtárba",
+      "BookBulkReadAloud": "Kiválasztott könyvek felolvasásának ütemezése",
+      "BookBulkStoryGuide": "Kiválasztott könyvek történetkalauzainak ütemezése",
       "BookMerge": "Könyvek egyesítése",
       "BookLink": "Könyvek párosítása",
       "BookUnlink": "Könyv leválasztása",
@@ -6604,6 +6647,9 @@
       "AiJobPause": "AI-készítés szüneteltetése",
       "AiJobPrioritize": "AI-készítés előrehelyezése a várólistán",
       "AiJobOutputDelete": "AI-kimenet törlése",
+      "StoryGuideExport": "Történetkalauz exportálása",
+      "StoryGuideImport": "Történetkalauz importálása",
+      "StoryGuideRestore": "Történetkalauz visszaállítása",
       "BookRequestCreate": "Könyvkérés létrehozása",
       "BookRequestApprove": "Könyvkérés jóváhagyása",
       "BookRequestReject": "Könyvkérés elutasítása",
@@ -7264,7 +7310,9 @@
     },
     "card": {
       "missing": "Hiányzó",
+      "selectBook": "{title} kiválasztása",
       "moreActions": "További műveletek ehhez: {title}",
+      "storyGuide": "Elkészült a történetkalauz az alkalmazásokban",
       "dock": {
         "continue": "Tovább",
         "resume": "Folytatás",
@@ -7327,13 +7375,90 @@
       "buildStoryGuide": "Történetkalauz készítése…",
       "createReadAloud": "Felolvasás létrehozása…"
     },
+    "generation": {
+      "readAloudTitle": "Felolvasások létrehozása",
+      "storyGuideTitle": "Történetkalauzok elkészítése",
+      "queueReadAloud": "Felolvasások ütemezése",
+      "queueStoryGuide": "Történetkalauzok ütemezése",
+      "resultsTitle": "Kötegelt eredmények",
+      "resultsDescription": "Nézd meg, mely könyvek lettek ütemezve a generáláshoz.",
+      "selected": "{count, plural, one {# könyv kiválasztva} other {# könyv kiválasztva}}",
+      "max": "{count, plural, one {Kötegenként legfeljebb # könyvet válassz ki.} other {Kötegenként legfeljebb # könyvet válassz ki.}}",
+      "useBookLanguage": "Minden könyv saját nyelvének használata",
+      "languageOverride": "A köteg minden könyvénél a következő nyelv használata: {language}, még azoknál is, amelyek metaadataiban más nyelv szerepel.",
+      "fallback": "Ha egy könyvnél nincs megadva nyelv, a következő nyelv használata: {language}.",
+      "noFallback": "Azokhoz a könyvekhez, amelyeknél nincs megadva nyelv, nyelvet kell választani.",
+      "wordHighlighting": "Szó (kísérleti)",
+      "readAloudDetails": "Minden könyvhöz szükséges egy egyszerű EPUB és hangoskönyv-sávok. A rendszer a sávokat a könyv sorrendjében használja fel. Azokat a könyveket kihagyja, amelyeknél forrás- vagy nyelvválasztás szükséges, illetve amelyekhez már tartozik felolvasás vagy feladat.",
+      "storyGuideDetails": "A támogatott e-könyv-formátumok: {formats}. A beállított AI-szolgáltató megkapja a megfelelő könyvek teljes szövegét. A meglévő kalauzokat és az aktív készítéseket a rendszer kihagyja.",
+      "previewSkipped": "{count, plural, one {Várhatóan # könyvet hagy ki a rendszer.} other {Várhatóan # könyvet hagy ki a rendszer.}}",
+      "previewReason": "{count, plural, one {# könyv} other {# könyv}} · {reason}",
+      "estimatedCost": "Becsült végösszeg: {cost}",
+      "estimateOnQueue": "A szerver a háttérben elkészíti a becsléseket, és a készítések elindítása előtt érvényesíti a költségkeretét.",
+      "processed": "({done} / {total} ellenőrizve)",
+      "totals": "{queued} ütemezve, {skipped} kihagyva, {failed} sikertelen",
+      "bookId": "Könyv #{id}",
+      "loadingResult": "Kötegelt eredmények betöltése…",
+      "submitting": "Beküldés…",
+      "checkingReadAloud": "Felolvasás elérhetőségének ellenőrzése…",
+      "readAloudUnavailable": "A felolvasás létrehozása nem érhető el ehhez a könyvhöz.",
+      "singleReadAloudQueued": "Felolvasás ütemezve.",
+      "saveHighlighting": "Kiemelés mentése alapértelmezettként",
+      "highlightingDefault": "Kiemelés elmentve alapértelmezettként",
+      "saveHighlightingFailed": "Az alapértelmezett kiemelés mentése sikertelen volt.",
+      "status": {
+        "queued": "Várakozás a könyvek ellenőrzésére",
+        "running": "Könyvek ellenőrzése és ütemezése",
+        "completed": "Kötegelt feldolgozás befejezve",
+        "failed": "A kötegelt feldolgozás hiba miatt leállt",
+        "interrupted": "A kötegelt feldolgozás megszakadt. Folytasd a Feladatok között.",
+        "cancelled": "Kötegelt feldolgozás megszakítva"
+      },
+      "errors": {
+        "queue": "A kötegelt feldolgozás ütemezésének megerősítése sikertelen volt. Ellenőrizd a Feladatokat, mielőtt újra megpróbálod.",
+        "limit": "Túl sok tömeges művelet várakozik vagy van folyamatban. Próbáld újra, miután az egyik befejeződött.",
+        "refresh": "A kötegelt eredmények betöltése sikertelen volt.",
+        "access": "Ez a fiók nem ütemezheti ezt a kötegelt feldolgozást. Ellenőrizd a jogosultságaidat, és próbáld újra.",
+        "missing": "Egy vagy több kiválasztott könyv nem érhető el. Frissítsd a rácsnézetet, és válaszd ki őket újra.",
+        "invalid": "A kiválasztott könyvek vagy a generálási beállítások érvénytelenek. Ellenőrizd a kijelölést, és próbáld újra."
+      },
+      "reasons": {
+        "already-read-along": "Már van hozzá felolvasás.",
+        "no_audiobook": "Nincsenek hangoskönyv-sávok ehhez a könyvhöz.",
+        "single_file_library": "Ez a könyvtár könyvenként csak egy fájlt engedélyez.",
+        "worker_not_configured": "Nincs beállítva felolvasás-feldolgozó.",
+        "no-read-aloud-sources": "Egyszerű EPUB és hangoskönyv-sávok szükségesek hozzá.",
+        "read-aloud-input-changed": "A könyv forrásai vagy a könyvtár beállításai megváltoztak az ellenőrzés közben.",
+        "job-or-read-along-exists": "Már létezik hozzá felolvasás vagy feladat.",
+        "job_active": "Már folyamatban van egy feladat.",
+        "choose-epub": "Válaszd ki a könyv menüjéből, melyik EPUB-ot szeretnéd használni.",
+        "choose-language": "Válassz ki egy nyelvet a könyv menüjéből.",
+        "unsupported_language": "A beszédmodell nem támogatja ezt a nyelvet.",
+        "library_read_only": "A könyvtár írásvédett.",
+        "already-guide": "Már van hozzá történetkalauz.",
+        "no-story-text": "Nincs támogatott e-könyv-fájl.",
+        "same-story-text": "Egy másik kiválasztott könyv ugyanazt a szöveget tartalmazza.",
+        "guide-offer": "Egy meglévő kalauz egyeztetése folyamatban van, vagy áttekintésre vár.",
+        "language": "A történetkalauzok nem támogatják ennek a könyvnek a nyelvét.",
+        "too-short": "A könyv szövege túl rövid.",
+        "too-long": "A könyv túllépi a történetkalauzok szószámkorlátját.",
+        "too-large": "Az e-könyv túl nagy ahhoz, hogy történetkalauzhoz beolvassuk.",
+        "unreadable": "Az e-könyv szövegének beolvasása sikertelen volt.",
+        "off": "A történetkalauzok készítése le van tiltva.",
+        "unavailable-book": "A könyv nem érhető el.",
+        "error": "A feladat ütemezése ehhez a könyvhöz sikertelen volt."
+      }
+    },
     "storyGuideBuild": {
       "cannotTitle": "Nem sikerült elkészíteni a történetkalauzt",
       "alreadyBuilding": "Ehhez a könyvhöz már készül egy történetkalauz. A könyv oldalán követheted a folyamatot.",
       "alreadyBuilt": "Ehhez a könyvhöz már tartozik történetkalauz.",
       "unavailable": "Ehhez a könyvhöz nem készíthető történetkalauz.",
       "openBook": "Könyv megnyitása",
-      "queued": "Történetkalauz várólistára téve ehhez: {title}."
+      "queued": "Történetkalauz várólistára téve ehhez: {title}.",
+      "offerTitle": "Másik példány történetkalauzát használod?",
+      "offerUsed": "{title} mostantól rendelkezik történetkalauzzal.",
+      "buildInstead": "Készíts egyet helyette"
     },
     "refreshMetadata": {
       "success": "Metaadatok frissítve",
@@ -9963,9 +10088,71 @@
         "builtOn": "Készült {date}",
         "builtWith": "Készült {date} a következőkkel: {models}",
         "readyInApps": "Elérhető a BookOrbit alkalmazásokban",
+        "ready": "Elérhető az alkalmazásokban",
+        "readyPartial": "Kész · a könyv {percent}-a",
+        "builtShort": "Készült {date}",
+        "onGuideHub": "A Guide Hubon",
+        "info": "A történetkalauz működése az alkalmazásokban",
+        "memberBuilding": "A történetkalauz elkészítése",
+        "memberBuildingHint": "A folyamat befejezése után elérhető lesz a BookOrbit alkalmazásokban.",
+        "counts": {
+          "label": "A kalauz tartalma",
+          "people": "{count, plural, one {Szereplő} other {Szereplők}}",
+          "places": "{count, plural, one {Hely} other {Helyek}}",
+          "terms": "{count, plural, one {Fogalom} other {Fogalmak}}",
+          "ties": "{count, plural, one {Kapcsolat} other {Kapcsolatok}}",
+          "summaries": "{count, plural, one {Összefoglaló} other {Összefoglalók}}"
+        },
+        "howItWorks": {
+          "title": "Történetkalauz az alkalmazásokban",
+          "link": "Így működik",
+          "description": "{title} · {covers} · Készült {date}",
+          "coversWhole": "Lefedi a teljes könyvet",
+          "coversPart": "Lefedi a könyv {percent}-át",
+          "lead": "A könyv összes szereplője, csak addig a pontig, ameddig elolvastad.",
+          "intro": "A BookOrbit alkalmazások ezt a kalauzt használják, hogy megmutassák, ki kicsoda, hogyan kapcsolódnak egymáshoz, és mi történt eddig. A webes felület megmarad a számoknál, így itt semmi sem árulhatja el a történetet.",
+          "constellations": {
+            "title": "Csillagképek",
+            "body": "Szereplők, helyszínek és fogalmak, mindegyiknél azzal, amit a könyv eddig elárult róluk."
+          },
+          "sky": {
+            "title": "Az égbolt",
+            "body": "Kik jelennek meg együtt, és hogyan kapcsolódnak egymáshoz, csillagokként ábrázolva."
+          },
+          "recap": {
+            "title": "Ahol abbahagytad",
+            "body": "Rövid összefoglaló minden fejezetről, hogy szünet után is könnyen folytathasd a könyvet."
+          },
+          "spoilers": {
+            "title": "Spoilerek nélkül",
+            "body": "A nevek, a leírások és a kapcsolatok olvasás közben oldódnak fel. Semmi sem jelenik meg, mielőtt elérnél oda."
+          },
+          "platforms": "iPhone-ra és Apple Watchra.",
+          "appStore": "Letölthető az App Store-ból"
+        },
         "builtWholeBook": "Készült {date} · teljes könyv",
         "builtPartOfBook": "Készült {date} · a könyv {percent}-a",
+        "cardWholeBook": "Teljes könyv · Készült {date}",
+        "cardPartOfBook": "A könyv {percent}-a · Készült {date}",
+        "importedOn": "Importálva {date}",
         "models": "Modellek",
+        "copy": {
+          "file": "fájl",
+          "sameBook": "Ennek a könyvnek egy másik fájljából ({format})",
+          "otherBook": "{book} című könyved {format} példányából",
+          "unknown": "Ennek a könyvnek egy másik példányából"
+        },
+        "offer": {
+          "sameBook": "Ennek a könyvnek egy másik fájljához ({format}) tartozik egy történetkalauz, amely ennek a nagy részéhez illeszkedik.",
+          "otherBook": "Az általad birtokolt {book} {format} példányhoz tartozik egy történetkalauz, amely ennek a példánynak a nagy részéhez illeszkedik.",
+          "missing": "Ez a példány nem tartalmazza a következőt: {chapters}, így a kalauz erre vonatkozó részei kimaradtak.",
+          "chapter": "“{title}”",
+          "gap": "A könyv egy része nem szerepel ebben a példányban, így a kalauz erre vonatkozó részei kimaradtak.",
+          "close": "A szöveg kissé eltér, így egyes részletek a kelleténél később jelenhetnek meg.",
+          "more": "{count, plural, one {további # fejezet} other {további # fejezet}}",
+          "use": "Használat",
+          "skip": "Ehhez a példányhoz ne"
+        },
         "stillTheCase": "Továbbra is fennáll",
         "settingsHint": "Ezt a szerver AI-beállításaiban módosíthatod.",
         "phases": {
@@ -10014,7 +10201,16 @@
           "resume": "Folytatás",
           "cancelBuild": "Készítés megszakítása",
           "dismiss": "Elvetés",
-          "delete": "Történetkalauz törlése"
+          "delete": "Történetkalauz törlése",
+          "useOffer": "Másik példány kalauzának használata",
+          "skipOffer": "Ehhez a példányhoz ne",
+          "restore": "Visszarakás",
+          "export": "Exportálás",
+          "import": "Importálás",
+          "decideImport": "Döntés az importálásról",
+          "howItWorks": "Így működik az alkalmazásokban",
+          "publish": "Közzététel a Guide Hubon…",
+          "copyLink": "Guide Hub-hivatkozás másolása"
         },
         "confirm": {
           "estimate": "{count, plural, one {Körülbelül # perc.} other {Körülbelül # perc.}}",
@@ -10028,10 +10224,16 @@
           "updateAction": "Frissítés",
           "rebuildTitle": "Történetkalauz újrakészítése elölről?",
           "rebuildBody": "Lecseréli a kalauzt mindenki számára, aki ezt a könyvet olvassa. A mindenki számára végzett javítások megmaradnak.",
+          "rebuildBodyCopies": "Lecseréli a kalauzt mindenki számára, aki ezt a könyvet olvassa, minden olyan példányon, amelyhez tartozik ilyen. A mindenki számára elvégzett javítások megmaradnak.",
+          "rebuildBodyThisCopy": "Kizárólag ehhez a példányhoz készít egy kalauzt, egy teljes készítés árán. Lecseréli a másik példányból származót. A mindenki számára elvégzett javítások megmaradnak.",
+          "rebuildBodyImported": "Új kalauzt készít, egy teljes készítés árán. Lecseréli az importáltat mindenki számára, aki ezt a könyvet olvassa. A mindenki számára elvégzett javítások megmaradnak.",
           "rebuildAction": "Újrakészítés",
           "deleteTitle": "Történetkalauz törlése?",
           "deleteBody": "Mindenki elveszíti, aki ezt a könyvet olvassa.",
           "deleteBodyStopsBuild": "Mindenki elveszíti, aki ezt a könyvet olvassa. A folyamatban lévő készítés is leáll.",
+          "deleteBodyCopies": "{count, plural, one {Mindenki elveszíti, aki ezt a könyvet olvassa, ezen a példányon és további # példányon.} other {Mindenki elveszíti, aki ezt a könyvet olvassa, ezen a példányon és további # példányon.}}",
+          "deleteBodyCopiesStopsBuild": "{count, plural, one {Mindenki elveszíti, aki ezt a könyvet olvassa, ezen a példányon és további # példányon. A folyamatban lévő készítés is leáll.} other {Mindenki elveszíti, aki ezt a könyvet olvassa, ezen a példányon és további # példányon. A folyamatban lévő készítés is leáll.}}",
+          "deleteThisCopy": "Eltávolítás csak erről a példányról",
           "deleteKeepFixes": "Kalauz törlése, javítások megtartása",
           "deleteWithFixes": "Kalauz és javítások törlése",
           "cancelTitle": "Készítés megszakítása?",
@@ -10047,7 +10249,177 @@
           "build": "A történetkalauz készítésének elindítása sikertelen volt.",
           "retry": "A történetkalauz készítésének újraindítása sikertelen volt.",
           "cancel": "A történetkalauz készítésének leállítása sikertelen volt.",
-          "delete": "A történetkalauz törlése sikertelen volt."
+          "delete": "A történetkalauz törlése sikertelen volt.",
+          "match": "Nem sikerült használni a másik példány történetkalauzát.",
+          "restore": "Nem sikerült visszarakni a másik történetkalauzt."
+        },
+        "facts": {
+          "people": "{count, plural, one {# személy} other {# személy}}",
+          "places": "{count, plural, one {# hely} other {# hely}}",
+          "terms": "{count, plural, one {# fogalom} other {# fogalom}}",
+          "ties": "{count, plural, one {# kapcsolat} other {# kapcsolat}}",
+          "summaries": "{count, plural, one {# fejezet-összefoglaló} other {# fejezet-összefoglaló}}"
+        },
+        "previous": {
+          "earlierUntil": "A korábbi kalauz eddig marad meg: {date}.",
+          "earlierKept": "A korábbi kalauz továbbra is megmarad.",
+          "importedUntil": "Az importált kalauz eddig marad meg: {date}.",
+          "importedKept": "Az importált kalauz továbbra is megmarad."
+        },
+        "export": {
+          "title": "Történetkalauz exportálása",
+          "preparing": "A kalauz előkészítése",
+          "about": "A könyv címe, szerzője és ISBN-száma, az AI-modellek, valamint a készítés napja",
+          "without": "Semmi szöveg a könyvből, semmi név erről a szerverről, semmi költség",
+          "fixes": "{count, plural, one {A mindenki számára elvégzett # javítás belefoglalása} other {A mindenki számára elvégzett # javítás belefoglalása}}",
+          "fixesHint": "Elrejtett nevek, eltávolított sorok és hasonlók, a módosítók neve nélkül",
+          "fileSize": "{extension} fájl, {size}",
+          "file": "{extension} fájl",
+          "download": "Letöltés",
+          "failed": "A történetkalauz exportálása sikertelen volt."
+        },
+        "publish": {
+          "action": "Közzététel és hivatkozás másolása",
+          "working": "Kalauz közzététele",
+          "about": "Csatlakoztasd egyszer a GitHubot, hogy ezen a fiókon keresztül tehesd közzé a kalauzokat. A közzétett kalauzok nyilvánosak. A BookOrbitban végzett javítások ezen a szerveren maradnak.",
+          "code": "Csatlakozási kód: {code}",
+          "connect": "GitHub csatlakoztatása",
+          "continueToGitHub": "Tovább a GitHubra",
+          "preparingConnection": "Csatlakozás előkészítése",
+          "connecting": "Várakozás a GitHub jóváhagyására",
+          "publisher": "Közzététel a következő fiókkal: {login}",
+          "publishesPublicAs": "Nyilvános hivatkozást tesz közzé {login} néven",
+          "copy": "Hivatkozás másolása",
+          "copied": "Hivatkozás másolva",
+          "link": "Nyilvános kalauzhivatkozás",
+          "held": "Áttekintésre vár",
+          "heldHint": "A hivatkozás másolása a jóváhagyás után válik elérhetővé.",
+          "challenge": "Guide Hub emberi ellenőrzés",
+          "unavailable": "A Guide Hub nem érhető el. Próbáld újra egy pillanat múlva.",
+          "rateLimited": "Elérted a Guide Hub lekérdezési korlátját. Próbáld újra később.",
+          "rateLimitedUntil": "Elérted a Guide Hub lekérdezési korlátját. Próbáld újra ekkor: {time}.",
+          "expired": "A csatlakozás lejárt. Csatlakoztasd a GitHubot, és próbáld újra.",
+          "tooLarge": "Ez a kalauz nagyobb annál, mint amit a Guide Hub elfogad.",
+          "refused": "A Guide Hub nem tudta közzétenni ezt a kalauzt.",
+          "exists": "A Guide Hubon már fent van ez a kalauz, vagy egy ehhez nagyon hasonló, így semmi új nem került közzétételre.",
+          "captcha": "Az emberi ellenőrzés nem sikerült. Próbáld meg újra a közzétételt."
+        },
+        "publishDialog": {
+          "title": "Közzététel a Guide Hubon",
+          "hint": "Nyilvános közzététel a GitHub-felhasználóddal.",
+          "public": "A közzétett kalauzok nyilvánosak. A BookOrbitban végzett javítások ezen a szerveren maradnak.",
+          "where": "Itt: guides.bookorbit.app",
+          "credit": "Ott bárki letöltheti. A készítőjeként {login} lesz feltüntetve."
+        },
+        "import": {
+          "action": "Importálás",
+          "title": "Történetkalauz importálása",
+          "cardHint": "Ez a szerver jelenleg nem tud ilyet készíteni, de egy másik szerverről származót tud használni.",
+          "settingsHint": "Állítsd be az AI-t, hogy itt is elkészíthesd őket.",
+          "drop": "Húzz ide egy fájlt, vagy kattints a kiválasztáshoz",
+          "chooseFile": "Válassz egy fájlt",
+          "fileType": "Egy másik BookOrbit példányból származó {extension} fájl",
+          "trust": "Mindenki látja a kalauzt, aki ezt a könyvet olvassa. Csak olyanoktól importálj, akikben megbízol: egy rossz kalauz elárulhatja a történet végét.",
+          "reading": "Fájl küldése",
+          "read": "Fájl beolvasva",
+          "comparing": "Összehasonlítás ezzel a könyvvel",
+          "checking": "Az importált kalauz ellenőrzése",
+          "waiting": "Egy importált kalauz döntésre vár.",
+          "compare": "Összehasonlítás",
+          "decide": "Kiválasztás",
+          "most": "Ez a kalauz ennek a példánynak a nagy részéhez illeszkedik",
+          "chaptersLabel": "{total, plural, one {# fejezetből {here} szerepel ebben a példányban} other {# fejezetből {here} szerepel ebben a példányban}}",
+          "chaptersHere": "{count, plural, one {# fejezet ebben a példányban} other {# fejezet ebben a példányban}}",
+          "chaptersMissing": "{count, plural, one {# fejezet hiányzik} other {# fejezet hiányzik}}",
+          "skip": "Ne importálja",
+          "use": "Használat",
+          "there": "Importálja oda",
+          "another": "Válassz másik fájlt",
+          "added": "Történetkalauz importálva",
+          "addedTo": "Történetkalauz importálva ide: {title}",
+          "addedFacts": "{facts}. Elérhető a BookOrbit alkalmazásokban.",
+          "openBook": "Megnyitás",
+          "answers": {
+            "noMatchTitle": "Ez a kalauz egy másik könyvhöz tartozik",
+            "noMatchUnknown": "Nem illeszkedik ennek a könyvnek a szövegéhez.",
+            "madeFor": "Ehhez készült: {title}.",
+            "madeForBy": "Ehhez készült: {title}, {authors}.",
+            "suggestion": "Ez a könyv szerepel a könyvtáradban.",
+            "otherEditionTitle": "Ez a kalauz nem illeszkedik ehhez a példányhoz",
+            "otherEdition": "Egy másik szövegű kiadáshoz készült. Annak a szövegnek csak {percent}-a szerepel ebben a példányban.",
+            "boxSetTitle": "Ez a példány több könyvet tartalmaz",
+            "boxSet": "A kalauz ezek közül csak az egyikre vonatkozik, így nem használható a teljes fájlhoz.",
+            "unchangedTitle": "Ez a kalauz már itt van",
+            "unchanged": "Megegyezik a jelenleg használatban lévővel. Semmi sem változott.",
+            "unchangedFixes": "{count, plural, one {Megegyezik a jelenleg használatban lévővel. # mindenkit érintő javítás érkezett vele.} other {Megegyezik a jelenleg használatban lévővel. # mindenkit érintő javítás érkezett vele.}}}",
+            "buildingTitle": "Folyamatban van egy készítés ehhez a könyvhöz",
+            "building": "Próbáld újra, ha befejeződött, vagy előbb szakítsd meg a készítést.",
+            "spoilersTitle": "Ez a kalauz túl sokat árul el",
+            "spoilers": "{count, plural, one {# sora még azelőtt nevesít szereplőket, hogy a könyv említené őket. Semmi sem lett importálva.} other {# sora még azelőtt nevesít szereplőket, hogy a könyv említené őket. Semmi sem lett importálva.}}",
+            "spoilersSome": "Néhány sora még azelőtt nevesít szereplőket, hogy a könyv említené őket. Semmi sem lett importálva.",
+            "languageTitle": "Ennek a kalauznak a nyelve: {language}",
+            "languageUnknownTitle": "Ez a kalauz olyan nyelven íródott, amely nem támogatott",
+            "language": "A történetkalauzok a következő nyelvű könyveket támogatják: {languages}.",
+            "languageUnsupported": "A történetkalauzok még nem támogatják ezt a nyelvet.",
+            "damagedTitle": "Ez a fájl sérült",
+            "damaged": "Lehet, hogy nem teljes egészében lett átmásolva. Exportáld újra, és próbáld meg az új fájllal.",
+            "notAGuideTitle": "Ez nem egy történetkalauz",
+            "notAGuide": "Válassz egy olyan fájlt, amelyet egy történetkalauzból exportáltak.",
+            "newerTitle": "Ehhez a fájlhoz újabb BookOrbit szükséges",
+            "newer": "{version} verzióval készült. A használatához frissítsd ezt a szervert.",
+            "newerUnknown": "A használatához frissítsd ezt a szervert.",
+            "tooLargeTitle": "Ez a fájl túl nagy",
+            "tooLarge": "Egy történetkalauz legfeljebb {size} méretű lehet.",
+            "unreadableTitle": "Ennek a könyvnek a fájlját nem sikerült beolvasni",
+            "unreadable": "A kalauz addig nem vethető össze a könyvvel, amíg a fájl meg nem nyitható.",
+            "noAccessTitle": "Ez a könyv nem nyitható meg",
+            "noAccess": "Eltávolították, vagy már nincs hozzáférésed.",
+            "failedTitle": "A kalauz importálása sikertelen volt",
+            "failed": "Valami hiba történt a szerveren. Semmi sem változott."
+          },
+          "failed": {
+            "send": "A fájl elküldése sikertelen volt. Ellenőrizd a kapcsolatot, és próbáld újra.",
+            "load": "Az importált kalauz betöltése sikertelen volt.",
+            "gone": "Ez az importálás már nem található meg a szerveren.",
+            "decide": "A választás mentése sikertelen volt. Próbáld újra.",
+            "cancel": "Az importálás megszakítása sikertelen volt. Próbáld újra.",
+            "keep": "A kalauz megtartása sikertelen volt. Próbáld újra."
+          },
+          "keep": "Megtartás a könyv megérkezéséig",
+          "kept": "A kalauz megőrzésre kerül, amíg megérkezik a könyv",
+          "keptOpen": "Importált kalauzok megtekintése"
+        },
+        "compare": {
+          "title": "Válassz egy történetkalauzt",
+          "description": "Ehhez már tartozik egy: {title}",
+          "caption": "A jelenleg használt és az importált kalauz",
+          "current": "Jelenleg használatban",
+          "imported": "Importálva",
+          "rows": {
+            "built": "Készült",
+            "models": "AI-modellek",
+            "fit": "Illeszkedik ehhez a példányhoz",
+            "people": "Szereplők",
+            "places": "Helyszínek",
+            "terms": "Fogalmak",
+            "ties": "Kapcsolatok",
+            "summaries": "Fejezet-összefoglalók",
+            "fixes": "Javítások mindenki számára"
+          },
+          "fitWhole": "Teljes könyv",
+          "fitMost": "{percent}, egyes részletek később jelenhetnek meg",
+          "fitChapters": "{here} / {total} fejezet",
+          "fixesStay": "mindenképpen megmarad",
+          "fixesCome": "hozzá tartozik",
+          "unknown": "Ismeretlen",
+          "moved": "A használt kalauz időközben megváltozott. Ez az összehasonlítás már az újjal készül.",
+          "people": "Ahogy mindegyik leírja",
+          "person": "Szereplő",
+          "noPeople": "Ha már elolvastál egy részt a könyvből, itt jelenik meg a megismert szereplők mindkét leírása.",
+          "kept": "{count, plural, one {A használatban lévő kalauzt # napig őrizzük meg, így ezt visszaállíthatod.} other {A használatban lévő kalauzt # napig őrizzük meg, így ezt visszaállíthatod.}}",
+          "later": "Döntés később",
+          "keep": "Jelenlegi megtartása",
+          "use": "Importált használata"
         }
       }
     },
@@ -12752,7 +13124,8 @@
       "fieldPlaceholder": "Hagyd üresen a törléshez",
       "fieldPlaceholderArray": "Vesszővel elválasztva (hagyd üresen a törléshez)",
       "deleteConfirm": "{count, plural, =0 {Törölsz # könyvet?} one {Törölsz # könyvet?} other {Törölsz # könyvet?}}",
-      "typeDelete": "Írd be: DELETE"
+      "typeDelete": "Írd be: DELETE",
+      "exportStoryGuides": "Történetkalauzok exportálása"
     },
     "viewHeader": {
       "select": "Kiválaszt",
@@ -13741,7 +14114,13 @@
       "AI_CONNECTION_IN_USE": "{unfinishedJobs, plural, =0 {Egy hely ezt a kapcsolatot használja. Előbb válassz hozzá egy másik kapcsolatot.} one {# befejezetlen készítés használja ezt a kapcsolatot.} other {# befejezetlen készítés használja ezt a kapcsolatot.}}",
       "AI_PRIVACY_CONFIRMATION_REQUIRED": "A funkció bekapcsolása előtt ellenőrizd, mi kerül elküldésre a szolgáltatónak.",
       "AI_SLOT_EMPTY": "Előbb válassz egy kapcsolatot és egy modellt ehhez a helyhez.",
-      "AI_PROVIDER_FAILED": "A szolgáltató nem érhető el, vagy elutasította a kérést."
+      "AI_PROVIDER_FAILED": "A szolgáltató nem érhető el, vagy elutasította a kérést.",
+      "ANNOTATION_IMPORT_UNREADABLE": "Ez nem kiemeléseket tartalmazó CSV- vagy JSON-fájl.",
+      "ANNOTATION_IMPORT_MISSING_COLUMNS": "A fájlnak tartalmaznia kell egy „book” és egy „text” oszlopot.",
+      "ANNOTATION_IMPORT_EMPTY": "Nincsenek kiemelések ebben a fájlban.",
+      "ANNOTATION_IMPORT_TOO_MANY_ROWS": "A fájl túl sok kiemelést tartalmaz. Oszd fel kisebb fájlokra.",
+      "STORY_GUIDE_IMPORTS_FULL": "Túl sok importált történetkalauz várakozik. Előbb dönts néhányról.",
+      "STORY_GUIDE_EXPORT_UNREADABLE": "A könyv fájlja jelenleg nem olvasható, ezért a kalauza nem exportálható."
     }
   },
   "hardcover": {
@@ -15375,6 +15754,18 @@
           "description": "Amikor egy könyvkérést beküldenek, elbírálnak, vagy a könyv elérhetővé válik."
         }
       }
+    },
+    "storyGuides": {
+      "importedTitle": "{count, plural, one {# történetkalauz importálva} other {# történetkalauz importálva}}",
+      "arrivedTitle": "Könyvek érkeztek az importált történetkalauzokhoz",
+      "added": "{count, plural, one {# hozzáadva} other {# hozzáadva}}",
+      "choose": "{count, plural, one {# döntésre vár} other {# döntésre vár}}",
+      "waiting": "{count, plural, one {# a könyvére vár} other {# a könyvére vár}}",
+      "refused": "{count, plural, one {# nem használható} other {# nem használható}}",
+      "nothingNew": "Nincs új elem.",
+      "readyTitle": "Történetkalauz kész: {title}",
+      "arrivedMessage": "Az importált kalauz {date} óta várt erre a könyvre.",
+      "untitledBook": "Névtelen könyv"
     }
   },
   "reader": {
@@ -17579,10 +17970,12 @@
         "noMatch": "Nincs olyan tárolt kalauz, amely egyezne ezzel a címmel.",
         "clearSearch": "Keresés törlése",
         "noBook": "Egyetlen könyvtárban sem szereplő könyv",
+        "copies": "{count, plural, one {# másik példány} other {# másik példány}}",
         "rebuild": "Újrakészítés",
         "rebuildOn": "Történetkalauz újrakészítése ehhez: {name}",
         "delete": "Törlés",
-        "deleteOn": "Történetkalauz törlése ehhez: {name}"
+        "deleteOn": "Történetkalauz törlése ehhez: {name}",
+        "imported": "Importálva"
       },
       "models": {
         "title": "Készítések modell szerint",
@@ -17607,6 +18000,7 @@
       "delete": {
         "title": "Törlöd ezt a történetkalauzt?",
         "body": "A következő könyvhöz tartozó történetkalauz mindenki számára törlődik: {name}. A mindenki számára mentett javítások megmaradnak, így ha újra elkészíted, azok is érvényesülnek.",
+        "bodyCopies": "{count, plural, one {{name} történetkalauza mindenki számára törlődik, # másik példányon is. A mindenkinek szóló javítások megmaradnak, így az újbóli elkészítéskor érvényesülnek.} other {{name} történetkalauza mindenki számára törlődik, # másik példányon is. A mindenkinek szóló javítások megmaradnak, így az újbóli elkészítéskor érvényesülnek.}}",
         "confirm": "Törlés",
         "done": "A következő könyvhöz tartozó történetkalauz törölve: {name}.",
         "failed": "A történetkalauz törlése sikertelen volt."
@@ -17968,7 +18362,9 @@
           "book-re-extract-cover": "Borító újbóli kibontása",
           "book-embed-audio-cover": "Hangoskönyv-borítók beágyazása",
           "author-refresh-metadata": "Szerzői metaadatok frissítése",
-          "book-move": "Könyvek áthelyezése"
+          "book-move": "Könyvek áthelyezése",
+          "book-read-aloud": "Felolvasások ütemezése",
+          "book-story-guide": "Történetkalauzok ütemezése"
         },
         "next": "Következő a csoportos műveleteidben",
         "position": "#{position} a csoportos műveleteidben",
@@ -17988,6 +18384,12 @@
           "error": "Hiba miatt leállt.",
           "unknown-kind": "Ez a szerver nem tud ilyen típusú csoportos műveletet futtatni."
         }
+      },
+      "story-guide-import": {
+        "label": "Történetkalauz importálása",
+        "title": "Importált történetkalauzok",
+        "progress": "{done} / {total}",
+        "toReview": "{count, plural, one {# döntésre váró kalauz} other {# döntésre váró kalauz}}"
       }
     },
     "reasons": {
@@ -18002,7 +18404,9 @@
       "labels": {
         "book-refresh-metadata": "Metaadatok frissítése",
         "author-refresh-metadata": "Szerzői metaadatok frissítése",
-        "book-move": "Könyvek áthelyezése"
+        "book-move": "Könyvek áthelyezése",
+        "book-read-aloud": "Felolvasások ütemezése",
+        "book-story-guide": "Történetkalauzok ütemezése"
       },
       "count": "{processed} / {total}",
       "waiting": "Indításra vár",
@@ -18125,7 +18529,8 @@
     "readingHistory": "Olvasási előzmények",
     "aiActivity": "AI-tevékenység",
     "aiStoryGuides": "Történetkalauzok",
-    "jobs": "Feladatok"
+    "jobs": "Feladatok",
+    "importedGuides": "Importált történetkalauzok"
   },
   "tts": {
     "readerControls": {
@@ -19142,5 +19547,157 @@
         "email": "Email"
       }
     }
+  },
+  "storyGuideImports": {
+    "title": "Importált kalauzok",
+    "drop": {
+      "title": "Húzd ide a történetkalauzokat",
+      "chooseTitle": "Történetkalauzok importálása",
+      "hint": "{extension} fájlok, vagy ezeket tartalmazó ZIP. Mindegyik megtalálja a saját könyvét.",
+      "action": "Válassz fájlokat",
+      "reading": "Fájlok átnézése"
+    },
+    "trust": "Mindenki látja a könyv kalauzát, aki olvassa. Csak olyanoktól importálj, akikben megbízol: egy rossz kalauz elárulhatja a történetet.",
+    "progress": {
+      "checking": "{done} / {total} ellenőrzése",
+      "checkingCount": "{count, plural, one {# kalauz ellenőrzése} other {# kalauz ellenőrzése}}",
+      "sending": "Tartsd nyitva ezt a lapot, amíg az összes fájl elküldése be nem fejeződik.",
+      "sent": "Elhagyhatod ezt az oldalt.",
+      "stop": "Leállítás",
+      "stopLabel": "Importálás leállítása"
+    },
+    "unsent": {
+      "title": "{count, plural, one {# fájl nem lett elküldve} other {# fájl nem lett elküldve}}",
+      "connection": "A szerver nem érhető el.",
+      "full": "Annyi importált kalauz várakozik, hogy többnek már nincs hely. Előbb dönts néhányról, vagy távolíts el belőlük.",
+      "ended": "A küldés leállt.",
+      "refused": "Ez a fiók már nem importálhat történetkalauzokat.",
+      "failed": "Valami hiba történt velük.",
+      "elsewhere": "Nyisd meg az Importált kalauzokat a Feladatok között az újbóli elküldésükhöz.",
+      "again": "Újraküldés"
+    },
+    "problems": {
+      "zip-empty": "{name} nem tartalmaz történetkalauzokat.",
+      "zip-damaged": "{name} megnyitása sikertelen volt. Valószínűleg sérült.",
+      "unreadable": "{name} beolvasása sikertelen volt.",
+      "nothing": "Nem volt köztük történetkalauz."
+    },
+    "empty": {
+      "title": "Még nincs semmi importálva",
+      "body": "Másvalaki ugyanehhez a könyvhöz készült kalauza is működik itt, mindenféle AI nélkül. Exportálj egyet a könyv történetkalauz-kártyájáról, vagy kérd el attól, akinek megvan."
+    },
+    "loadFailed": "Az importált kalauzok beolvasása sikertelen volt.",
+    "groups": {
+      "choose": "Rád vár",
+      "waiting": "Várakozás a könyvre",
+      "refused": "Nem használható",
+      "done": "Kész"
+    },
+    "notes": {
+      "choose": "Semmi sem változik, amíg nem döntesz",
+      "waiting": "Hozzáadjuk, amint bekerül a könyvtáradba",
+      "done": "{added, plural, one {# hozzáadva} other {# hozzáadva}}"
+    },
+    "useAll": "Összes importált használata",
+    "keepAll": "Összes jelenlegi megtartása",
+    "chooseEach": "Döntés egyesével",
+    "removeAll": "Összes eltávolítása",
+    "clear": "Törlés",
+    "more": "További {count} megjelenítése",
+    "row": {
+      "hasGuide": "Már van kalauza. Szereplők: {people} → {newPeople}, kapcsolatok: {ties} → {newTies}",
+      "fitsMost": "Illik a példány nagy részéhez",
+      "missing": "Ebben a példányban nincs benne: {chapters}",
+      "notHere": "Még nincs a könyvtáradban",
+      "building": "Hozzáadjuk, amint befejeződik a könyv feldolgozása",
+      "picked": {
+        "no-match": "{title} nem az a könyv, amelyhez készült",
+        "box-set": "{title} egynél több könyvet tartalmaz",
+        "unreadable": "{title} fájljának beolvasása sikertelen volt"
+      },
+      "added": "Hozzáadva",
+      "addedFixes": "{count, plural, one {Hozzáadva, # javítással} other {Hozzáadva, # javítással}}",
+      "replaced": "Hozzáadva a korábbi kalauz helyére",
+      "superseded": "Hozzáadva. A könyv már nem ezt használja.",
+      "unchanged": "A könyv már rendelkezett ezzel a kalauzzal",
+      "unchangedFixes": "{count, plural, one {A könyv már rendelkezett ezzel a kalauzzal. # javítás hozzáadva.} other {A könyv már rendelkezett ezzel a kalauzzal. # javítás hozzáadva.}}",
+      "kept": "Nem használt",
+      "built": "Készült {date}",
+      "since": "Kezdete {date}",
+      "compare": "Összehasonlítás",
+      "compareOn": "{title} két kalauzának összehasonlítása",
+      "review": "Áttekintés",
+      "reviewOn": "{title} kalauzának áttekintése",
+      "pick": "Könyv kiválasztása",
+      "pickOn": "Könyv kiválasztása {title} kalauzához",
+      "again": "Újrapróbálás",
+      "againOn": "{title} kalauzának újbóli kipróbálása",
+      "putBack": "Visszaállítás",
+      "putBackOn": "{title} korábbi kalauzának visszaállítása",
+      "remove": "Eltávolítás",
+      "removeOn": "{title} importálásának eltávolítása"
+    },
+    "queue": {
+      "two": "Két kalauz ehhez a könyvhöz",
+      "most": "Ez a kalauz a példányod nagy részéhez illik",
+      "position": "{at} / {total}",
+      "previous": "Előző könyv",
+      "next": "Következő könyv",
+      "skip": "Kihagyás"
+    },
+    "pick": {
+      "title": "Könyv kiválasztása",
+      "description": "{title} könyvhöz készült kalauzhoz",
+      "search": "Keresés a könyvtáradban",
+      "hint": "A rendszer először összeveti a kalauzt a könyv szövegével, így semmi sem történik, ha nem a megfelelő könyvet választod.",
+      "empty": "Nem található könyv.",
+      "failed": "Nem sikerült keresni a könyvtáradban."
+    },
+    "confirm": {
+      "useTitle": "{count, plural, one {Használod az importált kalauzt # könyvhöz?} other {Használod az importált kalauzt # könyvhöz?}}",
+      "useBody": "{count, plural, one {A jelenleg használt kalauzokat # napig megőrizzük, és visszaállíthatod őket. Ha egy példány a könyvnek csak egy részét tartalmazza, a kalauz többi részre vonatkozó részei kimaradnak.} other {A jelenleg használt kalauzokat # napig megőrizzük, és visszaállíthatod őket. Ha egy példány a könyvnek csak egy részét tartalmazza, a kalauz többi részre vonatkozó részei kimaradnak.}}",
+      "keepTitle": "{count, plural, one {Mindent változatlanul hagysz # könyvnél?} other {Mindent változatlanul hagysz # könyvnél?}}",
+      "keepBody": "Az importált kalauzok nincsenek használatban. Ha később mégis használnád valamelyiket, importáld újra a fájlját.",
+      "removeTitle": "{count, plural, one {Eltávolítasz # várakozó kalauzt?} other {Eltávolítasz # várakozó kalauzt?}}",
+      "removeBody": "Nem kerülnek hozzáadásra, amikor megérkeznek a könyveik. Ha később mégis használnád valamelyiket, importáld újra a fájlját."
+    },
+    "changed": {
+      "used": "{count, plural, =0 {Nem maradt semmi módosítandó.} one {# importált kalauz használatban.} other {# importált kalauz használatban.}}",
+      "kept": "{count, plural, =0 {Nem maradt semmi módosítandó.} one {# könyv változatlan marad.} other {# könyv változatlan marad.}}",
+      "removed": "{count, plural, =0 {Nem maradt semmi eltávolítandó.} one {# eltávolítva.} other {# eltávolítva.}}"
+    },
+    "putBack": {
+      "done": "Visszaállt a korábbi kalauz ehhez: {title}",
+      "refused": "A korábbi kalauz jelenleg nem állítható vissza ehhez: {title}."
+    },
+    "failed": {
+      "load": "Az importált kalauzok betöltése sikertelen volt.",
+      "send": "A fájl elküldése sikertelen volt.",
+      "decide": "A választás mentése sikertelen volt. Próbáld újra.",
+      "remove": "Az importálások eltávolítása sikertelen volt. Próbáld újra.",
+      "move": "A kalauz kipróbálása ezen a könyvön sikertelen volt.",
+      "stop": "Az importálás leállítása sikertelen volt. Próbáld újra."
+    },
+    "export": {
+      "action": "Történetkalauzok exportálása",
+      "all": "Összes exportálása",
+      "title": "Történetkalauzok exportálása",
+      "titleAll": "Összes történetkalauz exportálása",
+      "description": "Egy másik BookOrbit-példányhoz, vagy bárkinek, akinek megvannak ezek a könyvek",
+      "descriptionAll": "Biztonsági mentéshez, vagy egy másik BookOrbit-példányhoz",
+      "preparing": "Történetkalauzok keresése",
+      "found": "{guides, plural, one {# történetkalauz} other {# történetkalauz}} {books, plural, one {# kiválasztott könyvhöz} other {# kiválasztott könyvhöz}}",
+      "foundAll": "{guides, plural, one {# kalauz, egyenként egy {extension} fájlban, ZIP-be csomagolva} other {# kalauz, egyenként egy {extension} fájlban, ZIP-be csomagolva}}",
+      "unreadable": "{count, plural, one {# kalauz jelenleg nem exportálható, mert a könyvének fájlja nem olvasható. A ZIP tartalmazza a listáját.} other {# kalauz jelenleg nem exportálható, mert a könyveik fájlja nem olvasható. A ZIP tartalmazza a listájukat.}}",
+      "tooMany": "{limit, plural, one {Egy ZIP legfeljebb # kalauzt tartalmazhat. Válassz ki kevesebb könyvet.} other {Egy ZIP legfeljebb # kalauzt tartalmazhat. Válassz ki kevesebb könyvet.}}",
+      "none": "{count, plural, one {A kiválasztott könyvhöz nem tartozik történetkalauz.} other {# kiválasztott könyv egyikéhez sem tartozik történetkalauz.}}",
+      "noneAll": "Nincs exportálható történetkalauz.",
+      "without": "Nincs szöveg a könyvekből, nincsenek nevek erről a szerverről, és nincsenek költségek",
+      "fixes": "Mindenkinek szóló javítások belefoglalása",
+      "fixesHint": "Átnevezések, elrejtett sorok és összevont szereplők, a módosítók neve nélkül",
+      "fileSize": "ZIP-fájl, körülbelül {size}",
+      "failed": "A történetkalauzok exportálása sikertelen volt."
+    },
+    "dismiss": "Elvetés"
   }
 }
