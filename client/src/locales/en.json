@@ -16952,6 +16952,319 @@
         "emptyDescriptionWithAppleClients": "Read on the web, iOS app, Apple Watch, KOReader, or Kobo to see your source split.",
         "emptyDescriptionWithNativeClients": "Read on the web, iOS app, Android app, Apple Watch, KOReader, or Kobo to see your source split."
       }
+    },
+    "myReading": {
+      "loading": "Loading",
+      "untitled": "Untitled",
+      "removedBook": "Removed book",
+      "unknownAuthor": "Unknown author",
+      "sessionCount": "{count, plural, one {# session} other {# sessions}}",
+      "medium": {
+        "reading": "Reading",
+        "listening": "Listening"
+      },
+      "devices": {
+        "kobo": "Kobo",
+        "koreader": "KOReader",
+        "web": "Web",
+        "ios": "iPhone and iPad",
+        "iosShort": "iPhone",
+        "android": "Android",
+        "watchos": "Apple Watch",
+        "manual": "Added by hand",
+        "manualShort": "By hand",
+        "unknown": "Unknown device"
+      },
+      "period": {
+        "rolling": "Last 12 months",
+        "label": "Period: {period}"
+      },
+      "band": {
+        "label": "Your reading year",
+        "time": "Time reading",
+        "timeEmpty": "Starts with your first session",
+        "timeDelta": "{delta} on {against}",
+        "previous12Months": "the 12 months before",
+        "finished": "Books finished",
+        "noGoal": "No reading goal set",
+        "goalBooks": "{count, plural, one {Goal: # book} other {Goal: # books}}",
+        "toGo": "{count, plural, one {# to go for your goal} other {# to go for your goal}}",
+        "goalPassed": "Goal of {goal} passed in {month}",
+        "goalPassedTimes": "Goal of {goal} passed in {month}, {times} over",
+        "times": "{count, plural, one {#x} other {#x}}",
+        "streak": "Current streak",
+        "dayUnit": "{count, plural, one {day} other {days}}",
+        "dayCount": "{count, plural, one {# day} other {# days}}",
+        "bestStreak": "Best: {days}, to {date}",
+        "streakEmpty": "Read two days running to start one",
+        "days": "Days you read",
+        "daysShareSoFar": "{share} of days so far",
+        "daysSharePast": "{share} of all its days"
+      },
+      "calendar": {
+        "title": "Reading calendar",
+        "colourBy": "Colour by",
+        "by": {
+          "time": "Time",
+          "medium": "Medium",
+          "device": "Device",
+          "format": "Format"
+        },
+        "more": "More",
+        "unknownFormat": "Unknown format",
+        "noReading": "No reading",
+        "tipTotal": "{time} over {sessions}",
+        "tipSplit": "Reading {reading} · Listening {listening}",
+        "tipReading": "Reading {reading}",
+        "gridLabel": "Days of the period. Choose a day to see its sessions.",
+        "less": "Less",
+        "longestStreak": "Longest streak {value}",
+        "bestDay": "Best day {value}",
+        "bestDayValue": "{date}, {time}",
+        "biggestMonth": "Biggest month {value}",
+        "showOne": {
+          "medium": "Show one medium",
+          "device": "Show one device",
+          "format": "Show one format"
+        },
+        "legend": {
+          "medium": "Colour is the medium with the most time that day; shade is total time",
+          "device": "Colour is the device with the most time that day; shade is total time",
+          "format": "Colour is the format with the most time that day; shade is total time"
+        },
+        "insight": {
+          "empty": "Every day you read lights up a square.",
+          "timeCurrent": "You read on {days} this year. Click a day to see its sessions.",
+          "timePast": "You read on {days} in {year}. Click a day to see its sessions.",
+          "timeRolling": "You read on {days} in the last 12 months. Click a day to see its sessions.",
+          "isolated": "{label}: {hours} on {days}.",
+          "medium": "You read on {readDays} and listened on {listenDays}.",
+          "deviceLed": "{first} led on {firstDays}, {second} on {secondDays}. Click a device to see only its days.",
+          "deviceLedOne": "{first} led on {firstDays}. Click a device to see only its days.",
+          "formatLed": "{first} led on {firstDays}, {second} on {secondDays}. Click a format to see only its days.",
+          "formatLedOne": "{first} led on {firstDays}. Click a format to see only its days."
+        }
+      },
+      "finished": {
+        "title": "Books finished",
+        "range": {
+          "label": "Range",
+          "thisYear": "This year",
+          "rolling": "12 months",
+          "all": "All time"
+        },
+        "series": {
+          "finished": "Finished",
+          "goal": "Goal"
+        },
+        "goalLabel": "Goal {goal}",
+        "tip": "{count, plural, one {# finished} other {# finished}} · {total} so far",
+        "goalPace": "Goal pace: {count}",
+        "countFinished": "{count, plural, one {# finished} other {# finished}}",
+        "empty": {
+          "title": "No finished books yet",
+          "text": "Your line for the year starts with the first."
+        },
+        "insight": {
+          "empty": "Finish a book to start your line for the year.",
+          "overGoal": "{finished}, {times} your goal of {goal}.",
+          "underGoal": "{finished}, goal {goal}.",
+          "noGoal": "{finished}.",
+          "isBestYear": "{year} is your best year",
+          "bestYear": "{best}, {ahead} ahead of {other}.",
+          "bestYearOnly": "{best}.",
+          "stillBest": "{year} is still your best year ({count})."
+        }
+      },
+      "rhythm": {
+        "title": "Reading rhythm",
+        "hourRange": "{start} to {end}",
+        "acrossWeek": "{time} across the week",
+        "dayHour": "{day}, {hour}",
+        "empty": {
+          "title": "No sessions yet",
+          "text": "Your week, hour by hour, fills in as you read."
+        },
+        "insight": {
+          "empty": "Read for a few days to see when you read most.",
+          "peak": "Most reading happens {window}; {day} is your biggest day."
+        }
+      },
+      "nightstand": {
+        "title": "On your nightstand",
+        "empty": {
+          "title": "Nothing in progress",
+          "text": "Start a book and it lands on your nightstand."
+        },
+        "stalled": "Stalled",
+        "timeLeft": "About {time} left",
+        "ago": "{count, plural, =0 {Today} =1 {Yesterday} one {# days ago} other {# days ago}}",
+        "paceNote": "Time left uses your pace in each book",
+        "showAll": "{count, plural, one {All # in progress} other {All # in progress}}",
+        "showFewer": "Show fewer",
+        "inProgress": "{count, plural, one {# in progress} other {# in progress}}",
+        "stalledCount": "{count, plural, one {# stalled} other {# stalled}}",
+        "insight": {
+          "empty": "Books you are reading show up here.",
+          "summary": "{count}; {title} is closest to done.",
+          "withStalled": "{count}, {stalled}; {title} is closest to done."
+        }
+      },
+      "genres": {
+        "title": "Where your hours go",
+        "noGenre": "No genre",
+        "moreAuthors": "{count, plural, one {# more author} other {# more authors}}",
+        "moreGenres": "{count, plural, one {# more genre} other {# more genres}}",
+        "tip": "{time} · {share} of your time",
+        "legendLabel": "Genres",
+        "hint": "Click a slice to zoom in to its authors and books",
+        "empty": {
+          "title": "No reading time yet",
+          "text": "Genres, then authors, then books, sized by your time."
+        },
+        "insight": {
+          "empty": "Your time by genre, author and book.",
+          "lead": "{genre} leads with {hours}.",
+          "leadWithNone": "{genre} leads with {hours}; {none} went to books with no genre.",
+          "noneNamed": "{hours} went to books with no genre."
+        }
+      },
+      "shelf": {
+        "title": "Finished shelf",
+        "bookCount": "{count, plural, one {# book} other {# books}}",
+        "finishedOn": "Finished {date}",
+        "finishedListened": "{finished} · Listened",
+        "empty": {
+          "title": "Your shelf is empty",
+          "text": "Finish a book and its cover goes up here."
+        },
+        "showEarlier": "{count, plural, one {Show # earlier month} other {Show # earlier months}}",
+        "showFewer": "Show fewer months",
+        "insight": {
+          "empty": "Covers of the books you finish collect here, month by month.",
+          "current": "{books} this year; {month} was your biggest month ({count}).",
+          "past": "{books} in {year}; {month} was your biggest month ({count}).",
+          "rolling": "{books} in the last 12 months; {month} was your biggest month ({count})."
+        }
+      },
+      "timeToFinish": {
+        "title": "Time to finish",
+        "ticks": {
+          "day": "1 day",
+          "week": "1 week",
+          "month": "1 month",
+          "quarter": "3 months",
+          "year": "1 year"
+        },
+        "days": "{count, plural, one {# day} other {# days}}",
+        "range": "{start} to {end}",
+        "median": "{count, plural, one {Median # day} other {Median # days}}",
+        "read": "Read",
+        "listened": "Listened",
+        "withStart": "{count, plural, one {# of {total} books has a start date} other {# of {total} books have a start date}}",
+        "orLess": "{count, plural, one {# day or less} other {# days or less}}",
+        "empty": {
+          "title": "No finished books yet",
+          "text": "Each finished book becomes a dot, placed by how long it took."
+        },
+        "insight": {
+          "empty": "How long each book takes, once you finish a few.",
+          "median": "Half your books take {days} from start to finish."
+        }
+      },
+      "stop": {
+        "title": "Where you stop",
+        "medium": {
+          "label": "Show",
+          "all": "All"
+        },
+        "rows": {
+          "started": "Started",
+          "p25": "25%",
+          "p50": "50%",
+          "p75": "75%",
+          "finished": "Finished"
+        },
+        "stopped": {
+          "before25": "{count, plural, one {# stopped before 25%} other {# stopped before 25%}}",
+          "from25": "{count, plural, one {# stopped between 25% and 50%} other {# stopped between 25% and 50%}}",
+          "from50": "{count, plural, one {# stopped between 50% and 75%} other {# stopped between 50% and 75%}}",
+          "after75": "{count, plural, one {# stopped after 75%} other {# stopped after 75%}}"
+        },
+        "stages": {
+          "before25": "before 25%",
+          "from25": "between 25% and 50%",
+          "from50": "between 50% and 75%",
+          "after75": "after 75%"
+        },
+        "tickTip": "{share} got this far",
+        "previousRolling": "The 12 months before",
+        "foot": {
+          "year": "Books read in {year}",
+          "yearTicks": "Books read in {year}. Ticks show {previous}",
+          "rolling": "Books read in the last 12 months",
+          "rollingTicks": "Books read in the last 12 months. Ticks show the 12 months before"
+        },
+        "andMore": "{count, plural, one {and # more} other {and # more}}",
+        "empty": {
+          "title": "No started books yet",
+          "text": "Once you start a few, this shows where books lose you."
+        },
+        "insight": {
+          "empty": "Shows how far your started books get.",
+          "biggest": "Biggest drop: {stage}, {count} of {total} books."
+        }
+      },
+      "length": {
+        "title": "Session length",
+        "buckets": {
+          "short": "Under 15m",
+          "medium": "15 to 30m",
+          "long": "30 to 60m",
+          "extended": "Over 1h"
+        },
+        "rowValue": "{share} of time · {sessions}",
+        "weekly": "Typical sitting, week by week",
+        "weekOf": "Week of {date}",
+        "typicalTip": "Typical sitting {time}",
+        "weekTip": "{sessions}, {time}",
+        "empty": {
+          "title": "No sessions yet",
+          "text": "Shows whether you read in quick dips or long sittings."
+        },
+        "insight": {
+          "empty": "How long you usually read in one sitting.",
+          "short": "Typical sitting {typical}; most time goes to sittings under 15 minutes.",
+          "medium": "Typical sitting {typical}; most time goes to 15 to 30 minute sittings.",
+          "long": "Typical sitting {typical}; most time goes to 30 to 60 minute sittings.",
+          "extended": "Typical sitting {typical}; most time goes to sittings over an hour."
+        }
+      },
+      "how": {
+        "title": "How you read",
+        "tipReading": "Reading {time}",
+        "tipListening": "Listening {time}",
+        "ribbonLabel": "Share of your time by device",
+        "monthly": "Month by month, by device",
+        "split": "Reading and listening",
+        "empty": {
+          "title": "No sessions yet",
+          "text": "Shows reading against listening, and where you do it."
+        },
+        "insight": {
+          "empty": "Reading against listening, and the devices you use.",
+          "carries": "{device} carries {share} of your time; {listening} is listening.",
+          "carriesPeak": "{device} carries {share} of your time; {listening} is listening. Listening peaked in {month}."
+        }
+      },
+      "drawer": {
+        "nothing": "No reading this day",
+        "bookCount": "{count, plural, one {# book} other {# books}}",
+        "gain": "+{value}%",
+        "inSittings": "{sessions} in {sittings}",
+        "sittingCount": "{count, plural, one {# sitting} other {# sittings}}",
+        "empty": "Nothing was read on this day."
+      }
     }
   },
   "taxonomy": {

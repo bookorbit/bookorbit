@@ -23,27 +23,27 @@ import type {
   ActivityPaceDurationBand,
   ActivitySessionDurationBucket,
   ActivitySessionPatternsResponse,
-  ChordDiagramData,
+  FinishedBooksResponse,
+  GenreHoursResponse,
+  NightstandResponse,
+  ReadingCalendarDay,
+  ReadingCalendarPart,
+  ReadingCalendarResponse,
+  ReadingDayResponse,
+  ReadingDaySession,
+  ReadingRhythmResponse,
   ReadingSessionSource,
   ReadingSessionSourceBucket,
-  UserCompletionLatencyDistribution,
-  UserCompletionRaceBook,
-  UserCompletionTimelinePoint,
-  UserDailyReadingStat,
-  UserFavoriteDayStat,
-  UserGenreReadingTimeItem,
-  UserGoalTrajectory,
-  UserGoalTrajectoryPoint,
-  UserPeakHourStat,
+  ReadingStatsDevice,
+  ReadingStatsPeriod,
+  ReadingYearResponse,
+  SessionLengthResponse,
+  StoppedBooksResponse,
   UserProgressFunnelComparison,
-  UserProgressFunnel,
-  UserReadingPacePoint,
   UserReadingSessionTimeline,
   UserReadingSessionTimelineItem,
-  UserReadingSourceDistribution,
-  UserReadingSurvivalPoint,
-  UserSessionArchetypePoint,
   UserStatisticsSummary,
+  WhereYouStopResponse,
 } from '@bookorbit/types';
 import { ACTIVITY_MEDIA_BUCKETS, READING_SESSION_SOURCE_BUCKETS, emptySourceBucketRecord, toReadingSessionSourceBucket } from '@bookorbit/types';
 
@@ -55,26 +55,33 @@ import type { ActivityCalendarQueryDto } from './dto/activity-calendar-query.dto
 import type { ActivityCompletionSpeedQueryDto } from './dto/activity-completion-speed-query.dto';
 import type { ActivityDayQueryDto } from './dto/activity-day-query.dto';
 import type { ActivityPaceQueryDto } from './dto/activity-pace-query.dto';
-import type { UserDailyReadingQueryDto } from './dto/user-daily-reading-query.dto';
-import type { UserGoalTrajectoryQueryDto } from './dto/user-goal-trajectory-query.dto';
+import type { ReadingStatsQueryDto } from './dto/reading-stats-query.dto';
+import type { StoppedBooksQueryDto } from './dto/stopped-books-query.dto';
 import type { UserSessionTimelineQueryDto } from './dto/user-session-timeline-query.dto';
 import type { UpdateUserSessionTimelineSessionDto } from './dto/update-user-session-timeline-session.dto';
 import type { UserStatisticsFilterQueryDto } from './dto/user-statistics-filter-query.dto';
+import {
+  GENRE_HOURS_AUTHOR_LIMIT,
+  GENRE_HOURS_BOOK_LIMIT,
+  GENRE_HOURS_GENRE_LIMIT,
+  READING_STATS_FINISHED_PROGRESS,
+  SESSION_LENGTH_BUCKETS,
+  STALLED_AFTER_DAYS,
+  clampPercentage,
+  computeReadingStreaks,
+  dateKeySpanDays,
+  foldGenreHours,
+  nightstandTimeLeft,
+  readingStatsElapsedEnd,
+  resolveReadingStatsPeriod,
+  sessionLengthBucket,
+  stopStageRange,
+  timeWeightedMedian,
+} from './reading-stats.utils';
 import { UserStatisticsRepository, type ActivitySessionRow } from './user-statistics.repository';
 
-const HEATMAP_DEFAULT_DAYS = 365;
-const BEHAVIOR_DEFAULT_DAYS = 365;
-const COMPLETION_TIMELINE_DEFAULT_DAYS = 1825;
-const GOAL_TRAJECTORY_DEFAULT_DAYS = 365;
-const GOAL_TRAJECTORY_DEFAULT_GOAL_BOOKS = 12;
-const PROGRESS_FUNNEL_DEFAULT_DAYS = 365;
+const OVERVIEW_PROGRESS_FUNNEL_DAYS = 365;
 const SESSION_TIMELINE_MAX_SESSIONS = 3000;
-const COMPLETION_LATENCY_DEFAULT_DAYS = 1825;
-const GENRE_READING_TIME_DEFAULT_DAYS = 365;
-const READING_PACE_DEFAULT_DAYS = 1825;
-const READING_SURVIVAL_DEFAULT_DAYS = 1825;
-const COMPLETION_RACE_DEFAULT_DAYS = 1825;
-const SESSION_ARCHETYPES_DEFAULT_DAYS = 365;
 const USER_STATS_CACHE_TTL_MS = 300_000;
 const USER_STATS_CACHE_MAX_ENTRIES = 2_000;
 const ACTIVITY_OVERVIEW_DAYS = 365;
@@ -82,6 +89,10 @@ const ACTIVITY_DAILY_DAYS = 84;
 const ACTIVITY_SESSION_BATCH_SIZE = 2_000;
 const ACTIVITY_DETAILS_WINDOW_DAYS = 365;
 const ACTIVITY_DETAILS_LONG_WINDOW_DAYS = 1825;
+const NIGHTSTAND_BOOK_LIMIT = 25;
+const USUAL_PACE_DAYS = 365;
+const FINISHED_BOOKS_LIMIT = 1_000;
+const STOPPED_BOOKS_LIMIT = 50;
 
 @Injectable()
 export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
@@ -115,10 +126,6 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
 
   private startOfUtcDay(date: Date): Date {
     return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  }
-
-  private startOfUtcMonth(date: Date): Date {
-    return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
   }
 
   private startOfUtcIsoWeek(date: Date): Date {
@@ -166,10 +173,6 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
 
   private formatDayKey(date: Date): string {
     return date.toISOString().slice(0, 10);
-  }
-
-  private roundProgressDelta(value: number): number {
-    return Number(value.toFixed(4));
   }
 
   private percentile(sorted: number[], p: number): number | null {
@@ -270,23 +273,29 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private computeStreak(activeDays: Set<string>, today: string): { currentStreak: number; longestStreak: number } {
-    const sorted = [...activeDays].sort();
-    let longestStreak = 0;
-    let running = 0;
-    let previous: string | null = null;
-    for (const day of sorted) {
-      running = previous && addDateKeyDays(previous, 1) === day ? running + 1 : 1;
-      longestStreak = Math.max(longestStreak, running);
-      previous = day;
-    }
-
-    let cursor = activeDays.has(today) ? today : addDateKeyDays(today, -1);
-    let currentStreak = 0;
-    while (activeDays.has(cursor)) {
-      currentStreak += 1;
-      cursor = addDateKeyDays(cursor, -1);
-    }
+    const { currentStreak, longestStreak } = computeReadingStreaks(activeDays, today);
     return { currentStreak, longestStreak };
+  }
+
+  /** The dashboard's reading goal in books a year, or null when none is set. */
+  private readingGoalBooks(user: RequestUser): number | null {
+    const value = (user.settings?.dashboardConfig as { readingGoal?: unknown } | undefined)?.readingGoal;
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : null;
+  }
+
+  /** The Activity overview's progress funnel: the last 365 UTC days against the 365 before. */
+  private async getOverviewProgressFunnel(user: RequestUser, requestedLibraryIds?: number[]): Promise<UserProgressFunnelComparison> {
+    const accessibleLibraryIds = await this.statsLibraryIds(user, requestedLibraryIds);
+    const currentSince = this.sinceDateForDays(OVERVIEW_PROGRESS_FUNNEL_DAYS);
+    const currentUntilExclusive = this.startOfUtcDay(new Date());
+    currentUntilExclusive.setUTCDate(currentUntilExclusive.getUTCDate() + 1);
+    const previousSince = new Date(currentSince);
+    previousSince.setUTCDate(previousSince.getUTCDate() - OVERVIEW_PROGRESS_FUNNEL_DAYS);
+    const [current, previous] = await Promise.all([
+      this.repo.getProgressFunnelInRange(user.id, accessibleLibraryIds, requestedLibraryIds, currentSince, currentUntilExclusive),
+      this.repo.getProgressFunnelInRange(user.id, accessibleLibraryIds, requestedLibraryIds, previousSince, currentSince),
+    ]);
+    return { days: OVERVIEW_PROGRESS_FUNNEL_DAYS, current, previous };
   }
 
   async getActivityOverview(user: RequestUser, query: UserStatisticsFilterQueryDto): Promise<ActivityOverviewResponse> {
@@ -344,7 +353,7 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
       const [availableYearsRaw, completionRows, funnel, pace] = await Promise.all([
         this.repo.getActivityAvailableYears(user.id, libraryIds, timeZone),
         this.repo.getActivityCompletionTimeline(user.id, libraryIds),
-        this.getProgressFunnel(user, { libraryIds: query.libraryIds, days: 365, comparePrevious: true }),
+        this.getOverviewProgressFunnel(user, query.libraryIds),
         this.repo.getActivityPaceSummary(user.id, libraryIds),
       ]);
       const availableYears = [...new Set([...availableYearsRaw, year])].sort((a, b) => a - b);
@@ -368,9 +377,7 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
       }
 
       let completedBooks = 0;
-      const goalBooksValue = (user.settings?.dashboardConfig as { readingGoal?: unknown } | undefined)?.readingGoal;
-      const goalBooks =
-        typeof goalBooksValue === 'number' && Number.isFinite(goalBooksValue) && goalBooksValue > 0 ? Math.round(goalBooksValue) : null;
+      const goalBooks = this.readingGoalBooks(user);
       const goalPoints = Array.from({ length: 12 }, (_, index) => {
         const month = index + 1;
         completedBooks += completionByMonth.get(`${year}-${month}`) ?? 0;
@@ -775,157 +782,6 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async getDailyReading(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserDailyReadingStat[]> {
-    const days = query.days ?? 365;
-    const key = this.buildUserCacheKey('daily-reading', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const items = await this.repo.getDailyReadingStats(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days);
-      return items.map((item) => ({
-        ...item,
-        progressDelta: this.roundProgressDelta(item.progressDelta),
-      }));
-    });
-  }
-
-  async getReadingHeatmap(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserDailyReadingStat[]> {
-    const days = query.days ?? HEATMAP_DEFAULT_DAYS;
-    const key = this.buildUserCacheKey('reading-heatmap', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const items = await this.repo.getDailyReadingStats(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days);
-      const bySourceRows = await this.repo.getDailyReadingSecondsBySource(
-        user.id,
-        await this.statsLibraryIds(user, query.libraryIds),
-        query.libraryIds,
-        days,
-      );
-      const byDay = new Map(items.map((item) => [item.day, item]));
-      const bySourceByDay = new Map<string, Record<ReadingSessionSourceBucket, number>>();
-      for (const row of bySourceRows) {
-        let record = bySourceByDay.get(row.day);
-        if (!record) {
-          record = emptySourceBucketRecord();
-          bySourceByDay.set(row.day, record);
-        }
-        record[toReadingSessionSourceBucket(row.source)] += row.readingSeconds;
-      }
-      const start = this.sinceDateForDays(days);
-      const end = this.startOfUtcDay(new Date());
-      const result: UserDailyReadingStat[] = [];
-
-      for (const cursor = new Date(start); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
-        const day = this.formatDayKey(cursor);
-        const value = byDay.get(day);
-        result.push({
-          day,
-          readingSeconds: value?.readingSeconds ?? 0,
-          progressDelta: this.roundProgressDelta(value?.progressDelta ?? 0),
-          eventsCount: value?.eventsCount ?? 0,
-          bySource: bySourceByDay.get(day) ?? emptySourceBucketRecord(),
-        });
-      }
-
-      return result;
-    });
-  }
-
-  async getReadingSourceDistribution(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserReadingSourceDistribution> {
-    const days = query.days ?? BEHAVIOR_DEFAULT_DAYS;
-    const key = this.buildUserCacheKey('source-distribution', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const rows = await this.repo.getDailyReadingSecondsBySource(
-        user.id,
-        await this.statsLibraryIds(user, query.libraryIds),
-        query.libraryIds,
-        days,
-      );
-      const totals = emptySourceBucketRecord();
-      for (const row of rows) {
-        totals[toReadingSessionSourceBucket(row.source)] += row.readingSeconds;
-      }
-      const slices = READING_SESSION_SOURCE_BUCKETS.filter((bucket) => totals[bucket] > 0).map((bucket) => ({
-        bucket,
-        readingSeconds: totals[bucket],
-      }));
-      const totalSeconds = slices.reduce((sum, slice) => sum + slice.readingSeconds, 0);
-      return { totalSeconds, slices };
-    });
-  }
-
-  async getPeakReadingHours(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserPeakHourStat[]> {
-    const days = query.days ?? BEHAVIOR_DEFAULT_DAYS;
-    const timeZone = resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC');
-    const key = this.buildUserCacheKey('peak-hours', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days, timeZone });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const rows = await this.repo.getPeakReadingHours(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days, timeZone);
-
-      const byHour = new Map<
-        number,
-        { readingSeconds: number; eventsCount: number; byFormat: Record<string, number>; bySource: Record<ReadingSessionSourceBucket, number> }
-      >();
-      for (const row of rows) {
-        if (!byHour.has(row.hour)) {
-          byHour.set(row.hour, { readingSeconds: 0, eventsCount: 0, byFormat: {}, bySource: emptySourceBucketRecord() });
-        }
-        const entry = byHour.get(row.hour)!;
-        entry.readingSeconds += row.readingSeconds;
-        entry.eventsCount += row.eventsCount;
-        // Grouping now splits each hour by (format, source), so accumulate rather than assign.
-        entry.byFormat[row.format] = (entry.byFormat[row.format] ?? 0) + row.readingSeconds;
-        entry.bySource[toReadingSessionSourceBucket(row.source)] += row.readingSeconds;
-      }
-
-      return Array.from({ length: 24 }, (_, hour) => {
-        const entry = byHour.get(hour);
-        return {
-          hour,
-          readingSeconds: entry?.readingSeconds ?? 0,
-          eventsCount: entry?.eventsCount ?? 0,
-          byFormat: entry?.byFormat ?? {},
-          bySource: entry?.bySource ?? emptySourceBucketRecord(),
-        };
-      });
-    });
-  }
-
-  async getFavoriteReadingDays(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserFavoriteDayStat[]> {
-    const days = query.days ?? BEHAVIOR_DEFAULT_DAYS;
-    const key = this.buildUserCacheKey('favorite-days', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const rows = await this.repo.getFavoriteReadingDays(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days);
-      const byDay = new Map<
-        number,
-        { readingSeconds: number; eventsCount: number; byFormat: Record<string, number>; bySource: Record<ReadingSessionSourceBucket, number> }
-      >();
-      for (const row of rows) {
-        let entry = byDay.get(row.dayOfWeek);
-        if (!entry) {
-          entry = { readingSeconds: 0, eventsCount: 0, byFormat: {}, bySource: emptySourceBucketRecord() };
-          byDay.set(row.dayOfWeek, entry);
-        }
-        entry.readingSeconds += row.readingSeconds;
-        entry.eventsCount += row.eventsCount;
-        entry.byFormat[row.format] = (entry.byFormat[row.format] ?? 0) + row.readingSeconds;
-        entry.bySource[toReadingSessionSourceBucket(row.source)] += row.readingSeconds;
-      }
-
-      return Array.from({ length: 7 }, (_, dayOfWeek) => {
-        const entry = byDay.get(dayOfWeek);
-        return {
-          dayOfWeek,
-          readingSeconds: entry?.readingSeconds ?? 0,
-          eventsCount: entry?.eventsCount ?? 0,
-          byFormat: entry?.byFormat ?? {},
-          bySource: entry?.bySource ?? emptySourceBucketRecord(),
-        };
-      });
-    });
-  }
-
   private toTimelineItem(row: {
     sessionId: number;
     bookId: number;
@@ -1042,255 +898,352 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
     return this.toTimelineItem(moveResult.updated);
   }
 
-  async getCompletionTimeline(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserCompletionTimelinePoint[]> {
-    const days = query.days ?? COMPLETION_TIMELINE_DEFAULT_DAYS;
-    const key = this.buildUserCacheKey('completion-timeline', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const rows = await this.repo.getCompletionTimeline(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days);
-      const byMonth = new Map(rows.map((row) => [`${row.year}-${row.month}`, row.count]));
-      const start = this.startOfUtcMonth(this.sinceDateForDays(days));
-      const end = this.startOfUtcMonth(new Date());
-      const result: UserCompletionTimelinePoint[] = [];
-
-      for (const cursor = new Date(start); cursor <= end; cursor.setUTCMonth(cursor.getUTCMonth() + 1)) {
-        const year = cursor.getUTCFullYear();
-        const month = cursor.getUTCMonth() + 1;
-        result.push({
-          year,
-          month,
-          count: byMonth.get(`${year}-${month}`) ?? 0,
-        });
-      }
-
-      return result;
-    });
+  private readingStatsPeriod(user: RequestUser, query: ReadingStatsQueryDto): ReadingStatsPeriod {
+    return resolveReadingStatsPeriod(query.period, resolveTimeZone(user.settings?.timezone, 'UTC'));
   }
 
-  async getGoalTrajectory(user: RequestUser, query: UserGoalTrajectoryQueryDto): Promise<UserGoalTrajectory> {
-    const days = query.days ?? GOAL_TRAJECTORY_DEFAULT_DAYS;
-    const goalBooks = query.goalBooks ?? GOAL_TRAJECTORY_DEFAULT_GOAL_BOOKS;
-    const key = this.buildUserCacheKey('goal-trajectory', user, {
-      libraries: this.normalizeLibraryIds(query.libraryIds),
-      days,
-      goalBooks,
-    });
+  /**
+   * Caches one My Reading answer per user, libraries, zone, day and period, and resolves the
+   * libraries it may read inside the load so a cache hit costs no visibility lookup.
+   */
+  private cachedReadingStats<T>(
+    metric: string,
+    user: RequestUser,
+    query: UserStatisticsFilterQueryDto,
+    keyParams: Record<string, string | number | undefined>,
+    load: (libraryIds: number[] | null) => Promise<T>,
+  ): Promise<T> {
+    const key = this.buildUserCacheKey(metric, user, { libraries: this.normalizeLibraryIds(query.libraryIds), ...keyParams });
     this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const rows = await this.repo.getMonthlyCompletions(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days);
-      const byMonth = new Map(rows.map((row) => [`${row.year}-${row.month}`, row.count]));
-      const start = this.startOfUtcMonth(this.sinceDateForDays(days));
-      const end = this.startOfUtcMonth(new Date());
-      const points: UserGoalTrajectoryPoint[] = [];
-      const targetPerMonth = goalBooks / 12;
-      let actualCumulative = 0;
-      let monthIndex = 0;
-
-      for (const cursor = new Date(start); cursor <= end; cursor.setUTCMonth(cursor.getUTCMonth() + 1)) {
-        monthIndex += 1;
-        const year = cursor.getUTCFullYear();
-        const month = cursor.getUTCMonth() + 1;
-        const monthActual = byMonth.get(`${year}-${month}`) ?? 0;
-        actualCumulative += monthActual;
-
-        points.push({
-          year,
-          month,
-          actualCumulative,
-          targetCumulative: Number((targetPerMonth * monthIndex).toFixed(2)),
-        });
-      }
-
-      return { goalBooks, points };
-    });
+    return this.cache.get(String(user.id), principalCacheKey(user, key), async () =>
+      load(this.repo.resolveActivityLibraryIds(await this.statsLibraryIds(user, query.libraryIds), query.libraryIds)),
+    );
   }
 
-  async getProgressFunnel(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserProgressFunnelComparison> {
-    const days = query.days ?? PROGRESS_FUNNEL_DEFAULT_DAYS;
-    const comparePrevious = query.comparePrevious ?? false;
-    const key = this.buildUserCacheKey('progress-funnel', user, {
-      libraries: this.normalizeLibraryIds(query.libraryIds),
-      days,
-      comparePrevious: comparePrevious ? 1 : 0,
-    });
-
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const currentSince = this.sinceDateForDays(days);
-      const currentUntilExclusive = new Date(this.startOfUtcDay(new Date()));
-      currentUntilExclusive.setUTCDate(currentUntilExclusive.getUTCDate() + 1);
-
-      const current = await this.repo.getProgressFunnelInRange(
-        user.id,
-        await this.statsLibraryIds(user, query.libraryIds),
-        query.libraryIds,
-        currentSince,
-        currentUntilExclusive,
-      );
-
-      let previous: UserProgressFunnel | null = null;
-      if (comparePrevious) {
-        const previousSince = new Date(currentSince);
-        previousSince.setUTCDate(previousSince.getUTCDate() - days);
-        previous = await this.repo.getProgressFunnelInRange(
-          user.id,
-          await this.statsLibraryIds(user, query.libraryIds),
-          query.libraryIds,
-          previousSince,
-          currentSince,
-        );
-      }
-
-      return {
-        days,
-        current,
-        previous,
-      };
-    });
+  private periodCacheParams(period: ReadingStatsPeriod): Record<string, string> {
+    return { timeZone: period.timezone, today: period.today, period: period.key };
   }
 
-  async getCompletionLatency(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserCompletionLatencyDistribution> {
-    const days = query.days ?? COMPLETION_LATENCY_DEFAULT_DAYS;
-    const key = this.buildUserCacheKey('completion-latency', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const values = await this.repo.getCompletionLatencyDays(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days);
-      const sorted = [...values].sort((a, b) => a - b);
-
-      const buckets = [
-        { label: '0-7d', minDays: 0, maxDays: 7, count: 0 },
-        { label: '8-30d', minDays: 8, maxDays: 30, count: 0 },
-        { label: '31-90d', minDays: 31, maxDays: 90, count: 0 },
-        { label: '91-180d', minDays: 91, maxDays: 180, count: 0 },
-        { label: '181-365d', minDays: 181, maxDays: 365, count: 0 },
-        { label: '366-730d', minDays: 366, maxDays: 730, count: 0 },
-        { label: '731d+', minDays: 731, maxDays: null, count: 0 },
-      ];
-
-      for (const value of sorted) {
-        const rounded = Math.round(value);
-        const target =
-          buckets.find((bucket) => rounded >= bucket.minDays && (bucket.maxDays === null || rounded <= bucket.maxDays)) ??
-          buckets[buckets.length - 1];
-        target.count += 1;
-      }
-
-      return {
-        totalCompletions: sorted.length,
-        medianDays: this.percentile(sorted, 50),
-        percentile75Days: this.percentile(sorted, 75),
-        percentile90Days: this.percentile(sorted, 90),
-        buckets,
-      };
-    });
+  private periodRange(period: ReadingStatsPeriod, previous = false): { start: Date; end: Date } {
+    const days = previous ? [period.previousStartDay, period.previousEndDay] : [period.startDay, period.endDay];
+    return getDayRangeForDateKeys(days, period.timezone)!;
   }
 
-  async getReadingSurvival(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserReadingSurvivalPoint[]> {
-    const days = query.days ?? READING_SURVIVAL_DEFAULT_DAYS;
-    const key = this.buildUserCacheKey('reading-survival', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const values = await this.repo.getReadingSurvivalMaxProgress(
-        user.id,
-        await this.statsLibraryIds(user, query.libraryIds),
-        query.libraryIds,
-        days,
-      );
-      const total = values.length;
-      const thresholds = Array.from({ length: 21 }, (_, i) => i * 5);
-      return thresholds.map((threshold) => {
-        const survivedCount = values.filter((v) => v >= threshold).length;
-        return {
-          threshold,
-          survivedCount,
-          survivedPct: total > 0 ? Number(((survivedCount / total) * 100).toFixed(1)) : 0,
-        };
+  private sessionFormat(format: string | null): string | null {
+    const normalized = format?.trim().toLowerCase();
+    return normalized ? normalized : null;
+  }
+
+  async getReadingYear(user: RequestUser, query: ReadingStatsQueryDto): Promise<ReadingYearResponse> {
+    const period = this.readingStatsPeriod(user, query);
+    const goalBooks = this.readingGoalBooks(user);
+    const currentYear = Number(period.today.slice(0, 4));
+
+    return this.cachedReadingStats('reading-year', user, query, { ...this.periodCacheParams(period), goal: goalBooks ?? 0 }, async (libraryIds) => {
+      const timeZone = period.timezone;
+      const range = getDayRangeForDateKeys([period.previousStartDay, period.endDay], timeZone)!;
+      const secondsByDay = new Map<string, number>();
+      await this.forEachActivitySession(user.id, libraryIds, range.start, range.end, (session) => {
+        for (const segment of splitReadingSessionByDay(session, timeZone)) {
+          if (segment.day < period.previousStartDay || segment.day > period.endDay) continue;
+          secondsByDay.set(segment.day, (secondsByDay.get(segment.day) ?? 0) + segment.readingSeconds);
+        }
       });
+
+      let totalSeconds = 0;
+      let previousTotalSeconds = 0;
+      let daysRead = 0;
+      for (const [day, seconds] of secondsByDay) {
+        if (day >= period.startDay) {
+          totalSeconds += seconds;
+          if (seconds > 0) daysRead += 1;
+        } else if (day <= period.previousEndDay) {
+          previousTotalSeconds += seconds;
+        }
+      }
+
+      const [activeDayRows, availableYearsRaw, finished] = await Promise.all([
+        this.repo.getActivityActiveDays(user.id, libraryIds),
+        this.repo.getActivityAvailableYears(user.id, libraryIds, timeZone),
+        this.repo.getFinishedInPeriod(user.id, libraryIds, period.startDay, period.endDay, goalBooks),
+      ]);
+      const activeDays = new Set(activeDayRows);
+      for (const [day, seconds] of secondsByDay) if (seconds > 0) activeDays.add(day);
+      const streaks = computeReadingStreaks(activeDays, period.today);
+
+      return {
+        period,
+        availableYears: [...new Set([...availableYearsRaw, currentYear])].sort((a, b) => b - a),
+        totalSeconds,
+        previousTotalSeconds,
+        finishedCount: finished.finishedCount,
+        goalBooks,
+        goalReachedOn: finished.goalReachedOn,
+        currentStreak: streaks.currentStreak,
+        longestStreak: streaks.longestStreak,
+        longestStreakEnd: streaks.longestStreakEnd,
+        daysRead,
+        daysElapsed: dateKeySpanDays(period.startDay, readingStatsElapsedEnd(period)),
+      };
     });
   }
 
-  async getCompletionRace(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserCompletionRaceBook[]> {
-    const days = query.days ?? COMPLETION_RACE_DEFAULT_DAYS;
-    const key = this.buildUserCacheKey('completion-race', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const rows = await this.repo.getCompletionRaceRawSessions(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days);
-      const byBook = new Map<number, { title: string; sessions: { startedAt: Date; endProgress: number }[] }>();
+  async getReadingCalendar(user: RequestUser, query: ReadingStatsQueryDto): Promise<ReadingCalendarResponse> {
+    const period = this.readingStatsPeriod(user, query);
 
-      for (const row of rows) {
-        if (!byBook.has(row.bookId)) {
-          byBook.set(row.bookId, { title: row.title ?? `Book ${row.bookId}`, sessions: [] });
+    return this.cachedReadingStats('reading-calendar', user, query, this.periodCacheParams(period), async (libraryIds) => {
+      const timeZone = period.timezone;
+      const range = this.periodRange(period);
+      const days = new Map<string, ReadingCalendarDay>();
+      const parts = new Map<string, ReadingCalendarPart>();
+
+      await this.forEachActivitySession(user.id, libraryIds, range.start, range.end, (session) => {
+        const medium = this.mediaBucket(session.sessionType);
+        const device: ReadingStatsDevice = session.source ?? 'unknown';
+        const format = this.sessionFormat(session.format) ?? 'unknown';
+        for (const segment of splitReadingSessionByDay(session, timeZone)) {
+          if (segment.day < period.startDay || segment.day > period.endDay) continue;
+          const day = days.get(segment.day) ?? { day: segment.day, readingSeconds: 0, listeningSeconds: 0, sessionsCount: 0 };
+          if (medium === 'listening') day.listeningSeconds += segment.readingSeconds;
+          else day.readingSeconds += segment.readingSeconds;
+          day.sessionsCount += 1;
+          days.set(segment.day, day);
+
+          const partKey = `${segment.day}|${device}|${medium}|${format}`;
+          const part = parts.get(partKey) ?? { day: segment.day, device, medium, format, seconds: 0 };
+          part.seconds += segment.readingSeconds;
+          parts.set(partKey, part);
         }
-        byBook.get(row.bookId)!.sessions.push({ startedAt: row.startedAt, endProgress: row.endProgress });
-      }
+      });
 
-      const result: UserCompletionRaceBook[] = [];
-      for (const [bookId, { title, sessions }] of byBook.entries()) {
-        if (sessions.length < 2) continue;
-        const firstMs = sessions[0].startedAt.getTime();
-        result.push({
-          bookId,
-          title: title.length > 40 ? `${title.slice(0, 37)}...` : title,
-          points: sessions.map((s) => ({
-            daysSinceStart: Number(((s.startedAt.getTime() - firstMs) / 86_400_000).toFixed(2)),
-            progress: Number(s.endProgress.toFixed(1)),
-          })),
+      return {
+        period,
+        days: [...days.values()].filter((day) => day.readingSeconds + day.listeningSeconds > 0).sort((a, b) => a.day.localeCompare(b.day)),
+        parts: [...parts.values()]
+          .filter((part) => part.seconds > 0)
+          .sort(
+            (a, b) =>
+              a.day.localeCompare(b.day) || a.device.localeCompare(b.device) || a.medium.localeCompare(b.medium) || a.format.localeCompare(b.format),
+          ),
+      };
+    });
+  }
+
+  async getReadingDay(user: RequestUser, day: string, query: UserStatisticsFilterQueryDto): Promise<ReadingDayResponse> {
+    if (!isDateKey(day)) throw new BadRequestException('Invalid reading day');
+    const timeZone = resolveTimeZone(user.settings?.timezone, 'UTC');
+
+    return this.cachedReadingStats('reading-day', user, query, { timeZone, day }, async (libraryIds) => {
+      const range = getDayRangeForDateKeys([day], timeZone)!;
+      const response: ReadingDayResponse = { day, timezone: timeZone, readingSeconds: 0, listeningSeconds: 0, sessionsCount: 0, sessions: [] };
+
+      await this.forEachActivitySession(user.id, libraryIds, range.start, range.end, (session) => {
+        const segment = splitReadingSessionByDay(session, timeZone).find((item) => item.day === day);
+        if (!segment) return;
+        const medium = this.mediaBucket(session.sessionType);
+        if (medium === 'listening') response.listeningSeconds += segment.readingSeconds;
+        else response.readingSeconds += segment.readingSeconds;
+        response.sessionsCount += 1;
+        const item: ReadingDaySession = {
+          id: session.id,
+          bookId: session.bookId,
+          bookTitle: session.bookTitle,
+          hasCover: session.coverSource != null,
+          coverVersion: session.metadataUpdatedAt?.toISOString() ?? null,
+          format: this.sessionFormat(session.format),
+          medium,
+          device: session.source ?? 'unknown',
+          startedAt: session.startedAt.toISOString(),
+          endedAt: session.endedAt.toISOString(),
+          secondsOnDay: segment.readingSeconds,
+          progressDelta: session.progressDelta,
+        };
+        response.sessions.push(item);
+      });
+
+      response.sessions.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id - b.id);
+      return response;
+    });
+  }
+
+  async getReadingRhythm(user: RequestUser, query: ReadingStatsQueryDto): Promise<ReadingRhythmResponse> {
+    const period = this.readingStatsPeriod(user, query);
+
+    return this.cachedReadingStats('reading-rhythm', user, query, this.periodCacheParams(period), async (libraryIds) => {
+      const range = this.periodRange(period);
+      const cells = await this.repo.getReadingRhythmCells(user.id, libraryIds, period.timezone, range.start, range.end);
+      return { period, cells: cells.filter((cell) => cell.sessionsCount > 0) };
+    });
+  }
+
+  /** Books in progress now; the period does not apply. */
+  async getNightstand(user: RequestUser, query: ReadingStatsQueryDto): Promise<NightstandResponse> {
+    const timeZone = resolveTimeZone(user.settings?.timezone, 'UTC');
+    const today = toDateKeyInTimeZone(new Date(), timeZone);
+
+    return this.cachedReadingStats('nightstand', user, query, { timeZone, today }, async (libraryIds) => {
+      const paceSince = getDayRangeForDateKeys([addDateKeyDays(today, -(USUAL_PACE_DAYS - 1))], timeZone)!.start;
+      const [shelf, usualPace] = await Promise.all([
+        this.repo.getNightstandBooks(user.id, libraryIds, NIGHTSTAND_BOOK_LIMIT),
+        this.repo.getUsualPaceByMedium(user.id, libraryIds, paceSince),
+      ]);
+      const stalledBefore = addDateKeyDays(today, -STALLED_AFTER_DAYS);
+
+      return {
+        total: shelf.total,
+        books: shelf.books.map((row) => {
+          const medium: ActivityMediaBucket = row.lastSessionType ? this.mediaBucket(row.lastSessionType) : 'reading';
+          const percentage = clampPercentage(row.percentage);
+          return {
+            bookId: row.bookId,
+            title: row.title,
+            authors: row.authors,
+            hasCover: row.coverSource != null,
+            coverVersion: row.metadataUpdatedAt?.toISOString() ?? null,
+            percentage,
+            lastReadAt: row.lastReadAt.toISOString(),
+            medium,
+            timeLeftSeconds: nightstandTimeLeft({ percentage, secondsInBook: row.secondsInBook, usualPace: usualPace[medium] ?? null }),
+            stalled: toDateKeyInTimeZone(row.lastReadAt, timeZone) < stalledBefore,
+          };
+        }),
+      };
+    });
+  }
+
+  async getFinishedBooks(user: RequestUser, query: ReadingStatsQueryDto): Promise<FinishedBooksResponse> {
+    const period = this.readingStatsPeriod(user, query);
+    const goalBooks = this.readingGoalBooks(user);
+
+    return this.cachedReadingStats('finished-books', user, query, { ...this.periodCacheParams(period), goal: goalBooks ?? 0 }, async (libraryIds) => {
+      const [rows, months] = await Promise.all([
+        this.repo.getFinishedBooksInPeriod(user.id, libraryIds, period.startDay, period.endDay, FINISHED_BOOKS_LIMIT + 1),
+        this.repo.getActivityCompletionTimeline(user.id, libraryIds),
+      ]);
+
+      return {
+        period,
+        goalBooks,
+        books: rows.slice(0, FINISHED_BOOKS_LIMIT).map((row) => ({
+          bookId: row.bookId,
+          title: row.title,
+          hasCover: row.coverSource != null,
+          coverVersion: row.metadataUpdatedAt?.toISOString() ?? null,
+          startedOn: row.startedOn,
+          endedOn: row.endedOn,
+          listened: row.listened,
+        })),
+        truncated: rows.length > FINISHED_BOOKS_LIMIT,
+        months: months.map((row) => ({ year: row.year, month: row.month, count: row.count })),
+      };
+    });
+  }
+
+  async getGenreHours(user: RequestUser, query: ReadingStatsQueryDto): Promise<GenreHoursResponse> {
+    const period = this.readingStatsPeriod(user, query);
+
+    return this.cachedReadingStats('genre-hours', user, query, this.periodCacheParams(period), async (libraryIds) => {
+      const range = this.periodRange(period);
+      const result = await this.repo.getGenreHours(user.id, libraryIds, range.start, range.end, {
+        genres: GENRE_HOURS_GENRE_LIMIT,
+        authors: GENRE_HOURS_AUTHOR_LIMIT,
+        books: GENRE_HOURS_BOOK_LIMIT,
+      });
+      return {
+        period,
+        totalSeconds: result.totalSeconds,
+        genres: foldGenreHours(result.rows),
+        moreGenresCount: result.moreGenresCount,
+        moreGenresSeconds: result.moreGenresSeconds,
+      };
+    });
+  }
+
+  async getWhereYouStop(user: RequestUser, query: ReadingStatsQueryDto): Promise<WhereYouStopResponse> {
+    const period = this.readingStatsPeriod(user, query);
+
+    return this.cachedReadingStats('where-you-stop', user, query, this.periodCacheParams(period), async (libraryIds) => {
+      const current = this.periodRange(period);
+      const previous = this.periodRange(period, true);
+      const [currentFunnels, previousFunnels] = await Promise.all([
+        this.repo.getStopFunnels(user.id, libraryIds, current.start, current.end, READING_STATS_FINISHED_PROGRESS),
+        this.repo.getStopFunnels(user.id, libraryIds, previous.start, previous.end, READING_STATS_FINISHED_PROGRESS),
+      ]);
+      return { period, current: currentFunnels, previous: previousFunnels };
+    });
+  }
+
+  async getStoppedBooks(user: RequestUser, query: StoppedBooksQueryDto): Promise<StoppedBooksResponse> {
+    const period = this.readingStatsPeriod(user, query);
+    const stage = query.stage;
+    const medium = query.medium ?? 'all';
+
+    return this.cachedReadingStats('where-you-stop-books', user, query, { ...this.periodCacheParams(period), stage, medium }, async (libraryIds) => {
+      const range = this.periodRange(period);
+      const result = await this.repo.getStoppedBooks(user.id, libraryIds, range.start, range.end, medium, stopStageRange(stage), STOPPED_BOOKS_LIMIT);
+      return {
+        stage,
+        medium,
+        total: result.total,
+        books: result.books.map((row) => ({
+          bookId: row.bookId,
+          title: row.title,
+          hasCover: row.coverSource != null,
+          coverVersion: row.metadataUpdatedAt?.toISOString() ?? null,
+          progress: row.progress,
+        })),
+      };
+    });
+  }
+
+  async getSessionLength(user: RequestUser, query: ReadingStatsQueryDto): Promise<SessionLengthResponse> {
+    const period = this.readingStatsPeriod(user, query);
+
+    return this.cachedReadingStats('session-length', user, query, this.periodCacheParams(period), async (libraryIds) => {
+      const timeZone = period.timezone;
+      const range = this.periodRange(period);
+      const durations: number[] = [];
+      const buckets = new Map<ActivitySessionDurationBucket, { sessionsCount: number; totalSeconds: number }>();
+      const weekDurations = new Map<string, number[]>();
+
+      await this.forEachActivitySession(user.id, libraryIds, range.start, range.end, (session) => {
+        const duration = session.durationSeconds;
+        if (duration <= 0) return;
+        const localDay = toDateKeyInTimeZone(session.startedAt, timeZone);
+        if (localDay < period.startDay || localDay > period.endDay) return;
+
+        durations.push(duration);
+        const bucket = sessionLengthBucket(duration);
+        const bucketTotals = buckets.get(bucket) ?? { sessionsCount: 0, totalSeconds: 0 };
+        bucketTotals.sessionsCount += 1;
+        bucketTotals.totalSeconds += duration;
+        buckets.set(bucket, bucketTotals);
+
+        const week = this.weekStart(localDay);
+        const inWeek = weekDurations.get(week) ?? [];
+        inWeek.push(duration);
+        weekDurations.set(week, inWeek);
+      });
+
+      const weeks: SessionLengthResponse['weeks'] = [];
+      const lastWeek = this.weekStart(readingStatsElapsedEnd(period));
+      for (let cursor = this.weekStart(period.startDay); cursor <= lastWeek; cursor = addDateKeyDays(cursor, 7)) {
+        const inWeek = weekDurations.get(cursor) ?? [];
+        weeks.push({
+          weekStart: cursor,
+          sessionsCount: inWeek.length,
+          totalSeconds: inWeek.reduce((sum, value) => sum + value, 0),
+          typicalSeconds: timeWeightedMedian(inWeek),
         });
       }
 
-      return result;
+      return {
+        period,
+        typicalSeconds: timeWeightedMedian(durations),
+        buckets: SESSION_LENGTH_BUCKETS.map((bucket) => ({ bucket, ...(buckets.get(bucket) ?? { sessionsCount: 0, totalSeconds: 0 }) })),
+        weeks,
+      };
     });
-  }
-
-  async getSessionArchetypes(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserSessionArchetypePoint[]> {
-    const days = query.days ?? SESSION_ARCHETYPES_DEFAULT_DAYS;
-    const timeZone = resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC');
-    const key = this.buildUserCacheKey('session-archetypes', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days, timeZone });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () =>
-      this.repo.getSessionArchetypePoints(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days, timeZone),
-    );
-  }
-
-  async getGenreReadingTime(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserGenreReadingTimeItem[]> {
-    const days = query.days ?? GENRE_READING_TIME_DEFAULT_DAYS;
-    const key = this.buildUserCacheKey('genre-reading-time', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const rows = await this.repo.getGenreReadingTime(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days);
-      const byGenre = new Map<string, { readingSeconds: number; bySource: Record<ReadingSessionSourceBucket, number> }>();
-      for (const row of rows) {
-        let entry = byGenre.get(row.genre);
-        if (!entry) {
-          entry = { readingSeconds: 0, bySource: emptySourceBucketRecord() };
-          byGenre.set(row.genre, entry);
-        }
-        entry.readingSeconds += row.readingSeconds;
-        entry.bySource[toReadingSessionSourceBucket(row.source)] += row.readingSeconds;
-      }
-
-      return Array.from(byGenre, ([genre, entry]) => ({ genre, readingSeconds: entry.readingSeconds, bySource: entry.bySource }))
-        .sort((a, b) => b.readingSeconds - a.readingSeconds)
-        .slice(0, 30);
-    });
-  }
-
-  async getReadingPace(user: RequestUser, query: UserDailyReadingQueryDto): Promise<UserReadingPacePoint[]> {
-    const days = query.days ?? READING_PACE_DEFAULT_DAYS;
-    const key = this.buildUserCacheKey('reading-pace', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () =>
-      this.repo.getReadingPacePoints(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days),
-    );
-  }
-
-  async getAuthorGenreChord(user: RequestUser, query: UserDailyReadingQueryDto): Promise<ChordDiagramData> {
-    const days = query.days ?? 1825;
-    const key = this.buildUserCacheKey('author-genre-chord', user, { libraries: this.normalizeLibraryIds(query.libraryIds), days });
-    this.readingAttemptEvents.flushPendingChanges(user.id);
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () =>
-      this.repo.getAuthorGenreChord(user.id, await this.statsLibraryIds(user, query.libraryIds), query.libraryIds, days),
-    );
   }
 
   async recomputeRecentDailyStats(days = 2) {

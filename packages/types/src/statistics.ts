@@ -11,20 +11,17 @@ export type StatisticsChartId =
   | "library-metadata-completeness"
   | "format-share-over-time"
   | "page-count-distribution"
-  | "reading-heatmap"
-  | "reading-source-distribution"
-  | "peak-reading-hours"
-  | "favorite-reading-days"
-  | "completion-timeline"
-  | "goal-trajectory"
-  | "progress-funnel"
-  | "completion-latency"
-  | "genre-reading-time"
-  | "reading-pace"
-  | "books-completed"
-  | "reading-clock"
-  | "reading-session-timeline"
-  | "session-archetypes"
+  | "reading-year"
+  | "reading-calendar"
+  | "books-finished"
+  | "reading-rhythm"
+  | "nightstand"
+  | "genre-hours"
+  | "finished-shelf"
+  | "time-to-finish"
+  | "where-you-stop"
+  | "session-length"
+  | "how-you-read"
   | "genre-cooccurrence"
   | "metadata-freshness-gauge"
   | "library-integrity-gauge"
@@ -78,20 +75,17 @@ export const DEFAULT_LIBRARY_CHART_ORDER: StatisticsChartId[] = [
 ];
 
 export const DEFAULT_USER_CHART_ORDER: StatisticsChartId[] = [
-  "reading-heatmap",
-  "peak-reading-hours",
-  "favorite-reading-days",
-  "completion-timeline",
-  "goal-trajectory",
-  "progress-funnel",
-  "completion-latency",
-  "genre-reading-time",
-  "reading-pace",
-  "books-completed",
-  "reading-clock",
-  "reading-session-timeline",
-  "session-archetypes",
-  "reading-source-distribution",
+  "reading-year",
+  "reading-calendar",
+  "books-finished",
+  "reading-rhythm",
+  "nightstand",
+  "genre-hours",
+  "finished-shelf",
+  "time-to-finish",
+  "where-you-stop",
+  "session-length",
+  "how-you-read",
 ];
 
 export const DEFAULT_STATISTICS_CHART_ORDER: StatisticsChartId[] = [...DEFAULT_LIBRARY_CHART_ORDER, ...DEFAULT_USER_CHART_ORDER];

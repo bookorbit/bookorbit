@@ -63,6 +63,7 @@ export * from "./metadata-score";
 export * from "./metadata-reminders";
 export * from "./book-metadata-fetch";
 export * from "./statistics";
+export * from "./my-reading-statistics";
 export * from "./user-list";
 export * from "./user-statistics";
 export * from "./migration";

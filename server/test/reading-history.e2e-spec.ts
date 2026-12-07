@@ -3,11 +3,11 @@ import { hash } from 'bcryptjs';
 import { and, eq } from 'drizzle-orm';
 import type {
   BookReadingSessionListResponse,
+  FinishedBooksResponse,
   ReadingHistoryItem,
   ReadingHistoryMarks,
   ReadingHistoryPage,
   ReadingHistorySummary,
-  UserCompletionTimelinePoint,
 } from '@bookorbit/types';
 
 import { deleteBookFilesWithHashInvalidation } from '../src/db/book-file-hash-history';
@@ -268,9 +268,9 @@ describe('Reading history (docker e2e)', { timeout: TIMEOUT }, () => {
 
     const summary = () => get<ReadingHistorySummary>(owner.token, `/reading-history/summary?year=${year}`);
     const completions = async () => {
-      const { body, status } = await get<UserCompletionTimelinePoint[]>(owner.token, '/user-statistics/completion-timeline');
+      const { body, status } = await get<FinishedBooksResponse>(owner.token, '/user-statistics/finished-books');
       expect(status).toBe(200);
-      return body.find((point) => point.year === Number(year) && point.month === month)?.count;
+      return body.months.find((point) => point.year === Number(year) && point.month === month)?.count;
     };
     const goal = () =>
       ctx.app.get(DashboardWidgetRepository).countCompletedBooks(owner.id, [libraryId], `${year}-01-01`, `${Number(year) + 1}-01-01`);

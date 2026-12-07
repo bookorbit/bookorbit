@@ -1867,6 +1867,34 @@ describe('Authorization matrix (e2e)', () => {
           completedBooks: 0,
         }),
       );
+
+      // The owner's only session is in library B, which they cannot see; their book in progress is in A.
+      const myReading = async (path: string, libraryIds?: number) => {
+        const separator = path.includes('?') ? '&' : '?';
+        const response = await ctx.app.inject({
+          method: 'GET',
+          url: `/api/v1/user-statistics/${path}${libraryIds ? `${separator}libraryIds=${libraryIds}` : ''}`,
+          headers: authHeader(personas.ownerUser.accessToken),
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json() as Record<string, unknown>;
+      };
+      for (const libraryIds of [undefined, libraryB.libraryId]) {
+        expect(await myReading('reading-year?period=2026', libraryIds)).toEqual(
+          expect.objectContaining({ totalSeconds: 0, daysRead: 0, finishedCount: 0 }),
+        );
+        expect(await myReading('reading-calendar?period=2026', libraryIds)).toEqual(expect.objectContaining({ days: [], parts: [] }));
+        expect(await myReading('reading-rhythm?period=2026', libraryIds)).toEqual(expect.objectContaining({ cells: [] }));
+        expect(await myReading('reading-day/2026-01-01', libraryIds)).toEqual(expect.objectContaining({ sessionsCount: 0, sessions: [] }));
+        expect(((await myReading('where-you-stop?period=2026', libraryIds)).current as { all: { started: number } }).all.started).toBe(0);
+        expect(await myReading('where-you-stop/books?period=2026&stage=25-to-50', libraryIds)).toEqual(
+          expect.objectContaining({ total: 0, books: [] }),
+        );
+        expect(await myReading('genre-hours?period=2026', libraryIds)).toEqual(expect.objectContaining({ totalSeconds: 0, genres: [] }));
+        expect(await myReading('session-length?period=2026', libraryIds)).toEqual(expect.objectContaining({ typicalSeconds: null }));
+      }
+      expect(await myReading('nightstand')).toEqual(expect.objectContaining({ total: 1 }));
+      expect(await myReading('nightstand', libraryB.libraryId)).toEqual({ total: 0, books: [] });
     });
 
     it('returns not found when editing inaccessible session timeline items', async () => {

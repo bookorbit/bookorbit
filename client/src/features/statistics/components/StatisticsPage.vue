@@ -15,6 +15,8 @@ import { STATISTICS_CHART_META } from '../statistics-chart-meta'
 import { useStatisticsConfig } from '../composables/useStatisticsConfig'
 import StatisticsGrid from './StatisticsGrid.vue'
 import StatisticsSummaryCard from './StatisticsSummaryCard.vue'
+import MyReadingTab from '../my-reading/components/MyReadingTab.vue'
+import ReadingPeriodPicker from '../my-reading/components/ReadingPeriodPicker.vue'
 
 const {
   orderedLibraryCharts,
@@ -132,6 +134,11 @@ function chartMeta(id: StatisticsChartId) {
   return STATISTICS_CHART_META[id]
 }
 
+function chartLabel(id: StatisticsChartId) {
+  const meta = STATISTICS_CHART_META[id]
+  return meta.labelKey ? t(meta.labelKey) : meta.label
+}
+
 function setTab(tab: StatisticsTab) {
   activeTab.value = tab
   loaded.value.add(tab)
@@ -167,6 +174,7 @@ function setTab(tab: StatisticsTab) {
 
       <template #actions>
         <div class="flex min-w-0 items-center gap-2">
+          <ReadingPeriodPicker v-if="activeTab === 'user'" />
           <Popover v-if="libraries.length > 1">
             <PopoverTrigger as-child>
               <button
@@ -222,7 +230,7 @@ function setTab(tab: StatisticsTab) {
       </template>
     </PageTitleRow>
 
-    <StatisticsSummaryCard />
+    <StatisticsSummaryCard v-if="loaded.has('library')" v-show="activeTab === 'library'" />
 
     <Sheet v-model:open="configOpen">
       <SheetContent side="right" class="w-[90dvw] max-w-[90dvw] sm:w-[420px] sm:max-w-[420px]">
@@ -255,7 +263,7 @@ function setTab(tab: StatisticsTab) {
               <GripVertical class="text-muted-foreground drawer-drag-handle size-4 shrink-0 cursor-grab active:cursor-grabbing" />
               <component :is="chartMeta(chart.id).icon" :class="['size-4 shrink-0', chart.visible ? 'text-primary' : 'text-muted-foreground']" />
               <span :class="['flex-1 text-sm', chart.visible ? 'text-foreground' : 'text-muted-foreground']">
-                {{ chartMeta(chart.id).label }}
+                {{ chartLabel(chart.id) }}
               </span>
               <ToggleSwitch :model-value="chart.visible" @update:model-value="handleToggleChart(chart.id)" />
             </div>
@@ -277,7 +285,7 @@ function setTab(tab: StatisticsTab) {
       <StatisticsGrid :charts="visibleLibraryCharts" />
     </div>
     <div v-if="loaded.has('user')" v-show="activeTab === 'user'">
-      <StatisticsGrid :charts="visibleUserCharts" />
+      <MyReadingTab :charts="visibleUserCharts" />
     </div>
   </div>
 </template>

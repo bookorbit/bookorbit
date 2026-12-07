@@ -8,7 +8,8 @@ import { useStatisticsConfig } from '../composables/useStatisticsConfig'
 
 defineProps<{ charts: ChartConfigEntry[] }>()
 
-const CHART_COMPONENTS: Record<StatisticsChartId, Component> = {
+/** The Library Stats charts; My Reading lays out its own cards. */
+const CHART_COMPONENTS: Partial<Record<StatisticsChartId, Component>> = {
   'format-distribution': defineAsyncComponent(() => import('./library/FormatDistributionChart.vue')),
   'language-distribution': defineAsyncComponent(() => import('./library/LanguageDistributionChart.vue')),
   'books-added-over-time': defineAsyncComponent(() => import('./library/BooksAddedOverTimeChart.vue')),
@@ -28,20 +29,6 @@ const CHART_COMPONENTS: Record<StatisticsChartId, Component> = {
   'largest-books': defineAsyncComponent(() => import('./library/LargestBooksChart.vue')),
   'top-series': defineAsyncComponent(() => import('./library/TopSeriesChart.vue')),
   'publication-year-timeline': defineAsyncComponent(() => import('./library/PublicationYearTimelineChart.vue')),
-  'reading-heatmap': defineAsyncComponent(() => import('./user/ReadingHeatmapChart.vue')),
-  'reading-source-distribution': defineAsyncComponent(() => import('./user/SourceDistributionChart.vue')),
-  'peak-reading-hours': defineAsyncComponent(() => import('./user/PeakReadingHoursChart.vue')),
-  'favorite-reading-days': defineAsyncComponent(() => import('./user/FavoriteReadingDaysChart.vue')),
-  'completion-timeline': defineAsyncComponent(() => import('./user/CompletionTimelineChart.vue')),
-  'goal-trajectory': defineAsyncComponent(() => import('./user/GoalTrajectoryChart.vue')),
-  'progress-funnel': defineAsyncComponent(() => import('./user/ProgressFunnelChart.vue')),
-  'completion-latency': defineAsyncComponent(() => import('./user/CompletionLatencyChart.vue')),
-  'genre-reading-time': defineAsyncComponent(() => import('./user/GenreReadingTimeTreemapChart.vue')),
-  'reading-pace': defineAsyncComponent(() => import('./user/ReadingPaceScatterChart.vue')),
-  'books-completed': defineAsyncComponent(() => import('./user/BooksCompletedChart.vue')),
-  'reading-clock': defineAsyncComponent(() => import('./user/ReadingClockChart.vue')),
-  'reading-session-timeline': defineAsyncComponent(() => import('./user/ReadingSessionTimelineChart.vue')),
-  'session-archetypes': defineAsyncComponent(() => import('./user/SessionArchetypesChart.vue')),
 }
 
 const { reorder } = useStatisticsConfig()

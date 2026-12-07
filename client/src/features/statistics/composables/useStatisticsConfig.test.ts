@@ -45,25 +45,11 @@ function setupAuth(settings: Record<string, unknown> = {}) {
   return { userRef }
 }
 
-const LEGACY_USER_CHART_ORDER_WITH_SOURCE_SECOND: StatisticsChartId[] = [
-  'reading-heatmap',
-  'reading-source-distribution',
-  'peak-reading-hours',
-  'favorite-reading-days',
-  'completion-timeline',
-  'goal-trajectory',
-  'progress-funnel',
-  'completion-latency',
-  'genre-reading-time',
-  'reading-pace',
-  'books-completed',
-  'reading-clock',
-  'reading-session-timeline',
-  'session-archetypes',
-]
+/** Chart ids saved by builds before My Reading was rebuilt; settings still hold them. */
+const RETIRED_USER_CHART_IDS = ['reading-heatmap', 'reading-source-distribution', 'peak-reading-hours', 'session-archetypes']
 
-function chartEntries(ids: StatisticsChartId[]): ChartConfigEntry[] {
-  return ids.map((id, order) => ({ id, order, visible: true }))
+function chartEntries(ids: string[]): ChartConfigEntry[] {
+  return ids.map((id, order) => ({ id: id as StatisticsChartId, order, visible: true }))
 }
 
 describe('useStatisticsConfig - persist', () => {
@@ -132,19 +118,20 @@ describe('useStatisticsConfig - persist', () => {
     expect(mockToast.error).toHaveBeenCalledWith('Failed to save chart configuration')
   })
 
-  it('migrates the old default user chart order to put Where You Read last', async () => {
+  it('drops retired My Reading chart ids and adds the new cards in their default order', async () => {
     setupAuth({
       statisticsConfig: {
-        charts: chartEntries(LEGACY_USER_CHART_ORDER_WITH_SOURCE_SECOND),
+        charts: chartEntries(['format-distribution', ...RETIRED_USER_CHART_IDS]),
       },
     })
 
     const { useStatisticsConfig } = await import('./useStatisticsConfig')
-    const { init, orderedUserCharts } = useStatisticsConfig()
+    const { DEFAULT_USER_CHART_ORDER } = await import('@bookorbit/types')
+    const { init, orderedUserCharts, orderedLibraryCharts } = useStatisticsConfig()
     init()
 
-    const chartIds = orderedUserCharts.value.map((chart) => chart.id)
-    expect(chartIds[1]).toBe('peak-reading-hours')
-    expect(chartIds.at(-1)).toBe('reading-source-distribution')
+    expect(orderedUserCharts.value.map((chart) => chart.id)).toEqual(DEFAULT_USER_CHART_ORDER)
+    expect(orderedUserCharts.value.every((chart) => chart.visible)).toBe(true)
+    expect(orderedLibraryCharts.value[0]?.id).toBe('format-distribution')
   })
 })
