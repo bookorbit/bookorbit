@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ReadingCalendarPart } from '@bookorbit/types'
 import { OTHER_CATEGORY, buildBreakdown, calendarLevel, longestRun } from './calendar'
-import { addDays } from './format'
+import { addDays } from '../../shared/lib/format'
 
 function part(day: string, seconds: number, extra: Partial<ReadingCalendarPart> = {}): ReadingCalendarPart {
   return { day, seconds, device: 'kobo', medium: 'reading', format: 'epub', ...extra }

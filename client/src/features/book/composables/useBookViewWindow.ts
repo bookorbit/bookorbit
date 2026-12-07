@@ -1,5 +1,6 @@
 import { computed, getCurrentInstance, getCurrentScope, onActivated, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useElementSize, useWindowSize } from '@vueuse/core'
+import { SHARED_VIEW_SCOPE, type ViewScopeId } from '@/lib/view-scope'
 import {
   MAX_RANDOM_SORT_SEED,
   createRandomSortSeed,
@@ -23,8 +24,9 @@ const RAIL_VERTICAL_FRACTION = 0.85
 const RAIL_VERTICAL_PADDING_PX = 16
 const RAIL_RESIZE_SETTLE_MS = 250
 
-function isValidScopeId(value: number | null): value is number {
-  return value !== null && Number.isInteger(value) && value > 0
+/** A positive entity id, or the shared scope of a page that lists no single entity. */
+function isValidScopeId<Id extends ViewScopeId>(value: Id | null): value is Id {
+  return value === SHARED_VIEW_SCOPE || (typeof value === 'number' && Number.isInteger(value) && value > 0)
 }
 
 /**
@@ -33,10 +35,11 @@ function isValidScopeId(value: number | null): value is number {
  * (buckets, active bucket, scrubbing). Sort/filter/search changes reset the
  * window automatically through the query key; no manual reload watching.
  */
-export function useBookViewWindow(options: {
-  scopeId: Ref<number | null>
-  listEndpoint: (id: number) => string
-  bucketsEndpoint: (id: number) => string
+export function useBookViewWindow<Id extends ViewScopeId = number>(options: {
+  scopeId: Ref<Id | null>
+  /** Read inside a computed, so an endpoint that also depends on the host's own state follows it. */
+  listEndpoint: (id: Id) => string
+  bucketsEndpoint: (id: Id) => string
   viewMode: Ref<string>
   railEnabled?: Ref<boolean>
   railViewport?: Ref<HTMLElement | null>

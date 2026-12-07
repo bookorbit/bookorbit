@@ -5,16 +5,16 @@ import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { Clock3 } from '@lucide/vue'
 import type { ReadingRhythmResponse } from '@bookorbit/types'
 import AppChart from '@/components/charts/AppChart.vue'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingEmpty from './MyReadingEmpty.vue'
-import { useMyReadingColors, withAlpha } from '../composables/useMyReadingColors'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
+import { useStatisticsColors, withAlpha } from '../../shared/composables/useStatisticsColors'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { chartStyle } from '../lib/chart-style'
-import { formatHour, formatHourShort, formatSpan, weekdayName } from '../lib/format'
+import { chartStyle } from '../../shared/lib/chart-style'
+import { formatHour, formatHourShort, formatSpan, weekdayName } from '../../shared/lib/format'
 
 const { t } = useI18n()
 const { data, loading, error } = useMyReadingQuery<ReadingRhythmResponse>('reading-rhythm')
-const colors = useMyReadingColors()
+const colors = useStatisticsColors()
 const isPhone = useBreakpoints(breakpointsTailwind).smaller('md')
 
 /** Monday first, as the calendar's weeks. */
@@ -55,7 +55,7 @@ const option = computed(() => {
     .filter((cell) => totalOf(cell) > 0)
     .map((cell) => ({
       value: [cell.hour, ROW_ORDER.indexOf(cell.dayOfWeek), totalOf(cell), cell.sessionsCount, cell.dayOfWeek],
-      itemStyle: { color: withAlpha(c.reading, Number((0.3 + 0.7 * Math.sqrt(totalOf(cell) / max)).toFixed(2))) },
+      itemStyle: { color: withAlpha(c.accent, Number((0.3 + 0.7 * Math.sqrt(totalOf(cell) / max)).toFixed(2))) },
     }))
   const hours = byHour.value.map((_, h) => h)
   return {
@@ -95,8 +95,8 @@ const option = computed(() => {
         type: 'bar',
         data: byHour.value,
         barWidth: '62%',
-        itemStyle: { color: withAlpha(c.reading, 0.45), borderRadius: [2, 2, 0, 0] },
-        emphasis: { itemStyle: { color: c.reading } },
+        itemStyle: { color: withAlpha(c.accent, 0.45), borderRadius: [2, 2, 0, 0] },
+        emphasis: { itemStyle: { color: c.accent } },
       },
       {
         type: 'scatter',
@@ -112,8 +112,8 @@ const option = computed(() => {
 </script>
 
 <template>
-  <MyReadingCard :title="t('statistics.myReading.rhythm.title')" :icon="Clock3" :hue="90" :loading="loading && !data" :error="error && !data">
-    <MyReadingEmpty
+  <StatisticsCard :title="t('statistics.myReading.rhythm.title')" :icon="Clock3" :hue="90" :loading="loading && !data" :error="error && !data">
+    <StatisticsEmpty
       v-if="!hasData"
       :icon="Clock3"
       :title="t('statistics.myReading.rhythm.empty.title')"
@@ -132,5 +132,5 @@ const option = computed(() => {
         <template #day>{{ weekdayName(summary.topDay) }}</template>
       </i18n-t>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>

@@ -6,19 +6,19 @@ import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { BookOpen, Headphones, Info, X } from '@lucide/vue'
 import type { ReadingDayResponse } from '@bookorbit/types'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import MyReadingCover from './MyReadingCover.vue'
-import { useMyReadingColors } from '../composables/useMyReadingColors'
+import StatisticsCover from '../../shared/components/StatisticsCover.vue'
+import { useStatisticsColors } from '../../shared/composables/useStatisticsColors'
 import { fetchMyReading, myReadingUrl } from '../composables/useMyReadingQuery'
 import { useReadingDayDrawer } from '../composables/useReadingDayDrawer'
 import { useStatisticsConfig } from '../../composables/useStatisticsConfig'
 import { DEVICE_SHORT_LABEL_KEYS } from '../lib/devices'
-import { formatClock, formatLongDay, formatSpan } from '../lib/format'
+import { formatClock, formatLongDay, formatSpan } from '../../shared/lib/format'
 import { groupDaySessions, type Sitting } from '../lib/sittings'
 
 const { t } = useI18n()
 const { selectedDay, close } = useReadingDayDrawer()
 const { filters } = useStatisticsConfig()
-const colors = useMyReadingColors()
+const colors = useStatisticsColors()
 const isPhone = useBreakpoints(breakpointsTailwind).smaller('md')
 
 const data = shallowRef<ReadingDayResponse | null>(null)
@@ -107,18 +107,18 @@ function handleOpenChange(value: boolean) {
         </div>
         <div v-if="data && total">
           <div class="flex h-2 gap-0.5 overflow-hidden rounded-[5px]" aria-hidden="true">
-            <i class="block h-full" :style="{ width: `${(data.readingSeconds / total) * 100}%`, background: colors.reading }" />
-            <i class="block h-full" :style="{ width: `${(data.listeningSeconds / total) * 100}%`, background: colors.listening }" />
+            <i class="block h-full" :style="{ width: `${(data.readingSeconds / total) * 100}%`, background: colors.accent }" />
+            <i class="block h-full" :style="{ width: `${(data.listeningSeconds / total) * 100}%`, background: colors.second }" />
           </div>
           <div class="text-foreground mt-2 flex justify-between text-xs">
             <span class="inline-flex items-center gap-1.5">
-              <i class="size-2.5 rounded-[3px]" :style="{ background: colors.reading }" aria-hidden="true" />{{
+              <i class="size-2.5 rounded-[3px]" :style="{ background: colors.accent }" aria-hidden="true" />{{
                 t('statistics.myReading.medium.reading')
               }}
               <em class="text-muted-foreground not-italic">{{ formatSpan(data.readingSeconds) }}</em>
             </span>
             <span class="inline-flex items-center gap-1.5">
-              <i class="size-2.5 rounded-[3px]" :style="{ background: colors.listening }" aria-hidden="true" />{{
+              <i class="size-2.5 rounded-[3px]" :style="{ background: colors.second }" aria-hidden="true" />{{
                 t('statistics.myReading.medium.listening')
               }}
               <em class="text-muted-foreground not-italic">{{ formatSpan(data.listeningSeconds) }}</em>
@@ -148,7 +148,7 @@ function handleOpenChange(value: boolean) {
               class="focus-visible:outline-ring block self-start rounded-[4px] focus-visible:outline-2"
               :aria-label="book.title || t('statistics.myReading.untitled')"
             >
-              <MyReadingCover
+              <StatisticsCover
                 :book-id="book.bookId"
                 :title="book.title"
                 :has-cover="book.hasCover"

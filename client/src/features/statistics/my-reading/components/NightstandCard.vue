@@ -4,12 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { BookOpen, ChevronDown, ChevronRight, Headphones, Pause } from '@lucide/vue'
 import type { NightstandBook, NightstandResponse } from '@bookorbit/types'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingCover from './MyReadingCover.vue'
-import MyReadingEmpty from './MyReadingEmpty.vue'
-import { LISTENING_HUE, hueColor } from '../composables/useMyReadingColors'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsCover from '../../shared/components/StatisticsCover.vue'
+import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
+import { SECOND_HUE, hueColor } from '../../shared/composables/useStatisticsColors'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { diffDays, formatSpan, localDay } from '../lib/format'
+import { diffDays, formatSpan, localDay } from '../../shared/lib/format'
 
 const SHOWN = 5
 
@@ -19,7 +19,7 @@ const expanded = ref(false)
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const today = localDay(new Date().toISOString(), zone)
-const listeningColor = hueColor(LISTENING_HUE)
+const listeningColor = hueColor(SECOND_HUE)
 
 const books = computed(() => data.value?.books ?? [])
 const shown = computed(() => (expanded.value ? books.value : books.value.slice(0, SHOWN)))
@@ -44,7 +44,7 @@ function toggleExpanded() {
 </script>
 
 <template>
-  <MyReadingCard
+  <StatisticsCard
     :title="t('statistics.myReading.nightstand.title')"
     :icon="BookOpen"
     :hue="135"
@@ -52,7 +52,7 @@ function toggleExpanded() {
     :error="error && !data"
     :skeleton-height="350"
   >
-    <MyReadingEmpty
+    <StatisticsEmpty
       v-if="!books.length"
       :icon="BookOpen"
       :title="t('statistics.myReading.nightstand.empty.title')"
@@ -65,7 +65,7 @@ function toggleExpanded() {
             :to="{ name: 'book-detail', params: { bookId: book.bookId } }"
             class="group focus-visible:outline-ring grid h-[70px] grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 rounded-sm focus-visible:outline-2"
           >
-            <MyReadingCover
+            <StatisticsCover
               :book-id="book.bookId"
               :title="book.title"
               :has-cover="book.hasCover"
@@ -143,5 +143,5 @@ function toggleExpanded() {
         <template #title>{{ nearest?.title || t('statistics.myReading.untitled') }}</template>
       </i18n-t>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>

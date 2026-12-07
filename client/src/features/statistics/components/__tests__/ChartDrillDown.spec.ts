@@ -52,13 +52,24 @@ function makeRouter() {
   })
 }
 
-async function mountDrillDown(hit: ChartDrillDownHit, option: Record<string, unknown> = {}) {
+async function mountDrillDown(
+  hit: ChartDrillDownHit,
+  option: Record<string, unknown> = {},
+  extra: { targets?: ChartDrillDownTarget[]; seriesIndex?: number; indexAtPixel?: (chart: unknown, x: number, y: number) => number | null } = {},
+) {
   const router = makeRouter()
   await router.push('/statistics')
   await router.isReady()
   const push = vi.spyOn(router, 'push')
   const wrapper = mount(ChartDrillDown, {
-    props: { option, targets: TARGETS, label: 'Genre Distribution', hit },
+    props: {
+      option,
+      targets: extra.targets ?? TARGETS,
+      label: 'Genre Distribution',
+      hit,
+      seriesIndex: extra.seriesIndex,
+      indexAtPixel: extra.indexAtPixel,
+    },
     global: { plugins: [router, createPinia()] },
     attachTo: document.body,
   })
@@ -223,5 +234,53 @@ describe('ChartDrillDown', () => {
 
     await wrapper.findAll('a')[2]!.trigger('focus')
     expect(chartApi.dispatchAction).toHaveBeenCalledWith({ type: 'dataZoom', dataZoomIndex: 0, startValue: 2, endValue: 3 })
+  })
+
+  it('opens the entries of a chosen series and ignores the others', async () => {
+    const mounted = await mountDrillDown('item', {}, { seriesIndex: 1 })
+    wrapper = mounted.wrapper
+
+    mounted.chart.vm.$emit('click', seriesClick(2))
+    expect(mounted.push).not.toHaveBeenCalled()
+
+    mounted.chart.vm.$emit('click', { ...seriesClick(2), seriesIndex: 1 })
+    expect(mounted.push).toHaveBeenCalledWith(TARGETS[1]!.to)
+
+    await wrapper.findAll('a')[0]!.trigger('focus')
+    expect(chartApi.dispatchAction).toHaveBeenCalledWith({ type: 'showTip', seriesIndex: 1, dataIndex: 1 })
+  })
+
+  it('tells nodes from edges that share an index, and shows a focused edge by its highlight alone', async () => {
+    const targets: ChartDrillDownTarget[] = [
+      { dataIndex: 0, dataType: 'node', text: 'EPUB, 418 books', to: { name: 'genre-detail', params: { id: 1 } } },
+      { dataIndex: 0, dataType: 'edge', text: 'Novels in EPUB, 400 books', to: { name: 'genre-detail', params: { id: 2 } } },
+    ]
+    const mounted = await mountDrillDown('item', {}, { targets })
+    wrapper = mounted.wrapper
+
+    mounted.chart.vm.$emit('click', { ...seriesClick(0), dataType: 'edge' })
+    expect(mounted.push).toHaveBeenCalledWith(targets[1]!.to)
+    mounted.chart.vm.$emit('click', { ...seriesClick(0), dataType: 'node' })
+    expect(mounted.push).toHaveBeenLastCalledWith(targets[0]!.to)
+
+    expect(wrapper.findAll('a')).toHaveLength(2)
+    await wrapper.findAll('a')[1]!.trigger('focus')
+    expect(chartApi.dispatchAction).toHaveBeenCalledWith({ type: 'highlight', seriesIndex: 0, dataIndex: 0, dataType: 'edge' })
+    expect(chartApi.dispatchAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'showTip', dataType: 'edge' }))
+  })
+
+  it('opens the entry a chart finds under the pointer itself', async () => {
+    const indexAtPixel = vi.fn<(chart: unknown, x: number, y: number) => number | null>((_chart, x) => (x > 100 ? 3 : null))
+    const mounted = await mountDrillDown('pixel', {}, { indexAtPixel })
+    wrapper = mounted.wrapper
+
+    mounted.chart.vm.$emit('zr:mousemove', { offsetX: 150, offsetY: 10 })
+    expect(chartApi.setCursorStyle).toHaveBeenCalledWith('pointer')
+
+    mounted.chart.vm.$emit('zr:click', { offsetX: 50, offsetY: 10, event: new MouseEvent('click', { button: 0 }) })
+    expect(mounted.push).not.toHaveBeenCalled()
+    mounted.chart.vm.$emit('zr:click', { offsetX: 150, offsetY: 10, event: new MouseEvent('click', { button: 0 }) })
+    expect(mounted.push).toHaveBeenCalledWith(TARGETS[2]!.to)
+    expect(indexAtPixel).toHaveBeenCalledWith(expect.anything(), 150, 10)
   })
 })

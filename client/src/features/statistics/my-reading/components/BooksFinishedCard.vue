@@ -6,19 +6,19 @@ import { BookCheck } from '@lucide/vue'
 import type { FinishedBooksResponse } from '@bookorbit/types'
 import { READING_STATS_ROLLING_PERIOD } from '@bookorbit/types'
 import AppChart from '@/components/charts/AppChart.vue'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingEmpty from './MyReadingEmpty.vue'
-import MyReadingSegmented from './MyReadingSegmented.vue'
-import { useMyReadingColors, withAlpha } from '../composables/useMyReadingColors'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
+import StatisticsSegmented from '../../shared/components/StatisticsSegmented.vue'
+import { useStatisticsColors, withAlpha } from '../../shared/composables/useStatisticsColors'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { CHART_FONT, chartStyle, verticalGradient } from '../lib/chart-style'
-import { formatCount, monthName } from '../lib/format'
+import { CHART_FONT, chartStyle, verticalGradient } from '../../shared/lib/chart-style'
+import { formatCount, monthName } from '../../shared/lib/format'
 
 type Range = 'period' | 'all'
 
 const { t } = useI18n()
 const { data, loading, error } = useMyReadingQuery<FinishedBooksResponse>('finished-books')
-const colors = useMyReadingColors()
+const colors = useStatisticsColors()
 const isPhone = useBreakpoints(breakpointsTailwind).smaller('md')
 const range = ref<Range>('period')
 
@@ -143,9 +143,9 @@ const option = computed(() => {
         symbol: 'circle',
         symbolSize: (_value: unknown, params: { dataIndex: number }) => (params.dataIndex === currentIndex.value ? 9 : 0),
         showSymbol: true,
-        lineStyle: { width: 2.5, color: c.reading, cap: 'round' },
-        itemStyle: { color: c.reading, borderColor: c.card, borderWidth: 2 },
-        areaStyle: { color: verticalGradient(c.reading, 0.28) },
+        lineStyle: { width: 2.5, color: c.accent, cap: 'round' },
+        itemStyle: { color: c.accent, borderColor: c.card, borderWidth: 2 },
+        areaStyle: { color: verticalGradient(c.accent, 0.28) },
         endLabel: { show: true, formatter: '{c}', color: c.foreground, fontWeight: 600, fontSize: 13, fontFamily: CHART_FONT, distance: 8 },
       },
     ]
@@ -173,8 +173,8 @@ const option = computed(() => {
       yAxisIndex: 1,
       data: monthly.value.map((n, i) => (i > currentIndex.value ? null : n)),
       barWidth: phone ? 10 : 16,
-      itemStyle: { color: withAlpha(c.reading, 0.5), borderRadius: [3, 3, 0, 0] },
-      emphasis: { itemStyle: { color: c.reading } },
+      itemStyle: { color: withAlpha(c.accent, 0.5), borderRadius: [3, 3, 0, 0] },
+      emphasis: { itemStyle: { color: c.accent } },
       label: {
         show: !phone,
         position: 'top',
@@ -227,8 +227,8 @@ const option = computed(() => {
       smoothMonotone: 'x',
       symbol: 'none',
       z: isNow ? 3 : 2,
-      lineStyle: { width: isNow ? 2.5 : 1.5, color: isNow ? c.reading : c.mutedForeground, opacity: isNow ? 1 : 0.75 },
-      areaStyle: isNow ? { color: verticalGradient(c.reading, 0.22) } : undefined,
+      lineStyle: { width: isNow ? 2.5 : 1.5, color: isNow ? c.accent : c.mutedForeground, opacity: isNow ? 1 : 0.75 },
+      areaStyle: isNow ? { color: verticalGradient(c.accent, 0.22) } : undefined,
       endLabel: {
         show: true,
         formatter: `${year}: {c}`,
@@ -254,12 +254,12 @@ const finishedText = computed(() => t('statistics.myReading.finished.countFinish
 </script>
 
 <template>
-  <MyReadingCard :title="t('statistics.myReading.finished.title')" :icon="BookCheck" :hue="45" :loading="loading && !data" :error="error && !data">
+  <StatisticsCard :title="t('statistics.myReading.finished.title')" :icon="BookCheck" :hue="45" :loading="loading && !data" :error="error && !data">
     <template v-if="hasAny" #controls>
-      <MyReadingSegmented v-model="range" :options="rangeOptions" :label="t('statistics.myReading.finished.range.label')" />
+      <StatisticsSegmented v-model="range" :options="rangeOptions" :label="t('statistics.myReading.finished.range.label')" />
     </template>
 
-    <MyReadingEmpty
+    <StatisticsEmpty
       v-if="!hasAny"
       :icon="BookCheck"
       :title="t('statistics.myReading.finished.empty.title')"
@@ -310,5 +310,5 @@ const finishedText = computed(() => t('statistics.myReading.finished.countFinish
         <template #goal>{{ goal }}</template>
       </i18n-t>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>

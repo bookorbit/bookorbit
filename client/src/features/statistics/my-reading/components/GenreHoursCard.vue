@@ -5,19 +5,19 @@ import { useRouter } from 'vue-router'
 import { LibraryBig } from '@lucide/vue'
 import type { GenreHoursResponse } from '@bookorbit/types'
 import AppChart from '@/components/charts/AppChart.vue'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingEmpty from './MyReadingEmpty.vue'
-import { useMyReadingColors, withAlpha } from '../composables/useMyReadingColors'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
+import { useStatisticsColors, withAlpha } from '../../shared/composables/useStatisticsColors'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { CHART_FONT, chartStyle, escapeHtml } from '../lib/chart-style'
-import { formatHours, formatShare, formatSpan } from '../lib/format'
+import { CHART_FONT, chartStyle, escapeHtml } from '../../shared/lib/chart-style'
+import { formatHours, formatShare, formatSpan } from '../../shared/lib/format'
 
 const GENRE_HUES = [0, 72, 144, 216, 288, 36, 108]
 
 const { t } = useI18n()
 const router = useRouter()
 const { data, loading, error } = useMyReadingQuery<GenreHoursResponse>('genre-hours')
-const colors = useMyReadingColors()
+const colors = useStatisticsColors()
 const chartRef = useTemplateRef<InstanceType<typeof AppChart>>('chart')
 
 const total = computed(() => data.value?.totalSeconds ?? 0)
@@ -121,7 +121,7 @@ const option = computed(() => {
 const legend = computed(() =>
   nodes.value.map((node) => ({
     name: node.name,
-    color: node.itemStyle?.color ?? colors.value.reading,
+    color: node.itemStyle?.color ?? colors.value.accent,
     value: `${formatHours(node.value)} · ${formatShare(node.value, total.value)}`,
   })),
 )
@@ -145,8 +145,8 @@ function handleChartClick(params: { data?: { bookId?: number } }) {
 </script>
 
 <template>
-  <MyReadingCard :title="t('statistics.myReading.genres.title')" :icon="LibraryBig" :hue="180" :loading="loading && !data" :error="error && !data">
-    <MyReadingEmpty
+  <StatisticsCard :title="t('statistics.myReading.genres.title')" :icon="LibraryBig" :hue="180" :loading="loading && !data" :error="error && !data">
+    <StatisticsEmpty
       v-if="!hasData"
       :icon="LibraryBig"
       :title="t('statistics.myReading.genres.empty.title')"
@@ -196,5 +196,5 @@ function handleChartClick(params: { data?: { bookId?: number } }) {
       </i18n-t>
       <template v-else>{{ t('statistics.myReading.genres.insight.noneNamed', { hours: insight.none }) }}</template>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>

@@ -6,11 +6,11 @@ import { CalendarDays } from '@lucide/vue'
 import type { ReadingCalendarResponse } from '@bookorbit/types'
 import { READING_STATS_ROLLING_PERIOD } from '@bookorbit/types'
 import { formatDate } from '@/i18n/formatters'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingSegmented from './MyReadingSegmented.vue'
-import { useMyReadingColors, withAlpha } from '../composables/useMyReadingColors'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsSegmented from '../../shared/components/StatisticsSegmented.vue'
+import { useStatisticsColors, withAlpha } from '../../shared/composables/useStatisticsColors'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { useHoverTip, type HoverTipContent } from '../composables/useHoverTip'
+import { useHoverTip, type HoverTipContent } from '../../shared/composables/useHoverTip'
 import { useReadingDayDrawer } from '../composables/useReadingDayDrawer'
 import {
   CALENDAR_OPACITIES,
@@ -36,13 +36,13 @@ import {
   parseDay,
   weekdayName,
   weekdayOf,
-} from '../lib/format'
+} from '../../shared/lib/format'
 
 type ColourBy = 'time' | CalendarDimension
 
 const { t } = useI18n()
 const { data, loading, error } = useMyReadingQuery<ReadingCalendarResponse>('reading-calendar')
-const colors = useMyReadingColors()
+const colors = useStatisticsColors()
 const tip = useHoverTip()
 const drawer = useReadingDayDrawer()
 const isPhone = useBreakpoints(breakpointsTailwind).smaller('md')
@@ -86,7 +86,7 @@ const categoryColors = computed(() => {
   if (!b) return result
   let next = 0
   for (const key of b.categories) {
-    if (b.dimension === 'medium') result.set(key, key === 'listening' ? c.listening : c.reading)
+    if (b.dimension === 'medium') result.set(key, key === 'listening' ? c.second : c.accent)
     else if (key === OTHER_CATEGORY) result.set(key, withAlpha(c.mutedForeground, 0.55))
     else if (b.dimension === 'device') {
       const hue = isKnownDevice(key) ? DEVICE_HUES[key] : null
@@ -121,17 +121,17 @@ function fillFor(day: string): string {
   const b = breakdown.value
   if (!b) {
     const level = calendarLevel(totalOf(day))
-    return level < 0 ? c.muted : withAlpha(c.reading, CALENDAR_OPACITIES[level]!)
+    return level < 0 ? c.muted : withAlpha(c.accent, CALENDAR_OPACITIES[level]!)
   }
   const values = b.byDay.get(day)
   if (isolated.value) {
     const level = calendarLevel(values?.get(isolated.value) ?? 0)
-    return level < 0 ? c.muted : withAlpha(categoryColors.value.get(isolated.value) ?? c.reading, CALENDAR_OPACITIES[level]!)
+    return level < 0 ? c.muted : withAlpha(categoryColors.value.get(isolated.value) ?? c.accent, CALENDAR_OPACITIES[level]!)
   }
   if (!values) return c.muted
   const top = leadingCategory(values)
   const level = calendarLevel(totalOf(day))
-  return level < 0 || top === null ? c.muted : withAlpha(categoryColors.value.get(top) ?? c.reading, Math.max(0.45, CALENDAR_OPACITIES[level]!))
+  return level < 0 || top === null ? c.muted : withAlpha(categoryColors.value.get(top) ?? c.accent, Math.max(0.45, CALENDAR_OPACITIES[level]!))
 }
 
 function sessionsLine(day: string): string {
@@ -305,7 +305,7 @@ const footStats = computed(() => {
 })
 
 function rampColor(): string {
-  return isolated.value ? (categoryColors.value.get(isolated.value) ?? colors.value.reading) : colors.value.reading
+  return isolated.value ? (categoryColors.value.get(isolated.value) ?? colors.value.accent) : colors.value.accent
 }
 const ramp = computed(() => {
   const base = rampColor()
@@ -345,7 +345,7 @@ const daysReadText = computed(() => t('statistics.myReading.band.dayCount', { co
 </script>
 
 <template>
-  <MyReadingCard
+  <StatisticsCard
     :title="t('statistics.myReading.calendar.title')"
     :icon="CalendarDays"
     :hue="0"
@@ -356,7 +356,7 @@ const daysReadText = computed(() => t('statistics.myReading.band.dayCount', { co
     <template v-if="hasData" #controls>
       <div class="flex flex-none items-center gap-2 max-md:flex-wrap">
         <span class="text-muted-foreground text-xs whitespace-nowrap">{{ t('statistics.myReading.calendar.colourBy') }}</span>
-        <MyReadingSegmented v-model="by" :options="byOptions" :label="t('statistics.myReading.calendar.colourBy')" />
+        <StatisticsSegmented v-model="by" :options="byOptions" :label="t('statistics.myReading.calendar.colourBy')" />
       </div>
     </template>
 
@@ -513,5 +513,5 @@ const daysReadText = computed(() => t('statistics.myReading.band.dayCount', { co
         <template #secondDays>{{ ledTop[1] ? formatCount(ledTop[1][1]) : '' }}</template>
       </i18n-t>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>

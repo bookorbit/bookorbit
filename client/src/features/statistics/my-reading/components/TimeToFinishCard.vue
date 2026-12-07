@@ -6,16 +6,16 @@ import { Hourglass } from '@lucide/vue'
 import type { FinishedBook, FinishedBooksResponse } from '@bookorbit/types'
 import AppChart from '@/components/charts/AppChart.vue'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingEmpty from './MyReadingEmpty.vue'
-import { useMyReadingColors, withAlpha } from '../composables/useMyReadingColors'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
+import { useStatisticsColors, withAlpha } from '../../shared/composables/useStatisticsColors'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { CHART_FONT, chartStyle, escapeHtml } from '../lib/chart-style'
-import { diffDays, formatShortDay } from '../lib/format'
+import { CHART_FONT, chartStyle, escapeHtml } from '../../shared/lib/chart-style'
+import { diffDays, formatShortDay } from '../../shared/lib/format'
 
 const { t } = useI18n()
 const { data, loading, error } = useMyReadingQuery<FinishedBooksResponse>('finished-books')
-const colors = useMyReadingColors()
+const colors = useStatisticsColors()
 const { coverUrl } = useCoverVersions()
 const isPhone = useBreakpoints(breakpointsTailwind).smaller('md')
 const box = useTemplateRef<HTMLElement>('box')
@@ -60,7 +60,7 @@ const option = computed(() => {
       }
     }
     placed.push([x, y])
-    return { value: [position(item.days), y], item, itemStyle: { color: item.book.listened ? c.listening : c.reading } }
+    return { value: [position(item.days), y], item, itemStyle: { color: item.book.listened ? c.second : c.accent } }
   })
   const ticks = TICKS.filter(([days]) => days <= maxDays)
   const tickValues = ticks.map(([days]) => position(days))
@@ -124,14 +124,14 @@ const option = computed(() => {
 </script>
 
 <template>
-  <MyReadingCard
+  <StatisticsCard
     :title="t('statistics.myReading.timeToFinish.title')"
     :icon="Hourglass"
     :hue="270"
     :loading="loading && !data"
     :error="error && !data"
   >
-    <MyReadingEmpty
+    <StatisticsEmpty
       v-if="!items.length"
       :icon="Hourglass"
       :title="t('statistics.myReading.timeToFinish.empty.title')"
@@ -144,12 +144,12 @@ const option = computed(() => {
       <div class="text-muted-foreground mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs">
         <span class="flex flex-wrap gap-x-3.5 gap-y-1">
           <span class="inline-flex items-center gap-1.5"
-            ><i class="size-2.5 rounded-full" :style="{ background: colors.reading }" aria-hidden="true" />{{
+            ><i class="size-2.5 rounded-full" :style="{ background: colors.accent }" aria-hidden="true" />{{
               t('statistics.myReading.timeToFinish.read')
             }}</span
           >
           <span class="inline-flex items-center gap-1.5"
-            ><i class="size-2.5 rounded-full" :style="{ background: colors.listening }" aria-hidden="true" />{{
+            ><i class="size-2.5 rounded-full" :style="{ background: colors.second }" aria-hidden="true" />{{
               t('statistics.myReading.timeToFinish.listened')
             }}</span
           >
@@ -166,5 +166,5 @@ const option = computed(() => {
         >
       </i18n-t>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>

@@ -6,13 +6,13 @@ import { ChevronDown, Headphones, LibraryBig } from '@lucide/vue'
 import type { FinishedBook, FinishedBooksResponse } from '@bookorbit/types'
 import { READING_STATS_ROLLING_PERIOD } from '@bookorbit/types'
 import { formatDate } from '@/i18n/formatters'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingCover from './MyReadingCover.vue'
-import MyReadingEmpty from './MyReadingEmpty.vue'
-import { LISTENING_HUE, hueColor } from '../composables/useMyReadingColors'
-import { useHoverTip } from '../composables/useHoverTip'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsCover from '../../shared/components/StatisticsCover.vue'
+import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
+import { SECOND_HUE, hueColor } from '../../shared/composables/useStatisticsColors'
+import { useHoverTip } from '../../shared/composables/useHoverTip'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { formatShortDay, monthName, monthOf, parseDay } from '../lib/format'
+import { formatShortDay, monthName, monthOf, parseDay } from '../../shared/lib/format'
 
 const SHOWN_MONTHS = 4
 
@@ -20,7 +20,7 @@ const { t } = useI18n()
 const { data, loading, error } = useMyReadingQuery<FinishedBooksResponse>('finished-books')
 const tip = useHoverTip()
 const showAll = ref(false)
-const listeningColor = hueColor(LISTENING_HUE)
+const listeningColor = hueColor(SECOND_HUE)
 
 const period = computed(() => data.value?.period ?? null)
 const books = computed(() => data.value?.books ?? [])
@@ -94,7 +94,7 @@ function toggleMonths() {
 </script>
 
 <template>
-  <MyReadingCard
+  <StatisticsCard
     :title="t('statistics.myReading.shelf.title')"
     :icon="LibraryBig"
     :hue="225"
@@ -102,7 +102,7 @@ function toggleMonths() {
     :error="error && !data"
     :skeleton-height="240"
   >
-    <MyReadingEmpty
+    <StatisticsEmpty
       v-if="!books.length"
       :icon="LibraryBig"
       :title="t('statistics.myReading.shelf.empty.title')"
@@ -129,7 +129,7 @@ function toggleMonths() {
                 :aria-label="bookLabel(book)"
                 class="group focus-visible:outline-ring block rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2"
               >
-                <MyReadingCover
+                <StatisticsCover
                   :book-id="book.bookId"
                   :title="book.title"
                   :has-cover="book.hasCover"
@@ -179,5 +179,5 @@ function toggleMonths() {
         <template #count>{{ biggest.books.length }}</template>
       </i18n-t>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>

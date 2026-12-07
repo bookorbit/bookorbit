@@ -30,7 +30,11 @@ const userChartIdSet = new Set<StatisticsChartId>(USER_CHART_IDS)
 
 function normalizeCharts(saved: ChartConfigEntry[] | undefined): ChartConfigEntry[] {
   const knownSet = new Set<StatisticsChartId>(KNOWN_CHART_IDS)
-  const filtered = (saved ?? []).filter((e) => knownSet.has(e.id))
+  // Renumbered so cards a build adds land after every kept card, whatever gaps retired ids left.
+  const filtered = (saved ?? [])
+    .filter((e) => knownSet.has(e.id))
+    .sort((a, b) => a.order - b.order)
+    .map((e, order) => ({ ...e, order }))
   const savedIds = new Set(filtered.map((e) => e.id))
   const newEntries: ChartConfigEntry[] = KNOWN_CHART_IDS.filter((id) => !savedIds.has(id)).map((id, i) => ({
     id,

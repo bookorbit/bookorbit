@@ -4,12 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { Timer } from '@lucide/vue'
 import type { ActivitySessionDurationBucket, SessionLengthResponse } from '@bookorbit/types'
 import AppChart from '@/components/charts/AppChart.vue'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingEmpty from './MyReadingEmpty.vue'
-import { useMyReadingColors, withAlpha } from '../composables/useMyReadingColors'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
+import { useStatisticsColors, withAlpha } from '../../shared/composables/useStatisticsColors'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { chartStyle } from '../lib/chart-style'
-import { formatCount, formatMinutes, formatShare, formatShortDay, formatSpan, monthName, monthOf } from '../lib/format'
+import { chartStyle } from '../../shared/lib/chart-style'
+import { formatCount, formatMinutes, formatShare, formatShortDay, formatSpan, monthName, monthOf } from '../../shared/lib/format'
 
 const BUCKETS: ActivitySessionDurationBucket[] = ['short', 'medium', 'long', 'extended']
 const QUARTER_STARTS = new Set(['01', '04', '07', '10'])
@@ -18,7 +18,7 @@ const AXIS_STEPS = [300, 600, 900, 1800, 3600, 7200]
 
 const { t } = useI18n()
 const { data, loading, error } = useMyReadingQuery<SessionLengthResponse>('session-length')
-const colors = useMyReadingColors()
+const colors = useStatisticsColors()
 
 const total = computed(() => (data.value?.buckets ?? []).reduce((sum, b) => sum + b.totalSeconds, 0))
 const hasData = computed(() => total.value > 0)
@@ -84,8 +84,8 @@ const option = computed(() => {
         smoothMonotone: 'x',
         symbol: 'none',
         connectNulls: true,
-        lineStyle: { width: 2, color: c.reading },
-        areaStyle: { color: withAlpha(c.reading, 0.12) },
+        lineStyle: { width: 2, color: c.accent },
+        areaStyle: { color: withAlpha(c.accent, 0.12) },
       },
     ],
   }
@@ -93,8 +93,8 @@ const option = computed(() => {
 </script>
 
 <template>
-  <MyReadingCard :title="t('statistics.myReading.length.title')" :icon="Timer" :hue="337" :loading="loading && !data" :error="error && !data">
-    <MyReadingEmpty
+  <StatisticsCard :title="t('statistics.myReading.length.title')" :icon="Timer" :hue="337" :loading="loading && !data" :error="error && !data">
+    <StatisticsEmpty
       v-if="!hasData"
       :icon="Timer"
       :title="t('statistics.myReading.length.empty.title')"
@@ -135,5 +135,5 @@ const option = computed(() => {
         >
       </i18n-t>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>

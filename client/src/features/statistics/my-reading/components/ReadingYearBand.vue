@@ -6,9 +6,9 @@ import type { ReadingYearResponse } from '@bookorbit/types'
 import { READING_STATS_ROLLING_PERIOD } from '@bookorbit/types'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatNumber } from '@/i18n/formatters'
-import { chipStyle } from '../composables/useMyReadingColors'
+import { chipStyle } from '../../shared/composables/useStatisticsColors'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { diffDays, formatCount, formatHours, formatShare, formatShortDay, monthName, monthOf } from '../lib/format'
+import { diffDays, formatCount, formatHours, formatShare, formatShortDay, monthName, monthOf } from '../../shared/lib/format'
 
 const { t } = useI18n()
 const { data, loading, error } = useMyReadingQuery<ReadingYearResponse>('reading-year')

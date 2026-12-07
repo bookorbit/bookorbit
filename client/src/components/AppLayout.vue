@@ -43,6 +43,7 @@ const GRID_VIEW_NAMES = [
   'LibrariesView',
   'SmartScopesView',
   'CollectionsView',
+  'StatisticsBooksView',
 ]
 
 const viewKey = computed(() => {
@@ -51,6 +52,8 @@ const viewKey = computed(() => {
   if (REQUEST_ROUTE_NAMES.has(name)) return 'requests'
   if (name.startsWith('settings-')) return 'settings'
   if (name.startsWith('tools-')) return 'tools'
+  // The books behind a Library Stats number differ only by the query, so each address is its own page.
+  if (name === 'statistics-books') return route.fullPath
   return route.path
 })
 </script>

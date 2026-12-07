@@ -6,15 +6,15 @@ import { TrendingUp } from '@lucide/vue'
 import type { StopFunnel, StopMedium, StopStage, StoppedBooksResponse, WhereYouStopResponse } from '@bookorbit/types'
 import { READING_STATS_ROLLING_PERIOD } from '@bookorbit/types'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingCover from './MyReadingCover.vue'
-import MyReadingEmpty from './MyReadingEmpty.vue'
-import MyReadingSegmented from './MyReadingSegmented.vue'
-import { useMyReadingColors, withAlpha } from '../composables/useMyReadingColors'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsCover from '../../shared/components/StatisticsCover.vue'
+import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
+import StatisticsSegmented from '../../shared/components/StatisticsSegmented.vue'
+import { useStatisticsColors, withAlpha } from '../../shared/composables/useStatisticsColors'
 import { fetchMyReading, myReadingUrl, useMyReadingPeriod, useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { useHoverTip } from '../composables/useHoverTip'
+import { useHoverTip } from '../../shared/composables/useHoverTip'
 import { useStatisticsConfig } from '../../composables/useStatisticsConfig'
-import { formatCount, formatShare } from '../lib/format'
+import { formatCount, formatShare } from '../../shared/lib/format'
 
 const STAGES: StopStage[] = ['before-25', '25-to-50', '50-to-75', 'after-75']
 const STAGE_KEYS: Record<StopStage, string> = { 'before-25': 'before25', '25-to-50': 'from25', '50-to-75': 'from50', 'after-75': 'after75' }
@@ -24,7 +24,7 @@ const { t } = useI18n()
 const { data, loading, error } = useMyReadingQuery<WhereYouStopResponse>('where-you-stop')
 const { period: periodParam } = useMyReadingPeriod()
 const { filters } = useStatisticsConfig()
-const colors = useMyReadingColors()
+const colors = useStatisticsColors()
 const tip = useHoverTip()
 const medium = ref<StopMedium>('all')
 
@@ -52,7 +52,7 @@ const rows = computed(() => {
   if (!f) return []
   const values = valuesOf(f)
   const prev = previous.value ? valuesOf(previous.value) : null
-  const color = medium.value === 'listening' ? colors.value.listening : colors.value.reading
+  const color = medium.value === 'listening' ? colors.value.second : colors.value.accent
   const names = [
     t('statistics.myReading.stop.rows.started'),
     t('statistics.myReading.stop.rows.p25'),
@@ -134,7 +134,7 @@ function handleStageOpen(stage: StopStage, open: boolean) {
 </script>
 
 <template>
-  <MyReadingCard
+  <StatisticsCard
     :title="t('statistics.myReading.stop.title')"
     :icon="TrendingUp"
     :hue="315"
@@ -143,10 +143,10 @@ function handleStageOpen(stage: StopStage, open: boolean) {
     :skeleton-height="230"
   >
     <template v-if="hasData" #controls>
-      <MyReadingSegmented v-model="medium" :options="mediumOptions" :label="t('statistics.myReading.stop.medium.label')" />
+      <StatisticsSegmented v-model="medium" :options="mediumOptions" :label="t('statistics.myReading.stop.medium.label')" />
     </template>
 
-    <MyReadingEmpty
+    <StatisticsEmpty
       v-if="!hasData"
       :icon="TrendingUp"
       :title="t('statistics.myReading.stop.empty.title')"
@@ -200,7 +200,7 @@ function handleStageOpen(stage: StopStage, open: boolean) {
                       :to="{ name: 'book-detail', params: { bookId: book.bookId } }"
                       class="hover:bg-muted focus-visible:outline-ring grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2 py-1.5 focus-visible:outline-2"
                     >
-                      <MyReadingCover
+                      <StatisticsCover
                         :book-id="book.bookId"
                         :title="book.title"
                         :has-cover="book.hasCover"
@@ -233,5 +233,5 @@ function handleStageOpen(stage: StopStage, open: boolean) {
         <template #total>{{ formatCount(funnel.started) }}</template>
       </i18n-t>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>

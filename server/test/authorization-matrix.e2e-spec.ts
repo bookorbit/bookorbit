@@ -1830,28 +1830,31 @@ describe('Authorization matrix (e2e)', () => {
     });
 
     it('intersects unauthorized library filters for statistics and user-statistics', async () => {
-      const statisticsSummary = await ctx.app.inject({
+      const libraryOverview = await ctx.app.inject({
         method: 'GET',
-        url: `/api/v1/statistics/summary?libraryIds=${libraryB.libraryId}`,
+        url: `/api/v1/statistics/library-overview?libraryIds=${libraryB.libraryId}`,
         headers: authHeader(personas.ownerUser.accessToken),
       });
-      expect(statisticsSummary.statusCode).toBe(200);
-      const statisticsBody = statisticsSummary.json() as {
-        totalBooks: number;
-        totalAuthors: number;
-        totalSeries: number;
-        totalPublishers: number;
-        totalStorageBytes: string | number;
-      };
-      expect(statisticsBody).toEqual(
+      expect(libraryOverview.statusCode).toBe(200);
+      expect(libraryOverview.json()).toEqual(
         expect.objectContaining({
-          totalBooks: 0,
-          totalAuthors: 0,
-          totalSeries: 0,
-          totalPublishers: 0,
+          libraryIds: [],
+          books: 0,
+          authors: 0,
+          series: 0,
+          publishers: 0,
+          storageBytes: 0,
         }),
       );
-      expect(Number(statisticsBody.totalStorageBytes)).toBe(0);
+
+      const lensBooks = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/statistics/books/query?lens=year%3Aunknown&libraryIds=${libraryB.libraryId}`,
+        headers: authHeader(personas.ownerUser.accessToken),
+        payload: { sort: [{ field: 'title', dir: 'asc' }], pagination: { page: 0, size: 50 } },
+      });
+      expect(lensBooks.statusCode, lensBooks.body).toBe(201);
+      expect(lensBooks.json()).toEqual(expect.objectContaining({ items: [], total: 0 }));
 
       const userStatisticsSummary = await ctx.app.inject({
         method: 'GET',

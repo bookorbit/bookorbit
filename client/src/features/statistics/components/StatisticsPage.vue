@@ -13,9 +13,9 @@ import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import { STATISTICS_CHART_META } from '../statistics-chart-meta'
 import { useStatisticsConfig } from '../composables/useStatisticsConfig'
-import StatisticsGrid from './StatisticsGrid.vue'
-import StatisticsSummaryCard from './StatisticsSummaryCard.vue'
+import LibraryStatsTab from '../library/components/LibraryStatsTab.vue'
 import MyReadingTab from '../my-reading/components/MyReadingTab.vue'
+import StatisticsHoverTip from '../shared/components/StatisticsHoverTip.vue'
 import ReadingPeriodPicker from '../my-reading/components/ReadingPeriodPicker.vue'
 
 const {
@@ -135,8 +135,7 @@ function chartMeta(id: StatisticsChartId) {
 }
 
 function chartLabel(id: StatisticsChartId) {
-  const meta = STATISTICS_CHART_META[id]
-  return meta.labelKey ? t(meta.labelKey) : meta.label
+  return t(STATISTICS_CHART_META[id].labelKey)
 }
 
 function setTab(tab: StatisticsTab) {
@@ -230,8 +229,6 @@ function setTab(tab: StatisticsTab) {
       </template>
     </PageTitleRow>
 
-    <StatisticsSummaryCard v-if="loaded.has('library')" v-show="activeTab === 'library'" />
-
     <Sheet v-model:open="configOpen">
       <SheetContent side="right" class="w-[90dvw] max-w-[90dvw] sm:w-[420px] sm:max-w-[420px]">
         <SheetHeader>
@@ -282,10 +279,11 @@ function setTab(tab: StatisticsTab) {
     </Sheet>
 
     <div v-if="loaded.has('library')" v-show="activeTab === 'library'">
-      <StatisticsGrid :charts="visibleLibraryCharts" />
+      <LibraryStatsTab :charts="visibleLibraryCharts" />
     </div>
     <div v-if="loaded.has('user')" v-show="activeTab === 'user'">
       <MyReadingTab :charts="visibleUserCharts" />
     </div>
+    <StatisticsHoverTip />
   </div>
 </template>

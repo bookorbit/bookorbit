@@ -238,7 +238,15 @@ describe('useSeriesCollapsePreference', () => {
 
       await setPreference('global', true)
 
-      expect(prefs.value).toEqual({ global: true, libraries: {}, collections: {}, smartScopes: {}, authorPages: false, taxonomyPages: false })
+      expect(prefs.value).toEqual({
+        global: true,
+        libraries: {},
+        collections: {},
+        smartScopes: {},
+        authorPages: false,
+        taxonomyPages: false,
+        statisticsPages: false,
+      })
     })
 
     it('writes the author pages flag without touching the other scopes', async () => {
@@ -286,6 +294,25 @@ describe('useSeriesCollapsePreference', () => {
       expect(mockApi).toHaveBeenCalledWith(
         '/api/v1/users/me/series-collapse-preferences',
         expect.objectContaining({ body: JSON.stringify({ taxonomyPages: true }) }),
+      )
+    })
+
+    it('writes the Library Stats books flag on its own, and the global default does not leak into it', async () => {
+      const userRef = ref(makeUser({ seriesCollapsePreferences: { global: true, libraries: {}, collections: {}, taxonomyPages: true } }))
+      mockUseAuth.mockReturnValue({ user: userRef } as ReturnType<typeof useAuth>)
+
+      const { setPreference, getEffectivePreference, prefs } = useSeriesCollapsePreference()
+
+      expect(getEffectivePreference({ statisticsPages: true })).toBe(false)
+
+      await setPreference({ statisticsPages: true }, true)
+
+      expect(prefs.value!.statisticsPages).toBe(true)
+      expect(prefs.value!.taxonomyPages).toBe(true)
+      expect(getEffectivePreference({ statisticsPages: true })).toBe(true)
+      expect(mockApi).toHaveBeenCalledWith(
+        '/api/v1/users/me/series-collapse-preferences',
+        expect.objectContaining({ body: JSON.stringify({ statisticsPages: true }) }),
       )
     })
 

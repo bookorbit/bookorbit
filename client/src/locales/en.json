@@ -16953,6 +16953,428 @@
         "emptyDescriptionWithNativeClients": "Read on the web, iOS app, Android app, Apple Watch, KOReader, or Kobo to see your source split."
       }
     },
+    "library": {
+      "band": {
+        "label": "Your library",
+        "books": "Books",
+        "addedThisYear": "{count} this year",
+        "booksEmpty": "Add a library to begin",
+        "storage": "Storage",
+        "storageAverage": "{size} a book on average",
+        "storageEmpty": "Nothing stored yet",
+        "authors": "Authors",
+        "authorsSub": "{series, plural, one {# series} other {# series}}, {publishers, plural, one {# publisher} other {# publishers}}",
+        "authorsEmpty": "No series or publishers yet",
+        "score": "Metadata score",
+        "outOf": "/ {max}",
+        "scoreEmpty": "No books to score",
+        "scoreNone": "No book has a score yet",
+        "scoreNoneLow": "Typical book; none under {score}",
+        "scoreSub": "Typical book; {low}",
+        "lowBooks": "{count, plural, one {# book} other {# books}} under {score}"
+      },
+      "books": "{count, plural, one {# book} other {# books}}",
+      "moreLibraries": "{count, plural, one {# more library not shown} other {# more libraries not shown}}",
+      "health": {
+        "title": "Metadata health",
+        "score": "Score",
+        "scoreCaption": "typical score, out of {max}",
+        "grades": {
+          "excellent": "Excellent",
+          "great": "Great",
+          "good": "Good",
+          "fair": "Fair",
+          "poor": "Poor"
+        },
+        "gradeLabel": "{grade}, scores {low} to {high}: {count, plural, one {# book} other {# books}}",
+        "fresh": {
+          "never": "Never fetched",
+          "recent": "{months, plural, one {Fetched within # month} other {Fetched within # months}}",
+          "stale": "{months, plural, one {Fetched over # month ago} other {Fetched over # months ago}}"
+        },
+        "filesMissing": "Files missing on disk",
+        "radarTitle": "How complete each detail is",
+        "radarHint": "Share of books that have each detail",
+        "allLibraries": "All libraries",
+        "missingTitle": "What is missing",
+        "view": {
+          "label": "Missing details view",
+          "all": "All",
+          "library": "By library"
+        },
+        "fields": {
+          "cover": "Cover",
+          "authors": "Author",
+          "description": "Description",
+          "genres": "Genres",
+          "publisher": "Publisher",
+          "year": "Year",
+          "language": "Language",
+          "isbn": "ISBN",
+          "pages": "Page count"
+        },
+        "gap": {
+          "cover": "cover",
+          "authors": "author",
+          "description": "description",
+          "genres": "genres",
+          "publisher": "publisher",
+          "year": "year",
+          "language": "language",
+          "isbn": "ISBN",
+          "pages": "page count"
+        },
+        "onEveryBook": "On every book",
+        "nothingMissing": "Every book in these libraries has every detail.",
+        "gridLabel": "Books missing each detail, by library",
+        "libraryColumn": "Library",
+        "cellLabel": "{library}, {field}: {count} of {total, plural, one {# book} other {# books}} missing",
+        "gridHint": "Books missing each detail, by library. Darker means a larger share.",
+        "empty": {
+          "title": "Nothing to check yet",
+          "text": "Scores and missing details appear once a library has books."
+        },
+        "insight": {
+          "empty": "How complete your book details are, and what to fix.",
+          "gap": "Typical score {score}. Biggest gap: {field}, missing on {books}.",
+          "gapOnly": "Biggest gap: {field}, missing on {books}.",
+          "complete": "Typical score {score}. Every book has every detail.",
+          "completeOnly": "Every book has every detail."
+        }
+      },
+      "formats": {
+        "title": "Formats",
+        "edgeTip": "{library} in {format}",
+        "edgeEntry": "{library} in {format}, {count, plural, one {# book} other {# books}}",
+        "libraryEntry": "{library}, {count, plural, one {# book} other {# books}}, opens the library",
+        "linksLabel": "Formats and libraries",
+        "hint": "Libraries on the left, formats on the right. A band is the books a library holds in a format.",
+        "empty": {
+          "title": "No files yet",
+          "text": "Formats appear once a library has books."
+        },
+        "insight": {
+          "empty": "Books and storage for each file format.",
+          "single": "Every book is in {format}.",
+          "lead": "{format} is {share} of books; {biggest} takes {storage} of storage."
+        }
+      },
+      "untitled": "Untitled",
+      "unknownAuthor": "Unknown author",
+      "showAll": "Show all {count}",
+      "showTop": "Show top {count}",
+      "showFewer": "Show fewer",
+      "storage": {
+        "title": "Where the space goes",
+        "view": {
+          "label": "View",
+          "map": "Map",
+          "list": "Biggest {count}"
+        },
+        "otherBooks": "Other {format} books",
+        "otherFormats": "Other formats",
+        "otherFiles": "Other files",
+        "tip": "{size} · {share} of storage",
+        "hint": "Inner ring: formats. Outer ring: the biggest books in each. Click a book to open it.",
+        "legendLabel": "Storage by format",
+        "linksLabel": "Biggest books on the ring",
+        "empty": {
+          "title": "No files yet",
+          "text": "The largest books appear here."
+        },
+        "insight": {
+          "empty": "The books that take the most space.",
+          "lead": "{format} files take {share} of the space; the biggest book is {title} at {size}.",
+          "leadOnly": "{format} files take {share} of the space."
+        }
+      },
+      "genres": {
+        "title": "Genres",
+        "view": {
+          "label": "View",
+          "together": "Together",
+          "sizes": "Sizes"
+        },
+        "hintTogether": "A ribbon joins two genres found on the same books. Hover a genre to see its partners.",
+        "hintSizes": "Tile size is the number of books. Click a genre to open it.",
+        "all": "{count, plural, one {All # genre} other {All # genres}}",
+        "pairTip": "{count, plural, one {# book carries both} other {# books carry both}}",
+        "sizeTip": "{count, plural, one {# book} other {# books}} · {share} of the library",
+        "noGenre": "{count, plural, one {# book has no genre} other {# books have no genre}}",
+        "linksLabel": "Genres",
+        "empty": {
+          "title": "No genres yet",
+          "text": "Genres come from book metadata."
+        },
+        "insight": {
+          "empty": "The genres your books carry, and which go together.",
+          "lead": "{genre} leads with {books}.",
+          "leadWithNone": "{genre} leads with {books}; {none}."
+        }
+      },
+      "series": {
+        "title": "Series",
+        "status": {
+          "read": "Read",
+          "reading": "Reading",
+          "unread": "Not started",
+          "missing": "Missing"
+        },
+        "dotTip": "No. {index}: {status}",
+        "owned": "{count, plural, one {# owned} other {# owned}}",
+        "missing": "{count, plural, one {# missing} other {# missing}}",
+        "gapCount": "{count} of {total}",
+        "seeGaps": "See gaps",
+        "empty": {
+          "title": "No series yet",
+          "text": "Series come from book metadata."
+        },
+        "insight": {
+          "empty": "Your longest series, and the ones with gaps.",
+          "gaps": "Series with gaps: {gaps}. {link}",
+          "noGaps": "{total, plural, one {Your # series has no gaps.} other {None of your # series has gaps.}}"
+        }
+      },
+      "published": {
+        "title": "Published when",
+        "unknown": "{count, plural, one {# book has no year} other {# books have no year}}",
+        "hint": "One stripe per year, darker for more books. Click a stripe to open that year.",
+        "linksLabel": "Books by year published",
+        "empty": {
+          "title": "No dates yet",
+          "text": "Publication years come from book metadata."
+        },
+        "insight": {
+          "empty": "The years your books come from.",
+          "lead": "{share} were published since {year}; the oldest is from {oldest}."
+        }
+      },
+      "audiobooks": "{count, plural, one {# audiobook} other {# audiobooks}}",
+      "length": {
+        "title": "Book length",
+        "measure": {
+          "label": "Measure",
+          "pages": "Pages",
+          "hours": "Listening hours"
+        },
+        "pagesRange": "{low} to {high} pages",
+        "pagesFrom": "{low} pages or more",
+        "hoursRange": "{low} to {high} hours",
+        "hoursFrom": "{low} hours or more",
+        "hoursAxis": "{value}h",
+        "orMore": "{value}+",
+        "typical": "Typical {value}",
+        "pageCount": "{count, plural, one {# page} other {# pages}}",
+        "pagesUnknown": "{count, plural, one {# book has no page count} other {# books have no page count}}",
+        "audiobooksKnown": "{count, plural, one {# audiobook with a known length} other {# audiobooks with a known length}}",
+        "hint": "The band is the middle half of the library",
+        "linksPages": "Books by page count",
+        "linksHours": "Audiobooks by listening length",
+        "empty": {
+          "title": "No lengths yet",
+          "text": "Page counts and durations come from book metadata."
+        },
+        "insight": {
+          "empty": "How long your books are, in pages or hours.",
+          "pages": "A typical book runs {pages}; half fall between {low} and {high}.",
+          "hours": "A typical audiobook runs {time}; half fall between {low} and {high}."
+        }
+      },
+      "languages": {
+        "title": "Languages",
+        "otherLanguages": "Other languages",
+        "noLanguageName": "No language",
+        "noLanguage": "{count, plural, one {# book has no language} other {# books have no language}}",
+        "folded": "{spellings, plural, one {# spelling} other {# spellings}} folded into {languages, plural, one {# language} other {# languages}}",
+        "others": "{count, plural, one {# other language} other {# other languages}}",
+        "empty": {
+          "title": "No languages yet",
+          "text": "Languages come from book metadata."
+        },
+        "insight": {
+          "empty": "The languages your books are in.",
+          "lead": "{language} is {share} of the library.",
+          "leadWithOthers": "{language} is {share} of the library, with {others}."
+        }
+      },
+      "narrators": {
+        "title": "Narrators and audio",
+        "audiobooksLabel": "{count, plural, one {audiobook} other {audiobooks}}",
+        "ofAudio": "of audio",
+        "longest": "longest: {title}",
+        "hoursOfAudio": "{hours} of audio",
+        "total": "{count, plural, one {# narrator in all} other {# narrators in all}}",
+        "noNarrator": "{count, plural, one {# audiobook has no narrator} other {# audiobooks have no narrator}}",
+        "empty": {
+          "title": "No audiobooks yet",
+          "text": "This card fills in once a library holds audiobooks."
+        },
+        "insight": {
+          "empty": "Listening time in the library, and who reads it.",
+          "lead": "{audio} in {books}; {narrator} narrates the most.",
+          "audioOnly": "{audio} in {books}."
+        }
+      },
+      "read": {
+        "title": "Read so far",
+        "groups": {
+          "finished": "Finished",
+          "reading": "Reading",
+          "paused": "Paused or dropped",
+          "notStarted": "Not started"
+        },
+        "squareHint": "Each square is 1% of the library",
+        "byLibrary": "By library, share finished in the middle",
+        "ringCount": "{count} of {total}",
+        "ringLabel": "{library}: {count} of {total, plural, one {# book} other {# books}} finished",
+        "finishedOf": "{count} of {total, plural, one {# book} other {# books}}",
+        "notStarted": "{count, plural, one {# is not started} other {# are not started}}",
+        "empty": {
+          "title": "Nothing to read yet",
+          "text": "Your finished, in-progress and unopened books appear here."
+        },
+        "insight": {
+          "empty": "How much of the library you have read.",
+          "lead": "You have finished {finished} ({share}); {rest}.",
+          "leadAllStarted": "You have finished {finished} ({share})."
+        }
+      },
+      "authors": {
+        "title": "Authors",
+        "single": "{count} of {total, plural, one {# author has} other {# authors have}} one book",
+        "empty": {
+          "title": "No authors yet",
+          "text": "Authors come from book metadata."
+        },
+        "insight": {
+          "empty": "The authors with the most books.",
+          "lead": "{author} leads with {books}; {single}."
+        }
+      },
+      "publishers": {
+        "title": "Publishers",
+        "total": "{count, plural, one {# publisher in all} other {# publishers in all}}",
+        "noPublisher": "{count, plural, one {# book has no publisher} other {# books have no publisher}}",
+        "empty": {
+          "title": "No publishers yet",
+          "text": "Publishers come from book metadata."
+        },
+        "insight": {
+          "empty": "The publishers with the most books.",
+          "lead": "{publisher} leads with {books}.",
+          "leadWithNone": "{publisher} leads with {books}; {none}."
+        }
+      },
+      "growth": {
+        "title": "How it grew",
+        "range": {
+          "label": "Range",
+          "oneYear": "1 year",
+          "fiveYears": "5 years",
+          "all": "All"
+        },
+        "split": {
+          "label": "Split",
+          "total": "Total",
+          "format": "By format"
+        },
+        "added": "Added",
+        "other": "Other",
+        "nothingAdded": "Nothing added",
+        "inAll": "{count, plural, one {# book in all} other {# books in all}}",
+        "hint": "Click a bar to open the books added then",
+        "linksLabel": "Books added by month",
+        "linksLabelYears": "Books added by year",
+        "peakBooks": "{count} of {total, plural, one {# book} other {# books}}",
+        "empty": {
+          "title": "No books yet",
+          "text": "Add a library and its books appear here as they arrive."
+        },
+        "insight": {
+          "empty": "Books you add show up here month by month.",
+          "peak": "{books} arrived in {month}, the biggest month."
+        }
+      }
+    },
+    "lens": {
+      "back": "Back to Library Stats",
+      "fromStatistics": "From statistics",
+      "libraries": {
+        "all": "All libraries",
+        "none": "No libraries",
+        "count": "{count, plural, one {# library} other {# libraries}}"
+      },
+      "title": {
+        "missing": {
+          "cover": "Missing a cover",
+          "authors": "Missing an author",
+          "description": "Missing a description",
+          "genres": "Missing genres",
+          "publisher": "Missing a publisher",
+          "year": "Missing a publication year",
+          "language": "Missing a language",
+          "isbn": "Missing an ISBN",
+          "pages": "Missing a page count"
+        },
+        "score": "Metadata score {low} to {high}",
+        "scoreGrade": "{grade} metadata",
+        "scoreUnder": "Metadata score under {score}",
+        "fetchedNever": "Metadata never fetched",
+        "fetchedRecent": "{months, plural, one {Metadata fetched in the last month} other {Metadata fetched in the last # months}}",
+        "fetchedStale": "{months, plural, one {Metadata last fetched over a month ago} other {Metadata last fetched over # months ago}}",
+        "filesMissing": "Files missing on disk",
+        "format": "{format} books",
+        "language": "Books in {language}",
+        "languageNone": "Books with no language",
+        "decade": "Published {start} to {end}",
+        "year": "Published in {year}",
+        "yearUnknown": "No publication year",
+        "pages": "{low} to {high, plural, one {# page} other {# pages}}",
+        "pagesFrom": "{low, plural, one {# page or more} other {# pages or more}}",
+        "pagesAny": "Books with a page count",
+        "pagesUnknown": "No page count",
+        "hours": "Audiobooks of {low} to {high, plural, one {# hour} other {# hours}}",
+        "hoursFrom": "{low, plural, one {Audiobooks of # hour or more} other {Audiobooks of # hours or more}}",
+        "hoursAny": "Audiobooks",
+        "publisher": "Published by {publisher}",
+        "publisherNone": "No publisher",
+        "narrator": "Narrated by {narrator}",
+        "narratorUnknown": "One narrator’s books",
+        "narratorNone": "Audiobooks with no narrator",
+        "genreNone": "No genre",
+        "read": {
+          "finished": "Books you have finished",
+          "reading": "Books you are reading",
+          "paused": "Books you paused or dropped",
+          "notStarted": "Books you have not started"
+        },
+        "addedMonth": "Added in {month}",
+        "addedYear": "Added in {year}"
+      },
+      "filter": {
+        "range": "{low} to {high}",
+        "orMore": "{low} or more",
+        "hoursRange": "{low} to {high, plural, one {# hour} other {# hours}}",
+        "hoursFrom": "{low, plural, one {# hour or more} other {# hours or more}}",
+        "lastFetched": "Last fetched",
+        "never": "never",
+        "withinMonths": "{months, plural, one {within the last month} other {within the last # months}}",
+        "overMonthsAgo": "{months, plural, one {over a month ago} other {over # months ago}}",
+        "missingOnDisk": "missing on disk",
+        "listeningLength": "Listening length",
+        "oneNarrator": "one narrator"
+      },
+      "empty": {
+        "title": "No books here now",
+        "text": "Nothing in these libraries is in this group now. The number on Library Stats can take a moment to catch up."
+      },
+      "loadError": "These books could not be loaded.",
+      "notFound": {
+        "title": "This link does not open any books",
+        "text": "It may be cut short or out of date. Open Library Stats and click a number to see the books behind it.",
+        "action": "Open Library Stats"
+      }
+    },
     "myReading": {
       "loading": "Loading",
       "untitled": "Untitled",

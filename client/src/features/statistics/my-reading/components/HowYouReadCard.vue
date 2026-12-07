@@ -6,18 +6,18 @@ import { Headphones } from '@lucide/vue'
 import type { ReadingCalendarResponse, ReadingStatsDevice } from '@bookorbit/types'
 import AppChart from '@/components/charts/AppChart.vue'
 import { formatNumber } from '@/i18n/formatters'
-import MyReadingCard from './MyReadingCard.vue'
-import MyReadingEmpty from './MyReadingEmpty.vue'
-import { useMyReadingColors, withAlpha } from '../composables/useMyReadingColors'
+import StatisticsCard from '../../shared/components/StatisticsCard.vue'
+import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
+import { useStatisticsColors, withAlpha } from '../../shared/composables/useStatisticsColors'
 import { useMyReadingQuery } from '../composables/useMyReadingQuery'
-import { useHoverTip } from '../composables/useHoverTip'
-import { chartStyle, escapeHtml, swatchHtml } from '../lib/chart-style'
+import { useHoverTip } from '../../shared/composables/useHoverTip'
+import { chartStyle, escapeHtml, swatchHtml } from '../../shared/lib/chart-style'
 import { DEVICE_HUES, DEVICE_LABEL_KEYS, isKnownDevice } from '../lib/devices'
-import { formatHours, formatShare, formatShareFloor, formatSpan, monthName } from '../lib/format'
+import { formatHours, formatShare, formatShareFloor, formatSpan, monthName } from '../../shared/lib/format'
 
 const { t } = useI18n()
 const { data, loading, error } = useMyReadingQuery<ReadingCalendarResponse>('reading-calendar')
-const colors = useMyReadingColors()
+const colors = useStatisticsColors()
 const tip = useHoverTip()
 const isPhone = useBreakpoints(breakpointsTailwind).smaller('md')
 
@@ -181,8 +181,8 @@ const option = computed(() => {
 </script>
 
 <template>
-  <MyReadingCard :title="t('statistics.myReading.how.title')" :icon="Headphones" :hue="202" :loading="loading && !data" :error="error && !data">
-    <MyReadingEmpty
+  <StatisticsCard :title="t('statistics.myReading.how.title')" :icon="Headphones" :hue="202" :loading="loading && !data" :error="error && !data">
+    <StatisticsEmpty
       v-if="!hasData"
       :icon="Headphones"
       :title="t('statistics.myReading.how.empty.title')"
@@ -218,18 +218,18 @@ const option = computed(() => {
       </div>
       <div class="text-muted-foreground mt-3.5 text-xs">{{ t('statistics.myReading.how.split') }}</div>
       <div class="flex h-2 gap-0.5 overflow-hidden rounded-[5px]" aria-hidden="true">
-        <i class="block h-full" :style="{ width: `${(reading / total) * 100}%`, background: colors.reading }" />
-        <i class="block h-full" :style="{ width: `${(listening / total) * 100}%`, background: colors.listening }" />
+        <i class="block h-full" :style="{ width: `${(reading / total) * 100}%`, background: colors.accent }" />
+        <i class="block h-full" :style="{ width: `${(listening / total) * 100}%`, background: colors.second }" />
       </div>
       <div class="text-foreground mt-2 flex justify-between text-[12.5px]">
         <span class="inline-flex items-center gap-1.5">
-          <i class="size-2.5 flex-none rounded-[3px]" :style="{ background: colors.reading }" aria-hidden="true" />{{
+          <i class="size-2.5 flex-none rounded-[3px]" :style="{ background: colors.accent }" aria-hidden="true" />{{
             t('statistics.myReading.medium.reading')
           }}
           <em class="text-muted-foreground not-italic">{{ formatHours(reading) }} · {{ formatShare(reading, total) }}</em>
         </span>
         <span class="inline-flex items-center gap-1.5">
-          <i class="size-2.5 flex-none rounded-[3px]" :style="{ background: colors.listening }" aria-hidden="true" />{{
+          <i class="size-2.5 flex-none rounded-[3px]" :style="{ background: colors.second }" aria-hidden="true" />{{
             t('statistics.myReading.medium.listening')
           }}
           <em class="text-muted-foreground not-italic">{{ formatHours(listening) }} · {{ formatShare(listening, total) }}</em>
@@ -253,5 +253,5 @@ const option = computed(() => {
         <template #month>{{ peakListeningMonth }}</template>
       </i18n-t>
     </template>
-  </MyReadingCard>
+  </StatisticsCard>
 </template>
