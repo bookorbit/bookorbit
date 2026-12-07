@@ -62,6 +62,35 @@ describe('AuthorImageStorageService', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  /** NAT64, 6to4 and the IPv4-compatible form deliver to the IPv4 address they carry. */
+  it.each([
+    ['64:ff9b::a00:1', 6],
+    ['64:ff9b::a9fe:a9fe', 6],
+    ['2002:c0a8:101::1', 6],
+    ['::7f00:1', 6],
+    ['100.64.0.1', 4],
+  ])('rejects a name that resolves to %s', async (address, family) => {
+    vi.mocked(lookup).mockResolvedValue([{ address, family }] as never);
+    global.fetch = vi.fn();
+
+    await expect(service.saveFromUrl(1, 'https://example.test/image.jpg')).resolves.toBe(false);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('blocks redirects to a name that resolves to a NAT64 private address', async () => {
+    vi.mocked(lookup)
+      .mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }] as never)
+      .mockResolvedValueOnce([{ address: '64:ff9b::7f00:1', family: 6 }] as never);
+    global.fetch = vi.fn().mockResolvedValue({
+      status: 302,
+      ok: false,
+      headers: { get: vi.fn((name: string) => (name === 'location' ? 'https://rebound.example.org/blocked.jpg' : null)) },
+    } as never);
+
+    await expect(service.saveFromUrl(8, 'https://cdn.example.com/author.jpg')).resolves.toBe(false);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('saves image and thumbnail for public hosts and removes old photo files', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
     global.fetch = vi.fn().mockResolvedValue({

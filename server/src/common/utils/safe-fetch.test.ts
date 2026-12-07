@@ -9,7 +9,7 @@ vi.mock('dns/promises', async (importOriginal) => {
 import { lookup } from 'dns/promises';
 
 import { forgetDispatchers, safeFetch } from './safe-fetch';
-import { isPrivateOrLocalAddress } from './ssrf.utils';
+import { isPrivateOrLocalAddress, PrivateAddressException } from './ssrf.utils';
 
 describe('hasNetworkProfile', () => {
   /** The overwhelmingly common case, and it must cost nothing: no agent, no pooling, no undici. */
@@ -54,6 +54,27 @@ describe('safeFetch', () => {
   it('still refuses a private address before any connection is attempted', async () => {
     await expect(safeFetch('http://127.0.0.1:8080/internal')).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  /** NAT64, 6to4 and the IPv4-compatible form each deliver to the IPv4 address they carry. */
+  it.each(['http://[64:ff9b::a00:1]/', 'http://[2002:c0a8:101::1]/', 'http://[::7f00:1]/', 'http://[64:ff9b::169.254.169.254]/'])(
+    'refuses %s before any connection is attempted',
+    async (url) => {
+      await expect(safeFetch(url)).rejects.toThrow(PrivateAddressException);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  /**
+   * A followed redirect would reach its next host with no check at all, so every hop has to come
+   * back to the caller and through `safeFetch` again.
+   */
+  it('never follows a redirect itself', async () => {
+    await safeFetch('https://93.184.216.34/feed');
+    await safeFetch('https://93.184.216.34/feed', { redirect: 'follow' });
+    await safeFetch('https://93.184.216.34/feed', { redirect: 'error' });
+
+    expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toEqual(['manual', 'manual', 'error']);
   });
 
   it('allows a private address where the caller opted in', async () => {
@@ -119,6 +140,19 @@ describe('safeFetch with the address pinned', () => {
     // No socket was opened to either answer: the connect lookup refused before one could be.
     expect(fetchMock).not.toHaveBeenCalled();
     // Both halves of the window are the same call, and the second one is where it closes.
+    expect(vi.mocked(lookup).mock.calls.length).toBeGreaterThan(1);
+  });
+
+  /** The connect lookup reads the same IPv6 forms the pre-flight does. */
+  it.each(['64:ff9b::7f00:1', '2002:a00:1::1', '::a9fe:a9fe'])('refuses a name that answers publicly and then %s', async (address) => {
+    vi.mocked(lookup)
+      .mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }] as never)
+      .mockResolvedValue([{ address, family: 6 }] as never);
+
+    // The cause, not just a failure: with no route to these addresses a connect attempt fails too.
+    const error = await safeFetch('http://rebound.example.com/x', {}, { pinResolvedAddress: true }).catch((caught: unknown) => caught);
+    expect((error as Error).cause).toBeInstanceOf(PrivateAddressException);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(vi.mocked(lookup).mock.calls.length).toBeGreaterThan(1);
   });
 

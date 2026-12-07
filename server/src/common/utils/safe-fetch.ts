@@ -51,20 +51,25 @@ const dispatchers = new Map<string, Dispatcher>();
  *
  * A profile changes only *how* the address is found and which egress carries the request. It never
  * relaxes what is allowed: whatever the resolver returns still has to pass the same policy.
+ *
+ * A redirect is never followed here, whatever `init.redirect` asks: a followed hop would reach its
+ * host with no check at all. The 3xx comes back to the caller, whose next hop goes through
+ * `safeFetch` again and is checked like the first. `redirect: 'error'` is kept as asked.
  */
 export async function safeFetch(rawUrl: string, init: RequestInit = {}, options: SafeFetchOptions = {}): Promise<Response> {
   // A pre-flight so a bad host fails with a clear message rather than as a socket error, and so
   // a caller with no profile behaves exactly as it did before this existed.
   const url = await ensureSafeUrl(rawUrl, options);
+  const request: RequestInit = { ...init, redirect: init.redirect === 'error' ? 'error' : 'manual' };
 
   if (!hasNetworkProfile(options.profile) && !options.pinResolvedAddress) {
-    return fetch(url, init);
+    return fetch(url, request);
   }
 
   const dispatcher = dispatcherFor(options);
   // undici's own fetch, not the global one: the global fetch rejects a dispatcher built from this
   // package, because Node bundles a separate copy of undici and type-checks against its own.
-  return undiciFetch(url.href, { ...(init as Record<string, unknown>), dispatcher } as never) as unknown as Promise<Response>;
+  return undiciFetch(url.href, { ...(request as Record<string, unknown>), dispatcher } as never) as unknown as Promise<Response>;
 }
 
 /** Drop pooled agents, so a settings change is not served by a connection opened under the old one. */
