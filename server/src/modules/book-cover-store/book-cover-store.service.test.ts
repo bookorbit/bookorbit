@@ -4,6 +4,7 @@ import { join } from 'path';
 import sharp from 'sharp';
 
 import { bookCoverDirPath, bookCoverSlotDirPath } from '../../common/book-cover-storage';
+import { compressedTextChunks, progressiveJpeg, withPngChunks } from '../metadata/lib/cover-test-fixtures';
 import type { BookCoverContext, BookCoverSlotRow } from './book-cover-store.repository';
 import { BookCoverStore, pickCoverVersions } from './book-cover-store.service';
 
@@ -431,6 +432,23 @@ describe('BookCoverStore', () => {
       );
       expect(events.emitChanged).toHaveBeenCalledTimes(2);
       expect(await readFile(join(ebookDir, 'cover_extracted.jpg'))).toEqual(extracted);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('stores an uploaded PNG without its text chunks, and refuses a JPEG with too many scans to decode', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cover-store-custom-'));
+    try {
+      const { store } = makeStore(root, context({ media: { hasEbook: true, hasAudio: false }, slots: [] }));
+      const png = await sharp({ create: { width: 60, height: 90, channels: 3, background: { r: 40, g: 120, b: 200 } } })
+        .png()
+        .toBuffer();
+
+      await expect(store.saveCustom(7, 'ebook', withPngChunks(png, compressedTextChunks(20, 8 * 1024 * 1024)))).resolves.toBe(true);
+      expect((await readFile(join(bookCoverSlotDirPath(root, 7, 'ebook'), 'cover_custom.png'))).equals(png)).toBe(true);
+
+      await expect(store.saveCustom(7, 'ebook', progressiveJpeg(64, 101))).rejects.toThrow('Invalid image file');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

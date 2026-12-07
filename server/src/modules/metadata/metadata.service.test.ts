@@ -85,6 +85,7 @@ import { Logger } from '@nestjs/common';
 import { authors, bookAuthors, bookGenres, bookTags, genres, tags } from '../../db/schema';
 import { extractCbzMetadata, type ParsedCbzMetadata } from './lib/cbz-metadata';
 import { extractCbzCover } from './lib/cover-cbz';
+import { compressedTextChunks, pngChunk, pngChunkTypes, pngClaimingSize, progressiveJpeg, withPngChunks } from './lib/cover-test-fixtures';
 import { extractEpubAudioCover, extractEpubCover } from './lib/cover-epub';
 import { extractEpubMetadata } from './lib/epub';
 import { parseBookFilename } from './lib/filename-parser';
@@ -922,6 +923,44 @@ describe('MetadataService', () => {
 
       expect(coverStore.hasActiveSlot).not.toHaveBeenCalled();
       expect(coverStore.saveExtracted).toHaveBeenCalledWith(9, 'ebook', square, { origin: 'provider', overwrite: true });
+    });
+
+    it('moves past a JPEG with too many scans and an image past the pixel limit to the next cover', async () => {
+      const coverStore = makeStore(true);
+      const service = makeService(makeDb().db, undefined, { coverStore });
+      const square = await image(600, 600);
+      serve({
+        'https://img.example/scans.jpg': progressiveJpeg(600, 101),
+        'https://img.example/huge.png': pngClaimingSize(10_000, 10_000),
+        'https://img.example/square.jpg': square,
+      });
+
+      await expect(
+        service.downloadAndSaveCover(
+          [{ url: 'https://img.example/scans.jpg' }, { url: 'https://img.example/huge.png' }, { url: 'https://img.example/square.jpg' }],
+          9,
+          'audio',
+        ),
+      ).resolves.toBe(true);
+
+      expect(coverStore.saveExtracted).toHaveBeenCalledTimes(1);
+      expect(coverStore.saveExtracted).toHaveBeenCalledWith(9, 'audio', square, { origin: 'provider', overwrite: true });
+    });
+
+    it('stores a downloaded PNG without its text chunks, so nothing that reads the cover later inflates them', async () => {
+      const coverStore = makeStore(false);
+      const service = makeService(makeDb().db, undefined, { coverStore });
+      const png = await sharp({ create: { width: 600, height: 600, channels: 3, background: '#336699' } })
+        .png()
+        .toBuffer();
+      const text = [pngChunk('tEXt', Buffer.from('Comment\u0000hello', 'latin1')), ...compressedTextChunks(20, 8 * 1024 * 1024)];
+      serve({ 'https://img.example/art.png': withPngChunks(png, text) });
+
+      await expect(service.downloadAndSaveCover([{ url: 'https://img.example/art.png' }], 9, 'audio')).resolves.toBe(true);
+
+      const stored = vi.mocked(coverStore.saveExtracted).mock.calls[0]![2] as Buffer;
+      expect(pngChunkTypes(stored)).not.toEqual(expect.arrayContaining(['tEXt']));
+      expect(stored.equals(png)).toBe(true);
     });
 
     it('skips a locked slot without downloading', async () => {

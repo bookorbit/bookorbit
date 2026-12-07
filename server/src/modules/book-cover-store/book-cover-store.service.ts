@@ -12,7 +12,6 @@ import {
 import { randomUUID } from 'crypto';
 import { access, copyFile, cp, link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'fs/promises';
 import { basename, join } from 'path';
-import sharp from 'sharp';
 
 import {
   COVER_CUSTOM_FILE_PREFIX,
@@ -28,7 +27,7 @@ import {
 } from '../../common/book-cover-storage';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { isReadAlongBookFile } from '../../common/utils/primary-file-selection.utils';
-import { generateDisplayCover, generateThumbnail, imageExt, normalizeProgressiveJpeg } from '../metadata/lib/cover';
+import { generateDisplayCover, generateThumbnail, imageExt, normalizeProgressiveJpeg, openCoverImage, withoutPngText } from '../metadata/lib/cover';
 import { BookCoverEventsService } from './book-cover-events.service';
 import { classifyCoverShape } from './cover-shape';
 import {
@@ -171,8 +170,8 @@ export class BookCoverStore {
     if (this.isLocked(context, medium)) return false;
     let coverBytes: Buffer;
     try {
-      coverBytes = await normalizeProgressiveJpeg(bytes);
-      await sharp(coverBytes, { failOn: 'error' }).metadata();
+      coverBytes = withoutPngText(await normalizeProgressiveJpeg(bytes));
+      await openCoverImage(coverBytes, 'error').metadata();
     } catch {
       throw new BadRequestException('Invalid image file');
     }
@@ -1028,7 +1027,7 @@ export class BookCoverStore {
 
   private async measure(bytes: Buffer): Promise<{ width: number | null; height: number | null }> {
     try {
-      const metadata = await sharp(bytes, { failOn: 'none' }).metadata();
+      const metadata = await openCoverImage(bytes, 'none').metadata();
       return { width: metadata.width ?? null, height: metadata.height ?? null };
     } catch {
       return { width: null, height: null };
