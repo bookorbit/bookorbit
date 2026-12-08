@@ -1,6 +1,6 @@
 import type { AiEffort, AiSlotEffort } from "./ai";
 import type { AiJobKind, AiJobModels, AiJobQuotaWait } from "./ai-jobs";
-import type { StoryGuidePendingImport, StoryGuidePrevious } from "./story-guide-sharing";
+import type { StoryGuideCounts, StoryGuidePendingImport, StoryGuidePrevious } from "./story-guide-sharing";
 
 /** The AI feature id story guides run under. */
 export const STORY_GUIDE_FEATURE = "story-guides";
@@ -47,6 +47,12 @@ export interface StoryGuideInfo {
   /** Managers only. */
   models?: AiJobModels | null;
   coverage: number;
+  /**
+   * What the guide holds, as numbers and nothing more: no name, line or tie. Counted from the guide as
+   * built, without the fixes made for everyone. Absent from servers without `story-guide-counts`, and
+   * when the guide could not be read.
+   */
+  counts?: StoryGuideCounts;
   format: number;
   /** Built under other text or pipeline rules; Update is offered. */
   outdated: boolean;

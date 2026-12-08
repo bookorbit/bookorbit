@@ -65,6 +65,8 @@ export enum AuditAction {
   BookBulkSetMetadataLock = "book.bulk.set_metadata_lock",
   BookBulkEditMetadata = "book.bulk.edit_metadata",
   BookBulkMoveLibrary = "book.bulk.move_library",
+  BookBulkReadAloud = "book.bulk.read_aloud",
+  BookBulkStoryGuide = "book.bulk.story_guide",
   BulkRunCancel = "book.bulk.run_cancel",
   BookMerge = "book.merge",
   BookLink = "book.link",

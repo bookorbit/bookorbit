@@ -280,6 +280,7 @@ export interface ReadAloudPreferences {
    * language subtag. The book's own language still wins when it is supported.
    */
   defaultLanguage: string | null;
+  defaultGranularity?: ReadAloudGranularity;
 }
 
 export const DEFAULT_READ_ALOUD_PREFERENCES: ReadAloudPreferences = { defaultLanguage: null };

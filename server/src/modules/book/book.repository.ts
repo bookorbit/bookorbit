@@ -1,7 +1,7 @@
 import { patternSeriesMemberships } from '../../db/book-pattern-series';
 import { recordBookFileHashHistory, deleteBookFilesWithHashInvalidation, deleteBooksWithHashInvalidation } from '../../db/book-file-hash-history';
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
-import { SQL, and, asc, count, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { SQL, and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { SUPPORTED_BOOK_FORMATS } from '../upload/upload-validator.service';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
@@ -20,6 +20,7 @@ import type { BookCardLinkInfo, UnscopedBookRecommendation } from '@bookorbit/ty
 import {
   PLAIN_EPUB_FILTER_FORMAT,
   READ_ALONG_FORMAT_PRIORITY,
+  STORY_GUIDE_FEATURE,
   getBookMediaKind,
   isAudioFormat,
   isComicFormat,
@@ -47,11 +48,13 @@ import { bookLastReadAtSql, bookLastReadJoinSql, bookLastReadOnSql, bookLastRead
 import { workCountSql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
 import {
+  aiArtifacts,
   authors,
   bookAuthors,
   bookFileAudioTimelines,
   bookCommunityRatings,
   bookFiles,
+  bookFileTexts,
   bookGenres,
   bookLinks,
   bookMetadata,
@@ -718,6 +721,21 @@ export class BookRepository {
     if (bookIds.length === 0) return [];
     const rows = await this.db.select({ bookId: bookLinks.bookId }).from(bookLinks).where(inArray(bookLinks.bookId, bookIds));
     return rows.map((row) => row.bookId);
+  }
+
+  /**
+   * Which of these books have a file whose text has a built story guide: one query for the page, the
+   * same test as the `storyGuide` filter. Shown to anyone who sees the book, as the guide's status is.
+   */
+  async findBookIdsWithStoryGuide(bookIds: number[]): Promise<Set<number>> {
+    if (bookIds.length === 0) return new Set();
+    const rows = await this.db
+      .selectDistinct({ bookId: bookFiles.bookId })
+      .from(bookFiles)
+      .innerJoin(bookFileTexts, eq(bookFileTexts.fileId, bookFiles.id))
+      .innerJoin(aiArtifacts, and(eq(aiArtifacts.feature, STORY_GUIDE_FEATURE), eq(aiArtifacts.subjectKey, bookFileTexts.textKey)))
+      .where(inArray(bookFiles.bookId, bookIds));
+    return new Set(rows.map((row) => row.bookId));
   }
 
   /**
@@ -1938,6 +1956,17 @@ export class BookRepository {
       .where(eq(bookFiles.bookId, bookId));
   }
 
+  async findReadAloudAudioSource(bookId: number, fileId: number) {
+    const jobs = schema.readAloudJobs;
+    const [row] = await this.db
+      .select({ id: jobs.id, input: jobs.input, map: jobs.audioSourceMap })
+      .from(jobs)
+      .where(and(eq(jobs.bookId, bookId), eq(jobs.outputFileId, fileId), inArray(jobs.status, ['completed', 'completed_with_warnings'])))
+      .orderBy(desc(jobs.completedAt), desc(jobs.id))
+      .limit(1);
+    return row ?? null;
+  }
+
   async findAudioEbookProgressSyncFiles(bookId: number) {
     const [book] = await this.db.select({ primaryFileId: books.primaryFileId }).from(books).where(eq(books.id, bookId)).limit(1);
     if (!book) return null;
@@ -1949,6 +1978,7 @@ export class BookRepository {
         format: bookFiles.format,
         role: bookFiles.role,
         sortOrder: bookFiles.sortOrder,
+        fileHash: bookFiles.fileHash,
         durationSeconds: bookFiles.durationSeconds,
         mediaOverlayAvailable: bookFiles.mediaOverlayAvailable,
         mediaOverlayDurationSeconds: bookFiles.mediaOverlayDurationSeconds,
@@ -2299,13 +2329,17 @@ export class BookRepository {
       .where(inArray(bookFiles.bookId, bookIds));
   }
 
-  async findDeletionAuditBooksByIds(bookIds: number[]): Promise<{ id: number; title: string | null }[]> {
-    if (bookIds.length === 0) return [];
+  findDeletionAuditBooksByIds(bookIds: number[]): Promise<{ id: number; title: string | null }[]> {
+    return this.findTitlesByIds(bookIds);
+  }
+
+  findTitlesByIds(bookIds: number[], scope?: SQL): Promise<{ id: number; title: string | null }[]> {
+    if (bookIds.length === 0) return Promise.resolve([]);
     return this.db
       .select({ id: books.id, title: bookMetadata.title })
       .from(books)
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .where(inArray(books.id, bookIds));
+      .where(and(inArray(books.id, bookIds), scope));
   }
 
   async findRecommendationTitlesByBookIds(bookIds: number[]): Promise<UnscopedBookRecommendation[]> {
@@ -2791,6 +2825,17 @@ export class BookRepository {
       await this.seriesMemberships?.syncPrimaryFromMetadataForBooks(bookIds, executor);
     }
     await executor.update(books).set({ updatedAt: new Date() }).where(inArray(books.id, bookIds));
+  }
+
+  /** For edits that change what a book lists (authors, genres, tags, narrators) without writing a metadata column. */
+  async touchUpdatedAt(bookIds: readonly number[], executor: MetadataUpdateExecutor = this.db): Promise<void> {
+    const uniqueIds = [...new Set(bookIds)];
+    if (uniqueIds.length === 0) return;
+
+    const updatedAt = new Date();
+    for (const ids of chunk(uniqueIds, 1000)) {
+      await executor.update(books).set({ updatedAt }).where(inArray(books.id, ids));
+    }
   }
 
   async upsertProgress(

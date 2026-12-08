@@ -98,6 +98,7 @@ Take your library anywhere with the official native BookOrbit app. Read ebooks, 
 - **Four-Way Sync (Kobo + KOReader + Web + Mobile Apps)**: Progress and annotations flow bidirectionally between Kobo devices, KOReader, the BookOrbit web reader, and the mobile apps. Pick up on any surface where you left off on another, including highlights and deletions.
 - **Read-Along Books**: Turn an EPUB and its audiobook into one synchronized read-along, so you can listen on a walk and carry on reading from the same sentence that evening, with each word highlighted as it is spoken. Your place stays in step across the web reader, the apps, Kobo, and KOReader, and books without audio can be read aloud by a text-to-speech voice.
 - **Spoiler-Free Reading Companion**: Back in a long novel after a break? The mobile apps recap the story so far, remind you who a character is, and answer your questions using only the pages you have already read. It runs on the AI provider you choose (OpenAI, Anthropic, Gemini, OpenRouter, or a local Ollama, LM Studio, or vLLM) with a monthly spending cap, and stays off until an admin turns it on.
+- **Story Guide Sharing**: Export and import `.storyguide` files across servers. Browse, download, and publish public guides at [BookOrbit Guides](https://guides.bookorbit.app/).
 - **KOReader Plugin**: An on-device catalog browser with search, download, and status and rating management, alongside full progress and annotation sync.
 - **Annotations & Highlights**: Highlights from the web reader, the mobile apps, KOReader, and Kobo merge into one searchable hub. Filter by color, style, and source; export as Markdown, CSV, or JSON.
 - **Hardcover, Readwise & StoryGraph Sync**: Push status, progress, reading dates, and ratings to Hardcover on configurable triggers; status and progress to The StoryGraph; and new highlights and notes to Readwise as you create them, from both the web reader and synced devices. Hardcover read history can be pulled back to backfill blank BookOrbit entries.
@@ -186,6 +187,12 @@ Open `http://your-server-ip:3000` and complete setup using your `SETUP_BOOTSTRAP
 
 For the full installation guide including reverse proxy setup, host file permissions, secrets from mounted files, external databases, OIDC hardening, and environment variable reference, see **[bookorbit.app/installation](https://bookorbit.app/installation)**.
 
+<a id="unsupported-storage-configurations"></a>
+
+### Storage requirements
+
+Keep application data, PostgreSQL, and writable paths on local storage. SMB/CIFS and NFS book libraries are supported when the share is mounted read-only and **Read-only library** is enabled in BookOrbit. Use a read-only bind mount in Docker as well. See the [storage guide](docs/STORAGE.md) for setup and scanning.
+
 <a id="managed-hosting"></a>
 
 ## ☁️ Managed Hosting
@@ -222,22 +229,9 @@ The download is pre-configured with your server URL and credentials, so there is
 
 ## 🛠️ Documentation and Contributing
 
-Full documentation lives at **[bookorbit.app](https://bookorbit.app/what-is-bookorbit)**: libraries, metadata, readers, Kobo sync, OPDS, users and permissions, OIDC and more.
-
-**Guides**
-
-- **Book requests**: indexers, download clients, path mappings, automation and the encryption key they need. See the [book requests guide](https://bookorbit.app/book-requests/).
-- **AI providers**: connect OpenAI, Anthropic, Gemini, OpenRouter, a proxy or a local runner for AI features such as story guides, and the `AI_ENCRYPTION_KEY` that keeps provider keys encrypted. See [docs/AI_PROVIDERS.md](docs/AI_PROVIDERS.md).
-- **Read-aloud**: optional STAlign generation and QuartzNet hardware acceleration. See [docs/READ_ALOUD.md](docs/READ_ALOUD.md).
-- **API keys**: script and automation access with read-only, permission and library limits. See [docs/API_KEYS.md](docs/API_KEYS.md).
-- **App attestation**: why a few features answer only the official iOS and Android apps, and what stays open to every client. See [docs/APP_ATTESTATION.md](docs/APP_ATTESTATION.md).
-- **Jobs and bulk actions**: the Jobs page for long-running work, and bulk actions that keep running after the tab closes. See [docs/JOBS.md](docs/JOBS.md).
-- **External metadata providers**: add a source that runs beside BookOrbit, such as FantLab or MangaBaka, with [docs/METADATA_PROVIDERS.md](docs/METADATA_PROVIDERS.md), or build your own with [docs/BUILDING_METADATA_PROVIDERS.md](docs/BUILDING_METADATA_PROVIDERS.md).
-
-**Contributing**
-
-- **Local development**: architecture, first-time setup, running, testing and conventions in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-- **Contributing**: branch naming, test expectations, the PR checklist and commit format in [CONTRIBUTING.md](CONTRIBUTING.md).
+- [User documentation](https://bookorbit.app/what-is-bookorbit) and [feature guides](docs/README.md)
+- [Contributing guide](CONTRIBUTING.md)
+- [Local development](docs/DEVELOPMENT.md)
 
 <a id="support-bookorbit"></a>
 
@@ -256,21 +250,11 @@ If BookOrbit is valuable to you and you would like to support its continued deve
 
 Financial support is entirely optional. Using BookOrbit, recommending it to others, or starring the repository also makes a meaningful difference.
 
-<a id="unsupported-storage-configurations"></a>
-
-## Storage requirements
-
-Book libraries on SMB/CIFS or NFS are supported when the share is mounted read-only and **Read-only library** is enabled under the library's **File updates** settings. Keep application data, PostgreSQL, Book Dock, download and import folders, and writable libraries on local storage. For Docker, pass the book mount to the container as read-only as well. Use a read-only mount wherever BookOrbit or its download clients can reach the same collection.
-
-Use a scheduled scan to discover new or changed files. Enabling **Watch folders** on a read-only library uses polling. For large shares, scheduled scans avoid the ongoing cost of polling. On a writable library, disabling automatic file updates still allows a manual **Write & Rename**. A read-only library blocks that action too. Metadata and cover edits stay in BookOrbit. Deleting a book removes its records and cached covers. A later scan can rediscover the source files.
-
-Writable network storage, FUSE, cloud mounts and distributed filesystems remain unsupported. Writable paths require dependable atomic renames, locking and filesystem consistency.
-
 <a id="repository-activity"></a>
 
 ## 📈 Repository Activity
 
-![BookOrbit repository activity: commits, issues, and pull requests over the last 30 days](https://repobeats.axiom.co/api/embed/f572f532340ae02697af0a164e3839818071be2c.svg)
+[![BookOrbit commit activity over the last 12 months](https://raw.githubusercontent.com/bookorbit/bookorbit/generated-charts/commit-activity.svg)](https://github.com/bookorbit/bookorbit/graphs/commit-activity)
 
 <a id="translations"></a>
 
@@ -282,11 +266,12 @@ When adding user-facing text in code, add the Vue I18n key only to `client/src/l
 
 [![Translation progress](https://raw.githubusercontent.com/bookorbit/bookorbit/generated-charts/translation-progress.svg)](https://crowdin.com/project/bookorbit)
 
+<a id="growth"></a>
 <a id="star-history"></a>
 
-## ⭐ Star History
+## 🚀 Growth
 
-[![BookOrbit GitHub star history](https://raw.githubusercontent.com/bookorbit/bookorbit/generated-charts/star-history.svg)](https://github.com/bookorbit/bookorbit/stargazers)
+[![BookOrbit GitHub stars over time and container image pulls](https://raw.githubusercontent.com/bookorbit/bookorbit/generated-charts/growth.svg)](https://github.com/bookorbit/bookorbit/stargazers)
 
 <a id="help-and-community"></a>
 
@@ -312,7 +297,7 @@ Questions are welcome, even if you are unsure whether something is a bug. Share 
 
 ## 🙏 Credits
 
-BookOrbit's read-aloud generation is built on the work of the [Storyteller](https://gitlab.com/storyteller-platform/storyteller) project. Its open-source libraries, `@storyteller/align` and `@storyteller/ghost-story`, align an ebook with its audiobook to produce the EPUB 3 read-along, and the QuartzNet alignment models come from Storyteller's model registry. Many thanks to the Storyteller team for their incredible work.
+Thanks to the Storyteller team for the libraries and models behind BookOrbit's read-aloud generation. [Storyteller credits](docs/READ_ALOUD.md#credits)
 
 <a id="license-and-attribution"></a>
 

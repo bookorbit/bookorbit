@@ -12,6 +12,7 @@ function makeService() {
     findRecommendationTitlesByBookIds: vi.fn(),
     findById: vi.fn(),
     updateMetadataFields: vi.fn(),
+    findBookIdsWithStoryGuide: vi.fn(),
   };
   const service = new BookReadService(bookRepo as never);
   return { service, bookRepo };
@@ -69,5 +70,16 @@ describe('BookReadService', () => {
 
     await expect(service.updateMetadataFields(3, patch)).resolves.toBeUndefined();
     expect(bookRepo.updateMetadataFields).toHaveBeenCalledWith(3, patch);
+  });
+
+  it('marks the cards of books that have a story guide, with one lookup for the page', async () => {
+    const { service, bookRepo } = makeService();
+    bookRepo.findBookIdsWithStoryGuide.mockResolvedValue(new Set([2]));
+    const cards = [{ id: 1 }, { id: 2 }] as Array<{ id: number; hasStoryGuide?: true }>;
+
+    await service.attachCardGuides(cards as never);
+
+    expect(bookRepo.findBookIdsWithStoryGuide).toHaveBeenCalledExactlyOnceWith([1, 2]);
+    expect(cards.map((card) => card.hasStoryGuide)).toEqual([undefined, true]);
   });
 });

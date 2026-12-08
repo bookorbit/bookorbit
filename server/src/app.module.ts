@@ -100,6 +100,7 @@ import { CustomIconModule } from './modules/custom-icon/custom-icon.module';
 import { AccountActivityModule } from './modules/account-activity/account-activity.module';
 import { SharedReadingInsightsModule } from './modules/shared-reading-insights/shared-reading-insights.module';
 import { BookDuplicatesModule } from './modules/book-duplicates/book-duplicates.module';
+import { BookGenerationModule } from './modules/book-generation/book-generation.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { BookLinkModule } from './modules/book-link/book-link.module';
 import { BookMergeModule } from './modules/book-merge/book-merge.module';
@@ -255,6 +256,7 @@ import { BulkRunsModule } from './modules/bulk-runs/bulk-runs.module';
     JobsModule,
     SetupOverviewModule,
     BulkRunsModule,
+    BookGenerationModule,
   ],
   providers: [
     // Before the audit interceptor, so an audited route records the book the request now lands on.

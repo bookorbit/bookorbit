@@ -1,16 +1,16 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BookCard, BookFileRef, ReadAloudAppInfo, ServerFeature, StoryGuidesAppInfo } from '@bookorbit/types'
 
 import BookCreateMenuItems from '../BookCreateMenuItems.vue'
 import { useStoryGuideBuildRequest } from '@/features/story-guide/composables/useStoryGuideBuildRequest'
+import { useReadAloudMenuRequest } from '@/features/read-aloud/composables/useReadAloudMenuRequest'
 
 const mocks = vi.hoisted(() => ({
   permissions: new Set<string>(),
   demo: false,
   features: [] as string[],
-  push: vi.fn<(to: unknown) => void>(),
 }))
 
 const appInfo = vi.hoisted(() => ({ storyGuides: null as unknown, readAloud: null as unknown }))
@@ -46,8 +46,6 @@ vi.mock('@/features/library/composables/useLibraries', () => ({
   }),
 }))
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
-
 const stubs = {
   DropdownMenuSub: { template: '<div data-testid="create-sub"><slot /></div>' },
   DropdownMenuSubTrigger: { template: '<div><slot /></div>' },
@@ -73,18 +71,19 @@ function labels(wrapper: ReturnType<typeof mountItems>): string[] {
 }
 
 const { request, closeStoryGuideBuild } = useStoryGuideBuildRequest()
+const { request: readAloudRequest, closeReadAloudMenu } = useReadAloudMenuRequest()
 
 beforeEach(() => {
   mocks.permissions = new Set(['library_generate_story_guide', 'library_generate_read_aloud'])
   mocks.demo = false
   mocks.features = ['story-guides']
-  mocks.push.mockReset()
   appInfo.storyGuides = { building: true, served: false }
   appInfo.readAloud = { workerConfigured: true }
 })
 
 afterEach(() => {
   closeStoryGuideBuild()
+  closeReadAloudMenu()
 })
 
 describe('BookCreateMenuItems', () => {
@@ -149,14 +148,12 @@ describe('BookCreateMenuItems', () => {
     expect(request.value).toMatchObject({ bookId: 7, title: 'Dune' })
   })
 
-  it('takes the read-aloud to the Files tab, which opens its dialog', async () => {
+  it('opens the Read Aloud dialog in place with the book and its source file IDs', async () => {
     appInfo.storyGuides = { building: false, served: false }
     const wrapper = mountItems(EPUB_AND_AUDIO)
 
     await wrapper.get('[role="menuitem"]').trigger('click')
-    await flushPromises()
-
-    expect(mocks.push).toHaveBeenCalledWith({ name: 'book-detail', params: { bookId: 7 }, query: { tab: 'files', readAloud: 'create' } })
+    expect(readAloudRequest.value).toMatchObject({ bookId: 7, fileIds: EPUB_AND_AUDIO.files.map((file) => file.id) })
     expect(request.value).toBeNull()
   })
 })

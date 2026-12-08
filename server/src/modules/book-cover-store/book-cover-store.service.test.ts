@@ -5,7 +5,7 @@ import sharp from 'sharp';
 
 import { bookCoverDirPath, bookCoverSlotDirPath } from '../../common/book-cover-storage';
 import type { BookCoverContext, BookCoverSlotRow } from './book-cover-store.repository';
-import { BookCoverStore } from './book-cover-store.service';
+import { BookCoverStore, pickCoverVersions } from './book-cover-store.service';
 
 function slot(medium: 'ebook' | 'audio', source: 'extracted' | 'custom' = 'extracted'): BookCoverSlotRow {
   return {
@@ -207,6 +207,27 @@ describe('BookCoverStore', () => {
 
     expect(findFaceRows).toHaveBeenCalledWith([7]);
     expect(faces.get(7)?.coverAspectRatio).toBe('1/1');
+  });
+
+  it('names the version of each book it can resolve, and leaves out one it cannot', async () => {
+    const { store, repository } = makeStore(join(tmpdir(), 'unused-cover-store'), context());
+    const faceRow = (bookId: number) => ({
+      bookId,
+      libraryCoverAspectRatio: '2/3',
+      primaryFormat: 'epub',
+      primaryReadAlong: false,
+      media: { hasEbook: true, hasAudio: false },
+      legacyVersion: 'x',
+    });
+    Object.assign(repository, { findFaceRows: vi.fn().mockResolvedValue([faceRow(7), faceRow(8)]) });
+    repository.slotsFor.mockResolvedValue(new Map([[7, [slot('ebook')]]]));
+
+    const versions = await store.versionsFor([7, 8, 9]);
+
+    expect([...versions.keys()]).toEqual([7, 8]);
+    expect(versions.get(7)).toMatch(/^ebook:/);
+    expect(versions.get(8)).toBe('legacy:x');
+    expect(pickCoverVersions([8, 9], versions)).toEqual({ 8: 'legacy:x' });
   });
 
   it("resolves the primary file's face and honors explicit strict and fallback reads", async () => {

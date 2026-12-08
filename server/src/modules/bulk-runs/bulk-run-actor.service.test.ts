@@ -16,8 +16,8 @@ function setup() {
   return { service: new BulkRunActorService(auth as never, apiKeys as never), auth, apiKeys };
 }
 
-const sessionRun = { requestedBy: 7, credentialKind: 'session', apiKeyId: null };
-const keyRun = { requestedBy: 7, credentialKind: 'api_key', apiKeyId: 41 };
+const sessionRun = { requestedBy: 7, credentialKind: 'session', apiKeyId: null, kind: 'book-refresh-metadata' } as const;
+const keyRun = { requestedBy: 7, credentialKind: 'api_key', apiKeyId: 41, kind: 'book-refresh-metadata' } as const;
 
 async function stoppedCode(promise: Promise<unknown>): Promise<string | null> {
   const error = await promise.then(
@@ -50,6 +50,15 @@ describe('BulkRunActorService', () => {
   it('stops a run whose requester is gone', async () => {
     const { service } = setup();
     expect(await stoppedCode(service.resolve({ ...sessionRun, requestedBy: null }))).toBe('requester-gone');
+  });
+
+  it('checks the generation permission for the specific batch', async () => {
+    const { service, auth } = setup();
+    const narrator = { ...editor, permissions: [Permission.LibraryGenerateReadAloud] } as RequestUser;
+    auth.findActingUser.mockResolvedValue(narrator);
+    await expect(service.resolve({ ...sessionRun, kind: 'book-read-aloud' })).resolves.toBe(narrator);
+    expect(await stoppedCode(service.resolve({ ...sessionRun, kind: 'book-story-guide' }))).toBe('access-revoked');
+    expect(await stoppedCode(service.resolve(sessionRun))).toBe('access-revoked');
   });
 
   it('acts as the key for a key run and stops when the key is revoked', async () => {

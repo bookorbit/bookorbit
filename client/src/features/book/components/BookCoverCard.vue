@@ -21,6 +21,7 @@ import {
   FolderInput,
   FolderPlus,
   FolderCog,
+  Galaxy,
   Image,
   Layers,
   Lock,
@@ -193,6 +194,8 @@ const hasProgress = computed(() => props.book.readingProgress != null && props.b
 const showProgressBar = computed(() => cardOverlays.value.includes('progress-bar') && hasProgress.value)
 const showFormatOverlay = computed(() => cardOverlays.value.includes('format') && hasFormatBadges.value)
 const showRatingOverlay = computed(() => cardOverlays.value.includes('rating') && props.book.rating != null)
+/** Only where the server says the book has a guide, and the person turned the mark on: it is off by default. */
+const showStoryGuideMark = computed(() => cardOverlays.value.includes('story-guide') && props.book.hasStoryGuide === true && !isMissing.value)
 const showLockStatusPill = computed(() => cardOverlays.value.includes('lock-status') && !props.selectionMode && !isMissing.value)
 const metadataLocked = computed(() => props.book.hasMetadataLocks)
 
@@ -383,6 +386,10 @@ function handleCardClick(event: MouseEvent) {
   }
   if (openInNewTabIfRequested(event, detailsLocation.value)) return
   openBookDetails()
+}
+
+function handleSelectBook(event: MouseEvent) {
+  emit('select', event)
 }
 
 function handleCardAuxClick(event: MouseEvent) {
@@ -674,14 +681,29 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             </div>
           </div>
 
-          <!-- Bottom-left overlay: rating -->
+          <!-- Bottom-left overlay: rating, and the story guide mark beside it -->
           <div
-            v-if="showRatingOverlay && !selectionMode"
-            class="absolute bottom-1.5 left-1.5 z-10 flex items-center gap-0.5 bg-black/60 rounded-full px-1.5 py-0.5 pointer-events-none transition-opacity duration-150"
-            :class="restFadeClass"
+            v-if="(showRatingOverlay || showStoryGuideMark) && !selectionMode"
+            class="absolute bottom-1.5 left-1.5 z-10 flex items-center gap-1 pointer-events-none"
           >
-            <Star class="size-3" :style="{ fill: ratingColor, color: ratingColor }" />
-            <span class="text-[9px] font-bold text-white leading-none">{{ formatNumber(book.ratingExact ?? book.rating ?? 0) }}</span>
+            <div
+              v-if="showRatingOverlay"
+              class="flex items-center gap-0.5 bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
+              :class="restFadeClass"
+            >
+              <Star class="size-3" :style="{ fill: ratingColor, color: ratingColor }" />
+              <span class="text-[9px] font-bold text-white leading-none">{{ formatNumber(book.ratingExact ?? book.rating ?? 0) }}</span>
+            </div>
+            <div
+              v-if="showStoryGuideMark"
+              data-testid="card-story-guide"
+              class="flex items-center justify-center rounded-full bg-black/60 p-1 transition-opacity duration-150"
+              :class="restFadeClass"
+              role="img"
+              :aria-label="t('book.card.storyGuide')"
+            >
+              <Galaxy :size="12" class="text-white" aria-hidden="true" />
+            </div>
           </div>
 
           <!-- Bottom-right overlay: the format badge, in the style the user chose; it places itself -->
@@ -703,18 +725,23 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             :style="{ width: `${book.readingProgress}%` }"
           />
 
-          <div
+          <button
             v-if="selectionMode"
-            class="absolute inset-0 z-30 pointer-events-none rounded-sm"
+            type="button"
+            :aria-label="t('book.card.selectBook', { title: book.title ?? t('book.untitled') })"
+            :aria-pressed="selected === true"
+            class="absolute inset-0 z-30 rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
             :class="selected ? 'bg-primary/20 ring-2 ring-inset ring-primary' : ''"
+            @click.stop="handleSelectBook"
           >
-            <div
+            <span
               class="absolute top-1.5 left-1.5 h-5 w-5 rounded-xs flex items-center justify-center transition-colors"
               :class="selected ? 'bg-primary' : 'bg-black/40 border border-white/50'"
+              aria-hidden="true"
             >
               <Check v-if="selected" class="text-primary-foreground" :size="12" />
-            </div>
-          </div>
+            </span>
+          </button>
 
           <!-- Missing badge -->
           <div v-if="isMissing" class="absolute top-1.5 right-1.5 z-20">

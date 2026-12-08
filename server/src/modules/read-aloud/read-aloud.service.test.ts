@@ -59,7 +59,9 @@ function makeService(
   const notifier = { pushUpdate: vi.fn().mockResolvedValue(undefined), notify: vi.fn().mockResolvedValue(undefined), jobsChanged: vi.fn() };
   const publisher = {
     withHeartbeat: vi.fn().mockImplementation((_id: string, fn: () => Promise<unknown>) => fn()),
-    validate: vi.fn().mockResolvedValue({ report: REPORT_TOTALS, coverage: COVERAGE, warnings: [], requiresReview: false, outputBytes: 10 }),
+    validate: vi
+      .fn()
+      .mockResolvedValue({ report: REPORT_TOTALS, coverage: COVERAGE, warnings: [], requiresReview: false, outputBytes: 10, sourceTracks: null }),
     publish: vi.fn().mockResolvedValue(555),
   };
   const workspace = {
@@ -354,7 +356,7 @@ describe('ReadAloudService job actions', () => {
     expect(job.stage).toBe('publishing');
     await flush();
     expect(publisher.publish).toHaveBeenCalled();
-    expect(jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, [], COVERAGE);
+    expect(jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, [], COVERAGE, null);
     expect(workspace.remove).toHaveBeenCalledWith(JOB_ID);
     expect(notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ status: 'completed' }), 'ready');
   });

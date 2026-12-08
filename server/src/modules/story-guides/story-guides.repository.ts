@@ -1,8 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import {
   STORY_GUIDE_FEATURE,
+  STORY_GUIDE_TEXT_FORMATS,
+  AI_JOB_UNFINISHED_STATUSES,
   type AiJobModels,
   type StoryGuideListDirection,
   type StoryGuideListSort,
@@ -12,7 +14,7 @@ import {
 import { accentInsensitiveIlike, buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
-import { authors, bookAuthors, bookFiles, bookMetadata, books, libraries } from '../../db/schema';
+import { aiArtifacts, aiJobs, authors, bookAuthors, bookFiles, bookFileTexts, bookMetadata, books, libraries } from '../../db/schema';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -27,6 +29,7 @@ export interface StoryGuideBookFile {
 
 export interface StoryGuideBook {
   id: number;
+  status: (typeof books.$inferSelect)['status'];
   primaryFileId: number | null;
   formatPriority: string[] | null;
   title: string | null;
@@ -118,7 +121,13 @@ export class StoryGuidesRepository {
 
   async findBook(bookId: number): Promise<StoryGuideBook | null> {
     const [row] = await this.db
-      .select({ id: books.id, primaryFileId: books.primaryFileId, formatPriority: libraries.formatPriority, title: bookMetadata.title })
+      .select({
+        id: books.id,
+        status: books.status,
+        primaryFileId: books.primaryFileId,
+        formatPriority: libraries.formatPriority,
+        title: bookMetadata.title,
+      })
       .from(books)
       .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
@@ -150,6 +159,45 @@ export class StoryGuidesRepository {
       .where(eq(bookAuthors.bookId, bookId))
       .orderBy(asc(bookAuthors.displayOrder));
     return rows.map((row) => row.name);
+  }
+
+  batchPreviewFiles(bookIds: number[]) {
+    return this.db
+      .select({
+        file: {
+          id: bookFiles.id,
+          bookId: bookFiles.bookId,
+          format: bookFiles.format,
+          role: bookFiles.role,
+          sizeBytes: bookFiles.sizeBytes,
+          mtime: bookFiles.mtime,
+          mediaOverlayAvailable: bookFiles.mediaOverlayAvailable,
+        },
+        primaryFileId: books.primaryFileId,
+        formatPriority: libraries.formatPriority,
+        status: books.status,
+      })
+      .from(bookFiles)
+      .innerJoin(books, eq(books.id, bookFiles.bookId))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .where(and(inArray(books.id, bookIds), inArray(sql<string>`lower(${bookFiles.format})`, STORY_GUIDE_TEXT_FORMATS)))
+      .orderBy(asc(bookFiles.sortOrder), asc(bookFiles.id));
+  }
+
+  batchPreviewText(fileIds: number[]) {
+    return this.db
+      .select({ text: bookFileTexts, artifactKey: aiArtifacts.subjectKey, jobId: aiJobs.id })
+      .from(bookFileTexts)
+      .leftJoin(aiArtifacts, and(eq(aiArtifacts.subjectKey, bookFileTexts.textKey), eq(aiArtifacts.feature, STORY_GUIDE_FEATURE)))
+      .leftJoin(
+        aiJobs,
+        and(
+          eq(aiJobs.subjectKey, bookFileTexts.textKey),
+          eq(aiJobs.feature, STORY_GUIDE_FEATURE),
+          inArray(aiJobs.status, AI_JOB_UNFINISHED_STATUSES),
+        ),
+      )
+      .where(inArray(bookFileTexts.fileId, fileIds));
   }
 
   /** Book titles by id, for labels on the usage page and in notifications. */

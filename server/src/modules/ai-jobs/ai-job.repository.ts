@@ -141,13 +141,31 @@ export class AiJobRepository {
   ) {}
 
   /** Null when the subject already has an unfinished job. */
-  async create(values: Omit<NewAiJobRow, 'status'>): Promise<AiJobRow | null> {
-    const [row] = await this.db
-      .insert(aiJobs)
-      .values({ ...values, status: 'queued' })
-      .onConflictDoNothing()
-      .returning();
-    return this.announce(row ?? null, 'state');
+  async create(values: Omit<NewAiJobRow, 'status'>, onlyWithoutArtifact = false): Promise<AiJobRow | null> {
+    const created = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ai_job.create:${values.feature}`}), hashtext(${values.subjectKey}))`);
+      if (onlyWithoutArtifact) {
+        const [active] = await tx
+          .select({ id: aiJobs.id })
+          .from(aiJobs)
+          .where(and(eq(aiJobs.feature, values.feature), eq(aiJobs.subjectKey, values.subjectKey), inArray(aiJobs.status, UNFINISHED)))
+          .limit(1);
+        if (active) return null;
+        const [artifact] = await tx
+          .select({ key: aiArtifacts.subjectKey })
+          .from(aiArtifacts)
+          .where(and(eq(aiArtifacts.feature, values.feature), eq(aiArtifacts.subjectKey, values.subjectKey)))
+          .limit(1);
+        if (artifact) return null;
+      }
+      const [row] = await tx
+        .insert(aiJobs)
+        .values({ ...values, status: 'queued' })
+        .onConflictDoNothing()
+        .returning();
+      return row ?? null;
+    });
+    return this.announce(created, 'state');
   }
 
   async findByIds(ids: readonly string[]): Promise<AiJobRow[]> {

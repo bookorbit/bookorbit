@@ -56,7 +56,12 @@ import { useLibraries } from '@/features/library/composables/useLibraries'
 import { getProviderColor } from '@/lib/provider-colors'
 import { useCandidateGroups, type CandidateGroup, type CandidateIsbnChoice } from '../composables/useCandidateGroups'
 import { formatLanguageName } from '@/i18n/formatters'
-import { requestLanguageOptions, useRequestDestinationDefault, useRequestLanguageDefault } from '../composables/useRequestDestinationDefault'
+import {
+  requestLanguageOptions,
+  startingFolderId,
+  useRequestDestinationDefault,
+  useRequestLanguageDefault,
+} from '../composables/useRequestDestinationDefault'
 import { submitFailureText, useRequestSubmission } from '../composables/useRequestSubmission'
 import RequestCover from './RequestCover.vue'
 import RequestPairCover from './RequestPairCover.vue'
@@ -135,14 +140,19 @@ const preferredFormats = ref<Record<BookRequestMediaKind, string[]>>({ ebook: []
 const note = ref('')
 const optionsOpen = ref(false)
 const targetLibraryId = ref<number | null>(null)
-const targetFolderId = ref<number | null>(null)
+/**
+ * Only what the requester chose in the folder select. The folder a request carries is derived from
+ * it (see `targetFolderId`), so an untouched form follows the instance default rather than being
+ * stamped with whichever folder the library lists first.
+ */
+const pickedFolderId = ref<number | null>(null)
 /**
  * Where the audiobook half of a pair lands. The ebook half keeps the select a single request uses,
  * and this one starts on the audiobook's own instance default, since the two media are often filed
  * into different libraries.
  */
 const audioTargetLibraryId = ref<number | null>(null)
-const audioTargetFolderId = ref<number | null>(null)
+const pickedAudioFolderId = ref<number | null>(null)
 const activeCoverUrls = ref<Record<string, string | null>>({})
 const failedProviderIcons = ref(new Set<MetadataProviderKey>())
 const expandedMetadataGroups = ref(new Set<string>())
@@ -169,6 +179,22 @@ const settlesOnCreate = computed(() => autoApproves.value || selfFulfils.value)
 const selectedLibrary = computed(() => libraries.value.find((library) => library.id === targetLibraryId.value) ?? null)
 const folders = computed(() => selectedLibrary.value?.folders ?? [])
 const audioFolders = computed(() => libraries.value.find((library) => library.id === audioTargetLibraryId.value)?.folders ?? [])
+
+/** The medium the first select files: the ebook half in a pair, otherwise whatever the toggle is on. */
+const targetMediaKind = computed<BookRequestMediaKind>(() => (pairMode.value ? 'ebook' : mediaKind.value))
+
+/**
+ * The folder a request carries: the requester's pick while it still belongs to the chosen library,
+ * otherwise where that library starts for this medium. Derived rather than written when the library
+ * changes, so switching medium also moves an untouched folder to that medium's default.
+ */
+function folderFor(libraryId: number | null, picked: number | null, kind: BookRequestMediaKind): number | null {
+  const own = libraries.value.find((library) => library.id === libraryId)?.folders ?? []
+  return own.some((folder) => folder.id === picked) ? picked : startingFolderId(libraries.value, libraryId, instanceDefaultFor(kind))
+}
+
+const targetFolderId = computed(() => folderFor(targetLibraryId.value, pickedFolderId.value, targetMediaKind.value))
+const audioTargetFolderId = computed(() => folderFor(audioTargetLibraryId.value, pickedAudioFolderId.value, 'audiobook'))
 const showDestination = computed(() => settlesOnCreate.value || libraries.value.length > 1)
 /**
  * Nowhere for the book to go, which for an auto-approving requester is fatal: nobody decides on
@@ -241,15 +267,6 @@ onMounted(async () => {
   // One library is only worth preselecting for the requester who is also the approver.
   targetLibraryId.value = resolveDestination(libraries.value, undefined, settlesOnCreate.value).libraryId
   audioTargetLibraryId.value = resolveDestination(libraries.value, undefined, settlesOnCreate.value).libraryId
-})
-
-// A folder only means anything inside its own library, so it never outlives the library choice.
-watch(targetLibraryId, () => {
-  targetFolderId.value = folders.value[0]?.id ?? null
-})
-
-watch(audioTargetLibraryId, () => {
-  audioTargetFolderId.value = audioFolders.value[0]?.id ?? null
 })
 
 // Results stream in provider by provider, so annotate as they land rather than once at the end.
@@ -381,24 +398,27 @@ function requestExtras(): { note: string | null; preferredFormats: string[] } {
   return { note: note.value.trim() || null, preferredFormats: [...activeFormats.value] }
 }
 
+// A folder only means anything inside its own library, so a pick never outlives the library choice.
 function handleLibraryChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
   targetLibraryId.value = value === '' ? null : Number(value)
+  pickedFolderId.value = null
 }
 
 function handleFolderChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  targetFolderId.value = value === '' ? null : Number(value)
+  pickedFolderId.value = value === '' ? null : Number(value)
 }
 
 function handleAudioLibraryChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
   audioTargetLibraryId.value = value === '' ? null : Number(value)
+  pickedAudioFolderId.value = null
 }
 
 function handleAudioFolderChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  audioTargetFolderId.value = value === '' ? null : Number(value)
+  pickedAudioFolderId.value = value === '' ? null : Number(value)
 }
 
 const providerLabels = computed(() => new Map(providers.value.map((provider) => [provider.key, provider.label])))

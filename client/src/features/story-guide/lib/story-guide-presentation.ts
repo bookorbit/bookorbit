@@ -1,4 +1,12 @@
-import type { AiJobModels, StoryGuideBuildReason, StoryGuideEstimate, StoryGuideJob, StoryGuideSource, StoryGuideStatus } from '@bookorbit/types'
+import type {
+  AiJobModels,
+  StoryGuideBuildReason,
+  StoryGuideCounts,
+  StoryGuideEstimate,
+  StoryGuideJob,
+  StoryGuideSource,
+  StoryGuideStatus,
+} from '@bookorbit/types'
 
 /** Something a manager can do to a book's guide, from the card's menu or a row's own button. */
 export type StoryGuideAction =
@@ -25,13 +33,26 @@ export type StoryGuideAction =
   | 'import'
   /** Opens an imported guide that waits for a decision. */
   | 'decideImport'
+  /** Opens what the guide does in the apps. */
+  | 'howItWorks'
+  /** Opens the dialog that publishes the guide on the Guide Hub. */
+  | 'publish'
+  /** Copies the link of a guide the person published. */
+  | 'copyLink'
 
-/** The actions that open a dialog of their own. The others are sent to the server at once, or after a confirmation. */
-export type StoryGuideDialogAction = Extract<StoryGuideAction, 'export' | 'import' | 'decideImport'>
-export type StoryGuideServerAction = Exclude<StoryGuideAction, StoryGuideDialogAction>
+/** The actions that open a dialog of their own. */
+export type StoryGuideDialogAction = Extract<StoryGuideAction, 'export' | 'import' | 'decideImport' | 'howItWorks' | 'publish'>
+/** The actions the page does by itself, without asking the server: a dialog, or the clipboard. */
+export type StoryGuideClientAction = StoryGuideDialogAction | Extract<StoryGuideAction, 'copyLink'>
+/** The others are sent to the server at once, or after a confirmation. */
+export type StoryGuideServerAction = Exclude<StoryGuideAction, StoryGuideClientAction>
 
 export function isStoryGuideDialogAction(action: StoryGuideAction): action is StoryGuideDialogAction {
-  return action === 'export' || action === 'import' || action === 'decideImport'
+  return action === 'export' || action === 'import' || action === 'decideImport' || action === 'howItWorks' || action === 'publish'
+}
+
+export function isStoryGuideClientAction(action: StoryGuideAction): action is StoryGuideClientAction {
+  return isStoryGuideDialogAction(action) || action === 'copyLink'
 }
 
 export const DESTRUCTIVE_STORY_GUIDE_ACTIONS: ReadonlySet<StoryGuideAction> = new Set(['cancelBuild', 'delete'])
@@ -127,6 +148,11 @@ export interface StoryGuidePresentation {
   /** The card's menu, in order. Empty: no menu. */
   menu: StoryGuideAction[]
   builtNote: StoryGuideBuiltNote | null
+  /**
+   * The card offers to publish the guide on the Guide Hub. Never for an imported guide: the hub
+   * refuses a guide it already has, and each try spends its shared daily upload allowance.
+   */
+  canPublish: boolean
 }
 
 /** Reasons a job waits on. Anything else on a paused job reads as a failure's sentence. */
@@ -314,7 +340,7 @@ export function storyGuidePresentation({
   exports = false,
   imports = false,
 }: StoryGuidePresentationInput): StoryGuidePresentation {
-  if (!status?.canManage) return { rows: [], menu: [], builtNote: null }
+  if (!status?.canManage) return { rows: [], menu: [], builtNote: null, canPublish: false }
   const rows: StoryGuideRow[] = []
   const menu: StoryGuideAction[] = []
   const guide = status.guide
@@ -420,7 +446,43 @@ export function storyGuidePresentation({
   if (guide && exports) menu.push('export')
   if (canImport) menu.push('import')
   if (guide) menu.push('delete')
-  return { rows, menu, builtNote }
+  return { rows, menu, builtNote, canPublish: Boolean(guide && exports && guide.origin !== 'import') }
+}
+
+/**
+ * The card's menu as it is drawn: what the guide can be asked to do, with the explainer first when
+ * there is a guide to explain and Publish beside Export. `published` makes Publish say Copy link.
+ */
+export function storyGuideMenu(
+  presentation: Pick<StoryGuidePresentation, 'menu' | 'builtNote' | 'canPublish'>,
+  published = false,
+): StoryGuideAction[] {
+  const items = [...presentation.menu]
+  if (presentation.canPublish)
+    items.splice(items.includes('export') ? items.indexOf('export') + 1 : items.length, 0, published ? 'copyLink' : 'publish')
+  if (presentation.builtNote !== null) items.unshift('howItWorks')
+  return items
+}
+
+/** A guide the card says is ready, to someone who cannot build guides: only what the status tells everyone. */
+export interface StoryGuideReaderReady {
+  kind: 'ready'
+  /** What the guide holds; null from a server that does not say, or when the guide could not be read. */
+  counts: StoryGuideCounts | null
+  /** The share of the book it covers, 0 to 1. */
+  coverage: number | null
+}
+
+/**
+ * What the book page shows someone who cannot build guides: a guide that is ready, or one on its way.
+ * Never a name, a line or a tie, and nothing about who built it, with what, or what it cost.
+ */
+export function storyGuideReaderView(status: StoryGuideStatus | null): StoryGuideReaderReady | { kind: 'building' } | null {
+  if (!status || status.canManage) return null
+  if (status.guide) {
+    return { kind: 'ready', counts: status.guide.counts ?? null, coverage: Number.isFinite(status.guide.coverage) ? status.guide.coverage : null }
+  }
+  return status.job && status.job.state !== 'failed' ? { kind: 'building' } : null
 }
 
 /** A status calls for polling while a job is queued or running. */

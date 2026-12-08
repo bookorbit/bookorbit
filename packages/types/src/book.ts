@@ -268,6 +268,8 @@ export type BookCard = {
   collapsedSeries?: import("./series-collapse").CollapsedSeriesInfo;
   /** Present when the book is linked with others the viewer can see. Sent only by servers with `book-links`. */
   linked?: import("./book-link").BookCardLinkInfo;
+  /** `true` when a file of the book has a built story guide. Absent, never `false`, otherwise. Sent only by servers with `story-guide-counts`. */
+  hasStoryGuide?: true;
 };
 
 export type BookDetailFile = {

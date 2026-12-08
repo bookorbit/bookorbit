@@ -69,7 +69,9 @@ function setup() {
   };
   const publisher = {
     withHeartbeat: vi.fn().mockImplementation((_id: string, fn: () => Promise<unknown>) => fn()),
-    validate: vi.fn().mockResolvedValue({ report: REPORT_TOTALS, coverage: COVERAGE, warnings: [], requiresReview: false, outputBytes: 10 }),
+    validate: vi
+      .fn()
+      .mockResolvedValue({ report: REPORT_TOTALS, coverage: COVERAGE, warnings: [], requiresReview: false, outputBytes: 10, sourceTracks: null }),
     publish: vi.fn().mockResolvedValue(555),
   };
   const workspace = { ensure: vi.fn().mockResolvedValue(undefined), remove: vi.fn().mockResolvedValue(undefined) };
@@ -126,7 +128,7 @@ describe('ReadAloudWorkerService', () => {
       expect.objectContaining({ stage: 'generating_emissions', stageDetail: { current: 2, total: 5, unit: 'track' } }),
     );
     expect(t.publisher.publish).toHaveBeenCalled();
-    expect(t.jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, [], COVERAGE);
+    expect(t.jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, [], COVERAGE, null);
     expect(t.workspace.remove).toHaveBeenCalledWith(JOB_ID);
     expect(t.notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ status: 'completed' }), 'ready');
   });
@@ -161,6 +163,7 @@ describe('ReadAloudWorkerService', () => {
       warnings: ['unmatched_text'],
       requiresReview: true,
       outputBytes: 10,
+      sourceTracks: null,
     });
     await drive(t.run());
 
@@ -179,13 +182,14 @@ describe('ReadAloudWorkerService', () => {
       warnings: ['unmatched_text'],
       requiresReview: true,
       outputBytes: 10,
+      sourceTracks: null,
     });
     const approved = jobRow({ status: 'processing', stage: 'preparing_audio', attemptCount: 1, publishApproved: true });
     await drive((t.service as unknown as { process(job: unknown, device: string): Promise<void> }).process(approved, 'cpu'));
 
     expect(t.jobs.markAwaitingReview).not.toHaveBeenCalled();
     expect(t.publisher.publish).toHaveBeenCalled();
-    expect(t.jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, ['unmatched_text'], COVERAGE);
+    expect(t.jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, ['unmatched_text'], COVERAGE, null);
     expect(t.notifier.notify).not.toHaveBeenCalledWith(expect.anything(), 'needs_review');
   });
 
@@ -409,7 +413,14 @@ describe('ReadAloudWorkerService', () => {
       t.worker.status.mockResolvedValueOnce(workerJob({ status: 'completed', stage: 'validating', progress: 100 }));
       t.publisher.validate.mockImplementation(() => {
         cancelled = true;
-        return Promise.resolve({ report: REPORT_TOTALS, coverage: COVERAGE, warnings: [], requiresReview: false, outputBytes: 10 });
+        return Promise.resolve({
+          report: REPORT_TOTALS,
+          coverage: COVERAGE,
+          warnings: [],
+          requiresReview: false,
+          outputBytes: 10,
+          sourceTracks: null,
+        });
       });
       t.jobs.isCancellationRequested.mockImplementation(() => Promise.resolve(cancelled));
       t.jobs.beginPublishing.mockImplementation(() => Promise.resolve(cancelled ? null : jobRow({ status: 'processing', stage: 'publishing' })));

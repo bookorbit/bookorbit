@@ -404,6 +404,10 @@
           "lockStatus": {
             "label": "Lock status",
             "hint": "Metadata lock icon at top-right - orange when locked, green when unlocked"
+          },
+          "storyGuide": {
+            "label": "Story guide",
+            "hint": "Galaxy icon at bottom-left on books with a story guide ready in the apps"
           }
         },
         "formatBadgeStyle": {
@@ -6615,6 +6619,8 @@
       "BookBulkSetMetadataLock": "Set metadata locks",
       "BookBulkEditMetadata": "Edit book metadata",
       "BookBulkMoveLibrary": "Move books to another library",
+      "BookBulkReadAloud": "Queue read-alouds for selected books",
+      "BookBulkStoryGuide": "Queue story guides for selected books",
       "BookMerge": "Merge books",
       "BookLink": "Link books",
       "BookUnlink": "Unlink book",
@@ -7307,7 +7313,9 @@
     },
     "card": {
       "missing": "Missing",
+      "selectBook": "Select {title}",
       "moreActions": "More actions for {title}",
+      "storyGuide": "Story guide ready in the apps",
       "dock": {
         "continue": "Continue",
         "resume": "Resume",
@@ -7369,6 +7377,80 @@
       "readAloud": "Read-Aloud…",
       "buildStoryGuide": "Build Story Guide…",
       "createReadAloud": "Create Read-Aloud…"
+    },
+    "generation": {
+      "readAloudTitle": "Create read-alouds",
+      "storyGuideTitle": "Build story guides",
+      "queueReadAloud": "Queue read-alouds",
+      "queueStoryGuide": "Queue story guides",
+      "resultsTitle": "Batch results",
+      "resultsDescription": "See which books were queued for generation.",
+      "selected": "{count, plural, one {# book selected} other {# books selected}}",
+      "max": "{count, plural, one {Select at most # book per batch.} other {Select at most # books per batch.}}",
+      "useBookLanguage": "Use each book’s language",
+      "languageOverride": "Use {language} for every book in this batch, including books with a different language in their metadata.",
+      "fallback": "Use {language} when a book has no language.",
+      "noFallback": "Books without a language need a language choice.",
+      "wordHighlighting": "Word (experimental)",
+      "readAloudDetails": "Each book needs one plain EPUB and audiobook tracks. Tracks are used in book order. Books that need a source or language choice, or already have a read-aloud or a job, are skipped.",
+      "storyGuideDetails": "Eligible ebook formats are {formats}. The configured AI provider receives the full text of eligible books. Existing guides and active builds are skipped.",
+      "previewSkipped": "{count, plural, one {# book is expected to be skipped.} other {# books are expected to be skipped.}}",
+      "previewReason": "{count, plural, one {# book} other {# books}} · {reason}",
+      "estimatedCost": "Estimated total {cost}",
+      "estimateOnQueue": "The server prepares estimates in the background and applies its budget before builds start.",
+      "processed": "({done} of {total} checked)",
+      "totals": "{queued} queued, {skipped} skipped, {failed} failed",
+      "bookId": "Book #{id}",
+      "loadingResult": "Loading batch results…",
+      "submitting": "Submitting…",
+      "checkingReadAloud": "Checking read-aloud availability…",
+      "readAloudUnavailable": "Read-aloud creation is unavailable for this book.",
+      "singleReadAloudQueued": "Read-aloud queued.",
+      "saveHighlighting": "Save highlighting as default",
+      "highlightingDefault": "Saved highlighting default",
+      "saveHighlightingFailed": "The highlighting default couldn’t be saved.",
+      "status": {
+        "queued": "Waiting to check books",
+        "running": "Checking and queueing books",
+        "completed": "Batch finished",
+        "failed": "Batch stopped on an error",
+        "interrupted": "Batch interrupted. Continue it in Jobs.",
+        "cancelled": "Batch cancelled"
+      },
+      "errors": {
+        "queue": "Couldn’t confirm that the batch was queued. Check Jobs before trying again.",
+        "limit": "Too many bulk actions are waiting or running. Try again after one finishes.",
+        "refresh": "Couldn’t load the batch results.",
+        "access": "This account can’t queue this batch. Check your access and try again.",
+        "missing": "One or more selected books are unavailable. Refresh the grid and select them again.",
+        "invalid": "The selected books or generation settings are invalid. Review the selection and try again."
+      },
+      "reasons": {
+        "already-read-along": "Already has a read-aloud.",
+        "no_audiobook": "No audiobook tracks on this book.",
+        "single_file_library": "This library allows only one file per book.",
+        "worker_not_configured": "A read-aloud worker hasn’t been configured.",
+        "no-read-aloud-sources": "Needs a plain EPUB and audiobook tracks.",
+        "read-aloud-input-changed": "The book’s sources or library settings changed while it was being checked.",
+        "job-or-read-along-exists": "A read-aloud or job already exists.",
+        "job_active": "A job is already in progress.",
+        "choose-epub": "Choose which EPUB to use from the book’s menu.",
+        "choose-language": "Choose a language from the book’s menu.",
+        "unsupported_language": "The speech model doesn’t support this language.",
+        "library_read_only": "The library is read-only.",
+        "already-guide": "Already has a story guide.",
+        "no-story-text": "No supported ebook file.",
+        "same-story-text": "Another selected book has the same text.",
+        "guide-offer": "An existing guide is being matched or is available for review.",
+        "language": "Story guides don’t support this book’s language.",
+        "too-short": "The book’s text is too short.",
+        "too-long": "The book exceeds the story guide word limit.",
+        "too-large": "The ebook is too large to read for a story guide.",
+        "unreadable": "The ebook text couldn’t be read.",
+        "off": "Story guide building is disabled.",
+        "unavailable-book": "The book is unavailable.",
+        "error": "Couldn’t queue a job for this book."
+      }
     },
     "storyGuideBuild": {
       "cannotTitle": "Can't build a story guide",
@@ -10009,8 +10091,52 @@
         "builtOn": "Built {date}",
         "builtWith": "Built {date} with {models}",
         "readyInApps": "Ready in the BookOrbit apps",
+        "ready": "Ready in the apps",
+        "readyPartial": "Ready · {percent} of the book",
+        "builtShort": "Built {date}",
+        "onGuideHub": "On Guide Hub",
+        "info": "How the story guide works in the apps",
+        "memberBuilding": "Building the story guide",
+        "memberBuildingHint": "It will be ready in the BookOrbit apps when it finishes.",
+        "counts": {
+          "label": "What this guide holds",
+          "people": "{count, plural, one {Person} other {People}}",
+          "places": "{count, plural, one {Place} other {Places}}",
+          "terms": "{count, plural, one {Term} other {Terms}}",
+          "ties": "{count, plural, one {Tie} other {Ties}}",
+          "summaries": "{count, plural, one {Summary} other {Summaries}}"
+        },
+        "howItWorks": {
+          "title": "Story guide in the apps",
+          "link": "How it works",
+          "description": "{title} · {covers} · Built {date}",
+          "coversWhole": "Covers the whole book",
+          "coversPart": "Covers {percent} of the book",
+          "lead": "Everyone in the book, only as far as you have read.",
+          "intro": "The BookOrbit apps use this guide to show who is who, how they are tied and what has happened so far. The web keeps to the numbers, so nothing here can spoil the story.",
+          "constellations": {
+            "title": "Constellations",
+            "body": "People, places and terms, each with what the book has said about them so far."
+          },
+          "sky": {
+            "title": "The Sky",
+            "body": "Who appears together and how they are tied, drawn as stars."
+          },
+          "recap": {
+            "title": "Where you left off",
+            "body": "A short summary of each chapter, to pick the book back up after a break."
+          },
+          "spoilers": {
+            "title": "No spoilers",
+            "body": "Names, descriptions and ties unlock as you read. Nothing shows before you reach it."
+          },
+          "platforms": "For iPhone and Apple Watch.",
+          "appStore": "Download on the App Store"
+        },
         "builtWholeBook": "Built {date} · whole book",
         "builtPartOfBook": "Built {date} · {percent} of the book",
+        "cardWholeBook": "Whole book · Built {date}",
+        "cardPartOfBook": "{percent} of the book · Built {date}",
         "importedOn": "Imported {date}",
         "models": "Models",
         "copy": {
@@ -10084,7 +10210,10 @@
           "restore": "Put it back",
           "export": "Export",
           "import": "Import",
-          "decideImport": "Decide about the import"
+          "decideImport": "Decide about the import",
+          "howItWorks": "How it works in the apps",
+          "publish": "Publish to Guide Hub…",
+          "copyLink": "Copy Guide Hub link"
         },
         "confirm": {
           "estimate": "{count, plural, one {About # minute.} other {About # minutes.}}",
@@ -10151,6 +10280,39 @@
           "file": "{extension} file",
           "download": "Download",
           "failed": "Couldn't export the story guide."
+        },
+        "publish": {
+          "action": "Publish & copy link",
+          "working": "Publishing guide",
+          "about": "Connect GitHub once to publish guides under that account. Published guides are public. Fixes made in BookOrbit stay on this server.",
+          "code": "Connection code: {code}",
+          "connect": "Connect GitHub",
+          "continueToGitHub": "Continue to GitHub",
+          "preparingConnection": "Preparing connection",
+          "connecting": "Waiting for GitHub approval",
+          "publisher": "Publishing as {login}",
+          "publishesPublicAs": "Publishes a public link as {login}",
+          "copy": "Copy link",
+          "copied": "Link copied",
+          "link": "Public guide link",
+          "held": "Awaiting review",
+          "heldHint": "Copy link becomes available after approval.",
+          "challenge": "Guide Hub human check",
+          "unavailable": "The Guide Hub could not be reached. Try again in a moment.",
+          "rateLimited": "Guide Hub rate limit reached. Try again later.",
+          "rateLimitedUntil": "Guide Hub rate limit reached. Try again after {time}.",
+          "expired": "The connection expired. Connect GitHub and try again.",
+          "tooLarge": "This guide is larger than the Guide Hub accepts.",
+          "refused": "The Guide Hub could not publish this guide.",
+          "exists": "The Guide Hub already has this guide or one very like it, so nothing new was published.",
+          "captcha": "The human check did not pass. Try publishing again."
+        },
+        "publishDialog": {
+          "title": "Publish to Guide Hub",
+          "hint": "Publish publicly as your GitHub user.",
+          "public": "Published guides are public. Fixes made in BookOrbit stay on this server.",
+          "where": "On guides.bookorbit.app",
+          "credit": "Anyone can download it there. It is credited to {login}."
         },
         "import": {
           "action": "Import",
@@ -18203,7 +18365,9 @@
           "book-re-extract-cover": "Re-extract covers",
           "book-embed-audio-cover": "Embed audiobook covers",
           "author-refresh-metadata": "Refresh author metadata",
-          "book-move": "Move books"
+          "book-move": "Move books",
+          "book-read-aloud": "Queue read-alouds",
+          "book-story-guide": "Queue story guides"
         },
         "next": "Next in your bulk actions",
         "position": "#{position} in your bulk actions",
@@ -18243,7 +18407,9 @@
       "labels": {
         "book-refresh-metadata": "Refreshing metadata",
         "author-refresh-metadata": "Refreshing author metadata",
-        "book-move": "Moving books"
+        "book-move": "Moving books",
+        "book-read-aloud": "Queueing read-alouds",
+        "book-story-guide": "Queueing story guides"
       },
       "count": "{processed} / {total}",
       "waiting": "Waiting to start",

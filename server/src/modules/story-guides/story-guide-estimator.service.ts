@@ -53,6 +53,23 @@ export class StoryGuideEstimator {
     });
   }
 
+  async totalCost(texts: readonly Sections[], steps: readonly string[]): Promise<number | null> {
+    const slots = await this.settings.slots();
+    let total = 0;
+    for (const text of texts) {
+      const { cost } = estimateStoryGuide({
+        sections: text.sections,
+        language: text.language,
+        steps,
+        prices: { fast: slots.fast.prices, careful: slots.careful.prices },
+        rates: {},
+      });
+      if (cost === null) return null;
+      total += cost;
+    }
+    return total;
+  }
+
   /** Minutes a running build has left on its own models, or null while one of them has no learned speed. */
   async minutesLeft(text: Sections, steps: readonly string[], models: AiJobModels, progress: StoryGuideRunProgress): Promise<number | null> {
     return storyGuideMinutesLeft({

@@ -14,6 +14,7 @@ import type {
   ReadAloudCapability,
   ReadAloudDecisions,
   ReadAloudEligibilityReason,
+  ReadAloudGranularity,
   ReadAloudJob,
   ReadAloudJobEvent,
   ReadAloudJobReport,
@@ -70,6 +71,12 @@ function libraryAllowsEpub(allowedFormats: string[]): boolean {
   return normalized.length === 0 || normalized.includes('epub');
 }
 type BookFile = BookDetail['files'][number];
+
+export interface ReadAloudBatchOptions {
+  language?: string;
+  fallbackLanguage?: string;
+  granularity: ReadAloudGranularity;
+}
 
 @Injectable()
 export class ReadAloudService {
@@ -138,10 +145,72 @@ export class ReadAloudService {
 
   async create(bookId: number, dto: CreateReadAloudJobDto, user: RequestUser): Promise<ReadAloudJob> {
     const book = await this.books.getDetail(bookId, user);
+    return this.presenter.present(await this.createForBook(book, dto, user), user);
+  }
+
+  async refreshWorkerHealth(): Promise<void> {
+    await this.worker.healthState(true);
+  }
+
+  async queueBatchItem(bookId: number, jobId: string, options: ReadAloudBatchOptions, user: RequestUser): Promise<string | null> {
+    const book = await this.books.getDetail(bookId, user);
+    if (await this.jobs.findById(jobId)) return null;
+    const [library, placement, existing, health, active] = await Promise.all([
+      this.libraries.findOne(book.libraryId),
+      this.jobs.findBookPlacement(bookId),
+      this.jobs.findReadAlongFiles(bookId),
+      this.worker.healthState(),
+      this.jobs.findActiveForBook(bookId),
+    ]);
+    if (active) return 'job_active';
+    if (existing.length > 0) return 'already-read-along';
+
+    const epubs = this.epubCandidates(book);
+    const audio = this.audioCandidates(book);
+    const reason = this.eligibility({
+      readOnly: libraryFilePolicy.isReadOnly(book.libraryId, library.readOnly),
+      health,
+      mounted: health.state === 'ok' && !!placement && (await this.isMounted(placement.folderPath, health.health.libraryRoots)),
+      bookMissing: book.status === 'missing',
+      singleFileLibrary: library.organizationMode === 'book_per_file',
+      hasAudio: audio.length > 0,
+      tooManyAudioFiles: audio.length > READ_ALOUD_MAX_AUDIO_FILES,
+      epubAllowed: libraryAllowsEpub(placement?.allowedFormats ?? []),
+      hasEpub: epubs.length > 0,
+      hasActiveJob: false,
+    });
+    if (reason === 'no_audiobook' && epubs.length === 0) return 'no-read-aloud-sources';
+    if (reason) return reason;
+    if (epubs.length !== 1) return 'choose-epub';
+
+    const metadataLanguage = book.language?.trim();
+    const bookLanguage = languageSubtagOf(metadataLanguage, READ_ALOUD_QUARTZNET_LANGUAGES);
+    if (!options.language && bookLanguage && !QUARTZNET_LANGUAGES.has(bookLanguage)) return 'unsupported_language';
+    if (!options.language && !bookLanguage && metadataLanguage && !/^(und(?:-[a-z0-9-]+)?|unknown)$/i.test(metadataLanguage)) {
+      return 'choose-language';
+    }
+    const fallback = options.fallbackLanguage && QUARTZNET_LANGUAGES.has(options.fallbackLanguage) ? options.fallbackLanguage : null;
+    const language = options.language ?? bookLanguage ?? fallback;
+    if (!language) return 'choose-language';
+    if (!QUARTZNET_LANGUAGES.has(language)) return 'unsupported_language';
+
+    try {
+      await this.createForBook(book, { language, granularity: options.granularity }, user, jobId);
+      return null;
+    } catch (error) {
+      if (error instanceof ConflictException) return 'job-or-read-along-exists';
+      if (error instanceof ServiceUnavailableException) return 'worker_unavailable';
+      if (error instanceof BadRequestException) return 'read-aloud-input-changed';
+      throw error;
+    }
+  }
+
+  private async createForBook(book: BookDetail, dto: CreateReadAloudJobDto, user: RequestUser, batchJobId?: string): Promise<ReadAloudJobRow> {
+    const bookId = book.id;
     const [library, placement, health] = await Promise.all([
       this.libraries.findOne(book.libraryId),
       this.jobs.findBookPlacement(bookId),
-      this.worker.healthState(true),
+      this.worker.healthState(!batchJobId),
     ]);
     libraryFilePolicy.assertWritable(book.libraryId, library.readOnly);
     if (health.state !== 'ok') throw new ServiceUnavailableException('Read-aloud worker is unavailable');
@@ -195,7 +264,8 @@ export class ReadAloudService {
       replaceFileId,
       sourceHashes: Object.fromEntries(sourceRows.map((file) => [String(file.id), file.fileHash])),
     };
-    const row = await this.jobs.create({ bookId, requestedByUserId: user.id, input, replaceFileId });
+    const values = { bookId, requestedByUserId: user.id, input, replaceFileId };
+    const row = batchJobId ? await this.jobs.createForBatch(batchJobId, values) : await this.jobs.create(values);
     if (!row) throw new ConflictException('A read-aloud job is already active for this book');
     await this.activity.record(row.id, 'info', 'queued', 'job_created', null, {
       tracks: audioFileIds.length,
@@ -207,7 +277,7 @@ export class ReadAloudService {
       `[read_aloud.create] [end] jobId=${row.id} bookId=${bookId} userId=${user.id} tracks=${audioFileIds.length} - read-aloud job queued`,
     );
     this.notifier.jobsChanged(user.id);
-    return this.presenter.present(row, user);
+    return row;
   }
 
   async get(jobId: string, user: RequestUser): Promise<ReadAloudJob> {
@@ -445,7 +515,14 @@ export class ReadAloudService {
         const validation = await this.publisher.validate(row);
         return { validation, fileId: await this.publisher.publish(row, user) };
       });
-      const completed = await this.jobs.complete(row.id, fileId, validation.report, validation.warnings, validation.coverage);
+      const completed = await this.jobs.complete(
+        row.id,
+        fileId,
+        validation.report,
+        validation.warnings,
+        validation.coverage,
+        validation.sourceTracks,
+      );
       await this.workspace.remove(row.id);
       await this.activity.record(row.id, 'info', 'completed', 'published', null, { fileId, durationMs: Date.now() - startedAt });
       if (completed) {

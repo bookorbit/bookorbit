@@ -1254,6 +1254,20 @@
       "when": 1796272041233,
       "tag": "0178_add_story_guide_import_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1796489282980,
+      "tag": "0179_add_book_generation_bulk_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1796537781883,
+      "tag": "0180_add_read_aloud_audio_source_map",
+      "breakpoints": true
     }
   ]
 }

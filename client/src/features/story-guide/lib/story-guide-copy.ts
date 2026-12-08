@@ -87,6 +87,12 @@ export function storyGuideActionLabel(action: StoryGuideAction): string {
       return t('book.detail.storyGuide.actions.import')
     case 'decideImport':
       return t('book.detail.storyGuide.actions.decideImport')
+    case 'howItWorks':
+      return t('book.detail.storyGuide.actions.howItWorks')
+    case 'publish':
+      return t('book.detail.storyGuide.actions.publish')
+    case 'copyLink':
+      return t('book.detail.storyGuide.actions.copyLink')
   }
 }
 
@@ -244,11 +250,37 @@ export function storyGuidePreviousText(
   return t(row.imported ? 'book.detail.storyGuide.previous.importedUntil' : 'book.detail.storyGuide.previous.earlierUntil', { date })
 }
 
-/** "Built Nov 9 · whole book" or "Built Nov 9 · 92% of the book"; null without a date. */
-export function storyGuideBuiltLine(note: StoryGuideBuiltNote, now: Date = new Date()): string | null {
+/** The card's status line: ready in the apps, and how much of the book only when it is not all of it. */
+export function storyGuideReadyLine(coverage: number | null): string {
+  if (coverage === null || coverage >= WHOLE_BOOK_COVERAGE) return t('book.detail.storyGuide.ready')
+  return t('book.detail.storyGuide.readyPartial', { percent: formatPercent(coverage) })
+}
+
+/** "Built Nov 9": the one line about when that a manager's card keeps. Null without a date. */
+export function storyGuideBuiltShort(note: StoryGuideBuiltNote, now: Date = new Date()): string | null {
+  return note.builtAt ? t('book.detail.storyGuide.builtShort', { date: builtDate(note.builtAt, now) }) : null
+}
+
+/** Under the title of the dialog about the guide: the book, how much of it the guide covers, and when it was built. */
+export function storyGuideHowDescription(title: string, coverage: number | null, builtAt: Date | null, now: Date = new Date()): string {
+  if (!builtAt) return title
+  const covers =
+    coverage === null || coverage >= WHOLE_BOOK_COVERAGE
+      ? t('book.detail.storyGuide.howItWorks.coversWhole')
+      : t('book.detail.storyGuide.howItWorks.coversPart', { percent: formatPercent(coverage) })
+  return t('book.detail.storyGuide.howItWorks.description', { title, covers, date: builtDate(builtAt, now) })
+}
+
+/** The date and coverage of a built guide, with coverage first in the compact card. */
+export function storyGuideBuiltLine(note: StoryGuideBuiltNote, now: Date = new Date(), layout: 'standard' | 'compact' = 'standard'): string | null {
   if (!note.builtAt) return null
   const date = builtDate(note.builtAt, now)
   if (note.coverage === null) return t('book.detail.storyGuide.builtOn', { date })
-  if (note.coverage >= WHOLE_BOOK_COVERAGE) return t('book.detail.storyGuide.builtWholeBook', { date })
-  return t('book.detail.storyGuide.builtPartOfBook', { date, percent: formatPercent(note.coverage) })
+  if (note.coverage >= WHOLE_BOOK_COVERAGE) {
+    return t(layout === 'compact' ? 'book.detail.storyGuide.cardWholeBook' : 'book.detail.storyGuide.builtWholeBook', { date })
+  }
+  return t(layout === 'compact' ? 'book.detail.storyGuide.cardPartOfBook' : 'book.detail.storyGuide.builtPartOfBook', {
+    date,
+    percent: formatPercent(note.coverage),
+  })
 }

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
@@ -25,6 +25,17 @@ export class UserPreferencesRepository {
       .onConflictDoUpdate({
         target: [schema.userPreferences.userId, schema.userPreferences.category],
         set: { data, updatedAt: now },
+      });
+  }
+
+  async merge(userId: number, category: string, data: Record<string, unknown>) {
+    const now = new Date();
+    await this.db
+      .insert(schema.userPreferences)
+      .values({ userId, category, data, updatedAt: now })
+      .onConflictDoUpdate({
+        target: [schema.userPreferences.userId, schema.userPreferences.category],
+        set: { data: sql`${schema.userPreferences.data} || excluded.data`, updatedAt: now },
       });
   }
 
