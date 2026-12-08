@@ -18,6 +18,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn<(...args: unknown[]) => void>() }), useRoute: () => ({ params: {}, query: {} }) }))
 
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
+}))
+
 vi.mock('./useBookViewWindow', async () => {
   const { computed, ref } = await import('vue')
   return {

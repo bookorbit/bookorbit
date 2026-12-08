@@ -9,6 +9,7 @@ vi.mock('../api/reading-history.api', () => ({
 }))
 
 const { useReadingHistoryList } = await import('../composables/useReadingHistoryList')
+const { historyCawpilePatch } = await import('@/features/book/lib/cawpile')
 
 function page(year: number, ids: number[]): ReadingHistoryPage {
   const items = ids.map((id) => ({ id, title: `${year}-${id}`, endedOn: `${year}-05-01` }) as ReadingHistoryItem)
@@ -97,6 +98,20 @@ describe('useReadingHistoryList', () => {
     expect(list.error.value).toBe('offline')
     expect(list.total.value).toBe(0)
     expect(list.itemAt(0)).toBeNull()
+    stop()
+  })
+
+  it('keeps the stars a latest read borrows from its book on screen after its CAWPILE scores are removed', async () => {
+    const cawpile = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+    const borrowed = page(2026, [1])
+    borrowed.items[0] = { ...borrowed.items[0]!, rating: 4, ratingExact: null, cawpile }
+    fetchPage.mockResolvedValueOnce(borrowed)
+    const { list, stop } = setup(base)
+    await flush()
+
+    list.patchItem(1, historyCawpilePatch(null, { rating: null, bookRatingChanged: true, cawpile: null }))
+
+    expect(list.itemAt(0)).toMatchObject({ rating: 4, ratingExact: null, cawpile: null })
     stop()
   })
 })

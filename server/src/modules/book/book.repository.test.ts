@@ -47,6 +47,8 @@ function makeSelectChain<T>(terminalMethod: string, terminalResult: T) {
   return chain;
 }
 
+const CAWPILE = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 } };
+
 function makeInsertChain() {
   const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
   const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
@@ -2113,6 +2115,111 @@ describe('BookRepository', () => {
           set: expect.objectContaining({ rating: null, ratingExact: null }),
         }),
       );
+    });
+
+    it('leaves stored CAWPILE scores alone when stars are set by hand, cleared included', async () => {
+      for (const rating of [3, null]) {
+        const insertChain = makeInsertChain();
+        const { tx, db } = ratingDb(insertChain);
+        const repo = new BookRepository(db as never);
+
+        await repo.bulkSetRating([10], rating, 7);
+
+        const set = insertChain.onConflictDoUpdate.mock.calls[0]![0].set as Record<string, unknown>;
+        expect(Object.keys(set).filter((key) => key.startsWith('cawpile'))).toEqual([]);
+        expect(Object.keys(insertChain.values.mock.calls[0]![0][0] as object).filter((key) => key.startsWith('cawpile'))).toEqual([]);
+        expect(new PgDialect().sqlToQuery(tx.execute.mock.calls[0]![0]).sql).not.toContain('cawpile');
+      }
+    });
+
+    it('stores CAWPILE scores beside the stars on the book and its latest finished read', async () => {
+      const insertChain = makeInsertChain();
+      const { tx, db } = ratingDb(insertChain);
+      const repo = new BookRepository(db as never);
+
+      await repo.bulkSetRating([10], 4, 7, CAWPILE);
+
+      const columns = {
+        rating: 4,
+        ratingExact: null,
+        cawpileVariant: 'fiction',
+        cawpileC: 9,
+        cawpileA: 8,
+        cawpileW: 9,
+        cawpileP: 7,
+        cawpileI: 8,
+        cawpileL: 8,
+        cawpileE: 10,
+      };
+      expect(insertChain.values).toHaveBeenCalledWith([{ userId: 7, bookId: 10, ...columns, updatedAt: expect.any(Date) }]);
+      expect(insertChain.onConflictDoUpdate).toHaveBeenCalledWith(expect.objectContaining({ set: { ...columns, updatedAt: expect.any(Date) } }));
+
+      const readUpdate = new PgDialect().sqlToQuery(tx.execute.mock.calls[0]![0]);
+      expect(readUpdate.sql).toContain(
+        'update "reading_attempts" set rating = $1, rating_exact = $2, cawpile_variant = $3, cawpile_c = $4, cawpile_a = $5, cawpile_w = $6, cawpile_p = $7, cawpile_i = $8, cawpile_l = $9, cawpile_e = $10',
+      );
+      expect(readUpdate.sql).toContain('order by ra.book_id, ra.ended_on desc nulls last, ra.id desc');
+      expect(readUpdate.params).toEqual([4, null, 'fiction', 9, 8, 9, 7, 8, 8, 10, 7, 10]);
+    });
+  });
+
+  describe('bulkClearCawpile', () => {
+    it('does nothing for an empty book id list', async () => {
+      const db = { transaction: vi.fn() };
+
+      await new BookRepository(db as never).bulkClearCawpile([], 7);
+
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('clears the scores of each book and its latest finished read, leaving stars and updated_at alone', async () => {
+      const tx = { execute: vi.fn().mockResolvedValue(undefined) };
+      const db = { transaction: vi.fn((callback: (executor: typeof tx) => Promise<void>) => callback(tx)) };
+
+      await new BookRepository(db as never).bulkClearCawpile([10, 20], 7);
+
+      const dialect = new PgDialect();
+      const [book, read] = tx.execute.mock.calls.map(([query]) => dialect.sqlToQuery(query));
+      for (const statement of [book!, read!]) {
+        expect(statement.sql).toContain(
+          'set cawpile_variant = $1, cawpile_c = $2, cawpile_a = $3, cawpile_w = $4, cawpile_p = $5, cawpile_i = $6, cawpile_l = $7, cawpile_e = $8',
+        );
+        expect(statement.sql).not.toMatch(/\brating\b|rating_exact|updated_at/);
+        expect(statement.params.slice(0, 8)).toEqual([null, null, null, null, null, null, null, null]);
+      }
+      expect(book!.sql).toContain('update "user_book_ratings"');
+      expect(book!.sql).toContain('"user_book_ratings"."cawpile_variant" is not null');
+      expect(book!.params.slice(8)).toEqual([7, 10, 20]);
+      expect(read!.sql).toContain('update "reading_attempts"');
+      expect(read!.sql).toContain(`ra.outcome = 'completed' and ra.deleted_at is null`);
+      expect(read!.sql).toContain('order by ra.book_id, ra.ended_on desc nulls last, ra.id desc');
+      expect(read!.params.slice(8)).toEqual([7, 10, 20]);
+    });
+  });
+
+  describe('findCawpileByBookAndUser', () => {
+    it('answers the stored rating with its one-decimal score, or null when there is none', async () => {
+      const columns = { cawpileVariant: 'fiction', cawpileC: 9, cawpileA: 8, cawpileW: 9, cawpileP: 7, cawpileI: 8, cawpileL: 8, cawpileE: 10 };
+      const empty = {
+        cawpileVariant: null,
+        cawpileC: null,
+        cawpileA: null,
+        cawpileW: null,
+        cawpileP: null,
+        cawpileI: null,
+        cawpileL: null,
+        cawpileE: null,
+      };
+      for (const [rows, expected] of [
+        [[columns], { ...CAWPILE, score: 8.4 }],
+        [[empty], null],
+        [[], null],
+      ] as const) {
+        const chain = makeSelectChain('limit', rows);
+        const repo = new BookRepository({ select: vi.fn().mockReturnValue(chain) } as never);
+
+        await expect(repo.findCawpileByBookAndUser(10, 7)).resolves.toEqual(expected);
+      }
     });
   });
 });

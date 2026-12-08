@@ -26,6 +26,7 @@ import { isUniqueViolation } from '../../common/utils/db-error.utils';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
 import { chunk, mapWithConcurrency } from '../../common/utils/batch.utils';
 import { ratingColumns } from '../../common/utils/rating.utils';
+import type { CawpileInput } from '../../common/utils/cawpile.utils';
 import { SelfWriteRegistry } from '../../common/services/self-write-registry.service';
 import { FileLockService, bookOperationLockKey } from '../../common/services/file-lock.service';
 import { selectPrimaryFile } from '../../common/utils/primary-file-selection.utils';
@@ -54,6 +55,8 @@ import {
   DEFAULT_FORMAT_PRIORITY,
   MetadataProviderKey,
   Permission,
+  cawpileScore,
+  cawpileStars,
   customSortFieldIds,
   hasCollectionScopedSort,
   isAudioFormat,
@@ -3071,10 +3074,25 @@ export class BookService {
     );
   }
 
-  async bulkSetRating(bookIds: number[], rating: number | null, user: RequestUser): Promise<void> {
+  /** Books whose `rating` is locked are skipped. A CAWPILE rating is stored beside the stars it set. */
+  async bulkSetRating(bookIds: number[], rating: number | null, user: RequestUser, cawpile?: CawpileInput): Promise<void> {
     const event = 'book.bulk.set_rating';
     const startedAt = Date.now();
     this.logger.log(`[${event}] [start] userId=${user.id} count=${bookIds.length} rating=${rating ?? 'null'} - bulk set rating started`);
+    const { uniqueIds, updatableIds } = await this.ratingWritableBookIds(bookIds, user);
+    if (updatableIds.length > 0) await this.writePersonalRatings(updatableIds, rating, user.id, cawpile);
+    this.logger.log(
+      `[${event}] [end] userId=${user.id} count=${uniqueIds.length} rating=${rating ?? 'null'} updated=${updatableIds.length} skippedLocked=${uniqueIds.length - updatableIds.length} durationMs=${Date.now() - startedAt} - bulk set rating completed`,
+    );
+  }
+
+  /** Removes CAWPILE scores and keeps the stars. Books whose `rating` is locked are skipped. */
+  async bulkClearCawpile(bookIds: number[], user: RequestUser): Promise<void> {
+    const { updatableIds } = await this.ratingWritableBookIds(bookIds, user);
+    if (updatableIds.length > 0) await this.bookRepo.bulkClearCawpile(updatableIds, user.id);
+  }
+
+  private async ratingWritableBookIds(bookIds: number[], user: RequestUser): Promise<{ uniqueIds: number[]; updatableIds: number[] }> {
     const uniqueIds = [...new Set(bookIds)];
     await this.verifyLibraryAccessForBookIds(uniqueIds, user, 'viewer', this.isSuperuser(user) ? undefined : user.contentFilters);
     const updatableIds: number[] = [];
@@ -3082,14 +3100,11 @@ export class BookService {
       const lockedIds = await this.bookMetadataLockService.getBookIdsWithLockedField(ids, 'rating');
       updatableIds.push(...ids.filter((id) => !lockedIds.has(id)));
     }
-    if (updatableIds.length > 0) await this.writePersonalRatings(updatableIds, rating, user.id);
-    this.logger.log(
-      `[${event}] [end] userId=${user.id} count=${uniqueIds.length} rating=${rating ?? 'null'} updated=${updatableIds.length} skippedLocked=${uniqueIds.length - updatableIds.length} durationMs=${Date.now() - startedAt} - bulk set rating completed`,
-    );
+    return { uniqueIds, updatableIds };
   }
 
-  private async writePersonalRatings(bookIds: number[], rating: number | null, userId: number): Promise<void> {
-    await this.bookRepo.bulkSetRating(bookIds, rating, userId);
+  private async writePersonalRatings(bookIds: number[], rating: number | null, userId: number, cawpile?: CawpileInput): Promise<void> {
+    await this.bookRepo.bulkSetRating(bookIds, rating, userId, cawpile);
     this.achievementEvents?.emit(ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, { userId, bookIds, rating });
   }
 
@@ -3907,17 +3922,19 @@ export class BookService {
 
   async getDetail(id: number, user: RequestUser): Promise<BookDetailDto> {
     await this.verifyBookAccess(id, user);
-    const [result, personalRating, personalNote, readStatus, comicMeta, collectionRows, readAloudSyncMode, coverContext, linked] = await Promise.all([
-      this.bookRepo.findById(id),
-      this.bookRepo.findRatingByBookAndUser(id, user.id),
-      this.userBookNoteService.findOne(user.id, id),
-      this.userBookStatusService.findOne(user.id, id),
-      this.comicMetadataService.findByBookId(id),
-      this.bookRepo.findCollectionsByBookId(id, user.id),
-      this.bookRepo.findReadAloudSyncMode(user.id, id),
-      this.coverStore.contextFor(id),
-      this.findLinkedBooks(id, user),
-    ]);
+    const [result, personalRating, cawpile, personalNote, readStatus, comicMeta, collectionRows, readAloudSyncMode, coverContext, linked] =
+      await Promise.all([
+        this.bookRepo.findById(id),
+        this.bookRepo.findRatingByBookAndUser(id, user.id),
+        this.bookRepo.findCawpileByBookAndUser(id, user.id),
+        this.userBookNoteService.findOne(user.id, id),
+        this.userBookStatusService.findOne(user.id, id),
+        this.comicMetadataService.findByBookId(id),
+        this.bookRepo.findCollectionsByBookId(id, user.id),
+        this.bookRepo.findReadAloudSyncMode(user.id, id),
+        this.coverStore.contextFor(id),
+        this.findLinkedBooks(id, user),
+      ]);
     if (!result || !coverContext) throw new NotFoundException(`Book ${id} not found`);
 
     const { book, authorRows, genreRows, tagRows, fileRows, narratorRows, seriesMembershipRows, communityRatingRows } = result;
@@ -3973,6 +3990,7 @@ export class BookService {
       seriesIndex: meta?.seriesIndex ?? null,
       seriesMemberships: seriesMembershipRows,
       ...ratingColumns(personalRating),
+      cawpile,
       personalNote: personalNote?.note ?? null,
       personalNoteUpdatedAt: personalNote ? new Date(personalNote.updatedAt) : null,
       communityRatings: this.mapCommunityRatingRows(communityRatingRows),
@@ -4314,6 +4332,22 @@ export class BookService {
     await this.verifyBookAccess(id, user);
     await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
     await this.writePersonalRatings([id], rating, user.id);
+    return this.getDetail(id, user);
+  }
+
+  /** Stores a CAWPILE rating and sets the stars it gives, the way a star click does. */
+  async saveCawpile(id: number, input: CawpileInput, user: RequestUser): Promise<BookDetailDto> {
+    await this.verifyBookAccess(id, user);
+    await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
+    await this.writePersonalRatings([id], cawpileStars(cawpileScore(input.scores)), user.id, input);
+    return this.getDetail(id, user);
+  }
+
+  /** Removes the CAWPILE scores; the stars stay. */
+  async removeCawpile(id: number, user: RequestUser): Promise<BookDetailDto> {
+    await this.verifyBookAccess(id, user);
+    await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
+    await this.bookRepo.bulkClearCawpile([id], user.id);
     return this.getDetail(id, user);
   }
 

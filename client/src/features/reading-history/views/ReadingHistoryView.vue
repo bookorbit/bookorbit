@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { refDebounced } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import { Download, History, Image } from '@lucide/vue'
-import type { ReadingAttemptOutcome, ReadingHistoryItem, ReadingHistorySort } from '@bookorbit/types'
+import type { ReadingAttemptOutcome, ReadingHistoryItem, ReadingHistorySort, SaveCawpileRequest } from '@bookorbit/types'
 import PageTitleRow from '@/components/page-header/PageTitleRow.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import HistoryCoverWall from '../components/HistoryCoverWall.vue'
@@ -22,6 +22,7 @@ import { useReadingHistoryList } from '../composables/useReadingHistoryList'
 import { useReadingHistorySummary } from '../composables/useReadingHistorySummary'
 import { useReadMarks } from '../composables/useReadMarks'
 import { formatDayLong } from '../lib/history-format'
+import { historyCawpilePatch, responseCawpile, saveReadCawpile } from '@/features/book/lib/cawpile'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -126,11 +127,31 @@ async function handleRate(attemptId: number, rating: number | null) {
   list.patchItem(attemptId, { rating: rating === null ? null : Math.round(rating), ratingExact: rating })
   try {
     const updated = await updateReadRating(attemptId, rating)
-    list.patchItem(attemptId, { rating: updated.rating, ratingExact: updated.ratingExact ?? null })
+    list.patchItem(attemptId, {
+      rating: updated.rating,
+      ratingExact: updated.ratingExact ?? null,
+      cawpile: responseCawpile(updated, list.findItem(attemptId)?.cawpile ?? null),
+    })
     refreshSummary()
   } catch {
     list.patchItem(attemptId, previous)
     toast.error(t('readingHistory.rating.failed'))
+  } finally {
+    ratingBusyId.value = null
+  }
+}
+
+/** A CAWPILE save sets the read's stars, so it holds the read's stars busy and refreshes what a star click does. */
+async function persistCawpile(attemptId: number, request: SaveCawpileRequest | null): Promise<boolean> {
+  if (ratingBusyId.value !== null) return false
+  ratingBusyId.value = attemptId
+  try {
+    const updated = await saveReadCawpile(attemptId, request)
+    list.patchItem(attemptId, historyCawpilePatch(request, updated))
+    refreshSummary()
+    return true
+  } catch {
+    return false
   } finally {
     ratingBusyId.value = null
   }
@@ -318,6 +339,7 @@ function refreshHistory() {
             :open-id="openId"
             :marks-for="marksFor"
             :rating-busy-id="ratingBusyId"
+            :persist-cawpile="persistCawpile"
             @range="handleRange"
             @toggle="handleToggle"
             @load-marks="handleLoadMarks"
@@ -354,6 +376,7 @@ function refreshHistory() {
           :item="selectedItem"
           :marks="marksFor(selectedItem.id)"
           :rating-busy="ratingBusyId === selectedItem.id"
+          :persist-cawpile="persistCawpile"
           @close="handleClosePanel"
           @load-marks="handleLoadMarks"
           @rate="handleRate"

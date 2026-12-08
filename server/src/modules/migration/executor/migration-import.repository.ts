@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, gt, inArray, like, lt, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, like, lt, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { preserveOutgoingChapters } from '../../../db/preserve-audiobook-revision';
@@ -234,15 +234,19 @@ export class MigrationImportRepository {
       });
   }
 
+  /** Clears the stars. A row holding CAWPILE scores keeps them, and its `updatedAt`, with no stars. */
   async clearUserBookRatings(userIds: number[], bookIds: number[]): Promise<void> {
     const targetUserIds = uniqueNumbers(userIds);
     const targetBookIds = uniqueNumbers(bookIds);
     if (targetUserIds.length === 0 || targetBookIds.length === 0) return;
     for (const userBatch of chunk(targetUserIds, BATCH_CHUNK_SIZE)) {
       for (const bookBatch of chunk(targetBookIds, BATCH_CHUNK_SIZE)) {
+        const pairs = and(inArray(schema.userBookRatings.userId, userBatch), inArray(schema.userBookRatings.bookId, bookBatch));
+        await this.db.delete(schema.userBookRatings).where(and(pairs, isNull(schema.userBookRatings.cawpileVariant)));
         await this.db
-          .delete(schema.userBookRatings)
-          .where(and(inArray(schema.userBookRatings.userId, userBatch), inArray(schema.userBookRatings.bookId, bookBatch)));
+          .update(schema.userBookRatings)
+          .set({ rating: null, ratingExact: null, updatedAt: schema.userBookRatings.updatedAt })
+          .where(and(pairs, isNotNull(schema.userBookRatings.cawpileVariant)));
       }
     }
   }

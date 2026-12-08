@@ -547,6 +547,14 @@
           "label": "Show Book Requests",
           "hint": "Show request pages, prompts, and settings in this account. Existing requests keep running when hidden.",
           "saveFailed": "Could not update Book Requests visibility"
+        },
+        "ratings": {
+          "title": "Ratings",
+          "cawpile": {
+            "label": "Rate with CAWPILE",
+            "hint": "Score a book on seven counts out of 10 and let BookOrbit set the stars",
+            "saveFailed": "Could not update the CAWPILE setting"
+          }
         }
       },
       "icons": {
@@ -7551,7 +7559,15 @@
         "random": "Random",
         "language": "Language",
         "metadataScore": "Metadata Score",
-        "collectionOrder": "Order Added"
+        "collectionOrder": "Order Added",
+        "cawpileScore": "CAWPILE score",
+        "cawpileC": "CAWPILE Characters / Credibility",
+        "cawpileA": "CAWPILE Atmosphere / Authenticity",
+        "cawpileW": "CAWPILE Writing",
+        "cawpileP": "CAWPILE Plot / Personal impact",
+        "cawpileI": "CAWPILE Intrigue",
+        "cawpileL": "CAWPILE Logic",
+        "cawpileE": "CAWPILE Enjoyment"
       },
       "customFieldsGroup": "Custom fields",
       "customFieldFallback": "Custom field",
@@ -7581,6 +7597,7 @@
       "groups": {
         "common": "Common",
         "reading": "Reading",
+        "cawpile": "CAWPILE",
         "details": "Book details",
         "files": "Files",
         "other": "Other",
@@ -7654,7 +7671,8 @@
         "cover": "Cover",
         "audioCover": "Audiobook Cover",
         "lockStatus": "Lock Status",
-        "seriesStatus": "Series Status"
+        "seriesStatus": "Series Status",
+        "cawpileKind": "CAWPILE kind"
       },
       "operators": {
         "contains": "contains",
@@ -7755,6 +7773,10 @@
       "valueLabel": "{field} value",
       "minimumLabel": "{field} minimum",
       "maximumLabel": "{field} maximum",
+      "cawpileRange": {
+        "slot": "A whole number from {min} to {max}",
+        "score": "From {min} to {max}, with one decimal place at most"
+      },
       "stars": "{count, plural, one {# star} other {# stars}}",
       "ratingEq": "Exactly {count}",
       "ratingGte": "{count} and up",
@@ -7794,6 +7816,7 @@
       "groups": {
         "book": "Book",
         "reading": "Reading",
+        "cawpile": "CAWPILE",
         "library": "Library and files",
         "metadata": "Metadata",
         "custom": "Custom fields"
@@ -15279,6 +15302,110 @@
       "label": "Ignore cached results",
       "hint": "Ask every provider again instead of reusing saved answers. Slower, and uses more of each provider's request allowance.",
       "runHint": "Applies to the run you start here. Every provider is asked again instead of reusing saved answers, which is slower."
+    }
+  },
+  "cawpile": {
+    "title": "Rate with CAWPILE",
+    "chip": {
+      "empty": "Rate with CAWPILE",
+      "scored": "CAWPILE score {score} out of 10",
+      "scoredByHand": "CAWPILE score {score} out of 10, stars changed by hand"
+    },
+    "kind": {
+      "label": "Kind of book",
+      "fiction": "Fiction",
+      "nonfiction": "Non-fiction"
+    },
+    "slots": {
+      "fiction": {
+        "c": {
+          "name": "Characters",
+          "hint": "Did the people feel real?"
+        },
+        "a": {
+          "name": "Atmosphere",
+          "hint": "Could you see and feel the setting?"
+        },
+        "w": {
+          "name": "Writing",
+          "hint": "Did the prose work for you?"
+        },
+        "p": {
+          "name": "Plot",
+          "hint": "Did the story hold together and move?"
+        },
+        "i": {
+          "name": "Intrigue",
+          "hint": "Did you want to keep reading?"
+        },
+        "l": {
+          "name": "Logic",
+          "hint": "Did the world and its people make sense?"
+        },
+        "e": {
+          "name": "Enjoyment",
+          "hint": "How much did you enjoy it?"
+        }
+      },
+      "nonfiction": {
+        "c": {
+          "name": "Credibility",
+          "hint": "Was it well researched and sourced?"
+        },
+        "a": {
+          "name": "Authenticity",
+          "hint": "Did it say something of its own?"
+        },
+        "w": {
+          "name": "Writing",
+          "hint": "Did the prose work for you?"
+        },
+        "p": {
+          "name": "Personal impact",
+          "hint": "Did it change how you think or act?"
+        },
+        "i": {
+          "name": "Intrigue",
+          "hint": "Did you want to keep reading?"
+        },
+        "l": {
+          "name": "Logic",
+          "hint": "Was it clear and well argued?"
+        },
+        "e": {
+          "name": "Enjoyment",
+          "hint": "How much did you enjoy it?"
+        }
+      }
+    },
+    "editor": {
+      "defaultHint": "Score each one from 1 to 10.",
+      "starsSetByHand": "Stars were set to {stars} by hand.",
+      "starsRemovedByHand": "Stars were removed by hand.",
+      "match": "Match CAWPILE",
+      "stars": "{count, plural, one {# star} other {# stars}}",
+      "scoreAll": "Score all seven to save",
+      "progress": "{done}/{total}",
+      "progressLabel": "{done} of {total} scored",
+      "outOf": "/{max}",
+      "remove": "Remove",
+      "saveFailed": "The CAWPILE rating could not be saved.",
+      "removeFailed": "The CAWPILE rating could not be removed."
+    },
+    "export": {
+      "score": "CAWPILE {score}",
+      "slotScore": "{name} {score}"
+    },
+    "fields": {
+      "cawpileScore": "Score",
+      "cawpileKind": "Kind",
+      "cawpileC": "Characters / Credibility",
+      "cawpileA": "Atmosphere / Authenticity",
+      "cawpileW": "Writing",
+      "cawpileP": "Plot / Personal impact",
+      "cawpileI": "Intrigue",
+      "cawpileL": "Logic",
+      "cawpileE": "Enjoyment"
     }
   },
   "metadataScore": {

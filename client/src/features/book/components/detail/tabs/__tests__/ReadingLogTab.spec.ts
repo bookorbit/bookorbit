@@ -25,6 +25,10 @@ vi.mock('@/features/auth/composables/usePermissions', () => ({
   usePermissions: () => ({ hasPermission: mocks.hasPermission }),
 }))
 
+vi.mock('@/features/auth/composables/useAuth', () => ({
+  useAuth: () => ({ user: ref(null) }),
+}))
+
 vi.mock('vue-echarts', () => ({
   default: { name: 'VChart', template: '<div />' },
 }))
@@ -808,5 +812,70 @@ describe('ReadingLogTab', () => {
     await flushPromises()
     expect(wrapper.get('[role="status"]').text()).toContain('Kindle Paperwhite')
     expect(releaseButtons(wrapper)).toHaveLength(1)
+  })
+
+  describe('CAWPILE on a read', () => {
+    const scored = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+    const request = { variant: scored.variant, scores: scored.scores }
+
+    function routeWrite(answer: () => Promise<Response>) {
+      const reads = [makeAttempt({ id: 5, outcome: 'completed', endedOn: '2026-09-20' })]
+      mocks.api.mockImplementation((input) =>
+        String(input) === '/api/v1/reading-history/5/cawpile' ? answer() : routeApi({ sessions: [makeSession()], attempts: reads })(input),
+      )
+    }
+
+    function readsCard(wrapper: ReturnType<typeof mountTab>) {
+      return wrapper.findComponent(ReadingLogAttempts)
+    }
+
+    it('shows the saved stars and scores on the read and fetches the book again when its rating changed', async () => {
+      routeWrite(() => Promise.resolve(jsonResponse({ rating: 4, bookRatingChanged: true, cawpile: scored })))
+      const wrapper = mountTab()
+      await flushPromises()
+
+      await expect(readsCard(wrapper).props('persistCawpile')!(5, request)).resolves.toBe(true)
+      await flushPromises()
+
+      const attempts = readsCard(wrapper).props('attempts')
+      expect(attempts.find((read) => read.id === 5)).toMatchObject({ rating: 4, cawpile: scored })
+      expect(wrapper.emitted('refetch')).toHaveLength(1)
+    })
+
+    it('leaves the book alone when the read is not its latest finish', async () => {
+      routeWrite(() => Promise.resolve(jsonResponse({ rating: 4, bookRatingChanged: false, cawpile: scored })))
+      const wrapper = mountTab()
+      await flushPromises()
+
+      await expect(readsCard(wrapper).props('persistCawpile')!(5, request)).resolves.toBe(true)
+
+      expect(wrapper.emitted('refetch')).toBeUndefined()
+    })
+
+    it('marks the read busy for its stars and chip until the save answers', async () => {
+      const answer = deferred<Response>()
+      routeWrite(() => answer.promise)
+      const wrapper = mountTab()
+      await flushPromises()
+
+      const saving = readsCard(wrapper).props('persistCawpile')!(5, request)
+      await nextTick()
+      expect(readsCard(wrapper).props('ratingBusyIds')?.has(5)).toBe(true)
+
+      answer.resolve(jsonResponse({ rating: 4, bookRatingChanged: false, cawpile: scored }))
+      await saving
+      await flushPromises()
+      expect(readsCard(wrapper).props('ratingBusyIds')?.has(5)).toBe(false)
+    })
+
+    it('reports a failed save without fetching the book', async () => {
+      routeWrite(() => Promise.resolve({ ok: false, status: 500, json: async () => ({}) } as Response))
+      const wrapper = mountTab()
+      await flushPromises()
+
+      await expect(readsCard(wrapper).props('persistCawpile')!(5, null)).resolves.toBe(false)
+
+      expect(wrapper.emitted('refetch')).toBeUndefined()
+    })
   })
 })

@@ -1,7 +1,7 @@
 {
-  "totalRoutes": 795,
+  "totalRoutes": 803,
   "byPermission": {
-    "(none)": 288,
+    "(none)": 293,
     "Permission.ManageMetadataConfig": 50,
     "Permission.EmailSend": 34,
     "Permission.LibraryEditMetadata": 69,
@@ -28,10 +28,10 @@
     "Permission.BookRequestAccess": 36,
     "Permission.ManageBookRequests": 31,
     "Permission.BookRequestSelfFulfill": 19,
-    "Permission.LibraryGenerateReadAloud": 15,
+    "Permission.LibraryGenerateReadAloud": 16,
     "Permission.LibraryMergeBooks": 15,
     "Permission.ApiKeys": 2,
-    "Permission.LibraryGenerateStoryGuide": 26
+    "Permission.LibraryGenerateStoryGuide": 28
   },
   "byLibraryAccess": {
     "'viewer'": 6,

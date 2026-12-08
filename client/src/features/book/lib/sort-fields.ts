@@ -9,8 +9,11 @@ import {
   CalendarRange,
   CircleDashed,
   Clock,
+  CloudSun,
+  Eye,
   FileText,
   FileType,
+  Gauge,
   HardDrive,
   Hash,
   History,
@@ -19,16 +22,22 @@ import {
   Library,
   Link2,
   ListOrdered,
+  PenLine,
   Percent,
+  Puzzle,
+  Route,
   Shuffle,
+  Smile,
   Sparkles,
   Star,
   TextQuote,
   ToggleLeft,
   Type,
   User,
+  UserRound,
 } from '@lucide/vue'
 import type { CustomMetadataFieldType, SortSpec, StaticSortField } from '@bookorbit/types'
+import { CAWPILE_SORT_FIELDS } from '@bookorbit/types'
 
 /**
  * How a sort field orders, which decides the words its direction reads as ("A → Z", "Newest first")
@@ -39,7 +48,7 @@ export type SortKind = 'text' | 'date' | 'number' | 'index' | 'status' | 'boolea
 /** Relevance only ranks against a search query, so no browse sort offers it. */
 export type BrowseSortField = Exclude<StaticSortField, 'relevance'>
 
-export type SortGroupKey = 'common' | 'reading' | 'details' | 'files' | 'other' | 'custom'
+export type SortGroupKey = 'common' | 'reading' | 'cawpile' | 'details' | 'files' | 'other' | 'custom'
 
 export const SORT_FIELD_KINDS: Record<BrowseSortField, SortKind> = {
   title: 'text',
@@ -48,6 +57,14 @@ export const SORT_FIELD_KINDS: Record<BrowseSortField, SortKind> = {
   addedAt: 'date',
   lastReadAt: 'date',
   rating: 'number',
+  cawpileScore: 'number',
+  cawpileC: 'number',
+  cawpileA: 'number',
+  cawpileW: 'number',
+  cawpileP: 'number',
+  cawpileI: 'number',
+  cawpileL: 'number',
+  cawpileE: 'number',
   readStatus: 'status',
   readProgress: 'number',
   startedAt: 'date',
@@ -74,6 +91,14 @@ export const SORT_FIELD_ICONS: Record<BrowseSortField, Component> = {
   addedAt: CalendarPlus,
   lastReadAt: Clock,
   rating: Star,
+  cawpileScore: Gauge,
+  cawpileC: UserRound,
+  cawpileA: CloudSun,
+  cawpileW: PenLine,
+  cawpileP: Route,
+  cawpileI: Eye,
+  cawpileL: Puzzle,
+  cawpileE: Smile,
   readStatus: CircleDashed,
   readProgress: Percent,
   startedAt: CalendarClock,
@@ -97,6 +122,7 @@ export const SORT_FIELD_ICONS: Record<BrowseSortField, Component> = {
 export const SORT_FIELD_GROUPS: { key: Exclude<SortGroupKey, 'custom'>; fields: BrowseSortField[] }[] = [
   { key: 'common', fields: ['collectionOrder', 'title', 'author', 'series', 'addedAt', 'lastReadAt', 'rating'] },
   { key: 'reading', fields: ['readStatus', 'readProgress', 'startedAt', 'finishedAt'] },
+  { key: 'cawpile', fields: [...CAWPILE_SORT_FIELDS] },
   { key: 'details', fields: ['seriesIndex', 'publishedDate', 'publishedYear', 'originalPublishedYear', 'publisher', 'language', 'pageCount'] },
   { key: 'files', fields: ['format', 'fileSize', 'updatedAt', 'metadataScore'] },
   { key: 'other', fields: ['random'] },

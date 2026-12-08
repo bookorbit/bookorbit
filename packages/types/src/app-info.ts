@@ -184,6 +184,17 @@ export const SERVER_FEATURES = [
    * `hasStoryGuide` for a book that has one; and `story-guide` is a card overlay a person may turn on.
    */
   "story-guide-counts",
+  /**
+   * `PUT`/`DELETE books/:id/cawpile` and `reading-history/:attemptId/cawpile` save or remove a
+   * CAWPILE rating, which sets the stars. Book detail, reading attempts, History items and the read
+   * rating answer carry `cawpile`, and account settings take `cawpileRatings`.
+   */
+  "cawpile-ratings",
+  /**
+   * Book filters and Smart Scopes accept the `CAWPILE_RULE_FIELDS` and sorts the `CAWPILE_SORT_FIELDS`,
+   * read from the requesting reader's book-level CAWPILE rating.
+   */
+  "cawpile-rules",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

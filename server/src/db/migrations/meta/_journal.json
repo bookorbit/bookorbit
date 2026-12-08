@@ -1268,6 +1268,13 @@
       "when": 1796537781883,
       "tag": "0180_add_read_aloud_audio_source_map",
       "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
+      "when": 1796716345768,
+      "tag": "0181_add_cawpile_ratings",
+      "breakpoints": true
     }
   ]
 }

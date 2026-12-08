@@ -8,6 +8,7 @@ import ReadAloudSyncMeter from '../../details/ReadAloudSyncMeter.vue'
 import BookCoverStack from '../../details/BookCoverStack.vue'
 import BookCoverLightbox from '@/features/book/components/BookCoverLightbox.vue'
 import ReadAloudInviteChip from '@/features/read-aloud/components/ReadAloudInviteChip.vue'
+import CawpileRatingControl from '@/features/book/components/cawpile/CawpileRatingControl.vue'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useProviderLinkSettings } from '@/features/book/composables/useProviderLinkSettings'
 
@@ -15,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(),
   push: vi.fn<(to: unknown) => void>(),
   hasPermission: vi.fn<(...args: unknown[]) => boolean>(),
-  user: { value: { settings: { timezone: 'UTC' } } },
+  user: { value: { settings: { timezone: 'UTC' } as { timezone: string; cawpileRatings?: boolean } } },
 }))
 
 vi.mock('vue-router', async (importOriginal) => {
@@ -183,6 +184,7 @@ describe('DetailsTab cover surface', () => {
     mocks.hasPermission.mockReset()
     mocks.hasPermission.mockReturnValue(true)
     mocks.user.value.settings.timezone = 'UTC'
+    delete mocks.user.value.settings.cawpileRatings
     useProviderLinkSettings().settings.value = { amazonDomain: 'amazon.com' }
 
     mocks.api.mockImplementation(async (input) => {
@@ -683,6 +685,38 @@ describe('DetailsTab cover surface', () => {
     const tooltips = titledEls.map((el) => el.attributes('title') ?? '')
     expect(tooltips.some((t) => t.includes('4.8 / 5') && t.includes('104,451'))).toBe(true)
     expect(tooltips.some((t) => t.includes('4.3 / 5') && t.includes('12,345'))).toBe(true)
+  })
+
+  it('adds no CAWPILE chip and leaves the phone hero as it was while the setting is off', async () => {
+    const wrapper = mountDetails(makeBook({ rating: 4 }))
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(CawpileRatingControl)).toHaveLength(0)
+    expect(wrapper.find('[data-test="compact-rating-row"]').exists()).toBe(false)
+  })
+
+  it('puts the chip beside the stars, adds the phone rating row, and saves through the book route', async () => {
+    mocks.user.value.settings.cawpileRatings = true
+    const cawpile = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+    const saved = makeBook({ rating: 4, cawpile })
+    const defaultImplementation = mocks.api.getMockImplementation()!
+    mocks.api.mockImplementation(async (input, init) => (String(input).endsWith('/cawpile') ? response(saved) : defaultImplementation(input, init)))
+
+    const wrapper = mountDetails(makeBook({ rating: 2, cawpile: null }))
+    await flushPromises()
+
+    const row = wrapper.get('[data-test="compact-rating-row"]')
+    expect(row.findComponent({ name: 'PersonalRatingStars' }).exists()).toBe(true)
+    const controls = wrapper.findAllComponents(CawpileRatingControl)
+    expect(controls).toHaveLength(2)
+    expect(controls[0]!.props()).toMatchObject({ cawpile: null, stars: 2, readonly: false })
+
+    await expect(controls[0]!.props('persist')({ variant: 'fiction', scores: cawpile.scores })).resolves.toBe(true)
+    await flushPromises()
+
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/books/12/cawpile', expect.objectContaining({ method: 'PUT' }))
+    expect(wrapper.emitted('saved')?.at(-1)).toEqual([saved])
+    for (const control of wrapper.findAllComponents(CawpileRatingControl)) expect(control.props()).toMatchObject({ cawpile, stars: 4 })
   })
 
   it('uses the configured Amazon domain for the book provider link', async () => {

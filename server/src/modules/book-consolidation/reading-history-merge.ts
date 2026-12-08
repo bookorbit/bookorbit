@@ -1,5 +1,7 @@
 import type { ReadStatus, ReadStatusSource } from '@bookorbit/types';
 
+import type { CawpileInput } from '../../common/utils/cawpile.utils';
+
 export type MergeSide = 'target' | 'source';
 
 export interface MergeAttempt {
@@ -11,6 +13,8 @@ export interface MergeAttempt {
   externalProvider: string | null;
   externalId: string | null;
   rating: number | null;
+  /** Travels with `rating`: whatever takes a read's stars takes its CAWPILE scores too. Stars set by hand carry none and clear none. */
+  cawpile: CawpileInput | null;
   deleted: boolean;
 }
 
@@ -26,6 +30,7 @@ export interface AttemptUpdate {
   startedOn?: string | null;
   endedOn?: string | null;
   rating?: number | null;
+  cawpile?: CawpileInput | null;
   externalProvider?: string | null;
   externalId?: string | null;
 }
@@ -212,7 +217,9 @@ export function planReadingHistoryMerge(input: {
 }
 
 function inheritRating(plan: PlanBuilder, survivor: MergeAttempt, loser: MergeAttempt): void {
-  if (survivor.rating === null && loser.rating !== null) plan.update(survivor.id, { rating: loser.rating });
+  if (survivor.rating === null && loser.rating !== null) {
+    plan.update(survivor.id, loser.cawpile ? { rating: loser.rating, cawpile: loser.cawpile } : { rating: loser.rating });
+  }
 }
 
 function collapseCompleted(plan: PlanBuilder, a: MergeAttempt, b: MergeAttempt): void {

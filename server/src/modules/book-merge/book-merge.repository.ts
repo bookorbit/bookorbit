@@ -361,7 +361,7 @@ export class BookMergeRepository {
           union all select 'bookmarks', user_id from bookmarks where book_id in ${ids} and deleted_at is null
           union all select 'journal', user_id from book_journal_entries where book_id in ${ids} and deleted_at is null
           union all select 'notes', user_id from user_book_notes where book_id in ${ids} and coalesce(trim(note), '') <> ''
-          union all select 'ratings', user_id from user_book_ratings where book_id in ${ids} and rating is not null
+          union all select 'ratings', user_id from user_book_ratings where book_id in ${ids} and (rating is not null or cawpile_variant is not null)
           union all select 'collections', c.user_id from collection_books cb join collections c on c.id = cb.collection_id where cb.book_id in ${ids}
           union all select 'kobo', user_id from kobo_book_entitlements where book_id in ${ids}
           union all select 'hardcover', user_id from hardcover_book_state where book_id in ${ids}
@@ -435,7 +435,7 @@ export class BookMergeRepository {
           union select book_id, user_id from bookmarks where book_id in ${bookIds} and deleted_at is null
           union select book_id, user_id from book_journal_entries where book_id in ${bookIds} and deleted_at is null
           union select book_id, user_id from user_book_notes where book_id in ${bookIds} and coalesce(trim(note), '') <> ''
-          union select book_id, user_id from user_book_ratings where book_id in ${bookIds} and rating is not null
+          union select book_id, user_id from user_book_ratings where book_id in ${bookIds} and (rating is not null or cawpile_variant is not null)
           union select cb.book_id, c.user_id from collection_books cb join collections c on c.id = cb.collection_id where cb.book_id in ${bookIds}
           union select book_id, user_id from kobo_book_entitlements where book_id in ${bookIds}
         )

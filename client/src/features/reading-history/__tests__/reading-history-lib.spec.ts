@@ -113,6 +113,37 @@ describe('reading history export', () => {
     expect(csv[1]).toBe('2026-10-19,2026-10-14,"Commas, ""quotes""","Vaillant, John",1,completed,epub,567,4,4,4,BookOrbit; KOReader,0,0,10,')
   })
 
+  it('appends the CAWPILE score, kind and seven scores after the existing CSV columns, as raw values', () => {
+    const cawpile = { variant: 'nonfiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+    const csv = toCsv([item({ rating: 4, cawpile }), item({ id: 2, cawpile: null })], { cawpile: true })
+      .trim()
+      .split('\n')
+    const plain = toCsv([item({ rating: 4, cawpile })])
+      .trim()
+      .split('\n')
+
+    expect(csv[0]).toBe(`${plain[0]},cawpile_score,cawpile_kind,cawpile_c,cawpile_a,cawpile_w,cawpile_p,cawpile_i,cawpile_l,cawpile_e`)
+    expect(csv[1]).toBe(`${plain[1]},8.4,nonfiction,9,8,9,7,8,8,10`)
+    expect(csv[2]!.endsWith(',,,,,,,,,')).toBe(true)
+  })
+
+  it('leaves the CSV and Markdown exactly as before while CAWPILE is off', () => {
+    const cawpile = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+
+    expect(toCsv([item({ cawpile })])).toBe(toCsv([item()]))
+    expect(toMarkdown([item({ cawpile })], 'History', t)).toBe(toMarkdown([item()], 'History', t))
+  })
+
+  it('writes the CAWPILE score, kind and named scores into the Markdown line', () => {
+    const cawpile = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+    const md = toMarkdown([item({ rating: 4, cawpile })], 'History', t, { cawpile: true })
+
+    expect(md).toContain('cawpile.export.score({"score":"8.4"})')
+    expect(md).toContain('cawpile.kind.fiction')
+    expect(md).toContain('cawpile.export.slotScore({"name":"cawpile.slots.fiction.c.name","score":"9"})')
+    expect(md).toContain('cawpile.export.slotScore({"name":"cawpile.slots.fiction.e.name","score":"10"})')
+  })
+
   it('names the file after the period, safe on every platform', () => {
     expect(exportFileName('Q3 2026', 'md')).toBe('reading-history-q3-2026.md')
     expect(exportFileName('All time', 'csv')).toBe('reading-history-all-time.csv')

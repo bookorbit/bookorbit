@@ -8,6 +8,7 @@ import { bumpKoreaderHashRevisions, deleteBookFilesWithHashInvalidation, deleteB
 import * as schema from '../../db/schema';
 import type { BookMergeSnapshot } from '../../db/schema';
 import { selectMovedPrimary } from '../../common/utils/primary-file-selection.utils';
+import { cawpileColumnListSql, cawpileColumns, cawpileCopySql, cawpileFromColumns, cawpileSelection } from '../../common/utils/cawpile.utils';
 import type { BookFacts } from './field-picks';
 import type { AttemptUpdate, MergeAttempt, MergeStatusRow } from './reading-history-merge';
 
@@ -334,6 +335,7 @@ export class BookConsolidationRepository {
         externalProvider: schema.readingAttempts.externalProvider,
         externalId: schema.readingAttempts.externalId,
         rating: schema.readingAttempts.rating,
+        ...cawpileSelection(schema.readingAttempts),
         deletedAt: schema.readingAttempts.deletedAt,
       })
       .from(schema.readingAttempts)
@@ -350,6 +352,7 @@ export class BookConsolidationRepository {
       externalProvider: row.externalProvider,
       externalId: row.externalId,
       rating: row.rating,
+      cawpile: cawpileFromColumns(row),
       deleted: row.deletedAt !== null,
     }));
   }
@@ -383,10 +386,14 @@ export class BookConsolidationRepository {
   }
 
   async updateAttempt(tx: ConsolidationTx, update: AttemptUpdate): Promise<void> {
-    const { id, ...change } = update;
+    const { id, cawpile, ...change } = update;
     await tx
       .update(schema.readingAttempts)
-      .set({ ...(change as Partial<typeof schema.readingAttempts.$inferInsert>), updatedAt: new Date() })
+      .set({
+        ...(change as Partial<typeof schema.readingAttempts.$inferInsert>),
+        ...(cawpile === undefined ? {} : cawpileColumns(cawpile)),
+        updatedAt: new Date(),
+      })
       .where(eq(schema.readingAttempts.id, id));
   }
 
@@ -514,7 +521,11 @@ export class BookConsolidationRepository {
     `);
   }
 
-  /** The rating of the latest completed read when there is one, else the kept book's, else the source's. Returns users whose rating changed. */
+  /**
+   * The rating of the latest completed read when there is one, else the kept book's, else the
+   * source's. CAWPILE scores come with that read's stars; stars it got by hand leave the kept
+   * book's scores alone. Returns users whose rating changed.
+   */
   async reconcileRatings(tx: ConsolidationTx, targetBookId: number, sourceBookId: number): Promise<number[]> {
     const before = rowsOf<{ user_id: number; rating: number | null }>(
       await tx.execute(sql`select user_id, coalesce(rating_exact, rating) as rating from user_book_ratings where book_id = ${targetBookId}`),
@@ -525,15 +536,16 @@ export class BookConsolidationRepository {
     `);
     await tx.execute(sql`
       with latest as (
-        select distinct on (user_id) user_id, rating, rating_exact
+        select distinct on (user_id) user_id, rating, rating_exact, ${cawpileColumnListSql()}
         from reading_attempts
         where book_id = ${targetBookId} and outcome = 'completed' and deleted_at is null
         order by user_id, coalesce(ended_on, started_on) desc nulls last, id desc
       )
-      update user_book_ratings r set rating = latest.rating, rating_exact = latest.rating_exact, updated_at = now()
+      update user_book_ratings r set rating = latest.rating, rating_exact = latest.rating_exact, ${cawpileCopySql('latest', 'r')}, updated_at = now()
       from latest
       where r.book_id = ${targetBookId} and r.user_id = latest.user_id and latest.rating is not null
-        and (r.rating, r.rating_exact) is distinct from (latest.rating, latest.rating_exact)
+        and ((r.rating, r.rating_exact) is distinct from (latest.rating, latest.rating_exact)
+          or (latest.cawpile_variant is not null and (${cawpileColumnListSql('r')}) is distinct from (${cawpileColumnListSql('latest')})))
     `);
     const after = rowsOf<{ user_id: number; rating: number | null }>(
       await tx.execute(sql`select user_id, coalesce(rating_exact, rating) as rating from user_book_ratings where book_id = ${targetBookId}`),

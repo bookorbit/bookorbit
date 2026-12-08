@@ -104,6 +104,10 @@ vi.mock('@/lib/api', () => ({
   api: (...args: unknown[]) => mocks.api(...args),
 }))
 
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
+}))
+
 vi.mock('../composables/useSeriesDetail', async () => {
   const { seriesHasMixedUnits } = await import('../lib/series-unit-label')
   return {

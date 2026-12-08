@@ -16,6 +16,7 @@ import type {
 import { READING_HISTORY_UNDATED_MONTH } from '@bookorbit/types';
 
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
+import { cawpileColumns, cawpileFromJson, cawpileJsonSql, type CawpileInput } from '../../common/utils/cawpile.utils';
 import { ratingColumns } from '../../common/utils/rating.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
@@ -128,6 +129,14 @@ export class ReadingHistoryRepository {
     ) end)`;
   }
 
+  /** CAWPILE follows `rating()`: the read's own, else the book's on the latest completed read with no stars of its own. */
+  private cawpile(userId: number): SQL {
+    return sql`coalesce(${cawpileJsonSql('reading_attempts')}, case when numbered.latest_completed and ${readingAttempts.rating} is null then (
+      select ${cawpileJsonSql('ubr')} from ${userBookRatings} ubr
+      where ubr.user_id = ${userId} and ubr.book_id = ${readingAttempts.bookId}
+    ) end)`;
+  }
+
   private scopeClause(scope: ReadingHistoryScope): SQL {
     const contentFilters = scope.contentFilters ? buildContentFilterClauses(scope.contentFilters, this.db) : [];
     return finishedReadScope(scope.libraryIds, contentFilters);
@@ -224,6 +233,7 @@ export class ReadingHistoryRepository {
         st.max_progress,
         ${this.rating(scope.userId)} as rating,
         ${this.exactRating(scope.userId)} as rating_exact,
+        ${this.cawpile(scope.userId)} as cawpile,
         case when ${readingAttempts.bookId} is null or ${readingAttempts.endedOn} is null then 0 else (
           select count(*) from ${annotations}
           where ${annotations.userId} = ${scope.userId} and ${annotations.bookId} = ${readingAttempts.bookId}
@@ -273,6 +283,7 @@ export class ReadingHistoryRepository {
       sources: parsePgArray(row.sources) as ReadingSessionSource[],
       rating: numOrNull(row.rating),
       ratingExact: numOrNull(row.rating_exact),
+      cawpile: cawpileFromJson(row.cawpile),
       highlightCount: num(row.highlight_count),
       journalCount: num(row.journal_count),
       removedAt: row.book_id == null ? iso(row.removed_at) : null,
@@ -538,7 +549,8 @@ export class ReadingHistoryRepository {
     const result = await this.db.execute(sql`
       with ${this.numbered(userId)}
       select ${readingAttempts.id} as id, ${readingAttempts.bookId} as book_id, ${readingAttempts.startedOn}::text as started_on,
-        ${readingAttempts.endedOn}::text as ended_on, numbered.latest_completed
+        ${readingAttempts.endedOn}::text as ended_on, numbered.latest_completed,
+        ${readingAttempts.rating} as rating, ${readingAttempts.ratingExact} as rating_exact, ${cawpileJsonSql('reading_attempts')} as cawpile
       from ${readingAttempts} join numbered on numbered.id = ${readingAttempts.id}
       where ${readingAttempts.id} = ${attemptId} and ${readingAttempts.userId} = ${userId}
     `);
@@ -550,13 +562,25 @@ export class ReadingHistoryRepository {
       startedOn: day(row.started_on),
       endedOn: day(row.ended_on),
       latestCompleted: row.latest_completed === true,
+      rating: numOrNull(row.rating),
+      ratingExact: numOrNull(row.rating_exact),
+      cawpile: cawpileFromJson(row.cawpile),
     };
   }
 
-  async setReadRating(userId: number, attemptId: number, rating: number | null): Promise<void> {
+  /** Keeps `updatedAt`. A CAWPILE rating is stored beside the stars it set; without one, the scores already there stay. */
+  async setReadRating(userId: number, attemptId: number, rating: number | null, cawpile?: CawpileInput): Promise<void> {
     await this.db
       .update(readingAttempts)
-      .set({ ...ratingColumns(rating), updatedAt: readingAttempts.updatedAt })
+      .set({ ...ratingColumns(rating), ...(cawpile ? cawpileColumns(cawpile) : {}), updatedAt: readingAttempts.updatedAt })
+      .where(and(eq(readingAttempts.id, attemptId), eq(readingAttempts.userId, userId)));
+  }
+
+  /** Removes a read's CAWPILE scores and keeps its stars and `updatedAt`. */
+  async clearReadCawpile(userId: number, attemptId: number): Promise<void> {
+    await this.db
+      .update(readingAttempts)
+      .set({ ...cawpileColumns(null), updatedAt: readingAttempts.updatedAt })
       .where(and(eq(readingAttempts.id, attemptId), eq(readingAttempts.userId, userId)));
   }
 

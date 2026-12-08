@@ -21,6 +21,12 @@ vi.mock('@/lib/api', () => ({
   api: vi.fn<() => Promise<Response>>(async () => new Response('[]', { status: 200 })),
 }))
 
+const cawpileEnabled = ref(false)
+
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: cawpileEnabled }),
+}))
+
 const dune: Rule = { type: 'rule', field: 'title', operator: 'contains', value: 'Dune' }
 const unread: Rule = { type: 'rule', field: 'readStatus', operator: 'includesAny', value: ['unread'] }
 
@@ -58,7 +64,12 @@ beforeAll(() => {
 
 afterEach(() => {
   document.body.innerHTML = ''
+  cawpileEnabled.value = false
 })
+
+function optionLabels(wrapper: VueWrapper) {
+  return wrapper.findAll('[role="option"]').map((item) => item.text().trim())
+}
 
 describe('FilterPanel', () => {
   it("opens a picked field's own control and applies its value as it is typed", async () => {
@@ -173,6 +184,137 @@ describe('FilterPanel', () => {
 
     await wrapper.get('button[aria-label="5 stars"]').trigger('keydown', { key: 'Home' })
     expect(lastFilter(wrapper)).toMatchObject(group({ type: 'rule', field: 'rating', operator: 'gte', value: 1 }))
+    wrapper.unmount()
+  })
+
+  it('offers the CAWPILE fields right after Reading only while the CAWPILE setting is on', async () => {
+    const wrapper = mountPanel()
+    expect(optionLabels(wrapper)).not.toContain('Score')
+    expect(wrapper.text()).not.toContain('CAWPILE')
+
+    cawpileEnabled.value = true
+    await flushPromises()
+
+    const labels = optionLabels(wrapper)
+    const start = labels.indexOf('Series Status') + 1
+    expect(labels.slice(start, start + 10)).toEqual([
+      'Score',
+      'Kind',
+      'Characters / Credibility',
+      'Atmosphere / Authenticity',
+      'Writing',
+      'Plot / Personal impact',
+      'Intrigue',
+      'Logic',
+      'Enjoyment',
+      'Library',
+    ])
+    expect(wrapper.text()).toContain('CAWPILE')
+    wrapper.unmount()
+  })
+
+  it('finds the CAWPILE fields by their full names while searching, as the headings drop away', async () => {
+    cawpileEnabled.value = true
+    const wrapper = mountPanel()
+
+    await wrapper.get('input[type="search"]').setValue('cawpile')
+    await flushPromises()
+    expect(optionLabels(wrapper)).toEqual([
+      'CAWPILE score',
+      'CAWPILE kind',
+      'CAWPILE Characters / Credibility',
+      'CAWPILE Atmosphere / Authenticity',
+      'CAWPILE Writing',
+      'CAWPILE Plot / Personal impact',
+      'CAWPILE Intrigue',
+      'CAWPILE Logic',
+      'CAWPILE Enjoyment',
+    ])
+
+    await wrapper.get('input[type="search"]').setValue('writing')
+    await flushPromises()
+    expect(optionLabels(wrapper)).toEqual(['CAWPILE Writing'])
+    wrapper.unmount()
+  })
+
+  it('starts a CAWPILE slot at 8 in a whole-number box from 1 to 10 and holds back anything else', async () => {
+    cawpileEnabled.value = true
+    const wrapper = mountPanel()
+
+    await option(wrapper, 'Writing').trigger('click')
+    await flushPromises()
+    const input = wrapper.get<HTMLInputElement>('input[aria-label="CAWPILE Writing value"]')
+    expect(input.element.value).toBe('8')
+    expect([input.attributes('min'), input.attributes('max'), input.attributes('step')]).toEqual(['1', '10', '1'])
+    expect(document.activeElement).toBe(input.element)
+    expect(lastFilter(wrapper)).toEqual(group({ type: 'rule', field: 'cawpileW', operator: 'gte', value: 8 }))
+    expect(wrapper.get(`#${input.attributes('aria-describedby')}`).text()).toBe('A whole number from 1 to 10')
+
+    for (const typed of ['11', '0', '7.5']) {
+      await input.setValue(typed)
+      expect(lastFilter(wrapper)).toBeUndefined()
+      expect(input.attributes('aria-invalid')).toBe('true')
+    }
+    expect(wrapper.text()).toContain('Not applied until it has a value')
+
+    await input.setValue('10')
+    expect(lastFilter(wrapper)).toEqual(group({ type: 'rule', field: 'cawpileW', operator: 'gte', value: 10 }))
+    expect(input.attributes('aria-invalid')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('starts the CAWPILE score at 7.0 in tenths from 1.0 to 10.0 and refuses a second decimal', async () => {
+    cawpileEnabled.value = true
+    const wrapper = mountPanel()
+
+    await option(wrapper, 'Score').trigger('click')
+    await flushPromises()
+    const input = wrapper.get<HTMLInputElement>('input[aria-label="CAWPILE score value"]')
+    expect(input.element.value).toBe('7.0')
+    expect([input.attributes('min'), input.attributes('max'), input.attributes('step')]).toEqual(['1', '10', '0.1'])
+    expect(lastFilter(wrapper)).toEqual(group({ type: 'rule', field: 'cawpileScore', operator: 'gte', value: 7 }))
+    expect(wrapper.text()).toContain('From 1.0 to 10.0, with one decimal place at most')
+
+    await input.setValue('8.65')
+    expect(lastFilter(wrapper)).toBeUndefined()
+    expect(input.attributes('aria-invalid')).toBe('true')
+
+    await input.setValue('8.6')
+    expect(lastFilter(wrapper)).toEqual(group({ type: 'rule', field: 'cawpileScore', operator: 'gte', value: 8.6 }))
+    wrapper.unmount()
+  })
+
+  it('picks the CAWPILE kind from Fiction and Non-fiction, starting at Fiction', async () => {
+    cawpileEnabled.value = true
+    const wrapper = mountPanel()
+
+    await option(wrapper, 'Kind').trigger('click')
+    await flushPromises()
+    const kinds = wrapper.get('[role="radiogroup"][aria-label="CAWPILE kind"]')
+    expect(kinds.findAll('[role="radio"]').map((radio) => radio.text())).toEqual(['Fiction', 'Non-fiction'])
+    expect(kinds.get('[aria-checked="true"]').text()).toBe('Fiction')
+    expect(document.activeElement).toBe(kinds.get('[aria-checked="true"]').element)
+    expect(wrapper.find('button[aria-label="Change operator: is"]').exists()).toBe(true)
+    expect(lastFilter(wrapper)).toEqual(group({ type: 'rule', field: 'cawpileKind', operator: 'eq', value: 'fiction' }))
+
+    await kinds.get('[aria-checked="true"]').trigger('keydown', { key: 'ArrowDown' })
+    expect(lastFilter(wrapper)).toEqual(group({ type: 'rule', field: 'cawpileKind', operator: 'eq', value: 'nonfiction' }))
+    wrapper.unmount()
+  })
+
+  it('keeps saved CAWPILE rules readable and editable while the CAWPILE setting is off', async () => {
+    const score: Rule = { type: 'rule', field: 'cawpileScore', operator: 'between', value: 7, valueTo: 8.9 }
+    const kind: Rule = { type: 'rule', field: 'cawpileKind', operator: 'notEq', value: 'fiction' }
+    const wrapper = mountPanel({ modelValue: group(score, kind) })
+
+    const active = wrapper.get('[role="group"][aria-label="Active"]')
+    expect(active.text()).toContain('CAWPILE score between 7.0 - 8.9')
+    expect(active.text()).toContain('CAWPILE kind is not Fiction')
+    expect(optionLabels(wrapper)).not.toContain('Score')
+
+    await active.get('button[aria-label="Edit CAWPILE score between 7.0 - 8.9"]').trigger('click')
+    expect((wrapper.get('input[aria-label="CAWPILE score minimum"]').element as HTMLInputElement).value).toBe('7.0')
+    expect((wrapper.get('input[aria-label="CAWPILE score maximum"]').element as HTMLInputElement).value).toBe('8.9')
     wrapper.unmount()
   })
 

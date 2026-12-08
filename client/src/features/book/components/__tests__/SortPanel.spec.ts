@@ -9,6 +9,16 @@ vi.mock('@/features/book/composables/useActiveCustomFields', () => ({
   activeCustomFieldLabel: () => null,
 }))
 
+const cawpileEnabled = ref(false)
+
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: cawpileEnabled }),
+}))
+
+function optionLabels(wrapper: VueWrapper) {
+  return wrapper.findAll('[role="option"]').map((item) => item.text().trim())
+}
+
 function mountPanel(modelValue: SortSpec[], props: Record<string, unknown> = {}) {
   return mount(SortPanel, { props: { modelValue, ...props }, attachTo: document.body })
 }
@@ -37,6 +47,7 @@ beforeAll(() => {
 
 afterEach(() => {
   document.body.innerHTML = ''
+  cawpileEnabled.value = false
 })
 
 describe('SortPanel', () => {
@@ -164,6 +175,63 @@ describe('SortPanel', () => {
     await search.trigger('keydown', { key: 'Enter' })
 
     expect(lastSort(wrapper)).toEqual([{ field: 'pageCount', dir: 'desc' }])
+    wrapper.unmount()
+  })
+
+  it('offers the CAWPILE sorts right after Reading only while the CAWPILE setting is on', async () => {
+    const wrapper = mountPanel([{ field: 'title', dir: 'asc' }])
+    expect(optionLabels(wrapper)).not.toContain('Score')
+
+    cawpileEnabled.value = true
+    await flushPromises()
+
+    const labels = optionLabels(wrapper)
+    const start = labels.indexOf('Date Finished') + 1
+    expect(labels.slice(start, start + 9)).toEqual([
+      'Score',
+      'Characters / Credibility',
+      'Atmosphere / Authenticity',
+      'Writing',
+      'Plot / Personal impact',
+      'Intrigue',
+      'Logic',
+      'Enjoyment',
+      'Series #',
+    ])
+    expect(labels).not.toContain('Kind')
+    wrapper.unmount()
+  })
+
+  it('sorts by a CAWPILE score high to low first, in the words Rating uses', async () => {
+    cawpileEnabled.value = true
+    const wrapper = mountPanel([{ field: 'title', dir: 'asc' }])
+
+    await option(wrapper, 'Score').trigger('click')
+    expect(lastSort(wrapper)).toEqual([{ field: 'cawpileScore', dir: 'desc' }])
+
+    await wrapper.setProps({ modelValue: [{ field: 'cawpileScore', dir: 'desc' }] })
+    expect(wrapper.get('button[aria-pressed="true"]').text()).toBe('High to low')
+    await button(wrapper, 'Low to high').trigger('click')
+    expect(lastSort(wrapper)).toEqual([{ field: 'cawpileScore', dir: 'asc' }])
+    wrapper.unmount()
+  })
+
+  it('keeps a saved CAWPILE sort named in full and switchable while the CAWPILE setting is off', async () => {
+    const wrapper = mountPanel([
+      { field: 'cawpileScore', dir: 'desc' },
+      { field: 'cawpileW', dir: 'asc' },
+    ])
+
+    expect(optionLabels(wrapper)).not.toContain('Score')
+    expect(wrapper.text()).toContain('CAWPILE Writing')
+    expect(wrapper.get('button[aria-pressed="true"]').text()).toBe('High to low')
+
+    await wrapper.get('button[aria-label="CAWPILE Writing: Low to high. Switch"]').trigger('click')
+    expect(lastSort(wrapper)).toEqual([
+      { field: 'cawpileScore', dir: 'desc' },
+      { field: 'cawpileW', dir: 'desc' },
+    ])
+    expect(wrapper.find('button[aria-label="Remove CAWPILE Writing"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

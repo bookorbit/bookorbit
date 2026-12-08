@@ -27,6 +27,9 @@ import {
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { savePersonalRating } from '@/features/book/lib/personal-rating'
+import { responseCawpile, saveBookCawpile } from '@/features/book/lib/cawpile'
+import { useCawpileSetting } from '@/features/book/composables/useCawpileSetting'
+import CawpileRatingControl from '@/features/book/components/cawpile/CawpileRatingControl.vue'
 import BookFormatChip from '@/features/book/components/BookFormatChip.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '@/features/book/lib/book-formats'
 import { providerIconPathSafe } from '@/features/book/lib/provider-icons'
@@ -51,10 +54,12 @@ import type {
   BookDetail,
   BookKoboState,
   BookMergedEvent,
+  CawpileRating,
   CoverMedium,
   CustomMetadataBookValue,
   ReadAloudProgressSync,
   ReadStatus,
+  SaveCawpileRequest,
   UserBookStatus,
 } from '@bookorbit/types'
 import { STATUS_ICONS, STATUS_COLORS, useBookStatus } from '@/features/book/composables/useBookStatus'
@@ -585,6 +590,16 @@ watch(
 )
 
 const isSavingRating = ref(false)
+const { enabled: cawpileEnabled } = useCawpileSetting()
+const localCawpile = ref<CawpileRating | null>(null)
+
+watch(
+  () => props.book.cawpile,
+  (value) => {
+    localCawpile.value = value ?? null
+  },
+  { immediate: true },
+)
 
 async function setRating(rating: number | null) {
   if (isRatingLocked.value || isSavingRating.value) return
@@ -594,9 +609,29 @@ async function setRating(rating: number | null) {
     const updated = await savePersonalRating(bookId, rating)
     if (props.book.id !== bookId) return
     localRating.value = updated.ratingExact ?? updated.rating
+    localCawpile.value = responseCawpile(updated, localCawpile.value)
     emit('saved', updated)
   } catch {
     toast.error(t('book.bulkActions.ratingFailed'))
+  } finally {
+    isSavingRating.value = false
+  }
+}
+
+/** A CAWPILE save sets the stars, so it shares the stars' busy state and answers the same book detail. */
+async function persistCawpile(request: SaveCawpileRequest | null): Promise<boolean> {
+  if (isRatingLocked.value || isSavingRating.value) return false
+  const bookId = props.book.id
+  isSavingRating.value = true
+  try {
+    const updated = await saveBookCawpile(bookId, request)
+    if (props.book.id !== bookId) return true
+    localRating.value = updated.ratingExact ?? updated.rating
+    localCawpile.value = updated.cawpile ?? null
+    emit('saved', updated)
+    return true
+  } catch {
+    return false
   } finally {
     isSavingRating.value = false
   }
@@ -1556,6 +1591,19 @@ watch(
               <span v-else class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">{{ series.label }}</span>
             </template>
           </div>
+          <div v-if="cawpileEnabled" class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5" data-test="compact-rating-row">
+            <span class="inline-flex items-center gap-1">
+              <PersonalRatingStars :rating="localRating" :interactive="!isRatingLocked" :disabled="isSavingRating" :size="18" @rate="setRating" />
+              <span v-if="localRating !== null" class="text-xs tabular-nums text-muted-foreground">{{ formatNumber(localRating) }}</span>
+            </span>
+            <CawpileRatingControl
+              :cawpile="localCawpile"
+              :stars="localRating"
+              :readonly="isRatingLocked"
+              :disabled="isSavingRating"
+              :persist="persistCawpile"
+            />
+          </div>
           <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
             <DropdownMenu>
               <DropdownMenuTrigger as-child>
@@ -1827,6 +1875,15 @@ watch(
             <PersonalRatingStars :rating="localRating" :interactive="!isRatingLocked" :disabled="isSavingRating" :size="18" @rate="setRating" />
             <span v-if="localRating !== null" class="text-xs tabular-nums text-muted-foreground">{{ formatNumber(localRating) }}</span>
           </div>
+          <CawpileRatingControl
+            v-if="cawpileEnabled"
+            class="ms-1.5"
+            :cawpile="localCawpile"
+            :stars="localRating"
+            :readonly="isRatingLocked"
+            :disabled="isSavingRating"
+            :persist="persistCawpile"
+          />
 
           <template v-if="isRatingLocked">
             <Tooltip>

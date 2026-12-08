@@ -69,6 +69,8 @@ export interface UserSettings {
     enabled?: boolean;
   };
   timezone?: string;
+  /** Show CAWPILE scoring beside the stars. Absent means off; turning it off keeps saved scores. */
+  cawpileRatings?: boolean;
 }
 
 export interface AuthUser {

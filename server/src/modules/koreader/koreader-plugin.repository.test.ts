@@ -218,6 +218,16 @@ describe('KoreaderPluginRepository', () => {
       await repo.upsertRatings(7, [], new Date());
       expect(db.insert).not.toHaveBeenCalled();
     });
+
+    it('sets stars by hand and leaves stored CAWPILE scores alone, cleared stars included', async () => {
+      const insertChain = makeInsertChain(undefined);
+      db.insert.mockReturnValue(insertChain);
+
+      await repo.upsertRatings(7, [{ bookId: 21, rating: null }], new Date('2026-06-02T10:00:00.000Z'));
+
+      const { set } = (insertChain.onConflictDoUpdate as ReturnType<typeof vi.fn>).mock.calls[0]![0] as { set: Record<string, unknown> };
+      expect(Object.keys(set).sort()).toEqual(['rating', 'ratingExact', 'updatedAt']);
+    });
   });
 
   describe('repairCopiedStatsBatch', () => {
