@@ -6,6 +6,11 @@ export interface RegexMetadataTask {
   inputPath?: string;
 }
 
+export interface RegexMetadataWorkerMessage {
+  result: RegexMetadataPreview | 'ready';
+  cpuUsage?: NodeJS.CpuUsage;
+}
+
 /**
  * Shared-package values the worker needs. A worker thread resolves packages without the aliases the
  * server process runs under, so it must not import values from @bookorbit/types itself; the

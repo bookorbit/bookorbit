@@ -80,6 +80,15 @@ describe('parseAlignmentReport', () => {
     expect(() => parseAlignmentReport(report({ version: 5 }))).toThrow(InvalidReportError);
   });
 
+  it('resolves report ranges against the staged job audio files', () => {
+    const track = { name: '00002-00001.mp4', source: { file: '0002.m4b', start: 8.25, end: 26 } };
+    expect(parseAlignmentReport(report({ tracks: [track] }), [100, 200]).sourceTracks).toEqual([
+      { name: '00002-00001.mp4', sourceFileId: 200, startSeconds: 8.25, endSeconds: 26 },
+    ]);
+    expect(parseAlignmentReport(report({ tracks: [track, track] }), [100, 200]).sourceTracks).toBeNull();
+    expect(parseAlignmentReport(report({ tracks: [track] }), [100]).sourceTracks).toBeNull();
+  });
+
   it('caps long snippets', () => {
     const long = 'word '.repeat(200);
     const parsed = parseAlignmentReport(report({ spine: [{ href: 'a.xhtml', status: 'aligned', preview: long }] }));

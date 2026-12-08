@@ -135,6 +135,14 @@ describe('Read-aloud jobs (e2e)', { timeout: 240_000 }, () => {
     expect(await readdir(book.folder)).toContain('Title.readaloud.epub');
     const [file] = await ctx.db.select().from(schema.bookFiles).where(eq(schema.bookFiles.id, done.outputFileId!));
     expect(file).toMatchObject({ bookId: book.bookId, mediaOverlayAvailable: true });
+    const [job] = await ctx.db
+      .select({ sourceMap: schema.readAloudJobs.audioSourceMap })
+      .from(schema.readAloudJobs)
+      .where(eq(schema.readAloudJobs.id, done.id));
+    expect(job?.sourceMap).toEqual({
+      outputHash: file?.fileHash,
+      tracks: [{ name: '00001-00001.mp3', sourceFileId: book.audioFileId, startSeconds: 0, endSeconds: 30 }],
+    });
     expect(existsSync(join(ctx.fixture.booksPath, 'read-aloud', 'jobs', done.id))).toBe(false);
     // The work folder is gone, but the chapter report and coverage stay with the job.
     expect(done.coverage).toMatchObject({ outsideSentences: 0, storyUnmatchedSentences: 0 });
