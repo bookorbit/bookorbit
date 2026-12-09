@@ -268,7 +268,6 @@ export function useReaderState() {
       svg, img {
           background-color: transparent !important;
           ${!dark ? 'mix-blend-mode: multiply;' : ''}
-      }
       }`
           : ''
       }
