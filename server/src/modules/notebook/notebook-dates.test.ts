@@ -28,6 +28,16 @@ describe('onThisDayRanges', () => {
     });
   });
 
+  it('keeps a day whose local midnight a clock change skips, and the day before it', () => {
+    // Beirut goes from 00:00 straight to 01:00 on 2026-03-29.
+    expect(onThisDayRanges('2027-03-29', 2026, 'Asia/Beirut')).toEqual([
+      { year: 2026, start: '2026-03-28T22:00:00.000Z', end: '2026-03-29T21:00:00.000Z' },
+    ]);
+    expect(onThisDayRanges('2027-03-28', 2026, 'Asia/Beirut')).toEqual([
+      { year: 2026, start: '2026-03-27T22:00:00.000Z', end: '2026-03-28T22:00:00.000Z' },
+    ]);
+  });
+
   it('skips years without 29 February', () => {
     expect(onThisDayRanges('2028-02-29', 2019, 'UTC').map((range) => range.year)).toEqual([2024, 2020]);
   });

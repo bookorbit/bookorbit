@@ -55,7 +55,7 @@ Turning a feature off stops new builds and pauses running ones. What it already 
 
 ### Reading help
 
-Reading help writes short answers for readers while they read: who or what a selected name is, a description for a Constellations entry, and Story Recap notes. The app sends `POST /api/v1/mobile/reading-help` with passages it took from before the reader's place, and the server streams the answer back as server-sent events. Only those passages and the words asked about go to the provider; the book's title, its author and the rest of its text do not.
+Reading help writes short answers for readers while they read: who or what a selected name is, a description for a Constellations entry, Story Recap notes, and answers to questions a reader types in Constellations. The app sends `POST /api/v1/mobile/reading-help` with passages it took from before the reader's place, and the server streams the answer back as server-sent events. Only those passages, the words or question asked about and, for a question, short notes on earlier pages go to the provider; the book's title, its author and the rest of its text do not.
 
 - **Models**: answers use the Fast slot. A reader can ask again more carefully, which uses the Careful slot when it has a model. `GET /api/v1/app-info` reports `readingHelp.enabled` and `readingHelp.careful`.
 - **Each reader's share**: besides the feature budget, each reader may spend $1 a month when the slot has prices, or make 300 requests a month when it does not. Both limits can be changed or cleared on the feature. A reader over their share gets `READING_HELP_READER_CAP` until the month turns.

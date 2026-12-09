@@ -464,6 +464,71 @@ describe('ReadingAttemptService', () => {
     );
   });
 
+  it('lists each read with its own CAWPILE scores and no raw score columns', async () => {
+    const base = {
+      id: 1,
+      bookId: 10,
+      startedOn: '2026-01-01',
+      endedOn: '2026-01-10',
+      outcome: 'completed' as const,
+      origin: 'manual' as const,
+      externalProvider: null,
+      externalId: null,
+      totalSessions: 2,
+      totalSeconds: 600,
+      createdAt: new Date('2026-01-10T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-10T00:00:00.000Z'),
+    };
+    const unscored = {
+      cawpileVariant: null,
+      cawpileC: null,
+      cawpileA: null,
+      cawpileW: null,
+      cawpileP: null,
+      cawpileI: null,
+      cawpileL: null,
+      cawpileE: null,
+    };
+    const scored = { cawpileVariant: 'fiction' as const, cawpileC: 9, cawpileA: 8, cawpileW: 9, cawpileP: 7, cawpileI: 8, cawpileL: 8, cawpileE: 10 };
+    fake.repo.list.mockResolvedValueOnce({
+      items: [
+        { ...base, rating: 4, ratingExact: null, ...scored },
+        { ...base, id: 2, rating: 2, ratingExact: null, ...unscored },
+      ],
+      total: 2,
+    } as never);
+
+    const { items } = await service.list(1, 10);
+
+    expect(items.map((item) => item.cawpile)).toEqual([
+      { variant: 'fiction', scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 },
+      null,
+    ]);
+    expect(items.map((item) => item.rating)).toEqual([4, 2]);
+    expect(Object.keys(items[0]!).filter((key) => key.startsWith('cawpile') && key !== 'cawpile')).toEqual([]);
+  });
+
+  it('answers an edited read without raw score columns', async () => {
+    const created = await service.createHistorical(1, 10, { startedOn: '2026-01-01', endedOn: '2026-01-10', outcome: 'completed' });
+    Object.assign(fake.rows[0]!, {
+      cawpileVariant: 'nonfiction',
+      cawpileC: 5,
+      cawpileA: 5,
+      cawpileW: 5,
+      cawpileP: 5,
+      cawpileI: 5,
+      cawpileL: 5,
+      cawpileE: 5,
+      cawpileScoreTenths: 50,
+    });
+
+    const updated = await service.update(1, 10, created.id, { startedOn: '2026-01-02' });
+
+    expect(created.cawpile).toBeNull();
+    expect(updated.cawpile).toEqual({ variant: 'nonfiction', scores: { c: 5, a: 5, w: 5, p: 5, i: 5, l: 5, e: 5 }, score: 5 });
+    expect(Object.keys(updated).filter((key) => key.startsWith('cawpile') && key !== 'cawpile')).toEqual([]);
+  });
+
   it('returns not found when deleting an inaccessible attempt', async () => {
     await expect(service.delete(1, 10, 999)).rejects.toBeInstanceOf(NotFoundException);
   });

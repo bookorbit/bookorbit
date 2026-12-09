@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, exists, gte, lt, lte, like, isNull, notExist
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { ReadingAttemptOrigin, ReadingAttemptOutcome, ReadStatus, ReadStatusSource } from '@bookorbit/types';
 
+import { cawpileSelection } from '../../common/utils/cawpile.utils';
 import { buildSessionIdPrefix } from '../../common/utils/koreader-session-id.utils';
 import { minimumProgressAtThreshold } from '../../common/utils/progress-threshold.utils';
 import { DB } from '../../db';
@@ -367,6 +368,7 @@ export class ReadingAttemptRepository {
           externalId: readingAttempts.externalId,
           rating: readingAttempts.rating,
           ratingExact: readingAttempts.ratingExact,
+          ...cawpileSelection(readingAttempts),
           totalSessions: sql<number>`count(${readingSessions.id})::int`,
           totalSeconds: sql<number>`coalesce(sum(${readingSessions.durationSeconds}), 0)::int`,
           createdAt: readingAttempts.createdAt,

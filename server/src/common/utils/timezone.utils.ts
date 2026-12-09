@@ -1,4 +1,5 @@
 const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const HOUR_MS = 3_600_000;
 type DateTimePartType = 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second' | 'era';
 
 function getDatePart(parts: Intl.DateTimeFormatPart[], type: DateTimePartType): string {
@@ -92,27 +93,41 @@ export function toTimeZoneStartOfDay(dateKey: string, timeZone: string): Date {
     hourCycle: 'h23',
     era: 'short',
   });
-  let candidate = target;
-
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const parts = formatter.formatToParts(candidate);
+  const localTimeAsUtc = (instant: Date): number => {
+    const parts = formatter.formatToParts(instant);
     const formattedYear = Number(getDatePart(parts, 'year'));
     const era = getDatePart(parts, 'era');
     const astronomicalYear = era === 'BC' ? 1 - formattedYear : formattedYear;
-    const formattedAsUtc = createUtcDate(
+    return createUtcDate(
       astronomicalYear,
       Number(getDatePart(parts, 'month')),
       Number(getDatePart(parts, 'day')),
       Number(getDatePart(parts, 'hour')),
       Number(getDatePart(parts, 'minute')),
       Number(getDatePart(parts, 'second')),
-    );
-    const adjustmentMs = target.getTime() - formattedAsUtc.getTime();
+    ).getTime();
+  };
+  let candidate = target;
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const adjustmentMs = target.getTime() - localTimeAsUtc(candidate);
     if (adjustmentMs === 0) return candidate;
     candidate = new Date(candidate.getTime() + adjustmentMs);
   }
 
-  throw new RangeError(`Invalid timezone conversion for date key: ${dateKey}`);
+  // A clock change at midnight (Santiago, Havana and Beirut go from 00:00 straight to 01:00) skips
+  // the day's 00:00, so no instant shows it: the day starts at the first instant that falls on it.
+  let before = target.getTime() - 15 * HOUR_MS;
+  let onOrAfter = target.getTime() + 13 * HOUR_MS;
+  if (localTimeAsUtc(new Date(before)) >= target.getTime() || localTimeAsUtc(new Date(onOrAfter)) < target.getTime()) {
+    throw new RangeError(`Invalid timezone conversion for date key: ${dateKey}`);
+  }
+  while (onOrAfter - before > 1) {
+    const middle = before + Math.floor((onOrAfter - before) / 2);
+    if (localTimeAsUtc(new Date(middle)) < target.getTime()) before = middle;
+    else onOrAfter = middle;
+  }
+  return new Date(onOrAfter);
 }
 
 export function getYearInTimeZone(date: Date, timeZone: string): number {

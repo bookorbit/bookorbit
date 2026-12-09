@@ -9,6 +9,7 @@ import { useInfiniteScrollSentinel } from '@/composables/useInfiniteScrollSentin
 import { useViewDisplaySettings } from '@/composables/useViewDisplaySettings'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import type { CountableEntity } from '@/lib/entity-count'
+import type { ViewScopeId } from '@/lib/view-scope'
 import { COVER_ASPECT_RATIO_KEY, DEFAULT_COVER_ASPECT_RATIO } from '@/features/book/lib/cover-aspect-ratio'
 import { DEFAULT_SORT } from '@/features/book/lib/sort-defaults'
 import { sortFieldLabel } from '@/features/book/lib/filter-labels'
@@ -30,19 +31,27 @@ import { useSeriesCollapsePreference, type CollapseScope } from './useSeriesColl
 import { useViewSearch } from './useViewSearch'
 import { useViewSort } from './useViewSort'
 
-/** The book listings that share one page shell: everything but the library and the author page. */
-export type BookListViewType = 'smartScope' | 'collection' | 'genre' | 'tag'
+/**
+ * The book listings that share one page shell: everything but the library and the author page.
+ * `statistics` is the page a clicked Library Stats number opens.
+ */
+export type BookListViewType = 'smartScope' | 'collection' | 'genre' | 'tag' | 'statistics'
 
-export interface BookListPageOptions {
+export interface BookListPageOptions<Id extends ViewScopeId = number> {
   viewType: BookListViewType
-  scopeId: Ref<number>
-  listEndpoint: (id: number) => string
-  bucketsEndpoint: (id: number) => string
+  /**
+   * The entity listed. A page that lists no single entity passes `SHARED_VIEW_SCOPE`: its sort,
+   * display settings and saved views are then remembered once for every visit, and its endpoints
+   * follow whatever host state they read.
+   */
+  scopeId: Ref<Id>
+  listEndpoint: (id: Id) => string
+  bucketsEndpoint: (id: Id) => string
   /** The sort a fresh visit starts with and "Reset sort" returns to. */
   defaultSort?: MaybeRefOrGetter<SortSpec[]>
   /** Seeds the window before the remembered sort loads; only needed when it differs from the library default. */
   initialSort?: SortSpec[]
-  collapseScope: (id: number) => CollapseScope
+  collapseScope: (id: Id) => CollapseScope
   coverAspectRatio?: Ref<CoverAspectRatio>
   /** Holds every request until the host knows enough to ask, such as a smart scope's own default sort. */
   enabled?: Ref<boolean>
@@ -64,7 +73,7 @@ type ViewMode = ReturnType<typeof useEffectiveViewMode>['viewMode']['value']
  *
  * Returned as one reactive object so it can travel to those components as a single prop.
  */
-export function useBookListPage(options: BookListPageOptions) {
+export function useBookListPage<Id extends ViewScopeId = number>(options: BookListPageOptions<Id>) {
   const { bookCountFacts } = useBookCountFacts()
   const router = useRouter()
   const { viewMode, effectiveViewMode } = useEffectiveViewMode()

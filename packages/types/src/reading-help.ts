@@ -11,8 +11,10 @@
  * - `description`: the same question for an entry in the app's lists of people, places and terms.
  * - `recap-note`: a few sentences on one piece of text the reader has read.
  * - `recap-stop`: where the reader stopped, from the last stretch read word for word.
+ * - `question`: a question the reader typed about the story so far, from passages that bear on it
+ *   and, optionally, notes on earlier pages. Only sent to a server listing `reading-help-questions`.
  */
-export const READING_HELP_KINDS = ["term", "description", "recap-note", "recap-stop"] as const;
+export const READING_HELP_KINDS = ["term", "description", "recap-note", "recap-stop", "question"] as const;
 export type ReadingHelpKind = (typeof READING_HELP_KINDS)[number];
 
 /** For `term`: the whole book so far, or the chapter on screen. */
@@ -27,6 +29,12 @@ export const READING_HELP_MAX_PASSAGE_LENGTH = 12_000;
 export const READING_HELP_MAX_TOTAL_LENGTH = 64_000;
 /** Longest `term`, in characters. */
 export const READING_HELP_MAX_TERM_LENGTH = 120;
+/** Longest `question`, in characters. */
+export const READING_HELP_MAX_QUESTION_LENGTH = 300;
+/** Most `notes` one `question` carries. */
+export const READING_HELP_MAX_NOTES = 4;
+/** Longest single note, in characters. */
+export const READING_HELP_MAX_NOTE_LENGTH = 1_000;
 /** Tokens of passages a request may carry, as `app-info` reports it. */
 export const READING_HELP_PASSAGE_TOKENS = 8_000;
 
@@ -42,6 +50,13 @@ export interface ReadingHelpRequest {
   term?: string;
   /** For `term`: which stretch the passages come from. Absent means `book`. */
   scope?: ReadingHelpScope;
+  /** For `question`, and only there: the reader's question, as typed. */
+  question?: string;
+  /**
+   * For `question`, and only there: short notes on earlier pages the passages come from, written
+   * before (Story Recap's), at most `READING_HELP_MAX_NOTES`. Absent means none.
+   */
+  notes?: string[];
   /** In reading order. Text only, as it appears in the book. */
   passages: string[];
 }

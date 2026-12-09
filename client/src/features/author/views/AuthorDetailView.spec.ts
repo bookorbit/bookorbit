@@ -59,6 +59,10 @@ vi.mock('@/lib/api', () => ({
   api: mocks.api,
 }))
 
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
+}))
+
 vi.mock('@/features/book/composables/useScrollRestoreOnActivate', () => ({
   useScrollRestoreOnActivate: () => undefined,
 }))

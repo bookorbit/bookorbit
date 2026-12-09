@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { hash } from 'bcryptjs';
 import { and, count, eq, isNull } from 'drizzle-orm';
+import type { FinishedBooksResponse } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
 import { ReadingAttemptBackfillService } from '../src/modules/user-book-status/reading-attempt-backfill.service';
@@ -151,11 +152,11 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     const timeline = async () => {
       const response = await ctx.app.inject({
         method: 'GET',
-        url: '/api/v1/user-statistics/completion-timeline?days=3650',
+        url: '/api/v1/user-statistics/finished-books',
         headers: auth(ctx.adminToken),
       });
       expect(response.statusCode).toBe(200);
-      return response.json() as Array<{ year: number; month: number; count: number }>;
+      return (response.json() as FinishedBooksResponse).months;
     };
     const before = await timeline();
     const uploadState = () =>
@@ -1101,31 +1102,27 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     expect(login.statusCode).toBe(200);
     const token = (login.json() as { accessToken: string }).accessToken;
 
-    const timelineResponse = await ctx.app.inject({
+    const finishedResponse = await ctx.app.inject({
       method: 'GET',
-      url: '/api/v1/user-statistics/completion-timeline?days=365',
+      url: '/api/v1/user-statistics/finished-books?period=last-12-months',
       headers: auth(token),
     });
-    expect(timelineResponse.statusCode).toBe(200);
-    const timeline = timelineResponse.json() as Array<{ count: number }>;
-    expect(timeline.reduce((sum, point) => sum + point.count, 0)).toBe(3);
+    expect(finishedResponse.statusCode).toBe(200);
+    const finished = finishedResponse.json() as FinishedBooksResponse;
+    expect(finished.months.reduce((sum, point) => sum + point.count, 0)).toBe(3);
+    expect(finished.books).toHaveLength(3);
+    expect(finished.truncated).toBe(false);
+    // Each read took two days, from its start to its finish.
+    expect(finished.books.map((read) => (Date.parse(read.endedOn) - Date.parse(read.startedOn!)) / 86_400_000)).toEqual([2, 2, 2]);
+    expect(finished.books.every((read) => !read.listened)).toBe(true);
 
-    const goalResponse = await ctx.app.inject({
+    const yearResponse = await ctx.app.inject({
       method: 'GET',
-      url: '/api/v1/user-statistics/goal-trajectory?days=365&goalBooks=12',
+      url: '/api/v1/user-statistics/reading-year?period=last-12-months',
       headers: auth(token),
     });
-    expect(goalResponse.statusCode).toBe(200);
-    const goal = goalResponse.json() as { points: Array<{ actualCumulative: number }> };
-    expect(goal.points.at(-1)?.actualCumulative).toBe(3);
-
-    const latencyResponse = await ctx.app.inject({
-      method: 'GET',
-      url: '/api/v1/user-statistics/completion-latency?days=365',
-      headers: auth(token),
-    });
-    expect(latencyResponse.statusCode).toBe(200);
-    expect(latencyResponse.json()).toMatchObject({ totalCompletions: 3, medianDays: 2 });
+    expect(yearResponse.statusCode).toBe(200);
+    expect(yearResponse.json()).toMatchObject({ finishedCount: 3, goalBooks: null, goalReachedOn: null });
   });
 
   it('32. reports the same completed-book count on the reading-goal and year-projection widgets and the activity overview', async () => {

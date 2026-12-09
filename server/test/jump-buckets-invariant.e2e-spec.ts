@@ -2,7 +2,18 @@ import type { BookCard, BooksPage, JumpBucketsResponse, SortSpec, TemporalJumpBu
 import { eq } from 'drizzle-orm';
 
 import { refreshPrimaryAuthorSortNamesForBooks } from '../src/db/book-author-sort-key';
-import { authors, bookAuthors, bookFiles, bookMetadata, books, bookSeries, readingProgress, userBookStatus, users } from '../src/db/schema';
+import {
+  authors,
+  bookAuthors,
+  bookFiles,
+  bookMetadata,
+  books,
+  bookSeries,
+  readingProgress,
+  userBookRatings,
+  userBookStatus,
+  users,
+} from '../src/db/schema';
 import {
   authHeader,
   closeMetadataWriteE2EContext,
@@ -409,6 +420,44 @@ describe('Jump buckets invariant (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =>
       const seeded = seededById.get((listing.items[bucket.index] as BookCard).id);
       expect(seeded).toBeDefined();
       expect(expectedBucketKey(seeded!, 'title', true, bucketsResponse.granularity)).toBe(bucket.key);
+    }
+  });
+
+  it('applies a secondary CAWPILE score tier to flat and collapsed buckets without breaking the anchors', async () => {
+    const [admin] = await ctx.db.select({ id: users.id }).from(users).where(eq(users.username, 'metadata-write-e2e-admin')).limit(1);
+    const sameTitle = [...seededById.values()].filter((book) => book.title === 'Same Title').map((book) => book.id);
+    await ctx.db.insert(userBookRatings).values(
+      sameTitle.slice(0, 2).map((bookId, index) => ({
+        userId: admin!.id,
+        bookId,
+        rating: 3,
+        cawpileVariant: 'fiction' as const,
+        cawpileC: 5 + index,
+        cawpileA: 5,
+        cawpileW: 5,
+        cawpileP: 5,
+        cawpileI: 5,
+        cawpileL: 5,
+        cawpileE: 5,
+      })),
+    );
+    const sort: SortSpec[] = [
+      { field: 'title', dir: 'asc' },
+      { field: 'cawpileScore', dir: 'desc' },
+    ];
+
+    for (const collapsed of collapseModes) {
+      const [bucketsResponse, listing] = await Promise.all([fetchBuckets(sort, collapsed), fetchListing(sort, collapsed)]);
+
+      expect(bucketsResponse.total).toBe(listing.total);
+      expect(bucketsResponse.buckets.length).toBeGreaterThan(1);
+      for (const bucket of bucketsResponse.buckets) {
+        const seeded = seededById.get((listing.items[bucket.index] as BookCard).id);
+        expect(seeded).toBeDefined();
+        expect(expectedBucketKey(seeded!, 'title', collapsed, bucketsResponse.granularity)).toBe(bucket.key);
+      }
+      const listedSameTitle = listing.items.map((item) => (item as BookCard).id).filter((id) => sameTitle.includes(id));
+      expect(listedSameTitle, `collapse=${collapsed}`).toEqual([sameTitle[1], sameTitle[0], sameTitle[2]]);
     }
   });
 

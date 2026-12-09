@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { GroupRule, Rule } from '@bookorbit/types'
-import { defaultRule, isRuleComplete, pruneIncomplete, withOperator } from '../filter-fields'
-import { SORT_FIELD_KINDS, naturalDirection, withLeadField } from '../sort-fields'
+import {
+  FILTER_FIELD_GROUPS,
+  OPTION_VALUES,
+  cawpileValueCheck,
+  defaultRule,
+  filterKindOf,
+  isRuleComplete,
+  operatorsFor,
+  pruneIncomplete,
+  withOperator,
+} from '../filter-fields'
+import { SORT_FIELD_GROUPS, SORT_FIELD_KINDS, directionKey, naturalDirection, withLeadField } from '../sort-fields'
 
 describe('natural sort direction', () => {
   it('reads text, series order and status from the start, and dates and numbers from the top', () => {
@@ -66,6 +76,82 @@ describe('filter rules', () => {
     expect(isRuleComplete({ type: 'rule', field: 'pageCount', operator: 'between', value: 100 })).toBe(false)
     expect(isRuleComplete({ type: 'rule', field: 'title', operator: 'isEmpty' })).toBe(true)
     expect(isRuleComplete({ type: 'rule', field: 'title', operator: 'contains', value: '' })).toBe(false)
+  })
+
+  it('starts CAWPILE rules at at least 8 for a slot, at least 7.0 for the score and Fiction for the kind', () => {
+    expect(defaultRule('cawpileC', null)).toEqual({ type: 'rule', field: 'cawpileC', operator: 'gte', value: 8 })
+    expect(defaultRule('cawpileE', null)).toEqual({ type: 'rule', field: 'cawpileE', operator: 'gte', value: 8 })
+    expect(defaultRule('cawpileScore', null)).toEqual({ type: 'rule', field: 'cawpileScore', operator: 'gte', value: 7 })
+    expect(defaultRule('cawpileKind', null)).toEqual({ type: 'rule', field: 'cawpileKind', operator: 'eq', value: 'fiction' })
+    expect(filterKindOf('cawpileW')).toBe('number')
+    expect(filterKindOf('cawpileScore')).toBe('number')
+    expect(filterKindOf('cawpileKind')).toBe('option')
+    expect(OPTION_VALUES.cawpileKind).toEqual(['fiction', 'nonfiction'])
+  })
+
+  it('offers only the operators released apps know on CAWPILE fields, the most useful first', () => {
+    expect(operatorsFor('cawpileScore')).toEqual(['gte', 'lte', 'between', 'eq', 'notEq', 'gt', 'lt', 'isNotEmpty', 'isEmpty'])
+    expect(operatorsFor('cawpileI')).toEqual(operatorsFor('cawpileScore'))
+    expect(operatorsFor('cawpileKind')).toEqual(['eq', 'notEq'])
+  })
+
+  it('gives a CAWPILE rule its starting value back when it leaves an empty check', () => {
+    expect(withOperator({ type: 'rule', field: 'cawpileL', operator: 'isEmpty' }, 'gte', 'number')).toEqual({
+      type: 'rule',
+      field: 'cawpileL',
+      operator: 'gte',
+      value: 8,
+    })
+    expect(withOperator({ type: 'rule', field: 'cawpileScore', operator: 'isNotEmpty' }, 'lte', 'number')).toMatchObject({ value: 7 })
+    expect(withOperator({ type: 'rule', field: 'cawpileScore', operator: 'gte', value: 8.5 }, 'isEmpty', 'number')).toEqual({
+      type: 'rule',
+      field: 'cawpileScore',
+      operator: 'isEmpty',
+    })
+  })
+
+  it('holds CAWPILE values to what the server accepts', () => {
+    const slot = cawpileValueCheck('cawpileA')!
+    expect([1, 8, 10].every(slot)).toBe(true)
+    expect([0, 11, 7.5, '8', Number.NaN].some(slot)).toBe(false)
+
+    const score = cawpileValueCheck('cawpileScore')!
+    expect([1, 7, 8.6, 9.9, 10].every(score)).toBe(true)
+    expect([0.9, 8.65, 10.1, '7.0'].some(score)).toBe(false)
+
+    const kind = cawpileValueCheck('cawpileKind')!
+    expect(['fiction', 'nonfiction'].every(kind)).toBe(true)
+    expect(['poetry', 1].some(kind)).toBe(false)
+
+    expect(cawpileValueCheck('rating')).toBeNull()
+  })
+
+  it('puts the CAWPILE group right after Reading in both pickers', () => {
+    expect(FILTER_FIELD_GROUPS.map((group) => group.key)).toEqual(['book', 'reading', 'cawpile', 'library', 'metadata'])
+    expect(FILTER_FIELD_GROUPS.find((group) => group.key === 'cawpile')?.fields).toEqual([
+      'cawpileScore',
+      'cawpileKind',
+      'cawpileC',
+      'cawpileA',
+      'cawpileW',
+      'cawpileP',
+      'cawpileI',
+      'cawpileL',
+      'cawpileE',
+    ])
+    expect(SORT_FIELD_GROUPS.map((group) => group.key)).toEqual(['common', 'reading', 'cawpile', 'details', 'files', 'other'])
+    expect(SORT_FIELD_GROUPS.find((group) => group.key === 'cawpile')?.fields).toEqual([
+      'cawpileScore',
+      'cawpileC',
+      'cawpileA',
+      'cawpileW',
+      'cawpileP',
+      'cawpileI',
+      'cawpileL',
+      'cawpileE',
+    ])
+    expect(naturalDirection(SORT_FIELD_KINDS.cawpileScore)).toBe('desc')
+    expect(directionKey(SORT_FIELD_KINDS.cawpileW, 'asc')).toBe(directionKey(SORT_FIELD_KINDS.rating, 'asc'))
   })
 
   it('prunes rules without a value and the groups they leave empty, deepest first', () => {

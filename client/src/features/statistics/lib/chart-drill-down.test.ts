@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { categoryIndexAtPixel, drillDownLibraryQuery, nextTargetPosition, windowShowing } from './chart-drill-down'
+import { categoryIndexAtPixel, columnIndexAtPixel, drillDownLibraryQuery, nextTargetPosition, windowShowing } from './chart-drill-down'
 
 function makeChart(inGrid: boolean, converted: unknown) {
   return {
-    containPixel: vi.fn<(finder: string, value: number[]) => boolean>(() => inGrid),
+    containPixel: vi.fn<(finder: string | { gridIndex: number }, value: number[]) => boolean>(() => inGrid),
     convertFromPixel: vi.fn<(finder: { gridIndex: number }, value: number[]) => unknown>(() => converted),
   }
 }
@@ -28,6 +28,20 @@ describe('categoryIndexAtPixel', () => {
     expect(categoryIndexAtPixel(makeChart(true, 4), 1, 1)).toBeNull()
     expect(categoryIndexAtPixel(makeChart(true, [0, Number.NaN]), 1, 1)).toBeNull()
     expect(categoryIndexAtPixel(makeChart(true, [0, -1]), 1, 1)).toBeNull()
+  })
+})
+
+describe('columnIndexAtPixel', () => {
+  it('reads the column of a vertical category axis in the given grid', () => {
+    const chart = makeChart(true, [4.4, 120])
+
+    expect(columnIndexAtPixel(chart, 300, 200, 1)).toBe(4)
+    expect(chart.containPixel).toHaveBeenCalledWith({ gridIndex: 1 }, [300, 200])
+    expect(chart.convertFromPixel).toHaveBeenCalledWith({ gridIndex: 1 }, [300, 200])
+  })
+
+  it('ignores pointers outside the grid', () => {
+    expect(columnIndexAtPixel(makeChart(false, [1, 1]), 0, 0)).toBeNull()
   })
 })
 

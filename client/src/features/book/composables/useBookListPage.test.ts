@@ -3,6 +3,7 @@ import { defineComponent, h, ref, shallowRef } from 'vue'
 import { mount } from '@vue/test-utils'
 import type { BookCard, GroupRule, SortSpec } from '@bookorbit/types'
 import { i18n } from '@/i18n'
+import { SHARED_VIEW_SCOPE } from '@/lib/view-scope'
 import { useBookListPage, type BookListPage, type BookListPageOptions } from './useBookListPage'
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +17,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn<(...args: unknown[]) => void>() }), useRoute: () => ({ params: {}, query: {} }) }))
+
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
+}))
 
 vi.mock('./useBookViewWindow', async () => {
   const { computed, ref } = await import('vue')
@@ -119,6 +124,25 @@ vi.mock('@/composables/useInfiniteScrollSentinel', async () => {
   return { useInfiniteScrollSentinel: () => ({ sentinel: ref(null) }) }
 })
 
+function mountSharedPage() {
+  let page!: BookListPage
+  const Host = defineComponent({
+    setup() {
+      page = useBookListPage({
+        viewType: 'statistics',
+        scopeId: shallowRef<typeof SHARED_VIEW_SCOPE>(SHARED_VIEW_SCOPE),
+        listEndpoint: () => '/api/v1/statistics/books/query?lens=missing%3Apages',
+        bucketsEndpoint: () => '/api/v1/statistics/books/jump-buckets?lens=missing%3Apages',
+        collapseScope: () => ({ statisticsPages: true }),
+        backupFilePrefix: 'statistics',
+      })
+      return () => h('div')
+    },
+  })
+  mount(Host, { global: { plugins: [i18n] } })
+  return page
+}
+
 function mountPage(overrides: Partial<BookListPageOptions> = {}) {
   let page!: BookListPage
   const Host = defineComponent({
@@ -202,6 +226,21 @@ describe('useBookListPage', () => {
 
     expect(page.tableSort).toEqual([{ field: 'addedAt', dir: 'desc' }])
     expect(JSON.parse(localStorage.getItem('bookorbit:sort:genre:31')!)).toEqual([{ field: 'addedAt', dir: 'desc' }])
+  })
+
+  it('remembers a page with no entity id once for every visit, not under a made-up id', async () => {
+    mocks.getEffectivePreference.mockReturnValue(true)
+    const page = mountSharedPage()
+
+    expect(page.scopeId).toBe('shared')
+    expect((mocks.windowOptions!.listEndpoint as (id: string) => string)('shared')).toBe('/api/v1/statistics/books/query?lens=missing%3Apages')
+    expect(mocks.getEffectivePreference).toHaveBeenCalledWith({ statisticsPages: true })
+
+    page.setSortModel([{ field: 'addedAt', dir: 'desc' }])
+    expect(JSON.parse(localStorage.getItem('bookorbit:sort:statistics:shared')!)).toEqual([{ field: 'addedAt', dir: 'desc' }])
+
+    await page.handleCollapseSeriesUpdate(false)
+    expect(mocks.setPreference).toHaveBeenCalledWith({ statisticsPages: true }, false)
   })
 
   it('clears search and filters for a different entity', () => {

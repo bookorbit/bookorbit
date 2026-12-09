@@ -17,7 +17,7 @@ export interface OnThisDayRange {
 /**
  * One half-open range per earlier year, newest first: that year's month and day, from local
  * midnight to the next local midnight in `timeZone`. A year without the day (29 February outside a
- * leap year) has no range, and neither has a day whose local midnight the zone skips.
+ * leap year) has no range.
  */
 export function onThisDayRanges(date: string, firstYear: number | null, timeZone: string): OnThisDayRange[] {
   if (firstYear == null) return [];

@@ -42,6 +42,25 @@ describe('reading daily stats utils', () => {
     ]);
   });
 
+  it('splits a session across a midnight that a clock change skips', () => {
+    // Santiago goes from 00:00 straight to 01:00 on 2026-09-06, so that day starts at 04:00 UTC.
+    const session = {
+      startedAt: new Date('2026-09-06T03:30:00.000Z'),
+      endedAt: new Date('2026-09-06T04:30:00.000Z'),
+      durationSeconds: 3600,
+      progressDelta: 2,
+    };
+
+    expect(splitReadingSessionByDay(session, 'America/Santiago')).toEqual([
+      { day: '2026-09-05', readingSeconds: 1800, progressDelta: 1, sessionsCount: 1 },
+      { day: '2026-09-06', readingSeconds: 1800, progressDelta: 1, sessionsCount: 1 },
+    ]);
+    expect(getDayRangeForDateKeys(['2026-09-06'], 'America/Santiago')).toEqual({
+      start: new Date('2026-09-06T04:00:00.000Z'),
+      end: new Date('2026-09-07T03:00:00.000Z'),
+    });
+  });
+
   it('preserves total seconds when proportional pieces need rounding', () => {
     const result = splitReadingSessionByDay(
       {

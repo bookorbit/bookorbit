@@ -704,6 +704,32 @@
   {
     "file": "server/src/modules/book/book.controller.ts",
     "className": "BookController",
+    "methodName": "saveCawpile",
+    "httpMethod": "PUT",
+    "path": "/books/:id/cawpile",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/book/book.controller.ts",
+    "className": "BookController",
+    "methodName": "removeCawpile",
+    "httpMethod": "DELETE",
+    "path": "/books/:id/cawpile",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/book/book.controller.ts",
+    "className": "BookController",
     "methodName": "getPersonalNote",
     "httpMethod": "GET",
     "path": "/books/:id/personal-note",

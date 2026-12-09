@@ -2,9 +2,11 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Ban, BookX, ChevronDown, ChevronUp, Highlighter, Repeat2, SkipForward } from '@lucide/vue'
-import type { ReadingHistoryItem, ReadingHistoryMarks } from '@bookorbit/types'
+import type { ReadingHistoryItem, ReadingHistoryMarks, SaveCawpileRequest } from '@bookorbit/types'
 import { formatList, formatPercent } from '@/i18n/formatters'
 import BookFormatChip from '@/features/book/components/BookFormatChip.vue'
+import CawpileRatingControl from '@/features/book/components/cawpile/CawpileRatingControl.vue'
+import { useCawpileSetting } from '@/features/book/composables/useCawpileSetting'
 import HistoryCover from './HistoryCover.vue'
 import HistoryReadNotes from './HistoryReadNotes.vue'
 import HistoryRemoveReadButton from './HistoryRemoveReadButton.vue'
@@ -19,6 +21,7 @@ const props = defineProps<{
   open: boolean
   marks: MarksState
   ratingBusy: boolean
+  persistCawpile?: (attemptId: number, request: SaveCawpileRequest | null) => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
@@ -29,6 +32,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { enabled: cawpileEnabled } = useCawpileSetting()
 
 const subline = computed(() =>
   [
@@ -92,12 +96,32 @@ function handleRate(rating: number | null) {
 function handleRemove(attemptId: number, trigger: HTMLButtonElement) {
   emit('remove', attemptId, trigger)
 }
+
+/** Collapsed, a row shows the chip only once the read is scored; the open notes show it in every state. */
+const showRowCawpile = computed(() => cawpileEnabled.value && !!props.item.cawpile && !!props.persistCawpile)
+/** With CAWPILE on, every rated row gets the chip's line height, so a scored row is no taller than the rest. */
+const showRatingLine = computed(() => cawpileEnabled.value && !!props.persistCawpile && (!!props.item.rating || !!props.item.cawpile))
+
+/**
+ * With CAWPILE on, the chip follows the stars on one line: a rem more for the meta column up to 2xl
+ * (below 60rem the sidebar leaves the title too little to give up, so the chip wraps there), and a
+ * stars column wide enough for both from 2xl.
+ */
+const rowLayout = computed(() =>
+  cawpileEnabled.value
+    ? 'md:grid-cols-[3.75rem_44px_minmax(0,1fr)_13rem] min-[60rem]:grid-cols-[3.75rem_44px_minmax(0,1fr)_14rem] md:gap-x-3.5 md:px-2 2xl:grid-cols-[3.75rem_44px_minmax(0,1fr)_14rem_13rem]'
+    : 'md:grid-cols-[3.75rem_44px_minmax(0,1fr)_13rem] md:gap-x-3.5 md:px-2 2xl:grid-cols-[3.75rem_44px_minmax(0,1fr)_17rem_5.5rem]',
+)
+
+function persistReadCawpile(request: SaveCawpileRequest | null): Promise<boolean> {
+  return props.persistCawpile?.(props.item.id, request) ?? Promise.resolve(false)
+}
 </script>
 
 <template>
   <article
-    class="group relative grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 rounded-lg px-1.5 py-3 transition-colors hover:bg-muted/45 md:grid-cols-[3.75rem_44px_minmax(0,1fr)_13rem] md:gap-x-3.5 md:px-2 2xl:grid-cols-[3.75rem_44px_minmax(0,1fr)_17rem_5.5rem]"
-    :class="open ? 'bg-muted/30' : undefined"
+    class="group relative grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 rounded-lg px-1.5 py-3 transition-colors hover:bg-muted/45"
+    :class="[rowLayout, open ? 'bg-muted/30' : undefined]"
     :data-read-id="item.id"
   >
     <div class="hidden pt-px text-end md:block">
@@ -183,10 +207,21 @@ function handleRemove(attemptId: number, trigger: HTMLButtonElement) {
         />
         <span class="ms-1 truncate">{{ sourceLine }}</span>
       </span>
-      <HistoryStars v-if="item.rating" :rating="item.ratingExact ?? item.rating" class="mt-0.5 2xl:hidden" />
+      <span v-if="showRatingLine" class="mt-0.5 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 2xl:hidden" data-test="read-rating-line">
+        <HistoryStars v-if="item.rating" :rating="item.ratingExact ?? item.rating" />
+        <CawpileRatingControl
+          v-if="showRowCawpile"
+          size="sm"
+          :cawpile="item.cawpile"
+          :stars="item.ratingExact ?? item.rating"
+          :disabled="ratingBusy"
+          :persist="persistReadCawpile"
+        />
+      </span>
+      <HistoryStars v-else-if="item.rating" :rating="item.ratingExact ?? item.rating" class="mt-0.5 2xl:hidden" />
     </div>
 
-    <div class="hidden justify-end pt-0.5 2xl:flex">
+    <div class="hidden justify-end pt-0.5 2xl:flex" :class="showRowCawpile ? 'items-center gap-x-2' : undefined">
       <HistoryStars v-if="item.rating" :rating="item.ratingExact ?? item.rating" />
       <HistoryStars
         v-else
@@ -196,10 +231,25 @@ function handleRemove(attemptId: number, trigger: HTMLButtonElement) {
         class="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
         @rate="handleRate"
       />
+      <CawpileRatingControl
+        v-if="showRowCawpile"
+        size="sm"
+        :cawpile="item.cawpile"
+        :stars="item.ratingExact ?? item.rating"
+        :disabled="ratingBusy"
+        :persist="persistReadCawpile"
+      />
     </div>
 
     <div v-if="open" class="col-span-full mt-2.5 md:col-start-3">
-      <HistoryReadNotes :item="item" :marks="marks" :rating-busy="ratingBusy" @load="handleLoadMarks" @rate="handleRate" />
+      <HistoryReadNotes
+        :item="item"
+        :marks="marks"
+        :rating-busy="ratingBusy"
+        :persist-cawpile="persistCawpile ? persistReadCawpile : undefined"
+        @load="handleLoadMarks"
+        @rate="handleRate"
+      />
     </div>
   </article>
 </template>

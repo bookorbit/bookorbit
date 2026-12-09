@@ -3,6 +3,9 @@ import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, Loader2, NotebookPen } from '@lucide/vue'
 import type { ReadingHistoryItem, ReadingHistoryMarks } from '@bookorbit/types'
+import CawpileRatingControl from '@/features/book/components/cawpile/CawpileRatingControl.vue'
+import { useCawpileSetting } from '@/features/book/composables/useCawpileSetting'
+import type { CawpilePersist } from '@/features/book/lib/cawpile'
 import HistoryPersonalReview from './HistoryPersonalReview.vue'
 import HistoryStars from './HistoryStars.vue'
 import { formatInstantDay } from '../lib/history-format'
@@ -13,11 +16,14 @@ const props = defineProps<{
   item: ReadingHistoryItem
   marks: MarksState
   ratingBusy: boolean
+  /** Saves this read's CAWPILE scores; without it the chip is not offered. */
+  persistCawpile?: CawpilePersist
 }>()
 
 const emit = defineEmits<{ load: [attemptId: number]; rate: [rating: number | null] }>()
 
 const { t } = useI18n()
+const { enabled: cawpileEnabled } = useCawpileSetting()
 
 const hasMarks = computed(() => props.item.highlightCount + props.item.journalCount > 0)
 const ready = computed(() => (props.marks?.status === 'ready' ? props.marks.marks : null))
@@ -97,6 +103,14 @@ function handleRetry() {
       <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2" :class="hasMarks ? 'border-t border-border pt-2.5' : undefined">
         <span class="text-[11px] font-semibold text-muted-foreground">{{ t('readingHistory.notes.thisRead') }}</span>
         <HistoryStars :rating="item.ratingExact ?? item.rating" interactive :size="14" :busy="ratingBusy" @rate="handleRate" />
+        <CawpileRatingControl
+          v-if="cawpileEnabled && persistCawpile"
+          size="sm"
+          :cawpile="item.cawpile"
+          :stars="item.ratingExact ?? item.rating"
+          :disabled="ratingBusy"
+          :persist="persistCawpile"
+        />
         <span class="flex-1" aria-hidden="true" />
         <RouterLink
           v-if="highlightsRoute && item.highlightCount > 0"

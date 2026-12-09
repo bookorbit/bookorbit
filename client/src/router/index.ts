@@ -621,6 +621,12 @@ export const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: '/statistics/books',
+        name: 'statistics-books',
+        component: () => import('@/features/statistics/books/views/StatisticsBooksView.vue'),
+        meta: { titleRow: true, title: resolveStatisticsTitle },
+      },
+      {
         path: '/history',
         name: 'reading-history',
         component: () => import('@/features/reading-history/views/ReadingHistoryView.vue'),

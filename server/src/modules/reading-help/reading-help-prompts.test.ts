@@ -35,9 +35,34 @@ describe('readingHelpPrompt', () => {
     expect(stop.user).toContain('Pages:\nElizabeth reads the letter.');
   });
 
+  it('answers a question in up to four sentences, with the notes before the passages', () => {
+    const prompt = readingHelpPrompt({
+      kind: 'question',
+      language: 'English',
+      scope: 'book',
+      passages,
+      question: 'Why does Darcy refuse to dance?',
+      notes: ['Darcy arrives at the assembly.', 'Bingley dances with Jane.'],
+    });
+    expect(prompt.maxSentences).toBe(4);
+    expect(prompt.system).toContain("say only that the pages so far don't say");
+    expect(prompt.system).toContain('Never give one character');
+    expect(prompt.user).toBe(
+      'Notes on the pages read:\n- Darcy arrives at the assembly.\n- Bingley dances with Jane.\n\n' +
+        'Passages:\n[1] Mr Darcy walked in.\n\n[2] He refused to dance.\n\n' +
+        'Question: Why does Darcy refuse to dance?\nAnswer in at most four sentences. Respond in English.',
+    );
+  });
+
+  it('leaves the notes out of a question that has none', () => {
+    const prompt = readingHelpPrompt({ kind: 'question', language: 'English', scope: 'book', passages, question: 'Who is Darcy?' });
+    expect(prompt.user.startsWith('Passages:\n[1]')).toBe(true);
+    expect(prompt.user).not.toContain('Notes');
+  });
+
   it('never names a book or an author', () => {
-    for (const kind of ['term', 'description', 'recap-note', 'recap-stop'] as const) {
-      const prompt = readingHelpPrompt({ kind, language: 'English', term: 'X', scope: 'book', passages: ['P'] });
+    for (const kind of ['term', 'description', 'recap-note', 'recap-stop', 'question'] as const) {
+      const prompt = readingHelpPrompt({ kind, language: 'English', term: 'X', scope: 'book', passages: ['P'], question: 'Q?' });
       expect(prompt.system).not.toMatch(/\{|\}|undefined/);
       expect(prompt.user).not.toMatch(/undefined/);
     }

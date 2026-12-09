@@ -67,7 +67,6 @@ describe('UserStatisticsRepository', () => {
     expect((repo as any).libraryFilter(null)).toBeUndefined();
     expect((repo as any).libraryFilter([])).toBeDefined();
     expect((repo as any).dailyStatsLibraryFilter([2])).toBeDefined();
-    expect((repo as any).formatDayKey(new Date('2026-04-15T00:00:00.000Z'))).toBe('2026-04-15');
     expect((repo as any).sinceDateForDays(3).toISOString()).toBe('2026-04-13T00:00:00.000Z');
   });
 
@@ -96,49 +95,6 @@ describe('UserStatisticsRepository', () => {
       `count(distinct coalesce('g' || (SELECT bl.group_id FROM book_links bl WHERE bl.book_id = "user_book_status"."book_id"), 'b' || "user_book_status"."book_id")) filter (where "user_book_status"."status" = 'read')::int`,
     );
     expect(dialect.sqlToQuery(fields.trackedBooks).sql).toBe('count(*)::int');
-  });
-
-  it('returns daily/peak/favorite aggregates and monthly completion timeline', async () => {
-    const db = makeDb([
-      [{ day: '2026-04-15', readingSeconds: 120, progressDelta: 1.5, eventsCount: 2 }],
-      [],
-      [{ hour: 9, format: 'EPUB', source: 'koreader', readingSeconds: 500, eventsCount: 3 }],
-      [{ dayOfWeek: 2, source: 'manual', format: 'EPUB', readingSeconds: 900, eventsCount: 4 }],
-      [{ year: 2026, month: 4, count: 2 }],
-      [{ year: 2026, month: 4, count: 2 }],
-    ]);
-    const repo = new UserStatisticsRepository(db as never);
-
-    await expect(repo.getDailyReadingStats(5, [1, 2, 3], [2], 30)).resolves.toEqual([
-      { day: '2026-04-15', readingSeconds: 120, progressDelta: 1.5, eventsCount: 2 },
-    ]);
-    await expect(repo.getPeakReadingHours(5, [1, 2, 3], [2], 30)).resolves.toEqual([
-      { hour: 9, format: 'EPUB', source: 'koreader', readingSeconds: 500, eventsCount: 3 },
-    ]);
-    await expect(repo.getFavoriteReadingDays(5, [1, 2, 3], [2], 30)).resolves.toEqual([
-      { dayOfWeek: 2, source: 'manual', format: 'EPUB', readingSeconds: 900, eventsCount: 4 },
-    ]);
-    await expect(repo.getCompletionTimeline(5, [1, 2, 3], [2], 365)).resolves.toEqual([{ year: 2026, month: 4, count: 2 }]);
-    await expect(repo.getMonthlyCompletions(5, [1, 2, 3], [2], 365)).resolves.toEqual([{ year: 2026, month: 4, count: 2 }]);
-  });
-
-  it('counts completed reading attempts when their sessions finish below 99 percent', async () => {
-    const calls: Array<{ text: string; params: unknown[] }> = [];
-    const fakeClient = {
-      query: vi.fn().mockImplementation((cfg: { text: string }, params: unknown[]) => {
-        calls.push({ text: cfg.text, params });
-        const count = cfg.text.includes('"reading_attempts"') ? 3 : 1;
-        return Promise.resolve({ rows: [[2026, 8, count]] });
-      }),
-    };
-    const db = drizzle({ client: fakeClient as never, schema });
-    const repo = new UserStatisticsRepository(db as never);
-
-    await expect(repo.getCompletionTimeline(5, null, undefined, 365)).resolves.toEqual([{ year: 2026, month: 8, count: 3 }]);
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.text).toContain('"reading_attempts"');
-    expect(calls[0]!.text).not.toContain('"reading_sessions"."end_progress"');
   });
 
   it('counts completed reading attempts for the activity completion timeline', async () => {
@@ -196,98 +152,6 @@ describe('UserStatisticsRepository', () => {
 
     await expect(repo.getActivityCompletionTimeline(5, [])).resolves.toEqual([]);
     expect(calls[0]!.text).toContain('false');
-  });
-
-  it('uses completed reading attempt dates for completion latency', async () => {
-    const calls: Array<{ text: string; params: unknown[] }> = [];
-    const fakeClient = {
-      query: vi.fn().mockImplementation((cfg: { text: string }, params: unknown[]) => {
-        calls.push({ text: cfg.text, params });
-        return Promise.resolve({ rows: [[2]] });
-      }),
-    };
-    const db = drizzle({ client: fakeClient as never, schema });
-    const repo = new UserStatisticsRepository(db as never);
-
-    await expect(repo.getCompletionLatencyDays(5, null, undefined, 365)).resolves.toEqual([2]);
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.text).toContain('"reading_attempts"');
-    expect(calls[0]!.text).toContain('"reading_attempts"."deleted_at" is null');
-    expect(calls[0]!.params).toContain('completed');
-  });
-
-  it('returns peak reading hour buckets in the provided timezone', async () => {
-    const db = makeDb([[], [{ hour: 23, format: 'EPUB', source: 'kobo', readingSeconds: 1800, eventsCount: 1 }]]);
-    const repo = new UserStatisticsRepository(db as never);
-
-    await expect(repo.getPeakReadingHours(5, [1, 2, 3], [2], 30, 'Australia/Brisbane')).resolves.toEqual([
-      { hour: 23, format: 'EPUB', source: 'kobo', readingSeconds: 1800, eventsCount: 1 },
-    ]);
-  });
-
-  it('compiles peak reading hour SQL with a single timezone parameter in grouped queries', async () => {
-    const calls: Array<{ text: string; params: unknown[] }> = [];
-    const fakeClient = {
-      query: vi.fn().mockImplementation((cfg: { text: string }, params: unknown[]) => {
-        calls.push({ text: cfg.text, params });
-        return Promise.resolve({ rows: [] });
-      }),
-    };
-    const db = drizzle({ client: fakeClient as never, schema });
-    const repo = new UserStatisticsRepository(db as never);
-
-    await expect(repo.getPeakReadingHours(5, null, [2], 30, 'Australia/Brisbane')).resolves.toEqual([]);
-
-    expect(calls).toHaveLength(1);
-    const [{ text, params }] = calls;
-    expect(params.filter((param) => param === 'Australia/Brisbane')).toHaveLength(1);
-    expect(text).toContain('"reading_sessions"."started_at" AT TIME ZONE $1');
-    expect(text).toContain('from (select');
-    expect(text).toContain('group by "hour", "format", "session_buckets"."source"');
-    expect(text.match(/AT TIME ZONE/g)).toHaveLength(1);
-  });
-
-  it('derives session archetype hour and weekday in the provided timezone', async () => {
-    const calls: Array<{ text: string; params: unknown[] }> = [];
-    const fakeClient = {
-      query: vi.fn().mockImplementation((cfg: { text: string }, params: unknown[]) => {
-        calls.push({ text: cfg.text, params });
-        return Promise.resolve({ rows: [] });
-      }),
-    };
-    const db = drizzle({ client: fakeClient as never, schema });
-    const repo = new UserStatisticsRepository(db as never);
-
-    await repo.getSessionArchetypePoints(5, null, [2], 30, 'Australia/Brisbane');
-    await repo.getSessionArchetypePoints(5, null, [2], 30, 'Not/AZone');
-    await repo.getSessionArchetypePoints(5, null, [2], 30);
-
-    expect(calls).toHaveLength(3);
-    const [brisbane, invalid, fallback] = calls;
-    expect(brisbane!.text).toMatch(/extract\(hour from \("reading_sessions"\."started_at" AT TIME ZONE \$\d+\)\)/);
-    expect(brisbane!.text).toMatch(/extract\(minute from \("reading_sessions"\."started_at" AT TIME ZONE \$\d+\)\)/);
-    expect(brisbane!.text).toMatch(/extract\(dow from \("reading_sessions"\."started_at" AT TIME ZONE \$\d+\)\)/);
-    expect(brisbane!.text).not.toMatch(/extract\(\w+ from "reading_sessions"\."started_at"\)/);
-    expect(brisbane!.params.filter((param) => param === 'Australia/Brisbane')).toHaveLength(3);
-    expect(invalid!.params).not.toContain('Not/AZone');
-    expect(invalid!.params.filter((param) => param === 'UTC')).toHaveLength(3);
-    expect(fallback!.params.filter((param) => param === 'UTC')).toHaveLength(3);
-  });
-
-  it('returns per-source daily reading seconds for the heatmap tooltip', async () => {
-    const db = makeDb([
-      [
-        { day: '2026-04-15', source: 'web', readingSeconds: 120 },
-        { day: '2026-04-15', source: 'kobo', readingSeconds: 60 },
-      ],
-    ]);
-    const repo = new UserStatisticsRepository(db as never);
-
-    await expect(repo.getDailyReadingSecondsBySource(5, [1, 2, 3], [2], 30)).resolves.toEqual([
-      { day: '2026-04-15', source: 'web', readingSeconds: 120 },
-      { day: '2026-04-15', source: 'kobo', readingSeconds: 60 },
-    ]);
   });
 
   it('returns timeline items and timeline session by id', async () => {
@@ -476,69 +340,6 @@ describe('UserStatisticsRepository', () => {
     });
   });
 
-  it('normalizes completion latency, reading pace, survival, race, and archetype points', async () => {
-    const db = makeDb([
-      [{ days: '3.5' }, { days: -1 }, { days: 'not-a-number' }, { days: 7 }],
-      [{ durationSeconds: 300, progressDelta: 1.25, source: 'kobo', format: 'PDF' }],
-      [],
-      [{ maxProgress: 50 }, { maxProgress: 'bad' }],
-      [{ bookId: 1 }],
-      [
-        { bookId: 1, title: 'Dune', startedAt: new Date('2026-04-01T10:00:00.000Z'), endProgress: 40 },
-        { bookId: 1, title: 'Dune', startedAt: new Date('2026-04-02T10:00:00.000Z'), endProgress: 70 },
-      ],
-      [{ hour: '9.5', durationMinutes: '15', dayOfWeek: '2' }],
-      [{ genre: 'Sci-Fi', source: 'web', readingSeconds: 1200 }],
-    ]);
-    const repo = new UserStatisticsRepository(db as never);
-
-    await expect(repo.getCompletionLatencyDays(5, [1, 2, 3], [1], 365)).resolves.toEqual([3.5, 7]);
-    await expect(repo.getReadingPacePoints(5, [1, 2, 3], [1], 365)).resolves.toEqual([
-      { durationSeconds: 300, progressDelta: 1.25, bucket: 'kobo', format: 'PDF' },
-    ]);
-    await expect(repo.getReadingSurvivalMaxProgress(5, [1, 2, 3], [1], 365)).resolves.toEqual([50]);
-    await expect(repo.getCompletionRaceRawSessions(5, [1, 2, 3], [1], 365, 15)).resolves.toEqual([
-      { bookId: 1, title: 'Dune', startedAt: new Date('2026-04-01T10:00:00.000Z'), endProgress: 40 },
-      { bookId: 1, title: 'Dune', startedAt: new Date('2026-04-02T10:00:00.000Z'), endProgress: 70 },
-    ]);
-    await expect(repo.getSessionArchetypePoints(5, [1, 2, 3], [1], 365)).resolves.toEqual([{ hour: 9.5, durationMinutes: 15, dayOfWeek: 2 }]);
-    await expect(repo.getGenreReadingTime(5, [1, 2, 3], [1], 365)).resolves.toEqual([{ genre: 'Sci-Fi', source: 'web', readingSeconds: 1200 }]);
-  });
-
-  it('returns empty completion race when no top books exist', async () => {
-    const db = makeDb([[]]);
-    const repo = new UserStatisticsRepository(db as never);
-
-    await expect(repo.getCompletionRaceRawSessions(5, [1, 2, 3], [1], 365, 15)).resolves.toEqual([]);
-  });
-
-  it('builds chord diagram nodes/links and returns empty chord when no rows exist', async () => {
-    const emptyDb = makeDb([], [{ rows: [] }]);
-    const emptyRepo = new UserStatisticsRepository(emptyDb as never);
-    await expect(emptyRepo.getAuthorGenreChord(5, [1, 2, 3], [1], 365)).resolves.toEqual({ nodes: [], links: [] });
-
-    const filledDb = makeDb([], [{ rows: [{ author: 'Author A', genre: 'Sci-Fi', reading_seconds: 600 }] }]);
-    const filledRepo = new UserStatisticsRepository(filledDb as never);
-    await expect(filledRepo.getAuthorGenreChord(5, [1, 2, 3], [1], 365)).resolves.toEqual({
-      nodes: [{ name: 'Author A' }, { name: 'Sci-Fi' }],
-      links: [{ source: 'Author A', target: 'Sci-Fi', value: 600 }],
-    });
-  });
-
-  it('joins chord metadata for ranking and uses the book alias for library filtering', async () => {
-    const execute = vi.fn<(query: SQL) => Promise<{ rows: [] }>>().mockResolvedValue({ rows: [] });
-    const repo = new UserStatisticsRepository({ execute } as never);
-
-    await repo.getAuthorGenreChord(5, [2, 3], [2, 4]);
-
-    const { sql: query, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
-    expect(query.match(/join book_authors ba on/g) ?? []).toHaveLength(1);
-    expect(query.match(/join book_genres bg on/g) ?? []).toHaveLength(1);
-    expect(query.match(/b\.library_id in \(\$\d+\)/g) ?? []).toHaveLength(3);
-    expect(params.filter((param) => param === 2)).toHaveLength(3);
-    expect(params).not.toContain(4);
-  });
-
   it('recomputes recent daily stats with timezone-aware day segments inside a transaction', async () => {
     const dailyValues = vi.fn().mockReturnValue({ onConflictDoUpdate: vi.fn().mockResolvedValue(undefined) });
     const txSelectQueue = [
@@ -606,6 +407,297 @@ describe('UserStatisticsRepository', () => {
       [5, 3],
       [5, 9],
     ]);
+  });
+
+  describe('My Reading queries', () => {
+    const since = new Date('2026-01-01T05:00:00.000Z');
+    const until = new Date('2027-01-01T05:00:00.000Z');
+
+    function executeRepo(rows: unknown[]) {
+      const execute = vi.fn<(query: SQL) => Promise<{ rows: unknown[] }>>().mockResolvedValue({ rows });
+      return { execute, repo: new UserStatisticsRepository({ execute } as never) };
+    }
+
+    function compiled(execute: ReturnType<typeof executeRepo>['execute'], call = 0) {
+      const query = new PgDialect().sqlToQuery(execute.mock.calls[call]![0]);
+      return { text: query.sql.replace(/\s+/g, ' '), params: query.params };
+    }
+
+    function capturingDrizzle(rowsFor: (text: string) => unknown[][]) {
+      const calls: Array<{ text: string; params: unknown[] }> = [];
+      const fakeClient = {
+        query: vi.fn().mockImplementation((cfg: { text: string }, params: unknown[]) => {
+          calls.push({ text: cfg.text, params });
+          return Promise.resolve({ rows: rowsFor(cfg.text) });
+        }),
+      };
+      return { calls, repo: new UserStatisticsRepository(drizzle({ client: fakeClient as never, schema }) as never) };
+    }
+
+    it('groups rhythm by local weekday and hour with the zone bound as a parameter', async () => {
+      const { execute, repo } = executeRepo([{ dayOfWeek: '2', hour: '21', readingSeconds: '1800', listeningSeconds: 600, sessionsCount: '3' }]);
+
+      await expect(repo.getReadingRhythmCells(5, [2], 'America/New_York', since, until)).resolves.toEqual([
+        { dayOfWeek: 2, hour: 21, readingSeconds: 1800, listeningSeconds: 600, sessionsCount: 3 },
+      ]);
+
+      const { text, params } = compiled(execute);
+      expect(text).toMatch(/\("reading_sessions"\."started_at" at time zone \$\d+\)/);
+      expect(text).not.toContain('America/New_York');
+      expect(params).toContain('America/New_York');
+      expect(text).toContain('"books"."library_id" in');
+      expect(text).toContain('"reading_sessions"."duration_seconds" > 0');
+      expect(text).toContain('group by 1, 2');
+    });
+
+    it('reads nothing when no library is in scope', async () => {
+      const { execute, repo } = executeRepo([]);
+
+      await repo.getReadingRhythmCells(5, [], 'UTC', since, until);
+      await repo.getStopFunnels(5, [], since, until, 99);
+
+      expect(compiled(execute, 0).text).toContain('and false');
+      expect(compiled(execute, 1).text).toContain('and false');
+    });
+
+    it('counts finished reads of a period and finds the day the goal was reached', async () => {
+      const { calls, repo } = capturingDrizzle((text) => (text.includes('offset') ? [['2026-03-14']] : [[4]]));
+
+      await expect(repo.getFinishedInPeriod(5, [2], '2026-01-01', '2026-12-31', 3)).resolves.toEqual({
+        finishedCount: 4,
+        goalReachedOn: '2026-03-14',
+      });
+
+      expect(calls).toHaveLength(2);
+      expect(calls[0]!.text).toContain('"reading_attempts"."deleted_at" is null');
+      expect(calls[0]!.text).toContain('"reading_attempts"."ended_on" >=');
+      expect(calls[0]!.text).toContain('"reading_attempts"."ended_on" <=');
+      expect(calls[0]!.params).toEqual(expect.arrayContaining([5, 'completed', '2026-01-01', '2026-12-31', 2]));
+      expect(calls[1]!.text).toContain('order by "reading_attempts"."ended_on" asc, "reading_attempts"."id" asc');
+      expect(calls[1]!.params).toEqual(expect.arrayContaining([2]));
+    });
+
+    it('skips the goal lookup when the goal is unset or not yet reached', async () => {
+      const { calls, repo } = capturingDrizzle(() => [[2]]);
+
+      await expect(repo.getFinishedInPeriod(5, null, '2026-01-01', '2026-12-31', null)).resolves.toEqual({ finishedCount: 2, goalReachedOn: null });
+      await expect(repo.getFinishedInPeriod(5, null, '2026-01-01', '2026-12-31', 3)).resolves.toEqual({ finishedCount: 2, goalReachedOn: null });
+
+      expect(calls).toHaveLength(2);
+      expect(calls.every((call) => !call.text.includes('offset'))).toBe(true);
+    });
+
+    it('lists finished reads newest first, naming a removed book by its snapshot', async () => {
+      const { calls, repo } = capturingDrizzle(() => [
+        [12, null, 'Gone Book', null, null, '2026-02-01', '2026-02-10', true],
+        [11, 7, 'Kept Book', 'extracted', '2026-01-05 10:00:00+00', null, '2026-01-20', false],
+      ]);
+
+      await expect(repo.getFinishedBooksInPeriod(5, [2], '2026-01-01', '2026-12-31', 1001)).resolves.toEqual([
+        {
+          id: 12,
+          bookId: null,
+          title: 'Gone Book',
+          coverSource: null,
+          metadataUpdatedAt: null,
+          startedOn: '2026-02-01',
+          endedOn: '2026-02-10',
+          listened: true,
+        },
+        {
+          id: 11,
+          bookId: 7,
+          title: 'Kept Book',
+          coverSource: 'extracted',
+          metadataUpdatedAt: new Date('2026-01-05T10:00:00.000Z'),
+          startedOn: null,
+          endedOn: '2026-01-20',
+          listened: false,
+        },
+      ]);
+
+      const { text, params } = calls[0]!;
+      expect(text).toContain('coalesce("book_metadata"."title", "reading_attempts"."book_title_snapshot")');
+      expect(text).toContain('"reading_sessions"."attempt_id" = "reading_attempts"."id"');
+      expect(text).toContain('order by "reading_attempts"."ended_on" desc, "reading_attempts"."id" desc');
+      expect(params).toContain(1001);
+    });
+
+    it('maps nightstand rows and reads the total from the window count', async () => {
+      const { execute, repo } = executeRepo([
+        {
+          bookId: 9,
+          total: '31',
+          title: 'Dune',
+          coverSource: 'custom',
+          metadataUpdatedAt: '2026-04-01 08:00:00+00',
+          percentage: '42.5',
+          lastReadAt: '2026-04-14 21:30:00.250+00',
+          lastSessionType: 'listen',
+          secondsInBook: '5400',
+          authors: ['Frank Herbert'],
+        },
+        {
+          bookId: 10,
+          total: '31',
+          title: null,
+          coverSource: null,
+          metadataUpdatedAt: null,
+          percentage: 0,
+          lastReadAt: '2026-01-01 00:00:00+00',
+          lastSessionType: null,
+          secondsInBook: 0,
+          authors: null,
+        },
+      ]);
+
+      const result = await repo.getNightstandBooks(5, [2], 25);
+
+      expect(result.total).toBe(31);
+      expect(result.books[0]).toEqual({
+        bookId: 9,
+        title: 'Dune',
+        authors: ['Frank Herbert'],
+        coverSource: 'custom',
+        metadataUpdatedAt: new Date('2026-04-01T08:00:00.000Z'),
+        percentage: 42.5,
+        lastReadAt: new Date('2026-04-14T21:30:00.250Z'),
+        lastSessionType: 'listen',
+        secondsInBook: 5400,
+      });
+      expect(result.books[1]).toEqual(expect.objectContaining({ authors: [], metadataUpdatedAt: null, lastSessionType: null }));
+
+      const { text, params } = compiled(execute);
+      expect(text).toContain(`"user_book_status"."status" in ('reading', 'rereading')`);
+      expect(text).toContain('count(*) over () as total');
+      expect(text).toContain('left join lateral');
+      expect(params).toContain(25);
+
+      const empty = executeRepo([]);
+      await expect(empty.repo.getNightstandBooks(5, null, 25)).resolves.toEqual({ total: 0, books: [] });
+    });
+
+    it('keeps only positive usual paces per medium', async () => {
+      const { calls, repo } = capturingDrizzle(() => [
+        ['reading', 36.5],
+        ['listening', null],
+      ]);
+
+      await expect(repo.getUsualPaceByMedium(5, [2], since)).resolves.toEqual({ reading: 36.5 });
+      expect(calls[0]!.text).toContain('"reading_sessions"."progress_delta" >=');
+      expect(calls[0]!.text).toContain('"reading_sessions"."progress_delta" <=');
+      expect(calls[0]!.params).toEqual(expect.arrayContaining([0.05, 60]));
+    });
+
+    it('returns ranked genre hours rows with the folded totals of the first row', async () => {
+      const { execute, repo } = executeRepo([
+        {
+          genre: null,
+          genreSeconds: '7200',
+          author: 'A. Writer',
+          authorSeconds: '7200',
+          moreAuthorsCount: '0',
+          moreAuthorsSeconds: '0',
+          bookId: 4,
+          title: 'Untagged',
+          bookSeconds: '7200',
+          totalSeconds: '9000',
+          moreGenresCount: '1',
+          moreGenresSeconds: '1800',
+        },
+      ]);
+
+      await expect(repo.getGenreHours(5, [2], since, until, { genres: 6, authors: 5, books: 8 })).resolves.toEqual({
+        rows: [
+          {
+            genre: null,
+            genreSeconds: 7200,
+            author: 'A. Writer',
+            authorSeconds: 7200,
+            moreAuthorsCount: 0,
+            moreAuthorsSeconds: 0,
+            bookId: 4,
+            title: 'Untagged',
+            bookSeconds: 7200,
+          },
+        ],
+        totalSeconds: 9000,
+        moreGenresCount: 1,
+        moreGenresSeconds: 1800,
+      });
+
+      const { text, params } = compiled(execute);
+      expect(text).toContain('order by link.book_id, coalesce(genre_reach.books_count, 0) desc, genre.name');
+      expect(text).toContain('author_row.genre is not distinct from genre_row.genre');
+      expect(text.match(/"books"\."library_id" in/g) ?? []).toHaveLength(2);
+      expect(params).toEqual(expect.arrayContaining([6, 5, 8]));
+
+      const empty = executeRepo([]);
+      await expect(empty.repo.getGenreHours(5, null, since, until, { genres: 6, authors: 5, books: 8 })).resolves.toEqual({
+        rows: [],
+        totalSeconds: 0,
+        moreGenresCount: 0,
+        moreGenresSeconds: 0,
+      });
+    });
+
+    it('builds the stop funnels for every medium from one pass', async () => {
+      const { execute, repo } = executeRepo([
+        {
+          allStarted: 5,
+          allReached25: 4,
+          allReached50: 3,
+          allReached75: 2,
+          allFinished: 1,
+          readingStarted: 3,
+          readingReached25: 2,
+          readingReached50: 2,
+          readingReached75: 1,
+          readingFinished: 1,
+          listeningStarted: 2,
+          listeningReached25: 2,
+          listeningReached50: 1,
+          listeningReached75: 1,
+          listeningFinished: 0,
+        },
+      ]);
+
+      await expect(repo.getStopFunnels(5, [2], since, until, 99)).resolves.toEqual({
+        all: { started: 5, reached25: 4, reached50: 3, reached75: 2, finished: 1 },
+        reading: { started: 3, reached25: 2, reached50: 2, reached75: 1, finished: 1 },
+        listening: { started: 2, reached25: 2, reached50: 1, reached75: 1, finished: 0 },
+      });
+      const { text, params } = compiled(execute);
+      expect(text).toContain('"reading_sessions"."end_progress" is not null');
+      expect(params).toContain(99);
+
+      const empty = executeRepo([]);
+      await expect(empty.repo.getStopFunnels(5, null, since, until, 99)).resolves.toEqual({
+        all: { started: 0, reached25: 0, reached50: 0, reached75: 0, finished: 0 },
+        reading: { started: 0, reached25: 0, reached50: 0, reached75: 0, finished: 0 },
+        listening: { started: 0, reached25: 0, reached50: 0, reached75: 0, finished: 0 },
+      });
+    });
+
+    it('lists the books of one stop band for the chosen medium', async () => {
+      const { execute, repo } = executeRepo([
+        { bookId: 3, total: '12', progress: '31.5', title: 'Half Read', coverSource: null, metadataUpdatedAt: '2026-02-02 02:02:02+00' },
+      ]);
+
+      await expect(repo.getStoppedBooks(5, [2], since, until, 'listening', { min: 25, max: 50 }, 50)).resolves.toEqual({
+        total: 12,
+        books: [{ bookId: 3, title: 'Half Read', coverSource: null, metadataUpdatedAt: new Date('2026-02-02T02:02:02.000Z'), progress: 31.5 }],
+      });
+      await repo.getStoppedBooks(5, [2], since, until, 'reading', { min: 0, max: 25 }, 50);
+      await repo.getStoppedBooks(5, [2], since, until, 'all', { min: 75, max: 99 }, 50);
+
+      const listening = compiled(execute, 0);
+      expect(listening.text).toContain(`"reading_sessions"."session_type" in ('tts', 'listen')`);
+      expect(listening.params).toEqual(expect.arrayContaining([25, 50]));
+      expect(compiled(execute, 1).text).toContain(`"reading_sessions"."session_type" not in ('tts', 'listen')`);
+      expect(compiled(execute, 2).text).not.toContain('"reading_sessions"."session_type"');
+      expect(compiled(execute, 2).params).toEqual(expect.arrayContaining([75, 99]));
+    });
   });
 
   describe('rebuildDailyStatsForUser', () => {

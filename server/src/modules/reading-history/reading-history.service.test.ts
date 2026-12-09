@@ -3,6 +3,9 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { RequestUser } from '../../common/types/request-user';
 import { ReadingHistoryService } from './reading-history.service';
 
+const CAWPILE = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 } };
+const CAWPILE_RATING = { ...CAWPILE, score: 8.4 };
+
 const user = {
   id: 7,
   isSuperuser: false,
@@ -38,9 +41,10 @@ function setup() {
     goalMetOn: vi.fn(() => Promise.resolve('2026-05-02')),
     findOwnedRead: vi.fn(),
     setReadRating: vi.fn(() => Promise.resolve(undefined)),
+    clearReadCawpile: vi.fn(() => Promise.resolve(undefined)),
     marks: vi.fn(() => Promise.resolve({ highlights: [], highlightCount: 4, journal: [], journalCount: 1 })),
   };
-  const bookService = { bulkSetRating: vi.fn(() => Promise.resolve(undefined)) };
+  const bookService = { bulkSetRating: vi.fn(() => Promise.resolve(undefined)), bulkClearCawpile: vi.fn(() => Promise.resolve(undefined)) };
   const events = { on: vi.fn(), removeListener: vi.fn() };
   const service = new ReadingHistoryService(repo as never, bookService as never, events as never, libraryScope as never);
   return { service, repo, bookService };
@@ -125,6 +129,65 @@ describe('ReadingHistoryService', () => {
     repo.findOwnedRead.mockResolvedValue(null);
     await expect(service.setRating(user, 99, 5)).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.marks(user, 99)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.saveCawpile(user, 99, CAWPILE)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.removeCawpile(user, 99)).rejects.toBeInstanceOf(NotFoundException);
+    expect(repo.setReadRating).not.toHaveBeenCalled();
+    expect(repo.clearReadCawpile).not.toHaveBeenCalled();
+  });
+
+  describe('CAWPILE', () => {
+    const latest = { id: 3, bookId: 40, startedOn: null, endedOn: '2026-01-01', latestCompleted: true, rating: 4, ratingExact: null, cawpile: null };
+    const earlier = { ...latest, endedOn: '2025-01-01', latestCompleted: false };
+
+    it('a star click keeps the read scores, passes none on, and answers them so the mismatch can be shown', async () => {
+      const { service, repo, bookService } = setup();
+      repo.findOwnedRead.mockResolvedValueOnce({ ...latest, cawpile: CAWPILE_RATING });
+      expect(await service.setRating(user, 3, 2)).toEqual({ rating: 2, bookRatingChanged: true, cawpile: CAWPILE_RATING });
+      expect(repo.setReadRating).toHaveBeenCalledWith(7, 3, 2);
+      expect(bookService.bulkSetRating).toHaveBeenCalledWith([40], 2, user);
+
+      repo.findOwnedRead.mockResolvedValueOnce({ ...latest, cawpile: CAWPILE_RATING });
+      expect(await service.setRating(user, 3, null)).toEqual({ rating: null, bookRatingChanged: true, cawpile: CAWPILE_RATING });
+      expect(repo.setReadRating).toHaveBeenLastCalledWith(7, 3, null);
+      expect(repo.clearReadCawpile).not.toHaveBeenCalled();
+      expect(bookService.bulkClearCawpile).not.toHaveBeenCalled();
+    });
+
+    it('saves scores and their stars on the latest finish and on its book, through the star path', async () => {
+      const { service, repo, bookService } = setup();
+      repo.findOwnedRead.mockResolvedValueOnce(latest);
+      expect(await service.saveCawpile(user, 3, CAWPILE)).toEqual({ rating: 4, bookRatingChanged: true, cawpile: CAWPILE_RATING });
+      expect(repo.setReadRating).toHaveBeenCalledWith(7, 3, 4, CAWPILE);
+      expect(bookService.bulkSetRating).toHaveBeenCalledWith([40], 4, user, CAWPILE);
+    });
+
+    it('keeps scores saved on an earlier read, or a read of a deleted book, on that read', async () => {
+      const { service, repo, bookService } = setup();
+      repo.findOwnedRead.mockResolvedValueOnce(earlier);
+      expect(await service.saveCawpile(user, 3, CAWPILE)).toEqual({ rating: 4, bookRatingChanged: false, cawpile: CAWPILE_RATING });
+      repo.findOwnedRead.mockResolvedValueOnce({ ...latest, bookId: null });
+      expect(await service.saveCawpile(user, 3, CAWPILE)).toMatchObject({ bookRatingChanged: false });
+      expect(repo.setReadRating).toHaveBeenCalledTimes(2);
+      expect(bookService.bulkSetRating).not.toHaveBeenCalled();
+    });
+
+    it('removes scores from the latest finish and its book, keeping the stars and answering them', async () => {
+      const { service, repo, bookService } = setup();
+      repo.findOwnedRead.mockResolvedValueOnce({ ...latest, rating: 4, ratingExact: 3.5, cawpile: CAWPILE_RATING });
+      expect(await service.removeCawpile(user, 3)).toEqual({ rating: 4, ratingExact: 3.5, bookRatingChanged: true, cawpile: null });
+      expect(repo.clearReadCawpile).toHaveBeenCalledWith(7, 3);
+      expect(bookService.bulkClearCawpile).toHaveBeenCalledWith([40], user);
+      expect(repo.setReadRating).not.toHaveBeenCalled();
+      expect(bookService.bulkSetRating).not.toHaveBeenCalled();
+    });
+
+    it('removes scores from an earlier read alone', async () => {
+      const { service, repo, bookService } = setup();
+      repo.findOwnedRead.mockResolvedValueOnce({ ...earlier, cawpile: CAWPILE_RATING });
+      expect(await service.removeCawpile(user, 3)).toEqual({ rating: 4, bookRatingChanged: false, cawpile: null });
+      expect(repo.clearReadCawpile).toHaveBeenCalledWith(7, 3);
+      expect(bookService.bulkClearCawpile).not.toHaveBeenCalled();
+    });
   });
 
   it('has no marks for a read of a deleted book or one with no finish date', async () => {

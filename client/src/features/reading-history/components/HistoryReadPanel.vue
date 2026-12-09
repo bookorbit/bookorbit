@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { BookX, X } from '@lucide/vue'
-import type { ReadingHistoryItem, ReadingHistoryMarks } from '@bookorbit/types'
+import type { ReadingHistoryItem, ReadingHistoryMarks, SaveCawpileRequest } from '@bookorbit/types'
 import { formatList, formatNumber } from '@/i18n/formatters'
 import BookFormatChip from '@/features/book/components/BookFormatChip.vue'
 import HistoryCover from './HistoryCover.vue'
@@ -13,7 +13,12 @@ import { sourceBadges } from '../lib/read-facts'
 
 type MarksState = { status: 'loading' } | { status: 'ready'; marks: ReadingHistoryMarks } | { status: 'error' } | undefined
 
-const props = defineProps<{ item: ReadingHistoryItem; marks: MarksState; ratingBusy: boolean }>()
+const props = defineProps<{
+  item: ReadingHistoryItem
+  marks: MarksState
+  ratingBusy: boolean
+  persistCawpile?: (attemptId: number, request: SaveCawpileRequest | null) => Promise<boolean>
+}>()
 const emit = defineEmits<{
   close: []
   loadMarks: [attemptId: number]
@@ -86,6 +91,10 @@ function handleRate(rating: number | null) {
 function handleRemove(attemptId: number, trigger: HTMLButtonElement) {
   emit('remove', attemptId, trigger)
 }
+
+function persistReadCawpile(request: SaveCawpileRequest | null): Promise<boolean> {
+  return props.persistCawpile?.(props.item.id, request) ?? Promise.resolve(false)
+}
 </script>
 
 <template>
@@ -140,7 +149,14 @@ function handleRemove(attemptId: number, trigger: HTMLButtonElement) {
       </div>
     </dl>
     <div class="p-3">
-      <HistoryReadNotes :item="item" :marks="marks" :rating-busy="ratingBusy" @load="handleLoadMarks" @rate="handleRate" />
+      <HistoryReadNotes
+        :item="item"
+        :marks="marks"
+        :rating-busy="ratingBusy"
+        :persist-cawpile="persistCawpile ? persistReadCawpile : undefined"
+        @load="handleLoadMarks"
+        @rate="handleRate"
+      />
     </div>
   </aside>
 </template>

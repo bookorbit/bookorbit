@@ -1,12 +1,16 @@
-import type { ReadingHistoryItem } from '@bookorbit/types'
-import { READING_HISTORY_UNDATED_MONTH } from '@bookorbit/types'
+import type { CawpileRating, ReadingHistoryItem } from '@bookorbit/types'
+import { CAWPILE_SLOTS, READING_HISTORY_UNDATED_MONTH } from '@bookorbit/types'
 import { formatList, formatNumber } from '@/i18n/formatters'
+import { formatCawpileScore } from '@/features/book/lib/cawpile'
 import { formatMonthKey, readSpanDays } from './history-format'
 import { sourceBadges } from './read-facts'
 
 type Translate = (key: string, values?: Record<string, unknown>) => string
 
 export type ExportFormat = 'md' | 'csv' | 'json'
+
+/** `cawpile` follows the account setting, so with it off a file is exactly what it was before CAWPILE. */
+export type ExportOptions = { cawpile?: boolean }
 
 export const EXPORT_MIME: Record<ExportFormat, string> = {
   md: 'text/markdown',
@@ -15,7 +19,7 @@ export const EXPORT_MIME: Record<ExportFormat, string> = {
 }
 
 /** One line per read, grouped under month headings, in the order the list shows them. */
-export function toMarkdown(items: ReadingHistoryItem[], heading: string, t: Translate): string {
+export function toMarkdown(items: ReadingHistoryItem[], heading: string, t: Translate, options: ExportOptions = {}): string {
   const lines = [`# ${heading}`]
   let month: string | null = null
   for (const item of items) {
@@ -34,10 +38,18 @@ export function toMarkdown(items: ReadingHistoryItem[], heading: string, t: Tran
     if (span !== null) parts.push(span === 1 ? t('readingHistory.row.sameDay') : t('readingHistory.rail.days', { count: span }))
     if (item.ratingExact != null) parts.push(t('readingHistory.rating.ofFive', { rating: formatNumber(item.ratingExact) }))
     else if (item.rating) parts.push('★'.repeat(item.rating))
+    if (options.cawpile && item.cawpile) parts.push(...cawpileMarkdown(item.cawpile, t))
     if (item.removedAt) parts.push(t('readingHistory.row.removed'))
     lines.push(`- ${parts.join(' · ')}`)
   }
   return `${lines.join('\n')}\n`
+}
+
+function cawpileMarkdown(cawpile: CawpileRating, t: Translate): string[] {
+  const scores = CAWPILE_SLOTS.map((slot) =>
+    t('cawpile.export.slotScore', { name: t(`cawpile.slots.${cawpile.variant}.${slot}.name`), score: formatNumber(cawpile.scores[slot]) }),
+  )
+  return [t('cawpile.export.score', { score: formatCawpileScore(cawpile.score) }), t(`cawpile.kind.${cawpile.variant}`), formatList(scores)]
 }
 
 const CSV_COLUMNS = [
@@ -59,6 +71,14 @@ const CSV_COLUMNS = [
   'removed_from_library',
 ] as const
 
+/** Appended after the columns above, so every existing column keeps its position. */
+const CAWPILE_CSV_COLUMNS = ['cawpile_score', 'cawpile_kind', ...CAWPILE_SLOTS.map((slot) => `cawpile_${slot}`)] as const
+
+function cawpileCells(cawpile: CawpileRating | null | undefined): (string | number | null)[] {
+  if (!cawpile) return CAWPILE_CSV_COLUMNS.map(() => null)
+  return [cawpile.score, cawpile.variant, ...CAWPILE_SLOTS.map((slot) => cawpile.scores[slot])]
+}
+
 function csvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return ''
   const text = String(value)
@@ -66,7 +86,8 @@ function csvCell(value: string | number | null | undefined): string {
 }
 
 /** Machine-readable columns, so the header stays the same in every language. */
-export function toCsv(items: ReadingHistoryItem[]): string {
+export function toCsv(items: ReadingHistoryItem[], options: ExportOptions = {}): string {
+  const columns: readonly string[] = options.cawpile ? [...CSV_COLUMNS, ...CAWPILE_CSV_COLUMNS] : CSV_COLUMNS
   const rows = items.map((item) =>
     [
       item.endedOn,
@@ -87,11 +108,12 @@ export function toCsv(items: ReadingHistoryItem[]): string {
       item.journalCount,
       item.bookId,
       item.removedAt ? 'yes' : '',
+      ...(options.cawpile ? cawpileCells(item.cawpile) : []),
     ]
       .map(csvCell)
       .join(','),
   )
-  return `${[CSV_COLUMNS.join(','), ...rows].join('\n')}\n`
+  return `${[columns.join(','), ...rows].join('\n')}\n`
 }
 
 export function toJson(items: ReadingHistoryItem[]): string {

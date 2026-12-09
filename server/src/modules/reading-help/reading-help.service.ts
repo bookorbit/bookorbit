@@ -85,6 +85,9 @@ export function readingHelpCacheKey(request: ReadingHelpRequest, choice: Pick<Ai
     term: request.term ?? null,
     scope: request.scope ?? 'book',
     passages: request.passages,
+    // Only a question has these, so the other kinds hash as they always have.
+    ...(request.question === undefined ? {} : { question: request.question }),
+    ...(request.notes === undefined || request.notes.length === 0 ? {} : { notes: request.notes }),
   };
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
@@ -201,6 +204,8 @@ export class ReadingHelpService {
       term: request.term,
       scope: request.scope ?? 'book',
       passages: request.passages,
+      question: request.question,
+      notes: request.notes,
     });
     const timeout = AbortSignal.timeout(careful ? READING_HELP_CAREFUL_TIMEOUT_MS : READING_HELP_FAST_TIMEOUT_MS);
     const signal = AbortSignal.any([timeout, hangUp]);
@@ -288,6 +293,12 @@ function hasModel(slot: { connectionId: number | null; model: string | null }): 
 function checkShape(request: ReadingHelpRequest): void {
   if ((request.kind === 'term' || request.kind === 'description') && !request.term?.trim()) {
     throw new BadRequestException('A term or description needs the term asked about');
+  }
+  if (request.kind === 'question') {
+    if (!request.question?.trim()) throw new BadRequestException('A question needs the question asked');
+    if (request.term !== undefined || request.scope !== undefined) throw new BadRequestException('A question takes no term or scope');
+  } else if (request.question !== undefined || request.notes !== undefined) {
+    throw new BadRequestException('Only a question takes a question or notes');
   }
   if (ONE_PASSAGE_KINDS.includes(request.kind) && request.passages.length !== 1) {
     throw new BadRequestException('A recap note or stop carries exactly one passage');

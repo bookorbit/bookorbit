@@ -9,6 +9,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { AUDITABLE_KEY } from '../../common/decorators/auditable.decorator';
 import { FORBIDDEN_PERMISSION_KEY } from '../../common/decorators/forbid-permission.decorator';
 import { PERMISSION_KEY } from '../../common/decorators/require-permission.decorator';
+import { RESOLVES_MERGED_BOOK_KEY } from '../../common/decorators/resolves-merged-book.decorator';
 import { BulkRunHandlerRegistry } from '../bulk-runs/bulk-run-handler.registry';
 import { BulkRunStreams } from '../bulk-runs/bulk-run-streams.service';
 import { BulkRunsService } from '../bulk-runs/bulk-runs.service';
@@ -156,6 +157,9 @@ function makeController() {
     saveProgress: vi.fn(),
     clearFileProgress: vi.fn(),
     updatePersonalNote: vi.fn(),
+    updatePersonalRating: vi.fn(),
+    saveCawpile: vi.fn(),
+    removeCawpile: vi.fn(),
     updateAddedAt: vi.fn(),
     updateMetadata: vi.fn(),
     updateMetadataAndLocks: vi.fn(),
@@ -1254,6 +1258,30 @@ describe('BookController', () => {
     await controller.downloadFile(1, makeUser(), reply);
 
     expect(headers['Content-Disposition']).toBe(`attachment; filename="ok-__-_.epub"; filename*=UTF-8''ok-%F0%9F%98%80-.epub`);
+  });
+
+  describe('CAWPILE routes', () => {
+    it('save and remove answer what the star route answers, for the caller', async () => {
+      const { controller, bookService } = makeController();
+      const user = makeUser();
+      const scores = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 } };
+      bookService.saveCawpile.mockResolvedValue({ id: 5, rating: 4 });
+      bookService.removeCawpile.mockResolvedValue({ id: 5, rating: 4 });
+
+      await expect(controller.saveCawpile(5, scores as never, user)).resolves.toEqual({ id: 5, rating: 4 });
+      await expect(controller.removeCawpile(5, user)).resolves.toEqual({ id: 5, rating: 4 });
+
+      expect(bookService.saveCawpile).toHaveBeenCalledWith(5, scores, user);
+      expect(bookService.removeCawpile).toHaveBeenCalledWith(5, user);
+    });
+
+    it('carry the same guard metadata as the star route', () => {
+      const keys = [PERMISSION_KEY, FORBIDDEN_PERMISSION_KEY, AUDITABLE_KEY, RESOLVES_MERGED_BOOK_KEY];
+      const metadata = (handler: (...args: never[]) => unknown) => keys.map((key) => Reflect.getMetadata(key, handler) as unknown);
+
+      expect(metadata(BookController.prototype.saveCawpile)).toEqual(metadata(BookController.prototype.updatePersonalRating));
+      expect(metadata(BookController.prototype.removeCawpile)).toEqual(metadata(BookController.prototype.updatePersonalRating));
+    });
   });
 
   describe('bulkEditMetadata', () => {

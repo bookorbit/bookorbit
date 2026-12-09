@@ -49,6 +49,19 @@ export class SeriesService {
     this.assertPaginationWindow(page, size);
 
     const libraryIds = await this.resolveSeriesPageLibraryIds(user, dto.libraryId);
+    const result = await this.findPageForLibraries(user, libraryIds, { ...dto, page, size });
+    if (result.items.length > 0) await this.attachCoverVersions(result.items);
+    return result;
+  }
+
+  /**
+   * The Series page's list, counts, gaps and ladders over libraries the caller has already narrowed
+   * to ones this user may see, such as Library Stats over the reader's Statistics libraries. Rows
+   * carry no cover versions.
+   */
+  async findPageForLibraries(user: RequestUser, libraryIds: number[], dto: Omit<ListSeriesDto, 'libraryId'>): Promise<SeriesPage> {
+    const page = dto.page ?? 0;
+    const size = dto.size ?? 50;
     if (libraryIds.length === 0) {
       return { items: [], total: 0, page, size, facets: { all: 0, notStarted: 0, inProgress: 0, complete: 0, hasGaps: 0 } };
     }
@@ -113,8 +126,6 @@ export class SeriesService {
         chapterGapPositionCount: ladder.chapterGapPositions.length,
       };
     });
-
-    await this.attachCoverVersions(items);
 
     return { items, total: result.total, facets: result.facets, page: result.page, size: result.size };
   }

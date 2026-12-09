@@ -37,6 +37,7 @@ import {
   waitForCondition,
   type CreatedLibrary,
   type MetadataWriteE2EContext,
+  type TestUserSession,
 } from './e2e/metadata-write/metadata-write-harness';
 
 const SCENARIO_TIMEOUT_MS = 120_000;
@@ -284,6 +285,90 @@ describe('Book merge (e2e)', () => {
       const merged = await ctx.app.inject({ method: 'GET', url: `/api/v1/books/${sourceId}`, headers: authHeader(ctx.adminToken) });
       expect(merged.statusCode).toBe(404);
       expect(merged.json()).toMatchObject({ errorCode: 'BOOK_MERGED', errorMeta: { targetBookId: keptId } });
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
+  it(
+    'carries CAWPILE scores with the stars they belong to, and never drops scores that stars set by hand left alone',
+    async () => {
+      const { library, ids } = await libraryWithBooks([
+        { folder: 'Rebecca', file: 'Rebecca.epub', kind: 'epub', title: 'Rebecca' },
+        { folder: 'Rebecca Scan', file: 'Rebecca.pdf', kind: 'pdf', title: 'Rebecca (scan)' },
+      ]);
+      const [keptId, sourceId] = ids;
+      const eights = { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 };
+      const fives = { c: 5, a: 5, w: 5, p: 5, i: 5, l: 5, e: 5 };
+      const tens = { c: 10, a: 10, w: 10, p: 10, i: 10, l: 10, e: 10 };
+      const readers: TestUserSession[] = [];
+      for (let index = 0; index < 3; index++) {
+        const user = await createUserAndLogin(ctx, { permissions: [] });
+        await grantLibraryAccess(ctx, user.userId, library.libraryId, 'viewer');
+        readers.push(user);
+      }
+      const [movedRow, handStars, readMerge] = readers;
+      const send = (user: TestUserSession, method: 'PUT' | 'PATCH' | 'GET', url: string, payload?: Record<string, unknown>) =>
+        ctx.app.inject({ method, url: `/api/v1${url}`, headers: authHeader(user.accessToken), payload });
+      const read = async (userId: number, bookId: number, startedOn: string, endedOn: string, rating: number | null = null) => {
+        const [row] = await ctx.db
+          .insert(schema.readingAttempts)
+          .values({ userId, bookId, startedOn, endedOn, outcome: 'completed', origin: 'manual', rating })
+          .returning({ id: schema.readingAttempts.id });
+        return row.id;
+      };
+
+      // Scored only on the merged-away book: the rating row moves whole.
+      await read(movedRow.userId, sourceId, '2024-01-01', '2024-02-01');
+      expect((await send(movedRow, 'PUT', `/books/${sourceId}/cawpile`, { variant: 'fiction', scores: eights })).statusCode).toBe(200);
+
+      // Scored before finishing, then stars set by hand; the merged-away book brings a later read rated by hand.
+      expect((await send(handStars, 'PUT', `/books/${keptId}/cawpile`, { variant: 'nonfiction', scores: fives })).statusCode).toBe(200);
+      await read(handStars.userId, keptId, '2024-03-01', '2024-03-10');
+      expect((await send(handStars, 'PATCH', `/books/${keptId}/personal-rating`, { rating: 5 })).statusCode).toBe(200);
+      await read(handStars.userId, sourceId, '2024-05-01', '2024-05-10', 2);
+
+      // The same read on both books: the kept copy has scores but its stars were cleared; the other was starred by hand.
+      await read(readMerge.userId, sourceId, '2024-06-01', '2024-06-20', 4);
+      const survivor = await read(readMerge.userId, keptId, '2024-06-05', '2024-06-20');
+      expect((await send(readMerge, 'PUT', `/reading-history/${survivor}/cawpile`, { variant: 'fiction', scores: tens })).statusCode).toBe(200);
+      expect((await send(readMerge, 'PATCH', `/reading-history/${survivor}/rating`, { rating: null })).statusCode).toBe(200);
+
+      const { job } = await previewAndMerge(ctx.adminToken, { targetBookId: keptId, sourceBookIds: [sourceId] });
+      expect(job.status).toBe('done');
+
+      const detail = async (user: TestUserSession) =>
+        (await send(user, 'GET', `/books/${keptId}`)).json() as { rating: number | null; cawpile: unknown };
+      expect(await detail(movedRow)).toMatchObject({ rating: 4, cawpile: { variant: 'fiction', scores: eights, score: 8.4 } });
+      expect(await detail(handStars)).toMatchObject({ rating: 2, cawpile: { variant: 'nonfiction', scores: fives, score: 5 } });
+      expect(await detail(readMerge)).toMatchObject({ rating: 4, cawpile: { variant: 'fiction', scores: tens, score: 10 } });
+
+      const history = (await send(readMerge, 'GET', `/reading-history?bookId=${keptId}`)).json() as {
+        items: Array<{ id: number; rating: number | null; cawpile: unknown; startedOn: string | null }>;
+      };
+      expect(history.items.map((item) => [item.id, item.startedOn, item.rating, item.cawpile])).toEqual([
+        [survivor, '2024-06-01', 4, { variant: 'fiction', scores: tens, score: 10 }],
+      ]);
+      const movedReads = (await send(movedRow, 'GET', `/books/${keptId}/reading-attempts`)).json() as {
+        items: Array<{ rating: number | null; cawpile: unknown }>;
+      };
+      expect(movedReads.items.map((item) => [item.rating, item.cawpile])).toEqual([[4, { variant: 'fiction', scores: eights, score: 8.4 }]]);
+
+      const rows = await ctx.db
+        .select({ userId: schema.userBookRatings.userId, bookId: schema.userBookRatings.bookId, tenths: schema.userBookRatings.cawpileScoreTenths })
+        .from(schema.userBookRatings)
+        .where(
+          inArray(
+            schema.userBookRatings.userId,
+            readers.map((user) => user.userId),
+          ),
+        );
+      expect(rows.map((row) => [row.userId, row.bookId, row.tenths]).sort()).toEqual(
+        [
+          [movedRow.userId, keptId, 84],
+          [handStars.userId, keptId, 50],
+          [readMerge.userId, keptId, 100],
+        ].sort(),
+      );
     },
     SCENARIO_TIMEOUT_MS,
   );

@@ -239,7 +239,7 @@ describe('library roles for book metadata writes', () => {
   ])('keeps personal ratings separate from shared metadata effects for $role and $ids', async ({ role, ids, rating }) => {
     const ctx = await context(role);
     await ctx.service.bulkSetRating(ids, rating, user);
-    expect(ctx.bookRepo.bulkSetRating).toHaveBeenCalledWith(ids, rating, user.id);
+    expect(ctx.bookRepo.bulkSetRating).toHaveBeenCalledWith(ids, rating, user.id, undefined);
     expectNoWrites(ctx);
     expect(ctx.score.calculateAndSaveMany).not.toHaveBeenCalled();
   });

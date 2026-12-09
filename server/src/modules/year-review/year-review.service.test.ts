@@ -137,6 +137,23 @@ describe('YearReviewService', () => {
     expect(review.dailyMinutes).toHaveLength(365);
   });
 
+  it('splits reading across a midnight that a clock change skips in the reader zone', async () => {
+    // Santiago went from 00:00 straight to 01:00 on 2025-09-07.
+    const santiago = { ...user, settings: { timezone: 'America/Santiago' } } as RequestUser;
+    const { service, repo } = setup([row(1, 10, '2025-09-07T03:30:00Z', 60)]);
+
+    const review = await service.getYear(santiago, 2025, now);
+
+    expect(repo.getSessionPage).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ start: new Date('2025-01-01T03:00:00.000Z'), end: new Date('2026-01-01T03:00:00.000Z') }),
+      0,
+      expect.any(Number),
+    );
+    // Indexes 248 and 249 are 6 and 7 September.
+    expect(review.dailyMinutes.slice(248, 250)).toEqual([30, 30]);
+  });
+
   it('assembles the year from sessions, finished reads and highlights', async () => {
     const sessions = [
       row(1, 10, '2026-02-01T22:00:00Z', 60),

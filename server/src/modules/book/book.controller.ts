@@ -15,6 +15,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -25,6 +26,7 @@ import type { FastifyReply } from 'fastify';
 import { RouteConfig } from '@nestjs/platform-fastify';
 import { KeyReadSafe } from '../../common/decorators/api-key-policy.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { SaveCawpileDto } from '../../common/dto/save-cawpile.dto';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { contentDispositionHeader } from '../../common/utils/content-disposition.utils';
 import { fileValidators, planFileResponse, type FileConditionalHeaders } from '../../common/utils/file-range.utils';
@@ -604,6 +606,18 @@ export class BookController {
   @Patch(':id/personal-rating')
   updatePersonalRating(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePersonalRatingDto, @CurrentUser() user: RequestUser) {
     return this.bookService.updatePersonalRating(id, dto.rating, user);
+  }
+
+  @ResolvesMergedBook({ params: ['id'] })
+  @Put(':id/cawpile')
+  saveCawpile(@Param('id', ParseIntPipe) id: number, @Body() dto: SaveCawpileDto, @CurrentUser() user: RequestUser) {
+    return this.bookService.saveCawpile(id, dto, user);
+  }
+
+  @ResolvesMergedBook({ params: ['id'] })
+  @Delete(':id/cawpile')
+  removeCawpile(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
+    return this.bookService.removeCawpile(id, user);
   }
 
   @Patch(':id/metadata')
