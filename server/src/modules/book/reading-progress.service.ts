@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { ReadingProgressEntry, ReadingProgressListResponse, ReadingProgressWriteResponse, ReadingProgressWriteResult } from '@bookorbit/types';
+import type {
+  ReadingPositionKind,
+  ReadingProgressEntry,
+  ReadingProgressListResponse,
+  ReadingProgressWriteResponse,
+  ReadingProgressWriteResult,
+} from '@bookorbit/types';
 import type { RequestUser } from '../../common/types/request-user';
 import { BookRepository } from './book.repository';
 import { BookService } from './book.service';
@@ -50,6 +56,21 @@ export function toReadingProgressEntry(fileId: number, row: ProgressRow | null):
     },
     koreader: row?.koreaderProgress ?? null,
   };
+}
+
+/**
+ * Whether the stored position was saved after `editedAt`. `updatedAt` only moves for writes from
+ * the apps and Kobo: a KOReader sync stamps the text position and leaves it alone, and a narration
+ * marker that follows a text move stamps only itself. Judging `updatedAt` by itself let a stale
+ * write land over a newer KOReader position, so the stamp of the position this write moves counts too.
+ */
+function savedAfter(
+  stored: Pick<ProgressRow, 'updatedAt' | 'textUpdatedAt' | 'narrationUpdatedAt'>,
+  kind: ReadingPositionKind | undefined,
+  editedAt: number,
+): boolean {
+  const positionStamp = kind === 'narration' ? stored.narrationUpdatedAt : stored.textUpdatedAt;
+  return [stored.updatedAt, positionStamp].some((stamp) => stamp != null && stamp.getTime() > editedAt);
 }
 
 /** Narration fields stay undefined when the write leaves them out, which keeps the stored marker. */
@@ -107,7 +128,7 @@ export class ReadingProgressService {
   private async saveOne(write: ReadingProgressWriteDto, user: RequestUser): Promise<ReadingProgressWriteResult> {
     if (write.editedAt) {
       const stored = await this.bookRepo.findProgress(user.id, write.fileId);
-      if (stored?.updatedAt && stored.updatedAt.getTime() > Date.parse(write.editedAt)) {
+      if (stored && savedAfter(stored, write.kind, Date.parse(write.editedAt))) {
         return { fileId: write.fileId, status: 'superseded', progress: toReadingProgressEntry(write.fileId, stored) };
       }
     }
