@@ -120,6 +120,11 @@ export const SERVER_FEATURES = [
    */
   "reading-help",
   /**
+   * `POST /mobile/reading-help` takes the `question` kind: a question the reader typed, with its
+   * `question` and optional `notes` fields. A server without it refuses the kind with a 400.
+   */
+  "reading-help-questions",
+  /**
    * `POST /books/:id/embed-audio-cover` and `POST /books/bulk-embed-audio-cover` write a book's square
    * audiobook cover into its read-along EPUBs. The single route answers a `WriteResult` with `code`
    * (`AudioCoverEmbedCode`), where a client that does not know a code reads `status`.

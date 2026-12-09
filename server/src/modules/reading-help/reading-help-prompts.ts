@@ -14,6 +14,7 @@ export const READING_HELP_PROMPT_VERSIONS: Record<ReadingHelpKind, number> = {
   description: 1,
   'recap-note': 1,
   'recap-stop': 1,
+  question: 1,
 };
 
 export interface ReadingHelpPromptInput {
@@ -23,6 +24,9 @@ export interface ReadingHelpPromptInput {
   term?: string;
   scope: ReadingHelpScope;
   passages: string[];
+  /** For `question`: the reader's question and any notes on earlier pages. */
+  question?: string;
+  notes?: string[];
 }
 
 export interface ReadingHelpPrompt {
@@ -48,6 +52,8 @@ export function readingHelpPrompt(input: ReadingHelpPromptInput): ReadingHelpPro
       return note(input);
     case 'recap-stop':
       return stop(input);
+    case 'question':
+      return question(input);
   }
 }
 
@@ -114,6 +120,22 @@ ${passages[0] ?? ''}
 
 What is going on as these pages end? Answer in at most three sentences. Respond in ${language}.`;
   return { system, user, maxSentences: 3 };
+}
+
+function question({ language, question = '', notes = [], passages }: ReadingHelpPromptInput): ReadingHelpPrompt {
+  const system = `You answer a reader's question about a book they are partway through. You get numbered passages from the pages they have read, in reading order, and sometimes short notes on those pages.
+Rules:
+${faithful('passages and notes')}
+- If the passages do not answer the question, or it asks what happens next, say only that the pages so far don't say.
+- Write two to four short sentences of plain prose. Do not mention the passages, and use no lists or quotations.
+Respond in ${language}.`;
+  const noted = notes.length > 0 ? `Notes on the pages read:\n${notes.map((note) => `- ${note}`).join('\n')}\n\n` : '';
+  const user = `${noted}Passages:
+${numbered(passages)}
+
+Question: ${question}
+Answer in at most four sentences. Respond in ${language}.`;
+  return { system, user, maxSentences: 4 };
 }
 
 /** An English name for a BCP 47 code, the way the prompts say it; English for one that is not a language. */

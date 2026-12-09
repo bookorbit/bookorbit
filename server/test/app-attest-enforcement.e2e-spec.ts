@@ -143,6 +143,17 @@ describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
     expect(failures).toEqual([]);
   });
 
+  it('refuses a typed question that carries no assertion, as every reading help request', async () => {
+    const response = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/mobile/reading-help',
+      headers: { authorization: `Bearer ${ctx.adminToken}`, 'content-type': 'application/json' },
+      payload: { kind: 'question', fileId: 1, language: 'en', question: 'Why?', passages: ['He came in.'] },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json<{ errorCode?: string }>().errorCode).toBe('APP_ATTEST_REQUIRED');
+  });
+
   it('refuses a forged assertion on every guarded route', async () => {
     const forged = {
       authorization: `Bearer ${ctx.adminToken}`,
