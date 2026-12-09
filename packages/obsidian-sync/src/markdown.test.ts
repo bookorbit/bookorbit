@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, frontmatter, mdTable, slugifyTitle } from './markdown.js';
+import { frontmatter, mdTable, slugifyTitle } from './markdown.js';
 
 describe('frontmatter', () => {
   it('renders flow tags', () => {
-    const out = frontmatter({ tags: ['bookorbit', 'dashboard'] });
-    expect(out).toContain('tags: [bookorbit, dashboard]');
+    const out = frontmatter({ tags: ['bookorbit', 'highlights'] });
+    expect(out).toContain('tags: [bookorbit, highlights]');
   });
 
   it('quotes strings that need it', () => {
@@ -26,20 +26,6 @@ describe('frontmatter', () => {
   it('quotes implicit scalars, empty strings and line breaks', () => {
     const out = frontmatter({ aliases: ['true', '', 'Alice\nBob'] });
     expect(out).toContain('aliases:\n  - "true"\n  - ""\n  - "Alice\\nBob"');
-  });
-});
-
-describe('formatDuration', () => {
-  it('renders minutes under an hour', () => {
-    expect(formatDuration(1500)).toBe('25 min');
-  });
-
-  it('renders hours and minutes', () => {
-    expect(formatDuration(5400)).toBe('1h 30m');
-  });
-
-  it('renders whole hours', () => {
-    expect(formatDuration(10800)).toBe('3h');
   });
 });
 

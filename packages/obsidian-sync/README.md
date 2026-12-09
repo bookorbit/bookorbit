@@ -1,21 +1,19 @@
 # @bookorbit/obsidian-sync
 
-Export BookOrbit reading stats and highlights into an Obsidian vault as
+Export BookOrbit highlights and annotations into an Obsidian vault as
 Dataview-friendly Markdown. Runs on demand or on a schedule (cron, systemd
 timer); a single-file build means the scheduler only needs `node`.
 
-- Pulls reading statistics, reading shelves, session timelines, and library
-  statistics through the existing `/api/v1` API. No server or schema changes.
 - Exports the annotation hub (paginated `/annotations`) as one Markdown note
-  per book, plus a highlights index. Stale generated notes are pruned each run.
-- Writes YAML frontmatter and Dataview inline fields (`key:: value`), so every
-  headline figure is queryable in Obsidian.
+  per book, plus a highlights index. Stale generated notes are pruned each run
+  after checking `/books/:id` and `/books/:id/annotations`. No server or
+  schema changes.
+- Writes YAML frontmatter (`bookorbit-generated`, `book-id`, `highlight-count`,
+  `note-count`, `aliases`, etc.), so exported highlight notes are queryable in
+  Obsidian and Dataview.
 - Reuses a login session across runs via the native refresh-token flow, so an
   hourly schedule keeps a single auth session instead of logging in each time.
   An API key can be used instead, with no session at all.
-- Uses the open statistics and shelf endpoints. The app-exclusive dashboard
-  widget routes are left alone, so the streak and goal are read from the same
-  public API the web app uses.
 
 ## Generated notes
 
@@ -23,10 +21,6 @@ Inside the vault output folder (default `BookOrbit`):
 
 ```
 BookOrbit/
-├── BookOrbit Dashboard.md       stats summary, goal, streak
-├── Reading Heatmap.md           daily minutes, monthly rollup, text grid
-├── Reading Log.md               currently reading, recent sessions, finishes
-├── Library Stats.md             formats, genres, top authors
 ├── Highlights.md                index of annotated books
 └── Highlights/<book>-<bookId>.md  one note per book (with aliases)
 ```
@@ -49,15 +43,18 @@ OBSIDIAN_VAULT_PATH=/path/to/your/vault
 OBSIDIAN_OUTPUT_DIR=BookOrbit
 ```
 
+> Note: Password login does not support accounts with 2FA enabled or OIDC-only
+> sign-in. Those accounts must authenticate with an API key (`BOOKORBIT_API_KEY`
+> or `--api-key`).
+
 Run:
 
 ```bash
 pnpm --filter @bookorbit/obsidian-sync run sync
 ```
 
-Flags: `--only=overview,heatmap,books,library,highlights`, `--days=N`,
-`--api-key=<key>`, `--no-highlights`, `--no-want-to-read`, `--quiet`,
-`--vault=<dir>`, `--out=<dir>`, `--session-file=<path>`.
+Flags: `--api-key=<key>`, `--url=<url>`, `--username=<u>`, `--password=<p>`,
+`--vault=<dir>`, `--out=<dir>`, `--session-file=<path>`, `--quiet`, `--help`.
 
 Without an API key, the first run logs in once and persists the session
 (`.bookorbit-session.json`, mode 0600). Later runs reuse the refresh token, so
@@ -85,7 +82,6 @@ pnpm --filter @bookorbit/obsidian-sync test
 pnpm --filter @bookorbit/obsidian-sync run sample   # preview notes with synthetic data
 ```
 
-The bundled CLI runs on Node 18.17 or later. The tests use Vitest 5, which
-needs Node 22.12 or later.
+Requires Node 24 or later (matching the repository).
 
 License: AGPL-3.0-only. Copyright (C) 2026 Dukko.

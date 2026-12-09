@@ -5,30 +5,7 @@
  * returned in the response body.
  */
 
-export type {
-  AnnotationHubItem,
-  AnnotationHubResponse,
-  AnnotationHubStats,
-  AnnotationListResponse,
-  AuthUser,
-  BookCard,
-  BooksAddedDataPoint,
-  CurrentlyReadingWidgetData,
-  DashboardScrollerResponse,
-  FormatDistributionItem,
-  GenreDistributionItem,
-  StatisticsResult,
-  StatisticsSummary,
-  TopAuthorItem,
-  UserCompletionTimelinePoint,
-  UserDailyReadingStat,
-  UserGenreReadingTimeItem,
-  UserGoalTrajectory,
-  UserReadingSessionTimeline,
-  UserReadingSessionTimelineItem,
-  UserStatisticsSummary,
-  YearProjectionWidgetData,
-} from '@bookorbit/types';
+export type { AnnotationHubItem, AnnotationHubResponse, AnnotationListResponse } from '@bookorbit/types';
 
 /** Full credentials returned by native-mode login/refresh (tokens in the body). */
 export interface TokenCredentials {

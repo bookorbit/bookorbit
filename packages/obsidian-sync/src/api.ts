@@ -19,28 +19,7 @@
  */
 
 import { loadSessionFile, saveSessionFile } from './session-store.js';
-import type {
-  AnnotationHubItem,
-  AnnotationHubResponse,
-  AnnotationListResponse,
-  AuthUser,
-  BooksAddedDataPoint,
-  DashboardScrollerResponse,
-  FormatDistributionItem,
-  GenreDistributionItem,
-  LoginResponse,
-  StatisticsResult,
-  StatisticsSummary,
-  TokenCredentials,
-  TopAuthorItem,
-  UserCompletionTimelinePoint,
-  UserDailyReadingStat,
-  UserGenreReadingTimeItem,
-  UserGoalTrajectory,
-  UserReadingSessionTimeline,
-  UserReadingSessionTimelineItem,
-  UserStatisticsSummary,
-} from './types.js';
+import type { AnnotationHubItem, AnnotationHubResponse, AnnotationListResponse, LoginResponse, TokenCredentials } from './types.js';
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const TOKEN_SKEW_MS = 30_000;
@@ -59,7 +38,6 @@ export class ApiError extends Error {
 interface RequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
-  accept?: string;
 }
 
 export interface ClientOptions {
@@ -96,7 +74,7 @@ export class BookOrbitClient {
   /* Session management                                                  */
   /* ------------------------------------------------------------------ */
 
-  /** Ensure we hold a usable access token: in-memory → refresh → login. */
+  /** Ensure we hold a usable access token: in-memory -> refresh -> login. */
   async ensureSession(force = false): Promise<void> {
     if (this.sessionBusy) return this.sessionBusy;
     this.sessionBusy = this.doEnsureSession(force).finally(() => {
@@ -185,7 +163,7 @@ export class BookOrbitClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const headers: Record<string, string> = { Accept: opts.accept ?? 'application/json' };
+      const headers: Record<string, string> = { Accept: 'application/json' };
       if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
       const token = this.apiKey ?? this.accessToken;
       if (token) headers.Authorization = `Bearer ${token}`;
@@ -218,102 +196,6 @@ export class BookOrbitClient {
 
   private async getJSON<T>(path: string): Promise<T> {
     return JSON.parse(await this.requestText(path)) as T;
-  }
-
-  private getText(path: string): Promise<string> {
-    return this.requestText(path, { accept: '*/*' });
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Reading / user statistics                                           */
-  /* ------------------------------------------------------------------ */
-
-  /** Settings (timezone, dashboard goal) for the authenticated user. */
-  getMe(): Promise<AuthUser> {
-    return this.getJSON('/auth/me');
-  }
-
-  getUserSummary(): Promise<UserStatisticsSummary> {
-    return this.getJSON('/user-statistics/summary');
-  }
-
-  /** `days` is a trailing window (e.g. 365 = last year). */
-  getReadingHeatmap(days: number): Promise<UserDailyReadingStat[]> {
-    return this.getJSON(`/user-statistics/reading-heatmap?days=${days}`);
-  }
-
-  /** Rows that exist, including the user's local today, without zero-filled gaps. */
-  getDailyReading(days: number): Promise<UserDailyReadingStat[]> {
-    return this.getJSON(`/user-statistics/daily-reading?days=${days}`);
-  }
-
-  getCompletionTimeline(days: number): Promise<UserCompletionTimelinePoint[]> {
-    return this.getJSON(`/user-statistics/completion-timeline?days=${days}`);
-  }
-
-  getGenreReadingTime(days: number): Promise<UserGenreReadingTimeItem[]> {
-    return this.getJSON(`/user-statistics/genre-reading-time?days=${days}`);
-  }
-
-  getGoalTrajectory(options: { days?: number } = {}): Promise<UserGoalTrajectory> {
-    const search = options.days ? `?days=${options.days}` : '';
-    return this.getJSON(`/user-statistics/goal-trajectory${search}`);
-  }
-
-  getSessionTimeline(year: number, week: number): Promise<UserReadingSessionTimeline> {
-    return this.getJSON(`/user-statistics/session-timeline?year=${year}&week=${week}`);
-  }
-
-  /** Raw reading sessions across the last `weeks` ISO weeks, deduped and chronological. */
-  async getRecentSessions(weeks = 4): Promise<UserReadingSessionTimelineItem[]> {
-    const now = new Date();
-    const monday = mondayOfUtc(now);
-    const byId = new Map<number, UserReadingSessionTimelineItem>();
-    const requests = Array.from({ length: weeks }, (_, offset) => {
-      const weekStart = new Date(monday);
-      weekStart.setUTCDate(monday.getUTCDate() - 7 * offset);
-      const { year, week } = isoWeekOf(weekStart);
-      return this.getSessionTimeline(year, week);
-    });
-    for (const timeline of await Promise.all(requests)) {
-      for (const item of timeline.items) {
-        if (!byId.has(item.sessionId)) byId.set(item.sessionId, item);
-      }
-    }
-    return [...byId.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Dashboard shelves and widgets                                       */
-  /* ------------------------------------------------------------------ */
-
-  /** Shelf types are the shared `ScrollerType` values (`continue-reading`, etc.). */
-  getScroller(type: string, limit: number): Promise<DashboardScrollerResponse> {
-    return this.getJSON(`/dashboard/scrollers/${type}?limit=${limit}`);
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* Library statistics                                                  */
-  /* ------------------------------------------------------------------ */
-
-  getLibrarySummary(): Promise<StatisticsSummary> {
-    return this.getJSON('/statistics/summary');
-  }
-
-  getFormatDistribution(): Promise<StatisticsResult<FormatDistributionItem>> {
-    return this.getJSON('/statistics/format-distribution');
-  }
-
-  getGenreDistribution(): Promise<StatisticsResult<GenreDistributionItem>> {
-    return this.getJSON('/statistics/genre-distribution');
-  }
-
-  getTopAuthors(): Promise<StatisticsResult<TopAuthorItem>> {
-    return this.getJSON('/statistics/top-authors');
-  }
-
-  getBooksAddedOverTime(): Promise<StatisticsResult<BooksAddedDataPoint>> {
-    return this.getJSON('/statistics/books-added-over-time?granularity=yearly&range=all-time');
   }
 
   /* ------------------------------------------------------------------ */
@@ -371,27 +253,4 @@ export class BookOrbitClient {
     const res = await this.getJSON<AnnotationListResponse>(`/books/${bookId}/annotations?page=1&pageSize=1`);
     return res.total;
   }
-
-  /** Deprecated convenience kept for scripts that want the raw built-in export. */
-  getAnnotationsMarkdown(): Promise<string> {
-    return this.getText('/annotations/export?format=md');
-  }
-}
-
-/* ISO week helpers reused from markdown.ts (kept local to avoid a circular import). */
-function mondayOfUtc(date: Date): Date {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const day = d.getUTCDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setUTCDate(d.getUTCDate() + diff);
-  return d;
-}
-
-function isoWeekOf(date: Date): { year: number; week: number } {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const dayNum = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  const week = Math.ceil(((d.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
-  return { year: d.getUTCFullYear(), week };
 }

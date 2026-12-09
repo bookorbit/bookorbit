@@ -13,7 +13,7 @@
 #
 # Optional env overrides:
 #   BOOKORBIT_SYNC_LOG   log file path          (default: <root>/logs/bookorbit-sync.log)
-#   BOOKORBIT_SYNC_FLAGS extra flags for sync    (e.g. "--only=overview,heatmap")
+#   BOOKORBIT_SYNC_FLAGS extra flags for sync    (e.g. "--out=BookOrbit")
 #
 set -euo pipefail
 
@@ -69,7 +69,7 @@ else
   done
 fi
 if [[ -z "${NODE:-}" ]]; then
-  echo "$(date -Is) ERROR: node not found - install Node.js >= 18 or set NODE_BIN=/path/to/node" >&2
+  echo "$(date -Is) ERROR: node not found - install Node.js >= 24 or set NODE_BIN=/path/to/node" >&2
   exit 1
 fi
 

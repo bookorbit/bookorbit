@@ -39,21 +39,36 @@ describe('loadConfig', () => {
     });
   });
 
+  it('allows API key mode without username or password', () => {
+    withEnv(
+      {
+        BOOKORBIT_URL: 'http://127.0.0.1:6060',
+        BOOKORBIT_API_KEY: 'bok_test',
+        BOOKORBIT_USERNAME: undefined,
+        BOOKORBIT_PASSWORD: undefined,
+        OBSIDIAN_VAULT_PATH: '/tmp/vault',
+      },
+      () => {
+        const config = loadConfig([]);
+        expect(config.apiKey).toBe('bok_test');
+        expect(config.username).toBe('');
+        expect(config.password).toBe('');
+      },
+    );
+  });
+
+  it('rejects missing required URL or vault path', () => {
+    withEnv({ ...baseEnv, BOOKORBIT_URL: undefined }, () => {
+      expect(() => loadConfig([])).toThrow('BOOKORBIT_URL');
+    });
+    withEnv({ ...baseEnv, OBSIDIAN_VAULT_PATH: undefined }, () => {
+      expect(() => loadConfig([])).toThrow('OBSIDIAN_VAULT_PATH');
+    });
+  });
+
   it('rejects an output folder that escapes the vault', () => {
     withEnv(baseEnv, () => {
       expect(() => loadConfig(['--out=../outside'])).toThrow('must stay inside the vault');
-    });
-  });
-
-  it('rejects --only=true instead of treating it as every note', () => {
-    withEnv(baseEnv, () => {
-      expect(() => loadConfig(['--only=true'])).toThrow('Unknown note name in --only: true');
-    });
-  });
-
-  it('rejects an explicitly empty --only value', () => {
-    withEnv(baseEnv, () => {
-      expect(() => loadConfig(['--only='])).toThrow('--only requires at least one note name');
     });
   });
 });
