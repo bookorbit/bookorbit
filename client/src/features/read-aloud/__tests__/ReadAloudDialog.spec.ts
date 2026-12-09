@@ -284,13 +284,39 @@ describe('ReadAloudDialog', () => {
     expect((await submit(dialog)).replaceFileId).toBe(300)
   })
 
-  it('names the speech model the server reports, and shows an unknown id as sent', async () => {
-    const known = mountDialog()
-    expect(known.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'QuartzNet15x5' }))
-    known.unmount()
+  it('names the speech model for the chosen language, and explains MMS when it is used', async () => {
+    const dialog = mountDialog({ capability: makeCapability({ supportedLanguages: ['en', 'nl'] }) })
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'QuartzNet15x5' }))
+    expect(dialog.text()).not.toContain(t('book.detail.files.readAloud.dialog.mmsNote'))
 
-    const unknown = mountDialog({ capability: makeCapability({ model: 'wav2vec2-base' as ReadAloudCapability['model'] }) })
-    expect(unknown.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'wav2vec2-base' }))
+    const select = dialog.find('select')
+    await select.setValue('nl')
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'MMS' }))
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.mmsNote'))
+    expect(select.attributes('aria-describedby')).toContain('mms-note')
+
+    await select.setValue('en')
+    expect(dialog.text()).not.toContain(t('book.detail.files.readAloud.dialog.mmsNote'))
+  })
+
+  it('shows MMS for a resumed job in a language QuartzNet has no model for', () => {
+    const dialog = mountDialog({
+      capability: makeCapability({ supportedLanguages: ['en', 'nl'] }),
+      initial: { epubFileId: 101, audioFileIds: [102, 103, 104], language: 'nl-NL', granularity: 'sentence', sourceBytes: 0, replaceFileId: null },
+    })
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.model', { model: 'MMS' }))
+  })
+
+  it('names no speech model until a language is chosen', async () => {
+    const dialog = mountDialog({ defaultLanguage: null })
+    await flushPromises()
+    expect(dialog.find('select').element.value).toBe('')
+    expect(dialog.text()).not.toContain(t('book.detail.files.readAloud.dialog.model', { model: 'QuartzNet15x5' }))
+  })
+
+  it('asks for a worker update when the book language needs MMS and the worker predates it', () => {
+    const dialog = mountDialog({ defaultLanguage: 'Dutch' })
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageNeedsWorkerUpdate', { language: formatLanguageName('nl') }))
   })
 
   it('offers word highlighting without a disclosure, and submits it only when chosen', async () => {
@@ -331,10 +357,10 @@ describe('ReadAloudDialog', () => {
   })
 
   it('leaves the language unset and says why when the book language has no model', async () => {
-    const dialog = mountDialog({ defaultLanguage: 'nl' })
+    const dialog = mountDialog({ defaultLanguage: 'gd' })
 
     expect(dialog.find('select').element.value).toBe('')
-    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName('nl') }))
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName('gd') }))
     const start = buttonByText(dialog, t('book.detail.files.readAloud.dialog.start'))
     expect(start.attributes('disabled')).toBeDefined()
   })
@@ -360,11 +386,11 @@ describe('ReadAloudDialog', () => {
 
   it('uses the saved default for an unsupported book language and still says why', async () => {
     mocks.savedLanguage = 'en'
-    const dialog = mountDialog({ defaultLanguage: 'nl' })
+    const dialog = mountDialog({ defaultLanguage: 'gd' })
     await flushPromises()
 
     expect(dialog.find('select').element.value).toBe('en')
-    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName('nl') }))
+    expect(dialog.text()).toContain(t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName('gd') }))
   })
 
   it('never overrides a language picked before the saved default arrives', async () => {

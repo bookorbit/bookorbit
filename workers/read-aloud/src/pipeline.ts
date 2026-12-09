@@ -22,7 +22,7 @@ export const pipeline: Pipeline = {
     // A remote emission server installs and runs its own model.
     if (context.job.ctcServer) return true;
     const run = ctcRun(context);
-    return isInstalled(run) && existsSync(join(packageDir(run), INSTALL_MARKER));
+    return isInstalled(run) && existsSync(markerPath(run));
   },
 
   async prepareAudio(context) {
@@ -55,7 +55,7 @@ export const pipeline: Pipeline = {
   async downloadModel(context) {
     const run = ctcRun(context);
     const startedAt = Date.now();
-    const marker = join(packageDir(run), INSTALL_MARKER);
+    const marker = markerPath(run);
     context.event("info", "model_download_started", `Downloading the ${run.variant} model`, { variant: run.variant });
     await rm(marker, { force: true });
     let verified = true;
@@ -160,6 +160,11 @@ function ctcRun(context: StageContext): CtcRun {
 
 function packageDir(run: CtcRun): string {
   return join(getModelDir(), run.package.subdir);
+}
+
+/** One per package: MMS's fp32 and fp16 packages share a folder, so a shared marker would vouch for both. */
+function markerPath(run: CtcRun): string {
+  return join(packageDir(run), `${INSTALL_MARKER}-${run.package.name}`);
 }
 
 /** ghost-story's own installed check: the package's entry file exists in the model folder. */

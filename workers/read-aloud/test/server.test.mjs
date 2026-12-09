@@ -41,6 +41,7 @@ describe("HTTP surface", () => {
     assert.equal(status, 200);
     assert.equal(body.status, "ok");
     assert.equal(body.protocol, 1);
+    assert.deepEqual(body.models, ["quartznet15x5", "mms"]);
     assert.equal(body.activeJobId, null);
     assert.equal(body.activeJobs, 0);
     assert.equal(body.capacity, 1);
@@ -86,6 +87,8 @@ describe("HTTP surface", () => {
     ["a folder as source", () => ({ ...jobRequest(sandbox), epubPath: sandbox.book }), "invalid_source"],
     ["a relative source", () => ({ ...jobRequest(sandbox), epubPath: "book.epub" }), "invalid_source"],
     ["a language QuartzNet lacks", () => ({ ...jobRequest(sandbox), language: "nl" }), "unsupported_language"],
+    ["a language MMS is not set up for", () => ({ ...jobRequest(sandbox), model: "mms", language: "gd" }), "unsupported_language"],
+    ["an unknown model", () => ({ ...jobRequest(sandbox), model: "citrinet512" }), "worker_incompatible"],
     ["an invalid language tag", () => ({ ...jobRequest(sandbox), language: "not a tag" }), "unsupported_language"],
     ["a bad decision", () => ({ ...jobRequest(sandbox), decisions: { chapters: { "a.xhtml": "maybe" }, audio: [] } }), "worker_incompatible"],
     // Paths are joined by hand below: path.join would resolve the `..` before the worker sees it.
@@ -127,6 +130,23 @@ describe("HTTP surface", () => {
       assert.equal((await client.call("GET", "/health")).body.activeJobId, null);
     });
   }
+});
+
+describe("speech models", () => {
+  test("accepts an MMS job for a language QuartzNet has no model for", async () => {
+    const sandbox = makeSandbox();
+    const client = await startTestWorker(sandbox);
+    try {
+      const request = jobRequest(sandbox, { model: "mms", language: "nl-NL" });
+      const created = await client.call("POST", "/v1/jobs", request);
+      assert.equal(created.status, 202, JSON.stringify(created.body));
+      const job = await waitForJob(client, request.jobId, (body) => TERMINAL.has(body.status));
+      assert.equal(job.status, "completed", JSON.stringify(job));
+    } finally {
+      await client.close();
+      sandbox.cleanup();
+    }
+  });
 });
 
 describe("paths inside a root", () => {

@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
-import { Permission, READ_ALOUD_MAX_AUDIO_FILES } from '@bookorbit/types';
+import { Permission, READ_ALOUD_LANGUAGES, READ_ALOUD_MAX_AUDIO_FILES, READ_ALOUD_QUARTZNET_LANGUAGES } from '@bookorbit/types';
 
 import { FORBIDDEN_PERMISSION_KEY } from '../../common/decorators/forbid-permission.decorator';
 import { PERMISSION_KEY } from '../../common/decorators/require-permission.decorator';
@@ -37,6 +37,11 @@ function makeService(
     create: vi
       .fn()
       .mockImplementation((values: { input: unknown; replaceFileId: number | null }) =>
+        Promise.resolve(jobRow({ input: values.input as never, replaceFileId: values.replaceFileId })),
+      ),
+    createForBatch: vi
+      .fn()
+      .mockImplementation((_id: string, values: { input: unknown; replaceFileId: number | null }) =>
         Promise.resolve(jobRow({ input: values.input as never, replaceFileId: values.replaceFileId })),
       ),
     requestCancellation: vi.fn(),
@@ -163,6 +168,24 @@ describe('ReadAloudService.capability', () => {
     expect(capability.eligible).toBe(false);
   });
 
+  it('offers the MMS languages only when the worker runs MMS', async () => {
+    const quartznetOnly = await makeService().service.capability(12, OWNER);
+    expect(quartznetOnly.supportedLanguages.sort()).toEqual([...READ_ALOUD_QUARTZNET_LANGUAGES].sort());
+
+    const withMms = await makeService({ health: okHealth({ models: ['quartznet15x5', 'mms'] }) }).service.capability(12, OWNER);
+    expect(withMms.supportedLanguages).toEqual([...READ_ALOUD_LANGUAGES]);
+    expect(withMms.supportedLanguages).toContain('nl');
+
+    const mmsOnly = await makeService({ health: okHealth({ models: ['mms'] }) }).service.capability(12, OWNER);
+    expect(mmsOnly.supportedLanguages).toContain('nl');
+    expect(mmsOnly.supportedLanguages).not.toContain('en');
+  });
+
+  it('offers only the QuartzNet languages while the worker has not answered', async () => {
+    const capability = await makeService({ health: { state: 'unreachable' } }).service.capability(12, OWNER);
+    expect(capability.supportedLanguages.sort()).toEqual([...READ_ALOUD_QUARTZNET_LANGUAGES].sort());
+  });
+
   it('says up front when the audiobook has more files than a job takes', async () => {
     const { service } = makeService({ book: oversplitBook() });
     await expect(service.capability(12, OWNER)).resolves.toMatchObject({ eligible: false, reason: 'too_many_audio_files' });
@@ -242,6 +265,20 @@ describe('ReadAloudService.create', () => {
     await service.create(12, Object.assign(new CreateReadAloudJobDto(), { epubFileId: 101, audioFileIds: [102] }), OWNER);
 
     expect(jobs.create).toHaveBeenCalledWith(expect.objectContaining({ input: expect.objectContaining({ language: 'en' }) }));
+  });
+
+  it('accepts a language without a QuartzNet model when the worker runs MMS', async () => {
+    const { service, jobs } = makeService({ book: bookDetail({ language: 'nl-NL' }), health: okHealth({ models: ['quartznet15x5', 'mms'] }) });
+    await service.create(12, new CreateReadAloudJobDto(), OWNER);
+
+    expect(jobs.create).toHaveBeenCalledWith(expect.objectContaining({ input: expect.objectContaining({ language: 'nl' }) }));
+  });
+
+  it('refuses a language no model on the worker covers', async () => {
+    const mms = okHealth({ models: ['quartznet15x5', 'mms'] });
+    await expect(
+      makeService({ book: bookDetail({ language: 'gd' }), health: mms }).service.create(12, new CreateReadAloudJobDto(), OWNER),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('refuses unsupported languages, unmounted libraries, and an unavailable worker', async () => {
@@ -522,6 +559,12 @@ describe('ReadAloudService.resolveProcessingContext', () => {
     });
   });
 
+  it('sends MMS for a language QuartzNet has no model for', async () => {
+    const { service } = makeService();
+    const context = await service.resolveProcessingContext(jobRow({ input: { ...jobRow().input, language: 'nl-NL' } }));
+    expect(context.request.model).toBe('mms');
+  });
+
   it('refuses sources that changed since the job was created', async () => {
     const { service, jobs } = makeService();
     jobs.findSourceFiles.mockResolvedValue(sourceFiles().map((file) => (file.id === 102 ? { ...file, fileHash: 'new' } : file)));
@@ -547,5 +590,41 @@ describe('ReadAloudService.resolveProcessingContext', () => {
     const outage = new Error('connection terminated');
     books.verifyBookAccess.mockRejectedValue(outage);
     await expect(service.resolveProcessingContext(jobRow())).rejects.toBe(outage);
+  });
+});
+
+describe('ReadAloudService.queueBatchItem', () => {
+  const options = { granularity: 'sentence' as const };
+
+  it('queues a Dutch book on a worker that runs MMS', async () => {
+    const { service, jobs } = makeService({ book: bookDetail({ language: 'Dutch' }), health: okHealth({ models: ['quartznet15x5', 'mms'] }) });
+    jobs.findById.mockResolvedValueOnce(null);
+
+    await expect(service.queueBatchItem(12, JOB_ID, options, OWNER)).resolves.toBeNull();
+    expect(jobs.createForBatch).toHaveBeenCalledWith(JOB_ID, expect.objectContaining({ input: expect.objectContaining({ language: 'nl' }) }));
+  });
+
+  it('skips a Dutch book on a worker that predates MMS', async () => {
+    const { service, jobs } = makeService({ book: bookDetail({ language: 'Dutch' }) });
+    jobs.findById.mockResolvedValueOnce(null);
+
+    await expect(service.queueBatchItem(12, JOB_ID, options, OWNER)).resolves.toBe('unsupported_language');
+    expect(jobs.createForBatch).not.toHaveBeenCalled();
+  });
+
+  it('says a saved fallback language is unsupported instead of asking for a language', async () => {
+    const { service, jobs } = makeService({ book: bookDetail({ language: '' }) });
+    jobs.findById.mockResolvedValueOnce(null);
+
+    await expect(service.queueBatchItem(12, JOB_ID, { ...options, fallbackLanguage: 'nl' }, OWNER)).resolves.toBe('unsupported_language');
+  });
+
+  it('keeps English on QuartzNet when the worker also runs MMS', async () => {
+    const { service, jobs } = makeService({ health: okHealth({ models: ['quartznet15x5', 'mms'] }) });
+    jobs.findById.mockResolvedValueOnce(null);
+
+    await expect(service.queueBatchItem(12, JOB_ID, options, OWNER)).resolves.toBeNull();
+    const created = await service.resolveProcessingContext(await jobs.createForBatch.mock.results[0]!.value);
+    expect(created.request.model).toBe('quartznet15x5');
   });
 });
