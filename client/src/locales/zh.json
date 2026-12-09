@@ -696,8 +696,20 @@
       },
       "achievementReset": {
         "title": "重置成就",
+        "hint": "重新开始，仅统计从你选定日期起的阅读。",
         "action": "重置",
-        "dialogTitle": "是否重置成就？"
+        "dialogTitle": "是否重置成就？",
+        "dialogDescription": "所有已获得的成就都被删除，只有在开始日期之后的阅读才会再次计入。而图书馆本身的成就，例如它有多少本书，会立即恢复。",
+        "startLegend": "开始计数",
+        "startTomorrow": "明天",
+        "startTomorrowHint": "截至今天记录的任何内容都未计入，包括最新导入的数据。",
+        "startDate": "起始日期",
+        "startDateHint": "在你选定的日期当天或之后进行的读数将重新计入。",
+        "dateLabel": "第一个计入的日期",
+        "confirm": "重置成就",
+        "done": "成就已重置。从 {date} 起开始统计。",
+        "doneNoDate": "成就已重置。",
+        "failed": "重置成就失败"
       },
       "preferences": {
         "saveFailed": "保存首选项失败",
@@ -1762,6 +1774,9 @@
           "statusWorking": "运行中，已测试 {time}",
           "statusFailing": "自 {time} 起持续失败",
           "statusUntested": "未测试",
+          "statusQuota": "配额已用完",
+          "quotaUntil": "{model}：配额已用完，{time} 后恢复。",
+          "quotaChecking": "{model}：配额已用完。每 15 分钟会重新检查一次。",
           "unusable": "此服务器版本不支持此服务商的 API 类型。",
           "providerSaid": "服务商返回：{message}",
           "test": "测试",
@@ -1769,11 +1784,19 @@
           "deleteNamed": "删除 {name}",
           "testPassed": "{name} 测试通过",
           "testFailed": "{name} 测试未通过",
+          "testQuota": "{name} 已响应，但其配额已用完。请求会等待配额重置后再继续。",
+          "testQuotaUntil": "{name} 已回复，但配额要到 {time} 后恢复。请求会等到那时再处理。",
           "deleteTitle": "删除 {name}？",
           "deleteConfirm": "通过此服务方已记录的用量会保留在用量视图中。此操作无法撤销。",
           "deleted": "{name} 已删除",
           "deleteFailed": "无法删除该服务商。",
-          "inUseTitle": "{name} 已被使用"
+          "inUseTitle": "{name} 已被使用",
+          "goToModels": "转到模型"
+        },
+        "models": {
+          "title": "模型",
+          "loadFailed": "无法加载 AI 服务商。",
+          "listFailed": "无法加载模型列表。"
         }
       },
       "serverFonts": {
@@ -5778,7 +5801,7 @@
       "confirmPassword": "确认密码",
       "confirmNewPassword": "确认新密码",
       "currentPassword": "当前密码",
-      "passwordHint": "小于8个字符，带有大写、小写和数字",
+      "passwordHint": "至少 8 个字符，带有大写、小写和数字",
       "showPassword": "显示密码",
       "hidePassword": "隐藏密码",
       "capsLockOn": "大写锁定已开启"
@@ -9135,7 +9158,7 @@
       "githubStar": {
         "title": "喜欢BookOrbit吗？",
         "body": "如果BookOrbit正在帮助您的库，请考虑启动GitHub上的项目。它帮助更多的人发现应用程序并支持正在进行的开发。",
-        "cta": "GitHub 上的星座BookOrbit"
+        "cta": "在 GitHub 上给 BookOrbit 加星"
       },
       "surfaceOpacity": "表面不透明度",
       "surfaceOpacityValue": "{value}%",
