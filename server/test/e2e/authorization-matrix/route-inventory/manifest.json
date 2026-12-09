@@ -12,7 +12,7 @@
     "Permission.ManageEmail": 8,
     "Permission.KoboSync": 13,
     "Permission.NotificationAccess": 6,
-    "Permission.DemoRestricted": 18,
+    "Permission.DemoRestricted": 21,
     "Permission.KoreaderSync": 11,
     "Permission.OpdsAccess": 4,
     "Permission.ViewAuditLog": 4,
