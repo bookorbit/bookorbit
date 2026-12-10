@@ -90,7 +90,7 @@ export function useSortFields(options: SortFieldsOptions = {}) {
       label: t(`book.sort.groups.${group.key}`),
       options: group.fields.filter((field) => scoped || !isCollectionScopedSortField(field)).map(groupedOption),
     }))
-    const custom = activeCustomFields.value.map((field) => option(customSortField(field.id)))
+    const custom = activeCustomFields.value.filter((field) => field.type !== 'list').map((field) => option(customSortField(field.id)))
     return [...builtIn, ...(custom.length > 0 ? [{ key: 'custom', label: t('book.sort.groups.custom'), options: custom }] : [])].filter(
       (group) => group.options.length > 0,
     )

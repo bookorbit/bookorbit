@@ -439,12 +439,54 @@ export class BookQueryBuilder {
         return not(existsValue(this.customValuePresentSql()));
       case 'isNotEmpty':
         return existsValue(this.customValuePresentSql());
+      case 'includesAny':
+      case 'includesAll':
+      case 'excludesAll':
+        return this.customListRuleToSql(fieldId, operator, value as string[] | undefined);
       case 'notContains':
         return not(existsValue(this.customValueMatchSql('contains', value, valueTo, timeZone)));
       case 'notEq':
         return not(existsValue(this.customValueMatchSql('eq', value, valueTo, timeZone)));
       default:
         return existsValue(this.customValueMatchSql(operator, value, valueTo, timeZone));
+    }
+  }
+
+  /**
+   * List custom fields store a jsonb string array in `value_json`. Matching is case-insensitive
+   * exact equality against each chip, mirroring how list values are deduped on write.
+   */
+  private customListRuleToSql(fieldId: number, operator: string, values?: string[]): SQL {
+    const chipExists = (chip: string) => {
+      const sq = this.db
+        .select({ one: sql`1` })
+        .from(bookCustomMetadataValues)
+        .where(
+          and(
+            eq(bookCustomMetadataValues.bookId, books.id),
+            eq(bookCustomMetadataValues.fieldId, fieldId),
+            sql`exists (
+              select 1
+              from jsonb_array_elements_text(${bookCustomMetadataValues.valueJson}) as elem(value)
+              where lower(trim(elem.value)) = lower(${chip})
+            )`,
+          )!,
+        );
+      return sql`exists (${sq})`;
+    };
+
+    switch (operator) {
+      case 'includesAny':
+        if (!values?.length) return sql`1 = 0`;
+        return or(...values.map(chipExists))!;
+      case 'includesAll':
+        if (!values?.length) return sql`1 = 0`;
+        return and(...values.map(chipExists))!;
+      case 'excludesAll':
+        if (!values?.length) return sql`1 = 1`;
+        return not(or(...values.map(chipExists))!);
+      default:
+        throw new BadRequestException(`Invalid operator '${operator}' for list custom metadata field`);
     }
   }
 
@@ -455,6 +497,11 @@ export class BookQueryBuilder {
       isNotNull(bookCustomMetadataValues.valueNumber),
       isNotNull(bookCustomMetadataValues.valueDate),
       isNotNull(bookCustomMetadataValues.valueBoolean),
+      and(
+        isNotNull(bookCustomMetadataValues.valueJson),
+        sql`jsonb_typeof(${bookCustomMetadataValues.valueJson}) = 'array'`,
+        sql`jsonb_array_length(${bookCustomMetadataValues.valueJson}) > 0`,
+      ),
     )!;
   }
 

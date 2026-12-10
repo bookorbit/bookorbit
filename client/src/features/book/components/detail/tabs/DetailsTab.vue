@@ -218,7 +218,13 @@ const genreMeasureContainer = ref<HTMLElement | null>(null)
 const genreHiddenCount = ref(0)
 const visibleGenreCount = ref(0)
 const safeDescription = useSafeHtml(() => props.book.description)
-const filledCustomMetadata = computed(() => (props.book.customMetadata ?? []).filter((field) => field.value !== null && field.value !== ''))
+const filledCustomMetadata = computed(() =>
+  (props.book.customMetadata ?? []).filter((field) => {
+    if (field.value === null || field.value === '') return false
+    if (Array.isArray(field.value)) return field.value.length > 0
+    return true
+  }),
+)
 const displayedGenres = computed(() => props.book.genres.slice(0, visibleGenreCount.value))
 const hiddenGenres = computed(() => props.book.genres.slice(visibleGenreCount.value))
 const genreIds = computed(() => new Map((props.book.genreRefs ?? []).map((ref) => [ref.name, ref.id])))
@@ -287,6 +293,7 @@ function scheduleGenreOverflowMeasure() {
 function formatCustomMetadataValue(field: CustomMetadataBookValue): string {
   if (field.value === null) return ''
   if (field.type === 'boolean') return field.value ? t('common.yes') : t('common.no')
+  if (Array.isArray(field.value)) return field.value.join(', ')
   return String(field.value)
 }
 

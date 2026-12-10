@@ -142,6 +142,13 @@ describe('buildFb2Description field mapping', () => {
     expect(descriptionXml).toContain('<custom-info info-type="bookorbit:custom:shelf">Attic</custom-info>');
   });
 
+  it('writes list custom metadata as a JSON array string', () => {
+    const { descriptionXml } = build(MINIMAL, {
+      customMetadata: [{ fieldId: 2, key: 'pairings', label: 'Pairings', type: 'list', displayOrder: 0, value: ['Harry/Draco', 'Slow burn'] }],
+    });
+    expect(descriptionXml).toContain('<custom-info info-type="bookorbit:custom:pairings">["Harry/Draco","Slow burn"]</custom-info>');
+  });
+
   it('skips custom metadata entries with no value', () => {
     const { descriptionXml } = build(MINIMAL, {
       customMetadata: [{ fieldId: 1, key: 'shelf', label: 'Shelf', type: 'text', displayOrder: 0, value: null }],

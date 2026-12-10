@@ -191,6 +191,7 @@ export const CUSTOM_FIELD_TYPE_OPERATORS: Record<CustomMetadataFieldType, RuleOp
   number: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],
   date: ["before", "after", "between", "withinLast", "moreThanAgo", "isEmpty", "isNotEmpty"],
   boolean: ["isTrue", "isFalse", "isEmpty", "isNotEmpty"],
+  list: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
 };
 
 /**
