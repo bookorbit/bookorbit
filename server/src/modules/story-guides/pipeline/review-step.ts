@@ -177,10 +177,48 @@ interface Link {
   reveal: boolean;
 }
 
+/** Particles inside a family name that two different families share. */
+const NAME_PARTICLES: ReadonlySet<string> = new Set([
+  'de',
+  'del',
+  'la',
+  'le',
+  'du',
+  'von',
+  'van',
+  'der',
+  'den',
+  'di',
+  'da',
+  'bin',
+  'ibn',
+  'mac',
+  'the',
+  'and',
+  'of',
+]);
+
+/** Two names' own words share a word, or a first name and its short form ("Pat", "Patrick"). */
+function shareName(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  const real = (word: string) => word.length >= 3 && !NAME_PARTICLES.has(word);
+  for (const word of a) {
+    if (!real(word)) continue;
+    if (b.has(word)) return true;
+    for (const other of b) if (real(other) && (word.startsWith(other) || other.startsWith(word))) return true;
+  }
+  return false;
+}
+
 /**
  * Applies the review's groups. Code keeps out of a group: names made only of titles, honorifics,
  * role words or numbers; a one-word surname two or more people carry; members of another kind than
  * most; and a full name that conflicts with every kept one, with the bare names of who left.
+ *
+ * A group that is not a reveal needs more evidence of one person. Two full names with the same first
+ * name and different family names are two people, and so are two characters who share only a name
+ * several people carry ("Mr. Bennet" and "Jane Bennet") when the chapters list them as separate
+ * entries together. A character who shares no name with another kept one stays apart unless the text
+ * says in words that they are one ("known as", "née") with both names within a quote's length.
  *
  * The review sees no text, so code dates each join. A group whose members all appeared before the
  * chapter the review gave is a reveal: each member joins at the first quote of at most 12 words, from
@@ -241,6 +279,33 @@ export function applyReview(
       return titles.has(plain) || honorificOnly.has(plain) || namePrefixWords.has(plain);
     }) || isNumberOnly(entities[id].name, lexicon.numberOnly);
 
+  // A name word that two or more people carry (by review group), over the full names of characters.
+  const wordPeople = new Map<string, Set<string>>();
+  for (const entity of entities) {
+    for (const word of fullName(entity.id) ?? []) {
+      const people = wordPeople.get(word) ?? new Set<string>();
+      people.add(groupOf.has(entity.id) ? `group ${groupOf.get(entity.id)}` : `alone ${entity.id}`);
+      wordPeople.set(word, people);
+    }
+  }
+  const allWords = new Map<number, Set<string>>();
+  const wordsOf = (id: number) => {
+    let words = allWords.get(id);
+    if (!words) allWords.set(id, (words = new Set(entities[id].names.flatMap((name) => ownWords(name.text, lexicon)))));
+    return words;
+  };
+  const together = (a: number, b: number) => entities[a].passages.some((passage) => entities[b].passages.includes(passage));
+  // Not a reveal: the chapters, not a later reveal, are where the review says the names are one.
+  const strictClash = (id: number, other: number) => {
+    const mine = fullName(id);
+    const theirs = fullName(other);
+    if (mine && theirs && mine[0] === theirs[0] && mine.at(-1) !== theirs.at(-1)) {
+      if (!mine.every((word) => theirs.includes(word)) && !theirs.every((word) => mine.includes(word))) return true;
+    }
+    if (kind(id) !== 'character' || kind(other) !== 'character' || !together(id, other)) return false;
+    return bareWords(id).some((word) => bareWords(other).includes(word) && (wordPeople.get(word)?.size ?? 0) >= 2);
+  };
+
   const blocked = new Map<string, { id: number; reason: StoryReviewBlockReason }>();
   const block = (id: number, reason: StoryReviewBlockReason) => blocked.set(`${id} ${reason}`, { id, reason });
   const links: Link[] = [];
@@ -252,13 +317,16 @@ export function applyReview(
     const mainKind = mostCommon(ids.map(kind));
     ids.filter(shared).forEach((id) => block(id, 'shared-surname'));
     const candidates = ids.filter((id) => kind(id) === mainKind && !shared(id));
+    const revealed = group.modelFrom !== null && candidates.length > 0 && group.modelFrom > Math.max(...candidates.map(firstChapter));
 
     let kept: number[] = [];
     const left: number[] = [];
+    const apart: number[] = [];
     for (const id of [...candidates].sort((a, b) => entities[b].passages.length - entities[a].passages.length)) {
       const mine = fullName(id);
       const theirs = kept.map(fullName).filter((name): name is string[] => name !== null);
       if (mine && theirs.length > 0 && theirs.every((name) => namesConflict(mine, name))) left.push(id);
+      else if (!revealed && kept.length > 0 && kept.every((other) => strictClash(id, other))) apart.push(id);
       else kept.push(id);
     }
     const staySurnames = new Set(kept.flatMap((id) => fullName(id)?.slice(-1) ?? []));
@@ -268,9 +336,17 @@ export function applyReview(
     ]);
     left.push(...kept.filter((id) => bareWords(id).length === 1 && gone.has(bareWords(id)[0])));
     kept = kept.filter((id) => !left.includes(id));
-    left.forEach((id) => block(id, 'another-person'));
+    [...left, ...apart].forEach((id) => block(id, 'another-person'));
     if (kept.length < 2) continue;
     ids.filter((id) => kind(id) !== mainKind).forEach((id) => block(id, 'other-kind'));
+    if (!revealed && mainKind === 'character') {
+      const linked = kept.filter((id) =>
+        kept.some((other) => other !== id && (shareName(wordsOf(id), wordsOf(other)) || aliasCue(entities, id, other, text, lexicon))),
+      );
+      kept.filter((id) => !linked.includes(id)).forEach((id) => block(id, 'no-name-link'));
+      kept = linked;
+      if (kept.length < 2) continue;
+    }
 
     const members = [...kept].sort((a, b) => order.get(entities[a].first)! - order.get(entities[b].first)! || a - b);
     const latest = members[members.length - 1];
@@ -339,6 +415,32 @@ function revealQuote(
     }
   }
   return null;
+}
+
+/** Whether a line of the text names both entities within a quote's length and says in words that they are one. */
+function aliasCue(
+  entities: readonly StoryMergedEntity[],
+  a: number,
+  b: number,
+  text: Pick<TextStepResult, 'passages'>,
+  lexicon: StoryLexicon,
+): boolean {
+  const mine = entities[a].names.map((name) => name.text);
+  const theirs = entities[b].names.map((name) => name.text);
+  for (const passage of text.passages) {
+    for (const line of passage.text.split('\n')) {
+      const own = occurrences(line, mine);
+      if (own.length === 0) continue;
+      for (const x of own) {
+        for (const y of occurrences(line, theirs)) {
+          if (x.start < y.end && y.start < x.end) continue;
+          const between = line.slice(Math.min(x.start, y.start), Math.max(x.end, y.end));
+          if (splitWords(between).length <= QUOTE_WORDS && lexicon.aliasCue.test(between)) return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 /** Whole-word occurrences of any of the names, comparing apostrophes as one. */
@@ -425,7 +527,7 @@ function unionFind(size: number): { find(id: number): number; union(a: number, b
 export function reviewAiStep(): AiStep<StoryGuideSubject> {
   return {
     id: 'review',
-    version: 2,
+    version: 3,
     slot: 'careful',
     dependsOn: ['text', 'merge'],
     units: () => [{ id: 'cast' }],

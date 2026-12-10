@@ -222,14 +222,69 @@ describe('applyReview', () => {
   });
 
   it('names a cast entity after the member with the most passages, which the others join', () => {
-    const { id, review } = book([['Jeff ran.'], ['Hope ran.'], ['Hope sat.']], {
+    const { id, review } = book([['Jeff ran.'], ['Jeff Hope ran.'], ['Jeff Hope sat.']], {
       c1p1: [['Jeff']],
-      c2p1: [['Hope']],
-      c3p1: [['Hope']],
+      c2p1: [['Jeff Hope']],
+      c3p1: [['Jeff Hope']],
     });
-    const result = review([{ ids: [id('Jeff'), id('Hope')] }]);
-    expect(result.cast).toEqual([{ id: id('Hope'), name: 'Hope', kind: 'character', members: [id('Hope'), id('Jeff')] }]);
-    expect(result.joins).toMatchObject([{ member: id('Jeff'), into: id('Hope'), chapter: 2, reveal: false }]);
+    const result = review([{ ids: [id('Jeff'), id('Jeff Hope')] }]);
+    expect(result.cast).toEqual([{ id: id('Jeff Hope'), name: 'Jeff Hope', kind: 'character', members: [id('Jeff Hope'), id('Jeff')] }]);
+    expect(result.joins).toMatchObject([{ member: id('Jeff'), into: id('Jeff Hope'), chapter: 2, reveal: false }]);
+  });
+});
+
+describe('applyReview evidence for a group that is not a reveal', () => {
+  const bennets = (texts: string[][], entries: Record<string, SyntheticEntry[]>) => book(texts, entries);
+
+  it('keeps a title and surname apart from a full name when several people carry the surname and the chapters list both', () => {
+    const { id, review } = bennets([['Mr. Bennet read. Jane Bennet and Lydia Bennet sat.']], {
+      c1p1: [['Mr. Bennet'], ['Jane Bennet'], ['Lydia Bennet']],
+    });
+    const result = review([{ ids: [id('Jane Bennet'), id('Mr. Bennet')], from: 1 }]);
+    expect(result.joins).toEqual([]);
+    expect(result.blocked).toEqual([{ id: id('Mr. Bennet'), reason: 'another-person' }]);
+  });
+
+  it('still joins them when the surname is carried by one person, or the chapters never list both together', () => {
+    const one = bennets([['Mr. Bennet read. Thomas Bennet sat.']], { c1p1: [['Mr. Bennet'], ['Thomas Bennet']] });
+    expect(one.review([{ ids: [one.id('Thomas Bennet'), one.id('Mr. Bennet')], from: 1 }]).joins).toHaveLength(1);
+    const apart = bennets([['Mr. Bennet read.'], ['Thomas Bennet and Lydia Bennet sat.']], {
+      c1p1: [['Mr. Bennet']],
+      c2p1: [['Thomas Bennet'], ['Lydia Bennet']],
+    });
+    expect(apart.review([{ ids: [apart.id('Thomas Bennet'), apart.id('Mr. Bennet')], from: 2 }]).joins).toHaveLength(1);
+  });
+
+  it('keeps two full names with the same first name and different family names apart', () => {
+    const { id, review } = bennets([['George Wickham spoke.'], ['George Darcy rode.']], {
+      c1p1: [['George Wickham']],
+      c2p1: [['George Darcy']],
+    });
+    const result = review([{ ids: [id('George Wickham'), id('George Darcy')], from: 2 }]);
+    expect(result.joins).toEqual([]);
+    expect(result.blocked.map((item) => item.reason)).toEqual(['another-person']);
+  });
+
+  it('keeps names that share no word apart, unless the text says one is the other', () => {
+    const entries = { c1p1: [['Colonel Fitzwilliam'] as SyntheticEntry], c2p1: [['Charlotte Lucas'] as SyntheticEntry] };
+    const plain = bennets([['Colonel Fitzwilliam rode.'], ['Charlotte Lucas sat.']], entries);
+    const result = plain.review([{ ids: [plain.id('Colonel Fitzwilliam'), plain.id('Charlotte Lucas')], from: 2 }]);
+    expect(result.joins).toEqual([]);
+    expect(result.blocked.map((item) => item.reason).sort()).toEqual(['no-name-link', 'no-name-link']);
+
+    const near = bennets([['Colonel Fitzwilliam rode.'], ['Charlotte Lucas, known as Colonel Fitzwilliam, sat.']], entries);
+    const cued = near.review([{ ids: [near.id('Colonel Fitzwilliam'), near.id('Charlotte Lucas')], from: 2 }]);
+    expect(cued.joins).toHaveLength(1);
+    expect(cued.blocked).toEqual([]);
+  });
+
+  it('leaves a reveal to its quote, whatever the names', () => {
+    const { id, review } = bennets([['Strider sat.'], ['Aragorn rose.'], ['Strider was Aragorn all along.']], {
+      c1p1: [['Strider']],
+      c2p1: [['Aragorn']],
+      c3p1: [['Strider'], ['Aragorn']],
+    });
+    expect(review([{ ids: [id('Strider'), id('Aragorn')], from: 3 }]).joins).toHaveLength(1);
   });
 });
 
@@ -240,7 +295,7 @@ describe('reviewAiStep', () => {
       JSON.stringify({ groups: [{ ids: [id('Jeff'), id('Jefferson Hope')], from: 2 }] }),
     );
     const step = reviewAiStep();
-    expect(step).toMatchObject({ id: 'review', version: 2, slot: 'careful', dependsOn: ['text', 'merge'] });
+    expect(step).toMatchObject({ id: 'review', version: 3, slot: 'careful', dependsOn: ['text', 'merge'] });
     expect(step.units(ctx)).toEqual([{ id: 'cast' }]);
     expect(step.fingerprint(ctx, { id: 'cast' })).toMatch(/^[0-9a-f]{64}$/);
     const result = await step.run(ctx, { id: 'cast' });

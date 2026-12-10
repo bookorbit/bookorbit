@@ -17,6 +17,8 @@ export interface StoryLexicon {
   honorificOnly: ReadonlySet<string>;
   honorifics: ReadonlySet<string>;
   familyAndRoleWords: ReadonlySet<string>;
+  /** Pronouns: never a name, so never an alias ("He", "Them"). */
+  pronouns: ReadonlySet<string>;
   /** A name made only of these is never a person ("Mom", "the Doctor"), unless it has another name. */
   roleOnly: ReadonlySet<string>;
   calendar: ReadonlySet<string>;
@@ -34,6 +36,8 @@ export interface StoryLexicon {
   dialogue: RegExp;
   firstPerson: RegExp;
   thirdPerson: RegExp;
+  /** Words that say in the text that one name is another ("known as", "née"), for the review's joins. */
+  aliasCue: RegExp;
   /** Lines, profiles and summaries. */
   narrator: RegExp;
   hedge: RegExp;
@@ -76,6 +80,18 @@ const EN_HONORIFIC_PREFIX = 'Mr|Mrs|Ms|Dr|St';
 // Dashes as escapes: the source holds no em dash characters.
 const EN_QUOTE_EDGE_CHARS = '"\'.,;:!?…\u2014\u2013-()';
 
+const EN_PRONOUNS = new Set(
+  words(
+    'i me my mine myself we us our ours ourselves you your yours yourself yourselves he him his himself she her hers herself ' +
+      'it its itself they them their theirs themselves who whom whose this that these those',
+  ),
+);
+
+const EN_ALIAS_CUE =
+  'known as|also called|so called|whom \\w+ called|who (?:was|is) called|nicknamed|n[ée]e|alias|aka|a\\.k\\.a|formerly|better known|now called|now known|otherwise known';
+const ES_ALIAS_CUE =
+  'conocid[oa]s? (?:como|por)|tambi[ée]n conocid[oa]|llamad[oa]s?|apodad[oa]s?|alias|nacid[oa]|antes (?:llamad|conocid)[oa]|a quien(?:es)? llamab[a-z]*';
+
 const EN_ROLE_ONLY = new Set([...FAMILY_AND_ROLE_WORDS, ...words('mommy daddy mummy granny gran nana grandmother grandfather auntie the my old')]);
 const EN_CALENDAR = new Set(
   words(
@@ -97,6 +113,7 @@ export const ENGLISH_STORY_LEXICON: StoryLexicon = {
   honorificOnly: HONORIFIC_ONLY,
   honorifics: HONORIFICS,
   familyAndRoleWords: FAMILY_AND_ROLE_WORDS,
+  pronouns: EN_PRONOUNS,
   roleOnly: EN_ROLE_ONLY,
   calendar: EN_CALENDAR,
   connectives: new Set(['the', 'and']),
@@ -112,6 +129,7 @@ export const ENGLISH_STORY_LEXICON: StoryLexicon = {
     'gu',
   ),
   thirdPerson: new RegExp(`${WORD_EDGE}(?:he|she|him|her|his|hers|himself|herself)${WORD_EDGE}`, 'giu'),
+  aliasCue: new RegExp(`${WORD_EDGE}(?:${EN_ALIAS_CUE})${WORD_EDGE}`, 'iu'),
   narrator: new RegExp(`${WORD_EDGE}the narrator${WORD_EDGE}`, 'iu'),
   hedge: new RegExp(`${WORD_EDGE}or${WORD_EDGE}`, 'iu'),
   placeholder: /^(?:none|unknown|n\/?a|no (?:identity )?line|not (?:stated|known))$/iu,
@@ -190,6 +208,7 @@ export const SPANISH_STORY_LEXICON: StoryLexicon = {
   honorificOnly: union(HONORIFIC_ONLY, ES_HONORIFIC_ONLY),
   honorifics: ES_HONORIFIC_SET,
   familyAndRoleWords: ES_FAMILY_SET,
+  pronouns: union(EN_PRONOUNS, words('él el ella ellos ellas nosotros nosotras vosotros vosotras usted ustedes yo tú')),
   roleOnly: union(EN_ROLE_ONLY, [...ES_FAMILY_AND_ROLE_WORDS, ...ES_ROLE_ONLY]),
   calendar: union(EN_CALENDAR, ES_CALENDAR),
   connectives: new Set(['the', 'and', 'el', 'la', 'los', 'las', 'y', 'e']),
@@ -205,6 +224,7 @@ export const SPANISH_STORY_LEXICON: StoryLexicon = {
   dialogue: /“[^”]*”|"[^"\n]*"|«[^»]*»|^[ \t]*[\u2014\u2013\u2015].*$/gmu,
   firstPerson: new RegExp(`${WORD_EDGE}(?:yo|me|mi|mí|mis|conmigo|mío|mía|míos|mías)${WORD_EDGE}`, 'giu'),
   thirdPerson: new RegExp(`${WORD_EDGE}(?:él|ella|su|sus|suyo|suya|suyos|suyas|consigo|le|les)${WORD_EDGE}`, 'giu'),
+  aliasCue: new RegExp(`${WORD_EDGE}(?:${EN_ALIAS_CUE}|${ES_ALIAS_CUE})${WORD_EDGE}`, 'iu'),
   narrator: new RegExp(`${WORD_EDGE}(?:the narrator|el narrador|la narradora)${WORD_EDGE}`, 'iu'),
   hedge: new RegExp(`${WORD_EDGE}(?:or|o|u)${WORD_EDGE}`, 'iu'),
   placeholder:

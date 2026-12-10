@@ -129,7 +129,21 @@ describe('writeSummary', () => {
     });
   });
 
-  it('leaves the summary out when the rewrite fails too, and writes none of its own', async () => {
+  it('rewrites a second time, told the first did not fix it, before giving up', async () => {
+    const ctx = fakeStepContext({}, (_, index) => reply(index === 2 ? 'A man drives a cab.' : 'Jefferson Hope drives a cab.'));
+    expect(await writeSummary(ctx, through, chapter, null, later)).toEqual({
+      through,
+      text: 'A man drives a cab.',
+      dropped: null,
+      rewritten: true,
+    });
+    expect(ctx.requests).toHaveLength(3);
+    expect(ctx.requests[2].user).toBe(
+      '"Jefferson Hope drives a cab." (names Jefferson Hope, not introduced yet; the last rewrite did not fix this, so leave it out)',
+    );
+  });
+
+  it('leaves the summary out when both rewrites fail too, and writes none of its own', async () => {
     const ctx = fakeStepContext({}, () => reply('Jefferson Hope drives a cab.'));
     expect(await writeSummary(ctx, through, chapter, null, later)).toEqual({
       through,
@@ -137,7 +151,7 @@ describe('writeSummary', () => {
       dropped: { text: 'Jefferson Hope drives a cab.', reason: 'names-later-entity' },
       rewritten: true,
     });
-    expect(ctx.requests).toHaveLength(2);
+    expect(ctx.requests).toHaveLength(3);
   });
 
   it('keeps the first summary as the dropped one when the rewrite comes back unusable', async () => {
@@ -191,7 +205,7 @@ describe('summariesAiStep', () => {
   const step = summariesAiStep();
 
   it('chains the lines units in order on the fast slot, reading the merge only for names', () => {
-    expect(step).toMatchObject({ id: 'summaries', version: 1, slot: 'fast', sequential: true, dependsOn: ['text', 'merge'] });
+    expect(step).toMatchObject({ id: 'summaries', version: 2, slot: 'fast', sequential: true, dependsOn: ['text', 'merge'] });
   });
 
   it('has exactly the units of the lines step', () => {
