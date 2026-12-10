@@ -976,7 +976,7 @@ describe('BookController', () => {
 
     await expect(controller.reExtractCover(42, user)).resolves.toEqual({ processed: 1, updated: 1 });
 
-    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, undefined);
+    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, undefined, false);
   });
 
   it('passes an explicit medium through re-extract-cover', async () => {
@@ -986,7 +986,17 @@ describe('BookController', () => {
 
     await controller.reExtractCover(42, user, { medium: 'audio' });
 
-    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, 'audio');
+    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, 'audio', false);
+  });
+
+  it('passes explicit custom cover replacement through re-extract-cover', async () => {
+    const { controller, bookService } = makeController();
+    const user = makeUser();
+    bookService.reExtractCover.mockResolvedValue({ processed: 1, updated: 1 });
+
+    await controller.reExtractCover(42, user, { medium: 'ebook', replaceCustom: 'true' });
+
+    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, 'ebook', true);
   });
 
   it('logs and rethrows download failures', async () => {

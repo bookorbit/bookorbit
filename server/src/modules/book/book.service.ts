@@ -3771,7 +3771,11 @@ export class BookService {
    * The caller has checked access. A locked slot is left alone; with no medium named, the book is
    * queued for cover reconciliation once a slot was attempted.
    */
-  private async reExtractCoverItem(id: number, medium?: CoverMedium): Promise<Exclude<BulkReExtractCoverItem, { status: 'skipped' }>> {
+  private async reExtractCoverItem(
+    id: number,
+    medium?: CoverMedium,
+    replaceCustom = false,
+  ): Promise<Exclude<BulkReExtractCoverItem, { status: 'skipped' }>> {
     const [files, coverLocked, audioCoverLocked] = await Promise.all([
       this.bookRepo.findCoverSourceFilesByBookIds([id]),
       this.bookMetadataLockService.getCoverLockedBookIds([id]),
@@ -3789,7 +3793,11 @@ export class BookService {
     if (unlocked.length === 0) return { status: 'locked' };
     let saved = false;
     for (const { medium: slot, source } of unlocked) {
-      saved = (await this.metadataService.refreshCoverForBook(id, source.absolutePath, source.format ?? '', slot)) || saved;
+      const params = [id, source.absolutePath, source.format ?? '', slot] as const;
+      const updated = replaceCustom
+        ? await this.metadataService.refreshCoverForBook(...params, { replaceCustom: true })
+        : await this.metadataService.refreshCoverForBook(...params);
+      saved ||= updated;
     }
     if (!medium) await this.coverReconciler?.enqueue([id]);
     return { status: 'attempted', updated: saved };
@@ -3800,18 +3808,28 @@ export class BookService {
    * other cover writes do, rather than `{ processed: 0, updated: 0 }`, which a client cannot tell
    * from a file with no art. Nothing is written in that case, so the check can follow the run.
    */
-  async reExtractCover(id: number, user: RequestUser, medium?: CoverMedium): Promise<{ processed: number; updated: number }> {
-    let skippedLocked = false;
-    const result = await this.bulkReExtractCover([id], user, undefined, {
-      medium,
-      onSkippedLocked: () => {
-        skippedLocked = true;
-      },
-    });
-    if (skippedLocked) {
-      await this.bookMetadataLockService.assertFieldsUnlocked(id, medium ? [medium === 'audio' ? 'audioCover' : 'cover'] : ['cover', 'audioCover']);
+  async reExtractCover(id: number, user: RequestUser, medium?: CoverMedium, replaceCustom = false): Promise<{ processed: number; updated: number }> {
+    if (!replaceCustom) {
+      let skippedLocked = false;
+      const result = await this.bulkReExtractCover([id], user, undefined, {
+        medium,
+        onSkippedLocked: () => {
+          skippedLocked = true;
+        },
+      });
+      if (skippedLocked) {
+        await this.bookMetadataLockService.assertFieldsUnlocked(id, medium ? [medium === 'audio' ? 'audioCover' : 'cover'] : ['cover', 'audioCover']);
+      }
+      return result;
     }
-    return result;
+
+    await this.verifyLibraryAccessForBookIds([id], user, 'editor');
+    const target = medium ?? (await this.coverStore.faceMediumFor(id, { convertLegacy: true }));
+    const item = await this.reExtractCoverItem(id, target, true);
+    if (item.status === 'locked') {
+      await this.bookMetadataLockService.assertFieldsUnlocked(id, [target === 'audio' ? 'audioCover' : 'cover']);
+    }
+    return item.status === 'attempted' ? { processed: 1, updated: Number(item.updated) } : { processed: 0, updated: 0 };
   }
 
   private async resolveExportFileSize(file: ExportCandidateFile): Promise<number> {

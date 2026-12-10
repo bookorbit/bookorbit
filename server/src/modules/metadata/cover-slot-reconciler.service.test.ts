@@ -10,6 +10,7 @@ import { promisify } from 'util';
 
 import type { CoverMedia, CoverMedium } from '@bookorbit/types';
 
+import { FileLockService } from '../../common/services/file-lock.service';
 import type { BookCoverContext, BookCoverSlotRow, BookCoverSourceFile } from '../book-cover-store/book-cover-store.repository';
 import type { CoverSlotReconciler as CoverSlotReconcilerType } from './cover-slot-reconciler.service';
 import { progressiveJpeg } from './lib/cover-test-fixtures';
@@ -192,7 +193,12 @@ describe('CoverSlotReconciler on real files', () => {
     const { MetadataExtractionService } = await import('./metadata-extraction.service');
     const { CoverSlotReconciler } = await import('./cover-slot-reconciler.service');
     repository = new MemoryCoverRepository(helpers);
-    const store = new BookCoverStore({ getOrThrow: () => dataPath } as never, repository as never, { emitChanged: vi.fn() } as never);
+    const store = new BookCoverStore(
+      { getOrThrow: () => dataPath } as never,
+      repository as never,
+      { emitChanged: vi.fn() } as never,
+      new FileLockService(),
+    );
     reconciler = new CoverSlotReconciler(store, new MetadataExtractionService({ extractMetadata: vi.fn(), extractCover: vi.fn() } as never));
   });
 

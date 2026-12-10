@@ -58,7 +58,7 @@ import { UpdateBookMetadataAndLocksDto } from './dto/update-book-metadata-and-lo
 import { UpdateBookMetadataDto } from './dto/update-book-metadata.dto';
 import { UpdateBookAddedAtDto } from './dto/update-book-added-at.dto';
 import { CoverImageQueryDto, CoverReadQueryDto } from './dto/cover-read-query.dto';
-import { CoverMediumQueryDto } from '../cover/dto/cover-medium-query.dto';
+import { ReExtractCoverQueryDto } from './dto/re-extract-cover-query.dto';
 import { UpdatePersonalNoteDto } from './dto/update-personal-note.dto';
 import { UpdatePersonalRatingDto } from './dto/update-personal-rating.dto';
 import { SearchBooksDto } from './dto/search-books.dto';
@@ -219,8 +219,8 @@ export class BookController {
 
   @Post(':id/re-extract-cover')
   @RequirePermission(Permission.LibraryEditMetadata)
-  reExtractCover(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser, @Query() query?: CoverMediumQueryDto) {
-    return this.bookService.reExtractCover(id, user, query?.medium);
+  reExtractCover(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser, @Query() query?: ReExtractCoverQueryDto) {
+    return this.bookService.reExtractCover(id, user, query?.medium, query?.replaceCustom === 'true');
   }
 
   @Post('export')

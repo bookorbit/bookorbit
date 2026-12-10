@@ -517,7 +517,13 @@ export class MetadataService {
     if (await this.persistCover(bookId, target, bytes, true, 'dock')) await this.scoreService.calculateAndSave(bookId);
   }
 
-  async refreshCoverForBook(bookId: number, absolutePath: string, format: string, requestedMedium?: CoverMedium): Promise<boolean> {
+  async refreshCoverForBook(
+    bookId: number,
+    absolutePath: string,
+    format: string,
+    requestedMedium?: CoverMedium,
+    options?: { replaceCustom?: boolean },
+  ): Promise<boolean> {
     const event = 'metadata.cover_refresh';
     const startedAt = Date.now();
     if (!this.extractionService.supports(format)) {
@@ -543,7 +549,7 @@ export class MetadataService {
         );
         return false;
       }
-      if (!(await this.persistCover(bookId, medium, cover, false, 'embedded'))) return false;
+      if (!(await this.persistCover(bookId, medium, cover, options?.replaceCustom === true, 'embedded'))) return false;
     } catch (error) {
       const errorClass = error instanceof Error ? error.name : 'Error';
       const errorMessage = sanitizeLogValue(error instanceof Error ? error.message : String(error));

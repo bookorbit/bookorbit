@@ -7477,6 +7477,7 @@
     },
     "coverRegeneration": {
       "failed": "Could not regenerate the cover",
+      "noUsableCover": "No usable cover could be retrieved from the file. The cover was not changed.",
       "bulkInProgress": "Re-extracting covers",
       "bulkFailed": "Could not re-extract covers",
       "bulkCompleted": "Re-extracted {updated} of {processed, plural, one {# cover} other {# covers}}"

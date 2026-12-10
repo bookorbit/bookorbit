@@ -110,11 +110,13 @@ describe('useCoverEditor', () => {
   })
 
   it('regenerates its slot and checks the response', async () => {
-    vi.mocked(api).mockResolvedValueOnce(response(true)).mockResolvedValueOnce(response(false))
+    vi.mocked(api)
+      .mockResolvedValueOnce(response(true, { processed: 1, updated: 1 }))
+      .mockResolvedValueOnce(response(false))
     const editor = useCoverEditor(ref(7), 'ebook')
 
     await expect(editor.regenerate()).resolves.toBe(true)
-    expect(vi.mocked(api)).toHaveBeenCalledWith('/api/v1/books/7/re-extract-cover?medium=ebook', { method: 'POST' })
+    expect(vi.mocked(api)).toHaveBeenCalledWith('/api/v1/books/7/re-extract-cover?replaceCustom=true&medium=ebook', { method: 'POST' })
     expect(bumpVersion).toHaveBeenCalledTimes(1)
 
     await expect(editor.regenerate()).resolves.toBe(false)
@@ -123,14 +125,24 @@ describe('useCoverEditor', () => {
     expect(bumpVersion).toHaveBeenCalledTimes(1)
   })
 
+  it('reports zero updates and keeps the current cover version', async () => {
+    vi.mocked(api).mockResolvedValue(response(true, { processed: 1, updated: 0 }))
+    const editor = useCoverEditor(ref(7), 'ebook')
+
+    await expect(editor.regenerate()).resolves.toBe(false)
+
+    expect(editor.error.value).toBe('book.coverRegeneration.noUsableCover')
+    expect(bumpVersion).not.toHaveBeenCalled()
+  })
+
   it('follows the current book id', async () => {
-    vi.mocked(api).mockResolvedValue(response(true))
+    vi.mocked(api).mockResolvedValue(response(true, { processed: 1, updated: 1 }))
     const bookId = ref(7)
     const editor = useCoverEditor(bookId, 'ebook')
     bookId.value = 9
 
     await editor.regenerate()
 
-    expect(vi.mocked(api)).toHaveBeenCalledWith('/api/v1/books/9/re-extract-cover?medium=ebook', { method: 'POST' })
+    expect(vi.mocked(api)).toHaveBeenCalledWith('/api/v1/books/9/re-extract-cover?replaceCustom=true&medium=ebook', { method: 'POST' })
   })
 })
