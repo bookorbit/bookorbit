@@ -546,6 +546,14 @@
           "label": "Könyvkérések megjelenítése",
           "hint": "Megjeleníti a könyvkérési oldalakat, beviteli mezőket és beállításokat ebben a fiókban. A meglévő kérések elrejtve is tovább futnak.",
           "saveFailed": "Nem sikerült frissíteni a könyvkérések láthatóságát"
+        },
+        "ratings": {
+          "title": "Értékelések",
+          "cawpile": {
+            "label": "Értékelés CAWPILE-lal",
+            "hint": "Pontozd a könyvet hét szempont szerint 10-es skálán, a BookOrbit pedig kiszámolja a csillagokat",
+            "saveFailed": "A CAWPILE-beállítás frissítése sikertelen volt"
+          }
         }
       },
       "icons": {
@@ -7309,7 +7317,7 @@
       "readCount": "{count} elolvasva"
     },
     "card": {
-      "missing": "Hiányzó",
+      "missing": "Hiányzik",
       "selectBook": "{title} kiválasztása",
       "moreActions": "További műveletek ehhez: {title}",
       "storyGuide": "Elkészült a történetkalauz az alkalmazásokban",
@@ -7466,6 +7474,7 @@
     },
     "coverRegeneration": {
       "failed": "Nem sikerült újragenerálni a borítót",
+      "noUsableCover": "Nem sikerült használható borítót kinyerni a fájlból. A borító nem változott.",
       "bulkInProgress": "Borítók újbóli kibontása",
       "bulkFailed": "A borítók újbóli kibontása sikertelen",
       "bulkCompleted": "{updated} / {processed, plural,one {# borító}other {# borító}} újbóli kibontása sikeres"
@@ -7496,7 +7505,7 @@
       "reading": "Olvasás",
       "onHold": "Függőben",
       "rereading": "Újraolvasás",
-      "read": "Elolvasva",
+      "read": "Befejezett",
       "skimmed": "Átfutva",
       "abandoned": "Félbehagyva"
     },
@@ -7548,7 +7557,15 @@
         "random": "Véletlenszerű",
         "language": "Nyelv",
         "metadataScore": "Metaadat-pontszám",
-        "collectionOrder": "Hozzáadás sorrendje"
+        "collectionOrder": "Hozzáadás sorrendje",
+        "cawpileScore": "CAWPILE-pontszám",
+        "cawpileC": "CAWPILE Szereplők / Megbízhatóság",
+        "cawpileA": "CAWPILE Hangulat / Hitelesség",
+        "cawpileW": "CAWPILE Írásmód",
+        "cawpileP": "CAWPILE Cselekmény / Személyes hatás",
+        "cawpileI": "CAWPILE Izgalom",
+        "cawpileL": "CAWPILE Logika",
+        "cawpileE": "CAWPILE Élvezeti érték"
       },
       "customFieldsGroup": "Egyéni mezők",
       "customFieldFallback": "Egyéni mező",
@@ -7578,6 +7595,7 @@
       "groups": {
         "common": "Általános",
         "reading": "Olvasás",
+        "cawpile": "CAWPILE",
         "details": "Könyv részletei",
         "files": "Fájlok",
         "other": "Egyéb",
@@ -7651,7 +7669,8 @@
         "cover": "Borító",
         "audioCover": "Hangoskönyv-borító",
         "lockStatus": "Zárolás állapota",
-        "seriesStatus": "Sorozat állapota"
+        "seriesStatus": "Sorozat állapota",
+        "cawpileKind": "CAWPILE típus"
       },
       "operators": {
         "contains": "tartalmazza",
@@ -7752,6 +7771,10 @@
       "valueLabel": "{field} értéke",
       "minimumLabel": "{field} minimum",
       "maximumLabel": "{field} maximum",
+      "cawpileRange": {
+        "slot": "Egész szám {min} és {max} között",
+        "score": "{min} és {max} közötti szám, legfeljebb egy tizedesjeggyel"
+      },
       "stars": "{count, plural, one {# csillag} other {# csillag}}",
       "ratingEq": "Pontosan {count}",
       "ratingGte": "Legalább {count}",
@@ -7791,6 +7814,7 @@
       "groups": {
         "book": "Könyv",
         "reading": "Olvasás",
+        "cawpile": "CAWPILE",
         "library": "Könyvtár és fájlok",
         "metadata": "Metaadatok",
         "custom": "Egyéni mezők"
@@ -8184,7 +8208,8 @@
           "read": "Értékelés elolvasása",
           "add": "Saját értékelés hozzáadása",
           "updated": "Frissítve {date}",
-          "saveFailed": "A saját értékelés mentése sikertelen volt."
+          "saveFailed": "A saját értékelés mentése sikertelen volt.",
+          "edit": "Szerkesztés"
         },
         "editCover": "Borító szerkesztése",
         "viewCover": "Nagyobb borító megtekintése",
@@ -8319,7 +8344,42 @@
         "detailsHeading": "Részletek",
         "percentUnderOne": "<1%",
         "percentOverNinetyNine": ">99%",
-        "heroProgress": "{percent} elolvasva"
+        "heroProgress": "{percent} elolvasva",
+        "reading": {
+          "lastRead": "Legutóbb olvasva {when}",
+          "finished": "Befejezett",
+          "finishedOn": "Befejezve {date}",
+          "skimmed": "Átfutva",
+          "skimmedOn": "Átfutva {date}",
+          "dateRange": "{start} – {end}",
+          "readBetween": "{start} – {end} · kiolvasva {count, plural, one {# nap} other {# nap}} alatt",
+          "startedOn": "Elkezdve {date}",
+          "startNotSet": "Kezdés dátuma nincs megadva",
+          "hoursLeft": "{hours}ó",
+          "minutesLeft": "{minutes} perc",
+          "bigFinished": "befejezve",
+          "bigSkimmed": "átfutva",
+          "bigAgain": "újraolvasás",
+          "bigLeft": "körülbelül {time} van hátra",
+          "bigRead": "elolvasva",
+          "notStartedHint": "Automatikusan kitöltődik, amint elkezded az olvasást itt vagy az alkalmazásokban.",
+          "timeRead": "Olvasási idő",
+          "sessions": "{count, plural, one {Alkalom} other {Alkalmak}}",
+          "mostlyOn": "Leginkább ekkor · {percent}",
+          "daysCount": "{count, plural, one {# nap} other {# nap}}",
+          "source": {
+            "bookorbit": "BookOrbit",
+            "ios": "iOS-alkalmazás",
+            "watchos": "Apple Watch",
+            "android": "Android-alkalmazás",
+            "koreader": "KOReader",
+            "kobo": "Kobo"
+          },
+          "editDates": "Olvasási dátumok szerkesztése",
+          "datesTitle": "Olvasási dátumok",
+          "startedLabel": "Elkezdve",
+          "finishedLabel": "Befejezve"
+        }
       },
       "editMetadata": {
         "fieldCount": "{count, plural,=0 {nincsenek mezők} one {egy mező} other {# mező}}",
@@ -8431,7 +8491,7 @@
         "comicColoristsLabel": "Színezők",
         "comicLetterersLabel": "Szövegezők",
         "comicCoverArtistsLabel": "Borítórajzolók",
-        "comicCharactersLabel": "Karakterek",
+        "comicCharactersLabel": "Szereplők",
         "comicTeamsLabel": "Csapatok",
         "comicLocationsLabel": "Helyszínek",
         "customMetadata": "Egyéni metaadatok",
@@ -8522,7 +8582,7 @@
             "comicColorists": "Színezők",
             "comicLetterers": "Szövegezők",
             "comicCoverArtists": "Borítórajzolók",
-            "comicCharacters": "Karakterek",
+            "comicCharacters": "Szereplők",
             "comicTeams": "Csapatok",
             "comicLocations": "Helyszínek",
             "comicStoryArcs": "Cselekményszálak",
@@ -8832,6 +8892,7 @@
             "language": "Narráció nyelve",
             "chooseLanguage": "Válassz egy nyelvet",
             "languageUnsupported": "A beszédmodell nem támogatja a következő nyelvet: {language}.",
+            "languageNeedsWorkerUpdate": "Frissítsd a felolvasó feldolgozót, hogy képes legyen szinkronolvasást készíteni ezen a nyelven: {language}.",
             "languageFromBook": "A könyv adatlapjáról.",
             "languageIsDefault": "Az alapértelmezett nyelved.",
             "languageSavedAsDefault": "Elmentve alapértelmezett nyelvként.",
@@ -8844,6 +8905,7 @@
             "wordHint": "Minden szót külön kiemel. Hosszabb ideig tart, és nagyobb fájlt eredményez.",
             "experimental": "Kísérleti",
             "model": "Beszédmodell: {model}",
+            "mmsNote": "Az MMS kezeli azokat a nyelveket, amelyekhez nincs QuartzNet15x5 modell. Lassabb, különösen CPU-n, és az első MMS-feladat akár 1,2 GB-ot is letölt.",
             "estimatedSize": "Becsült méret: {size}",
             "lowDiskLabel": "Kevés a szabad lemezterület.",
             "lowDisk": "Ehhez körülbelül {needed} munkaterületre van szükség a feldolgozón, amelyen {free} szabad hely áll rendelkezésre.",
@@ -9054,7 +9116,7 @@
               "worker_unavailable": "A felolvasási feldolgozó elérése sikertelen volt.",
               "worker_incompatible": "A felolvasási feldolgozó frissítése szükséges a szerverrel való működéshez.",
               "worker_crashed": "A felolvasási feldolgozó váratlanul leállt.",
-              "library_not_mounted": "A felolvasási feldolgozó nem éri el ennek a könyvtárnak a mappáját.",
+              "library_not_mounted": "A felolvasó feldolgozó nem éri el a könyvtár mappáját. Ellenőrizd, hogy a mappa meg van-e osztva a feldolgozóval, és csatolva van-e.",
               "source_missing": "Egy kijelölt fájl már nem érhető el.",
               "source_changed": "Egy kijelölt fájl módosult a feladat elindulása után.",
               "invalid_source": "A kiválasztott EPUB vagy hangoskönyv beolvasása sikertelen volt.",
@@ -9156,7 +9218,7 @@
         "inspectorAria": "Kiválasztott fájl",
         "libraryRoot": "könyvtárgyökér",
         "onDisk": "A lemezen",
-        "missing": "Hiányzó",
+        "missing": "Hiányzik",
         "backToFolder": "Vissza a mappába",
         "copyPath": "Teljes elérési út másolása",
         "pathCopied": "Az elérési út másolva a vágólapra",
@@ -10072,6 +10134,85 @@
         "menu": "Történetkalauz műveletei",
         "cardBody": "Összeállítja a történetkalauzt, amelyet a Csillagjegyek használ a BookOrbit alkalmazásokban.",
         "cardSummary": "A Csillagjegyek működését biztosítja a BookOrbit alkalmazásokban.",
+        "card": {
+          "notBuilt": "Még nincs elkészítve",
+          "checking": "Könyv ellenőrzése…",
+          "aiOff": "Az AI ki van kapcsolva ezen a szerveren",
+          "tooLarge": "A fájl túl nagy",
+          "tooLong": "Túl hosszú ehhez a szerverhez",
+          "tooShort": "Túl rövid egy kalauzhoz",
+          "language": "A nyelv nem támogatott",
+          "unreadable": "Ez a fájl nem olvasható",
+          "cantBuild": "Ez a könyv nem dolgozható fel",
+          "anotherFile": "Egy másik fájlnak már van",
+          "anotherCopy": "Egy másik példánynak már van",
+          "offerMissing": "{count, plural, one {# rész hiányzik} other {# rész hiányzik}}",
+          "offerGap": "Hiányzik belőle a könyv egy része",
+          "offerClose": "A szöveg kissé eltér",
+          "queued": "Várólistán",
+          "queuedAhead": "{count, plural, one {Várólistán · # könyv van előtte} other {Várólistán · # könyv van előtte}}",
+          "updateQueued": "Kész · frissítés várólistán",
+          "rebuildQueued": "Kész · újrakészítés várólistán",
+          "building": "Készítés · {percent}",
+          "buildingStarted": "Készítés…",
+          "updating": "Kész · frissítés",
+          "rebuilding": "Kész · újrakészítés",
+          "writingChapter": "Leírások írása · {chapter} / {total}",
+          "summarizingChapter": "Összefoglalók írása · {chapter} / {total}",
+          "minutesLeft": "{count, plural, one {# perc van hátra} other {# perc van hátra}}",
+          "pausedAt": "Szüneteltetve: {percent}",
+          "paused": "Szüneteltetve",
+          "pausedUntil": "Szüneteltetve eddig: {time}",
+          "updatePausedAt": "Frissítés szüneteltetve: {percent}",
+          "updatePaused": "Frissítés szüneteltetve",
+          "rebuildPausedAt": "Újrakészítés szüneteltetve: {percent}",
+          "rebuildPaused": "Újrakészítés szüneteltetve",
+          "resumesOnItsOwn": "Automatikusan folytatódik",
+          "tryNow": "Próbáld meg most",
+          "buildFailed": "A készítés sikertelen volt",
+          "updateFailed": "A frissítés sikertelen volt",
+          "rebuildFailed": "Az újrakészítés sikertelen volt",
+          "checkingImport": "Az importálás ellenőrzése…",
+          "readyCheckingImport": "Kész · importálás ellenőrzése",
+          "importWaiting": "Importált kalauz várakozik",
+          "hiddenUntilChosen": "Rejtve marad, amíg nem döntesz",
+          "notInUseYet": "Még nincs használatban",
+          "readyImported": "Kész · importálva {date}",
+          "earlierKeptTo": "Régi megőrizve eddig: {date}",
+          "earlierStillKept": "Régi még megőrizve",
+          "importKeptTo": "Importálás megőrizve eddig: {date}",
+          "importStillKept": "Importálás még megőrizve",
+          "readyUpdate": "Kész · frissítés érhető el",
+          "estimate": "{count, plural, one {Körülbelül # perc} other {Körülbelül # perc}}",
+          "estimateWithCost": "{count, plural, one {Körülbelül # perc · {cost}} other {Körülbelül # perc · {cost}}}",
+          "estimateCost": "Körülbelül {cost}",
+          "updateEstimate": "{count, plural,one {# perc}other {# perc}}",
+          "updateEstimateWithCost": "{count, plural,one {# perc · {cost}}other {# perc · {cost}}}",
+          "readerBuilding": "Készítés az alkalmazásokhoz",
+          "importGuide": "Kalauz importálása",
+          "setUpAi": "AI beállítása",
+          "openOnGuideHub": "Megnyitás a Guide Hubon",
+          "aiSettings": "Szerver AI-beállításai",
+          "reasons": {
+            "pausedBudget": "Az AI-keret elfogyott",
+            "pausedOverEstimate": "Meghaladja a költségbecslést",
+            "pausedProviderAuth": "Az AI-kulcsot nem fogadta el a rendszer",
+            "pausedProviderDown": "Az AI-szolgáltató nem érhető el",
+            "pausedQuota": "Az AI-kvóta elfogyott",
+            "quotaGaveUp": "Az AI-kvóta továbbra is elfogyott",
+            "pausedModelMissing": "Az AI-modell nem érhető el",
+            "pausedSlotEmpty": "Nincs AI-modell kiválasztva",
+            "pausedOff": "A kalauzok ki lettek kapcsolva",
+            "pausedUser": "Folytatásra vár",
+            "lowCoverage": "Az AI túl sok kérést utasított el",
+            "requester": "Az indító elveszítette a jogosultságot",
+            "sourceChanged": "A fájl megváltozott készítés közben",
+            "unreadable": "A fájl beolvasása sikertelen volt",
+            "tooLong": "Több mint {limit} szó",
+            "language": "A könyv nyelve: {language}",
+            "couldNotBuild": "Valami hiba történt"
+          }
+        },
         "build": "Készítés",
         "update": "Frissítés",
         "estimate": "{count, plural, one {Körülbelül # perc} other {Körülbelül # perc}}",
@@ -11022,7 +11163,7 @@
       "badges": {
         "summary": "Formátumok: {formats}",
         "summaryLinked": "Formátumok: {formats}. Párosított könyvek: {linked}",
-        "linkedFormat": "{format} itt: {library}",
+        "linkedFormat": "{format}: {library}",
         "more": "+{count}"
       },
       "toast": {
@@ -14786,14 +14927,14 @@
         },
         "markAsFinished": {
           "title": "Megjelölés befejezettként",
-          "hint": "A rendszer automatikusan „elolvasva” állapotúként jelöli meg a könyvet, amikor eléri ezt az haladási százalékot.",
+          "hint": "A rendszer automatikusan befejezettként jelöli meg a könyvet, amikor eléred ezt az olvasási százalékot.",
           "invalidThreshold": "A befejezési haladásnak 90% és 100% között kell lennie."
         },
         "statusTitle": "Olvasási állapot",
         "zones": {
           "notStarted": "Nincs elkezdve",
           "reading": "Olvasás",
-          "read": "Elolvasva"
+          "read": "Befejezett"
         },
         "range": "{min} és {max} között.",
         "startSlider": "Húzd a csúszkát annak beállításához, mikortól számít megkezdettnek a könyv",
@@ -15278,6 +15419,110 @@
       "runHint": "Az itt indított futtatásra vonatkozik. Minden szolgáltató újra meg lesz kérdezve a mentett válaszok újrafelhasználása helyett, ami lassabb."
     }
   },
+  "cawpile": {
+    "title": "Értékelés CAWPILE-lal",
+    "chip": {
+      "empty": "Értékelés CAWPILE-lal",
+      "scored": "CAWPILE-pontszám: {score} / 10",
+      "scoredByHand": "CAWPILE-pontszám: {score} / 10, csillagok kézzel módosítva"
+    },
+    "kind": {
+      "label": "Könyv típusa",
+      "fiction": "Szépirodalom",
+      "nonfiction": "Tényirodalom"
+    },
+    "slots": {
+      "fiction": {
+        "c": {
+          "name": "Szereplők",
+          "hint": "Valóságosnak tűntek a szereplők?"
+        },
+        "a": {
+          "name": "Hangulat",
+          "hint": "Magad előtt láttad és átérezted a helyszínt?"
+        },
+        "w": {
+          "name": "Írásmód",
+          "hint": "Tetszett a szöveg stílusa?"
+        },
+        "p": {
+          "name": "Cselekmény",
+          "hint": "Összeállt a történet, és haladt előre?"
+        },
+        "i": {
+          "name": "Izgalom",
+          "hint": "Szerettél volna tovább olvasni?"
+        },
+        "l": {
+          "name": "Logika",
+          "hint": "Érthető és következetes volt a világ és a szereplők viselkedése?"
+        },
+        "e": {
+          "name": "Élvezhetőség",
+          "hint": "Mennyire élvezted?"
+        }
+      },
+      "nonfiction": {
+        "c": {
+          "name": "Megbízhatóság",
+          "hint": "Alaposan utána volt járva, és megfelelőek voltak a forrásai?"
+        },
+        "a": {
+          "name": "Hitelesség",
+          "hint": "Mondott valami sajátot, egyedit?"
+        },
+        "w": {
+          "name": "Írásmód",
+          "hint": "Tetszett a szöveg stílusa?"
+        },
+        "p": {
+          "name": "Személyes hatás",
+          "hint": "Megváltoztatta a gondolkodásodat vagy a tetteidet?"
+        },
+        "i": {
+          "name": "Izgalom",
+          "hint": "Szerettél volna tovább olvasni?"
+        },
+        "l": {
+          "name": "Logika",
+          "hint": "Világos és jól érvelt volt?"
+        },
+        "e": {
+          "name": "Élvezhetőség",
+          "hint": "Mennyire élvezted?"
+        }
+      }
+    },
+    "editor": {
+      "defaultHint": "Értékeld mindegyiket 1-től 10-ig.",
+      "starsSetByHand": "A csillagokat kézzel {stars} értékre állítottad.",
+      "starsRemovedByHand": "A csillagokat kézzel eltávolítottad.",
+      "match": "CAWPILE-értékeléshez igazítás",
+      "stars": "{count, plural, one {# csillag} other {# csillag}}",
+      "scoreAll": "A mentéshez értékeld mind a hetet",
+      "progress": "{done}/{total}",
+      "progressLabel": "{done} / {total} értékelve",
+      "outOf": "/{max}",
+      "remove": "Eltávolítás",
+      "saveFailed": "A CAWPILE-értékelés mentése sikertelen volt.",
+      "removeFailed": "A CAWPILE-értékelés eltávolítása sikertelen volt."
+    },
+    "export": {
+      "score": "CAWPILE {score}",
+      "slotScore": "{name} {score}"
+    },
+    "fields": {
+      "cawpileScore": "Pontszám",
+      "cawpileKind": "Típus",
+      "cawpileC": "Szereplők / Megbízhatóság",
+      "cawpileA": "Hangulat / Hitelesség",
+      "cawpileW": "Írásmód",
+      "cawpileP": "Cselekmény / Személyes hatás",
+      "cawpileI": "Izgalom",
+      "cawpileL": "Logika",
+      "cawpileE": "Élvezhetőség"
+    }
+  },
   "metadataScore": {
     "missingFields": "{count, plural, =0 {nincsenek hiányzó mezők - metaadatok szerkesztése} one {# hiányzó mező - metaadatok szerkesztése} other {# hiányzó mező - metaadatok szerkesztése}}",
     "chipLabel": "Metaadatok",
@@ -15727,7 +15972,7 @@
         },
         "storyGuides": {
           "label": "Történetkalauzok",
-          "description": "Amikor egy általad elindított történetkalauz elkészül vagy hibára fut."
+          "description": "Amikor az általad elindított történetkalauz elkészül vagy sikertelen lesz, illetve amikor az importáltak ellenőrzése lezárul."
         },
         "migration": {
           "label": "Adatmigráció",
@@ -15814,6 +16059,8 @@
       "loadingAnnotations": "PDF-kiemelések betöltése",
       "loadMoreAnnotations": "Több kiemelés betöltése",
       "loadingMoreAnnotations": "Több kiemelés betöltése...",
+      "bookmarksLoadError": "Nem sikerült betölteni a könyvjelzőket ehhez a PDF-hez.",
+      "loadingBookmarks": "PDF könyvjelzők betöltése",
       "sidebar": {
         "pages": "Oldalak",
         "contents": "Tartalom",
@@ -16766,7 +17013,7 @@
   },
   "statistics": {
     "tabs": {
-      "library": "Könyvtárstatisztika",
+      "library": "Könyvtárstatisztikák",
       "user": "Olvasmányaim"
     },
     "filter": {
@@ -16948,6 +17195,741 @@
         "emptyDescription": "Olvass weben, KOReaderen vagy Kobón, hogy lásd a forrásaid megoszlását.",
         "emptyDescriptionWithAppleClients": "Olvass weben, iOS-alkalmazásban, Apple Watchon, KOReaderen vagy Kobón, hogy lásd a forrásaid megoszlását.",
         "emptyDescriptionWithNativeClients": "Olvass weben, iOS-alkalmazásban, Android-alkalmazásban, Apple Watchon, KOReaderen vagy Kobón, hogy lásd a forrásaid megoszlását."
+      }
+    },
+    "library": {
+      "band": {
+        "label": "A könyvtárad",
+        "books": "Könyvek",
+        "addedThisYear": "{count} idén",
+        "booksEmpty": "Adj hozzá egy könyvtárat a kezdéshez",
+        "storage": "Tárhely",
+        "storageAverage": "átlagosan {size} könyvenként",
+        "storageEmpty": "Még nincs semmi tárolva",
+        "authors": "Szerzők",
+        "authorsSub": "{series, plural, one {# sorozat} other {# sorozat}}, {publishers, plural, one {# kiadó} other {# kiadó}}",
+        "authorsEmpty": "Még nincsenek sorozatok vagy kiadók",
+        "score": "Metaadat-pontszám",
+        "outOf": "/ {max}",
+        "scoreEmpty": "Nincsenek értékelhető könyvek",
+        "scoreNone": "Még egyetlen könyvnek sincs értékelése",
+        "scoreNoneLow": "Tipikus könyv; egyik sem {score} alatti",
+        "scoreSub": "Tipikus könyv; {low}",
+        "lowBooks": "{count, plural, one {# könyv} other {# könyv}} {score} alatt"
+      },
+      "books": "{count, plural, one {# könyv} other {# könyv}}",
+      "moreLibraries": "{count, plural, one {még # könyvtár nem látható} other {még # könyvtár nem látható}}",
+      "health": {
+        "title": "Metaadatok állapota",
+        "score": "Pontszám",
+        "scoreCaption": "tipikus pontszám, maximum {max}",
+        "grades": {
+          "excellent": "Kiváló",
+          "great": "Nagyszerű",
+          "good": "Jó",
+          "fair": "Megfelelő",
+          "poor": "Gyenge"
+        },
+        "gradeLabel": "{grade}, {low} - {high} közötti pontszám: {count, plural, one {# könyv} other {# könyv}}",
+        "fresh": {
+          "never": "Még nem volt lekérve",
+          "recent": "{months, plural, one {# hónapon belül lekérve} other {# hónapon belül lekérve}}",
+          "stale": "{months, plural, one {Több mint # hónapja lekérve} other {Több mint # hónapja lekérve}}"
+        },
+        "filesMissing": "Hiányzó fájlok a lemezen",
+        "radarTitle": "Az egyes adatok teljessége",
+        "radarHint": "Az egyes adatokkal rendelkező könyvek aránya",
+        "allLibraries": "Összes könyvtár",
+        "missingTitle": "Mi hiányzik",
+        "view": {
+          "label": "Hiányzó adatok nézet",
+          "all": "Összes",
+          "library": "Könyvtár szerint"
+        },
+        "fields": {
+          "cover": "Borító",
+          "authors": "Szerző",
+          "description": "Leírás",
+          "genres": "Zsánerek",
+          "publisher": "Kiadó",
+          "year": "Év",
+          "language": "Nyelv",
+          "isbn": "ISBN",
+          "pages": "Oldalszám"
+        },
+        "gap": {
+          "cover": "borító",
+          "authors": "szerző",
+          "description": "leírás",
+          "genres": "zsánerek",
+          "publisher": "kiadó",
+          "year": "év",
+          "language": "nyelv",
+          "isbn": "ISBN",
+          "pages": "oldalszám"
+        },
+        "onEveryBook": "Minden könyvnél",
+        "nothingMissing": "Ezekben a könyvtárakban minden könyvnek megvan az összes adata.",
+        "gridLabel": "Az egyes adatokkal nem rendelkező könyvek, könyvtáranként",
+        "libraryColumn": "Könyvtár",
+        "cellLabel": "{library}, {field}: {count} / {total, plural, one {# könyv} other {# könyv}} hiányzik",
+        "gridHint": "Az egyes adatokkal nem rendelkező könyvek, könyvtáranként. A sötétebb szín nagyobb arányt jelöl.",
+        "empty": {
+          "title": "Még nincs mit ellenőrizni",
+          "text": "A pontszámok és a hiányzó adatok akkor jelennek meg, ha egy könyvtárban már vannak könyvek."
+        },
+        "insight": {
+          "empty": "Milyen teljesek a könyveid adatai, és mit érdemes javítani.",
+          "gap": "Tipikus pontszám {score}. Legnagyobb hiányosság: {field}, {books} könyvnél hiányzik.",
+          "gapOnly": "Legnagyobb hiányosság: {field}, {books} könyvnél hiányzik.",
+          "complete": "Tipikus pontszám {score}. Minden könyvnek megvan az összes adata.",
+          "completeOnly": "Minden könyvnek megvan az összes adata."
+        }
+      },
+      "formats": {
+        "title": "Formátumok",
+        "edgeTip": "{library}: {format}",
+        "edgeEntry": "{library}: {format}, {count, plural, one {# könyv} other {# könyv}}",
+        "libraryEntry": "{library}, {count, plural, one {# könyv} other {# könyv}}, megnyitja a könyvtárat",
+        "linksLabel": "Formátumok és könyvtárak",
+        "hint": "Balra a könyvtárak, jobbra a formátumok. Egy sáv azokat a könyveket jelöli, amelyek egy adott könyvtárban ilyen formátumban találhatók.",
+        "empty": {
+          "title": "Még nincsenek fájlok",
+          "text": "A formátumok akkor jelennek meg, ha egy könyvtárban már vannak könyvek."
+        },
+        "insight": {
+          "empty": "Könyvek és tárhelyhasználat az egyes fájlformátumokhoz.",
+          "single": "Minden könyv {format} formátumú.",
+          "lead": "A könyvek {share}-a {format} formátumú; a tárhely {storage}-át {biggest} formátum foglalja el."
+        }
+      },
+      "untitled": "Névtelen",
+      "unknownAuthor": "Ismeretlen szerző",
+      "showAll": "{count} megjelenítése",
+      "showTop": "Első {count} megjelenítése",
+      "showFewer": "Kevesebb megjelenítése",
+      "storage": {
+        "title": "Mire megy el a tárhely",
+        "view": {
+          "label": "Megtekintés",
+          "map": "Térkép",
+          "list": "Legnagyobb {count}"
+        },
+        "otherBooks": "Egyéb {format} könyvek",
+        "otherFormats": "Egyéb formátumok",
+        "otherFiles": "Egyéb fájlok",
+        "tip": "{size} · a tárhely {share}-a",
+        "hint": "Belső gyűrű: formátumok. Külső gyűrű: az egyes formátumok legnagyobb könyvei. Kattints egy könyvre a megnyitásához.",
+        "legendLabel": "Tárhelyhasználat formátumonként",
+        "linksLabel": "A gyűrűn szereplő legnagyobb könyvek",
+        "empty": {
+          "title": "Még nincsenek fájlok",
+          "text": "Itt jelennek meg a legnagyobb könyvek."
+        },
+        "insight": {
+          "empty": "A legtöbb tárhelyet foglaló könyvek.",
+          "lead": "{format} fájlok foglalják el a tárhely {share}-át; legnagyobb könyv: {title}: {size}.",
+          "leadOnly": "{format} fájlok foglalják el a tárhely {share}-át."
+        }
+      },
+      "genres": {
+        "title": "Zsánerek",
+        "view": {
+          "label": "Megtekintés",
+          "together": "Együtt",
+          "sizes": "Méretek"
+        },
+        "hintTogether": "Egy szalag két olyan zsánert köt össze, amelyek ugyanazokon a könyveken fordulnak elő. Vidd az egeret egy zsáner fölé a párjainak megtekintéséhez.",
+        "hintSizes": "A csempe mérete a könyvek számát jelzi. Kattints egy zsánerre a megnyitásához.",
+        "all": "{count, plural, one {# zsáner} other {# zsáner}}",
+        "pairTip": "{count, plural, one {# könyv tartalmazza mindkettőt} other {# könyv tartalmazza mindkettőt}}",
+        "sizeTip": "{count, plural, one {# könyv} other {# könyv}} · a könyvtár {share}-a",
+        "noGenre": "{count, plural, one {# könyvnek nincs zsánere} other {# könyvnek nincs zsánere}}",
+        "linksLabel": "Zsánerek",
+        "empty": {
+          "title": "Még nincsenek zsánerek",
+          "text": "A zsánerek a könyvek metaadataiból származnak."
+        },
+        "insight": {
+          "empty": "Milyen zsánerek jellemzik a könyveidet, és melyek járnak együtt.",
+          "lead": "{genre} a vezető: {books}.",
+          "leadWithNone": "{genre} a vezető: {books}; {none}."
+        }
+      },
+      "series": {
+        "title": "Sorozatok",
+        "status": {
+          "read": "Elolvasva",
+          "reading": "Olvasás",
+          "unread": "Nincs elkezdve",
+          "missing": "Hiányzik"
+        },
+        "dotTip": "{index}. rész: {status}",
+        "owned": "{count, plural, one {# megvan} other {# megvan}}",
+        "missing": "{count, plural, one {# hiányzik} other {# hiányzik}}",
+        "gapCount": "{count} / {total}",
+        "seeGaps": "Hiányzók megtekintése",
+        "empty": {
+          "title": "Még nincsenek sorozatok",
+          "text": "A sorozatok a könyvek metaadataiból származnak."
+        },
+        "insight": {
+          "empty": "A leghosszabb sorozataid, és azok, amelyekből hiányoznak részek.",
+          "gaps": "Hiányos sorozatok: {gaps}. {link}",
+          "noGaps": "{total, plural, one {# sorozatod teljes.} other {# sorozatod egyike sem hiányos.}}"
+        }
+      },
+      "published": {
+        "title": "Mikor jelent meg",
+        "unknown": "{count, plural, one {# könyvnél nincs megadva év} other {# könyvnél nincs megadva év}}",
+        "hint": "Évenként egy sáv, a több könyvet jelölő sötétebb. Kattints egy sávra az adott év megnyitásához.",
+        "linksLabel": "Könyvek kiadási év szerint",
+        "empty": {
+          "title": "Még nincsenek dátumok",
+          "text": "A kiadási évek a könyvek metaadataiból származnak."
+        },
+        "insight": {
+          "empty": "Az évek, amelyekből a könyveid származnak.",
+          "lead": "{share} {year} óta jelent meg; a legrégebbi {oldest} évből származik."
+        }
+      },
+      "audiobooks": "{count, plural, one {# hangoskönyv} other {# hangoskönyv}}",
+      "length": {
+        "title": "Könyvhossz",
+        "measure": {
+          "label": "Mértékegység",
+          "pages": "Oldalak",
+          "hours": "Hallgatási órák"
+        },
+        "pagesRange": "{low} - {high} oldal",
+        "pagesFrom": "{low} oldal vagy több",
+        "hoursRange": "{low} - {high} óra",
+        "hoursFrom": "{low} óra vagy több",
+        "hoursAxis": "{value}ó",
+        "orMore": "{value}+",
+        "typical": "Jellemzően {value}",
+        "pageCount": "{count, plural, one {# oldal} other {# oldal}}",
+        "pagesUnknown": "{count, plural, one {# könyvnek nincs oldalszáma} other {# könyvnek nincs oldalszáma}}",
+        "audiobooksKnown": "{count, plural, one {# hangoskönyv ismert játékidővel} other {# hangoskönyv ismert játékidővel}}",
+        "hint": "A sáv a könyvtár középső felét jelöli",
+        "linksPages": "Könyvek oldalszám szerint",
+        "linksHours": "Hangoskönyvek hallgatási hossz szerint",
+        "empty": {
+          "title": "Még nincsenek hosszak",
+          "text": "Az oldalszámok és az időtartamok a könyvek metaadataiból származnak."
+        },
+        "insight": {
+          "empty": "Milyen hosszúak a könyveid, oldalban vagy órában.",
+          "pages": "Egy tipikus könyv terjedelme {pages}; a könyvek fele {low} és {high} közé esik.",
+          "hours": "Egy tipikus hangoskönyv hossza {time}; a hangoskönyvek fele {low} és {high} közé esik."
+        }
+      },
+      "languages": {
+        "title": "Nyelvek",
+        "otherLanguages": "Egyéb nyelvek",
+        "noLanguageName": "Nincs nyelv",
+        "noLanguage": "{count, plural, one {# könyvnek nincs nyelve} other {# könyvnek nincs nyelve}}",
+        "folded": "{spellings, plural, one {# írásmód} other {# írásmód}} összevonva {languages, plural, one {# nyelvbe} other {# nyelvbe}}",
+        "others": "{count, plural, one {# egyéb nyelv} other {# egyéb nyelv}}",
+        "empty": {
+          "title": "Még nincsenek nyelvek",
+          "text": "A nyelvek a könyvek metaadataiból származnak."
+        },
+        "insight": {
+          "empty": "A nyelvek, amelyeken a könyveid íródtak.",
+          "lead": "A könyvtár {share}-a {language} nyelvű.",
+          "leadWithOthers": "A könyvtár {share}-a {language} nyelvű, a maradék pedig {others}."
+        }
+      },
+      "narrators": {
+        "title": "Felolvasók és hanganyagok",
+        "audiobooksLabel": "{count, plural, one {hangoskönyv} other {hangoskönyvek}}",
+        "ofAudio": "hanganyagból",
+        "longest": "leghosszabb: {title}",
+        "hoursOfAudio": "{hours} hanganyag",
+        "total": "{count, plural, one {Összesen # felolvasó} other {Összesen # felolvasó}}",
+        "noNarrator": "{count, plural, one {# hangoskönyvnek nincs felolvasója} other {# hangoskönyvnek nincs felolvasója}}",
+        "empty": {
+          "title": "Még nincsenek hangoskönyvek",
+          "text": "Ez a kártya akkor töltődik ki, ha a könyvtárban már vannak hangoskönyvek."
+        },
+        "insight": {
+          "empty": "A könyvtárban található hanganyagok játékideje, és akik felolvassák őket.",
+          "lead": "{audio} itt: {books}; a legtöbbet {narrator} olvassa fel.",
+          "audioOnly": "{audio} itt: {books}."
+        }
+      },
+      "read": {
+        "title": "Eddig elolvasva",
+        "groups": {
+          "finished": "Befejezett",
+          "reading": "Olvasás alatt",
+          "paused": "Szüneteltetett vagy félbehagyott",
+          "notStarted": "Nincs elkezdve"
+        },
+        "squareHint": "Minden négyzet a könyvtár 1%-át jelenti",
+        "byLibrary": "Könyvtáranként, középen a befejezett aránnyal",
+        "ringCount": "{count} / {total}",
+        "ringLabel": "{library}: {count} / {total, plural, one {# könyv} other {# könyv}} befejezve",
+        "finishedOf": "{count} / {total, plural, one {# könyv} other {# könyv}}",
+        "notStarted": "{count, plural, one {# nincs elkezdve} other {# nincs elkezdve}}",
+        "empty": {
+          "title": "Még nincs semmi olvasnivaló",
+          "text": "Itt jelennek meg a befejezett, a folyamatban lévő és a még meg nem nyitott könyveid."
+        },
+        "insight": {
+          "empty": "Mennyit olvastál már el a könyvtárból.",
+          "lead": "Befejeztél {finished} könyvet ({share}); {rest}.",
+          "leadAllStarted": "Befejeztél {finished} könyvet ({share})."
+        }
+      },
+      "authors": {
+        "title": "Szerzők",
+        "single": "{total, plural, one {# szerzőből} other {# szerzőből}} {count} szerzőnek egy könyve van",
+        "empty": {
+          "title": "Még nincsenek szerzők",
+          "text": "A szerzők a könyvek metaadataiból származnak."
+        },
+        "insight": {
+          "empty": "A legtöbb könyvvel rendelkező szerzők.",
+          "lead": "{author} a vezető: {books}; {single}."
+        }
+      },
+      "publishers": {
+        "title": "Kiadók",
+        "total": "{count, plural, one {Összesen # kiadó} other {Összesen # kiadó}}",
+        "noPublisher": "{count, plural, one {# könyvhöz nincs kiadó megadva} other {# könyvhöz nincs kiadó megadva}}",
+        "empty": {
+          "title": "Még nincsenek kiadók",
+          "text": "A kiadók a könyvek metaadataiból származnak."
+        },
+        "insight": {
+          "empty": "A legtöbb könyvvel rendelkező kiadók.",
+          "lead": "{publisher} a vezető: {books}.",
+          "leadWithNone": "{publisher} a vezető: {books}; {none}."
+        }
+      },
+      "growth": {
+        "title": "Hogyan gyarapodott",
+        "range": {
+          "label": "Tartomány",
+          "oneYear": "1 év",
+          "fiveYears": "5 év",
+          "all": "Összes"
+        },
+        "split": {
+          "label": "Szétválasztás",
+          "total": "Összesen",
+          "format": "Formátum szerint"
+        },
+        "added": "Hozzáadva",
+        "other": "Egyéb",
+        "nothingAdded": "Semmi sem lett hozzáadva",
+        "inAll": "{count, plural, one {# könyv összesen} other {# könyv összesen}}",
+        "hint": "Kattints egy oszlopra az akkor hozzáadott könyvek megnyitásához",
+        "linksLabel": "Hónap szerint hozzáadott könyvek",
+        "linksLabelYears": "Év szerint hozzáadott könyvek",
+        "peakBooks": "{count} / {total, plural, one {# könyv} other {# könyv}}",
+        "empty": {
+          "title": "Még nincsenek könyvek",
+          "text": "Adj hozzá egy könyvtárat, és a könyvei sorra megjelennek itt, amint beérkeznek."
+        },
+        "insight": {
+          "empty": "A hozzáadott könyveid hónapról hónapra itt jelennek meg.",
+          "peak": "{month}: {books} könyv érkezett, ez volt a legnagyobb hónap."
+        }
+      }
+    },
+    "lens": {
+      "back": "Vissza a Könyvtárstatisztikákhoz",
+      "fromStatistics": "A statisztikákból",
+      "libraries": {
+        "all": "Összes könyvtár",
+        "none": "Nincsenek könyvtárak",
+        "count": "{count, plural, one {# könyvtár} other {# könyvtár}}"
+      },
+      "title": {
+        "missing": {
+          "cover": "Hiányzik a borító",
+          "authors": "Hiányzik a szerző",
+          "description": "Hiányzik a leírás",
+          "genres": "Hiányoznak a zsánerek",
+          "publisher": "Hiányzik a kiadó",
+          "year": "Hiányzik a megjelenés éve",
+          "language": "Hiányzik a nyelv",
+          "isbn": "Hiányzik az ISBN",
+          "pages": "Hiányzik az oldalszám"
+        },
+        "score": "Metaadat-pontszám: {low} - {high}",
+        "scoreGrade": "{grade} metaadatok",
+        "scoreUnder": "Metaadat-pontszám {score} alatt",
+        "fetchedNever": "A metaadatok még nem lettek lekérve",
+        "fetchedRecent": "{months, plural, one {Az elmúlt hónapban lekért metaadatok} other {Az elmúlt # hónapban lekért metaadatok}}",
+        "fetchedStale": "{months, plural, one {Több mint egy hónapja lekért metaadatok} other {Több mint # hónapja lekért metaadatok}}",
+        "filesMissing": "Hiányzó fájlok a lemezen",
+        "format": "{format} könyvek",
+        "language": "Könyvek nyelve: {language}",
+        "languageNone": "Nyelv nélküli könyvek",
+        "decade": "Megjelent {start} - {end}",
+        "year": "Megjelent: {year}",
+        "yearUnknown": "Nincs megjelenési év",
+        "pages": "{low} - {high, plural, one {# oldal} other {# oldal}}",
+        "pagesFrom": "{low, plural, one {# oldal vagy több} other {# oldal vagy több}}",
+        "pagesAny": "Oldalszámmal rendelkező könyvek",
+        "pagesUnknown": "Nincs oldalszám",
+        "hours": "{low} - {high, plural, one {# órás} other {# órás}} hangoskönyvek",
+        "hoursFrom": "{low, plural, one {# órás vagy hosszabb hangoskönyvek} other {# órás vagy hosszabb hangoskönyvek}}",
+        "hoursAny": "Hangoskönyvek",
+        "publisher": "Kiadó: {publisher}",
+        "publisherNone": "Nincs kiadó",
+        "narrator": "Felolvasó: {narrator}",
+        "narratorUnknown": "Egy felolvasó könyvei",
+        "narratorNone": "Felolvasó nélküli hangoskönyvek",
+        "genreNone": "Nincs zsáner",
+        "read": {
+          "finished": "Befejezett könyveid",
+          "reading": "Könyvek, amelyeket éppen olvasol",
+          "paused": "Könyvek, amelyeket szüneteltetsz vagy félbehagytál",
+          "notStarted": "Könyvek, amelyeket még nem kezdtél el"
+        },
+        "addedMonth": "Hozzáadva ekkor: {month}",
+        "addedYear": "Hozzáadva ekkor: {year}"
+      },
+      "filter": {
+        "range": "{low} - {high}",
+        "orMore": "{low} vagy több",
+        "hoursRange": "{low} - {high, plural, one {# óra} other {# óra}}",
+        "hoursFrom": "{low, plural, one {# óra vagy több} other {# óra vagy több}}",
+        "lastFetched": "Legutóbb lekérve",
+        "never": "soha",
+        "withinMonths": "{months, plural, one {az elmúlt hónapban} other {az elmúlt # hónapban}}",
+        "overMonthsAgo": "{months, plural, one {több mint egy hónapja} other {több mint # hónapja}}",
+        "missingOnDisk": "hiányzik a lemezről",
+        "listeningLength": "Játékidő",
+        "oneNarrator": "egy felolvasó"
+      },
+      "empty": {
+        "title": "Jelenleg nincsenek itt könyvek",
+        "text": "Jelenleg semmi sincs ebben a csoportban ezekből a könyvtárakból. A Könyvtárstatisztikák oldal számainak frissüléséhez kellhet egy kis idő."
+      },
+      "loadError": "Ezeknek a könyveknek a betöltése sikertelen volt.",
+      "notFound": {
+        "title": "Ez a hivatkozás nem nyit meg egyetlen könyvet sem",
+        "text": "Lehet, hogy csonka vagy elavult. Nyisd meg a Könyvtárstatisztikák oldalt, és kattints egy számra a mögötte lévő könyvek megtekintéséhez.",
+        "action": "Könyvtárstatisztikák megnyitása"
+      }
+    },
+    "myReading": {
+      "loading": "Betöltés",
+      "untitled": "Névtelen",
+      "removedBook": "Eltávolított könyv",
+      "unknownAuthor": "Ismeretlen szerző",
+      "sessionCount": "{count, plural, one {# alkalom} other {# alkalom}}",
+      "medium": {
+        "reading": "Olvasás",
+        "listening": "Hallgatás"
+      },
+      "devices": {
+        "kobo": "Kobo",
+        "koreader": "KOReader",
+        "web": "Web",
+        "ios": "iPhone és iPad",
+        "iosShort": "iPhone",
+        "android": "Android",
+        "watchos": "Apple Watch",
+        "manual": "Kézzel hozzáadva",
+        "manualShort": "Kézzel",
+        "unknown": "Ismeretlen eszköz"
+      },
+      "period": {
+        "rolling": "Elmúlt 12 hónap",
+        "label": "Időszak: {period}"
+      },
+      "band": {
+        "label": "Az olvasási éved",
+        "time": "Olvasással töltött idő",
+        "timeEmpty": "Az első olvasási alkalommal indul",
+        "timeDelta": "{delta} ehhez képest: {against}",
+        "previous12Months": "az előző 12 hónap",
+        "finished": "Befejezett könyvek",
+        "noGoal": "Nincs megadva olvasási cél",
+        "goalBooks": "{count, plural, one {Cél: # könyv} other {Cél: # könyv}}",
+        "toGo": "{count, plural, one {Még # a célod eléréséig} other {Még # a célod eléréséig}}",
+        "goalPassed": "{goal} cél teljesítve ekkor: {month}",
+        "goalPassedTimes": "{goal} cél teljesítve ekkor: {month}, {times} x",
+        "times": "{count, plural, one {#x} other {#x}}",
+        "streak": "Jelenlegi sorozat",
+        "dayUnit": "{count, plural, one {nap} other {napok}}",
+        "dayCount": "{count, plural, one {# nap} other {# nap}}",
+        "bestStreak": "Legjobb: {days}, eddig: {date}",
+        "streakEmpty": "Olvass két egymást követő napon, hogy elindíts egyet",
+        "days": "Napok, amelyeken olvastál",
+        "daysShareSoFar": "A napok {share}-a eddig",
+        "daysSharePast": "Az összes napjának {share}-a"
+      },
+      "calendar": {
+        "title": "Olvasási naptár",
+        "colourBy": "Színezés alapja",
+        "by": {
+          "time": "Idő",
+          "medium": "Médium",
+          "device": "Eszköz",
+          "format": "Formátum"
+        },
+        "more": "Több",
+        "unknownFormat": "Ismeretlen formátum",
+        "noReading": "Nincs olvasás",
+        "tipTotal": "{time} {sessions} alatt",
+        "tipSplit": "Olvasás {reading} · Hallgatás {listening}",
+        "tipReading": "Olvasás {reading}",
+        "gridLabel": "Az időszak napjai. Válassz ki egy napot az alkalmak megtekintéséhez.",
+        "less": "Kevesebb",
+        "longestStreak": "Leghosszabb sorozat {value}",
+        "bestDay": "Legjobb nap {value}",
+        "bestDayValue": "{date}, {time}",
+        "biggestMonth": "Legerősebb hónap {value}",
+        "showOne": {
+          "medium": "Egy médium megjelenítése",
+          "device": "Egy eszköz megjelenítése",
+          "format": "Egy formátum megjelenítése"
+        },
+        "legend": {
+          "medium": "A szín az adott napon legtöbb időt kapott médiumot jelöli; az árnyalat az összesített időt",
+          "device": "A szín az adott napon legtöbb időt kapott eszközt jelöli; az árnyalat az összesített időt",
+          "format": "A szín az adott napon legtöbb időt kapott formátumot jelöli; az árnyalat az összesített időt"
+        },
+        "insight": {
+          "empty": "Minden olvasással töltött nap kiszínez egy négyzetet.",
+          "timeCurrent": "Idén {days} napon olvastál. Kattints egy napra az alkalmak megtekintéséhez.",
+          "timePast": "{year}. évben {days} napon olvastál. Kattints egy napra az alkalmak megtekintéséhez.",
+          "timeRolling": "Az elmúlt 12 hónapban {days} napon olvastál. Kattints egy napra az alkalmak megtekintéséhez.",
+          "isolated": "{label}: {hours} {days} napon.",
+          "medium": "{readDays} napon olvastál és {listenDays} napon hallgattál.",
+          "deviceLed": "A legtöbb napon ez vezetett: {first}, {firstDays} nap, utána: {second}, {secondDays} nap. Kattints egy eszközre, hogy csak a hozzá tartozó napokat lásd.",
+          "deviceLedOne": "A legtöbb napon ez vezetett: {first}, {firstDays} nap. Kattints egy eszközre, hogy csak a hozzá tartozó napokat lásd.",
+          "formatLed": "A legtöbb napon ez vezetett: {first}, {firstDays} nap, utána: {second}, {secondDays} nap. Kattints egy formátumra, hogy csak a hozzá tartozó napokat lásd.",
+          "formatLedOne": "A legtöbb napon ez vezetett: {first}, {firstDays} nap. Kattints egy formátumra, hogy csak a hozzá tartozó napokat lásd."
+        }
+      },
+      "finished": {
+        "title": "Befejezett könyvek",
+        "range": {
+          "label": "Tartomány",
+          "thisYear": "Idén",
+          "rolling": "12 hónap",
+          "all": "Mindenkori"
+        },
+        "series": {
+          "finished": "Befejezett",
+          "goal": "Cél"
+        },
+        "goalLabel": "Cél {goal}",
+        "tip": "{count, plural, one {# befejezve} other {# befejezve}} · eddig {total}",
+        "goalPace": "Céltempó: {count}",
+        "countFinished": "{count, plural, one {# befejezve} other {# befejezve}}",
+        "empty": {
+          "title": "Még nincsenek befejezett könyvek",
+          "text": "Az éves görbéd az elsővel indul."
+        },
+        "insight": {
+          "empty": "Fejezz be egy könyvet az éves görbéd elindításához.",
+          "overGoal": "{finished}, cél: {goal}, {times}.",
+          "underGoal": "{finished}, cél: {goal}.",
+          "noGoal": "{finished}.",
+          "isBestYear": "{year} a legjobb éved",
+          "bestYear": "{best}, {ahead} előnnyel ehhez képest: {other}.",
+          "bestYearOnly": "{best}.",
+          "stillBest": "{year} még mindig a legjobb éved ({count})."
+        }
+      },
+      "rhythm": {
+        "title": "Olvasási ritmus",
+        "hourRange": "{start} - {end}",
+        "acrossWeek": "{time} a hét folyamán",
+        "dayHour": "{day}, {hour}",
+        "empty": {
+          "title": "Még nincsenek alkalmak",
+          "text": "A heted óráról órára telik meg, ahogy olvasol."
+        },
+        "insight": {
+          "empty": "Olvass néhány napig, hogy lásd, mikor olvasol a legtöbbet.",
+          "peak": "A legtöbb olvasás ekkor történik: {window}; a legerősebb napod pedig: {day}."
+        }
+      },
+      "nightstand": {
+        "title": "Az éjjeliszekrényeden",
+        "empty": {
+          "title": "Nincs folyamatban lévő",
+          "text": "Kezdj el egy könyvet, és máris az éjjeliszekrényedre kerül."
+        },
+        "stalled": "Félbemaradt",
+        "timeLeft": "Körülbelül {time} van hátra",
+        "ago": "{count, plural, =0 {Ma} =1 {Tegnap} one {# napja} other {# napja}}",
+        "paceNote": "A hátralévő idő az egyes könyvekben elért tempódon alapul",
+        "showAll": "{count, plural, one {# folyamatban} other {# folyamatban}}",
+        "showFewer": "Kevesebb megjelenítése",
+        "inProgress": "{count, plural, one {# folyamatban} other {# folyamatban}}",
+        "stalledCount": "{count, plural, one {# félbemaradt} other {# félbemaradt}}",
+        "insight": {
+          "empty": "Az éppen olvasott könyveid itt jelennek meg.",
+          "summary": "{count}; ez áll legközelebb a befejezéshez: {title}.",
+          "withStalled": "{count}, {stalled}; ez áll legközelebb a befejezéshez: {title}."
+        }
+      },
+      "genres": {
+        "title": "Mire mennek el az óráid",
+        "noGenre": "Nincs zsáner",
+        "moreAuthors": "{count, plural, one {további # szerző} other {további # szerző}}",
+        "moreGenres": "{count, plural, one {további # zsáner} other {további # zsáner}}",
+        "tip": "{time} · az időd {share}-a",
+        "legendLabel": "Zsánerek",
+        "hint": "Kattints egy szeletre a hozzá tartozó szerzők és könyvek részletezéséhez",
+        "empty": {
+          "title": "Még nincs olvasási idő",
+          "text": "Műfajok, majd szerzők, végül könyvek, az olvasással töltött időd alapján méretezve."
+        },
+        "insight": {
+          "empty": "Az időd műfaj, szerző és könyv szerint.",
+          "lead": "{genre} a vezető: {hours}.",
+          "leadWithNone": "{genre} a vezető: {hours}; műfaj nélküli könyvekre fordított idő: {none}.",
+          "noneNamed": "Műfaj nélküli könyvekre fordított idő: {hours}."
+        }
+      },
+      "shelf": {
+        "title": "Befejezett polc",
+        "bookCount": "{count, plural, one {# könyv} other {# könyv}}",
+        "finishedOn": "Befejezve {date}",
+        "finishedListened": "{finished} · Meghallgatva",
+        "empty": {
+          "title": "A polcod üres",
+          "text": "Fejezz be egy könyvet, és a borítója felkerül ide."
+        },
+        "showEarlier": "{count, plural, one {Korábbi # hónap megjelenítése} other {Korábbi # hónap megjelenítése}}",
+        "showFewer": "Kevesebb hónap megjelenítése",
+        "insight": {
+          "empty": "Itt gyűlnek a befejezett könyveid borítói, hónapról hónapra.",
+          "current": "Idén {books}; a legerősebb hónapod: {month} ({count}).",
+          "past": "{year}. évben {books}; a legerősebb hónapod: {month} ({count}).",
+          "rolling": "Az elmúlt 12 hónapban {books}; a legerősebb hónapod: {month} ({count})."
+        }
+      },
+      "timeToFinish": {
+        "title": "Idő a befejezésig",
+        "ticks": {
+          "day": "1 nap",
+          "week": "1 hét",
+          "month": "1 hónap",
+          "quarter": "3 hónap",
+          "year": "1 év"
+        },
+        "days": "{count, plural, one {# nap} other {# nap}}",
+        "range": "{start} - {end}",
+        "median": "{count, plural, one {Medián: # nap} other {Medián: # nap}}",
+        "read": "Olvasás",
+        "listened": "Meghallgatva",
+        "withStart": "{count, plural, one {{total} könyvből # rendelkezik kezdési dátummal} other {{total} könyvből # rendelkezik kezdési dátummal}}",
+        "orLess": "{count, plural, one {# nap vagy kevesebb} other {# nap vagy kevesebb}}",
+        "empty": {
+          "title": "Még nincsenek befejezett könyvek",
+          "text": "Minden befejezett könyvből egy pont lesz, a befejezéshez szükséges idő alapján elhelyezve."
+        },
+        "insight": {
+          "empty": "Mennyi ideig tart egy-egy könyv, ha már befejeztél néhányat.",
+          "median": "A könyveid fele {days} alatt ér véget az elkezdéstől a befejezésig."
+        }
+      },
+      "stop": {
+        "title": "Hol állsz meg",
+        "medium": {
+          "label": "Megjelenítés",
+          "all": "Összes"
+        },
+        "rows": {
+          "started": "Elkezdve",
+          "p25": "25%",
+          "p50": "50%",
+          "p75": "75%",
+          "finished": "Befejezett"
+        },
+        "stopped": {
+          "before25": "{count, plural, one {# félbehagyva 25% előtt} other {# félbehagyva 25% előtt}}",
+          "from25": "{count, plural, one {# félbehagyva 25% és 50% között} other {# félbehagyva 25% és 50% között}}",
+          "from50": "{count, plural, one {# félbehagyva 50% és 75% között} other {# félbehagyva 50% és 75% között}}",
+          "after75": "{count, plural, one {# félbehagyva 75% után} other {# félbehagyva 75% után}}"
+        },
+        "stages": {
+          "before25": "25% előtt",
+          "from25": "25% és 50% között",
+          "from50": "50% és 75% között",
+          "after75": "75% után"
+        },
+        "tickTip": "{share} jutott el idáig",
+        "previousRolling": "Az előző 12 hónap",
+        "foot": {
+          "year": "{year}. évben olvasott könyvek",
+          "yearTicks": "{year}. évben olvasott könyvek. A jelölések ezt mutatják: {previous}",
+          "rolling": "Az elmúlt 12 hónapban olvasott könyvek",
+          "rollingTicks": "Az elmúlt 12 hónapban olvasott könyvek. A jelölések az azt megelőző 12 hónapot mutatják"
+        },
+        "andMore": "{count, plural, one {és még #} other {és még #}}",
+        "empty": {
+          "title": "Még nincsenek elkezdett könyvek",
+          "text": "Ha már elkezdtél néhányat, ez megmutatja, hol veszítenek el a könyvek."
+        },
+        "insight": {
+          "empty": "Megmutatja, meddig jutnak el az elkezdett könyveid.",
+          "biggest": "Legnagyobb visszaesés: {stage}, {total} könyvből {count}."
+        }
+      },
+      "length": {
+        "title": "Alkalom hossza",
+        "buckets": {
+          "short": "15p alatt",
+          "medium": "15 - 30p",
+          "long": "30 - 60p",
+          "extended": "1ó felett"
+        },
+        "rowValue": "Az idő {share}-a · {sessions}",
+        "weekly": "Átlagos ülésidő, hétről hétre",
+        "weekOf": "{date} hete",
+        "typicalTip": "Szokásos alkalomhossz: {time}",
+        "weekTip": "{sessions}, {time}",
+        "empty": {
+          "title": "Még nincsenek alkalmak",
+          "text": "Megmutatja, hogy rövid beleolvasásokkal vagy hosszabb alkalmakkal haladsz-e."
+        },
+        "insight": {
+          "empty": "Mennyi ideig olvasol általában egy alkalommal.",
+          "short": "Szokásos alkalomhossz: {typical}; a legtöbb idő a 15 perc alatti alkalmakra jut.",
+          "medium": "Szokásos alkalomhossz: {typical}; a legtöbb idő a 15 - 30 perces alkalmakra jut.",
+          "long": "Szokásos alkalomhossz: {typical}; a legtöbb idő a 30 - 60 perces alkalmakra jut.",
+          "extended": "Szokásos alkalomhossz: {typical}; a legtöbb idő az egy óra feletti alkalmakra jut."
+        }
+      },
+      "how": {
+        "title": "Ahogyan olvasol",
+        "tipReading": "Olvasás {time}",
+        "tipListening": "Hallgatás {time}",
+        "ribbonLabel": "Időd megoszlása eszköz szerint",
+        "monthly": "Hónapról hónapra, eszköz szerint",
+        "split": "Olvasás és hallgatás",
+        "empty": {
+          "title": "Még nincsenek alkalmak",
+          "text": "Megmutatja az olvasás és a hallgatás arányát, valamint azt, hogy hol teszed mindezt."
+        },
+        "insight": {
+          "empty": "Olvasás és hallgatás aránya, valamint az általad használt eszközök.",
+          "carries": "Vezető eszköz: {device}, az időd {share}-a; ebből hallgatás: {listening}.",
+          "carriesPeak": "Vezető eszköz: {device}, az időd {share}-a; ebből hallgatás: {listening}. A hallgatás csúcspontja: {month}."
+        }
+      },
+      "drawer": {
+        "nothing": "Ezen a napon nem volt olvasás",
+        "bookCount": "{count, plural, one {# könyv} other {# könyv}}",
+        "gain": "+{value}%",
+        "inSittings": "{sessions}, {sittings} alatt",
+        "sittingCount": "{count, plural, one {# alkalom} other {# alkalom}}",
+        "empty": "Ezen a napon nem olvastál semmit."
       }
     }
   },
