@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   listeners: {} as Partial<Record<'onPageChanged' | 'onZoomChanged' | 'onSettingsChanged', (event: unknown) => void>>,
   currentPages: [0] as number[],
   goToPage: vi.fn<(page: number, options?: { behavior?: string }) => void>(),
+  nextPage: vi.fn<() => void>(),
+  previousPage: vi.fn<(options?: { arrivalAlign?: { y?: string } }) => void>(),
+  scrollBy: vi.fn<(options: { top?: number }) => void>(),
   zoomTo: vi.fn<(level: number) => void>(),
   toastError: vi.fn<(message: string) => void>(),
   bookmarkLoad: vi.fn<() => Promise<void>>(),
@@ -39,10 +42,15 @@ const stageState = {
   viewRotation: ref(0),
 }
 
+const scrollMetrics = { scrollTop: ref(0), scrollHeight: ref(0), clientHeight: ref(0), scrollableY: ref(false) }
+
 const stageSettings = { zoom: { mode: 'fit-page' } as ZoomSetting }
 
 const stage = {
   goToPage: mocks.goToPage,
+  nextPage: mocks.nextPage,
+  previousPage: mocks.previousPage,
+  scrollBy: mocks.scrollBy,
   zoomTo: mocks.zoomTo,
   getSettings: () => stageSettings,
   listCurrentPages: () => mocks.currentPages.map((index) => ({ index })),
@@ -51,6 +59,7 @@ const stage = {
 vi.mock('@embedpdf/vue/stage', () => ({
   useStage: () => stage,
   useStageState: () => stageState,
+  useScrollMetrics: () => scrollMetrics,
   useStageEvent: (select: (capability: Record<StageEventName, StageEventName>) => StageEventName, handler: (event: unknown) => void) => {
     const name = select({ onPageChanged: 'onPageChanged', onZoomChanged: 'onZoomChanged', onSettingsChanged: 'onSettingsChanged' })
     mocks.listeners[name] = handler
@@ -157,6 +166,15 @@ function changeSettings(patch: { zoom?: ZoomSetting; padding?: number }) {
   if (changedKeys.length) mocks.listeners.onSettingsChanged?.({ settings: { ...stageSettings }, changedKeys })
 }
 
+// `document` is the mocked PDF document in this file, so the page comes from `window`.
+const page = window.document
+
+function press(key: string, init: KeyboardEventInit = {}, target: HTMLElement = page.body) {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+  target.dispatchEvent(event)
+  return event
+}
+
 describe('PdfReaderContent', () => {
   afterEach(() => {
     for (const wrapper of mounted.splice(0)) wrapper.unmount()
@@ -182,6 +200,10 @@ describe('PdfReaderContent', () => {
     stageState.pageCount.value = 10
     stageState.currentPageIndex.value = 0
     stageSettings.zoom = { mode: 'fit-page' }
+    scrollMetrics.scrollTop.value = 0
+    scrollMetrics.scrollHeight.value = 0
+    scrollMetrics.clientHeight.value = 0
+    scrollMetrics.scrollableY.value = false
     mocks.zoomTo.mockImplementation((level) => changeSettings({ zoom: { level } }))
   })
 
@@ -292,13 +314,6 @@ describe('PdfReaderContent', () => {
         createdAt: '2026-01-01T00:00:00.000Z',
         ...overrides,
       }
-    }
-
-    // `document` is the mocked PDF document in this file, so the page comes from `window`.
-    const page = window.document
-
-    function press(key: string, init: KeyboardEventInit = {}, target: HTMLElement = page.body) {
-      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
     }
 
     function sidebarOf(wrapper: VueWrapper) {
@@ -539,6 +554,299 @@ describe('PdfReaderContent', () => {
       press('ArrowRight')
 
       expect(mocks.bookmarkToggleVisible).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('reading a screen at a time with Space', () => {
+    function view(metrics: { scrollTop: number; scrollHeight?: number; clientHeight?: number; scrollableY?: boolean }) {
+      scrollMetrics.scrollTop.value = metrics.scrollTop
+      scrollMetrics.scrollHeight.value = metrics.scrollHeight ?? 3000
+      scrollMetrics.clientHeight.value = metrics.clientHeight ?? 900
+      scrollMetrics.scrollableY.value = metrics.scrollableY ?? true
+    }
+
+    // jsdom matches :focus-visible only for the focused element, so an element that is not focused
+    // when its focusin arrives is the one a pointer reached.
+    function focusByPointer(element: HTMLElement) {
+      element.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    }
+
+    function attach<T extends HTMLElement>(element: T): T {
+      page.body.append(element)
+      return element
+    }
+
+    // The gate is a stub under shallowMount, so its slot, which holds the viewport, needs it real.
+    function mountWithViewport() {
+      const wrapper = shallowMount(PdfReaderContent, {
+        props: { bookId: 42, fileId: 101, initialPage: 1, settings },
+        global: { stubs: { PdfReaderToolbar: ToolbarStub, DocumentGate: false } },
+      })
+      mounted.push(wrapper)
+      return wrapper
+    }
+
+    afterEach(() => {
+      page.body.replaceChildren()
+    })
+
+    it('scrolls down by a screen, keeping about two lines of the last one in view', () => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+
+      const event = press(' ')
+
+      expect(mocks.scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 846 })
+      expect(mocks.nextPage).not.toHaveBeenCalled()
+      expect(event.defaultPrevented).toBe(true)
+    })
+
+    it('scrolls up by a screen with Shift', () => {
+      mountContent(1)
+      view({ scrollTop: 1500 })
+
+      const event = press(' ', { shiftKey: true })
+
+      expect(mocks.scrollBy).toHaveBeenCalledExactlyOnceWith({ top: -846 })
+      expect(mocks.previousPage).not.toHaveBeenCalled()
+      expect(event.defaultPrevented).toBe(true)
+    })
+
+    it('goes to the next page once the view rests on the bottom edge', () => {
+      mountContent(1)
+      view({ scrollTop: 2100 })
+
+      press(' ')
+
+      expect(mocks.nextPage).toHaveBeenCalledOnce()
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it('goes back to the end of the previous page from the top edge', () => {
+      mountContent(1)
+      view({ scrollTop: 0 })
+
+      press(' ', { shiftKey: true })
+
+      expect(mocks.previousPage).toHaveBeenCalledExactlyOnceWith({ arrivalAlign: { y: 'end' } })
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it('turns the page when the page fits the view', () => {
+      mountContent(1)
+      view({ scrollTop: 0, scrollableY: false })
+
+      press(' ')
+      press(' ', { shiftKey: true })
+
+      expect(mocks.nextPage).toHaveBeenCalledOnce()
+      expect(mocks.previousPage).toHaveBeenCalledOnce()
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it('leaves Space with Ctrl, Cmd or Alt to the system', () => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+
+      const events = [press(' ', { ctrlKey: true }), press(' ', { metaKey: true }), press(' ', { altKey: true })]
+
+      expect(events.map((event) => event.defaultPrevented)).toEqual([false, false, false])
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+      expect(mocks.nextPage).not.toHaveBeenCalled()
+    })
+
+    it('leaves Space to a key that something else already handled', () => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+      const swallow = (event: KeyboardEvent) => event.preventDefault()
+      window.addEventListener('keydown', swallow, true)
+
+      try {
+        press(' ')
+      } finally {
+        window.removeEventListener('keydown', swallow, true)
+      }
+
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { name: 'a text field', make: () => page.createElement('input') },
+      { name: 'a text area', make: () => page.createElement('textarea') },
+      { name: 'a select', make: () => page.createElement('select') },
+      {
+        name: 'editable text',
+        make: () => {
+          const element = page.createElement('div')
+          element.setAttribute('contenteditable', 'true')
+          return element
+        },
+      },
+    ])('leaves Space to $name', ({ make }) => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+      const field = attach(make())
+
+      const event = press(' ', {}, field)
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it.each(['dialog', 'alertdialog', 'menu', 'listbox'])('leaves Space to a control inside an open %s', (role) => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+      const overlay = attach(page.createElement('div'))
+      overlay.setAttribute('role', role)
+      const control = page.createElement('button')
+      overlay.append(control)
+      focusByPointer(control)
+
+      const event = press(' ', {}, control)
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it('leaves Space to the bookmark dialog while it is open', async () => {
+      const wrapper = mountContent(1)
+      view({ scrollTop: 400 })
+
+      wrapper.findComponent({ name: 'PdfReaderSidebar' }).vm.$emit('editBookmark', {
+        id: 3,
+        bookId: 42,
+        bookFileId: 101,
+        pageIndex: 2,
+        title: 'Page 3',
+        note: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      })
+      await nextTick()
+      expect(press(' ').defaultPrevented).toBe(false)
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+
+      wrapper.findComponent({ name: 'BookmarkEditDialog' }).vm.$emit('cancel')
+      await nextTick()
+      expect(press(' ').defaultPrevented).toBe(true)
+      expect(mocks.scrollBy).toHaveBeenCalledOnce()
+    })
+
+    it('leaves Space to the external link prompt while it is open', async () => {
+      const wrapper = mountWithViewport()
+      view({ scrollTop: 400 })
+
+      wrapper.findComponent({ name: 'PdfDocumentViewport' }).vm.$emit('externalLink', new URL('https://example.com/'))
+      await nextTick()
+      expect(press(' ').defaultPrevented).toBe(false)
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+
+      press('Escape')
+      await nextTick()
+      expect(press(' ').defaultPrevented).toBe(true)
+      expect(mocks.scrollBy).toHaveBeenCalledOnce()
+    })
+
+    it('scrolls from a link without letting go of it', () => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+      const link = attach(page.createElement('a'))
+      link.href = '#destination'
+      link.focus()
+      const blur = vi.spyOn(link, 'blur')
+
+      const event = press(' ', {}, link)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(mocks.scrollBy).toHaveBeenCalledOnce()
+      expect(blur).not.toHaveBeenCalled()
+      expect(page.activeElement).toBe(link)
+    })
+
+    it('leaves Space to a button that the keyboard focused, so it can still be pressed', () => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+      const button = attach(page.createElement('button'))
+      button.focus()
+
+      const event = press(' ', {}, button)
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+      expect(page.activeElement).toBe(button)
+    })
+
+    it('scrolls instead of pressing a button that a pointer focused, and lets go of it', () => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+      const button = attach(page.createElement('button'))
+      focusByPointer(button)
+      const blur = vi.spyOn(button, 'blur')
+
+      const event = press(' ', {}, button)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(mocks.scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 846 })
+      expect(blur).toHaveBeenCalledOnce()
+    })
+
+    it.each(['tab', 'switch', 'checkbox', 'radio', 'button'])('treats a clicked role=%s control like a clicked button', (role) => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+      const control = attach(page.createElement('div'))
+      control.setAttribute('role', role)
+      control.tabIndex = 0
+      focusByPointer(control)
+
+      expect(press(' ', {}, control).defaultPrevented).toBe(true)
+      expect(mocks.scrollBy).toHaveBeenCalledOnce()
+    })
+
+    it('goes by the latest way focus arrived: a button reached by pointer and then by keyboard keeps Space', () => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+      const button = attach(page.createElement('button'))
+      focusByPointer(button)
+      button.focus()
+
+      expect(press(' ', {}, button).defaultPrevented).toBe(false)
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it('does not carry a pointer click over to a different button', () => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+      const clicked = attach(page.createElement('button'))
+      const tabbed = attach(page.createElement('button'))
+      focusByPointer(clicked)
+      tabbed.focus()
+
+      expect(press(' ', {}, tabbed).defaultPrevented).toBe(false)
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it('stops listening when the reader closes', () => {
+      const wrapper = mountContent(1)
+      view({ scrollTop: 400 })
+      wrapper.unmount()
+      mounted.splice(mounted.indexOf(wrapper), 1)
+      const button = attach(page.createElement('button'))
+      focusByPointer(button)
+
+      expect(press(' ', {}, button).defaultPrevented).toBe(false)
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
+    })
+
+    it('keeps turning pages with the arrow and page keys', () => {
+      mountContent(1)
+      view({ scrollTop: 400 })
+
+      press('PageDown')
+      press('ArrowRight')
+      press('PageUp')
+
+      expect(mocks.nextPage).toHaveBeenCalledTimes(2)
+      expect(mocks.previousPage).toHaveBeenCalledTimes(1)
+      expect(mocks.scrollBy).not.toHaveBeenCalled()
     })
   })
 })

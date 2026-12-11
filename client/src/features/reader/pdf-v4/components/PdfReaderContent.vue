@@ -5,7 +5,15 @@ import { AlertTriangle, ExternalLink, LoaderCircle } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { DocumentGate, useDocument, usePageList } from '@embedpdf/vue/runtime'
 import { SelectionMenu } from '@embedpdf/vue/selection'
-import { useStage, useStageEvent, useStageState, type StageCapability, type StageSettings, type StageSettingsChangedEvent } from '@embedpdf/vue/stage'
+import {
+  useScrollMetrics,
+  useStage,
+  useStageEvent,
+  useStageState,
+  type StageCapability,
+  type StageSettings,
+  type StageSettingsChangedEvent,
+} from '@embedpdf/vue/stage'
 import type { AnnotationItem, PdfReaderSettings } from '@bookorbit/types'
 import { formatNumber } from '@/i18n/formatters'
 import { useFullscreen } from '../../shared/composables/useFullscreen'
@@ -15,6 +23,7 @@ import PdfReaderSettingsPanel from './PdfReaderSettingsPanel.vue'
 import PdfReaderSidebar from './PdfReaderSidebar.vue'
 import PdfReaderToolbar from './PdfReaderToolbar.vue'
 import { toPageRange } from '../pdf-pagination'
+import { pdfSpaceKeyAction, planScreenScroll } from '../pdf-keyboard-scroll'
 import { fromStageZoom, fromStageZoomMode, pdfStageRules, toStageFlow, toStageSpread } from '../pdf-viewer-utils'
 import { usePdfBookmarks, type PdfPageBookmark } from '../composables/usePdfBookmarks'
 import { usePdfFullscreenChrome } from '../composables/usePdfFullscreenChrome'
@@ -46,6 +55,7 @@ const emit = defineEmits<{
 
 const stage = useStage()
 const { zoomLevel, zoomMode, currentPageIndex, pageCount, viewRotation } = useStageState()
+const { scrollTop, scrollHeight, clientHeight, scrollableY } = useScrollMetrics()
 const documentStatus = useDocument((document) => document.status)
 const documentPageCount = useDocument((document) => document.pageCount)
 const pages = usePageList()
@@ -62,6 +72,7 @@ const editingBookmark = ref<PdfPageBookmark | null>(null)
 let initialPageRestored = false
 let restoringPage: number | null = null
 let previewingZoom = false
+let pointerFocusedElement: EventTarget | null = null
 
 const pageRange = computed(() => toPageRange(currentPageIndexes.value, currentPageIndex.value + 1, pageCount.value))
 const pageLabel = computed(() => {
@@ -87,6 +98,7 @@ const {
   togglePinned: toggleHeaderPinned,
 } = usePdfFullscreenChrome(isFullscreen, hasOpenUi)
 const highlights = usePdfHighlights({ bookId: props.bookId, fileId: props.fileId })
+const hasModalOpen = computed(() => pendingExternalUrl.value !== null || editingBookmark.value !== null || highlights.showNoteDialog.value)
 const bookmarks = usePdfBookmarks({
   bookId: () => props.bookId,
   fileId: () => props.fileId,
@@ -122,6 +134,20 @@ function handlePreviousPage() {
 function handleNextPage() {
   revealHeader()
   withStage((capability) => capability.nextPage())
+}
+
+// Turning back lands on the end of the previous page, the way the Stage's own overscroll turn does,
+// so reading upward continues through that page instead of starting it over.
+function scrollByScreen(back: boolean) {
+  const plan = planScreenScroll(
+    { scrollTop: scrollTop.value, scrollHeight: scrollHeight.value, clientHeight: clientHeight.value, scrollableY: scrollableY.value },
+    back,
+  )
+  withStage((capability) => {
+    if (plan.action === 'scroll') capability.scrollBy({ top: plan.top })
+    else if (back) capability.previousPage({ arrivalAlign: { y: 'end' } })
+    else capability.nextPage()
+  })
 }
 
 function handleGoToPage(page: number) {
@@ -383,6 +409,24 @@ function handleReaderActivity() {
   revealHeader()
 }
 
+// Chromium reports every focused element as :focus-visible once a key arrives, so whether a pointer
+// or the keyboard moved focus is read when focus arrives.
+function handleFocusIn(event: FocusEvent) {
+  const target = event.target
+  pointerFocusedElement = target instanceof Element && !target.matches(':focus-visible') ? target : null
+}
+
+function handleScreenScrollKey(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || hasModalOpen.value) return false
+  const target = event.target
+  const action = pdfSpaceKeyAction(target, target === pointerFocusedElement)
+  if (action === 'ignore') return false
+  event.preventDefault()
+  if (action === 'release-and-scroll' && target instanceof HTMLElement) target.blur()
+  scrollByScreen(event.shiftKey)
+  return true
+}
+
 function handleKeydown(event: KeyboardEvent) {
   revealHeader()
   const target = event.target as HTMLElement | null
@@ -393,6 +437,7 @@ function handleKeydown(event: KeyboardEvent) {
     sidebar.selectTab('search')
     return
   }
+  if (event.key === ' ' && handleScreenScrollKey(event)) return
   if (editing || editingBookmark.value) return
 
   if (event.key === 'Escape') {
@@ -457,9 +502,11 @@ watch(
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('focusin', handleFocusIn)
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('focusin', handleFocusIn)
 })
 </script>
 
