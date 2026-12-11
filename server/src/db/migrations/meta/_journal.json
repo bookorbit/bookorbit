@@ -1275,6 +1275,13 @@
       "when": 1796716345768,
       "tag": "0181_add_cawpile_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1796946550445,
+      "tag": "0182_add_pdf_page_bookmarks",
+      "breakpoints": true
     }
   ]
 }

@@ -14,8 +14,10 @@ import {
   cursorSql,
   dailyReviewSql,
   filterSql,
+  firstEntryAtSql,
   inRangesSql,
   keysetUnionSql,
+  latestEntryPerBookSql,
   overviewSql,
   seededReviewSql,
   sortColumnSql,
@@ -232,5 +234,60 @@ describe('review decks', () => {
     expect(sql).toContain('"annotations"."color" in (');
     expect(sql).toContain('order by md5($');
     expect(params).toEqual(expect.arrayContaining(['7', '-42', 'blue', 200]));
+  });
+});
+
+describe('PDF page bookmarks stay out of the notebook', () => {
+  const PAGE_FREE = '"bookmarks"."page_index" is null';
+
+  it('makes a null page index a condition every bookmark entry must meet', () => {
+    expect(NOTEBOOK_SOURCES.bookmark.always.map((condition) => render(condition).sql)).toEqual([PAGE_FREE]);
+    for (const kind of ['highlight', 'journal', 'review'] as const) {
+      expect(NOTEBOOK_SOURCES[kind].always.map((condition) => render(condition).sql).join(' ')).not.toContain('page_index');
+    }
+  });
+
+  it.each(['active', 'trashed'] as const)('excludes them from a %s listing arm', (status) => {
+    expect(render(armWhereSql(NOTEBOOK_SOURCES.bookmark, scope, db, { status })).sql).toContain(PAGE_FREE);
+    expect(render(armWhereSql(NOTEBOOK_SOURCES.bookmark, scope, db, { status, filters: toNotebookFilters({ hasNote: true }) })).sql).toContain(
+      PAGE_FREE,
+    );
+  });
+
+  it('excludes them whatever the filters, the search or the paging cursor ask', () => {
+    const cursor: NotebookCursor = { scope: 'oldest', key: '2026-01-02T03:04:05.000000Z', rank: 0, id: 3 };
+    const arms = [
+      {
+        source: NOTEBOOK_SOURCES.bookmark,
+        sortTs: NOTEBOOK_SOURCES.bookmark.writtenAt,
+        where: armWhereSql(NOTEBOOK_SOURCES.bookmark, scope, db, { status: 'active', filters: { origins: ['web'], searchPattern: '%tolk%' } }),
+      },
+    ];
+    expect(render(keysetUnionSql(arms, { direction: 'desc', limit: 20, cursor })).sql).toContain(PAGE_FREE);
+  });
+
+  it('excludes them from the bookmark count and from the books count behind the overview', () => {
+    const { sql } = render(overviewSql(scope, db, {}, ['highlight', 'journal', 'bookmark', 'review']));
+    const bookmarkCte = sql.slice(sql.indexOf('b as ('), sql.indexOf('r as ('));
+    expect(bookmarkCte).toContain(PAGE_FREE);
+    expect(bookmarkCte).toContain('from "bookmarks" inner join "books"');
+  });
+
+  it('excludes them from the per-book activity, so a book with only page bookmarks never lists', () => {
+    const { sql } = render(bookActivitySql(scope, db, { limit: 31 }));
+    const bookmarkArm = sql.slice(sql.indexOf('from "bookmarks"'), sql.indexOf('union all', sql.indexOf('from "bookmarks"')));
+    expect(bookmarkArm).toContain(PAGE_FREE);
+  });
+
+  it('excludes them from each book latest entry', () => {
+    const { sql } = render(latestEntryPerBookSql(7, [3, 4]));
+    expect(sql).toContain(PAGE_FREE);
+    expect(sql.match(/"bookmarks"\."page_index" is null/g)).toHaveLength(1);
+  });
+
+  it('excludes them from the first entry date', () => {
+    const { sql } = render(firstEntryAtSql(7));
+    expect(sql).toContain(`min("bookmarks"."created_at") from "bookmarks" where ("bookmarks"."user_id" = $`);
+    expect(sql).toContain(PAGE_FREE);
   });
 });

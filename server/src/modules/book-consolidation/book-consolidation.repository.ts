@@ -444,7 +444,7 @@ export class BookConsolidationRepository {
     `);
     await tx.execute(sql`update annotations set book_id = ${k}, updated_at = now() where book_id = ${s}`);
 
-    // Three unique keys on bookmarks; a live row beats a tombstone, then the newer edit wins.
+    // Four unique keys on bookmarks; a live row beats a tombstone, then the newer edit wins.
     await tx.execute(sql`
       with pairs as (
         select s.id as s_id, t.id as t_id,
@@ -459,6 +459,8 @@ export class BookConsolidationRepository {
           or (s.cfi is not null and t.cfi = s.cfi)
           or (s.position_seconds is not null and s.cfi is null and t.cfi is null and s.deleted_at is null and t.deleted_at is null
               and t.position_seconds = s.position_seconds)
+          or (s.page_index is not null and s.deleted_at is null and t.deleted_at is null
+              and t.page_index = s.page_index and t.book_file_id = s.book_file_id)
         )
         where s.book_id = ${s}
       )
@@ -919,6 +921,17 @@ export class BookConsolidationRepository {
       sql`y.user_id = x.user_id and y.device_id = x.device_id and y.page = x.page and y.start_time = x.start_time`,
     );
     await survivorWins(sql`book_file_hash_history`, sql`y.file_hash = x.file_hash`);
+    // One live bookmark per (user, book, file, page); the newer edit keeps the page, as with a progress row.
+    await tx.execute(sql`
+      delete from bookmarks x using bookmarks y
+      where x.book_file_id = ${l} and y.book_file_id = ${w} and x.page_index is not null and y.page_index = x.page_index
+        and x.deleted_at is null and y.deleted_at is null and y.user_id = x.user_id and y.book_id = x.book_id and y.updated_at >= x.updated_at
+    `);
+    await tx.execute(sql`
+      delete from bookmarks y using bookmarks x
+      where y.book_file_id = ${w} and x.book_file_id = ${l} and x.page_index is not null and y.page_index = x.page_index
+        and x.deleted_at is null and y.deleted_at is null and y.user_id = x.user_id and y.book_id = x.book_id and x.updated_at > y.updated_at
+    `);
     for (const table of [
       sql`reading_sessions`,
       sql`annotation_positions`,

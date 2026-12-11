@@ -103,7 +103,8 @@ export const NOTEBOOK_SOURCES: Record<NotebookEntryKind, NotebookKindSource> = {
     ownText: [bookmarks.title, bookmarks.note],
     note: bookmarks.note,
     origin: bookmarks.origin,
-    always: [],
+    // A PDF page bookmark has no CFI or position, so a client that lists bookmarks here would show a card it cannot open.
+    always: [sql`${bookmarks.pageIndex} is null`],
   },
   review: {
     kind: 'review',

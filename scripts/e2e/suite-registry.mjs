@@ -1792,6 +1792,7 @@ export const E2E_SUITES = Object.freeze({
     useDedicatedDatabase: true,
     changedPaths: [
       "server/src/modules/annotation/**",
+      "server/src/modules/bookmark/**",
       "server/src/modules/kobo/**",
       "server/src/modules/koreader/**",
       "server/src/modules/position-converter/**",

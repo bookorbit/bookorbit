@@ -105,3 +105,73 @@ describe('BookConsolidationRepository CAWPILE', () => {
     expect(Object.keys(set.mock.calls[2]![0] as object).sort()).toEqual(['endedOn', 'updatedAt']);
   });
 });
+
+describe('BookConsolidationRepository PDF page bookmarks', () => {
+  const run = async (call: (repository: BookConsolidationRepository, tx: never) => Promise<void>) => {
+    const execute = vi.fn().mockResolvedValue({ rows: [] });
+    await call(new BookConsolidationRepository(), { execute } as never);
+    return execute.mock.calls.map(([query]) => flat(query as SQL).trim());
+  };
+  const indexOfStatement = (statements: string[], fragment: string) => statements.findIndex((statement) => statement.includes(fragment));
+
+  describe('merging one book into another', () => {
+    it('pairs a live page bookmark with the live one the kept book holds on the same file and page', async () => {
+      const statements = await run((repository, tx) => repository.moveReaderRows(tx, 1, 2));
+
+      const dedupe = statements[indexOfStatement(statements, 'delete from bookmarks where id in (select loser from pairs)')]!;
+      expect(dedupe).toContain(
+        'or (s.page_index is not null and s.deleted_at is null and t.deleted_at is null and t.page_index = s.page_index and t.book_file_id = s.book_file_id)',
+      );
+      expect(dedupe).toContain('t.book_id = $1 and t.user_id = s.user_id');
+      expect(dedupe).toContain('where s.book_id = $2');
+    });
+
+    it('still lets a live row beat a tombstone and the newer edit win among page pairs', async () => {
+      const statements = await run((repository, tx) => repository.moveReaderRows(tx, 1, 2));
+
+      const dedupe = statements[indexOfStatement(statements, 'delete from bookmarks where id in (select loser from pairs)')]!;
+      expect(dedupe).toContain('when (s.deleted_at is null) <> (t.deleted_at is null) then (case when s.deleted_at is null then t.id else s.id end)');
+      expect(dedupe).toContain('when s.updated_at > t.updated_at then t.id else s.id end as loser');
+    });
+
+    it('drops the losers before it moves any bookmark, so the page index cannot collide', async () => {
+      const statements = await run((repository, tx) => repository.moveReaderRows(tx, 1, 2));
+
+      const dedupe = indexOfStatement(statements, 'delete from bookmarks where id in (select loser from pairs)');
+      const move = indexOfStatement(statements, 'update bookmarks set book_id = $1');
+      expect(dedupe).toBeGreaterThan(-1);
+      expect(move).toBeGreaterThan(dedupe);
+    });
+  });
+
+  describe('retiring a duplicate file', () => {
+    it('removes the older of two live bookmarks on one page before the file ids are repointed', async () => {
+      const statements = await run((repository, tx) => repository.retireFileRow(tx, 11, 12));
+
+      const loserOlder = statements[indexOfStatement(statements, 'delete from bookmarks x using bookmarks y')]!;
+      const survivorOlder = statements[indexOfStatement(statements, 'delete from bookmarks y using bookmarks x')]!;
+      expect(loserOlder).toBe(
+        'delete from bookmarks x using bookmarks y where x.book_file_id = $1 and y.book_file_id = $2 and x.page_index is not null and y.page_index = x.page_index and x.deleted_at is null and y.deleted_at is null and y.user_id = x.user_id and y.book_id = x.book_id and y.updated_at >= x.updated_at',
+      );
+      expect(survivorOlder).toBe(
+        'delete from bookmarks y using bookmarks x where y.book_file_id = $1 and x.book_file_id = $2 and x.page_index is not null and y.page_index = x.page_index and x.deleted_at is null and y.deleted_at is null and y.user_id = x.user_id and y.book_id = x.book_id and x.updated_at > y.updated_at',
+      );
+    });
+
+    it('lets the surviving file keep a tie, as a progress row does', async () => {
+      const statements = await run((repository, tx) => repository.retireFileRow(tx, 11, 12));
+
+      expect(statements[indexOfStatement(statements, 'delete from bookmarks x using bookmarks y')]).toContain('y.updated_at >= x.updated_at');
+      expect(statements[indexOfStatement(statements, 'delete from bookmarks y using bookmarks x')]).toContain('x.updated_at > y.updated_at');
+    });
+
+    it('settles both collisions before the bookmarks are repointed to the surviving file', async () => {
+      const statements = await run((repository, tx) => repository.retireFileRow(tx, 11, 12));
+
+      const repoint = indexOfStatement(statements, 'update bookmarks set book_file_id = $1 where book_file_id = $2');
+      expect(repoint).toBeGreaterThan(-1);
+      expect(indexOfStatement(statements, 'delete from bookmarks x using bookmarks y')).toBeLessThan(repoint);
+      expect(indexOfStatement(statements, 'delete from bookmarks y using bookmarks x')).toBeLessThan(repoint);
+    });
+  });
+});

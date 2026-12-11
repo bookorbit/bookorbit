@@ -115,6 +115,43 @@ describe('reader schema', () => {
     expect(cfiPredicate).not.toContain('deleted_at');
   });
 
+  it('anchors a PDF page bookmark in its own nullable column, apart from the one-based device page', () => {
+    expect(bookmarks.pageIndex.name).toBe('page_index');
+    expect(bookmarks.pageIndex.notNull).toBe(false);
+    expect(bookmarks.pageIndex.getSQLType()).toBe('integer');
+    expect(bookmarks.pageno.name).toBe('pageno');
+  });
+
+  it('keeps one live bookmark per user, book, file and page, and frees a deleted page', () => {
+    const dialect = new PgDialect();
+    const index = getTableConfig(bookmarks).indexes.find((idx) => idx.config.name === 'bookmarks_user_book_file_page_uidx');
+
+    expect(index?.config.unique).toBe(true);
+    expect(index?.config.columns.map((col) => (col as { name: string }).name)).toEqual(['user_id', 'book_id', 'book_file_id', 'page_index']);
+    const predicate = dialect.sqlToQuery(index!.config.where!).sql;
+    expect(predicate).toContain('"page_index" is not null');
+    expect(predicate).toContain('"deleted_at" is null');
+  });
+
+  it('lets a bookmark hold a page index or a CFI or a position, never a mix', () => {
+    const check = getTableConfig(bookmarks).checks.find((c) => c.name === 'bookmarks_page_index_chk');
+
+    expect(check).toBeDefined();
+    const sqlText = new PgDialect().sqlToQuery(check!.value).sql;
+    expect(sqlText).toContain('"page_index" is null or');
+    expect(sqlText).toContain('"page_index" >= 0');
+    expect(sqlText).toContain('"cfi" is null');
+    expect(sqlText).toContain('"position_seconds" is null');
+  });
+
+  it('keeps the CFI and audio position indexes clear of page rows', () => {
+    const dialect = new PgDialect();
+    const predicates = new Map(getTableConfig(bookmarks).indexes.map((idx) => [idx.config.name, idx.config.where]));
+
+    expect(dialect.sqlToQuery(predicates.get('bookmarks_user_book_cfi_uidx')!).sql).toContain('"cfi" is not null');
+    expect(dialect.sqlToQuery(predicates.get('bookmarks_user_book_pos_uidx')!).sql).toContain('"position_seconds" is not null');
+  });
+
   it('keeps reader preference uniqueness scoped to user and format/file', () => {
     const defaultConfig = getTableConfig(readerDefaultPreferences);
     const perBookConfig = getTableConfig(readerPreferences);

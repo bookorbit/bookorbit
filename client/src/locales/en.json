@@ -16062,6 +16062,8 @@
       "loadingAnnotations": "Loading PDF highlights",
       "loadMoreAnnotations": "Load more highlights",
       "loadingMoreAnnotations": "Loading more highlights…",
+      "bookmarksLoadError": "Could not load bookmarks for this PDF.",
+      "loadingBookmarks": "Loading PDF bookmarks",
       "sidebar": {
         "pages": "Pages",
         "contents": "Contents",

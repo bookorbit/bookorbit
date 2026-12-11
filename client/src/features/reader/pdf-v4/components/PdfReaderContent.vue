@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, ExternalLink, LoaderCircle } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 import { DocumentGate, useDocument, usePageList } from '@embedpdf/vue/runtime'
 import { SelectionMenu } from '@embedpdf/vue/selection'
 import { useStage, useStageEvent, useStageState, type StageCapability, type StageSettings, type StageSettingsChangedEvent } from '@embedpdf/vue/stage'
@@ -15,10 +16,12 @@ import PdfReaderSidebar from './PdfReaderSidebar.vue'
 import PdfReaderToolbar from './PdfReaderToolbar.vue'
 import { toPageRange } from '../pdf-pagination'
 import { fromStageZoom, fromStageZoomMode, pdfStageRules, toStageFlow, toStageSpread } from '../pdf-viewer-utils'
+import { usePdfBookmarks, type PdfPageBookmark } from '../composables/usePdfBookmarks'
 import { usePdfFullscreenChrome } from '../composables/usePdfFullscreenChrome'
 import { usePdfHighlights } from '../composables/usePdfHighlights'
 import { usePdfInteractionMode } from '../composables/usePdfInteractionMode'
 import { usePdfSidebarLayout, type PdfSidebarTab } from '../composables/usePdfSidebarLayout'
+import BookmarkEditDialog from '../../epub/components/BookmarkEditDialog.vue'
 import NoteDialog from '../../shared/components/NoteDialog.vue'
 import PdfSelectionPopup from './PdfSelectionPopup.vue'
 
@@ -55,6 +58,7 @@ const pendingExternalUrl = ref<URL | null>(null)
 const currentScrollMode = ref<PdfReaderSettings['scrollMode']>(props.settings.scrollMode)
 const currentSpreadPreference = ref<PdfReaderSettings['spread']>(props.settings.spread)
 const currentPageIndexes = ref<number[]>([])
+const editingBookmark = ref<PdfPageBookmark | null>(null)
 let initialPageRestored = false
 let restoringPage: number | null = null
 let previewingZoom = false
@@ -71,7 +75,11 @@ const pageLabel = computed(() => {
 const zoomPercent = computed(() => Math.round(zoomLevel.value * 100))
 const currentZoomMode = computed(() => fromStageZoomMode(zoomMode.value))
 const externalHost = computed(() => pendingExternalUrl.value?.hostname ?? '')
-const hasOpenUi = computed(() => sidebar.open.value || settingsOpen.value || pendingExternalUrl.value !== null)
+const visiblePageIndexes = computed(() => {
+  const { start, end } = pageRange.value
+  return Array.from({ length: end - start + 1 }, (_, offset) => start - 1 + offset)
+})
+const hasOpenUi = computed(() => sidebar.open.value || settingsOpen.value || pendingExternalUrl.value !== null || editingBookmark.value !== null)
 const {
   pinned: headerPinned,
   visible: headerVisible,
@@ -79,6 +87,11 @@ const {
   togglePinned: toggleHeaderPinned,
 } = usePdfFullscreenChrome(isFullscreen, hasOpenUi)
 const highlights = usePdfHighlights({ bookId: props.bookId, fileId: props.fileId })
+const bookmarks = usePdfBookmarks({
+  bookId: () => props.bookId,
+  fileId: () => props.fileId,
+  visiblePages: visiblePageIndexes,
+})
 
 // Every Stage call throws while no document is open: a button pressed during opening does nothing.
 function withStage(action: (capability: StageCapability) => void) {
@@ -199,6 +212,57 @@ function handleRetryHighlights() {
 
 function handleLoadMoreHighlights() {
   void highlights.loadMore()
+}
+
+async function loadBookmarks() {
+  await bookmarks.load()
+  if (bookmarks.loadError.value) toast.error(t('reader.toast.marksLoadFailed'))
+}
+
+function handleRetryBookmarks() {
+  void bookmarks.load()
+}
+
+async function toggleBookmark() {
+  const { action, ok } = await bookmarks.toggleVisible(t('reader.pdf.sidebar.page', { page: pageRange.value.start }))
+  if (ok) return
+  if (action === 'remove') toast.error(t('reader.toast.bookmarkDeleteFailed'))
+  else toast.error(t('reader.toast.bookmarkSaveFailed'))
+}
+
+function handleToggleBookmark() {
+  void toggleBookmark()
+}
+
+function handleNavigateBookmark(bookmark: PdfPageBookmark) {
+  handleSelectPage(bookmark.pageIndex)
+  if (sidebar.layout.value === 'sheet') sidebar.close()
+}
+
+function handleEditBookmark(bookmark: PdfPageBookmark) {
+  editingBookmark.value = bookmark
+}
+
+async function saveBookmarkEdit(id: number, title: string, note: string | null) {
+  if (!(await bookmarks.update(id, title, note))) toast.error(t('reader.toast.bookmarkUpdateFailed'))
+}
+
+function handleBookmarkEditSave(title: string, note: string | null) {
+  const bookmark = editingBookmark.value
+  editingBookmark.value = null
+  if (bookmark) void saveBookmarkEdit(bookmark.id, title, note)
+}
+
+function handleBookmarkEditCancel() {
+  editingBookmark.value = null
+}
+
+async function deleteBookmark(id: number) {
+  if (!(await bookmarks.remove(id))) toast.error(t('reader.toast.bookmarkDeleteFailed'))
+}
+
+function handleDeleteBookmark(id: number) {
+  void deleteBookmark(id)
 }
 
 function handleScrollMode(mode: PdfReaderSettings['scrollMode']) {
@@ -329,7 +393,7 @@ function handleKeydown(event: KeyboardEvent) {
     sidebar.selectTab('search')
     return
   }
-  if (editing) return
+  if (editing || editingBookmark.value) return
 
   if (event.key === 'Escape') {
     if (pendingExternalUrl.value) handleCancelExternalLink()
@@ -357,6 +421,9 @@ function handleKeydown(event: KeyboardEvent) {
   } else if (event.key === '0') {
     event.preventDefault()
     handleZoom(currentZoomMode.value === 'custom' ? 'fit-page' : currentZoomMode.value)
+  } else if (event.key.toLowerCase() === 'b' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault()
+    handleToggleBookmark()
   }
 }
 
@@ -371,6 +438,8 @@ watch(
   },
   { immediate: true },
 )
+
+watch([() => props.bookId, () => props.fileId], () => void loadBookmarks(), { immediate: true })
 
 watch(
   () => props.settings.scrollMode,
@@ -410,6 +479,7 @@ onUnmounted(() => {
       :fullscreen="isFullscreen"
       :fullscreen-supported="isFullscreenSupported"
       :header-pinned="headerPinned"
+      :bookmarked="bookmarks.currentBookmarked.value"
       :peek-mode="props.peekMode"
       @back="handleBack"
       @previous-page="handlePreviousPage"
@@ -422,6 +492,7 @@ onUnmounted(() => {
       @select-tool="handleSelectTool"
       @toggle-fullscreen="toggleFullscreen"
       @toggle-header-pin="toggleHeaderPinned"
+      @toggle-bookmark="handleToggleBookmark"
       @update:settings-open="handleSettingsOpen"
       @start-reading="handleStartReading"
     >
@@ -455,6 +526,10 @@ onUnmounted(() => {
         :loading="highlights.loading.value"
         :loading-more="highlights.loadingMore.value"
         :has-more="highlights.hasMore.value"
+        :bookmarks="bookmarks.bookmarks.value"
+        :visible-pages="visiblePageIndexes"
+        :bookmarks-loading="bookmarks.loading.value"
+        :bookmarks-load-error="bookmarks.loadError.value"
         @close="handleSidebarClose"
         @update:active-tab="handleSidebarTab"
         @update:width="handleSidebarWidth"
@@ -463,6 +538,10 @@ onUnmounted(() => {
         @delete-highlight="handleDeleteHighlight"
         @retry-highlights="handleRetryHighlights"
         @load-more-highlights="handleLoadMoreHighlights"
+        @navigate-bookmark="handleNavigateBookmark"
+        @edit-bookmark="handleEditBookmark"
+        @delete-bookmark="handleDeleteBookmark"
+        @retry-bookmarks="handleRetryBookmarks"
       />
 
       <div class="relative min-w-0 flex-1 overflow-hidden" @wheel.passive="handleReaderActivity">
@@ -568,6 +647,14 @@ onUnmounted(() => {
       @update:modelValue="handleHighlightNoteText"
       @save="handleHighlightSaveNote"
       @cancel="handleHighlightCancelNote"
+    />
+
+    <BookmarkEditDialog
+      v-if="editingBookmark"
+      :title="editingBookmark.title"
+      :note="editingBookmark.note"
+      @save="handleBookmarkEditSave"
+      @cancel="handleBookmarkEditCancel"
     />
   </div>
 </template>

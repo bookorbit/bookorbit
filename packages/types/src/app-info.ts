@@ -200,6 +200,11 @@ export const SERVER_FEATURES = [
    * read from the requesting reader's book-level CAWPILE rating.
    */
   "cawpile-rules",
+  /**
+   * `POST /books/:id/bookmarks` accepts `page` with `bookFileId` for a PDF, `GET /books/:id/bookmarks`
+   * accepts `kind=page`, and bookmark responses carry `bookFileId` and `pageIndex`.
+   */
+  "pdf-page-bookmarks",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

@@ -12,6 +12,8 @@ export class BookmarkResponseDto {
   clientId!: string;
   origin!: string;
   chapterId!: string | null;
+  bookFileId!: number | null;
+  pageIndex!: number | null;
 
   static from(row: BookmarkRow): BookmarkResponseDto {
     const dto = new BookmarkResponseDto();
@@ -26,6 +28,8 @@ export class BookmarkResponseDto {
     dto.clientId = row.clientId;
     dto.origin = row.origin;
     dto.chapterId = row.chapterId ?? null;
+    dto.bookFileId = row.bookFileId ?? null;
+    dto.pageIndex = row.pageIndex ?? null;
     return dto;
   }
 }

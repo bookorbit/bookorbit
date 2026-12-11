@@ -24,6 +24,7 @@ function mountToolbar(overrides: Partial<InstanceType<typeof PdfReaderToolbar>['
       fullscreen: false,
       fullscreenSupported: true,
       headerPinned: false,
+      bookmarked: false,
       ...overrides,
     },
     global: {
@@ -95,6 +96,27 @@ describe('PdfReaderToolbar', () => {
 
     await toggle.trigger('click')
     expect(sheet.emitted('toggleSidebar')).toHaveLength(1)
+  })
+
+  it('toggles the bookmark of the page from a button that is always shown', async () => {
+    const wrapper = mountToolbar()
+    const button = wrapper.get('button[aria-label="Toggle bookmark"]')
+
+    expect(button.attributes('aria-pressed')).toBe('false')
+    expect(button.classes()).not.toContain('hidden')
+    expect(button.classes().join(' ')).not.toMatch(/(^|\s)(md|sm|lg):/)
+
+    await button.trigger('click')
+    expect(wrapper.emitted('toggleBookmark')).toHaveLength(1)
+  })
+
+  it('reads as pressed while the page is bookmarked', () => {
+    const marked = mountToolbar({ bookmarked: true })
+    const button = marked.get('button[aria-label="Toggle bookmark"]')
+
+    expect(button.attributes('aria-pressed')).toBe('true')
+    expect(button.classes()).toContain('!text-primary')
+    expect(marked.findAll('button[aria-label="Toggle bookmark"]')).toHaveLength(1)
   })
 
   it('shows the header pin only while fullscreen', async () => {

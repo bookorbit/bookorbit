@@ -23,6 +23,7 @@ describe('BookmarkController', () => {
 
   const service = {
     getBookmarks: vi.fn(),
+    getPageBookmarks: vi.fn(),
     createBookmark: vi.fn(),
     updateBookmark: vi.fn(),
     deleteBookmark: vi.fn(),
@@ -42,9 +43,45 @@ describe('BookmarkController', () => {
     expect(service.getBookmarks).toHaveBeenCalledWith(5, user);
   });
 
+  it('passes the reader file to the CFI list', async () => {
+    service.getBookmarks.mockResolvedValue([]);
+
+    await controller.getBookmarks(5, user, { readerFileId: 12 });
+
+    expect(service.getBookmarks).toHaveBeenCalledWith(5, user, 12);
+    expect(service.getPageBookmarks).not.toHaveBeenCalled();
+  });
+
+  it('lists PDF page bookmarks for kind=page without touching the CFI list', async () => {
+    service.getPageBookmarks.mockResolvedValue([]);
+
+    await controller.getBookmarks(5, user, { kind: 'page' });
+
+    expect(service.getPageBookmarks).toHaveBeenCalledWith(5, user, undefined);
+    expect(service.getBookmarks).not.toHaveBeenCalled();
+  });
+
+  it('narrows the page list to the reader file', async () => {
+    service.getPageBookmarks.mockResolvedValue([]);
+
+    await controller.getBookmarks(5, user, { kind: 'page', readerFileId: 12 });
+
+    expect(service.getPageBookmarks).toHaveBeenCalledWith(5, user, 12);
+    expect(service.getBookmarks).not.toHaveBeenCalled();
+  });
+
   it('delegates createBookmark with payload and user', async () => {
     const dto: CreateBookmarkDto = { cfi: 'epubcfi(/6/2)', title: 'Chapter 1' };
     service.createBookmark.mockResolvedValue({ id: 1 });
+
+    await controller.createBookmark(5, dto, user);
+
+    expect(service.createBookmark).toHaveBeenCalledWith(5, user, dto);
+  });
+
+  it('delegates a page createBookmark unchanged', async () => {
+    const dto: CreateBookmarkDto = { page: 4, bookFileId: 12, title: 'Page 5' };
+    service.createBookmark.mockResolvedValue({ id: 2 });
 
     await controller.createBookmark(5, dto, user);
 

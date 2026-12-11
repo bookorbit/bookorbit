@@ -15,6 +15,8 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ back: mockRouterBack, replace: mockRouterReplace }),
 }))
 
+vi.mock('vue-sonner', () => ({ toast: { error: vi.fn<(message: string) => void>() } }))
+
 const mockApi = vi.hoisted(() => vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>())
 vi.mock('@/lib/api', () => ({ api: mockApi }))
 

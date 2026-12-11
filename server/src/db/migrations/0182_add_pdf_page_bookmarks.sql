@@ -1,0 +1,3 @@
+ALTER TABLE "bookmarks" ADD COLUMN "page_index" integer;--> statement-breakpoint
+CREATE UNIQUE INDEX "bookmarks_user_book_file_page_uidx" ON "bookmarks" USING btree ("user_id","book_id","book_file_id","page_index") WHERE "bookmarks"."page_index" is not null and "bookmarks"."deleted_at" is null;--> statement-breakpoint
+ALTER TABLE "bookmarks" ADD CONSTRAINT "bookmarks_page_index_chk" CHECK ("bookmarks"."page_index" is null or ("bookmarks"."page_index" >= 0 and "bookmarks"."cfi" is null and "bookmarks"."position_seconds" is null));
