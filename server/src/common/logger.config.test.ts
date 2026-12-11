@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+
 import { markHttpLogAsDebug } from './utils/http-log-level.utils';
 
 type LoggerConfigModule = typeof import('./logger.config');
@@ -28,7 +30,7 @@ describe('loggerConfig', () => {
     expect(config.pinoHttp).toEqual(
       expect.objectContaining({
         transport: expect.objectContaining({
-          target: 'pino-pretty',
+          target: createRequire(__filename).resolve('pino-pretty'),
         }),
       }),
     );

@@ -9,8 +9,8 @@ import { pathToFileURL } from "node:url";
 import { pino } from "pino";
 import { pipeline } from "../dist/pipeline.js";
 
-// Covers patches/@storyteller__epub: the EPUB 2 upgrade adds a contents document, and many EPUB 2
-// books already use "nav" for one of their own pages.
+// The EPUB 2 upgrade adds a contents document, and many EPUB 2 books already use "nav" for one of
+// their own pages. @storyteller/epub picks a free id for the new document.
 test("an EPUB 2 that already uses the nav ids for its own pages can be marked up", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "read-aloud-epub2-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -27,8 +27,8 @@ test("an EPUB 2 that already uses the nav ids for its own pages can be marked up
   const manifest = await readManifest(context.paths.markedEpubPath);
   assert.equal(manifest.nav.href, "nav.xhtml");
   assert.equal(manifest["nav-1"].href, "chapter.xhtml");
-  assert.equal(manifest["nav-2"].href, "nav1.xhtml");
-  assert.deepEqual(manifest["nav-2"].properties, ["nav"]);
+  assert.equal(manifest.nav1.href, "nav1.xhtml");
+  assert.deepEqual(manifest.nav1.properties, ["nav"]);
 });
 
 function writeEpub2(root) {
