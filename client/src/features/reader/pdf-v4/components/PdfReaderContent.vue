@@ -95,6 +95,8 @@ const {
   pinned: headerPinned,
   visible: headerVisible,
   reveal: revealHeader,
+  revealFromTop: revealHeaderFromTop,
+  trackPointer: trackHeaderPointer,
   togglePinned: toggleHeaderPinned,
 } = usePdfFullscreenChrome(isFullscreen, hasOpenUi)
 const highlights = usePdfHighlights({ bookId: props.bookId, fileId: props.fileId })
@@ -127,12 +129,10 @@ function handleBack() {
 }
 
 function handlePreviousPage() {
-  revealHeader()
   withStage((capability) => capability.previousPage())
 }
 
 function handleNextPage() {
-  revealHeader()
   withStage((capability) => capability.nextPage())
 }
 
@@ -405,7 +405,17 @@ function handleStageSettingsChanged(event: StageSettingsChangedEvent) {
   if (!previewingZoom && event.changedKeys.includes('zoom')) saveZoom(event.settings.zoom)
 }
 
-function handleReaderActivity() {
+// A touch only produces a pointermove while dragging, which is reading, not reaching for the toolbar.
+function handlePointerMove(event: PointerEvent) {
+  if (event.pointerType === 'touch') return
+  trackHeaderPointer(event.clientY)
+}
+
+function handlePointerDown(event: PointerEvent) {
+  revealHeaderFromTop(event.clientY)
+}
+
+function handleToolbarKeydown() {
   revealHeader()
 }
 
@@ -428,7 +438,7 @@ function handleScreenScrollKey(event: KeyboardEvent) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  revealHeader()
+  if (event.key === 'Tab') revealHeader()
   const target = event.target as HTMLElement | null
   const editing = target?.matches('input, textarea, select, button, a, [role="button"], [role="menuitem"], [contenteditable="true"]') === true
 
@@ -511,7 +521,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-hidden bg-background" @mousemove="handleReaderActivity" @pointerdown="handleReaderActivity">
+  <div class="flex h-full min-h-0 flex-col overflow-hidden bg-background" @pointermove="handlePointerMove" @pointerdown="handlePointerDown">
     <PdfReaderToolbar
       v-show="headerVisible"
       :current-page-start="pageRange.start"
@@ -528,6 +538,7 @@ onUnmounted(() => {
       :header-pinned="headerPinned"
       :bookmarked="bookmarks.currentBookmarked.value"
       :peek-mode="props.peekMode"
+      @keydown="handleToolbarKeydown"
       @back="handleBack"
       @previous-page="handlePreviousPage"
       @next-page="handleNextPage"
@@ -591,7 +602,7 @@ onUnmounted(() => {
         @retry-bookmarks="handleRetryBookmarks"
       />
 
-      <div class="relative min-w-0 flex-1 overflow-hidden" @wheel.passive="handleReaderActivity">
+      <div class="relative min-w-0 flex-1 overflow-hidden">
         <DocumentGate>
           <template #fallback>
             <div class="absolute inset-0 flex items-center justify-center bg-background">

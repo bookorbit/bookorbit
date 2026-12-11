@@ -849,4 +849,134 @@ describe('PdfReaderContent', () => {
       expect(mocks.scrollBy).not.toHaveBeenCalled()
     })
   })
+
+  describe('the fullscreen toolbar', () => {
+    const HIDE_AFTER_MS = 2500
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    function isHidden(toolbar: VueWrapper) {
+      return (toolbar.attributes('style') ?? '').includes('display: none')
+    }
+
+    async function readInFullscreen() {
+      vi.useFakeTimers()
+      const wrapper = mountContent(1)
+      const toolbar = wrapper.findComponent(ToolbarStub)
+      fullscreen.value = true
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS)
+      expect(isHidden(toolbar)).toBe(true)
+      return { wrapper, toolbar }
+    }
+
+    async function settle() {
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+
+    const readingInteractions: { name: string; act: (wrapper: VueWrapper) => void }[] = [
+      {
+        name: 'moving the mouse over the page',
+        act: (w) => {
+          void w.trigger('mousemove', { clientY: 400 })
+          void w.trigger('pointermove', { clientY: 400, pointerType: 'mouse' })
+        },
+      },
+      { name: 'clicking the page', act: (w) => void w.trigger('pointerdown', { clientY: 400, pointerType: 'mouse' }) },
+      { name: 'tapping the page', act: (w) => void w.trigger('pointerdown', { clientY: 400, pointerType: 'touch' }) },
+      { name: 'dragging a finger across the top edge', act: (w) => void w.trigger('pointermove', { clientY: 10, pointerType: 'touch' }) },
+      { name: 'scrolling the wheel', act: (w) => void w.findComponent({ name: 'DocumentGate' }).trigger('wheel', { clientY: 10 }) },
+      { name: 'pressing an arrow key', act: () => void press('ArrowDown') },
+      { name: 'pressing a letter key', act: () => void press('x') },
+      { name: 'turning a page by keyboard', act: () => void press('ArrowRight') },
+      { name: 'turning a page', act: (w) => void w.findComponent(ToolbarStub).vm.$emit('nextPage') },
+      { name: 'turning back a page', act: (w) => void w.findComponent(ToolbarStub).vm.$emit('previousPage') },
+    ]
+
+    it.each(readingInteractions)('stays hidden while $name', async ({ act }) => {
+      const { wrapper, toolbar } = await readInFullscreen()
+
+      act(wrapper)
+      await settle()
+
+      expect(isHidden(toolbar)).toBe(true)
+    })
+
+    it('shows when the mouse reaches the top edge, and only within the top zone', async () => {
+      const { wrapper, toolbar } = await readInFullscreen()
+
+      await wrapper.trigger('pointermove', { clientY: 81, pointerType: 'mouse' })
+      expect(isHidden(toolbar)).toBe(true)
+
+      await wrapper.trigger('pointermove', { clientY: 80, pointerType: 'mouse' })
+      expect(isHidden(toolbar)).toBe(false)
+    })
+
+    it('shows on a tap or click near the top edge, then hides again', async () => {
+      const { wrapper, toolbar } = await readInFullscreen()
+
+      await wrapper.trigger('pointerdown', { clientY: 20, pointerType: 'touch' })
+      expect(isHidden(toolbar)).toBe(false)
+      await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS)
+      expect(isHidden(toolbar)).toBe(true)
+
+      await wrapper.trigger('pointerdown', { clientY: 20, pointerType: 'mouse' })
+      expect(isHidden(toolbar)).toBe(false)
+    })
+
+    it('stays up while the pointer rests in the top zone and hides once it has left', async () => {
+      const { wrapper, toolbar } = await readInFullscreen()
+
+      await wrapper.trigger('pointermove', { clientY: 20, pointerType: 'mouse' })
+      await vi.advanceTimersByTimeAsync(10 * HIDE_AFTER_MS)
+      expect(isHidden(toolbar)).toBe(false)
+
+      await wrapper.trigger('pointermove', { clientY: 400, pointerType: 'mouse' })
+      await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS - 1)
+      expect(isHidden(toolbar)).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(isHidden(toolbar)).toBe(true)
+    })
+
+    it('shows when Tab starts moving focus, so the keyboard can reach it', async () => {
+      const { toolbar } = await readInFullscreen()
+
+      press('Tab')
+      await settle()
+
+      expect(isHidden(toolbar)).toBe(false)
+      await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS)
+      expect(isHidden(toolbar)).toBe(true)
+    })
+
+    it('keeps the toolbar up while keys are pressed on it', async () => {
+      const { toolbar } = await readInFullscreen()
+      press('Tab')
+      await settle()
+
+      await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS - 500)
+      await toolbar.trigger('keydown', { key: 'Enter' })
+      await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS - 500)
+      expect(isHidden(toolbar)).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(500)
+      expect(isHidden(toolbar)).toBe(true)
+    })
+
+    it('forgets where the pointer was when fullscreen starts', async () => {
+      vi.useFakeTimers()
+      const wrapper = mountContent(1)
+      const toolbar = wrapper.findComponent(ToolbarStub)
+      await wrapper.trigger('pointermove', { clientY: 20, pointerType: 'mouse' })
+
+      fullscreen.value = true
+      await settle()
+      await vi.advanceTimersByTimeAsync(HIDE_AFTER_MS)
+
+      expect(isHidden(toolbar)).toBe(true)
+    })
+  })
 })
