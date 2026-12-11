@@ -4,7 +4,7 @@ import { Permission, STORY_GUIDE_FEATURE, type StoryGuideChangedEvent } from '@b
 import { Server, Socket } from 'socket.io';
 
 import { BookChangesService } from '../../common/book-changes/book-changes.service';
-import type { RequestUser } from '../../common/types/request-user';
+import { apiKeyCredentialOf, type RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { rejectSocketConnection, resolveSocketUser, trackSocketHandshake } from '../../common/utils/ws-auth.utils';
 import { wsCorsOrigin } from '../../common/utils/ws-cors.utils';
@@ -13,7 +13,6 @@ import { AuthenticatorService } from '../auth/authenticator.service';
 import { BookService } from '../book/book.service';
 import { StoryGuideCopiesRepository } from './copies/story-guide-copies.repository';
 import { StoryGuideCopiesService } from './copies/story-guide-copies.service';
-import { StoryGuideImportChecks } from './sharing/story-guide-import-checks.service';
 import { StoryTextService } from './story-text.service';
 
 /** Changes heard within this window go out together, so a build's many writes reach a page as a few events. */
@@ -21,6 +20,8 @@ export const STORY_GUIDE_PUSH_MS = 500;
 
 /** Books one socket may watch at once: a page watches one, so this only bounds a misbehaving client. */
 export const STORY_GUIDE_WATCH_LIMIT = 20;
+
+const QUEUE_ROOM = 'story-guide:queue';
 
 function bookRoom(bookId: number): string {
   return `story-guide:book:${bookId}`;
@@ -35,8 +36,8 @@ function isBookId(value: unknown): value is number {
  *
  * A socket watches a book only after the same access check as the status route, and the events say
  * which book changed and nothing else: what the viewer may see of the job comes from the status
- * route. `story-guide:queue-changed` is a broadcast with no payload, sent when any job changes
- * status, because that can move the place of every queued job.
+ * route. `story-guide:queue-changed` goes to authorized sockets when any job changes status,
+ * because that can move the place of every queued job.
  */
 @WebSocketGateway({ namespace: '/story-guides', cors: { origin: wsCorsOrigin() } })
 export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit, OnModuleDestroy {
@@ -50,7 +51,6 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
   private readonly handleChange = (change: AiJobChange): void => this.note(change);
   private stopHearingTexts: (() => void) | null = null;
   private stopHearingCopies: (() => void) | null = null;
-  private stopHearingImports: (() => void) | null = null;
 
   constructor(
     private readonly authenticator: AuthenticatorService,
@@ -60,7 +60,6 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
     private readonly bookChanges: BookChangesService,
     private readonly copies: StoryGuideCopiesService,
     private readonly copiesRepository: StoryGuideCopiesRepository,
-    private readonly imports: StoryGuideImportChecks,
   ) {}
 
   onModuleInit(): void {
@@ -68,7 +67,6 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
     // A page showing "Checking this book" is waiting for exactly this.
     this.stopHearingTexts = this.texts.onComputed((bookId) => this.noteBook(bookId));
     this.stopHearingCopies = this.copies.onCarried((bookIds) => bookIds.forEach((bookId) => this.noteBook(bookId)));
-    this.stopHearingImports = this.imports.onChecked((bookId) => this.noteBook(bookId));
   }
 
   onModuleDestroy(): void {
@@ -77,8 +75,6 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
     this.stopHearingTexts = null;
     this.stopHearingCopies?.();
     this.stopHearingCopies = null;
-    this.stopHearingImports?.();
-    this.stopHearingImports = null;
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
   }
@@ -128,7 +124,7 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
     this.queueChanged = false;
     if (!this.server) return;
     this.send(books);
-    if (queueChanged) this.server.emit('story-guide:queue-changed');
+    if (queueChanged) this.server.to(QUEUE_ROOM).emit('story-guide:queue-changed');
     // A copy shows the progress of the guide it follows.
     if (built.length === 0) return;
     const following = await this.copiesRepository.booksWithCopiesFrom(built).catch(() => []);
@@ -171,10 +167,12 @@ export class StoryGuidesGateway implements OnGatewayConnection, OnGatewayDisconn
   private async authenticate(client: Socket): Promise<RequestUser | null> {
     try {
       const user = await this.authenticator.authenticateSocket(client);
+      if (apiKeyCredentialOf(user)) throw new ForbiddenException('API keys cannot follow story guides');
       // Read once at connect: a permission taken away mid session is caught by the token version.
       if (!user.isSuperuser && !user.permissions.includes(Permission.LibraryGenerateStoryGuide)) {
         throw new ForbiddenException('Missing permission: library_generate_story_guide');
       }
+      await client.join(QUEUE_ROOM);
       (client.data as Record<string, unknown>).user = user;
       this.logger.debug(`[story_guide.ws_connection] [start] userId=${user.id} socketId=${client.id} - websocket connected`);
       return user;

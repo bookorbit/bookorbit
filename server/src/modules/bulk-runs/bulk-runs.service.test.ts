@@ -305,6 +305,17 @@ describe('BulkRunsService', () => {
     });
   });
 
+  it('protects Story Guide batch results from API keys while allowing other batch types', async () => {
+    const { service, repo } = setup();
+    const guideRun = row({ kind: 'book-story-guide', status: 'interrupted' });
+    repo.findById.mockResolvedValue(guideRun);
+    await expect(service.readable(RUN_ID, keyActor)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.continueRun(RUN_ID, keyActor)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.readable(RUN_ID, editor)).resolves.toBe(guideRun);
+    repo.findById.mockResolvedValue(row({ kind: 'book-read-aloud' }));
+    await expect(service.readable(RUN_ID, keyActor)).resolves.toMatchObject({ kind: 'book-read-aloud' });
+  });
+
   describe('dismiss', () => {
     it('moves a failed run out of Failed', async () => {
       const { service, repo, jobChanges } = setup();

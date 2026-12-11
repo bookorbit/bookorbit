@@ -163,7 +163,9 @@ export class BulkRunsService {
   /** A run its requester or a manager may read; anyone else cannot tell it from a missing one. */
   async readable(runId: string, viewer: RequestUser): Promise<BulkRunRow> {
     const run = await this.repo.findById(runId);
-    if (!run || (run.requestedBy !== viewer.id && !managesBulkRuns(viewer))) throw new NotFoundException('Bulk run not found');
+    if (!run || (run.kind === 'book-story-guide' && apiKeyCredentialOf(viewer)) || (run.requestedBy !== viewer.id && !managesBulkRuns(viewer))) {
+      throw new NotFoundException('Bulk run not found');
+    }
     return run;
   }
 

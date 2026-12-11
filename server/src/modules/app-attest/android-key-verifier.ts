@@ -39,6 +39,7 @@ export interface AndroidAttestationInput {
 }
 
 export interface AttestedAndroidKey extends AttestedKey {
+  verifiedBoot: boolean;
   /** Serial numbers above the leaf, lowercase hex, for Google's revocation list; empty for a chain not anchored at Google. */
   revocableSerials: string[];
 }
@@ -62,7 +63,7 @@ export function verifyAndroidAttestation(input: AndroidAttestationInput, policy:
     throw new AppAttestVerificationError('certificate chain does not reach a trusted root');
   }
 
-  const description = keyDescriptionOf(input.chain[0]);
+  const description = keyDescriptionOf(input.chain);
   if (!description.challenge.equals(input.challenge)) throw new AppAttestVerificationError('challenge mismatch');
 
   const hardware =
@@ -83,12 +84,14 @@ export function verifyAndroidAttestation(input: AndroidAttestationInput, policy:
 
   const environment = hardware && !identity.development ? 'production' : 'development';
   if (environment === 'development' && !policy.allowDevelopment) throw new AppAttestVerificationError('development attestations are not accepted');
+  const root = enforced.rootOfTrust;
 
   return {
     keyId: keyIdBytes.toString('base64'),
     publicKeyPem: leaf.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
     appId: identity.packageName,
     environment,
+    verifiedBoot: hardware && root?.verifiedBootState === VERIFIED_BOOT_STATE.verified && root.deviceLocked,
     revocableSerials: anchoredAtGoogle ? certificates.slice(1).map((certificate) => normalizeSerial(certificate.serialNumber)) : [],
   };
 }
@@ -140,9 +143,13 @@ function isSelfSigned(certificate: X509Certificate): boolean {
   return certificate.checkIssued(certificate) && certificate.verify(certificate.publicKey);
 }
 
-function keyDescriptionOf(leafDer: Buffer): KeyDescription {
+function keyDescriptionOf(chain: Buffer[]): KeyDescription {
   try {
-    const extension = certificateExtension(leafDer, KEY_DESCRIPTION_OID);
+    // Only the extension closest to the trust anchor describes a key vouched for by the keystore.
+    if (chain.slice(1).some((certificate) => certificateExtension(certificate, KEY_DESCRIPTION_OID))) {
+      throw new AppAttestVerificationError('attestation does not describe the leaf key');
+    }
+    const extension = certificateExtension(chain[0], KEY_DESCRIPTION_OID);
     if (!extension) throw new AppAttestVerificationError('certificate has no key description');
     return parseKeyDescription(extension);
   } catch (error) {

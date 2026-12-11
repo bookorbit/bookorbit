@@ -1,7 +1,6 @@
 import type { StoryGuidePayloadV1 } from '@bookorbit/types';
 
 import { AI_JOB_CHANGED, AiJobChanges } from '../../ai-jobs/ai-job-changes.service';
-import { PRINT_VERSION } from '../print/print-rules';
 import { publicDomainGuide } from '../print/public-domain-guide.testing';
 import { guideAnchors } from '../print/spots';
 import type { StoryFit } from '../print/story-print';
@@ -54,9 +53,7 @@ describe('StoryGuideCopiesService', () => {
     const artifacts: Record<string, { sha256: string; copyOf: string | null }> = {};
     const repository = {
       guidesWithoutPrint: vi.fn().mockResolvedValue([]),
-      findPrint: vi.fn().mockResolvedValue(null),
       savePrint: vi.fn().mockResolvedValue(undefined),
-      hints: vi.fn().mockResolvedValue({ title: 'A', authors: [], isbns: [], series: null }),
       printsToLookAround: vi.fn().mockResolvedValue([]),
       lookedAround: vi.fn().mockResolvedValue(undefined),
       textsLike: vi.fn().mockResolvedValue([]),
@@ -256,61 +253,22 @@ describe('StoryGuideCopiesService', () => {
     expect(repository.savePrint).toHaveBeenCalledWith(expect.objectContaining({ textKey: 'copy', artifactSha256: 'sha-copy', letters: 9 }));
   });
 
-  it('keeps the print it makes for a file, and hands out the stored one from then on', async () => {
-    const { service, repository, reader, artifacts } = setup();
-    artifacts.copy = { sha256: 'sha-copy', copyOf: null };
-    const first = await service.guideWithPrint('copy');
-    expect(repository.savePrint).toHaveBeenCalledExactlyOnceWith(first!.print);
-    repository.findPrint.mockResolvedValue({ ...first!.print, version: PRINT_VERSION });
-    await service.guideWithPrint('copy');
-    expect(reader).toHaveBeenCalledOnce();
-    service.onModuleDestroy();
-  });
-
-  it('reads a book once when its print is wanted twice at once', async () => {
-    const { service, repository, reader, artifacts } = setup();
-    artifacts.copy = { sha256: 'sha-copy', copyOf: null };
-    repository.guidesWithoutPrint.mockResolvedValueOnce([{ textKey: 'copy', sha256: 'sha-copy' }]);
-    const [first, second] = await Promise.all([service.guideWithPrint('copy'), service.guideWithPrint('copy'), (service.wake(), service.idle())]);
-    expect(second!.print).toBe(first!.print);
-    expect(reader).toHaveBeenCalledOnce();
-    expect(repository.savePrint).toHaveBeenCalledOnce();
-    service.onModuleDestroy();
-  });
-
-  it('keeps no print for a guide that is a copy', async () => {
-    const { service, repository, artifacts } = setup();
-    artifacts.copy = { sha256: 'sha-copy', copyOf: 'a' };
-    await expect(service.guideWithPrint('copy')).resolves.toMatchObject({ print: { textKey: 'copy' } });
-    expect(repository.savePrint).not.toHaveBeenCalled();
-    service.onModuleDestroy();
-  });
-
   it.each([
     ['was deleted', undefined],
     ['was replaced', { sha256: 'sha-newer', copyOf: null }],
-  ])('keeps no print of a guide that %s while its book was read', async (_name, now) => {
-    const { service, repository, reader, artifacts } = setup();
+  ])('keeps no print of a guide that %s while its book was read', async (_name, current) => {
+    const { repository, reader, artifacts, run } = setup();
     artifacts.copy = { sha256: 'sha-copy', copyOf: null };
+    repository.guidesWithoutPrint.mockResolvedValueOnce([{ textKey: 'copy', sha256: 'sha-copy' }]);
     const read = reader.getMockImplementation()!;
     reader.mockImplementationOnce(async (path, request) => {
-      if (now) artifacts.copy = now;
+      if (current) artifacts.copy = current;
       else delete artifacts.copy;
       return await read(path, request);
     });
-    await expect(service.guideWithPrint('copy')).resolves.toMatchObject({ print: { artifactSha256: 'sha-copy' } });
+    await run();
+    expect(reader).toHaveBeenCalledOnce();
     expect(repository.savePrint).not.toHaveBeenCalled();
-    service.onModuleDestroy();
-  });
-
-  it('still hands out a print it cannot keep, and makes it again next time', async () => {
-    const { service, repository, reader, artifacts } = setup();
-    artifacts.copy = { sha256: 'sha-copy', copyOf: null };
-    repository.savePrint.mockRejectedValueOnce(new Error('the database is away'));
-    await expect(service.guideWithPrint('copy')).resolves.toMatchObject({ print: { textKey: 'copy' } });
-    await service.guideWithPrint('copy');
-    expect(reader).toHaveBeenCalledTimes(2);
-    service.onModuleDestroy();
   });
 
   it('looks a text up once in a while, however often its page asks', async () => {

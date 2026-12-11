@@ -3,7 +3,7 @@ import { OnGatewayConnection, OnGatewayDisconnect, WebSocketGateway, WebSocketSe
 import type { AiJobsChangedEvent } from '@bookorbit/types';
 import { Server, Socket } from 'socket.io';
 
-import type { RequestUser } from '../../common/types/request-user';
+import { apiKeyCredentialOf, type RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { rejectSocketConnection, trackSocketHandshake } from '../../common/utils/ws-auth.utils';
 import { wsCorsOrigin } from '../../common/utils/ws-cors.utils';
@@ -101,6 +101,7 @@ export class AiJobsGateway implements OnGatewayConnection, OnGatewayDisconnect, 
   private async authenticate(client: Socket): Promise<RequestUser | null> {
     try {
       const user = await this.authenticator.authenticateSocket(client);
+      if (apiKeyCredentialOf(user)) throw new ForbiddenException('API keys cannot follow AI jobs');
       // Read once at connect: a permission taken away mid session is caught by the token version.
       const manages = managesAiJobs(user);
       if (!manages && !this.registry.list().some((feature) => mayRun(user, feature))) {

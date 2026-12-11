@@ -36,7 +36,8 @@ export class AndroidKeyAttestService {
         this.policy,
       );
       if (await this.revocations.anyRevoked(attested.revocableSerials)) throw new AppAttestVerificationError('a certificate in the chain is revoked');
-      const key = { keyId: attested.keyId, publicKeyPem: attested.publicKeyPem, appId: attested.appId, environment: attested.environment };
+      const { keyId, publicKeyPem, appId, environment, verifiedBoot } = attested;
+      const key = { keyId, publicKeyPem, appId, environment, verifiedBoot };
       this.store.saveKey({ ...key, userId: user.id, platform: 'android', counter: 0, recentCounters: new Set(), registeredAt: new Date() });
       this.logger.debug(
         `[app-attest.register] [end] userId=${user.id} keyId=${key.keyId} platform=android environment=${key.environment} durationMs=${Date.now() - startedAt} - key registered`,

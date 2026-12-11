@@ -37,7 +37,7 @@ export class BulkRunActorService {
   async resolve(run: Pick<BulkRunRow, 'requestedBy' | 'credentialKind' | 'apiKeyId' | 'kind'>): Promise<RequestUser> {
     if (run.requestedBy === null) throw new BulkRunStopped('requester-gone');
     if (run.credentialKind === 'api_key') {
-      if (run.apiKeyId === null) throw new BulkRunStopped('credential-revoked');
+      if (run.apiKeyId === null || run.kind === 'book-story-guide') throw new BulkRunStopped('credential-revoked');
       const actor = await this.apiKeys.actorForStoredKey(run.apiKeyId, run.requestedBy);
       if (!actor || !mayRunBulk(actor, run.kind)) throw new BulkRunStopped('credential-revoked');
       return actor;

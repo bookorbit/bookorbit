@@ -32,8 +32,8 @@ function status(overrides: Partial<StoryGuideStatus> = {}): StoryGuideStatus {
   }
 }
 
-function card(value: StoryGuideStatus, { managesSettings = true, imports = true, stillTheCase = false } = {}): StoryGuideCardView {
-  const presentation = storyGuidePresentation({ status: value, bookId: 7, managesSettings, imports, exports: true, stillTheCase })
+function card(value: StoryGuideStatus, { managesSettings = true, stillTheCase = false } = {}): StoryGuideCardView {
+  const presentation = storyGuidePresentation({ status: value, bookId: 7, managesSettings, stillTheCase })
   return storyGuideCardView({ presentation, status: value, reader: storyGuideReaderView(value), now: NOW })
 }
 
@@ -50,9 +50,9 @@ describe('storyGuideCardView', () => {
   it.each([
     ['not built', status(), { state: 'notBuilt', tone: 'neutral', icon: 'sparkles', dot: null, line: 'Not built yet', why: null, strip: 'build' }],
     [
-      'AI off, a file still works',
+      'AI off',
       status({ build: { allowed: false, reason: 'off' }, estimate: undefined }),
-      { state: 'importOnly', tone: 'neutral', icon: 'download', dot: null, line: 'AI is off on this server', why: null, strip: 'importCard' },
+      { state: 'cantBuild', tone: 'neutral', icon: 'ban', dot: null, line: 'AI is off on this server', why: null, strip: null },
     ],
     [
       'checking the book',
@@ -62,7 +62,7 @@ describe('storyGuideCardView', () => {
     [
       'too long',
       status({ build: { allowed: false, reason: 'too-long', limit: 250_000 }, estimate: undefined }),
-      { state: 'cantBuild', tone: 'neutral', icon: 'ban', dot: null, line: 'Too long for this server', why: 'Over 250,000 words', strip: 'notice' },
+      { state: 'cantBuild', tone: 'neutral', icon: 'ban', dot: null, line: 'Too long for this server', why: 'Over 250,000 words', strip: null },
     ],
     [
       'another file has one',
@@ -112,22 +112,9 @@ describe('storyGuideCardView', () => {
       { state: 'update', tone: 'primary', icon: 'galaxy', dot: 'update', line: 'Ready · update available', why: null, strip: 'update' },
     ],
     [
-      'imported, the earlier one kept',
-      status({ guide: IMPORTED, previous: { tag: 'b'.repeat(64), imported: false, builtAt: GUIDE.builtAt, until: `${YEAR}-12-20T12:00:00.000Z` } }),
-      {
-        state: 'previous',
-        tone: 'primary',
-        icon: 'galaxy',
-        dot: 'ready',
-        line: 'Ready · imported Dec 6',
-        why: 'Old one kept to Dec 20',
-        strip: 'previous',
-      },
-    ],
-    [
-      'an import waits for a choice',
-      status({ pendingImport: { id: 4, status: 'choose', fileName: 'a' } }),
-      { state: 'importWaiting', tone: 'warning', icon: 'download', dot: null, line: 'Imported guide waiting', why: null, strip: 'pendingImport' },
+      'previously imported',
+      status({ guide: IMPORTED }),
+      { state: 'ready', tone: 'primary', icon: 'galaxy', dot: 'ready', line: 'Ready in the apps', why: null, strip: 'counts' },
     ],
     [
       'a reader, ready',
@@ -151,11 +138,8 @@ describe('storyGuideCardView', () => {
     expect(card(status()).spin).toBe(false)
   })
 
-  it('puts the pip on the tile whenever an update is available, even when another ask has the strip', () => {
-    const previous = { tag: 'b'.repeat(64), imported: true, builtAt: GUIDE.builtAt, until: `${YEAR}-12-30T12:00:00.000Z` }
-    const view = card(status({ guide: { ...GUIDE, outdated: true }, previous }))
-    expect(glance(view)).toMatchObject({ state: 'previous', why: 'Import kept to Dec 30', strip: 'previous' })
-    expect(view.pip).toBe(true)
+  it('puts the pip on the tile when an update is available', () => {
+    expect(card(status({ guide: { ...GUIDE, outdated: true } })).pip).toBe(true)
     expect(card(status({ guide: GUIDE })).pip).toBe(false)
   })
 
@@ -206,21 +190,6 @@ describe('storyGuideCardView', () => {
     expect(at('2026-12-10T16:00:00')).toBe('Paused until Thu 4:00 PM')
     expect(at('2026-12-20T16:00:00')).toBe('Paused until Dec 20')
     expect(at('2026-12-01T16:00:00')).toBe('Paused')
-  })
-
-  it('moves the asks of rows that lost the strip into the menu', () => {
-    const previous = { tag: 'b'.repeat(64), imported: false, builtAt: GUIDE.builtAt, until: `${YEAR}-12-30T12:00:00.000Z` }
-    const failed = card(
-      status({
-        guide: GUIDE,
-        previous,
-        pendingImport: { id: 4, status: 'choose', fileName: 'a' },
-        job: { kind: 'update', state: 'failed', reason: 'error' },
-      }),
-    )
-    expect(failed.state).toBe('failed')
-    expect(failed.menuExtras).toEqual(['decideImport', 'restore'])
-    expect(card(status({ guide: GUIDE, previous })).menuExtras).toEqual([])
   })
 
   it('says how a copy differs when nothing is listed', () => {

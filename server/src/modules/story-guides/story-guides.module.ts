@@ -25,20 +25,6 @@ import { STORY_GUIDE_PIPELINE } from './pipeline/story-guide-pipeline';
 import { StoryGuideContentController } from './story-guide-content.controller';
 import { StoryGuideEstimator } from './story-guide-estimator.service';
 import { StoryGuideFeature } from './story-guide.feature';
-import { GuideBookFinder } from './sharing/guide-book-finder.service';
-import { StoryGuideBulkExportService } from './sharing/story-guide-bulk-export.service';
-import { StoryGuideExportService } from './sharing/story-guide-export.service';
-import { StoryGuideExportsController } from './sharing/story-guide-exports.controller';
-import { StoryGuideFilesController } from './sharing/story-guide-files.controller';
-import { StoryGuideImportBatches } from './sharing/story-guide-import-batches.service';
-import { StoryGuideImportChecks } from './sharing/story-guide-import-checks.service';
-import { StoryGuideImportJobSource } from './sharing/story-guide-import-job-source';
-import { StoryGuideImportsController } from './sharing/story-guide-imports.controller';
-import { StoryGuideImportsService } from './sharing/story-guide-imports.service';
-import { StoryGuideRestoreService } from './sharing/story-guide-restore.service';
-import { StoryGuideSharingRepository } from './sharing/story-guide-sharing.repository';
-import { StoryGuideSwaps } from './sharing/story-guide-swaps.service';
-import { StoryGuideWaiting } from './sharing/story-guide-waiting.service';
 import { StoryGuidesAdminController } from './story-guides-admin.controller';
 import { StoryGuidesController } from './story-guides.controller';
 import { StoryGuidesGateway } from './story-guides.gateway';
@@ -64,15 +50,7 @@ import { STORY_TEXT_KEY_MOVES, type StoryTextKeyMoves } from './story-text.types
     UserModule,
     AiJobsModule.register({ imports: [AiModule], ports: AI_JOBS_PORTS_PROVIDER }),
   ],
-  controllers: [
-    StoryGuidesController,
-    StoryGuideFilesController,
-    StoryGuideExportsController,
-    StoryGuideImportsController,
-    StoryGuidesAdminController,
-    StoryGuideContentController,
-    StoryGuideFixesController,
-  ],
+  controllers: [StoryGuidesController, StoryGuidesAdminController, StoryGuideContentController, StoryGuideFixesController],
   providers: [
     AiJobsConnection,
     StoryTextRepository,
@@ -83,17 +61,6 @@ import { STORY_TEXT_KEY_MOVES, type StoryTextKeyMoves } from './story-text.types
     StoryGuideCopiesRepository,
     StoryGuideFixCopies,
     StoryGuideCopiesService,
-    StoryGuideSharingRepository,
-    StoryGuideSwaps,
-    StoryGuideExportService,
-    StoryGuideBulkExportService,
-    StoryGuideRestoreService,
-    GuideBookFinder,
-    StoryGuideImportBatches,
-    StoryGuideImportChecks,
-    StoryGuideImportsService,
-    StoryGuideImportJobSource,
-    StoryGuideWaiting,
     StoryGuideEstimator,
     StoryGuideFeature,
     StoryGuidesService,
@@ -101,21 +68,15 @@ import { STORY_TEXT_KEY_MOVES, type StoryTextKeyMoves } from './story-text.types
     { provide: STORY_GUIDE_PIPELINE, useFactory: (texts: StoryTextService) => createStoryGuidePipeline(texts), inject: [StoryTextService] },
     {
       provide: STORY_TEXT_KEY_MOVES,
-      useFactory: (
-        jobs: AiJobsService,
-        fixes: StoryGuideFixesRepository,
-        copies: StoryGuideCopiesRepository,
-        sharing: StoryGuideSharingRepository,
-      ): StoryTextKeyMoves => ({
+      useFactory: (jobs: AiJobsService, fixes: StoryGuideFixesRepository, copies: StoryGuideCopiesRepository): StoryTextKeyMoves => ({
         move: async (from, to) => {
           const moved = await jobs.moveArtifact(STORY_GUIDE_FEATURE, from, to);
           await fixes.move(from, to);
           await copies.moveText(from, to);
-          await sharing.moveText(from, to);
           return moved;
         },
       }),
-      inject: [AiJobsService, StoryGuideFixesRepository, StoryGuideCopiesRepository, StoryGuideSharingRepository],
+      inject: [AiJobsService, StoryGuideFixesRepository, StoryGuideCopiesRepository],
     },
   ],
   exports: [StoryGuidesService],

@@ -1,5 +1,5 @@
 {
-  "totalRoutes": 803,
+  "totalRoutes": 789,
   "byPermission": {
     "(none)": 293,
     "Permission.ManageMetadataConfig": 50,
@@ -31,7 +31,7 @@
     "Permission.LibraryGenerateReadAloud": 16,
     "Permission.LibraryMergeBooks": 15,
     "Permission.ApiKeys": 2,
-    "Permission.LibraryGenerateStoryGuide": 28
+    "Permission.LibraryGenerateStoryGuide": 14
   },
   "byLibraryAccess": {
     "'viewer'": 6,

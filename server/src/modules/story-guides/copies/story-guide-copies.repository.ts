@@ -6,15 +6,11 @@ import { STORY_GUIDE_FEATURE, STORY_GUIDE_TEXT_FORMATS } from '@bookorbit/types'
 import { DB } from '../../../db';
 import * as schema from '../../../db/schema';
 import {
-  authors,
-  bookAuthors,
   bookFiles,
   bookFileTexts,
-  bookMetadata,
   storyGuideMatches,
   storyGuidePrints,
   type NewStoryGuidePrintRow,
-  type StoryGuideBookHints,
   type StoryGuideMatchRow,
   type StoryGuidePrintRow,
 } from '../../../db/schema';
@@ -100,11 +96,6 @@ export class StoryGuideCopiesRepository {
     });
   }
 
-  async findPrint(textKey: string): Promise<StoryGuidePrintRow | null> {
-    const [row] = await this.db.select().from(storyGuidePrints).where(eq(storyGuidePrints.textKey, textKey)).limit(1);
-    return row ?? null;
-  }
-
   /** Prints whose other copies were not looked for since `before`, the oldest first. */
   async printsToLookAround(before: Date, limit: number): Promise<{ textKey: string; sketch: number[] }[]> {
     return await this.db
@@ -173,33 +164,6 @@ export class StoryGuideCopiesRepository {
       join book_files cf on cf.id = ct.file_id
       where f.book_id = any(${sqlIntArray(bookIds)})`);
     return result.rows.map((row) => row.book_id);
-  }
-
-  async hints(bookId: number): Promise<StoryGuideBookHints> {
-    const [meta] = await this.db
-      .select({
-        title: bookMetadata.title,
-        isbn13: bookMetadata.isbn13,
-        isbn10: bookMetadata.isbn10,
-        seriesName: bookMetadata.seriesName,
-        seriesIndex: bookMetadata.seriesIndex,
-      })
-      .from(bookMetadata)
-      .where(eq(bookMetadata.bookId, bookId))
-      .limit(1);
-    const names = await this.db
-      .select({ name: authors.name })
-      .from(bookAuthors)
-      .innerJoin(authors, eq(authors.id, bookAuthors.authorId))
-      .where(eq(bookAuthors.bookId, bookId))
-      .orderBy(asc(bookAuthors.displayOrder))
-      .limit(20);
-    return {
-      title: meta?.title ?? null,
-      authors: names.map((row) => row.name),
-      isbns: [meta?.isbn13, meta?.isbn10].filter((isbn): isbn is string => !!isbn),
-      series: meta?.seriesName ? { name: meta.seriesName, index: meta.seriesIndex } : null,
-    };
   }
 
   // Pairs to compare

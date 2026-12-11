@@ -85,7 +85,7 @@ describe('Story guides on other copies (e2e)', { timeout: SCENARIO_TIMEOUT_MS },
 
   beforeAll(async () => {
     process.env.AI_ENCRYPTION_KEY = randomBytes(32).toString('hex');
-    ctx = await createAuthorizationMatrixE2EContext();
+    ctx = await createAuthorizationMatrixE2EContext({ stubAppAttest: true });
     ({ copies, texts, call, status, content, act, artifact, settle, build, add, keyOf, clear, turnOn } = new StoryGuideHarness(ctx));
     await clear();
     guide = await publicDomainGuide();

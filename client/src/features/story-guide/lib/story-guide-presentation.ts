@@ -1,12 +1,4 @@
-import type {
-  AiJobModels,
-  StoryGuideBuildReason,
-  StoryGuideCounts,
-  StoryGuideEstimate,
-  StoryGuideJob,
-  StoryGuideSource,
-  StoryGuideStatus,
-} from '@bookorbit/types'
+import type { AiJobModels, StoryGuideCounts, StoryGuideEstimate, StoryGuideJob, StoryGuideSource, StoryGuideStatus } from '@bookorbit/types'
 
 /** Something a manager can do to a book's guide, from the card's menu or a row's own button. */
 export type StoryGuideAction =
@@ -27,33 +19,10 @@ export type StoryGuideAction =
   | 'useOffer'
   /** No to it, for this copy. */
   | 'skipOffer'
-  /** Puts back the guide an import replaced. */
-  | 'restore'
-  | 'export'
-  | 'import'
-  /** Opens an imported guide that waits for a decision. */
-  | 'decideImport'
   /** Opens what the guide does in the apps. */
   | 'howItWorks'
-  /** Opens the dialog that publishes the guide on the Guide Hub. */
-  | 'publish'
-  /** Copies the link of a guide the person published. */
-  | 'copyLink'
 
-/** The actions that open a dialog of their own. */
-export type StoryGuideDialogAction = Extract<StoryGuideAction, 'export' | 'import' | 'decideImport' | 'howItWorks' | 'publish'>
-/** The actions the page does by itself, without asking the server: a dialog, or the clipboard. */
-export type StoryGuideClientAction = StoryGuideDialogAction | Extract<StoryGuideAction, 'copyLink'>
-/** The others are sent to the server at once, or after a confirmation. */
-export type StoryGuideServerAction = Exclude<StoryGuideAction, StoryGuideClientAction>
-
-export function isStoryGuideDialogAction(action: StoryGuideAction): action is StoryGuideDialogAction {
-  return action === 'export' || action === 'import' || action === 'decideImport' || action === 'howItWorks' || action === 'publish'
-}
-
-export function isStoryGuideClientAction(action: StoryGuideAction): action is StoryGuideClientAction {
-  return isStoryGuideDialogAction(action) || action === 'copyLink'
-}
+export type StoryGuideServerAction = Exclude<StoryGuideAction, 'howItWorks'>
 
 export const DESTRUCTIVE_STORY_GUIDE_ACTIONS: ReadonlySet<StoryGuideAction> = new Set(['cancelBuild', 'delete'])
 
@@ -105,9 +74,7 @@ export interface StoryGuideCopy {
 
 export type StoryGuideRow =
   /** No guide and no job, building allowed. */
-  | { kind: 'buildCard'; estimate: StoryGuideEstimate | null; canImport: boolean }
-  /** No guide, and this server builds none, but one from a file can be used. */
-  | { kind: 'importCard'; settingsHint: boolean }
+  | { kind: 'buildCard'; estimate: StoryGuideEstimate | null }
   /** The server has not read the file yet. */
   | { kind: 'checking' }
   /** Why a book cannot be built or a job stopped, with the actions that fix it. */
@@ -126,10 +93,6 @@ export type StoryGuideRow =
   | { kind: 'update' }
   /** Another copy of the book has a guide that fits this one, but not all of it: a person decides. */
   | { kind: 'offer'; from: StoryGuideCopy; gap: boolean; missing: string[] }
-  /** An imported guide of the caller's is being checked, or waits for a decision. */
-  | { kind: 'pendingImport'; id: number; checking: boolean; hasGuide: boolean }
-  /** The guide that an import, or putting an earlier one back, replaced can be put back. */
-  | { kind: 'previous'; imported: boolean; until: Date | null }
 
 /** When the guide in use was built, with which models, and how much of the book it covers (0 to 1). */
 export interface StoryGuideBuiltNote {
@@ -148,11 +111,6 @@ export interface StoryGuidePresentation {
   /** The card's menu, in order. Empty: no menu. */
   menu: StoryGuideAction[]
   builtNote: StoryGuideBuiltNote | null
-  /**
-   * The card offers to publish the guide on the Guide Hub. Never for an imported guide: the hub
-   * refuses a guide it already has, and each try spends its shared daily upload allowance.
-   */
-  canPublish: boolean
 }
 
 /** Reasons a job waits on. Anything else on a paused job reads as a failure's sentence. */
@@ -319,14 +277,7 @@ export interface StoryGuidePresentationInput {
   managesSettings?: boolean
   /** Try again just found the same cause still applies. */
   stillTheCase?: boolean
-  /** The server writes guides to files. */
-  exports?: boolean
-  /** The server takes guides from files, and this account may import. */
-  imports?: boolean
 }
-
-/** Why a book cannot be built that says nothing against a guide from a file. */
-const IMPORTABLE_REFUSALS: ReadonlySet<StoryGuideBuildReason | undefined> = new Set(['off', 'too-long'])
 
 /**
  * What the book page shows for a status. Only people who can manage guides see anything: the page
@@ -337,24 +288,16 @@ export function storyGuidePresentation({
   bookId = null,
   managesSettings = false,
   stillTheCase = false,
-  exports = false,
-  imports = false,
 }: StoryGuidePresentationInput): StoryGuidePresentation {
-  if (!status?.canManage) return { rows: [], menu: [], builtNote: null, canPublish: false }
+  if (!status?.canManage) return { rows: [], menu: [], builtNote: null }
   const rows: StoryGuideRow[] = []
   const menu: StoryGuideAction[] = []
   const guide = status.guide
   const job = status.job
   const allowed = status.build?.allowed === true
-  const building = job !== null && job.state !== 'failed'
-  const canImport = imports && !building && (allowed || (status.build?.allowed === false && IMPORTABLE_REFUSALS.has(status.build.reason)))
-  const pendingImport = imports && !building ? status.pendingImport : undefined
 
   const hint = (notice: StoryGuideNotice) => managesSettings && FIXABLE_IN_SETTINGS.has(notice.kind)
 
-  if (pendingImport) {
-    rows.push({ kind: 'pendingImport', id: pendingImport.id, checking: pendingImport.status === 'checking', hasGuide: guide !== null })
-  }
   if (job) {
     const title = progressTitle(job, guide !== null)
     switch (job.state) {
@@ -398,8 +341,6 @@ export function storyGuidePresentation({
         })
         menu.push('cancelBuild')
     }
-  } else if (!guide && pendingImport) {
-    if (allowed) menu.push('build')
   } else if (!guide && status.offer && !status.offer.skipped) {
     const { source, gap, missing } = status.offer
     rows.push({ kind: 'offer', from: copyOf(source, bookId), gap: gap === true, missing: stringsOf(missing) })
@@ -408,19 +349,16 @@ export function storyGuidePresentation({
   } else if (!guide) {
     if (status.offer) menu.push('useOffer')
     if (allowed) {
-      rows.push({ kind: 'buildCard', estimate: status.estimate ?? null, canImport })
+      rows.push({ kind: 'buildCard', estimate: status.estimate ?? null })
       menu.push('build')
     } else {
       const refusal = status.build && !status.build.allowed ? status.build : null
       const reason = refusal?.reason
       if (reason === 'checking') {
         rows.push({ kind: 'checking' })
-      } else if (reason === 'off' && canImport) {
-        rows.push({ kind: 'importCard', settingsHint: managesSettings })
       } else if (refusal && reason && reason !== 'no-text-file') {
         const notice = refusalNotice(reason, refusal)
-        const actions: StoryGuideAction[] = canImport ? ['import'] : []
-        rows.push({ kind: 'notice', title: 'storyGuide', notice, actions, settingsHint: hint(notice), stillTheCase: false })
+        rows.push({ kind: 'notice', title: 'storyGuide', notice, actions: [], settingsHint: hint(notice), stillTheCase: false })
       }
     }
   } else if (allowed) {
@@ -440,28 +378,8 @@ export function storyGuidePresentation({
         importedAt: guide.origin === 'import' ? parseDate(guide.importedAt) : null,
       }
     : null
-  if (status.previous && imports && !building) {
-    rows.push({ kind: 'previous', imported: status.previous.imported, until: parseDate(status.previous.until) })
-  }
-  if (guide && exports) menu.push('export')
-  if (canImport) menu.push('import')
   if (guide) menu.push('delete')
-  return { rows, menu, builtNote, canPublish: Boolean(guide && exports && guide.origin !== 'import') }
-}
-
-/**
- * The card's menu as it is drawn: what the guide can be asked to do, with the explainer first when
- * there is a guide to explain and Publish beside Export. `published` makes Publish say Copy link.
- */
-export function storyGuideMenu(
-  presentation: Pick<StoryGuidePresentation, 'menu' | 'builtNote' | 'canPublish'>,
-  published = false,
-): StoryGuideAction[] {
-  const items = [...presentation.menu]
-  if (presentation.canPublish)
-    items.splice(items.includes('export') ? items.indexOf('export') + 1 : items.length, 0, published ? 'copyLink' : 'publish')
-  if (presentation.builtNote !== null) items.unshift('howItWorks')
-  return items
+  return { rows, menu, builtNote }
 }
 
 /** A guide the card says is ready, to someone who cannot build guides: only what the status tells everyone. */
@@ -489,11 +407,6 @@ export function storyGuideReaderView(status: StoryGuideStatus | null): StoryGuid
 export function isStoryGuideBuilding(status: StoryGuideStatus | null): boolean {
   const state = status?.job?.state
   return state !== undefined && state !== 'paused' && state !== 'failed'
-}
-
-/** An imported guide is being compared with the book. */
-export function isStoryGuideImporting(status: StoryGuideStatus | null): boolean {
-  return status?.pendingImport?.status === 'checking'
 }
 
 /** The server has not read the book's file yet; asking once more shortly finds out. */

@@ -84,7 +84,6 @@ import { type QuerySelectionState } from '@/features/book/composables/useBookBul
 
 const MergeBooksSheet = defineAsyncComponent(() => import('@/features/book/components/merge/MergeBooksSheet.vue'))
 const BookGenerationDialog = defineAsyncComponent(() => import('@/features/book-generation/components/BookGenerationDialog.vue'))
-const StoryGuideBulkExportDialog = defineAsyncComponent(() => import('@/features/story-guide/components/sharing/StoryGuideBulkExportDialog.vue'))
 const LinkBooksSheet = defineAsyncComponent(() => import('@/features/book/components/link/LinkBooksSheet.vue'))
 
 const { t } = useI18n()
@@ -745,16 +744,6 @@ function openMetadataExport(scope: 'selected' | 'all-matching') {
   metadataExportOpen.value = true
 }
 
-const storyGuideExportOpen = ref(false)
-
-function openStoryGuideExport() {
-  storyGuideExportOpen.value = true
-}
-
-function closeStoryGuideExport() {
-  storyGuideExportOpen.value = false
-}
-
 watch(selectionMode, (active) => {
   if (!active) {
     querySelection.value = null
@@ -1152,7 +1141,6 @@ defineOptions({ name: 'HomeView' })
       @send="sendBookOpen = true"
       @download="handleDownloadFiles"
       @export-metadata="openMetadataExport(querySelection ? 'all-matching' : 'selected')"
-      @export-story-guides="openStoryGuideExport"
       @add-to-collection="addToCollectionOpen = true"
       :merge="mergeSelection"
       :link="linkSelection"
@@ -1190,8 +1178,6 @@ defineOptions({ name: 'HomeView' })
       :default-scope="metadataExportDefaultScope"
       @update:open="metadataExportOpen = $event"
     />
-
-    <StoryGuideBulkExportDialog v-if="storyGuideExportOpen" open :selection="getSelectionPayload()" @close="closeStoryGuideExport" />
 
     <AddToCollectionSheet
       :open="addToCollectionOpen"

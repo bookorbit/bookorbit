@@ -2,15 +2,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerFeature, StoryGuideInfo, StoryGuideStatus, StoryGuidesAppInfo } from '@bookorbit/types'
 import type * as StoryGuideApi from '../api/story-guide.api'
-import type * as FilesApi from '../api/story-guide-files.api'
 
 const mocks = vi.hoisted(() => ({
   permissions: new Set<string>(),
   features: ['story-guides'] as string[],
   storyGuides: { building: true, served: true } as StoryGuidesAppInfo | null,
 }))
-
-vi.mock('@/features/auth/composables/useAuth', () => ({ useAuth: () => ({ user: { value: null } }) }))
 
 vi.mock('@/features/auth/composables/usePermissions', () => ({
   usePermissions: () => ({ hasPermission: (name: string) => mocks.permissions.has(name), isDemoRestrictedAccount: { value: false } }),
@@ -40,20 +37,8 @@ vi.mock('../api/story-guide.api', () => ({
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn<() => Promise<void>>() }) }))
 
-vi.mock('../api/story-guide-files.api', () => ({
-  sendStoryGuideFile: vi.fn<typeof FilesApi.sendStoryGuideFile>(),
-  getStoryGuideImport: vi.fn<typeof FilesApi.getStoryGuideImport>(),
-  decideStoryGuideImport: vi.fn<typeof FilesApi.decideStoryGuideImport>(),
-  moveStoryGuideImport: vi.fn<typeof FilesApi.moveStoryGuideImport>(),
-  removeStoryGuideImport: vi.fn<typeof FilesApi.removeStoryGuideImport>(),
-  getStoryGuideExport: vi.fn<typeof FilesApi.getStoryGuideExport>(),
-  downloadStoryGuideFile: vi.fn<typeof FilesApi.downloadStoryGuideFile>(),
-  restoreStoryGuide: vi.fn<typeof FilesApi.restoreStoryGuide>(),
-}))
-
 import { activateI18nLocale } from '@/i18n'
 import * as storyGuideApi from '../api/story-guide.api'
-import * as filesApi from '../api/story-guide-files.api'
 import StoryGuideCard from './StoryGuideCard.vue'
 
 const MANAGER = ['library_generate_story_guide']
@@ -414,156 +399,6 @@ describe('StoryGuideCard', () => {
       expect(wrapper.find('[data-testid="story-guide-from"]').exists()).toBe(true)
     })
 
-    it('takes a file from the menu beside Build, and shows the guide once it is there', async () => {
-      mocks.features = ['story-guides', 'story-guide-files']
-      const wrapper = await mountCard(status())
-      expect(buttons(wrapper, '[data-testid="story-guide-build-card"]')).toEqual(['Build'])
-      expect(menuItems(wrapper)).toEqual(['How it works in the apps', 'Build story guide', 'Import'])
-      await openFromMenu(wrapper, 'Import')
-      const sheet = document.body.querySelector<HTMLElement>('[data-testid="story-guide-dialog"]')!
-      expect(sheet.textContent).toContain('Emma')
-      expect(document.activeElement?.getAttribute('data-testid')).toBe('story-guide-import-dropzone')
-
-      const facts = { builtAt: GUIDE.builtAt, models: ['m'], people: 2, places: 1, terms: 0, ties: 0, summaries: 0, fixes: 0 }
-      vi.mocked(filesApi.sendStoryGuideFile).mockResolvedValue({
-        id: 4,
-        fileName: 'emma.storyguide',
-        status: 'attached',
-        createdAt: GUIDE.builtAt,
-        source: null,
-        book: { bookId: 7, fileId: 812, title: 'Emma' },
-        guide: facts,
-      })
-      const imported = { ...GUIDE, models: null, origin: 'import' as const, importedAt: GUIDE.builtAt, modelNames: ['gpt-6.1-terra'] }
-      vi.mocked(storyGuideApi.getStoryGuideStatus).mockResolvedValue({ kind: 'fresh', status: status({ guide: imported }), etag: '"f"' })
-      const input = sheet.querySelector<HTMLInputElement>('[data-testid="story-guide-import-input"]')!
-      Object.defineProperty(input, 'files', { value: [new File(['x'], 'emma.storyguide')] })
-      input.dispatchEvent(new Event('change'))
-      await flushPromises()
-      expect(vi.mocked(filesApi.sendStoryGuideFile).mock.calls[0]!.slice(0, 2)).toEqual([7, 812])
-      expect(document.body.querySelector('[data-testid="story-guide-dialog"]')).toBeNull()
-      expect(header(wrapper).line).toBe('Ready in the apps')
-      expect(wrapper.get('[data-testid="story-guide-imported"]').text()).toBe('Imported Nov 9')
-      expect(wrapper.get('[data-testid="story-guide-models"]').text()).toBe('gpt-6.1-terra')
-      expect(document.activeElement?.getAttribute('data-testid')).toBe('story-guide-menu')
-    })
-
-    it('no guide and none to be built here: Import a guide, with Set up AI for admins', async () => {
-      mocks.features = ['story-guides', 'story-guide-files']
-      mocks.storyGuides = { building: false, served: false }
-      const off = status({ build: { allowed: false, reason: 'off' }, estimate: undefined })
-      const wrapper = await mountCard(off)
-      expect(header(wrapper)).toEqual({ state: 'importOnly', tone: 'neutral', line: 'AI is off on this server', why: null })
-      expect(wrapper.text()).toContain("This server can't build one now, but it can use one from another server.")
-      const strip = wrapper.get('[data-testid="story-guide-import-card"]')
-      expect(strip.findAll('button').map((button) => button.text())).toEqual(['Import a guide'])
-      expect(strip.get('a').text()).toBe('Set up AI')
-      expect(strip.get('a').attributes('data-to')).toBe('settings-admin-ai')
-      wrapper.unmount()
-      expect((await mountCard(off, MANAGER)).find('[data-testid="story-guide-import-card"] a').exists()).toBe(false)
-    })
-
-    it('an imported guide waits for a choice: opens it', async () => {
-      mocks.features = ['story-guides', 'story-guide-files']
-      vi.mocked(filesApi.getStoryGuideImport).mockReturnValue(new Promise(() => undefined))
-      const wrapper = await mountCard(status({ guide: GUIDE, pendingImport: { id: 4, status: 'choose', fileName: 'a' } }))
-      expect(header(wrapper)).toEqual({ state: 'importWaiting', tone: 'warning', line: 'Imported guide waiting', why: null })
-      const row = wrapper.get('[data-testid="story-guide-pending-import"]')
-      expect(row.text()).toContain('Not in use yet')
-      expect(wrapper.text()).toContain('An imported guide is waiting for a choice.')
-      await row.get('button').trigger('click')
-      await vi.waitFor(() => expect(filesApi.getStoryGuideImport).toHaveBeenCalledExactlyOnceWith(4))
-      expect(document.body.querySelector('[data-testid="story-guide-dialog"]')?.textContent).toContain('Loading...')
-      wrapper.unmount()
-
-      const fresh = await mountCard(status({ pendingImport: { id: 6, status: 'choose', fileName: 'a' } }))
-      expect(buttons(fresh, '[data-testid="story-guide-pending-import"]')).toEqual(['Choose'])
-      expect(fresh.get('[data-testid="story-guide-pending-import"]').text()).toContain('Hidden until you choose')
-      fresh.unmount()
-
-      const checking = await mountCard(status({ pendingImport: { id: 5, status: 'checking', fileName: 'a' } }))
-      expect(header(checking)).toEqual({ state: 'importChecking', tone: 'primary', line: 'Checking the import…', why: null })
-    })
-
-    it('imported over another guide: puts that one back', async () => {
-      mocks.features = ['story-guides', 'story-guide-files']
-      const until = `${new Date().getFullYear()}-12-30T12:00:00.000Z`
-      const previous = { tag: 'b'.repeat(64), imported: false, builtAt: GUIDE.builtAt, until }
-      const imported = { ...GUIDE, models: null, origin: 'import' as const, importedAt: GUIDE.builtAt, modelNames: [] }
-      const wrapper = await mountCard(status({ guide: imported, previous }))
-      expect(header(wrapper)).toEqual({ state: 'previous', tone: 'primary', line: 'Ready · imported Nov 9', why: 'Old one kept to Dec 30' })
-      expect(wrapper.text()).toContain('The earlier guide is kept until Dec 30.')
-      expect(wrapper.find('[data-testid="story-guide-counts"]').exists()).toBe(false)
-      expect(
-        wrapper
-          .get('[data-testid="story-guide-built"]')
-          .findAll('p')
-          .map((line) => line.text()),
-      ).toEqual(['Built Nov 9 · whole book', 'Imported Nov 9'])
-      vi.mocked(filesApi.restoreStoryGuide).mockResolvedValue(status({ guide: GUIDE }))
-      await wrapper.get('[data-testid="story-guide-previous"] [data-action="restore"]').trigger('click')
-      await flushPromises()
-      expect(filesApi.restoreStoryGuide).toHaveBeenCalledExactlyOnceWith(7, 812, previous.tag)
-      expect(wrapper.find('[data-testid="story-guide-previous"]').exists()).toBe(false)
-    })
-
-    it('moves the asks a failed build pushed out of the strip into the menu', async () => {
-      mocks.features = ['story-guides', 'story-guide-files']
-      vi.mocked(filesApi.getStoryGuideImport).mockReturnValue(new Promise(() => undefined))
-      const previous = { tag: 'b'.repeat(64), imported: false, builtAt: GUIDE.builtAt, until: `${new Date().getFullYear()}-12-30T12:00:00.000Z` }
-      const wrapper = await mountCard(
-        status({
-          guide: GUIDE,
-          previous,
-          pendingImport: { id: 4, status: 'choose', fileName: 'a' },
-          job: { kind: 'update', state: 'failed', reason: 'error' },
-        }),
-      )
-      expect(header(wrapper)).toEqual({ state: 'failed', tone: 'destructive', line: 'Update failed', why: 'Something went wrong' })
-      expect(menuItems(wrapper).slice(0, 3)).toEqual(['How it works in the apps', 'Decide about the import', 'Put it back'])
-      vi.mocked(filesApi.restoreStoryGuide).mockResolvedValue(status({ guide: GUIDE }))
-      await openFromMenu(wrapper, 'Put it back')
-      expect(filesApi.restoreStoryGuide).toHaveBeenCalledExactlyOnceWith(7, 812, previous.tag)
-    })
-
-    it('opens the export from the menu', async () => {
-      mocks.features = ['story-guides', 'story-guide-files']
-      vi.mocked(filesApi.getStoryGuideExport).mockReturnValue(new Promise(() => undefined))
-      const wrapper = await mountCard(status({ guide: GUIDE }))
-      expect(menuItems(wrapper)).toEqual([
-        'How it works in the apps',
-        'Rebuild from scratch',
-        'Export',
-        'Publish to Guide Hub…',
-        'Import',
-        'Delete story guide',
-      ])
-      await openFromMenu(wrapper, 'Export')
-      expect(filesApi.getStoryGuideExport).toHaveBeenCalledExactlyOnceWith(7, 812)
-      expect(document.body.querySelector('[data-testid="story-guide-dialog"]')?.textContent).toContain('Export story guide')
-    })
-
-    it('offers to publish a guide built here from the menu, but not one that came from an imported file', async () => {
-      mocks.features = ['story-guides', 'story-guide-files']
-      const built = await mountCard(status({ guide: GUIDE }))
-      expect(menuItems(built)).toContain('Publish to Guide Hub…')
-      expect(built.find('[data-testid="story-guide-published"]').exists()).toBe(false)
-      built.unmount()
-      const imported = { ...GUIDE, models: null, origin: 'import' as const, importedAt: GUIDE.builtAt, modelNames: ['gpt-6.1-terra'] }
-      expect(menuItems(await mountCard(status({ guide: imported })))).not.toContain('Publish to Guide Hub…')
-    })
-
-    it('opens the publish dialog from the menu, saying what leaves the server and who it is published as', async () => {
-      mocks.features = ['story-guides', 'story-guide-files']
-      const wrapper = await mountCard(status({ guide: { ...GUIDE, counts: COUNTS } }))
-      await openFromMenu(wrapper, 'Publish to Guide Hub…')
-      const opened = document.body.querySelector('[data-testid="story-guide-publish-dialog"]')
-      expect(opened?.textContent).toContain('29 people, 24 places, 16 terms, 31 ties, and 14 chapter summaries')
-      expect(opened?.textContent).toContain('No text from the book, no names from this server, no costs')
-      expect(opened?.textContent).toContain('Publish publicly as your GitHub user.')
-      expect(opened?.textContent).toContain('Published guides are public.')
-    })
-
     it('built over part of the book: the share it covers', async () => {
       const wrapper = await mountCard(status({ guide: { ...GUIDE, coverage: 0.92 } }))
       expect(header(wrapper).line).toBe('Ready · 92% of the book')
@@ -631,13 +466,6 @@ describe('StoryGuideCard', () => {
         expect((await mountCard(refused, MANAGER)).find('[data-testid="story-guide-menu"]').exists()).toBe(false)
       },
     )
-
-    it('not available (too-long) where a file still works: Import a guide in the strip', async () => {
-      mocks.features = ['story-guides', 'story-guide-files']
-      const wrapper = await mountCard(status({ build: { allowed: false, reason: 'too-long', limit: 250_000 }, estimate: undefined }))
-      expect(buttons(wrapper, '[data-testid="story-guide-notice"]')).toEqual(['Import a guide'])
-      expect(menuItems(wrapper)).toEqual(['Import', 'Server AI settings'])
-    })
 
     it('not available (no-text-file): nothing at all', async () => {
       const wrapper = await mountCard(status({ build: { allowed: false, reason: 'no-text-file' }, estimate: undefined }))

@@ -5,12 +5,9 @@ import {
   Ban,
   BookOpen,
   Check,
-  CloudUpload,
   Clock,
   Copy,
-  Download,
   Ellipsis,
-  ExternalLink,
   Galaxy,
   Info,
   Loader2,
@@ -18,28 +15,21 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
-  Scale,
   Settings,
   Smartphone,
   Sparkles,
   Trash2,
   TriangleAlert,
-  Undo2,
-  Upload,
   X,
   XCircle,
   type LucideIcon,
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
-import { toast } from 'vue-sonner'
 
 import { Button, type ButtonVariants } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { useAuth } from '@/features/auth/composables/useAuth'
 import { formatPercent } from '@/i18n/formatters'
-import { copyToClipboard } from '@/lib/clipboard'
-import { useStoryGuideImport } from '../composables/useStoryGuideImport'
 import { useStoryGuideStatus } from '../composables/useStoryGuideStatus'
 import { storyGuideCardView, type StoryGuideCardDot, type StoryGuideCardIcon, type StoryGuideCardTone } from '../lib/story-guide-card-view'
 import { storyGuideConfirmation, type StoryGuideConfirmation, type StoryGuideConfirmationChoice } from '../lib/story-guide-confirmation'
@@ -51,32 +41,21 @@ import {
   storyGuideImportedLine,
   storyGuideOfferDetail,
 } from '../lib/story-guide-copy'
-import { storedGuideLink } from '../lib/story-guide-hub'
-import { DESTRUCTIVE_STORY_GUIDE_ACTIONS, isStoryGuideClientAction, storyGuideMenu, type StoryGuideAction } from '../lib/story-guide-presentation'
+import { DESTRUCTIVE_STORY_GUIDE_ACTIONS, type StoryGuideAction } from '../lib/story-guide-presentation'
 import StoryGuideConfirmDialog from './StoryGuideConfirmDialog.vue'
 import StoryGuideCopyName from './StoryGuideCopyName.vue'
 import StoryGuideCounts from './StoryGuideCounts.vue'
 import StoryGuideHowDialog from './StoryGuideHowDialog.vue'
-import StoryGuideExportDialog from './sharing/StoryGuideExportDialog.vue'
-import StoryGuideImportDialog from './sharing/StoryGuideImportDialog.vue'
-import StoryGuidePublishDialog from './sharing/StoryGuidePublishDialog.vue'
 
 const props = defineProps<{ bookId: number; bookTitle?: string | null }>()
 
 const { t } = useI18n()
-const { user } = useAuth()
 const headingId = useId()
 
-const { status, presentation, reader, pending, perform, refresh } = useStoryGuideStatus(() => props.bookId)
+const { status, presentation, reader, pending, perform } = useStoryGuideStatus(() => props.bookId)
 
-const fileId = computed(() => status.value?.fileId ?? null)
 const title = computed(() => props.bookTitle?.trim() || t('book.untitled'))
-const importFlow = useStoryGuideImport({ bookId: () => props.bookId, fileId, changed: () => void refresh() })
-const exporting = ref(false)
 const howOpen = ref(false)
-const publishing = ref(false)
-/** Bumped when the publish dialog closes, so what the browser remembers of a publication is read again. */
-const publicationRead = ref(0)
 
 const confirming = ref<StoryGuideConfirmation | null>(null)
 const busyChoice = ref<string | null>(null)
@@ -89,9 +68,7 @@ watch(
   () => props.bookId,
   () => {
     confirming.value = null
-    exporting.value = false
     howOpen.value = false
-    publishing.value = false
   },
 )
 
@@ -122,29 +99,17 @@ const origin = computed(() => {
   return { text: t('book.detail.storyGuide.copy.otherBook', { format, book }), book: from.book.id }
 })
 const howDescription = computed(() => storyGuideHowDescription(title.value, coverage.value, builtAt.value))
-const publishedLink = computed(() => {
-  void publicationRead.value
-  const built = guide.value?.builtAt
-  const id = user.value?.id
-  if (!built || id === undefined || !presentation.value.canPublish) return null
-  return storedGuideLink(id, props.bookId, fileId.value, built)
-})
-
-/** The menu's actions: what the guide does in the apps first, then asks the strip has no room for, then the rest. */
 const menuActions = computed<StoryGuideAction[]>(() => {
-  const items = storyGuideMenu(presentation.value, publishedLink.value !== null)
-  const rest: StoryGuideAction[] = items.filter((action) => action !== 'howItWorks')
-  const explains = items.includes('howItWorks') || strip.value?.kind === 'build'
-  const extras = view.value.menuExtras.filter((action) => !rest.includes(action))
-  return [...(explains ? (['howItWorks'] as const) : []), ...extras, ...rest]
+  const { builtNote, menu } = presentation.value
+  return builtNote || strip.value?.kind === 'build' ? ['howItWorks', ...menu] : menu
 })
 /** Admins can fix the reason a build stopped or cannot start in the server's AI settings. */
 const settingsInMenu = computed(() => presentation.value.rows.some((row) => row.kind === 'notice' && row.settingsHint))
 
-type MenuItem = { kind: 'action'; action: StoryGuideAction } | { kind: 'hub' } | { kind: 'settings' }
+type MenuItem = { kind: 'action'; action: StoryGuideAction } | { kind: 'settings' }
 type MenuEntry = MenuItem & { key: string; separated: boolean }
 
-/** The menu as drawn: a rule after the explainer and before Delete, the Guide Hub page beside its link, the AI settings last before Delete. */
+/** The menu as drawn: a rule after the explainer and before Delete, the AI settings last before Delete. */
 const menuEntries = computed<MenuEntry[]>(() => {
   const entries: MenuEntry[] = []
   const add = (item: MenuItem) => {
@@ -156,7 +121,6 @@ const menuEntries = computed<MenuEntry[]>(() => {
   for (const action of menuActions.value) {
     if (action === 'delete' && settingsInMenu.value) add({ kind: 'settings' })
     add({ kind: 'action', action })
-    if (action === 'copyLink' && publishedLink.value) add({ kind: 'hub' })
   }
   if (settingsInMenu.value && !menuActions.value.includes('delete')) add({ kind: 'settings' })
   return entries
@@ -177,19 +141,12 @@ const ICONS = {
   delete: Trash2,
   useOffer: Check,
   skipOffer: X,
-  restore: Undo2,
-  export: Upload,
-  import: Download,
-  decideImport: Scale,
   howItWorks: Smartphone,
-  publish: CloudUpload,
-  copyLink: Copy,
 } as const
 
 const TILE_ICONS: Record<StoryGuideCardIcon, LucideIcon> = {
   galaxy: Galaxy,
   sparkles: Sparkles,
-  download: Download,
   ban: Ban,
   copy: Copy,
   clock: Clock,
@@ -216,7 +173,6 @@ const STRIP_ICONS: Partial<Record<StoryGuideAction, LucideIcon>> = {
   keepBuilding: Play,
   resume: Play,
   retry: RefreshCw,
-  import: Download,
 }
 
 function isDestructive(action: StoryGuideAction): boolean {
@@ -230,7 +186,6 @@ function stripVariant(action: StoryGuideAction): ButtonVariants['variant'] {
 
 function stripLabel(action: StoryGuideAction, tryNow: boolean): string {
   if (action === 'retry' && tryNow) return t('book.detail.storyGuide.card.tryNow')
-  if (action === 'import') return t('book.detail.storyGuide.card.importGuide')
   return storyGuideActionLabel(action)
 }
 
@@ -242,21 +197,11 @@ function progressLabel(fraction: number): string {
   return formatPercent(fraction)
 }
 
-async function copyPublishedLink() {
-  const link = publishedLink.value
-  if (link && (await copyToClipboard(link))) toast.success(t('book.detail.storyGuide.publish.copied'))
-}
-
 /** Asks first when the action has a confirmation; Try again and Dismiss go straight through. */
 function request(action: StoryGuideAction, from: HTMLElement | null) {
-  if (isStoryGuideClientAction(action)) {
+  if (action === 'howItWorks') {
     opener.value = from
-    if (action === 'export') exporting.value = true
-    else if (action === 'import') importFlow.start()
-    else if (action === 'howItWorks') howOpen.value = true
-    else if (action === 'publish') publishing.value = true
-    else if (action === 'copyLink') void copyPublishedLink()
-    else if (status.value?.pendingImport) importFlow.resume(status.value.pendingImport.id)
+    howOpen.value = true
     return
   }
   const confirmation = storyGuideConfirmation(action, status.value)
@@ -289,33 +234,12 @@ function handleUpdate(event: Event) {
   request('update', control(event))
 }
 
-function handleImport(event: Event) {
-  request('import', control(event))
-}
-
-function handleDecideImport(event: Event) {
-  request('decideImport', control(event))
-}
-
 function handleHowItWorks(event: Event) {
   request('howItWorks', control(event))
 }
 
-function handleRestore() {
-  void perform('restore')
-}
-
-function handleCloseExport() {
-  exporting.value = false
-}
-
 function handleCloseHow() {
   howOpen.value = false
-}
-
-function handleClosePublish() {
-  publishing.value = false
-  publicationRead.value += 1
 }
 
 function handleUseOffer() {
@@ -330,11 +254,6 @@ function handleSkipOffer() {
 function returnFocus(): HTMLElement | null {
   if (opener.value?.isConnected) return opener.value
   return menuTrigger.value?.isConnected ? menuTrigger.value : null
-}
-
-/** An import can take the button away that opened it, but the card always has its menu then. */
-function returnFocusToMenu(): HTMLElement | null {
-  return menuTrigger.value
 }
 
 async function handleChoice(choice: StoryGuideConfirmationChoice) {
@@ -460,13 +379,7 @@ function handleCloseConfirmation() {
           <DropdownMenuSeparator v-if="builtNote && menuEntries.length > 0" />
           <template v-for="entry in menuEntries" :key="entry.key">
             <DropdownMenuSeparator v-if="entry.separated" />
-            <DropdownMenuItem v-if="entry.kind === 'hub'" as-child>
-              <a :href="publishedLink ?? undefined" target="_blank" rel="noopener noreferrer" data-testid="story-guide-published">
-                <ExternalLink aria-hidden="true" />
-                {{ t('book.detail.storyGuide.card.openOnGuideHub') }}
-              </a>
-            </DropdownMenuItem>
-            <DropdownMenuItem v-else-if="entry.kind === 'settings'" as-child>
+            <DropdownMenuItem v-if="entry.kind === 'settings'" as-child>
               <RouterLink :to="{ name: 'settings-admin-ai' }" data-testid="story-guide-settings-hint">
                 <Settings aria-hidden="true" />
                 {{ t('book.detail.storyGuide.card.aiSettings') }}
@@ -501,21 +414,6 @@ function handleCloseConfirmation() {
         >
           {{ strip.note }}
         </span>
-      </div>
-
-      <div v-else-if="strip.kind === 'importCard'" class="mt-2.5 flex items-center gap-2" data-testid="story-guide-import-card">
-        <Button size="sm" variant="outline" class="shrink-0" :disabled="busy" data-testid="story-guide-import" @click="handleImport">
-          <Download aria-hidden="true" />
-          {{ t('book.detail.storyGuide.card.importGuide') }}
-        </Button>
-        <RouterLink
-          v-if="strip.row.settingsHint"
-          :to="{ name: 'settings-admin-ai' }"
-          class="ms-auto shrink-0 rounded-sm text-[11px] font-semibold text-foreground underline decoration-border underline-offset-2 transition-colors hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          :title="t('book.detail.storyGuide.import.settingsHint')"
-        >
-          {{ t('book.detail.storyGuide.card.setUpAi') }}
-        </RouterLink>
       </div>
 
       <div v-else-if="strip.kind === 'notice'" class="mt-2.5 flex items-center gap-2" data-testid="story-guide-notice">
@@ -587,22 +485,6 @@ function handleCloseConfirmation() {
         </Button>
       </div>
 
-      <div v-else-if="strip.kind === 'pendingImport'" class="mt-2.5 flex items-center gap-2" data-testid="story-guide-pending-import">
-        <Button size="sm" variant="outline" class="shrink-0" :disabled="busy" data-action="decideImport" @click="handleDecideImport">
-          <Scale aria-hidden="true" />
-          {{ t(strip.row.hasGuide ? 'book.detail.storyGuide.import.compare' : 'book.detail.storyGuide.import.decide') }}
-        </Button>
-        <span class="ms-auto min-w-0 truncate text-[11px] text-muted-foreground">{{ strip.note }}</span>
-      </div>
-
-      <div v-else-if="strip.kind === 'previous'" class="mt-2.5 flex items-center gap-2" data-testid="story-guide-previous">
-        <Button size="sm" variant="outline" class="shrink-0" :disabled="busy" data-action="restore" @click="handleRestore">
-          <Loader2 v-if="pending === 'restore'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          <Undo2 v-else aria-hidden="true" />
-          {{ storyGuideActionLabel('restore') }}
-        </Button>
-      </div>
-
       <StoryGuideCounts v-else-if="strip.kind === 'counts'" :counts="counts" />
     </template>
 
@@ -613,26 +495,6 @@ function handleCloseConfirmation() {
       @choose="handleChoice"
       @close="handleCloseConfirmation"
     />
-    <StoryGuideExportDialog
-      :open="exporting"
-      :book-id="bookId"
-      :file-id="fileId"
-      :book-title="title"
-      :return-focus="returnFocus"
-      @close="handleCloseExport"
-    />
-    <StoryGuideImportDialog :flow="importFlow" :book-title="title" :return-focus="returnFocusToMenu" />
     <StoryGuideHowDialog :open="howOpen" :description="howDescription" :counts="counts" :return-focus="returnFocus" @close="handleCloseHow" />
-    <StoryGuidePublishDialog
-      v-if="publishing && guide"
-      :open="publishing"
-      :book-id="bookId"
-      :file-id="fileId"
-      :built-at="guide.builtAt"
-      :book-title="title"
-      :counts="counts"
-      :return-focus="returnFocus"
-      @close="handleClosePublish"
-    />
   </section>
 </template>

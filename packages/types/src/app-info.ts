@@ -182,7 +182,6 @@ export const SERVER_FEATURES = [
    * `DELETE /books/:bookId/story-guide` removes it from every copy, or with `copies=this` from one.
    */
   "story-guide-copies",
-  "story-guide-files",
   /**
    * `guide.counts` on `GET /books/:bookId/story-guide` says how many people, places, terms, ties and
    * chapter summaries a guide holds, to anyone who can see the book; book cards carry

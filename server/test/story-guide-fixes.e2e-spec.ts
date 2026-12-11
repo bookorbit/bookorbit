@@ -117,7 +117,7 @@ describe('Story guide fixes (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
   beforeAll(async () => {
     process.env.AI_ENCRYPTION_KEY = randomBytes(32).toString('hex');
-    ctx = await createAuthorizationMatrixE2EContext();
+    ctx = await createAuthorizationMatrixE2EContext({ stubAppAttest: true });
     await ctx.db.delete(schema.aiArtifacts);
     await ctx.db.delete(schema.aiJobs);
     await ctx.db.delete(schema.storyGuideFixes);

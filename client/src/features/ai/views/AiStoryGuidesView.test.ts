@@ -25,7 +25,6 @@ const stubs = {
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
   AiStoryGuideSpeeds: true,
   AiStoryGuidesData: true,
-  StoryGuideBulkExportDialog: { props: ['open', 'selection'], template: '<div v-if="open" data-testid="export-dialog">{{ selection }}</div>' },
 }
 
 function guide(overrides: Partial<StoryGuideListItem> = {}): StoryGuideListItem {
@@ -254,20 +253,6 @@ describe('AiStoryGuidesView', () => {
     expect(remove).toHaveBeenCalledWith(7, 70, 'keep')
     expect(toast.success).toHaveBeenCalledWith('Story guide for The Hound of the Baskervilles deleted.')
     expect(list).toHaveBeenCalledTimes(2)
-  })
-
-  it('exports every guide and links to the imported ones, for those who may share them', async () => {
-    mockOverview()
-    vi.spyOn(aiApi, 'listStoryGuides').mockResolvedValue({ items: [guide()], total: 1 })
-    const shared = '[data-testid="ai-story-guides-export"], [data-testid="ai-story-guides-import"]'
-    expect((await mountView()).findAll(shared)).toHaveLength(0)
-    mocks.permissions.add('library_generate_story_guide')
-    const wrapper = await mountView()
-    expect(wrapper.findAll(shared)).toHaveLength(2)
-    await wrapper.find('[data-testid="ai-story-guides-export"]').trigger('click')
-    expect(wrapper.find('[data-testid="export-dialog"]').text()).toBe('all')
-    mocks.demo.value = true
-    expect((await mountView()).findAll(shared)).toHaveLength(0)
   })
 
   it('offers a retry when the list cannot be read', async () => {

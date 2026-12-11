@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
 import { Permission, type AiJobActionResponse, type AiJobList } from '@bookorbit/types';
 
+import { InteractiveOnly } from '../../common/decorators/api-key-policy.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -12,6 +13,7 @@ import { AiJobActionDto, AiJobListQueryDto } from './dto/ai-job-queue.dto';
  * manage the server's settings see every account's (`scope=all`) and act on any of them.
  */
 @Controller('ai/jobs')
+@InteractiveOnly()
 export class AiJobsController {
   constructor(private readonly queue: AiJobQueueService) {}
 

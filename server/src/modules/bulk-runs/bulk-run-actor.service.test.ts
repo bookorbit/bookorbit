@@ -70,6 +70,13 @@ describe('BulkRunActorService', () => {
     expect(await stoppedCode(service.resolve({ ...keyRun, apiKeyId: null }))).toBe('credential-revoked');
   });
 
+  it('stops a stored Story Guide run started by an administrator API key', async () => {
+    const { service, apiKeys } = setup();
+    apiKeys.actorForStoredKey.mockResolvedValue({ ...keyActor, isSuperuser: true });
+    expect(await stoppedCode(service.resolve({ ...keyRun, kind: 'book-story-guide' }))).toBe('credential-revoked');
+    expect(apiKeys.actorForStoredKey).not.toHaveBeenCalled();
+  });
+
   it('names the key in audit events caused by a key run', async () => {
     const { service } = setup();
     await expect(service.as(keyActor, () => Promise.resolve(currentApiKeyActor()?.keyId))).resolves.toBe(41);

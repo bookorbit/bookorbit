@@ -13,7 +13,6 @@ import type { StoryGuideCopiesRepository } from './copies/story-guide-copies.rep
 import type { StoryGuideCopiesService } from './copies/story-guide-copies.service';
 import type { StoryGuideFixesService } from './fixes/story-guide-fixes.service';
 import { changedSteps, storyGuidePipelineName, type StoryGuideFeature } from './story-guide.feature';
-import type { StoryGuideSharingRepository } from './sharing/story-guide-sharing.repository';
 import { StoryGuideEstimator } from './story-guide-estimator.service';
 import type { StoryGuidesRepository } from './story-guides.repository';
 import { StoryGuidesService, storyGuideFiles } from './story-guides.service';
@@ -90,6 +89,7 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
     quotaWait: vi.fn().mockResolvedValue(null),
   };
   const repository = {
+    clearPrevious: vi.fn(),
     findBook: vi.fn().mockResolvedValue({ id: 3, primaryFileId: null, formatPriority: null, title: 'A Book' }),
     findFiles: vi.fn().mockResolvedValue([
       { id: 10, bookId: 3, format: 'pdf', role: 'content', sizeBytes: 5, mediaOverlayAvailable: false },
@@ -104,7 +104,6 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
     keepAway: vi.fn().mockResolvedValue(undefined),
     changed: vi.fn().mockResolvedValue(undefined),
   };
-  const sharing = { pending: vi.fn().mockResolvedValue(null), previousInfo: vi.fn().mockResolvedValue(null), clearPrevious: vi.fn() };
   const copiesRepository = {
     filesOfText: vi.fn().mockResolvedValue([]),
     offers: vi.fn().mockResolvedValue([]),
@@ -153,9 +152,8 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
     bookChanges as unknown as BookChangesService,
     copies as unknown as StoryGuideCopiesService,
     copiesRepository as unknown as StoryGuideCopiesRepository,
-    sharing as unknown as StoryGuideSharingRepository,
   );
-  return { service, texts, jobs, books, fixes, connections, bookChanges, copies, copiesRepository, sharing };
+  return { service, texts, jobs, books, fixes, connections, bookChanges, copies, copiesRepository };
 }
 
 describe('StoryGuidesService.status', () => {
@@ -780,5 +778,40 @@ describe('StoryGuidesService.status for a job waiting on a used-up quota', () =>
     jobs.status.mockResolvedValue(waiting('paused'));
     expect((await service.status(3, undefined, user())).status.job).toEqual({ kind: 'build', state: 'paused', phase: 'names' });
     expect(jobs.quotaWait).not.toHaveBeenCalled();
+  });
+});
+
+describe('StoryGuidesService with an API key', () => {
+  const key = user({
+    isSuperuser: true,
+    credential: { kind: 'api_key', keyId: 5, keyName: 'k', audience: 'api', access: 'write', libraryIds: null, ownerIsSuperuser: true },
+  });
+
+  it('refuses every operation before it reaches a book, a job or a guide', async () => {
+    const { service, books, jobs, texts, fixes } = setup();
+    const choice = { fixes: 'delete', copies: 'all' } as const;
+    const calls = [
+      () => service.status(3, undefined, key),
+      () => service.build(3, undefined, 'build', key),
+      () => service.batchPreview([3], key),
+      () => service.queueBatchItem(3, 'job', key),
+      () => service.retry(3, undefined, key),
+      () => service.cancel(3, undefined, key),
+      () => service.remove(3, undefined, choice, key),
+      () => service.match(3, undefined, true, key),
+      () => service.content(11, [1], key),
+      () => service.removeAll(2, 'delete', key),
+    ];
+    for (const call of calls) await expect(call()).rejects.toMatchObject({ response: { errorCode: 'API_KEY_ROUTE_FORBIDDEN' } });
+    expect(books.verifyBookAccess).not.toHaveBeenCalled();
+    expect(texts.file).not.toHaveBeenCalled();
+    expect(jobs.request).not.toHaveBeenCalled();
+    expect(jobs.removeAll).not.toHaveBeenCalled();
+    expect(fixes.removeAll).not.toHaveBeenCalled();
+  });
+
+  it('still serves the same operations to a session', async () => {
+    const { service } = setup();
+    await expect(service.status(3, undefined, user())).resolves.toBeDefined();
   });
 });

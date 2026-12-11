@@ -6,12 +6,10 @@ import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { errorMessage } from '@/lib/api-json'
 import { buildStoryGuide, cancelStoryGuide, deleteStoryGuide, getStoryGuideStatus, matchStoryGuide, retryStoryGuide } from '../api/story-guide.api'
-import { restoreStoryGuide } from '../api/story-guide-files.api'
 import { watchStoryGuide } from '../lib/story-guide-socket'
 import {
   isStoryGuideBuilding,
   isStoryGuideChecking,
-  isStoryGuideImporting,
   storyGuidePresentation,
   storyGuideReaderView,
   type StoryGuidePresentation,
@@ -41,8 +39,6 @@ function failureKey(action: StoryGuideServerAction): string {
     case 'useOffer':
     case 'skipOffer':
       return 'book.detail.storyGuide.failed.match'
-    case 'restore':
-      return 'book.detail.storyGuide.failed.restore'
   }
 }
 
@@ -61,7 +57,7 @@ function failureKey(action: StoryGuideServerAction): string {
  * are dropped.
  */
 export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
-  const { hasPermission, isDemoRestrictedAccount } = usePermissions()
+  const { hasPermission } = usePermissions()
   const { ensureAppInfo, supportsFeature, storyGuides } = useAppInfo()
 
   const status = ref<StoryGuideStatus | null>(null)
@@ -74,16 +70,12 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
 
   const mayBuild = computed(() => hasPermission(Permission.LibraryGenerateStoryGuide))
   const managesSettings = computed(() => hasPermission(Permission.ManageAppSettings))
-  const usesFiles = computed(() => supportsFeature('story-guide-files'))
-  const mayImport = computed(() => mayBuild.value && usesFiles.value && !isDemoRestrictedAccount.value)
   const presentation = computed<StoryGuidePresentation>(() =>
     storyGuidePresentation({
       status: status.value,
       bookId: toValue(bookId),
       managesSettings: managesSettings.value,
       stillTheCase: stillTheCase.value,
-      exports: usesFiles.value,
-      imports: mayImport.value,
     }),
   )
 
@@ -117,13 +109,11 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
   }
 
   /**
-   * Whether asking is worth it: the server advertises story guides, and takes them from files, builds
-   * them now or has some built. Someone who cannot build guides only has the ones that exist to see.
+   * Whether asking is worth it: the server advertises story guides, and builds them now or has some built. Someone who cannot build guides only has the ones that exist to see.
    * A server with nothing to offer gets no status calls at all.
    */
   function serverOffersGuides(): boolean {
     if (!supportsFeature('story-guides')) return false
-    if (mayImport.value) return true
     const info = storyGuides.value
     if (!mayBuild.value) return info === null || info.served
     return info === null || info.building || info.served
@@ -183,7 +173,7 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
 
   /** Something the server does by itself will change the status. */
   function isMoving(): boolean {
-    return isStoryGuideBuilding(status.value) || isStoryGuideImporting(status.value)
+    return isStoryGuideBuilding(status.value)
   }
 
   function startPolling(current: number) {
@@ -346,10 +336,6 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
         case 'useOffer':
         case 'skipOffer':
           next = await matchStoryGuide(id, fileId, action === 'useOffer')
-          break
-        case 'restore':
-          if (!before.previous) return
-          next = await restoreStoryGuide(id, fileId, before.previous.tag)
           break
       }
       if (current !== generation) return

@@ -20,10 +20,11 @@ export const API_KEY_DEFAULT_EXPIRY_DAYS = 90;
 
 /**
  * Permissions a key can be granted. Restrictive ones are never granted: a key keeps every one its
- * owner holds. `ApiKeys` is left out because keys are only ever managed from a signed-in session.
+ * owner holds. Key management and Story Guide generation require a signed-in session.
  */
 export const API_KEY_GRANTABLE_PERMISSIONS: readonly Permission[] = Object.values(Permission).filter(
-  (permission) => permission !== Permission.ApiKeys && !RESTRICTIVE_PERMISSIONS.includes(permission),
+  (permission) =>
+    permission !== Permission.ApiKeys && permission !== Permission.LibraryGenerateStoryGuide && !RESTRICTIVE_PERMISSIONS.includes(permission),
 );
 
 export const API_KEY_MAX_ACTIVE_PER_USER = 25;

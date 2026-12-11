@@ -16,7 +16,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
-import type { AiJobModels, StoryGuideCompare, StoryGuideFacts, StoryGuideImportFit } from '@bookorbit/types';
+import type { AiJobModels } from '@bookorbit/types';
 
 import { aiJobs } from './ai-jobs';
 import { users } from './auth';
@@ -93,7 +93,7 @@ export interface StoryGuidePrintSection {
   to: number;
 }
 
-/** What the book was called when its guide's print was made. */
+/** Bibliographic metadata retained in older guide prints and imports. */
 export interface StoryGuideBookHints {
   title: string | null;
   authors: string[];
@@ -188,10 +188,7 @@ export const storyGuideMatches = pgTable(
 export type StoryGuideMatchRow = typeof storyGuideMatches.$inferSelect;
 export type NewStoryGuideMatchRow = typeof storyGuideMatches.$inferInsert;
 
-/**
- * The guide an import replaced, whole, until it is put back or its time is up. One a text: a guide
- * that was itself only imported is not kept in the place of the one it replaced.
- */
+/** Guides replaced by imports before file sharing was removed. Retained for existing databases. */
 export const storyGuidePrevious = pgTable(
   'story_guide_previous',
   {
@@ -224,29 +221,7 @@ export const storyGuidePrevious = pgTable(
   ],
 );
 
-export type StoryGuidePreviousRow = typeof storyGuidePrevious.$inferSelect;
-export type NewStoryGuidePreviousRow = typeof storyGuidePrevious.$inferInsert;
-
-/** What comparing an imported guide with its book found, for the person who decides. */
-export interface StoryGuideImportDetails {
-  /** What a reason names, such as a version or a language. */
-  detail?: string;
-  fit?: StoryGuideImportFit;
-  guide?: StoryGuideFacts;
-  compare?: StoryGuideCompare;
-  suggestion?: { bookId: number; fileId: number | null };
-  fixesAdded?: number;
-  /** Somebody decided to use it in place of the guide with this hash, or where there is none. */
-  accepted?: { tag: string | null };
-  /** The book had another guide by the time of that decision, so it is asked again. */
-  moved?: boolean;
-  /** Files of books here that the guide was compared with and is not for, as `bookId:fileId:size:mtime`. */
-  tried?: string[];
-  /** The book somebody picked by hand that did not take it. */
-  picked?: number;
-}
-
-/** Files sent together, for how far they are and for telling whoever sent them once. The id is the sender's. */
+/** Batches submitted before guide file sharing was removed. */
 export const storyGuideImportBatches = pgTable(
   'story_guide_import_batches',
   {
@@ -270,13 +245,7 @@ export const storyGuideImportBatches = pgTable(
   ],
 );
 
-export type StoryGuideImportBatchRow = typeof storyGuideImportBatches.$inferSelect;
-
-/**
- * An imported guide file and what became of it. `checking` rows are the queue, and `waiting` ones join
- * it when their time comes, so an import goes on after a restart. The file is kept only while something
- * can still be done with it.
- */
+/** Imported guide records retained for existing databases. */
 export const storyGuideImports = pgTable(
   'story_guide_imports',
   {
@@ -299,12 +268,11 @@ export const storyGuideImports = pgTable(
     /** The book and file it was imported for, or that was found for it. */
     bookId: integer('book_id').references(() => books.id, { onDelete: 'set null' }),
     fileId: integer('file_id').references(() => bookFiles.id, { onDelete: 'set null' }),
-    /** One of `StoryGuideImportStatus`. */
     status: varchar('status', { length: 16 }).notNull(),
     reason: varchar('reason', { length: 16 }),
     /** The text the guide was compared with or written for. */
     textKey: varchar('text_key', { length: 64 }),
-    details: jsonb('details').$type<StoryGuideImportDetails>().notNull().default({}),
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
     /** Tries that ended in an error, and when the next one may start: also the claim on a row being worked on. */
     attempts: smallint('attempts').notNull().default(0),
     nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
@@ -332,6 +300,3 @@ export const storyGuideImports = pgTable(
     check('story_guide_imports_file_chk', sql`${t.status} not in ('checking', 'choose', 'waiting') or ${t.file} is not null`),
   ],
 );
-
-export type StoryGuideImportRow = typeof storyGuideImports.$inferSelect;
-export type NewStoryGuideImportRow = typeof storyGuideImports.$inferInsert;

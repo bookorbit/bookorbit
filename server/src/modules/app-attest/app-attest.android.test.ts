@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 import type { RequestUser } from '../../common/types/request-user';
+import { VERIFIED_BOOT_STATE } from './android-key-description';
 import { AndroidKeyAttestService } from './android-key-attest.service';
 import type { AndroidAttestationPolicy } from './android-key-verifier';
 import { APP_ATTEST_HEADERS, AppAttestService, androidAttestClientData, appAttestBodySha256, type AttestedRequest } from './app-attest.service';
@@ -28,8 +29,7 @@ class StubRevocations extends AttestationRevocations {
   }
 }
 
-function setup() {
-  const chain = androidChain();
+function setup(chain = androidChain()) {
   const policy: AndroidAttestationPolicy = {
     apps: [{ packageName: FIXTURE_PACKAGE, signatureDigests: [FIXTURE_SIGNATURE_DIGEST.toString('hex')], development: false }],
     trustedRoots: [chain.rootPem],
@@ -159,6 +159,16 @@ describe('AppAttestService with an Android key', () => {
     const { chain, appAttest } = await registered();
     expect(() => appAttest.verifyRequest(user, signed(chain))).not.toThrow();
     expect(() => appAttest.verifyRequest(user, signed(chain, { method: 'POST', body: Buffer.from('{"rating":4}') }))).not.toThrow();
+  });
+
+  it('requires verified manufacturer boot when the route is release-only', async () => {
+    const verified = await registered();
+    expect(() => verified.appAttest.verifyRequest(user, signed(verified.chain), true)).not.toThrow();
+
+    const { chain, store, androidKeys, appAttest } = setup(androidChain({ verifiedBootState: VERIFIED_BOOT_STATE.selfSigned }));
+    await expect(register(androidKeys, store, chain)).resolves.toMatchObject({ environment: 'production' });
+    expect(await errorCode(() => appAttest.verifyRequest(user, signed(chain), true))).toBe('APP_ATTEST_INVALID');
+    expect(() => appAttest.verifyRequest(user, signed(chain))).not.toThrow();
   });
 
   it('refuses a request with no nonce as unsigned', async () => {

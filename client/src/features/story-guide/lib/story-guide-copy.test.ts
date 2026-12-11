@@ -13,7 +13,6 @@ import {
   storyGuideNoticeSentence,
   storyGuideOfferDetail,
   storyGuidePhaseText,
-  storyGuidePreviousText,
   storyGuideProgressTitle,
   storyGuideReadyLine,
 } from './story-guide-copy'
@@ -57,13 +56,7 @@ describe('story guide copy', () => {
       delete: 'Delete story guide',
       useOffer: "Use another copy's guide",
       skipOffer: 'Not for this copy',
-      restore: 'Put it back',
-      export: 'Export',
-      import: 'Import',
-      decideImport: 'Decide about the import',
       howItWorks: 'How it works in the apps',
-      publish: 'Publish to Guide Hub…',
-      copyLink: 'Copy Guide Hub link',
     }
     for (const [action, label] of Object.entries(labels)) expect(storyGuideActionLabel(action as StoryGuideAction)).toBe(label)
   })
@@ -150,15 +143,11 @@ describe('story guide copy', () => {
     expect(storyGuideBuiltLine({ ...note, builtAt: null }, now)).toBeNull()
   })
 
-  it('says when a guide was imported, and until when the other one is kept', () => {
+  it('says when a guide was imported', () => {
     const now = new Date('2026-12-02T12:00:00Z')
     const note = { builtAt: null, models: [], coverage: 1, from: null, importedAt: new Date('2026-12-02T09:00:00Z') }
     expect(storyGuideImportedLine(note, now)).toBe('Imported Dec 2')
     expect(storyGuideImportedLine({ ...note, importedAt: null }, now)).toBeNull()
-    const until = new Date('2027-01-01T09:00:00Z')
-    expect(storyGuidePreviousText({ imported: false, until }, now)).toBe('The earlier guide is kept until Jan 1, 2027.')
-    expect(storyGuidePreviousText({ imported: true, until }, now)).toBe('The imported guide is kept until Jan 1, 2027.')
-    expect(storyGuidePreviousText({ imported: false, until: null }, now)).toBe('The earlier guide is still kept.')
   })
 })
 
