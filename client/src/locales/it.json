@@ -404,6 +404,10 @@
           "lockStatus": {
             "label": "Stato di blocco",
             "hint": "Icona di blocco dei metadati in alto a destra: arancione quando bloccato, verde quando sbloccato"
+          },
+          "storyGuide": {
+            "label": "Guida alla storia",
+            "hint": "Icona della galassia in basso a sinistra sui libri con una guida alla storia pronta nelle app"
           }
         },
         "formatBadgeStyle": {
@@ -4302,7 +4306,7 @@
         "hashLinks": {
           "unmatchedTitle": "Libri KOReader senza corrispondenza",
           "unmatchedBooks": "Libri senza corrispondenza",
-          "manualTitle": "Manuale KOReader Collegamenti",
+          "manualTitle": "Collegamenti manuali KOReader",
           "refresh": "Aggiorna",
           "link": "Collegamento",
           "change": "Cambiare",
@@ -5098,6 +5102,7 @@
         "editClientName": "Modifica {name}",
         "sections": {
           "connection": "Connessione",
+          "account": "Account",
           "search": "Cosa cercare",
           "access": "Accesso",
           "seeding": "Seeding",
@@ -5290,6 +5295,7 @@
       "collection": "Collezione",
       "shareOfTiers": "{percent} di ogni livello",
       "tiersEarned": "{earned} di {total} livelli guadagnati",
+      "countingFrom": "A partire dal {date}",
       "closest": "Più vicino a sbloccare",
       "allInProgress": "Tutti {count}",
       "tierOfSet": "Tier {tier} di {set}",
@@ -6092,7 +6098,9 @@
         "syncKoboBody": "Le evidenziazioni create sul dispositivo appariranno alla prossima sincronizzazione.",
         "syncKoreader": "Sincronizza KOReader",
         "syncKoreaderBody": "Il plugin carica le annotazioni con le loro posizioni.",
-        "goToLibrary": "Vai alla biblioteca"
+        "goToLibrary": "Vai alla biblioteca",
+        "importFile": "Importa un file",
+        "importFileBody": "Importa evidenziazioni da un file CSV o JSON."
       },
       "toast": {
         "movedToTrash": "Spostato nel cestino",
@@ -6161,7 +6169,8 @@
       "web": "Rete",
       "bookorbit": "BookOrbit",
       "koreader": "KOReader",
-      "kobo": "Kobo"
+      "kobo": "Kobo",
+      "import": "Importa"
     },
     "colors": {
       "yellow": "Giallo",
@@ -6175,7 +6184,96 @@
       "purple": "Viola",
       "gray": "Grigio"
     },
-    "pageNote": "Nota a pagina {page}"
+    "pageNote": "Nota a pagina {page}",
+    "import": {
+      "title": "Importa evidenziazioni",
+      "reviewTitle": "Rivedi importazione",
+      "description": "Da un'esportazione BookOrbit o da qualsiasi file con lo stesso formato",
+      "drop": "Trascina un file qui o clicca per sceglierlo",
+      "chooseFile": "Scegli un file",
+      "fileTypes": "CSV o JSON",
+      "columns": "Colonne",
+      "required": "Obbligatorie",
+      "optional": "Facoltative",
+      "template": "Scarica un modello",
+      "reading": "Lettura dei file in corso",
+      "checking": "{total, plural, one {Ricerca di # libro} other {Ricerca di # libri}}",
+      "checkedOf": "{done} di {total}",
+      "fileTotals": "{highlights, plural, one {# evidenziazione} other {# evidenziazioni}} in {books, plural, one {# libro} other {# libri}}",
+      "skippedRows": "{count, plural, one {# riga non conteneva libro o testo} other {# righe non contenevano libro o testo}}",
+      "alreadyHere": "{count} già presenti",
+      "restore": "{count, plural, one {Ripristina # evidenziazione eliminata} other {Ripristina # evidenziazioni eliminate}}",
+      "show": "Mostra",
+      "filters": {
+        "all": "Tutto",
+        "need": "Richiede un libro",
+        "needShort": "Nessuna corrispondenza",
+        "check": "Da verificare",
+        "ready": "Pronto",
+        "none": "Nessuna novità",
+        "skip": "Esclusi"
+      },
+      "headers": {
+        "file": "Nel file",
+        "book": "Libro su BookOrbit",
+        "highlights": "Evidenziazioni",
+        "found": "Trovate nel testo",
+        "status": "Stato"
+      },
+      "status": {
+        "need": "Richiede un libro",
+        "fewFound": "Poche trovate",
+        "noPlaces": "Nessuna posizione",
+        "ready": "Pronte",
+        "none": "Nessuna novità",
+        "skip": "Escluse",
+        "pending": "Verifica in corso"
+      },
+      "newOf": "{fresh} nuove su {total}",
+      "foundOf": "{found} di {total}",
+      "notInFormat": "Non ancora disponibile per i file {format}",
+      "noFile": "Il libro non ha un file",
+      "unreadable": "Impossibile leggere il file",
+      "pickBook": "Scegli un libro",
+      "possibleBooks": "{count, plural, one {# libro possibile} other {# libri possibili}}",
+      "notImporting": "Non in importazione",
+      "pickFor": "Scegli un libro per {title}",
+      "changeBook": "{book}, per {title}. Cambia il libro",
+      "detail": {
+        "noMatch": "{count, plural, one {# evidenziazione, nessuna corrispondenza} other {# evidenziazioni, nessuna corrispondenza}}",
+        "possible": "{count, plural, one {# evidenziazione} other {# evidenziazioni}}, {books, plural, one {# libro possibile} other {# libri possibili}}",
+        "allHere": "{count, plural, one {Già presente} other {Tutte e # già presenti}}",
+        "noPlaces": "{count, plural, one {# evidenziazione, nessuna posizione} other {# evidenziazioni, nessuna posizione}}",
+        "allFound": "{count, plural, one {# evidenziazione, trovata} other {# evidenziazioni, tutte trovate}}",
+        "someFound": "{count, plural, one {# evidenziazione} other {# evidenziazioni}}, {found} trovate"
+      },
+      "picker": {
+        "search": "Cerca nella biblioteca",
+        "several": "{count, plural, one {Corrisponde al titolo e all'autore} other {# libri corrispondono al titolo e all'autore}}",
+        "closest": "Più simili nella biblioteca",
+        "results": "Risultati della ricerca",
+        "empty": "Nessun libro trovato.",
+        "failed": "La ricerca non ha funzionato. Riprova.",
+        "byline": "{author}, {year}",
+        "found": "{found} di {total} trovate",
+        "skip": "{count, plural, one {Non importare questa evidenziazione} other {Non importare queste # evidenziazioni}}"
+      },
+      "summary": "{highlights, plural, one {# evidenziazione} other {# evidenziazioni}} da {books, plural, one {# libro} other {# libri}}.",
+      "withoutPlace": "{count, plural, one {# non ha una posizione nel rispettivo libro.} other {# non hanno una posizione nei rispettivi libri.}}",
+      "leftOut": "{count, plural, one {# libro senza corrispondenza verrà escluso.} other {# libri senza corrispondenza verranno esclusi.}}",
+      "submit": "{count, plural, one {Importa # evidenziazione} other {Importa # evidenziazioni}}",
+      "nothing": "Niente da importare",
+      "noRows": "Nessun libro qui.",
+      "tooLarge": "Il file supera {size}.",
+      "readFailed": "Impossibile leggere il file. Riprova.",
+      "running": "Importazione delle evidenziazioni in corso",
+      "runningOf": "{done} di {total} libri",
+      "done": "{count, plural, =0 {Niente di nuovo da importare} one {Importata # evidenziazione} other {Importate # evidenziazioni}}",
+      "doneBooks": "{count, plural, one {Da # libro.} other {Da # libri.}}",
+      "reviewThem": "Rivedile",
+      "stopped": "{count, plural, =0 {L'importazione non è iniziata} one {L'importazione si è interrotta dopo # evidenziazione} other {L'importazione si è interrotta dopo # evidenziazioni}}",
+      "stoppedHint": "Importa di nuovo lo stesso file per aggiungere il resto. Nulla viene aggiunto due volte."
+    }
   },
   "apiKeys": {
     "errors": {
@@ -6521,6 +6619,8 @@
       "BookBulkSetMetadataLock": "Imposta i blocchi dei metadati",
       "BookBulkEditMetadata": "Modifica i metadati del libro",
       "BookBulkMoveLibrary": "Sposta i libri in un'altra biblioteca",
+      "BookBulkReadAloud": "Metti in coda letture ad alta voce per i libri selezionati",
+      "BookBulkStoryGuide": "Metti in coda guide alla storia per i libri selezionati",
       "BookMerge": "Unisci libri",
       "BookLink": "Collega libri",
       "BookUnlink": "Scollega libro",
@@ -6550,6 +6650,9 @@
       "AiJobPause": "Metti in pausa elaborazione IA",
       "AiJobPrioritize": "Sposta elaborazione IA in cima alla coda",
       "AiJobOutputDelete": "Elimina output IA",
+      "StoryGuideExport": "Esporta guida alla storia",
+      "StoryGuideImport": "Importa guida alla storia",
+      "StoryGuideRestore": "Ripristina guida alla storia",
       "BookRequestCreate": "Crea richiesta di libro",
       "BookRequestApprove": "Approva la richiesta di libro",
       "BookRequestReject": "Rifiuta richiesta di libro",
@@ -7210,7 +7313,9 @@
     },
     "card": {
       "missing": "Mancante",
+      "selectBook": "Seleziona {title}",
       "moreActions": "Altre azioni per {title}",
+      "storyGuide": "Guida alla storia pronta nelle app",
       "dock": {
         "continue": "Continua",
         "resume": "Riprendi",
@@ -7265,7 +7370,74 @@
       "sendViaEmail": "Invia tramite e-mail",
       "rate": "Valuta {star}",
       "openAs": "Apri come {format}",
-      "openReadAlong": "Apri lettura insieme EPUB"
+      "openReadAlong": "Apri lettura insieme EPUB",
+      "organize": "Organizza",
+      "create": "Crea",
+      "storyGuide": "Guida alla storia…",
+      "readAloud": "Lettura ad alta voce…",
+      "buildStoryGuide": "Genera guida alla storia…",
+      "createReadAloud": "Crea lettura ad alta voce…"
+    },
+    "generation": {
+      "readAloudTitle": "Crea letture ad alta voce",
+      "storyGuideTitle": "Genera guide alla storia",
+      "queueReadAloud": "Metti in coda letture ad alta voce",
+      "queueStoryGuide": "Metti in coda guide alla storia",
+      "resultsTitle": "Risultati del batch",
+      "resultsDescription": "Visualizza quali libri sono stati messi in coda per la generazione.",
+      "selected": "{count, plural, one {# libro selezionato} other {# libri selezionati}}",
+      "max": "{count, plural, one {Seleziona al massimo # libro per batch.} other {Seleziona al massimo # libri per batch.}}",
+      "useBookLanguage": "Usa la lingua di ciascun libro",
+      "languageOverride": "Usa {language} per ogni libro in questo batch, inclusi i libri con una lingua diversa nei metadati.",
+      "fallback": "Usa {language} quando un libro non ha una lingua.",
+      "noFallback": "I libri senza lingua richiedono la scelta di una lingua.",
+      "wordHighlighting": "Word (sperimentale)",
+      "readAloudDetails": "Ogni libro richiede un singolo file EPUB non protetto e tracce audio del libro. Le tracce vengono usate nell'ordine del libro. I libri che richiedono una scelta di origine o di lingua, o che hanno già una lettura ad alta voce o un processo, vengono saltati.",
+      "storyGuideDetails": "I formati eBook idonei sono {formats}. Il provider AI configurato riceve il testo completo dei libri idonei. Le guide esistenti e le elaborazioni attive vengono saltate.",
+      "previewSkipped": "{count, plural, one {Si prevede che # libro venga saltato.} other {Si prevede che # libri vengano saltati.}}",
+      "previewReason": "{count, plural, one {# libro} other {# libri}} · {reason}",
+      "estimatedCost": "Totale stimato {cost}",
+      "estimateOnQueue": "Il server prepara le stime in background e applica il proprio budget prima dell'avvio delle elaborazioni.",
+      "processed": "({done} di {total} controllati)",
+      "totals": "{queued} in coda, {skipped} saltati, {failed} non riusciti",
+      "bookId": "Libro #{id}",
+      "loadingResult": "Caricamento dei risultati del batch…",
+      "submitting": "Invio in corso…",
+      "checkingReadAloud": "Verifica disponibilità della lettura ad alta voce…",
+      "readAloudUnavailable": "La creazione della lettura ad alta voce non è disponibile per questo libro.",
+      "singleReadAloudQueued": "Lettura ad alta voce messa in coda.",
+      "saveHighlighting": "Salva evidenziazione come predefinita",
+      "highlightingDefault": "Evidenziazione predefinita salvata",
+      "saveHighlightingFailed": "Impossibile salvare l'evidenziazione predefinita.",
+      "status": {
+        "queued": "In attesa di controllare i libri",
+        "running": "Controllo e messa in coda dei libri in corso",
+        "completed": "Batch completato",
+        "failed": "Batch interrotto per un errore",
+        "interrupted": "Batch interrotto. Continua in Attività.",
+        "cancelled": "Batch annullato"
+      },
+      "errors": {
+        "queue": "Impossibile confermare che il batch sia stato messo in coda. Controlla in Attività prima di riprovare.",
+        "limit": "Ci sono troppe azioni in blocco in attesa o in esecuzione. Riprova dopo che una è terminata.",
+        "refresh": "Impossibile caricare i risultati del batch.",
+        "access": "Questo account non può mettere in coda questo batch. Controlla le tue autorizzazioni e riprova.",
+        "missing": "Uno o più libri selezionati non sono disponibili. Aggiorna la griglia e selezionali di nuovo.",
+        "invalid": "I libri selezionati o le impostazioni di generazione non sono validi. Controlla la selezione e riprova."
+      },
+      "reasons": {
+        "already-read-along": "Ha già una lettura ad alta voce.",
+        "no_audiobook": "Nessuna traccia audio del libro per questo libro.",
+        "single_file_library": "Questa libreria consente un solo file per libro.",
+        "worker_not_configured": "Non è stato configurato un worker per la lettura ad alta voce.",
+        "no-read-aloud-sources": "Richiede un file EPUB semplice e tracce audio del libro.",
+        "read-aloud-input-changed": "Le origini del libro o le impostazioni della libreria sono cambiate durante il controllo.",
+        "job-or-read-along-exists": "Esiste già una lettura ad alta voce o un processo.",
+        "job_active": "È già in corso un processo.",
+        "choose-epub": "Scegli quale EPUB usare dal menu del libro.",
+        "choose-language": "Scegli una lingua dal menu del libro.",
+        "unsupported_language": "Il modello vocale non supporta questa lingua."
+      }
     },
     "refreshMetadata": {
       "success": "Metadati aggiornati",
@@ -9889,6 +10061,12 @@
         "builtOn": "Creata il {date}",
         "builtWith": "Creata il {date} con {models}",
         "readyInApps": "Pronta nelle app BookOrbit",
+        "howItWorks": {
+          "recap": {
+            "title": "Dove eri rimasto",
+            "body": "Un breve riassunto di ogni capitolo, per riprendere in mano il libro dopo una pausa."
+          }
+        },
         "builtWholeBook": "Creata il {date} · intero libro",
         "builtPartOfBook": "Creata il {date} · {percent} del libro",
         "models": "Modelli",
