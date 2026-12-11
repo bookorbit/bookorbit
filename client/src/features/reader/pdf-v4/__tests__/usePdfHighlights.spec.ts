@@ -36,6 +36,16 @@ function selectedPage(page: PageRef) {
   return mocks.selected.find((entry) => pageRef(entry.pageIndex).objectNumber === page.objectNumber)
 }
 
+// The selection plugin anchors floating UI to the union box of the selection's line segments on its
+// end page, so the box spans the full width of every selected line.
+function unionBox(rects: AnnotationRect[]): AnnotationRect {
+  const minX = Math.min(...rects.map((rect) => rect.x))
+  const minY = Math.min(...rects.map((rect) => rect.y))
+  const maxX = Math.max(...rects.map((rect) => rect.x + rect.width))
+  const maxY = Math.max(...rects.map((rect) => rect.y + rect.height))
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+}
+
 vi.mock('@/lib/api', () => ({
   api: apiMock,
   getValidToken: () => Promise.resolve(null),
@@ -57,8 +67,8 @@ vi.mock('@embedpdf/vue/selection', () => ({
     },
     listRects: (page: PageRef) => selectedPage(page)?.rects ?? [],
     getAnchor: () => {
-      const first = mocks.selected[0]
-      return first ? { page: pageRef(first.pageIndex), bounds: first.rects[0] } : null
+      const last = mocks.selected.at(-1)
+      return last ? { page: pageRef(last.pageIndex), bounds: unionBox(last.rects) } : null
     },
     readTextInRange: mocks.readTextInRange,
     canCopy: () => mocks.canCopy,
@@ -265,6 +275,102 @@ describe('usePdfHighlights', () => {
     expect(highlights.popupVisible.value).toBe(true)
 
     unmount()
+  })
+
+  describe('a selection that shares a line with an existing highlight', () => {
+    // The highlight ends partway along its last line, at x = 300.
+    const FIRST_SENTENCE = annotation({
+      pdf: {
+        page: 1,
+        rect: { x: 72, y: 86, width: 468, height: 26 },
+        rects: [
+          { x: 72, y: 86, width: 468, height: 12 },
+          { x: 72, y: 100, width: 228, height: 12 },
+        ],
+      },
+    })
+
+    function nextSentence(): SelectedPage {
+      return {
+        pageIndex: 1,
+        text: 'next sentence',
+        rects: [
+          { x: 302, y: 100, width: 238, height: 12 },
+          { x: 72, y: 114, width: 468, height: 12 },
+          { x: 72, y: 128, width: 128, height: 12 },
+        ],
+      }
+    }
+
+    it('creates a new highlight instead of editing the one it touches', async () => {
+      apiMock.mockImplementation((_input, init) => {
+        if (init?.method === 'POST') return Promise.resolve(response(true, annotation({ id: 70, color: '#38BDF8' })))
+        return Promise.resolve(response(true, [FIRST_SENTENCE]))
+      })
+      const { highlights, unmount } = mountHighlights()
+      await flushPromises()
+      await select(nextSentence())
+
+      expect(highlights.popupVisible.value).toBe(true)
+      expect(highlights.overlappingAnnotationId.value).toBeNull()
+
+      await highlights.applyHighlight('#38BDF8', 'highlight')
+
+      expect(apiMock.mock.calls.filter((call) => call[1]?.method === 'PATCH')).toHaveLength(0)
+      expect(postBodies()).toEqual([expect.objectContaining({ text: 'next sentence', color: '#38BDF8', pdf: expect.objectContaining({ page: 1 }) })])
+
+      unmount()
+    })
+
+    it('saves a note as a new annotation instead of overwriting the note of the one it touches', async () => {
+      apiMock.mockImplementation((_input, init) => {
+        if (init?.method === 'POST') return Promise.resolve(response(true, annotation({ id: 71, note: 'mine' })))
+        return Promise.resolve(response(true, [FIRST_SENTENCE]))
+      })
+      const { highlights, unmount } = mountHighlights()
+      await flushPromises()
+      await select(nextSentence())
+
+      await highlights.saveNote('mine')
+
+      expect(apiMock.mock.calls.filter((call) => call[1]?.method === 'PATCH')).toHaveLength(0)
+      expect(postBodies()).toEqual([expect.objectContaining({ text: 'next sentence', note: 'mine' })])
+
+      unmount()
+    })
+
+    it('still edits the highlight when a multi-line selection lies entirely on it', async () => {
+      apiMock.mockResolvedValue(response(true, [FIRST_SENTENCE]))
+      const { highlights, unmount } = mountHighlights()
+      await flushPromises()
+      await select({
+        pageIndex: 1,
+        text: 'inside',
+        rects: [
+          { x: 200, y: 86, width: 340, height: 12 },
+          { x: 72, y: 100, width: 100, height: 12 },
+        ],
+      })
+
+      expect(highlights.overlappingAnnotationId.value).toBe(7)
+
+      unmount()
+    })
+
+    it('does not treat a selection spanning several pages as an existing highlight', async () => {
+      apiMock.mockResolvedValue(response(true, [FIRST_SENTENCE]))
+      const { highlights, unmount } = mountHighlights()
+      await flushPromises()
+      await select(
+        { pageIndex: 1, text: 'page one', rects: [{ x: 100, y: 100, width: 60, height: 12 }] },
+        { pageIndex: 2, text: 'page two', rects: [RECT] },
+      )
+
+      expect(highlights.popupVisible.value).toBe(true)
+      expect(highlights.overlappingAnnotationId.value).toBeNull()
+
+      unmount()
+    })
   })
 
   it('keeps the popup open and selection intact when creating a highlight fails', async () => {
