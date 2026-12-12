@@ -751,6 +751,11 @@ export class BookController {
     return this.bookService.getBookProgress(user.id, id, user);
   }
 
+  @Get(':id/read-aloud-sync')
+  getReadAloudSync(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
+    return this.bookService.getReadAloudSync(id, user);
+  }
+
   @Patch(':id/read-aloud-sync')
   updateReadAloudSync(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateReadAloudSyncSettingsDto, @CurrentUser() user: RequestUser) {
     return this.bookService.updateReadAloudSyncMode(id, dto.mode, user);
@@ -874,8 +879,8 @@ export class BookController {
   }
 
   @Get(':id')
-  getDetail(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    return this.bookService.getDetail(id, user);
+  getDetail(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser, @Query('deferReadAloudSync') deferReadAloudSync?: string) {
+    return this.bookService.getDetail(id, user, { deferReadAloudSync: deferReadAloudSync === 'true' });
   }
 
   private sendBookFile(

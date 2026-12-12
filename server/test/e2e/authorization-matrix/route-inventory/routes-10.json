@@ -561,6 +561,19 @@
   {
     "file": "server/src/modules/book/book.controller.ts",
     "className": "BookController",
+    "methodName": "getReadAloudSync",
+    "httpMethod": "GET",
+    "path": "/books/:id/read-aloud-sync",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/book/book.controller.ts",
+    "className": "BookController",
     "methodName": "updateReadAloudSync",
     "httpMethod": "PATCH",
     "path": "/books/:id/read-aloud-sync",

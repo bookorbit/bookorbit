@@ -8254,6 +8254,9 @@
             "unavailable": "Sync issue"
           },
           "chipAria": "Read-aloud progress sync: {status}",
+          "checking": "Checking sync…",
+          "loadFailedShort": "Sync check failed",
+          "loadFailed": "Could not check read-aloud progress sync.",
           "noneYet": "No read-aloud EPUB yet. Create one to sync positions between the audiobook and the text.",
           "enabledDescription": "Audiobook, web reader, Kobo, and KOReader positions stay in sync.",
           "disabledDescription": "Each format keeps its own reading position.",

@@ -52,12 +52,12 @@ import {
 } from '@bookorbit/types'
 import type {
   BookDetail,
+  BookDetailReadAloudSyncDeferral,
   BookKoboState,
   BookMergedEvent,
   CawpileRating,
   CoverMedium,
   CustomMetadataBookValue,
-  ReadAloudProgressSync,
   ReadStatus,
   SaveCawpileRequest,
   UserBookStatus,
@@ -108,6 +108,7 @@ import ReadAloudSyncMeter from '@/features/book/components/detail/details/ReadAl
 import StoryGuideCard from '@/features/story-guide/components/StoryGuideCard.vue'
 import BookMissingFormatRequest from '@/features/book-requests/components/BookMissingFormatRequest.vue'
 import { useBookReadingLog } from '@/features/book/composables/useBookReadingLog'
+import { useReadAloudSyncStatus } from '@/features/book/composables/useReadAloudSyncStatus'
 import { useProviderLinkSettings } from '@/features/book/composables/useProviderLinkSettings'
 import { hasReadAlong } from '@/features/book/lib/file-capabilities'
 import { hasCoverPair } from '@/features/book/lib/cover-stack'
@@ -147,7 +148,7 @@ type SeriesDisplayLink = {
 const MergeBooksSheet = defineAsyncComponent(() => import('@/features/book/components/merge/MergeBooksSheet.vue'))
 const LinkBooksSheet = defineAsyncComponent(() => import('@/features/book/components/link/LinkBooksSheet.vue'))
 
-const props = defineProps<{ book: BookDetail }>()
+const props = defineProps<{ book: BookDetail & BookDetailReadAloudSyncDeferral }>()
 const emit = defineEmits<{ saved: [BookDetail]; moved: []; merged: [BookMergedEvent]; 'links-changed': []; refetch: [] }>()
 const { t } = useI18n()
 const router = useRouter()
@@ -425,7 +426,12 @@ const openableFiles = computed(() =>
     .filter((file) => READER_OPENABLE_FORMATS.has(file.format!.toLowerCase())),
 )
 const hasMultipleFiles = computed(() => openableFiles.value.length > 1)
-const readAloudSync = ref<ReadAloudProgressSync>(props.book.readAloudSync)
+const {
+  sync: readAloudSync,
+  loadState: readAloudSyncLoadState,
+  apply: applyReadAloudSync,
+  retry: retryReadAloudSync,
+} = useReadAloudSyncStatus(() => props.book)
 const readAloudSyncSaving = ref(false)
 const readAloudSyncError = ref<string | null>(null)
 const readAloudInviteBook = computed(() => props.book)
@@ -463,15 +469,26 @@ const readAloudSyncAudiobookNote = computed(() =>
   syncsEpubCopiesOnly.value && readAloudSync.value.unavailableReason !== 'no_audio_files' ? readAloudSyncUnavailableReason() : null,
 )
 const readAloudSyncChipLabel = computed(() => {
+  if (readAloudSyncLoadState.value === 'loading') return t('book.detail.details.readAloudSync.checking')
+  if (readAloudSyncLoadState.value === 'failed') return t('book.detail.details.readAloudSync.loadFailedShort')
   if (!syncsEpubCopiesOnly.value) return t(`book.detail.details.readAloudSync.chip.${readAloudSync.value.state}`)
   return readAloudSyncAudiobookNote.value ? t('book.detail.details.readAloudSync.chip.partial') : t('book.detail.details.readAloudSync.chip.enabled')
 })
 const readAloudSyncAligned = computed(
-  () => readAloudSync.value.state === 'enabled' || (syncsEpubCopiesOnly.value && readAloudSyncAudiobookNote.value == null),
+  () =>
+    !readAloudSyncLoadState.value &&
+    (readAloudSync.value.state === 'enabled' || (syncsEpubCopiesOnly.value && readAloudSyncAudiobookNote.value == null)),
+)
+const readAloudSyncMuted = computed(() => readAloudSyncLoadState.value != null || readAloudSync.value.state === 'disabled')
+const readAloudSyncLoadMessage = computed(() =>
+  readAloudSyncLoadState.value === 'failed' ? t('book.detail.details.readAloudSync.loadFailed') : t('book.detail.details.readAloudSync.checking'),
 )
 const readAloudSyncChipAria = computed(() => t('book.detail.details.readAloudSync.chipAria', { status: readAloudSyncChipLabel.value }))
 const readAloudSyncNeedsAttention = computed(
-  () => (readAloudSync.value.state === 'unavailable' && !syncsEpubCopiesOnly.value) || readAloudSyncAudiobookNote.value != null,
+  () =>
+    readAloudSyncLoadState.value === 'failed' ||
+    (!readAloudSyncLoadState.value &&
+      ((readAloudSync.value.state === 'unavailable' && !syncsEpubCopiesOnly.value) || readAloudSyncAudiobookNote.value != null)),
 )
 const readAloudSyncToggleLabel = computed(() => {
   if (readAloudSyncSaving.value) return t('book.detail.details.readAloudSync.saving')
@@ -489,16 +506,12 @@ function readAloudSyncUnavailableReason(): string {
   return t(`book.detail.details.readAloudSync.reason.${reason}`)
 }
 
-watch(
-  () => props.book.readAloudSync,
-  (value) => {
-    readAloudSync.value = value
-    readAloudSyncError.value = null
-  },
-)
+watch(readAloudSync, () => {
+  readAloudSyncError.value = null
+})
 
 async function handleToggleReadAloudSync() {
-  if (readAloudSyncSaving.value) return
+  if (readAloudSyncSaving.value || readAloudSyncLoadState.value) return
   const mode = readAloudSync.value.mode === 'disabled' ? 'auto' : 'disabled'
   readAloudSyncSaving.value = true
   readAloudSyncError.value = null
@@ -510,7 +523,7 @@ async function handleToggleReadAloudSync() {
     })
     if (!res.ok) throw new Error('Failed to update read-aloud sync')
     const updated = (await res.json()) as BookDetail
-    readAloudSync.value = updated.readAloudSync
+    applyReadAloudSync(updated.readAloudSync)
     emit('saved', updated)
   } catch {
     readAloudSyncError.value = t('book.detail.details.readAloudSync.saveFailed')
@@ -1846,7 +1859,7 @@ watch(
               :title="readAloudSyncChipAria"
             >
               <span class="flex size-6 items-center justify-center">
-                <ReadAloudSyncMeter :aligned="readAloudSyncAligned" :muted="readAloudSync.state === 'disabled'" />
+                <ReadAloudSyncMeter :aligned="readAloudSyncAligned" :muted="readAloudSyncMuted" />
               </span>
               <span class="flex h-full items-center gap-1.5 border-l border-border/60 bg-background/50 pl-1.5 pr-1">
                 {{ readAloudSyncChipLabel }}
@@ -1856,7 +1869,19 @@ watch(
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" class="w-80 max-w-[calc(100vw-2rem)] p-3">
-            <div data-test="read-aloud-sync">
+            <div v-if="readAloudSyncLoadState" data-test="read-aloud-sync">
+              <p class="text-xs font-semibold text-foreground">{{ t('book.detail.details.readAloudSync.title') }}</p>
+              <p class="mt-1 text-xs text-muted-foreground" role="status">{{ readAloudSyncLoadMessage }}</p>
+              <button
+                v-if="readAloudSyncLoadState === 'failed'"
+                type="button"
+                class="mt-3 rounded-md border border-input px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                @click="retryReadAloudSync"
+              >
+                {{ t('common.retry') }}
+              </button>
+            </div>
+            <div v-else data-test="read-aloud-sync">
               <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p class="text-xs font-semibold text-foreground">{{ t('book.detail.details.readAloudSync.title') }}</p>
                 <span class="text-[11px] text-muted-foreground">{{ readAloudSyncStatus }}</span>

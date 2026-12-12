@@ -53,7 +53,7 @@ const tab = computed(() => {
   return requested === 'edit' && detail.value && !canEditMetadata.value ? 'details' : requested
 })
 
-const { detail, loading, notFound, mergedInto, fetch } = useBookDetail()
+const { detail, loading, notFound, mergedInto, fetch } = useBookDetail({ deferReadAloudSync: true })
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', detail.value?.libraryId, 'editor'))
 const parentLibrary = computed(() =>
   detail.value?.libraryId != null && detail.value.libraryName ? { id: detail.value.libraryId, name: detail.value.libraryName } : null,

@@ -172,6 +172,7 @@ function makeController() {
     getKoboState: vi.fn(),
     setReadStatus: vi.fn(),
     getDetail: vi.fn(),
+    getReadAloudSync: vi.fn(),
     resolveSelectionToIds: vi.fn().mockImplementation((dto: { bookIds?: number[] }) => Promise.resolve(dto.bookIds ?? [])),
   };
   const fileWriteService = {
@@ -1082,7 +1083,30 @@ describe('BookController', () => {
     expect(bookService.getIsbnCandidates).toHaveBeenCalledWith(7, user);
     expect(bookService.getKoboState).toHaveBeenCalledWith(7, user);
     expect(bookService.setReadStatus).toHaveBeenCalledWith(7, { status: 'reading' }, user);
-    expect(bookService.getDetail).toHaveBeenCalledWith(7, user);
+    expect(bookService.getDetail).toHaveBeenCalledWith(7, user, { deferReadAloudSync: false });
+  });
+
+  it('defers the read-aloud sync measurement only when the detail request opts in', async () => {
+    const { controller, bookService } = makeController();
+    const user = makeUser();
+    bookService.getDetail.mockResolvedValue({ id: 7 });
+
+    await controller.getDetail(7, user, 'true');
+    await controller.getDetail(7, user, 'false');
+    await controller.getDetail(7, user, '1');
+
+    expect(bookService.getDetail).toHaveBeenNthCalledWith(1, 7, user, { deferReadAloudSync: true });
+    expect(bookService.getDetail).toHaveBeenNthCalledWith(2, 7, user, { deferReadAloudSync: false });
+    expect(bookService.getDetail).toHaveBeenNthCalledWith(3, 7, user, { deferReadAloudSync: false });
+  });
+
+  it('serves the read-aloud sync status for the requesting user', async () => {
+    const { controller, bookService } = makeController();
+    const user = makeUser();
+    bookService.getReadAloudSync.mockResolvedValue({ state: 'enabled' });
+
+    await expect(controller.getReadAloudSync(7, user)).resolves.toEqual({ state: 'enabled' });
+    expect(bookService.getReadAloudSync).toHaveBeenCalledWith(7, user);
   });
 
   it('returns the save result shape only when synchronous file write is requested', async () => {

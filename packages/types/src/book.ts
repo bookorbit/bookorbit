@@ -318,6 +318,9 @@ export type ReadAloudProgressSync = {
   koreaderDownloadAvailable: boolean;
 };
 
+/** Returned only for an opted-in book detail request when sync status requires a separate read. */
+export type BookDetailReadAloudSyncDeferral = { readAloudSyncDeferred?: true };
+
 export type BookFileWriteDisabledReason =
   "library_disabled" | "no_primary_file" | "format_not_supported" | "format_disabled" | "file_exceeds_size_limit";
 

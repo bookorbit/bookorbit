@@ -32,6 +32,7 @@ import { createSlotCoverArtifacts } from './e2e/slot-cover-artifacts';
 type InjectResponse = Awaited<ReturnType<MetadataWriteE2EContext['app']['inject']>>;
 
 const SCENARIO_TIMEOUT_MS = 120_000;
+const READ_ALONG_SECONDS = 3600;
 
 function responseMessage(response: { message?: string | string[] }): string {
   if (Array.isArray(response.message)) return response.message.join(' ');
@@ -60,6 +61,7 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
   let visibleLibrary!: Awaited<ReturnType<typeof createLibraryWithFolder>>;
   let hiddenLibrary!: Awaited<ReturnType<typeof createLibraryWithFolder>>;
+  let readAlongLibrary!: Awaited<ReturnType<typeof createLibraryWithFolder>>;
   let visibleLibraryName!: string;
   let hiddenLibraryName!: string;
 
@@ -71,6 +73,8 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
   let visiblePdf!: LocatedBookFile;
   let visibleCbz!: LocatedBookFile;
   let hiddenEpub!: LocatedBookFile;
+  let readAlongEpub!: LocatedBookFile;
+  let readAlongUser!: TestUserSession;
 
   beforeAll(async () => {
     ctx = await createMetadataWriteE2EContext();
@@ -83,6 +87,9 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     });
     hiddenLibrary = await createLibraryWithFolder(ctx, {
       name: hiddenLibraryName,
+    });
+    readAlongLibrary = await createLibraryWithFolder(ctx, {
+      name: `book-api-read-along-${randomUUID()}`,
     });
 
     await createEpubFixture(visibleLibrary.folderPath, 'contracts/alpha-contract.epub', {
@@ -97,24 +104,47 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       title: 'Omega Hidden EPUB',
     });
 
+    await createEpubFixture(readAlongLibrary.folderPath, 'sync/read-along-sync.epub', {
+      title: 'Read Along Sync EPUB',
+    });
+
     await triggerAndWaitForLibraryScan(ctx, visibleLibrary.libraryId);
     await triggerAndWaitForLibraryScan(ctx, hiddenLibrary.libraryId);
+    await triggerAndWaitForLibraryScan(ctx, readAlongLibrary.libraryId);
 
     visibleEpub = await locateBookFileByRelPath(ctx, visibleLibrary.libraryId, 'contracts/alpha-contract.epub');
     visiblePdf = await locateBookFileByRelPath(ctx, visibleLibrary.libraryId, 'contracts/beta-contract.pdf');
     visibleCbz = await locateBookFileByRelPath(ctx, visibleLibrary.libraryId, 'contracts/gamma-contract.cbz');
     hiddenEpub = await locateBookFileByRelPath(ctx, hiddenLibrary.libraryId, 'restricted/omega-hidden.epub');
+    readAlongEpub = await locateBookFileByRelPath(ctx, readAlongLibrary.libraryId, 'sync/read-along-sync.epub');
+
+    await ctx.db
+      .update(bookFiles)
+      .set({ mediaOverlayAvailable: true, mediaOverlayDurationSeconds: READ_ALONG_SECONDS, mediaOverlayCheckedAt: new Date() })
+      .where(eq(bookFiles.id, readAlongEpub.bookFileId));
+    await ctx.db.insert(bookFiles).values({
+      bookId: readAlongEpub.bookId,
+      libraryFolderId: readAlongLibrary.libraryFolderId,
+      absolutePath: join(readAlongLibrary.folderPath, 'sync/read-along-sync.m4b'),
+      relPath: 'sync/read-along-sync.m4b',
+      ino: 987_654_321n,
+      format: 'm4b',
+      role: 'content',
+      durationSeconds: READ_ALONG_SECONDS,
+    });
 
     limitedUser = await createUserAndLogin(ctx);
     crossLibraryUser = await createUserAndLogin(ctx);
     downloadUser = await createUserAndLogin(ctx, {
       permissions: [Permission.LibraryDownload],
     });
+    readAlongUser = await createUserAndLogin(ctx);
 
     await grantLibraryAccess(ctx, limitedUser.userId, visibleLibrary.libraryId, 'viewer');
     await grantLibraryAccess(ctx, crossLibraryUser.userId, visibleLibrary.libraryId, 'viewer');
     await grantLibraryAccess(ctx, crossLibraryUser.userId, hiddenLibrary.libraryId, 'viewer');
     await grantLibraryAccess(ctx, downloadUser.userId, visibleLibrary.libraryId, 'viewer');
+    await grantLibraryAccess(ctx, readAlongUser.userId, readAlongLibrary.libraryId, 'viewer');
 
     await createSlotCoverArtifacts(ctx, visibleEpub.bookId, {
       coverExtension: 'png',
@@ -683,6 +713,46 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       });
 
       expect(inaccessibleDetail.statusCode).toBe(404);
+    });
+
+    it('serves the same sync status separately and enforces book visibility', async () => {
+      const headers = authHeader(limitedUser.accessToken);
+      const bookUrl = `/api/v1/books/${visibleEpub.bookId}`;
+      const [detail, sync, hidden] = await Promise.all([
+        ctx.app.inject({ method: 'GET', url: `${bookUrl}?deferReadAloudSync=true`, headers }),
+        ctx.app.inject({ method: 'GET', url: `${bookUrl}/read-aloud-sync`, headers }),
+        ctx.app.inject({ method: 'GET', url: `/api/v1/books/${hiddenEpub.bookId}/read-aloud-sync`, headers }),
+      ]);
+
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json()).not.toHaveProperty('readAloudSyncDeferred');
+      expect(sync.statusCode).toBe(200);
+      expect(sync.json()).toEqual(detail.json().readAloudSync);
+      expect(hidden.statusCode).toBe(404);
+    });
+
+    it('defers the sync status of a read-along book only for an opted-in detail request', async () => {
+      const headers = authHeader(readAlongUser.accessToken);
+      const bookUrl = `/api/v1/books/${readAlongEpub.bookId}`;
+      const [deferred, full, sync] = await Promise.all([
+        ctx.app.inject({ method: 'GET', url: `${bookUrl}?deferReadAloudSync=true`, headers }),
+        ctx.app.inject({ method: 'GET', url: bookUrl, headers }),
+        ctx.app.inject({ method: 'GET', url: `${bookUrl}/read-aloud-sync`, headers }),
+      ]);
+
+      expect(deferred.statusCode).toBe(200);
+      expect(deferred.json().readAloudSyncDeferred).toBe(true);
+      expect(deferred.json().readAloudSync).toMatchObject({ overlayFileId: readAlongEpub.bookFileId, overlayDurationSeconds: null });
+      expect(deferred.json().files.find((file: { id: number }) => file.id === readAlongEpub.bookFileId).mediaOverlay).toEqual({
+        available: true,
+        durationSeconds: READ_ALONG_SECONDS,
+      });
+
+      expect(full.statusCode).toBe(200);
+      expect(full.json()).not.toHaveProperty('readAloudSyncDeferred');
+      expect(sync.statusCode).toBe(200);
+      expect(sync.json()).toMatchObject({ overlayFileId: readAlongEpub.bookFileId, audioDurationSeconds: READ_ALONG_SECONDS });
+      expect(sync.json()).toEqual(full.json().readAloudSync);
     });
   });
 
