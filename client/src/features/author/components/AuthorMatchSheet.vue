@@ -73,12 +73,15 @@ const resultStatus = computed(() => {
   if (searched.value) return t('author.match.results.count', { count: rows.value.length })
   return ''
 })
+const referenceInvalid = computed(() => referenceError.value === 'unrecognised' || referenceError.value === 'notFound')
 const referenceErrorMessage = computed(() => {
   switch (referenceError.value) {
     case 'unrecognised':
       return t('author.match.reference.unrecognised')
     case 'notFound':
       return t('author.match.reference.notFound')
+    case 'providerUnavailable':
+      return t('author.match.reference.providerUnavailable')
     case 'failed':
       return t('author.match.reference.failed')
     default:
@@ -214,9 +217,9 @@ onBeforeUnmount(cancel)
                   v-model="reference"
                   autocomplete="off"
                   class="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-sm"
-                  :class="referenceError ? 'border-destructive' : ''"
+                  :class="referenceInvalid ? 'border-destructive' : ''"
                   :placeholder="t('author.match.reference.placeholder')"
-                  :aria-invalid="!!referenceError || undefined"
+                  :aria-invalid="referenceInvalid || undefined"
                   :aria-describedby="referenceError ? `${id}-reference-error` : undefined"
                 />
                 <button

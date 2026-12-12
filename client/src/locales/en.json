@@ -7260,6 +7260,7 @@
         "submit": "Look up",
         "unrecognised": "Paste a Goodreads or Audible author link, a Goodreads ID or an Audible ASIN.",
         "notFound": "No author has that ID.",
+        "providerUnavailable": "The metadata provider could not retrieve this author's profile. Try again in a moment.",
         "failed": "The lookup failed. Try again in a moment."
       },
       "results": {

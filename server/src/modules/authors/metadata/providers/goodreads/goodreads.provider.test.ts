@@ -96,6 +96,20 @@ describe('GoodreadsAuthorMetadataProvider', () => {
     expect(await provider.lookupById('874602')).toBeNull();
   });
 
+  it.each([
+    { status: 202, body: '' },
+    { status: 200, body: '<script>window.awsWafCookieDomainList = []</script>' },
+    { status: 200, body: '', headers: { 'x-amzn-waf-action': 'challenge' } },
+  ])('reports a challenged profile (HTTP $status) as a transient provider failure', async ({ status, body, headers }) => {
+    global.fetch = vi.fn().mockResolvedValue(new Response(body, { status, headers }));
+
+    await expect(provider.lookupById('933601')).rejects.toMatchObject({
+      name: 'AuthorMetadataProviderError',
+      httpStatus: status,
+      transient: true,
+    });
+  });
+
   it('surfaces a rate limit as a transient error carrying retryAfterMs', async () => {
     global.fetch = vi.fn().mockResolvedValue(textResponse('', { ok: false, status: 429, retryAfter: '30' }));
 
