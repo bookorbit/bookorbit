@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { Howl } from 'howler'
+import { NativeTrack } from './nativeTrack'
 import { refreshAccessToken } from '@/lib/api'
 
 export interface AudioFile {
@@ -21,10 +21,10 @@ export function useAudioQueue(bookId: number, files: AudioFile[], onFileEnd: (as
   const duration = ref(0)
   const loadError = ref<string | null>(null)
 
-  // Only the active Howl and its immediate neighbours are kept alive.
-  const howls = new Map<string, Howl>()
+  // Only the active track and its immediate neighbours are kept alive.
+  const howls = new Map<string, NativeTrack>()
 
-  // Pending seek to apply when the current Howl finishes loading.
+  // Pending seek to apply when the current track finishes loading.
   // Using a single variable prevents stacking multiple once('load') seek handlers.
   let pendingSeek: number | null = null
   let playRequested = false
@@ -35,15 +35,11 @@ export function useAudioQueue(bookId: number, files: AudioFile[], onFileEnd: (as
   let playbackVolume = 1
   let lastRecoveryAt: number | null = null
 
-  function buildHowl(index: number, allowRecovery = true): Howl {
+  function buildHowl(index: number, allowRecovery = true): NativeTrack {
     const file = files[index]!
-    const fmt = file.format?.toLowerCase() ?? 'm4b'
     let recovering = false
-    const howl = new Howl({
-      src: [serveUrl(bookId, file.assetId)],
-      format: [fmt],
-      html5: true,
-      preload: false,
+    const howl = new NativeTrack({
+      src: serveUrl(bookId, file.assetId),
       rate: playbackRate,
       volume: playbackVolume,
       onend() {
@@ -113,7 +109,7 @@ export function useAudioQueue(bookId: number, files: AudioFile[], onFileEnd: (as
     return howl
   }
 
-  function getOrCreate(index: number): Howl {
+  function getOrCreate(index: number): NativeTrack {
     const file = files[index]!
     if (!howls.has(file.assetId)) {
       howls.set(file.assetId, buildHowl(index))
@@ -169,7 +165,7 @@ export function useAudioQueue(bookId: number, files: AudioFile[], onFileEnd: (as
     }
   }
 
-  function currentHowl(): Howl | undefined {
+  function currentHowl(): NativeTrack | undefined {
     const assetId = files[currentIndex.value]?.assetId
     return assetId !== undefined ? howls.get(assetId) : undefined
   }
