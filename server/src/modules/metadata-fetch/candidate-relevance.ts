@@ -30,6 +30,11 @@ const SKIP_TITLE_PATTERNS = [
   /\b(summary|study guide|book analysis|reading guide|literature guide|workbook|digest|breakdown and analysis)\b/i,
 ];
 
+export function matchesAudibleId(candidate: MetadataCandidate, asin: string | undefined): boolean {
+  const storedAsin = asin?.trim().toUpperCase();
+  return Boolean(storedAsin && candidate.provider === MetadataProviderKey.AUDIBLE && candidate.providerId?.trim().toUpperCase() === storedAsin);
+}
+
 /**
  * Scores, filters, and ranks candidates by relevance to the search params.
  *

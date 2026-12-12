@@ -226,9 +226,15 @@ export class MetadataFetchPipeline {
       ...(searchProviders.includes(MetadataProviderKey.COMICVINE) ? { requireUnambiguousMatch: true } : {}),
       ...(existingProviderIdsOnly ? { existingProviderIdsOnly: true } : {}),
     };
-    const searchParams = searchProviders.some((provider) => this.registry.servesOnlyAudiobooks(provider))
-      ? { ...providerSearchParams, includeAudiobookProviders: true }
-      : providerSearchParams;
+    const preferStoredAudibleId =
+      scope.primaryMedium === 'audio' &&
+      searchProviders.includes(MetadataProviderKey.AUDIBLE) &&
+      !!params.existingProviderIds?.[MetadataProviderKey.AUDIBLE];
+    const searchParams: MetadataSearchParams = {
+      ...providerSearchParams,
+      ...(searchProviders.some((provider) => this.registry.servesOnlyAudiobooks(provider)) ? { includeAudiobookProviders: true } : {}),
+      ...(preferStoredAudibleId ? { preferStoredAudibleId } : {}),
+    };
     const pass1 = await this.searchCandidates(searchParams, searchProviders, searchOptions);
     const candidates = pass1.candidates;
 
@@ -242,7 +248,7 @@ export class MetadataFetchPipeline {
       preferences,
       searchProviders,
       this.firstPerProvider(candidates),
-      params,
+      searchParams,
       coverOnlyProviders,
     );
     const { resolved, sources, providerIds } = this.applyPreferences(
