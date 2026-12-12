@@ -1,6 +1,7 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { CurrentlyReadingWidgetData, HighlightOfTheDayWidgetData, LongWaitWidgetData, NeglectedGemsWidgetData } from '@bookorbit/types'
+import en from '@/locales/en.json'
 import CurrentlyReadingWidget from '../CurrentlyReadingWidget.vue'
 import HighlightOfTheDayWidget from '../HighlightOfTheDayWidget.vue'
 import LongWaitWidget from '../LongWaitWidget.vue'
@@ -33,6 +34,16 @@ function artworkSrc(wrapper: ReturnType<typeof mount>) {
 }
 
 const VERSIONED = (bookId: number, version: string) => `/api/v1/books/${bookId}/thumbnail?t=${encodeURIComponent(version)}`
+const HIGHLIGHT: HighlightOfTheDayWidgetData = {
+  text: 'A quote',
+  note: null,
+  bookTitle: 'Dune',
+  bookId: 3,
+  hasCover: true,
+  coverVersion: 'ebook:v3:-',
+  chapterTitle: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+}
 
 describe('dashboard widget cover urls', () => {
   it('requests the cover of a book being read by the version the server names', async () => {
@@ -63,17 +74,7 @@ describe('dashboard widget cover urls', () => {
   })
 
   it('requests the cover of the highlight book by the version the server names', async () => {
-    const data: HighlightOfTheDayWidgetData = {
-      text: 'A quote',
-      note: null,
-      bookTitle: 'Dune',
-      bookId: 3,
-      hasCover: true,
-      coverVersion: 'ebook:v3:-',
-      chapterTitle: null,
-      createdAt: '2026-01-01T00:00:00.000Z',
-    }
-    api.fetchHighlightOfTheDay.mockResolvedValue(data)
+    api.fetchHighlightOfTheDay.mockResolvedValue(HIGHLIGHT)
 
     const wrapper = mount(HighlightOfTheDayWidget, { global: { stubs } })
     await flushPromises()
@@ -131,5 +132,54 @@ describe('dashboard widget cover urls', () => {
     await flushPromises()
 
     expect(artworkSrc(wrapper)).toBe('/api/v1/books/4/thumbnail')
+  })
+})
+
+describe('Highlight of the Day', () => {
+  it('previews the first 200 characters and opens the complete quote in a dismissible dialog', async () => {
+    const prefix = 'a'.repeat(199) + '📚'
+    const text = prefix + '\nThe rest of the quote.'
+    api.fetchHighlightOfTheDay.mockResolvedValue({ ...HIGHLIGHT, text, annotationId: 19 })
+    const wrapper = mount(HighlightOfTheDayWidget, { attachTo: document.body, global: { stubs } })
+    try {
+      await flushPromises()
+      expect(wrapper.get('blockquote').text()).toBe(`"${prefix}…"`)
+      expect(wrapper.getComponent(RouterLinkStub).props('to')).toEqual({
+        name: 'book-detail',
+        params: { bookId: 3 },
+        query: { tab: 'highlights', annotationId: 19 },
+      })
+
+      const trigger = wrapper.get('button[aria-haspopup="dialog"]')
+      expect(trigger.text()).toBe(en.dashboard.widgets.highlightOfTheDay.readFull)
+      await trigger.trigger('click')
+      await vi.waitFor(() => expect(document.querySelector('[role="dialog"] blockquote')?.textContent?.trim()).toBe(text))
+      const dialog = document.querySelector('[role="dialog"]')!
+      expect(dialog.querySelector('h2')?.textContent).toBe(HIGHLIGHT.bookTitle)
+
+      dialog.querySelector('button')?.click()
+      await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
+      await vi.waitFor(() => expect(document.activeElement).toBe(trigger.element))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('renders a compact quote in full and links older responses to the Highlights tab', async () => {
+    const text = 'a'.repeat(200)
+    api.fetchHighlightOfTheDay.mockResolvedValue({ ...HIGHLIGHT, text })
+    const wrapper = mount(HighlightOfTheDayWidget, { global: { stubs } })
+    try {
+      await flushPromises()
+      expect(wrapper.get('blockquote').text()).toBe(`"${text}"`)
+      expect(wrapper.find('button[aria-haspopup="dialog"]').exists()).toBe(false)
+      expect(wrapper.getComponent(RouterLinkStub).props('to')).toEqual({
+        name: 'book-detail',
+        params: { bookId: 3 },
+        query: { tab: 'highlights', annotationId: undefined },
+      })
+    } finally {
+      wrapper.unmount()
+    }
   })
 })

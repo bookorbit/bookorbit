@@ -108,6 +108,7 @@ export interface HubSort {
 }
 
 export interface AnnotationFilters {
+  annotationId?: number;
   bookFileId?: number;
   colors?: string[];
   search?: string;
@@ -862,6 +863,9 @@ export class AnnotationRepository {
   private buildConditions(bookId: number, userId: number, filters: AnnotationFilters): SQL[] {
     const conditions = this.baseConditions(bookId, userId);
 
+    if (filters.annotationId !== undefined) {
+      conditions.push(eq(annotations.id, filters.annotationId));
+    }
     if (filters.bookFileId !== undefined) {
       conditions.push(
         sql`exists (select 1 from ${annotationPositions} ap_file where ap_file.annotation_id = ${annotations.id} and ap_file.book_file_id = ${filters.bookFileId})`,

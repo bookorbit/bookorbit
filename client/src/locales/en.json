@@ -9704,6 +9704,8 @@
         },
         "filterByChapter": "Filter by chapter",
         "allChapters": "All chapters",
+        "showAll": "Show all highlights",
+        "linkedHighlightUnavailable": "This highlight is no longer available.",
         "untitled": "Untitled",
         "trash": "Trash",
         "empty": {
@@ -13651,7 +13653,8 @@
       },
       "highlightOfTheDay": {
         "title": "Highlight of the Day",
-        "empty": "Highlight passages while reading to see them here"
+        "empty": "Highlight passages while reading to see them here",
+        "readFull": "Read full highlight"
       },
       "libraryOverview": {
         "title": "Library Overview",

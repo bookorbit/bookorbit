@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Highlighter, ExternalLink } from '@lucide/vue'
+import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, type RouteLocationRaw } from 'vue-router'
+import { RouterLink } from 'vue-router'
 
+import { Button } from '@/components/ui/button'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import BookCoverSurface from '@/features/book/components/BookCoverSurface.vue'
@@ -12,9 +15,13 @@ const { data, loading, error } = useHighlightOfTheDayWidget()
 const { t } = useI18n()
 const { coverUrl } = useCoverVersions()
 
-function bookLocation(bookId: number): RouteLocationRaw {
-  return { name: 'book-detail', params: { bookId } }
-}
+const PREVIEW_LENGTH = 200
+const preview = computed(() => {
+  const text = data.value?.text ?? ''
+  const characters = Array.from(text)
+  const truncated = characters.length > PREVIEW_LENGTH
+  return { text: truncated ? characters.slice(0, PREVIEW_LENGTH).join('') + '…' : text, truncated }
+})
 </script>
 
 <template>
@@ -46,13 +53,45 @@ function bookLocation(bookId: number): RouteLocationRaw {
     <!-- Quote -->
     <div v-else class="flex flex-1 flex-col justify-between gap-2 overflow-hidden">
       <blockquote
-        class="overflow-y-auto border-l-2 border-primary/40 py-1 pl-3 text-xs italic leading-relaxed text-foreground [scrollbar-width:thin]"
+        dir="auto"
+        class="overflow-y-auto wrap-anywhere border-s-2 border-primary/40 py-1 ps-3 text-xs leading-relaxed text-foreground italic [scrollbar-width:thin]"
       >
-        "{{ data.text.length > 200 ? data.text.slice(0, 200) + '...' : data.text }}"
+        "{{ preview.text }}"
       </blockquote>
+      <DialogRoot v-if="preview.truncated">
+        <DialogTrigger as-child>
+          <button
+            type="button"
+            class="min-h-8 shrink-0 self-start rounded-sm text-start text-xs font-medium text-foreground underline decoration-primary/60 underline-offset-2 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {{ t('dashboard.widgets.highlightOfTheDay.readFull') }}
+          </button>
+        </DialogTrigger>
+        <DialogPortal>
+          <DialogOverlay class="fixed inset-0 z-50 bg-scrim" />
+          <DialogContent
+            class="fixed start-1/2 top-1/2 z-50 flex max-h-[min(85dvh,36rem)] w-[calc(100%-2rem)] max-w-lg -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xl outline-none ltr:-translate-x-1/2 rtl:translate-x-1/2"
+          >
+            <DialogTitle dir="auto" class="wrap-anywhere text-base font-semibold">
+              {{ data.bookTitle ?? t('dashboard.common.untitled') }}
+            </DialogTitle>
+            <DialogDescription class="sr-only">{{ t('dashboard.widgets.highlightOfTheDay.title') }}</DialogDescription>
+            <blockquote
+              dir="auto"
+              tabindex="0"
+              class="min-h-0 overflow-y-auto whitespace-pre-wrap wrap-anywhere rounded-sm text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {{ data.text }}
+            </blockquote>
+            <DialogClose as-child>
+              <Button type="button" size="sm" variant="outline" class="shrink-0 self-end">{{ t('common.close') }}</Button>
+            </DialogClose>
+          </DialogContent>
+        </DialogPortal>
+      </DialogRoot>
       <RouterLink
-        :to="bookLocation(data.bookId)"
-        class="flex cursor-pointer items-center gap-2 rounded-lg pb-1 pl-1 text-left transition-colors hover:bg-muted/40"
+        :to="{ name: 'book-detail', params: { bookId: data.bookId }, query: { tab: 'highlights', annotationId: data.annotationId } }"
+        class="flex shrink-0 cursor-pointer items-center gap-2 rounded-lg pb-1 ps-1 text-start transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <BookCoverSurface size="mini" class="book-cover-surface--spine-fitted h-9 w-6 shrink-0 overflow-hidden rounded-xs">
           <BookCoverArtwork
@@ -62,7 +101,7 @@ function bookLocation(bookId: number): RouteLocationRaw {
             :author-line="null"
             :is-audio="false"
             :seed="data.bookTitle ?? String(data.bookId)"
-            :alt="data.bookTitle ?? t('dashboard.common.cover')"
+            alt=""
             frame-aspect-ratio="2/3"
           />
         </BookCoverSurface>
@@ -70,7 +109,7 @@ function bookLocation(bookId: number): RouteLocationRaw {
           <p class="truncate text-[12px] font-medium leading-tight">{{ data.bookTitle ?? t('dashboard.common.untitled') }}</p>
           <p v-if="data.chapterTitle" class="truncate text-[11px] text-muted-foreground">{{ data.chapterTitle }}</p>
         </div>
-        <ExternalLink :size="14" class="mr-1 shrink-0 text-muted-foreground" />
+        <ExternalLink :size="14" class="me-1 shrink-0 text-foreground" aria-hidden="true" />
       </RouterLink>
     </div>
   </div>

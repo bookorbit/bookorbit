@@ -48,6 +48,12 @@ provide(
 )
 
 const bookId = computed(() => Number(route.params.bookId))
+const annotationId = computed(() => {
+  const raw = route.query.annotationId
+  if (typeof raw !== 'string' || !/^[1-9]\d{0,9}$/.test(raw)) return undefined
+  const id = Number(raw)
+  return id <= 2_147_483_647 ? id : undefined
+})
 const tab = computed(() => {
   const requested = normalizeBookDetailTab(route.query.tab)
   return requested === 'edit' && detail.value && !canEditMetadata.value ? 'details' : requested
@@ -241,8 +247,9 @@ function onChaptersChanged() {
           <FilesTab v-else-if="tab === 'files'" :book="detail" @refetch="fetch(detail.id)" />
           <ChaptersTab v-else-if="tab === 'chapters' && hasChapters" :book="detail" @changed="onChaptersChanged" />
           <ReadingLogTab v-else-if="tab === 'reading-log'" :book="detail" @saved="onMetadataSaved" @refetch="handleBookRefetch" />
-          <HighlightsTab v-else-if="tab === 'highlights'" :book="detail" />
+          <HighlightsTab v-else-if="tab === 'highlights' && annotationId === undefined" :book="detail" />
         </KeepAlive>
+        <HighlightsTab v-if="tab === 'highlights' && annotationId !== undefined" :key="annotationId" :book="detail" :annotation-id="annotationId" />
       </div>
 
       <div v-else-if="loading" key="loading">

@@ -15,7 +15,7 @@ export class AnnotationController {
   @ResolvesMergedBook({ params: ['bookId'] })
   @Get()
   getAnnotations(@Param('bookId', ParseIntPipe) bookId: number, @CurrentUser() user: RequestUser, @Query() query: AnnotationQueryDto) {
-    if (query.page != null) {
+    if (query.page != null || query.annotationId != null) {
       return this.annotationService.getAnnotationsPaginated(bookId, user, query);
     }
     return this.annotationService.getAnnotations(bookId, user, query.readerFileId);

@@ -166,6 +166,8 @@ export interface LibraryOverviewWidgetData {
 }
 
 export interface HighlightOfTheDayWidgetData {
+  /** Absent on older servers. */
+  annotationId?: number;
   text: string;
   note: string | null;
   bookTitle: string | null;

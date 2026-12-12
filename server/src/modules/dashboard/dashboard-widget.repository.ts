@@ -429,6 +429,7 @@ export class DashboardWidgetRepository {
     const cfClauses = this.getContentFilterClauses(contentFilters);
     const rows = await this.db
       .select({
+        annotationId: annotations.id,
         text: annotations.text,
         note: annotations.note,
         bookTitle: bookMetadata.title,
@@ -457,6 +458,7 @@ export class DashboardWidgetRepository {
     if (!row) return null;
 
     return {
+      annotationId: row.annotationId,
       text: row.text,
       note: row.note,
       bookTitle: row.bookTitle,
@@ -479,6 +481,7 @@ export class DashboardWidgetRepository {
     const cfClauses = this.getContentFilterClauses(contentFilters);
     const rows = await this.db
       .selectDistinctOn([annotations.bookId], {
+        annotationId: annotations.id,
         text: annotations.text,
         note: annotations.note,
         bookTitle: bookMetadata.title,
@@ -504,6 +507,7 @@ export class DashboardWidgetRepository {
       .limit(limit);
 
     return rows.map((row) => ({
+      annotationId: row.annotationId,
       text: row.text,
       note: row.note,
       bookTitle: row.bookTitle,
