@@ -4,7 +4,7 @@ import { dirname, join } from 'path';
 
 import { eq } from 'drizzle-orm';
 import { PDFDocument, PDFName } from 'pdf-lib';
-import { Permission, type LibraryFileSyncProgressEvent } from '@bookorbit/types';
+import { FOLDER_SERIES_REGEX_METADATA, Permission, type LibraryFileSyncProgressEvent } from '@bookorbit/types';
 
 import { extractXmpXml } from '../src/common/pdf-xmp-reader';
 import * as schema from '../src/db/schema';
@@ -988,6 +988,44 @@ describe('Metadata write operations (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
       await editAndWrite(book, payload);
       return (await readComicInfoFromZip(book.absolutePath))!;
     }
+
+    it('keeps the ComicInfo series and volume when editing tags on a run named by its folder', async () => {
+      const library = await createLibraryWithFolder(context, { mode: 'book_per_file', fileWriteEnabled: true, fileWriteCbxEnabled: true });
+      const headers = authHeader(context.adminToken);
+      const configured = await context.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/libraries/${library.libraryId}`,
+        headers,
+        payload: { regexMetadata: FOLDER_SERIES_REGEX_METADATA },
+      });
+      expect(configured.statusCode).toBe(200);
+
+      const relPath = 'Batman (2016)/Batman (2016) #001.cbz';
+      const absolutePath = await createCbzFixture(library.folderPath, relPath);
+      const original = '<ComicInfo><Title>Batman #001</Title><Series>Batman</Series><Number>001</Number><Volume>2016</Volume></ComicInfo>';
+      await writeComicInfoToZip(absolutePath, original);
+      await triggerAndWaitForLibraryScan(context, library.libraryId);
+
+      const { bookId } = await locateBookFileByRelPath(context, library.libraryId, relPath);
+      const detail = await context.app.inject({ method: 'GET', url: `/api/v1/books/${bookId}`, headers });
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json().seriesName).toBe('Batman (2016)');
+      expect(await readComicInfoFromZip(absolutePath)).toBe(original);
+
+      const saved = await context.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/books/${bookId}/metadata-and-locks?syncFileWrite=true`,
+        headers,
+        payload: { metadata: { tags: ['Reviewed'] }, lockedFields: [] },
+      });
+      expect(saved.statusCode).toBe(200);
+      expect(saved.json()).toMatchObject({ book: { seriesName: 'Batman (2016)', tags: ['Reviewed'] }, write: { status: 'success' } });
+
+      const written = await readComicInfoFromZip(absolutePath);
+      expect(written).toContain('<Series>Batman</Series>');
+      expect(written).toContain('<Volume>2016</Volume>');
+      expect(written).toContain('<Tags>Reviewed</Tags>');
+    });
 
     it('keeps the tags of a scanned comic when it is edited, until BookOrbit has written a value and it is cleared', async () => {
       const book = await scanTaggedComic();

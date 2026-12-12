@@ -120,6 +120,35 @@ describe('buildComicInfoXml', () => {
     expect(parsed.ComicInfo.StoryArc).toBe('Arc A');
   });
 
+  describe('Series', () => {
+    it.each([
+      { volume: '2016', comicVolumeName: '2016' },
+      { volume: '2', comicVolumeName: 'Batman' },
+      { volume: undefined, comicVolumeName: 'Batman' },
+    ])('keeps the file series when BookOrbit adds only a run year, with Volume $volume', ({ volume, comicVolumeName }) => {
+      const existing = `<ComicInfo><Series>BATMAN</Series>${volume ? `<Volume>${volume}</Volume>` : ''}</ComicInfo>`;
+      const xml = buildComicInfoXml(existing, { seriesName: 'Batman (2016)', comicVolumeName }, new Set(['seriesName', 'comicVolumeName']));
+      const parsed = parser.parse(xml) as { ComicInfo: Record<string, string> };
+
+      expect(parsed.ComicInfo.Series).toBe('BATMAN');
+      expect(parsed.ComicInfo.Volume).toBe(volume);
+    });
+
+    it.each([
+      { existing: null, seriesName: 'Batman (2016)' },
+      { existing: 'Batman (2016)', seriesName: 'Batman (2016)' },
+      { existing: 'Batman (2011)', seriesName: 'Batman (2016)' },
+      { existing: 'Batman', seriesName: 'Batman and Robin (2009)' },
+      { existing: 'Batman', seriesName: null },
+    ])('writes the requested series $seriesName over $existing', ({ existing, seriesName }) => {
+      const existingXml = existing === null ? null : `<ComicInfo><Series>${existing}</Series><Volume>2016</Volume></ComicInfo>`;
+      const xml = buildComicInfoXml(existingXml, { seriesName }, new Set(['seriesName']));
+      const parsed = parser.parse(xml) as { ComicInfo: Record<string, string> };
+
+      expect(parsed.ComicInfo.Series).toBe(seriesName ?? undefined);
+    });
+  });
+
   describe('Volume', () => {
     function volumeOf(comicVolumeName: string, existing: string | null = null): string | undefined {
       const xml = buildComicInfoXml(existing, { comicVolumeName }, new Set(['comicVolumeName']));

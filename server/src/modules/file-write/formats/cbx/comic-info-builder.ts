@@ -5,6 +5,7 @@ import { COMIC_INFO_MANAGED_NOTES_KEYS, COMIC_INFO_PROVIDER_ID_KEYS, COMIC_INFO_
 import { identifyComicInfoLink, splitComicInfoWeb } from '../../../../common/utils/comic-info-web.utils';
 import { htmlToPlainText } from '../../../../common/utils/html-to-text.utils';
 import { parsePublishedDateKey } from '../../../../common/utils/published-date.utils';
+import { isRunYearQualifiedName } from '../../../../common/utils/series-run-year.utils';
 
 type ComicInfoObject = Record<string, unknown>;
 
@@ -93,7 +94,7 @@ export function buildComicInfoXml(existingXml: string | null, payload: BookWrite
   setComicInfoField(info, fieldMask, 'title', 'Title', payload.title);
   setComicInfoField(info, fieldMask, 'description', 'Summary', payload.description, htmlToPlainText);
   setComicInfoField(info, fieldMask, 'publisher', 'Publisher', payload.publisher);
-  setComicInfoField(info, fieldMask, 'seriesName', 'Series', payload.seriesName);
+  setSeriesField(info, fieldMask, payload.seriesName);
   setIssueNumberField(info, fieldMask, payload);
   setVolumeField(info, fieldMask, payload);
   setComicInfoPublicationDate(info, fieldMask, payload);
@@ -182,6 +183,13 @@ function setNumericComicInfoElement(info: ComicInfoObject, comicInfoKey: string,
 // BookOrbit and ComicInfo both count to five. Only an import stores a higher value, from a ten-point scale.
 function formatRating(val: number): string {
   return Math.min(5, Math.max(0, val > 5 ? val / 2 : val)).toFixed(1);
+}
+
+function setSeriesField(info: ComicInfoObject, fieldMask: Set<BookWritePayloadKey>, seriesName: BookWritePayload['seriesName']): void {
+  const existing = info['Series'];
+  // Appending BookOrbit's run year would change how other readers identify this series.
+  if (typeof existing === 'string' && isRunYearQualifiedName(seriesName, existing)) return;
+  setComicInfoField(info, fieldMask, 'seriesName', 'Series', seriesName);
 }
 
 function setVolumeField(info: ComicInfoObject, fieldMask: Set<BookWritePayloadKey>, payload: BookWritePayload): void {
