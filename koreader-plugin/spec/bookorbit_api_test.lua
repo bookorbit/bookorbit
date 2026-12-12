@@ -531,4 +531,60 @@ assertEqual(http_client:getProxy(), nil,
 
 G_reader_settings = nil
 
+-- Custom HTTP headers tests
+local valid_name, valid_value = BookOrbitApi.validateCustomHeader(" CF-Access-Client-Id ", " abc123 ")
+assertEqual(valid_name, "CF-Access-Client-Id", "validateCustomHeader trims header name")
+assertEqual(valid_value, "abc123", "validateCustomHeader trims header value")
+
+local bad_name, _bad_v, bad_err = BookOrbitApi.validateCustomHeader("x-auth-key", "override")
+assertEqual(bad_name, nil, "reserved header name is rejected")
+assertEqual(bad_err, "reserved_name", "reserved header returns reserved_name error")
+
+local crlf_name, _crlf_v, crlf_err = BookOrbitApi.validateCustomHeader("X-Test", "bad\r\nvalue")
+assertEqual(crlf_name, nil, "CRLF in header value is rejected")
+assertEqual(crlf_err, "invalid_value", "CRLF in header value returns invalid_value")
+
+local normalized_headers = BookOrbitApi.normalizeCustomHeaders{
+    ["CF-Access-Client-Id"] = "client-id-1",
+    ["CF-Access-Client-Secret"] = "client-secret-2",
+    ["x-auth-user"] = "spoof",
+}
+assertEqual(normalized_headers["CF-Access-Client-Id"], "client-id-1", "normalizeCustomHeaders keeps valid header")
+assertEqual(normalized_headers["x-auth-user"], nil, "normalizeCustomHeaders drops reserved header")
+
+local custom_client = BookOrbitApi.new{
+    server_url = "https://bookorbit.example.com/api/v1",
+    username = "reader",
+    userkey = "secret",
+    custom_headers = {
+        ["CF-Access-Client-Id"] = "client-id-1",
+        ["CF-Access-Client-Secret"] = "client-secret-2",
+        ["x-auth-key"] = "spoofed",
+    },
+}
+
+custom_client:auth()
+assertEqual(last_request_headers["CF-Access-Client-Id"], "client-id-1",
+    "requestBlocking attaches custom CF-Access-Client-Id header")
+assertEqual(last_request_headers["CF-Access-Client-Secret"], "client-secret-2",
+    "requestBlocking attaches custom CF-Access-Client-Secret header")
+assertEqual(last_request_headers["x-auth-key"], "secret",
+    "custom_headers cannot override x-auth-key")
+
+mock_http_queue = {
+    { code = 200, body = "book-bytes", headers = { ["content-length"] = "10" } },
+}
+local tmp_download = os.tmpname()
+local dl_ok, dl_err = custom_client:downloadBlocking("/books/1/download", tmp_download)
+os.remove(tmp_download)
+mock_http_queue = nil
+assertEqual(dl_ok, true, "downloadBlocking succeeds with custom headers")
+assertEqual(dl_err, nil, "downloadBlocking returns no error with custom headers")
+assertEqual(last_request_headers["CF-Access-Client-Id"], "client-id-1",
+    "downloadBlocking attaches custom CF-Access-Client-Id header")
+assertEqual(last_request_headers["CF-Access-Client-Secret"], "client-secret-2",
+    "downloadBlocking attaches custom CF-Access-Client-Secret header")
+assertEqual(last_request_headers["x-auth-key"], "secret",
+    "downloadBlocking preserves x-auth-key")
+
 print("bookorbit_api_test.lua: ok")
