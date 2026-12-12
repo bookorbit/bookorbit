@@ -489,6 +489,50 @@ describe('scoreRelease', () => {
 });
 
 describe('toReleaseItem', () => {
+  it('projects only public bibliography without changing the existing score, tier or candidate', () => {
+    const candidate = release({
+      title: 'Pride and Prejudice [EPUB]',
+      bookTitle: 'Pride and Prejudice',
+      author: 'Jane Austen',
+      isbn: 'ASIN:B00FIXTURE1',
+      downloadUrl: 'https://source.example/download?apikey=private',
+      coverUrl: 'https://source.example/cover?token=private',
+      coverLargeUrl: 'https://source.example/large-cover?token=private',
+      magnet: 'magnet:?xt=private',
+      infoHash: 'private-hash',
+    });
+    const criteria = request({
+      title: 'Pride and Prejudice',
+      authors: ['Jane Austen'],
+      tiers: [{ id: 'epub', name: 'EPUB', conditions: { formats: ['epub'] } }],
+    });
+    const before = structuredClone(candidate);
+    const scored = scoreRelease(candidate, criteria);
+    const item = toReleaseItem(scored, 'Synthetic source', criteria);
+
+    expect(item).toMatchObject({ bookTitle: 'Pride and Prejudice', author: 'Jane Austen', sourceIdentifier: 'ASIN:B00FIXTURE1' });
+    expect(item.score).toBe(scored.score);
+    expect(item.reasons).toEqual(scored.reasons);
+    expect(item).toMatchObject({ tier: 0, tierName: 'EPUB', profileMismatch: null });
+    expect(candidate).toEqual(before);
+    for (const secret of ['candidate', 'isbn', 'downloadUrl', 'coverUrl', 'coverLargeUrl', 'magnet', 'infoHash'])
+      expect(item).not.toHaveProperty(secret);
+  });
+
+  it.each([
+    [{}, { bookTitle: null, author: null, sourceIdentifier: null }],
+    [{ author: ' Jane Austen ' }, { bookTitle: null, author: 'Jane Austen', sourceIdentifier: null }],
+    [{ isbn: ' 978-0-14-143951-8 ' }, { bookTitle: null, author: null, sourceIdentifier: '978-0-14-143951-8' }],
+    [
+      { bookTitle: '   ', author: '', isbn: ' ' },
+      { bookTitle: null, author: null, sourceIdentifier: null },
+    ],
+  ])('handles sparse or blank bibliography without using request metadata: %j', (metadata, expected) => {
+    const candidate = release(metadata);
+    const criteria = request({ isbn13: '9780141439518' });
+    expect(toReleaseItem(scoreRelease(candidate, criteria), 'Synthetic source', criteria)).toMatchObject(expected);
+  });
+
   /**
    * MyAnonaMouse publishes `filetypes` alphabetically, so leading with the indexer's first token
    * labelled a release holding the requested epub as an AZW3, and faceting on that one value hid

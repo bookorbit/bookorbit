@@ -137,14 +137,18 @@ describe('IndexerSearchService', () => {
 
   it('hands the picker a vetted page link and drops one carrying the indexer credential', async () => {
     const adapter = {
-      search: vi
-        .fn()
-        .mockResolvedValue([
-          release({ guid: 'safe', infoUrl: 'https://tracker.example.com/details/1#comments' }),
-          release({ guid: 'keyed', infoUrl: 'https://tracker.example.com/details/2?ref=stored-credential' }),
-          release({ guid: 'scripted', infoUrl: 'javascript:alert(1)' }),
-          release({ guid: 'none' }),
-        ]),
+      search: vi.fn().mockResolvedValue([
+        release({
+          guid: 'safe',
+          infoUrl: 'https://tracker.example.com/details/1#comments',
+          bookTitle: 'Synthetic title',
+          author: 'Synthetic author',
+          isbn: 'ASIN:B00FIXTURE1',
+        }),
+        release({ guid: 'keyed', infoUrl: 'https://tracker.example.com/details/2?ref=stored-credential' }),
+        release({ guid: 'scripted', infoUrl: 'javascript:alert(1)' }),
+        release({ guid: 'none' }),
+      ]),
     };
     const { service } = makeService([indexer({ adapterType: pluginType('example-plugin'), credential: 'stored-credential' })], {
       'example-plugin': adapter,
@@ -153,6 +157,12 @@ describe('IndexerSearchService', () => {
     const result = await service.search(request());
 
     const pages = Object.fromEntries(result.releases.map((item) => [item.guid, item.infoUrl]));
+    expect(result.releases.find((item) => item.guid === 'safe')).toMatchObject({
+      bookTitle: 'Synthetic title',
+      author: 'Synthetic author',
+      sourceIdentifier: 'ASIN:B00FIXTURE1',
+    });
+    expect(result.releases.find((item) => item.guid === 'none')).toMatchObject({ bookTitle: null, author: null, sourceIdentifier: null });
     expect(pages).toEqual({ safe: 'https://tracker.example.com/details/1', keyed: null, scripted: null, none: null });
   });
 

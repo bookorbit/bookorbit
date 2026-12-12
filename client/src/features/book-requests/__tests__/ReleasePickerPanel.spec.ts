@@ -192,6 +192,13 @@ function releaseRows(wrapper: VueWrapper): DOMWrapper<Element>[] {
   return wrapper.findAll('li[data-release]')
 }
 
+async function openDetails(wrapper: VueWrapper) {
+  for (const row of releaseRows(wrapper)) {
+    const toggle = row.get('button[aria-label="Show release metadata and score details"]')
+    if (toggle.attributes('aria-expanded') === 'false') await toggle.trigger('click')
+  }
+}
+
 /** Menus render in place, so a filter's options can be read and clicked without opening a portal. */
 const passthrough = defineComponent({
   setup:
@@ -218,8 +225,8 @@ const STUBS = {
   DropdownMenuItem: menuItem,
 }
 
-function formatPills(row: DOMWrapper<Element>): string[] {
-  return row.findAll('[data-format]').map((pill) => pill.text())
+function formatLabels(row: DOMWrapper<Element>): string[] {
+  return row.findAll('[data-format]').map((pill) => pill.text().replace(/^\/\s*/, ''))
 }
 
 function changeSearch(wrapper: VueWrapper): DOMWrapper<Element> {
@@ -256,6 +263,99 @@ beforeEach(() => {
 })
 
 describe('ReleasePickerPanel', () => {
+  it('reveals metadata and score explanations through labeled secondary actions', async () => {
+    const title = 'A synthetic release with a very long title that needs two lines on a phone'
+    const wrapper = await render({
+      ...MIXED,
+      releases: [
+        release({
+          title,
+          author: 'A long synthetic author name',
+          reasons: [
+            { code: 'titleMatch', points: 61 },
+            { code: 'suspiciousSize', points: -25 },
+          ],
+        }),
+      ],
+    })
+    const row = releaseRows(wrapper)[0]!
+    expect(row.get('[data-release-title]').text()).toBe(title)
+    expect(row.find('[data-score-reason]').exists()).toBe(false)
+    expect(row.get('[data-release-actions]').text()).toContain('Details')
+    expect(row.get('[data-release-actions]').text()).toContain('Files')
+    await openDetails(wrapper)
+    expect(row.findAll('[data-score-reason]').map((reason) => reason.text())).toEqual(['Title match+61', 'Unlikely size -25'])
+    expect(row.text().split('A long synthetic author name')).toHaveLength(2)
+    expect(row.findAll('dt').some((label) => label.text() === 'Author')).toBe(false)
+    expect(row.findAll('dt').filter((label) => label.text() === 'Added')).toHaveLength(1)
+    await row.get('button[aria-label="Show release metadata and score details"]').trigger('click')
+    expect(row.find('[data-score-reason]').exists()).toBe(false)
+  })
+
+  describe('release bibliography', () => {
+    it('shows the source author below the title and all bibliography in the opened details', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [
+          release({ title: 'Synthetic release', bookTitle: 'Pride and Prejudice', author: 'Jane Austen', sourceIdentifier: '9780141439518' }),
+        ],
+      })
+      const row = releaseRows(wrapper)[0]!
+      expect(row.get('[data-release-author]').text()).toBe('Jane Austen')
+      expect(row.get('[data-release-author]').element.previousElementSibling?.textContent).toContain('Synthetic release')
+      expect(row.find('[data-release-bibliography]').exists()).toBe(false)
+      await row.get('button[aria-expanded]').trigger('click')
+      const facts = row.get('[data-release-bibliography]')
+      expect(facts.findAll('dt').map((entry) => entry.text())).toEqual(['Book title', 'ISBN'])
+      expect(facts.findAll('dd').map((entry) => entry.text())).toEqual(['Pride and Prejudice', '9780141439518'])
+      expect(row.text()).toContain('How this release scored')
+    })
+
+    it.each(['ASIN:B00FIXTURE1', '9780141439519'])('labels %s accurately and opens metadata-only details', async (identifier) => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [release({ indexerName: '', sourceIdentifier: identifier, reasons: [], profileMismatch: null, publishedAt: null, grabs: null })],
+      })
+      const row = releaseRows(wrapper)[0]!
+      const toggle = row.get('button[aria-expanded]')
+      expect(toggle.attributes('aria-label')).toContain('Show release metadata and score details')
+      await toggle.trigger('click')
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      expect(row.get('[data-release-bibliography] dt').text()).toBe('Source identifier')
+      expect(row.get('[data-release-bibliography] dd').text()).toBe(identifier)
+      expect(row.text()).not.toContain('How this release scored')
+    })
+
+    it('handles legacy and blank metadata without substituting the requested author or ISBN', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [release(), release({ guid: 'blank', bookTitle: ' ', author: '', sourceIdentifier: null })],
+      })
+      for (const row of releaseRows(wrapper)) {
+        expect(row.find('[data-release-author]').exists()).toBe(false)
+        await row.get('button[aria-expanded]').trigger('click')
+        expect(row.find('[data-release-bibliography]').exists()).toBe(false)
+        expect(row.text()).not.toContain('Penn Cole')
+        expect(row.text()).not.toContain('9781234567897')
+      }
+    })
+
+    it('offers an explicit source link with the same vetted destination and privacy attributes', async () => {
+      const wrapper = await render({
+        ...MIXED,
+        releases: [release({ infoUrl: 'https://source.example/details/1' }), release({ guid: 'missing-page', infoUrl: null })],
+      })
+      const [linked, missing] = releaseRows(wrapper)
+      const link = linked!.get('[data-release-source]')
+      expect(link.text()).toBe('Source')
+      expect(link.attributes('aria-label')).toMatch(/^Source page for .+ on MyAnonaMouse$/)
+      expect(link.attributes('href')).toBe('https://source.example/details/1')
+      expect(link.attributes('target')).toBe('_blank')
+      expect(link.attributes('rel')).toBe('noopener noreferrer')
+      expect(missing!.find('[data-release-source]').exists()).toBe(false)
+    })
+  })
+
   it('states the searched key once, and what every source did with it', async () => {
     const wrapper = await render()
     const panel = wrapper.get('[aria-label="Active search"]')
@@ -495,15 +595,17 @@ describe('ReleasePickerPanel', () => {
   it('labels a release with every format it carries, the requested one first', async () => {
     const rows = releaseRows(await render())
 
-    expect(formatPills(rows[0]!)).toEqual(['EPUB', 'AZW3', 'MOBI'])
+    expect(formatLabels(rows[0]!)).toEqual(['EPUB', 'AZW3', 'MOBI'])
   })
 
-  /** Each format wears the colour the library gives it everywhere else. */
-  it('colours each format pill by its format', async () => {
-    const pills = releaseRows(await render())[0]!.findAll('[data-format]')
-
-    expect(pills[0]!.attributes('style')).toContain('--pill-format-epub')
-    expect(pills[1]!.attributes('style')).toContain('--pill-format-azw3')
+  it('moves the added date into details without repeating it', async () => {
+    const wrapper = await render()
+    const row = releaseRows(wrapper)[0]!
+    expect(row.get('[data-release-summary]').text()).toContain('EPUB')
+    expect(row.get('[data-release-summary]').text()).not.toContain('Added')
+    expect(row.text()).not.toContain('Aug 5, 2023')
+    await openDetails(wrapper)
+    expect(row.get('[data-release-additional]').text()).toContain('AddedAug 5, 2023')
   })
 
   it('offers a format chip for every format a release carries, not just its first', async () => {
@@ -539,12 +641,14 @@ describe('ReleasePickerPanel', () => {
     const epub = wrapper.findAll('[aria-pressed]').find((chip) => chip.text().startsWith('EPUB'))
     await epub!.trigger('click')
 
-    expect(releaseRows(wrapper).some((row) => formatPills(row).join(' ') === 'EPUB AZW3 MOBI')).toBe(true)
+    expect(releaseRows(wrapper).some((row) => formatLabels(row).join(' ') === 'EPUB AZW3 MOBI')).toBe(true)
   })
 
   /** A plain HTTP library has no swarm, so silence there is not a missing count. */
   it('says nothing about seeders for a source that serves the file itself', async () => {
-    const rows = releaseRows(await render())
+    const wrapper = await render()
+    await openDetails(wrapper)
+    const rows = releaseRows(wrapper)
     const libgen = rows.find((row) => row.text().includes('Library Genesis'))
 
     expect(libgen!.text()).not.toContain('Seeders unknown')
@@ -556,19 +660,13 @@ describe('ReleasePickerPanel', () => {
    * The two facts are different, and once read the same hue: a scan down the list could not tell
    * a swarm row from a direct download without reading either one.
    */
-  it('separates torrent and direct download by colour', async () => {
-    const rows = releaseRows(await render())
-    const factClass = (row: (typeof rows)[number], label: string) =>
-      row
-        .findAll('span')
-        .find((span) => span.text() === label)!
-        .attributes('class')
-
-    const tracker = rows.find((row) => row.text().includes('MyAnonaMouse'))!
-    const libgen = rows.find((row) => row.text().includes('Library Genesis'))!
-
-    expect(factClass(tracker, 'Torrent')).toContain('--pill-torrent')
-    expect(factClass(libgen, 'Direct')).toContain('--pill-direct')
+  it('keeps source delivery in details without colored protocol pills', async () => {
+    const wrapper = await render()
+    expect(releaseRows(wrapper)[0]!.text()).not.toContain('Torrent')
+    await openDetails(wrapper)
+    const rows = releaseRows(wrapper)
+    expect(rows[0]!.get('[data-release-additional]').text()).toContain('Torrent')
+    expect(rows[1]!.get('[data-release-additional]').text()).toContain('Direct')
   })
 
   it('labels a Newznab release as Usenet without showing swarm counts', async () => {
@@ -584,7 +682,7 @@ describe('ReleasePickerPanel', () => {
     expect(wrapper.text()).toContain('all from MyAnonaMouse')
     expect(row.text()).not.toContain('Seeders')
     expect(row.text()).not.toContain('Unknown')
-    expect(row.find('button[aria-label="View details of Spark of the Everflame"]').exists()).toBe(true)
+    expect(row.find('button[aria-label="Show files for Spark of the Everflame"]').exists()).toBe(true)
   })
 
   it('headlines the title and author query that actually returned a Newznab fallback', async () => {
@@ -605,23 +703,6 @@ describe('ReleasePickerPanel', () => {
     expect(panel.text()).not.toContain('Searched ISBN 9781234567897')
   })
 
-  it('wears the colour the operator gave the source, and stays neutral for one with none', async () => {
-    const search = {
-      ...MIXED,
-      indexers: [status({ color: 'orange' }), status({ indexerId: 2, indexerName: 'Library Genesis', seedsBack: false, delivery: 'file' })],
-    }
-    const rows = releaseRows(await render(search))
-    const chipClass = (name: string) =>
-      rows
-        .find((row) => row.text().includes(name))!
-        .findAll('span')
-        .find((span) => span.text() === name)!
-        .attributes('class')
-
-    expect(chipClass('MyAnonaMouse')).toContain('--pill-source-orange')
-    expect(chipClass('Library Genesis')).not.toContain('--pill-source')
-  })
-
   /** Green for a swarm worth relying on, amber for a thin one, red for none at all. */
   it('colours the seeder count by how healthy the swarm is', async () => {
     const search = {
@@ -629,9 +710,11 @@ describe('ReleasePickerPanel', () => {
       releases: [release({ guid: 'many', seeders: 506 }), release({ guid: 'few', seeders: 3 }), release({ guid: 'none', seeders: 0 })],
       indexers: [status()],
     }
-    const rows = releaseRows(await render(search))
+    const wrapper = await render(search)
+    await openDetails(wrapper)
+    const rows = releaseRows(wrapper)
     const seederClass = (index: number, text: string) =>
-      rows[index]!.findAll('span')
+      rows[index]!.findAll('dd')
         .find((span) => span.text() === text)!
         .attributes('class')
 
@@ -681,7 +764,9 @@ describe('ReleasePickerPanel', () => {
   })
 
   it('states the swarm on a tracker release', async () => {
-    const rows = releaseRows(await render())
+    const wrapper = await render()
+    await openDetails(wrapper)
+    const rows = releaseRows(wrapper)
     const tracker = rows.find((row) => row.text().includes('MyAnonaMouse'))
 
     expect(tracker!.text()).toContain('506')
@@ -695,6 +780,7 @@ describe('ReleasePickerPanel', () => {
     })
     const wrapper = await render({ ...MIXED, releases: [item], indexers: [status()] })
 
+    await openDetails(wrapper)
     expect(releaseRows(wrapper)[0].text()).toContain('1 seeder')
     expect(releaseRows(wrapper)[0].text()).toContain('1 chapter')
   })
@@ -739,14 +825,14 @@ describe('ReleasePickerPanel', () => {
   })
 
   describe('the release page', () => {
-    it("links the release title to its source's page, out of this instance's referrer", async () => {
+    it("links the secondary source action to its source's page, out of this instance's referrer", async () => {
       const wrapper = await render({ ...MIXED, releases: [release({ infoUrl: 'https://tracker.example.com/t/42' })], indexers: [status()] })
 
       const link = releaseRows(wrapper)[0]!.get('a[href="https://tracker.example.com/t/42"]')
       expect(link.attributes('target')).toBe('_blank')
       expect(link.attributes('rel')).toBe('noopener noreferrer')
-      // The visible title leads the accessible name, which also says where the link goes.
-      expect(link.attributes('aria-label')).toMatch(/^.+, release page on MyAnonaMouse$/)
+      // The source action names both the release and its source.
+      expect(link.attributes('aria-label')).toMatch(/^Source page for .+ on MyAnonaMouse$/)
     })
 
     it('leaves the title as plain text when the source published no page', async () => {
@@ -809,6 +895,7 @@ describe('ReleasePickerPanel', () => {
       indexers: [status()],
     })
 
+    await openDetails(wrapper)
     expect(wrapper.text()).toContain('Seeders unknown')
   })
 
@@ -827,8 +914,10 @@ describe('ReleasePickerPanel', () => {
       indexers: [status()],
     }
 
-    it('states the file count on the row', async () => {
-      const text = (await render(AUDIO)).text()
+    it('states the file count in details', async () => {
+      const wrapper = await render(AUDIO)
+      await openDetails(wrapper)
+      const text = wrapper.text()
 
       expect(text).toContain('1 file')
       expect(text).toContain('32 files')
@@ -914,20 +1003,19 @@ describe('ReleasePickerPanel', () => {
     /** Three releases with one title, told apart by nothing but who reads them. */
     it('names the reader on each release that has one, and nothing on a release that names nobody', async () => {
       const wrapper = await render(HOBBIT)
+      await openDetails(wrapper)
       const rows = releaseRows(wrapper)
 
-      expect(chip(rows[0]).attributes('title')).toBe('Narrated by Andy Serkis')
-      expect(chip(rows[1]).attributes('title')).toBe('Narrated by Rob Inglis')
+      expect(chip(rows[0]).text()).toBe('Andy Serkis')
+      expect(chip(rows[1]).text()).toBe('Rob Inglis')
       expect(chip(rows[3]).exists()).toBe(false)
     })
 
-    /** One name and the rest counted on a phone, two names and the rest counted on a wide box. */
-    it('shows the first readers of a cast and counts the rest', async () => {
+    it('keeps the collapsed row quiet and discloses the full cast in details', async () => {
       const wrapper = await render(HOBBIT)
-      const variants = chip(releaseRows(wrapper)[2]).findAll('span[aria-hidden="true"]')
-
-      expect(variants.map((variant) => variant.text().replace(/\s+/g, ' '))).toEqual(['Paul Daneman +2', 'Paul Daneman, Anthony Jackson +1'])
-      expect(chip(releaseRows(wrapper)[2]).find('.sr-only').text()).toBe('Narrated by Paul Daneman, Anthony Jackson, and Heron Carvic')
+      expect(chip(releaseRows(wrapper)[2]).exists()).toBe(false)
+      await openDetails(wrapper)
+      expect(chip(releaseRows(wrapper)[2]).text()).toBe('Paul Daneman, Anthony Jackson, and Heron Carvic')
     })
 
     it('lists every reader of a cast in the opened score', async () => {
@@ -937,8 +1025,8 @@ describe('ReleasePickerPanel', () => {
 
       expect(
         releaseRows(wrapper)[2]
-          .findAll('p')
-          .some((p) => p.text() === 'Narrated by Paul Daneman, Anthony Jackson, and Heron Carvic'),
+          .findAll('dd')
+          .some((p) => p.text() === 'Paul Daneman, Anthony Jackson, and Heron Carvic'),
       ).toBe(true)
     })
 
@@ -948,7 +1036,8 @@ describe('ReleasePickerPanel', () => {
       await option!.trigger('click')
 
       expect(releaseRows(wrapper).map((row) => row.text())).toHaveLength(1)
-      expect(chip(releaseRows(wrapper)[0]).attributes('title')).toBe('Narrated by Rob Inglis')
+      await openDetails(wrapper)
+      expect(chip(releaseRows(wrapper)[0]).text()).toBe('Rob Inglis')
     })
 
     /** Most books have one recording; its reader then settles nothing, so it is said once. */
@@ -975,7 +1064,8 @@ describe('ReleasePickerPanel', () => {
       })
 
       expect(wrapper.text()).not.toContain('all narrated by')
-      expect(chip(releaseRows(wrapper)[0]).exists()).toBe(true)
+      await openDetails(wrapper)
+      expect(chip(releaseRows(wrapper)[0]).text()).toBe('Ray Porter')
     })
   })
 
@@ -984,7 +1074,7 @@ describe('ReleasePickerPanel', () => {
       return row.find('[data-cover]')
     }
 
-    it('gives every row a cover slot once any release has a cover, fetched through the request', async () => {
+    it('fetches available covers through the request without reserving empty space on sparse rows', async () => {
       const wrapper = await render({
         ...MIXED,
         releases: [release({ guid: 'a/b?c', indexerId: 3, hasCover: true, score: 90 }), release({ guid: 'plain', hasCover: false, score: 80 })],
@@ -997,9 +1087,7 @@ describe('ReleasePickerPanel', () => {
       expect(src.searchParams.get('indexerId')).toBe('3')
       expect(src.searchParams.get('releaseGuid')).toBe('a/b?c')
       expect(cover(withCover).get('img').attributes('loading')).toBe('lazy')
-      // The slot keeps the rows aligned; a release without a cover shows the placeholder in it.
-      expect(cover(without).exists()).toBe(true)
-      expect(cover(without).find('img').exists()).toBe(false)
+      expect(cover(without).exists()).toBe(false)
     })
 
     it('asks the self-fulfilment route for a requester sending their own request', async () => {
@@ -1017,26 +1105,21 @@ describe('ReleasePickerPanel', () => {
       expect(cover(releaseRows(wrapper)[0]).find('img').exists()).toBe(false)
     })
 
-    /** An audiobook cover is square; a book-shaped slot cut its sides off. */
-    it('gives an audiobook list square cover slots and a book list book-shaped ones', async () => {
-      const books = await render({ ...MIXED, releases: [release({ hasCover: true })], indexers: [status()] })
-      expect(cover(releaseRows(books)[0]).classes()).toEqual(expect.arrayContaining(['h-[54px]', 'w-9']))
-      expect(cover(releaseRows(books)[0]).classes()).not.toContain('size-11')
-      books.unmount()
-      clearReleaseSearchCache()
-
-      const audio = await render({
-        ...MIXED,
-        criteria: { ...MIXED.criteria, mediaKind: 'audiobook' },
-        releases: [release({ format: 'm4b', formats: ['m4b'], hasCover: true })],
-        indexers: [status()],
-      })
-      const slot = cover(releaseRows(audio)[0])
-      expect(slot.classes()).toContain('size-11')
-      expect(slot.classes()).not.toContain('w-9')
-      expect(releaseRows(audio)[0].classes()).toContain('@min-[35rem]:grid-cols-[94px_minmax(0,1fr)_auto]')
-      // A cover of the other shape is shown whole rather than cropped to the slot.
-      expect(slot.get('img').classes()).toContain('object-contain')
+    it('keeps book and audiobook covers as labeled image-preview controls', async () => {
+      for (const mediaKind of ['ebook', 'audiobook'] as const) {
+        const wrapper = await render({
+          ...MIXED,
+          criteria: { ...MIXED.criteria, mediaKind },
+          releases: [release({ hasCover: true })],
+          indexers: [status()],
+        })
+        const slot = cover(releaseRows(wrapper)[0])
+        expect(slot.get('button').attributes('aria-label')).toBe('Show the cover of Spark of the Everflame larger')
+        expect(slot.get('img').attributes('src')).toContain('/api/v1/admin/book-requests/7/releases/cover?')
+        expect(slot.get('img').attributes('alt')).toBe('')
+        wrapper.unmount()
+        clearReleaseSearchCache()
+      }
     })
 
     it('leaves the cover column out of a list with no covers at all', async () => {
@@ -1057,7 +1140,7 @@ describe('ReleasePickerPanel', () => {
       })
       const opener = cover(releaseRows(wrapper)[2]).get('[data-cover-open]')
       expect(opener.attributes('aria-label')).toBe('Show the cover of Jurassic Park (Abridged) larger')
-      expect(cover(releaseRows(wrapper)[1]).attributes('aria-hidden')).toBe('true')
+      expect(cover(releaseRows(wrapper)[1]).exists()).toBe(false)
 
       await opener.trigger('click')
       await flushPromises()
@@ -1122,13 +1205,12 @@ describe('ReleasePickerPanel', () => {
     }
 
     /** "#3" is one book; "1-16, 13.5" is the pack holding it, which is what an approver tells apart. */
-    it('names the book of the series, or the run a pack holds', async () => {
-      const rows = releaseRows(await render(STAKE))
-
-      expect(chip(rows[0]).find('span[aria-hidden="true"]').text()).toBe('Love at Stake #3')
-      expect(chip(rows[0]).attributes('title')).toBe('Book 3 of Love at Stake')
-      expect(chip(rows[1]).find('span[aria-hidden="true"]').text().replace(/\s+/g, ' ')).toBe('Love at Stake 1-16, 13.5 +1')
-      expect(chip(rows[1]).attributes('title')).toBe('Books 1-16, 13.5 of Love at Stake; Part of Vampire Universe')
+    it('discloses each series and the run a pack holds in details', async () => {
+      const wrapper = await render(STAKE)
+      await openDetails(wrapper)
+      const rows = releaseRows(wrapper)
+      expect(chip(rows[0]).text()).toBe('Book 3 of Love at Stake')
+      expect(chip(rows[1]).text()).toBe('Books 1-16, 13.5 of Love at Stake; Part of Vampire Universe')
       expect(chip(rows[2]).exists()).toBe(false)
     })
 
@@ -1138,7 +1220,7 @@ describe('ReleasePickerPanel', () => {
 
       expect(
         releaseRows(wrapper)[1]
-          .findAll('p')
+          .findAll('dd')
           .some((p) => p.text() === 'Books 1-16, 13.5 of Love at Stake; Part of Vampire Universe'),
       ).toBe(true)
     })
@@ -1149,7 +1231,8 @@ describe('ReleasePickerPanel', () => {
       await option!.trigger('click')
 
       expect(releaseRows(wrapper)).toHaveLength(1)
-      expect(chip(releaseRows(wrapper)[0]).attributes('title')).toBe('Book 3 of Love at Stake')
+      await openDetails(wrapper)
+      expect(chip(releaseRows(wrapper)[0]).text()).toBe('Book 3 of Love at Stake')
     })
 
     it('says a series every release shares once, above the list, and offers no filter for it', async () => {
@@ -1229,6 +1312,7 @@ describe('ReleasePickerPanel', () => {
 
     it('states how many finished downloading each release, and offers to sort by it', async () => {
       const wrapper = await render(COUNTED)
+      await openDetails(wrapper)
 
       expect(releaseRows(wrapper)[0].text()).toContain('3 downloads')
       expect(releaseRows(wrapper)[1].text()).toContain('1,240 downloads')
@@ -1245,14 +1329,13 @@ describe('ReleasePickerPanel', () => {
       expect(wrapper.findAll('[aria-pressed]').some((entry) => entry.text() === 'Downloads')).toBe(false)
     })
 
-    /** A phone hides the count from the row, so the opened score is where it can be read. */
-    it('repeats the count in the opened score', async () => {
+    it('shows the download count only in details', async () => {
       const wrapper = await render(COUNTED)
       await releaseRows(wrapper)[0].get('button[aria-expanded]').trigger('click')
 
       expect(
         releaseRows(wrapper)[0]
-          .findAll('p')
+          .findAll('dd')
           .some((p) => p.text().includes('3 downloads')),
       ).toBe(true)
     })
@@ -1264,6 +1347,7 @@ describe('ReleasePickerPanel', () => {
     await chip!.trigger('click')
 
     expect(releaseRows(wrapper)).toHaveLength(1)
+    await openDetails(wrapper)
     expect(releaseRows(wrapper)[0].text()).toContain('Library Genesis')
   })
 
