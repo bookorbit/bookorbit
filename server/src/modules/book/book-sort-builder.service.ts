@@ -4,6 +4,7 @@ import { AnyColumn, SQL, sql } from 'drizzle-orm';
 import { MAX_RANDOM_SORT_SEED, parseCustomSortFieldId } from '@bookorbit/types';
 import type { CawpileSortField, CustomMetadataFieldType, CustomMetadataFieldTypeMap, SortField, SortSpec } from '@bookorbit/types';
 import { bookLastReadAtSql } from '../../db/book-last-read';
+import { bookPublicationDateOrderBy } from '../../db/book-publication-date-sql';
 import {
   authors,
   bookAuthors,
@@ -186,7 +187,7 @@ export class BookSortBuilder {
         );
         break;
       case 'publishedDate':
-        result.push(sql`coalesce(${bookMetadata.publishedDate}, make_date(${bookMetadata.publishedYear}, 1, 1)) ${sql.raw(D)} NULLS LAST`);
+        result.push(bookPublicationDateOrderBy(D));
         break;
       case 'publishedYear':
         result.push(sql`${bookMetadata.publishedYear} ${sql.raw(D)} NULLS LAST`);

@@ -6,7 +6,15 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChevronLeft, Pencil } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 
-import type { BookCard, BookDetail, SeriesIndex, SeriesUnit, SeriesUnitClass } from '@bookorbit/types'
+import {
+  SERIES_BOOK_SORTS,
+  type BookCard,
+  type BookDetail,
+  type SeriesBookSort,
+  type SeriesIndex,
+  type SeriesUnit,
+  type SeriesUnitClass,
+} from '@bookorbit/types'
 import VirtualBookGrid from '@/features/book/components/VirtualBookGrid.vue'
 import SingleSortControl from '@/features/book/components/sort-filter/SingleSortControl.vue'
 import LibraryMenuButton from '@/components/browse-header/LibraryMenuButton.vue'
@@ -18,6 +26,7 @@ import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useBookNavigation } from '@/features/book/composables/useBookNavigation'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
+import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { useLibraryQueryParam } from '@/composables/useLibraryQueryParam'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { useSafeHtml } from '@/features/book/composables/useSafeHtml'
@@ -37,7 +46,7 @@ import { groupSeriesBooksByMedia } from '../composables/useSeriesBookMediaGroups
 import { useSeriesDetail } from '../composables/useSeriesDetail'
 import { seriesPositionToken, seriesUnitCountsLabel, titleContainsPositionToken } from '../lib/series-unit-label'
 import { seriesUnitProgress } from '../lib/series-summary'
-import type { SeriesBookSort, SortDirection } from '../types/series'
+import type { SortDirection } from '../types/series'
 import { useCoverStack, MAX_VISIBLE as MAX_STACK_VISIBLE } from '../composables/useCoverStack'
 import {
   PORTRAIT_STACK_FRAME_ASPECT_RATIO,
@@ -60,6 +69,7 @@ const { coverUrl } = useCoverVersions()
 
 const { portraitCoverSize, gridGap } = useDisplaySettings()
 const { libraries, fetchLibraries } = useLibraries()
+const { ensureAppInfo, supportsFeature } = useAppInfo()
 
 function parseSeriesId(raw: unknown): number | null {
   const value = typeof raw === 'string' ? Number(raw) : NaN
@@ -265,9 +275,10 @@ function goBack() {
   void router.push({ name: 'series' })
 }
 
-const BOOK_SORT_FIELDS: SeriesBookSort[] = ['seriesIndex', 'title', 'addedAt']
+const canSortByPublicationDate = computed(() => supportsFeature('series-publication-date-sort'))
+const bookSortFields = computed(() => SERIES_BOOK_SORTS.filter((field) => field !== 'publishedDate' || canSortByPublicationDate.value))
 
-const bookSortLabels = computed<Record<SeriesBookSort, string>>(() => ({
+const bookSortLabels = computed(() => ({
   seriesIndex: t('series.detail.sort.seriesOrder'),
   title: t('series.detail.sort.title'),
   addedAt: t('series.detail.sort.recentlyAdded'),
@@ -278,8 +289,9 @@ function handleLibraryChange(value: number | null) {
 }
 
 function handleBookSort(field: SeriesBookSort, dir: SortDirection) {
+  if (!bookSortFields.value.includes(field)) return
+  order.value = field === 'publishedDate' && sort.value !== field ? 'asc' : dir
   sort.value = field
-  order.value = dir
 }
 
 function handleUnitSelect(value: SeriesUnitClass | null) {
@@ -463,6 +475,7 @@ async function editSeriesMetadata() {
 }
 
 onMounted(async () => {
+  void ensureAppInfo()
   await fetchLibraries()
   await loadBooks({ reset: true })
 
@@ -505,6 +518,10 @@ watch(
   },
   { immediate: true },
 )
+
+watch(canSortByPublicationDate, (supported) => {
+  if (!supported && sort.value === 'publishedDate') handleBookSort('seriesIndex', 'asc')
+})
 
 watch([sort, order, libraryId, unit], () => {
   void loadBooks({ reset: true, keepPreviousData: true })
@@ -730,7 +747,7 @@ defineOptions({ name: 'SeriesDetailView' })
                   <SingleSortControl
                     :field="sort"
                     :dir="order"
-                    :fields="BOOK_SORT_FIELDS"
+                    :fields="bookSortFields"
                     :labels="bookSortLabels"
                     default-field="seriesIndex"
                     default-dir="asc"

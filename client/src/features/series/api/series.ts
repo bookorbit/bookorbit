@@ -1,6 +1,6 @@
 import { api } from '@/lib/api'
-import type { SeriesBooksPage, SeriesPage, SeriesUnitClass } from '@bookorbit/types'
-import type { CompletionStatus, SeriesBookSort, SeriesListSort, SortDirection } from '../types/series'
+import type { SeriesBookSort, SeriesBooksPage, SeriesPage, SeriesUnitClass } from '@bookorbit/types'
+import type { CompletionStatus, SeriesListSort, SortDirection } from '../types/series'
 
 type ListSeriesParams = {
   q?: string

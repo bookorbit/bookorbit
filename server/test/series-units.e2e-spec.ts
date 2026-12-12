@@ -133,6 +133,32 @@ describe('Series units (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     expect(page.items.map((item) => item.seriesUnit)).toEqual(['volume', 'volume', null, 'chapter', 'chapter', 'chapter']);
   });
 
+  it('sorts the full series by publication date with year fallback, undated books last, and stable ties', async () => {
+    const name = 'Publication order';
+    const seriesId = await createSeries(name);
+    const recent = await seedBook(library, seriesId, name, 'Recent.cbz', '1', 'volume');
+    const early = await seedBook(library, seriesId, name, 'Early.cbz', '2', 'volume');
+    const undated = await seedBook(library, seriesId, name, 'Undated.cbz', '3', 'volume');
+    const yearOnly = await seedBook(library, seriesId, name, 'Year only.cbz', '4', 'volume');
+    const tie = await seedBook(library, seriesId, name, 'Same date.cbz', '5', 'volume');
+    await ctx.db.update(schema.bookMetadata).set({ publishedDate: '2020-10-01' }).where(eq(schema.bookMetadata.bookId, recent));
+    await ctx.db.update(schema.bookMetadata).set({ publishedDate: '2020-02-01' }).where(eq(schema.bookMetadata.bookId, early));
+    await ctx.db.update(schema.bookMetadata).set({ publishedYear: 2020 }).where(eq(schema.bookMetadata.bookId, yearOnly));
+    await ctx.db.update(schema.bookMetadata).set({ publishedDate: '2020-02-01' }).where(eq(schema.bookMetadata.bookId, tie));
+
+    for (const collapseLinked of [false, true]) {
+      for (const [order, expected] of [
+        ['asc', [yearOnly, early, tie, recent, undated]],
+        ['desc', [recent, early, tie, yearOnly, undated]],
+      ] as const) {
+        const path = `/series/${seriesId}/books?sort=publishedDate&order=${order}&size=2&collapseLinked=${collapseLinked}`;
+        const pages = await Promise.all([0, 1, 2].map((page) => get<SeriesBooksPage>(`${path}&page=${page}`)));
+        expect(pages.map((page) => page.total)).toEqual([5, 5, 5]);
+        expect(pages.flatMap((page) => page.items.map((item) => item.id))).toEqual(expected);
+      }
+    }
+  });
+
   it('narrows the list and its total to one unit class', async () => {
     const volumes = await seriesBooks(mixedSeries, '&unit=volume');
     const chapters = await seriesBooks(mixedSeries, '&unit=chapter');

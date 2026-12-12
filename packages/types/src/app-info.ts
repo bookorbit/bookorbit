@@ -204,6 +204,8 @@ export const SERVER_FEATURES = [
    * accepts `kind=page`, and bookmark responses carry `bookFileId` and `pageIndex`.
    */
   "pdf-page-bookmarks",
+  /** The web and iOS Series pages can send `sort=publishedDate` to `GET /series/:id/books`. */
+  "series-publication-date-sort",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

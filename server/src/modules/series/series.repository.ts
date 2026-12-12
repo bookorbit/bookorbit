@@ -2,19 +2,27 @@ import { Inject, Injectable } from '@nestjs/common';
 import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import { type ContentFilterRules, type SeriesUnit, type SeriesUnitClass, isUnplacedInSeries, seriesRunOf, seriesUnitClass } from '@bookorbit/types';
+import {
+  type ContentFilterRules,
+  type SeriesBookSort,
+  type SeriesUnit,
+  type SeriesUnitClass,
+  isUnplacedInSeries,
+  seriesRunOf,
+  seriesUnitClass,
+} from '@bookorbit/types';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { accentInsensitiveIlike, buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
 import { compareSeriesIndexSql, compareSeriesVolumeSql, seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
 import { seriesUnitClassFilter } from '../../common/utils/series-unit.utils';
 import { DB } from '../../db';
+import { bookPublicationDateOrderBy } from '../../db/book-publication-date-sql';
 import { workKeySql } from '../../db/book-work-key';
 import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_COUNT_SQL, linkMembersCte } from '../../db/link-collapse-sql';
 import { seriesHasGapsSql } from '../../db/series-gaps-sql';
 import * as schema from '../../db/schema';
 import { authors, bookAuthors, bookFiles, bookMetadata, books, bookSeries, bookSeriesMemberships, libraries, userBookStatus } from '../../db/schema';
 import type { SeriesListSort, SortDirection } from './dto/list-series.dto';
-import type { SeriesBookSort } from './dto/list-series-books.dto';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -756,6 +764,8 @@ export class SeriesRepository {
         return [dir(bookMetadata.title), asc(books.id)];
       case 'addedAt':
         return [dir(books.addedAt), asc(books.id)];
+      case 'publishedDate':
+        return [bookPublicationDateOrderBy(order === 'asc' ? 'ASC' : 'DESC'), asc(books.id)];
       case 'seriesIndex':
       default:
         return [

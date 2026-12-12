@@ -2,6 +2,9 @@ import type { BooksPage } from "./book";
 import type { SeriesIndex } from "./series-index";
 import type { SeriesUnit, SeriesUnitCounts } from "./series-unit";
 
+export const SERIES_BOOK_SORTS = ["seriesIndex", "title", "addedAt", "publishedDate"] as const;
+export type SeriesBookSort = (typeof SERIES_BOOK_SORTS)[number];
+
 export type SeriesVolumeStatus = "read" | "reading" | "unread" | "missing";
 
 /**

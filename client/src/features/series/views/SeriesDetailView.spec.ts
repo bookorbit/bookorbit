@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, nextTick, reactive, ref, type PropType } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import type { BookCard, SeriesDetail } from '@bookorbit/types'
+import type { BookCard, SeriesBookSort, SeriesDetail } from '@bookorbit/types'
 import SeriesDetailView from './SeriesDetailView.vue'
 import SeriesCompletionBar from '../components/SeriesCompletionBar.vue'
 
@@ -31,12 +31,13 @@ const mocks = vi.hoisted(() => ({
   error: null as unknown as { value: string | null },
   notFound: null as unknown as { value: boolean },
   hasMore: null as unknown as { value: boolean },
-  sort: null as unknown as { value: 'seriesIndex' | 'title' | 'addedAt' },
+  sort: null as unknown as { value: SeriesBookSort },
   order: null as unknown as { value: 'asc' | 'desc' },
   libraryId: null as unknown as { value: number | null },
   unit: null as unknown as { value: 'volume' | 'chapter' | null },
   fetchSeriesBooks: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   api: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  publicationSortSupported: null as unknown as { value: boolean },
   readOnlyLibraryIds: new Set<number>(),
 }))
 
@@ -85,6 +86,13 @@ vi.mock('@/features/library/composables/useLibraries', () => ({
   useLibraries: () => ({
     libraries: ref([]),
     fetchLibraries: mocks.fetchLibraries,
+  }),
+}))
+
+vi.mock('@/features/settings/composables/useAppInfo', () => ({
+  useAppInfo: () => ({
+    ensureAppInfo: async () => {},
+    supportsFeature: (feature: string) => feature === 'series-publication-date-sort' && mocks.publicationSortSupported.value,
   }),
 }))
 
@@ -305,6 +313,7 @@ describe('SeriesDetailView', () => {
     mocks.order = ref('asc')
     mocks.libraryId = ref<number | null>(null)
     mocks.unit = ref<'volume' | 'chapter' | null>(null)
+    mocks.publicationSortSupported = ref(false)
 
     mocks.readOnlyLibraryIds.clear()
     mocks.routerPush.mockReset()
@@ -331,6 +340,45 @@ describe('SeriesDetailView', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('offers publication date when supported and starts with the oldest book', async () => {
+    const wrapper = mountView()
+    const control = wrapper.getComponent({ name: 'SingleSortControl' })
+    expect(control.props('fields')).not.toContain('publishedDate')
+    await flushPromises()
+
+    mocks.publicationSortSupported.value = true
+    await nextTick()
+    expect(control.props('fields')).toContain('publishedDate')
+
+    mocks.loadBooks.mockClear()
+    control.vm.$emit('change', 'publishedDate', 'desc')
+    await nextTick()
+    expect(control.props('field')).toBe('publishedDate')
+    expect(control.props('dir')).toBe('asc')
+    expect(mocks.loadBooks).toHaveBeenCalledWith({ reset: true, keepPreviousData: true })
+
+    control.vm.$emit('change', 'publishedDate', 'desc')
+    await nextTick()
+    expect(control.props('dir')).toBe('desc')
+    wrapper.unmount()
+  })
+
+  it('falls back to series order when publication sorting becomes unavailable', async () => {
+    mocks.publicationSortSupported.value = true
+    mocks.sort.value = 'publishedDate'
+    mocks.order.value = 'desc'
+    const wrapper = mountView()
+    const control = wrapper.getComponent({ name: 'SingleSortControl' })
+    await flushPromises()
+
+    mocks.publicationSortSupported.value = false
+    await nextTick()
+    expect(control.props('fields')).not.toContain('publishedDate')
+    expect(control.props('field')).toBe('seriesIndex')
+    expect(control.props('dir')).toBe('asc')
+    wrapper.unmount()
   })
 
   it('renders book grids without depending on global view mode', async () => {

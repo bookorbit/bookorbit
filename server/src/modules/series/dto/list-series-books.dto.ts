@@ -1,12 +1,9 @@
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
-import { SERIES_UNIT_CLASSES, type SeriesUnitClass } from '@bookorbit/types';
+import { SERIES_BOOK_SORTS, SERIES_UNIT_CLASSES, type SeriesBookSort, type SeriesUnitClass } from '@bookorbit/types';
 
 import { SORT_DIRECTIONS, type SortDirection } from './list-series.dto';
-
-export const SERIES_BOOK_SORTS = ['seriesIndex', 'title', 'addedAt'] as const;
-export type SeriesBookSort = (typeof SERIES_BOOK_SORTS)[number];
 
 export class ListSeriesBooksDto {
   @IsOptional()
