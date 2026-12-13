@@ -1,4 +1,5 @@
 import type { ActivityMediaBucket, ActivitySessionDurationBucket } from "./activity";
+import type { BookIssue } from "./periodical";
 import type { ReadingSessionSource } from "./reading-session";
 
 /**
@@ -127,6 +128,9 @@ export interface NightstandBook {
   timeLeftSeconds: number | null;
   /** Unread for more than 14 days. */
   stalled: boolean;
+  /** The issue this book is of the magazine in `seriesName`. Both absent for any other book. */
+  issue?: BookIssue;
+  seriesName?: string;
 }
 
 export interface NightstandResponse {

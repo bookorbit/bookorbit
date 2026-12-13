@@ -553,6 +553,7 @@ describe('UserStatisticsRepository', () => {
 
       const result = await repo.getNightstandBooks(5, [2], 25);
 
+      expect(execute).toHaveBeenCalledTimes(1);
       expect(result.total).toBe(31);
       expect(result.books[0]).toEqual({
         bookId: 9,
@@ -575,6 +576,23 @@ describe('UserStatisticsRepository', () => {
 
       const empty = executeRepo([]);
       await expect(empty.repo.getNightstandBooks(5, null, 25)).resolves.toEqual({ total: 0, books: [] });
+    });
+
+    it('says which issue of its magazine a book on the nightstand is, and adds nothing to a book of a series', async () => {
+      const row = { total: 2, coverSource: null, metadataUpdatedAt: null, percentage: 5, lastReadAt: '2026-01-01 00:00:00+00', secondsInBook: 0 };
+      const dates = { publishedDate: '1928-07-01', publishedYear: 1928, publishedDatePrecision: 'month', issueEndDate: null, issueNumberEnd: null };
+      const issue = { ...row, ...dates, issueLabel: null, issueSpecial: false, seriesIndex: '4', seriesVolumeIndex: null, authors: null };
+      const { execute, repo } = executeRepo([
+        { ...issue, bookId: 1, title: 'scan', seriesKind: 'periodical', seriesName: 'Amazing Stories' },
+        { ...issue, bookId: 2, title: 'Dune', seriesKind: 'books', seriesName: 'Dune' },
+      ]);
+
+      const { books } = await repo.getNightstandBooks(5, null, 25);
+
+      expect(books[0]).toMatchObject({ seriesName: 'Amazing Stories', issue: { date: '1928-07-01', precision: 'month', number: '4' } });
+      expect(books[1]).not.toHaveProperty('issue');
+      expect(books[1]).not.toHaveProperty('seriesName');
+      expect(compiled(execute).text).toContain('"metadata".published_date::text as "publishedDate"');
     });
 
     it('keeps only positive usual paces per medium', async () => {

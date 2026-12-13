@@ -21,6 +21,7 @@ import { and, inArray, type SQL } from 'drizzle-orm';
 import { MAX_BOOK_QUERY_OFFSET_ROWS, isBookQueryOffsetWithinLimit } from '../../common/constants/pagination.constants';
 import { chapterProvenance, normalizeAudiobookChapters, resolveStoredAudiobookChapters } from '../../common/utils/audiobook-chapters.utils';
 import { coverFetchInputs, resolveIsAudiobook, resolveSearchMediaKind } from '../../common/utils/book-media.utils';
+import { issueDateColumns, toBookIssue } from '../../common/utils/published-date-precision.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { isUniqueViolation } from '../../common/utils/db-error.utils';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
@@ -2269,7 +2270,9 @@ export class BookService {
     if (dto.subtitle !== undefined) scalarFields.subtitle = dto.subtitle ?? null;
     if (dto.description !== undefined) scalarFields.description = dto.description ?? null;
     if (dto.publisher !== undefined) scalarFields.publisher = normalizeMetadataText(dto.publisher);
-    if (dto.publishedDate !== undefined) {
+    if (dto.issueDate !== undefined) {
+      Object.assign(scalarFields, issueDateColumns(dto.issueDate));
+    } else if (dto.publishedDate !== undefined) {
       const publishedDate = this.normalizeUpdatePublishedDate(dto.publishedDate);
       scalarFields.publishedDate = publishedDate;
       if (publishedDate !== null) {
@@ -2347,10 +2350,10 @@ export class BookService {
       if (dto.seriesMemberships !== undefined) {
         const previous = (await this.seriesMemberships?.findByBookId(id, tx)) ?? [];
         const totalOptions = { previousSeriesIds: new Set(previous.map((membership) => membership.seriesId)) };
-        await this.seriesMemberships?.replaceForBook(id, dto.seriesMemberships, tx);
+        await this.seriesMemberships?.replaceForBook(id, dto.seriesMemberships, tx, { joinMagazines: true });
         // After replaceForBook, because it is what creates any series row the editor named.
         for (const membership of dto.seriesMemberships ?? []) {
-          if (membership.expectedBookCount === undefined) continue;
+          if (membership.expectedBookCount === undefined || membership.kind === 'periodical') continue;
           await this.seriesExpectedCount?.setManual(membership.seriesName, membership.expectedBookCount ?? null, tx, totalOptions);
         }
       }
@@ -3290,7 +3293,7 @@ export class BookService {
           const ids = getSeriesUpdatableIds();
           recordResult('seriesMemberships', ids);
           for (const bookId of ids) {
-            await this.seriesMemberships?.replaceForBook(bookId, fields.seriesMemberships, tx);
+            await this.seriesMemberships?.replaceForBook(bookId, fields.seriesMemberships, tx, { joinMagazines: true });
           }
         }
 
@@ -3966,6 +3969,7 @@ export class BookService {
 
     const { book, authorRows, genreRows, tagRows, fileRows, narratorRows, seriesMembershipRows, communityRatingRows } = result;
     const meta = book.book_metadata;
+    const magazine = seriesMembershipRows.find((membership) => membership.kind === 'periodical');
     const customMetadata = await this.customMetadataService.getBookValues(id, book.books.libraryId);
     const externalProviderIds = (await this.providerIdStore?.readMany([id]))?.get(id);
     const hasAudioFiles = fileRows.some((f) => f.format && isAudioFormat(f.format));
@@ -4020,6 +4024,7 @@ export class BookService {
       seriesName: meta?.seriesName ?? null,
       seriesIndex: meta?.seriesIndex ?? null,
       seriesMemberships: seriesMembershipRows,
+      ...(meta && magazine ? { issue: toBookIssue({ ...meta, seriesIndex: magazine.seriesIndex, seriesVolumeIndex: magazine.volumeIndex }) } : {}),
       ...ratingColumns(personalRating),
       cawpile,
       personalNote: personalNote?.note ?? null,
@@ -4591,6 +4596,16 @@ export class BookService {
     this.logger.warn(
       `[book.file_metadata_pdf] [fail] path="${pathValue}" code=${warning.code} errorClass=${warning.errorClass} error="${errorMessage}" - pdf file metadata warning emitted`,
     );
+  }
+
+  /** For edits another module wrote itself: file write-back, renames and scores follow as after any edit, without holding up the answer. */
+  followMetadataEdit(bookIds: number[], userId: number): void {
+    void this.triggerPostMetadataUpdateEffects(bookIds, userId).catch((error: unknown) => {
+      const { name, message } = error instanceof Error ? error : new Error(String(error));
+      this.logger.warn(
+        `[book.follow_metadata_edit] [fail] userId=${userId} count=${bookIds.length} errorClass=${name} error="${sanitizeLogValue(message)}" - follow-up work after an edit failed`,
+      );
+    });
   }
 
   private async triggerPostMetadataUpdateEffects(bookIds: number[], userId: number): Promise<void> {

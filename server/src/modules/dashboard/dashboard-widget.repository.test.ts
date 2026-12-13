@@ -223,6 +223,42 @@ describe('resolveResumeModes', () => {
   });
 });
 
+describe('DashboardWidgetRepository.getCurrentlyReadingBooks', () => {
+  it('names an issue of a magazine and leaves any other book as it was, with one query for the books', async () => {
+    const row = { progress: 40, coverSource: 'extracted', fileId: null, fileFormat: null, primaryFileId: null, formatPriority: null };
+    const dates = { publishedDate: '1928-07-01', publishedYear: 1928, publishedDatePrecision: 'month', issueEndDate: null, issueNumberEnd: null };
+    const issue = { ...row, ...dates, issueLabel: null, issueSpecial: false, seriesIndex: '4', seriesVolumeIndex: '3' };
+    const books = makeQuery([
+      { ...issue, bookId: 1, title: 'scan', seriesKind: 'periodical', seriesName: 'Amazing Stories' },
+      { ...issue, bookId: 2, title: 'Dune', seriesKind: 'books', seriesName: 'Dune' },
+    ]);
+    const db = { select: vi.fn().mockReturnValueOnce(books).mockReturnValue(makeQuery([])) };
+
+    const result = await new DashboardWidgetRepository(db as never).getCurrentlyReadingBooks(7, [3]);
+
+    expect(result.books[0]).toMatchObject({
+      bookId: 1,
+      authors: [],
+      seriesName: 'Amazing Stories',
+      issue: { date: '1928-07-01', precision: 'month', number: '4', volume: '3' },
+    });
+    expect(result.books[1]).toEqual({
+      bookId: 2,
+      title: 'Dune',
+      authors: [],
+      progress: 40,
+      hasCover: true,
+      fileId: null,
+      fileFormat: null,
+      readFileId: null,
+      readFileFormat: null,
+      readAlongFileId: null,
+      hasAudio: false,
+    });
+    expect(db.select).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('DashboardWidgetRepository.countCompletedBooks', () => {
   it('counts every completed attempt between two local days rather than one status row per book', async () => {
     const query = makeQuery([{ count: 44 }]);

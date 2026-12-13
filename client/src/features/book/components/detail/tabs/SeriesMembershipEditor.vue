@@ -2,9 +2,10 @@
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowDown, ArrowUp, Check, ChevronDown, Plus, Trash2 } from '@lucide/vue'
-import { isValidSeriesIndex, parseSeriesUnit, SERIES_INDEX_MAX_LENGTH, type SeriesUnit } from '@bookorbit/types'
+import { isValidSeriesIndex, parseIssueNumber, parseSeriesUnit, SERIES_INDEX_MAX_LENGTH, type SeriesUnit } from '@bookorbit/types'
 import InputWithSuggestions from '@/components/ui/InputWithSuggestions.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { issueNumberValue } from '@/features/series/lib/issue-label'
 import type { EditableSeriesMembership } from '../../../composables/useMetadataEditor'
 
 const props = defineProps<{
@@ -20,6 +21,9 @@ const { t } = useI18n()
 const emit = defineEmits<{ 'update:modelValue': [EditableSeriesMembership[]] }>()
 
 const NO_UNIT = 'none'
+const MAGAZINE = 'magazine'
+
+type KindOption = SeriesUnit | typeof NO_UNIT | typeof MAGAZINE
 
 function emptyMembership(): EditableSeriesMembership {
   return props.unitEditable
@@ -29,28 +33,38 @@ function emptyMembership(): EditableSeriesMembership {
 
 const visibleMemberships = computed<EditableSeriesMembership[]>(() => (props.modelValue.length > 0 ? props.modelValue : [emptyMembership()]))
 
-const unitOptions = computed<{ value: SeriesUnit | typeof NO_UNIT; label: string }[]>(() => [
+const unitOptions = computed<{ value: KindOption; label: string }[]>(() => [
   { value: NO_UNIT, label: t('book.detail.seriesMembership.kindNone') },
   { value: 'volume', label: t('book.detail.seriesMembership.kindVolume') },
   { value: 'chapter', label: t('book.detail.seriesMembership.kindChapter') },
   { value: 'issue', label: t('book.detail.seriesMembership.kindIssue') },
+  { value: MAGAZINE, label: t('book.detail.seriesMembership.kindMagazine') },
 ])
 
-function unitLabel(unit: SeriesUnit | null | undefined): string {
-  return unitOptions.value.find((option) => option.value === (unit ?? NO_UNIT))?.label ?? t('book.detail.seriesMembership.kindNone')
+function kindOf(membership: EditableSeriesMembership): KindOption {
+  return isMagazine(membership) ? MAGAZINE : (membership.unit ?? NO_UNIT)
 }
 
-function unitButtonLabel(unit: SeriesUnit | null | undefined): string {
-  return t('book.detail.seriesMembership.kindButtonLabel', { kind: unitLabel(unit) })
+function unitLabel(membership: EditableSeriesMembership): string {
+  return unitOptions.value.find((option) => option.value === kindOf(membership))?.label ?? t('book.detail.seriesMembership.kindNone')
 }
 
-function isUnitSelected(membership: EditableSeriesMembership, value: SeriesUnit | typeof NO_UNIT): boolean {
-  return (membership.unit ?? NO_UNIT) === value
+function unitButtonLabel(membership: EditableSeriesMembership): string {
+  return t('book.detail.seriesMembership.kindButtonLabel', { kind: unitLabel(membership) })
+}
+
+function isUnitSelected(membership: EditableSeriesMembership, value: KindOption): boolean {
+  return kindOf(membership) === value
 }
 
 /** Only a chapter or issue sits in a volume; issue numbers restart in each one. */
 function showsVolumeIndex(membership: EditableSeriesMembership): boolean {
   return !!props.unitEditable && (membership.unit === 'chapter' || membership.unit === 'issue')
+}
+
+/** An issue of a magazine, which has no total to fill in. */
+function isMagazine(membership: EditableSeriesMembership): boolean {
+  return membership.kind === 'periodical'
 }
 
 function volumeIndexHintId(index: number): string {
@@ -104,11 +118,29 @@ function updateSeriesName(index: number, value: string | null) {
 
 function updateSeriesIndex(index: number, event: Event) {
   const raw = (event.target as HTMLInputElement).value
-  updateMembership(index, { seriesIndex: raw === '' ? null : raw })
+  const membership = props.modelValue[index]
+  if (!membership || !holdsDoubleNumber(index, membership)) {
+    updateMembership(index, { seriesIndex: raw === '' ? null : raw })
+    return
+  }
+  const { number, numberEnd } = parseIssueNumber(raw) ?? { number: raw === '' ? null : raw, numberEnd: null }
+  updateMembership(index, { seriesIndex: number, seriesIndexEnd: numberEnd })
+}
+
+/** A magazine can have one issue for two numbers, which is kept for the first series of a book. */
+function holdsDoubleNumber(index: number, membership: EditableSeriesMembership): boolean {
+  return !!props.unitEditable && index === 0 && isMagazine(membership)
+}
+
+function seriesIndexText(index: number, membership: EditableSeriesMembership): string {
+  if (!holdsDoubleNumber(index, membership)) return membership.seriesIndex ?? ''
+  return issueNumberValue({ number: membership.seriesIndex, numberEnd: membership.seriesIndexEnd ?? null })
 }
 
 function updateUnit(index: number, value: unknown) {
-  updateMembership(index, { unit: parseSeriesUnit(value) })
+  if (value === MAGAZINE) updateMembership(index, { kind: 'periodical', unit: 'issue', expectedBookCount: null })
+  // Said only of a book that was an issue: for any other, the server tells a series from a magazine by its name.
+  else updateMembership(index, { unit: parseSeriesUnit(value), ...(props.modelValue[index]?.kind ? { kind: 'books' as const } : {}) })
 }
 
 function updateVolumeIndex(index: number, event: Event) {
@@ -190,15 +222,15 @@ function moveMembership(index: number, offset: -1 | 1) {
               data-testid="series-unit-menu"
               class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-input bg-background ps-2.5 pe-1.5 text-sm text-foreground outline-none transition-shadow focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               :disabled="disabled"
-              :aria-label="unitButtonLabel(membership.unit)"
+              :aria-label="unitButtonLabel(membership)"
               :title="t('book.detail.seriesMembership.kindLabel')"
             >
-              {{ unitLabel(membership.unit) }}
+              {{ unitLabel(membership) }}
               <ChevronDown class="size-3.5 text-muted-foreground" aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" class="w-44" :aria-describedby="unitHintId(index)">
-            <DropdownMenuRadioGroup :model-value="membership.unit ?? NO_UNIT" @update:model-value="updateUnit(index, $event)">
+            <DropdownMenuRadioGroup :model-value="kindOf(membership)" @update:model-value="updateUnit(index, $event)">
               <DropdownMenuRadioItem
                 v-for="option in unitOptions"
                 :key="option.value"
@@ -237,9 +269,9 @@ function moveMembership(index: number, offset: -1 | 1) {
           {{ t('book.detail.seriesMembership.volumeIndexHint') }}
         </span>
         <input
-          :value="membership.seriesIndex ?? ''"
+          :value="seriesIndexText(index, membership)"
           type="text"
-          inputmode="decimal"
+          :inputmode="holdsDoubleNumber(index, membership) ? 'text' : 'decimal'"
           :maxlength="SERIES_INDEX_MAX_LENGTH"
           class="h-8 min-w-14 max-w-16 flex-1 rounded-lg border border-input bg-background px-2 text-sm outline-none transition-shadow focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
           :class="isSeriesIndexInvalid(membership.seriesIndex) ? 'border-destructive' : ''"
@@ -250,6 +282,7 @@ function moveMembership(index: number, offset: -1 | 1) {
           @input="updateSeriesIndex(index, $event)"
         />
         <input
+          v-if="!isMagazine(membership)"
           :value="membership.expectedBookCount ?? ''"
           type="number"
           step="1"

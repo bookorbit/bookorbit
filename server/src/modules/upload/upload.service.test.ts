@@ -14,11 +14,17 @@ vi.mock('../metadata/lib/pdf-parser', () => ({ parsePdfFile: vi.fn() }));
 import { access as fsAccess, lstat, readdir, stat } from 'fs/promises';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { FileLockService, bookOperationLockKey } from '../../common/services/file-lock.service';
-import { DEFAULT_UPLOAD_PATTERN_BOOK_PER_FILE } from '@bookorbit/types';
+import {
+  DEFAULT_UPLOAD_PATTERN_BOOK_PER_FILE,
+  DEFAULT_UPLOAD_PATTERN_MAGAZINES,
+  FOLDER_SERIES_REGEX_METADATA,
+  MAGAZINES_REGEX_METADATA,
+} from '@bookorbit/types';
 import { extractEpubMetadata } from '../metadata/lib/epub';
 import { extractCbzMetadata } from '../metadata/lib/cbz-metadata';
 import { parseMobiFile } from '../metadata/lib/mobi-parser';
 import { parsePdfFile } from '../metadata/lib/pdf-parser';
+import { RegexMetadataService } from '../metadata/regex/regex-metadata.service';
 import { computeFileHash } from '../scanner/lib/hash';
 import { realignAudioTrackOrder } from '../../db/audio-track-order';
 import { books } from '../../db/schema';
@@ -115,7 +121,7 @@ describe('UploadService', () => {
 
   const moduleRef = { get: vi.fn().mockReturnValue(null) };
   const pathPolicy = { assertWithinRoot: vi.fn() };
-  const regexMetadata = { readIncomingVolume: vi.fn() };
+  const regexMetadata = { readIncomingVolume: vi.fn(), readIncomingIssue: vi.fn() };
   const bookChanges = { notify: vi.fn() };
 
   let service: UploadService;
@@ -780,6 +786,43 @@ describe('UploadService', () => {
       'cbz',
       rules ? { seriesUnit: 'issue', seriesVolumeIndex: '2', seriesIndex: '17' } : undefined,
     );
+  });
+
+  it.each([
+    [
+      'in the folder of its magazine',
+      'Edge 1993-07 No. 4.pdf',
+      DEFAULT_UPLOAD_PATTERN_MAGAZINES,
+      MAGAZINES_REGEX_METADATA,
+      'Edge/Edge 1993-07 No. 4.pdf',
+    ],
+    [
+      'by the number, year and title of the issue',
+      'Edge 1993-07 No. 4.pdf',
+      '{series}/{year}/{seriesIndex} - {title}',
+      MAGAZINES_REGEX_METADATA,
+      'Edge/1993/04 - Edge 1993-07 No. 4.pdf',
+    ],
+    ['at the root when its name has no magazine', 'scan 12.pdf', DEFAULT_UPLOAD_PATTERN_MAGAZINES, MAGAZINES_REGEX_METADATA, 'scan 12.pdf'],
+    ['as a book in any other library', 'Edge 1993-07 No. 4.pdf', '<{series}/>{title}', FOLDER_SERIES_REGEX_METADATA, 'Layout 1.pdf'],
+  ])('files a magazine issue %s', async (_case, filename, fileNamingPattern, rules, expected) => {
+    const reader = new RegexMetadataService();
+    regexMetadata.readIncomingIssue.mockImplementation((...args: Parameters<RegexMetadataService['readIncomingIssue']>) =>
+      reader.readIncomingIssue(...args),
+    );
+    validator.validateFormat.mockReturnValue('pdf');
+    validator.sanitizeFilename.mockReturnValue(filename);
+    mockStat.mockResolvedValue({ size: 456 } as any);
+    vi.mocked(parsePdfFile).mockResolvedValue({ title: 'Layout 1', publisher: null, authors: [] } as any);
+    db.select
+      .mockReturnValueOnce(
+        selectChain([{ id: 1, allowedFormats: ['pdf'], fileNamingPattern, organizationMode: 'book_per_file', regexMetadata: rules }]),
+      )
+      .mockReturnValueOnce(selectChain([{ id: 2, libraryId: 1, path: '/library' }]));
+
+    await service.upload(1, 2, 'raw.pdf', {} as any, user);
+
+    expect(storage.moveToPath).toHaveBeenCalledWith('/tmp/upload.bin', `/library/${expected}`);
   });
 
   it('unsupported format returns base tokens only', async () => {

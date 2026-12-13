@@ -109,6 +109,9 @@ describe('SeriesRepository', () => {
           unplacedReadCount: 0,
           expectedBookCount: 6,
           lastAddedAt: '2024-01-01',
+          kind: 'books',
+          firstYear: null,
+          lastYear: null,
         },
         {
           id: 11,
@@ -123,6 +126,9 @@ describe('SeriesRepository', () => {
           unplacedReadCount: 0,
           expectedBookCount: null,
           lastAddedAt: '2023-06-15',
+          kind: 'books',
+          firstYear: null,
+          lastYear: null,
         },
       ];
       const { select } = makeFindPageDb([{ ...NO_FACETS, all: 2 }], seriesRows);
@@ -162,6 +168,9 @@ describe('SeriesRepository', () => {
         authors: ['Frank Herbert'],
         coverBookIds: [100, 101],
         lastAddedAt: '2024-01-01',
+        kind: 'books',
+        firstYear: null,
+        lastYear: null,
         members: [{ bookId: 100, seriesIndex: '1', title: 'Dune', status: 'read' }],
         membersTruncated: false,
         libraryNames: ['Novels'],
@@ -182,6 +191,9 @@ describe('SeriesRepository', () => {
         authors: ['Isaac Asimov'],
         coverBookIds: [200],
         lastAddedAt: '2023-06-15',
+        kind: 'books',
+        firstYear: null,
+        lastYear: null,
         members: [],
         membersTruncated: false,
         libraryNames: [],
@@ -288,16 +300,103 @@ describe('SeriesRepository', () => {
     });
   });
 
+  describe('findPage over magazines', () => {
+    const row = (id: number, kind: string, years: { firstYear: number | null; lastYear: number | null }) => ({
+      id,
+      name: `Series ${id}`,
+      bookCount: 6,
+      readCount: 0,
+      readingCount: 0,
+      chapterCount: 0,
+      issueCount: 0,
+      chapterReadCount: 0,
+      unplacedCount: 0,
+      unplacedReadCount: 0,
+      expectedBookCount: null,
+      lastAddedAt: null,
+      kind,
+      ...years,
+    });
+
+    it('reads authors, covers and members of book series only, and works of all', async () => {
+      const rows = [row(10, 'books', { firstYear: null, lastYear: null }), row(42, 'periodical', { firstYear: 1926, lastYear: 1930 })];
+      db.select = makeFindPageDb([{ ...NO_FACETS, all: 2 }], rows).select;
+      stubPageHelpers(repo, { works: new Map([[42, 5]]) });
+
+      const { items } = await repo.findPage(BASE_PARAMS);
+
+      const helpers = repo as unknown as Record<string, ReturnType<typeof vi.fn>>;
+      for (const name of ['fetchAuthorsForSeries', 'fetchCoverBookIds', 'fetchSeriesMembers']) {
+        expect(helpers[name]!.mock.calls[0]![0], name).toEqual([10]);
+      }
+      expect(helpers.fetchWorkCounts!.mock.calls[0]![0]).toEqual([10, 42]);
+      expect(items).toEqual([
+        expect.objectContaining({ id: 10, kind: 'books', firstYear: null, lastYear: null }),
+        expect.objectContaining({
+          id: 42,
+          kind: 'periodical',
+          firstYear: 1926,
+          lastYear: 1930,
+          workCount: 5,
+          authors: [],
+          coverBookIds: [],
+          members: [],
+        }),
+      ]);
+    });
+
+    async function pageQuery(params: Partial<Parameters<SeriesRepository['findPage']>[0]>) {
+      const { select, baseChain, dataChain } = makeFindPageDb([{ ...NO_FACETS }], []);
+      db.select = select;
+      await repo.findPage({ ...BASE_PARAMS, ...params });
+      const render = (value: unknown) => new PgDialect().sqlToQuery(value as SQL);
+      return {
+        where: render((dataChain.where as ReturnType<typeof vi.fn>).mock.calls[0]![0]),
+        facetWhere: render((baseChain.where as ReturnType<typeof vi.fn>).mock.calls[0]![0]),
+        orderBy: (dataChain.orderBy as ReturnType<typeof vi.fn>).mock.calls[0]!.map((term) => render(term).sql),
+      };
+    }
+
+    it('narrows both the rows and their counts to the kind asked for, and to none when not asked', async () => {
+      const magazines = await pageQuery({ kind: 'periodical' });
+      for (const query of [magazines.where, magazines.facetWhere]) {
+        expect(query.sql).toContain('"book_series"."kind" = $');
+        expect(query.params).toContain('periodical');
+      }
+
+      expect((await pageQuery({})).where.sql).not.toContain('"book_series"."kind"');
+    });
+
+    it.each([
+      ['desc', 'DESC'],
+      ['asc', 'ASC'],
+    ] as const)('sorts by the newest issue %s, with those that have none last', async (order, direction) => {
+      const { orderBy } = await pageQuery({ sort: 'latestIssue', order });
+
+      expect(orderBy[0]).toBe(`max("book_series_memberships"."series_order_date") ${direction} NULLS LAST`);
+      expect(orderBy).toHaveLength(3);
+    });
+
+    it.each(['name', 'bookCount', 'lastAddedAt', 'readProgress', 'latestIssue'] as const)(
+      'sorted by %s tells a magazine and a series of one name apart',
+      async (sort) => {
+        const { orderBy } = await pageQuery({ sort, order: 'desc' });
+
+        expect(orderBy.at(-1)).toBe('"book_series"."id" asc');
+      },
+    );
+  });
+
   describe('countSeries', () => {
-    it('returns the distinct series total for the accessible libraries', async () => {
-      const chain = makeChain([{ total: 1200 }]);
+    it('splits the distinct series of the accessible libraries into book series and magazines', async () => {
+      const chain = makeChain([{ all: 1212, periodicals: 12 }]);
       db.select.mockReturnValue(chain);
 
-      await expect(repo.countSeries({ libraryIds: [1, 2] })).resolves.toBe(1200);
+      await expect(repo.countSeries({ libraryIds: [1, 2] })).resolves.toEqual({ books: 1200, periodicals: 12 });
     });
 
     it('short-circuits without querying when no library is accessible', async () => {
-      await expect(repo.countSeries({ libraryIds: [] })).resolves.toBe(0);
+      await expect(repo.countSeries({ libraryIds: [] })).resolves.toEqual({ books: 0, periodicals: 0 });
       expect(db.select).not.toHaveBeenCalled();
     });
   });
@@ -340,6 +439,30 @@ describe('SeriesRepository', () => {
       ]);
     });
 
+    it('describes a magazine by its counts and years alone, without reading every issue', async () => {
+      const row = {
+        id: 42,
+        name: 'Amazing Stories',
+        kind: 'periodical',
+        bookCount: 61,
+        workCount: 60,
+        readCount: 2,
+        firstYear: 1926,
+        lastYear: 1930,
+        undatedCount: 4,
+      };
+      db.select.mockReturnValueOnce(makeChain([{ ...row, expectedBookCount: 400 }]));
+
+      await expect(repo.findDetail({ seriesId: 42, userId: 7, libraryIds: [1] })).resolves.toEqual({
+        ...row,
+        expectedBookCount: null,
+        authors: [],
+        indices: [],
+        members: [],
+      });
+      expect(db.select).toHaveBeenCalledTimes(1);
+    });
+
     it('returns empty authors when map has no entry for seriesId', async () => {
       const mainChain = makeChain([{ id: 55, name: 'NoAuthor', bookCount: 1, readCount: 0 }]);
       const indicesChain = makeChain([]);
@@ -358,6 +481,7 @@ describe('SeriesRepository', () => {
   describe('findBookIds', () => {
     const BOOK_PARAMS = {
       seriesId: 42,
+      kind: 'books' as const,
       page: 0,
       size: 50,
       sort: 'seriesIndex' as const,
@@ -437,6 +561,128 @@ describe('SeriesRepository', () => {
 
       expect(typeof result.total).toBe('number');
       expect(result.total).toBe(42);
+    });
+
+    const render = (value: unknown) => new PgDialect().sqlToQuery(value as SQL);
+    const orderOf = (chain: Record<string, unknown>) => (chain.orderBy as ReturnType<typeof vi.fn>).mock.calls[0]!.map((term) => render(term).sql);
+
+    it.each([
+      [
+        1928,
+        /"book_series_memberships"\."series_order_date" >= make_date\(\$\d+::int, 1, 1\) AND "book_series_memberships"\."series_order_date" < make_date\(\$\d+::int \+ 1, 1, 1\)/,
+      ],
+      ['none' as const, /"book_series_memberships"\."series_order_date" IS NULL/],
+    ])('lists and counts only the year asked for: %s', async (year, filter) => {
+      const [dataChain, countChain] = [makeChain([]), makeChain([{ total: 0 }])];
+      db.select.mockReturnValueOnce(dataChain).mockReturnValueOnce(countChain);
+
+      await repo.findBookIds({ ...BOOK_PARAMS, year });
+
+      for (const chain of [dataChain, countChain]) {
+        expect(render((chain.where as ReturnType<typeof vi.fn>).mock.calls[0]![0]).sql).toMatch(filter);
+      }
+    });
+
+    it('lists issues by date before number and places year-only issues after precise dates in both directions', async () => {
+      const [ascending, descending] = [makeChain([]), makeChain([])];
+      db.select
+        .mockReturnValueOnce(ascending)
+        .mockReturnValueOnce(makeChain([{ total: 0 }]))
+        .mockReturnValueOnce(descending)
+        .mockReturnValueOnce(makeChain([{ total: 0 }]));
+
+      await repo.findBookIds({ ...BOOK_PARAMS, kind: 'periodical' });
+      await repo.findBookIds({ ...BOOK_PARAMS, kind: 'periodical', order: 'desc' });
+
+      const [oldestFirst, newestFirst] = [orderOf(ascending), orderOf(descending)];
+      expect(oldestFirst.slice(1, 3)).toEqual([
+        'extract(year FROM "book_series_memberships"."series_order_date") ASC',
+        '"book_metadata"."published_date" ASC NULLS LAST',
+      ]);
+      expect(oldestFirst.at(-1)).toBe('"books"."id" asc');
+      expect(newestFirst.slice(1, 3)).toEqual([
+        '"book_series_memberships"."series_order_date" DESC',
+        '("book_metadata"."published_date" IS NULL) ASC',
+      ]);
+      // Issues alike in date and number swap places too, while book series keep the order they always had.
+      expect(newestFirst.at(-2)).toBe('CASE WHEN "book_series_memberships"."series_order_date" IS NOT NULL THEN "books"."id" END DESC');
+      expect(newestFirst.at(-1)).toBe('"books"."id" asc');
+    });
+  });
+
+  describe('findNextReadableBook', () => {
+    const PARAMS = { seriesId: 42, bookId: 90, libraryIds: [1], formats: ['pdf'] };
+    const DATE = '"book_series_memberships"."series_order_date"';
+    const issueRow = {
+      bookId: 91,
+      title: null,
+      seriesIndex: null,
+      seriesUnit: 'issue',
+      seriesVolumeIndex: null,
+      fileId: 501,
+      format: 'pdf',
+      publishedDate: '1928-08-01',
+      publishedYear: 1928,
+      publishedDatePrecision: 'month',
+      issueEndDate: null,
+      issueNumberEnd: null,
+      issueLabel: null,
+      issueSpecial: null,
+    };
+
+    async function next(current: unknown, row: unknown = null) {
+      const nextChain = makeChain(row ? [row] : []);
+      db.select.mockReturnValueOnce(makeChain(current ? [current] : [])).mockReturnValueOnce(nextChain);
+      const result = await repo.findNextReadableBook(PARAMS);
+      const where = (nextChain.where as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as SQL | undefined;
+      return { result, where: where ? new PgDialect().sqlToQuery(where) : null };
+    }
+
+    it('follows the date of a dated issue, and its number only among issues of that date', async () => {
+      const { where } = await next({
+        seriesIndex: '4',
+        unit: 'issue',
+        volumeIndex: '3',
+        orderDate: '1928-07-01',
+        publishedDate: '1928-07-01',
+        kind: 'periodical',
+      });
+
+      const position = `(extract(year FROM ${DATE}), coalesce("book_metadata"."published_date", 'infinity'::date))`;
+      expect(where!.sql).toContain(`${position} > (`);
+      expect(where!.sql).toContain(`${position} = (`);
+      expect(where!.params.filter((param) => param === '1928-07-01')).toHaveLength(4);
+    });
+
+    it('never leads from a dated issue to an undated one', async () => {
+      const { where } = await next({ seriesIndex: null, unit: 'issue', volumeIndex: null, orderDate: '1930-12-01', kind: 'periodical' });
+
+      expect(where!.sql).not.toContain(`${DATE} is null`);
+    });
+
+    it('leads from an undated issue to undated ones only, and from a book as it always did', async () => {
+      const undated = await next({ seriesIndex: '4', unit: 'issue', volumeIndex: null, orderDate: null, kind: 'periodical' });
+      const book = await next({ seriesIndex: '4', unit: null, volumeIndex: null, orderDate: null, kind: 'books' });
+
+      for (const { where } of [undated, book]) {
+        expect(where!.sql).toContain(`${DATE} is null`);
+        expect(where!.sql).not.toContain(`${DATE} >`);
+      }
+    });
+
+    it('says which issue it found, and nothing of issues for a book', async () => {
+      const magazine = await next({ seriesIndex: null, unit: 'issue', volumeIndex: null, orderDate: '1928-07-01', kind: 'periodical' }, issueRow);
+      const book = await next({ seriesIndex: '1', unit: null, volumeIndex: null, orderDate: null, kind: 'books' }, issueRow);
+
+      expect(magazine.result).toMatchObject({ bookId: 91, issue: { date: '1928-08-01', precision: 'month', number: null, special: false } });
+      expect(book.result).toMatchObject({ bookId: 91, issue: null });
+    });
+
+    it('finds nothing after a book that is not in the series', async () => {
+      const { result } = await next(null);
+
+      expect(result).toBeNull();
+      expect(db.select).toHaveBeenCalledTimes(1);
     });
   });
 });

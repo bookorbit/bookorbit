@@ -1678,6 +1678,58 @@
     "apiKey": "read"
   },
   {
+    "file": "server/src/modules/series/series.controller.ts",
+    "className": "SeriesController",
+    "methodName": "countByKind",
+    "httpMethod": "GET",
+    "path": "/series/counts",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/series/series.controller.ts",
+    "className": "SeriesController",
+    "methodName": "findYears",
+    "httpMethod": "GET",
+    "path": "/series/:seriesId/years",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/series/series.controller.ts",
+    "className": "SeriesController",
+    "methodName": "findIssueDates",
+    "httpMethod": "GET",
+    "path": "/series/:seriesId/issue-dates",
+    "permissions": ["Permission.LibraryEditMetadata"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/series/series.controller.ts",
+    "className": "SeriesController",
+    "methodName": "updateIssueDates",
+    "httpMethod": "PUT",
+    "path": "/series/:seriesId/issue-dates",
+    "permissions": ["Permission.LibraryEditMetadata"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
     "file": "server/src/modules/book-dock/book-dock.controller.ts",
     "className": "BookDockController",
     "methodName": "refetchMetadata",

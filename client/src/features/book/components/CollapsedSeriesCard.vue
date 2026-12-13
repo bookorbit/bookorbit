@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { getBookMediaProfile, type BookCard, type CoverAspectRatio } from '@bookorbit/types'
-import { Library } from '@lucide/vue'
+import { Library, Newspaper } from '@lucide/vue'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverPlaceholder from './BookCoverPlaceholder.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
@@ -12,6 +13,8 @@ import { useDisplaySettings, type GridCardLabelField } from '@/composables/useDi
 import { fetchAuthors } from '@/features/author/api/author'
 import ActivateLink from '@/components/ActivateLink.vue'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
+import { issueChipText, latestIssueText } from '@/features/series/lib/magazine-summary'
+import { bookSeriesKind, seriesLocation as seriesPageLocation } from '@/features/series/lib/series-location'
 
 const MAX_COLLAPSED_STACK_COVERS = 3
 const STACK_COVER_STEP_PCT = 8
@@ -24,6 +27,7 @@ const props = defineProps<{
   selectionMode?: boolean
 }>()
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { openInNewTabIfRequested } = useOpenInNewTab()
@@ -33,6 +37,9 @@ const { coverUrl } = useCoverVersions()
 const { seriesCardCoverMode, bookCoverDisplayMode, gridCardPrimaryLabel, gridCardSecondaryLabel, cardInfoMode, cardOverlays } = useDisplaySettings()
 
 const collapsed = computed(() => props.book.collapsedSeries!)
+const seriesKind = computed(() => bookSeriesKind(props.book))
+const isMagazine = computed(() => seriesKind.value === 'periodical')
+const seriesIcon = computed(() => (isMagazine.value ? Newspaper : Library))
 const seriesName = computed(() => props.book.seriesName ?? '')
 const authorLine = computed(() => props.book.authors.join(', ') || null)
 const authorQuery = computed(() => props.book.authors[0] ?? null)
@@ -55,7 +62,12 @@ const tileCount = computed(() => Math.max(mosaicCoverIds.value.length, 1))
 const failedCovers = ref(new Set<number>())
 const loadedCovers = ref(new Set<number>())
 const activeStackCoverIds = computed(() => allCoverIds.value.filter((bookId) => !failedCovers.value.has(bookId)))
-const stackCoverIds = computed(() => activeStackCoverIds.value.slice(0, MAX_COLLAPSED_STACK_COVERS))
+/** The date on the front cover is the newest issue's, so that issue stays in front even without a cover of its own. */
+const stackCoverIds = computed(() => {
+  const ids = activeStackCoverIds.value
+  const ordered = isMagazine.value ? [props.book.id, ...ids.filter((id) => id !== props.book.id)] : ids
+  return ordered.slice(0, MAX_COLLAPSED_STACK_COVERS)
+})
 
 const resolvedCoverId = computed<number | null>(() => {
   const c = collapsed.value
@@ -120,9 +132,7 @@ function coverVersionFor(bookId: number): string | null | undefined {
 }
 
 const seriesLocation = computed<RouteLocationRaw | null>(() =>
-  props.selectionMode || props.book.seriesId == null
-    ? null
-    : { name: 'series-detail', params: { seriesId: props.book.seriesId }, query: { from: route.fullPath } },
+  props.selectionMode || props.book.seriesId == null ? null : seriesPageLocation(props.book.seriesId, seriesKind.value, { from: route.fullPath }),
 )
 
 function handleClick(event: MouseEvent) {
@@ -212,6 +222,22 @@ function resolveSeriesLabel(field: GridCardLabelField): string | null {
 
 const primaryLabelText = computed(() => resolveSeriesLabel(gridCardPrimaryLabel.value))
 const secondaryLabelText = computed(() => resolveSeriesLabel(gridCardSecondaryLabel.value))
+
+const showLabels = computed(() => props.showLabel && cardInfoMode.value === 'below-cover')
+/** A magazine's two lines are its name and its newest issue, whatever fields the books show; a hidden field gives up its line. */
+const showMagazineLabels = computed(
+  () => isMagazine.value && showLabels.value && (gridCardPrimaryLabel.value !== 'hidden' || gridCardSecondaryLabel.value !== 'hidden'),
+)
+const hasSecondLine = computed(() => gridCardSecondaryLabel.value !== 'hidden')
+const latestIssueName = computed(() => (isMagazine.value ? latestIssueText(t, props.book.issue) : null))
+const latestIssueLine = computed(() => (showMagazineLabels.value && hasSecondLine.value ? latestIssueName.value : null))
+/** Names the newest issue on its own cover, unless a line below already does or the cover is of another issue. */
+const latestIssueChip = computed(() => {
+  if (!isMagazine.value || !props.book.issue || latestIssueLine.value) return null
+  if (showSingleCover.value && resolvedCoverId.value !== props.book.id) return null
+  return issueChipText(t, props.book.issue)
+})
+
 const primaryLabelLocation = computed(() => (gridCardPrimaryLabel.value === 'author' ? null : seriesLocation.value))
 const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 'author' ? null : seriesLocation.value))
 </script>
@@ -245,7 +271,7 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
           >
             <BookCoverArtwork
               :src="coverUrl(bookId, 'thumbnail', coverVersionFor(bookId))"
-              :has-cover="true"
+              :has-cover="!isMagazine || bookId !== book.id || (book.hasCover && !failedCovers.has(bookId))"
               :title="seriesName"
               :author-line="authorLine"
               :seed="`series-${bookId}`"
@@ -265,6 +291,7 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
               >
                 {{ collapsed.bookCount }}
               </div>
+              <span v-if="latestIssueChip" class="latest-issue-chip" data-testid="latest-issue-chip">{{ latestIssueChip }}</span>
             </template>
           </div>
           <div
@@ -338,12 +365,21 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
             {{ collapsed.bookCount }}
           </div>
 
+          <!-- A magazine's newest issue, in the corner of the series type badge -->
+          <span
+            v-if="latestIssueChip"
+            class="latest-issue-chip transition-opacity duration-150 group-hover:opacity-0"
+            data-testid="latest-issue-chip"
+            >{{ latestIssueChip }}</span
+          >
+
           <!-- Series type badge -->
           <div
+            v-else
             class="absolute bottom-1.5 left-1.5 z-10 rounded-sm bg-black/70 p-1 text-white group-hover:opacity-0 transition-opacity duration-150"
             data-testid="series-type-badge"
           >
-            <Library :size="10" />
+            <component :is="seriesIcon" :size="10" />
           </div>
 
           <!-- Hover overlay -->
@@ -357,7 +393,7 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
                 data-testid="series-hover-action"
                 @click.stop="handleClick"
               >
-                <Library class="size-[16cqi]" />
+                <component :is="seriesIcon" class="size-[16cqi]" />
               </button>
             </div>
             <div v-if="showHoverText" class="shrink-0 flex flex-col">
@@ -367,6 +403,7 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
               <p v-if="authorLine" class="text-[10px] text-white/70 truncate mt-0.5">
                 {{ authorLine }}
               </p>
+              <p v-if="latestIssueName" class="mt-0.5 truncate text-[10px] text-white">{{ latestIssueName }}</p>
             </div>
           </div>
 
@@ -378,7 +415,22 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
       </BookCoverSurface>
     </div>
 
-    <div v-if="props.showLabel && cardInfoMode === 'below-cover' && (primaryLabelText || secondaryLabelText)" class="grid-card-label">
+    <div v-if="showMagazineLabels" class="magazine-label" :class="hasSecondLine ? 'h-10' : 'h-6'" data-testid="magazine-label">
+      <ActivateLink
+        v-if="seriesLocation"
+        :to="seriesLocation"
+        class="magazine-label__name"
+        data-testid="grid-card-label-primary"
+        @activate="openSeriesDetails"
+      >
+        {{ seriesName }}
+      </ActivateLink>
+      <span v-else class="magazine-label__name" data-testid="grid-card-label-primary">{{ seriesName }}</span>
+      <span v-if="latestIssueLine" class="magazine-label__issue" :title="latestIssueLine" data-testid="grid-card-label-secondary">{{
+        latestIssueLine
+      }}</span>
+    </div>
+    <div v-else-if="showLabels && (primaryLabelText || secondaryLabelText)" class="grid-card-label">
       <ActivateLink
         v-if="primaryLabelText && primaryLabelLocation"
         :to="primaryLabelLocation"
@@ -420,6 +472,58 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
 </template>
 
 <style scoped>
+/* Shrinks with the smallest covers, then wraps: a date is never cut off. */
+.latest-issue-chip {
+  position: absolute;
+  inset-inline-start: 6px;
+  bottom: 6px;
+  z-index: 20;
+  max-width: calc(100% - 12px);
+  padding: 2px clamp(4px, 10cqi - 6px, 6px);
+  border-radius: 4px;
+  background: oklch(0 0 0 / 0.74);
+  color: white;
+  font-size: clamp(9.5px, 9.4cqi, 11px);
+  line-height: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* Fills the height the grid keeps for its labels, so every cover of a row starts at the same line. */
+.magazine-label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding-top: 5px;
+}
+
+.magazine-label__name,
+.magazine-label__issue {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.magazine-label__name {
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+a.magazine-label__name:hover {
+  text-decoration: underline;
+}
+
+.magazine-label__issue {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 14px;
+}
+
 .grid-card-label {
   padding-top: 4px;
   min-width: 0;

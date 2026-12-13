@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { toast } from 'vue-sonner'
 import type { Ref } from 'vue'
 import type { BookCard, SortSpec, GroupRule } from '@bookorbit/types'
+import { patchCardIssue } from '@/features/series/lib/issue-patch'
 import type { EditableSeriesMembership } from './useMetadataEditor'
 
 export type ArrayMode = 'add' | 'remove' | 'replace'
@@ -131,15 +132,18 @@ function applyOptimisticUpdates(fields: BulkEditFields, ids: number[], books: Re
   books.value = books.value.map((book) => {
     if (!idSet.has(book.id)) return book
     const updated = { ...book }
+    const issueChange: Parameters<typeof patchCardIssue>[1] = {}
 
     if (fields.seriesName !== undefined) {
       updated.seriesName = fields.seriesName.value
       updated.seriesIndex = null
+      issueChange.number = null
     }
     if (fields.seriesMemberships !== undefined) {
       const primary = fields.seriesMemberships[0]
       updated.seriesName = primary?.seriesName ?? null
       updated.seriesIndex = primary?.seriesIndex ?? null
+      issueChange.number = updated.seriesIndex
     }
     if (fields.publisher !== undefined) {
       updated.publisher = fields.publisher.value
@@ -150,6 +154,7 @@ function applyOptimisticUpdates(fields: BulkEditFields, ids: number[], books: Re
     if (fields.publishedYear !== undefined) {
       updated.publishedDate = null
       updated.publishedYear = fields.publishedYear.value
+      issueChange.year = fields.publishedYear.value
     }
     if (fields.authors?.mode === 'replace') {
       updated.authors = fields.authors.values
@@ -164,6 +169,6 @@ function applyOptimisticUpdates(fields: BulkEditFields, ids: number[], books: Re
       updated.narrators = fields.narrators.values
     }
 
-    return updated
+    return { ...updated, ...patchCardIssue(book, issueChange) }
   })
 }

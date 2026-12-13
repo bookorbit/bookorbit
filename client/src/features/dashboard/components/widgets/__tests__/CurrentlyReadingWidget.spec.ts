@@ -1,6 +1,7 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import type { CurrentlyReadingWidgetData } from '@bookorbit/types'
+import type { CurrentlyReadingBook, CurrentlyReadingWidgetData } from '@bookorbit/types'
+import { i18n } from '@/i18n'
 import CurrentlyReadingWidget from '../CurrentlyReadingWidget.vue'
 
 const fetchCurrentlyReading = vi.fn<() => Promise<CurrentlyReadingWidgetData>>()
@@ -43,8 +44,8 @@ function book(fileFormat: string | null) {
   }
 }
 
-function mountWidget(fileFormat: string | null) {
-  fetchCurrentlyReading.mockResolvedValue({ books: [book(fileFormat)] })
+function mountWidget(fileFormat: string | null, overrides: Partial<CurrentlyReadingBook> = {}) {
+  fetchCurrentlyReading.mockResolvedValue({ books: [{ ...book(fileFormat), ...overrides }] })
   return mount(CurrentlyReadingWidget, {
     global: { stubs: { BookCoverSurface: CoverSurfaceStub, BookCoverArtwork: CoverArtworkStub, RouterLink: RouterLinkStub } },
   })
@@ -71,5 +72,36 @@ describe('CurrentlyReadingWidget comic spine flag', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="surface"]').attributes('data-comic')).toBe('false')
+  })
+})
+
+describe('CurrentlyReadingWidget credit line', () => {
+  const july = {
+    date: '1928-07-01',
+    precision: 'month',
+    endDate: null,
+    number: '4',
+    numberEnd: null,
+    volume: '3',
+    label: null,
+    special: false,
+  } as const
+
+  it('says which issue of its magazine a book without authors is', async () => {
+    i18n.global.locale.value = 'en'
+    const wrapper = mountWidget('pdf', { title: 'scan', authors: [], seriesName: 'Amazing Stories', issue: july })
+    await flushPromises()
+
+    expect(wrapper.get('p').text()).toBe('Amazing Stories · July 1928')
+  })
+
+  it('keeps the authors where there are some, and no line where there is neither', async () => {
+    const withAuthors = mountWidget('pdf', { seriesName: 'Amazing Stories', issue: july })
+    await flushPromises()
+    expect(withAuthors.get('p').text()).toBe('Brian K. Vaughan')
+
+    const without = mountWidget('epub', { authors: [] })
+    await flushPromises()
+    expect(without.find('p').exists()).toBe(false)
   })
 })

@@ -34,6 +34,8 @@ export interface ParsedCbzMetadata {
   publisher: string | null;
   publishedDate: string | null;
   publishedYear: number | null;
+  /** Only when the year and month are known and the day is not. */
+  publishedMonth: number | null;
   language: string | null;
   pageCount: number | null;
   rating: number | null;
@@ -55,6 +57,10 @@ export interface ParsedCbzMetadata {
   aladinId: string | null;
   itunesId: string | null;
   comicMetadata: ParsedCbzComicMetadata | null;
+}
+
+function monthOrNull(year: number | null, month: number | null): number | null {
+  return year !== null && month !== null && Number.isInteger(month) && month >= 1 && month <= 12 ? month : null;
 }
 
 // ── Parsers ───────────────────────────────────────────────────────────────────
@@ -188,6 +194,7 @@ function parseComicInfoXml(xmlBuf: Buffer): ParsedCbzMetadata | null {
       publisher: str('Publisher'),
       publishedDate,
       publishedYear: year,
+      publishedMonth: publishedDate ? null : monthOrNull(year, month),
       language: str('LanguageISO'),
       pageCount: num('PageCount'),
       rating: parseCbxRating(str('CommunityRating')),
@@ -261,6 +268,7 @@ function parseComicBookInfoJson(comment: string): ParsedCbzMetadata | null {
       publisher: (cbi['publisher'] as string) ?? null,
       publishedDate,
       publishedYear: publicationYear,
+      publishedMonth: publishedDate ? null : monthOrNull(publicationYear, publicationMonth),
       language: null,
       pageCount: null,
       rating: null,

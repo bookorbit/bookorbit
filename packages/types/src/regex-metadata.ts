@@ -1,3 +1,4 @@
+import type { IssueNameReading } from "./periodical";
 import type { SeriesUnit } from "./series-unit";
 
 export const REGEX_METADATA_LIMITS = {
@@ -16,6 +17,7 @@ export const REGEX_METADATA_GROUPS = [
   "volumeIndex",
   "publishedYear",
   "publishedDate",
+  "issue",
 ] as const;
 
 export interface RegexMetadataRule {
@@ -23,7 +25,7 @@ export interface RegexMetadataRule {
   flags: string;
 }
 
-export const REGEX_METADATA_PRESETS = ["folder_series"] as const;
+export const REGEX_METADATA_PRESETS = ["folder_series", "magazines"] as const;
 export type RegexMetadataPreset = (typeof REGEX_METADATA_PRESETS)[number];
 
 export interface RegexMetadataConfig {
@@ -46,6 +48,11 @@ export interface RegexMetadataFields {
   seriesVolumeIndex?: string;
   publishedYear?: number;
   publishedDate?: string;
+  /**
+   * From the `issue` group: the part of the path that names a magazine issue, read for its date,
+   * number and name. It makes the book an issue and its series a magazine.
+   */
+  issue?: IssueNameReading;
 }
 
 export type RegexMetadataDiagnosticCode =
@@ -166,6 +173,24 @@ export const FOLDER_SERIES_REGEX_METADATA: RegexMetadataConfig = {
   ].map((pattern) => ({ pattern, flags: "iu" })),
 };
 
+/**
+ * Magazines and newspapers: the whole path is one issue's name. `readIssuePath` finds the magazine's
+ * folder and reads dates in many spellings, which patterns cannot do.
+ */
+export const MAGAZINES_REGEX_METADATA: RegexMetadataConfig = {
+  preset: "magazines",
+  rules: [{ pattern: "^(?<issue>.+)$", flags: "u" }],
+};
+
+export function isMagazinesRegexMetadata(config: RegexMetadataConfig | null | undefined): boolean {
+  const [rule] = MAGAZINES_REGEX_METADATA.rules;
+  return (
+    !!config &&
+    (config.preset === "magazines" ||
+      (config.rules.length === 1 && config.rules[0]!.pattern === rule!.pattern && config.rules[0]!.flags === rule!.flags))
+  );
+}
+
 export function isFolderSeriesRegexMetadata(config: RegexMetadataConfig | null | undefined): boolean {
   const preset = FOLDER_SERIES_REGEX_METADATA.rules;
   return (
@@ -179,6 +204,7 @@ export function isFolderSeriesRegexMetadata(config: RegexMetadataConfig | null |
 /** The rules to run for a saved config: a preset's current rules, or the config's own. */
 export function resolveRegexMetadataConfig(config: RegexMetadataConfig | null | undefined): RegexMetadataConfig | null {
   if (!config) return null;
+  if (isMagazinesRegexMetadata(config)) return { preset: "magazines", rules: MAGAZINES_REGEX_METADATA.rules.map((rule) => ({ ...rule })) };
   if (isFolderSeriesRegexMetadata(config)) return { preset: "folder_series", rules: FOLDER_SERIES_REGEX_METADATA.rules.map((rule) => ({ ...rule })) };
   return config;
 }

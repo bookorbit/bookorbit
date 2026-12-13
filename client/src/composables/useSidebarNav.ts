@@ -9,6 +9,7 @@ import {
   History,
   LayoutDashboard,
   Library,
+  Newspaper,
   PackageOpen,
   Shapes,
   Trophy,
@@ -37,6 +38,8 @@ interface NavContext {
   outstandingRequestTotal: number
   outstandingRequestLabel: string
   browseCounts: BrowseCounts | null
+  /** The viewer has magazines; their entry stays away otherwise. */
+  hasMagazines?: boolean
   /** The server builds story guides now; until it does, the permission to build them shows no jobs. */
   storyGuidesBuilding?: boolean
   /** The viewer's own jobs, phrased for the Jobs entry; null until the summary has loaded. */
@@ -134,10 +137,11 @@ function canSeeJobs(context: NavContext): boolean {
 
 /** Browse badges stay out of the row until the counts have loaded and there is something to count. */
 function browseBadge(key: keyof BrowseCounts): (context: NavContext) => SidebarNavBadge | null {
-  return (context) => {
-    const total = context.browseCounts?.[key] ?? 0
-    return total > 0 ? { value: total } : null
-  }
+  return (context) => countBadge(context.browseCounts?.[key])
+}
+
+function countBadge(total: number | undefined): SidebarNavBadge | null {
+  return total ? { value: total } : null
 }
 
 export const SIDEBAR_NAV_REGISTRY: readonly SidebarNavEntry[] = [
@@ -246,7 +250,17 @@ export const SIDEBAR_NAV_REGISTRY: readonly SidebarNavEntry[] = [
     zone: 'browse',
     to: { name: 'series' },
     isActive: (route) => route.name === 'series' || route.name === 'series-detail',
-    badge: browseBadge('series'),
+    badge: (context) => countBadge(context.browseCounts?.bookSeries ?? context.browseCounts?.series),
+  },
+  {
+    id: 'magazines',
+    labelKey: 'components.sidebar.magazines',
+    icon: Newspaper,
+    zone: 'browse',
+    to: { name: 'magazines' },
+    isActive: (route) => route.name === 'magazines' || route.name === 'magazine-detail',
+    visible: (context) => context.hasMagazines === true,
+    badge: browseBadge('magazines'),
   },
   {
     id: 'genres',
@@ -296,7 +310,7 @@ export function useSidebarNav(getOutstandingRequestTotal: () => number = () => 0
   const { hasPermission } = usePermissions()
   const { user } = useAuth()
   const { summary: bookDockSummary } = useBookDockSummary()
-  const { counts: browseCounts } = useBrowseCounts()
+  const { counts: browseCounts, hasMagazines } = useBrowseCounts()
   const { showBookRequests } = useBookRequestVisibility()
   const { storyGuides } = useAppInfo()
   const { summary: jobsSummary } = useJobsSummary()
@@ -340,6 +354,7 @@ export function useSidebarNav(getOutstandingRequestTotal: () => number = () => 0
       outstandingRequestTotal,
       outstandingRequestLabel: t(outstandingRequestLabelKey, { count: outstandingRequestTotal }),
       browseCounts: browseCounts.value,
+      hasMagazines: hasMagazines.value,
       storyGuidesBuilding: storyGuides.value?.building === true,
       jobs: jobs.value,
     }

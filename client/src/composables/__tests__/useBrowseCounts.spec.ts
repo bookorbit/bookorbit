@@ -139,4 +139,41 @@ describe('useBrowseCounts', () => {
 
     expect(apiMock).toHaveBeenCalledTimes(1)
   })
+
+  describe('magazines', () => {
+    beforeEach(() => localStorage.clear())
+
+    it('knows them from the counts and remembers them for the next visit, so the sidebar does not jump', async () => {
+      apiMock.mockResolvedValue(makeResponse({ ...COUNTS, magazines: 12 }))
+      const first = (await loadComposable()).useBrowseCounts()
+      expect(first.hasMagazines.value).toBe(false)
+      await first.fetchCounts()
+      expect(first.hasMagazines.value).toBe(true)
+
+      vi.resetModules()
+      expect((await loadComposable()).useBrowseCounts().hasMagazines.value).toBe(true)
+    })
+
+    it('forgets them once the counts say there are none, and for the next user', async () => {
+      apiMock.mockResolvedValueOnce(makeResponse({ ...COUNTS, magazines: 12 })).mockResolvedValueOnce(makeResponse({ ...COUNTS, magazines: 0 }))
+      const { useBrowseCounts, resetBrowseCounts } = await loadComposable()
+      const { hasMagazines, fetchCounts, refreshCounts } = useBrowseCounts()
+      await fetchCounts()
+      await refreshCounts()
+      expect(hasMagazines.value).toBe(false)
+
+      apiMock.mockResolvedValueOnce(makeResponse({ ...COUNTS, magazines: 12 }))
+      await refreshCounts()
+      resetBrowseCounts()
+      vi.resetModules()
+      expect((await loadComposable()).useBrowseCounts().hasMagazines.value).toBe(false)
+    })
+
+    it('has none on a server that does not know them', async () => {
+      apiMock.mockResolvedValue(makeResponse(COUNTS))
+      const { hasMagazines, fetchCounts } = (await loadComposable()).useBrowseCounts()
+      await fetchCounts()
+      expect(hasMagazines.value).toBe(false)
+    })
+  })
 })

@@ -119,6 +119,28 @@ describe('seriesCoverSlots', () => {
   })
 })
 
+describe('a magazine in the list', () => {
+  const magazine = (owned: number, read: number) =>
+    summary({ kind: 'periodical', volumes: [], gaps: [], gapCount: 0, ownedVolumeCount: owned, readVolumeCount: read, readingVolumeCount: 0 })
+
+  it('is neither untouched at one issue read nor done at one left', () => {
+    expect(seriesRowFacts(magazine(36500, 1)).percentRead).toBe(1)
+    expect(seriesRowFacts(magazine(5000, 4999)).percentRead).toBe(99)
+    expect(seriesRowFacts(magazine(5000, 5000)).percentRead).toBe(100)
+    expect(seriesRowFacts(magazine(5000, 0)).percentRead).toBe(0)
+  })
+
+  it('leaves the rounding of book series alone', () => {
+    const books = summary({ ownedVolumeCount: 1000, readVolumeCount: 999, readingVolumeCount: 0 })
+
+    expect(seriesRowFacts(books).percentRead).toBe(100)
+  })
+
+  it('has one slot to draw when no issue has a cover', () => {
+    expect(seriesCoverSlots(summary({ kind: 'periodical', volumes: [], coverBookIds: [] }))).toHaveLength(1)
+  })
+})
+
 describe('seriesAuthorLine', () => {
   it('names up to two authors and counts the rest', () => {
     expect(seriesAuthorLine(summary({ authors: [] }))).toBeNull()

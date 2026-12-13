@@ -17,6 +17,8 @@ import { useReaderProgress } from '../shared/composables/useReaderProgress'
 import { useReadingSession } from '../shared/composables/useReadingSession'
 import { useReaderSettings } from '../shared/composables/useReaderSettings'
 import PdfReaderContent from './components/PdfReaderContent.vue'
+import NextIssueCard from '../cbz/components/NextIssueCard.vue'
+import { useNextIssue } from './composables/useNextIssue'
 import { createPdfEngine } from './pdf-engine'
 import { pdfStageRules, toStageFlow, toStageRotation, toStageSpread, toStageZoom } from './pdf-viewer-utils'
 
@@ -38,6 +40,8 @@ const { onActivity, elapsedMinutes } = useReadingSession(
   { trackingEnabled },
 )
 const progress = useReaderProgress(props.bookId, props.fileId, elapsedMinutes, 0, { trackingEnabled })
+
+const { nextIssue, openNextIssue, dismissNextIssue, followPage } = useNextIssue(props.bookId, { enabled: trackingEnabled, beforeOpen: saveNow })
 
 const plugins = shallowRef<AnyPlugin[]>([])
 const initialDocuments = shallowRef<InitialDocument[]>([])
@@ -107,6 +111,10 @@ function applyPendingProgress() {
 
 function flushProgress() {
   if (applyPendingProgress()) void progress.save()
+}
+
+async function saveNow() {
+  if (applyPendingProgress()) await progress.save()
 }
 
 function handlePageChange(pageNumber: number, totalPages: number, restored = false) {
@@ -271,10 +279,15 @@ onUnmounted(() => {
         :peek-mode="props.peekMode"
         @back="handleBack"
         @page-change="handlePageChange"
+        @page-shown="followPage"
         @retry="handleRetry"
         @settings-change="handleSettingsChange"
         @start-reading="handleStartReading"
       />
     </Viewer>
+
+    <div v-if="nextIssue" class="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center px-3">
+      <NextIssueCard class="pointer-events-auto" :next-book="nextIssue" dismissible @open="openNextIssue" @dismiss="dismissNextIssue" />
+    </div>
   </div>
 </template>

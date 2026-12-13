@@ -11,7 +11,6 @@ import type {
   CustomMetadataFieldTypeMap,
   JumpBucketKind,
   JumpBucketsResponse,
-  SeriesUnit,
   SortField,
   SortSpec,
   TemporalJumpBucketPrecision,
@@ -38,7 +37,9 @@ import { accentInsensitiveIlike } from '../../common/utils/accent-insensitive-se
 import { advanceIsoTimestamp } from '../../common/utils/iso-timestamp.utils';
 import { parsePgTimestamptz } from '../../common/utils/pg-timestamp.utils';
 import { scanStateInvalidationPaths } from '../../common/utils/scan-state-paths.utils';
-import { seriesIndexSortKeySql, seriesOrderRankSql, seriesVolumeSortKeySql } from '../../common/utils/series-index-sql.utils';
+import { magazineIssue, magazineIssueColumns, touchesPublishedDate, withIssueDetails } from '../../common/utils/published-date-precision.utils';
+import type { CardSeriesMembershipRow } from './utils/assemble-book-cards';
+import { seriesLatestOrderBySql, seriesLeadOrderBySql } from '../../common/utils/series-index-sql.utils';
 import { hasReachedProgressThreshold } from '../../common/utils/progress-threshold.utils';
 import { SeriesIdentityService } from '../../common/services/series-identity.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
@@ -92,7 +93,7 @@ import type { BookFileAudioTimelineRow, NewBookFileAudioTimelineRow } from '../.
 
 type Db = NodePgDatabase<typeof schema>;
 type DbTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
-type MetadataUpdateExecutor = Pick<Db, 'delete' | 'insert' | 'select' | 'update'>;
+type MetadataUpdateExecutor = Pick<Db, 'delete' | 'execute' | 'insert' | 'select' | 'update'>;
 type MetadataReadExecutor = Pick<Db, 'select'>;
 type JsonObj = Record<string, unknown>;
 type BookRepositoryTx = Parameters<Parameters<NodePgDatabase<typeof schema>['transaction']>[0]>[0];
@@ -135,6 +136,8 @@ type CollapsedRawRow = {
   first_volume_book_id: number | null;
   latest_volume_book_id: number | null;
   first_unread_book_id: number | null;
+  first_issue_year: number | null;
+  last_issue_year: number | null;
   total_count: string;
   work_total: string;
   book_total: string;
@@ -183,13 +186,9 @@ const PROGRESS_EPSILON = 0.0001;
 // query: both must pick the exact same series representative or bucket indexes
 // drift from listing offsets. Guarded by the jump-buckets invariant e2e test.
 const COLLAPSE_GROUP_KEY_SQL = `base.library_id, COALESCE(base.series_id::text, 'book_' || base.id::text)`;
-const COLLAPSE_REPRESENTATIVE_PICK_SQL = `${COLLAPSE_GROUP_KEY_SQL},
-          ${seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC')} ASC,
-          ${seriesVolumeSortKeySql('base.series_volume_index')} ASC,
-          ${seriesIndexSortKeySql('base.series_index')} ASC NULLS LAST,
-          base.series_index COLLATE "C" ASC NULLS LAST,
-          base.added_at ASC,
-          base.id ASC`;
+const IS_PERIODICAL_SQL = sql.raw(`coalesce(lead_series.kind = 'periodical', false)`);
+const LEAD_SERIES_JOIN_SQL = sql.raw('LEFT JOIN book_series lead_series ON lead_series.id = book_metadata.series_id');
+const COLLAPSE_REPRESENTATIVE_PICK_SQL = `${COLLAPSE_GROUP_KEY_SQL}, ${seriesLeadOrderBySql('base')}`;
 // The reader's CAWPILE sort columns, which buildCollapseOrderBy reads off both representatives CTEs.
 const COLLAPSE_CAWPILE_COLUMNS_SQL = CAWPILE_SORT_FIELDS.map((field) => `ubr.${cawpileSortColumn(field)}`).join(', ');
 
@@ -865,16 +864,7 @@ export class BookRepository {
           updatedAt: Date;
         }[],
         narratorRows: [] as { bookId: number; name: string }[],
-        seriesMembershipRows: [] as {
-          bookId: number;
-          seriesId: number;
-          seriesName: string;
-          seriesIndex: string | null;
-          unit: SeriesUnit | null;
-          volumeIndex: string | null;
-          displayOrder: number;
-          expectedBookCount: number | null;
-        }[],
+        seriesMembershipRows: [] as CardSeriesMembershipRow[],
       };
     }
 
@@ -894,6 +884,7 @@ export class BookRepository {
           format: bookFiles.format,
           role: bookFiles.role,
           sizeBytes: bookFiles.sizeBytes,
+          relPath: bookFiles.relPath,
           mediaOverlayAvailable: bookFiles.mediaOverlayAvailable,
           mediaOverlayDurationSeconds: bookFiles.mediaOverlayDurationSeconds,
           mediaOverlayCheckedAt: bookFiles.mediaOverlayCheckedAt,
@@ -932,9 +923,18 @@ export class BookRepository {
           volumeIndex: bookSeriesMemberships.seriesVolumeIndex,
           displayOrder: bookSeriesMemberships.displayOrder,
           expectedBookCount: bookSeries.expectedBookCount,
+          kind: bookSeries.kind,
+          publishedDate: bookMetadata.publishedDate,
+          publishedYear: bookMetadata.publishedYear,
+          publishedDatePrecision: bookMetadata.publishedDatePrecision,
+          issueEndDate: bookMetadata.issueEndDate,
+          issueNumberEnd: bookMetadata.issueNumberEnd,
+          issueLabel: bookMetadata.issueLabel,
+          issueSpecial: bookMetadata.issueSpecial,
         })
         .from(bookSeriesMemberships)
         .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
+        .innerJoin(bookMetadata, eq(bookMetadata.bookId, bookSeriesMemberships.bookId))
         .where(inArray(bookSeriesMemberships.bookId, bookIds))
         .orderBy(asc(bookSeriesMemberships.bookId), asc(bookSeriesMemberships.displayOrder), asc(bookSeriesMemberships.seriesId)),
     ]);
@@ -1065,6 +1065,8 @@ export class BookRepository {
       firstVolumeBookId: number | null;
       latestVolumeBookId: number | null;
       firstUnreadBookId: number | null;
+      firstIssueYear: number | null;
+      lastIssueYear: number | null;
     }>;
     authorRows: { bookId: number; name: string }[];
     fileRows: {
@@ -1089,16 +1091,7 @@ export class BookRepository {
       updatedAt: Date;
     }[];
     narratorRows: { bookId: number; name: string }[];
-    seriesMembershipRows: {
-      bookId: number;
-      seriesId: number;
-      seriesName: string;
-      seriesIndex: string | null;
-      unit: SeriesUnit | null;
-      volumeIndex: string | null;
-      displayOrder: number;
-      expectedBookCount: number | null;
-    }[];
+    seriesMembershipRows: CardSeriesMembershipRow[];
     total: number;
     /** `bookTotal` with linked editions counted once when the listing folds them. */
     workTotal: number;
@@ -1142,6 +1135,8 @@ export class BookRepository {
           book_metadata.series_index,
           book_metadata.series_unit,
           book_metadata.series_volume_index,
+          book_metadata.series_order_date,
+          ${IS_PERIODICAL_SQL} AS is_periodical,
           book_metadata.published_date,
           book_metadata.published_year,
           book_metadata.original_published_year,
@@ -1161,6 +1156,7 @@ export class BookRepository {
         FROM books
         INNER JOIN libraries ON libraries.id = books.library_id
         LEFT JOIN book_metadata ON book_metadata.book_id = books.id
+        ${LEAD_SERIES_JOIN_SQL}
         WHERE ${link.where}
       ),
       series_agg AS (
@@ -1170,7 +1166,9 @@ export class BookRepository {
           COUNT(*) AS book_count,
           SUM(CASE WHEN user_book_status.status = 'read' THEN 1 ELSE 0 END) AS read_count,
           MAX(base.added_at) AS latest_added_at,
-          MIN(base.collection_position) AS first_collection_position
+          MIN(base.collection_position) AS first_collection_position,
+          EXTRACT(YEAR FROM MIN(base.series_order_date))::int AS first_issue_year,
+          EXTRACT(YEAR FROM MAX(base.series_order_date))::int AS last_issue_year
         FROM base_rows base
         LEFT JOIN user_book_status ON user_book_status.book_id = base.id AND user_book_status.user_id = ${userId}
         WHERE base.series_id IS NOT NULL
@@ -1181,15 +1179,9 @@ export class BookRepository {
           base.series_id,
           base.library_id,
           base.id,
-          base.series_index,
-          base.series_unit,
-          base.series_volume_index,
-          base.added_at,
           ROW_NUMBER() OVER (
             PARTITION BY base.series_id, base.library_id
-            ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} ASC,
-              ${sql.raw(seriesIndexSortKeySql('base.series_index'))} ASC NULLS LAST,
-              base.series_index COLLATE "C" ASC NULLS LAST, base.added_at ASC, base.id ASC
+            ORDER BY ${sql.raw(seriesLeadOrderBySql('base'))}
           ) AS rn
         FROM base_rows base
         WHERE base.series_id IS NOT NULL
@@ -1199,9 +1191,7 @@ export class BookRepository {
           scc.series_id,
           scc.library_id,
           COALESCE(
-            ARRAY_AGG(scc.id ORDER BY ${sql.raw(seriesOrderRankSql('scc.series_unit', 'scc.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('scc.series_volume_index'))} ASC,
-              ${sql.raw(seriesIndexSortKeySql('scc.series_index'))} ASC NULLS LAST,
-              scc.series_index COLLATE "C" ASC NULLS LAST, scc.added_at ASC, scc.id ASC) FILTER (WHERE scc.rn <= 4),
+            ARRAY_AGG(scc.id ORDER BY scc.rn) FILTER (WHERE scc.rn <= 4),
             ARRAY[]::int[]
           ) AS cover_book_ids
         FROM series_cover_candidates scc
@@ -1221,9 +1211,7 @@ export class BookRepository {
             base.id,
             ROW_NUMBER() OVER (
               PARTITION BY base.series_id, base.library_id
-              ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} DESC,
-              ${sql.raw(seriesIndexSortKeySql('base.series_index'))} DESC NULLS LAST,
-                base.series_index COLLATE "C" DESC NULLS LAST, base.added_at DESC, base.id DESC
+              ORDER BY ${sql.raw(seriesLatestOrderBySql('base'))}
             ) AS rn
           FROM base_rows base
           WHERE base.series_id IS NOT NULL
@@ -1239,9 +1227,7 @@ export class BookRepository {
             base.id,
             ROW_NUMBER() OVER (
               PARTITION BY base.series_id, base.library_id
-              ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} ASC,
-              ${sql.raw(seriesIndexSortKeySql('base.series_index'))} ASC NULLS LAST,
-                base.series_index COLLATE "C" ASC NULLS LAST, base.added_at ASC, base.id ASC
+              ORDER BY ${sql.raw(seriesLeadOrderBySql('base'))}
             ) AS rn
           FROM base_rows base
           LEFT JOIN user_book_status ubs ON ubs.book_id = base.id AND ubs.user_id = ${userId}
@@ -1292,6 +1278,7 @@ export class BookRepository {
           base.series_index,
           base.series_unit,
           base.series_volume_index,
+          base.series_order_date,
           base.published_date,
           base.published_year,
           base.original_published_year,
@@ -1320,7 +1307,9 @@ export class BookRepository {
           scv.cover_updated_at_by_book_id,
           sfv.first_volume_book_id,
           slv2.latest_volume_book_id,
-          sfu2.first_unread_book_id
+          sfu2.first_unread_book_id,
+          sa.first_issue_year,
+          sa.last_issue_year
         FROM base_rows base
         LEFT JOIN user_book_ratings ubr ON ubr.book_id = base.id AND ubr.user_id = ${userId}
         LEFT JOIN series_agg sa
@@ -1405,6 +1394,8 @@ export class BookRepository {
       firstVolumeBookId: r.first_volume_book_id ?? null,
       latestVolumeBookId: r.latest_volume_book_id ?? null,
       firstUnreadBookId: r.first_unread_book_id ?? null,
+      firstIssueYear: r.first_issue_year ?? null,
+      lastIssueYear: r.last_issue_year ?? null,
     }));
 
     const bookRefs = mappedRows.map((row) => ({ id: row.id, primaryFileId: row.primaryFileId ?? null }));
@@ -1531,6 +1522,8 @@ export class BookRepository {
           book_metadata.series_index,
           book_metadata.series_unit,
           book_metadata.series_volume_index,
+          book_metadata.series_order_date,
+          ${IS_PERIODICAL_SQL} AS is_periodical,
           book_metadata.published_date,
           book_metadata.published_year,
           book_metadata.original_published_year,
@@ -1541,6 +1534,7 @@ export class BookRepository {
           ${source.baseExtraSelect}
         FROM books
         LEFT JOIN book_metadata ON book_metadata.book_id = books.id
+        ${LEAD_SERIES_JOIN_SQL}
         ${source.baseJoin}
         WHERE ${link.where}
       ),
@@ -1561,6 +1555,7 @@ export class BookRepository {
           base.series_index,
           base.series_unit,
           base.series_volume_index,
+          base.series_order_date,
           base.published_date,
           base.published_year,
           base.original_published_year,
@@ -1638,11 +1633,14 @@ export class BookRepository {
           ${bookMetadata.seriesIndex} AS series_index,
           ${bookMetadata.seriesUnit} AS series_unit,
           ${bookMetadata.seriesVolumeIndex} AS series_volume_index,
+          ${bookMetadata.seriesOrderDate} AS series_order_date,
+          ${IS_PERIODICAL_SQL} AS is_periodical,
           ${bookMetadata.publishedDate} AS published_date,
           ${bookMetadata.publishedYear} AS published_year
           ${source.baseExtraSelect}
         FROM ${books}
         LEFT JOIN ${bookMetadata} ON ${bookMetadata.bookId} = ${books.id}
+        ${LEAD_SERIES_JOIN_SQL}
         ${source.join}
         WHERE ${link.where}
       ),
@@ -1760,6 +1758,7 @@ export class BookRepository {
           volumeIndex: bookSeriesMemberships.seriesVolumeIndex,
           displayOrder: bookSeriesMemberships.displayOrder,
           expectedBookCount: bookSeries.expectedBookCount,
+          kind: bookSeries.kind,
         })
         .from(bookSeriesMemberships)
         .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
@@ -2426,10 +2425,12 @@ export class BookRepository {
           updatedAt: books.updatedAt,
           coverSource: bookMetadata.coverSource,
           primaryFormat: bookFiles.format,
+          ...magazineIssueColumns,
         })
         .from(books)
         .innerJoin(libraries, eq(libraries.id, books.libraryId))
         .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+        .leftJoin(bookSeries, eq(bookSeries.id, bookMetadata.seriesId))
         .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
         .where(inArray(books.id, bookIds)),
       this.db
@@ -2455,6 +2456,7 @@ export class BookRepository {
       authors: authorsByBook.get(r.id) ?? [],
       isAudiobook: r.primaryFormat != null ? isAudioFormat(r.primaryFormat) : false,
       isComic: r.primaryFormat != null ? isComicFormat(r.primaryFormat) : false,
+      ...magazineIssue(r),
     }));
   }
 
@@ -2867,12 +2869,14 @@ export class BookRepository {
     const patch = await preserveOutgoingChapters(
       executor,
       bookId,
-      (await this.seriesIdentity?.resolveMetadataPatch(fields, executor)) ?? fields,
+      (await this.seriesIdentity?.resolveMetadataPatch(withIssueDetails(fields), executor, { bookIds: [bookId] })) ?? fields,
       fields.chaptersSource !== 'manual',
     );
     await executor.update(bookMetadata).set(patch).where(eq(bookMetadata.bookId, bookId));
     if (shouldSyncSeries) {
       await this.seriesMemberships?.syncPrimaryFromMetadata(bookId, executor);
+    } else if (touchesPublishedDate(fields)) {
+      await this.seriesMemberships?.syncOrderDates([bookId], executor);
     }
     await executor.update(books).set({ updatedAt: new Date() }).where(eq(books.id, bookId));
   }
@@ -2920,10 +2924,12 @@ export class BookRepository {
   ): Promise<void> {
     if (bookIds.length === 0) return;
     const shouldSyncSeries = touchesSeriesFields(fields);
-    const patch = (await this.seriesIdentity?.resolveMetadataPatch(fields, executor)) ?? fields;
+    const patch = (await this.seriesIdentity?.resolveMetadataPatch(withIssueDetails(fields), executor, { bookIds })) ?? fields;
     await executor.update(bookMetadata).set(patch).where(inArray(bookMetadata.bookId, bookIds));
     if (shouldSyncSeries) {
       await this.seriesMemberships?.syncPrimaryFromMetadataForBooks(bookIds, executor);
+    } else if (touchesPublishedDate(fields)) {
+      await this.seriesMemberships?.syncOrderDates(bookIds, executor);
     }
     await executor.update(books).set({ updatedAt: new Date() }).where(inArray(books.id, bookIds));
   }

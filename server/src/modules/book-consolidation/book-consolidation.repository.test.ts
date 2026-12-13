@@ -106,6 +106,27 @@ describe('BookConsolidationRepository CAWPILE', () => {
   });
 });
 
+describe('BookConsolidationRepository issue order date', () => {
+  it('starts the date of the kept book over, so one merged out of a magazine keeps none', async () => {
+    const order: string[] = [];
+    const where = vi.fn((clause: SQL) => {
+      order.push(`clear ${flat(clause)}`);
+      return Promise.resolve();
+    });
+    const set = vi.fn().mockReturnValue({ where });
+    const execute = vi.fn((query: SQL) => {
+      order.push(flat(query).trim().slice(0, 13));
+      return Promise.resolve({ rows: [] });
+    });
+
+    await new BookConsolidationRepository().syncIssueOrderDate({ update: vi.fn().mockReturnValue({ set }), execute } as never, 1);
+
+    expect(set).toHaveBeenCalledWith({ seriesOrderDate: null });
+    expect(order).toEqual(['clear "book_metadata"."book_id" = $1', 'WITH issue AS']);
+    expect(dialect.sqlToQuery(execute.mock.calls[0]![0]).params).toEqual([1]);
+  });
+});
+
 describe('BookConsolidationRepository PDF page bookmarks', () => {
   const run = async (call: (repository: BookConsolidationRepository, tx: never) => Promise<void>) => {
     const execute = vi.fn().mockResolvedValue({ rows: [] });

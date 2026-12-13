@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { EMPTY_CONTENT_FILTER_RULES } from '@bookorbit/types';
+import { EMPTY_CONTENT_FILTER_RULES, type SeriesKind } from '@bookorbit/types';
 
 import { SeriesService } from './series.service';
 import type { SeriesMemberRow } from './series.repository';
@@ -20,6 +20,9 @@ function summaryRow(
     members: SeriesMemberRow[];
     membersTruncated: boolean;
     libraryNames: string[];
+    kind: SeriesKind;
+    firstYear: number | null;
+    lastYear: number | null;
   }>,
 ) {
   return {
@@ -35,6 +38,9 @@ function summaryRow(
     members: [],
     membersTruncated: false,
     libraryNames: [],
+    kind: 'books',
+    firstYear: null,
+    lastYear: null,
     ...overrides,
   };
 }
@@ -66,29 +72,37 @@ describe('SeriesService', () => {
     versionsFor: vi.fn(),
   };
 
+  const magazineService = {
+    describeRows: vi.fn(),
+    findPageIssues: vi.fn(),
+  };
+
   let service: SeriesService;
 
   beforeEach(() => {
     vi.resetAllMocks();
+    magazineService.describeRows.mockResolvedValue(new Map());
+    magazineService.findPageIssues.mockResolvedValue({ latestIssue: null, readingIssue: null });
     coverStore.enrichCardFaces.mockResolvedValue(undefined);
     coverStore.versionsFor.mockResolvedValue(new Map());
-    service = new SeriesService(seriesRepo as any, bookReadService as any, libraryService as any, coverStore as any);
+    service = new SeriesService(seriesRepo as any, bookReadService as any, libraryService as any, coverStore as any, magazineService as any);
     libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
   });
 
-  describe('countAll', () => {
-    it('counts series across the accessible libraries with the user content filters', async () => {
-      seriesRepo.countSeries.mockResolvedValue(1200);
+  describe('countByKind', () => {
+    it('counts book series and magazines across the accessible libraries with the user content filters', async () => {
+      seriesRepo.countSeries.mockResolvedValue({ books: 1200, periodicals: 12 });
 
-      await expect(service.countAll(reqUser())).resolves.toBe(1200);
+      await expect(service.countByKind(reqUser())).resolves.toEqual({ books: 1200, periodicals: 12 });
       expect(seriesRepo.countSeries).toHaveBeenCalledWith({ libraryIds: [1, 2], contentFilters: undefined });
     });
 
-    it('skips the query when the user has no library access', async () => {
+    it('asks for the count of no library when the user has no library access', async () => {
       libraryService.findAccessibleLibraryIds.mockResolvedValue([]);
+      seriesRepo.countSeries.mockResolvedValue({ books: 0, periodicals: 0 });
 
-      await expect(service.countAll(reqUser())).resolves.toBe(0);
-      expect(seriesRepo.countSeries).not.toHaveBeenCalled();
+      await expect(service.countByKind(reqUser())).resolves.toEqual({ books: 0, periodicals: 0 });
+      expect(seriesRepo.countSeries).toHaveBeenCalledWith({ libraryIds: [], contentFilters: undefined });
     });
   });
 
@@ -728,9 +742,9 @@ describe('SeriesService', () => {
     });
 
     it('counts series the way the Series page lists them', async () => {
-      seriesRepo.countSeries.mockResolvedValue(3);
+      seriesRepo.countSeries.mockResolvedValue({ books: 3, periodicals: 0 });
 
-      await service.countAll(hidingUser());
+      await service.countByKind(hidingUser());
 
       expect(seriesRepo.countSeries).toHaveBeenCalledWith(expect.objectContaining({ libraryIds: [1] }));
     });
@@ -883,6 +897,192 @@ describe('SeriesService', () => {
       expect(await gapsFor(['1', '1', '3'], 3, 4)).toEqual([2, 4]);
     });
   });
+  describe('magazines', () => {
+    const ISSUE = { date: '1928-07-01', precision: 'month', endDate: null, number: '4', numberEnd: null, volume: '3', label: null, special: false };
+    const magazineDetail = {
+      id: 42,
+      name: 'Amazing Stories',
+      kind: 'periodical',
+      bookCount: 61,
+      workCount: 60,
+      readCount: 5,
+      authors: [],
+      expectedBookCount: null,
+      indices: [],
+      members: [],
+      firstYear: 1926,
+      lastYear: 1930,
+      undatedCount: 4,
+    };
+    const card = (memberships: unknown[]) => ({
+      rows: [
+        {
+          id: 10,
+          status: 'present',
+          folderPath: '/a',
+          addedAt: new Date(),
+          title: 'July 1928',
+          seriesId: 42,
+          seriesName: 'Amazing Stories',
+          seriesIndex: '4',
+          publishedYear: 1928,
+          language: null,
+          rating: null,
+          coverSource: null,
+          lockedFields: null,
+        },
+      ],
+      authorRows: [],
+      fileRows: [],
+      genreRows: [],
+      progressRows: [],
+      statusRows: [],
+      seriesMembershipRows: memberships,
+      total: 1,
+    });
+
+    beforeEach(() => {
+      seriesRepo.findBookIds.mockResolvedValue({ bookIds: [], total: 61 });
+    });
+
+    it('lists the kind asked for, and describes only the magazines among the rows', async () => {
+      seriesRepo.findPage.mockResolvedValue({
+        items: [
+          summaryRow({ id: 1, name: 'Dune' }),
+          summaryRow({ id: 42, name: 'Amazing Stories', kind: 'periodical', bookCount: 61, firstYear: 1926, lastYear: 1930 }),
+        ],
+        total: 2,
+        facets: EMPTY_FACETS,
+        page: 0,
+        size: 50,
+      });
+      magazineService.describeRows.mockResolvedValue(new Map([[42, { latestIssue: ISSUE, coverBookIds: [9, 8] }]]));
+      const user = reqUser();
+
+      const result = await service.findAll(user, { kind: 'periodical' });
+
+      expect(seriesRepo.findPage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'periodical' }));
+      expect(magazineService.describeRows).toHaveBeenCalledExactlyOnceWith(user, [42], [1, 2]);
+      expect(result.items).toEqual([
+        expect.objectContaining({ id: 1, kind: 'books', latestIssue: null, firstYear: null, lastYear: null }),
+        expect.objectContaining({ id: 42, kind: 'periodical', latestIssue: ISSUE, coverBookIds: [9, 8], firstYear: 1926, lastYear: 1930 }),
+      ]);
+    });
+
+    it('reports a magazine without gaps, volumes or a length, counting every issue as one', async () => {
+      seriesRepo.findDetail.mockResolvedValue(magazineDetail);
+
+      const { seriesInfo } = await service.findBooks(reqUser(), 42, {});
+
+      expect(seriesInfo).toMatchObject({
+        kind: 'periodical',
+        bookCount: 61,
+        ownedVolumeCount: 61,
+        readVolumeCount: 5,
+        possibleGaps: [],
+        chapterGaps: [],
+        chapterGapPositions: [],
+        expectedBookCount: null,
+        unitCounts: { volume: 0, chapter: 0, issue: 61 },
+        chapterReadCount: 5,
+        firstYear: 1926,
+        lastYear: 1930,
+        undatedCount: 4,
+      });
+    });
+
+    it('calls no book of a book series undated', async () => {
+      seriesRepo.findDetail.mockResolvedValue({ ...magazineDetail, kind: 'books', firstYear: null, lastYear: null, undatedCount: 61 });
+
+      const { seriesInfo } = await service.findBooks(reqUser(), 42, {});
+
+      expect(seriesInfo.undatedCount).toBe(0);
+      expect(magazineService.findPageIssues).not.toHaveBeenCalled();
+    });
+
+    it('names the newest issue and the one to go on with on the first page of the whole list only', async () => {
+      seriesRepo.findDetail.mockResolvedValue(magazineDetail);
+      magazineService.findPageIssues.mockResolvedValue({ latestIssue: ISSUE, readingIssue: null });
+      const user = reqUser();
+
+      const first = await service.findBooks(user, 42, {});
+      expect(first.seriesInfo).toMatchObject({ latestIssue: ISSUE, readingIssue: null });
+      expect(magazineService.findPageIssues).toHaveBeenCalledExactlyOnceWith(user, 42, [1, 2]);
+
+      const later = await service.findBooks(user, 42, { page: 1 });
+      const year = await service.findBooks(user, 42, { year: 1928 });
+      expect(later.seriesInfo).not.toHaveProperty('latestIssue');
+      expect(year.seriesInfo).not.toHaveProperty('latestIssue');
+      expect(magazineService.findPageIssues).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads those issues from the libraries the list was read from', async () => {
+      seriesRepo.findDetail.mockResolvedValue(magazineDetail);
+      const user = { ...reqUser(), settings: { libraryVisibility: { hidden: { series: [2] } } } };
+
+      await service.findBooks(user, 42, {});
+      expect(magazineService.findPageIssues).toHaveBeenLastCalledWith(user, 42, [1]);
+
+      seriesRepo.findDetail.mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce(magazineDetail);
+      await service.findBooks(user, 42, {});
+      expect(magazineService.findPageIssues).toHaveBeenLastCalledWith(user, 42, [1, 2]);
+    });
+
+    it('asks for one year, or the issues without a date, only when told to', async () => {
+      seriesRepo.findDetail.mockResolvedValue(magazineDetail);
+
+      await service.findBooks(reqUser(), 42, { year: 1928 });
+      await service.findBooks(reqUser(), 42, { year: 'none' });
+      await service.findBooks(reqUser(), 42, {});
+
+      const asked = seriesRepo.findBookIds.mock.calls.map(([params]) => params);
+      expect(asked.map((params) => params.year)).toEqual([1928, 'none', undefined]);
+      expect(asked[2]).not.toHaveProperty('year');
+    });
+
+    it('gives an issue that is in two magazines the number it has in this one', async () => {
+      seriesRepo.findDetail.mockResolvedValue(magazineDetail);
+      seriesRepo.findBookIds.mockResolvedValue({ bookIds: [10], total: 1 });
+      const membership = (seriesId: number, seriesIndex: string, volumeIndex: string) => ({
+        bookId: 10,
+        seriesId,
+        seriesName: `Magazine ${seriesId}`,
+        kind: 'periodical',
+        seriesIndex,
+        unit: 'issue',
+        volumeIndex,
+        expectedBookCount: null,
+        displayOrder: seriesId === 7 ? 0 : 1,
+        publishedDate: '1928-07-01',
+        publishedYear: 1928,
+        publishedDatePrecision: 'month',
+      });
+      bookReadService.findCardsByBookIds.mockResolvedValue(card([membership(7, '100', '9'), membership(42, '4', '3')]));
+
+      const result = await service.findBooks(reqUser(), 42, {});
+
+      expect(result.items[0]).toMatchObject({ seriesId: 42, seriesIndex: '4', issue: ISSUE });
+    });
+
+    it('answers a year of a library that holds none of the magazine with an empty magazine', async () => {
+      seriesRepo.findDetail.mockResolvedValueOnce(null).mockResolvedValueOnce(magazineDetail);
+      seriesRepo.findBookIds.mockResolvedValue({ bookIds: [], total: 0 });
+
+      const result = await service.findBooks(reqUser(), 42, { libraryId: 2 });
+
+      expect(result.seriesInfo).toMatchObject({
+        kind: 'periodical',
+        bookCount: 0,
+        firstYear: null,
+        lastYear: null,
+        undatedCount: 0,
+        latestIssue: null,
+        readingIssue: null,
+      });
+      expect(magazineService.findPageIssues).not.toHaveBeenCalled();
+    });
+  });
+
   describe('findNextBook', () => {
     const row = { bookId: 91, title: 'Issue 10', seriesIndex: '10', fileId: 501, format: 'cbr' };
 
@@ -892,6 +1092,24 @@ describe('SeriesService', () => {
       await expect(service.findNextBook(reqUser(), 42, 90, { formatGroup: 'cbx' })).resolves.toEqual({
         next: { bookId: 91, fileId: 501, format: 'cbr', title: 'Issue 10', seriesIndex: '10', seriesUnit: null, seriesVolumeIndex: null },
       });
+    });
+
+    it('says which issue of a magazine comes next', async () => {
+      const issue = {
+        date: '1928-08-01',
+        precision: 'month',
+        endDate: null,
+        number: null,
+        numberEnd: null,
+        volume: null,
+        label: null,
+        special: false,
+      };
+      seriesRepo.findNextReadableBook.mockResolvedValue({ ...row, seriesIndex: null, seriesUnit: 'issue', issue });
+
+      const { next } = await service.findNextBook(reqUser(), 42, 90, {});
+
+      expect(next).toMatchObject({ bookId: 91, seriesIndex: null, seriesUnit: 'issue', issue });
     });
 
     it('limits candidates to the formats the requesting reader can open', async () => {

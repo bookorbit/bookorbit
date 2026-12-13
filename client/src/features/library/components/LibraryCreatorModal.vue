@@ -25,7 +25,7 @@ import {
   Users,
   X,
 } from '@lucide/vue'
-import { isReadAlongFormatKey, type CoverAspectRatio, type Library, type OrganizationMode } from '@bookorbit/types'
+import { isMagazinesRegexMetadata, isReadAlongFormatKey, type CoverAspectRatio, type Library, type OrganizationMode } from '@bookorbit/types'
 import AppIcon from '@/components/AppIcon.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useModal } from '@/composables/useModal'
@@ -116,11 +116,12 @@ const showActionsMenu = computed(() => Boolean(props.library) && !creating.value
 
 const SECTION_IDS: LibraryCreatorSectionId[] = ['details', 'folders', 'scanner', 'metadata', 'reading', 'schedule', 'fileWrite', 'access']
 
-const modeLabel = computed(() =>
-  form.organizationMode === 'book_per_file'
+const modeLabel = computed(() => {
+  if (isMagazinesRegexMetadata(form.regexMetadata)) return t('library.creator.scanner.scanMode.magazines.title')
+  return form.organizationMode === 'book_per_file'
     ? t('library.creator.scanner.scanMode.fileAsBook.title')
-    : t('library.creator.scanner.scanMode.folderAsBook.title'),
-)
+    : t('library.creator.scanner.scanMode.folderAsBook.title')
+})
 
 const checkedFileCount = computed(() => {
   let files = 0

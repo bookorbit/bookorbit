@@ -110,16 +110,8 @@ const OPDS_SORT_MAP: Record<Exclude<OpdsSortOrder, LastReadSortOrder>, SQL[]> = 
     sql`${bookMetadata.title} ASC NULLS LAST`,
     sql`${books.id} ASC`,
   ],
-  series_asc: [
-    sql`${bookMetadata.seriesName} ASC NULLS LAST`,
-    ...seriesIndexOrderBy(bookMetadata.seriesIndex, bookMetadata.seriesUnit, bookMetadata.seriesVolumeIndex, 'ASC'),
-    sql`${books.id} ASC`,
-  ],
-  series_desc: [
-    sql`${bookMetadata.seriesName} DESC NULLS LAST`,
-    ...seriesIndexOrderBy(bookMetadata.seriesIndex, bookMetadata.seriesUnit, bookMetadata.seriesVolumeIndex, 'DESC'),
-    sql`${books.id} ASC`,
-  ],
+  series_asc: [sql`${bookMetadata.seriesName} ASC NULLS LAST`, ...seriesIndexOrderBy(bookMetadata, 'ASC'), sql`${books.id} ASC`],
+  series_desc: [sql`${bookMetadata.seriesName} DESC NULLS LAST`, ...seriesIndexOrderBy(bookMetadata, 'DESC'), sql`${books.id} ASC`],
 };
 
 const READ_STATUS_BUCKETS = {
@@ -987,11 +979,7 @@ export class OpdsBookService {
     filterClauses: SQL[],
   ): Promise<Map<number, { authorNames: string[]; memberStates: CatalogReadBucket[]; previews: OpdsPreviewBookRow[] }>> {
     if (seriesIds.length === 0) return new Map();
-    const memberOrder = [
-      ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, 'ASC'),
-      sql`${bookMetadata.title} ASC NULLS LAST`,
-      sql`${books.id} ASC`,
-    ];
+    const memberOrder = [...seriesIndexOrderBy(bookSeriesMemberships, 'ASC'), sql`${bookMetadata.title} ASC NULLS LAST`, sql`${books.id} ASC`];
 
     const ranked = this.db
       .select({
@@ -1654,11 +1642,7 @@ export class OpdsBookService {
 
   private buildContextSeriesOrder(sortOrder: OpdsSortOrder): SQL[] {
     const direction = sortOrder === 'series_desc' ? 'DESC' : 'ASC';
-    return [
-      ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, direction),
-      sql`${bookMetadata.title} ASC NULLS LAST`,
-      sql`${books.id} ASC`,
-    ];
+    return [...seriesIndexOrderBy(bookSeriesMemberships, direction), sql`${bookMetadata.title} ASC NULLS LAST`, sql`${books.id} ASC`];
   }
 
   private fetchContextSeriesRows(bookIds: number[], filter: SeriesFilter): Promise<ContextSeriesRow[]> {

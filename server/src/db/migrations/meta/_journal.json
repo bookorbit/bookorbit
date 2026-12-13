@@ -1289,6 +1289,13 @@
       "when": 1797113134008,
       "tag": "0183_version_koreader_chapter_extraction",
       "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1797133593096,
+      "tag": "0184_add_magazines",
+      "breakpoints": true
     }
   ]
 }

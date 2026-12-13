@@ -46,13 +46,13 @@ export class BrowseCountsService implements OnModuleInit, OnModuleDestroy {
   async getCounts(user: RequestUser): Promise<BrowseCounts> {
     const key = `browse-counts:${hiddenLibrariesCacheKey(user, 'series')}`;
     return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const [authors, series, annotations, genres] = await Promise.all([
+      const [authors, { books, periodicals }, annotations, genres] = await Promise.all([
         this.authorsService.countAll(user),
-        this.seriesService.countAll(user),
+        this.seriesService.countByKind(user),
         this.annotationHubService.countActive(user),
         this.taxonomyService.countVisible('genre', user),
       ]);
-      return { authors, series, annotations, genres };
+      return { authors, series: books + periodicals, bookSeries: books, magazines: periodicals, annotations, genres };
     });
   }
 }

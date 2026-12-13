@@ -39,6 +39,7 @@ import type {
   AuthorGender,
   ChapterLookupQueueStatus,
   ChapterLookupReviewSummary,
+  PublishedDatePrecision,
   SeriesUnit,
 } from '@bookorbit/types';
 
@@ -60,6 +61,15 @@ export const bookMetadata = pgTable(
     publisher: varchar('publisher', { length: 500 }),
     publishedDate: date('published_date', { mode: 'string' }),
     publishedYear: integer('published_year'),
+    /** How much of `publishedDate` is known: a magazine's "March 2024" is stored as 2024-03-01 at month precision. Null is a full date. */
+    publishedDatePrecision: varchar('published_date_precision', { length: 5 }).$type<PublishedDatePrecision>(),
+    /** Where a double issue ends: the last day at day precision, the first day of its last month at month precision. */
+    issueEndDate: date('issue_end_date', { mode: 'string' }),
+    /** The second number of a double issue; `seriesIndex` holds the first. */
+    issueNumberEnd: varchar('issue_number_end', { length: 20 }),
+    /** The name on the cover when it is not just the date, such as "Fall Quarterly". */
+    issueLabel: varchar('issue_label', { length: 200 }),
+    issueSpecial: boolean('issue_special').notNull().default(false),
     /** The work's first publication year, distinct from this edition's published date and year. */
     originalPublishedYear: integer('original_published_year'),
     /** What sets this edition apart from the others of the same work: "Full Cast", "25th Anniversary". */
@@ -72,6 +82,8 @@ export const bookMetadata = pgTable(
     /** Mirrors the primary membership's unit; null is unclassified and behaves as a volume. */
     seriesUnit: varchar('series_unit', { length: 10 }).$type<SeriesUnit>(),
     seriesVolumeIndex: varchar('series_volume_index', { length: 20 }),
+    /** Mirrors the primary membership's order date; set only for a magazine issue. */
+    seriesOrderDate: date('series_order_date', { mode: 'string' }),
     rating: integer('rating'),
     coverSource: varchar('cover_source', { length: 9 }),
     googleBooksId: varchar('google_books_id', { length: 50 }),
@@ -138,6 +150,7 @@ export const bookMetadata = pgTable(
     index('bm_series_id_order_book_id_idx').on(
       t.seriesId,
       sql`(CASE WHEN ${t.seriesUnit} IN ('chapter', 'issue') THEN 1 WHEN ${t.seriesUnit} IS NULL AND ${t.seriesIndex} IS NULL THEN 2 ELSE 0 END)`,
+      t.seriesOrderDate,
       sql`(ARRAY[split_part(${t.seriesVolumeIndex}, '.', 1)::numeric, CASE WHEN ${t.seriesVolumeIndex} IS NULL THEN NULL WHEN strpos(${t.seriesVolumeIndex}, '.') = 0 THEN -1::numeric ELSE split_part(${t.seriesVolumeIndex}, '.', 2)::numeric END])`,
       sql`(CASE WHEN ${t.seriesIndex} IS NULL THEN NULL ELSE ARRAY[split_part(${t.seriesIndex}, '.', 1)::numeric, CASE WHEN strpos(${t.seriesIndex}, '.') = 0 THEN -1::numeric ELSE split_part(${t.seriesIndex}, '.', 2)::numeric END] END)`,
       sql`${t.seriesIndex} COLLATE "C"`,
@@ -145,6 +158,7 @@ export const bookMetadata = pgTable(
     ),
     index('bm_series_order_sort_idx').on(
       sql`(CASE WHEN ${t.seriesUnit} IN ('chapter', 'issue') THEN 1 WHEN ${t.seriesUnit} IS NULL AND ${t.seriesIndex} IS NULL THEN 2 ELSE 0 END)`,
+      t.seriesOrderDate,
       sql`(ARRAY[split_part(${t.seriesVolumeIndex}, '.', 1)::numeric, CASE WHEN ${t.seriesVolumeIndex} IS NULL THEN NULL WHEN strpos(${t.seriesVolumeIndex}, '.') = 0 THEN -1::numeric ELSE split_part(${t.seriesVolumeIndex}, '.', 2)::numeric END])`,
       sql`(CASE WHEN ${t.seriesIndex} IS NULL THEN NULL ELSE ARRAY[split_part(${t.seriesIndex}, '.', 1)::numeric, CASE WHEN strpos(${t.seriesIndex}, '.') = 0 THEN -1::numeric ELSE split_part(${t.seriesIndex}, '.', 2)::numeric END] END)`,
       sql`${t.seriesIndex} COLLATE "C"`,
@@ -199,6 +213,11 @@ export const bookMetadata = pgTable(
       'book_metadata_original_published_year_range_chk',
       sql`${t.originalPublishedYear} is null or (${t.originalPublishedYear} >= 1000 and ${t.originalPublishedYear} <= 2200)`,
     ),
+    check(
+      'book_metadata_published_date_precision_chk',
+      sql`${t.publishedDatePrecision} is null or ${t.publishedDatePrecision} in ('day', 'month', 'year')`,
+    ),
+    check('book_metadata_issue_number_end_format_chk', sql`${t.issueNumberEnd} is null or ${t.issueNumberEnd} ~ '^[0-9]+([.][0-9]+)?$'`),
     check('book_metadata_page_count_nonnegative_chk', sql`${t.pageCount} is null or ${t.pageCount} >= 0`),
     check('book_metadata_series_index_format_chk', sql`${t.seriesIndex} is null or ${t.seriesIndex} ~ '^[0-9]+([.][0-9]+)?$'`),
     check('book_metadata_series_unit_chk', sql`${t.seriesUnit} is null or ${t.seriesUnit} in ('volume', 'chapter', 'issue')`),

@@ -14,7 +14,12 @@ vi.mock('../scanner/lib/classify', () => ({
 }));
 
 import { BadRequestException, ConflictException, ForbiddenException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
-import { EMPTY_CONTENT_FILTER_RULES, FOLDER_SERIES_REGEX_METADATA } from '@bookorbit/types';
+import {
+  DEFAULT_UPLOAD_PATTERN_MAGAZINES,
+  EMPTY_CONTENT_FILTER_RULES,
+  FOLDER_SERIES_REGEX_METADATA,
+  MAGAZINES_REGEX_METADATA,
+} from '@bookorbit/types';
 import { readdir, rm, stat } from 'fs/promises';
 
 import { ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achievement-events.service';
@@ -254,6 +259,66 @@ describe('LibraryService', () => {
       expect(libraryRepo.update).toHaveBeenCalledWith(2, { coverAspectRatio: '1/1' });
     });
 
+    describe('the naming pattern of a magazine library', () => {
+      const books = { regexMetadata: FOLDER_SERIES_REGEX_METADATA };
+      const magazines = { regexMetadata: MAGAZINES_REGEX_METADATA };
+      const own = '{series}/{year}/{originalFilename}';
+
+      it.each([
+        [
+          'is set when a library without one becomes a library of magazines',
+          books,
+          null,
+          magazines,
+          { fileNamingPattern: DEFAULT_UPLOAD_PATTERN_MAGAZINES, bookMetadataFetchConfig: { enabled: false } },
+        ],
+        ['goes again with the magazines', magazines, DEFAULT_UPLOAD_PATTERN_MAGAZINES, books, { fileNamingPattern: null }],
+        ['leaves a pattern the library already had', books, own, magazines, { bookMetadataFetchConfig: { enabled: false } }],
+        ['leaves a pattern it was given since', magazines, own, books, {}],
+        [
+          'is the one sent with the change',
+          books,
+          null,
+          { ...magazines, fileNamingPattern: own },
+          { fileNamingPattern: own, bookMetadataFetchConfig: { enabled: false } },
+        ],
+        [
+          'is none when the change says so',
+          books,
+          null,
+          { ...magazines, fileNamingPattern: null },
+          { fileNamingPattern: null, bookMetadataFetchConfig: { enabled: false } },
+        ],
+      ])('%s', async (_case, stored, fileNamingPattern, dto, written) => {
+        libraryRepo.findById.mockResolvedValue([{ id: 2, icon: 'BookOpen', ...stored, fileNamingPattern }]);
+
+        await service.update(2, dto);
+
+        expect(libraryRepo.update).toHaveBeenCalledWith(2, { regexMetadata: dto.regexMetadata, ...written });
+      });
+
+      it('turns off looking issues up, which the providers would answer with books, and keeps the other choices', async () => {
+        libraryRepo.findById.mockResolvedValue([
+          { id: 2, icon: 'BookOpen', ...books, bookMetadataFetchConfig: { enabled: true, triggerOnImport: true } },
+        ]);
+
+        await service.update(2, magazines);
+
+        expect(libraryRepo.update).toHaveBeenCalledWith(
+          2,
+          expect.objectContaining({ bookMetadataFetchConfig: { enabled: false, triggerOnImport: true } }),
+        );
+      });
+
+      it('stays cleared when the rules are only sent again', async () => {
+        libraryRepo.findById.mockResolvedValue([{ id: 2, icon: 'BookOpen', ...magazines, fileNamingPattern: null }]);
+
+        await service.update(2, plainToInstance(UpdateLibraryDto, { ...magazines, coverAspectRatio: '1/1' }));
+
+        expect(libraryRepo.update).toHaveBeenCalledWith(2, { coverAspectRatio: '1/1' });
+      });
+    });
+
     it('does not persist a change that fails validation', async () => {
       regexMetadata.validate.mockRejectedValueOnce(new BadRequestException('Invalid regex metadata configuration'));
       await expect(service.update(2, { regexMetadata: null })).rejects.toThrow('Invalid regex metadata configuration');
@@ -307,6 +372,31 @@ describe('LibraryService', () => {
         metadataPrecedence: metadataPrecedence ?? ['folderStructure', 'embedded', 'nfoFile', 'opfFile', 'sidecar', 'regex'],
       }),
     );
+  });
+
+  it.each([
+    [
+      'of magazines fetches nothing by itself and keeps file names',
+      { regexMetadata: MAGAZINES_REGEX_METADATA },
+      { enabled: false },
+      DEFAULT_UPLOAD_PATTERN_MAGAZINES,
+    ],
+    [
+      'of magazines keeps a pattern it was given',
+      { regexMetadata: MAGAZINES_REGEX_METADATA, fileNamingPattern: '{title}' },
+      { enabled: false },
+      '{title}',
+    ],
+    ['with other rules follows the general settings', { regexMetadata: FOLDER_SERIES_REGEX_METADATA }, null, null],
+    ['without rules follows the general settings', {}, null, null],
+  ])('a new library %s', async (_case, dto, bookMetadataFetchConfig, fileNamingPattern) => {
+    libraryRepo.findByName.mockResolvedValue([]);
+    libraryRepo.insert.mockResolvedValue([{ id: 5, name: 'New', icon: 'BookOpen' }]);
+    libraryRepo.insertFolders.mockResolvedValue([]);
+
+    await service.create({ name: 'New', icon: 'BookOpen', folders: ['/a'], ...dto });
+
+    expect(libraryRepo.insert).toHaveBeenCalledWith(expect.objectContaining({ bookMetadataFetchConfig, fileNamingPattern }));
   });
 
   it('create applies defaults, inserts folders, and starts an async scan', async () => {

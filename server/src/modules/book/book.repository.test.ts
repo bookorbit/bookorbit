@@ -945,6 +945,38 @@ describe('BookRepository', () => {
     ]);
   });
 
+  it('names an issue of a magazine in recommendation rows, with no further query', async () => {
+    const row = { coverAspectRatio: '2/3', coverSource: null, primaryFormat: 'pdf', publishedYear: 1928, publishedDatePrecision: 'month' };
+    const issueRow = { ...row, publishedDate: '1928-07-01', issueEndDate: null, issueNumberEnd: null, issueLabel: null, issueSpecial: false };
+    const bookRows = [
+      { ...issueRow, id: 20, title: 'scan', seriesKind: 'periodical', seriesName: 'Amazing Stories', seriesIndex: '4', seriesVolumeIndex: null },
+      { ...issueRow, id: 21, title: 'Dune', seriesKind: 'books', seriesName: 'Dune', seriesIndex: '1', seriesVolumeIndex: null },
+    ];
+    const db = {
+      select: vi.fn().mockReturnValueOnce(makeSelectChain('where', bookRows)).mockReturnValueOnce(makeSelectChain('where', [])),
+    };
+    const repo = new BookRepository(db as never);
+
+    const [issue, book] = await repo.findRecommendationTitlesByBookIds([20, 21]);
+
+    expect(issue).toMatchObject({
+      id: 20,
+      seriesName: 'Amazing Stories',
+      issue: { date: '1928-07-01', precision: 'month', number: '4', special: false },
+    });
+    expect(book).toEqual({
+      id: 21,
+      title: 'Dune',
+      coverAspectRatio: '2/3',
+      updatedAt: null,
+      hasCover: false,
+      authors: [],
+      isAudiobook: false,
+      isComic: false,
+    });
+    expect(db.select).toHaveBeenCalledTimes(2);
+  });
+
   it('returns hasCover false when coverSource is null in recommendation rows', async () => {
     const bookRows = [{ id: 5, title: 'No Cover', coverAspectRatio: '2/3', coverSource: null, primaryFormat: null }];
     const db = {

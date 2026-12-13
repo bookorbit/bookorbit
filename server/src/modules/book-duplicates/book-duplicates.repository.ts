@@ -24,6 +24,7 @@ import {
   bookLinks,
   bookMetadata,
   books,
+  bookSeries,
   bookSeriesMemberships,
   libraries,
   users,
@@ -99,6 +100,23 @@ const SCAN_FINISH = sql`coalesce(${bookDuplicateScans.completedAt}, ${bookDuplic
 const SCAN_STATEMENT_TIMEOUT_MS = 10 * 60 * 1000;
 // ANALYZE queues behind a running VACUUM of the table; matching proceeds on older statistics instead.
 const SCAN_KEYS_ANALYZE_LOCK_TIMEOUT_MS = 5 * 1000;
+/**
+ * What tells one issue of a magazine from the next: its date, and its number while it has none or
+ * only a year. Title and author do not, being the same on every issue, so issues are matched on this
+ * alone. A number beside a day or month stays out, because one copy's file name often lacks it; two
+ * numbers that differ are told apart by `deleteSeriesConflictPairs`. Null for any other book, and
+ * empty for an issue that says nothing about itself.
+ */
+const MAGAZINE_JOIN = sql`LEFT JOIN ${bookSeries} ON ${bookSeries.id} = ${bookMetadata.seriesId} AND ${bookSeries.kind} = 'periodical'`;
+const MAGAZINE_ISSUE_KEY = sql`CASE WHEN ${bookSeries.id} IS NOT NULL THEN
+  CASE WHEN ${bookMetadata.seriesIndex} IS NULL AND ${bookMetadata.publishedDate} IS NULL
+    AND (${bookMetadata.seriesOrderDate} IS NULL OR coalesce(btrim(${bookMetadata.issueLabel}), '') = '') THEN ''
+  ELSE concat_ws(chr(31), ${bookSeries.id}, ${bookMetadata.seriesOrderDate},
+    CASE WHEN ${bookMetadata.publishedDate} IS NULL THEN concat_ws(chr(30), 'n' || ${bookMetadata.seriesIndex}::numeric::text, 'v' || ${bookMetadata.seriesVolumeIndex}::numeric::text) END,
+    lower(btrim(${bookMetadata.issueLabel})), CASE WHEN ${bookMetadata.issueSpecial} THEN 's' END)
+  END
+END`;
+
 const SET_SCAN_STATEMENT_TIMEOUT = sql.raw(`SET LOCAL statement_timeout = ${SCAN_STATEMENT_TIMEOUT_MS}`);
 
 export type OtherFormatBookRow = {
@@ -110,6 +128,9 @@ export type OtherFormatBookRow = {
   series_index: string | null;
   series_unit: string | null;
   series_volume_index: string | null;
+  /** The date an issue is placed by; null for any book outside a magazine. */
+  series_order_date: string | null;
+  is_magazine: boolean;
   formats: string[];
   authors: string[];
   narrators: string[];
@@ -364,9 +385,11 @@ export class BookDuplicatesRepository {
               ORDER BY family
             )
             ELSE ARRAY['unknown']::text[]
-          END AS families
+          END AS families,
+          ${MAGAZINE_ISSUE_KEY} AS issue_key
         FROM ${books}
         JOIN ${bookMetadata} ON ${bookMetadata.bookId} = ${books.id}
+        ${MAGAZINE_JOIN}
         WHERE ${scope}
       )
       INSERT INTO ${bookDuplicateScanKeys} (scan_id, book_id, kind, value)
@@ -374,10 +397,18 @@ export class BookDuplicatesRepository {
         CAST(${scanId} AS integer),
         eligible.book_id,
         'exact_metadata',
-        md5(eligible.title_key || chr(31) || array_to_string(eligible.author_keys, chr(30)) || chr(31) || family)
+        md5(
+          CASE WHEN eligible.issue_key IS NULL
+            THEN eligible.title_key || chr(31) || array_to_string(eligible.author_keys, chr(30))
+            ELSE 'issue' || chr(31) || eligible.issue_key
+          END || chr(31) || family
+        )
       FROM eligible
       CROSS JOIN LATERAL unnest(eligible.families) AS family
-      WHERE eligible.title_key <> '' AND cardinality(eligible.author_keys) > 0
+      WHERE CASE WHEN eligible.issue_key IS NULL
+        THEN eligible.title_key <> '' AND cardinality(eligible.author_keys) > 0
+        ELSE eligible.issue_key <> ''
+      END
       ON CONFLICT DO NOTHING
     `),
     );
@@ -451,7 +482,9 @@ export class BookDuplicatesRepository {
           END AS families
         FROM ${books}
         JOIN ${bookMetadata} ON ${bookMetadata.bookId} = ${books.id}
+        ${MAGAZINE_JOIN}
         WHERE ${scope}
+          AND ${bookSeries.id} IS NULL
           AND ${bookMetadata.title} IS NOT NULL
           AND btrim(${bookMetadata.title}) <> ''
       ), blocked AS (
@@ -496,7 +529,8 @@ export class BookDuplicatesRepository {
   /**
    * Removes pairs whose books hold different positions in one series: they are different volumes,
    * not copies, whatever their titles, ISBNs or work ids say. Volume 1 and chapter 1 are different
-   * positions too. A matching file hash is the one exception.
+   * positions too. Two issues of one magazine are copies only when they agree on the date, or on the
+   * number while one has no date. A matching file hash is the one exception.
    */
   async deleteSeriesConflictPairs(scanId: number): Promise<number> {
     const result = await this.withScanBudget((db) =>
@@ -521,7 +555,27 @@ export class BookDuplicatesRepository {
         )
     `),
     );
-    return result.rowCount ?? 0;
+    const otherIssues = await this.withScanBudget((db) =>
+      db.execute(sql`
+      DELETE FROM ${bookDuplicatePairs} pair
+      WHERE pair.scan_id = ${scanId}
+        AND NOT ('file_hash' = ANY(pair.reasons))
+        AND EXISTS (
+          SELECT 1
+          FROM ${bookSeriesMemberships} membership_a
+          JOIN ${bookSeriesMemberships} membership_b ON membership_b.series_id = membership_a.series_id
+          JOIN ${bookSeries} magazine ON magazine.id = membership_a.series_id AND magazine.kind = 'periodical'
+          WHERE membership_a.book_id = pair.book_id_a
+            AND membership_b.book_id = pair.book_id_b
+            AND CASE
+              WHEN membership_a.series_order_date IS NULL OR membership_b.series_order_date IS NULL
+                THEN (membership_a.series_index::numeric = membership_b.series_index::numeric) IS NOT TRUE
+              ELSE membership_a.series_order_date <> membership_b.series_order_date
+            END
+        )
+    `),
+    );
+    return (result.rowCount ?? 0) + (otherIssues.rowCount ?? 0);
   }
 
   async finalizeGroups(scanId: number): Promise<number> {
@@ -538,10 +592,12 @@ export class BookDuplicatesRepository {
         series_index: string | null;
         series_unit: string | null;
         series_volume_index: string | null;
+        series_order_date: string | null;
       }>(sql`
-        SELECT membership.book_id, membership.series_id, membership.series_index, membership.series_unit, membership.series_volume_index
+        SELECT membership.book_id, membership.series_id, membership.series_index, membership.series_unit, membership.series_volume_index,
+          membership.series_order_date::text AS series_order_date
         FROM ${bookSeriesMemberships} membership
-        WHERE membership.series_index IS NOT NULL
+        WHERE (membership.series_index IS NOT NULL OR membership.series_order_date IS NOT NULL)
           AND membership.book_id IN (
             SELECT book_id_a FROM ${bookDuplicatePairs} WHERE scan_id = ${scanId} AND kind = 'duplicate'
             UNION
@@ -561,6 +617,7 @@ export class BookDuplicatesRepository {
           seriesIndex: row.series_index,
           seriesUnit: row.series_unit,
           seriesVolumeIndex: row.series_volume_index,
+          orderDate: row.series_order_date,
         })),
       );
 
@@ -678,6 +735,8 @@ export class BookDuplicatesRepository {
         ${bookMetadata.seriesIndex} AS series_index,
         ${bookMetadata.seriesUnit} AS series_unit,
         ${bookMetadata.seriesVolumeIndex} AS series_volume_index,
+        ${bookMetadata.seriesOrderDate}::text AS series_order_date,
+        ${bookSeries.id} IS NOT NULL AS is_magazine,
         ARRAY(
           SELECT DISTINCT lower(f.format)
           FROM book_files f
@@ -691,6 +750,7 @@ export class BookDuplicatesRepository {
         ) AS narrators
       FROM ${books}
       JOIN ${bookMetadata} ON ${bookMetadata.bookId} = ${books.id}
+      ${MAGAZINE_JOIN}
       WHERE ${scope}
         AND ${books.id} > ${afterBookId}
       ORDER BY ${books.id}

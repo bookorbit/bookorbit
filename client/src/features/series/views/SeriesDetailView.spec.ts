@@ -21,6 +21,7 @@ class MockIntersectionObserver {
 const mocks = vi.hoisted(() => ({
   route: null as unknown as { params: { seriesId: string }; query: Record<string, unknown> },
   routerPush: vi.fn<(to: unknown) => Promise<void>>(),
+  routerReplace: vi.fn<(to: unknown) => Promise<void>>(),
   fetchLibraries: vi.fn<() => Promise<void>>(),
   setBookContext: vi.fn<(ids: number[], total: number) => void>(),
   loadBooks: vi.fn<(input?: unknown) => Promise<void>>(),
@@ -46,7 +47,7 @@ vi.mock('vue-router', async (importOriginal) => {
   return {
     ...actual,
     useRoute: () => mocks.route,
-    useRouter: () => ({ push: mocks.routerPush }),
+    useRouter: () => ({ push: mocks.routerPush, replace: mocks.routerReplace }),
   }
 })
 
@@ -318,6 +319,8 @@ describe('SeriesDetailView', () => {
     mocks.readOnlyLibraryIds.clear()
     mocks.routerPush.mockReset()
     mocks.routerPush.mockResolvedValue(undefined)
+    mocks.routerReplace.mockReset()
+    mocks.routerReplace.mockResolvedValue(undefined)
     mocks.fetchLibraries.mockReset()
     mocks.fetchLibraries.mockResolvedValue(undefined)
     mocks.setBookContext.mockReset()
@@ -878,5 +881,63 @@ describe('SeriesDetailView', () => {
 
     expect(mocks.setBookContext).toHaveBeenCalledWith([102], 1)
     expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'book-detail', params: { bookId: 102 }, query: { tab: 'edit' } })
+  })
+
+  describe('a magazine', () => {
+    const magazinePage = { name: 'magazine-detail', params: { seriesId: 42 }, query: { libraryId: '3', from: '/library/3' } }
+
+    it('moves on to its own page in place, with the query it came with, and shows none of this one', async () => {
+      mocks.seriesInfo.value = null
+      mocks.route.query = { libraryId: '3', from: '/library/3' }
+      const wrapper = mountView()
+      await flushPromises()
+      expect(mocks.routerReplace).not.toHaveBeenCalled()
+      mocks.setBookContext.mockClear()
+
+      mocks.seriesInfo.value = makeSeriesInfo({ kind: 'periodical' })
+      mocks.items.value = [makeBook({ id: 8 })]
+      await flushPromises()
+
+      expect(mocks.routerReplace).toHaveBeenCalledExactlyOnceWith(magazinePage)
+      expect(mocks.routerPush).not.toHaveBeenCalled()
+      expect(wrapper.find('h1').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="virtual-book-grid"]').exists()).toBe(false)
+      expect(mocks.setBookContext).not.toHaveBeenCalled()
+    })
+
+    it('asks again when a kept page is opened once more, and stays if the magazine became a book series', async () => {
+      mocks.seriesInfo.value = null
+      const shown = ref(true)
+      const Host = defineComponent({
+        components: { SeriesDetailView },
+        setup: () => ({ shown }),
+        template: '<KeepAlive><SeriesDetailView v-if="shown" /></KeepAlive>',
+      })
+      mount(Host, { global: { stubs: { VirtualBookGrid: VirtualBookGridStub, SeriesBookDialogs: true, EntityNotFound: true } } })
+      await flushPromises()
+      mocks.seriesInfo.value = makeSeriesInfo({ kind: 'periodical' })
+      await flushPromises()
+      expect(mocks.routerReplace).toHaveBeenCalledTimes(1)
+
+      shown.value = false
+      await flushPromises()
+      mocks.loadBooks.mockClear()
+      shown.value = true
+      await flushPromises()
+      expect(mocks.loadBooks).toHaveBeenCalledWith({ reset: true })
+      mocks.seriesInfo.value = makeSeriesInfo({ kind: 'books' })
+      await flushPromises()
+      expect(mocks.routerReplace).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps a series here when the server does not name its kind', async () => {
+      mocks.seriesInfo.value = null
+      const wrapper = mountView()
+      await flushPromises()
+      mocks.seriesInfo.value = makeSeriesInfo()
+      await flushPromises()
+      expect(mocks.routerReplace).not.toHaveBeenCalled()
+      expect(wrapper.get('h1').text()).toBe('The Series')
+    })
   })
 })

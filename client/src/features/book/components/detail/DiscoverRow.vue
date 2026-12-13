@@ -69,7 +69,12 @@ const activeCarouselRef = computed(() => {
   return similarCarouselRef.value
 })
 
-const filteredSeriesBooks = computed(() => seriesBooks.value.filter((b) => b.id !== props.bookId))
+// A magazine shows the issues around the open one, so the open one stays in and the shelf starts at it.
+const isMagazine = computed(() => seriesBooks.value.some((b) => b.issue))
+const filteredSeriesBooks = computed(() => {
+  const others = seriesBooks.value.filter((b) => b.id !== props.bookId)
+  return isMagazine.value && others.length > 0 ? seriesBooks.value : others
+})
 
 const excludeFromSimilar = computed(() => [...filteredSeriesBooks.value.map((b) => b.id), ...authorBooks.value.map((b) => b.id)])
 
@@ -97,7 +102,7 @@ const availablePills = computed<Section[]>(() => {
 
 const pillLabels = computed<Record<Section, string>>(() => ({
   editions: t('book.detail.discover.editions'),
-  series: t('book.detail.discover.moreInSeries'),
+  series: isMagazine.value ? t('book.detail.discover.moreIssues') : t('book.detail.discover.moreInSeries'),
   author: t('book.detail.discover.byAuthor'),
   similar: t('book.detail.discover.similarBooks'),
 }))

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
-import type { SeriesSummary } from '@bookorbit/types'
+import type { BookIssue, SeriesIssue, SeriesSummary } from '@bookorbit/types'
 import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import SeriesGridCard from './SeriesGridCard.vue'
 
@@ -193,3 +193,84 @@ describe('SeriesGridCard', () => {
     })
   })
 })
+
+const december: BookIssue = {
+  date: '1930-12-01',
+  precision: 'month',
+  endDate: null,
+  number: '57',
+  numberEnd: null,
+  volume: null,
+  label: null,
+  special: false,
+}
+
+function latest(overrides: Partial<SeriesIssue> = {}): SeriesIssue {
+  return {
+    bookId: 152,
+    title: null,
+    hasCover: true,
+    coverVersion: null,
+    issue: december,
+    status: 'unread',
+    progress: null,
+    ...overrides,
+  }
+}
+
+describe('SeriesGridCard for a magazine', () => {
+  const magazine: Partial<SeriesSummary> = {
+    kind: 'periodical',
+    name: 'Amazing Stories',
+    authors: [],
+    bookCount: 61,
+    ownedVolumeCount: 61,
+    readVolumeCount: 37,
+    readingVolumeCount: 1,
+    coverBookIds: [152, 151, 150],
+    volumes: [],
+    nextBookId: null,
+    nextIndex: null,
+    nextTitle: null,
+    latestIssue: latest(),
+    firstYear: 1926,
+    lastYear: 1930,
+  }
+
+  it('captions the issues and the newest one, and opens the magazine page', () => {
+    const wrapper = mountCard(magazine)
+
+    expect(wrapper.text()).toContain('61 issues · latest December 1930')
+    expect(wrapper.text()).toContain('37/61')
+    expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ name: 'magazine-detail', params: { seriesId: 4 } })
+  })
+
+  it('leads the fan with the newest cover', () => {
+    const covers = mountCard(magazine).findAllComponents(BookCoverArtwork)
+    const front = covers.reduce((a, b) => (zIndex(b.element) > zIndex(a.element) ? b : a))
+
+    expect(String(front.props('src'))).toContain('/152/')
+  })
+
+  it('never calls a fully read magazine complete', () => {
+    const wrapper = mountCard({ ...magazine, readVolumeCount: 61, readingVolumeCount: 0 })
+
+    expect(wrapper.text()).not.toMatch(/complete|finished/i)
+    expect(wrapper.text()).toContain('61/61')
+  })
+
+  it('counts a single issue as an issue', () => {
+    const wrapper = mountCard({ ...magazine, ownedVolumeCount: 1, readVolumeCount: 0, readingVolumeCount: 0, coverBookIds: [152] })
+
+    expect(wrapper.text()).toContain('1 issue · latest December 1930')
+    expect(wrapper.text()).not.toMatch(/volume/i)
+  })
+})
+
+function zIndex(element: Element): number {
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const value = Number((node as HTMLElement).style.zIndex)
+    if (value) return value
+  }
+  return 0
+}

@@ -258,6 +258,7 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
           bytes: row.bytes,
           hasCover: row.hasCover,
           coverVersion: coverVersions.get(row.bookId) ?? null,
+          ...(row.issue ? { issue: row.issue, seriesName: row.seriesName } : {}),
         })),
       };
     });
@@ -281,6 +282,7 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
   getSeries(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsSeriesResponse> {
     return this.card('series', user, query, {}, async (_scope, libraryIds): Promise<CardResult<LibraryStatsSeriesResponse>> => {
       const page = await this.seriesService.findPageForLibraries(user, libraryIds, {
+        kind: 'books',
         sort: 'bookCount',
         order: 'desc',
         page: 0,

@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import type { LibraryStatsHealthResponse, LibraryStatsLanguagesResponse, LibraryStatsReadResponse } from '@bookorbit/types'
+import type {
+  LibraryStatsHealthResponse,
+  LibraryStatsLanguagesResponse,
+  LibraryStatsReadResponse,
+  LibraryStatsStorageResponse,
+} from '@bookorbit/types'
 
 vi.mock('@/lib/api', () => ({ api: vi.fn<(url: string) => Promise<Response>>() }))
 
@@ -22,6 +27,7 @@ import { clearLibraryStatsCache } from '../../composables/useLibraryStatsQuery'
 import LanguagesCard from '../LanguagesCard.vue'
 import MetadataHealthCard from '../MetadataHealthCard.vue'
 import ReadSoFarCard from '../ReadSoFarCard.vue'
+import StorageCard from '../StorageCard.vue'
 
 const mockedApi = vi.mocked(api)
 
@@ -71,7 +77,26 @@ const HEALTH: LibraryStatsHealthResponse = {
   filesMissing: 0,
 }
 
+const big = { title: 'scan_0043', authors: [], format: 'pdf', bytes: 40, hasCover: false, coverVersion: null }
+const STORAGE: LibraryStatsStorageResponse = {
+  libraryIds: [1, 2],
+  totalBytes: 120,
+  formats: [{ format: 'pdf', bytes: 120, topBooks: [], restBytes: 120 }],
+  otherBytes: 0,
+  biggest: [
+    {
+      ...big,
+      bookId: 1,
+      seriesName: 'Amazing Stories',
+      issue: { date: '1928-07-01', precision: 'month', endDate: null, number: '4', numberEnd: null, volume: null, label: null, special: false },
+    },
+    { ...big, bookId: 2, authors: ['Frank Herbert'] },
+    { ...big, bookId: 3 },
+  ],
+}
+
 const RESPONSES: Record<string, unknown> = {
+  '/api/v1/statistics/library-storage': STORAGE,
   '/api/v1/statistics/library-languages': LANGUAGES,
   '/api/v1/statistics/library-read': READ,
   '/api/v1/statistics/library-health': HEALTH,
@@ -84,6 +109,7 @@ function makeRouter() {
     routes: [
       { path: '/statistics', name: 'statistics', component: page },
       { path: '/statistics/books', name: 'statistics-books', component: page },
+      { path: '/book/:bookId', name: 'book-detail', component: page },
     ],
   })
 }
@@ -161,6 +187,17 @@ describe('Library Stats cards', () => {
       ]),
     )
     expect(wrapper.find('a[aria-label^="Comics"]').attributes('aria-label')).toBe('Comics: 11 of 40 books finished')
+  })
+
+  it('credits a big book to its authors, or to which issue of its magazine it is', async () => {
+    const wrapper = await mountCard(StorageCard)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Biggest 3')!
+      .trigger('click')
+
+    const credits = wrapper.findAll('li a').map((row) => row.findAll('.truncate')[1]!.text())
+    expect(credits).toEqual(['Amazing Stories · July 1928', 'Frank Herbert', 'Unknown author'])
   })
 
   it('links every missing detail to its books and marks a detail every book has', async () => {

@@ -1,6 +1,7 @@
 import { basename, dirname, extname, join, relative } from 'path';
 
 import { isAudioFormat, resolveUploadPath } from '@bookorbit/types';
+import { keepIssueFolders } from '../../common/utils/issue-path.utils';
 import { buildPatternTokens, type PatternTokenMetadata } from '../../common/utils/pattern-tokens.utils';
 
 /** The parts of a book file that decide where it lands. */
@@ -168,7 +169,8 @@ function resolveRelPathFor(file: TargetBookFile, input: BookFileTargetsInput): s
     libraryName: input.libraryName,
     mediaOverlayAvailable: file.mediaOverlayAvailable,
   });
-  return resolveUploadPath(input.pattern, tokens, format, { sanitizeForCrossPlatform: input.sanitizeForCrossPlatform });
+  const resolved = resolveUploadPath(input.pattern, tokens, format, { sanitizeForCrossPlatform: input.sanitizeForCrossPlatform });
+  return resolved && keepIssueFolders(resolved, relative(input.libraryFolderPath, file.absolutePath), input.metadata);
 }
 
 function isAudioContentFile(file: TargetBookFile, primaryFileId: number): boolean {

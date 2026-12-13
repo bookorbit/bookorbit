@@ -1,7 +1,7 @@
-import { formatSeriesIndex, type MetadataSeriesMembership, type SeriesUnit, seriesRunOf } from '@bookorbit/types';
+import { formatSeriesIndex, type MetadataSeriesMembership, type SeriesKind, type SeriesUnit, seriesRunOf } from '@bookorbit/types';
 
-/** A series membership as naming reads it: the provider shape plus the volume only a saved book has. */
-export type PatternSeriesMembership = MetadataSeriesMembership & { volumeIndex?: string | null };
+/** A series membership as naming reads it: the provider shape plus the volume and kind only a saved book has. */
+export type PatternSeriesMembership = MetadataSeriesMembership & { volumeIndex?: string | null; kind?: SeriesKind };
 
 /**
  * The metadata a naming pattern can draw on. Every consumer reads these same field names

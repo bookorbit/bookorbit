@@ -11,6 +11,8 @@ import ActivateLink from '@/components/ActivateLink.vue'
 import SeriesVolumeTrack from './SeriesVolumeTrack.vue'
 import SeriesLibraryChip from './SeriesLibraryChip.vue'
 import { chapterGapTotal, seriesAuthorLine, seriesExtraAuthorCount, seriesRowFacts, seriesCoverSlots } from '../lib/series-summary'
+import { issueCountLatestText, magazineLabel } from '../lib/magazine-summary'
+import { seriesLocation } from '../lib/series-location'
 import { STACK_MAX_VISIBLE, coverStackLayout, orderForStack } from '../lib/cover-stack-layout'
 import { chapterCountLabel, gapListPreview, seriesGapTokens, seriesUnitCountsLabel, volumeNumberToken } from '../lib/series-unit-label'
 
@@ -23,13 +25,14 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { coverUrl } = useCoverVersions()
 
+const isMagazine = computed(() => props.series.kind === 'periodical')
 const facts = computed(() => seriesRowFacts(props.series))
 const authorLine = computed(() => seriesAuthorLine(props.series))
 const extraAuthors = computed(() => seriesExtraAuthorCount(props.series))
 
 const allSlots = computed(() => seriesCoverSlots(props.series))
 
-/** The fan, with the first volume in the middle. */
+/** The fan, with the first volume in the middle, or the newest issue of a magazine, whose covers run newest first. */
 const stackSlots = computed(() => orderForStack(allSlots.value.slice(0, STACK_MAX_VISIBLE)))
 const stackLayout = computed(() => coverStackLayout(stackSlots.value.length))
 
@@ -46,6 +49,9 @@ const cardNote = computed(() => {
   const base = publishedNote.value ?? t('series.card.volumeCount', { count: facts.value.ownedVolumes })
   return t('series.card.readSummary', { base, read: facts.value.readVolumes })
 })
+
+const issueCaption = computed(() => issueCountLatestText(t, facts.value.ownedTotal, props.series.latestIssue?.issue))
+const shortIssueCaption = computed(() => issueCountLatestText(t, facts.value.ownedTotal, props.series.latestIssue?.issue, { short: true }))
 
 const gapPreview = computed(() =>
   gapListPreview(
@@ -89,13 +95,15 @@ function slotCoverSrc(bookId: number | null): string | null {
   return bookId === null ? null : coverUrl(bookId, 'thumbnail', props.series.coverVersionByBookId?.[bookId])
 }
 
-const location = computed<RouteLocationRaw>(() => ({ name: 'series-detail', params: { seriesId: props.series.id } }))
+const location = computed<RouteLocationRaw>(() => seriesLocation(props.series.id, props.series.kind))
 
-const cardLabel = computed(() =>
-  hasChapters.value
-    ? t('series.units.cardLabel', { name: props.series.name, read: facts.value.readTotal, total: facts.value.ownedTotal })
-    : t('series.card.label', { name: props.series.name, read: facts.value.readVolumes, total: facts.value.ownedVolumes }),
-)
+const cardLabel = computed(() => {
+  const { name } = props.series
+  if (isMagazine.value) return magazineLabel(t, props.series)
+  return hasChapters.value
+    ? t('series.units.cardLabel', { name, read: facts.value.readTotal, total: facts.value.ownedTotal })
+    : t('series.card.label', { name, read: facts.value.readVolumes, total: facts.value.ownedVolumes })
+})
 
 function handleOpen() {
   emit('open', props.series.id)
@@ -150,7 +158,15 @@ function handleOpen() {
       </div>
 
       <p
-        v-if="hasChapters"
+        v-if="isMagazine"
+        data-testid="series-card-issues"
+        class="@container flex min-w-0 items-center gap-1.5 py-2 text-[11.5px] text-muted-foreground max-[519px]:hidden"
+      >
+        <span class="min-w-0 flex-1 truncate @max-[210px]:hidden" :title="issueCaption">{{ issueCaption }}</span>
+        <span class="hidden min-w-0 flex-1 truncate @max-[210px]:block" :title="issueCaption">{{ shortIssueCaption }}</span>
+      </p>
+      <p
+        v-else-if="hasChapters"
         data-testid="series-card-chapters"
         class="flex min-w-0 items-center gap-1.5 py-2 text-[11.5px] text-muted-foreground max-[519px]:hidden"
       >

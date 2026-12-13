@@ -497,10 +497,10 @@ describe('BookQueryBuilder', () => {
 
     const result = builder.buildOrderBy([{ field: 'seriesIndex', dir: 'desc' }]);
 
-    // Unit rank, run, number, literal tie break, then the series name.
-    expect(result).toHaveLength(6);
-    expect(raw).toHaveBeenCalledTimes(5);
-    for (const call of [1, 2, 3, 4, 5]) expect(raw).toHaveBeenNthCalledWith(call, 'DESC');
+    // Unit rank, issue date, run, unnumbered issue, number, literal tie break, then the series name and the book id.
+    expect(result).toHaveLength(8);
+    expect(raw).toHaveBeenCalledTimes(6);
+    for (const call of [1, 2, 3, 4, 5, 6]) expect(raw).toHaveBeenNthCalledWith(call, 'DESC');
   });
 
   it('falls back to default order when runtime direction is invalid', () => {
@@ -2342,6 +2342,7 @@ describe('BookQueryBuilder.buildCollapseOrderBy', () => {
 
   it('generates seriesIndex with sort_title fallback when series is not in sort', () => {
     const result = collapseOrderBy([{ field: 'seriesIndex', dir: 'asc' }], 1);
+    expect(result).toContain('THEN 2 ELSE 0 END) ASC, series_order_date ASC, ARRAY[');
     expect(result).toContain("split_part(series_index::text, '.', 1)::numeric");
     expect(result).toContain('series_index COLLATE "C" ASC NULLS LAST');
     expect(result).toContain('sort_title ASC NULLS LAST, r.id ASC');

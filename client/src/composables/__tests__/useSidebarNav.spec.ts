@@ -46,6 +46,7 @@ function makeContext(
     outstandingRequestTotal: number
     outstandingRequestLabel: string
     browseCounts: BrowseCounts | null
+    hasMagazines: boolean
     storyGuidesBuilding: boolean
   }> = {},
 ) {
@@ -58,6 +59,7 @@ function makeContext(
     outstandingRequestTotal: overrides.outstandingRequestTotal ?? 0,
     outstandingRequestLabel: overrides.outstandingRequestLabel ?? '',
     browseCounts: overrides.browseCounts ?? null,
+    hasMagazines: overrides.hasMagazines,
     storyGuidesBuilding: overrides.storyGuidesBuilding,
   }
 }
@@ -298,6 +300,25 @@ describe('sidebar nav registry', () => {
       expect(resolveNavEntry(entry(id), makeContext(), makeRoute('dashboard'), id).badge).toBeNull()
       expect(resolveNavEntry(entry(id), zeroed, makeRoute('dashboard'), id).badge).toBeNull()
     }
+  })
+
+  it('shows Magazines right after Series, and only to someone who has them', () => {
+    const browse = SIDEBAR_NAV_REGISTRY.filter((candidate) => candidate.zone === 'browse').map((candidate) => candidate.id)
+    expect(browse.indexOf('magazines')).toBe(browse.indexOf('series') + 1)
+
+    expect(entry('magazines').visible!(makeContext())).toBe(false)
+    expect(entry('magazines').visible!(makeContext({ hasMagazines: true }))).toBe(true)
+  })
+
+  it('counts book series beside Series and magazines beside Magazines, whose page lights its own row', () => {
+    const context = makeContext({ hasMagazines: true, browseCounts: { authors: 1, series: 312, bookSeries: 300, magazines: 12, annotations: 0 } })
+
+    expect(resolveNavEntry(entry('series'), context, makeRoute('series-detail'), 'series')).toMatchObject({ badge: { value: 300 }, isActive: true })
+    expect(resolveNavEntry(entry('series'), context, makeRoute('magazine-detail'), 'series').isActive).toBe(false)
+    expect(resolveNavEntry(entry('magazines'), context, makeRoute('magazine-detail'), 'magazines')).toMatchObject({
+      badge: { value: 12 },
+      isActive: true,
+    })
   })
 
   function jobsEntry() {

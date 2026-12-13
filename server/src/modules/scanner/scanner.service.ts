@@ -25,7 +25,7 @@ import type {
   ScanProgressEvent,
   ScanTriggeredBy,
 } from '@bookorbit/types';
-import { NotificationType, resolveRegexMetadataConfig } from '@bookorbit/types';
+import { FOLDER_SERIES_REGEX_METADATA, NotificationType, resolveRegexMetadataConfig } from '@bookorbit/types';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achievement-events.service';
 import { BookMetadataFetchOrchestratorService } from '../book-metadata-fetch/book-metadata-fetch-orchestrator.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
@@ -207,6 +207,8 @@ interface RegisteredFile {
   wasReassigned: boolean;
   wasChanged: boolean;
   wasPathChanged: boolean;
+  /** Where the file was when it was last seen, when that is not where it is now. */
+  previousRelPath?: string | null;
   mediaOverlayAvailable: boolean;
   /** This book's stored sort order for the file before this scan; null when the file is new to it. */
   previousSortOrder: number | null;
@@ -245,6 +247,7 @@ interface ProcessedFileResult {
   reassigned: boolean;
   changed: boolean;
   pathChanged?: boolean;
+  previousRelPath?: string | null;
   fileId: number | null;
   /** The book that owned the file before this scan moved it here. */
   previousBookId?: number;
@@ -2379,6 +2382,7 @@ export class ScannerService implements OnApplicationBootstrap {
           wasReassigned: processResult.reassigned,
           wasChanged: processResult.changed,
           wasPathChanged: processResult.pathChanged === true,
+          previousRelPath: processResult.previousRelPath,
           mediaOverlayAvailable: fileByPath.get(fileStat.absolutePath)?.mediaOverlayAvailable === true,
           previousSortOrder,
         });
@@ -2494,7 +2498,14 @@ export class ScannerService implements OnApplicationBootstrap {
     if (shouldExtractMetadata && !selfWriteInProgress) {
       const startedAt = Date.now();
       try {
-        const regexApplied = await this.extractRegexMetadata(book.id, libraryId, relativePath, metadataSources, metadataPrecedence, regexContext);
+        const regexApplied = await this.extractRegexMetadata(
+          book.id,
+          libraryId,
+          { now: relativePath, before: winner?.previousRelPath },
+          metadataSources,
+          metadataPrecedence,
+          regexContext,
+        );
         if (!regexApplied) await this.extractFirstAvailableMetadataSource(book.id, metadataSources);
       } catch (error) {
         this.logger.warn(
@@ -2558,7 +2569,7 @@ export class ScannerService implements OnApplicationBootstrap {
    * scan sees anything to re-read. Resolves false when the library has no rules, leaving the
    * caller's plain file extraction in charge.
    */
-  async extractMetadataWithLibraryRules(bookId: number): Promise<boolean> {
+  async extractMetadataWithLibraryRules(bookId: number, previousRelPath?: string | null): Promise<boolean> {
     const book = await this.scannerRepo.findBookById(bookId);
     if (!book) return false;
     const settings = await this.scannerRepo.findLibrarySettings(book.libraryId);
@@ -2572,7 +2583,14 @@ export class ScannerService implements OnApplicationBootstrap {
     const precedence = settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT];
     const sources = this.buildMetadataExtractionSources(registered, winner, precedence);
     const context = createRegexScanContext(settings.regexMetadata);
-    const regexApplied = await this.extractRegexMetadata(book.id, book.libraryId, relativePath, sources, precedence, context);
+    const regexApplied = await this.extractRegexMetadata(
+      book.id,
+      book.libraryId,
+      { now: relativePath, before: previousRelPath },
+      sources,
+      precedence,
+      context,
+    );
     if (!regexApplied) await this.extractFirstAvailableMetadataSource(book.id, sources);
     return true;
   }
@@ -2603,18 +2621,23 @@ export class ScannerService implements OnApplicationBootstrap {
       sources.map((source) => ({ key: source.key, absolutePath: source.file.absolutePath, format: source.format })),
       result.metadata,
       rules.precedence,
-      { units: seriesUnitsApplyToPath(relativePath) },
+      {
+        units: seriesUnitsApplyToPath(relativePath),
+        ...(result.metadata.issue?.number === null
+          ? { seriesFolderNumber: (await this.regexMetadata.evaluate(FOLDER_SERIES_REGEX_METADATA, relativePath)).metadata.seriesIndex }
+          : {}),
+      },
     );
     return written === 'unreadable' ? 'file_unavailable' : written;
   }
 
   /** Re-applies regex rules after the watcher moved these books' files; books in libraries without rules are left alone. */
-  refreshRegexMetadataAfterMoveAsync(bookIds: number[]): void {
+  refreshRegexMetadataAfterMoveAsync(bookIds: number[], previousRelPaths?: ReadonlyMap<number, string | null>): void {
     void (async () => {
       for (const bookId of bookIds) {
         const startedAt = Date.now();
         try {
-          await this.extractMetadataWithLibraryRules(bookId);
+          await this.extractMetadataWithLibraryRules(bookId, previousRelPaths?.get(bookId));
         } catch (error) {
           this.logger.warn(
             `[scanner.regex_metadata_after_move] [fail] bookId=${bookId} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.name : 'Error'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - regex metadata refresh after move failed`,
@@ -2627,11 +2650,12 @@ export class ScannerService implements OnApplicationBootstrap {
   private async extractRegexMetadata(
     bookId: number,
     libraryId: number,
-    relativePath: string | undefined,
+    path: { now: string | undefined; before?: string | null },
     sources: MetadataExtractionSource[],
     precedence: string[],
     context?: RegexScanContext,
   ): Promise<boolean> {
+    const relativePath = path.now;
     if (!context?.config || context.disabled || !relativePath) return false;
     const startedAt = Date.now();
     let result: RegexMetadataPreview;
@@ -2661,7 +2685,12 @@ export class ScannerService implements OnApplicationBootstrap {
       sources.map((source) => ({ key: source.key, absolutePath: source.file.absolutePath, format: source.format })),
       result.metadata,
       precedence,
-      { units: seriesUnitsApplyToPath(relativePath) },
+      {
+        units: seriesUnitsApplyToPath(relativePath),
+        ...(result.metadata.issue && path.before && path.before !== relativePath
+          ? { previous: await this.regexMetadata.readIssue(context.config, path.before) }
+          : {}),
+      },
     );
     return true;
   }
@@ -3371,6 +3400,7 @@ export class ScannerService implements OnApplicationBootstrap {
       reassigned: byIno.bookId !== bookId,
       changed: !sizeUnchanged || !mtimeUnchanged,
       pathChanged: oldPathEntry?.relPath !== fileStat.relPath,
+      previousRelPath: oldPathEntry?.relPath,
       fileId: byIno.id,
       previousBookId: byIno.bookId !== bookId ? byIno.bookId : undefined,
     };
@@ -3455,6 +3485,7 @@ export class ScannerService implements OnApplicationBootstrap {
       reassigned: globalByIno.file.bookId !== bookId,
       changed: !sizeUnchanged || !mtimeUnchanged,
       pathChanged: globalByIno.file.relPath !== fileStat.relPath,
+      previousRelPath: globalByIno.file.relPath,
       fileId: globalByIno.file.id,
       previousBookId: globalByIno.file.bookId !== bookId ? globalByIno.file.bookId : undefined,
     };
@@ -3540,6 +3571,7 @@ export class ScannerService implements OnApplicationBootstrap {
           reassigned: byHash.bookId !== bookId,
           changed: false,
           pathChanged: byHash.relPath !== fileStat.relPath,
+          previousRelPath: byHash.relPath,
           fileId: byHash.id,
           previousBookId: byHash.bookId !== bookId ? byHash.bookId : undefined,
         };
@@ -3612,6 +3644,7 @@ export class ScannerService implements OnApplicationBootstrap {
           reassigned: globalByHash.file.bookId !== bookId,
           changed: false,
           pathChanged: globalByHash.file.relPath !== fileStat.relPath,
+          previousRelPath: globalByHash.file.relPath,
           fileId: globalByHash.file.id,
           previousBookId: globalByHash.file.bookId !== bookId ? globalByHash.file.bookId : undefined,
         };

@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import {
+  isMagazinesRegexMetadata,
+  type IssueNameReading,
   REGEX_METADATA_GROUPS,
   REGEX_METADATA_LIMITS,
   SERIES_INDEX_MAX_LENGTH,
@@ -12,6 +14,7 @@ import {
   type RegexMetadataDiagnosticCode,
   type RegexMetadataPreview,
   type RegexMetadataValidation,
+  readIssuePath,
   resolveRegexMetadataConfig,
   type SeriesUnit,
 } from '@bookorbit/types';
@@ -19,7 +22,7 @@ import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
 import { seriesUnitsApplyToPath } from '../../../common/utils/series-unit.utils';
 import { decideRegexFields } from './merge-regex-metadata';
 import { prepareRegexMetadataPath } from './regex-metadata-path';
-import type { RegexMetadataTask, RegexMetadataWorkerData, RegexMetadataWorkerMessage } from './regex-metadata-engine';
+import type { RegexEngineFields, RegexMetadataTask, RegexMetadataWorkerData, RegexMetadataWorkerMessage } from './regex-metadata-engine';
 
 const INTERACTIVE_QUEUE_LIMIT = 32;
 const TASK_CPU_LIMIT_MS = 100;
@@ -48,6 +51,26 @@ export interface FiledSeriesVolume extends IncomingSeriesVolume {
   seriesIndex: string;
 }
 
+/** An incoming file read as an issue of a magazine. */
+export interface IncomingIssue {
+  title?: string;
+  seriesName: string;
+  issue: IssueNameReading;
+}
+
+/** An incoming issue under the names a file naming pattern reads. */
+export function issuePatternMetadata({ title, seriesName, issue }: IncomingIssue) {
+  return {
+    ...(title ? { title } : {}),
+    seriesName,
+    seriesIndex: issue.number,
+    seriesUnit: 'issue' as const,
+    seriesVolumeIndex: issue.volume,
+    seriesMemberships: null,
+    ...(issue.date ? { publishedYear: Number(issue.date.date.slice(0, 4)) } : {}),
+  };
+}
+
 interface Task {
   input: RegexMetadataTask;
   resolve: (result: RegexMetadataPreview) => void;
@@ -61,6 +84,33 @@ interface Slot {
   cpuTimer?: ReturnType<typeof setTimeout>;
   wallTimer?: ReturnType<typeof setTimeout>;
   discarding?: boolean;
+}
+
+/**
+ * Reads the text an `issue` group captured. A path that names no magazine is not an issue, so the
+ * rule then counts as unmatched and the file keeps its own metadata. A date, number or title the rule
+ * captured on its own is the rule's word and wins over the reading.
+ */
+export function readIssueGroup(result: RegexMetadataPreview): RegexMetadataPreview {
+  const { issuePath, ...metadata } = result.metadata as RegexEngineFields;
+  if (issuePath === undefined) return result;
+  const reading = readIssuePath(issuePath, { seriesName: metadata.seriesName });
+  if (!reading.seriesName) return { ...result, matched: false, ruleIndex: null, groups: {}, metadata: {} };
+  if (metadata.publishedDate) {
+    reading.date = { date: metadata.publishedDate, precision: 'day', endDate: null };
+    reading.twoWay = null;
+  }
+  if (metadata.seriesIndex) {
+    reading.number = metadata.seriesIndex;
+    reading.numberEnd = null;
+    reading.volume = metadata.seriesVolumeIndex ?? null;
+  }
+  return { ...result, metadata: { title: metadata.title ?? reading.title, seriesName: reading.seriesName, issue: reading } };
+}
+
+function wholePathMatch(inputPath: string): RegexMetadataPreview {
+  const metadata: RegexEngineFields = { issuePath: inputPath };
+  return { inputPath, matched: true, ruleIndex: 0, groups: { issue: inputPath }, metadata, diagnostics: [] };
 }
 
 @Injectable()
@@ -95,13 +145,34 @@ export class RegexMetadataService implements OnModuleDestroy {
     return { valid: result.diagnostics.length === 0, diagnostics: result.diagnostics };
   }
 
-  preview(config: RegexMetadataConfig, relativePath: string): Promise<RegexMetadataPreview> {
-    return this.run({ config, inputPath: prepareRegexMetadataPath(relativePath) }, true);
+  async preview(config: RegexMetadataConfig, relativePath: string): Promise<RegexMetadataPreview> {
+    return readIssueGroup(await this.run({ config, inputPath: prepareRegexMetadataPath(relativePath) }, true));
   }
 
   /** Scanner entry point: never refused for a full queue, and retried once after a pool failure. */
-  evaluate(config: RegexMetadataConfig, relativePath: string): Promise<RegexMetadataPreview> {
-    return this.runWithRetry({ config, inputPath: prepareRegexMetadataPath(relativePath) });
+  async evaluate(config: RegexMetadataConfig, relativePath: string): Promise<RegexMetadataPreview> {
+    const inputPath = prepareRegexMetadataPath(relativePath);
+    // The magazines rule is BookOrbit's own and takes the whole path, so it needs no guarded worker.
+    if (isMagazinesRegexMetadata(config) && !this.stopped) return readIssueGroup(wholePathMatch(inputPath));
+    return readIssueGroup(await this.runWithRetry({ config, inputPath }));
+  }
+
+  /** The issue a library's rules read from a path, or null when they read none. */
+  async readIssue(config: RegexMetadataConfig, relativePath: string): Promise<IssueNameReading | null> {
+    try {
+      return (await this.evaluate(config, relativePath)).metadata.issue ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Reads a path as an issue of one magazine, for an issue whose library has no magazine rule. */
+  readIssueName(relativePath: string, magazineName: string): IssueNameReading | null {
+    try {
+      return readIssuePath(prepareRegexMetadataPath(relativePath), { seriesName: magazineName });
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -130,6 +201,35 @@ export class RegexMetadataService implements OnModuleDestroy {
       const error = err instanceof Error ? err : new Error(String(err));
       this.logger.warn(
         `[regex_metadata.incoming_volume] [fail] file="${sanitizeLogValue(file.fileName)}" durationMs=${Date.now() - startedAt} errorClass=${error.name} error="${sanitizeLogValue(error.message)}" - volume not read; filing without it`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * What a library of magazines reads from the name of a file that is not a book yet. With a magazine
+   * given, the name is read as if the file already sat in that magazine's folder. Null when the
+   * library has no magazine rule, or when nothing says which magazine it is.
+   */
+  async readIncomingIssue(
+    config: RegexMetadataConfig | null | undefined,
+    { fileName, seriesName }: { fileName: string; seriesName?: string | null },
+  ): Promise<IncomingIssue | null> {
+    const rules = resolveRegexMetadataConfig(config);
+    if (!rules || !isMagazinesRegexMetadata(rules)) return null;
+    const magazine = seriesName?.trim();
+    const folder = magazine?.replace(/[/\\:]/g, ' ').trim();
+    const startedAt = Date.now();
+    try {
+      const { metadata, diagnostics } = await this.evaluate(rules, folder ? `${folder}/${fileName}` : fileName);
+      const failure = diagnostics.find((entry) => entry.code !== 'invalid_value');
+      if (failure) throw new Error(failure.code);
+      const name = magazine || metadata.seriesName;
+      return metadata.issue && name ? { title: metadata.title, seriesName: name, issue: metadata.issue } : null;
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.logger.warn(
+        `[regex_metadata.incoming_issue] [fail] file="${sanitizeLogValue(fileName)}" durationMs=${Date.now() - startedAt} errorClass=${error.name} error="${sanitizeLogValue(error.message)}" - issue not read; filing as a book`,
       );
       return null;
     }

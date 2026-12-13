@@ -16,7 +16,7 @@ import { inspectEpubMediaOverlayFields } from '../reader/epub/epub-media-overlay
 export type FileEventResult =
   | { type: 'book-missing'; libraryId: number; bookIds: number[] }
   | { type: 'book-restored'; libraryId: number; bookIds: number[] }
-  | { type: 'book-moved'; libraryId: number; bookIds: number[] }
+  | { type: 'book-moved'; libraryId: number; bookIds: number[]; previousRelPaths?: ReadonlyMap<number, string | null> }
   | { type: 'book-transferred'; fromLibraryId: number; toLibraryId: number; bookIds: number[] }
   | { type: 'scan-required'; scope: 'file' | 'directory' }
   | { type: 'noop' };
@@ -467,7 +467,7 @@ export class FileEventProcessorService {
     this.logger.log(
       `[scanner.file_event.move] [end] libraryId=${rowLibraryId} bookId=${file.bookId} from="${sanitizeLogValue(file.absolutePath)}" to="${sanitizeLogValue(newAbsolutePath)}" - moved file detected`,
     );
-    return { type: 'book-moved', libraryId: rowLibraryId, bookIds: [file.bookId] };
+    return { type: 'book-moved', libraryId: rowLibraryId, bookIds: [file.bookId], previousRelPaths: new Map([[file.bookId, file.relPath]]) };
   }
 
   private statToFileInfo(s: FsStat): { ino: bigint; sizeBytes: number; mtime: Date } {
@@ -502,6 +502,7 @@ export class FileEventProcessorService {
     if (!entries) return { type: 'scan-required', scope: 'directory' };
 
     const movedBookIds: number[] = [];
+    const previousRelPaths = new Map<number, string | null>();
     let detectedLibraryId: number | null = null;
     let contentFound = false;
     let scanRequired = false;
@@ -531,6 +532,7 @@ export class FileEventProcessorService {
       const result = await this.detectMovedFile(fullPath, s, scopeLibraryId);
       if (result.type === 'book-moved') {
         movedBookIds.push(...result.bookIds);
+        for (const [bookId, relPath] of result.previousRelPaths ?? []) previousRelPaths.set(bookId, relPath);
         detectedLibraryId = result.libraryId;
       } else if (result.type === 'noop') {
         scanRequired = true;
@@ -543,7 +545,7 @@ export class FileEventProcessorService {
     this.logger.log(
       `[scanner.file_event.move_dir] [end] libraryId=${detectedLibraryId} dirPath="${sanitizeLogValue(dirPath)}" movedCount=${movedBookIds.length} - moved books detected in directory`,
     );
-    return { type: 'book-moved', libraryId: detectedLibraryId, bookIds: movedBookIds };
+    return { type: 'book-moved', libraryId: detectedLibraryId, bookIds: movedBookIds, previousRelPaths };
   }
 
   private pickPrimaryFile<T extends { id: number; format: string | null; sizeBytes: number | null; mediaOverlayAvailable?: boolean | null }>(

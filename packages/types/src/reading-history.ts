@@ -1,5 +1,6 @@
 import type { ReadingAttemptOutcome } from "./book";
 import type { CawpileRating } from "./cawpile";
+import type { BookIssue } from "./periodical";
 import type { ReadingSessionSource } from "./reading-session";
 import type { ReadingSessionSourceBucket } from "./reading-session-source-bucket";
 
@@ -20,6 +21,8 @@ export type ReadingHistoryItem = {
   authors: string[];
   seriesName: string | null;
   seriesIndex: string | null;
+  /** The issue this book is, when `seriesName` is a magazine. Absent for any other book, and from servers that predate it. */
+  issue?: BookIssue;
   format: string | null;
   pageCount: number | null;
   coverVersion: string | null;

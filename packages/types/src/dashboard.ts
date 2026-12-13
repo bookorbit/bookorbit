@@ -1,4 +1,5 @@
 import type { BookCard } from "./book";
+import type { BookIssue } from "./periodical";
 
 export const SCROLLER_TYPE = {
   RECENTLY_ADDED: "recently-added",
@@ -145,6 +146,9 @@ export interface CurrentlyReadingBook {
   /** The EPUB carrying media overlays, when the book has one. Null means no read-along. */
   readAlongFileId: number | null;
   hasAudio: boolean;
+  /** The issue this book is of the magazine in `seriesName`. Both absent for any other book, and from servers that predate them. */
+  issue?: BookIssue;
+  seriesName?: string;
 }
 
 export interface CurrentlyReadingWidgetData {

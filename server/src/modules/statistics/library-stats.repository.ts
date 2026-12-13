@@ -15,6 +15,7 @@ import {
   type StatisticsLens,
 } from '@bookorbit/types';
 
+import { magazineIssue, magazineIssueSql, type MagazineIssueRow } from '../../common/utils/published-date-precision.utils';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import {
@@ -24,6 +25,7 @@ import {
   bookGenres,
   bookMetadata,
   bookNarrators,
+  bookSeries,
   bookSeriesMemberships,
   books,
   genres,
@@ -142,7 +144,7 @@ export class LibraryStatsRepository {
         sql`select count(distinct ${bookAuthors.authorId})::int as count from ${bookAuthors} where ${bookAuthors.bookId} in ${this.scopedBookIds(scope)}`,
       ),
       this.db.execute<{ count: number }>(
-        sql`select count(distinct ${bookSeriesMemberships.seriesId})::int as count from ${bookSeriesMemberships} where ${bookSeriesMemberships.bookId} in ${this.scopedBookIds(scope)}`,
+        sql`select count(distinct ${bookSeriesMemberships.seriesId})::int as count from ${bookSeriesMemberships} inner join ${bookSeries} on ${bookSeries.id} = ${bookSeriesMemberships.seriesId} and ${bookSeries.kind} = 'books' where ${bookSeriesMemberships.bookId} in ${this.scopedBookIds(scope)}`,
       ),
     ]);
     const row = main[0];
@@ -272,13 +274,15 @@ export class LibraryStatsRepository {
 
   /** The books with the most bytes over every file they hold. */
   async biggestBooks(scope: LibraryStatsScope, limit: number) {
-    const result = await this.db.execute<{
-      book_id: number;
-      bytes: string;
-      title: string | null;
-      cover_source: string | null;
-      format: string | null;
-    }>(sql`
+    const result = await this.db.execute<
+      {
+        book_id: number;
+        bytes: string;
+        title: string | null;
+        cover_source: string | null;
+        format: string | null;
+      } & MagazineIssueRow
+    >(sql`
       with sized as (
         select ${bookFiles.bookId} as book_id, coalesce(sum(${bookFiles.sizeBytes}), 0)::bigint as bytes
         from ${bookFiles}
@@ -287,10 +291,11 @@ export class LibraryStatsRepository {
         order by 2 desc, 1 asc
         limit ${limit}
       )
-      select s.book_id, s.bytes, m.title, m.cover_source, ${formatKeySql(primaryFile.format)} as format
+      select s.book_id, s.bytes, m.title, m.cover_source, ${formatKeySql(primaryFile.format)} as format, ${magazineIssueSql('m', 'series')}
       from sized s
       inner join ${books} on ${books.id} = s.book_id
       left join ${bookMetadata} m on m.book_id = s.book_id
+      left join ${bookSeries} series on series.id = m.series_id
       left join ${bookFiles} ${sql.identifier('primary_file')} on ${primaryFile.id} = ${books.primaryFileId}
       order by s.bytes desc, s.book_id asc
     `);
@@ -300,6 +305,7 @@ export class LibraryStatsRepository {
       title: row.title ?? null,
       hasCover: row.cover_source !== null,
       format: row.format ?? null,
+      ...magazineIssue(row),
     }));
   }
 

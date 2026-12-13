@@ -244,6 +244,19 @@ describe('extractCbzMetadata', () => {
       expect(await extractCbzMetadata('/book.cbz')).toMatchObject({ goodreadsId: '111', comicvineId: '222' });
     });
 
+    it.each([
+      ['a year and month', '<Year>1928</Year><Month>7</Month>', null, 7],
+      ['a full date, which needs no month of its own', '<Year>1928</Year><Month>7</Month><Day>15</Day>', '1928-07-15', null],
+      ['a day that does not exist', '<Year>1928</Year><Month>2</Month><Day>31</Day>', null, 2],
+      ['a month that does not exist', '<Year>1928</Year><Month>13</Month>', null, null],
+      ['a month without a year', '<Month>7</Month>', null, null],
+      ['a year alone', '<Year>1928</Year>', null, null],
+    ])('reads the date from %s', async (_case, elements, publishedDate, publishedMonth) => {
+      mockZipFile(buildZipWithComicInfo(`<ComicInfo>${elements}</ComicInfo>`));
+
+      expect(await extractCbzMetadata('/book.cbz')).toMatchObject({ publishedDate, publishedMonth });
+    });
+
     it('truncates fractional year to integer', async () => {
       const xml = `<ComicInfo><Year>1986.5</Year></ComicInfo>`;
       mockZipFile(buildZipWithComicInfo(xml));
@@ -396,6 +409,17 @@ describe('extractCbzMetadata', () => {
       expect(r?.seriesIndex).toBe('3');
       expect(r?.publishedYear).toBe(2001);
       expect(r?.publisher).toBe('Image');
+    });
+
+    it.each([
+      [{ publicationYear: 1928, publicationMonth: 7 }, null, 7],
+      [{ publicationYear: 1928, publicationMonth: 7, publicationDay: 15 }, '1928-07-15', null],
+      [{ publicationYear: 1928 }, null, null],
+      [{ publicationMonth: 7 }, null, null],
+    ])('reads a date known to the month from %o', async (date, publishedDate, publishedMonth) => {
+      mockZipFile(buildZipCommentOnly(JSON.stringify({ 'ComicBookInfo/1.0': { series: 'JSON Series', credits: [], tags: [], ...date } })));
+
+      expect(await extractCbzMetadata('/book.cbz')).toMatchObject({ publishedDate, publishedMonth });
     });
 
     it('extracts the series length from numberOfIssues', async () => {

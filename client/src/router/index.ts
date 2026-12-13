@@ -703,6 +703,20 @@ export const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: '/magazines',
+        name: 'magazines',
+        component: () => import('@/features/series/views/MagazinesView.vue'),
+        meta: { titleRow: true, title: () => t('titles.magazines') },
+      },
+      {
+        path: '/magazines/:seriesId',
+        name: 'magazine-detail',
+        component: () => import('@/features/series/views/MagazineDetailView.vue'),
+        meta: {
+          title: (to) => fallbackById('titles.magazineItem', numericParam(to, 'seriesId')),
+        },
+      },
+      {
         path: '/genres',
         name: 'genres',
         component: () => import('@/features/taxonomy/views/TaxonomyIndexView.vue'),

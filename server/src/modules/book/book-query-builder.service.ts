@@ -36,14 +36,7 @@ import { isDateKey, resolveTimeZone, toDateKeyInTimeZone } from '../../common/ut
 import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { accentInsensitiveIlike, buildSearchPattern, escapeLikePattern } from '../../common/utils/accent-insensitive-search.utils';
-import {
-  compareSeriesIndexSql,
-  seriesIndexSortKey,
-  seriesIndexSortKeySql,
-  seriesOrderRankSql,
-  seriesVolumeSortKey,
-  seriesVolumeSortKeySql,
-} from '../../common/utils/series-index-sql.utils';
+import { compareSeriesIndexSql, seriesIndexSortKey, seriesIndexOrderBySql, seriesVolumeSortKey } from '../../common/utils/series-index-sql.utils';
 import { seriesUnitRank } from '../../common/utils/series-unit.utils';
 import * as schema from '../../db/schema';
 import { activeCoverSlotSql, coverMediaSql } from '../book-cover-store/book-cover-store.repository';
@@ -1247,6 +1240,7 @@ export class BookQueryBuilder {
           case when ${isCompleted} then true else false end as is_completed
         from ${books} b
         inner join ${bookMetadata} m on m.book_id = b.id
+        inner join ${bookSeries} bs on bs.id = m.series_id and bs.kind = 'books'
         left join ${bookFiles} bf on bf.id = b.primary_file_id
         left join ${readingProgress} rp on rp.book_file_id = bf.id and rp.user_id = ${userId}
         left join ${audiobookProgress} ab on ab.book_id = b.id and ab.user_id = ${userId}
@@ -1502,10 +1496,7 @@ export class BookQueryBuilder {
           parts.push(`sort_collection_position ${D} NULLS LAST`);
           break;
         case 'seriesIndex':
-          parts.push(`${seriesOrderRankSql('series_unit', 'series_index', D)} ${D}`);
-          parts.push(`${seriesVolumeSortKeySql('series_volume_index')} ${D}`);
-          parts.push(`${seriesIndexSortKeySql('series_index')} ${D} NULLS LAST`);
-          parts.push(`series_index COLLATE "C" ${D} NULLS LAST`);
+          parts.push(seriesIndexOrderBySql(null, D));
           if (!sort.some((s) => s.field === 'series')) {
             parts.push(`sort_title ${D} NULLS LAST`);
           }

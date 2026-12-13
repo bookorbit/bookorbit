@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Weight } from '@lucide/vue'
+import { creditText } from '@/features/series/lib/series-place-label'
 import ChartDrillDown from '../../components/ChartDrillDown.vue'
 import type { ChartDrillDownTarget } from '../../lib/chart-drill-down'
 import StatisticsCard from '../../shared/components/StatisticsCard.vue'
@@ -235,7 +236,7 @@ const insight = computed(() => {
             <span class="min-w-0">
               <span class="block truncate leading-[17px]">{{ titleOf(book.title) }}</span>
               <span class="text-muted-foreground block truncate text-xs leading-4">{{
-                book.authors.length ? book.authors.join(', ') : t('statistics.library.unknownAuthor')
+                creditText(t, book) || t('statistics.library.unknownAuthor')
               }}</span>
             </span>
             <span

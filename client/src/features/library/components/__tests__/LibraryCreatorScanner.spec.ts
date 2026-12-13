@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import { BOOK_FORMATS, FOLDER_SERIES_REGEX_METADATA } from '@bookorbit/types'
+import { BOOK_FORMATS, FOLDER_SERIES_REGEX_METADATA, MAGAZINES_REGEX_METADATA } from '@bookorbit/types'
 
 import LibraryCreatorScanner from '../LibraryCreatorScanner.vue'
 
@@ -124,7 +124,7 @@ describe('LibraryCreatorScanner', () => {
   it('offers series folders as a third layout that sets File as Book with folders as series', async () => {
     const wrapper = mountScanner()
     const layouts = wrapper.findAll('input[name="organization-mode"]').map((input) => (input.element as HTMLInputElement).value)
-    expect(layouts).toEqual(['book_per_folder', 'book_per_file', 'series_folders'])
+    expect(layouts).toEqual(['book_per_folder', 'book_per_file', 'series_folders', 'magazines'])
     expect(wrapper.text()).toContain('Uses File as Book')
 
     await wrapper.get('input[name="organization-mode"][value="series_folders"]').setValue()
@@ -216,5 +216,40 @@ describe('LibraryCreatorScanner', () => {
 
     expect(wrapper.emitted('update:regexMetadata')![1]).toEqual([custom])
     expect(wrapper.emitted('update:replacedRegexMetadata')![1]).toEqual([null])
+  })
+
+  it('offers magazines as a layout that sets File as Book with every file an issue', async () => {
+    const wrapper = mountScanner()
+
+    await wrapper.get('input[name="organization-mode"][value="magazines"]').setValue()
+
+    expect(wrapper.emitted('update:organizationMode')).toEqual([['book_per_file']])
+    expect(wrapper.emitted('update:regexMetadata')).toEqual([[MAGAZINES_REGEX_METADATA]])
+
+    await wrapper.setProps({ organizationMode: 'book_per_file', regexMetadata: MAGAZINES_REGEX_METADATA })
+    expect((wrapper.get('input[name="organization-mode"]:checked').element as HTMLInputElement).value).toBe('magazines')
+    expect(wrapper.get('[aria-labelledby="folder-series-title"]').attributes('aria-checked')).toBe('false')
+    expect(wrapper.text()).not.toContain('replaces the path rules set under Metadata')
+  })
+
+  it('switches straight from folders as series to magazines and still brings the custom rules back', async () => {
+    const custom = { rules: [{ pattern: '(?<series>[^/]+)/', flags: '' }] }
+    const wrapper = mountScanner({ organizationMode: 'book_per_file', regexMetadata: FOLDER_SERIES_REGEX_METADATA, replacedRegexMetadata: custom })
+
+    await wrapper.get('[aria-labelledby="magazines-title"]').trigger('click')
+    expect(wrapper.emitted('update:regexMetadata')).toEqual([[MAGAZINES_REGEX_METADATA]])
+    expect(wrapper.emitted('update:replacedRegexMetadata')).toBeUndefined()
+
+    await wrapper.setProps({ regexMetadata: MAGAZINES_REGEX_METADATA })
+    await wrapper.get('[aria-labelledby="magazines-title"]').trigger('click')
+    expect(wrapper.emitted('update:regexMetadata')![1]).toEqual([custom])
+  })
+
+  it('lets an existing File as Book library turn its files into issues', async () => {
+    const wrapper = mountScanner({ organizationMode: 'book_per_file', organizationModeLocked: true, regexMetadata: MAGAZINES_REGEX_METADATA })
+
+    expect(wrapper.get('[aria-labelledby="magazines-title"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.text()).toContain('Books already in this library become issues')
+    expect(wrapper.text()).toContain('2026-03.pdf')
   })
 })

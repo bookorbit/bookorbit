@@ -874,7 +874,7 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
       .insert(schema.bookSeries)
       .values({ name: seriesName, normalizedName })
       .onConflictDoUpdate({
-        target: schema.bookSeries.normalizedName,
+        target: [schema.bookSeries.normalizedName, schema.bookSeries.kind],
         set: { name: seriesName, updatedAt: new Date() },
       })
       .returning({ id: schema.bookSeries.id });

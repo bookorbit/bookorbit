@@ -48,6 +48,8 @@ const { t } = useI18n()
 const emit = defineEmits<{
   back: []
   pageChange: [pageNumber: number, totalPages: number, restored: boolean]
+  /** The last page in view, also for a document that opens on its only page and never changes. */
+  pageShown: [pageNumber: number, totalPages: number]
   retry: []
   settingsChange: [patch: Partial<PdfReaderSettings>]
   startReading: []
@@ -389,6 +391,13 @@ function handlePageChanged() {
   restoringPage = null
   emit('pageChange', range.end, pageCount.value, restored)
 }
+
+watch(
+  () => [pageRange.value.end, pageCount.value] as const,
+  ([end, total]) => {
+    if (initialPageRestored && total > 0) emit('pageShown', end, total)
+  },
+)
 
 function saveZoom(zoom: StageSettings['zoom']) {
   const patch = fromStageZoom(zoom)

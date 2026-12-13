@@ -74,6 +74,8 @@ export * from "./release-notes";
 export * from "./series";
 export * from "./series-index";
 export * from "./series-unit";
+export * from "./periodical";
+export * from "./issue-name";
 export * from "./table-layout";
 export * from "./series-collapse";
 export * from "./taxonomy";

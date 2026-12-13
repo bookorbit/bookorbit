@@ -6,7 +6,7 @@ import { mapWithConcurrency } from '../../common/utils/batch.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { BookReadService } from '../book/book-read.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
-import { assembleBookCards } from '../book/utils/assemble-book-cards';
+import { assembleBookCards, type CardSeriesMembershipRow } from '../book/utils/assemble-book-cards';
 import { SmartScopeService } from '../smart-scope/smart-scope.service';
 import { LibraryService } from '../library/library.service';
 import { DashboardRepository, type ScrollerSelectionOptions } from './dashboard.repository';
@@ -15,6 +15,12 @@ import { DASHBOARD_SCROLLER_MAX_LIMIT, type DashboardScrollerBatchDto, type Dash
 import { ScrollerType } from './dto/scroller-type.enum';
 
 const SCROLLER_QUERY_CONCURRENCY = 3;
+
+/** Shelves have always answered without the series memberships of books. Only an issue needs them, to say which one of its magazine it is. */
+function ofMagazineIssues(rows: CardSeriesMembershipRow[]): CardSeriesMembershipRow[] {
+  const issues = new Set(rows.filter((row) => row.kind === 'periodical').map((row) => row.bookId));
+  return rows.filter((row) => issues.has(row.bookId));
+}
 
 @Injectable()
 export class DashboardService {
@@ -30,11 +36,19 @@ export class DashboardService {
 
   private async loadCardsByIds(bookIds: number[], userId: number): Promise<BookCard[]> {
     if (bookIds.length === 0) return [];
-    const { rows, authorRows, fileRows, genreRows, progressRows, statusRows, narratorRows, tagRows } = await this.bookReadService.findCardsByBookIds(
-      bookIds,
-      userId,
+    const { rows, authorRows, fileRows, genreRows, progressRows, statusRows, narratorRows, tagRows, seriesMembershipRows } =
+      await this.bookReadService.findCardsByBookIds(bookIds, userId);
+    const cards = assembleBookCards(
+      rows,
+      authorRows,
+      fileRows,
+      genreRows,
+      progressRows,
+      statusRows,
+      narratorRows,
+      tagRows,
+      ofMagazineIssues(seriesMembershipRows),
     );
-    const cards = assembleBookCards(rows, authorRows, fileRows, genreRows, progressRows, statusRows, narratorRows, tagRows);
     await this.coverStore.enrichCardFaces(cards);
     const cardsById = new Map(cards.map((card) => [card.id, card]));
     return bookIds.map((id) => cardsById.get(id)).filter((card): card is BookCard => card != null);

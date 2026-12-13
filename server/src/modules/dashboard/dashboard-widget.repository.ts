@@ -26,6 +26,7 @@ import {
   bookGenres,
   bookMetadata,
   books,
+  bookSeries,
   genres,
   libraries,
   readingProgress,
@@ -36,6 +37,7 @@ import {
   userReadingDailyStats,
 } from '../../db/schema';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
+import { magazineIssue, magazineIssueColumns } from '../../common/utils/published-date-precision.utils';
 import { toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
 import { computeLongestStreak, computeStreakData, resolveResumeModes } from './dashboard-widget.calculations';
 import type { ResumeModeFile } from './dashboard-widget.calculations';
@@ -198,11 +200,13 @@ export class DashboardWidgetRepository {
         fileFormat: bookFiles.format,
         primaryFileId: books.primaryFileId,
         formatPriority: libraries.formatPriority,
+        ...magazineIssueColumns,
       })
       .from(userBookStatus)
       .innerJoin(books, eq(books.id, userBookStatus.bookId))
       .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .leftJoin(bookSeries, eq(bookSeries.id, bookMetadata.seriesId))
       .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
       .leftJoin(readingProgress, and(isNotNull(bookFiles.id), eq(readingProgress.bookFileId, bookFiles.id), eq(readingProgress.userId, userId)))
       .leftJoin(audiobookProgress, and(eq(audiobookProgress.bookId, books.id), eq(audiobookProgress.userId, userId)))
@@ -267,6 +271,7 @@ export class DashboardWidgetRepository {
       fileId: row.fileId ?? null,
       fileFormat: row.fileFormat ?? null,
       ...resolveResumeModes(filesByBookId.get(row.bookId) ?? [], row.primaryFileId, row.formatPriority as string[] | null),
+      ...magazineIssue(row),
     }));
 
     return { books: result };
@@ -373,7 +378,9 @@ export class DashboardWidgetRepository {
         .select({ count: sql<number>`count(distinct ${bookMetadata.seriesId})::int` })
         .from(bookMetadata)
         .innerJoin(books, eq(books.id, bookMetadata.bookId))
-        .where(and(isNotNull(bookMetadata.seriesId), libraryFilter, ...cfClauses)),
+        // Magazines have a page of their own, and the Series page this number leads to leaves them out.
+        .innerJoin(bookSeries, and(eq(bookSeries.id, bookMetadata.seriesId), eq(bookSeries.kind, 'books')))
+        .where(and(libraryFilter, ...cfClauses)),
       this.db
         .select({ total: sql<number>`coalesce(sum(${bookFiles.sizeBytes}), 0)::bigint` })
         .from(bookFiles)

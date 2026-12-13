@@ -6,6 +6,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { refreshPrimaryAuthorSortNamesForBooks } from '../../db/book-author-sort-key';
 import { bumpKoreaderHashRevisions, deleteBookFilesWithHashInvalidation, deleteBooksWithHashInvalidation } from '../../db/book-file-hash-history';
 import * as schema from '../../db/schema';
+import { syncIssueOrderDates } from '../../db/series-order-date-sql';
 import type { BookMergeSnapshot } from '../../db/schema';
 import { selectMovedPrimary } from '../../common/utils/primary-file-selection.utils';
 import { cawpileColumnListSql, cawpileColumns, cawpileCopySql, cawpileFromColumns, cawpileSelection } from '../../common/utils/cawpile.utils';
@@ -216,6 +217,12 @@ export class BookConsolidationRepository {
       select ${targetBookId}::int, series_id, series_index, series_unit, series_volume_index, display_order, created_at, now()
       from book_series_memberships where book_id = ${sourceBookId}
     `);
+  }
+
+  /** A magazine issue sits at its date, and the merge may have taken the date, the magazine or both from the other book. */
+  async syncIssueOrderDate(tx: ConsolidationTx, bookId: number): Promise<void> {
+    await tx.update(schema.bookMetadata).set({ seriesOrderDate: null }).where(eq(schema.bookMetadata.bookId, bookId));
+    await syncIssueOrderDates(tx, [bookId]);
   }
 
   async uniteGenres(tx: ConsolidationTx, targetBookId: number, sourceBookId: number, excludeGenreIds: number[]): Promise<void> {

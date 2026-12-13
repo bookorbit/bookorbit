@@ -149,10 +149,13 @@ export class RecommendationService {
       }
 
       const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
-      const rows = await this.recRepo.findSeriesBooks(series.id, libraryIds, user.isSuperuser ? undefined : user.contentFilters, {
-        userId: user.id,
-        openBookId: bookId,
-      });
+      const rows = await this.recRepo.findSeriesBooks(
+        series.id,
+        libraryIds,
+        user.isSuperuser ? undefined : user.contentFilters,
+        { userId: user.id, openBookId: bookId },
+        series.kind === 'periodical' ? { openBookId: bookId, orderDate: series.orderDate } : undefined,
+      );
 
       this.logger.log(
         `[${SERIES_BOOKS_EVENT}] [end] bookId=${bookId} durationMs=${Date.now() - startedAt} seriesId=${series.id} seriesName="${sanitizeLogValue(series.name ?? '')}" resultCount=${rows.length} - series books lookup completed`,
@@ -169,6 +172,7 @@ export class RecommendationService {
           authors: r.authorNames,
           isAudiobook: r.isAudiobook,
           isComic: r.isComic,
+          ...(r.issue ? { issue: r.issue } : {}),
         })),
         user.id,
       );

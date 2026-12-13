@@ -8076,7 +8076,8 @@
         "editions": "Editions",
         "moreInSeries": "More in Series",
         "byAuthor": "By Author",
-        "similarBooks": "Similar Books"
+        "similarBooks": "Similar Books",
+        "moreIssues": "More issues"
       },
       "recommended": {
         "moreLikeThis": "More Like This"
@@ -10136,7 +10137,8 @@
         "volumeIndexLabel": "Volume this belongs to",
         "volumeIndexPlaceholder": "Vol.",
         "volumeIndexHint": "The volume this chapter or issue belongs to. Issue numbers that restart in each volume sort volume by volume.",
-        "invalidVolumeIndex": "Enter the volume number as digits, such as 2."
+        "invalidVolumeIndex": "Enter the volume number as digits, such as 2.",
+        "kindMagazine": "Magazine"
       },
       "storyGuide": {
         "title": "Story guide",
@@ -13237,7 +13239,8 @@
         "hide": "Hide",
         "alwaysShown": "{name} is always shown",
         "returnsWithWork": "Shows when work is waiting"
-      }
+      },
+      "magazines": "Magazines"
     },
     "selectionActionBar": {
       "setReadingStatus": "Set reading status",
@@ -13334,7 +13337,8 @@
         "series": "{count, plural, one {# series} other {# series}}",
         "scanned": "Scanned {time}",
         "scanningProgress": "Scanning {processed} / {total}",
-        "syncsToKobo": "Syncs to Kobo"
+        "syncsToKobo": "Syncs to Kobo",
+        "magazines": "{count, plural, one {# magazine} other {# magazines}}"
       },
       "switcher": {
         "open": "Switch from {name}",
@@ -14631,6 +14635,9 @@
           "seriesFolders": {
             "title": "Series folders",
             "uses": "Uses File as Book"
+          },
+          "magazines": {
+            "title": "Magazines"
           }
         },
         "addedAt": {
@@ -14700,7 +14707,9 @@
           "folderResult": "One book with two formats",
           "fileResult": "Three books, one per file",
           "seriesHint": "Every file is its own book, and the folder it sits in is its series, the layout Komga and Kavita use. Best for comics and manga.",
-          "seriesResult": "Two series, one book per file"
+          "seriesResult": "Two series, one book per file",
+          "magazinesHint": "Every file is one issue, and the folder it sits in is its magazine. Issues are placed by the date in their name. Best for magazines and newspapers.",
+          "magazinesResult": "Two magazines, one issue per file"
         },
         "import": {
           "title": "Import",
@@ -14731,6 +14740,13 @@
           "replacesCustom": "Turning this on replaces the path rules set under Metadata. Turning it off again before you save brings them back.",
           "existingBooks": "Books already in this library get these series when you apply the rules to them under Metadata.",
           "previewSeries": "Series"
+        },
+        "magazines": {
+          "toggle": "Files are magazine issues",
+          "hintOn": "Each file becomes an issue, placed by the date and number in its name. The folder names the magazine. An issue without a clear date stays undated until you set one on the magazine's page.",
+          "hintOff": "Turn this on for magazines and newspapers, so issues are ordered by date instead of by number.",
+          "existingBooks": "Books already in this library become issues when you apply the rules to them under Metadata.",
+          "previewMagazine": "Magazine"
         }
       },
       "metadata": {
@@ -14826,12 +14842,16 @@
             "seriesUnit": "Series kind",
             "seriesVolumeIndex": "Volume number",
             "publishedYear": "Published year",
-            "publishedDate": "Published date"
+            "publishedDate": "Published date",
+            "issue": "Issue"
           },
           "preset": {
             "title": "Folders are series",
             "hint": "Rules for one folder per series and one file per volume, chapter or issue, as Komga and Kavita expect. They replace the rules below.",
-            "apply": "Use these rules"
+            "apply": "Use these rules",
+            "heading": "Ready-made rules",
+            "magazinesTitle": "Files are magazine issues",
+            "magazinesHint": "One rule that reads the magazine, date and number from the whole path. It replaces the rules below."
           },
           "reapply": {
             "action": "Apply rules to existing books",
@@ -16414,7 +16434,9 @@
         "numbered": "#{index} {title}",
         "positioned": "{position} {title}",
         "untitled": "Untitled",
-        "autoAdvanceHint": "Turn the page again to continue"
+        "autoAdvanceHint": "Turn the page again to continue",
+        "dismiss": "Hide the next issue",
+        "eyebrowIssue": "Next issue"
       },
       "notes": {
         "title": "Notes",
@@ -19522,7 +19544,9 @@
     "aiActivity": "AI activity",
     "aiStoryGuides": "Story guides",
     "jobs": "Jobs",
-    "importedGuides": "Imported story guides"
+    "importedGuides": "Imported story guides",
+    "magazines": "Magazines",
+    "magazineItem": "Magazine"
   },
   "tts": {
     "readerControls": {
@@ -19676,7 +19700,8 @@
       "smartScope": "Smart scope",
       "collection": "Collection",
       "page": "Page",
-      "setting": "Setting"
+      "setting": "Setting",
+      "magazine": "Magazine"
     },
     "showAllBooks": "{count, plural, one {Show # book} other {Show all # books}}",
     "showAllAuthors": "{count, plural, one {Show # author} other {Show all # authors}}",
@@ -20691,5 +20716,218 @@
       "failed": "Couldn't export the story guides."
     },
     "dismiss": "Dismiss"
+  },
+  "magazines": {
+    "title": "Magazines",
+    "issue": {
+      "number": "No. {number}",
+      "volumeNumber": "Vol. {volume} No. {number}",
+      "special": "Special",
+      "noDate": "No date",
+      "date": "Issue date",
+      "datePlaceholder": "December 1930",
+      "dateUnreadable": "Write a date such as December 1930 or Mar 12, 1927."
+    },
+    "issueCount": "{count, plural, one {# issue} other {# issues}}",
+    "issuesInYears": "{issues, plural, one {# issue} other {# issues}} · {years}",
+    "status": {
+      "read": "Read",
+      "unread": "Unread",
+      "progress": "{percent} read"
+    },
+    "list": {
+      "searchPlaceholder": "Search magazines",
+      "statusLabel": "Filter magazines by reading status",
+      "columnMagazine": "Magazine",
+      "columnIssues": "Issues",
+      "columnLatest": "Latest issue",
+      "sortIssueCount": "Issue Count",
+      "sortLatestIssue": "Latest Issue",
+      "legend": "Issue colours",
+      "latest": "{count, plural, one {# issue} other {# issues}} · latest {issue}",
+      "rowLabel": "{name}, {read} of {total} issues read",
+      "rowLabelLatest": "{name}, {read} of {total} issues read, latest issue {issue}",
+      "noMatch": "No magazines match your filters.",
+      "empty": "No magazines yet.",
+      "emptyHint": "Magazines come from a library that is set up for them.",
+      "loadFailed": "Couldn't load the magazines."
+    },
+    "card": {
+      "label": "Magazine",
+      "row": "Magazine row",
+      "open": "Open magazine"
+    },
+    "detail": {
+      "pageTitle": "Magazine",
+      "pageTitleNamed": "Magazine · {name}",
+      "entityName": "Magazine",
+      "loading": "Loading magazine...",
+      "loadFailed": "Couldn't load this magazine.",
+      "issues": "Issues",
+      "issuesOf": "Issues of {year}",
+      "issuesWithoutDate": "Issues without a date",
+      "issueDates": "Issue dates",
+      "undatedCount": "{count, plural, one {# issue without a date} other {# issues without a date}}",
+      "latestIssue": "Latest issue",
+      "reading": "Reading",
+      "openAll": "Open all",
+      "closeAll": "Close all",
+      "groupByYear": "Group by year",
+      "sortIssueDate": "Issue date",
+      "span": "{first} to {last}",
+      "specials": "{count, plural, one {# special} other {# specials}}",
+      "needAnswer": "{count, plural, one {# needs one answer} other {# need one answer}}",
+      "giveNoDate": "{count, plural, one {# gives no date} other {# give no date}}",
+      "noClearDate": "No clear date in the file names",
+      "allRead": "All read",
+      "total": "{issues, plural, one {# issue} other {# issues}} in {years, plural, one {# year} other {# years}}",
+      "issuesFailed": "Couldn't load these issues.",
+      "empty": "No issues in this library",
+      "nothingToEdit": "There are no issues here you can edit.",
+      "readOf": "{read} of {total} read",
+      "sortIssueNumber": "Issue number"
+    },
+    "dates": {
+      "title": "Issue dates",
+      "summary": "{name} · {count, plural, one {# issue} other {# issues}} · {undated, plural, =0 {all with a date} one {# without a date} other {# without a date}}",
+      "empty": "This magazine has no issues that can be edited.",
+      "saved": "{count, plural, one {# issue updated} other {# issues updated}}",
+      "savedAnswer": "Answer saved",
+      "skipped": "{count, plural, one {# issue is locked and stayed as it was.} other {# issues are locked and stayed as they were.}}",
+      "question": {
+        "label": "How to read {example}",
+        "endLike": "{count, plural, one {# name ends like this: {example}} other {# names end like this: {example}}}",
+        "lookLike": "{count, plural, one {# name looks like this: {example}} other {# names look like this: {example}}}",
+        "storedLike": "Names that look like this: {example}",
+        "meaning": "What does the {number} mean?",
+        "whichMonth": "Which number is the month?",
+        "change": "Change",
+        "filled": "{count, plural, one {# date filled in.} other {# dates filled in.}}",
+        "future": "New files of this magazine are read the same way.",
+        "reread": "Dates read from these names change when you save.",
+        "either": "{first} or {second}",
+        "numberOfYear": "{number} of {year}",
+        "answers": {
+          "month": "A month",
+          "issue": "An issue number",
+          "months": "A second month",
+          "day": "A day",
+          "monthFirst": "The first",
+          "dayFirst": "The second"
+        },
+        "readAs": {
+          "month": "Read as months.",
+          "issue": "Read as issue numbers.",
+          "months": "Read as double issues.",
+          "day": "Read as days.",
+          "monthFirst": "Read as month first.",
+          "dayFirst": "Read as day first."
+        },
+        "lookLikeMinimum": "{count, plural, one {At least # name looks like this: {example}} other {At least # names look like this: {example}}}",
+        "filledMinimum": "{count, plural, one {At least # date filled in.} other {At least # dates filled in.}}"
+      },
+      "offer": {
+        "some": "{count, plural, one {# name gives a date that is not used yet.} other {# names give a date that is not used yet.}}",
+        "unknown": "Some names give a date that is not used yet.",
+        "use": "Use these dates",
+        "useDate": "Use {date}",
+        "useOf": "Use {date} for {file}",
+        "inName": "{date}, from the name"
+      },
+      "tabs": {
+        "label": "Show",
+        "undated": "Without a date",
+        "all": "All",
+        "select": "Select"
+      },
+      "fill": {
+        "label": "Fill the selected dates in order",
+        "hint": "Select issues to fill their dates in order",
+        "selected": "{count, plural, one {# selected} other {# selected}}",
+        "from": "from",
+        "every": "every",
+        "to": "to",
+        "start": "First date",
+        "startLabel": "Date of the first selected issue",
+        "intervalLabel": "Time between two issues",
+        "fill": "Fill {range}",
+        "fillDates": "Fill dates",
+        "loading": "Loading {done} of {total}",
+        "tooFar": "The last date would be too far in the future.",
+        "interval": {
+          "day": "day",
+          "week": "week",
+          "twoWeeks": "two weeks",
+          "month": "month",
+          "twoMonths": "two months",
+          "quarter": "quarter",
+          "year": "year"
+        }
+      },
+      "table": {
+        "file": "File",
+        "date": "Date",
+        "number": "Number",
+        "label": "Name on the cover",
+        "special": "Special",
+        "volume": "v{volume} #",
+        "addDate": "Add a date",
+        "noDateYet": "No date yet",
+        "select": "Select {file}",
+        "selectAll": "Select all {count}",
+        "clear": "Clear the selection",
+        "dateOf": "Date of {file}",
+        "numberOf": "Number of {file}",
+        "labelOf": "Name on the cover of {file}",
+        "isSpecial": "{file} is a special issue"
+      },
+      "locked": {
+        "date": "The date is locked. Unlock it on the issue's page to change it here.",
+        "number": "The number is locked. Unlock it on the issue's page to change it here.",
+        "short": "Locked"
+      },
+      "errors": {
+        "date": "This date cannot be read. Write it like {month} or {day}.",
+        "between": "This could be {first} or {second}. Write the month as a word.",
+        "number": "This number cannot be read. Write it like 57 or 7-8.",
+        "dateShort": "This date cannot be read.",
+        "numberShort": "This number cannot be read."
+      },
+      "editor": {
+        "back": "Back to the list",
+        "done": "Done"
+      },
+      "foot": {
+        "waiting": "{count, plural, one {# issue sits under \"No date\" until it gets one.} other {# issues sit under \"No date\" until they get one.}}",
+        "complete": "Every issue has a date.",
+        "ready": "{count, plural, one {# date ready to save.} other {# dates ready to save.}}",
+        "readyOthers": "{count, plural, one {# change ready to save.} other {# changes ready to save.}}",
+        "readyBoth": "{dates, plural, one {# date} other {# dates}} and {others, plural, one {# other change} other {# other changes}} ready to save.",
+        "readyAnswer": "The new answer is ready to save.",
+        "left": "{count, plural, one {# still without one; it stays under \"No date\".} other {# still without one; they stay under \"No date\".}}",
+        "unreadable": "{count, plural, one {# entry cannot be read.} other {# entries cannot be read.}}",
+        "unreadableHint": "Write dates like {month} or {day}.",
+        "show": "Show it",
+        "saveDates": "{count, plural, one {Save # date} other {Save # dates}}",
+        "saveChanges": "{count, plural, one {Save # change} other {Save # changes}}",
+        "saving": "Saving {done} of {total}",
+        "stop": "Stop",
+        "readyMinimum": "{count, plural, one {At least # date ready to save.} other {At least # dates ready to save.}}"
+      },
+      "failure": {
+        "open": "The issues could not be loaded.",
+        "load": "Some issues could not be loaded.",
+        "save": "The dates could not be saved. Everything entered is still here.",
+        "gone": "Some of these issues are no longer in this magazine.",
+        "reload": "Reload the list",
+        "lost": "{count, plural, one {# change was dropped because its issue is gone.} other {# changes were dropped because their issues are gone.}}"
+      },
+      "discard": {
+        "title": "Discard these dates?",
+        "description": "The dates and answers entered here have not been saved.",
+        "confirm": "Discard",
+        "keep": "Keep editing"
+      }
+    }
   }
 }

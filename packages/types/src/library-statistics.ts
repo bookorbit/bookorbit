@@ -1,5 +1,6 @@
 import type { ReadStatus } from "./book";
 import { languageSubtagOf } from "./language";
+import type { BookIssue } from "./periodical";
 import type { SeriesVolumeStatus } from "./series";
 import type { LibraryStatisticsChartId } from "./statistics";
 
@@ -356,6 +357,9 @@ export interface LibraryStatsBiggestBook {
   bytes: number;
   hasCover: boolean;
   coverVersion: string | null;
+  /** The issue this book is of the magazine in `seriesName`. Both absent for any other book. */
+  issue?: BookIssue;
+  seriesName?: string;
 }
 
 export interface LibraryStatsStorageResponse extends LibraryStatsScoped {

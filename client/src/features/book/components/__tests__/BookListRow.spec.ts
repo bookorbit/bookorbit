@@ -2,7 +2,7 @@ import { config, mount, RouterLinkStub } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import type { MockInstance } from 'vitest'
 import BookListRow from '../BookListRow.vue'
-import type { BookCard } from '@bookorbit/types'
+import type { BookCard, BookIssue } from '@bookorbit/types'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 
 config.global.stubs = { ...config.global.stubs, RouterLink: RouterLinkStub }
@@ -353,6 +353,95 @@ describe('BookListRow collapsed series', () => {
     expect(cover.classes()).not.toContain('w-12')
     expect(wrapper.get('[data-testid="collapsed-series-list-row"]').text()).toContain('1 book')
     expect(wrapper.find('[data-testid="collapsed-series-progress"]').exists()).toBe(false)
+  })
+})
+
+describe('BookListRow for magazines', () => {
+  const december: BookIssue = {
+    date: '1930-12-01',
+    precision: 'month',
+    endDate: null,
+    number: '57',
+    numberEnd: null,
+    volume: null,
+    label: null,
+    special: false,
+  }
+  const membership = { seriesId: 99, seriesName: 'Amazing Stories', seriesIndex: '57', kind: 'periodical' as const }
+  const issueBook: BookCard = {
+    ...presentBook,
+    title: 'Amazing Stories 1930-12 No 57',
+    authors: [],
+    seriesId: 99,
+    seriesName: 'Amazing Stories',
+    seriesIndex: '57',
+    seriesMemberships: [membership as NonNullable<BookCard['seriesMemberships']>[number]],
+    publishedDate: '1930-12-01',
+    publishedYear: 1930,
+    issue: december,
+  }
+  const collapsedMagazine: BookCard = {
+    ...issueBook,
+    collapsedSeries: {
+      bookCount: 61,
+      readCount: 37,
+      coverBookIds: [152, 151, 150],
+      seriesLatestAddedAt: null,
+      kind: 'periodical',
+      firstYear: 1926,
+      lastYear: 1930,
+    },
+  }
+  const mountRow = (book: BookCard) => mount(BookListRow, { props: { book }, global: globalStubs })
+
+  it('counts issues and years for a collapsed magazine', () => {
+    const wrapper = mountRow(collapsedMagazine)
+
+    expect(wrapper.text()).toContain('Magazine')
+    expect(wrapper.text()).toContain('61 issues · 1926-1930')
+    expect(wrapper.text()).toContain('37 read')
+    expect(wrapper.text()).not.toMatch(/\bbooks\b|Series/)
+  })
+
+  it('opens the magazine page', async () => {
+    const wrapper = mountRow(collapsedMagazine)
+
+    await wrapper.get('[data-testid="collapsed-series-list-row"]').trigger('click')
+
+    expect(routerPushMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'magazine-detail', params: { seriesId: 99 } }))
+  })
+
+  it('names an issue by its date instead of its place in the series', () => {
+    const wrapper = mountRow(issueBook)
+
+    expect(wrapper.get('[data-testid="issue-line"]').text()).toBe('Amazing Stories · December 1930')
+    expect(wrapper.text()).not.toContain('#57')
+  })
+
+  it('does not name a day the issue does not have', () => {
+    expect(mountRow(issueBook).text()).not.toMatch(/Dec 1, 1930/)
+  })
+
+  it('falls back to the number, then to the magazine alone', () => {
+    const undated = { ...december, date: null, precision: null }
+
+    expect(
+      mountRow({ ...issueBook, issue: undated })
+        .get('[data-testid="issue-line"]')
+        .text(),
+    ).toBe('Amazing Stories · No. 57')
+
+    const nameless = mountRow({ ...issueBook, issue: { ...undated, number: null } })
+    expect(nameless.find('[data-testid="issue-line"]').exists()).toBe(false)
+    expect(nameless.text()).toContain('Amazing Stories')
+    expect(nameless.text()).not.toContain('#57')
+  })
+
+  it('keeps the place in the series for books', () => {
+    const wrapper = mountRow({ ...issueBook, issue: undefined, seriesMemberships: [{ ...membership, kind: 'books' } as never] })
+
+    expect(wrapper.text()).toContain('#57')
+    expect(wrapper.find('[data-testid="issue-line"]').exists()).toBe(false)
   })
 })
 

@@ -5,6 +5,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { preserveOutgoingChapters } from '../../../db/preserve-audiobook-revision';
 import { DB } from '../../../db';
 import { refreshPrimaryAuthorSortNamesForAuthors, refreshPrimaryAuthorSortNamesForBooks } from '../../../db/book-author-sort-key';
+import { touchesPublishedDate, withIssueDetails } from '../../../common/utils/published-date-precision.utils';
 import * as schema from '../../../db/schema';
 import { SeriesIdentityService } from '../../../common/services/series-identity.service';
 import { SeriesMembershipService } from '../../../common/services/series-membership.service';
@@ -95,6 +96,12 @@ function bookMetadataConflictSet(item: Record<string, unknown>): Record<string, 
       set[property] = sql.raw(`excluded.${column}`);
     }
   }
+  if (set.publishedDate !== undefined) {
+    // An imported date says nothing about its precision, so one that replaces another drops the old one's.
+    const unchanged = sql.raw('book_metadata.published_date IS NOT DISTINCT FROM excluded.published_date');
+    set.publishedDatePrecision = sql`CASE WHEN ${unchanged} THEN book_metadata.published_date_precision END`;
+    set.issueEndDate = sql`CASE WHEN ${unchanged} THEN book_metadata.issue_end_date END`;
+  }
   set.updatedAt = sql`now()`;
   return set;
 }
@@ -123,13 +130,20 @@ export class MigrationImportRepository {
       return this.withTransaction((repo) => repo.upsertBookMetadata(bookId, values));
     const shouldSyncSeries =
       Object.prototype.hasOwnProperty.call(values, 'seriesName') || Object.prototype.hasOwnProperty.call(values, 'seriesIndex');
-    const patch = await preserveOutgoingChapters(this.db, bookId, (await this.seriesIdentity?.resolveMetadataPatch(values, this.db)) ?? values, true);
+    const patch = await preserveOutgoingChapters(
+      this.db,
+      bookId,
+      (await this.seriesIdentity?.resolveMetadataPatch(values, this.db, { bookIds: [bookId] })) ?? values,
+      true,
+    );
     await this.db
       .insert(schema.bookMetadata)
       .values({ bookId, ...patch })
-      .onConflictDoUpdate({ target: schema.bookMetadata.bookId, set: patch });
+      .onConflictDoUpdate({ target: schema.bookMetadata.bookId, set: withIssueDetails(patch) });
     if (shouldSyncSeries) {
       await this.seriesMemberships?.syncPrimaryFromMetadata(bookId, this.db);
+    } else if (touchesPublishedDate(values)) {
+      await this.seriesMemberships?.syncOrderDates([bookId], this.db);
     }
   }
 
@@ -386,7 +400,12 @@ export class MigrationImportRepository {
         const shouldSyncSeries =
           Object.prototype.hasOwnProperty.call(item, 'seriesName') || Object.prototype.hasOwnProperty.call(item, 'seriesIndex');
         const patch = {
-          ...(await preserveOutgoingChapters(this.db, item.bookId, (await this.seriesIdentity?.resolveMetadataPatch(item, this.db)) ?? item, true)),
+          ...(await preserveOutgoingChapters(
+            this.db,
+            item.bookId,
+            (await this.seriesIdentity?.resolveMetadataPatch(item, this.db, { bookIds: [item.bookId] })) ?? item,
+            true,
+          )),
           bookId: item.bookId,
         };
         const set = bookMetadataConflictSet(patch);
@@ -396,6 +415,8 @@ export class MigrationImportRepository {
         });
         if (shouldSyncSeries) {
           await this.seriesMemberships?.syncPrimaryFromMetadata(item.bookId, this.db);
+        } else if (touchesPublishedDate(item)) {
+          await this.seriesMemberships?.syncOrderDates([item.bookId], this.db);
         }
       }
     }

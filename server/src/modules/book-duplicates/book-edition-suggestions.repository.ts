@@ -15,6 +15,9 @@ export type EditionSuggestionRow = EditionFactsRow & {
   series_index: string | null;
   series_unit: string | null;
   series_volume_index: string | null;
+  /** The date an issue is placed by; null for any book outside a magazine. */
+  series_order_date: string | null;
+  is_magazine: boolean;
   authors: string[];
   /** Authors and narrators in the spelling the candidate search compares, so it finds the same people. */
   person_keys: string[];
@@ -54,6 +57,8 @@ const ROW_COLUMNS = sql`
   ${bookMetadata.seriesIndex} AS series_index,
   ${bookMetadata.seriesUnit} AS series_unit,
   ${bookMetadata.seriesVolumeIndex} AS series_volume_index,
+  ${bookMetadata.seriesOrderDate}::text AS series_order_date,
+  EXISTS (SELECT 1 FROM book_series magazine WHERE magazine.id = ${bookMetadata.seriesId} AND magazine.kind = 'periodical') AS is_magazine,
   ARRAY(
     SELECT DISTINCT lower(f.format)
     FROM book_files f

@@ -1,4 +1,4 @@
-import type { SeriesUnit } from '@bookorbit/types';
+import type { IssueNameReading, SeriesUnit } from '@bookorbit/types';
 
 import type { ParsedCbzComicMetadata } from '../lib/cbz-metadata';
 
@@ -11,6 +11,8 @@ export interface ParsedBookData {
   publisher?: string | null;
   publishedDate?: string | null;
   publishedYear?: number | null;
+  /** Set by ComicInfo that gives a year and month and no day. Only a magazine issue can be stored that exactly. */
+  publishedMonth?: number | null;
   language?: string | null;
   seriesName?: string | null;
   seriesIndex?: string | null;
@@ -54,11 +56,15 @@ export interface ParsedBookData {
    */
   isFixedLayout?: boolean | null;
   comicMetadata?: ParsedCbzComicMetadata | null;
+  /** Set only by path rules that name a magazine issue. The series is then a magazine, and the date and number above are the issue's. */
+  issue?: IssueNameReading;
 }
 
 export interface FormatExtractOptions {
   /** False skips reading the cover; the result's cover is then null. */
   cover?: boolean;
+  /** False skips searching the pages for an ISBN, which no magazine issue has. */
+  isbn?: boolean;
 }
 
 export interface FormatExtractor {

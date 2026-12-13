@@ -1,6 +1,6 @@
 import { MOBI_BOOK_FILE_WRITE_FIELDS } from '@bookorbit/types';
 
-import type { BookWritePayload, BookWritePayloadKey } from '../../interfaces/book-write-payload.interface';
+import { type BookWritePayload, type BookWritePayloadKey, publishedDateText } from '../../interfaces/book-write-payload.interface';
 import { buildCoverImages, resolveCoverSlots } from './mobi-cover';
 import {
   EXTH_AUTHOR,
@@ -161,7 +161,7 @@ function buildManagedExthRecords(payload: BookWritePayload, fieldMask: ReadonlyS
 
   appendText(payload.publisher, 'publisher', EXTH_PUBLISHER);
   appendText(payload.description, 'description', EXTH_DESCRIPTION);
-  appendText(payload.publishedDate, 'publishedDate', EXTH_PUBLISHED_DATE);
+  appendText(publishedDateText(payload), 'publishedDate', EXTH_PUBLISHED_DATE);
   appendText(payload.language, 'language', EXTH_LANGUAGE);
 
   // MOBI has a single ISBN slot; prefer the more specific identifier.

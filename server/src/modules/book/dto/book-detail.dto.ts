@@ -2,6 +2,7 @@ import type {
   AudiobookChapter,
   AudiobookChapterSource,
   BookFileWriteStatus,
+  BookIssue,
   BookSeriesMembership,
   BookMetadataLockField,
   BookCommunityRating,
@@ -104,4 +105,6 @@ export class BookDetailDto {
   linkGroupId: number | null;
   linkIsLead: boolean;
   linkSelf: LinkedBookSummary | null;
+  /** The issue this book is, when it is in a magazine. */
+  issue?: BookIssue;
 }

@@ -2,7 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { type SQL, and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type {
+  BookIssue,
   ContentFilterRules,
+  PublishedDatePrecision,
   ReadingAttemptOutcome,
   ReadingHistoryItem,
   ReadingHistoryJournalEntry,
@@ -17,6 +19,7 @@ import { READING_HISTORY_UNDATED_MONTH } from '@bookorbit/types';
 
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { cawpileColumns, cawpileFromJson, cawpileJsonSql, type CawpileInput } from '../../common/utils/cawpile.utils';
+import { toBookIssue } from '../../common/utils/published-date-precision.utils';
 import { ratingColumns } from '../../common/utils/rating.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
@@ -29,6 +32,7 @@ import {
   bookJournalEntries,
   bookMetadata,
   books,
+  bookSeries,
   readingAttempts,
   readingSessions,
   userBookRatings,
@@ -67,6 +71,20 @@ const str = (value: unknown): string | null => (typeof value === 'string' ? valu
 const day = (value: unknown): string | null => (typeof value === 'string' ? value.slice(0, 10) : null);
 const iso = (value: unknown): string | null =>
   value instanceof Date ? value.toISOString() : typeof value === 'string' || typeof value === 'number' ? new Date(value).toISOString() : null;
+
+function issueOf(row: Row): BookIssue {
+  return toBookIssue({
+    publishedDate: day(row.published_date),
+    publishedYear: numOrNull(row.published_year),
+    publishedDatePrecision: row.published_date_precision as PublishedDatePrecision | null,
+    issueEndDate: day(row.issue_end_date),
+    issueNumberEnd: str(row.issue_number_end),
+    issueLabel: str(row.issue_label),
+    issueSpecial: row.issue_special as boolean | null,
+    seriesIndex: str(row.series_index),
+    seriesVolumeIndex: str(row.series_volume_index),
+  });
+}
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
@@ -219,6 +237,15 @@ export class ReadingHistoryRepository {
           ), '[]'::json) end as authors,
         ${bookMetadata.seriesName} as series_name,
         ${bookMetadata.seriesIndex} as series_index,
+        ${bookSeries.kind} as series_kind,
+        ${bookMetadata.seriesVolumeIndex} as series_volume_index,
+        ${bookMetadata.publishedDate}::text as published_date,
+        ${bookMetadata.publishedYear} as published_year,
+        ${bookMetadata.publishedDatePrecision} as published_date_precision,
+        ${bookMetadata.issueEndDate}::text as issue_end_date,
+        ${bookMetadata.issueNumberEnd} as issue_number_end,
+        ${bookMetadata.issueLabel} as issue_label,
+        ${bookMetadata.issueSpecial} as issue_special,
         coalesce((select ${bookFiles.format} from ${bookFiles} where ${bookFiles.id} = ${books.primaryFileId}), ${readingAttempts.bookFormatSnapshot}) as format,
         ${this.pages} as page_count,
         ${bookMetadata.updatedAt} as cover_version,
@@ -253,6 +280,7 @@ export class ReadingHistoryRepository {
       join numbered on numbered.id = ${readingAttempts.id}
       left join ${books} on ${books.id} = ${readingAttempts.bookId}
       left join ${bookMetadata} on ${bookMetadata.bookId} = ${readingAttempts.bookId}
+      left join ${bookSeries} on ${bookSeries.id} = ${bookMetadata.seriesId}
       left join lateral (
         select count(*)::int as sessions,
           coalesce(sum(${readingSessions.durationSeconds}), 0)::int as seconds,
@@ -269,6 +297,7 @@ export class ReadingHistoryRepository {
       authors: Array.isArray(row.authors) ? (row.authors as unknown[]).map(String) : [],
       seriesName: str(row.series_name),
       seriesIndex: str(row.series_index),
+      ...(row.series_kind === 'periodical' ? { issue: issueOf(row) } : {}),
       format: str(row.format),
       pageCount: numOrNull(row.page_count),
       coverVersion: iso(row.cover_version),

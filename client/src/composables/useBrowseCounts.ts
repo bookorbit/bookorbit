@@ -1,10 +1,17 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { createCoalescedFetch, createRequestGeneration } from '@/lib/async'
+import { storage } from '@/services/storage'
 import type { BrowseCounts } from '@bookorbit/types'
+
+const HAS_MAGAZINES_KEY = 'bookorbit:hasMagazines'
 
 const counts = ref<BrowseCounts | null>(null)
 const session = createRequestGeneration()
+
+// Remembered from the last visit, so the sidebar's Magazines row is there from the first paint and
+// does not push the rows below it down once the counts arrive.
+const hasMagazines = computed(() => (counts.value ? (counts.value.magazines ?? 0) > 0 : storage.get<unknown>(HAS_MAGAZINES_KEY, false) === true))
 
 const loadCounts = createCoalescedFetch(async (): Promise<void> => {
   const asked = session.current()
@@ -12,7 +19,9 @@ const loadCounts = createCoalescedFetch(async (): Promise<void> => {
     const res = await api('/api/v1/browse-counts')
     if (!res.ok) return
     const next: BrowseCounts = await res.json()
-    if (session.isCurrent(asked)) counts.value = next
+    if (!session.isCurrent(asked)) return
+    counts.value = next
+    storage.set(HAS_MAGAZINES_KEY, hasMagazines.value)
   } catch {
     // Badges are supplementary; a failure leaves them as they were.
   }
@@ -20,6 +29,7 @@ const loadCounts = createCoalescedFetch(async (): Promise<void> => {
 
 export function resetBrowseCounts(): void {
   session.invalidate()
+  storage.remove(HAS_MAGAZINES_KEY)
   counts.value = null
   loadCounts.clear()
 }
@@ -40,5 +50,5 @@ export function useBrowseCounts() {
     if (session.isCurrent(asked)) await loadCounts()
   }
 
-  return { counts, fetchCounts, refreshCounts }
+  return { counts, hasMagazines, fetchCounts, refreshCounts }
 }

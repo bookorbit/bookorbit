@@ -6,6 +6,17 @@ import { ReadingAttemptEventsService } from '../user-book-status/reading-attempt
 import { UserStatisticsRepository, type ActivitySessionRow } from './user-statistics.repository';
 import { UserStatisticsService } from './user-statistics.service';
 
+const JULY_1928 = {
+  date: '1928-07-01',
+  precision: 'month',
+  endDate: null,
+  number: '4',
+  numberEnd: null,
+  volume: null,
+  label: null,
+  special: false,
+} as const;
+
 function session(
   overrides: Partial<ActivitySessionRow> & Pick<ActivitySessionRow, 'id' | 'startedAt' | 'endedAt' | 'durationSeconds'>,
 ): ActivitySessionRow {
@@ -182,6 +193,8 @@ describe('UserStatisticsService My Reading routes', () => {
           lastReadAt: new Date('2026-04-07T21:00:00.000Z'),
           lastSessionType: 'read',
           secondsInBook: 3600,
+          issue: JULY_1928,
+          seriesName: 'Amazing Stories',
         },
         {
           bookId: 2,
@@ -227,8 +240,12 @@ describe('UserStatisticsService My Reading routes', () => {
         coverVersion: '2026-01-01T00:00:00.000Z',
         lastReadAt: '2026-04-07T21:00:00.000Z',
         authors: ['Writer'],
+        issue: JULY_1928,
+        seriesName: 'Amazing Stories',
       }),
     );
+    expect(result.books[1]).not.toHaveProperty('issue');
+    expect(result.books[1]).not.toHaveProperty('seriesName');
   });
 
   it('caps the finished shelf and marks it truncated', async () => {

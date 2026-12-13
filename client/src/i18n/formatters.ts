@@ -82,7 +82,7 @@ export function formatListParts(values: string[]): ListPart[] {
   return listFormatter({ style: 'long', type: 'conjunction' }).formatToParts(values)
 }
 
-export function formatDate(value: Date | number, options: Intl.DateTimeFormatOptions = {}): string {
+function dateTimeFormatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const locale = activeLocale()
   const key = formatterKey(locale, options)
   let formatter = dateTimeFormatters.get(key)
@@ -90,7 +90,18 @@ export function formatDate(value: Date | number, options: Intl.DateTimeFormatOpt
     formatter = new Intl.DateTimeFormat(locale, options)
     dateTimeFormatters.set(key, formatter)
   }
-  return formatter.format(value)
+  return formatter
+}
+
+export function formatDate(value: Date | number, options: Intl.DateTimeFormatOptions = {}): string {
+  return dateTimeFormatter(options).format(value)
+}
+
+/** "Jul-Aug 1923" or "Nov 8-14, 2025": the locale's own range, with a plain hyphen for its dash. */
+export function formatDateRange(start: Date | number, end: Date | number, options: Intl.DateTimeFormatOptions = {}): string {
+  return dateTimeFormatter(options)
+    .formatRange(start, end)
+    .replace(/\s*[\u2010-\u2015]\s*/g, '-')
 }
 
 function sameLocalDay(a: Date, b: Date): boolean {

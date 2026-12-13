@@ -6,7 +6,8 @@ import { books, bookSeries, bookSeriesMemberships } from './schema';
 export const patternSeriesMemberships = sql<PatternSeriesMembership[] | null>`(
   select jsonb_agg(jsonb_build_object(
     'seriesName', ${bookSeries.name}, 'seriesIndex', ${bookSeriesMemberships.seriesIndex},
-    'unit', ${bookSeriesMemberships.seriesUnit}, 'volumeIndex', ${bookSeriesMemberships.seriesVolumeIndex}
+    'unit', ${bookSeriesMemberships.seriesUnit}, 'volumeIndex', ${bookSeriesMemberships.seriesVolumeIndex},
+    'kind', ${bookSeries.kind}
   ) order by ${bookSeriesMemberships.displayOrder})
   from ${bookSeriesMemberships}
   join ${bookSeries} on ${bookSeries.id} = ${bookSeriesMemberships.seriesId}

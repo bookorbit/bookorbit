@@ -1,6 +1,6 @@
 import { EPUB_BOOK_FILE_WRITE_FIELDS } from '@bookorbit/types';
 import { XMLParser, XMLBuilder } from 'fast-xml-parser';
-import type { BookWritePayload, BookWritePayloadKey } from '../../interfaces/book-write-payload.interface';
+import { type BookWritePayload, type BookWritePayloadKey, publishedDateText } from '../../interfaces/book-write-payload.interface';
 import { EPUB_PROVIDER_IDENTIFIER_SCHEMES } from '../../file-write.constants';
 import { BOOKORBIT_NS_PREFIX as APP_WRITE_NAMESPACE, BOOKORBIT_NS_URI as APP_NS_URI } from '../shared/bookorbit-ns';
 import { resolveFieldsWritten } from '../shared/resolve-fields-written';
@@ -347,7 +347,8 @@ type EpubProviderIdentifierKey = keyof typeof EPUB_PROVIDER_IDENTIFIER_SCHEMES;
 const EPUB_PROVIDER_IDENTIFIER_KEYS = Object.keys(EPUB_PROVIDER_IDENTIFIER_SCHEMES) as EpubProviderIdentifierKey[];
 
 function resolvePublicationDate(payload: BookWritePayload): string | null {
-  if (payload.publishedDate != null && payload.publishedDate !== '') return payload.publishedDate;
+  const date = publishedDateText(payload);
+  if (date) return date;
   if (payload.publishedYear != null) return `${payload.publishedYear}-01-01`;
   return null;
 }

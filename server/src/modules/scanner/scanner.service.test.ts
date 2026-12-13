@@ -5412,6 +5412,20 @@ describe('regex metadata outside a scan', () => {
     expect(mockMetadata.extractAndSave).not.toHaveBeenCalled();
   });
 
+  it('brings along how the old name of a moved magazine issue was read', async () => {
+    const { service, regexMetadata } = makeService(rulesRepo(regexConfig));
+    const previous = { number: '1207' };
+    const readIssue = vi.fn().mockResolvedValue(previous);
+    Object.assign(regexMetadata, { readIssue });
+    regexMetadata.evaluate.mockResolvedValue({ matched: true, metadata: { seriesName: 'Series', issue: {} }, diagnostics: [] });
+
+    await service.extractMetadataWithLibraryRules(7, 'Series/Book/1207.epub');
+    await service.extractMetadataWithLibraryRules(7, 'Series/Book/book.epub');
+
+    expect(readIssue).toHaveBeenCalledExactlyOnceWith(regexConfig, 'Series/Book/1207.epub');
+    expect(mockMetadata.extractAndSaveWithRegex.mock.calls.map((call) => call.at(-1))).toEqual([{ units: false, previous }, { units: false }]);
+  });
+
   it('falls back to file metadata when no rule matches the path', async () => {
     const { service, regexMetadata } = makeService(rulesRepo(regexConfig));
     regexMetadata.evaluate.mockResolvedValue({ matched: false, metadata: {}, diagnostics: [] });
@@ -5447,6 +5461,21 @@ describe('regex metadata outside a scan', () => {
         { units: false },
       );
       expect(mockMetadata.extractAndSaveWithRegex).not.toHaveBeenCalled();
+    });
+
+    it('tells what a series folder would number an issue whose name has no number', async () => {
+      const { service, regexMetadata } = makeService(rulesRepo(regexConfig));
+      regexMetadata.evaluate.mockImplementation((config: unknown) =>
+        Promise.resolve({
+          matched: true,
+          metadata: config === regexConfig ? { seriesName: 'Series', issue: { number: null } } : { seriesIndex: '3' },
+          diagnostics: [],
+        }),
+      );
+
+      await service.applyLibraryRulesToBook(book, [primary] as never, rules);
+
+      expect(mockMetadata.applyRegexMetadataRules.mock.calls.at(-1)!.at(-1)).toEqual({ units: false, seriesFolderNumber: '3' });
     });
 
     it('reports an unchanged book when the rules decide what it already has', async () => {

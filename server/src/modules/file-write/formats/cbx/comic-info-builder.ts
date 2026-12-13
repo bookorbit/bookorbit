@@ -207,7 +207,8 @@ function setComicInfoPublicationDate(info: ComicInfoObject, fieldMask: Set<BookW
   if (payload.publishedDate) {
     setNumericComicInfoElement(info, 'Year', parseComicInfoInteger(payload.publishedDate.slice(0, 4)));
     setNumericComicInfoElement(info, 'Month', parseComicInfoInteger(payload.publishedDate.slice(5, 7)));
-    setNumericComicInfoElement(info, 'Day', parseComicInfoInteger(payload.publishedDate.slice(8, 10)));
+    if (payload.publishedDatePrecision === 'month') delete info['Day'];
+    else setNumericComicInfoElement(info, 'Day', parseComicInfoInteger(payload.publishedDate.slice(8, 10)));
     return;
   }
   if (payload.publishedYear != null) {

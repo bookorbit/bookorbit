@@ -4,13 +4,15 @@ import type { RouteLocationRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ChevronRight } from '@lucide/vue'
 import type { SeriesSummary } from '@bookorbit/types'
-import { formatNumber, formatRelativeFromNow } from '@/i18n/formatters'
+import { formatNumber, formatPercent, formatRelativeFromNow } from '@/i18n/formatters'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import ActivateLink from '@/components/ActivateLink.vue'
 import SeriesVolumeTrack from './SeriesVolumeTrack.vue'
 import SeriesLibraryChip from './SeriesLibraryChip.vue'
 import { chapterGapTotal, parseAddedAt, seriesAuthorLine, seriesExtraAuthorCount, seriesRowFacts, seriesCoverSlots } from '../lib/series-summary'
+import { issueCountLatestText, issueCountText, latestIssueText, magazineLabel } from '../lib/magazine-summary'
+import { seriesLocation } from '../lib/series-location'
 import { chapterGapTokens, chapterGroupUnit, gapListPreview, seriesPositionWithTitle, volumeNumberToken } from '../lib/series-unit-label'
 
 const props = defineProps<{ series: SeriesSummary }>()
@@ -22,6 +24,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { coverUrl } = useCoverVersions()
 
+const isMagazine = computed(() => props.series.kind === 'periodical')
 const facts = computed(() => seriesRowFacts(props.series))
 const authorLine = computed(() => seriesAuthorLine(props.series))
 const extraAuthors = computed(() => seriesExtraAuthorCount(props.series))
@@ -74,13 +77,34 @@ const caption = computed(() => {
   return base
 })
 
+/**
+ * The years on a wide row, whose own column names the newest issue; where that column is gone the
+ * newest issue takes the years' place.
+ */
+const issueYearsCaption = computed(() => issueCountText(t, facts.value.ownedTotal, props.series.firstYear, props.series.lastYear))
+const issueLatestCaption = computed(() => issueCountLatestText(t, facts.value.ownedTotal, props.series.latestIssue?.issue, { short: true }))
+
+/** Four digits on both sides do not fit the column, and the caption beside it names the total anyway. */
+const totalTooWide = computed(() => isMagazine.value && facts.value.ownedTotal >= 1000)
+
+const latestName = computed(() => latestIssueText(t, props.series.latestIssue?.issue) ?? t('magazines.issue.noDate'))
+const latestStatus = computed(() => {
+  const latest = props.series.latestIssue
+  if (!latest) return null
+  if (latest.status === 'read') return t('magazines.status.read')
+  if (latest.status === 'unread') return t('magazines.status.unread')
+  return latest.progress ? t('magazines.status.progress', { percent: formatPercent(latest.progress / 100) }) : t('series.index.reading')
+})
+
 const nextKicker = computed(() => {
+  if (isMagazine.value) return latestStatus.value
   if (facts.value.isComplete) return t('series.index.finished')
   if (facts.value.readingVolumes > 0) return t('series.index.reading')
   return facts.value.readTotal > 0 ? t('series.index.next') : t('series.index.start')
 })
 
 const nextValue = computed(() => {
+  if (isMagazine.value) return latestName.value
   if (facts.value.isComplete || !props.series.nextTitle) return null
   return seriesPositionWithTitle(t, props.series.nextIndex, props.series.nextUnit, props.series.nextTitle, props.series.nextVolumeIndex)
 })
@@ -94,13 +118,15 @@ function slotCoverSrc(bookId: number | null): string | null {
   return bookId === null ? null : coverUrl(bookId, 'thumbnail', props.series.coverVersionByBookId?.[bookId])
 }
 
-const location = computed<RouteLocationRaw>(() => ({ name: 'series-detail', params: { seriesId: props.series.id } }))
+const location = computed<RouteLocationRaw>(() => seriesLocation(props.series.id, props.series.kind))
 
-const rowLabel = computed(() =>
-  facts.value.chapters > 0
-    ? t('series.units.cardLabel', { name: props.series.name, read: facts.value.readTotal, total: facts.value.ownedTotal })
-    : t('series.card.label', { name: props.series.name, read: facts.value.readVolumes, total: facts.value.ownedVolumes }),
-)
+const rowLabel = computed(() => {
+  const { name } = props.series
+  if (isMagazine.value) return magazineLabel(t, props.series)
+  return facts.value.chapters > 0
+    ? t('series.units.cardLabel', { name, read: facts.value.readTotal, total: facts.value.ownedTotal })
+    : t('series.card.label', { name, read: facts.value.readVolumes, total: facts.value.ownedVolumes })
+})
 
 function handleOpen() {
   emit('open', props.series.id)
@@ -151,7 +177,11 @@ function handleOpen() {
       <div class="h-[9px] shrink-0">
         <SeriesVolumeTrack :series="series" />
       </div>
-      <div v-if="chapterCaption" data-testid="series-row-caption" class="truncate text-[11px] text-muted-foreground">
+      <div v-if="isMagazine" data-testid="series-row-caption" class="truncate text-[11px] text-muted-foreground">
+        <span class="caption-years">{{ issueYearsCaption }}</span>
+        <span class="caption-latest">{{ issueLatestCaption }}</span>
+      </div>
+      <div v-else-if="chapterCaption" data-testid="series-row-caption" class="truncate text-[11px] text-muted-foreground">
         <template v-for="(part, i) in chapterCaption" :key="part.key">
           <span v-if="i > 0"> · </span>
           <span :class="part.missing ? 'text-destructive' : undefined">{{ part.text }}</span>
@@ -169,15 +199,18 @@ function handleOpen() {
 
     <div class="cell-progress min-w-0 text-right tabular-nums">
       <div class="whitespace-nowrap text-[14px] font-semibold" :class="facts.isComplete ? 'text-success' : 'text-foreground'">
-        {{ formatNumber(facts.readTotal) }}<span class="font-normal text-muted-foreground">/{{ formatNumber(facts.ownedTotal) }}</span>
+        {{ formatNumber(facts.readTotal)
+        }}<span class="font-normal text-muted-foreground" :class="totalTooWide ? 'progress-total--in-caption' : undefined"
+          >/{{ formatNumber(facts.ownedTotal) }}</span
+        >
       </div>
       <div class="mt-px text-[11px] text-muted-foreground">{{ t('series.index.percent', { value: facts.percentRead }) }}</div>
     </div>
 
     <div class="cell-next flex min-w-0 items-center gap-2">
       <div class="min-w-0 flex-1">
-        <div class="text-[10px] uppercase tracking-[0.06em] text-muted-foreground">{{ nextKicker }}</div>
-        <div v-if="nextValue" class="mt-px truncate text-[12.5px] text-foreground">{{ nextValue }}</div>
+        <div v-if="nextKicker" class="text-[10px] uppercase tracking-[0.06em] text-muted-foreground">{{ nextKicker }}</div>
+        <div v-if="nextValue" class="mt-px truncate text-[12.5px] text-foreground" :title="isMagazine ? nextValue : undefined">{{ nextValue }}</div>
       </div>
       <span
         class="row-go grid size-[26px] shrink-0 place-items-center rounded-md bg-surface-3 text-muted-foreground opacity-0 transition-opacity"
@@ -187,7 +220,12 @@ function handleOpen() {
       </span>
     </div>
 
-    <div class="cell-added truncate text-right text-[11.5px] tabular-nums text-muted-foreground">{{ addedLabel }}</div>
+    <div
+      class="cell-added text-right text-[11.5px] tabular-nums text-muted-foreground"
+      :class="isMagazine ? 'flex justify-end whitespace-nowrap' : 'truncate'"
+    >
+      {{ addedLabel }}
+    </div>
   </ActivateLink>
 </template>
 
@@ -209,6 +247,16 @@ function handleOpen() {
   opacity: 1;
 }
 
+.caption-latest {
+  display: none;
+}
+
+@media (min-width: 850px) {
+  .progress-total--in-caption {
+    display: none;
+  }
+}
+
 /* Progressive column shedding: the row sheds what it cannot hold rather than scrolling sideways. */
 @media (max-width: 1439px) {
   .series-index-row {
@@ -225,6 +273,12 @@ function handleOpen() {
   }
   .cell-next {
     display: none;
+  }
+  .caption-years {
+    display: none;
+  }
+  .caption-latest {
+    display: inline;
   }
 }
 

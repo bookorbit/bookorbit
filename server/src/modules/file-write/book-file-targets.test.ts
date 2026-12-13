@@ -50,6 +50,13 @@ describe('resolveBookFileTargets', () => {
       expect(resolvePrimaryFileTarget(input())).toBe('/library/Author/Book.epub');
     });
 
+    it('keeps the year folder a magazine issue is dated by', () => {
+      const files = [{ id: 1, absolutePath: '/library/Wired/2024/03.pdf', format: 'pdf', role: 'content', sortOrder: null }];
+      const metadata = { title: 'Wired 03', seriesMemberships: [{ seriesName: 'Wired', seriesIndex: null, kind: 'periodical' as const }] };
+
+      expect(resolvePrimaryFileTarget(input({ files, metadata, pattern: '<{series}/>{originalFilename}' }))).toBe('/library/Wired/2024/03.pdf');
+    });
+
     it('returns nothing when the pattern resolves to empty', () => {
       expect(resolveBookFileTargets(input({ pattern: '<{series}>' })).size).toBe(0);
     });

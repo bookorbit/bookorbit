@@ -656,6 +656,44 @@ describe('DetailsTab cover surface', () => {
     expect(seriesLinks.map((link) => ({ text: link.text(), to: link.props('to') }))).toEqual([...expectedLinks, ...expectedLinks])
   })
 
+  it('names a magazine issue by its date and links it to the magazine page', async () => {
+    const issue = {
+      date: '1930-12-01',
+      precision: 'month',
+      endDate: null,
+      number: '57',
+      numberEnd: null,
+      volume: null,
+      label: null,
+      special: false,
+    } as const
+    const wrapper = mountDetails(
+      makeBook({
+        seriesId: 191,
+        seriesName: 'Amazing Stories',
+        seriesIndex: '57',
+        issue,
+        seriesMemberships: [
+          {
+            seriesId: 191,
+            seriesName: 'Amazing Stories',
+            seriesIndex: '57',
+            unit: 'issue',
+            displayOrder: 0,
+            expectedBookCount: null,
+            kind: 'periodical',
+          },
+        ],
+      }),
+    )
+    await flushPromises()
+
+    const links = wrapper.findAllComponents(RouterLinkStub).filter((link) => link.text().includes('December 1930'))
+    expect(links.map((link) => [link.text(), link.props('to')])).toEqual(
+      Array(2).fill(['Amazing Stories · December 1930', { name: 'magazine-detail', params: { seriesId: 191 } }]),
+    )
+  })
+
   it('falls back to primary series fields when memberships are absent', async () => {
     const wrapper = mountDetails(
       makeBook({

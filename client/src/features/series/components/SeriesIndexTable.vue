@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, ChevronUp } from '@lucide/vue'
+import type { SeriesKind } from '@bookorbit/types'
 import { formatNumber } from '@/i18n/formatters'
 import SeriesIndexRow from './SeriesIndexRow.vue'
 import type { SeriesListSort, SortDirection } from '../types/series'
@@ -14,6 +15,7 @@ const props = defineProps<{
   rowHeight: number
   /** Distance the sticky column head keeps from the top of the scroller. */
   headerOffset: number
+  kind?: SeriesKind
 }>()
 
 const emit = defineEmits<{
@@ -23,13 +25,25 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const COLUMNS: { key: string; label: string; field: SeriesListSort | null; align?: 'end' }[] = [
+type Column = { key: string; label: string; field: SeriesListSort | null; align?: 'end' }
+
+const SERIES_COLUMNS: Column[] = [
   { key: 'nm', label: 'series.index.columnSeries', field: 'name' },
   { key: 'tk', label: 'series.index.columnVolumes', field: 'bookCount' },
   { key: 'pg', label: 'series.index.columnRead', field: 'readProgress', align: 'end' },
   { key: 'nx', label: 'series.index.columnNext', field: null },
   { key: 'ad', label: 'series.index.columnAdded', field: 'lastAddedAt' },
 ]
+
+const MAGAZINE_COLUMNS: Column[] = [
+  { key: 'nm', label: 'magazines.list.columnMagazine', field: 'name' },
+  { key: 'tk', label: 'magazines.list.columnIssues', field: 'bookCount' },
+  { key: 'pg', label: 'series.index.columnRead', field: 'readProgress', align: 'end' },
+  { key: 'nx', label: 'magazines.list.columnLatest', field: 'latestIssue' },
+  { key: 'ad', label: 'series.index.columnAdded', field: 'lastAddedAt' },
+]
+
+const columns = computed(() => (props.kind === 'periodical' ? MAGAZINE_COLUMNS : SERIES_COLUMNS))
 
 const coverHeight = computed(() => props.rowHeight - 18)
 
@@ -57,7 +71,7 @@ function handleOpen(seriesId: number) {
     <div class="index-head" role="row">
       <span />
       <button
-        v-for="column in COLUMNS"
+        v-for="column in columns"
         :key="column.key"
         type="button"
         class="index-head-cell"

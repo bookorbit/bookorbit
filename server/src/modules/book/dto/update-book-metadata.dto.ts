@@ -3,13 +3,16 @@ import { Transform, Type } from 'class-transformer';
 import {
   SERIES_INDEX_MAX_LENGTH,
   SERIES_INDEX_PATTERN,
+  SERIES_KINDS,
   SERIES_UNITS,
   type MetadataProviderKey,
   type SeriesIndex,
+  type SeriesKind,
   type SeriesUnit,
 } from '@bookorbit/types';
 import { IsExternalProviderMap } from '../../../common/decorators/is-external-provider-map.decorator';
 import { IsMetadataProviderKey } from '../../../common/decorators/is-metadata-provider-key.decorator';
+import { IssueDateDto } from '../../../common/dto/issue-date.dto';
 import { MAX_SERIES_TOTAL_BOOKS } from '../../../common/utils/series-total-books.utils';
 import { PROVIDER_ID_MAX_LENGTHS } from '../../../common/utils/provider-id.utils';
 import { NormalizeIdentifier } from '../../../common/decorators/normalize-identifier.decorator';
@@ -45,6 +48,8 @@ export class ComicMetadataDto {
 export class BookSeriesMembershipDto {
   @IsString() @MaxLength(500) seriesName!: string;
   @IsOptional() @IsString() @MaxLength(SERIES_INDEX_MAX_LENGTH) @Matches(SERIES_INDEX_PATTERN) seriesIndex?: SeriesIndex | null;
+  // The last number of a double issue, the 8 of "7-8". Omitted keeps it for as long as the number itself stays.
+  @IsOptional() @IsString() @MaxLength(SERIES_INDEX_MAX_LENGTH) @Matches(SERIES_INDEX_PATTERN) seriesIndexEnd?: SeriesIndex | null;
   // Omitted keeps the stored unit: released iOS builds save memberships without it. Null clears it.
   @IsOptional() @IsIn(SERIES_UNITS) unit?: SeriesUnit | null;
   // The run a chapter or issue sits in. Omitted keeps the stored one, as for `unit`; null clears it.
@@ -58,6 +63,8 @@ export class BookSeriesMembershipDto {
   // Series-level rather than book-level: writing it changes the total for every book in the
   // series and for every user. Bounds mirror the book_series range constraint.
   @IsOptional() @IsInt() @Min(1) @Max(MAX_SERIES_TOTAL_BOOKS) expectedBookCount?: number | null;
+  // A magazine or a series of books. Omitted keeps the kind the book is in, and a new name takes the kind it has.
+  @IsOptional() @IsIn(SERIES_KINDS) kind?: SeriesKind;
 }
 
 const MAX_EXTERNAL_PROVIDER_ID_LENGTH = 512;
@@ -78,6 +85,8 @@ export class UpdateBookMetadataDto {
   @IsOptional() @IsString() @MaxLength(500) publisher?: string | null;
   @IsOptional() @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) publishedDate?: string | null;
   @IsOptional() @IsInt() @Min(1000) @Max(2200) publishedYear?: number | null;
+  /** A magazine issue's date, as exact as it is known. Takes the place of `publishedDate` and `publishedYear`. */
+  @IsOptional() @ValidateNested() @Type(() => IssueDateDto) issueDate?: IssueDateDto | null;
   @IsOptional() @IsString() @MaxLength(500) editionName?: string | null;
   @IsOptional() @IsInt() @Min(1000) @Max(2200) originalPublishedYear?: number | null;
   @IsOptional() @IsString() @MaxLength(100) language?: string | null;

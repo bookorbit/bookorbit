@@ -74,6 +74,13 @@ describe('buildFb2Description field mapping', () => {
     expect(fieldsWritten).toEqual(['publishedDate']);
   });
 
+  it('shows a date known to the month without a day, and keeps the full value the format asks for', () => {
+    const { descriptionXml, fieldsWritten } = build(MINIMAL, { publishedDate: '1928-07-01', publishedDatePrecision: 'month', publishedYear: 1928 });
+    expect(descriptionXml).toContain('<date value="1928-07-01">1928-07</date>');
+    expect(descriptionXml).toContain('<year>1928</year>');
+    expect(fieldsWritten).toContain('publishedDate');
+  });
+
   it('writes a bare year when only publishedYear is known', () => {
     const { descriptionXml, fieldsWritten } = build(MINIMAL, { publishedYear: 1999 });
     expect(descriptionXml).toContain('<date>1999</date>');

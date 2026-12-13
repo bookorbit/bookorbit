@@ -37,6 +37,8 @@ const GRID_VIEW_NAMES = [
   'AuthorsView',
   'SeriesView',
   'SeriesDetailView',
+  'MagazinesView',
+  'MagazineDetailView',
   'TaxonomyIndexView',
   'TaxonomyView',
   'AuthorDetailView',
