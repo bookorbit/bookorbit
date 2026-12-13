@@ -81,7 +81,9 @@ export interface ReadingProgressUpsert {
   xpointer?: string | null;
   /** 1-based page for paged formats; null for reflowable and audio. */
   pageNumber?: number | null;
-  /** When the device read to this position; the write's own time when it does not say. */
+  /** Server time when the push arrived, shared with its per-device row. */
+  receivedAt?: Date;
+  /** Time of the text move, which can differ from when it was received. */
   readAt?: Date;
   /** When the reading happened, for last_read_at; defaults to readAt. Never moves the stored value back. */
   lastReadAt?: Date;
@@ -683,16 +685,7 @@ export class KoreaderRepository {
     return result.rows[0] ?? null;
   }
 
-  async upsertDeviceProgress(data: {
-    bookFileId: number;
-    userId: number;
-    device: string;
-    deviceId: string;
-    percentage: number;
-    progress: string | null;
-    chapterIndex: number | null;
-    syncTimestamp: number | null;
-  }) {
+  async upsertDeviceProgress(data: DeviceProgressUpsert, updatedAt = new Date()) {
     await this.db
       .insert(schema.koreaderDeviceProgress)
       .values({
@@ -706,6 +699,7 @@ export class KoreaderRepository {
         syncTimestamp: data.syncTimestamp,
         orphaned: false,
         orphanedHash: null,
+        updatedAt,
       })
       .onConflictDoUpdate({
         target: [
@@ -720,7 +714,7 @@ export class KoreaderRepository {
           progress: data.progress,
           chapterIndex: data.chapterIndex,
           syncTimestamp: data.syncTimestamp,
-          updatedAt: new Date(),
+          updatedAt,
         },
       });
   }
@@ -792,14 +786,37 @@ export class KoreaderRepository {
     return row ?? null;
   }
 
-  async upsertReadingProgress(entry: ReadingProgressUpsert) {
-    const { bookFileId, userId, percentage, cfi = null, xpointer = null, pageNumber = null, readAt = new Date(), lastReadAt = readAt } = entry;
+  async upsertReadingProgress(entry: ReadingProgressUpsert): Promise<boolean> {
+    const {
+      bookFileId,
+      userId,
+      percentage,
+      cfi = null,
+      xpointer = null,
+      pageNumber = null,
+      receivedAt = new Date(),
+      readAt = receivedAt,
+      lastReadAt = readAt,
+    } = entry;
 
-    await this.db
+    const rows = await this.db
       .insert(schema.readingProgress)
-      .values({ bookFileId, userId, percentage, cfi, pageNumber, koreaderProgress: xpointer, textUpdatedAt: readAt, lastReadAt })
+      // Give the first shared row the device row's time so the device owns a tied pull.
+      .values({
+        bookFileId,
+        userId,
+        percentage,
+        cfi,
+        pageNumber,
+        koreaderProgress: xpointer,
+        updatedAt: receivedAt,
+        textUpdatedAt: readAt,
+        lastReadAt,
+      })
       .onConflictDoUpdate({
         target: [schema.readingProgress.bookFileId, schema.readingProgress.userId],
+        // XPointer conversion can outlast a newer save. Check again against the locked row.
+        setWhere: sql`greatest(${schema.readingProgress.updatedAt}, ${schema.readingProgress.textUpdatedAt}) <= ${receivedAt.toISOString()}::timestamptz`,
         // Deliberately do NOT update updatedAt here. reading_progress.updatedAt must only
         // change when the web reader writes it, so getProgress can use it as an accurate
         // "last web-reader sync time" for comparison against koreader_device_progress.updatedAt.
@@ -825,7 +842,9 @@ export class KoreaderRepository {
           // just read. Held to the stored value so an older push never sinks a newer read elsewhere.
           lastReadAt: sql`greatest("reading_progress"."last_read_at", ${lastReadAt.toISOString()}::timestamptz)`,
         },
-      });
+      })
+      .returning({ bookFileId: schema.readingProgress.bookFileId });
+    return rows.length > 0;
   }
 
   async getAllDeviceProgress(bookFileId: number, userId: number) {

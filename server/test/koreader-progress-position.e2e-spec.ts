@@ -1,8 +1,11 @@
 import { randomUUID } from 'crypto';
 import { rename } from 'fs/promises';
-import { and, eq } from 'drizzle-orm';
+import { setTimeout as delay } from 'node:timers/promises';
+import { and, eq, sql } from 'drizzle-orm';
 
 import * as schema from '../src/db/schema';
+import { BookRepository } from '../src/modules/book/book.repository';
+import { KoreaderRepository } from '../src/modules/koreader/koreader.repository';
 import { ReadingSessionService } from '../src/modules/reading-session/reading-session.service';
 import { createCbzFixture, createEpubFixture } from './e2e/reader-state-isolation/reader-state-isolation-fixture-builder';
 import {
@@ -32,8 +35,10 @@ describe('KOReader progress position routing (e2e)', { timeout: 180_000 }, () =>
   let library!: CreatedLibrary;
   let comic!: LocatedBookFile;
   let epub!: LocatedBookFile;
+  let handoff!: LocatedBookFile;
   let comicHash!: string;
   let epubHash!: string;
+  let handoffHash!: string;
 
   function deviceHeaders(): Record<string, string> {
     return { 'x-auth-user': KOREADER_USERNAME, 'x-auth-key': KOREADER_PASSWORD };
@@ -96,6 +101,32 @@ describe('KOReader progress position routing (e2e)', { timeout: 180_000 }, () =>
     expect([200, 201, 204]).toContain(response.statusCode);
   }
 
+  async function writePosition(
+    fileId: number,
+    percentage: number,
+    fields: { editedAt?: string; cfi?: string; koreader?: string; kind?: 'text' | 'narration' } = {},
+  ) {
+    const { cfi, ...write } = fields;
+    const response = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/v1/reading-progress',
+      headers: authHeader(ctx.adminToken),
+      payload: { writes: [{ fileId, percentage, ...write, ...(cfi ? { text: { cfi } } : {}) }] },
+    });
+    expect(response.statusCode).toBe(200);
+    return response.json().results[0];
+  }
+
+  async function legacyBookPosition(bookId: number, fileId: number) {
+    const response = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/books/${bookId}/progress`,
+      headers: authHeader(ctx.adminToken),
+    });
+    expect(response.statusCode).toBe(200);
+    return response.json().find((file: { fileId: number }) => file.fileId === fileId);
+  }
+
   beforeAll(async () => {
     ctx = await createReaderStateIsolationE2EContext();
     library = await createLibraryWithFolder(ctx, { name: `koreader-progress-position-${randomUUID()}` });
@@ -108,11 +139,19 @@ describe('KOReader progress position routing (e2e)', { timeout: 180_000 }, () =>
       uid: `urn:uuid:${randomUUID()}`,
     });
 
+    const handoffPath = await createEpubFixture(library.folderPath, 'progress-handoff.epub', {
+      title: `Progress Handoff ${randomUUID()}`,
+      uid: `urn:uuid:${randomUUID()}`,
+      bodyText: 'A paragraph for reading at distinct positions.',
+    });
+
     await triggerAndWaitForLibraryScan(ctx, library.libraryId);
     comic = await locateBookByAbsolutePath(ctx, comicPath);
     epub = await locateBookByAbsolutePath(ctx, epubPath);
+    handoff = await locateBookByAbsolutePath(ctx, handoffPath);
     comicHash = await fileHashFor(comic.bookFileId);
     epubHash = await fileHashFor(epub.bookFileId);
+    handoffHash = await fileHashFor(handoff.bookFileId);
 
     const credentials = await ctx.app.inject({
       method: 'POST',
@@ -125,6 +164,141 @@ describe('KOReader progress position routing (e2e)', { timeout: 180_000 }, () =>
 
   afterAll(async () => {
     if (ctx) await closeReaderStateIsolationE2EContext(ctx);
+  });
+
+  describe('KOSync and grouped progress handoffs', () => {
+    const compactPointer = '/body/DocFragment[1]/body/p[1]/text().2';
+    const indexedPointer = '/body[1]/DocFragment[1]/body/p[1]/text().2';
+    const newerCfi = 'epubcfi(/6/2!/4/2/1:5)';
+
+    it('attributes a first push to the sending device on the very next pull', async () => {
+      await syncFromDevice(handoffHash, 0.28, compactPointer);
+
+      const pull = await ctx.app.inject({
+        method: 'GET',
+        url: `/api/v1/koreader/syncs/progress/${handoffHash}`,
+        headers: deviceHeaders(),
+      });
+      expect(pull.statusCode).toBe(200);
+      expect(pull.json()).toMatchObject({ device_id: DEVICE_ID, percentage: 0.28, progress: compactPointer });
+    });
+
+    it('adds the sync timestamp to the legacy read so a refreshed text write can land', async () => {
+      const initial = await writePosition(handoff.bookFileId, 10, { cfi: newerCfi });
+      await delay(5);
+      await syncFromDevice(handoffHash, 0.42, compactPointer);
+
+      const legacy = await legacyBookPosition(handoff.bookId, handoff.bookFileId);
+      expect(legacy).toMatchObject({ percentage: 42, updatedAt: initial.progress.updatedAt, textUpdatedAt: expect.any(String) });
+      expect(Date.parse(legacy.textUpdatedAt)).toBeGreaterThan(Date.parse(legacy.updatedAt));
+      await expect(writePosition(handoff.bookFileId, 65, { editedAt: legacy.updatedAt, cfi: newerCfi })).resolves.toMatchObject({
+        status: 'superseded',
+        progress: { percentage: 42, text: { updatedAt: legacy.textUpdatedAt } },
+      });
+      await expect(writePosition(handoff.bookFileId, 65, { editedAt: legacy.textUpdatedAt, cfi: newerCfi })).resolves.toMatchObject({
+        status: 'saved',
+        progress: { percentage: 65 },
+      });
+    });
+
+    it('stores and relays an indexed body XPointer without rewriting it', async () => {
+      await delay(5);
+      await expect(writePosition(handoff.bookFileId, 32, { koreader: indexedPointer })).resolves.toMatchObject({
+        status: 'saved',
+        progress: { koreader: indexedPointer },
+      });
+      const pull = await ctx.app.inject({
+        method: 'GET',
+        url: `/api/v1/koreader/syncs/progress/${handoffHash}`,
+        headers: deviceHeaders(),
+      });
+      expect(pull.statusCode).toBe(200);
+      expect(pull.json()).toMatchObject({ device: 'web', percentage: 0.32, progress: indexedPointer });
+    });
+
+    it('keeps a newer API save when a KOSync push has already passed its stale check', async () => {
+      await writePosition(handoff.bookFileId, 15, { cfi: newerCfi });
+      const repo = ctx.app.get(KoreaderRepository);
+      const upsert = repo.upsertReadingProgress.bind(repo);
+      const paused = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const spy = vi.spyOn(repo, 'upsertReadingProgress').mockImplementationOnce(async (entry) => {
+        paused.resolve();
+        await resume.promise;
+        return upsert(entry);
+      });
+
+      const push = syncFromDevice(handoffHash, 0.34, compactPointer);
+      try {
+        await Promise.race([paused.promise, push]);
+        expect(spy).toHaveBeenCalledOnce();
+        await delay(5);
+        const newer = await writePosition(handoff.bookFileId, 79, { cfi: newerCfi, editedAt: new Date().toISOString() });
+        expect(newer.status).toBe('saved');
+        resume.resolve();
+        await push;
+        await expect(storedProgress(handoff.bookFileId)).resolves.toMatchObject({ percentage: 79, cfi: newerCfi });
+        const pull = await ctx.app.inject({
+          method: 'GET',
+          url: `/api/v1/koreader/syncs/progress/${handoffHash}`,
+          headers: deviceHeaders(),
+        });
+        expect(pull.json()).toMatchObject({ device: 'web', percentage: 0.79 });
+      } finally {
+        resume.resolve();
+        spy.mockRestore();
+        await push;
+      }
+    });
+
+    it('supersedes an older API save when a KOSync write lands first', async () => {
+      await writePosition(handoff.bookFileId, 15, { cfi: newerCfi });
+      const repo = ctx.app.get(BookRepository);
+      const upsert = repo.upsertProgress.bind(repo);
+      const paused = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const spy = vi.spyOn(repo, 'upsertProgress').mockImplementationOnce(async (...args) => {
+        paused.resolve();
+        await resume.promise;
+        return upsert(...args);
+      });
+
+      const older = writePosition(handoff.bookFileId, 20, { cfi: newerCfi, editedAt: new Date().toISOString() });
+      try {
+        await Promise.race([paused.promise, older]);
+        expect(spy).toHaveBeenCalledOnce();
+        await delay(5);
+        await syncFromDevice(handoffHash, 0.54, compactPointer);
+        resume.resolve();
+        await expect(older).resolves.toMatchObject({ status: 'superseded', progress: { percentage: 54, koreader: compactPointer } });
+      } finally {
+        resume.resolve();
+        spy.mockRestore();
+        await older;
+      }
+    });
+
+    it('uses the requested position stamp at the millisecond precision exposed by the API', async () => {
+      await writePosition(handoff.bookFileId, 15, { cfi: newerCfi });
+      // Older rows can carry sub-millisecond values from the database clock.
+      const textAt = '2026-05-01T10:01:00.000Z';
+      const narrationAt = '2026-05-01T10:02:00.000Z';
+      const stamps = {
+        updatedAt: new Date('2026-05-01T10:00:00.000Z'),
+        textUpdatedAt: sql`timestamp with time zone '2026-05-01 10:01:00.000789+00'`,
+        narrationUpdatedAt: sql`timestamp with time zone '2026-05-01 10:02:00.000789+00'`,
+      };
+      const scope = eq(schema.readingProgress.bookFileId, handoff.bookFileId);
+      await ctx.db.update(schema.readingProgress).set(stamps).where(scope);
+      await expect(writePosition(handoff.bookFileId, 36, { editedAt: textAt, kind: 'narration' })).resolves.toMatchObject({
+        status: 'superseded',
+      });
+      await expect(writePosition(handoff.bookFileId, 66, { editedAt: textAt, cfi: newerCfi })).resolves.toMatchObject({ status: 'saved' });
+      await ctx.db.update(schema.readingProgress).set(stamps).where(scope);
+      await expect(writePosition(handoff.bookFileId, 36, { editedAt: narrationAt, kind: 'narration' })).resolves.toMatchObject({
+        status: 'saved',
+      });
+    });
   });
 
   it('stores a paged position as a page number the web reader can resume from', async () => {

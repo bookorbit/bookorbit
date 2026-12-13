@@ -230,7 +230,7 @@ describe('KoreaderService', () => {
     mockRepo.updateKoreaderUser.mockResolvedValue(undefined);
     mockRepo.upsertDeviceProgress.mockResolvedValue(undefined);
     mockRepo.upsertDeviceProgressMany.mockResolvedValue(undefined);
-    mockRepo.upsertReadingProgress.mockResolvedValue(undefined);
+    mockRepo.upsertReadingProgress.mockResolvedValue(true);
     accessibleLibraryIds.mockResolvedValue([1, 2]);
     mockChapterService.parseChapterIndexFromProgress.mockReturnValue(null);
     mockChapterExtractor.extractAndStoreChapters.mockResolvedValue([]);
@@ -553,16 +553,19 @@ describe('KoreaderService', () => {
       expect(mockRepo.resolveBookFileByHash).toHaveBeenCalledWith('abcdef1234567890fedcba', [1, 2], 12);
       expect(mockChapterService.parseChapterIndexFromProgress).toHaveBeenCalledWith('/body/DocFragment[7]');
       expect(mockChapterExtractor.extractAndStoreChapters).toHaveBeenCalledWith(44);
-      expect(mockRepo.upsertDeviceProgress).toHaveBeenCalledWith({
-        bookFileId: 44,
-        userId: 12,
-        device: 'Kobo Sage',
-        deviceId: 'device-12',
-        percentage: 0.5,
-        progress: '/body/DocFragment[7]',
-        chapterIndex: 6,
-        syncTimestamp: 1700000000,
-      });
+      expect(mockRepo.upsertDeviceProgress).toHaveBeenCalledWith(
+        {
+          bookFileId: 44,
+          userId: 12,
+          device: 'Kobo Sage',
+          deviceId: 'device-12',
+          percentage: 0.5,
+          progress: '/body/DocFragment[7]',
+          chapterIndex: 6,
+          syncTimestamp: 1700000000,
+        },
+        expect.any(Date),
+      );
       // Stamped as a text move, so a client can tell the device's page from narration saved before it.
       expect(mockRepo.upsertReadingProgress).toHaveBeenCalledWith({
         bookFileId: 44,
@@ -571,6 +574,7 @@ describe('KoreaderService', () => {
         cfi: null,
         xpointer: '/body/DocFragment[7]',
         pageNumber: null,
+        receivedAt: expect.any(Date),
         readAt: new Date(1700000000 * 1000),
         lastReadAt: new Date(1700000000 * 1000),
       });
@@ -645,6 +649,7 @@ describe('KoreaderService', () => {
           progress: null,
           syncTimestamp: null,
         }),
+        expect.any(Date),
       );
     });
   });

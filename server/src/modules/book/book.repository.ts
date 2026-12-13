@@ -2907,7 +2907,8 @@ export class BookRepository {
     narration?: { percentage: number; updatedAt: Date } | null,
     /** Set when this write moved the text position, so clients can tell which one is fresher. */
     textUpdatedAt?: Date | null,
-  ) {
+    editedAt?: Date,
+  ): Promise<boolean> {
     const now = new Date();
     const normalizedKoboLocationSource = this.normalizeKoboLocationPart(koboLocationSource);
     const normalizedKoboLocationType = this.normalizeKoboLocationPart(koboLocationType);
@@ -2925,7 +2926,8 @@ export class BookRepository {
       ...(mediaOverlayFragment !== undefined ? { mediaOverlayFragment } : {}),
       ...(mediaOverlaySectionIndex !== undefined ? { mediaOverlaySectionIndex } : {}),
     };
-    await this.db
+    const positionStamp = narration ? readingProgress.narrationUpdatedAt : readingProgress.textUpdatedAt;
+    const upsert = this.db
       .insert(readingProgress)
       .values({
         userId,
@@ -2947,6 +2949,10 @@ export class BookRepository {
       })
       .onConflictDoUpdate({
         target: [readingProgress.bookFileId, readingProgress.userId],
+        // Clients get milliseconds through JSON, including for older rows stamped by Postgres.
+        setWhere: editedAt
+          ? sql`extract(epoch from date_trunc('milliseconds', greatest(${readingProgress.updatedAt}, ${positionStamp}))) * 1000 <= ${editedAt.getTime()}`
+          : undefined,
         set: {
           cfi,
           pageNumber,
@@ -2965,10 +2971,18 @@ export class BookRepository {
         },
       });
 
+    if (editedAt) {
+      const rows = await upsert.returning({ fileId: readingProgress.bookFileId });
+      if (rows.length === 0) return false;
+    } else {
+      await upsert;
+    }
+
     // Reading in BookOrbit is fresher intent than the reset that came before it, and it is
     // the way out for a device that never pulls and would otherwise have every push held
     // back indefinitely.
     await this.db.delete(koreaderProgressResets).where(and(eq(koreaderProgressResets.userId, userId), eq(koreaderProgressResets.bookFileId, fileId)));
+    return true;
   }
 
   async upsertSyncedEpubProgressIfNewer(params: {
@@ -3373,7 +3387,7 @@ export class BookRepository {
   private normalizeKoreaderProgress(value: string | null | undefined): string | null {
     if (typeof value !== 'string') return null;
     const trimmed = value.trim();
-    return trimmed.startsWith('/body/DocFragment[') ? trimmed : null;
+    return /^\/body(?:\[1\])?\/DocFragment\[/.test(trimmed) ? trimmed : null;
   }
 
   private asJsonObj(value: unknown): JsonObj | null {
