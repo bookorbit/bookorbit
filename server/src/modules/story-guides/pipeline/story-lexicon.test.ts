@@ -348,6 +348,16 @@ describe('story lexicon', () => {
       expect(namedLater('Nemecsek Bokának segít', laterNames(0, text, merge))).toEqual([]);
     });
 
+    it('blocks an exact later name even when it looks like a case ending on a visible name', () => {
+      const text = syntheticText([['Moldova megérkezett.'], ['Moldován követte.']]);
+      const merge = mergeNames(text.passages, syntheticNames(text, { c1p1: [['Moldova']], c2p1: [['Moldován']] }), hu);
+      const names = laterNames(0, text, merge, hu);
+      expect(namedLater('Moldován megérkezett.', names)).toEqual(['Moldován']);
+      expect(namedLater('Moldova megérkezett.', names)).toEqual([]);
+      expect(namedLater('Moldovának segít.', names)).toEqual([]);
+      expect(namedLater('Moldovának Moldován segít.', names)).toEqual(['Moldován']);
+    });
+
     it('folds a name the model gave with its case ending into the bare name, wherever the bare name comes first', () => {
       const text = syntheticText([
         ['Azt a rohadék Kunt elő kell keríteni. Vettem egy Sport/Embert.'],

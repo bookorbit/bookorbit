@@ -207,16 +207,22 @@ export function laterNames(
 /** The later names a line uses, other than inside a name seen by then. */
 export function namedLater(line: string, names: LineNames): string[] {
   const folded = line.replace(/’/g, "'");
-  let visible: [number, number][] | null = null;
+  let visible: { start: number; end: number; exact: boolean }[] | null = null;
   return names.later
     .filter((name) =>
       [...folded.matchAll(name.pattern)].some((match) => {
         const start = match.index;
         const end = start + match[0].length;
         visible ??= names.visible.flatMap((seen) =>
-          [...folded.matchAll(seen.pattern)].map((hit): [number, number] => [hit.index, hit.index + hit[0].length]),
+          [...folded.matchAll(seen.pattern)].map((hit) => ({
+            start: hit.index,
+            end: hit.index + hit[0].length,
+            exact: hit[0] === seen.text.replace(/’/g, "'"),
+          })),
         );
-        return !visible.some(([from, to]) => from <= start && end <= to);
+        // An inferred ending on "Moldova" must not hide the distinct later name "Moldován".
+        const exact = match[0] === name.text.replace(/’/g, "'");
+        return !visible.some((hit) => hit.start <= start && end <= hit.end && (!exact || hit.exact));
       }),
     )
     .map((name) => name.text);
