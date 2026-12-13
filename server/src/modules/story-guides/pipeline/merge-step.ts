@@ -2,7 +2,7 @@ import type { StoryGuideEntityKind } from '@bookorbit/types';
 
 import type { AiStep } from '../../ai-jobs/ai-feature';
 import { hashOf } from '../../ai-jobs/ai-fingerprint';
-import { callingWords, familyPart, mostCommon, nameKey, namesConflict as namesConflictIn, ownWords as ownWordsIn } from './name-text';
+import { callingWords, familyPart, mostCommon, nameKey, namePattern, namesConflict as namesConflictIn, ownWords as ownWordsIn } from './name-text';
 import { ENGLISH_STORY_LEXICON, storyLexicon, type StoryLexicon } from './story-lexicon';
 import { namesResults, textResult } from './step-context';
 import type { StoryGuideSubject } from './story-guide-subject';
@@ -23,8 +23,9 @@ export function entityKind(entity: Pick<StoryMergedEntity, 'kinds'>): StoryGuide
  * joins an entity when its name is that entity's name or one of its names, or one of its aliases is
  * that entity's name; aliases that merely overlap never join ("Potter"). "House X" and "X" join when
  * both are groups. A bare first name goes to the person its entry names in full, or, when several
- * people share it, to the one seen last in the chapter. A full name never joins a person whose name
- * conflicts with it, and a person never collects another person's name as an alias.
+ * people share it, to the one seen last in the chapter; a titled one ("Mr. Drake") only by its exact
+ * name. A full name never joins a person whose name conflicts with it, and a person never collects
+ * another person's name as an alias.
  */
 export function mergeNames(
   passages: readonly StoryPassage[],
@@ -48,10 +49,13 @@ export function mergeNames(
     const result = bare.get(passage.id);
     if (!result) return;
     const placed: Record<string, number> = (placement[passage.id] = {});
+    const cast = result.entries.flatMap((entry) => [entry.name, ...entry.aliases]);
     for (const entry of result.entries) {
-      const all = [entry.name, ...entry.aliases];
+      let all = [entry.name, ...entry.aliases];
       let target = byName.get(nameKey(entry.name));
       const own = ownWords(entry.name);
+      // A title before the one word ("Mr. Drake") marks a family name, which the namesake seen last does not settle.
+      const titled = nameKey(entry.name).split(' ').length > own.length;
       if (own.length === 1 && entry.kind === 'character') {
         const specific = new Set(
           entry.aliases.flatMap((alias) => {
@@ -62,7 +66,7 @@ export function mergeNames(
         const people = [...(firstNames.get(own[0]) ?? [])].sort((a, b) => a - b);
         const recent = people.filter((id) => lastSeen.get(id)?.chapter === passage.chapter);
         if (specific.size === 1) target = [...specific][0];
-        else if (new Set(people.map((id) => familyPart(ownWords(entities[id].name), own[0], either))).size >= 2 && recent.length > 0) {
+        else if (!titled && new Set(people.map((id) => familyPart(ownWords(entities[id].name), own[0], either))).size >= 2 && recent.length > 0) {
           target = recent.reduce((best, id) => (lastSeen.get(id)!.index > lastSeen.get(best)!.index ? id : best));
         }
       }
@@ -82,6 +86,14 @@ export function mergeNames(
         byName.set(nameKey(entry.name), target);
       }
       const entity = entities[target];
+      // An alias written only inside a longer name ("Drake" in "Sir Francis Drake") gives no one another person's name.
+      const joined = target;
+      all = all.filter(
+        (name) =>
+          name === entry.name ||
+          ![...(byAlias.get(nameKey(name)) ?? [])].some((id) => id !== joined) ||
+          !onlyInside(passage.text, name, cast, lexicon),
+      );
       const entityWords = ownWords(entity.name);
       if (entry.kind === 'character' && entityWords.length >= 2) for (const word of callingWords(entityWords, either)) add(firstNames, word, target);
       const mine = entry.kind === 'character' ? entityWords : [];
@@ -98,7 +110,10 @@ export function mergeNames(
             !mine.includes(theirs[0]) &&
             sharers.length > 0 &&
             sharers.every((id) => namesConflict(mine, ownWords(entities[id].name)));
-          if (anotherPerson || anotherFirstName) continue;
+          // A one-word name a person already goes by alone ("Drake") stays theirs, even when it is also this entry's surname.
+          const anotherPersonsWord =
+            other !== undefined && other !== target && person(other) && theirs.length === 1 && ownWords(entities[other].name).length === 1;
+          if (anotherPerson || anotherFirstName || anotherPersonsWord) continue;
         }
         if (!entity.names.has(key)) {
           const at = entry.at[name];
@@ -192,11 +207,24 @@ function add<K, V>(map: Map<K, Set<V>>, key: K, value: V): void {
 export function mergeAiStep(): AiStep<StoryGuideSubject> {
   return {
     id: 'merge',
-    version: 3,
+    version: 4,
     slot: null,
     dependsOn: ['text', 'names'],
     units: () => [{ id: 'book' }],
     fingerprint: () => hashOf('merge'),
     run: (ctx) => Promise.resolve(mergeNames(textResult(ctx).passages, namesResults(ctx), storyLexicon(ctx.subject.text.language))),
   };
+}
+
+/** Whether the text holds a name only inside the longer names of its cast: "Drake" in "Sir Francis Drake" and "Mr. Drake". */
+function onlyInside(text: string, name: string, cast: readonly string[], lexicon: StoryLexicon): boolean {
+  const plain = name.replace(/’/g, "'");
+  const within = namePattern(plain, null, 'u');
+  let masked = text.replace(/’/g, "'");
+  for (const longer of cast) {
+    const other = longer.replace(/’/g, "'");
+    if (other.length > plain.length && within.test(other))
+      masked = masked.replace(namePattern(other, lexicon.nameInflection), (found) => ' '.repeat(found.length));
+  }
+  return !namePattern(plain, lexicon.nameInflection, 'u').test(masked);
 }

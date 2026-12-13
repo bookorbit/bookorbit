@@ -1,6 +1,6 @@
 import { LINES_SYSTEM, isPlaceholder, laterNames, lineProblem, linesRequest, namedLater, type LineNames } from './lines-step';
 import { mergeNames } from './merge-step';
-import { isNumberOnly, namesConflict, ownWords } from './name-text';
+import { isNumberOnly, namePattern, namesConflict, ownWords } from './name-text';
 import {
   NAMES_SYSTEM,
   bookFilter,
@@ -380,6 +380,56 @@ describe('story lexicon', () => {
       expect(hu.caseStems('Radomirék')).toEqual([]);
       expect(hu.caseStems('Moldován')).toEqual([]);
       expect(ENGLISH_STORY_LEXICON.caseStems('Bokát')).toEqual([]);
+      expect(hu.caseStems('Drake-kel')).toEqual(['Drake']);
+      expect(hu.caseStems('Drake-et')).toContain('Drake');
+    });
+
+    it('reads a hyphenated case ending as the name, and a hyphenated compound as another word', () => {
+      const found = (text: string) => namePattern('Drake', hu.nameInflection, 'u').exec(text)?.[0] ?? null;
+      for (const text of ['Drake-et', 'Drake-kel', 'Drake-re', 'Drake-nek', 'Drake-é', 'Drake-éknél']) expect(found(text)).toBe(text);
+      for (const text of ['Drake-birtok', 'Drake-kincs', 'Drake-birtokra']) expect(found(text)).toBeNull();
+      expect(found('Drake.')).toBe('Drake');
+    });
+
+    it('keeps a titled surname with the person called that, not the namesake seen last', () => {
+      const text = syntheticText([
+        ['Simon Drake a szomszéd. Mr. Drake köszönt.'],
+        ['Gwendolyn Sir Francis Drake ezüstjéről beszélt.', 'Mr. Drake azonosította a holttestet.'],
+      ]);
+      const owner = (c1p1: [string, string[]?][]) => {
+        const merge = mergeNames(text.passages, syntheticNames(text, { c1p1, c2p1: [['Sir Francis Drake']], c2p2: [['Mr. Drake']] }), hu);
+        return merge.entities[merge.placement.c2p2['mr drake']].name;
+      };
+      expect(owner([['Simon Drake', ['Mr. Drake']]])).toBe('Simon Drake');
+      expect(owner([['Simon Drake'], ['Mr. Drake']])).toBe('Mr. Drake');
+    });
+
+    it("keeps another person's name off an entry that holds it only inside a longer name", () => {
+      const merged = (second: string) => {
+        const text = syntheticText([['Simon Drake köszönt. Drake mosolygott.'], [second]]);
+        const names = syntheticNames(text, { c1p1: [['Simon Drake', ['Drake']]], c2p1: [['Sir Francis Drake', ['Drake']], ['Mr. Drake']] });
+        const merge = mergeNames(text.passages, names, hu);
+        return merge.entities.find((entity) => entity.name === 'Sir Francis Drake')!.names.map((name) => name.text);
+      };
+      expect(merged('Sir Francis Drake kalóz volt. Mr. Drake hallgatta.')).toEqual(['Sir Francis Drake']);
+      expect(merged('Sir Francis Drake kalóz volt. Drake hajója elsüllyedt. Mr. Drake hallgatta.')).toEqual(['Sir Francis Drake', 'Drake']);
+    });
+
+    it('keeps a one-word name with the person who already goes by it', () => {
+      const text = syntheticText([
+        ['Drake köszönt.'],
+        ['Sir Francis Drake ezüstjéről beszéltek.', 'Sir Francis Drake térképéről beszéltek. Drake elfordult.'],
+      ]);
+      const names = syntheticNames(text, {
+        c1p1: [['Drake']],
+        c2p1: [['Sir Francis Drake']],
+        c2p2: [['Sir Francis Drake', ['Drake']]],
+      });
+      const merge = mergeNames(text.passages, names, hu);
+      expect(merge.entities.map((entity) => [entity.name, entity.names.map((name) => name.text)])).toEqual([
+        ['Drake', ['Drake']],
+        ['Sir Francis Drake', ['Sir Francis Drake']],
+      ]);
     });
   });
 

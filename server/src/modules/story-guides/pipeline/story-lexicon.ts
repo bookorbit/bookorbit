@@ -342,11 +342,15 @@ const HU_FIRST_PERSON =
 const HU_THIRD_PERSON =
   'ő|őt|ők|őket|neki|nekik|vele|velük|tőle|tőlük|róla|róluk|rá|rájuk|hozzá|hozzájuk|nála|náluk|benne|bennük|' +
   'belőle|rajta|rajtuk|mellette|előtte|mögötte|övé|övék';
-const HU_CASE_ENDING = '-?\\p{Ll}{1,8}';
 // Case endings only, not plurals ("Radomirék" is the family) or derived words ("Keleti"), and not a
 // bare "-n", which surnames end with ("Moldován" is not "Moldova").
 const HU_CASE_SUFFIXES =
   'nak nek ban ben ba be ból ből ra re ról ről on en ön hoz hez höz tól től nál nél val vel ig ért ként vá vé at et ot öt t'.split(' ');
+// A name whose spelling ends unlike it sounds takes its ending after a hyphen ("Drake-et", "Drake-kel",
+// "Drake-é"), with -val, -vel, -vá and -vé taking the sound before them. Any other word after the
+// hyphen is a compound ("Drake-birtok" is the estate, not Drake).
+const HU_HYPHEN_ENDING = `-(?:ék?(?:${HU_CASE_SUFFIXES.join('|')})?|${HU_CASE_SUFFIXES.join('|')}|[bcdfghjklmnprstvzx](?:al|el|á|é))`;
+const HU_CASE_ENDING = `\\p{Ll}{1,8}|${HU_HYPHEN_ENDING}`;
 
 function hungarianCaseStems(name: string): string[] {
   const stems = new Set<string>();
@@ -360,6 +364,9 @@ function hungarianCaseStems(name: string): string[] {
   }
   // "-val" and "-vel" take the sound of a final consonant: "Kunnal" is "Kun".
   if (/(\p{L})\1[ae]l$/u.test(name)) stems.add(name.slice(0, -3));
+  // After a hyphen they take the sound of the name's last letter: "Drake-kel" is "Drake".
+  const hyphened = /^(.{3,})-[bcdfghjklmnprstvzx](?:al|el|á|é)$/u.exec(name);
+  if (hyphened) stems.add(hyphened[1]);
   return [...stems];
 }
 
@@ -415,7 +422,7 @@ export const HUNGARIAN_STORY_LEXICON: StoryLexicon = {
   // A final a or e lengthens before an ending: "Boka", "Bokát", "Bokának".
   nameInflection: (escaped) => {
     const lengthened = /[ae]$/u.test(escaped) ? `|${escaped.slice(0, -1)}${escaped.endsWith('a') ? 'á' : 'é'}(?:${HU_CASE_ENDING})` : '';
-    return `(?:${escaped}(?:${HU_CASE_ENDING})?${lengthened})`;
+    return `(?:${escaped}(?:${HU_CASE_ENDING}|(?!-\\p{L}))${lengthened})`;
   },
   caseStems: hungarianCaseStems,
   namesRule:
