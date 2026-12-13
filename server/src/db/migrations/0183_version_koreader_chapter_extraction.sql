@@ -1,0 +1,1 @@
+ALTER TABLE "book_file_chapters" ADD COLUMN "extractor_version" integer DEFAULT 1 NOT NULL;

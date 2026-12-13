@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, lte, notExists, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, notExists, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import type { ContentFilterRules, ReadAloudDeliveryPreference } from '@bookorbit/types';
@@ -1291,12 +1291,53 @@ export class KoreaderRepository {
     return Number(result?.count ?? 0);
   }
 
-  async getChapters(bookFileId: number) {
+  async findChapterExtractionFile(bookFileId: number) {
+    const [file] = await this.db
+      .select({ absolutePath: schema.bookFiles.absolutePath, format: schema.bookFiles.format })
+      .from(schema.bookFiles)
+      .where(eq(schema.bookFiles.id, bookFileId))
+      .limit(1);
+    return file;
+  }
+
+  async getChapters(bookFileId: number, minExtractorVersion?: number) {
     return this.db
-      .select()
+      .select({ chapterIndex: schema.bookFileChapters.chapterIndex, href: schema.bookFileChapters.href, title: schema.bookFileChapters.title })
       .from(schema.bookFileChapters)
-      .where(eq(schema.bookFileChapters.bookFileId, bookFileId))
+      .where(
+        and(
+          eq(schema.bookFileChapters.bookFileId, bookFileId),
+          minExtractorVersion == null ? undefined : gte(schema.bookFileChapters.extractorVersion, minExtractorVersion),
+        ),
+      )
       .orderBy(schema.bookFileChapters.chapterIndex);
+  }
+
+  async replaceExtractedChapters(
+    bookFileId: number,
+    absolutePath: string,
+    extractorVersion: number,
+    chapters: Pick<typeof schema.bookFileChapters.$inferInsert, 'chapterIndex' | 'href' | 'title'>[],
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [file] = await tx
+        .select({ absolutePath: schema.bookFiles.absolutePath, format: schema.bookFiles.format })
+        .from(schema.bookFiles)
+        .where(eq(schema.bookFiles.id, bookFileId))
+        .for('update');
+      if (file?.absolutePath !== absolutePath || file.format !== 'epub') return false;
+
+      const [current] = await tx
+        .select({ index: schema.bookFileChapters.chapterIndex })
+        .from(schema.bookFileChapters)
+        .where(and(eq(schema.bookFileChapters.bookFileId, bookFileId), gte(schema.bookFileChapters.extractorVersion, extractorVersion)))
+        .limit(1);
+      if (current) return false;
+
+      await tx.delete(schema.bookFileChapters).where(eq(schema.bookFileChapters.bookFileId, bookFileId));
+      await tx.insert(schema.bookFileChapters).values(chapters.map((chapter) => ({ ...chapter, bookFileId, extractorVersion })));
+      return true;
+    });
   }
 
   async getLastFileWriteTime(bookFileId: number): Promise<Date | null> {

@@ -1282,6 +1282,13 @@
       "when": 1796946550445,
       "tag": "0182_add_pdf_page_bookmarks",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1797113134008,
+      "tag": "0183_version_koreader_chapter_extraction",
+      "breakpoints": true
     }
   ]
 }
