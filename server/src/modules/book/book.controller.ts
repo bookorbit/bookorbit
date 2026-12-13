@@ -29,7 +29,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { SaveCawpileDto } from '../../common/dto/save-cawpile.dto';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { contentDispositionHeader } from '../../common/utils/content-disposition.utils';
-import { fileValidators, planFileResponse, type FileConditionalHeaders } from '../../common/utils/file-range.utils';
+import { sendFileResponse } from '../../common/utils/file-range-response.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { Auditable } from '../../common/decorators/auditable.decorator';
 import { ForbidPermission } from '../../common/decorators/forbid-permission.decorator';
@@ -418,7 +418,7 @@ export class BookController {
 
     reply.header('Content-Disposition', contentDispositionHeader('inline', file.originalFilename, 'download'));
     reply.type(resolveBookMimeType(file.format));
-    this.sendBookFile(reply, { id: fileId, path: file.path, size: file.size, mtimeMs: file.mtimeMs }, { range: rangeHeader, ifRange, ifNoneMatch });
+    sendFileResponse(reply, { id: fileId, path: file.path, size: file.size, mtimeMs: file.mtimeMs }, { range: rangeHeader, ifRange, ifNoneMatch });
   }
 
   @Get('files/:fileId/download')
@@ -447,7 +447,7 @@ export class BookController {
 
       reply.header('Content-Disposition', contentDispositionHeader('attachment', filename, 'download'));
       reply.type(mimeType);
-      this.sendBookFile(reply, { id: fileId, path, size, mtimeMs }, { range: rangeHeader, ifRange, ifNoneMatch });
+      sendFileResponse(reply, { id: fileId, path, size, mtimeMs }, { range: rangeHeader, ifRange, ifNoneMatch });
       this.logger.log(
         `[${event}] [end] fileId=${fileId} userId=${user.id} durationMs=${Date.now() - startedAt} sizeBytes=${size} - download file completed`,
       );
@@ -881,38 +881,6 @@ export class BookController {
   @Get(':id')
   getDetail(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: RequestUser, @Query('deferReadAloudSync') deferReadAloudSync?: string) {
     return this.bookService.getDetail(id, user, { deferReadAloudSync: deferReadAloudSync === 'true' });
-  }
-
-  private sendBookFile(
-    reply: FastifyReply,
-    file: { id: number; path: string; size: number; mtimeMs: number },
-    conditionalHeaders: FileConditionalHeaders,
-  ): void {
-    const validators = fileValidators(file);
-    reply.header('Accept-Ranges', 'bytes');
-    reply.header('ETag', validators.etag);
-    reply.header('Last-Modified', validators.lastModified);
-    reply.header('Cache-Control', 'private, no-cache');
-
-    const plan = planFileResponse(file.size, validators, conditionalHeaders);
-    switch (plan.kind) {
-      case 'not-modified':
-        reply.status(304).send();
-        return;
-      case 'unsatisfiable':
-        reply.status(416).header('Content-Range', `bytes */${file.size}`).send();
-        return;
-      case 'partial':
-        reply.status(206);
-        reply.header('Content-Range', `bytes ${plan.start}-${plan.end}/${file.size}`);
-        reply.header('Content-Length', plan.end - plan.start + 1);
-        reply.send(createReadStream(file.path, { start: plan.start, end: plan.end }));
-        return;
-      case 'full':
-        reply.header('Content-Length', file.size);
-        reply.send(createReadStream(file.path));
-        return;
-    }
   }
 
   private parseBookIdsQuery(raw: string | undefined): number[] {

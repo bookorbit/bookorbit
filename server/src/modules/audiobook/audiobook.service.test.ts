@@ -559,11 +559,13 @@ describe('AudiobookService', () => {
   it('resolves asset content through the access-checked file path', async () => {
     const { service, repo, bookService } = makeFixture();
     repo.findAsset.mockResolvedValue({ id: 11, format: 'mp3' });
-    bookService.getFileInfo.mockResolvedValue({ path: '/library/Part 1.mp3', size: 1_234, format: 'mp3' });
+    bookService.getFileInfo.mockResolvedValue({ path: '/library/Part 1.mp3', size: 1_234, mtimeMs: 9_876, format: 'mp3' });
 
     await expect(service.getAsset(30, `aud_${FIRST_PUBLIC_ID}`, makeUser())).resolves.toEqual({
-      absolutePath: '/library/Part 1.mp3',
-      sizeBytes: 1_234,
+      id: 11,
+      path: '/library/Part 1.mp3',
+      size: 1_234,
+      mtimeMs: 9_876,
       format: 'mp3',
     });
     expect(bookService.getFileInfo).toHaveBeenCalledWith(11, expect.objectContaining({ id: 7 }));

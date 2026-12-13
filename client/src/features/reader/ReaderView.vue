@@ -32,6 +32,7 @@ import { useTtsPosition } from '@/features/tts/composables/useTtsPosition'
 import { useTtsKeyboard } from '@/features/tts/composables/useTtsKeyboard'
 import { getProviders, getVoices } from '@/features/tts/api/tts.api'
 import { useMediaOverlay } from './media-overlay/composables/useMediaOverlay'
+import { useMediaOverlayPlaylist } from './media-overlay/composables/useMediaOverlayPlaylist'
 import { mediaOverlayFragmentSeconds, resolveMediaOverlayResume, type MediaOverlayResumePosition } from './media-overlay/lib/media-overlay-resume'
 import { injectMediaOverlayHighlightCss, MEDIA_OVERLAY_DEFAULT_ACTIVE_CLASS } from './media-overlay/lib/media-overlay-highlight'
 import { startMediaOverlayWithFallback } from './media-overlay/lib/media-overlay-start'
@@ -53,11 +54,10 @@ import CbzReaderView from './cbz/CbzReaderView.vue'
 import AudiobookReaderView from './audiobook/AudiobookReaderView.vue'
 import type { ReaderState } from './epub/composables/useReaderState'
 import type { FoliateLocationContext, FoliateRenderer } from './epub/composables/useFoliate'
-import type { EpubMediaOverlayPlaylist, EpubReaderSettings } from '@bookorbit/types'
+import type { EpubReaderSettings } from '@bookorbit/types'
 import { findMatchingCfiRange } from './epub/utils'
 import { getFormatGroup } from '@bookorbit/types'
 import { resolveReaderResumeTarget } from '@/lib/reading-checkpoint'
-import { api } from '@/lib/api'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 
@@ -308,9 +308,10 @@ const { setExpanded: setMiniPlayerExpanded, setReaderFooterVisible } = useTtsMin
 const { loadBookPreferences, loadUserPreferences, defaultProviderId, defaultVoiceId, defaultSpeed } = useTtsPreferences()
 const ttsPosition = useTtsPosition()
 const mediaOverlay = useMediaOverlay()
+const { allowsNarration, load: loadMediaOverlayPlaylist } = useMediaOverlayPlaylist(bookId, fileId)
 let mediaOverlayStartId = 0
 
-const isMediaOverlayAvailable = computed(() => isTtsAvailable && hasMediaOverlay.value)
+const isMediaOverlayAvailable = computed(() => isTtsAvailable && hasMediaOverlay.value && allowsNarration.value === true)
 const isTtsActive = computed(() => isActive.value && currentBook.value?.bookFileId === fileId)
 const isNavigationLocked = computed(
   () =>
@@ -331,7 +332,6 @@ const showTtsResumePrompt = ref(false)
 const clearingSavedTtsPosition = ref(false)
 const pendingTtsChapterNavigation = ref<number | null>(null)
 const lastNavigationBlockedToastAt = ref(0)
-let mediaOverlayPlaylistPromise: Promise<EpubMediaOverlayPlaylist | null> | null = null
 // A paused narration can still finish loading its page. Keep its relocations separate from
 // reading progress until the reader explicitly navigates, rather than relying on playback state.
 let relocationSource: 'text' | 'narration' = 'text'
@@ -523,7 +523,11 @@ async function handleStartTts() {
 
 // The headphones button drives embedded narration when the book has media
 // overlays, otherwise it falls back to synthesized TTS.
-function handleStartListen() {
+async function handleStartListen() {
+  if (isTtsAvailable && hasMediaOverlay.value && allowsNarration.value === null) {
+    primeAudioContext()
+    await loadMediaOverlayPlaylist()
+  }
   if (isMediaOverlayAvailable.value) {
     void handleStartMediaOverlay()
     return
@@ -569,15 +573,6 @@ function getCurrentNarrationPos(): MediaOverlayResumePosition | null {
     return { section: progress.mediaOverlaySectionIndex.value, fragment: progress.mediaOverlayFragment.value }
   }
   return null
-}
-
-async function loadMediaOverlayPlaylist(): Promise<EpubMediaOverlayPlaylist | null> {
-  if (!mediaOverlayPlaylistPromise) {
-    mediaOverlayPlaylistPromise = api(`/api/v1/epub/${bookId}/media-overlay?fileId=${fileId}`)
-      .then((res) => (res.ok ? (res.json() as Promise<EpubMediaOverlayPlaylist>) : null))
-      .catch(() => null)
-  }
-  return mediaOverlayPlaylistPromise
 }
 
 async function resolveSavedNarrationPos(): Promise<MediaOverlayResumePosition | null> {
@@ -676,6 +671,10 @@ async function handleReadFromHere() {
   if (!ensureTtsAvailable()) return
   const range = selection.selectionRange.value
 
+  if (hasMediaOverlay.value && allowsNarration.value === null) {
+    primeAudioContext()
+    await loadMediaOverlayPlaylist()
+  }
   // Embedded narration takes precedence: play the pre-recorded audio from the
   // selected sentence rather than synthesizing TTS.
   if (isMediaOverlayAvailable.value) {
@@ -926,6 +925,10 @@ const {
   getMediaOverlay,
   getMediaActiveClass,
 } = useFoliate(() => containerRef.value, onRelocateHandler, onApplyStylesHandler, onMiddleTapHandler, onChapterLoadHandler, canRunManualNavigation)
+
+watch(hasMediaOverlay, (available) => {
+  if (available && isTtsAvailable) void loadMediaOverlayPlaylist()
+})
 
 const {
   isSaving: isSavingAnnotation,

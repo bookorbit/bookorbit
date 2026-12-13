@@ -24,6 +24,7 @@ import { BookRepository } from './book.repository';
 import { BookLinkMembersRepository } from './book-link-members.repository';
 import { BookService } from './book.service';
 import { BookAuthorSortKeyBackfillService } from './book-author-sort-key-backfill.service';
+import { EpubMediaOverlayBackfillService } from './epub-media-overlay-backfill.service';
 import { ReadingAttemptController } from './reading-attempt.controller';
 import { ReadingProgressController } from './reading-progress.controller';
 import { ReadingProgressService } from './reading-progress.service';
@@ -54,6 +55,7 @@ describe('BookModule', () => {
       BookSortBuilder,
       BookQueryBuilder,
       BookAuthorSortKeyBackfillService,
+      EpubMediaOverlayBackfillService,
       AudiobookEbookProgressSyncService,
       AudiolessEpubService,
       DeliveryArtifactService,

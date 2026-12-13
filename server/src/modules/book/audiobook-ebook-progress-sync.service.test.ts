@@ -58,7 +58,7 @@ function makePlaylist() {
     fileId: 30,
     durationSeconds: 100,
     sections: [],
-    resources: [],
+    resources: [{ href: 'OPS/audio.mp3', mediaType: 'audio/mpeg', size: 200 }],
     items: [
       {
         index: 0,
@@ -329,6 +329,22 @@ describe('AudiobookEbookProgressSyncService', () => {
       expect.objectContaining({ fileId: 30, percentage: 50, positionSeconds: 50, sourceUpdatedAt: SOURCE_TIME }),
     );
     expect(positionConverter.nearestFragmentForPosition).toHaveBeenCalledWith(expect.objectContaining({ bookFileId: 20, sourceBookFileId: 30 }));
+  });
+
+  it('keeps both positions when some of the declared narration audio is missing', async () => {
+    const playlist = makePlaylist();
+    const missingAudio = { href: 'OPS/missing.mp3', mediaType: 'audio/mpeg', size: 0 };
+    playlist.items[1]!.audioHref = missingAudio.href;
+    playlist.resources.push(missingAudio);
+    mockBuildPlaylist.mockResolvedValue(playlist);
+    const { service, bookRepo } = makeFixture();
+
+    await expect(service.syncFromEbookProgress({ userId: 7, bookId: 5, bookFileId: 30, percentage: 75, cfi: 'epubcfi(/6/4)' })).resolves.toBe(false);
+    await expect(
+      service.syncFromAudioProgress({ userId: 7, bookId: 5, currentFileId: 10, positionSeconds: 75, percentage: 75, syncKobo: true }),
+    ).resolves.toBe(false);
+    expect(bookRepo.upsertAudioProgress).not.toHaveBeenCalled();
+    expect(bookRepo.upsertSyncedEpubProgressIfNewer).not.toHaveBeenCalled();
   });
 
   it('places audiobook progress on the sentence being spoken when the narration leaves gaps in the audio', async () => {

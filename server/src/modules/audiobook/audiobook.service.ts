@@ -64,9 +64,11 @@ export class AudiobookService {
     if (!row || !row.format || !isAudioFormat(row.format)) throw new NotFoundException('Audiobook asset not found');
     const file = await this.bookService.getFileInfo(row.id, user);
     return {
-      absolutePath: file.path,
+      id: row.id,
+      path: file.path,
       format: file.format,
-      sizeBytes: file.size,
+      size: file.size,
+      mtimeMs: file.mtimeMs,
     };
   }
 

@@ -29,6 +29,7 @@ export const APP_SETTING_KEYS = {
   METADATA_SCORE_WEIGHTS: 'metadata_score_weights',
   AUDIT_RETENTION_DAYS: 'audit_retention_days',
   AUDIT_TARGET_LABELS_BACKFILLED: 'audit_target_labels_backfilled',
+  EPUB_OVERLAY_AUDIO_RECHECK_BEFORE: 'epub_overlay_audio_recheck_before',
   SERIES_HARDCOVER_TOTALS_RESET: 'series_hardcover_totals_reset_v1',
   // v2 runs again where v1 already ran, to pick up the run a volume folder names (#2043).
   SERIES_UNITS_BACKFILLED: 'series_units_backfilled_v2',

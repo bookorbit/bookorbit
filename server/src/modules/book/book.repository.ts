@@ -1,7 +1,7 @@
 import { patternSeriesMemberships } from '../../db/book-pattern-series';
 import { recordBookFileHashHistory, deleteBookFilesWithHashInvalidation, deleteBooksWithHashInvalidation } from '../../db/book-file-hash-history';
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
-import { SQL, and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { SUPPORTED_BOOK_FORMATS } from '../upload/upload-validator.service';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
@@ -1943,6 +1943,60 @@ export class BookRepository {
   async findAudioTimeline(fileId: number): Promise<BookFileAudioTimelineRow | null> {
     const [row] = await this.db.select().from(bookFileAudioTimelines).where(eq(bookFileAudioTimelines.fileId, fileId)).limit(1);
     return row ?? null;
+  }
+
+  findMediaOverlayRecheckCandidates(before: Date, afterId: number, limit: number) {
+    return this.db
+      .select({
+        id: bookFiles.id,
+        absolutePath: bookFiles.absolutePath,
+        rootPath: libraryFolders.path,
+        updatedAt: sql<string>`${bookFiles.updatedAt}::text`,
+      })
+      .from(bookFiles)
+      .innerJoin(libraryFolders, eq(bookFiles.libraryFolderId, libraryFolders.id))
+      .where(
+        and(
+          gt(bookFiles.id, afterId),
+          eq(bookFiles.format, 'epub'),
+          eq(bookFiles.mediaOverlayAvailable, true),
+          or(isNull(bookFiles.mediaOverlayCheckedAt), lt(bookFiles.mediaOverlayCheckedAt, before)),
+        ),
+      )
+      .orderBy(asc(bookFiles.id))
+      .limit(limit);
+  }
+
+  async recordMediaOverlayRecheck(
+    file: { id: number; absolutePath: string; updatedAt: string },
+    before: Date,
+    result: { available: boolean; durationSeconds: number | null; incompleteAudio: boolean },
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(bookFiles)
+        .set({
+          mediaOverlayAvailable: result.available,
+          mediaOverlayDurationSeconds: result.durationSeconds,
+          mediaOverlayCheckedAt: new Date(),
+          updatedAt: sql`case
+            when ${bookFiles.mediaOverlayAvailable} = ${result.available}
+              and ${bookFiles.mediaOverlayDurationSeconds} is not distinct from ${result.durationSeconds}
+            then ${bookFiles.updatedAt} else now() end`,
+        })
+        .where(
+          and(
+            eq(bookFiles.id, file.id),
+            eq(bookFiles.absolutePath, file.absolutePath),
+            sql`${bookFiles.updatedAt} = ${file.updatedAt}::timestamptz`,
+            eq(bookFiles.mediaOverlayAvailable, true),
+            or(isNull(bookFiles.mediaOverlayCheckedAt), lt(bookFiles.mediaOverlayCheckedAt, before)),
+          ),
+        )
+        .returning({ id: bookFiles.id });
+      if (updated && result.incompleteAudio) await tx.delete(bookFileAudioTimelines).where(eq(bookFileAudioTimelines.fileId, file.id));
+      return updated !== undefined;
+    });
   }
 
   async saveAudioTimeline(row: NewBookFileAudioTimelineRow): Promise<void> {

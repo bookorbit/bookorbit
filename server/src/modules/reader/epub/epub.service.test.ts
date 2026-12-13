@@ -30,6 +30,7 @@ function zipEntry(spec: ZipEntrySpec) {
   const streamContent = typeof spec.streamContent === 'string' ? Buffer.from(spec.streamContent) : (spec.streamContent ?? content);
   return {
     path: spec.path,
+    type: 'File',
     uncompressedSize: spec.uncompressedSize ?? content.length,
     buffer: spec.bufferError ? vi.fn().mockRejectedValue(spec.bufferError) : vi.fn().mockResolvedValue(content),
     stream: vi.fn(() => Readable.from(streamContent)),

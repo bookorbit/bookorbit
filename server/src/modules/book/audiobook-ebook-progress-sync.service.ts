@@ -238,6 +238,7 @@ export class AudiobookEbookProgressSyncService {
       if (!progress || (progress.narrationUpdatedAt && progress.narrationUpdatedAt.getTime() >= sourceUpdatedAt.getTime())) return false;
 
       const playlist = await this.getPlaylist(file, params.bookId);
+      if (playlist.items.length === 0) return false;
       const nearest = await this.nearestNarratedFragment(file.id, file.id, playlist, params.cfi ?? null, params.koreaderProgress ?? null);
       if (!nearest) return false;
       const reached = playlist.items.findIndex(
@@ -327,6 +328,7 @@ export class AudiobookEbookProgressSyncService {
 
     const playlist = await this.getPlaylist(overlaySourceFile, params.bookId);
     if (playlist.items.length === 0 || playlist.durationSeconds == null || playlist.durationSeconds <= 0) return null;
+    if (playlist.resources.some(({ size }) => size === 0)) return null;
 
     const mapped = await this.generatedTimeline(params.bookId, overlaySourceFile, audioFiles, playlist);
     if (mapped === null) return null;
@@ -388,6 +390,7 @@ export class AudiobookEbookProgressSyncService {
 
     const playlist = await this.getPlaylist(overlaySourceFile, params.bookId);
     if (playlist.items.length === 0 || playlist.durationSeconds == null || playlist.durationSeconds <= 0) return null;
+    if (playlist.resources.some(({ size }) => size === 0)) return null;
 
     const overlaySeconds = await this.resolveOverlaySecondsFromEbookPosition(ebookFile, overlaySourceFile.id, playlist, params);
     if (overlaySeconds === null) return null;
@@ -515,6 +518,7 @@ export class AudiobookEbookProgressSyncService {
     if (!source) return undefined;
 
     const overlay = playlist ?? (await this.getPlaylist(file, bookId));
+    if (overlay.resources.some(({ size }) => size === 0)) return null;
     const key = JSON.stringify([source.id, file.fileHash, audioFiles.map(({ id, fileHash, durationSeconds }) => [id, fileHash, durationSeconds])]);
     const cached = this.generatedTimelines.get(overlay);
     if (cached?.key === key) return cached.timeline;
