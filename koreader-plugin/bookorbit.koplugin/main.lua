@@ -269,6 +269,19 @@ function BookOrbit:runInSyncCoroutine(fn)
     return Trapper:wrap(fn)
 end
 
+-- KOReader drops a willRerunWhenConnected callback whenever the connection
+-- does not come up: a declined prompt, a second Wi-Fi request while one is
+-- pending, a failed or timed-out connect. A coordinator job waiting on one
+-- never called done(), so every later job for the open book, the resume and
+-- reconnect progress pulls included, queued behind it until the book closed.
+-- A job that needs the network releases its slot and is submitted again once
+-- connected. Returns true when it deferred.
+function BookOrbit:deferJobUntilConnected(done, resubmit)
+    if not NetworkMgr:willRerunWhenConnected(resubmit) then return false end
+    done()
+    return true
+end
+
 function BookOrbit:isLoggedIn()
     return self.settings.server_url ~= nil and self.settings.username ~= nil and self.settings.userkey ~= nil
 end
@@ -738,16 +751,13 @@ function BookOrbit:requestAnnotationExchange(source)
         interactive = false,
         async = true,
         run = function(done)
-            local execute = function()
-                self:exchangeAnnotationsForOpenBook(source or "auto")
-                done()
-            end
-            if NetworkMgr:willRerunWhenConnected(function()
-                    self:runInSyncCoroutine(execute)
+            if self:deferJobUntilConnected(done, function()
+                    self:requestAnnotationExchange(source)
                 end) then
                 return
             end
-            execute()
+            self:exchangeAnnotationsForOpenBook(source or "auto")
+            done()
         end,
     }
 end
@@ -764,9 +774,7 @@ function BookOrbit:scheduleOpenHighlightRetry(reason, retry_count)
         retry_count = retry_count + 1,
         max_retries = OPEN_HIGHLIGHT_MAX_RETRIES,
     }
-    UIManager:scheduleIn(OPEN_HIGHLIGHT_RETRY_DELAY, function()
-        self.open_highlight_retry_status = nil
-        if self:shouldSkipAutoSyncOffline("annotation_retry") then return end
+    local function submit()
         self:submitSyncJob{
             family = "annotation_exchange",
             label = _("Highlight sync"),
@@ -775,18 +783,16 @@ function BookOrbit:scheduleOpenHighlightRetry(reason, retry_count)
             interactive = false,
             async = true,
             run = function(done)
-                local execute = function()
-                    self:exchangeAnnotationsForOpenBook(reason or "annotation_retry", retry_count + 1)
-                    done()
-                end
-                if NetworkMgr:willRerunWhenConnected(function()
-                        self:runInSyncCoroutine(execute)
-                    end) then
-                    return
-                end
-                execute()
+                if self:deferJobUntilConnected(done, submit) then return end
+                self:exchangeAnnotationsForOpenBook(reason or "annotation_retry", retry_count + 1)
+                done()
             end,
         }
+    end
+    UIManager:scheduleIn(OPEN_HIGHLIGHT_RETRY_DELAY, function()
+        self.open_highlight_retry_status = nil
+        if self:shouldSkipAutoSyncOffline("annotation_retry") then return end
+        submit()
     end)
 end
 
@@ -808,6 +814,10 @@ function BookOrbit:requestOpenBookMatch(source, opts)
                 end
                 if opts.skip_progress_pull then return end
                 self:requestProgressPull(true, false, "reader_ready")
+            end, function()
+                self:deferJobUntilConnected(done, function()
+                    self:requestOpenBookMatch(source, opts)
+                end)
             end)
         end,
     }
@@ -911,15 +921,12 @@ function BookOrbit:requestManualBookSync(snap, opts)
                 end
             end
 
-            local run = function()
-                self:syncBookThenProgress(snap.digest, run_book_sync)
-            end
-            if NetworkMgr:willRerunWhenConnected(function()
-                    self:runInSyncCoroutine(run)
+            if self:deferJobUntilConnected(done, function()
+                    self:requestManualBookSync(snap, opts)
                 end) then
                 return
             end
-            run()
+            self:syncBookThenProgress(snap.digest, run_book_sync)
         end,
     }
 end
@@ -1020,7 +1027,9 @@ local function titleFromFile(file)
     return title ~= "" and title or name
 end
 
-function BookOrbit:matchOpenBookForAutoSync(on_done)
+-- on_offline: called instead of waiting on KOReader's connection callback, for
+-- a caller that must not hold anything open until Wi-Fi comes up.
+function BookOrbit:matchOpenBookForAutoSync(on_done, on_offline)
     if not self:isLoggedIn() or not self.ui or not self.ui.document then
         if on_done then on_done(false) end
         return
@@ -1081,6 +1090,10 @@ function BookOrbit:matchOpenBookForAutoSync(on_done)
 
     if self:shouldSkipAutoSyncOffline("match_open_book") then
         if on_done then on_done(false) end
+        return
+    end
+    if on_offline and not NetworkMgr:isConnected() then
+        on_offline()
         return
     end
     if NetworkMgr:willRerunWhenConnected(function()
@@ -1309,6 +1322,7 @@ function BookOrbit:_onPageUpdate(page)
     if self.last_page ~= page then
         self.last_page = page
         self.last_page_turn_timestamp = os.time()
+        self:rememberPositionChange()
         self.page_update_counter = self.page_update_counter + 1
         -- A pending periodic push is re-delayed on every page turn so it
         -- only fires once the reader is actually idle.

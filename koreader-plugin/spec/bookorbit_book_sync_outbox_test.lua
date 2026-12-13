@@ -207,6 +207,48 @@ assert(BookSync.run{
 })
 scheduler:drain()
 assert(#calls == 0, "acknowledged snapshot replay must not upload progress again")
+
+-- A book left open while reading went on elsewhere: the suspend snapshot is
+-- taken at 1001 but the place last moved at 900. Stamped 1001 it outranked the
+-- newer reading on the server and every device was sent back to it.
+scheduler = FakeScheduler.new()
+calls = {}
+progress_request = nil
+snapshot.position_moved_at = 900
+replay_ack = { match = true, stats = true, annotations = true, state = true, progress = false }
+assert(BookSync.run{
+    api = {}, snap = snapshot, reason = "recovery", plugin = {}, acknowledged = replay_ack,
+    on_phase_ack = function(phase) replay_ack[phase] = true; return true end,
+})
+scheduler:drain()
+assert(progress_request and progress_request.timestamp == 900,
+    "a lifecycle push is dated by when the place last moved, not by the snapshot")
+
+scheduler = FakeScheduler.new()
+calls = {}
+progress_request = nil
+snapshot.position_moved_at = nil
+snapshot.position_unmoved = true
+replay_ack = { match = true, stats = true, annotations = true, state = true, progress = false }
+assert(BookSync.run{
+    api = {}, snap = snapshot, reason = "recovery", plugin = {}, acknowledged = replay_ack,
+    on_phase_ack = function(phase) replay_ack[phase] = true; return true end,
+})
+scheduler:drain()
+assert(progress_request == nil, "a place that never moved on this device is not pushed")
+assert(replay_ack.progress == true, "the skipped progress phase is still acknowledged")
+
+scheduler = FakeScheduler.new()
+calls = {}
+progress_request = nil
+assert(BookSync.run{
+    api = {}, snap = snapshot, reason = "manual", plugin = {},
+    acknowledged = { match = true, stats = true, annotations = true, state = true, progress = false },
+})
+scheduler:drain()
+assert(progress_request and progress_request.timestamp == 1001,
+    "an explicit Sync now still sends the place as of now")
+snapshot.position_unmoved = nil
 snapshot.ts = 1000
 
 scheduler = FakeScheduler.new()

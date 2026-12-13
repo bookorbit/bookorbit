@@ -85,6 +85,7 @@ function BookOrbitBookSync.capture(plugin)
 
     local file = ui.document.file
     local ts = os.time()
+    local moved_at = plugin.positionChangedAt and plugin:positionChangedAt() or nil
     -- Identity is primed after reader ready, so the close and suspend handlers
     -- normally open no database at all. A cold cache still resolves here, and
     -- a cached miss (no statistics row yet) falls back at drain time.
@@ -140,6 +141,8 @@ function BookOrbitBookSync.capture(plugin)
         bm_signature = bm_signature,
         mtime_at_capture = file and BookOrbitSidecar.sidecarMtime(file) or nil,
         ts = ts,
+        position_moved_at = moved_at,
+        position_unmoved = moved_at == nil,
     }
 end
 
@@ -851,10 +854,22 @@ stepProgress = function(ctx)
         if not acknowledge(ctx, "progress", false) then return end
         return finish(ctx)
     end
+    -- A close or suspend snapshot is dated by when the place last moved, not
+    -- when it was taken: a book left open while reading went on elsewhere
+    -- otherwise looks newer and overwrites that reading on the server.
+    local progress_ts = ctx.snap.ts
+    if not ctx.interactive and ctx.reason ~= "manual" then
+        if ctx.snap.position_unmoved then
+            if not acknowledge(ctx, "progress", false) then return end
+            return finish(ctx)
+        end
+        progress_ts = ctx.snap.position_moved_at or progress_ts
+    end
+
     -- The live PUT carries device/device_id/timestamp, which is what the
     -- pull-conflict logic on other devices consumes; the bulk endpoint is the
     -- sweep's many-books channel with sidecar freshness semantics.
-    local body, err = ctx.client:updateProgress(ctx.snap.digest, pct, ctx.snap.progress, ctx.snap.ts)
+    local body, err = ctx.client:updateProgress(ctx.snap.digest, pct, ctx.snap.progress, progress_ts)
     if ctx.plugin then
         ctx.plugin.push_timestamp = UIManager:getElapsedTimeSinceBoot()
     end

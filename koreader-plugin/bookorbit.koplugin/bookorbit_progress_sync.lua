@@ -212,6 +212,31 @@ function ProgressSync:continuesReloadedBook(reloading)
     return true
 end
 
+-- When the open book's place last moved on this device. Outlives the plugin
+-- instance like the compared digest above, so a reload or a reopen of the same
+-- book still knows that its place dates from before.
+local carried_position_change
+
+function ProgressSync:rememberPositionChange()
+    local at = self.last_page_turn_timestamp
+    if type(at) ~= "number" or at <= 0 then return end
+    carried_position_change = { digest = self:getDocumentDigest(), at = at }
+end
+
+-- A push stamped with when it was sent, rather than when the reader last
+-- moved, makes a place this device left untouched look newer than reading
+-- done elsewhere since, and BookOrbit then hands that stale place to every
+-- device. Nil when nothing moved the place since KOReader started.
+function ProgressSync:positionChangedAt()
+    local at = self.last_page_turn_timestamp
+    if type(at) == "number" and at > 0 then return at end
+    local carried = carried_position_change
+    if carried and carried.digest and carried.digest == self:getDocumentDigest() then
+        return carried.at
+    end
+    return nil
+end
+
 function ProgressSync:applyRemoteProgress(body, on_done)
     self:syncToProgress(body.progress, body.percentage)
     if on_done then
@@ -348,8 +373,17 @@ function ProgressSync:updateProgress(ensure_networking, interactive, on_suspend)
     local digest = self:getDocumentDigest()
     if not digest then return end
 
+    local timestamp = os.time()
+    if not interactive then
+        timestamp = self:positionChangedAt()
+        if not timestamp then
+            logger.dbg("BookOrbit: push skipped, the place has not moved")
+            return
+        end
+    end
+
     local client = self:newClient()
-    local body, err = client:updateProgress(digest, self:getLastPercent(), self:getLastProgress(), os.time())
+    local body, err = client:updateProgress(digest, self:getLastPercent(), self:getLastProgress(), timestamp)
     if interactive then
         if body then
             if self.recordSyncSuccess then
