@@ -10,13 +10,17 @@
     "loading": "Memuat...",
     "search": "Cari",
     "back": "Kembali",
+    "openInNewTab": "Buka di tab baru",
     "next": "Berikutnya",
     "previous": "Sebelumnya",
     "retry": "Coba Lagi",
     "yes": "Ya",
     "no": "Tidak",
     "show": "Tampilkan",
-    "hide": "Sembunyikan"
+    "hide": "Sembunyikan",
+    "pagination": {
+      "goToPage": "Ke halaman {page}"
+    }
   },
   "settings": {
     "privacySharing": {
