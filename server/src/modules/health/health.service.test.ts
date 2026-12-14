@@ -1,3 +1,4 @@
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { HealthIndicatorService } from '@nestjs/terminus';
 
 import { DATABASE_HEALTH_INDICATOR, HEALTH_ERROR_MESSAGE_MAX_LENGTH, UNKNOWN_HEALTH_ERROR_MESSAGE } from './health.constants';
@@ -13,7 +14,8 @@ describe('HealthService', () => {
 
   const healthRepository = {
     pingDatabase: vi.fn(),
-  } satisfies Pick<HealthRepository, 'pingDatabase'>;
+    readDatabaseCollation: vi.fn(),
+  } satisfies Pick<HealthRepository, 'pingDatabase' | 'readDatabaseCollation'>;
 
   let service: HealthService;
 
@@ -24,6 +26,44 @@ describe('HealthService', () => {
       [DATABASE_HEALTH_INDICATOR]: { status: 'down', ...data },
     }));
     service = new HealthService(healthRepository as never, healthIndicatorService as never);
+  });
+
+  describe('database collation', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ['2.36', '2.41', true],
+      ['2.41', '2.36', true],
+      ['2.41', '2.41', false],
+      [null, null, false],
+      [null, '2.41', false],
+      ['2.41', null, false],
+    ] as const)('compares stored %s with actual %s', async (stored, actual, expected) => {
+      healthRepository.readDatabaseCollation.mockResolvedValueOnce({ stored, actual });
+      await expect(service.hasCollationMismatch()).resolves.toBe(expected);
+    });
+
+    it('warns on startup and reads the current state again after repair', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      healthRepository.readDatabaseCollation
+        .mockResolvedValueOnce({ stored: '2.36', actual: '2.41' })
+        .mockResolvedValueOnce({ stored: '2.41', actual: '2.41' });
+
+      service.onApplicationBootstrap();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('stored="2.36" actual="2.41"')));
+      await expect(service.hasCollationMismatch()).resolves.toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a failed diagnostic separate from startup and public liveness', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      healthRepository.readDatabaseCollation.mockRejectedValueOnce(new Error('unavailable')).mockRejectedValueOnce(new Error('unavailable'));
+      expect(service.onApplicationBootstrap()).toBeUndefined();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('[database.collation] [fail]')));
+      await expect(service.hasCollationMismatch()).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(service.checkDatabase()).resolves.toEqual({ database: { status: 'up' } });
+      expect(healthRepository.readDatabaseCollation).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('returns an up indicator when database ping succeeds', async () => {

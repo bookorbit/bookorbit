@@ -86,6 +86,8 @@ bookorbit/
 
 ## First-Time Setup
 
+For an existing Bookworm volume, set `DEV_POSTGRES_IMAGE=pgvector/pgvector:pg18-bookworm` in the repository root `.env` before running `pnpm setup`, `pnpm db:up` or local E2E suites. Remove the override when ready to [switch to Trixie and check the collation](POSTGRES_COLLATION.md). Use `docker compose -f docker-compose.dev.yml` for database commands and stop the native dev server during maintenance.
+
 ### Option A: One Command
 
 ```bash

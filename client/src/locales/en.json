@@ -13107,6 +13107,10 @@
     }
   },
   "components": {
+    "databaseCollation": {
+      "warning": "PostgreSQL reports a collation version mismatch. Searches and sorting may return incorrect results.",
+      "guide": "Review the database repair steps"
+    },
     "appHeader": {
       "searchAllBooks": "Search all books...",
       "searching": "Searching...",

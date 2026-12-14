@@ -176,6 +176,8 @@ SETUP_BOOTSTRAP_TOKEN=     # one-time setup wizard token - openssl rand -hex 16
 
 If your local book folder is owned by a user other than UID 1000, also set `PUID` and `PGID` to match that owner. Getting these wrong is the most common cause of permission errors on first scan.
 
+**Upgrading an existing database?** Check the [PostgreSQL collation guide](docs/POSTGRES_COLLATION.md) before switching to the bundled `pg18-trixie` image. A change of Debian release may require an index rebuild.
+
 Then start:
 
 ```bash
