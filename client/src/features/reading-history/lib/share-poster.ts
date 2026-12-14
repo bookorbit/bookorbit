@@ -1,3 +1,5 @@
+import { BRAND_GALAXY, BRAND_WORDMARK } from '@/lib/brand-mark'
+
 export type PosterShape = 'square' | 'story' | 'wide'
 export type PosterLook = 'dark' | 'light'
 
@@ -22,8 +24,6 @@ export interface PosterContent {
   tiles: PosterTile[]
   facts: { label: string; value: string; meta: string }[]
   moreLabel: (count: number) => string
-  /** The app's own lockup, split so the second word takes the accent, as in the sidebar. */
-  brand: [string, string]
 }
 
 export interface PosterStyle {
@@ -36,23 +36,6 @@ export interface PosterStyle {
   showTitles: boolean
   showRereads: boolean
   showRatings: boolean
-}
-
-/** Lucide's Orbit, the glyph in the sidebar's brand tile, on its 24-unit grid. */
-function orbitGlyph(): Path2D[] {
-  return [
-    new Path2D('M20.341 6.484A10 10 0 0 1 10.266 21.85'),
-    new Path2D('M3.659 17.516A10 10 0 0 1 13.74 2.152'),
-    circlePath(12, 12, 3),
-    circlePath(19, 5, 2),
-    circlePath(5, 19, 2),
-  ]
-}
-
-function circlePath(x: number, y: number, r: number): Path2D {
-  const path = new Path2D()
-  path.arc(x, y, r, 0, Math.PI * 2)
-  return path
 }
 
 /** The accent at a given opacity. Accepts the hex and rgb()/rgba() forms `toLegacyColor` returns. */
@@ -127,41 +110,34 @@ export function fitTiles(count: number, width: number, height: number, gap: numb
   return { columns, tile, shown: Math.max(0, columns * rows - 1) }
 }
 
-function drawBrand(
-  ctx: CanvasRenderingContext2D,
-  style: PosterStyle,
-  ink: string,
-  brand: [string, string],
-  right: number,
-  centerY: number,
-  scale: number,
-) {
-  const tile = 46 * scale
-  ctx.font = font(600, 32 * scale, style.serif)
-  const first = brand[0]
-  const second = ` ${brand[1]}`
-  const textWidth = ctx.measureText(first).width + ctx.measureText(second).width
-  const gap = 14 * scale
-  const left = right - textWidth - gap - tile
-  roundRect(ctx, left, centerY - tile / 2, tile, tile, 11 * scale)
-  ctx.fillStyle = style.accent
-  ctx.fill()
+/** The sidebar's wordmark, right-aligned and centred on `centerY`. */
+function drawBrand(ctx: CanvasRenderingContext2D, style: PosterStyle, ink: string, right: number, centerY: number) {
+  const height = 30
+  const unit = height / BRAND_WORDMARK.height
   ctx.save()
-  const glyph = tile * 0.6
-  ctx.translate(left + (tile - glyph) / 2, centerY - glyph / 2)
-  ctx.scale(glyph / 24, glyph / 24)
-  ctx.strokeStyle = style.accentInk
-  ctx.lineWidth = 2
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  for (const path of orbitGlyph()) ctx.stroke(path)
-  ctx.restore()
-  ctx.textBaseline = 'middle'
+  ctx.translate(right - BRAND_WORDMARK.width * unit, centerY - height / 2)
+  ctx.scale(unit, unit)
   ctx.fillStyle = ink
-  ctx.fillText(first, left + tile + gap, centerY + 2 * scale)
+  ctx.fill(new Path2D(BRAND_WORDMARK.book))
   ctx.fillStyle = style.accent
-  ctx.fillText(second, left + tile + gap + ctx.measureText(first).width, centerY + 2 * scale)
-  ctx.textBaseline = 'alphabetic'
+  ctx.fill(new Path2D(BRAND_WORDMARK.rbit))
+
+  const { x, y, size } = BRAND_WORDMARK.galaxy
+  ctx.translate(x, y)
+  ctx.scale(size / 24, size / 24)
+  ctx.strokeStyle = style.accent
+  ctx.lineWidth = BRAND_GALAXY.armStroke
+  ctx.lineJoin = 'round'
+  for (const arm of BRAND_GALAXY.arms) {
+    const path = new Path2D(arm)
+    ctx.fill(path)
+    ctx.stroke(path)
+  }
+  ctx.fillStyle = style.look === 'dark' ? ink : style.accent
+  ctx.beginPath()
+  ctx.arc(12, 12, BRAND_GALAXY.coreRadius, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
 }
 
 function drawTile(
@@ -270,7 +246,7 @@ export function drawPoster(canvas: HTMLCanvasElement, shape: PosterShape, conten
   ctx.letterSpacing = '4.8px'
   ctx.fillText(fitText(ctx, content.eyebrow.toUpperCase(), W - pad * 2 - 300), pad, eyebrowY)
   ctx.letterSpacing = '0px'
-  drawBrand(ctx, style, colors.ink, content.brand, W - pad, eyebrowY - 11, 1)
+  drawBrand(ctx, style, colors.ink, W - pad, eyebrowY - 11)
 
   const bigSize = wide ? 150 : story ? 260 : 200
   const bigY = eyebrowY + 18 + bigSize * 0.86

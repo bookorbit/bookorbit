@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { h } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -51,17 +51,11 @@ describe('AuthAppearanceToolbar', () => {
     expect(wrapper.get('[data-testid="auth-language-control"]').text()).toContain('English')
   })
 
-  it('offers an endpaper picker in place of the app background and corner pickers', async () => {
+  it('leaves out the app background and corner pickers, which the sign-in pages do not use', () => {
     wrapper = mountToolbar()
 
     expect(wrapper.find('button[aria-label="Change background"]').exists()).toBe(false)
     expect(wrapper.find('button[aria-label="Change corner radius"]').exists()).toBe(false)
-    await wrapper.get('button[aria-label="Change endpaper"]').trigger('click')
-    await flushPromises()
-    document.body.querySelector<HTMLButtonElement>('button[aria-label="Greek key"]')!.click()
-    await flushPromises()
-
-    expect(JSON.parse(localStorage.getItem('authEndpaper') ?? 'null')).toBe('greek-key')
   })
 
   it('toggles between light and dark', async () => {

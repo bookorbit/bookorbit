@@ -1,19 +1,4 @@
-/** Red, green and blue of a resolved colour (`#rrggbb`, `#rgb` or `rgb()`/`rgba()`), or null. */
-export function rgbOf(color: string): [number, number, number] | null {
-  if (color.startsWith('#')) {
-    const hex = color.slice(1)
-    const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex.slice(0, 6)
-    const channels = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16))
-    return channels.every((v) => Number.isFinite(v)) ? (channels as [number, number, number]) : null
-  }
-  const channels = /^rgba?\(([^)]+)\)/
-    .exec(color)?.[1]
-    ?.split(/[\s,/]+/)
-    .filter(Boolean)
-    .slice(0, 3)
-    .map(Number)
-  return channels && channels.length === 3 && channels.every((v) => Number.isFinite(v)) ? (channels as [number, number, number]) : null
-}
+import { rgbOf } from '@/lib/css-color'
 
 function luminance([r, g, b]: [number, number, number]): number {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255

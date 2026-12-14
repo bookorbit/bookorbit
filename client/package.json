@@ -36,7 +36,7 @@
     "validate:styles": "node ./scripts/validate-styles.mjs",
     "format": "prettier --write --experimental-cli src/",
     "format:check": "prettier --check src/",
-    "generate-pwa-icons": "pwa-assets-generator --config pwa-assets.config.ts"
+    "generate-pwa-icons": "pwa-assets-generator --config pwa-assets.config.ts && pwa-assets-generator --config pwa-favicon.config.ts"
   },
   "dependencies": {
     "@bookorbit/types": "workspace:*",
