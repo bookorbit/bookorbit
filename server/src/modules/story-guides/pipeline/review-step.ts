@@ -1,5 +1,9 @@
-import type { AiStep, AiStepRequest } from '../../ai-jobs/ai-feature';
+import { Logger } from '@nestjs/common';
+
+import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
+import { AiUnitSkipped, type AiStep, type AiStepRequest } from '../../ai-jobs/ai-feature';
 import { hashOf } from '../../ai-jobs/ai-fingerprint';
+import { aiErrorCode } from '../../ai-jobs/ai-jobs.ports';
 import { askForJson } from './json-reply';
 import { entityKind } from './merge-step';
 import { WORD_CHAR, escapeRegExp, isNumberOnly, mostCommon, nameKey, namesConflict, ownWords, splitWords } from './name-text';
@@ -37,6 +41,8 @@ export const REVIEW_SYSTEM =
   'A line that ends with "narrator" names someone the book shows telling a passage as "I". One narrator can appear as several entries ' +
   '(a full name, a nickname, a pet name): join the marked lines whose names or descriptions fit one person, and keep apart narrators who ' +
   'are different people. The mark alone never joins two lines.\n' +
+  'List only matches. Each group must contain at least two different ids from the list. Use each id at most once in the entire answer. ' +
+  'Most entries have no match. Leave them out. If nothing matches, return {"groups": []}. Close the JSON after the last group and stop.\n' +
   'Answer with JSON only, in this shape: {"groups": [{"ids": [1, 2], "from": 3}]}';
 
 export const REVIEW_MAX_OUTPUT_TOKENS = 16000;
@@ -525,9 +531,10 @@ function unionFind(size: number): { find(id: number): number; union(a: number, b
 
 /** `review`: one call over the cast list (in batches when it is too large), on the careful slot. */
 export function reviewAiStep(): AiStep<StoryGuideSubject> {
+  const logger = new Logger('StoryGuidePipeline');
   return {
     id: 'review',
-    version: 3,
+    version: 4,
     slot: 'careful',
     dependsOn: ['text', 'merge'],
     units: () => [{ id: 'cast' }],
@@ -543,10 +550,23 @@ export function reviewAiStep(): AiStep<StoryGuideSubject> {
       const merge = mergeResult(ctx);
       const text = textResult(ctx);
       const lexicon = storyLexicon(ctx.subject.text.language);
-      const answered: unknown[] = [];
-      for (const request of reviewRequests(merge, text, REVIEW_CONTEXT_TOKENS, lexicon))
-        answered.push(...(await askForJson(ctx, request, readReviewAnswer)));
-      return applyReview(reviewGroups(answered, merge, text), merge, text, lexicon);
+      const requests = reviewRequests(merge, text, REVIEW_CONTEXT_TOKENS, lexicon);
+      const answers: unknown[][] = [];
+      for (const [index, request] of requests.entries()) {
+        const startedAt = Date.now();
+        try {
+          answers.push(await askForJson(ctx, request, readReviewAnswer));
+        } catch (error) {
+          const reason = error instanceof AiUnitSkipped ? error.reason : aiErrorCode(error);
+          if (ctx.signal.aborted || (reason !== 'too-long' && reason !== 'invalid-json')) throw error;
+          if (answers.length === 0 && index === requests.length - 1) throw error;
+          const errorClass = error instanceof AiUnitSkipped ? 'AiUnitSkipped' : 'AiError';
+          logger.warn(
+            `[story_guide.review] [fail] jobId=${ctx.job.id} batch=${index + 1} batches=${requests.length} durationMs=${Date.now() - startedAt} errorClass=${errorClass} error="${sanitizeLogValue(reason)}" - review batch skipped`,
+          );
+        }
+      }
+      return applyReview(reviewGroups(answers.flat(), merge, text), merge, text, lexicon);
     },
   };
 }
