@@ -524,4 +524,39 @@ describe('Achievement reset (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     expect(unlocked.length).toBeGreaterThanOrEqual(1);
     expect(unlocked.length).toBeLessThanOrEqual(2);
   });
+
+  it('groups speed reader progress at local midnight for a saved legacy timezone', async () => {
+    const { userId, accessToken } = await createUserAndLogin(ctx);
+    await grantLibraryAccess(ctx, userId, shelf.libraryId);
+    const headers = authHeader(accessToken);
+    const saved = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/users/me/settings',
+      headers,
+      payload: { settings: { timezone: 'Asia/Calcutta' } },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ settings: { timezone: 'Asia/Calcutta' } });
+
+    const book = await seedBook(ctx, shelf, { title: 'Midnight', year: 2020, pages: 200, language: 'English' });
+    // Midnight in Kolkata is 18:30 UTC. A UTC fallback would count 40 pages on one day.
+    const day = startOfDay(-2).getTime();
+    for (const hour of [18, 19]) {
+      const startedAt = new Date(day + hour * HOUR_MS);
+      await createReadingSession(ctx, {
+        userId,
+        bookId: book.bookId,
+        bookFileId: book.fileId,
+        startedAt,
+        endedAt: new Date(startedAt.getTime() + HOUR_MS / 4),
+        progressDelta: 10,
+      });
+    }
+
+    const response = await ctx.app.inject({ method: 'GET', url: '/api/v1/achievements', headers });
+    expect(response.statusCode).toBe(200);
+    const catalogue = response.json() as AchievementCatalogueResponse;
+    const badge = catalogue.categories.flatMap((category) => category.achievements).find((item) => item.key === 'speed_reader');
+    expect(badge?.currentProgress).toBe(20);
+  });
 });

@@ -17,6 +17,7 @@ import {
 
 import { magazineIssue, magazineIssueSql, type MagazineIssueRow } from '../../common/utils/published-date-precision.utils';
 import { DB } from '../../db';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import {
   authors,
@@ -129,7 +130,7 @@ export class LibraryStatsRepository {
       this.db
         .select({
           books: sql<number>`count(*)::int`,
-          addedThisYear: sql<number>`count(*) filter (where (${books.addedAt} at time zone ${scope.lens.timeZone}) >= ${yearStart}::date)::int`,
+          addedThisYear: sql<number>`count(*) filter (where (${books.addedAt} at time zone ${postgresTimeZone(scope.lens.timeZone)}) >= ${yearStart}::date)::int`,
           medianScore: sql<number | null>`percentile_cont(0.5) within group (order by ${scoreSql})`,
           lowScoreCount: countLens(LOW_SCORE_LENS, scope.lens),
           publishers: sql<number>`count(distinct ${publisherKeySql}) filter (where not ${isBlank(bookMetadata.publisher)})::int`,

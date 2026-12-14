@@ -28,6 +28,7 @@ import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
 import { readingSessionFormatSql } from '../../db/reading-session-format';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import {
   authors,
@@ -238,7 +239,7 @@ export class UserStatisticsRepository {
   }
 
   async getActivityAvailableYears(userId: number, libraryIds: number[] | null, timeZone: string): Promise<number[]> {
-    const yearExpr = sql<number>`extract(year from (${readingSessions.startedAt} AT TIME ZONE ${timeZone}))::int`;
+    const yearExpr = sql<number>`extract(year from (${readingSessions.startedAt} AT TIME ZONE ${postgresTimeZone(timeZone)}))::int`;
     const rows = await this.db
       .select({ year: yearExpr })
       .from(readingSessions)
@@ -593,7 +594,7 @@ export class UserStatisticsRepository {
     const result = await this.db.execute<ReadingRhythmCell & Record<string, unknown>>(sql`
       with local_sessions as (
         select
-          (${readingSessions.startedAt} at time zone ${timeZone}) as local_started_at,
+          (${readingSessions.startedAt} at time zone ${postgresTimeZone(timeZone)}) as local_started_at,
           ${readingSessions.durationSeconds} as duration_seconds,
           ${readingSessions.sessionType} in ('tts', 'listen') as listening
         from ${readingSessions}

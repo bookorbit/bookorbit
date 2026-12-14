@@ -23,6 +23,7 @@ import { toBookIssue } from '../../common/utils/published-date-precision.utils';
 import { ratingColumns } from '../../common/utils/rating.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import {
   annotations,
@@ -200,11 +201,11 @@ export class ReadingHistoryRepository {
 
   /** The local-day window a read spans, as instants: from the day it began (or ended) to the end of the day it ended. */
   private windowStart(timeZone: string): SQL {
-    return sql`(coalesce(${readingAttempts.startedOn}, ${readingAttempts.endedOn})::timestamp at time zone ${timeZone})`;
+    return sql`(coalesce(${readingAttempts.startedOn}, ${readingAttempts.endedOn})::timestamp at time zone ${postgresTimeZone(timeZone)})`;
   }
 
   private windowEnd(timeZone: string): SQL {
-    return sql`((${readingAttempts.endedOn} + 1)::timestamp at time zone ${timeZone})`;
+    return sql`((${readingAttempts.endedOn} + 1)::timestamp at time zone ${postgresTimeZone(timeZone)})`;
   }
 
   async list(scope: ReadingHistoryScope, filter: ReadingHistoryListFilter, offset: number, limit: number): Promise<ReadingHistoryItem[]> {
@@ -639,8 +640,8 @@ export class ReadingHistoryRepository {
     timeZone: string,
     limit: { highlights: number; journal: number },
   ) {
-    const start = sql`(${read.startedOn ?? read.endedOn}::date::timestamp at time zone ${timeZone})`;
-    const end = sql`((${read.endedOn}::date + 1)::timestamp at time zone ${timeZone})`;
+    const start = sql`(${read.startedOn ?? read.endedOn}::date::timestamp at time zone ${postgresTimeZone(timeZone)})`;
+    const end = sql`((${read.endedOn}::date + 1)::timestamp at time zone ${postgresTimeZone(timeZone)})`;
     const markedAt = sql`coalesce(${annotations.sourceCreatedAt}, ${annotations.createdAt})`;
     const highlightWhere = sql`${annotations.userId} = ${userId} and ${annotations.bookId} = ${read.bookId} and ${annotations.deletedAt} is null
       and ${markedAt} >= ${start} and ${markedAt} < ${end}`;

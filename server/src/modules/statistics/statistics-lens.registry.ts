@@ -14,6 +14,7 @@ import {
   type StatisticsLensRange,
 } from '@bookorbit/types';
 
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import { bookAuthors, bookFiles, bookGenres, bookMetadata, bookNarrators, books, userBookStatus } from '../../db/schema';
 
 /**
@@ -80,12 +81,12 @@ export function formatKeySql(format: AnyPgColumn | SQL): SQL<string | null> {
 
 /** The month a book was added, `YYYY-MM`, in the reader's zone. */
 export function addedMonthSql(timeZone: string): SQL<string> {
-  return sql<string>`to_char(${books.addedAt} at time zone ${timeZone}, 'YYYY-MM')`;
+  return sql<string>`to_char(${books.addedAt} at time zone ${postgresTimeZone(timeZone)}, 'YYYY-MM')`;
 }
 
 /** The year a book was added, `YYYY`, in the reader's zone: the year of `addedMonthSql`. */
 export function addedYearSql(timeZone: string): SQL<string> {
-  return sql<string>`to_char(${books.addedAt} at time zone ${timeZone}, 'YYYY')`;
+  return sql<string>`to_char(${books.addedAt} at time zone ${postgresTimeZone(timeZone)}, 'YYYY')`;
 }
 
 /**

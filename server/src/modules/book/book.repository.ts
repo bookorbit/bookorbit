@@ -51,6 +51,7 @@ import { preserveOutgoingChapters } from '../../db/preserve-audiobook-revision';
 import { DB } from '../../db';
 import { bookLastReadAtSql, bookLastReadJoinSql, bookLastReadOnSql, bookLastReadRowsSql } from '../../db/book-last-read';
 import { workCountSql } from '../../db/book-work-key';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import {
   aiArtifacts,
@@ -342,7 +343,8 @@ function discreteBucketsQuery(opts: { prefixCte: SQL; orderedRows: SQL; maxBucke
   `;
 }
 
-function temporalSourceParts(field: SortField, userId: number, timeZone: string, collapsed: boolean): TemporalSourceParts | null {
+function temporalSourceParts(field: SortField, userId: number, readerTimeZone: string, collapsed: boolean): TemporalSourceParts | null {
+  const timeZone = postgresTimeZone(readerTimeZone);
   const empty = sql.raw('');
   const direct = (value: SQL): TemporalSourceParts => ({
     prefixCte: empty,

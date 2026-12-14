@@ -16,6 +16,7 @@ import {
 } from '@bookorbit/types';
 
 import { DB } from '../../db';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import type { NewAuditLog } from '../../db/schema';
 
@@ -235,7 +236,7 @@ export class AuditRepository {
       query.dateTo ? lte(log.createdAt, query.dateTo) : undefined,
       pattern ? or(ilike(log.actorUsername, pattern), ilike(log.ip, pattern), sql`${log.meta}->>'attemptedUsername' ILIKE ${pattern}`) : undefined,
     );
-    const day = sql<string>`to_char(${log.createdAt} at time zone ${query.tz}, 'YYYY-MM-DD')`;
+    const day = sql<string>`to_char(${log.createdAt} at time zone ${postgresTimeZone(query.tz)}, 'YYYY-MM-DD')`;
     const groups = this.db
       .select({
         day: day.as('day'),

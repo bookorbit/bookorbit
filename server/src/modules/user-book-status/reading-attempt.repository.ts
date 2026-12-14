@@ -7,6 +7,7 @@ import { cawpileSelection } from '../../common/utils/cawpile.utils';
 import { buildSessionIdPrefix } from '../../common/utils/koreader-session-id.utils';
 import { minimumProgressAtThreshold } from '../../common/utils/progress-threshold.utils';
 import { DB } from '../../db';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import { readingAttempts, readingSessions, userBookStatus, users } from '../../db/schema';
 
@@ -150,7 +151,8 @@ export class ReadingAttemptRepository {
     return first;
   }
 
-  async linkDatedStats(tx: Tx, userId: number, bookId: number, sessionIds: string[], timeZone: string) {
+  async linkDatedStats(tx: Tx, userId: number, bookId: number, sessionIds: string[], readerTimeZone: string) {
+    const timeZone = postgresTimeZone(readerTimeZone);
     // Only a unique date match owns an offline session. Two reads can share a calendar day.
     const result = await tx.execute(sql`
       with matches as (
@@ -206,13 +208,14 @@ export class ReadingAttemptRepository {
     userId: number,
     bookId: number,
     attemptId: number,
-    timezone: string,
+    readerTimeZone: string,
     startedOn: string | null,
     endedOn: string | null,
   ): Promise<void> {
+    const timeZone = postgresTimeZone(readerTimeZone);
     const boundaries = [eq(readingSessions.userId, userId), eq(readingSessions.bookId, bookId), isNull(readingSessions.attemptId)];
-    if (startedOn) boundaries.push(sql`(${readingSessions.startedAt} at time zone ${timezone})::date >= ${startedOn}::date`);
-    if (endedOn) boundaries.push(sql`(${readingSessions.startedAt} at time zone ${timezone})::date <= ${endedOn}::date`);
+    if (startedOn) boundaries.push(sql`(${readingSessions.startedAt} at time zone ${timeZone})::date >= ${startedOn}::date`);
+    if (endedOn) boundaries.push(sql`(${readingSessions.startedAt} at time zone ${timeZone})::date <= ${endedOn}::date`);
     await tx
       .update(readingSessions)
       .set({ attemptId })

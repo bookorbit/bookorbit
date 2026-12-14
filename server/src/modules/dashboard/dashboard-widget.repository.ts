@@ -16,6 +16,7 @@ import type {
 
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import {
   audiobookProgress,
@@ -338,7 +339,7 @@ export class DashboardWidgetRepository {
     timeZone: string,
     limit: number,
   ): Promise<Array<{ bookId: number; seconds: number; days: number; endProgress: number | null; firstDay: string; lastDay: string }>> {
-    const localDay = sql`(${readingSessions.startedAt} at time zone ${timeZone})::date`;
+    const localDay = sql`(${readingSessions.startedAt} at time zone ${postgresTimeZone(timeZone)})::date`;
     return this.db
       .select({
         bookId: readingSessions.bookId,
@@ -950,7 +951,7 @@ export class DashboardWidgetRepository {
     const cfClauses = this.getContentFilterClauses(contentFilters);
     const libFilter = inArray(books.libraryId, accessibleLibraryIds);
     const presentFilter = eq(books.status, 'present');
-    const localStartHour = sql<number>`extract(hour from (${readingSessions.startedAt} at time zone ${timeZone}))::int`;
+    const localStartHour = sql<number>`extract(hour from (${readingSessions.startedAt} at time zone ${postgresTimeZone(timeZone)}))::int`;
 
     const [[statsRow], [genreRow], dailyRows, [peakRow], [knownSpeedRow], [unknownSpeedRow]] = await Promise.all([
       this.db
