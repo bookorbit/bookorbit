@@ -16,6 +16,8 @@ export interface SafeFetchOptions extends SafeRemoteHostOptions {
   /** How to reach this source, where the default path does not work. */
   profile?: NetworkProfile | null;
   signal?: AbortSignal;
+  /** Override Undici's header wait and body idle time for this request. The signal still bounds the whole request. */
+  responseTimeoutMs?: number;
   /**
    * Close the resolve-twice window described below, for a caller whose URL came from a tracker
    * rather than from an operator. Costs an undici dispatcher on a path that would otherwise use
@@ -38,7 +40,7 @@ const dispatchers = new Map<string, Dispatcher>();
  * With a profile, **the address checked is the address connected to**: the policy runs inside the
  * connect lookup, so there is one resolution and the connection uses exactly what it approved.
  *
- * Without one - the overwhelmingly common case - the request goes to the global `fetch` and the
+ * Without a profile, pinning or a response timeout override, the request goes to the global `fetch` and the
  * only check is the `ensureSafeUrl` pre-flight above. That resolves the host, approves it, and
  * then hands the URL to `fetch`, which resolves it again, so a name answering publicly on the
  * first lookup and privately on the second reaches the private host anyway. The window is left
@@ -62,11 +64,18 @@ export async function safeFetch(rawUrl: string, init: RequestInit = {}, options:
   const url = await ensureSafeUrl(rawUrl, options);
   const request: RequestInit = { ...init, redirect: init.redirect === 'error' ? 'error' : 'manual' };
 
-  if (!hasNetworkProfile(options.profile) && !options.pinResolvedAddress) {
+  const { responseTimeoutMs } = options;
+  if (!hasNetworkProfile(options.profile) && !options.pinResolvedAddress && responseTimeoutMs === undefined) {
     return fetch(url, request);
   }
 
-  const dispatcher = dispatcherFor(options);
+  let dispatcher = dispatcherFor(options);
+  if (responseTimeoutMs !== undefined) {
+    // Fetch ignores timeout fields on RequestInit. Set them at dispatch without changing the shared pool.
+    dispatcher = dispatcher.compose(
+      (dispatch) => (opts, handler) => dispatch({ ...opts, headersTimeout: responseTimeoutMs, bodyTimeout: responseTimeoutMs }, handler),
+    );
+  }
   // undici's own fetch, not the global one: the global fetch rejects a dispatcher built from this
   // package, because Node bundles a separate copy of undici and type-checks against its own.
   return undiciFetch(url.href, { ...(request as Record<string, unknown>), dispatcher } as never) as unknown as Promise<Response>;
