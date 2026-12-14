@@ -6,6 +6,7 @@ import { mapWithConcurrency, pipelineWithConcurrency } from '../../common/utils/
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { seriesUnitsApplyToPath } from '../../common/utils/series-unit.utils';
 import { audioBookPercentageAt, compareBookFilePaths, remapAudioBookPosition, type AudioTrackSpan } from '../../common/utils/audio-track-order.utils';
+import { preferredAudioVersion } from '../../common/utils/audiobook-chapters.utils';
 import { compareAudioTracks } from '../../common/utils/book-media.utils';
 import { isInsideRoot } from '../../common/utils/file-move.utils';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
@@ -2192,7 +2193,11 @@ export class ScannerService implements OnApplicationBootstrap {
    * `audioFiles` is in the new playback order. Returns whether the order changed.
    */
   private async remapAudioPositionsIfReordered(bookId: number, audioFiles: RegisteredFile[]): Promise<boolean> {
-    if (audioFiles.length < 2 || audioFiles.some((file) => file.isNew || file.wasReassigned || file.previousSortOrder === null)) {
+    if (
+      audioFiles.length < 2 ||
+      preferredAudioVersion(audioFiles) ||
+      audioFiles.some((file) => file.isNew || file.wasReassigned || file.previousSortOrder === null)
+    ) {
       return false;
     }
     const previous = [...audioFiles].sort((left, right) =>

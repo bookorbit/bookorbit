@@ -19,7 +19,7 @@ import { lstat, mkdtemp, rm, stat, rename } from 'fs/promises';
 import { and, inArray, type SQL } from 'drizzle-orm';
 
 import { MAX_BOOK_QUERY_OFFSET_ROWS, isBookQueryOffsetWithinLimit } from '../../common/constants/pagination.constants';
-import { chapterProvenance, normalizeAudiobookChapters, resolveStoredAudiobookChapters } from '../../common/utils/audiobook-chapters.utils';
+import { audiobookLayout, chapterProvenance, normalizeAudiobookChapters, playbackChapters } from '../../common/utils/audiobook-chapters.utils';
 import { coverFetchInputs, resolveIsAudiobook, resolveSearchMediaKind } from '../../common/utils/book-media.utils';
 import { issueDateColumns, toBookIssue } from '../../common/utils/published-date-precision.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
@@ -3975,7 +3975,10 @@ export class BookService {
     const hasAudioFiles = fileRows.some((f) => f.format && isAudioFormat(f.format));
     const orderedFileRows = hasAudioFiles ? [...fileRows].sort((a, b) => compareBookFilePaths(a.absolutePath, b.absolutePath)) : fileRows;
     const storedChapters = meta?.chapters as AudiobookChapter[] | null | undefined;
-    const resolvedChapters = resolveStoredAudiobookChapters(storedChapters, orderedFileRows);
+    const layout = audiobookLayout(orderedFileRows);
+    const resolvedChapters = playbackChapters(storedChapters, layout);
+    const staleDuration =
+      layout.preferred && !meta?.lockedFields?.includes('durationSeconds') && meta?.durationSeconds === this.sumPositiveDurations(layout.files);
     const chapters = resolvedChapters ? normalizeAudiobookChapters(resolvedChapters) : null;
     const hasStoredChapters = (storedChapters?.length ?? 0) > 0;
     const supplementalFields = buildBookDetailSupplementalFields({
@@ -3983,7 +3986,7 @@ export class BookService {
       hasAudioFiles,
       narratorRows,
       audioMeta: {
-        durationSeconds: meta?.durationSeconds,
+        durationSeconds: staleDuration ? layout.preferred!.durationSeconds : meta?.durationSeconds,
         abridged: meta?.abridged,
         chaptersSource: hasStoredChapters ? (meta?.chaptersSource ?? null) : chapters?.length ? 'tracks' : null,
         chaptersUpdatedAt: hasStoredChapters ? (meta?.chaptersUpdatedAt ?? null) : null,
@@ -4209,13 +4212,13 @@ export class BookService {
   }
 
   private buildReadAloudProgressSync(
-    fileRows: Array<{ id: number; format: string | null; durationSeconds: number | null }>,
+    fileRows: AudioSyncFile[],
     overlayFile: { id: number } | null,
     overlayDurationSeconds: number | null,
     mode: ReadAloudProgressSyncMode,
     generatedSync?: boolean,
   ): ReadAloudProgressSync {
-    const audioFiles = fileRows.filter((file) => file.format && isAudioFormat(file.format));
+    const audioFiles = audiobookLayout(fileRows).tracks;
     const audioDurationSeconds = this.sumPositiveDurations(audioFiles);
     const durationDifferenceSeconds =
       audioDurationSeconds != null && overlayDurationSeconds != null ? Math.abs(audioDurationSeconds - overlayDurationSeconds) : null;

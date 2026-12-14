@@ -13,14 +13,14 @@ import type { FiledSeriesVolume } from './regex/regex-metadata.service';
 import { stat } from 'fs/promises';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { audioToolsConfig } from '../../config/config';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
-import { isFileDerivedChapterSource } from '../../common/utils/audiobook-chapters.utils';
+import { isFileDerivedChapterSource, preferredAudioVersion } from '../../common/utils/audiobook-chapters.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { inNameOrder } from '../../common/utils/insert-lock-order.utils';
 import { isKnownPlaceholderCover } from '../../common/utils/placeholder-cover.utils';
@@ -846,7 +846,19 @@ export class MetadataService {
       });
     }
 
-    const merged = mergeAudioChapters(sources);
+    // Uploads can probe chapters before the duration write completes. Use the same
+    // rounded lengths as the merge, including those measured in this pass.
+    const preferred = preferredAudioVersion(
+      sources.map((source) => ({
+        source,
+        absolutePath: source.absolutePath,
+        format: byPath.get(source.absolutePath)?.format ?? null,
+        durationSeconds: source.durationMs === null ? null : source.durationMs / 1000,
+      })),
+    );
+    const version = preferred?.source;
+    const chapterSource = version?.chapters.length ? version : sources.find((source) => source.chapters.length);
+    const merged = mergeAudioChapters(preferred && chapterSource ? [chapterSource] : sources);
     if (merged === null) {
       this.logger.warn(
         `[${event}] [fail] bookId=${bookId} files=${absolutePaths.length} durationMs=${Date.now() - startedAt} errorClass=UnknownFileDuration error="a file length could not be read" - chapters left unchanged`,
@@ -920,9 +932,10 @@ export class MetadataService {
     if (stored.length === 0 || !isFileDerivedChapterSource(meta?.source)) return true;
 
     const fileRows = await this.db
-      .select({ absolutePath: schema.bookFiles.absolutePath, durationSeconds: schema.bookFiles.durationSeconds })
+      .select({ absolutePath: schema.bookFiles.absolutePath, durationSeconds: schema.bookFiles.durationSeconds, format: schema.bookFiles.format })
       .from(schema.bookFiles)
       .where(eq(schema.bookFiles.bookId, bookId));
+    if (preferredAudioVersion(fileRows.filter((file) => file.format && isAudioFormat(file.format)))) return true;
 
     const durationByPath = new Map(fileRows.map((row) => [row.absolutePath, row.durationSeconds]));
     const orderedDurationsMs = orderedAudioPaths.map((absolutePath) => {
@@ -991,12 +1004,20 @@ export class MetadataService {
     if (!primary?.format) return;
 
     const audioFormats = isAudioFormat(primary.format) ? [primary.format] : [...METADATA_AUDIO_FORMATS];
+    // Keep large multipart books in Postgres. Only one-file formats can be alternate encodings.
     const rows = await this.db
-      .select({ total: sql<number>`COALESCE(SUM(${schema.bookFiles.durationSeconds}), 0)` })
+      .select({
+        format: schema.bookFiles.format,
+        fileCount: count(),
+        absolutePath: sql<string>`min(${schema.bookFiles.absolutePath})`,
+        durationSeconds: sql<number>`coalesce(sum(${schema.bookFiles.durationSeconds}), 0)`.mapWith(Number),
+      })
       .from(schema.bookFiles)
-      .where(and(eq(schema.bookFiles.bookId, bookId), eq(schema.bookFiles.role, 'content'), inArray(schema.bookFiles.format, audioFormats)));
+      .where(and(eq(schema.bookFiles.bookId, bookId), eq(schema.bookFiles.role, 'content'), inArray(schema.bookFiles.format, audioFormats)))
+      .groupBy(schema.bookFiles.format);
 
-    const total = Number(rows[0]?.total ?? 0);
+    const preferred = rows.every((row) => row.fileCount === 1) ? preferredAudioVersion(rows) : null;
+    const total = preferred?.durationSeconds ?? rows.reduce((sum, file) => sum + file.durationSeconds, 0);
     if (total > 0) {
       await this.db.update(bookMetadata).set({ durationSeconds: total }).where(eq(bookMetadata.bookId, bookId));
     }

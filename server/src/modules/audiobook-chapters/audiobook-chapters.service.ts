@@ -8,7 +8,8 @@ import {
   computeAudiobookPositionsKey,
   isFileDerivedChapterSource,
   normalizeAudiobookChapters,
-  orderAudiobookTracks,
+  audiobookLayout,
+  playbackChapters,
   resolveStoredAudiobookChapters,
   sameAudiobookChapters,
 } from '../../common/utils/audiobook-chapters.utils';
@@ -32,15 +33,19 @@ export class AudiobookChaptersService {
    * maps to. Recording the pair is what lets a write naming this revision through later, after a
    * change that moved no audio.
    */
-  async currentRevision(bookId: number, rows: readonly TrackRow[], required = false): Promise<{ revision: string; positionsKey: string } | null> {
-    const tracks = orderAudiobookTracks(rows);
+  async currentRevision(bookId: number, rows: readonly TrackRow[], required = false) {
+    const layout = audiobookLayout(rows);
+    const { files, tracks } = layout;
     if (tracks.length === 0) return null;
     const state = await this.repo.findChapterState(bookId);
-    const chapters = resolveStoredAudiobookChapters(state?.chapters, rows) ?? [];
+    // Old downloads name the physical files, even when today's manifest plays just one.
+    const legacyChapters = resolveStoredAudiobookChapters(state?.chapters, rows) ?? [];
+    const legacyKey = computeAudiobookPositionsKey(files);
+    await this.recordManifestRevision(bookId, computeAudiobookManifestRevision(files, legacyChapters), legacyKey, required);
+    const chapters = layout.preferred ? (playbackChapters(state?.chapters, layout) ?? []) : legacyChapters;
     const revision = computeLayoutManifestRevision(tracks, chapters);
-    const positionsKey = computeAudiobookPositionsKey(tracks);
-    await this.recordManifestRevision(bookId, computeAudiobookManifestRevision(tracks, chapters), positionsKey, required);
-    return { revision, positionsKey };
+    const positionsKey = layout.preferred ? computeAudiobookPositionsKey(tracks) : legacyKey;
+    return { revision, positionsKey, layout, legacyKey };
   }
 
   withWriteSnapshot<T>(bookId: number, write: (markWritten: () => Promise<void>) => Promise<T>): Promise<T> {
@@ -52,9 +57,11 @@ export class AudiobookChaptersService {
   }
 
   /** Whether a position written against `revision` still lands on the same audio today. */
-  async isPositionCompatible(bookId: number, revision: string, positionsKey: string): Promise<boolean> {
-    if (/^[0-9a-f]{64}$/.test(revision) && revision.slice(0, 32) === positionsKey.slice(0, 32)) return true;
-    return (await this.repo.findPositionsKey(bookId, revision)) === positionsKey;
+  async isPositionCompatible(bookId: number, revision: string, positionsKey: string, compatibleKeys: string[] = []): Promise<boolean> {
+    const keys = [positionsKey, ...compatibleKeys];
+    if (/^[0-9a-f]{64}$/.test(revision) && keys.some((key) => revision.startsWith(key.slice(0, 32)))) return true;
+    const recorded = await this.repo.findPositionsKey(bookId, revision);
+    return recorded != null && keys.includes(recorded);
   }
 
   /**

@@ -182,6 +182,27 @@ describe('AudiobookEbookProgressSyncService', () => {
     mockBuildPlaylist.mockResolvedValue(makePlaylist());
   });
 
+  it('syncs either encoding to the EPUB and resumes the preferred one from text', async () => {
+    const book = makeFiles();
+    book.files.push({ ...book.files[0]!, id: 11, format: 'm4b', absolutePath: '/library/audio.m4b', fileHash: 'version' });
+    const { service, bookRepo } = makeFixture(100, book);
+    for (const currentFileId of [10, 11]) {
+      await expect(
+        service.syncFromAudioProgress({ userId: 7, bookId: 5, currentFileId, positionSeconds: 75, percentage: 75, syncKobo: false }),
+      ).resolves.toBe(true);
+      expect(bookRepo.upsertSyncedEpubProgressIfNewer).toHaveBeenLastCalledWith(
+        expect.objectContaining({ fileId: 30, positionSeconds: 75, percentage: 75 }),
+      );
+    }
+    await expect(
+      service.syncFromAudioProgress({ userId: 7, bookId: 5, currentFileId: 30, positionSeconds: 75, percentage: 75, syncKobo: false }),
+    ).resolves.toBe(false);
+    await expect(
+      service.syncFromEbookProgress({ userId: 7, bookId: 5, bookFileId: 20, percentage: 75, cfi: 'epubcfi(/6/4)', sourceUpdatedAt: SOURCE_TIME }),
+    ).resolves.toBe(true);
+    expect(bookRepo.upsertAudioProgress).toHaveBeenCalledWith(7, 5, 11, 50, 50, SOURCE_TIME);
+  });
+
   it('maps accepted audiobook progress to both the normal and read-along EPUB', async () => {
     const { service, bookRepo, positionConverter } = makeFixture();
 
@@ -572,6 +593,18 @@ describe('AudiobookEbookProgressSyncService', () => {
           mediaOverlaySectionIndex: section,
         }),
       );
+    });
+
+    it('validates a generated overlay against the original encoding even when another is preferred', async () => {
+      const { service, bookRepo } = withSourceMap();
+      const book = makeFiles(53);
+      book.files.push({ ...book.files[0]!, id: 11, format: 'm4b', absolutePath: '/library/audio.m4b', fileHash: 'version' });
+      bookRepo.findAudioEbookProgressSyncFiles.mockResolvedValue(book);
+      const progress = { userId: 7, bookId: 5, currentFileId: 11, positionSeconds: 9, percentage: 17, syncKobo: false };
+      await expect(service.syncFromAudioProgress(progress)).resolves.toBe(true);
+      expect(bookRepo.upsertSyncedEpubProgressIfNewer).toHaveBeenCalledWith(expect.objectContaining({ fileId: 30, positionSeconds: 17 }));
+      book.files[0]!.fileHash = 'changed';
+      await expect(service.syncFromAudioProgress(progress)).resolves.toBe(false);
     });
 
     it('refuses to carry audiobook progress if the source file has changed', async () => {

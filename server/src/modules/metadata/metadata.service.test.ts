@@ -2430,6 +2430,22 @@ describe('MetadataService', () => {
       );
     }
 
+    it.each([120, null])('keeps one chapter list when a second encoding has stored duration %s', async (durationSeconds) => {
+      const { db } = makeDb();
+      const service = makeService(db, undefined, { bookMetadataLockService: makeLockService() });
+      const chapters = [
+        { title: 'Opening', startMs: 0 },
+        { title: 'Closing', startMs: 90_000 },
+      ];
+      audiobookChapters.fileChapterHints.mockResolvedValue([
+        { absolutePath: 'Book.m4b', durationSeconds: 120, format: 'm4b' },
+        { absolutePath: 'Book.opus', durationSeconds, format: 'opus' },
+      ]);
+      probeReturns({ 'Book.m4b': { chapters, durationMs: 120_000 }, 'Book.opus': { chapters, durationMs: 120_000 } });
+      await service.extractMergedAudioChapters(42, ['Book.opus', 'Book.m4b'], { filesChanged: true });
+      expect(audiobookChapters.applyFileChapters).toHaveBeenCalledWith(42, chapters);
+    });
+
     it('stores one chapter list covering every file, offset into the combined timeline', async () => {
       const { db } = makeDb();
       const lockService = makeLockService();
@@ -3143,7 +3159,9 @@ describe('MetadataService', () => {
     const primaryInnerJoin = vi.fn().mockReturnValue({ where: primaryWhere });
     const primaryFrom = vi.fn().mockReturnValue({ innerJoin: primaryInnerJoin });
 
-    const aggregateWhere = vi.fn().mockResolvedValue([{ total: 3600 }]);
+    const aggregateWhere = vi.fn().mockReturnValue({
+      groupBy: vi.fn().mockResolvedValue([{ absolutePath: 'Part 1.m4b', format: 'm4b', fileCount: 2, durationSeconds: 3600 }]),
+    });
     const aggregateFrom = vi.fn().mockReturnValue({ where: aggregateWhere });
 
     const updateWhere = vi.fn().mockResolvedValue(undefined);
@@ -3169,7 +3187,9 @@ describe('MetadataService', () => {
     const primaryInnerJoin = vi.fn().mockReturnValue({ where: primaryWhere });
     const primaryFrom = vi.fn().mockReturnValue({ innerJoin: primaryInnerJoin });
 
-    const aggregateWhere = vi.fn().mockResolvedValue([{ total: 3600 }]);
+    const aggregateWhere = vi.fn().mockReturnValue({
+      groupBy: vi.fn().mockResolvedValue([{ absolutePath: 'Part 1.m4b', format: 'm4b', fileCount: 2, durationSeconds: 3600 }]),
+    });
     const aggregateFrom = vi.fn().mockReturnValue({ where: aggregateWhere });
     const updateWhere = vi.fn().mockResolvedValue(undefined);
     const updateSet = vi.fn().mockReturnValue({ where: updateWhere });
