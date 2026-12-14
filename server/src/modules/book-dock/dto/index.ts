@@ -20,7 +20,13 @@ import {
   ValidatorConstraint,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { SERIES_INDEX_MAX_LENGTH, SERIES_INDEX_PATTERN, type MetadataProviderKey, type SeriesIndex } from '@bookorbit/types';
+import {
+  MAX_EXTERNAL_PROVIDER_LINK_LENGTH,
+  SERIES_INDEX_MAX_LENGTH,
+  SERIES_INDEX_PATTERN,
+  type MetadataProviderKey,
+  type SeriesIndex,
+} from '@bookorbit/types';
 import { IsExternalProviderMap } from '../../../common/decorators/is-external-provider-map.decorator';
 import { IsMetadataProviderKey } from '../../../common/decorators/is-metadata-provider-key.decorator';
 import { NormalizeIdentifier } from '../../../common/decorators/normalize-identifier.decorator';
@@ -160,6 +166,7 @@ export class BookDockMetadataFieldsDto {
   @NormalizeIdentifier() @IsOptional() @IsString() @MaxLength(512) lubimyczytacId?: string | null;
   @NormalizeIdentifier() @IsOptional() @IsString() @MaxLength(20) aladinId?: string | null;
   @IsOptional() @IsExternalProviderMap(512) externalProviderIds?: Record<string, string> | null;
+  @IsOptional() @IsExternalProviderMap(MAX_EXTERNAL_PROVIDER_LINK_LENGTH) externalProviderLinks?: Record<string, string> | null;
   @IsOptional() @ValidateNested() @Type(() => BookDockComicMetadataDto) comicMetadata?: BookDockComicMetadataDto | null;
 }
 

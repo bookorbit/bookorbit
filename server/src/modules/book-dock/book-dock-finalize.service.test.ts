@@ -2349,6 +2349,14 @@ describe('BookDockFinalizeService', () => {
     expect(bookReadService.replaceCommunityRatings).toHaveBeenCalledWith(18, [{ provider: 'audible', rating: 4.78, ratingCount: 16077 }]);
   });
 
+  it('keeps provider links with the IDs that supplied them when merging dock metadata', () => {
+    const fetched = { externalProviderIds: { douban: '42' }, externalProviderLinks: { douban: 'https://example.test/42' } };
+    expect(mergeBookDockMetadata(null, fetched, { title: 'Edited' })).toMatchObject(fetched);
+    const replaced = mergeBookDockMetadata(null, fetched, { externalProviderIds: { douban: '43' } });
+    expect(replaced?.externalProviderIds).toEqual({ douban: '43' });
+    expect(replaced?.externalProviderLinks?.douban).toBeUndefined();
+  });
+
   it('applyMetadata persists provider IDs and every structured field emitted by metadata search', async () => {
     const { service, db, metadataService, bookReadService, seriesMemberships } = makeService();
     const updateChain = {

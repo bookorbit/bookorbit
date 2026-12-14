@@ -1,6 +1,7 @@
 import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import {
+  MAX_EXTERNAL_PROVIDER_LINK_LENGTH,
   SERIES_INDEX_MAX_LENGTH,
   SERIES_INDEX_PATTERN,
   SERIES_KINDS,
@@ -68,7 +69,6 @@ export class BookSeriesMembershipDto {
 }
 
 const MAX_EXTERNAL_PROVIDER_ID_LENGTH = 512;
-const MAX_EXTERNAL_PROVIDER_LINK_LENGTH = 2048;
 
 export class CommunityRatingDto {
   // Any provider key, not only built-ins: released iOS builds send back every rating they were

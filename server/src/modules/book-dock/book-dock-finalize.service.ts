@@ -212,6 +212,7 @@ type NormalizedFinalizeMetadata = {
   seriesMemberships: MetadataSeriesMembership[] | undefined;
   communityRatings: Array<{ provider: MetadataProviderKey; rating: number; ratingCount: number | null }> | undefined;
   externalProviderIds: Partial<Record<string, string>> | undefined;
+  externalProviderLinks: Partial<Record<string, string>> | undefined;
   comicMetadata: ComicMetadataFields | undefined;
 };
 
@@ -2105,7 +2106,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
     }
 
-    if (meta.externalProviderIds) await this.providerIdStore?.write(bookId, meta.externalProviderIds);
+    if (meta.externalProviderIds) await this.providerIdStore?.write(bookId, meta.externalProviderIds, meta.externalProviderLinks);
     if (meta.communityRatings !== undefined) {
       await this.bookReadService.replaceCommunityRatings(bookId, meta.communityRatings);
     }
@@ -2385,6 +2386,7 @@ function normalizeFinalizeMetadata(meta: BookDockMetadata | null | undefined): N
     seriesMemberships: finalizeSeriesMemberships(normalizedMeta?.seriesMemberships, seriesName, seriesIndex),
     communityRatings: normalizeCommunityRatings(normalizedMeta?.communityRatings),
     externalProviderIds: normalizedMeta?.externalProviderIds ?? undefined,
+    externalProviderLinks: normalizedMeta?.externalProviderLinks ?? undefined,
     comicMetadata: normalizeComicMetadata(normalizedMeta?.comicMetadata),
   };
 }

@@ -3,6 +3,23 @@ import { MetadataProviderKey, type BookDockMetadata } from '@bookorbit/types';
 import { normalizeBookDockMetadata, normalizeBookDockMetadataSources } from './book-dock-metadata.utils';
 
 describe('BookDock metadata normalization', () => {
+  it('keeps only bounded HTTP links for external IDs present in the same edit', () => {
+    const externalProviderIds = { douban: '42', libris: '23', other: '7', missing: '3' };
+    const normalized = normalizeBookDockMetadata({
+      externalProviderIds: { ...externalProviderIds, invalid: '', google: 'abc' },
+      externalProviderLinks: {
+        douban: 'https://example.test/42',
+        libris: 'javascript:alert(1)',
+        other: 'https://example.test/' + 'x'.repeat(2048),
+        orphan: 'https://example.test/1',
+        invalid: 'https://example.test/2',
+        google: 'https://example.test/abc',
+      },
+    });
+    expect(normalized).toEqual({ externalProviderIds, externalProviderLinks: { douban: 'https://example.test/42' } });
+    expect(normalizeBookDockMetadata({ externalProviderLinks: { douban: 'https://example.test/42' } })).toEqual({});
+  });
+
   it('preserves every supported field while mapping legacy duration and removing unknown nested fields', () => {
     const input = {
       title: 'Dune',
