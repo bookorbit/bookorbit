@@ -252,6 +252,8 @@ describe('StoryTextService', () => {
   it('refuses a short book and one in another language', () => {
     const base = { outcome: 'ready', textKey: 'k', language: 'en', words: 4999 } as BookFileTextRow;
     expect(storyTextRefusal(base, 400_000)).toBe('too-short');
+    expect(storyTextRefusal({ ...base, language: 'fr' }, 400_000)).toBe('too-short');
+    expect(storyTextRefusal({ ...base, words: 5000, language: 'fr' }, 400_000)).toBeNull();
     expect(storyTextRefusal({ ...base, words: 9000, language: 'es' }, 400_000)).toBeNull();
     expect(storyTextRefusal({ ...base, words: 9000, language: 'pt' }, 400_000)).toBe('language');
     expect(storyTextRefusal({ ...base, words: 9000, language: 'und' }, 400_000)).toBe('language');

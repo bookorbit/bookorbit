@@ -164,7 +164,7 @@ export interface LineNames {
 }
 
 function lineName(name: string, lexicon: StoryLexicon): LineName {
-  return { text: name, pattern: namePattern(name, lexicon.nameInflection) };
+  return { text: name, pattern: namePattern(name, lexicon.nameInflection, 'gu', lexicon.canonicalNameMatches) };
 }
 
 /**
@@ -207,6 +207,7 @@ export function laterNames(
 /** The later names a line uses, other than inside a name seen by then. */
 export function namedLater(line: string, names: LineNames): string[] {
   const folded = line.replace(/’/g, "'");
+  const spelling = (name: string) => (names.lexicon?.canonicalNameMatches ? name.normalize('NFC') : name);
   let visible: { start: number; end: number; exact: boolean }[] | null = null;
   return names.later
     .filter((name) =>
@@ -217,11 +218,11 @@ export function namedLater(line: string, names: LineNames): string[] {
           [...folded.matchAll(seen.pattern)].map((hit) => ({
             start: hit.index,
             end: hit.index + hit[0].length,
-            exact: hit[0] === seen.text.replace(/’/g, "'"),
+            exact: spelling(hit[0]) === spelling(seen.text.replace(/’/g, "'")),
           })),
         );
         // An inferred ending on "Moldova" must not hide the distinct later name "Moldován".
-        const exact = match[0] === name.text.replace(/’/g, "'");
+        const exact = spelling(match[0]) === spelling(name.text.replace(/’/g, "'"));
         return !visible.some((hit) => hit.start <= start && end <= hit.end && (!exact || hit.exact));
       }),
     )

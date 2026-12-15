@@ -30,6 +30,7 @@ describe('story lexicon', () => {
   it('picks the lexicon by language, English for any other', () => {
     expect(storyLexicon('es')).toBe(SPANISH_STORY_LEXICON);
     expect(storyLexicon('hu')).toBe(HUNGARIAN_STORY_LEXICON);
+    expect(storyLexicon('fr')).toMatchObject({ language: 'fr', writeIn: 'French' });
     expect(storyLexicon('en')).toBe(ENGLISH_STORY_LEXICON);
     expect(storyLexicon('pt')).toBe(ENGLISH_STORY_LEXICON);
     expect(storyLexicon(null)).toBe(ENGLISH_STORY_LEXICON);
@@ -624,5 +625,38 @@ describe('story lexicon', () => {
       expect(result.dropped).toEqual([]);
       expect(result.kept).toHaveLength(1);
     });
+  });
+});
+
+describe('French Story Guides', () => {
+  const fr = storyLexicon('fr');
+
+  it('keeps printed titles, particles and compounds in its checklist and filters standalone titles and pronouns', () => {
+    const source = 'M. Caron voit Mme Léger et Mlle Dupré. La Dre Marie-José de La Roche répond au Dr Noël.';
+    expect(nameCandidates(source, fr)).toEqual(
+      expect.arrayContaining(['M. Caron', 'Mme Léger', 'Mlle Dupré', 'La Dre Marie-José de La Roche', 'Dr Noël']),
+    );
+    expect(ownWords('Mme Anne d’Orme', fr)).toEqual(['anne', "d'orme"]);
+    expect(ownWords('Dre Anna Le Fer', fr)).toEqual(['anna', 'le', 'fer']);
+    expect(dropRoleNames([entry('M.'), entry('Dre'), entry('Elle'), entry('La greffière')], fr)).toEqual([]);
+  });
+
+  it('excludes quoted speech from narration and retains French first-person narration', () => {
+    const dialogue = '« Je vois la mer, moi », dit Hélène.\n\u2014 J’ai peur, ajouta Joël.\n\u2013 Je ferme la porte, dit Hélène.';
+    expect(toldInFirstPerson(dialogue, fr)).toBe(false);
+    expect(toldInFirstPerson('J’ai gardé le mot. Je le rapporte chez moi et ma sœur attend.', fr)).toBe(true);
+  });
+
+  it('requests French identity, profile and summary prose even for a chapter with English dialogue', () => {
+    expect(linesRequest([], fr).system).toContain('Write every identity line in French.');
+    expect(profilesRequest('« Wait for me », dit Zoé.', [], fr).system).toContain(' in French.');
+    expect(profilesRewriteRequest([], fr).system).toContain(' in French.');
+    const summary = summariesRequest('« Wait for me », dit Zoé.', null, fr);
+    expect(summary.system).toContain(' in French.');
+    expect(summary.user).toContain('« Wait for me », dit Zoé.');
+    expect(summariesRewriteRequest('Zoé attend au quai.', 'Too early', fr).system).toContain(' in French.');
+    expect(lineProblem('Amie ou cousine de Zoé', { visible: [], later: [], lexicon: fr })?.reason).toBe('hedged');
+    expect(lineProblem('Amie de la narratrice', { visible: [], later: [], lexicon: fr })?.reason).toBe('narrator');
+    expect(isPlaceholder('Non précisée.', fr)).toBe(true);
   });
 });

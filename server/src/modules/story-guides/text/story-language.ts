@@ -1,5 +1,5 @@
 /** Languages a story guide can be built in. */
-export const STORY_GUIDE_LANGUAGES: readonly string[] = ['en', 'es', 'hu'];
+export const STORY_GUIDE_LANGUAGES: readonly string[] = ['en', 'es', 'hu', 'fr'];
 
 /** Stored for a book whose language neither its metadata nor its text decides. */
 export const UNDETERMINED_LANGUAGE = 'und';

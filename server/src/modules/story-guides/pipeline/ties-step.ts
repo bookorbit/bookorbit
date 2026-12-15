@@ -435,7 +435,7 @@ export function tiesAiStep(): AiStep<StoryGuideSubject> {
     fingerprint: (ctx, unit) => {
       const { passage, cast } = prepare(ctx, unit.id);
       const request = tiesRequest(passage.text, cast);
-      return hashOf('ties', request.system, request.user);
+      return cast.lexicon?.language === 'fr' ? hashOf('ties', request.system, request.user, 'fr') : hashOf('ties', request.system, request.user);
     },
     async run(ctx, unit) {
       const { passage, cast, placement } = prepare(ctx, unit.id);

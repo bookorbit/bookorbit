@@ -320,6 +320,15 @@ export function applyReview(
       if (!mine.every((word) => theirs.includes(word)) && !theirs.every((word) => mine.includes(word))) return true;
     }
     if (kind(id) !== 'character' || kind(other) !== 'character' || !together(id, other)) return false;
+    const particles = lexicon.surnameParticles;
+    if (particles && mine && theirs && mine[0] === theirs[0] && mine.at(-1) === theirs.at(-1)) {
+      const inSurname = (words: readonly string[]) =>
+        words
+          .slice(1, -1)
+          .filter((word) => particles.has(word))
+          .join(' ');
+      if (inSurname(mine) !== inSurname(theirs)) return true;
+    }
     return bareWords(id).some((word) => bareWords(other).includes(word) && (wordPeople.get(word)?.size ?? 0) >= 2);
   };
 
@@ -566,14 +575,14 @@ export function reviewAiStep(): AiStep<StoryGuideSubject> {
     slot: 'careful',
     dependsOn: ['text', 'merge'],
     units: () => [{ id: 'cast' }],
-    fingerprint: (ctx) =>
-      hashOf(
-        'review',
-        reviewRequests(mergeResult(ctx), textResult(ctx), REVIEW_CONTEXT_TOKENS, storyLexicon(ctx.subject.text.language)).map((request) => [
-          request.system,
-          request.user,
-        ]),
-      ),
+    fingerprint: (ctx) => {
+      const lexicon = storyLexicon(ctx.subject.text.language);
+      const requests = reviewRequests(mergeResult(ctx), textResult(ctx), REVIEW_CONTEXT_TOKENS, lexicon).map((request) => [
+        request.system,
+        request.user,
+      ]);
+      return lexicon.language === 'fr' ? hashOf('review', requests, 'fr') : hashOf('review', requests);
+    },
     async run(ctx) {
       const merge = mergeResult(ctx);
       const text = textResult(ctx);

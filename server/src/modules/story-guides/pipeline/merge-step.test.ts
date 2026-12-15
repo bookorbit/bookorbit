@@ -1,3 +1,5 @@
+import type { BookFileTextRow } from '../../../db/schema';
+import { storyLexicon } from './story-lexicon';
 import { labReplay } from './lab-replay.testing';
 import { entityKind, mergeAiStep, mergeNames } from './merge-step';
 import { fakeStepContext, syntheticNames, syntheticText, type SyntheticEntry } from './step-context.testing';
@@ -152,4 +154,26 @@ describe('the saved public-domain run', () => {
       ['Jefferson Hope', 1],
     ]);
   });
+});
+
+it('merges canonical French spellings while preserving their spans and keeping different accents distinct', async () => {
+  const decomposed = 'E\u0301milie';
+  const text = syntheticText([['Émilie prend la clef.'], [decomposed + ' sort. Jeanne Coté et Jeanne Côté attendent.']]);
+  const cast = syntheticNames(text, { c1p1: [['Émilie']], c2p1: [[decomposed], ['Jeanne Coté'], ['Jeanne Côté']] });
+  const result = mergeNames(text.passages, cast, storyLexicon('fr'));
+  expect(result.entities.map((entity) => entity.name)).toEqual(['Émilie', 'Jeanne Coté', 'Jeanne Côté']);
+  expect(result.entities[0].names.map(({ at }) => at.text)).toEqual(['Émilie', decomposed]);
+
+  const step = mergeAiStep();
+  const inputs = { text: { book: text }, names: Object.fromEntries(cast) };
+  const ctx = (language: string) => fakeStepContext(inputs, undefined, { text: { language } as BookFileTextRow });
+  const unit = { id: 'book' };
+  const english = ctx('en');
+  const french = ctx('fr');
+  expect(await step.run(english, unit)).toMatchObject({
+    entities: [{ name: 'Émilie' }, { name: decomposed }, { name: 'Jeanne Coté' }, { name: 'Jeanne Côté' }],
+  });
+  expect(await step.run(french, unit)).toEqual(result);
+  expect(step.fingerprint(french, unit)).not.toBe(step.fingerprint(english, unit));
+  expect(step.fingerprint(ctx('es'), unit)).toBe(step.fingerprint(english, unit));
 });

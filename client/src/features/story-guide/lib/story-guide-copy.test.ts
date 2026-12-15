@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { activateI18nLocale } from '@/i18n'
 
 import {
   storyGuideActionLabel,
@@ -188,4 +189,16 @@ describe('story guide copy for a used-up quota', () => {
     expect(storyGuideHowDescription('A Study in Scarlet', 0.91, built, now)).toBe('A Study in Scarlet · Covers 91% of the book · Built Nov 28')
     expect(storyGuideHowDescription('A Study in Scarlet', 1, null, now)).toBe('A Study in Scarlet')
   })
+})
+
+it('localizes the French option supplied by the Story Guides API', async () => {
+  const notice: StoryGuideNotice = { kind: 'language', language: 'pt', languages: ['en', 'es', 'hu', 'fr'] }
+  try {
+    await activateI18nLocale('en')
+    expect(storyGuideNoticeSentence(notice)).toContain('French')
+    await activateI18nLocale('fr')
+    expect(storyGuideNoticeSentence(notice)).toContain('français')
+  } finally {
+    await activateI18nLocale('en')
+  }
 })

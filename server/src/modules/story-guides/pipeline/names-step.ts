@@ -111,7 +111,7 @@ export function nameCandidates(text: string, lexicon: StoryLexicon = ENGLISH_STO
   const keep: string[] = [];
   for (const [run, [count, mid]] of runs) {
     const first = splitWords(run)[0].toLowerCase().replace(/\.+$/u, '');
-    if (mid || (count >= 2 && !lower.has(first))) keep.push(run);
+    if (mid || (count >= 2 && !lower.has(first)) || lexicon.strongNameRun?.test(run)) keep.push(run);
   }
   return keep;
 }
@@ -197,7 +197,9 @@ export function validateEntries(
   const inText = passageText.replace(/’/g, "'");
   const inflection = lexicon.nameInflection;
   const present = (name: string) =>
-    inText.includes(name.replace(/’/g, "'")) || (inflection !== null && namePattern(name, inflection, 'u').test(inText));
+    lexicon.canonicalNameMatches
+      ? namePattern(name, inflection, 'u', true).test(inText)
+      : inText.includes(name.replace(/’/g, "'")) || (inflection !== null && namePattern(name, inflection, 'u').test(inText));
   const checked: RawNameEntry[] = [];
   const people = entries.filter((item) => entryKind(item.kind) === 'character').map((item) => ({ item, own: ownWords(item.name, lexicon) }));
   for (const source of entries) {
@@ -302,7 +304,7 @@ export function checkNames(
   const entries = kept.flatMap((entry): StoryNameEntry[] => {
     const at: Record<string, PassageSpan> = {};
     for (const name of [entry.name, ...entry.aliases]) {
-      const found = locateName(passage.text, name, lexicon.nameInflection);
+      const found = locateName(passage.text, name, lexicon.nameInflection, lexicon.canonicalNameMatches);
       if (found) at[name] = { passage: passage.id, offset: found.offset, text: found.text };
     }
     if (!at[entry.name]) return [];

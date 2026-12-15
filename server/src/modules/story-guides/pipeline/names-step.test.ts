@@ -300,3 +300,18 @@ describe('the saved public-domain replies', () => {
     expect(matched / inServerText).toBeGreaterThanOrEqual(0.98);
   });
 });
+
+describe('French source spans', () => {
+  it('anchors a composed model spelling to the full decomposed source name after a supplementary character', () => {
+    const spelling = 'E\u0301milie';
+    const raw = '🕯 ' + spelling + ' tient la clef.';
+    const passage = syntheticText([[raw]]).passages[0];
+    const names = checkNames(
+      { narrator: null, entries: [{ name: 'Émilie', aliases: [], what: '', kind: 'character' }] },
+      passage,
+      { title: '', authors: [] },
+      storyLexicon('fr'),
+    );
+    expect(names.entries[0]?.at['Émilie']).toMatchObject({ offset: 3, text: spelling });
+  });
+});

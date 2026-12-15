@@ -262,9 +262,22 @@ type NameInflection = StoryLexicon['nameInflection'];
  * A name as a whole word, apostrophes folded, with the case endings it can take in a language
  * whose names inflect.
  */
-export function namePattern(name: string, inflection: NameInflection = null, flags = 'gu'): RegExp {
-  const escaped = escapeRegExp(name.replace(/’/g, "'"));
-  return new RegExp(`(?<!${WORD_CHAR})${inflection ? inflection(escaped) : escaped}(?!${WORD_CHAR})`, flags);
+export function namePattern(name: string, inflection: NameInflection = null, flags = 'gu', canonical = false): RegExp {
+  const target = name.replace(/’/g, "'");
+  const escaped = canonical ? canonicalNamePattern(target) : escapeRegExp(target);
+  const word = canonical ? '[\\p{L}\\p{M}\\p{N}_]' : WORD_CHAR;
+  return new RegExp(`(?<!${word})${inflection ? inflection(escaped) : escaped}(?!${word})`, flags);
+}
+
+// Expand the pattern rather than normalizing the source, so matches still carry raw UTF-16 offsets.
+function canonicalNamePattern(name: string): string {
+  const clusters = name.normalize('NFD').match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
+  return clusters
+    .map((cluster) => {
+      const composed = cluster.normalize('NFC');
+      return composed === cluster ? escapeRegExp(cluster) : `(?:${escapeRegExp(composed)}|${escapeRegExp(cluster)})`;
+    })
+    .join('');
 }
 
 /**
@@ -272,11 +285,17 @@ export function namePattern(name: string, inflection: NameInflection = null, fla
  * occurrence, else the first anywhere, else, where names inflect, the first with an ending that
  * changes the name itself ("Boká" in "Bokát"). Null when the text does not hold it.
  */
-export function locateName(text: string, name: string, inflection: NameInflection = null): { offset: number; text: string } | null {
+export function locateName(
+  text: string,
+  name: string,
+  inflection: NameInflection = null,
+  canonical = false,
+): { offset: number; text: string } | null {
   const target = name.replace(/’/g, "'");
   if (!target) return null;
   const folded = text.replace(/’/g, "'");
-  const bounded = namePattern(target, null, 'u').exec(folded);
+  const bounded = namePattern(target, null, 'u', canonical).exec(folded);
+  if (canonical) return bounded ? { offset: bounded.index, text: text.slice(bounded.index, bounded.index + bounded[0].length) } : null;
   let offset = bounded ? bounded.index : folded.indexOf(target);
   if (offset < 0 && inflection) offset = namePattern(target, inflection, 'u').exec(folded)?.index ?? -1;
   return offset < 0 ? null : { offset, text: text.slice(offset, offset + target.length) };

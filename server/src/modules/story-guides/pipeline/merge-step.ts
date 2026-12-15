@@ -32,6 +32,7 @@ export function mergeNames(
   names: ReadonlyMap<string, StoryNamesResult>,
   lexicon: StoryLexicon = ENGLISH_STORY_LEXICON,
 ): StoryMergeResult {
+  const matchKey = (name: string) => (lexicon.canonicalNameMatches ? nameKey(name).normalize('NFC') : nameKey(name));
   const ownWords = (name: string) => ownWordsIn(name, lexicon);
   const bare = withBareNames(names, lexicon);
   // Where names come in either order a bare word may be a first name or a surname. Only those books get the stricter
@@ -57,14 +58,14 @@ export function mergeNames(
       // The name the model wrote ("Kunt"), which the passage's ties and narrator still use.
       const written = names.get(passage.id)!.entries[at].name;
       let all = [entry.name, ...entry.aliases];
-      let target = byName.get(nameKey(entry.name));
+      let target = byName.get(matchKey(entry.name));
       const own = ownWords(entry.name);
       // A title before the one word ("Mr. Drake") marks a family name, which the namesake seen last does not settle.
       const titled = either && nameKey(entry.name).split(' ').length > own.length;
       if (own.length === 1 && entry.kind === 'character') {
         const specific = new Set(
           entry.aliases.flatMap((alias) => {
-            const id = byName.get(nameKey(alias));
+            const id = byName.get(matchKey(alias));
             return id !== undefined && ownWords(alias).length >= 2 && ownWords(alias).includes(own[0]) ? [id] : [];
           }),
         );
@@ -76,19 +77,19 @@ export function mergeNames(
         }
       }
       if (target === undefined) {
-        const hits = new Set(entry.aliases.flatMap((alias) => (byName.has(nameKey(alias)) ? [byName.get(nameKey(alias))!] : [])));
-        for (const id of byAlias.get(nameKey(entry.name)) ?? []) hits.add(id);
+        const hits = new Set(entry.aliases.flatMap((alias) => (byName.has(matchKey(alias)) ? [byName.get(matchKey(alias))!] : [])));
+        for (const id of byAlias.get(matchKey(entry.name)) ?? []) hits.add(id);
         target = hits.size === 1 ? [...hits][0] : undefined;
         if (target !== undefined && entry.kind === 'character' && own.length >= 2) {
           const theirs = ownWords(entities[target].name);
           if (namesConflict(own, theirs.length > 0 ? theirs : own)) target = undefined;
         }
       }
-      if (target === undefined && entry.kind === 'group') target = houseOf(nameKey(entry.name), byName, byAlias, groupOnly, lexicon.houseWords);
+      if (target === undefined && entry.kind === 'group') target = houseOf(matchKey(entry.name), byName, byAlias, groupOnly, lexicon.houseWords);
       if (target === undefined) {
         target = entities.length;
         entities.push({ id: target, name: entry.name, first: passage.id, names: new Map(), kinds: [], what: [], passages: [] });
-        byName.set(nameKey(entry.name), target);
+        byName.set(matchKey(entry.name), target);
       }
       const entity = entities[target];
       // An alias written only inside a longer name ("Drake" in "Sir Francis Drake") gives no one another person's name.
@@ -97,7 +98,7 @@ export function mergeNames(
         all = all.filter(
           (name) =>
             name === entry.name ||
-            ![...(byAlias.get(nameKey(name)) ?? [])].some((id) => id !== joined) ||
+            ![...(byAlias.get(matchKey(name)) ?? [])].some((id) => id !== joined) ||
             !onlyInside(passage.text, name, cast, lexicon),
         );
       }
@@ -106,7 +107,7 @@ export function mergeNames(
       const mine = entry.kind === 'character' ? entityWords : [];
       for (const name of all) {
         const key = nameKey(name);
-        const other = byName.get(key);
+        const other = byName.get(matchKey(name));
         const theirs = ownWords(name);
         if (name !== entry.name && mine.length > 0) {
           const anotherPerson = other !== undefined && other !== target && person(other) && theirs.length >= 2 && namesConflict(mine, theirs);
@@ -127,7 +128,7 @@ export function mergeNames(
           // Found only with an ending that changes the name ("Boká" in "Bokát"): show the name, not the printed stem.
           const shown = at.text.replace(/’/g, "'") === name.replace(/’/g, "'") ? at.text : name;
           entity.names.set(key, { text: shown, at });
-          add(byAlias, key, target);
+          add(byAlias, matchKey(name), target);
         }
       }
       lastSeen.set(target, { chapter: passage.chapter, index });
@@ -228,7 +229,7 @@ export function mergeAiStep(): AiStep<StoryGuideSubject> {
     slot: null,
     dependsOn: ['text', 'names'],
     units: () => [{ id: 'book' }],
-    fingerprint: () => hashOf('merge'),
+    fingerprint: (ctx) => (storyLexicon(ctx.subject.text.language).canonicalNameMatches ? hashOf('merge', 'fr') : hashOf('merge')),
     run: (ctx) => Promise.resolve(mergeNames(textResult(ctx).passages, namesResults(ctx), storyLexicon(ctx.subject.text.language))),
   };
 }

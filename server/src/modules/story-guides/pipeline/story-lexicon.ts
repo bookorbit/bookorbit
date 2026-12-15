@@ -14,6 +14,7 @@ export interface StoryLexicon {
   writeIn: string | null;
   titles: ReadonlySet<string>;
   namePrefixWords: ReadonlySet<string>;
+  surnameParticles?: ReadonlySet<string>;
   honorificOnly: ReadonlySet<string>;
   honorifics: ReadonlySet<string>;
   familyAndRoleWords: ReadonlySet<string>;
@@ -29,6 +30,7 @@ export interface StoryLexicon {
   houseWords: readonly string[];
   /** The names checklist: capitalised runs, sentence starts, everyday words, and runs that are never names. */
   run: RegExp;
+  strongNameRun?: RegExp;
   sentenceStart: RegExp;
   lowerWord: RegExp;
   pronounRuns: ReadonlySet<string>;
@@ -56,6 +58,7 @@ export interface StoryLexicon {
    * older Hungarian typesetting prints "Ernő" as "Ernö".
    */
   nameFold: (word: string) => string;
+  canonicalNameMatches?: boolean;
   /**
    * For a language whose names take case endings in the text: a regex source for an already escaped
    * name with the endings it can carry ("Boka", "Bokát"). Null where names stand as they are.
@@ -473,7 +476,86 @@ export const HUNGARIAN_STORY_LEXICON: StoryLexicon = {
   eitherNameOrder: true,
 };
 
-const LEXICONS: Readonly<Record<string, StoryLexicon>> = { en: ENGLISH_STORY_LEXICON, es: SPANISH_STORY_LEXICON, hu: HUNGARIAN_STORY_LEXICON };
+const FR_HONORIFICS = words('m mme mlle mm mmes mlles monsieur madame mademoiselle docteur docteure dr dre professeur professeure maître maîtresse');
+const FR_ROLES = words(
+  'roi reine prince princesse duc duchesse comte comtesse baron baronne capitaine commandant commandante juge maire inspecteur inspectrice ' +
+    'greffier greffière restaurateur restauratrice facteur factrice horloger horlogère gardien gardienne abbé prêtre sœur soeur frère ' +
+    'père mère papa maman fils fille oncle tante cousin cousine grand-père grand-mère papi mamie belle-sœur beau-frère',
+);
+const FR_PRONOUNS = words(
+  'je j tu il elle on nous vous ils elles eux lui leur leurs me te se moi toi soi en y ce ceci cela ça celui celle ceux celles qui dont',
+);
+const FR_AUNT_OR_UNCLE = '(?:grand[e]?[- ])?(?:oncles?|tantes?)';
+const FR_GRANDPARENT = '(?:arrière[- ])?grand[- ](?:pères?|mères?)|papi|mamie';
+const FR_KIN = `(?:${FR_AUNT_OR_UNCLE}|${FR_GRANDPARENT}|pères?|mères?|parents?|papa|maman|frères?|s(?:œur|oeur)s?|fils|filles?|enfants?|cousins?|cousines?|neveux?|nièces?|belles?[- ]s(?:œur|oeur)s?|beaux?[- ]frères?|demi[- ]frères?|demi[- ]s(?:œur|oeur)s?)`;
+const FR_FAMILY = `${FR_KIN}|époux|épouses?|maris?|conjoints?|conjointes?|mariages?|marié(?:e)?s?|fiancé(?:e)?s?|veuf|veuves?|familles?|parenté`;
+const FR_POSSESSIVE_KIN = `${WORD_EDGE}(?:mon|ma|mes|ton|ta|tes|son|sa|ses|nos|vos|leurs?|notre|votre)\\s+${FR_KIN}${WORD_EDGE}|${WORD_EDGE}${FR_KIN}\\s+(?:(?:de|du|des)${WORD_EDGE}|d['’])`;
+const FR_ALIAS_CUE = "(?:surnommé|appelé|né)(?:e|s|es)?|alias|sous le nom de|connu(?:e|s|es)? sous le nom de|on m['’]appelle|c['’]est moi";
+const FR_FIRST_PERSON_WORDS = ['je', 'me', 'moi', 'mon', 'ma', 'mes', "j'ai", "j'avais", "j'étais"];
+
+const FR_NAME_WORD = "\\p{Lu}[\\p{L}\\p{M}\\p{N}'’_-]*";
+const FR_NAME_PARTICLE = "(?:de |du |des |la |le |d['’])";
+const FR_TITLED_NAME = `(?:(?:(?:${EN_HONORIFIC_PREFIX}|M|Mme|Mlle|Dr|Dre)\\.?)[ \\t\\u00a0\\u202f]+)?${FR_NAME_WORD}`;
+
+export const FRENCH_STORY_LEXICON: StoryLexicon = {
+  ...ENGLISH_STORY_LEXICON,
+  language: 'fr',
+  writeIn: 'French',
+  titles: union(TITLES, FR_HONORIFICS),
+  namePrefixWords: union(NAME_PREFIX_WORDS, FR_ROLES),
+  surnameParticles: new Set(['de', 'du', 'des', 'la', 'le']),
+  honorificOnly: union(HONORIFIC_ONLY, words('majesté altesse excellence éminence seigneurie')),
+  honorifics: union(HONORIFICS, FR_HONORIFICS),
+  familyAndRoleWords: union(FAMILY_AND_ROLE_WORDS, [...FR_HONORIFICS, ...FR_ROLES]),
+  roleOnly: union(EN_ROLE_ONLY, [...FR_HONORIFICS, ...FR_ROLES, ...FR_PRONOUNS, ...words('le la les un une des du cet cette')]),
+  pronouns: union(EN_PRONOUNS, FR_PRONOUNS),
+  calendar: union(
+    EN_CALENDAR,
+    words('lundi mardi mercredi jeudi vendredi samedi dimanche janvier février mars avril mai juin juillet août septembre octobre novembre décembre'),
+  ),
+  connectives: union(ENGLISH_STORY_LEXICON.connectives, words('le la les un une des de du et ou')),
+  houseWords: ['house', 'maison'],
+  run: new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${FR_TITLED_NAME}(?: +(?:${FR_NAME_PARTICLE})*${FR_TITLED_NAME})*`, 'gu'),
+  strongNameRun: /(?:^|\s)(?:M\.|Mme\.?|Mlle\.?|Dr\.?|Dre\.?)\s+\p{Lu}|^\p{Lu}[\p{L}\p{M}]*-\p{Lu}[\p{L}\p{M}]*\s+\p{Lu}/u,
+  sentenceStart: /(?:^|[.!?…]["”’»]?\s+|["“«\u2014\u2013\u2015]\s*)\n?$/u,
+  lowerWord: /(?<![\p{L}\p{M}\p{N}_])\p{Ll}[\p{L}\p{M}\p{N}_’'-]*/gu,
+  pronounRuns: union(ENGLISH_STORY_LEXICON.pronounRuns, ['M', 'Mme', 'Mlle', 'Dr', 'Dre', 'Je', 'Il', 'Elle', 'On', 'Nous', 'Vous', 'Ils', 'Elles']),
+  dialogue: /“[^”]*”|"[^"\n]*"|«[^»]*»|^[ \t]*[\u2014\u2013\u2015].*$/gmu,
+  firstPerson: new RegExp(`${WORD_EDGE}(?:je|j(?=['’])|me|m(?=['’])|moi|mon|ma|mes)${WORD_EDGE}`, 'giu'),
+  thirdPerson: new RegExp(`${WORD_EDGE}(?:il|elle|ils|elles|lui|eux|leur|leurs|son|sa|ses)${WORD_EDGE}`, 'giu'),
+  aliasCue: new RegExp(`${WORD_EDGE}(?:${EN_ALIAS_CUE}|${FR_ALIAS_CUE})${WORD_EDGE}`, 'iu'),
+  narrator: new RegExp(`${WORD_EDGE}(?:the narrator|(?:le |la )?narrat(?:eur|rice))${WORD_EDGE}`, 'iu'),
+  hedge: new RegExp(`${WORD_EDGE}(?:or|ou|peut-être|il se peut|semble|semblait)${WORD_EDGE}`, 'iu'),
+  placeholder:
+    /^(?:none|unknown|n\/?a|no (?:identity )?line|not (?:stated|known)|aucun(?:e)?|inconnu(?:e)?|non (?:précisé|indiqué|mentionné)(?:e)?|sans objet)$/iu,
+  kinTitle: new RegExp(
+    `${WORD_EDGE}(?:${[...EN_KIN_WORDS, ...words('tante oncle cousin cousine papi mamie père mère frère sœur soeur')].map(anyCase).join('|')})\\s+\\p{Lu}`,
+    'u',
+  ),
+  familyWords: new RegExp(`${WORD_EDGE}(?:${EN_FAMILY}|${FR_FAMILY})${WORD_EDGE}`, 'iu'),
+  possessiveKin: new RegExp(`${EN_POSSESSIVE_KIN}|${FR_POSSESSIVE_KIN}`, 'iu'),
+  elderTitle: {
+    aunt_or_uncle_of: new RegExp(`^(?:${EN_AUNT_OR_UNCLE}|${FR_AUNT_OR_UNCLE})${WORD_EDGE}`, 'iu'),
+    grandparent_of: new RegExp(`^(?:${EN_GRANDPARENT}|${FR_GRANDPARENT})${WORD_EDGE}`, 'iu'),
+  },
+  tieStop: union(ENGLISH_STORY_LEXICON.tieStop, [...FR_HONORIFICS, ...FR_ROLES, ...FR_PRONOUNS, ...words('des du les une')]),
+  firstPersonWords: [...EN_FIRST_PERSON_WORDS, ...FR_FIRST_PERSON_WORDS],
+  nameToken: /\p{L}[\p{L}\p{M}\p{N}_']*/gu,
+  quoteEdgeChars: `${EN_QUOTE_EDGE_CHARS}«»“”`,
+  nameFold: (word) => word.normalize('NFC'),
+  canonicalNameMatches: true,
+  namesRule:
+    'Keep French names exactly as printed, including accents, particles, apostrophes and hyphens. M., Mme, Mlle, Dr and Dre are titles. ' +
+    'Keep namesakes separate. If the text disambiguates two people by a role next to their shared name, keep that exact wording with each name. ' +
+    'A guess, question or pronoun in dialogue does not identify a person or establish an alias. Count "je" and "j’" as narration only outside dialogue.',
+};
+
+const LEXICONS: Readonly<Record<string, StoryLexicon>> = {
+  en: ENGLISH_STORY_LEXICON,
+  es: SPANISH_STORY_LEXICON,
+  hu: HUNGARIAN_STORY_LEXICON,
+  fr: FRENCH_STORY_LEXICON,
+};
 
 /** The lexicon for a book's language; English for one without its own. */
 export function storyLexicon(language: string | null | undefined): StoryLexicon {

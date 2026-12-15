@@ -1,3 +1,4 @@
+import type { BookFileTextRow } from '../../../db/schema';
 import { createHash } from 'crypto';
 
 import { STORY_GUIDE_TIE_TYPES, storyGuideTieType } from '@bookorbit/types';
@@ -345,4 +346,22 @@ describe('the saved public-domain ties', () => {
       expect(info.to).toContain(kindOf(relation.b));
     }
   });
+});
+
+it('rejects a French family title as sole evidence without reusing the Spanish result', async () => {
+  const text = syntheticText([['Joël sourit à Tante Irène quand la lampe s’allume.']]);
+  const names = syntheticNames(text, { c1p1: [['Joël'], ['Tante Irène']] });
+  const merge = mergeNames(text.passages, names);
+  const review = applyReview([], merge, text);
+  const inputs = { text: { book: text }, names: Object.fromEntries(names), merge: { book: merge }, review: { cast: review } };
+  const reply = () => JSON.stringify({ relations: [{ a: 'Tante Irène', b: 'Joël', type: 'aunt_or_uncle_of', quote: 'Joël sourit à Tante Irène' }] });
+  const ctx = (language: string) => fakeStepContext(inputs, reply, { text: { language } as BookFileTextRow });
+  const unit = { id: 'c1p1' };
+  const step = tiesAiStep();
+  const es = ctx('es');
+  const fr = ctx('fr');
+  expect(await step.run(es, unit)).toMatchObject({ kept: [{ type: 'aunt_or_uncle_of' }] });
+  expect(await step.run(fr, unit)).toMatchObject({ kept: [], dropped: [{ reason: 'family only by a title' }] });
+  expect(step.fingerprint(fr, unit)).not.toBe(step.fingerprint(es, unit));
+  expect(step.fingerprint(ctx('en'), unit)).toBe(step.fingerprint(es, unit));
 });

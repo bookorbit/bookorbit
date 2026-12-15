@@ -92,3 +92,18 @@ describe('StoryAnchors', () => {
     expect(split.through({ chapter: 2, part: 2 })).toEqual({ s: 6, end: true });
   });
 });
+
+it('keeps a French quotation with narrow spaces and a curly apostrophe at its literal UTF-16 location', () => {
+  const raw = '⚓🕯 «\u202fJ’ai la clef\u202f!\u202f» dit Léon.';
+  const quote = '«\u202fJ’ai la clef\u202f!\u202f»';
+  const text = textOf([chapter(1, 0, raw, [0])]);
+  const passage = text.passages[0];
+  const flattened = flattenSectionText(quote);
+  expect(new StoryAnchors(text, new Map([[0, raw]])).span({ passage: passage.id, offset: passage.text.indexOf(flattened), text: flattened })).toEqual(
+    {
+      s: 0,
+      o: 4,
+      q: quote,
+    },
+  );
+});

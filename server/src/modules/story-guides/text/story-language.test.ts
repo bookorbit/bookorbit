@@ -32,6 +32,8 @@ describe('story language', () => {
     ['en-GB', 'en'],
     ['EN_us', 'en'],
     ['eng', 'en'],
+    ['fr', 'fr'],
+    ['fr-CA', 'fr'],
     ['fra', 'fr'],
     ['fre', 'fr'],
     ['ger', 'de'],
@@ -73,6 +75,8 @@ describe('story language', () => {
   it('detects the language when the metadata names none', () => {
     expect(storyLanguage([], english)).toBe('en');
     expect(storyLanguage(['und'], english)).toBe('en');
+    expect(storyLanguage([], french)).toBe('fr');
+    expect(storyLanguage(['fr-CA'], ['The and of in that with her his. Le et dans une les pour qui elle. '.repeat(30)])).toBe('fr');
     expect(storyLanguage([], spanish)).toBe('es');
     expect(storyLanguage([], hungarian)).toBe('hu');
     expect(storyLanguage([], ['short'])).toBe('und');
@@ -85,11 +89,11 @@ describe('story language', () => {
     expect(storyLanguage(['en'], russian)).toBe('und');
   });
 
-  it('builds guides in English, Spanish and Hungarian only', () => {
+  it('builds guides in English, Spanish, Hungarian and French', () => {
     expect(isStoryGuideLanguage('en')).toBe(true);
     expect(isStoryGuideLanguage('es')).toBe(true);
     expect(isStoryGuideLanguage('hu')).toBe(true);
-    expect(isStoryGuideLanguage('fr')).toBe(false);
+    expect(isStoryGuideLanguage('fr')).toBe(true);
     expect(isStoryGuideLanguage('pt')).toBe(false);
     expect(isStoryGuideLanguage('und')).toBe(false);
     expect(isStoryGuideLanguage(null)).toBe(false);
