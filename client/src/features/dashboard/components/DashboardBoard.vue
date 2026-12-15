@@ -58,6 +58,7 @@ const SIDEBAR_FROM = 768
 /** Blocks fade in as the page opens, and never again: one that is moved would fade each time. */
 const ARRIVAL_MS = 1_000
 
+const props = defineProps<{ skipArrival?: boolean }>()
 const arranging = defineModel<boolean>('arranging', { default: false })
 provideWidgetMemory()
 const emit = defineEmits<{ restart: [] }>()
@@ -94,7 +95,7 @@ const blocks = computed(() =>
 )
 const rows = computed(() => (isList.value ? [] : rowsOf(blocks.value)))
 
-const hasArrived = ref(false)
+const hasArrived = ref(props.skipArrival ?? false)
 let arrival: ReturnType<typeof setTimeout> | undefined
 watch(isKnown, (known) => known && (arrival = setTimeout(() => (hasArrived.value = true), ARRIVAL_MS)), { immediate: true })
 onScopeDispose(() => clearTimeout(arrival))

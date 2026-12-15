@@ -18,6 +18,7 @@ import { normalizeIntegrationTab, type IntegrationTab } from '@/features/setting
 import { i18n } from '@/i18n'
 import { registerAuthGuard } from './guards/auth.guard'
 import { registerRouteTitleHook } from './title-resolver'
+import { isPdfReader } from './view-key'
 
 const t = i18n.global.t
 
@@ -148,6 +149,10 @@ export const routes: RouteRecordRaw[] = [
       {
         path: '',
         name: 'dashboard',
+        beforeEnter: (to, from) => {
+          to.meta.returningFromPdf = isPdfReader(from)
+        },
+        props: (route) => ({ returningFromPdf: route.meta.returningFromPdf === true }),
         component: () => import('@/views/DashboardView.vue'),
         meta: { titleRow: true, title: () => t('titles.dashboard') },
       },

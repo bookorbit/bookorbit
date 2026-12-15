@@ -59,9 +59,9 @@ vi.mock('@/features/onboarding/composables/useOnboardingTour', () => ({
   useOnboardingTour: () => ({ maybeStartTour: mocks.maybeStartTour }),
 }))
 
-async function mountView(): Promise<VueWrapper> {
+async function mountView(returningFromPdf = false): Promise<VueWrapper> {
   // The greeting row renders its slots, so the customize control inside it is reachable.
-  const wrapper = shallowMount(DashboardView, { global: { stubs: { PageTitleRow: false } } })
+  const wrapper = shallowMount(DashboardView, { props: { returningFromPdf }, global: { stubs: { PageTitleRow: false } } })
   await flushPromises()
   return wrapper
 }
@@ -90,6 +90,24 @@ describe('DashboardView library loading states', () => {
     wrapper = null
     vi.clearAllTimers()
     vi.useRealTimers()
+  })
+
+  it('returns directly from the PDF without replaying the entrance or onboarding tour', async () => {
+    mocks.librariesLoaded.value = true
+    mocks.libraries.value = [{ id: 1 } as Library]
+    wrapper = await mountView(true)
+    expect(wrapper.getComponent(DashboardBoard).props('skipArrival')).toBe(true)
+    expect(wrapper.find('.animate-fade-up').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(mocks.maybeStartTour).not.toHaveBeenCalled()
+  })
+
+  it('cancels a pending tour when leaving the dashboard', async () => {
+    wrapper = await mountView()
+    wrapper.unmount()
+    wrapper = null
+    await vi.advanceTimersByTimeAsync(600)
+    expect(mocks.maybeStartTour).not.toHaveBeenCalled()
   })
 
   it('shows a loading status until the first library request completes', async () => {

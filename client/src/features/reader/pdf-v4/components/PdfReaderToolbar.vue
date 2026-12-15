@@ -125,7 +125,10 @@ function handleStartReading() {
 </script>
 
 <template>
-  <header class="relative z-50 flex h-11 shrink-0 items-center gap-1 border-b border-border bg-background/95 px-2 backdrop-blur-md sm:px-3">
+  <header
+    :class="props.fullscreen && !props.headerPinned ? 'absolute inset-x-0 top-0' : 'relative'"
+    class="z-50 flex h-11 shrink-0 items-center gap-1 border-b border-border bg-background/95 px-2 backdrop-blur-md sm:px-3"
+  >
     <div class="flex shrink-0 items-center gap-1">
       <Tooltip>
         <TooltipTrigger as-child>

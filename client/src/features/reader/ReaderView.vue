@@ -50,6 +50,7 @@ import DictionaryPopover from './epub/components/DictionaryPopover.vue'
 import TranslationPopover from './epub/components/TranslationPopover.vue'
 import TranslationSheet from './epub/components/TranslationSheet.vue'
 import KeyboardShortcutsModal from './epub/components/KeyboardShortcutsModal.vue'
+import PdfLoading from './pdf-v4/components/PdfLoading.vue'
 import CbzReaderView from './cbz/CbzReaderView.vue'
 import AudiobookReaderView from './audiobook/AudiobookReaderView.vue'
 import type { ReaderState } from './epub/composables/useReaderState'
@@ -61,7 +62,11 @@ import { resolveReaderResumeTarget } from '@/lib/reading-checkpoint'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 
-const PdfV4ReaderView = defineAsyncComponent(() => import('./pdf-v4/PdfV4ReaderView.vue'))
+const PdfV4ReaderView = defineAsyncComponent({
+  loader: () => import('./pdf-v4/PdfV4ReaderView.vue'),
+  loadingComponent: PdfLoading,
+  delay: 0,
+})
 
 const { t } = useI18n()
 const route = useRoute()

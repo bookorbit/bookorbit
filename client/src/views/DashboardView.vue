@@ -14,6 +14,7 @@ import { useDashboardConfig } from '@/features/dashboard/composables/useDashboar
 import { useOnboardingTour } from '@/features/onboarding/composables/useOnboardingTour'
 import { useSmartScopes } from '@/features/smart-scope/composables/useSmartScopes'
 
+const props = defineProps<{ returningFromPdf?: boolean }>()
 const { t } = useI18n()
 const { hasPermission } = usePermissions()
 const { user } = useAuth()
@@ -26,6 +27,7 @@ const arranging = ref(false)
 const customizeButton = useTemplateRef<HTMLButtonElement>('customizeButton')
 const dashboardRevision = ref(0)
 const now = ref(new Date())
+let tourTimer: number | undefined
 let greetingTimer: number | null = null
 
 const libraryState = computed(() => {
@@ -76,12 +78,11 @@ onMounted(() => {
   greetingTimer = window.setInterval(() => {
     now.value = new Date()
   }, 60_000)
-  nextTick(() => {
-    setTimeout(maybeStartTour, 500)
-  })
+  if (!props.returningFromPdf) tourTimer = window.setTimeout(maybeStartTour, 500)
 })
 
 onUnmounted(() => {
+  window.clearTimeout(tourTimer)
   if (greetingTimer !== null) {
     window.clearInterval(greetingTimer)
     greetingTimer = null
@@ -94,7 +95,12 @@ onUnmounted(() => {
     <main class="relative flex-none">
       <!-- Scrollers / Welcome -->
       <div class="space-y-3.5 pb-8 pt-2 sm:space-y-4.5 sm:pr-2">
-        <PageTitleRow class="animate-fade-up" style="animation-delay: 40ms" :eyebrow="t('components.sidebar.dashboard')" :icon="Sparkles">
+        <PageTitleRow
+          :class="{ 'animate-fade-up': !props.returningFromPdf }"
+          style="animation-delay: 40ms"
+          :eyebrow="t('components.sidebar.dashboard')"
+          :icon="Sparkles"
+        >
           <template #title>
             <span class="block truncate text-[19px] leading-[25px] font-bold tracking-[-0.015em] text-foreground sm:text-[22px] sm:leading-[27px]">
               {{ greetingText }}<span class="ms-1.5 text-primary">{{ greetingName }}</span>
@@ -137,7 +143,13 @@ onUnmounted(() => {
           </button>
         </div>
         <DashboardWelcome v-else-if="libraryState === 'empty'" :can-create="hasPermission('manage_libraries')" />
-        <DashboardBoard v-else :key="dashboardRevision" v-model:arranging="arranging" @restart="handleRestart" />
+        <DashboardBoard
+          v-else
+          :skip-arrival="props.returningFromPdf"
+          :key="dashboardRevision"
+          v-model:arranging="arranging"
+          @restart="handleRestart"
+        />
       </div>
     </main>
   </div>
