@@ -142,8 +142,10 @@ export function narratorFill(
   lexicon: StoryLexicon = ENGLISH_STORY_LEXICON,
 ): Map<string, FilledNarrator> {
   const entityOf = new Map<string, number>();
+  const castOf = new Map<number, number>();
   const namesOfCast = new Map<number, string[]>();
   for (const entity of review.cast) {
+    for (const id of entity.members) castOf.set(id, entity.id);
     const keys = entity.members.flatMap((id) => merge.entities[id].names.map((name) => name.key));
     namesOfCast.set(entity.id, [entity.name, ...keys.filter((key) => key !== nameKey(entity.name))]);
     for (const key of [nameKey(entity.name), ...keys]) if (!entityOf.has(key)) entityOf.set(key, entity.id);
@@ -152,7 +154,9 @@ export function narratorFill(
   const named = new Map<string, number>();
   for (const passage of passages) {
     const narrator = names.get(passage.id)?.narrator;
-    const entity = narrator ? entityOf.get(nameKey(narrator)) : undefined;
+    // A narrator written with a case ending ("Kunt") is not among the merged names, but the passage still places it.
+    const placed = narrator ? merge.placement[passage.id]?.[nameKey(narrator)] : undefined;
+    const entity = narrator ? (entityOf.get(nameKey(narrator)) ?? (placed === undefined ? undefined : castOf.get(placed))) : undefined;
     if (entity !== undefined) named.set(passage.id, entity);
   }
   const byChapter = new Map<number, Set<number>>();
@@ -424,7 +428,7 @@ export function tiesAiStep(): AiStep<StoryGuideSubject> {
   };
   return {
     id: 'ties',
-    version: 3,
+    version: 4,
     slot: 'fast',
     dependsOn: ['text', 'names', 'merge', 'review'],
     units: (ctx) => passagesWithCast(textResult(ctx), namesResults(ctx)).map((passage) => ({ id: passage.id })),

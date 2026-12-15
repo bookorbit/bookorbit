@@ -17,7 +17,7 @@ import { applyReview, reviewGroups } from './review-step';
 import { syntheticNames, syntheticText } from './step-context.testing';
 import { SUMMARIES_SYSTEM, summariesRequest, summariesRewriteRequest } from './summaries-step';
 import { ENGLISH_STORY_LEXICON, HUNGARIAN_STORY_LEXICON, SPANISH_STORY_LEXICON, storyLexicon, writingIn, type StoryLexicon } from './story-lexicon';
-import { checkTies, findQuote, nameTokens, tiesCast } from './ties-step';
+import { checkTies, findQuote, nameTokens, narratorFill, tiesCast } from './ties-step';
 
 const es = SPANISH_STORY_LEXICON;
 const hu = HUNGARIAN_STORY_LEXICON;
@@ -356,6 +356,56 @@ describe('story lexicon', () => {
       expect(namedLater('Moldova megérkezett.', names)).toEqual([]);
       expect(namedLater('Moldovának segít.', names)).toEqual([]);
       expect(namedLater('Moldovának Moldován segít.', names)).toEqual(['Moldován']);
+      expect(namedLater('Moldovánnak segít.', names)).toEqual(['Moldován']);
+      expect(namedLater('Moldovánt látta.', names)).toEqual(['Moldován']);
+      expect(namedLater('Moldovánhoz ment.', names)).toEqual(['Moldován']);
+      expect(namedLater('Moldovával ment, Moldovánál maradt.', names)).toEqual([]);
+    });
+
+    it('reads only the endings a name takes', () => {
+      const reads = (name: string, word: string) => namePattern(name, hu.nameInflection, 'u').test(word);
+      for (const word of ['Kunt', 'Kunnak', 'Kunnal', 'Kunná', 'Kunon', 'Kunhoz', 'Kuné', 'Kunék', 'Kunéknál', 'Kunékkal']) {
+        expect(reads('Kun', word), word).toBe(true);
+      }
+      for (const word of ['Bokát', 'Bokának', 'Bokán', 'Bokával', 'Bokáé', 'Bokáékkal', 'Bokaként', 'Boka-t']) {
+        expect(reads('Boka', word), word).toBe(true);
+      }
+      expect(reads('Kovács', 'Kováccsal')).toBe(true);
+      expect(reads('Bernadett', 'Bernadettel')).toBe(true);
+      expect(reads('Görgey', 'Görgeyvel')).toBe(true);
+      for (const [name, word] of [
+        ['Rácz', 'Ráczcal'],
+        ['Madách', 'Madáchcsal'],
+        ['Kossuth', 'Kossuthtal'],
+        ['Félix', 'Félixszel'],
+      ]) {
+        expect(reads(name, word), word).toBe(true);
+      }
+      expect(reads('Ági', 'Ágival')).toBe(true);
+      expect(reads('Ernő', 'Ernőtõl')).toBe(true);
+      for (const [name, word] of [
+        ['Kun', 'Kunság'],
+        ['Kun', 'Kunn'],
+        ['Boka', 'Bokanak'],
+        ['Boka', 'Bokáknak'],
+        ['Moldova', 'Moldovánnak'],
+        ['Moldován', 'Moldovának'],
+        ['Kelet', 'Keleti'],
+      ]) {
+        expect(reads(name, word), word).toBe(false);
+      }
+    });
+
+    it('keeps the name the model wrote with its case ending for the passage’s ties and narrator', () => {
+      const me = 'Én mentem tovább. Nekem fájt a lábam, és én leültem.';
+      const text = syntheticText([['Kun Boka mellett állt.'], [`${me} Kunt senki sem látta.`, `${me} Boka várt.`]]);
+      const names = syntheticNames(text, { c1p1: [['Kun'], ['Boka']], c2p1: [['Kunt']], c2p2: [['Boka']] }, { c2p1: 'Kunt' });
+      const merge = mergeNames(text.passages, names, hu);
+      const kun = merge.placement.c1p1.kun;
+      expect(merge.placement.c2p1.kunt).toBe(kun);
+      expect(merge.entities[kun]).toMatchObject({ name: 'Kun', narrated: 1 });
+      expect(merge.entities[kun].names.map((name) => name.key)).toEqual(['kun']);
+      expect(narratorFill(text.passages, names, merge, applyReview([], merge, text), hu).get('c2p2')).toMatchObject({ name: 'Kun' });
     });
 
     it('folds a name the model gave with its case ending into the bare name, wherever the bare name comes first', () => {

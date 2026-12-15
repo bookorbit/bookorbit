@@ -350,7 +350,40 @@ const HU_CASE_SUFFIXES =
 // "Drake-é"), with -val, -vel, -vá and -vé taking the sound before them. Any other word after the
 // hyphen is a compound ("Drake-birtok" is the estate, not Drake).
 const HU_HYPHEN_ENDING = `-(?:ék?(?:${HU_CASE_SUFFIXES.join('|')})?|${HU_CASE_SUFFIXES.join('|')}|[bcdfghjklmnprstvzx](?:al|el|á|é))`;
-const HU_CASE_ENDING = `\\p{Ll}{1,8}|${HU_HYPHEN_ENDING}`;
+// The endings a name takes are listed, never any run of letters, so that one name cannot pass for another
+// with an ending: "Moldovánnak" is Moldován with -nak, not Moldova with "-nnak". Older typesetting prints "ő" as "õ", "ô" or "ö".
+const HU_ENDINGS = 'nak|nek|ban|ben|ba|be|ból|ből|ra|re|ról|ről|hoz|hez|höz|tól|től|nál|nél|ig|ért|ként'.replace(/ő/g, '[őõôö]');
+// The family and what is theirs, alone or with an ending: "Kunék", "Bokáé", "Kunéknál", "Bokáékkal".
+const HU_POSSESSIVE = `é(?:k(?:${HU_ENDINGS}|at|kal|ké|é)?|${HU_ENDINGS}|t|val|vel|vá|vé|i)?`;
+// After a vowel the accusative, the "on" case, -val and -vá attach as they are: "Bokát", "Bokán", "Bokával", "Ágivá".
+const HU_AFTER_VOWEL = `${HU_ENDINGS}|${HU_POSSESSIVE}|n|t|val|vel|vá|vé`;
+const HU_VOWEL = /[aáeéiíoóöőõôuúüűûũ]$/u;
+// After a consonant they take a linking vowel or the consonant's sound: "Kunt", "Kunon", "Kunnal", "Kovács" and "Kováccsal".
+const HU_DIGRAPH = /(?:cs|dz|gy|ly|ny|sz|ty|zs)$/u;
+// An old or foreign final spelling takes the sound it stands for: "Ráczcal", "Madáchcsal", "Kossuthtal", "Félixszel".
+const HU_SPELLED_SOUND: Readonly<Record<string, string>> = { cz: 'c', ch: 'cs', th: 't', ts: 'cs', x: 'sz', w: 'v' };
+
+function hungarianNameEndings(escaped: string): string {
+  const hyphenOrNone = `${HU_HYPHEN_ENDING}|(?!-\\p{L})`;
+  const last = escaped.at(-1) ?? '';
+  // A final a or e lengthens before an ending ("Boka", "Bokát"), except before -ként ("Bokaként").
+  if (/[ae]$/u.test(escaped)) {
+    return `(?:${escaped}(?:ként|${hyphenOrNone})|${escaped.slice(0, -1)}${last === 'a' ? 'á' : 'é'}(?:${HU_AFTER_VOWEL}))`;
+  }
+  if (HU_VOWEL.test(escaped)) return `(?:${escaped}(?:${HU_AFTER_VOWEL}|${hyphenOrNone}))`;
+  if (!/\p{L}$/u.test(last)) return `(?:${escaped}(?:${hyphenOrNone}))`;
+  const endings = [HU_ENDINGS, HU_POSSESSIVE, 'on|en|ön|at|et|ot|öt|t', `${last}(?:al|el|á|é)`];
+  // A doubled final consonant is not written three times: "Bernadettel".
+  if (escaped.at(-2) === last) endings.push('al|el|á|é');
+  // An old family name's final y sounds as i and takes the endings that follow a vowel too: "Görgeyvel".
+  if (last === 'y') endings.push(HU_AFTER_VOWEL);
+  const spelled = HU_SPELLED_SOUND[escaped.slice(-2)] ?? HU_SPELLED_SOUND[last];
+  if (spelled) endings.push(`${spelled}(?:al|el|á|é)`);
+  endings.push(hyphenOrNone);
+  const digraph = HU_DIGRAPH.exec(escaped)?.[0];
+  const doubled = digraph ? `|${escaped.slice(0, -2)}${digraph[0]}${digraph}(?:al|el|á|é)` : '';
+  return `(?:${escaped}(?:${endings.join('|')})${doubled})`;
+}
 
 function hungarianCaseStems(name: string): string[] {
   const stems = new Set<string>();
@@ -419,11 +452,7 @@ export const HUNGARIAN_STORY_LEXICON: StoryLexicon = {
   quoteEdgeChars: `${EN_QUOTE_EDGE_CHARS}„”»«`,
   // Older typesetting and Latin-1 text print "ő" and "ű" as "ö", "õ" or "ô" and "ü", "û" or "ũ": "Ernő" is "Ernö".
   nameFold: (word) => word.normalize('NFC').replace(/[őõô]/gu, 'ö').replace(/[űûũ]/gu, 'ü'),
-  // A final a or e lengthens before an ending: "Boka", "Bokát", "Bokának".
-  nameInflection: (escaped) => {
-    const lengthened = /[ae]$/u.test(escaped) ? `|${escaped.slice(0, -1)}${escaped.endsWith('a') ? 'á' : 'é'}(?:${HU_CASE_ENDING})` : '';
-    return `(?:${escaped}(?:${HU_CASE_ENDING}|(?!-\\p{L}))${lengthened})`;
-  },
+  nameInflection: hungarianNameEndings,
   caseStems: hungarianCaseStems,
   namesRule:
     'Names in Hungarian take case endings ("Nemecseknek", "Bokát", "Pestre"). Write every name without its case ending, as it stands ' +

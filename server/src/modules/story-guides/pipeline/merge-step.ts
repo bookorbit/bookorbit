@@ -50,7 +50,9 @@ export function mergeNames(
     if (!result) return;
     const placed: Record<string, number> = (placement[passage.id] = {});
     const cast = result.entries.flatMap((entry) => [entry.name, ...entry.aliases]);
-    for (const entry of result.entries) {
+    for (const [at, entry] of result.entries.entries()) {
+      // The name the model wrote ("Kunt"), which the passage's ties and narrator still use.
+      const written = names.get(passage.id)!.entries[at].name;
       let all = [entry.name, ...entry.aliases];
       let target = byName.get(nameKey(entry.name));
       const own = ownWords(entry.name);
@@ -124,8 +126,8 @@ export function mergeNames(
         }
       }
       lastSeen.set(target, { chapter: passage.chapter, index });
-      for (const name of all) placed[nameKey(name)] ??= target;
-      if (result.narrator === entry.name) entity.narrated = (entity.narrated ?? 0) + 1;
+      for (const name of [...all, written]) placed[nameKey(name)] ??= target;
+      if (result.narrator === entry.name || result.narrator === written) entity.narrated = (entity.narrated ?? 0) + 1;
       entity.kinds.push({ passage: passage.id, kind: entry.kind });
       entity.what.push({ passage: passage.id, text: entry.what });
       if (entity.passages.at(-1) !== passage.id) entity.passages.push(passage.id);
@@ -207,7 +209,7 @@ function add<K, V>(map: Map<K, Set<V>>, key: K, value: V): void {
 export function mergeAiStep(): AiStep<StoryGuideSubject> {
   return {
     id: 'merge',
-    version: 4,
+    version: 5,
     slot: null,
     dependsOn: ['text', 'names'],
     units: () => [{ id: 'book' }],
