@@ -135,6 +135,14 @@ describe('buildComicInfoXml', () => {
       expect(parsed.ComicInfo.Volume).toBe(volume);
     });
 
+    it('keeps the file series when it differs from the run-year name only by punctuation', () => {
+      const existing = '<ComicInfo><Series>Star Ranger: Origins</Series><Volume>2019</Volume></ComicInfo>';
+      const xml = buildComicInfoXml(existing, { seriesName: 'Star Ranger Origins (2019)' }, new Set(['seriesName']));
+      const parsed = parser.parse(xml) as { ComicInfo: Record<string, string> };
+
+      expect(parsed.ComicInfo.Series).toBe('Star Ranger: Origins');
+    });
+
     it.each([
       { existing: null, seriesName: 'Batman (2016)' },
       { existing: 'Batman (2016)', seriesName: 'Batman (2016)' },

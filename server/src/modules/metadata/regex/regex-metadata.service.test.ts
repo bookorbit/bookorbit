@@ -463,6 +463,17 @@ describe('regex metadata precedence', () => {
       'Detective Comics',
     );
   });
+  it('keeps the run year when the file names the series with punctuation the folder does not carry', () => {
+    const years = [2019, 2023].map(
+      (year) =>
+        mergeRegexMetadata({ ...base, seriesName: 'Star Ranger: Origins' }, { seriesName: `Star Ranger Origins (${year})`, seriesIndex: '1' }, false)
+          .seriesName,
+    );
+    expect(years).toEqual(['Star Ranger Origins (2019)', 'Star Ranger Origins (2023)']);
+    expect(mergeRegexMetadata({ ...base, seriesName: 'Star Ranger: Legacy' }, { seriesName: 'Star Ranger Origins (2019)' }, false).seriesName).toBe(
+      'Star Ranger: Legacy',
+    );
+  });
   it('does not keep a lower-priority date when regex overrides the year', () => {
     expect(mergeRegexMetadata({ ...base, publishedDate: '2020-01-01', publishedYear: 2020 }, { publishedYear: 2024 }, true)).toMatchObject({
       publishedYear: 2024,

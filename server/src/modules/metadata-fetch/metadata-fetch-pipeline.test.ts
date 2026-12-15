@@ -989,6 +989,23 @@ describe('MetadataFetchPipeline', () => {
     expect(resolved.seriesIndex).toBe('7');
   });
 
+  it('keeps a run-year series name when the provider spells the title with punctuation the folder name lacks', async () => {
+    const prefs = createPreferences((fields) => {
+      fields.seriesName = { enabled: true, providers: [MetadataProviderKey.COMICVINE], mergeStrategy: 'overwrite' };
+    });
+
+    preferencesService.getGlobal.mockResolvedValue(prefs);
+    resolver.resolve.mockReturnValue(prefs);
+    resolver.withForwardCompatibility.mockReturnValue(prefs);
+    registry.all.mockReturnValue([{ key: MetadataProviderKey.COMICVINE }] as never);
+    fetchService.searchCandidates.mockReturnValue(of(candidate(MetadataProviderKey.COMICVINE, 'cv1', { seriesName: 'Star Ranger: Origins' })));
+
+    const { resolved, sources } = await pipeline.runWithSources({ title: 'Query' }, { seriesName: 'Star Ranger Origins (2019)' });
+
+    expect(resolved.seriesName).toBeUndefined();
+    expect(sources.seriesName).toBeUndefined();
+  });
+
   it('still lets a provider replace a series name that only differs by more than the run year', async () => {
     const prefs = createPreferences((fields) => {
       fields.seriesName = { enabled: true, providers: [MetadataProviderKey.COMICVINE], mergeStrategy: 'overwrite' };
