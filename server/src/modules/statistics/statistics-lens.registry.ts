@@ -94,7 +94,13 @@ export function addedYearSql(timeZone: string): SQL<string> {
  * `case` so the status is looked up once per book.
  */
 export function readGroupSql(userId: number): SQL<ReadSoFarGroup> {
-  const status = sql`(select ${lensStatus.status} from ${userBookStatus} ${sql.identifier('lens_status')} where ${lensStatus.userId} = ${userId} and ${lensStatus.bookId} = ${books.id})`;
+  return readGroupOfStatusSql(
+    sql`(select ${lensStatus.status} from ${userBookStatus} ${sql.identifier('lens_status')} where ${lensStatus.userId} = ${userId} and ${lensStatus.bookId} = ${books.id})`,
+  );
+}
+
+/** The reading group of a status value, for a query that joins the reader's status row itself. */
+export function readGroupOfStatusSql(status: SQL): SQL<ReadSoFarGroup> {
   const branches = READ_SO_FAR_GROUPS.filter((group) => group !== 'not-started').flatMap((group) =>
     READ_SO_FAR_GROUP_STATUSES[group].map((value) => sql`when ${value} then ${group}`),
   );

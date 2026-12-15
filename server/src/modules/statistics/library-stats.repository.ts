@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { alias } from 'drizzle-orm/pg-core';
 
@@ -32,6 +32,7 @@ import {
   genres,
   libraries,
   narrators,
+  userBookStatus,
 } from '../../db/schema';
 import {
   LOW_SCORE_LENS,
@@ -43,7 +44,7 @@ import {
   isBlank,
   languageSpellingSql,
   publisherKeySql,
-  readGroupSql,
+  readGroupOfStatusSql,
   scoreSql,
   type StatisticsLensContext,
 } from './statistics-lens.registry';
@@ -51,6 +52,7 @@ import {
 type Db = NodePgDatabase<typeof schema>;
 
 const primaryFile = alias(bookFiles, 'primary_file');
+const readerStatus = alias(userBookStatus, 'reader_status');
 
 /**
  * The books a card counts: `where` is the reader's library and content-filter scope over `books`
@@ -82,6 +84,23 @@ export interface LengthSummary {
   p75: number | null;
   /** The value most books fall under, which the bins are sized to cover. */
   p99: number | null;
+}
+
+export interface ScopeSummary {
+  books: number;
+  addedThisYear: number;
+  medianScore: number | null;
+  lowScoreCount: number;
+  /** Distinct publishers, blank ones left out. */
+  publishers: number;
+  noPublisher: number;
+  noGenre: number;
+  noYear: number;
+  pages: LengthSummary;
+  pagesUnknown: number;
+  listening: LengthSummary;
+  audioSeconds: number;
+  noNarrator: number;
 }
 
 /** The SQL counts of a set of lenses, in the order given. */
@@ -125,22 +144,76 @@ export class LibraryStatsRepository {
     return sql`(select ${books.id} from ${books} left join ${bookMetadata} on ${bookMetadata.bookId} = ${books.id} where ${scope.where})`;
   }
 
-  async overview(scope: LibraryStatsScope, yearStart: string) {
-    const [main, storage, authorCount, seriesCount] = await Promise.all([
-      this.db
-        .select({
-          books: sql<number>`count(*)::int`,
-          addedThisYear: sql<number>`count(*) filter (where (${books.addedAt} at time zone ${postgresTimeZone(scope.lens.timeZone)}) >= ${yearStart}::date)::int`,
-          medianScore: sql<number | null>`percentile_cont(0.5) within group (order by ${scoreSql})`,
-          lowScoreCount: countLens(LOW_SCORE_LENS, scope.lens),
-          publishers: sql<number>`count(distinct ${publisherKeySql}) filter (where not ${isBlank(bookMetadata.publisher)})::int`,
-        })
-        .from(books)
-        .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-        .where(scope.where),
-      this.db.execute<{ bytes: string | null }>(
-        sql`select coalesce(sum(${bookFiles.sizeBytes}), 0)::bigint as bytes from ${bookFiles} where ${bookFiles.bookId} in ${this.scopedBookIds(scope)}`,
-      ),
+  /**
+   * Every count and spread several cards read off the scoped books, in one pass: the band's totals,
+   * the median score, the books without a genre, year, page count, narrator or publisher, and both
+   * length curves' spreads. Each is the expression its card used on its own, so a card's numbers and
+   * the list its link opens still agree.
+   */
+  async scopeSummary(scope: LibraryStatsScope, yearStart: string): Promise<ScopeSummary> {
+    const pageCount = sql`${bookMetadata.pageCount}`;
+    const duration = sql`${bookMetadata.durationSeconds}`;
+    const spread = (value: SQL, measured: SQL, fraction: number) =>
+      sql<number | null>`percentile_cont(${sql.raw(String(fraction))}) within group (order by ${value}) filter (where ${measured})`;
+    const [row] = await this.db
+      .select({
+        books: sql<number>`count(*)::int`,
+        addedThisYear: sql<number>`count(*) filter (where (${books.addedAt} at time zone ${postgresTimeZone(scope.lens.timeZone)}) >= ${yearStart}::date)::int`,
+        medianScore: sql<number | null>`percentile_cont(0.5) within group (order by ${scoreSql})`,
+        lowScoreCount: countLens(LOW_SCORE_LENS, scope.lens),
+        publishers: sql<number>`count(distinct ${publisherKeySql}) filter (where not ${isBlank(bookMetadata.publisher)})::int`,
+        noPublisher: countLens({ kind: 'publisher', name: null }, scope.lens),
+        noGenre: countLens({ kind: 'genre', genreId: null }, scope.lens),
+        noYear: countLens({ kind: 'year', year: null }, scope.lens),
+        pagesMeasured: sql<number>`count(*) filter (where ${hasPageCountSql})::int`,
+        pagesP25: spread(pageCount, hasPageCountSql, 0.25),
+        pagesMedian: spread(pageCount, hasPageCountSql, 0.5),
+        pagesP75: spread(pageCount, hasPageCountSql, 0.75),
+        pagesP99: spread(pageCount, hasPageCountSql, 0.99),
+        pagesUnknown: countLens({ kind: 'pages', range: null }, scope.lens),
+        audioMeasured: sql<number>`count(*) filter (where ${isAudiobookSql})::int`,
+        audioP25: spread(duration, isAudiobookSql, 0.25),
+        audioMedian: spread(duration, isAudiobookSql, 0.5),
+        audioP75: spread(duration, isAudiobookSql, 0.75),
+        audioP99: spread(duration, isAudiobookSql, 0.99),
+        audioSeconds: sql<string>`coalesce(sum(${bookMetadata.durationSeconds}) filter (where ${isAudiobookSql}), 0)::bigint`,
+        noNarrator: countLens({ kind: 'narrator', narratorId: null }, scope.lens),
+      })
+      .from(books)
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(scope.where);
+    return {
+      books: toNumber(row?.books),
+      addedThisYear: toNumber(row?.addedThisYear),
+      medianScore: toNullableNumber(row?.medianScore),
+      lowScoreCount: toNumber(row?.lowScoreCount),
+      publishers: toNumber(row?.publishers),
+      noPublisher: toNumber(row?.noPublisher),
+      noGenre: toNumber(row?.noGenre),
+      noYear: toNumber(row?.noYear),
+      pages: {
+        measured: toNumber(row?.pagesMeasured),
+        p25: toNullableNumber(row?.pagesP25),
+        median: toNullableNumber(row?.pagesMedian),
+        p75: toNullableNumber(row?.pagesP75),
+        p99: toNullableNumber(row?.pagesP99),
+      },
+      pagesUnknown: toNumber(row?.pagesUnknown),
+      listening: {
+        measured: toNumber(row?.audioMeasured),
+        p25: toNullableNumber(row?.audioP25),
+        median: toNullableNumber(row?.audioMedian),
+        p75: toNullableNumber(row?.audioP75),
+        p99: toNullableNumber(row?.audioP99),
+      },
+      audioSeconds: toNumber(row?.audioSeconds),
+      noNarrator: toNumber(row?.noNarrator),
+    };
+  }
+
+  /** Distinct authors and book series over the scoped books. */
+  async creatorCounts(scope: LibraryStatsScope): Promise<{ authors: number; series: number }> {
+    const [authorCount, seriesCount] = await Promise.all([
       this.db.execute<{ count: number }>(
         sql`select count(distinct ${bookAuthors.authorId})::int as count from ${bookAuthors} where ${bookAuthors.bookId} in ${this.scopedBookIds(scope)}`,
       ),
@@ -148,17 +221,7 @@ export class LibraryStatsRepository {
         sql`select count(distinct ${bookSeriesMemberships.seriesId})::int as count from ${bookSeriesMemberships} inner join ${bookSeries} on ${bookSeries.id} = ${bookSeriesMemberships.seriesId} and ${bookSeries.kind} = 'books' where ${bookSeriesMemberships.bookId} in ${this.scopedBookIds(scope)}`,
       ),
     ]);
-    const row = main[0];
-    return {
-      books: toNumber(row?.books),
-      addedThisYear: toNumber(row?.addedThisYear),
-      medianScore: toNullableNumber(row?.medianScore),
-      lowScoreCount: toNumber(row?.lowScoreCount),
-      publishers: toNumber(row?.publishers),
-      storageBytes: toNumber(storage.rows[0]?.bytes),
-      authors: toNumber(authorCount.rows[0]?.count),
-      series: toNumber(seriesCount.rows[0]?.count),
-    };
+    return { authors: toNumber(authorCount.rows[0]?.count), series: toNumber(seriesCount.rows[0]?.count) };
   }
 
   /** One row per library holding books, every health count in one pass. */
@@ -195,27 +258,6 @@ export class LibraryStatsRepository {
       >,
       freshness: Object.fromEntries(METADATA_FETCH_AGES.map((age) => [age, toNumber(row[fetchKey(age)])])) as Record<MetadataFetchAge, number>,
     }));
-  }
-
-  async medianScore(scope: LibraryStatsScope): Promise<number | null> {
-    const [row] = await this.db
-      .select({ median: sql<number | null>`percentile_cont(0.5) within group (order by ${scoreSql})` })
-      .from(books)
-      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .where(scope.where);
-    return toNullableNumber(row?.median);
-  }
-
-  /** Books per library, with its name: every library that holds a scoped book. */
-  async booksByLibrary(scope: LibraryStatsScope): Promise<{ libraryId: number; name: string; books: number }[]> {
-    const rows = await this.db
-      .select({ libraryId: books.libraryId, name: libraries.name, books: sql<number>`count(*)::int` })
-      .from(books)
-      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .innerJoin(libraries, eq(libraries.id, books.libraryId))
-      .where(scope.where)
-      .groupBy(books.libraryId, libraries.name);
-    return rows.map((row) => ({ libraryId: toNumber(row.libraryId), name: row.name, books: toNumber(row.books) }));
   }
 
   /** Books and content-file bytes per library and format, counted as the `format:` lens counts. */
@@ -329,15 +371,6 @@ export class LibraryStatsRepository {
     return byBook;
   }
 
-  async genreSummary(scope: LibraryStatsScope) {
-    const [row] = await this.db
-      .select({ books: sql<number>`count(*)::int`, noGenre: countLens({ kind: 'genre', genreId: null }, scope.lens) })
-      .from(books)
-      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .where(scope.where);
-    return { books: toNumber(row?.books), noGenre: toNumber(row?.noGenre) };
-  }
-
   /** The genres with the most books, and how many distinct genres the books carry. */
   async topGenres(scope: LibraryStatsScope, limit: number) {
     const result = await this.db.execute<{ id: number; name: string; books: number; total: number }>(sql`
@@ -373,68 +406,16 @@ export class LibraryStatsRepository {
     return result.rows.map((row) => ({ low: toNumber(row.low), high: toNumber(row.high), books: toNumber(row.books) }));
   }
 
-  async publishedYears(scope: LibraryStatsScope) {
-    const [summary, years] = await Promise.all([
-      this.db
-        .select({ books: sql<number>`count(*)::int`, unknown: countLens({ kind: 'year', year: null }, scope.lens) })
-        .from(books)
-        .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-        .where(scope.where),
-      this.db
-        .select({ year: bookMetadata.publishedYear, books: sql<number>`count(*)::int` })
-        .from(books)
-        .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-        .where(sql`${scope.where} and ${bookMetadata.publishedYear} is not null`)
-        .groupBy(bookMetadata.publishedYear)
-        .orderBy(bookMetadata.publishedYear),
-    ]);
-    return {
-      books: toNumber(summary[0]?.books),
-      unknown: toNumber(summary[0]?.unknown),
-      years: years.flatMap((row) => (row.year === null ? [] : [{ year: row.year, books: toNumber(row.books) }])),
-    };
-  }
-
-  /** How many books have a length, its spread, and how many have no page count. */
-  async lengthSummary(scope: LibraryStatsScope): Promise<{ pages: LengthSummary; pagesUnknown: number; listening: LengthSummary }> {
-    const pageCount = sql`${bookMetadata.pageCount}`;
-    const duration = sql`${bookMetadata.durationSeconds}`;
-    const spread = (value: SQL, measured: SQL, fraction: number) =>
-      sql<number | null>`percentile_cont(${sql.raw(String(fraction))}) within group (order by ${value}) filter (where ${measured})`;
-    const [row] = await this.db
-      .select({
-        pagesMeasured: sql<number>`count(*) filter (where ${hasPageCountSql})::int`,
-        pagesP25: spread(pageCount, hasPageCountSql, 0.25),
-        pagesMedian: spread(pageCount, hasPageCountSql, 0.5),
-        pagesP75: spread(pageCount, hasPageCountSql, 0.75),
-        pagesP99: spread(pageCount, hasPageCountSql, 0.99),
-        pagesUnknown: countLens({ kind: 'pages', range: null }, scope.lens),
-        audioMeasured: sql<number>`count(*) filter (where ${isAudiobookSql})::int`,
-        audioP25: spread(duration, isAudiobookSql, 0.25),
-        audioMedian: spread(duration, isAudiobookSql, 0.5),
-        audioP75: spread(duration, isAudiobookSql, 0.75),
-        audioP99: spread(duration, isAudiobookSql, 0.99),
-      })
+  /** Books per publication year, years without one left out. */
+  async publishedYearCounts(scope: LibraryStatsScope): Promise<{ year: number; books: number }[]> {
+    const years = await this.db
+      .select({ year: bookMetadata.publishedYear, books: sql<number>`count(*)::int` })
       .from(books)
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .where(scope.where);
-    return {
-      pages: {
-        measured: toNumber(row?.pagesMeasured),
-        p25: toNullableNumber(row?.pagesP25),
-        median: toNullableNumber(row?.pagesMedian),
-        p75: toNullableNumber(row?.pagesP75),
-        p99: toNullableNumber(row?.pagesP99),
-      },
-      pagesUnknown: toNumber(row?.pagesUnknown),
-      listening: {
-        measured: toNumber(row?.audioMeasured),
-        p25: toNullableNumber(row?.audioP25),
-        median: toNullableNumber(row?.audioMedian),
-        p75: toNullableNumber(row?.audioP75),
-        p99: toNullableNumber(row?.audioP99),
-      },
-    };
+      .where(sql`${scope.where} and ${bookMetadata.publishedYear} is not null`)
+      .groupBy(bookMetadata.publishedYear)
+      .orderBy(bookMetadata.publishedYear);
+    return years.flatMap((row) => (row.year === null ? [] : [{ year: row.year, books: toNumber(row.books) }]));
   }
 
   /** Each lens's count in one pass, with the lens's own condition. */
@@ -468,32 +449,15 @@ export class LibraryStatsRepository {
     return rows.map((row) => ({ spelling: row.spelling, books: toNumber(row.books) }));
   }
 
-  async audioSummary(scope: LibraryStatsScope) {
-    const [summary, longest] = await Promise.all([
-      this.db
-        .select({
-          audiobooks: sql<number>`count(*) filter (where ${isAudiobookSql})::int`,
-          seconds: sql<string>`coalesce(sum(${bookMetadata.durationSeconds}) filter (where ${isAudiobookSql}), 0)::bigint`,
-          noNarrator: countLens({ kind: 'narrator', narratorId: null }, scope.lens),
-        })
-        .from(books)
-        .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-        .where(scope.where),
-      this.db
-        .select({ bookId: books.id, title: bookMetadata.title, seconds: bookMetadata.durationSeconds })
-        .from(books)
-        .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-        .where(sql`${scope.where} and ${isAudiobookSql}`)
-        .orderBy(sql`${bookMetadata.durationSeconds} desc`, books.id)
-        .limit(1),
-    ]);
-    const top = longest[0];
-    return {
-      audiobooks: toNumber(summary[0]?.audiobooks),
-      seconds: toNumber(summary[0]?.seconds),
-      noNarrator: toNumber(summary[0]?.noNarrator),
-      longest: top ? { bookId: top.bookId, title: top.title ?? null, seconds: toNumber(top.seconds) } : null,
-    };
+  async longestAudiobook(scope: LibraryStatsScope): Promise<{ bookId: number; title: string | null; seconds: number } | null> {
+    const [top] = await this.db
+      .select({ bookId: books.id, title: bookMetadata.title, seconds: bookMetadata.durationSeconds })
+      .from(books)
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(sql`${scope.where} and ${isAudiobookSql}`)
+      .orderBy(sql`${bookMetadata.durationSeconds} desc`, books.id)
+      .limit(1);
+    return top ? { bookId: top.bookId, title: top.title ?? null, seconds: toNumber(top.seconds) } : null;
   }
 
   async topNarrators(scope: LibraryStatsScope, limit: number) {
@@ -516,18 +480,22 @@ export class LibraryStatsRepository {
     };
   }
 
-  /** Books per library and reading-status group of the reader. */
+  /**
+   * Books per library and reading-status group of the reader. The reader's status rows are joined
+   * once rather than looked up book by book, as the lens does; a reader has at most one per book.
+   */
   async readGroupsByLibrary(scope: LibraryStatsScope): Promise<{ libraryId: number; name: string; group: ReadSoFarGroup; books: number }[]> {
     const rows = await this.db
       .select({
         libraryId: books.libraryId,
         name: libraries.name,
-        group: readGroupSql(scope.lens.userId),
+        group: readGroupOfStatusSql(sql`${readerStatus.status}`),
         books: sql<number>`count(*)::int`,
       })
       .from(books)
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .leftJoin(readerStatus, and(eq(readerStatus.userId, scope.lens.userId), eq(readerStatus.bookId, books.id)))
       .where(scope.where)
       .groupBy(sql`1`, sql`2`, sql`3`);
     return rows.flatMap((row) =>
@@ -556,29 +524,21 @@ export class LibraryStatsRepository {
     };
   }
 
+  /** The publishers with the most books, and how many distinct publishers there are. */
   async topPublishers(scope: LibraryStatsScope, limit: number) {
-    const [summary, top] = await Promise.all([
-      this.db
-        .select({ books: sql<number>`count(*)::int`, none: countLens({ kind: 'publisher', name: null }, scope.lens) })
-        .from(books)
-        .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-        .where(scope.where),
-      this.db
-        .select({
-          name: sql<string>`${publisherKeySql}`,
-          books: sql<number>`count(*)::int`,
-          total: sql<number>`(count(*) over ())::int`,
-        })
-        .from(books)
-        .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-        .where(sql`${scope.where} and not ${isBlank(bookMetadata.publisher)}`)
-        .groupBy(sql`1`)
-        .orderBy(sql`2 desc`, sql`1 asc`)
-        .limit(limit),
-    ]);
+    const top = await this.db
+      .select({
+        name: sql<string>`${publisherKeySql}`,
+        books: sql<number>`count(*)::int`,
+        total: sql<number>`(count(*) over ())::int`,
+      })
+      .from(books)
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(sql`${scope.where} and not ${isBlank(bookMetadata.publisher)}`)
+      .groupBy(sql`1`)
+      .orderBy(sql`2 desc`, sql`1 asc`)
+      .limit(limit);
     return {
-      books: toNumber(summary[0]?.books),
-      none: toNumber(summary[0]?.none),
       publishers: top.map((row) => ({ name: row.name, books: toNumber(row.books) })),
       total: toNumber(top[0]?.total),
     };

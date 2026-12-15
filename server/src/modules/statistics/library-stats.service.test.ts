@@ -4,7 +4,7 @@ import { EMPTY_CONTENT_FILTER_RULES, LIBRARY_STATS_LIMITS, METADATA_HEALTH_FIELD
 
 import type { BookChange } from '../../common/book-changes/book-changes.service';
 import type { RequestUser } from '../../common/types/request-user';
-import type { HealthLibraryRow, MissingCounts } from './library-stats.repository';
+import type { HealthLibraryRow, MissingCounts, ScopeSummary } from './library-stats.repository';
 import { LibraryStatsService, lengthBinLenses, lengthBinStarts, lengthCurveStep, monthsBetween } from './library-stats.service';
 
 function reader(overrides: Partial<RequestUser> = {}): RequestUser {
@@ -44,26 +44,44 @@ function healthRow(libraryId: number, name: string, total: number, extra: Partia
   };
 }
 
+const unmeasured = { measured: 0, p25: null, median: null, p75: null, p99: null };
+
+function summaryOf(values: Partial<ScopeSummary> = {}): ScopeSummary {
+  return {
+    books: 0,
+    addedThisYear: 0,
+    medianScore: null,
+    lowScoreCount: 0,
+    publishers: 0,
+    noPublisher: 0,
+    noGenre: 0,
+    noYear: 0,
+    pages: unmeasured,
+    pagesUnknown: 0,
+    listening: unmeasured,
+    audioSeconds: 0,
+    noNarrator: 0,
+    ...values,
+  };
+}
+
 function makeService() {
   const repo = {
-    overview: vi.fn(),
-    healthByLibrary: vi.fn(),
-    medianScore: vi.fn(),
-    booksByLibrary: vi.fn(),
+    scopeSummary: vi.fn().mockResolvedValue(summaryOf()),
+    creatorCounts: vi.fn().mockResolvedValue({ authors: 0, series: 0 }),
+    healthByLibrary: vi.fn().mockResolvedValue([]),
     formatsByLibrary: vi.fn(),
-    totalBytes: vi.fn(),
+    totalBytes: vi.fn().mockResolvedValue(0),
     storageTopBooks: vi.fn(),
     biggestBooks: vi.fn(),
     authorNames: vi.fn(),
-    genreSummary: vi.fn(),
     topGenres: vi.fn(),
     genrePairs: vi.fn(),
-    publishedYears: vi.fn(),
-    lengthSummary: vi.fn(),
+    publishedYearCounts: vi.fn().mockResolvedValue([]),
     countLenses: vi.fn(),
     bookCount: vi.fn(),
     languageSpellings: vi.fn(),
-    audioSummary: vi.fn(),
+    longestAudiobook: vi.fn().mockResolvedValue(null),
     topNarrators: vi.fn(),
     readGroupsByLibrary: vi.fn(),
     topAuthors: vi.fn(),
@@ -97,8 +115,7 @@ function makeService() {
 
 describe('LibraryStatsService', () => {
   it('counts the Statistics libraries, leaving hidden ones out unless asked for', async () => {
-    const { service, repo, queryBuilder } = makeService();
-    repo.publishedYears.mockResolvedValue({ books: 0, unknown: 0, years: [] });
+    const { service, queryBuilder } = makeService();
 
     await expect(service.getPublished(reader(), {})).resolves.toMatchObject({ libraryIds: [1, 2] });
     expect(queryBuilder.buildWhere).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ accessibleLibraryIds: [1, 2], userId: 5 }));
@@ -107,28 +124,99 @@ describe('LibraryStatsService', () => {
     expect(queryBuilder.buildWhere).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ accessibleLibraryIds: [3] }));
   });
 
-  it('caches a card per scope and drops it when books change', async () => {
+  it('caches a card per scope and drops it on the reader’s own change', async () => {
     const { service, repo, notify } = makeService();
-    repo.publishedYears.mockResolvedValue({ books: 2, unknown: 1, years: [{ year: 2001, books: 1 }] });
+    repo.publishedYearCounts.mockResolvedValue([{ year: 2001, books: 1 }]);
 
     await service.getPublished(reader(), { libraryIds: [2, 1] });
     await service.getPublished(reader(), { libraryIds: [1, 2] });
-    expect(repo.publishedYears).toHaveBeenCalledTimes(1);
+    expect(repo.publishedYearCounts).toHaveBeenCalledTimes(1);
 
     notify({ userId: 99 });
     await service.getPublished(reader(), { libraryIds: [1, 2] });
-    expect(repo.publishedYears).toHaveBeenCalledTimes(1);
+    expect(repo.publishedYearCounts).toHaveBeenCalledTimes(1);
 
     notify({ userId: 5 });
     await service.getPublished(reader(), { libraryIds: [1, 2] });
-    expect(repo.publishedYears).toHaveBeenCalledTimes(2);
-
-    notify({ bookIds: [10] });
-    await service.getPublished(reader(), { libraryIds: [1, 2] });
-    expect(repo.publishedYears).toHaveBeenCalledTimes(3);
+    expect(repo.publishedYearCounts).toHaveBeenCalledTimes(2);
 
     await service.getPublished(reader({ id: 6 }), { libraryIds: [1, 2] });
-    expect(repo.publishedYears).toHaveBeenCalledTimes(4);
+    expect(repo.publishedYearCounts).toHaveBeenCalledTimes(3);
+  });
+
+  it('answers with the last card across a book change and reloads it behind', async () => {
+    const { service, repo, notify } = makeService();
+    repo.publishedYearCounts.mockResolvedValueOnce([{ year: 2001, books: 1 }]).mockResolvedValue([{ year: 2002, books: 4 }]);
+    repo.scopeSummary.mockResolvedValueOnce(summaryOf({ books: 1 })).mockResolvedValue(summaryOf({ books: 4 }));
+
+    await expect(service.getPublished(reader(), {})).resolves.toMatchObject({ totalBooks: 1 });
+    notify({ bookIds: [10] });
+
+    await expect(service.getPublished(reader(), {})).resolves.toMatchObject({ totalBooks: 1, years: [{ year: 2001, books: 1 }] });
+    await vi.waitFor(() => expect(repo.publishedYearCounts).toHaveBeenCalledTimes(2));
+    await vi.waitFor(async () =>
+      expect(await service.getPublished(reader(), {})).toMatchObject({ totalBooks: 4, years: [{ year: 2002, books: 4 }] }),
+    );
+  });
+
+  it('waits for a fresh card when the reader no longer sees the libraries it counted', async () => {
+    const { service, repo, libraryScope, notify } = makeService();
+    repo.scopeSummary.mockResolvedValueOnce(summaryOf({ books: 9 })).mockResolvedValue(summaryOf({ books: 2 }));
+
+    await expect(service.getPublished(reader(), {})).resolves.toMatchObject({ totalBooks: 9, libraryIds: [1, 2] });
+    notify({ libraryIds: [2] });
+    libraryScope.visibleIds.mockResolvedValue([1]);
+
+    await expect(service.getPublished(reader(), {})).resolves.toMatchObject({ totalBooks: 2, libraryIds: [1] });
+  });
+
+  it('runs a pass several cards read once for all of them', async () => {
+    const { service, repo } = makeService();
+    repo.topGenres.mockResolvedValue({ genres: [], total: 0 });
+    repo.genrePairs.mockResolvedValue([]);
+    repo.topPublishers.mockResolvedValue({ publishers: [], total: 0 });
+    repo.formatsByLibrary.mockResolvedValue([]);
+
+    await Promise.all([
+      service.getPublished(reader(), {}),
+      service.getGenres(reader(), {}),
+      service.getPublishers(reader(), {}),
+      service.getHealth(reader(), {}),
+      service.getFormats(reader(), {}),
+    ]);
+
+    expect(repo.scopeSummary).toHaveBeenCalledTimes(1);
+    expect(repo.healthByLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads at most three cards at once', async () => {
+    const { service, repo } = makeService();
+    let running = 0;
+    let most = 0;
+    const slow = async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return [];
+    };
+    repo.publishedYearCounts.mockImplementation(slow);
+    repo.readGroupsByLibrary.mockImplementation(slow);
+    repo.addedByMonthAndFormat.mockImplementation(slow);
+    repo.countLenses.mockImplementation(slow);
+    repo.languageSpellings.mockImplementation(slow);
+    repo.bookCount.mockResolvedValue({ books: 0, matching: 0 });
+
+    await Promise.all([
+      service.getPublished(reader(), {}),
+      service.getRead(reader(), {}),
+      service.getGrowth(reader(), {}),
+      service.getLength(reader(), {}),
+      service.getLanguages(reader(), {}),
+      service.getPublished(reader(), { libraryIds: [1] }),
+    ]);
+
+    expect(most).toBe(3);
   });
 
   it('stops listening for book changes on shutdown', () => {
@@ -139,21 +227,24 @@ describe('LibraryStatsService', () => {
 
   it('rounds the band median and passes the start of the reader’s year', async () => {
     const { service, repo } = makeService();
-    repo.overview.mockResolvedValue({
-      books: 3,
-      addedThisYear: 1,
-      medianScore: 80.5,
-      lowScoreCount: 1,
-      publishers: 2,
-      storageBytes: 4096,
-      authors: 2,
-      series: 1,
-    });
+    repo.scopeSummary.mockResolvedValue(summaryOf({ books: 3, addedThisYear: 1, medianScore: 80.5, lowScoreCount: 1, publishers: 2 }));
+    repo.creatorCounts.mockResolvedValue({ authors: 2, series: 1 });
+    repo.totalBytes.mockResolvedValue(4096);
 
     const result = await service.getOverview(reader(), {});
 
-    expect(result).toMatchObject({ books: 3, medianScore: 81, storageBytes: 4096, libraryIds: [1, 2] });
-    expect(repo.overview.mock.calls[0]![1]).toMatch(/^\d{4}-01-01$/);
+    expect(result).toEqual({
+      books: 3,
+      addedThisYear: 1,
+      storageBytes: 4096,
+      authors: 2,
+      series: 1,
+      publishers: 2,
+      medianScore: 81,
+      lowScoreCount: 1,
+      libraryIds: [1, 2],
+    });
+    expect(repo.scopeSummary.mock.calls[0]![1]).toMatch(/^\d{4}-01-01$/);
   });
 
   it('adds up health over libraries and lists the biggest libraries first', async () => {
@@ -164,7 +255,6 @@ describe('LibraryStatsService', () => {
       ...Array.from({ length: LIBRARY_STATS_LIMITS.healthLibraries }, (_, index) => healthRow(100 + index, `L${index}`, 1)),
     ];
     repo.healthByLibrary.mockResolvedValue(rows);
-    repo.medianScore.mockResolvedValue(null);
 
     const result = await service.getHealth(reader(), {});
 
@@ -183,10 +273,7 @@ describe('LibraryStatsService', () => {
 
   it('folds formats over libraries and links only the listed libraries', async () => {
     const { service, repo } = makeService();
-    repo.booksByLibrary.mockResolvedValue([
-      { libraryId: 1, name: 'A', books: 3 },
-      { libraryId: 2, name: 'B', books: 1 },
-    ]);
+    repo.healthByLibrary.mockResolvedValue([healthRow(1, 'A', 3), healthRow(2, 'B', 1)]);
     repo.formatsByLibrary.mockResolvedValue([
       { libraryId: 1, format: 'epub', books: 2, bytes: 10 },
       { libraryId: 2, format: 'epub', books: 1, bytes: 5 },
@@ -249,7 +336,7 @@ describe('LibraryStatsService', () => {
   it('links genres among the largest ten only', async () => {
     const { service, repo } = makeService();
     const genres = Array.from({ length: 12 }, (_, index) => ({ id: index + 1, name: `G${index + 1}`, books: 20 - index }));
-    repo.genreSummary.mockResolvedValue({ books: 30, noGenre: 4 });
+    repo.scopeSummary.mockResolvedValue(summaryOf({ books: 30, noGenre: 4 }));
     repo.topGenres.mockResolvedValue({ genres, total: 40 });
     repo.genrePairs.mockResolvedValue([{ low: 1, high: 2, books: 7 }]);
 
@@ -293,11 +380,13 @@ describe('LibraryStatsService', () => {
 
   it('counts each length bin with its own lens', async () => {
     const { service, repo } = makeService();
-    repo.lengthSummary.mockResolvedValue({
-      pages: { measured: 10, p25: 100.4, median: 200.5, p75: 300, p99: 395 },
-      pagesUnknown: 3,
-      listening: { measured: 2, p25: 3600, median: 7200, p75: 9000, p99: 36_000 },
-    });
+    repo.scopeSummary.mockResolvedValue(
+      summaryOf({
+        pages: { measured: 10, p25: 100.4, median: 200.5, p75: 300, p99: 395 },
+        pagesUnknown: 3,
+        listening: { measured: 2, p25: 3600, median: 7200, p75: 9000, p99: 36_000 },
+      }),
+    );
     repo.countLenses.mockImplementation((_scope: unknown, lenses: StatisticsLens[]) => Promise.resolve(lenses.map((_, index) => index)));
 
     const result = await service.getLength(reader(), {});
@@ -318,8 +407,7 @@ describe('LibraryStatsService', () => {
 
   it('returns empty curves when nothing is measured', async () => {
     const { service, repo } = makeService();
-    const none = { measured: 0, p25: null, median: null, p75: null, p99: null };
-    repo.lengthSummary.mockResolvedValue({ pages: none, pagesUnknown: 4, listening: none });
+    repo.scopeSummary.mockResolvedValue(summaryOf({ pagesUnknown: 4 }));
     repo.countLenses.mockResolvedValue([]);
 
     const result = await service.getLength(reader(), {});
@@ -389,8 +477,11 @@ describe('LibraryStatsService', () => {
   it('passes authors, narrators and publishers through in the repository’s order', async () => {
     const { service, repo } = makeService();
     repo.topAuthors.mockResolvedValue({ authors: [{ id: 1, name: 'Zed', books: 2 }], total: 4, single: 3 });
-    repo.topPublishers.mockResolvedValue({ books: 9, none: 2, publishers: [{ name: 'Tor', books: 3 }], total: 5 });
-    repo.audioSummary.mockResolvedValue({ audiobooks: 2, seconds: 100, noNarrator: 1, longest: { bookId: 3, title: 'L', seconds: 90 } });
+    repo.topPublishers.mockResolvedValue({ publishers: [{ name: 'Tor', books: 3 }], total: 5 });
+    repo.scopeSummary.mockResolvedValue(
+      summaryOf({ books: 9, noPublisher: 2, listening: { ...unmeasured, measured: 2 }, audioSeconds: 100, noNarrator: 1 }),
+    );
+    repo.longestAudiobook.mockResolvedValue({ bookId: 3, title: 'L', seconds: 90 });
     repo.topNarrators.mockResolvedValue({ narrators: [{ id: 4, name: 'N', books: 1, seconds: 90 }], total: 1 });
 
     await expect(service.getAuthors(reader(), {})).resolves.toMatchObject({ authorTotal: 4, singleBookAuthors: 3 });

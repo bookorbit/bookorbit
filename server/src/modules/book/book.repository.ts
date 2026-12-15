@@ -184,12 +184,20 @@ function parseDateByBookId(value: JsonObj | null | undefined): Record<number, Da
 const PROGRESS_EPSILON = 0.0001;
 
 // Shared between the collapsed listing query and the collapsed jump-buckets
-// query: both must pick the exact same series representative or bucket indexes
-// drift from listing offsets. Guarded by the jump-buckets invariant e2e test.
-const COLLAPSE_GROUP_KEY_SQL = `base.library_id, COALESCE(base.series_id::text, 'book_' || base.id::text)`;
+// queries: all must pick the exact same series representative, the first book in
+// series lead order, or bucket indexes drift from listing offsets. Guarded by the
+// jump-buckets invariant e2e test. A book outside a series represents itself, so
+// only series books are sorted to find the lead: sorting every row of a large
+// library to pick among a handful of series dominated the collapsed queries.
 const IS_PERIODICAL_SQL = sql.raw(`coalesce(lead_series.kind = 'periodical', false)`);
 const LEAD_SERIES_JOIN_SQL = sql.raw('LEFT JOIN book_series lead_series ON lead_series.id = book_metadata.series_id');
-const COLLAPSE_REPRESENTATIVE_PICK_SQL = `${COLLAPSE_GROUP_KEY_SQL}, ${seriesLeadOrderBySql('base')}`;
+const SERIES_LEAD_CTE_SQL = sql.raw(`series_lead AS (
+        SELECT DISTINCT ON (base.library_id, base.series_id) base.id
+        FROM base_rows base
+        WHERE base.series_id IS NOT NULL
+        ORDER BY base.library_id, base.series_id, ${seriesLeadOrderBySql('base')}
+      ),`);
+const COLLAPSE_REPRESENTATIVE_WHERE_SQL = sql.raw('base.series_id IS NULL OR base.id IN (SELECT series_lead.id FROM series_lead)');
 // The reader's CAWPILE sort columns, which buildCollapseOrderBy reads off both representatives CTEs.
 const COLLAPSE_CAWPILE_COLUMNS_SQL = CAWPILE_SORT_FIELDS.map((field) => `ubr.${cawpileSortColumn(field)}`).join(', ');
 
@@ -1265,7 +1273,7 @@ export class BookRepository {
         GROUP BY scvi.series_id, scvi.library_id
       ),
       representatives AS (
-        SELECT DISTINCT ON (${sql.raw(COLLAPSE_GROUP_KEY_SQL)})
+        SELECT
           base.id,
           base.library_id,
           base.status,
@@ -1332,7 +1340,7 @@ export class BookRepository {
         LEFT JOIN series_first_unread sfu2
           ON sfu2.series_id = base.series_id
           AND sfu2.library_id = base.library_id
-        ORDER BY ${sql.raw(COLLAPSE_REPRESENTATIVE_PICK_SQL)}
+        WHERE base.series_id IS NULL OR sfv.first_volume_book_id = base.id
       ),
       totals AS (
         SELECT
@@ -1549,8 +1557,9 @@ export class BookRepository {
         WHERE base.series_id IS NOT NULL
         GROUP BY base.series_id, base.library_id
       ),
+      ${SERIES_LEAD_CTE_SQL}
       representatives AS (
-        SELECT DISTINCT ON (${sql.raw(COLLAPSE_GROUP_KEY_SQL)})
+        SELECT
           base.id,
           base.primary_file_id,
           base.updated_at,
@@ -1576,7 +1585,7 @@ export class BookRepository {
         LEFT JOIN series_latest sl
           ON sl.series_id = base.series_id
           AND sl.library_id = base.library_id
-        ORDER BY ${sql.raw(COLLAPSE_REPRESENTATIVE_PICK_SQL)}
+        WHERE ${COLLAPSE_REPRESENTATIVE_WHERE_SQL}
       ),
       `,
         orderedRows: sql`
@@ -1647,8 +1656,9 @@ export class BookRepository {
         WHERE ${link.where}
       ),
       ${seriesLatestCte}
+      ${SERIES_LEAD_CTE_SQL}
       representatives AS (
-        SELECT DISTINCT ON (${sql.raw(COLLAPSE_GROUP_KEY_SQL)})
+        SELECT
           base.id,
           base.updated_at,
           base.published_date,
@@ -1657,7 +1667,7 @@ export class BookRepository {
           ${source.representativeExtraSelect}
         FROM base_rows base
         ${seriesLatestJoin}
-        ORDER BY ${sql.raw(COLLAPSE_REPRESENTATIVE_PICK_SQL)}
+        WHERE ${COLLAPSE_REPRESENTATIVE_WHERE_SQL}
       ),
     `;
     const result = await this.db.execute<TemporalJumpBucketRawRow>(
