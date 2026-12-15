@@ -326,16 +326,22 @@ function updateMediaSessionMetadata(book: BookDetail) {
 
 // ── Controls ──────────────────────────────────────────────────────────────────
 
+function play() {
+  if (!queue || queue.isPlaying.value) return
+  queue.play()
+  isPlaying.value = true
+  session.onActivity()
+}
+
+function pause() {
+  if (!queue || !queue.isPlaying.value) return
+  queue.pause()
+  isPlaying.value = false
+}
+
 function togglePlay() {
-  if (!queue) return
-  if (queue.isPlaying.value) {
-    queue.pause()
-    isPlaying.value = false
-  } else {
-    queue.play()
-    isPlaying.value = true
-    session.onActivity()
-  }
+  if (queue?.isPlaying.value) pause()
+  else play()
 }
 
 function skipBack() {
@@ -794,8 +800,8 @@ onMounted(async () => {
 
     if ('mediaSession' in navigator) {
       updateMediaSessionMetadata(detailRes)
-      navigator.mediaSession.setActionHandler('play', togglePlay)
-      navigator.mediaSession.setActionHandler('pause', togglePlay)
+      navigator.mediaSession.setActionHandler('play', play)
+      navigator.mediaSession.setActionHandler('pause', pause)
       navigator.mediaSession.setActionHandler('seekbackward', skipBack)
       navigator.mediaSession.setActionHandler('seekforward', skipForward)
       navigator.mediaSession.setActionHandler('previoustrack', prevTrack)

@@ -20,8 +20,11 @@ const mocks = vi.hoisted(() => ({
   coverUrl: vi.fn<CoverUrl>(),
   createCoverFillArtworkUrl: vi.fn<(src: string, size?: number) => Promise<string | null>>(),
   revokeObjectURL: vi.fn<(url: string) => void>(),
+  queuePlay: vi.fn<() => void>(),
+  queuePause: vi.fn<() => void>(),
 }))
 let activeQueueLoadError: ReturnType<typeof ref<string | null>> | null = null
+let activeQueueIsPlaying: ReturnType<typeof ref<boolean>> | null = null
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
@@ -60,11 +63,11 @@ vi.mock('../composables/useAudioProgress', () => ({
 vi.mock('../composables/useAudioQueue', () => ({
   useAudioQueue: () => ({
     currentIndex: ref(0),
-    isPlaying: ref(false),
+    isPlaying: (activeQueueIsPlaying = ref(false)),
     loadError: (activeQueueLoadError = ref<string | null>(null)),
     activateIndex: vi.fn<(index: number, positionSeconds: number) => void>(),
-    play: vi.fn<() => void>(),
-    pause: vi.fn<() => void>(),
+    play: mocks.queuePlay,
+    pause: mocks.queuePause,
     seek: vi.fn<(positionSeconds: number) => void>(),
     position: vi.fn<() => number>().mockReturnValue(0),
     setSpeed: vi.fn<(rate: number) => void>(),
@@ -229,6 +232,13 @@ function stubMediaSession() {
   return session
 }
 
+function runMediaSessionAction(action: 'play' | 'pause') {
+  const calls = vi.mocked(navigator.mediaSession.setActionHandler).mock.calls
+  const handler = calls.find(([registered]) => registered === action)?.[1]
+  expect(handler).toBeTypeOf('function')
+  handler!({ action })
+}
+
 function coverRequest(url: string) {
   const parsed = new URL(url, 'http://localhost')
   return { path: parsed.pathname, medium: parsed.searchParams.get('medium'), version: parsed.searchParams.get('t') }
@@ -256,6 +266,7 @@ describe('AudiobookReaderView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     activeQueueLoadError = null
+    activeQueueIsPlaying = null
     mocks.createCoverFillArtworkUrl.mockResolvedValue(ARTWORK_URL)
     vi.stubGlobal(
       'URL',
@@ -305,6 +316,40 @@ describe('AudiobookReaderView', () => {
       artist: 'Ada Vance',
       artwork: [{ src: ARTWORK_URL, sizes: '512x512', type: 'image/jpeg' }],
     })
+  })
+
+  it('keeps playback paused when a media session pause arrives while paused', async () => {
+    stubMediaSession()
+    serve(bookDetail())
+    await mountView()
+
+    runMediaSessionAction('pause')
+
+    expect(mocks.queuePlay).not.toHaveBeenCalled()
+  })
+
+  it('keeps playback running when a media session play arrives while playing', async () => {
+    stubMediaSession()
+    serve(bookDetail())
+    await mountView()
+    activeQueueIsPlaying!.value = true
+
+    runMediaSessionAction('play')
+
+    expect(mocks.queuePause).not.toHaveBeenCalled()
+  })
+
+  it('plays and pauses on the matching media session actions', async () => {
+    stubMediaSession()
+    serve(bookDetail())
+    await mountView()
+
+    runMediaSessionAction('play')
+    expect(mocks.queuePlay).toHaveBeenCalledOnce()
+
+    activeQueueIsPlaying!.value = true
+    runMediaSessionAction('pause')
+    expect(mocks.queuePause).toHaveBeenCalledOnce()
   })
 
   it('shows the placeholder and requests no cover when the book has none', async () => {
