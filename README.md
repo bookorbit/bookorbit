@@ -17,7 +17,7 @@ A self-hosted library and reading platform for ebooks, PDFs, audiobooks, and com
 [![Website](https://img.shields.io/badge/Website-bookorbit.app-blue?style=flat-square&logo=googlechrome&logoColor=white&color=4169E1)](https://bookorbit.app)
 [![Demo](https://img.shields.io/badge/Demo-live-brightgreen?style=flat-square&logo=rocket&logoColor=white&color=40a829)](https://demo.bookorbit.app/magic?token=2d92cb900e184cf0eb8b11f72cffc6011673d1016e1b300d750eb3d76abc1572)
 [![App Store](https://img.shields.io/badge/App_Store-download-0D96F6?style=flat-square&logo=appstore&logoColor=white)](https://apps.apple.com/us/app/bookorbit-the-official-app/id6811807346)
-![Android coming soon](https://img.shields.io/badge/Android-coming_soon-3DDC84?style=flat-square&logo=android&logoColor=white)
+[![Google Play](https://img.shields.io/badge/Google_Play-download-3DDC84?style=flat-square&logo=googleplay&logoColor=black)](https://play.google.com/store/apps/details?id=app.bookorbit.reader)
 [![Reddit](https://img.shields.io/badge/Reddit-r%2FBookOrbit-FF4500?style=flat-square&logo=reddit&logoColor=white)](https://www.reddit.com/r/BookOrbit/)
 
 ![BookOrbit dashboard showing reading stats, widgets, and book shelves](docs/images/dashboard-overview.png)
@@ -25,7 +25,7 @@ A self-hosted library and reading platform for ebooks, PDFs, audiobooks, and com
 <p align="center">
   <a href="#what-is-bookorbit">Overview</a> &bull;
   <a href="#live-demo">Live Demo</a> &bull;
-  <a href="#bookorbit-for-iphone-and-apple-watch">iOS &amp; Apple Watch</a> &bull;
+  <a href="#bookorbit-mobile-apps">Mobile Apps</a> &bull;
   <a href="#features">Features</a> &bull;
   <a href="#quick-start-docker">Quick Start</a> &bull;
   <a href="#managed-hosting">Managed Hosting</a> &bull;
@@ -57,25 +57,28 @@ Try the live instance before you install. No account required.
 
 > **Note:** The demo includes a sample library of public domain books. Some administrative features are limited in the public demo. Self-hosting BookOrbit provides the full experience.
 
+<a id="bookorbit-mobile-apps"></a>
 <a id="bookorbit-for-iphone-and-apple-watch"></a>
+<a id="bookorbit-for-android"></a>
 
-## 📱 BookOrbit for iPhone and Apple Watch
+## 📱 BookOrbit for iPhone, iPad, Apple Watch & Android
 
-Take your library anywhere with the official native BookOrbit app. Read ebooks, PDFs, and comics; stream or download audiobooks; use text to speech; and keep reading offline. The app connects directly to your self-hosted BookOrbit server, while Apple Watch brings downloaded audiobooks and synchronized playback progress to your wrist.
-
-![BookOrbit on iPhone showing the home screen, Read Along, and audiobook playback alongside the Apple Watch library](docs/images/ios-app-hero.webp)
+Connect the official apps for iPhone, iPad, and Android to your BookOrbit server. Read ebooks, PDFs, and comics, stream or download audiobooks, and pick up where you left off across devices. Use text to speech, customize the reader, and keep highlights and notes in your notebook. On Apple Watch, listen to downloaded audiobooks and sync playback progress.
 
 <div align="center">
 
 <a href="https://apps.apple.com/us/app/bookorbit-the-official-app/id6811807346"><img src="https://toolbox.marketingtools.apple.com/api/badges/download-on-the-app-store/black/en-us?size=250x83" alt="Download BookOrbit on the App Store" width="162" height="54"></a>
-<img src="docs/images/android-coming-soon.svg" alt="BookOrbit for Android: coming soon" width="162" height="54">
+<a href="https://play.google.com/store/apps/details?id=app.bookorbit.reader"><img src="client/src/assets/google-play-badge.png" alt="Get BookOrbit on Google Play" width="181" height="54"></a>
 
-<sub>Requires BookOrbit v3.0.0 or later and iOS 26 or later. Apple Watch features require watchOS 26 or later.</sub>
+<sub>iPhone and iPad require iOS or iPadOS 26 or later and BookOrbit 3.0.0 or later. Apple Watch features require watchOS 26 or later.</sub><br>
+<sub>Android requires Android 12 or later and a BookOrbit server. BookOrbit 3.8.0 or later is recommended.</sub>
 
 </div>
 
+![BookOrbit on iPhone and Apple Watch showing Home, Read Along, audiobook playback, and the Watch library. Android shows Home, ebook reader themes, audiobook playback, and Constellations.](docs/images/mobile-apps-hero.webp)
+
 <details>
-<summary><strong>Explore all 14 screenshots</strong></summary>
+<summary><strong>Explore 14 iPhone and Apple Watch screenshots</strong></summary>
 
 ### iPhone
 
@@ -84,6 +87,13 @@ Take your library anywhere with the official native BookOrbit app. Read ebooks, 
 ### Apple Watch
 
 ![Four BookOrbit Apple Watch screens showing the offline library, the app menu, audiobook playback, and playback settings](docs/images/apple-watch-showcase.webp)
+
+</details>
+
+<details>
+<summary><strong>Explore 10 Android screenshots</strong></summary>
+
+![Ten BookOrbit Android screens showing Home, the library, ebook reader themes, audiobook playback, downloads, Constellations, the notebook, book requests, achievements, and appearance settings](docs/images/android-app-gallery.webp)
 
 </details>
 
@@ -138,9 +148,9 @@ Take your library anywhere with the official native BookOrbit app. Read ebooks, 
 
 **On your devices**
 
-- **Point your camera at a bookshelf**: On iPhone, photograph a shelf to see which books you already own and request the rest, or photograph a printed page to open the ebook at the same passage.
-- **Request from the bookshop**: On iPhone, scan a book's barcode to request it, and approvers can approve and pick the download from their phone.
-- **An audiobook player built for long listens**: On iPhone, an Up Next queue, a sleep timer that stops at the end of a chapter, speeds up to 4x, CarPlay, and offline listening on Apple Watch.
+- **Scan a bookshelf** on iPhone or Android to see which books you already own and request the rest. Photograph a printed page to open the ebook at the same passage.
+- **Request a book from the bookshop** by scanning its barcode on iPhone or Android. Approvers can approve requests and pick downloads from their phone.
+- **Queue audiobooks** on iPhone or Android, listen at up to 4x speed, or set a sleep timer to stop at the end of a chapter. The iPhone app also supports CarPlay and offline listening on Apple Watch.
 - **Your Kobo store books too**: Books bought from the Kobo store and Kobo Plus titles arrive on the device alongside your BookOrbit library.
 - **Your year, as a story**: Year in Review turns the year's reading into a story to share, in the mobile apps.
 
@@ -238,13 +248,14 @@ The download is pre-configured with your server URL and credentials, so there is
 
 ## ❤️ Support BookOrbit
 
-BookOrbit is built and maintained independently. Behind what appears to be a single product is a growing ecosystem: the core server and web application, Kobo and KOReader integrations, native iPhone and Apple Watch apps, and an Android app currently in development.
+BookOrbit is built and maintained independently. It includes the core server and web application, Kobo and KOReader integrations, and native apps for iPhone, iPad, Apple Watch, and Android.
 
 Each part requires its own engineering, testing, compatibility, release, and support work. Keeping the entire ecosystem moving at its current pace, without compromising quality, requires considerable time, focus, and energy. Support helps make that pace sustainable and creates more room for thoughtful development.
 
 If BookOrbit is valuable to you and you would like to support its continued development, you can:
 
 - [Get the official iPhone and Apple Watch app](https://apps.apple.com/us/app/bookorbit-the-official-app/id6811807346)
+- [Get the official Android app](https://play.google.com/store/apps/details?id=app.bookorbit.reader)
 - [Support BookOrbit on Ko-fi](https://ko-fi.com/neonbookorbit)
 - [Contribute through Open Collective](https://opencollective.com/bookorbit)
 - [Star BookOrbit on GitHub](https://github.com/bookorbit/bookorbit)

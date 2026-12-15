@@ -340,6 +340,9 @@ describe('StoryGuideCard', () => {
       expect(document.body.querySelector('[data-testid="story-guide-app-store"]')?.getAttribute('href')).toBe(
         'https://apps.apple.com/app/id6811807346',
       )
+      expect(opened?.querySelector('img[alt="Get it on Google Play"]')?.closest('a')?.getAttribute('href')).toBe(
+        'https://play.google.com/store/apps/details?id=app.bookorbit.reader',
+      )
     })
 
     it("opens the same dialog from a reader's info button", async () => {

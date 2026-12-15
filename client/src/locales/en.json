@@ -19,6 +19,10 @@
     "show": "Show",
     "hide": "Hide",
     "undo": "Undo",
+    "appStores": {
+      "appStore": "Download on the App Store",
+      "googlePlay": "Get it on Google Play"
+    },
     "pagination": {
       "label": "Pagination",
       "pageOf": "Page {page} of {totalPages}",
@@ -10280,6 +10284,7 @@
             "body": "Names, descriptions and ties unlock as you read. Nothing shows before you reach it."
           },
           "platforms": "For iPhone and Apple Watch.",
+          "mobilePlatforms": "For iPhone, iPad and Android.",
           "appStore": "Download on the App Store"
         },
         "builtWholeBook": "Built {date} · whole book",
@@ -13713,7 +13718,7 @@
           "openBook": "Open your first book",
           "setGoal": "Set a reading goal",
           "connectDevice": "Connect your e-reader",
-          "useApp": "Get the iPhone app"
+          "getMobileApp": "Get the mobile app"
         }
       },
       "highlightOfTheDay": {
