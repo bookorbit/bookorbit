@@ -5521,6 +5521,17 @@
       "notShownAgain": "Эта ссылка больше не будет показана."
     },
     "userForm": {
+      "permissionLabels": {
+        "library_download": "Скачать книги",
+        "library_upload": "Загрузить книги",
+        "library_edit_metadata": "Изменить метаданные",
+        "library_delete_books": "Удалить книги",
+        "library_merge_books": "Объединить книги",
+        "book_request_access": "Запросить книги",
+        "book_request_self_fulfill": "Скачать книги напрямую",
+        "manage_users": "Управление пользователями",
+        "view_audit_log": "Просмотр журнала аудита"
+      },
       "editUser": "Изменить пользователя",
       "createUser": "Создать пользователя",
       "createSharedAccount": "Создать общую учетную запись",
@@ -5878,7 +5889,8 @@
         "webReader": "Веб-ридер",
         "koreader": "KOReader",
         "pdf": "PDF",
-        "kobo": "Kobo"
+        "kobo": "Kobo",
+        "page": "По страницам"
       },
       "status": {
         "exact": "Точное совпадение",
@@ -5949,7 +5961,8 @@
         "syncKoboBody": "Отметки, сделанные на устройстве, поступают при следующей синхронизации.",
         "syncKoreader": "Синхронизация KOReader",
         "syncKoreaderBody": "Плагин загружает аннотации с их позициями.",
-        "goToLibrary": "Перейти в библиотеку"
+        "goToLibrary": "Перейти в библиотеку",
+        "importFile": "Импортировать файл"
       },
       "toast": {
         "movedToTrash": "Перемещено в корзину",
