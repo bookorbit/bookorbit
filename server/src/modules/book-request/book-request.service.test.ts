@@ -1440,7 +1440,12 @@ describe('BookRequestService.reject', () => {
       expect.objectContaining({ status: 'rejected', decisionNote: 'Already on order' }),
     );
     expect(notifications.notify).toHaveBeenCalledWith(
-      expect.objectContaining({ type: NotificationType.BookRequestRejected, message: expect.stringContaining('Already on order') }),
+      expect.objectContaining({
+        type: NotificationType.BookRequestRejected,
+        message: expect.stringContaining('Already on order'),
+        actionUrl: '/requests/10?tab=mine',
+        meta: expect.objectContaining({ requestId: 10, bookTitle: expect.any(String), note: 'Already on order' }),
+      }),
     );
   });
 

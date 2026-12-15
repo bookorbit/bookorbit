@@ -16017,7 +16017,39 @@
     "description": "Review and manage your notifications.",
     "markAllRead": "Mark all read",
     "clear": "Clear",
+    "newCount": "{count, plural, one {# new} other {# new}}",
+    "unread": "Unread",
+    "unreadDescription": "{count, plural, one {# unread notification} other {# unread notifications}}",
+    "preferencesLink": "Choose what notifies you",
+    "moreActions": "More actions",
+    "clearRead": "Clear read",
+    "clearAll": "Clear all",
+    "clearedRead": "Read notifications cleared",
+    "clearedAll": "All notifications cleared",
+    "clearFailed": "Could not clear notifications",
+    "needsYou": "Needs you",
+    "showAll": "Show all {count}",
+    "showFewer": "Show fewer",
+    "markRead": "Mark as read",
+    "days": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "earlier": "Earlier"
+    },
+    "actions": {
+      "view": "View",
+      "review": "Review",
+      "chooseRelease": "Choose release",
+      "viewRequests": "View requests",
+      "openLibrary": "Open library",
+      "openBook": "Open book",
+      "emailSettings": "Email settings"
+    },
     "empty": "No notifications yet",
+    "emptyTitle": "You are all caught up",
+    "emptyHint": "Scans, requests and failed jobs show up here.",
+    "failedTitle": "Notifications did not load",
+    "failedHint": "Check the connection to the server.",
     "loadMore": "Load more notifications",
     "dismiss": "Dismiss notification",
     "occurrences": "Happened {count} times",
@@ -16037,7 +16069,12 @@
       "digestTitleUnknown": "Library Dock",
       "digestFiled": "{filed, plural, one {# book filed.} other {# books filed.}}",
       "digestHeld": "{held, plural, one {# book needs review.} other {# books need review.}}",
-      "digestFiledAndHeld": "{filed, plural, one {# book filed} other {# books filed}}, {held, plural, one {# needs review.} other {# need review.}}"
+      "digestFiledAndHeld": "{filed, plural, one {# book filed} other {# books filed}}, {held, plural, one {# needs review.} other {# need review.}}",
+      "finalizedTitle": "Library Dock finalization completed",
+      "finalizedWithErrorsTitle": "Library Dock finalization completed with errors",
+      "finalizedMessage": "{succeeded, plural, one {# succeeded} other {# succeeded}}, {failed, plural, one {# failed} other {# failed}}",
+      "autoFinalizedTitle": "Book auto-finalized",
+      "autoFinalizedMessage": "\"{name}\" was added to your library"
     },
     "bulkRuns": {
       "completedTitle": "Finished: {action}",
@@ -16152,7 +16189,93 @@
       "nothingNew": "Nothing new.",
       "readyTitle": "Story guide ready: {title}",
       "arrivedMessage": "The imported guide had waited for this book since {date}.",
-      "untitledBook": "Untitled book"
+      "untitledBook": "Untitled book",
+      "failedTitle": "Story guide failed: {title}"
+    },
+    "scanning": {
+      "completedTitle": "Library scan completed",
+      "completedMessage": "{added, plural, one {Added # book} other {Added # books}}, {updated, plural, one {updated #} other {updated #}}, {missing, plural, one {# missing} other {# missing}}",
+      "watcherTitle": "{library} updated",
+      "watcherTitleUnknown": "Library updated",
+      "added": "{count, plural, one {# added} other {# added}}",
+      "removed": "{count, plural, one {# removed} other {# removed}}",
+      "failedTitle": "Library scan failed",
+      "unavailableTitle": "{count, plural, one {Book unavailable} other {Books unavailable}}",
+      "unavailableMessage": "{count, plural, one {# book is no longer available on disk.} other {# books are no longer available on disk.}}",
+      "restoredTitle": "{count, plural, one {Book restored} other {Books restored}}",
+      "restoredMessage": "{count, plural, one {# book was restored on disk.} other {# books were restored on disk.}}"
+    },
+    "metadata": {
+      "completedTitle": "Metadata fetch completed",
+      "withErrorsTitle": "Metadata fetch completed with errors",
+      "processed": "{total, plural, one {Processed {done} of # book} other {Processed {done} of # books}}",
+      "processedWithFailures": "{total, plural, one {Processed {done} of # book, {failed} failed} other {Processed {done} of # books, {failed} failed}}"
+    },
+    "authorEnrichment": {
+      "completedTitle": "Author enrichment completed",
+      "withErrorsTitle": "Author enrichment completed with errors",
+      "processed": "{total, plural, one {Processed {done} of # author} other {Processed {done} of # authors}}",
+      "processedWithFailures": "{total, plural, one {Processed {done} of # author, {failed} failed} other {Processed {done} of # authors, {failed} failed}}"
+    },
+    "email": {
+      "sentTitle": "Email sent successfully",
+      "sentMessage": "Sent to {recipient}",
+      "failedTitle": "Email delivery failed",
+      "failedMessage": "Failed to send to {recipient}"
+    },
+    "migration": {
+      "completedTitle": "Migration completed",
+      "completedMessage": "{matched, plural, one {Matched # book} other {Matched # books}}, {unresolved, plural, one {# unresolved} other {# unresolved}}",
+      "failedTitle": "Migration failed"
+    },
+    "files": {
+      "updatedTitle": "File metadata updated",
+      "updatedMessage": "{count, plural, one {Updated # field} other {Updated # fields}}",
+      "writeFailedTitle": "File write-back failed",
+      "renamedTitle": "File renamed",
+      "renamedMessage": "Renamed to: {name}",
+      "renameFailedTitle": "File rename failed"
+    },
+    "bulkRename": {
+      "completedTitle": "Bulk rename completed",
+      "withErrorsTitle": "Bulk rename completed with errors",
+      "message": "{succeeded, plural, one {# renamed} other {# renamed}}, {failed, plural, one {# failed} other {# failed}}",
+      "failedTitle": "Bulk rename failed",
+      "moveCompletedTitle": "Book move completed",
+      "moveWithErrorsTitle": "Book move completed with errors",
+      "moveMessage": "{moved, plural, one {# moved to {library}} other {# moved to {library}}}, {failed, plural, one {# failed} other {# failed}}"
+    },
+    "achievements": {
+      "unlockedTitle": "Achievement Unlocked!"
+    },
+    "bookRequests": {
+      "submittedTitle": "New book request",
+      "submittedMessage": "{name} requested \"{title}\"",
+      "submittedBothMessage": "{name} requested \"{title}\" as an ebook and an audiobook",
+      "approvedTitle": "Book request approved",
+      "approvedMessage": "\"{title}\" was approved",
+      "approvedFetchingMessage": "\"{title}\" was approved: {name} is fetching it",
+      "rejectedTitle": "Book request rejected",
+      "rejectedMessage": "\"{title}\" was rejected",
+      "detailMessage": "\"{title}\": {detail}",
+      "availableTitle": "Your requested book is available",
+      "availableMessage": "\"{title}\" is ready",
+      "needsReleaseTitle": "Book request needs a release",
+      "needsReleaseMessage": "\"{title}\" was approved without a decision and needs a release picked by hand",
+      "needsReviewTitle": "Book request needs review",
+      "failedTitle": "Book request download failed",
+      "discardedTitle": "Book request import discarded",
+      "discardedMessage": "\"{title}\": the imported file was discarded during review"
+    },
+    "review": {
+      "held_on_request": "the release was sent to be reviewed before it is filed",
+      "below_threshold": "the imported file does not match the request closely enough",
+      "author_mismatch": "the title is close, but the author is somebody else",
+      "no_title": "the imported file has no readable title to compare",
+      "edition_mismatch": "the file looks like an older edition than the one requested",
+      "multiple_books": "{count, plural, one {this release contains # separate book, so one has to be chosen} other {this release contains # separate books, so one has to be chosen}}",
+      "release_too_large": "this release is deeper or larger than BookOrbit reads, so importing it could take only part of the book",
+      "no_destination_folder": "the destination library has no folder to file the book into"
     }
   },
   "reader": {

@@ -754,7 +754,7 @@ export class ScannerService implements OnApplicationBootstrap {
           title: `${label} updated`,
           message: parts.join(', '),
           scope: { kind: 'library', libraryId },
-          meta: { libraryId },
+          meta: { libraryId, libraryName: name ?? null, added: delta.added, removed: delta.removed },
         });
       })
       .catch(() => {});

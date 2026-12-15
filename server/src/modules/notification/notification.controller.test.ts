@@ -52,7 +52,7 @@ describe('NotificationController', () => {
 
       const result = controller.list(mockUser, {});
 
-      expect(service.list).toHaveBeenCalledWith(42, 20, 0);
+      expect(service.list).toHaveBeenCalledWith(42, 20, 0, false);
       expect(result).toBe(expected);
     });
 
@@ -62,7 +62,7 @@ describe('NotificationController', () => {
 
       await controller.list(mockUser, { limit: 50, offset: 10 });
 
-      expect(service.list).toHaveBeenCalledWith(42, 50, 10);
+      expect(service.list).toHaveBeenCalledWith(42, 50, 10, false);
     });
   });
 
@@ -123,9 +123,17 @@ describe('NotificationController', () => {
     it('calls service with user id', async () => {
       service.clearAll.mockResolvedValue(undefined);
 
-      await controller.clearAll(mockUser);
+      await controller.clearAll(mockUser, {});
 
-      expect(service.clearAll).toHaveBeenCalledWith(42);
+      expect(service.clearAll).toHaveBeenCalledWith(42, { readOnly: undefined, updatedThrough: undefined });
+    });
+
+    it('passes the clear filters through', async () => {
+      service.clearAll.mockResolvedValue(undefined);
+
+      await controller.clearAll(mockUser, { readOnly: true, updatedThrough: '2026-01-02T03:04:05.000Z' });
+
+      expect(service.clearAll).toHaveBeenCalledWith(42, { readOnly: true, updatedThrough: new Date('2026-01-02T03:04:05.000Z') });
     });
   });
 
