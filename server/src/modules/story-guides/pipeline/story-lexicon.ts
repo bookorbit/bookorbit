@@ -324,8 +324,11 @@ const HU_NUMBER_PARTS =
   'nulla|egy|kettő|két|három|négy|öt|hat|hét|nyolc|kilenc|tíz|tizen|húsz|huszon|harminc|negyven|ötven|hatvan|hetven|' +
   'nyolcvan|kilencven|száz|ezer';
 const HU_KIN_TITLES = '(?:néni|bácsi|nagynéni|nagybácsi)';
+// "apa" and "anya" with what follows them: "apját", "anyjával", "apámmal", "anyának", "apáék", "apukám".
+const hungarianParent = (stem: string) =>
+  `${stem}(?:a|á(?:t|nak|val|tól|ról|hoz|ból|ra|nál|ért|ig|ék|é)?|j${WORD_CHAR}*|ám${WORD_CHAR}*|ád${WORD_CHAR}*|ánk${WORD_CHAR}*|átok${WORD_CHAR}*|u|uka|uká${WORD_CHAR}*)`;
 const HU_FAMILY =
-  `ap(?:a|ja|ám|ád|juk|ának|át|ával|u|uka|uká${WORD_CHAR}*)|any(?:a|ja|ám|ád|juk|ának|át|ával|u|uka|uká${WORD_CHAR}*)|` +
+  `${hungarianParent('ap')}|${hungarianParent('any')}|` +
   `édesap${WORD_CHAR}*|édesany${WORD_CHAR}*|szül(?:ő|ei|eim|eid|einek|eit|ők|őket|őknek)${WORD_CHAR}*|` +
   `fi(?:a|am|ad|ai|aim|ait|át|ának|ával|uk|unk)|lány(?:a|om|od|ai|aim|át|ának|ával|uk|unk)|gyerek${WORD_CHAR}*|gyermek${WORD_CHAR}*|` +
   `testvér${WORD_CHAR}*|báty${WORD_CHAR}*|öcs${WORD_CHAR}*|öccs${WORD_CHAR}*|húg${WORD_CHAR}*|nővér${WORD_CHAR}*|iker|ikr${WORD_CHAR}*|` +

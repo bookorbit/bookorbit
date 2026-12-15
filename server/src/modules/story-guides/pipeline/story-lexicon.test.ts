@@ -569,6 +569,23 @@ describe('story lexicon', () => {
       expect(hu.possessiveKin.test('a nagyapám')).toBe(true);
       expect(hu.possessiveKin.test('nagyapa')).toBe(false);
       expect(hu.familyWords.test('Boka apja volt')).toBe(true);
+      for (const word of [
+        'apját',
+        'apjának',
+        'apjával',
+        'apjától',
+        'anyját',
+        'anyjával',
+        'anyjához',
+        'apámmal',
+        'anyámnak',
+        'apáék',
+        'anyának',
+        'apukám',
+      ]) {
+        expect(hu.familyWords.test(`Boka ${word} volt`), word).toBe(true);
+      }
+      for (const word of ['apály', 'apáca', 'anyag', 'apró']) expect(hu.familyWords.test(`Boka ${word} volt`), word).toBe(false);
       expect(hu.familyWords.test('a grundon játszottak')).toBe(false);
       expect(hu.elderTitle.aunt_or_uncle_of!.test('Mari néni')).toBe(true);
       expect(hu.elderTitle.aunt_or_uncle_of!.test('Nemecsek')).toBe(false);
@@ -589,6 +606,23 @@ describe('story lexicon', () => {
       const relation = { a: 'Mari néni', type: 'aunt_or_uncle_of', b: 'Pali', quote: text };
       const result = checkTies([relation], book.passages[0], tiesCast(found, text, undefined, hu), merge.placement.c1p1);
       expect(result.dropped.map((item) => item.reason)).toEqual(['family only by a title']);
+    });
+
+    it('keeps a family tie whose quote adds an inflected kin word to a respect title', () => {
+      const text = 'Pali Mari nénivel, az anyjával sétált.';
+      const book = syntheticText([[text]]);
+      const found = checkNames(
+        { narrator: null, entries: [entry('Mari néni'), entry('Pali')] },
+        book.passages[0],
+        { title: 'A Pál utcai fiúk', authors: [] },
+        hu,
+      );
+      const names = new Map([['c1p1', found]]);
+      const merge = mergeNames(book.passages, names, hu);
+      const relation = { a: 'Mari néni', type: 'parent_of', b: 'Pali', quote: text };
+      const result = checkTies([relation], book.passages[0], tiesCast(found, text, undefined, hu), merge.placement.c1p1);
+      expect(result.dropped).toEqual([]);
+      expect(result.kept).toHaveLength(1);
     });
   });
 });
