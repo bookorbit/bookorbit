@@ -253,7 +253,7 @@ describe('tiesAiStep', () => {
     const reply = JSON.stringify({ relations: [tie('Holmes', 'friend_of', 'Watson', 'Holmes and Watson shared rooms')] });
     const ctx = fakeStepContext(results, () => reply);
     const step = tiesAiStep();
-    expect(step).toMatchObject({ id: 'ties', version: 3, slot: 'fast', dependsOn: ['text', 'names', 'merge', 'review'] });
+    expect(step).toMatchObject({ id: 'ties', version: 4, slot: 'fast', dependsOn: ['text', 'names', 'merge', 'review'] });
     expect(step.sequential).toBeFalsy();
     expect(step.units(ctx)).toEqual([{ id: 'c1p1' }]);
     expect(step.fingerprint(ctx, { id: 'c1p1' })).toMatch(/^[0-9a-f]{64}$/);

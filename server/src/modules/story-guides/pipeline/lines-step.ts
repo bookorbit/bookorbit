@@ -2,7 +2,7 @@ import type { AiStep, AiStepContext, AiStepRequest } from '../../ai-jobs/ai-feat
 import { hashOf } from '../../ai-jobs/ai-fingerprint';
 import { askForJson, parseJsonReply } from './json-reply';
 import { entityKind } from './merge-step';
-import { WORD_CHAR, escapeRegExp, isNumberOnly, nameKey, splitWords, stripChars } from './name-text';
+import { isNumberOnly, nameKey, namePattern, splitWords, stripChars } from './name-text';
 import { mergeResult, passageOrder, reviewResult, textResult } from './step-context';
 import { ENGLISH_STORY_LEXICON, storyLexicon, writingIn, type StoryLexicon } from './story-lexicon';
 import type { StoryGuideSubject } from './story-guide-subject';
@@ -163,8 +163,8 @@ export interface LineNames {
   lexicon?: StoryLexicon;
 }
 
-function lineName(name: string): LineName {
-  return { text: name, pattern: new RegExp(`(?<!${WORD_CHAR})${escapeRegExp(name.replace(/’/g, "'"))}(?!${WORD_CHAR})`, 'gu') };
+function lineName(name: string, lexicon: StoryLexicon): LineName {
+  return { text: name, pattern: namePattern(name, lexicon.nameInflection) };
 }
 
 /**
@@ -198,8 +198,8 @@ export function laterNames(
     }
   }
   return {
-    later: [...later.values()].map(lineName),
-    visible: [...firstUnit.values()].filter((name) => name.unit <= index).map((name) => lineName(name.text)),
+    later: [...later.values()].map((name) => lineName(name, lexicon)),
+    visible: [...firstUnit.values()].filter((name) => name.unit <= index).map((name) => lineName(name.text, lexicon)),
     lexicon,
   };
 }
@@ -207,16 +207,22 @@ export function laterNames(
 /** The later names a line uses, other than inside a name seen by then. */
 export function namedLater(line: string, names: LineNames): string[] {
   const folded = line.replace(/’/g, "'");
-  let visible: [number, number][] | null = null;
+  let visible: { start: number; end: number; exact: boolean }[] | null = null;
   return names.later
     .filter((name) =>
       [...folded.matchAll(name.pattern)].some((match) => {
         const start = match.index;
         const end = start + match[0].length;
         visible ??= names.visible.flatMap((seen) =>
-          [...folded.matchAll(seen.pattern)].map((hit): [number, number] => [hit.index, hit.index + hit[0].length]),
+          [...folded.matchAll(seen.pattern)].map((hit) => ({
+            start: hit.index,
+            end: hit.index + hit[0].length,
+            exact: hit[0] === seen.text.replace(/’/g, "'"),
+          })),
         );
-        return !visible.some(([from, to]) => from <= start && end <= to);
+        // An inferred ending on "Moldova" must not hide the distinct later name "Moldován".
+        const exact = match[0] === name.text.replace(/’/g, "'");
+        return !visible.some((hit) => hit.start <= start && end <= hit.end && (!exact || hit.exact));
       }),
     )
     .map((name) => name.text);
