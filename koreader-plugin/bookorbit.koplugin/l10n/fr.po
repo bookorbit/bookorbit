@@ -2958,7 +2958,7 @@ msgstr "Auteur"
 #: bookorbit_catalog_lists.lua bookorbit_catalog_util.lua
 #: bookorbit_list_data.lua bookorbit_list_pages.lua
 msgid "Read"
-msgstr "Lecture"
+msgstr "Lu"
 
 #: bookorbit_catalog_lists.lua
 msgid "All series"
@@ -4317,11 +4317,11 @@ msgstr "Dernière"
 
 #: bookorbit_main_menu.lua bookorbit_settings_page.lua
 msgid "Off"
-msgstr "Non"
+msgstr "Désactivé"
 
 #: bookorbit_main_menu.lua
 msgid "On"
-msgstr "Oui"
+msgstr "Activé"
 
 #: bookorbit_main_menu.lua bookorbit_update_sheet.lua
 msgid "unknown"
