@@ -357,6 +357,8 @@ const HU_ENDINGS = 'nak|nek|ban|ben|ba|be|ból|ből|ra|re|ról|ről|hoz|hez|höz
 const HU_POSSESSIVE = `é(?:k(?:${HU_ENDINGS}|at|kal|ké|é)?|${HU_ENDINGS}|t|val|vel|vá|vé|i)?`;
 // After a vowel the accusative, the "on" case, -val and -vá attach as they are: "Bokát", "Bokán", "Bokával", "Ágivá".
 const HU_AFTER_VOWEL = `${HU_ENDINGS}|${HU_POSSESSIVE}|n|t|val|vel|vá|vé`;
+// A respect title takes the endings as a name ending in a vowel does: "nénivel", "bácsinak", "nagynénit".
+const HU_KIN_TITLE_ENDING = `(?:${HU_AFTER_VOWEL})`;
 const HU_VOWEL = /[aáeéiíoóöőõôuúüűûũ]$/u;
 // After a consonant they take a linking vowel or the consonant's sound: "Kunt", "Kunon", "Kunnal", "Kovács" and "Kováccsal".
 const HU_DIGRAPH = /(?:cs|dz|gy|ly|ny|sz|ty|zs)$/u;
@@ -395,8 +397,12 @@ function hungarianCaseStems(name: string): string[] {
     // A final a or e lengthens before an ending: "Bokát" is "Boka".
     if (/[áé]$/u.test(stem)) stems.add(`${stem.slice(0, -1)}${stem.endsWith('á') ? 'a' : 'e'}`);
   }
-  // "-val" and "-vel" take the sound of a final consonant: "Kunnal" is "Kun".
-  if (/(\p{L})\1[ae]l$/u.test(name)) stems.add(name.slice(0, -3));
+  // "-val" and "-vel" take the sound of a final consonant: "Kunnal" is "Kun". A stem that already ends in a double
+  // consonant takes them as they are: "Bernadettel" is "Bernadett" as well as "Bernadet".
+  if (/(\p{L})\1[ae]l$/u.test(name)) {
+    stems.add(name.slice(0, -3));
+    stems.add(name.slice(0, -2));
+  }
   // After a hyphen they take the sound of the name's last letter: "Drake-kel" is "Drake".
   const hyphened = /^(.{3,})-[bcdfghjklmnprstvzx](?:al|el|á|é)$/u.exec(name);
   if (hyphened) stems.add(hyphened[1]);
@@ -425,12 +431,12 @@ export const HUNGARIAN_STORY_LEXICON: StoryLexicon = {
   houseWords: ['house'],
   run: capitalRun(`${EN_HONORIFIC_PREFIX}|Id|Ifj|Özv|Szt`, '\\p{Lu}'),
   // Hungarian quotes open low („) and set inner quotes in guillemets either way round; dialogue opens with a dash.
-  sentenceStart: /(?:^|[.!?…]["”’»«]?\s+|["“„«»—–―]\s*)\n?$/u,
+  sentenceStart: /(?:^|[.!?…]["”’»«]?\s+|["“„«»\u2014\u2013\u2015]\s*)\n?$/u,
   lowerWord: new RegExp(`(?<!${WORD_CHAR})\\p{Ll}[\\p{L}\\p{N}_’'-]*`, 'gu'),
   // The polite "Ön" is capitalised mid-sentence without naming anyone.
   pronounRuns: new Set(['Ön', 'Önök', 'Önt', 'Önnek', 'Önnel', 'Öntől', 'Önről', 'Dr', 'Id', 'Ifj', 'Özv']),
   // A line that opens with a dash is dialogue, the speaker's tag included.
-  dialogue: /„[^”"\n]*[”"]|“[^”]*”|"[^"\n]*"|»[^«]*«|«[^»]*»|^[ \t]*[—–―].*$/gmu,
+  dialogue: /„[^”"\n]*[”"]|“[^”]*”|"[^"\n]*"|»[^«]*«|«[^»]*»|^[ \t]*[\u2014\u2013\u2015].*$/gmu,
   firstPerson: new RegExp(`${WORD_EDGE}(?:${HU_FIRST_PERSON})${WORD_EDGE}`, 'giu'),
   thirdPerson: new RegExp(`${WORD_EDGE}(?:${HU_THIRD_PERSON})${WORD_EDGE}`, 'giu'),
   narrator: new RegExp(`${WORD_EDGE}(?:the narrator|narrátor${WORD_CHAR}*|elbeszélő${WORD_CHAR}*)${WORD_EDGE}`, 'iu'),
@@ -438,7 +444,10 @@ export const HUNGARIAN_STORY_LEXICON: StoryLexicon = {
   aliasCue: new RegExp(`${WORD_EDGE}(?:${EN_ALIAS_CUE}|${HU_ALIAS_CUE})${WORD_EDGE}`, 'iu'),
   placeholder:
     /^(?:none|unknown|n\/?a|no (?:identity )?line|not (?:stated|known)|nincs(?: adat| információ| sor)?|ismeretlen|nem ismert|nem tudni|semmi)$/iu,
-  kinTitle: new RegExp(`${WORD_EDGE}(?:${EN_KIN_WORDS.map(anyCase).join('|')})\\s+\\p{Lu}|\\p{Lu}${WORD_CHAR}*\\s+${HU_KIN_TITLES}${WORD_EDGE}`, 'u'),
+  kinTitle: new RegExp(
+    `${WORD_EDGE}(?:${EN_KIN_WORDS.map(anyCase).join('|')})\\s+\\p{Lu}|\\p{Lu}${WORD_CHAR}*\\s+${HU_KIN_TITLES}${HU_KIN_TITLE_ENDING}?${WORD_EDGE}`,
+    'u',
+  ),
   familyWords: new RegExp(`${WORD_EDGE}(?:${EN_FAMILY}|${HU_FAMILY})${WORD_EDGE}`, 'iu'),
   possessiveKin: new RegExp(`${EN_POSSESSIVE_KIN}|${HU_POSSESSIVE_KIN}`, 'iu'),
   // The kin word may stand alone or after the name: "Nagyapa", "Mari néni".

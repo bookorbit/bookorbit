@@ -298,6 +298,12 @@ describe('story lexicon', () => {
       ]);
     });
 
+    it('counts a surname printed with "ő" and with "ö" as one when keeping it out of joins', () => {
+      const chapters = ['Dőry János állt.', 'Döry Péter jött.', 'Dőry nevetett.'];
+      const names = { c1p1: [['Dőry János']], c2p1: [['Döry Péter']], c3p1: [['Dőry']] } as Record<string, [string][]>;
+      expect(review(chapters, names, hu, ['Dőry János', 'Dőry'])).toEqual([['Dőry', 'shared-surname']]);
+    });
+
     it('reads each name in its own order in a book that mixes them', () => {
       const chapters = ['Nemes Albert belépett.', 'Thomas Beresford várt.', 'Albert leült. Nemes fáradt volt.', 'Beresford nevetett.'];
       const names = {
@@ -423,10 +429,56 @@ describe('story lexicon', () => {
       expect(mergeNames(text.passages, names, hu).entities[0].names.map((name) => name.text)).toEqual(['Kun']);
     });
 
+    it('keeps two names a passage lists side by side as two people, whatever else folds into them', () => {
+      const text = syntheticText([['Bernadet és Bernadett ment.'], ['Bernadett jött.']]);
+      const names = syntheticNames(text, { c1p1: [['Bernadet'], ['Bernadett']], c2p1: [['Bernadett']] });
+      const merge = mergeNames(text.passages, names, hu);
+      expect(merge.entities.map((entity) => entity.name)).toEqual(['Bernadet', 'Bernadett']);
+      expect(merge.placement.c2p1.bernadett).toBe(1);
+    });
+
+    it('folds a name with a doubled consonant and its ending into the bare name the book knows', () => {
+      const text = syntheticText([['Bernadett ment.'], ['Bernadettel ment.']]);
+      const names = syntheticNames(text, { c1p1: [['Bernadett']], c2p1: [['Bernadettel']] });
+      const merge = mergeNames(text.passages, names, hu);
+      expect(merge.entities.map((entity) => entity.name)).toEqual(['Bernadett']);
+      expect(merge.placement.c2p1.bernadettel).toBe(0);
+    });
+
+    it('applies the stricter merge rules only where names come in either order', () => {
+      const alias = (lexicon: StoryLexicon, chapters: string[][], answer: Record<string, [string, string[]?][]>) => {
+        const text = syntheticText(chapters);
+        const merge = mergeNames(text.passages, syntheticNames(text, answer), lexicon);
+        return merge.entities.find((entity) => entity.name === 'Sir Francis Drake')!.names.map((name) => name.text);
+      };
+      const inside = [['Simon Drake greeted. Drake smiled.'], ['Sir Francis Drake was a pirate. Mr. Drake listened.']];
+      const insideNames = { c1p1: [['Simon Drake', ['Drake']]], c2p1: [['Sir Francis Drake', ['Drake']], ['Mr. Drake']] } as Record<
+        string,
+        [string, string[]?][]
+      >;
+      const alone = [['Drake greeted.'], ['Sir Francis Drake silver was discussed.', 'Sir Francis Drake maps were discussed. Drake turned away.']];
+      const aloneNames = { c1p1: [['Drake']], c2p1: [['Sir Francis Drake']], c2p2: [['Sir Francis Drake', ['Drake']]] } as Record<
+        string,
+        [string, string[]?][]
+      >;
+      for (const lexicon of [ENGLISH_STORY_LEXICON, es]) {
+        expect(alias(lexicon, inside, insideNames)).toEqual(['Sir Francis Drake', 'Drake']);
+        expect(alias(lexicon, alone, aloneNames)).toEqual(['Sir Francis Drake', 'Drake']);
+      }
+      expect(alias(hu, inside, insideNames)).toEqual(['Sir Francis Drake']);
+      expect(alias(hu, alone, aloneNames)).toEqual(['Sir Francis Drake']);
+    });
+
+    it('reads a line that opens with an em dash as dialogue', () => {
+      expect('\u2014 Hol van a húgom?'.match(hu.dialogue)).not.toBeNull();
+      expect(hu.sentenceStart.test('Boka megállt. \u2014')).toBe(true);
+    });
+
     it('reads the bare forms an inflected name could stand for, without plurals or a bare -n', () => {
       expect(hu.caseStems('Bokát')).toEqual(['Boká', 'Boka']);
       expect(hu.caseStems('Keletről')).toEqual(['Kelet']);
-      expect(hu.caseStems('Kunnal')).toEqual(['Kun']);
+      expect(hu.caseStems('Kunnal')).toEqual(['Kun', 'Kunn']);
+      expect(hu.caseStems('Bernadettel')).toEqual(['Bernadet', 'Bernadett']);
       expect(hu.caseStems('Radomirék')).toEqual([]);
       expect(hu.caseStems('Moldován')).toEqual([]);
       expect(ENGLISH_STORY_LEXICON.caseStems('Bokát')).toEqual([]);
@@ -509,6 +561,10 @@ describe('story lexicon', () => {
 
     it('reads a kin word after the name as a title and one with a possessive ending as kinship', () => {
       expect(hu.kinTitle.test('Mari néni megérkezett')).toBe(true);
+      for (const quote of ['Mari nénivel sétált', 'Mari nénit látta', 'Pali bácsinak adta', 'Pali bácsival ment', 'Mari nagynénihez ment']) {
+        expect(hu.kinTitle.test(quote), quote).toBe(true);
+      }
+      expect(hu.kinTitle.test('Mari nagynénje megérkezett')).toBe(false);
       expect(hu.possessiveKin.test('Pali nagynénje')).toBe(true);
       expect(hu.possessiveKin.test('a nagyapám')).toBe(true);
       expect(hu.possessiveKin.test('nagyapa')).toBe(false);
@@ -517,6 +573,22 @@ describe('story lexicon', () => {
       expect(hu.elderTitle.aunt_or_uncle_of!.test('Mari néni')).toBe(true);
       expect(hu.elderTitle.aunt_or_uncle_of!.test('Nemecsek')).toBe(false);
       expect(hu.elderTitle.grandparent_of!.test('Nagyapa')).toBe(true);
+    });
+
+    it('drops a family tie that rests only on a respect title with a case ending', () => {
+      const text = 'Mari nénivel és Palival a kertben sétáltam.';
+      const book = syntheticText([[text]]);
+      const found = checkNames(
+        { narrator: null, entries: [entry('Mari néni'), entry('Pali')] },
+        book.passages[0],
+        { title: 'A Pál utcai fiúk', authors: [] },
+        hu,
+      );
+      const names = new Map([['c1p1', found]]);
+      const merge = mergeNames(book.passages, names, hu);
+      const relation = { a: 'Mari néni', type: 'aunt_or_uncle_of', b: 'Pali', quote: text };
+      const result = checkTies([relation], book.passages[0], tiesCast(found, text, undefined, hu), merge.placement.c1p1);
+      expect(result.dropped.map((item) => item.reason)).toEqual(['family only by a title']);
     });
   });
 });

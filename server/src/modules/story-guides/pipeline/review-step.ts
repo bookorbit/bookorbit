@@ -260,7 +260,8 @@ export function applyReview(
   const untitled = (entity: StoryMergedEntity) =>
     splitWords(entity.name)
       .map((word) => word.toLowerCase())
-      .filter((word) => !titles.has(word.replace(/^\.+|\.+$/g, '')));
+      .filter((word) => !titles.has(word.replace(/^\.+|\.+$/g, '')))
+      .map(nameFold);
   const personal = (entity: StoryMergedEntity) =>
     either
       ? untitled(entity).length >= 2
@@ -281,11 +282,11 @@ export function applyReview(
   }
   const shared = (id: number) => {
     const entity = entities[id];
-    const surname = entity.name.toLowerCase();
+    const surname = either ? nameFold(entity.name.toLowerCase()) : entity.name.toLowerCase();
     if (splitWords(entity.name).length !== 1 || (surnamePeople.get(surname)?.size ?? 0) < 2) return false;
     return entity.names.every((name) => {
       const words = nameKey(name.key).split(' ');
-      if (either) return words.includes(surname) && words.every((word) => word === surname || titles.has(word));
+      if (either) return words.some((word) => nameFold(word) === surname) && words.every((word) => nameFold(word) === surname || titles.has(word));
       return words.at(-1) === surname && words.slice(0, -1).every((word) => titles.has(word));
     });
   };

@@ -34,6 +34,9 @@ export function mergeNames(
 ): StoryMergeResult {
   const ownWords = (name: string) => ownWordsIn(name, lexicon);
   const bare = withBareNames(names, lexicon);
+  // Where names come in either order a bare word may be a first name or a surname. Only those books get the stricter
+  // rules below (a titled name, an alias found only inside a longer name, a one-word name another person goes by),
+  // so English and Spanish guides merge as they always did.
   const either = lexicon.eitherNameOrder;
   const namesConflict = (a: readonly string[], b: readonly string[]) => namesConflictIn(a, b, either);
   const entities: Building[] = [];
@@ -57,7 +60,7 @@ export function mergeNames(
       let target = byName.get(nameKey(entry.name));
       const own = ownWords(entry.name);
       // A title before the one word ("Mr. Drake") marks a family name, which the namesake seen last does not settle.
-      const titled = nameKey(entry.name).split(' ').length > own.length;
+      const titled = either && nameKey(entry.name).split(' ').length > own.length;
       if (own.length === 1 && entry.kind === 'character') {
         const specific = new Set(
           entry.aliases.flatMap((alias) => {
@@ -90,12 +93,14 @@ export function mergeNames(
       const entity = entities[target];
       // An alias written only inside a longer name ("Drake" in "Sir Francis Drake") gives no one another person's name.
       const joined = target;
-      all = all.filter(
-        (name) =>
-          name === entry.name ||
-          ![...(byAlias.get(nameKey(name)) ?? [])].some((id) => id !== joined) ||
-          !onlyInside(passage.text, name, cast, lexicon),
-      );
+      if (either) {
+        all = all.filter(
+          (name) =>
+            name === entry.name ||
+            ![...(byAlias.get(nameKey(name)) ?? [])].some((id) => id !== joined) ||
+            !onlyInside(passage.text, name, cast, lexicon),
+        );
+      }
       const entityWords = ownWords(entity.name);
       if (entry.kind === 'character' && entityWords.length >= 2) for (const word of callingWords(entityWords, either)) add(firstNames, word, target);
       const mine = entry.kind === 'character' ? entityWords : [];
@@ -114,7 +119,7 @@ export function mergeNames(
             sharers.every((id) => namesConflict(mine, ownWords(entities[id].name)));
           // A one-word name a person already goes by alone ("Drake") stays theirs, even when it is also this entry's surname.
           const anotherPersonsWord =
-            other !== undefined && other !== target && person(other) && theirs.length === 1 && ownWords(entities[other].name).length === 1;
+            either && other !== undefined && other !== target && person(other) && theirs.length === 1 && ownWords(entities[other].name).length === 1;
           if (anotherPerson || anotherFirstName || anotherPersonsWord) continue;
         }
         if (!entity.names.has(key)) {
@@ -147,9 +152,19 @@ export function mergeNames(
 function withBareNames(names: ReadonlyMap<string, StoryNamesResult>, lexicon: StoryLexicon): ReadonlyMap<string, StoryNamesResult> {
   const people = new Set<string>();
   const things = new Set<string>();
-  for (const result of names.values()) for (const entry of result.entries) (entry.kind === 'character' ? people : things).add(nameKey(entry.name));
+  // A passage that lists a name and its stem as two entries ("Bernadet" and "Bernadett") means two names, not an ending.
+  const distinct = new Set<string>();
+  const person = (entry: StoryNameEntry) => entry.kind === 'character';
+  for (const result of names.values()) {
+    for (const entry of result.entries) {
+      (person(entry) ? people : things).add(nameKey(entry.name));
+      const stems = lexicon.caseStems(entry.name).map(nameKey);
+      if (result.entries.some((other) => person(other) === person(entry) && stems.includes(nameKey(other.name)))) distinct.add(nameKey(entry.name));
+    }
+  }
   const bareName = (entry: StoryNameEntry) => {
-    const known = entry.kind === 'character' ? people : things;
+    if (distinct.has(nameKey(entry.name))) return null;
+    const known = person(entry) ? people : things;
     const stems = lexicon.caseStems(entry.name).filter((stem) => known.has(nameKey(stem)));
     return stems.length === 1 ? stems[0] : null;
   };
