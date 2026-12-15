@@ -50,7 +50,7 @@ import { ACTIVITY_MEDIA_BUCKETS, READING_SESSION_SOURCE_BUCKETS, emptySourceBuck
 import type { RequestUser } from '../../common/types/request-user';
 import { StatsCache } from '../../common/cache/stats-cache';
 import { addDateKeyDays, getDayRangeForDateKeys, splitReadingSessionByDay } from '../../common/utils/reading-daily-stats.utils';
-import { isDateKey, resolveTimeZone, toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
+import { cachedDateTimeFormat, isDateKey, resolveTimeZone, toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
 import type { ActivityCalendarQueryDto } from './dto/activity-calendar-query.dto';
 import type { ActivityCompletionSpeedQueryDto } from './dto/activity-completion-speed-query.dto';
 import type { ActivityDayQueryDto } from './dto/activity-day-query.dto';
@@ -87,6 +87,7 @@ const USER_STATS_CACHE_MAX_ENTRIES = 2_000;
 const ACTIVITY_OVERVIEW_DAYS = 365;
 const ACTIVITY_DAILY_DAYS = 84;
 const ACTIVITY_SESSION_BATCH_SIZE = 2_000;
+const hourFormatters = new Map<string, Intl.DateTimeFormat>();
 const ACTIVITY_DETAILS_WINDOW_DAYS = 365;
 const ACTIVITY_DETAILS_LONG_WINDOW_DAYS = 1825;
 const NIGHTSTAND_BOOK_LIMIT = 25;
@@ -247,11 +248,11 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private localHour(date: Date, timeZone: string): number {
-    const value = new Intl.DateTimeFormat('en-US', {
+    const value = cachedDateTimeFormat(
+      hourFormatters,
       timeZone,
-      hour: '2-digit',
-      hourCycle: 'h23',
-    }).format(date);
+      () => new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }),
+    ).format(date);
     const hour = Number(value);
     return Number.isFinite(hour) ? Math.min(23, Math.max(0, hour)) : 0;
   }

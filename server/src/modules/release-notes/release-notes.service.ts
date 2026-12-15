@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { ReleaseNote, ReleaseNotesResponse } from '@bookorbit/types';
@@ -17,16 +17,26 @@ import {
   SEMVER_RE,
 } from './release-notes.constants';
 
+/**
+ * Release notes read from GitHub. A first fetch probes every extensionless media URL, which takes
+ * seconds, so the first page is loaded at startup, a page past its time is served while it reloads,
+ * and readers arriving during a fetch share it.
+ */
 @Injectable()
-export class ReleaseNotesService {
+export class ReleaseNotesService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ReleaseNotesService.name);
   private readonly pageCache = new Map<number, { releases: ReleaseNote[]; fetchedAt: number }>();
+  private readonly pageLoads = new Map<number, Promise<ReleaseNote[] | null>>();
   private readonly mediaTypeCache = new Map<string, 'image' | 'video' | 'other'>();
 
   constructor(
     private readonly config: ConfigService,
     private readonly appSettingsService: AppSettingsService,
   ) {}
+
+  onApplicationBootstrap(): void {
+    this.refreshInBackground(1);
+  }
 
   async getSince(since: string | null): Promise<ReleaseNotesResponse> {
     const all = await this.getPage(1);
@@ -53,17 +63,39 @@ export class ReleaseNotesService {
 
   private async getPage(page: number): Promise<ReleaseNote[]> {
     const cached = this.pageCache.get(page);
-    if (cached && Date.now() - cached.fetchedAt < RELEASE_NOTES_LIST_TTL_MS) {
+    if (cached) {
+      if (Date.now() - cached.fetchedAt >= RELEASE_NOTES_LIST_TTL_MS) this.refreshInBackground(page);
       return cached.releases;
     }
 
-    const fetched = await this.fetchPage(page);
-    if (fetched) {
-      this.setCapped(this.pageCache, page, { releases: fetched, fetchedAt: Date.now() }, PAGE_CACHE_MAX);
-      return fetched;
-    }
+    return (await this.loadPage(page)) ?? [];
+  }
 
-    return cached?.releases ?? [];
+  /** The fetch running for this page, or a new one that caches what it gets. */
+  private loadPage(page: number): Promise<ReleaseNote[] | null> {
+    const running = this.pageLoads.get(page);
+    if (running) return running;
+
+    const load = this.fetchPage(page)
+      .then((fetched) => {
+        if (fetched) this.setCapped(this.pageCache, page, { releases: fetched, fetchedAt: Date.now() }, PAGE_CACHE_MAX);
+        return fetched;
+      })
+      .finally(() => {
+        if (this.pageLoads.get(page) === load) this.pageLoads.delete(page);
+      });
+    this.pageLoads.set(page, load);
+    return load;
+  }
+
+  private refreshInBackground(page: number): void {
+    this.loadPage(page).catch((error: unknown) => {
+      const errorClass = error instanceof Error ? error.constructor.name : 'UnknownError';
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[release_notes.refresh] [fail] page=${page} errorClass=${errorClass} error="${sanitizeLogValue(message)}" - background release notes load failed`,
+      );
+    });
   }
 
   /** Insert into a cache map, evicting the oldest entry first when at capacity (FIFO). */

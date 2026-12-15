@@ -2,6 +2,32 @@ const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const HOUR_MS = 3_600_000;
 type DateTimePartType = 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second' | 'era';
 
+/** Zones seen at once stay far below this; the cap only bounds memory against arbitrary input. */
+const FORMATTER_CACHE_MAX = 200;
+const dateKeyFormatters = new Map<string, Intl.DateTimeFormat>();
+const localTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+/** Start-of-day instants by zone and day: sessions share a few hundred days between them. */
+const START_OF_DAY_CACHE_MAX = 20_000;
+const startOfDayCache = new Map<string, number>();
+
+/**
+ * One formatter per zone and shape. Building an Intl.DateTimeFormat costs far more than formatting
+ * with it, and per-session loops call these helpers tens of thousands of times in one request.
+ */
+export function cachedDateTimeFormat(
+  cache: Map<string, Intl.DateTimeFormat>,
+  timeZone: string,
+  create: () => Intl.DateTimeFormat,
+): Intl.DateTimeFormat {
+  let formatter = cache.get(timeZone);
+  if (!formatter) {
+    formatter = create();
+    if (cache.size >= FORMATTER_CACHE_MAX) cache.clear();
+    cache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function getDatePart(parts: Intl.DateTimeFormatPart[], type: DateTimePartType): string {
   const part = parts.find((entry) => entry.type === type);
   if (!part) throw new RangeError(`Missing '${type}' in formatted date parts`);
@@ -56,13 +82,18 @@ export function toDateKeyInTimeZone(date: Date, timeZone: string): string {
   if (Number.isNaN(date.getTime())) {
     throw new RangeError('Invalid date');
   }
-  const parts = new Intl.DateTimeFormat('en-US', {
+  const parts = cachedDateTimeFormat(
+    dateKeyFormatters,
     timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    era: 'short',
-  }).formatToParts(date);
+    () =>
+      new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        era: 'short',
+      }),
+  ).formatToParts(date);
   const era = parts.find((entry) => entry.type === 'era')?.value;
   const year = Number(getDatePart(parts, 'year'));
   const month = getDatePart(parts, 'month');
@@ -74,6 +105,16 @@ export function toDateKeyInTimeZone(date: Date, timeZone: string): string {
 }
 
 export function toTimeZoneStartOfDay(dateKey: string, timeZone: string): Date {
+  const cacheKey = `${timeZone}|${dateKey}`;
+  const cached = startOfDayCache.get(cacheKey);
+  if (cached !== undefined) return new Date(cached);
+  const start = computeTimeZoneStartOfDay(dateKey, timeZone);
+  if (startOfDayCache.size >= START_OF_DAY_CACHE_MAX) startOfDayCache.clear();
+  startOfDayCache.set(cacheKey, start.getTime());
+  return start;
+}
+
+function computeTimeZoneStartOfDay(dateKey: string, timeZone: string): Date {
   if (!isDateKey(dateKey)) {
     throw new RangeError(`Invalid date key: ${dateKey}`);
   }
@@ -82,17 +123,22 @@ export function toTimeZoneStartOfDay(dateKey: string, timeZone: string): Date {
   const month = Number(match[2]);
   const day = Number(match[3]);
   const target = createUtcDate(year, month, day);
-  const formatter = new Intl.DateTimeFormat('en-US', {
+  const formatter = cachedDateTimeFormat(
+    localTimeFormatters,
     timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-    era: 'short',
-  });
+    () =>
+      new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+        era: 'short',
+      }),
+  );
   const localTimeAsUtc = (instant: Date): number => {
     const parts = formatter.formatToParts(instant);
     const formattedYear = Number(getDatePart(parts, 'year'));
