@@ -1,6 +1,6 @@
 import { config, mount, RouterLinkStub } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { BookCard } from '@bookorbit/types'
+import type { BookCard, BookIssue } from '@bookorbit/types'
 import CollapsedSeriesCard from '../CollapsedSeriesCard.vue'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 
@@ -929,5 +929,126 @@ describe('CollapsedSeriesCard', () => {
       const secondary = wrapper.find('[data-testid="grid-card-label-secondary"]')
       expect(secondary.exists()).toBe(false)
     })
+  })
+})
+
+describe('CollapsedSeriesCard for a magazine', () => {
+  const december: BookIssue = {
+    date: '1930-12-01',
+    precision: 'month',
+    endDate: null,
+    number: '57',
+    numberEnd: null,
+    volume: null,
+    label: null,
+    special: false,
+  }
+  const undated: BookIssue = { ...december, date: null, precision: null }
+
+  function makeMagazine(overrides: Partial<BookCard> = {}): BookCard {
+    return makeBook({
+      id: 152,
+      title: 'Amazing Stories 1930-12 No 57',
+      seriesName: 'Amazing Stories',
+      hasCover: true,
+      issue: december,
+      collapsedSeries: {
+        bookCount: 61,
+        readCount: 37,
+        coverBookIds: [152, 151, 150, 149],
+        seriesLatestAddedAt: null,
+        kind: 'periodical',
+        firstVolumeBookId: 152,
+        latestVolumeBookId: 152,
+        firstUnreadBookId: 120,
+        firstYear: 1926,
+        lastYear: 1930,
+      },
+      ...overrides,
+    })
+  }
+
+  function mountMagazine(overrides: Partial<BookCard> = {}, props: { showLabel?: boolean } = {}) {
+    return mount(CollapsedSeriesCard, { props: { book: makeMagazine(overrides), ...props } })
+  }
+
+  const chip = (wrapper: ReturnType<typeof mountMagazine>) => wrapper.find('[data-testid="latest-issue-chip"]')
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    seriesCardCoverMode.value = 'stack'
+  })
+
+  afterEach(() => {
+    seriesCardCoverMode.value = 'stack'
+    gridCardPrimaryLabel.value = 'hidden'
+    gridCardSecondaryLabel.value = 'hidden'
+    cardInfoMode.value = 'hover-overlay'
+  })
+
+  it('dates the newest issue on the front cover, beside the count', () => {
+    const front = mountMagazine().findAll('[data-testid="series-stack-cover"]')[0]!
+
+    expect(front.get('[data-testid="latest-issue-chip"]').text()).toBe('Dec 1930')
+    expect(front.get('[data-testid="series-count-badge"]').text()).toBe('61')
+    expect(front.get('img').attributes('src')).toContain('/152/')
+  })
+
+  it('shows the number of an undated issue, and no empty chip for one without either', () => {
+    expect(chip(mountMagazine({ issue: undated })).text()).toBe('No. 57')
+    expect(chip(mountMagazine({ issue: { ...undated, number: null } })).exists()).toBe(false)
+    expect(chip(mountMagazine({ issue: undefined })).exists()).toBe(false)
+  })
+
+  it('keeps the newest issue in front even without a cover, so its date is on its own place', () => {
+    const wrapper = mountMagazine({
+      hasCover: false,
+      collapsedSeries: { bookCount: 61, readCount: 0, coverBookIds: [151, 150, 149], seriesLatestAddedAt: null, kind: 'periodical' },
+    })
+    const covers = wrapper.findAll('[data-testid="series-stack-cover"]')
+
+    expect(covers).toHaveLength(3)
+    expect(covers[0]!.find('img').exists()).toBe(false)
+    expect(covers[1]!.get('img').attributes('src')).toContain('/151/')
+  })
+
+  it('moves the date under the cover when names are shown there', () => {
+    cardInfoMode.value = 'below-cover'
+    gridCardPrimaryLabel.value = 'series-title'
+    gridCardSecondaryLabel.value = 'author'
+    const wrapper = mountMagazine({}, { showLabel: true })
+
+    expect(chip(wrapper).exists()).toBe(false)
+    expect(wrapper.get('.magazine-label').text()).toMatch(/^Amazing Stories\s*December 1930$/)
+  })
+
+  it('keeps the date on the cover when only one line is shown below', () => {
+    cardInfoMode.value = 'below-cover'
+    gridCardPrimaryLabel.value = 'series-title'
+    const wrapper = mountMagazine({}, { showLabel: true })
+
+    expect(wrapper.get('.magazine-label').text()).toBe('Amazing Stories')
+    expect(chip(wrapper).text()).toBe('Dec 1930')
+  })
+
+  it('never dates the cover of another issue', () => {
+    seriesCardCoverMode.value = 'first-unread'
+    expect(chip(mountMagazine()).exists()).toBe(false)
+
+    seriesCardCoverMode.value = 'latest-volume'
+    expect(chip(mountMagazine()).text()).toBe('Dec 1930')
+  })
+
+  it('opens the magazine page', async () => {
+    await mountMagazine().trigger('click')
+
+    expect(mockRouterPush).toHaveBeenCalledWith({ name: 'magazine-detail', params: { seriesId: 42 }, query: { from: '/test-path' } })
+  })
+
+  it('leaves book series without a date', () => {
+    const wrapper = mount(CollapsedSeriesCard, { props: { book: makeBook() } })
+
+    expect(chip(wrapper).exists()).toBe(false)
+    expect(wrapper.find('.magazine-label').exists()).toBe(false)
   })
 })

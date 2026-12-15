@@ -133,6 +133,25 @@ describe('parsePdfFile', () => {
     expect(mockReadPdfIsbnHits).not.toHaveBeenCalled();
   });
 
+  it('leaves the pages unread when told to, and still takes an ISBN the XMP names', async () => {
+    mockReadPdfIsbnHits.mockResolvedValue([labeledHit('9780306406157')]);
+
+    expect(await parsePdfFile('/books/test.pdf', { scanIsbn: false })).toMatchObject({ title: expect.any(String), isbn10: null, isbn13: null });
+
+    mockExtractXmpXml.mockReturnValue('<xmp/>');
+    mockParseXmp.mockReturnValue({ authors: [], genres: [], tags: [], isbn10: null, isbn13: '9781635766264' } as never);
+    expect(await parsePdfFile('/books/test.pdf', { scanIsbn: false })).toMatchObject({ isbn13: '9781635766264' });
+    expect(mockReadPdfIsbnHits).not.toHaveBeenCalled();
+  });
+
+  it('passes the choice not to read the pages on to the worker of a large PDF', async () => {
+    mockStat.mockResolvedValue({ size: PDF_BUFFER_WARNING_BYTES } as never);
+
+    await parsePdfFile('/books/large.pdf', { scanIsbn: false });
+
+    expect(mockParsePdfFileInWorker).toHaveBeenCalledWith({ absolutePath: '/books/large.pdf', extractCover: false, scanIsbn: false });
+  });
+
   it('fills no ISBN when the pages print several', async () => {
     mockReadPdfIsbnHits.mockResolvedValue([labeledHit('9780306406157'), labeledHit('9781635766264')]);
     expect(await parsePdfFile('/books/test.pdf')).toMatchObject({ isbn10: null, isbn13: null });
@@ -379,6 +398,7 @@ describe('parsePdfFile', () => {
     expect(mockParsePdfFileInWorker).toHaveBeenCalledWith({
       absolutePath: '/books/large.pdf',
       extractCover: false,
+      scanIsbn: true,
     });
     expect(mockReadFile).not.toHaveBeenCalled();
     expect(mockPdfLoad).not.toHaveBeenCalled();
@@ -404,6 +424,7 @@ describe('parsePdfFile', () => {
     expect(mockParsePdfFileInWorker).toHaveBeenCalledWith({
       absolutePath: '/books/large.pdf',
       extractCover: true,
+      scanIsbn: true,
     });
     expect(onWarning).toHaveBeenCalledWith(expect.objectContaining({ code: 'buffered-large-pdf' }));
     expect(onWarning).toHaveBeenCalledWith(

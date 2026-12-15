@@ -248,6 +248,23 @@ describe('useTableCellEditor', () => {
     expect(mocks.toastError).toHaveBeenCalledWith('Metadata fields are locked: publishedYear')
   })
 
+  it('saveCell carries a year and a number over to the issue of a magazine', async () => {
+    ;(mocks.api as Mock).mockResolvedValue({ ok: true, json: async () => ({}) } as Response)
+    const issue = { date: '2024-03-01', precision: 'month', endDate: null, number: '7', numberEnd: '8' }
+    const onSuccess = vi.fn<(patch: Partial<BookCard>) => void>()
+    const save = (column: string, value: unknown, book: object) => useTableCellEditor().saveCell(1, column, value, onSuccess, book as BookCard)
+
+    await save('publishedYear', 2023, { id: 1, issue })
+    await save('seriesIndex', '9', { id: 1, issue })
+    await save('seriesIndex', '9', { id: 1 })
+
+    expect(onSuccess.mock.calls.map(([patch]) => patch.issue)).toMatchObject([
+      { date: '2023-01-01', precision: 'year', number: '7', numberEnd: '8' },
+      { date: '2024-03-01', number: '9', numberEnd: null },
+      undefined,
+    ])
+  })
+
   it('saveCell shows error toast and clears cell on network error', async () => {
     ;(mocks.api as Mock).mockRejectedValue(new Error('network fail'))
     const editor = useTableCellEditor()

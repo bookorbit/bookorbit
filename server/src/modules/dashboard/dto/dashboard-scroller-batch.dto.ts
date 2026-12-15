@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -36,6 +37,10 @@ export class DashboardScrollerBatchItemDto {
   @IsInt()
   @Min(1)
   smartScopeId?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  stackIssues?: boolean;
 }
 
 export class DashboardScrollerBatchDto {

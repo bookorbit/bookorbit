@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
-import type { BookDetail } from '@bookorbit/types'
+import type { BookDetail, BookDetailReadAloudSyncDeferral } from '@bookorbit/types'
 import DetailsTab from '../DetailsTab.vue'
 import BookReadingActivityCard from '../../details/BookReadingActivityCard.vue'
 import ReadAloudSyncMeter from '../../details/ReadAloudSyncMeter.vue'
@@ -140,7 +140,7 @@ const RouterLinkStub = defineComponent({
 let mountedWrappers: Array<{ unmount: () => void }> = []
 let resizeObserverCallbacks: ResizeObserverCallback[] = []
 
-function mountDetails(book: BookDetail) {
+function mountDetails(book: BookDetail & BookDetailReadAloudSyncDeferral) {
   const wrapper = shallowMount(DetailsTab, {
     props: { book },
     global: {
@@ -231,6 +231,7 @@ describe('DetailsTab cover surface', () => {
     mountedWrappers = []
     bookSpineOverlay.value = 'off'
     bookCoverDisplayMode.value = 'blurred-fit'
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -655,6 +656,44 @@ describe('DetailsTab cover surface', () => {
     expect(seriesLinks.map((link) => ({ text: link.text(), to: link.props('to') }))).toEqual([...expectedLinks, ...expectedLinks])
   })
 
+  it('names a magazine issue by its date and links it to the magazine page', async () => {
+    const issue = {
+      date: '1930-12-01',
+      precision: 'month',
+      endDate: null,
+      number: '57',
+      numberEnd: null,
+      volume: null,
+      label: null,
+      special: false,
+    } as const
+    const wrapper = mountDetails(
+      makeBook({
+        seriesId: 191,
+        seriesName: 'Amazing Stories',
+        seriesIndex: '57',
+        issue,
+        seriesMemberships: [
+          {
+            seriesId: 191,
+            seriesName: 'Amazing Stories',
+            seriesIndex: '57',
+            unit: 'issue',
+            displayOrder: 0,
+            expectedBookCount: null,
+            kind: 'periodical',
+          },
+        ],
+      }),
+    )
+    await flushPromises()
+
+    const links = wrapper.findAllComponents(RouterLinkStub).filter((link) => link.text().includes('December 1930'))
+    expect(links.map((link) => [link.text(), link.props('to')])).toEqual(
+      Array(2).fill(['Amazing Stories · December 1930', { name: 'magazine-detail', params: { seriesId: 191 } }]),
+    )
+  })
+
   it('falls back to primary series fields when memberships are absent', async () => {
     const wrapper = mountDetails(
       makeBook({
@@ -1013,7 +1052,42 @@ describe('DetailsTab cover surface', () => {
     expect(wrapper.find('button[aria-label="Edit date added"]').exists()).toBe(false)
   })
 
-  it('shows read-aloud sync state and persists the toggle', async () => {
+  it('renders the book while sync is loading and discards the response after navigation', async () => {
+    vi.useFakeTimers()
+    const plainBook = makeBook()
+    const overlay = { ...plainBook.files[0]!, mediaOverlay: { available: true, durationSeconds: 3600 } }
+    const audiobook = { ...plainBook.files[0]!, id: 102, format: 'm4b', role: 'content', durationSeconds: 3600 }
+    const book = makeBook({ files: [overlay, audiobook] })
+    const deferredBook = { ...book, readAloudSyncDeferred: true as const }
+    const originalApi = mocks.api.getMockImplementation()!
+    let resolveSync!: (value: Response) => void
+    const pending = new Promise<Response>((resolve) => {
+      resolveSync = resolve
+    })
+    mocks.api.mockImplementation((input, init) => (String(input).endsWith('/read-aloud-sync') ? pending : originalApi(input, init)))
+
+    const wrapper = mountDetails(deferredBook)
+
+    expect(wrapper.get('h1').text()).toBe(book.title)
+    expect(wrapper.get('[data-test="read-aloud-sync-trigger"]').text()).toBe('Checking sync…')
+    expect(wrapper.find('[data-test="read-aloud-sync-toggle"]').exists()).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(300)
+    const syncCall = mocks.api.mock.calls.find(([input]) => String(input).endsWith('/read-aloud-sync'))
+    expect(syncCall?.[0]).toBe('/api/v1/books/12/read-aloud-sync')
+
+    const nextBook = makeBook({ ...book, id: 13, title: 'Next book', readAloudSync: { ...book.readAloudSync, mode: 'disabled', state: 'disabled' } })
+    await wrapper.setProps({ book: nextBook })
+    expect(syncCall?.[1]?.signal?.aborted).toBe(true)
+
+    resolveSync(response({ ...book.readAloudSync, state: 'enabled' }))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(wrapper.get('h1').text()).toBe('Next book')
+    expect(wrapper.get('[data-test="read-aloud-sync-trigger"]').text()).toBe('Sync off')
+  })
+
+  it('retries a failed sync check, shows the result, and persists the toggle', async () => {
+    vi.useFakeTimers()
     const book = makeBook({
       files: [
         {
@@ -1044,21 +1118,23 @@ describe('DetailsTab cover surface', () => {
       },
     })
     const updated = makeBook({ ...book, readAloudSync: { ...book.readAloudSync, mode: 'disabled', state: 'disabled' } })
-    mocks.api.mockImplementation(async (input) => {
-      const url = String(input)
-      if (url.endsWith('/read-aloud-sync')) return response(updated)
-      if (url.includes('/metadata-preferences/provider-links')) return response({ amazonDomain: 'amazon.com' })
-      if (url.includes('/metadata-score/weights')) return response({})
-      if (url.includes('/playback-state')) return response(null)
-      if (url.includes('/collections/membership')) return response([])
-      if (url.includes('/kobo-state')) return response({ eligibleForKoboSync: false, syncCollections: [], readingState: null, snapshots: [] })
-      if (url.includes('/koreader/books/')) return response(null)
-      if (url.startsWith('/api/v1/reading-progress')) return response({ items: [] })
-      if (url.includes('/progress')) return response([])
-      return response({})
+    const originalApi = mocks.api.getMockImplementation()!
+    const loadSync = vi
+      .fn<() => Promise<Response>>()
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockResolvedValue(response(book.readAloudSync))
+    mocks.api.mockImplementation(async (input, init) => {
+      if (!String(input).endsWith('/read-aloud-sync')) return originalApi(input, init)
+      return init?.method === 'PATCH' ? response(updated) : loadSync()
     })
-    const wrapper = mountDetails(book)
-    await flushPromises()
+    const wrapper = mountDetails({ ...book, readAloudSyncDeferred: true })
+    await vi.advanceTimersByTimeAsync(300)
+
+    const syncPanel = wrapper.get('[data-test="read-aloud-sync"]')
+    expect(syncPanel.get('[role="status"]').text()).toBe('Could not check read-aloud progress sync.')
+    await syncPanel.get('button').trigger('click')
+    expect(syncPanel.get('[role="status"]').text()).toBe('Checking sync…')
+    await vi.advanceTimersByTimeAsync(300)
 
     const trigger = wrapper.get('[data-test="read-aloud-sync-trigger"]')
     expect(trigger.text()).toBe('Synced')
@@ -1067,7 +1143,7 @@ describe('DetailsTab cover surface', () => {
     expect(wrapper.find('[data-test="read-aloud-sync-attention"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="read-aloud-sync"]').text()).toContain('Enabled')
     await wrapper.get('[data-test="read-aloud-sync-toggle"]').trigger('click')
-    await flushPromises()
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(mocks.api).toHaveBeenCalledWith('/api/v1/books/12/read-aloud-sync', {
       method: 'PATCH',

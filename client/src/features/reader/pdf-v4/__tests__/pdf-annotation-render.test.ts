@@ -77,8 +77,54 @@ describe('pdf-annotation-render', () => {
       },
     })
 
-    expect(findOverlappingAnnotation([multiLine], 0, { x: 12, y: 20, width: 5, height: 5 })).toBeNull()
-    expect(findOverlappingAnnotation([multiLine], 0, { x: 12, y: 11, width: 5, height: 5 })?.id).toBe(3)
+    expect(findOverlappingAnnotation([multiLine], 0, [{ x: 12, y: 20, width: 5, height: 5 }])).toBeNull()
+    expect(findOverlappingAnnotation([multiLine], 0, [{ x: 12, y: 11, width: 5, height: 5 }])?.id).toBe(3)
+  })
+
+  describe('selections that share a line with a highlight', () => {
+    // A highlight whose last line ends partway along it, at x = 300.
+    const sentenceOne = makeAnnotation({
+      id: 4,
+      pdf: {
+        page: 0,
+        rect: { x: 72, y: 86, width: 468, height: 26 },
+        rects: [
+          { x: 72, y: 86, width: 468, height: 12 },
+          { x: 72, y: 100, width: 228, height: 12 },
+        ],
+      },
+    })
+
+    it('does not treat the next sentence as the highlight when it starts on the same line', () => {
+      const nextSentence: AnnotationRect[] = [
+        { x: 302, y: 100, width: 238, height: 12 },
+        { x: 72, y: 114, width: 468, height: 12 },
+        { x: 72, y: 128, width: 128, height: 12 },
+      ]
+      expect(findOverlappingAnnotation([sentenceOne], 0, nextSentence)).toBeNull()
+    })
+
+    it('still matches a selection inside the highlight, on one line or several', () => {
+      expect(findOverlappingAnnotation([sentenceOne], 0, [{ x: 100, y: 100, width: 60, height: 12 }])?.id).toBe(4)
+      expect(
+        findOverlappingAnnotation([sentenceOne], 0, [
+          { x: 200, y: 86, width: 340, height: 12 },
+          { x: 72, y: 100, width: 100, height: 12 },
+        ])?.id,
+      ).toBe(4)
+    })
+
+    it('does not match a selection that starts inside the highlight and runs past it', () => {
+      const runsPast: AnnotationRect[] = [
+        { x: 200, y: 100, width: 340, height: 12 },
+        { x: 72, y: 114, width: 468, height: 12 },
+      ]
+      expect(findOverlappingAnnotation([sentenceOne], 0, runsPast)).toBeNull()
+    })
+
+    it('matches nothing for an empty selection', () => {
+      expect(findOverlappingAnnotation([sentenceOne], 0, [])).toBeNull()
+    })
   })
 
   it('draws nothing when the annotation has no pdf geometry', () => {
@@ -90,8 +136,8 @@ describe('pdf-annotation-render', () => {
       makeAnnotation({ id: 1, pdf: { page: 0, rect: { x: 10, y: 10, width: 20, height: 10 }, rects: [] } }),
       makeAnnotation({ id: 2, pdf: { page: 1, rect: { x: 10, y: 10, width: 20, height: 10 }, rects: [] } }),
     ]
-    expect(findOverlappingAnnotation(annotations, 1, { x: 15, y: 12, width: 5, height: 5 })?.id).toBe(2)
-    expect(findOverlappingAnnotation(annotations, 1, { x: 100, y: 100, width: 5, height: 5 })).toBeNull()
+    expect(findOverlappingAnnotation(annotations, 1, [{ x: 15, y: 12, width: 5, height: 5 }])?.id).toBe(2)
+    expect(findOverlappingAnnotation(annotations, 1, [{ x: 100, y: 100, width: 5, height: 5 }])).toBeNull()
   })
 
   it('derives a pdf position with a computed bounding rect', () => {

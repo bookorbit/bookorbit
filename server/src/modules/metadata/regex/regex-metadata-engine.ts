@@ -6,6 +6,9 @@ export interface RegexMetadataTask {
   inputPath?: string;
 }
 
+/** The engine hands the `issue` group on as text: reading it needs the shared package, which a worker cannot load. */
+export type RegexEngineFields = RegexMetadataFields & { issuePath?: string };
+
 export interface RegexMetadataWorkerMessage {
   result: RegexMetadataPreview | 'ready';
   cpuUsage?: NodeJS.CpuUsage;
@@ -87,8 +90,8 @@ function normalizeGroups(
   ruleIndex: number,
   diagnostics: RegexMetadataDiagnostic[],
   shared: RegexMetadataWorkerData,
-): RegexMetadataFields {
-  const metadata: RegexMetadataFields = {};
+): RegexEngineFields {
+  const metadata: RegexEngineFields = {};
   for (const [group, field, limit] of [
     ['title', 'title', 1000],
     ['series', 'seriesName', 200],
@@ -132,6 +135,8 @@ function normalizeGroups(
       metadata.publishedYear = Number(date.slice(0, 4));
     }
   }
+  const issuePath = groups.issue?.trim();
+  if (issuePath) metadata.issuePath = issuePath;
   return metadata;
 }
 

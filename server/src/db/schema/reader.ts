@@ -561,7 +561,11 @@ export const bookmarks = pgTable(
     // Canonical KOReader xpointer for a device-created bookmark, kept so it returns
     // to devices at its original position instead of surviving a double conversion.
     devicePos: varchar('device_pos', { length: 4000 }),
+    // One-based page KOReader/Kobo reported for a device bookmark. Not the PDF anchor below.
     pageno: integer('pageno'),
+    // PDF page anchor: zero-based page index within book_file_id. Mutually exclusive with cfi and
+    // position_seconds, and never synced to devices.
+    pageIndex: integer('page_index'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -584,7 +588,11 @@ export const bookmarks = pgTable(
     uniqueIndex('bookmarks_user_book_pos_uidx')
       .on(t.userId, t.bookId, t.positionSeconds)
       .where(sql`${t.positionSeconds} is not null and ${t.cfi} is null and ${t.deletedAt} is null`),
+    uniqueIndex('bookmarks_user_book_file_page_uidx')
+      .on(t.userId, t.bookId, t.bookFileId, t.pageIndex)
+      .where(sql`${t.pageIndex} is not null and ${t.deletedAt} is null`),
     check('bookmarks_origin_chk', sql`${t.origin} in ('web', 'koreader', 'kobo')`),
+    check('bookmarks_page_index_chk', sql`${t.pageIndex} is null or (${t.pageIndex} >= 0 and ${t.cfi} is null and ${t.positionSeconds} is null)`),
   ],
 );
 

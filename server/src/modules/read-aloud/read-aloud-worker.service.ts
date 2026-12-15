@@ -3,8 +3,8 @@ import { stat } from 'node:fs/promises';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
-import type { ReadAloudErrorCode, ReadAloudJobStage, ReadAloudWorkerJob, ReadAloudWorkerRequest } from '@bookorbit/types';
-import { READ_ALOUD_ACTIVE_JOB_STATUSES } from '@bookorbit/types';
+import type { ReadAloudErrorCode, ReadAloudJobStage, ReadAloudWorkerHealth, ReadAloudWorkerJob, ReadAloudWorkerRequest } from '@bookorbit/types';
+import { READ_ALOUD_ACTIVE_JOB_STATUSES, readAloudWorkerModels } from '@bookorbit/types';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { readAloudConfig } from '../../config/config';
@@ -110,8 +110,10 @@ export class ReadAloudWorkerService {
       const running = health.health.activeJobId;
       const job = running ? await this.adoptRunning(running) : await this.jobs.claimNext();
       if (!job) return;
+      // Adopting can refresh the health before it claims, and the job runs on what that refresh found.
+      const latest = running ? await this.worker.healthState() : health;
       this.activeJobId = job.id;
-      void this.process(job, health.health.device)
+      void this.process(job, latest.state === 'ok' ? latest.health : health.health)
         .catch((error: unknown) => this.logUnhandled(job, error))
         .finally(() => {
           this.activeJobId = null;
@@ -147,7 +149,8 @@ export class ReadAloudWorkerService {
     return fresh.health.activeJobId ? null : await this.jobs.claimNext();
   }
 
-  private async process(job: ReadAloudJobRow, device: string): Promise<void> {
+  private async process(job: ReadAloudJobRow, health: ReadAloudWorkerHealth): Promise<void> {
+    const device = health.device;
     const event = 'read_aloud.process_job';
     const startedAt = Date.now();
     this.logger.log(
@@ -158,6 +161,9 @@ export class ReadAloudWorkerService {
       await this.activity.record(job.id, 'info', job.stage as ReadAloudJobStage, 'claimed', null, { attempt: job.attemptCount, device });
       await this.notifier.pushUpdate(await this.jobs.updateProgress(job.id, { stage: job.stage as ReadAloudJobStage, progress: 0, device }));
       const context = await this.readAloud.resolveProcessingContext(job);
+      if (!readAloudWorkerModels(health).includes(context.request.model)) {
+        throw new ReadAloudJobError('worker_incompatible', `Update the read-aloud worker to use the ${context.request.model} speech model`);
+      }
       await this.workspace.ensure(job.id);
       const request: ReadAloudWorkerRequest = { ...context.request, maxOutputBytes: this.config.maxOutputBytes };
       const finalState = await this.runOnWorker(job, request).catch(async (error: unknown) => {

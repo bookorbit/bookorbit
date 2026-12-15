@@ -3,6 +3,7 @@ import type {
   ReadAloudErrorCode,
   ReadAloudGranularity,
   ReadAloudJobEventLevel,
+  ReadAloudModel,
   ReadAloudStageDetail,
   ReadAloudWorkerStage,
 } from "@bookorbit/types";
@@ -30,7 +31,7 @@ export type RunnerJob = {
   audio: SourceFingerprint[];
   language: string;
   granularity: ReadAloudGranularity;
-  model: "quartznet15x5";
+  model: ReadAloudModel;
   maxOutputBytes: number;
   decisions: ReadAloudDecisions;
   resumeFrom: ReadAloudWorkerStage | null;

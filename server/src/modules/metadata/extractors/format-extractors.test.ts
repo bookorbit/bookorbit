@@ -662,6 +662,26 @@ describe('metadata format extractors', () => {
     expect(mockReadFile).toHaveBeenCalledTimes(1);
   });
 
+  it('pdf extractor searches the pages for an ISBN unless told the book is a magazine issue', async () => {
+    mockParsePdfFile.mockResolvedValue(null);
+
+    await new PdfFormatExtractor().extract('/books/a.pdf');
+    await new PdfFormatExtractor().extract('/books/a.pdf', { isbn: false });
+
+    expect(mockParsePdfFile.mock.calls.map(([, options]) => options?.scanIsbn)).toEqual([true, false]);
+  });
+
+  it('comic extractor passes on a month that has no day', async () => {
+    mockDetectComicContainerFormat.mockResolvedValueOnce('cbz');
+    mockExtractCbzMetadata.mockResolvedValue({ publishedDate: null, publishedYear: 1928, publishedMonth: 7 } as never);
+
+    await expect(new ComicFormatExtractor('cbz').extract('/books/a.cbz', { cover: false })).resolves.toMatchObject({
+      publishedDate: null,
+      publishedYear: 1928,
+      publishedMonth: 7,
+    });
+  });
+
   // Persisting an unreadable file as empty metadata would wipe whatever the book already had.
   it('AudioFormatExtractor returns null when the file cannot be read', async () => {
     mockExtractAudioMetadata.mockResolvedValue(null);

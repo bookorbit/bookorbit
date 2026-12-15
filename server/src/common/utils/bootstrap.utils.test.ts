@@ -257,7 +257,7 @@ describe('buildCspDirectives', () => {
 
     it('frameSrc allows the Guide Hub human check alongside local frames', () => {
       const { frameSrc } = buildCspDirectives();
-      expect(frameSrc).toEqual(["'self'", 'blob:', 'https://guides.bookorbit.app']);
+      expect(frameSrc).toEqual(["'self'", 'blob:']);
     });
 
     it('frameAncestors restricts to self only', () => {

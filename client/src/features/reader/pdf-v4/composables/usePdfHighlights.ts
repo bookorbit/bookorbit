@@ -107,7 +107,6 @@ export function usePdfHighlights({ bookId, fileId }: UsePdfHighlightsOptions) {
       popupVisible.value = false
       return
     }
-    const overlapping = findOverlappingAnnotation(fileAnnotations.value, anchorPage, toAnnotationRect(anchor.bounds))?.id ?? null
     let captured: PendingSelectionPage[]
     try {
       captured = await captureSelection()
@@ -115,7 +114,10 @@ export function usePdfHighlights({ bookId, fileId }: UsePdfHighlightsOptions) {
       captured = []
     }
     if (generation !== selectionGeneration) return
-    overlappingAnnotationId.value = overlapping
+    const singlePage = captured.length === 1 ? captured[0] : undefined
+    overlappingAnnotationId.value = singlePage
+      ? (findOverlappingAnnotation(fileAnnotations.value, singlePage.page, singlePage.rects)?.id ?? null)
+      : null
     pendingSelection = captured
     selectedText.value = captured
       .map((entry) => entry.text)

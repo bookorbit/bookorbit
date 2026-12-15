@@ -300,6 +300,7 @@ export class FileWriteRepository {
       description: meta.description,
       publisher: meta.publisher,
       publishedDate: meta.publishedDate,
+      publishedDatePrecision: meta.publishedDatePrecision,
       publishedYear: meta.publishedYear,
       language: meta.language,
       pageCount: typeof meta.pageCount === 'number' && meta.pageCount > 0 ? meta.pageCount : null,

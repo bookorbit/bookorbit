@@ -14,6 +14,7 @@ export const READING_HELP_PROMPT_VERSIONS: Record<ReadingHelpKind, number> = {
   description: 1,
   'recap-note': 1,
   'recap-stop': 1,
+  'recap-beat': 1,
   question: 1,
 };
 
@@ -52,6 +53,8 @@ export function readingHelpPrompt(input: ReadingHelpPromptInput): ReadingHelpPro
       return note(input);
     case 'recap-stop':
       return stop(input);
+    case 'recap-beat':
+      return beat(input);
     case 'question':
       return question(input);
   }
@@ -120,6 +123,20 @@ ${passages[0] ?? ''}
 
 What is going on as these pages end? Answer in at most three sentences. Respond in ${language}.`;
   return { system, user, maxSentences: 3 };
+}
+
+function beat({ language, passages }: ReadingHelpPromptInput): ReadingHelpPrompt {
+  const system = `You write one line of a short timeline that reminds a reader where a story stands. You get the end of a stretch they have read.
+Rules:
+${faithful('passage')}
+- Write one sentence of at most eight words: the turn in this passage that matters most for what comes after, naming who is in it.
+- Use the names the passage uses, and write in the present tense with no lists, headings or quotations.
+Respond in ${language}.`;
+  const user = `Passage:
+${passages[0] ?? ''}
+
+What is the one turn to remember from this passage? Answer in one sentence of at most eight words. Respond in ${language}.`;
+  return { system, user, maxSentences: 1 };
 }
 
 function question({ language, question = '', notes = [], passages }: ReadingHelpPromptInput): ReadingHelpPrompt {

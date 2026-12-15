@@ -9,6 +9,13 @@ export class AnnotationQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(2_147_483_647)
+  annotationId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   readerFileId?: number;
 
   @IsOptional()

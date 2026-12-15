@@ -315,7 +315,6 @@ function BookOrbitCatalog:init()
     self.grid_cols = self:sanitizeGridValue(self.settings.catalog_grid_cols, DEFAULT_GRID_COLUMNS)
     self.grid_rows = self:sanitizeGridValue(self.settings.catalog_grid_rows, DEFAULT_GRID_ROWS)
     self.mosaic_show_titles = self.settings.catalog_mosaic_show_titles == true
-    self.default_sort = self.settings.catalog_sort or "recently_added"
     self.list_rows = self:computeListRows()
     self.on_device = {}
     self.on_device_files = {}
@@ -816,7 +815,7 @@ function BookOrbitCatalog:rootItems()
             table.insert(items, {
                 text = section.title,
                 kind = "books",
-                params = { sort = "title" },
+                params = {},
             })
         else
             table.insert(items, {
@@ -1108,8 +1107,10 @@ function BookOrbitCatalog:titleForSection(section)
     return _("BookOrbit")
 end
 
+-- A library, collection or SmartScope carries no sort, so it opens in the one
+-- the user last picked; an author's books and a series keep their own.
 function BookOrbitCatalog:paramsForEntry(section, entry)
-    local params = { sort = section == "series" and "series" or "title" }
+    local params = {}
     if section == "libraries" then
         params.libraryId = tonumber(entry.id)
     elseif section == "collections" then
@@ -1117,8 +1118,10 @@ function BookOrbitCatalog:paramsForEntry(section, entry)
     elseif section == "smart-scopes" then
         params.smartScopeId = tonumber(entry.id)
     elseif section == "authors" then
+        params.sort = "title"
         params.author = entry.id
     elseif section == "series" then
+        params.sort = "series"
         if entry.seriesId then
             params.seriesId = tonumber(entry.seriesId)
         else
@@ -1133,7 +1136,10 @@ end
 function BookOrbitCatalog:fetchBookPage(params, title, push)
     local query = cloneParams(params)
     query.page = query.page or 1
-    query.sort = query.sort or self.default_sort or "recently_added"
+    if not query.sort then
+        local sort, order = self:listDefaultSort()
+        query.sort, query.order = sort, query.order or order
+    end
     query.order = self:effectiveOrder(query)
     self:listEnsureCapabilities()
     query.size = query.size or self:listBookPageSize(query)
@@ -1407,8 +1413,7 @@ function BookOrbitCatalog:showSortDialog(item)
                     params.sort = sort.id
                     params.order = nil
                     params.page = 1
-                    self.default_sort = sort.id
-                    self:persistSetting("catalog_sort", sort.id)
+                    self:listRememberSort(sort.id, NATURAL_ORDER[sort.id] or "asc")
                     self:loadBooks(params, item.title or _("Books"), false)
                 end,
             },
@@ -1425,6 +1430,7 @@ function BookOrbitCatalog:reverseOrder()
     self:applyToCurrentBooks(function(params)
         local current = self:effectiveOrder(params)
         params.order = current == "asc" and "desc" or "asc"
+        self:listRememberSort(params.sort, params.order)
     end)
 end
 

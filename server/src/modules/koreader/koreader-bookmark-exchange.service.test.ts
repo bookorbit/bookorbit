@@ -283,6 +283,39 @@ describe('KoreaderBookmarkExchangeService', () => {
       expect(result.results[0].toApply.add).toEqual([]);
     });
 
+    it('never pushes a PDF page bookmark, converts it, or counts it as skipped', async () => {
+      bookmarkSync.listForSync.mockResolvedValue([
+        makeBookmarkRow({ id: 103, cfi: null, bookFileId: 10, pageIndex: 4 }),
+        makeBookmarkRow({ id: 104, cfi: null, bookFileId: 10, pageIndex: 0, devicePos: POS }),
+      ]);
+
+      const result = await service.exchange(makeUser(), makeExchangeDto([makeBook()]));
+
+      expect(result.results[0].toApply).toEqual({ add: [], delete: [] });
+      expect(result.results[0].skippedConversion).toBe(0);
+      expect(result.results[0].more).toBe(false);
+      expect(positionConverter.cfiPointToXpointer).not.toHaveBeenCalled();
+    });
+
+    it('never pushes a delete for a tombstoned PDF page bookmark', async () => {
+      bookmarkSync.listForSync.mockResolvedValue([
+        makeBookmarkRow({ id: 103, cfi: null, bookFileId: 10, pageIndex: 4, deletedAt: new Date('2026-06-05T10:00:00Z') }),
+      ]);
+
+      const result = await service.exchange(makeUser(), makeExchangeDto([makeBook({ keysComplete: true })]));
+
+      expect(result.results[0].toApply.delete).toEqual([]);
+      expect(bookmarkSync.tombstone).not.toHaveBeenCalled();
+    });
+
+    it('still pushes the CFI bookmark that sits beside a PDF page bookmark', async () => {
+      bookmarkSync.listForSync.mockResolvedValue([makeBookmarkRow({ id: 103, cfi: null, bookFileId: 10, pageIndex: 4 }), makeBookmarkRow()]);
+
+      const result = await service.exchange(makeUser(), makeExchangeDto([makeBook()]));
+
+      expect(result.results[0].toApply.add.map((entry: { serverId: number }) => entry.serverId)).toEqual([100]);
+    });
+
     it('pushes a delete for a tombstone this device still holds', async () => {
       bookmarkSync.listForSync.mockResolvedValue([makeBookmarkRow({ deletedAt: new Date('2026-06-05T10:00:00Z') })]);
       bookmarkRepo.findLinksForBookmarks.mockResolvedValue([makeLinkRow()]);
@@ -467,6 +500,17 @@ describe('KoreaderBookmarkExchangeService', () => {
       await service.exchangeAck(
         makeUser(),
         makeAckDto([{ hash: HASH_A, applied: [{ serverId: 999, status: 'applied', key: 'f'.repeat(32) }], deleted: [] }]),
+      );
+
+      expect(bookmarkRepo.upsertLink).not.toHaveBeenCalled();
+    });
+
+    it('never links a PDF page bookmark a device claims to have applied', async () => {
+      bookmarkSync.listForSync.mockResolvedValue([]);
+
+      await service.exchangeAck(
+        makeUser(),
+        makeAckDto([{ hash: HASH_A, applied: [{ serverId: 103, status: 'applied', key: 'f'.repeat(32) }], deleted: [] }]),
       );
 
       expect(bookmarkRepo.upsertLink).not.toHaveBeenCalled();

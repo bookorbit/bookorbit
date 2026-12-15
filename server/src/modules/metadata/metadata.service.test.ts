@@ -77,6 +77,7 @@ vi.mock('./extractors/audio.extractor', () => ({
   probeAudioChapters: vi.fn().mockImplementation(() => Promise.resolve({ chapters: [], durationMs: null })),
 }));
 
+import { readIssuePath } from '@bookorbit/types';
 import sharp from 'sharp';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { readFile, stat } from 'fs/promises';
@@ -85,6 +86,7 @@ import { Logger } from '@nestjs/common';
 import { authors, bookAuthors, bookGenres, bookTags, genres, tags } from '../../db/schema';
 import { extractCbzMetadata, type ParsedCbzMetadata } from './lib/cbz-metadata';
 import { extractCbzCover } from './lib/cover-cbz';
+import { compressedTextChunks, pngChunk, pngChunkTypes, pngClaimingSize, progressiveJpeg, withPngChunks } from './lib/cover-test-fixtures';
 import { extractEpubAudioCover, extractEpubCover } from './lib/cover-epub';
 import { extractEpubMetadata } from './lib/epub';
 import { parseBookFilename } from './lib/filename-parser';
@@ -127,7 +129,7 @@ const makeDb = () => {
       Promise.resolve([]).then(onFulfilled, onRejected),
   };
   const selectWhere = vi.fn().mockReturnValue(selectWhereResult);
-  const selectFrom = vi.fn().mockReturnValue({ where: selectWhere });
+  const selectFrom = vi.fn().mockReturnValue({ where: selectWhere, leftJoin: vi.fn().mockReturnValue({ where: selectWhere }) });
 
   const insertReturning = vi.fn().mockResolvedValue([]);
   const insertOnConflictDoNothing = vi.fn().mockResolvedValue(undefined);
@@ -221,6 +223,9 @@ describe('MetadataService', () => {
       };
       embedder?: { embedBook: ReturnType<typeof vi.fn> } | null;
       seriesExpectedCount?: { record: ReturnType<typeof vi.fn> };
+      seriesIdentity?: { resolveMetadataPatch: ReturnType<typeof vi.fn> };
+      seriesMemberships?: { syncPrimaryFromMetadata: ReturnType<typeof vi.fn>; syncOrderDates: ReturnType<typeof vi.fn> };
+      issueNaming?: { read: ReturnType<typeof vi.fn>; noteStored: ReturnType<typeof vi.fn> };
       coverStore?: {
         mediaFor?: ReturnType<typeof vi.fn>;
         chooseWriteMedium?: ReturnType<typeof vi.fn>;
@@ -245,9 +250,10 @@ describe('MetadataService', () => {
       { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe', scanReader: 'builtin' },
       (overrides?.embedder ?? embedder) as never,
       metadataEvents as never,
-      undefined,
-      undefined,
+      overrides?.seriesIdentity as never,
+      overrides?.seriesMemberships as never,
       overrides?.seriesExpectedCount as never,
+      overrides?.issueNaming as never,
     );
   }
 
@@ -698,6 +704,255 @@ describe('MetadataService', () => {
       });
     });
 
+    describe('a path that names a magazine issue', () => {
+      const sources = [{ key: 'embedded', absolutePath: '/magazines/Edge/Edge 07-1993 No. 4.pdf', format: 'pdf' }];
+      const precedence = ['embedded', 'regex'];
+      const issue = readIssuePath('Edge/Edge July 1993 No. 4');
+      const open = readIssuePath('Edge/Edge 07-1993');
+      const fieldsOf = (reading: typeof issue) => ({ title: reading.title, seriesName: 'Edge', issue: reading });
+      const exported = { title: 'Layout 1', seriesName: 'InDesign', seriesTotalBooks: 12, authors: [], genres: [], cover: null };
+      const stored = {
+        title: 'Layout 1',
+        seriesName: null,
+        seriesIndex: null,
+        publishedYear: null,
+        publishedDate: null,
+        publishedDatePrecision: null,
+        issueEndDate: null,
+        issueNumberEnd: null,
+        issueLabel: null,
+        issueSpecial: null,
+        kind: null,
+      };
+      const july = { publishedDate: '1993-07-01', publishedYear: 1993, publishedDatePrecision: 'month', issueEndDate: null };
+
+      afterEach(() => vi.restoreAllMocks());
+
+      function setup(locked: string[] = []) {
+        const { db, updateSet, selectLimit } = makeDb();
+        const seriesIdentity = { resolveMetadataPatch: vi.fn((patch: unknown) => Promise.resolve(patch)) };
+        const seriesMemberships = { syncPrimaryFromMetadata: vi.fn().mockResolvedValue([]), syncOrderDates: vi.fn().mockResolvedValue(undefined) };
+        const issueNaming = { read: vi.fn((fields: unknown) => Promise.resolve(fields)), noteStored: vi.fn().mockResolvedValue(undefined) };
+        const seriesExpectedCount = { record: vi.fn().mockResolvedValue(undefined) };
+        const guards: Record<string, string> = { publishedDate: 'publishedYear' };
+        const service = makeService(db, undefined, {
+          seriesIdentity,
+          seriesMemberships,
+          issueNaming,
+          seriesExpectedCount,
+          bookMetadataLockService: {
+            isFieldLocked: vi.fn((_bookId: number, field: string) => Promise.resolve(locked.includes(field))),
+            filterAutomatedBookUpdate: vi.fn((_bookId: number, dto: Record<string, unknown>) =>
+              Promise.resolve({
+                dto: Object.fromEntries(Object.entries(dto).filter(([field]) => !locked.includes(guards[field] ?? field))),
+                skippedFields: [],
+              }),
+            ),
+          },
+        });
+        const extract = vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValue(exported);
+        const written = () => Object.assign({}, ...updateSet.mock.calls.map(([patch]) => patch as object)) as Record<string, unknown>;
+        return { service, seriesIdentity, seriesMemberships, issueNaming, seriesExpectedCount, extract, updateSet, selectLimit, written };
+      }
+
+      it('is stored as an issue with its date, number and name, whatever the file says', async () => {
+        const made = setup();
+
+        await made.service.extractAndSaveWithRegex(9, sources, fieldsOf(issue), precedence);
+
+        expect(made.written()).toMatchObject({ title: 'Edge July 1993 No. 4', seriesName: 'Edge', seriesIndex: '4', issueNumberEnd: null, ...july });
+        expect(made.seriesIdentity.resolveMetadataPatch).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+          kind: 'periodical',
+          bookIds: [9],
+        });
+        expect(made.seriesMemberships.syncPrimaryFromMetadata).toHaveBeenCalledWith(9, expect.anything(), 'periodical');
+      });
+
+      it('gives its magazine no length and looks for no ISBN in its pages', async () => {
+        const made = setup();
+
+        await made.service.extractAndSaveWithRegex(9, sources, fieldsOf(issue), precedence);
+
+        expect(made.seriesExpectedCount.record).not.toHaveBeenCalled();
+        expect(made.extract).toHaveBeenCalledWith(sources[0]!.absolutePath, 'pdf', { isbn: false });
+        expect(made.written()).not.toHaveProperty('isbn13');
+      });
+
+      it('is read by what is known of its magazine, and noted once it is stored', async () => {
+        const made = setup();
+        const known = { ...open, number: '7', date: { date: '1993-01-01', precision: 'year' as const, endDate: null } };
+        made.issueNaming.read.mockResolvedValue({ ...fieldsOf(known), seriesName: 'Edge UK' });
+
+        await made.service.extractAndSaveWithRegex(9, sources, fieldsOf(open), precedence);
+
+        expect(made.written()).toMatchObject({
+          seriesName: 'Edge UK',
+          seriesIndex: '7',
+          publishedDate: null,
+          publishedYear: 1993,
+          publishedDatePrecision: 'year',
+        });
+        expect(made.issueNaming.noteStored).toHaveBeenCalledExactlyOnceWith(9, known);
+        expect(made.issueNaming.noteStored.mock.invocationCallOrder[0]).toBeGreaterThan(made.updateSet.mock.invocationCallOrder[0]!);
+      });
+
+      it('leaves what its name does not say as it is stored', async () => {
+        const made = setup();
+
+        await made.service.extractAndSaveWithRegex(9, sources, fieldsOf(readIssuePath('Edge/Scan')), precedence);
+
+        for (const column of [
+          'seriesIndex',
+          'issueNumberEnd',
+          'publishedDate',
+          'publishedYear',
+          'publishedDatePrecision',
+          'issueLabel',
+          'issueSpecial',
+        ]) {
+          expect(made.written(), column).not.toHaveProperty(column);
+        }
+      });
+
+      it('keeps a locked date, and with it the name on the cover', async () => {
+        const made = setup(['publishedYear']);
+
+        await made.service.extractAndSaveWithRegex(9, sources, fieldsOf({ ...issue, label: 'Annual', special: true }), precedence);
+
+        for (const column of [...Object.keys(july), 'issueLabel', 'issueSpecial']) expect(made.written(), column).not.toHaveProperty(column);
+        expect(made.written()).toMatchObject({ seriesName: 'Edge', seriesIndex: '4' });
+      });
+
+      describe('whose file got a new name', () => {
+        const before = readIssuePath('Edge/Edge No. 1207 Special');
+        const after = readIssuePath('Edge/Edge 2012-07');
+        const asBefore = { seriesIndex: '1207', seriesVolumeIndex: null, issueLabel: before.label, issueSpecial: before.special, kind: 'periodical' };
+        const rename = async (row: Record<string, unknown>, locked: string[] = []) => {
+          const made = setup(locked);
+          made.selectLimit.mockResolvedValueOnce([{ ...stored, ...row }]);
+          await made.service.extractAndSaveWithRegex(9, sources, fieldsOf(after), precedence, { units: false, previous: before });
+          return made;
+        };
+
+        it('loses what only the old name said', async () => {
+          const made = await rename(asBefore);
+
+          expect(before).toMatchObject({ number: '1207', special: true });
+          expect(made.written()).toMatchObject({ publishedDate: '2012-07-01', seriesIndex: null, issueNumberEnd: null, issueSpecial: false });
+          expect(made.seriesMemberships.syncPrimaryFromMetadata).toHaveBeenLastCalledWith(9);
+        });
+
+        it('keeps what was changed since, and what is locked', async () => {
+          expect((await rename({ ...asBefore, seriesIndex: '57' })).written()).not.toHaveProperty('seriesIndex');
+          expect((await rename(asBefore, ['seriesIndex'])).written()).not.toHaveProperty('seriesIndex');
+        });
+      });
+
+      describe('in a library that already holds the book', () => {
+        it('moves it into the magazine', async () => {
+          const made = setup();
+          made.selectLimit.mockResolvedValueOnce([stored]);
+
+          expect(await made.service.applyRegexMetadataRules(9, sources, fieldsOf(issue), precedence)).toBe('updated');
+
+          expect(made.extract).toHaveBeenCalledWith(sources[0]!.absolutePath, 'pdf', { cover: false, isbn: false });
+          expect(made.written()).toMatchObject({ title: 'Edge July 1993 No. 4', seriesName: 'Edge', seriesIndex: '4', ...july });
+          expect(made.seriesIdentity.resolveMetadataPatch).toHaveBeenCalledWith(expect.anything(), expect.anything(), { kind: 'periodical' });
+          expect(made.seriesMemberships.syncPrimaryFromMetadata).toHaveBeenCalledWith(9, expect.anything(), 'periodical');
+          expect(made.issueNaming.noteStored).toHaveBeenCalledWith(9, issue);
+        });
+
+        const asRead = { ...stored, title: issue.title, seriesName: 'Edge', seriesIndex: '4', ...july };
+
+        it('changes nothing when it says all that already', async () => {
+          const made = setup();
+          made.selectLimit.mockResolvedValueOnce([{ ...asRead, kind: 'periodical' }]);
+
+          expect(await made.service.applyRegexMetadataRules(9, sources, fieldsOf(issue), precedence)).toBe('unchanged');
+          expect(made.updateSet).not.toHaveBeenCalled();
+        });
+
+        it('still moves it when a book series of the same name held it', async () => {
+          const made = setup();
+          made.selectLimit.mockResolvedValueOnce([{ ...asRead, kind: 'books' }]);
+
+          expect(await made.service.applyRegexMetadataRules(9, sources, fieldsOf(issue), precedence)).toBe('updated');
+          expect(made.seriesMemberships.syncPrimaryFromMetadata).toHaveBeenCalledWith(9, expect.anything(), 'periodical');
+        });
+
+        const unread = readIssuePath('Edge/Scan');
+        const held = { ...stored, title: unread.title, seriesName: 'Edge', kind: 'periodical' };
+        const noDate = { publishedDate: null, publishedYear: null, publishedDatePrecision: null, issueEndDate: null };
+
+        it.each([
+          ['the day its file was exported', { publishedDate: '2019-03-14' }, { publishedDate: '2019-03-14', publishedYear: 2019 }, noDate],
+          ['the year its file was exported', { publishedYear: 2019 }, { publishedYear: 2019 }, noDate],
+        ])('takes back %s', async (_case, inFile, inBook, cleared) => {
+          const made = setup();
+          made.extract.mockResolvedValue({ ...exported, ...inFile } as never);
+          made.selectLimit.mockResolvedValueOnce([{ ...held, ...inBook, kind: 'books' }]);
+
+          await made.service.applyRegexMetadataRules(9, sources, fieldsOf(unread), precedence);
+
+          expect(made.written()).toMatchObject(cleared);
+        });
+
+        it.each([
+          ['another date', { publishedDate: '1993-07-01', publishedYear: 1993 }, []],
+          ['a date stored as a day of its own', { publishedDate: '2019-03-14', publishedYear: 2019, publishedDatePrecision: 'day' }, []],
+          ['a locked date', { publishedDate: '2019-03-14', publishedYear: 2019 }, ['publishedYear']],
+        ])('leaves %s beside an undated name', async (_case, inBook, locked) => {
+          const made = setup(locked);
+          made.extract.mockResolvedValue({ ...exported, publishedDate: '2019-03-14' } as never);
+          made.selectLimit.mockResolvedValueOnce([{ ...held, ...inBook, kind: 'books' }]);
+
+          await made.service.applyRegexMetadataRules(9, sources, fieldsOf(unread), precedence);
+
+          expect(made.written()).not.toHaveProperty('publishedDate');
+        });
+
+        it.each([
+          ['drops the number the rule for series folders had read', 'books', '3', { seriesIndex: null, issueNumberEnd: null }],
+          ['keeps a number of its own', 'books', '57', {}],
+          ['keeps the same number once it is an issue', 'periodical', '3', {}],
+        ] as const)('%s', async (_case, kind, seriesIndex, written) => {
+          const made = setup();
+          made.selectLimit.mockResolvedValueOnce([{ ...held, title: 'Layout 1', kind, seriesIndex }]);
+
+          await made.service.applyRegexMetadataRules(9, sources, fieldsOf(unread), precedence, { units: false, seriesFolderNumber: '3' });
+
+          if ('seriesIndex' in written) expect(made.written()).toMatchObject(written);
+          else expect(made.written()).not.toHaveProperty('seriesIndex');
+        });
+
+        it('becomes a book of a series again when a rule for books names its series', async () => {
+          const made = setup();
+          made.selectLimit.mockResolvedValueOnce([{ ...asRead, seriesUnit: 'issue', kind: 'periodical' }]);
+
+          expect(await made.service.applyRegexMetadataRules(9, [], { seriesName: 'Edge', seriesIndex: '4' }, precedence)).toBe('updated');
+
+          expect(made.written()).toMatchObject({ seriesName: 'Edge', seriesUnit: null, seriesVolumeIndex: null });
+          expect(made.seriesIdentity.resolveMetadataPatch).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+            kind: 'books',
+            bookIds: [9],
+          });
+          expect(made.seriesMemberships.syncPrimaryFromMetadata).toHaveBeenCalledWith(9, expect.anything(), 'books');
+        });
+
+        it('only dates it when its series is locked', async () => {
+          const made = setup(['seriesName']);
+          made.selectLimit.mockResolvedValueOnce([{ ...stored, seriesName: 'Edge', kind: 'periodical' }]);
+
+          expect(await made.service.applyRegexMetadataRules(9, sources, fieldsOf(issue), precedence)).toBe('updated');
+
+          expect(made.written()).toMatchObject(july);
+          expect(made.written()).not.toHaveProperty('seriesIndex');
+          expect(made.seriesMemberships.syncPrimaryFromMetadata).not.toHaveBeenCalled();
+          expect(made.seriesMemberships.syncOrderDates).toHaveBeenCalledWith([9]);
+        });
+      });
+    });
+
     describe('file extraction failures', () => {
       const sources = [
         { key: 'embedded', absolutePath: '/books/file.epub', format: 'epub' },
@@ -922,6 +1177,44 @@ describe('MetadataService', () => {
 
       expect(coverStore.hasActiveSlot).not.toHaveBeenCalled();
       expect(coverStore.saveExtracted).toHaveBeenCalledWith(9, 'ebook', square, { origin: 'provider', overwrite: true });
+    });
+
+    it('moves past a JPEG with too many scans and an image past the pixel limit to the next cover', async () => {
+      const coverStore = makeStore(true);
+      const service = makeService(makeDb().db, undefined, { coverStore });
+      const square = await image(600, 600);
+      serve({
+        'https://img.example/scans.jpg': progressiveJpeg(600, 101),
+        'https://img.example/huge.png': pngClaimingSize(10_000, 10_000),
+        'https://img.example/square.jpg': square,
+      });
+
+      await expect(
+        service.downloadAndSaveCover(
+          [{ url: 'https://img.example/scans.jpg' }, { url: 'https://img.example/huge.png' }, { url: 'https://img.example/square.jpg' }],
+          9,
+          'audio',
+        ),
+      ).resolves.toBe(true);
+
+      expect(coverStore.saveExtracted).toHaveBeenCalledTimes(1);
+      expect(coverStore.saveExtracted).toHaveBeenCalledWith(9, 'audio', square, { origin: 'provider', overwrite: true });
+    });
+
+    it('stores a downloaded PNG without its text chunks, so nothing that reads the cover later inflates them', async () => {
+      const coverStore = makeStore(false);
+      const service = makeService(makeDb().db, undefined, { coverStore });
+      const png = await sharp({ create: { width: 600, height: 600, channels: 3, background: '#336699' } })
+        .png()
+        .toBuffer();
+      const text = [pngChunk('tEXt', Buffer.from('Comment\u0000hello', 'latin1')), ...compressedTextChunks(20, 8 * 1024 * 1024)];
+      serve({ 'https://img.example/art.png': withPngChunks(png, text) });
+
+      await expect(service.downloadAndSaveCover([{ url: 'https://img.example/art.png' }], 9, 'audio')).resolves.toBe(true);
+
+      const stored = vi.mocked(coverStore.saveExtracted).mock.calls[0]![2] as Buffer;
+      expect(pngChunkTypes(stored)).not.toEqual(expect.arrayContaining(['tEXt']));
+      expect(stored.equals(png)).toBe(true);
     });
 
     it('skips a locked slot without downloading', async () => {
@@ -2137,6 +2430,22 @@ describe('MetadataService', () => {
       );
     }
 
+    it.each([120, null])('keeps one chapter list when a second encoding has stored duration %s', async (durationSeconds) => {
+      const { db } = makeDb();
+      const service = makeService(db, undefined, { bookMetadataLockService: makeLockService() });
+      const chapters = [
+        { title: 'Opening', startMs: 0 },
+        { title: 'Closing', startMs: 90_000 },
+      ];
+      audiobookChapters.fileChapterHints.mockResolvedValue([
+        { absolutePath: 'Book.m4b', durationSeconds: 120, format: 'm4b' },
+        { absolutePath: 'Book.opus', durationSeconds, format: 'opus' },
+      ]);
+      probeReturns({ 'Book.m4b': { chapters, durationMs: 120_000 }, 'Book.opus': { chapters, durationMs: 120_000 } });
+      await service.extractMergedAudioChapters(42, ['Book.opus', 'Book.m4b'], { filesChanged: true });
+      expect(audiobookChapters.applyFileChapters).toHaveBeenCalledWith(42, chapters);
+    });
+
     it('stores one chapter list covering every file, offset into the combined timeline', async () => {
       const { db } = makeDb();
       const lockService = makeLockService();
@@ -2850,7 +3159,9 @@ describe('MetadataService', () => {
     const primaryInnerJoin = vi.fn().mockReturnValue({ where: primaryWhere });
     const primaryFrom = vi.fn().mockReturnValue({ innerJoin: primaryInnerJoin });
 
-    const aggregateWhere = vi.fn().mockResolvedValue([{ total: 3600 }]);
+    const aggregateWhere = vi.fn().mockReturnValue({
+      groupBy: vi.fn().mockResolvedValue([{ absolutePath: 'Part 1.m4b', format: 'm4b', fileCount: 2, durationSeconds: 3600 }]),
+    });
     const aggregateFrom = vi.fn().mockReturnValue({ where: aggregateWhere });
 
     const updateWhere = vi.fn().mockResolvedValue(undefined);
@@ -2876,7 +3187,9 @@ describe('MetadataService', () => {
     const primaryInnerJoin = vi.fn().mockReturnValue({ where: primaryWhere });
     const primaryFrom = vi.fn().mockReturnValue({ innerJoin: primaryInnerJoin });
 
-    const aggregateWhere = vi.fn().mockResolvedValue([{ total: 3600 }]);
+    const aggregateWhere = vi.fn().mockReturnValue({
+      groupBy: vi.fn().mockResolvedValue([{ absolutePath: 'Part 1.m4b', format: 'm4b', fileCount: 2, durationSeconds: 3600 }]),
+    });
     const aggregateFrom = vi.fn().mockReturnValue({ where: aggregateWhere });
     const updateWhere = vi.fn().mockResolvedValue(undefined);
     const updateSet = vi.fn().mockReturnValue({ where: updateWhere });

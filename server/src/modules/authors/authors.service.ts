@@ -406,13 +406,19 @@ export class AuthorsService {
       `[${event}] [start] provider=${dto.provider} providerId=${JSON.stringify(dto.id)} region=${dto.region ?? 'default'} cache=${dto.cache ?? 'default'} - author metadata lookup started`,
     );
     try {
-      const result = await this.authorMetadataFetchService.lookupById(dto.provider, dto.id, dto.region, {
+      const { candidate, failure } = await this.authorMetadataFetchService.lookupByIdDetailed(dto.provider, dto.id, dto.region, {
         directive: interactiveCacheDirective(dto.cache),
       });
+      if (failure && failure.httpStatus !== 404) {
+        throw new ServiceUnavailableException({
+          message: 'The metadata provider could not retrieve the author profile',
+          errorCode: 'AUTHOR_METADATA_PROVIDER_UNAVAILABLE',
+        });
+      }
       this.logger.log(
-        `[${event}] [end] provider=${dto.provider} providerId=${JSON.stringify(dto.id)} durationMs=${Date.now() - startedAt} found=${result != null} - author metadata lookup completed`,
+        `[${event}] [end] provider=${dto.provider} providerId=${JSON.stringify(dto.id)} durationMs=${Date.now() - startedAt} found=${candidate != null} - author metadata lookup completed`,
       );
-      return result;
+      return candidate;
     } catch (err) {
       const errorClass = err instanceof Error ? err.name : 'Error';
       const errorMessage = sanitizeLogValue(err instanceof Error ? err.message : String(err));

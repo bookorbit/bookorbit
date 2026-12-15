@@ -1,5 +1,6 @@
-import type { RegexMetadataFields, SeriesUnit } from '@bookorbit/types';
+import type { IssueDate, IssueNameReading, RegexMetadataFields, SeriesUnit } from '@bookorbit/types';
 import { normalizeMetadataTextKey } from '../../../common/utils/metadata-text-normalize.utils';
+import { issueDateColumns } from '../../../common/utils/published-date-precision.utils';
 import { isRunYearQualifiedName } from '../../../common/utils/series-run-year.utils';
 import type { ParsedBookData } from '../extractors/format-extractor.interface';
 
@@ -21,6 +22,7 @@ export function decideRegexFields(
   preferRegex: boolean,
   options: RegexDecisionOptions = { units: false },
 ): DecidedRegexFields {
+  if (regex.issue) return decideIssueFields(base, regex, regex.issue);
   const decided: DecidedRegexFields = {};
   for (const key of ['title', 'seriesName', 'seriesIndex'] as const) {
     if (regex[key] !== undefined && (preferRegex || !base?.[key]?.trim())) decided[key] = regex[key];
@@ -46,6 +48,31 @@ export function decideRegexFields(
   return decided;
 }
 
+/**
+ * A magazine issue is named by its path whatever the library prefers: the metadata inside is the
+ * publisher's export ("Layout 1"), not the issue. Only a ComicInfo date fills in for a name without one.
+ */
+function decideIssueFields(base: ParsedBookData | null, regex: RegexMetadataFields, issue: IssueNameReading): DecidedRegexFields {
+  const date = issue.date ?? comicInfoDate(base);
+  const { publishedDate, publishedYear } = issueDateColumns(date);
+  return {
+    title: regex.title,
+    seriesName: regex.seriesName,
+    ...(issue.number === null ? {} : { seriesIndex: issue.number }),
+    ...(date ? { publishedYear: publishedYear ?? undefined, publishedDate: publishedDate ?? undefined } : {}),
+    issue: { ...issue, date },
+  };
+}
+
+/** The date ComicInfo gives, which names the issue and not the day a file was made. */
+export function comicInfoDate(base: ParsedBookData | null): IssueDate | null {
+  if (!base?.comicMetadata) return null;
+  if (base.publishedDate) return { date: base.publishedDate, precision: 'day', endDate: null };
+  if (!base.publishedYear || !base.publishedMonth) return null;
+  const date = `${String(base.publishedYear).padStart(4, '0')}-${String(base.publishedMonth).padStart(2, '0')}-01`;
+  return { date, precision: 'month', endDate: null };
+}
+
 export function mergeRegexMetadata(
   base: ParsedBookData | null,
   regex: RegexMetadataFields,
@@ -54,6 +81,12 @@ export function mergeRegexMetadata(
 ): ParsedBookData {
   const result: ParsedBookData = base ? { ...base } : { authors: [], genres: [], cover: null };
   const decided = decideRegexFields(base, regex, preferRegex, options);
+  if (decided.issue) {
+    // What the name does not say is left out rather than cleared: a person may have filled it in.
+    const { title, seriesName, seriesIndex, publishedDate, publishedYear, issue } = decided;
+    const unsaid = { isbn10: undefined, isbn13: undefined, seriesUnit: undefined, seriesVolumeIndex: undefined, seriesTotalBooks: null };
+    return { ...result, ...unsaid, title, seriesName, seriesIndex, publishedDate, publishedYear, issue };
+  }
   for (const key of ['title', 'seriesName', 'seriesIndex'] as const) {
     if (decided[key] !== undefined) result[key] = decided[key];
   }

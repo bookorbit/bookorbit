@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, Pa
 import type { FastifyReply } from 'fastify';
 import { Permission, type StoryGuideStatus } from '@bookorbit/types';
 
+import { InteractiveOnly } from '../../common/decorators/api-key-policy.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -14,6 +15,7 @@ import { StoryGuidesService } from './story-guides.service';
  * `fileId` the book's first file in a format a guide reads is used.
  */
 @Controller('books/:bookId/story-guide')
+@InteractiveOnly()
 export class StoryGuidesController {
   constructor(private readonly service: StoryGuidesService) {}
 

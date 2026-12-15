@@ -1,15 +1,12 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { DEFAULT_LOCALE, type Locale } from '@bookorbit/types';
 
 import type {
   CurrentlyReadingWidgetData,
-  DashboardWidgetBatchResponse,
-  DashboardWidgetBatchResult,
   DiversityScoreWidgetData,
   HighlightOfTheDayWidgetData,
   HighlightsWidgetData,
   LibraryOverviewWidgetData,
-  LibraryVisibilityPlace,
   LongWaitWidgetData,
   MonthlyChallengeWidgetData,
   NeglectedGemsWidgetData,
@@ -18,24 +15,17 @@ import type {
   ReadingRhythmWidgetData,
   ReadingStreakWidgetData,
   UserSettings,
-  WidgetType,
   YearProjectionWidgetData,
 } from '@bookorbit/types';
 
 import { serverText } from '../../common/i18n/server-text';
-import { principalCacheKey, type RequestUser } from '../../common/types/request-user';
-import { StatsCache } from '../../common/cache/stats-cache';
+import type { RequestUser } from '../../common/types/request-user';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
-import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { addDateKeyDays } from '../../common/utils/reading-daily-stats.utils';
 import { toTimeZoneStartOfDay } from '../../common/utils/timezone.utils';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import { LibraryService } from '../library/library.service';
-import {
-  READING_ATTEMPT_CHANGED,
-  ReadingAttemptEventsService,
-  type ReadingAttemptChangedPayload,
-} from '../user-book-status/reading-attempt-events.service';
+import { ReadingAttemptEventsService } from '../user-book-status/reading-attempt-events.service';
 import {
   buildDaysSeries,
   computeChallengeResult,
@@ -46,107 +36,26 @@ import {
   daysBetweenDateKeys,
   findEligibleChallenges,
   pickAnnotationIndex,
-  resolveReaderClock,
   selectChallenge,
-  type ReaderClock,
 } from './dashboard-widget.calculations';
 import { DashboardWidgetRepository } from './dashboard-widget.repository';
-import { withoutHiddenLibraries } from '../../common/library-visibility/library-visibility';
-import { dashboardLibraryScopeCacheKey, resolveDashboardLibraryIds } from './dashboard-library-scope';
+import { DashboardWidgetSource } from './dashboard-widget-source';
 
-const DASHBOARD_LIVE_TTL_MS = 120_000;
-const DASHBOARD_STALE_TTL_MS = 300_000;
-const DASHBOARD_CACHE_MAX_ENTRIES = 200;
-// Matches the scroller batch: enough to overlap query latency without flooding the connection pool.
-const WIDGET_QUERY_CONCURRENCY = 3;
 const RHYTHM_WINDOW_DAYS = 14;
 // computeProjection divides the recent window's totals by 30.
 const PROJECTION_RECENT_DAYS = 30;
+const HIGHLIGHTS_OFFERED = 10;
+const HIGHLIGHT_QUERY_CONCURRENCY = 3;
 
 @Injectable()
-export class DashboardWidgetService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(DashboardWidgetService.name);
-  private readonly liveCache = new StatsCache({
-    ttlMs: DASHBOARD_LIVE_TTL_MS,
-    maxEntries: DASHBOARD_CACHE_MAX_ENTRIES,
-  });
-  private readonly staleCache = new StatsCache({
-    ttlMs: DASHBOARD_STALE_TTL_MS,
-    maxEntries: DASHBOARD_CACHE_MAX_ENTRIES,
-  });
-
+export class DashboardWidgetService extends DashboardWidgetSource {
   constructor(
     private readonly widgetRepo: DashboardWidgetRepository,
-    private readonly libraryService: LibraryService,
-    private readonly readingAttemptEvents: ReadingAttemptEventsService,
-    private readonly coverStore: BookCoverStore,
-  ) {}
-
-  private readonly onReadingAttemptChanged = ({ userId }: ReadingAttemptChangedPayload): void => {
-    if (userId === null) {
-      this.liveCache.clear();
-      this.staleCache.clear();
-    } else this.clearCacheForUser(userId);
-  };
-
-  onModuleInit(): void {
-    this.readingAttemptEvents.on(READING_ATTEMPT_CHANGED, this.onReadingAttemptChanged);
-  }
-
-  onModuleDestroy(): void {
-    this.readingAttemptEvents.removeListener(READING_ATTEMPT_CHANGED, this.onReadingAttemptChanged);
-  }
-
-  /**
-   * Names the version each book's cover is requested by, so a changed cover is a new URL to every
-   * cache. Runs after the cache read, on every request: a cached payload can be minutes old, and a
-   * version taken from it would keep a changed cover looking unchanged for as long. It returns new
-   * objects, because the cached ones are shared with other requests.
-   */
-  private async withCoverVersions<T extends { bookId: number }>(rows: readonly T[]): Promise<Array<T & { coverVersion?: string }>> {
-    const versions = await this.coverStore.versionsFor(rows.map((row) => row.bookId));
-    return rows.map((row) => {
-      const coverVersion = versions.get(row.bookId);
-      return coverVersion === undefined ? row : { ...row, coverVersion };
-    });
-  }
-
-  private async withCoverVersion<T extends { bookId: number }>(row: T | null): Promise<(T & { coverVersion?: string }) | null> {
-    if (!row) return null;
-    const [stamped] = await this.withCoverVersions([row]);
-    return stamped!;
-  }
-
-  private getContentFilters(user: RequestUser) {
-    return user.isSuperuser ? undefined : user.contentFilters;
-  }
-
-  private cacheOwnerKey(user: RequestUser, libraryIds: readonly number[]): string {
-    return principalCacheKey(user, `${user.id}:${dashboardLibraryScopeCacheKey(libraryIds)}`);
-  }
-
-  private async getLibraryIds(user: RequestUser, place?: LibraryVisibilityPlace): Promise<number[]> {
-    const libraryIds = resolveDashboardLibraryIds(await this.libraryService.findAccessibleLibraryIds(user), user);
-    return place ? withoutHiddenLibraries(libraryIds, user, place) : libraryIds;
-  }
-
-  private readerClock(user: RequestUser): ReaderClock {
-    return resolveReaderClock(user.settings?.timezone);
-  }
-
-  /**
-   * Cache key for a widget whose answer depends on the reader's calendar. Carrying the local day
-   * means an entry cached before the reader's midnight is never served after it, and carrying the
-   * zone means a changed timezone setting is not answered from the old zone's entry.
-   */
-  private calendarCacheKey(widget: string, clock: ReaderClock): string {
-    return `${widget}:${clock.timeZone}:${clock.today}`;
-  }
-
-  clearCacheForUser(userId: number): void {
-    const scopePrefix = `${userId}:`;
-    this.liveCache.clearForScopePrefix(scopePrefix);
-    this.staleCache.clearForScopePrefix(scopePrefix);
+    libraryService: LibraryService,
+    readingAttemptEvents: ReadingAttemptEventsService,
+    coverStore: BookCoverStore,
+  ) {
+    super(libraryService, readingAttemptEvents, coverStore);
   }
 
   async getReadingGoal(user: RequestUser): Promise<ReadingGoalWidgetData> {
@@ -264,6 +173,30 @@ export class DashboardWidgetService implements OnModuleInit, OnModuleDestroy {
       },
     );
     return this.withCoverVersion(highlight);
+  }
+
+  /** Today's highlight with others spread over the reader's whole collection, for one who asks for another. */
+  async getHighlightWithOthers(user: RequestUser): Promise<HighlightOfTheDayWidgetData | null> {
+    const accessibleLibraryIds = await this.getLibraryIds(user);
+    const clock = this.readerClock(user);
+    this.readingAttemptEvents.flushPendingChanges(user.id);
+    const highlights = await this.liveCache.get(
+      this.cacheOwnerKey(user, accessibleLibraryIds),
+      this.calendarCacheKey('highlight-with-others', clock),
+      async () => {
+        const contentFilters = this.getContentFilters(user);
+        const total = await this.widgetRepo.getAnnotationCount(user.id, accessibleLibraryIds, contentFilters);
+        const start = total === 0 ? 0 : pickAnnotationIndex(user.id, clock.today, total);
+        const stride = Math.max(1, Math.floor(total / HIGHLIGHTS_OFFERED));
+        const offsets = Array.from({ length: Math.min(total, HIGHLIGHTS_OFFERED) }, (_, index) => (start + index * stride) % total);
+        const found = await mapWithConcurrency(offsets, HIGHLIGHT_QUERY_CONCURRENCY, (offset) =>
+          this.widgetRepo.getAnnotationByOffset(user.id, accessibleLibraryIds, offset, contentFilters),
+        );
+        return found.filter((highlight) => highlight !== null);
+      },
+    );
+    const [today, ...others] = await this.withCoverVersions(highlights);
+    return today ? { ...today, others } : null;
   }
 
   async getHighlights(user: RequestUser): Promise<HighlightsWidgetData> {
@@ -447,54 +380,5 @@ export class DashboardWidgetService implements OnModuleInit, OnModuleDestroy {
       const rhythm = computeRhythm(days);
       return { days, ...rhythm };
     });
-  }
-
-  private readonly widgetLoaders: Record<WidgetType, (user: RequestUser, locale: Locale) => Promise<DashboardWidgetBatchResult['data']>> = {
-    'reading-goal': (user) => this.getReadingGoal(user),
-    'currently-reading': (user) => this.getCurrentlyReading(user),
-    'reading-streak': (user) => this.getReadingStreak(user),
-    'library-overview': (user) => this.getLibraryOverview(user),
-    'highlight-of-the-day': (user) => this.getHighlightOfTheDay(user),
-    'monthly-challenge': (user, locale) => this.getMonthlyChallenge(user, locale),
-    'year-projection': (user) => this.getYearProjection(user),
-    'neglected-gems': (user) => this.getNeglectedGems(user),
-    'reading-dna': (user) => this.getReadingDna(user),
-    'long-wait': (user) => this.getLongWait(user),
-    'diversity-score': (user) => this.getDiversityScore(user),
-    'reading-rhythm': (user) => this.getReadingRhythm(user),
-  };
-
-  /**
-   * Resolves a whole dashboard's widgets over one request.
-   *
-   * Twelve separate widget calls plus the shelves and the sidebar put a page load well past the six
-   * connections a browser will open to one origin, and every widget fetches once on mount with no
-   * retry, so a request lost in that crowd leaves a tile stuck on "Failed to load" for the life of
-   * the page. Failures are reported per widget rather than failing the batch.
-   */
-  async getWidgets(types: readonly WidgetType[], user: RequestUser, locale: Locale = DEFAULT_LOCALE): Promise<DashboardWidgetBatchResponse> {
-    const startedAt = Date.now();
-    this.logger.debug(`[dashboard.widget_batch] [start] userId=${user.id} widgetCount=${types.length} - widget batch started`);
-
-    const items = await mapWithConcurrency(types, WIDGET_QUERY_CONCURRENCY, async (type): Promise<DashboardWidgetBatchResult> => {
-      const widgetStartedAt = Date.now();
-      try {
-        return { type, data: await this.widgetLoaders[type](user, locale), failed: false };
-      } catch (error) {
-        const errorClass = error instanceof Error ? error.constructor.name : typeof error;
-        const message = sanitizeLogValue(error instanceof Error ? error.message : error);
-        this.logger.warn(
-          `[dashboard.widget_query] [fail] userId=${user.id} type=${type} durationMs=${Date.now() - widgetStartedAt} errorClass=${errorClass} error="${message}" - widget query failed`,
-        );
-        return { type, data: null, failed: true };
-      }
-    });
-
-    const failedCount = items.filter((item) => item.failed).length;
-    this.logger.debug(
-      `[dashboard.widget_batch] [end] userId=${user.id} durationMs=${Date.now() - startedAt} widgetCount=${items.length} failedCount=${failedCount} - widget batch completed`,
-    );
-
-    return { items };
   }
 }

@@ -1,7 +1,7 @@
 import { FB2_BOOK_FILE_WRITE_FIELDS } from '@bookorbit/types';
 
 import { BOOKORBIT_NS_PREFIX } from '../shared/bookorbit-ns';
-import type { BookWritePayload, BookWritePayloadKey } from '../../interfaces/book-write-payload.interface';
+import { type BookWritePayload, type BookWritePayloadKey, publishedDateText } from '../../interfaces/book-write-payload.interface';
 import {
   type Fb2Element,
   Fb2StructureError,
@@ -262,7 +262,7 @@ export function buildFb2Description(
   const publishedYear = resolvePublishedYear(payload, mask);
   const yearFromPayload = mask.has('publishedYear') && typeof payload.publishedYear === 'number' && Number.isFinite(payload.publishedYear);
   if (isoDate) {
-    slots.set('date', [`${childIndent}<date value="${escapeAttribute(isoDate)}">${escapeText(isoDate)}</date>`]);
+    slots.set('date', [`${childIndent}<date value="${escapeAttribute(isoDate)}">${escapeText(publishedDateText(payload)!)}</date>`]);
     record('publishedDate');
   } else if (publishedYear !== null) {
     slots.set('date', [`${childIndent}<date>${escapeText(publishedYear)}</date>`]);

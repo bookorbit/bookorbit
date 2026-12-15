@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 
 import * as schema from '../src/db/schema';
 import { exchangeDeviceId } from '../src/common/utils/koreader-exchange-device.utils';
-import { createEpubFixture } from './e2e/reader-state-isolation/reader-state-isolation-fixture-builder';
+import { createEpubFixture, createZipArchiveFixture } from './e2e/reader-state-isolation/reader-state-isolation-fixture-builder';
 import {
   authHeader,
   closeReaderStateIsolationE2EContext,
@@ -776,5 +776,106 @@ describe('KOReader annotation exchange (e2e)', { timeout: 120_000 }, () => {
 
     const overview = await ctx.app.inject({ method: 'GET', url: '/api/v1/annotations/overview', headers: authHeader(ctx.adminToken) });
     expect(overview.statusCode).toBe(200);
+  });
+
+  it('rebuilds stale ruby highlights and chapter titles when an existing EPUB syncs', async () => {
+    const xhtml = (body: string) => `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="ja">
+      <head><title>第一章</title></head><body>${body}</body></html>`;
+    const chapter = xhtml(`<p>ここは<ruby>東京<rp>（</rp><rt>とうきょう</rt><rp>）</rp></ruby>です。</p>
+      <p><ruby>東京<rt>とうきょう</rt></ruby>
+      <ruby>都<rt>と</rt></ruby>渋谷区</p><p>ここは東京です。</p>`);
+    const nav = xhtml(`<section><nav epub:type="toc"><ol><li><span>Part 1</span><ol>
+      <li><a href="chapter.xhtml"><ruby>第一章<rt>だいいっしょう</rt></ruby></a></li>
+      </ol></li></ol></nav></section>`);
+    const path = await createZipArchiveFixture(library.folderPath, 'ruby-exchange.epub', [
+      { path: 'mimetype', content: 'application/epub+zip', store: true },
+      {
+        path: 'META-INF/container.xml',
+        content: '<container><rootfiles><rootfile full-path="OPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+      },
+      {
+        path: 'OPS/content.opf',
+        content: `<package version="3.0" unique-identifier="uid" xmlns="http://www.idpf.org/2007/opf">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:uuid:${randomUUID()}</dc:identifier>
+          <dc:title>Ruby Exchange</dc:title><dc:language>ja</dc:language><meta property="dcterms:modified">2026-12-01T00:00:00Z</meta></metadata>
+          <manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>
+          <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest>
+          <spine><itemref idref="chapter"/></spine></package>`,
+      },
+      { path: 'OPS/chapter.xhtml', content: chapter },
+      { path: 'OPS/nav.xhtml', content: nav },
+    ]);
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const file = await locateBookByAbsolutePath(ctx, path);
+    const [bookFile] = await ctx.db.select().from(schema.bookFiles).where(eq(schema.bookFiles.id, file.bookFileId));
+    const hash = bookFile.fileHash!;
+    await ctx.db.insert(schema.bookFileChapters).values({ bookFileId: file.bookFileId, chapterIndex: 0, href: 'OPS/chapter.xhtml' });
+
+    const root = '/body[1]/DocFragment[1]/body[1]';
+    const rubyText = 'ここは東京です。';
+    const browserText = 'ここは東京（とうきょう）です。';
+    const progress = `${root}/p[2]/text()[2].0`;
+    const imported = await exchange([
+      {
+        hash,
+        keys: [],
+        keysComplete: false,
+        changes: [rubyText, browserText].map((text, index) => ({
+          datetime: `2026-06-06 09:00:0${index}`,
+          drawer: 'lighten',
+          color: 'yellow',
+          text,
+          posFormat: 'xpointer',
+          pos0: `${root}/p[1]/text()[1].0`,
+          pos1: `${root}/p[1]/text()[2].3`,
+        })),
+      },
+    ]);
+    expect(imported.results[0].applied.created).toBe(2);
+    const [annotation] = await ctx.db
+      .select()
+      .from(schema.annotations)
+      .where(and(eq(schema.annotations.bookId, file.bookId), eq(schema.annotations.text, rubyText)));
+    await ctx.db.insert(schema.annotationPositions).values({
+      annotationId: annotation.id,
+      userId: annotation.userId,
+      bookFileId: file.bookFileId,
+      format: 'cfi',
+      status: 'failed',
+      converterVersion: 2,
+    });
+
+    const annotations = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/books/${file.bookId}/annotations?readerFileId=${file.bookFileId}`,
+      headers: authHeader(ctx.adminToken),
+    });
+    expect(annotations.statusCode).toBe(200);
+    const highlights = annotations.json();
+    expect(highlights).toHaveLength(2);
+    expect(highlights).toEqual(
+      expect.arrayContaining([rubyText, browserText].map((text) => expect.objectContaining({ text, cfi: 'epubcfi(/6/2!/4/2,/1:0,/3:3)' }))),
+    );
+
+    const synced = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/v1/koreader/syncs/progress',
+      headers: deviceHeaders(),
+      payload: { document: hash, progress, percentage: 0.58, device: 'Ruby exchange', device_id: DEVICE_ID },
+    });
+    expect(synced.statusCode).toBe(200);
+    await expect
+      .poll(() => ctx.db.select().from(schema.bookFileChapters).where(eq(schema.bookFileChapters.bookFileId, file.bookFileId)))
+      .toMatchObject([{ title: '第一章', extractorVersion: 2 }]);
+    const [reading] = await ctx.db.select().from(schema.readingProgress).where(eq(schema.readingProgress.bookFileId, file.bookFileId));
+    expect(reading.cfi).toBe('epubcfi(/6/2!/4/4/5:0)');
+
+    const info = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/epub/${file.bookId}/info?fileId=${file.bookFileId}`,
+      headers: authHeader(ctx.adminToken),
+    });
+    expect(info.statusCode).toBe(200);
+    expect(info.json().toc.children).toEqual([{ label: 'Part 1', children: [{ label: '第一章', href: 'OPS/chapter.xhtml' }] }]);
   });
 });

@@ -1,14 +1,16 @@
 # Read-Aloud EPUB Generation
 
-BookOrbit can combine a plain EPUB with one or more audiobook files and produce an EPUB 3 Media Overlays edition. Generation uses STAlign from `@storyteller/align` with the QuartzNet15x5 CTC model.
+BookOrbit can combine a plain EPUB with one or more audiobook files and produce an EPUB 3 Media Overlays edition. Generation uses STAlign from `@storyteller/align` with the QuartzNet15x5 CTC model, or the MMS model for languages QuartzNet15x5 does not cover.
 
-The API server does not run machine learning work in its own process. It stores and authorizes jobs, validates sources and output, and publishes the generated EPUB. A separate worker performs audio preparation, QuartzNet inference, text alignment, and EPUB generation.
+The API server does not run machine learning work in its own process. It stores and authorizes jobs, validates sources and output, and publishes the generated EPUB. A separate worker performs audio preparation, speech model inference, text alignment, and EPUB generation.
 
 ## Supported languages
 
 QuartzNet15x5 models are available for Arabic, Armenian, Catalan, Chinese, English, Faroese, French, German, Icelandic, Italian, Japanese, Kazakh, Maltese, Polish, Portuguese, Russian, and Spanish.
 
-BookOrbit does not silently switch to a different speech model. A user must select one of these languages before starting a job.
+Other languages, such as Dutch, Swedish, Korean and Hindi, use MMS (`mms-300m-1130-forced-aligner`), a single multilingual model. BookOrbit chooses the model from the narration language and names it in the dialog before the job starts. MMS is slower than QuartzNet15x5, most of all on a CPU. Its one-time download is about 600 MB at half precision, the default on a GPU, and 1.2 GB at full precision, which a CPU always uses.
+
+The worker reports in `/health` which models it runs. A worker from before MMS support offers only the QuartzNet15x5 languages; update it to align the others.
 
 ## How the worker runs a job
 
@@ -67,7 +69,7 @@ The worker image runs on the CPU unless an AMD or Intel GPU is passed in; see [G
 - The book library, read-only, at `/books`.
 - `data/app/read-aloud`, at `/data/read-aloud`. This holds job folders (`jobs/`), the speech model cache (`ghost-story/models/`), and temporary files (`tmp/read-aloud-worker/`, emptied when the worker starts). The worker cannot see the rest of BookOrbit's data folder.
 
-The first job for each language downloads its model, about 190 MB for English, from Storyteller's model registry. Every file is checked against the registry before the model is used, and an interrupted download resumes on the next job instead of leaving a broken model behind. The worker therefore needs outbound HTTPS access the first time a language is used. Keep `data/app/read-aloud` persistent so the model is downloaded only once.
+The first job for each language downloads its model from Storyteller's model registry: about 190 MB for each QuartzNet15x5 language, or MMS once for every other language. Every file is checked against the registry before the model is used, and an interrupted download resumes on the next job instead of leaving a broken model behind. The worker therefore needs outbound HTTPS access the first time a language is used. Keep `data/app/read-aloud` persistent so the model is downloaded only once.
 
 ### Libraries in other folders
 
@@ -143,7 +145,7 @@ pnpm --filter @bookorbit/read-aloud-worker start
 
 ## Hardware acceleration
 
-For local emissions, `READ_ALOUD_CTC_DEVICE` controls where QuartzNet runs:
+For local emissions, `READ_ALOUD_CTC_DEVICE` controls where the speech model runs:
 
 | Value    | Runtime                                                                                                                                                          |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -159,7 +161,7 @@ Optional tuning values are `READ_ALOUD_CTC_DTYPE=fp16|fp32` and `READ_ALOUD_CTC_
 
 ### Remote emissions server
 
-Set `READ_ALOUD_CTC_SERVER_URL` to send processed audio to a [Ghost Story](https://www.npmjs.com/package/@storyteller/ghost-story) server for QuartzNet inference. The BookOrbit worker prepares the audio, marks up the EPUB, downloads the emissions and aligns the book. The inference server needs no access to the library or the job folder.
+Set `READ_ALOUD_CTC_SERVER_URL` to send processed audio to a [Ghost Story](https://www.npmjs.com/package/@storyteller/ghost-story) server for speech model inference. The BookOrbit worker prepares the audio, marks up the EPUB, downloads the emissions and aligns the book. The inference server needs no access to the library or the job folder.
 
 On the inference host, install `ffmpeg` and start the same Ghost Story version listed in `workers/read-aloud/package.json`. For example, on Apple Silicon:
 
@@ -176,7 +178,7 @@ READ_ALOUD_CTC_SERVER_API_KEY=replace-with-server-key
 
 The worker sends processed audiobook audio and the bearer key to this host. Use HTTP on a trusted private network or use HTTPS. In Compose, a mounted secret file can replace the inline key. Mount it into the worker at a path readable by `PUID` and set `READ_ALOUD_CTC_SERVER_API_KEY_FILE` to that path. The Ghost Story server requires the key unless a proxy adds it to the requests.
 
-Remote mode skips the worker's local model download and device check. Set the inference device and batch size on the Ghost Story host. The worker reports `device: cpu` and `deviceCheck: not_checked` in `/health` in this mode.
+For languages without a QuartzNet15x5 model, the Ghost Story host downloads and runs MMS. Remote mode skips the worker's local model download and device check. Set the inference device and batch size on the Ghost Story host. The worker reports `device: cpu` and `deviceCheck: not_checked` in `/health` in this mode.
 
 If the server is unavailable, the emissions stage fails and the job can be retried. The server can reuse uploads that are still in its cache.
 
@@ -241,4 +243,4 @@ The source EPUB and audiobook are not modified.
 
 ## Credits
 
-Thanks to the Storyteller team for the libraries and models behind BookOrbit's EPUB 3 read-alongs. The worker uses `@storyteller/align` to align ebook text with audiobook narration and build the EPUB. It uses `@storyteller/ghost-story` to load the QuartzNet alignment models from Storyteller's model registry. [Storyteller project](https://gitlab.com/storyteller-platform/storyteller)
+Thanks to the Storyteller team for the libraries and models behind BookOrbit's EPUB 3 read-alongs. The worker uses `@storyteller/align` to align ebook text with audiobook narration and build the EPUB. It uses `@storyteller/ghost-story` to load the QuartzNet15x5 and MMS alignment models from Storyteller's model registry. [Storyteller project](https://gitlab.com/storyteller-platform/storyteller)

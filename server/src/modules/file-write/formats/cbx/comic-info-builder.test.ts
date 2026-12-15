@@ -1,5 +1,6 @@
 import { XMLParser } from 'fast-xml-parser';
 
+import type { BookWritePayload } from '../../interfaces/book-write-payload.interface';
 import { buildComicInfoXml } from './comic-info-builder';
 
 const parser = new XMLParser({
@@ -120,6 +121,35 @@ describe('buildComicInfoXml', () => {
     expect(parsed.ComicInfo.StoryArc).toBe('Arc A');
   });
 
+  describe('Series', () => {
+    it.each([
+      { volume: '2016', comicVolumeName: '2016' },
+      { volume: '2', comicVolumeName: 'Batman' },
+      { volume: undefined, comicVolumeName: 'Batman' },
+    ])('keeps the file series when BookOrbit adds only a run year, with Volume $volume', ({ volume, comicVolumeName }) => {
+      const existing = `<ComicInfo><Series>BATMAN</Series>${volume ? `<Volume>${volume}</Volume>` : ''}</ComicInfo>`;
+      const xml = buildComicInfoXml(existing, { seriesName: 'Batman (2016)', comicVolumeName }, new Set(['seriesName', 'comicVolumeName']));
+      const parsed = parser.parse(xml) as { ComicInfo: Record<string, string> };
+
+      expect(parsed.ComicInfo.Series).toBe('BATMAN');
+      expect(parsed.ComicInfo.Volume).toBe(volume);
+    });
+
+    it.each([
+      { existing: null, seriesName: 'Batman (2016)' },
+      { existing: 'Batman (2016)', seriesName: 'Batman (2016)' },
+      { existing: 'Batman (2011)', seriesName: 'Batman (2016)' },
+      { existing: 'Batman', seriesName: 'Batman and Robin (2009)' },
+      { existing: 'Batman', seriesName: null },
+    ])('writes the requested series $seriesName over $existing', ({ existing, seriesName }) => {
+      const existingXml = existing === null ? null : `<ComicInfo><Series>${existing}</Series><Volume>2016</Volume></ComicInfo>`;
+      const xml = buildComicInfoXml(existingXml, { seriesName }, new Set(['seriesName']));
+      const parsed = parser.parse(xml) as { ComicInfo: Record<string, string> };
+
+      expect(parsed.ComicInfo.Series).toBe(seriesName ?? undefined);
+    });
+  });
+
   describe('Volume', () => {
     function volumeOf(comicVolumeName: string, existing: string | null = null): string | undefined {
       const xml = buildComicInfoXml(existing, { comicVolumeName }, new Set(['comicVolumeName']));
@@ -155,7 +185,7 @@ describe('buildComicInfoXml', () => {
   });
 
   describe('publication date', () => {
-    function dateOf(existing: string, payload: { publishedYear?: number | null; publishedDate?: string | null }) {
+    function dateOf(existing: string, payload: Pick<BookWritePayload, 'publishedYear' | 'publishedDate' | 'publishedDatePrecision'>) {
       const xml = buildComicInfoXml(`<ComicInfo>${existing}</ComicInfo>`, payload, new Set(['publishedDate', 'publishedYear']));
       const { Year, Month, Day } = (parser.parse(xml) as { ComicInfo: Record<string, string> }).ComicInfo;
       return [Year, Month, Day];
@@ -163,6 +193,20 @@ describe('buildComicInfoXml', () => {
 
     it('keeps a month without a day while the year stands', () => {
       expect(dateOf('<Year>1991</Year><Month>7</Month>', { publishedYear: 1991 })).toEqual(['1991', '7', undefined]);
+    });
+
+    it('writes a month without a day for an issue known to the month, and removes the day of another date', () => {
+      const july = { publishedDate: '1928-07-01', publishedYear: 1928 };
+      const undated = '<Series>Edge</Series>';
+
+      expect(dateOf(undated, { ...july, publishedDatePrecision: 'month' })).toEqual(['1928', '7', undefined]);
+      expect(dateOf('<Year>1928</Year><Month>7</Month><Day>15</Day>', { ...july, publishedDatePrecision: 'month' })).toEqual([
+        '1928',
+        '7',
+        undefined,
+      ]);
+      expect(dateOf(undated, { ...july, publishedDatePrecision: 'day' })).toEqual(['1928', '7', '1']);
+      expect(dateOf(undated, { ...july, publishedDatePrecision: null })).toEqual(['1928', '7', '1']);
     });
 
     it('drops the month and day when the year changes or a full date was cut to its year', () => {

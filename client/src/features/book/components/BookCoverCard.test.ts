@@ -713,14 +713,17 @@ describe('BookCoverCard', () => {
       await regenerate!.trigger('click')
       await flushPromises()
 
-      expect(fetchMock).toHaveBeenCalledWith('/api/v1/books/42/re-extract-cover', { method: 'POST' })
+      expect(fetchMock).toHaveBeenCalledWith('/api/v1/books/42/re-extract-cover?replaceCustom=true', expect.objectContaining({ method: 'POST' }))
       expect(mockToastError).toHaveBeenCalledWith('Could not regenerate the cover')
       expect(mockBumpVersion).not.toHaveBeenCalled()
       vi.unstubAllGlobals()
     })
 
     it('refreshes the cover after a successful regeneration', async () => {
-      vi.stubGlobal('fetch', vi.fn<() => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true }))
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<() => Promise<Response>>().mockResolvedValue(new Response(JSON.stringify({ processed: 1, updated: 1 }), { status: 201 })),
+      )
       const wrapper = mountCard({ book: makeBook({ id: 42 }) })
       const regenerate = wrapper.findAll('[data-testid="dropdown-item"]').find((item) => item.text().trim() === 'Regenerate Cover')
 
@@ -729,6 +732,30 @@ describe('BookCoverCard', () => {
 
       expect(mockBumpVersion).toHaveBeenCalledWith(42)
       expect(mockToastError).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it('reports zero updates for the displayed audiobook slot and keeps its cover', async () => {
+      const fetchMock = vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValue(new Response(JSON.stringify({ processed: 1, updated: 0 }), { status: 201 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const book = makeBook({
+        id: 42,
+        files: [makeFile({ id: 10, format: 'epub', role: 'primary' }), makeFile({ id: 11, format: 'm4b', role: 'content' })],
+      })
+      const wrapper = mountCard({ book, mediaKind: 'audiobook' })
+      const regenerate = wrapper.findAll('[data-testid="dropdown-item"]').find((item) => item.text().trim() === 'Regenerate Cover')
+
+      await regenerate!.trigger('click')
+      await flushPromises()
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/books/42/re-extract-cover?replaceCustom=true&medium=audio',
+        expect.objectContaining({ method: 'POST' }),
+      )
+      expect(mockToastError).toHaveBeenCalledWith('No usable cover could be retrieved from the file. The cover was not changed.')
+      expect(mockBumpVersion).not.toHaveBeenCalled()
       vi.unstubAllGlobals()
     })
   })

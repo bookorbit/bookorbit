@@ -14,6 +14,8 @@ export interface BookFacts {
 interface FieldSpec {
   /** `book_metadata` properties copied as one unit. Empty for list fields stored in their own tables. */
   columns: string[];
+  /** Copied with `columns`, and never a reason to call the field filled: what an issue's date or number also says. */
+  carries?: string[];
   /** Lock fields guarding it (`BOOK_METADATA_LOCK_FIELDS`). */
   locks: string[];
   /** Follows the book that owns the audio content when there is one. */
@@ -26,12 +28,20 @@ export const BOOK_MERGE_FIELD_SPECS: Record<BookMergeField, FieldSpec> = {
   authors: { columns: [], locks: ['authors'] },
   description: { columns: ['description'], locks: ['description'] },
   publisher: { columns: ['publisher'], locks: ['publisher'] },
-  publishedYear: { columns: ['publishedDate', 'publishedYear'], locks: ['publishedYear'] },
+  publishedYear: {
+    columns: ['publishedDate', 'publishedYear'],
+    carries: ['publishedDatePrecision', 'issueEndDate', 'issueLabel', 'issueSpecial'],
+    locks: ['publishedYear'],
+  },
   editionName: { columns: ['editionName'], locks: ['editionName'] },
   originalPublishedYear: { columns: ['originalPublishedYear'], locks: ['originalPublishedYear'] },
   language: { columns: ['language'], locks: ['language'] },
   pageCount: { columns: ['pageCount'], locks: ['pageCount'] },
-  series: { columns: ['seriesId', 'seriesName', 'seriesIndex', 'seriesUnit', 'seriesVolumeIndex'], locks: ['seriesName', 'seriesIndex'] },
+  series: {
+    columns: ['seriesId', 'seriesName', 'seriesIndex', 'seriesUnit', 'seriesVolumeIndex'],
+    carries: ['issueNumberEnd'],
+    locks: ['seriesName', 'seriesIndex'],
+  },
   isbn: { columns: ['isbn10', 'isbn13'], locks: ['isbn13', 'isbn10'] },
   narrators: { columns: [], locks: ['narrators'], followsAudio: true },
   googleBooksId: { columns: ['googleBooksId'], locks: ['googleBooksId'] },

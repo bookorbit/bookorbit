@@ -363,7 +363,7 @@ export class BookRequestService {
         title: 'New book request',
         message: `${subject.name} requested "${row.title}"`,
         actionUrl: '/requests?tab=all',
-        meta: { requestId: row.id },
+        meta: { requestId: row.id, bookTitle: row.title, requesterName: subject.name },
       });
     }
 
@@ -704,7 +704,7 @@ export class BookRequestService {
       message:
         waiting.length > 1 ? `${subject.name} requested "${lead.title}" as an ebook and an audiobook` : `${subject.name} requested "${lead.title}"`,
       actionUrl: '/requests?tab=all',
-      meta: { requestId: lead.id },
+      meta: { requestId: lead.id, bookTitle: lead.title, requesterName: subject.name, bothFormats: waiting.length > 1 },
     });
   }
 
@@ -768,7 +768,7 @@ export class BookRequestService {
       title: 'Book request approved',
       message: `"${existing.title}" was approved: ${user.name} is fetching it`,
       actionUrl: '/requests',
-      meta: { requestId: existing.id },
+      meta: { requestId: existing.id, bookTitle: existing.title, fetcherName: user.name },
     });
 
     this.gateway.emitChanged();
@@ -1288,7 +1288,7 @@ export class BookRequestService {
       title: 'Book request approved',
       message: `"${joined.request.title}" was approved`,
       actionUrl: '/requests',
-      meta: { requestId: id },
+      meta: { requestId: id, bookTitle: joined.request.title },
     });
 
     this.automation.considerRequest(id);
@@ -1479,8 +1479,8 @@ export class BookRequestService {
     await this.notifier.notifyInterested(id, NotificationType.BookRequestRejected, {
       title: 'Book request rejected',
       message: dto.decisionNote?.trim() ? `"${joined.request.title}": ${dto.decisionNote.trim()}` : `"${joined.request.title}" was rejected`,
-      actionUrl: '/requests',
-      meta: { requestId: id },
+      actionUrl: `/requests/${id}?tab=mine`,
+      meta: { requestId: id, bookTitle: joined.request.title, note: dto.decisionNote?.trim() || null },
     });
 
     return this.getOne(id, user);
@@ -1554,7 +1554,7 @@ export class BookRequestService {
     await this.notifier.notifyBookAvailable(id, dto.matchedBookId ?? null, {
       title: 'Your requested book is available',
       message: `"${joined.request.title}" is ready`,
-      meta: { requestId: id, bookId: dto.matchedBookId ?? null },
+      meta: { requestId: id, bookId: dto.matchedBookId ?? null, bookTitle: joined.request.title },
     });
     // Closing one half of a pair by hand still tells the other half where it belongs.
     if (dto.matchedBookId != null && (await this.companions.handOn(joined.request, dto.matchedBookId))) this.gateway.emitChanged();

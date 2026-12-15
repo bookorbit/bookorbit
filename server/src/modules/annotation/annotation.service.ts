@@ -58,7 +58,7 @@ export class AnnotationService {
     const [{ items, total }, statsResult, chapters] = await Promise.all([
       this.annotationRepo.findPaginated(bookId, user.id, filters, sort, page, pageSize),
       this.annotationRepo.getStats(bookId, user.id, filters),
-      this.annotationRepo.getDistinctChapters(bookId, user.id),
+      query.annotationId == null ? this.annotationRepo.getDistinctChapters(bookId, user.id) : null,
     ]);
 
     const readerItems = query.readerFileId != null ? await this.conversionService.projectReaderPositions(items, query.readerFileId) : items;
@@ -92,7 +92,7 @@ export class AnnotationService {
       pageSize,
       stats: {
         ...statsResult,
-        chapters,
+        chapters: chapters ?? statsResult.chapterBreakdown.flatMap(({ title }) => (title == null ? [] : [title])),
       },
     };
   }
@@ -171,6 +171,7 @@ export class AnnotationService {
 
   private buildFilters(query: AnnotationQueryDto): AnnotationFilters {
     return {
+      ...(query.annotationId != null && { annotationId: query.annotationId }),
       colors: query.colors
         ? query.colors
             .split(',')

@@ -34,6 +34,8 @@ describe('BookmarkResponseDto', () => {
       clientId: '0d2a4c8e-7b1f-4f55-9c3a-6e1b2d9f0a47',
       origin: 'web',
       chapterId: null,
+      bookFileId: null,
+      pageIndex: null,
     });
     expect(dto).not.toHaveProperty('userId');
     expect(dto).not.toHaveProperty('devicePos');
@@ -57,6 +59,41 @@ describe('BookmarkResponseDto', () => {
     } as never);
 
     expect(dto).toMatchObject({ note: 'Why I marked this', origin: 'koreader', chapterId: 'chapter-3', title: 'Renamed' });
+  });
+
+  it('carries the file and zero-based page of a PDF page bookmark', () => {
+    const dto = BookmarkResponseDto.from({
+      id: 12,
+      clientId: '0d2a4c8e-7b1f-4f55-9c3a-6e1b2d9f0a47',
+      userId: 7,
+      bookId: 5,
+      bookFileId: 31,
+      cfi: null,
+      title: 'Page 43',
+      note: null,
+      chapterId: null,
+      positionSeconds: null,
+      pageIndex: 42,
+      pageno: null,
+      origin: 'web',
+      createdAt: new Date('2026-02-01T00:00:00Z'),
+      updatedAt: new Date('2026-02-01T00:00:00Z'),
+    } as never);
+
+    expect(dto).toMatchObject({ id: 12, cfi: null, positionSeconds: null, bookFileId: 31, pageIndex: 42, origin: 'web' });
+  });
+
+  it('reports a page index of zero as zero, not as absent', () => {
+    const dto = BookmarkResponseDto.from({ id: 12, userId: 7, bookId: 5, bookFileId: 31, pageIndex: 0, cfi: null, title: 'First page' } as never);
+
+    expect(dto.pageIndex).toBe(0);
+  });
+
+  it('answers null file and page for a CFI bookmark with neither', () => {
+    const dto = BookmarkResponseDto.from({ id: 9, userId: 7, bookId: 5, cfi: 'epubcfi(/6/2)', title: 'Chapter 1' } as never);
+
+    expect(dto.bookFileId).toBeNull();
+    expect(dto.pageIndex).toBeNull();
   });
 
   it('preserves provided CFI and position seconds values', () => {

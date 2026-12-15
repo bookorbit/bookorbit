@@ -10,9 +10,8 @@ import {
   type CoverMedium,
 } from '@bookorbit/types';
 import { randomUUID } from 'crypto';
-import { access, copyFile, cp, link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'fs/promises';
+import { access, copyFile, cp, link, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'fs/promises';
 import { basename, join } from 'path';
-import sharp from 'sharp';
 
 import {
   COVER_CUSTOM_FILE_PREFIX,
@@ -26,9 +25,10 @@ import {
   isCustomBookCoverFileName,
   isExtractedBookCoverFileName,
 } from '../../common/book-cover-storage';
+import { FileLockService } from '../../common/services/file-lock.service';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { isReadAlongBookFile } from '../../common/utils/primary-file-selection.utils';
-import { generateDisplayCover, generateThumbnail, imageExt, normalizeProgressiveJpeg } from '../metadata/lib/cover';
+import { generateDisplayCover, generateThumbnail, imageExt, normalizeProgressiveJpeg, openCoverImage, withoutPngText } from '../metadata/lib/cover';
 import { BookCoverEventsService } from './book-cover-events.service';
 import { classifyCoverShape } from './cover-shape';
 import {
@@ -75,6 +75,10 @@ export function pickCoverVersions(bookIds: readonly number[], versions: Readonly
 // A grid of books with missing thumbnails would otherwise resize every cover at once.
 const THUMBNAIL_REPAIR_CONCURRENCY = 4;
 
+function coverWriteLockKey(bookId: number): string {
+  return `cover:${bookId}`;
+}
+
 @Injectable()
 export class BookCoverStore {
   private readonly logger = new Logger(BookCoverStore.name);
@@ -88,6 +92,7 @@ export class BookCoverStore {
     config: ConfigService,
     private readonly repository: BookCoverStoreRepository,
     private readonly events: BookCoverEventsService,
+    private readonly fileLocks: FileLockService,
   ) {
     this.appDataPath = config.getOrThrow<string>('storage.appDataPath');
   }
@@ -112,6 +117,10 @@ export class BookCoverStore {
   }
 
   async saveExtracted(bookId: number, medium: CoverMedium, bytes: Buffer, options: SaveOptions): Promise<boolean> {
+    return this.fileLocks.withLock(coverWriteLockKey(bookId), () => this.saveExtractedLocked(bookId, medium, bytes, options));
+  }
+
+  private async saveExtractedLocked(bookId: number, medium: CoverMedium, bytes: Buffer, options: SaveOptions): Promise<boolean> {
     const context = await this.convertedContext(bookId);
     if (this.isLocked(context, medium)) return false;
     const currentSlot = this.slotFor(context, medium);
@@ -137,26 +146,31 @@ export class BookCoverStore {
       return true;
     }
 
-    await this.replaceServedArtifacts(dir, COVER_EXTRACTED_FILE_PREFIX, bytes);
-    if (options.overwrite === true || replaceMissingCustom) await this.deleteFilesByPrefix(dir, COVER_CUSTOM_FILE_PREFIX);
-    const now = new Date();
-    await this.repository.applySlotMutation(
-      bookId,
-      medium,
-      context.media,
-      {
-        kind: 'upsert',
-        row: {
-          source: 'extracted',
-          origin: options.origin,
-          width: dimensions.width,
-          height: dimensions.height,
-          updatedAt: now,
-          dormantSince: null,
+    const thumbnail = await generateThumbnail(bytes);
+    const replace = async () => {
+      await this.replaceServedArtifacts(dir, COVER_EXTRACTED_FILE_PREFIX, bytes, thumbnail);
+      if (options.overwrite === true || replaceMissingCustom) await this.deleteFilesByPrefix(dir, COVER_CUSTOM_FILE_PREFIX);
+      const now = new Date();
+      await this.repository.applySlotMutation(
+        bookId,
+        medium,
+        context.media,
+        {
+          kind: 'upsert',
+          row: {
+            source: 'extracted',
+            origin: options.origin,
+            width: dimensions.width,
+            height: dimensions.height,
+            updatedAt: now,
+            dormantSince: null,
+          },
         },
-      },
-      { bumpBook: options.backfill !== true, servedBytesChanged: true, updatedAt: now },
-    );
+        { bumpBook: options.backfill !== true, servedBytesChanged: true, updatedAt: now },
+      );
+    };
+    if (options.overwrite === true && customFile) await this.replaceWithCoverBackup(bookId, medium, dir, files, replace);
+    else await replace();
     this.emitChanged(context, options.backfill);
     return true;
   }
@@ -167,19 +181,29 @@ export class BookCoverStore {
     bytes: Buffer,
     options: { origin?: BookCoverOrigin; backfill?: boolean } = {},
   ): Promise<boolean> {
+    return this.fileLocks.withLock(coverWriteLockKey(bookId), () => this.saveCustomLocked(bookId, medium, bytes, options));
+  }
+
+  private async saveCustomLocked(
+    bookId: number,
+    medium: CoverMedium,
+    bytes: Buffer,
+    options: { origin?: BookCoverOrigin; backfill?: boolean },
+  ): Promise<boolean> {
     const context = await this.convertedContext(bookId);
     if (this.isLocked(context, medium)) return false;
     let coverBytes: Buffer;
     try {
-      coverBytes = await normalizeProgressiveJpeg(bytes);
-      await sharp(coverBytes, { failOn: 'error' }).metadata();
+      coverBytes = withoutPngText(await normalizeProgressiveJpeg(bytes));
+      await openCoverImage(coverBytes, 'error').metadata();
     } catch {
       throw new BadRequestException('Invalid image file');
     }
     const dimensions = await this.measure(coverBytes);
+    const thumbnail = await generateThumbnail(coverBytes);
     const dir = bookCoverSlotDirPath(this.appDataPath, bookId, medium);
     await mkdir(dir, { recursive: true });
-    await this.replaceServedArtifacts(dir, COVER_CUSTOM_FILE_PREFIX, coverBytes);
+    await this.replaceServedArtifacts(dir, COVER_CUSTOM_FILE_PREFIX, coverBytes, thumbnail);
     const now = new Date();
     await this.repository.applySlotMutation(
       bookId,
@@ -203,6 +227,10 @@ export class BookCoverStore {
   }
 
   async revert(bookId: number, medium: CoverMedium, options: { backfill?: boolean } = {}): Promise<BookCoverSource | null> {
+    return this.fileLocks.withLock(coverWriteLockKey(bookId), () => this.revertLocked(bookId, medium, options));
+  }
+
+  private async revertLocked(bookId: number, medium: CoverMedium, options: { backfill?: boolean }): Promise<BookCoverSource | null> {
     const context = await this.convertedContext(bookId);
     if (this.isLocked(context, medium)) return (this.slotFor(context, medium)?.source as BookCoverSource | undefined) ?? null;
     const dir = bookCoverSlotDirPath(this.appDataPath, bookId, medium);
@@ -396,8 +424,8 @@ export class BookCoverStore {
     return this.faceMedium(context);
   }
 
-  async faceMediumFor(bookId: number): Promise<CoverMedium> {
-    const context = await this.requireContext(bookId);
+  async faceMediumFor(bookId: number, options?: { convertLegacy?: boolean }): Promise<CoverMedium> {
+    const context = options?.convertLegacy ? await this.convertedContext(bookId) : await this.requireContext(bookId);
     return this.servedFace(this.faceMedium(context), context.slots, context.media);
   }
 
@@ -888,9 +916,17 @@ export class BookCoverStore {
       const display = await generateDisplayCover(await readFile(coverPath));
       if (!display) return coverPath;
       await writeFile(tempPath, display);
-      // A cover replaced while this copy was made would look older than it and never be redrawn.
-      if ((await stat(coverPath)).mtimeMs !== coverMtimeMs) return coverPath;
-      await rename(tempPath, displayPath);
+      const result = await this.fileLocks.withLock(coverWriteLockKey(bookId), async () => {
+        // Recheck the preferred file while holding the write lock so a stale copy cannot outlive a replacement.
+        const dir = bookCoverSlotDirPath(this.appDataPath, bookId, medium);
+        const current = findPreferredBookCoverFileName(await this.readDirIfExists(dir));
+        if (!current) return coverPath;
+        const currentPath = join(dir, current);
+        if (currentPath !== coverPath || (await stat(currentPath)).mtimeMs !== coverMtimeMs) return currentPath;
+        await rename(tempPath, displayPath);
+        return displayPath;
+      });
+      if (result !== displayPath) return result;
       this.logger.debug(
         `[cover.display] [end] bookId=${bookId} medium=${medium} durationMs=${Date.now() - startedAt} bytes=${display.length} - display cover made`,
       );
@@ -993,6 +1029,45 @@ export class BookCoverStore {
     }
   }
 
+  private async replaceWithCoverBackup(
+    bookId: number,
+    medium: CoverMedium,
+    dir: string,
+    files: string[],
+    replace: () => Promise<void>,
+  ): Promise<void> {
+    // The slot row commits after the files are published. Keep the custom cover recoverable if either write fails.
+    const startedAt = Date.now();
+    const isCoverArtifact = (file: string) =>
+      isCustomBookCoverFileName(file) || isExtractedBookCoverFileName(file) || file === COVER_THUMBNAIL_FILE_NAME || file === COVER_DISPLAY_FILE_NAME;
+    const original = new Set(files.filter(isCoverArtifact));
+    const backup = await mkdtemp(join(dir, '.cover-backup-'));
+    let preserveBackup = false;
+    try {
+      for (const file of original) await this.linkOrCopy(join(dir, file), join(backup, file));
+      try {
+        await rm(join(dir, COVER_DISPLAY_FILE_NAME), { force: true });
+        await replace();
+      } catch (error) {
+        try {
+          for (const file of original) await rename(join(backup, file), join(dir, file));
+          const added = (await readdir(dir)).filter((file) => isCoverArtifact(file) && !original.has(file));
+          for (const file of added) await rm(join(dir, file), { force: true });
+        } catch (rollbackError) {
+          preserveBackup = true;
+          const errorClass = rollbackError instanceof Error ? rollbackError.name : 'Error';
+          const message = sanitizeLogValue(rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
+          this.logger.error(
+            `[cover.replace] [fail] bookId=${bookId} medium=${medium} durationMs=${Date.now() - startedAt} errorClass=${errorClass} error="${message}" - cover restore failed, backup retained`,
+          );
+        }
+        throw error;
+      }
+    } finally {
+      if (!preserveBackup) await rm(backup, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
   private async writeThumbnailAtomically(dir: string, bytes: Buffer): Promise<void> {
     const thumbnail = await generateThumbnail(bytes);
     await this.writeThumbnailBytesAtomically(dir, thumbnail);
@@ -1008,8 +1083,7 @@ export class BookCoverStore {
     }
   }
 
-  private async replaceServedArtifacts(dir: string, prefix: string, coverBytes: Buffer): Promise<void> {
-    const thumbnail = await generateThumbnail(coverBytes);
+  private async replaceServedArtifacts(dir: string, prefix: string, coverBytes: Buffer, thumbnail: Buffer): Promise<void> {
     const ext = imageExt(coverBytes);
     const finalCoverPath = join(dir, `${prefix}${ext}`);
     const tempId = randomUUID();
@@ -1028,7 +1102,7 @@ export class BookCoverStore {
 
   private async measure(bytes: Buffer): Promise<{ width: number | null; height: number | null }> {
     try {
-      const metadata = await sharp(bytes, { failOn: 'none' }).metadata();
+      const metadata = await openCoverImage(bytes, 'none').metadata();
       return { width: metadata.width ?? null, height: metadata.height ?? null };
     } catch {
       return { width: null, height: null };

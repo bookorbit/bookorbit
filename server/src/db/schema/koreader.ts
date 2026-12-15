@@ -284,6 +284,7 @@ export const bookFileChapters = pgTable(
     title: varchar('title', { length: 500 }),
     href: varchar('href', { length: 1000 }),
     spineIndex: integer('spine_index'),
+    extractorVersion: integer('extractor_version').notNull().default(1),
   },
   (t) => [
     uniqueIndex('book_file_chapters_book_file_id_chapter_index_uidx').on(t.bookFileId, t.chapterIndex),

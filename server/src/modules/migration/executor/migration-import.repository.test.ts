@@ -72,7 +72,7 @@ describe('MigrationImportRepository', () => {
     const repo = new MigrationImportRepository(db as never, seriesIdentity as never, seriesMemberships as never);
     await repo.batchUpsertBookMetadata([{ bookId: 1, seriesName: '  Dune  ' }]);
 
-    expect(seriesIdentity.resolveMetadataPatch).toHaveBeenCalledWith({ bookId: 1, seriesName: '  Dune  ' }, db);
+    expect(seriesIdentity.resolveMetadataPatch).toHaveBeenCalledWith({ bookId: 1, seriesName: '  Dune  ' }, db, { bookIds: [1] });
     expect(seriesMemberships.syncPrimaryFromMetadata).toHaveBeenCalledWith(1, db);
     expect(values).toHaveBeenCalledWith({ bookId: 1, seriesName: 'Dune', seriesId: 88 });
     expect(onConflictDoUpdate).toHaveBeenCalledWith(
@@ -83,6 +83,59 @@ describe('MigrationImportRepository', () => {
         }),
       }),
     );
+  });
+
+  describe('imported dates', () => {
+    function importRepo() {
+      const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+      const db = { insert: vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ onConflictDoUpdate }) }) };
+      const seriesMemberships = { syncPrimaryFromMetadata: vi.fn().mockResolvedValue([]), syncOrderDates: vi.fn().mockResolvedValue(undefined) };
+      const repo = new MigrationImportRepository(db as never, undefined, seriesMemberships as never);
+      const conflictSet = () => onConflictDoUpdate.mock.calls[0]![0].set as Record<string, never>;
+      return { repo, db, seriesMemberships, conflictSet };
+    }
+
+    it.each(['batch', 'single'])('moves an issue along when only its date is imported: %s', async (path) => {
+      const { repo, db, seriesMemberships } = importRepo();
+
+      if (path === 'batch') await repo.batchUpsertBookMetadata([{ bookId: 4, publishedDate: '1928-07-15' }]);
+      else await repo.upsertBookMetadata(4, { publishedYear: 1928 });
+
+      expect(seriesMemberships.syncOrderDates).toHaveBeenCalledExactlyOnceWith([4], db);
+      expect(seriesMemberships.syncPrimaryFromMetadata).not.toHaveBeenCalled();
+    });
+
+    it('leaves the order alone when neither a date nor a series is imported', async () => {
+      const { repo, seriesMemberships } = importRepo();
+
+      await repo.batchUpsertBookMetadata([{ bookId: 4, title: 'Amazing Stories' }]);
+
+      expect(seriesMemberships.syncOrderDates).not.toHaveBeenCalled();
+      expect(seriesMemberships.syncPrimaryFromMetadata).not.toHaveBeenCalled();
+    });
+
+    it('drops the precision and end of the date an imported one replaces', async () => {
+      const { repo, conflictSet } = importRepo();
+
+      await repo.upsertBookMetadata(4, { publishedDate: '1928-07-15' });
+
+      const dialect = new PgDialect();
+      expect(dialect.sqlToQuery(conflictSet().publishedDatePrecision)).toMatchObject({
+        sql: `CASE WHEN "book_metadata"."published_date" IS NOT DISTINCT FROM $1::date AND true THEN "book_metadata"."published_date_precision" END`,
+        params: ['1928-07-15'],
+      });
+      expect(dialect.sqlToQuery(conflictSet().issueEndDate).sql).toBe(
+        `CASE WHEN "book_metadata"."published_date" IS NOT DISTINCT FROM $1::date AND true THEN "book_metadata"."issue_end_date" END`,
+      );
+    });
+
+    it('says nothing of precision when no date is imported', async () => {
+      const { repo, conflictSet } = importRepo();
+
+      await repo.upsertBookMetadata(4, { title: 'Amazing Stories' });
+
+      expect(conflictSet()).toEqual({ title: 'Amazing Stories' });
+    });
   });
 
   function ratingClearDb() {

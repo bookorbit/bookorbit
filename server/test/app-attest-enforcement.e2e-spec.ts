@@ -67,19 +67,10 @@ const GUARDED_ROUTES: Array<[method: string, path: string]> = [
 ];
 
 /**
- * Guarded routes that, outside production, also accept a request with no assertion at all, each
- * with a body that passes validation and the answer that shows the request got past the guard:
- * no such book file, a photo that is not an image, or a recap with more passages than it reads.
+ * Guarded routes that also accept a request with no assertion outside production. The status
+ * shows that each valid request reached its handler.
  */
 const UNSIGNED_OUTSIDE_PRODUCTION: Array<[method: string, path: string, body: object | undefined, status: number]> = [
-  ['GET', '/mobile/books/files/1/story-guide?format=1', undefined, 404],
-  ['GET', '/mobile/books/files/1/story-guide/fixes', undefined, 404],
-  [
-    'PUT',
-    `/mobile/books/files/1/story-guide/fixes/${ID}`,
-    { kind: 'hide', target: { key: 'tom', names: [] }, data: {}, updatedAt: '2026-11-10T10:00:00.000Z' },
-    404,
-  ],
   ['POST', '/mobile/vision-scan', { kind: 'cover', image: 'AAAA' }, 400],
   ['POST', '/mobile/reading-help', { kind: 'recap-note', fileId: 1, language: 'en', passages: ['He came in.', 'She left.'] }, 400],
 ];
@@ -110,6 +101,28 @@ const THIRD_PARTY_PROGRESS_ROUTES: Array<[method: string, path: string]> = [
   ['DELETE', '/books/files/1/progress'],
 ];
 
+const STORY_GUIDE_SESSION_ROUTES: Array<[method: string, path: string]> = [
+  ['GET', '/books/1/story-guide'],
+  ['POST', '/books/1/story-guide'],
+  ['DELETE', '/books/1/story-guide'],
+  ['POST', '/books/1/story-guide/retry'],
+  ['POST', '/books/1/story-guide/cancel'],
+  ['POST', '/books/1/story-guide/match'],
+  ['POST', '/books/generation/story-guides'],
+  ['POST', '/books/generation/story-guides/preview'],
+  ['GET', '/ai/jobs'],
+  ['POST', '/ai/jobs/actions'],
+  ['GET', '/jobs'],
+  ['GET', '/jobs/summary'],
+  ['POST', '/jobs/actions'],
+  ['GET', '/admin/ai/features/story-guides'],
+  ['GET', '/admin/ai/features/story-guides/guides'],
+  ['GET', '/admin/ai/features/story-guides/history'],
+  ['POST', '/admin/ai/features/story-guides/delete-all'],
+  ['GET', '/admin/ai/features/story-guides/speeds'],
+  ['POST', '/admin/ai/features/story-guides/speeds/reset'],
+];
+
 describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
   let ctx: E2EContext;
 
@@ -131,6 +144,20 @@ describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
       ...(hasBody ? { payload: '{}' } : {}),
     });
   }
+
+  it.each([
+    ['GET', '/books/1/story-guide/export'],
+    ['GET', '/books/1/story-guide/file'],
+    ['POST', '/books/1/story-guide/previous/restore'],
+    ['POST', '/story-guides/export/preview'],
+    ['POST', '/story-guides/export'],
+    ['GET', '/story-guides/imports'],
+    ['POST', '/story-guides/imports'],
+  ])('has no story guide transfer route for %s %s', async (method, path) => {
+    const response = await send(method, path);
+    expect(response.statusCode).toBe(404);
+    expect(response.json<{ message: string }>().message).toBe(`Cannot ${method} /api/v1${path}`);
+  });
 
   it('refuses every guarded route that carries no assertion', async () => {
     const failures: string[] = [];
@@ -171,7 +198,7 @@ describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
     expect(failures).toEqual([]);
   });
 
-  it('refuses an unrestricted API key on every guarded route and on attestation registration', async () => {
+  it('refuses an unrestricted API key on attested routes, attestation registration and Story Guide controls', async () => {
     const created = await ctx.app.inject({
       method: 'POST',
       url: '/api/v1/api-keys',
@@ -191,7 +218,13 @@ describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
       expect(me.statusCode).toBe(200);
       expect(me.json()).toMatchObject({ authenticationMethod: 'api_key', isSuperuser: true });
 
-      const routes = [...GUARDED_ROUTES, ['POST', '/app-attest/challenges'], ['POST', '/app-attest/keys'], ['POST', '/app-attest/android-keys']];
+      const routes = [
+        ...GUARDED_ROUTES,
+        ...STORY_GUIDE_SESSION_ROUTES,
+        ['POST', '/app-attest/challenges'],
+        ['POST', '/app-attest/keys'],
+        ['POST', '/app-attest/android-keys'],
+      ];
       for (const [method, path] of routes) {
         const response = await send(method, path, headers);
         const errorCode = response.json<{ errorCode?: string }>().errorCode;
@@ -315,21 +348,39 @@ describe('App Attest enforcement outside production (e2e)', { timeout: TIMEOUT }
     expect(registration.statusCode).toBe(201);
     expect(registration.json()).toEqual({ keyId: chain.keyId, environment: 'development' });
 
-    const path = '/notebook/overview';
     const timestamp = String(Date.now());
-    const nonce = randomBytes(16).toString('base64url');
-    const clientData = androidAttestClientData('GET', `/api/v1${path}`, timestamp, appAttestBodySha256(Buffer.alloc(0)), nonce);
-    const headers = {
-      'x-bookorbit-attest-key': chain.keyId,
-      'x-bookorbit-attest-assertion': androidAssertion(clientData, chain.leafKey).toString('base64'),
-      'x-bookorbit-attest-time': timestamp,
-      'x-bookorbit-attest-nonce': nonce,
-    };
+    function assertionHeaders(method: string, path: string, body?: object) {
+      const nonce = randomBytes(16).toString('base64url');
+      const clientData = androidAttestClientData(
+        method,
+        `/api/v1${path}`,
+        timestamp,
+        appAttestBodySha256(Buffer.from(body ? JSON.stringify(body) : '')),
+        nonce,
+      );
+      return {
+        'x-bookorbit-attest-key': chain.keyId,
+        'x-bookorbit-attest-assertion': androidAssertion(clientData, chain.leafKey).toString('base64'),
+        'x-bookorbit-attest-time': timestamp,
+        'x-bookorbit-attest-nonce': nonce,
+      };
+    }
+
+    const path = '/notebook/overview';
+    const headers = assertionHeaders('GET', path);
 
     expect((await send('GET', path, undefined, headers)).statusCode).toBe(200);
     const replay = await send('GET', path, undefined, headers);
     expect(replay.statusCode).toBe(403);
     expect((replay.json() as { errorCode?: string }).errorCode).toBe('APP_ATTEST_INVALID');
+
+    for (const [method, guidePath] of GUARDED_ROUTES.filter(([, route]) => route.includes('/story-guide'))) {
+      const body =
+        method === 'PUT' ? { kind: 'hide', target: { key: 'tom', names: [] }, data: {}, updatedAt: '2026-11-10T10:00:00.000Z' } : undefined;
+      const response = await send(method, guidePath, body, assertionHeaders(method, guidePath, body));
+      expect(response.statusCode, `${method} ${guidePath}`).toBe(403);
+      expect(response.json()).toMatchObject({ errorCode: 'APP_ATTEST_INVALID' });
+    }
   });
 });
 

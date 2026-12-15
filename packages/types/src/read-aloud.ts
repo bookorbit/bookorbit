@@ -56,7 +56,141 @@ export const READ_ALOUD_QUARTZNET_LANGUAGES = [
   "zh",
 ] as const;
 
-export type ReadAloudQuartzNetLanguage = (typeof READ_ALOUD_QUARTZNET_LANGUAGES)[number];
+/**
+ * Narration languages a read-along can be made in. QuartzNet15x5 aligns the languages it has a model
+ * for; MMS, one multilingual model, aligns the rest. Storyteller's list for MMS, written as the
+ * canonical subtags `Intl.Locale` produces (fil, jv) and with nb beside no, since metadata uses both.
+ */
+export const READ_ALOUD_LANGUAGES = [
+  "af",
+  "am",
+  "ar",
+  "as",
+  "az",
+  "ba",
+  "be",
+  "bg",
+  "bn",
+  "bo",
+  "br",
+  "bs",
+  "ca",
+  "cs",
+  "cy",
+  "da",
+  "de",
+  "el",
+  "en",
+  "es",
+  "et",
+  "eu",
+  "fa",
+  "fi",
+  "fil",
+  "fo",
+  "fr",
+  "gl",
+  "gu",
+  "ha",
+  "haw",
+  "he",
+  "hi",
+  "hr",
+  "ht",
+  "hu",
+  "hy",
+  "id",
+  "is",
+  "it",
+  "ja",
+  "jv",
+  "ka",
+  "kk",
+  "km",
+  "kn",
+  "ko",
+  "la",
+  "lb",
+  "ln",
+  "lo",
+  "lt",
+  "lv",
+  "mg",
+  "mi",
+  "mk",
+  "ml",
+  "mn",
+  "mr",
+  "ms",
+  "mt",
+  "my",
+  "nb",
+  "ne",
+  "nl",
+  "nn",
+  "no",
+  "oc",
+  "pa",
+  "pl",
+  "ps",
+  "pt",
+  "ro",
+  "ru",
+  "sa",
+  "sd",
+  "si",
+  "sk",
+  "sl",
+  "sn",
+  "so",
+  "sq",
+  "sr",
+  "su",
+  "sv",
+  "sw",
+  "ta",
+  "te",
+  "tg",
+  "th",
+  "tk",
+  "tr",
+  "tt",
+  "uk",
+  "ur",
+  "uz",
+  "vi",
+  "yi",
+  "yo",
+  "zh",
+] as const;
+
+export type ReadAloudLanguage = (typeof READ_ALOUD_LANGUAGES)[number];
+
+export const READ_ALOUD_MODELS = ["quartznet15x5", "mms"] as const;
+
+export type ReadAloudModel = (typeof READ_ALOUD_MODELS)[number];
+
+export function isReadAloudModel(value: unknown): value is ReadAloudModel {
+  return (READ_ALOUD_MODELS as readonly unknown[]).includes(value);
+}
+
+const QUARTZNET_LANGUAGE_SET = new Set<string>(READ_ALOUD_QUARTZNET_LANGUAGES);
+
+/** QuartzNet15x5 when it has a model for the language, since it is many times faster; MMS otherwise. */
+export function readAloudModelFor(language: string): ReadAloudModel {
+  let subtag: string;
+  try {
+    subtag = new Intl.Locale(language).language;
+  } catch {
+    return "mms";
+  }
+  return QUARTZNET_LANGUAGE_SET.has(subtag) ? "quartznet15x5" : "mms";
+}
+
+/** Models a worker reports in `/health`; one released before MMS support runs only QuartzNet15x5. */
+export function readAloudWorkerModels(health: Pick<ReadAloudWorkerHealth, "models">): ReadAloudModel[] {
+  return Array.isArray(health.models) ? health.models.filter(isReadAloudModel) : ["quartznet15x5"];
+}
 
 /** The most audio files one job takes; server and worker both enforce it. */
 export const READ_ALOUD_MAX_AUDIO_FILES = 2000;
@@ -256,8 +390,8 @@ export interface ReadAloudAppInfo {
 }
 
 export type ReadAloudCapability = {
-  model: "quartznet15x5";
-  supportedLanguages: ReadAloudQuartzNetLanguage[];
+  /** Narration languages the worker can align; each runs on `readAloudModelFor(language)`. */
+  supportedLanguages: ReadAloudLanguage[];
   workerConfigured: boolean;
   workerAvailable: boolean;
   /** The worker's resolved accelerator, when it is reachable. */
@@ -346,6 +480,7 @@ export type ReadAloudJobEventsResponse = {
  * Bytes of emissions per second of audio. Measured 2026-10-01 for quartznet15x5_en at 2,911 B/s
  * (dense fp16 frames, 29 classes at 50 frames per second, plus headers). Vocabularies above 128
  * classes (zh, ja) are stored as sparse top-16 frames of 64 bytes, 3,200 B/s, which this covers.
+ * MMS, one vocabulary for every language, measured 3,098 B/s on 2026-12-06.
  */
 export const READ_ALOUD_EMISSION_BYTES_PER_SECOND = 3_200;
 
@@ -403,7 +538,7 @@ export type ReadAloudWorkerRequest = {
   workDir: string;
   language: string;
   granularity: ReadAloudGranularity;
-  model: "quartznet15x5";
+  model: ReadAloudModel;
   sourceBytes: number;
   /** Total duration of the selected audio, used for the disk estimate; null when unknown. */
   audioDurationSeconds: number | null;
@@ -460,4 +595,6 @@ export type ReadAloudWorkerHealth = {
   freeBytes: number | null;
   platform: string;
   architecture: string;
+  /** Speech models the worker runs. Workers released before MMS support omit it and run only QuartzNet15x5. */
+  models?: ReadAloudModel[];
 };

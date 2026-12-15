@@ -1,6 +1,6 @@
-import { ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { api } from '@/lib/api'
-import { BOOK_MERGED_ERROR_CODE, type BookDetail } from '@bookorbit/types'
+import { BOOK_MERGED_ERROR_CODE, type BookDetail, type BookDetailReadAloudSyncDeferral } from '@bookorbit/types'
 
 /** The kept book's id when a 404 says this id was merged into it; null for any other 404. */
 async function readMergedTarget(res: Response): Promise<number | null> {
@@ -10,17 +10,21 @@ async function readMergedTarget(res: Response): Promise<number | null> {
   return typeof target === 'number' && Number.isInteger(target) && target > 0 ? target : null
 }
 
-export function useBookDetail() {
-  const detail = ref<BookDetail | null>(null)
+export function useBookDetail(options?: { deferReadAloudSync?: boolean }) {
+  const detail = ref<(BookDetail & BookDetailReadAloudSyncDeferral) | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
   const notFound = ref(false)
   /** Set when the requested id was merged away; the view sends the reader on to this book (E8). */
   const mergedInto = ref<number | null>(null)
-  let activeRequestId = 0
+  let activeRequest: AbortController | null = null
+
+  if (getCurrentScope()) onScopeDispose(() => activeRequest?.abort())
 
   async function fetch(bookId: number) {
-    const requestId = ++activeRequestId
+    activeRequest?.abort()
+    const request = new AbortController()
+    activeRequest = request
     const shouldClearDetail = detail.value?.id !== bookId
     loading.value = true
     error.value = null
@@ -29,30 +33,30 @@ export function useBookDetail() {
     if (shouldClearDetail) detail.value = null
 
     try {
-      const res = await api(`/api/v1/books/${bookId}`)
-      if (requestId === activeRequestId && res.status === 404) {
-        const target = await readMergedTarget(res)
-        if (requestId === activeRequestId) {
-          if (target !== null) mergedInto.value = target
-          else notFound.value = true
-        }
-      }
-      if (requestId === activeRequestId && res.status !== 404) {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const query = options?.deferReadAloudSync ? '?deferReadAloudSync=true' : ''
+      const res = await api(`/api/v1/books/${bookId}${query}`, { signal: request.signal })
+      if (request.signal.aborted) return
 
-        const nextDetail = (await res.json()) as BookDetail
-        if (requestId === activeRequestId) {
-          detail.value = nextDetail
-        }
+      if (res.status === 404) {
+        const target = await readMergedTarget(res)
+        if (request.signal.aborted) return
+        if (target !== null) mergedInto.value = target
+        else notFound.value = true
+        return
       }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+
+      const nextDetail = (await res.json()) as BookDetail & BookDetailReadAloudSyncDeferral
+      if (!request.signal.aborted) detail.value = nextDetail
     } catch (e) {
-      if (requestId === activeRequestId) {
+      if (!request.signal.aborted) {
         error.value = e instanceof Error ? e.message : 'Failed to load book'
       }
-    }
-
-    if (requestId === activeRequestId) {
-      loading.value = false
+    } finally {
+      if (activeRequest === request) {
+        activeRequest = null
+        loading.value = false
+      }
     }
   }
 

@@ -52,17 +52,24 @@ function isPositiveFinite(value: number | null | undefined): value is number {
 /**
  * The sentence a point on the narration clock falls in, and where that sentence starts on it. A
  * point past the last sentence takes the last one.
+ *
+ * The clock adds up only the sentences that have a length, so a sentence without one, such as a
+ * clip that ends before it begins, takes no time on it and cannot hold a point that a timed
+ * sentence after it holds. Only a trailing one, with nothing timed after it, takes the time past
+ * the last timed sentence.
  */
 export function locateItemByNarratedSeconds<T extends Pick<EpubMediaOverlayPlaylistItem, 'durationSeconds'>>(
   items: readonly T[],
   narratedSeconds: number,
 ): { item: T; startSeconds: number } | null {
+  const lastTimed = items.findLastIndex((item) => isPositiveFinite(item.durationSeconds));
   let elapsed = 0;
   let last: { item: T; startSeconds: number } | null = null;
 
-  for (const item of items) {
+  for (const [index, item] of items.entries()) {
     const duration = item.durationSeconds;
     if (typeof duration === 'number' && Number.isFinite(duration) && duration <= 0) continue;
+    if (!isPositiveFinite(duration) && index < lastTimed) continue;
     const start = elapsed;
     const end = isPositiveFinite(duration) ? start + duration : null;
 

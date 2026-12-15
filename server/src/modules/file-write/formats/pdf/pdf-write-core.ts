@@ -143,7 +143,7 @@ function updateOwnCreationDate(pdfDoc: PDFDocument, payload: BookWritePayload, f
 
   const publicationDate = resolvePublicationDate(payload, fieldMask);
   if (publicationDate === null) deleteInfo(pdfDoc, 'CreationDate');
-  else pdfDoc.setCreationDate(new Date(`${publicationDate}T00:00:00.000Z`));
+  else pdfDoc.setCreationDate(new Date(`${publicationDate.length === 7 ? `${publicationDate}-01` : publicationDate}T00:00:00.000Z`));
 }
 
 // pdf-lib throws on an entry of the wrong type, which is no reason to give up the save.

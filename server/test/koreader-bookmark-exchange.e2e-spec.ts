@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import { join } from 'path';
 import { eq } from 'drizzle-orm';
 
 import * as schema from '../src/db/schema';
@@ -387,6 +388,50 @@ describe('KOReader bookmark exchange (e2e)', { timeout: 120_000 }, () => {
     const other = await pull(OTHER_DEVICE_ID);
     expect(other.results[0].toApply.delete.map((entry) => entry.serverId)).toEqual(expect.arrayContaining([deviceBookmarkId, webBookmarkId]));
     expect(other.results[0].toApply.add).toEqual([]);
+  });
+
+  it('leaves a PDF page bookmark out of the exchange: never pushed, deleted, acknowledged or linked', async () => {
+    const [pdf] = await ctx.db
+      .insert(schema.bookFiles)
+      .values({
+        bookId: epub.bookId,
+        libraryFolderId: library.libraryFolderId,
+        absolutePath: join(library.folderPath, `page-bookmark-${randomUUID()}.pdf`),
+        relPath: `page-bookmark-${randomUUID()}.pdf`,
+        ino: 0n,
+        format: 'pdf',
+        role: 'content',
+        sizeBytes: 10,
+      })
+      .returning({ id: schema.bookFiles.id });
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/books/${epub.bookId}/bookmarks`,
+      headers: authHeader(ctx.adminToken),
+      payload: { page: 3, bookFileId: pdf!.id, title: 'Page 4' },
+    });
+    expect(created.statusCode).toBe(201);
+    const pageId = (created.json() as { id: number }).id;
+
+    const pulled = await pull();
+    expect(pulled.results[0].toApply.add.map((entry) => entry.serverId)).not.toContain(pageId);
+    expect(pulled.results[0].toApply.delete.map((entry) => entry.serverId)).not.toContain(pageId);
+    expect(pulled.results[0].skippedConversion).toBe(0);
+    expect(pulled.results[0].more).toBe(false);
+
+    // A complete key set from a known sidecar deletes whatever it no longer lists; the page row is not among them.
+    const swept = await exchange([{ hash: fileHash, keys: [], keysComplete: true, sidecarState: 'known', changes: [] }]);
+    expect(swept.results[0].deviceDeleted).toBe(0);
+
+    const ack = await exchangeAck([
+      { hash: fileHash, applied: [{ serverId: pageId, status: 'applied', datetime: '2026-06-06 09:00:00', pos: FIXTURE_XPOINTER }], deleted: [] },
+    ]);
+    expect(ack.results[0].acked).toBe(0);
+
+    expect(await ctx.db.select().from(schema.koreaderBookmarkLinks).where(eq(schema.koreaderBookmarkLinks.bookmarkId, pageId))).toEqual([]);
+    const [row] = await ctx.db.select().from(schema.bookmarks).where(eq(schema.bookmarks.id, pageId));
+    expect(row).toMatchObject({ pageIndex: 3, cfi: null, deletedAt: null });
+    expect(await listWebBookmarks()).toEqual([]);
   });
 
   it('reports a hash it cannot resolve as unmatched', async () => {

@@ -873,6 +873,13 @@ describe('epub-opf-builder', () => {
         ]);
       });
 
+      it('states a date known to the month without a day', () => {
+        const july = { publishedDate: '1928-07-01', publishedDatePrecision: 'month' as const, publishedYear: 1928 };
+
+        expect(textsOf(save('3.0', '', july), 'dc:date')).toEqual(['1928-07']);
+        expect(textsOf(save('3.0', '<dc:date>1928-07-15</dc:date>', july), 'dc:date')).toEqual(['1928-07']);
+      });
+
       it('replaces a full date when only its year is left', () => {
         expect(textsOf(save('3.0', '<dc:date>1991-07-15</dc:date>', { publishedDate: null, publishedYear: 1991 }), 'dc:date')).toEqual([
           '1991-01-01',

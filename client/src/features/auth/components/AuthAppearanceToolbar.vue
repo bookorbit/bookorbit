@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, Globe, Moon, Sun, Wallpaper } from '@lucide/vue'
+import { ChevronDown, Globe, Moon, Sun } from '@lucide/vue'
 import { LOCALE_LABELS, type Locale } from '@bookorbit/types'
 import AccentPicker from '@/components/AccentPicker.vue'
 import LanguagePicker from '@/components/LanguagePicker.vue'
@@ -9,7 +9,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useLocaleStore } from '@/stores/locale'
 import { ACCENT_OPTIONS, useThemeStore } from '@/stores/theme'
-import AuthEndpaperPicker from './AuthEndpaperPicker.vue'
 
 const { t } = useI18n()
 const themeStore = useThemeStore()
@@ -67,22 +66,6 @@ async function handleSelectLanguage(locale: Locale) {
         </button>
       </TooltipTrigger>
       <TooltipContent>{{ themeToggleLabel }}</TooltipContent>
-    </Tooltip>
-
-    <Tooltip>
-      <Popover>
-        <TooltipTrigger as-child>
-          <PopoverTrigger as-child>
-            <button type="button" class="auth-appearance-button" :aria-label="t('auth.endpaper.change')">
-              <Wallpaper :size="14" />
-            </button>
-          </PopoverTrigger>
-        </TooltipTrigger>
-        <PopoverContent side="bottom" align="end" class="auth-appearance-popover w-72 max-w-[calc(100vw-1.5rem)] p-2.5">
-          <AuthEndpaperPicker />
-        </PopoverContent>
-      </Popover>
-      <TooltipContent>{{ t('auth.endpaper.change') }}</TooltipContent>
     </Tooltip>
 
     <Tooltip>

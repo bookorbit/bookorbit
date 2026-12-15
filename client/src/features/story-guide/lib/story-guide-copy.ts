@@ -79,20 +79,8 @@ export function storyGuideActionLabel(action: StoryGuideAction): string {
       return t('book.detail.storyGuide.actions.useOffer')
     case 'skipOffer':
       return t('book.detail.storyGuide.actions.skipOffer')
-    case 'restore':
-      return t('book.detail.storyGuide.actions.restore')
-    case 'export':
-      return t('book.detail.storyGuide.actions.export')
-    case 'import':
-      return t('book.detail.storyGuide.actions.import')
-    case 'decideImport':
-      return t('book.detail.storyGuide.actions.decideImport')
     case 'howItWorks':
       return t('book.detail.storyGuide.actions.howItWorks')
-    case 'publish':
-      return t('book.detail.storyGuide.actions.publish')
-    case 'copyLink':
-      return t('book.detail.storyGuide.actions.copyLink')
   }
 }
 
@@ -240,17 +228,6 @@ export function storyGuideImportedLine(note: StoryGuideBuiltNote, now: Date = ne
   return note.importedAt ? t('book.detail.storyGuide.importedOn', { date: builtDate(note.importedAt, now) }) : null
 }
 
-/** Which guide can be put back, and until when. */
-export function storyGuidePreviousText(
-  row: Pick<Extract<StoryGuideRow, { kind: 'previous' }>, 'imported' | 'until'>,
-  now: Date = new Date(),
-): string {
-  if (!row.until) return t(row.imported ? 'book.detail.storyGuide.previous.importedKept' : 'book.detail.storyGuide.previous.earlierKept')
-  const date = builtDate(row.until, now)
-  return t(row.imported ? 'book.detail.storyGuide.previous.importedUntil' : 'book.detail.storyGuide.previous.earlierUntil', { date })
-}
-
-/** The card's status line: ready in the apps, and how much of the book only when it is not all of it. */
 export function storyGuideReadyLine(coverage: number | null): string {
   if (coverage === null || coverage >= WHOLE_BOOK_COVERAGE) return t('book.detail.storyGuide.ready')
   return t('book.detail.storyGuide.readyPartial', { percent: formatPercent(coverage) })

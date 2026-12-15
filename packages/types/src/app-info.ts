@@ -182,7 +182,6 @@ export const SERVER_FEATURES = [
    * `DELETE /books/:bookId/story-guide` removes it from every copy, or with `copies=this` from one.
    */
   "story-guide-copies",
-  "story-guide-files",
   /**
    * `guide.counts` on `GET /books/:bookId/story-guide` says how many people, places, terms, ties and
    * chapter summaries a guide holds, to anyone who can see the book; book cards carry
@@ -200,6 +199,15 @@ export const SERVER_FEATURES = [
    * read from the requesting reader's book-level CAWPILE rating.
    */
   "cawpile-rules",
+  /**
+   * `POST /books/:id/bookmarks` accepts `page` with `bookFileId` for a PDF, `GET /books/:id/bookmarks`
+   * accepts `kind=page`, and bookmark responses carry `bookFileId` and `pageIndex`.
+   */
+  "pdf-page-bookmarks",
+  /** The web and iOS Series pages can send `sort=publishedDate` to `GET /series/:id/books`. */
+  "series-publication-date-sort",
+  /** Magazines and newspapers: series of kind `periodical`, issue dates, year groups and the issue dates window. */
+  "magazines",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

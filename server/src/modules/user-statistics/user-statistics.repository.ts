@@ -23,10 +23,12 @@ import {
   sortReadingDailyStatsSegments,
   type ReadingDailyStatsSegment,
 } from '../../common/utils/reading-daily-stats.utils';
+import { magazineIssue, magazineIssueSql, type MagazineIssueRow } from '../../common/utils/published-date-precision.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
 import { readingSessionFormatSql } from '../../db/reading-session-format';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import {
   authors,
@@ -35,6 +37,7 @@ import {
   bookGenres,
   bookMetadata,
   books,
+  bookSeries,
   genres,
   readingAttempts,
   readingProgress,
@@ -127,7 +130,7 @@ export type NightstandRow = {
   lastReadAt: Date;
   lastSessionType: string | null;
   secondsInBook: number;
-};
+} & ReturnType<typeof magazineIssue>;
 export type FinishedBookRow = {
   id: number;
   bookId: number | null;
@@ -236,7 +239,7 @@ export class UserStatisticsRepository {
   }
 
   async getActivityAvailableYears(userId: number, libraryIds: number[] | null, timeZone: string): Promise<number[]> {
-    const yearExpr = sql<number>`extract(year from (${readingSessions.startedAt} AT TIME ZONE ${timeZone}))::int`;
+    const yearExpr = sql<number>`extract(year from (${readingSessions.startedAt} AT TIME ZONE ${postgresTimeZone(timeZone)}))::int`;
     const rows = await this.db
       .select({ year: yearExpr })
       .from(readingSessions)
@@ -591,7 +594,7 @@ export class UserStatisticsRepository {
     const result = await this.db.execute<ReadingRhythmCell & Record<string, unknown>>(sql`
       with local_sessions as (
         select
-          (${readingSessions.startedAt} at time zone ${timeZone}) as local_started_at,
+          (${readingSessions.startedAt} at time zone ${postgresTimeZone(timeZone)}) as local_started_at,
           ${readingSessions.durationSeconds} as duration_seconds,
           ${readingSessions.sessionType} in ('tts', 'listen') as listening
         from ${readingSessions}
@@ -627,18 +630,20 @@ export class UserStatisticsRepository {
    * lookups (time spent, authors) run only for the books returned.
    */
   async getNightstandBooks(userId: number, libraryIds: number[] | null, limit: number): Promise<{ total: number; books: NightstandRow[] }> {
-    const result = await this.db.execute<{
-      bookId: number;
-      total: number;
-      title: string | null;
-      coverSource: string | null;
-      metadataUpdatedAt: Date | string | null;
-      percentage: number;
-      lastReadAt: Date | string;
-      lastSessionType: string | null;
-      secondsInBook: number;
-      authors: string[] | null;
-    }>(sql`
+    const result = await this.db.execute<
+      {
+        bookId: number;
+        total: number;
+        title: string | null;
+        coverSource: string | null;
+        metadataUpdatedAt: Date | string | null;
+        percentage: number;
+        lastReadAt: Date | string;
+        lastSessionType: string | null;
+        secondsInBook: number;
+        authors: string[] | null;
+      } & MagazineIssueRow
+    >(sql`
       with shelf as (
         select ${userBookStatus.bookId} as book_id, ${userBookStatus.startedAt} as status_started_at, ${userBookStatus.updatedAt} as status_updated_at
         from ${userBookStatus}
@@ -679,6 +684,7 @@ export class UserStatisticsRepository {
         metadata.title,
         metadata.cover_source as "coverSource",
         metadata.updated_at as "metadataUpdatedAt",
+        ${magazineIssueSql('metadata', 'series')},
         ranked.percentage::float8 as "percentage",
         ranked.last_read_at as "lastReadAt",
         ranked.last_session_type as "lastSessionType",
@@ -697,6 +703,7 @@ export class UserStatisticsRepository {
         ) as "authors"
       from ranked
       left join ${bookMetadata} metadata on metadata.book_id = ranked.book_id
+      left join ${bookSeries} series on series.id = metadata.series_id
       order by ranked.last_read_at desc, ranked.book_id desc
     `);
     const rows = result.rows;
@@ -712,6 +719,7 @@ export class UserStatisticsRepository {
         lastReadAt: toDate(row.lastReadAt),
         lastSessionType: row.lastSessionType,
         secondsInBook: Number(row.secondsInBook),
+        ...magazineIssue(row),
       })),
     };
   }

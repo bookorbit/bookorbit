@@ -410,6 +410,45 @@ describe('MetadataFetchService', () => {
     expect(google.search).toHaveBeenCalledWith(expect.objectContaining({ title: 'Dune' }));
   });
 
+  it.each([
+    { mode: 'preferExisting', returnedAsin: 'B000000001', preferred: true, selectedAsin: 'B000000001' },
+    { mode: 'existingOnly', returnedAsin: 'B000000001', preferred: true, selectedAsin: 'B000000001' },
+    { mode: 'preferExisting', returnedAsin: 'B000000003', preferred: true, selectedAsin: 'B000000002' },
+    { mode: 'existingOnly', returnedAsin: 'B000000003', preferred: true, selectedAsin: undefined },
+    { mode: 'manual search', returnedAsin: 'B000000001', preferred: undefined, selectedAsin: 'B000000002' },
+  ])(
+    'uses the exact stored Audible edition when requested ($mode, lookup $returnedAsin)',
+    async ({ mode, returnedAsin, preferred, selectedAsin }) => {
+      const title = 'The Glass Lighthouse';
+      const audible: IdentifiableProvider = {
+        key: MetadataProviderKey.AUDIBLE,
+        label: 'Audible',
+        identifiable: true,
+        lookupById: vi
+          .fn()
+          .mockResolvedValue(candidate(MetadataProviderKey.AUDIBLE, returnedAsin, returnedAsin === 'B000000001' ? 'La vigie de minuit' : title)),
+        search: vi.fn().mockResolvedValue([candidate(MetadataProviderKey.AUDIBLE, 'B000000002', title)]),
+      };
+      registry.select.mockReturnValue([audible]);
+
+      const results = await firstValueFrom(
+        service
+          .search({
+            title,
+            isAudiobook: true,
+            existingProviderIds: { [MetadataProviderKey.AUDIBLE]: 'b000000001' },
+            preferStoredAudibleId: preferred,
+            existingProviderIdsOnly: mode === 'existingOnly',
+          })
+          .pipe(candidatesOnly(), toArray()),
+      );
+
+      expect(results.map(({ providerId }) => providerId)).toEqual(selectedAsin ? [selectedAsin] : []);
+      expect(audible.lookupById).toHaveBeenCalledOnce();
+      expect(audible.search).toHaveBeenCalledTimes(selectedAsin === 'B000000002' ? 1 : 0);
+    },
+  );
+
   it('passes ISBN context into stored provider lookups and falls back when lookup rejects the edition', async () => {
     const hardcover: IdentifiableProvider = {
       key: MetadataProviderKey.HARDCOVER,

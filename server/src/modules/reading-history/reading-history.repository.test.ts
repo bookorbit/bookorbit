@@ -49,6 +49,34 @@ describe('ReadingHistoryRepository numbering', () => {
   });
 });
 
+describe('ReadingHistoryRepository magazine issues', () => {
+  const FILTER = { period: ALL_TIME, outcomes: ['completed' as const], search: null, bookId: null, sort: 'newest' as const };
+
+  it('says which issue was read, and nothing new of a book of a series or a deleted one', async () => {
+    const dates = { published_date: '1928-07-01', published_year: 1928, published_date_precision: 'month', issue_end_date: '1928-08-01' };
+    const issue = { ...dates, series_index: '7', issue_number_end: '8', series_volume_index: '3', issue_label: null, issue_special: false };
+    const { repo, execute } = makeRepo([
+      { ...issue, id: 1, book_id: 10, series_name: 'Amazing Stories', series_kind: 'periodical' },
+      { ...issue, id: 2, book_id: 11, series_name: 'Dune', series_kind: 'books' },
+      { id: 3, book_id: null, title: 'Gone', series_name: null, series_kind: null },
+    ]);
+
+    const [read, ordinary, deleted] = await repo.list(SCOPE, FILTER, 0, 20);
+
+    expect(read).toMatchObject({
+      seriesName: 'Amazing Stories',
+      seriesIndex: '7',
+      issue: { date: '1928-07-01', precision: 'month', endDate: '1928-08-01', number: '7', numberEnd: '8', volume: '3', label: null, special: false },
+    });
+    expect(ordinary).not.toHaveProperty('issue');
+    expect(deleted).not.toHaveProperty('issue');
+    expect(execute).toHaveBeenCalledTimes(1);
+    // A bare date column comes back from node-postgres as a Date at local midnight.
+    expect(rendered(execute)).toContain(`"book_metadata"."published_date"::text as published_date`);
+    expect(rendered(execute)).toContain(`"book_metadata"."issue_end_date"::text as issue_end_date`);
+  });
+});
+
 describe('ReadingHistoryRepository CAWPILE', () => {
   const FILTER = { period: ALL_TIME, outcomes: ['completed' as const], search: null, bookId: null, sort: 'newest' as const };
   const SCORES = { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 };

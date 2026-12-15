@@ -560,8 +560,8 @@ export class RequestAutomationService implements OnModuleInit {
     await this.notifier.notifyApprovers(NotificationType.BookRequestNeedsRelease, {
       title: 'Book request needs a release',
       message: describe(title),
-      actionUrl: '/requests',
-      meta: { requestId },
+      actionUrl: `/requests/${requestId}/releases?tab=all`,
+      meta: { requestId, bookTitle: joined?.request.title ?? null },
     });
   }
 }

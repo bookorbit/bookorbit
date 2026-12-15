@@ -61,11 +61,13 @@ export type AuthorMetadataMatchPayload = {
   providerId: string
 }
 
-/** Carries the status so the picker can tell "no such author" (404) from a provider outage (503). */
+export const AUTHOR_METADATA_PROVIDER_UNAVAILABLE = 'AUTHOR_METADATA_PROVIDER_UNAVAILABLE'
+
 export class AuthorMetadataMatchError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly errorCode?: string,
   ) {
     super(message)
     this.name = 'AuthorMetadataMatchError'
@@ -337,8 +339,10 @@ export async function lookupAuthorMetadata(
     cache: options.cache === METADATA_CACHE_REFRESH ? METADATA_CACHE_REFRESH : undefined,
   })
   const res = await api(`/api/v1/authors/metadata/lookup${query}`, { signal: options.signal })
-  if (!res.ok) throw new AuthorMetadataMatchError(res.status, 'Failed to look up author metadata')
-  // A lookup that matched nobody answers 200 with an empty body.
+  if (!res.ok) {
+    const body: { errorCode?: string } | null = await res.json().catch(() => null)
+    throw new AuthorMetadataMatchError(res.status, 'Failed to look up author metadata', body?.errorCode)
+  }
   const text = await res.text()
   if (!text) return null
   const event = JSON.parse(text) as AuthorMetadataSearchCandidateEvent | null

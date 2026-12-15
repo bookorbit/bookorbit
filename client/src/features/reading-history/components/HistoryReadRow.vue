@@ -12,7 +12,7 @@ import HistoryReadNotes from './HistoryReadNotes.vue'
 import HistoryRemoveReadButton from './HistoryRemoveReadButton.vue'
 import HistoryStars from './HistoryStars.vue'
 import { formatDay, formatDayLong, formatReadingTime, formatWeekday, readSpanLabel } from '../lib/history-format'
-import { isReread, sourceBadges } from '../lib/read-facts'
+import { isReread, readSeriesLine, sourceBadges } from '../lib/read-facts'
 
 type MarksState = { status: 'loading' } | { status: 'ready'; marks: ReadingHistoryMarks } | { status: 'error' } | undefined
 
@@ -34,14 +34,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { enabled: cawpileEnabled } = useCawpileSetting()
 
-const subline = computed(() =>
-  [
-    formatList(props.item.authors),
-    props.item.seriesName ? `${props.item.seriesName}${props.item.seriesIndex ? ` #${props.item.seriesIndex}` : ''}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · '),
-)
+const subline = computed(() => [formatList(props.item.authors), readSeriesLine(t, props.item)].filter(Boolean).join(' · '))
 const sources = computed(() => sourceBadges(props.item.sources))
 const sourceLine = computed(() => {
   const labels = sources.value.map((source) => source.label)

@@ -349,6 +349,9 @@ function BoardEdit:boardAddPickedShelf(source)
     local items = edit.pages[self:boardPage()].items
     local params = {}
     for k, v in pairs(source.params or {}) do params[k] = v end
+    -- A shelf keeps its own sort rather than following the list preference, so
+    -- its books do not reorder when the preference changes.
+    params.sort = params.sort or "title"
     table.insert(items, { type = "shelf", cw = g.cols, rh = 2, chrome = "line",
         props = { source = source.type, params = params, title = source.sourceName } })
     if not self:boardPageFits(g, items) then

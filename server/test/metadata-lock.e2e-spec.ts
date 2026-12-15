@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto';
 import { readFile, rename } from 'fs/promises';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MetadataProviderKey } from '@bookorbit/types';
+import { MetadataProviderKey, type CoverMedium } from '@bookorbit/types';
 
 import { MetadataPreferencesService } from '../src/modules/metadata-preferences/metadata-preferences.service';
 
@@ -30,6 +30,7 @@ import {
   type MetadataLockE2EContext,
 } from './e2e/metadata-lock/metadata-lock-harness';
 import { createCbzFixture, createEpubFixture, createEpubWithCoverFixture } from './e2e/metadata-lock/metadata-lock-fixture-builder';
+import { createM4bFixture } from './e2e/metadata-write/metadata-write-fixture-builder';
 
 describe('metadata-lock e2e', { timeout: 30_000 }, () => {
   let ctx: MetadataLockE2EContext;
@@ -456,6 +457,94 @@ describe('metadata-lock e2e', { timeout: 30_000 }, () => {
       lockedFields: ['cover'],
     });
     await expect(readFile(customPath!)).resolves.toEqual(RED_PNG_BYTES);
+  });
+
+  function readCover(bookId: number, medium: CoverMedium, variant: 'cover' | 'thumbnail' = 'cover') {
+    return ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/books/${bookId}/${variant}?medium=${medium}&strict=true`,
+      headers: authHeader(ctx.adminToken),
+    });
+  }
+
+  function regenerateCover(bookId: number, query: string) {
+    return ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/books/${bookId}/re-extract-cover?${query}`,
+      headers: authHeader(ctx.adminToken),
+    });
+  }
+
+  it('replaces only the requested cover, preserving the old API behavior and cover locks', async () => {
+    const library = await createLibraryWithFolder(ctx, { mode: 'book_per_folder', allowedFormats: ['epub', 'm4b'] });
+    const epub = 'paired/book.epub';
+    await createEpubWithCoverFixture(library.folderPath, epub, { coverBytes: GREEN_PNG_BYTES });
+    await createM4bFixture(library.folderPath, 'paired/book.m4b', { title: 'Paired audiobook' });
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const { bookId } = await locateBookFileByRelPath(ctx, library.libraryId, epub);
+    expect((await uploadBookCover(ctx, bookId, RED_PNG_BYTES, 'book.png', 'image/png', 'ebook')).statusCode).toBe(204);
+    expect((await uploadBookCover(ctx, bookId, BLUE_PNG_BYTES, 'audio.png', 'image/png', 'audio')).statusCode).toBe(204);
+    const ebookThumbnailBefore = await readCover(bookId, 'ebook', 'thumbnail');
+    const audiobookThumbnailBefore = await readCover(bookId, 'audio', 'thumbnail');
+    expect(ebookThumbnailBefore.statusCode).toBe(200);
+    expect(audiobookThumbnailBefore.statusCode).toBe(200);
+
+    const legacy = await regenerateCover(bookId, 'medium=ebook');
+    expect(legacy.statusCode).toBe(201);
+    expect(legacy.json()).toEqual({ processed: 1, updated: 1 });
+    expect((await readCover(bookId, 'ebook')).rawPayload).toEqual(RED_PNG_BYTES);
+
+    const anonymous = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/books/${bookId}/re-extract-cover?replaceCustom=true&medium=ebook`,
+    });
+    expect(anonymous.statusCode).toBe(401);
+    expect((await regenerateCover(bookId, 'replaceCustom=typo&medium=ebook')).statusCode).toBe(400);
+    expect((await regenerateCover(bookId, 'replaceCustom=false&medium=ebook')).json()).toEqual({ processed: 1, updated: 1 });
+    expect((await readCover(bookId, 'ebook')).rawPayload).toEqual(RED_PNG_BYTES);
+
+    expect((await patchLocks(bookId, ['cover'])).statusCode).toBe(200);
+    const locked = await regenerateCover(bookId, 'replaceCustom=true&medium=ebook');
+    expect(locked.statusCode).toBe(409);
+    expect((await readCover(bookId, 'ebook')).rawPayload).toEqual(RED_PNG_BYTES);
+    expect((await patchLocks(bookId, [])).statusCode).toBe(200);
+
+    const replacement = await regenerateCover(bookId, 'replaceCustom=true&medium=ebook');
+    expect(replacement.statusCode).toBe(201);
+    expect(replacement.json()).toEqual({ processed: 1, updated: 1 });
+    expect((await readCover(bookId, 'ebook')).rawPayload).toEqual(GREEN_PNG_BYTES);
+    expect((await readCover(bookId, 'ebook', 'thumbnail')).rawPayload).not.toEqual(ebookThumbnailBefore.rawPayload);
+    expect((await readCover(bookId, 'audio')).rawPayload).toEqual(BLUE_PNG_BYTES);
+    expect((await readCover(bookId, 'audio', 'thumbnail')).rawPayload).toEqual(audiobookThumbnailBefore.rawPayload);
+  }, 60_000);
+
+  it('keeps the custom cover on missing or corrupt art, and replaces it on a successful retry', async () => {
+    const library = await createLibraryWithFolder(ctx, { allowedFormats: ['epub'] });
+    const relPath = 'regenerate.epub';
+    await createEpubFixture(library.folderPath, relPath);
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const { bookId } = await locateBookFileByRelPath(ctx, library.libraryId, relPath);
+    expect((await uploadBookCover(ctx, bookId, BLUE_PNG_BYTES)).statusCode).toBe(204);
+    const thumbnailBefore = await readCover(bookId, 'ebook', 'thumbnail');
+    expect(thumbnailBefore.statusCode).toBe(200);
+
+    async function expectNoChange() {
+      const result = await regenerateCover(bookId, 'replaceCustom=true');
+      expect(result.statusCode).toBe(201);
+      expect(result.json()).toEqual({ processed: 1, updated: 0 });
+      expect((await readCover(bookId, 'ebook')).rawPayload).toEqual(BLUE_PNG_BYTES);
+      expect((await readCover(bookId, 'ebook', 'thumbnail')).rawPayload).toEqual(thumbnailBefore.rawPayload);
+    }
+
+    await expectNoChange();
+    await createEpubWithCoverFixture(library.folderPath, relPath, { coverBytes: Buffer.from('not a PNG') });
+    await expectNoChange();
+
+    await createEpubWithCoverFixture(library.folderPath, relPath, { coverBytes: GREEN_PNG_BYTES });
+    const retried = await regenerateCover(bookId, 'replaceCustom=true');
+    expect(retried.statusCode).toBe(201);
+    expect(retried.json()).toEqual({ processed: 1, updated: 1 });
+    expect((await readCover(bookId, 'ebook')).rawPayload).toEqual(GREEN_PNG_BYTES);
   });
 
   it('preserves locked scanner metadata while still updating unlocked extracted fields on rescan', async () => {

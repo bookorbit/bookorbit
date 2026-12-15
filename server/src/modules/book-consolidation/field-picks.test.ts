@@ -10,7 +10,7 @@ function facts(bookId: number, metadata: Record<string, unknown>, lockedFields: 
 describe('merge field picks', () => {
   it('names only real book_metadata columns', () => {
     const columns = new Set(Object.keys(getTableColumns(bookMetadata)));
-    const named = Object.values(BOOK_MERGE_FIELD_SPECS).flatMap((spec) => spec.columns);
+    const named = Object.values(BOOK_MERGE_FIELD_SPECS).flatMap((spec) => [...spec.columns, ...(spec.carries ?? [])]);
 
     expect(named.filter((column) => !columns.has(column))).toEqual([]);
   });
@@ -26,6 +26,15 @@ describe('merge field picks', () => {
     expect(sources.get('publishedYear')).toBe(1);
     expect(fieldValue('editionName', source)).toBe('Full Cast');
     expect(fieldValue('originalPublishedYear', source)).toBe(1954);
+  });
+
+  it('takes the date and number of an issue whole, and does not call a book dated for its label alone', () => {
+    const target = facts(1, { publishedDate: null, publishedYear: null, issueLabel: 'Annual', issueSpecial: true });
+    const source = facts(2, { publishedDate: '1928-07-01', publishedYear: 1928, publishedDatePrecision: 'month' });
+
+    expect(resolveFieldSources([target, source]).get('publishedYear')).toBe(2);
+    expect(BOOK_MERGE_FIELD_SPECS.publishedYear.carries).toEqual(['publishedDatePrecision', 'issueEndDate', 'issueLabel', 'issueSpecial']);
+    expect(BOOK_MERGE_FIELD_SPECS.series.carries).toEqual(['issueNumberEnd']);
   });
 
   it('keeps a locked edition name on the kept book', () => {

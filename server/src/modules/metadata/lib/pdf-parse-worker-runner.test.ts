@@ -8,6 +8,7 @@ describe('parsePdfFileInWorker', () => {
   const workerData: PdfParseWorkerData = {
     absolutePath: '/books/large.pdf',
     extractCover: true,
+    scanIsbn: true,
   };
 
   function makeWorkerHarness() {

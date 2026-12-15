@@ -15,7 +15,7 @@ const { io } = requireFromClient("socket.io-client");
 
 const DEFAULT_LIB1_ROOT = resolve(repoRoot, "local/books/Move Test Lib 1");
 const DEFAULT_LIB2_ROOT = resolve(repoRoot, "local/books/Move Test Lib 2");
-const PG_IMAGE = "pgvector/pgvector:pg18";
+const PG_IMAGE = "pgvector/pgvector:pg18-trixie";
 const SETTLE_MS = 6500;
 const WAIT_MS = 45000;
 

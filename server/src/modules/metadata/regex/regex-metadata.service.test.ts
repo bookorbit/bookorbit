@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RegexMetadataService } from './regex-metadata.service';
+import { issuePatternMetadata, RegexMetadataService } from './regex-metadata.service';
 import { prepareRegexMetadataPath } from './regex-metadata-path';
 import { mergeRegexMetadata } from './merge-regex-metadata';
-import { FOLDER_SERIES_REGEX_METADATA } from '@bookorbit/types';
+import { FOLDER_SERIES_REGEX_METADATA, MAGAZINES_REGEX_METADATA } from '@bookorbit/types';
 import type { ParsedBookData } from '../extractors/format-extractor.interface';
 
 describe('RegexMetadataService', () => {
@@ -67,6 +67,152 @@ describe('RegexMetadataService', () => {
         'SuperHero/2023 - Volume 01/SuperHero (2023) - Volume 01 - Issue 03.cbr',
       );
       expect(metadata).toMatchObject({ seriesName: 'SuperHero', seriesIndex: '3', seriesUnit: 'issue', seriesVolumeIndex: '1' });
+    });
+  });
+
+  describe('the magazines preset', () => {
+    const path = 'Amazing Stories/1928/Amazing Stories 1928-07.pdf';
+
+    it('reads the issue from the whole path', async () => {
+      const result = await service.evaluate(MAGAZINES_REGEX_METADATA, path);
+
+      expect(result).toMatchObject({
+        inputPath: 'Amazing Stories/1928/Amazing Stories 1928-07',
+        matched: true,
+        ruleIndex: 0,
+        groups: { issue: 'Amazing Stories/1928/Amazing Stories 1928-07' },
+        metadata: {
+          title: 'Amazing Stories 1928-07',
+          seriesName: 'Amazing Stories',
+          issue: { date: { date: '1928-07-01', precision: 'month', endDate: null }, twoWay: { shape: 'YYYY-NN' } },
+        },
+        diagnostics: [],
+      });
+      expect(result.metadata).not.toHaveProperty('issuePath');
+    });
+
+    it('reads a scan and a preview the same, though only the preview runs in a guarded worker', async () => {
+      const run = vi.spyOn(service as never, 'run');
+
+      const scanned = await service.evaluate(MAGAZINES_REGEX_METADATA, path);
+      expect(run).not.toHaveBeenCalled();
+      await expect(service.preview(MAGAZINES_REGEX_METADATA, path)).resolves.toEqual(scanned);
+      expect(run).toHaveBeenCalledTimes(1);
+    });
+
+    it('matches nothing in a path that names no magazine, so the file keeps its own metadata', async () => {
+      await expect(service.evaluate(MAGAZINES_REGEX_METADATA, 'July 1993.pdf')).resolves.toMatchObject({
+        matched: false,
+        ruleIndex: null,
+        groups: {},
+        metadata: {},
+        diagnostics: [],
+      });
+    });
+
+    it('reads nothing once the server stops', async () => {
+      await service.onModuleDestroy();
+
+      await expect(service.evaluate(MAGAZINES_REGEX_METADATA, path)).resolves.toMatchObject({
+        matched: false,
+        diagnostics: [expect.objectContaining({ code: 'worker_failed' })],
+      });
+    });
+
+    it('gives an incoming comic no volume', async () => {
+      const file = { seriesName: 'Edge', seriesIndex: '14', fileName: 'Edge v02 14.cbz' };
+
+      await expect(service.readIncomingVolume(MAGAZINES_REGEX_METADATA, file)).resolves.toBeNull();
+    });
+  });
+
+  describe('readIncomingIssue', () => {
+    const read = (fileName: string, seriesName?: string | null) => service.readIncomingIssue(MAGAZINES_REGEX_METADATA, { fileName, seriesName });
+
+    it('reads magazine, date and number from the name of a file', async () => {
+      await expect(read('Edge 1993-07 No. 4.pdf')).resolves.toMatchObject({
+        title: 'Edge 1993-07 No. 4',
+        seriesName: 'Edge',
+        issue: { date: { date: '1993-07-01', precision: 'month' }, number: '4' },
+      });
+    });
+
+    it('reads it as an issue of the magazine given, spelled as it was given', async () => {
+      await expect(read('scan 1993-07.pdf', ' Edge: UK / Europe ')).resolves.toMatchObject({
+        seriesName: 'Edge: UK / Europe',
+        issue: { date: { date: '1993-07-01', precision: 'month' } },
+      });
+    });
+
+    it.each([undefined, null, '', '  '])('reads nothing when neither the name nor the caller (%j) says which magazine', async (seriesName) => {
+      await expect(read('scan 12.pdf', seriesName)).resolves.toBeNull();
+    });
+
+    it.each([null, undefined, FOLDER_SERIES_REGEX_METADATA])('reads nothing for a library with the rules %j', async (config) => {
+      const evaluate = vi.spyOn(service, 'evaluate');
+      await expect(service.readIncomingIssue(config, { fileName: 'Edge 1993-07.pdf', seriesName: 'Edge' })).resolves.toBeNull();
+      expect(evaluate).not.toHaveBeenCalled();
+    });
+
+    it('gives a naming pattern the magazine in place of any series of the file, and the year only when it is known', async () => {
+      const issue = (await read('Edge Vol. 2 No. 4 (July 1993).pdf'))!;
+      expect(issuePatternMetadata(issue)).toEqual({
+        title: issue.title,
+        seriesName: 'Edge',
+        seriesIndex: '4',
+        seriesUnit: 'issue',
+        seriesVolumeIndex: '2',
+        seriesMemberships: null,
+        publishedYear: 1993,
+      });
+
+      const undated = issuePatternMetadata((await read('Edge No. 4.pdf', 'Edge'))!);
+      expect(undated).toMatchObject({ seriesIndex: '4' });
+      expect(undated).not.toHaveProperty('publishedYear');
+    });
+  });
+
+  describe('the issue group of a rule', () => {
+    const evaluate = async (pattern: string, path: string) => (await service.evaluate({ rules: [{ pattern, flags: '' }] }, path)).metadata;
+
+    it('reads what it captured as an issue of the series the rule names', async () => {
+      await expect(evaluate('^Magazines/(?<series>[^/]+)/(?<issue>.+)$', 'Magazines/Edge/July 1993.pdf')).resolves.toMatchObject({
+        seriesName: 'Edge',
+        issue: { seriesName: 'Edge', date: { date: '1993-07-01', precision: 'month' } },
+      });
+    });
+
+    it('lets the date, number and title the rule captured win over what the text says', async () => {
+      const pattern = '^(?<issue>[^/]+/(?<seriesIndex>[0-9]+) (?<publishedDate>[0-9-]{10}) (?<title>.+))$';
+      const metadata = await evaluate(pattern, 'Edge/112 1993-07-08 The Doom Issue.pdf');
+
+      expect(metadata).toMatchObject({
+        title: 'The Doom Issue',
+        seriesName: 'Edge',
+        issue: { number: '112', numberEnd: null, date: { date: '1993-07-08', precision: 'day', endDate: null }, twoWay: null },
+      });
+      expect(metadata).not.toHaveProperty('seriesIndex');
+      expect(metadata).not.toHaveProperty('publishedDate');
+    });
+
+    it('is ignored where it captured nothing', async () => {
+      const metadata = await evaluate('^(?<series>[^/]+)/(?<title>[^#]+)(?:#(?<issue>.+))?$', 'Dune/Messiah.epub');
+
+      expect(metadata).toEqual({ seriesName: 'Dune', title: 'Messiah' });
+    });
+  });
+
+  describe('readIssue and readIssueName', () => {
+    it('read null from a library whose rules find no issue, and from a path that is none', async () => {
+      await expect(service.readIssue(MAGAZINES_REGEX_METADATA, 'Edge/Edge July 1993.pdf')).resolves.toMatchObject({ seriesName: 'Edge' });
+      await expect(service.readIssue(MAGAZINES_REGEX_METADATA, 'July 1993.pdf')).resolves.toBeNull();
+      await expect(service.readIssue(MAGAZINES_REGEX_METADATA, '../Edge/Edge July 1993.pdf')).resolves.toBeNull();
+      await expect(service.readIssue(FOLDER_SERIES_REGEX_METADATA, 'Batman/Batman #017.cbz')).resolves.toBeNull();
+    });
+
+    it('read any path as an issue of the magazine named', () => {
+      expect(service.readIssueName('Downloads/Scans/July 1993.pdf', 'Edge')).toMatchObject({ seriesName: 'Edge', date: { date: '1993-07-01' } });
+      expect(service.readIssueName('../July 1993.pdf', 'Edge')).toBeNull();
     });
   });
 

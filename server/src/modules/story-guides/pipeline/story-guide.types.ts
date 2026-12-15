@@ -111,7 +111,7 @@ export interface StoryReviewResult {
   cast: StoryCastEntity[];
 }
 
-export type StoryReviewBlockReason = 'honorific' | 'shared-surname' | 'another-person' | 'other-kind' | 'reveal-without-quote';
+export type StoryReviewBlockReason = 'honorific' | 'shared-surname' | 'another-person' | 'other-kind' | 'reveal-without-quote' | 'no-name-link';
 
 /** A tie that passed the checks. `a` and `b` are entry names of the passage's own cast (`names`). */
 export interface StoryTie {

@@ -263,4 +263,82 @@ describe('useSeriesList', () => {
 
     expect(mockFetchSeries).toHaveBeenCalledWith(expect.objectContaining({ q: undefined }))
   })
+
+  it('asks for one kind of series when told to, and for none otherwise', async () => {
+    mockFetchSeries.mockResolvedValue(makePage())
+
+    await useSeriesList(() => 'periodical').load(true)
+    await useSeriesList(() => null).load(true)
+
+    expect(mockFetchSeries.mock.calls[0]![0].kind).toBe('periodical')
+    expect(mockFetchSeries.mock.calls[1]![0].kind).toBeUndefined()
+  })
+
+  describe('refresh', () => {
+    const rows = (from: number, count: number) => Array.from({ length: count }, (_, i) => makeSeries({ id: from + i }))
+
+    async function loadedList(count: number) {
+      const list = useSeriesList(() => 'periodical')
+      for (let page = 0; page * 50 < count; page++) {
+        mockFetchSeries.mockResolvedValueOnce(makePage({ items: rows(page * 50, Math.min(50, count - page * 50)), total: 200 }))
+        await list.load(page === 0)
+      }
+      mockFetchSeries.mockClear()
+      return list
+    }
+
+    it('reads as many rows again as were on screen and carries on from there', async () => {
+      const list = await loadedList(150)
+      mockFetchSeries.mockResolvedValueOnce(makePage({ items: rows(1000, 100), total: 200 }))
+      mockFetchSeries.mockResolvedValueOnce(makePage({ items: rows(1100, 100), total: 200 }))
+
+      expect(await list.refresh()).toBe(true)
+
+      expect(mockFetchSeries.mock.calls.map(([query]) => [query.page, query.size])).toEqual([
+        [0, 100],
+        [1, 100],
+      ])
+      expect(list.items.value).toHaveLength(200)
+      expect(list.items.value[0]!.id).toBe(1000)
+      expect(list.hasMore.value).toBe(false)
+    })
+
+    it('never empties the list or shows it loading', async () => {
+      const list = await loadedList(50)
+      let answer!: (page: SeriesPage) => void
+      mockFetchSeries.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+
+      const done = list.refresh()
+      expect(list.items.value).toHaveLength(50)
+      expect(list.loading.value).toBe(false)
+
+      answer(makePage({ items: rows(0, 12), total: 12 }))
+      await done
+      expect(list.total.value).toBe(12)
+    })
+
+    it('keeps the rows as they were when it fails', async () => {
+      const list = await loadedList(50)
+      mockFetchSeries.mockRejectedValueOnce(new Error('offline'))
+
+      expect(await list.refresh()).toBe(false)
+
+      expect(list.items.value).toHaveLength(50)
+      expect(list.error.value).toBeNull()
+    })
+
+    it('gives way to a newer search', async () => {
+      const list = await loadedList(50)
+      let answer!: (page: SeriesPage) => void
+      mockFetchSeries.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      const done = list.refresh()
+
+      mockFetchSeries.mockResolvedValueOnce(makePage({ items: rows(7, 1), total: 1 }))
+      await list.load(true)
+      answer(makePage({ items: rows(0, 50), total: 200 }))
+
+      expect(await done).toBe(false)
+      expect(list.items.value.map((series) => series.id)).toEqual([7])
+    })
+  })
 })

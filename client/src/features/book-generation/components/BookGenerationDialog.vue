@@ -3,7 +3,7 @@ import { computed, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
-import { BOOK_GENERATION_MAX, READ_ALOUD_QUARTZNET_LANGUAGES, STORY_GUIDE_TEXT_FORMATS, type ReadAloudGranularity } from '@bookorbit/types'
+import { BOOK_GENERATION_MAX, READ_ALOUD_LANGUAGES, STORY_GUIDE_TEXT_FORMATS, type ReadAloudGranularity } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { useReadAloudPreferences } from '@/features/read-aloud/composables/useReadAloudPreferences'
@@ -25,7 +25,7 @@ const tooMany = count > BOOK_GENERATION_MAX
 const confirming = computed(() => props.selection && !run.value)
 const preparing = computed(() => run.value?.status === 'queued' || run.value?.status === 'running')
 const ready = computed(() => !isReadAloud.value || preferences.loaded.value)
-const fallback = computed(() => READ_ALOUD_QUARTZNET_LANGUAGES.find((code) => code === preferences.defaultLanguage.value))
+const fallback = computed(() => READ_ALOUD_LANGUAGES.find((code) => code === preferences.defaultLanguage.value))
 const title = computed(() =>
   run.value || props.runId
     ? 'book.generation.resultsTitle'
@@ -35,9 +35,7 @@ const title = computed(() =>
 )
 const jobsLink = { name: 'jobs-activity', query: { view: 'queue' } }
 const languageOptions = computed(() =>
-  READ_ALOUD_QUARTZNET_LANGUAGES.map((code) => ({ code, label: formatLanguageName(code) })).sort((a, b) =>
-    a.label.localeCompare(b.label, locale.value),
-  ),
+  READ_ALOUD_LANGUAGES.map((code) => ({ code, label: formatLanguageName(code) })).sort((a, b) => a.label.localeCompare(b.label, locale.value)),
 )
 const estimatedCost = computed(() => {
   const cost = preview.value?.estimatedCost

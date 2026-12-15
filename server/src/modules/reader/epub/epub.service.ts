@@ -8,6 +8,7 @@ import type { EpubBookInfo, EpubManifestItem, EpubMediaOverlayPlaylist, EpubSpin
 import { BookReadService } from '../../book/book-read.service';
 import { LibraryService } from '../../library/library.service';
 import type { RequestUser } from '../../../common/types/request-user';
+import { parseEpubNavigation } from '../../../common/utils/epub-xhtml.utils';
 import { buildEpubMediaOverlayPlaylist, cleanEpubZipPath, findEpubZipEntry } from './epub-media-overlay';
 import { parseEpubPackage } from './epub-package';
 import { openEpubZipEntryRange } from './epub-zip-entry-stream';
@@ -142,30 +143,6 @@ function guessContentType(path: string): string {
   return CONTENT_TYPES[path.slice(dot).toLowerCase()] ?? 'application/octet-stream';
 }
 
-function parseNavOl(ol: Record<string, unknown>, basePath: string): EpubTocItem[] {
-  return toArray(ol?.li as any)
-    .map((li: any) => {
-      const a = li?.a as Record<string, unknown> | string | undefined;
-      let label = '';
-      let href: string | undefined;
-
-      if (typeof a === 'string') {
-        label = a.trim();
-      } else if (a != null) {
-        label = getText(a) ?? getText(a.span) ?? '';
-        const rawHref = a['@_href'] as string | undefined;
-        if (rawHref && !rawHref.startsWith('http')) href = resolveHref(rawHref, basePath);
-        else href = rawHref;
-      }
-
-      const nestedOl = li?.ol as Record<string, unknown> | undefined;
-      const children = nestedOl ? parseNavOl(nestedOl, basePath) : undefined;
-
-      return { label, href, children: children?.length ? children : undefined } satisfies EpubTocItem;
-    })
-    .filter((item) => item.label.length > 0);
-}
-
 function parseNcxNavPoints(parent: Record<string, unknown>, basePath: string): EpubTocItem[] {
   return toArray(parent?.navPoint as any)
     .map((np: any) => {
@@ -262,19 +239,9 @@ async function parseEpub(epubPath: string): Promise<EpubBookInfo> {
     try {
       const navEntry = findEpubZipEntry(zip.files, navItem.href);
       if (navEntry) {
-        const navDoc = xmlParser.parse(await navEntry.buffer()) as Record<string, unknown>;
         const navDir = navItem.href.includes('/') ? navItem.href.slice(0, navItem.href.lastIndexOf('/') + 1) : rootPath;
-        const html = (navDoc['html'] ?? navDoc) as Record<string, unknown>;
-        const body = html['body'] as Record<string, unknown> | undefined;
-        const navs = toArray(body?.nav as any);
-        const tocNav = (navs.find((n: any) => {
-          const type = n['@_epub:type'] ?? n['@_type'];
-          return typeof type === 'string' && type.split(/\s+/).includes('toc');
-        }) ?? navs[0]) as Record<string, unknown> | undefined;
-        if (tocNav) {
-          const ol = tocNav['ol'] as Record<string, unknown> | undefined;
-          if (ol) toc = { label: 'Table of Contents', children: parseNavOl(ol, navDir) };
-        }
+        const children = parseEpubNavigation(await navEntry.buffer(), (href) => resolveHref(href, navDir));
+        if (children) toc = { label: 'Table of Contents', children };
       }
     } catch {
       // fall through to NCX
@@ -405,6 +372,7 @@ export class EpubService {
     const playlist = await this.cachedPlaylist(cached, resolved.absolutePath, bookId, resolved.fileId);
     const resource = playlist.resources.find((item) => item.href === requestedPath);
     if (!resource) throw new NotFoundException(`Media-overlay resource not in playlist: ${requestedPath}`);
+    if (resource.size === 0) throw new NotFoundException(`Media-overlay resource has no audio data: ${requestedPath}`);
 
     const zip = await unzipper.Open.file(resolved.absolutePath);
     const entry = findEpubZipEntry(zip.files, resource.href);

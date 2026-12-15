@@ -659,6 +659,39 @@ describe.each(['epub', 'kepub'])('Kobo annotation sync with %s (e2e)', { timeout
     expect(await findBookmarkLinks()).toEqual([]);
   });
 
+  it('never serves a PDF page bookmark as a dogear or reports the book changed for one', async () => {
+    const [pdf] = await ctx.db
+      .insert(schema.bookFiles)
+      .values({
+        bookId: epub.bookId,
+        libraryFolderId: library.libraryFolderId,
+        absolutePath: join(library.folderPath, `page-bookmark-${randomUUID()}.pdf`),
+        relPath: `page-bookmark-${randomUUID()}.pdf`,
+        ino: 0n,
+        format: 'pdf',
+        role: 'content',
+        sizeBytes: 10,
+      })
+      .returning({ id: schema.bookFiles.id });
+    const create = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/books/${epub.bookId}/bookmarks`,
+      headers: authHeader(ctx.adminToken),
+      payload: { page: 3, bookFileId: pdf!.id, title: 'Page 4' },
+    });
+    expect(create.statusCode).toBe(201);
+    const pageId = (create.json() as { id: number }).id;
+
+    try {
+      expect(await checkForChanges()).not.toContain(contentId);
+      expect((await getAnnotations()).annotations.some((row) => row.type === 'dogear')).toBe(false);
+      expect(await findBookmarkLinks()).toEqual([]);
+      expect((await findBookmarks()).find((row) => row.id === pageId)).toMatchObject({ pageIndex: 3, cfi: null, deletedAt: null });
+    } finally {
+      await ctx.db.delete(schema.bookmarks).where(eq(schema.bookmarks.id, pageId));
+    }
+  });
+
   it('deletes the bookmark when the device deletes its dogear', async () => {
     const dogearId = randomUUID();
     await patchAnnotations({ updatedAnnotations: [dogear(dogearId)] });

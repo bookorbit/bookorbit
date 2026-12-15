@@ -37,7 +37,7 @@ import { extractCbzMetadata, extractCbrMetadata, extractCb7Metadata } from '../m
 import { parseMobiFile } from '../metadata/lib/mobi-parser';
 import { parsePdfFile, type PdfParseWarning } from '../metadata/lib/pdf-parser';
 import { extractAudioMetadata } from '../metadata/extractors/audio.extractor';
-import { type FiledSeriesVolume, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
+import { type FiledSeriesVolume, type IncomingIssue, issuePatternMetadata, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
 import { computeFileHash } from '../scanner/lib/hash';
 import { resolveExistingPathSpelling } from '../../common/utils/path-identity.utils';
 import { resolveSingleFileBookPath } from '../../common/utils/book-path.utils';
@@ -500,7 +500,16 @@ export class UploadService {
         ? (await this.inspectMediaOverlayFields(tempPath, format)).mediaOverlayAvailable
         : false;
       const volumeRules = patternReferencesPrimaryVolume(pattern) ? library.regexMetadata : null;
-      const { tokens, volume } = await this.buildUploadPatternTokens(tempPath, format, filename, library.name, mediaOverlayAvailable, volumeRules);
+      const issue = await this.regexMetadata.readIncomingIssue(library.regexMetadata, { fileName: filename });
+      const { tokens, volume } = await this.buildUploadPatternTokens(
+        tempPath,
+        format,
+        filename,
+        library.name,
+        mediaOverlayAvailable,
+        volumeRules,
+        issue,
+      );
       const resolved = resolveUploadPath(pattern, tokens, format, { sanitizeForCrossPlatform });
 
       if (resolved) {
@@ -526,9 +535,18 @@ export class UploadService {
     libraryName?: string | null,
     mediaOverlayAvailable = false,
     volumeRules?: RegexMetadataConfig | null,
+    issue?: IncomingIssue | null,
   ): Promise<{ tokens: Record<string, string>; volume?: FiledSeriesVolume }> {
     const stem = basename(filename, extname(filename));
-    const fallback = { tokens: buildPatternTokens({ metadata: {}, originalStem: stem, format, libraryName, mediaOverlayAvailable }) };
+    const fallback = {
+      tokens: buildPatternTokens({
+        metadata: issue ? issuePatternMetadata(issue) : {},
+        originalStem: stem,
+        format,
+        libraryName,
+        mediaOverlayAvailable,
+      }),
+    };
     const event = 'upload.pattern_tokens';
     const startedAt = Date.now();
 
@@ -580,7 +598,7 @@ export class UploadService {
         seriesIndex: parsed.seriesIndex,
       });
       const tokens = buildPatternTokens({
-        metadata: { ...parsed, ...volume },
+        metadata: { ...parsed, ...volume, ...(issue ? issuePatternMetadata(issue) : {}) },
         authors: parsed.authors.map((author) => author.name),
         narrators: parsed.narrators,
         originalStem: stem,

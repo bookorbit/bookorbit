@@ -144,6 +144,26 @@ describe('LibraryStatsRepository', () => {
     await expect(repo.biggestBooks(scope, 50)).resolves.toEqual([{ bookId: 9, bytes: 12, title: null, hasCover: true, format: 'epub' }]);
   });
 
+  it('says which issue of its magazine a big book is, and adds nothing to a book of a series', async () => {
+    const row = { bytes: '12', title: 'scan', cover_source: null, format: 'pdf', publishedDate: '1928-07-01', publishedYear: 1928 };
+    const issue = { ...row, publishedDatePrecision: 'month', issueEndDate: null, issueNumberEnd: null, issueLabel: null, issueSpecial: false };
+    const numbered = { ...issue, seriesIndex: '4', seriesVolumeIndex: null };
+    const { db } = makeDb(
+      [],
+      [
+        [
+          { ...numbered, book_id: 1, seriesKind: 'periodical', seriesName: 'Amazing Stories' },
+          { ...numbered, book_id: 2, seriesKind: 'books', seriesName: 'Dune' },
+        ],
+      ],
+    );
+
+    const rows = await new LibraryStatsRepository(db as never).biggestBooks(scope, 50);
+
+    expect(rows[0]).toMatchObject({ seriesName: 'Amazing Stories', issue: { date: '1928-07-01', precision: 'month', number: '4' } });
+    expect(rows[1]).toEqual({ bookId: 2, bytes: 12, title: 'scan', hasCover: false, format: 'pdf' });
+  });
+
   it('reports the top publishers with the total and blank count', async () => {
     const { db } = makeDb([[{ books: 10, none: 3 }], [{ name: 'Tor', books: 4, total: 6 }]]);
     const repo = new LibraryStatsRepository(db as never);

@@ -31,7 +31,7 @@ function makeService() {
     getProgress: vi.fn().mockResolvedValue(storedRow()),
     verifyBookAccess: vi.fn().mockResolvedValue(undefined),
     verifyFileAccess: vi.fn().mockResolvedValue({ id: 64 }),
-    saveProgress: vi.fn().mockResolvedValue(undefined),
+    saveProgress: vi.fn().mockResolvedValue(true),
     clearFileProgress: vi.fn().mockResolvedValue(undefined),
   };
   const repo = {
@@ -123,6 +123,7 @@ describe('ReadingProgressService', () => {
         koreaderProgress: '/body/p[1]',
       },
       user,
+      undefined,
     );
     expect(result.results).toEqual([expect.objectContaining({ fileId: 64, status: 'saved' })]);
   });
@@ -144,114 +145,15 @@ describe('ReadingProgressService', () => {
     expect(cleared.mediaOverlaySectionIndex).toBeNull();
   });
 
-  it('returns the stored position instead of saving a write made before it', async () => {
+  it('passes the edit time into the save and reports a write superseded by storage', async () => {
     const { service, books } = makeService();
-    const result = await service.save([{ fileId: 64, percentage: 8, editedAt: '2026-10-21T09:59:59.000Z' }], user);
-    expect(books.saveProgress).not.toHaveBeenCalled();
+    books.saveProgress.mockResolvedValue(false);
+    const editedAt = '2026-10-21T09:59:59.000Z';
+
+    const result = await service.save([{ fileId: 64, kind: 'text', percentage: 8, editedAt }], user);
+
+    expect(books.saveProgress).toHaveBeenCalledWith(7, 64, expect.objectContaining({ source: 'text' }), user, new Date(editedAt));
     expect(result.results[0]).toEqual({ fileId: 64, status: 'superseded', progress: toReadingProgressEntry(64, storedRow()) });
-  });
-
-  it('saves a write made at or after the stored position', async () => {
-    const { service, books } = makeService();
-    await service.save([{ fileId: 64, percentage: 8, editedAt: '2026-10-21T10:00:00.000Z' }], user);
-    await service.save([{ fileId: 64, percentage: 9, editedAt: '2026-10-21T10:00:01.000Z' }], user);
-    expect(books.saveProgress).toHaveBeenCalledTimes(2);
-  });
-
-  describe('a position synced by KOReader', () => {
-    // A KOReader sync stamps the text position and leaves updatedAt on the last app write.
-    const koreaderSynced = () =>
-      storedRow({
-        percentage: 47.73,
-        updatedAt: new Date('2026-12-04T05:01:19.000Z'),
-        textUpdatedAt: new Date('2026-12-05T18:11:58.000Z'),
-        narrationUpdatedAt: null,
-      });
-
-    it('supersedes a text write made after the last app write but before the sync', async () => {
-      const { service, books, repo } = makeService();
-      repo.findProgress.mockResolvedValue(koreaderSynced());
-      const result = await service.save([{ fileId: 64, percentage: 35, editedAt: '2026-12-04T05:10:00.000Z' }], user);
-      expect(books.saveProgress).not.toHaveBeenCalled();
-      expect(result.results[0]).toEqual({ fileId: 64, status: 'superseded', progress: toReadingProgressEntry(64, koreaderSynced()) });
-    });
-
-    it('saves a text write made at or after the sync', async () => {
-      const { service, books, repo } = makeService();
-      repo.findProgress.mockResolvedValue(koreaderSynced());
-      await service.save([{ fileId: 64, kind: 'text', percentage: 50, editedAt: '2026-12-05T18:11:58.000Z' }], user);
-      await service.save([{ fileId: 64, percentage: 51, editedAt: '2026-12-05T18:12:00.000Z' }], user);
-      expect(books.saveProgress).toHaveBeenCalledTimes(2);
-    });
-
-    it('supersedes a text write whose kind is named', async () => {
-      const { service, books, repo } = makeService();
-      repo.findProgress.mockResolvedValue(koreaderSynced());
-      const result = await service.save([{ fileId: 64, kind: 'text', percentage: 35, editedAt: '2026-12-04T05:10:00.000Z' }], user);
-      expect(books.saveProgress).not.toHaveBeenCalled();
-      expect(result.results[0]!.status).toBe('superseded');
-    });
-
-    it('supersedes a narration write made before the marker followed the sync', async () => {
-      const { service, books, repo } = makeService();
-      repo.findProgress.mockResolvedValue(storedRow({ ...koreaderSynced(), narrationUpdatedAt: new Date('2026-12-05T18:11:58.000Z') }));
-      const result = await service.save([{ fileId: 64, kind: 'narration', percentage: 35, editedAt: '2026-12-04T05:10:00.000Z' }], user);
-      expect(books.saveProgress).not.toHaveBeenCalled();
-      expect(result.results[0]!.status).toBe('superseded');
-    });
-  });
-
-  describe('which stamp judges a write', () => {
-    it('judges a text write by the text stamp, not a newer narration one', async () => {
-      const { service, books, repo } = makeService();
-      repo.findProgress.mockResolvedValue(storedRow({ narrationUpdatedAt: new Date('2026-10-22T10:00:00.000Z') }));
-      await service.save([{ fileId: 64, kind: 'text', percentage: 8, editedAt: '2026-10-21T10:00:00.000Z' }], user);
-      expect(books.saveProgress).toHaveBeenCalledTimes(1);
-    });
-
-    it('judges a narration write by the narration stamp, not a newer text one', async () => {
-      const { service, books, repo } = makeService();
-      repo.findProgress.mockResolvedValue(
-        storedRow({ updatedAt: new Date('2026-10-19T10:00:00.000Z'), textUpdatedAt: new Date('2026-10-22T10:00:00.000Z') }),
-      );
-      await service.save([{ fileId: 64, kind: 'narration', percentage: 8, editedAt: '2026-10-21T10:00:00.000Z' }], user);
-      expect(books.saveProgress).toHaveBeenCalledTimes(1);
-    });
-
-    it('still supersedes any write older than the last app write, whatever its kind', async () => {
-      const { service, books, repo } = makeService();
-      repo.findProgress.mockResolvedValue(storedRow({ textUpdatedAt: new Date('2026-10-01T10:00:00.000Z'), narrationUpdatedAt: null }));
-      const results = [
-        ...(await service.save([{ fileId: 64, kind: 'text', percentage: 8, editedAt: '2026-10-21T09:59:59.000Z' }], user)).results,
-        ...(await service.save([{ fileId: 64, kind: 'narration', percentage: 8, editedAt: '2026-10-21T09:59:59.000Z' }], user)).results,
-      ];
-      expect(results.map((result) => result.status)).toEqual(['superseded', 'superseded']);
-      expect(books.saveProgress).not.toHaveBeenCalled();
-    });
-
-    it('falls back to the last app write when the position was never stamped', async () => {
-      const { service, books, repo } = makeService();
-      repo.findProgress.mockResolvedValue(storedRow({ textUpdatedAt: null, narrationUpdatedAt: null }));
-      const older = await service.save([{ fileId: 64, percentage: 8, editedAt: '2026-10-21T09:59:59.000Z' }], user);
-      expect(older.results[0]!.status).toBe('superseded');
-      await service.save([{ fileId: 64, percentage: 8, editedAt: '2026-10-21T10:00:00.000Z' }], user);
-      expect(books.saveProgress).toHaveBeenCalledTimes(1);
-    });
-
-    it('saves a write without an edit time whatever is stored', async () => {
-      const { service, books, repo } = makeService();
-      repo.findProgress.mockResolvedValue(storedRow({ textUpdatedAt: new Date('2099-01-01T00:00:00.000Z') }));
-      await service.save([{ fileId: 64, percentage: 8 }], user);
-      expect(books.saveProgress).toHaveBeenCalledTimes(1);
-      expect(repo.findProgress).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it('saves a write with an edit time when nothing was stored yet', async () => {
-    const { service, books, repo } = makeService();
-    repo.findProgress.mockResolvedValueOnce(null);
-    await service.save([{ fileId: 64, percentage: 8, editedAt: '2026-10-21T09:00:00.000Z' }], user);
-    expect(books.saveProgress).toHaveBeenCalledTimes(1);
   });
 
   it('writes nothing when any file in the batch is out of reach', async () => {

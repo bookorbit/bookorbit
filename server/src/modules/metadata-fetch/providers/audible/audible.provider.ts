@@ -103,7 +103,15 @@ export class AudibleProvider implements IdentifiableProvider {
     this.logger.log(`[audible] [start] op=lookup providerId="${providerId}"`);
 
     try {
-      const res = await fetchWithThrottle(requestUrl, { signal: buildRequestSignal(PROVIDER_TIMEOUT_MS.DEFAULT, signal) });
+      const res = await fetchWithThrottle(
+        requestUrl,
+        { signal: buildRequestSignal(PROVIDER_TIMEOUT_MS.DEFAULT, signal) },
+        { acceptedStatuses: [404] },
+      );
+      if (res.status === 404) {
+        this.logger.log(`[audible] [end] op=lookup providerId="${providerId}" status=404 found=false durationMs=${Date.now() - startedAt}`);
+        return null;
+      }
       if (!res.ok) {
         this.logger.warn(
           `[audible] [fail] op=lookup providerId="${providerId}" status=${res.status} durationMs=${Date.now() - startedAt} message="non-ok response"`,

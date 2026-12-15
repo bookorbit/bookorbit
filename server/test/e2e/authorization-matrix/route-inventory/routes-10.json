@@ -561,6 +561,19 @@
   {
     "file": "server/src/modules/book/book.controller.ts",
     "className": "BookController",
+    "methodName": "getReadAloudSync",
+    "httpMethod": "GET",
+    "path": "/books/:id/read-aloud-sync",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/book/book.controller.ts",
+    "className": "BookController",
     "methodName": "updateReadAloudSync",
     "httpMethod": "PATCH",
     "path": "/books/:id/read-aloud-sync",
@@ -1505,7 +1518,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "read"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/story-edits/story-edits.controller.ts",
@@ -1514,188 +1527,6 @@
     "httpMethod": "PUT",
     "path": "/mobile/books/:bookId/story-edits/:id",
     "permissions": [],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "write"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-files.controller.ts",
-    "className": "StoryGuideFilesController",
-    "methodName": "describe",
-    "httpMethod": "GET",
-    "path": "/books/:bookId/story-guide/export",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "read"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-files.controller.ts",
-    "className": "StoryGuideFilesController",
-    "methodName": "file",
-    "httpMethod": "GET",
-    "path": "/books/:bookId/story-guide/file",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "read"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-files.controller.ts",
-    "className": "StoryGuideFilesController",
-    "methodName": "restore",
-    "httpMethod": "POST",
-    "path": "/books/:bookId/story-guide/previous/restore",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "write"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-exports.controller.ts",
-    "className": "StoryGuideExportsController",
-    "methodName": "preview",
-    "httpMethod": "POST",
-    "path": "/story-guides/export/preview",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "read"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-exports.controller.ts",
-    "className": "StoryGuideExportsController",
-    "methodName": "download",
-    "httpMethod": "POST",
-    "path": "/story-guides/export",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "read"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-imports.controller.ts",
-    "className": "StoryGuideImportsController",
-    "methodName": "create",
-    "httpMethod": "POST",
-    "path": "/story-guides/imports",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "interactive"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-imports.controller.ts",
-    "className": "StoryGuideImportsController",
-    "methodName": "list",
-    "httpMethod": "GET",
-    "path": "/story-guides/imports",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "interactive"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-imports.controller.ts",
-    "className": "StoryGuideImportsController",
-    "methodName": "decideAll",
-    "httpMethod": "POST",
-    "path": "/story-guides/imports/decide",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "interactive"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-imports.controller.ts",
-    "className": "StoryGuideImportsController",
-    "methodName": "removeGroup",
-    "httpMethod": "DELETE",
-    "path": "/story-guides/imports",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "interactive"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-imports.controller.ts",
-    "className": "StoryGuideImportsController",
-    "methodName": "find",
-    "httpMethod": "GET",
-    "path": "/story-guides/imports/:id",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "interactive"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-imports.controller.ts",
-    "className": "StoryGuideImportsController",
-    "methodName": "decide",
-    "httpMethod": "POST",
-    "path": "/story-guides/imports/:id/decide",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "interactive"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-imports.controller.ts",
-    "className": "StoryGuideImportsController",
-    "methodName": "wait",
-    "httpMethod": "POST",
-    "path": "/story-guides/imports/:id/wait",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "interactive"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-imports.controller.ts",
-    "className": "StoryGuideImportsController",
-    "methodName": "moveTo",
-    "httpMethod": "POST",
-    "path": "/story-guides/imports/:id/book",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
-    "libraryAccess": [],
-    "isPublic": false,
-    "allowDefault": false,
-    "useGuards": [],
-    "apiKey": "interactive"
-  },
-  {
-    "file": "server/src/modules/story-guides/sharing/story-guide-imports.controller.ts",
-    "className": "StoryGuideImportsController",
-    "methodName": "remove",
-    "httpMethod": "DELETE",
-    "path": "/story-guides/imports/:id",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
     "libraryAccess": [],
     "isPublic": false,
     "allowDefault": false,
@@ -1713,7 +1544,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "read"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/story-guides/story-guides.controller.ts",
@@ -1726,7 +1557,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "write"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/story-guides/story-guides.controller.ts",
@@ -1739,7 +1570,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "write"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/story-guides/story-guides.controller.ts",
@@ -1752,7 +1583,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "write"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/story-guides/story-guides.controller.ts",
@@ -1765,7 +1596,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "write"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/story-guides/story-guides.controller.ts",
@@ -1778,7 +1609,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "write"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/story-guides/story-guides-admin.controller.ts",
@@ -1869,7 +1700,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "read"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/story-guides/fixes/story-guide-fixes.controller.ts",
@@ -1882,7 +1713,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "read"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/story-guides/fixes/story-guide-fixes.controller.ts",
@@ -1895,7 +1726,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "write"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/ai-jobs/ai-jobs.controller.ts",
@@ -1909,7 +1740,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "read"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/ai-jobs/ai-jobs.controller.ts",
@@ -1923,7 +1754,7 @@
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "write"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/jobs/jobs.controller.ts",
@@ -2097,7 +1928,7 @@
     "methodName": "queueReadAlouds",
     "httpMethod": "POST",
     "path": "/books/generation/read-aloud",
-    "permissions": ["Permission.LibraryGenerateReadAloud"],
+    "permissions": ["Permission.LibraryGenerateReadAloud", "Permission.DemoRestricted"],
     "libraryAccess": [],
     "isPublic": false,
     "allowDefault": false,
@@ -2110,12 +1941,12 @@
     "methodName": "previewStoryGuides",
     "httpMethod": "POST",
     "path": "/books/generation/story-guides/preview",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
+    "permissions": ["Permission.LibraryGenerateStoryGuide", "Permission.DemoRestricted"],
     "libraryAccess": [],
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "write"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/book-generation/book-generation.controller.ts",
@@ -2123,12 +1954,12 @@
     "methodName": "queueStoryGuides",
     "httpMethod": "POST",
     "path": "/books/generation/story-guides",
-    "permissions": ["Permission.LibraryGenerateStoryGuide"],
+    "permissions": ["Permission.LibraryGenerateStoryGuide", "Permission.DemoRestricted"],
     "libraryAccess": [],
     "isPublic": false,
     "allowDefault": false,
     "useGuards": [],
-    "apiKey": "write"
+    "apiKey": "interactive"
   },
   {
     "file": "server/src/modules/book-generation/book-generation.controller.ts",

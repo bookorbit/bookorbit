@@ -237,8 +237,18 @@ describe('AppInfoService', () => {
           'author-metadata-match',
           'read-along-filter',
           'plain-epub-filter',
+          'cawpile-rules',
+          'pdf-page-bookmarks',
         ]),
       );
+    });
+
+    it('lists the PDF page bookmark feature once, after the entries that shipped before it', async () => {
+      const service = makeService(makeConfig('Local build'), makeAppSettings());
+      const features = (await service.getAppInfo()).features ?? [];
+
+      expect(features.filter((feature) => feature === 'pdf-page-bookmarks')).toHaveLength(1);
+      expect(features.indexOf('pdf-page-bookmarks')).toBeGreaterThan(features.indexOf('cawpile-rules'));
     });
 
     it('returns a fresh features array per call so a caller cannot mutate the shared list', async () => {

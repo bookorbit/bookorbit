@@ -84,9 +84,14 @@ export function summariesRewriteRequest(summary: string, detail: string): AiStep
   };
 }
 
+/** A summary that fails a check is rewritten up to this many times, each rewrite of the latest usable text. */
+export const SUMMARY_REWRITES = 2;
+
 /**
  * Writes one unit's summary from its text and the summary before it. A summary that fails a check
- * gets one rewrite; one that fails again is left out, never replaced by anything the code writes.
+ * gets up to two rewrites, the second told that the first did not fix it, since a model run cold
+ * answers the same request the same way. One that still fails is left out, never replaced by
+ * anything the code writes.
  */
 export async function writeSummary(
   ctx: Pick<AiStepContext, 'complete'>,
@@ -99,17 +104,25 @@ export async function writeSummary(
   if (!chapter.trim()) return result;
   const summary = await askForJson(ctx, summariesRequest(chapter, previous), readSummaryAnswer);
   if (!summary || isPlaceholder(summary, later.lexicon)) return result;
-  const problem = summaryProblem(summary, later);
+  let problem = summaryProblem(summary, later);
   if (!problem) return { ...result, text: summary };
 
   result.rewritten = true;
-  const reply = await ctx.complete(summariesRewriteRequest(summary, problem.detail));
-  const parsed = parseJsonReply(reply.text);
-  const rewritten = parsed ? readSummaryAnswer(parsed) : null;
-  const usable = rewritten && !isPlaceholder(rewritten, later.lexicon) ? rewritten : null;
-  const again = usable ? summaryProblem(usable, later) : null;
-  if (usable && !again) return { ...result, text: usable };
-  result.dropped = { text: usable ?? summary, reason: again?.reason ?? problem.reason };
+  let current = summary;
+  for (let attempt = 1; attempt <= SUMMARY_REWRITES; attempt++) {
+    const detail = attempt === 1 ? problem.detail : `${problem.detail}; the last rewrite did not fix this, so leave it out`;
+    const reply = await ctx.complete(summariesRewriteRequest(current, detail));
+    const parsed = parseJsonReply(reply.text);
+    const rewritten = parsed ? readSummaryAnswer(parsed) : null;
+    const usable = rewritten && !isPlaceholder(rewritten, later.lexicon) ? rewritten : null;
+    const again = usable ? summaryProblem(usable, later) : null;
+    if (usable && !again) return { ...result, dropped: null, text: usable };
+    result.dropped = { text: usable ?? current, reason: again?.reason ?? problem.reason };
+    if (usable && again) {
+      current = usable;
+      problem = again;
+    }
+  }
   return result;
 }
 
@@ -138,7 +151,7 @@ export function summariesAiStep(): AiStep<StoryGuideSubject> {
   };
   return {
     id: 'summaries',
-    version: 1,
+    version: 2,
     slot: 'fast',
     dependsOn: ['text', 'merge'],
     sequential: true,

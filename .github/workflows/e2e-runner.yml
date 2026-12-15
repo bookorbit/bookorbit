@@ -47,7 +47,7 @@ jobs:
       checks: write
     services:
       postgres:
-        image: pgvector/pgvector:pg18
+        image: pgvector/pgvector:pg18-trixie
         env:
           POSTGRES_USER: bookorbit
           POSTGRES_PASSWORD: bookorbit

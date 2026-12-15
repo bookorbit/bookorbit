@@ -8,6 +8,8 @@ import {
   type AnnotationImportBookSearchResponse,
   type AnnotationImportFile,
   type AnnotationImportResult,
+  type AnnotationListResponse,
+  type DashboardWidgetBatchResponse,
 } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
@@ -83,6 +85,32 @@ describe('Annotations hub (e2e)', { timeout: 120_000 }, () => {
     // The e2e harness mocks metadata extraction, so the title may be null here.
     expect(body.items[0]).toHaveProperty('bookTitle');
     expect(body.items[0].jumpFileId).toBe(epub.bookFileId);
+  });
+
+  it('links the dashboard highlight to one active annotation owned by the current reader', async () => {
+    const dashboard = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/dashboard/widgets/batch',
+      headers: authHeader(owner.accessToken),
+      payload: { widgets: ['highlight-of-the-day'] },
+    });
+    expect(dashboard.statusCode).toBe(200);
+    const { items } = dashboard.json<DashboardWidgetBatchResponse>();
+    const daily = items[0];
+    if (daily?.type !== 'highlight-of-the-day' || !daily.data) throw new Error('Expected the daily highlight');
+    expect(daily.data.bookId).toBe(epub.bookId);
+    expect(createdIds).toContain(daily.data.annotationId);
+
+    for (const annotationId of new Set([daily.data.annotationId, createdIds[2]])) {
+      const url = `/api/v1/books/${epub.bookId}/annotations?page=1&pageSize=1&annotationId=${annotationId}`;
+      const owned = await ctx.app.inject({ method: 'GET', url, headers: authHeader(owner.accessToken) });
+      expect(owned.statusCode).toBe(200);
+      expect(owned.json<AnnotationListResponse>()).toMatchObject({ total: 1, items: [{ id: annotationId }], stats: { totalHighlights: 1 } });
+
+      const other = await ctx.app.inject({ method: 'GET', url, headers: authHeader(ctx.adminToken) });
+      expect(other.statusCode).toBe(200);
+      expect(other.json<AnnotationListResponse>()).toMatchObject({ total: 0, items: [] });
+    }
   });
 
   it('surfaces a PDF highlight in the hub with the fields a page deep link needs', async () => {

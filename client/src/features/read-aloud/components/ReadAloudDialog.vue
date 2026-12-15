@@ -7,6 +7,8 @@ import {
   estimateReadAloudWorkBytes,
   languageSubtagOf,
   Permission,
+  READ_ALOUD_LANGUAGES,
+  readAloudModelFor,
   type CreateReadAloudJobRequest,
   type ReadAloudCapability,
   type ReadAloudGranularity,
@@ -21,8 +23,7 @@ import { useReadAloudPreferences } from '../composables/useReadAloudPreferences'
 import { deviceLabel, formatReadAloudDuration } from '../lib/read-aloud'
 import ReadAloudTrackList from './ReadAloudTrackList.vue'
 
-/** Display names for the model ids the server reports; an id this build does not know shows as sent. */
-const MODEL_NAMES: Record<string, string> = { quartznet15x5: 'QuartzNet15x5' }
+const MODEL_NAMES = { quartznet15x5: 'QuartzNet15x5', mms: 'MMS' } as const
 
 const props = defineProps<{
   open: boolean
@@ -50,6 +51,7 @@ const savingDefault = preferences.saving
 const ids = useId()
 const trackListId = `${ids}-tracks`
 const languageHintId = `${ids}-language-hint`
+const mmsNoteId = `${ids}-mms-note`
 
 const epubFileId = ref<number | null>(null)
 const trackOrder = ref<number[]>([])
@@ -92,7 +94,8 @@ const audioSummary = computed(() => {
 })
 
 const existingReadAlongs = computed(() => props.capability.existingReadAlongs)
-const modelName = computed(() => MODEL_NAMES[props.capability.model as string] ?? props.capability.model)
+const model = computed(() => (language.value ? readAloudModelFor(language.value) : null))
+const modelName = computed(() => (model.value ? MODEL_NAMES[model.value] : null))
 const showEpubChoice = computed(() => props.capability.epubFiles.length > 1)
 const singleEpub = computed(() => (props.capability.epubFiles.length === 1 ? props.capability.epubFiles[0]! : null))
 
@@ -103,10 +106,10 @@ const languageOptions = computed(() =>
 )
 
 /** The book's language as a code; metadata often states it as a name such as "English". */
-const bookLanguage = computed(() => languageSubtagOf(props.defaultLanguage, props.capability.supportedLanguages))
+const bookLanguage = computed(() => languageSubtagOf(props.defaultLanguage, READ_ALOUD_LANGUAGES))
 
 /**
- * Where the selection came from. A book language the model cannot use is said even once a default
+ * Where the selection came from. A book language the worker cannot align is said even once a default
  * fills in, because aligning narration in one language against a model for another fails.
  */
 const languageHint = computed(() => {
@@ -114,12 +117,19 @@ const languageHint = computed(() => {
   if (isDefault && defaultSaved.value) return t('book.detail.files.readAloud.dialog.languageSavedAsDefault')
   const base = bookLanguage.value
   if (base && !isSupportedLanguage(base)) {
-    return t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName(base) })
+    const name = formatLanguageName(base)
+    return (READ_ALOUD_LANGUAGES as readonly string[]).includes(base)
+      ? t('book.detail.files.readAloud.dialog.languageNeedsWorkerUpdate', { language: name })
+      : t('book.detail.files.readAloud.dialog.languageUnsupported', { language: name })
   }
   if (isDefault) return t('book.detail.files.readAloud.dialog.languageIsDefault')
   if (language.value && language.value === base) return t('book.detail.files.readAloud.dialog.languageFromBook')
   return null
 })
+
+const languageDescribedBy = computed(
+  () => [languageHint.value ? languageHintId : null, model.value === 'mms' ? mmsNoteId : null].filter(Boolean).join(' ') || undefined,
+)
 
 const canSetDefaultLanguage = computed(
   () => preferences.loaded.value && language.value.length > 0 && language.value !== preferences.defaultLanguage.value,
@@ -160,7 +170,7 @@ function isSupportedLanguage(code: string): boolean {
   return (props.capability.supportedLanguages as readonly string[]).includes(code)
 }
 
-/** A previous job's language, then the book's, then the user's saved default: the first the model supports. */
+/** A previous job's language, then the book's, then the user's saved default: the first the worker can align. */
 function preferredLanguage(): string {
   const candidates = props.initial ? [languageSubtagOf(props.initial.language)] : [bookLanguage.value]
   candidates.push(preferences.defaultLanguage.value)
@@ -523,12 +533,7 @@ function handleSubmit(): void {
               t('book.detail.files.readAloud.dialog.language')
             }}</label>
             <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <Select
-                :id="`${ids}-language`"
-                v-model="language"
-                class="sm:max-w-xs sm:flex-1"
-                :aria-describedby="languageHint ? languageHintId : undefined"
-              >
+              <Select :id="`${ids}-language`" v-model="language" class="sm:max-w-xs sm:flex-1" :aria-describedby="languageDescribedBy">
                 <option value="" disabled>{{ t('book.detail.files.readAloud.dialog.chooseLanguage') }}</option>
                 <option v-for="option in languageOptions" :key="option.code" :value="option.code">{{ option.name }}</option>
               </Select>
@@ -609,16 +614,19 @@ function handleSubmit(): void {
             <Cpu class="mt-px size-3.5 shrink-0" aria-hidden="true" />
             <div class="min-w-0 flex-1">
               <p class="flex flex-wrap gap-x-1.5">
-                <span class="font-medium text-foreground">{{ t('book.detail.files.readAloud.dialog.model', { model: modelName }) }}</span>
+                <span v-if="modelName" class="font-medium text-foreground">{{
+                  t('book.detail.files.readAloud.dialog.model', { model: modelName })
+                }}</span>
                 <template v-if="deviceLine">
-                  <span aria-hidden="true">·</span>
+                  <span v-if="modelName" aria-hidden="true">·</span>
                   <span>{{ deviceLine }}</span>
                 </template>
                 <template v-if="estimatedSize">
-                  <span aria-hidden="true">·</span>
+                  <span v-if="modelName || deviceLine" aria-hidden="true">·</span>
                   <span class="tabular-nums">{{ estimatedSize }}</span>
                 </template>
               </p>
+              <p v-if="model === 'mms'" :id="mmsNoteId" class="mt-1">{{ t('book.detail.files.readAloud.dialog.mmsNote') }}</p>
               <p class="mt-1">{{ t('book.detail.files.readAloud.dialog.processingNote') }}</p>
             </div>
           </div>

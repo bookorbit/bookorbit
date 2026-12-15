@@ -51,7 +51,7 @@ local BookOrbitSidecar = require("bookorbit_sidecar")
 local BookOrbitSweep = require("bookorbit_sweep")
 local BookOrbitUpdater = require("bookorbit_updater")
 
-local PLUGIN_VERSION = "2.6.0"
+local PLUGIN_VERSION = "2.6.1"
 
 local SYNC_STRATEGY = {
     PROMPT = 1,
@@ -100,7 +100,7 @@ BookOrbit.default_settings = {
     sync_forward = SYNC_STRATEGY.PROMPT,
     sync_backward = SYNC_STRATEGY.DISABLE,
     catalog_view_mode = "mosaic",
-    catalog_sort = "recently_added",
+    catalog_book_sort = nil,
     catalog_grid_cols = 4,
     catalog_grid_rows = 3,
     catalog_mosaic_show_titles = false,

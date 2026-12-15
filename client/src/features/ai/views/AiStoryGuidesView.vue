@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import { ArrowDown, ArrowUp, ArrowUpDown, BookOpen, ChevronLeft, ChevronRight, Download, Search, Upload, X } from '@lucide/vue'
+import { ArrowDown, ArrowUp, ArrowUpDown, BookOpen, ChevronLeft, ChevronRight, Search, X } from '@lucide/vue'
 import { Permission, type StoryGuideListItem, type StoryGuideListSort, type StoryGuideModelHistory } from '@bookorbit/types'
 
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { buildStoryGuide, deleteStoryGuide } from '@/features/story-guide/api/story-guide.api'
-import StoryGuideBulkExportDialog from '@/features/story-guide/components/sharing/StoryGuideBulkExportDialog.vue'
 import { formatNumber } from '@/i18n/formatters'
 import { errorMessage } from '@/lib/api-json'
 import { formatBytes } from '@/lib/formatting'
@@ -38,13 +37,11 @@ const COLUMNS: readonly Column[] = [
 ]
 
 const { t } = useI18n()
-const { hasPermission, isDemoRestrictedAccount } = usePermissions()
+const { hasPermission } = usePermissions()
 const shelf = useStoryGuideShelf()
 const { query, sort, direction, offset, items, total, loading, failed, searching, summary, history, overviewLoading, overviewFailed } = shelf
 
 const canAct = computed(() => hasPermission(Permission.LibraryGenerateStoryGuide))
-const canShare = computed(() => canAct.value && !isDemoRestrictedAccount.value)
-const exporting = ref(false)
 const pageEnd = computed(() => Math.min(total.value, offset.value + items.value.length))
 const hasPrevious = computed(() => offset.value > 0)
 const hasNext = computed(() => offset.value + STORY_GUIDE_PAGE_SIZE < total.value)
@@ -190,14 +187,6 @@ async function confirmDelete() {
   }
 }
 
-function startExport() {
-  exporting.value = true
-}
-
-function closeExport() {
-  exporting.value = false
-}
-
 function handleAllDeleted() {
   shelf.refresh()
 }
@@ -245,26 +234,6 @@ function handleAllDeleted() {
               data-testid="ai-story-guides-search"
             />
           </div>
-          <template v-if="canShare">
-            <Button size="sm" variant="outline" class="max-sm:flex-1" as-child>
-              <RouterLink :to="{ name: 'jobs-imported-guides' }" data-testid="ai-story-guides-import">
-                <Download class="size-[15px]" aria-hidden="true" />
-                {{ t('book.detail.storyGuide.actions.import') }}
-              </RouterLink>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              class="max-sm:flex-1"
-              :disabled="!summary || summary.count === 0"
-              data-testid="ai-story-guides-export"
-              @click="startExport"
-            >
-              <Upload class="size-[15px]" aria-hidden="true" />
-              {{ t('storyGuideImports.export.all') }}
-            </Button>
-          </template>
         </div>
       </div>
 
@@ -404,7 +373,6 @@ function handleAllDeleted() {
       <AiStoryGuidesData @deleted="handleAllDeleted" />
     </div>
 
-    <StoryGuideBulkExportDialog :open="exporting" selection="all" @close="closeExport" />
     <ConfirmDialog
       :open="rebuildOpen"
       :title="t('aiArea.storyGuides.rebuild.title')"

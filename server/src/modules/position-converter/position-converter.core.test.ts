@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { chapterIndexFromSpineStep, parseCfi } from './cfi.utils';
-import { cfiRangeToXPointer, collapsedRangeToCfi, parseChapterDocument, xpointerRangeToCfi } from './position-converter.core';
+import { cfiRangeToXPointer, collapsedRangeToCfi, parseChapterDocument, xpointerPointToCfi, xpointerRangeToCfi } from './position-converter.core';
 import { parseXPointer } from './xpointer.utils';
 
 const SIMPLE_CHAPTER = `<?xml version="1.0" encoding="utf-8"?>
@@ -34,6 +34,66 @@ const MULTI_TEXT_CHAPTER = `<?xml version="1.0" encoding="utf-8"?>
 <head><title>T</title></head>
 <body><p>one <em>two</em> three</p></body>
 </html>`;
+
+describe('ruby and inline whitespace', () => {
+  const chapter = (body: string) => `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ruby</title></head><body>${body}</body></html>`;
+  const rubyParagraph = '<p>ここは<ruby>東京<rp>（</rp><rt>とうきょう</rt><rp>）</rp><rtc><rt>トウキョウ</rt></rtc></ruby>です。</p>';
+  const rubyCfi = 'epubcfi(/6/2!/4/2,/1:0,/3:3)';
+  const p1 = '/body/DocFragment[1]/body/p[1]';
+
+  it('matches base ruby text at the original occurrence in both directions', () => {
+    const doc = parseChapterDocument(chapter(`${rubyParagraph}<p>ここは東京です。</p>`));
+    const text = 'ここは東京です。';
+    const pos0 = `${p1}/text()[1].0`;
+    const pos1 = `${p1}/text()[2].3`;
+
+    expect(doc.index.collapsed).toBe('ここは東京です。 ここは東京です。');
+    expect(xpointerRangeToCfi(doc, 0, pos0, pos1, text)).toEqual({ status: 'exact', pos0: rubyCfi, pos1: null });
+    expect(cfiRangeToXPointer(doc, 0, rubyCfi, text)).toEqual({ status: 'exact', pos0, pos1 });
+  });
+
+  it('keeps a browser selection whose saved text includes ruby at its original CFI', () => {
+    const text = 'ここは東京（とうきょう）トウキョウです。';
+    const doc = parseChapterDocument(chapter(`${rubyParagraph}<p>${text}</p>`));
+    const pos0 = `${p1}/text()[1].0`;
+    const pos1 = `${p1}/text()[2].3`;
+
+    expect(xpointerRangeToCfi(doc, 0, pos0, pos1, text)).toEqual({ status: 'exact', pos0: rubyCfi, pos1: null });
+    expect(cfiRangeToXPointer(doc, 0, rubyCfi, text)).toEqual({ status: 'exact', pos0, pos1 });
+  });
+
+  it('keeps a selection inside ruby annotation text at its explicit DOM offsets', () => {
+    const text = 'とうきょう';
+    const doc = parseChapterDocument(chapter(`${rubyParagraph}<p>${text}</p>`));
+    const pos0 = `${p1}/ruby/rt/text().0`;
+    const pos1 = `${p1}/ruby/rt/text().5`;
+    const cfi = 'epubcfi(/6/2!/4/2/2/4,/1:0,/1:5)';
+
+    expect(xpointerRangeToCfi(doc, 0, pos0, pos1, text)).toEqual({ status: 'exact', pos0: cfi, pos1: null });
+    expect(cfiRangeToXPointer(doc, 0, cfi, text)).toEqual({ status: 'exact', pos0, pos1 });
+  });
+
+  it('round-trips the text-node indexes emitted by CREngine after inline whitespace', () => {
+    const doc = parseChapterDocument(chapter('<p><ruby>東京<rt>とうきょう</rt></ruby>\n<ruby>都<rt>と</rt></ruby>渋谷区</p>'));
+    const pos0 = '/body/DocFragment[1]/body/p/text()[2].0';
+    const pos1 = '/body/DocFragment[1]/body/p/text()[2].3';
+    const cfi = 'epubcfi(/6/2!/4/2,/5:0,/5:3)';
+
+    expect(xpointerPointToCfi(doc, 0, pos0)).toBe('epubcfi(/6/2!/4/2/5:0)');
+    expect(xpointerRangeToCfi(doc, 0, pos0, pos1, null)).toEqual({ status: 'exact', pos0: cfi, pos1: null });
+    expect(xpointerRangeToCfi(doc, 0, pos0, pos1, '渋谷区')).toEqual({ status: 'exact', pos0: cfi, pos1: null });
+    expect(cfiRangeToXPointer(doc, 0, cfi, '渋谷区')).toEqual({ status: 'exact', pos0, pos1 });
+  });
+
+  it('keeps block indentation out of XPointer indexes and retains whitespace after inline elements', () => {
+    const doc = parseChapterDocument(chapter('\n<p>\n<em>A</em>\n<em>B</em>\n</p>\n<p>Second</p>\n'));
+    const body = '/body/DocFragment[1]/body';
+
+    expect(xpointerPointToCfi(doc, 0, `${body}/text()[1].0`)).toBeNull();
+    expect(xpointerPointToCfi(doc, 0, `${body}/p[1]/text()[1].0`)).toBe('epubcfi(/6/2!/4/2/3:0)');
+    expect(xpointerPointToCfi(doc, 0, `${body}/p[1]/text()[2].0`)).toBe('epubcfi(/6/2!/4/2/5:0)');
+  });
+});
 
 describe('parseXPointer', () => {
   it('parses a plain text pointer', () => {

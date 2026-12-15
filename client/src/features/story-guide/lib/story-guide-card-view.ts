@@ -2,17 +2,9 @@ import type { StoryGuideEstimate, StoryGuideStatus } from '@bookorbit/types'
 
 import { i18n } from '@/i18n'
 import { formatDate, formatLanguageName, formatNumber, formatPercent } from '@/i18n/formatters'
-import {
-  storyGuideDollars,
-  storyGuideEstimateLine,
-  storyGuideNoticeSentence,
-  storyGuidePhaseText,
-  storyGuidePreviousText,
-  storyGuideReadyLine,
-} from './story-guide-copy'
+import { storyGuideDollars, storyGuideEstimateLine, storyGuideNoticeSentence, storyGuidePhaseText, storyGuideReadyLine } from './story-guide-copy'
 import {
   storyGuideFraction,
-  type StoryGuideAction,
   type StoryGuideNotice,
   type StoryGuidePhase,
   type StoryGuidePresentation,
@@ -27,24 +19,20 @@ type Row<K extends StoryGuideRow['kind']> = Extract<StoryGuideRow, { kind: K }>
 
 /** The tile's colour: grey for nothing yet, the accent for working or ready, amber when it needs someone, red when it failed. */
 export type StoryGuideCardTone = 'neutral' | 'primary' | 'warning' | 'destructive'
-export type StoryGuideCardIcon = 'galaxy' | 'sparkles' | 'download' | 'ban' | 'copy' | 'clock' | 'pause' | 'alert' | 'loader'
+export type StoryGuideCardIcon = 'galaxy' | 'sparkles' | 'ban' | 'copy' | 'clock' | 'pause' | 'alert' | 'loader'
 /** The dot before the status line: ready, building, or ready with an update waiting. */
 export type StoryGuideCardDot = 'ready' | 'building' | 'update'
 
 export type StoryGuideCardState =
   | 'checking'
   | 'notBuilt'
-  | 'importOnly'
   | 'cantBuild'
   | 'offer'
   | 'waiting'
   | 'building'
   | 'paused'
   | 'failed'
-  | 'importChecking'
-  | 'importWaiting'
   | 'ready'
-  | 'previous'
   | 'update'
   | 'readerReady'
   | 'readerBuilding'
@@ -52,13 +40,10 @@ export type StoryGuideCardState =
 /** The one thing under the header: what to do now, how far a build has got, or what the guide holds. */
 export type StoryGuideCardStrip =
   | { kind: 'build'; row: Row<'buildCard'>; note: string | null; noteTitle: string | null }
-  | { kind: 'importCard'; row: Row<'importCard'> }
   | { kind: 'notice'; row: Row<'notice'>; note: string | null; still: boolean; tryNow: boolean }
   | { kind: 'progress'; row: Row<'progress'>; phase: string; phaseFull: string; timeLeft: string | null }
   | { kind: 'update'; note: string | null; noteTitle: string | null }
   | { kind: 'offer'; row: Row<'offer'> }
-  | { kind: 'pendingImport'; row: Row<'pendingImport'>; note: string }
-  | { kind: 'previous'; row: Row<'previous'> }
   | { kind: 'counts' }
 
 export interface StoryGuideCardView {
@@ -81,8 +66,6 @@ export interface StoryGuideCardView {
   /** The whole sentence behind the short lines, for a tooltip and for screen readers. */
   detail: string | null
   strip: StoryGuideCardStrip | null
-  /** Asks of a row that lost the strip to another, so they stay in reach from the menu. */
-  menuExtras: StoryGuideAction[]
   /** Changes are announced: they come from the server, not from a running build's progress. */
   live: boolean
   /** The test id the line's element had before the card had one status line. */
@@ -249,12 +232,6 @@ function offerWhy(row: Row<'offer'>): string {
   return t('book.detail.storyGuide.card.offerMissing', { count: row.missing.length })
 }
 
-function previousWhy(row: Row<'previous'>): string {
-  if (!row.until) return t(row.imported ? 'book.detail.storyGuide.card.importStillKept' : 'book.detail.storyGuide.card.earlierStillKept')
-  const date = shortDate(row.until)
-  return t(row.imported ? 'book.detail.storyGuide.card.importKeptTo' : 'book.detail.storyGuide.card.earlierKeptTo', { date })
-}
-
 function find<K extends StoryGuideRow['kind']>(rows: readonly StoryGuideRow[], kind: K): Row<K> | undefined {
   return rows.find((row): row is Row<K> => row.kind === kind)
 }
@@ -271,7 +248,7 @@ const VIEW_DEFAULTS = {
   live: false,
 } satisfies Partial<StoryGuideCardView>
 
-type ViewParts = Omit<StoryGuideCardView, keyof typeof VIEW_DEFAULTS | 'menuExtras' | 'lineTestId'> & Partial<StoryGuideCardView>
+type ViewParts = Omit<StoryGuideCardView, keyof typeof VIEW_DEFAULTS | 'lineTestId'> & Partial<StoryGuideCardView>
 
 function lineTestId(view: Pick<StoryGuideCardView, 'state' | 'dot'>): string | null {
   if (view.dot === 'ready' || view.dot === 'update') return 'story-guide-ready'
@@ -281,7 +258,7 @@ function lineTestId(view: Pick<StoryGuideCardView, 'state' | 'dot'>): string | n
 }
 
 function view(parts: ViewParts): StoryGuideCardView {
-  const built = { ...VIEW_DEFAULTS, menuExtras: [], lineTestId: null, ...parts }
+  const built = { ...VIEW_DEFAULTS, lineTestId: null, ...parts }
   return { ...built, lineTestId: lineTestId(built) }
 }
 
@@ -315,17 +292,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
   const job = status?.job ?? null
   const pip = find(rows, 'update') !== undefined
   const counts: StoryGuideCardStrip | null = hasGuide ? { kind: 'counts' } : null
-  const pending = find(rows, 'pendingImport')
-  const previous = find(rows, 'previous')
-
-  /** The rows whose own buttons the chosen strip leaves out, for the menu. */
-  const extras = (shown: StoryGuideRow | null): StoryGuideAction[] => {
-    const actions: StoryGuideAction[] = []
-    if (pending && !pending.checking && shown !== pending) actions.push('decideImport')
-    if (previous && shown !== previous) actions.push('restore')
-    return actions
-  }
-
   if (find(rows, 'checking')) {
     return view({
       state: 'checking',
@@ -334,7 +300,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
       spin: true,
       line: t('book.detail.storyGuide.card.checking'),
       live: true,
-      menuExtras: extras(null),
     })
   }
 
@@ -344,7 +309,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
       )
     : undefined
   if (job && jobRow) {
-    const menuExtras = extras(jobRow)
     if (jobRow.kind === 'waiting') {
       if (jobRow.title === 'storyGuide') {
         return view({
@@ -353,7 +317,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
           icon: 'clock',
           line:
             jobRow.ahead !== null ? t('book.detail.storyGuide.card.queuedAhead', { count: jobRow.ahead }) : t('book.detail.storyGuide.card.queued'),
-          menuExtras,
         })
       }
       return view({
@@ -365,7 +328,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
         line: t(jobRow.title === 'updating' ? 'book.detail.storyGuide.card.updateQueued' : 'book.detail.storyGuide.card.rebuildQueued'),
         detail: jobRow.ahead !== null ? t('book.detail.storyGuide.ahead', { count: jobRow.ahead }) : null,
         strip: counts,
-        menuExtras,
       })
     }
     if (jobRow.kind === 'progress') {
@@ -391,7 +353,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
           timeLeft:
             jobRow.minutesLeft !== null ? t('book.detail.storyGuide.card.minutesLeft', { count: Math.max(1, Math.round(jobRow.minutesLeft)) }) : null,
         },
-        menuExtras,
       })
     }
     const notice = jobRow.notice
@@ -418,7 +379,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
           tryNow: notice.kind === 'pausedQuota',
         },
         live: true,
-        menuExtras,
       })
     }
     return view({
@@ -430,39 +390,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
       detail,
       strip: { kind: 'notice', row: jobRow, still: false, note: null, tryNow: false },
       live: true,
-      menuExtras,
-    })
-  }
-
-  if (pending) {
-    if (pending.checking) {
-      return view({
-        state: 'importChecking',
-        tone: 'primary',
-        icon: 'loader',
-        spin: true,
-        pip,
-        dot: hasGuide ? 'ready' : null,
-        line: t(hasGuide ? 'book.detail.storyGuide.card.readyCheckingImport' : 'book.detail.storyGuide.card.checkingImport'),
-        strip: counts,
-        live: true,
-        menuExtras: extras(pending),
-      })
-    }
-    return view({
-      state: 'importWaiting',
-      tone: 'warning',
-      icon: 'download',
-      pip,
-      line: t('book.detail.storyGuide.card.importWaiting'),
-      detail: t('book.detail.storyGuide.import.waiting'),
-      strip: {
-        kind: 'pendingImport',
-        row: pending,
-        note: t(pending.hasGuide ? 'book.detail.storyGuide.card.notInUseYet' : 'book.detail.storyGuide.card.hiddenUntilChosen'),
-      },
-      live: true,
-      menuExtras: extras(pending),
     })
   }
 
@@ -476,7 +403,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
       why: offerWhy(offer),
       whyOpensOffer: true,
       strip: { kind: 'offer', row: offer },
-      menuExtras: extras(offer),
     })
   }
 
@@ -494,20 +420,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
         note: estimateNote(buildCard.estimate, 'build'),
         noteTitle: storyGuideEstimateLine(buildCard.estimate),
       },
-      menuExtras: extras(buildCard),
-    })
-  }
-
-  const importCard = find(rows, 'importCard')
-  if (importCard) {
-    return view({
-      state: 'importOnly',
-      tone: 'neutral',
-      icon: 'download',
-      line: t('book.detail.storyGuide.card.aiOff'),
-      detail: t('book.detail.storyGuide.import.cardHint'),
-      strip: { kind: 'importCard', row: importCard },
-      menuExtras: extras(importCard),
     })
   }
 
@@ -522,24 +434,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
       detail: storyGuideNoticeSentence(refusal.notice),
       strip: refusal.actions.length > 0 ? { kind: 'notice', row: refusal, still: false, note: null, tryNow: false } : null,
       live: true,
-      menuExtras: extras(refusal),
-    })
-  }
-
-  if (previous && note) {
-    return view({
-      state: 'previous',
-      tone: 'primary',
-      icon: 'galaxy',
-      pip,
-      dot: 'ready',
-      line: note.importedAt
-        ? t('book.detail.storyGuide.card.readyImported', { date: shortDate(note.importedAt) })
-        : storyGuideReadyLine(note.coverage),
-      why: previousWhy(previous),
-      detail: storyGuidePreviousText(previous, now),
-      strip: { kind: 'previous', row: previous },
-      menuExtras: extras(previous),
     })
   }
 
@@ -554,7 +448,6 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
       line: t('book.detail.storyGuide.card.readyUpdate'),
       detail: t('book.detail.storyGuide.updateAvailable'),
       strip: { kind: 'update', note: estimateNote(estimate, 'update'), noteTitle: storyGuideEstimateLine(estimate) },
-      menuExtras: extras(null),
     })
   }
 
@@ -566,9 +459,8 @@ export function storyGuideCardView({ presentation, status, reader, now = new Dat
       dot: 'ready',
       line: storyGuideReadyLine(note.coverage),
       strip: counts,
-      menuExtras: extras(null),
     })
   }
 
-  return view({ state: 'notBuilt', tone: 'neutral', icon: 'sparkles', line: t('book.detail.storyGuide.card.notBuilt'), menuExtras: extras(null) })
+  return view({ state: 'notBuilt', tone: 'neutral', icon: 'sparkles', line: t('book.detail.storyGuide.card.notBuilt') })
 }

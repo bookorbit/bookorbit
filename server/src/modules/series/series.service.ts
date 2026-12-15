@@ -1,6 +1,17 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
-import type { BooksPage, SeriesBooksPage, SeriesDetail, SeriesNextBookResponse, SeriesPage, SeriesSummary, SeriesUnitCounts } from '@bookorbit/types';
+import type {
+  BooksPage,
+  SeriesBooksPage,
+  SeriesDetail,
+  SeriesKindCounts,
+  SeriesNextBookResponse,
+  SeriesPage,
+  SeriesSummary,
+  SeriesUnit,
+  SeriesUnitCounts,
+  SeriesVolumeSlot,
+} from '@bookorbit/types';
 import {
   READER_OPENABLE_FORMATS,
   SERIES_COVER_PREVIEW_LIMIT,
@@ -22,9 +33,23 @@ import { LibraryService } from '../library/library.service';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
+import { MagazineService } from './magazine.service';
 import { SeriesRepository, type SeriesVolumeMember } from './series.repository';
 import { computeSeriesClassGaps, computeSeriesGaps } from './utils/series-gaps.utils';
 import { buildVolumeLadder, countSeriesVolumes } from './utils/series-ladder.utils';
+
+/** One series as its ladder: every position it should have, in reading order. */
+export interface SeriesLadderEntry {
+  seriesId: number;
+  name: string;
+  unit: SeriesUnit | null;
+  slots: SeriesVolumeSlot[];
+  /** The book being read, else the first unread. Null once everything owned is read. */
+  nextBookId: number | null;
+  ownedCount: number;
+  finishedCount: number;
+  missingCount: number;
+}
 
 @Injectable()
 export class SeriesService {
@@ -35,6 +60,7 @@ export class SeriesService {
     private readonly bookReadService: BookReadService,
     private readonly libraryService: LibraryService,
     private readonly coverStore: BookCoverStore,
+    private readonly magazineService: MagazineService,
   ) {}
 
   private assertPaginationWindow(page: number, size: number): void {
@@ -76,8 +102,14 @@ export class SeriesService {
       userId: user.id,
       completionStatus: dto.completionStatus,
       author: dto.author,
+      kind: dto.kind,
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
     });
+    const magazines = await this.magazineService.describeRows(
+      user,
+      result.items.filter((row) => row.kind === 'periodical').map((row) => row.id),
+      libraryIds,
+    );
 
     const items: SeriesSummary[] = result.items.map((row) => {
       const ladder = buildVolumeLadder({
@@ -124,6 +156,11 @@ export class SeriesService {
         chapterGapCount: ladder.chapterGaps.length,
         chapterGapPositions: ladder.chapterGapPositions.slice(0, SERIES_GAP_PREVIEW_LIMIT),
         chapterGapPositionCount: ladder.chapterGapPositions.length,
+        kind: row.kind,
+        latestIssue: null,
+        firstYear: row.firstYear,
+        lastYear: row.lastYear,
+        ...magazines.get(row.id),
       };
     });
 
@@ -149,10 +186,47 @@ export class SeriesService {
     });
   }
 
-  /** Total series the user can browse; matches the unfiltered total of {@link findAll}. */
-  async countAll(user: RequestUser): Promise<number> {
+  /**
+   * The whole ladder of a few series, in the order asked for, over libraries the caller has already
+   * narrowed to ones this user may see. `slotLimit` bounds each one.
+   */
+  async findLadders(user: RequestUser, libraryIds: number[], seriesIds: number[], slotLimit: number): Promise<SeriesLadderEntry[]> {
+    const rows = await this.seriesRepo.findLadderRows({
+      seriesIds,
+      userId: user.id,
+      libraryIds,
+      contentFilters: user.isSuperuser ? undefined : user.contentFilters,
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return seriesIds.flatMap((seriesId) => {
+      const row = byId.get(seriesId);
+      if (!row) return [];
+      const ladder = buildVolumeLadder({
+        members: row.members,
+        truncated: row.membersTruncated,
+        bookCount: row.members.length,
+        expectedBookCount: row.expectedBookCount,
+        slotLimit,
+      });
+      const onLadder = new Set(ladder.volumes.map((slot) => slot.bookId));
+      return [
+        {
+          seriesId,
+          name: row.name,
+          unit: row.members.find((member) => onLadder.has(member.bookId))?.unit ?? null,
+          slots: ladder.volumes,
+          nextBookId: ladder.next?.bookId ?? null,
+          ownedCount: ladder.counts?.ownedVolumeCount ?? row.members.length,
+          finishedCount: ladder.counts?.readVolumeCount ?? 0,
+          missingCount: ladder.volumes.filter((slot) => slot.status === 'missing').length,
+        },
+      ];
+    });
+  }
+
+  /** Series of each kind the user can browse; together they match the unfiltered total of {@link findAll}. */
+  async countByKind(user: RequestUser): Promise<SeriesKindCounts> {
     const libraryIds = withoutHiddenLibraries(await this.libraryService.findAccessibleLibraryIds(user), user, 'series');
-    if (libraryIds.length === 0) return 0;
     return this.seriesRepo.countSeries({ libraryIds, contentFilters: user.isSuperuser ? undefined : user.contentFilters });
   }
 
@@ -166,42 +240,28 @@ export class SeriesService {
       throw new NotFoundException('Series not found');
     }
 
-    const load = (libraryIds: number[]) =>
-      Promise.all([
-        this.seriesRepo.findDetail({
-          seriesId,
-          userId: user.id,
-          libraryIds,
-          contentFilters: user.isSuperuser ? undefined : user.contentFilters,
-        }),
-        this.seriesRepo.findBookIds({
-          seriesId,
-          page,
-          size,
-          sort: dto.sort ?? 'seriesIndex',
-          order: dto.order ?? 'asc',
-          libraryIds,
-          contentFilters: user.isSuperuser ? undefined : user.contentFilters,
-          ...(dto.collapseLinked === true ? { collapseLinked: { userId: user.id } } : {}),
-          ...(dto.unit ? { unitClass: dto.unit } : {}),
-        }),
-      ]);
+    const loadDetail = (libraryIds: number[]) =>
+      this.seriesRepo.findDetail({
+        seriesId,
+        userId: user.id,
+        libraryIds,
+        contentFilters: user.isSuperuser ? undefined : user.contentFilters,
+      });
 
     const shownLibraryIds = dto.libraryId ? accessibleLibraryIds : withoutHiddenLibraries(accessibleLibraryIds, user, 'series');
     const narrowed = shownLibraryIds.length > 0 && shownLibraryIds.length < accessibleLibraryIds.length;
-    let [detail, bookPage] = await load(narrowed ? shownLibraryIds : accessibleLibraryIds);
+    let listedLibraryIds = narrowed ? shownLibraryIds : accessibleLibraryIds;
+    let detail = await loadDetail(listedLibraryIds);
     // A series kept entirely in hidden libraries still opens, from a book's page, with all its books.
-    if (!detail && narrowed) [detail, bookPage] = await load(accessibleLibraryIds);
+    if (!detail && narrowed) {
+      listedLibraryIds = accessibleLibraryIds;
+      detail = await loadDetail(listedLibraryIds);
+    }
 
     if (!detail) {
       if (dto.libraryId) {
         const allLibraryIds = await this.resolveLibraryIds(user);
-        const existsInAnyLibrary = await this.seriesRepo.findDetail({
-          seriesId,
-          userId: user.id,
-          libraryIds: allLibraryIds,
-          contentFilters: user.isSuperuser ? undefined : user.contentFilters,
-        });
+        const existsInAnyLibrary = await loadDetail(allLibraryIds);
         if (existsInAnyLibrary) {
           const emptyInfo: SeriesDetail = {
             id: existsInAnyLibrary.id,
@@ -218,6 +278,12 @@ export class SeriesService {
             chapterGaps: [],
             chapterGapPositions: [],
             chapterReadCount: 0,
+            kind: existsInAnyLibrary.kind,
+            firstYear: null,
+            lastYear: null,
+            undatedCount: 0,
+            latestIssue: null,
+            readingIssue: null,
           };
           return { items: [], total: 0, page, size, seriesInfo: emptyInfo };
         }
@@ -225,6 +291,20 @@ export class SeriesService {
       throw new NotFoundException('Series not found');
     }
 
+    const bookPage = await this.seriesRepo.findBookIds({
+      seriesId,
+      kind: detail.kind,
+      page,
+      size,
+      sort: dto.sort ?? 'seriesIndex',
+      order: dto.order ?? 'asc',
+      libraryIds: listedLibraryIds,
+      contentFilters: user.isSuperuser ? undefined : user.contentFilters,
+      ...(dto.collapseLinked === true ? { collapseLinked: { userId: user.id } } : {}),
+      ...(dto.unit ? { unitClass: dto.unit } : {}),
+      ...(dto.year === undefined ? {} : { year: dto.year }),
+    });
+    const isMagazine = detail.kind === 'periodical';
     const members = detail.members ?? [];
     // A series with nothing classified keeps exactly the gaps it always had.
     const {
@@ -233,10 +313,15 @@ export class SeriesService {
       chapterGapPositions,
     } = members.some((member) => seriesUnitClass(member.unit) === 'chapter')
       ? computeSeriesClassGaps(members, detail.expectedBookCount)
-      : { gaps: computeSeriesGaps(detail.indices, detail.bookCount, detail.expectedBookCount), chapterGaps: [], chapterGapPositions: [] };
-    const volumeCounts = detail.members
-      ? countSeriesVolumes({ members: detail.members, bookCount: detail.bookCount, expectedBookCount: detail.expectedBookCount })
-      : { ownedVolumeCount: detail.bookCount, readVolumeCount: detail.readCount };
+      : {
+          gaps: isMagazine ? [] : computeSeriesGaps(detail.indices, detail.bookCount, detail.expectedBookCount),
+          chapterGaps: [],
+          chapterGapPositions: [],
+        };
+    const volumeCounts =
+      detail.members && !isMagazine
+        ? countSeriesVolumes({ members: detail.members, bookCount: detail.bookCount, expectedBookCount: detail.expectedBookCount })
+        : { ownedVolumeCount: detail.bookCount, readVolumeCount: detail.readCount };
 
     let items: BooksPage['items'] = [];
     if (bookPage.bookIds.length > 0) {
@@ -273,6 +358,10 @@ export class SeriesService {
                 seriesIndex: contextualSeries.seriesIndex,
                 seriesUnit: contextualSeries.unit ?? null,
                 seriesVolumeIndex: seriesRunOf(contextualSeries.unit, contextualSeries.volumeIndex),
+                // An issue in two magazines carries the number it has in this one.
+                ...(isMagazine && card.issue
+                  ? { issue: { ...card.issue, number: contextualSeries.seriesIndex, volume: contextualSeries.volumeIndex ?? null } }
+                  : {}),
               }
             : card;
         })
@@ -290,9 +379,17 @@ export class SeriesService {
       authors: detail.authors,
       possibleGaps,
       expectedBookCount: detail.expectedBookCount ?? null,
-      ...countMemberUnits(detail.bookCount, members),
+      ...(isMagazine
+        ? { unitCounts: { volume: 0, chapter: 0, issue: detail.bookCount }, chapterReadCount: detail.readCount }
+        : countMemberUnits(detail.bookCount, members)),
       chapterGaps,
       chapterGapPositions,
+      kind: detail.kind,
+      firstYear: detail.firstYear,
+      lastYear: detail.lastYear,
+      undatedCount: isMagazine ? detail.undatedCount : 0,
+      // Only the first page of a listing draws them; a year's panel and later pages ask for issues alone.
+      ...(isMagazine && page === 0 && dto.year === undefined ? await this.magazineService.findPageIssues(user, seriesId, listedLibraryIds) : {}),
     };
 
     return {
@@ -335,6 +432,7 @@ export class SeriesService {
         seriesIndex: row.seriesIndex,
         seriesUnit: row.seriesUnit ?? null,
         seriesVolumeIndex: seriesRunOf(row.seriesUnit, row.seriesVolumeIndex),
+        ...(row.issue ? { issue: row.issue } : {}),
       },
     };
   }

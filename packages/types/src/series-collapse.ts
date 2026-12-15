@@ -25,6 +25,14 @@ export type CollapsedSeriesInfo = {
   firstVolumeBookId?: number | null;
   latestVolumeBookId?: number | null;
   firstUnreadBookId?: number | null;
+  /**
+   * `periodical` when the group is a magazine: its covers and card are then newest first, and the
+   * card's `issue` is the latest one. Absent from servers without `magazines`.
+   */
+  kind?: import("./periodical").SeriesKind;
+  /** Years of a magazine's first and last dated issue. Absent in a book series, null when no issue has a date. */
+  firstYear?: number | null;
+  lastYear?: number | null;
 };
 
 export function resolveCollapsePreference(

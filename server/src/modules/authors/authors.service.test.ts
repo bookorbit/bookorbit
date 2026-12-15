@@ -75,7 +75,6 @@ describe('AuthorsService', () => {
   const authorMetadataFetchService = {
     listProviders: vi.fn(),
     search: vi.fn(),
-    lookupById: vi.fn(),
     lookupByIdDetailed: vi.fn(),
     stream: vi.fn(),
     quickSearch: vi.fn(),
@@ -862,21 +861,39 @@ describe('AuthorsService', () => {
   });
 
   it('lookupMetadata forwards provider key and id', async () => {
-    authorMetadataFetchService.lookupById.mockResolvedValue({ provider: 'audnexus', providerId: 'A1', name: 'John Smith' });
+    authorMetadataFetchService.lookupByIdDetailed.mockResolvedValue({
+      candidate: { provider: 'audnexus', providerId: 'A1', name: 'John Smith' },
+      failure: null,
+    });
 
     await expect(service.lookupMetadata({ provider: 'audnexus', id: 'A1', region: 'ca' })).resolves.toEqual({
       provider: 'audnexus',
       providerId: 'A1',
       name: 'John Smith',
     });
-    expect(authorMetadataFetchService.lookupById).toHaveBeenCalledWith('audnexus', 'A1', 'ca', {
+    expect(authorMetadataFetchService.lookupByIdDetailed).toHaveBeenCalledWith('audnexus', 'A1', 'ca', {
       directive: { policy: 'default', allowFallback: true },
     });
 
     await service.lookupMetadata({ provider: 'audnexus', id: 'A1', cache: 'refresh' });
-    expect(authorMetadataFetchService.lookupById).toHaveBeenLastCalledWith('audnexus', 'A1', undefined, {
+    expect(authorMetadataFetchService.lookupByIdDetailed).toHaveBeenLastCalledWith('audnexus', 'A1', undefined, {
       directive: { policy: 'refresh', allowFallback: true },
     });
+  });
+
+  it('lookupMetadata reports a provider challenge as unavailable', async () => {
+    authorMetadataFetchService.lookupByIdDetailed.mockResolvedValue({ candidate: null, failure: { httpStatus: 202 } });
+
+    await expect(service.lookupMetadata({ provider: 'goodreads', id: '933601' })).rejects.toMatchObject({
+      status: 503,
+      response: { errorCode: 'AUTHOR_METADATA_PROVIDER_UNAVAILABLE' },
+    });
+  });
+
+  it.each([null, { httpStatus: 404 }])('lookupMetadata returns null for a missing author with failure %j', async (failure) => {
+    authorMetadataFetchService.lookupByIdDetailed.mockResolvedValue({ candidate: null, failure });
+
+    await expect(service.lookupMetadata({ provider: 'goodreads', id: '999999999' })).resolves.toBeNull();
   });
 
   it('streamMetadata proxies through provider stream options', () => {

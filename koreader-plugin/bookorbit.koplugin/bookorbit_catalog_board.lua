@@ -242,7 +242,7 @@ function CatalogBoard:boardItemAction(item, d)
     local tap_resumes = self.settings.catalog_dashboard_tap_resumes ~= false
     if t == "hero" or t == "forecast" then
         if lead then return { kind = "book", book = lead, resume = tap_resumes, list = { label = _("Continue reading"), books = d.continue_reading } } end
-        return { kind = "books", params = { sort = "title" }, title = _("All books") }
+        return { kind = "books", params = {}, title = _("All books") }
     elseif t == "also" or t == "goalpace" then
         return { kind = "books", params = { sort = "recently_read", readStatus = "reading" }, title = _("In progress") }
     elseif t == "highlight" and d.highlight then
@@ -977,7 +977,7 @@ function CatalogBoard:boardFlip(delta)
 end
 
 local LINK_ACTIONS = {
-    library = function(self) self:loadBooks({ sort = "title" }, _("All books")) end,
+    library = function(self) self:loadBooks({}, _("All books")) end,
     series = function(self) self:loadSection("series") end,
     authors = function(self) self:loadSection("authors") end,
     collections = function(self) self:loadSection("collections") end,

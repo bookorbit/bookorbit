@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { BookOpen, FileText, Highlighter, Search, X } from '@lucide/vue'
+import { Bookmark, BookOpen, FileText, Highlighter, Search, X } from '@lucide/vue'
 import type { AnnotationItem } from '@bookorbit/types'
 import ReaderBottomSheet, { type ReaderSheetSnap } from '../../shared/components/ReaderBottomSheet.vue'
 import PdfNavRail from './PdfNavRail.vue'
 import PdfSidebarPanes from './PdfSidebarPanes.vue'
+import type { PdfPageBookmark } from '../composables/usePdfBookmarks'
 import {
   PDF_SIDEBAR_MAX_WIDTH,
   PDF_SIDEBAR_MIN_WIDTH,
@@ -16,6 +17,7 @@ import {
 
 const props = withDefaults(
   defineProps<{
+    floatingHeader?: boolean
     activeTab: PdfSidebarTab
     open?: boolean
     layout?: PdfSidebarLayout
@@ -27,8 +29,13 @@ const props = withDefaults(
     loading?: boolean
     loadingMore?: boolean
     hasMore?: boolean
+    bookmarks?: PdfPageBookmark[]
+    /** Zero-based indexes of the pages on screen. */
+    visiblePages?: readonly number[]
+    bookmarksLoading?: boolean
+    bookmarksLoadError?: boolean
   }>(),
-  { open: true, layout: 'dock', width: 304 },
+  { open: true, layout: 'dock', width: 304, bookmarks: () => [], visiblePages: () => [] },
 )
 
 const emit = defineEmits<{
@@ -40,6 +47,10 @@ const emit = defineEmits<{
   deleteHighlight: [id: number]
   retryHighlights: []
   loadMoreHighlights: []
+  navigateBookmark: [bookmark: PdfPageBookmark]
+  editBookmark: [bookmark: PdfPageBookmark]
+  deleteBookmark: [id: number]
+  retryBookmarks: []
 }>()
 
 const { t } = useI18n()
@@ -47,7 +58,7 @@ const { t } = useI18n()
 const sidebarId = `pdf-sidebar-${useId()}`
 const sheetSnap = ref<ReaderSheetSnap>('peek')
 
-const TAB_ICONS = { thumbnails: FileText, contents: BookOpen, search: Search, highlights: Highlighter } as const
+const TAB_ICONS = { thumbnails: FileText, contents: BookOpen, search: Search, bookmarks: Bookmark, highlights: Highlighter } as const
 
 const tabIds = computed(() => Object.fromEntries(PDF_SIDEBAR_TABS.map((tab) => [tab, `${sidebarId}-tab-${tab}`])) as Record<PdfSidebarTab, string>)
 const panelIds = computed(
@@ -58,6 +69,7 @@ const TAB_LABEL_KEYS = {
   thumbnails: 'reader.pdf.sidebar.pages',
   contents: 'reader.pdf.sidebar.contents',
   search: 'reader.pdf.sidebar.search',
+  bookmarks: 'reader.sidebar.tabs.marksShort',
   highlights: 'reader.sidebar.tabs.notesShort',
 } as const
 
@@ -67,6 +79,7 @@ function tabLabel(tab: PdfSidebarTab) {
 
 const panelCount = computed(() => {
   if (props.activeTab === 'thumbnails') return props.totalPages ? String(props.totalPages) : ''
+  if (props.activeTab === 'bookmarks') return props.bookmarks.length ? String(props.bookmarks.length) : ''
   if (props.activeTab === 'highlights') return props.annotations.length ? String(props.annotations.length) : ''
   return ''
 })
@@ -121,6 +134,22 @@ function handleLoadMoreHighlights() {
   emit('loadMoreHighlights')
 }
 
+function handleNavigateBookmark(bookmark: PdfPageBookmark) {
+  emit('navigateBookmark', bookmark)
+}
+
+function handleEditBookmark(bookmark: PdfPageBookmark) {
+  emit('editBookmark', bookmark)
+}
+
+function handleDeleteBookmark(id: number) {
+  emit('deleteBookmark', id)
+}
+
+function handleRetryBookmarks() {
+  emit('retryBookmarks')
+}
+
 // --- resize -------------------------------------------------------------
 
 const resizing = ref(false)
@@ -163,10 +192,12 @@ function handleResizeKeydown(event: KeyboardEvent) {
 
 <template>
   <PdfNavRail
+    :class="{ 'pt-13': props.floatingHeader }"
     v-if="props.layout !== 'sheet'"
     :active-tab="props.activeTab"
     :open="props.open"
     :highlight-count="props.annotations.length"
+    :bookmark-count="props.bookmarks.length"
     :tab-ids="tabIds"
     :panel-ids="panelIds"
     @select="selectTab"
@@ -176,7 +207,7 @@ function handleResizeKeydown(event: KeyboardEvent) {
     v-if="props.layout !== 'sheet' && props.open"
     data-pdf-reader-panel
     class="relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-e border-border bg-card text-card-foreground"
-    :class="props.layout === 'overlay' ? 'absolute inset-y-0 start-14 z-30 shadow-2xl' : ''"
+    :class="[props.layout === 'overlay' ? 'absolute inset-y-0 start-14 z-30 shadow-2xl' : '', { 'pt-11': props.floatingHeader }]"
     :style="{ width: `${props.width}px` }"
   >
     <div class="flex h-11 shrink-0 items-center gap-2 border-b border-border ps-3 pe-1">
@@ -200,11 +231,19 @@ function handleResizeKeydown(event: KeyboardEvent) {
         :loading="props.loading"
         :loading-more="props.loadingMore"
         :has-more="props.hasMore"
+        :bookmarks="props.bookmarks"
+        :visible-pages="props.visiblePages"
+        :bookmarks-loading="props.bookmarksLoading"
+        :bookmarks-load-error="props.bookmarksLoadError"
         @select-page="handleThumbnail"
         @navigate-highlight="handleNavigateHighlight"
         @delete-highlight="handleDeleteHighlight"
         @retry-highlights="handleRetryHighlights"
         @load-more-highlights="handleLoadMoreHighlights"
+        @navigate-bookmark="handleNavigateBookmark"
+        @edit-bookmark="handleEditBookmark"
+        @delete-bookmark="handleDeleteBookmark"
+        @retry-bookmarks="handleRetryBookmarks"
       />
     </div>
 
@@ -250,7 +289,7 @@ function handleResizeKeydown(event: KeyboardEvent) {
           :aria-selected="props.activeTab === tab"
           :aria-controls="panelIds[tab]"
           :tabindex="props.activeTab === tab ? 0 : -1"
-          class="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          class="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary min-[480px]:flex-row min-[480px]:gap-1.5 min-[480px]:py-2 min-[480px]:text-xs"
           :class="props.activeTab === tab ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'"
           @click="selectTab(tab)"
         >
@@ -279,11 +318,19 @@ function handleResizeKeydown(event: KeyboardEvent) {
         :loading="props.loading"
         :loading-more="props.loadingMore"
         :has-more="props.hasMore"
+        :bookmarks="props.bookmarks"
+        :visible-pages="props.visiblePages"
+        :bookmarks-loading="props.bookmarksLoading"
+        :bookmarks-load-error="props.bookmarksLoadError"
         @select-page="handleThumbnail"
         @navigate-highlight="handleNavigateHighlight"
         @delete-highlight="handleDeleteHighlight"
         @retry-highlights="handleRetryHighlights"
         @load-more-highlights="handleLoadMoreHighlights"
+        @navigate-bookmark="handleNavigateBookmark"
+        @edit-bookmark="handleEditBookmark"
+        @delete-bookmark="handleDeleteBookmark"
+        @retry-bookmarks="handleRetryBookmarks"
       />
     </div>
   </ReaderBottomSheet>

@@ -705,7 +705,7 @@ describe('OpdsBookService', () => {
       );
       const ranked = selectFields(db, 3) as { rn: { getSQL(): SQL } };
       expect(renderSql(ranked.rn).sql).toContain(
-        `PARTITION BY "book_series_memberships"."series_id" ORDER BY (CASE WHEN "book_series_memberships"."series_unit" IN ('chapter', 'issue') THEN 1 WHEN "book_series_memberships"."series_unit" IS NULL AND "book_series_memberships"."series_index" IS NULL THEN 2 ELSE 0 END) ASC, ARRAY[`,
+        `PARTITION BY "book_series_memberships"."series_id" ORDER BY (CASE WHEN "book_series_memberships"."series_unit" IN ('chapter', 'issue') THEN 1 WHEN "book_series_memberships"."series_unit" IS NULL AND "book_series_memberships"."series_index" IS NULL THEN 2 ELSE 0 END) ASC, "book_series_memberships"."series_order_date" ASC, ARRAY[`,
       );
       expect(renderSql(ranked.rn).sql).toContain(
         `"book_series_memberships"."series_volume_index" IS NULL THEN NULL WHEN strpos("book_series_memberships"."series_volume_index"::text, '.') = 0`,
@@ -918,6 +918,24 @@ describe('OpdsBookService', () => {
     // Metadata, the reader's status and the aggregate.
     expect(ids.leftJoin).toHaveBeenCalledTimes(3);
     expect(orderText(ids)).toMatch(/DESC NULLS LAST, "user_book_status"."updated_at" DESC NULLS LAST, "books"."id" ASC$/);
+  });
+
+  it.each([
+    ['series_asc', 'ASC', 'ASC'],
+    ['series_desc', 'DESC', 'DESC'],
+  ] as const)('sorts %s by the date of an issue before its number', async (sortOrder, nameDirection, direction) => {
+    const { service, db } = makeService([[], [{ total: 0 }]]);
+
+    await testable(service).paginatedBookQuery({ kind: 'where' }, sortOrder, 1, 25, 7);
+
+    const order = orderText(selectChains(db)[0]!);
+    expect(order).toMatch(new RegExp(`^"book_metadata"."series_name" ${nameDirection} NULLS LAST`));
+    const [date, number] = [
+      order.indexOf(`"book_metadata"."series_order_date" ${direction}`),
+      order.indexOf('split_part("book_metadata"."series_volume_index"'),
+    ];
+    expect(date).toBeGreaterThan(0);
+    expect(number).toBeGreaterThan(date);
   });
 
   it.each([

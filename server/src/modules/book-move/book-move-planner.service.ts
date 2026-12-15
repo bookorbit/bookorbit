@@ -4,6 +4,7 @@ import { basename, dirname, extname, join, relative } from 'path';
 import type { BookMoveCollisionKind, BookMoveCollisionPolicy, BookMoveIneligibleReason, BookMoveLayoutChange } from '@bookorbit/types';
 import { resolveUploadPath } from '@bookorbit/types';
 
+import { keepIssueFolders } from '../../common/utils/issue-path.utils';
 import { buildPatternTokens } from '../../common/utils/pattern-tokens.utils';
 import type { MoveBookData, MoveBookFile, MoveTargetLibrary } from './book-move.repository';
 import { MAX_PATH_LENGTH, isInsideRoot, selectMovedPrimary, withCollisionSuffix } from './book-move.utils';
@@ -227,7 +228,8 @@ export class BookMovePlannerService {
       libraryName: input.target.libraryName,
       mediaOverlayAvailable: file.mediaOverlayAvailable,
     });
-    return resolveUploadPath(input.pattern!, tokens, format, { sanitizeForCrossPlatform: input.sanitizeForCrossPlatform });
+    const resolved = resolveUploadPath(input.pattern!, tokens, format, { sanitizeForCrossPlatform: input.sanitizeForCrossPlatform });
+    return resolved && keepIssueFolders(resolved, relative(book.libraryFolderPath, file.absolutePath), book.metadata);
   }
 
   private buildPlan(args: {

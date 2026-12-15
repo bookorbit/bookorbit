@@ -2,6 +2,8 @@ export const DEFAULT_UPLOAD_PATTERN_BOOK_PER_FILE =
   "<{authors:first}|Unknown Author>/<{series}/><{seriesIndex}. ><{title}|{originalFilename}>< ({year})>";
 export const DEFAULT_UPLOAD_PATTERN_BOOK_PER_FOLDER =
   "<{authors:first}|Unknown Author>/<{series}/><{seriesIndex}. ><{title}|{originalFilename}>< ({year})>/<{seriesIndex}. ><{title}|{originalFilename}>< ({year})>";
+/** For a library of magazines: an issue keeps the name that says which one it is, in a folder per magazine. */
+export const DEFAULT_UPLOAD_PATTERN_MAGAZINES = "<{series}/>{originalFilename}";
 export const DEFAULT_DOWNLOAD_PATTERN = "{originalFilename}";
 export const DEFAULT_KOREADER_DEVICE_PATTERN = "<Series/{series}/|Standalone/{authors:first} - |Standalone/><{seriesIndex:fixed2} - >{title}";
 

@@ -4,6 +4,7 @@ import { filtersFromQuery, queryFromFilters } from '../composables/useReadingHis
 import { canvasToBlob, exportFileName, toCsv, toMarkdown } from '../lib/history-export'
 import { readSpanDays } from '../lib/history-format'
 import { historyRouteForChartClick } from '../lib/chart-month-link'
+import { readSeriesLine } from '../lib/read-facts'
 import { fitTiles, withAlpha } from '../lib/share-poster'
 
 const t = (key: string, values?: Record<string, unknown>) => (values ? `${key}(${JSON.stringify(values)})` : key)
@@ -35,6 +36,33 @@ function item(overrides: Partial<ReadingHistoryItem> = {}): ReadingHistoryItem {
     ...overrides,
   }
 }
+
+describe('readSeriesLine', () => {
+  const july = {
+    date: '1928-07-01',
+    precision: 'month',
+    endDate: null,
+    number: '4',
+    numberEnd: null,
+    volume: null,
+    label: null,
+    special: false,
+  } as const
+
+  it('gives a book its place in its series, and nothing without one', () => {
+    expect(readSeriesLine(t, item({ seriesName: 'Dune', seriesIndex: '2' }))).toBe('Dune #2')
+    expect(readSeriesLine(t, item({ seriesName: 'Dune' }))).toBe('Dune')
+    expect(readSeriesLine(t, item())).toBe('')
+  })
+
+  it('names an issue of a magazine by its date, and an issue nothing tells apart by its magazine', () => {
+    const issue = item({ seriesName: 'Amazing Stories', seriesIndex: '4', issue: july })
+    expect(readSeriesLine(t, issue)).toBe('Amazing Stories · July 1928')
+    expect(readSeriesLine(t, item({ seriesName: 'Amazing Stories', issue: { ...july, date: null, precision: null, number: null } }))).toBe(
+      'Amazing Stories',
+    )
+  })
+})
 
 describe('reading history filters in the URL', () => {
   it('reads defaults from an empty query: this year, finished reads, newest first', () => {

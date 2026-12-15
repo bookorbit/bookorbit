@@ -96,54 +96,79 @@ export async function ensureSafeRemoteHost(hostname: string, options?: SafeRemot
 
 /** Exported so the one lookup a connection actually uses can apply the same policy. */
 export function isPrivateOrLocalAddress(address: string): boolean {
-  const normalized = address.toLowerCase();
-  const mappedV4Prefix = '::ffff:';
-  const maybeV4 = normalized.startsWith(mappedV4Prefix) ? normalized.slice(mappedV4Prefix.length) : normalized;
-  const family = isIP(maybeV4);
+  const normalized = normalizeAddress(address);
+  const family = isIP(normalized);
+  if (family === 4) return isPrivateOrLocalV4(normalized);
+  if (family !== 6) return true;
 
-  if (family === 4) {
-    return isPrivateOrLocalV4(maybeV4);
-  }
-
-  if (family === 6) {
-    return (
-      maybeV4 === '::1' ||
-      maybeV4 === '::' ||
-      maybeV4.startsWith('fc') ||
-      maybeV4.startsWith('fd') ||
-      maybeV4.startsWith('fe8') ||
-      maybeV4.startsWith('fe9') ||
-      maybeV4.startsWith('fea') ||
-      maybeV4.startsWith('feb')
-    );
-  }
-
-  return true;
+  const groups = expandIpv6(normalized);
+  if (!groups) return true;
+  const carried = carriedIpv4(groups);
+  if (carried) return isPrivateOrLocalV4(carried);
+  if (isLocalUseNat64(groups)) return true;
+  // fc00::/7 (unique local) and fe80::/10 (link-local).
+  return (groups[0] & 0xfe00) === 0xfc00 || (groups[0] & 0xffc0) === 0xfe80;
 }
 
-/** `169.254.0.0/16`, `fe80::/10` and `fd00:ec2::254`, including IPv4-mapped forms. */
+const EC2_METADATA_V6 = [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254].join(':');
+
+/** `169.254.0.0/16`, `fe80::/10` and `fd00:ec2::254`, including the IPv6 forms that carry an IPv4 address. */
 export function isLinkLocalOrMetadataAddress(address: string): boolean {
-  const normalized = address
+  const normalized = normalizeAddress(address);
+  const family = isIP(normalized);
+  if (family === 4) return isLinkLocalV4(normalized);
+  if (family !== 6) return false;
+
+  const groups = expandIpv6(normalized);
+  if (!groups) return true;
+  const carried = carriedIpv4(groups);
+  if (carried) return isLinkLocalV4(carried);
+  if (isLocalUseNat64(groups)) return true;
+  if ((groups[0] & 0xffc0) === 0xfe80) return true;
+  return groups.join(':') === EC2_METADATA_V6;
+}
+
+function normalizeAddress(address: string): string {
+  return address
     .toLowerCase()
     .replace(/^\[|\]$/g, '')
     .replace(/%.*$/, '');
-  const mapped = /^::ffff:(?:0:)?(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
-  const v4 = mapped ? mapped[1] : normalized;
-  if (isIP(v4) === 4) {
-    const [a, b] = v4.split('.').map(Number);
-    return a === 169 && b === 254;
-  }
-  if (isIP(normalized) !== 6) return false;
-  const groups = expandIpv6(normalized);
-  if (!groups) return true;
-  if ((groups[0] & 0xffc0) === 0xfe80) return true;
-  // IPv4-mapped written in hex (::ffff:a9fe:a9fe).
-  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff && groups[6] >> 8 === 169 && (groups[6] & 0xff) === 254) {
-    return true;
-  }
-  return groups.join(':') === [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254].join(':');
 }
 
+/**
+ * The IPv4 address an IPv6 one is delivered to, for the forms a host, relay or gateway turns into
+ * IPv4: mapped (`::ffff:0:0/96`), translated (`::ffff:0:0:0/96`), compatible (`::/96`, which holds
+ * `::` and `::1` as 0.0.0.0 and 0.0.0.1), well-known NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`).
+ * Without this `[64:ff9b::a00:1]` reaches 10.0.0.1 on any network with a NAT64 gateway.
+ */
+function carriedIpv4(groups: number[]): string | null {
+  const [a, b, c, d, e, f, g, h] = groups;
+  const zeroHead = a === 0 && b === 0 && c === 0 && d === 0;
+  if (zeroHead && e === 0 && (f === 0 || f === 0xffff)) return ipv4Of(g, h);
+  if (zeroHead && e === 0xffff && f === 0) return ipv4Of(g, h);
+  if (a === 0x64 && b === 0xff9b && c === 0 && d === 0 && e === 0 && f === 0) return ipv4Of(g, h);
+  if (a === 0x2002) return ipv4Of(b, c);
+  return null;
+}
+
+/**
+ * The local-use NAT64 prefix, `64:ff9b:1::/48`. Where its IPv4 address sits depends on a prefix
+ * length only the local network knows, so it cannot be read and is refused whole.
+ */
+function isLocalUseNat64(groups: number[]): boolean {
+  return groups[0] === 0x64 && groups[1] === 0xff9b && groups[2] === 1;
+}
+
+function ipv4Of(high: number, low: number): string {
+  return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+}
+
+function isLinkLocalV4(address: string): boolean {
+  const [a, b] = address.split('.').map(Number);
+  return a === 169 && b === 254;
+}
+
+/** Only for an address `isIP` has already read as IPv6. */
 function expandIpv6(address: string): number[] | null {
   let text = address;
   const v4Tail = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);

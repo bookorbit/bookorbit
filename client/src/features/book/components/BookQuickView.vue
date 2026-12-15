@@ -24,7 +24,10 @@ import BookCoverSurface from './BookCoverSurface.vue'
 import PersonalRatingStars from './PersonalRatingStars.vue'
 import { formatNumber } from '@/i18n/formatters'
 import { useI18n } from 'vue-i18n'
-import { primarySeriesUnit, primarySeriesVolumeIndex, seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
+import { issueDateText } from '@/features/series/lib/issue-label'
+import { primarySeriesMembership } from '@/features/series/lib/series-membership'
+import { seriesPlaceLabel } from '@/features/series/lib/series-place-label'
+import { primarySeriesUnit, primarySeriesVolumeIndex } from '@/features/series/lib/series-unit-label'
 
 const { t } = useI18n()
 
@@ -71,14 +74,16 @@ const coverSeed = computed(() => (detail.value ? (detail.value.title ?? detail.v
 const coverPlaceholderTitle = computed(() => (detail.value ? (detail.value.title ?? detail.value.folderPath.split('/').pop() ?? null) : null))
 
 const seriesLine = computed(() => {
-  if (!detail.value?.seriesName) return null
-  return seriesNameWithPosition(
-    t,
-    detail.value.seriesName,
-    detail.value.seriesIndex,
-    primarySeriesUnit(detail.value),
-    primarySeriesVolumeIndex(detail.value),
-  )
+  const book = detail.value
+  if (!book?.seriesName) return null
+  return seriesPlaceLabel(t, {
+    seriesName: book.seriesName,
+    seriesIndex: book.seriesIndex,
+    unit: primarySeriesUnit(book),
+    volumeIndex: primarySeriesVolumeIndex(book),
+    kind: primarySeriesMembership(book)?.kind,
+    issue: book.issue,
+  })
 })
 
 const authorLine = computed(() => detail.value?.authors.map((a) => a.name).join(', ') ?? null)
@@ -107,7 +112,11 @@ const primaryFile = computed(() => (detail.value ? getPrimaryBookFile(detail.val
 const isPrimaryAudio = computed(() => primaryFile.value?.format != null && FORMAT_TO_GROUP[primaryFile.value.format] === 'audio')
 const isPrimaryComic = computed(() => primaryFile.value?.format != null && isComicFormat(primaryFile.value.format))
 const formatEntries = computed(() => (detail.value ? bookFormatEntries(detail.value.files, detail.value.formatPriority) : []))
-const publishedDisplay = computed(() => (detail.value ? displayPublishedDate(detail.value.publishedDate, detail.value.publishedYear) : null))
+const publishedDisplay = computed(() => {
+  const book = detail.value
+  if (!book) return null
+  return book.issue ? issueDateText(book.issue) : displayPublishedDate(book.publishedDate, book.publishedYear)
+})
 
 function providerLinkStyle(provider: string) {
   const color = getProviderColor(provider)

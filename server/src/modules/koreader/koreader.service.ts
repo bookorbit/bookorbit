@@ -228,7 +228,10 @@ export class KoreaderService {
       userId,
       bookFile,
       { percentage: data.percentage, progress: data.progress, device, deviceId, timestamp: data.timestamp },
-      { timeZone: resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC') },
+      {
+        receivedAt: new Date(startedAt),
+        timeZone: resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC'),
+      },
     );
 
     this.logger.log(
@@ -242,12 +245,13 @@ export class KoreaderService {
     userId: number,
     bookFile: KoreaderProgressBookFile,
     data: { percentage: number; progress?: string; device: string; deviceId: string; timestamp?: number },
-    options?: { skipSharedProgress?: boolean; timeZone?: string },
+    options?: { skipSharedProgress?: boolean; timeZone?: string; receivedAt?: Date },
   ): Promise<KoreaderProgressApplyResult> {
+    const receivedAt = options?.receivedAt ?? new Date();
     data = {
       ...data,
       ...(bookFile.progressCompatible === false ? { progress: undefined } : {}),
-      timestamp: data.timestamp == null ? undefined : progressTimestamp(data.timestamp),
+      timestamp: data.timestamp == null ? undefined : progressTimestamp(data.timestamp, receivedAt),
     };
     const chapterIndex = this.chapterService.parseChapterIndexFromProgress(data.progress ?? null);
 
@@ -269,16 +273,19 @@ export class KoreaderService {
 
     this.chapterExtractor.extractAndStoreChapters(bookFile.id).catch(() => {});
 
-    await this.repo.upsertDeviceProgress({
-      bookFileId: bookFile.id,
-      userId,
-      device: data.device,
-      deviceId: data.deviceId,
-      percentage: data.percentage,
-      progress: data.progress ?? null,
-      chapterIndex,
-      syncTimestamp: data.timestamp ?? null,
-    });
+    await this.repo.upsertDeviceProgress(
+      {
+        bookFileId: bookFile.id,
+        userId,
+        device: data.device,
+        deviceId: data.deviceId,
+        percentage: data.percentage,
+        progress: data.progress ?? null,
+        chapterIndex,
+        syncTimestamp: data.timestamp ?? null,
+      },
+      receivedAt,
+    );
 
     // A retired device that syncs again is back in service. Clearing the marker keeps it
     // visible rather than letting activity accrue against a device the user cannot see.
@@ -288,8 +295,7 @@ export class KoreaderService {
 
     if (!(await this.resolveResetHold(userId, bookFile, data))) return result;
 
-    await this.applySharedProgress(userId, bookFile, data, result.previousPercentage, options?.timeZone, late);
-    result.shared = true;
+    result.shared = await this.applySharedProgress(userId, bookFile, data, result.previousPercentage, { receivedAt, late }, options?.timeZone);
     return result;
   }
 
@@ -375,6 +381,7 @@ export class KoreaderService {
   ): Promise<{ shared: number; stale: number; held: number }> {
     if (entries.length === 0) return { shared: 0, stale: 0, held: 0 };
 
+    const appliedAt = new Date();
     const bookFileIds = entries.map((entry) => entry.bookFile.id);
     const [deviceRows, readerUpdatedAt, resets, convergedByFile] = await Promise.all([
       this.repo.getDeviceProgressForFiles(bookFileIds, userId),
@@ -383,7 +390,6 @@ export class KoreaderService {
       this.repo.getConvergedResetDeviceIdsForFiles(bookFileIds, userId),
     ]);
 
-    const appliedAt = new Date();
     const appliedAtSeconds = Math.floor(appliedAt.getTime() / 1000);
     const fileStates = new Map<number, { otherDevicesNewest: number; ownDeviceNewest: number; latestPercentage: number | null }>();
     for (const bookFileId of new Set(bookFileIds)) {
@@ -479,19 +485,24 @@ export class KoreaderService {
       if (group) group.push(plan);
       else byBook.set(plan.entry.bookFile.bookId, [plan]);
     }
-    await mapWithConcurrency([...byBook.values()], SHARED_PROGRESS_CONCURRENCY, async (group) => {
+    const sharedCounts = await mapWithConcurrency([...byBook.values()], SHARED_PROGRESS_CONCURRENCY, async (group) => {
+      let count = 0;
       for (const plan of group) {
-        await this.applySharedProgress(
+        const applied = await this.applySharedProgress(
           userId,
           plan.entry.bookFile,
           { percentage: plan.entry.percentage, progress: plan.entry.progress, timestamp: plan.entry.timestamp },
           plan.previousPercentage,
+          { receivedAt: appliedAt },
           timeZone,
         );
+        if (applied) count++;
       }
+      return count;
     });
 
-    return { shared: shared.length, stale: plans.filter((plan) => plan.stale).length, held };
+    const sharedCount = sharedCounts.reduce((total, count) => total + count, 0);
+    return { shared: sharedCount, stale: plans.length - sharedCount - held, held };
   }
 
   private async applySharedProgress(
@@ -499,9 +510,9 @@ export class KoreaderService {
     bookFile: KoreaderProgressBookFile,
     data: { percentage: number; progress?: string; timestamp?: number },
     previousPercentage: number | null,
+    { receivedAt, late }: { receivedAt: Date; late?: boolean },
     timeZone?: string,
-    late = false,
-  ) {
+  ): Promise<boolean> {
     const bookorbitPercentage = toBookorbitPercentage(data.percentage);
     // KOReader reports a paged document's position as a page number and a reflowable one's as
     // an xpointer, and the web reader resumes from a different column for each, so the format
@@ -509,20 +520,22 @@ export class KoreaderService {
     const paged = isPagedReadingFormat(bookFile.format);
     const cfi = !paged && data.progress ? await this.convertProgressToCfi(bookFile.id, data.progress) : null;
     const pageNumber = paged ? parseKoreaderPageNumber(data.progress) : null;
-    const readAt = data.timestamp ? new Date(data.timestamp * 1000) : new Date();
-    await this.repo.upsertReadingProgress({
+    const readAt = data.timestamp ? new Date(data.timestamp * 1000) : receivedAt;
+    const applied = await this.repo.upsertReadingProgress({
       bookFileId: bookFile.id,
       userId,
       percentage: bookorbitPercentage,
       cfi,
       xpointer: data.progress ?? null,
       pageNumber,
+      receivedAt,
       // A late push moves the page now, which is what other clients need to see; the narration
       // below and last-read ordering still judge it by when it was read, so newer listening
       // keeps its marker.
-      readAt: late ? new Date() : readAt,
+      readAt: late ? receivedAt : readAt,
       lastReadAt: readAt,
     });
+    if (!applied) return false;
     await this.bookService.syncKoboReadingStateForExternalProgress(userId, bookFile.id, bookorbitPercentage).catch(() => undefined);
     await this.bookService
       .syncAudioProgressForExternalEbookProgress(userId, bookFile.bookId, bookFile.id, bookorbitPercentage, {
@@ -545,6 +558,7 @@ export class KoreaderService {
       progress: bookorbitPercentage,
       source: 'koreader',
     });
+    return true;
   }
 
   private async convertProgressToCfi(bookFileId: number, xpointer: string): Promise<string | null> {
@@ -982,6 +996,7 @@ export class KoreaderService {
       bookFile,
       { percentage: held.percentage ?? 0, progress: held.progress ?? undefined, timestamp: held.syncTimestamp ?? undefined },
       null,
+      { receivedAt: new Date(startedAt) },
     );
 
     this.logger.log(

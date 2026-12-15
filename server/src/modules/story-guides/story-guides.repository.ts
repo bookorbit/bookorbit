@@ -14,7 +14,18 @@ import {
 import { accentInsensitiveIlike, buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
-import { aiArtifacts, aiJobs, authors, bookAuthors, bookFiles, bookFileTexts, bookMetadata, books, libraries } from '../../db/schema';
+import {
+  aiArtifacts,
+  aiJobs,
+  authors,
+  bookAuthors,
+  bookFiles,
+  bookFileTexts,
+  bookMetadata,
+  books,
+  libraries,
+  storyGuidePrevious,
+} from '../../db/schema';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -118,6 +129,10 @@ export interface StoryGuideBookSummary {
 @Injectable()
 export class StoryGuidesRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
+
+  async clearPrevious(): Promise<void> {
+    await this.db.delete(storyGuidePrevious);
+  }
 
   async findBook(bookId: number): Promise<StoryGuideBook | null> {
     const [row] = await this.db

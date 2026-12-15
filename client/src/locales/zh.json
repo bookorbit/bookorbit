@@ -696,8 +696,20 @@
       },
       "achievementReset": {
         "title": "重置成就",
+        "hint": "重新开始，仅统计从你选定日期起的阅读。",
         "action": "重置",
-        "dialogTitle": "是否重置成就？"
+        "dialogTitle": "是否重置成就？",
+        "dialogDescription": "所有已获得的成就都被删除，只有在开始日期之后的阅读才会再次计入。而图书馆本身的成就，例如它有多少本书，会立即恢复。",
+        "startLegend": "开始计数",
+        "startTomorrow": "明天",
+        "startTomorrowHint": "截至今天记录的任何内容都未计入，包括最新导入的数据。",
+        "startDate": "起始日期",
+        "startDateHint": "在你选定的日期当天或之后进行的读数将重新计入。",
+        "dateLabel": "第一个计入的日期",
+        "confirm": "重置成就",
+        "done": "成就已重置。从 {date} 起开始统计。",
+        "doneNoDate": "成就已重置。",
+        "failed": "重置成就失败"
       },
       "preferences": {
         "saveFailed": "保存首选项失败",
@@ -1762,6 +1774,9 @@
           "statusWorking": "运行中，已测试 {time}",
           "statusFailing": "自 {time} 起持续失败",
           "statusUntested": "未测试",
+          "statusQuota": "配额已用完",
+          "quotaUntil": "{model}：配额已用完，{time} 后恢复。",
+          "quotaChecking": "{model}：配额已用完。每 15 分钟会重新检查一次。",
           "unusable": "此服务器版本不支持此服务商的 API 类型。",
           "providerSaid": "服务商返回：{message}",
           "test": "测试",
@@ -1769,11 +1784,19 @@
           "deleteNamed": "删除 {name}",
           "testPassed": "{name} 测试通过",
           "testFailed": "{name} 测试未通过",
+          "testQuota": "{name} 已响应，但其配额已用完。请求会等待配额重置后再继续。",
+          "testQuotaUntil": "{name} 已回复，但配额要到 {time} 后恢复。请求会等到那时再处理。",
           "deleteTitle": "删除 {name}？",
           "deleteConfirm": "通过此服务方已记录的用量会保留在用量视图中。此操作无法撤销。",
           "deleted": "{name} 已删除",
           "deleteFailed": "无法删除该服务商。",
-          "inUseTitle": "{name} 已被使用"
+          "inUseTitle": "{name} 已被使用",
+          "goToModels": "转到模型"
+        },
+        "models": {
+          "title": "模型",
+          "loadFailed": "无法加载 AI 服务商。",
+          "listFailed": "无法加载模型列表。"
         }
       },
       "serverFonts": {
@@ -5778,7 +5801,7 @@
       "confirmPassword": "确认密码",
       "confirmNewPassword": "确认新密码",
       "currentPassword": "当前密码",
-      "passwordHint": "小于8个字符，带有大写、小写和数字",
+      "passwordHint": "至少 8 个字符，带有大写、小写和数字",
       "showPassword": "显示密码",
       "hidePassword": "隐藏密码",
       "capsLockOn": "大写锁定已开启"
@@ -9135,7 +9158,7 @@
       "githubStar": {
         "title": "喜欢BookOrbit吗？",
         "body": "如果BookOrbit正在帮助您的库，请考虑启动GitHub上的项目。它帮助更多的人发现应用程序并支持正在进行的开发。",
-        "cta": "GitHub 上的星座BookOrbit"
+        "cta": "在 GitHub 上给 BookOrbit 加星"
       },
       "surfaceOpacity": "表面不透明度",
       "surfaceOpacityValue": "{value}%",
@@ -9497,9 +9520,7 @@
     "common": {
       "failedToLoad": "加载失败",
       "retry": "重试",
-      "untitled": "无标题",
-      "cover": "封面",
-      "bookCover": "书籍封面"
+      "untitled": "无标题"
     },
     "libraryLoad": {
       "errorTitle": "书库加载失败",
@@ -9518,25 +9539,12 @@
       }
     },
     "settings": {
-      "title": "自定义面板",
-      "preferencesTitle": "面板偏好设置",
-      "tabs": {
-        "widgets": "小部件",
-        "shelves": "架子"
-      },
       "widgetNames": {
         "readingStreak": "阅读连续记录",
         "currentlyReading": "正在阅读",
         "readingGoal": "正在阅读目标",
-        "readingDna": "阅读 DNA",
         "monthlyChallenge": "每月挑战",
-        "highlightOfTheDay": "每日划线",
-        "neglectedGems": "被埋没的佳作",
-        "readingRhythm": "阅读节奏",
-        "diversityScore": "多样性得分",
-        "libraryOverview": "书库概览",
-        "yearProjection": "年预测",
-        "longWait": "长等待"
+        "highlightOfTheDay": "每日划线"
       },
       "shelfNames": {
         "recentlyAdded": "最近添加",
@@ -9564,21 +9572,12 @@
         "title": "仪表盘使用的库",
         "description": "选择哪些库为该仪表盘提供书籍和阅读数据。",
         "allLibraries": "所有可访问的库",
-        "summaryNone": "未选择任何库",
-        "summaryCount": "{count, plural, other {# 个库}}",
         "required": "请至少选择一个库。"
       },
       "shelfRows": {
         "label": "书籍行数",
-        "option": "{count, plural, one {共1行书} other {共#行书}}",
-        "hint": "设定每个书架显示的书行数。窄屏幕显示最多两行。"
-      },
-      "reorderHintWidget": "拖动以重新排序。切换以显示或隐藏部件。",
-      "reorderHintShelf": "拖动以重新排序。切换以显示或隐藏架。",
-      "smartScope": "智能瞄准镜",
-      "noSmartScopes": "尚无智能书架。请从侧边栏创建。",
-      "addShelf": "添加书架",
-      "resetToDefaults": "重置为默认值"
+        "option": "{count, plural, one {共1行书} other {共#行书}}"
+      }
     },
     "welcome": {
       "emptyTitle": "您的库为空",
@@ -9590,100 +9589,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "正在阅读",
-        "empty": "没有正在进行中的书籍。开始阅读一本以查看。",
-        "continueReading": "继续阅读"
-      },
-      "diversityScore": {
-        "title": "多样性得分",
-        "notEnoughData": "阅读至少3本书以查看您的多样性分数",
-        "booksAnalyzed": "{count, plural, =0 {没有分析过的书籍} other {# 分析过的书}}",
-        "subScores": {
-          "genre": "体裁",
-          "author": "作者",
-          "era": "年代",
-          "language": "语言"
-        }
+        "empty": "没有正在进行中的书籍。开始阅读一本以查看。"
       },
       "highlightOfTheDay": {
         "title": "每日划线",
         "empty": "阅读时划线标记段落，即可在这里查看"
       },
-      "libraryOverview": {
-        "title": "书库概览",
-        "empty": "您的库是空的。添加一些书以开始操作。",
-        "addedThisYear": "本年度新增 {count} 本",
-        "stats": {
-          "books": "书籍总数",
-          "authors": "作者",
-          "series": "系列",
-          "storage": "存储"
-        }
-      },
-      "longWait": {
-        "title": "长等待",
-        "empty": "没有正在等待的书籍。你已经开始了一切！",
-        "daysWaiting": "等待天数",
-        "pages": "{count, plural, =0 {没有页面} other {# 页面}}",
-        "startReading": "开始阅读"
-      },
-      "monthlyChallenge": {
-        "title": "每月挑战",
-        "complete": "已完成！"
-      },
-      "neglectedGems": {
-        "title": "被埋没的佳作",
-        "empty": "您所有的评分最高的书籍都已读完！",
-        "rating": "{rating}/5 分",
-        "daysWaiting": "已等待 {count} 天",
-        "queued": "队列中",
-        "addToQueue": "添加到队列",
-        "shuffle": "随机"
-      },
-      "readingDna": {
-        "title": "阅读 DNA",
-        "notEnoughData": "阅读至少5本书解锁你的阅读DNA",
-        "basedOn": "{count, plural, =0 {基于没有书籍} other {基于# 本}}",
-        "traits": {
-          "length": "时长",
-          "variety": "多样性",
-          "rhythm": "节奏",
-          "time": "时段",
-          "speed": "速度"
-        }
-      },
       "readingGoal": {
-        "title": "{year} 年度阅读目标",
-        "setGoalPrompt": "设置一个读取目标来跟踪您的进度",
         "setGoal": "设置目标",
         "booksPerYear": "每年的书",
-        "ofGoal": "目标值：{goal}",
-        "percentComplete": "已完成 {percentage}%",
         "editGoal": "编辑目标"
-      },
-      "readingRhythm": {
-        "title": "阅读节奏",
-        "empty": "开始阅读，生成你的阅读节奏数据",
-        "activeDays": "{count, plural, =0 {没有活动日} other {# 活动日}}",
-        "consistency": "活跃天数 {activeDays}，坚持率 {percent}%",
-        "avgPerDay": "日均阅读 {time}"
-      },
-      "readingStreak": {
-        "title": "阅读连续记录",
-        "empty": "咱今儿就读起来，把那个连续天数给它练起来",
-        "streakLabel": "{count, plural, =0 {坚持天数} other {坚持天数}}",
-        "best": "{count, plural, =0 {最佳: # 天} other {最佳: # 天}}",
-        "lastSevenDays": "过去 7 天"
-      },
-      "yearProjection": {
-        "title": "年预测",
-        "books": "书籍",
-        "trendUp": "热门上移",
-        "trendDown": "向下趋势",
-        "trendSteady": "稳定速度",
-        "pages": "页面",
-        "hours": "小时",
-        "readCount": "已读完 {count} 本",
-        "daysLeft": "剩余 {count} 天"
       }
     }
   },
@@ -12885,7 +12800,6 @@
     },
     "dashboard": {
       "customize": "自定义面板",
-      "allShelvesHidden": "所有架子都被隐藏。",
       "greeting": {
         "night": "晚上不错，",
         "morning": "早上好",

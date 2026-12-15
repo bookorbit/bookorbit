@@ -284,6 +284,29 @@ function CatalogLists:listBookPageSize(params)
 end
 
 -- --------------------------------------------------------------- loading
+-- The sort a book list opens in when its caller names none: the one the user
+-- last picked, else Title A-Z. It has its own setting, because the shipped
+-- catalog_sort default is stored in every profile and cannot tell a pick from
+-- an untouched list.
+function CatalogLists:listDefaultSort()
+    local saved = self.settings.catalog_book_sort
+    if type(saved) == "table" then
+        for _i, sort in ipairs(CatalogUtil.SORTS) do
+            if sort.id == saved.sort then
+                return sort.id, (saved.order == "asc" or saved.order == "desc") and saved.order or nil
+            end
+        end
+    end
+    return "title", nil
+end
+
+-- Only a plain book list sets the preference: Continue reading, a series and
+-- an author's books keep their own order.
+function CatalogLists:listRememberSort(sort, order)
+    if self:listKind() ~= "books" then return end
+    self:persistSetting("catalog_book_sort", { sort = sort, order = order })
+end
+
 -- Book lists: extra request fields for newer servers.
 function CatalogLists:listDecorateBookQuery(query)
     -- Read now rather than when the filter was chosen, so a book downloaded
@@ -656,7 +679,9 @@ function CatalogLists:listApplySheet()
     local kind = self:listKind(context)
     if kind == "books" or kind == "reading" then
         local params = cloneParams(context.params or {})
-        local changed_sort = params.sort ~= s.sort
+        local order = s.order or CatalogUtil.NATURAL_ORDER[s.sort] or "asc"
+        local was_order = params.order or CatalogUtil.NATURAL_ORDER[params.sort] or "asc"
+        local changed_sort = params.sort ~= s.sort or was_order ~= order
         params.sort = s.sort
         params.order = s.order ~= (CatalogUtil.NATURAL_ORDER[s.sort] or "asc") and s.order or nil
         params.readStatus = s.readStatus or nil
@@ -678,10 +703,7 @@ function CatalogLists:listApplySheet()
         elseif s.device ~= "on" and context.on_device_filter then
             params.ids = nil
         end
-        if changed_sort then
-            self.default_sort = s.sort
-            self:persistSetting("catalog_sort", s.sort)
-        end
+        if changed_sort then self:listRememberSort(s.sort, order) end
         params.on_device_filter = s.device == "on" or nil
         params.not_on_device_filter = s.device == "off" or nil
         params.excludeIds = nil

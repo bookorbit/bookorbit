@@ -302,6 +302,8 @@ export interface BookDockMetadata {
   aladinId?: string | null;
   /** Ids from external providers, keyed by provider. Absent on older servers. */
   externalProviderIds?: Partial<Record<string, string>> | null;
+  /** Record pages for the corresponding external provider IDs. */
+  externalProviderLinks?: Partial<Record<string, string>> | null;
   comicMetadata?: ComicMetadataFields | null;
 }
 

@@ -1,11 +1,11 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const account = vi.hoisted(() => ({ permissions: new Set<string>(), demo: { value: false } }))
+const account = vi.hoisted(() => ({ permissions: new Set<string>() }))
 
-vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'jobs-imported-guides' }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'jobs-story-guides' }) }))
 vi.mock('@/features/auth/composables/usePermissions', () => ({
-  usePermissions: () => ({ hasPermission: (name: string) => account.permissions.has(name), isDemoRestrictedAccount: account.demo }),
+  usePermissions: () => ({ hasPermission: (name: string) => account.permissions.has(name) }),
 }))
 
 import JobsAreaHeader from './JobsAreaHeader.vue'
@@ -20,19 +20,14 @@ function tabs() {
 describe('JobsAreaHeader', () => {
   beforeEach(() => {
     account.permissions.clear()
-    account.demo.value = false
   })
 
-  it('shows the imported guides to those who may build one, without the list of all guides', () => {
+  it('shows the story guides tab to settings managers', () => {
     expect(tabs()).toEqual([['jobs-activity', 'Activity', null]])
-    account.permissions.add('library_generate_story_guide')
+    account.permissions.add('manage_app_settings')
     expect(tabs()).toEqual([
       ['jobs-activity', 'Activity', null],
-      ['jobs-imported-guides', 'Imported guides', 'page'],
+      ['jobs-story-guides', 'Story guides', 'page'],
     ])
-    account.permissions.add('manage_app_settings')
-    expect(tabs().map(([, label]) => label)).toEqual(['Activity', 'Story guides', 'Imported guides'])
-    account.demo.value = true
-    expect(tabs().map(([, label]) => label)).toEqual(['Activity', 'Story guides'])
   })
 })

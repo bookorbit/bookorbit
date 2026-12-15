@@ -19,8 +19,9 @@ import { lstat, mkdtemp, rm, stat, rename } from 'fs/promises';
 import { and, inArray, type SQL } from 'drizzle-orm';
 
 import { MAX_BOOK_QUERY_OFFSET_ROWS, isBookQueryOffsetWithinLimit } from '../../common/constants/pagination.constants';
-import { chapterProvenance, normalizeAudiobookChapters, resolveStoredAudiobookChapters } from '../../common/utils/audiobook-chapters.utils';
+import { audiobookLayout, chapterProvenance, normalizeAudiobookChapters, playbackChapters } from '../../common/utils/audiobook-chapters.utils';
 import { coverFetchInputs, resolveIsAudiobook, resolveSearchMediaKind } from '../../common/utils/book-media.utils';
+import { issueDateColumns, toBookIssue } from '../../common/utils/published-date-precision.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { isUniqueViolation } from '../../common/utils/db-error.utils';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
@@ -72,6 +73,7 @@ import type {
   AudioCoverEmbedResult,
   BookCard,
   BookCommunityRating,
+  BookDetailReadAloudSyncDeferral,
   BookKoboState,
   BookMetadataRefreshPreviewFields,
   BookMetadataRefreshPreviewResponse,
@@ -2268,7 +2270,9 @@ export class BookService {
     if (dto.subtitle !== undefined) scalarFields.subtitle = dto.subtitle ?? null;
     if (dto.description !== undefined) scalarFields.description = dto.description ?? null;
     if (dto.publisher !== undefined) scalarFields.publisher = normalizeMetadataText(dto.publisher);
-    if (dto.publishedDate !== undefined) {
+    if (dto.issueDate !== undefined) {
+      Object.assign(scalarFields, issueDateColumns(dto.issueDate));
+    } else if (dto.publishedDate !== undefined) {
       const publishedDate = this.normalizeUpdatePublishedDate(dto.publishedDate);
       scalarFields.publishedDate = publishedDate;
       if (publishedDate !== null) {
@@ -2346,10 +2350,10 @@ export class BookService {
       if (dto.seriesMemberships !== undefined) {
         const previous = (await this.seriesMemberships?.findByBookId(id, tx)) ?? [];
         const totalOptions = { previousSeriesIds: new Set(previous.map((membership) => membership.seriesId)) };
-        await this.seriesMemberships?.replaceForBook(id, dto.seriesMemberships, tx);
+        await this.seriesMemberships?.replaceForBook(id, dto.seriesMemberships, tx, { joinMagazines: true });
         // After replaceForBook, because it is what creates any series row the editor named.
         for (const membership of dto.seriesMemberships ?? []) {
-          if (membership.expectedBookCount === undefined) continue;
+          if (membership.expectedBookCount === undefined || membership.kind === 'periodical') continue;
           await this.seriesExpectedCount?.setManual(membership.seriesName, membership.expectedBookCount ?? null, tx, totalOptions);
         }
       }
@@ -2640,6 +2644,7 @@ export class BookService {
       koboContentSourceProgressPercent: row.koboContentSourceProgressPercent ?? null,
       koreaderProgress: row.koreaderProgress ?? null,
       updatedAt: row.updatedAt ?? null,
+      textUpdatedAt: row.textUpdatedAt ?? null,
     }));
   }
 
@@ -2796,13 +2801,13 @@ export class BookService {
     return Math.abs(narrated - dto.percentage) > NARRATION_PERCENT_TOLERANCE ? { ...dto, percentage: narrated } : dto;
   }
 
-  async saveProgress(userId: number, fileId: number, request: SaveProgressDto, user: RequestUser) {
+  async saveProgress(userId: number, fileId: number, request: SaveProgressDto, user: RequestUser, editedAt?: Date): Promise<boolean> {
     const file = await this.verifyFileAccess(fileId, user);
     const dto = this.withNarrationPercentage(file, request);
     const previous = await this.bookRepo.findProgress(userId, fileId);
     const now = new Date();
     const text = await this.resolveTextPosition(fileId, dto, previous ?? null);
-    await this.bookRepo.upsertProgress(
+    const saved = await this.bookRepo.upsertProgress(
       userId,
       fileId,
       text.cfi,
@@ -2819,7 +2824,9 @@ export class BookService {
       dto.koreaderProgress ?? null,
       dto.source === 'narration' ? { percentage: dto.percentage, updatedAt: now } : null,
       text.moved ? now : null,
+      editedAt,
     );
+    if (!saved) return false;
     if (progressStage(previous?.percentage) !== progressStage(text.percentage)) this.bookChanges?.notify({ userId });
     // Everything downstream reads the position the file now holds, not the one the client sent.
     // A narration write that did not move the text position must not move a Kobo bookmark, an
@@ -2869,6 +2876,7 @@ export class BookService {
       timeZone: this.resolveUserTimeZone(user),
       strongRereadEvidence,
     });
+    return true;
   }
 
   async syncAudioProgressForExternalEbookProgress(
@@ -3285,7 +3293,7 @@ export class BookService {
           const ids = getSeriesUpdatableIds();
           recordResult('seriesMemberships', ids);
           for (const bookId of ids) {
-            await this.seriesMemberships?.replaceForBook(bookId, fields.seriesMemberships, tx);
+            await this.seriesMemberships?.replaceForBook(bookId, fields.seriesMemberships, tx, { joinMagazines: true });
           }
         }
 
@@ -3771,7 +3779,11 @@ export class BookService {
    * The caller has checked access. A locked slot is left alone; with no medium named, the book is
    * queued for cover reconciliation once a slot was attempted.
    */
-  private async reExtractCoverItem(id: number, medium?: CoverMedium): Promise<Exclude<BulkReExtractCoverItem, { status: 'skipped' }>> {
+  private async reExtractCoverItem(
+    id: number,
+    medium?: CoverMedium,
+    replaceCustom = false,
+  ): Promise<Exclude<BulkReExtractCoverItem, { status: 'skipped' }>> {
     const [files, coverLocked, audioCoverLocked] = await Promise.all([
       this.bookRepo.findCoverSourceFilesByBookIds([id]),
       this.bookMetadataLockService.getCoverLockedBookIds([id]),
@@ -3789,7 +3801,11 @@ export class BookService {
     if (unlocked.length === 0) return { status: 'locked' };
     let saved = false;
     for (const { medium: slot, source } of unlocked) {
-      saved = (await this.metadataService.refreshCoverForBook(id, source.absolutePath, source.format ?? '', slot)) || saved;
+      const params = [id, source.absolutePath, source.format ?? '', slot] as const;
+      const updated = replaceCustom
+        ? await this.metadataService.refreshCoverForBook(...params, { replaceCustom: true })
+        : await this.metadataService.refreshCoverForBook(...params);
+      saved ||= updated;
     }
     if (!medium) await this.coverReconciler?.enqueue([id]);
     return { status: 'attempted', updated: saved };
@@ -3800,18 +3816,28 @@ export class BookService {
    * other cover writes do, rather than `{ processed: 0, updated: 0 }`, which a client cannot tell
    * from a file with no art. Nothing is written in that case, so the check can follow the run.
    */
-  async reExtractCover(id: number, user: RequestUser, medium?: CoverMedium): Promise<{ processed: number; updated: number }> {
-    let skippedLocked = false;
-    const result = await this.bulkReExtractCover([id], user, undefined, {
-      medium,
-      onSkippedLocked: () => {
-        skippedLocked = true;
-      },
-    });
-    if (skippedLocked) {
-      await this.bookMetadataLockService.assertFieldsUnlocked(id, medium ? [medium === 'audio' ? 'audioCover' : 'cover'] : ['cover', 'audioCover']);
+  async reExtractCover(id: number, user: RequestUser, medium?: CoverMedium, replaceCustom = false): Promise<{ processed: number; updated: number }> {
+    if (!replaceCustom) {
+      let skippedLocked = false;
+      const result = await this.bulkReExtractCover([id], user, undefined, {
+        medium,
+        onSkippedLocked: () => {
+          skippedLocked = true;
+        },
+      });
+      if (skippedLocked) {
+        await this.bookMetadataLockService.assertFieldsUnlocked(id, medium ? [medium === 'audio' ? 'audioCover' : 'cover'] : ['cover', 'audioCover']);
+      }
+      return result;
     }
-    return result;
+
+    await this.verifyLibraryAccessForBookIds([id], user, 'editor');
+    const target = medium ?? (await this.coverStore.faceMediumFor(id, { convertLegacy: true }));
+    const item = await this.reExtractCoverItem(id, target, true);
+    if (item.status === 'locked') {
+      await this.bookMetadataLockService.assertFieldsUnlocked(id, [target === 'audio' ? 'audioCover' : 'cover']);
+    }
+    return item.status === 'attempted' ? { processed: 1, updated: Number(item.updated) } : { processed: 0, updated: 0 };
   }
 
   private async resolveExportFileSize(file: ExportCandidateFile): Promise<number> {
@@ -3920,7 +3946,11 @@ export class BookService {
     }
   }
 
-  async getDetail(id: number, user: RequestUser): Promise<BookDetailDto> {
+  async getDetail(
+    id: number,
+    user: RequestUser,
+    options?: { deferReadAloudSync?: boolean },
+  ): Promise<BookDetailDto & BookDetailReadAloudSyncDeferral> {
     await this.verifyBookAccess(id, user);
     const [result, personalRating, cawpile, personalNote, readStatus, comicMeta, collectionRows, readAloudSyncMode, coverContext, linked] =
       await Promise.all([
@@ -3939,12 +3969,16 @@ export class BookService {
 
     const { book, authorRows, genreRows, tagRows, fileRows, narratorRows, seriesMembershipRows, communityRatingRows } = result;
     const meta = book.book_metadata;
+    const magazine = seriesMembershipRows.find((membership) => membership.kind === 'periodical');
     const customMetadata = await this.customMetadataService.getBookValues(id, book.books.libraryId);
     const externalProviderIds = (await this.providerIdStore?.readMany([id]))?.get(id);
     const hasAudioFiles = fileRows.some((f) => f.format && isAudioFormat(f.format));
     const orderedFileRows = hasAudioFiles ? [...fileRows].sort((a, b) => compareBookFilePaths(a.absolutePath, b.absolutePath)) : fileRows;
     const storedChapters = meta?.chapters as AudiobookChapter[] | null | undefined;
-    const resolvedChapters = resolveStoredAudiobookChapters(storedChapters, orderedFileRows);
+    const layout = audiobookLayout(orderedFileRows);
+    const resolvedChapters = playbackChapters(storedChapters, layout);
+    const staleDuration =
+      layout.preferred && !meta?.lockedFields?.includes('durationSeconds') && meta?.durationSeconds === this.sumPositiveDurations(layout.files);
     const chapters = resolvedChapters ? normalizeAudiobookChapters(resolvedChapters) : null;
     const hasStoredChapters = (storedChapters?.length ?? 0) > 0;
     const supplementalFields = buildBookDetailSupplementalFields({
@@ -3952,7 +3986,7 @@ export class BookService {
       hasAudioFiles,
       narratorRows,
       audioMeta: {
-        durationSeconds: meta?.durationSeconds,
+        durationSeconds: staleDuration ? layout.preferred!.durationSeconds : meta?.durationSeconds,
         abridged: meta?.abridged,
         chaptersSource: hasStoredChapters ? (meta?.chaptersSource ?? null) : chapters?.length ? 'tracks' : null,
         chaptersUpdatedAt: hasStoredChapters ? (meta?.chaptersUpdatedAt ?? null) : null,
@@ -3962,7 +3996,11 @@ export class BookService {
       collections: collectionRows,
     });
     const mediaOverlayByFileId = await this.resolveMediaOverlayCapabilities(fileRows);
-    const readAloudSync = await this.resolveReadAloudProgressSync(id, fileRows, mediaOverlayByFileId, book.books.primaryFileId, readAloudSyncMode);
+    const overlayFile = this.selectReadAloudOverlay(fileRows, mediaOverlayByFileId, book.books.primaryFileId);
+    const readAloudSyncDeferred = options?.deferReadAloudSync === true && overlayFile != null && hasAudioFiles && readAloudSyncMode !== 'disabled';
+    const readAloudSync = readAloudSyncDeferred
+      ? this.buildReadAloudProgressSync(fileRows, overlayFile, null, readAloudSyncMode)
+      : await this.resolveReadAloudProgressSync(id, fileRows, overlayFile, readAloudSyncMode);
 
     return {
       id: book.books.id,
@@ -3989,6 +4027,7 @@ export class BookService {
       seriesName: meta?.seriesName ?? null,
       seriesIndex: meta?.seriesIndex ?? null,
       seriesMemberships: seriesMembershipRows,
+      ...(meta && magazine ? { issue: toBookIssue({ ...meta, seriesIndex: magazine.seriesIndex, seriesVolumeIndex: magazine.volumeIndex }) } : {}),
       ...ratingColumns(personalRating),
       cawpile,
       personalNote: personalNote?.note ?? null,
@@ -4038,6 +4077,7 @@ export class BookService {
       lastWrittenAt: meta?.lastWrittenAt ?? null,
       metadataScore: meta?.metadataScore ?? null,
       readAloudSync,
+      ...(readAloudSyncDeferred ? { readAloudSyncDeferred: true as const } : {}),
       formatPriority: (book.libraries?.formatPriority as string[] | null) ?? [],
       customMetadata,
       fileWriteStatus: this.fileWriteService?.resolveBookFileWriteStatus(
@@ -4060,6 +4100,18 @@ export class BookService {
       linkIsLead: linked.isLead,
       linkSelf: linked.self,
     };
+  }
+
+  async getReadAloudSync(bookId: number, user: RequestUser): Promise<ReadAloudProgressSync> {
+    await this.verifyBookAccess(bookId, user);
+    const [book, mode] = await Promise.all([
+      this.bookRepo.findAudioEbookProgressSyncFiles(bookId),
+      this.bookRepo.findReadAloudSyncMode(user.id, bookId),
+    ]);
+    if (!book) throw new NotFoundException(`Book ${bookId} not found`);
+    const capabilities = await this.resolveMediaOverlayCapabilities(book.files);
+    const overlayFile = this.selectReadAloudOverlay(book.files, capabilities, book.primaryFileId);
+    return this.resolveReadAloudProgressSync(bookId, book.files, overlayFile, mode);
   }
 
   /** Other books shown as this one, only those this user may see. Empty when it is not linked. */
@@ -4121,11 +4173,9 @@ export class BookService {
   private async resolveReadAloudProgressSync(
     bookId: number,
     fileRows: AudioSyncFile[],
-    mediaOverlayByFileId: Map<number, EpubMediaOverlayCapability | null>,
-    primaryFileId: number | null,
+    overlayFile: AudioSyncFile | null,
     mode: ReadAloudProgressSyncMode,
   ): Promise<ReadAloudProgressSync> {
-    const overlayFile = this.selectReadAloudOverlay(fileRows, mediaOverlayByFileId, primaryFileId);
     const hasAudio = fileRows.some((file) => file.format && isAudioFormat(file.format));
     if (!overlayFile || !hasAudio || mode === 'disabled') return this.buildReadAloudProgressSync(fileRows, overlayFile, null, mode);
 
@@ -4162,13 +4212,13 @@ export class BookService {
   }
 
   private buildReadAloudProgressSync(
-    fileRows: Array<{ id: number; format: string | null; durationSeconds: number | null }>,
+    fileRows: AudioSyncFile[],
     overlayFile: { id: number } | null,
     overlayDurationSeconds: number | null,
     mode: ReadAloudProgressSyncMode,
     generatedSync?: boolean,
   ): ReadAloudProgressSync {
-    const audioFiles = fileRows.filter((file) => file.format && isAudioFormat(file.format));
+    const audioFiles = audiobookLayout(fileRows).tracks;
     const audioDurationSeconds = this.sumPositiveDurations(audioFiles);
     const durationDifferenceSeconds =
       audioDurationSeconds != null && overlayDurationSeconds != null ? Math.abs(audioDurationSeconds - overlayDurationSeconds) : null;
@@ -4549,6 +4599,16 @@ export class BookService {
     this.logger.warn(
       `[book.file_metadata_pdf] [fail] path="${pathValue}" code=${warning.code} errorClass=${warning.errorClass} error="${errorMessage}" - pdf file metadata warning emitted`,
     );
+  }
+
+  /** For edits another module wrote itself: file write-back, renames and scores follow as after any edit, without holding up the answer. */
+  followMetadataEdit(bookIds: number[], userId: number): void {
+    void this.triggerPostMetadataUpdateEffects(bookIds, userId).catch((error: unknown) => {
+      const { name, message } = error instanceof Error ? error : new Error(String(error));
+      this.logger.warn(
+        `[book.follow_metadata_edit] [fail] userId=${userId} count=${bookIds.length} errorClass=${name} error="${sanitizeLogValue(message)}" - follow-up work after an edit failed`,
+      );
+    });
   }
 
   private async triggerPostMetadataUpdateEffects(bookIds: number[], userId: number): Promise<void> {

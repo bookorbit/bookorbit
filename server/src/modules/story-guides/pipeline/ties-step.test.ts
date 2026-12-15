@@ -253,7 +253,7 @@ describe('tiesAiStep', () => {
     const reply = JSON.stringify({ relations: [tie('Holmes', 'friend_of', 'Watson', 'Holmes and Watson shared rooms')] });
     const ctx = fakeStepContext(results, () => reply);
     const step = tiesAiStep();
-    expect(step).toMatchObject({ id: 'ties', version: 2, slot: 'fast', dependsOn: ['text', 'names', 'merge', 'review'] });
+    expect(step).toMatchObject({ id: 'ties', version: 3, slot: 'fast', dependsOn: ['text', 'names', 'merge', 'review'] });
     expect(step.sequential).toBeFalsy();
     expect(step.units(ctx)).toEqual([{ id: 'c1p1' }]);
     expect(step.fingerprint(ctx, { id: 'c1p1' })).toMatch(/^[0-9a-f]{64}$/);
@@ -269,6 +269,21 @@ describe('tiesAiStep', () => {
   it('leaves a passage out after two replies with no relations', async () => {
     const ctx = fakeStepContext(results, () => '{"ties": []}');
     await expect(tiesAiStep().run(ctx, { id: 'c1p1' })).rejects.toMatchObject({ reason: 'invalid-json' });
+  });
+
+  it('reads a reply that is the bare list of relations, as a model that drops the wrapper sends it', async () => {
+    const relation = tie('Holmes', 'friend_of', 'Watson', 'Holmes and Watson shared rooms');
+    for (const reply of [JSON.stringify([relation], null, 2), '```json\n' + JSON.stringify([relation]) + '\n```']) {
+      const ctx = fakeStepContext(results, () => reply);
+      expect(await tiesAiStep().run(ctx, { id: 'c1p1' })).toMatchObject({ kept: [{ a: 'Holmes', b: 'Watson' }] });
+      expect(ctx.requests).toHaveLength(1);
+    }
+  });
+
+  it('takes a bare empty list as the answer that the passage states no tie', async () => {
+    const ctx = fakeStepContext(results, () => '[]');
+    expect(await tiesAiStep().run(ctx, { id: 'c1p1' })).toMatchObject({ kept: [] });
+    expect(ctx.requests).toHaveLength(1);
   });
 });
 

@@ -5,6 +5,7 @@
  * Both map Unicode code points back to raw DOM nodes and UTF-16 CFI offsets.
  */
 
+import { isRubyAnnotationElement } from '../../common/utils/epub-xhtml.utils';
 import { CfiNode, getDocumentElement, isElementNode, isTextNode } from './cfi.utils';
 
 const BLOCK_ELEMENTS = new Set([
@@ -49,6 +50,12 @@ const BLOCK_ELEMENTS = new Set([
 ]);
 
 const WHITESPACE_RE = /\s/;
+const ENGINE_WHITESPACE_RE = /^[ \t\r\n]$/;
+const ENGINE_WHITESPACE_ONLY_RE = /^[ \t\r\n]*$/;
+
+function isBlockElement(node: CfiNode): boolean {
+  return isElementNode(node) && BLOCK_ELEMENTS.has((node.name ?? '').toLowerCase());
+}
 
 export interface TextRun {
   parts: { node: CfiNode; rawLength: number }[];
@@ -57,6 +64,7 @@ export interface TextRun {
   runCount: number;
   collapsedStart: number;
   collapsedLength: number;
+  rubyAnnotation: boolean;
   engineRawOffsets: Int32Array;
   engineRawEnd: number;
 }
@@ -95,7 +103,8 @@ export class ChapterTextIndex {
   private readonly cpByUtf16: Int32Array;
   private readonly engineRunsByRun = new Map<TextRun, TextRun[]>();
   private readonly runsByParent = new Map<CfiNode, TextRun[]>();
-  private readonly runInfoByNode = new Map<CfiNode, { run: TextRun; rawStart: number }>();
+  private readonly runInfoByNode = new Map<CfiNode, { run: TextRun; rawStart: number; index: number }>();
+  private hasRubyAnnotations = false;
 
   constructor(
     root: CfiNode,
@@ -115,7 +124,7 @@ export class ChapterTextIndex {
     const body =
       (documentElement?.children ?? []).find((child): child is CfiNode => isElementNode(child) && (child.name ?? '').toLowerCase() === 'body') ??
       documentElement;
-    if (body) this.walkElement(body, state, runs);
+    if (body) this.walkElement(body, state, runs, false);
 
     this.runs = runs;
     this.collapsed = state.collapsedPoints.join('');
@@ -168,8 +177,10 @@ export class ChapterTextIndex {
     }
   }
 
-  private walkElement(element: CfiNode, state: BuildState, runs: TextRun[]): void {
+  private walkElement(element: CfiNode, state: BuildState, runs: TextRun[], rubyAnnotation: boolean): void {
     const children = element.children ?? [];
+    const hasBlockChildren = children.some(isBlockElement);
+    let afterInline = !isBlockElement(element);
     let i = 0;
     while (i < children.length) {
       const child = children[i];
@@ -179,26 +190,43 @@ export class ChapterTextIndex {
           parts.push(children[i]);
           i += 1;
         }
-        this.emitRun(parts, element, state, runs);
+        let keepEngineOffsets = parts.some((part) => !ENGINE_WHITESPACE_ONLY_RE.test(part.data ?? ''));
+        if (!keepEngineOffsets && afterInline) {
+          // CREngine keeps inline whitespace. In mixed block content it trims whitespace at block boundaries.
+          let next = i;
+          while (next < children.length && !isElementNode(children[next]) && !isTextNode(children[next])) next += 1;
+          keepEngineOffsets = !hasBlockChildren || (next < children.length && !isBlockElement(children[next]));
+        }
+        this.emitRun(parts, element, state, runs, keepEngineOffsets, rubyAnnotation);
+        afterInline ||= keepEngineOffsets;
         continue;
       }
       if (isElementNode(child)) {
-        const isBlock = BLOCK_ELEMENTS.has((child.name ?? '').toLowerCase());
-        if (isBlock) {
+        const isBlock = isBlockElement(child);
+        const skipSearch = rubyAnnotation || isRubyAnnotationElement((child.name ?? '').toLowerCase());
+        if (isBlock && !skipSearch) {
           state.atBoundary = true;
           state.separatorPending = state.collapsedPoints.length > 0;
         }
-        this.walkElement(child, state, runs);
-        if (isBlock) {
+        this.walkElement(child, state, runs, skipSearch);
+        if (isBlock && !skipSearch) {
           state.atBoundary = true;
           state.separatorPending = state.collapsedPoints.length > 0;
         }
+        afterInline = !isBlock;
       }
       i += 1;
     }
   }
 
-  private emitRun(partNodes: CfiNode[], parent: CfiNode, state: BuildState, runs: TextRun[]): void {
+  private emitRun(
+    partNodes: CfiNode[],
+    parent: CfiNode,
+    state: BuildState,
+    runs: TextRun[],
+    keepEngineOffsets: boolean,
+    rubyAnnotation: boolean,
+  ): void {
     const run: TextRun = {
       parts: partNodes.map((node) => ({ node, rawLength: node.data?.length ?? 0 })),
       parent,
@@ -206,6 +234,7 @@ export class ChapterTextIndex {
       runCount: 0,
       collapsedStart: state.collapsedPoints.length,
       collapsedLength: 0,
+      rubyAnnotation,
       engineRawOffsets: new Int32Array(),
       engineRawEnd: 0,
     };
@@ -216,18 +245,22 @@ export class ChapterTextIndex {
     // preserves Unicode spaces. Keep its offsets independent of the search index.
     const engineRawOffsets: number[] = [];
     let engineLastWasSpace = false;
-    const whitespaceOnly = run.parts.every((part) => /^[ \t\r\n]*$/.test(part.node.data ?? ''));
+    this.hasRubyAnnotations ||= rubyAnnotation;
 
     for (const part of run.parts) {
-      this.runInfoByNode.set(part.node, { run, rawStart: rawConcatOffset });
+      this.runInfoByNode.set(part.node, { run, rawStart: rawConcatOffset, index: runIdx });
       const raw = part.node.data ?? '';
       const boundaries = new Set(this.engineBoundaries.get(part.node) ?? []);
       const partStart = rawConcatOffset;
       for (const cp of raw) {
         if (boundaries.has(rawConcatOffset - partStart)) engineLastWasSpace = false;
-        const engineSpace = /^[ \t\r\n]$/.test(cp);
-        if (!whitespaceOnly && (!engineSpace || !engineLastWasSpace)) engineRawOffsets.push(rawConcatOffset);
+        const engineSpace = ENGINE_WHITESPACE_RE.test(cp);
+        if (keepEngineOffsets && (!engineSpace || !engineLastWasSpace)) engineRawOffsets.push(rawConcatOffset);
         engineLastWasSpace = engineSpace;
+        if (rubyAnnotation) {
+          rawConcatOffset += cp.length;
+          continue;
+        }
         if (WHITESPACE_RE.test(cp)) {
           if (!state.atBoundary && !state.lastWasSpace) {
             state.collapsedPoints.push(' ');
@@ -284,11 +317,6 @@ export class ChapterTextIndex {
 
   runOfTextNode(node: CfiNode): TextRun | null {
     return this.runInfoByNode.get(node)?.run ?? null;
-  }
-
-  collapsedForRunOffset(run: TextRun, cpOffset: number): number {
-    const point = this.rawPointForEngineOffset(run, cpOffset);
-    return point ? (this.collapsedFromNodePoint(point.node, point.offset) ?? run.collapsedStart) : run.collapsedStart;
   }
 
   enginePointOfRawPoint(node: CfiNode, offset: number): { run: TextRun; offset: number } | null {
@@ -423,6 +451,25 @@ export class ChapterTextIndex {
     const startUtf16 = this.utf16IndexOfCp(Math.max(0, startCp));
     const endUtf16 = this.utf16IndexOfCp(Math.min(endCpExclusive, this.collapsedCpLength));
     return this.collapsed.slice(startUtf16, endUtf16);
+  }
+
+  /** Browser Range.toString includes ruby annotations even when the rendered selection omits them. */
+  extractRawRangeWithRuby(start: RawPoint, end: RawPoint): string | null {
+    if (!this.hasRubyAnnotations) return null;
+    const first = this.runInfoByNode.get(start.node);
+    const last = this.runInfoByNode.get(end.node);
+    if (!first || !last || first.index > last.index) return null;
+    const runs = this.runs.slice(first.index, last.index + 1);
+    if (!runs.some((run) => run.rubyAnnotation)) return null;
+
+    return runs
+      .map((run, index) => {
+        const text = run.parts.map((part) => part.node.data ?? '').join('');
+        const from = index === 0 ? first.rawStart + start.offset : 0;
+        const to = index === runs.length - 1 ? last.rawStart + end.offset : text.length;
+        return text.slice(from, to);
+      })
+      .join('');
   }
 
   /**

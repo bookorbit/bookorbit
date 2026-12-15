@@ -416,12 +416,19 @@ export async function buildEpubMediaOverlayPlaylist(
 
   const resources = [...audioHrefs].map((href) => {
     const manifestItem = manifestByHref.get(href);
+    const entry = findEpubZipEntry(zip.files, href);
     return {
       href,
       mediaType: manifestItem?.mediaType ?? 'application/octet-stream',
-      size: manifestItem?.size ?? findEpubZipEntry(zip.files, href)?.uncompressedSize ?? 0,
+      size: entry?.type === 'File' ? entry.uncompressedSize : 0,
     };
   });
+
+  // Keep the original clip offsets for partially damaged books. Removing individual clips
+  // would shift saved narration positions, even on chapters whose audio still plays.
+  if (resources.length > 0 && resources.every(({ size }) => size === 0)) {
+    return { bookId, fileId, durationSeconds: null, items: [], sections: [], resources: [] };
+  }
 
   return {
     bookId,

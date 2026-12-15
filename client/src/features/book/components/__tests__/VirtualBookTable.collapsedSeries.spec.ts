@@ -150,3 +150,65 @@ describe('VirtualBookTable collapsed series rows', () => {
     expect(linkFn?.('Terry Pratchett')).toBe('/authors?q=Terry%20Pratchett')
   })
 })
+
+describe('VirtualBookTable links to magazines', () => {
+  const issueOf = (kind: 'books' | 'periodical') =>
+    makeBook(5, {
+      title: 'Amazing Stories 1930-12 No 57',
+      seriesId: 7,
+      seriesName: 'Amazing Stories',
+      seriesMemberships: [{ seriesId: 7, seriesName: 'Amazing Stories', seriesIndex: '57', kind }] as never,
+    })
+
+  function seriesCell(book: BookCard) {
+    const wrapper = mount(VirtualBookTable, {
+      props: { books: [book], sort: [{ field: 'title', dir: 'asc' }], viewType: 'library', selectionMode: false, isSelected: () => false, total: 1 },
+      global: {
+        stubs: {
+          BookTableHeader: true,
+          BookTableCellDispatcher: {
+            name: 'BookTableCellDispatcher',
+            props: ['colId', 'textCellOpenLink', 'textCellOpenLinkLabel', 'openLink', 'openLinkLabel'],
+            template: '<i />',
+          },
+          BookTableCollapsedSeriesCell: true,
+          BookTableContextMenu: true,
+          BookTableHeaderContextMenu: true,
+          BookCoverDialog: true,
+          KeyboardShortcutOverlay: true,
+        },
+      },
+    })
+    const cell = wrapper.findAllComponents({ name: 'BookTableCellDispatcher' }).find((c) => c.props('colId') === 'seriesName')!
+    return JSON.stringify({ ...cell.props(), ...cell.attributes() })
+  }
+
+  it('sends the series column to the page of its kind', () => {
+    expect(seriesCell(issueOf('periodical'))).toContain('/magazines/7')
+    expect(seriesCell(issueOf('periodical'))).toContain('Open magazine')
+    expect(seriesCell(issueOf('books'))).toContain('/series/7')
+    expect(seriesCell(issueOf('books'))).toContain('Open series')
+  })
+
+  it('names a magazine row after the magazine, not after its newest issue', () => {
+    const magazine = makeBook(1, {
+      title: 'Amazing Stories 1930-12 No 57',
+      seriesId: 7,
+      seriesName: 'Amazing Stories',
+      collapsedSeries: { bookCount: 61, readCount: 0, coverBookIds: [1], seriesLatestAddedAt: null, kind: 'periodical' },
+    })
+    const wrapper = mount(VirtualBookTable, {
+      props: {
+        books: [magazine],
+        sort: [{ field: 'title', dir: 'asc' }],
+        viewType: 'library',
+        selectionMode: false,
+        isSelected: () => false,
+        total: 1,
+      },
+      global: { stubs: { BookTableHeader: true, BookTableCellDispatcher: true, BookTableCollapsedSeriesCell: true, BookTableContextMenu: true } },
+    })
+
+    expect(wrapper.get('tbody tr').attributes('aria-label')).toBe('Amazing Stories')
+  })
+})

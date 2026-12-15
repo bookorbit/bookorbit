@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
@@ -21,6 +21,12 @@ export interface DeviceBookmarkFields {
   note?: string | null;
 }
 
+/** A PDF page bookmark's place: the file it was made in and the zero-based page. */
+export interface PageBookmarkLocation {
+  bookFileId: number;
+  pageIndex: number;
+}
+
 @Injectable()
 export class BookmarkRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
@@ -31,6 +37,59 @@ export class BookmarkRepository {
       .from(bookmarks)
       .where(and(eq(bookmarks.bookId, bookId), eq(bookmarks.userId, userId), isNotNull(bookmarks.cfi), isNull(bookmarks.deletedAt)))
       .orderBy(asc(bookmarks.createdAt), asc(bookmarks.id));
+  }
+
+  /** The live PDF page bookmarks of one book, optionally of one file, in page order. */
+  async findPageBookmarks(bookId: number, userId: number, bookFileId?: number): Promise<BookmarkRow[]> {
+    return this.db
+      .select()
+      .from(bookmarks)
+      .where(
+        and(
+          eq(bookmarks.bookId, bookId),
+          eq(bookmarks.userId, userId),
+          isNotNull(bookmarks.pageIndex),
+          isNull(bookmarks.deletedAt),
+          ...(bookFileId != null ? [eq(bookmarks.bookFileId, bookFileId)] : []),
+        ),
+      )
+      .orderBy(asc(bookmarks.pageIndex), asc(bookmarks.createdAt), asc(bookmarks.id));
+  }
+
+  async findLivePage(userId: number, bookId: number, location: PageBookmarkLocation): Promise<BookmarkRow | null> {
+    const [row] = await this.db
+      .select()
+      .from(bookmarks)
+      .where(
+        and(
+          eq(bookmarks.userId, userId),
+          eq(bookmarks.bookId, bookId),
+          eq(bookmarks.bookFileId, location.bookFileId),
+          eq(bookmarks.pageIndex, location.pageIndex),
+          isNull(bookmarks.deletedAt),
+        ),
+      )
+      .orderBy(asc(bookmarks.createdAt), asc(bookmarks.id))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /** Null when a live bookmark already holds the page; a deleted one never blocks it. */
+  async createPage(userId: number, bookId: number, data: PageBookmarkLocation & Pick<NewBookmark, 'title'>): Promise<BookmarkRow | null> {
+    const [row] = await this.db
+      .insert(bookmarks)
+      .values({
+        userId,
+        bookId,
+        bookFileId: data.bookFileId,
+        pageIndex: data.pageIndex,
+        cfi: null,
+        positionSeconds: null,
+        title: data.title,
+      })
+      .onConflictDoNothing()
+      .returning();
+    return row ?? null;
   }
 
   async findLiveByLocation(userId: number, bookId: number, data: Pick<NewBookmark, 'cfi' | 'positionSeconds'>): Promise<BookmarkRow | null> {
@@ -116,7 +175,7 @@ export class BookmarkRepository {
     return row ?? null;
   }
 
-  /** A live, located (CFI) bookmark the user owns; the same rows the web list and delete see. */
+  /** A live bookmark the user owns, anchored by a CFI or a PDF page; the rows edit and delete reach. */
   async findLive(bookId: number, bookmarkId: number, userId: number): Promise<BookmarkRow | null> {
     const [row] = await this.db
       .select()
@@ -150,7 +209,7 @@ export class BookmarkRepository {
           eq(bookmarks.id, bookmarkId),
           eq(bookmarks.bookId, bookId),
           eq(bookmarks.userId, userId),
-          isNotNull(bookmarks.cfi),
+          or(isNotNull(bookmarks.cfi), isNotNull(bookmarks.pageIndex)),
           isNull(bookmarks.deletedAt),
         ),
       )
@@ -163,7 +222,7 @@ export class BookmarkRepository {
       eq(bookmarks.id, bookmarkId),
       eq(bookmarks.bookId, bookId),
       eq(bookmarks.userId, userId),
-      isNotNull(bookmarks.cfi),
+      or(isNotNull(bookmarks.cfi), isNotNull(bookmarks.pageIndex)),
       isNull(bookmarks.deletedAt),
     ];
   }
@@ -171,12 +230,15 @@ export class BookmarkRepository {
   // Sync-facing operations. The bookmarks table stays owned here; the KOReader
   // module drives these through BookmarkSyncService.
 
-  /** Every row of one book, tombstones included, so a sync can see deletions too. */
+  /**
+   * Every CFI row of one book, tombstones included, so a sync can see deletions too. PDF page rows
+   * are left out: no device holds them, and they must not use up the capped working set.
+   */
   async listForSync(userId: number, bookId: number, limit: number): Promise<BookmarkRow[]> {
     return this.db
       .select()
       .from(bookmarks)
-      .where(and(eq(bookmarks.userId, userId), eq(bookmarks.bookId, bookId)))
+      .where(and(eq(bookmarks.userId, userId), eq(bookmarks.bookId, bookId), isNotNull(bookmarks.cfi)))
       .orderBy(asc(bookmarks.id))
       .limit(limit);
   }

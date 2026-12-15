@@ -1,6 +1,6 @@
 import { NotificationType, Permission } from '@bookorbit/types';
 
-import { BookRequestNotifier } from './book-request-notifier.service';
+import { BookRequestNotifier, requestLink } from './book-request-notifier.service';
 
 function makeNotifier(
   interested: number[] = [3, 4],
@@ -125,5 +125,12 @@ describe('BookRequestNotifier.notifyBookAvailable content restrictions', () => {
     await notifier.notifyBookAvailable(7, 55, payload);
 
     expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ actionUrl: '/book/55', scope: { kind: 'user', userId: 3 } }));
+  });
+});
+
+describe('requestLink', () => {
+  it('opens the request over the list it sits in for whoever is told', () => {
+    expect(requestLink(7, false)).toBe('/requests/7?tab=all');
+    expect(requestLink(7, true)).toBe('/requests/7?tab=mine');
   });
 });

@@ -31,14 +31,6 @@ function makeGateway() {
   };
   const carried = (bookIds: number[]) => carriedListeners.forEach((listener) => listener(bookIds));
   const copiesRepository = { booksWithCopiesFrom: vi.fn().mockResolvedValue([]) };
-  const importListeners = new Set<(bookId: number) => void>();
-  const imports = {
-    onChecked: vi.fn((listener: (bookId: number) => void) => {
-      importListeners.add(listener);
-      return () => importListeners.delete(listener);
-    }),
-  };
-  const importChecked = (bookId: number) => importListeners.forEach((listener) => listener(bookId));
   const gateway = new StoryGuidesGateway(
     authenticator as never,
     books as never,
@@ -47,14 +39,13 @@ function makeGateway() {
     bookChanges as never,
     copies as never,
     copiesRepository as never,
-    imports as never,
   );
   const emit = vi.fn();
   const to = vi.fn().mockReturnValue({ emit });
   const serverEmit = vi.fn();
   gateway.server = { to, emit: serverEmit } as never;
   gateway.onModuleInit();
-  return { gateway, authenticator, books, changes, textComputed, carried, importChecked, copiesRepository, to, emit, serverEmit, bookChanges };
+  return { gateway, authenticator, books, changes, textComputed, carried, copiesRepository, to, emit, serverEmit, bookChanges };
 }
 
 function socket(user: object | null) {
@@ -100,6 +91,7 @@ describe('StoryGuidesGateway', () => {
         await gateway.handleConnection(client as never);
         expect(client.disconnect).not.toHaveBeenCalled();
         expect(client.data).toEqual({ user });
+        expect(client.join).toHaveBeenCalledWith('story-guide:queue');
       }
     });
 
@@ -108,6 +100,17 @@ describe('StoryGuidesGateway', () => {
       authenticator.authenticateSocket.mockResolvedValue(reader);
       const client = socket(null);
       await gateway.handleConnection(client as never);
+      expect(client.disconnect).toHaveBeenCalled();
+    });
+
+    it('refuses an administrator API key before joining the queue or any book', async () => {
+      const { gateway, authenticator } = makeGateway();
+      authenticator.authenticateSocket.mockResolvedValue({ ...admin, credential: { kind: 'api_key' } });
+      const client = socket(null);
+      const connection = gateway.handleConnection(client as never);
+      expect(await gateway.watch(client as never, 7)).toBe(false);
+      await connection;
+      expect(client.join).not.toHaveBeenCalled();
       expect(client.disconnect).toHaveBeenCalled();
     });
   });
@@ -167,11 +170,13 @@ describe('StoryGuidesGateway', () => {
       expect(serverEmit).not.toHaveBeenCalled();
     });
 
-    it('also tells every page the queue moved when a job changed status', () => {
-      const { changes, serverEmit } = makeGateway();
+    it('tells authorized sockets the queue moved when a job changed status', () => {
+      const { changes, to, emit, serverEmit } = makeGateway();
       changes.changed(change({ kind: 'state' }));
       vi.advanceTimersByTime(STORY_GUIDE_PUSH_MS);
-      expect(serverEmit).toHaveBeenCalledWith('story-guide:queue-changed');
+      expect(to).toHaveBeenLastCalledWith('story-guide:queue');
+      expect(emit).toHaveBeenLastCalledWith('story-guide:queue-changed');
+      expect(serverEmit).not.toHaveBeenCalled();
     });
 
     it('reports the book as changed when a job changes status, not on every step of it', () => {
@@ -238,19 +243,6 @@ describe('StoryGuidesGateway', () => {
       carried([14]);
       vi.advanceTimersByTime(STORY_GUIDE_PUSH_MS);
       expect(emit).toHaveBeenCalledTimes(2);
-    });
-
-    it('tells a book that an imported guide was checked, until the server stops', async () => {
-      const { gateway, importChecked, to, emit } = makeGateway();
-      importChecked(7);
-      await gateway.flush();
-      expect(to).toHaveBeenCalledWith('story-guide:book:7');
-      expect(emit).toHaveBeenCalledWith('story-guide:changed', { bookId: 7 });
-      emit.mockClear();
-      gateway.onModuleDestroy();
-      importChecked(7);
-      await gateway.flush();
-      expect(emit).not.toHaveBeenCalled();
     });
 
     it('tells the books that follow a guide when its job moves, each once', async () => {

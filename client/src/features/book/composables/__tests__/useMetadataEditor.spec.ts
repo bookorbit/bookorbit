@@ -691,4 +691,70 @@ describe('useMetadataEditor', () => {
 
     expect(error.value).toBeNull()
   })
+
+  describe('for an issue of a magazine', () => {
+    const issue = {
+      date: '1930-12-01',
+      precision: 'month',
+      endDate: null,
+      number: '57',
+      numberEnd: null,
+      volume: null,
+      label: null,
+      special: false,
+    } as const
+    const magazine = {
+      seriesId: 191,
+      seriesName: 'Amazing Stories',
+      seriesIndex: '57',
+      unit: 'issue',
+      volumeIndex: null,
+      displayOrder: 0,
+      expectedBookCount: null,
+      kind: 'periodical',
+    } as const
+
+    it('sends one issue date and never a day or a year of its own', async () => {
+      apiMock.mockResolvedValue({ ok: true, json: async () => ({ book: makeBook() }) })
+      const editor = useMetadataEditor()
+      editor.load(makeBook({ publishedDate: '1930-12-01', publishedYear: 1930, issue, seriesMemberships: [magazine] }))
+      expect(editor.isIssue.value).toBe(true)
+      expect(editor.isDirty.value).toBe(false)
+
+      editor.form.issueDate = { date: '1930-11-01', precision: 'month', endDate: null }
+      editor.form.publishedYear = 1999
+      await editor.save(1, [])
+
+      expect(JSON.parse(apiMock.mock.calls[0]![1]!.body as string).metadata).toEqual({
+        issueDate: { date: '1930-11-01', precision: 'month', endDate: null },
+      })
+    })
+
+    it('keeps it in its magazine, and takes it out when it is said to be a book of a series', async () => {
+      apiMock.mockResolvedValue({ ok: true, json: async () => ({ book: makeBook() }) })
+      const editor = useMetadataEditor()
+      editor.load(makeBook({ issue, seriesMemberships: [magazine] }))
+
+      editor.form.seriesMemberships = [{ ...editor.form.seriesMemberships[0]!, seriesIndex: '58' }]
+      await editor.save(1, [])
+
+      editor.form.seriesMemberships = [{ ...editor.form.seriesMemberships[0]!, kind: 'books', unit: 'volume' }]
+      await editor.save(1, [])
+
+      const sent = apiMock.mock.calls.map(([, init]) => JSON.parse(init!.body as string).metadata.seriesMemberships)
+      expect(sent[0]).toEqual([expect.objectContaining({ seriesName: 'Amazing Stories', seriesIndex: '58', kind: 'periodical' })])
+      expect(sent[1]).toEqual([expect.objectContaining({ seriesName: 'Amazing Stories', kind: 'books', unit: 'volume' })])
+    })
+
+    it('says nothing of the kind of a book series, so a magazine of that name can still be meant', async () => {
+      apiMock.mockResolvedValue({ ok: true, json: async () => ({ book: makeBook() }) })
+      const editor = useMetadataEditor()
+      editor.load(makeBook({ seriesMemberships: [{ ...magazine, unit: null, kind: 'books' }] }))
+
+      editor.form.seriesMemberships = [{ ...editor.form.seriesMemberships[0]!, seriesName: 'Wired' }]
+      await editor.save(1, [])
+
+      expect(JSON.parse(apiMock.mock.calls[0]![1]!.body as string).metadata.seriesMemberships[0]).not.toHaveProperty('kind')
+    })
+  })
 })

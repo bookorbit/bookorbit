@@ -1105,6 +1105,7 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
             medium,
             timeLeftSeconds: nightstandTimeLeft({ percentage, secondsInBook: row.secondsInBook, usualPace: usualPace[medium] ?? null }),
             stalled: toDateKeyInTimeZone(row.lastReadAt, timeZone) < stalledBefore,
+            ...(row.issue ? { issue: row.issue, seriesName: row.seriesName } : {}),
           };
         }),
       };

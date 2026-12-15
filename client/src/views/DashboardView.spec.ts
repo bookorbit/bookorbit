@@ -4,10 +4,8 @@ import { ref, type Ref } from 'vue'
 import type { Library, SmartScope } from '@bookorbit/types'
 
 import DashboardView from './DashboardView.vue'
-import DashboardScroller from '@/features/dashboard/components/DashboardScroller.vue'
-import DashboardSettingsSheet from '@/features/dashboard/components/DashboardSettingsSheet.vue'
+import DashboardBoard from '@/features/dashboard/components/DashboardBoard.vue'
 import DashboardWelcome from '@/features/dashboard/components/DashboardWelcome.vue'
-import DashboardWidgetRow from '@/features/dashboard/components/DashboardWidgetRow.vue'
 
 const mocks = vi.hoisted(() => ({
   user: null as unknown as Ref<{ username: string; name: string; settings: Record<string, unknown> }>,
@@ -20,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   smartScopesLoaded: null as unknown as Ref<boolean>,
   fetchSmartScopes: vi.fn<() => Promise<void>>(),
   scrollers: null as unknown as Ref<never[]>,
-  shelfLayout: null as unknown as Ref<string>,
   pruneDeletedSmartScopeScrollers: vi.fn<(ids: number[]) => void>(),
   maybeStartTour: vi.fn<() => void>(),
 }))
@@ -52,25 +49,19 @@ vi.mock('@/features/smart-scope/composables/useSmartScopes', () => ({
 }))
 
 vi.mock('@/features/dashboard/composables/useDashboardConfig', () => ({
-  SHELF_LAYOUT: { WIDE: 'wide', TWO_COLUMNS: 'two-columns' },
   useDashboardConfig: () => ({
     scrollers: mocks.scrollers,
-    shelfLayout: mocks.shelfLayout,
     pruneDeletedSmartScopeScrollers: mocks.pruneDeletedSmartScopeScrollers,
   }),
-}))
-
-vi.mock('@/features/dashboard/composables/useDashboardLabels', () => ({
-  useDashboardLabels: () => ({ shelfTitle: () => '' }),
 }))
 
 vi.mock('@/features/onboarding/composables/useOnboardingTour', () => ({
   useOnboardingTour: () => ({ maybeStartTour: mocks.maybeStartTour }),
 }))
 
-async function mountView(): Promise<VueWrapper> {
+async function mountView(returningFromPdf = false): Promise<VueWrapper> {
   // The greeting row renders its slots, so the customize control inside it is reachable.
-  const wrapper = shallowMount(DashboardView, { global: { stubs: { PageTitleRow: false } } })
+  const wrapper = shallowMount(DashboardView, { props: { returningFromPdf }, global: { stubs: { PageTitleRow: false } } })
   await flushPromises()
   return wrapper
 }
@@ -88,7 +79,6 @@ describe('DashboardView library loading states', () => {
     mocks.smartScopes = ref([])
     mocks.smartScopesLoaded = ref(false)
     mocks.scrollers = ref([])
-    mocks.shelfLayout = ref('wide')
     mocks.fetchLibraries.mockReset().mockResolvedValue()
     mocks.fetchSmartScopes.mockReset().mockResolvedValue()
     mocks.pruneDeletedSmartScopeScrollers.mockReset()
@@ -102,12 +92,30 @@ describe('DashboardView library loading states', () => {
     vi.useRealTimers()
   })
 
+  it('returns directly from the PDF without replaying the entrance or onboarding tour', async () => {
+    mocks.librariesLoaded.value = true
+    mocks.libraries.value = [{ id: 1 } as Library]
+    wrapper = await mountView(true)
+    expect(wrapper.getComponent(DashboardBoard).props('skipArrival')).toBe(true)
+    expect(wrapper.find('.animate-fade-up').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(mocks.maybeStartTour).not.toHaveBeenCalled()
+  })
+
+  it('cancels a pending tour when leaving the dashboard', async () => {
+    wrapper = await mountView()
+    wrapper.unmount()
+    wrapper = null
+    await vi.advanceTimersByTimeAsync(600)
+    expect(mocks.maybeStartTour).not.toHaveBeenCalled()
+  })
+
   it('shows a loading status until the first library request completes', async () => {
     wrapper = await mountView()
 
     expect(wrapper.get('[role="status"]').text()).toContain('Loading')
     expect(wrapper.findComponent(DashboardWelcome).exists()).toBe(false)
-    expect(wrapper.findComponent(DashboardWidgetRow).exists()).toBe(false)
+    expect(wrapper.findComponent(DashboardBoard).exists()).toBe(false)
   })
 
   it('shows a retryable error instead of the empty-library welcome when the initial load fails', async () => {
@@ -119,7 +127,7 @@ describe('DashboardView library loading states', () => {
     expect(alert.text()).toContain('Unable to load your libraries')
     expect(alert.text()).toContain('Your library data has not been removed')
     expect(wrapper.findComponent(DashboardWelcome).exists()).toBe(false)
-    expect(wrapper.findComponent(DashboardWidgetRow).exists()).toBe(false)
+    expect(wrapper.findComponent(DashboardBoard).exists()).toBe(false)
 
     await alert.get('button').trigger('click')
 
@@ -133,7 +141,7 @@ describe('DashboardView library loading states', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
     expect(wrapper.getComponent(DashboardWelcome).props('canCreate')).toBe(true)
-    expect(wrapper.findComponent(DashboardWidgetRow).exists()).toBe(false)
+    expect(wrapper.findComponent(DashboardBoard).exists()).toBe(false)
   })
 
   it('renders dashboard content when libraries have loaded', async () => {
@@ -143,7 +151,7 @@ describe('DashboardView library loading states', () => {
 
     expect(wrapper.findComponent(DashboardWelcome).exists()).toBe(false)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(wrapper.findComponent(DashboardWidgetRow).exists()).toBe(true)
+    expect(wrapper.findComponent(DashboardBoard).exists()).toBe(true)
   })
 
   it('keeps dashboard content visible when a background refresh fails', async () => {
@@ -153,44 +161,37 @@ describe('DashboardView library loading states', () => {
     wrapper = await mountView()
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(wrapper.findComponent(DashboardWidgetRow).exists()).toBe(true)
+    expect(wrapper.findComponent(DashboardBoard).exists()).toBe(true)
   })
 
-  it('offers a labelled customize control beside the greeting that opens the settings sheet', async () => {
+  it('offers a labelled customize control beside the greeting, away while the page is arranged', async () => {
     mocks.libraries.value = [{ id: 7 } as Library]
     mocks.librariesLoaded.value = true
     wrapper = await mountView()
+    const customizeButton = () => wrapper!.findAll('button').find((button) => button.attributes('aria-label') === 'Customize dashboard')
 
     // Named for assistive tech at every width, since the visible label is hidden below sm.
-    const customizeButton = wrapper.findAll('button').find((button) => button.attributes('aria-label') === 'Customize dashboard')
-    expect(customizeButton).toBeDefined()
-    expect(customizeButton?.text()).toBe('Customize dashboard')
+    expect(customizeButton()?.text()).toBe('Customize dashboard')
+    await customizeButton()?.trigger('click')
 
-    await customizeButton?.trigger('click')
+    expect(wrapper.getComponent(DashboardBoard).props('arranging')).toBe(true)
+    expect(customizeButton()).toBeUndefined()
 
-    expect(wrapper.findComponent(DashboardSettingsSheet).props('open')).toBe(true)
+    await wrapper.getComponent(DashboardBoard).vm.$emit('update:arranging', false)
+    await flushPromises()
+    expect(customizeButton()).toBeDefined()
   })
 
-  it('remounts a shelf when its row count changes so it refetches enough books', async () => {
+  it('starts the cards over when the dashboard follows other libraries', async () => {
     mocks.libraries.value = [{ id: 7 } as Library]
     mocks.librariesLoaded.value = true
-    mocks.scrollers = ref([{ id: '1', type: 'recently-added', label: 'Recently Added', enabled: true, order: 1, limit: 20, rows: 1 }]) as Ref<never[]>
     wrapper = await mountView()
+    const before = wrapper.getComponent(DashboardBoard).vm
 
-    const shelf = wrapper.findComponent(DashboardScroller)
-    expect(shelf.props('rows')).toBe(1)
-    const before = shelf.element
-
-    mocks.scrollers.value = [
-      { id: '1', type: 'recently-added', label: 'Recently Added', enabled: true, order: 1, limit: 20, rows: 3 },
-    ] as unknown as never[]
+    before.$emit('restart')
     await flushPromises()
 
-    const after = wrapper.findComponent(DashboardScroller)
-    expect(after.props('rows')).toBe(3)
-    // A shelf snapshots its fetch limit on setup, so the row count has to be part
-    // of the key or three rows would re-flow the books fetched for one.
-    expect(after.element).not.toBe(before)
+    expect(wrapper.getComponent(DashboardBoard).vm).not.toBe(before)
   })
 
   it('moves from the error state to dashboard content after a successful retry', async () => {
@@ -208,6 +209,6 @@ describe('DashboardView library loading states', () => {
     await flushPromises()
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(wrapper.findComponent(DashboardWidgetRow).exists()).toBe(true)
+    expect(wrapper.findComponent(DashboardBoard).exists()).toBe(true)
   })
 })

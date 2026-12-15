@@ -216,7 +216,11 @@ describe('LibraryStatsService', () => {
       { format: 'm4b', bookId: 2, bytes: 60, formatBytes: 600, title: null },
       { format: 'epub', bookId: 3, bytes: 50, formatBytes: 50, title: 'Short' },
     ]);
-    repo.biggestBooks.mockResolvedValue([{ bookId: 1, bytes: 520, title: 'Long', hasCover: true, format: 'm4b' }]);
+    const issue = { date: '1928-07-01', precision: 'month', endDate: null, number: '4', numberEnd: null, volume: null, label: null, special: false };
+    repo.biggestBooks.mockResolvedValue([
+      { bookId: 1, bytes: 520, title: 'Long', hasCover: true, format: 'm4b' },
+      { bookId: 4, bytes: 90, title: 'scan', hasCover: false, format: 'pdf', issue, seriesName: 'Amazing Stories' },
+    ]);
     repo.authorNames.mockResolvedValue(new Map([[1, ['Ann', 'Bo']]]));
     coverStore.versionsFor.mockResolvedValue(new Map([[1, 'v1']]));
 
@@ -228,6 +232,17 @@ describe('LibraryStatsService', () => {
     expect(result.otherBytes).toBe(350);
     expect(result.biggest).toEqual([
       { bookId: 1, title: 'Long', authors: ['Ann', 'Bo'], format: 'm4b', bytes: 520, hasCover: true, coverVersion: 'v1' },
+      {
+        bookId: 4,
+        title: 'scan',
+        authors: [],
+        format: 'pdf',
+        bytes: 90,
+        hasCover: false,
+        coverVersion: null,
+        issue,
+        seriesName: 'Amazing Stories',
+      },
     ]);
   });
 
@@ -262,6 +277,7 @@ describe('LibraryStatsService', () => {
     const result = await service.getSeries(reader(), {});
 
     expect(seriesService.findPageForLibraries).toHaveBeenCalledWith(expect.objectContaining({ id: 5 }), [1, 2], {
+      kind: 'books',
       sort: 'bookCount',
       order: 'desc',
       page: 0,

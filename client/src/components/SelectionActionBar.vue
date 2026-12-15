@@ -22,7 +22,6 @@ import {
   MoreHorizontal,
   Pencil,
   RefreshCw,
-  Sparkles,
   SquareArrowOutUpRight,
   SquarePen,
   Star,
@@ -111,7 +110,6 @@ const emit = defineEmits<{
   send: []
   download: [scope: ExportScope]
   'export-metadata': []
-  'export-story-guides': []
   'open-generation': [kind: BookGenerationKind, event: Event]
   'refresh-metadata': [options: IgnoreCacheOptions]
   're-extract-cover': []
@@ -155,7 +153,6 @@ const slots = useSlots()
 const hasCustomContent = computed(() => Boolean(slots.content))
 const canBulkActions = computed(() => !isDemoRestrictedAccount.value)
 const canDownload = computed(() => hasPermission('library_download') && canBulkActions.value)
-const canExportGuides = computed(() => hasPermission('library_generate_story_guide') && canBulkActions.value)
 const canGenerate = computed(() => props.allowGeneration && !props.queryScoped && canBulkActions.value && supportsFeature('bulk-book-generation'))
 const canGenerateReadAloud = computed(
   () => canGenerate.value && readAloud.value?.workerConfigured && hasPermission(Permission.LibraryGenerateReadAloud),
@@ -197,7 +194,6 @@ const linkDisabledText = computed(() => {
 const canShowMoreMenu = computed(
   () =>
     canDownload.value ||
-    canExportGuides.value ||
     canEditMetadata.value ||
     canMoveToLibrary.value ||
     canMerge.value ||
@@ -240,10 +236,6 @@ function onCreateReadAloud(event: Event) {
 
 function onBuildStoryGuides(event: Event) {
   emit('open-generation', 'book-story-guide', event)
-}
-
-function onExportStoryGuides() {
-  emit('export-story-guides')
 }
 
 function handleCancelInFlight() {
@@ -685,18 +677,12 @@ watch(
                           </DropdownMenuSubContent>
                         </DropdownMenuSub>
                       </template>
-                      <DropdownMenuSeparator v-if="canEditMetadata && (canDownload || canExportGuides)" />
+                      <DropdownMenuSeparator v-if="canEditMetadata && canDownload" />
                       <DropdownMenuItem v-if="canDownload" data-testid="action-export-metadata" @click="emit('export-metadata')">
                         <FileSpreadsheet :size="14" />
                         <span>{{ t('components.selectionActionBar.exportMetadata') }}</span>
                       </DropdownMenuItem>
-                      <DropdownMenuItem v-if="canExportGuides" data-testid="action-export-story-guides" @click="onExportStoryGuides">
-                        <Sparkles :size="14" />
-                        <span>{{ t('components.selectionActionBar.exportStoryGuides') }}</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator
-                        v-if="(canGenerateReadAloud || canGenerateStoryGuide) && (canDownload || canExportGuides || canEditMetadata)"
-                      />
+                      <DropdownMenuSeparator v-if="(canGenerateReadAloud || canGenerateStoryGuide) && (canDownload || canEditMetadata)" />
                       <DropdownMenuItem v-if="canGenerateReadAloud" data-testid="action-create-read-alouds" @click="onCreateReadAloud">
                         <AudioLines :size="14" />
                         <span>{{ t('book.generation.readAloudTitle') }}</span>

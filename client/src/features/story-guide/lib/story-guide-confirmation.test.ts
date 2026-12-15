@@ -151,7 +151,7 @@ describe('storyGuideConfirmation', () => {
   it('asks nothing before what undoes itself, or asks in its own dialog', () => {
     expect(storyGuideConfirmation('retry', status())).toBeNull()
     expect(storyGuideConfirmation('dismiss', status())).toBeNull()
-    for (const action of ['useOffer', 'skipOffer', 'restore', 'export', 'import', 'decideImport'] as const) {
+    for (const action of ['useOffer', 'skipOffer', 'howItWorks'] as const) {
       expect(storyGuideConfirmation(action, status())).toBeNull()
     }
   })

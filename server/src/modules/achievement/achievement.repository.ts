@@ -7,6 +7,7 @@ import { addDateKeyDays } from '../../common/utils/reading-daily-stats.utils';
 import { resolveTimeZone, toDateKeyInTimeZone, toTimeZoneStartOfDay } from '../../common/utils/timezone.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import {
   achievements,
@@ -1218,7 +1219,7 @@ export class AchievementRepository {
           AND bm.page_count IS NOT NULL AND bm.page_count > 0
           AND rs.progress_delta IS NOT NULL AND rs.progress_delta > 0 AND rs.progress_delta <= 100
           AND rs.duration_seconds > 0${andRaw(cutoff, (c) => sql`rs.started_at >= ${rawInstant(c)}`)}
-        GROUP BY DATE_TRUNC('day', rs.started_at AT TIME ZONE ${timeZone})
+        GROUP BY DATE_TRUNC('day', rs.started_at AT TIME ZONE ${postgresTimeZone(timeZone)})
       ) daily
     `);
     const rows = (result as unknown as { rows: Array<{ max_pages: number }> }).rows;

@@ -149,13 +149,7 @@ export function storyGuideConfirmation(action: StoryGuideAction, status: StoryGu
     case 'dismiss':
     case 'useOffer':
     case 'skipOffer':
-    case 'restore':
-    case 'export':
-    case 'import':
-    case 'decideImport':
     case 'howItWorks':
-    case 'publish':
-    case 'copyLink':
       return null
   }
 }

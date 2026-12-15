@@ -1,7 +1,7 @@
 import { parseXmp, type XmpParsed } from '../../../../common/pdf-xmp-reader';
 import { normalizeMetadataText, normalizeMetadataTextKey } from '../../../../common/utils/metadata-text-normalize.utils';
 import { splitPdfInfoList } from '../../../../common/utils/pdf-info.utils';
-import type { BookWritePayload, BookWritePayloadKey } from '../../interfaces/book-write-payload.interface';
+import { type BookWritePayload, type BookWritePayloadKey, publishedDateText } from '../../interfaces/book-write-payload.interface';
 import { EPUB_PROVIDER_IDENTIFIER_SCHEMES } from '../../file-write.constants';
 import { BOOKORBIT_NS_PREFIX } from '../shared/bookorbit-ns';
 import { XmpPacket } from './pdf-xmp-packet';
@@ -144,9 +144,10 @@ export function isSamePublicationDate(current: XmpParsed | null, payload: BookWr
 }
 
 export function resolvePublicationDate(payload: BookWritePayload, fieldMask: Set<BookWritePayloadKey>): string | null {
-  if (fieldMask.has('publishedDate') && payload.publishedDate) return payload.publishedDate;
+  const date = publishedDateText(payload);
+  if (fieldMask.has('publishedDate') && date) return date;
   if (fieldMask.has('publishedYear')) {
-    if (payload.publishedDate) return payload.publishedDate;
+    if (date) return date;
     if (payload.publishedYear != null) return `${payload.publishedYear}-01-01`;
   }
   return null;

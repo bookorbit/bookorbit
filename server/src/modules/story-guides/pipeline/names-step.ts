@@ -4,7 +4,7 @@ import type { AiStep, AiStepRequest } from '../../ai-jobs/ai-feature';
 import { hashOf } from '../../ai-jobs/ai-fingerprint';
 import { splitWhileTooLong } from '../../ai-jobs/ai-split';
 import { askForJson } from './json-reply';
-import { locateName, splitWords, startsUpper, stripChars } from './name-text';
+import { locateName, namesConflict, ownWords, splitWords, startsUpper, stripChars } from './name-text';
 import { ENGLISH_STORY_LEXICON, storyLexicon, type StoryLexicon } from './story-lexicon';
 import type { StoryGuideSubject } from './story-guide-subject';
 import { passageById, textResult } from './step-context';
@@ -154,10 +154,34 @@ export function readNamesAnswer(answer: Record<string, unknown>): NamesAnswer | 
   return { narrator: typeof answer.narrator === 'string' ? answer.narrator : null, entries };
 }
 
+/** A one-word alias that is the plural of one of the entry's own name words ("Bennets" for Mr. Bennet): a family, not the person. */
+function pluralOfOwnName(alias: string, own: ReadonlySet<string>): boolean {
+  const word = stripChars(alias.toLowerCase(), ".’'");
+  if (word.length < 4 || !word.endsWith('s')) return false;
+  return own.has(word.slice(0, -1)) || (word.endsWith('es') && own.has(word.slice(0, -2)));
+}
+
 /**
- * The code checks on a passage's answer: aliases the passage never writes, descriptions, role words
- * and Mr./Mrs. forms of another surname dropped; an entry that is an alias of an earlier one folded
- * into it; an alias two entries claim given to neither.
+ * Whether a character's alias is really another person of the passage: a bare first or family name
+ * that another character entry carries in its full name and this entry's own names do not, or the
+ * full name of another character entry whose first name differs from this entry's.
+ */
+function namesAnotherPerson(entry: RawNameEntry, alias: string, others: readonly { own: string[] }[], lexicon: StoryLexicon): boolean {
+  const aliasWords = ownWords(alias, lexicon);
+  const mine = ownWords(entry.name, lexicon);
+  if (aliasWords.length === 0) return false;
+  const known = new Set([...mine, ...entry.aliases.filter((other) => other !== alias).flatMap((other) => ownWords(other, lexicon))]);
+  return others.some(({ own }) => {
+    if (aliasWords.length === 1) return own.length >= 2 && (own[0] === aliasWords[0] || own.at(-1) === aliasWords[0]) && !known.has(aliasWords[0]);
+    return mine.length > 0 && own.length === aliasWords.length && own.every((word, at) => word === aliasWords[at]) && namesConflict(mine, aliasWords);
+  });
+}
+
+/**
+ * The code checks on a passage's answer: aliases the passage never writes, descriptions, role words,
+ * pronouns, plurals of a person's own name, another character's bare first or family name or full
+ * name, and Mr./Mrs. forms of another surname dropped; an entry that is an alias of an earlier one
+ * folded into it; an alias two entries claim given to neither.
  */
 export function validateEntries(
   entries: readonly RawNameEntry[],
@@ -167,13 +191,20 @@ export function validateEntries(
   const inText = passageText.replace(/’/g, "'");
   const present = (name: string) => inText.includes(name.replace(/’/g, "'"));
   const checked: RawNameEntry[] = [];
+  const people = entries.filter((item) => entryKind(item.kind) === 'character').map((item) => ({ item, own: ownWords(item.name, lexicon) }));
   for (const source of entries) {
     const entry = { ...source, aliases: [...source.aliases] };
     const kept: string[] = [];
+    const person = entryKind(entry.kind) === 'character';
+    const own = new Set([entry.name, ...entry.aliases].flatMap((name) => ownWords(name, lexicon)));
+    const others = people.filter(({ item }) => item !== source);
     for (const alias of entry.aliases) {
       const parts = splitWords(alias);
       if (!startsUpper(alias) || !present(alias)) continue;
       if (parts.every((word) => lexicon.familyAndRoleWords.has(stripChars(word.toLowerCase(), ".’'")))) continue;
+      if (parts.length === 1 && lexicon.pronouns.has(stripChars(alias.toLowerCase(), ".’'"))) continue;
+      if (person && parts.length === 1 && pluralOfOwnName(alias, own)) continue;
+      if (person && namesAnotherPerson(entry, alias, others, lexicon)) continue;
       if (parts.length === 2 && lexicon.honorifics.has(stripChars(parts[0].toLowerCase(), '.'))) {
         const nameWords = new Set(splitWords(entry.name).map((word) => stripChars(word.toLowerCase(), '.')));
         const others = new Set(
@@ -280,7 +311,7 @@ function bookOf(subject: StoryGuideSubject): NamesBook {
 export function namesAiStep(): AiStep<StoryGuideSubject> {
   return {
     id: 'names',
-    version: 2,
+    version: 3,
     slot: 'fast',
     dependsOn: ['text'],
     units: (ctx) => textResult(ctx).passages.map((passage) => ({ id: passage.id })),

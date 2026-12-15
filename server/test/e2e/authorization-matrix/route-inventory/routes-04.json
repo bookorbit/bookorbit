@@ -104,6 +104,19 @@
     "apiKey": "public"
   },
   {
+    "file": "server/src/modules/health/health.controller.ts",
+    "className": "HealthController",
+    "methodName": "hasCollationMismatch",
+    "httpMethod": "GET",
+    "path": "/health/collation-mismatch",
+    "permissions": ["Permission.ManageAppSettings"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
     "file": "server/src/modules/kobo/kobo-auth.controller.ts",
     "className": "KoboAuthController",
     "methodName": "authDevice",

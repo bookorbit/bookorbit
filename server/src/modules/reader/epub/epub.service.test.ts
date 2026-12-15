@@ -30,6 +30,7 @@ function zipEntry(spec: ZipEntrySpec) {
   const streamContent = typeof spec.streamContent === 'string' ? Buffer.from(spec.streamContent) : (spec.streamContent ?? content);
   return {
     path: spec.path,
+    type: 'File',
     uncompressedSize: spec.uncompressedSize ?? content.length,
     buffer: spec.bufferError ? vi.fn().mockRejectedValue(spec.bufferError) : vi.fn().mockResolvedValue(content),
     stream: vi.fn(() => Readable.from(streamContent)),
@@ -187,12 +188,12 @@ function makeNamedAudioArchive(href: string, audioEntries: ZipEntrySpec[]) {
   return archive;
 }
 
-function makeEpubArchive(options?: { navBufferError?: boolean; omitChapterFile?: boolean; lowerCasePaths?: boolean; opf?: string }) {
+function makeEpubArchive(options?: { navBufferError?: boolean; omitChapterFile?: boolean; lowerCasePaths?: boolean; opf?: string; nav?: string }) {
   const lower = options?.lowerCasePaths === true;
   const ops = lower ? 'ops' : 'OPS';
   const navSpec: ZipEntrySpec = options?.navBufferError
     ? { path: `${ops}/nav.xhtml`, content: NAV_XHTML, bufferError: new Error('bad nav') }
-    : { path: `${ops}/nav.xhtml`, content: NAV_XHTML };
+    : { path: `${ops}/nav.xhtml`, content: options?.nav ?? NAV_XHTML };
 
   return makeArchive([
     { path: 'META-INF/container.xml', content: CONTAINER_XML },
@@ -349,6 +350,26 @@ describe('EpubService', () => {
         ],
       }),
     );
+  });
+
+  it('finds the wrapped EPUB3 TOC and keeps descendant links under a linkless ruby heading', async () => {
+    const nav = `<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+      <nav epub:type="landmarks"><ol><li><a href="text/ch2.xhtml">Landmark</a></li></ol></nav>
+      <section><div><nav epub:type="toc"><ol>
+        <li><span><ruby>第一部<rp>（</rp><rt>だいいちぶ</rt><rp>）</rp></ruby></span><ol>
+          <li><a href="text/ch1.xhtml#start">第<em>一</em><ruby>章<rtc><rt>しょう</rt></rtc></ruby> &amp; おまけ</a></li>
+        </ol></li>
+        <li><a href="text/ch2.xhtml"><ruby>第二章<rt>だいにしょう</rt></ruby></a></li>
+      </ol></nav></div></section>
+    </body></html>`;
+    mockOpenFile.mockResolvedValueOnce(makeEpubArchive({ nav }) as any);
+
+    const info = await service.getBookInfo(99, undefined, user);
+
+    expect(info.toc?.children).toEqual([
+      { label: '第一部', children: [{ label: '第一章 & おまけ', href: 'OPS/text/ch1.xhtml#start' }] },
+      { label: '第二章', href: 'OPS/text/ch2.xhtml' },
+    ]);
   });
 
   it('handles nav/text edge cases and malformed percent-encoded href values', async () => {

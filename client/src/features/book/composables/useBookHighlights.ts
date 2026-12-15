@@ -11,7 +11,7 @@ const SEARCH_RELOAD_DEBOUNCE_MS = 300
 /** The server caps pageSize at 100. A window this size covers most books in one request. */
 const PAGE_SIZE = 100
 
-export function useBookHighlights(bookIdRef: Ref<number>) {
+export function useBookHighlights(bookIdRef: Ref<number>, annotationId?: number) {
   const items = ref<AnnotationItem[]>([])
   const total = ref(0)
   const loadedPages = ref(0)
@@ -69,6 +69,7 @@ export function useBookHighlights(bookIdRef: Ref<number>) {
       sortBy: spec.value.sortBy,
       sortDir: spec.value.sortDir,
     })
+    if (annotationId != null) params.set('annotationId', String(annotationId))
     if (colors.value.length > 0) params.set('colors', colors.value.join(','))
     if (search.value.trim()) params.set('search', search.value.trim())
     if (chapter.value) params.set('chapter', chapter.value)

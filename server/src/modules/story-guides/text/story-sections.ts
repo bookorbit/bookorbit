@@ -151,6 +151,32 @@ export function isMatterTitle(title: string): boolean {
   return MATTER_TITLES.has(folded) || MATTER_PHRASES.some((phrase) => folded.includes(phrase));
 }
 
+/** A heading that opens printed back matter the contents may not name as such ("Notes to Chapter 3", "Photographs"). */
+const BACK_MATTER_HEADING =
+  /^(?:(?:notes?|endnotes|index|sources?|references|bibliography)\s+(?:to|on|of|for|and)\b|(?:source|chapter|selected)\s+notes\b|(?:selected\s+)?bibliography\b|works cited\b|(?:picture|photo|photograph|illustration|image)\s+credits\b|list of illustrations\b|illustrations?$|photographs?$|photos$)/iu;
+
+const HEADING_MAX_WORDS = 8;
+const INDEX_MIN_LINES = 20;
+const INDEX_PAGE_SHARE = 0.4;
+const ENDS_IN_PAGE_NUMBER = /\d{1,4}(?:\s*[-\u2013]\s*\d{1,4})?[\s.,;]*$/u;
+
+function isBackMatterHeading(heading: string): boolean {
+  return isMatterTitle(heading) || BACK_MATTER_HEADING.test(foldTitle(heading));
+}
+
+/**
+ * Whether a section that ends the story reads as printed back matter: its contents title or its
+ * opening line is a matter heading (Notes, Sources, Index, Bibliography, Acknowledgments), or it reads
+ * like an index, with at least 20 lines of which 40% end in a page number.
+ */
+export function readsAsBackMatter(title: string | null, lines: readonly { text: string }[]): boolean {
+  if (title !== null && isBackMatterHeading(title)) return true;
+  const first = lines[0]?.text ?? '';
+  if (first && first.split(/\s+/u).length <= HEADING_MAX_WORDS && isBackMatterHeading(first)) return true;
+  if (lines.length < INDEX_MIN_LINES) return false;
+  return lines.filter((line) => ENDS_IN_PAGE_NUMBER.test(line.text)).length >= INDEX_PAGE_SHARE * lines.length;
+}
+
 export interface StorySection {
   /** The section's index in `book.sections`. */
   s: number;

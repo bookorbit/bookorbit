@@ -53,6 +53,8 @@ export interface PdfParseWarning {
 
 export interface PdfParseOptions {
   extractCover?: boolean;
+  /** False leaves the pages unread when the metadata names no ISBN. */
+  scanIsbn?: boolean;
   onWarning?: (warning: PdfParseWarning) => void;
 }
 
@@ -87,6 +89,7 @@ export async function parsePdfFile(absolutePath: string, options: PdfParseOption
       const result = await parsePdfFileInWorker({
         absolutePath,
         extractCover: options.extractCover === true,
+        scanIsbn: options.scanIsbn !== false,
       });
       for (const warning of result.warnings) {
         options.onWarning?.(warning);
@@ -134,7 +137,9 @@ export async function parsePdfBuffer(absolutePath: string, buf: Buffer, options:
   const isbn =
     xmp?.isbn10 || xmp?.isbn13
       ? { isbn10: xmp.isbn10 ?? null, isbn13: xmp.isbn13 ?? null }
-      : pickSingleIsbn((await readPdfIsbnHits(absolutePath, popplerMetadata?.pageCount ?? doc.getPageCount())) ?? []);
+      : options.scanIsbn === false
+        ? { isbn10: null, isbn13: null }
+        : pickSingleIsbn((await readPdfIsbnHits(absolutePath, popplerMetadata?.pageCount ?? doc.getPageCount())) ?? []);
 
   let coverBuffer: Buffer | null = null;
   if (options.extractCover === true) {

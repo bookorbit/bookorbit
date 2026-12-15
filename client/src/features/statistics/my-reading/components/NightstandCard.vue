@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { BookOpen, ChevronDown, ChevronRight, Headphones, Pause } from '@lucide/vue'
 import type { NightstandBook, NightstandResponse } from '@bookorbit/types'
+import { creditText } from '@/features/series/lib/series-place-label'
 import StatisticsCard from '../../shared/components/StatisticsCard.vue'
 import StatisticsCover from '../../shared/components/StatisticsCover.vue'
 import StatisticsEmpty from '../../shared/components/StatisticsEmpty.vue'
@@ -34,8 +35,8 @@ function since(book: NightstandBook): number {
   return Math.max(0, diffDays(localDay(book.lastReadAt, zone), today))
 }
 
-function authorsOf(book: NightstandBook): string {
-  return book.authors.length ? book.authors.join(', ') : t('statistics.myReading.unknownAuthor')
+function creditOf(book: NightstandBook): string {
+  return creditText(t, book) || t('statistics.myReading.unknownAuthor')
 }
 
 function toggleExpanded() {
@@ -82,7 +83,7 @@ function toggleExpanded() {
                   class="size-[13px] flex-none"
                   :aria-label="t('statistics.myReading.medium.listening')"
                 />
-                <span class="truncate">{{ authorsOf(book) }}</span>
+                <span class="truncate">{{ creditOf(book) }}</span>
                 <span
                   v-if="book.stalled"
                   class="text-foreground inline-flex items-center gap-1 rounded-full bg-[color-mix(in_oklab,var(--warning)_22%,transparent)] px-1.5 text-[11px] font-medium"

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { CircleAlert } from '@lucide/vue'
 import AuthAlert from './components/AuthAlert.vue'
 import AuthField from './components/AuthField.vue'
-import AuthPlate from './components/AuthPlate.vue'
+import AuthShell from './components/AuthShell.vue'
 import AuthSubmit from './components/AuthSubmit.vue'
 import { useAuth } from './composables/useAuth'
 
@@ -47,10 +47,10 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <AuthPlate :heading="t('auth.setup.title')" :description="t('auth.setup.subtitle')" wide>
-    <form class="flex flex-col gap-[1.125rem]" @submit.prevent="handleSubmit">
+  <AuthShell :heading="t('auth.setup.title')" :description="t('auth.setup.subtitle')" wide>
+    <form class="flex flex-col gap-4" @submit.prevent="handleSubmit">
       <AuthAlert v-if="error" :icon="CircleAlert">{{ error }}</AuthAlert>
-      <div class="grid gap-[1.125rem] sm:grid-cols-2">
+      <div class="grid gap-4 sm:grid-cols-2">
         <AuthField id="setup-username" v-model="username" :label="t('auth.fields.username')" autocomplete="username" required :disabled="loading" />
         <AuthField id="setup-name" v-model="name" :label="t('auth.fields.fullName')" autocomplete="name" required :disabled="loading" />
       </div>
@@ -81,5 +81,5 @@ async function handleSubmit() {
       </AuthField>
       <AuthSubmit :label="t('auth.setup.createAccount')" :loading-label="t('auth.setup.creatingAccount')" :loading="loading" />
     </form>
-  </AuthPlate>
+  </AuthShell>
 </template>

@@ -1820,6 +1820,87 @@
           "rename": "글꼴 이름 변경",
           "addFiles": "파일 추가",
           "remove": "글꼴 제거..."
+        },
+        "footerHint": "모든 독자는 리더의 글꼴 목록에서 이를 볼 수 있으며 리더 › 글꼴에서 숨길 수도 있습니다.",
+        "empty": {
+          "dropHint": "또는 이 페이지의 아무 곳에나 파일을 끌어다 놓으세요",
+          "tip": "글꼴은 보통체, 이탤릭체, 굵은체, 굵은 이탤릭체 네 개의 파일을 갖추는 것이 가장 좋습니다. 가변 글꼴 파일 하나로 모든 굵기 스타일을 표현할 수 있습니다."
+        },
+        "drop": {
+          "title": "{count, plural, other {놓아서 모든 독자에게 파일 #개 추가}}"
+        },
+        "upload": {
+          "ariaLabel": "업로드 진행 상황",
+          "title": "{count, plural, other {파일 #개 추가 중}}",
+          "progress": "{total}개 중 {done}개 추가됨",
+          "addedCount": "{count}개 추가됨",
+          "duplicateCount": "{count}개 이미 있음",
+          "refusedCount": "{count}개 추가 안 됨",
+          "dismiss": "닫기",
+          "newFamily": "새 글꼴",
+          "states": {
+            "queued": "대기 중",
+            "uploading": "업로드 중",
+            "added": "추가됨",
+            "duplicate": "이미 서버에 있음",
+            "refused": "추가되지 않음",
+            "failed": "실패"
+          },
+          "reasons": {
+            "tooLarge": "{maxMb} MB보다 큽니다.",
+            "unsupportedType": "글꼴 파일이 아닙니다. TTF, OTF, WOFF나 WOFF2 파일을 올려주세요.",
+            "invalidFile": "파일이 손상되었거나 글꼴이 아닙니다.",
+            "faceTaken": "{familyName} 글꼴에 이미 이 두께와 스타일의 파일이 있습니다.",
+            "limitReached": "서버에 이미 {limit}개의 글꼴 파일이 있습니다.",
+            "failed": "업로드에 실패했습니다. 다시 시도해 주세요."
+          }
+        },
+        "sheet": {
+          "description": "{name}의 미리보기, 이름 변경 및 파일 관리",
+          "variable": "변수",
+          "preview": "미리보기",
+          "pageColour": "페이지 색상",
+          "papers": {
+            "app": "앱 표면",
+            "white": "흰색 페이지",
+            "sepia": "세피아 페이지",
+            "night": "야간 페이지"
+          },
+          "previewHeading": "살아 있는 꽃들의 정원",
+          "previewParagraph1": "앨리스는 깜짝 놀라 주위를 둘러보았어요. “어머, 우리 여태 이 나무 아래에 있었던 것 같아! 모든 게 아까랑 똑같잖아!”",
+          "previewParagraph2": "“자, 여기서는 말이야, 같은 자리에 있으려면 있는 힘껏 달려야 해. 다른 곳에 가고 싶다면 적어도 그보다 두 배는 빨리 달려야 하고!”",
+          "styles": "스타일",
+          "stylesHint": "리더의 스타일 항목에 표시되는 선택지",
+          "singleStyleNote": "스타일이 하나뿐이라 독자에게 스타일 항목이 표시되지 않습니다. 책의 굵은 글씨와 기울임꼴은 브라우저가 {style} 스타일을 변형해 흉내 냅니다.",
+          "inReader": "리더에서",
+          "inReaderHint": "모든 독자가 리더 › 설정에서 보게 되는 폰트 목록으로, {name} 폰트가 선택된 상태입니다.",
+          "pickerLabel": "리더 폰트 목록 미리보기",
+          "files": "파일",
+          "filesUsed": "이 서버에서 {max}개 중 {count}개 사용 중",
+          "fileDetail": "{summary} · {date} 추가됨",
+          "upright": "정체",
+          "italic": "기울임꼴",
+          "fileActions": "{name} 작업 더 보기",
+          "changeStyle": "굵기 및 스타일 변경",
+          "removeFile": "파일 삭제",
+          "removeFileQuestion": "모든 독자에게서 이 파일을 삭제할까요?",
+          "weight": "굵기",
+          "style": "스타일",
+          "name": "글꼴 이름",
+          "nameHint": "독자는 이 이름을 보고 글꼴을 선택합니다.",
+          "nameHiddenWarning": "{count, plural, other {독자 #명이 {name} 폰트를 숨겼습니다}}; 이름을 바꾸면 다시 표시됩니다.",
+          "nameBooksWarning": "이름을 바꾸면 {count, plural, other {이 폰트를 사용하는 책 #권}}이 책 고유의 폰트로 돌아갑니다.",
+          "readers": "독자",
+          "stats": {
+            "books": "{count, plural, other {이 폰트를 사용하는 책}}",
+            "defaults": "{count, plural, other {기본 폰트로 쓰는 독자}}",
+            "hidden": "{count, plural, other {숨긴 독자}}"
+          },
+          "readersPrivacy": "개수만 표시됩니다. 어떤 책과 어떤 독자인지는 공개되지 않습니다.",
+          "removeLabel": "글꼴 삭제",
+          "removeQuestion": "모든 독자에게서 {name} 글꼴을 삭제할까요?",
+          "removeConsequenceBooks": "{books, plural, other {책 #권}}에 {readers, plural, other {독자 #명}}이 이 글꼴을 설정했습니다; 해당 책은 책 고유의 글꼴로 돌아갑니다.",
+          "removeConsequenceFiles": "{count, plural, other {서버에서 파일 #개가 삭제됩니다.}}"
         }
       }
     },
@@ -8313,9 +8394,7 @@
     "common": {
       "failedToLoad": "로드에 실패했습니다.",
       "retry": "재시도",
-      "untitled": "제목 없음",
-      "cover": "표지",
-      "bookCover": "책 표지"
+      "untitled": "제목 없음"
     },
     "libraryLoad": {
       "errorTitle": "라이브러리를 로드할 수 없습니다",
@@ -8334,24 +8413,12 @@
       }
     },
     "settings": {
-      "title": "대시보드 사용자 정의",
-      "tabs": {
-        "widgets": "위젯",
-        "shelves": "선반"
-      },
       "widgetNames": {
         "readingStreak": "출석",
         "currentlyReading": "읽고 있는 책",
         "readingGoal": "독서 목표",
-        "readingDna": "독서 DNA",
         "monthlyChallenge": "월간 챌린지",
-        "highlightOfTheDay": "오늘의 하이라이트",
-        "neglectedGems": "빛 바랜 보석",
-        "readingRhythm": "독서 리듬",
-        "diversityScore": "다양성 점수",
-        "libraryOverview": "라이브러리 요약",
-        "yearProjection": "연간 전망",
-        "longWait": "기다리는 책"
+        "highlightOfTheDay": "오늘의 하이라이트"
       },
       "shelfNames": {
         "recentlyAdded": "최근 추가된 책",
@@ -8374,21 +8441,12 @@
         "title": "대시보드 라이브러리",
         "description": "이 대시보드에 책과 독서 데이터를 제공할 라이브러리를 선택하세요.",
         "allLibraries": "접근 가능한 모든 라이브러리",
-        "summaryNone": "선택된 라이브러리 없음",
-        "summaryCount": "{count, plural, one {#개 라이브러리} other {#개 라이브러리}}",
         "required": "최소 한 개 이상의 라이브러리를 선택하세요."
       },
       "shelfRows": {
         "label": "책 행 개수",
-        "option": "{count, plural, one {1줄로 나열} other {#줄로 나열}}",
-        "hint": "각 선반에 표시할 책의 행 개수를 설정합니다. 좁은 화면에서는 최대 두 개만 표시됩니다."
-      },
-      "reorderHintWidget": "드래그하여 순서를 변경하세요. 위젯을 표시하거나 숨기려면 토글하세요.",
-      "reorderHintShelf": "드래그하여 순서를 변경하세요. 선반을 표시하거나 숨기려면 토글하세요.",
-      "smartScope": "스마트 스코프",
-      "noSmartScopes": "스마트 스코프가 아직 없습니다. 사이드바에서 새로 생성해 주세요.",
-      "addShelf": "선반 추가",
-      "resetToDefaults": "기본값으로 초기화"
+        "option": "{count, plural, one {1줄로 나열} other {#줄로 나열}}"
+      }
     },
     "welcome": {
       "emptyTitle": "라이브러리가 비었습니다.",
@@ -8400,100 +8458,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "읽고 있는 책",
-        "empty": "읽고 있는 책이 없습니다. 책을 읽기 시작하면 이곳에 표시됩니다.",
-        "continueReading": "이어서 읽기"
-      },
-      "diversityScore": {
-        "title": "다양성 점수",
-        "notEnoughData": "다양성 점수를 확인하려면 최소 3권의 책을 읽어 주세요.",
-        "booksAnalyzed": "{count, plural, =0 {분석된 책 없음} one {#권의 책이 분석됨} other {#권의 책이 분석됨}}",
-        "subScores": {
-          "genre": "장르",
-          "author": "저자",
-          "era": "시대",
-          "language": "언어"
-        }
+        "empty": "읽고 있는 책이 없습니다. 책을 읽기 시작하면 이곳에 표시됩니다."
       },
       "highlightOfTheDay": {
         "title": "오늘의 하이라이트",
         "empty": "책을 읽으며 추가한 하이라이트를 여기서 확인하실 수 있습니다."
       },
-      "libraryOverview": {
-        "title": "라이브러리 요약",
-        "empty": "라이브러리가 비어 있습니다. 책을 추가해서 시작해 보세요.",
-        "addedThisYear": "올해 책 {count}권이 추가됨",
-        "stats": {
-          "books": "책",
-          "authors": "저자",
-          "series": "시리즈",
-          "storage": "저장 공간"
-        }
-      },
-      "longWait": {
-        "title": "기다리는 책",
-        "empty": "기다리는 책이 없습니다. 이미 모두 읽기 시작하셨어요!",
-        "daysWaiting": "일째 기다리는 중",
-        "pages": "{count, plural, =0 {페이지 없음} one {#페이지} other {#페이지}}",
-        "startReading": "독서 시작"
-      },
-      "monthlyChallenge": {
-        "title": "월간 챌린지",
-        "complete": "완료!"
-      },
-      "neglectedGems": {
-        "title": "빛 바랜 보석",
-        "empty": "개인 최고 평점 도서들을 모두 읽었습니다!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}일째 기다리는 중",
-        "queued": "대기 중",
-        "addToQueue": "대기열에 추가",
-        "shuffle": "섞기"
-      },
-      "readingDna": {
-        "title": "독서 DNA",
-        "notEnoughData": "독서 DNA를 해제하려면 최소 5권의 책을 읽어 주세요.",
-        "basedOn": "{count, plural, =0 {0개 도서 기반} one {#개 도서 기반} other {#개 도서 기반}}",
-        "traits": {
-          "length": "길이",
-          "variety": "다양성",
-          "rhythm": "리듬",
-          "time": "시간",
-          "speed": "속도"
-        }
-      },
       "readingGoal": {
-        "title": "{year}년 독서 목표",
-        "setGoalPrompt": "진행 상황을 추적하기 전에 먼저 독서 목표를 설정하세요.",
         "setGoal": "목표 설정",
         "booksPerYear": "연간 도서 수",
-        "ofGoal": "{goal}권 목표",
-        "percentComplete": "{percentage}% 완료",
         "editGoal": "목표 수정"
-      },
-      "readingRhythm": {
-        "title": "독서 리듬",
-        "empty": "독서 리듬을 확인하려면 독서를 시작해 보세요.",
-        "activeDays": "{count, plural, =0 {활동일 없음} one {# 활동일} other {# 활동일}}",
-        "consistency": "{activeDays} · 꾸준함 {percent}%",
-        "avgPerDay": "평균 {time}/일"
-      },
-      "readingStreak": {
-        "title": "출석",
-        "empty": "오늘의 독서를 시작하면 출석이 표시됩니다.",
-        "streakLabel": "{count, plural, =0 {일 연속 출석} one {일 연속 출석} other {N일 연속 출석}}",
-        "best": "{count, plural, =0 {최고 기록: 0일} one {최고 기록: #일} other {최고 기록: #일}}",
-        "lastSevenDays": "지난 7일"
-      },
-      "yearProjection": {
-        "title": "연간 전망",
-        "books": "책",
-        "trendUp": "상승세",
-        "trendDown": "하락세",
-        "trendSteady": "꾸준한 속도",
-        "pages": "페이지",
-        "hours": "시간",
-        "readCount": "{count}권 읽음",
-        "daysLeft": "{count}일 남음"
       }
     }
   },
@@ -11208,7 +11182,6 @@
     },
     "dashboard": {
       "customize": "대시보드 커스터마이징",
-      "allShelvesHidden": "모든 선반이 숨겨져 있습니다.",
       "greeting": {
         "night": "안녕하세요,",
         "morning": "좋은 아침이에요,",

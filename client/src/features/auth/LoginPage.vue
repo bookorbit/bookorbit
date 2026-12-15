@@ -10,7 +10,7 @@ import { useSetupStatus } from './composables/useSetupStatus'
 import { useLoginOptions } from './composables/useLoginOptions'
 import AuthAlert from './components/AuthAlert.vue'
 import AuthField from './components/AuthField.vue'
-import AuthPlate from './components/AuthPlate.vue'
+import AuthShell from './components/AuthShell.vue'
 import AuthSubmit from './components/AuthSubmit.vue'
 
 const { t } = useI18n()
@@ -118,7 +118,7 @@ async function handleOidcLogin(provider: OidcProviderPublic) {
 </script>
 
 <template>
-  <AuthPlate :heading="t('auth.login.subtitle')">
+  <AuthShell :heading="t('auth.login.subtitle')">
     <div class="flex flex-col gap-4">
       <AuthAlert v-if="justRegistered" tone="notice" :icon="CircleCheck">{{ t('auth.login.registeredNotice') }}</AuthAlert>
       <AuthAlert v-else-if="justReset" tone="notice" :icon="CircleCheck">{{ t('auth.login.resetNotice') }}</AuthAlert>
@@ -154,8 +154,8 @@ async function handleOidcLogin(provider: OidcProviderPublic) {
 
     <form
       v-if="passwordLoginEnabled"
-      class="flex flex-col gap-[1.125rem]"
-      :class="{ 'mt-[1.125rem]': error || showOptionsError || justRegistered || justReset }"
+      class="flex flex-col gap-4"
+      :class="{ 'mt-4': error || showOptionsError || justRegistered || justReset }"
       @submit.prevent="handleSubmit"
     >
       <AuthField id="username" v-model="username" :label="t('auth.fields.username')" autocomplete="username" required :disabled="loading" />
@@ -174,7 +174,7 @@ async function handleOidcLogin(provider: OidcProviderPublic) {
         <template #aside>
           <RouterLink
             to="/forgot-password"
-            class="font-serif text-[0.84375rem] text-primary italic hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            class="text-[0.8125rem] font-medium text-primary hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             {{ t('auth.login.forgotPassword') }}
           </RouterLink>
@@ -185,7 +185,7 @@ async function handleOidcLogin(provider: OidcProviderPublic) {
     </form>
 
     <template v-if="oidcProviders.length > 0">
-      <div v-if="passwordLoginEnabled" class="my-5 flex items-center gap-3 font-serif text-sm text-muted-foreground italic">
+      <div v-if="passwordLoginEnabled" class="my-5 flex items-center gap-3 text-xs text-muted-foreground">
         <span class="h-px flex-1 bg-border" />
         {{ t('auth.login.orDivider') }}
         <span class="h-px flex-1 bg-border" />
@@ -197,7 +197,7 @@ async function handleOidcLogin(provider: OidcProviderPublic) {
           :key="provider.slug"
           type="button"
           :disabled="oidcLoadingSlug !== null"
-          class="flex h-10 w-full items-center justify-center gap-2.5 rounded-[3px] border border-input px-4 text-sm font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-progress disabled:opacity-70"
+          class="flex h-[2.625rem] w-full items-center justify-center gap-2.5 rounded-lg border border-foreground/20 px-4 text-sm font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-progress disabled:opacity-70"
           @click="handleOidcLogin(provider)"
         >
           <span class="grid size-[1.375rem] shrink-0 place-items-center rounded-md bg-foreground/8">
@@ -209,7 +209,7 @@ async function handleOidcLogin(provider: OidcProviderPublic) {
       </div>
     </template>
 
-    <p v-if="allowRegistration" class="mt-[1.375rem] text-center font-serif text-[0.9375rem] text-muted-foreground">
+    <p v-if="allowRegistration" class="mt-6 text-sm text-muted-foreground">
       {{ t('auth.login.noAccount') }}
       <RouterLink
         to="/register"
@@ -218,5 +218,5 @@ async function handleOidcLogin(provider: OidcProviderPublic) {
         {{ t('auth.login.signUp') }}
       </RouterLink>
     </p>
-  </AuthPlate>
+  </AuthShell>
 </template>

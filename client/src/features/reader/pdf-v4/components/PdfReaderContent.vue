@@ -1,24 +1,37 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AlertTriangle, ExternalLink, LoaderCircle } from '@lucide/vue'
+import { AlertTriangle, ExternalLink } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 import { DocumentGate, useDocument, usePageList } from '@embedpdf/vue/runtime'
 import { SelectionMenu } from '@embedpdf/vue/selection'
-import { useStage, useStageEvent, useStageState, type StageCapability, type StageSettings, type StageSettingsChangedEvent } from '@embedpdf/vue/stage'
+import {
+  useScrollMetrics,
+  useStage,
+  useStageEvent,
+  useStageState,
+  type StageCapability,
+  type StageSettings,
+  type StageSettingsChangedEvent,
+} from '@embedpdf/vue/stage'
 import type { AnnotationItem, PdfReaderSettings } from '@bookorbit/types'
 import { formatNumber } from '@/i18n/formatters'
 import { useFullscreen } from '../../shared/composables/useFullscreen'
+import PdfLoading from './PdfLoading.vue'
 import PdfDocumentViewport from './PdfDocumentViewport.vue'
 import PdfPasswordPrompt from './PdfPasswordPrompt.vue'
 import PdfReaderSettingsPanel from './PdfReaderSettingsPanel.vue'
 import PdfReaderSidebar from './PdfReaderSidebar.vue'
 import PdfReaderToolbar from './PdfReaderToolbar.vue'
 import { toPageRange } from '../pdf-pagination'
+import { pdfSpaceKeyAction, planScreenScroll } from '../pdf-keyboard-scroll'
 import { fromStageZoom, fromStageZoomMode, pdfStageRules, toStageFlow, toStageSpread } from '../pdf-viewer-utils'
+import { usePdfBookmarks, type PdfPageBookmark } from '../composables/usePdfBookmarks'
 import { usePdfFullscreenChrome } from '../composables/usePdfFullscreenChrome'
 import { usePdfHighlights } from '../composables/usePdfHighlights'
 import { usePdfInteractionMode } from '../composables/usePdfInteractionMode'
 import { usePdfSidebarLayout, type PdfSidebarTab } from '../composables/usePdfSidebarLayout'
+import BookmarkEditDialog from '../../epub/components/BookmarkEditDialog.vue'
 import NoteDialog from '../../shared/components/NoteDialog.vue'
 import PdfSelectionPopup from './PdfSelectionPopup.vue'
 
@@ -36,6 +49,8 @@ const { t } = useI18n()
 const emit = defineEmits<{
   back: []
   pageChange: [pageNumber: number, totalPages: number, restored: boolean]
+  /** The last page in view, also for a document that opens on its only page and never changes. */
+  pageShown: [pageNumber: number, totalPages: number]
   retry: []
   settingsChange: [patch: Partial<PdfReaderSettings>]
   startReading: []
@@ -43,9 +58,21 @@ const emit = defineEmits<{
 
 const stage = useStage()
 const { zoomLevel, zoomMode, currentPageIndex, pageCount, viewRotation } = useStageState()
+const { scrollTop, scrollHeight, clientHeight, scrollableY } = useScrollMetrics()
 const documentStatus = useDocument((document) => document.status)
 const documentPageCount = useDocument((document) => document.pageCount)
 const pages = usePageList()
+const documentReady = computed(() => documentStatus.value === 'ready' && documentPageCount.value > 0)
+const firstPictureShown = ref(false)
+const opening = computed(() => {
+  if (documentStatus.value === 'locked' || documentStatus.value === 'error') return false
+  return documentStatus.value !== 'ready' || (documentPageCount.value > 0 && !firstPictureShown.value)
+})
+
+function handlePresented() {
+  firstPictureShown.value = true
+}
+
 const { isPanning, togglePan, activateTextSelection } = usePdfInteractionMode()
 const { isFullscreen, isFullscreenSupported, toggleFullscreen } = useFullscreen()
 
@@ -55,9 +82,11 @@ const pendingExternalUrl = ref<URL | null>(null)
 const currentScrollMode = ref<PdfReaderSettings['scrollMode']>(props.settings.scrollMode)
 const currentSpreadPreference = ref<PdfReaderSettings['spread']>(props.settings.spread)
 const currentPageIndexes = ref<number[]>([])
+const editingBookmark = ref<PdfPageBookmark | null>(null)
 let initialPageRestored = false
 let restoringPage: number | null = null
 let previewingZoom = false
+let pointerFocusedElement: EventTarget | null = null
 
 const pageRange = computed(() => toPageRange(currentPageIndexes.value, currentPageIndex.value + 1, pageCount.value))
 const pageLabel = computed(() => {
@@ -71,14 +100,27 @@ const pageLabel = computed(() => {
 const zoomPercent = computed(() => Math.round(zoomLevel.value * 100))
 const currentZoomMode = computed(() => fromStageZoomMode(zoomMode.value))
 const externalHost = computed(() => pendingExternalUrl.value?.hostname ?? '')
-const hasOpenUi = computed(() => sidebar.open.value || settingsOpen.value || pendingExternalUrl.value !== null)
+const visiblePageIndexes = computed(() => {
+  const { start, end } = pageRange.value
+  return Array.from({ length: end - start + 1 }, (_, offset) => start - 1 + offset)
+})
+const hasOpenUi = computed(() => sidebar.open.value || settingsOpen.value || pendingExternalUrl.value !== null || editingBookmark.value !== null)
 const {
   pinned: headerPinned,
   visible: headerVisible,
   reveal: revealHeader,
+  revealFromTop: revealHeaderFromTop,
+  trackPointer: trackHeaderPointer,
   togglePinned: toggleHeaderPinned,
 } = usePdfFullscreenChrome(isFullscreen, hasOpenUi)
+const floatingHeader = computed(() => isFullscreen.value && !headerPinned.value)
 const highlights = usePdfHighlights({ bookId: props.bookId, fileId: props.fileId })
+const hasModalOpen = computed(() => pendingExternalUrl.value !== null || editingBookmark.value !== null || highlights.showNoteDialog.value)
+const bookmarks = usePdfBookmarks({
+  bookId: () => props.bookId,
+  fileId: () => props.fileId,
+  visiblePages: visiblePageIndexes,
+})
 
 // Every Stage call throws while no document is open: a button pressed during opening does nothing.
 function withStage(action: (capability: StageCapability) => void) {
@@ -102,13 +144,25 @@ function handleBack() {
 }
 
 function handlePreviousPage() {
-  revealHeader()
   withStage((capability) => capability.previousPage())
 }
 
 function handleNextPage() {
-  revealHeader()
   withStage((capability) => capability.nextPage())
+}
+
+// Turning back lands on the end of the previous page, the way the Stage's own overscroll turn does,
+// so reading upward continues through that page instead of starting it over.
+function scrollByScreen(back: boolean) {
+  const plan = planScreenScroll(
+    { scrollTop: scrollTop.value, scrollHeight: scrollHeight.value, clientHeight: clientHeight.value, scrollableY: scrollableY.value },
+    back,
+  )
+  withStage((capability) => {
+    if (plan.action === 'scroll') capability.scrollBy({ top: plan.top })
+    else if (back) capability.previousPage({ arrivalAlign: { y: 'end' } })
+    else capability.nextPage()
+  })
 }
 
 function handleGoToPage(page: number) {
@@ -199,6 +253,57 @@ function handleRetryHighlights() {
 
 function handleLoadMoreHighlights() {
   void highlights.loadMore()
+}
+
+async function loadBookmarks() {
+  await bookmarks.load()
+  if (bookmarks.loadError.value) toast.error(t('reader.toast.marksLoadFailed'))
+}
+
+function handleRetryBookmarks() {
+  void bookmarks.load()
+}
+
+async function toggleBookmark() {
+  const { action, ok } = await bookmarks.toggleVisible(t('reader.pdf.sidebar.page', { page: pageRange.value.start }))
+  if (ok) return
+  if (action === 'remove') toast.error(t('reader.toast.bookmarkDeleteFailed'))
+  else toast.error(t('reader.toast.bookmarkSaveFailed'))
+}
+
+function handleToggleBookmark() {
+  void toggleBookmark()
+}
+
+function handleNavigateBookmark(bookmark: PdfPageBookmark) {
+  handleSelectPage(bookmark.pageIndex)
+  if (sidebar.layout.value === 'sheet') sidebar.close()
+}
+
+function handleEditBookmark(bookmark: PdfPageBookmark) {
+  editingBookmark.value = bookmark
+}
+
+async function saveBookmarkEdit(id: number, title: string, note: string | null) {
+  if (!(await bookmarks.update(id, title, note))) toast.error(t('reader.toast.bookmarkUpdateFailed'))
+}
+
+function handleBookmarkEditSave(title: string, note: string | null) {
+  const bookmark = editingBookmark.value
+  editingBookmark.value = null
+  if (bookmark) void saveBookmarkEdit(bookmark.id, title, note)
+}
+
+function handleBookmarkEditCancel() {
+  editingBookmark.value = null
+}
+
+async function deleteBookmark(id: number) {
+  if (!(await bookmarks.remove(id))) toast.error(t('reader.toast.bookmarkDeleteFailed'))
+}
+
+function handleDeleteBookmark(id: number) {
+  void deleteBookmark(id)
 }
 
 function handleScrollMode(mode: PdfReaderSettings['scrollMode']) {
@@ -300,6 +405,13 @@ function handlePageChanged() {
   emit('pageChange', range.end, pageCount.value, restored)
 }
 
+watch(
+  () => [pageRange.value.end, pageCount.value] as const,
+  ([end, total]) => {
+    if (initialPageRestored && total > 0) emit('pageShown', end, total)
+  },
+)
+
 function saveZoom(zoom: StageSettings['zoom']) {
   const patch = fromStageZoom(zoom)
   if (!patch) return
@@ -315,12 +427,41 @@ function handleStageSettingsChanged(event: StageSettingsChangedEvent) {
   if (!previewingZoom && event.changedKeys.includes('zoom')) saveZoom(event.settings.zoom)
 }
 
-function handleReaderActivity() {
+// A touch only produces a pointermove while dragging, which is reading, not reaching for the toolbar.
+function handlePointerMove(event: PointerEvent) {
+  if (event.pointerType === 'touch') return
+  trackHeaderPointer(event.clientY)
+}
+
+function handlePointerDown(event: PointerEvent) {
+  revealHeaderFromTop(event.clientY)
+}
+
+function handleToolbarKeydown() {
   revealHeader()
 }
 
+// Chromium reports every focused element as :focus-visible once a key arrives, so whether a pointer
+// or the keyboard moved focus is read when focus arrives.
+function handleFocusIn(event: FocusEvent) {
+  const target = event.target
+  pointerFocusedElement = target instanceof Element && !target.matches(':focus-visible') ? target : null
+}
+
+function handleScreenScrollKey(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || hasModalOpen.value) return false
+  const target = event.target
+  const action = pdfSpaceKeyAction(target, target === pointerFocusedElement)
+  if (action === 'ignore') return false
+  event.preventDefault()
+  if (action === 'release-and-scroll' && target instanceof HTMLElement) target.blur()
+  scrollByScreen(event.shiftKey)
+  return true
+}
+
 function handleKeydown(event: KeyboardEvent) {
-  revealHeader()
+  if (!documentReady.value) return
+  if (event.key === 'Tab') revealHeader()
   const target = event.target as HTMLElement | null
   const editing = target?.matches('input, textarea, select, button, a, [role="button"], [role="menuitem"], [contenteditable="true"]') === true
 
@@ -329,7 +470,8 @@ function handleKeydown(event: KeyboardEvent) {
     sidebar.selectTab('search')
     return
   }
-  if (editing) return
+  if (event.key === ' ' && handleScreenScrollKey(event)) return
+  if (editing || editingBookmark.value) return
 
   if (event.key === 'Escape') {
     if (pendingExternalUrl.value) handleCancelExternalLink()
@@ -357,6 +499,9 @@ function handleKeydown(event: KeyboardEvent) {
   } else if (event.key === '0') {
     event.preventDefault()
     handleZoom(currentZoomMode.value === 'custom' ? 'fit-page' : currentZoomMode.value)
+  } else if (event.key.toLowerCase() === 'b' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    event.preventDefault()
+    handleToggleBookmark()
   }
 }
 
@@ -371,6 +516,8 @@ watch(
   },
   { immediate: true },
 )
+
+watch([() => props.bookId, () => props.fileId], () => void loadBookmarks(), { immediate: true })
 
 watch(
   () => props.settings.scrollMode,
@@ -388,15 +535,20 @@ watch(
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('focusin', handleFocusIn)
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('focusin', handleFocusIn)
 })
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-hidden bg-background" @mousemove="handleReaderActivity" @pointerdown="handleReaderActivity">
+  <div class="relative flex h-full min-h-0 flex-col overflow-hidden bg-background" @pointermove="handlePointerMove" @pointerdown="handlePointerDown">
+    <PdfLoading v-if="opening" />
     <PdfReaderToolbar
+      v-if="documentReady"
+      :inert="opening || undefined"
       v-show="headerVisible"
       :current-page-start="pageRange.start"
       :current-page-end="pageRange.end"
@@ -410,7 +562,9 @@ onUnmounted(() => {
       :fullscreen="isFullscreen"
       :fullscreen-supported="isFullscreenSupported"
       :header-pinned="headerPinned"
+      :bookmarked="bookmarks.currentBookmarked.value"
       :peek-mode="props.peekMode"
+      @keydown="handleToolbarKeydown"
       @back="handleBack"
       @previous-page="handlePreviousPage"
       @next-page="handleNextPage"
@@ -422,6 +576,7 @@ onUnmounted(() => {
       @select-tool="handleSelectTool"
       @toggle-fullscreen="toggleFullscreen"
       @toggle-header-pin="toggleHeaderPinned"
+      @toggle-bookmark="handleToggleBookmark"
       @update:settings-open="handleSettingsOpen"
       @start-reading="handleStartReading"
     >
@@ -442,8 +597,10 @@ onUnmounted(() => {
       </template>
     </PdfReaderToolbar>
 
-    <div class="relative flex min-h-0 flex-1 overflow-hidden">
+    <div :inert="opening || undefined" class="relative flex min-h-0 flex-1 overflow-hidden">
       <PdfReaderSidebar
+        v-if="documentReady"
+        :floating-header="floatingHeader"
         :active-tab="sidebar.activeTab.value"
         :open="sidebar.open.value"
         :layout="sidebar.layout.value"
@@ -455,6 +612,10 @@ onUnmounted(() => {
         :loading="highlights.loading.value"
         :loading-more="highlights.loadingMore.value"
         :has-more="highlights.hasMore.value"
+        :bookmarks="bookmarks.bookmarks.value"
+        :visible-pages="visiblePageIndexes"
+        :bookmarks-loading="bookmarks.loading.value"
+        :bookmarks-load-error="bookmarks.loadError.value"
         @close="handleSidebarClose"
         @update:active-tab="handleSidebarTab"
         @update:width="handleSidebarWidth"
@@ -463,18 +624,14 @@ onUnmounted(() => {
         @delete-highlight="handleDeleteHighlight"
         @retry-highlights="handleRetryHighlights"
         @load-more-highlights="handleLoadMoreHighlights"
+        @navigate-bookmark="handleNavigateBookmark"
+        @edit-bookmark="handleEditBookmark"
+        @delete-bookmark="handleDeleteBookmark"
+        @retry-bookmarks="handleRetryBookmarks"
       />
 
-      <div class="relative min-w-0 flex-1 overflow-hidden" @wheel.passive="handleReaderActivity">
+      <div class="relative min-w-0 flex-1 overflow-hidden">
         <DocumentGate>
-          <template #fallback>
-            <div class="absolute inset-0 flex items-center justify-center bg-background">
-              <div class="flex flex-col items-center gap-3 text-muted-foreground" role="status" aria-live="polite">
-                <LoaderCircle :size="28" class="animate-spin text-primary" />
-                <span class="text-sm">{{ t('reader.pdf.loading') }}</span>
-              </div>
-            </div>
-          </template>
           <template #locked="{ document }">
             <PdfPasswordPrompt :document="document" @back="handleBack" />
           </template>
@@ -516,7 +673,14 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
-          <PdfDocumentViewport v-else :annotations="highlights.annotations.value" @external-link="handleExternalLink">
+          <PdfDocumentViewport
+            v-else
+            :annotations="highlights.annotations.value"
+            :paged="currentScrollMode === 'page'"
+            @presented="handlePresented"
+            @retry="handleRetryDocument"
+            @external-link="handleExternalLink"
+          >
             <template #overlay>
               <SelectionMenu placement="top" :gap="8">
                 <PdfSelectionPopup
@@ -568,6 +732,14 @@ onUnmounted(() => {
       @update:modelValue="handleHighlightNoteText"
       @save="handleHighlightSaveNote"
       @cancel="handleHighlightCancelNote"
+    />
+
+    <BookmarkEditDialog
+      v-if="editingBookmark"
+      :title="editingBookmark.title"
+      :note="editingBookmark.note"
+      @save="handleBookmarkEditSave"
+      @cancel="handleBookmarkEditCancel"
     />
   </div>
 </template>

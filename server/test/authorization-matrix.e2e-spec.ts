@@ -795,6 +795,20 @@ describe('Authorization matrix (e2e)', () => {
       assertNoFailures('interactive-only API key matrix', failures);
     }, 180_000);
 
+    it('keeps liveness public and gives settings operators a boolean collation diagnostic', async () => {
+      const health = await ctx.app.inject({ method: 'GET', url: '/api/v1/health' });
+      expect(health.statusCode).toBe(200);
+      expect(health.json().details).toEqual({ database: { status: 'up' } });
+
+      const response = await ctx.app.inject({
+        method: 'GET',
+        url: '/api/v1/health/collation-mismatch',
+        headers: authHeader(personas.appSettingsAdmin.accessToken),
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(expect.any(Boolean));
+    });
+
     it('allows a settings operator to read book-request source status without request access', async () => {
       const response = await ctx.app.inject({
         method: 'GET',

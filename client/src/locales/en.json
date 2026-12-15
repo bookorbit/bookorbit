@@ -19,6 +19,10 @@
     "show": "Show",
     "hide": "Hide",
     "undo": "Undo",
+    "appStores": {
+      "appStore": "Download on the App Store",
+      "googlePlay": "Get it on Google Play"
+    },
     "pagination": {
       "label": "Pagination",
       "pageOf": "Page {page} of {totalPages}",
@@ -7260,6 +7264,7 @@
         "submit": "Look up",
         "unrecognised": "Paste a Goodreads or Audible author link, a Goodreads ID or an Audible ASIN.",
         "notFound": "No author has that ID.",
+        "providerUnavailable": "The metadata provider could not retrieve this author's profile. Try again in a moment.",
         "failed": "The lookup failed. Try again in a moment."
       },
       "results": {
@@ -7477,6 +7482,7 @@
     },
     "coverRegeneration": {
       "failed": "Could not regenerate the cover",
+      "noUsableCover": "No usable cover could be retrieved from the file. The cover was not changed.",
       "bulkInProgress": "Re-extracting covers",
       "bulkFailed": "Could not re-extract covers",
       "bulkCompleted": "Re-extracted {updated} of {processed, plural, one {# cover} other {# covers}}"
@@ -8074,7 +8080,8 @@
         "editions": "Editions",
         "moreInSeries": "More in Series",
         "byAuthor": "By Author",
-        "similarBooks": "Similar Books"
+        "similarBooks": "Similar Books",
+        "moreIssues": "More issues"
       },
       "recommended": {
         "moreLikeThis": "More Like This"
@@ -8253,6 +8260,9 @@
             "unavailable": "Sync issue"
           },
           "chipAria": "Read-aloud progress sync: {status}",
+          "checking": "Checking sync…",
+          "loadFailedShort": "Sync check failed",
+          "loadFailed": "Could not check read-aloud progress sync.",
           "noneYet": "No read-aloud EPUB yet. Create one to sync positions between the audiobook and the text.",
           "enabledDescription": "Audiobook, web reader, Kobo, and KOReader positions stay in sync.",
           "disabledDescription": "Each format keeps its own reading position.",
@@ -8894,6 +8904,7 @@
             "language": "Narration language",
             "chooseLanguage": "Choose a language",
             "languageUnsupported": "{language} isn't supported by the speech model.",
+            "languageNeedsWorkerUpdate": "Update the read-aloud worker to make read-alongs in {language}.",
             "languageFromBook": "From this book's details.",
             "languageIsDefault": "Your default language.",
             "languageSavedAsDefault": "Saved as your default language.",
@@ -8906,6 +8917,7 @@
             "wordHint": "Highlights each word. Takes longer and makes a larger file.",
             "experimental": "Experimental",
             "model": "Speech model: {model}",
+            "mmsNote": "MMS handles languages without a QuartzNet15x5 model. It is slower, especially on a CPU, and the first MMS job downloads up to 1.2 GB.",
             "estimatedSize": "Estimated size: {size}",
             "lowDiskLabel": "Low disk space.",
             "lowDisk": "This needs about {needed} of working space on the worker, which has {free} free.",
@@ -9698,6 +9710,8 @@
         },
         "filterByChapter": "Filter by chapter",
         "allChapters": "All chapters",
+        "showAll": "Show all highlights",
+        "linkedHighlightUnavailable": "This highlight is no longer available.",
         "untitled": "Untitled",
         "trash": "Trash",
         "empty": {
@@ -10127,7 +10141,8 @@
         "volumeIndexLabel": "Volume this belongs to",
         "volumeIndexPlaceholder": "Vol.",
         "volumeIndexHint": "The volume this chapter or issue belongs to. Issue numbers that restart in each volume sort volume by volume.",
-        "invalidVolumeIndex": "Enter the volume number as digits, such as 2."
+        "invalidVolumeIndex": "Enter the volume number as digits, such as 2.",
+        "kindMagazine": "Magazine"
       },
       "storyGuide": {
         "title": "Story guide",
@@ -10269,6 +10284,7 @@
             "body": "Names, descriptions and ties unlock as you read. Nothing shows before you reach it."
           },
           "platforms": "For iPhone and Apple Watch.",
+          "mobilePlatforms": "For iPhone, iPad and Android.",
           "appStore": "Download on the App Store"
         },
         "builtWholeBook": "Built {date} · whole book",
@@ -13096,6 +13112,10 @@
     }
   },
   "components": {
+    "databaseCollation": {
+      "warning": "PostgreSQL reports a collation version mismatch. Searches and sorting may return incorrect results.",
+      "guide": "Review the database repair steps"
+    },
     "appHeader": {
       "searchAllBooks": "Search all books...",
       "searching": "Searching...",
@@ -13228,7 +13248,8 @@
         "hide": "Hide",
         "alwaysShown": "{name} is always shown",
         "returnsWithWork": "Shows when work is waiting"
-      }
+      },
+      "magazines": "Magazines"
     },
     "selectionActionBar": {
       "setReadingStatus": "Set reading status",
@@ -13325,7 +13346,8 @@
         "series": "{count, plural, one {# series} other {# series}}",
         "scanned": "Scanned {time}",
         "scanningProgress": "Scanning {processed} / {total}",
-        "syncsToKobo": "Syncs to Kobo"
+        "syncsToKobo": "Syncs to Kobo",
+        "magazines": "{count, plural, one {# magazine} other {# magazines}}"
       },
       "switcher": {
         "open": "Switch from {name}",
@@ -13533,12 +13555,47 @@
     "uploadFailedEntry": "Upload failed"
   },
   "dashboard": {
+    "arrange": {
+      "title": "Edit your dashboard",
+      "hint": "Drag cards and shelves into place. Add more from below.",
+      "add": "Add to your dashboard",
+      "addNamed": "Add {name}",
+      "full": "The dashboard is full. Remove a shelf to add another.",
+      "complete": "Everything is on your dashboard.",
+      "options": "Options",
+      "optionsDescription": "These apply to the whole dashboard.",
+      "reset": "Reset to default",
+      "wasReset": "The default layout is back. Select Done to keep it.",
+      "done": "Done",
+      "move": "Move {name}",
+      "moveHint": "Drag to move. Arrow keys work too.",
+      "moveUp": "Move {name} up",
+      "moveDown": "Move {name} down",
+      "moved": "{name}: position {position} of {total}",
+      "remove": "Remove {name}",
+      "removed": "{name} removed",
+      "emptyPage": "Your dashboard is empty. Add something from below.",
+      "nothingShown": "There is nothing on your dashboard. Customize it to add cards and shelves.",
+      "waiting": {
+        "openBook": "Joins when you open a book.",
+        "readingDay": "Joins after your first day of reading.",
+        "highlight": "Joins with your first highlight.",
+        "series": "Joins when you own two books of a series.",
+        "request": "Joins while a book you requested is on its way.",
+        "other": "Joins when it has something to show."
+      },
+      "leave": {
+        "title": "Leave without saving?",
+        "description": "The changes to your dashboard have not been saved.",
+        "confirm": "Leave",
+        "stay": "Keep editing"
+      }
+    },
     "common": {
       "failedToLoad": "Failed to load",
       "retry": "Retry",
-      "untitled": "Untitled",
-      "cover": "Cover",
-      "bookCover": "Book cover"
+      "position": "{current} of {total}",
+      "untitled": "Untitled"
     },
     "libraryLoad": {
       "errorTitle": "Unable to load your libraries",
@@ -13546,6 +13603,9 @@
     },
     "scroller": {
       "failedToLoad": "Failed to load.",
+      "seeAll": "See all",
+      "showLess": "Show less",
+      "newIssues": "{count, plural, one {# new issue} other {# new issues}}",
       "empty": {
         "continueReading": "No books in progress yet. Start reading one to see it here.",
         "continueListening": "No audiobooks in progress yet. Start listening to one to see it here.",
@@ -13557,25 +13617,33 @@
       }
     },
     "settings": {
-      "title": "Customize Dashboard",
-      "preferencesTitle": "Dashboard preferences",
-      "tabs": {
-        "widgets": "Widgets",
-        "shelves": "Shelves"
-      },
       "widgetNames": {
         "readingStreak": "Reading Streak",
         "currentlyReading": "Currently Reading",
         "readingGoal": "Reading Goal",
-        "readingDna": "Reading DNA",
         "monthlyChallenge": "Monthly Challenge",
         "highlightOfTheDay": "Highlight of the Day",
-        "neglectedGems": "Neglected Gems",
-        "readingRhythm": "Reading Rhythm",
-        "diversityScore": "Diversity Score",
-        "libraryOverview": "Library Overview",
-        "yearProjection": "Year Projection",
-        "longWait": "The Long Wait"
+        "timeToRead": "Time to Read",
+        "pickForMe": "Pick for Me",
+        "yourWeek": "Your Week",
+        "yourSeries": "Your Series",
+        "yourAuthors": "Your Authors",
+        "whereWereWe": "Where Were We",
+        "onItsWay": "On Its Way"
+      },
+      "widgetDescriptions": {
+        "currentlyReading": "Your open books, and the day each will be done.",
+        "readingGoal": "Your goal for the year, as a wall of covers.",
+        "timeToRead": "How far an hour, or 15 minutes, gets you.",
+        "pickForMe": "One unread book, and why this one.",
+        "yourWeek": "What you read each day, against last week.",
+        "readingStreak": "Days in a row, and five months of reading.",
+        "yourSeries": "How far you are in a series, and what is missing.",
+        "highlightOfTheDay": "A passage you marked, a new one each day.",
+        "monthlyChallenge": "A small goal, and books that would meet it.",
+        "yourAuthors": "Your books by the authors you read most.",
+        "whereWereWe": "The story up to your page, and no further. Needs AI.",
+        "onItsWay": "Books you requested, while they are coming."
       },
       "shelfNames": {
         "recentlyAdded": "Recently Added",
@@ -13603,21 +13671,21 @@
         "title": "Dashboard libraries",
         "description": "Choose which libraries contribute books and reading data to this dashboard.",
         "allLibraries": "All accessible libraries",
-        "summaryNone": "No libraries selected",
-        "summaryCount": "{count, plural, one {# library} other {# libraries}}",
         "required": "Select at least one library."
       },
       "shelfRows": {
         "label": "Rows of books",
-        "option": "{count, plural, one {One row of books} other {# rows of books}}",
-        "hint": "Set how many rows of books each shelf shows. Narrow screens show at most two."
+        "option": "{count, plural, one {One row of books} other {# rows of books}}"
       },
-      "reorderHintWidget": "Drag to reorder. Toggle to show or hide a widget.",
-      "reorderHintShelf": "Drag to reorder. Toggle to show or hide a shelf.",
-      "smartScope": "Smart Scope",
-      "noSmartScopes": "No Smart Scopes yet. Create one from the sidebar.",
-      "addShelf": "Add shelf",
-      "resetToDefaults": "Reset to defaults"
+      "shelfDescriptions": {
+        "recentlyAdded": "The newest books in your libraries.",
+        "continueReading": "The books you have open.",
+        "continueListening": "The audiobooks you have open.",
+        "wantToRead": "The books you marked to read.",
+        "upNextInSeries": "The next book of each series you are in.",
+        "random": "A random pick from your libraries.",
+        "smartScope": "The books one of your Smart Scopes finds."
+      }
     },
     "welcome": {
       "emptyTitle": "Your library is empty",
@@ -13630,99 +13698,162 @@
       "currentlyReading": {
         "title": "Currently Reading",
         "empty": "No books in progress. Start reading one to see it here.",
-        "continueReading": "Continue reading"
+        "continue": "Continue",
+        "listen": "Listen",
+        "timeLeft": "{time} left",
+        "percentRead": "{percent} read",
+        "doneBy": "Done by {day}",
+        "doneByPace": "Done by {day} at this week's pace",
+        "aboutDays": "{count, plural, one {About # day} other {About # days}}",
+        "aboutDaysPace": "{count, plural, one {About # day at this week's pace} other {About # days at this week's pace}}",
+        "others": "Other open books",
+        "switchTo": "Show {title}"
       },
-      "diversityScore": {
-        "title": "Diversity Score",
-        "notEnoughData": "Read at least 3 books to see your diversity score",
-        "booksAnalyzed": "{count, plural, =0 {no books analyzed} one {# book analyzed} other {# books analyzed}}",
-        "subScores": {
-          "genre": "Genre",
-          "author": "Author",
-          "era": "Era",
-          "language": "Lang"
+      "getStarted": {
+        "title": "Get Started",
+        "progress": "{done} of {total}",
+        "close": "Close Get Started",
+        "done": "Done",
+        "steps": {
+          "openBook": "Open your first book",
+          "setGoal": "Set a reading goal",
+          "connectDevice": "Connect your e-reader",
+          "getMobileApp": "Get the mobile app"
         }
       },
       "highlightOfTheDay": {
         "title": "Highlight of the Day",
-        "empty": "Highlight passages while reading to see them here"
-      },
-      "libraryOverview": {
-        "title": "Library Overview",
-        "empty": "Your library is empty. Add some books to get started.",
-        "addedThisYear": "+{count} added this year",
-        "stats": {
-          "books": "Books",
-          "authors": "Authors",
-          "series": "Series",
-          "storage": "Storage"
-        }
-      },
-      "longWait": {
-        "title": "The Long Wait",
-        "empty": "No books waiting. You've started everything!",
-        "daysWaiting": "days waiting",
-        "pages": "{count, plural, =0 {no pages} one {# page} other {# pages}}",
-        "startReading": "Start Reading"
+        "empty": "Highlight passages while reading to see them here",
+        "readFull": "Read full highlight",
+        "another": "Another highlight"
       },
       "monthlyChallenge": {
-        "title": "Monthly Challenge",
-        "complete": "Complete!"
+        "monthTitle": "{month} Challenge",
+        "shortTitle": "Challenge",
+        "done": "Done",
+        "progress": "{done} of {target}",
+        "goals": {
+          "shortRead": "Under 200 pages",
+          "genreExplorer": "A genre new to you",
+          "finishOldest": "Your oldest open book",
+          "streakBuilder": "Five days in a row",
+          "newAuthor": "An author new to you",
+          "pageMilestone": "500 pages"
+        },
+        "startBook": "{title}, {time}"
       },
-      "neglectedGems": {
-        "title": "Neglected Gems",
-        "empty": "All your top-rated books have been read!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d waiting",
-        "queued": "Queued",
-        "addToQueue": "Add to queue",
-        "shuffle": "Shuffle"
+      "onItsWay": {
+        "title": "On Its Way",
+        "count": "{count, plural, one {# request} other {# requests}}",
+        "status": {
+          "ready": "Ready to read",
+          "downloading": "Downloading",
+          "looking": "Looking for a copy",
+          "filing": "Adding it to the library",
+          "waiting": "Waiting for approval",
+          "review": "Waiting for review"
+        },
+        "read": "Read"
       },
-      "readingDna": {
-        "title": "Reading DNA",
-        "notEnoughData": "Read at least 5 books to unlock your Reading DNA",
-        "basedOn": "{count, plural, =0 {Based on no books} one {Based on # book} other {Based on # books}}",
-        "traits": {
-          "length": "Length",
-          "variety": "Variety",
-          "rhythm": "Rhythm",
-          "time": "Time",
-          "speed": "Speed"
-        }
+      "pickForMe": {
+        "title": "Pick for Me",
+        "start": "Start",
+        "again": "Again",
+        "reasons": {
+          "longestWait": "{count, plural, one {# day on your shelf, longer than any other} other {# days on your shelf, longer than any other}}",
+          "rated": "Rated {rating} of 5 and still waiting",
+          "short": "Short enough for one evening",
+          "nextInSeries": "Next in {series}",
+          "wantToRead": "On your want to read list"
+        },
+        "pagesAndTime": "{count, plural, one {# page, about {time}} other {# pages, about {time}}}",
+        "pages": "{count, plural, one {# page} other {# pages}}",
+        "time": "About {time}",
+        "empty": "Every book here has been opened."
       },
       "readingGoal": {
-        "title": "Reading Goal {year}",
-        "setGoalPrompt": "Set a reading goal to track your progress",
         "setGoal": "Set goal",
         "booksPerYear": "Books per year",
-        "ofGoal": "of {goal}",
-        "percentComplete": "{percentage}% complete",
-        "editGoal": "Edit goal"
-      },
-      "readingRhythm": {
-        "title": "Reading Rhythm",
-        "empty": "Start reading to see your rhythm take shape",
-        "activeDays": "{count, plural, =0 {no active days} one {# active day} other {# active days}}",
-        "consistency": "{activeDays} · {percent}% consistency",
-        "avgPerDay": "avg {time}/day"
+        "editGoal": "Edit goal",
+        "yearTitle": "{year} Goal",
+        "booksFinished": "{count, plural, one {book finished} other {books finished}}",
+        "goalMet": "Goal of {goal} met",
+        "toGo": "{count, plural, one {# more to reach {goal}} other {# more to reach {goal}}}",
+        "byNewYear": "{count} by New Year",
+        "history": "Books finished in {year}"
       },
       "readingStreak": {
-        "title": "Reading Streak",
-        "empty": "Read today to start your streak",
-        "streakLabel": "{count, plural, =0 {day streak} one {day streak} other {days streak}}",
-        "best": "{count, plural, =0 {Best: # day} one {Best: # day} other {Best: # days}}",
-        "lastSevenDays": "Last 7 days"
+        "shortTitle": "Streak",
+        "daysInARow": "{count, plural, one {day in a row} other {days in a row}}",
+        "bestDays": "{count, plural, one {Best # day} other {Best # days}}",
+        "readToday": "Read today to make it {count}",
+        "startToday": "Read today to start one",
+        "doneToday": "Today is counted",
+        "calendar": "{count, plural, one {Reading on each day of the last # week} other {Reading on each day of the last # weeks}}",
+        "dayRead": "{date}: {time}",
+        "dayNone": "{date}: no reading"
       },
-      "yearProjection": {
-        "title": "Year Projection",
-        "books": "books",
-        "trendUp": "Trending up",
-        "trendDown": "Trending down",
-        "trendSteady": "Steady pace",
-        "pages": "pages",
-        "hours": "hours",
-        "readCount": "{count} read",
-        "daysLeft": "{count}d left"
+      "timeToRead": {
+        "title": "Time to Read",
+        "sitting": "Time you have",
+        "finish": "Finish it",
+        "toTheEnd": "{time} to the end",
+        "leftAfter": "{time} left after",
+        "empty": "Open a book to see how far each sitting takes it."
+      },
+      "whereWereWe": {
+        "title": "Where Were We",
+        "lastRead": "Last read {when}",
+        "chapter": "Ch {number}",
+        "place": "{percent}, {time} left",
+        "writing": "Going back over the last chapters...",
+        "off": "The story so far needs AI, which an administrator can turn on.",
+        "unavailable": "No recap for this place in the book yet.",
+        "empty": "Open a book to see the story so far here."
+      },
+      "yourAuthors": {
+        "title": "Your Authors",
+        "unread": "{unread} unread of {total}",
+        "allOpened": "{count, plural, one {# book, opened} other {All # opened}}",
+        "unreadTag": "Unread",
+        "authors": "Authors",
+        "empty": "The authors you read most show here."
+      },
+      "yourSeries": {
+        "title": "Your Series",
+        "reading": {
+          "book": "Reading book {index}",
+          "volume": "Reading volume {index}",
+          "chapter": "Reading chapter {index}",
+          "issue": "Reading issue {index}"
+        },
+        "next": {
+          "book": "Book {index} is next",
+          "volume": "Volume {index} is next",
+          "chapter": "Chapter {index} is next",
+          "issue": "Issue {index} is next"
+        },
+        "missing": "{count, plural, one {# missing} other {# missing}}",
+        "finished": "{count, plural, one {# read} other {All # read}}",
+        "slotMissing": "Number {index} is not in your library",
+        "empty": "Read a book of a series to follow it here.",
+        "readOf": "{read} of {total} read",
+        "continue": "Continue",
+        "start": "Start",
+        "open": "Open series"
+      },
+      "yourWeek": {
+        "title": "Your Week",
+        "more": "{total}, {difference} more than last",
+        "moreShort": "{total}, up {difference}",
+        "less": "{total}, {difference} less than last",
+        "lessShort": "{total}, down {difference}",
+        "same": "{total}, same as last",
+        "sameShort": "{total}, same as last",
+        "today": "Today",
+        "day": "{day}: {time}, {titles}",
+        "dayTime": "{day}: {time}",
+        "dayNone": "{day}: no reading"
       }
     }
   },
@@ -14621,6 +14752,9 @@
           "seriesFolders": {
             "title": "Series folders",
             "uses": "Uses File as Book"
+          },
+          "magazines": {
+            "title": "Magazines"
           }
         },
         "addedAt": {
@@ -14690,7 +14824,9 @@
           "folderResult": "One book with two formats",
           "fileResult": "Three books, one per file",
           "seriesHint": "Every file is its own book, and the folder it sits in is its series, the layout Komga and Kavita use. Best for comics and manga.",
-          "seriesResult": "Two series, one book per file"
+          "seriesResult": "Two series, one book per file",
+          "magazinesHint": "Every file is one issue, and the folder it sits in is its magazine. Issues are placed by the date in their name. Best for magazines and newspapers.",
+          "magazinesResult": "Two magazines, one issue per file"
         },
         "import": {
           "title": "Import",
@@ -14721,6 +14857,13 @@
           "replacesCustom": "Turning this on replaces the path rules set under Metadata. Turning it off again before you save brings them back.",
           "existingBooks": "Books already in this library get these series when you apply the rules to them under Metadata.",
           "previewSeries": "Series"
+        },
+        "magazines": {
+          "toggle": "Files are magazine issues",
+          "hintOn": "Each file becomes an issue, placed by the date and number in its name. The folder names the magazine. An issue without a clear date stays undated until you set one on the magazine's page.",
+          "hintOff": "Turn this on for magazines and newspapers, so issues are ordered by date instead of by number.",
+          "existingBooks": "Books already in this library become issues when you apply the rules to them under Metadata.",
+          "previewMagazine": "Magazine"
         }
       },
       "metadata": {
@@ -14816,12 +14959,16 @@
             "seriesUnit": "Series kind",
             "seriesVolumeIndex": "Volume number",
             "publishedYear": "Published year",
-            "publishedDate": "Published date"
+            "publishedDate": "Published date",
+            "issue": "Issue"
           },
           "preset": {
             "title": "Folders are series",
             "hint": "Rules for one folder per series and one file per volume, chapter or issue, as Komga and Kavita expect. They replace the rules below.",
-            "apply": "Use these rules"
+            "apply": "Use these rules",
+            "heading": "Ready-made rules",
+            "magazinesTitle": "Files are magazine issues",
+            "magazinesHint": "One rule that reads the magazine, date and number from the whole path. It replaces the rules below."
           },
           "reapply": {
             "action": "Apply rules to existing books",
@@ -15875,7 +16022,39 @@
     "description": "Review and manage your notifications.",
     "markAllRead": "Mark all read",
     "clear": "Clear",
+    "newCount": "{count, plural, one {# new} other {# new}}",
+    "unread": "Unread",
+    "unreadDescription": "{count, plural, one {# unread notification} other {# unread notifications}}",
+    "preferencesLink": "Choose what notifies you",
+    "moreActions": "More actions",
+    "clearRead": "Clear read",
+    "clearAll": "Clear all",
+    "clearedRead": "Read notifications cleared",
+    "clearedAll": "All notifications cleared",
+    "clearFailed": "Could not clear notifications",
+    "needsYou": "Needs you",
+    "showAll": "Show all {count}",
+    "showFewer": "Show fewer",
+    "markRead": "Mark as read",
+    "days": {
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "earlier": "Earlier"
+    },
+    "actions": {
+      "view": "View",
+      "review": "Review",
+      "chooseRelease": "Choose release",
+      "viewRequests": "View requests",
+      "openLibrary": "Open library",
+      "openBook": "Open book",
+      "emailSettings": "Email settings"
+    },
     "empty": "No notifications yet",
+    "emptyTitle": "You are all caught up",
+    "emptyHint": "Scans, requests and failed jobs show up here.",
+    "failedTitle": "Notifications did not load",
+    "failedHint": "Check the connection to the server.",
     "loadMore": "Load more notifications",
     "dismiss": "Dismiss notification",
     "occurrences": "Happened {count} times",
@@ -15895,7 +16074,12 @@
       "digestTitleUnknown": "Library Dock",
       "digestFiled": "{filed, plural, one {# book filed.} other {# books filed.}}",
       "digestHeld": "{held, plural, one {# book needs review.} other {# books need review.}}",
-      "digestFiledAndHeld": "{filed, plural, one {# book filed} other {# books filed}}, {held, plural, one {# needs review.} other {# need review.}}"
+      "digestFiledAndHeld": "{filed, plural, one {# book filed} other {# books filed}}, {held, plural, one {# needs review.} other {# need review.}}",
+      "finalizedTitle": "Library Dock finalization completed",
+      "finalizedWithErrorsTitle": "Library Dock finalization completed with errors",
+      "finalizedMessage": "{succeeded, plural, one {# succeeded} other {# succeeded}}, {failed, plural, one {# failed} other {# failed}}",
+      "autoFinalizedTitle": "Book auto-finalized",
+      "autoFinalizedMessage": "\"{name}\" was added to your library"
     },
     "bulkRuns": {
       "completedTitle": "Finished: {action}",
@@ -16010,7 +16194,93 @@
       "nothingNew": "Nothing new.",
       "readyTitle": "Story guide ready: {title}",
       "arrivedMessage": "The imported guide had waited for this book since {date}.",
-      "untitledBook": "Untitled book"
+      "untitledBook": "Untitled book",
+      "failedTitle": "Story guide failed: {title}"
+    },
+    "scanning": {
+      "completedTitle": "Library scan completed",
+      "completedMessage": "{added, plural, one {Added # book} other {Added # books}}, {updated, plural, one {updated #} other {updated #}}, {missing, plural, one {# missing} other {# missing}}",
+      "watcherTitle": "{library} updated",
+      "watcherTitleUnknown": "Library updated",
+      "added": "{count, plural, one {# added} other {# added}}",
+      "removed": "{count, plural, one {# removed} other {# removed}}",
+      "failedTitle": "Library scan failed",
+      "unavailableTitle": "{count, plural, one {Book unavailable} other {Books unavailable}}",
+      "unavailableMessage": "{count, plural, one {# book is no longer available on disk.} other {# books are no longer available on disk.}}",
+      "restoredTitle": "{count, plural, one {Book restored} other {Books restored}}",
+      "restoredMessage": "{count, plural, one {# book was restored on disk.} other {# books were restored on disk.}}"
+    },
+    "metadata": {
+      "completedTitle": "Metadata fetch completed",
+      "withErrorsTitle": "Metadata fetch completed with errors",
+      "processed": "{total, plural, one {Processed {done} of # book} other {Processed {done} of # books}}",
+      "processedWithFailures": "{total, plural, one {Processed {done} of # book, {failed} failed} other {Processed {done} of # books, {failed} failed}}"
+    },
+    "authorEnrichment": {
+      "completedTitle": "Author enrichment completed",
+      "withErrorsTitle": "Author enrichment completed with errors",
+      "processed": "{total, plural, one {Processed {done} of # author} other {Processed {done} of # authors}}",
+      "processedWithFailures": "{total, plural, one {Processed {done} of # author, {failed} failed} other {Processed {done} of # authors, {failed} failed}}"
+    },
+    "email": {
+      "sentTitle": "Email sent successfully",
+      "sentMessage": "Sent to {recipient}",
+      "failedTitle": "Email delivery failed",
+      "failedMessage": "Failed to send to {recipient}"
+    },
+    "migration": {
+      "completedTitle": "Migration completed",
+      "completedMessage": "{matched, plural, one {Matched # book} other {Matched # books}}, {unresolved, plural, one {# unresolved} other {# unresolved}}",
+      "failedTitle": "Migration failed"
+    },
+    "files": {
+      "updatedTitle": "File metadata updated",
+      "updatedMessage": "{count, plural, one {Updated # field} other {Updated # fields}}",
+      "writeFailedTitle": "File write-back failed",
+      "renamedTitle": "File renamed",
+      "renamedMessage": "Renamed to: {name}",
+      "renameFailedTitle": "File rename failed"
+    },
+    "bulkRename": {
+      "completedTitle": "Bulk rename completed",
+      "withErrorsTitle": "Bulk rename completed with errors",
+      "message": "{succeeded, plural, one {# renamed} other {# renamed}}, {failed, plural, one {# failed} other {# failed}}",
+      "failedTitle": "Bulk rename failed",
+      "moveCompletedTitle": "Book move completed",
+      "moveWithErrorsTitle": "Book move completed with errors",
+      "moveMessage": "{moved, plural, one {# moved to {library}} other {# moved to {library}}}, {failed, plural, one {# failed} other {# failed}}"
+    },
+    "achievements": {
+      "unlockedTitle": "Achievement Unlocked!"
+    },
+    "bookRequests": {
+      "submittedTitle": "New book request",
+      "submittedMessage": "{name} requested \"{title}\"",
+      "submittedBothMessage": "{name} requested \"{title}\" as an ebook and an audiobook",
+      "approvedTitle": "Book request approved",
+      "approvedMessage": "\"{title}\" was approved",
+      "approvedFetchingMessage": "\"{title}\" was approved: {name} is fetching it",
+      "rejectedTitle": "Book request rejected",
+      "rejectedMessage": "\"{title}\" was rejected",
+      "detailMessage": "\"{title}\": {detail}",
+      "availableTitle": "Your requested book is available",
+      "availableMessage": "\"{title}\" is ready",
+      "needsReleaseTitle": "Book request needs a release",
+      "needsReleaseMessage": "\"{title}\" was approved without a decision and needs a release picked by hand",
+      "needsReviewTitle": "Book request needs review",
+      "failedTitle": "Book request download failed",
+      "discardedTitle": "Book request import discarded",
+      "discardedMessage": "\"{title}\": the imported file was discarded during review"
+    },
+    "review": {
+      "held_on_request": "the release was sent to be reviewed before it is filed",
+      "below_threshold": "the imported file does not match the request closely enough",
+      "author_mismatch": "the title is close, but the author is somebody else",
+      "no_title": "the imported file has no readable title to compare",
+      "edition_mismatch": "the file looks like an older edition than the one requested",
+      "multiple_books": "{count, plural, one {this release contains # separate book, so one has to be chosen} other {this release contains # separate books, so one has to be chosen}}",
+      "release_too_large": "this release is deeper or larger than BookOrbit reads, so importing it could take only part of the book",
+      "no_destination_folder": "the destination library has no folder to file the book into"
     }
   },
   "reader": {
@@ -16059,6 +16329,8 @@
       "loadingAnnotations": "Loading PDF highlights",
       "loadMoreAnnotations": "Load more highlights",
       "loadingMoreAnnotations": "Loading more highlights…",
+      "bookmarksLoadError": "Could not load bookmarks for this PDF.",
+      "loadingBookmarks": "Loading PDF bookmarks",
       "sidebar": {
         "pages": "Pages",
         "contents": "Contents",
@@ -16402,7 +16674,9 @@
         "numbered": "#{index} {title}",
         "positioned": "{position} {title}",
         "untitled": "Untitled",
-        "autoAdvanceHint": "Turn the page again to continue"
+        "autoAdvanceHint": "Turn the page again to continue",
+        "dismiss": "Hide the next issue",
+        "eyebrowIssue": "Next issue"
       },
       "notes": {
         "title": "Notes",
@@ -18756,7 +19030,6 @@
     },
     "dashboard": {
       "customize": "Customize dashboard",
-      "allShelvesHidden": "All shelves are hidden.",
       "greeting": {
         "night": "Good night,",
         "morning": "Good morning,",
@@ -19510,7 +19783,9 @@
     "aiActivity": "AI activity",
     "aiStoryGuides": "Story guides",
     "jobs": "Jobs",
-    "importedGuides": "Imported story guides"
+    "importedGuides": "Imported story guides",
+    "magazines": "Magazines",
+    "magazineItem": "Magazine"
   },
   "tts": {
     "readerControls": {
@@ -19664,7 +19939,8 @@
       "smartScope": "Smart scope",
       "collection": "Collection",
       "page": "Page",
-      "setting": "Setting"
+      "setting": "Setting",
+      "magazine": "Magazine"
     },
     "showAllBooks": "{count, plural, one {Show # book} other {Show all # books}}",
     "showAllAuthors": "{count, plural, one {Show # author} other {Show all # authors}}",
@@ -20679,5 +20955,218 @@
       "failed": "Couldn't export the story guides."
     },
     "dismiss": "Dismiss"
+  },
+  "magazines": {
+    "title": "Magazines",
+    "issue": {
+      "number": "No. {number}",
+      "volumeNumber": "Vol. {volume} No. {number}",
+      "special": "Special",
+      "noDate": "No date",
+      "date": "Issue date",
+      "datePlaceholder": "December 1930",
+      "dateUnreadable": "Write a date such as December 1930 or Mar 12, 1927."
+    },
+    "issueCount": "{count, plural, one {# issue} other {# issues}}",
+    "issuesInYears": "{issues, plural, one {# issue} other {# issues}} · {years}",
+    "status": {
+      "read": "Read",
+      "unread": "Unread",
+      "progress": "{percent} read"
+    },
+    "list": {
+      "searchPlaceholder": "Search magazines",
+      "statusLabel": "Filter magazines by reading status",
+      "columnMagazine": "Magazine",
+      "columnIssues": "Issues",
+      "columnLatest": "Latest issue",
+      "sortIssueCount": "Issue Count",
+      "sortLatestIssue": "Latest Issue",
+      "legend": "Issue colours",
+      "latest": "{count, plural, one {# issue} other {# issues}} · latest {issue}",
+      "rowLabel": "{name}, {read} of {total} issues read",
+      "rowLabelLatest": "{name}, {read} of {total} issues read, latest issue {issue}",
+      "noMatch": "No magazines match your filters.",
+      "empty": "No magazines yet.",
+      "emptyHint": "Magazines come from a library that is set up for them.",
+      "loadFailed": "Couldn't load the magazines."
+    },
+    "card": {
+      "label": "Magazine",
+      "row": "Magazine row",
+      "open": "Open magazine"
+    },
+    "detail": {
+      "pageTitle": "Magazine",
+      "pageTitleNamed": "Magazine · {name}",
+      "entityName": "Magazine",
+      "loading": "Loading magazine...",
+      "loadFailed": "Couldn't load this magazine.",
+      "issues": "Issues",
+      "issuesOf": "Issues of {year}",
+      "issuesWithoutDate": "Issues without a date",
+      "issueDates": "Issue dates",
+      "undatedCount": "{count, plural, one {# issue without a date} other {# issues without a date}}",
+      "latestIssue": "Latest issue",
+      "reading": "Reading",
+      "openAll": "Open all",
+      "closeAll": "Close all",
+      "groupByYear": "Group by year",
+      "sortIssueDate": "Issue date",
+      "span": "{first} to {last}",
+      "specials": "{count, plural, one {# special} other {# specials}}",
+      "needAnswer": "{count, plural, one {# needs one answer} other {# need one answer}}",
+      "giveNoDate": "{count, plural, one {# gives no date} other {# give no date}}",
+      "noClearDate": "No clear date in the file names",
+      "allRead": "All read",
+      "total": "{issues, plural, one {# issue} other {# issues}} in {years, plural, one {# year} other {# years}}",
+      "issuesFailed": "Couldn't load these issues.",
+      "empty": "No issues in this library",
+      "nothingToEdit": "There are no issues here you can edit.",
+      "readOf": "{read} of {total} read",
+      "sortIssueNumber": "Issue number"
+    },
+    "dates": {
+      "title": "Issue dates",
+      "summary": "{name} · {count, plural, one {# issue} other {# issues}} · {undated, plural, =0 {all with a date} one {# without a date} other {# without a date}}",
+      "empty": "This magazine has no issues that can be edited.",
+      "saved": "{count, plural, one {# issue updated} other {# issues updated}}",
+      "savedAnswer": "Answer saved",
+      "skipped": "{count, plural, one {# issue is locked and stayed as it was.} other {# issues are locked and stayed as they were.}}",
+      "question": {
+        "label": "How to read {example}",
+        "endLike": "{count, plural, one {# name ends like this: {example}} other {# names end like this: {example}}}",
+        "lookLike": "{count, plural, one {# name looks like this: {example}} other {# names look like this: {example}}}",
+        "storedLike": "Names that look like this: {example}",
+        "meaning": "What does the {number} mean?",
+        "whichMonth": "Which number is the month?",
+        "change": "Change",
+        "filled": "{count, plural, one {# date filled in.} other {# dates filled in.}}",
+        "future": "New files of this magazine are read the same way.",
+        "reread": "Dates read from these names change when you save.",
+        "either": "{first} or {second}",
+        "numberOfYear": "{number} of {year}",
+        "answers": {
+          "month": "A month",
+          "issue": "An issue number",
+          "months": "A second month",
+          "day": "A day",
+          "monthFirst": "The first",
+          "dayFirst": "The second"
+        },
+        "readAs": {
+          "month": "Read as months.",
+          "issue": "Read as issue numbers.",
+          "months": "Read as double issues.",
+          "day": "Read as days.",
+          "monthFirst": "Read as month first.",
+          "dayFirst": "Read as day first."
+        },
+        "lookLikeMinimum": "{count, plural, one {At least # name looks like this: {example}} other {At least # names look like this: {example}}}",
+        "filledMinimum": "{count, plural, one {At least # date filled in.} other {At least # dates filled in.}}"
+      },
+      "offer": {
+        "some": "{count, plural, one {# name gives a date that is not used yet.} other {# names give a date that is not used yet.}}",
+        "unknown": "Some names give a date that is not used yet.",
+        "use": "Use these dates",
+        "useDate": "Use {date}",
+        "useOf": "Use {date} for {file}",
+        "inName": "{date}, from the name"
+      },
+      "tabs": {
+        "label": "Show",
+        "undated": "Without a date",
+        "all": "All",
+        "select": "Select"
+      },
+      "fill": {
+        "label": "Fill the selected dates in order",
+        "hint": "Select issues to fill their dates in order",
+        "selected": "{count, plural, one {# selected} other {# selected}}",
+        "from": "from",
+        "every": "every",
+        "to": "to",
+        "start": "First date",
+        "startLabel": "Date of the first selected issue",
+        "intervalLabel": "Time between two issues",
+        "fill": "Fill {range}",
+        "fillDates": "Fill dates",
+        "loading": "Loading {done} of {total}",
+        "tooFar": "The last date would be too far in the future.",
+        "interval": {
+          "day": "day",
+          "week": "week",
+          "twoWeeks": "two weeks",
+          "month": "month",
+          "twoMonths": "two months",
+          "quarter": "quarter",
+          "year": "year"
+        }
+      },
+      "table": {
+        "file": "File",
+        "date": "Date",
+        "number": "Number",
+        "label": "Name on the cover",
+        "special": "Special",
+        "volume": "v{volume} #",
+        "addDate": "Add a date",
+        "noDateYet": "No date yet",
+        "select": "Select {file}",
+        "selectAll": "Select all {count}",
+        "clear": "Clear the selection",
+        "dateOf": "Date of {file}",
+        "numberOf": "Number of {file}",
+        "labelOf": "Name on the cover of {file}",
+        "isSpecial": "{file} is a special issue"
+      },
+      "locked": {
+        "date": "The date is locked. Unlock it on the issue's page to change it here.",
+        "number": "The number is locked. Unlock it on the issue's page to change it here.",
+        "short": "Locked"
+      },
+      "errors": {
+        "date": "This date cannot be read. Write it like {month} or {day}.",
+        "between": "This could be {first} or {second}. Write the month as a word.",
+        "number": "This number cannot be read. Write it like 57 or 7-8.",
+        "dateShort": "This date cannot be read.",
+        "numberShort": "This number cannot be read."
+      },
+      "editor": {
+        "back": "Back to the list",
+        "done": "Done"
+      },
+      "foot": {
+        "waiting": "{count, plural, one {# issue sits under \"No date\" until it gets one.} other {# issues sit under \"No date\" until they get one.}}",
+        "complete": "Every issue has a date.",
+        "ready": "{count, plural, one {# date ready to save.} other {# dates ready to save.}}",
+        "readyOthers": "{count, plural, one {# change ready to save.} other {# changes ready to save.}}",
+        "readyBoth": "{dates, plural, one {# date} other {# dates}} and {others, plural, one {# other change} other {# other changes}} ready to save.",
+        "readyAnswer": "The new answer is ready to save.",
+        "left": "{count, plural, one {# still without one; it stays under \"No date\".} other {# still without one; they stay under \"No date\".}}",
+        "unreadable": "{count, plural, one {# entry cannot be read.} other {# entries cannot be read.}}",
+        "unreadableHint": "Write dates like {month} or {day}.",
+        "show": "Show it",
+        "saveDates": "{count, plural, one {Save # date} other {Save # dates}}",
+        "saveChanges": "{count, plural, one {Save # change} other {Save # changes}}",
+        "saving": "Saving {done} of {total}",
+        "stop": "Stop",
+        "readyMinimum": "{count, plural, one {At least # date ready to save.} other {At least # dates ready to save.}}"
+      },
+      "failure": {
+        "open": "The issues could not be loaded.",
+        "load": "Some issues could not be loaded.",
+        "save": "The dates could not be saved. Everything entered is still here.",
+        "gone": "Some of these issues are no longer in this magazine.",
+        "reload": "Reload the list",
+        "lost": "{count, plural, one {# change was dropped because its issue is gone.} other {# changes were dropped because their issues are gone.}}"
+      },
+      "discard": {
+        "title": "Discard these dates?",
+        "description": "The dates and answers entered here have not been saved.",
+        "confirm": "Discard",
+        "keep": "Keep editing"
+      }
+    }
   }
 }

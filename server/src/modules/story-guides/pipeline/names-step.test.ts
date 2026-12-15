@@ -19,6 +19,7 @@ import {
   type RawNameEntry,
 } from './names-step';
 import { fakeStepContext, syntheticText } from './step-context.testing';
+import { storyLexicon } from './story-lexicon';
 
 const entry = (name: string, aliases: string[] = [], kind = 'character'): RawNameEntry => ({ name, aliases, kind, what: '' });
 const book = { title: 'The Long Road', authors: ['Ann Writer'] };
@@ -105,6 +106,53 @@ describe('validateEntries', () => {
   });
 });
 
+describe('validateEntries aliases that are not the entry', () => {
+  const text =
+    'Mr. Bennet spoke. He said Jane Bennet and Lydia Bennet were out. The Bennets agreed. Mrs. Bennet sighed. George Wickham met George Darcy. Wickham bowed.';
+
+  it("drops a pronoun and the plural of the entry's own name", () => {
+    const [checked] = validateEntries([entry('Mr. Bennet', ['He', 'Bennets', 'Bennet'])], text);
+    expect(checked.aliases).toEqual(['Bennet']);
+  });
+
+  it('keeps a plural that is a surname of its own, and the plural alias of a group', () => {
+    expect(validateEntries([entry('Mr. Jones', ['Jones'])], 'Mr. Jones spoke. Jones left.')[0].aliases).toEqual(['Jones']);
+    expect(validateEntries([entry('Bennet family', ['Bennets'], 'group')], 'The Bennet family agreed. Bennets sat.')[0].aliases).toEqual(['Bennets']);
+  });
+
+  it("drops another character's bare first or family name, but not a name the entry owns", () => {
+    const entries = [entry('Mr. Bennet', ['Jane', 'Bennet']), entry('Jane Bennet'), entry('Lydia Bennet', ['Lydia'])];
+    const checked = validateEntries(entries, text);
+    expect(checked.map((item) => [item.name, item.aliases])).toEqual([
+      ['Mr. Bennet', ['Bennet']],
+      ['Jane Bennet', []],
+      ['Lydia Bennet', ['Lydia']],
+    ]);
+    const surname = validateEntries([entry('Jane', ['Bennet']), entry('Mrs. Bennet'), entry('Lydia Bennet')], text);
+    expect(surname[0].aliases).toEqual([]);
+  });
+
+  it("drops another character's full name when the first names differ, so the two stay apart", () => {
+    const checked = validateEntries([entry('Jane Bennet', ['Lydia Bennet']), entry('Lydia Bennet')], text);
+    expect(checked.map((item) => item.name)).toEqual(['Jane Bennet', 'Lydia Bennet']);
+    expect(checked[0].aliases).toEqual([]);
+  });
+
+  it('still lets a nickname or a variant of the same first name join', () => {
+    const joined = validateEntries(
+      [entry('Elizabeth Bennet', ['Eliza Bennet', 'Lizzy']), entry('Eliza Bennet')],
+      'Elizabeth Bennet, Eliza Bennet and Lizzy sat.',
+    );
+    expect(joined.map((item) => [item.name, item.aliases])).toEqual([['Elizabeth Bennet', ['Eliza Bennet', 'Lizzy']]]);
+  });
+
+  it('applies to Spanish pronouns', () => {
+    const lexicon = storyLexicon('es');
+    const [checked] = validateEntries([entry('Don Quijote', ['Él', 'Ella'])], 'Don Quijote habló. Él salió. Ella lloró.', lexicon);
+    expect(checked.aliases).toEqual([]);
+  });
+});
+
 describe('bookFilter', () => {
   it('drops the author, the whole title, days and months, and kind none', () => {
     const kept = bookFilter(
@@ -165,7 +213,7 @@ describe('namesAiStep', () => {
 
   it('runs each passage on the fast slot after text', () => {
     const step = namesAiStep();
-    expect(step).toMatchObject({ id: 'names', version: 2, slot: 'fast', dependsOn: ['text'] });
+    expect(step).toMatchObject({ id: 'names', version: 3, slot: 'fast', dependsOn: ['text'] });
     expect(step.sequential).toBeFalsy();
     expect(step.units(fakeStepContext({ text: { book: text } }))).toEqual([{ id: 'c1p1' }, { id: 'c1p2' }]);
   });

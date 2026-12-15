@@ -723,7 +723,7 @@ describe('handleCreate — move detection', () => {
     );
     expect(mockRepo.updateBookFolderPath).toHaveBeenCalledWith(30, '/books/NewAuthor');
     expect(mockRepo.markBooksAsPresent).toHaveBeenCalledWith([30]);
-    expect(result).toEqual({ type: 'book-moved', libraryId: 2, bookIds: [30] });
+    expect(result).toMatchObject({ type: 'book-moved', libraryId: 2, bookIds: [30] });
   });
 
   it('requires a scan when the path lookup misses even if inode lookup reports the same path', async () => {
@@ -752,7 +752,7 @@ describe('handleCreate — move detection', () => {
     mockRepo.findBookFileByAbsolutePath.mockResolvedValue(null);
     mockRepo.findMissingBookByFolderPath.mockResolvedValue(null);
     mockRepo.findBookFileWithContextByIno.mockResolvedValue({
-      file: { id: 50, bookId: 30, absolutePath: '/books/Author/old.epub' },
+      file: { id: 50, bookId: 30, absolutePath: '/books/Author/old.epub', relPath: 'Author/old.epub' },
       libraryId: 2,
       folderPath: '/books/Author',
       libraryFolderPath: '/books',
@@ -762,7 +762,7 @@ describe('handleCreate — move detection', () => {
     const result = await makeService().handleCreate('/books/Author/renamed.epub');
 
     expect(mockRepo.updateBookFolderPath).not.toHaveBeenCalled();
-    expect(result).toEqual({ type: 'book-moved', libraryId: 2, bookIds: [30] });
+    expect(result).toEqual({ type: 'book-moved', libraryId: 2, bookIds: [30], previousRelPaths: new Map([[30, 'Author/old.epub']]) });
   });
 
   it('updates the tracked path for a case-only rename on a case-insensitive filesystem', async () => {
@@ -785,7 +785,7 @@ describe('handleCreate — move detection', () => {
 
     expect(mockRepo.updateBookFile).toHaveBeenCalledWith(51, expect.objectContaining({ absolutePath: newPath, relPath: 'Author/book.epub' }));
     expect(mockRepo.markBooksAsPresent).toHaveBeenCalledWith([31]);
-    expect(result).toEqual({ type: 'book-moved', libraryId: 2, bookIds: [31] });
+    expect(result).toMatchObject({ type: 'book-moved', libraryId: 2, bookIds: [31] });
   });
 
   it('handles root-level file rename (folderPath equals old absolutePath)', async () => {
@@ -805,7 +805,7 @@ describe('handleCreate — move detection', () => {
     const result = await makeService().handleCreate('/books/renamed.epub');
 
     expect(mockRepo.updateBookFolderPath).toHaveBeenCalledWith(40, '/books/renamed.epub');
-    expect(result).toEqual({ type: 'book-moved', libraryId: 3, bookIds: [40] });
+    expect(result).toMatchObject({ type: 'book-moved', libraryId: 3, bookIds: [40] });
   });
 
   it('keeps folderPath equal to the moved file path in book_per_file mode', async () => {
@@ -825,7 +825,7 @@ describe('handleCreate — move detection', () => {
     const result = await makeService().handleCreate('/books/Moved/renamed.epub');
 
     expect(mockRepo.updateBookFolderPath).toHaveBeenCalledWith(41, '/books/Moved/renamed.epub');
-    expect(result).toEqual({ type: 'book-moved', libraryId: 3, bookIds: [41] });
+    expect(result).toMatchObject({ type: 'book-moved', libraryId: 3, bookIds: [41] });
   });
 
   it('uses exact inode-based move detection when inode is precision-unsafe in JavaScript', async () => {
@@ -864,7 +864,7 @@ describe('handleCreate — directory move detection', () => {
 
     expect(mockRepo.updateBookFile).toHaveBeenCalledWith(70, expect.objectContaining({ absolutePath: '/books/NewAuthor/book.epub' }));
     expect(mockRepo.updateBookFolderPath).toHaveBeenCalledWith(50, '/books/NewAuthor');
-    expect(result).toEqual({ type: 'book-moved', libraryId: 4, bookIds: [50] });
+    expect(result).toMatchObject({ type: 'book-moved', libraryId: 4, bookIds: [50] });
   });
 
   it('requires a scan when a new directory has no matching inodes', async () => {

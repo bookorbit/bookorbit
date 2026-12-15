@@ -412,7 +412,7 @@ export function tiesAiStep(): AiStep<StoryGuideSubject> {
   };
   return {
     id: 'ties',
-    version: 2,
+    version: 3,
     slot: 'fast',
     dependsOn: ['text', 'names', 'merge', 'review'],
     units: (ctx) => passagesWithCast(textResult(ctx), namesResults(ctx)).map((passage) => ({ id: passage.id })),
@@ -423,7 +423,7 @@ export function tiesAiStep(): AiStep<StoryGuideSubject> {
     },
     async run(ctx, unit) {
       const { passage, cast, placement } = prepare(ctx, unit.id);
-      const answers = await splitWhileTooLong(passage.text, (part) => askForJson(ctx, tiesRequest(part, cast), readTiesAnswer));
+      const answers = await splitWhileTooLong(passage.text, (part) => askForJson(ctx, tiesRequest(part, cast), readTiesAnswer, 'relations'));
       return checkTies(answers.flat(), passage, cast, placement);
     },
   };

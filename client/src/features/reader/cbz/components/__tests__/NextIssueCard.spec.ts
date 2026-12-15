@@ -37,4 +37,41 @@ describe('NextIssueCard', () => {
   it('shows only the title without a position', () => {
     expect(label(mountCard({ seriesIndex: null, seriesUnit: 'chapter' }))).toBe('Embers')
   })
+
+  describe('for an issue of a magazine', () => {
+    const issue = {
+      date: '1930-10-01',
+      precision: 'month',
+      endDate: null,
+      number: '55',
+      numberEnd: null,
+      volume: null,
+      label: null,
+      special: false,
+    } as const
+
+    it('names it by its date', () => {
+      const wrapper = mountCard({ seriesIndex: '55', seriesUnit: 'issue', title: 'Amazing Stories 1930-10 No 55', issue })
+
+      expect(wrapper.get('p').text()).toBe('Next issue')
+      expect(label(wrapper)).toBe('October 1930')
+    })
+
+    it('falls back to the title when nothing else is known', () => {
+      expect(label(mountCard({ seriesIndex: null, title: 'scan 0044', issue: { ...issue, date: null, precision: null, number: null } }))).toBe(
+        'scan 0044',
+      )
+    })
+  })
+
+  it('can be put away only where it lies over the page', async () => {
+    expect(mountCard().findAll('button')).toHaveLength(1)
+
+    const wrapper = mountCard()
+    await wrapper.setProps({ dismissible: true })
+    await wrapper.findAll('button')[1]!.trigger('click')
+
+    expect(wrapper.emitted('dismiss')).toHaveLength(1)
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
 })
