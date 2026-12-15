@@ -9374,9 +9374,7 @@
     "common": {
       "failedToLoad": "Laden mislukt",
       "retry": "Opnieuw proberen",
-      "untitled": "Naamloos",
-      "cover": "Omslag",
-      "bookCover": "Boekomslag"
+      "untitled": "Naamloos"
     },
     "libraryLoad": {
       "errorTitle": "Kan je bibliotheken niet laden",
@@ -9395,25 +9393,12 @@
       }
     },
     "settings": {
-      "title": "Dashboard aanpassen",
-      "preferencesTitle": "Voorkeuren Dashboard",
-      "tabs": {
-        "widgets": "Widgets",
-        "shelves": "Planken"
-      },
       "widgetNames": {
         "readingStreak": "Leesreeks",
         "currentlyReading": "Nu aan het lezen",
         "readingGoal": "Leesdoel",
-        "readingDna": "Lees-DNA",
         "monthlyChallenge": "Maandelijkse uitdaging",
-        "highlightOfTheDay": "Markering van de dag",
-        "neglectedGems": "Vergeten pareltjes",
-        "readingRhythm": "Leesritme",
-        "diversityScore": "Diversiteitsscore",
-        "libraryOverview": "Bibliotheekoverzicht",
-        "yearProjection": "Jaarprognose",
-        "longWait": "Het lange wachten"
+        "highlightOfTheDay": "Markering van de dag"
       },
       "shelfNames": {
         "recentlyAdded": "Recent toegevoegd",
@@ -9441,21 +9426,12 @@
         "title": "Dashboardbibliotheken",
         "description": "Kies welke bibliotheken boeken en leesgegevens bijdragen aan dit dashboard.",
         "allLibraries": "Alle toegankelijke bibliotheken",
-        "summaryNone": "Geen bibliotheken geselecteerd",
-        "summaryCount": "{count, plural, one {# bibliotheek} other {# bibliotheken}}",
         "required": "Selecteer minimaal één bibliotheek."
       },
       "shelfRows": {
         "label": "Rijen boeken",
-        "option": "{count, plural, one {Eén rij boeken} other {# rijen boeken}}",
-        "hint": "Stel in hoeveel rijen boeken elke plank toont. Smalle schermen tonen maximaal twee."
-      },
-      "reorderHintWidget": "Sleep om te herordenen. Schakel in of uit om een widget te tonen of verbergen.",
-      "reorderHintShelf": "Sleep om te herordenen. Schakel in of uit om een plank te tonen of verbergen.",
-      "smartScope": "Smart Scope",
-      "noSmartScopes": "Nog geen Smart Scopes. Maak er een aan vanuit de zijbalk.",
-      "addShelf": "Plank toevoegen",
-      "resetToDefaults": "Standaardwaarden herstellen"
+        "option": "{count, plural, one {Eén rij boeken} other {# rijen boeken}}"
+      }
     },
     "welcome": {
       "emptyTitle": "Je bibliotheek is leeg",
@@ -9467,100 +9443,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Nu aan het lezen",
-        "empty": "Geen boeken in behandeling. Begin er een te lezen om het hier te zien.",
-        "continueReading": "Verder lezen"
-      },
-      "diversityScore": {
-        "title": "Diversiteitsscore",
-        "notEnoughData": "Lees minstens 3 boeken om je diversiteitsscore te zien",
-        "booksAnalyzed": "{count, plural, =0 {geen boeken geanalyseerd} one {# boek geanalyseerd} other {# boeken geanalyseerd}}",
-        "subScores": {
-          "genre": "Genre",
-          "author": "Auteur",
-          "era": "Tijdperk",
-          "language": "Taal"
-        }
+        "empty": "Geen boeken in behandeling. Begin er een te lezen om het hier te zien."
       },
       "highlightOfTheDay": {
         "title": "Markering van de dag",
         "empty": "Markeer passages tijdens het lezen om ze hier te zien"
       },
-      "libraryOverview": {
-        "title": "Bibliotheekoverzicht",
-        "empty": "Je bibliotheek is leeg. Voeg wat boeken toe om te beginnen.",
-        "addedThisYear": "+{count} toegevoegd dit jaar",
-        "stats": {
-          "books": "Boeken",
-          "authors": "Auteurs",
-          "series": "Reeksen",
-          "storage": "Opslag"
-        }
-      },
-      "longWait": {
-        "title": "Het lange wachten",
-        "empty": "Geen boeken in de wacht. Je bent overal aan begonnen!",
-        "daysWaiting": "dagen wachten",
-        "pages": "{count, plural, =0 {geen pagina's} one {# pagina} other {# pagina's}}",
-        "startReading": "Begin met lezen"
-      },
-      "monthlyChallenge": {
-        "title": "Maandelijkse uitdaging",
-        "complete": "Voltooid!"
-      },
-      "neglectedGems": {
-        "title": "Vergeten pareltjes",
-        "empty": "Al je best beoordeelde boeken zijn gelezen!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d wachten",
-        "queued": "In wachtrij",
-        "addToQueue": "Toevoegen aan wachtrij",
-        "shuffle": "Schudden"
-      },
-      "readingDna": {
-        "title": "Lees-DNA",
-        "notEnoughData": "Lees minstens 5 boeken om je Lees-DNA te ontgrendelen",
-        "basedOn": "{count, plural, =0 {Gebaseerd op geen boeken} one {Gebaseerd op # boek} other {Gebaseerd op # boeken}}",
-        "traits": {
-          "length": "Lengte",
-          "variety": "Variatie",
-          "rhythm": "Ritme",
-          "time": "Tijd",
-          "speed": "Snelheid"
-        }
-      },
       "readingGoal": {
-        "title": "Leesdoel {year}",
-        "setGoalPrompt": "Stel een leesdoel in om je voortgang te volgen",
         "setGoal": "Doel instellen",
         "booksPerYear": "Boeken per jaar",
-        "ofGoal": "van {goal}",
-        "percentComplete": "{percentage}% voltooid",
         "editGoal": "Doel bewerken"
-      },
-      "readingRhythm": {
-        "title": "Leesritme",
-        "empty": "Begin met lezen om je ritme vorm te zien krijgen",
-        "activeDays": "{count, plural, =0 {geen actieve dagen} one {# actieve dag} other {# actieve dagen}}",
-        "consistency": "{activeDays} · {percent}% consistentie",
-        "avgPerDay": "gem. {time}/dag"
-      },
-      "readingStreak": {
-        "title": "Leesreeks",
-        "empty": "Lees vandaag om je reeks te starten",
-        "streakLabel": "{count, plural, =0 {dag reeks} one {dag reeks} other {dagen reeks}}",
-        "best": "{count, plural, =0 {Beste: # dag} one {Beste: # dag} other {Beste: # dagen}}",
-        "lastSevenDays": "Laatste 7 dagen"
-      },
-      "yearProjection": {
-        "title": "Jaarprognose",
-        "books": "boeken",
-        "trendUp": "Stijgende trend",
-        "trendDown": "Dalende trend",
-        "trendSteady": "Gelijkmatig tempo",
-        "pages": "pagina's",
-        "hours": "uur",
-        "readCount": "{count} gelezen",
-        "daysLeft": "{count}d resterend"
       }
     }
   },
@@ -12762,7 +12654,6 @@
     },
     "dashboard": {
       "customize": "Dashboard aanpassen",
-      "allShelvesHidden": "Alle planken zijn verborgen.",
       "greeting": {
         "night": "Goedenacht,",
         "morning": "Goedemorgen,",

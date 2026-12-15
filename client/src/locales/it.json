@@ -12572,9 +12572,7 @@
     "common": {
       "failedToLoad": "Impossibile caricare",
       "retry": "Riprova",
-      "untitled": "Senza titolo",
-      "cover": "Copertina",
-      "bookCover": "Copertina del libro"
+      "untitled": "Senza titolo"
     },
     "libraryLoad": {
       "errorTitle": "Impossibile caricare le tue librerie",
@@ -12593,25 +12591,12 @@
       }
     },
     "settings": {
-      "title": "Personalizza la dashboard",
-      "preferencesTitle": "Preferenze pannello impostazioni",
-      "tabs": {
-        "widgets": "Widget",
-        "shelves": "Scaffali"
-      },
       "widgetNames": {
         "readingStreak": "Continuità di lettura",
         "currentlyReading": "Attualmente sto leggendo",
         "readingGoal": "Obiettivo di lettura",
-        "readingDna": "DNA di lettura",
         "monthlyChallenge": "Sfida mensile",
-        "highlightOfTheDay": "Passaggio del giorno",
-        "neglectedGems": "Gemme trascurate",
-        "readingRhythm": "Ritmo di lettura",
-        "diversityScore": "Punteggio di diversità",
-        "libraryOverview": "Panoramica della biblioteca",
-        "yearProjection": "Proiezione annuale",
-        "longWait": "La lunga attesa"
+        "highlightOfTheDay": "Passaggio del giorno"
       },
       "shelfNames": {
         "recentlyAdded": "Aggiunto di recente",
@@ -12639,21 +12624,12 @@
         "title": "Librerie dashboard",
         "description": "Scegli quali biblioteche contribuiscono con libri e dati di lettura a questa dashboard.",
         "allLibraries": "Tutte le biblioteche accessibili",
-        "summaryNone": "Nessuna biblioteca selezionata",
-        "summaryCount": "{count, plural, one {# biblioteca in più} other {# biblioteche in più}}",
         "required": "Seleziona almeno una biblioteca."
       },
       "shelfRows": {
         "label": "File di libri",
-        "option": "{count, plural, one {Una fila di libri} many {# righe di libri} other {# righe di libri}}",
-        "hint": "Imposta il numero di righe di libri visualizzate su ogni scaffale. Gli schermi stretti ne mostrano al massimo due."
-      },
-      "reorderHintWidget": "Trascina per riordinare. Seleziona per mostrare o nascondere un widget.",
-      "reorderHintShelf": "Trascina per riordinare. Attiva/disattiva per mostrare o nascondere uno scaffale.",
-      "smartScope": "Ambito intelligente",
-      "noSmartScopes": "Nessun Filtro Intelligente. Creane uno dalla barra laterale.",
-      "addShelf": "Aggiungi scaffale",
-      "resetToDefaults": "Ripristina le impostazioni predefinite"
+        "option": "{count, plural, one {Una fila di libri} many {# righe di libri} other {# righe di libri}}"
+      }
     },
     "welcome": {
       "emptyTitle": "La tua biblioteca è vuota",
@@ -12665,100 +12641,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Attualmente sto leggendo",
-        "empty": "Nessun libro in corso. Inizia a leggerne uno per vederlo qui.",
-        "continueReading": "Continua a leggere"
-      },
-      "diversityScore": {
-        "title": "Punteggio di diversità",
-        "notEnoughData": "Leggi almeno 3 libri per vedere il tuo punteggio di diversità",
-        "booksAnalyzed": "{count, plural, =0 {nessun libro analizzato} one {# libro analizzato} other {# libri analizzati} many {# libri analizzati}}",
-        "subScores": {
-          "genre": "Genere",
-          "author": "Autore",
-          "era": "Epoca",
-          "language": "Lang"
-        }
+        "empty": "Nessun libro in corso. Inizia a leggerne uno per vederlo qui."
       },
       "highlightOfTheDay": {
         "title": "Passaggio del giorno",
         "empty": "Evidenzia i passaggi durante la lettura per vederli qui"
       },
-      "libraryOverview": {
-        "title": "Panoramica della biblioteca",
-        "empty": "La tua biblioteca è vuota. Aggiungi alcuni libri per iniziare.",
-        "addedThisYear": "+{count} aggiunto quest'anno",
-        "stats": {
-          "books": "Libri",
-          "authors": "Autori",
-          "series": "Serie",
-          "storage": "Stoccaggio"
-        }
-      },
-      "longWait": {
-        "title": "La lunga attesa",
-        "empty": "Nessun libro in attesa. Hai iniziato tutto!",
-        "daysWaiting": "giorni di attesa",
-        "pages": "{count, plural, =0 {nessuna pagina} one {# pagina} other {# pagine} many {# pagine}}",
-        "startReading": "Inizia a leggere"
-      },
-      "monthlyChallenge": {
-        "title": "Sfida mensile",
-        "complete": "Completo!"
-      },
-      "neglectedGems": {
-        "title": "Gemme trascurate",
-        "empty": "Tutti i tuoi libri più votati sono stati letti!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d in attesa",
-        "queued": "In coda",
-        "addToQueue": "Aggiungi alla coda",
-        "shuffle": "Mescola"
-      },
-      "readingDna": {
-        "title": "DNA di lettura",
-        "notEnoughData": "Leggi almeno 5 libri per sbloccare il tuo DNA della lettura",
-        "basedOn": "{count, plural, =0 {Basato su nessun libro} one {Basato su # libro} other {Basato su # libri} many {Basato su # libri}}",
-        "traits": {
-          "length": "Lunghezza",
-          "variety": "Varietà",
-          "rhythm": "Ritmo",
-          "time": "Tempo",
-          "speed": "Velocità"
-        }
-      },
       "readingGoal": {
-        "title": "Obiettivo di lettura {year}",
-        "setGoalPrompt": "Imposta un obiettivo di lettura per monitorare i tuoi progressi",
         "setGoal": "Stabilisci l'obiettivo",
         "booksPerYear": "Libri all'anno",
-        "ofGoal": "di {goal}",
-        "percentComplete": "{percentage}% completato",
         "editGoal": "Modifica obiettivo"
-      },
-      "readingRhythm": {
-        "title": "Ritmo di lettura",
-        "empty": "Inizia a leggere per vedere il tuo ritmo prendere forma",
-        "activeDays": "{count, plural, =0 {nessun giorno attivo} one {# giornata attiva} other {# giorni attivi} many {# giorni attivi}}",
-        "consistency": "{activeDays} · {percent}% di consistenza",
-        "avgPerDay": "media {time}/giorno"
-      },
-      "readingStreak": {
-        "title": "Continuità di lettura",
-        "empty": "Leggi oggi per iniziare la tua serie di letture consecutive",
-        "streakLabel": "{count, plural, =0 {serie di giorni} one {serie di giorni} other {giorni consecutivi} many {giorni consecutivi}}",
-        "best": "{count, plural, =0 {Migliore: # giorno} one {Migliore: # giorno} other {Migliore: # giorni} many {Migliore: # giorni}}",
-        "lastSevenDays": "Ultimi 7 giorni"
-      },
-      "yearProjection": {
-        "title": "Proiezione annuale",
-        "books": "libri",
-        "trendUp": "Tendenza in alto",
-        "trendDown": "Tendenza al ribasso",
-        "trendSteady": "Ritmo costante",
-        "pages": "pagine",
-        "hours": "ore",
-        "readCount": "{count} leggi",
-        "daysLeft": "{count}d rimasto"
       }
     }
   },
@@ -16714,7 +16606,6 @@
     },
     "dashboard": {
       "customize": "Personalizza il cruscotto",
-      "allShelvesHidden": "Tutti gli scaffali sono nascosti.",
       "greeting": {
         "night": "Buona notte,",
         "morning": "buongiorno,",

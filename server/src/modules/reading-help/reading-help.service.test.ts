@@ -169,6 +169,7 @@ describe('ReadingHelpService', () => {
       ['a question with a term', question({ term: 'Darcy' })],
       ['a question with a scope', question({ scope: 'chapter' })],
       ['a term with a question', term({ question: 'Who?' })],
+      ['a recap beat with two passages', term({ kind: 'recap-beat', term: undefined, passages: ['P', 'Q'] })],
       ['a recap stop with notes', term({ kind: 'recap-stop', term: undefined, passages: ['P'], notes: ['N'] })],
     ])('refuses %s', async (_label, request) => {
       const { service, stream } = setup();

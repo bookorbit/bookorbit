@@ -73,6 +73,14 @@ export type SeriesMemberRow = SeriesVolumeMember & {
   title: string | null;
 };
 
+export type SeriesLadderRow = {
+  id: number;
+  name: string;
+  expectedBookCount: number | null;
+  members: SeriesMemberRow[];
+  membersTruncated: boolean;
+};
+
 export type SeriesFacetRow = {
   all: number;
   notStarted: number;
@@ -313,6 +321,27 @@ export class SeriesRepository {
       default:
         return facets.all;
     }
+  }
+
+  /** A few series by id with their members, for a page that draws their ladders outside the list. */
+  async findLadderRows(params: {
+    seriesIds: number[];
+    userId: number;
+    libraryIds: number[];
+    contentFilters?: ContentFilterRules;
+  }): Promise<SeriesLadderRow[]> {
+    if (params.seriesIds.length === 0 || params.libraryIds.length === 0) return [];
+    const [rows, members] = await Promise.all([
+      this.db
+        .select({ id: bookSeries.id, name: bookSeries.name, expectedBookCount: bookSeries.expectedBookCount })
+        .from(bookSeries)
+        .where(and(inArray(bookSeries.id, params.seriesIds), eq(bookSeries.kind, 'books'))),
+      this.fetchSeriesMembers(params.seriesIds, params.libraryIds, params.userId, params.contentFilters),
+    ]);
+    return rows.flatMap((row) => {
+      const held = members.get(row.id);
+      return held ? [{ ...row, members: held.rows, membersTruncated: held.truncated }] : [];
+    });
   }
 
   async countSeries(params: { libraryIds: number[]; contentFilters?: ContentFilterRules }): Promise<SeriesKindCounts> {

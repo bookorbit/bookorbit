@@ -18,6 +18,13 @@ type UpNextInSeriesRow = { id: number };
 export interface ScrollerSelectionOptions {
   excludeAudioOnly?: boolean;
 }
+export interface RecentArrival {
+  id: number;
+  addedAt: Date;
+  /** The magazine the book is an issue of, null for every other book. */
+  seriesId: number | null;
+  seriesName: string | null;
+}
 type RandomCandidateRow = { sampleIndex: number; id: number };
 const AUDIO_FORMATS = BOOK_FORMATS.filter(isAudioFormat);
 const CONTINUE_SCROLLER_EXCLUDED_READ_STATUSES = ['unread', 'read', 'skimmed', 'abandoned'] as const satisfies readonly ReadStatus[];
@@ -56,6 +63,20 @@ export class DashboardRepository {
       .limit(limit);
 
     return rows.map((row) => row.id);
+  }
+
+  /** The latest books with the magazine each issue belongs to, newest first. */
+  async findRecentArrivals(accessibleLibraryIds: number[], limit: number, contentFilters?: ContentFilterRules): Promise<RecentArrival[]> {
+    if (accessibleLibraryIds.length === 0) return [];
+    const cfClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
+    return this.db
+      .select({ id: books.id, addedAt: books.addedAt, seriesId: bookSeries.id, seriesName: bookSeries.name })
+      .from(books)
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .leftJoin(bookSeries, and(eq(bookSeries.id, bookMetadata.seriesId), eq(bookSeries.kind, 'periodical')))
+      .where(and(inArray(books.libraryId, accessibleLibraryIds), ...cfClauses))
+      .orderBy(desc(books.addedAt), desc(books.id))
+      .limit(limit);
   }
 
   /**

@@ -364,6 +364,45 @@ describe('DashboardWidgetService', () => {
     });
   });
 
+  describe('getHighlightWithOthers', () => {
+    function withHighlights(total: number) {
+      const made = makeService();
+      made.libraryService.findAccessibleLibraryIds.mockResolvedValue([7]);
+      made.widgetRepo.getAnnotationCount.mockResolvedValue(total);
+      made.widgetRepo.getAnnotationByOffset.mockImplementation((_userId: number, _libraries: number[], offset: number) =>
+        Promise.resolve({
+          annotationId: offset,
+          text: `Highlight ${offset}`,
+          note: null,
+          bookTitle: 'Book',
+          bookId: 1,
+          hasCover: false,
+          chapterTitle: null,
+          createdAt: '',
+        }),
+      );
+      return made;
+    }
+
+    it('spreads a bounded number of highlights over the whole collection, today first', async () => {
+      const { service } = withHighlights(500);
+
+      const today = await service.getHighlightOfTheDay(makeUser());
+      const highlight = await service.getHighlightWithOthers(makeUser());
+
+      expect(highlight?.annotationId).toBe(today?.annotationId);
+      const offsets = [highlight!, ...highlight!.others!].map((item) => item.annotationId);
+      expect(new Set(offsets).size).toBe(10);
+    });
+
+    it('never repeats one for a reader with few, and answers null for a reader with none', async () => {
+      const few = await withHighlights(3).service.getHighlightWithOthers(makeUser());
+      expect(new Set([few!, ...few!.others!].map((item) => item.annotationId)).size).toBe(3);
+
+      await expect(withHighlights(0).service.getHighlightWithOthers(makeUser())).resolves.toBeNull();
+    });
+  });
+
   describe('getHighlights', () => {
     it('prefers highlights from other books after the daily highlight', async () => {
       const { service, widgetRepo, libraryService } = makeService();
@@ -1001,37 +1040,6 @@ describe('DashboardWidgetService', () => {
       await service.getReadingDna(denver());
 
       expect(widgetRepo.getReadingDnaData).toHaveBeenCalledWith(42, [1], expect.any(Date), 'America/Denver', EMPTY_CONTENT_FILTER_RULES);
-    });
-  });
-
-  describe('getWidgets', () => {
-    it('resolves several widgets in one call', async () => {
-      const { service, widgetRepo, libraryService } = makeService();
-      libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
-      widgetRepo.countCompletedBooks.mockResolvedValue(4);
-      widgetRepo.getLibraryOverview.mockResolvedValue({ totalBooks: 100, formats: [] });
-
-      const response = await service.getWidgets(['reading-goal', 'library-overview'], makeUser());
-
-      expect(response.items).toHaveLength(2);
-      expect(response.items.map((item) => item.type)).toEqual(['reading-goal', 'library-overview']);
-      expect(response.items.every((item) => item.failed)).toBe(false);
-      expect(response.items[0]?.data).toMatchObject({ completedBooks: 4 });
-    });
-
-    it('isolates a failing widget so the rest of the dashboard still loads', async () => {
-      const { service, widgetRepo, libraryService } = makeService();
-      libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
-      widgetRepo.countCompletedBooks.mockRejectedValue(new Error('statement timeout'));
-      widgetRepo.getLibraryOverview.mockResolvedValue({ totalBooks: 100, formats: [] });
-
-      const response = await service.getWidgets(['reading-goal', 'library-overview'], makeUser());
-
-      const readingGoal = response.items.find((item) => item.type === 'reading-goal');
-      const libraryOverview = response.items.find((item) => item.type === 'library-overview');
-      expect(readingGoal).toMatchObject({ failed: true, data: null });
-      expect(libraryOverview?.failed).toBe(false);
-      expect(libraryOverview?.data).toBeTruthy();
     });
   });
 });

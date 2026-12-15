@@ -9,10 +9,6 @@ const fetchCurrentlyReading = vi.fn<() => Promise<CurrentlyReadingWidgetData>>()
 vi.mock('@/features/dashboard/api/dashboard-widget.api', () => ({
   fetchCurrentlyReading: () => fetchCurrentlyReading(),
 }))
-vi.mock('vue-router', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vue-router')>()),
-  useRouter: () => ({ push: vi.fn<(...args: unknown[]) => void>() }),
-}))
 vi.mock('@/features/book/composables/useCoverVersions', () => ({
   useCoverVersions: () => ({ coverUrl: () => '/cover.jpg' }),
 }))
@@ -92,16 +88,94 @@ describe('CurrentlyReadingWidget credit line', () => {
     const wrapper = mountWidget('pdf', { title: 'scan', authors: [], seriesName: 'Amazing Stories', issue: july })
     await flushPromises()
 
-    expect(wrapper.get('p').text()).toBe('Amazing Stories · July 1928')
+    expect(wrapper.text()).toContain('Amazing Stories · July 1928')
   })
 
   it('keeps the authors where there are some, and no line where there is neither', async () => {
     const withAuthors = mountWidget('pdf', { seriesName: 'Amazing Stories', issue: july })
     await flushPromises()
-    expect(withAuthors.get('p').text()).toBe('Brian K. Vaughan')
+    expect(withAuthors.text()).toContain('Brian K. Vaughan')
+    expect(withAuthors.text()).not.toContain('July 1928')
 
     const without = mountWidget('epub', { authors: [] })
     await flushPromises()
-    expect(without.find('p').exists()).toBe(false)
+    expect(without.findAll('p')).toHaveLength(1)
+  })
+})
+
+describe('CurrentlyReadingWidget', () => {
+  const HOUR = 3600
+
+  async function mountBooks(books: Partial<CurrentlyReadingBook>[], dailySeconds = 0) {
+    i18n.global.locale.value = 'en'
+    fetchCurrentlyReading.mockResolvedValue({
+      books: books.map((overrides, index) => ({ ...book('epub'), bookId: index + 1, title: `Book ${index + 1}`, ...overrides })),
+      dailySeconds,
+    } as CurrentlyReadingWidgetData)
+    const wrapper = mount(CurrentlyReadingWidget, {
+      global: { stubs: { BookCoverSurface: CoverSurfaceStub, BookCoverArtwork: CoverArtworkStub, RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  const linkTo = (wrapper: Awaited<ReturnType<typeof mountBooks>>, label: string) =>
+    wrapper
+      .findAllComponents(RouterLinkStub)
+      .find((link) => link.text() === label)
+      ?.props('to')
+
+  it('steps through the open books and comes round again', async () => {
+    const wrapper = await mountBooks([{}, {}, {}])
+    const title = () => wrapper.get('h3').text()
+
+    expect(wrapper.text()).toContain('1 of 3')
+    await wrapper.get('button[aria-label="Next"]').trigger('click')
+    expect(title()).toBe('Book 2')
+    expect(wrapper.text()).toContain('2 of 3')
+
+    await wrapper.get('button[aria-label="Previous"]').trigger('click')
+    await wrapper.get('button[aria-label="Previous"]').trigger('click')
+    expect(title()).toBe('Book 3')
+  })
+
+  it('has no steps for a single book', async () => {
+    expect((await mountBooks([{}])).find('button[aria-label="Next"]').exists()).toBe(false)
+  })
+
+  it('says how long is left and the day it ends at this pace', async () => {
+    vi.setSystemTime(new Date('2026-12-14T12:00:00Z'))
+    try {
+      const wrapper = await mountBooks([{ secondsLeft: 3 * HOUR }], HOUR)
+
+      expect(wrapper.text()).toContain('3h left')
+      expect(wrapper.text()).toContain('Done by Thursday')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('names no day without a pace, or for a book that is months away', async () => {
+    expect((await mountBooks([{ secondsLeft: 3 * HOUR }])).text()).not.toContain('Done by')
+    const slow = await mountBooks([{ secondsLeft: 40 * HOUR }], 60)
+    expect(slow.text()).not.toMatch(/Done by|About/)
+  })
+
+  it('falls back to the percentage when the time left is not known', async () => {
+    expect((await mountBooks([{ progress: 41.6, secondsLeft: null }])).text()).toContain('42% read')
+  })
+
+  it('opens the text with Continue and the audio with Listen when a book has both', async () => {
+    const wrapper = await mountBooks([{ readFileId: 9, readFileFormat: 'epub', audioFileId: 12, audioFileFormat: 'm4b' }])
+
+    expect(linkTo(wrapper, 'Continue')).toEqual({ name: 'reader', params: { bookId: 1, fileId: 9 }, query: { format: 'epub' } })
+    expect(linkTo(wrapper, 'Listen')).toEqual({ name: 'reader', params: { bookId: 1, fileId: 12 }, query: { format: 'm4b' } })
+  })
+
+  it('continues an audiobook without offering to listen to it twice', async () => {
+    const wrapper = await mountBooks([{ readFileId: null, readFileFormat: null, audioFileId: 12, audioFileFormat: 'm4b' }])
+
+    expect(linkTo(wrapper, 'Continue')).toEqual({ name: 'reader', params: { bookId: 1, fileId: 12 }, query: { format: 'm4b' } })
+    expect(linkTo(wrapper, 'Listen')).toBeUndefined()
   })
 })

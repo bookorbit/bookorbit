@@ -9293,9 +9293,7 @@
     "common": {
       "failedToLoad": "Lataaminen epäonnistui",
       "retry": "Yritä Uudelleen",
-      "untitled": "Nimetön",
-      "cover": "Kansi",
-      "bookCover": "Varaa kansi"
+      "untitled": "Nimetön"
     },
     "libraryLoad": {
       "errorTitle": "Kirjastoja ei voitu ladata",
@@ -9314,25 +9312,12 @@
       }
     },
     "settings": {
-      "title": "Muokkaa Kojelautaa",
-      "preferencesTitle": "Kojelaudan asetukset",
-      "tabs": {
-        "widgets": "Widgetit",
-        "shelves": "Hyllyt"
-      },
       "widgetNames": {
         "readingStreak": "Luetaan Putkea",
         "currentlyReading": "Tällä hetkellä Luetaan",
         "readingGoal": "Luetaan Tavoitetta",
-        "readingDna": "DNA:n Lukeminen",
         "monthlyChallenge": "Kuukausittainen Haaste",
-        "highlightOfTheDay": "Päivän korostus",
-        "neglectedGems": "Neglected Gems",
-        "readingRhythm": "Luetaan Rytmiä",
-        "diversityScore": "Monimuotoisuus Pisteet",
-        "libraryOverview": "Kirjaston Yleiskatsaus",
-        "yearProjection": "Vuoden Projektio",
-        "longWait": "Pitkä Odotus"
+        "highlightOfTheDay": "Päivän korostus"
       },
       "shelfNames": {
         "recentlyAdded": "Viimeksi Lisätty",
@@ -9360,21 +9345,12 @@
         "title": "Dashboardin kirjastot",
         "description": "Valitse, mitkä kirjastot toimittavat kirjoja ja lukevat tietoja tähän hallintapaneeliin.",
         "allLibraries": "Kaikki käytettävissä olevat kirjastot",
-        "summaryNone": "Kirjastoja ei valittu",
-        "summaryCount": "{count, plural, one {# kirjasto} other {# kirjastoa}}",
         "required": "Valitse vähintään yksi kirjasto."
       },
       "shelfRows": {
         "label": "Kirjojen rivit",
-        "option": "{count, plural, one {Yksi rivi kirjoja} other {# riviä kirjoja}}",
-        "hint": "Määritä kuinka monta riviä kirjoja kukin hylly näyttää. Kapeat näytöt näyttävät korkeintaan kaksi."
-      },
-      "reorderHintWidget": "Vedä järjestääksesi. Vaihda näyttääksesi tai piilottaaksesi widgetin.",
-      "reorderHintShelf": "Vedä järjestääksesi. Vaihda näyttääksesi tai piilottaaksesi hyllyn.",
-      "smartScope": "Älykäs Laajuus",
-      "noSmartScopes": "Älykkäitä kopioita ei vielä. Luo sellainen sivupalkista.",
-      "addShelf": "Lisää hylly",
-      "resetToDefaults": "Palauta oletukset"
+        "option": "{count, plural, one {Yksi rivi kirjoja} other {# riviä kirjoja}}"
+      }
     },
     "welcome": {
       "emptyTitle": "Kirjastosi on tyhjä",
@@ -9386,100 +9362,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Tällä hetkellä Luetaan",
-        "empty": "Ei kirjoja käynnissä. Aloita lukeminen nähdäksesi ne täällä.",
-        "continueReading": "Jatka lukemista"
-      },
-      "diversityScore": {
-        "title": "Monimuotoisuus Pisteet",
-        "notEnoughData": "Lue vähintään 3 kirjaa nähdäksesi monimuotoisuutesi pisteet",
-        "booksAnalyzed": "{count, plural, =0 {mitään kirjoja ei analysoitu} one {# kirja analysoitu} other {# kirjoja analysoitu}}",
-        "subScores": {
-          "genre": "Lajityyppi",
-          "author": "Tekijä",
-          "era": "Aikakausi",
-          "language": "Lang"
-        }
+        "empty": "Ei kirjoja käynnissä. Aloita lukeminen nähdäksesi ne täällä."
       },
       "highlightOfTheDay": {
         "title": "Päivän korostus",
         "empty": "Korosta kohdat lukemassa nähdäksesi ne täällä"
       },
-      "libraryOverview": {
-        "title": "Kirjaston Yleiskatsaus",
-        "empty": "Kirjastosi on tyhjä. Lisää joitakin kirjoja päästäksesi alkuun.",
-        "addedThisYear": "+{count} lisätty tänä vuonna",
-        "stats": {
-          "books": "Kirjat",
-          "authors": "Tekijät",
-          "series": "Sarja",
-          "storage": "Tallennustila"
-        }
-      },
-      "longWait": {
-        "title": "Pitkä Odotus",
-        "empty": "Ei kirjoja odottaa. Olet aloittanut kaiken!",
-        "daysWaiting": "päivää odottaa",
-        "pages": "{count, plural, =0 {ei sivuja} one {# sivu} other {# sivua}}",
-        "startReading": "Aloita Lukeminen"
-      },
-      "monthlyChallenge": {
-        "title": "Kuukausittainen Haaste",
-        "complete": "Complete!"
-      },
-      "neglectedGems": {
-        "title": "Neglected Gems",
-        "empty": "Kaikki parhaiksi arvioidut kirjat on luettu!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d odottaa",
-        "queued": "Jonossa",
-        "addToQueue": "Lisää jonoon",
-        "shuffle": "Sekoita"
-      },
-      "readingDna": {
-        "title": "DNA:n Lukeminen",
-        "notEnoughData": "Lue vähintään 5 kirjaa avataksesi luku-DNA:n",
-        "basedOn": "{count, plural, =0 {Ei kirjoja} one {Perustuu # kirjaan} other {Perustuu # kirjoihin}}",
-        "traits": {
-          "length": "Pituus",
-          "variety": "Lajike",
-          "rhythm": "Rytmi",
-          "time": "Aika",
-          "speed": "Nopeus"
-        }
-      },
       "readingGoal": {
-        "title": "Luetaan Tavoitetta {year}",
-        "setGoalPrompt": "Aseta lukemisen tavoite seuraamaan edistymistäsi",
         "setGoal": "Aseta tavoite",
         "booksPerYear": "Kirjoja vuodessa",
-        "ofGoal": "of {goal}",
-        "percentComplete": "{percentage}% complete",
         "editGoal": "Muokkaa tavoitetta"
-      },
-      "readingRhythm": {
-        "title": "Luetaan Rytmiä",
-        "empty": "Aloita lukeminen nähdäksesi rytmiesi muodon",
-        "activeDays": "{count, plural, =0 {ei aktiivisia päiviä} one {# aktiivinen päivä} other {# aktiivisia päiviä}}",
-        "consistency": "{activeDays} · {percent}% johdonmukaisuus",
-        "avgPerDay": "avg {time}/vrk"
-      },
-      "readingStreak": {
-        "title": "Luetaan Putkea",
-        "empty": "Lue tänään aloittaaksesi putkesi",
-        "streakLabel": "{count, plural, =0 {päivän putki} one {päivän putki} other {päivän putki}}",
-        "best": "{count, plural, =0 {Paras: # päivä} one {Paras: # päivä} other {Paras: # päivää}}",
-        "lastSevenDays": "Viimeiset 7 päivää"
-      },
-      "yearProjection": {
-        "title": "Vuoden Projektio",
-        "books": "kirjat",
-        "trendUp": "Nousu ylös",
-        "trendDown": "Nousussa",
-        "trendSteady": "Vakaa tahti",
-        "pages": "sivut",
-        "hours": "tuntia",
-        "readCount": "{count} luettu",
-        "daysLeft": "{count}pp jäljellä"
       }
     }
   },
@@ -12680,7 +12572,6 @@
     },
     "dashboard": {
       "customize": "Muokkaa kojelautaa",
-      "allShelvesHidden": "Kaikki hyllyt ovat piilossa.",
       "greeting": {
         "night": "Hyvää yötä",
         "morning": "Hyvää huomenta,",

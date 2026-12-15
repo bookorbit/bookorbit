@@ -9295,9 +9295,7 @@
     "common": {
       "failedToLoad": "載入失敗",
       "retry": "重試",
-      "untitled": "無標題",
-      "cover": "封面",
-      "bookCover": "書籍封面"
+      "untitled": "無標題"
     },
     "libraryLoad": {
       "errorTitle": "書庫載入失敗",
@@ -9316,25 +9314,12 @@
       }
     },
     "settings": {
-      "title": "自定義面板",
-      "preferencesTitle": "面板偏好設定",
-      "tabs": {
-        "widgets": "小部件",
-        "shelves": "架子"
-      },
       "widgetNames": {
         "readingStreak": "閱讀連續記錄",
         "currentlyReading": "正在閱讀",
         "readingGoal": "正在閱讀目標",
-        "readingDna": "閱讀 DNA",
         "monthlyChallenge": "每月挑戰",
-        "highlightOfTheDay": "每日劃線",
-        "neglectedGems": "被埋沒的佳作",
-        "readingRhythm": "閱讀節奏",
-        "diversityScore": "多樣性得分",
-        "libraryOverview": "書庫概覽",
-        "yearProjection": "年預測",
-        "longWait": "長等待"
+        "highlightOfTheDay": "每日劃線"
       },
       "shelfNames": {
         "recentlyAdded": "最近新增",
@@ -9362,21 +9347,12 @@
         "title": "儀表盤使用的庫",
         "description": "選擇哪些庫為該儀表盤提供書籍和閱讀資料。",
         "allLibraries": "所有可訪問的庫",
-        "summaryNone": "未選擇任何庫",
-        "summaryCount": "{count, plural, other {# 個庫}}",
         "required": "請至少選擇一個庫。"
       },
       "shelfRows": {
         "label": "書籍行數",
-        "option": "{count, plural, one {共1行書} other {共#行書}}",
-        "hint": "設定每個書架顯示的書行數。窄螢幕顯示最多兩行。"
-      },
-      "reorderHintWidget": "拖動以重新排序。切換以顯示或隱藏部件。",
-      "reorderHintShelf": "拖動以重新排序。切換以顯示或隱藏架。",
-      "smartScope": "智慧瞄準鏡",
-      "noSmartScopes": "尚無智慧書架。請從側邊欄建立。",
-      "addShelf": "新增書架",
-      "resetToDefaults": "重設為預設值"
+        "option": "{count, plural, one {共1行書} other {共#行書}}"
+      }
     },
     "welcome": {
       "emptyTitle": "您的庫為空",
@@ -9388,100 +9364,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "正在閱讀",
-        "empty": "沒有正在進行中的書籍。開始閱讀一本以檢視。",
-        "continueReading": "繼續閱讀"
-      },
-      "diversityScore": {
-        "title": "多樣性得分",
-        "notEnoughData": "閱讀至少3本書以檢視您的多樣性分數",
-        "booksAnalyzed": "{count, plural, =0 {沒有分析過的書籍} one {# 分析過的書} other {# 分析過的書}}",
-        "subScores": {
-          "genre": "流派數",
-          "author": "作者",
-          "era": "年代",
-          "language": "語言"
-        }
+        "empty": "沒有正在進行中的書籍。開始閱讀一本以檢視。"
       },
       "highlightOfTheDay": {
         "title": "每日劃線",
         "empty": "閱讀時劃線標記段落，即可在這裡檢視"
       },
-      "libraryOverview": {
-        "title": "書庫概覽",
-        "empty": "您的庫是空的。新增一些書以開始操作。",
-        "addedThisYear": "本年度新增 {count} 本",
-        "stats": {
-          "books": "書籍總數",
-          "authors": "作者",
-          "series": "系列",
-          "storage": "儲存"
-        }
-      },
-      "longWait": {
-        "title": "長等待",
-        "empty": "沒有正在等待的書籍。你已經開始了一切！",
-        "daysWaiting": "等待天數",
-        "pages": "{count, plural, =0 {沒有頁面} one {# 頁面} other {# 頁面}}",
-        "startReading": "開始閱讀"
-      },
-      "monthlyChallenge": {
-        "title": "每月挑戰",
-        "complete": "已完成！"
-      },
-      "neglectedGems": {
-        "title": "被埋沒的佳作",
-        "empty": "您所有的評分最高的書籍都已讀完！",
-        "rating": "{rating}/5 分",
-        "daysWaiting": "已等待 {count} 天",
-        "queued": "佇列中",
-        "addToQueue": "新增到佇列",
-        "shuffle": "隨機"
-      },
-      "readingDna": {
-        "title": "閱讀 DNA",
-        "notEnoughData": "閱讀至少5本書解鎖你的閱讀DNA",
-        "basedOn": "{count, plural, =0 {基於沒有書籍} one {基於# 本} other {基於# 本}}",
-        "traits": {
-          "length": "時長",
-          "variety": "多樣性",
-          "rhythm": "節奏",
-          "time": "時段",
-          "speed": "速度"
-        }
-      },
       "readingGoal": {
-        "title": "{year} 年度閱讀目標",
-        "setGoalPrompt": "設定一個讀取目標來跟蹤您的進度",
         "setGoal": "設定目標",
         "booksPerYear": "每年的書",
-        "ofGoal": "目標值：{goal}",
-        "percentComplete": "已完成 {percentage}%",
         "editGoal": "編輯目標"
-      },
-      "readingRhythm": {
-        "title": "閱讀節奏",
-        "empty": "開始閱讀，生成你的閱讀節奏資料",
-        "activeDays": "{count, plural, =0 {沒有活動日} one {# 活動日} other {# 活動日}}",
-        "consistency": "活躍天數 {activeDays}，堅持率 {percent}%",
-        "avgPerDay": "日均閱讀 {time}"
-      },
-      "readingStreak": {
-        "title": "閱讀連續記錄",
-        "empty": "咱今兒就讀起來，把那個連續天數給它練起來",
-        "streakLabel": "{count, plural, =0 {堅持天數} one {堅持天數} other {堅持天數}}",
-        "best": "{count, plural, =0 {最佳: # 天} one {最佳: # 天} other {最佳: # 天}}",
-        "lastSevenDays": "過去 7 天"
-      },
-      "yearProjection": {
-        "title": "年預測",
-        "books": "書籍",
-        "trendUp": "熱門上移",
-        "trendDown": "向下趨勢",
-        "trendSteady": "穩定速度",
-        "pages": "頁面",
-        "hours": "小時",
-        "readCount": "已讀完 {count} 本",
-        "daysLeft": "剩餘 {count} 天"
       }
     }
   },
@@ -12683,7 +12575,6 @@
     },
     "dashboard": {
       "customize": "自定義面板",
-      "allShelvesHidden": "所有架子都被隱藏。",
       "greeting": {
         "night": "晚上不錯，",
         "morning": "早上好",

@@ -56,6 +56,7 @@ describe('SeriesService', () => {
     findBookIds: vi.fn(),
     findNextReadableBook: vi.fn(),
     countSeries: vi.fn(),
+    findLadderRows: vi.fn(),
   };
 
   const bookReadService = {
@@ -103,6 +104,52 @@ describe('SeriesService', () => {
 
       await expect(service.countByKind(reqUser())).resolves.toEqual({ books: 0, periodicals: 0 });
       expect(seriesRepo.countSeries).toHaveBeenCalledWith({ libraryIds: [], contentFilters: undefined });
+    });
+  });
+
+  describe('findLadders', () => {
+    const member = (bookId: number, seriesIndex: string, status: string | null): SeriesMemberRow => ({
+      bookId,
+      seriesIndex,
+      title: null,
+      status,
+      unit: 'issue',
+      volumeIndex: null,
+    });
+
+    it('answers in the order asked for, with the missing numbers in place and the next book named', async () => {
+      seriesRepo.findLadderRows.mockResolvedValue([
+        { id: 1, name: 'One', expectedBookCount: null, members: [member(1, '1', 'read')], membersTruncated: false },
+        {
+          id: 2,
+          name: 'Two',
+          expectedBookCount: null,
+          members: [member(5, '11', 'read'), member(6, '12', 'reading'), member(7, '14', null)],
+          membersTruncated: false,
+        },
+      ]);
+
+      const ladders = await service.findLadders(reqUser(), [1, 2], [2, 3, 1], 100);
+
+      expect(seriesRepo.findLadderRows).toHaveBeenCalledWith({ seriesIds: [2, 3, 1], userId: 7, libraryIds: [1, 2], contentFilters: undefined });
+      expect(ladders.map((ladder) => ladder.seriesId)).toEqual([2, 1]);
+      expect(ladders[0]).toMatchObject({ name: 'Two', unit: 'issue', nextBookId: 6, ownedCount: 3, finishedCount: 1, missingCount: 1 });
+      expect(ladders[0]!.slots.map((slot) => [slot.index, slot.bookId])).toEqual([
+        [11, 5],
+        [12, 6],
+        [13, null],
+        [14, 7],
+      ]);
+      expect(ladders[1]!.nextBookId).toBeNull();
+    });
+
+    it('stops at the slot limit', async () => {
+      const members = Array.from({ length: 10 }, (_, index) => member(index + 1, String(index + 1), null));
+      seriesRepo.findLadderRows.mockResolvedValue([{ id: 1, name: 'One', expectedBookCount: null, members, membersTruncated: false }]);
+
+      const [ladder] = await service.findLadders(reqUser(), [1], [1], 4);
+
+      expect(ladder!.slots).toHaveLength(4);
     });
   });
 

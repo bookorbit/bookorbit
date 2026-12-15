@@ -1,116 +1,129 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Highlighter, ExternalLink } from '@lucide/vue'
-import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
+import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
+import { RefreshCw } from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
-import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
-import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
-import BookCoverSurface from '@/features/book/components/BookCoverSurface.vue'
-import { useHighlightOfTheDayWidget } from '../../composables/useHighlightOfTheDayWidget'
+import { fetchHighlightOfTheDay } from '../../api/dashboard-widget.api'
+import { useFitText } from '../../composables/useFitText'
+import { useWidgetData } from '../../composables/useWidgetData'
+import { WIDGET_ICON_ACTION } from '../../lib/widget-actions'
+import WidgetCard from '../WidgetCard.vue'
+import WidgetCover from '../WidgetCover.vue'
 
-const { data, loading, error } = useHighlightOfTheDayWidget()
+const TEXT_SIZES = { min: 13, max: 34 }
+
 const { t } = useI18n()
-const { coverUrl } = useCoverVersions()
+const { data, loading, error, refresh } = useWidgetData(fetchHighlightOfTheDay)
 
-const PREVIEW_LENGTH = 200
-const preview = computed(() => {
-  const text = data.value?.text ?? ''
-  const characters = Array.from(text)
-  const truncated = characters.length > PREVIEW_LENGTH
-  return { text: truncated ? characters.slice(0, PREVIEW_LENGTH).join('') + '…' : text, truncated }
-})
+const shown = ref(0)
+const highlights = computed(() => (data.value ? [data.value, ...(data.value.others ?? [])] : []))
+const highlight = computed(() => highlights.value[shown.value % Math.max(1, highlights.value.length)] ?? null)
+const book = computed(() =>
+  highlight.value
+    ? {
+        bookId: highlight.value.bookId,
+        title: highlight.value.bookTitle,
+        authors: [],
+        hasCover: highlight.value.hasCover,
+        coverVersion: highlight.value.coverVersion,
+        fileFormat: null,
+      }
+    : null,
+)
+const bookTitle = computed(() => highlight.value?.bookTitle ?? t('dashboard.common.untitled'))
+const highlightRoute = computed(() => ({
+  name: 'book-detail',
+  params: { bookId: highlight.value?.bookId ?? 0 },
+  query: { tab: 'highlights', annotationId: highlight.value?.annotationId },
+}))
+
+const frameEl = ref<HTMLElement | null>(null)
+const quoteEl = ref<HTMLElement | null>(null)
+const { fits } = useFitText(quoteEl, frameEl, () => highlight.value?.text ?? '', TEXT_SIZES)
+
+function handleAnother() {
+  shown.value += 1
+}
 </script>
 
 <template>
-  <div class="flex h-full flex-col p-3">
-    <div class="mb-2 flex items-center gap-2 self-start">
-      <Highlighter :size="16" class="text-primary" />
-      <span class="text-[15px] font-semibold text-foreground">{{ t('dashboard.widgets.highlightOfTheDay.title') }}</span>
-    </div>
-
-    <!-- Loading -->
-    <div v-if="loading" class="flex flex-1 flex-col gap-2">
-      <div class="h-16 w-full animate-pulse rounded-xs bg-muted" />
-      <div class="h-3 w-2/3 animate-pulse rounded-xs bg-muted" />
-    </div>
-
-    <!-- Error -->
-    <div v-else-if="error" class="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-      {{ t('dashboard.common.failedToLoad') }}
-    </div>
-
-    <!-- Empty -->
-    <div v-else-if="!data" class="flex flex-1 flex-col items-center justify-center gap-2">
-      <div class="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-        <Highlighter :size="16" class="text-muted-foreground" />
-      </div>
-      <p class="text-center text-xs text-muted-foreground">{{ t('dashboard.widgets.highlightOfTheDay.empty') }}</p>
-    </div>
-
-    <!-- Quote -->
-    <div v-else class="flex flex-1 flex-col justify-between gap-2 overflow-hidden">
-      <blockquote
-        dir="auto"
-        class="overflow-y-auto wrap-anywhere border-s-2 border-primary/40 py-1 ps-3 text-xs leading-relaxed text-foreground italic [scrollbar-width:thin]"
+  <WidgetCard
+    type="highlight-of-the-day"
+    :title="t('dashboard.widgets.highlightOfTheDay.title')"
+    :loading="loading && !data"
+    :error="error && !data"
+    :empty="highlight ? null : t('dashboard.widgets.highlightOfTheDay.empty')"
+    :glow="book"
+    @retry="refresh"
+  >
+    <template #side>
+      <button
+        v-if="highlights.length > 1"
+        type="button"
+        :title="t('dashboard.widgets.highlightOfTheDay.another')"
+        :aria-label="t('dashboard.widgets.highlightOfTheDay.another')"
+        :class="[WIDGET_ICON_ACTION, '-me-1.5']"
+        @click="handleAnother"
       >
-        "{{ preview.text }}"
-      </blockquote>
-      <DialogRoot v-if="preview.truncated">
-        <DialogTrigger as-child>
-          <button
-            type="button"
-            class="min-h-8 shrink-0 self-start rounded-sm text-start text-xs font-medium text-foreground underline decoration-primary/60 underline-offset-2 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {{ t('dashboard.widgets.highlightOfTheDay.readFull') }}
-          </button>
-        </DialogTrigger>
-        <DialogPortal>
-          <DialogOverlay class="fixed inset-0 z-50 bg-scrim" />
-          <DialogContent
-            class="fixed start-1/2 top-1/2 z-50 flex max-h-[min(85dvh,36rem)] w-[calc(100%-2rem)] max-w-lg -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xl outline-none ltr:-translate-x-1/2 rtl:translate-x-1/2"
-          >
-            <DialogTitle dir="auto" class="wrap-anywhere text-base font-semibold">
-              {{ data.bookTitle ?? t('dashboard.common.untitled') }}
-            </DialogTitle>
-            <DialogDescription class="sr-only">{{ t('dashboard.widgets.highlightOfTheDay.title') }}</DialogDescription>
-            <blockquote
-              dir="auto"
-              tabindex="0"
-              class="min-h-0 overflow-y-auto whitespace-pre-wrap wrap-anywhere rounded-sm text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        <RefreshCw :size="15" aria-hidden="true" />
+      </button>
+    </template>
+
+    <div v-if="highlight && book" class="flex min-h-0 flex-1 flex-col gap-2.5">
+      <div ref="frameEl" class="relative flex min-h-0 flex-1 items-center">
+        <blockquote
+          ref="quoteEl"
+          dir="auto"
+          class="w-full [font-family:'New_York',ui-serif,'Iowan_Old_Style',Georgia,serif] leading-[1.28] tracking-[-0.008em] text-pretty wrap-anywhere text-foreground"
+          :class="fits ? '' : 'line-clamp-6'"
+          aria-live="polite"
+        >
+          {{ highlight.text }}
+        </blockquote>
+        <DialogRoot v-if="!fits">
+          <DialogTrigger as-child>
+            <button
+              type="button"
+              :aria-label="t('dashboard.widgets.highlightOfTheDay.readFull')"
+              :title="t('dashboard.widgets.highlightOfTheDay.readFull')"
+              class="absolute inset-0 cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            />
+          </DialogTrigger>
+          <DialogPortal>
+            <DialogOverlay class="fixed inset-0 z-50 bg-scrim" />
+            <DialogContent
+              class="fixed start-1/2 top-1/2 z-50 flex max-h-[min(85dvh,36rem)] w-[calc(100%-2rem)] max-w-lg -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-card p-5 text-card-foreground shadow-xl outline-none ltr:-translate-x-1/2 rtl:translate-x-1/2"
             >
-              {{ data.text }}
-            </blockquote>
-            <DialogClose as-child>
-              <Button type="button" size="sm" variant="outline" class="shrink-0 self-end">{{ t('common.close') }}</Button>
-            </DialogClose>
-          </DialogContent>
-        </DialogPortal>
-      </DialogRoot>
+              <DialogTitle dir="auto" class="text-base font-semibold wrap-anywhere">{{ bookTitle }}</DialogTitle>
+              <DialogDescription class="sr-only">{{ t('dashboard.widgets.highlightOfTheDay.title') }}</DialogDescription>
+              <blockquote
+                dir="auto"
+                tabindex="0"
+                class="min-h-0 overflow-y-auto rounded-sm text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                {{ highlight.text }}
+              </blockquote>
+              <DialogClose as-child>
+                <Button type="button" size="sm" variant="outline" class="shrink-0 self-end">{{ t('common.close') }}</Button>
+              </DialogClose>
+            </DialogContent>
+          </DialogPortal>
+        </DialogRoot>
+      </div>
+
       <RouterLink
-        :to="{ name: 'book-detail', params: { bookId: data.bookId }, query: { tab: 'highlights', annotationId: data.annotationId } }"
-        class="flex shrink-0 cursor-pointer items-center gap-2 rounded-lg pb-1 ps-1 text-start transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        :to="highlightRoute"
+        class="group/source flex h-10.5 shrink-0 items-center gap-2.75 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
-        <BookCoverSurface size="mini" class="book-cover-surface--spine-fitted h-9 w-6 shrink-0 overflow-hidden rounded-xs">
-          <BookCoverArtwork
-            :src="coverUrl(data.bookId, 'thumbnail', data.coverVersion)"
-            :has-cover="data.hasCover"
-            :title="data.bookTitle"
-            :author-line="null"
-            :is-audio="false"
-            :seed="data.bookTitle ?? String(data.bookId)"
-            alt=""
-            frame-aspect-ratio="2/3"
-          />
-        </BookCoverSurface>
-        <div class="min-w-0 flex-1">
-          <p class="truncate text-[12px] font-medium leading-tight">{{ data.bookTitle ?? t('dashboard.common.untitled') }}</p>
-          <p v-if="data.chapterTitle" class="truncate text-[11px] text-muted-foreground">{{ data.chapterTitle }}</p>
-        </div>
-        <ExternalLink :size="14" class="me-1 shrink-0 text-foreground" aria-hidden="true" />
+        <WidgetCover :key="book.bookId" :book="book" mini class="h-10.5 w-7 rounded-[2.5px]" />
+        <span class="grid min-w-0 flex-1">
+          <span class="truncate text-[13.5px] font-semibold text-foreground group-hover/source:underline">{{ bookTitle }}</span>
+          <span v-if="highlight.chapterTitle" class="truncate text-xs text-muted-foreground">{{ highlight.chapterTitle }}</span>
+        </span>
       </RouterLink>
     </div>
-  </div>
+  </WidgetCard>
 </template>

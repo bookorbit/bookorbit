@@ -13395,9 +13395,7 @@
     "common": {
       "failedToLoad": "Nem sikerült betölteni",
       "retry": "Újra",
-      "untitled": "Névtelen",
-      "cover": "Borító",
-      "bookCover": "Könyvborító"
+      "untitled": "Névtelen"
     },
     "libraryLoad": {
       "errorTitle": "A könyvtáraid betöltése sikertelen volt",
@@ -13416,25 +13414,12 @@
       }
     },
     "settings": {
-      "title": "Irányítópult testreszabása",
-      "preferencesTitle": "Irányítópult-beállítások",
-      "tabs": {
-        "widgets": "Widgetek",
-        "shelves": "Polcok"
-      },
       "widgetNames": {
         "readingStreak": "Olvasási sorozat",
         "currentlyReading": "Jelenleg olvasott",
         "readingGoal": "Olvasási cél",
-        "readingDna": "Olvasási DNS",
         "monthlyChallenge": "Havi kihívás",
-        "highlightOfTheDay": "A nap kiemelése",
-        "neglectedGems": "Mellőzött gyöngyszemek",
-        "readingRhythm": "Olvasási ritmus",
-        "diversityScore": "Sokszínűségi mutató",
-        "libraryOverview": "Könyvtár áttekintése",
-        "yearProjection": "Éves előrejelzés",
-        "longWait": "Régóta várakozók"
+        "highlightOfTheDay": "A nap kiemelése"
       },
       "shelfNames": {
         "recentlyAdded": "Legutóbb hozzáadva",
@@ -13462,21 +13447,12 @@
         "title": "Irányítópult könyvtárai",
         "description": "Válaszd ki, mely könyvtárak könyvei és olvasási adatai jelenjenek meg ezen az irányítópulton.",
         "allLibraries": "Minden elérhető könyvtár",
-        "summaryNone": "Nincsenek könyvtárak kiválasztva",
-        "summaryCount": "{count, plural, one {# könyvtár} other {# könyvtár}}",
         "required": "Válassz ki legalább egy könyvtárat."
       },
       "shelfRows": {
         "label": "Könyvsorok",
-        "option": "{count, plural, one {Egy könyvsor} other {# könyvsor}}",
-        "hint": "Állítsd be, hány sornyi könyvet jelenítsen meg egy-egy polc. A keskeny képernyők legfeljebb kettőt mutatnak."
-      },
-      "reorderHintWidget": "Húzd az átrendezéshez. Kapcsold be vagy ki a widget megjelenítését.",
-      "reorderHintShelf": "Húzd az átrendezéshez. Kapcsold be vagy ki a polcok megjelenítését.",
-      "smartScope": "Okos gyűjtőkör",
-      "noSmartScopes": "Még nincsenek okos gyűjtőkörök. Hozz létre egyet az oldalsávból.",
-      "addShelf": "Polc hozzáadása",
-      "resetToDefaults": "Alapbeállítások visszaállítása"
+        "option": "{count, plural, one {Egy könyvsor} other {# könyvsor}}"
+      }
     },
     "welcome": {
       "emptyTitle": "A könyvtárad üres",
@@ -13488,100 +13464,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Jelenleg olvasott",
-        "empty": "Nincs folyamatban lévő könyv. Kezdj el olvasni egyet, hogy itt megjelenjen.",
-        "continueReading": "Olvasás folytatása"
-      },
-      "diversityScore": {
-        "title": "Sokszínűségi mutató",
-        "notEnoughData": "Olvass el legalább 3 könyvet a sokszínűségi mutatód megtekintéséhez",
-        "booksAnalyzed": "{count, plural, =0 {nincsenek elemzett könyvek} one {# elemzett könyv} other {# elemzett könyv}}",
-        "subScores": {
-          "genre": "Zsáner",
-          "author": "Szerző",
-          "era": "Korszak",
-          "language": "Nyelv"
-        }
+        "empty": "Nincs folyamatban lévő könyv. Kezdj el olvasni egyet, hogy itt megjelenjen."
       },
       "highlightOfTheDay": {
         "title": "A nap kiemelése",
         "empty": "Emelj ki részleteket olvasás közben, hogy itt megjelenjenek"
       },
-      "libraryOverview": {
-        "title": "Könyvtár áttekintése",
-        "empty": "A könyvtárad üres. Adj hozzá néhány könyvet a kezdéshez.",
-        "addedThisYear": "+{count} hozzáadva idén",
-        "stats": {
-          "books": "Könyvek",
-          "authors": "Szerzők",
-          "series": "Sorozatok",
-          "storage": "Tárhely"
-        }
-      },
-      "longWait": {
-        "title": "Régóta várakozók",
-        "empty": "Nincsenek várakozó könyvek. Már mindegyiket elkezdted!",
-        "daysWaiting": "napja várakozik",
-        "pages": "{count, plural, =0 {nincsenek oldalak} one {# oldal} other {# oldal}}",
-        "startReading": "Olvasás megkezdése"
-      },
-      "monthlyChallenge": {
-        "title": "Havi kihívás",
-        "complete": "Kész!"
-      },
-      "neglectedGems": {
-        "title": "Mellőzött gyöngyszemek",
-        "empty": "Már minden legjobbra értékelt könyvedet elolvastad!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count} napja várakozik",
-        "queued": "Várólistára téve",
-        "addToQueue": "Várólistára tesz",
-        "shuffle": "Keverés"
-      },
-      "readingDna": {
-        "title": "Olvasási DNS",
-        "notEnoughData": "Olvass el legalább 5 könyvet az Olvasási DNS-ed feloldásához",
-        "basedOn": "{count, plural, =0 {Egy könyv alapján sem} one {# könyv alapján} other {# könyv alapján}}",
-        "traits": {
-          "length": "Hossz",
-          "variety": "Változatosság",
-          "rhythm": "Ritmus",
-          "time": "Idő",
-          "speed": "Sebesség"
-        }
-      },
       "readingGoal": {
-        "title": "Olvasási cél {year}",
-        "setGoalPrompt": "Állíts be egy olvasási célt az haladásod nyomon követéséhez",
         "setGoal": "Cél beállítása",
         "booksPerYear": "Könyvek száma évente",
-        "ofGoal": "/ {goal}",
-        "percentComplete": "{percentage}% kész",
         "editGoal": "Cél szerkesztése"
-      },
-      "readingRhythm": {
-        "title": "Olvasási ritmus",
-        "empty": "Kezdj el olvasni, és nézd meg, hogyan alakul a ritmusod",
-        "activeDays": "{count, plural, =0 {nincsenek aktív napok} one {# aktív nap} other {# aktív nap}}",
-        "consistency": "{activeDays} · {percent}%-os rendszeresség",
-        "avgPerDay": "átlag {time} / nap"
-      },
-      "readingStreak": {
-        "title": "Olvasási sorozat",
-        "empty": "Olvass ma, hogy elindítsd a sorozatodat",
-        "streakLabel": "{count, plural, =0 {napos sorozat} one {napos sorozat} other {napos sorozat}}",
-        "best": "{count, plural, =0 {Legjobb: # nap} one {Legjobb: # nap} other {Legjobb: # nap}}",
-        "lastSevenDays": "Elmúlt 7 nap"
-      },
-      "yearProjection": {
-        "title": "Éves előrejelzés",
-        "books": "könyv",
-        "trendUp": "Emelkedő trend",
-        "trendDown": "Csökkenő trend",
-        "trendSteady": "Stabil tempó",
-        "pages": "oldal",
-        "hours": "óra",
-        "readCount": "{count} elolvasva",
-        "daysLeft": "{count}n van hátra"
       }
     }
   },
@@ -17776,7 +17668,6 @@
     },
     "dashboard": {
       "customize": "Irányítópult testreszabása",
-      "allShelvesHidden": "Minden polc rejtett.",
       "greeting": {
         "night": "Jó éjszakát,",
         "morning": "Jó reggelt,",
