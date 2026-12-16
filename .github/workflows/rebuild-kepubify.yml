@@ -1,0 +1,85 @@
+name: Rebuild kepubify
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/rebuild-kepubify.yml
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout BookOrbit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned kepubify source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: pgaskin/kepubify
+          ref: 9546034bc023891af5ce30709de6ae2dcf264628
+          path: kepubify-source
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version: 1.27.5
+          cache: false
+
+      - name: Pin dependencies and test converter
+        working-directory: kepubify-source
+        run: |
+          go get golang.org/x/sync@v0.24.0 golang.org/x/text@v0.43.0
+          go mod verify
+          go test ./cmd/kepubify ./kepub
+
+      - name: Build converters
+        working-directory: kepubify-source
+        env:
+          CGO_ENABLED: "0"
+          OUTPUT: ${{ github.workspace }}/server/bin/kepubify
+        run: |
+          GOOS=darwin GOARCH=amd64 go build -trimpath -o "$OUTPUT/kepubify-darwin-64bit" ./cmd/kepubify
+          GOOS=darwin GOARCH=arm64 go build -trimpath -o "$OUTPUT/kepubify-darwin-arm64" ./cmd/kepubify
+          GOOS=linux GOARCH=386 go build -trimpath -o "$OUTPUT/kepubify-linux-32bit" ./cmd/kepubify
+          GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUTPUT/kepubify-linux-64bit" ./cmd/kepubify
+          GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -o "$OUTPUT/kepubify-linux-arm" ./cmd/kepubify
+          GOOS=linux GOARCH=arm64 go build -trimpath -o "$OUTPUT/kepubify-linux-arm64" ./cmd/kepubify
+          "$OUTPUT/kepubify-linux-64bit" --version | grep -Fx 'kepubify v4-dev'
+          for binary in "$OUTPUT"/*; do
+            go version -m "$binary" | grep -F ': go1.27.5'
+          done
+
+      - name: Scan rebuilt converters
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: server/bin/kepubify
+          format: table
+          vuln-type: library
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Package verified binaries
+        run: |
+          tar -C server/bin -czf "$RUNNER_TEMP/kepubify.tar.gz" kepubify
+          cd server/bin
+          sha256sum kepubify/* > "$RUNNER_TEMP/kepubify.sha256"
+
+      - name: Upload rebuilt binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kepubify-go1.27.5
+          path: |
+            ${{ runner.temp }}/kepubify.tar.gz
+            ${{ runner.temp }}/kepubify.sha256
+          if-no-files-found: error
+          retention-days: 7
