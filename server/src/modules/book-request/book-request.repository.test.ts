@@ -115,6 +115,32 @@ describe('BookRequestRepository.update', () => {
 });
 
 describe('BookRequestRepository.updateIf', () => {
+  it('records interested users in the same transaction when a book is matched', async () => {
+    const tx = { ...makeDb(), execute: vi.fn().mockResolvedValue(undefined) };
+    const db = { transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)) };
+    const repo = new BookRequestRepository(db as never);
+
+    await repo.updateIf(7, ['importing'], { status: 'available', matchedBookId: 42 });
+
+    expect(db.transaction).toHaveBeenCalledOnce();
+    expect(tx.execute).toHaveBeenCalledOnce();
+    const statement = new PgDialect().sqlToQuery(tx.execute.mock.calls[0]![0] as SQL);
+    expect(statement.sql).toContain('"book_requesters"');
+    expect(statement.sql).toContain('"book_request_subscribers"');
+    expect(statement.sql).toContain('on conflict do nothing');
+    expect(statement.params).toEqual([7, 7]);
+  });
+
+  it('does not record interested users when the conditional update loses a race', async () => {
+    const tx = { ...makeDb(), execute: vi.fn() };
+    tx.returning.mockResolvedValue([]);
+    const db = { transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)) };
+    const repo = new BookRequestRepository(db as never);
+
+    await expect(repo.updateIf(7, ['importing'], { status: 'available', matchedBookId: 42 })).resolves.toBeUndefined();
+    expect(tx.execute).not.toHaveBeenCalled();
+  });
+
   /** The same invariant `update` enforces: nothing about a conditional write changes it. */
   it('clears the classified failure fields when a new reason arrives without one', async () => {
     const db = makeDb();

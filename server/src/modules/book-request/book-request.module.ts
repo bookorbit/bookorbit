@@ -21,6 +21,7 @@ import { BookRequestEventsService } from './book-request-events.service';
 import { BookRequestGateway } from './book-request.gateway';
 import { BookRequestNotifier } from './book-request-notifier.service';
 import { BookRequestRepository } from './book-request.repository';
+import { BookRequesterBackfillService } from './book-requester-backfill.service';
 import { BookRequestService } from './book-request.service';
 import { BookRequestSetupFlow } from './book-request.setup-flow';
 import { RequestCredentialService } from './request-credential.service';
@@ -111,6 +112,7 @@ import { RequestWatchdogService } from './fulfillment/request-watchdog.service';
     BookRequestSetupFlow,
     BookRequestService,
     BookRequestRepository,
+    BookRequesterBackfillService,
     BookRequestAttributionService,
     BookRequestDedupeService,
     BookRequestNotifier,
