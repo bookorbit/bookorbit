@@ -639,6 +639,7 @@ export class BookConsolidationRepository {
           or exists (select 1 from user_book_notes where book_id = ${bookId})
           or exists (select 1 from user_book_ratings where book_id = ${bookId})
           or exists (select 1 from collection_books where book_id = ${bookId})
+          or exists (select 1 from book_requesters where book_id = ${bookId})
           or exists (select 1 from audiobook_progress where book_id = ${bookId})
           or exists (select 1 from kobo_book_entitlements where book_id = ${bookId})
           or exists (select 1 from hardcover_book_state where book_id = ${bookId})
@@ -710,6 +711,11 @@ export class BookConsolidationRepository {
     const s = sourceBookId;
     await tx.execute(sql`update file_write_log set book_id = ${k} where book_id = ${s}`);
     await tx.execute(sql`update email_send_log set book_id = ${k} where book_id = ${s}`);
+    await tx.execute(sql`
+      insert into book_requesters (book_id, user_id, created_at)
+      select ${k}, user_id, created_at from book_requesters where book_id = ${s}
+      on conflict do nothing
+    `);
     const keep = hiddenRequestIds.length > 0 ? sql`and id not in ${hiddenRequestIds}` : sql``;
     await tx.execute(sql`update book_requests set matched_book_id = ${k}, updated_at = now() where matched_book_id = ${s} ${keep}`);
     await tx.execute(sql`update book_requests set target_book_id = ${k}, updated_at = now() where target_book_id = ${s} ${keep}`);

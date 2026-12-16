@@ -218,6 +218,20 @@ export const bookRequestDedupeAliases = pgTable(
 
 export type BookRequestDedupeAliasRow = typeof bookRequestDedupeAliases.$inferSelect;
 
+export const bookRequesters = pgTable(
+  'book_requesters',
+  {
+    bookId: integer('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.bookId, t.userId] }), index('book_requesters_user_book_idx').on(t.userId, t.bookId)],
+);
+
 export const bookRequestSubscribers = pgTable(
   'book_request_subscribers',
   {

@@ -1296,6 +1296,13 @@
       "when": 1797133593096,
       "tag": "0184_add_magazines",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1797376747933,
+      "tag": "0185_book_requesters",
+      "breakpoints": true
     }
   ]
 }
