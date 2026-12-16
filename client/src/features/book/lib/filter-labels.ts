@@ -101,13 +101,18 @@ export function ruleToParts(rule: Rule): { field: string; operator: string; valu
   }
   const values = Array.isArray(rule.value) ? (rule.value as string[]) : null
   const val = values
-    ? values.map((value) => (rule.field === 'authorGender' || rule.field === 'readStatus' ? filterValueLabel(rule.field, value) : value)).join(', ')
+    ? values
+        .map((value) =>
+          rule.field === 'authorGender' || rule.field === 'readStatus' || rule.field === 'requestedBy' ? filterValueLabel(rule.field, value) : value,
+        )
+        .join(', ')
     : String(rule.value ?? '')
   return { field, operator, value: rule.valueTo !== undefined ? `${val} - ${rule.valueTo}` : val }
 }
 
 /** A list value as people read it: read statuses by their translated names, formats by their codes. */
 export function filterValueLabel(field: Rule['field'], value: string): string {
+  if (field === 'requestedBy' && value === 'me') return t('book.filter.fields.requestedByMe')
   if (field === 'authorGender') return t(`author.gender.${value}`)
   if (field === 'readStatus') return readStatusLabel(value) ?? value
   if (field === 'format') return formatFilterValueLabel(value)

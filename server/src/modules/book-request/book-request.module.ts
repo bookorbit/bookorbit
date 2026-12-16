@@ -22,6 +22,8 @@ import { BookRequestGateway } from './book-request.gateway';
 import { BookRequestNotifier } from './book-request-notifier.service';
 import { BookRequestRepository } from './book-request.repository';
 import { BookRequesterBackfillService } from './book-requester-backfill.service';
+import { RequesterFilterController } from './requester-filter.controller';
+import { RequesterFilterService } from './requester-filter.service';
 import { BookRequestService } from './book-request.service';
 import { BookRequestSetupFlow } from './book-request.setup-flow';
 import { RequestCredentialService } from './request-credential.service';
@@ -100,6 +102,7 @@ import { RequestWatchdogService } from './fulfillment/request-watchdog.service';
     forwardRef(() => NotificationModule),
   ],
   controllers: [
+    RequesterFilterController,
     BookRequestController,
     BookRequestSelfFulfilController,
     BookRequestAdminController,
@@ -113,6 +116,7 @@ import { RequestWatchdogService } from './fulfillment/request-watchdog.service';
     BookRequestService,
     BookRequestRepository,
     BookRequesterBackfillService,
+    RequesterFilterService,
     BookRequestAttributionService,
     BookRequestDedupeService,
     BookRequestNotifier,

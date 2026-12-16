@@ -751,6 +751,7 @@ export class BookService {
         accessibleLibraryIds,
         implicitLibraryId: dto.query.libraryId,
         userId: user.id,
+        canFilterOtherRequesters: this.hasPermission(user, Permission.ManageAppSettings),
         q: dto.query.q,
         timeZone,
         contentFilters: this.isSuperuser(user) ? undefined : user.contentFilters,
@@ -873,6 +874,7 @@ export class BookService {
         accessibleLibraryIds,
         implicitLibraryId: dto.query.libraryId,
         userId: user.id,
+        canFilterOtherRequesters: this.hasPermission(user, Permission.ManageAppSettings),
         q: dto.query.q,
         timeZone,
       });
@@ -946,6 +948,7 @@ export class BookService {
         accessibleLibraryIds,
         implicitLibraryId: dto.query.libraryId,
         userId: user.id,
+        canFilterOtherRequesters: this.hasPermission(user, Permission.ManageAppSettings),
         q: dto.query.q,
         timeZone,
       });
@@ -1269,6 +1272,7 @@ export class BookService {
       accessibleLibraryIds: [libraryId],
       implicitLibraryId: libraryId,
       userId: user.id,
+      canFilterOtherRequesters: this.hasPermission(user, Permission.ManageAppSettings),
       q: query.q,
       timeZone,
       contentFilters: this.isSuperuser(user) ? undefined : user.contentFilters,
@@ -1284,6 +1288,7 @@ export class BookService {
       accessibleLibraryIds: [libraryId],
       implicitLibraryId: libraryId,
       userId: user.id,
+      canFilterOtherRequesters: this.hasPermission(user, Permission.ManageAppSettings),
       timeZone: this.resolveUserTimeZone(user),
       contentFilters: this.isSuperuser(user) ? undefined : user.contentFilters,
     };
@@ -1325,6 +1330,7 @@ export class BookService {
     const where = this.queryBuilder.buildWhere(query.filter, {
       accessibleLibraryIds,
       userId: user.id,
+      canFilterOtherRequesters: this.hasPermission(user, Permission.ManageAppSettings),
       q: query.q,
       timeZone,
       contentFilters: this.isSuperuser(user) ? undefined : user.contentFilters,
@@ -1528,6 +1534,7 @@ export class BookService {
       accessibleLibraryIds: [libraryId],
       implicitLibraryId: libraryId,
       userId: user.id,
+      canFilterOtherRequesters: this.hasPermission(user, Permission.ManageAppSettings),
       q: query.q,
       timeZone,
       contentFilters: this.isSuperuser(user) ? undefined : user.contentFilters,

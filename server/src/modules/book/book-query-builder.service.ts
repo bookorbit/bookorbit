@@ -30,6 +30,7 @@ import type {
   SortSpec,
 } from '@bookorbit/types';
 import { DB } from '../../db';
+import { APP_SETTING_KEYS } from '../../common/constants/app-settings.constants';
 import { bookLastReadAtSql } from '../../db/book-last-read';
 import { seriesHasGapsSql } from '../../db/series-gaps-sql';
 import { isDateKey, resolveTimeZone, toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
@@ -52,6 +53,7 @@ import {
   audiobookProgress,
   aiArtifacts,
   authors,
+  appSettings,
   bookAuthors,
   bookCustomMetadataValues,
   bookFiles,
@@ -60,6 +62,7 @@ import {
   bookCommunityRatings,
   bookMetadata,
   bookNarrators,
+  bookRequesters,
   bookSeries,
   bookSeriesMemberships,
   books,
@@ -70,6 +73,8 @@ import {
   readingProgress,
   userBookRatings,
   userBookStatus,
+  userPermissions,
+  users,
   genres,
   libraries,
   narrators,
@@ -96,6 +101,8 @@ function plainValue(value: number): number {
 /** What a rule can see beyond its own fields: who is asking and which books the query is limited to. */
 type RuleContext = {
   userId?: number;
+  canFilterOtherRequesters?: boolean;
+  trustedAccountRequesterAdmin?: boolean;
   timeZone: string;
   accessibleLibraryIds: number[];
   implicitLibraryId?: number;
@@ -115,6 +122,8 @@ export class BookQueryBuilder {
       accessibleLibraryIds: number[];
       implicitLibraryId?: number;
       userId?: number;
+      canFilterOtherRequesters?: boolean;
+      trustedAccountRequesterAdmin?: boolean;
       q?: string;
       timeZone?: string;
       contentFilters?: ContentFilterRules;
@@ -135,6 +144,8 @@ export class BookQueryBuilder {
       clauses.push(
         this.groupToSql(filter, 0, {
           userId: ctx.userId,
+          canFilterOtherRequesters: ctx.canFilterOtherRequesters,
+          trustedAccountRequesterAdmin: ctx.trustedAccountRequesterAdmin,
           timeZone,
           accessibleLibraryIds: ctx.accessibleLibraryIds,
           implicitLibraryId: ctx.implicitLibraryId,
@@ -285,6 +296,14 @@ export class BookQueryBuilder {
         return this.collectionRuleToSql(operator, value as string[], userId);
       case 'library':
         return this.libraryRuleToSql(operator, value as string[]);
+      case 'requestedBy':
+        return this.requestedByRuleToSql(
+          operator,
+          value as string[] | undefined,
+          userId,
+          ctx.canFilterOtherRequesters,
+          ctx.trustedAccountRequesterAdmin,
+        );
       case 'format':
         return this.formatRuleToSql(operator, value as string[]);
       case 'storyGuide':
@@ -325,6 +344,33 @@ export class BookQueryBuilder {
       default:
         throw new BadRequestException(`Unknown filter field: ${String(field)}`);
     }
+  }
+
+  private requestedByRuleToSql(
+    operator: string,
+    values: string[] | undefined,
+    userId: number | undefined,
+    isAdmin = false,
+    trustedAccount = false,
+  ): SQL {
+    if (userId === undefined) throw new BadRequestException('requestedBy filter requires an authenticated user');
+    if (operator !== 'includesAny') throw new BadRequestException(`Invalid operator '${operator}' for requestedBy`);
+    if (!Array.isArray(values) || values.length === 0) return sql`1 = 0`;
+    const ids = [...new Set(values.map((value) => (value === 'me' ? userId : Number(value))))];
+    if (ids.some((id) => !Number.isInteger(id) || id <= 0 || id > INTEGER_MAX)) {
+      throw new BadRequestException('Invalid requester');
+    }
+    const setting = sql`exists (select 1 from ${appSettings} where ${appSettings.key} = ${APP_SETTING_KEYS.ALLOW_FILTER_OTHER_REQUESTERS} and ${appSettings.value} = 'true')`;
+    const accountAdmin = trustedAccount
+      ? sql`(exists (select 1 from ${users} where ${users.id} = ${userId} and ${users.isSuperuser} = true) or exists (select 1 from ${userPermissions} where ${userPermissions.userId} = ${userId} and ${userPermissions.permissionName} = 'manage_app_settings'))`
+      : sql`false`;
+    const maySeeOthers = isAdmin ? sql`true` : sql`(${setting} or ${accountAdmin})`;
+    return sql`exists (
+      select 1 from ${bookRequesters}
+      where ${bookRequesters.bookId} = ${books.id}
+        and ${inArray(bookRequesters.userId, ids)}
+        and (${bookRequesters.userId} = ${userId} or ${maySeeOthers})
+    )`;
   }
 
   private textRuleToSql(col: AnyColumn, operator: string, value?: string): SQL {

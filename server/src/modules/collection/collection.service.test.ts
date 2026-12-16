@@ -557,6 +557,7 @@ describe('CollectionService', () => {
       expect(queryBuilder.buildWhere).toHaveBeenCalledWith(undefined, {
         accessibleLibraryIds: [100],
         userId: 1,
+        canFilterOtherRequesters: false,
         q: undefined,
         timeZone: 'UTC',
         contentFilters: EMPTY_CONTENT_FILTER_RULES,
@@ -594,6 +595,7 @@ describe('CollectionService', () => {
         {
           accessibleLibraryIds: [100, 101],
           userId: 1,
+          canFilterOtherRequesters: false,
           q: 'science',
           timeZone: 'UTC',
           contentFilters: EMPTY_CONTENT_FILTER_RULES,

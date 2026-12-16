@@ -33,6 +33,35 @@ import { useRequestSourceStatus } from '@/features/book-requests/composables/use
 import { api } from '@/lib/api'
 
 const { t } = useI18n()
+const allowOtherRequesters = ref(false)
+const savingRequesterVisibility = ref(false)
+
+async function loadRequesterVisibility() {
+  try {
+    const response = await api('/api/v1/requester-filter')
+    if (!response.ok) throw new Error('requester setting load failed')
+    allowOtherRequesters.value = ((await response.json()) as { enabled: boolean }).enabled
+  } catch {
+    toast.error(t('settings.system.requests.automation.requesterVisibilityError'))
+  }
+}
+
+async function handleRequesterVisibility(enabled: boolean) {
+  savingRequesterVisibility.value = true
+  try {
+    const response = await api('/api/v1/requester-filter', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    })
+    if (!response.ok) throw new Error('requester setting save failed')
+    allowOtherRequesters.value = ((await response.json()) as { enabled: boolean }).enabled
+  } catch {
+    toast.error(t('settings.system.requests.automation.requesterVisibilityError'))
+  } finally {
+    savingRequesterVisibility.value = false
+  }
+}
 
 const { settings, loading, loadFailed, fetchSettings, save } = useRequestAutomation()
 const { libraries, fetchLibraries } = useLibraries()
@@ -114,6 +143,7 @@ onMounted(fetchLibraries)
 onMounted(fetchSourceStatus)
 onMounted(fetchIndexers)
 onMounted(fetchManagedIndexers)
+onMounted(loadRequesterVisibility)
 
 watch(loading, async (isLoading) => {
   if (isLoading || !/^#release-profile-(ebook|audiobook)$/.test(window.location.hash)) return
@@ -297,6 +327,18 @@ function handleVerificationChange(enabled: boolean) {
     <h2 id="request-automation-heading" class="sr-only">{{ t('settings.system.requests.automation.title') }}</h2>
 
     <p v-if="loadFailed" role="alert" class="text-sm text-destructive">{{ t('settings.system.requests.automation.loadFailed') }}</p>
+
+    <SettingsRow
+      :label="t('settings.system.requests.automation.requesterVisibility')"
+      :hint="t('settings.system.requests.automation.requesterVisibilityHint')"
+    >
+      <ToggleSwitch
+        :model-value="allowOtherRequesters"
+        :disabled="savingRequesterVisibility"
+        :aria-label="t('settings.system.requests.automation.requesterVisibility')"
+        @update:model-value="handleRequesterVisibility"
+      />
+    </SettingsRow>
 
     <div class="settings-card">
       <div class="settings-card-header">

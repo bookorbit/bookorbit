@@ -1,6 +1,6 @@
 import { and, ne, type SQL } from 'drizzle-orm';
 
-import type { ContentFilterRules, GroupRule } from '@bookorbit/types';
+import { Permission, type ContentFilterRules, type GroupRule } from '@bookorbit/types';
 
 import type { LibraryScopeService } from '../../common/library-scope/library-scope.service';
 import { withoutHiddenLibraries } from '../../common/library-visibility/library-visibility';
@@ -48,6 +48,7 @@ export function statisticsBooksWhere(
   const where = queryBuilder.buildWhere(narrowing.filter, {
     accessibleLibraryIds: libraryIds,
     userId: user.id,
+    canFilterOtherRequesters: user.isSuperuser || user.permissions.includes(Permission.ManageAppSettings),
     q: narrowing.q,
     timeZone: statisticsTimeZone(user),
     contentFilters: statisticsContentFilters(user),

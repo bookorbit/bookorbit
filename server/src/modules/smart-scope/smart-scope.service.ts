@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { and, type SQL } from 'drizzle-orm';
 
 import type { BookQuery, BooksPage, GroupRule, JumpBucketsQuery, JumpBucketsResponse, SortSpec } from '@bookorbit/types';
-import { normalizeCoverAspectRatio } from '@bookorbit/types';
+import { normalizeCoverAspectRatio, Permission } from '@bookorbit/types';
 import type { RequestUser } from '../../common/types/request-user';
 import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
@@ -116,6 +116,7 @@ export class SmartScopeService {
       const where = this.queryBuilder.buildWhere(filter, {
         accessibleLibraryIds: libraryIds,
         userId: user.id,
+        canFilterOtherRequesters: user.isSuperuser || user.permissions.includes(Permission.ManageAppSettings),
         timeZone,
         contentFilters: user.isSuperuser ? undefined : user.contentFilters,
       });
@@ -330,6 +331,7 @@ export class SmartScopeService {
     const where = this.queryBuilder.buildWhere(filter, {
       accessibleLibraryIds: restrictedLibraryIds,
       userId: user.id,
+      canFilterOtherRequesters: user.isSuperuser || user.permissions.includes(Permission.ManageAppSettings),
       q: query.q,
       timeZone,
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,

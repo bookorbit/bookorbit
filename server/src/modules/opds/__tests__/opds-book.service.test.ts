@@ -134,13 +134,13 @@ describe('OpdsBookService', () => {
     smartScopeSpy.mockResolvedValueOnce({ kind: 'scope-where' });
     paginatedSpy.mockResolvedValueOnce({ entries: [{ id: 5 }], total: 1 });
     await expect(service.getBooksPage(7, 'recent', 3, 25, { smartScopeId: 4 })).resolves.toEqual({ entries: [{ id: 5 }], total: 1 });
-    expect(smartScopeSpy).toHaveBeenCalledWith(7, 4, [1, 2], undefined, undefined);
+    expect(smartScopeSpy).toHaveBeenCalledWith(7, 4, [1, 2], undefined, undefined, false);
 
     accessSpy.mockResolvedValueOnce([1, 2]);
     smartScopeSpy.mockResolvedValueOnce({ kind: 'scope-where' });
     paginatedSpy.mockResolvedValueOnce({ entries: [{ id: 6 }], total: 1 });
     await expect(service.getBooksPage(7, 'recent', 1, 20, { smartScopeId: 4, q: 'dune' })).resolves.toEqual({ entries: [{ id: 6 }], total: 1 });
-    expect(smartScopeSpy).toHaveBeenCalledWith(7, 4, [1, 2], undefined, 'dune');
+    expect(smartScopeSpy).toHaveBeenCalledWith(7, 4, [1, 2], undefined, 'dune', false);
 
     accessSpy.mockResolvedValueOnce([1, 2]);
     smartScopeSpy.mockResolvedValueOnce(null);
@@ -415,7 +415,7 @@ describe('OpdsBookService', () => {
     vi.spyOn(service, 'getAccessibleLibraryIds').mockResolvedValue([1, 2]);
 
     await expect(service.getBooksPage(7, 'title_desc', 2, 10, { smartScopeId: 9 })).resolves.toEqual({ entries: [{ id: 1 }], total: 1 });
-    expect(queryBuilder.buildWhere).toHaveBeenCalledWith({ op: 'and' }, { accessibleLibraryIds: [1, 2], userId: 7 });
+    expect(queryBuilder.buildWhere).toHaveBeenCalledWith({ op: 'and' }, { accessibleLibraryIds: [1, 2], userId: 7, canFilterOtherRequesters: false });
     expect(paginatedSpy).toHaveBeenCalledTimes(1);
   });
 

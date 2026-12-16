@@ -218,7 +218,7 @@ function buildValueFor(operator: RuleOperator, field: RuleField): { value?: unkn
     case 'includesAny':
     case 'includesAll':
     case 'excludesAll':
-      return { value: field === 'authorGender' ? ['female'] : ['test'] };
+      return { value: field === 'authorGender' ? ['female'] : field === 'requestedBy' ? ['me'] : ['test'] };
     default: {
       const _exhaustive: never = operator;
       return _exhaustive;

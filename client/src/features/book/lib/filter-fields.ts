@@ -97,6 +97,7 @@ export const FILTER_FIELD_KINDS: Record<StaticRuleField, FilterKind> = {
   finishedAt: 'date',
   seriesStatus: 'choice',
   library: 'list',
+  requestedBy: 'list',
   collection: 'list',
   format: 'list',
   storyGuide: 'choice',
@@ -145,6 +146,7 @@ export const FILTER_FIELD_ICONS: Record<StaticRuleField, Component> = {
   finishedAt: CalendarCheck,
   seriesStatus: BookMarked,
   library: LibraryBig,
+  requestedBy: Users,
   collection: Layers,
   format: FileType,
   storyGuide: Sparkles,
@@ -186,7 +188,7 @@ export const FILTER_FIELD_GROUPS: { key: Exclude<FilterGroupKey, 'custom'>; fiel
   { key: 'cawpile', fields: [...CAWPILE_RULE_FIELDS] },
   {
     key: 'library',
-    fields: ['library', 'collection', 'format', 'fileSize', 'pageCount', 'addedAt', 'fileAvailability', 'cover', 'audioCover'],
+    fields: ['library', 'requestedBy', 'collection', 'format', 'fileSize', 'pageCount', 'addedAt', 'fileAvailability', 'cover', 'audioCover'],
   },
   {
     key: 'metadata',

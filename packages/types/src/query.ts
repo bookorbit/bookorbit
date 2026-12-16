@@ -53,6 +53,7 @@ export type StaticRuleField =
   | "tag"
   | "collection"
   | "library"
+  | "requestedBy"
   | "format"
   | "storyGuide"
   | "fileSize"
@@ -141,6 +142,7 @@ export const FIELD_OPERATORS: Record<StaticRuleField, RuleOperator[]> = {
   tag: ["includesAny", "includesAll", "excludesAll", "isEmpty", "isNotEmpty"],
   collection: ["includesAny", "excludesAll", "isEmpty", "isNotEmpty"],
   library: ["includesAny", "excludesAll"],
+  requestedBy: ["includesAny"],
   format: ["includesAny", "excludesAll"],
   storyGuide: ["isMissing", "isPresent"],
   fileSize: ["eq", "notEq", "gt", "gte", "lt", "lte", "between", "isEmpty", "isNotEmpty"],

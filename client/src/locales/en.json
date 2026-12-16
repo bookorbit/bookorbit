@@ -4999,6 +4999,9 @@
           "title": "Automation",
           "pipeline": "When a download finishes it passes through the Library Dock, where its title and author are read so the file can be named and filed correctly, and then it moves into the request's destination library on its own. It only stops for you if import checking is on and the file does not match what was requested.",
           "groupDownloads": "Automatic downloads",
+          "requesterVisibility": "Allow filtering by other requesters",
+          "requesterVisibilityHint": "When disabled, users can only filter by their own requests. Administrators can always filter by any requester.",
+          "requesterVisibilityError": "Could not update requester filter settings.",
           "groupImports": "Import checks",
           "stateOn": "On",
           "stateOff": "Off",
@@ -7304,6 +7307,15 @@
     }
   },
   "book": {
+    "requesterAssignment": {
+      "title": "Add requester",
+      "search": "Search users",
+      "assign": "Add requester",
+      "tooMany": "Select at most 1,000 books at a time.",
+      "loadFailed": "Could not load users.",
+      "saveFailed": "Could not assign requester.",
+      "saved": "Requester added to {count} books."
+    },
     "untitled": "Untitled",
     "placeholder": {
       "volume": "Vol. {number}",
@@ -7659,6 +7671,8 @@
         "tag": "Tag",
         "collection": "Collection",
         "library": "Library",
+        "requestedBy": "Requested by",
+        "requestedByMe": "Requested by me",
         "format": "Format",
         "storyGuide": "Story Guide",
         "fileSize": "Primary File Size",

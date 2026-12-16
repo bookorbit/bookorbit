@@ -68,6 +68,8 @@ const FILTER_FORMATS = withReadAlongFormatPriority(BOOK_FORMATS).flatMap((format
 const query = ref('')
 const pinned = ref<string[]>([...props.modelValue])
 const results = ref<string[]>([])
+const requesterOptions = ref<ValueOption[]>([])
+const maySeeOtherRequesters = ref(false)
 const endpoint = computed(() => ENDPOINTS[props.field] ?? null)
 
 const fixedOptions = computed<ValueOption[] | null>(() => {
@@ -86,6 +88,8 @@ const fixedOptions = computed<ValueOption[] | null>(() => {
       return [...libraries.value]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((library) => ({ value: library.name, label: library.name, count: entityCount(library) ?? undefined }))
+    case 'requestedBy':
+      return [{ value: 'me', label: t('book.filter.fields.requestedByMe') }, ...requesterOptions.value]
     case 'collection':
       return [...collections.value]
         .sort((a, b) => a.name.localeCompare(b.name))
@@ -95,7 +99,7 @@ const fixedOptions = computed<ValueOption[] | null>(() => {
   }
 })
 
-const searchable = computed(() => endpoint.value !== null || (fixedOptions.value?.length ?? 0) > 8)
+const searchable = computed(() => endpoint.value !== null || maySeeOtherRequesters.value || (fixedOptions.value?.length ?? 0) > 8)
 const searching = computed(() => query.value.trim().length > 0)
 
 function optionFor(value: string): ValueOption {
@@ -121,6 +125,22 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let latestRequest = 0
 
 async function search(q: string) {
+  if (props.field === 'requestedBy') {
+    const requestId = ++latestRequest
+    try {
+      const res = await api(`/api/v1/requester-filter?search=${encodeURIComponent(q)}`)
+      if (requestId !== latestRequest || !res.ok) return
+      const data = (await res.json()) as { maySeeOthers: boolean; requesters: { userId: number; name: string; username: string }[] }
+      maySeeOtherRequesters.value = data.maySeeOthers
+      requesterOptions.value = data.requesters.map((requester) => ({
+        value: String(requester.userId),
+        label: `${requester.name} (${requester.username})`,
+      }))
+    } catch {
+      if (requestId === latestRequest) requesterOptions.value = []
+    }
+    return
+  }
   const url = endpoint.value
   if (!url) return
   const requestId = ++latestRequest
@@ -137,10 +157,10 @@ async function search(q: string) {
 watch(query, (value) => {
   // Re-pin on every search so values ticked a moment ago move to the top instead of jumping under the pointer.
   pinned.value = [...props.modelValue]
-  if (!endpoint.value) return
+  if (!endpoint.value && props.field !== 'requestedBy') return
   if (timer) clearTimeout(timer)
   const q = value.trim()
-  if (!q && !LISTS_ON_BLANK.includes(props.field)) {
+  if (!q && props.field !== 'requestedBy' && !LISTS_ON_BLANK.includes(props.field)) {
     latestRequest++
     results.value = []
     return
@@ -151,6 +171,7 @@ watch(query, (value) => {
 onMounted(() => {
   if (props.field === 'library') void fetchLibraries()
   if (props.field === 'collection') void fetchCollections()
+  if (props.field === 'requestedBy') void search('')
   if (LISTS_ON_BLANK.includes(props.field)) void search('')
 })
 

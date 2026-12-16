@@ -11,6 +11,7 @@ import type {
   TaxonomyPage,
   TaxonomySimilarResponse,
 } from '@bookorbit/types';
+import { Permission } from '@bookorbit/types';
 import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pagination.constants';
 import type { RequestUser } from '../../common/types/request-user';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
@@ -160,6 +161,7 @@ export class TaxonomyService {
     const where = this.queryBuilder.buildWhere(query.filter, {
       accessibleLibraryIds: visibility.libraryIds,
       userId: user.id,
+      canFilterOtherRequesters: user.isSuperuser || user.permissions.includes(Permission.ManageAppSettings),
       q: query.q,
       timeZone: this.timeZone(user),
       contentFilters: visibility.contentFilters,

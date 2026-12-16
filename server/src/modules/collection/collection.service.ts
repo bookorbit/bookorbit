@@ -1,7 +1,14 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, type SQL } from 'drizzle-orm';
 
-import { normalizeCoverAspectRatio, type BookQuery, type BooksPage, type JumpBucketsQuery, type JumpBucketsResponse } from '@bookorbit/types';
+import {
+  Permission,
+  normalizeCoverAspectRatio,
+  type BookQuery,
+  type BooksPage,
+  type JumpBucketsQuery,
+  type JumpBucketsResponse,
+} from '@bookorbit/types';
 import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
@@ -328,6 +335,7 @@ export class CollectionService {
     const filterWhere = this.queryBuilder.buildWhere(query.filter, {
       accessibleLibraryIds: libraryIds,
       userId: user.id,
+      canFilterOtherRequesters: user.isSuperuser || user.permissions.includes(Permission.ManageAppSettings),
       q: query.q,
       timeZone,
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,

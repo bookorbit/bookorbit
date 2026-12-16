@@ -1032,7 +1032,12 @@ export class KoboSyncService {
         if (!scope.filter) {
           return [scope.id, { name: scope.name, bookIds: [], where: undefined }];
         }
-        const where = this.queryBuilder.buildWhere(scope.filter as GroupRule, { accessibleLibraryIds: libraryIds, userId, timeZone });
+        const where = this.queryBuilder.buildWhere(scope.filter as GroupRule, {
+          accessibleLibraryIds: libraryIds,
+          userId,
+          timeZone,
+          trustedAccountRequesterAdmin: true,
+        });
         const bookIds = await this.fetchSmartScopeBookIds(where);
         return [scope.id, { name: scope.name, bookIds, where }];
       }),

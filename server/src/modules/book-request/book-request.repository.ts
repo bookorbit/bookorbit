@@ -38,6 +38,8 @@ import type {
 } from '@bookorbit/types';
 
 import { isUniqueViolation } from '../../common/utils/db-error.utils';
+import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
+import type { ContentFilterRules } from '@bookorbit/types';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import {
@@ -515,6 +517,64 @@ export class BookRequestRepository {
       .where(pattern === null ? undefined : or(ilike(users.name, pattern), ilike(users.username, pattern)))
       .orderBy(asc(users.name), asc(users.username), asc(users.id))
       .limit(REQUESTER_OPTION_LIMIT);
+  }
+
+  async findBookRequesterOptions(
+    search: string | null,
+    libraryIds: number[],
+    contentFilters?: ContentFilterRules,
+  ): Promise<BookRequestRequesterOption[]> {
+    if (libraryIds.length === 0) return [];
+    const pattern = search?.trim() ? containsPattern(search.trim()) : null;
+    return this.db
+      .selectDistinct({ userId: users.id, username: users.username, name: users.name })
+      .from(bookRequesters)
+      .innerJoin(users, eq(users.id, bookRequesters.userId))
+      .innerJoin(books, eq(books.id, bookRequesters.bookId))
+      .where(
+        and(
+          inArray(books.libraryId, libraryIds),
+          pattern ? or(ilike(users.name, pattern), ilike(users.username, pattern)) : undefined,
+          ...(contentFilters ? buildContentFilterClauses(contentFilters, this.db) : []),
+        ),
+      )
+      .orderBy(asc(users.name), asc(users.username), asc(users.id))
+      .limit(REQUESTER_OPTION_LIMIT);
+  }
+
+  async findAssignableRequesterOptions(search: string | null): Promise<BookRequestRequesterOption[]> {
+    const pattern = search?.trim() ? containsPattern(search.trim()) : null;
+    return this.db
+      .select({ userId: users.id, username: users.username, name: users.name })
+      .from(users)
+      .where(and(eq(users.active, true), pattern ? or(ilike(users.name, pattern), ilike(users.username, pattern)) : undefined))
+      .orderBy(asc(users.name), asc(users.username), asc(users.id))
+      .limit(REQUESTER_OPTION_LIMIT);
+  }
+
+  async findBooksForRequesterAssignment(bookIds: number[], contentFilters?: ContentFilterRules): Promise<Array<{ id: number; libraryId: number }>> {
+    return this.db
+      .select({ id: books.id, libraryId: books.libraryId })
+      .from(books)
+      .where(and(inArray(books.id, bookIds), ...(contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [])));
+  }
+
+  async requesterExists(userId: number): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, userId), eq(users.active, true)))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  async addBookRequester(bookIds: number[], userId: number): Promise<number> {
+    const rows = await this.db
+      .insert(bookRequesters)
+      .values(bookIds.map((bookId) => ({ bookId, userId })))
+      .onConflictDoNothing()
+      .returning({ bookId: bookRequesters.bookId });
+    return rows.length;
   }
 
   async findById(id: number): Promise<BookRequestJoinedRow | undefined> {

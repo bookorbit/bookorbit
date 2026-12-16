@@ -46,6 +46,36 @@ const STATUS_SUBQUERY = /from "user_book_status"/g;
 const USER_SCOPE = /"user_book_status"\."user_id" = \$/g;
 const BOOK_CORRELATION = /"user_book_status"\."book_id" = "books"\."id"/g;
 
+describe('requestedBy filter', () => {
+  function compile(value: string[], canFilterOtherRequesters = false) {
+    const db = makeDb();
+    const builder = new BookQueryBuilder(db as never, new BookSortBuilder());
+    const filter = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'requestedBy', operator: 'includesAny', value }] } as GroupRule;
+    const where = builder.buildWhere(filter, { accessibleLibraryIds: [1], userId: USER_ID, canFilterOtherRequesters });
+    return db.select({ id: books.id }).from(books).where(where).toSQL();
+  }
+
+  it('resolves me for the viewer and gates other users on the current setting', () => {
+    const query = compile(['me', '20']);
+    expect(query.sql).toContain('"book_requesters"."book_id" = "books"."id"');
+    expect(query.sql).toContain('"book_requesters"."user_id" =');
+    expect(query.sql).toContain('"app_settings"');
+    expect(query.params).toContain('allow_filter_other_requesters');
+    expect(query.params).toContain(USER_ID);
+    expect(query.params).toContain(20);
+  });
+
+  it('bypasses the setting only for an explicitly authorized principal', () => {
+    const query = compile(['20'], true);
+    expect(query.sql).not.toContain('"app_settings"');
+    expect(query.sql).toContain('or true');
+  });
+
+  it('rejects invalid requester identifiers', () => {
+    expect(() => compile(['not-a-user'])).toThrow('Invalid requester');
+  });
+});
+
 /**
  * Issue #815: a book only gets a user_book_status row once a status is set explicitly or derived
  * from reading progress. A Hardcover import writes rows for every status except 'unread', so a

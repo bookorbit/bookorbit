@@ -370,7 +370,7 @@ export class OpdsBookService {
     }
 
     if (filters?.smartScopeId) {
-      const where = await this.buildSmartScopeWhere(userId, filters.smartScopeId, accessibleIds, contentFilters, filters.q);
+      const where = await this.buildSmartScopeWhere(userId, filters.smartScopeId, accessibleIds, contentFilters, filters.q, isSuperuser);
       if (!where) return null;
       const narrowed = [where];
       if (filters.excludeIds?.length) narrowed.push(this.excludeBookIdsClause(filters.excludeIds));
@@ -1373,6 +1373,7 @@ export class OpdsBookService {
     accessibleIds: number[],
     contentFilters?: ContentFilterRules,
     q?: string,
+    isSuperuser = false,
   ): Promise<SQL | null> {
     const [smartScope] = await this.db.select().from(smartScopes).where(eq(smartScopes.id, smartScopeId)).limit(1);
     if (!smartScope) return null;
@@ -1381,6 +1382,7 @@ export class OpdsBookService {
     const where = this.queryBuilder.buildWhere(smartScope.filter as GroupRule | null, {
       accessibleLibraryIds: accessibleIds,
       userId,
+      canFilterOtherRequesters: isSuperuser,
       contentFilters,
     });
     const statusClause = eq(books.status, 'present');

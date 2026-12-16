@@ -134,6 +134,7 @@ describe('SmartScopeService', () => {
     expect(queryBuilder.buildWhere).toHaveBeenCalledWith(secondSmartScope.filter, {
       accessibleLibraryIds: [2, 3],
       userId: 8,
+      canFilterOtherRequesters: false,
       timeZone: 'UTC',
       contentFilters: EMPTY_CONTENT_FILTER_RULES,
     });
@@ -203,6 +204,7 @@ describe('SmartScopeService', () => {
     expect(queryBuilder.buildWhere).toHaveBeenCalledWith(healthyScope.filter, {
       accessibleLibraryIds: [2, 3],
       userId: 8,
+      canFilterOtherRequesters: false,
       timeZone: 'UTC',
       contentFilters: EMPTY_CONTENT_FILTER_RULES,
     });
@@ -458,6 +460,7 @@ describe('SmartScopeService', () => {
     expect(queryBuilder.buildWhere).toHaveBeenCalledWith(created.filter, {
       accessibleLibraryIds: [2, 3],
       userId: user.id,
+      canFilterOtherRequesters: false,
       timeZone: 'America/Denver',
       contentFilters: user.contentFilters,
     });
@@ -790,6 +793,7 @@ describe('SmartScopeService', () => {
     expect(queryBuilder.buildWhere).toHaveBeenCalledWith(smartScope.filter, {
       accessibleLibraryIds: [4],
       userId: 12,
+      canFilterOtherRequesters: false,
       timeZone: 'UTC',
       contentFilters: EMPTY_CONTENT_FILTER_RULES,
     });
@@ -814,6 +818,7 @@ describe('SmartScopeService', () => {
     expect(queryBuilder.buildWhere).toHaveBeenCalledWith(smartScope.filter, {
       accessibleLibraryIds: [9],
       userId: 12,
+      canFilterOtherRequesters: false,
       timeZone: 'UTC',
       contentFilters: EMPTY_CONTENT_FILTER_RULES,
     });
@@ -861,7 +866,14 @@ describe('SmartScopeService', () => {
         join: 'AND',
         rules: [smartScope.filter, requestFilter],
       },
-      { accessibleLibraryIds: [9], userId: 12, q: 'needle', timeZone: 'UTC', contentFilters: EMPTY_CONTENT_FILTER_RULES },
+      {
+        accessibleLibraryIds: [9],
+        userId: 12,
+        canFilterOtherRequesters: false,
+        q: 'needle',
+        timeZone: 'UTC',
+        contentFilters: EMPTY_CONTENT_FILTER_RULES,
+      },
     );
     expect(bookService.executeBooksQuery).toHaveBeenCalledWith(
       12,
@@ -1049,7 +1061,14 @@ describe('SmartScopeService', () => {
           join: 'AND',
           rules: [smartScope.filter, requestFilter],
         },
-        { accessibleLibraryIds: [9], userId: 12, q: 'needle', timeZone: 'UTC', contentFilters: EMPTY_CONTENT_FILTER_RULES },
+        {
+          accessibleLibraryIds: [9],
+          userId: 12,
+          canFilterOtherRequesters: false,
+          q: 'needle',
+          timeZone: 'UTC',
+          contentFilters: EMPTY_CONTENT_FILTER_RULES,
+        },
       );
       expect(bookService.executeBooksQuery).toHaveBeenCalledWith(
         12,
