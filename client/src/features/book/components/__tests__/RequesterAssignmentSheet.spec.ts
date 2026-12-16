@@ -2,9 +2,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import RequesterAssignmentSheet from '../RequesterAssignmentSheet.vue'
 
-const api = vi.hoisted(() => vi.fn())
+const api = vi.hoisted(() => vi.fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean; json: () => Promise<unknown> }>>())
 vi.mock('@/lib/api', () => ({ api }))
-vi.mock('vue-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock('vue-sonner', () => ({ toast: { success: vi.fn<(message: string) => void>(), error: vi.fn<(message: string) => void>() } }))
 
 function mountSheet(bookIds = [1, 2]) {
   return mount(RequesterAssignmentSheet, {
