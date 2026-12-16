@@ -731,7 +731,12 @@ jobs:
 
   e2e:
     needs: [e2e-setup]
-    if: github.event_name == 'schedule' && needs.e2e-setup.outputs.matrix != '[]'
+    # A status function is required: without one, the jobs skipped further up the chain skip this job too.
+    if: >
+      !cancelled() &&
+      github.event_name == 'schedule' &&
+      needs.e2e-setup.result == 'success' &&
+      needs.e2e-setup.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:

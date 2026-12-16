@@ -44,6 +44,7 @@ import { realpath, readdir, stat } from 'fs/promises';
 
 import { classifyFile, DEFAULT_FORMAT_PRIORITY, FileRole, isAudioFormat } from './lib/classify';
 import { createFileHasher, type FileHasher } from './lib/file-hasher';
+import { isRecordedFile } from './lib/recorded-file';
 import { computeFileHash } from './lib/hash';
 import { IndexedMap } from './lib/indexed-map';
 import { waitForStability } from '../../common/utils/fs-stability.utils';
@@ -2928,6 +2929,8 @@ export class ScannerService implements OnApplicationBootstrap {
       if (file.ino === 0n) continue;
       const byIno = fileByIno.get(file.ino);
       if (!byIno || byIno.absolutePath === file.absolutePath) continue;
+      const recorded = { ...byIno, fileHash: fileByPath.get(byIno.absolutePath)?.fileHash ?? null };
+      if (!(await isRecordedFile(recorded, file, hashFile))) continue;
       sourceBookId = byIno.bookId;
       break;
     }
@@ -3089,6 +3092,7 @@ export class ScannerService implements OnApplicationBootstrap {
         if (file.ino === 0n) continue;
         const byIno = await this.scannerRepo.findMissingBookFileWithContextByIno(file.ino);
         if (!byIno || (await this.pathExistsAsDistinctEntry(byIno.file.absolutePath, file.absolutePath))) continue;
+        if (!(await isRecordedFile(byIno.file, file, hashFile))) continue;
         sourceBookId = byIno.file.bookId;
         sourceLibraryId = byIno.libraryId;
         break;
@@ -3100,6 +3104,7 @@ export class ScannerService implements OnApplicationBootstrap {
           const byIno = await this.scannerRepo.findBookFileWithContextByIno(file.ino);
           if (!byIno || byIno.file.absolutePath === file.absolutePath) continue;
           if (await this.fileExistsAsDistinctEntry(byIno.file.absolutePath, file.absolutePath)) continue;
+          if (!(await isRecordedFile(byIno.file, file, hashFile))) continue;
           sourceBookId = byIno.file.bookId;
           sourceLibraryId = byIno.libraryId;
           break;
@@ -3212,7 +3217,18 @@ export class ScannerService implements OnApplicationBootstrap {
     await waitForStability(fileStat.absolutePath, fileStat.mtime.getTime());
 
     if (fileStat.ino !== 0n) {
-      const byInoResult = await this.resolveByLocalIno(fileStat, format, role, sortOrder, bookId, libraryFolderId, fileByPath, fileByIno, counts);
+      const byInoResult = await this.resolveByLocalIno(
+        fileStat,
+        format,
+        role,
+        sortOrder,
+        bookId,
+        libraryFolderId,
+        fileByPath,
+        fileByIno,
+        counts,
+        hashFile,
+      );
       if (byInoResult) return byInoResult;
 
       if (!isFirstScan) {
@@ -3226,6 +3242,7 @@ export class ScannerService implements OnApplicationBootstrap {
           fileByPath,
           fileByIno,
           counts,
+          hashFile,
         );
         if (byGlobalInoResult) return byGlobalInoResult;
       }
@@ -3361,12 +3378,16 @@ export class ScannerService implements OnApplicationBootstrap {
     fileByPath: FileByPathMap,
     fileByIno: FileByInoMap,
     counts: ScanCounts,
+    hashFile: FileHasher,
   ): Promise<(ProcessedFileResult & { fileId: number }) | null> {
     const byIno = fileByIno.get(fileStat.ino);
     if (!byIno) return null;
 
     const oldAbsolutePath = byIno.absolutePath;
     if (await this.pathExistsAsDistinctEntry(oldAbsolutePath, fileStat.absolutePath)) return null;
+    // Inside one book the inode is taken on its own, so a file edited as it was renamed keeps its record.
+    const recorded = { ...byIno, fileHash: fileByPath.get(oldAbsolutePath)?.fileHash ?? null };
+    if (byIno.bookId !== bookId && !(await isRecordedFile(recorded, fileStat, hashFile))) return null;
     const sizeUnchanged = fileStat.sizeBytes === byIno.sizeBytes;
     const mtimeUnchanged = fileStat.mtime.getTime() === byIno.mtime?.getTime();
     const mediaOverlayFields = await this.inspectMediaOverlayFields(fileStat.absolutePath, format);
@@ -3421,6 +3442,7 @@ export class ScannerService implements OnApplicationBootstrap {
     fileByPath: FileByPathMap,
     fileByIno: FileByInoMap,
     counts: ScanCounts,
+    hashFile: FileHasher,
   ): Promise<(ProcessedFileResult & { fileId: number }) | null> {
     let globalByIno = await this.scannerRepo.findBookFileWithContextByIno(fileStat.ino);
     if (
@@ -3439,6 +3461,7 @@ export class ScannerService implements OnApplicationBootstrap {
       return null;
     }
     if (await this.pathExistsAsDistinctEntry(globalByIno.file.absolutePath, fileStat.absolutePath)) return null;
+    if (globalByIno.file.bookId !== bookId && !(await isRecordedFile(globalByIno.file, fileStat, hashFile))) return null;
 
     const oldAbsolutePath = globalByIno.file.absolutePath;
     const sizeUnchanged = fileStat.sizeBytes === globalByIno.file.sizeBytes;

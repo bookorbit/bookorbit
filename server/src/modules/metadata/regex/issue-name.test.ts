@@ -838,21 +838,24 @@ describe('untrusted names and large magazines', () => {
   const hostileParts = ['0', '(', '[a', '2024-', '1.', 'May-', '1 March ', 'Vol 1 No ', 'a/', ' -_. ', 'No 1 15 21 ', '2024 12 16 ', 'a²'];
   const hostile = hostileParts.map((part) => fill(part, 4096));
 
-  /** CPU time in milliseconds. Other work on the machine can slow a round down, so a slow one gets a few more tries. */
+  /**
+   * This thread's CPU time in milliseconds. The process-wide figure also counts the test files running beside this one.
+   * Other work on the machine can still slow a round down, so a slow one gets a few more tries.
+   */
   function cpuTime(work: () => void, limit: number): number {
     let quickest = Infinity;
     for (let round = 0; round < 5 && quickest >= limit; round++) {
-      const start = process.cpuUsage();
+      const start = process.threadCpuUsage();
       work();
-      const { user, system } = process.cpuUsage(start);
+      const { user, system } = process.threadCpuUsage(start);
       quickest = Math.min(quickest, (user + system) / 1000);
     }
     return quickest;
   }
 
   // A fixed limit in milliseconds depends on the machine: shared CI runners took 50 to 120 ms for what a laptop reads in 5.
-  // Names 40 times as long may take at most ten times as long as short ones. Linear work over them would take 40 times
-  // as long, and backtracking far more.
+  // The parsers cut names at 1000 characters, ten times the short ones here. So linear work takes up to ten times as long
+  // on the long names, and quadratic work up to a hundred times. The limit of thirty sits well clear of both.
   it('reads hostile names in about the time short ones take', () => {
     const read = (names: string[]) => () => {
       for (const name of names) {
@@ -865,7 +868,7 @@ describe('untrusted names and large magazines', () => {
     const readLong = read(hostile);
     readShort();
     readLong();
-    const budget = Math.max(cpuTime(readShort, 0), 1) * 10;
+    const budget = Math.max(cpuTime(readShort, 0), 1) * 30;
     expect(cpuTime(readLong, budget)).toBeLessThan(budget);
   });
 

@@ -1027,6 +1027,19 @@
     "apiKey": "read"
   },
   {
+    "file": "server/src/modules/dashboard/dashboard.controller.ts",
+    "className": "DashboardController",
+    "methodName": "streamWidgets",
+    "httpMethod": "POST",
+    "path": "/dashboard/widgets/stream",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
     "file": "server/src/modules/metadata-cache/metadata-cache.controller.ts",
     "className": "MetadataCacheController",
     "methodName": "getConfig",

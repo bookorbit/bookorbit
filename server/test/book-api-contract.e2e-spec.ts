@@ -659,6 +659,7 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
           mediaOverlaySectionIndex: null,
           mediaOverlayFragment: null,
           updatedAt: null,
+          textUpdatedAt: null,
         },
       ]);
 

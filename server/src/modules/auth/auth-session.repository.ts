@@ -71,10 +71,9 @@ export class AuthSessionRepository {
     tokenVersion: number;
     tokenHashes: string[];
     expiresAt: Date;
-    now: Date;
     graceMs: number;
   }): Promise<ExchangeResult> {
-    const { sessionId, userId, tokenVersion, tokenHashes, expiresAt, now, graceMs } = params;
+    const { sessionId, userId, tokenVersion, tokenHashes, expiresAt, graceMs } = params;
     return this.db.transaction(async (tx) => {
       // Account security changes lock the user first. Use the same order for issuance/rotation.
       const [user] = await tx
@@ -87,6 +86,8 @@ export class AuthSessionRepository {
         .from(schema.authSessions)
         .where(and(eq(schema.authSessions.id, sessionId), eq(schema.authSessions.userId, userId)))
         .for('update');
+      // Read after the locks: stamped any earlier, a request queued behind a rotation looks older than it and reads as reuse.
+      const now = new Date();
       if (
         !user?.active ||
         user.tokenVersion !== tokenVersion ||
