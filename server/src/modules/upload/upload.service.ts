@@ -21,7 +21,7 @@ import { selectPrimaryFileKeepingCurrent } from '../../common/utils/primary-file
 import { DB } from '../../db';
 import { realignAudioTrackOrder } from '../../db/audio-track-order';
 import * as schema from '../../db/schema';
-import { books, bookFiles, libraries, libraryFolders } from '../../db/schema';
+import { books, bookFiles, bookRequesters, libraries, libraryFolders } from '../../db/schema';
 import { FileLockService, bookOperationLockKey } from '../../common/services/file-lock.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { AppSettingsService } from '../app-settings/app-settings.service';
@@ -171,9 +171,7 @@ export class UploadService {
         destinationPath = persistedPath;
 
         const createArgs = [libraryId, folder.id, persistedBookFolderPath, persistedPath, persistedRelPath, format, sizeBytes] as const;
-        const record = uploadSessionId
-          ? await this.processor.createBookRecord(...createArgs, { uploadSessionId })
-          : await this.processor.createBookRecord(...createArgs);
+        const record = await this.processor.createBookRecord(...createArgs, { uploadSessionId, requesterUserId: user.id });
         return { ...record, persistedAbsolutePath: persistedPath };
       });
 
@@ -300,6 +298,7 @@ export class UploadService {
 
         return this.registerBookFile({
           bookId,
+          requesterUserId: user.id,
           libraryFolderId: current.libraryFolderId,
           libraryFolderPath: current.libraryFolderPath,
           destination,
@@ -339,6 +338,7 @@ export class UploadService {
    */
   async registerBookFile(params: {
     bookId: number;
+    requesterUserId?: number;
     libraryFolderId: number;
     libraryFolderPath: string;
     destination: string;
@@ -393,6 +393,9 @@ export class UploadService {
         });
 
       if (!inserted) throw new Error('Failed to insert book file record');
+      if (params.requesterUserId !== undefined) {
+        await tx.insert(bookRequesters).values({ bookId, userId: params.requesterUserId }).onConflictDoNothing();
+      }
       // A track added by hand has no number yet, which would play it after every other track.
       if (isAudioFormat(format)) await realignAudioTrackOrder(tx, bookId);
 

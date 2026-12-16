@@ -9,7 +9,7 @@ import { stat } from 'fs/promises';
 import { computeFileHash } from '../scanner/lib/hash';
 import { realignAudioTrackOrder } from '../../db/audio-track-order';
 import { FileLockService } from '../../common/services/file-lock.service';
-import { books, bookFiles, bookMetadata, uploadSessions } from '../../db/schema';
+import { books, bookFiles, bookMetadata, bookRequesters, uploadSessions } from '../../db/schema';
 import { UploadProcessorService } from './upload-processor.service';
 
 const mockStat = stat as MockedFunction<typeof stat>;
@@ -36,6 +36,8 @@ describe('UploadProcessorService', () => {
   const insertBookFilesReturning = vi.fn();
   const insertBookFilesValues = vi.fn();
   const insertBookFilesOnConflict = vi.fn();
+  const insertRequesterValues = vi.fn();
+  const insertRequesterOnConflict = vi.fn();
   const updateBooksSet = vi.fn();
   const updateBooksWhere = vi.fn();
   const updateSessionSet = vi.fn();
@@ -62,6 +64,7 @@ describe('UploadProcessorService', () => {
       if (table === bookFiles) {
         return { values: insertBookFilesValues };
       }
+      if (table === bookRequesters) return { values: insertRequesterValues };
       throw new Error('unexpected table');
     }),
     update: vi.fn((table: unknown) => {
@@ -102,6 +105,8 @@ describe('UploadProcessorService', () => {
     insertBookFilesOnConflict.mockReturnValue({ returning: insertBookFilesReturning });
     insertBookFilesValues.mockReturnValue({ returning: insertBookFilesReturning, onConflictDoUpdate: insertBookFilesOnConflict });
     insertBookFilesReturning.mockResolvedValue([{ id: 420 }]);
+    insertRequesterValues.mockReturnValue({ onConflictDoNothing: insertRequesterOnConflict });
+    insertRequesterOnConflict.mockResolvedValue(undefined);
     updateBooksSet.mockReturnValue({ where: updateBooksWhere });
     updateBooksWhere.mockResolvedValue(undefined);
     deleteWhere.mockResolvedValue(undefined);
@@ -201,6 +206,14 @@ describe('UploadProcessorService', () => {
     expect(tx.update).toHaveBeenCalledWith(uploadSessions);
     expect(updateSessionSet).toHaveBeenCalledWith(expect.objectContaining({ resultBookId: 42 }));
     expect(updateSessionWhere).toHaveBeenCalled();
+  });
+
+  it('records the uploader in the book transaction without replacing other requesters', async () => {
+    await service.createBookRecord(1, 2, '/folder', '/folder/book.epub', 'book/book.epub', 'epub', 12345, { requesterUserId: 7 });
+
+    expect(insertRequesterValues).toHaveBeenCalledWith({ bookId: 42, userId: 7 });
+    expect(insertRequesterOnConflict).toHaveBeenCalledOnce();
+    expect(db.transaction).toHaveBeenCalledOnce();
   });
 
   it('adds a file to an existing book when the folder path already exists in the library', async () => {

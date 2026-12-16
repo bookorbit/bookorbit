@@ -16,6 +16,7 @@ import {
   bookDockUnitFiles,
   bookFiles,
   bookMetadata,
+  bookRequesters,
   books,
   libraries,
   libraryDocks,
@@ -198,6 +199,14 @@ export const JOIN_CANDIDATE_LIMIT = 500;
 @Injectable()
 export class BookDockRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
+
+  async recordUploadRequester(bookIds: number[], userId: number): Promise<void> {
+    if (bookIds.length === 0) return;
+    await this.db
+      .insert(bookRequesters)
+      .values(bookIds.map((bookId) => ({ bookId, userId })))
+      .onConflictDoNothing();
+  }
 
   /** Whether a book library with this id exists. An app setting can outlive the library it names. */
   async bookLibraryExists(libraryId: number): Promise<boolean> {

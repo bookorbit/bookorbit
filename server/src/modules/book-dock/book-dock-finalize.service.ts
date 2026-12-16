@@ -688,6 +688,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
             await this.applyFiledMetadata(created, row, library, created === bookId, lookedUpCoverUrl ?? null, volume ?? null);
           }
         }
+        await this.recordManualUploadRequester(row, written.bookIds);
       } catch (err) {
         // The books committed before the failure, and metadata runs against services that cannot
         // join that transaction, so the compensation is explicit: take back exactly what this unit
@@ -1275,6 +1276,10 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     }
 
     return this.processor.createUnitBookRecords(library.id, folder.id, files);
+  }
+
+  private async recordManualUploadRequester(row: BookDockFileRow, bookIds: number[]): Promise<void> {
+    if (row.uploadedBy != null && !row.autoFinalizeSuppressed) await this.repo.recordUploadRequester(bookIds, row.uploadedBy);
   }
 
   /** Never throws: it runs while the error that caused it is already on its way up. */

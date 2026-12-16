@@ -16,7 +16,7 @@ import { FORMATS_WITH_UNBOUNDED_METADATA_READS, MAX_BUFFERED_METADATA_BYTES } fr
 
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
-import { bookFiles, bookMetadata, books, libraries, uploadSessions } from '../../db/schema';
+import { bookFiles, bookMetadata, bookRequesters, books, libraries, uploadSessions } from '../../db/schema';
 import { BookMetadataFetchOrchestratorService } from '../book-metadata-fetch/book-metadata-fetch-orchestrator.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import { CoverSlotReconciler } from '../metadata/cover-slot-reconciler.service';
@@ -179,9 +179,9 @@ export class UploadProcessorService {
     relPath: string,
     format: string,
     sizeBytes: number,
-    options: { role?: BookFileRole; sortOrder?: number | null; uploadSessionId?: string } = {},
+    options: { role?: BookFileRole; sortOrder?: number | null; uploadSessionId?: string; requesterUserId?: number } = {},
   ): Promise<{ bookId: number; created: boolean }> {
-    const { uploadSessionId, ...fileOptions } = options;
+    const { uploadSessionId, requesterUserId, ...fileOptions } = options;
     const measured = await this.measureFile(absolutePath, format);
     const result = await this.db.transaction(async (tx) => {
       const upserted = await this.upsertBookFile(
@@ -199,6 +199,9 @@ export class UploadProcessorService {
       }
       if (uploadSessionId) {
         await tx.update(uploadSessions).set({ resultBookId: upserted.bookId, updatedAt: new Date() }).where(eq(uploadSessions.id, uploadSessionId));
+      }
+      if (requesterUserId !== undefined) {
+        await tx.insert(bookRequesters).values({ bookId: upserted.bookId, userId: requesterUserId }).onConflictDoNothing();
       }
       return upserted;
     });

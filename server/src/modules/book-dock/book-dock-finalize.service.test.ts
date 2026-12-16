@@ -48,6 +48,7 @@ function makeService() {
     findAllIds: vi.fn(),
     findExistingBooksByAbsolutePaths: vi.fn().mockResolvedValue([]),
     findUnitFiles: vi.fn().mockResolvedValue([]),
+    recordUploadRequester: vi.fn().mockResolvedValue(undefined),
     deleteById: vi.fn(),
     deleteByIds: vi.fn(),
     update: vi.fn().mockResolvedValue(undefined),
@@ -1129,6 +1130,19 @@ describe('BookDockFinalizeService', () => {
   });
 
   describe('finalizeFile', () => {
+    it('records manual dock uploads on every resulting book', async () => {
+      const { service, repo } = makeService();
+      await (service as any).recordManualUploadRequester(makeRow({ uploadedBy: 7, autoFinalizeSuppressed: false }), [42, 43]);
+      expect(repo.recordUploadRequester).toHaveBeenCalledExactlyOnceWith([42, 43], 7);
+    });
+
+    it('does not attribute managed request imports or files without an uploader', async () => {
+      const { service, repo } = makeService();
+      await (service as any).recordManualUploadRequester(makeRow({ uploadedBy: 7, autoFinalizeSuppressed: true }), [42]);
+      await (service as any).recordManualUploadRequester(makeRow({ uploadedBy: null, autoFinalizeSuppressed: false }), [43]);
+      expect(repo.recordUploadRequester).not.toHaveBeenCalled();
+    });
+
     it('fails early when destination library or folder is missing', async () => {
       const { service } = makeService();
 

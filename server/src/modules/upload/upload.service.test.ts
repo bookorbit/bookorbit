@@ -27,7 +27,7 @@ import { parsePdfFile } from '../metadata/lib/pdf-parser';
 import { RegexMetadataService } from '../metadata/regex/regex-metadata.service';
 import { computeFileHash } from '../scanner/lib/hash';
 import { realignAudioTrackOrder } from '../../db/audio-track-order';
-import { books } from '../../db/schema';
+import { bookRequesters, books } from '../../db/schema';
 
 import { UploadService } from './upload.service';
 
@@ -117,6 +117,9 @@ describe('UploadService', () => {
     reconcileCoversAsync: vi.fn(),
   };
 
+  const insertRequesterValues = vi.fn();
+  const insertRequesterOnConflict = vi.fn();
+
   const user = { id: 7, isSuperuser: false, permissions: [] } as any;
 
   const moduleRef = { get: vi.fn().mockReturnValue(null) };
@@ -167,7 +170,9 @@ describe('UploadService', () => {
     mockExtractEpubMetadata.mockResolvedValue(null);
 
     // addFileToBook defaults
-    tx.insert.mockReturnValue({ values: insertValues });
+    tx.insert.mockImplementation((table) => (table === bookRequesters ? { values: insertRequesterValues } : { values: insertValues }));
+    insertRequesterValues.mockReturnValue({ onConflictDoNothing: insertRequesterOnConflict });
+    insertRequesterOnConflict.mockResolvedValue(undefined);
     tx.update.mockReturnValue({ set: updateSet });
     db.transaction.mockImplementation((callback) => callback(tx));
     insertValues.mockReturnValue({ returning: insertReturning });
@@ -228,8 +233,37 @@ describe('UploadService', () => {
       'Frank Herbert/Dune.epub',
       'epub',
       456,
+      { uploadSessionId: undefined, requesterUserId: 7 },
     );
     expect(processor.processNewBookImportAsync).toHaveBeenCalledWith(99, 1, '/library/Frank Herbert/Dune.epub', 'epub', undefined);
+  });
+
+  it('records a manual existing-book uploader in the file transaction', async () => {
+    await service.registerBookFile({
+      bookId: 10,
+      requesterUserId: 7,
+      libraryFolderId: 2,
+      libraryFolderPath: '/library',
+      destination: '/library/book.epub',
+      sizeBytes: 456,
+      fileHash: 'hash-abc',
+      format: 'epub',
+    });
+    expect(insertRequesterValues).toHaveBeenCalledWith({ bookId: 10, userId: 7 });
+    expect(insertRequesterOnConflict).toHaveBeenCalledOnce();
+  });
+
+  it('does not attribute generated book files to a requester', async () => {
+    await service.registerBookFile({
+      bookId: 10,
+      libraryFolderId: 2,
+      libraryFolderPath: '/library',
+      destination: '/library/book.epub',
+      sizeBytes: 456,
+      fileHash: 'hash-abc',
+      format: 'epub',
+    });
+    expect(insertRequesterValues).not.toHaveBeenCalled();
   });
 
   it('inspects and marks a read-aloud EPUB when the upload pattern references the token', async () => {
@@ -330,6 +364,7 @@ describe('UploadService', () => {
       'bell hooks/Dune.epub',
       'epub',
       456,
+      { uploadSessionId: undefined, requesterUserId: 7 },
     );
     expect(processor.processNewBookImportAsync).toHaveBeenCalledWith(99, 1, '/library/bell hooks/Dune.epub', 'epub', undefined);
   });
@@ -401,7 +436,10 @@ describe('UploadService', () => {
     const result = await service.upload(1, 2, 'raw.epub', {} as any, user);
 
     expect(result.filename).toBe('book.epub');
-    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/book', '/library/book/book.epub', 'book/book.epub', 'epub', 456);
+    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/book', '/library/book/book.epub', 'book/book.epub', 'epub', 456, {
+      uploadSessionId: undefined,
+      requesterUserId: 7,
+    });
   });
 
   it('falls back to stem folder when metadata token extraction fails', async () => {
@@ -479,7 +517,10 @@ describe('UploadService', () => {
 
     await service.upload(1, undefined, 'raw.epub', {} as any, user);
 
-    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/folder-a/book', '/folder-a/book/book.epub', 'book/book.epub', 'epub', 456);
+    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/folder-a/book', '/folder-a/book/book.epub', 'book/book.epub', 'epub', 456, {
+      uploadSessionId: undefined,
+      requesterUserId: 7,
+    });
   });
 
   it('rejects uploads when no default folder exists for the library', async () => {
@@ -515,7 +556,10 @@ describe('UploadService', () => {
 
     expect(result).toEqual({ bookId: 99, filename: 'Dune.epub', format: 'epub', sizeBytes: 456 });
     expect(storage.moveToPath).toHaveBeenCalledWith('/tmp/upload.bin', '/library/Dune.epub');
-    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/Dune.epub', '/library/Dune.epub', 'Dune.epub', 'epub', 456);
+    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/Dune.epub', '/library/Dune.epub', 'Dune.epub', 'epub', 456, {
+      uploadSessionId: undefined,
+      requesterUserId: 7,
+    });
   });
 
   it('book_per_file keeps the folder segments its pattern defines', async () => {
@@ -559,6 +603,7 @@ describe('UploadService', () => {
       'Frank Herbert/Dune/Dune.epub',
       'epub',
       456,
+      { uploadSessionId: undefined, requesterUserId: 7 },
     );
   });
 
@@ -597,7 +642,10 @@ describe('UploadService', () => {
 
     expect(result).toEqual({ bookId: 99, filename: 'book.epub', format: 'epub', sizeBytes: 456 });
     expect(storage.moveToPath).toHaveBeenCalledWith('/tmp/upload.bin', '/library/book.epub');
-    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/book.epub', '/library/book.epub', 'book.epub', 'epub', 456);
+    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/book.epub', '/library/book.epub', 'book.epub', 'epub', 456, {
+      uploadSessionId: undefined,
+      requesterUserId: 7,
+    });
   });
 
   it('book_per_file falls back to filename when pattern resolves to null', async () => {
@@ -611,7 +659,10 @@ describe('UploadService', () => {
 
     expect(result).toEqual({ bookId: 99, filename: 'book.epub', format: 'epub', sizeBytes: 456 });
     expect(storage.moveToPath).toHaveBeenCalledWith('/tmp/upload.bin', '/library/book.epub');
-    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/book.epub', '/library/book.epub', 'book.epub', 'epub', 456);
+    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/book.epub', '/library/book.epub', 'book.epub', 'epub', 456, {
+      uploadSessionId: undefined,
+      requesterUserId: 7,
+    });
   });
 
   it('book_per_file throws ConflictException when destination exists', async () => {
@@ -1008,7 +1059,10 @@ describe('UploadService', () => {
       : ['/library/First Book.epub', '/library/Second Book.epub'];
     for (const [index, path] of paths.entries()) {
       expect(storage.moveToPath).toHaveBeenNthCalledWith(index + 1, '/tmp/upload.bin', path);
-      expect(processor.createBookRecord).toHaveBeenNthCalledWith(index + 1, 1, 2, path, path, path.slice('/library/'.length), 'epub', 456);
+      expect(processor.createBookRecord).toHaveBeenNthCalledWith(index + 1, 1, 2, path, path, path.slice('/library/'.length), 'epub', 456, {
+        uploadSessionId: undefined,
+        requesterUserId: 7,
+      });
     }
   });
 
@@ -1022,7 +1076,10 @@ describe('UploadService', () => {
 
     await service.upload(1, 2, 'raw.epub', {} as any, user);
 
-    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/dune.epub', '/library/dune.epub', 'dune.epub', 'epub', 456);
+    expect(processor.createBookRecord).toHaveBeenCalledWith(1, 2, '/library/dune.epub', '/library/dune.epub', 'dune.epub', 'epub', 456, {
+      uploadSessionId: undefined,
+      requesterUserId: 7,
+    });
   });
 
   it('book_per_folder global pattern used when library pattern is null', async () => {
