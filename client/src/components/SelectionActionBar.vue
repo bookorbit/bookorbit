@@ -27,6 +27,7 @@ import {
   Star,
   Trash2,
   Unlock,
+  UserRoundPlus,
   X,
 } from '@lucide/vue'
 import InputWithSuggestions from '@/components/ui/InputWithSuggestions.vue'
@@ -84,6 +85,7 @@ const props = withDefaults(
     visible: boolean
     inCollection?: boolean
     allowGeneration?: boolean
+    allowRequesterAssignment?: boolean
     inFlight?: BulkRunInFlight | null
     // Selection is query-scoped (all matching across pages), so individual ids aren't enumerable.
     queryScoped?: boolean
@@ -111,6 +113,7 @@ const emit = defineEmits<{
   download: [scope: ExportScope]
   'export-metadata': []
   'open-generation': [kind: BookGenerationKind, event: Event]
+  'assign-requester': []
   'refresh-metadata': [options: IgnoreCacheOptions]
   're-extract-cover': []
   'embed-audio-cover': []
@@ -162,6 +165,14 @@ const canEditMetadata = computed(() => hasPermission('library_edit_metadata') &&
 const canMoveToLibrary = computed(() => hasPermission('library_edit_metadata') && canBulkActions.value && props.metadataEditable !== false)
 const canMerge = computed(() => props.merge !== null && canBulkActions.value)
 const canLink = computed(() => props.link !== null && canBulkActions.value)
+const canAssignRequester = computed(
+  () =>
+    props.allowRequesterAssignment &&
+    !props.queryScoped &&
+    props.metadataEditable !== false &&
+    canBulkActions.value &&
+    hasPermission(Permission.ManageAppSettings),
+)
 const mergeDisabledText = computed(() => {
   if (props.readOnlySelection) return t('library.readOnly.reason')
   switch (props.merge?.disabledReason) {
@@ -198,6 +209,7 @@ const canShowMoreMenu = computed(
     canMoveToLibrary.value ||
     canMerge.value ||
     canLink.value ||
+    canAssignRequester.value ||
     canGenerateReadAloud.value ||
     canGenerateStoryGuide.value,
 )
@@ -232,6 +244,10 @@ const inFlightAnnouncement = computed(() => {
 
 function onCreateReadAloud(event: Event) {
   emit('open-generation', 'book-read-aloud', event)
+}
+
+function onAssignRequester() {
+  emit('assign-requester')
 }
 
 function onBuildStoryGuides(event: Event) {
@@ -636,6 +652,10 @@ watch(
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent side="top" align="center" class="w-56">
+                      <DropdownMenuItem v-if="canAssignRequester" data-testid="action-assign-requester" @click="onAssignRequester">
+                        <UserRoundPlus :size="14" />
+                        <span>{{ t('book.requesterAssignment.title') }}</span>
+                      </DropdownMenuItem>
                       <template v-if="canEditMetadata">
                         <DropdownMenuItem data-testid="action-bulk-set-field" @click="openFieldEditor">
                           <SquarePen :size="14" />

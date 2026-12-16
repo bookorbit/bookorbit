@@ -97,6 +97,19 @@ describe('SelectionActionBar demo restriction', () => {
     expect(wrapper.find('[data-testid="action-bulk-unlock-metadata"]').exists()).toBe(true)
   })
 
+  it('only offers requester assignment to administrators with an editable explicit selection', async () => {
+    const wrapper = mountBar()
+    await wrapper.setProps({ allowRequesterAssignment: true })
+    expect(wrapper.find('[data-testid="action-assign-requester"]').exists()).toBe(false)
+    permissionState.allowed.add('manage_app_settings')
+    const admin = mountBar()
+    await admin.setProps({ allowRequesterAssignment: true })
+    await admin.find('[data-testid="action-assign-requester"]').trigger('click')
+    expect(admin.emitted('assign-requester')).toHaveLength(1)
+    await admin.setProps({ queryScoped: true })
+    expect(admin.find('[data-testid="action-assign-requester"]').exists()).toBe(false)
+  })
+
   it('names every icon-only control for assistive technology', async () => {
     const wrapper = mountBar()
     await wrapper.setProps({ inCollection: true })

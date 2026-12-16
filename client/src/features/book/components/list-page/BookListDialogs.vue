@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
+import { defineAsyncComponent, ref } from 'vue'
 import { useBookGenerationSelection } from '@/features/book-generation/composables/useBookGeneration'
 import SelectionActionBar from '@/components/SelectionActionBar.vue'
 import BookQuickView from '@/features/book/components/BookQuickView.vue'
@@ -14,6 +14,8 @@ import type { BookListPage } from '@/features/book/composables/useBookListPage'
 const BookGenerationDialog = defineAsyncComponent(() => import('@/features/book-generation/components/BookGenerationDialog.vue'))
 const MergeBooksSheet = defineAsyncComponent(() => import('@/features/book/components/merge/MergeBooksSheet.vue'))
 const LinkBooksSheet = defineAsyncComponent(() => import('@/features/book/components/link/LinkBooksSheet.vue'))
+const RequesterAssignmentSheet = defineAsyncComponent(() => import('@/features/book/components/RequesterAssignmentSheet.vue'))
+const requesterAssignmentOpen = ref(false)
 
 /** The selection bar and every sheet and dialog a book listing opens from it or from a book's menu. */
 const props = defineProps<{
@@ -29,6 +31,14 @@ const emit = defineEmits<{ removeFromCollection: [] }>()
 function handleRemoveFromCollection() {
   emit('removeFromCollection')
 }
+
+function handleAssignRequester() {
+  requesterAssignmentOpen.value = true
+}
+
+function setRequesterAssignmentOpen(open: boolean) {
+  requesterAssignmentOpen.value = open
+}
 </script>
 
 <template>
@@ -41,7 +51,9 @@ function handleRemoveFromCollection() {
 
   <SelectionActionBar
     allow-generation
+    allow-requester-assignment
     @open-generation="generation.open"
+    @assign-requester="handleAssignRequester"
     :read-only-selection="page.readOnlySelection"
     :metadata-editable="page.canEditSelectionMetadata"
     :can-delete="page.canDeleteSelection"
@@ -74,6 +86,13 @@ function handleRemoveFromCollection() {
     @exit="page.exitSelectionMode"
     @cancel-in-flight="page.cancelInFlight"
     @hide-in-flight="page.hideInFlight"
+  />
+
+  <RequesterAssignmentSheet
+    v-if="requesterAssignmentOpen"
+    :open="requesterAssignmentOpen"
+    :book-ids="[...page.selectedIds]"
+    @update:open="setRequesterAssignmentOpen"
   />
 
   <BookGenerationDialog v-if="generation.selection.value" :selection="generation.selection.value" @close="generation.close" />
