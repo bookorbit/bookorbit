@@ -174,10 +174,9 @@ export function useRequestDestinationDefault() {
   function resolveDestination(
     libraries: readonly DestinationLibrary[],
     carried: RequestDestination = NO_REQUEST_DESTINATION,
-    allowOnlyLibrary = true,
     mediaKind?: BookRequestMediaKind,
   ): RequestDestination {
-    const onlyLibraryId = allowOnlyLibrary && libraries.length === 1 ? (libraries[0]?.id ?? null) : null
+    const onlyLibraryId = libraries.length === 1 ? (libraries[0]?.id ?? null) : null
     const libraryId = carried.libraryId ?? onlyLibraryId
     const instanceDefault = mediaKind ? defaultFor(mediaKind) : NO_RESOLVED_REQUEST_DESTINATION
 

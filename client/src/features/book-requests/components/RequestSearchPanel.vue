@@ -139,19 +139,18 @@ const language = ref<string | null>(null)
 const preferredFormats = ref<Record<BookRequestMediaKind, string[]>>({ ebook: [], audiobook: [] })
 const note = ref('')
 const optionsOpen = ref(false)
-const targetLibraryId = ref<number | null>(null)
+// Undefined follows the sole writable library. Null is an explicit choice to leave it unset.
+const initialLibraryId = computed(() => resolveDestination(libraries.value).libraryId)
+const pickedLibraryId = ref<number | null>()
+const targetLibraryId = computed(() => (pickedLibraryId.value === undefined ? initialLibraryId.value : pickedLibraryId.value))
 /**
  * Only what the requester chose in the folder select. The folder a request carries is derived from
  * it (see `targetFolderId`), so an untouched form follows the instance default rather than being
  * stamped with whichever folder the library lists first.
  */
 const pickedFolderId = ref<number | null>(null)
-/**
- * Where the audiobook half of a pair lands. The ebook half keeps the select a single request uses,
- * and this one starts on the audiobook's own instance default, since the two media are often filed
- * into different libraries.
- */
-const audioTargetLibraryId = ref<number | null>(null)
+const pickedAudioLibraryId = ref<number | null>()
+const audioTargetLibraryId = computed(() => (pickedAudioLibraryId.value === undefined ? initialLibraryId.value : pickedAudioLibraryId.value))
 const pickedAudioFolderId = ref<number | null>(null)
 const activeCoverUrls = ref<Record<string, string | null>>({})
 const failedProviderIcons = ref(new Set<MetadataProviderKey>())
@@ -170,11 +169,6 @@ const selfFulfils = computed(() => hasPermission(Permission.BookRequestSelfFulfi
 const fulfillmentMode = ref<'automatic' | 'choose_release'>('automatic')
 const canChooseFulfillment = computed(() => autoApproves.value && selfFulfils.value)
 const choosesRelease = computed(() => selfFulfils.value && (!autoApproves.value || fulfillmentMode.value === 'choose_release'))
-/**
- * Either way there is no second pair of eyes, so every destination rule below reads from this
- * rather than from auto-approval alone: the select is shown, an unset destination is fatal, and a
- * single library is worth preselecting.
- */
 const settlesOnCreate = computed(() => autoApproves.value || selfFulfils.value)
 const selectedLibrary = computed(() => libraries.value.find((library) => library.id === targetLibraryId.value) ?? null)
 const folders = computed(() => selectedLibrary.value?.folders ?? [])
@@ -195,7 +189,7 @@ function folderFor(libraryId: number | null, picked: number | null, kind: BookRe
 
 const targetFolderId = computed(() => folderFor(targetLibraryId.value, pickedFolderId.value, targetMediaKind.value))
 const audioTargetFolderId = computed(() => folderFor(audioTargetLibraryId.value, pickedAudioFolderId.value, 'audiobook'))
-const showDestination = computed(() => settlesOnCreate.value || libraries.value.length > 1)
+const showDestination = computed(() => settlesOnCreate.value || libraries.value.length > 0)
 /**
  * Nowhere for the book to go, which for an auto-approving requester is fatal: nobody decides on
  * their request afterwards, so there is no later point where a destination could be picked.
@@ -264,9 +258,6 @@ onMounted(async () => {
   // Your own interface language, until you pin one. Never the edition's: that is the silent
   // inheritance that turned a request for a book into a request for a translation.
   language.value = resolveLanguage(locale.value)
-  // One library is only worth preselecting for the requester who is also the approver.
-  targetLibraryId.value = resolveDestination(libraries.value, undefined, settlesOnCreate.value).libraryId
-  audioTargetLibraryId.value = resolveDestination(libraries.value, undefined, settlesOnCreate.value).libraryId
 })
 
 // Results stream in provider by provider, so annotate as they land rather than once at the end.
@@ -401,7 +392,7 @@ function requestExtras(): { note: string | null; preferredFormats: string[] } {
 // A folder only means anything inside its own library, so a pick never outlives the library choice.
 function handleLibraryChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  targetLibraryId.value = value === '' ? null : Number(value)
+  pickedLibraryId.value = value === '' ? null : Number(value)
   pickedFolderId.value = null
 }
 
@@ -412,7 +403,7 @@ function handleFolderChange(event: Event) {
 
 function handleAudioLibraryChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  audioTargetLibraryId.value = value === '' ? null : Number(value)
+  pickedAudioLibraryId.value = value === '' ? null : Number(value)
   pickedAudioFolderId.value = null
 }
 

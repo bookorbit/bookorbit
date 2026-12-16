@@ -119,6 +119,7 @@ function makeService(
     notifier as never,
     gateway as never,
     events as never,
+    { canSee: vi.fn().mockResolvedValue(false) } as never,
   );
 
   return {
@@ -140,6 +141,12 @@ function makeService(
 }
 
 describe('RequestFulfillmentService.grab', () => {
+  it('withholds the saved library name from a moderator without library access', async () => {
+    const { service } = makeService();
+    const result = await service.grab(7, { magnet: MAGNET }, user());
+    expect(result).toMatchObject({ targetLibraryId: 2, targetLibraryName: null });
+  });
+
   it('records the attempt before calling the client, so an add never outlives its row', async () => {
     const { service, downloads, adapter, events } = makeService();
 

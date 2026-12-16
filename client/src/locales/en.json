@@ -11899,6 +11899,7 @@
       "decisionNotePlaceholder": "Explain the decision",
       "destinationLibraryLabel": "Destination library",
       "destinationLibraryPlaceholder": "Choose a library",
+      "keepDestination": "Keep the saved destination",
       "destinationFolderLabel": "Destination folder",
       "languageLabel": "Language asked for",
       "languageAny": "Any language",
