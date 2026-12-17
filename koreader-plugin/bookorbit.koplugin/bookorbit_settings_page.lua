@@ -102,6 +102,7 @@ local function titleOf(view)
         if cat.id == view then return cat.label() end
     end
     if view == "account" then return _("Account") end
+    if view == "headers" then return _("Custom headers") end
     if view == "about" then return _("About & updates") end
     if view == "shortcut" then return _("Shortcut") end
     return _("Settings")
@@ -414,6 +415,30 @@ local function testRow(page)
     return o
 end
 
+local function sortedHeaderNames(custom_headers)
+    local names = {}
+    if type(custom_headers) ~= "table" then return names end
+    for k, v in pairs(custom_headers) do
+        if type(k) == "string" and type(v) == "string" then
+            table.insert(names, k)
+        end
+    end
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+    return names
+end
+
+local function customHeadersSummary(custom_headers)
+    local count = #sortedHeaderNames(custom_headers)
+    if count == 0 then return _("None") end
+    return T(_.ngettext("%1 header", "%1 headers", count), count)
+end
+
+local function maskHeaderValue(value)
+    local s = tostring(value or "")
+    if #s <= 8 then return string.rep("*", #s) end
+    return s:sub(1, 4) .. "..." .. s:sub(-4)
+end
+
 local function accountBody(page, w, embedded)
     local settings = page.plugin.settings
     local iw = MenuUI.rowsIn(w)
@@ -423,12 +448,46 @@ local function accountBody(page, w, embedded)
         MenuUI.group(w, {
             MenuUI.row(iw, { icon = "globe", label = _("Server"), sub = MenuUI.serverHost(settings.server_url) or _("Not set"), sub_data = true, chevron = true, action = { kind = "server" } }),
             MenuUI.row(iw, { icon = "circle-user-round", label = _("Signed in as"), sub = settings.username or _("Nobody"), sub_data = true }),
+            MenuUI.row(iw, { icon = "key-round", label = _("Custom headers"), sub = customHeadersSummary(settings.custom_headers), sub_data = true, chevron = true, action = { kind = "view", view = "headers" } }),
             MenuUI.row(iw, testRow(page)),
         }),
         space(nil, px(16)),
         MenuUI.group(w, {
             MenuUI.row(iw, { icon = "log-out", label = _("Sign out"), sub = _("This device stops syncing until you sign in again"), action = { kind = "sign-out" } }),
         }),
+    }
+end
+
+local function headersBody(page, w, embedded)
+    local settings = page.plugin.settings
+    local iw = MenuUI.rowsIn(w)
+    local names = sortedHeaderNames(settings.custom_headers)
+    local rows = {}
+    for _i, name in ipairs(names) do
+        local value = settings.custom_headers[name]
+        table.insert(rows, MenuUI.row(iw, {
+            icon = "key-round",
+            label = name,
+            data = true,
+            sub = maskHeaderValue(value),
+            sub_data = true,
+            chevron = true,
+            action = { kind = "header-edit", name = name },
+        }))
+    end
+    table.insert(rows, MenuUI.row(iw, {
+        icon = "plus",
+        label = _("Add header"),
+        sub = _("e.g. CF-Access-Client-Id: your-token"),
+        chevron = true,
+        action = { kind = "header-add" },
+    }))
+    return {
+        embedded and text(_("Custom headers"), { s = 18, b = true, w = w }) or false,
+        embedded and space(nil, px(12)) or false,
+        MenuUI.group(w, rows),
+        space(nil, px(12)),
+        text(_("Sent on every BookOrbit request (such as Cloudflare Access service tokens)."), { s = 13, col = INK.g3, w = w, lines = 3 }),
     }
 end
 
@@ -473,7 +532,7 @@ local function aboutBody(page, w, embedded)
     }
 end
 
-local BODIES = { opening = openingBody, home = homeBody, downloads = downloadsBody, account = accountBody, about = aboutBody }
+local BODIES = { opening = openingBody, home = homeBody, downloads = downloadsBody, account = accountBody, headers = headersBody, about = aboutBody }
 
 local function bodyFor(page, view, w, avail, embedded)
     if view == "sync" then return syncBody(page, w, avail, embedded) end
@@ -883,6 +942,79 @@ local function onAction(page, action)
         plugin:chooseDownloadFolder(catalog, function() page:refresh() end)
     elseif kind == "server" then
         plugin:setServerAddress(function() page:refresh() end)
+    elseif kind == "header-add" then
+        local BookOrbitApi = require("bookorbit_api")
+        local function parseHeaderInput(raw)
+            local name, value = tostring(raw or ""):match("^([^:]+):(.*)$")
+            if not name then return nil, nil, "format" end
+            return BookOrbitApi.validateCustomHeader(name, value)
+        end
+        require("bookorbit_text_entry").open{
+            title = _("Add custom header"),
+            value = "",
+            hint = "CF-Access-Client-Id: value",
+            icon = "key-round",
+            validate = function(value)
+                local clean_name, _clean_value, err = parseHeaderInput(value)
+                if clean_name then return nil end
+                if err == "reserved_name" then return _("That header is managed by BookOrbit.") end
+                if err == "invalid_value" then return _("Enter a non-empty header value.") end
+                return _("Enter as Name: Value (for example CF-Access-Client-Id: token).")
+            end,
+            below = function(_entry, w)
+                return {
+                    DialogUI.note(w, "info", _("Format: Header-Name: value"), { col = INK.g3 }),
+                    DialogUI.pillRow(w, {
+                        { label = _("Cancel"), kind = "outline", action = { kind = "close" } },
+                        { label = _("Save"), icon = "check", action = { kind = "submit" } },
+                    }),
+                }
+            end,
+            on_submit = function(value)
+                local name, val = parseHeaderInput(value)
+                if name and plugin:setCustomHeader(name, val) then
+                    require("bookorbit_toast").show(T(_("Saved %1"), name))
+                    page:refresh()
+                end
+            end,
+        }
+    elseif kind == "header-edit" and action.name then
+        local BookOrbitApi = require("bookorbit_api")
+        local header_name = action.name
+        local current_value = type(settings.custom_headers) == "table" and settings.custom_headers[header_name] or ""
+        require("bookorbit_text_entry").open{
+            title = header_name,
+            value = current_value,
+            hint = _("Header value"),
+            icon = "key-round",
+            validate = function(value)
+                local clean_name = BookOrbitApi.validateCustomHeader(header_name, value)
+                if not clean_name then return _("Enter a non-empty header value.") end
+            end,
+            below = function(entry, w)
+                return {
+                    DialogUI.pillRow(w, {
+                        { label = _("Remove"), kind = "outline", icon = "trash", action = { kind = "remove-header" } },
+                        { label = _("Cancel"), kind = "outline", action = { kind = "close" } },
+                        { label = _("Save"), icon = "check", action = { kind = "submit" } },
+                    }),
+                }
+            end,
+            on_action = function(entry, act)
+                if act.kind == "remove-header" then
+                    entry:close()
+                    plugin:removeCustomHeader(header_name)
+                    require("bookorbit_toast").show(T(_("Removed %1"), header_name))
+                    page:refresh()
+                end
+            end,
+            on_submit = function(value)
+                if plugin:setCustomHeader(header_name, value) then
+                    require("bookorbit_toast").show(T(_("Saved %1"), header_name))
+                    page:refresh()
+                end
+            end,
+        }
     elseif kind == "test" then
         plugin:startPageTest(page, function() page:refresh() end)
     elseif kind == "sign-out" then

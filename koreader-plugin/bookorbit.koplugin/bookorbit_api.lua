@@ -196,6 +196,74 @@ function BookOrbitApi.normalizeServerUrl(input)
     return url
 end
 
+local RESERVED_HEADER_NAMES = {
+    ["accept"] = true,
+    ["accept-encoding"] = true,
+    ["content-length"] = true,
+    ["content-type"] = true,
+    ["host"] = true,
+    ["x-auth-key"] = true,
+    ["x-auth-user"] = true,
+}
+
+local function trimString(value)
+    return tostring(value):match("^%s*(.-)%s*$")
+end
+
+function BookOrbitApi.validateCustomHeader(name, value)
+    if type(name) ~= "string" then
+        return nil, nil, "invalid_name"
+    end
+    local clean_name = trimString(name)
+    if clean_name == "" or not clean_name:match("^[!#$%%&'*+%-%.^_`|~0-9A-Za-z]+$") then
+        return nil, nil, "invalid_name"
+    end
+    if RESERVED_HEADER_NAMES[clean_name:lower()] then
+        return nil, nil, "reserved_name"
+    end
+    if type(value) ~= "string" then
+        return nil, nil, "invalid_value"
+    end
+    local clean_value = trimString(value)
+    if clean_value == "" or clean_value:match("[\r\n%z]") then
+        return nil, nil, "invalid_value"
+    end
+    return clean_name, clean_value
+end
+
+function BookOrbitApi.normalizeCustomHeaders(raw)
+    if type(raw) ~= "table" then return {} end
+    local out = {}
+    local by_lower = {}
+    for k, v in pairs(raw) do
+        local name, value
+        if type(k) == "number" and type(v) == "table" then
+            name, value = BookOrbitApi.validateCustomHeader(v.name, v.value)
+        elseif type(k) == "string" then
+            name, value = BookOrbitApi.validateCustomHeader(k, v)
+        end
+        if name and value then
+            local lower = name:lower()
+            if by_lower[lower] and by_lower[lower] ~= name then
+                out[by_lower[lower]] = nil
+            end
+            by_lower[lower] = name
+            out[name] = value
+        end
+    end
+    return out
+end
+
+local function applyCustomHeaders(target_headers, custom_headers)
+    if type(custom_headers) ~= "table" then return end
+    for name, value in pairs(custom_headers) do
+        local clean_name, clean_value = BookOrbitApi.validateCustomHeader(name, value)
+        if clean_name and clean_value then
+            target_headers[clean_name] = clean_value
+        end
+    end
+end
+
 function BookOrbitApi.new(opts)
     opts = opts or {}
     return setmetatable({
@@ -207,6 +275,7 @@ function BookOrbitApi.new(opts)
         plugin_version = opts.plugin_version,
         background_requests = opts.background_requests == true,
         proxy = opts.proxy,
+        custom_headers = BookOrbitApi.normalizeCustomHeaders(opts.custom_headers),
     }, BookOrbitApi)
 end
 
@@ -269,6 +338,8 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
             ["x-auth-key"] = self.userkey,
         },
     }
+
+    applyCustomHeaders(request.headers, self.custom_headers)
 
     for name, value in pairs(extra_headers or {}) do
         request.headers[name] = value
@@ -475,6 +546,8 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
                 ["x-auth-key"] = self.userkey,
             },
         }
+
+        applyCustomHeaders(request.headers, self.custom_headers)
 
         request.proxy = self:getProxy(current_url)
 
