@@ -478,7 +478,7 @@ describe('Reading history (docker e2e)', { timeout: TIMEOUT }, () => {
       const onOlder = await cawpile(reader.token, 'PUT', `/reading-history/${older}`, { variant: 'nonfiction', scores: FIVES });
       expect(onOlder).toEqual({
         status: 200,
-        body: { rating: 3, bookRatingChanged: false, cawpile: { variant: 'nonfiction', scores: FIVES, score: 5 } },
+        body: { rating: 3, ratingExact: 2.5, bookRatingChanged: false, cawpile: { variant: 'nonfiction', scores: FIVES, score: 5 } },
       });
       expect(await storedRating(older)).toEqual({ rating: 3, variant: 'nonfiction', tenths: 50 });
       expect(await storedBookRating(reader.id, bookId)).toBeNull();
@@ -514,7 +514,7 @@ describe('Reading history (docker e2e)', { timeout: TIMEOUT }, () => {
 
       expect(await cawpile(reader.token, 'DELETE', `/reading-history/${older}`)).toEqual({
         status: 200,
-        body: { rating: 3, bookRatingChanged: false, cawpile: null },
+        body: { rating: 3, ratingExact: 2.5, bookRatingChanged: false, cawpile: null },
       });
       expect(await storedBookRating(reader.id, bookId)).toEqual({ rating: null, variant: 'fiction', tenths: 100 });
 
