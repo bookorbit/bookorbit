@@ -957,3 +957,54 @@ describe('BookCoverCard - opening in a new tab', () => {
     expect(targets).toContainEqual({ name: 'magazine-detail', params: { seriesId: 5 }, query: { from: '/' } })
   })
 })
+
+describe('BookCoverCard - Peek', () => {
+  const peekRoute = (fileId: number, format: string) => ({ name: 'reader', params: { bookId: 2, fileId }, query: { format, mode: 'peek' } })
+  const peekTriggers = (wrapper: ReturnType<typeof mountCard>) => wrapper.findAll('[data-testid="book-menu-peek"]')
+
+  beforeEach(() => {
+    activateI18nLocale('en')
+  })
+
+  it('gives Peek its own submenu of every format the reader opens, the audiobook included', async () => {
+    const wrapper = mountCard({
+      ...presentBook,
+      files: [
+        { id: 10, format: 'epub', role: 'primary', sizeBytes: null },
+        { id: 11, format: 'pdf', role: 'content', sizeBytes: null },
+        { id: 12, format: 'm4b', role: 'content', sizeBytes: null },
+      ],
+    })
+
+    const trigger = peekTriggers(wrapper)[0]!
+    const submenu = trigger.element.parentElement!
+    expect(submenu.textContent).toContain('EPUB e-book')
+    expect(submenu.textContent).toContain('PDF document')
+    expect(submenu.textContent).toContain('Audiobook')
+    expect(wrapper.get('[data-testid="book-menu-read"]').element.parentElement!.textContent).not.toContain('Peek')
+
+    const items = [...submenu.querySelectorAll('[data-test="dropdown-item"]')] as HTMLElement[]
+    items.find((item) => item.textContent?.includes('PDF document'))!.click()
+    expect(routerPushMock).toHaveBeenCalledWith(peekRoute(11, 'pdf'))
+    items.find((item) => item.textContent?.includes('Audiobook'))!.click()
+    expect(routerPushMock).toHaveBeenCalledWith(peekRoute(12, 'm4b'))
+  })
+
+  it('is a plain item that peeks the only format', async () => {
+    const wrapper = mountCard(presentBook)
+
+    const item = peekTriggers(wrapper)[0]!
+    expect(item.attributes('data-test')).toBe('dropdown-item')
+    await item.trigger('click')
+    expect(routerPushMock).toHaveBeenCalledWith(peekRoute(10, 'epub'))
+  })
+
+  it('peeks an audiobook alone from a plain item', async () => {
+    const wrapper = mountCard({ ...presentBook, files: [{ id: 10, format: 'm4b', role: 'primary', sizeBytes: null }] })
+
+    const item = peekTriggers(wrapper)[0]!
+    expect(item.attributes('data-test')).toBe('dropdown-item')
+    await item.trigger('click')
+    expect(routerPushMock).toHaveBeenCalledWith(peekRoute(10, 'm4b'))
+  })
+})

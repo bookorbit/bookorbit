@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, ExternalLink, Eye, Folder, FolderPlus, Headphones, Pencil, Trash2, X } from '@lucide/vue'
+import { BookOpen, ExternalLink, Folder, FolderPlus, Headphones, Pencil, Trash2, X } from '@lucide/vue'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -13,6 +13,8 @@ import { useBookDetail } from '../composables/useBookDetail'
 import { useCoverVersions } from '../composables/useCoverVersions'
 import BookFormatChip from './BookFormatChip.vue'
 import { bookFormatEntries, fileFormatKey } from '../lib/book-formats'
+import { peekableFiles } from '../lib/peek-files'
+import BookPeekButton from './BookPeekButton.vue'
 import { displayPublishedDate } from '../lib/published-date'
 import { FORMAT_TO_GROUP, getPrimaryBookFile, isComicFormat } from '@bookorbit/types'
 import { useBookCoverAspectRatio } from '../composables/useBookCoverAspectRatio'
@@ -112,6 +114,7 @@ const primaryFile = computed(() => (detail.value ? getPrimaryBookFile(detail.val
 const isPrimaryAudio = computed(() => primaryFile.value?.format != null && FORMAT_TO_GROUP[primaryFile.value.format] === 'audio')
 const isPrimaryComic = computed(() => primaryFile.value?.format != null && isComicFormat(primaryFile.value.format))
 const formatEntries = computed(() => (detail.value ? bookFormatEntries(detail.value.files, detail.value.formatPriority) : []))
+const peekFiles = computed(() => peekableFiles(formatEntries.value.flatMap((entry) => entry.files)))
 const publishedDisplay = computed(() => {
   const book = detail.value
   if (!book) return null
@@ -142,22 +145,18 @@ function handleCoverClick() {
   if (coverLoaded.value && !coverFailed.value) coverLightboxOpen.value = true
 }
 
-function openBookWithMode(mode?: 'peek') {
+function openBook() {
   if (!primaryFile.value || !detail.value) return
   router.push({
     name: 'reader',
     params: { bookId: detail.value.id, fileId: primaryFile.value.id },
-    query: mode === 'peek' ? { format: primaryFile.value.format ?? 'epub', mode } : { format: primaryFile.value.format ?? 'epub' },
+    query: { format: primaryFile.value.format ?? 'epub' },
   })
   emit('update:open', false)
 }
 
-function openBook() {
-  openBookWithMode()
-}
-
-function peekBook() {
-  openBookWithMode('peek')
+function closeQuickView() {
+  emit('update:open', false)
 }
 
 function editMetadata() {
@@ -418,19 +417,7 @@ function handleDelete() {
               <ExternalLink class="size-4" />
               <span class="hidden sm:inline">{{ t('book.actions.details') }}</span>
             </button>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <button
-                  class="flex items-center justify-center gap-1.5 h-9 px-3 rounded-md border border-input bg-background text-sm hover:bg-muted transition-colors disabled:opacity-50"
-                  :disabled="!primaryFile"
-                  :aria-label="t('book.actions.peek')"
-                  @click="peekBook"
-                >
-                  <Eye class="size-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{{ t('book.actions.peek') }}</TooltipContent>
-            </Tooltip>
+            <BookPeekButton v-if="detail" :book-id="detail.id" :files="peekFiles" @opened="closeQuickView" />
             <Tooltip v-if="canEditMetadata">
               <TooltipTrigger as-child>
                 <button

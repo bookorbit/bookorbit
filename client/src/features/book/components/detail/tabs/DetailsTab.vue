@@ -10,7 +10,6 @@ import {
   ChevronDown,
   Combine,
   Crown,
-  Eye,
   Library,
   Headphones,
   Link2,
@@ -32,6 +31,8 @@ import { useCawpileSetting } from '@/features/book/composables/useCawpileSetting
 import CawpileRatingControl from '@/features/book/components/cawpile/CawpileRatingControl.vue'
 import BookFormatChip from '@/features/book/components/BookFormatChip.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '@/features/book/lib/book-formats'
+import { peekableFiles } from '@/features/book/lib/peek-files'
+import BookPeekButton from '@/features/book/components/BookPeekButton.vue'
 import { providerIconPathSafe } from '@/features/book/lib/provider-icons'
 import { createBookProviderLinks, createExternalProviderLinks } from '@/features/book/lib/provider-links'
 import { useMetadataProviderLabels } from '@/features/book/composables/useMetadataProviderLabels'
@@ -430,6 +431,7 @@ const openableFiles = computed(() =>
     .filter((file) => READER_OPENABLE_FORMATS.has(file.format!.toLowerCase())),
 )
 const hasMultipleFiles = computed(() => openableFiles.value.length > 1)
+const peekFiles = computed(() => peekableFiles(openableFiles.value))
 const {
   sync: readAloudSync,
   loadState: readAloudSyncLoadState,
@@ -1248,30 +1250,22 @@ function openEditCover() {
   router.push({ name: 'book-detail', params: { bookId: props.book.id }, query: { tab: 'edit' } })
 }
 
-function openBookWithMode(mode?: 'peek') {
+function openBook() {
   if (!primaryFile.value) return
   router.push({
     name: 'reader',
     params: { bookId: props.book.id, fileId: primaryFile.value.id },
-    query: mode === 'peek' ? { format: primaryFile.value.format ?? 'epub', mode } : { format: primaryFile.value.format ?? 'epub' },
+    query: { format: primaryFile.value.format ?? 'epub' },
   })
 }
 
-function openBook() {
-  openBookWithMode()
-}
-
-function peekBook() {
-  openBookWithMode('peek')
-}
-
-function openBookFile(file: BookDetail['files'][number], mode?: 'peek') {
+function openBookFile(file: BookDetail['files'][number]) {
   readMenuOpen.value = false
   mobileReadMenuOpen.value = false
   router.push({
     name: 'reader',
     params: { bookId: props.book.id, fileId: file.id },
-    query: mode === 'peek' ? { format: file.format ?? 'epub', mode } : { format: file.format ?? 'epub' },
+    query: { format: file.format ?? 'epub' },
   })
 }
 
@@ -1630,19 +1624,7 @@ watch(
               {{ isPrimaryAudio ? t('book.detail.details.listen') : t('book.detail.details.read') }}
             </button>
 
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <button
-                  class="flex items-center justify-center h-9 w-12 shrink-0 rounded-md border border-input bg-background hover:bg-muted transition-colors disabled:opacity-50"
-                  :disabled="!primaryFile"
-                  :aria-label="t('book.detail.details.peek')"
-                  @click="peekBook"
-                >
-                  <Eye class="size-4" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{{ t('book.detail.details.peek') }}</TooltipContent>
-            </Tooltip>
+            <BookPeekButton :book-id="book.id" :files="peekFiles" />
           </div>
 
           <div class="flex gap-2">

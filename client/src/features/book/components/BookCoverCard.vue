@@ -5,6 +5,8 @@ import BookCardFormatBadges from './BookCardFormatBadges.vue'
 import BookCardHoverPanel, { type CardDockAction } from './BookCardHoverPanel.vue'
 import BookCardLabel from './BookCardLabel.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '../lib/book-formats'
+import { peekableFiles } from '../lib/peek-files'
+import BookPeekMenuItem from './BookPeekMenuItem.vue'
 import { cardMediaView } from '../lib/card-media'
 import { cardEditionCount } from '../lib/book-editions'
 import { readStatusLabel } from '../lib/read-status-label'
@@ -17,7 +19,6 @@ import {
   Check,
   Download,
   ExternalLink,
-  Eye,
   FolderInput,
   FolderPlus,
   FolderCog,
@@ -122,6 +123,7 @@ const primaryFile = computed(() => {
   const fileOfKind = kind ? openableFiles.value.find((f) => getBookMediaKind(f.format) === kind) : undefined
   return fileOfKind ?? openableFiles.value.find((f) => f.role === 'primary') ?? openableFiles.value[0] ?? null
 })
+const peekFiles = computed(() => peekableFiles(openableFiles.value))
 const primaryDownloadFile = computed(() => downloadableFiles.value[0] ?? null)
 const mediaProfile = computed(() => getBookMediaProfile(formatEntries.value.flatMap((entry) => entry.files)))
 const formatOverlayKey = computed(() => {
@@ -289,21 +291,16 @@ const seriesPageLocation = computed<RouteLocationRaw | null>(() =>
   props.book.seriesId == null ? null : seriesLocation(props.book.seriesId, bookSeriesKind(props.book), { from: route.fullPath }),
 )
 
-function readerLocation(file: BookFileRef, mode?: 'peek'): RouteLocationRaw {
+function readerLocation(file: BookFileRef): RouteLocationRaw {
   return {
     name: 'reader',
     params: { bookId: props.book.id, fileId: file.id },
-    query: mode === 'peek' ? { format: file.format ?? 'epub', mode } : { format: file.format ?? 'epub' },
+    query: { format: file.format ?? 'epub' },
   }
 }
 
-function openFile(file: BookFileRef, mode?: 'peek') {
-  router.push(readerLocation(file, mode))
-}
-
-function peekPrimaryFile() {
-  if (!primaryFile.value || isMissing.value) return
-  openFile(primaryFile.value, 'peek')
+function openFile(file: BookFileRef) {
+  router.push(readerLocation(file))
 }
 
 function openBookDetails() {
@@ -831,13 +828,9 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                           >{{ t('book.file.primary') }}</span
                         >
                       </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem @click="peekPrimaryFile">
-                        <Eye class="size-4 mr-2" />
-                        {{ t('book.actions.peek') }}
-                      </DropdownMenuItem>
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
+                  <BookPeekMenuItem v-if="!isMissing" :book-id="book.id" :files="peekFiles" />
 
                   <DropdownMenuItem
                     v-if="hasPermission('library_download') && downloadableFiles.length === 1 && primaryDownloadFile"
@@ -994,13 +987,9 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                     >{{ t('book.file.primary') }}</span
                   >
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem @click="peekPrimaryFile">
-                  <Eye class="size-4 mr-2" />
-                  {{ t('book.actions.peek') }}
-                </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
+            <BookPeekMenuItem v-if="!isMissing" :book-id="book.id" :files="peekFiles" />
 
             <DropdownMenuItem
               v-if="hasPermission('library_download') && downloadableFiles.length === 1 && primaryDownloadFile"
