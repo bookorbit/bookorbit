@@ -38,6 +38,8 @@ import type {
   BookDockMetadata,
   ComicMetadataFields,
   IssueDate,
+  IssueNameFields,
+  IssueNameReading,
   MetadataSeriesMembership,
   RegexMetadataConfig,
 } from '@bookorbit/types';
@@ -322,6 +324,22 @@ function pickedIssueDate(row: FilingRow): IssueDate | null {
   if (date) return { date, precision: 'day', endDate: null };
   const year = isPicked(row, 'publishedYear') ? normalizePublishedYear(picked?.publishedYear) : null;
   return year ? { date: `${String(year).padStart(4, '0')}-01-01`, precision: 'year', endDate: null } : null;
+}
+
+function pickedIssueNumber(row: FilingRow): string | null {
+  return isPicked(row, 'seriesIndex') ? parseSeriesIndex(pickedMetadata(row)?.seriesIndex) : null;
+}
+
+/**
+ * The issue with what a person typed. A name that reads two ways keeps both readings, so the magazine's
+ * answer still decides the rest, but each reading carries what was typed and no answer can replace it.
+ */
+function withTypedIssueFields(issue: IssueNameReading, typed: Partial<IssueNameFields>): IssueNameReading {
+  const twoWay = issue.twoWay && {
+    ...issue.twoWay,
+    readings: Object.fromEntries(Object.entries(issue.twoWay.readings).map(([answer, fields]) => [answer, fields && { ...fields, ...typed }])),
+  };
+  return { ...issue, ...typed, twoWay };
 }
 
 /**
@@ -1840,7 +1858,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
 
   /**
    * In a library of magazines the file's own name says which issue it is, and no later scan reads it:
-   * the naming pattern may have replaced it. A title, magazine or date picked in the dock stays.
+   * the naming pattern may have replaced it. A title, magazine, date or number picked in the dock stays.
    */
   private async readIncomingIssue(library: NamingLibrary | undefined, row: FilingRow): Promise<IncomingIssue | null> {
     const read = (seriesName?: string | null) => this.regexMetadata.readIncomingIssue(library?.regexMetadata, { fileName: row.fileName, seriesName });
@@ -1849,7 +1867,9 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     const incoming = (await read(picked?.seriesName)) ?? (tagged ? await read(tagged) : null);
     if (!incoming) return null;
     const date = pickedIssueDate(row);
-    return { ...incoming, title: picked?.title?.trim() || incoming.title, ...(date && { issue: { ...incoming.issue, date } }) };
+    const number = pickedIssueNumber(row);
+    const typed = { ...(date && { date }), ...(number && { number, numberEnd: null }) };
+    return { ...incoming, title: picked?.title?.trim() || incoming.title, issue: withTypedIssueFields(incoming.issue, typed) };
   }
 
   /** What a filed file brings. An issue takes neither a cover nor a detail the dock looked up by itself, because the providers know books. */

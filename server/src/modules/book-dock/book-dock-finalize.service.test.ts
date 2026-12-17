@@ -13,6 +13,7 @@ import { access, lstat, readdir, readFile, stat, unlink } from 'fs/promises';
 import { DatabaseError } from 'pg';
 
 import {
+  applyIssueNaming,
   DEFAULT_UPLOAD_PATTERN_BOOK_PER_FILE,
   DEFAULT_UPLOAD_PATTERN_BOOK_PER_FOLDER,
   DEFAULT_UPLOAD_PATTERN_MAGAZINES,
@@ -2684,6 +2685,53 @@ describe('BookDockFinalizeService', () => {
       const { destination } = await makeMagazineService().file({}, { fileNamingPattern: '{series}/{year}/{seriesIndex} - {title}' });
 
       expect(destination).toBe('/library/Amazing Stories/1928/04 - Amazing Stories 1928-07 No. 4.pdf');
+    });
+
+    describe('with a number a person typed', () => {
+      const fileNamingPattern = '{series}/{year}/<Issue {seriesIndex} - >{title}';
+
+      it('names and stores it when the name gives only a date', async () => {
+        const { destination, stored, applied } = await makeMagazineService().file(
+          { fileName: 'Example Magazine 2025-03.pdf', selectedMetadata: { title: 'March', seriesIndex: '3' } as BookDockMetadata },
+          { fileNamingPattern },
+        );
+
+        expect(destination).toBe('/library/Example Magazine/2025/Issue 03 - March.pdf');
+        expect(stored[1].selectedMetadata).toMatchObject({ seriesIndex: '3' });
+        expect(applied![2].issue).toMatchObject({ number: '3', date: { date: '2025-03-01' } });
+      });
+
+      it('names and stores it over the number the name gives', async () => {
+        const { destination, applied } = await makeMagazineService().file(
+          { selectedMetadata: { title: 'The Skylark of Space', seriesIndex: '5' } as BookDockMetadata },
+          { fileNamingPattern },
+        );
+
+        expect(destination).toBe('/library/Amazing Stories/1928/Issue 05 - The Skylark of Space.pdf');
+        expect(applied![2].issue).toMatchObject({ number: '5', numberEnd: null, date: { date: '1928-07-01' } });
+      });
+
+      it('leaves out a number only the file carries', async () => {
+        const { destination, applied } = await makeMagazineService().file(
+          { fileName: 'Example Magazine 2025-03.pdf', embeddedMetadata: { ...layout, seriesIndex: '9' } as BookDockMetadata },
+          { fileNamingPattern },
+        );
+
+        expect(destination).toBe('/library/Example Magazine/2025/Example Magazine 2025-03.pdf');
+        expect(applied![2].issue.number).toBeNull();
+      });
+
+      it.each(['month', 'issue'] as const)('keeps it, and a typed date, when the magazine reads such names as %s', async (answer) => {
+        const { applied } = await makeMagazineService().file({
+          fileName: 'Example Magazine 2025-03.pdf',
+          selectedMetadata: { title: 'March', seriesIndex: '5', publishedDate: '2025-03-14' } as BookDockMetadata,
+        });
+
+        const read = applyIssueNaming(applied![2].issue, [{ shape: 'YYYY-NN', count: 1, answer, by: 'person' }]);
+
+        expect(read.twoWay?.applied).toBe(answer);
+        expect(read).toMatchObject({ number: '5', numberEnd: null, date: { date: '2025-03-14', precision: 'day' } });
+      });
     });
 
     it.each([null, FOLDER_SERIES_REGEX_METADATA])('is a book like any other in a library with the rules %j', async (regexMetadata) => {
