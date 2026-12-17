@@ -623,4 +623,119 @@ describe('ReadingAttemptService', () => {
       expect(fake.repo.update).not.toHaveBeenCalled();
     });
   });
+
+  describe('sessions stored before their finished read existed (#2656)', () => {
+    const inferStart = (startedOn: string) =>
+      fake.repo.inferStarts.mockImplementation((_tx: unknown, _userId: unknown, _bookId: unknown, ids: unknown) => {
+        const inferred = fake.rows.filter((row) => (ids as number[]).includes(row.id) && row.startedOn === null);
+        for (const row of inferred) row.startedOn = startedOn;
+        return Promise.resolve(inferred.map((row) => ({ id: row.id, startedOn })));
+      });
+
+    beforeEach(() => {
+      fake.repo.linkSessionsToRead.mockResolvedValue(42);
+    });
+
+    it('files them under a read a device reports finished and takes its start from the earliest', async () => {
+      inferStart('2026-06-24');
+
+      const result = await service.applyManualStatus(1, 10, 'read', undefined, '2026-09-02', '2026-09-19', { timeZone: 'Europe/Warsaw' });
+
+      expect(fake.repo.linkSessionsToRead).toHaveBeenCalledWith({}, 1, 10, fake.rows[0]!.id, 'Europe/Warsaw');
+      expect(fake.repo.inferStarts).toHaveBeenCalledWith({}, 1, 10, [fake.rows[0]!.id], 'Europe/Warsaw');
+      expect(fake.repo.findUserTimeZone).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ status: 'read', startedAt: '2026-06-24', finishedAt: '2026-09-02' });
+      expect(fake.projections.at(-1)?.startedAt).toEqual(new Date('2026-06-24T00:00:00.000Z'));
+    });
+
+    it("looks up the reader's timezone when the caller has none", async () => {
+      fake.repo.findUserTimeZone.mockResolvedValue('America/Chicago');
+
+      await service.applyManualStatus(1, 10, 'read', undefined, '2026-09-02', '2026-09-19');
+
+      expect(fake.repo.linkSessionsToRead).toHaveBeenCalledWith({}, 1, 10, fake.rows[0]!.id, 'America/Chicago');
+    });
+
+    it('keeps a start the caller stated, empty or not', async () => {
+      await service.applyManualStatus(1, 10, 'read', null, '2026-09-02', '2026-09-19', { timeZone: 'UTC' });
+      await service.applyManualStatus(1, 11, 'read', '2026-08-01', '2026-09-02', '2026-09-19', { timeZone: 'UTC' });
+
+      expect(fake.repo.linkSessionsToRead).toHaveBeenCalledTimes(2);
+      expect(fake.repo.inferStarts).not.toHaveBeenCalled();
+      expect(fake.rows.map((row) => row.startedOn)).toEqual([null, '2026-08-01']);
+    });
+
+    it('leaves reads alone when a status repeats without changing them', async () => {
+      await service.applyManualStatus(1, 10, 'read', undefined, '2026-09-02', '2026-09-19', { timeZone: 'UTC' });
+      fake.repo.linkSessionsToRead.mockClear();
+
+      await service.applyManualStatus(1, 10, 'read', undefined, undefined, '2026-09-20', { timeZone: 'UTC' });
+
+      expect(fake.repo.linkSessionsToRead).not.toHaveBeenCalled();
+    });
+
+    it('gives an active read nothing, since its sessions join it as they are stored', async () => {
+      await service.applyManualStatus(1, 10, 'reading', undefined, undefined, '2026-09-19', { timeZone: 'UTC' });
+
+      expect(fake.rows[0]).toMatchObject({ outcome: null });
+      expect(fake.repo.linkSessionsToRead).not.toHaveBeenCalled();
+    });
+
+    it('files them under a read that progress first reports finished', async () => {
+      inferStart('2026-06-24');
+
+      const result = await service.recordActivity({
+        userId: 1,
+        bookId: 10,
+        occurredOn: '2026-09-02',
+        origin: 'koreader',
+        progress: 100,
+        readingThreshold: 5,
+        finishThreshold: 98,
+        strongRereadEvidence: false,
+        meaningfulActivity: true,
+        timeZone: 'Europe/Warsaw',
+      });
+
+      expect(fake.repo.linkSessionsToRead).toHaveBeenCalledWith({}, 1, 10, fake.rows[0]!.id, 'Europe/Warsaw');
+      expect(result).toMatchObject({ status: 'read', startedAt: '2026-06-24', finishedAt: '2026-09-02' });
+    });
+
+    it('files them when a read is added to the log, inferring the start only when none was given', async () => {
+      inferStart('2026-06-24');
+
+      const unstated = await service.createHistorical(1, 10, { endedOn: '2026-09-02', outcome: 'completed' });
+      const cleared = await service.createHistorical(1, 11, { startedOn: null, endedOn: '2026-09-02', outcome: 'completed' });
+
+      expect(fake.repo.linkSessionsToRead).toHaveBeenCalledTimes(2);
+      expect(unstated.startedOn).toBe('2026-06-24');
+      expect(cleared.startedOn).toBeNull();
+    });
+
+    it('files them when a read is saved again, so a read left without them can be repaired', async () => {
+      const read = await fake.repo.create(
+        {},
+        { userId: 1, bookId: 10, startedOn: null, endedOn: '2026-09-02', outcome: 'completed', origin: 'manual' },
+      );
+      inferStart('2026-06-24');
+
+      const repaired = await service.update(1, 10, read.id, { endedOn: '2026-09-02' });
+
+      expect(fake.repo.linkSessionsToRead).toHaveBeenCalledWith({}, 1, 10, read.id, 'UTC');
+      expect(repaired.startedOn).toBe('2026-06-24');
+      expect(fake.projections.at(-1)?.startedAt).toEqual(new Date('2026-06-24T00:00:00.000Z'));
+
+      fake.repo.inferStarts.mockClear();
+      await service.update(1, 10, read.id, { startedOn: null });
+      expect(fake.repo.inferStarts).not.toHaveBeenCalled();
+    });
+
+    it('files them under a Hardcover read but keeps the dates Hardcover brought', async () => {
+      await service.importExternalRead(1, 10, { provider: 'hardcover', externalId: 'read-1', startedOn: null, endedOn: '2026-09-02' });
+
+      expect(fake.repo.linkSessionsToRead).toHaveBeenCalledWith({}, 1, 10, fake.rows[0]!.id, 'UTC');
+      expect(fake.repo.inferStarts).not.toHaveBeenCalled();
+      expect(fake.rows[0]!.startedOn).toBeNull();
+    });
+  });
 });

@@ -84,7 +84,7 @@ export class UserBookStatusService {
         hasStartedAt ? (dateKeys?.startedOn ?? (patch.startedAt ? toDateKeyInTimeZone(patch.startedAt, timeZone) : null)) : undefined,
         hasFinishedAt ? (dateKeys?.endedOn ?? (patch.finishedAt ? toDateKeyInTimeZone(patch.finishedAt, timeZone) : null)) : undefined,
         today,
-        { statusWasExplicit: hasStatus },
+        { statusWasExplicit: hasStatus, timeZone },
       );
       const previousStatus = existing?.status ?? null;
       const statusChanged = updated.status !== (previousStatus ?? 'unread');
