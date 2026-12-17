@@ -52,6 +52,11 @@ const EPUB_WRITABLE_FIELDS = new Set<BookWritePayloadKey>(EPUB_BOOK_FILE_WRITE_F
 const CUSTOM_METADATA_PREFIX = `${APP_WRITE_NAMESPACE}:custom:`;
 const OPF_NS_URI = 'http://www.idpf.org/2007/opf';
 
+/** List fields are stored as a JSON array string; scalars stringify as before. */
+function serializeCustomMetadataValue(value: string | number | boolean | string[]): string {
+  return Array.isArray(value) ? JSON.stringify(value) : String(value);
+}
+
 function creatorId(name: string): string {
   return (
     'creator-' +
@@ -251,7 +256,7 @@ function buildFreshMetadata(
   for (const entry of payload.customMetadata ?? []) {
     if (entry.value === null || entry.value === undefined) continue;
     const property = `${CUSTOM_METADATA_PREFIX}${entry.key}`;
-    const value = String(entry.value);
+    const value = serializeCustomMetadataValue(entry.value);
     if (epubVersion === 3) {
       nodes.push(makeTextNode(metaTag, value, { '@_property': property }));
     } else {

@@ -5,6 +5,8 @@ import type {
   BookMetadataLockField,
   CollapsedSeriesInfo,
   CustomMetadataBookValue,
+  CustomMetadataFieldType,
+  CustomMetadataPrimitiveValue,
   SeriesKind,
   SeriesUnit,
   UserBookStatus,
@@ -103,9 +105,9 @@ type CustomMetadataRow = {
   fieldId: number;
   key: string;
   label: string;
-  type: string;
+  type: CustomMetadataFieldType;
   displayOrder: number;
-  value: string | number | boolean | null;
+  value: CustomMetadataPrimitiveValue;
 };
 
 function serializeDateByBookId(values: Record<number, Date | null> | null | undefined): Record<number, string | null> {

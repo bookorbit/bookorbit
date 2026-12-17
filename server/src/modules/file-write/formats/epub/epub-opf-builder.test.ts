@@ -416,6 +416,33 @@ describe('epub-opf-builder', () => {
     expect(result.fieldsWritten).toEqual(['customMetadata:original_title', 'customMetadata:translated']);
   });
 
+  it('writes list custom metadata as a JSON array string', () => {
+    const opf = `
+      <package version="3.0" unique-identifier="uid">
+        <metadata>
+          <dc:identifier id="uid">urn:uuid:abc</dc:identifier>
+        </metadata>
+      </package>
+    `;
+
+    const result = build(opf, {
+      customMetadata: [
+        {
+          fieldId: 4,
+          key: 'pairings',
+          label: 'Pairings',
+          type: 'list',
+          displayOrder: 0,
+          value: ['Harry/Draco', 'Slow burn'],
+        },
+      ],
+    });
+
+    expect(result.newOpfXml).toContain('property="bookorbit:custom:pairings"');
+    expect(result.newOpfXml).toContain('[&quot;Harry/Draco&quot;,&quot;Slow burn&quot;]');
+    expect(result.fieldsWritten).toEqual(['customMetadata:pairings']);
+  });
+
   describe('repeated saves', () => {
     const shapes = [
       { shape: 'an unprefixed EPUB 2 package', version: '2.0', prefix: '' },

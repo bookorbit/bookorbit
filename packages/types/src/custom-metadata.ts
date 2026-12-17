@@ -1,8 +1,8 @@
-export const CUSTOM_METADATA_FIELD_TYPES = ["text", "url", "number", "date", "boolean"] as const;
+export const CUSTOM_METADATA_FIELD_TYPES = ["text", "url", "number", "date", "boolean", "list"] as const;
 
 export type CustomMetadataFieldType = (typeof CUSTOM_METADATA_FIELD_TYPES)[number];
 
-export type CustomMetadataPrimitiveValue = string | number | boolean | null;
+export type CustomMetadataPrimitiveValue = string | number | boolean | string[] | null;
 
 /** Active field id to type, resolved per query so sorting can pick the matching value column. */
 export type CustomMetadataFieldTypeMap = ReadonlyMap<number, CustomMetadataFieldType>;

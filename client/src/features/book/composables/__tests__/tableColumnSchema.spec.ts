@@ -360,6 +360,13 @@ describe('buildCustomColumnDef', () => {
     expect(buildCustomColumnDef(makeField({ type: 'boolean' })).cellType).toBe('customBoolean')
   })
 
+  it('maps list type to chips cell type without a sort field', () => {
+    const def = buildCustomColumnDef(makeField({ id: 9, type: 'list' }))
+    expect(def.cellType).toBe('chips')
+    expect(def.sortField).toBeNull()
+    expect(def.isEditable).toBe(true)
+  })
+
   it('is not visible by default', () => {
     expect(buildCustomColumnDef(makeField()).defaultVisible).toBe(false)
   })

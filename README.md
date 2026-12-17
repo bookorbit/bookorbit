@@ -21,6 +21,7 @@ A self-hosted library and reading platform for ebooks, PDFs, audiobooks, and com
 
 <p align="center">
   <a href="#what-is-bookorbit">Overview</a> &bull;
+  <a href="#this-fork">This fork</a> &bull;
   <a href="#quick-start-docker">Quick Start</a> &bull;
   <a href="#bookorbit-mobile-apps">Mobile Apps</a> &bull;
   <a href="#koreader-plugin">KOReader</a> &bull;
@@ -55,6 +56,21 @@ Try the live instance before you install. No account required.
 [![Visit Website](https://img.shields.io/badge/Visit%20Website-bookorbit.app-4169E1?style=for-the-badge&logo=googlechrome&logoColor=white)](https://bookorbit.app)
 
 > **Note:** The demo includes a sample library of public domain books. Some administrative features are limited in the public demo. Self-hosting BookOrbit provides the full experience.
+
+<a id="this-fork"></a>
+
+## This fork (`feat/custom-metadata-list-field`)
+
+Personal fork work on top of upstream BookOrbit. **Not merged into [bookorbit/bookorbit](https://github.com/bookorbit/bookorbit) `main`.**
+
+Adds a **list** custom metadata field type (multi-value string chips) with filter/sort, table editing, and EPUB/FB2 round-trip.
+
+| Branch                                                                                                          | Purpose                                                                       |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`feat/custom-metadata-list-field`](https://github.com/driedell/bookorbit/tree/feat/custom-metadata-list-field) | **This branch.** List-type custom metadata only.                              |
+| [`feat/fanfic-manager`](https://github.com/driedell/bookorbit/tree/feat/fanfic-manager)                         | Default fork tip: hybrid fanfic manager built on top of this list-field base. |
+
+Diff vs upstream: `git diff origin/main...feat/custom-metadata-list-field`
 
 <a id="quick-start-docker"></a>
 
