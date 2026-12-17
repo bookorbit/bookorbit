@@ -1,0 +1,112 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import { addPxToUnitlessLengths, fixPublisherUnitlessLengths } from '../publisher-unitless-lengths'
+
+describe('addPxToUnitlessLengths', () => {
+  it('fixes the page container rule from Calibre EPUB2 output', () => {
+    expect(addPxToUnitlessLengths('.calibre1 { display: block; height: 770; overflow: hidden; position: relative; width: 600; }')).toBe(
+      '.calibre1 { display: block; height: 770px; overflow: hidden; position: relative; width: 600px; }',
+    )
+  })
+
+  it('fixes the inline page container style from other converters', () => {
+    expect(addPxToUnitlessLengths('position: relative;overflow: hidden;width:467;height:600;')).toBe(
+      'position: relative;overflow: hidden;width:467px;height:600px;',
+    )
+  })
+
+  it.each(['width', 'height', 'min-width', 'max-width', 'min-height', 'max-height', 'top', 'right', 'bottom', 'left'])(
+    'fixes a unitless %s',
+    (property) => {
+      expect(addPxToUnitlessLengths(`div { ${property}: 12 }`)).toBe(`div { ${property}: 12px }`)
+    },
+  )
+
+  it.each([
+    ['-12', '-12px'],
+    ['40.5', '40.5px'],
+    ['.5', '.5px'],
+    ['+8', '+8px'],
+  ])('fixes the negative, decimal or signed value %s', (value, fixed) => {
+    expect(addPxToUnitlessLengths(`div { left: ${value}; }`)).toBe(`div { left: ${fixed}; }`)
+  })
+
+  it('matches property names case-insensitively', () => {
+    expect(addPxToUnitlessLengths('DIV { WIDTH: 600 }')).toBe('DIV { WIDTH: 600px }')
+  })
+
+  it('keeps !important on a fixed declaration', () => {
+    expect(addPxToUnitlessLengths('div { width: 600 !important; height: 770!important }')).toBe(
+      'div { width: 600px !important; height: 770px!important }',
+    )
+  })
+
+  it('fixes declarations inside at-rules', () => {
+    expect(addPxToUnitlessLengths('@media screen { .page { width: 600 } }')).toBe('@media screen { .page { width: 600px } }')
+  })
+
+  it.each(['0', '-0', '0.0'])('leaves the zero value %s alone', (value) => {
+    const css = `div { top: ${value}; }`
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it.each(['50%', '600px', '2em', 'auto', 'calc(100% - 12px)', 'var(--w)', '600 px', '1e3'])('leaves the value %s alone', (value) => {
+    const css = `div { width: ${value}; }`
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it('leaves other properties alone, including longer names that end in a fixed one', () => {
+    const css = 'p { line-height: 1.2; z-index: 3; opacity: 0.5; margin-left: 4; border-top: 1; border-width: 2; --page-width: 600; flex: 1; }'
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it('leaves media query features alone', () => {
+    const css = '@media (max-width: 600) { p { color: red } }'
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it('does not touch declarations inside comments or strings', () => {
+    const css = `/* width: 600; */
+p::before { content: "height: 770"; }
+[style*='width:467'] { color: red; }`
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it('is idempotent', () => {
+    const once = addPxToUnitlessLengths('div { width: 600; height: 770 !important; left: -12 }')
+    expect(addPxToUnitlessLengths(once)).toBe(once)
+  })
+
+  it('returns CSS with nothing to fix untouched', () => {
+    const css = 'p { margin: 0; width: 100%; }'
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+})
+
+describe('fixPublisherUnitlessLengths', () => {
+  function dispatchCss(target: EventTarget, data: unknown) {
+    const detail = { data }
+    target.dispatchEvent(new CustomEvent('css', { detail }))
+    return detail.data
+  }
+
+  it('rewrites the CSS the book loader hands over', () => {
+    const transformTarget = new EventTarget()
+    fixPublisherUnitlessLengths({ transformTarget })
+
+    expect(dispatchCss(transformTarget, 'div { width: 600 }')).toBe('div { width: 600px }')
+  })
+
+  it('ignores data that is not a CSS string', () => {
+    const transformTarget = new EventTarget()
+    fixPublisherUnitlessLengths({ transformTarget })
+    const pending = Promise.resolve('div { width: 600 }')
+
+    expect(dispatchCss(transformTarget, pending)).toBe(pending)
+  })
+
+  it('tolerates books without a transform target', () => {
+    expect(() => fixPublisherUnitlessLengths({})).not.toThrow()
+    expect(() => fixPublisherUnitlessLengths(null)).not.toThrow()
+  })
+})
