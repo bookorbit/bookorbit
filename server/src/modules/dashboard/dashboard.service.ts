@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 
 import type { BookCard, DashboardIssueStack, DashboardScrollerBatchResponse, DashboardScrollerResponse } from '@bookorbit/types';
+import { withoutHiddenLibraries } from '../../common/library-visibility/library-visibility';
 import type { RequestUser } from '../../common/types/request-user';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
@@ -191,6 +192,10 @@ export class DashboardService {
       case ScrollerType.RANDOM:
         return null;
     }
+  }
+
+  discoveryLibraryIds(user: RequestUser, accessibleLibraryIds: number[]): number[] {
+    return withoutHiddenLibraries(resolveDashboardLibraryIds(accessibleLibraryIds, user), user, 'shelves');
   }
 
   // Book-id selection without web card assembly lets other clients shape the

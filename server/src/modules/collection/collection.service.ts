@@ -140,6 +140,11 @@ export class CollectionService {
     return collections.filter((collection) => collection.userId === user.id);
   }
 
+  /** For features that read a collection's books themselves: throws unless the reader may open it. */
+  async assertReadable(id: number, user: RequestUser): Promise<void> {
+    await this.getReadableCollectionOrThrow(id, user);
+  }
+
   async findOne(id: number, user: RequestUser) {
     const collection = await this.getReadableCollectionOrThrow(id, user);
     return this.hydrateForViewer(collection, user);

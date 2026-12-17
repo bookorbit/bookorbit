@@ -1,13 +1,14 @@
 import type { Component } from 'vue'
-import { Aperture, BookMarked, BookmarkPlus, Headphones, ListOrdered, Shuffle, Sparkles } from '@lucide/vue'
-import type { ScrollerType } from '@bookorbit/types'
+import { Aperture, BookMarked, BookmarkPlus, Compass, Headphones, ListOrdered, Shuffle, Sparkles } from '@lucide/vue'
+import type { DashboardShelfType } from '@bookorbit/types'
 
-export const SHELF_ICONS: Record<ScrollerType, Component> = {
+export const SHELF_ICONS: Record<DashboardShelfType, Component> = {
   'continue-reading': BookMarked,
   'continue-listening': Headphones,
   'want-to-read': BookmarkPlus,
   'up-next-in-series': ListOrdered,
   'recently-added': Sparkles,
   random: Shuffle,
+  discovery: Compass,
   'smart-scope': Aperture,
 }

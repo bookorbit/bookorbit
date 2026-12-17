@@ -2,10 +2,12 @@ import { computed, watch, type Ref } from 'vue'
 import { SCROLLER_TYPE, WIDGET_TYPE, type ScrollerConfig } from '@bookorbit/types'
 
 import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { useDiscoverySources } from '@/features/discover/composables/useDiscovery'
+import { discoveryCoverShape } from '@/features/discover/lib/sources'
 import { cardItem, isPlaced, orderBoard, type BoardItem, type DashboardCardType } from '../lib/board-order'
 import { firstVisitOrder } from '../lib/widget-lineup'
 import type { WidgetGrid } from '../lib/widget-rows'
-import { SHELF_LAYOUT, useDashboardConfig } from './useDashboardConfig'
+import { dashboardShelves, SHELF_LAYOUT, useDashboardConfig } from './useDashboardConfig'
 import { useDashboardStart } from './useDashboardStart'
 import { useDashboardWidgets } from './useDashboardWidgets'
 import { useIncomingBooks } from './useIncomingBooks'
@@ -14,7 +16,7 @@ import { useIncomingBooks } from './useIncomingBooks'
 const DEFAULT_SHELF_BOOKS = 3
 
 /** What stands on the page and in what order, with the cards that have nothing to show yet left out. */
-export function useDashboardLayout(grid: Ref<WidgetGrid>, arranging: Ref<boolean>) {
+export function useDashboardLayout(grid: Ref<WidgetGrid>, arranging: Ref<boolean>, discoveryEnabled: Ref<boolean>) {
   const { hasPermission } = usePermissions()
   const { enabledWidgets, widgetsChosen, isGetStartedClosed, readingGoal } = useDashboardWidgets()
   const { scrollers, shelfLayout, shelvesChosen } = useDashboardConfig()
@@ -33,7 +35,9 @@ export function useDashboardLayout(grid: Ref<WidgetGrid>, arranging: Ref<boolean
     return !widgetsChosen.value && waiting.value.has(WIDGET_TYPE.CURRENTLY_READING) ? firstVisitOrder(types) : types
   })
   const shelves = computed(() =>
-    (Array.isArray(scrollers.value) ? scrollers.value : []).filter((scroller) => scroller.enabled).sort((a, b) => a.order - b.order),
+    dashboardShelves(scrollers.value, discoveryEnabled.value)
+      .filter((scroller) => scroller.enabled)
+      .sort((a, b) => a.order - b.order),
   )
 
   const stepsAhead = computed(() => {
@@ -49,13 +53,15 @@ export function useDashboardLayout(grid: Ref<WidgetGrid>, arranging: Ref<boolean
   }
 
   const shelvesPerRow = computed(() => perRow(shelfLayout.value))
+  const discoverySources = useDiscoverySources()
+  const discoveryShape = computed(() => discoveryCoverShape(discoverySources.value))
 
   function perRow(layout: string): number {
     return layout === SHELF_LAYOUT.TWO_COLUMNS && !grid.value.swipes && grid.value.columns >= 3 ? 2 : 1
   }
 
   const items = computed<BoardItem[]>(() => {
-    const options = { columns: grid.value.columns, shelvesPerRow: shelvesPerRow.value, hidden: hidden.value }
+    const options = { columns: grid.value.columns, shelvesPerRow: shelvesPerRow.value, hidden: hidden.value, discoveryShape: discoveryShape.value }
     const hasSteps = stepsAhead.value.length > 0
     const isArranged = isPlaced(shelves.value)
     const order = orderBoard(hasSteps && !isArranged ? [...cards.value, 'get-started'] : cards.value, shelves.value, options)
@@ -71,7 +77,7 @@ export function useDashboardLayout(grid: Ref<WidgetGrid>, arranging: Ref<boolean
 
   /** The page as the reader arranges it: all of it, with a place for every card and shelf that is still waiting. */
   function arrangement(): BoardItem[] {
-    const options = { columns: grid.value.columns, shelvesPerRow: shelvesPerRow.value }
+    const options = { columns: grid.value.columns, shelvesPerRow: shelvesPerRow.value, discoveryShape: discoveryShape.value }
     if (isPlaced(shelves.value)) return orderBoard(cards.value, shelves.value, options)
 
     const order = orderBoard(cards.value, shelves.value, { ...options, hidden: hidden.value })
@@ -83,5 +89,5 @@ export function useDashboardLayout(grid: Ref<WidgetGrid>, arranging: Ref<boolean
     return order
   }
 
-  return { items, hidden, incoming, stepsAhead, isKnown, shelvesPerRow, perRow, arrangement }
+  return { items, hidden, incoming, stepsAhead, isKnown, shelvesPerRow, discoveryShape, perRow, arrangement }
 }

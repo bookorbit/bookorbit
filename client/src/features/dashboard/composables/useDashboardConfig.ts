@@ -1,13 +1,21 @@
 import { computed, ref, watch } from 'vue'
 
-import { SCROLLER_TYPES, type DashboardShelfConfig, type DashboardShelfLayout, type ScrollerConfig, type ScrollerType } from '@bookorbit/types'
+import {
+  DASHBOARD_SCROLLER_BATCH_MAX,
+  SCROLLER_TYPES,
+  type DashboardShelfType,
+  type DashboardShelfConfig,
+  type DashboardShelfLayout,
+  type ScrollerConfig,
+  type ScrollerType,
+} from '@bookorbit/types'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { api } from '@/lib/api'
 import { normalizeShelfRows } from '../lib/shelf-rows'
 
 const STORAGE_KEY = 'bookorbit:dashboard:config'
-const MAX_SCROLLERS = 8
+const MAX_SCROLLERS = DASHBOARD_SCROLLER_BATCH_MAX
 
 export const SHELF_LAYOUT = {
   WIDE: 'wide',
@@ -40,7 +48,7 @@ export const DEFAULT_SCROLLERS: readonly ScrollerConfig[] = [
 
 // Persisted-only. Shelf headings and the type selector resolve their text from the active
 // locale via useDashboardLabels(); these values just keep stored configs shaped as before.
-export const SCROLLER_LABELS: Record<ScrollerType, string> = {
+export const SCROLLER_LABELS: Record<DashboardShelfType, string> = {
   'continue-reading': 'Continue Reading',
   'continue-listening': 'Continue Listening',
   'want-to-read': 'Want to Read',
@@ -48,10 +56,20 @@ export const SCROLLER_LABELS: Record<ScrollerType, string> = {
   'recently-added': 'Recently Added',
   random: 'Discover Something New',
   'smart-scope': 'Smart Scope',
+  discovery: 'Beyond your library',
 }
 
 /** Stored configs can name shelves this client no longer has; those are dropped on read and never written back. */
-const VALID_SCROLLER_TYPES = new Set<ScrollerType>(SCROLLER_TYPES)
+const VALID_SCROLLER_TYPES = new Set<DashboardShelfType>([...SCROLLER_TYPES, 'discovery'])
+
+export function dashboardShelves(config: readonly ScrollerConfig[], discoveryEnabled: boolean): readonly ScrollerConfig[] {
+  if (!discoveryEnabled) return config.filter((shelf) => shelf.type !== 'discovery')
+  if (config.some((shelf) => shelf.type === 'discovery')) return config
+  return [
+    ...config,
+    { id: 'discovery', type: 'discovery', label: SCROLLER_LABELS.discovery, enabled: true, order: config.length + 1, limit: 20, rows: 1 },
+  ]
+}
 
 function cloneDefaultScrollers(): ScrollerConfig[] {
   return DEFAULT_SCROLLERS.map((scroller) => ({ ...scroller }))
@@ -104,9 +122,9 @@ function normalizeScroller(value: unknown, index: number): ScrollerConfig | null
   if (!value || typeof value !== 'object') return null
 
   const raw = value as Partial<ScrollerConfig> & { type?: unknown }
-  if (typeof raw.type !== 'string' || !VALID_SCROLLER_TYPES.has(raw.type as ScrollerType)) return null
+  if (typeof raw.type !== 'string' || !VALID_SCROLLER_TYPES.has(raw.type as DashboardShelfType)) return null
 
-  const type = raw.type as ScrollerType
+  const type = raw.type as DashboardShelfType
   const label = typeof raw.label === 'string' && raw.label.trim().length > 0 ? raw.label.trim() : SCROLLER_LABELS[type]
   const smartScopeId = type === 'smart-scope' ? normalizeSmartScopeId(raw.smartScopeId) : undefined
 
@@ -127,10 +145,18 @@ function normalizeScrollers(value: unknown): ScrollerConfig[] {
   const storedScrollers = parseStoredScrollers(value)
   if (!storedScrollers) return cloneDefaultScrollers()
 
+  // Discovery has its own endpoint and takes no place in the library batch.
+  let libraryShelves = 0
+  let hasDiscovery = false
   const normalized = storedScrollers
     .map((scroller, index) => normalizeScroller(scroller, index))
     .filter((scroller): scroller is ScrollerConfig => scroller !== null)
-    .slice(0, MAX_SCROLLERS)
+    .filter((shelf) => {
+      if (shelf.type !== 'discovery') return ++libraryShelves <= MAX_SCROLLERS
+      if (hasDiscovery) return false
+      hasDiscovery = true
+      return true
+    })
     .map((scroller, index) => ({ ...scroller, order: index + 1 }))
 
   return normalized.length > 0 ? normalized : cloneDefaultScrollers()
@@ -258,8 +284,8 @@ export function useDashboardConfig() {
 
   function addScroller(type: ScrollerType) {
     scrollers.value = normalizeScrollers(scrollers.value)
-    if (scrollers.value.length >= MAX_SCROLLERS) return
-    const maxId = Math.max(0, ...scrollers.value.map((s) => Number(s.id)))
+    if (scrollers.value.filter((shelf) => shelf.type !== 'discovery').length >= MAX_SCROLLERS) return
+    const maxId = Math.max(0, ...scrollers.value.map((s) => Number(s.id) || 0))
     scrollers.value.push({
       id: String(maxId + 1),
       type,

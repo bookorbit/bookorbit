@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { useDiscoveryAccess } from '@/features/discover/composables/useDiscovery'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, Loader2, RefreshCw, Settings2, Sparkles } from '@lucide/vue'
 
@@ -16,6 +17,7 @@ import { useSmartScopes } from '@/features/smart-scope/composables/useSmartScope
 
 const props = defineProps<{ returningFromPdf?: boolean }>()
 const { t } = useI18n()
+const discoveryEnabled = useDiscoveryAccess('dashboard')
 const { hasPermission } = usePermissions()
 const { user } = useAuth()
 const { libraries, loading: librariesLoading, loaded: librariesLoaded, error: librariesError, fetchLibraries } = useLibraries()
@@ -145,6 +147,7 @@ onUnmounted(() => {
         <DashboardWelcome v-else-if="libraryState === 'empty'" :can-create="hasPermission('manage_libraries')" />
         <DashboardBoard
           v-else
+          :discovery-enabled="discoveryEnabled"
           :skip-arrival="props.returningFromPdf"
           :key="dashboardRevision"
           v-model:arranging="arranging"

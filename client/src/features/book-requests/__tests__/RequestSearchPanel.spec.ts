@@ -184,6 +184,18 @@ beforeEach(() => {
 })
 
 describe('RequestSearchPanel provider sources', () => {
+  it('consumes an editable discovery prefill once without searching or submitting', async () => {
+    window.history.replaceState({ discoverRequest: { userId: 7, title: 'The Valley', author: 'Robin Lake' } }, '')
+    const wrapper = await render()
+    expect((wrapper.get('#request-title').element as HTMLInputElement).value).toBe('The Valley')
+    expect((wrapper.get('#request-author').element as HTMLInputElement).value).toBe('Robin Lake')
+    await wrapper.get('#request-title').setValue('Edited title')
+    expect(state.search).not.toHaveBeenCalled()
+    expect(state.submit).not.toHaveBeenCalled()
+    expect(window.history.state.discoverRequest).toBeNull()
+    wrapper.unmount()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     state.mediaKind.value = 'ebook'

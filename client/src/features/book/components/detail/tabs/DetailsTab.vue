@@ -881,6 +881,11 @@ const supplementalLoading = ref(false)
 const resettingFileIds = ref<number[]>([])
 const providerIconErrors = ref<Record<string, boolean>>({})
 
+const supportsDiscovery = computed(() => {
+  const { status, issue, title, authors, providerIds } = props.book
+  return status === 'present' && !issue && !!title?.trim() && (authors.some((author) => author.name.trim()) || !!providerIds.audible)
+})
+
 const providerLinks = computed(() => [
   ...createBookProviderLinks(props.book.providerIds, providerLinkSettings.value),
   ...createExternalProviderLinks(props.book.providerIds, props.book.providerLinks, providerLabels.value),
@@ -2373,6 +2378,7 @@ watch(
         :book-id="book.id"
         :series-name="book.seriesName"
         :author-count="book.authors.length"
+        :supports-discovery="supportsDiscovery"
         size="lg"
         flush
         :editions="editions"

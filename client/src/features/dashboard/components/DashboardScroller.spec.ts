@@ -98,6 +98,7 @@ vi.mock('../composables/useDashboardScroller', () => ({
 
 import DashboardScroller from './DashboardScroller.vue'
 import { useDashboardScroller } from '../composables/useDashboardScroller'
+import { shelfCover } from '../lib/shelf-tiles'
 
 const mockUseDashboardScroller = vi.mocked(useDashboardScroller)
 
@@ -245,6 +246,17 @@ describe('DashboardScroller', () => {
     const card = wrapper.get('.book-card')
     expect(card.attributes('data-media-kind')).toBe('audiobook')
     expect(card.attributes('data-aspect')).toBe('1/1')
+  })
+
+  it('keeps each cover in its own frame and gives a square cover the wider tile', () => {
+    const wrapper = mountScroller({ type: 'random', books: [makeBook(1, 'epub', '2/3'), makeBook(2, 'm4b', '1/1')] })
+
+    const cards = wrapper.findAll('.book-card')
+    expect(cards.map((card) => card.attributes('data-aspect'))).toEqual(['2/3', '1/1'])
+    expect(cards.map((card) => card.element.parentElement!.className)).toEqual([
+      expect.stringContaining(shelfCover('portrait').tile),
+      expect.stringContaining(shelfCover('square').tile),
+    ])
   })
 
   it('keeps a mixed ebook and audiobook portrait outside the listening shelf', () => {

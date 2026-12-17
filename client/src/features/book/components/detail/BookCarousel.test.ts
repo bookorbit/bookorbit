@@ -3,6 +3,7 @@ import { mount, RouterLinkStub } from '@vue/test-utils'
 import { defineComponent, h, nextTick } from 'vue'
 
 import BookCarousel, { type CarouselBook } from './BookCarousel.vue'
+import { ROW_COVER_WIDTH, shelfCover } from '@/features/dashboard/lib/shelf-tiles'
 import { clearCoverLoadCache } from '@/features/book/lib/cover-load-cache'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 
@@ -125,15 +126,14 @@ describe('BookCarousel', () => {
     expect(cover.attributes('style')).toContain('aspect-ratio: 1 / 1')
   })
 
-  it('renders square slots wider than portrait slots regardless of media type', () => {
+  it('makes square slots a quarter wider than portrait ones, by frame and not by media type', () => {
     const wrapper = mountCarousel([
       makeBook({ id: 1, isAudiobook: true, coverAspectRatio: '2/3' }),
       makeBook({ id: 2, isAudiobook: false, coverAspectRatio: '1/1' }),
     ])
-    const portraitCard = wrapper.find('[data-book-id="1"]')
-    const squareCard = wrapper.find('[data-book-id="2"]')
-    expect(portraitCard.classes()).toContain('w-30')
-    expect(squareCard.classes()).toContain('w-38')
+    expect(wrapper.get('[data-book-id="1"]').classes()).toContain(shelfCover('portrait').tile)
+    expect(wrapper.get('[data-book-id="2"]').classes()).toContain(shelfCover('square').tile)
+    expect(wrapper.get('[data-book-id="1"]').element.parentElement!.classList).toContain(ROW_COVER_WIDTH.md)
   })
 
   it('renders an img when book.hasCover is true', () => {

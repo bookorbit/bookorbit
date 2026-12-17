@@ -5,6 +5,7 @@ import {
   Activity,
   BarChart3,
   BookPlus,
+  Compass,
   Highlighter,
   History,
   LayoutDashboard,
@@ -24,6 +25,7 @@ import { useBrowseCounts } from '@/composables/useBrowseCounts'
 import { useBookRequestVisibility } from '@/features/book-requests/composables/useBookRequestVisibility'
 import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { useJobsSummary } from '@/features/jobs/composables/useJobsSummary'
+import { useDiscoveryAccess } from '@/features/discover/composables/useDiscovery'
 import { formatList } from '@/i18n/formatters'
 
 /** `primary` is pinned on top; useSidebarLayout places the others among the list sections in the user's order. */
@@ -44,6 +46,8 @@ interface NavContext {
   storyGuidesBuilding?: boolean
   /** The viewer's own jobs, phrased for the Jobs entry; null until the summary has loaded. */
   jobs?: JobsNavState | null
+  /** An admin has turned Discover on; its entry stays away otherwise. */
+  discoverEnabled?: boolean
 }
 
 export interface JobsNavState {
@@ -272,6 +276,16 @@ export const SIDEBAR_NAV_REGISTRY: readonly SidebarNavEntry[] = [
     badge: browseBadge('genres'),
   },
   {
+    id: 'discover',
+    labelKey: 'components.sidebar.discover',
+    icon: Compass,
+    zone: 'browse',
+    to: { name: 'discover' },
+    isActive: (route) => route.name === 'discover',
+    permission: Permission.DiscoverExternal,
+    visible: (context) => context.discoverEnabled === true,
+  },
+  {
     id: 'annotations',
     labelKey: 'components.appHeader.annotations',
     icon: Highlighter,
@@ -314,6 +328,7 @@ export function useSidebarNav(getOutstandingRequestTotal: () => number = () => 0
   const { showBookRequests } = useBookRequestVisibility()
   const { storyGuides } = useAppInfo()
   const { summary: jobsSummary } = useJobsSummary()
+  const discoverEnabled = useDiscoveryAccess('page', false)
 
   /** A type this build does not know yet still reads as a job. */
   function jobTypeLabel(type: string): string {
@@ -357,6 +372,7 @@ export function useSidebarNav(getOutstandingRequestTotal: () => number = () => 0
       hasMagazines: hasMagazines.value,
       storyGuidesBuilding: storyGuides.value?.building === true,
       jobs: jobs.value,
+      discoverEnabled: discoverEnabled.value,
     }
   })
 

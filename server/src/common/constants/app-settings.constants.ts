@@ -1,6 +1,7 @@
 import type { AuthorAutoEnrichmentConfig, DefaultLibraryAccessConfig, OidcAutoProvision, OidcBaseConfig, OidcClaimMapping } from '@bookorbit/types';
 
 export const APP_SETTING_KEYS = {
+  DISCOVERY_CONFIG: 'discovery_config',
   ALLOW_REGISTRATION: 'allow_registration',
   OPDS_ENABLED: 'opds_enabled',
   BOOK_DOCK_PAUSED: 'book_dock_paused',

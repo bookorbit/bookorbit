@@ -510,6 +510,12 @@ export class BookConsolidationRepository {
       update audiobook_up_next_items u set book_id = ${k}
       where u.book_id = ${s} and not exists (select 1 from audiobook_up_next_items t where t.book_id = ${k} and t.user_id = u.user_id)
     `);
+
+    // A reader who stopped Discover from using the source as a seed keeps that choice for the kept book.
+    await tx.execute(sql`
+      update discovery_seed_exclusions e set book_id = ${k}
+      where e.book_id = ${s} and not exists (select 1 from discovery_seed_exclusions t where t.book_id = ${k} and t.user_id = e.user_id)
+    `);
   }
 
   /** Both non-empty and different: joined when it fits the 10,000-character limit, else the source's goes to the journal. */

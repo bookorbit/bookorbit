@@ -126,8 +126,11 @@ const searchChoice = computed<SearchChoice>(() => (pairMode.value ? 'pair' : med
  */
 const FORMATS_BY_MEDIA = BOOK_REQUEST_FORMATS_BY_MEDIA_KIND
 
-const title = ref('')
-const author = ref('')
+const prefill = window.history.state?.discoverRequest
+const fromDiscovery = prefill && prefill.userId === user.value?.id && typeof prefill.title === 'string' && typeof prefill.author === 'string'
+const title = ref<string>(fromDiscovery ? prefill.title : '')
+const author = ref<string>(fromDiscovery ? prefill.author : '')
+if (prefill) window.history.replaceState({ ...window.history.state, discoverRequest: null }, '')
 const searchCard = ref<HTMLElement | null>(null)
 const authorInput = ref<HTMLInputElement | null>(null)
 const language = ref<string | null>(null)

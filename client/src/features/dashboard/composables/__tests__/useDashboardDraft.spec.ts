@@ -74,6 +74,28 @@ describe('useDashboardDraft', () => {
     for (const save of [mocks.saveWidgets, mocks.resetWidgets, mocks.saveLibraryScope, mocks.saveShelfSettings]) save.mockReset().mockResolvedValue()
   })
 
+  it('offers discovery only when allowed, independently of the library shelf limit', () => {
+    const unavailable = draftOf()
+    expect(unavailable.spareShelfTypes.value).not.toContain('discovery')
+    expect(unavailable.addShelf('discovery', 0)).toBeNull()
+    const draft = useDashboardDraft(ref(true))
+    draft.begin([shelfItem(added), shelfItem(shelf('3', 'random')), shelfItem(shelf('4', 'continue-reading'))])
+    expect(draft.isFull.value).toBe(true)
+    expect(draft.addShelf('discovery', 0)).toBeTruthy()
+    expect(draft.addShelf('discovery', 1)).toBeNull()
+    draft.reset()
+    expect(keys(draft)).toContain('shelf-discovery')
+  })
+
+  it('preserves the position of an unavailable shelf through other edits', async () => {
+    const saved = shelf('discovery', 'discovery', { after: 1 })
+    mocks.scrollers.value = [saved, added]
+    const draft = draftOf(cardItem('reading-goal'), shelfItem(added))
+    draft.setShelfRows('shelf-2', 2)
+    await draft.save()
+    expect(mocks.saveShelfSettings).toHaveBeenCalledWith([saved, expect.objectContaining({ rows: 2 })], 'wide', false)
+  })
+
   it('offers what is not on the page, and takes back what is removed', () => {
     const draft = draftOf(cardItem('reading-goal'), shelfItem(added))
     expect(draft.spareCards.value).not.toContain('reading-goal')

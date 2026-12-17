@@ -80,9 +80,12 @@ export interface DashboardScrollerBatchResponse {
   items: DashboardScrollerBatchResult[];
 }
 
+// Discovery participates in layout but never in a library scroller request.
+export type DashboardShelfType = ScrollerType | "discovery";
+
 export interface ScrollerConfig {
   id: string;
-  type: ScrollerType;
+  type: DashboardShelfType;
   label: string;
   enabled: boolean;
   order: number;

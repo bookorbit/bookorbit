@@ -6,6 +6,7 @@ import {
   BookMarked,
   BookOpen,
   BrainCircuit,
+  Compass,
   Database,
   Waypoints,
   DownloadCloud,
@@ -283,6 +284,15 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
         keywords: 'library folder path scan watch ignore mount storage',
         status: 'libraryScan',
         isVisible: anyPermission('manage_libraries'),
+      },
+      {
+        id: 'discovery',
+        routeName: 'settings-discovery',
+        labelKey: 'discover.settings.title',
+        descriptionKey: 'discover.settings.description',
+        icon: Compass,
+        keywords: 'audible goodreads discovery beyond your library recommendations suggestions marketplace sources',
+        isVisible: anyPermission(Permission.ManageMetadataConfig),
       },
       {
         id: 'metadata',

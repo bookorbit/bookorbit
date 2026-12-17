@@ -21,6 +21,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       Permission.LibraryEditMetadata,
       Permission.LibraryGenerateReadAloud,
       Permission.LibraryGenerateStoryGuide,
+      Permission.DiscoverExternal,
     ],
     manage: [Permission.LibraryDeleteBooks, Permission.LibraryMergeBooks],
   },

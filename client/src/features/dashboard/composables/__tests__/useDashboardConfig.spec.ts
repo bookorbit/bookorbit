@@ -28,6 +28,27 @@ describe('useDashboardConfig', () => {
     mocks.api.mockResolvedValue(new Response(null, { status: 200 }))
   })
 
+  it.each([false, true])('keeps a removed Discovery shelf alongside eight library shelves after reload (sync %s)', async (sync) => {
+    signedIn()
+    const { useDashboardConfig, dashboardShelves } = await import('../useDashboardConfig')
+    const config = useDashboardConfig()
+    const library = Array.from({ length: config.MAX_SCROLLERS }, (_, index) => ({
+      ...config.scrollers.value[0]!,
+      id: String(index + 1),
+      order: index + 1,
+      type: 'smart-scope' as const,
+      smartScopeId: index + 1,
+    }))
+    const defaults = dashboardShelves(library, true)
+    expect(defaults.at(-1)).toMatchObject({ type: 'discovery', enabled: true })
+    const removed = { ...defaults.at(-1)!, enabled: false }
+    await config.saveShelfSettings([...library, removed, removed], 'wide', sync)
+    vi.resetModules()
+    const fresh = (await import('../useDashboardConfig')).useDashboardConfig()
+    expect(dashboardShelves(fresh.scrollers.value, true)).toEqual([...library, removed])
+    expect(dashboardShelves(fresh.scrollers.value, false)).toEqual(library)
+  })
+
   it('keeps shelves browser-local by default without a settings request', async () => {
     signedIn()
     const { useDashboardConfig, SHELF_LAYOUT } = await import('../useDashboardConfig')

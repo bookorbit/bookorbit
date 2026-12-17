@@ -324,6 +324,16 @@ export const routes: RouteRecordRaw[] = [
             meta: { maxWidth: 'max-w-3xl', title: () => t('metadataReminders.title') },
           },
           {
+            path: 'discovery',
+            name: 'settings-discovery',
+            component: () => import('@/features/settings/DiscoverySettings.vue'),
+            meta: {
+              requiredPermission: Permission.ManageMetadataConfig,
+              permissionFallback: 'settings-account-profile',
+              title: () => t('discover.settings.title'),
+            },
+          },
+          {
             path: 'metadata/providers',
             name: 'settings-metadata-providers',
             component: () => import('@/features/settings/metadata-preferences/MetadataPreferencesSettings.vue'),
@@ -748,6 +758,12 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('@/features/taxonomy/views/TaxonomyView.vue'),
         props: (to) => ({ kind: 'tag', id: numericParam(to, 'id') ?? 0 }),
         meta: { titleRow: true, title: (to) => fallbackById('titles.tag', numericParam(to, 'id')) },
+      },
+      {
+        path: '/discover',
+        name: 'discover',
+        component: () => import('@/features/discover/views/DiscoverView.vue'),
+        meta: { titleRow: true, title: () => t('titles.discover'), requiredPermission: Permission.DiscoverExternal },
       },
       {
         path: '/jobs',

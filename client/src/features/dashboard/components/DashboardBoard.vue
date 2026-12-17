@@ -5,6 +5,7 @@ import { onBeforeRouteLeave, useRouter, type RouteLocationNormalized } from 'vue
 import { useElementSize } from '@vueuse/core'
 import { WIDGET_TYPE } from '@bookorbit/types'
 
+import DiscoveryShelf from '@/features/discover/components/DiscoveryShelf.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { useSmartScopes } from '@/features/smart-scope/composables/useSmartScopes'
 import { useBlockDrag } from '../composables/useBlockDrag'
@@ -58,7 +59,7 @@ const SIDEBAR_FROM = 768
 /** Blocks fade in as the page opens, and never again: one that is moved would fade each time. */
 const ARRIVAL_MS = 1_000
 
-const props = defineProps<{ skipArrival?: boolean }>()
+const props = defineProps<{ skipArrival?: boolean; discoveryEnabled?: boolean }>()
 const arranging = defineModel<boolean>('arranging', { default: false })
 provideWidgetMemory()
 const emit = defineEmits<{ restart: [] }>()
@@ -76,9 +77,14 @@ const { width: measuredWidth } = useElementSize(stageEl)
 const width = computed(() => measuredWidth.value || window.innerWidth - (window.innerWidth >= SIDEBAR_FROM ? SIDEBAR_WIDTH : 0))
 const grid = computed(() => widgetGrid(width.value))
 
-const layout = useDashboardLayout(grid, arranging)
+const discoveryEnabled = computed(() => props.discoveryEnabled === true)
+const layout = useDashboardLayout(grid, arranging, discoveryEnabled)
 const { hidden, incoming, stepsAhead, isKnown } = layout
-const draft = useDashboardDraft()
+const draft = useDashboardDraft(discoveryEnabled)
+
+watch(discoveryEnabled, () => {
+  if (arranging.value) draft.updateDiscovery(layout.arrangement())
+})
 
 const isList = computed(() => arranging.value && grid.value.swipes)
 /** In a list the page stays behind it, and its blocks must not be taken for the list's. */
@@ -91,6 +97,7 @@ const blocks = computed(() =>
   layOutBoard(shownItems.value, {
     grid: grid.value,
     shelvesPerRow: arranging.value ? layout.perRow(draft.options.value.shelfLayout) : layout.shelvesPerRow.value,
+    discoveryShape: layout.discoveryShape.value,
   }),
 )
 const rows = computed(() => (isList.value ? [] : rowsOf(blocks.value)))
@@ -339,7 +346,9 @@ function handleLeave() {
             />
             <!-- Kept while arranging, so the shelf is still there afterwards; it asks for its books once, for the rows it has. -->
             <div v-show="!arranging" class="grid h-full min-w-0 grid-cols-[minmax(0,1fr)]">
+              <DiscoveryShelf v-if="block.item.shelf.type === 'discovery'" path="library" :rows="block.item.shelf.rows" />
               <DashboardScroller
+                v-else
                 :key="block.item.shelf.rows"
                 :type="block.item.shelf.type"
                 :title="shelfTitle(block.item.shelf)"

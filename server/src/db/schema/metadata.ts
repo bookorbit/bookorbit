@@ -19,7 +19,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { normalizeMetadataTextKeySql } from '../../common/utils/metadata-text-normalize.utils';
+import { discoveryTitleSql, normalizeMetadataTextKeySql } from '../../common/utils/metadata-text-normalize.utils';
 
 const embedding256 = customType<{ data: number[]; driverData: string }>({
   dataType: () => 'vector(256)',
@@ -138,6 +138,7 @@ export const bookMetadata = pgTable(
       .where(sql`numbered_chapter_count >= chapter_count * 0.8 AND chapter_count >= 2`),
     index('bm_title_trgm_idx').using('gin', t.title.op('gin_trgm_ops')),
     index('bm_title_unaccent_trgm_idx').using('gin', sql`public.bookorbit_unaccent(${t.title}) gin_trgm_ops`),
+    index('bm_discovery_title_idx').on(discoveryTitleSql(t.title)),
     index('bm_title_lower_idx').on(sql`lower(${t.title})`),
     index('bm_title_book_id_idx').on(t.title, t.bookId),
     index('bm_subtitle_unaccent_trgm_idx').using('gin', sql`public.bookorbit_unaccent(${t.subtitle}) gin_trgm_ops`),

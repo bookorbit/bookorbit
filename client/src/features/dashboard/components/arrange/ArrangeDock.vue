@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, Plus, RotateCcw, SlidersHorizontal } from '@lucide/vue'
-import { SCROLLER_TYPE, type ScrollerType, type SmartScope } from '@bookorbit/types'
+import { SCROLLER_TYPE, type DashboardShelfType, type SmartScope } from '@bookorbit/types'
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useDashboardLabels } from '../../composables/useDashboardLabels'
@@ -13,11 +13,11 @@ import type { DashboardWidgetType } from '../../lib/widget-lineup'
 
 /** What can still go on the page. */
 export type SpareBlock =
-  { kind: 'card'; type: DashboardWidgetType } | { kind: 'shelf'; type: ScrollerType; smartScope?: { id: number; name: string } }
+  { kind: 'card'; type: DashboardWidgetType } | { kind: 'shelf'; type: DashboardShelfType; smartScope?: { id: number; name: string } }
 
 const props = defineProps<{
   cards: readonly DashboardWidgetType[]
-  shelves: readonly ScrollerType[]
+  shelves: readonly DashboardShelfType[]
   smartScopes: readonly SmartScope[]
   /** No more shelves fit. */
   isFull: boolean
@@ -44,7 +44,7 @@ const tiles = computed(() => [
     icon: SHELF_ICONS[type],
     name: shelfTypeName(type),
     note: shelfDescription(type),
-    disabled: props.isFull,
+    disabled: props.isFull && type !== 'discovery',
   })),
 ])
 const isComplete = computed(() => tiles.value.length === 0 && props.smartScopes.length === 0)

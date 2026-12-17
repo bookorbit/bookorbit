@@ -1,6 +1,6 @@
 import { useI18n } from 'vue-i18n'
 
-import type { ScrollerConfig, ScrollerType } from '@bookorbit/types'
+import type { ScrollerConfig, DashboardShelfType, ScrollerType } from '@bookorbit/types'
 import type { MessageSchema } from '@/i18n'
 import type { BoardItem } from '../lib/board-order'
 import type { DashboardWidgetType } from '../lib/widget-lineup'
@@ -61,11 +61,13 @@ export function useDashboardLabels() {
     return t(`dashboard.arrange.waiting.${WIDGET_WAIT_KEYS[type] ?? 'other'}`)
   }
 
-  function shelfTypeName(type: ScrollerType): string {
+  function shelfTypeName(type: DashboardShelfType): string {
+    if (type === 'discovery') return t('discover.title')
     return t(`dashboard.settings.shelfNames.${SHELF_NAME_KEYS[type]}`)
   }
 
-  function shelfDescription(type: ScrollerType): string {
+  function shelfDescription(type: DashboardShelfType): string {
+    if (type === 'discovery') return t('discover.dashboard')
     return t(`dashboard.settings.shelfDescriptions.${SHELF_NAME_KEYS[type]}`)
   }
 

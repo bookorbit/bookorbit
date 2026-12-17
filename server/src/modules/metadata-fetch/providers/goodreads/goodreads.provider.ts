@@ -497,3 +497,11 @@ function normalizeSearchText(value: string): string {
 function tokenizeSearchText(value: string): string[] {
   return value.split(' ').filter((token) => token.length > 1);
 }
+
+// Discovery asks the same site and must look and back off the same way.
+export {
+  HEADERS as GOODREADS_HTML_HEADERS,
+  JSON_HEADERS as GOODREADS_JSON_HEADERS,
+  blockedError as goodreadsBlockedError,
+  isWafChallenge as isGoodreadsWafChallenge,
+};

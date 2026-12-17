@@ -1,4 +1,5 @@
-import { SCROLLER_TYPE, WIDGET_TYPE, type ScrollerConfig, type ScrollerType } from '@bookorbit/types'
+import { SCROLLER_TYPE, WIDGET_TYPE, type ScrollerConfig, type DashboardShelfType } from '@bookorbit/types'
+import type { ShelfCoverShape } from './shelf-tiles'
 
 import type { DashboardWidgetType } from './widget-lineup'
 import { cardBasis, widgetRows, type WidgetGrid } from './widget-rows'
@@ -37,20 +38,21 @@ export function shelfItem(shelf: ScrollerConfig): ShelfItem {
   return { kind: 'shelf', key: `shelf-${shelf.id}`, shelf }
 }
 
-/** Audiobooks have square covers; every other shelf shows book covers. */
-export function coverShapeOf(type: ScrollerType): 'square' | 'book' {
-  return type === SCROLLER_TYPE.CONTINUE_LISTENING ? 'square' : 'book'
+/** The covers a shelf mostly shows: audiobooks are square, other shelves books; discovery's follow its sites. */
+export function coverShapeOf(type: DashboardShelfType, discovery: ShelfCoverShape = 'square'): ShelfCoverShape {
+  if (type === 'discovery') return discovery
+  return type === SCROLLER_TYPE.CONTINUE_LISTENING ? 'square' : 'portrait'
 }
 
 /**
  * Shelves in rows of `perRow`. Two share a row only when their covers have one shape: beside
  * taller book covers, a row of square ones would leave a band of nothing under it.
  */
-export function shelfRows<T extends ShelfItem>(shelves: readonly T[], perRow: number): T[][] {
+export function shelfRows<T extends ShelfItem>(shelves: readonly T[], perRow: number, discovery?: ShelfCoverShape): T[][] {
   const rows: T[][] = []
   for (const shelf of shelves) {
     const last = rows.at(-1)
-    if (last && last.length < perRow && coverShapeOf(last[0]!.shelf.type) === coverShapeOf(shelf.shelf.type)) last.push(shelf)
+    if (last && last.length < perRow && coverShapeOf(last[0]!.shelf.type, discovery) === coverShapeOf(shelf.shelf.type, discovery)) last.push(shelf)
     else rows.push([shelf])
   }
   return rows
@@ -69,7 +71,12 @@ export function isPlaced(shelves: readonly ScrollerConfig[]): boolean {
 export function orderBoard(
   cards: readonly DashboardCardType[],
   shelves: readonly ScrollerConfig[],
-  { columns, shelvesPerRow = 1, hidden = new Set() }: { columns: number; shelvesPerRow?: number; hidden?: ReadonlySet<DashboardCardType> },
+  {
+    columns,
+    shelvesPerRow = 1,
+    hidden = new Set(),
+    discoveryShape,
+  }: { columns: number; shelvesPerRow?: number; hidden?: ReadonlySet<DashboardCardType>; discoveryShape?: ShelfCoverShape },
 ): BoardItem[] {
   if (isPlaced(shelves)) {
     const last = cards.length
@@ -81,7 +88,7 @@ export function orderBoard(
     cards.filter((type) => !hidden.has(type)),
     columns,
   ).map((row) => row.map(cardItem))
-  const shelvesInRows = shelfRows(shelves.map(shelfItem), shelvesPerRow)
+  const shelvesInRows = shelfRows(shelves.map(shelfItem), shelvesPerRow, discoveryShape)
 
   const later = rows.slice(LEADING_ROWS)
   const turns = Array.from({ length: Math.max(later.length, shelvesInRows.length) }, (_, turn): BoardItem[] => [
@@ -153,10 +160,13 @@ export function stepOrder(items: readonly BoardItem[], key: string, by: 1 | -1, 
  * instead of loading again. A phone swipes its rows sideways, and the book being read stands on its
  * own above its row.
  */
-export function layOutBoard(items: readonly BoardItem[], { grid, shelvesPerRow }: { grid: WidgetGrid; shelvesPerRow: number }): BoardBlock[] {
+export function layOutBoard(
+  items: readonly BoardItem[],
+  { grid, shelvesPerRow, discoveryShape }: { grid: WidgetGrid; shelvesPerRow: number; discoveryShape?: ShelfCoverShape },
+): BoardBlock[] {
   return runs(items).flatMap((run): BoardBlock[] => {
     if (run[0]!.kind === 'shelf') {
-      return shelfRows(run as ShelfItem[], shelvesPerRow).flatMap((row) =>
+      return shelfRows(run as ShelfItem[], shelvesPerRow, discoveryShape).flatMap((row) =>
         row.map((item): BoardBlock => ({ kind: 'shelf', key: item.key, item, shared: row.length > 1 })),
       )
     }

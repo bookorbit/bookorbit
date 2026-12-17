@@ -8,6 +8,7 @@ export enum Permission {
   LibraryGenerateReadAloud = "library_generate_read_aloud",
   LibraryGenerateStoryGuide = "library_generate_story_guide",
   BookDockAccess = "book_dock_access",
+  DiscoverExternal = "discover_external",
   BookRequestAccess = "book_request_access",
   DemoRestricted = "demo_restricted",
 
@@ -50,6 +51,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   [Permission.LibraryGenerateReadAloud]: "Generate read-aloud books",
   [Permission.LibraryGenerateStoryGuide]: "Build story guides",
   [Permission.BookDockAccess]: "Library Dock",
+  [Permission.DiscoverExternal]: "Discover books beyond the library",
   [Permission.BookRequestAccess]: "Request books",
   [Permission.DemoRestricted]: "Demo restricted",
   [Permission.KoboSync]: "Kobo sync",

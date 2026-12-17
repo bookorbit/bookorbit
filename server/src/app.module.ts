@@ -59,6 +59,7 @@ import { MetadataHttpProviderModule } from './modules/metadata-http-provider/met
 import { MetadataModule } from './modules/metadata/metadata.module';
 import { NarratorModule } from './modules/narrator/narrator.module';
 import { ReaderPreferencesModule } from './modules/reader-preferences/reader-preferences.module';
+import { DiscoverModule } from './modules/discover/discover.module';
 import { RecommendationModule } from './modules/recommendation/recommendation.module';
 import { UserPreferencesModule } from './modules/user-preferences/user-preferences.module';
 import { ScannerModule } from './modules/scanner/scanner.module';
@@ -193,6 +194,7 @@ import { BulkRunsModule } from './modules/bulk-runs/bulk-runs.module';
     CustomMetadataModule,
     CustomIconModule,
     RecommendationModule,
+    DiscoverModule,
     KoboModule,
     OpdsModule,
     BookmarkModule,
