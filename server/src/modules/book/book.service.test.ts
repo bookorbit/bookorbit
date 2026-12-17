@@ -847,6 +847,7 @@ describe('BookService', () => {
         accessibleLibraryIds: [5],
         implicitLibraryId: 5,
         userId: 12,
+        canFilterOtherRequesters: false,
         q: 'dune',
         timeZone: 'UTC',
       });
@@ -4685,6 +4686,7 @@ describe('BookService', () => {
       expect(queryBuilder.buildWhere).toHaveBeenCalledWith(null, {
         accessibleLibraryIds: [3, 4],
         userId: 7,
+        canFilterOtherRequesters: false,
         timeZone: 'UTC',
         contentFilters: EMPTY_CONTENT_FILTER_RULES,
         q: undefined,
@@ -6969,7 +6971,14 @@ describe('BookService', () => {
       const result = await service.facetsForLibrary(user, 7, facetQuery(filter, 'dune'));
 
       expect(libraryService.verifyAccess).toHaveBeenCalledWith(expect.objectContaining({ id: 42, isSuperuser: false }), 7);
-      const scope = { accessibleLibraryIds: [7], implicitLibraryId: 7, userId: 42, timeZone: 'Europe/Berlin', contentFilters };
+      const scope = {
+        accessibleLibraryIds: [7],
+        implicitLibraryId: 7,
+        userId: 42,
+        canFilterOtherRequesters: false,
+        timeZone: 'Europe/Berlin',
+        contentFilters,
+      };
       expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filter, { ...scope, q: 'dune' });
       expect(queryBuilder.buildWhere).toHaveBeenCalledWith(undefined, scope);
       expect(queryBuilder.buildWhere).toHaveBeenCalledTimes(2);
@@ -7693,6 +7702,7 @@ describe('BookService', () => {
         accessibleLibraryIds: [5, 9],
         implicitLibraryId: undefined,
         userId: 42,
+        canFilterOtherRequesters: false,
         q: 'dune',
         timeZone: 'UTC',
         contentFilters: EMPTY_CONTENT_FILTER_RULES,
@@ -7712,6 +7722,7 @@ describe('BookService', () => {
         accessibleLibraryIds: [9],
         implicitLibraryId: 9,
         userId: 7,
+        canFilterOtherRequesters: false,
         q: undefined,
         timeZone: 'UTC',
         contentFilters: EMPTY_CONTENT_FILTER_RULES,

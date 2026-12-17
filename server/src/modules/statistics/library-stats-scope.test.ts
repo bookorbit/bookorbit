@@ -56,6 +56,7 @@ describe('statisticsBooksWhere', () => {
     expect(queryBuilder.buildWhere).toHaveBeenCalledWith(undefined, {
       accessibleLibraryIds: [1, 4],
       userId: 5,
+      canFilterOtherRequesters: false,
       q: 'dune',
       timeZone: 'Europe/Berlin',
       contentFilters: user.contentFilters,

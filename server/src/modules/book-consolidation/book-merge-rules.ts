@@ -71,6 +71,7 @@ export const BOOK_MERGE_RULES: Readonly<Record<string, BookMergeRuleKind>> = {
   'email_send_log.book_id': 'repoint',
   'book_requests.matched_book_id': 'repoint',
   'book_requests.target_book_id': 'repoint',
+  'book_requesters.book_id': 'union',
   'upload_sessions.target_book_id': 'repoint',
   'upload_sessions.result_book_id': 'repoint',
   'book_dock_kept_files.book_id': 'repoint',

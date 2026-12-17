@@ -1222,7 +1222,12 @@ describe('KoboSyncService', () => {
 
     const tags = await (service as any).buildTagItems(9, new Set([10, 22]), new Map());
 
-    expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filter, { accessibleLibraryIds: [1, 2], userId: 9, timeZone: 'UTC' });
+    expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filter, {
+      accessibleLibraryIds: [1, 2],
+      userId: 9,
+      timeZone: 'UTC',
+      trustedAccountRequesterAdmin: true,
+    });
     expect(tags).toHaveLength(1);
     expect(tags[0]).toEqual(
       expect.objectContaining({
@@ -1270,8 +1275,18 @@ describe('KoboSyncService', () => {
 
     const matches = await (service as any).getSyncedSmartScopeMatches(9, [1], 'America/New_York');
 
-    expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filterA, { accessibleLibraryIds: [1], userId: 9, timeZone: 'America/New_York' });
-    expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filterB, { accessibleLibraryIds: [1], userId: 9, timeZone: 'America/New_York' });
+    expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filterA, {
+      accessibleLibraryIds: [1],
+      userId: 9,
+      timeZone: 'America/New_York',
+      trustedAccountRequesterAdmin: true,
+    });
+    expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filterB, {
+      accessibleLibraryIds: [1],
+      userId: 9,
+      timeZone: 'America/New_York',
+      trustedAccountRequesterAdmin: true,
+    });
     expect(matches.get(1)).toEqual({ name: 'Scope A', bookIds: [10], where: 'WHERE_CLAUSE' });
     expect(matches.get(2)).toEqual({ name: 'Scope B', bookIds: [20, 21], where: 'WHERE_CLAUSE' });
   });
