@@ -208,6 +208,12 @@ export const SERVER_FEATURES = [
   "series-publication-date-sort",
   /** Magazines and newspapers: series of kind `periodical`, issue dates, year groups and the issue dates window. */
   "magazines",
+  /**
+   * The account's audiobook Up Next queue is kept on the server: `GET`/`PUT /audiobooks/up-next`,
+   * `POST /audiobooks/up-next/items` and `DELETE /audiobooks/up-next/items/:bookId`. Playback states
+   * carry `clientKind`, and audio reader preferences accept speeds up to 4.
+   */
+  "audiobook-up-next",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

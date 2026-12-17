@@ -51,6 +51,7 @@ import { displayPublishedDate } from '../lib/published-date'
 import { bookFormatEntries, formatKeyCode, formatKeyName, type BookFormatEntry } from '@/features/book/lib/book-formats'
 import { peekableFiles } from '@/features/book/lib/peek-files'
 import BookPeekMenuItem from './BookPeekMenuItem.vue'
+import UpNextMenuItem from '@/features/audio-player/components/UpNextMenuItem.vue'
 import BookCreateMenuItems from './BookCreateMenuItems.vue'
 import { formatChipStyle } from '@/features/book/lib/format-colors'
 import ActivateLink from '@/components/ActivateLink.vue'
@@ -142,6 +143,7 @@ const isComic = computed(() => mediaProfile.value.primaryMediaKind === 'comic')
 const formatEntries = computed(() => bookFormatEntries(props.book.files))
 const readableEntries = computed(() => formatEntries.value.filter((entry) => READER_OPENABLE_FORMATS.has(entry.files[0]!.format!.toLowerCase())))
 const peekFiles = computed(() => peekableFiles(readableEntries.value.map((entry) => entry.files[0]!)))
+const readableFiles = computed(() => readableEntries.value.map((entry) => entry.files[0]!))
 const canRead = computed(() => primaryFile.value !== null && !isMissing.value)
 const offersMove = computed(() => props.allowMoveToLibrary === true && canEditMetadata.value)
 
@@ -535,6 +537,7 @@ function handleRowAuxClick(event: MouseEvent) {
             </DropdownMenuSubContent>
           </DropdownMenuSub>
           <BookPeekMenuItem v-if="!isMissing" :book-id="book.id" :files="peekFiles" />
+          <UpNextMenuItem v-if="!isMissing" :book-id="book.id" :files="readableFiles" />
           <DropdownMenuItem @click="openQuickView">
             <PanelRight class="size-4 mr-2" />
             {{ t('book.actions.quickView') }}

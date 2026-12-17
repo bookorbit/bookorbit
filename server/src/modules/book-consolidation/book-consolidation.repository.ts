@@ -504,6 +504,12 @@ export class BookConsolidationRepository {
       update collection_books c set book_id = ${k}
       where c.book_id = ${s} and not exists (select 1 from collection_books t where t.book_id = ${k} and t.collection_id = c.collection_id)
     `);
+
+    // A queue already holding the kept book keeps its place; the source's row goes with the delete.
+    await tx.execute(sql`
+      update audiobook_up_next_items u set book_id = ${k}
+      where u.book_id = ${s} and not exists (select 1 from audiobook_up_next_items t where t.book_id = ${k} and t.user_id = u.user_id)
+    `);
   }
 
   /** Both non-empty and different: joined when it fits the 10,000-character limit, else the source's goes to the journal. */
@@ -568,7 +574,7 @@ export class BookConsolidationRepository {
     await tx.execute(sql`
       update audiobook_progress t set
         percentage = s.percentage, current_file_id = s.current_file_id, position_seconds = s.position_seconds,
-        captured_at = s.captured_at, revision = greatest(t.revision, s.revision) + 1,
+        captured_at = s.captured_at, client_kind = s.client_kind, revision = greatest(t.revision, s.revision) + 1,
         operation_id = null, manifest_revision = null, updated_at = now()
       from audiobook_progress s
       where t.book_id = ${targetBookId} and s.book_id = ${sourceBookId} and s.user_id = t.user_id and s.captured_at > t.captured_at
@@ -640,6 +646,7 @@ export class BookConsolidationRepository {
           or exists (select 1 from user_book_ratings where book_id = ${bookId})
           or exists (select 1 from collection_books where book_id = ${bookId})
           or exists (select 1 from audiobook_progress where book_id = ${bookId})
+          or exists (select 1 from audiobook_up_next_items where book_id = ${bookId})
           or exists (select 1 from kobo_book_entitlements where book_id = ${bookId})
           or exists (select 1 from hardcover_book_state where book_id = ${bookId})
           or exists (select 1 from storygraph_book_state where book_id = ${bookId})

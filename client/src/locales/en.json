@@ -21172,5 +21172,206 @@
         "keep": "Keep editing"
       }
     }
+  },
+  "audioPlayer": {
+    "untitled": "Untitled",
+    "loading": "Loading the audiobook",
+    "nowPlaying": "Now playing",
+    "minimize": "Minimize to the player bar",
+    "coverOf": "Cover of {title}",
+    "byline": {
+      "authorsNarrators": "{authors} · Narrated by {narrators}",
+      "narrators": "Narrated by {narrators}",
+      "series": "{series} series"
+    },
+    "peek": {
+      "start": "Start listening"
+    },
+    "controls": {
+      "play": "Play",
+      "pause": "Pause",
+      "skipBack": "{seconds, plural, one {Back # second} other {Back # seconds}}",
+      "skipForward": "{seconds, plural, one {Forward # second} other {Forward # seconds}}",
+      "previousChapter": "Previous chapter",
+      "nextChapter": "Next chapter",
+      "previousTrack": "Previous track",
+      "nextTrack": "Next track"
+    },
+    "progress": {
+      "label": "Progress",
+      "chapterPosition": "Position in {chapter}",
+      "bookPosition": "Position in the book",
+      "of": "{position} of {total}",
+      "remaining": "-{time}",
+      "bookWhere": "{position} of {total} · {percent}",
+      "left": "{time} left",
+      "leftWithFinish": "{time} left · finish around {date}",
+      "leftAtSpeed": "{time} left at {speed}",
+      "hoverChapter": "{time} · {chapter}"
+    },
+    "time": {
+      "hoursMinutes": "{hours}h {minutes}m",
+      "minutes": "{minutes}m"
+    },
+    "speed": {
+      "value": "{speed}x",
+      "title": "Playback speed",
+      "label": "Speed",
+      "trigger": "Playback speed {speed}",
+      "thisBook": "For this book",
+      "slower": "Slower",
+      "faster": "Faster",
+      "useForAll": "Use for all books"
+    },
+    "sleep": {
+      "title": "Sleep timer",
+      "label": "Sleep",
+      "triggerOff": "Sleep timer",
+      "triggerOn": "Sleep timer: {status}",
+      "stopsIn": "Stops in {time}",
+      "stopsAfterChapters": "{count, plural, one {Stops at the end of this chapter, in {time}} other {Stops at the end of # chapters, in {time}}}",
+      "shortChapters": "{count, plural, one {End of chapter} other {# chapters}}",
+      "extend": "+{minutes} min",
+      "off": "Turn off",
+      "after": "Stop after",
+      "minutesShort": "{minutes} min",
+      "customLabel": "Minutes",
+      "customPlaceholder": "Other length, in minutes",
+      "set": "Set",
+      "atEnd": "Stop at the end of",
+      "chapters": "{count, plural, one {This chapter} other {# chapters}}",
+      "hint": "The sound fades out at the end. Time spent paused does not count."
+    },
+    "volume": {
+      "label": "Volume",
+      "mute": "Mute",
+      "unmute": "Unmute"
+    },
+    "remote": {
+      "cast": "Cast to a device",
+      "casting": "Casting: choose a device",
+      "airplay": "AirPlay"
+    },
+    "settings": {
+      "title": "Player settings",
+      "more": "More",
+      "seconds": "{seconds} s",
+      "skipBack": "Skip back",
+      "skipForward": "Skip forward",
+      "bookDetails": "Book details",
+      "allSettings": "All audio settings",
+      "closePlayer": "Close player"
+    },
+    "panel": {
+      "label": "Chapters, bookmarks and Up Next",
+      "chapters": "Chapters",
+      "bookmarks": "Bookmarks",
+      "upNext": "Up Next"
+    },
+    "chapters": {
+      "search": "Search chapters",
+      "summary": "{count, plural, one {# chapter} other {# chapters}} · {length}",
+      "summaryWithFinish": "{count, plural, one {# chapter} other {# chapters}} · {length} · finish around {date} at your pace",
+      "starts": "Starts {time}",
+      "played": "Played",
+      "none": "This book has no chapters.",
+      "noMatch": "No chapters match."
+    },
+    "bookmarks": {
+      "add": "Add bookmark",
+      "added": "Bookmark added at {time}",
+      "addNote": "Add note",
+      "addFailed": "The bookmark could not be added.",
+      "defaultTitle": "{chapter} at {time}",
+      "empty": "No bookmarks yet",
+      "emptyHint": "Press B or the bookmark button to mark a moment.",
+      "jump": "Go to {title}, {time}",
+      "actions": "Actions for {title}",
+      "edit": "Edit",
+      "editTitle": "Edit bookmark",
+      "at": "At {time}",
+      "name": "Name",
+      "note": "Note",
+      "deleted": "Bookmark deleted",
+      "deleteFailed": "The bookmark could not be deleted.",
+      "saveFailed": "The bookmark could not be saved."
+    },
+    "upNext": {
+      "empty": "Up Next is empty",
+      "emptyHint": "Add audiobooks from their menus to hear them after this one.",
+      "emptySeries": "When this book ends, the next book in {series} plays.",
+      "thenSeries": "Plays in this order, then the next book in {series}.",
+      "order": "Plays in this order.",
+      "playsNext": "Plays next",
+      "actions": "Actions for {title}",
+      "playNow": "Play now",
+      "moveToTop": "Move to top",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "remove": "Remove {title} from Up Next",
+      "detail": "{author} · {length}",
+      "failed": "Up Next could not be updated.",
+      "add": "Add to Up Next",
+      "addNext": "Play next",
+      "added": "Added to Up Next",
+      "addedNext": "Plays next",
+      "inQueue": "Remove from Up Next",
+      "removed": "Removed from Up Next"
+    },
+    "dock": {
+      "label": "Audiobook player",
+      "subtitle": "{chapter} · {time} left",
+      "error": "Playback stopped",
+      "open": "Open the player for {title}",
+      "openShort": "Open the player",
+      "upNext": "{count, plural, =0 {Up Next, empty} one {Up Next, # book} other {Up Next, # books}}"
+    },
+    "end": {
+      "label": "End of the book",
+      "finished": "Finished",
+      "countdown": "{seconds, plural, one {Next book in # second} other {Next book in # seconds}}",
+      "upNext": "Up Next",
+      "nextInSeries": "Next in the series",
+      "nothingNext": "That was the end of the book.",
+      "playNow": "Play now"
+    },
+    "handoff": {
+      "label": "Listening on another device",
+      "question": "Continue from {time} {where}?",
+      "inApp": "in the BookOrbit app",
+      "inBrowser": "in another browser",
+      "elsewhere": "on another device",
+      "jump": "Jump there",
+      "stay": "Stay here"
+    },
+    "jump": {
+      "moved": "Moved from {from} to {to}"
+    },
+    "errors": {
+      "load": "The audiobook could not be loaded.",
+      "noAudio": "This book has no audio files.",
+      "unsupported": "This browser cannot play {format} audio. Another browser may be able to.",
+      "playback": "Playback stopped because the audio could not be loaded.",
+      "retry": "Try again"
+    },
+    "shortcuts": {
+      "title": "Keyboard shortcuts",
+      "description": "These keys work while the player is open.",
+      "hint": "Space play · J and L skip · [ ] chapter · ? all shortcuts",
+      "keySpace": "Space",
+      "keyEsc": "Esc",
+      "playPause": "Play or pause",
+      "back": "Skip back",
+      "forward": "Skip forward",
+      "previousChapter": "Previous chapter",
+      "nextChapter": "Next chapter",
+      "volume": "Volume up or down",
+      "mute": "Mute",
+      "bookmark": "Add bookmark",
+      "speed": "Slower or faster",
+      "jump": "Jump through the chapter, 0% to 90%",
+      "minimize": "Minimize the player",
+      "help": "Show shortcuts"
+    }
   }
 }

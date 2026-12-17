@@ -481,6 +481,58 @@
     "apiKey": "write"
   },
   {
+    "file": "server/src/modules/audiobook/audiobook-up-next.controller.ts",
+    "className": "AudiobookUpNextController",
+    "methodName": "getQueue",
+    "httpMethod": "GET",
+    "path": "/audiobooks/up-next",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/audiobook/audiobook-up-next.controller.ts",
+    "className": "AudiobookUpNextController",
+    "methodName": "replace",
+    "httpMethod": "PUT",
+    "path": "/audiobooks/up-next",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/audiobook/audiobook-up-next.controller.ts",
+    "className": "AudiobookUpNextController",
+    "methodName": "addItem",
+    "httpMethod": "POST",
+    "path": "/audiobooks/up-next/items",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/audiobook/audiobook-up-next.controller.ts",
+    "className": "AudiobookUpNextController",
+    "methodName": "removeItem",
+    "httpMethod": "DELETE",
+    "path": "/audiobooks/up-next/items/:bookId",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
     "file": "server/src/modules/chapter-editor/chapter-editor.controller.ts",
     "className": "ChapterEditorController",
     "methodName": "getState",

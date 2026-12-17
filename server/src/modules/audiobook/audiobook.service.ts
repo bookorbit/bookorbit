@@ -22,6 +22,8 @@ import { BookService } from '../book/book.service';
 import type { CreateAudiobookBookmarkDto } from './dto/create-audiobook-bookmark.dto';
 import type { PutAudiobookPlaybackStateDto } from './dto/put-audiobook-playback-state.dto';
 import type { UpdateAudiobookBookmarkDto } from './dto/update-audiobook-bookmark.dto';
+import { audiobookClientKind } from './audiobook-client-kind';
+import { audiobookTotalDurationMs } from './audiobook-duration';
 import { AudiobookRepository } from './audiobook.repository';
 
 type AudioFileRow = Awaited<ReturnType<AudiobookRepository['findAudioFiles']>>[number];
@@ -95,6 +97,7 @@ export class AudiobookService {
       capturedAt: row.capturedAt.toISOString(),
       revision: row.revision,
       manifestRevision: preferred ? context.manifest.revision : (row.manifestRevision ?? context.manifest.revision),
+      clientKind: row.clientKind ?? null,
     };
   }
 
@@ -103,7 +106,7 @@ export class AudiobookService {
     return offset >= file.durationSeconds! * 1000 ? total : Math.min(offset, total);
   }
 
-  async putPlaybackState(bookId: number, dto: PutAudiobookPlaybackStateDto, user: RequestUser): Promise<AudiobookPlaybackState> {
+  async putPlaybackState(bookId: number, dto: PutAudiobookPlaybackStateDto, user: RequestUser, userAgent?: string): Promise<AudiobookPlaybackState> {
     const context = await this.loadManifestContext(bookId, user);
     const { files, tracks, preferred } = context.layout;
     const source = files.find((file) => this.assetId(file.publicId) === dto.assetId);
@@ -161,6 +164,7 @@ export class AudiobookService {
       capturedAt: new Date(dto.capturedAt),
       operationId: dto.operationId,
       manifestRevision,
+      clientKind: audiobookClientKind(userAgent),
     };
     const saved =
       dto.baseRevision === 0
@@ -198,6 +202,7 @@ export class AudiobookService {
       capturedAt: saved.capturedAt.toISOString(),
       revision: saved.revision,
       manifestRevision,
+      clientKind: values.clientKind,
     };
   }
 
@@ -285,11 +290,7 @@ export class AudiobookService {
     }));
     const hasCompleteDurations = assets.every((asset) => asset.durationMs !== null && asset.durationMs > 0);
     const measuredDurationMs = assets.reduce((sum, asset) => sum + (asset.durationMs ?? 0), 0);
-    const totalDurationMs = hasCompleteDurations
-      ? measuredDurationMs
-      : detail.audioMetadata?.durationSeconds !== null && detail.audioMetadata?.durationSeconds !== undefined
-        ? Math.round(detail.audioMetadata.durationSeconds * 1000)
-        : measuredDurationMs;
+    const totalDurationMs = audiobookTotalDurationMs(measuredDurationMs, hasCompleteDurations, detail.audioMetadata?.durationSeconds);
     const chapters = this.buildChapters(bookId, revision, detail.audioMetadata?.chapters ?? [], assets, totalDurationMs);
     return {
       libraryId: detail.libraryId,

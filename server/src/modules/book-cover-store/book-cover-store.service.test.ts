@@ -233,6 +233,32 @@ describe('BookCoverStore', () => {
     expect(pickCoverVersions([8, 9], versions)).toEqual({ 8: 'legacy:x' });
   });
 
+  it('stamps a cover not yet in a slot with the time a caller names, and leaves slotted covers alone', async () => {
+    const { store, repository } = makeStore(join(tmpdir(), 'unused-cover-store'), context());
+    const faceRow = (bookId: number) => ({
+      bookId,
+      libraryCoverAspectRatio: '2/3',
+      primaryFormat: 'm4b',
+      primaryReadAlong: false,
+      media: { hasEbook: false, hasAudio: true },
+      legacyVersion: 'book-time',
+    });
+    Object.assign(repository, { findFaceRows: vi.fn().mockResolvedValue([faceRow(7), faceRow(8), faceRow(9)]) });
+    repository.slotsFor.mockResolvedValue(new Map([[7, [slot('audio')]]]));
+
+    const versions = await store.versionsFor(
+      [7, 8, 9],
+      new Map([
+        [7, 'cover-time'],
+        [8, 'cover-time'],
+      ]),
+    );
+
+    expect(versions.get(7)).toMatch(/^audio:/);
+    expect(versions.get(8)).toBe('legacy:cover-time');
+    expect(versions.get(9)).toBe('legacy:book-time');
+  });
+
   it("resolves the primary file's face and honors explicit strict and fallback reads", async () => {
     const root = await mkdtemp(join(tmpdir(), 'cover-store-resolve-'));
     try {

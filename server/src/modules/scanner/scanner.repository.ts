@@ -640,6 +640,7 @@ export class ScannerRepository {
             positionSeconds: source.positionSeconds,
             percentage: source.percentage,
             capturedAt: source.capturedAt,
+            clientKind: source.clientKind,
             revision: sql`${audiobookProgress.revision} + 1`,
             operationId: null,
             manifestRevision: null,

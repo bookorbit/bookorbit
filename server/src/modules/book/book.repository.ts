@@ -2159,6 +2159,7 @@ export class BookRepository {
         capturedAt: sourceUpdatedAt,
         operationId: null,
         manifestRevision: null,
+        clientKind: null,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -2171,6 +2172,7 @@ export class BookRepository {
           capturedAt: sourceUpdatedAt,
           operationId: null,
           manifestRevision: null,
+          clientKind: null,
           updatedAt: now,
         },
         setWhere: lte(audiobookProgress.capturedAt, sourceUpdatedAt),

@@ -5,6 +5,8 @@ import type { AudioReaderSettings } from '@bookorbit/types'
 import { useReaderDefaultSettings } from '@/features/reader/shared/composables/useReaderSettings'
 import SettingsPageHeader from './SettingsPageHeader.vue'
 import SettingsResetAction from './SettingsResetAction.vue'
+import { usePlayerFormat } from '@/features/audio-player/composables/usePlayerFormat'
+import { SKIP_CHOICES, SPEED_PRESETS } from '@/features/audio-player/lib/player-options'
 
 const { t } = useI18n()
 
@@ -18,6 +20,11 @@ const props = withDefaults(
 )
 
 const { effective, load, update, reset } = useReaderDefaultSettings<AudioReaderSettings>('m4b')
+const format = usePlayerFormat()
+
+function secondsLabel(seconds: number): string {
+  return t('audioPlayer.settings.seconds', { seconds })
+}
 
 onMounted(load)
 </script>
@@ -46,7 +53,7 @@ onMounted(load)
           </div>
           <div class="flex flex-wrap gap-2 self-start md:self-auto md:justify-end">
             <button
-              v-for="speed in [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]"
+              v-for="speed in SPEED_PRESETS"
               :key="speed"
               class="h-8 md:h-7 px-3 text-xs border-2 transition-colors font-medium rounded-md"
               :class="
@@ -56,37 +63,9 @@ onMounted(load)
               "
               @click="update({ playbackSpeed: speed })"
             >
-              {{ speed }}x
+              {{ format.speed(speed) }}
             </button>
           </div>
-        </div>
-
-        <!-- Volume -->
-        <div class="px-4 py-3.5 md:px-5 md:py-4 bg-card">
-          <div class="mb-3">
-            <div class="flex items-center justify-between gap-3">
-              <p class="settings-label">
-                {{ t('settings.reader.audio.volume') }}
-              </p>
-              <span class="settings-value">{{ Math.round(effective.volume * 100) }}%</span>
-            </div>
-            <p class="settings-hint overflow-hidden text-ellipsis whitespace-nowrap md:overflow-visible md:whitespace-normal">
-              {{ t('settings.reader.audio.volumeHint') }}
-            </p>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            :value="effective.volume"
-            class="w-full accent-primary"
-            @input="
-              update({
-                volume: parseFloat(($event.target as HTMLInputElement).value),
-              })
-            "
-          />
         </div>
       </div>
     </div>
@@ -109,7 +88,7 @@ onMounted(load)
           </div>
           <div class="flex flex-wrap gap-2 self-start md:self-auto md:justify-end">
             <button
-              v-for="secs in [5, 10, 15, 30]"
+              v-for="secs in SKIP_CHOICES"
               :key="secs"
               class="h-8 md:h-7 px-3 text-xs border-2 transition-colors font-medium rounded-md"
               :class="
@@ -119,7 +98,7 @@ onMounted(load)
               "
               @click="update({ skipBackSeconds: secs })"
             >
-              {{ secs }}s
+              {{ secondsLabel(secs) }}
             </button>
           </div>
         </div>
@@ -136,7 +115,7 @@ onMounted(load)
           </div>
           <div class="flex flex-wrap gap-2 self-start md:self-auto md:justify-end">
             <button
-              v-for="secs in [10, 15, 30, 60]"
+              v-for="secs in SKIP_CHOICES"
               :key="secs"
               class="h-8 md:h-7 px-3 text-xs border-2 transition-colors font-medium rounded-md"
               :class="
@@ -146,7 +125,7 @@ onMounted(load)
               "
               @click="update({ skipForwardSeconds: secs })"
             >
-              {{ secs }}s
+              {{ secondsLabel(secs) }}
             </button>
           </div>
         </div>

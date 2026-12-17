@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { AudiobookClientKind } from '@bookorbit/types';
 
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
@@ -15,6 +16,7 @@ export interface PlaybackStateWrite {
   capturedAt: Date;
   operationId: string;
   manifestRevision: string;
+  clientKind: AudiobookClientKind;
 }
 
 @Injectable()

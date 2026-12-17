@@ -165,6 +165,16 @@ describe('BookConsolidationRepository PDF page bookmarks', () => {
     });
   });
 
+  describe('merging a queued audiobook', () => {
+    it('moves a reader’s Up Next entry to the kept book unless that reader already queued it', async () => {
+      const statements = await run((repository, tx) => repository.moveReaderRows(tx, 1, 2));
+
+      expect(statements[indexOfStatement(statements, 'update audiobook_up_next_items')]).toBe(
+        'update audiobook_up_next_items u set book_id = $1 where u.book_id = $2 and not exists (select 1 from audiobook_up_next_items t where t.book_id = $3 and t.user_id = u.user_id)',
+      );
+    });
+  });
+
   describe('retiring a duplicate file', () => {
     it('removes the older of two live bookmarks on one page before the file ids are repointed', async () => {
       const statements = await run((repository, tx) => repository.retireFileRow(tx, 11, 12));

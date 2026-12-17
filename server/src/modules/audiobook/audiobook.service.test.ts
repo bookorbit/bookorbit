@@ -550,6 +550,56 @@ describe('AudiobookService', () => {
     expect(bookService.syncEbookProgressForAudiobookPlayback).toHaveBeenCalledWith(makeUser(), 30, 11, 2, 6.63, capturedAt);
   });
 
+  it('stores which kind of client saved a position and hands it back', async () => {
+    const { service, repo } = makeFixture();
+    const manifest = await service.getManifest(30, makeUser());
+    repo.createPlaybackState.mockResolvedValue({ capturedAt: new Date('2026-02-01T00:00:00.000Z'), revision: 1 });
+    const dto = writeFor(manifest, manifest.revision, 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1');
+
+    const fromBrowser = await service.putPlaybackState(30, dto, makeUser(), 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Safari/605.1.15');
+    const fromApp = await service.putPlaybackState(30, dto, makeUser(), 'BookOrbit/412 CFNetwork/1568.100.1 Darwin/24.0.0');
+    const unnamed = await service.putPlaybackState(30, dto, makeUser());
+
+    expect([fromBrowser.clientKind, fromApp.clientKind, unnamed.clientKind]).toEqual(['browser', 'app', 'other']);
+    expect(repo.createPlaybackState.mock.calls.map((call) => (call[2] as { clientKind: string }).clientKind)).toEqual(['browser', 'app', 'other']);
+  });
+
+  it('reads the saving client back from the stored position, and null for one saved before it was kept', async () => {
+    const { service, repo } = makeFixture();
+    const manifest = await service.getManifest(30, makeUser());
+    const stored = { ...playbackRow({ percentage: 40, manifestRevision: manifest.revision }), currentFileId: 11, positionSeconds: 2 };
+
+    repo.findPlaybackState.mockResolvedValue({ ...stored, clientKind: 'app' });
+    expect(await service.getPlaybackState(30, makeUser())).toMatchObject({ clientKind: 'app' });
+
+    repo.findPlaybackState.mockResolvedValue(stored);
+    expect(await service.getPlaybackState(30, makeUser())).toMatchObject({ clientKind: null });
+  });
+
+  it('keeps the stored client kind when an idempotent replay comes from another client', async () => {
+    const { service, repo } = makeFixture();
+    const manifest = await service.getManifest(30, makeUser());
+    const operationId = 'd2d2d2d2-d2d2-4d2d-8d2d-d2d2d2d2d2d2';
+    repo.findPlaybackState.mockResolvedValue({
+      ...playbackRow({ percentage: 6.63, manifestRevision: manifest.revision }),
+      currentFileId: 11,
+      positionSeconds: 2,
+      operationId,
+      clientKind: 'app',
+    });
+
+    const replayed = await service.putPlaybackState(
+      30,
+      { ...writeFor(manifest, manifest.revision, operationId), baseRevision: 3 },
+      makeUser(),
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0.0.0 Safari/537.36',
+    );
+
+    expect(replayed.clientKind).toBe('app');
+    expect(repo.createPlaybackState).not.toHaveBeenCalled();
+    expect(repo.updatePlaybackState).not.toHaveBeenCalled();
+  });
+
   it('rejects stale manifests, unknown assets, and revision conflicts', async () => {
     const { service, repo } = makeFixture();
     const manifest = await service.getManifest(30, makeUser());

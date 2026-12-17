@@ -7,6 +7,7 @@ import BookCardLabel from './BookCardLabel.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '../lib/book-formats'
 import { peekableFiles } from '../lib/peek-files'
 import BookPeekMenuItem from './BookPeekMenuItem.vue'
+import UpNextMenuItem from '@/features/audio-player/components/UpNextMenuItem.vue'
 import { cardMediaView } from '../lib/card-media'
 import { cardEditionCount } from '../lib/book-editions'
 import { readStatusLabel } from '../lib/read-status-label'
@@ -831,6 +832,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
                   <BookPeekMenuItem v-if="!isMissing" :book-id="book.id" :files="peekFiles" />
+                  <UpNextMenuItem v-if="!isMissing" :book-id="book.id" :files="openableFiles" />
 
                   <DropdownMenuItem
                     v-if="hasPermission('library_download') && downloadableFiles.length === 1 && primaryDownloadFile"
@@ -990,6 +992,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <BookPeekMenuItem v-if="!isMissing" :book-id="book.id" :files="peekFiles" />
+            <UpNextMenuItem v-if="!isMissing" :book-id="book.id" :files="openableFiles" />
 
             <DropdownMenuItem
               v-if="hasPermission('library_download') && downloadableFiles.length === 1 && primaryDownloadFile"

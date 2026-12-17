@@ -1,4 +1,4 @@
-import { onUnmounted, ref, unref, type MaybeRef } from 'vue'
+import { getCurrentInstance, onUnmounted, ref, unref, type MaybeRef } from 'vue'
 import type { AudiobookManifestAsset, AudiobookPlaybackState } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { createUuid } from '@/lib/uuid'
@@ -31,8 +31,13 @@ export function useAudioProgress(bookId: number, options: AudioProgressOptions) 
   let saveTimer: ReturnType<typeof setTimeout> | null = null
   let saving = false
   let staleManifestRevision: string | null = null
+  /** The last state the server confirmed or answered with, for telling another device's position from ours. */
+  const serverState = ref<AudiobookPlaybackState | null>(null)
+  /** When this client last captured a position, so a newer one elsewhere can be told apart. */
+  let lastCapturedAt = 0
 
   function applyState(state: AudiobookPlaybackState | null) {
+    serverState.value = state
     revision.value = state?.revision ?? 0
     resumeAssetId.value = state?.assetId ?? null
     resumePosition.value = (state?.positionMs ?? 0) / 1000
@@ -51,6 +56,27 @@ export function useAudioProgress(bookId: number, options: AudioProgressOptions) 
     applyState(await res.json())
   }
 
+  /** Reads the server's position without adopting it, so a newer one from another device can be offered. */
+  async function peek(): Promise<AudiobookPlaybackState | null> {
+    if (!unref(trackingEnabled)) return null
+    try {
+      const res = await api(url)
+      if (!res.ok) return null
+      return (await res.json()) as AudiobookPlaybackState | null
+    } catch {
+      return null
+    }
+  }
+
+  /** Takes the server's state as current: our next write builds on it instead of conflicting with it. */
+  function adopt(state: AudiobookPlaybackState | null) {
+    applyState(state)
+  }
+
+  function capturedSince(): number {
+    return lastCapturedAt
+  }
+
   function scheduleFlush() {
     if (saveTimer) return
     saveTimer = setTimeout(() => {
@@ -61,10 +87,11 @@ export function useAudioProgress(bookId: number, options: AudioProgressOptions) 
 
   function update(assetId: string, positionSeconds: number) {
     if (!unref(trackingEnabled)) return
+    lastCapturedAt = Date.now()
     pending = {
       assetId,
       positionMs: Math.max(0, Math.round(positionSeconds * 1000)),
-      capturedAt: new Date().toISOString(),
+      capturedAt: new Date(lastCapturedAt).toISOString(),
       operationId: createUuid(),
     }
     scheduleFlush()
@@ -79,7 +106,7 @@ export function useAudioProgress(bookId: number, options: AudioProgressOptions) 
     return typeof durationMs === 'number' ? Math.min(write.positionMs, durationMs) : write.positionMs
   }
 
-  async function flushIfDirty() {
+  async function flushIfDirty(keepalive = false) {
     if (!unref(trackingEnabled)) return
     const write = pending
     if (write === null || saving) return
@@ -100,6 +127,8 @@ export function useAudioProgress(bookId: number, options: AudioProgressOptions) 
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body,
+        // Lets a write started as the tab is hidden or closed finish after the page is gone.
+        keepalive,
       })
       if (res.ok) {
         applyState(await res.json())
@@ -124,16 +153,22 @@ export function useAudioProgress(bookId: number, options: AudioProgressOptions) 
     }
   }
 
-  function flush() {
+  function flush(options: { keepalive?: boolean } = {}) {
     if (!unref(trackingEnabled)) return
     if (saveTimer) {
       clearTimeout(saveTimer)
       saveTimer = null
     }
-    void flushIfDirty()
+    void flushIfDirty(options.keepalive ?? false)
   }
 
-  onUnmounted(flush)
+  /** Stops the pending timer; a write still waiting goes out first. */
+  function dispose() {
+    flush()
+  }
 
-  return { resumeAssetId, resumePosition, revision, loaded, load, update, flush }
+  // The app-wide player creates this outside any component, where there is no unmount to flush on.
+  if (getCurrentInstance()) onUnmounted(flush)
+
+  return { resumeAssetId, resumePosition, revision, loaded, serverState, load, peek, adopt, capturedSince, update, flush, dispose }
 }

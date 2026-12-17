@@ -27,6 +27,18 @@ export function useAudioBookmarks(bookId: number) {
     return created
   }
 
+  async function update(bookmarkId: string, patch: { title?: string; note?: string | null }): Promise<AudioBookmark | null> {
+    const res = await api(`/api/v1/audiobooks/${bookId}/bookmarks/${bookmarkId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+    if (!res.ok) return null
+    const updated: AudioBookmark = await res.json()
+    bookmarks.value = bookmarks.value.map((b) => (b.id === bookmarkId ? updated : b))
+    return updated
+  }
+
   async function remove(bookmarkId: string) {
     const res = await api(`/api/v1/audiobooks/${bookId}/bookmarks/${bookmarkId}`, { method: 'DELETE' })
     if (res.ok) {
@@ -34,5 +46,5 @@ export function useAudioBookmarks(bookId: number) {
     }
   }
 
-  return { bookmarks, load, add, remove }
+  return { bookmarks, load, add, update, remove }
 }

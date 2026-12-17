@@ -490,13 +490,20 @@ export class BookCoverStore {
     });
   }
 
-  /** Faces for rows that carry no files of their own: two queries, whatever the number of books. */
-  async facesFor(bookIds: readonly number[]): Promise<Map<number, BookCoverFace>> {
+  /**
+   * Faces for rows that carry no files of their own: two queries, whatever the number of books.
+   * `legacyVersions` replaces a book's own timestamp for a cover not yet in a slot, for a list
+   * that promises the version its book page shows, which stamps that cover by its metadata.
+   */
+  async facesFor(bookIds: readonly number[], legacyVersions?: ReadonlyMap<number, string>): Promise<Map<number, BookCoverFace>> {
     const ids = [...new Set(bookIds)];
     const faces = new Map<number, BookCoverFace>();
     if (ids.length === 0) return faces;
     const [rows, slotsByBookId] = await Promise.all([this.repository.findFaceRows(ids), this.repository.slotsFor(ids)]);
-    for (const row of rows) faces.set(row.bookId, this.faceOf({ ...row, slots: slotsByBookId.get(row.bookId) ?? [] }));
+    for (const row of rows) {
+      const legacyVersion = legacyVersions?.get(row.bookId) ?? row.legacyVersion;
+      faces.set(row.bookId, this.faceOf({ ...row, legacyVersion, slots: slotsByBookId.get(row.bookId) ?? [] }));
+    }
     return faces;
   }
 
@@ -505,8 +512,8 @@ export class BookCoverStore {
    * `?t=<version>` makes a cover that changed a new URL to every cache. Books the store cannot find
    * are left out, so a client falls back to the bare path for them.
    */
-  async versionsFor(bookIds: readonly number[]): Promise<Map<number, string>> {
-    const faces = await this.facesFor(bookIds);
+  async versionsFor(bookIds: readonly number[], legacyVersions?: ReadonlyMap<number, string>): Promise<Map<number, string>> {
+    const faces = await this.facesFor(bookIds, legacyVersions);
     return new Map([...faces].map(([bookId, face]) => [bookId, face.coverVersion]));
   }
 

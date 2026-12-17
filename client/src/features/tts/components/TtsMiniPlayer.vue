@@ -9,6 +9,9 @@ import TtsMiniPlayerExpanded from './TtsMiniPlayerExpanded.vue'
 import { formatVoiceDisplayName } from '../lib/voice-display'
 import CoverFill from '@/features/book/components/CoverFill.vue'
 
+/** Docked: drawn in the app shell's now-playing slot, in the page's flow, instead of floating over it. */
+const props = withDefaults(defineProps<{ docked?: boolean }>(), { docked: false })
+
 const { playbackState, currentBook, currentBlockIndex, currentChapterIndex, speed, currentProviderId, currentVoiceId, togglePlayPause } =
   useTtsPlayer()
 
@@ -45,8 +48,13 @@ const containerHorizontalClass = computed(() => {
   return 'left-1/2 -translate-x-1/2'
 })
 
-const isMicroMode = computed(() => mode.value === 'micro')
-const isMiniMode = computed(() => mode.value === 'mini')
+const isMicroMode = computed(() => mode.value === 'micro' && !props.docked)
+const isMiniMode = computed(() => mode.value === 'mini' || (mode.value === 'micro' && props.docked))
+const rootClass = computed(() =>
+  props.docked
+    ? 'relative w-full'
+    : ['fixed z-50 transition-[bottom,width] duration-300', containerWidthClass.value, containerPositionClass.value, containerHorizontalClass.value],
+)
 
 const defaultCompactMode = computed<'micro' | 'mini'>(() => (isMobileViewport.value ? 'micro' : 'mini'))
 
@@ -197,12 +205,7 @@ onUnmounted(() => {
 
 <template>
   <Transition name="slide-up">
-    <div
-      ref="miniPlayerRootRef"
-      v-if="isVisible"
-      class="tts-mini-player fixed z-50 transition-[bottom,width] duration-300"
-      :class="[containerWidthClass, containerPositionClass, containerHorizontalClass]"
-    >
+    <div ref="miniPlayerRootRef" v-if="isVisible" class="tts-mini-player" :class="rootClass">
       <div v-if="isMicroMode" class="relative">
         <button
           class="w-14 h-14 rounded-full border border-border bg-card text-foreground shadow-2xl flex items-center justify-center hover:bg-accent disabled:opacity-50"
@@ -252,7 +255,7 @@ onUnmounted(() => {
             <Play v-else class="w-4 h-4" />
           </button>
           <button
-            v-if="isMobileViewport"
+            v-if="isMobileViewport && !props.docked"
             class="p-1.5 rounded-md hover:bg-accent text-muted-foreground"
             :aria-label="t('tts.player.shrinkPlayer')"
             @click="setCompactMode('micro')"
