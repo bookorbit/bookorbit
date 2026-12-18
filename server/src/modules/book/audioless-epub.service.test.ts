@@ -348,6 +348,34 @@ describe('AudiolessEpubService', () => {
     expect(stripped.removedEntries).toBe(4);
   });
 
+  describe('narration the manifest never lists', () => {
+    // A producer can pack audiobook tracks it did not align next to the ones it did, so the manifest
+    // declares audio and the media-type scan alone would leave the rest behind as if it were text.
+    const unmapped = (): Entry[] => [
+      ...readaloudEntries(),
+      { name: 'OEBPS/audio/00-intro.mp3', content: Buffer.alloc(2048, 3) },
+      { name: 'OEBPS/Audio/99-Interview.M4B', content: Buffer.alloc(2048, 4) },
+      { name: 'OEBPS/smil/orphan.smil', content: smilFor(1) },
+      { name: 'OEBPS/images/unlisted.jpg', content: Buffer.from('jpegbytes') },
+    ];
+
+    it('removes unlisted audio and SMIL entries but leaves other unlisted files alone', async () => {
+      const stripped = await strip(service, await fixture('unmapped-tracks', unmapped()));
+
+      expect(stripped.names.some((name) => /\.(mp3|m4b|smil)$/i.test(name))).toBe(false);
+      expect(stripped.names).toContain('OEBPS/images/unlisted.jpg');
+      expect(stripped.removedEntries).toBe(7);
+    });
+
+    it('does not count unlisted tracks toward the output limit', async () => {
+      const path = await fixture('unmapped-limit', unmapped());
+
+      const stripped = await strip(makeService({ maxOutputBytes: 3072 }), path);
+
+      expect(stripped.removedEntries).toBe(7);
+    });
+  });
+
   it('rejects entry names that escape the archive root', async () => {
     const path = join(dir, 'unsafe-paths.epub');
     await buildRawZip(path, [
