@@ -9,6 +9,7 @@ import BookCoverStack from '../../details/BookCoverStack.vue'
 import BookCoverLightbox from '@/features/book/components/BookCoverLightbox.vue'
 import ReadAloudInviteChip from '@/features/read-aloud/components/ReadAloudInviteChip.vue'
 import CawpileRatingControl from '@/features/book/components/cawpile/CawpileRatingControl.vue'
+import PersonalRatingStars from '@/features/book/components/PersonalRatingStars.vue'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useProviderLinkSettings } from '@/features/book/composables/useProviderLinkSettings'
 
@@ -735,15 +736,16 @@ describe('DetailsTab cover surface', () => {
     expect(tooltips.some((t) => t.includes('4.3 / 5') && t.includes('12,345'))).toBe(true)
   })
 
-  it('adds no CAWPILE chip and leaves the phone hero as it was while the setting is off', async () => {
+  it('keeps the compact personal stars interactive while CAWPILE is off', async () => {
     const wrapper = mountDetails(makeBook({ rating: 4 }))
     await flushPromises()
 
+    const row = wrapper.get('[data-test="compact-rating-row"]')
+    expect(row.getComponent(PersonalRatingStars).props()).toMatchObject({ rating: 4, interactive: true })
     expect(wrapper.findAllComponents(CawpileRatingControl)).toHaveLength(0)
-    expect(wrapper.find('[data-test="compact-rating-row"]').exists()).toBe(false)
   })
 
-  it('puts the chip beside the stars, adds the phone rating row, and saves through the book route', async () => {
+  it('puts the CAWPILE chip beside the compact stars and saves through the book route', async () => {
     mocks.user.value.settings.cawpileRatings = true
     const cawpile = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
     const saved = makeBook({ rating: 4, cawpile })
@@ -754,12 +756,12 @@ describe('DetailsTab cover surface', () => {
     await flushPromises()
 
     const row = wrapper.get('[data-test="compact-rating-row"]')
-    expect(row.findComponent({ name: 'PersonalRatingStars' }).exists()).toBe(true)
-    const controls = wrapper.findAllComponents(CawpileRatingControl)
-    expect(controls).toHaveLength(2)
-    expect(controls[0]!.props()).toMatchObject({ cawpile: null, stars: 2, readonly: false })
+    expect(row.getComponent(PersonalRatingStars).props('rating')).toBe(2)
+    const control = row.getComponent(CawpileRatingControl)
+    expect(wrapper.findAllComponents(CawpileRatingControl)).toHaveLength(2)
+    expect(control.props()).toMatchObject({ cawpile: null, stars: 2, readonly: false })
 
-    await expect(controls[0]!.props('persist')({ variant: 'fiction', scores: cawpile.scores })).resolves.toBe(true)
+    await expect(control.props('persist')({ variant: 'fiction', scores: cawpile.scores })).resolves.toBe(true)
     await flushPromises()
 
     expect(mocks.api).toHaveBeenCalledWith('/api/v1/books/12/cawpile', expect.objectContaining({ method: 'PUT' }))
