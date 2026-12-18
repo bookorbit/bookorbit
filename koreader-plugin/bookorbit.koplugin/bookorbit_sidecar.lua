@@ -154,8 +154,8 @@ function BookOrbitSidecar.normalizeAnnotations(raw)
                     datetimeUpdated = isDeviceDatetime(a.datetime_updated) and a.datetime_updated or nil,
                     drawer = a.drawer,
                     color = truncate(a.color, 30),
-                    text = truncate(a.text, 10000),
-                    note = truncate(a.note, 5000),
+                    text = type(a.text) == "string" and a.text or nil,
+                    note = type(a.note) == "string" and a.note or nil,
                     chapter = truncate(a.chapter, 500),
                     pageno = type(a.pageno) == "number" and math.floor(a.pageno) or nil,
                     posFormat = pos_format,
@@ -175,6 +175,16 @@ function BookOrbitSidecar.normalizeAnnotations(raw)
     end
     return annotations, max_datetime,
         string.format("%d:%s:%d:%d", #annotations, max_datetime, sum, mix)
+end
+
+function BookOrbitSidecar.legacyAnnotation(annotation)
+    if #(annotation.text or "") <= 10000 and #(annotation.note or "") <= 5000 then return annotation end
+    local util = require("util")
+    local copy = {}
+    for key, value in pairs(annotation) do copy[key] = value end
+    copy.text = annotation.text and util.fixUtf8(annotation.text:sub(1, 10000), "")
+    copy.note = annotation.note and util.fixUtf8(annotation.note:sub(1, 5000), "")
+    return copy
 end
 
 -- Position-only bookmarks carry no text, so a rename is only visible in the

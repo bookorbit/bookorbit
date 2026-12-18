@@ -645,10 +645,26 @@ end
 
 -- Deprecated one-way upload, kept as fallback for pre-0.4 servers.
 function BookOrbitApi:uploadAnnotations(books)
-    return self:request("POST", "/koreader/plugin/annotations", self:withDevice({ books = books }))
+    local Sidecar = require("bookorbit_sidecar")
+    local legacy_books = {}
+    for _, book in ipairs(books) do
+        local changes = {}
+        for _, annotation in ipairs(book.annotations) do
+            table.insert(changes, Sidecar.legacyAnnotation(annotation))
+        end
+        table.insert(legacy_books, { hash = book.hash, annotations = changes })
+    end
+    return self:request("POST", "/koreader/plugin/annotations", self:withDevice({ books = legacy_books }))
 end
 
 function BookOrbitApi:exchangeAnnotations(books)
+    local content_bytes = 0
+    for _, book in ipairs(books) do
+        for _, annotation in ipairs(book.changes) do
+            content_bytes = content_bytes + #(annotation.text or "") + #(annotation.note or "")
+            if content_bytes > MAX_BODY_BYTES then return nil, "body_too_large" end
+        end
+    end
     return self:request("POST", "/koreader/plugin/annotations/exchange", self:withDevice({ books = books }))
 end
 

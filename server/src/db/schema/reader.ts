@@ -724,6 +724,27 @@ export const annotationPositions = pgTable(
 export type AnnotationPosition = typeof annotationPositions.$inferSelect;
 export type NewAnnotationPosition = typeof annotationPositions.$inferInsert;
 
+export const annotationXpointerFailures = pgTable(
+  'annotation_xpointer_failures',
+  {
+    annotationId: integer('annotation_id')
+      .notNull()
+      .references(() => annotations.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookFileId: integer('book_file_id')
+      .notNull()
+      .references(() => bookFiles.id, { onDelete: 'cascade' }),
+    annotationVersion: integer('annotation_version').notNull(),
+    converterVersion: integer('converter_version').notNull(),
+    retryAfter: timestamptz('retry_after').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.annotationId, t.bookFileId] }), index('annotation_xpointer_failures_file_idx').on(t.bookFileId)],
+);
+
+export type NewAnnotationXpointerFailure = typeof annotationXpointerFailures.$inferInsert;
+
 export interface AnnotationDeviceContent {
   note: string | null;
   color: string | null;

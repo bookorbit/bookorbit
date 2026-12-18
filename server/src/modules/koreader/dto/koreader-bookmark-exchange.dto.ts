@@ -61,7 +61,6 @@ export class KoreaderBookmarkDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(500)
   note?: string;
 }
 

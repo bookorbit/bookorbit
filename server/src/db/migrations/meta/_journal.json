@@ -1310,6 +1310,13 @@
       "when": 1797540598292,
       "tag": "0186_add_discover",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1797606791273,
+      "tag": "0187_add_annotation_xpointer_failures",
+      "breakpoints": true
     }
   ]
 }
