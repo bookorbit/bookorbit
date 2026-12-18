@@ -11,6 +11,7 @@ import { BadRequestException } from '@nestjs/common';
 import { createReadStream } from 'fs';
 import { stat } from 'fs/promises';
 
+import { INTERACTIVE_ONLY_KEY } from '../../common/decorators/api-key-policy.decorator';
 import { AUDITABLE_KEY } from '../../common/decorators/auditable.decorator';
 import { FORBIDDEN_PERMISSION_KEY } from '../../common/decorators/forbid-permission.decorator';
 import { UserController } from './user.controller';
@@ -217,6 +218,13 @@ describe('UserController', () => {
       expect(userService.setContentFilters).toHaveBeenCalledWith(9, dto, requester);
     });
   });
+
+  it.each(['createUser', 'setPermissions', 'setSuperuser', 'adminResetPassword'] as const)(
+    'keeps %s out of reach of API keys, which may not mint or empower accounts',
+    (handler) => {
+      expect(Reflect.getMetadata(INTERACTIVE_ONLY_KEY, UserController.prototype[handler])).toBe(true);
+    },
+  );
 
   it('defines auditable metadata for create/update/delete/superuser operations', () => {
     const createAudit = Reflect.getMetadata(AUDITABLE_KEY, UserController.prototype.createUser) as {

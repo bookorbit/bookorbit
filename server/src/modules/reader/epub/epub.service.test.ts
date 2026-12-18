@@ -216,6 +216,7 @@ describe('EpubService', () => {
     findLibraryIdByBookId: vi.fn(),
     findFileById: vi.fn(),
     findPrimaryFilesByBookIds: vi.fn(),
+    checkBookPassesContentFilters: vi.fn(),
   };
   const libraryService = {
     verifyAccess: vi.fn(),
@@ -663,6 +664,51 @@ describe('EpubService', () => {
 
     expect(mockStat).toHaveBeenCalledWith('/books/alt.epub');
     expect(mockOpenFile).toHaveBeenCalledWith('/books/alt.epub');
+  });
+
+  describe('content filters', () => {
+    const filters = { includeTagIds: [], excludeTagIds: [9], includeGenreIds: [], excludeGenreIds: [] };
+    const restricted = { ...user, contentFilters: filters } as any;
+    const routes: Array<[string, () => Promise<unknown>]> = [
+      ['getBookInfo', () => service.getBookInfo(5, undefined, restricted)],
+      ['getMediaOverlayPlaylist', () => service.getMediaOverlayPlaylist(5, undefined, restricted)],
+      ['streamFile', () => service.streamFile(5, 'OPS/text/ch1.xhtml', undefined, restricted)],
+      ['streamMediaOverlayFile', () => service.streamMediaOverlayFile(5, 'OPS/audio/a.mp3', undefined, undefined, restricted)],
+    ];
+
+    it.each(routes)('%s treats a book the filters hide as not found, before touching the file', async (_name, call) => {
+      bookReadService.checkBookPassesContentFilters.mockResolvedValue(false);
+
+      await expect(call()).rejects.toThrow(new NotFoundException('Book 5 not found'));
+
+      expect(bookReadService.checkBookPassesContentFilters).toHaveBeenCalledWith(5, filters);
+      expect(bookReadService.findPrimaryFilesByBookIds).not.toHaveBeenCalled();
+      expect(mockOpenFile).not.toHaveBeenCalled();
+    });
+
+    it('refuses a hidden book when a file id names the file, too', async () => {
+      bookReadService.checkBookPassesContentFilters.mockResolvedValue(false);
+      bookReadService.findFileById.mockResolvedValue({ bookId: 5, format: 'epub', absolutePath: '/books/alt.epub' });
+
+      await expect(service.getBookInfo(5, 88, restricted)).rejects.toThrow(new NotFoundException('Book 5 not found'));
+
+      expect(bookReadService.findFileById).not.toHaveBeenCalled();
+    });
+
+    it('opens a book the filters allow', async () => {
+      bookReadService.checkBookPassesContentFilters.mockResolvedValue(true);
+      mockOpenFile.mockResolvedValueOnce(makeEpubArchive() as any);
+
+      await expect(service.getBookInfo(5, undefined, restricted)).resolves.toMatchObject({ metadata: { title: 'Reader Test' } });
+    });
+
+    it('does not apply content filters to a superuser', async () => {
+      mockOpenFile.mockResolvedValueOnce(makeEpubArchive() as any);
+
+      await service.getBookInfo(5, undefined, { ...restricted, isSuperuser: true });
+
+      expect(bookReadService.checkBookPassesContentFilters).not.toHaveBeenCalled();
+    });
   });
 
   it('evicts oldest cache entry when capacity is reached', () => {

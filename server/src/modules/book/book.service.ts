@@ -414,6 +414,10 @@ export class BookService {
     return user.isSuperuser;
   }
 
+  private contentFiltersFor(user: RequestUser): ContentFilterRules | undefined {
+    return this.isSuperuser(user) ? undefined : user.contentFilters;
+  }
+
   private hasPermission(user: RequestUser, permissionName: Permission): boolean {
     return user.isSuperuser || user.permissions.includes(permissionName);
   }
@@ -431,7 +435,7 @@ export class BookService {
     bookIds: number[],
     user: RequestUser,
     required: AccessLevel = 'viewer',
-    contentFilters?: ContentFilterRules,
+    contentFilters: ContentFilterRules | undefined = this.contentFiltersFor(user),
   ): Promise<{ id: number; libraryId: number }[]> {
     const uniqueBookIds = [...new Set(bookIds)];
     const rows: { id: number; libraryId: number }[] = [];
@@ -875,6 +879,7 @@ export class BookService {
         userId: user.id,
         q: dto.query.q,
         timeZone,
+        contentFilters: this.contentFiltersFor(user),
       });
       const rowCount = await this.bookRepo.countWhere(where);
       if (rowCount === 0) throw new BadRequestException('No books matched export selection');
@@ -948,6 +953,7 @@ export class BookService {
         userId: user.id,
         q: dto.query.q,
         timeZone,
+        contentFilters: this.contentFiltersFor(user),
       });
       const rowCount = await this.bookRepo.countWhere(where);
       if (rowCount === 0) throw new BadRequestException('No books matched export selection');
@@ -3904,7 +3910,10 @@ export class BookService {
         throw new BadRequestException(`Too many books selected. Limit is ${EXPORT_LIMITS.MAX_BOOKS}.`);
       }
 
-      const rows = await this.bookRepo.findLibraryIdsByBookIds(uniqueBookIds);
+      const contentFilters = this.contentFiltersFor(user);
+      const rows = contentFilters
+        ? await this.bookRepo.findLibraryIdsByBookIds(uniqueBookIds, contentFilters)
+        : await this.bookRepo.findLibraryIdsByBookIds(uniqueBookIds);
       const foundBookIds = new Set(rows.map((row) => row.id));
       const missingBookIds = uniqueBookIds.filter((id) => !foundBookIds.has(id));
       if (missingBookIds.length > 0) {

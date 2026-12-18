@@ -7,7 +7,7 @@ import { Permission } from '@bookorbit/types';
 import { DB } from '../../../db/db.module';
 import * as schema from '../../../db/schema';
 import { PermissionService } from '../../../common/services/permission.service';
-import { UserService } from '../../user/user.service';
+import { AuthService } from '../../auth/auth.service';
 
 export interface KoboDeviceContext {
   deviceId: number;
@@ -19,7 +19,7 @@ export interface KoboDeviceContext {
 export class KoboTokenGuard implements CanActivate {
   constructor(
     @Inject(DB) private readonly db: NodePgDatabase<typeof schema>,
-    private readonly userService: UserService,
+    private readonly authService: AuthService,
     private readonly permissionService: PermissionService,
   ) {}
 
@@ -44,8 +44,8 @@ export class KoboTokenGuard implements CanActivate {
 
     if (!device) throw new UnauthorizedException(deviceToken ? 'Invalid device token' : 'Unknown Kobo device');
 
-    const user = await this.userService.findByIdWithPermissions(device.userId);
-    if (!user || !user.active) throw new UnauthorizedException('Account not found or disabled');
+    const user = await this.authService.findActingUser(device.userId);
+    if (!user) throw new UnauthorizedException('Account not found or disabled');
     if (!this.permissionService.userHas(user, Permission.KoboSync)) throw new UnauthorizedException('Kobo sync permission revoked');
 
     // Tokened calls learn the device's hardware id so token-less Reading Services

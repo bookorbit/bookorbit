@@ -305,7 +305,7 @@ describe('library roles for book metadata writes', () => {
   it('validates every library once for bulk locks and deduplicates book IDs', async () => {
     const ctx = await context('editor');
     await ctx.service.bulkSetMetadataLock([1, 2, 3, 1], true, user);
-    expect(ctx.bookRepo.findLibraryIdsByBookIds).toHaveBeenCalledWith([1, 2, 3]);
+    expect(ctx.bookRepo.findLibraryIdsByBookIds).toHaveBeenCalledWith([1, 2, 3], user.contentFilters);
     expect(ctx.scopeRepo.findGrantedLevel.mock.calls).toEqual([
       [user.id, 7],
       [user.id, 8],

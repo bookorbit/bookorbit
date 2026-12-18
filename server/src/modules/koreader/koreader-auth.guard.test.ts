@@ -77,8 +77,8 @@ describe('KoreaderAuthGuard', () => {
     findKoreaderUserByUsername: vi.fn(),
   };
 
-  const mockUserService = {
-    findByIdWithPermissions: vi.fn(),
+  const mockAuthService = {
+    findActingUser: vi.fn(),
   };
 
   const mockPermissionService = {
@@ -115,14 +115,14 @@ describe('KoreaderAuthGuard', () => {
     delete mockRequest.koreaderUserId;
 
     mockRepo.findKoreaderUserByUsername.mockResolvedValue(makeKoreaderUser());
-    mockUserService.findByIdWithPermissions.mockResolvedValue(makeUser());
+    mockAuthService.findActingUser.mockResolvedValue(makeUser());
     mockPermissionService.userHas.mockReturnValue(true);
     mockCompare.mockResolvedValue(false);
 
     failureLimiter = new KoreaderAuthFailureLimiter();
     guard = new KoreaderAuthGuard(
       mockRepo as unknown as KoreaderRepository,
-      mockUserService as never,
+      mockAuthService as never,
       mockPermissionService as never,
       failureLimiter,
     );
@@ -184,7 +184,7 @@ describe('KoreaderAuthGuard', () => {
     await expectGuardToReject(UnauthorizedException, 401, 'Invalid credentials');
     expect(mockCreateHash).toHaveBeenCalledWith('md5');
     expect(mockCompare).not.toHaveBeenCalled();
-    expect(mockUserService.findByIdWithPermissions).not.toHaveBeenCalled();
+    expect(mockAuthService.findActingUser).not.toHaveBeenCalled();
   });
 
   it('returns 401 instead of 403 when sync is disabled and the password is wrong', async () => {
@@ -194,7 +194,7 @@ describe('KoreaderAuthGuard', () => {
 
     await expectGuardToReject(UnauthorizedException, 401, 'Invalid credentials');
     expect(mockCompare).not.toHaveBeenCalled();
-    expect(mockUserService.findByIdWithPermissions).not.toHaveBeenCalled();
+    expect(mockAuthService.findActingUser).not.toHaveBeenCalled();
   });
 
   it('returns 403 when sync is disabled and the credentials are valid', async () => {
@@ -203,7 +203,7 @@ describe('KoreaderAuthGuard', () => {
     mockRepo.findKoreaderUserByUsername.mockResolvedValueOnce(makeKoreaderUser({ syncEnabled: false }));
 
     await expectGuardToReject(ForbiddenException, 403, 'Sync is disabled');
-    expect(mockUserService.findByIdWithPermissions).not.toHaveBeenCalled();
+    expect(mockAuthService.findActingUser).not.toHaveBeenCalled();
   });
 
   it('passes bcrypt authentication for plaintext clients when no md5 is stored', async () => {
@@ -238,14 +238,14 @@ describe('KoreaderAuthGuard', () => {
     await expectGuardToReject(UnauthorizedException, 401, 'Invalid credentials');
     expect(mockCreateHash).toHaveBeenCalledWith('md5');
     expect(mockCompare).not.toHaveBeenCalled();
-    expect(mockUserService.findByIdWithPermissions).not.toHaveBeenCalled();
+    expect(mockAuthService.findActingUser).not.toHaveBeenCalled();
   });
 
   it('sets koreaderUserId on the request after successful authentication', async () => {
     mockRequest.headers['x-auth-user'] = 'alice';
     mockRequest.headers['x-auth-key'] = DEFAULT_PASSWORD;
     mockRepo.findKoreaderUserByUsername.mockResolvedValueOnce(makeKoreaderUser({ userId: 99 }));
-    mockUserService.findByIdWithPermissions.mockResolvedValueOnce(makeUser({ id: 99, username: 'alice' }));
+    mockAuthService.findActingUser.mockResolvedValueOnce(makeUser({ id: 99, username: 'alice' }));
 
     await guard.canActivate(mockContext as ExecutionContext);
 
@@ -256,17 +256,18 @@ describe('KoreaderAuthGuard', () => {
   it('returns 401 when user account is not found after credential validation', async () => {
     mockRequest.headers['x-auth-user'] = 'alice';
     mockRequest.headers['x-auth-key'] = DEFAULT_PASSWORD;
-    mockUserService.findByIdWithPermissions.mockResolvedValueOnce(null);
+    mockAuthService.findActingUser.mockResolvedValueOnce(null);
 
     await expectGuardToReject(UnauthorizedException, 401, 'Account not found or disabled');
   });
 
-  it('returns 401 when user account is disabled', async () => {
+  it('returns 401 when the account cannot act, such as a shared account with no live magic link', async () => {
     mockRequest.headers['x-auth-user'] = 'alice';
     mockRequest.headers['x-auth-key'] = DEFAULT_PASSWORD;
-    mockUserService.findByIdWithPermissions.mockResolvedValueOnce(makeUser({ active: false }));
+    mockAuthService.findActingUser.mockResolvedValueOnce(null);
 
     await expectGuardToReject(UnauthorizedException, 401, 'Account not found or disabled');
+    expect(mockAuthService.findActingUser).toHaveBeenCalledWith(42);
   });
 
   it('returns 401 when user lacks koreader_sync permission', async () => {
@@ -280,7 +281,7 @@ describe('KoreaderAuthGuard', () => {
   it('passes when user is superuser (bypasses permission check)', async () => {
     mockRequest.headers['x-auth-user'] = 'alice';
     mockRequest.headers['x-auth-key'] = DEFAULT_PASSWORD;
-    mockUserService.findByIdWithPermissions.mockResolvedValueOnce(makeUser({ isSuperuser: true, permissions: [] }));
+    mockAuthService.findActingUser.mockResolvedValueOnce(makeUser({ isSuperuser: true, permissions: [] }));
     mockPermissionService.userHas.mockReturnValueOnce(true);
 
     await expect(guard.canActivate(mockContext as ExecutionContext)).resolves.toBe(true);
@@ -328,7 +329,7 @@ describe('KoreaderAuthGuard', () => {
 
     await expectGuardToReject(UnauthorizedException, 401, 'Invalid credentials');
     expect(mockCompare).not.toHaveBeenCalled();
-    expect(mockUserService.findByIdWithPermissions).not.toHaveBeenCalled();
+    expect(mockAuthService.findActingUser).not.toHaveBeenCalled();
   });
 
   it('returns 401 when bcrypt rejects and no md5 is stored', async () => {
@@ -398,7 +399,7 @@ describe('KoreaderAuthGuard', () => {
     mockRequest.headers['x-auth-user'] = 'bob';
     mockRequest.headers['x-auth-key'] = DEFAULT_PASSWORD;
     mockRepo.findKoreaderUserByUsername.mockResolvedValueOnce(makeKoreaderUser({ userId: 77, username: 'bob' }));
-    mockUserService.findByIdWithPermissions.mockResolvedValueOnce(makeUser({ id: 77, username: 'bob' }));
+    mockAuthService.findActingUser.mockResolvedValueOnce(makeUser({ id: 77, username: 'bob' }));
 
     await expect(guard.canActivate(mockContext as ExecutionContext)).resolves.toBe(true);
   });

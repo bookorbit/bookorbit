@@ -5,7 +5,7 @@ import { Permission } from '@bookorbit/types';
 import { createCoverToken, OpdsAuthGuard } from '../opds-auth.guard';
 import type { OpdsRequestUser } from '../opds-auth.guard';
 import type { OpdsUserService } from '../opds-user.service';
-import type { UserService } from '../../user/user.service';
+import type { AuthService } from '../../auth/auth.service';
 import type { PermissionService } from '../../../common/services/permission.service';
 
 const TEST_SECRET = 'test-jwt-secret';
@@ -58,8 +58,8 @@ function makeGuard(overrides: { validateResult?: unknown; fullUser?: unknown; us
       .fn()
       .mockResolvedValue(overrides.validateResult !== undefined ? overrides.validateResult : { opdsUser: OPDS_USER, parentUser: PARENT_USER }),
   };
-  const userService = {
-    findByIdWithPermissions: vi.fn().mockResolvedValue(overrides.fullUser !== undefined ? overrides.fullUser : FULL_USER),
+  const authService = {
+    findActingUser: vi.fn().mockResolvedValue(overrides.fullUser !== undefined ? overrides.fullUser : FULL_USER),
   };
   const permissionService = {
     userHas: vi.fn().mockReturnValue(overrides.userHas !== undefined ? overrides.userHas : true),
@@ -67,7 +67,7 @@ function makeGuard(overrides: { validateResult?: unknown; fullUser?: unknown; us
   const configService = { get: vi.fn().mockReturnValue(TEST_SECRET) };
   return new OpdsAuthGuard(
     opdsUserService as unknown as OpdsUserService,
-    userService as unknown as UserService,
+    authService as unknown as AuthService,
     permissionService as unknown as PermissionService,
     configService as unknown as ConfigService,
   );
@@ -113,7 +113,7 @@ describe('OpdsAuthGuard', () => {
     await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
   });
 
-  it('returns 401 when parent user not found via findByIdWithPermissions', async () => {
+  it('returns 401 when the parent account cannot act (missing, or a shared account with no live magic link)', async () => {
     const guard = makeGuard({ fullUser: null });
     const { context } = mockContext(basicHeader('reader', 'pass'));
     await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
@@ -140,6 +140,13 @@ describe('OpdsAuthGuard', () => {
     const result = await guard.canActivate(context);
     expect(result).toBe(true);
     expect((request.opdsUser as OpdsRequestUser).userId).toBe(1);
+  });
+
+  it('rejects a valid cover token for an account that cannot act, such as a shared account with no live magic link', async () => {
+    const guard = makeGuard({ fullUser: null });
+    const token = createCoverToken(1, TEST_SECRET);
+    const { context } = mockContext(undefined, token, '/api/v1/opds/42/cover');
+    await expect(guard.canActivate(context)).rejects.toThrow(UnauthorizedException);
   });
 
   it('rejects a same-length tampered cover token', async () => {

@@ -9,7 +9,7 @@ import { GlobalExceptionFilter } from '../../common/filters/http-exception.filte
 import { PermissionService } from '../../common/services/permission.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { parseTrustProxy } from '../../common/utils/bootstrap.utils';
-import { UserService } from '../user/user.service';
+import { AuthService } from '../auth/auth.service';
 import { KoreaderAnnotationExchangeService } from './koreader-annotation-exchange.service';
 import { KoreaderAuthFailureLimiter } from './koreader-auth-failure-limiter';
 import { KoreaderAuthGuard } from './koreader-auth.guard';
@@ -62,7 +62,7 @@ describe('KOReader auth rate limiting over Fastify HTTP', () => {
         KoreaderAuthFailureLimiter,
         KoreaderAuthGuard,
         { provide: KoreaderRepository, useValue: mockRepo },
-        { provide: UserService, useValue: { findByIdWithPermissions: vi.fn().mockResolvedValue(ACTIVE_USER) } },
+        { provide: AuthService, useValue: { findActingUser: vi.fn().mockResolvedValue(ACTIVE_USER) } },
         { provide: PermissionService, useValue: { userHas: vi.fn().mockReturnValue(true) } },
         { provide: KoreaderService, useValue: { getProgress: vi.fn().mockResolvedValue({}), saveProgress: vi.fn().mockResolvedValue({}) } },
         { provide: KoreaderHashLinkService, useValue: {} },
