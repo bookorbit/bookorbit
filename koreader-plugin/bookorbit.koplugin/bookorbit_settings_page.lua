@@ -233,11 +233,19 @@ local function openingBody(page, w, embedded)
     end
 
     local enabled = page.plugin:menuBarIconEnabled()
+    local bar_hint
+    if enabled ~= page.plugin:menuBarIconActive() then
+        bar_hint = _("Applies after restarting KOReader")
+    elseif enabled then
+        bar_hint = _("One tap from KOReader's top menu")
+    else
+        bar_hint = _("Only under Tools in KOReader's menu")
+    end
     local bar_card = MenuUI.card(w, {
         space(nil, px(4)),
         menuBarStrip(page, iw),
         MenuUI.row(iw, { icon = MenuUI.tabIcon(px(24), page.plugin:menuBarIconPath()), label = _("BookOrbit in the menu bar"),
-            sub = enabled and _("One tap from KOReader's top menu") or _("Only under Tools in KOReader's menu"), toggle = enabled, action = { kind = "menu-bar" } }),
+            sub = bar_hint, toggle = enabled, action = { kind = "menu-bar" } }),
     })
 
     return {

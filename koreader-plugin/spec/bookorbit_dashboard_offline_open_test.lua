@@ -27,6 +27,7 @@ package.loaded["util"] = {
 }
 package.loaded["bookorbit_api"] = {}
 package.loaded["bookorbit_highlight_diagnostics"] = {}
+package.loaded["bookorbit_menu_pin"] = { tab = true }
 package.loaded["bookorbit_sweep"] = {}
 
 local waits = 0

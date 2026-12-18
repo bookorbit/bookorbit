@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-11-25 00:19+0000\n"
+"POT-Creation-Date: 2026-12-18 04:31+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -4745,7 +4745,7 @@ msgid "No shortcut"
 msgstr ""
 
 #: bookorbit_settings_page.lua
-msgid "BookOrbit in the menu bar"
+msgid "Applies after restarting KOReader"
 msgstr ""
 
 #: bookorbit_settings_page.lua
@@ -4754,6 +4754,10 @@ msgstr ""
 
 #: bookorbit_settings_page.lua
 msgid "Only under Tools in KOReader's menu"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "BookOrbit in the menu bar"
 msgstr ""
 
 #: bookorbit_settings_page.lua
