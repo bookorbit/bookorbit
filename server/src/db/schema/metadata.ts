@@ -212,7 +212,7 @@ export const bookMetadata = pgTable(
     check('book_metadata_published_year_range_chk', sql`${t.publishedYear} is null or (${t.publishedYear} >= 1000 and ${t.publishedYear} <= 2200)`),
     check(
       'book_metadata_original_published_year_range_chk',
-      sql`${t.originalPublishedYear} is null or (${t.originalPublishedYear} >= 1000 and ${t.originalPublishedYear} <= 2200)`,
+      sql`${t.originalPublishedYear} is null or (${t.originalPublishedYear} >= 1 and ${t.originalPublishedYear} <= 2200)`,
     ),
     check(
       'book_metadata_published_date_precision_chk',

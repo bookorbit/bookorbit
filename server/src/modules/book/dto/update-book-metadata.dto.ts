@@ -88,7 +88,7 @@ export class UpdateBookMetadataDto {
   /** A magazine issue's date, as exact as it is known. Takes the place of `publishedDate` and `publishedYear`. */
   @IsOptional() @ValidateNested() @Type(() => IssueDateDto) issueDate?: IssueDateDto | null;
   @IsOptional() @IsString() @MaxLength(500) editionName?: string | null;
-  @IsOptional() @IsInt() @Min(1000) @Max(2200) originalPublishedYear?: number | null;
+  @IsOptional() @IsInt() @Min(1) @Max(2200) originalPublishedYear?: number | null;
   @IsOptional() @IsString() @MaxLength(100) language?: string | null;
   // A provider page count of 0 (e.g. Google Books returns 0 when unknown) means "unknown"; normalize it to null instead of rejecting it (issue #329).
   @IsOptional() @Transform(({ value }) => (value === 0 ? null : value)) @IsInt() @Min(1) pageCount?: number | null;

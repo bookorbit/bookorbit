@@ -5243,8 +5243,19 @@ describe('BookService', () => {
       const user = makeUser({ id: 11 });
       vi.spyOn(service, 'verifyLibraryAccessForBookIds').mockResolvedValue(undefined);
 
-      await expect(service.bulkSetMetadata([7], 'originalPublishedYear', 999, user)).rejects.toThrow(BadRequestException);
+      await expect(service.bulkSetMetadata([7], 'originalPublishedYear', 0, user)).rejects.toThrow(BadRequestException);
+      await expect(service.bulkSetMetadata([7], 'originalPublishedYear', 2201, user)).rejects.toThrow(BadRequestException);
       expect(bookRepo.bulkUpdateMetadataFields).not.toHaveBeenCalled();
+    });
+
+    it('bulkSetMetadata stores a first published year from before year 1000', async () => {
+      const { service, bookRepo } = makeService();
+      const user = makeUser({ id: 11 });
+      vi.spyOn(service, 'verifyLibraryAccessForBookIds').mockResolvedValue(undefined);
+
+      await service.bulkSetMetadata([7], 'originalPublishedYear', 200, user);
+
+      expect(bookRepo.bulkUpdateMetadataFields).toHaveBeenCalledWith([7], { originalPublishedYear: 200, updatedAt: expect.any(Date) });
     });
 
     it('bulkSetMetadata skips books where the field is metadata-locked', async () => {
@@ -5507,7 +5518,20 @@ describe('BookService', () => {
       expect(result.fields.originalPublishedYear).toEqual({ updated: 1, skippedLocked: 1 });
     });
 
-    it.each([999, 2201, 1965.5])('rejects a first published year of %s before writing anything', async (year) => {
+    it.each([1, 200, 999])('applies a first published year of %s from before year 1000', async (year) => {
+      const { service, bookRepo } = makeService();
+      const user = makeUser();
+      vi.spyOn(service, 'verifyLibraryAccessForBookIds').mockResolvedValue(undefined);
+      const tx = {};
+      bookRepo.withTransaction.mockImplementation(async (cb: (value: unknown) => Promise<unknown>) => cb(tx));
+
+      const result = await service.bulkEditMetadata([7], makeFields({ originalPublishedYear: { value: year } }), user);
+
+      expect(bookRepo.bulkUpdateMetadataFields).toHaveBeenCalledWith([7], { originalPublishedYear: year, updatedAt: expect.any(Date) }, tx);
+      expect(result.fields.originalPublishedYear).toEqual({ updated: 1, skippedLocked: 0 });
+    });
+
+    it.each([0, -300, 2201, 1965.5])('rejects a first published year of %s before writing anything', async (year) => {
       const { service, bookRepo } = makeService();
       const user = makeUser();
       const access = vi.spyOn(service, 'verifyLibraryAccessForBookIds').mockResolvedValue(undefined);

@@ -7,6 +7,7 @@ import { join } from 'path';
 import * as unzipper from 'unzipper';
 import { Permission } from '@bookorbit/types';
 
+import { postgresErrorCode } from '../src/common/utils/db-error.utils';
 import { appSettings } from '../src/db/schema/auth';
 import { bookCovers } from '../src/db/schema/book-covers';
 import { bookFiles, books } from '../src/db/schema/books';
@@ -1037,6 +1038,66 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
         }
       },
     );
+  });
+
+  describe('first published year', () => {
+    // Issue #2681: a work first published before year 1000 could not be saved, by the editor or by the database.
+    let bookId!: number;
+
+    beforeAll(async () => {
+      const library = await createLibraryWithFolder(ctx, { name: `book-api-first-published-${randomUUID()}` });
+      await createPdfFixture(library.folderPath, 'first-published/ancient.pdf', 'First Published Ancient');
+      await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+      bookId = (await locateBookFileByRelPath(ctx, library.libraryId, 'first-published/ancient.pdf')).bookId;
+    });
+
+    async function storedYear(): Promise<number | null> {
+      const [row] = await ctx.db.select({ year: bookMetadata.originalPublishedYear }).from(bookMetadata).where(eq(bookMetadata.bookId, bookId));
+      return row!.year;
+    }
+
+    function saveFromEditor(originalPublishedYear: number | null) {
+      return ctx.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/books/${bookId}/metadata-and-locks`,
+        headers: authHeader(ctx.adminToken),
+        payload: { metadata: { originalPublishedYear }, lockedFields: [] },
+      });
+    }
+
+    it.each([1, 54, 200, 999, 1000])('stores a first published year of %i saved from the editor', async (year) => {
+      const response = await saveFromEditor(year);
+
+      expect(response.statusCode).toBe(200);
+      expect((response.json() as { originalPublishedYear: number | null }).originalPublishedYear).toBe(year);
+      expect(await storedYear()).toBe(year);
+    });
+
+    it.each([0, -300, 2201])('rejects a first published year of %i and keeps the stored one', async (year) => {
+      expect((await saveFromEditor(200)).statusCode).toBe(200);
+
+      const response = await saveFromEditor(year);
+
+      expectError(response, 400, 'metadata.originalPublishedYear');
+      expect(await storedYear()).toBe(200);
+    });
+
+    it('lets the database hold a first published year from 1 to 2200 and nothing else', async () => {
+      const write = async (year: number) => {
+        try {
+          await ctx.db.update(bookMetadata).set({ originalPublishedYear: year }).where(eq(bookMetadata.bookId, bookId));
+        } catch (error) {
+          return postgresErrorCode(error);
+        }
+        return null;
+      };
+
+      expect(await write(0)).toBe('23514');
+      expect(await write(-300)).toBe('23514');
+      expect(await write(2201)).toBe('23514');
+      expect(await write(1)).toBeNull();
+      expect(await write(2200)).toBeNull();
+    });
   });
 
   describe('updatedAt after relation edits', () => {

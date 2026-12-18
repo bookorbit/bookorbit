@@ -1447,7 +1447,7 @@ function handleCoverChanged(medium: CoverMedium | null) {
                   <input
                     :value="form.originalPublishedYear ?? ''"
                     type="number"
-                    min="1000"
+                    min="1"
                     max="2200"
                     :class="[controlClass(form.originalPublishedYear == null), NUMBER_CONTROL_CLASS]"
                     :disabled="isLocked('originalPublishedYear')"

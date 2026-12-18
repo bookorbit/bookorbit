@@ -1317,6 +1317,13 @@
       "when": 1797606791273,
       "tag": "0187_add_annotation_xpointer_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1797627722460,
+      "tag": "0188_relax_original_published_year_range",
+      "breakpoints": true
     }
   ]
 }

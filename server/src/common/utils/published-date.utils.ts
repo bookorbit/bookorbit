@@ -1,4 +1,5 @@
 const MIN_PUBLISHED_YEAR = 1000;
+const MIN_ORIGINAL_PUBLISHED_YEAR = 1;
 const MAX_PUBLISHED_YEAR = 2200;
 const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONTH_NAME_RE =
@@ -6,6 +7,12 @@ const MONTH_NAME_RE =
 
 export function isPublishedYear(value: number): boolean {
   return Number.isInteger(value) && value >= MIN_PUBLISHED_YEAR && value <= MAX_PUBLISHED_YEAR;
+}
+
+// A person may enter a work's first published year as far back as year 1. Years read from files and
+// providers stay on `isPublishedYear`, whose floor keeps junk such as "0101-01-01" out.
+export function isOriginalPublishedYear(value: number): boolean {
+  return Number.isInteger(value) && value >= MIN_ORIGINAL_PUBLISHED_YEAR && value <= MAX_PUBLISHED_YEAR;
 }
 
 export function parsePublishedYear(value: unknown): number | undefined {

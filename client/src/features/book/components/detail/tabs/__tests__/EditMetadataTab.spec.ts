@@ -764,6 +764,21 @@ describe('EditMetadataTab edition fields', () => {
     expect(body.metadata).toEqual({ editionName: 'Full Cast', originalPublishedYear: 1965 })
   })
 
+  it('saves a first published year from before year 1000 and lets the box take one', async () => {
+    const wrapper = mountTab(makeBook({ originalPublishedYear: null }))
+    await flushPromises()
+
+    const input = wrapper.get<HTMLInputElement>('[data-field="originalPublishedYear"] input')
+    expect(input.attributes('min')).toBe('1')
+    expect(input.attributes('max')).toBe('2200')
+
+    await input.setValue('200')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(JSON.parse(patchCalls()[0]![1]!.body as string).metadata).toEqual({ originalPublishedYear: 200 })
+  })
+
   it('shows one issue date for a magazine issue in place of a day and a year, and saves only that', async () => {
     const issue = {
       date: '1930-12-01',

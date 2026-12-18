@@ -34,7 +34,7 @@ import { FileLockService, bookOperationLockKey } from '../../common/services/fil
 import { selectPrimaryFile } from '../../common/utils/primary-file-selection.utils';
 import { normalizeMetadataText, normalizeMetadataTextKey } from '../../common/utils/metadata-text-normalize.utils';
 import { compareBookFilePaths } from '../../common/utils/audio-track-order.utils';
-import { isPublishedYear, normalizePublishedDate, publishedYearFromDateKey } from '../../common/utils/published-date.utils';
+import { isOriginalPublishedYear, normalizePublishedDate, publishedYearFromDateKey } from '../../common/utils/published-date.utils';
 import { buildPatternTokens } from '../../common/utils/pattern-tokens.utils';
 import { SeriesExpectedCountService } from '../../common/services/series-expected-count.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
@@ -3162,7 +3162,7 @@ export class BookService {
   private parseBulkOriginalPublishedYear(value: string | number | string[] | null | undefined): number | null {
     if (value === null || value === undefined) return null;
     const year = typeof value === 'number' ? value : Array.isArray(value) ? Number.NaN : Number(value);
-    if (!isPublishedYear(year)) throw new BadRequestException('originalPublishedYear must be a whole year from 1000 to 2200');
+    if (!isOriginalPublishedYear(year)) throw new BadRequestException('originalPublishedYear must be a whole year from 1 to 2200');
     return year;
   }
 
