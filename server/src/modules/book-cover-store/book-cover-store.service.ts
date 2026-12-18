@@ -2,9 +2,12 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { ConfigService } from '@nestjs/config';
 import {
   COVER_MEDIA,
+  getBookMediaKind,
   isAudioFormat,
+  isContentBookFile,
   type BookCard,
   type BookCoverSlot,
+  type ConcreteBookMediaKind,
   type CoverAspectRatio,
   type CoverMedia,
   type CoverMedium,
@@ -43,6 +46,7 @@ import {
 } from './book-cover-store.repository';
 
 export type CoverVariant = 'cover' | 'display' | 'thumbnail';
+export type CoverReadOptions = { medium?: CoverMedium; strict?: boolean; preferredMediaKind?: ConcreteBookMediaKind };
 
 type SaveOptions = {
   origin: BookCoverOrigin;
@@ -97,7 +101,7 @@ export class BookCoverStore {
     this.appDataPath = config.getOrThrow<string>('storage.appDataPath');
   }
 
-  async resolve(bookId: number, options: { medium?: CoverMedium; variant: CoverVariant; strict?: boolean }): Promise<string | null> {
+  async resolve(bookId: number, options: CoverReadOptions & { variant: CoverVariant }): Promise<string | null> {
     const existing = await this.repository.findContext(bookId);
     if (!existing) return null;
     const context = await this.convertOnRead(existing);
@@ -106,7 +110,16 @@ export class BookCoverStore {
         .filter((slot) => slot.dormantSince === null && this.mediumIsActive(slot.medium as CoverMedium, context.media))
         .map((slot) => [slot.medium as CoverMedium, slot]),
     );
-    const order = this.resolutionOrder(context, options.medium, options.strict === true);
+    let { medium } = options;
+    const { preferredMediaKind, strict } = options;
+    if (
+      !medium &&
+      preferredMediaKind &&
+      context.files.some((file) => isContentBookFile(file) && getBookMediaKind(file.format) === preferredMediaKind)
+    ) {
+      medium = preferredMediaKind === 'audiobook' ? 'audio' : 'ebook';
+    }
+    const order = this.resolutionOrder(context, medium, strict === true);
 
     for (const medium of order) {
       if (!activeSlots.has(medium)) continue;

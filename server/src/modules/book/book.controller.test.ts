@@ -958,7 +958,8 @@ describe('BookController', () => {
     bookService.getThumbnailPath.mockResolvedValue('/tmp/thumb.jpg');
     mockStat.mockResolvedValue({ mtimeMs: 1000 } as never);
 
-    await controller.getThumbnail(7, makeUser(), reply, { t: '1234567890' }, undefined);
+    await controller.getThumbnail(7, makeUser(), reply, { t: '1234567890', preferredMediaKind: 'audiobook' }, undefined);
+    expect(bookService.getThumbnailPath).toHaveBeenCalledWith(7, expect.anything(), expect.objectContaining({ preferredMediaKind: 'audiobook' }));
     expect(headers['Cache-Control']).toBe('public, max-age=31536000, immutable');
   });
 

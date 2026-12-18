@@ -57,7 +57,7 @@ import { UpsertAudioProgressDto } from './dto/upsert-audio-progress.dto';
 import { UpdateBookMetadataAndLocksDto } from './dto/update-book-metadata-and-locks.dto';
 import { UpdateBookMetadataDto } from './dto/update-book-metadata.dto';
 import { UpdateBookAddedAtDto } from './dto/update-book-added-at.dto';
-import { CoverImageQueryDto, CoverReadQueryDto } from './dto/cover-read-query.dto';
+import { CoverImageQueryDto, ThumbnailQueryDto } from './dto/cover-read-query.dto';
 import { ReExtractCoverQueryDto } from './dto/re-extract-cover-query.dto';
 import { UpdatePersonalNoteDto } from './dto/update-personal-note.dto';
 import { UpdatePersonalRatingDto } from './dto/update-personal-rating.dto';
@@ -379,10 +379,14 @@ export class BookController {
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser() user: RequestUser,
     @Res() reply: FastifyReply,
-    @Query() query: CoverReadQueryDto = {},
+    @Query() query: ThumbnailQueryDto = {},
     @Headers('if-none-match') ifNoneMatch?: string,
   ) {
-    const thumbnailPath = await this.bookService.getThumbnailPath(id, user, { medium: query.medium, strict: query.strict });
+    const thumbnailPath = await this.bookService.getThumbnailPath(id, user, {
+      medium: query.medium,
+      strict: query.strict,
+      preferredMediaKind: query.preferredMediaKind,
+    });
     if (!thumbnailPath) throw new NotFoundException(`No thumbnail for book ${id}`);
 
     const { mtimeMs } = await stat(thumbnailPath);
