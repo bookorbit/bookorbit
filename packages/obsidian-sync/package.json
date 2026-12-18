@@ -24,11 +24,11 @@
     "@bookorbit/types": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
-    "prettier": "^3.10.2",
-    "tsx": "^4.23.15",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "vitest": "^5.0.2"
+    "vitest": "^5.1.2"
   }
 }

@@ -12,7 +12,7 @@
     "url": "https://github.com/bookorbit/bookorbit/issues"
   },
   "private": true,
-  "packageManager": "pnpm@12.29.0",
+  "packageManager": "pnpm@12.30.1",
   "scripts": {
     "setup": "bash ./scripts/bootstrap/local.sh",
     "dev": "concurrently --names \"types,server,client\" --prefix-colors \"cyan,blue,green\" \"pnpm --filter @bookorbit/types dev\" \"pnpm run dev:server\" \"pnpm run dev:client\"",
@@ -66,14 +66,14 @@
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
-    "@semantic-release/commit-analyzer": "^13.0.1",
-    "@semantic-release/github": "^12.0.11",
-    "@semantic-release/release-notes-generator": "^14.1.1",
+    "@semantic-release/commit-analyzer": "^14.0.0",
+    "@semantic-release/github": "^13.0.0",
+    "@semantic-release/release-notes-generator": "^15.0.1",
     "concurrently": "^10.1.0",
     "conventional-changelog-conventionalcommits": "^10.4.1",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "semantic-release": "^26.0.2"
   },
   "lint-staged": {

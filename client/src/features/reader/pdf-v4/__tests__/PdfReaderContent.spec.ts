@@ -178,10 +178,12 @@ function press(key: string, init: KeyboardEventInit = {}, target: HTMLElement = 
 describe('PdfReaderContent', () => {
   afterEach(() => {
     for (const wrapper of mounted.splice(0)) wrapper.unmount()
+    vi.unstubAllGlobals()
   })
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn<() => void>(), removeEventListener: vi.fn<() => void>() }))
     mocks.listeners = {}
     mocks.bookmarkOptions = undefined
     fullscreen.value = false

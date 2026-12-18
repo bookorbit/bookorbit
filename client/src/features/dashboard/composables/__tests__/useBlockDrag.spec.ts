@@ -56,10 +56,12 @@ describe('useBlockDrag', () => {
     })
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(SIZE)
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(SIZE)
+    Object.defineProperty(document.documentElement, 'scrollTo', { configurable: true, value: vi.fn<(options: ScrollToOptions) => void>() })
     wrapper = mount(Stack, { attachTo: document.body })
   })
   afterEach(() => {
     wrapper.unmount()
+    Reflect.deleteProperty(document.documentElement, 'scrollTo')
     vi.restoreAllMocks()
     vi.useRealTimers()
   })

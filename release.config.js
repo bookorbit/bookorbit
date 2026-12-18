@@ -14,46 +14,24 @@ const TYPES = [
   { type: "style", section: "Visual Changes" },
 ];
 
-// Uses {{commitUrl}} (pre-computed per-commit in finalizeContext) instead of
-// {{commitUrlFormat}} which does not resolve inside Handlebars partials.
-const commitPartial = `\
-*{{#if scope}} **{{scope}}:**
-{{~/if}} {{#if subject}}
-  {{~subject}}
-{{~else}}
-  {{~header}}
-{{~/if}}
-{{~!-- commit link --}}{{~#if hash}} {{#if commitUrl~}}
-  ([{{shortHash}}]({{commitUrl}}))
-{{~else}}
-  {{~shortHash}}
-{{~/if}}{{~/if}}
-{{~#if githubUser}} by @{{githubUser}}{{/if}}
+function renderCommit(context, commit) {
+  const { scope, subject, header, hash, shortHash, githubUser, references } = commit;
+  let line = `* ${scope ? `**${scope}:** ` : ""}${subject || header}`;
+  if (hash) line += ` ([${shortHash}](${context.host}/${context.owner}/${context.repository}/commit/${hash}))`;
+  if (githubUser) line += ` by @${githubUser}`;
+  if (references?.length) {
+    const links = references.map((reference) => {
+      const { owner, repository, prefix, issue } = reference;
+      const label = `${owner ? `${owner}/` : ""}${repository || ""}${prefix}${issue}`;
+      const issueUrl = `${context.host}/${owner || context.owner}/${repository || context.repository}/issues/${issue}`;
+      return context.linkReferences ? `[${label}](${issueUrl})` : label;
+    });
+    line += `, closes ${links.join(" ")}`;
+  }
+  return line;
+}
 
-{{~!-- commit references --}}
-{{~#if references~}}
-  , closes
-  {{~#each references}} {{#if @root.linkReferences~}}
-    [
-    {{~#if this.owner}}
-      {{~this.owner}}/
-    {{~/if}}
-    {{~this.repository}}{{this.prefix}}{{this.issue}}]({{@root.host}}/{{@root.owner}}/{{@root.repository}}/issues/{{this.issue}})
-  {{~else}}
-    {{~#if this.owner}}
-      {{~this.owner}}/
-    {{~/if}}
-    {{~this.repository}}{{this.prefix}}{{this.issue}}
-  {{~/if}}{{/each}}
-{{~/if}}
-`;
-
-// Main template: removes the version header (GitHub Release already shows it),
-// strips the warning emoji from breaking-changes headings, and appends a
-// Docker pull block after the commit groups.
-const mainTemplate = [
-  "## Highlights",
-  "",
+const highlightsInstructions = [
   "<!-- Author: write 1 line per user-facing highlight ABOVE this comment, then delete this block.",
   "     Full guide: docs/whats-new-authoring-guide.md",
   "     Format:  - **Title** - short user benefit  {icon comment}",
@@ -63,44 +41,23 @@ const mainTemplate = [
   "     Example:  - **Kobo highlight sync** - your highlights now sync both ways.  {icon: BookHeart}",
   "     Validate before publishing: cd server && pnpm whats-new:check <tag>",
   "     Leaving this comment in place (no bullets) means no What's New popup for this release.",
-  "{{{highlightCandidatesBlock}}}-->",
-  "",
-  "{{#if noteGroups}}",
-  "{{#each noteGroups}}",
-  "",
-  "### {{title}}",
-  "",
-  "{{#each notes}}",
-  "* {{#if commit.scope}}**{{commit.scope}}:** {{/if}}{{text}}",
-  "{{/each}}",
-  "{{/each}}",
-  "{{/if}}",
-  "{{#each commitGroups}}",
-  "",
-  "{{#if title}}",
-  "### {{title}}",
-  "",
-  "{{/if}}",
-  "{{#each commits}}",
-  "{{> commit root=@root}}",
-  "",
-  "{{/each}}",
-  "",
-  "{{/each}}",
-  "---",
-  "",
-  "**Docker**",
-  "",
-  "```bash",
-  `docker pull ${DOCKER_IMAGE}:{{version}}`,
-  "```",
-  "",
-  "Multi-arch: `linux/amd64` and `linux/arm64`.",
 ].join("\n");
 
-// Runs after the preset transform. Looks up each commit's author via git log,
-// maps git name -> GitHub username, and injects githubUser into each commit
-// for the commitPartial.
+function renderReleaseNotes(context) {
+  const { highlightCandidatesBlock, noteGroups, commitGroups, version } = context;
+  const sections = ["## Highlights", `${highlightsInstructions}\n${highlightCandidatesBlock || ""}-->`];
+  for (const { title, notes } of noteGroups) {
+    const entries = notes.map(({ commit, text }) => `* ${commit.scope ? `**${commit.scope}:** ` : ""}${text}`);
+    sections.push(`### ${title}`, entries.join("\n"));
+  }
+  for (const { title, commits } of commitGroups) {
+    if (title) sections.push(`### ${title}`);
+    sections.push(commits.map((commit) => renderCommit(context, commit)).join("\n"));
+  }
+  sections.push("---", "**Docker**", `\`\`\`bash\ndocker pull ${DOCKER_IMAGE}:${version}\n\`\`\``, "Multi-arch: `linux/amd64` and `linux/arm64`.");
+  return `${sections.join("\n\n")}\n`;
+}
+
 function finalizeContext(ctx) {
   try {
     const shaToGithubUser = new Map();
@@ -112,11 +69,13 @@ function finalizeContext(ctx) {
           "curl",
           [
             "-s",
-            "-H", `Authorization: Bearer ${ghToken}`,
-            "-H", "X-GitHub-Api-Version: 2022-11-28",
-            `https://api.github.com/repos/${ctx.owner}/${ctx.repository}/commits?per_page=100`
+            "-H",
+            `Authorization: Bearer ${ghToken}`,
+            "-H",
+            "X-GitHub-Api-Version: 2022-11-28",
+            `https://api.github.com/repos/${ctx.owner}/${ctx.repository}/commits?per_page=100`,
           ],
-          { encoding: "utf8" }
+          { encoding: "utf8" },
         );
         if (curlResult.status === 0) {
           const apiCommits = JSON.parse(curlResult.stdout);
@@ -155,11 +114,6 @@ function finalizeContext(ctx) {
         if (commit.hash) {
           const githubUser = shaToGithubUser.get(commit.hash);
           if (githubUser) commit.githubUser = githubUser;
-        }
-        // Pre-compute commit URL: {{commitUrlFormat}} does not resolve inside
-        // Handlebars partials because partials don't walk the parent context chain.
-        if (commit.hash && ctx.host && ctx.owner && ctx.repository) {
-          commit.commitUrl = `${ctx.host}/${ctx.owner}/${ctx.repository}/commit/${commit.hash}`;
         }
       }
     }
@@ -221,8 +175,7 @@ module.exports = {
         linkReferences: true,
         presetConfig: { types: TYPES },
         writerOpts: {
-          commitPartial,
-          mainTemplate,
+          template: renderReleaseNotes,
           finalizeContext,
         },
       },
