@@ -220,6 +220,12 @@ export const SERVER_FEATURES = [
    * 4.6 three, 2.3 two, anything lower one.
    */
   "cawpile-half-stars",
+  /**
+   * Books from outside the library: `GET /discover/status` and the other `discover/*` routes, for
+   * readers with `discover_external`. Lookups answer 403 until the account setting
+   * `discoveryAcknowledged` is true, which `PATCH /users/me/settings` accepts.
+   */
+  "discover",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];
