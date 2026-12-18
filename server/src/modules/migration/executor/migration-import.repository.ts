@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, gt, inArray, isNotNull, isNull, like, lt, sql } from 'drizzle-orm';
+import { AUDIO_FORMAT_LIST } from '@bookorbit/types';
+import { and, eq, gt, inArray, isNotNull, isNull, like, lt, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { preserveOutgoingChapters } from '../../../db/preserve-audiobook-revision';
@@ -16,7 +17,7 @@ import {
   type ReadingDailyStatsSegment,
 } from '../../../common/utils/reading-daily-stats.utils';
 import { resolveTimeZone } from '../../../common/utils/timezone.utils';
-import { type TargetBookFile, uniqueNumbers } from './executor-utils';
+import { importedReadingSessionPrefix, type TargetBookFile, uniqueNumbers } from './executor-utils';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -742,6 +743,8 @@ export class MigrationImportRepository {
             bookFileId: sql`excluded.book_file_id`,
             bookId: sql`excluded.book_id`,
             source: sql`excluded.source`,
+            sessionType: sql`case when excluded.session_type = 'listen' and ${schema.readingSessions.sessionType} = 'read'
+              then excluded.session_type else ${schema.readingSessions.sessionType} end`,
             startedAt: sql`excluded.started_at`,
             endedAt: sql`excluded.ended_at`,
             durationSeconds: sql`excluded.duration_seconds`,
@@ -754,6 +757,35 @@ export class MigrationImportRepository {
     for (const group of affectedDaysByUserLibrary.values()) {
       await this.recomputeReadingDailyStats(group.userId, group.libraryId, [...group.days], group.timeZone);
     }
+  }
+
+  async repairAudiobookshelfSessionTypesBatch(afterId: number): Promise<{ nextCursor: number | null; updated: number }> {
+    const { readingSessions, bookFiles } = schema;
+    const legacySession = and(
+      eq(readingSessions.sessionType, 'read'),
+      eq(readingSessions.source, 'web'),
+      like(readingSessions.sessionId, `${importedReadingSessionPrefix('audiobookshelf')}%`),
+    );
+    const format = sql<string | null>`lower(coalesce(${bookFiles.format}, ${readingSessions.fileFormatSnapshot}))`;
+    // Audiobookshelf imported only playback sessions, even when no target file could be matched.
+    const candidates = await this.db
+      .select({ id: readingSessions.id })
+      .from(readingSessions)
+      .leftJoin(bookFiles, eq(readingSessions.bookFileId, bookFiles.id))
+      .where(and(gt(readingSessions.id, afterId), legacySession, or(isNull(format), inArray(format, AUDIO_FORMAT_LIST))))
+      .orderBy(readingSessions.id)
+      .limit(BATCH_CHUNK_SIZE);
+
+    const last = candidates.at(-1);
+    if (!last) return { nextCursor: null, updated: 0 };
+
+    const ids = candidates.map(({ id }) => id);
+    const result = await this.db
+      .update(readingSessions)
+      .set({ sessionType: 'listen' })
+      .where(and(legacySession, inArray(readingSessions.id, ids)));
+    const nextCursor = candidates.length === BATCH_CHUNK_SIZE ? last.id : null;
+    return { nextCursor, updated: result.rowCount ?? 0 };
   }
 
   async batchInsertBookmarks(items: Array<typeof schema.bookmarks.$inferInsert>): Promise<void> {

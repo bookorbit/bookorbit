@@ -181,6 +181,7 @@ describe('UserStateImporter', () => {
           progressDelta: 12.35,
           endProgress: 100,
           source: 'web',
+          sessionType: 'read',
         }),
       ],
       userIds: [10],
