@@ -1,9 +1,12 @@
 import {
   FOLDER_SERIES_REGEX_METADATA,
   isFolderSeriesRegexMetadata,
+  isMagazinesRegexMetadata,
+  MAGAZINES_REGEX_METADATA,
   REGEX_METADATA_GROUPS,
   REGEX_METADATA_LIMITS,
   resolveRegexMetadataConfig,
+  type RegexMetadataConfig,
   SERIES_INDEX_MAX_LENGTH,
   SERIES_INDEX_PATTERN,
   SERIES_UNIT_MARKERS,
@@ -31,6 +34,19 @@ function evaluate(relativePath: string) {
   const metadata = evaluateAll(relativePath);
   return metadata && Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== 'seriesUnit' && key !== 'seriesVolumeIndex'));
 }
+
+describe('saved regex metadata presets', () => {
+  it.each([
+    ['folder_series', FOLDER_SERIES_REGEX_METADATA],
+    ['magazines', MAGAZINES_REGEX_METADATA],
+  ] as const)('recognises a saved %s preset without a rules array', (preset, expected) => {
+    const saved = { preset } as RegexMetadataConfig;
+
+    expect(resolveRegexMetadataConfig(saved)).toEqual(expected);
+    expect(isFolderSeriesRegexMetadata(saved)).toBe(preset === 'folder_series');
+    expect(isMagazinesRegexMetadata(saved)).toBe(preset === 'magazines');
+  });
+});
 
 // Layouts taken from Komga and Kavita documentation, Kavita's scanner fixtures and folder trees
 // users posted in Komga, Kavita and BookOrbit issues.
