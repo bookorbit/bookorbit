@@ -1,9 +1,9 @@
 import { BadRequestException, CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { LIBRARY_ACCESS_KEY, LibraryAccessLevel } from '../decorators/require-library-access.decorator';
+import { KEY_LIBRARY_SCOPE_KEY, LIBRARY_ACCESS_KEY, LibraryAccessLevel } from '../decorators/require-library-access.decorator';
 import { LibraryScopeService, meetsAccessLevel } from '../library-scope/library-scope.service';
-import { RequestUser } from '../types/request-user';
+import { apiKeyCredentialOf, RequestUser } from '../types/request-user';
 
 @Injectable()
 export class LibraryAccessGuard implements CanActivate {
@@ -13,8 +13,10 @@ export class LibraryAccessGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const required = this.reflector.getAllAndOverride<LibraryAccessLevel | undefined>(LIBRARY_ACCESS_KEY, [context.getHandler(), context.getClass()]);
-    if (!required) return true;
+    const targets = [context.getHandler(), context.getClass()];
+    const required = this.reflector.getAllAndOverride<LibraryAccessLevel | undefined>(LIBRARY_ACCESS_KEY, targets);
+    const keyScoped = this.reflector.getAllAndOverride<boolean | undefined>(KEY_LIBRARY_SCOPE_KEY, targets) === true;
+    if (!required && !keyScoped) return true;
 
     const request = context.switchToHttp().getRequest<{ user: RequestUser; params?: Record<string, string> }>();
     const user = request.user;
@@ -23,6 +25,12 @@ export class LibraryAccessGuard implements CanActivate {
     const libraryId = rawLibraryId === undefined || rawLibraryId.trim() === '' ? Number.NaN : Number(rawLibraryId);
     if (!Number.isInteger(libraryId) || libraryId <= 0) {
       throw new BadRequestException('Missing or invalid libraryId');
+    }
+
+    if (!required) {
+      const limit = apiKeyCredentialOf(user)?.libraryIds;
+      if (limit && !limit.includes(libraryId)) throw new ForbiddenException('No library access');
+      return true;
     }
 
     const level = await this.libraryScope.levelFor(user, libraryId);

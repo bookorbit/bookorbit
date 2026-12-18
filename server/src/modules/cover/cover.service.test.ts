@@ -1,4 +1,5 @@
 import { type LookupAddress, lookup } from 'dns/promises';
+import { fetch as undiciFetch } from 'undici';
 import { BadRequestException } from '@nestjs/common';
 import type { CoverSearchResult } from '@bookorbit/types';
 
@@ -12,6 +13,8 @@ import { EMPTY_CONTENT_FILTER_RULES } from '@bookorbit/types';
 vi.mock('dns/promises', () => ({
   lookup: vi.fn(),
 }));
+
+vi.mock('undici', async (importOriginal) => ({ ...(await importOriginal<typeof import('undici')>()), fetch: vi.fn() }));
 
 function makeResult(url: string, previewUrl: string): CoverSearchResult {
   return {
@@ -109,20 +112,17 @@ function createMutationService(options?: { assertFieldsUnlocked?: ReturnType<typ
 }
 
 describe('CoverService', () => {
-  const originalFetch = global.fetch;
   const lookupMock = vi.mocked(lookup);
-  let fetchMock: ReturnType<typeof vi.fn>;
+  const fetchMock = vi.mocked(undiciFetch);
 
   beforeEach(() => {
     vi.clearAllMocks();
     lookupMock.mockReset();
     lookupMock.mockResolvedValue([{ address: '93.184.216.34', family: 4 } as LookupAddress]);
-    fetchMock = vi.fn();
-    global.fetch = fetchMock as unknown as typeof fetch;
+    fetchMock.mockReset();
   });
 
   afterEach(() => {
-    global.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 
@@ -259,6 +259,19 @@ describe('CoverService', () => {
       );
     });
 
+    it('connects through the checked address rather than a second resolution by the global fetch', async () => {
+      const service = createProxyService();
+      const globalFetch = vi.fn();
+      vi.stubGlobal('fetch', globalFetch);
+      fetchMock.mockResolvedValueOnce(makeImageResponse(Buffer.from('bytes')));
+
+      await service.proxyImage('https://covers.example.com/cover.jpg');
+
+      expect(globalFetch).not.toHaveBeenCalled();
+      expect(fetchMock.mock.calls[0]![1]).toMatchObject({ dispatcher: expect.anything() });
+      vi.unstubAllGlobals();
+    });
+
     it('rejects invalid URLs before requesting remote data', async () => {
       const service = createProxyService();
 
@@ -317,7 +330,7 @@ describe('CoverService', () => {
       const service = createProxyService();
       fetchMock.mockResolvedValueOnce(new Response(null, { status: 302 }));
 
-      await expect(service.proxyImage('https://covers.example.com/start')).rejects.toThrow('Image redirect is missing location');
+      await expect(service.proxyImage('https://covers.example.com/start')).rejects.toThrow('Failed to fetch image: HTTP 302');
     });
 
     it('rejects redirect chains longer than the configured limit', async () => {
@@ -327,7 +340,7 @@ describe('CoverService', () => {
         fetchMock.mockResolvedValueOnce(makeRedirectResponse(`https://covers.example.com/r/${i}`));
       }
 
-      await expect(service.proxyImage('https://covers.example.com/start')).rejects.toThrow('Too many image redirects');
+      await expect(service.proxyImage('https://covers.example.com/start')).rejects.toThrow('Too many redirects');
       expect(fetchMock).toHaveBeenCalledTimes(6);
     });
 

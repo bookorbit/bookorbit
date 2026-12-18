@@ -77,7 +77,12 @@ vi.mock('./extractors/audio.extractor', () => ({
   probeAudioChapters: vi.fn().mockImplementation(() => Promise.resolve({ chapters: [], durationMs: null })),
 }));
 
+vi.mock('dns/promises', () => ({ lookup: vi.fn() }));
+vi.mock('undici', async (importOriginal) => ({ ...(await importOriginal<typeof import('undici')>()), fetch: vi.fn() }));
+
 import { readIssuePath } from '@bookorbit/types';
+import { lookup } from 'dns/promises';
+import { fetch as undiciFetch } from 'undici';
 import sharp from 'sharp';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { readFile, stat } from 'fs/promises';
@@ -176,6 +181,7 @@ describe('MetadataService', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
 
     embedder.embedBook.mockResolvedValue(undefined);
     defaultCoverStore = makeCoverStore();
@@ -1073,11 +1079,11 @@ describe('MetadataService', () => {
     }
 
     function serve(images: Record<string, Buffer>) {
-      const fetchMock = vi.fn((url: URL | string) => {
+      const fetchMock = vi.mocked(undiciFetch);
+      fetchMock.mockImplementation(((url: URL | string) => {
         const bytes = images[String(url)];
         return Promise.resolve(bytes ? new Response(new Uint8Array(bytes)) : new Response(null, { status: 404 }));
-      });
-      global.fetch = fetchMock as never;
+      }) as never);
       return fetchMock;
     }
 
@@ -1109,6 +1115,56 @@ describe('MetadataService', () => {
       expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(coverStore.saveExtracted).toHaveBeenCalledTimes(1);
       expect(coverStore.saveExtracted).toHaveBeenCalledWith(9, 'audio', square, { origin: 'provider', overwrite: true });
+    });
+
+    describe('cover URLs that point inside the network', () => {
+      const PRIVATE_ANSWER = [{ address: '10.0.0.5', family: 4 }] as never;
+      const PUBLIC_ANSWER = [{ address: '93.184.216.34', family: 4 }] as never;
+
+      beforeEach(() => {
+        vi.mocked(lookup).mockImplementation(((host: string) =>
+          Promise.resolve(host === 'internal.example' ? PRIVATE_ANSWER : PUBLIC_ANSWER)) as never);
+      });
+
+      it.each([
+        ['a host that resolves to a private address', 'http://internal.example/cover.jpg'],
+        ['a loopback address', 'http://127.0.0.1:8080/cover.jpg'],
+        ['the cloud metadata address', 'http://169.254.169.254/latest/meta-data/'],
+        ['a hostname that is local by name', 'http://printer.local/cover.jpg'],
+      ])('does not request %s, and moves on to the next choice', async (_name, url) => {
+        const coverStore = makeStore(false);
+        const service = makeService(makeDb().db, undefined, { coverStore });
+        const square = await image(600, 600);
+        const fetchMock = serve({ 'https://img.example/square.jpg': square });
+
+        await expect(service.downloadAndSaveCover([{ url }, { url: 'https://img.example/square.jpg' }], 9, 'audio')).resolves.toBe(true);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect((fetchMock.mock.calls[0]![0] as string | URL).toString()).toBe('https://img.example/square.jpg');
+        expect(coverStore.saveExtracted).toHaveBeenCalledWith(9, 'audio', square, expect.anything());
+      });
+
+      it('does not follow a redirect from a public host to a private one', async () => {
+        const coverStore = makeStore(false);
+        const service = makeService(makeDb().db, undefined, { coverStore });
+        const fetchMock = vi.mocked(undiciFetch);
+        fetchMock.mockResolvedValue(new Response(null, { status: 302, headers: { location: 'http://internal.example/secret.jpg' } }) as never);
+
+        await expect(service.downloadAndSaveCover([{ url: 'https://img.example/cover.jpg' }], 9, 'audio', { userChosen: true })).resolves.toBe(false);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(coverStore.saveExtracted).not.toHaveBeenCalled();
+      });
+
+      it('connects at the address it checked, not at whatever the name answers next', async () => {
+        const coverStore = makeStore(false);
+        const service = makeService(makeDb().db, undefined, { coverStore });
+        const fetchMock = serve({ 'https://img.example/square.jpg': await image(600, 600) });
+
+        await service.downloadAndSaveCover([{ url: 'https://img.example/square.jpg' }], 9, 'audio');
+
+        expect(fetchMock.mock.calls[0]![1]).toMatchObject({ redirect: 'manual', dispatcher: expect.anything() });
+      });
     });
 
     it('never replaces a filled slot with a wrong-shape image', async () => {
@@ -1271,17 +1327,14 @@ describe('MetadataService', () => {
     const { db } = makeDb();
     const service = makeService(db);
 
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      arrayBuffer: () => Promise.resolve(Buffer.alloc(0)),
-    }) as never;
-    await expect(service.downloadAndSaveCover('https://img.example/empty.png', 4)).resolves.toBe(false);
+    vi.mocked(undiciFetch).mockResolvedValue(new Response(new Uint8Array(0)) as never);
+    await expect(service.downloadAndSaveCover([{ url: 'https://img.example/empty.png' }], 4, 'ebook')).resolves.toBe(false);
 
     expect(defaultCoverStore.saveExtracted).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();
 
-    (global.fetch as vi.Mock).mockRejectedValue(new Error('timeout'));
-    await expect(service.downloadAndSaveCover('https://img.example/fail.png', 4)).resolves.toBe(false);
+    vi.mocked(undiciFetch).mockRejectedValue(new Error('timeout'));
+    await expect(service.downloadAndSaveCover([{ url: 'https://img.example/fail.png' }], 4, 'ebook')).resolves.toBe(false);
     expect(defaultCoverStore.saveExtracted).not.toHaveBeenCalled();
   });
 
@@ -1295,14 +1348,10 @@ describe('MetadataService', () => {
       bookMetadataLockService: lockService,
     });
 
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 404,
-      arrayBuffer: () => Promise.resolve(Buffer.from('ignored')),
-    }) as never;
+    vi.mocked(undiciFetch).mockImplementation((() => Promise.resolve(new Response('ignored', { status: 404 }))) as never);
 
-    await expect(service.downloadAndSaveCover('https://img.example/locked.png', 4)).resolves.toBe(false);
-    await expect(service.downloadAndSaveCover('https://img.example/not-found.png', 4)).resolves.toBe(false);
+    await expect(service.downloadAndSaveCover([{ url: 'https://img.example/locked.png' }], 4, 'ebook')).resolves.toBe(false);
+    await expect(service.downloadAndSaveCover([{ url: 'https://img.example/not-found.png' }], 4, 'ebook')).resolves.toBe(false);
     expect(defaultCoverStore.saveExtracted).not.toHaveBeenCalled();
   });
 
@@ -1318,12 +1367,11 @@ describe('MetadataService', () => {
       saveExtracted: vi.fn(),
     };
     const service = makeService(db, undefined, { bookMetadataLockService: lockService, coverStore });
-    global.fetch = vi.fn();
 
-    await expect(service.downloadAndSaveCover('https://img.example/audio.png', 4)).resolves.toBe(false);
+    await expect(service.downloadAndSaveCover([{ url: 'https://img.example/audio.png' }], 4, 'audio')).resolves.toBe(false);
 
     expect(lockService.isFieldLocked).toHaveBeenCalledWith(4, 'audioCover');
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(undiciFetch).not.toHaveBeenCalled();
     expect(coverStore.saveExtracted).not.toHaveBeenCalled();
   });
 

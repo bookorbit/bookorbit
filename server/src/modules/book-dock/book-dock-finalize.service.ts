@@ -64,6 +64,7 @@ import { NotificationService } from '../notification/notification.service';
 import { SeriesIdentityService } from '../../common/services/series-identity.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
 import { chapterProvenance, normalizeAudiobookChapters } from '../../common/utils/audiobook-chapters.utils';
+import { isInsideRoot } from '../../common/utils/file-move.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveExistingPathSpelling } from '../../common/utils/path-identity.utils';
 import { resolveSingleFileBookPath } from '../../common/utils/book-path.utils';
@@ -940,6 +941,15 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       const filedRow = rowAsFiled(row, reduced.files);
       const format = filedRow.format ?? extname(filedRow.fileName).toLowerCase().slice(1);
       const patternDestPath = await this.resolveDestination(library, folder.path, filedRow, format);
+      if (!isInsideRoot(folder.path, patternDestPath)) {
+        return {
+          fileId: row.id,
+          fileName: row.fileName,
+          row,
+          status: 'invalid_target',
+          message: 'The naming pattern places this file outside the library folder',
+        };
+      }
       const volume = await this.readIncomingVolume(library, filedRow, await this.namingPattern(library));
       let destPath = patternDestPath;
       if (override?.targetFileName) {

@@ -1938,6 +1938,35 @@ describe('BookDockFinalizeService', () => {
         }),
       );
     });
+
+    it.each([
+      ['title', '{title}', { title: '../../tmp/escape' }],
+      ['author', '{authors:first}/{title}', { title: 'Book', authors: ['../../../tmp'] }],
+    ])('refuses a %s that makes the naming pattern climb out of the library folder', async (_name, fileNamingPattern, selectedMetadata) => {
+      const { service, processor, storage } = makeService();
+      vi.spyOn(service as never, 'findLibraryOrFail').mockResolvedValue({
+        id: 5,
+        allowedFormats: ['epub'],
+        fileNamingPattern,
+        organizationMode: 'book_per_file',
+      } as never);
+      vi.spyOn(service as never, 'findFolderOrFail').mockResolvedValue({ id: 9, libraryId: 5, path: '/library' } as never);
+      mockAccess.mockRejectedValue(Object.assign(new Error('not found'), { code: 'ENOENT' }));
+      mockStat.mockResolvedValue({ size: 100 } as never);
+
+      const result = await (service as any).finalizeFile(
+        makeRow({ id: 1, targetLibraryId: 5, targetFolderId: 9, selectedMetadata }),
+        undefined,
+        undefined,
+        new Map(),
+        1,
+        true,
+      );
+
+      expect(result).toMatchObject({ success: false, message: 'The naming pattern places this file outside the library folder' });
+      expect(storage.moveToPath).not.toHaveBeenCalled();
+      expect(processor.createUnitBookRecords).not.toHaveBeenCalled();
+    });
   });
 
   describe('finalize preflight and duplicate discard', () => {

@@ -1,4 +1,5 @@
 import { Resolver, lookup } from 'node:dns/promises';
+import { BadRequestException } from '@nestjs/common';
 import { Agent, ProxyAgent, fetch as undiciFetch, type Dispatcher } from 'undici';
 import type { NetworkProfile } from '@bookorbit/types';
 import { hasNetworkProfile } from '@bookorbit/types';
@@ -79,6 +80,64 @@ export async function safeFetch(rawUrl: string, init: RequestInit = {}, options:
   // undici's own fetch, not the global one: the global fetch rejects a dispatcher built from this
   // package, because Node bundles a separate copy of undici and type-checks against its own.
   return undiciFetch(url.href, { ...(request as Record<string, unknown>), dispatcher } as never) as unknown as Promise<Response>;
+}
+
+export class TooManyRedirectsException extends BadRequestException {
+  constructor() {
+    super('Too many redirects');
+  }
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Whether a failure is `safeFetch` refusing where it was asked to go, rather than a network
+ * fault: the pre-flight throws it directly, and the pinned connect lookup surfaces it as the
+ * `cause` of a failed fetch. A retry will not change the answer.
+ */
+export function isRefusedDestination(error: unknown): error is Error {
+  if (error instanceof BadRequestException) return true;
+  return error instanceof Error && error.cause instanceof PrivateAddressException;
+}
+
+export interface SafeFetchRedirectOptions extends SafeFetchOptions {
+  /** Redirects followed before the next one is refused. */
+  maxRedirects: number;
+}
+
+/**
+ * `safeFetch`, followed through redirects, for a URL a person or a remote service chose.
+ *
+ * Every hop is a fresh `safeFetch`, so each destination is checked like the first and, unless the
+ * caller says otherwise, connected to at the address that was checked: a name that answers
+ * publicly to the pre-flight and privately to the connection is refused rather than reached.
+ *
+ * Returns the first response that is not a redirect. A redirect that names no `Location` is such a
+ * response, so the caller sees its status. A refused hop throws what `safeFetch` throws, and one
+ * past `maxRedirects` throws `TooManyRedirectsException`.
+ */
+export async function safeFetchFollowingRedirects(
+  rawUrl: string,
+  init: RequestInit = {},
+  { maxRedirects, ...options }: SafeFetchRedirectOptions,
+): Promise<Response> {
+  const pinned: SafeFetchOptions = { ...options, pinResolvedAddress: options.pinResolvedAddress ?? true };
+  let current = rawUrl;
+  for (let hop = 0; ; hop++) {
+    const response = await safeFetch(current, init, pinned);
+    if (!REDIRECT_STATUSES.has(response.status)) return response;
+
+    const location = response.headers.get('location');
+    if (!location) return response;
+    await response.body?.cancel().catch(() => undefined);
+    if (hop >= maxRedirects) throw new TooManyRedirectsException();
+
+    try {
+      current = new URL(location, current).href;
+    } catch {
+      throw new BadRequestException('Redirect URL is invalid');
+    }
+  }
 }
 
 /** Drop pooled agents, so a settings change is not served by a connection opened under the old one. */

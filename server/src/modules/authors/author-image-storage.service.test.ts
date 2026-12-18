@@ -3,8 +3,10 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { lookup } from 'dns/promises';
+import { fetch as undiciFetch } from 'undici';
 import { generateThumbnail, imageExt } from '../metadata/lib/cover';
 
+import { PrivateAddressException } from '../../common/utils/ssrf.utils';
 import { AuthorImageStorageService } from './author-image-storage.service';
 
 vi.mock('../metadata/lib/cover', () => ({
@@ -15,6 +17,10 @@ vi.mock('../metadata/lib/cover', () => ({
 vi.mock('dns/promises', () => ({
   lookup: vi.fn(),
 }));
+
+vi.mock('undici', async (importOriginal) => ({ ...(await importOriginal<typeof import('undici')>()), fetch: vi.fn() }));
+
+const fetchMock = vi.mocked(undiciFetch);
 
 describe('AuthorImageStorageService', () => {
   let booksPath: string;
@@ -33,33 +39,26 @@ describe('AuthorImageStorageService', () => {
   });
 
   it('rejects localhost URLs before fetch', async () => {
-    global.fetch = vi.fn();
-
     await expect(service.saveFromUrl(1, 'http://localhost/image.jpg')).resolves.toBe(false);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('rejects URLs that resolve to private IPs', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '127.0.0.1', family: 4 }] as never);
-    global.fetch = vi.fn();
 
     await expect(service.saveFromUrl(1, 'https://example.test/image.jpg')).resolves.toBe(false);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('rejects direct private IP URLs', async () => {
-    global.fetch = vi.fn();
-
     await expect(service.saveFromUrl(1, 'http://10.0.0.4/image.jpg')).resolves.toBe(false);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('rejects non-http protocols and private IPv6 loopback URLs', async () => {
-    global.fetch = vi.fn();
-
     await expect(service.saveFromUrl(1, 'ftp://example.com/image.jpg')).resolves.toBe(false);
     await expect(service.saveFromUrl(1, 'http://[::1]/image.jpg')).resolves.toBe(false);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   /** NAT64, 6to4 and the IPv4-compatible form deliver to the IPv4 address they carry. */
@@ -71,29 +70,28 @@ describe('AuthorImageStorageService', () => {
     ['100.64.0.1', 4],
   ])('rejects a name that resolves to %s', async (address, family) => {
     vi.mocked(lookup).mockResolvedValue([{ address, family }] as never);
-    global.fetch = vi.fn();
 
     await expect(service.saveFromUrl(1, 'https://example.test/image.jpg')).resolves.toBe(false);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('blocks redirects to a name that resolves to a NAT64 private address', async () => {
     vi.mocked(lookup)
       .mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }] as never)
       .mockResolvedValueOnce([{ address: '64:ff9b::7f00:1', family: 6 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 302,
       ok: false,
       headers: { get: vi.fn((name: string) => (name === 'location' ? 'https://rebound.example.org/blocked.jpg' : null)) },
     } as never);
 
     await expect(service.saveFromUrl(8, 'https://cdn.example.com/author.jpg')).resolves.toBe(false);
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('saves image and thumbnail for public hosts and removes old photo files', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       ok: true,
       headers: { get: vi.fn().mockReturnValue('image/jpeg') },
       body: (async function* () {
@@ -117,8 +115,7 @@ describe('AuthorImageStorageService', () => {
     vi.mocked(lookup)
       .mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }] as never)
       .mockResolvedValueOnce([{ address: '203.0.113.10', family: 4 }] as never);
-    global.fetch = vi
-      .fn()
+    fetchMock
       .mockResolvedValueOnce({
         status: 302,
         ok: false,
@@ -135,26 +132,33 @@ describe('AuthorImageStorageService', () => {
       } as never);
 
     await expect(service.saveFromUrl(7, 'https://cdn.example.com/author.jpg')).resolves.toBe(true);
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('blocks redirects to private hosts', async () => {
     vi.mocked(lookup)
       .mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }] as never)
       .mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 302,
       ok: false,
       headers: { get: vi.fn((name: string) => (name === 'location' ? 'http://127.0.0.1/blocked.jpg' : null)) },
     } as never);
 
     await expect(service.saveFromUrl(8, 'https://cdn.example.com/author.jpg')).resolves.toBe(false);
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a refusal by the connect lookup as final, not as a transient failure to retry', async () => {
+    vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
+    fetchMock.mockRejectedValue(new TypeError('fetch failed', { cause: new PrivateAddressException() }));
+
+    await expect(service.saveFromUrl(8, 'https://rebound.example.com/author.jpg')).resolves.toBe(false);
   });
 
   it('throws typed transient error on upstream 429 status', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 429,
       ok: false,
       headers: { get: vi.fn((name: string) => (name === 'retry-after' ? '30' : null)) },
@@ -169,16 +173,14 @@ describe('AuthorImageStorageService', () => {
   });
 
   it('returns false for empty or invalid URLs', async () => {
-    global.fetch = vi.fn();
-
     await expect(service.saveFromUrl(1, '   ')).resolves.toBe(false);
     await expect(service.saveFromUrl(1, 'not-a-url')).resolves.toBe(false);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('normalizes protocol-relative URLs to https', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
       headers: { get: vi.fn().mockReturnValue('image/jpeg') },
@@ -189,25 +191,13 @@ describe('AuthorImageStorageService', () => {
     } as never);
 
     await expect(service.saveFromUrl(3, '//cdn.example.com/a.jpg')).resolves.toBe(true);
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.stringContaining('https://cdn.example.com/a.jpg'),
-      expect.objectContaining({ redirect: 'manual' }),
-    );
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('https://cdn.example.com/a.jpg'), expect.objectContaining({ redirect: 'manual' }));
   });
 
   it('returns false for non-image responses, missing bodies, and non-ok statuses', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi
-      .fn()
-      .mockResolvedValueOnce({
-        status: 200,
-        ok: true,
-        headers: { get: vi.fn().mockReturnValue('application/json') },
-        body: (async function* () {
-          await Promise.resolve();
-          yield Buffer.from('{}');
-        })(),
-      } as never)
+    fetchMock
+      .mockResolvedValueOnce(new Response('{}', { headers: { 'content-type': 'application/json' } }) as never)
       .mockResolvedValueOnce({
         status: 200,
         ok: true,
@@ -227,7 +217,7 @@ describe('AuthorImageStorageService', () => {
 
   it('returns false when image payload exceeds hard size limit', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
       headers: { get: vi.fn().mockReturnValue('image/jpeg') },
@@ -243,7 +233,7 @@ describe('AuthorImageStorageService', () => {
 
   it('returns false on redirects without location', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 302,
       ok: false,
       headers: { get: vi.fn().mockReturnValue(null) },
@@ -254,7 +244,7 @@ describe('AuthorImageStorageService', () => {
 
   it('returns false when redirect location is invalid', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 302,
       ok: false,
       headers: { get: vi.fn((name: string) => (name === 'location' ? 'http://%' : null)) },
@@ -265,7 +255,7 @@ describe('AuthorImageStorageService', () => {
 
   it('throws non-transient error when redirect limit is exceeded', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 302,
       ok: false,
       headers: { get: vi.fn((name: string) => (name === 'location' ? 'https://cdn.example.com/again.jpg' : null)) },
@@ -280,7 +270,7 @@ describe('AuthorImageStorageService', () => {
 
   it('wraps unexpected fetch failures in typed transient errors', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi.fn().mockRejectedValue(new Error('network down'));
+    fetchMock.mockRejectedValue(new Error('network down'));
 
     await expect(service.saveFromUrl(15, 'https://cdn.example.com/image.jpg')).rejects.toMatchObject({
       name: 'AuthorImageStorageError',
@@ -292,16 +282,15 @@ describe('AuthorImageStorageService', () => {
 
   it('rejects URL when DNS resolution fails', async () => {
     vi.mocked(lookup).mockRejectedValueOnce(new Error('dns lookup failed'));
-    global.fetch = vi.fn();
 
     await expect(service.saveFromUrl(15, 'https://cdn.example.com/image.jpg')).resolves.toBe(false);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('parses HTTP-date retry-after values for 5xx failures', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
     const retryAt = new Date(Date.now() + 60_000).toUTCString();
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 503,
       ok: false,
       headers: { get: vi.fn((name: string) => (name === 'retry-after' ? retryAt : null)) },
@@ -317,7 +306,7 @@ describe('AuthorImageStorageService', () => {
 
   it('throws typed error when persist pipeline fails after download', async () => {
     vi.mocked(lookup).mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never);
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
       headers: { get: vi.fn().mockReturnValue('image/jpeg') },
@@ -393,7 +382,7 @@ describe('AuthorImageStorageService', () => {
 
     await rm(existingPhoto);
 
-    global.fetch = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
       headers: { get: vi.fn().mockReturnValue('image/jpeg') },

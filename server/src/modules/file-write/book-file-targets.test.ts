@@ -57,6 +57,37 @@ describe('resolveBookFileTargets', () => {
       expect(resolvePrimaryFileTarget(input({ files, metadata, pattern: '<{series}/>{originalFilename}' }))).toBe('/library/Wired/2024/03.pdf');
     });
 
+    /** With cross-platform sanitizing off nothing else strips a `..` out of a title or an author. */
+    it.each([
+      ['title', { title: '../../../../tmp/escape' }, '{authors}/{title}'],
+      ['title as the whole path', { title: '../../tmp/escape' }, '{title}'],
+      ['title in a folder segment', { title: '../..' }, '{title}/{originalFilename}'],
+    ])('refuses a %s that climbs out of the library folder', (_name, patch, pattern) => {
+      const base = input();
+      const files = [{ id: 1, absolutePath: '/library/old/book.epub', format: 'epub', role: 'content', sortOrder: null }];
+
+      expect(resolveBookFileTargets({ ...base, files, pattern, metadata: { ...base.metadata, ...patch } }).size).toBe(0);
+    });
+
+    it('refuses an author that climbs out of the library folder', () => {
+      expect(resolvePrimaryFileTarget(input({ authors: ['../../../../tmp'], pattern: '{authors}/{title}' }))).toBeNull();
+    });
+
+    it('keeps a sibling that would leave the library folder where the primary file puts it', () => {
+      const files: TargetBookFile[] = [
+        { id: 1, absolutePath: '/library/old/book.epub', format: 'epub', role: 'content', sortOrder: null },
+        { id: 2, absolutePath: '/library/old/book.pdf', format: 'pdf', role: 'content', sortOrder: null },
+      ];
+
+      const targets = resolveBookFileTargets(input({ files, pattern: '{authors}/{title}' }));
+
+      for (const target of targets.values()) expect(target.startsWith('/library/')).toBe(true);
+    });
+
+    it('still allows a dotted name that stays inside the library folder', () => {
+      expect(resolvePrimaryFileTarget(input({ metadata: { ...input().metadata, title: 'Vol..2' } }))).toBe('/library/Author/Vol..2.epub');
+    });
+
     it('returns nothing when the pattern resolves to empty', () => {
       expect(resolveBookFileTargets(input({ pattern: '<{series}>' })).size).toBe(0);
     });
