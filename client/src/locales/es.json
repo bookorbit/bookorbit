@@ -19,6 +19,10 @@
     "show": "Mostrar",
     "hide": "Ocultar",
     "undo": "Deshacer",
+    "appStores": {
+      "appStore": "Descargar en la App Store",
+      "googlePlay": "Descargar en Google Play"
+    },
     "pagination": {
       "label": "Paginación",
       "pageOf": "Página {page} de {totalPages}",
@@ -547,6 +551,9 @@
           "label": "Mostrar solicitudes de libros",
           "hint": "Mostrar páginas de solicitudes, peticiones y ajustes en esta cuenta. Las solicitudes existentes siguen ejecutándose cuando se ocultan.",
           "saveFailed": "No se pudo actualizar la visibilidad de las solicitudes de libros"
+        },
+        "ratings": {
+          "title": "Valoraciones"
         }
       },
       "icons": {
@@ -596,6 +603,7 @@
       },
       "libraryVisibility": {
         "librariesLabel": "Bibliotecas",
+        "showEverywhere": "Mostrar en todas partes",
         "syncLabel": "Sincronizar",
         "places": {
           "shelves": {
@@ -11070,7 +11078,12 @@
         "currentlyReading": "Actualmente leyendo",
         "readingGoal": "Meta de lectura",
         "monthlyChallenge": "Reto mensual",
-        "highlightOfTheDay": "Lo más destacado del día"
+        "highlightOfTheDay": "Lo más destacado del día",
+        "yourWeek": "Tu semana",
+        "yourAuthors": "Tus autores"
+      },
+      "widgetDescriptions": {
+        "yourAuthors": "Tus libros de los autores que más lees."
       },
       "shelfNames": {
         "recentlyAdded": "Añadido recientemente",
@@ -11121,10 +11134,27 @@
         "title": "Lo más destacado del día",
         "empty": "Destaca pasajes mientras lees para verlos aquí"
       },
+      "pickForMe": {
+        "reasons": {
+          "longestWait": "{count, plural, one {# día en tu biblioteca, más tiempo que cualquier otro} other {# días en tu biblioteca, más que cualquier otro}}"
+        }
+      },
       "readingGoal": {
         "setGoal": "Establecer objetivo",
         "booksPerYear": "Libros por año",
-        "editGoal": "Editar objetivo"
+        "editGoal": "Editar objetivo",
+        "yearTitle": "Objetivo de {year}"
+      },
+      "readingStreak": {
+        "shortTitle": "Racha"
+      },
+      "yourAuthors": {
+        "unread": "{unread} sin leer de {total}",
+        "authors": "Autores",
+        "empty": "Los autores que más has leído se muestran aquí."
+      },
+      "yourWeek": {
+        "title": "Tu semana"
       }
     }
   },
@@ -14287,6 +14317,19 @@
         "emptyDescriptionWithAppleClients": "Lee en la web, la aplicación iOS, Apple Watch, KOReader o Kobo para ver tu división de fuentes.",
         "emptyDescriptionWithNativeClients": "Lee en la web, en la app para iOS o Android, en el Apple Watch, en KOReader o en Kobo para ver el desglose de tus fuentes."
       }
+    },
+    "myReading": {
+      "band": {
+        "streak": "Racha actual"
+      },
+      "calendar": {
+        "longestStreak": "Racha más larga {value}"
+      },
+      "genres": {
+        "empty": {
+          "text": "Géneros, luego autores, luego libros, ordenados por tiempo."
+        }
+      }
     }
   },
   "tools": {
@@ -15861,7 +15904,10 @@
   "setupOverview": {
     "out": {
       "links": {
-        "kobo": "Kobo"
+        "kobo": "Kobo",
+        "koreader": "KOReader",
+        "opds": "OPDS",
+        "email": "Email"
       }
     }
   }

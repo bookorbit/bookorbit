@@ -19,6 +19,10 @@
     "show": "Показать",
     "hide": "Скрыть",
     "undo": "Отменить",
+    "appStores": {
+      "appStore": "Скачать в App Store",
+      "googlePlay": "Скачайте в Google Play"
+    },
     "pagination": {
       "label": "Нумерация страниц",
       "pageOf": "Страница {page} из {totalPages}",
@@ -26,6 +30,18 @@
       "nextPage": "Следующая страница",
       "goToPage": "Перейти на страницу {page}"
     }
+  },
+  "discover": {
+    "settings": {
+      "enable": "Включить обнаружение",
+      "sources": "Источники",
+      "audible": "Идентификатор Audible",
+      "audibleHint": "Связанные аудиокниги из каталога Audible.",
+      "book": "Подробности о книге",
+      "dashboard": "Панель"
+    },
+    "muteSeries": "Скрыть эту серию",
+    "setAside": "Не использовать"
   },
   "settings": {
     "privacySharing": {
@@ -15916,6 +15932,13 @@
         "emptyDescription": "Читайте в веб-версии, KOReader или Kobo, чтобы увидеть распределение по источникам.",
         "emptyDescriptionWithAppleClients": "Читайте в веб-версии, приложении для iOS, Apple Watch, KOReader или Kobo, чтобы увидеть распределение по источникам.",
         "emptyDescriptionWithNativeClients": "Читайте в веб-версии, приложениях для iOS и Android, Apple Watch, KOReader или Kobo, чтобы увидеть распределение по источникам."
+      }
+    },
+    "myReading": {
+      "finished": {
+        "series": {
+          "goal": "Цель"
+        }
       }
     }
   },

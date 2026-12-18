@@ -103,9 +103,17 @@
       },
       "theme": {
         "title": "Tema",
+        "style": {
+          "nostalgia": {
+            "description": "Latar netral, tipe sistem, panel datar, dan kilau di bagian atas."
+          }
+        },
         "colorScheme": {
           "label": "Skema warna",
           "hint": "Antarmuka cerah atau gelap"
+        },
+        "glowTexture": {
+          "hint": "Gambar tersebut berada di bawah pendar bagian atas. Gambar itu memudar seiring dengan pendar tersebut, sehingga jangkauan yang lebih jauh akan menampilkan bagian gambar yang lebih banyak."
         },
         "accents": {
           "grey": "Abu-abu",
@@ -177,7 +185,10 @@
         },
         "cornerRadius": {
           "label": "Corner radius",
-          "hint": "Roundness of cards and UI elements"
+          "hint": "Roundness of cards and UI elements",
+          "options": {
+            "sharp": "Tajam"
+          }
         },
         "surfaceBrightness": {
           "label": "Surface brightness",
@@ -189,6 +200,13 @@
       },
       "storage": {
         "active": "Aktif"
+      },
+      "bookCovers": {
+        "detailCoverTint": {
+          "single": {
+            "hint": "Warna cover yang dominan saja"
+          }
+        }
       }
     }
   }

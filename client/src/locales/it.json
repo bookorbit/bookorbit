@@ -547,6 +547,12 @@
           "label": "Mostra le richieste di libri",
           "hint": "Mostra pagine di richiesta, richieste e impostazioni in questo account. Le richieste esistenti continuano a essere eseguite quando sono nascoste.",
           "saveFailed": "Impossibile aggiornare la visibilità delle richieste di libri"
+        },
+        "ratings": {
+          "title": "Valutazioni",
+          "cawpile": {
+            "label": "Valuta con CAWPILE"
+          }
         }
       },
       "icons": {
@@ -7436,7 +7442,12 @@
         "job_active": "È già in corso un processo.",
         "choose-epub": "Scegli quale EPUB usare dal menu del libro.",
         "choose-language": "Scegli una lingua dal menu del libro.",
-        "unsupported_language": "Il modello vocale non supporta questa lingua."
+        "unsupported_language": "Il modello vocale non supporta questa lingua.",
+        "library_read_only": "La libreria è in sola lettura.",
+        "already-guide": "Ha già una guida alla storia.",
+        "no-story-text": "Nessun file ebook supportato.",
+        "same-story-text": "Un altro libro selezionato ha lo stesso testo.",
+        "too-short": "Il testo del libro è troppo breve."
       }
     },
     "refreshMetadata": {
