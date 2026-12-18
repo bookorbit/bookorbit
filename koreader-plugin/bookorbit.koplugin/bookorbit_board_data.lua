@@ -25,6 +25,7 @@ local BoardData = {}
 
 local DAY = 86400
 local LOCAL_TTL = 120
+local FORECAST_DAYS = 14
 -- The heatmap shows 52 whole weeks, Sunday to Saturday, ending with the week
 -- that holds today.
 BoardData.HEATMAP_DAYS = 364
@@ -217,18 +218,20 @@ function BoardData.forecast(book, md5, now)
     local key = md5 .. ":" .. dateKey(now)
     local pace = pace_cache[key]
     if pace == nil then
-        pace = BookOrbitStatsReader.getBookPace(md5, 14) or false
+        pace = BookOrbitStatsReader.getBookPace(md5, FORECAST_DAYS, now) or false
         pace_cache[key] = pace
     end
-    if not pace or not pace.seconds_per_page or not pace.total_pages or pace.total_pages <= 0 then return nil end
+    if not pace or not pace.first_read or not pace.seconds_per_page or not pace.total_pages or pace.total_pages <= 0 then return nil end
     local progress = (tonumber(book.progressPercentage) or 0) / 100
     local pages_left = math.max(0, pace.total_pages * (1 - progress))
     local minutes_left = pages_left * pace.seconds_per_page / 60
-    -- Average over the last two weeks, at least five minutes a day, so a book
-    -- read in one sitting does not forecast as finishing today forever.
-    local per_day = math.max(5, pace.recent_seconds / 60 / 14)
+    local today = dayStart(now)
+    -- Round across daylight saving changes, and include the first reading day.
+    local days_since_start = math.floor((today - dayStart(pace.first_read)) / DAY + 0.5)
+    local pace_days = math.min(FORECAST_DAYS, math.max(1, days_since_start + 1))
+    local per_day = math.max(5, pace.recent_seconds / 60 / pace_days)
     local days_out = math.max(0, math.ceil(minutes_left / per_day) - 1)
-    local finish = dayStart(now) + days_out * DAY + 12 * 3600
+    local finish = today + days_out * DAY + 12 * 3600
     return {
         book = book,
         minutes_left = minutes_left,
