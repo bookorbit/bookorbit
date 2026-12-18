@@ -475,6 +475,45 @@ describe('App settings OIDC contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, (
   });
 
   describe('OIDC app-settings contract', () => {
+    it('refuses every provider admin route to a non-superuser holding manage_app_settings', async () => {
+      const delegated = await createLocalUser(ctx.db);
+      await ctx.db.insert(schema.userPermissions).values({ userId: delegated.userId, permissionName: Permission.ManageAppSettings });
+      const session = await login(ctx.app, delegated.username, delegated.password);
+      const headers = authHeader(session.accessToken);
+
+      const slug = 'delegated-takeover';
+      const attempts: Array<{ method: 'GET' | 'POST' | 'PUT' | 'DELETE'; url: string; payload?: object }> = [
+        { method: 'GET', url: '/api/v1/app-settings/oidc/providers' },
+        { method: 'GET', url: `/api/v1/app-settings/oidc/providers/${DEFAULT_SLUG}` },
+        {
+          method: 'POST',
+          url: '/api/v1/app-settings/oidc/providers',
+          payload: buildOidcConfig({ slug, autoProvision: { enabled: true, allowLocalLinking: true, defaultPermissionNames: [] } }),
+        },
+        { method: 'PUT', url: `/api/v1/app-settings/oidc/providers/${DEFAULT_SLUG}`, payload: { enabled: false } },
+        { method: 'DELETE', url: `/api/v1/app-settings/oidc/providers/${DEFAULT_SLUG}` },
+        { method: 'POST', url: `/api/v1/app-settings/oidc/providers/${DEFAULT_SLUG}/test` },
+        { method: 'PUT', url: '/api/v1/app-settings/oidc/providers/reorder', payload: { slugs: [DEFAULT_SLUG] } },
+        { method: 'GET', url: `/api/v1/app-settings/oidc/providers/${DEFAULT_SLUG}/group-mappings` },
+        {
+          method: 'POST',
+          url: `/api/v1/app-settings/oidc/providers/${DEFAULT_SLUG}/group-mappings`,
+          payload: { oidcGroupClaim: 'staff', permissionName: Permission.KoboSync },
+        },
+      ];
+
+      for (const attempt of attempts) {
+        const response = await ctx.app.inject({ ...attempt, headers });
+        expect(response.statusCode, `${attempt.method} ${attempt.url}`).toBe(403);
+      }
+
+      const created = await ctx.db.query.oidcProviders.findFirst({ where: eq(schema.oidcProviders.slug, slug) });
+      expect(created).toBeUndefined();
+
+      const publicResponse = await ctx.app.inject({ method: 'GET', url: '/api/v1/app-settings/oidc/providers/public', headers });
+      expect(publicResponse.statusCode).toBe(200);
+    });
+
     it('stores admin config, exposes the public subset, masks the secret, and tests discovery', async () => {
       const limitedUser = await createLocalUser(ctx.db);
       const limitedSession = await login(ctx.app, limitedUser.username, limitedUser.password);

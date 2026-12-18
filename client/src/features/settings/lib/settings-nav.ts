@@ -527,7 +527,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
             descriptionKey: 'settings.nav.descriptions.oidc',
             icon: ShieldCheck,
             keywords: 'oidc sso single sign on auth provider claims',
-            isVisible: anyPermission('manage_app_settings'),
+            isVisible: superuserOnly,
           },
           {
             id: 'admin-api-keys',

@@ -226,10 +226,12 @@ describe('SettingsNav', () => {
       expect(itemLabels(superuser)).toContain('Audit Log')
     })
 
-    it('shows single sign-on and server fonts with manage_app_settings', () => {
-      const wrapper = mountNav({ perms: ['manage_app_settings'], routeName: 'settings-admin-oidc' })
-      expect(childLabels(wrapper)).toContain('OIDC / SSO')
-      expect(itemLabels(wrapper)).toContain('Server Fonts')
+    it('keeps single sign-on for superusers and shows server fonts with manage_app_settings', () => {
+      const delegated = mountNav({ perms: ['manage_app_settings'], routeName: 'settings-admin-oidc' })
+      expect(childLabels(delegated)).not.toContain('OIDC / SSO')
+      expect(itemLabels(delegated)).toContain('Server Fonts')
+
+      expect(childLabels(mountNav({ su: true, routeName: 'settings-admin-oidc' }))).toContain('OIDC / SSO')
     })
 
     it('drops the access row entirely when no child is reachable', () => {

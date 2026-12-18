@@ -893,6 +893,9 @@ class Loader {
         item.mediaType = MIME.HTML
         doc = new DOMParser().parseFromString(str, item.mediaType)
       }
+      // The app's CSP already refuses a book's inline and blob: scripts, but not one at a same-origin
+      // URL such as the server's own book-file route, which would run with the reader's session.
+      for (const el of doc.querySelectorAll('script')) el.remove()
       // replace hrefs in XML processing instructions
       // this is mainly for SVGs that use xml-stylesheet
       if ([MIME.XHTML, MIME.SVG].includes(item.mediaType)) {
