@@ -170,6 +170,43 @@ describe('GoodreadsMapper', () => {
     expect(result?.authors).toEqual(['Implicit Author']);
   });
 
+  it('keeps the primary author first and adds only distinct secondary authors', () => {
+    const mockState = {
+      'Book:kca:12070': {
+        title: 'Good Omens',
+        primaryContributorEdge: { node: { __ref: 'Contributor:kca:gaiman' }, role: 'Author' },
+        secondaryContributorEdges: [
+          { node: { __ref: 'Contributor:kca:pratchett' }, role: 'Author' },
+          { node: { __ref: 'Contributor:kca:translator' }, role: 'Translator' },
+          { node: { __ref: 'Contributor:kca:gaiman' }, role: 'Author' },
+          { node: { __ref: 'Contributor:kca:missing' }, role: 'Author' },
+        ],
+      },
+      'Contributor:kca:gaiman': { name: 'Neil Gaiman' },
+      'Contributor:kca:pratchett': { name: 'Terry Pratchett' },
+      'Contributor:kca:translator': { name: 'The Translator' },
+    };
+
+    const result = mapGoodreadsApolloState(mockState, '12070');
+
+    expect(result?.authors).toEqual(['Neil Gaiman', 'Terry Pratchett']);
+  });
+
+  it('prefers a linked secondary author when the primary contributor is missing', () => {
+    const mockState = {
+      'Book:kca:1': {
+        title: 'Test Book',
+        secondaryContributorEdges: [{ node: { __ref: 'Contributor:kca:author' }, role: 'Author' }],
+      },
+      'Contributor:kca:unrelated': { name: 'Unrelated Contributor' },
+      'Contributor:kca:author': { name: 'Linked Author' },
+    };
+
+    const result = mapGoodreadsApolloState(mockState, '1');
+
+    expect(result?.authors).toEqual(['Linked Author']);
+  });
+
   it('should normalize "null" strings to undefined', () => {
     const mockState = {
       'Book:kca:1': {

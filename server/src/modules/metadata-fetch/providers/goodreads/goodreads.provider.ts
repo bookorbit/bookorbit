@@ -52,7 +52,7 @@ export class GoodreadsProvider implements IdentifiableProvider {
   private readonly logger = new Logger(GoodreadsProvider.name);
 
   readonly cache: ProviderCacheSpec<MetadataSearchParams> = {
-    version: 1,
+    version: 2,
     trustEmpty: false,
     context: async () => providerCacheContext((await this.providerConfig.getConfig()).goodreads.enabled),
     // An ISBN picks the query, but title and author still rank what autocomplete returns for it.
