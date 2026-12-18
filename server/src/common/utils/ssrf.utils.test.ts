@@ -219,6 +219,15 @@ describe('IPv6 addresses that carry an IPv4 address', () => {
     }
   });
 
+  /** Teredo hides the IPv4 address it reaches, and nothing legitimate is served from it. */
+  it('refuses the Teredo prefix whatever follows it', async () => {
+    for (const address of ['2001:0:4136:e378:8000:63bf:3f57:fefe', '2001::1', '2001:0:c000:201::3f57:fefe']) {
+      expect(isPrivateOrLocalAddress(address)).toBe(true);
+      expect(isLinkLocalOrMetadataAddress(address)).toBe(true);
+      await expect(ensureSafeUrl(`http://[${address}]/`)).rejects.toBeInstanceOf(PrivateAddressException);
+    }
+  });
+
   it('leaves ordinary public IPv6 addresses alone', () => {
     for (const address of ['2606:4700::1111', '2001:4860:4860::8888', '2a00:1450:4001:80e::200e', '64:ff9c::a00:1', '2003:a00:1::1']) {
       expect(isPrivateOrLocalAddress(address)).toBe(false);
