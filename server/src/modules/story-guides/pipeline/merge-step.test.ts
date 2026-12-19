@@ -177,3 +177,42 @@ it('merges canonical French spellings while preserving their spans and keeping d
   expect(step.fingerprint(french, unit)).not.toBe(step.fingerprint(english, unit));
   expect(step.fingerprint(ctx('es'), unit)).toBe(step.fingerprint(english, unit));
 });
+
+it.each(['NFC', 'NFD'] as const)('merges through a French alias across canonical spellings with %s first', (form) => {
+  const other = form === 'NFC' ? 'NFD' : 'NFC';
+  const first = 'Étoile'.normalize(form);
+  const alias = 'Étoile'.normalize(other);
+  const text = syntheticText([[`🌟 ${first} sort.`], [`Le Guet, alias ${alias}, salue Etoile.`]]);
+  const names = syntheticNames(text, {
+    c1p1: [[first, [], 'group']],
+    c2p1: [
+      ['Le Guet', [alias], 'group'],
+      ['Etoile', [], 'group'],
+    ],
+  });
+  const result = mergeNames(text.passages, names, storyLexicon('fr'));
+  expect(result.entities.map(({ name, passages }) => [name, passages])).toEqual([
+    [first, ['c1p1', 'c2p1']],
+    ['Etoile', ['c2p1']],
+  ]);
+  expect(result.entities[0].names.map(({ at }) => at)).toEqual([
+    { passage: 'c1p1', offset: text.passages[0].text.indexOf(first), text: first },
+    { passage: 'c2p1', offset: 0, text: 'Le Guet' },
+    { passage: 'c2p1', offset: text.passages[1].text.indexOf(alias), text: alias },
+  ]);
+});
+
+it('does not join through a canonically shared French alias with two owners', () => {
+  const alternate = 'E\u0301toile';
+  const text = syntheticText([['La Ronde, alias Étoile, arrive.'], [`Le Guet, alias ${alternate}, sort.`], ['Étoile attend.']]);
+  const names = syntheticNames(text, {
+    c1p1: [['La Ronde', ['Étoile'], 'group']],
+    c2p1: [['Le Guet', [alternate], 'group']],
+    c3p1: [['Étoile', [], 'group']],
+  });
+  expect(mergeNames(text.passages, names, storyLexicon('fr')).entities.map(({ name, passages }) => [name, passages])).toEqual([
+    ['La Ronde', ['c1p1']],
+    ['Le Guet', ['c2p1']],
+    ['Étoile', ['c3p1']],
+  ]);
+});
