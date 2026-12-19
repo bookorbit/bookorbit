@@ -128,9 +128,8 @@ export class RemarkableProgressSyncService {
           doc.lastOpenedAt ?? undefined,
         );
 
-        await this.repo.updateSyncedBookProgress(link.id, pageNumber, percentage, syncedAt);
-
         if (applied) {
+          await this.repo.updateSyncedBookProgress(link.id, pageNumber, percentage, syncedAt);
           updatedCount += 1;
         } else {
           skippedCount += 1;

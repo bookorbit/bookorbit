@@ -122,4 +122,41 @@ describe('RemarkableProgressSyncService', () => {
     expect(bookService.saveProgress).toHaveBeenCalledWith(1, 15, { source: 'text', pageNumber: 10, percentage: 25 }, user, expect.any(Date));
     expect(result.updatedCount).toBe(1);
   });
+
+  it('does not update synced book progress record when saveProgress returns false (superseded)', async () => {
+    vi.mocked(bookService.saveProgress).mockResolvedValue(false);
+    vi.mocked(ssh.readDocumentProgress).mockResolvedValue([
+      {
+        remoteId: 'uuid-1',
+        visibleName: 'Topolino #1735',
+        lastOpenedPage: 10,
+        totalPages: 100,
+        lastOpenedAt: new Date('2026-12-19T18:00:00Z'),
+        fileType: 'pdf',
+      },
+    ]);
+    vi.mocked(repo.findSyncedBooksByUser).mockResolvedValue([
+      {
+        id: 10,
+        userId: 1,
+        bookId: 95,
+        fileId: 120,
+        remoteId: 'uuid-1',
+        visibleName: 'Topolino #1735',
+        transportMode: 'ssh',
+        lastSyncedPage: 50,
+        lastSyncedPercentage: 50,
+        lastSyncedAt: new Date('2026-12-19T20:00:00Z'),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+
+    const result = await service.syncFromDevice(user);
+
+    expect(repo.updateSyncedBookProgress).not.toHaveBeenCalled();
+    expect(result.updatedCount).toBe(0);
+    expect(result.skippedCount).toBe(1);
+    expect(result.items[0]?.status).toBe('superseded');
+  });
 });

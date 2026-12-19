@@ -151,10 +151,12 @@ export class RemarkableSshService {
             if (typeof parsed.lastOpenedPage === 'number' && Number.isFinite(parsed.lastOpenedPage)) {
               contentLastOpenedPage = Math.max(0, Math.floor(parsed.lastOpenedPage));
             }
-            const cPagesLen = Array.isArray(parsed.cPages?.pages) ? parsed.cPages.pages.length : 0;
+            const activeCPages = Array.isArray(parsed.cPages?.pages)
+              ? parsed.cPages.pages.filter((page) => !(typeof page === 'object' && page !== null && (page as { deleted?: unknown }).deleted))
+              : null;
             const pagesLen = Array.isArray(parsed.pages) ? parsed.pages.length : 0;
             const declared = typeof parsed.pageCount === 'number' && parsed.pageCount > 0 ? Math.floor(parsed.pageCount) : 0;
-            const bestTotal = Math.max(cPagesLen, pagesLen, declared);
+            const bestTotal = activeCPages && activeCPages.length > 0 ? activeCPages.length : Math.max(pagesLen, declared);
             contentPageCount = bestTotal > 0 ? bestTotal : null;
           } catch {
             // Content file missing or unreadable; fall back to metadata only.
