@@ -154,7 +154,12 @@ defineExpose({ scroll })
       >
         <BookCoverSurface
           class="book-cover-surface--spine-fitted relative w-full rounded-sm overflow-hidden transition-transform duration-150 group-hover:[transform:var(--cover-hover-transform)] motion-reduce:group-hover:[transform:none]"
-          :class="isCurrent(book) ? 'outline-2 outline-offset-2 outline-primary' : ''"
+          :class="
+            isCurrent(book) && [
+              'outline-2 outline-offset-2 outline-primary has-[.book-cover-artwork-frame--natural]:outline-none',
+              '[&_.book-cover-artwork-frame--natural]:outline-2 [&_.book-cover-artwork-frame--natural]:outline-offset-2 [&_.book-cover-artwork-frame--natural]:outline-primary',
+            ]
+          "
           :interactive="true"
           :disable-spine="isAudiobook(book)"
           :is-comic="isComic(book)"
