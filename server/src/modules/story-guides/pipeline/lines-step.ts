@@ -133,12 +133,19 @@ export function linesRequest(rows: readonly LinesRow[], lexicon: StoryLexicon = 
   return { system: linesSystem(lexicon), user: linesUser(rows), maxOutputTokens: LINES_MAX_OUTPUT_TOKENS, effort: 'medium' };
 }
 
+function lineKey(name: string, lexicon: StoryLexicon): string {
+  const key = nameKey(name);
+  return lexicon.canonicalNameMatches ? lexicon.nameFold(key) : key;
+}
+
 /** The answer's lines by name key, or null when it has no `lines` object. */
-export function readLinesAnswer(answer: Record<string, unknown>): Map<string, string> | null {
+export function readLinesAnswer(answer: Record<string, unknown>, lexicon: StoryLexicon = ENGLISH_STORY_LEXICON): Map<string, string> | null {
   const lines = answer.lines;
   if (lines === null || typeof lines !== 'object' || Array.isArray(lines)) return null;
   return new Map(
-    Object.entries(lines as Record<string, unknown>).flatMap(([name, line]) => (typeof line === 'string' ? [[nameKey(name), line] as const] : [])),
+    Object.entries(lines as Record<string, unknown>).flatMap(([name, line]) =>
+      typeof line === 'string' ? [[lineKey(name, lexicon), line] as const] : [],
+    ),
   );
 }
 
@@ -235,7 +242,7 @@ export function lineProblem(line: string, names: LineNames): { reason: StoryLine
   if (named.length > 0) return { reason: 'names-later-entity', detail: `names ${named.join(', ')}, who the notes have not introduced yet` };
   if (splitWords(line).length > LINE_WORDS) return { reason: 'too-long', detail: 'is longer than twelve words' };
   const lexicon = names.lexicon ?? ENGLISH_STORY_LEXICON;
-  if (lexicon.hedge.test(line)) return { reason: 'hedged', detail: 'hedges with "or"' };
+  if (lexicon.hedge.test(line)) return { reason: 'hedged', detail: lexicon.language === 'fr' ? 'uses an uncertainty marker' : 'hedges with "or"' };
   if (lexicon.narrator.test(line)) return { reason: 'narrator', detail: 'says "the narrator" instead of a name' };
   return null;
 }
@@ -273,13 +280,13 @@ export async function writeLines(
   const result: StoryLinesResult = { through, lines: [], dropped: [], rewritten: 0 };
   if (rows.length === 0) return result;
   const lexicon = later.lexicon ?? ENGLISH_STORY_LEXICON;
-  const answer = await askForJson(ctx, linesRequest(rows, lexicon), readLinesAnswer);
+  const answer = await askForJson(ctx, linesRequest(rows, lexicon), (answer) => readLinesAnswer(answer, lexicon));
   const failed: { row: LinesRow; line: string; detail: string; reason: StoryLineDropReason }[] = [];
   const accept = (row: LinesRow, line: string) => {
     if (line !== row.current) result.lines.push({ entity: row.entity, name: row.name, text: line });
   };
   for (const row of rows) {
-    const line = answer.get(nameKey(row.name))?.trim();
+    const line = answer.get(lineKey(row.name, lexicon))?.trim();
     if (!line || isPlaceholder(line, lexicon)) continue;
     const problem = lineProblem(line, later);
     if (problem) failed.push({ row, line, ...problem });
@@ -290,9 +297,9 @@ export async function writeLines(
   result.rewritten = failed.length;
   const reply = await ctx.complete(linesRewriteRequest(rows, failed, lexicon));
   const parsed = parseJsonReply(reply.text);
-  const rewritten = (parsed && readLinesAnswer(parsed)) ?? new Map<string, string>();
+  const rewritten = (parsed && readLinesAnswer(parsed, lexicon)) ?? new Map<string, string>();
   for (const item of failed) {
-    const line = rewritten.get(nameKey(item.row.name))?.trim();
+    const line = rewritten.get(lineKey(item.row.name, lexicon))?.trim();
     const problem = line && !isPlaceholder(line, lexicon) ? lineProblem(line, later) : null;
     if (line && !isPlaceholder(line, lexicon) && !problem) accept(item.row, line);
     else {
@@ -334,8 +341,11 @@ export function linesAiStep(): AiStep<StoryGuideSubject> {
     units: (ctx) => linesUnits(textResult(ctx)).units.map((unit) => ({ id: unit.id })),
     fingerprint: (ctx, unit) => {
       const { rows } = prepare(ctx, unit.id);
-      const request = linesRequest(rows, storyLexicon(ctx.subject.text.language));
-      return hashOf('lines', unit.id, request.system, request.user);
+      const lexicon = storyLexicon(ctx.subject.text.language);
+      const request = linesRequest(rows, lexicon);
+      return lexicon.language === 'fr'
+        ? hashOf('lines', unit.id, request.system, request.user, 'fr-validation-2')
+        : hashOf('lines', unit.id, request.system, request.user);
     },
     async run(ctx, unit) {
       const { unit: linesUnit, text, merge, rows } = prepare(ctx, unit.id);

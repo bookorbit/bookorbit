@@ -525,7 +525,7 @@ export const FRENCH_STORY_LEXICON: StoryLexicon = {
   thirdPerson: new RegExp(`${WORD_EDGE}(?:il|elle|ils|elles|lui|eux|leur|leurs|son|sa|ses)${WORD_EDGE}`, 'giu'),
   aliasCue: new RegExp(`${WORD_EDGE}(?:${EN_ALIAS_CUE}|${FR_ALIAS_CUE})${WORD_EDGE}`, 'iu'),
   narrator: new RegExp(`${WORD_EDGE}(?:the narrator|(?:le |la )?narrat(?:eur|rice))${WORD_EDGE}`, 'iu'),
-  hedge: new RegExp(`${WORD_EDGE}(?:or|ou|peut-être|il se peut|semble|semblait)${WORD_EDGE}`, 'iu'),
+  hedge: new RegExp(`${WORD_EDGE}(?:ou|peut-être|il se peut|semble|semblait)${WORD_EDGE}`, 'iu'),
   placeholder:
     /^(?:none|unknown|n\/?a|no (?:identity )?line|not (?:stated|known)|aucun(?:e)?|inconnu(?:e)?|non (?:précisé|indiqué|mentionné)(?:e)?|sans objet)$/iu,
   kinTitle: new RegExp(
