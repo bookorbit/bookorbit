@@ -185,21 +185,18 @@ export function nameTokens(names: readonly string[], lexicon: StoryLexicon = ENG
   const tokens = new Set<string>();
   for (const name of names) {
     for (const match of straight(name).matchAll(lexicon.nameToken)) {
-      const word = match[0].toLowerCase().replace(/'s$/u, '');
+      const lower = match[0].toLowerCase().replace(/'s$/u, '');
+      const word = lexicon.canonicalNameMatches ? lexicon.nameFold(lower) : lower;
       if (word.length >= 3 && !lexicon.tieStop.has(word)) tokens.add(word);
     }
   }
   return tokens;
 }
 
-function textWords(text: string): Set<string> {
-  return new Set(
-    (
-      straight(text)
-        .toLowerCase()
-        .match(/[\p{L}\p{N}_']+/gu) ?? []
-    ).map((word) => word.replace(/'s$/u, '')),
-  );
+function textWords(text: string, lexicon: StoryLexicon): Set<string> {
+  const lower = straight(text).toLowerCase();
+  const words = lexicon.canonicalNameMatches ? lexicon.nameFold(lower).match(/[\p{L}\p{M}\p{N}_']+/gu) : lower.match(/[\p{L}\p{N}_']+/gu);
+  return new Set((words ?? []).map((word) => word.replace(/'s$/u, '')));
 }
 
 /** The quote in the passage, matched word by word whatever the punctuation and case between; null when absent. */
@@ -267,17 +264,17 @@ export function checkTies(
     else if (a === b) reason = 'points at itself';
     else if (!span) reason = 'quote not in the passage';
     else {
-      const quoteWords = textWords(text.slice(span[0], span[1]));
+      const quoteWords = textWords(text.slice(span[0], span[1]), lexicon);
       const p0 = lastBefore(text, '\n', Math.max(0, lastBefore(text, '\n', span[0]))) + 1;
       const p1 = text.indexOf('\n', span[1]);
       const paragraphEnd = p1 >= 0 ? p1 : text.length;
-      const paragraphWords = textWords(text.slice(p0, paragraphEnd));
+      const paragraphWords = textWords(text.slice(p0, paragraphEnd), lexicon);
       let ta = nameTokens(cast.namesOf.get(a)!, lexicon);
       let tb = nameTokens(cast.namesOf.get(b)!, lexicon);
       const me = cast.narrator && cast.namesOf.has(cast.narrator) ? nameTokens(cast.namesOf.get(cast.narrator)!, lexicon) : new Set<string>();
       if (me.size > 0 && overlaps(me, ta)) ta = new Set([...ta, ...lexicon.firstPersonWords]);
       if (me.size > 0 && overlaps(me, tb)) tb = new Set([...tb, ...lexicon.firstPersonWords]);
-      const wideWords = textWords(text.slice(Math.max(0, span[0] - TIE_WINDOW), paragraphEnd));
+      const wideWords = textWords(text.slice(Math.max(0, span[0] - TIE_WINDOW), paragraphEnd), lexicon);
       const inA = namedBy(ta, lexicon.nameInflection);
       const inB = namedBy(tb, lexicon.nameInflection);
       if (inA(quoteWords) && inB(quoteWords)) evidence = 'quote';
@@ -435,7 +432,9 @@ export function tiesAiStep(): AiStep<StoryGuideSubject> {
     fingerprint: (ctx, unit) => {
       const { passage, cast } = prepare(ctx, unit.id);
       const request = tiesRequest(passage.text, cast);
-      return cast.lexicon?.language === 'fr' ? hashOf('ties', request.system, request.user, 'fr') : hashOf('ties', request.system, request.user);
+      return cast.lexicon?.language === 'fr'
+        ? hashOf('ties', request.system, request.user, 'fr-validation-2')
+        : hashOf('ties', request.system, request.user);
     },
     async run(ctx, unit) {
       const { passage, cast, placement } = prepare(ctx, unit.id);

@@ -196,6 +196,7 @@ export function validateEntries(
 ): RawNameEntry[] {
   const inText = passageText.replace(/’/g, "'");
   const inflection = lexicon.nameInflection;
+  const fold = lexicon.canonicalNameMatches ? lexicon.nameFold : (word: string) => word;
   const present = (name: string) =>
     lexicon.canonicalNameMatches
       ? namePattern(name, inflection, 'u', true).test(inText)
@@ -203,26 +204,35 @@ export function validateEntries(
   const checked: RawNameEntry[] = [];
   const people = entries.filter((item) => entryKind(item.kind) === 'character').map((item) => ({ item, own: ownWords(item.name, lexicon) }));
   for (const source of entries) {
-    const entry = { ...source, aliases: [...source.aliases] };
+    // Equivalent spellings of an alias cannot corroborate each other.
+    const spellings = new Set<string>();
+    const aliases = lexicon.canonicalNameMatches
+      ? source.aliases.filter((alias) => {
+          const spelling = fold(alias);
+          if (spellings.has(spelling)) return false;
+          spellings.add(spelling);
+          return true;
+        })
+      : source.aliases;
+    const entry = { ...source, aliases };
     const kept: string[] = [];
     const person = entryKind(entry.kind) === 'character';
     const own = new Set([entry.name, ...entry.aliases].flatMap((name) => ownWords(name, lexicon)));
     const others = people.filter(({ item }) => item !== source);
     for (const alias of entry.aliases) {
-      const parts = splitWords(alias);
+      const parts = splitWords(fold(alias));
       if (!startsUpper(alias) || !present(alias)) continue;
       if (parts.every((word) => lexicon.familyAndRoleWords.has(stripChars(word.toLowerCase(), ".’'")))) continue;
-      if (parts.length === 1 && lexicon.pronouns.has(stripChars(alias.toLowerCase(), ".’'"))) continue;
-      if (person && parts.length === 1 && pluralOfOwnName(alias, own)) continue;
+      if (parts.length === 1 && lexicon.pronouns.has(stripChars(fold(alias.toLowerCase()), ".’'"))) continue;
+      if (person && parts.length === 1 && pluralOfOwnName(fold(alias), own)) continue;
       if (person && namesAnotherPerson(entry, alias, others, lexicon)) continue;
       const honorific = (word: string) => lexicon.honorifics.has(stripChars(word.toLowerCase(), '.'));
       // "Mr. Drebber", or "Kovács úr" where the title follows the name.
       const titled = parts.length !== 2 ? -1 : honorific(parts[0]) ? 1 : lexicon.eitherNameOrder && honorific(parts[1]) ? 0 : -1;
       if (titled >= 0) {
-        const nameWords = new Set(splitWords(entry.name).map((word) => stripChars(word.toLowerCase(), '.')));
-        const others = new Set(
-          entry.aliases.filter((other) => other !== alias).flatMap((other) => splitWords(other).map((word) => stripChars(word.toLowerCase(), '.'))),
-        );
+        const surnameWords = (name: string) => splitWords(fold(name)).map((word) => stripChars(word.toLowerCase(), '.'));
+        const nameWords = new Set(surnameWords(entry.name));
+        const others = new Set(entry.aliases.filter((other) => other !== alias).flatMap(surnameWords));
         const surname = parts[titled].toLowerCase();
         if (!nameWords.has(surname) && !others.has(surname)) continue;
       }
@@ -237,10 +247,18 @@ export function validateEntries(
     if (entry.name) checked.push(entry);
   }
 
-  const key = (name: string) => name.replace(/’/g, "'").replace(/\./g, '').toLowerCase().trim();
+  const key = (name: string) => fold(name.replace(/’/g, "'").replace(/\./g, '').toLowerCase().trim());
   const merged: RawNameEntry[] = [];
   for (const entry of checked) {
-    const home = merged.find((other) => other.aliases.some((alias) => key(alias) === key(entry.name)));
+    const home = merged.find(
+      (other) =>
+        other.aliases.some((alias) => key(alias) === key(entry.name)) ||
+        (lexicon.canonicalNameMatches &&
+          other.name !== entry.name &&
+          fold(other.name) === fold(entry.name) &&
+          other.kind === entry.kind &&
+          other.what === entry.what),
+    );
     if (home) {
       const known = new Set(home.aliases.map(key));
       home.aliases.push(...entry.aliases.filter((alias) => !known.has(key(alias))));
@@ -248,34 +266,48 @@ export function validateEntries(
   }
   const claims = new Map<string, number>();
   for (const entry of merged) for (const alias of new Set(entry.aliases.map(key))) claims.set(alias, (claims.get(alias) ?? 0) + 1);
-  for (const entry of merged) entry.aliases = entry.aliases.filter((alias) => claims.get(key(alias)) === 1 && key(alias) !== key(entry.name));
+  for (const entry of merged) {
+    const seen = new Set([key(entry.name)]);
+    entry.aliases = entry.aliases.filter((alias) => {
+      const match = key(alias);
+      if (claims.get(match) !== 1 || seen.has(match)) return false;
+      if (lexicon.canonicalNameMatches) seen.add(match);
+      return true;
+    });
+  }
   return merged;
 }
 
 const WORDS = /[\p{L}\p{N}_']+/gu;
 
 /** Lowercase words, straight apostrophes, single spaces: how the book's title is compared. */
-export function plainWords(text: string): string {
-  return (text.replace(/’/g, "'").toLowerCase().match(WORDS) ?? []).join(' ');
+export function plainWords(text: string, lexicon: StoryLexicon = ENGLISH_STORY_LEXICON): string {
+  const lower = text.replace(/’/g, "'").toLowerCase();
+  const tokens = lexicon.canonicalNameMatches ? lexicon.nameFold(lower).match(/[\p{L}\p{M}\p{N}_']+/gu) : lower.match(WORDS);
+  return (tokens ?? []).join(' ');
 }
 
 /** The book's author and its whole title are never entries, nor are days and months or a name the model calls none. */
 export function bookFilter(entries: readonly RawNameEntry[], book: NamesBook, lexicon: StoryLexicon = ENGLISH_STORY_LEXICON): RawNameEntry[] {
-  const authorWords = new Set(['by', ...book.authors.flatMap((author) => plainWords(author).split(' ').filter(Boolean))]);
-  const title = plainWords(book.title);
+  const authorWords = new Set(['by', ...book.authors.flatMap((author) => plainWords(author, lexicon).split(' ').filter(Boolean))]);
+  const title = plainWords(book.title, lexicon);
   return entries.filter((entry) => {
     if (entry.kind === 'none') return false;
-    const words = new Set(entry.name.replace(/’/g, "'").toLowerCase().match(WORDS) ?? []);
+    const plain = plainWords(entry.name, lexicon);
+    const words = new Set(plain ? plain.split(' ') : []);
     if (words.size > 0 && [...words].every((word) => authorWords.has(word))) return false;
     if (words.size > 0 && [...words].every((word) => lexicon.connectives.has(word)) && entry.kind !== 'character') return false;
     if (words.size > 0 && [...words].every((word) => lexicon.calendar.has(word))) return false;
-    return !title || plainWords(entry.name) !== title;
+    return !title || plain !== title;
   });
 }
 
 /** An entry named only by a family or role word ("Mom") takes its real alias as its name, or is dropped. */
 export function dropRoleNames(entries: readonly RawNameEntry[], lexicon: StoryLexicon = ENGLISH_STORY_LEXICON): RawNameEntry[] {
-  const roleOnly = (name: string) => splitWords(name).every((word) => lexicon.roleOnly.has(stripChars(word, ".’'").toLowerCase()));
+  const roleOnly = (name: string) =>
+    splitWords(lexicon.canonicalNameMatches ? lexicon.nameFold(name) : name).every((word) =>
+      lexicon.roleOnly.has(stripChars(word, ".’'").toLowerCase()),
+    );
   return entries.flatMap((entry) => {
     if (!roleOnly(entry.name)) return [entry];
     const real = entry.aliases.filter((alias) => !roleOnly(alias));
@@ -311,8 +343,8 @@ export function checkNames(
     return [{ name: entry.name, aliases: entry.aliases.filter((alias) => at[alias]), kind: entryKind(entry.kind), what: entry.what, at }];
   });
   const byName = new Map<string, string>();
-  for (const entry of entries) for (const name of [entry.name, ...entry.aliases]) byName.set(plainWords(name), entry.name);
-  const narrator = toldInFirstPerson(passage.text, lexicon) ? (byName.get(plainWords(answer.narrator ?? '')) ?? null) : null;
+  for (const entry of entries) for (const name of [entry.name, ...entry.aliases]) byName.set(plainWords(name, lexicon), entry.name);
+  const narrator = toldInFirstPerson(passage.text, lexicon) ? (byName.get(plainWords(answer.narrator ?? '', lexicon)) ?? null) : null;
   return { passage: passage.id, chapter: passage.chapter, part: passage.part, narrator, entries };
 }
 
@@ -329,8 +361,11 @@ export function namesAiStep(): AiStep<StoryGuideSubject> {
     dependsOn: ['text'],
     units: (ctx) => textResult(ctx).passages.map((passage) => ({ id: passage.id })),
     fingerprint: (ctx, unit) => {
-      const request = namesRequest(bookOf(ctx.subject), passageById(textResult(ctx), unit.id).text, storyLexicon(ctx.subject.text.language));
-      return hashOf('names', request.system, request.user);
+      const lexicon = storyLexicon(ctx.subject.text.language);
+      const request = namesRequest(bookOf(ctx.subject), passageById(textResult(ctx), unit.id).text, lexicon);
+      return lexicon.language === 'fr'
+        ? hashOf('names', request.system, request.user, 'fr-validation-2')
+        : hashOf('names', request.system, request.user);
     },
     async run(ctx, unit) {
       const book = bookOf(ctx.subject);
