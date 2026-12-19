@@ -13,7 +13,7 @@ interface RmapiEntry {
 
 interface RmapiRawApi {
   getEntries(ref: { id: string; hash: string }): Promise<{ entries: Array<{ id: string; hash: string }> }>;
-  getText(hash: string): Promise<string>;
+  getText(ref: { id: string; hash: string }): Promise<string>;
 }
 
 interface RmapiClient {
@@ -176,7 +176,7 @@ export class RemarkableClientService {
           const { entries } = await api.raw!.getEntries(ref);
           const metaEntry = entries.find((e) => e.id.endsWith('.metadata'));
           if (!metaEntry) return null;
-          const rawText = await api.raw!.getText(metaEntry.hash);
+          const rawText = await api.raw!.getText(metaEntry);
           const parsed = JSON.parse(rawText) as { type?: string; visibleName?: string; parent?: string; deleted?: boolean };
           if (!parsed.type || !parsed.visibleName || parsed.deleted) return null;
           return {
