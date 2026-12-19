@@ -154,23 +154,36 @@ describe('htmlToBlocks script, style and body handling', () => {
 });
 
 // Chapter HTML comes from the EPUB and is not size-capped. Each of these inputs made a regex rescan
-// to the end of the string from every opener (seconds at this size); they now take milliseconds.
+// to the end of the string from every opener (quadratic). Growth is asserted instead of an absolute
+// time because the absolute time depends on the runner: quadratic growth is 16x for a 4x input,
+// linear is 4x, so the bound sits between them with room for timer noise.
 describe('htmlToBlocks on adversarial input', () => {
-  const LIMIT_MS = 500;
-  const timed = (html: string) => {
-    const start = performance.now();
-    const blocks = htmlToBlocks(html);
-    return { blocks, ms: performance.now() - start };
+  const BASE_REPEATS = 10000;
+  const INPUT_GROWTH = 4;
+  const MAX_TIME_GROWTH = 10;
+  const MIN_BASELINE_MS = 1;
+  const RUNS = 3;
+
+  const bestTimeMs = (html: string) => {
+    let best = Infinity;
+    for (let run = 0; run < RUNS; run++) {
+      const start = performance.now();
+      htmlToBlocks(html);
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
   };
 
   it.each([
-    ['unterminated script elements', '<p>x</p><script>'.repeat(40000)],
-    ['script openers with no closing bracket', '<script'.repeat(40000)],
-    ['unterminated style elements', '<p>x</p><style>'.repeat(40000)],
-    ['body openers that never close', '<body>'.repeat(40000)],
-    ['block openers with no closing bracket', '<p '.repeat(40000)],
-  ])('stays linear for %s', (_name, html) => {
-    expect(timed(html).ms).toBeLessThan(LIMIT_MS);
+    ['unterminated script elements', '<p>x</p><script>'],
+    ['script openers with no closing bracket', '<script'],
+    ['unterminated style elements', '<p>x</p><style>'],
+    ['body openers that never close', '<body>'],
+    ['block openers with no closing bracket', '<p '],
+  ])('stays linear for %s', (_name, unit) => {
+    const baseline = bestTimeMs(unit.repeat(BASE_REPEATS));
+    const grown = bestTimeMs(unit.repeat(BASE_REPEATS * INPUT_GROWTH));
+    expect(grown / Math.max(baseline, MIN_BASELINE_MS)).toBeLessThan(MAX_TIME_GROWTH);
   });
 
   it('still returns the text before an unterminated tail', () => {
