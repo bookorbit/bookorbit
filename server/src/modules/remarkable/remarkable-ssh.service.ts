@@ -20,6 +20,17 @@ interface XochitlMetadataEntry {
   visibleName: string;
   parent?: string;
   deleted?: boolean;
+  lastOpened?: string;
+  lastOpenedPage?: number;
+}
+
+export interface RemarkableRemoteDocumentProgress {
+  remoteId: string;
+  visibleName: string;
+  lastOpenedPage: number;
+  totalPages: number | null;
+  lastOpenedAt: Date | null;
+  fileType: string | null;
 }
 
 function buildMetadataJson(visibleName: string, type: 'DocumentType' | 'CollectionType', parent: string): string {
@@ -108,6 +119,72 @@ export class RemarkableSshService {
       const message = sanitizeLogValue(error instanceof Error ? error.message : String(error));
       this.logger.warn(`[remarkable.ssh.list_folders] [fail] userId=${userId} error="${message}" - failed to list folders over SSH`);
       throw new BadGatewayException(`Failed to list folders on reMarkable via SSH: ${message}`);
+    }
+  }
+
+  async readDocumentProgress(userId: number, config: RemarkableSshConfig): Promise<RemarkableRemoteDocumentProgress[]> {
+    const start = Date.now();
+    this.logger.log(`[remarkable.ssh.progress] [start] userId=${userId} host="${sanitizeLogValue(config.host)}" - reading document progress over SSH`);
+    try {
+      const results = await this.withConnection(config, async (conn) => {
+        const sftp = await this.openSftp(conn);
+        const entries = await this.readMetadataEntries(sftp);
+        const docs = entries.filter((entry) => entry.type === 'DocumentType' && !entry.deleted && entry.parent !== 'trash');
+        const out: RemarkableRemoteDocumentProgress[] = [];
+
+        for (const doc of docs) {
+          let contentPageCount: number | null = null;
+          let contentLastOpenedPage: number | null = null;
+          let fileType: string | null = null;
+          try {
+            const rawContent = await this.readSftpFile(sftp, `${REMARKABLE_XOCHITL_DIR}/${doc.id}.content`);
+            const parsed = JSON.parse(rawContent.toString('utf-8')) as {
+              pageCount?: number;
+              lastOpenedPage?: number;
+              fileType?: string;
+              pages?: unknown[];
+              cPages?: { pages?: unknown[] };
+            };
+            if (typeof parsed.fileType === 'string') {
+              fileType = parsed.fileType.toLowerCase();
+            }
+            if (typeof parsed.lastOpenedPage === 'number' && Number.isFinite(parsed.lastOpenedPage)) {
+              contentLastOpenedPage = Math.max(0, Math.floor(parsed.lastOpenedPage));
+            }
+            const cPagesLen = Array.isArray(parsed.cPages?.pages) ? parsed.cPages.pages.length : 0;
+            const pagesLen = Array.isArray(parsed.pages) ? parsed.pages.length : 0;
+            const declared = typeof parsed.pageCount === 'number' && parsed.pageCount > 0 ? Math.floor(parsed.pageCount) : 0;
+            const bestTotal = Math.max(cPagesLen, pagesLen, declared);
+            contentPageCount = bestTotal > 0 ? bestTotal : null;
+          } catch {
+            // Content file missing or unreadable; fall back to metadata only.
+          }
+
+          const metaPage =
+            typeof doc.lastOpenedPage === 'number' && Number.isFinite(doc.lastOpenedPage)
+              ? Math.max(0, Math.floor(doc.lastOpenedPage))
+              : 0;
+          const lastOpenedPage = Math.max(metaPage, contentLastOpenedPage ?? 0);
+          const lastOpenedMs = doc.lastOpened ? Number(doc.lastOpened) : NaN;
+          const lastOpenedAt = Number.isFinite(lastOpenedMs) && lastOpenedMs > 0 ? new Date(lastOpenedMs) : null;
+
+          out.push({
+            remoteId: doc.id,
+            visibleName: doc.visibleName,
+            lastOpenedPage,
+            totalPages: contentPageCount,
+            lastOpenedAt,
+            fileType,
+          });
+        }
+        return out;
+      });
+      this.logger.log(`[remarkable.ssh.progress] [end] userId=${userId} docs=${results.length} durationMs=${Date.now() - start} - progress read complete`);
+      return results;
+    } catch (error) {
+      const message = sanitizeLogValue(error instanceof Error ? error.message : String(error));
+      this.logger.warn(`[remarkable.ssh.progress] [fail] userId=${userId} durationMs=${Date.now() - start} error="${message}" - failed to read progress over SSH`);
+      throw new BadGatewayException(`Failed to read reading progress from reMarkable via SSH: ${message}`);
     }
   }
 
@@ -223,6 +300,8 @@ export class RemarkableSshService {
             visibleName: parsed.visibleName,
             parent: parsed.parent ?? '',
             deleted: Boolean(parsed.deleted),
+            lastOpened: typeof parsed.lastOpened === 'string' ? parsed.lastOpened : undefined,
+            lastOpenedPage: typeof parsed.lastOpenedPage === 'number' ? parsed.lastOpenedPage : undefined,
           });
         }
       } catch {

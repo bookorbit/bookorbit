@@ -4,6 +4,7 @@ import type { RemarkableTransportMode } from '@bookorbit/types';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { PairRemarkableDto, SendToRemarkableDto, UpdateRemarkableSettingsDto } from './dto';
+import { RemarkableProgressSyncService } from './remarkable-progress-sync.service';
 import { RemarkableSendService } from './remarkable-send.service';
 import { RemarkableSettingsService } from './remarkable-settings.service';
 
@@ -16,6 +17,7 @@ export class RemarkableController {
   constructor(
     private readonly settingsService: RemarkableSettingsService,
     private readonly sendService: RemarkableSendService,
+    private readonly progressSyncService: RemarkableProgressSyncService,
   ) {}
 
   @Get('settings')
@@ -51,5 +53,10 @@ export class RemarkableController {
   @Post('send')
   sendBook(@CurrentUser() user: RequestUser, @Body() dto: SendToRemarkableDto) {
     return this.sendService.sendBook(user, dto);
+  }
+
+  @Post('sync-progress')
+  syncProgress(@CurrentUser() user: RequestUser) {
+    return this.progressSyncService.syncFromDevice(user);
   }
 }

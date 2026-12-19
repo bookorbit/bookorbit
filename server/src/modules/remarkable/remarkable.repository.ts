@@ -4,7 +4,7 @@ import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
-import { bookFiles, bookMetadata, books, libraries, remarkableUserSettings, type BookFile, type RemarkableUserSetting } from '../../db/schema';
+import { bookFiles, bookMetadata, books, libraries, remarkableSyncedBooks, remarkableUserSettings, type BookFile, type RemarkableSyncedBook, type RemarkableUserSetting } from '../../db/schema';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -87,5 +87,67 @@ export class RemarkableRepository {
   async findLibraryFormatPriority(libraryId: number): Promise<string[] | null> {
     const [row] = await this.db.select({ formatPriority: libraries.formatPriority }).from(libraries).where(eq(libraries.id, libraryId)).limit(1);
     return (row?.formatPriority as string[] | null | undefined) ?? null;
+  }
+
+  async upsertSyncedBook(data: {
+    userId: number;
+    bookId: number;
+    fileId: number;
+    remoteId: string;
+    visibleName: string;
+    transportMode: string;
+    lastSyncedPage?: number | null;
+    lastSyncedPercentage?: number | null;
+    lastSyncedAt?: Date | null;
+  }): Promise<RemarkableSyncedBook> {
+    const [row] = await this.db
+      .insert(remarkableSyncedBooks)
+      .values(data)
+      .onConflictDoUpdate({
+        target: [remarkableSyncedBooks.userId, remarkableSyncedBooks.fileId],
+        set: {
+          bookId: data.bookId,
+          remoteId: data.remoteId,
+          visibleName: data.visibleName,
+          transportMode: data.transportMode,
+          ...(data.lastSyncedPage !== undefined ? { lastSyncedPage: data.lastSyncedPage } : {}),
+          ...(data.lastSyncedPercentage !== undefined ? { lastSyncedPercentage: data.lastSyncedPercentage } : {}),
+          ...(data.lastSyncedAt !== undefined ? { lastSyncedAt: data.lastSyncedAt } : {}),
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  findSyncedBooksByUser(userId: number): Promise<RemarkableSyncedBook[]> {
+    return this.db.select().from(remarkableSyncedBooks).where(eq(remarkableSyncedBooks.userId, userId));
+  }
+
+  async updateSyncedBookProgress(id: number, page: number, percentage: number, syncedAt: Date): Promise<void> {
+    await this.db
+      .update(remarkableSyncedBooks)
+      .set({
+        lastSyncedPage: page,
+        lastSyncedPercentage: percentage,
+        lastSyncedAt: syncedAt,
+        updatedAt: new Date(),
+      })
+      .where(eq(remarkableSyncedBooks.id, id));
+  }
+
+  async findCandidateBooksForMatching(): Promise<Array<{ bookId: number; fileId: number; title: string | null; absolutePath: string; format: string | null }>> {
+    return this.db
+      .select({
+        bookId: books.id,
+        fileId: bookFiles.id,
+        title: bookMetadata.title,
+        absolutePath: bookFiles.absolutePath,
+        format: bookFiles.format,
+      })
+      .from(bookFiles)
+      .innerJoin(books, eq(books.id, bookFiles.bookId))
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(eq(bookFiles.role, 'content'));
   }
 }

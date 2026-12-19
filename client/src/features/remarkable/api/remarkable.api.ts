@@ -2,6 +2,7 @@ import { api } from '@/lib/api'
 import type {
   RemarkableConnectionTestResult,
   RemarkableFolder,
+  RemarkableProgressSyncResult,
   RemarkableSettings,
   RemarkableTransportMode,
   SendToRemarkablePayload,
@@ -73,5 +74,13 @@ export async function sendBookToRemarkable(payload: SendToRemarkablePayload): Pr
     body: JSON.stringify(payload),
   })
   if (!res.ok) throw new Error(await errorMessage(res, 'Failed to send book to reMarkable'))
+  return res.json()
+}
+
+export async function syncRemarkableProgress(): Promise<RemarkableProgressSyncResult> {
+  const res = await api(`${BASE}/sync-progress`, {
+    method: 'POST',
+  })
+  if (!res.ok) throw new Error(await errorMessage(res, 'Failed to sync progress from reMarkable'))
   return res.json()
 }

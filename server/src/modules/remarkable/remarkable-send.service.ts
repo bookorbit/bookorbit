@@ -94,6 +94,14 @@ export class RemarkableSendService {
               targetFolder,
             });
       const sentAt = new Date();
+      await this.repo.upsertSyncedBook?.({
+        userId: user.id,
+        bookId: book.id,
+        fileId: file.id,
+        remoteId: uploaded.remoteId,
+        visibleName,
+        transportMode: connection.mode,
+      });
       await this.repo.upsertSettings(user.id, { lastSentAt: sentAt, lastError: null });
 
       return {

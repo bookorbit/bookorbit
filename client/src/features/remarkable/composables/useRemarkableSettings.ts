@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import type {
   RemarkableConnectionTestResult,
   RemarkableFolder,
+  RemarkableProgressSyncResult,
   RemarkableSettings,
   RemarkableTransportMode,
   UpdateRemarkableSettingsPayload,
@@ -11,6 +12,7 @@ import {
   fetchRemarkableFolders,
   fetchRemarkableSettings,
   pairRemarkable,
+  syncRemarkableProgress,
   testRemarkableConnection,
   updateRemarkableSettings,
 } from '../api/remarkable.api'
@@ -22,6 +24,7 @@ export function useRemarkableSettings() {
   const pairing = ref(false)
   const saving = ref(false)
   const testing = ref(false)
+  const syncingProgress = ref(false)
   const loadingFolders = ref(false)
   const error = ref<string | null>(null)
 
@@ -115,6 +118,19 @@ export function useRemarkableSettings() {
     }
   }
 
+  async function syncProgress(): Promise<RemarkableProgressSyncResult | null> {
+    syncingProgress.value = true
+    error.value = null
+    try {
+      return await syncRemarkableProgress()
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : 'Failed to sync progress from reMarkable'
+      return null
+    } finally {
+      syncingProgress.value = false
+    }
+  }
+
   return {
     settings,
     folders,
@@ -122,6 +138,7 @@ export function useRemarkableSettings() {
     pairing,
     saving,
     testing,
+    syncingProgress,
     loadingFolders,
     error,
     loadSettings,
@@ -129,6 +146,7 @@ export function useRemarkableSettings() {
     disconnect,
     saveSettings,
     testConnection,
+    syncProgress,
     loadFolders,
   }
 }

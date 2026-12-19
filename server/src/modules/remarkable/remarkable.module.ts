@@ -6,6 +6,7 @@ import { LibraryModule } from '../library/library.module';
 import { RemarkableController } from './remarkable.controller';
 import { RemarkableClientService } from './remarkable-client.service';
 import { RemarkableConverterService } from './remarkable-converter.service';
+import { RemarkableProgressSyncService } from './remarkable-progress-sync.service';
 import { RemarkableRepository } from './remarkable.repository';
 import { RemarkableSendService } from './remarkable-send.service';
 import { RemarkableSettingsService } from './remarkable-settings.service';
@@ -21,7 +22,8 @@ import { RemarkableSshService } from './remarkable-ssh.service';
     RemarkableConverterService,
     RemarkableSettingsService,
     RemarkableSendService,
+    RemarkableProgressSyncService,
   ],
-  exports: [RemarkableSettingsService, RemarkableSendService],
+  exports: [RemarkableSettingsService, RemarkableSendService, RemarkableProgressSyncService],
 })
 export class RemarkableModule {}

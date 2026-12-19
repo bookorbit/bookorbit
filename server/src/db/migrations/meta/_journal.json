@@ -1345,6 +1345,13 @@
       "when": 1797712000000,
       "tag": "0191_add_remarkable_ssh_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1797715000000,
+      "tag": "0192_add_remarkable_synced_books",
+      "breakpoints": true
     }
   ]
 }

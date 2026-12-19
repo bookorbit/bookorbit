@@ -35,6 +35,7 @@ const {
   pairing,
   saving,
   testing,
+  syncingProgress,
   loadingFolders,
   error,
   loadSettings,
@@ -42,6 +43,7 @@ const {
   disconnect,
   saveSettings,
   testConnection,
+  syncProgress,
   loadFolders,
 } = useRemarkableSettings()
 
@@ -163,6 +165,20 @@ async function handleTestConnection(mode: RemarkableTransportMode) {
 
 async function handleLoadFolders() {
   await loadFolders(form.transportMode)
+}
+
+async function handleSyncProgress() {
+  const result = await syncProgress()
+  if (!result) {
+    toast.error(error.value ?? t('settings.remarkable.syncProgressFailed'))
+    return
+  }
+  toast.success(
+    t('settings.remarkable.syncProgressSuccess', {
+      updated: result.updatedCount,
+      matched: result.matchedDocuments,
+    }),
+  )
 }
 
 function handleSelectRootMode() {
@@ -355,6 +371,11 @@ async function handleSavePreferences() {
             <Loader2 v-if="testing" class="size-4 mr-2 animate-spin" />
             <RefreshCw v-else class="size-4 mr-2" />
             {{ t('settings.remarkable.testButton') }}
+          </Button>
+          <Button v-if="isSshConfigured" variant="outline" :disabled="syncingProgress" @click="handleSyncProgress">
+            <Loader2 v-if="syncingProgress" class="size-4 mr-2 animate-spin" />
+            <RefreshCw v-else class="size-4 mr-2" />
+            {{ t('settings.remarkable.syncProgressButton') }}
           </Button>
           <span v-if="lastSentFormatted" class="text-xs text-muted-foreground ml-auto">
             {{ t('settings.remarkable.lastSent', { date: lastSentFormatted }) }}
