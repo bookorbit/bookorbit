@@ -11,7 +11,7 @@ import { useCawpileSetting } from '@/features/book/composables/useCawpileSetting
 
 const { t } = useI18n()
 
-const { smartScopeFilterExpanded, openHighlightsInPeek } = useDisplaySettings()
+const { bookCardPrimaryAction, smartScopeFilterExpanded, openHighlightsInPeek } = useDisplaySettings()
 const { prefs, setPreference } = useSeriesCollapsePreference()
 const { showBookRequests, saving: savingBookRequestVisibility, setShowBookRequests } = useBookRequestVisibility()
 const { enabled: cawpileEnabled, saving: savingCawpile, setEnabled: setCawpileEnabled } = useCawpileSetting()
@@ -37,6 +37,25 @@ async function handleCawpileToggle(value: boolean) {
       {{ t('settings.appearance.behavior.title') }}
     </p>
     <div class="settings-card">
+      <div class="settings-row">
+        <div class="min-w-0">
+          <label for="book-card-primary-action" class="settings-label">
+            {{ t('settings.appearance.behavior.bookCardPrimaryAction.label') }}
+          </label>
+          <p id="book-card-primary-action-hint" class="settings-hint">
+            {{ t('settings.appearance.behavior.bookCardPrimaryAction.hint') }}
+          </p>
+        </div>
+        <select
+          id="book-card-primary-action"
+          v-model="bookCardPrimaryAction"
+          aria-describedby="book-card-primary-action-hint"
+          class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-40"
+        >
+          <option value="read">{{ t('book.actions.read') }}</option>
+          <option value="peek">{{ t('book.actions.peek') }}</option>
+        </select>
+      </div>
       <div class="flex items-center justify-between gap-3 px-4 py-3 md:px-5 md:py-3.5 bg-card">
         <div class="min-w-0">
           <p class="settings-label">

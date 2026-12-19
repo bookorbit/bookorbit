@@ -71,6 +71,7 @@ const mockBookCoverDisplayMode = ref('blurred-fit')
 const mockGridCardPrimaryLabel = ref('hidden')
 const mockGridCardSecondaryLabel = ref('hidden')
 const mockCardInfoMode = ref('hover-overlay')
+const mockBookCardPrimaryAction = ref('read')
 vi.mock('@/composables/useDisplaySettings', () => ({
   useDisplaySettings: () => ({
     cardOverlays: mockCardOverlays,
@@ -81,6 +82,7 @@ vi.mock('@/composables/useDisplaySettings', () => ({
     gridCardPrimaryLabel: mockGridCardPrimaryLabel,
     gridCardSecondaryLabel: mockGridCardSecondaryLabel,
     cardInfoMode: mockCardInfoMode,
+    bookCardPrimaryAction: mockBookCardPrimaryAction,
   }),
 }))
 
@@ -250,6 +252,7 @@ describe('BookCoverCard', () => {
     mockGridCardPrimaryLabel.value = 'hidden'
     mockGridCardSecondaryLabel.value = 'hidden'
     mockCardInfoMode.value = 'hover-overlay'
+    mockBookCardPrimaryAction.value = 'read'
     mockFetchAuthors.mockResolvedValue({
       items: [{ id: 7, name: 'Frank Herbert', sortName: null, bookCount: 1, lastAddedAt: '2024-01-01T00:00:00Z' }],
       total: 1,
@@ -783,7 +786,8 @@ describe('BookCoverCard', () => {
       mockCardOverlays.value = ['format']
     })
 
-    it('draws an ebook-primary book as its audiobook in an audiobook grid', async () => {
+    it.each(['read', 'peek'])('opens the audiobook in an audiobook grid with the %s action', async (action) => {
+      mockBookCardPrimaryAction.value = action
       const book = dualFormatBook('epub')
       const wrapper = mountCard({ book, mediaKind: 'audiobook' })
 
@@ -793,7 +797,11 @@ describe('BookCoverCard', () => {
       expect(wrapper.getComponent({ name: 'BookCoverArtwork' }).props('isAudio')).toBe(true)
 
       await wrapper.get('[data-testid="grid-card-primary-action"]').trigger('click')
-      expect(mockRouterPush).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 42, fileId: 11 } }))
+      expect(mockRouterPush).toHaveBeenCalledWith({
+        name: 'reader',
+        params: { bookId: 42, fileId: 11 },
+        query: action === 'peek' ? { format: 'm4b', mode: 'peek' } : { format: 'm4b' },
+      })
     })
 
     it('draws an audiobook-primary book as its ebook in an ebook grid', async () => {

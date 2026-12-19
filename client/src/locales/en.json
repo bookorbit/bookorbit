@@ -712,6 +712,10 @@
       },
       "behavior": {
         "title": "Library Behavior",
+        "bookCardPrimaryAction": {
+          "label": "Book card hover action",
+          "hint": "Peek opens a book without saving reading progress."
+        },
         "titleOrder": {
           "title": "Title order",
           "hint": "Choose how books and series are filed. Both options sort numbers naturally.",

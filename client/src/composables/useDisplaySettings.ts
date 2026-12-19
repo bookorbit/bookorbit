@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import {
   AUTHOR_COVER_SHAPES,
+  BOOK_CARD_PRIMARY_ACTIONS,
   BOOK_COVER_DISPLAY_MODES,
   BOOK_DETAIL_COVER_TINTS,
   BOOK_SHADOW_STRENGTHS,
@@ -15,6 +16,7 @@ import {
   SERIES_CARD_COVER_MODES,
   TABLE_DENSITIES,
   type AuthorCoverShape,
+  type BookCardPrimaryAction,
   type BookCoverDisplayMode,
   type BookDetailCoverTint,
   type BookShadowStrength,
@@ -181,6 +183,7 @@ const seriesCardCoverMode = ref<SeriesCardCoverMode>(normalizeSeriesCardCoverMod
 const gridCardPrimaryLabel = ref<GridCardLabelField>(normalizeGridCardLabelField(storage.get('gridCardPrimaryLabel', 'hidden')))
 const gridCardSecondaryLabel = ref<GridCardLabelField>(normalizeGridCardLabelField(storage.get('gridCardSecondaryLabel', 'hidden')))
 const cardInfoMode = ref<CardInfoMode>(normalizeCardInfoMode(storage.get('cardInfoMode', 'hover-overlay')))
+const bookCardPrimaryAction = ref<BookCardPrimaryAction>(storage.get<string>('bookCardPrimaryAction', 'read') === 'peek' ? 'peek' : 'read')
 const openHighlightsInPeek = ref(storage.get<boolean>('openHighlightsInPeek', false) === true)
 const placeholderCoverStyle = ref<PlaceholderCoverStyle>(
   normalizePlaceholderCoverStyle(storage.get('placeholderCoverStyle', DEFAULT_PLACEHOLDER_COVER_STYLE)),
@@ -212,6 +215,7 @@ watch(seriesCardCoverMode, (value) => storage.set('seriesCardCoverMode', normali
 watch(gridCardPrimaryLabel, (value) => storage.set('gridCardPrimaryLabel', normalizeGridCardLabelField(value)))
 watch(gridCardSecondaryLabel, (value) => storage.set('gridCardSecondaryLabel', normalizeGridCardLabelField(value)))
 watch(cardInfoMode, (value) => storage.set('cardInfoMode', normalizeCardInfoMode(value)))
+watch(bookCardPrimaryAction, (value) => storage.set('bookCardPrimaryAction', value))
 watch(openHighlightsInPeek, (v) => storage.set('openHighlightsInPeek', v))
 watch(placeholderCoverStyle, (value) => storage.set('placeholderCoverStyle', normalizePlaceholderCoverStyle(value)))
 
@@ -243,6 +247,7 @@ export function getDisplayPreferencesSnapshot(): DisplayPreferences {
     gridCardPrimaryLabel: normalizeGridCardLabelField(gridCardPrimaryLabel.value),
     gridCardSecondaryLabel: normalizeGridCardLabelField(gridCardSecondaryLabel.value),
     cardInfoMode: normalizeCardInfoMode(cardInfoMode.value),
+    bookCardPrimaryAction: bookCardPrimaryAction.value,
     openHighlightsInPeek: openHighlightsInPeek.value === true,
     placeholderCoverStyle: normalizePlaceholderCoverStyle(placeholderCoverStyle.value),
   }
@@ -294,6 +299,9 @@ export function sanitizeDisplayPreferences(raw: unknown): Partial<DisplayPrefere
   if (CARD_INFO_MODES.includes(obj.cardInfoMode as CardInfoMode)) {
     out.cardInfoMode = obj.cardInfoMode as CardInfoMode
   }
+  if (BOOK_CARD_PRIMARY_ACTIONS.includes(obj.bookCardPrimaryAction as BookCardPrimaryAction)) {
+    out.bookCardPrimaryAction = obj.bookCardPrimaryAction as BookCardPrimaryAction
+  }
   if (typeof obj.openHighlightsInPeek === 'boolean') out.openHighlightsInPeek = obj.openHighlightsInPeek
   if (PLACEHOLDER_COVER_STYLES.includes(obj.placeholderCoverStyle as PlaceholderCoverStyle)) {
     out.placeholderCoverStyle = obj.placeholderCoverStyle as PlaceholderCoverStyle
@@ -330,6 +338,7 @@ export function applyDisplayPreferences(raw: unknown): void {
   if (prefs.gridCardPrimaryLabel !== undefined) gridCardPrimaryLabel.value = prefs.gridCardPrimaryLabel
   if (prefs.gridCardSecondaryLabel !== undefined) gridCardSecondaryLabel.value = prefs.gridCardSecondaryLabel
   if (prefs.cardInfoMode !== undefined) cardInfoMode.value = prefs.cardInfoMode
+  if (prefs.bookCardPrimaryAction !== undefined) bookCardPrimaryAction.value = prefs.bookCardPrimaryAction
   if (prefs.openHighlightsInPeek !== undefined) openHighlightsInPeek.value = prefs.openHighlightsInPeek
   if (prefs.placeholderCoverStyle !== undefined) placeholderCoverStyle.value = prefs.placeholderCoverStyle
 }
@@ -362,6 +371,7 @@ export function useDisplaySettings() {
     gridCardPrimaryLabel,
     gridCardSecondaryLabel,
     cardInfoMode,
+    bookCardPrimaryAction,
     openHighlightsInPeek,
     placeholderCoverStyle,
   }

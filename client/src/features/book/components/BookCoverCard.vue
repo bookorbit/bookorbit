@@ -5,7 +5,7 @@ import BookCardFormatBadges from './BookCardFormatBadges.vue'
 import BookCardHoverPanel, { type CardDockAction } from './BookCardHoverPanel.vue'
 import BookCardLabel from './BookCardLabel.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '../lib/book-formats'
-import { peekableFiles } from '../lib/peek-files'
+import { peekableFiles, peekLocation } from '../lib/peek-files'
 import BookPeekMenuItem from './BookPeekMenuItem.vue'
 import UpNextMenuItem from '@/features/audio-player/components/UpNextMenuItem.vue'
 import { cardMediaView } from '../lib/card-media'
@@ -19,6 +19,7 @@ import {
   BookText,
   Check,
   Download,
+  Eye,
   ExternalLink,
   FolderInput,
   FolderPlus,
@@ -210,6 +211,7 @@ const {
   gridCardPrimaryLabel,
   gridCardSecondaryLabel,
   cardInfoMode,
+  bookCardPrimaryAction,
 } = useDisplaySettings()
 const cardOverlays = computed(() => (props.quiet ? chosenOverlays.value.filter((overlay) => overlay === 'progress-bar') : chosenOverlays.value))
 const injectedCoverAspectRatio = inject(COVER_ASPECT_RATIO_KEY, ref(DEFAULT_COVER_ASPECT_RATIO))
@@ -545,15 +547,20 @@ async function handleSetStatus(status: ReadStatus) {
   }
 }
 
-const canOpenPrimaryFile = computed(() => primaryFile.value != null && !isMissing.value)
+const dockFile = computed(() => (isMissing.value ? null : primaryFile.value))
 const isUnderway = computed(() => {
   const progress = props.book.readingProgress
   return progress != null && progress > 0 && progress < 100 && localReadStatus.value !== 'read'
 })
 
 const dockAction = computed<CardDockAction>(() => {
-  if (!canOpenPrimaryFile.value) {
+  if (!dockFile.value) {
     return { icon: BookText, label: t('book.actions.details'), ariaLabel: t('book.actions.bookDetails'), progress: null, progressLabel: null }
+  }
+  const progress = isUnderway.value ? props.book.readingProgress! : null
+  const progressLabel = progress === null ? null : formatPercent(progress / 100)
+  if (bookCardPrimaryAction.value === 'peek') {
+    return { icon: Eye, label: t('book.actions.peek'), ariaLabel: t('book.actions.peekHint'), progress, progressLabel }
   }
   const icon = isAudiobook.value ? Play : BookOpen
   if (localReadStatus.value === 'read') {
@@ -561,8 +568,6 @@ const dockAction = computed<CardDockAction>(() => {
       ? { icon, label: t('book.actions.listen'), ariaLabel: t('book.card.dock.listenAgain'), progress: null, progressLabel: null }
       : { icon, label: t('book.actions.read'), ariaLabel: t('book.card.dock.readAgain'), progress: null, progressLabel: null }
   }
-  const progress = isUnderway.value ? props.book.readingProgress! : null
-  const progressLabel = progress === null ? null : formatPercent(progress / 100)
   if (isAudiobook.value) {
     return progress === null
       ? { icon, label: t('book.actions.listen'), ariaLabel: t('book.actions.startListening'), progress, progressLabel }
@@ -574,10 +579,10 @@ const dockAction = computed<CardDockAction>(() => {
 })
 
 function handleDockPrimary(event: MouseEvent) {
-  const file = canOpenPrimaryFile.value ? primaryFile.value : null
-  if (openInNewTabIfRequested(event, file ? readerLocation(file) : detailsLocation.value)) return
-  if (file) openFile(file)
-  else openBookDetails()
+  const file = dockFile.value
+  const location = file ? (bookCardPrimaryAction.value === 'peek' ? peekLocation(props.book.id, file) : readerLocation(file)) : detailsLocation.value
+  if (openInNewTabIfRequested(event, location)) return
+  void router.push(location)
 }
 
 function resolveBookLabel(field: GridCardLabelField): string | null {
