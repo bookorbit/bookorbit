@@ -1,4 +1,7 @@
 import { BadRequestException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createExtractorFromFile, UnrarError } from 'node-unrar-js';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
@@ -104,16 +107,28 @@ export class RemarkableConverterService {
     names.sort((a, b) => compareArchiveEntryNames(a, b));
     if (names.length === 0) return [];
 
-    const extractExtractor = await createExtractorFromFile({ filepath: absolutePath });
-    const { files } = extractExtractor.extract({ files: names });
-    const byName = new Map<string, Buffer>();
-    for (const file of files) {
-      if (!file.fileHeader.flags.directory && file.extraction) {
-        byName.set(file.fileHeader.name, Buffer.from(file.extraction));
+    const tmpDir = await mkdtemp(join(tmpdir(), 'bookorbit-rm-cbr-'));
+    try {
+      const extractExtractor = await createExtractorFromFile({ filepath: absolutePath, targetPath: tmpDir });
+      const { files } = extractExtractor.extract({ files: names });
+      const byName = new Map<string, Buffer>();
+      for (const file of files) {
+        if (file.fileHeader.flags.directory) continue;
+        if (file.extraction) {
+          byName.set(file.fileHeader.name, Buffer.from(file.extraction));
+        } else {
+          try {
+            byName.set(file.fileHeader.name, await readFile(join(tmpDir, file.fileHeader.name)));
+          } catch {
+            // Skip unreadable entry
+          }
+        }
       }
-    }
 
-    return names.map((name) => byName.get(name)).filter((buf): buf is Buffer => Boolean(buf));
+      return names.map((name) => byName.get(name)).filter((buf): buf is Buffer => Boolean(buf));
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+    }
   }
 
   protected async buildPdfFromImages(rawImages: Buffer[], quality: number): Promise<Uint8Array> {
