@@ -1,4 +1,25 @@
 {
+  "titleSorting": {
+    "bookLabel": "Sort Title",
+    "seriesLabel": "Sort Name",
+    "editSeries": "Edit Sort Name",
+    "reset": "Reset to automatic",
+    "generatedWithLanguage": "Automatically generated · {language}",
+    "source": {
+      "auto": "Automatically generated",
+      "embedded": "Imported",
+      "manual": "Manual override"
+    },
+    "seriesSaved": "Sort Name saved",
+    "seriesSaveFailed": "Could not save the Sort Name",
+    "bulk": {
+      "action": "Reset Sort Titles",
+      "confirmSelected": "{count, plural, one {Return the selected book’s manual Sort Title to automatic.} other {Return manual Sort Titles to automatic for the # selected books.}}",
+      "confirmMatching": "{count, plural, one {Return the matching book’s manual Sort Title to automatic.} other {Return manual Sort Titles to automatic for all # books matching this selection.}}",
+      "completed": "{reset} reset, {unchanged} unchanged, {failed} failed",
+      "failed": "Could not reset Sort Titles"
+    }
+  },
   "common": {
     "resetSortAria": "Reset sort to default",
     "save": "Save",
@@ -691,6 +712,22 @@
       },
       "behavior": {
         "title": "Library Behavior",
+        "titleOrder": {
+          "title": "Title order",
+          "hint": "Choose how books and series are filed. Both options sort numbers naturally.",
+          "library": {
+            "label": "Library Order",
+            "hint": "Use Sort Title and Sort Name, such as Hobbit, The."
+          },
+          "original": {
+            "label": "Original Title Order",
+            "hint": "Use displayed titles and series names, such as The Hobbit."
+          },
+          "saved": "Title order saved",
+          "saveFailed": "Could not save title order",
+          "loadFailed": "Could not load title order",
+          "retry": "Retry"
+        },
         "highlightPeek": {
           "label": "Open highlights in Peek mode",
           "hint": "Jumping to a highlight leaves your reading progress and read status unchanged"
@@ -6790,6 +6827,7 @@
       "BookBulkMoveLibrary": "Move books to another library",
       "BookBulkReadAloud": "Queue read-alouds for selected books",
       "BookBulkStoryGuide": "Queue story guides for selected books",
+      "BookBulkResetSortTitle": "Reset book Sort Titles",
       "BookMerge": "Merge books",
       "BookLink": "Link books",
       "BookUnlink": "Unlink book",
@@ -19822,7 +19860,8 @@
         "author-refresh-metadata": "Refreshing author metadata",
         "book-move": "Moving books",
         "book-read-aloud": "Queueing read-alouds",
-        "book-story-guide": "Queueing story guides"
+        "book-story-guide": "Queueing story guides",
+        "book-reset-sort-title": "Resetting Sort Titles"
       },
       "count": "{processed} / {total}",
       "waiting": "Waiting to start",

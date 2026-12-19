@@ -296,6 +296,8 @@ export class FileWriteRepository {
 
     return {
       title: meta.title,
+      sortTitle: meta.sortTitle?.trim() || meta.title?.trim() || null,
+      sortTitleSource: meta.sortTitleSource,
       subtitle: meta.subtitle,
       description: meta.description,
       publisher: meta.publisher,

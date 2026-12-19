@@ -18,6 +18,7 @@ import type {
   ReadAloudProgressSync,
   UserBookStatus,
   EpubMediaOverlayCapability,
+  SortTextSource,
 } from '@bookorbit/types';
 
 export class BookFileDto {
@@ -52,6 +53,11 @@ export class BookDetailDto {
   addedAt: Date;
   updatedAt: Date | null;
   title: string | null;
+  /** What Library Order files the book under, equal to the title when nothing moves. */
+  sortTitle: string | null;
+  sortTitleSource: SortTextSource;
+  /** The language whose article rules generated an automatic `sortTitle`, when that language has rules. */
+  sortTitleLanguage: string | null;
   subtitle: string | null;
   description: string | null;
   isbn10: string | null;

@@ -38,6 +38,7 @@ import { SeriesIdentityService } from '../../common/services/series-identity.ser
 import { SeriesExpectedCountService } from '../../common/services/series-expected-count.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
 import { refreshPrimaryAuthorSortNamesForAuthors, refreshPrimaryAuthorSortNamesForBooks } from '../../db/book-author-sort-key';
+import { applyEmbeddedSortTitles, captureSortInputs, refreshSortTitlesForBooks, touchesSortInputs } from '../../db/book-sort-title';
 import { AudiobookChaptersService } from '../audiobook-chapters/audiobook-chapters.service';
 import { BookEmbedderService } from '../embedding/book-embedder.service';
 import { BookMetadataLockService } from '../book-metadata-lock/book-metadata-lock.service';
@@ -379,7 +380,9 @@ export class MetadataService {
       }
       const patch =
         (await this.seriesIdentity?.resolveMetadataPatch(withIssueDetails(scalarFields), this.db, { kind, bookIds: [bookId] })) ?? scalarFields;
+      const sortInputsBefore = touchesSortInputs(patch) ? await captureSortInputs(this.db, [bookId]) : undefined;
       await this.db.update(bookMetadata).set(patch).where(eq(bookMetadata.bookId, bookId));
+      if (sortInputsBefore) await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
       if (scalarFields.seriesName !== undefined || scalarFields.seriesIndex !== undefined)
         await this.seriesMemberships?.syncPrimaryFromMetadata(bookId, this.db, kind);
       else if (touchesPublishedDate(scalarFields)) await this.seriesMemberships?.syncOrderDates([bookId]);
@@ -440,7 +443,9 @@ export class MetadataService {
     if (!changed && !becomesIssue) return 'unchanged';
 
     const patch = (await this.seriesIdentity?.resolveMetadataPatch({ ...next, updatedAt: new Date() }, this.db, { kind: 'periodical' })) ?? next;
+    const sortInputsBefore = touchesSortInputs(patch) ? await captureSortInputs(this.db, [bookId]) : undefined;
     await this.db.update(bookMetadata).set(patch).where(eq(bookMetadata.bookId, bookId));
+    if (sortInputsBefore) await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
     if (next.seriesName !== undefined) await this.seriesMemberships?.syncPrimaryFromMetadata(bookId, this.db, 'periodical');
     else await this.seriesMemberships?.syncOrderDates([bookId]);
     await this.issueNaming?.noteStored(bookId, issue);
@@ -1372,13 +1377,16 @@ export class MetadataService {
         Object.prototype.hasOwnProperty.call(scalarFields, 'seriesName') || Object.prototype.hasOwnProperty.call(scalarFields, 'seriesIndex');
       scalarFields.updatedAt = new Date();
       const patch = (await this.seriesIdentity?.resolveMetadataPatch(withIssueDetails(scalarFields), this.db, { bookIds: [bookId] })) ?? scalarFields;
+      const sortInputsBefore = touchesSortInputs(patch) ? await captureSortInputs(this.db, [bookId]) : undefined;
       await this.db.update(bookMetadata).set(patch).where(eq(bookMetadata.bookId, bookId));
+      if (sortInputsBefore) await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
       if (shouldSyncSeries) {
         await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
       } else if (touchesPublishedDate(scalarFields)) {
         await this.seriesMemberships?.syncOrderDates([bookId]);
       }
     }
+    await applyEmbeddedSortTitles(this.db, [{ bookId, sortTitle: data.sortTitle, displayTitle: data.title }]);
 
     await this.replaceBookRelations(bookId, {
       authors: filtered.authors !== undefined ? data.authors : undefined,
@@ -1511,13 +1519,16 @@ export class MetadataService {
       const kind = data.issue ? ('periodical' as const) : undefined;
       const patch =
         (await this.seriesIdentity?.resolveMetadataPatch(withIssueDetails(scalarFields), this.db, { kind, bookIds: [bookId] })) ?? scalarFields;
+      const sortInputsBefore = touchesSortInputs(patch) ? await captureSortInputs(this.db, [bookId]) : undefined;
       await this.db.update(bookMetadata).set(patch).where(eq(bookMetadata.bookId, bookId));
+      if (sortInputsBefore) await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
       if (shouldSyncSeries) {
         await this.seriesMemberships?.syncPrimaryFromMetadata(bookId, this.db, filtered.seriesName === undefined ? undefined : kind);
       } else if (touchesPublishedDate(scalarFields)) {
         await this.seriesMemberships?.syncOrderDates([bookId]);
       }
     }
+    await applyEmbeddedSortTitles(this.db, [{ bookId, sortTitle: data.sortTitle, displayTitle: data.title }]);
 
     await this.replaceBookRelations(bookId, {
       authors: filtered.authors !== undefined ? data.authors : undefined,

@@ -933,6 +933,232 @@ describe('epub-opf-builder', () => {
       expect(refinementsOf(elements, 'title')).toEqual(['file-as=Dune']);
     });
 
+    describe('sort title', () => {
+      const TITLE = '<dc:title id="t">The Hobbit</dc:title><meta refines="#t" property="title-type">main</meta>';
+      const sortTitleOf = (elements: MetadataElement[]) =>
+        elements.filter((element) => element.attrs.name === 'calibre:title_sort').map((element) => element.attrs.content);
+      const fileAsOf = (elements: MetadataElement[], id: string) =>
+        elements.filter((element) => element.attrs.refines === `#${id}` && element.attrs.property === 'file-as').map((element) => element.text);
+      const hobbit = (extra: Partial<BookWritePayload> = {}): BookWritePayload => ({
+        title: 'The Hobbit',
+        sortTitle: 'Hobbit, The',
+        sortTitleSource: 'manual',
+        ...extra,
+      });
+
+      it('writes the calibre meta and the main title refinement into an EPUB 3 that holds neither', () => {
+        const elements = save('3.0', TITLE, hobbit());
+
+        expect(sortTitleOf(elements)).toEqual(['Hobbit, The']);
+        expect(fileAsOf(elements, 't')).toEqual(['Hobbit, The']);
+      });
+
+      it('writes only the calibre meta into an EPUB 2, which has no refinements', () => {
+        const elements = save('2.0', '<dc:title>The Hobbit</dc:title>', hobbit());
+
+        expect(sortTitleOf(elements)).toEqual(['Hobbit, The']);
+        expect(elements.some((element) => element.attrs.property === 'file-as')).toBe(false);
+      });
+
+      it('writes the refinement on a new main title with the id and title type it already gets', () => {
+        const elements = save('3.0', '<dc:title>Old</dc:title>', hobbit());
+
+        expect(textsOf(elements, 'dc:title')).toEqual(['The Hobbit']);
+        expect(refinementsOf(elements, 't-main')).toEqual(['title-type=main', 'file-as=Hobbit, The']);
+      });
+
+      it('gives a kept title without an id one, and keeps its attributes', () => {
+        const elements = save('3.0', '<dc:title xml:lang="en">The Hobbit</dc:title>', hobbit());
+
+        expect(elements.find((element) => element.tag === 'dc:title')?.attrs).toEqual({ 'xml:lang': 'en', id: 't-main' });
+        expect(fileAsOf(elements, 't-main')).toEqual(['Hobbit, The']);
+      });
+
+      it('does not give the title an id another element in the package already uses', () => {
+        const opf = opfDocument('3.0', '', () => `${UID}<dc:title>The Hobbit</dc:title>`).replace(
+          '<manifest>',
+          '<manifest><item id="t-main" href="a.xhtml" />',
+        );
+
+        const elements = metadataElements(build(opf, hobbit()).newOpfXml);
+
+        expect(elements.find((element) => element.tag === 'dc:title')?.attrs.id).toBe('t-main-2');
+        expect(fileAsOf(elements, 't-main-2')).toEqual(['Hobbit, The']);
+      });
+
+      it('replaces the refinement and keeps the refinements beside it', () => {
+        const source = `${TITLE}<meta refines="#t" property="display-seq">1</meta><meta refines="#t" property="file-as">Old, The</meta>`;
+
+        const elements = save('3.0', source, hobbit());
+
+        expect(refinementsOf(elements, 't')).toEqual(['title-type=main', 'display-seq=1', 'file-as=Hobbit, The']);
+        expect(sortTitleOf(elements)).toEqual([]);
+      });
+
+      it('replaces the calibre meta in place and adds no refinement the file did not use', () => {
+        const source = `${TITLE}<meta name="calibre:title_sort" content="Old, The" />`;
+
+        const elements = save('3.0', source, hobbit());
+
+        expect(sortTitleOf(elements)).toEqual(['Hobbit, The']);
+        expect(fileAsOf(elements, 't')).toEqual([]);
+      });
+
+      it('updates both forms a file holds and keeps one of each', () => {
+        const source = `${TITLE}<meta refines="#t" property="file-as">Old, The</meta><meta name="calibre:title_sort" content="Older, The" />`;
+
+        const elements = save('3.0', source, hobbit());
+
+        expect(sortTitleOf(elements)).toEqual(['Hobbit, The']);
+        expect(fileAsOf(elements, 't')).toEqual(['Hobbit, The']);
+      });
+
+      it('never touches the refinement of the subtitle or of an author', () => {
+        const source = `
+          <dc:title id="t">The Hobbit</dc:title>
+          <dc:title id="s">There and Back Again</dc:title>
+          <meta refines="#s" property="title-type">subtitle</meta>
+          <meta refines="#s" property="file-as">Subtitle, The</meta>
+          <dc:creator id="a">J. R. R. Tolkien</dc:creator>
+          <meta refines="#a" property="role">aut</meta>
+          <meta refines="#a" property="file-as">Tolkien, J. R. R.</meta>`;
+
+        const elements = save(
+          '3.0',
+          source,
+          hobbit({ subtitle: 'There and Back Again', authors: [{ name: 'J. R. R. Tolkien', sortName: 'Tolkien, J. R. R.' }] }),
+        );
+
+        expect(fileAsOf(elements, 't')).toEqual(['Hobbit, The']);
+        expect(fileAsOf(elements, 's')).toEqual(['Subtitle, The']);
+        expect(fileAsOf(elements, 'a')).toEqual(['Tolkien, J. R. R.']);
+      });
+
+      it('keeps the refinement with the title when a new subtitle moves the title', () => {
+        const elements = save(
+          '3.0',
+          `${TITLE}<meta refines="#t" property="file-as">Hobbit, The</meta>`,
+          hobbit({ subtitle: 'There and Back Again' }),
+        );
+
+        expect(textsOf(elements, 'dc:title')).toEqual(['The Hobbit', 'There and Back Again']);
+        expect(fileAsOf(elements, 't')).toEqual(['Hobbit, The']);
+      });
+
+      it('does not refine a title whose id another element shares', () => {
+        const source = '<dc:title id="x">The Hobbit</dc:title><dc:creator id="x">J. R. R. Tolkien</dc:creator>';
+
+        const elements = save('3.0', source, hobbit());
+
+        expect(fileAsOf(elements, 'x')).toEqual([]);
+        expect(sortTitleOf(elements)).toEqual(['Hobbit, The']);
+      });
+
+      it.each([undefined, null, '', '   '])('writes nothing and removes nothing for the blank value %j', (blank) => {
+        const source = `${TITLE}<meta refines="#t" property="file-as">Hobbit, The</meta><meta name="calibre:title_sort" content="Hobbit, The" />`;
+        const payload = hobbit({ sortTitle: blank });
+
+        const written = build(
+          opfDocument('3.0', '', () => `${UID}${source}`),
+          payload,
+        );
+        const elements = save('3.0', source, payload);
+
+        expect(sortTitleOf(elements)).toEqual(['Hobbit, The']);
+        expect(fileAsOf(elements, 't')).toEqual(['Hobbit, The']);
+        expect(written.fieldsWritten).not.toContain('sortTitle');
+      });
+
+      it('lists the field as written only when it is', () => {
+        const opf = opfDocument('3.0', '', () => `${UID}${TITLE}`);
+
+        expect(build(opf, hobbit()).fieldsWritten).toContain('sortTitle');
+        expect(build(opf, hobbit()).fieldsWritten).not.toContain('sortTitleSource');
+        expect(build(opf, { title: 'The Hobbit' }).fieldsWritten).not.toContain('sortTitle');
+      });
+
+      describe('an automatic value the file never gave', () => {
+        const curated = `${TITLE}<meta refines="#t" property="file-as">Hobbit, The (1937)</meta>`;
+        const auto = (extra: Partial<BookWritePayload> = {}) => hobbit({ sortTitleSource: 'auto', ...extra });
+
+        it('leaves a different Sort Title the file carries, in either form', () => {
+          const refined = save('3.0', curated, auto());
+          const calibre = save('3.0', `${TITLE}<meta name="calibre:title_sort" content="Hobbit, The (1937)" />`, auto());
+
+          expect(fileAsOf(refined, 't')).toEqual(['Hobbit, The (1937)']);
+          expect(sortTitleOf(refined)).toEqual([]);
+          expect(sortTitleOf(calibre)).toEqual(['Hobbit, The (1937)']);
+          expect(fileAsOf(calibre, 't')).toEqual([]);
+        });
+
+        it('leaves both forms alone when only one of them disagrees', () => {
+          const source = `${curated}<meta name="calibre:title_sort" content="Hobbit, The" />`;
+
+          const elements = save('3.0', source, auto());
+
+          expect(fileAsOf(elements, 't')).toEqual(['Hobbit, The (1937)']);
+          expect(sortTitleOf(elements)).toEqual(['Hobbit, The']);
+        });
+
+        it('does not list the field as written', () => {
+          expect(
+            build(
+              opfDocument('3.0', '', () => `${UID}${curated}`),
+              auto(),
+            ).fieldsWritten,
+          ).not.toContain('sortTitle');
+        });
+
+        it('writes a file that carries none', () => {
+          expect(fileAsOf(save('3.0', TITLE, auto()), 't')).toEqual(['Hobbit, The']);
+        });
+
+        it('writes a file whose Sort Title is the same', () => {
+          const elements = save('3.0', `${TITLE}<meta refines="#t" property="file-as">Hobbit, The</meta>`, auto());
+
+          expect(fileAsOf(elements, 't')).toEqual(['Hobbit, The']);
+          expect(
+            build(
+              opfDocument('3.0', '', () => `${UID}${TITLE}`),
+              auto(),
+            ).fieldsWritten,
+          ).toContain('sortTitle');
+        });
+
+        it('treats a payload with no source as automatic', () => {
+          const elements = save('3.0', curated, { title: 'The Hobbit', sortTitle: 'Hobbit, The' });
+
+          expect(fileAsOf(elements, 't')).toEqual(['Hobbit, The (1937)']);
+        });
+
+        it.each(['manual', 'embedded'] as const)('is replaced once the source is %s', (sortTitleSource) => {
+          const elements = save('3.0', curated, auto({ sortTitleSource }));
+
+          expect(fileAsOf(elements, 't')).toEqual(['Hobbit, The']);
+        });
+
+        it('replaces the Sort Title of a title that this save replaces, which no longer describes the book', () => {
+          const source =
+            '<dc:title id="t">Old Title</dc:title><meta refines="#t" property="file-as">Title, Old</meta><meta name="calibre:title_sort" content="Title, Old" />';
+
+          const elements = save('3.0', source, auto({ title: 'The Hobbit' }));
+
+          expect(fileAsOf(elements, 't-main')).toEqual(['Hobbit, The']);
+          expect(fileAsOf(elements, 't')).toEqual([]);
+          expect(sortTitleOf(elements)).toEqual(['Hobbit, The']);
+        });
+
+        it('keeps the refinement of a title that a save rewrites without changing it', () => {
+          const source = '<dc:title id="t">The  Hobbit</dc:title><meta refines="#t" property="file-as">Hobbit, The (1937)</meta>';
+
+          const elements = save('3.0', source, auto());
+
+          expect(textsOf(elements, 'dc:title')).toEqual(['The Hobbit']);
+          expect(fileAsOf(elements, 't-main')).toEqual(['Hobbit, The (1937)']);
+        });
+      });
+    });
+
     describe('series', () => {
       const COLLECTIONS = `
         <meta property="belongs-to-collection" id="c1">Dune</meta>

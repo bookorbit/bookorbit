@@ -38,6 +38,8 @@ export * from "./metadata-http-provider";
 export * from "./pattern-resolver";
 export * from "./query";
 export * from "./jump-buckets";
+export * from "./title-order";
+export * from "./sort-title";
 export * from "./reader-settings";
 export * from "./scanner";
 export * from "./search";

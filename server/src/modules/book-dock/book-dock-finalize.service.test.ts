@@ -38,6 +38,7 @@ const mockUnlink = vi.mocked(unlink);
 
 function makeService() {
   const db = {
+    execute: vi.fn().mockResolvedValue({ rows: [] }),
     select: vi.fn(),
     update: vi.fn(),
   };
@@ -2300,6 +2301,53 @@ describe('BookDockFinalizeService', () => {
     await (service as any).applyMetadata(15, makeRow({ selectedMetadata: { title: 'Dune', tags: [] } as BookDockMetadata, coverPath: null }));
 
     expect(metadataService.replaceTags).not.toHaveBeenCalled();
+  });
+
+  it('applyMetadata writes an explicit Book Dock sortTitle override as manual and respects an explicit clear', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const dialect = new PgDialect();
+    const { service, db } = makeService();
+    const updateChain = { set: vi.fn(), where: vi.fn().mockResolvedValue(undefined) };
+    updateChain.set.mockReturnValue(updateChain);
+    db.update.mockReturnValue(updateChain);
+
+    await (service as any).applyMetadata(
+      15,
+      makeRow({
+        coverPath: null,
+        embeddedMetadata: { title: 'The Hobbit', sortTitle: 'Hobbit, The' } as BookDockMetadata,
+        selectedMetadata: { title: 'The Hobbit', sortTitle: 'Middle-earth 01' } as BookDockMetadata,
+      }),
+    );
+
+    const executed = db.execute.mock.calls.map(([query]: [unknown]) => dialect.sqlToQuery(query as never));
+    expect(executed.some((q) => q.sql.includes("sort_title_source = 'manual'") && q.params.includes('Middle-earth 01'))).toBe(true);
+
+    db.execute.mockClear();
+    await (service as any).applyMetadata(
+      15,
+      makeRow({
+        coverPath: null,
+        embeddedMetadata: { title: 'The Hobbit', sortTitle: 'Custom Embedded' } as BookDockMetadata,
+        selectedMetadata: { title: 'The Hobbit', sortTitle: null } as BookDockMetadata,
+      }),
+    );
+
+    const cleared = db.execute.mock.calls.map(([query]: [unknown]) => dialect.sqlToQuery(query as never));
+    expect(cleared.some((q) => q.params.includes('Custom Embedded'))).toBe(false);
+
+    db.execute.mockClear();
+    await (service as any).applyMetadata(
+      15,
+      makeRow({
+        coverPath: null,
+        embeddedMetadata: { sortTitle: 'Orphan Sort' } as BookDockMetadata,
+        selectedMetadata: null,
+      }),
+    );
+
+    const untitled = db.execute.mock.calls.map(([query]: [unknown]) => dialect.sqlToQuery(query as never));
+    expect(untitled.some((q) => q.params.includes('Orphan Sort'))).toBe(false);
   });
 
   it('mergeBookDockMetadata keeps tags removed in an edit removed', () => {

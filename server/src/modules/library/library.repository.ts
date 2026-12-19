@@ -1,5 +1,6 @@
 import { retainFinishedReads } from '../../db/reading-attempt-retention';
 import { deleteLibraryFoldersWithHashInvalidation } from '../../db/book-file-hash-history';
+import { findSortSeriesIdsForBooks, refreshSeriesSortNames } from '../../db/book-sort-title';
 import { writeKoboTombstones } from '../../db/kobo-entitlement-tombstones';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, getTableColumns, gt, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
@@ -148,6 +149,7 @@ export class LibraryRepository {
    */
   delete(id: number) {
     return this.db.transaction(async (tx) => {
+      const seriesIds = await findSortSeriesIdsForBooks(tx, eq(books.libraryId, id));
       await retainFinishedReads(tx, eq(books.libraryId, id));
       await writeKoboTombstones(tx, eq(books.libraryId, id));
       await tx.execute(sql`
@@ -164,15 +166,16 @@ export class LibraryRepository {
           ) < 2
       `);
       await tx.delete(libraries).where(eq(libraries.id, id));
+      await refreshSeriesSortNames(tx, seriesIds);
     });
   }
 
   deleteFolder(id: number) {
-    return deleteLibraryFoldersWithHashInvalidation(this.db, eq(libraryFolders.id, id));
+    return this.db.transaction((tx) => deleteLibraryFoldersWithHashInvalidation(tx, eq(libraryFolders.id, id)));
   }
 
   deleteFoldersByLibrary(libraryId: number) {
-    return deleteLibraryFoldersWithHashInvalidation(this.db, eq(libraryFolders.libraryId, libraryId));
+    return this.db.transaction((tx) => deleteLibraryFoldersWithHashInvalidation(tx, eq(libraryFolders.libraryId, libraryId)));
   }
 
   async updateDisplayOrders(order: { id: number; displayOrder: number }[]) {

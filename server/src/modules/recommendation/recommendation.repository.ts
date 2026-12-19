@@ -3,6 +3,8 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, type SQ
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import type { BookIssue, ContentFilterRules, SeriesKind } from '@bookorbit/types';
+import { bookTitleKey, keyOrderBy } from '../../common/utils/title-order-sql.utils';
+import type { TitleOrderMode } from '@bookorbit/types';
 import { isAudioFormat, isComicFormat } from '@bookorbit/types';
 import { DB } from '../../db';
 import { bookLastReadSql } from '../../db/book-last-read';
@@ -30,6 +32,7 @@ function aroundOpenIssue<T extends { bookId: number }>(issues: T[], openBookId: 
 export interface ShelfViewer {
   userId: number;
   openBookId: number;
+  titleOrder?: TitleOrderMode;
 }
 const ANN_CANDIDATE_FETCH_LIMIT = 100;
 const SERIES_BOOKS_LIMIT = 50;
@@ -253,7 +256,7 @@ export class RecommendationRepository {
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
       .where(magazine ? inArray(books.id, this.issuesAround(members, magazine, limit / 2)) : members)
-      .orderBy(...seriesIndexOrderBy(bookMetadata, 'ASC'), ...(magazine ? [] : [asc(bookMetadata.title)]), asc(books.id))
+      .orderBy(...seriesIndexOrderBy(bookMetadata, 'ASC'), ...(magazine ? [] : [keyOrderBy(bookTitleKey(viewer?.titleOrder), 'ASC')]), asc(books.id))
       // Around an open issue come up to half a shelf on either side of its date, and a whole one sharing it.
       .limit(magazine ? limit * 2 + 1 : limit);
     const shelf = magazine ? aroundOpenIssue(fetched, magazine.openBookId, limit) : fetched;
@@ -327,6 +330,7 @@ export class RecommendationRepository {
 
     const authorIds = this.db.select({ authorId: bookAuthors.authorId }).from(bookAuthors).where(eq(bookAuthors.bookId, bookId));
     const filterClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
+    const titleKey = bookTitleKey(viewer?.titleOrder);
 
     const fetched = await this.db
       .select({
@@ -357,8 +361,8 @@ export class RecommendationRepository {
           ...filterClauses,
         ),
       )
-      .groupBy(books.id, books.updatedAt, libraries.coverAspectRatio, bookMetadata.title, bookMetadata.coverSource, bookFiles.format)
-      .orderBy(desc(sql`shared_authors`), asc(bookMetadata.title), asc(books.id))
+      .groupBy(books.id, books.updatedAt, libraries.coverAspectRatio, bookMetadata.title, bookMetadata.coverSource, bookFiles.format, titleKey)
+      .orderBy(desc(sql`shared_authors`), keyOrderBy(titleKey, 'ASC'), asc(books.id))
       .limit(viewer ? AUTHOR_BOOKS_LIMIT * WORK_FOLD_OVERFETCH : AUTHOR_BOOKS_LIMIT);
     const rows = viewer ? foldWorks(fetched, AUTHOR_BOOKS_LIMIT) : fetched;
 

@@ -1,4 +1,5 @@
 import { computed, ref, shallowReactive, shallowRef, watch, type Ref } from 'vue'
+import { titleOrderEpoch } from '@/composables/useTitleOrderPreference'
 import type { BookCard, IssueYear, SeriesDetail, SeriesIssueGroup, SeriesUndatedGroup, SeriesYears } from '@bookorbit/types'
 import { fetchSeriesBooks, fetchSeriesYears } from '../api/series'
 import type { SortDirection } from '../types/series'
@@ -198,7 +199,7 @@ export function useMagazineDetail({ seriesId, sort, order, byYear, libraryId }: 
       rowsSeen.value = true
       return
     }
-    const key = [sort.value, order.value, shownLibraryId.value].join()
+    const key = [sort.value, order.value, shownLibraryId.value, titleOrderEpoch.value].join()
     if (flat.value?.key === key) return
     const list = createIssuePages(issueLoader(null, sort.value, order.value), issueCount.value)
     await list.ensure(0, ISSUE_PAGE_SIZE - 1)
@@ -210,6 +211,9 @@ export function useMagazineDetail({ seriesId, sort, order, byYear, libraryId }: 
     if (years.value) void showFlat()
   })
   watch(libraryId, () => void load())
+  watch(titleOrderEpoch, () => {
+    if (sort.value === 'title' && years.value) void showFlat()
+  })
 
   /**
    * A year that is all here is turned around in place; one that is not starts over. So does one with

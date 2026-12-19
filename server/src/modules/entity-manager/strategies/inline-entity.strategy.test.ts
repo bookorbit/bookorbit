@@ -1,6 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
+import { SORT_TEXT_RULES_VERSION } from '@bookorbit/types';
 import { InlineEntityStrategy } from './inline-entity.strategy';
+import { LanguageStrategy } from './language.strategy';
 
 class TestInlineStrategy extends InlineEntityStrategy {
   readonly entityType = 'narrator' as const;
@@ -309,5 +313,39 @@ describe('InlineEntityStrategy', () => {
 
       await expect(strategy.findEntityById('Unknown')).resolves.toBeNull();
     });
+  });
+});
+
+describe('LanguageStrategy', () => {
+  const dialect = new PgDialect();
+  const toSql = (query: SQL) => dialect.sqlToQuery(query);
+
+  it('regenerates automatic Sort Titles on language rename even at the current rules version and keeps embedded and manual values', async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ cnt: 0 }] })
+      .mockResolvedValueOnce({ rows: [{ bookId: 1 }, { bookId: 2 }, { bookId: 3 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { book_id: 1, title: 'Die Verwandlung', language: 'de', sort_title: 'Die Verwandlung', source: 'auto', version: SORT_TEXT_RULES_VERSION },
+          { book_id: 2, title: 'Die Verwandlung', language: 'de', sort_title: 'Custom Embedded', source: 'embedded', version: null },
+          { book_id: 3, title: 'Die Verwandlung', language: 'de', sort_title: 'Custom Manual', source: 'manual', version: null },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [] });
+    const strategy = new LanguageStrategy({ execute } as never);
+
+    await strategy.rename({ entityId: 'en', newName: 'de', userId: 1, libraryIds: [1] });
+
+    const updateBook = toSql(execute.mock.calls[3]![0] as SQL);
+    expect(updateBook.sql).toContain('UPDATE book_metadata bm');
+    expect(updateBook.params).toContain('Verwandlung, Die');
+    expect(updateBook.params).not.toContain('Custom Embedded');
+    expect(updateBook.params).not.toContain('Custom Manual');
+
+    const seriesLookup = toSql(execute.mock.calls[4]![0] as SQL);
+    expect(seriesLookup.sql).toContain('SELECT DISTINCT series_id FROM book_series_memberships');
+    expect(seriesLookup.params).toEqual([1, 2, 3]);
   });
 });

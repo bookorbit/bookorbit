@@ -1243,4 +1243,209 @@ describe('parseOpf', () => {
       expect(parseOpf(xml).renditionLayout).toBeNull();
     });
   });
+
+  describe('sort title', () => {
+    it('reads the EPUB 3 file-as refinement of the main title', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <meta refines="#t1" property="file-as">Hobbit, The</meta>
+      `);
+      expect(parseOpf(xml)).toMatchObject({ title: 'The Hobbit', sortTitle: 'Hobbit, The' });
+    });
+
+    it('reads the refinement whatever order the attributes and elements come in', () => {
+      const xml = epub3Opf(`
+        <meta property="file-as" refines="#t1">Hobbit, The</meta>
+        <dc:title id="t1">The Hobbit</dc:title>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it('reads the refinement beside other refinements of the title', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <meta refines="#t1" property="title-type">main</meta>
+        <meta refines="#t1" property="display-seq">1</meta>
+        <meta refines="#t1" property="file-as">Hobbit, The</meta>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it("reads Calibre's calibre:title_sort from an EPUB 2 package", () => {
+      const xml = epub2Opf(`
+        <dc:title>The Hobbit</dc:title>
+        <meta name="calibre:title_sort" content="Hobbit, The"/>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it("reads Calibre's meta from an EPUB 3 package that has no refinement", () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <meta name="calibre:title_sort" content="Hobbit, The"/>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it('prefers the correctly targeted refinement when both are present', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <meta refines="#t1" property="file-as">Hobbit, The</meta>
+        <meta name="calibre:title_sort" content="Hobbit"/>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it('falls back to the Calibre meta when the refinement is blank', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <meta refines="#t1" property="file-as">   </meta>
+        <meta name="calibre:title_sort" content="Hobbit, The"/>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it('trims the value', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <meta refines="#t1" property="file-as">
+          Hobbit, The
+        </meta>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+      expect(parseOpf(epub2Opf('<dc:title>X</dc:title><meta name="calibre:title_sort" content="  Hobbit, The  "/>')).sortTitle).toBe('Hobbit, The');
+    });
+
+    it('is null when the file carries none, or only blank ones', () => {
+      expect(parseOpf(epub2Opf('<dc:title>The Hobbit</dc:title>')).sortTitle).toBeNull();
+      expect(parseOpf(epub2Opf('<dc:title>The Hobbit</dc:title><meta name="calibre:title_sort" content="  "/>')).sortTitle).toBeNull();
+      expect(parseOpf(epub2Opf('<dc:title>The Hobbit</dc:title><meta name="calibre:title_sort"/>')).sortTitle).toBeNull();
+      expect(parseOpf(epub3Opf('<dc:title id="t1">The Hobbit</dc:title><meta refines="#t1" property="file-as"></meta>')).sortTitle).toBeNull();
+      expect(parseOpf(epub2Opf('')).sortTitle).toBeNull();
+    });
+
+    it('never takes the refinement of the subtitle', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">Main Title</dc:title>
+        <dc:title id="t2">The Subtitle</dc:title>
+        <meta refines="#t2" property="title-type">subtitle</meta>
+        <meta refines="#t2" property="file-as">Subtitle, The</meta>
+      `);
+      expect(parseOpf(xml)).toMatchObject({ title: 'Main Title', subtitle: 'The Subtitle', sortTitle: null });
+    });
+
+    it('takes the main title refinement when the subtitle element comes first', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t2">The Subtitle</dc:title>
+        <dc:title id="t1">Main Title</dc:title>
+        <meta refines="#t2" property="title-type">subtitle</meta>
+        <meta refines="#t2" property="file-as">Subtitle, The</meta>
+        <meta refines="#t1" property="title-type">main</meta>
+        <meta refines="#t1" property="file-as">Main Title</meta>
+      `);
+      expect(parseOpf(xml)).toMatchObject({ title: 'Main Title', subtitle: 'The Subtitle', sortTitle: 'Main Title' });
+    });
+
+    it('takes the refinement of the main title and ignores the subtitle one beside it', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <dc:title id="t2">There and Back Again</dc:title>
+        <meta refines="#t1" property="file-as">Hobbit, The</meta>
+        <meta refines="#t2" property="title-type">subtitle</meta>
+        <meta refines="#t2" property="file-as">There and Back Again</meta>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it('ignores a refinement of the one title when that title is itself marked a subtitle', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">Only Title</dc:title>
+        <meta refines="#t1" property="title-type">subtitle</meta>
+        <meta refines="#t1" property="file-as">Title, Only</meta>
+      `);
+      expect(parseOpf(xml).sortTitle).toBeNull();
+    });
+
+    it('never takes the file-as of a creator', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <dc:creator id="author">J. R. R. Tolkien</dc:creator>
+        <meta refines="#author" property="file-as">Tolkien, J. R. R.</meta>
+      `);
+      const r = parseOpf(xml);
+      expect(r.sortTitle).toBeNull();
+      expect(r.authors).toEqual([{ name: 'J. R. R. Tolkien', sortName: 'Tolkien, J. R. R.' }]);
+    });
+
+    it('ignores a refinement that points at nothing, at a title without an id, or without a fragment target', () => {
+      expect(
+        parseOpf(epub3Opf('<dc:title id="t1">The Hobbit</dc:title><meta refines="#missing" property="file-as">Hobbit, The</meta>')).sortTitle,
+      ).toBeNull();
+      expect(parseOpf(epub3Opf('<dc:title>The Hobbit</dc:title><meta refines="#" property="file-as">Hobbit, The</meta>')).sortTitle).toBeNull();
+      expect(parseOpf(epub3Opf('<dc:title>The Hobbit</dc:title><meta property="file-as">Hobbit, The</meta>')).sortTitle).toBeNull();
+      expect(
+        parseOpf(epub3Opf('<dc:title id="t1">The Hobbit</dc:title><meta refines="" property="file-as">Hobbit, The</meta>')).sortTitle,
+      ).toBeNull();
+    });
+
+    it('falls back to the Calibre meta when the refinement is malformed', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <meta refines="#missing" property="file-as">Wrong</meta>
+        <meta name="calibre:title_sort" content="Hobbit, The"/>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it('ignores a refinement when the title shares its id with another element', () => {
+      const xml = epub3Opf(`
+        <dc:title id="shared">The Hobbit</dc:title>
+        <dc:creator id="shared">J. R. R. Tolkien</dc:creator>
+        <meta refines="#shared" property="file-as">Tolkien, J. R. R.</meta>
+      `);
+      expect(parseOpf(xml).sortTitle).toBeNull();
+    });
+
+    it('ignores a refinement when the main title and the subtitle share an id', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t">The Hobbit</dc:title>
+        <dc:title id="t">There and Back Again</dc:title>
+        <meta refines="#t" property="file-as">Hobbit, The</meta>
+      `);
+      expect(parseOpf(xml).sortTitle).toBeNull();
+    });
+
+    it('takes the first non-blank file-as when the title is refined more than once', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The Hobbit</dc:title>
+        <meta refines="#t1" property="file-as"></meta>
+        <meta refines="#t1" property="file-as">Hobbit, The</meta>
+        <meta refines="#t1" property="file-as">Another</meta>
+      `);
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it('reads a sort title through namespace-prefixed meta elements', () => {
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+<opf:package xmlns:opf="http://www.idpf.org/2007/opf" version="3.0">
+  <opf:metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title id="t1">The Hobbit</dc:title>
+    <opf:meta refines="#t1" property="file-as">Hobbit, The</opf:meta>
+  </opf:metadata>
+</opf:package>`;
+      expect(parseOpf(xml).sortTitle).toBe('Hobbit, The');
+    });
+
+    it('does not take the file-as of a title when a title-less package only carries a refinement', () => {
+      expect(parseOpf(epub3Opf('<meta refines="#t1" property="file-as">Hobbit, The</meta>')).sortTitle).toBeNull();
+    });
+
+    it('reads the sort title of a title that is also a file name, without rewriting it', () => {
+      const xml = epub3Opf(`
+        <dc:title id="t1">The_Hobbit.epub</dc:title>
+        <meta refines="#t1" property="file-as">Hobbit, The</meta>
+      `);
+      expect(parseOpf(xml)).toMatchObject({ title: 'The Hobbit', sortTitle: 'Hobbit, The' });
+    });
+  });
 });

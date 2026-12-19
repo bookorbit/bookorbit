@@ -50,6 +50,13 @@ describe('BulkRunNotifier', () => {
     });
   });
 
+  it('names a reset sort titles run in its notification', async () => {
+    const { notifier, notifications } = setup();
+    await notifier.ended(ended({ kind: 'book-reset-sort-title' }), UNWATCHED);
+
+    expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Finished: Reset sort titles' }));
+  });
+
   it('marks a completed run with failed items as a warning', async () => {
     const { notifier, notifications } = setup();
     await notifier.ended(ended({ succeeded: 35, failed: 3 }), UNWATCHED);

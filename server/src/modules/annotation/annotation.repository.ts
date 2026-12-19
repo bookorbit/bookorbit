@@ -1,3 +1,5 @@
+import { bookTitleKey, keyOrderBy } from '../../common/utils/title-order-sql.utils';
+import type { TitleOrderMode } from '@bookorbit/types';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   SQL,
@@ -87,6 +89,7 @@ export interface HubAccess {
 }
 
 export interface HubFilters {
+  titleOrder?: TitleOrderMode;
   access?: HubAccess;
   bookId?: number;
   colors?: string[];
@@ -610,7 +613,13 @@ export class AnnotationRepository {
       .where(and(...conditions))
       // Book by book, then each book in reading order, so chapters come out as they are read
       // rather than alphabetically. The book id keeps two books sharing a title apart.
-      .orderBy(asc(bookMetadata.title), asc(annotations.bookId), ...readingPositionOrder('asc'), asc(highlightedAt()), asc(annotations.id))
+      .orderBy(
+        keyOrderBy(bookTitleKey(filters.titleOrder), 'ASC'),
+        asc(annotations.bookId),
+        ...readingPositionOrder('asc'),
+        asc(highlightedAt()),
+        asc(annotations.id),
+      )
       .limit(limit);
     return rows as HubAnnotationRow[];
   }
@@ -717,7 +726,7 @@ export class AnnotationRepository {
    */
   async findHubBookFacets(
     userId: number,
-    params: { status: 'active' | 'trashed'; q?: string; limit: number; order?: 'recent' | 'count'; access?: HubAccess },
+    params: { status: 'active' | 'trashed'; q?: string; limit: number; order?: 'recent' | 'count'; access?: HubAccess; titleOrder?: TitleOrderMode },
   ) {
     const conditions: SQL[] = [
       eq(annotations.userId, userId),
@@ -734,6 +743,7 @@ export class AnnotationRepository {
         )!,
       );
     }
+    const titleKey = bookTitleKey(params.titleOrder);
     return this.db
       .select({
         bookId: annotations.bookId,
@@ -744,8 +754,8 @@ export class AnnotationRepository {
       .from(annotations)
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, annotations.bookId))
       .where(and(...conditions))
-      .groupBy(annotations.bookId, bookMetadata.title)
-      .orderBy(...(params.order === 'count' ? [desc(count()), asc(bookMetadata.title)] : [desc(max(highlightedAt())), asc(bookMetadata.title)]))
+      .groupBy(annotations.bookId, bookMetadata.title, titleKey)
+      .orderBy(params.order === 'count' ? desc(count()) : desc(max(highlightedAt())), keyOrderBy(titleKey, 'ASC'), asc(annotations.bookId))
       .limit(params.limit);
   }
 

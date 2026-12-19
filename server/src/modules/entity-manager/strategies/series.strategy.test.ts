@@ -53,7 +53,8 @@ function makeUpdateTx(series: unknown[] = []) {
   const deleteWhere = vi.fn().mockResolvedValue(undefined);
   const deleteFrom = vi.fn().mockReturnValue({ where: deleteWhere });
   const execute = vi.fn().mockResolvedValue({ rows: [] });
-  const select = vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(series) }) });
+  const readingSeries = Object.assign(Promise.resolve(series), { limit: vi.fn().mockResolvedValue([]) });
+  const select = vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue(readingSeries) }) });
   const tx = { update, execute, select, delete: deleteFrom };
   const transaction = vi.fn().mockImplementation(async (callback: (txArg: typeof tx) => Promise<unknown>) => callback(tx));
   return { transaction, tx, update, set, where, deleteFrom, deleteWhere, execute };

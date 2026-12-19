@@ -206,3 +206,76 @@ describe('BookConsolidationRepository PDF page bookmarks', () => {
     });
   });
 });
+
+describe('BookConsolidationRepository sort text', () => {
+  it('preserves a carried embedded Sort Title when merge replaces the target title', async () => {
+    const returning = vi.fn().mockResolvedValue([{ id: 1 }]);
+    const where = vi.fn().mockReturnValue({ returning });
+    const set = vi.fn().mockReturnValue({ where });
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ book_id: 1, title: 'The Old', language: 'en', sort_title: 'Old, The', source: 'auto', version: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [{ book_id: 1, title: 'The New', language: 'en', sort_title: 'Custom Embedded', source: 'embedded', version: null }],
+      });
+
+    await new BookConsolidationRepository().writeMetadata(
+      { update: vi.fn().mockReturnValue({ set }), execute } as never,
+      1,
+      { title: 'The New', sortTitle: 'Custom Embedded', sortTitleSource: 'embedded', sortTitleRulesVersion: null },
+      null,
+    );
+
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('recomputes a carried automatic Sort Title when the merged language disagrees with it', async () => {
+    const returning = vi.fn().mockResolvedValue([{ id: 1 }]);
+    const where = vi.fn().mockReturnValue({ returning });
+    const set = vi.fn().mockReturnValue({ where });
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ book_id: 1, title: 'Die Hard', language: 'en', sort_title: 'Die Hard', source: 'auto', version: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ book_id: 1, title: 'Die Hard', language: 'en', sort_title: 'Hard, Die', source: 'auto', version: 1 }] })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+
+    await new BookConsolidationRepository().writeMetadata(
+      { update: vi.fn().mockReturnValue({ set }), execute } as never,
+      1,
+      { title: 'Die Hard', sortTitle: 'Hard, Die', sortTitleSource: 'auto', sortTitleRulesVersion: 1 },
+      null,
+    );
+
+    const updateSql = dialect.sqlToQuery(execute.mock.calls[2]![0] as SQL);
+    expect(updateSql.sql).toContain('UPDATE book_metadata bm');
+    expect(updateSql.params).toContain('Die Hard');
+  });
+
+  it('refreshes both removed and inserted series Sort Names with optimistic staleness checks', async () => {
+    const returning = vi.fn().mockResolvedValue([{ seriesId: 10 }]);
+    const where = vi.fn().mockReturnValue({ returning });
+    const del = vi.fn().mockReturnValue({ where });
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ series_id: 20 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { id: 10, name: 'The Old Saga', sort_name: 'The Old Saga', source: 'auto', version: 1 },
+          { id: 20, name: 'The New Saga', sort_name: 'New Saga, The', source: 'auto', version: 1 },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ series_id: 10, language: 'en', members: 1 }] })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+
+    await new BookConsolidationRepository().replaceSeries({ delete: del, execute } as never, 1, 2);
+
+    const readSeries = dialect.sqlToQuery(execute.mock.calls[1]![0] as SQL);
+    expect(readSeries.params).toEqual([10, 20]);
+
+    const updateSeries = dialect.sqlToQuery(execute.mock.calls[3]![0] as SQL);
+    expect(updateSeries.sql).toContain('bs.name IS NOT DISTINCT FROM v.expected_name');
+    expect(updateSeries.sql).toContain('bs.sort_name IS NOT DISTINCT FROM v.expected_sort');
+    expect(updateSeries.sql).toContain('bs.sort_name_rules_version IS NOT DISTINCT FROM v.expected_version');
+    expect(updateSeries.params).toContain('Old Saga, The');
+  });
+});

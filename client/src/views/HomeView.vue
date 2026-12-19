@@ -582,6 +582,7 @@ const {
   hideInFlight,
   handleBulkRefreshMetadata,
   handleBulkReExtractCover,
+  handleBulkResetSortTitles,
   handleBulkEmbedAudioCover,
   handleDownloadFiles,
   handleBulkSetStatus,
@@ -1129,6 +1130,7 @@ defineOptions({ name: 'HomeView' })
     </Transition>
 
     <SelectionActionBar
+      allow-sort-title-reset
       allow-generation
       @open-generation="generation.open"
       :read-only-selection="readOnlySelection"
@@ -1138,6 +1140,7 @@ defineOptions({ name: 'HomeView' })
       :count="querySelection ? querySelection.total : selectedCount"
       :in-flight="inFlight"
       :query-scoped="querySelection !== null"
+      :sort-title-reset-count="querySelection?.editionTotal"
       @send="sendBookOpen = true"
       @download="handleDownloadFiles"
       @export-metadata="openMetadataExport(querySelection ? 'all-matching' : 'selected')"
@@ -1153,6 +1156,7 @@ defineOptions({ name: 'HomeView' })
       @edit-individually="handleEditIndividually"
       @refresh-metadata="handleBulkRefreshMetadata"
       @re-extract-cover="handleBulkReExtractCover"
+      @reset-sort-titles="handleBulkResetSortTitles"
       @embed-audio-cover="handleBulkEmbedAudioCover"
       @set-status="handleBulkSetStatus"
       @set-rating="handleBulkSetRating"

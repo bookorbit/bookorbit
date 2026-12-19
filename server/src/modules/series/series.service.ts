@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import type {
   BooksPage,
@@ -11,8 +11,11 @@ import type {
   SeriesUnit,
   SeriesUnitCounts,
   SeriesVolumeSlot,
+  SortTextSource,
+  UpdateSeriesSortNameResult,
 } from '@bookorbit/types';
 import {
+  Permission,
   READER_OPENABLE_FORMATS,
   SERIES_COVER_PREVIEW_LIMIT,
   SERIES_GAP_PREVIEW_LIMIT,
@@ -22,17 +25,21 @@ import {
   isUnplacedInSeries,
   seriesUnitClass,
 } from '@bookorbit/types';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pagination.constants';
 import { withoutHiddenLibraries } from '../../common/library-visibility/library-visibility';
 import type { RequestUser } from '../../common/types/request-user';
 import { normalizeSeriesTotalBooks } from '../../common/utils/series-total-books.utils';
+import { seriesSortGenerationLanguage } from '../../db/book-sort-title';
 import { assembleBookCards } from '../book/utils/assemble-book-cards';
 import { BookReadService } from '../book/book-read.service';
 import { BookCoverStore, pickCoverVersions } from '../book-cover-store/book-cover-store.service';
 import { LibraryService } from '../library/library.service';
+import { UserPreferencesService } from '../user-preferences/user-preferences.service';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
+import type { UpdateSeriesSortNameDto } from './dto/update-series-sort-name.dto';
 import { MagazineService } from './magazine.service';
 import { SeriesRepository, type SeriesVolumeMember } from './series.repository';
 import { computeSeriesClassGaps, computeSeriesGaps } from './utils/series-gaps.utils';
@@ -61,6 +68,8 @@ export class SeriesService {
     private readonly libraryService: LibraryService,
     private readonly coverStore: BookCoverStore,
     private readonly magazineService: MagazineService,
+    private readonly userPreferences: UserPreferencesService,
+    private readonly bookChanges: BookChangesService,
   ) {}
 
   private assertPaginationWindow(page: number, size: number): void {
@@ -92,6 +101,7 @@ export class SeriesService {
       return { items: [], total: 0, page, size, facets: { all: 0, notStarted: 0, inProgress: 0, complete: 0, hasGaps: 0 } };
     }
 
+    const titleOrder = await this.userPreferences.getTitleOrderMode(user.id);
     const result = await this.seriesRepo.findPage({
       q: dto.q,
       page,
@@ -104,6 +114,7 @@ export class SeriesService {
       author: dto.author,
       kind: dto.kind,
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
+      titleOrder,
     });
     const magazines = await this.magazineService.describeRows(
       user,
@@ -266,6 +277,8 @@ export class SeriesService {
           const emptyInfo: SeriesDetail = {
             id: existsInAnyLibrary.id,
             name: existsInAnyLibrary.name,
+            ...(await this.describeSortName(existsInAnyLibrary)),
+            canEditSortName: await this.canEditSharedSortName(user, seriesId),
             bookCount: 0,
             workCount: 0,
             readCount: 0,
@@ -291,6 +304,7 @@ export class SeriesService {
       throw new NotFoundException('Series not found');
     }
 
+    const titleOrder = dto.sort === 'title' ? await this.userPreferences.getTitleOrderMode(user.id) : undefined;
     const bookPage = await this.seriesRepo.findBookIds({
       seriesId,
       kind: detail.kind,
@@ -303,6 +317,7 @@ export class SeriesService {
       ...(dto.collapseLinked === true ? { collapseLinked: { userId: user.id } } : {}),
       ...(dto.unit ? { unitClass: dto.unit } : {}),
       ...(dto.year === undefined ? {} : { year: dto.year }),
+      ...(titleOrder ? { titleOrder } : {}),
     });
     const isMagazine = detail.kind === 'periodical';
     const members = detail.members ?? [];
@@ -371,6 +386,8 @@ export class SeriesService {
     const seriesInfo: SeriesDetail = {
       id: detail.id,
       name: detail.name,
+      ...(await this.describeSortName(detail)),
+      canEditSortName: await this.canEditSharedSortName(user, seriesId),
       bookCount: detail.bookCount,
       workCount: detail.workCount,
       readCount: detail.readCount,
@@ -399,6 +416,57 @@ export class SeriesService {
       page,
       size,
       seriesInfo,
+    };
+  }
+
+  /**
+   * A series is shared by every library holding one of its books, so its Sort Name changes only for
+   * someone who may edit all of them. A series the reader cannot see at all is not found, and nothing
+   * of the other libraries is named when one of them refuses.
+   */
+  async updateSortName(user: RequestUser, seriesId: number, dto: UpdateSeriesSortNameDto): Promise<UpdateSeriesSortNameResult> {
+    const accessibleLibraryIds = await this.libraryService.findAccessibleLibraryIds(user);
+    const visibleLibraryIds =
+      accessibleLibraryIds.length === 0
+        ? []
+        : await this.seriesRepo.findMemberLibraryIds(
+            seriesId,
+            this.seriesRepo.buildVisibleBooksWhere(accessibleLibraryIds, user.isSuperuser ? undefined : user.contentFilters),
+          );
+    if (visibleLibraryIds.length === 0) throw new NotFoundException('Series not found');
+
+    if (!(await this.canEditSharedSortName(user, seriesId))) throw new ForbiddenException('You cannot edit this series');
+
+    await this.seriesRepo.setSortName(seriesId, dto.sortName);
+    this.bookChanges.notify({ everyone: true });
+
+    const row = await this.seriesRepo.findSortNameRow(seriesId);
+    if (!row) throw new NotFoundException('Series not found');
+    return this.describeSortName(row);
+  }
+
+  private async canEditSharedSortName(user: RequestUser, seriesId: number): Promise<boolean> {
+    if (!user.isSuperuser && !user.permissions?.includes(Permission.LibraryEditMetadata)) return false;
+    const [editableIds, memberLibraryIds] = await Promise.all([
+      this.libraryService.findEditableLibraryIds(user),
+      this.seriesRepo.findMemberLibraryIds(seriesId),
+    ]);
+    const editable = new Set(editableIds);
+    return memberLibraryIds.length > 0 && memberLibraryIds.every((id) => editable.has(id));
+  }
+
+  /** What the editors show: the filed name, where it came from, and the language that generated it while it is automatic. */
+  private async describeSortName(row: {
+    id: number;
+    name: string;
+    sortName: string | null;
+    sortNameSource: SortTextSource;
+  }): Promise<UpdateSeriesSortNameResult> {
+    const languages = row.sortNameSource === 'auto' ? await this.seriesRepo.findMemberLanguages(row.id) : [];
+    return {
+      sortName: row.sortName ?? row.name,
+      sortNameSource: row.sortNameSource,
+      sortNameLanguage: seriesSortGenerationLanguage(row.sortNameSource, languages),
     };
   }
 

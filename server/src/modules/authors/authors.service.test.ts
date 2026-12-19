@@ -107,6 +107,7 @@ describe('AuthorsService', () => {
     calculateAndSaveMany: vi.fn(),
   };
   const bookChanges = { notify: vi.fn() };
+  const userPreferences = { getTitleOrderMode: vi.fn() };
   const coverStore = { enrichCardFaces: vi.fn(), versionsFor: vi.fn() };
 
   let service: AuthorsService;
@@ -125,7 +126,9 @@ describe('AuthorsService', () => {
       metadataScoreService as any,
       coverStore as any,
       bookChanges as any,
+      userPreferences as any,
     );
+    userPreferences.getTitleOrderMode.mockResolvedValue('library');
     coverStore.enrichCardFaces.mockResolvedValue(undefined);
     coverStore.versionsFor.mockResolvedValue(new Map());
     libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
@@ -646,6 +649,55 @@ describe('AuthorsService', () => {
         contentFilters: undefined,
       }),
     );
+  });
+
+  describe("title order of an author's books", () => {
+    beforeEach(() => {
+      authorsRepo.findById.mockResolvedValue({ id: 10, name: 'Author', bookCount: 3 });
+      authorsRepo.findBookIdsPage.mockResolvedValue({ bookIds: [], total: 0, page: 0, size: 50 });
+      authorsRepo.buildBooksWhere.mockReturnValue({ fake: 'where' });
+      authorsRepo.buildBookOrderBy.mockReturnValue([]);
+      bookReadService.findCardsLinkCollapsed.mockResolvedValue({
+        rows: [],
+        authorRows: [],
+        fileRows: [],
+        genreRows: [],
+        progressRows: [],
+        statusRows: [],
+        narratorRows: [],
+        tagRows: [],
+        seriesMembershipRows: [],
+        total: 0,
+        bookTotal: 0,
+      });
+    });
+
+    it.each(['library', 'original'] as const)('hands the reader %s order to a flat title sort', async (mode) => {
+      userPreferences.getTitleOrderMode.mockResolvedValue(mode);
+
+      await service.findBooks(reqUser(7), 10, { sort: 'title' });
+
+      expect(userPreferences.getTitleOrderMode).toHaveBeenCalledWith(7);
+      expect(authorsRepo.findBookIdsPage).toHaveBeenCalledWith(expect.objectContaining({ sort: 'title', titleOrder: mode }));
+    });
+
+    it('hands the reader order to the sort of a list that folds linked editions', async () => {
+      userPreferences.getTitleOrderMode.mockResolvedValue('original');
+
+      await service.findBooks(reqUser(), 10, { sort: 'title', order: 'asc', collapseLinked: true });
+
+      expect(authorsRepo.buildBookOrderBy).toHaveBeenCalledWith('title', 'asc', 'original');
+    });
+
+    it('reads no preference for the sorts the mode does not touch', async () => {
+      await service.findBooks(reqUser(), 10, { sort: 'publishedYear' });
+      await service.findBooks(reqUser(), 10, {});
+      await service.findBooks(reqUser(), 10, { collapseLinked: true });
+
+      expect(userPreferences.getTitleOrderMode).not.toHaveBeenCalled();
+      expect(authorsRepo.findBookIdsPage.mock.calls[0]![0]).not.toHaveProperty('titleOrder');
+      expect(authorsRepo.buildBookOrderBy).toHaveBeenCalledWith('addedAt', 'desc', undefined);
+    });
   });
 
   it('findBooks assembles and returns books in bookIds page order', async () => {

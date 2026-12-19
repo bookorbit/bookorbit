@@ -1,3 +1,4 @@
+import { bookTitleKey, keyOrderBy } from '../../../common/utils/title-order-sql.utils';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -57,7 +58,7 @@ export class NarratorStrategy extends JunctionEntityStrategy {
       .innerJoin(books, eq(books.id, bookNarrators.bookId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .where(and(eq(bookNarrators.narratorId, id as number), ...(scope ? buildEntityBookScopeClauses(this.db, scope) : [])))
-      .orderBy(asc(bookMetadata.title))
+      .orderBy(keyOrderBy(bookTitleKey(scope?.titleOrder), 'ASC'), asc(bookMetadata.bookId))
       .limit(limit);
     return rows.map((r) => r.title);
   }

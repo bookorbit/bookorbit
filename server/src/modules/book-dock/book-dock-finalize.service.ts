@@ -71,6 +71,7 @@ import { resolveSingleFileBookPath } from '../../common/utils/book-path.utils';
 import { normalizePublishedDate, publishedYearFromDateKey } from '../../common/utils/published-date.utils';
 import { buildPatternTokens, patternReferencesPrimaryVolume, patternReferencesToken } from '../../common/utils/pattern-tokens.utils';
 import { DB } from '../../db';
+import { applyEmbeddedSortTitles, captureSortInputs, refreshSortTitlesForBooks, setSortTitleOverride } from '../../db/book-sort-title';
 import * as schema from '../../db/schema';
 import { bookMetadata, bookNarrators, libraries, libraryFolders } from '../../db/schema';
 import { AppSettingsService } from '../app-settings/app-settings.service';
@@ -2123,10 +2124,22 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     };
     const patch = (await this.seriesIdentity?.resolveMetadataPatch(scalarFields)) ?? scalarFields;
 
+    const sortInputsBefore = await captureSortInputs(this.db, [bookId]);
     await this.db
       .update(bookMetadata)
       .set({ ...patch, ...buildAudioMetadataPatch(audio) })
       .where(eq(bookMetadata.bookId, bookId));
+    await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
+    const chosen = pickedMetadata(row);
+    const hasPickedSortTitle = chosen !== null && Object.prototype.hasOwnProperty.call(chosen, 'sortTitle');
+    const pickedSortTitle = hasPickedSortTitle ? chosen.sortTitle?.trim() || null : undefined;
+    const embeddedSortTitle = row.embeddedMetadata?.sortTitle?.trim() || null;
+    const titleMatchesEmbedded = Boolean(meta.title?.trim()) && meta.title?.trim() === row.embeddedMetadata?.title?.trim();
+    if (pickedSortTitle !== undefined && pickedSortTitle !== embeddedSortTitle) {
+      if (pickedSortTitle !== null) await setSortTitleOverride(this.db, bookId, pickedSortTitle);
+    } else if (titleMatchesEmbedded && embeddedSortTitle) {
+      await applyEmbeddedSortTitles(this.db, [{ bookId, sortTitle: embeddedSortTitle, displayTitle: row.embeddedMetadata?.title }]);
+    }
     if (meta.seriesMemberships !== undefined) {
       const [primary, ...others] = meta.seriesMemberships;
       const memberships =

@@ -50,7 +50,7 @@ describe('UploadProcessorService', () => {
   const deleteWhere = vi.fn();
 
   const tx = {
-    execute: vi.fn().mockResolvedValue(undefined),
+    execute: vi.fn<(query: SQL) => Promise<{ rows: [] }>>(),
     select: vi.fn(() => ({ from: selectFrom })),
     insert: vi.fn((table: unknown) => {
       if (table === books) {
@@ -86,6 +86,7 @@ describe('UploadProcessorService', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    tx.execute.mockResolvedValue({ rows: [] });
     db.select.mockReturnValue({ from: () => ({ where: audioFilesWhere }) });
     audioFilesWhere.mockResolvedValue([{ absolutePath: '/path/to/library/book.m4b', format: 'm4b' }]);
 

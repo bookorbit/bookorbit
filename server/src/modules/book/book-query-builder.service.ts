@@ -1457,7 +1457,7 @@ export class BookQueryBuilder {
   }
 
   static buildCollapseOrderBy(sort: SortSpec[], userId: number, customFieldTypes?: CustomMetadataFieldTypeMap, context?: BookSortContext): SQL {
-    if (sort.length === 0) return sql`sort_title ASC NULLS LAST, r.id ASC`;
+    if (sort.length === 0) return sql`sort_title COLLATE "C" ASC NULLS LAST, r.id ASC`;
 
     if (!Number.isSafeInteger(userId)) throw new BadRequestException('Invalid userId for collapse order');
     const safeUserId = String(Math.trunc(userId));
@@ -1480,13 +1480,13 @@ export class BookQueryBuilder {
       }
       switch (field) {
         case 'title':
-          parts.push(`sort_title ${D} NULLS LAST`);
+          parts.push(`sort_title COLLATE "C" ${D} NULLS LAST`);
           break;
         // sort_series is NULL for standalone books, so series stacks lead in both directions
         // and the standalones that follow are ordered by title.
         case 'series':
-          parts.push(`sort_series ${D} NULLS LAST`);
-          parts.push(`sort_title ${D} NULLS LAST`);
+          parts.push(`sort_series COLLATE "C" ${D} NULLS LAST`);
+          parts.push(`sort_title COLLATE "C" ${D} NULLS LAST`);
           break;
         case 'addedAt':
           parts.push(`sort_added_at ${D} NULLS LAST`);
@@ -1499,7 +1499,7 @@ export class BookQueryBuilder {
         case 'seriesIndex':
           parts.push(seriesIndexOrderBySql(null, D));
           if (!sort.some((s) => s.field === 'series')) {
-            parts.push(`sort_title ${D} NULLS LAST`);
+            parts.push(`sort_title COLLATE "C" ${D} NULLS LAST`);
           }
           break;
         case 'publishedYear':
@@ -1576,7 +1576,7 @@ export class BookQueryBuilder {
           break;
       }
     }
-    if (parts.length === 0) parts.push('sort_title ASC NULLS LAST');
+    if (parts.length === 0) parts.push('sort_title COLLATE "C" ASC NULLS LAST');
     parts.push('r.id ASC');
     return sql.join(
       parts.map((part) => (typeof part === 'string' ? sql.raw(part) : part)),

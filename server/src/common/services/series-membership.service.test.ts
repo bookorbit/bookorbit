@@ -4,6 +4,8 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { SeriesMembershipService } from './series-membership.service';
 import { normalizeMetadataText, normalizeMetadataTextKey } from '../utils/metadata-text-normalize.utils';
 
+vi.mock('../../db/book-sort-title', () => ({ refreshSeriesSortNames: vi.fn() }));
+
 const dialect = new PgDialect();
 
 function makeSeriesIdentity(ids: Record<string, number>) {
@@ -29,7 +31,7 @@ type CurrentRow = {
 function makeMutationDb(current: CurrentRow[] = []) {
   const selectWhere = vi.fn().mockResolvedValue(current);
   const select = vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: selectWhere }) }) });
-  const deleteWhere = vi.fn().mockResolvedValue(undefined);
+  const deleteWhere = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) });
   const deleteFrom = vi.fn().mockReturnValue({ where: deleteWhere });
   const insertValues = vi.fn().mockResolvedValue(undefined);
   const insertInto = vi.fn().mockReturnValue({ values: insertValues });
@@ -256,7 +258,7 @@ function makeLibrary(
   const db = {
     select,
     execute,
-    delete: () => ({ where: () => Promise.resolve() }),
+    delete: () => ({ where: () => ({ returning: () => Promise.resolve([]) }) }),
     insert: () => ({ values: (rows: Record<string, unknown>[]) => (inserted.push(...rows), Promise.resolve()) }),
     update: () => ({ set: (values: Record<string, unknown>) => ({ where: () => (updates.push(values), Promise.resolve()) }) }),
   };

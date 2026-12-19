@@ -549,6 +549,34 @@ describe('RecommendationRepository', () => {
     expect(chains[1].limit).toHaveBeenCalledWith(100);
   });
 
+  it('groups author books by the same title key expression used in orderBy', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const dialect = new PgDialect();
+    for (const [titleOrder, expectedColumn] of [
+      ['library', '"book_metadata"."sort_title_key"'],
+      ['original', '"book_metadata"."title_key"'],
+    ] as const) {
+      const { db, chains } = makeDb([
+        { terminal: 'where', result: undefined },
+        { terminal: 'limit', result: [] },
+      ]);
+      const repo = new RecommendationRepository(db);
+
+      await repo.findAuthorBooks(1, [3], undefined, { userId: 7, openBookId: 1, titleOrder });
+
+      const groupByArgs = chains[1].groupBy.mock.calls[0] ?? [];
+      const orderByArgs = chains[1].orderBy.mock.calls[0] ?? [];
+      const groupBySql = groupByArgs.map((arg: unknown) =>
+        typeof arg === 'object' && arg !== null && 'queryChunks' in arg ? dialect.sqlToQuery(arg as never).sql : '',
+      );
+      const orderBySql = orderByArgs.map((arg: unknown) =>
+        typeof arg === 'object' && arg !== null && 'queryChunks' in arg ? dialect.sqlToQuery(arg as never).sql : '',
+      );
+      expect(groupBySql).toContain(expectedColumn);
+      expect(orderBySql.some((fragment: string) => fragment.includes(expectedColumn))).toBe(true);
+    }
+  });
+
   it('returns author books with empty authorNames when no authors exist', async () => {
     const rows = [{ bookId: 7, title: 'Anonymous Work', coverAspectRatio: '2/3', sharedAuthors: 1, coverSource: null, primaryFormat: null }];
     const { db } = makeDb([

@@ -1,4 +1,5 @@
 import { computed, shallowRef, watch, type Ref } from 'vue'
+import { titleOrderEpoch } from '@/composables/useTitleOrderPreference'
 import { api } from '@/lib/api'
 import type { BookCard, BookQuery, BooksPage } from '@bookorbit/types'
 
@@ -319,15 +320,21 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     },
   })
 
-  const queryKey = computed(() => `${options.endpoint.value ?? ''}|${JSON.stringify(canonicalizeQueryValue(options.query.value))}`)
+  const queryKey = computed(
+    () => `${options.endpoint.value ?? ''}|${JSON.stringify(canonicalizeQueryValue(options.query.value))}|${titleOrderEpoch.value}`,
+  )
+  let loadedTitleOrderEpoch = titleOrderEpoch.value
 
   watch(
     queryKey,
     () => {
       // Rows from another library or collection are not a useful stand-in for this one, so only a
-      // query change within the same scope keeps them.
+      // query change within the same scope keeps them. A new Title order reshuffles every row, so
+      // nothing on screen stands in for it either.
       const sameScope = options.endpoint.value !== null && options.endpoint.value === loadedEndpoint
-      startQuery(sameScope && hasContentToPreserve())
+      const orderChanged = loadedTitleOrderEpoch !== titleOrderEpoch.value
+      loadedTitleOrderEpoch = titleOrderEpoch.value
+      startQuery(sameScope && !orderChanged && hasContentToPreserve())
     },
     { immediate: true },
   )

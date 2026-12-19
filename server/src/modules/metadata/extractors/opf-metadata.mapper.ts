@@ -37,6 +37,7 @@ export function hasOpfMetadata(metadata: ParsedOpf): boolean {
 export function mapOpfMetadata(metadata: ParsedOpf, cover: Buffer | null): ParsedBookData {
   return {
     title: metadata.title,
+    sortTitle: metadata.sortTitle,
     subtitle: metadata.subtitle,
     description: metadata.description,
     isbn10: metadata.isbn10,

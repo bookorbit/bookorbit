@@ -153,7 +153,7 @@ export class RecommendationService {
         series.id,
         libraryIds,
         user.isSuperuser ? undefined : user.contentFilters,
-        { userId: user.id, openBookId: bookId },
+        { userId: user.id, openBookId: bookId, titleOrder: await this.bookReadService.resolveTitleOrder(user.id) },
         series.kind === 'periodical' ? { openBookId: bookId, orderDate: series.orderDate } : undefined,
       );
 
@@ -198,6 +198,7 @@ export class RecommendationService {
       const rows = await this.recRepo.findAuthorBooks(bookId, libraryIds, user.isSuperuser ? undefined : user.contentFilters, {
         userId: user.id,
         openBookId: bookId,
+        titleOrder: await this.bookReadService.resolveTitleOrder(user.id),
       });
 
       this.logger.log(

@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
-import { check, date, index, integer, jsonb, pgTable, primaryKey, serial, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
+import { check, date, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
 
-import type { IssueNaming, SeriesKind, SeriesUnit } from '@bookorbit/types';
+import { SERIES_SORT_NAME_MAX_LENGTH } from '@bookorbit/types';
+import type { IssueNaming, SeriesKind, SeriesUnit, SortTextSource } from '@bookorbit/types';
 
 import { books } from './books';
 
@@ -23,6 +24,16 @@ export const bookSeries = pgTable(
     id: serial('id').primaryKey(),
     name: varchar('name', { length: 500 }).notNull(),
     normalizedName: varchar('normalized_name', { length: 500 }).notNull(),
+    /** The filing text of Library Order for every member of the series. Null while an automatic value has not been generated yet. */
+    sortName: varchar('sort_name', { length: SERIES_SORT_NAME_MAX_LENGTH }),
+    /** Embedded values come only from migrated libraries. Only `manual` survives a rename and a rebuild. */
+    sortNameSource: varchar('sort_name_source', { length: 8 }).$type<SortTextSource>().notNull().default('auto'),
+    /** The article rules version that generated an automatic `sortName`; null until generated. */
+    sortNameRulesVersion: integer('sort_name_rules_version'),
+    /** Natural comparison key of `name`, compared with COLLATE "C". See `bookorbit_natural_key_v1`. */
+    nameKey: text('name_key').generatedAlwaysAs(sql`public.bookorbit_natural_key_v1(name)`),
+    /** Natural comparison key of what Library Order files the series under. */
+    sortNameKey: text('sort_name_key').generatedAlwaysAs(sql`public.bookorbit_natural_key_v1(COALESCE(sort_name, name))`),
     /** A set of books, or a magazine whose books are issues ordered by date. Each kind has its own names. */
     kind: varchar('kind', { length: 12 }).$type<SeriesKind>().notNull().default('books'),
     /** How a magazine's file names are read: what a person answered, and the folder names it goes by. */
@@ -44,6 +55,9 @@ export const bookSeries = pgTable(
     index('book_series_name_trgm_idx').using('gin', t.name.op('gin_trgm_ops')),
     index('book_series_name_unaccent_trgm_idx').using('gin', sql`public.bookorbit_unaccent(${t.name}) gin_trgm_ops`),
     index('book_series_name_lower_idx').on(sql`lower(${t.name})`),
+    index('book_series_name_key_idx').on(sql`(${t.nameKey} COLLATE "C")`, t.id),
+    index('book_series_sort_name_key_idx').on(sql`(${t.sortNameKey} COLLATE "C")`, t.id),
+    check('book_series_sort_name_source_chk', sql`${t.sortNameSource} in ('auto', 'embedded', 'manual')`),
     check('book_series_kind_chk', sql`${t.kind} in ('books', 'periodical')`),
     // Ceiling mirrors MAX_SERIES_TOTAL_BOOKS; a provider cannot persist a total that would
     // make the series gap finder enumerate an unbounded range.

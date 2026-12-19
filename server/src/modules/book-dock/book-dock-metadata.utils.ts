@@ -11,6 +11,7 @@ import { normalizeExternalProviderLink } from '../../common/utils/provider-id.ut
 
 const PASSTHROUGH_FIELDS = [
   'title',
+  'sortTitle',
   'subtitle',
   'authors',
   'narrators',

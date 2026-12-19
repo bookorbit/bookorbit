@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
+import TitleOrderSetting from '@/features/settings/components/TitleOrderSetting.vue'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useSeriesCollapsePreference } from '@/features/book/composables/useSeriesCollapsePreference'
 import { useBookRequestVisibility } from '@/features/book-requests/composables/useBookRequestVisibility'
@@ -98,5 +99,7 @@ async function handleCawpileToggle(value: boolean) {
         />
       </div>
     </div>
+
+    <TitleOrderSetting />
   </div>
 </template>

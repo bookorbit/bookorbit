@@ -263,6 +263,8 @@ export function resolveBookDockSearchTitle(fileName: string, metadataTitle?: str
 
 export interface BookDockMetadata {
   title?: string | null;
+  /** A filing title read from the original file. */
+  sortTitle?: string | null;
   subtitle?: string | null;
   authors?: string[];
   narrators?: string[];

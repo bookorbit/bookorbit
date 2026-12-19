@@ -22,12 +22,22 @@ import {
   userBookStatus,
 } from '../../db/schema';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
-import { isAudioFormat, type ContentFilterRules, type GroupRule } from '@bookorbit/types';
+import { isAudioFormat, type ContentFilterRules, type GroupRule, type TitleOrderMode } from '@bookorbit/types';
 import type { PatternSeriesMembership } from '../../common/utils/pattern-tokens.utils';
 import { rankFileRowsByBook, rankFilesByFormatPriority } from '../../common/utils/primary-file-selection.utils';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
 import { seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
+import {
+  keyOrderBy,
+  seriesNameKey,
+  seriesNameText,
+  bookSeriesKey,
+  bookTitleKey,
+  bookTitleText,
+  resolveTitleOrderMode,
+} from '../../common/utils/title-order-sql.utils';
+import { UserPreferencesService } from '../user-preferences/user-preferences.service';
 import { OpdsCollectionRepository } from './opds-collection.repository';
 
 type Db = NodePgDatabase<typeof schema>;
@@ -59,6 +69,8 @@ type FetchBookEntriesOptions = {
   contextSeries?: SeriesFilter;
   // paginatedBookQuery only: the first row, in place of (page - 1) * size.
   offset?: number;
+  // paginatedBookQuery only: the reader's title order; absent means Library Order.
+  titleOrder?: TitleOrderMode;
 };
 
 type ContextSeriesRow = {
@@ -89,30 +101,65 @@ type OpdsSortOrder =
 // Sorts that need the reader in their ORDER BY are built per query.
 type LastReadSortOrder = 'last_read' | 'last_read_asc';
 
-const OPDS_SORT_MAP: Record<Exclude<OpdsSortOrder, LastReadSortOrder>, SQL[]> = {
-  recent: [sql`${books.addedAt} DESC`, sql`${books.id} ASC`],
-  recent_asc: [sql`${books.addedAt} ASC`, sql`${books.id} ASC`],
-  updated: [sql`${books.updatedAt} DESC`, sql`${books.id} ASC`],
-  updated_asc: [sql`${books.updatedAt} ASC`, sql`${books.id} ASC`],
-  recently_read: [sql`${userBookStatus.updatedAt} DESC NULLS LAST`, sql`${books.id} ASC`],
-  recently_read_asc: [sql`${userBookStatus.updatedAt} ASC NULLS LAST`, sql`${books.id} ASC`],
-  title_asc: [sql`${bookMetadata.title} ASC NULLS LAST`, sql`${books.id} ASC`],
-  title_desc: [sql`${bookMetadata.title} DESC NULLS LAST`, sql`${books.id} ASC`],
-  author_asc: [sql`${books.primaryAuthorSortName} ASC NULLS LAST`, sql`${bookMetadata.title} ASC NULLS LAST`, sql`${books.id} ASC`],
-  author_desc: [sql`${books.primaryAuthorSortName} DESC NULLS LAST`, sql`${bookMetadata.title} ASC NULLS LAST`, sql`${books.id} ASC`],
-  published_asc: [
-    sql`coalesce(${bookMetadata.publishedDate}, make_date(${bookMetadata.publishedYear}, 1, 1)) ASC NULLS LAST`,
-    sql`${bookMetadata.title} ASC NULLS LAST`,
-    sql`${books.id} ASC`,
-  ],
-  published_desc: [
-    sql`coalesce(${bookMetadata.publishedDate}, make_date(${bookMetadata.publishedYear}, 1, 1)) DESC NULLS LAST`,
-    sql`${bookMetadata.title} ASC NULLS LAST`,
-    sql`${books.id} ASC`,
-  ],
-  series_asc: [sql`${bookMetadata.seriesName} ASC NULLS LAST`, ...seriesIndexOrderBy(bookMetadata, 'ASC'), sql`${books.id} ASC`],
-  series_desc: [sql`${bookMetadata.seriesName} DESC NULLS LAST`, ...seriesIndexOrderBy(bookMetadata, 'DESC'), sql`${books.id} ASC`],
-};
+type OpdsSortMap = Record<Exclude<OpdsSortOrder, LastReadSortOrder>, SQL[]>;
+
+// Title and series order read the reader's mode: Library Order files a book under its Sort Title and
+// a series under its Sort Name, Original Title Order under what the reader sees. Both compare digit
+// runs as numbers. The sorts that lead on something else use the title only to break ties.
+function buildSortMap(mode: TitleOrderMode): OpdsSortMap {
+  const titleAsc = keyOrderBy(bookTitleKey(mode), 'ASC');
+  return {
+    recent: [sql`${books.addedAt} DESC`, sql`${books.id} ASC`],
+    recent_asc: [sql`${books.addedAt} ASC`, sql`${books.id} ASC`],
+    updated: [sql`${books.updatedAt} DESC`, sql`${books.id} ASC`],
+    updated_asc: [sql`${books.updatedAt} ASC`, sql`${books.id} ASC`],
+    recently_read: [sql`${userBookStatus.updatedAt} DESC NULLS LAST`, sql`${books.id} ASC`],
+    recently_read_asc: [sql`${userBookStatus.updatedAt} ASC NULLS LAST`, sql`${books.id} ASC`],
+    title_asc: [titleAsc, sql`${books.id} ASC`],
+    title_desc: [keyOrderBy(bookTitleKey(mode), 'DESC'), sql`${books.id} ASC`],
+    author_asc: [sql`${books.primaryAuthorSortName} ASC NULLS LAST`, titleAsc, sql`${books.id} ASC`],
+    author_desc: [sql`${books.primaryAuthorSortName} DESC NULLS LAST`, titleAsc, sql`${books.id} ASC`],
+    published_asc: [
+      sql`coalesce(${bookMetadata.publishedDate}, make_date(${bookMetadata.publishedYear}, 1, 1)) ASC NULLS LAST`,
+      titleAsc,
+      sql`${books.id} ASC`,
+    ],
+    published_desc: [
+      sql`coalesce(${bookMetadata.publishedDate}, make_date(${bookMetadata.publishedYear}, 1, 1)) DESC NULLS LAST`,
+      titleAsc,
+      sql`${books.id} ASC`,
+    ],
+    series_asc: [
+      keyOrderBy(bookSeriesKey(mode), 'ASC'),
+      sql`${bookMetadata.seriesId} ASC NULLS LAST`,
+      ...seriesIndexOrderBy(bookMetadata, 'ASC'),
+      sql`${books.id} ASC`,
+    ],
+    series_desc: [
+      keyOrderBy(bookSeriesKey(mode), 'DESC'),
+      sql`${bookMetadata.seriesId} DESC NULLS LAST`,
+      ...seriesIndexOrderBy(bookMetadata, 'DESC'),
+      sql`${books.id} ASC`,
+    ],
+  };
+}
+
+const OPDS_SORT_MAPS: Record<TitleOrderMode, OpdsSortMap> = { library: buildSortMap('library'), original: buildSortMap('original') };
+
+function sortMapFor(mode: TitleOrderMode | undefined): OpdsSortMap {
+  return OPDS_SORT_MAPS[resolveTitleOrderMode(mode)];
+}
+
+const TITLE_ORDERED_SORTS: ReadonlySet<OpdsSortOrder> = new Set([
+  'title_asc',
+  'title_desc',
+  'author_asc',
+  'author_desc',
+  'published_asc',
+  'published_desc',
+  'series_asc',
+  'series_desc',
+]);
 
 const READ_STATUS_BUCKETS = {
   reading: ['reading', 'rereading', 'on_hold'],
@@ -205,6 +252,15 @@ function latinJumpBucketExpr(key: SQLWrapper): SQL<string> {
   return sql<string>`CASE WHEN ${initial} ~ '^[A-Z]$' THEN ${initial} ELSE '#' END`;
 }
 
+/**
+ * `latinJumpBucketExpr` for a title or a series name. Leading punctuation is skipped as the order
+ * key skips it, so "'Salem's Lot" files under S where it sorts and the rail never lands off target.
+ */
+function titleJumpBucketExpr(text: SQL): SQL<string> {
+  const initial = sql`upper(left(regexp_replace(btrim(public.bookorbit_unaccent(${text})), '^[^[:alnum:]]+', ''), 1))`;
+  return sql<string>`CASE WHEN ${initial} ~ '^[A-Z]$' THEN ${initial} ELSE '#' END`;
+}
+
 // Matches the web author list: a blank sort name falls back to the display name.
 const AUTHOR_SORT_KEY = sql`COALESCE(NULLIF(BTRIM(${authors.sortName}), ''), ${authors.name})`;
 const AUTHOR_SORT_COLLATION_KEY = sql`lower(public.bookorbit_unaccent(btrim(${AUTHOR_SORT_KEY})))`;
@@ -223,14 +279,15 @@ function authorListOrder(sort: CatalogListSort): SQL[] {
   }
 }
 
-function seriesListOrder(sort: CatalogListSort): SQL[] {
+function seriesListOrder(sort: CatalogListSort, mode: TitleOrderMode | undefined): SQL[] {
+  const key = seriesNameKey(mode);
   switch (sort) {
     case 'name_desc':
-      return [sql`${bookSeries.name} DESC`, sql`${bookSeries.id} ASC`];
+      return [keyOrderBy(key, 'DESC'), sql`${bookSeries.id} ASC`];
     case 'books':
-      return [sql`${BOOK_COUNT_EXPR} DESC`, sql`${bookSeries.name} ASC`, sql`${bookSeries.id} ASC`];
+      return [sql`${BOOK_COUNT_EXPR} DESC`, keyOrderBy(key, 'ASC'), sql`${bookSeries.id} ASC`];
     default:
-      return [sql`${bookSeries.name} ASC`, sql`${bookSeries.id} ASC`];
+      return [keyOrderBy(key, 'ASC'), sql`${bookSeries.id} ASC`];
   }
 }
 
@@ -306,6 +363,7 @@ export class OpdsBookService {
     private readonly queryBuilder: BookQueryBuilder,
     private readonly collectionRepository: OpdsCollectionRepository,
     private readonly libraryScope: LibraryScopeService,
+    private readonly userPreferences: UserPreferencesService,
   ) {}
 
   async getAccessibleLibraryIds(userId: number, isSuperuser = false): Promise<number[]> {
@@ -341,7 +399,8 @@ export class OpdsBookService {
   ): Promise<{ entries: OpdsBookEntry[]; total: number }> {
     const scope = await this.buildCatalogScope(userId, filters, isSuperuser, contentFilters);
     if (!scope) return { entries: [], total: 0 };
-    return this.paginatedBookQuery(scope.where, sortOrder, page, size, userId, { contextSeries: scope.contextSeries, offset });
+    const titleOrder = TITLE_ORDERED_SORTS.has(sortOrder) ? await this.userPreferences.getTitleOrderMode(userId) : undefined;
+    return this.paginatedBookQuery(scope.where, sortOrder, page, size, userId, { contextSeries: scope.contextSeries, offset, titleOrder });
   }
 
   // Resolves authorization and every catalog filter into one where clause. The
@@ -682,6 +741,7 @@ export class OpdsBookService {
     if (accessibleIds.length === 0) return [];
 
     const filterClauses = !isSuperuser && contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
+    const titleOrder = await this.userPreferences.getTitleOrderMode(userId);
 
     return this.db
       .select({
@@ -694,7 +754,7 @@ export class OpdsBookService {
       .innerJoin(books, and(eq(books.id, bookSeriesMemberships.bookId), eq(books.status, 'present'), ...filterClauses))
       .where(inArray(books.libraryId, accessibleIds))
       .groupBy(bookSeries.id, bookSeries.name)
-      .orderBy(sql`${bookSeries.name} ASC`);
+      .orderBy(keyOrderBy(seriesNameKey(titleOrder), 'ASC'), bookSeries.id);
   }
 
   async getDistinctAuthorsPage(
@@ -761,8 +821,9 @@ export class OpdsBookService {
     const hasNext = rows.length > opts.limit;
     const pageRows = hasNext ? rows.slice(0, opts.limit) : rows;
     const authorIds = pageRows.map((row) => row.id);
+    const titleOrder = authorIds.length ? await this.userPreferences.getTitleOrderMode(userId) : undefined;
     const [seriesNames, previews] = await Promise.all([
-      this.findTopSeriesNameByAuthor(authorIds, accessibleIds, filterClauses),
+      this.findTopSeriesNameByAuthor(authorIds, accessibleIds, filterClauses, titleOrder),
       this.findAuthorPreviewRows(userId, authorIds, accessibleIds, filterClauses),
     ]);
 
@@ -789,8 +850,9 @@ export class OpdsBookService {
 
     const filterClauses = this.bookVisibilityClauses(isSuperuser, contentFilters, opts);
     const sort = opts.sort ?? 'name';
-    const order = seriesListOrder(sort);
-    const letter = latinJumpBucketExpr(bookSeries.name);
+    const titleOrder = await this.userPreferences.getTitleOrderMode(userId);
+    const order = seriesListOrder(sort, titleOrder);
+    const letter = titleJumpBucketExpr(seriesNameText(titleOrder));
     const where: SQL[] = [inArray(books.libraryId, accessibleIds)];
     const term = opts.q?.trim();
     if (term) {
@@ -851,6 +913,7 @@ export class OpdsBookService {
       pageRows.map((row) => row.id),
       accessibleIds,
       filterClauses,
+      titleOrder,
     );
 
     return {
@@ -890,7 +953,12 @@ export class OpdsBookService {
     };
   }
 
-  private async findTopSeriesNameByAuthor(authorIds: number[], accessibleIds: number[], filterClauses: SQL[]): Promise<Map<number, string>> {
+  private async findTopSeriesNameByAuthor(
+    authorIds: number[],
+    accessibleIds: number[],
+    filterClauses: SQL[],
+    titleOrder?: TitleOrderMode,
+  ): Promise<Map<number, string>> {
     if (authorIds.length === 0) return new Map();
     const rows = await this.db
       .selectDistinctOn([bookAuthors.authorId], { authorId: bookAuthors.authorId, name: bookSeries.name })
@@ -900,7 +968,7 @@ export class OpdsBookService {
       .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
       .where(and(inArray(bookAuthors.authorId, authorIds), inArray(books.libraryId, accessibleIds)))
       .groupBy(bookAuthors.authorId, bookSeries.id)
-      .orderBy(bookAuthors.authorId, sql`${BOOK_COUNT_EXPR} DESC`, bookSeries.name, bookSeries.id);
+      .orderBy(bookAuthors.authorId, sql`${BOOK_COUNT_EXPR} DESC`, keyOrderBy(seriesNameKey(titleOrder), 'ASC'), bookSeries.id);
     return new Map(rows.map((row) => [row.authorId, row.name]));
   }
 
@@ -977,9 +1045,10 @@ export class OpdsBookService {
     seriesIds: number[],
     accessibleIds: number[],
     filterClauses: SQL[],
+    titleOrder: TitleOrderMode | undefined,
   ): Promise<Map<number, { authorNames: string[]; memberStates: CatalogReadBucket[]; previews: OpdsPreviewBookRow[] }>> {
     if (seriesIds.length === 0) return new Map();
-    const memberOrder = [...seriesIndexOrderBy(bookSeriesMemberships, 'ASC'), sql`${bookMetadata.title} ASC NULLS LAST`, sql`${books.id} ASC`];
+    const memberOrder = [...seriesIndexOrderBy(bookSeriesMemberships, 'ASC'), keyOrderBy(bookTitleKey(titleOrder), 'ASC'), sql`${books.id} ASC`];
 
     const ranked = this.db
       .select({
@@ -1076,7 +1145,7 @@ export class OpdsBookService {
             .from(books)
             .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
             .where(scope.where)
-            .orderBy(...OPDS_SORT_MAP.recent)
+            .orderBy(...OPDS_SORT_MAPS.library.recent)
             .limit(previewLimit)
         : Promise.resolve([]),
     ]);
@@ -1101,11 +1170,13 @@ export class OpdsBookService {
     const scope = await this.buildCatalogScope(userId, filters, isSuperuser, contentFilters);
     if (!scope) return [];
 
-    const key = sortOrder === 'title_asc' || sortOrder === 'title_desc' ? bookMetadata.title : books.primaryAuthorSortName;
+    const titleOrder = await this.userPreferences.getTitleOrderMode(userId);
+    const byTitle = sortOrder === 'title_asc' || sortOrder === 'title_desc';
+    const letter = byTitle ? titleJumpBucketExpr(bookTitleText(titleOrder)) : latinJumpBucketExpr(books.primaryAuthorSortName);
     const ranked = this.db
       .select({
-        letter: sql<string>`${latinJumpBucketExpr(key)}`.as('letter'),
-        rn: sql<number>`(row_number() OVER (ORDER BY ${joinOrder(OPDS_SORT_MAP[sortOrder])}) - 1)::int`.as('rn'),
+        letter: sql<string>`${letter}`.as('letter'),
+        rn: sql<number>`(row_number() OVER (ORDER BY ${joinOrder(sortMapFor(titleOrder)[sortOrder])}) - 1)::int`.as('rn'),
       })
       .from(books)
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
@@ -1403,9 +1474,14 @@ export class OpdsBookService {
 
   // last_read: newest opened first, then the books never opened in the order
   // their status last changed.
-  private sortClauses(sortOrder: OpdsSortOrder, lastRead?: ReturnType<OpdsBookService['lastReadByBook']>): SQL[] {
-    if (sortOrder !== 'last_read' && sortOrder !== 'last_read_asc') return OPDS_SORT_MAP[sortOrder];
-    if (!lastRead) return OPDS_SORT_MAP[sortOrder === 'last_read' ? 'recent' : 'recent_asc'];
+  private sortClauses(
+    sortOrder: OpdsSortOrder,
+    titleOrder: TitleOrderMode | undefined,
+    lastRead?: ReturnType<OpdsBookService['lastReadByBook']>,
+  ): SQL[] {
+    const sortMap = sortMapFor(titleOrder);
+    if (sortOrder !== 'last_read' && sortOrder !== 'last_read_asc') return sortMap[sortOrder];
+    if (!lastRead) return sortMap[sortOrder === 'last_read' ? 'recent' : 'recent_asc'];
     const dir = sortOrder === 'last_read' ? sql`DESC` : sql`ASC`;
     return [sql`${lastRead.lastReadAt} ${dir} NULLS LAST`, sql`${userBookStatus.updatedAt} ${dir} NULLS LAST`, sql`${books.id} ASC`];
   }
@@ -1423,7 +1499,9 @@ export class OpdsBookService {
     const needsStatusJoin = (sortOrder === 'recently_read' || sortOrder === 'recently_read_asc' || byLastRead) && userId !== undefined;
     const needsContextSeriesJoin = options.contextSeries !== undefined && (sortOrder === 'series_asc' || sortOrder === 'series_desc');
     const lastRead = byLastRead && userId !== undefined ? this.lastReadByBook(userId) : undefined;
-    const orderClauses = needsContextSeriesJoin ? this.buildContextSeriesOrder(sortOrder) : this.sortClauses(sortOrder, lastRead);
+    const orderClauses = needsContextSeriesJoin
+      ? this.buildContextSeriesOrder(sortOrder, options.titleOrder)
+      : this.sortClauses(sortOrder, options.titleOrder, lastRead);
 
     const buildIdQuery = () => {
       if (needsContextSeriesJoin) {
@@ -1640,9 +1718,9 @@ export class OpdsBookService {
     return eq(bookSeriesMemberships.bookId, books.id);
   }
 
-  private buildContextSeriesOrder(sortOrder: OpdsSortOrder): SQL[] {
+  private buildContextSeriesOrder(sortOrder: OpdsSortOrder, titleOrder: TitleOrderMode | undefined): SQL[] {
     const direction = sortOrder === 'series_desc' ? 'DESC' : 'ASC';
-    return [...seriesIndexOrderBy(bookSeriesMemberships, direction), sql`${bookMetadata.title} ASC NULLS LAST`, sql`${books.id} ASC`];
+    return [...seriesIndexOrderBy(bookSeriesMemberships, direction), keyOrderBy(bookTitleKey(titleOrder), 'ASC'), sql`${books.id} ASC`];
   }
 
   private fetchContextSeriesRows(bookIds: number[], filter: SeriesFilter): Promise<ContextSeriesRow[]> {

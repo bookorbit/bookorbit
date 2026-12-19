@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { refreshPrimaryAuthorSortNamesForBooks } from '../../db/book-author-sort-key';
+import { captureSortInputs, refreshSeriesSortNames, refreshSortTitlesForBooks } from '../../db/book-sort-title';
 import { bumpKoreaderHashRevisions, deleteBookFilesWithHashInvalidation, deleteBooksWithHashInvalidation } from '../../db/book-file-hash-history';
 import * as schema from '../../db/schema';
 import { syncIssueOrderDates } from '../../db/series-order-date-sql';
@@ -184,6 +185,8 @@ export class BookConsolidationRepository {
 
   async writeMetadata(tx: ConsolidationTx, targetBookId: number, values: Record<string, unknown>, lockedFields: string[] | null): Promise<void> {
     const set = { ...values, ...(lockedFields ? { lockedFields } : {}), embedding: null, updatedAt: new Date() };
+    const sortInputsBefore = await captureSortInputs(tx, [targetBookId]);
+    const carriedSortTitle = Object.prototype.hasOwnProperty.call(values, 'sortTitleSource');
     const updated = await tx
       .update(schema.bookMetadata)
       .set(set)
@@ -192,6 +195,7 @@ export class BookConsolidationRepository {
     if (updated.length === 0) {
       await tx.insert(schema.bookMetadata).values({ bookId: targetBookId, ...(set as object) } as typeof schema.bookMetadata.$inferInsert);
     }
+    await refreshSortTitlesForBooks(tx, [targetBookId], sortInputsBefore, carriedSortTitle ? { keepEmbedded: true, recomputeAuto: true } : undefined);
   }
 
   async replaceAuthors(tx: ConsolidationTx, targetBookId: number, sourceBookId: number): Promise<void> {
@@ -211,12 +215,18 @@ export class BookConsolidationRepository {
   }
 
   async replaceSeries(tx: ConsolidationTx, targetBookId: number, sourceBookId: number): Promise<void> {
-    await tx.delete(schema.bookSeriesMemberships).where(eq(schema.bookSeriesMemberships.bookId, targetBookId));
-    await tx.execute(sql`
+    const removed = await tx
+      .delete(schema.bookSeriesMemberships)
+      .where(eq(schema.bookSeriesMemberships.bookId, targetBookId))
+      .returning({ seriesId: schema.bookSeriesMemberships.seriesId });
+    const inserted = await tx.execute<{ series_id: number }>(sql`
       insert into book_series_memberships (book_id, series_id, series_index, series_unit, series_volume_index, display_order, created_at, updated_at)
       select ${targetBookId}::int, series_id, series_index, series_unit, series_volume_index, display_order, created_at, now()
       from book_series_memberships where book_id = ${sourceBookId}
+      returning series_id
     `);
+    const changed = [...removed.map((row) => row.seriesId), ...inserted.rows.map((row) => Number(row.series_id))];
+    if (changed.length > 0) await refreshSeriesSortNames(tx, changed);
   }
 
   /** A magazine issue sits at its date, and the merge may have taken the date, the magazine or both from the other book. */

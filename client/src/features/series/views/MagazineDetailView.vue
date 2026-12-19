@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronLeft } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import type { BookCard, SeriesIssue, UserBookStatus } from '@bookorbit/types'
+import type { BookCard, SeriesIssue, UpdateSeriesSortNameResult, UserBookStatus } from '@bookorbit/types'
 import EntityNotFound from '@/components/EntityNotFound.vue'
 import LoadErrorPanel from '@/components/LoadErrorPanel.vue'
 import { useLibraryQueryParam } from '@/composables/useLibraryQueryParam'
@@ -80,6 +80,10 @@ const canEditIn = (library: number | undefined) => hasLibraryPermission('library
 
 /** Null until an answer says this is a magazine, so the page of a book series never shows through. */
 const magazine = computed(() => (info.value?.kind === 'periodical' ? info.value : null))
+function handleSortNameSaved(result: UpdateSeriesSortNameResult) {
+  if (info.value) info.value = { ...info.value, ...result }
+}
+
 const isEmpty = computed(() => magazine.value !== null && issueCount.value === 0)
 const groupsByYear = computed(() => byYear.value && sort.value === 'seriesIndex')
 const coverAspectRatio = computed(() => fanBooks.value[0]?.coverAspectRatio ?? '2/3')
@@ -241,6 +245,7 @@ function handleReload() {
           <MagazineHeader
             v-if="!switchFailed"
             :info="magazine"
+            @sort-name-saved="handleSortNameSaved"
             :newest-books="fanBooks"
             :issue-count="issueCount"
             :read-count="readCount"

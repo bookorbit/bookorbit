@@ -161,7 +161,11 @@ describe('FileWriteRepository', () => {
 
   it('loadPayload maps metadata, authors, genres, and tags', async () => {
     const meta = {
-      title: 'Dune',
+      title: 'The Dune',
+      sortTitle: 'Dune, The',
+      sortTitleSource: 'embedded',
+      publishedDate: null,
+      publishedDatePrecision: null,
       subtitle: 'Book One',
       description: 'Arrakis',
       publisher: 'Ace',

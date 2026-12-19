@@ -127,7 +127,7 @@ export class AnnotationHubService {
    */
   async overview(user: RequestUser, query: AnnotationHubQueryDto): Promise<AnnotationHubOverview> {
     const userId = user.id;
-    const access = await this.access(user);
+    const [access, titleOrder] = await Promise.all([this.access(user), this.bookService.resolveTitleOrder(userId)]);
     const filters = { ...this.buildFilters(query), access };
     const now = new Date();
     const since = new Date(now.getTime() - ACTIVITY_WINDOW_DAYS * DAY_MS);
@@ -137,7 +137,7 @@ export class AnnotationHubService {
       this.annotationRepo.getHubColorBreakdown(userId, filters),
       this.annotationRepo.countHubNeedsReview(userId, filters),
       this.annotationRepo.countHubTrashed(userId, access),
-      this.annotationRepo.findHubBookFacets(userId, { status: filters.status, limit: SHELF_LIMIT, order: 'count', access }),
+      this.annotationRepo.findHubBookFacets(userId, { status: filters.status, limit: SHELF_LIMIT, order: 'count', access, titleOrder }),
       this.annotationRepo.getHubActivityWeeks(userId, filters, since),
       this.annotationRepo.getHubDeviceSummary(userId, access),
     ]);
@@ -182,9 +182,9 @@ export class AnnotationHubService {
     params: { status: 'active' | 'trashed'; q?: string; limit?: number; selectedId?: number },
   ): Promise<AnnotationHubBookFacet[]> {
     const userId = user.id;
-    const access = await this.access(user);
+    const [access, titleOrder] = await Promise.all([this.access(user), this.bookService.resolveTitleOrder(userId)]);
     const limit = params.limit ?? DEFAULT_BOOK_FACET_LIMIT;
-    const rows = await this.annotationRepo.findHubBookFacets(userId, { status: params.status, q: params.q, limit, access });
+    const rows = await this.annotationRepo.findHubBookFacets(userId, { status: params.status, q: params.q, limit, access, titleOrder });
     const facets = rows.map(toBookFacet);
     if (params.selectedId && !facets.some((facet) => facet.bookId === params.selectedId)) {
       const selected = await this.annotationRepo.findHubBookFacet(userId, params.status, params.selectedId, access);
@@ -252,7 +252,8 @@ export class AnnotationHubService {
   async export(user: RequestUser, query: AnnotationExportQueryDto, scopeLabel: string): Promise<AnnotationExportResult> {
     const userId = user.id;
     const format: AnnotationExportFormat = query.format ?? 'md';
-    const rows = await this.annotationRepo.findHubAll(userId, { ...this.buildFilters(query), access: await this.access(user) });
+    const [access, titleOrder] = await Promise.all([this.access(user), this.bookService.resolveTitleOrder(userId)]);
+    const rows = await this.annotationRepo.findHubAll(userId, { ...this.buildFilters(query), access, titleOrder });
     this.logger.log(
       `[annotation.export] [end] userId=${userId} format=${format} rows=${rows.length} scope="${sanitizeLogValue(scopeLabel)}" - annotations exported`,
     );

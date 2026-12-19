@@ -1,6 +1,14 @@
-import type { BrowseEntityBookCountFilter, BrowseEntitySortBy, BrowseEntitySortOrder, ContentFilterRules, EntityType } from '@bookorbit/types';
+import type {
+  BrowseEntityBookCountFilter,
+  BrowseEntitySortBy,
+  BrowseEntitySortOrder,
+  ContentFilterRules,
+  EntityType,
+  TitleOrderMode,
+} from '@bookorbit/types';
 
 export interface EntityBookScope {
+  titleOrder?: TitleOrderMode;
   libraryIds: number[];
   contentFilters?: ContentFilterRules;
 }
@@ -18,6 +26,7 @@ export interface RawCandidatePair {
 }
 
 export interface BrowseParams {
+  titleOrder?: TitleOrderMode;
   libraryIds: number[];
   search?: string;
   page: number;

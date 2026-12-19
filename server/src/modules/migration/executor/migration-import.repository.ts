@@ -6,6 +6,15 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { preserveOutgoingChapters } from '../../../db/preserve-audiobook-revision';
 import { DB } from '../../../db';
 import { refreshPrimaryAuthorSortNamesForAuthors, refreshPrimaryAuthorSortNamesForBooks } from '../../../db/book-author-sort-key';
+import {
+  applyEmbeddedSeriesSortNames,
+  applyEmbeddedSortTitles,
+  captureSortInputs,
+  refreshSortTitlesForBooks,
+  touchesSortInputs,
+  type EmbeddedSeriesSortName,
+  type EmbeddedSortTitle,
+} from '../../../db/book-sort-title';
 import { touchesPublishedDate, withIssueDetails } from '../../../common/utils/published-date-precision.utils';
 import * as schema from '../../../db/schema';
 import { SeriesIdentityService } from '../../../common/services/series-identity.service';
@@ -22,6 +31,11 @@ import { importedReadingSessionPrefix, type TargetBookFile, uniqueNumbers } from
 type Db = NodePgDatabase<typeof schema>;
 
 const BATCH_CHUNK_SIZE = 500;
+
+type ImportedBookMetadata = Partial<typeof schema.bookMetadata.$inferInsert> & {
+  embeddedSortTitle?: string;
+  embeddedSeriesSortName?: string;
+};
 
 type UserBookStatusMergeItem = Omit<typeof schema.userBookStatus.$inferInsert, 'updatedAt'> & {
   sourceUpdatedAt: Date | null;
@@ -129,6 +143,7 @@ export class MigrationImportRepository {
   async upsertBookMetadata(bookId: number, values: Partial<typeof schema.bookMetadata.$inferInsert>): Promise<void> {
     if (!this.inTransaction && Object.prototype.hasOwnProperty.call(values, 'chapters'))
       return this.withTransaction((repo) => repo.upsertBookMetadata(bookId, values));
+    const before = touchesSortInputs(values) ? await captureSortInputs(this.db, [bookId]) : undefined;
     const shouldSyncSeries =
       Object.prototype.hasOwnProperty.call(values, 'seriesName') || Object.prototype.hasOwnProperty.call(values, 'seriesIndex');
     const patch = await preserveOutgoingChapters(
@@ -146,6 +161,7 @@ export class MigrationImportRepository {
     } else if (touchesPublishedDate(values)) {
       await this.seriesMemberships?.syncOrderDates([bookId], this.db);
     }
+    if (before) await refreshSortTitlesForBooks(this.db, [bookId], before);
   }
 
   // --- Authors ---
@@ -392,12 +408,16 @@ export class MigrationImportRepository {
 
   // --- Batch operations ---
 
-  async batchUpsertBookMetadata(items: Array<{ bookId: number } & Partial<typeof schema.bookMetadata.$inferInsert>>): Promise<void> {
+  async batchUpsertBookMetadata(items: Array<{ bookId: number } & ImportedBookMetadata>): Promise<void> {
     if (items.length === 0) return;
     if (!this.inTransaction && items.some((item) => Object.prototype.hasOwnProperty.call(item, 'chapters')))
       return this.withTransaction((repo) => repo.batchUpsertBookMetadata(items));
+    const seriesSortNames = new Map<number, EmbeddedSeriesSortName>();
     for (const batch of chunk(items, BATCH_CHUNK_SIZE)) {
-      for (const item of batch) {
+      const sortInputIds = batch.filter(touchesSortInputs).map((item) => item.bookId);
+      const before = await captureSortInputs(this.db, sortInputIds);
+      const sortTitles: EmbeddedSortTitle[] = [];
+      for (const { embeddedSortTitle, embeddedSeriesSortName, ...item } of batch) {
         const shouldSyncSeries =
           Object.prototype.hasOwnProperty.call(item, 'seriesName') || Object.prototype.hasOwnProperty.call(item, 'seriesIndex');
         const patch = {
@@ -415,12 +435,18 @@ export class MigrationImportRepository {
           set,
         });
         if (shouldSyncSeries) {
-          await this.seriesMemberships?.syncPrimaryFromMetadata(item.bookId, this.db);
+          const memberships = await this.seriesMemberships?.syncPrimaryFromMetadata(item.bookId, this.db);
+          const seriesId = memberships?.[0]?.seriesId;
+          if (seriesId !== undefined && embeddedSeriesSortName) seriesSortNames.set(seriesId, { seriesId, sortName: embeddedSeriesSortName });
         } else if (touchesPublishedDate(item)) {
           await this.seriesMemberships?.syncOrderDates([item.bookId], this.db);
         }
+        if (embeddedSortTitle) sortTitles.push({ bookId: item.bookId, sortTitle: embeddedSortTitle });
       }
+      await refreshSortTitlesForBooks(this.db, sortInputIds, before);
+      await applyEmbeddedSortTitles(this.db, sortTitles);
     }
+    await applyEmbeddedSeriesSortNames(this.db, [...seriesSortNames.values()]);
   }
 
   async batchDeleteBookAuthors(bookIds: number[]): Promise<void> {

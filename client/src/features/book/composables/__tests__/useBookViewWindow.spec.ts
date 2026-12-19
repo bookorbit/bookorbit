@@ -15,6 +15,7 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('../useBookEvents', () => ({
   useBookEvents: () => ({
+    onBooksChanged: () => () => undefined,
     onBookProgressChanged: (callback: () => void) => {
       bookEventsMock.progressChangedCallback = callback
       return () => undefined

@@ -161,6 +161,24 @@ describe('useBookBulkActions', () => {
     vi.useRealTimers()
   })
 
+  it('resets Sort Titles across every matching edition of a query selection', async () => {
+    const selected = ref<QuerySelectionState | null>(makeQuerySelection({ collapseLinked: true, total: 2, editionTotal: 3 }))
+    const stream = liveSse()
+    mocks.api.mockResolvedValue(stream.response)
+    const { handleBulkResetSortTitles, inFlight } = useBookBulkActions(ref(new Set<number>()), vi.fn(), undefined, undefined, selected)
+
+    const running = handleBulkResetSortTitles()
+    expect(inFlight.value?.total).toBe(3)
+    const [url, request] = mocks.api.mock.calls[0] ?? []
+    expect(url).toBe('/api/v1/books/bulk-reset-sort-title')
+    expect(JSON.parse(String(request?.body)).query).not.toHaveProperty('collapseLinked')
+
+    stream.send({ done: true, processed: 3, reset: 1, unchanged: 2, failed: 0 })
+    stream.close()
+    await running
+    expect(mocks.toastSuccess).toHaveBeenCalled()
+  })
+
   it('exposes explicit and query selection payloads for external bulk dialogs', () => {
     const selectedIds = ref(new Set([10, 20]))
     const inactiveQuerySelection = ref<QuerySelectionState | null>(null)

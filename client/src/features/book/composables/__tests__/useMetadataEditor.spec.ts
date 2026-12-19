@@ -83,6 +83,35 @@ describe('useMetadataEditor', () => {
     apiMock.mockReset()
   })
 
+  it('previews a new automatic Sort Title without submitting an override on a normal save', async () => {
+    const book = makeBook({ title: 'The Hobbit', sortTitle: 'Hobbit, The', sortTitleSource: 'auto', sortTitleLanguage: 'en' })
+    apiMock.mockResolvedValue({ ok: true, json: async () => book })
+
+    const { load, form, sortTitle, save } = useMetadataEditor()
+    load(book)
+    form.title = 'The Return'
+    expect(sortTitle.value).toEqual({ text: 'Return, The', source: 'auto', language: 'en' })
+    await save(book.id, [])
+
+    expect(JSON.parse(String(apiMock.mock.calls[0]?.[1]?.body)).metadata).toEqual({ title: 'The Return' })
+  })
+
+  it('submits an explicit reset as null and previews the automatic name', async () => {
+    const book = makeBook({ title: 'The Hobbit', sortTitle: 'Middle-earth 1', sortTitleSource: 'manual' })
+    apiMock.mockResolvedValue({ ok: true, json: async () => ({ ...book, sortTitle: 'Hobbit, The', sortTitleSource: 'auto' }) })
+
+    const { load, resetSortTitle, sortTitle, save, isDirty } = useMetadataEditor()
+    load(book)
+    resetSortTitle()
+    expect(sortTitle.value).toEqual({ text: 'Hobbit, The', source: 'auto', language: 'en' })
+    expect(isDirty.value).toBe(true)
+    await save(book.id, [])
+
+    expect(apiMock.mock.calls[0]?.[0]).toBe('/api/v1/books/1/metadata-and-locks')
+    expect(JSON.parse(String(apiMock.mock.calls[0]?.[1]?.body)).metadata).toEqual({ sortTitle: null })
+    expect(isDirty.value).toBe(false)
+  })
+
   it('omits audioMetadata when book has no audio files', async () => {
     const book = makeBook()
     apiMock.mockResolvedValue({ ok: true, json: async () => book })

@@ -11,17 +11,21 @@ import {
   type SeriesKindCounts,
   type SeriesUnit,
   type SeriesUnitClass,
+  type SortTextSource,
+  type TitleOrderMode,
   isUnplacedInSeries,
   seriesRunOf,
   seriesUnitClass,
 } from '@bookorbit/types';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
+import { keyOrderBy, seriesNameKey, bookTitleKey } from '../../common/utils/title-order-sql.utils';
 import { accentInsensitiveIlike, buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
 import { toBookIssue } from '../../common/utils/published-date-precision.utils';
 import { compareSeriesIndexSql, compareSeriesVolumeSql, sameDateIssueOrderBy, seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
 import { seriesUnitClassFilter } from '../../common/utils/series-unit.utils';
 import { DB } from '../../db';
 import { bookPublicationDateOrderBy } from '../../db/book-publication-date-sql';
+import { readSeriesMemberLanguages, setSeriesSortNameOverride } from '../../db/book-sort-title';
 import { workKeySql } from '../../db/book-work-key';
 import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_COUNT_SQL, linkMembersCte } from '../../db/link-collapse-sql';
 import { seriesHasGapsSql } from '../../db/series-gaps-sql';
@@ -117,6 +121,8 @@ export type SeriesNextBookRow = {
 type SeriesDetailRow = {
   id: number;
   name: string;
+  sortName: string | null;
+  sortNameSource: SortTextSource;
   bookCount: number;
   workCount: number;
   readCount: number;
@@ -159,6 +165,8 @@ export class SeriesRepository {
     author?: string;
     kind?: SeriesKind;
     contentFilters?: ContentFilterRules;
+    /** The reader's title order; absent means Library Order. */
+    titleOrder?: TitleOrderMode;
   }): Promise<{ items: SeriesSummaryRow[]; total: number; facets: SeriesFacetRow; page: number; size: number }> {
     const libraryFilter = this.buildLibraryFilter(params.libraryIds);
     const filterClauses = params.contentFilters ? buildContentFilterClauses(params.contentFilters, this.db) : [];
@@ -187,11 +195,11 @@ export class SeriesRepository {
       CASE WHEN count(distinct ${books.id}) = 0 THEN 0
       ELSE (count(distinct CASE WHEN ${userBookStatus.status} = 'read' THEN ${books.id} END)::float / count(distinct ${books.id})::float)
       END`;
-    const nameExpr = sql<string>`${bookSeries.name}`;
+    const nameKey = seriesNameKey(params.titleOrder);
 
     const hasGapsExpr = seriesHasGapsSql();
     const completionHaving = this.buildCompletionHaving(params.completionStatus, bookCountExpr, readCountExpr, hasGapsExpr);
-    const sortExpr = this.buildSortExpression(params.sort, params.order, nameExpr, bookCountExpr, lastAddedExpr, readProgressExpr, params.q);
+    const sortExpr = this.buildSortExpression(params.sort, params.order, nameKey, bookCountExpr, lastAddedExpr, readProgressExpr, params.q);
 
     // Facets are counted before the completion filter, so the tab a user is standing on can
     // still show what the other tabs hold. One pass replaces the separate total query.
@@ -375,6 +383,8 @@ export class SeriesRepository {
       .select({
         id: bookSeries.id,
         name: bookSeries.name,
+        sortName: bookSeries.sortName,
+        sortNameSource: bookSeries.sortNameSource,
         expectedBookCount: bookSeries.expectedBookCount,
         bookCount: sql<number>`count(distinct ${books.id})::int`,
         workCount: sql<number>`count(distinct ${workKeySql(books.id)})::int`,
@@ -390,15 +400,16 @@ export class SeriesRepository {
       .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
       .leftJoin(userBookStatus, and(eq(userBookStatus.bookId, books.id), eq(userBookStatus.userId, params.userId)))
       .where(and(eq(bookSeries.id, params.seriesId), libraryFilter, ...filterClauses))
-      .groupBy(bookSeries.id, bookSeries.name, bookSeries.expectedBookCount, bookSeries.kind);
+      .groupBy(bookSeries.id, bookSeries.name, bookSeries.sortName, bookSeries.sortNameSource, bookSeries.expectedBookCount, bookSeries.kind);
 
     if (rows.length === 0) return null;
 
     const row = rows[0];
     const { kind, firstYear, lastYear, undatedCount } = row;
     const counts = { bookCount: row.bookCount, workCount: row.workCount, readCount: row.readCount, kind, firstYear, lastYear, undatedCount };
+    const sortText = { sortName: row.sortName, sortNameSource: row.sortNameSource };
     if (kind === 'periodical') {
-      return { id: row.id, name: row.name, ...counts, expectedBookCount: null, authors: [], indices: [], members: [] };
+      return { id: row.id, name: row.name, ...sortText, ...counts, expectedBookCount: null, authors: [], indices: [], members: [] };
     }
 
     const [authorsMap, memberRows] = await Promise.all([
@@ -421,12 +432,42 @@ export class SeriesRepository {
     return {
       id: row.id,
       name: row.name,
+      ...sortText,
       ...counts,
       expectedBookCount: row.expectedBookCount ?? null,
       authors: authorsMap.get(params.seriesId) ?? [],
       indices,
       members: memberRows,
     };
+  }
+
+  /** Libraries holding a member of the series; `visible` narrows to the members one reader may see. */
+  async findMemberLibraryIds(seriesId: number, visible?: SQL): Promise<number[]> {
+    const rows = await this.db
+      .selectDistinct({ libraryId: books.libraryId })
+      .from(books)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+      .where(and(eq(bookSeriesMemberships.seriesId, seriesId), visible));
+    return rows.map((row) => row.libraryId);
+  }
+
+  async findSortNameRow(seriesId: number): Promise<{ id: number; name: string; sortName: string | null; sortNameSource: SortTextSource } | null> {
+    const [row] = await this.db
+      .select({ id: bookSeries.id, name: bookSeries.name, sortName: bookSeries.sortName, sortNameSource: bookSeries.sortNameSource })
+      .from(bookSeries)
+      .where(eq(bookSeries.id, seriesId))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /** Member counts by stored language, for the generation language shown in the editor. */
+  async findMemberLanguages(seriesId: number) {
+    return (await readSeriesMemberLanguages(this.db, [seriesId])).get(seriesId) ?? [];
+  }
+
+  /** A manual Sort Name, or the series back on an automatic one for a blank value. */
+  async setSortName(seriesId: number, sortName: string | null): Promise<void> {
+    await this.db.transaction((tx) => setSeriesSortNameOverride(tx, seriesId, sortName));
   }
 
   /** Books the viewer can see: these libraries, under their content filters. */
@@ -450,10 +491,12 @@ export class SeriesRepository {
     unitClass?: SeriesUnitClass;
     /** Only issues of one year of a magazine, or those without a date. */
     year?: IssueYear;
+    /** The reader's title order for `sort=title`; absent means Library Order. */
+    titleOrder?: TitleOrderMode;
   }): Promise<{ bookIds: number[]; total: number; bookTotal: number }> {
     const libraryFilter = this.buildLibraryFilter(params.libraryIds);
     const filterClauses = params.contentFilters ? buildContentFilterClauses(params.contentFilters, this.db) : [];
-    const orderBy = this.buildBookSortExpression(params.sort, params.order, params.kind);
+    const orderBy = this.buildBookSortExpression(params.sort, params.order, params.kind, params.titleOrder);
     if (params.collapseLinked) {
       return this.findBookIdsLinkCollapsed({ ...params, userId: params.collapseLinked.userId, filterClauses, orderBy });
     }
@@ -822,7 +865,7 @@ export class SeriesRepository {
   private buildSortExpression(
     sort: SeriesListSort,
     order: SortDirection,
-    nameExpr: SQL<string>,
+    nameKey: SQL,
     bookCountExpr: SQL<number>,
     lastAddedExpr: SQL<string | null>,
     readProgressExpr: SQL<number>,
@@ -830,7 +873,7 @@ export class SeriesRepository {
   ): SQL[] {
     const dir = order === 'asc' ? asc : desc;
     // A magazine and a book series can share a name, and a page must not repeat one and miss the other.
-    const tiebreaker = [asc(nameExpr), asc(bookSeries.id)];
+    const tiebreaker = [keyOrderBy(nameKey, 'ASC'), asc(bookSeries.id)];
 
     switch (sort) {
       case 'relevance': {
@@ -854,18 +897,18 @@ export class SeriesRepository {
         return [sql`max(${bookSeriesMemberships.seriesOrderDate}) ${sql.raw(order === 'asc' ? 'ASC' : 'DESC')} NULLS LAST`, ...tiebreaker];
       case 'name':
       default:
-        return [dir(nameExpr), asc(bookSeries.id)];
+        return [keyOrderBy(nameKey, order === 'asc' ? 'ASC' : 'DESC'), asc(bookSeries.id)];
     }
   }
 
-  private buildBookSortExpression(sort: SeriesBookSort, order: SortDirection, kind: SeriesKind): SQL[] {
+  private buildBookSortExpression(sort: SeriesBookSort, order: SortDirection, kind: SeriesKind, titleOrder?: TitleOrderMode): SQL[] {
     const dir = order === 'asc' ? asc : desc;
     const direction = order === 'asc' ? 'ASC' : 'DESC';
     const m = bookSeriesMemberships;
 
     switch (sort) {
       case 'title':
-        return [dir(bookMetadata.title), asc(books.id)];
+        return [keyOrderBy(bookTitleKey(titleOrder), direction), asc(books.id)];
       case 'addedAt':
         return [dir(books.addedAt), asc(books.id)];
       case 'publishedDate':

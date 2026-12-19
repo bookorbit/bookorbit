@@ -200,6 +200,23 @@ export class BookController {
     });
   }
 
+  @Post('bulk-reset-sort-title')
+  @RequirePermission(Permission.LibraryEditMetadata)
+  @ForbidPermission(Permission.DemoRestricted, 'Demo-restricted account cannot perform bulk edits')
+  async bulkResetSortTitle(@Body() dto: BulkBookIdsDto, @CurrentUser() user: RequestUser, @Res() reply: FastifyReply) {
+    const ids = await this.bookService.resolveSelectionToIds(dto, user, 'editor');
+    await this.bulkRuns.startAndStream(reply, {
+      kind: 'book-reset-sort-title',
+      subjectIds: ids,
+      actor: user,
+      audit: {
+        action: AuditAction.BookBulkResetSortTitle,
+        resource: AuditResource.Book,
+        description: (count) => `Bulk reset sort titles for ${count} book${count !== 1 ? 's' : ''}`,
+      },
+    });
+  }
+
   @Post('bulk-embed-audio-cover')
   @RequirePermission(Permission.LibraryEditMetadata)
   @ForbidPermission(Permission.DemoRestricted, 'Demo-restricted account cannot perform bulk edits')

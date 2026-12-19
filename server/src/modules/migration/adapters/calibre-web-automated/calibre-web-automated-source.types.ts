@@ -39,6 +39,7 @@ export interface CalibreWebAutomatedUserRecord {
 export interface CalibreWebAutomatedBookRecord {
   id: number;
   title: string;
+  sortTitle?: string | null;
   pubdate: string | null;
   seriesIndex: number;
   authorSort: string | null;

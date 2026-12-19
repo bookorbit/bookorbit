@@ -4,6 +4,8 @@ import type { ParsedCbzComicMetadata } from '../lib/cbz-metadata';
 
 export interface ParsedBookData {
   title?: string | null;
+  /** The Sort Title the file itself carries for `title`; null or undefined when it carries none. */
+  sortTitle?: string | null;
   subtitle?: string | null;
   description?: string | null;
   isbn10?: string | null;

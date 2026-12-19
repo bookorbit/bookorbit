@@ -1,6 +1,7 @@
 import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import {
+  BOOK_SORT_TITLE_MAX_LENGTH,
   MAX_EXTERNAL_PROVIDER_LINK_LENGTH,
   SERIES_INDEX_MAX_LENGTH,
   SERIES_INDEX_PATTERN,
@@ -80,6 +81,8 @@ export class CommunityRatingDto {
 
 export class UpdateBookMetadataDto {
   @IsOptional() @IsString() @MaxLength(1000) title?: string | null;
+  /** Omitted leaves the Sort Title alone; a string sets a manual one; null or blank returns it to an automatic one. */
+  @IsOptional() @IsString() @MaxLength(BOOK_SORT_TITLE_MAX_LENGTH) sortTitle?: string | null;
   @IsOptional() @IsString() @MaxLength(1000) subtitle?: string | null;
   @IsOptional() @IsString() description?: string | null;
   @IsOptional() @IsString() @MaxLength(500) publisher?: string | null;
