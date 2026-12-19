@@ -94,7 +94,7 @@ export interface PluginReleaseCandidate {
   /** Stable within this indexer, and how a grab names the release it wants. */
   guid: string;
   title: string;
-  /** The bare work title where the source publishes one; scored against, never displayed. */
+  /** The bare work title where the source publishes one, used for scoring and bibliographic detail. */
   bookTitle?: string;
   downloadUrl?: string;
   magnet?: string;
