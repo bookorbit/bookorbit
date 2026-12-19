@@ -28,8 +28,12 @@ export function useRemarkableSend() {
   const folders = ref<RemarkableFolder[]>([])
   const error = ref<string | null>(null)
 
-  const canSendToRemarkable = computed(() => Boolean(cachedSettings.value?.configured && cachedSettings.value?.enabled))
+  const canSendToRemarkable = computed(() => {
+    if (!cachedSettings.value?.enabled) return false
+    return cachedSettings.value.transportMode === 'ssh' ? cachedSettings.value.sshConfigured : cachedSettings.value.cloudConfigured
+  })
   const defaultTargetFolder = computed(() => cachedSettings.value?.targetFolder ?? '')
+  const activeTransportMode = computed(() => cachedSettings.value?.transportMode ?? 'cloud')
 
   async function ensureSettingsLoaded(force = false): Promise<RemarkableSettings | null> {
     if (!force && cachedSettings.value !== null) {
@@ -93,6 +97,7 @@ export function useRemarkableSend() {
     settings: cachedSettings,
     canSendToRemarkable,
     defaultTargetFolder,
+    activeTransportMode,
     ensureSettingsLoaded,
     loadFolders,
     send,

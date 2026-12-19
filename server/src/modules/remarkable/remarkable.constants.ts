@@ -5,3 +5,7 @@ export const REMARKABLE_PAIRING_URL = 'https://my.remarkable.com/device/browser/
 export const REMARKABLE_PUT_MAX_RETRIES = 3;
 export const REMARKABLE_PAPER_PRO_WIDTH = 1620;
 export const REMARKABLE_PAPER_PRO_HEIGHT = 2160;
+export const REMARKABLE_XOCHITL_DIR = '/home/root/.local/share/remarkable/xochitl';
+export const REMARKABLE_SSH_DEFAULT_PORT = 22;
+export const REMARKABLE_SSH_DEFAULT_USER = 'root';
+export const REMARKABLE_SSH_TIMEOUT_MS = 10_000;

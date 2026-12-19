@@ -9,11 +9,19 @@ import { RemarkableConverterService } from './remarkable-converter.service';
 import { RemarkableRepository } from './remarkable.repository';
 import { RemarkableSendService } from './remarkable-send.service';
 import { RemarkableSettingsService } from './remarkable-settings.service';
+import { RemarkableSshService } from './remarkable-ssh.service';
 
 @Module({
   imports: [EmailModule, forwardRef(() => BookModule), forwardRef(() => LibraryModule)],
   controllers: [RemarkableController],
-  providers: [RemarkableRepository, RemarkableClientService, RemarkableConverterService, RemarkableSettingsService, RemarkableSendService],
+  providers: [
+    RemarkableRepository,
+    RemarkableClientService,
+    RemarkableSshService,
+    RemarkableConverterService,
+    RemarkableSettingsService,
+    RemarkableSendService,
+  ],
   exports: [RemarkableSettingsService, RemarkableSendService],
 })
 export class RemarkableModule {}

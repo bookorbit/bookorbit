@@ -14,6 +14,7 @@ import { RemarkableClientService, normalizeRemarkableFolderPath } from './remark
 import { RemarkableConverterService } from './remarkable-converter.service';
 import { RemarkableRepository } from './remarkable.repository';
 import { RemarkableSettingsService } from './remarkable-settings.service';
+import { RemarkableSshService } from './remarkable-ssh.service';
 
 @Injectable()
 export class RemarkableSendService {
@@ -21,13 +22,14 @@ export class RemarkableSendService {
     private readonly repo: RemarkableRepository,
     private readonly settingsService: RemarkableSettingsService,
     private readonly client: RemarkableClientService,
+    private readonly ssh: RemarkableSshService,
     private readonly converter: RemarkableConverterService,
     private readonly bookReadService: BookReadService,
     private readonly libraryService: LibraryService,
   ) {}
 
   async sendBook(user: RequestUser, payload: SendToRemarkablePayload): Promise<SendToRemarkableResult> {
-    const connection = await this.settingsService.getActiveConnection(user.id);
+    const connection = await this.settingsService.getActiveConnection(user.id, payload.transportMode);
     const book = await this.repo.findBookBasic(payload.bookId);
     if (!book) {
       throw new NotFoundException(`Book ${payload.bookId} not found`);
@@ -59,11 +61,11 @@ export class RemarkableSendService {
       format = 'pdf';
       convertedFrom = sourceFormat;
     } else {
-      if (file.sizeBytes && Number(file.sizeBytes) > REMARKABLE_MAX_FILE_BYTES) {
+      if (connection.mode === 'cloud' && file.sizeBytes && Number(file.sizeBytes) > REMARKABLE_MAX_FILE_BYTES) {
         throw new BadRequestException('File exceeds the 100 MB reMarkable Cloud upload limit.');
       }
       buffer = await readFile(file.absolutePath);
-      if (buffer.byteLength > REMARKABLE_MAX_FILE_BYTES) {
+      if (connection.mode === 'cloud' && buffer.byteLength > REMARKABLE_MAX_FILE_BYTES) {
         throw new BadRequestException('File exceeds the 100 MB reMarkable Cloud upload limit.');
       }
       format = sourceFormat as RemarkableSupportedFormat;
@@ -73,14 +75,24 @@ export class RemarkableSendService {
     const visibleName = this.buildVisibleName(book.title, file.absolutePath);
 
     try {
-      const uploaded = await this.client.uploadBook({
-        userId: user.id,
-        deviceToken: connection.deviceToken,
-        visibleName,
-        format,
-        buffer,
-        targetFolder,
-      });
+      const uploaded =
+        connection.mode === 'ssh'
+          ? await this.ssh.uploadBook({
+              userId: user.id,
+              config: connection.sshConfig,
+              visibleName,
+              format,
+              buffer,
+              targetFolder,
+            })
+          : await this.client.uploadBook({
+              userId: user.id,
+              deviceToken: connection.deviceToken,
+              visibleName,
+              format,
+              buffer,
+              targetFolder,
+            });
       const sentAt = new Date();
       await this.repo.upsertSettings(user.id, { lastSentAt: sentAt, lastError: null });
 
@@ -91,6 +103,7 @@ export class RemarkableSendService {
         ...(convertedFrom ? { convertedFrom } : {}),
         visibleName,
         targetFolder: uploaded.targetFolder,
+        transportMode: connection.mode,
         remoteId: uploaded.remoteId,
         sentAt: sentAt.toISOString(),
       };

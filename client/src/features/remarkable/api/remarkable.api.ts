@@ -3,6 +3,7 @@ import type {
   RemarkableConnectionTestResult,
   RemarkableFolder,
   RemarkableSettings,
+  RemarkableTransportMode,
   SendToRemarkablePayload,
   SendToRemarkableResult,
   UpdateRemarkableSettingsPayload,
@@ -49,16 +50,18 @@ export async function disconnectRemarkable(): Promise<RemarkableSettings> {
   return res.json()
 }
 
-export async function testRemarkableConnection(): Promise<RemarkableConnectionTestResult> {
-  const res = await api(`${BASE}/test`, {
+export async function testRemarkableConnection(mode?: RemarkableTransportMode): Promise<RemarkableConnectionTestResult> {
+  const query = mode ? `?mode=${encodeURIComponent(mode)}` : ''
+  const res = await api(`${BASE}/test${query}`, {
     method: 'POST',
   })
   if (!res.ok) throw new Error(await errorMessage(res, 'Failed to test reMarkable connection'))
   return res.json()
 }
 
-export async function fetchRemarkableFolders(): Promise<RemarkableFolder[]> {
-  const res = await api(`${BASE}/folders`)
+export async function fetchRemarkableFolders(mode?: RemarkableTransportMode): Promise<RemarkableFolder[]> {
+  const query = mode ? `?mode=${encodeURIComponent(mode)}` : ''
+  const res = await api(`${BASE}/folders${query}`)
   if (!res.ok) throw new Error(await errorMessage(res, 'Failed to fetch reMarkable folders'))
   return res.json()
 }

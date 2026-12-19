@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { RemarkableSettingsService } from './remarkable-settings.service';
 import type { RemarkableRepository } from './remarkable.repository';
 import type { RemarkableClientService } from './remarkable-client.service';
+import type { RemarkableSshService } from './remarkable-ssh.service';
 import type { EmailEncryptionService } from '../email/email-encryption.service';
 
 describe('RemarkableSettingsService', () => {
@@ -19,6 +20,11 @@ describe('RemarkableSettingsService', () => {
     listFolders: vi.fn(),
   } as unknown as RemarkableClientService;
 
+  const ssh = {
+    testConnection: vi.fn(),
+    listFolders: vi.fn(),
+  } as unknown as RemarkableSshService;
+
   const encryption = {
     encrypt: vi.fn((val: string) => `enc:${val}`),
     decrypt: vi.fn((val: string) => val.replace(/^enc:/, '')),
@@ -28,7 +34,7 @@ describe('RemarkableSettingsService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new RemarkableSettingsService(repo, client, encryption);
+    service = new RemarkableSettingsService(repo, client, ssh, encryption);
   });
 
   it('returns unconfigured defaults when no settings exist', async () => {
@@ -36,8 +42,15 @@ describe('RemarkableSettingsService', () => {
 
     await expect(service.getSettings(42)).resolves.toEqual({
       configured: false,
+      cloudConfigured: false,
+      sshConfigured: false,
+      transportMode: 'cloud',
       enabled: false,
       targetFolder: '',
+      sshHost: '',
+      sshPort: 22,
+      sshUsername: 'root',
+      sshHasPassword: false,
       lastSentAt: null,
       lastError: null,
     });
@@ -49,6 +62,11 @@ describe('RemarkableSettingsService', () => {
       id: 1,
       userId: 42,
       deviceToken: 'enc:raw-token',
+      transportMode: 'cloud',
+      sshHost: null,
+      sshPort: 22,
+      sshUsername: 'root',
+      sshPassword: null,
       enabled: true,
       targetFolder: '',
       lastSentAt: null,
@@ -67,11 +85,57 @@ describe('RemarkableSettingsService', () => {
       lastError: null,
     });
     expect(result.configured).toBe(true);
+    expect(result.cloudConfigured).toBe(true);
     expect(result.enabled).toBe(true);
     expect('deviceToken' in result).toBe(false);
   });
 
-  it('rejects enabling when account is not paired', async () => {
+  it('encrypts SSH password and returns active SSH connection', async () => {
+    vi.mocked(repo.findSettings).mockResolvedValue({
+      id: 1,
+      userId: 42,
+      deviceToken: null,
+      transportMode: 'ssh',
+      sshHost: '192.168.1.50',
+      sshPort: 22,
+      sshUsername: 'root',
+      sshPassword: 'enc:rm-pass',
+      enabled: true,
+      targetFolder: 'Comics',
+      lastSentAt: null,
+      lastError: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    await service.updateSettings(42, {
+      transportMode: 'ssh',
+      sshHost: '192.168.1.50',
+      sshPassword: 'rm-pass',
+      enabled: true,
+    });
+
+    expect(encryption.encrypt).toHaveBeenCalledWith('rm-pass');
+    expect(repo.upsertSettings).toHaveBeenCalledWith(42, {
+      transportMode: 'ssh',
+      sshHost: '192.168.1.50',
+      sshPassword: 'enc:rm-pass',
+      enabled: true,
+    });
+
+    await expect(service.getActiveConnection(42)).resolves.toEqual({
+      mode: 'ssh',
+      sshConfig: {
+        host: '192.168.1.50',
+        port: 22,
+        username: 'root',
+        password: 'rm-pass',
+      },
+      targetFolder: 'Comics',
+    });
+  });
+
+  it('rejects enabling when neither cloud nor SSH is configured', async () => {
     vi.mocked(repo.findSettings).mockResolvedValue(null);
 
     await expect(service.updateSettings(42, { enabled: true })).rejects.toThrow(BadRequestException);
@@ -82,6 +146,11 @@ describe('RemarkableSettingsService', () => {
       id: 1,
       userId: 42,
       deviceToken: 'enc:token',
+      transportMode: 'cloud',
+      sshHost: null,
+      sshPort: 22,
+      sshUsername: 'root',
+      sshPassword: null,
       enabled: true,
       targetFolder: 'Books/Sci-Fi',
       lastSentAt: null,
@@ -103,11 +172,16 @@ describe('RemarkableSettingsService', () => {
     expect(repo.clearDeviceToken).toHaveBeenCalledWith(42);
   });
 
-  it('decrypts token in getActiveConnection', async () => {
+  it('decrypts token in getActiveConnection for cloud mode', async () => {
     vi.mocked(repo.findSettings).mockResolvedValue({
       id: 1,
       userId: 42,
       deviceToken: 'enc:secret-token',
+      transportMode: 'cloud',
+      sshHost: null,
+      sshPort: 22,
+      sshUsername: 'root',
+      sshPassword: null,
       enabled: true,
       targetFolder: 'Books',
       lastSentAt: null,
@@ -117,6 +191,7 @@ describe('RemarkableSettingsService', () => {
     });
 
     await expect(service.getActiveConnection(42)).resolves.toEqual({
+      mode: 'cloud',
       deviceToken: 'secret-token',
       targetFolder: 'Books',
     });

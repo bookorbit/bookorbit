@@ -1,9 +1,17 @@
 export type RemarkableSupportedFormat = "epub" | "pdf";
+export type RemarkableTransportMode = "cloud" | "ssh";
 
 export interface RemarkableSettings {
   configured: boolean;
+  cloudConfigured: boolean;
+  sshConfigured: boolean;
+  transportMode: RemarkableTransportMode;
   enabled: boolean;
   targetFolder: string;
+  sshHost: string;
+  sshPort: number;
+  sshUsername: string;
+  sshHasPassword: boolean;
   lastSentAt: string | null;
   lastError: string | null;
 }
@@ -13,14 +21,20 @@ export interface PairRemarkablePayload {
 }
 
 export interface UpdateRemarkableSettingsPayload {
+  transportMode?: RemarkableTransportMode;
   enabled?: boolean;
   targetFolder?: string;
+  sshHost?: string;
+  sshPort?: number;
+  sshUsername?: string;
+  sshPassword?: string | null;
 }
 
 export interface SendToRemarkablePayload {
   bookId: number;
   fileId?: number;
   targetFolder?: string;
+  transportMode?: RemarkableTransportMode;
 }
 
 export interface SendToRemarkableResult {
@@ -30,6 +44,7 @@ export interface SendToRemarkableResult {
   convertedFrom?: string;
   visibleName: string;
   targetFolder: string;
+  transportMode: RemarkableTransportMode;
   remoteId: string;
   sentAt: string;
 }

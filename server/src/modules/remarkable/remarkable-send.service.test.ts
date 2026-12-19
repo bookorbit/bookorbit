@@ -10,6 +10,7 @@ import type { RemarkableConverterService } from './remarkable-converter.service'
 import type { RemarkableRepository } from './remarkable.repository';
 import { RemarkableSendService } from './remarkable-send.service';
 import type { RemarkableSettingsService } from './remarkable-settings.service';
+import type { RemarkableSshService } from './remarkable-ssh.service';
 
 vi.mock('node:fs/promises', () => ({
   readFile: vi.fn().mockResolvedValue(Buffer.from('fake-book-bytes')),
@@ -54,6 +55,10 @@ describe('RemarkableSendService', () => {
     uploadBook: vi.fn(),
   } as unknown as RemarkableClientService;
 
+  const ssh = {
+    uploadBook: vi.fn(),
+  } as unknown as RemarkableSshService;
+
   const converter = {
     convertComicToPdf: vi.fn(),
   } as unknown as RemarkableConverterService;
@@ -70,8 +75,9 @@ describe('RemarkableSendService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new RemarkableSendService(repo, settingsService, client, converter, bookReadService, libraryService);
+    service = new RemarkableSendService(repo, settingsService, client, ssh, converter, bookReadService, libraryService);
     vi.mocked(settingsService.getActiveConnection).mockResolvedValue({
+      mode: 'cloud',
       deviceToken: 'tok',
       targetFolder: 'Books',
     });
@@ -85,6 +91,7 @@ describe('RemarkableSendService', () => {
     vi.mocked(bookReadService.checkBookPassesContentFilters).mockResolvedValue(true);
     vi.mocked(repo.findLibraryFormatPriority).mockResolvedValue(['epub', 'pdf']);
     vi.mocked(client.uploadBook).mockResolvedValue({ remoteId: 'rem-1', targetFolder: 'Books' });
+    vi.mocked(ssh.uploadBook).mockResolvedValue({ remoteId: 'ssh-1', targetFolder: 'Comics' });
     vi.mocked(converter.convertComicToPdf).mockResolvedValue(Buffer.from('%PDF-converted'));
   });
 
@@ -97,6 +104,7 @@ describe('RemarkableSendService', () => {
 
     expect(result.fileId).toBe(11);
     expect(result.targetFolder).toBe('Books');
+    expect(result.transportMode).toBe('cloud');
     expect(converter.convertComicToPdf).not.toHaveBeenCalled();
     expect(client.uploadBook).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -107,6 +115,44 @@ describe('RemarkableSendService', () => {
       }),
     );
     expect(repo.upsertSettings).toHaveBeenCalledWith(7, expect.objectContaining({ lastError: null }));
+  });
+
+  it('uploads directly via SSH when active mode is ssh', async () => {
+    vi.mocked(settingsService.getActiveConnection).mockResolvedValue({
+      mode: 'ssh',
+      sshConfig: { host: '192.168.1.50', port: 22, username: 'root', password: 'pw' },
+      targetFolder: 'Comics',
+    });
+    vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ id: 20, format: 'cbz', absolutePath: '/books/issue1.cbz' })]);
+
+    const result = await service.sendBook(user, { bookId: 1 });
+
+    expect(client.uploadBook).not.toHaveBeenCalled();
+    expect(ssh.uploadBook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 7,
+        format: 'pdf',
+        targetFolder: 'Comics',
+        config: expect.objectContaining({ host: '192.168.1.50' }),
+      }),
+    );
+    expect(result.transportMode).toBe('ssh');
+    expect(result.remoteId).toBe('ssh-1');
+    expect(result.convertedFrom).toBe('cbz');
+  });
+
+  it('allows files larger than 100 MB in SSH mode', async () => {
+    vi.mocked(settingsService.getActiveConnection).mockResolvedValue({
+      mode: 'ssh',
+      sshConfig: { host: '192.168.1.50', port: 22, username: 'root', password: 'pw' },
+      targetFolder: '',
+    });
+    vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ format: 'pdf', sizeBytes: REMARKABLE_MAX_FILE_BYTES + 10_000 })]);
+
+    const result = await service.sendBook(user, { bookId: 1 });
+
+    expect(result.transportMode).toBe('ssh');
+    expect(ssh.uploadBook).toHaveBeenCalled();
   });
 
   it('auto-converts CBZ comic files to PDF before uploading', async () => {
@@ -159,7 +205,7 @@ describe('RemarkableSendService', () => {
     await expect(service.sendBook(user, { bookId: 1 })).rejects.toThrow(NotFoundException);
   });
 
-  it('throws BadRequestException when native file exceeds 100 MB limit', async () => {
+  it('throws BadRequestException when native file exceeds 100 MB limit in cloud mode', async () => {
     vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ sizeBytes: REMARKABLE_MAX_FILE_BYTES + 1 })]);
 
     await expect(service.sendBook(user, { bookId: 1 })).rejects.toThrow(BadRequestException);

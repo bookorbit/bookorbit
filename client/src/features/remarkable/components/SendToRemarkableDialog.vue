@@ -19,15 +19,20 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { sending, loadingFolders, folders, error, defaultTargetFolder, ensureSettingsLoaded, loadFolders, send } = useRemarkableSend()
+const { sending, loadingFolders, folders, error, defaultTargetFolder, activeTransportMode, ensureSettingsLoaded, loadFolders, send } = useRemarkableSend()
 
 const folderMode = ref<'root' | 'folder'>('root')
 const customFolder = ref('')
 
 const dialogTitle = computed(() => t('remarkable.send.title'))
-const dialogDescription = computed(() =>
-  props.bookTitle ? t('remarkable.send.descriptionWithTitle', { title: props.bookTitle }) : t('remarkable.send.description'),
-)
+const dialogDescription = computed(() => {
+  if (activeTransportMode.value === 'ssh') {
+    return props.bookTitle
+      ? t('remarkable.send.descriptionSshWithTitle', { title: props.bookTitle })
+      : t('remarkable.send.descriptionSsh')
+  }
+  return props.bookTitle ? t('remarkable.send.descriptionWithTitle', { title: props.bookTitle }) : t('remarkable.send.description')
+})
 
 watch(
   () => props.open,

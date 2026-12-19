@@ -9,6 +9,11 @@ export const remarkableUserSettings = pgTable('remarkable_user_settings', {
     .references(() => users.id, { onDelete: 'cascade' })
     .unique(),
   deviceToken: text('device_token'),
+  transportMode: text('transport_mode').notNull().default('cloud'),
+  sshHost: text('ssh_host'),
+  sshPort: integer('ssh_port').notNull().default(22),
+  sshUsername: text('ssh_username').notNull().default('root'),
+  sshPassword: text('ssh_password'),
   enabled: boolean('enabled').notNull().default(true),
   targetFolder: text('target_folder').notNull().default(''),
   lastSentAt: timestamp('last_sent_at', { withTimezone: true }),

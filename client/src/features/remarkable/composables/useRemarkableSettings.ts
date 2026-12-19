@@ -1,5 +1,11 @@
 import { ref } from 'vue'
-import type { RemarkableConnectionTestResult, RemarkableFolder, RemarkableSettings, UpdateRemarkableSettingsPayload } from '@bookorbit/types'
+import type {
+  RemarkableConnectionTestResult,
+  RemarkableFolder,
+  RemarkableSettings,
+  RemarkableTransportMode,
+  UpdateRemarkableSettingsPayload,
+} from '@bookorbit/types'
 import {
   disconnectRemarkable,
   fetchRemarkableFolders,
@@ -76,11 +82,11 @@ export function useRemarkableSettings() {
     }
   }
 
-  async function testConnection(): Promise<RemarkableConnectionTestResult | null> {
+  async function testConnection(mode?: RemarkableTransportMode): Promise<RemarkableConnectionTestResult | null> {
     testing.value = true
     error.value = null
     try {
-      const result = await testRemarkableConnection()
+      const result = await testRemarkableConnection(mode)
       if (settings.value) {
         settings.value = {
           ...settings.value,
@@ -96,10 +102,10 @@ export function useRemarkableSettings() {
     }
   }
 
-  async function loadFolders(): Promise<RemarkableFolder[]> {
+  async function loadFolders(mode?: RemarkableTransportMode): Promise<RemarkableFolder[]> {
     loadingFolders.value = true
     try {
-      folders.value = await fetchRemarkableFolders()
+      folders.value = await fetchRemarkableFolders(mode)
       return folders.value
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to load reMarkable folders'

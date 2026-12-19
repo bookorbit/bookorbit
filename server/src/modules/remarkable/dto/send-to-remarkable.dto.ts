@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { Transform } from 'class-transformer';
 
 export class SendToRemarkableDto {
@@ -16,4 +16,8 @@ export class SendToRemarkableDto {
   @IsString()
   @MaxLength(255)
   targetFolder?: string;
+
+  @IsOptional()
+  @IsIn(['cloud', 'ssh'])
+  transportMode?: 'cloud' | 'ssh';
 }

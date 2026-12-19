@@ -10,6 +10,11 @@ type Db = NodePgDatabase<typeof schema>;
 
 export interface UpsertRemarkableUserSettings {
   deviceToken?: string | null;
+  transportMode?: string;
+  sshHost?: string | null;
+  sshPort?: number;
+  sshUsername?: string;
+  sshPassword?: string | null;
   enabled?: boolean;
   targetFolder?: string;
   lastSentAt?: Date | null;
@@ -38,9 +43,16 @@ export class RemarkableRepository {
   }
 
   async clearDeviceToken(userId: number): Promise<void> {
+    const existing = await this.findSettings(userId);
+    const keepEnabled = Boolean(existing?.sshHost && existing?.sshPassword && existing?.transportMode === 'ssh');
     await this.db
       .update(remarkableUserSettings)
-      .set({ deviceToken: null, enabled: false, lastError: null, updatedAt: new Date() })
+      .set({
+        deviceToken: null,
+        enabled: keepEnabled,
+        lastError: null,
+        updatedAt: new Date(),
+      })
       .where(eq(remarkableUserSettings.userId, userId));
   }
 
