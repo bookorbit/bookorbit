@@ -3,6 +3,7 @@ import type { RemarkableFolder, RemarkableSupportedFormat } from '@bookorbit/typ
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { REMARKABLE_PUT_MAX_RETRIES } from './remarkable.constants';
+import type { RemarkableRemoteDocumentProgress } from './remarkable-ssh.service';
 
 interface RmapiEntry {
   id: string;
@@ -120,6 +121,92 @@ export class RemarkableClientService {
         .sort((a, b) => a.path.localeCompare(b.path));
     } catch (error) {
       this.handleCloudError(userId, 'remarkable.list_folders', rmapi, error);
+    }
+  }
+
+  async readDocumentProgress(userId: number, deviceToken: string): Promise<RemarkableRemoteDocumentProgress[]> {
+    const start = Date.now();
+    this.logger.log(`[remarkable.cloud.progress] [start] userId=${userId} - reading document progress from reMarkable Cloud`);
+    const rmapi = await this.loadRmapi();
+    try {
+      const api = await rmapi.remarkable(deviceToken);
+      if (typeof api.listRefs !== 'function' || !api.raw?.getEntries || !api.raw?.getText) {
+        return [];
+      }
+      const refs = await api.listRefs(true);
+      const results = await Promise.all(
+        refs.map(async (ref): Promise<RemarkableRemoteDocumentProgress | null> => {
+          try {
+            const { entries } = await api.raw!.getEntries(ref);
+            const metaEntry = entries.find((e) => e.id.endsWith('.metadata'));
+            if (!metaEntry) return null;
+            const metaRaw = await api.raw!.getText(metaEntry);
+            const meta = JSON.parse(metaRaw) as {
+              type?: string;
+              visibleName?: string;
+              parent?: string;
+              deleted?: boolean;
+              lastOpened?: string;
+              lastOpenedPage?: number;
+            };
+            if (meta.type !== 'DocumentType' || !meta.visibleName || meta.deleted || meta.parent === 'trash') {
+              return null;
+            }
+
+            let contentPageCount: number | null = null;
+            let contentLastOpenedPage: number | null = null;
+            let fileType: string | null = null;
+            const contentEntry = entries.find((e) => e.id.endsWith('.content'));
+            if (contentEntry) {
+              try {
+                const contentRaw = await api.raw!.getText(contentEntry);
+                const parsed = JSON.parse(contentRaw) as {
+                  pageCount?: number;
+                  lastOpenedPage?: number;
+                  fileType?: string;
+                  pages?: unknown[];
+                  cPages?: { pages?: unknown[] };
+                };
+                if (typeof parsed.fileType === 'string') fileType = parsed.fileType.toLowerCase();
+                if (typeof parsed.lastOpenedPage === 'number' && Number.isFinite(parsed.lastOpenedPage)) {
+                  contentLastOpenedPage = Math.max(0, Math.floor(parsed.lastOpenedPage));
+                }
+                const cPagesLen = Array.isArray(parsed.cPages?.pages) ? parsed.cPages.pages.length : 0;
+                const pagesLen = Array.isArray(parsed.pages) ? parsed.pages.length : 0;
+                const declared = typeof parsed.pageCount === 'number' && parsed.pageCount > 0 ? Math.floor(parsed.pageCount) : 0;
+                const bestTotal = Math.max(cPagesLen, pagesLen, declared);
+                contentPageCount = bestTotal > 0 ? bestTotal : null;
+              } catch {
+                // Ignore malformed content JSON
+              }
+            }
+
+            const metaPage =
+              typeof meta.lastOpenedPage === 'number' && Number.isFinite(meta.lastOpenedPage)
+                ? Math.max(0, Math.floor(meta.lastOpenedPage))
+                : 0;
+            const lastOpenedPage = Math.max(metaPage, contentLastOpenedPage ?? 0);
+            const lastOpenedMs = meta.lastOpened ? Number(meta.lastOpened) : NaN;
+            const lastOpenedAt = Number.isFinite(lastOpenedMs) && lastOpenedMs > 0 ? new Date(lastOpenedMs) : null;
+
+            return {
+              remoteId: ref.id,
+              visibleName: meta.visibleName,
+              lastOpenedPage,
+              totalPages: contentPageCount,
+              lastOpenedAt,
+              fileType,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const docs = results.filter((d): d is RemarkableRemoteDocumentProgress => d !== null);
+      this.logger.log(`[remarkable.cloud.progress] [end] userId=${userId} docs=${docs.length} durationMs=${Date.now() - start} - cloud progress read complete`);
+      return docs;
+    } catch (error) {
+      this.handleCloudError(userId, 'remarkable.cloud.progress', rmapi, error);
     }
   }
 

@@ -167,8 +167,8 @@ async function handleLoadFolders() {
   await loadFolders(form.transportMode)
 }
 
-async function handleSyncProgress() {
-  const result = await syncProgress()
+async function handleSyncProgress(mode: RemarkableTransportMode) {
+  const result = await syncProgress(mode)
   if (!result) {
     toast.error(error.value ?? t('settings.remarkable.syncProgressFailed'))
     return
@@ -295,6 +295,11 @@ async function handleSavePreferences() {
             <RefreshCw v-else class="size-4 mr-2" />
             {{ t('settings.remarkable.testButton') }}
           </Button>
+          <Button variant="outline" :disabled="syncingProgress" @click="handleSyncProgress('cloud')">
+            <Loader2 v-if="syncingProgress" class="size-4 mr-2 animate-spin" />
+            <RefreshCw v-else class="size-4 mr-2" />
+            {{ t('settings.remarkable.syncProgressButton') }}
+          </Button>
           <Button variant="outline" class="text-destructive" :disabled="saving" @click="handleDisconnect">
             <Unlink class="size-4 mr-2" />
             {{ t('settings.remarkable.disconnectButton') }}
@@ -372,7 +377,7 @@ async function handleSavePreferences() {
             <RefreshCw v-else class="size-4 mr-2" />
             {{ t('settings.remarkable.testButton') }}
           </Button>
-          <Button v-if="isSshConfigured" variant="outline" :disabled="syncingProgress" @click="handleSyncProgress">
+          <Button v-if="isSshConfigured" variant="outline" :disabled="syncingProgress" @click="handleSyncProgress('ssh')">
             <Loader2 v-if="syncingProgress" class="size-4 mr-2 animate-spin" />
             <RefreshCw v-else class="size-4 mr-2" />
             {{ t('settings.remarkable.syncProgressButton') }}

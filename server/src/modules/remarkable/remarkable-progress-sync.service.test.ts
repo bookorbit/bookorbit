@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestUser } from '../../common/types/request-user';
 import type { BookService } from '../book/book.service';
+import type { RemarkableClientService } from './remarkable-client.service';
 import { RemarkableProgressSyncService } from './remarkable-progress-sync.service';
 import type { RemarkableRepository } from './remarkable.repository';
 import type { RemarkableSettingsService } from './remarkable-settings.service';
@@ -21,6 +22,10 @@ describe('RemarkableProgressSyncService', () => {
     getActiveConnection: vi.fn(),
   } as unknown as RemarkableSettingsService;
 
+  const client = {
+    readDocumentProgress: vi.fn(),
+  } as unknown as RemarkableClientService;
+
   const ssh = {
     readDocumentProgress: vi.fn(),
   } as unknown as RemarkableSshService;
@@ -33,7 +38,7 @@ describe('RemarkableProgressSyncService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new RemarkableProgressSyncService(repo, settingsService, ssh, bookService);
+    service = new RemarkableProgressSyncService(repo, settingsService, client, ssh, bookService);
     vi.mocked(settingsService.getActiveConnection).mockResolvedValue({
       mode: 'ssh',
       sshConfig: { host: '192.168.1.50', port: 22, username: 'root', password: 'pw' },

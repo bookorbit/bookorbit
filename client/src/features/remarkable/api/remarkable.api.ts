@@ -77,8 +77,9 @@ export async function sendBookToRemarkable(payload: SendToRemarkablePayload): Pr
   return res.json()
 }
 
-export async function syncRemarkableProgress(): Promise<RemarkableProgressSyncResult> {
-  const res = await api(`${BASE}/sync-progress`, {
+export async function syncRemarkableProgress(mode?: RemarkableTransportMode): Promise<RemarkableProgressSyncResult> {
+  const query = mode ? `?mode=${encodeURIComponent(mode)}` : ''
+  const res = await api(`${BASE}/sync-progress${query}`, {
     method: 'POST',
   })
   if (!res.ok) throw new Error(await errorMessage(res, 'Failed to sync progress from reMarkable'))

@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { basename, extname } from 'node:path';
-import type { RemarkableProgressSyncItem, RemarkableProgressSyncResult } from '@bookorbit/types';
+import type { RemarkableProgressSyncItem, RemarkableProgressSyncResult, RemarkableTransportMode } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { BookService } from '../book/book.service';
+import { RemarkableClientService } from './remarkable-client.service';
 import { RemarkableRepository } from './remarkable.repository';
 import { RemarkableSettingsService } from './remarkable-settings.service';
 import { RemarkableSshService } from './remarkable-ssh.service';
@@ -25,17 +26,17 @@ export class RemarkableProgressSyncService {
   constructor(
     private readonly repo: RemarkableRepository,
     private readonly settingsService: RemarkableSettingsService,
+    private readonly client: RemarkableClientService,
     private readonly ssh: RemarkableSshService,
     private readonly bookService: BookService,
   ) {}
 
-  async syncFromDevice(user: RequestUser): Promise<RemarkableProgressSyncResult> {
-    const connection = await this.settingsService.getActiveConnection(user.id, 'ssh');
-    if (connection.mode !== 'ssh') {
-      throw new Error('SSH mode required');
-    }
-
-    const remoteDocs = await this.ssh.readDocumentProgress(user.id, connection.sshConfig);
+  async syncFromDevice(user: RequestUser, requestedMode?: RemarkableTransportMode): Promise<RemarkableProgressSyncResult> {
+    const connection = await this.settingsService.getActiveConnection(user.id, requestedMode);
+    const remoteDocs =
+      connection.mode === 'ssh'
+        ? await this.ssh.readDocumentProgress(user.id, connection.sshConfig)
+        : await this.client.readDocumentProgress(user.id, connection.deviceToken);
     const existingLinks = await this.repo.findSyncedBooksByUser(user.id);
     const linkByRemoteId = new Map(existingLinks.map((row) => [row.remoteId, row]));
 
@@ -81,7 +82,7 @@ export class RemarkableProgressSyncService {
             fileId: picked.fileId,
             remoteId: doc.remoteId,
             visibleName: doc.visibleName,
-            transportMode: 'ssh',
+            transportMode: connection.mode,
           });
           linkByRemoteId.set(doc.remoteId, link);
         }

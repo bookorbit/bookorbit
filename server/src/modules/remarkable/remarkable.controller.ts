@@ -56,7 +56,7 @@ export class RemarkableController {
   }
 
   @Post('sync-progress')
-  syncProgress(@CurrentUser() user: RequestUser) {
-    return this.progressSyncService.syncFromDevice(user);
+  syncProgress(@CurrentUser() user: RequestUser, @Query('mode') mode?: string) {
+    return this.progressSyncService.syncFromDevice(user, parseMode(mode));
   }
 }

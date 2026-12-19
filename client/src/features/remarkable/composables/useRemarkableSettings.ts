@@ -118,11 +118,11 @@ export function useRemarkableSettings() {
     }
   }
 
-  async function syncProgress(): Promise<RemarkableProgressSyncResult | null> {
+  async function syncProgress(mode?: RemarkableTransportMode): Promise<RemarkableProgressSyncResult | null> {
     syncingProgress.value = true
     error.value = null
     try {
-      return await syncRemarkableProgress()
+      return await syncRemarkableProgress(mode)
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to sync progress from reMarkable'
       return null
