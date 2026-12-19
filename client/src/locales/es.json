@@ -1,4 +1,25 @@
 {
+  "titleSorting": {
+    "bookLabel": "Título de ordenación",
+    "seriesLabel": "Nombre de ordenación",
+    "editSeries": "Editar nombre de ordenación",
+    "reset": "Restablecer a automático",
+    "generatedWithLanguage": "Generado automáticamente · {language}",
+    "source": {
+      "auto": "Generado automáticamente",
+      "embedded": "Importado",
+      "manual": "Reemplazo manual"
+    },
+    "seriesSaved": "Nombre de ordenación guardado",
+    "seriesSaveFailed": "No se pudo guardar el nombre de ordenación",
+    "bulk": {
+      "action": "Restablecer títulos de ordenación",
+      "confirmSelected": "{count, plural, one {Restablecer a automático el título de ordenación manual del libro seleccionado.} other {Restablecer a automático los títulos de ordenación manuales para los # libros seleccionados.}}",
+      "confirmMatching": "{count, plural, one {Restablecer a automático el título de ordenación manual del libro que coincide.} other {Restablecer a automático los títulos de ordenación manuales para los # libros que coincidan con esta selección.}}",
+      "completed": "{reset} restablecidos, {unchanged} sin cambios, {failed} fallados",
+      "failed": "No se pudieron restablecer los títulos de ordenación"
+    }
+  },
   "common": {
     "resetSortAria": "Restablecer orden predeterminado",
     "save": "Guardar",
@@ -29,6 +50,66 @@
       "previousPage": "Página anterior",
       "nextPage": "Página siguiente",
       "goToPage": "Ir a la página {page}"
+    }
+  },
+  "discover": {
+    "title": "Más allá de tu biblioteca",
+    "admin": "Los lectores deben contar con el permiso “Descubrir libros más allá de la biblioteca” y no deben existir filtros de contenido activos. BookOrbit contacta las fuentes encendidas a continuación únicamente cuando un lector solicita sugerencias.",
+    "settings": {
+      "title": "Descubrir",
+      "description": "Elige dónde aparece Más allá de tu biblioteca. El descubrimiento funciona independientemente de la búsqueda de metadatos.",
+      "enable": "Habilitar descubrimiento",
+      "sources": "Fuentes",
+      "audible": "Audible",
+      "audibleHint": "Audiolibros relacionados del catálogo de Audible.",
+      "marketplace": "Marketplace de Audible",
+      "goodreads": "Goodreads",
+      "goodreadsHint": "Libros que también disfrutaron los lectores de Goodreads. Goodreads no tiene API pública, así que BookOrbit lee sus páginas públicas: las búsquedas son más lentas y pueden dejar de funcionar sin previo aviso.",
+      "noSource": "Enciende al menos una fuente, o desactiva el descubrimiento.",
+      "locations": "Dónde mostrar recomendaciones",
+      "book": "Detalles del libro",
+      "dashboard": "Panel de control"
+    },
+    "notForYou": "¿No es para ti?",
+    "alreadyRead": "Ya leído",
+    "muteAuthor": "Ocultar libros de {name}",
+    "muteSeries": "Ocultar esta serie",
+    "markedRead": "Marcado como leído. No volverá a sugerirse.",
+    "owned": "Porque tienes {title}",
+    "seeAll": "Ver todos",
+    "page": {
+      "title": "Descubrir",
+      "tagline": "Libros que aún no tienes, desde los sitios que un administrador ha activado",
+      "off": "Descubrimiento desactivado. Un administrador puede activarlo en Configuración.",
+      "tabs": {
+        "for-you": "Para ti",
+        "saved": "Guardado",
+        "soon": "Próximamente",
+        "hidden": "Ocultos"
+      },
+      "basedOn": "Basado en",
+      "yourReading": "Tu lectura",
+      "yourReadingHint": "Favoritos y libros que has terminado",
+      "aCollection": "Una colección",
+      "pickedBooks": "{count, plural, one {# libro elegido} other {# libros elegidos}}",
+      "likeTitle": "Como {title}",
+      "collections": "Colecciones",
+      "pickBooks": "Elegir libros",
+      "searchLibrary": "Buscar en tu biblioteca",
+      "noBooksFound": "No hay libros en tu biblioteca que coincidan.",
+      "chosenBooks": "Libros elegidos",
+      "removeBook": "Eliminar {title}",
+      "usePicked": "{count, plural, one {Usar # libro} other {Usar # libros}}",
+      "format": "Formato",
+      "formats": {
+        "all": "Todos",
+        "audio": "Audiolibros",
+        "book": "Libros"
+      },
+      "rating": "Calificación mínima",
+      "anyRating": "Cualquier calificación",
+      "atLeast": "{rating}+",
+      "skipSequels": "Saltar libros posteriores en una serie"
     }
   },
   "settings": {

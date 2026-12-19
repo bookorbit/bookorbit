@@ -1,4 +1,19 @@
 {
+  "titleSorting": {
+    "bookLabel": "Kısa Başlık",
+    "seriesLabel": "Kısa Ad",
+    "editSeries": "Kısa Adı Düzenle",
+    "reset": "Otomatik moda sıfırla",
+    "source": {
+      "embedded": "İçe aktarıldı",
+      "manual": "Manuel pasifleştirme"
+    },
+    "seriesSaved": "Kısa ad kaydedildi",
+    "seriesSaveFailed": "Kısa Ad kaydedilemedi",
+    "bulk": {
+      "action": "Kısa Başlıkları Sıfırla"
+    }
+  },
   "common": {
     "resetSortAria": "Sıralamayı varsayılana sıfırla",
     "save": "Kaydet",
@@ -31,11 +46,107 @@
       "goToPage": "{page} sayfasına git"
     }
   },
+  "discover": {
+    "settings": {
+      "title": "Keşif",
+      "enable": "Keşfi Etkinleştir",
+      "sources": "Kaynaklar",
+      "audible": "Sesli",
+      "book": "Kitap ayrıntıları"
+    },
+    "show": "Önerileri göster",
+    "more": "Daha fazla öneri",
+    "moreShort": "Daha fazla",
+    "intro": "Favorilerinize, son okumalarınıza ve kütüphanenize göre kitapları bulun.",
+    "why": "Neden bu kitap?",
+    "notForYou": "Sana göre değil mi?",
+    "alreadyRead": "Zaten okundu",
+    "muteAuthor": "{name} tarafından yazılan kitapları gizleyin",
+    "muteSeries": "Bu seriyi gizle",
+    "markedRead": "Okundu olarak işaretlendi. Tekrardan önerilmeyecek.",
+    "mutedAuthor": "{name} tarafından yazılan kitaplar önerilmeyecek.",
+    "mutedSeries": "{name} önerilmeyecek.",
+    "muteFailed": "Bu seçim kaydedilemedi.",
+    "save": "Daha sonrası için kaydet",
+    "saved": "Kaydedildi",
+    "savedToast": "Daha sonrası için kaydedildi.",
+    "unsavedToast": "Kaydedilenlerden kaldırıldı.",
+    "saveFailed": "Kaydedilenler güncellenemedi.",
+    "moreLikeThis": "Bunun gibi daha fazlası",
+    "loading": "Benzer kitaplar aranıyor…",
+    "requested": "Talep edildi",
+    "notInterested": "İlgilenmiyorum",
+    "hidden": "Öneriler gizlendi",
+    "allHidden": "Daha fazla gösterilecek öneri yok.",
+    "hideFailed": "Bu öneri gizlenemiyor.",
+    "undoFailed": "Bu öneri geri yüklenemiyor.",
+    "partial": "Bazı öneriler yüklenemedi.",
+    "empty": "Bu başlıklar ile eşleşen kitap bulunamadı.",
+    "allOwned": "Önerilen tüm kitaplar kütüphanelerinizde zaten mevcut.",
+    "unavailable": "Öneriler geçici olarak kullanılamıyor.",
+    "rating": "5 üzerinden {score}",
+    "ratingOn": "{source}'da 5 üzerinden {score} puan",
+    "source": "{sources} tarafından önerildi",
+    "hours": "{hours} sa {minutes} dk",
+    "narrators": "{names} tarafından seslendirilen",
+    "favorite": "Buna yüksek puan verdiğiniz için: {title}",
+    "finished": "Bunu bitirdiğiniz için: {title}",
+    "owned": "Buna sahip olduğunuz için: {title}",
+    "seeAll": "Tümünü göster",
+    "page": {
+      "title": "Keşfet",
+      "tagline": "Yöneticinin etkinleştirdiği sitelerden henüz sahip olmadığınız kitaplar",
+      "off": "Keşfet devre dışı bırakıldı. Yönetici ayarlardan etkinleştirebilir.",
+      "tabs": {
+        "for-you": "Senin için",
+        "saved": "Kaydedilenler",
+        "soon": "Çok yakında",
+        "hidden": "Gizli"
+      },
+      "basedOn": "Dayanarak",
+      "yourReading": "Okumaların",
+      "yourReadingHint": "Favoriler ve okuduğun kitaplar",
+      "aCollection": "Koleksiyon",
+      "aScope": "Akıllı bir hedef",
+      "likeTitle": "{title} başlığını beğen",
+      "collections": "Koleksiyonlar",
+      "scopes": "Akıllı hedefler",
+      "pickBooks": "Kitapları seç",
+      "searchLibrary": "Kütüphanenizde arayın",
+      "noBooksFound": "Kütüphanenizde eşleşen kitap yok.",
+      "chosenBooks": "Seçilen kitaplar",
+      "removeBook": "{title} adlı kitabı kaldır",
+      "format": "Biçim",
+      "formats": {
+        "all": "Tümü",
+        "audio": "Sesli Kitaplar",
+        "book": "Kitaplar"
+      },
+      "rating": "En düşük derecelendirme",
+      "anyRating": "Herhangi bir derecelendirme",
+      "atLeast": "{rating}+",
+      "filteredOut": "Bu filtrelere uyan hiçbir içerik bulunamadı.",
+      "clearFilters": "Filtreleri temizle",
+      "filtering": "Yüklenen önerilerden {shown} / {total} tanesi gösteriliyor.",
+      "loadingList": "Yükleniyor…",
+      "listFailed": "Bu liste yüklenemedi.",
+      "loadMore": "Daha fazlasını yükle",
+      "savedEmpty": "Önerilerden kaydedilen kitaplar, siz bunları talep edene, okuyana veya kaydını silene kadar burada bekler.",
+      "hiddenBooks": "Gizlenmiş kitaplar",
+      "hiddenEmpty": "Gizlenmiş kitaplar yok.",
+      "notInterested": "İlgilenmiyorum",
+      "readElsewhere": "Zaten okundu",
+      "restore": "Geri yükle",
+      "restoreAll": "Tümünü geri yükle",
+      "restoreAllTitle": "Gizli kitapların hepsini geri yüklemek ister misiniz?",
+      "kindAuthor": "Yazar"
+    }
+  },
   "settings": {
     "privacySharing": {
       "title": "Gizlilik & Paylaşım",
       "subtitle": "Yöneticilerin okuma etkinliğinizin tanımlanabilir bir özetini görüp göremeyeceğini kontrol edin.",
-      "levelLegend": "Okuma içgörüleri paylaşım düzeyi",
+      "levelLegend": "Okuma görüşleri paylaşım seviyesi",
       "current": "Mevcut ayar",
       "levels": {
         "private": {
@@ -44,27 +155,27 @@
         },
         "summary": {
           "title": "Özeti paylaş",
-          "description": "Kitap adları, yazarlar, seriler veya seslendirenler olmaksızın toplu alışkanlıkları paylaşın."
+          "description": "Kitap başlıkları, yazarlar, seriler veya seslendirenler olmadan genel alışkanlıkları paylaşın."
         },
         "detailed": {
-          "title": "Detaylı analiz paylaş",
-          "description": "Ayrıca son ve en iyi kitapları, yazarları, serileri, türleri ve anlatıcıları paylaşın."
+          "title": "Ayrıntılı analizleri paylaş",
+          "description": "Ayrıca, son çıkan ve en popüler kitapları, yazarları, serileri, türleri ve seslendirenleri de paylaşın."
         }
       },
       "fields": {
         "frequency": "Okuma sıklığı ve aktif günler",
         "completion": "Başlanan ve tamamlanan toplam kitap sayısı",
-        "formats": "Tür dağılımı",
+        "formats": "Biçim dağılımı",
         "genres": "Geniş tür dağılımı",
         "trend": "Genel okuma eğilimi",
         "books": "Güncel, yeni ve en çok okunan kitaplar",
         "authors": "En iyi yazarlar",
         "series": "En iyi seriler",
-        "narrators": "En iyi anlatıcılar"
+        "narrators": "En iyi seslendirme sanatçıları"
       },
       "confirm": {
         "shareTitle": "{level} aktif edilsin mi?",
-        "shareDescription": "İzin sahibi olan yöneticiler aşağıdaki bilgileri görebileceklerdir.",
+        "shareDescription": "Yetkili yöneticiler aşağıdaki bilgileri görebileceklerdir.",
         "stopTitle": "Okuma analizlerini paylaşmayı bırak?",
         "stopDescription": "Yönetici erişimi derhal engellenecektir. Mevcut erişim kayıtları geçmişinizde kalmaya devam eder.",
         "recordedNotice": "Her yönetici profili görüntülemesi kaydedilir ve erişim geçmişinizde görünür."
@@ -358,6 +469,234 @@
           "hint": "Kitap ayrıntıları sayfasında, kapaktan alınan renkler, resim ve başlığın arka planında soluk bir şekilde görünür"
         }
       }
+    },
+    "metadata": {
+      "providers": {
+        "groups": {
+          "comics": "Çizgi roman & hafif romanlar"
+        },
+        "hints": {
+          "comicvine": "ComicVine üzerinden çizgi roman meta verileri. comicvine.gamespot.com adresinden ücretsiz bir API anahtarı alınması gerekmektedir.",
+          "ranobedb": "RanobeDB'den Japonca hafif roman meta verileri. Kurulum gerektirmez."
+        },
+        "blocked": {
+          "comicvine": "ComicVine'ın etkinleştirilebilmesi için bir API anahtarı gereklidir"
+        }
+      },
+      "providerDirectory": {
+        "media": {
+          "comic": "Çizgi romanlar"
+        }
+      }
+    },
+    "reader": {
+      "ebook": {
+        "fixedLayoutSpreadHint": "Manga, çizgi roman ve görsel ağırlıklı EPUB’lar için varsayılan"
+      },
+      "comics": {
+        "title": "Çizgi Roman Okuyucu",
+        "subtitle": "CBZ, CBR ve CB7 dosyaları açıldığında uygulanan varsayılan ayarlar.",
+        "view": "Görünüm",
+        "readingMode": "Okuma modu",
+        "readingModeHint": "Sayfalar arasında nasıl gezinileceği - webtoonlar için “Sonsuz (boşluksuz)” seçeneğini kullanın",
+        "paginated": "Sayfalı",
+        "infiniteSpaced": "Sonsuz (boşluklu)",
+        "infiniteNoGaps": "Sonsuz (boşluksuz)",
+        "pageView": "Sayfa görünümü",
+        "pageViewHint": "Bir ya da iki sayfayı yan yana göster",
+        "single": "Tekli",
+        "twoPage": "İki sayfa",
+        "fitMode": "Sığdırma modu",
+        "fitModeHint": "Sayfaların ekrana sığması için nasıl ölçeklendirileceği",
+        "fitPage": "Sayfa",
+        "fitWidth": "Genişlik",
+        "fitHeight": "Yükseklik",
+        "fitActual": "Gerçek",
+        "readingDirection": "Okuma yönü",
+        "readingDirectionHint": "Batı çizgi romanlarında soldan-sağa; mangalarda sağdan-sola",
+        "ltr": "Soldan Sağa",
+        "rtl": "Sağdan Sola",
+        "spreadAlignment": "Dağılım hizalaması",
+        "spreadAlignmentHint": "Bir sayfa kaymış taramalar için kapaktan sonraki sayfa eşleşmesini bir sayfa kaydır",
+        "alignmentNormal": "Normal",
+        "alignmentShifted": "Kaydırılmış",
+        "spreadGap": "Sayfa aralığı",
+        "spreadGapHint": "İki sayfa görünümünde sayfalar arasındaki boşluk",
+        "spreadGapValue": "{value}px",
+        "widePageHandling": "Geniş sayfa yönetimi",
+        "widePageHandlingHint": "Otomatik seçenek, iki sayfalı sayfa düzeninde geniş taramaları tek başına gösterir",
+        "widePageAuto": "Otomatik",
+        "widePageDisable": "Kapalı",
+        "forceTwoPage": "Küçük ekranlarda iki sayfa gösterimini zorla",
+        "forceTwoPageHint": "Sayfalı iki sayfa modu seçildiğinde mobil otomatik geri dönüşü atla",
+        "autoAdvance": "Sonraki kitaba otomatik geç",
+        "autoAdvanceHint": "Serideki sonraki kitabı açmak için son sayfayı geçin",
+        "off": "Kapalı",
+        "on": "Açık",
+        "display": "Görüntü",
+        "backgroundColor": "Arka plan rengi",
+        "backgroundColorHint": "Sayfaların arkasındaki tuval rengi",
+        "bgBlack": "Siyah",
+        "bgGray": "Gri",
+        "bgWhite": "Beyaz"
+      },
+      "fileNaming": {
+        "previewBook": {
+          "comicIssue": "2. Ciltteki Sayı"
+        }
+      },
+      "tabs": {
+        "comics": "Çizgi romanlar"
+      }
+    },
+    "system": {
+      "requests": {
+        "fields": {
+          "comicCategory": "Çizgi roman kategorisi",
+          "comicCategoryHint": "CBZ, CBR ve CB7 sürümleri buraya eklenir. Yukarıdaki kategoriyi kullanmak için bu alanı boş bırakın."
+        },
+        "comicCategoryLabel": "{category} içindeki çizgi romanlar"
+      }
+    },
+    "nav": {
+      "descriptions": {
+        "readerComics": "Çizgi romanlarda okuma yönü ve sayfa düzeni."
+      },
+      "pageDescriptions": {
+        "reader-comics": "Çizgi romanlar nasıl okunur: okuma modu ve yönü, tek sayfa veya iki sayfalık açılımlar, sayfa sığdırma, geniş sayfaların işlenmesi ve serideki bir sonraki kitaba geçme."
+      }
+    }
+  },
+  "adminFeature": {
+    "sharedInsights": {
+      "broadGenres": {
+        "comics_graphic_novels": "Çizgi romanlar & grafik romanlar"
+      }
+    }
+  },
+  "book": {
+    "formats": {
+      "cbz": "CBZ çizgi roman",
+      "cbr": "CBR çizgi roman",
+      "cb7": "CB7 çizgi roman"
+    },
+    "detail": {
+      "editMetadata": {
+        "comicDetails": "Çizgi roman detayları",
+        "comicIssueNumberLabel": "Sayı",
+        "comicVolumeLabel": "Cilt",
+        "comicStoryArcsLabel": "Hikaye Arkları",
+        "comicPencillersLabel": "Çizerler",
+        "comicInkersLabel": "Çinileyenler",
+        "comicColoristsLabel": "Renklendirenler",
+        "comicLetterersLabel": "Yazılayanlar",
+        "comicCoverArtistsLabel": "Kapak Sanatçıları",
+        "comicCharactersLabel": "Karakterler",
+        "comicTeamsLabel": "Ekipler",
+        "comicLocationsLabel": "Mekanlar",
+        "diff": {
+          "fields": {
+            "comicIssueNumber": "Sayı",
+            "comicVolumeName": "Cilt",
+            "comicPencillers": "Çizerler",
+            "comicInkers": "Çinileyenler",
+            "comicColorists": "Renklendirenler",
+            "comicLetterers": "Yazılayanlar",
+            "comicCoverArtists": "Kapak Sanatçıları",
+            "comicCharacters": "Karakterler",
+            "comicTeams": "Ekipler",
+            "comicLocations": "Mekanlar",
+            "comicStoryArcs": "Hikaye Arkları"
+          },
+          "providerIds": {
+            "comicvine": "ComicVine Kimliği"
+          }
+        },
+        "match": {
+          "sections": {
+            "comics": "Çizgi roman kadrosu"
+          }
+        }
+      },
+      "files": {
+        "groups": {
+          "comic": "Çizgi roman"
+        },
+        "reader": {
+          "comic": "Çizgi roman okuyucusu"
+        }
+      }
+    },
+    "merge": {
+      "fields": {
+        "comicvineId": "ComicVine Kimliği"
+      }
+    },
+    "link": {
+      "medium": {
+        "comic": "Çizgi roman"
+      }
+    }
+  },
+  "bookRequests": {
+    "mediaKind": {
+      "comic": "Çizgi roman"
+    },
+    "releases": {
+      "manifest": {
+        "mediaKind": {
+          "comic": "Çizgi roman"
+        }
+      }
+    },
+    "chooser": {
+      "mediaKind": {
+        "comic": "Çizgi roman"
+      }
+    },
+    "statusCard": {
+      "pendingDecide": {
+        "comic": "{requester} bu çizgi romanı talep etti. Kaydedileceği klasörü seçip onaylayın veya reddedin."
+      }
+    },
+    "upload": {
+      "plan": {
+        "comic": "Bir çizgi roman",
+        "chip": {
+          "notComic": "Çizgi roman değil"
+        },
+        "blocked": {
+          "wrongComic": "Bu talep çizgi roman içindir. CBZ veya CBR gibi çizgi roman dosyaları bu talebi kapatabilir."
+        }
+      }
+    }
+  },
+  "library": {
+    "creator": {
+      "scanner": {
+        "mode": {
+          "fileHintSeries": "Her dosya kendi başına bir kitaptır. Seri başına tek klasör veya eser başına tek format içeren düz klasörlerdeki çizgi roman ve mangalar için en iyisidir.",
+          "seriesHint": "Her dosya ayrı bir kitaptır ve içinde bulunduğu klasör onun serisidir; bu, Komga ve Kavita'nın kullandığı düzendir. Çizgi roman ve mangalar için en uygunudur."
+        },
+        "import": {
+          "groups": {
+            "comic": "Çizgi romanlar"
+          }
+        },
+        "series": {
+          "hintOff": "Seri başına tek klasörde saklanan çizgi roman ve mangalar için bunu etkinleştirin; böylece her klasör, içindeki dosyaların serisini adlandırır."
+        }
+      },
+      "fileWrite": {
+        "cbx": {
+          "toggleAria": "Çizgi roman arşivi meta verilerini yaz"
+        }
+      }
+    }
+  },
+  "titles": {
+    "reader": {
+      "comics": "Çizgi roman okuyucu"
     }
   }
 }
