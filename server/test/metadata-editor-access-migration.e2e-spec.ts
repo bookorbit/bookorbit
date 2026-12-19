@@ -4,6 +4,8 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { Client } from 'pg';
 
+import { installPostgresExtensions } from '../src/scripts/postgres-extensions';
+
 const MIGRATIONS_DIRECTORY = join(dirname(fileURLToPath(import.meta.url)), '../src/db/migrations');
 const BACKFILL_MIGRATION = '0131_restore_metadata_editor_access.sql';
 
@@ -34,19 +36,7 @@ describe('Metadata editor access migration (e2e)', { timeout: 60_000 }, () => {
       await admin.query(`CREATE DATABASE ${escapeIdentifier(databaseName)}`);
       target = new Client({ connectionString: targetUrl.toString() });
       await target.connect();
-      await target.query(`
-        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-        CREATE EXTENSION IF NOT EXISTS "pg_trgm";
-        CREATE EXTENSION IF NOT EXISTS "unaccent";
-        CREATE EXTENSION IF NOT EXISTS "vector";
-        CREATE OR REPLACE FUNCTION public.bookorbit_unaccent(value text)
-        RETURNS text
-        LANGUAGE sql
-        IMMUTABLE
-        PARALLEL SAFE
-        STRICT
-        AS $function$ SELECT public.unaccent('public.unaccent', value) $function$;
-      `);
+      await installPostgresExtensions(target);
 
       const migrationFiles = (await readdir(MIGRATIONS_DIRECTORY)).filter((filename) => filename.endsWith('.sql')).sort();
       await applyMigrations(
