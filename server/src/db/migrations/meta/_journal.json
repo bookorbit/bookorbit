@@ -1331,6 +1331,13 @@
       "when": 1797634308949,
       "tag": "0189_add_title_series_sorting",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1797687060923,
+      "tag": "0190_add_remarkable_settings",
+      "breakpoints": true
     }
   ]
 }

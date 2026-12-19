@@ -22,6 +22,7 @@ import {
   Trash2,
   TriangleAlert,
   Unlink,
+  Tablet,
   X,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -90,6 +91,8 @@ import type { LinkSeedBook } from '@/features/book/lib/book-link'
 import MoveToLibrarySheet from '@/features/book/components/MoveToLibrarySheet.vue'
 import ResetReadingStateDialog from '@/features/book/components/ResetReadingStateDialog.vue'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
+import SendToRemarkableDialog from '@/features/remarkable/components/SendToRemarkableDialog.vue'
+import { hasRemarkableFormat, useRemarkableSend } from '@/features/remarkable/composables/useRemarkableSend'
 import AddToCollectionSheet from '@/features/collection/components/AddToCollectionSheet.vue'
 import MetadataScoreBadge from '@/features/metadata-score/components/MetadataScoreBadge.vue'
 import MetadataScoreBreakdown from '@/features/metadata-score/components/MetadataScoreBreakdown.vue'
@@ -183,6 +186,9 @@ const mobileMoreMenuOpen = ref(false)
 const readMenuOpen = ref(false)
 const mobileReadMenuOpen = ref(false)
 const showSendDialog = ref(false)
+const showRemarkableDialog = ref(false)
+const { canSendToRemarkable, ensureSettingsLoaded: ensureRemarkableLoaded } = useRemarkableSend()
+const showSendToRemarkable = computed(() => canSendToRemarkable.value && hasRemarkableFormat(props.book.files))
 const personalReviewOpen = ref(false)
 const personalReviewHeadingId = useId()
 const personalReviewEditor = ref<HTMLTextAreaElement | null>(null)
@@ -199,6 +205,7 @@ const {
 onMounted(() => {
   void fetchWeights()
   void loadProviderLinkSettings()
+  void ensureRemarkableLoaded()
 })
 
 const {
@@ -1206,6 +1213,16 @@ function handleSendFromMenu() {
   showSendDialog.value = true
 }
 
+function handleOpenRemarkableDialog() {
+  moreMenuOpen.value = false
+  mobileMoreMenuOpen.value = false
+  showRemarkableDialog.value = true
+}
+
+function handleRemarkableOpenChange(next: boolean) {
+  showRemarkableDialog.value = next
+}
+
 function handleOpenResetReadingState() {
   moreMenuOpen.value = false
   mobileMoreMenuOpen.value = false
@@ -1650,6 +1667,15 @@ watch(
               @click="handleSendFromMenu"
             >
               <Send class="size-3.5" />
+            </button>
+            <button
+              v-if="showSendToRemarkable"
+              class="flex flex-1 items-center justify-center h-9 rounded-md border border-input bg-background text-sm hover:bg-muted transition-colors"
+              :aria-label="t('remarkable.send.menuItem')"
+              :title="t('remarkable.send.menuItem')"
+              @click="handleOpenRemarkableDialog"
+            >
+              <Tablet class="size-3.5" />
             </button>
             <Popover
               v-if="canManageReadingState || canEditMetadata || canMergeBook || canLinkBook || canUnlinkBook || canDeleteBook"
@@ -2409,6 +2435,14 @@ watch(
     :book-title="book.title ?? undefined"
     :book-authors="authorLinks.map((a) => a.name).join(', ') || undefined"
     :book-files="book.files"
+  />
+
+  <SendToRemarkableDialog
+    v-if="showRemarkableDialog"
+    :open="showRemarkableDialog"
+    :book-id="book.id"
+    :book-title="book.title ?? undefined"
+    @update:open="handleRemarkableOpenChange"
   />
 
   <DeleteBookDialog

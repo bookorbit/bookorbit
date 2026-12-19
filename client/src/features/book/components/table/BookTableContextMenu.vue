@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
-import { BookOpen, BookText, ExternalLink, FolderCog, FolderInput, FolderPlus, Pencil, RefreshCw, Send, Trash2 } from '@lucide/vue'
+import { BookOpen, BookText, ExternalLink, FolderCog, FolderInput, FolderPlus, Pencil, RefreshCw, Send, Tablet, Trash2 } from '@lucide/vue'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,6 +21,8 @@ import { useBookRefreshFeedback } from '@/features/book/composables/useBookRefre
 import { useRefreshingBooks } from '@/features/book/composables/useRefreshingBooks'
 import { detectChangedColumns, mergeBookCardWithDetail } from '@/features/book/lib/book-card-mapper'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
+import SendToRemarkableDialog from '@/features/remarkable/components/SendToRemarkableDialog.vue'
+import { hasRemarkableFormat, useRemarkableSend } from '@/features/remarkable/composables/useRemarkableSend'
 import BookCreateMenuItems from '../BookCreateMenuItems.vue'
 import type { BookCard } from '@bookorbit/types'
 
@@ -51,6 +53,9 @@ const { isRefreshing } = useRefreshingBooks()
 const open = computed(() => props.book !== null && props.position !== null)
 /** The book the Send dialog is for: it stays open after the menu, and the menu's book, have gone. */
 const sendBook = ref<BookCard | null>(null)
+const remarkableBook = ref<BookCard | null>(null)
+const { canSendToRemarkable, ensureSettingsLoaded: ensureRemarkableLoaded } = useRemarkableSend()
+const showSendToRemarkable = computed(() => canSendToRemarkable.value && hasRemarkableFormat(props.book?.files))
 const anyRefreshing = computed(() => {
   if (!props.book) return refreshing.value
   return refreshing.value || isRefreshing(props.book.id)
@@ -135,7 +140,16 @@ function handleSendOpenChange(next: boolean): void {
   if (!next) sendBook.value = null
 }
 
+function openRemarkableDialog(): void {
+  remarkableBook.value = props.book
+}
+
+function handleRemarkableOpenChange(next: boolean): void {
+  if (!next) remarkableBook.value = null
+}
+
 onMounted(() => {
+  void ensureRemarkableLoaded()
   window.addEventListener('scroll', handleScroll, true)
   window.addEventListener('resize', handleResize)
 })
@@ -210,6 +224,10 @@ onBeforeUnmount(() => {
         <Send class="size-4 mr-2" />
         {{ t('book.table.actions.sendToDevice') }}
       </DropdownMenuItem>
+      <DropdownMenuItem v-if="showSendToRemarkable" @click="openRemarkableDialog">
+        <Tablet class="size-4 mr-2" />
+        {{ t('remarkable.send.menuItem') }}
+      </DropdownMenuItem>
       <DropdownMenuSeparator v-if="canDeleteBook" />
       <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
         <Trash2 class="size-4 mr-2" />
@@ -227,5 +245,13 @@ onBeforeUnmount(() => {
     :book-authors="sendBook.authors.join(', ') || undefined"
     :open="true"
     @update:open="handleSendOpenChange"
+  />
+
+  <SendToRemarkableDialog
+    v-if="remarkableBook"
+    :open="true"
+    :book-id="remarkableBook.id"
+    :book-title="remarkableBook.title ?? undefined"
+    @update:open="handleRemarkableOpenChange"
   />
 </template>

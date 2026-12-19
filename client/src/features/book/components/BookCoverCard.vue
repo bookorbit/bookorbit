@@ -37,6 +37,7 @@ import {
   Send,
   Star,
   Trash2,
+  Tablet,
   TriangleAlert,
 } from '@lucide/vue'
 import { useBookStatus, STATUS_ICONS, STATUS_COLORS } from '../composables/useBookStatus'
@@ -61,6 +62,8 @@ import { useDisplaySettings, type GridCardLabelField } from '@/composables/useDi
 import { COVER_ASPECT_RATIO_KEY, DEFAULT_COVER_ASPECT_RATIO, coverAspectRatioValue, fittedCoverFrameStyle } from '../lib/cover-aspect-ratio'
 import { useBookDownload } from '@/features/book/composables/useBookDownload'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
+import SendToRemarkableDialog from '@/features/remarkable/components/SendToRemarkableDialog.vue'
+import { hasRemarkableFormat, useRemarkableSend } from '@/features/remarkable/composables/useRemarkableSend'
 import BookCreateMenuItems from './BookCreateMenuItems.vue'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
@@ -204,6 +207,14 @@ function openSendDialog() {
   showSendDialog.value = true
 }
 
+function openRemarkableDialog() {
+  showRemarkableDialog.value = true
+}
+
+function handleRemarkableOpenChange(next: boolean) {
+  showRemarkableDialog.value = next
+}
+
 const {
   cardOverlays: chosenOverlays,
   formatBadgeStyle,
@@ -219,6 +230,10 @@ const effectiveCoverAspectRatio = computed<CoverAspectRatio>(
   () => props.coverAspectRatio ?? mediaView.value?.coverAspectRatio ?? props.book.coverAspectRatio ?? injectedCoverAspectRatio.value,
 )
 const showSendDialog = ref(false)
+const showRemarkableDialog = ref(false)
+const { canSendToRemarkable, ensureSettingsLoaded: ensureRemarkableLoaded } = useRemarkableSend()
+const showSendToRemarkable = computed(() => canSendToRemarkable.value && hasRemarkableFormat(props.book.files))
+void ensureRemarkableLoaded()
 
 const hasProgress = computed(() => props.book.readingProgress != null && props.book.readingProgress > 0)
 const showProgressBar = computed(() => cardOverlays.value.includes('progress-bar') && hasProgress.value)
@@ -941,6 +956,10 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                     <Send class="size-4 mr-2" />
                     {{ t('book.actions.sendViaEmail') }}
                   </DropdownMenuItem>
+                  <DropdownMenuItem v-if="showSendToRemarkable" @click="openRemarkableDialog">
+                    <Tablet class="size-4 mr-2" />
+                    {{ t('remarkable.send.menuItem') }}
+                  </DropdownMenuItem>
                   <DropdownMenuSeparator v-if="canDeleteBook" />
                   <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
                     <Trash2 class="size-4 mr-2" />
@@ -1097,6 +1116,10 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               <Send class="size-4 mr-2" />
               {{ t('book.actions.sendViaEmail') }}
             </DropdownMenuItem>
+            <DropdownMenuItem v-if="showSendToRemarkable" @click="openRemarkableDialog">
+              <Tablet class="size-4 mr-2" />
+              {{ t('remarkable.send.menuItem') }}
+            </DropdownMenuItem>
             <DropdownMenuSeparator v-if="canDeleteBook" />
             <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
               <Trash2 class="size-4 mr-2" />
@@ -1125,6 +1148,14 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
     :book-title="book.title ?? undefined"
     :book-authors="authorLine ?? undefined"
     @update:open="showSendDialog = $event"
+  />
+
+  <SendToRemarkableDialog
+    v-if="showRemarkableDialog"
+    :open="showRemarkableDialog"
+    :book-id="book.id"
+    :book-title="book.title ?? undefined"
+    @update:open="handleRemarkableOpenChange"
   />
 </template>
 

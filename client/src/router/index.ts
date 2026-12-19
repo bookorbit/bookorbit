@@ -453,6 +453,12 @@ export const routes: RouteRecordRaw[] = [
             meta: { maxWidth: 'max-w-3xl', title: () => t('settings.integrations.tabs.storygraph') },
           },
           {
+            path: 'remarkable',
+            name: 'settings-remarkable',
+            component: () => import('@/features/remarkable/components/RemarkableSettings.vue'),
+            meta: { maxWidth: 'max-w-3xl', title: () => t('settings.remarkable.title') },
+          },
+          {
             path: 'tts',
             name: 'settings-tts',
             component: () => import('@/features/tts/TtsSettings.vue'),

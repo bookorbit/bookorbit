@@ -1,0 +1,132 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RequestUser } from '../../common/types/request-user';
+import type { BookFile } from '../../db/schema';
+import type { BookReadService } from '../book/book-read.service';
+import type { LibraryService } from '../library/library.service';
+import { REMARKABLE_MAX_FILE_BYTES } from './remarkable.constants';
+import type { RemarkableClientService } from './remarkable-client.service';
+import type { RemarkableRepository } from './remarkable.repository';
+import { RemarkableSendService } from './remarkable-send.service';
+import type { RemarkableSettingsService } from './remarkable-settings.service';
+
+vi.mock('node:fs/promises', () => ({
+  readFile: vi.fn().mockResolvedValue(Buffer.from('fake-book-bytes')),
+}));
+
+function makeFile(overrides: Partial<BookFile> = {}): BookFile {
+  return {
+    id: 10,
+    bookId: 1,
+    format: 'epub',
+    role: 'content',
+    absolutePath: '/books/dune.epub',
+    sizeBytes: 1024,
+    mediaOverlayAvailable: false,
+    sortOrder: 0,
+    ...overrides,
+  } as BookFile;
+}
+
+describe('RemarkableSendService', () => {
+  const user: RequestUser = {
+    id: 7,
+    username: 'alice',
+    isSuperuser: false,
+    permissions: [],
+    contentFilters: {},
+  } as unknown as RequestUser;
+
+  const repo = {
+    findBookBasic: vi.fn(),
+    findFileForBook: vi.fn(),
+    findFilesByBookId: vi.fn(),
+    findLibraryFormatPriority: vi.fn(),
+    upsertSettings: vi.fn(),
+  } as unknown as RemarkableRepository;
+
+  const settingsService = {
+    getActiveConnection: vi.fn(),
+  } as unknown as RemarkableSettingsService;
+
+  const client = {
+    uploadBook: vi.fn(),
+  } as unknown as RemarkableClientService;
+
+  const bookReadService = {
+    checkBookPassesContentFilters: vi.fn(),
+  } as unknown as BookReadService;
+
+  const libraryService = {
+    verifyAccess: vi.fn(),
+  } as unknown as LibraryService;
+
+  let service: RemarkableSendService;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service = new RemarkableSendService(repo, settingsService, client, bookReadService, libraryService);
+    vi.mocked(settingsService.getActiveConnection).mockResolvedValue({
+      deviceToken: 'tok',
+      targetFolder: 'Books',
+    });
+    vi.mocked(repo.findBookBasic).mockResolvedValue({
+      id: 1,
+      libraryId: 2,
+      primaryFileId: 10,
+      title: 'Dune',
+    });
+    vi.mocked(libraryService.verifyAccess).mockResolvedValue(undefined);
+    vi.mocked(bookReadService.checkBookPassesContentFilters).mockResolvedValue(true);
+    vi.mocked(repo.findLibraryFormatPriority).mockResolvedValue(['epub', 'pdf']);
+    vi.mocked(client.uploadBook).mockResolvedValue({ remoteId: 'rem-1', targetFolder: 'Books' });
+  });
+
+  it('prefers plain EPUB over read-along overlay copy', async () => {
+    const overlay = makeFile({ id: 10, mediaOverlayAvailable: true });
+    const plain = makeFile({ id: 11, mediaOverlayAvailable: false });
+    vi.mocked(repo.findFilesByBookId).mockResolvedValue([overlay, plain]);
+
+    const result = await service.sendBook(user, { bookId: 1 });
+
+    expect(result.fileId).toBe(11);
+    expect(result.targetFolder).toBe('Books');
+    expect(client.uploadBook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 7,
+        visibleName: 'Dune',
+        format: 'epub',
+        targetFolder: 'Books',
+      }),
+    );
+    expect(repo.upsertSettings).toHaveBeenCalledWith(7, expect.objectContaining({ lastError: null }));
+  });
+
+  it('supports overriding destination to root mode at send time', async () => {
+    vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ id: 10, format: 'pdf', absolutePath: '/books/dune.pdf' })]);
+    vi.mocked(client.uploadBook).mockResolvedValue({ remoteId: 'rem-2', targetFolder: '' });
+
+    const result = await service.sendBook(user, { bookId: 1, targetFolder: '' });
+
+    expect(client.uploadBook).toHaveBeenCalledWith(expect.objectContaining({ targetFolder: '', format: 'pdf' }));
+    expect(result.targetFolder).toBe('');
+  });
+
+  it('throws NotFoundException when book has no EPUB or PDF file', async () => {
+    vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ format: 'cbz' })]);
+
+    await expect(service.sendBook(user, { bookId: 1 })).rejects.toThrow(NotFoundException);
+  });
+
+  it('throws BadRequestException when file exceeds 100 MB limit', async () => {
+    vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ sizeBytes: REMARKABLE_MAX_FILE_BYTES + 1 })]);
+
+    await expect(service.sendBook(user, { bookId: 1 })).rejects.toThrow(BadRequestException);
+  });
+
+  it('blocks access when user content filters reject the book', async () => {
+    vi.mocked(bookReadService.checkBookPassesContentFilters).mockResolvedValue(false);
+
+    await expect(service.sendBook(user, { bookId: 1 })).rejects.toThrow(NotFoundException);
+  });
+});

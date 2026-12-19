@@ -5473,6 +5473,40 @@
       "discardConfirm": "Discard changes",
       "moreActions": "More actions",
       "removeQuestion": "Remove this?"
+    },
+    "remarkable": {
+      "title": "reMarkable",
+      "subtitle": "Send EPUB and PDF books directly to your reMarkable Paper Pro via reMarkable Cloud.",
+      "navDescription": "Send books to reMarkable Paper Pro",
+      "connectionTitle": "reMarkable Cloud Connection",
+      "connectionDescription": "Pair your account using a one-time code from my.remarkable.com.",
+      "connected": "Connected",
+      "pairingStep1": "1. Open the pairing page and copy your 8-character one-time code:",
+      "pairingStep2": "2. Paste the code below to link your BookOrbit account.",
+      "codePlaceholder": "Enter 8-character code",
+      "codeRequired": "Enter your pairing code first",
+      "pairButton": "Pair device",
+      "pairedSuccess": "reMarkable paired successfully",
+      "pairFailed": "Failed to pair with reMarkable Cloud",
+      "testButton": "Test connection",
+      "testSuccess": "reMarkable connection verified",
+      "testFailed": "Connection test failed",
+      "disconnectButton": "Disconnect",
+      "disconnectedSuccess": "reMarkable disconnected",
+      "disconnectFailed": "Failed to disconnect reMarkable",
+      "lastSent": "Last sent: {date}",
+      "enableTitle": "Enable Send to reMarkable",
+      "enableDescription": "Show the Send to reMarkable action on eligible EPUB and PDF books.",
+      "destinationTitle": "Default destination",
+      "destinationDescription": "Send directly to the root of your reMarkable or into a specific folder (created automatically if missing).",
+      "modeRoot": "Root (My files)",
+      "modeFolder": "Folder",
+      "folderPlaceholder": "e.g. Books or Books/Sci-Fi",
+      "browseFolders": "Load folders",
+      "selectExistingFolder": "Choose an existing folder...",
+      "saveButton": "Save preferences",
+      "savedSuccess": "reMarkable preferences saved",
+      "saveFailed": "Failed to save reMarkable preferences"
     }
   },
   "achievements": {
@@ -21591,6 +21625,20 @@
       "jump": "Jump through the chapter, 0% to 90%",
       "minimize": "Minimize the player",
       "help": "Show shortcuts"
+    }
+  },
+  "remarkable": {
+    "send": {
+      "menuItem": "Send to reMarkable",
+      "title": "Send to reMarkable",
+      "description": "Upload this book to your reMarkable Cloud account.",
+      "descriptionWithTitle": "Upload \"{title}\" to your reMarkable Cloud account.",
+      "destinationLabel": "Destination",
+      "rootLabel": "Root (My files)",
+      "cancel": "Cancel",
+      "submit": "Send",
+      "success": "Sent \"{title}\" to {destination}",
+      "failed": "Failed to send book to reMarkable"
     }
   }
 }

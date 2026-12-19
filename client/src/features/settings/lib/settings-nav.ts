@@ -479,6 +479,14 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
         keywords: 'storygraph shelves progress mirror',
         isVisible: anyPermission(Permission.StorygraphSync),
       },
+      {
+        id: 'remarkable',
+        routeName: 'settings-remarkable',
+        labelKey: 'settings.remarkable.title',
+        descriptionKey: 'settings.remarkable.navDescription',
+        icon: Tablet,
+        keywords: 'remarkable paper pro tablet send epub pdf cloud',
+      },
     ],
   },
   {

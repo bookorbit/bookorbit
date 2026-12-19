@@ -1,0 +1,206 @@
+import { BadGatewayException, BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import type { RemarkableFolder, RemarkableSupportedFormat } from '@bookorbit/types';
+
+import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
+import { REMARKABLE_PUT_MAX_RETRIES } from './remarkable.constants';
+
+interface RmapiEntry {
+  id: string;
+  type: string;
+  visibleName: string;
+  parent?: string;
+}
+
+interface RmapiClient {
+  listItems(refresh?: boolean): Promise<RmapiEntry[]>;
+  putFolder(visibleName: string, opts?: { parent?: string }, refresh?: boolean): Promise<{ id: string }>;
+  putEpub(visibleName: string, buffer: Uint8Array, opts?: { parent?: string }): Promise<{ id: string }>;
+  putPdf(visibleName: string, buffer: Uint8Array, opts?: { parent?: string }): Promise<{ id: string }>;
+  uploadEpub(visibleName: string, buffer: Uint8Array): Promise<{ id: string }>;
+  uploadPdf(visibleName: string, buffer: Uint8Array): Promise<{ id: string }>;
+}
+
+interface RmapiModule {
+  register(code: string): Promise<string>;
+  remarkable(deviceToken: string): Promise<RmapiClient>;
+  GenerationError?: new (...args: unknown[]) => Error;
+  AuthError?: new (...args: unknown[]) => Error;
+  RegisterError?: new (...args: unknown[]) => Error;
+}
+
+export function normalizeRemarkableFolderPath(rawPath: string | null | undefined): string {
+  if (!rawPath) return '';
+  return rawPath
+    .split('/')
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .join('/');
+}
+
+@Injectable()
+export class RemarkableClientService {
+  private readonly logger = new Logger(RemarkableClientService.name);
+
+  protected async loadRmapi(): Promise<RmapiModule> {
+    return (await import('rmapi-js')) as unknown as RmapiModule;
+  }
+
+  async registerDevice(userId: number, code: string): Promise<string> {
+    const start = Date.now();
+    this.logger.log(`[remarkable.pair] [start] userId=${userId} - pairing reMarkable device`);
+    try {
+      const rmapi = await this.loadRmapi();
+      const token = await rmapi.register(code);
+      this.logger.log(`[remarkable.pair] [end] userId=${userId} durationMs=${Date.now() - start} - reMarkable device paired`);
+      return token;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[remarkable.pair] [fail] userId=${userId} durationMs=${Date.now() - start} errorClass=${this.getErrorName(error)} error="${sanitizeLogValue(message)}" - reMarkable pairing failed`,
+      );
+      throw new BadRequestException('Failed to pair with reMarkable Cloud. Verify your one-time code and try again.');
+    }
+  }
+
+  async testConnection(userId: number, deviceToken: string): Promise<{ ok: boolean; message?: string }> {
+    const start = Date.now();
+    this.logger.log(`[remarkable.test] [start] userId=${userId} - testing reMarkable Cloud connection`);
+    try {
+      const rmapi = await this.loadRmapi();
+      const api = await rmapi.remarkable(deviceToken);
+      await api.listItems(true);
+      this.logger.log(`[remarkable.test] [end] userId=${userId} durationMs=${Date.now() - start} ok=true - connection verified`);
+      return { ok: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `[remarkable.test] [fail] userId=${userId} durationMs=${Date.now() - start} errorClass=${this.getErrorName(error)} error="${sanitizeLogValue(message)}" - connection test failed`,
+      );
+      return { ok: false, message: sanitizeLogValue(message) };
+    }
+  }
+
+  async listFolders(userId: number, deviceToken: string): Promise<RemarkableFolder[]> {
+    const rmapi = await this.loadRmapi();
+    try {
+      const api = await rmapi.remarkable(deviceToken);
+      const entries = await api.listItems(true);
+      const collections = entries.filter((entry) => entry.type === 'CollectionType' && entry.parent !== 'trash' && entry.id !== 'trash');
+      const byId = new Map(collections.map((entry) => [entry.id, entry]));
+
+      const resolvePath = (entry: RmapiEntry): string => {
+        const parts: string[] = [];
+        const visited = new Set<string>();
+        let current: RmapiEntry | undefined = entry;
+        while (current && !visited.has(current.id)) {
+          visited.add(current.id);
+          parts.unshift(current.visibleName);
+          current = current.parent ? byId.get(current.parent) : undefined;
+        }
+        return parts.join('/');
+      };
+
+      return collections
+        .map((entry) => ({
+          id: entry.id,
+          visibleName: entry.visibleName,
+          path: resolvePath(entry),
+        }))
+        .sort((a, b) => a.path.localeCompare(b.path));
+    } catch (error) {
+      this.handleCloudError(userId, 'remarkable.list_folders', rmapi, error);
+    }
+  }
+
+  async uploadBook(input: {
+    userId: number;
+    deviceToken: string;
+    visibleName: string;
+    format: RemarkableSupportedFormat;
+    buffer: Buffer;
+    targetFolder: string;
+  }): Promise<{ remoteId: string; targetFolder: string }> {
+    const normalizedFolder = normalizeRemarkableFolderPath(input.targetFolder);
+    const start = Date.now();
+    this.logger.log(
+      `[remarkable.upload] [start] userId=${input.userId} format=${input.format} bytes=${input.buffer.byteLength} hasFolder=${normalizedFolder.length > 0} - uploading book to reMarkable`,
+    );
+    const rmapi = await this.loadRmapi();
+    try {
+      const api = await rmapi.remarkable(input.deviceToken);
+      let ref: { id: string };
+
+      if (!normalizedFolder) {
+        ref = input.format === 'epub' ? await api.uploadEpub(input.visibleName, input.buffer) : await api.uploadPdf(input.visibleName, input.buffer);
+      } else {
+        const parentId = await this.ensureFolderPath(api, rmapi, normalizedFolder);
+        ref = await this.retryOnGenerationError(rmapi, () =>
+          input.format === 'epub'
+            ? api.putEpub(input.visibleName, input.buffer, { parent: parentId })
+            : api.putPdf(input.visibleName, input.buffer, { parent: parentId }),
+        );
+      }
+
+      this.logger.log(
+        `[remarkable.upload] [end] userId=${input.userId} durationMs=${Date.now() - start} format=${input.format} hasFolder=${normalizedFolder.length > 0} - book uploaded to reMarkable`,
+      );
+      return { remoteId: ref.id, targetFolder: normalizedFolder };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(
+        `[remarkable.upload] [fail] userId=${input.userId} durationMs=${Date.now() - start} errorClass=${this.getErrorName(error)} error="${sanitizeLogValue(message)}" - reMarkable upload failed`,
+      );
+      this.handleCloudError(input.userId, 'remarkable.upload', rmapi, error);
+    }
+  }
+
+  private async ensureFolderPath(api: RmapiClient, rmapi: RmapiModule, normalizedPath: string): Promise<string> {
+    const segments = normalizedPath.split('/').filter(Boolean);
+    const entries = await api.listItems(true);
+    const folders = entries.filter((entry) => entry.type === 'CollectionType' && entry.parent !== 'trash' && entry.id !== 'trash');
+
+    let parentId = '';
+    for (const segment of segments) {
+      const existing = folders.find((folder) => (folder.parent ?? '') === parentId && folder.visibleName.toLowerCase() === segment.toLowerCase());
+      if (existing) {
+        parentId = existing.id;
+        continue;
+      }
+      const created = await this.retryOnGenerationError(rmapi, () => api.putFolder(segment, { parent: parentId }, true));
+      folders.push({ id: created.id, type: 'CollectionType', visibleName: segment, parent: parentId });
+      parentId = created.id;
+    }
+
+    return parentId;
+  }
+
+  private async retryOnGenerationError<T>(rmapi: RmapiModule, operation: () => Promise<T>): Promise<T> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= REMARKABLE_PUT_MAX_RETRIES; attempt += 1) {
+      try {
+        return await operation();
+      } catch (error) {
+        lastError = error;
+        const isGenerationError = (rmapi.GenerationError && error instanceof rmapi.GenerationError) || this.getErrorName(error) === 'GenerationError';
+        if (!isGenerationError || attempt === REMARKABLE_PUT_MAX_RETRIES) {
+          throw error;
+        }
+      }
+    }
+    throw lastError;
+  }
+
+  private handleCloudError(userId: number, event: string, rmapi: RmapiModule, error: unknown): never {
+    const message = error instanceof Error ? error.message : String(error);
+    const isAuthError = (rmapi.AuthError && error instanceof rmapi.AuthError) || this.getErrorName(error) === 'AuthError';
+    if (isAuthError) {
+      this.logger.warn(`[${event}] [fail] userId=${userId} errorClass=AuthError - reMarkable token rejected`);
+      throw new UnauthorizedException('Your reMarkable connection has expired or been revoked. Please pair again.');
+    }
+    throw new BadGatewayException(`reMarkable Cloud request failed: ${sanitizeLogValue(message)}`);
+  }
+
+  private getErrorName(error: unknown): string {
+    return error instanceof Error ? error.name : 'UnknownError';
+  }
+}

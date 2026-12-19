@@ -1,0 +1,18 @@
+import { Module, forwardRef } from '@nestjs/common';
+
+import { BookModule } from '../book/book.module';
+import { EmailModule } from '../email/email.module';
+import { LibraryModule } from '../library/library.module';
+import { RemarkableController } from './remarkable.controller';
+import { RemarkableClientService } from './remarkable-client.service';
+import { RemarkableRepository } from './remarkable.repository';
+import { RemarkableSendService } from './remarkable-send.service';
+import { RemarkableSettingsService } from './remarkable-settings.service';
+
+@Module({
+  imports: [EmailModule, forwardRef(() => BookModule), forwardRef(() => LibraryModule)],
+  controllers: [RemarkableController],
+  providers: [RemarkableRepository, RemarkableClientService, RemarkableSettingsService, RemarkableSendService],
+  exports: [RemarkableSettingsService, RemarkableSendService],
+})
+export class RemarkableModule {}

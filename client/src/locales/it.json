@@ -5254,6 +5254,40 @@
       "discardConfirm": "Annulla le modifiche",
       "moreActions": "Altre azioni",
       "removeQuestion": "Rimuovere questo?"
+    },
+    "remarkable": {
+      "title": "reMarkable",
+      "subtitle": "Invia libri EPUB e PDF direttamente al tuo reMarkable Paper Pro tramite reMarkable Cloud.",
+      "navDescription": "Invia libri a reMarkable Paper Pro",
+      "connectionTitle": "Connessione reMarkable Cloud",
+      "connectionDescription": "Associa il tuo account usando un codice monouso da my.remarkable.com.",
+      "connected": "Connesso",
+      "pairingStep1": "1. Apri la pagina di associazione e copia il codice monouso di 8 caratteri:",
+      "pairingStep2": "2. Incolla il codice qui sotto per collegare il tuo account BookOrbit.",
+      "codePlaceholder": "Inserisci codice a 8 caratteri",
+      "codeRequired": "Inserisci prima il codice di associazione",
+      "pairButton": "Associa dispositivo",
+      "pairedSuccess": "reMarkable associato con successo",
+      "pairFailed": "Associazione con reMarkable Cloud non riuscita",
+      "testButton": "Verifica connessione",
+      "testSuccess": "Connessione reMarkable verificata",
+      "testFailed": "Verifica della connessione non riuscita",
+      "disconnectButton": "Disconnetti",
+      "disconnectedSuccess": "reMarkable disconnesso",
+      "disconnectFailed": "Impossibile disconnettere reMarkable",
+      "lastSent": "Ultimo invio: {date}",
+      "enableTitle": "Abilita Invia a reMarkable",
+      "enableDescription": "Mostra l'azione Invia a reMarkable sui libri EPUB e PDF compatibili.",
+      "destinationTitle": "Destinazione predefinita",
+      "destinationDescription": "Invia direttamente nella root del reMarkable oppure in una cartella specifica (creata automaticamente se assente).",
+      "modeRoot": "Root (I miei file)",
+      "modeFolder": "Cartella",
+      "folderPlaceholder": "es. Libri oppure Libri/Fantascienza",
+      "browseFolders": "Carica cartelle",
+      "selectExistingFolder": "Scegli una cartella esistente...",
+      "saveButton": "Salva preferenze",
+      "savedSuccess": "Preferenze reMarkable salvate",
+      "saveFailed": "Impossibile salvare le preferenze reMarkable"
     }
   },
   "achievements": {
@@ -17607,6 +17641,20 @@
         "title": "Divoratore di Pagine",
         "description": "Leggi 500 pagine questo mese"
       }
+    }
+  },
+  "remarkable": {
+    "send": {
+      "menuItem": "Invia a reMarkable",
+      "title": "Invia a reMarkable",
+      "description": "Carica questo libro sul tuo account reMarkable Cloud.",
+      "descriptionWithTitle": "Carica \"{title}\" sul tuo account reMarkable Cloud.",
+      "destinationLabel": "Destinazione",
+      "rootLabel": "Root (I miei file)",
+      "cancel": "Annulla",
+      "submit": "Invia",
+      "success": "Inviato \"{title}\" in {destination}",
+      "failed": "Invio del libro a reMarkable non riuscito"
     }
   }
 }

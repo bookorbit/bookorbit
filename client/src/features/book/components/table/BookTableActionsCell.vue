@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { BookOpen, ExternalLink, FolderPlus, MoreHorizontal, Pencil, RefreshCw, Send, Trash2 } from '@lucide/vue'
+import { BookOpen, ExternalLink, FolderPlus, MoreHorizontal, Pencil, RefreshCw, Send, Tablet, Trash2 } from '@lucide/vue'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,6 +21,8 @@ import { useBookRefreshFeedback } from '@/features/book/composables/useBookRefre
 import { useRefreshingBooks } from '@/features/book/composables/useRefreshingBooks'
 import { detectChangedColumns, mergeBookCardWithDetail } from '@/features/book/lib/book-card-mapper'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
+import SendToRemarkableDialog from '@/features/remarkable/components/SendToRemarkableDialog.vue'
+import { hasRemarkableFormat, useRemarkableSend } from '@/features/remarkable/composables/useRemarkableSend'
 import BookCreateMenuItems from '../BookCreateMenuItems.vue'
 import { useBookCreateActions } from '../../composables/useBookCreateActions'
 import type { BookCard } from '@bookorbit/types'
@@ -46,12 +48,20 @@ const { refreshWithFeedback, refreshing } = useRefreshMetadata()
 const refreshFeedback = useBookRefreshFeedback()
 const { isRefreshing } = useRefreshingBooks()
 const showSendDialog = ref(false)
+const showRemarkableDialog = ref(false)
+const { canSendToRemarkable, ensureSettingsLoaded: ensureRemarkableLoaded } = useRemarkableSend()
+const showSendToRemarkable = computed(() => canSendToRemarkable.value && hasRemarkableFormat(props.book?.files))
 const anyRefreshing = computed(() => refreshing.value || isRefreshing(props.book.id))
 const { offersStoryGuide, offersReadAloud } = useBookCreateActions(() => props.book)
 /** The rule under Book Details only separates something; an account that can do nothing more gets none. */
 const hasMoreActions = computed(
   () =>
-    hasPermission('library_edit_metadata') || canEditMetadata.value || offersStoryGuide.value || offersReadAloud.value || hasPermission('email_send'),
+    hasPermission('library_edit_metadata') ||
+    canEditMetadata.value ||
+    offersStoryGuide.value ||
+    offersReadAloud.value ||
+    hasPermission('email_send') ||
+    showSendToRemarkable.value,
 )
 
 function handleAction(type: BookActionType) {
@@ -81,6 +91,18 @@ function openEditMetadata() {
 function openSendDialog() {
   showSendDialog.value = true
 }
+
+function openRemarkableDialog() {
+  showRemarkableDialog.value = true
+}
+
+function handleRemarkableOpenChange(next: boolean) {
+  showRemarkableDialog.value = next
+}
+
+onMounted(() => {
+  void ensureRemarkableLoaded()
+})
 
 async function handleRefresh() {
   refreshFeedback.markRefreshing(props.book.id)
@@ -138,6 +160,10 @@ async function handleRefresh() {
           <Send :size="13" class="mr-2" />
           {{ t('book.table.actions.sendToDevice') }}
         </DropdownMenuItem>
+        <DropdownMenuItem v-if="showSendToRemarkable" @click="openRemarkableDialog">
+          <Tablet :size="13" class="mr-2" />
+          {{ t('remarkable.send.menuItem') }}
+        </DropdownMenuItem>
         <DropdownMenuSeparator v-if="canDeleteBook" />
         <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
           <Trash2 :size="13" class="mr-2" />
@@ -156,5 +182,13 @@ async function handleRefresh() {
     :book-authors="book.authors.join(', ') || undefined"
     :open="showSendDialog"
     @update:open="showSendDialog = $event"
+  />
+
+  <SendToRemarkableDialog
+    v-if="showRemarkableDialog"
+    :open="showRemarkableDialog"
+    :book-id="book.id"
+    :book-title="book.title ?? undefined"
+    @update:open="handleRemarkableOpenChange"
   />
 </template>
