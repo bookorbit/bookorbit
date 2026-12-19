@@ -17029,7 +17029,7 @@
       "readOf": "{n, selectordinal, other {#}} von {count} Lesedurchgängen",
       "finished": "Beendet",
       "started": "Begonnen",
-      "took": "Dauer",
+      "took": "Dauerte",
       "timeRead": "Lesezeit",
       "timeReadValue": "{time} in {count, plural, one {# Sitzung} other {# Sitzungen}}",
       "where": "Wo",
