@@ -50,11 +50,29 @@ describe('merging discovery pages', () => {
       durationSeconds: 3600,
       rating: 3.9,
       ratingCount: 410,
+      ratingSource: 'goodreads',
       reasons: [{ bookId: 4 }],
       sourceScores: { audible: 0.8, goodreads: 0.9 },
     })
     expect(merged!.links.map((link) => link.source)).toEqual(['audible', 'goodreads'])
     expect(merged!.score).toBeCloseTo(1.7)
+  })
+
+  it('keeps both site scores and their counts when the same work arrives on separate pages', () => {
+    const ratedAudio = { ...audible, rating: 4.7, ratingSource: 'audible' as const, ratingCount: 80 }
+    const expected = {
+      rating: 4.7,
+      ratingSource: 'audible',
+      ratingCount: 80,
+      ratings: [
+        { source: 'audible', rating: 4.7, count: 80 },
+        { source: 'goodreads', rating: 3.9, count: 410 },
+      ],
+    }
+    expect(mergePages([ratedAudio], [goodreads])[0]).toMatchObject(expected)
+    const merged = mergePages([goodreads], [ratedAudio])
+    expect(merged[0]).toMatchObject(expected)
+    expect(mergePages(merged, [audible])[0]).toMatchObject(expected)
   })
 
   it('counts a Goodreads repeat once and adds up Audible agreement across pages', () => {

@@ -1,4 +1,5 @@
 import { DISCOVERY_SOURCES, combineDiscoveryScores, type DiscoverSuggestion } from '@bookorbit/types'
+import { discoveryRatingSource, discoverySiteRatings } from './sources'
 
 function sourceRank(source: string) {
   const index = (DISCOVERY_SOURCES as readonly string[]).indexOf(source)
@@ -22,6 +23,8 @@ function mergeSuggestion(earlier: DiscoverSuggestion, later: DiscoverSuggestion)
     if (parts.length) sourceScores[source] = combineDiscoveryScores(source, parts)
   }
   const rated = primary.rating !== undefined ? primary : secondary
+  const siteRatings = [...discoverySiteRatings(primary), ...discoverySiteRatings(secondary)]
+  const ratings = DISCOVERY_SOURCES.flatMap((source) => siteRatings.find((entry) => entry.source === source) ?? [])
   return {
     ...primary,
     coverUrl: primary.coverUrl ?? secondary.coverUrl,
@@ -31,6 +34,8 @@ function mergeSuggestion(earlier: DiscoverSuggestion, later: DiscoverSuggestion)
     durationSeconds: primary.durationSeconds ?? secondary.durationSeconds,
     rating: rated.rating,
     ratingCount: rated.ratingCount,
+    ratingSource: rated.rating === undefined ? undefined : discoveryRatingSource(rated),
+    ratings: ratings.length ? ratings : undefined,
     links,
     reasons,
     sourceScores,

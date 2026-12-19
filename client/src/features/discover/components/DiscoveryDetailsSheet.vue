@@ -19,7 +19,7 @@ import {
   Star,
   UserX,
 } from '@lucide/vue'
-import type { DiscoverReason, DiscoverSuggestion, DiscoverySource } from '@bookorbit/types'
+import type { DiscoverReason, DiscoverSiteRating, DiscoverSuggestion, DiscoverySource } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useAuth } from '@/features/auth/composables/useAuth'
@@ -29,13 +29,7 @@ import { useDiscoveryMarks } from '../composables/useDiscoveryMarks'
 import { splitBlurb } from '../lib/blurb'
 import { seedQuery } from '../lib/seeds'
 import { providerIconPath } from '@/features/book/lib/provider-icons'
-import { isDiscoverySource, knownLinks, sourceLabelKey } from '../lib/sources'
-
-interface SiteRating {
-  source: DiscoverySource
-  rating: number
-  count?: number
-}
+import { discoverySiteRatings, knownLinks, sourceLabelKey } from '../lib/sources'
 
 const props = defineProps<{ item: DiscoverSuggestion | null; canRequest: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -53,15 +47,7 @@ watch(
 )
 
 const links = computed(() => (props.item ? knownLinks(props.item.links) : []))
-/** Every site's own rating, as they measure different things; a book one site rated has one. */
-const siteRatings = computed<SiteRating[]>(() => {
-  const item = props.item
-  if (!item) return []
-  const listed = (item.ratings ?? []).filter((entry) => isDiscoverySource(entry.source) && Number.isFinite(entry.rating))
-  if (listed.length) return listed
-  const source = item.ratingSource ?? links.value[0]?.source
-  return item.rating && source && isDiscoverySource(source) ? [{ source, rating: item.rating, count: item.ratingCount }] : []
-})
+const siteRatings = computed(() => (props.item ? discoverySiteRatings(props.item) : []))
 const factColumns = computed(() => ({ gridTemplateColumns: `repeat(${siteRatings.value.length + 1}, minmax(0, 1fr))` }))
 const saved = computed(() => !!props.item && isSaved(props.item))
 const portrait = computed(() => props.item?.coverShape === 'portrait')
@@ -101,7 +87,7 @@ const siteName = (source: DiscoverySource) => t(sourceLabelKey(source))
 const ratingCount = (count: number, short: boolean) =>
   t('discover.sheet.ratingCount', { n: count, count: short ? formatCompactNumber(count) : formatNumber(count) })
 
-function ratingLabel(entry: SiteRating) {
+function ratingLabel(entry: DiscoverSiteRating) {
   const label = t('discover.ratingOn', { score: score(entry.rating), source: siteName(entry.source) })
   return entry.count ? `${label}, ${ratingCount(entry.count, false)}` : label
 }

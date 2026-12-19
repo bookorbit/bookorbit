@@ -10,7 +10,7 @@ import { providerIconPath } from '@/features/book/lib/provider-icons'
 import { shelfCover } from '@/features/dashboard/lib/shelf-tiles'
 import { useDiscoveryMarks } from '../composables/useDiscoveryMarks'
 import { discoveryCardLabel, HOVER_CARD_INFO, type DiscoveryCardInfo } from '../lib/card-info'
-import { isDiscoverySource, knownLinks, sourceLabelKey } from '../lib/sources'
+import { discoverySiteRatings, knownLinks, sourceLabelKey } from '../lib/sources'
 
 /**
  * `showSources` marks each card with the sites that suggested it, for shelves that ask more than one.
@@ -49,14 +49,7 @@ const score = (value: number) => formatNumber(value, { minimumFractionDigits: 1,
  * Each site's own rating beside its icon, wherever the list names its sites: two numbers from two
  * sites never need a key. With one site turned on, the one rating stands alone.
  */
-const siteRatings = computed(() => {
-  if (!props.showSources) return []
-  const listed = (props.item.ratings ?? []).filter((entry) => isDiscoverySource(entry.source) && Number.isFinite(entry.rating))
-  if (listed.length) return listed
-  const known = knownLinks(props.item.links)
-  const source = props.item.ratingSource ?? (known.length === 1 ? known[0]?.source : undefined)
-  return props.item.rating && source && isDiscoverySource(source) ? [{ source, rating: props.item.rating, count: props.item.ratingCount }] : []
-})
+const siteRatings = computed(() => (props.showSources ? discoverySiteRatings(props.item) : []))
 const ratingLabel = computed(() =>
   siteRatings.value.length
     ? formatList(siteRatings.value.map((entry) => t('discover.ratingOn', { score: score(entry.rating), source: t(sourceLabelKey(entry.source)) })))

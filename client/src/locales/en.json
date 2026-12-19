@@ -161,6 +161,22 @@
       "rating": "Minimum rating",
       "anyRating": "Any rating",
       "atLeast": "{rating}+",
+      "siteRatingCutoff": "{source} {rating}+",
+      "ratingMatch": {
+        "label": "Match ratings",
+        "available": {
+          "label": "Check available ratings",
+          "hint": "Each minimum applies only to titles with a rating from that site. Unrated titles are hidden while a minimum is set."
+        },
+        "all": {
+          "label": "Require every selected rating",
+          "hint": "A title needs a qualifying rating from every site with a minimum."
+        },
+        "any": {
+          "label": "Accept any qualifying rating",
+          "hint": "One qualifying rating from a site with a minimum is enough."
+        }
+      },
       "skipSequels": "Skip later books in a series",
       "intro": "Suggestions come from {sources}, looked up from the books you choose.",
       "filteredOut": "Nothing loaded so far matches these filters.",

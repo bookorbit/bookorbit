@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { Permission, type DiscoverSuggestion, type DiscoveryHiddenWork } from '@bookorbit/types'
@@ -61,7 +61,7 @@ function calls(method?: string) {
     .map(([url, init]) => [url, init?.body ? JSON.parse(String(init.body)) : undefined])
 }
 
-async function open(path: string) {
+async function open(path: string, attachTo?: HTMLElement) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -71,7 +71,7 @@ async function open(path: string) {
     ],
   })
   await router.push(path)
-  const wrapper = mount(defineComponent({ render: () => h(RouterView) }), { global: { plugins: [router], stubs } })
+  const wrapper = mount(defineComponent({ render: () => h(RouterView) }), { attachTo, global: { plugins: [router], stubs } })
   await flushPromises()
   return { wrapper, router }
 }
@@ -169,6 +169,69 @@ describe('Discover page', () => {
       settings.gridCardPrimaryLabel.value = 'hidden'
       settings.gridCardSecondaryLabel.value = 'hidden'
     }
+  })
+
+  it('offers three ways to combine slider cutoffs and uses ratings found on later pages', async () => {
+    status = { enabled: true, sources: ['audible', 'goodreads'] }
+    const audible = suggestion('Charlotte’s Web', { rating: 4.9, ratingSource: 'audible' })
+    const goodreads = suggestion(audible.title, {
+      rating: 4.2,
+      ratingSource: 'goodreads',
+      links: [{ source: 'goodreads', id: '42', url: 'https://www.goodreads.com/book/show/42' }],
+    })
+    routes['/api/v1/discover/library?cached=true'] = { suggestions: [audible, opener], outcome: 'ok', partial: false, nextCursor: 'next' }
+    routes['/api/v1/discover/library?cursor=next'] = { suggestions: [goodreads], outcome: 'ok', partial: false }
+    const { wrapper } = await open('/discover', document.body)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Audiobooks')!
+      .trigger('click')
+    const trigger = wrapper.get('button[aria-haspopup="dialog"]')
+    expect(trigger.text()).toBe('Any rating')
+    await trigger.trigger('click')
+    await flushPromises()
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    const panel = new DOMWrapper(document.body).get('[role="dialog"][aria-label="Minimum rating"]')
+    const sliders = panel.findAll<HTMLInputElement>('input[type="range"]')
+    expect(sliders.map((slider) => slider.element.labels?.[0]?.textContent)).toEqual(['Goodreads', 'Audible'])
+    for (const slider of sliders) {
+      expect(slider.element.min).toBe('0')
+      expect(slider.element.max).toBe('5')
+      expect(slider.element.step).toBe('0.1')
+      expect(slider.attributes('aria-valuetext')).toBe('Any rating')
+    }
+    const [goodreadsSlider, audibleSlider] = sliders
+    await goodreadsSlider!.setValue('4')
+    await audibleSlider!.setValue('4.5')
+    expect(trigger.text()).toBe('Goodreads 4.0+, Audible 4.5+')
+    const match = panel.get<HTMLSelectElement>('select')
+    expect(match.element.value).toBe('available')
+    expect(wrapper.findAll('[data-work-key]')).toHaveLength(2)
+    await match.setValue('all')
+    expect(wrapper.findAll('[data-work-key]')).toHaveLength(0)
+    expect(calls().map(([url]) => url)).toEqual(['/api/v1/discover/status', '/api/v1/discover/library?cached=true'])
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'More suggestions')!
+      .trigger('click')
+    await flushPromises()
+    const card = wrapper.get(`[data-work-key="${audible.workKey}"]`)
+    expect(card.findAll('[data-testid="discover-card-site-rating"]').map((score) => score.text())).toEqual(['4.9', '4.2'])
+    expect(wrapper.find('[data-work-key="opener"]').exists()).toBe(false)
+
+    await goodreadsSlider!.setValue('4.3')
+    expect(wrapper.findAll('[data-work-key]')).toHaveLength(0)
+    expect(goodreadsSlider!.attributes('aria-valuetext')).toBe('4.3+')
+    await match.setValue('available')
+    expect(wrapper.findAll('[data-work-key]').map((entry) => entry.attributes('data-work-key'))).toEqual(['opener'])
+    await match.setValue('any')
+    expect(wrapper.findAll('[data-work-key]')).toHaveLength(2)
+    await goodreadsSlider!.setValue('0')
+    expect(wrapper.findAll('[data-work-key]')).toHaveLength(2)
+    expect(trigger.text()).toBe('Audible 4.5+')
+    await flushPromises()
+    expect(JSON.parse(localStorage.getItem('bookorbit:7:discover-filters')!)).toMatchObject({ ratingMatch: 'any' })
   })
 
   it('gives each site its own rating in the sheet and lifts the blurb’s capitals into a label', async () => {

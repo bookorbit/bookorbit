@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef } from 'vue'
+import { computed, onMounted, shallowRef, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { LoaderCircle, Plus } from '@lucide/vue'
-import type { DiscoverSuggestion } from '@bookorbit/types'
+import { ChevronDown, LoaderCircle, Plus } from '@lucide/vue'
+import type { DiscoverSuggestion, DiscoverySource } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select } from '@/components/ui/select'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import { formatConjunctionList, formatNumber } from '@/i18n/formatters'
+import { formatConjunctionList, formatList, formatNumber } from '@/i18n/formatters'
 import { useDiscovery, useDiscoverySources } from '../../composables/useDiscovery'
-import { DISCOVERY_MIN_RATINGS, useDiscoveryFilters, type DiscoveryFormat } from '../../composables/useDiscoveryFilters'
+import { DISCOVERY_RATING_MATCH_MODES, useDiscoveryFilters, type DiscoveryFormat } from '../../composables/useDiscoveryFilters'
 import { useDiscoveryMessage } from '../../composables/useDiscoveryMessage'
 import { useCanRequestFromDiscovery, useDiscoveryRequests } from '../../composables/useDiscoveryRequests'
 import { seedPath, seedQuery, type DiscoverySeedChoice } from '../../lib/seeds'
@@ -29,7 +31,10 @@ const { suggestions, dismiss, asking, loading, outcome, partial, cursor, cooling
 )
 const canRequest = useCanRequestFromDiscovery()
 const requested = useDiscoveryRequests(suggestions, canRequest)
-const { filters, formatShown, active, passes, reset } = useDiscoveryFilters(sources)
+const { filters, formatShown, ratingSources, minRatings, ratingCutoffs, active, passes, setMinRating, reset } = useDiscoveryFilters(
+  sources,
+  suggestions,
+)
 const message = useDiscoveryMessage({ loading, cooling, partial, suggestions, outcome }, sourceNames)
 const selected = shallowRef<DiscoverSuggestion | null>(null)
 
@@ -39,6 +44,13 @@ const showIntro = computed(() => !loading.value && !outcome.value && !asking.val
 /** Picked books and "More like this" were a click already, so they look up at once; the rest wait to be asked. */
 const asked = computed(() => props.choice.kind === 'books' || props.choice.kind === 'like')
 const FORMATS: DiscoveryFormat[] = ['all', 'audio', 'book']
+const ratingId = useId()
+const ratingSummary = computed(() => {
+  const cutoffs = ratingCutoffs.value.map(({ source, minimum }) =>
+    t('discover.page.siteRatingCutoff', { source: t(sourceLabelKey(source)), rating: formatRating(minimum) }),
+  )
+  return cutoffs.length ? formatList(cutoffs) : t('discover.page.anyRating')
+})
 
 onMounted(() => {
   if (restored) return
@@ -52,14 +64,22 @@ function choose(choice: DiscoverySeedChoice) {
 function setFormat(format: DiscoveryFormat) {
   filters.value = { ...filters.value, format }
 }
-function setMinRating(minRating: number) {
-  filters.value = { ...filters.value, minRating }
+function setRating(source: DiscoverySource, event: Event) {
+  setMinRating(source, (event.currentTarget as HTMLInputElement).valueAsNumber)
+}
+function setRatingMatch(value: string | number) {
+  const ratingMatch = DISCOVERY_RATING_MATCH_MODES.find((mode) => mode === value)
+  if (ratingMatch) filters.value = { ...filters.value, ratingMatch }
+}
+function formatRating(rating: number) {
+  return formatNumber(rating, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+}
+function ratingLabel(source: DiscoverySource) {
+  const minimum = minRatings.value[source]
+  return minimum ? t('discover.page.atLeast', { rating: formatRating(minimum) }) : t('discover.page.anyRating')
 }
 function toggleSequels() {
   filters.value = { ...filters.value, skipSequels: !filters.value.skipSequels }
-}
-function ratingLabel(rating: number) {
-  return rating ? t('discover.page.atLeast', { rating: formatNumber(rating, { maximumFractionDigits: 1 }) }) : t('discover.page.anyRating')
 }
 function showDetails(item: DiscoverSuggestion) {
   selected.value = item
@@ -96,19 +116,47 @@ function retry() {
           >{{ t(`discover.page.formats.${format}`) }}</Button
         >
       </div>
-      <div class="flex rounded-md border border-border p-0.5" role="group" :aria-label="t('discover.page.rating')">
-        <Button
-          v-for="rating in DISCOVERY_MIN_RATINGS"
-          :key="rating"
-          variant="ghost"
-          size="sm"
-          class="h-7 px-2.5"
-          :class="filters.minRating === rating ? 'bg-accent text-primary' : 'text-foreground'"
-          :aria-pressed="filters.minRating === rating"
-          @click="setMinRating(rating)"
-          >{{ ratingLabel(rating) }}</Button
-        >
-      </div>
+      <Popover v-if="ratingSources.length">
+        <PopoverTrigger as-child>
+          <Button variant="outline" size="sm" class="max-w-full" :class="ratingCutoffs.length ? 'border-primary text-primary' : ''">
+            <span class="truncate">{{ ratingSummary }}</span>
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" class="max-w-[calc(100vw-2rem)] space-y-3" :aria-label="t('discover.page.rating')">
+          <div v-for="source in ratingSources" :key="source" class="space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
+              <label :for="`${ratingId}-${source}`" class="font-medium">{{ t(sourceLabelKey(source)) }}</label>
+              <span aria-hidden="true" class="text-muted-foreground tabular-nums">{{ ratingLabel(source) }}</span>
+            </div>
+            <input
+              :id="`${ratingId}-${source}`"
+              type="range"
+              min="0"
+              max="5"
+              step="0.1"
+              :value="minRatings[source] ?? 0"
+              :aria-valuetext="ratingLabel(source)"
+              class="h-7 w-full cursor-pointer rounded-md accent-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              @input="setRating(source, $event)"
+            />
+          </div>
+          <div v-if="ratingSources.length > 1" class="space-y-1 border-t border-border pt-3">
+            <label :for="`${ratingId}-match`" class="text-sm font-medium">{{ t('discover.page.ratingMatch.label') }}</label>
+            <Select
+              :id="`${ratingId}-match`"
+              :model-value="filters.ratingMatch"
+              :aria-describedby="`${ratingId}-hint`"
+              @update:model-value="setRatingMatch"
+            >
+              <option v-for="mode in DISCOVERY_RATING_MATCH_MODES" :key="mode" :value="mode">
+                {{ t(`discover.page.ratingMatch.${mode}.label`) }}
+              </option>
+            </Select>
+            <p :id="`${ratingId}-hint`" class="text-xs text-muted-foreground">{{ t(`discover.page.ratingMatch.${filters.ratingMatch}.hint`) }}</p>
+          </div>
+        </PopoverContent>
+      </Popover>
       <Button
         variant="outline"
         size="sm"
@@ -131,7 +179,7 @@ function retry() {
     </div>
 
     <div v-if="filteredOut" class="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-      <span>{{ t('discover.page.filteredOut') }}</span>
+      <span role="status">{{ t('discover.page.filteredOut') }}</span>
       <Button variant="outline" size="sm" @click="reset">{{ t('discover.page.clearFilters') }}</Button>
     </div>
 
@@ -153,7 +201,7 @@ function retry() {
         t('common.retry')
       }}</Button>
     </div>
-    <p v-if="active && shown.length" class="text-xs text-muted-foreground">
+    <p v-if="active && shown.length" class="text-xs text-muted-foreground" role="status">
       {{ t('discover.page.filtering', { shown: shown.length, total: suggestions.length }) }}
     </p>
 
