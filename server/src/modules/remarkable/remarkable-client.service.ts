@@ -11,8 +11,15 @@ interface RmapiEntry {
   parent?: string;
 }
 
+interface RmapiRawApi {
+  getEntries(ref: { id: string; hash: string }): Promise<{ entries: Array<{ id: string; hash: string }> }>;
+  getText(hash: string): Promise<string>;
+}
+
 interface RmapiClient {
   listItems(refresh?: boolean): Promise<RmapiEntry[]>;
+  listRefs?(refresh?: boolean): Promise<Array<{ id: string; hash: string }>>;
+  raw?: RmapiRawApi;
   putFolder(visibleName: string, opts?: { parent?: string }, refresh?: boolean): Promise<{ id: string }>;
   putEpub(visibleName: string, buffer: Uint8Array, opts?: { parent?: string }): Promise<{ id: string }>;
   putPdf(visibleName: string, buffer: Uint8Array, opts?: { parent?: string }): Promise<{ id: string }>;
@@ -68,7 +75,11 @@ export class RemarkableClientService {
     try {
       const rmapi = await this.loadRmapi();
       const api = await rmapi.remarkable(deviceToken);
-      await api.listItems(true);
+      if (typeof api.listRefs === 'function') {
+        await api.listRefs(true);
+      } else {
+        await api.listItems(true);
+      }
       this.logger.log(`[remarkable.test] [end] userId=${userId} durationMs=${Date.now() - start} ok=true - connection verified`);
       return { ok: true };
     } catch (error) {
@@ -84,7 +95,7 @@ export class RemarkableClientService {
     const rmapi = await this.loadRmapi();
     try {
       const api = await rmapi.remarkable(deviceToken);
-      const entries = await api.listItems(true);
+      const entries = await this.safeListMetadataEntries(api);
       const collections = entries.filter((entry) => entry.type === 'CollectionType' && entry.parent !== 'trash' && entry.id !== 'trash');
       const byId = new Map(collections.map((entry) => [entry.id, entry]));
 
@@ -154,9 +165,37 @@ export class RemarkableClientService {
     }
   }
 
+  private async safeListMetadataEntries(api: RmapiClient): Promise<RmapiEntry[]> {
+    if (typeof api.listRefs !== 'function' || !api.raw?.getEntries || !api.raw?.getText) {
+      return api.listItems(true);
+    }
+    const refs = await api.listRefs(true);
+    const results = await Promise.all(
+      refs.map(async (ref): Promise<RmapiEntry | null> => {
+        try {
+          const { entries } = await api.raw!.getEntries(ref);
+          const metaEntry = entries.find((e) => e.id.endsWith('.metadata'));
+          if (!metaEntry) return null;
+          const rawText = await api.raw!.getText(metaEntry.hash);
+          const parsed = JSON.parse(rawText) as { type?: string; visibleName?: string; parent?: string; deleted?: boolean };
+          if (!parsed.type || !parsed.visibleName || parsed.deleted) return null;
+          return {
+            id: ref.id,
+            type: parsed.type,
+            visibleName: parsed.visibleName,
+            parent: parsed.parent ?? '',
+          };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return results.filter((entry): entry is RmapiEntry => entry !== null);
+  }
+
   private async ensureFolderPath(api: RmapiClient, rmapi: RmapiModule, normalizedPath: string): Promise<string> {
     const segments = normalizedPath.split('/').filter(Boolean);
-    const entries = await api.listItems(true);
+    const entries = await this.safeListMetadataEntries(api);
     const folders = entries.filter((entry) => entry.type === 'CollectionType' && entry.parent !== 'trash' && entry.id !== 'trash');
 
     let parentId = '';
