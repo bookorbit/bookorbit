@@ -76,7 +76,14 @@ async function handleSend() {
   })
   if (result) {
     const destination = result.targetFolder || t('remarkable.send.rootLabel')
-    toast.success(t('remarkable.send.success', { title: result.visibleName, destination }))
+    const message = result.convertedFrom
+      ? t('remarkable.send.successConverted', {
+          title: result.visibleName,
+          from: result.convertedFrom.toUpperCase(),
+          destination,
+        })
+      : t('remarkable.send.success', { title: result.visibleName, destination })
+    toast.success(message)
     emit('update:open', false)
   } else {
     toast.error(error.value ?? t('remarkable.send.failed'))

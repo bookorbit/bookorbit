@@ -6,6 +6,7 @@ import type { BookReadService } from '../book/book-read.service';
 import type { LibraryService } from '../library/library.service';
 import { REMARKABLE_MAX_FILE_BYTES } from './remarkable.constants';
 import type { RemarkableClientService } from './remarkable-client.service';
+import type { RemarkableConverterService } from './remarkable-converter.service';
 import type { RemarkableRepository } from './remarkable.repository';
 import { RemarkableSendService } from './remarkable-send.service';
 import type { RemarkableSettingsService } from './remarkable-settings.service';
@@ -53,6 +54,10 @@ describe('RemarkableSendService', () => {
     uploadBook: vi.fn(),
   } as unknown as RemarkableClientService;
 
+  const converter = {
+    convertComicToPdf: vi.fn(),
+  } as unknown as RemarkableConverterService;
+
   const bookReadService = {
     checkBookPassesContentFilters: vi.fn(),
   } as unknown as BookReadService;
@@ -65,7 +70,7 @@ describe('RemarkableSendService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new RemarkableSendService(repo, settingsService, client, bookReadService, libraryService);
+    service = new RemarkableSendService(repo, settingsService, client, converter, bookReadService, libraryService);
     vi.mocked(settingsService.getActiveConnection).mockResolvedValue({
       deviceToken: 'tok',
       targetFolder: 'Books',
@@ -80,6 +85,7 @@ describe('RemarkableSendService', () => {
     vi.mocked(bookReadService.checkBookPassesContentFilters).mockResolvedValue(true);
     vi.mocked(repo.findLibraryFormatPriority).mockResolvedValue(['epub', 'pdf']);
     vi.mocked(client.uploadBook).mockResolvedValue({ remoteId: 'rem-1', targetFolder: 'Books' });
+    vi.mocked(converter.convertComicToPdf).mockResolvedValue(Buffer.from('%PDF-converted'));
   });
 
   it('prefers plain EPUB over read-along overlay copy', async () => {
@@ -91,6 +97,7 @@ describe('RemarkableSendService', () => {
 
     expect(result.fileId).toBe(11);
     expect(result.targetFolder).toBe('Books');
+    expect(converter.convertComicToPdf).not.toHaveBeenCalled();
     expect(client.uploadBook).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 7,
@@ -100,6 +107,40 @@ describe('RemarkableSendService', () => {
       }),
     );
     expect(repo.upsertSettings).toHaveBeenCalledWith(7, expect.objectContaining({ lastError: null }));
+  });
+
+  it('auto-converts CBZ comic files to PDF before uploading', async () => {
+    vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ id: 20, format: 'cbz', absolutePath: '/books/issue1.cbz' })]);
+
+    const result = await service.sendBook(user, { bookId: 1 });
+
+    expect(converter.convertComicToPdf).toHaveBeenCalledWith({
+      userId: 7,
+      bookId: 1,
+      absolutePath: '/books/issue1.cbz',
+      sourceFormat: 'cbz',
+    });
+    expect(client.uploadBook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        format: 'pdf',
+        buffer: Buffer.from('%PDF-converted'),
+      }),
+    );
+    expect(result.format).toBe('pdf');
+    expect(result.convertedFrom).toBe('cbz');
+  });
+
+  it('prefers native EPUB/PDF over convertible CBZ when both exist', async () => {
+    vi.mocked(repo.findFilesByBookId).mockResolvedValue([
+      makeFile({ id: 20, format: 'cbz', absolutePath: '/books/issue1.cbz' }),
+      makeFile({ id: 21, format: 'pdf', absolutePath: '/books/issue1.pdf' }),
+    ]);
+
+    const result = await service.sendBook(user, { bookId: 1 });
+
+    expect(result.fileId).toBe(21);
+    expect(result.convertedFrom).toBeUndefined();
+    expect(converter.convertComicToPdf).not.toHaveBeenCalled();
   });
 
   it('supports overriding destination to root mode at send time', async () => {
@@ -112,13 +153,13 @@ describe('RemarkableSendService', () => {
     expect(result.targetFolder).toBe('');
   });
 
-  it('throws NotFoundException when book has no EPUB or PDF file', async () => {
-    vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ format: 'cbz' })]);
+  it('throws NotFoundException when book has no supported or convertible file', async () => {
+    vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ format: 'mobi' })]);
 
     await expect(service.sendBook(user, { bookId: 1 })).rejects.toThrow(NotFoundException);
   });
 
-  it('throws BadRequestException when file exceeds 100 MB limit', async () => {
+  it('throws BadRequestException when native file exceeds 100 MB limit', async () => {
     vi.mocked(repo.findFilesByBookId).mockResolvedValue([makeFile({ sizeBytes: REMARKABLE_MAX_FILE_BYTES + 1 })]);
 
     await expect(service.sendBook(user, { bookId: 1 })).rejects.toThrow(BadRequestException);

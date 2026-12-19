@@ -5277,7 +5277,7 @@
       "disconnectFailed": "Impossibile disconnettere reMarkable",
       "lastSent": "Ultimo invio: {date}",
       "enableTitle": "Abilita Invia a reMarkable",
-      "enableDescription": "Mostra l'azione Invia a reMarkable sui libri EPUB e PDF compatibili.",
+      "enableDescription": "Mostra l'azione Invia a reMarkable sui file EPUB, PDF, CBZ e CBR compatibili (CBZ/CBR vengono convertiti automaticamente in PDF).",
       "destinationTitle": "Destinazione predefinita",
       "destinationDescription": "Invia direttamente nella root del reMarkable oppure in una cartella specifica (creata automaticamente se assente).",
       "modeRoot": "Root (I miei file)",
@@ -17654,7 +17654,8 @@
       "cancel": "Annulla",
       "submit": "Invia",
       "success": "Inviato \"{title}\" in {destination}",
-      "failed": "Invio del libro a reMarkable non riuscito"
+      "failed": "Invio del libro a reMarkable non riuscito",
+      "successConverted": "Convertito \"{title}\" da {from} in PDF e inviato in {destination}"
     }
   }
 }

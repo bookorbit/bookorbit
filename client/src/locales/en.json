@@ -5496,7 +5496,7 @@
       "disconnectFailed": "Failed to disconnect reMarkable",
       "lastSent": "Last sent: {date}",
       "enableTitle": "Enable Send to reMarkable",
-      "enableDescription": "Show the Send to reMarkable action on eligible EPUB and PDF books.",
+      "enableDescription": "Show the Send to reMarkable action on eligible EPUB, PDF, CBZ, and CBR files (CBZ/CBR are automatically converted to PDF).",
       "destinationTitle": "Default destination",
       "destinationDescription": "Send directly to the root of your reMarkable or into a specific folder (created automatically if missing).",
       "modeRoot": "Root (My files)",
@@ -21638,7 +21638,8 @@
       "cancel": "Cancel",
       "submit": "Send",
       "success": "Sent \"{title}\" to {destination}",
-      "failed": "Failed to send book to reMarkable"
+      "failed": "Failed to send book to reMarkable",
+      "successConverted": "Converted \"{title}\" from {from} to PDF and sent to {destination}"
     }
   }
 }

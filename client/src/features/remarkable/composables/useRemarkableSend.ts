@@ -18,7 +18,7 @@ export function hasRemarkableFormat(files?: { format?: string | null }[] | null)
   if (!files || files.length === 0) return false
   return files.some((file) => {
     const format = file.format?.toLowerCase()
-    return format === 'epub' || format === 'pdf'
+    return format === 'epub' || format === 'pdf' || format === 'cbz' || format === 'cbr'
   })
 }
 

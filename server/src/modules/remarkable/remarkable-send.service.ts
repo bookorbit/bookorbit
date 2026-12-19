@@ -9,8 +9,9 @@ import { rankFilesByFormatPriority } from '../../common/utils/primary-file-selec
 import type { BookFile } from '../../db/schema';
 import { BookReadService } from '../book/book-read.service';
 import { LibraryService } from '../library/library.service';
-import { REMARKABLE_ALLOWED_FORMATS, REMARKABLE_MAX_FILE_BYTES } from './remarkable.constants';
+import { REMARKABLE_ALLOWED_FORMATS, REMARKABLE_CONVERTIBLE_FORMATS, REMARKABLE_MAX_FILE_BYTES } from './remarkable.constants';
 import { RemarkableClientService, normalizeRemarkableFolderPath } from './remarkable-client.service';
+import { RemarkableConverterService } from './remarkable-converter.service';
 import { RemarkableRepository } from './remarkable.repository';
 import { RemarkableSettingsService } from './remarkable-settings.service';
 
@@ -20,6 +21,7 @@ export class RemarkableSendService {
     private readonly repo: RemarkableRepository,
     private readonly settingsService: RemarkableSettingsService,
     private readonly client: RemarkableClientService,
+    private readonly converter: RemarkableConverterService,
     private readonly bookReadService: BookReadService,
     private readonly libraryService: LibraryService,
   ) {}
@@ -40,14 +42,31 @@ export class RemarkableSendService {
     }
 
     const file = await this.selectFile(book.id, book.libraryId, book.primaryFileId, payload.fileId);
-    const format = file.format?.toLowerCase() as RemarkableSupportedFormat;
-    if (file.sizeBytes && Number(file.sizeBytes) > REMARKABLE_MAX_FILE_BYTES) {
-      throw new BadRequestException('File exceeds the 100 MB reMarkable Cloud upload limit.');
-    }
+    const sourceFormat = file.format?.toLowerCase() ?? '';
+    const isConvertible = REMARKABLE_CONVERTIBLE_FORMATS.has(sourceFormat);
 
-    const buffer = await readFile(file.absolutePath);
-    if (buffer.byteLength > REMARKABLE_MAX_FILE_BYTES) {
-      throw new BadRequestException('File exceeds the 100 MB reMarkable Cloud upload limit.');
+    let format: RemarkableSupportedFormat;
+    let buffer: Buffer;
+    let convertedFrom: string | undefined;
+
+    if (isConvertible) {
+      buffer = await this.converter.convertComicToPdf({
+        userId: user.id,
+        bookId: book.id,
+        absolutePath: file.absolutePath,
+        sourceFormat: sourceFormat as 'cbz' | 'cbr',
+      });
+      format = 'pdf';
+      convertedFrom = sourceFormat;
+    } else {
+      if (file.sizeBytes && Number(file.sizeBytes) > REMARKABLE_MAX_FILE_BYTES) {
+        throw new BadRequestException('File exceeds the 100 MB reMarkable Cloud upload limit.');
+      }
+      buffer = await readFile(file.absolutePath);
+      if (buffer.byteLength > REMARKABLE_MAX_FILE_BYTES) {
+        throw new BadRequestException('File exceeds the 100 MB reMarkable Cloud upload limit.');
+      }
+      format = sourceFormat as RemarkableSupportedFormat;
     }
 
     const targetFolder = payload.targetFolder !== undefined ? normalizeRemarkableFolderPath(payload.targetFolder) : connection.targetFolder;
@@ -69,6 +88,7 @@ export class RemarkableSendService {
         bookId: book.id,
         fileId: file.id,
         format,
+        ...(convertedFrom ? { convertedFrom } : {}),
         visibleName,
         targetFolder: uploaded.targetFolder,
         remoteId: uploaded.remoteId,
@@ -84,31 +104,45 @@ export class RemarkableSendService {
   private async selectFile(bookId: number, libraryId: number, primaryFileId: number | null, requestedFileId?: number): Promise<BookFile> {
     if (requestedFileId !== undefined) {
       const file = await this.repo.findFileForBook(bookId, requestedFileId);
-      if (!file || !this.isSupported(file)) {
-        throw new BadRequestException('Selected file is not available or is not a supported EPUB/PDF file.');
+      if (!file || (!this.isNative(file) && !this.isConvertible(file))) {
+        throw new BadRequestException('Selected file is not available or is not a supported EPUB, PDF, CBZ, or CBR file.');
       }
       return file;
     }
 
     const allFiles = await this.repo.findFilesByBookId(bookId);
     const formatPriority = await this.repo.findLibraryFormatPriority(libraryId);
-    const candidates = rankFilesByFormatPriority(
-      allFiles.filter((file) => this.isSupported(file)),
+
+    const nativeCandidates = rankFilesByFormatPriority(
+      allFiles.filter((file) => this.isNative(file)),
       formatPriority,
       primaryFileId,
     );
-
-    if (candidates.length === 0) {
-      throw new NotFoundException('This book has no EPUB or PDF file that can be sent to reMarkable.');
+    if (nativeCandidates.length > 0) {
+      // Prefer a plain EPUB over a read-along overlay copy when both exist for the same format.
+      return nativeCandidates.find((file) => !file.mediaOverlayAvailable) ?? nativeCandidates[0];
     }
 
-    // Prefer a plain EPUB over a read-along overlay copy when both exist for the same format.
-    return candidates.find((file) => !file.mediaOverlayAvailable) ?? candidates[0];
+    const convertibleCandidates = rankFilesByFormatPriority(
+      allFiles.filter((file) => this.isConvertible(file)),
+      formatPriority,
+      primaryFileId,
+    );
+    if (convertibleCandidates.length > 0) {
+      return convertibleCandidates[0];
+    }
+
+    throw new NotFoundException('This book has no EPUB, PDF, CBZ, or CBR file that can be sent to reMarkable.');
   }
 
-  private isSupported(file: BookFile): boolean {
+  private isNative(file: BookFile): boolean {
     const format = file.format?.toLowerCase() ?? '';
     return isContentBookFile(file) && REMARKABLE_ALLOWED_FORMATS.has(format);
+  }
+
+  private isConvertible(file: BookFile): boolean {
+    const format = file.format?.toLowerCase() ?? '';
+    return isContentBookFile(file) && REMARKABLE_CONVERTIBLE_FORMATS.has(format);
   }
 
   private buildVisibleName(title: string | null, absolutePath: string): string {

@@ -27,6 +27,7 @@ export interface SendToRemarkableResult {
   bookId: number;
   fileId: number;
   format: RemarkableSupportedFormat;
+  convertedFrom?: string;
   visibleName: string;
   targetFolder: string;
   remoteId: string;
