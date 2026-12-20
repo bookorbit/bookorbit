@@ -2947,11 +2947,10 @@ export class BookService {
         sourceUpdatedAt: now,
       });
     }
-    const strongRereadEvidence = previous != null && previous.percentage - text.percentage >= 10;
+    // A file position can be replayed by another client without any new reading.
     await this.autoUpdateReadStatusForProgress(userId, file, text.percentage, {
       origin: 'bookorbit',
       timeZone: this.resolveUserTimeZone(user),
-      strongRereadEvidence,
     });
     return true;
   }

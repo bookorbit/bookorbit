@@ -45,14 +45,13 @@ describe('ReadingAttemptService', () => {
         readingThreshold: 5,
         finishThreshold: 98,
         strongRereadEvidence: false,
-        meaningfulActivity: false,
       }),
     ).resolves.toBeNull();
     expect(fake.rows).toHaveLength(1);
   });
 
   describe('sessions a device delivers after its finished state closed the read', () => {
-    const lateActivity = (occurredOn: string, progress = 64, strongRereadEvidence = false) =>
+    const lateActivity = (occurredOn: string, progress = 64, openingSession = false) =>
       service.recordActivity({
         userId: 1,
         bookId: 10,
@@ -61,8 +60,8 @@ describe('ReadingAttemptService', () => {
         progress,
         readingThreshold: 5,
         finishThreshold: 98,
-        strongRereadEvidence,
-        meaningfulActivity: true,
+        strongRereadEvidence: false,
+        openingSession,
         timeZone: 'America/Chicago',
       });
     const finished = (startedOn: string | null) =>
@@ -77,11 +76,18 @@ describe('ReadingAttemptService', () => {
       expect(fake.repo.attachBackfilledSessions).toHaveBeenCalledWith({}, 1, 10, read.id, 'America/Chicago', '2026-10-11', '2026-10-17');
     });
 
-    it('does not open a second completed read when the late session is already at the finish', async () => {
+    it.each(['2026-10-17', '2026-10-18'])('does not open a second completed read from a finishing session on %s', async (occurredOn) => {
       await finished('2026-10-11');
 
-      await expect(lateActivity('2026-10-17', 100)).resolves.toBeNull();
+      await expect(lateActivity(occurredOn, 100, true)).resolves.toBeNull();
 
+      expect(fake.rows).toHaveLength(1);
+    });
+
+    it('does not open a reread from a later session that started near the end', async () => {
+      await finished('2026-10-11');
+
+      await expect(lateActivity('2026-10-18', 87.96)).resolves.toBeNull();
       expect(fake.rows).toHaveLength(1);
     });
 
@@ -102,10 +108,10 @@ describe('ReadingAttemptService', () => {
       expect(fake.repo.attachBackfilledSessions).not.toHaveBeenCalled();
     });
 
-    it('still opens a reread below the start threshold from a meaningful session after the finish day', async () => {
+    it('still opens a reread below the start threshold from an opening session after the finish day', async () => {
       await finished('2026-10-11');
 
-      await expect(lateActivity('2026-10-18', 1)).resolves.toMatchObject({ status: 'rereading' });
+      await expect(lateActivity('2026-10-18', 1, true)).resolves.toMatchObject({ status: 'rereading' });
       expect(fake.rows).toHaveLength(2);
     });
   });
@@ -132,7 +138,6 @@ describe('ReadingAttemptService', () => {
       readingThreshold: 5,
       finishThreshold: 98,
       strongRereadEvidence: true,
-      meaningfulActivity: false,
     });
 
     expect(result?.status).toBe('rereading');
@@ -162,7 +167,6 @@ describe('ReadingAttemptService', () => {
       readingThreshold: 5,
       finishThreshold: 98,
       strongRereadEvidence: true,
-      meaningfulActivity: false,
     });
 
     expect(result?.status).toBe('read');
@@ -192,7 +196,6 @@ describe('ReadingAttemptService', () => {
       readingThreshold: 5,
       finishThreshold: 98,
       strongRereadEvidence: false,
-      meaningfulActivity: true,
     });
 
     expect(result?.status).toBe('read');
@@ -215,7 +218,6 @@ describe('ReadingAttemptService', () => {
       readingThreshold: threshold,
       finishThreshold: 98,
       strongRereadEvidence: false,
-      meaningfulActivity: false,
     });
 
     expect(result?.status ?? null).toBe(starts ? 'reading' : null);
@@ -235,7 +237,6 @@ describe('ReadingAttemptService', () => {
       readingThreshold: 5,
       finishThreshold: 99.95,
       strongRereadEvidence: false,
-      meaningfulActivity: true,
     });
 
     expect(result?.status).toBe(expectedStatus);
@@ -598,7 +599,6 @@ describe('ReadingAttemptService', () => {
         readingThreshold: 5,
         finishThreshold: 98,
         strongRereadEvidence: false,
-        meaningfulActivity: true,
       });
 
       expect(active.endedOn).toBe('2026-11-01');
@@ -693,7 +693,6 @@ describe('ReadingAttemptService', () => {
         readingThreshold: 5,
         finishThreshold: 98,
         strongRereadEvidence: false,
-        meaningfulActivity: true,
         timeZone: 'Europe/Warsaw',
       });
 

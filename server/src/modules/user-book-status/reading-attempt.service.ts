@@ -284,7 +284,7 @@ export class ReadingAttemptService {
     readingThreshold: number;
     finishThreshold: number;
     strongRereadEvidence: boolean;
-    meaningfulActivity: boolean;
+    openingSession?: boolean;
     /** The reader's timezone, which files late sessions into the read they belong to. */
     timeZone?: string;
   }): Promise<UserBookStatus | null> {
@@ -318,7 +318,7 @@ export class ReadingAttemptService {
         }
         return null;
       }
-      if (!active && hasCompleted && !input.strongRereadEvidence && !input.meaningfulActivity) return null;
+      if (!active && hasCompleted && !input.strongRereadEvidence && (!input.openingSession || isFinished)) return null;
       if (!active && isFinished && !hasCompleted) {
         latest = await this.repo.create(tx, {
           userId: input.userId,

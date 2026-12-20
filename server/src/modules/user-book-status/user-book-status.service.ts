@@ -28,7 +28,7 @@ export type AutoReadingActivity = {
   timeZone?: string;
   origin?: 'bookorbit' | 'kobo' | 'koreader';
   strongRereadEvidence?: boolean;
-  meaningfulActivity?: boolean;
+  openingSession?: boolean;
 };
 
 @Injectable()
@@ -283,7 +283,7 @@ export class UserBookStatusService {
         readingThreshold: readThreshold,
         finishThreshold: normalizedFinishThreshold,
         strongRereadEvidence: activity.strongRereadEvidence === true,
-        meaningfulActivity: activity.meaningfulActivity === true,
+        openingSession: activity.openingSession,
         timeZone,
       });
       if (updated && updated.status !== (existing?.status ?? null)) {

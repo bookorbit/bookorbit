@@ -5,7 +5,7 @@ import type { ReadingAttemptOrigin, ReadingAttemptOutcome, ReadStatus, ReadStatu
 
 import { cawpileSelection } from '../../common/utils/cawpile.utils';
 import { buildSessionIdPrefix } from '../../common/utils/koreader-session-id.utils';
-import { minimumProgressAtThreshold } from '../../common/utils/progress-threshold.utils';
+import { minimumProgressAtThreshold, OPENING_PROGRESS_PERCENT } from '../../common/utils/progress-threshold.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import { DB } from '../../db';
 import { postgresTimeZone } from '../../db/postgres-timezone';
@@ -14,8 +14,6 @@ import { readingAttempts, readingSessions, userBookStatus, users } from '../../d
 
 type Db = NodePgDatabase<typeof schema>;
 
-/** A session starting within this share of the book opened the read; page one of a 20-page comic is 5%. */
-const OPENING_PROGRESS_PERCENT = 5;
 export type AttemptTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 type Tx = AttemptTransaction;
