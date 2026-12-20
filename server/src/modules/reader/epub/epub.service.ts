@@ -408,13 +408,17 @@ export class EpubService {
     filePath: string,
     fileId: number | undefined,
     user: RequestUser,
+    routerPath?: string,
   ): Promise<{ stream: NodeJS.ReadableStream; contentType: string; size: number }> {
     if (filePath.includes('..')) throw new ForbiddenException('Invalid path');
-    const normalizedPath = normalizeZipPath(filePath);
-    if (!normalizedPath) throw new ForbiddenException('Invalid path');
+    const decodedPath = normalizeZipPath(filePath);
+    if (!decodedPath) throw new ForbiddenException('Invalid path');
 
     const epubPath = await this.resolveEpubPath(bookId, fileId, user);
     const cached = await this.getCachedEntry(epubPath);
+    // The router has already unwrapped the manifest href. Decoding %40 again can select a different declared file.
+    const escapedAtPath = routerPath?.includes('%40') ? normalizeZipPath(routerPath) : null;
+    const normalizedPath = escapedAtPath && cached.validPaths.has(escapedAtPath) ? escapedAtPath : decodedPath;
     if (!cached.validPaths.has(normalizedPath)) {
       throw new NotFoundException(`Entry not in archive: ${normalizedPath}`);
     }
