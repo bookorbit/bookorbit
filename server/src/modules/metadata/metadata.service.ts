@@ -1,18 +1,29 @@
-import { type RegexMetadataFields, seriesUnitClass } from '@bookorbit/types';
-import { decideRegexFields, mergeRegexMetadata, type RegexDecisionOptions } from './regex/merge-regex-metadata';
+import { ISSUE_LABEL_MAX_LENGTH, type IssueNameReading, type RegexMetadataFields, type SeriesKind, seriesUnitClass } from '@bookorbit/types';
+import { issueDateColumns, touchesPublishedDate, withIssueDetails } from '../../common/utils/published-date-precision.utils';
+import { IssueNamingService } from './issue-naming/issue-naming.service';
+import {
+  type DecidedRegexFields,
+  decideRegexFields,
+  mergeRegexMetadata,
+  type RegexDecisionOptions,
+  comicInfoDate,
+  silentPathKeepsVolume,
+} from './regex/merge-regex-metadata';
+import type { FiledSeriesVolume } from './regex/regex-metadata.service';
 import { stat } from 'fs/promises';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import sharp from 'sharp';
 
 import { audioToolsConfig } from '../../config/config';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
-import { isFileDerivedChapterSource } from '../../common/utils/audiobook-chapters.utils';
+import { isFileDerivedChapterSource, preferredAudioVersion } from '../../common/utils/audiobook-chapters.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
+import { ResponseTooLargeError, readBoundedBytes } from '../../common/utils/bounded-response';
+import { isRefusedDestination, safeFetchFollowingRedirects } from '../../common/utils/safe-fetch';
 import { inNameOrder } from '../../common/utils/insert-lock-order.utils';
 import { isKnownPlaceholderCover } from '../../common/utils/placeholder-cover.utils';
 import {
@@ -27,13 +38,14 @@ import { SeriesIdentityService } from '../../common/services/series-identity.ser
 import { SeriesExpectedCountService } from '../../common/services/series-expected-count.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
 import { refreshPrimaryAuthorSortNamesForAuthors, refreshPrimaryAuthorSortNamesForBooks } from '../../db/book-author-sort-key';
+import { applyEmbeddedSortTitles, captureSortInputs, refreshSortTitlesForBooks, touchesSortInputs } from '../../db/book-sort-title';
 import { AudiobookChaptersService } from '../audiobook-chapters/audiobook-chapters.service';
 import { BookEmbedderService } from '../embedding/book-embedder.service';
 import { BookMetadataLockService } from '../book-metadata-lock/book-metadata-lock.service';
 import { ComicMetadataRepository } from './comic-metadata.repository';
 import { MetadataScoreService } from '../metadata-score/metadata-score.service';
 import { NarratorService } from '../narrator/narrator.service';
-import { authors, bookAuthors, bookGenres, bookMetadata, bookTags, genres, tags } from '../../db/schema';
+import { bookSeries, authors, bookAuthors, bookGenres, bookMetadata, bookTags, genres, tags } from '../../db/schema';
 import {
   type AudiobookChapter,
   type ComicMetadataFields,
@@ -46,6 +58,7 @@ import { chaptersReachLastFile, mergeAudioChapters, type AudioChapterSource } fr
 import { probeAudioChapters, probeAudioFile, type AudioChapterProbe, type AudioFileProbe } from './extractors/audio.extractor';
 import type { FormatExtractOptions, ParsedBookData } from './extractors/format-extractor.interface';
 import { METADATA_AUDIO_FORMATS, MetadataExtractionService } from './metadata-extraction.service';
+import { openCoverImage, withoutPngText } from './lib/cover';
 import { MetadataEventsService, METADATA_AUTHORS_REPLACED } from './metadata-events.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import type { BookCoverOrigin } from '../book-cover-store/book-cover-store.repository';
@@ -64,6 +77,7 @@ const MAX_PUBLISHED_YEAR = 2200;
 const MAX_COVER_DOWNLOADS = 3;
 const MAX_COVER_DOWNLOAD_BYTES = 20 * 1024 * 1024;
 const COVER_DOWNLOAD_TIMEOUT_MS = 15_000;
+const MAX_COVER_REDIRECTS = 5;
 const AUDIO_DURATION_PROBE_CONCURRENCY = 4;
 
 /** A fetched cover and how the provider's stated shape fits the slot it is meant for. */
@@ -94,6 +108,72 @@ function regexLeads(precedence: string[], selectedKey: string | undefined): bool
   return !selectedKey || (regexIndex !== -1 && (baseIndex === -1 || regexIndex < baseIndex));
 }
 
+/** A name without a number or a volume says nothing about it, so the stored one stays. */
+function issueNumberColumns(issue: IssueNameReading): Partial<typeof schema.bookMetadata.$inferInsert> {
+  return {
+    ...(issue.number === null ? {} : { seriesIndex: issue.number, issueNumberEnd: issue.numberEnd }),
+    ...(issue.volume === null ? {} : { seriesUnit: 'issue', seriesVolumeIndex: issue.volume }),
+  };
+}
+
+/** Likewise for the date and the name on the cover. */
+function issueNameColumns(issue: IssueNameReading): Partial<typeof schema.bookMetadata.$inferInsert> {
+  return {
+    ...(issue.date ? issueDateColumns(issue.date) : {}),
+    ...(issue.label === null ? {} : { issueLabel: issue.label.slice(0, ISSUE_LABEL_MAX_LENGTH) }),
+    ...(issue.special ? { issueSpecial: true } : {}),
+  };
+}
+
+/** Where a stored issue may have got what its name does not say, other than from a person. */
+export interface IssueOrigins {
+  /** The reading of the name the file had before. */
+  previous?: IssueNameReading | null;
+  /** The number the rule for series folders reads in the same name. */
+  seriesFolderNumber?: string | null;
+}
+
+type StoredIssue = Pick<
+  typeof schema.bookMetadata.$inferSelect,
+  'seriesIndex' | 'seriesVolumeIndex' | 'publishedYear' | 'publishedDate' | 'publishedDatePrecision' | 'issueLabel' | 'issueSpecial'
+> & { kind: SeriesKind | null };
+
+/**
+ * What a name does not say stays, because a person may have filled it in. This is the rest: a detail
+ * still as the file's old name gave it, the date inside the file, which is the day it was exported, and
+ * the number a book had in a series of books.
+ */
+function outdatedIssueColumns(
+  issue: IssueNameReading,
+  stored: StoredIssue,
+  origins: IssueOrigins,
+  file: ParsedBookData | null,
+): { number: Partial<typeof schema.bookMetadata.$inferInsert>; name: Partial<typeof schema.bookMetadata.$inferInsert> } {
+  const { previous } = origins;
+  const before: Partial<StoredIssue> = previous ? { ...issueNumberColumns(previous), ...issueNameColumns(previous) } : {};
+  const fromOldName = (column: keyof StoredIssue) => before[column] != null && before[column] === stored[column];
+  const fromSeriesFolder =
+    stored.kind !== 'periodical' && !!origins.seriesFolderNumber && Number(origins.seriesFolderNumber) === Number(stored.seriesIndex ?? NaN);
+
+  const fileDate = normalizePublishedDate(file?.publishedDate) ?? null;
+  const fileYear = fileDate ? publishedYearFromDateKey(fileDate) : normalizePublishedYear(file?.publishedYear);
+  const fromFile =
+    fileYear !== null && stored.publishedDatePrecision === null && stored.publishedYear === fileYear && stored.publishedDate === fileDate;
+  const dateFromOldName = fromOldName('publishedYear') && (before.publishedDate ?? null) === stored.publishedDate;
+
+  return {
+    number: {
+      ...(issue.number === null && (fromOldName('seriesIndex') || fromSeriesFolder) ? { seriesIndex: null, issueNumberEnd: null } : {}),
+      ...(issue.volume === null && fromOldName('seriesVolumeIndex') ? { seriesVolumeIndex: null } : {}),
+    },
+    name: {
+      ...(issue.date === null && (fromFile || dateFromOldName) ? issueDateColumns(null) : {}),
+      ...(issue.label === null && fromOldName('issueLabel') ? { issueLabel: null } : {}),
+      ...(!issue.special && previous?.special ? { issueSpecial: false } : {}),
+    },
+  };
+}
+
 @Injectable()
 export class MetadataService {
   private readonly logger = new Logger(MetadataService.name);
@@ -113,6 +193,7 @@ export class MetadataService {
     @Optional() private readonly seriesIdentity?: SeriesIdentityService,
     @Optional() private readonly seriesMemberships?: SeriesMembershipService,
     @Optional() private readonly seriesExpectedCount?: SeriesExpectedCountService,
+    @Optional() private readonly issueNaming?: IssueNamingService,
   ) {}
 
   // ── Public API ───────────────────────────────────────────────────────────────
@@ -169,18 +250,21 @@ export class MetadataService {
     sources: MetadataSourceFile[],
     regex: RegexMetadataFields,
     precedence: string[],
-    options: RegexDecisionOptions = { units: false },
+    options: RegexDecisionOptions & IssueOrigins = { units: false },
   ): Promise<void> {
     const startedAt = Date.now();
     this.logger.debug(`[metadata.extract_with_regex] [start] bookId=${bookId} sourceCount=${sources.length} - metadata extraction started`);
     try {
-      const { base, selected } = await this.readFirstMetadataSource(bookId, sources);
-      const data = mergeRegexMetadata(base, regex, regexLeads(precedence, selected?.key), options);
+      const { base, selected } = await this.readFirstMetadataSource(bookId, sources, regex.issue ? { isbn: false } : undefined);
+      const fields = (await this.issueNaming?.read(regex)) ?? regex;
+      const data = mergeRegexMetadata(base, fields, regexLeads(precedence, selected?.key), options);
       await this.persistMetadata(bookId, data, selected?.format ?? 'regex', true);
+      if (fields.issue) await this.clearOutdatedIssueDetails(bookId, fields, options, base);
       if (selected) {
         if (base?.cover) await this.persistSourceCover(bookId, selected.format, base.cover);
         await this.persistFixedLayout(bookId, selected.absolutePath, base?.isFixedLayout);
       }
+      if (fields.issue) await this.issueNaming?.noteStored(bookId, fields.issue);
       await this.scoreService.calculateAndSave(bookId);
       this.logger.debug(
         `[metadata.extract_with_regex] [end] bookId=${bookId} durationMs=${Date.now() - startedAt} fileSourceFound=${selected !== undefined} - metadata extraction completed`,
@@ -203,14 +287,19 @@ export class MetadataService {
     sources: MetadataSourceFile[],
     regex: RegexMetadataFields,
     precedence: string[],
-    options: RegexDecisionOptions = { units: false },
+    options: RegexDecisionOptions & IssueOrigins = { units: false },
   ): Promise<RegexRulesWriteResult> {
-    const { base, selected, readFailed } = await this.readFirstMetadataSource(bookId, sources, { cover: false });
+    const { base, selected, readFailed } = await this.readFirstMetadataSource(bookId, sources, {
+      cover: false,
+      ...(regex.issue ? { isbn: false } : {}),
+    });
     // A file that exists but cannot be read right now is not a file without metadata: letting the
     // rules lead would replace what it says, and an unchanged file is never re-read to repair that.
     if (!base && readFailed) return 'unreadable';
-    const decided = decideRegexFields(base, regex, regexLeads(precedence, selected?.key), options);
+    const fields = (await this.issueNaming?.read(regex)) ?? regex;
+    const decided = decideRegexFields(base, fields, regexLeads(precedence, selected?.key), options);
     if (Object.keys(decided).length === 0) return 'unchanged';
+    if (decided.issue) return this.applyIssueRules(bookId, decided, decided.issue, await this.withKnownNaming(fields, options), base);
 
     const [current] = await this.db
       .select({
@@ -221,8 +310,10 @@ export class MetadataService {
         seriesVolumeIndex: bookMetadata.seriesVolumeIndex,
         publishedYear: bookMetadata.publishedYear,
         publishedDate: bookMetadata.publishedDate,
+        kind: bookSeries.kind,
       })
       .from(bookMetadata)
+      .leftJoin(bookSeries, eq(bookSeries.id, bookMetadata.seriesId))
       .where(eq(bookMetadata.bookId, bookId))
       .limit(1);
     if (!current) return 'unchanged';
@@ -230,7 +321,9 @@ export class MetadataService {
     const update: Parameters<BookMetadataLockService['filterAutomatedBookUpdate']>[1] = {};
     if (decided.title !== undefined && decided.title !== current.title) update.title = decided.title;
     const seriesName = normalizeMetadataText(decided.seriesName);
-    if (seriesName && seriesName !== current.seriesName) update.seriesName = seriesName;
+    // A rule for books that names the series of a magazine issue undoes a layout that took its files for issues.
+    const leavesMagazine = !!seriesName && current.kind === 'periodical';
+    if (seriesName && (seriesName !== current.seriesName || leavesMagazine)) update.seriesName = seriesName;
     if (decided.seriesIndex !== undefined && decided.seriesIndex !== current.seriesIndex) update.seriesIndex = decided.seriesIndex;
     // The unit describes the rule's number, so it only lands on a book that keeps that number.
     const numberAfter = decided.seriesIndex ?? current.seriesIndex;
@@ -238,6 +331,7 @@ export class MetadataService {
       decided.seriesUnit !== undefined &&
       numberAfter !== null &&
       Number(numberAfter) === Number(regex.seriesIndex) &&
+      !(decided.seriesUnit === null && silentPathKeepsVolume(current, { seriesName: seriesName ?? undefined, seriesIndex: numberAfter })) &&
       (decided.seriesUnit !== current.seriesUnit || (decided.seriesVolumeIndex ?? null) !== current.seriesVolumeIndex);
     // The unit shares the series lock; sending the number with it lets the lock filter decide both.
     if (unitChanged) update.seriesIndex = numberAfter;
@@ -279,10 +373,19 @@ export class MetadataService {
 
     if (Object.keys(scalarFields).length > 0) {
       scalarFields.updatedAt = new Date();
-      const patch = (await this.seriesIdentity?.resolveMetadataPatch(scalarFields)) ?? scalarFields;
+      const kind = leavesMagazine && scalarFields.seriesName !== undefined ? ('books' as const) : undefined;
+      if (kind) {
+        scalarFields.seriesUnit = decided.seriesUnit ?? null;
+        scalarFields.seriesVolumeIndex = decided.seriesVolumeIndex ?? null;
+      }
+      const patch =
+        (await this.seriesIdentity?.resolveMetadataPatch(withIssueDetails(scalarFields), this.db, { kind, bookIds: [bookId] })) ?? scalarFields;
+      const sortInputsBefore = touchesSortInputs(patch) ? await captureSortInputs(this.db, [bookId]) : undefined;
       await this.db.update(bookMetadata).set(patch).where(eq(bookMetadata.bookId, bookId));
+      if (sortInputsBefore) await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
       if (scalarFields.seriesName !== undefined || scalarFields.seriesIndex !== undefined)
-        await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
+        await this.seriesMemberships?.syncPrimaryFromMetadata(bookId, this.db, kind);
+      else if (touchesPublishedDate(scalarFields)) await this.seriesMemberships?.syncOrderDates([bookId]);
     }
     if (writesAuthors) {
       await this.replaceAuthors(
@@ -292,6 +395,140 @@ export class MetadataService {
     }
     await this.scoreService.calculateAndSave(bookId);
     return 'updated';
+  }
+
+  /** {@link applyRegexMetadataRules} for a rule that makes the book a magazine issue. */
+  private async applyIssueRules(
+    bookId: number,
+    decided: DecidedRegexFields,
+    issue: IssueNameReading,
+    origins: IssueOrigins,
+    file: ParsedBookData | null,
+  ): Promise<RegexRulesWriteResult> {
+    const [current] = await this.db
+      .select({
+        title: bookMetadata.title,
+        seriesName: bookMetadata.seriesName,
+        seriesIndex: bookMetadata.seriesIndex,
+        seriesUnit: bookMetadata.seriesUnit,
+        seriesVolumeIndex: bookMetadata.seriesVolumeIndex,
+        publishedYear: bookMetadata.publishedYear,
+        publishedDate: bookMetadata.publishedDate,
+        publishedDatePrecision: bookMetadata.publishedDatePrecision,
+        issueEndDate: bookMetadata.issueEndDate,
+        issueNumberEnd: bookMetadata.issueNumberEnd,
+        issueLabel: bookMetadata.issueLabel,
+        issueSpecial: bookMetadata.issueSpecial,
+        kind: bookSeries.kind,
+      })
+      .from(bookMetadata)
+      .leftJoin(bookSeries, eq(bookSeries.id, bookMetadata.seriesId))
+      .where(eq(bookMetadata.bookId, bookId))
+      .limit(1);
+    if (!current) return 'unchanged';
+
+    const { dto: filtered } = await this.bookMetadataLockService.filterAutomatedBookUpdate(bookId, {
+      title: decided.title,
+      seriesName: normalizeMetadataText(decided.seriesName),
+      publishedYear: current.publishedYear,
+    });
+    const outdated = outdatedIssueColumns(issue, current, origins, file);
+    const next: Partial<typeof schema.bookMetadata.$inferInsert> = {
+      ...(filtered.title !== undefined ? { title: filtered.title } : {}),
+      ...(filtered.seriesName ? { seriesName: filtered.seriesName, ...outdated.number, ...issueNumberColumns(issue) } : {}),
+      ...(filtered.publishedYear !== undefined ? { ...outdated.name, ...issueNameColumns(issue) } : {}),
+    };
+    const becomesIssue = next.seriesName !== undefined && current.kind !== 'periodical';
+    const changed = Object.entries(next).some(([column, value]) => current[column as keyof typeof current] !== value);
+    if (!changed && !becomesIssue) return 'unchanged';
+
+    const patch = (await this.seriesIdentity?.resolveMetadataPatch({ ...next, updatedAt: new Date() }, this.db, { kind: 'periodical' })) ?? next;
+    const sortInputsBefore = touchesSortInputs(patch) ? await captureSortInputs(this.db, [bookId]) : undefined;
+    await this.db.update(bookMetadata).set(patch).where(eq(bookMetadata.bookId, bookId));
+    if (sortInputsBefore) await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
+    if (next.seriesName !== undefined) await this.seriesMemberships?.syncPrimaryFromMetadata(bookId, this.db, 'periodical');
+    else await this.seriesMemberships?.syncOrderDates([bookId]);
+    await this.issueNaming?.noteStored(bookId, issue);
+    await this.scoreService.calculateAndSave(bookId);
+    return 'updated';
+  }
+
+  private async withKnownNaming(fields: RegexMetadataFields, origins: IssueOrigins): Promise<IssueOrigins> {
+    if (!origins.previous || !this.issueNaming) return origins;
+    return { ...origins, previous: (await this.issueNaming.read({ ...fields, issue: origins.previous })).issue };
+  }
+
+  /** {@link outdatedIssueColumns} for an issue whose details are already written. */
+  private async clearOutdatedIssueDetails(
+    bookId: number,
+    fields: RegexMetadataFields,
+    options: IssueOrigins,
+    file: ParsedBookData | null,
+  ): Promise<void> {
+    const [stored] = await this.db
+      .select({
+        seriesIndex: bookMetadata.seriesIndex,
+        seriesVolumeIndex: bookMetadata.seriesVolumeIndex,
+        publishedYear: bookMetadata.publishedYear,
+        publishedDate: bookMetadata.publishedDate,
+        publishedDatePrecision: bookMetadata.publishedDatePrecision,
+        issueLabel: bookMetadata.issueLabel,
+        issueSpecial: bookMetadata.issueSpecial,
+        kind: bookSeries.kind,
+      })
+      .from(bookMetadata)
+      .leftJoin(bookSeries, eq(bookSeries.id, bookMetadata.seriesId))
+      .where(eq(bookMetadata.bookId, bookId))
+      .limit(1);
+    if (!stored || !fields.issue) return;
+    const issue = { ...fields.issue, date: fields.issue.date ?? comicInfoDate(file) };
+    const { number, name } = outdatedIssueColumns(issue, stored, await this.withKnownNaming(fields, options), file);
+    if (Object.keys(number).length === 0 && Object.keys(name).length === 0) return;
+
+    const locks = await this.bookMetadataLockService.filterAutomatedBookUpdate(bookId, {
+      seriesIndex: stored.seriesIndex,
+      publishedYear: stored.publishedYear,
+    });
+    const patch = {
+      ...(locks.dto.seriesIndex === undefined ? {} : number),
+      ...(locks.dto.publishedYear === undefined ? {} : name),
+    };
+    if (Object.keys(patch).length === 0) return;
+    await this.db
+      .update(bookMetadata)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(bookMetadata.bookId, bookId));
+    await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
+  }
+
+  /**
+   * Gives a book back the volume its file was filed under. Path rules read the path the file was
+   * given, and a naming pattern need not leave the number or its marker there to be read, so the
+   * volume would be lost and the book's next rename would move it out. A volume the path does name
+   * stands, as does a number that is no longer the one filed.
+   */
+  async keepFiledVolume(bookId: number, filed: FiledSeriesVolume): Promise<void> {
+    const [current] = await this.db
+      .select({
+        seriesName: bookMetadata.seriesName,
+        seriesIndex: bookMetadata.seriesIndex,
+        seriesVolumeIndex: bookMetadata.seriesVolumeIndex,
+      })
+      .from(bookMetadata)
+      .where(eq(bookMetadata.bookId, bookId))
+      .limit(1);
+    if (!current?.seriesName || current.seriesVolumeIndex !== null) return;
+    if (current.seriesIndex === null || Number(current.seriesIndex) !== Number(filed.seriesIndex)) return;
+
+    // The unit and volume share the series number's lock.
+    const { dto: filtered } = await this.bookMetadataLockService.filterAutomatedBookUpdate(bookId, { seriesIndex: current.seriesIndex });
+    if (filtered.seriesIndex === undefined) return;
+
+    await this.db
+      .update(bookMetadata)
+      .set({ seriesUnit: filed.seriesUnit, seriesVolumeIndex: filed.seriesVolumeIndex, updatedAt: new Date() })
+      .where(eq(bookMetadata.bookId, bookId));
+    await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
   }
 
   /** The first configured source that yields metadata, with a failing source logged and skipped. */
@@ -404,18 +641,18 @@ export class MetadataService {
           continue;
         }
         if (!checkShape) {
-          saved = await this.persistCover(bookId, medium, bytes, true, 'provider');
+          saved = await this.persistDownloadedCover(bookId, medium, bytes);
           break;
         }
         const fit = await this.measureCoverFit(bytes, medium);
         if (fit === 'fits') {
-          saved = await this.persistCover(bookId, medium, bytes, true, 'provider');
+          saved = await this.persistDownloadedCover(bookId, medium, bytes);
           break;
         }
         skipped++;
         if (fit === 'wrong_shape' && !slotFilled && !lastResort) lastResort = bytes;
       }
-      if (!saved && lastResort) saved = await this.persistCover(bookId, medium, lastResort, true, 'provider');
+      if (!saved && lastResort) saved = await this.persistDownloadedCover(bookId, medium, lastResort);
 
       this.logger.debug(
         `[${event}] [end] bookId=${bookId} medium=${medium} durationMs=${Date.now() - startedAt} downloads=${downloads} skipped=${skipped} saved=${saved} - cover download completed`,
@@ -435,39 +672,35 @@ export class MetadataService {
   }
 
   private async fetchCoverBytes(url: string): Promise<Buffer | null> {
-    let parsed: URL;
+    let res: Response;
     try {
-      parsed = new URL(url);
-    } catch {
+      res = await safeFetchFollowingRedirects(url, { signal: AbortSignal.timeout(COVER_DOWNLOAD_TIMEOUT_MS) }, { maxRedirects: MAX_COVER_REDIRECTS });
+    } catch (error) {
+      // A cover URL comes from a provider's answer or a person's input, so one that is refused (a
+      // private address, a bad scheme, a redirect loop) skips that choice rather than the whole download.
+      if (!isRefusedDestination(error)) throw error;
+      this.logger.warn(`[metadata.cover_download] [fail] errorClass=${error.name} error="${sanitizeLogValue(error.message)}" - cover URL refused`);
       return null;
     }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    const res = await fetch(parsed, { signal: AbortSignal.timeout(COVER_DOWNLOAD_TIMEOUT_MS) });
-    if (!res.ok || !res.body) return null;
-    const declared = Number(res.headers.get('content-length'));
-    if (Number.isFinite(declared) && declared > MAX_COVER_DOWNLOAD_BYTES) return null;
-
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_COVER_DOWNLOAD_BYTES) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
+    if (!res.ok || !res.body) {
+      await res.body?.cancel().catch(() => undefined);
+      return null;
     }
-    return total > 0 ? Buffer.concat(chunks) : null;
+
+    try {
+      const bytes = await readBoundedBytes(res, MAX_COVER_DOWNLOAD_BYTES);
+      return bytes.length > 0 ? bytes : null;
+    } catch (error) {
+      if (error instanceof ResponseTooLargeError) return null;
+      throw error;
+    }
   }
 
   private async measureCoverFit(bytes: Buffer, medium: CoverMedium): Promise<'fits' | 'wrong_shape' | 'unusable'> {
     let width: number | undefined;
     let height: number | undefined;
     try {
-      ({ width, height } = await sharp(bytes, { failOn: 'none' }).metadata());
+      ({ width, height } = await openCoverImage(bytes, 'none').metadata());
     } catch {
       return 'unusable';
     }
@@ -485,7 +718,13 @@ export class MetadataService {
     if (await this.persistCover(bookId, target, bytes, true, 'dock')) await this.scoreService.calculateAndSave(bookId);
   }
 
-  async refreshCoverForBook(bookId: number, absolutePath: string, format: string, requestedMedium?: CoverMedium): Promise<boolean> {
+  async refreshCoverForBook(
+    bookId: number,
+    absolutePath: string,
+    format: string,
+    requestedMedium?: CoverMedium,
+    options?: { replaceCustom?: boolean },
+  ): Promise<boolean> {
     const event = 'metadata.cover_refresh';
     const startedAt = Date.now();
     if (!this.extractionService.supports(format)) {
@@ -511,7 +750,7 @@ export class MetadataService {
         );
         return false;
       }
-      if (!(await this.persistCover(bookId, medium, cover, false, 'embedded'))) return false;
+      if (!(await this.persistCover(bookId, medium, cover, options?.replaceCustom === true, 'embedded'))) return false;
     } catch (error) {
       const errorClass = error instanceof Error ? error.name : 'Error';
       const errorMessage = sanitizeLogValue(error instanceof Error ? error.message : String(error));
@@ -611,7 +850,19 @@ export class MetadataService {
       });
     }
 
-    const merged = mergeAudioChapters(sources);
+    // Uploads can probe chapters before the duration write completes. Use the same
+    // rounded lengths as the merge, including those measured in this pass.
+    const preferred = preferredAudioVersion(
+      sources.map((source) => ({
+        source,
+        absolutePath: source.absolutePath,
+        format: byPath.get(source.absolutePath)?.format ?? null,
+        durationSeconds: source.durationMs === null ? null : source.durationMs / 1000,
+      })),
+    );
+    const version = preferred?.source;
+    const chapterSource = version?.chapters.length ? version : sources.find((source) => source.chapters.length);
+    const merged = mergeAudioChapters(preferred && chapterSource ? [chapterSource] : sources);
     if (merged === null) {
       this.logger.warn(
         `[${event}] [fail] bookId=${bookId} files=${absolutePaths.length} durationMs=${Date.now() - startedAt} errorClass=UnknownFileDuration error="a file length could not be read" - chapters left unchanged`,
@@ -685,9 +936,10 @@ export class MetadataService {
     if (stored.length === 0 || !isFileDerivedChapterSource(meta?.source)) return true;
 
     const fileRows = await this.db
-      .select({ absolutePath: schema.bookFiles.absolutePath, durationSeconds: schema.bookFiles.durationSeconds })
+      .select({ absolutePath: schema.bookFiles.absolutePath, durationSeconds: schema.bookFiles.durationSeconds, format: schema.bookFiles.format })
       .from(schema.bookFiles)
       .where(eq(schema.bookFiles.bookId, bookId));
+    if (preferredAudioVersion(fileRows.filter((file) => file.format && isAudioFormat(file.format)))) return true;
 
     const durationByPath = new Map(fileRows.map((row) => [row.absolutePath, row.durationSeconds]));
     const orderedDurationsMs = orderedAudioPaths.map((absolutePath) => {
@@ -756,12 +1008,20 @@ export class MetadataService {
     if (!primary?.format) return;
 
     const audioFormats = isAudioFormat(primary.format) ? [primary.format] : [...METADATA_AUDIO_FORMATS];
+    // Keep large multipart books in Postgres. Only one-file formats can be alternate encodings.
     const rows = await this.db
-      .select({ total: sql<number>`COALESCE(SUM(${schema.bookFiles.durationSeconds}), 0)` })
+      .select({
+        format: schema.bookFiles.format,
+        fileCount: count(),
+        absolutePath: sql<string>`min(${schema.bookFiles.absolutePath})`,
+        durationSeconds: sql<number>`coalesce(sum(${schema.bookFiles.durationSeconds}), 0)`.mapWith(Number),
+      })
       .from(schema.bookFiles)
-      .where(and(eq(schema.bookFiles.bookId, bookId), eq(schema.bookFiles.role, 'content'), inArray(schema.bookFiles.format, audioFormats)));
+      .where(and(eq(schema.bookFiles.bookId, bookId), eq(schema.bookFiles.role, 'content'), inArray(schema.bookFiles.format, audioFormats)))
+      .groupBy(schema.bookFiles.format);
 
-    const total = Number(rows[0]?.total ?? 0);
+    const preferred = rows.every((row) => row.fileCount === 1) ? preferredAudioVersion(rows) : null;
+    const total = preferred?.durationSeconds ?? rows.reduce((sum, file) => sum + file.durationSeconds, 0);
     if (total > 0) {
       await this.db.update(bookMetadata).set({ durationSeconds: total }).where(eq(bookMetadata.bookId, bookId));
     }
@@ -1116,12 +1376,17 @@ export class MetadataService {
       const shouldSyncSeries =
         Object.prototype.hasOwnProperty.call(scalarFields, 'seriesName') || Object.prototype.hasOwnProperty.call(scalarFields, 'seriesIndex');
       scalarFields.updatedAt = new Date();
-      const patch = (await this.seriesIdentity?.resolveMetadataPatch(scalarFields)) ?? scalarFields;
+      const patch = (await this.seriesIdentity?.resolveMetadataPatch(withIssueDetails(scalarFields), this.db, { bookIds: [bookId] })) ?? scalarFields;
+      const sortInputsBefore = touchesSortInputs(patch) ? await captureSortInputs(this.db, [bookId]) : undefined;
       await this.db.update(bookMetadata).set(patch).where(eq(bookMetadata.bookId, bookId));
+      if (sortInputsBefore) await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
       if (shouldSyncSeries) {
         await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
+      } else if (touchesPublishedDate(scalarFields)) {
+        await this.seriesMemberships?.syncOrderDates([bookId]);
       }
     }
+    await applyEmbeddedSortTitles(this.db, [{ bookId, sortTitle: data.sortTitle, displayTitle: data.title }]);
 
     await this.replaceBookRelations(bookId, {
       authors: filtered.authors !== undefined ? data.authors : undefined,
@@ -1137,10 +1402,29 @@ export class MetadataService {
   }
 
   /** The unit class the book holds once this write lands: the one written, else the one stored. */
-  private async unitClassAfterWrite(bookId: number, data: ParsedBookData): Promise<'volume' | 'chapter'> {
-    if (data.seriesUnit !== undefined) return seriesUnitClass(data.seriesUnit);
+  private async unitClassAfterWrite(bookId: number, written: ParsedBookData['seriesUnit']): Promise<'volume' | 'chapter'> {
+    if (written !== undefined) return seriesUnitClass(written);
     const [row] = await this.db.select({ seriesUnit: bookMetadata.seriesUnit }).from(bookMetadata).where(eq(bookMetadata.bookId, bookId)).limit(1);
     return seriesUnitClass(row?.seriesUnit);
+  }
+
+  /** The unit to write: undefined leaves the stored one, which a path that names none does for a book with a volume. */
+  private async resolveUnitToWrite(
+    bookId: number,
+    unit: ParsedBookData['seriesUnit'],
+    next: { seriesName?: string | null; seriesIndex?: string | null },
+  ): Promise<ParsedBookData['seriesUnit']> {
+    if (unit !== null || next.seriesIndex == null) return unit;
+    const [stored] = await this.db
+      .select({
+        seriesName: bookMetadata.seriesName,
+        seriesIndex: bookMetadata.seriesIndex,
+        seriesVolumeIndex: bookMetadata.seriesVolumeIndex,
+      })
+      .from(bookMetadata)
+      .where(eq(bookMetadata.bookId, bookId))
+      .limit(1);
+    return silentPathKeepsVolume(stored, { seriesName: next.seriesName, seriesIndex: next.seriesIndex }) ? undefined : null;
   }
 
   private async persistBookMetadata(bookId: number, data: ParsedBookData, format: string, preserveAbsentRelations = false): Promise<void> {
@@ -1204,9 +1488,14 @@ export class MetadataService {
     if (filtered.seriesName !== undefined) scalarFields.seriesName = normalizeMetadataText(filtered.seriesName);
     if (filtered.seriesIndex !== undefined) scalarFields.seriesIndex = filtered.seriesIndex;
     // Path rules set a unit only beside a number, so a number the lock kept out keeps the unit out too.
-    if (data.seriesUnit !== undefined && filtered.seriesIndex !== undefined) {
-      scalarFields.seriesUnit = data.seriesUnit;
+    const seriesUnit = await this.resolveUnitToWrite(bookId, data.seriesUnit, filtered);
+    if (seriesUnit !== undefined && filtered.seriesIndex !== undefined) {
+      scalarFields.seriesUnit = seriesUnit;
       scalarFields.seriesVolumeIndex = data.seriesVolumeIndex ?? null;
+    }
+    if (data.issue) {
+      if (filtered.seriesName !== undefined) Object.assign(scalarFields, issueNumberColumns(data.issue));
+      if (!(await this.bookMetadataLockService.isFieldLocked(bookId, 'publishedYear'))) Object.assign(scalarFields, issueNameColumns(data.issue));
     }
     if (filtered.rating !== undefined) scalarFields.rating = filtered.rating;
     if (filtered.pageCount !== undefined) scalarFields.pageCount = filtered.pageCount;
@@ -1226,12 +1515,20 @@ export class MetadataService {
       const shouldSyncSeries =
         Object.prototype.hasOwnProperty.call(scalarFields, 'seriesName') || Object.prototype.hasOwnProperty.call(scalarFields, 'seriesIndex');
       scalarFields.updatedAt = new Date();
-      const patch = (await this.seriesIdentity?.resolveMetadataPatch(scalarFields)) ?? scalarFields;
+      // Only a path rule makes a book an issue; everything else leaves it in the kind of series it is in.
+      const kind = data.issue ? ('periodical' as const) : undefined;
+      const patch =
+        (await this.seriesIdentity?.resolveMetadataPatch(withIssueDetails(scalarFields), this.db, { kind, bookIds: [bookId] })) ?? scalarFields;
+      const sortInputsBefore = touchesSortInputs(patch) ? await captureSortInputs(this.db, [bookId]) : undefined;
       await this.db.update(bookMetadata).set(patch).where(eq(bookMetadata.bookId, bookId));
+      if (sortInputsBefore) await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
       if (shouldSyncSeries) {
-        await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
+        await this.seriesMemberships?.syncPrimaryFromMetadata(bookId, this.db, filtered.seriesName === undefined ? undefined : kind);
+      } else if (touchesPublishedDate(scalarFields)) {
+        await this.seriesMemberships?.syncOrderDates([bookId]);
       }
     }
+    await applyEmbeddedSortTitles(this.db, [{ bookId, sortTitle: data.sortTitle, displayTitle: data.title }]);
 
     await this.replaceBookRelations(bookId, {
       authors: filtered.authors !== undefined ? data.authors : undefined,
@@ -1247,7 +1544,11 @@ export class MetadataService {
     // ComicInfo Count describes the series the file names, so it is read from the parsed file
     // rather than the lock-filtered patch: a locked seriesName still leaves the count truthful.
     // A chapter's or an issue's Count totals the run's chapters, not the volumes the series counts.
-    if (data.seriesTotalBooks == null || (await this.unitClassAfterWrite(bookId, data)) === 'volume') {
+    if (data.issue) {
+      this.logger.debug(`[metadata.persist_book] [end] bookId=${bookId} format=${format} issue=true - magazine issue persisted`);
+      return;
+    }
+    if (data.seriesTotalBooks == null || (await this.unitClassAfterWrite(bookId, seriesUnit)) === 'volume') {
       await this.seriesExpectedCount?.record(data.seriesName, data.seriesTotalBooks);
     }
 
@@ -1266,6 +1567,11 @@ export class MetadataService {
    */
   private async persistCover(bookId: number, medium: CoverMedium, bytes: Buffer, overwrite: boolean, origin: BookCoverOrigin): Promise<boolean> {
     return this.coverStore.saveExtracted(bookId, medium, bytes, { origin, overwrite });
+  }
+
+  /** Stored without its PNG text, which every later reader of the file would inflate into memory again. */
+  private async persistDownloadedCover(bookId: number, medium: CoverMedium, bytes: Buffer): Promise<boolean> {
+    return this.persistCover(bookId, medium, withoutPngText(bytes), true, 'provider');
   }
 
   /** An OPF image belongs to no medium, so on a book with both media its shape picks the slot. */

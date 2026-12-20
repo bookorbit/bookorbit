@@ -19,7 +19,7 @@ Keep one topic per issue, use a descriptive title, and be respectful of other us
 
 Describe what you want to achieve and where you are stuck. If relevant, include what you have tried, your BookOrbit version, deployment method, and client or device. Logs and screenshots are optional; share only relevant excerpts and remove passwords, tokens, private book content, and other sensitive information.
 
-NAS and network storage configurations are unsupported. Storage-related problems must be reproduced on supported local storage before requesting troubleshooting help. See [unsupported storage configurations](../README.md#unsupported-storage-configurations).
+Read-only SMB/CIFS and NFS libraries are supported when configured according to the [storage guide](STORAGE.md). For storage-related problems on an unsupported configuration, reproduce the problem on supported local storage before asking for troubleshooting help.
 
 Do not report security vulnerabilities in public issues. Follow the private reporting process in the [security policy](../.github/SECURITY.md).
 

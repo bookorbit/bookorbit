@@ -1,3 +1,5 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
+
 import * as schema from '../../../db/schema';
 import { MigrationImportRepository } from './migration-import.repository';
 
@@ -70,7 +72,7 @@ describe('MigrationImportRepository', () => {
     const repo = new MigrationImportRepository(db as never, seriesIdentity as never, seriesMemberships as never);
     await repo.batchUpsertBookMetadata([{ bookId: 1, seriesName: '  Dune  ' }]);
 
-    expect(seriesIdentity.resolveMetadataPatch).toHaveBeenCalledWith({ bookId: 1, seriesName: '  Dune  ' }, db);
+    expect(seriesIdentity.resolveMetadataPatch).toHaveBeenCalledWith({ bookId: 1, seriesName: '  Dune  ' }, db, { bookIds: [1] });
     expect(seriesMemberships.syncPrimaryFromMetadata).toHaveBeenCalledWith(1, db);
     expect(values).toHaveBeenCalledWith({ bookId: 1, seriesName: 'Dune', seriesId: 88 });
     expect(onConflictDoUpdate).toHaveBeenCalledWith(
@@ -83,24 +85,89 @@ describe('MigrationImportRepository', () => {
     );
   });
 
-  it('clearUserBookRatings no-ops for empty targets and deduplicates ids otherwise', async () => {
+  describe('imported dates', () => {
+    function importRepo() {
+      const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+      const db = {
+        insert: vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ onConflictDoUpdate }) }),
+        execute: vi.fn().mockResolvedValue({ rows: [] }),
+      };
+      const seriesMemberships = { syncPrimaryFromMetadata: vi.fn().mockResolvedValue([]), syncOrderDates: vi.fn().mockResolvedValue(undefined) };
+      const repo = new MigrationImportRepository(db as never, undefined, seriesMemberships as never);
+      const conflictSet = () => onConflictDoUpdate.mock.calls[0]![0].set as Record<string, never>;
+      return { repo, db, seriesMemberships, conflictSet };
+    }
+
+    it.each(['batch', 'single'])('moves an issue along when only its date is imported: %s', async (path) => {
+      const { repo, db, seriesMemberships } = importRepo();
+
+      if (path === 'batch') await repo.batchUpsertBookMetadata([{ bookId: 4, publishedDate: '1928-07-15' }]);
+      else await repo.upsertBookMetadata(4, { publishedYear: 1928 });
+
+      expect(seriesMemberships.syncOrderDates).toHaveBeenCalledExactlyOnceWith([4], db);
+      expect(seriesMemberships.syncPrimaryFromMetadata).not.toHaveBeenCalled();
+    });
+
+    it('leaves the order alone when neither a date nor a series is imported', async () => {
+      const { repo, seriesMemberships } = importRepo();
+
+      await repo.batchUpsertBookMetadata([{ bookId: 4, title: 'Amazing Stories' }]);
+
+      expect(seriesMemberships.syncOrderDates).not.toHaveBeenCalled();
+      expect(seriesMemberships.syncPrimaryFromMetadata).not.toHaveBeenCalled();
+    });
+
+    it('drops the precision and end of the date an imported one replaces', async () => {
+      const { repo, conflictSet } = importRepo();
+
+      await repo.upsertBookMetadata(4, { publishedDate: '1928-07-15' });
+
+      const dialect = new PgDialect();
+      expect(dialect.sqlToQuery(conflictSet().publishedDatePrecision)).toMatchObject({
+        sql: `CASE WHEN "book_metadata"."published_date" IS NOT DISTINCT FROM $1::date AND true THEN "book_metadata"."published_date_precision" END`,
+        params: ['1928-07-15'],
+      });
+      expect(dialect.sqlToQuery(conflictSet().issueEndDate).sql).toBe(
+        `CASE WHEN "book_metadata"."published_date" IS NOT DISTINCT FROM $1::date AND true THEN "book_metadata"."issue_end_date" END`,
+      );
+    });
+
+    it('says nothing of precision when no date is imported', async () => {
+      const { repo, conflictSet } = importRepo();
+
+      await repo.upsertBookMetadata(4, { title: 'Amazing Stories' });
+
+      expect(conflictSet()).toEqual({ title: 'Amazing Stories' });
+    });
+  });
+
+  function ratingClearDb() {
     const where = vi.fn().mockResolvedValue(undefined);
     const deleteFn = vi.fn().mockReturnValue({ where });
-    const repo = new MigrationImportRepository({ delete: deleteFn } as never);
+    const updateWhere = vi.fn().mockResolvedValue(undefined);
+    const set = vi.fn().mockReturnValue({ where: updateWhere });
+    const update = vi.fn().mockReturnValue({ set });
+    return { db: { delete: deleteFn, update }, deleteFn, where, update, set, updateWhere };
+  }
+
+  it('clearUserBookRatings no-ops for empty targets and deduplicates ids otherwise', async () => {
+    const { db, deleteFn, where, update } = ratingClearDb();
+    const repo = new MigrationImportRepository(db as never);
 
     await repo.clearUserBookRatings([], [1, 2]);
     await repo.clearUserBookRatings([1], []);
     expect(deleteFn).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
 
     await repo.clearUserBookRatings([1, 1, 2], [10, 10, 11]);
     expect(deleteFn).toHaveBeenCalledTimes(1);
     expect(where).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it('chunks user/book rating clear queries for large migration runs', async () => {
-    const where = vi.fn().mockResolvedValue(undefined);
-    const deleteFn = vi.fn().mockReturnValue({ where });
-    const repo = new MigrationImportRepository({ delete: deleteFn } as never);
+    const { db, deleteFn, where, updateWhere } = ratingClearDb();
+    const repo = new MigrationImportRepository(db as never);
     const userIds = Array.from({ length: 501 }, (_, index) => index + 1);
     const bookIds = Array.from({ length: 1001 }, (_, index) => index + 1);
 
@@ -108,6 +175,32 @@ describe('MigrationImportRepository', () => {
 
     expect(deleteFn).toHaveBeenCalledTimes(6);
     expect(where).toHaveBeenCalledTimes(6);
+    expect(updateWhere).toHaveBeenCalledTimes(6);
+  });
+
+  it('clearUserBookRatings deletes only unscored rows and clears just the stars of rows holding CAWPILE scores', async () => {
+    const { db, where, set, updateWhere } = ratingClearDb();
+    const repo = new MigrationImportRepository(db as never);
+    const dialect = new PgDialect();
+
+    await repo.clearUserBookRatings([1], [10]);
+
+    expect(dialect.sqlToQuery(where.mock.calls[0]![0]).sql).toContain('"user_book_ratings"."cawpile_variant" is null');
+    expect(dialect.sqlToQuery(updateWhere.mock.calls[0]![0]).sql).toContain('"user_book_ratings"."cawpile_variant" is not null');
+    const values = set.mock.calls[0]![0] as Record<string, unknown>;
+    expect(values).toMatchObject({ rating: null, ratingExact: null });
+    expect(Object.keys(values).sort()).toEqual(['rating', 'ratingExact', 'updatedAt']);
+  });
+
+  it('batchUpsertUserBookRatings never overwrites stored CAWPILE scores', async () => {
+    const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+    const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
+    const repo = new MigrationImportRepository({ insert: vi.fn().mockReturnValue({ values }) } as never);
+
+    await repo.batchUpsertUserBookRatings([{ userId: 1, bookId: 10, rating: 4, updatedAt: new Date('2026-01-01') }]);
+
+    const set = (onConflictDoUpdate.mock.calls[0]![0] as { set: Record<string, unknown> }).set;
+    expect(Object.keys(set).filter((key) => key.startsWith('cawpile'))).toEqual([]);
   });
 
   it('batchUpsertAuthors returns name-to-id mapping from inserted rows', async () => {

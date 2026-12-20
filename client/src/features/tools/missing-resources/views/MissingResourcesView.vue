@@ -7,6 +7,7 @@ import type { MissingResourceCategory } from '@bookorbit/types'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { Button } from '@/components/ui/button'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { useMissingResources } from '../../composables/useMissingResources'
 import MissingResourceCategoryTabs from '../components/MissingResourceCategoryTabs.vue'
 import MissingResourceSweepPanel from '../components/MissingResourceSweepPanel.vue'
@@ -14,6 +15,7 @@ import MissingResourceTable from '../components/MissingResourceTable.vue'
 
 const { t } = useI18n()
 const { hasPermission, isDemoRestrictedAccount } = usePermissions()
+const { hasPermissionInAnyLibrary } = useLibraryPermissions()
 const resources = useMissingResources()
 const confirmOpen = ref(false)
 
@@ -26,7 +28,12 @@ const canCleanCategory = computed<Record<MissingResourceCategory, boolean>>(() =
 const visibleCategories = computed<MissingResourceCategory[]>(() =>
   (['missing_books', 'broken_covers', 'orphaned_cover_dirs'] as const).filter((category) => canCleanCategory.value[category]),
 )
-const canCleanCurrent = computed(() => canCleanCategory.value[resources.category.value] && !isDemoRestrictedAccount.value)
+const canCleanCurrent = computed(
+  () =>
+    canCleanCategory.value[resources.category.value] &&
+    !isDemoRestrictedAccount.value &&
+    (resources.category.value !== 'missing_books' || hasPermissionInAnyLibrary('library_delete_books', 'editor')),
+)
 const showSelectAllPrompt = computed(
   () => !resources.selectAllMatching.value && resources.allOnPageSelected.value && resources.total.value > resources.items.value.length,
 )

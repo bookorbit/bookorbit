@@ -25,6 +25,7 @@ const EVERY_UPDATE_FIELD: UpdateBookMetadataDto = {
   publisher: 'P',
   publishedDate: '2001-01-01',
   publishedYear: 2001,
+  issueDate: { date: '2001-01-01', precision: 'month', endDate: null },
   editionName: 'Full Cast',
   originalPublishedYear: 1965,
   language: 'en',
@@ -364,6 +365,18 @@ describe('BookMetadataLockService', () => {
       skippedFields: ['publishedYear'],
     });
     await expect(service.assertManualUpdateAllowed(12, { publishedDate: '1965-08-01' })).rejects.toThrow(ConflictException);
+  });
+
+  it('uses the publishedYear lock for the date of a magazine issue', async () => {
+    const issueDate = { date: '1928-07-01', precision: 'month' as const, endDate: '1928-08-01' };
+    const locked = makeService(['publishedYear']).service;
+    const unlocked = makeService(['title']).service;
+
+    await expect(locked.filterAutomatedBookUpdate(12, { issueDate })).resolves.toEqual({ dto: {}, skippedFields: ['publishedYear'] });
+    await expect(locked.assertManualUpdateAllowed(12, { issueDate })).rejects.toThrow(ConflictException);
+    await expect(locked.assertManualUpdateAllowed(12, { issueDate: null })).rejects.toThrow(ConflictException);
+    await expect(unlocked.filterAutomatedBookUpdate(12, { issueDate })).resolves.toEqual({ dto: { issueDate }, skippedFields: [] });
+    await expect(unlocked.assertManualUpdateAllowed(12, { issueDate })).resolves.toBeUndefined();
   });
 
   it('filters resolved publishedDate with the publishedYear lock', async () => {

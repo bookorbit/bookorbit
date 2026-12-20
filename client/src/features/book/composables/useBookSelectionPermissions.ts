@@ -33,19 +33,19 @@ export function useBookSelectionPermissions(books: Ref<BookCard[]>, selectedIds:
     if (query) return query.libraryId != null ? ids.has(query.libraryId) : libraries.value.length > 0 && ids.size === libraries.value.length
     return [...selectedLibraries.value.values()].some((id) => id !== undefined && ids.has(id))
   })
-  const canEditSelectionMetadata = computed(() => {
+  function canEditSelectionWith(permission: Permission): boolean {
     const query = querySelection?.value
     if (query) {
-      if (query.libraryId != null) return hasLibraryPermission(Permission.LibraryEditMetadata, query.libraryId, 'editor')
-      return (
-        libraries.value.length > 0 && libraries.value.every((library) => hasLibraryPermission(Permission.LibraryEditMetadata, library.id, 'editor'))
-      )
+      if (query.libraryId != null) return hasLibraryPermission(permission, query.libraryId, 'editor')
+      return libraries.value.length > 0 && libraries.value.every((library) => hasLibraryPermission(permission, library.id, 'editor'))
     }
     if (selectedIds.value.size === 0) return false
     return [...selectedIds.value].every(
-      (id) => selectedLibraries.value.has(id) && hasLibraryPermission(Permission.LibraryEditMetadata, selectedLibraries.value.get(id), 'editor'),
+      (id) => selectedLibraries.value.has(id) && hasLibraryPermission(permission, selectedLibraries.value.get(id), 'editor'),
     )
-  })
+  }
+  const canEditSelectionMetadata = computed(() => canEditSelectionWith(Permission.LibraryEditMetadata))
+  const canDeleteSelection = computed(() => canEditSelectionWith(Permission.LibraryDeleteBooks))
 
   /**
    * Null hides Merge: no permission, or editor access to none of the selected libraries. Otherwise
@@ -100,5 +100,5 @@ export function useBookSelectionPermissions(books: Ref<BookCard[]>, selectedIds:
     return { disabledReason: linkDisabledReason({ queryScoped: false, count: selectedIds.value.size, allEditable }) }
   })
 
-  return { readOnlySelection, canEditSelectionMetadata, mergeSelection, linkSelection }
+  return { readOnlySelection, canEditSelectionMetadata, canDeleteSelection, mergeSelection, linkSelection }
 }

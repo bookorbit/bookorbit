@@ -2,7 +2,7 @@ import { onUnmounted, ref } from 'vue'
 import { api, getAccessToken } from '@/lib/api'
 import { i18n } from '@/i18n'
 import { useFoliateAnnotations } from './useFoliateAnnotations'
-import { useFoliateSelection } from './useFoliateSelection'
+import { getSelectionAnchor, useFoliateSelection, type SelectionDetail } from './useFoliateSelection'
 import { useFoliateInput } from './useFoliateInput'
 import { ensureMediaOverlayActiveClass } from '../../media-overlay/lib/media-overlay-highlight'
 import { scalePublisherFontSizes } from '../lib/publisher-font-sizes'
@@ -114,9 +114,9 @@ export function useFoliate(
   const isFixedLayout = ref(false)
   const hasMediaOverlay = ref(false)
 
-  let onAnnotationClick: ((cfi: string, popupPosition: { x: number; y: number; showBelow: boolean }) => void) | null = null
+  let onAnnotationClick: ((cfi: string, getAnchor: SelectionDetail['getAnchor']) => void) | null = null
 
-  function setAnnotationClickHandler(fn: (cfi: string, popupPosition: { x: number; y: number; showBelow: boolean }) => void) {
+  function setAnnotationClickHandler(fn: (cfi: string, getAnchor: SelectionDetail['getAnchor']) => void) {
     onAnnotationClick = fn
   }
 
@@ -229,32 +229,7 @@ export function useFoliate(
         input.suppressNextTapNavigation()
 
         const range = detail.range as Range | undefined
-        let x = window.innerWidth / 2
-        let selectionTop = 0
-        let selectionBottom = 100
-
-        if (range) {
-          const rangeRect = range.getBoundingClientRect()
-          const doc = range.startContainer.ownerDocument
-          const iframe = doc?.defaultView?.frameElement as HTMLIFrameElement | null
-          if (iframe) {
-            const iframeRect = iframe.getBoundingClientRect()
-            x = iframeRect.left + rangeRect.left + rangeRect.width / 2
-            selectionTop = iframeRect.top + rangeRect.top
-            selectionBottom = iframeRect.top + rangeRect.bottom
-          } else {
-            x = rangeRect.left + rangeRect.width / 2
-            selectionTop = rangeRect.top
-            selectionBottom = rangeRect.bottom
-          }
-        }
-
-        const minSpaceAbove = 120
-        const showBelow = selectionTop < minSpaceAbove
-        const y = showBelow ? selectionBottom + 10 : selectionTop - 50
-        const clampedX = Math.max(100, Math.min(x, window.innerWidth - 150))
-
-        onAnnotationClick(detail.value as string, { x: clampedX, y, showBelow })
+        onAnnotationClick(detail.value as string, () => getSelectionAnchor(range))
       })
 
       view.addEventListener('relocate', (e: Event) => {

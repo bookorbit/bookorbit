@@ -543,6 +543,55 @@ describe('Authorization matrix (e2e)', () => {
   });
 
   describe('guard matrix - jwt/permission/library/default-password', () => {
+    it('enforces the library role for book and file deletion alongside the global permission', async () => {
+      const user = await createUserAndLogin(ctx, { permissions: [Permission.LibraryDeleteBooks] });
+      await grantLibraryAccess(ctx, user.userId, libraryA.libraryId, 'editor');
+      await grantLibraryAccess(ctx, user.userId, libraryB.libraryId, 'viewer');
+      await grantLibraryAccess(ctx, user.userId, libraryC.libraryId, 'owner');
+      const headers = authHeader(user.accessToken);
+
+      for (const payload of [{ bookIds: [bookB.bookId] }, { bookIds: [bookA.bookId, bookB.bookId] }, { query: {} }]) {
+        const response = await ctx.app.inject({ method: 'DELETE', url: '/api/v1/books', headers, payload });
+        expectError(response, 403, 'Insufficient library access level');
+      }
+      const fileResponse = await ctx.app.inject({ method: 'DELETE', url: `/api/v1/books/files/${bookB.bookFileId}`, headers });
+      expectError(fileResponse, 403, 'Insufficient library access level');
+
+      const protectedBooks = [bookA, bookB, bookC];
+      await Promise.all(protectedBooks.map((book) => access(book.absolutePath)));
+      const rows = await ctx.db
+        .select({ id: schema.bookFiles.id, bookId: schema.bookFiles.bookId })
+        .from(schema.bookFiles)
+        .where(
+          inArray(
+            schema.bookFiles.bookId,
+            protectedBooks.map((book) => book.bookId),
+          ),
+        );
+      expect(rows).toEqual(expect.arrayContaining(protectedBooks.map((book) => ({ id: book.bookFileId, bookId: book.bookId }))));
+
+      const editorPath = await createEpubFixture(libraryA.folderPath, `editor-delete-${randomUUID()}.epub`);
+      const ownerPath = await createEpubFixture(libraryC.folderPath, `owner-delete-${randomUUID()}.epub`);
+      await triggerAndWaitForLibraryScan(ctx, libraryA.libraryId);
+      await triggerAndWaitForLibraryScan(ctx, libraryC.libraryId);
+      const editorBook = await locateBookByAbsolutePath(ctx, editorPath);
+      const ownerBook = await locateBookByAbsolutePath(ctx, ownerPath);
+      const deleted = await ctx.app.inject({
+        method: 'DELETE',
+        url: '/api/v1/books',
+        headers,
+        payload: { bookIds: [editorBook.bookId, ownerBook.bookId] },
+      });
+      expect(deleted.statusCode).toBe(204);
+      await expect(access(editorPath)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(access(ownerPath)).rejects.toMatchObject({ code: 'ENOENT' });
+      const deletedRows = await ctx.db
+        .select({ id: schema.books.id })
+        .from(schema.books)
+        .where(inArray(schema.books.id, [editorBook.bookId, ownerBook.bookId]));
+      expect(deletedRows).toEqual([]);
+    });
+
     it('blocks per-file mutations for a download-only viewer without changing the file record', async () => {
       const renameResponse = await ctx.app.inject({
         method: 'PATCH',
@@ -746,6 +795,20 @@ describe('Authorization matrix (e2e)', () => {
       assertNoFailures('interactive-only API key matrix', failures);
     }, 180_000);
 
+    it('keeps liveness public and gives settings operators a boolean collation diagnostic', async () => {
+      const health = await ctx.app.inject({ method: 'GET', url: '/api/v1/health' });
+      expect(health.statusCode).toBe(200);
+      expect(health.json().details).toEqual({ database: { status: 'up' } });
+
+      const response = await ctx.app.inject({
+        method: 'GET',
+        url: '/api/v1/health/collation-mismatch',
+        headers: authHeader(personas.appSettingsAdmin.accessToken),
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(expect.any(Boolean));
+    });
+
     it('allows a settings operator to read book-request source status without request access', async () => {
       const response = await ctx.app.inject({
         method: 'GET',
@@ -799,6 +862,11 @@ describe('Authorization matrix (e2e)', () => {
           path: '/books/:bookId/read-aloud',
           params: { bookId: String(bookA.bookId) },
           token: 'readAloudUser',
+        },
+        [Permission.DiscoverExternal]: {
+          method: 'GET',
+          path: '/discover/status',
+          token: 'allPerms',
         },
         [Permission.LibraryGenerateStoryGuide]: {
           method: 'POST',
@@ -1781,28 +1849,31 @@ describe('Authorization matrix (e2e)', () => {
     });
 
     it('intersects unauthorized library filters for statistics and user-statistics', async () => {
-      const statisticsSummary = await ctx.app.inject({
+      const libraryOverview = await ctx.app.inject({
         method: 'GET',
-        url: `/api/v1/statistics/summary?libraryIds=${libraryB.libraryId}`,
+        url: `/api/v1/statistics/library-overview?libraryIds=${libraryB.libraryId}`,
         headers: authHeader(personas.ownerUser.accessToken),
       });
-      expect(statisticsSummary.statusCode).toBe(200);
-      const statisticsBody = statisticsSummary.json() as {
-        totalBooks: number;
-        totalAuthors: number;
-        totalSeries: number;
-        totalPublishers: number;
-        totalStorageBytes: string | number;
-      };
-      expect(statisticsBody).toEqual(
+      expect(libraryOverview.statusCode).toBe(200);
+      expect(libraryOverview.json()).toEqual(
         expect.objectContaining({
-          totalBooks: 0,
-          totalAuthors: 0,
-          totalSeries: 0,
-          totalPublishers: 0,
+          libraryIds: [],
+          books: 0,
+          authors: 0,
+          series: 0,
+          publishers: 0,
+          storageBytes: 0,
         }),
       );
-      expect(Number(statisticsBody.totalStorageBytes)).toBe(0);
+
+      const lensBooks = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/statistics/books/query?lens=year%3Aunknown&libraryIds=${libraryB.libraryId}`,
+        headers: authHeader(personas.ownerUser.accessToken),
+        payload: { sort: [{ field: 'title', dir: 'asc' }], pagination: { page: 0, size: 50 } },
+      });
+      expect(lensBooks.statusCode, lensBooks.body).toBe(201);
+      expect(lensBooks.json()).toEqual(expect.objectContaining({ items: [], total: 0 }));
 
       const userStatisticsSummary = await ctx.app.inject({
         method: 'GET',
@@ -1818,6 +1889,34 @@ describe('Authorization matrix (e2e)', () => {
           completedBooks: 0,
         }),
       );
+
+      // The owner's only session is in library B, which they cannot see; their book in progress is in A.
+      const myReading = async (path: string, libraryIds?: number) => {
+        const separator = path.includes('?') ? '&' : '?';
+        const response = await ctx.app.inject({
+          method: 'GET',
+          url: `/api/v1/user-statistics/${path}${libraryIds ? `${separator}libraryIds=${libraryIds}` : ''}`,
+          headers: authHeader(personas.ownerUser.accessToken),
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json() as Record<string, unknown>;
+      };
+      for (const libraryIds of [undefined, libraryB.libraryId]) {
+        expect(await myReading('reading-year?period=2026', libraryIds)).toEqual(
+          expect.objectContaining({ totalSeconds: 0, daysRead: 0, finishedCount: 0 }),
+        );
+        expect(await myReading('reading-calendar?period=2026', libraryIds)).toEqual(expect.objectContaining({ days: [], parts: [] }));
+        expect(await myReading('reading-rhythm?period=2026', libraryIds)).toEqual(expect.objectContaining({ cells: [] }));
+        expect(await myReading('reading-day/2026-01-01', libraryIds)).toEqual(expect.objectContaining({ sessionsCount: 0, sessions: [] }));
+        expect(((await myReading('where-you-stop?period=2026', libraryIds)).current as { all: { started: number } }).all.started).toBe(0);
+        expect(await myReading('where-you-stop/books?period=2026&stage=25-to-50', libraryIds)).toEqual(
+          expect.objectContaining({ total: 0, books: [] }),
+        );
+        expect(await myReading('genre-hours?period=2026', libraryIds)).toEqual(expect.objectContaining({ totalSeconds: 0, genres: [] }));
+        expect(await myReading('session-length?period=2026', libraryIds)).toEqual(expect.objectContaining({ typicalSeconds: null }));
+      }
+      expect(await myReading('nightstand')).toEqual(expect.objectContaining({ total: 1 }));
+      expect(await myReading('nightstand', libraryB.libraryId)).toEqual({ total: 0, books: [] });
     });
 
     it('returns not found when editing inaccessible session timeline items', async () => {

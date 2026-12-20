@@ -14,7 +14,7 @@ import {
   Put,
   Res,
 } from '@nestjs/common';
-import { createReadStream } from 'node:fs';
+import { RouteConfig } from '@nestjs/platform-fastify';
 import { basename } from 'node:path';
 
 import type { FastifyReply } from 'fastify';
@@ -23,6 +23,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ResolvesMergedBook } from '../../common/decorators/resolves-merged-book.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { contentDispositionHeader } from '../../common/utils/content-disposition.utils';
+import { sendFileResponse } from '../../common/utils/file-range-response.utils';
 import { AudiobookService } from './audiobook.service';
 import { CreateAudiobookBookmarkDto } from './dto/create-audiobook-bookmark.dto';
 import { PutAudiobookPlaybackStateDto } from './dto/put-audiobook-playback-state.dto';
@@ -49,39 +50,21 @@ export class AudiobookController {
 
   @ResolvesMergedBook({ params: ['bookId'] })
   @Get(':bookId/assets/:assetId/content')
+  @RouteConfig({ compress: false })
   async serveAsset(
     @Param('bookId', ParseIntPipe) bookId: number,
     @Param('assetId') assetId: string,
     @CurrentUser() user: RequestUser,
-    @Headers('range') rangeHeader: string | undefined,
     @Res() reply: FastifyReply,
+    @Headers('range') range?: string,
+    @Headers('if-range') ifRange?: string,
+    @Headers('if-none-match') ifNoneMatch?: string,
   ) {
     const asset = await this.service.getAsset(bookId, assetId, user);
-    const size = asset.sizeBytes;
     const mimeType = AUDIO_MIME_TYPES[asset.format.toLowerCase()] ?? 'application/octet-stream';
-    reply.header('Accept-Ranges', 'bytes');
-    reply.header('Content-Disposition', contentDispositionHeader('inline', basename(asset.absolutePath), 'audiobook'));
+    reply.header('Content-Disposition', contentDispositionHeader('inline', basename(asset.path), 'audiobook'));
     reply.type(mimeType);
-
-    if (rangeHeader) {
-      const match = /bytes=(\d+)-(\d*)/.exec(rangeHeader);
-      if (match) {
-        const start = Number.parseInt(match[1]!, 10);
-        const end = match[2] ? Number.parseInt(match[2], 10) : size - 1;
-        if (start >= size || end < start || end >= size) {
-          reply.status(416).header('Content-Range', `bytes */${size}`).send();
-          return;
-        }
-        reply.status(206);
-        reply.header('Content-Range', `bytes ${start}-${end}/${size}`);
-        reply.header('Content-Length', end - start + 1);
-        reply.send(createReadStream(asset.absolutePath, { start, end }));
-        return;
-      }
-    }
-
-    reply.header('Content-Length', size);
-    reply.send(createReadStream(asset.absolutePath));
+    sendFileResponse(reply, asset, { range, ifRange, ifNoneMatch });
   }
 
   @ResolvesMergedBook({ params: ['bookId'] })
@@ -92,8 +75,13 @@ export class AudiobookController {
 
   @ResolvesMergedBook({ params: ['bookId'] })
   @Put(':bookId/playback-state')
-  putPlaybackState(@Param('bookId', ParseIntPipe) bookId: number, @Body() dto: PutAudiobookPlaybackStateDto, @CurrentUser() user: RequestUser) {
-    return this.service.putPlaybackState(bookId, dto, user);
+  putPlaybackState(
+    @Param('bookId', ParseIntPipe) bookId: number,
+    @Body() dto: PutAudiobookPlaybackStateDto,
+    @CurrentUser() user: RequestUser,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.service.putPlaybackState(bookId, dto, user, userAgent);
   }
 
   @Delete(':bookId/playback-state')

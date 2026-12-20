@@ -5,7 +5,7 @@ import AchievementShowcase from '../components/AchievementShowcase.vue'
 import { groupAchievements } from '../composables/useGroupedAchievements'
 import { booksFinishedSet, makeAchievement, makeCategory } from './fixtures'
 
-function mountShowcase(items: AchievementItem[], hints: AchievementHint[] = []) {
+function mountShowcase(items: AchievementItem[], hints: AchievementHint[] = [], countingFrom: string | null = null) {
   return mount(AchievementShowcase, {
     global: { stubs: { RouterLink: RouterLinkStub } },
     props: {
@@ -16,6 +16,7 @@ function mountShowcase(items: AchievementItem[], hints: AchievementHint[] = []) 
       totalEarned: items.filter((item) => item.earned).length,
       totalAvailable: items.length,
       inProgressCount: 2,
+      countingFrom,
     },
   })
 }
@@ -42,6 +43,11 @@ describe('AchievementShowcase', () => {
     expect(wrapper.get('h2').text()).toBe('New Year Reader')
     expect(wrapper.text()).toContain('1 new today')
     expect(wrapper.text()).toContain('Secret revealed')
+  })
+
+  it('says which day achievements count from only after a reset', () => {
+    expect(mountShowcase(items).find('[data-testid="achievements-counting-from"]').exists()).toBe(false)
+    expect(mountShowcase(items, [], '2026-12-01').get('[data-testid="achievements-counting-from"]').text()).toBe('Counting from Dec 1, 2026')
   })
 
   it('puts the closest unlock first, with what is left in its unit', () => {

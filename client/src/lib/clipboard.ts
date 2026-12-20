@@ -33,6 +33,10 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 
 /** Images have no legacy fallback: they copy only where the async clipboard and `ClipboardItem` exist (secure origins). */
 export function canCopyImages(): boolean {
+  return canWriteClipboardItem()
+}
+
+function canWriteClipboardItem(): boolean {
   return typeof window !== 'undefined' && window.isSecureContext && typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write
 }
 
@@ -44,6 +48,22 @@ export async function copyImageToClipboard(png: Promise<Blob>): Promise<boolean>
   if (!canCopyImages()) return false
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function copyDeferredText(link: Promise<string | null>): Promise<boolean> {
+  if (!canWriteClipboardItem()) return false
+  const text = link.then((value) => {
+    if (!value) throw new Error('No text to copy')
+    return new Blob([value], { type: 'text/plain' })
+  })
+  // A delayed value keeps the browser's clipboard request inside the publishing click.
+  void text.catch(() => {})
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })])
     return true
   } catch {
     return false

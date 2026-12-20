@@ -249,3 +249,43 @@ describe('PositionConverterService reading progress points', () => {
     });
   });
 });
+
+describe('PositionConverterService textBefore', () => {
+  const chapterOf = (text: string) =>
+    parseChapterDocument(`<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>${text}</p></body></html>`);
+  const CHAPTERS = [
+    chapterOf('Title'),
+    chapterOf('The first chapter runs on.'),
+    chapterOf('The second chapter stops here. And this is past the page.'),
+  ];
+  const HREFS = ['title.xhtml', 'one.xhtml', 'two.xhtml'];
+
+  function makeBook() {
+    const epubDom = {
+      getChapter: vi.fn((_fileId: number, index: number) => Promise.resolve(CHAPTERS[index] ?? null)),
+      getSpineHrefs: vi.fn().mockResolvedValue(HREFS),
+    };
+    return new PositionConverterService(epubDom as never);
+  }
+  const params = { bookFileId: 1, cfi: null, xpointer: null, chapters: 3, minChars: 10 };
+
+  it('stops at the page and passes over spine items with almost no text', async () => {
+    const read = await makeBook().textBefore({ ...params, xpointer: '/body/DocFragment[3]/body/p/text().30' });
+
+    expect(read).toEqual([
+      { chapterIndex: 1, href: 'one.xhtml', text: 'The first chapter runs on.' },
+      { chapterIndex: 2, href: 'two.xhtml', text: 'The second chapter stops here.' },
+    ]);
+  });
+
+  it('keeps only as many chapters as asked for', async () => {
+    const read = await makeBook().textBefore({ ...params, chapters: 1, cfi: 'epubcfi(/6/6!/4/2/1:30)' });
+
+    expect(read?.map((chapter) => chapter.href)).toEqual(['two.xhtml']);
+  });
+
+  it('answers null for a position it cannot place', async () => {
+    await expect(makeBook().textBefore(params)).resolves.toBeNull();
+    await expect(makeBook().textBefore({ ...params, cfi: 'epubcfi(/6/99!/4/2/1:3)' })).resolves.toBeNull();
+  });
+});

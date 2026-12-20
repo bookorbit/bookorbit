@@ -388,6 +388,9 @@
           "lockStatus": {
             "label": "ロック状態",
             "hint": "ロック解除時はオレンジ色、ロック解除時は緑"
+          },
+          "storyGuide": {
+            "label": "ストーリーガイド"
           }
         }
       },
@@ -534,6 +537,14 @@
           "replace": "アイコンの置き換えに失敗しました",
           "delete": "アイコンの削除に失敗しました",
           "bulkDelete": "アイコンの削除に失敗しました"
+        }
+      },
+      "libraryVisibility": {
+        "places": {
+          "shelves": {
+            "short": "本棚",
+            "inSentence": "本棚を読み込み中"
+          }
         }
       },
       "tabs": {
@@ -3128,7 +3139,7 @@
         "forceHyphenationHint": "一貫したテキストの正当化を保証します。これによりキャッシュされたKEPUBが再生成されます。",
         "progressThresholds": "進行状況のしきい値",
         "progressThresholdsHint": "Kobo reading progress がライブラリの状態を更新するタイミングを定義します。",
-        "markAsReading": "読書としてマーク",
+        "markAsReading": "既読としてマーク",
         "markAsReadingHint": "本を「読書」に移動する最小パーセンテージ。",
         "markAsFinished": "完了としてマーク",
         "markAsFinishedHint": "ブックを「完了」としてマークするパーセンテージしきい値。",
@@ -9292,9 +9303,7 @@
     "common": {
       "failedToLoad": "読み込みに失敗しました",
       "retry": "再試行する",
-      "untitled": "無題のタイトル",
-      "cover": "カバー",
-      "bookCover": "本のカバー"
+      "untitled": "無題のタイトル"
     },
     "libraryLoad": {
       "errorTitle": "ライブラリを読み込むことができません",
@@ -9313,25 +9322,12 @@
       }
     },
     "settings": {
-      "title": "ダッシュボードをカスタマイズ",
-      "preferencesTitle": "ダッシュボードの設定",
-      "tabs": {
-        "widgets": "ウィジェット",
-        "shelves": "棚"
-      },
       "widgetNames": {
         "readingStreak": "読書継続記録",
         "currentlyReading": "読書中",
         "readingGoal": "読書目標",
-        "readingDna": "読書DNA",
         "monthlyChallenge": "月間チャレンジ",
-        "highlightOfTheDay": "今日のハイライト",
-        "neglectedGems": "無視された宝石",
-        "readingRhythm": "リズムを読んでいる",
-        "diversityScore": "多様性スコア",
-        "libraryOverview": "ライブラリの概要",
-        "yearProjection": "年の投影数",
-        "longWait": "The Long Wait"
+        "highlightOfTheDay": "今日のハイライト"
       },
       "shelfNames": {
         "recentlyAdded": "最近追加された項目",
@@ -9359,21 +9355,12 @@
         "title": "ダッシュボードライブラリ",
         "description": "どのライブラリがこのダッシュボードに本を投稿し、データを読むかを選択します。",
         "allLibraries": "すべてのアクセス可能なライブラリ",
-        "summaryNone": "ライブラリが選択されていません",
-        "summaryCount": "{count, plural, one {# ライブラリ} other {# ライブラリ}}",
         "required": "少なくとも一つのライブラリを選択してください。"
       },
       "shelfRows": {
         "label": "本の行",
-        "option": "{count, plural, one {1列の本} other {#行の本}}",
-        "hint": "各棚に表示される本の行数を設定します。狭い画面には最大2つ表示されます。"
-      },
-      "reorderHintWidget": "ドラッグして並べ替えます。ウィジェットの表示/非表示を切り替えます。",
-      "reorderHintShelf": "ドラッグして並べ替えます。棚の表示/非表示を切り替えます。",
-      "smartScope": "スマートスコープ",
-      "noSmartScopes": "スマートスコープはまだありません。サイドバーから作成してください。",
-      "addShelf": "棚を追加",
-      "resetToDefaults": "既定にリセット"
+        "option": "{count, plural, one {1列の本} other {#行の本}}"
+      }
     },
     "welcome": {
       "emptyTitle": "ライブラリが空です",
@@ -9385,100 +9372,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "読書中",
-        "empty": "読書中の本はありません。本を読み始めると、ここに表示されます。",
-        "continueReading": "続きを読む"
-      },
-      "diversityScore": {
-        "title": "多様性スコア",
-        "notEnoughData": "あなたの多様性スコアを見るために少なくとも3冊の本を読んでください",
-        "booksAnalyzed": "{count,plural,one{# 本は分析され} other{# 分析された本} =0{分析された本はありません}}",
-        "subScores": {
-          "genre": "ジャンル",
-          "author": "作成者",
-          "era": "時代",
-          "language": "Lang"
-        }
+        "empty": "読書中の本はありません。本を読み始めると、ここに表示されます。"
       },
       "highlightOfTheDay": {
         "title": "今日のハイライト",
         "empty": "ここでそれらを見るために読んでいる間の章節を強調表示します"
       },
-      "libraryOverview": {
-        "title": "ライブラリの概要",
-        "empty": "ライブラリが空です。始めるには本を追加してください。",
-        "addedThisYear": "+{count} が今年追加されました",
-        "stats": {
-          "books": "本",
-          "authors": "著者",
-          "series": "シリーズ",
-          "storage": "ストレージ"
-        }
-      },
-      "longWait": {
-        "title": "The Long Wait",
-        "empty": "本が待っていません。すべてを始めました！",
-        "daysWaiting": "日を待つ",
-        "pages": "{count, plural, =0 {ページはありません} one {# ページ} other {# ページ}}",
-        "startReading": "読書を開始"
-      },
-      "monthlyChallenge": {
-        "title": "月間チャレンジ",
-        "complete": "Complete!"
-      },
-      "neglectedGems": {
-        "title": "無視された宝石",
-        "empty": "あなたの最高評価の本はすべて読まれました!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d待機中",
-        "queued": "キューに入りました",
-        "addToQueue": "キューに追加",
-        "shuffle": "シャッフル"
-      },
-      "readingDna": {
-        "title": "読書DNA",
-        "notEnoughData": "5冊以上読むと、あなたの「読書DNA」が解放されます",
-        "basedOn": "{count, plural, =0 {本がないことに基づいています} one {#本に基づいて} other {#本に基づいています}}",
-        "traits": {
-          "length": "長さ",
-          "variety": "Variety",
-          "rhythm": "リズム（リズム）",
-          "time": "時刻",
-          "speed": "速度"
-        }
-      },
       "readingGoal": {
-        "title": "{year} 年の読書目標",
-        "setGoalPrompt": "読書目標を設定して、達成状況を記録しましょう",
         "setGoal": "目標を設定",
         "booksPerYear": "年間の本数",
-        "ofGoal": "/ {goal}",
-        "percentComplete": "{percentage}% complete",
         "editGoal": "目標を編集"
-      },
-      "readingRhythm": {
-        "title": "リズムを読んでいる",
-        "empty": "あなたのリズムが形を取るのを見るために読書を開始します。",
-        "activeDays": "{count, plural, =0 {アクティブな日} one {# アクティブ日} other {# アクティブ日}}",
-        "consistency": "{activeDays} · {percent}% 一貫性",
-        "avgPerDay": "平均 {time}/日"
-      },
-      "readingStreak": {
-        "title": "読書継続記録",
-        "empty": "今日から読書を始めて、連続記録をつけましょう",
-        "streakLabel": "{count, plural, =0 {日連続} one {日連続} other {日連続}}",
-        "best": "{count,plural,one{ベスト: # 日} other{ベスト: # 日} =0{ベスト: # 日}}",
-        "lastSevenDays": "過去 7 日間"
-      },
-      "yearProjection": {
-        "title": "年の投影数",
-        "books": "本",
-        "trendUp": "トレンドアップ",
-        "trendDown": "トレンドダウン",
-        "trendSteady": "着実な速度",
-        "pages": "ページ",
-        "hours": "時間",
-        "readCount": "{count} の読み取り",
-        "daysLeft": "{count}残り日"
       }
     }
   },
@@ -12669,7 +12572,6 @@
     },
     "dashboard": {
       "customize": "ダッシュボードをカスタマイズ",
-      "allShelvesHidden": "すべての棚は隠されています。",
       "greeting": {
         "night": "おやすみなさい",
         "morning": "おはようございます",

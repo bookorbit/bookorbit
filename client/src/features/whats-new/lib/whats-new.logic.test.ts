@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isAllowedImageHost, isIconNameShape, isNewer, isSemverTag, shouldShowPopup } from './whats-new.logic'
+import { isAllowedImageHost, isIconNameShape, isNewer, isSemverTag, isWebLink, shouldShowPopup } from './whats-new.logic'
 
 describe('isSemverTag', () => {
   it('accepts release tags and rejects dev builds', () => {
@@ -60,5 +60,15 @@ describe('shouldShowPopup', () => {
     expect(shouldShowPopup({ ...base, dismissedThisSession: true })).toBe(false)
     expect(shouldShowPopup({ ...base, alreadyOpen: true })).toBe(false)
     expect(shouldShowPopup({ ...base, hasUnseen: false })).toBe(false)
+  })
+})
+
+describe('isWebLink', () => {
+  it('accepts http and https addresses only', () => {
+    expect(isWebLink('https://play.google.com/store')).toBe(true)
+    expect(isWebLink('http://example.org')).toBe(true)
+    expect(isWebLink('javascript:alert(1)')).toBe(false)
+    expect(isWebLink('mailto:a@b.c')).toBe(false)
+    expect(isWebLink('not a url')).toBe(false)
   })
 })

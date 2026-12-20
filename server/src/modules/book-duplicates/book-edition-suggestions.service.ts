@@ -30,6 +30,8 @@ function onlyOneMedium(facts: { ebook: boolean; audio: boolean }): boolean {
  * another format. Two records of one medium are another edition only when a fact both carry
  * differs; a shared ISBN, or nothing that differs, is a duplicate copy, which is not offered. Two
  * positions in one series are different volumes whatever their titles say; so are volume 1 and chapter 1.
+ * Two issues of one magazine are never editions, unless they agree on the date, or on the number while
+ * one has no date.
  */
 export function judgeEditionSuggestion(source: EditionSuggestionRow, candidate: EditionSuggestionRow): EditionSuggestionVerdict | null {
   const sourceIndex = canonicalSeriesIndex(source.series_index);
@@ -41,6 +43,11 @@ export function judgeEditionSuggestion(source: EditionSuggestionRow, candidate: 
       canonicalSeriesIndex(seriesRunOf(candidate.series_unit, candidate.series_volume_index));
   if (source.series_id !== null && source.series_id === candidate.series_id && sourceIndex && candidateIndex && differentPosition) {
     return null;
+  }
+  if (source.is_magazine && source.series_id === candidate.series_id) {
+    const dated = source.series_order_date !== null && candidate.series_order_date !== null;
+    const sameIssue = dated ? source.series_order_date === candidate.series_order_date : sourceIndex !== null && sourceIndex === candidateIndex;
+    if (!sameIssue) return null;
   }
 
   const a = toEditionFacts(source);

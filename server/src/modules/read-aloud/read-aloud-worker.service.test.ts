@@ -1,3 +1,7 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { Logger } from '@nestjs/common';
 import type { ReadAloudWorkerEvent, ReadAloudWorkerJob } from '@bookorbit/types';
 
@@ -60,12 +64,15 @@ function setup() {
         epubPath: '/library/novel/novel.epub',
         audioPaths: ['/library/novel/01.mp3'],
         workDir: `/data/read-aloud/jobs/${JOB_ID}`,
+        model: 'quartznet15x5',
       },
     }),
   };
   const publisher = {
     withHeartbeat: vi.fn().mockImplementation((_id: string, fn: () => Promise<unknown>) => fn()),
-    validate: vi.fn().mockResolvedValue({ report: REPORT_TOTALS, coverage: COVERAGE, warnings: [], requiresReview: false, outputBytes: 10 }),
+    validate: vi
+      .fn()
+      .mockResolvedValue({ report: REPORT_TOTALS, coverage: COVERAGE, warnings: [], requiresReview: false, outputBytes: 10, sourceTracks: null }),
     publish: vi.fn().mockResolvedValue(555),
   };
   const workspace = { ensure: vi.fn().mockResolvedValue(undefined), remove: vi.fn().mockResolvedValue(undefined) };
@@ -81,7 +88,8 @@ function setup() {
     activity as never,
     notifier as never,
   );
-  const run = () => (service as unknown as { process(job: unknown, device: string): Promise<void> }).process(claimed, 'cpu');
+  const run = (health = okHealth().health) =>
+    (service as unknown as { process(job: unknown, health: unknown): Promise<void> }).process(claimed, health);
   return { service, run, jobs, worker, readAloud, publisher, workspace, activity, notifier };
 }
 
@@ -122,7 +130,7 @@ describe('ReadAloudWorkerService', () => {
       expect.objectContaining({ stage: 'generating_emissions', stageDetail: { current: 2, total: 5, unit: 'track' } }),
     );
     expect(t.publisher.publish).toHaveBeenCalled();
-    expect(t.jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, [], COVERAGE);
+    expect(t.jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, [], COVERAGE, null);
     expect(t.workspace.remove).toHaveBeenCalledWith(JOB_ID);
     expect(t.notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ status: 'completed' }), 'ready');
   });
@@ -157,6 +165,7 @@ describe('ReadAloudWorkerService', () => {
       warnings: ['unmatched_text'],
       requiresReview: true,
       outputBytes: 10,
+      sourceTracks: null,
     });
     await drive(t.run());
 
@@ -175,13 +184,14 @@ describe('ReadAloudWorkerService', () => {
       warnings: ['unmatched_text'],
       requiresReview: true,
       outputBytes: 10,
+      sourceTracks: null,
     });
     const approved = jobRow({ status: 'processing', stage: 'preparing_audio', attemptCount: 1, publishApproved: true });
     await drive((t.service as unknown as { process(job: unknown, device: string): Promise<void> }).process(approved, 'cpu'));
 
     expect(t.jobs.markAwaitingReview).not.toHaveBeenCalled();
     expect(t.publisher.publish).toHaveBeenCalled();
-    expect(t.jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, ['unmatched_text'], COVERAGE);
+    expect(t.jobs.complete).toHaveBeenCalledWith(JOB_ID, 555, REPORT_TOTALS, ['unmatched_text'], COVERAGE, null);
     expect(t.notifier.notify).not.toHaveBeenCalledWith(expect.anything(), 'needs_review');
   });
 
@@ -265,6 +275,27 @@ describe('ReadAloudWorkerService', () => {
     expect(t.notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }), 'failed');
   });
 
+  it('fails an MMS job without contacting a worker that predates MMS, and keeps the work for a retry', async () => {
+    const t = setup();
+    const context = await t.readAloud.resolveProcessingContext();
+    t.readAloud.resolveProcessingContext.mockResolvedValue({ ...context, request: { ...context.request, model: 'mms' } });
+    await drive(t.run());
+
+    expect(t.worker.start).not.toHaveBeenCalled();
+    expect(t.jobs.fail).toHaveBeenCalledWith(JOB_ID, 'worker_incompatible', expect.stringContaining('mms'), expect.any(Date));
+    expect(t.workspace.remove).not.toHaveBeenCalled();
+  });
+
+  it('sends an MMS job to a worker that runs MMS', async () => {
+    const t = setup();
+    const context = await t.readAloud.resolveProcessingContext();
+    t.readAloud.resolveProcessingContext.mockResolvedValue({ ...context, request: { ...context.request, model: 'mms' } });
+    t.worker.status.mockResolvedValueOnce(workerJob({ status: 'failed', errorCode: 'inference_failed', error: 'stop here' }));
+    await drive(t.run(okHealth({ models: ['quartznet15x5', 'mms'] }).health));
+
+    expect(t.worker.start).toHaveBeenCalledWith(expect.objectContaining({ model: 'mms' }));
+  });
+
   it('drops the work for failures a retry cannot fix', async () => {
     const t = setup();
     t.worker.start.mockRejectedValue(new WorkerRejectedError('invalid_source', 'not a regular file'));
@@ -296,6 +327,57 @@ describe('ReadAloudWorkerService', () => {
       expect(t.workspace.remove).not.toHaveBeenCalled();
     },
   );
+
+  describe('when the worker reports a source as missing', () => {
+    let library: string;
+
+    beforeEach(async () => {
+      library = await mkdtemp(join(tmpdir(), 'read-aloud-sources-'));
+      await writeFile(join(library, 'novel.epub'), 'epub');
+      await writeFile(join(library, '01.mp3'), 'audio');
+    });
+
+    afterEach(async () => {
+      await rm(library, { recursive: true, force: true });
+    });
+
+    function useSources(t: ReturnType<typeof setup>, audio = '01.mp3') {
+      t.readAloud.resolveProcessingContext.mockResolvedValue({
+        user: OWNER,
+        request: { jobId: JOB_ID, epubPath: join(library, 'novel.epub'), audioPaths: [join(library, audio)], model: 'quartznet15x5' },
+      });
+    }
+
+    it('blames the library mount when the server can still see every source', async () => {
+      const t = setup();
+      useSources(t);
+      t.worker.start.mockRejectedValue(new WorkerRejectedError('source_missing', 'The EPUB does not exist'));
+      await drive(t.run());
+
+      expect(t.jobs.fail).toHaveBeenCalledWith(JOB_ID, 'library_not_mounted', 'The EPUB does not exist', expect.any(Date));
+      expect(t.activity.record).toHaveBeenCalledWith(JOB_ID, 'error', null, 'library_not_mounted');
+      expect(t.workspace.remove).not.toHaveBeenCalled();
+    });
+
+    it('does the same when the library drops while the job runs, and keeps the work', async () => {
+      const t = setup();
+      useSources(t);
+      t.worker.start.mockResolvedValue(workerJob({ status: 'failed', errorCode: 'source_missing', error: 'The audio file 1 does not exist' }));
+      await drive(t.run());
+
+      expect(t.jobs.fail).toHaveBeenCalledWith(JOB_ID, 'library_not_mounted', 'The audio file 1 does not exist', expect.any(Date));
+      expect(t.workspace.remove).not.toHaveBeenCalled();
+    });
+
+    it('still reports a missing file when the server cannot see it either', async () => {
+      const t = setup();
+      useSources(t, 'gone.mp3');
+      t.worker.start.mockRejectedValue(new WorkerRejectedError('source_missing', 'The audio file 1 does not exist'));
+      await drive(t.run());
+
+      expect(t.jobs.fail).toHaveBeenCalledWith(JOB_ID, 'source_missing', 'The audio file 1 does not exist', expect.any(Date));
+    });
+  });
 
   it('stops the worker when the user cancels mid-run', async () => {
     const t = setup();
@@ -354,7 +436,14 @@ describe('ReadAloudWorkerService', () => {
       t.worker.status.mockResolvedValueOnce(workerJob({ status: 'completed', stage: 'validating', progress: 100 }));
       t.publisher.validate.mockImplementation(() => {
         cancelled = true;
-        return Promise.resolve({ report: REPORT_TOTALS, coverage: COVERAGE, warnings: [], requiresReview: false, outputBytes: 10 });
+        return Promise.resolve({
+          report: REPORT_TOTALS,
+          coverage: COVERAGE,
+          warnings: [],
+          requiresReview: false,
+          outputBytes: 10,
+          sourceTracks: null,
+        });
       });
       t.jobs.isCancellationRequested.mockImplementation(() => Promise.resolve(cancelled));
       t.jobs.beginPublishing.mockImplementation(() => Promise.resolve(cancelled ? null : jobRow({ status: 'processing', stage: 'publishing' })));
@@ -549,6 +638,21 @@ describe('ReadAloudWorkerService', () => {
 
       expect(t.worker.cancel).not.toHaveBeenCalled();
       expect(t.jobs.claimNext).toHaveBeenCalled();
+    });
+
+    it('checks the claimed job against the refreshed health, not the stale one', async () => {
+      const t = setup();
+      const context = await t.readAloud.resolveProcessingContext();
+      t.readAloud.resolveProcessingContext.mockResolvedValue({ ...context, request: { ...context.request, model: 'mms' } });
+      t.worker.status.mockResolvedValueOnce(workerJob({ status: 'failed', errorCode: 'inference_failed', error: 'stop here' }));
+      t.worker.healthState
+        .mockResolvedValueOnce(okHealth({ activeJobId: RUNNING }))
+        .mockResolvedValue(okHealth({ models: ['quartznet15x5', 'mms'] }));
+      t.jobs.findById.mockResolvedValue(jobRow({ id: RUNNING, status: 'completed' }));
+      await t.service.tick();
+      for (let step = 0; step < 50 && t.service.currentJobId !== null; step++) await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(t.worker.start).toHaveBeenCalledWith(expect.objectContaining({ model: 'mms' }));
     });
   });
 });

@@ -90,8 +90,9 @@ function makeService(selectQueue: unknown[] = [], queryBuilderOverrides: Record<
     ...queryBuilderOverrides,
   };
   const collectionRepository = new OpdsCollectionRepository(db as never);
-  const service = new OpdsBookService(db as never, queryBuilder as never, collectionRepository, makeScope());
-  return { service, db, queryBuilder, collectionRepository };
+  const userPreferences = { getTitleOrderMode: vi.fn().mockResolvedValue('library') };
+  const service = new OpdsBookService(db as never, queryBuilder as never, collectionRepository, makeScope(), userPreferences as never);
+  return { service, db, queryBuilder, collectionRepository, userPreferences };
 }
 
 function collectValues(value: unknown, seen = new WeakSet<object>()): unknown[] {
@@ -471,7 +472,7 @@ describe('OpdsBookService', () => {
     });
 
     expect(explicitPaginatedSpy).toHaveBeenCalledTimes(1);
-    expect((explicitPaginatedSpy.mock.calls[0] as unknown[])[5]).toEqual({ contextSeries: { seriesId: 42 } });
+    expect((explicitPaginatedSpy.mock.calls[0] as unknown[])[5]).toEqual({ contextSeries: { seriesId: 42 }, titleOrder: 'library' });
     expect(collectValues((explicitPaginatedSpy.mock.calls[0] as unknown[])[0])).toContain(42);
 
     const legacy = makeService();
@@ -481,7 +482,7 @@ describe('OpdsBookService', () => {
     legacyAccessSpy.mockResolvedValueOnce([1]);
     await legacy.service.getBooksPage(7, 'series_asc', 1, 20, { series: 'series:99' });
 
-    expect((legacyPaginatedSpy.mock.calls[0] as unknown[])[5]).toEqual({ contextSeries: { seriesId: 99 } });
+    expect((legacyPaginatedSpy.mock.calls[0] as unknown[])[5]).toEqual({ contextSeries: { seriesId: 99 }, titleOrder: 'library' });
     expect(collectValues((legacyPaginatedSpy.mock.calls[0] as unknown[])[0])).toContain(99);
   });
 
@@ -493,7 +494,7 @@ describe('OpdsBookService', () => {
     accessSpy.mockResolvedValueOnce([1]);
     await service.getBooksPage(7, 'series_asc', 1, 20, { series: ' Dune Saga ' });
 
-    expect((paginatedSpy.mock.calls[0] as unknown[])[5]).toEqual({ contextSeries: { normalizedName: 'dune saga' } });
+    expect((paginatedSpy.mock.calls[0] as unknown[])[5]).toEqual({ contextSeries: { normalizedName: 'dune saga' }, titleOrder: 'library' });
     expect(collectValues((paginatedSpy.mock.calls[0] as unknown[])[0])).toContain('dune saga');
   });
 
@@ -532,7 +533,161 @@ describe('OpdsBookService', () => {
     expect(chain.from).toHaveBeenCalledWith(bookSeries);
     expect(chain.innerJoin).toHaveBeenCalledWith(bookSeriesMemberships, expect.anything());
     expect(collectValues(chain.where.mock.calls[0]?.[0])).toEqual(expect.arrayContaining([1, '%war%']));
-    expect(orderText(chain)).toBe('"book_series"."name" ASC, "book_series"."id" ASC');
+    expect(orderText(chain)).toBe('"book_series"."sort_name_key" COLLATE "C" ASC NULLS LAST, "book_series"."id" ASC');
+  });
+
+  describe('title order', () => {
+    it.each([
+      ['library', 'name', '"book_series"."sort_name_key" COLLATE "C" ASC NULLS LAST, "book_series"."id" ASC'],
+      ['library', 'name_desc', '"book_series"."sort_name_key" COLLATE "C" DESC NULLS LAST, "book_series"."id" ASC'],
+      ['library', 'books', 'count(DISTINCT "books"."id") DESC, "book_series"."sort_name_key" COLLATE "C" ASC NULLS LAST, "book_series"."id" ASC'],
+      ['original', 'name', '"book_series"."name_key" COLLATE "C" ASC NULLS LAST, "book_series"."id" ASC'],
+      ['original', 'name_desc', '"book_series"."name_key" COLLATE "C" DESC NULLS LAST, "book_series"."id" ASC'],
+      ['original', 'books', 'count(DISTINCT "books"."id") DESC, "book_series"."name_key" COLLATE "C" ASC NULLS LAST, "book_series"."id" ASC'],
+    ] as const)('orders the %s series page %s on the key of the reader mode', async (mode, sort, expected) => {
+      const { service, db, userPreferences } = makeService();
+      userPreferences.getTitleOrderMode.mockResolvedValue(mode);
+      vi.spyOn(service, 'getAccessibleLibraryIds').mockResolvedValueOnce([1]);
+
+      await service.getDistinctSeriesPage(7, { limit: 12, offset: 0, sort });
+
+      expect(userPreferences.getTitleOrderMode).toHaveBeenCalledWith(7);
+      expect(orderText(selectChains(db)[1]!)).toBe(expected);
+    });
+
+    it.each([
+      ['library', 'COALESCE("book_series"."sort_name", "book_series"."name")'],
+      ['original', '"book_series"."name"'],
+    ] as const)('files the series rail letters under the %s text, skipping leading punctuation like the key', async (mode, text) => {
+      const { service, db, userPreferences } = makeService();
+      userPreferences.getTitleOrderMode.mockResolvedValue(mode);
+      vi.spyOn(service, 'getAccessibleLibraryIds').mockResolvedValueOnce([1]);
+
+      await service.getDistinctSeriesPage(7, { limit: 12, offset: 0 });
+
+      const letter = renderSql((selectFields(db, 0) as { letter: { getSQL(): SQL } }).letter).sql;
+      expect(letter).toContain(`regexp_replace(btrim(public.bookorbit_unaccent(${text})), '^[^[:alnum:]]+', '')`);
+      expect(orderText(selectChains(db)[1]!)).toContain(mode === 'library' ? 'sort_name_key' : 'name_key');
+    });
+
+    it.each([
+      ['library', '"book_series"."sort_name_key"'],
+      ['original', '"book_series"."name_key"'],
+    ] as const)('orders the flat series list on the %s key', async (mode, key) => {
+      const { service, db, userPreferences } = makeService([[{ id: 42, name: 'Dune', bookCount: 2 }]]);
+      userPreferences.getTitleOrderMode.mockResolvedValue(mode);
+      vi.spyOn(service, 'getAccessibleLibraryIds').mockResolvedValueOnce([1]);
+
+      await service.getDistinctSeries(7);
+
+      expect(userPreferences.getTitleOrderMode).toHaveBeenCalledWith(7);
+      expect(orderText(selectChains(db)[0]!)).toBe(`${key} COLLATE "C" ASC NULLS LAST, "book_series"."id"`);
+    });
+
+    it.each(['library', 'original'] as const)('hands the %s mode to the catalog page only for the sorts that read it', async (mode) => {
+      const { service, userPreferences } = makeService();
+      userPreferences.getTitleOrderMode.mockResolvedValue(mode);
+      vi.spyOn(service, 'getAccessibleLibraryIds').mockResolvedValue([1]);
+      const pageSpy = vi.spyOn(testable(service), 'paginatedBookQuery').mockResolvedValue({ entries: [], total: 0 });
+
+      for (const sortOrder of [
+        'title_asc',
+        'title_desc',
+        'author_asc',
+        'author_desc',
+        'published_asc',
+        'published_desc',
+        'series_asc',
+        'series_desc',
+      ]) {
+        await service.getBooksPage(7, sortOrder as never, 1, 20);
+      }
+      expect(pageSpy.mock.calls.map((call) => (call[5] as { titleOrder?: string }).titleOrder)).toEqual(Array(8).fill(mode));
+
+      pageSpy.mockClear();
+      userPreferences.getTitleOrderMode.mockClear();
+      for (const sortOrder of [
+        'recent',
+        'recent_asc',
+        'updated',
+        'updated_asc',
+        'recently_read',
+        'recently_read_asc',
+        'last_read',
+        'last_read_asc',
+      ]) {
+        await service.getBooksPage(7, sortOrder as never, 1, 20);
+      }
+      expect(userPreferences.getTitleOrderMode).not.toHaveBeenCalled();
+      expect(pageSpy.mock.calls.every((call) => (call[5] as { titleOrder?: string }).titleOrder === undefined)).toBe(true);
+    });
+
+    it.each([
+      ['title_asc', 'library', '"book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC'],
+      ['title_desc', 'library', '"book_metadata"."sort_title_key" COLLATE "C" DESC NULLS LAST, "books"."id" ASC'],
+      ['title_asc', 'original', '"book_metadata"."title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC'],
+      ['title_desc', 'original', '"book_metadata"."title_key" COLLATE "C" DESC NULLS LAST, "books"."id" ASC'],
+      [
+        'author_asc',
+        'original',
+        '"books"."primary_author_sort_name" ASC NULLS LAST, "book_metadata"."title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC',
+      ],
+      [
+        'published_desc',
+        'original',
+        'coalesce("book_metadata"."published_date", make_date("book_metadata"."published_year", 1, 1)) DESC NULLS LAST, "book_metadata"."title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC',
+      ],
+    ] as const)('orders %s on the %s title key', async (sortOrder, mode, expected) => {
+      const { service, db } = makeService([[], [{ total: 0 }]]);
+
+      await testable(service).paginatedBookQuery({ kind: 'where' }, sortOrder, 1, 25, 7, { titleOrder: mode });
+
+      expect(orderText(selectChains(db)[0]!)).toBe(expected);
+    });
+
+    it.each([
+      ['library', '(SELECT "book_series"."sort_name_key" FROM "book_series" WHERE "book_series"."id" = "book_metadata"."series_id")'],
+      ['original', '(SELECT "book_series"."name_key" FROM "book_series" WHERE "book_series"."id" = "book_metadata"."series_id")'],
+    ] as const)('orders series_asc and series_desc by the %s series key, keeping the series together', async (mode, key) => {
+      const { service, db } = makeService([[], [{ total: 0 }], [], [{ total: 0 }]]);
+
+      await testable(service).paginatedBookQuery({ kind: 'where' }, 'series_asc', 1, 25, 7, { titleOrder: mode });
+      await testable(service).paginatedBookQuery({ kind: 'where' }, 'series_desc', 1, 25, 7, { titleOrder: mode });
+
+      const [ascending, descending] = [orderText(selectChains(db)[0]!), orderText(selectChains(db)[2]!)];
+      expect(ascending.startsWith(`${key} COLLATE "C" ASC NULLS LAST, "book_metadata"."series_id" ASC NULLS LAST, `)).toBe(true);
+      expect(descending.startsWith(`${key} COLLATE "C" DESC NULLS LAST, "book_metadata"."series_id" DESC NULLS LAST, `)).toBe(true);
+    });
+
+    it.each([
+      ['library', 'sort_title_key'],
+      ['original', 'title_key'],
+    ] as const)('breaks ties inside a series on the %s title key after its position order', async (mode, column) => {
+      const { service, db } = makeService([[], [{ total: 0 }]]);
+
+      await testable(service).paginatedBookQuery({ kind: 'where' }, 'series_asc', 1, 25, 7, { titleOrder: mode, contextSeries: { seriesId: 42 } });
+
+      const order = orderText(selectChains(db)[0]!);
+      expect(order).toMatch(new RegExp(`^\\(CASE WHEN "book_series_memberships"`));
+      expect(order.endsWith(`"book_metadata"."${column}" COLLATE "C" ASC NULLS LAST, "books"."id" ASC`)).toBe(true);
+    });
+
+    it.each([
+      ['library', 'COALESCE("book_metadata"."sort_title", "book_metadata"."title")', 'sort_title_key'],
+      ['original', '"book_metadata"."title"', 'title_key'],
+    ] as const)('numbers the title rail by the %s text and the order of the page', async (mode, text, column) => {
+      const { service, db, userPreferences } = makeService([[], []]);
+      userPreferences.getTitleOrderMode.mockResolvedValue(mode);
+      vi.spyOn(service, 'getAccessibleLibraryIds').mockResolvedValueOnce([1]);
+
+      await service.getBookJumpBuckets(7, 'title_asc', { libraryId: 1 });
+
+      const ranked = selectFields(db, 0) as { letter: { getSQL(): SQL }; rn: { getSQL(): SQL } };
+      expect(renderSql(ranked.letter).sql).toContain(`regexp_replace(btrim(public.bookorbit_unaccent(${text})), '^[^[:alnum:]]+', '')`);
+      expect(renderSql(ranked.rn).sql).toBe(
+        `(row_number() OVER (ORDER BY "book_metadata"."${column}" COLLATE "C" ASC NULLS LAST, "books"."id" ASC) - 1)::int`,
+      );
+    });
   });
 
   describe('catalog list pages', () => {
@@ -705,12 +860,12 @@ describe('OpdsBookService', () => {
       );
       const ranked = selectFields(db, 3) as { rn: { getSQL(): SQL } };
       expect(renderSql(ranked.rn).sql).toContain(
-        `PARTITION BY "book_series_memberships"."series_id" ORDER BY (CASE WHEN "book_series_memberships"."series_unit" IN ('chapter', 'issue') THEN 1 ELSE 0 END) ASC, ARRAY[`,
+        `PARTITION BY "book_series_memberships"."series_id" ORDER BY (CASE WHEN "book_series_memberships"."series_unit" IN ('chapter', 'issue') THEN 1 WHEN "book_series_memberships"."series_unit" IS NULL AND "book_series_memberships"."series_index" IS NULL THEN 2 ELSE 0 END) ASC, "book_series_memberships"."series_order_date" ASC, ARRAY[`,
       );
       expect(renderSql(ranked.rn).sql).toContain(
         `"book_series_memberships"."series_volume_index" IS NULL THEN NULL WHEN strpos("book_series_memberships"."series_volume_index"::text, '.') = 0`,
       );
-      expect(renderSql(ranked.rn).sql).toContain('"book_metadata"."title" ASC NULLS LAST, "books"."id" ASC');
+      expect(renderSql(ranked.rn).sql).toContain('"book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC');
       const outer = renderSql(selectChains(db)[4]!.where.mock.calls[0]![0]);
       expect(outer.sql).toMatch(/ <= \$2$/);
       expect(outer.params[1]).toBe(40);
@@ -778,17 +933,25 @@ describe('OpdsBookService', () => {
     });
 
     it.each([
-      ['title_asc', '"book_metadata"."title"', '"book_metadata"."title" ASC NULLS LAST, "books"."id" ASC'],
-      ['title_desc', '"book_metadata"."title"', '"book_metadata"."title" DESC NULLS LAST, "books"."id" ASC'],
+      [
+        'title_asc',
+        'public.bookorbit_unaccent(COALESCE("book_metadata"."sort_title", "book_metadata"."title"))',
+        '"book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC',
+      ],
+      [
+        'title_desc',
+        'public.bookorbit_unaccent(COALESCE("book_metadata"."sort_title", "book_metadata"."title"))',
+        '"book_metadata"."sort_title_key" COLLATE "C" DESC NULLS LAST, "books"."id" ASC',
+      ],
       [
         'author_asc',
-        '"books"."primary_author_sort_name"',
-        '"books"."primary_author_sort_name" ASC NULLS LAST, "book_metadata"."title" ASC NULLS LAST, "books"."id" ASC',
+        'btrim("books"."primary_author_sort_name")',
+        '"books"."primary_author_sort_name" ASC NULLS LAST, "book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC',
       ],
       [
         'author_desc',
-        '"books"."primary_author_sort_name"',
-        '"books"."primary_author_sort_name" DESC NULLS LAST, "book_metadata"."title" ASC NULLS LAST, "books"."id" ASC',
+        'btrim("books"."primary_author_sort_name")',
+        '"books"."primary_author_sort_name" DESC NULLS LAST, "book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC',
       ],
     ] as const)('numbers %s book buckets with the page order', async (sortOrder, key, order) => {
       const { service, db } = makeService([
@@ -805,7 +968,7 @@ describe('OpdsBookService', () => {
         { key: 'B', index: 2 },
       ]);
       const ranked = selectFields(db, 0) as { letter: { getSQL(): SQL }; rn: { getSQL(): SQL } };
-      expect(renderSql(ranked.letter).sql).toContain(`btrim(${key})`);
+      expect(renderSql(ranked.letter).sql).toContain(key);
       expect(renderSql(ranked.rn).sql).toBe(`(row_number() OVER (ORDER BY ${order}) - 1)::int`);
       expect(orderText(selectChains(db)[1]!)).toMatch(/^min\(/);
     });
@@ -816,7 +979,9 @@ describe('OpdsBookService', () => {
       await testable(service).paginatedBookQuery({ kind: 'where' }, 'author_asc', 1, 25, 7);
 
       const page = selectChains(db)[0]!;
-      expect(orderText(page)).toBe('"books"."primary_author_sort_name" ASC NULLS LAST, "book_metadata"."title" ASC NULLS LAST, "books"."id" ASC');
+      expect(orderText(page)).toBe(
+        '"books"."primary_author_sort_name" ASC NULLS LAST, "book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC',
+      );
       expect(page.groupBy).not.toHaveBeenCalled();
     });
   });
@@ -921,6 +1086,24 @@ describe('OpdsBookService', () => {
   });
 
   it.each([
+    ['series_asc', 'ASC', 'ASC'],
+    ['series_desc', 'DESC', 'DESC'],
+  ] as const)('sorts %s by the date of an issue before its number', async (sortOrder, nameDirection, direction) => {
+    const { service, db } = makeService([[], [{ total: 0 }]]);
+
+    await testable(service).paginatedBookQuery({ kind: 'where' }, sortOrder, 1, 25, 7);
+
+    const order = orderText(selectChains(db)[0]!);
+    expect(order).toMatch(new RegExp(`^\\(SELECT "book_series"."sort_name_key" FROM "book_series" .*\\) COLLATE "C" ${nameDirection} NULLS LAST`));
+    const [date, number] = [
+      order.indexOf(`"book_metadata"."series_order_date" ${direction}`),
+      order.indexOf('split_part("book_metadata"."series_volume_index"'),
+    ];
+    expect(date).toBeGreaterThan(0);
+    expect(number).toBeGreaterThan(date);
+  });
+
+  it.each([
     ['published_asc', 'ASC'],
     ['published_desc', 'DESC'],
   ] as const)('sorts %s by full date, then year fallback, with undated books last and stable ties', async (sortOrder, direction) => {
@@ -929,7 +1112,7 @@ describe('OpdsBookService', () => {
     await testable(service).paginatedBookQuery({ kind: 'where' }, sortOrder, 1, 25, 7);
 
     expect(orderText(selectChains(db)[0]!)).toBe(
-      `coalesce("book_metadata"."published_date", make_date("book_metadata"."published_year", 1, 1)) ${direction} NULLS LAST, "book_metadata"."title" ASC NULLS LAST, "books"."id" ASC`,
+      `coalesce("book_metadata"."published_date", make_date("book_metadata"."published_year", 1, 1)) ${direction} NULLS LAST, "book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST, "books"."id" ASC`,
     );
   });
 

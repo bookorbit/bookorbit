@@ -1,5 +1,7 @@
 import { createHash } from 'crypto';
 
+import { AiJobPause, AiUnitSkipped } from '../../ai-jobs/ai-feature';
+import { AiError } from '../../ai-jobs/ai-jobs.ports';
 import { parseJsonReply } from './json-reply';
 import { labReplay } from './lab-replay.testing';
 import { mergeNames } from './merge-step';
@@ -36,7 +38,7 @@ const cabman = (chapter3: string) =>
 
 describe('review prompt', () => {
   it('is the pinned prompt: a change to it bumps the step version', () => {
-    expect(createHash('sha256').update(REVIEW_SYSTEM).digest('hex').slice(0, 16)).toBe('b4e3c11edea4586e');
+    expect(createHash('sha256').update(REVIEW_SYSTEM).digest('hex').slice(0, 16)).toBe('0cf894a7cc2b1774');
   });
 
   it('asks to join the marked lines of one narrator under several names', () => {
@@ -222,25 +224,90 @@ describe('applyReview', () => {
   });
 
   it('names a cast entity after the member with the most passages, which the others join', () => {
-    const { id, review } = book([['Jeff ran.'], ['Hope ran.'], ['Hope sat.']], {
+    const { id, review } = book([['Jeff ran.'], ['Jeff Hope ran.'], ['Jeff Hope sat.']], {
       c1p1: [['Jeff']],
-      c2p1: [['Hope']],
-      c3p1: [['Hope']],
+      c2p1: [['Jeff Hope']],
+      c3p1: [['Jeff Hope']],
     });
-    const result = review([{ ids: [id('Jeff'), id('Hope')] }]);
-    expect(result.cast).toEqual([{ id: id('Hope'), name: 'Hope', kind: 'character', members: [id('Hope'), id('Jeff')] }]);
-    expect(result.joins).toMatchObject([{ member: id('Jeff'), into: id('Hope'), chapter: 2, reveal: false }]);
+    const result = review([{ ids: [id('Jeff'), id('Jeff Hope')] }]);
+    expect(result.cast).toEqual([{ id: id('Jeff Hope'), name: 'Jeff Hope', kind: 'character', members: [id('Jeff Hope'), id('Jeff')] }]);
+    expect(result.joins).toMatchObject([{ member: id('Jeff'), into: id('Jeff Hope'), chapter: 2, reveal: false }]);
+  });
+});
+
+describe('applyReview evidence for a group that is not a reveal', () => {
+  const bennets = (texts: string[][], entries: Record<string, SyntheticEntry[]>) => book(texts, entries);
+
+  it('keeps a title and surname apart from a full name when several people carry the surname and the chapters list both', () => {
+    const { id, review } = bennets([['Mr. Bennet read. Jane Bennet and Lydia Bennet sat.']], {
+      c1p1: [['Mr. Bennet'], ['Jane Bennet'], ['Lydia Bennet']],
+    });
+    const result = review([{ ids: [id('Jane Bennet'), id('Mr. Bennet')], from: 1 }]);
+    expect(result.joins).toEqual([]);
+    expect(result.blocked).toEqual([{ id: id('Mr. Bennet'), reason: 'another-person' }]);
+  });
+
+  it('still joins them when the surname is carried by one person, or the chapters never list both together', () => {
+    const one = bennets([['Mr. Bennet read. Thomas Bennet sat.']], { c1p1: [['Mr. Bennet'], ['Thomas Bennet']] });
+    expect(one.review([{ ids: [one.id('Thomas Bennet'), one.id('Mr. Bennet')], from: 1 }]).joins).toHaveLength(1);
+    const apart = bennets([['Mr. Bennet read.'], ['Thomas Bennet and Lydia Bennet sat.']], {
+      c1p1: [['Mr. Bennet']],
+      c2p1: [['Thomas Bennet'], ['Lydia Bennet']],
+    });
+    expect(apart.review([{ ids: [apart.id('Thomas Bennet'), apart.id('Mr. Bennet')], from: 2 }]).joins).toHaveLength(1);
+  });
+
+  it('keeps two full names with the same first name and different family names apart', () => {
+    const { id, review } = bennets([['George Wickham spoke.'], ['George Darcy rode.']], {
+      c1p1: [['George Wickham']],
+      c2p1: [['George Darcy']],
+    });
+    const result = review([{ ids: [id('George Wickham'), id('George Darcy')], from: 2 }]);
+    expect(result.joins).toEqual([]);
+    expect(result.blocked.map((item) => item.reason)).toEqual(['another-person']);
+  });
+
+  it('keeps names that share no word apart, unless the text says one is the other', () => {
+    const entries = { c1p1: [['Colonel Fitzwilliam'] as SyntheticEntry], c2p1: [['Charlotte Lucas'] as SyntheticEntry] };
+    const plain = bennets([['Colonel Fitzwilliam rode.'], ['Charlotte Lucas sat.']], entries);
+    const result = plain.review([{ ids: [plain.id('Colonel Fitzwilliam'), plain.id('Charlotte Lucas')], from: 2 }]);
+    expect(result.joins).toEqual([]);
+    expect(result.blocked.map((item) => item.reason).sort()).toEqual(['no-name-link', 'no-name-link']);
+
+    const near = bennets([['Colonel Fitzwilliam rode.'], ['Charlotte Lucas, known as Colonel Fitzwilliam, sat.']], entries);
+    const cued = near.review([{ ids: [near.id('Colonel Fitzwilliam'), near.id('Charlotte Lucas')], from: 2 }]);
+    expect(cued.joins).toHaveLength(1);
+    expect(cued.blocked).toEqual([]);
+  });
+
+  it('leaves a reveal to its quote, whatever the names', () => {
+    const { id, review } = bennets([['Strider sat.'], ['Aragorn rose.'], ['Strider was Aragorn all along.']], {
+      c1p1: [['Strider']],
+      c2p1: [['Aragorn']],
+      c3p1: [['Strider'], ['Aragorn']],
+    });
+    expect(review([{ ids: [id('Strider'), id('Aragorn')], from: 3 }]).joins).toHaveLength(1);
   });
 });
 
 describe('reviewAiStep', () => {
+  function threeBatches(reply: Parameters<typeof fakeStepContext>[1]) {
+    const names = ['Jeff', 'Jefferson Hope', 'Pat', 'Patrick Burns', 'Liz', 'Liza Stone'];
+    // Pad the descriptions so only two entries fit per request at the production context size.
+    const description = 'x'.repeat(90_000);
+    const { text, merge } = book([[names.join(' ')]], {
+      c1p1: names.map((name) => [name, [], 'character', description]),
+    });
+    return fakeStepContext({ text: { book: text }, merge: { book: merge } }, reply);
+  }
+
   it('reviews the cast on the careful slot and applies the answer', async () => {
     const { text, merge, id } = cabman('Holmes laughed.');
     const ctx = fakeStepContext({ text: { book: text }, merge: { book: merge } }, () =>
       JSON.stringify({ groups: [{ ids: [id('Jeff'), id('Jefferson Hope')], from: 2 }] }),
     );
     const step = reviewAiStep();
-    expect(step).toMatchObject({ id: 'review', version: 2, slot: 'careful', dependsOn: ['text', 'merge'] });
+    expect(step).toMatchObject({ id: 'review', version: 4, slot: 'careful', dependsOn: ['text', 'merge'] });
     expect(step.units(ctx)).toEqual([{ id: 'cast' }]);
     expect(step.fingerprint(ctx, { id: 'cast' })).toMatch(/^[0-9a-f]{64}$/);
     const result = await step.run(ctx, { id: 'cast' });
@@ -253,6 +320,51 @@ describe('reviewAiStep', () => {
     const { text, merge } = cabman('Holmes laughed.');
     const ctx = fakeStepContext({ text: { book: text }, merge: { book: merge } }, () => '{"answer": "none"}');
     await expect(reviewAiStep().run(ctx, { id: 'cast' })).rejects.toMatchObject({ reason: 'invalid-json' });
+    expect(ctx.requests).toHaveLength(2);
+  });
+
+  it.each([
+    ['truncated JSON', '{"groups":[{"ids":[2,3]},{"ids":[2,2]},', 4],
+    ['output limit', new AiError('too-long'), 3],
+    ['invalid provider JSON', new AiError('invalid-json'), 3],
+  ] as const)('keeps both surrounding batches after %s and leaves the missing pair apart', async (_, failure, calls) => {
+    const ctx = threeBatches(({ user }) => {
+      if (user.startsWith('2 |')) return failure;
+      const ids = user.startsWith('0 |') ? [0, 1] : [4, 5];
+      return JSON.stringify({ groups: [{ ids }, { ids: [ids[0], ids[0]] }] });
+    });
+    const result = await reviewAiStep().run(ctx, { id: 'cast' });
+    expect(ctx.requests).toHaveLength(calls);
+    expect(result).toMatchObject({
+      groups: [{ ids: [0, 1] }, { ids: [4, 5] }],
+      cast: [{ members: [0, 1] }, { members: [2] }, { members: [3] }, { members: [4, 5] }],
+    });
+  });
+
+  it('counts a valid empty answer as a reviewed batch even when every other batch fails', async () => {
+    const ctx = threeBatches((_, index) => (index === 1 ? '{"groups":[]}' : new AiError('too-long')));
+    const result = await reviewAiStep().run(ctx, { id: 'cast' });
+    expect(result).toMatchObject({ groups: [], joins: [] });
+    expect(ctx.requests).toHaveLength(3);
+  });
+
+  it('still leaves the review out when every batch fails', async () => {
+    const ctx = threeBatches(() => new AiError('too-long'));
+    await expect(reviewAiStep().run(ctx, { id: 'cast' })).rejects.toMatchObject({ code: 'too-long' });
+    expect(ctx.requests).toHaveLength(3);
+  });
+
+  it.each([
+    new AiJobPause('over-estimate'),
+    new AiError('cancelled'),
+    new AiError('provider-down'),
+    new AiUnitSkipped('refused'),
+    new AiUnitSkipped('filtered'),
+    new Error('unexpected failure'),
+  ])('propagates $message immediately even after a successful batch', async (error) => {
+    const ctx = threeBatches((_, index) => (index === 0 ? '{"groups":[]}' : error));
+    await expect(reviewAiStep().run(ctx, { id: 'cast' })).rejects.toBe(error);
+    expect(ctx.requests).toHaveLength(2);
   });
 });
 

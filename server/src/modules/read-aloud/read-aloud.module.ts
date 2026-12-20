@@ -41,5 +41,6 @@ import { ReadAloudWorkspace } from './read-aloud-workspace.service';
     ReadAloudWorkspace,
     ReadAlongJobSource,
   ],
+  exports: [ReadAloudService],
 })
 export class ReadAloudModule {}

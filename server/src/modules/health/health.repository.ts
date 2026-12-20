@@ -16,4 +16,13 @@ export class HealthRepository {
   async pingDatabase(): Promise<void> {
     await this.db.execute(DATABASE_PING_QUERY);
   }
+
+  async readDatabaseCollation() {
+    const { rows } = await this.db.execute<{ stored: string | null; actual: string | null }>(sql`
+      SELECT datcollversion AS stored, pg_catalog.pg_database_collation_actual_version(oid) AS actual
+      FROM pg_catalog.pg_database
+      WHERE datname = current_database()
+    `);
+    return rows[0];
+  }
 }

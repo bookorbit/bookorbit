@@ -7,6 +7,7 @@ import type {
   ReadAloudWarningCode,
 } from '@bookorbit/types';
 import { READ_ALOUD_OUTSIDE_TITLES_SHOWN, readAloudChapterLabel } from '@bookorbit/types';
+import type { ReadAloudSourceTrack } from '../../db/schema';
 
 const SUMMARY_KEYS: (keyof ReadAloudReportSummary)[] = [
   'sentences',
@@ -62,10 +63,11 @@ export type ParsedReport = {
   chapters: ReadAloudChapterReport[];
   /** Null when the report has no usable track list, which keeps every unaligned track up for review. */
   tracks: ReadAloudTrackReport[] | null;
+  sourceTracks: ReadAloudSourceTrack[] | null;
 };
 
 /** Reads STAlign's report v4: totals are required, chapters are trimmed to what the review table shows. */
-export function parseAlignmentReport(raw: string): ParsedReport {
+export function parseAlignmentReport(raw: string, audioFileIds: readonly number[] = []): ParsedReport {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -75,7 +77,12 @@ export function parseAlignmentReport(raw: string): ParsedReport {
   if (!isRecord(parsed)) throw new InvalidReportError('The alignment report is not an object');
   if (parsed.version !== undefined && parsed.version !== 4)
     throw new InvalidReportError(`Unsupported alignment report version ${typeof parsed.version === 'number' ? parsed.version : 'unknown'}`);
-  return { totals: parseTotals(parsed.totals), chapters: parseChapters(parsed.spine), tracks: parseTracks(parsed.tracks) };
+  return {
+    totals: parseTotals(parsed.totals),
+    chapters: parseChapters(parsed.spine),
+    tracks: parseTracks(parsed.tracks),
+    sourceTracks: parseSourceTracks(parsed.tracks, audioFileIds),
+  };
 }
 
 /**
@@ -195,6 +202,26 @@ function parseTracks(value: unknown): ReadAloudTrackReport[] | null {
     const { duration, matchedSeconds, interpolatedSeconds } = item;
     if (!isSeconds(duration) || !isSeconds(matchedSeconds) || !isSeconds(interpolatedSeconds)) return null;
     tracks.push({ duration, matchedSeconds, interpolatedSeconds });
+  }
+  return tracks;
+}
+
+function parseSourceTracks(value: unknown, audioFileIds: readonly number[]): ReadAloudSourceTrack[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_TRACKS || audioFileIds.length === 0) return null;
+  const tracks: ReadAloudSourceTrack[] = [];
+  const names = new Set<string>();
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.name !== 'string' || !/^\d{5}-\d{5}\.[a-z0-9]+$/i.test(item.name) || names.has(item.name)) return null;
+    const source = item.source;
+    if (!isRecord(source) || typeof source.file !== 'string' || !isSeconds(source.start) || !isSeconds(source.end) || source.end <= source.start) {
+      return null;
+    }
+    // The worker stages source files as 0001.ext, 0002.ext, in the job's input order.
+    const sourceNumber = /^(\d{4})\.[a-z0-9]+$/i.exec(source.file)?.[1];
+    const sourceFileId = sourceNumber ? audioFileIds[Number(sourceNumber) - 1] : undefined;
+    if (sourceFileId === undefined) return null;
+    names.add(item.name);
+    tracks.push({ name: item.name, sourceFileId, startSeconds: source.start, endSeconds: source.end });
   }
   return tracks;
 }

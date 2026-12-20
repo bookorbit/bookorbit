@@ -1,4 +1,4 @@
-import { getCurrentScope, onMounted, onScopeDispose, ref, type Ref } from 'vue'
+import { getCurrentScope, hasInjectionContext, inject, onMounted, onScopeDispose, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
 
 import { onAuthRecovered } from '@/lib/api'
 
@@ -17,6 +17,16 @@ export interface WidgetData<T> {
  */
 export const WIDGET_RETRY_DELAYS_MS = [500, 1500, 4000]
 
+const LOADED: InjectionKey<Map<unknown, unknown>> = Symbol('loaded widget data')
+
+/**
+ * Keeps what the widgets below this component loaded for as long as it lives. A layout change, such
+ * as a tablet being turned, builds the cards anew; they then open on what they showed before.
+ */
+export function provideWidgetMemory(): void {
+  provide(LOADED, new Map())
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -30,7 +40,8 @@ function delay(ms: number): Promise<void> {
  * polling, and most have no retry control either.
  */
 export function useWidgetData<T>(fetcher: () => Promise<T>): WidgetData<T> {
-  const data = ref<T | null>(null) as Ref<T | null>
+  const loaded = hasInjectionContext() ? inject(LOADED, undefined) : undefined
+  const data = ref<T | null>((loaded?.get(fetcher) as T | undefined) ?? null) as Ref<T | null>
   const loading = ref(true)
   const error = ref(false)
 
@@ -65,6 +76,7 @@ export function useWidgetData<T>(fetcher: () => Promise<T>): WidgetData<T> {
   }
 
   onMounted(load)
+  if (loaded) watch(data, (value) => loaded.set(fetcher, value))
 
   const stopListening = onAuthRecovered(() => {
     if (error.value) void load()

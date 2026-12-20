@@ -77,6 +77,18 @@ describe('useAchievements', () => {
     expect(totalAvailable.value).toBe(49)
   })
 
+  it('reads the reset start day, and treats a server without one as never reset', async () => {
+    mockApi.mockResolvedValue(mockResponse({ ...MOCK_CATALOGUE, countingFrom: '2026-12-01' }))
+    const { countingFrom, reload } = mountComposable()
+
+    await flushPromises()
+    expect(countingFrom.value).toBe('2026-12-01')
+
+    mockApi.mockResolvedValue(mockResponse(MOCK_CATALOGUE))
+    await reload()
+    expect(countingFrom.value).toBeNull()
+  })
+
   it('sets error on failure', async () => {
     mockApi.mockResolvedValue({ ok: false } as Response)
     const { error, loading } = mountComposable()

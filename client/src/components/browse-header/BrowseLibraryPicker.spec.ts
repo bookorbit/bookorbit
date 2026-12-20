@@ -48,6 +48,16 @@ describe('BrowseLibraryPicker', () => {
     expect(itemTexts(wrapper)).toEqual(['All Libraries 1,234', 'Novels 1,200', 'Comics 34'])
   })
 
+  it('counts linked editions once, and takes the all-libraries count from a caller that knows it', () => {
+    const editions = [
+      { id: 1, name: 'Novels', bookCount: 1200, workCount: 900 },
+      { id: 2, name: 'Audiobooks', bookCount: 300, workCount: 300 },
+    ]
+
+    expect(itemTexts(mountPicker({ libraries: editions, showCounts: true }))).toEqual(['All Libraries 1,200', 'Novels 900', 'Audiobooks 300'])
+    expect(itemTexts(mountPicker({ libraries: editions, showCounts: true, allCount: 950 }))[0]).toBe('All Libraries 950')
+  })
+
   it('leaves out a count the caller does not have', () => {
     const wrapper = mountPicker({ libraries: [{ id: 3, name: 'PDFs' }], showCounts: true })
 

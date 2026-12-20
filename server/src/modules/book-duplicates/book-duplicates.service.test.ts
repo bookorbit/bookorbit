@@ -480,6 +480,10 @@ describe('otherFormatKeys', () => {
       open_library_id: null,
       series_id: null,
       series_index: null,
+      series_unit: null,
+      series_volume_index: null,
+      series_order_date: null,
+      is_magazine: false,
       formats: ['epub'],
       authors: ['J.R.R. Tolkien'],
       narrators: [],
@@ -510,6 +514,17 @@ describe('otherFormatKeys', () => {
   it('keys a series position in its canonical spelling', () => {
     expect(values(otherFormatKeys(11, row({ series_id: 9, series_index: '01' })), 'of_series')).toEqual(['e|9|1']);
     expect(values(otherFormatKeys(11, row({ series_id: 9, series_index: '1.0', formats: ['m4b'] })), 'of_series')).toEqual(['a|9|1']);
+  });
+
+  it('pairs an issue of a magazine by its date, else by its number, and never by its title', () => {
+    const issue = { series_id: 9, series_index: '4', series_unit: 'issue', series_volume_index: '3', is_magazine: true };
+    const dated = otherFormatKeys(11, row({ ...issue, series_order_date: '1928-07-01' }));
+    const undated = otherFormatKeys(11, row({ ...issue, formats: ['m4b'] }));
+
+    expect(values(dated, 'of_title')).toEqual([]);
+    expect(values(undated, 'of_title')).toEqual([]);
+    expect(values(dated, 'of_series')).toEqual(['e|9|d1928-07-01']);
+    expect(values(undated, 'of_series')).toEqual(['a|9|c3:4']);
   });
 
   it('skips books that hold both media or neither', () => {

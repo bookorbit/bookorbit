@@ -17,6 +17,8 @@ export interface StoryLexicon {
   honorificOnly: ReadonlySet<string>;
   honorifics: ReadonlySet<string>;
   familyAndRoleWords: ReadonlySet<string>;
+  /** Pronouns: never a name, so never an alias ("He", "Them"). */
+  pronouns: ReadonlySet<string>;
   /** A name made only of these is never a person ("Mom", "the Doctor"), unless it has another name. */
   roleOnly: ReadonlySet<string>;
   calendar: ReadonlySet<string>;
@@ -34,6 +36,8 @@ export interface StoryLexicon {
   dialogue: RegExp;
   firstPerson: RegExp;
   thirdPerson: RegExp;
+  /** Words that say in the text that one name is another ("known as", "née"), for the review's joins. */
+  aliasCue: RegExp;
   /** Lines, profiles and summaries. */
   narrator: RegExp;
   hedge: RegExp;
@@ -47,8 +51,28 @@ export interface StoryLexicon {
   firstPersonWords: readonly string[];
   nameToken: RegExp;
   quoteEdgeChars: string;
-  /** A name word as names are compared: Spanish spells one name with and without its accents ("Cárlos", "Carlos"). */
+  /**
+   * A name word as names are compared: Spanish spells one name with and without its accents ("Cárlos", "Carlos"),
+   * older Hungarian typesetting prints "Ernő" as "Ernö".
+   */
   nameFold: (word: string) => string;
+  /**
+   * For a language whose names take case endings in the text: a regex source for an already escaped
+   * name with the endings it can carry ("Boka", "Bokát"). Null where names stand as they are.
+   */
+  nameInflection: ((escapedName: string) => string) | null;
+  /**
+   * The bare forms an inflected name could stand for, for a language whose names take case endings
+   * ("Bokát" could be "Boka", "Kunt" could be "Kun"). Empty where names stand as they are.
+   */
+  caseStems: (name: string) => string[];
+  /** A rule the names prompt adds for the language; null for none. */
+  namesRule: string | null;
+  /**
+   * Whether a book's names come in either order: Hungarian writes its own family name first ("Boka
+   * János") and keeps the original order for translated ones ("Sherlock Holmes").
+   */
+  eitherNameOrder: boolean;
 }
 
 function anyCase(word: string): string {
@@ -76,6 +100,18 @@ const EN_HONORIFIC_PREFIX = 'Mr|Mrs|Ms|Dr|St';
 // Dashes as escapes: the source holds no em dash characters.
 const EN_QUOTE_EDGE_CHARS = '"\'.,;:!?…\u2014\u2013-()';
 
+const EN_PRONOUNS = new Set(
+  words(
+    'i me my mine myself we us our ours ourselves you your yours yourself yourselves he him his himself she her hers herself ' +
+      'it its itself they them their theirs themselves who whom whose this that these those',
+  ),
+);
+
+const EN_ALIAS_CUE =
+  'known as|also called|so called|whom \\w+ called|who (?:was|is) called|nicknamed|n[ée]e|alias|aka|a\\.k\\.a|formerly|better known|now called|now known|otherwise known';
+const ES_ALIAS_CUE =
+  'conocid[oa]s? (?:como|por)|tambi[ée]n conocid[oa]|llamad[oa]s?|apodad[oa]s?|alias|nacid[oa]|antes (?:llamad|conocid)[oa]|a quien(?:es)? llamab[a-z]*';
+
 const EN_ROLE_ONLY = new Set([...FAMILY_AND_ROLE_WORDS, ...words('mommy daddy mummy granny gran nana grandmother grandfather auntie the my old')]);
 const EN_CALENDAR = new Set(
   words(
@@ -97,6 +133,7 @@ export const ENGLISH_STORY_LEXICON: StoryLexicon = {
   honorificOnly: HONORIFIC_ONLY,
   honorifics: HONORIFICS,
   familyAndRoleWords: FAMILY_AND_ROLE_WORDS,
+  pronouns: EN_PRONOUNS,
   roleOnly: EN_ROLE_ONLY,
   calendar: EN_CALENDAR,
   connectives: new Set(['the', 'and']),
@@ -112,6 +149,7 @@ export const ENGLISH_STORY_LEXICON: StoryLexicon = {
     'gu',
   ),
   thirdPerson: new RegExp(`${WORD_EDGE}(?:he|she|him|her|his|hers|himself|herself)${WORD_EDGE}`, 'giu'),
+  aliasCue: new RegExp(`${WORD_EDGE}(?:${EN_ALIAS_CUE})${WORD_EDGE}`, 'iu'),
   narrator: new RegExp(`${WORD_EDGE}the narrator${WORD_EDGE}`, 'iu'),
   hedge: new RegExp(`${WORD_EDGE}or${WORD_EDGE}`, 'iu'),
   placeholder: /^(?:none|unknown|n\/?a|no (?:identity )?line|not (?:stated|known))$/iu,
@@ -127,6 +165,10 @@ export const ENGLISH_STORY_LEXICON: StoryLexicon = {
   nameToken: /[A-Za-z][\p{L}\p{N}_']*/gu,
   quoteEdgeChars: EN_QUOTE_EDGE_CHARS,
   nameFold: (word) => word,
+  nameInflection: null,
+  caseStems: () => [],
+  namesRule: null,
+  eitherNameOrder: false,
 };
 
 // Spanish. Words are given with and without accents, since older texts and OCR drop them.
@@ -190,6 +232,7 @@ export const SPANISH_STORY_LEXICON: StoryLexicon = {
   honorificOnly: union(HONORIFIC_ONLY, ES_HONORIFIC_ONLY),
   honorifics: ES_HONORIFIC_SET,
   familyAndRoleWords: ES_FAMILY_SET,
+  pronouns: union(EN_PRONOUNS, words('él el ella ellos ellas nosotros nosotras vosotros vosotras usted ustedes yo tú')),
   roleOnly: union(EN_ROLE_ONLY, [...ES_FAMILY_AND_ROLE_WORDS, ...ES_ROLE_ONLY]),
   calendar: union(EN_CALENDAR, ES_CALENDAR),
   connectives: new Set(['the', 'and', 'el', 'la', 'los', 'las', 'y', 'e']),
@@ -205,6 +248,7 @@ export const SPANISH_STORY_LEXICON: StoryLexicon = {
   dialogue: /“[^”]*”|"[^"\n]*"|«[^»]*»|^[ \t]*[\u2014\u2013\u2015].*$/gmu,
   firstPerson: new RegExp(`${WORD_EDGE}(?:yo|me|mi|mí|mis|conmigo|mío|mía|míos|mías)${WORD_EDGE}`, 'giu'),
   thirdPerson: new RegExp(`${WORD_EDGE}(?:él|ella|su|sus|suyo|suya|suyos|suyas|consigo|le|les)${WORD_EDGE}`, 'giu'),
+  aliasCue: new RegExp(`${WORD_EDGE}(?:${EN_ALIAS_CUE}|${ES_ALIAS_CUE})${WORD_EDGE}`, 'iu'),
   narrator: new RegExp(`${WORD_EDGE}(?:the narrator|el narrador|la narradora)${WORD_EDGE}`, 'iu'),
   hedge: new RegExp(`${WORD_EDGE}(?:or|o|u)${WORD_EDGE}`, 'iu'),
   placeholder:
@@ -243,9 +287,193 @@ export const SPANISH_STORY_LEXICON: StoryLexicon = {
       .normalize('NFD')
       .replace(/[\u0300-\u0302\u0308]/gu, '')
       .normalize('NFC'),
+  nameInflection: null,
+  caseStems: () => [],
+  namesRule: null,
+  eitherNameOrder: false,
 };
 
-const LEXICONS: Readonly<Record<string, StoryLexicon>> = { en: ENGLISH_STORY_LEXICON, es: SPANISH_STORY_LEXICON };
+// Hungarian. Titles and kin words follow the name ("Kovács úr", "Mari néni"), names take case
+// endings ("Nemecseknek", "Bokát"), and pronouns do not tell he from she.
+const HU_TITLES = words(
+  'úr ur asszony kisasszony néni bácsi özvegy özv dr id ifj idősebb ifjabb gróf grófnő báró bárónő herceg hercegnő ' +
+    'király királyné királynő királyfi királylány kapitány tábornok ezredes őrnagy hadnagy főhadnagy százados ' +
+    'nagynéni nagybácsi nagyapa nagyanya nagymama nagypapa tanár tanító doktor mester a az',
+);
+const HU_NAME_PREFIX_WORDS = words(
+  'felügyelő főfelügyelő nyomozó rendőr főkapitány őrmester törzsőrmester főtörzsőrmester tizedes alezredes vezérőrnagy bíró polgármester elnök miniszter szenátor professzor tanárnő tanítónő ' +
+    'orvos ápoló ápolónő tiszteletes plébános pap atya páter püspök érsek bíboros szent szt császár császárné főnök ' +
+    'ügyvéd jegyző',
+);
+const HU_HONORIFIC_ONLY = words(
+  'felség felséges őfelsége fenség fenséges őfensége méltóság méltóságos kegyelmes nagyságos tekintetes excellenciás ' +
+    'eminenciás uram asszonyom ön önök maga őrség őr őrök',
+);
+const HU_HONORIFICS = words('dr özv id ifj úr asszony kisasszony néni bácsi doktor tanár');
+const HU_FAMILY_AND_ROLE_WORDS = words(
+  'apa anya apu anyu apuka anyuka papa mama édesapa édesanya nagyapa nagyanya nagymama nagypapa nagyi nagynéni nagybácsi ' +
+    'néni bácsi úr asszony kisasszony király királyné királynő herceg hercegnő tábornok ezredes doktor kapitány tanár mester',
+);
+const HU_ROLE_ONLY = words('apám anyám apukám anyukám édesapám édesanyám uram asszonyom fiam lányom öreg öregem a az');
+const HU_CALENDAR = words(
+  'hétfő kedd szerda csütörtök péntek szombat vasárnap január február március április május június július augusztus ' +
+    'szeptember október november december',
+);
+// Written as one word: "huszonhárom", "kétszáz".
+const HU_NUMBER_PARTS =
+  'nulla|egy|kettő|két|három|négy|öt|hat|hét|nyolc|kilenc|tíz|tizen|húsz|huszon|harminc|negyven|ötven|hatvan|hetven|' +
+  'nyolcvan|kilencven|száz|ezer';
+const HU_KIN_TITLES = '(?:néni|bácsi|nagynéni|nagybácsi)';
+// "apa" and "anya" with what follows them: "apját", "anyjával", "apámmal", "anyának", "apáék", "apukám".
+const hungarianParent = (stem: string) =>
+  `${stem}(?:a|á(?:t|nak|val|tól|ról|hoz|ból|ra|nál|ért|ig|ék|é)?|j${WORD_CHAR}*|ám${WORD_CHAR}*|ád${WORD_CHAR}*|ánk${WORD_CHAR}*|átok${WORD_CHAR}*|u|uka|uká${WORD_CHAR}*)`;
+const HU_FAMILY =
+  `${hungarianParent('ap')}|${hungarianParent('any')}|` +
+  `édesap${WORD_CHAR}*|édesany${WORD_CHAR}*|szül(?:ő|ei|eim|eid|einek|eit|ők|őket|őknek)${WORD_CHAR}*|` +
+  `fi(?:a|am|ad|ai|aim|ait|át|ának|ával|uk|unk)|lány(?:a|om|od|ai|aim|át|ának|ával|uk|unk)|gyerek${WORD_CHAR}*|gyermek${WORD_CHAR}*|` +
+  `testvér${WORD_CHAR}*|báty${WORD_CHAR}*|öcs${WORD_CHAR}*|öccs${WORD_CHAR}*|húg${WORD_CHAR}*|nővér${WORD_CHAR}*|iker|ikr${WORD_CHAR}*|` +
+  `férj${WORD_CHAR}*|feleség${WORD_CHAR}*|házas${WORD_CHAR}*|esküv${WORD_CHAR}*|özvegy${WORD_CHAR}*|jegyes${WORD_CHAR}*|` +
+  `menyasszony${WORD_CHAR}*|vőlegény${WORD_CHAR}*|eljegyz${WORD_CHAR}*|nagyap${WORD_CHAR}*|nagyany${WORD_CHAR}*|nagymam${WORD_CHAR}*|` +
+  `nagypap${WORD_CHAR}*|nagynén${WORD_CHAR}*|nagybác${WORD_CHAR}*|nagybáty${WORD_CHAR}*|unok${WORD_CHAR}*|déd${WORD_CHAR}*|` +
+  `mostoh${WORD_CHAR}*|após${WORD_CHAR}*|anyós${WORD_CHAR}*|sógor${WORD_CHAR}*|sógornő${WORD_CHAR}*|menye|vej${WORD_CHAR}*|` +
+  `család${WORD_CHAR}*|rokon${WORD_CHAR}*|örökös${WORD_CHAR}*|elsőszülött${WORD_CHAR}*|árva${WORD_CHAR}*`;
+// The kin words with a possessive ending: "nagynénje" (her aunt), "nagyapám" (my grandfather).
+const HU_POSSESSIVE_KIN = `${WORD_EDGE}(?:nagyné(?:né|nj)|nagybáty[jáo]|nagyany[jáo]|nagyap[jáo]|nagymamá|nagypapá|unokatestvér[eéü]|nénj|bátyj)${WORD_CHAR}*`;
+const HU_FIRST_PERSON =
+  'én|engem|nekem|velem|tőlem|rólam|rám|hozzám|nálam|bennem|belém|belőlem|rajtam|mellettem|előttem|mögöttem|' +
+  'utánam|körülöttem|enyém|magam|magamat|magamnak|magamban|magammal';
+const HU_THIRD_PERSON =
+  'ő|őt|ők|őket|neki|nekik|vele|velük|tőle|tőlük|róla|róluk|rá|rájuk|hozzá|hozzájuk|nála|náluk|benne|bennük|' +
+  'belőle|rajta|rajtuk|mellette|előtte|mögötte|övé|övék';
+// Case endings only, not plurals ("Radomirék" is the family) or derived words ("Keleti"), and not a
+// bare "-n", which surnames end with ("Moldován" is not "Moldova").
+const HU_CASE_SUFFIXES =
+  'nak nek ban ben ba be ból ből ra re ról ről on en ön hoz hez höz tól től nál nél val vel ig ért ként vá vé at et ot öt t'.split(' ');
+// A name whose spelling ends unlike it sounds takes its ending after a hyphen ("Drake-et", "Drake-kel",
+// "Drake-é"), with -val, -vel, -vá and -vé taking the sound before them. Any other word after the
+// hyphen is a compound ("Drake-birtok" is the estate, not Drake).
+const HU_HYPHEN_ENDING = `-(?:ék?(?:${HU_CASE_SUFFIXES.join('|')})?|${HU_CASE_SUFFIXES.join('|')}|[bcdfghjklmnprstvzx](?:al|el|á|é))`;
+// The endings a name takes are listed, never any run of letters, so that one name cannot pass for another
+// with an ending: "Moldovánnak" is Moldován with -nak, not Moldova with "-nnak". Older typesetting prints "ő" as "õ", "ô" or "ö".
+const HU_ENDINGS = 'nak|nek|ban|ben|ba|be|ból|ből|ra|re|ról|ről|hoz|hez|höz|tól|től|nál|nél|ig|ért|ként'.replace(/ő/g, '[őõôö]');
+// The family and what is theirs, alone or with an ending: "Kunék", "Bokáé", "Kunéknál", "Bokáékkal".
+const HU_POSSESSIVE = `é(?:k(?:${HU_ENDINGS}|at|kal|ké|é)?|${HU_ENDINGS}|t|val|vel|vá|vé|i)?`;
+// After a vowel the accusative, the "on" case, -val and -vá attach as they are: "Bokát", "Bokán", "Bokával", "Ágivá".
+const HU_AFTER_VOWEL = `${HU_ENDINGS}|${HU_POSSESSIVE}|n|t|val|vel|vá|vé`;
+// A respect title takes the endings as a name ending in a vowel does: "nénivel", "bácsinak", "nagynénit".
+const HU_KIN_TITLE_ENDING = `(?:${HU_AFTER_VOWEL})`;
+const HU_VOWEL = /[aáeéiíoóöőõôuúüűûũ]$/u;
+// After a consonant they take a linking vowel or the consonant's sound: "Kunt", "Kunon", "Kunnal", "Kovács" and "Kováccsal".
+const HU_DIGRAPH = /(?:cs|dz|gy|ly|ny|sz|ty|zs)$/u;
+// An old or foreign final spelling takes the sound it stands for: "Ráczcal", "Madáchcsal", "Kossuthtal", "Félixszel".
+const HU_SPELLED_SOUND: Readonly<Record<string, string>> = { cz: 'c', ch: 'cs', th: 't', ts: 'cs', x: 'sz', w: 'v' };
+
+function hungarianNameEndings(escaped: string): string {
+  const hyphenOrNone = `${HU_HYPHEN_ENDING}|(?!-\\p{L})`;
+  const last = escaped.at(-1) ?? '';
+  // A final a or e lengthens before an ending ("Boka", "Bokát"), except before -ként ("Bokaként").
+  if (/[ae]$/u.test(escaped)) {
+    return `(?:${escaped}(?:ként|${hyphenOrNone})|${escaped.slice(0, -1)}${last === 'a' ? 'á' : 'é'}(?:${HU_AFTER_VOWEL}))`;
+  }
+  if (HU_VOWEL.test(escaped)) return `(?:${escaped}(?:${HU_AFTER_VOWEL}|${hyphenOrNone}))`;
+  if (!/\p{L}$/u.test(last)) return `(?:${escaped}(?:${hyphenOrNone}))`;
+  const endings = [HU_ENDINGS, HU_POSSESSIVE, 'on|en|ön|at|et|ot|öt|t', `${last}(?:al|el|á|é)`];
+  // A doubled final consonant is not written three times: "Bernadettel".
+  if (escaped.at(-2) === last) endings.push('al|el|á|é');
+  // An old family name's final y sounds as i and takes the endings that follow a vowel too: "Görgeyvel".
+  if (last === 'y') endings.push(HU_AFTER_VOWEL);
+  const spelled = HU_SPELLED_SOUND[escaped.slice(-2)] ?? HU_SPELLED_SOUND[last];
+  if (spelled) endings.push(`${spelled}(?:al|el|á|é)`);
+  endings.push(hyphenOrNone);
+  const digraph = HU_DIGRAPH.exec(escaped)?.[0];
+  const doubled = digraph ? `|${escaped.slice(0, -2)}${digraph[0]}${digraph}(?:al|el|á|é)` : '';
+  return `(?:${escaped}(?:${endings.join('|')})${doubled})`;
+}
+
+function hungarianCaseStems(name: string): string[] {
+  const stems = new Set<string>();
+  for (const suffix of HU_CASE_SUFFIXES) {
+    if (!name.endsWith(suffix)) continue;
+    const stem = name.slice(0, -suffix.length).replace(/-$/u, '');
+    if (stem.length < 3) continue;
+    stems.add(stem);
+    // A final a or e lengthens before an ending: "Bokát" is "Boka".
+    if (/[áé]$/u.test(stem)) stems.add(`${stem.slice(0, -1)}${stem.endsWith('á') ? 'a' : 'e'}`);
+  }
+  // "-val" and "-vel" take the sound of a final consonant: "Kunnal" is "Kun". A stem that already ends in a double
+  // consonant takes them as they are: "Bernadettel" is "Bernadett" as well as "Bernadet".
+  if (/(\p{L})\1[ae]l$/u.test(name)) {
+    stems.add(name.slice(0, -3));
+    stems.add(name.slice(0, -2));
+  }
+  // After a hyphen they take the sound of the name's last letter: "Drake-kel" is "Drake".
+  const hyphened = /^(.{3,})-[bcdfghjklmnprstvzx](?:al|el|á|é)$/u.exec(name);
+  if (hyphened) stems.add(hyphened[1]);
+  return [...stems];
+}
+
+const HU_ALIAS_CUE = 'más néven|másnéven|becenevén|becézve|akit úgy hívtak|valódi nevén|eredeti nevén|azaz';
+
+const HU_TITLE_SET = union(TITLES, HU_TITLES);
+const HU_HONORIFIC_SET = union(HONORIFICS, HU_HONORIFICS);
+const HU_FAMILY_SET = union(FAMILY_AND_ROLE_WORDS, HU_FAMILY_AND_ROLE_WORDS);
+
+export const HUNGARIAN_STORY_LEXICON: StoryLexicon = {
+  language: 'hu',
+  writeIn: 'Hungarian',
+  titles: HU_TITLE_SET,
+  namePrefixWords: union(NAME_PREFIX_WORDS, HU_NAME_PREFIX_WORDS),
+  honorificOnly: union(HONORIFIC_ONLY, HU_HONORIFIC_ONLY),
+  honorifics: HU_HONORIFIC_SET,
+  familyAndRoleWords: HU_FAMILY_SET,
+  roleOnly: union(EN_ROLE_ONLY, [...HU_FAMILY_AND_ROLE_WORDS, ...HU_ROLE_ONLY]),
+  pronouns: union(EN_PRONOUNS, words('én te ő mi ti ők ön önök maga maguk')),
+  calendar: union(EN_CALENDAR, HU_CALENDAR),
+  connectives: new Set(['the', 'and', 'a', 'az', 'egy', 'és', 's']),
+  numberOnly: new RegExp(`^(?:\\d+|(?:${HU_NUMBER_PARTS})+(?:[- ](?:${HU_NUMBER_PARTS})+)*)$`, 'iu'),
+  houseWords: ['house'],
+  run: capitalRun(`${EN_HONORIFIC_PREFIX}|Id|Ifj|Özv|Szt`, '\\p{Lu}'),
+  // Hungarian quotes open low („) and set inner quotes in guillemets either way round; dialogue opens with a dash.
+  sentenceStart: /(?:^|[.!?…]["”’»«]?\s+|["“„«»\u2014\u2013\u2015]\s*)\n?$/u,
+  lowerWord: new RegExp(`(?<!${WORD_CHAR})\\p{Ll}[\\p{L}\\p{N}_’'-]*`, 'gu'),
+  // The polite "Ön" is capitalised mid-sentence without naming anyone.
+  pronounRuns: new Set(['Ön', 'Önök', 'Önt', 'Önnek', 'Önnel', 'Öntől', 'Önről', 'Dr', 'Id', 'Ifj', 'Özv']),
+  // A line that opens with a dash is dialogue, the speaker's tag included.
+  dialogue: /„[^”"\n]*[”"]|“[^”]*”|"[^"\n]*"|»[^«]*«|«[^»]*»|^[ \t]*[\u2014\u2013\u2015].*$/gmu,
+  firstPerson: new RegExp(`${WORD_EDGE}(?:${HU_FIRST_PERSON})${WORD_EDGE}`, 'giu'),
+  thirdPerson: new RegExp(`${WORD_EDGE}(?:${HU_THIRD_PERSON})${WORD_EDGE}`, 'giu'),
+  narrator: new RegExp(`${WORD_EDGE}(?:the narrator|narrátor${WORD_CHAR}*|elbeszélő${WORD_CHAR}*)${WORD_EDGE}`, 'iu'),
+  hedge: new RegExp(`${WORD_EDGE}(?:or|vagy|avagy)${WORD_EDGE}`, 'iu'),
+  aliasCue: new RegExp(`${WORD_EDGE}(?:${EN_ALIAS_CUE}|${HU_ALIAS_CUE})${WORD_EDGE}`, 'iu'),
+  placeholder:
+    /^(?:none|unknown|n\/?a|no (?:identity )?line|not (?:stated|known)|nincs(?: adat| információ| sor)?|ismeretlen|nem ismert|nem tudni|semmi)$/iu,
+  kinTitle: new RegExp(
+    `${WORD_EDGE}(?:${EN_KIN_WORDS.map(anyCase).join('|')})\\s+\\p{Lu}|\\p{Lu}${WORD_CHAR}*\\s+${HU_KIN_TITLES}${HU_KIN_TITLE_ENDING}?${WORD_EDGE}`,
+    'u',
+  ),
+  familyWords: new RegExp(`${WORD_EDGE}(?:${EN_FAMILY}|${HU_FAMILY})${WORD_EDGE}`, 'iu'),
+  possessiveKin: new RegExp(`${EN_POSSESSIVE_KIN}|${HU_POSSESSIVE_KIN}`, 'iu'),
+  // The kin word may stand alone or after the name: "Nagyapa", "Mari néni".
+  elderTitle: {
+    aunt_or_uncle_of: new RegExp(`^${EN_AUNT_OR_UNCLE}${WORD_EDGE}|(?:^|\\s)${HU_KIN_TITLES}$`, 'iu'),
+    grandparent_of: new RegExp(`^${EN_GRANDPARENT}${WORD_EDGE}|(?:^|\\s)(?:nagyapa|nagyanya|nagymama|nagypapa|nagyi|öregapó|öreganyó)$`, 'iu'),
+  },
+  tieStop: new Set([...HU_HONORIFIC_SET, ...HU_FAMILY_SET, 'the', 'of', 'and', 'mr', 'mrs', 'ms', 'miss', 'a', 'az', 'egy', 'és']),
+  firstPersonWords: words(HU_FIRST_PERSON.replace(/\|/g, ' ')),
+  nameToken: /\p{L}[\p{L}\p{N}_']*/gu,
+  quoteEdgeChars: `${EN_QUOTE_EDGE_CHARS}„”»«`,
+  // Older typesetting and Latin-1 text print "ő" and "ű" as "ö", "õ" or "ô" and "ü", "û" or "ũ": "Ernő" is "Ernö".
+  nameFold: (word) => word.normalize('NFC').replace(/[őõô]/gu, 'ö').replace(/[űûũ]/gu, 'ü'),
+  nameInflection: hungarianNameEndings,
+  caseStems: hungarianCaseStems,
+  namesRule:
+    'Names in Hungarian take case endings ("Nemecseknek", "Bokát", "Pestre"). Write every name without its case ending, as it stands ' +
+    'as the subject of a sentence ("Nemecsek", "Boka", "Pest"), and give each name once, never once per ending. Keep a title that ' +
+    'follows the name with it ("Rácz tanár úr", "Mari néni").',
+  eitherNameOrder: true,
+};
+
+const LEXICONS: Readonly<Record<string, StoryLexicon>> = { en: ENGLISH_STORY_LEXICON, es: SPANISH_STORY_LEXICON, hu: HUNGARIAN_STORY_LEXICON };
 
 /** The lexicon for a book's language; English for one without its own. */
 export function storyLexicon(language: string | null | undefined): StoryLexicon {

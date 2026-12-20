@@ -1,4 +1,5 @@
-export type TableViewType = "library" | "smartScope" | "collection" | "series" | "genre" | "tag";
+/** The list a table layout belongs to. `statistics` is the page a clicked Library Stats number opens. */
+export type TableViewType = "library" | "smartScope" | "collection" | "series" | "genre" | "tag" | "statistics";
 
 export type TableLayoutState = {
   columnOrder: string[];

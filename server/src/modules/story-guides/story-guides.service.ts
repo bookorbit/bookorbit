@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   AI_FEATURE_DEFINITIONS,
   AI_JOB_KINDS,
@@ -9,8 +9,11 @@ import {
   type AiJobKind,
   type AiJobModels,
   type StoryGuideBuild,
+  type StoryGuideBatchPreview,
   type StoryGuideBuildReason,
   type StoryGuideContentMissing,
+  type StoryGuideCounts,
+  type StoryGuideCopiesChoice,
   type StoryGuideDeleteAllResponse,
   type StoryGuideEstimate,
   type StoryGuideFixesChoice,
@@ -18,12 +21,15 @@ import {
   type StoryGuideInfo,
   type StoryGuideList,
   type StoryGuideJob,
+  type StoryGuideOffer,
   type StoryGuidePayloadV1,
+  type StoryGuideSource,
   type StoryGuideStatus,
   type StoryGuidesAppInfo,
   type StoryGuidesSummary,
 } from '@bookorbit/types';
 
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { rankFilesByFormatPriority } from '../../common/utils/primary-file-selection.utils';
 import type { AiJobRow, BookFileTextRow } from '../../db/schema';
@@ -33,12 +39,17 @@ import type { AiArtifactInfo } from '../ai-jobs/ai-artifact.repository';
 import { mayRun } from '../ai-jobs/ai-job-checks.service';
 import { AiJobsService, modelsChanged } from '../ai-jobs/ai-jobs.service';
 import { BookService } from '../book/book.service';
+import { StoryGuideCopiesRepository } from './copies/story-guide-copies.repository';
+import { StoryGuideCopiesService, type StoryGuideCopyOrigin } from './copies/story-guide-copies.service';
 import { StoryGuideFixesService } from './fixes/story-guide-fixes.service';
 import { StoryGuideFeature, storyGuideBookImage } from './story-guide.feature';
+import { refuseApiKey } from './story-guide-credentials';
+import { guideBody } from './print/guide-body';
+import { guideCounts, modelNamesOf, StoryGuideCountsMemo } from './story-guide-counts';
 import { StoryGuideEstimator } from './story-guide-estimator.service';
 import { StoryGuidesRepository, type StoryGuideBookFile, type StoryGuideListFilter } from './story-guides.repository';
-import { StoryTextService, storyTextRefusal } from './story-text.service';
-import { isStoryTextFormat } from './story-text.types';
+import { isFresh, StoryTextService, storyTextRefusal } from './story-text.service';
+import { isStoryTextFormat, type StoryTextFile } from './story-text.types';
 import { STORY_GUIDE_LANGUAGES, UNDETERMINED_LANGUAGE } from './text/story-language';
 
 const DEFINITION = AI_FEATURE_DEFINITIONS[STORY_GUIDE_FEATURE];
@@ -54,6 +65,36 @@ export type StoryGuideContent =
 export interface StoryGuideStatusView {
   status: StoryGuideStatus;
   etag: string;
+}
+
+/** The file whose guide is built, updated and rebuilt, with the guide it has. */
+interface GuideLead {
+  file: StoryTextFile;
+  text: BookFileTextRow | null;
+  key: string | null;
+  artifact: AiArtifactInfo | null;
+}
+
+/** Where a guide that was not built for its text came from. */
+type GuideOrigin =
+  | StoryGuideCopyOrigin
+  | {
+      kind: 'import';
+      importedAt: string;
+      builtAt: string;
+      models: Partial<Record<'fast' | 'careful', string>>;
+    };
+
+/** A book file's guide, and the file builds act on: for a copy, the one it was carried from. */
+interface GuideView {
+  text: BookFileTextRow | null;
+  key: string | null;
+  artifact: AiArtifactInfo | null;
+  lead: GuideLead | null;
+  /** The guide came from another copy whose book the caller can open. */
+  follows: boolean;
+  /** The guide came from another copy whose text is in no file any more, so nobody can open it. */
+  orphaned: boolean;
 }
 
 /** Whether the caller sees dollars: app settings managers and superusers. */
@@ -72,11 +113,11 @@ function etagOf(body: unknown): string {
 }
 
 /** The book's files a story guide can read, in the order the book page would open them. */
-export function storyGuideFiles(
-  files: readonly StoryGuideBookFile[],
+export function storyGuideFiles<T extends StoryGuideBookFile>(
+  files: readonly T[],
   formatPriority: readonly string[] | null,
   primaryFileId: number | null,
-): StoryGuideBookFile[] {
+): T[] {
   return rankFilesByFormatPriority(
     files.filter((file) => isContentBookFile(file) && isStoryTextFormat(file.format)),
     formatPriority,
@@ -90,6 +131,9 @@ export function storyGuideFiles(
  */
 @Injectable()
 export class StoryGuidesService {
+  /** What each guide holds, counted once from its payload: status is read on every page view, the payload is not. */
+  private readonly counts = new StoryGuideCountsMemo((key) => this.countFor(key));
+
   constructor(
     private readonly feature: StoryGuideFeature,
     private readonly jobs: AiJobsService,
@@ -99,9 +143,13 @@ export class StoryGuidesService {
     private readonly settings: AiSettingsService,
     private readonly fixes: StoryGuideFixesService,
     private readonly estimator: StoryGuideEstimator,
+    private readonly bookChanges: BookChangesService,
+    private readonly copies: StoryGuideCopiesService,
+    private readonly copiesRepository: StoryGuideCopiesRepository,
   ) {}
 
   async status(bookId: number, fileId: number | undefined, user: RequestUser): Promise<StoryGuideStatusView> {
+    refuseApiKey(user);
     await this.books.verifyBookAccess(bookId, user);
     const file = await this.pickFile(bookId, fileId);
     const status = await this.statusFor(file, user, null);
@@ -109,41 +157,197 @@ export class StoryGuidesService {
   }
 
   async build(bookId: number, fileId: number | undefined, kind: AiJobKind, user: RequestUser): Promise<StoryGuideBuildResult> {
+    refuseApiKey(user);
     await this.books.verifyBookAccess(bookId, user);
     const file = await this.pickFile(bookId, fileId);
     const full = file ? await this.texts.file(file.id) : null;
     // A build may read the book now: the caller asked for one.
     const text = full ? await this.texts.current(full) : null;
     if (!file || !text) return { kind: 'refused', status: await this.statusFor(file, user, text) };
-    const result = await this.jobs.request({ feature: STORY_GUIDE_FEATURE, kind, subjectRef: { bookId, fileId: file.id }, actor: user });
+    const view = await this.view(file, user, text);
+    // A guide that was not built here has nothing an update could reuse: it would cost a whole build.
+    if (kind === 'update' && view.lead?.artifact?.origin) return { kind: 'refused', status: await this.statusFor(file, user, text) };
+    const lead = view.follows && view.lead ? view.lead.file : { bookId, id: file.id };
+    if (view.follows && view.lead) await this.texts.current(view.lead.file);
+    const result = await this.jobs.request({
+      feature: STORY_GUIDE_FEATURE,
+      kind,
+      subjectRef: { bookId: lead.bookId, fileId: lead.id },
+      actor: user,
+    });
     const status = await this.statusFor(file, user, text);
     if (result.kind === 'created') return { kind: 'queued', status };
     return { kind: result.kind, status };
   }
 
+  async batchPreview(bookIds: number[], user: RequestUser): Promise<StoryGuideBatchPreview> {
+    refuseApiKey(user);
+    await this.books.verifySelectedBooks(bookIds, user);
+    const [rows, features] = await Promise.all([this.repository.batchPreviewFiles(bookIds), this.settings.features()]);
+    const setting = features[STORY_GUIDE_FEATURE];
+    const maxWords = setting.limits.maxWords ?? DEFINITION.limits.maxWords.default;
+    const reasons: Record<string, number> = {};
+    function skip(reason: string) {
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
+      return [];
+    }
+    const byBook = new Map<number, typeof rows>();
+    for (const row of rows) {
+      const list = byBook.get(row.file.bookId);
+      if (list) list.push(row);
+      else byBook.set(row.file.bookId, [row]);
+    }
+    const files = bookIds.flatMap((id) => {
+      const candidates = byBook.get(id);
+      const first = candidates?.[0];
+      if (!setting.enabled) return skip('off');
+      if (!candidates || !first) return skip('no-story-text');
+      if (first.status === 'missing') return skip('book_missing');
+      const file = storyGuideFiles(
+        candidates.map((row) => row.file),
+        first.formatPriority,
+        first.primaryFileId,
+      )[0];
+      return file ? [file] : skip('no-story-text');
+    });
+    const textRows = files.length > 0 ? await this.repository.batchPreviewText(files.map(({ id }) => id)) : [];
+    const textByFile = new Map(textRows.map((row) => [row.text.fileId, row]));
+    const counted = new Set<string>();
+    const pricedTexts: BookFileTextRow[] = [];
+    let pending = false;
+
+    for (const file of files) {
+      const row = textByFile.get(file.id);
+      if (!row || !isFresh(row.text, file)) {
+        pending = true;
+        continue;
+      }
+      const key = row.text.textKey;
+      const refusal = storyTextRefusal(row.text, maxWords);
+      if (refusal || !key) {
+        skip(refusal ?? 'unreadable');
+        continue;
+      }
+      if (row.artifactKey || row.jobId || counted.has(key)) {
+        skip(row.artifactKey ? 'already-guide' : row.jobId ? 'job_active' : 'same-story-text');
+        continue;
+      }
+      counted.add(key);
+      pricedTexts.push(row.text);
+    }
+
+    const preview: StoryGuideBatchPreview = {
+      selected: bookIds.length,
+      skipped: Object.values(reasons).reduce((total, count) => total + count, 0),
+      reasons,
+    };
+    if (!seesCost(user)) return preview;
+    preview.estimatedCost = null;
+    if (!pending && pricedTexts.length > 0) {
+      const models = await this.jobs.models(STORY_GUIDE_FEATURE);
+      const steps = this.feature.stepsToRun({ kind: 'build', models, artifact: null });
+      preview.estimatedCost = await this.estimator.totalCost(pricedTexts, steps);
+    }
+    return preview;
+  }
+
+  async queueBatchItem(bookId: number, jobId: string, user: RequestUser): Promise<string | null> {
+    refuseApiKey(user);
+    await this.books.verifyBookAccess(bookId, user);
+    if (await this.jobs.hasRequestedBuild(STORY_GUIDE_FEATURE, jobId, user)) return null;
+    const setting = (await this.settings.features())[STORY_GUIDE_FEATURE];
+    if (!setting.enabled) return 'off';
+    const [book, files] = await Promise.all([this.repository.findBook(bookId), this.repository.findFiles(bookId)]);
+    if (!book || book.status === 'missing') return 'book_missing';
+    const file = storyGuideFiles(files, book.formatPriority, book.primaryFileId)[0];
+    if (!file) return 'no-story-text';
+    const full = await this.texts.file(file.id);
+    const text = full ? await this.texts.current(full) : null;
+    const key = text?.textKey;
+    if (!key || !text) return text?.outcome === 'too-large' ? 'too-large' : 'unreadable';
+    if (await this.jobs.artifactInfo(STORY_GUIDE_FEATURE, key)) return 'already-guide';
+    if (await this.jobs.isUnfinished(STORY_GUIDE_FEATURE, key)) return 'job_active';
+    if (await this.copies.comparing(key)) return 'guide-offer';
+    const offer = await this.findOffer(key, user);
+    if (offer && !offer.skipped) return 'guide-offer';
+
+    const result = await this.jobs.request({
+      feature: STORY_GUIDE_FEATURE,
+      kind: 'build',
+      subjectRef: { bookId, fileId: file.id },
+      actor: user,
+      firstBuildId: jobId,
+    });
+    if (result.kind === 'created') return null;
+    return result.kind === 'conflict' ? 'job_active' : result.refusal.reason;
+  }
+
   async retry(bookId: number, fileId: number | undefined, user: RequestUser): Promise<StoryGuideStatus> {
+    refuseApiKey(user);
     await this.books.verifyBookAccess(bookId, user);
     const file = await this.pickFile(bookId, fileId);
-    if (file) await this.jobs.retry({ feature: STORY_GUIDE_FEATURE, subjectRef: { bookId, fileId: file.id }, actor: user });
+    const lead = file ? ((await this.view(file, user, null)).lead?.file ?? { bookId, id: file.id }) : null;
+    if (lead) await this.jobs.retry({ feature: STORY_GUIDE_FEATURE, subjectRef: { bookId: lead.bookId, fileId: lead.id }, actor: user });
     return await this.statusFor(file, user, null);
   }
 
   async cancel(bookId: number, fileId: number | undefined, user: RequestUser): Promise<StoryGuideStatus> {
+    refuseApiKey(user);
     await this.books.verifyBookAccess(bookId, user);
     const file = await this.pickFile(bookId, fileId);
-    const key = file ? (await this.texts.cached(await this.fullFile(file)))?.textKey : null;
+    const key = file ? (await this.view(file, user, null)).lead?.key : null;
     if (key) await this.jobs.cancel({ feature: STORY_GUIDE_FEATURE, subjectKey: key, actor: user });
     return await this.statusFor(file, user, null);
   }
 
-  /** Cancels any unfinished job, then removes the guide, and its fixes for everyone when asked. */
-  async remove(bookId: number, fileId: number | undefined, fixes: StoryGuideFixesChoice, user: RequestUser): Promise<StoryGuideStatus> {
+  /**
+   * Cancels any unfinished job, then removes the guide from every copy that has it, and its fixes for
+   * everyone when asked. Only this copy loses it when that is asked for, or when it came from a copy
+   * that others can open and the caller cannot; it then stays away from this one.
+   */
+  async remove(
+    bookId: number,
+    fileId: number | undefined,
+    choice: { fixes: StoryGuideFixesChoice; copies: StoryGuideCopiesChoice },
+    user: RequestUser,
+  ): Promise<StoryGuideStatus> {
+    refuseApiKey(user);
     await this.books.verifyBookAccess(bookId, user);
     const file = await this.pickFile(bookId, fileId);
-    const key = file ? (await this.texts.cached(await this.fullFile(file)))?.textKey : null;
-    if (file && key) {
-      await this.jobs.remove({ feature: STORY_GUIDE_FEATURE, subjectKey: key, subjectRef: { bookId, fileId: file.id }, actor: user });
-      if (fixes === 'delete') await this.fixes.removeForText(key, user);
+    const view = file ? await this.view(file, user, null) : null;
+    if (file && view?.key && view.lead?.key) {
+      const copyOf = view.artifact?.copyOf ?? null;
+      const alone = copyOf !== null && (choice.copies === 'this' || !(view.follows || view.orphaned));
+      const target = {
+        key: alone ? view.key : (copyOf ?? view.lead.key),
+        bookId: alone ? bookId : view.lead.file.bookId,
+        fileId: alone ? file.id : view.lead.file.id,
+      };
+      const { removed } = await this.jobs.remove({
+        feature: STORY_GUIDE_FEATURE,
+        subjectKey: target.key,
+        subjectRef: { bookId: target.bookId, fileId: target.fileId },
+        actor: user,
+      });
+      const keys = [...new Set([view.key, ...removed])];
+      if (alone) await this.copiesRepository.choose(view.key, copyOf, 'skip', user.id);
+      if (removed.length > 0) await this.copies.keepAway(keys, user.id);
+      if (choice.fixes === 'delete') for (const key of keys) await this.fixes.removeForText(key, user);
+      await this.copies.changed(keys);
+    }
+    return await this.statusFor(file, user, null);
+  }
+
+  /** Uses the guide the status offers for this file, or keeps it off. Nothing changes when none is offered any more. */
+  async match(bookId: number, fileId: number | undefined, use: boolean, user: RequestUser): Promise<StoryGuideStatus> {
+    refuseApiKey(user);
+    await this.books.verifyBookAccess(bookId, user);
+    const file = await this.pickFile(bookId, fileId);
+    const view = file ? await this.view(file, user, null) : null;
+    const offer = view?.key && !view.artifact ? await this.findOffer(view.key, user) : null;
+    if (view?.key && offer) {
+      await this.copiesRepository.choose(view.key, offer.sourceKey, use ? 'use' : 'skip', user.id);
+      if (use) await this.copies.carryNow(view.key);
     }
     return await this.statusFor(file, user, null);
   }
@@ -155,6 +359,7 @@ export class StoryGuidesService {
    * Rebuild both change it; a match answers `not-modified` without applying the fixes.
    */
   async content(fileId: number, formats: readonly number[], user: RequestUser, ifNoneMatch?: string): Promise<StoryGuideContent> {
+    refuseApiKey(user);
     const file = await this.texts.file(fileId);
     if (!file) throw new NotFoundException(`Book file ${fileId} not found`);
     await this.books.verifyBookAccess(file.bookId, user);
@@ -201,6 +406,8 @@ export class StoryGuidesService {
           bytes: row.bytes,
           coverage: row.coverage,
           models: row.models,
+          copies: row.copies,
+          ...(row.origin?.kind === 'import' ? { origin: 'import' as const, modelNames: modelNamesOf(row.origin.models) } : {}),
         };
       }),
     };
@@ -224,8 +431,12 @@ export class StoryGuidesService {
 
   /** `count` must equal the number of guides now; otherwise nothing is removed, fixes included. */
   async removeAll(count: number, fixes: StoryGuideFixesChoice, user: RequestUser): Promise<StoryGuideDeleteAllResponse | { countChanged: number }> {
+    refuseApiKey(user);
     const result = await this.jobs.removeAll(STORY_GUIDE_FEATURE, count, user);
     if (result.kind === 'count-changed') return { countChanged: result.count };
+    await this.copiesRepository.clear();
+    await this.repository.clearPrevious();
+    this.bookChanges.notify({ everyone: true });
     if (fixes === 'delete') await this.fixes.removeAll(user);
     return { deleted: result.removed, cancelled: result.cancelled };
   }
@@ -268,63 +479,153 @@ export class StoryGuidesService {
     return full;
   }
 
+  /**
+   * What a file's guide is and whose it is. `known` is a row the caller already read; otherwise only
+   * the cache is read. A copy follows the guide it came from while the caller can open its book, so
+   * the same book is never built twice and its two guides cannot drift apart.
+   */
+  private async view(file: StoryGuideBookFile, user: RequestUser, known: BookFileTextRow | null): Promise<GuideView> {
+    if (!isContentBookFile(file) || !isStoryTextFormat(file.format)) {
+      return { text: null, key: null, artifact: null, lead: null, follows: false, orphaned: false };
+    }
+    const full = await this.fullFile(file);
+    const text = known ?? (await this.texts.cached(full));
+    const key = text?.textKey ?? null;
+    const artifact = key ? await this.jobs.artifactInfo(STORY_GUIDE_FEATURE, key) : null;
+    const own = { text, key, artifact };
+    if (!artifact?.copyOf) return { ...own, lead: { file: full, ...own }, follows: false, orphaned: false };
+    const files = await this.copiesRepository.filesOfText(artifact.copyOf);
+    const source = await this.firstOpen(files, user);
+    if (!source) return { ...own, lead: { file: full, ...own }, follows: false, orphaned: files.length === 0 };
+    const [sourceText, sourceArtifact] = await Promise.all([this.texts.cached(source), this.jobs.artifactInfo(STORY_GUIDE_FEATURE, artifact.copyOf)]);
+    return { ...own, lead: { file: source, text: sourceText, key: artifact.copyOf, artifact: sourceArtifact }, follows: true, orphaned: false };
+  }
+
+  /** The first of these files whose book the caller can open. */
+  private async firstOpen(files: readonly StoryTextFile[], user: RequestUser): Promise<StoryTextFile | null> {
+    const refused = new Set<number>();
+    for (const file of files) {
+      if (refused.has(file.bookId)) continue;
+      try {
+        await this.books.verifyBookAccess(file.bookId, user);
+        return file;
+      } catch (error) {
+        if (!(error instanceof HttpException)) throw error;
+        refused.add(file.bookId);
+      }
+    }
+    return null;
+  }
+
+  private async sourceInfo(file: StoryTextFile): Promise<StoryGuideSource> {
+    const titles = await this.repository.titles([file.bookId]);
+    return { bookId: file.bookId, fileId: file.id, format: file.format, title: titles.get(file.bookId) ?? null };
+  }
+
+  private async findOffer(textKey: string, user: RequestUser): Promise<(StoryGuideOffer & { sourceKey: string }) | null> {
+    for (const offer of await this.copiesRepository.offers(textKey)) {
+      const file = await this.firstOpen(await this.copiesRepository.filesOfText(offer.sourceKey), user);
+      if (!file) continue;
+      return {
+        sourceKey: offer.sourceKey,
+        source: await this.sourceInfo(file),
+        located: offer.located ?? 0,
+        gap: offer.reason === 'gap',
+        missing: offer.missing ?? [],
+        skipped: offer.choice === 'skip',
+      };
+    }
+    return null;
+  }
+
   /** The status for a file. `known` is a row the caller already read; otherwise only the cache is read. */
   private async statusFor(file: StoryGuideBookFile | null, user: RequestUser, known: BookFileTextRow | null): Promise<StoryGuideStatus> {
     const canManage = mayRun(user, this.feature);
-    const usable = file && isContentBookFile(file) && isStoryTextFormat(file.format) ? file : null;
-    const text = usable ? (known ?? (await this.texts.cached(await this.fullFile(usable)))) : null;
-    const key = text?.textKey ?? null;
+    const view = file ? await this.view(file, user, known) : null;
+    const lead = view?.lead ?? null;
     const [jobStatus, own, models] = await Promise.all([
-      key ? this.jobs.status(STORY_GUIDE_FEATURE, key) : Promise.resolve(null),
+      lead?.key ? this.jobs.status(STORY_GUIDE_FEATURE, lead.key) : Promise.resolve(null),
       this.settings.features().then((features) => features[STORY_GUIDE_FEATURE]),
       this.jobs.models(STORY_GUIDE_FEATURE),
     ]);
-    const artifact = jobStatus?.artifact ?? null;
-    const guide = artifact ? this.guideInfo(artifact, models, canManage) : null;
-    if (guide && canManage && key) guide.orphanedFixes = await this.fixes.orphanCount(key);
-    const job = jobStatus?.job ? await this.jobInfo(jobStatus.job, jobStatus.ahead, canManage, seesCost(user), { text, artifact, models }) : null;
+    const text = lead?.text ?? null;
+    // What an update would start from: the guide itself, or the one a copy follows. One that was not built here has no update.
+    const basis = jobStatus?.artifact && !jobStatus.artifact.origin ? jobStatus.artifact : null;
+    const guide = view?.artifact ? await this.guideInfo(view, basis, models, canManage) : null;
+    if (guide && canManage && view?.key) guide.orphanedFixes = await this.fixes.orphanCount(view.key);
+    const job = jobStatus?.job
+      ? await this.jobInfo(jobStatus.job, jobStatus.ahead, canManage, seesCost(user), { text, artifact: jobStatus.artifact, models })
+      : null;
+
+    // A guide of another copy may be on its way; nobody should pay for one meanwhile.
+    const arriving = view?.key && !view.artifact && !job ? await this.copies.comparing(view.key) : false;
+    if (view?.key && !view.artifact) this.copies.notice(view.key);
 
     const maxWords = own.limits.maxWords ?? DEFINITION.limits.maxWords.default;
-    const reason = this.buildReason(usable, own.enabled, text, maxWords);
+    const reason = this.buildReason(lead !== null, own.enabled, arriving ? null : text, maxWords);
     const build: StoryGuideBuild = !canManage
       ? { allowed: false }
       : reason
         ? { allowed: false, reason, ...(reason === 'too-long' ? { limit: maxWords } : {}), ...(reason === 'language' ? languageRefusal(text) : {}) }
         : { allowed: true };
 
-    const status: StoryGuideStatus = { fileId: file?.id ?? null, textKey: key, canManage, build, guide, job };
+    const status: StoryGuideStatus = { fileId: file?.id ?? null, textKey: view?.key ?? null, canManage, build, guide, job };
     if (canManage && text && !reason) {
       const cost = seesCost(user);
       status.estimate = await this.estimateFor(text, 'build', models, null, cost);
-      if (guide && (guide.outdated || guide.modelsChanged) && artifact) {
-        status.updateEstimate = await this.estimateFor(text, 'update', models, artifact, cost);
+      if (guide && (guide.outdated || guide.modelsChanged) && basis) {
+        status.updateEstimate = await this.estimateFor(text, 'update', models, basis, cost);
         delete status.updateEstimate.words;
+      }
+    }
+    if (canManage && view?.key && !guide && !job && !arriving) {
+      const found = await this.findOffer(view.key, user);
+      if (found) {
+        const { source, located, gap, missing, skipped } = found;
+        status.offer = { source, located, gap, missing, skipped };
       }
     }
     return status;
   }
 
-  private buildReason(
-    file: StoryGuideBookFile | null,
-    enabled: boolean,
-    text: BookFileTextRow | null,
-    maxWords: number,
-  ): StoryGuideBuildReason | null {
-    if (!file) return 'no-text-file';
+  private buildReason(readable: boolean, enabled: boolean, text: BookFileTextRow | null, maxWords: number): StoryGuideBuildReason | null {
+    if (!readable) return 'no-text-file';
     if (!enabled) return 'off';
     if (!text) return 'checking';
     return storyTextRefusal(text, maxWords);
   }
 
-  private guideInfo(artifact: AiArtifactInfo, current: AiJobModels, canManage: boolean): StoryGuideInfo {
-    return {
-      builtAt: artifact.builtAt.toISOString(),
-      ...(canManage ? { models: artifact.models } : {}),
+  /** From the payload in the format every client reads, which holds the whole guide; null when it cannot be read now. */
+  private async countFor(key: string): Promise<StoryGuideCounts | null> {
+    const read = await this.jobs.readArtifact(STORY_GUIDE_FEATURE, key, [1]);
+    return read.kind === 'found' ? guideCounts(guideBody(read.body as StoryGuidePayloadV1)) : null;
+  }
+
+  /** `basis` is the guide an update starts from; without one nothing is offered. */
+  private async guideInfo(view: GuideView, basis: AiArtifactInfo | null, current: AiJobModels, canManage: boolean): Promise<StoryGuideInfo> {
+    const artifact = view.artifact!;
+    const origin = artifact.origin as unknown as GuideOrigin | null;
+    const info: StoryGuideInfo = {
+      builtAt: origin?.builtAt ?? artifact.builtAt.toISOString(),
+      ...(canManage ? { models: basis?.models ?? null } : {}),
+      ...(canManage && origin && !basis ? { modelNames: modelNamesOf(origin.models) } : {}),
       coverage: artifact.coverage,
       format: artifact.format,
-      outdated: artifact.pipeline !== this.feature.pipeline,
-      modelsChanged: modelsChanged(artifact.models, current, slotsOf(this.feature)),
+      outdated: basis !== null && basis.pipeline !== this.feature.pipeline,
+      modelsChanged: basis !== null && modelsChanged(basis.models, current, slotsOf(this.feature)),
     };
+    const counts = view.key ? await this.counts.get(artifact.sha256, view.key) : null;
+    if (counts) info.counts = counts;
+    if (origin) {
+      info.origin = origin.kind;
+      if (origin.kind === 'import') info.importedAt = origin.importedAt;
+      else if (view.follows && view.lead) info.source = await this.sourceInfo(view.lead.file);
+    }
+    if (canManage && view.key) {
+      if (!artifact.copyOf || view.follows) info.copies = await this.copiesRepository.countCopies(artifact.copyOf ?? view.key);
+      else if (view.orphaned) info.copies = Math.max(0, (await this.copiesRepository.countCopies(artifact.copyOf!)) - 1);
+    }
+    return info;
   }
 
   private async jobInfo(
@@ -338,7 +639,11 @@ export class StoryGuidesService {
     const job: StoryGuideJob = { kind: row.kind as AiJobKind, state, phase: row.phase };
     if (!canManage) return job;
     if (withCost && row.costMicros !== null) job.spentCost = Math.round(row.costMicros / 100) / 10_000;
-    if (state === 'paused' || state === 'failed') job.reason = row.reason;
+    if (state === 'paused' || state === 'failed') {
+      // Apps released before `quota` existed read an unknown reason on a paused job as a failure.
+      job.reason = row.reason === 'quota' ? 'provider-down' : row.reason;
+      if (row.reason === 'quota') job.quota = (await this.jobs.quotaWait(row)) ?? {};
+    }
     if (state === 'queued' && ahead !== null) job.position = ahead + 1;
     if (state === 'running') {
       job.done = row.done;

@@ -641,6 +641,43 @@ describe('MetadataFetchPipeline', () => {
   });
 
   describe('cross-provider agreement', () => {
+    it.each([
+      { isAudiobook: true, expectedProvider: MetadataProviderKey.AUDIBLE, expectedTitle: 'La vigie de minuit' },
+      { isAudiobook: false, expectedProvider: MetadataProviderKey.GOOGLE, expectedTitle: 'The Glass Lighthouse' },
+    ])(
+      'uses the stored Audible edition as the anchor only with an audiobook as the primary medium ($isAudiobook)',
+      async ({ isAudiobook, expectedProvider, expectedTitle }) => {
+        const { AUDIBLE, GOOGLE } = MetadataProviderKey;
+        const prefs = createPreferences((fields) => {
+          fields.title.providers = [GOOGLE, AUDIBLE];
+          fields.narrators.providers = [AUDIBLE];
+        });
+        prefs.options = { genres: { mode: 'merge', blocklist: [], maxCount: null }, saveProviderIds: true, providerIdMode: 'preferExisting' };
+        preferencesService.getGlobal.mockResolvedValue(prefs);
+        resolver.resolve.mockReturnValue(prefs);
+        resolver.withForwardCompatibility.mockReturnValue(prefs);
+        registry.all.mockReturnValue([{ key: GOOGLE }, { key: AUDIBLE }] as never);
+
+        const asin = 'B000000001';
+        const title = 'The Glass Lighthouse';
+        fetchService.searchCandidates.mockReturnValue(
+          of(candidate(GOOGLE, 'google-id', { title }), candidate(AUDIBLE, asin, { title: 'La vigie de minuit', narrators: ['French Narrator'] })),
+        );
+
+        const { resolved, providerIds, sources } = await pipeline.runWithSources(
+          { title, isAudiobook, existingProviderIds: { [AUDIBLE]: asin } },
+          {},
+          undefined,
+          { coverMedia: { hasAudio: true, hasEbook: true } },
+        );
+
+        expect(resolved.title).toBe(expectedTitle);
+        expect(sources.title).toBe(expectedProvider);
+        expect(providerIds[AUDIBLE]).toBe(isAudiobook ? asin : undefined);
+        expect(resolved.narrators).toEqual(isAudiobook ? ['French Narrator'] : undefined);
+      },
+    );
+
     function primeAgreementPreferences() {
       const prefs = createPreferences((fields) => {
         fields.title = {
@@ -950,6 +987,23 @@ describe('MetadataFetchPipeline', () => {
     expect(resolved.seriesName).toBeUndefined();
     expect(sources.seriesName).toBeUndefined();
     expect(resolved.seriesIndex).toBe('7');
+  });
+
+  it('keeps a run-year series name when the provider spells the title with punctuation the folder name lacks', async () => {
+    const prefs = createPreferences((fields) => {
+      fields.seriesName = { enabled: true, providers: [MetadataProviderKey.COMICVINE], mergeStrategy: 'overwrite' };
+    });
+
+    preferencesService.getGlobal.mockResolvedValue(prefs);
+    resolver.resolve.mockReturnValue(prefs);
+    resolver.withForwardCompatibility.mockReturnValue(prefs);
+    registry.all.mockReturnValue([{ key: MetadataProviderKey.COMICVINE }] as never);
+    fetchService.searchCandidates.mockReturnValue(of(candidate(MetadataProviderKey.COMICVINE, 'cv1', { seriesName: 'Star Ranger: Origins' })));
+
+    const { resolved, sources } = await pipeline.runWithSources({ title: 'Query' }, { seriesName: 'Star Ranger Origins (2019)' });
+
+    expect(resolved.seriesName).toBeUndefined();
+    expect(sources.seriesName).toBeUndefined();
   });
 
   it('still lets a provider replace a series name that only differs by more than the run year', async () => {

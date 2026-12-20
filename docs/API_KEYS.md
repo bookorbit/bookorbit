@@ -43,7 +43,7 @@ Every key is created with these settings. Only the name can be changed afterward
 
 **Permissions** narrow a key to less than its owner. A key with no permissions can still read the owner's libraries and personal data, but not use features that need a permission, such as downloading books or editing metadata. A key can never hold a permission its owner does not have, and never the `api_keys` permission itself.
 
-**Libraries** limit a key to the chosen libraries. Everything that lists, searches, or opens books respects that limit, as it does for the owner's own library access.
+**Libraries** limit a key to the chosen libraries. Everything that lists, searches, or opens books respects that limit, as it does for the owner's own library access, and so do the routes that change, scan, or delete a library or manage who can use it.
 
 **Administrator** gives the key the owner's superuser access. It is the only way a key gets superuser power, and it cannot be combined with a library limit. A superuser's key without it behaves like a regular user's key.
 
@@ -55,7 +55,7 @@ Some routes are for a person at the keyboard and refuse every key with `403` and
 
 - creating, listing, renaming, regenerating, and revoking API keys, including an administrator's view of someone else's keys;
 - changing a password, listing or ending sessions, and editing one's own profile;
-- changing another person's permissions or superuser status, or resetting their password;
+- creating a user, changing another person's permissions or superuser status, or resetting their password;
 - App Attest registration and every route that requires an App Attest assertion from the iOS or Android app (see [App attestation](APP_ATTESTATION.md));
 - the Jobs page's list and actions under `/api/v1/jobs`.
 

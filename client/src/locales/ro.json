@@ -9295,9 +9295,7 @@
     "common": {
       "failedToLoad": "Încărcarea a eșuat",
       "retry": "Reîncercați",
-      "untitled": "Fără titlu",
-      "cover": "Copertă",
-      "bookCover": "Copertă de carte"
+      "untitled": "Fără titlu"
     },
     "libraryLoad": {
       "errorTitle": "Nu s-au putut încărca bibliotecile tale",
@@ -9316,25 +9314,12 @@
       }
     },
     "settings": {
-      "title": "Personalizează tabloul de bord",
-      "preferencesTitle": "Preferințe tablou de bord",
-      "tabs": {
-        "widgets": "Widget-uri",
-        "shelves": "Shelve"
-      },
       "widgetNames": {
         "readingStreak": "Lectură de lectură",
         "currentlyReading": "Lectură în prezent",
         "readingGoal": "Obiectiv de lectură",
-        "readingDna": "ADN de lectură",
         "monthlyChallenge": "Provocare lunară",
-        "highlightOfTheDay": "Evidențierea zilei",
-        "neglectedGems": "Geme neglijate",
-        "readingRhythm": "Ritm de citire",
-        "diversityScore": "Scor Diversitate",
-        "libraryOverview": "Prezentare generală bibliotecă",
-        "yearProjection": "Proiecția Anului",
-        "longWait": "Așteptare lungă"
+        "highlightOfTheDay": "Evidențierea zilei"
       },
       "shelfNames": {
         "recentlyAdded": "Adăugat recent",
@@ -9362,21 +9347,12 @@
         "title": "Biblioteci Dashboard",
         "description": "Alegeți bibliotecile care contribuie cu cărți și date de lectură la acest tablou de bord.",
         "allLibraries": "Toate bibliotecile accesibile",
-        "summaryNone": "Nicio bibliotecă selectată",
-        "summaryCount": "{count, plural, one {# bibliotecă} other {# biblioteci} few {# biblioteci}}",
         "required": "Selectaţi cel puţin o bibliotecă."
       },
       "shelfRows": {
         "label": "Rânduri de cărți",
-        "option": "{count, plural, one {Un rând de cărţi} few {# rânduri de cărţi} other {# de rânduri de cărţi}}",
-        "hint": "Setaţi câte rânduri de cărţi fiecare raft. Ecranele cu săgeată sunt afişate cel mult două."
-      },
-      "reorderHintWidget": "Trageți pentru a reordona. Comutați pentru a afișa sau ascunde un widget.",
-      "reorderHintShelf": "Trage pentru a reordona. Comută pentru a afișa sau ascunde un raft.",
-      "smartScope": "Scop Inteligent",
-      "noSmartScopes": "Nici un Smart Scop. Creaţi unul din bara laterală.",
-      "addShelf": "Adaugă raft",
-      "resetToDefaults": "Resetare la valorile implicite"
+        "option": "{count, plural, one {Un rând de cărţi} few {# rânduri de cărţi} other {# de rânduri de cărţi}}"
+      }
     },
     "welcome": {
       "emptyTitle": "Biblioteca ta este goală",
@@ -9388,100 +9364,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Lectură în prezent",
-        "empty": "Nicio carte în curs de desfășurare. Începe să citești una pentru a o vedea aici.",
-        "continueReading": "Continuă lectura"
-      },
-      "diversityScore": {
-        "title": "Scor Diversitate",
-        "notEnoughData": "Citește cel puțin 3 cărți pentru a-ți vedea scorul diversității",
-        "booksAnalyzed": "{count, plural, =0 {nici o carte analizată} one {# carte analizată} few {# de cărţi analizate} other {# de cărţi analizate}}",
-        "subScores": {
-          "genre": "Gen",
-          "author": "Autor",
-          "era": "Era",
-          "language": "Lang"
-        }
+        "empty": "Nicio carte în curs de desfășurare. Începe să citești una pentru a o vedea aici."
       },
       "highlightOfTheDay": {
         "title": "Evidențierea zilei",
         "empty": "Evidențiază pasajele în timpul citirii pentru a le vedea aici"
       },
-      "libraryOverview": {
-        "title": "Prezentare generală bibliotecă",
-        "empty": "Biblioteca ta este goală. Adaugă câteva cărți pentru a începe.",
-        "addedThisYear": "+{count} adăugat anul acesta",
-        "stats": {
-          "books": "Cărți",
-          "authors": "Autori",
-          "series": "Serii",
-          "storage": "Depozitare"
-        }
-      },
-      "longWait": {
-        "title": "Așteptare lungă",
-        "empty": "Nicio carte în așteptare. Ai pornit totul!",
-        "daysWaiting": "zile în aşteptare",
-        "pages": "{count, plural, =0 {nici o pagină} one {# pagină} few {# pagini} other {# de pagini}}",
-        "startReading": "Începe să citești"
-      },
-      "monthlyChallenge": {
-        "title": "Provocare lunară",
-        "complete": "Complete!"
-      },
-      "neglectedGems": {
-        "title": "Geme neglijate",
-        "empty": "Toate cele mai apreciate cărți au fost citite!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d așteaptă",
-        "queued": "În aşteptare",
-        "addToQueue": "Adaugă în coadă",
-        "shuffle": "Amestecare"
-      },
-      "readingDna": {
-        "title": "ADN de lectură",
-        "notEnoughData": "Citește cel puțin 5 cărți pentru a-ți debloca ADN-ul de lectură",
-        "basedOn": "{count, plural, =0 {Bazat pe nicio carte} one {Bazat pe # carte} few {Bazat pe # cărţi} other {Bazat pe # de cărţi}}",
-        "traits": {
-          "length": "Lungime",
-          "variety": "Varietate",
-          "rhythm": "Ritm",
-          "time": "Timp",
-          "speed": "Viteză"
-        }
-      },
       "readingGoal": {
-        "title": "Obiectivul de lectură {year}",
-        "setGoalPrompt": "Setați un obiectiv de citire pentru a urmări progresul",
         "setGoal": "Setare obiectiv",
         "booksPerYear": "Cărți pe an",
-        "ofGoal": "de {goal}",
-        "percentComplete": "{percentage}% complete",
         "editGoal": "Editare obiectiv"
-      },
-      "readingRhythm": {
-        "title": "Ritm de citire",
-        "empty": "Începe să citești pentru a vedea ritmul tău prinde formă",
-        "activeDays": "{count, plural, =0 {nu sunt zile active} one {# zi activă} few {# zile active} other {# de zile active}}",
-        "consistency": "{activeDays} · {percent}% consistență",
-        "avgPerDay": "medie {time}/zi"
-      },
-      "readingStreak": {
-        "title": "Lectură de lectură",
-        "empty": "Citește astăzi pentru a porni streak",
-        "streakLabel": "{count, plural, =0 {Zi stradală} one {Zi stradală} few {zile stradale} other {zile stradale}}",
-        "best": "{count, plural, =0 {Cel mai bun: # ziua} one {Best: # ziua} few {Cel mai bun: # zile} other {Cel mai bun: # de zile}}",
-        "lastSevenDays": "Ultimele 7 zile"
-      },
-      "yearProjection": {
-        "title": "Proiecția Anului",
-        "books": "cărți",
-        "trendUp": "Populare",
-        "trendDown": "Tendinţă în jos",
-        "trendSteady": "Ritm stabil",
-        "pages": "pagini",
-        "hours": "ore",
-        "readCount": "{count} citite",
-        "daysLeft": "{count}d rămase"
       }
     }
   },
@@ -12683,7 +12575,6 @@
     },
     "dashboard": {
       "customize": "Personalizează tabloul de bord",
-      "allShelvesHidden": "Toate rafturile sunt ascunse.",
       "greeting": {
         "night": "Noapte bună,",
         "morning": "Bună dimineața,",

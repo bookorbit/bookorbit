@@ -125,6 +125,72 @@ describe('htmlToBlocks tag names', () => {
   });
 });
 
+describe('htmlToBlocks script, style and body handling', () => {
+  it('does not narrate script or style content, whatever the tag case', () => {
+    const html =
+      '<body><p>One</p><script>var a = "<p>no</p>";</script><SCRIPT type="t">x()</SCRIPT><style>p{color:red}</style><STYLE>b{}</STYLE><p>Two</p></body>';
+    expect(htmlToBlocks(html)).toEqual(['One', 'Two']);
+  });
+
+  it('strips a script whose closing tag has trailing whitespace or attributes', () => {
+    expect(htmlToBlocks('<body><p>One</p><script>x()</script ><p>Two</p><style>b{}</style foo=1><p>Three</p></body>')).toEqual([
+      'One',
+      'Two',
+      'Three',
+    ]);
+  });
+
+  it('does not treat a longer element name as a script or style', () => {
+    expect(htmlToBlocks('<body><p>One</p><p><scripture>kept</scripture></p><p>Two</p></body>')).toEqual(['One', 'kept', 'Two']);
+  });
+
+  it('reads only the first body when the document has a head and trailing content', () => {
+    expect(htmlToBlocks('<html><head><title>T</title><p>no</p></head><body class="x"><p>One</p></body><p>after</p></html>')).toEqual(['One']);
+  });
+
+  it('falls back to the whole document when the body never closes', () => {
+    expect(htmlToBlocks('<body><p>One</p><p>Two</p>')).toEqual(['One', 'Two']);
+  });
+});
+
+// Chapter HTML comes from the EPUB and is not size-capped. Each of these inputs made a regex rescan
+// to the end of the string from every opener (quadratic). Growth is asserted instead of an absolute
+// time because the absolute time depends on the runner: quadratic growth is 16x for a 4x input,
+// linear is 4x, so the bound sits between them with room for timer noise.
+describe('htmlToBlocks on adversarial input', () => {
+  const BASE_REPEATS = 10000;
+  const INPUT_GROWTH = 4;
+  const MAX_TIME_GROWTH = 10;
+  const MIN_BASELINE_MS = 1;
+  const RUNS = 3;
+
+  const bestTimeMs = (html: string) => {
+    let best = Infinity;
+    for (let run = 0; run < RUNS; run++) {
+      const start = performance.now();
+      htmlToBlocks(html);
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
+  };
+
+  it.each([
+    ['unterminated script elements', '<p>x</p><script>'],
+    ['script openers with no closing bracket', '<script'],
+    ['unterminated style elements', '<p>x</p><style>'],
+    ['body openers that never close', '<body>'],
+    ['block openers with no closing bracket', '<p '],
+  ])('stays linear for %s', (_name, unit) => {
+    const baseline = bestTimeMs(unit.repeat(BASE_REPEATS));
+    const grown = bestTimeMs(unit.repeat(BASE_REPEATS * INPUT_GROWTH));
+    expect(grown / Math.max(baseline, MIN_BASELINE_MS)).toBeLessThan(MAX_TIME_GROWTH);
+  });
+
+  it('still returns the text before an unterminated tail', () => {
+    expect(htmlToBlocks('<body><p>One</p><p>Two</p><p ')).toEqual(['One', 'Two']);
+  });
+});
+
 describe('normalizePath', () => {
   it('returns a simple path unchanged', () => {
     expect(normalizePath('OEBPS/Text/ch1.xhtml')).toBe('OEBPS/Text/ch1.xhtml');

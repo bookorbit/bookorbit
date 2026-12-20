@@ -45,9 +45,19 @@ export class BookmarkService {
     return rows.map((row) => BookmarkResponseDto.from(row));
   }
 
+  /** The PDF page bookmarks of a book, in page order, optionally only those made in one file. */
+  async getPageBookmarks(bookId: number, user: RequestUser, readerFileId?: number): Promise<BookmarkResponseDto[]> {
+    await this.bookService.verifyBookAccess(bookId, user);
+    if (readerFileId != null) await this.verifyFile(bookId, readerFileId, user);
+    const rows = await this.bookmarkRepo.findPageBookmarks(bookId, user.id, readerFileId);
+    return rows.map((row) => BookmarkResponseDto.from(row));
+  }
+
   async createBookmark(bookId: number, user: RequestUser, dto: CreateBookmarkDto): Promise<BookmarkResponseDto> {
     await this.bookService.verifyBookAccess(bookId, user);
-    if (dto.bookFileId != null) await this.verifyFile(bookId, dto.bookFileId, user);
+    const file = dto.bookFileId != null ? await this.verifyFile(bookId, dto.bookFileId, user) : null;
+    if (dto.page != null) return this.createPageBookmark(bookId, user, dto.page, dto, file);
+    if (dto.cfi == null) throw new BadRequestException('Provide exactly one of cfi or page');
     const createData = this.buildCreateData(dto);
     // Released iOS builds send a CFI without its file, and device sync cannot place a bookmark it
     // cannot tie to a file.
@@ -107,6 +117,29 @@ export class BookmarkService {
     if (!deleted) throw new NotFoundException(this.notFoundMessage(bookId, bookmarkId));
   }
 
+  private async createPageBookmark(
+    bookId: number,
+    user: RequestUser,
+    pageIndex: number,
+    dto: CreateBookmarkDto,
+    file: { format: string | null } | null,
+  ): Promise<BookmarkResponseDto> {
+    if (dto.bookFileId == null || file == null) throw new BadRequestException('bookFileId is required for page bookmarks');
+    if ((file.format?.toLowerCase() ?? '') !== 'pdf') throw new BadRequestException('Page bookmarks require a PDF book file');
+    const location = { bookFileId: dto.bookFileId, pageIndex };
+
+    const existing = await this.bookmarkRepo.findLivePage(user.id, bookId, location);
+    if (existing) return BookmarkResponseDto.from(existing);
+
+    const row = await this.bookmarkRepo.createPage(user.id, bookId, { ...location, title: dto.title });
+    if (row) return BookmarkResponseDto.from(row);
+
+    // Another request took the page between the lookup and the insert.
+    const concurrent = await this.bookmarkRepo.findLivePage(user.id, bookId, location);
+    if (concurrent) return BookmarkResponseDto.from(concurrent);
+    throw new ConflictException(BOOKMARK_CONFLICT_MESSAGE);
+  }
+
   private buildCreateData(dto: CreateBookmarkDto): Pick<NewBookmark, 'cfi' | 'title' | 'positionSeconds' | 'bookFileId'> {
     return {
       cfi: dto.cfi,
@@ -116,9 +149,10 @@ export class BookmarkService {
     };
   }
 
-  private async verifyFile(bookId: number, bookFileId: number, user: RequestUser): Promise<void> {
+  private async verifyFile(bookId: number, bookFileId: number, user: RequestUser) {
     const file = await this.bookService.verifyFileAccess(bookFileId, user);
     if (file.bookId !== bookId) throw new BadRequestException('The selected file does not belong to this book');
+    return file;
   }
 
   private notFoundMessage(bookId: number, bookmarkId: number): string {

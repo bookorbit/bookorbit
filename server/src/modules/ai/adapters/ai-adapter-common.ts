@@ -3,6 +3,7 @@ import { AI_EFFORTS, isAiEffort, type AiEffort, type AiModelInfo, type AiModelLi
 import type { JsonSchema } from '../ai-client.types';
 import type { AiHttpResponse } from '../ai-network';
 import type { AiAdapterUsage, AiProviderError, AiProviderErrorKind } from './ai-adapter.interface';
+import { quotaSignal, type AiQuotaSignal } from './ai-quota-signal';
 
 export function parseJson(text: string): unknown {
   try {
@@ -74,6 +75,33 @@ export function normaliseUsage(raw: unknown): AiAdapterUsage | null {
 
 const MODEL_WORDS = /\bmodels?\b|deployment|no endpoints found/i;
 const CONTEXT_WORDS = /context[ _-]?length|context window|too many tokens|prompt is too long|maximum context|input is too long|reduce the length/i;
+const THROTTLE_WORDS = /rate[ _-]?limit|too many requests|too many concurrent|resource[_ ]exhausted|throttl/i;
+
+/** Some servers and proxies answer throttling with a 400 or another 4xx instead of 429. */
+export function throttledWithout429(status: number, code: string, message: string): boolean {
+  return status >= 400 && status < 500 && THROTTLE_WORDS.test(`${code} ${message}`);
+}
+
+/**
+ * A refusal that names a quota and says when it resets, whatever its status: a 400 spend limit
+ * with its date, a 402 or 403 budget with its reset. The provider says it passes by itself, so it is
+ * a wait rather than something for the admin.
+ */
+export function quotaWithReset(status: number, signal: AiQuotaSignal): boolean {
+  return status >= 400 && status < 500 && status !== 401 && signal.resetAfterSeconds !== undefined && (signal.quota || signal.permanent);
+}
+
+/** What a rate-limited error carries about the wait, for the client to tell a pace from a quota. */
+export function waitFields(
+  signal: AiQuotaSignal,
+  retryAfter: number | undefined,
+): Pick<AiProviderError, 'retryAfterSeconds' | 'resetAfterSeconds' | 'quota'> {
+  return {
+    ...(retryAfter !== undefined ? { retryAfterSeconds: retryAfter } : {}),
+    ...(signal.resetAfterSeconds !== undefined ? { resetAfterSeconds: signal.resetAfterSeconds } : {}),
+    ...(signal.quota && !signal.permanent ? { quota: true } : {}),
+  };
+}
 
 /**
  * The error shape most OpenAI-compatible servers use: `{ error: { message, type, code, param } }`,
@@ -82,22 +110,30 @@ const CONTEXT_WORDS = /context[ _-]?length|context window|too many tokens|prompt
 export function parseOpenAiStyleError(response: AiHttpResponse): AiProviderError {
   const status = response.status;
   const body = parseJson(response.text);
-  const error = isRecord(body) && isRecord(body.error) ? body.error : isRecord(body) ? body : {};
-  const message = pickMessage(error, body, response.text);
+  // Gemini's OpenAI-compatible endpoint wraps the error in an array.
+  const first = Array.isArray(body) && isRecord(body[0]) ? body[0] : body;
+  const error = isRecord(first) && isRecord(first.error) ? first.error : isRecord(first) ? first : {};
+  const message = pickMessage(error, first, response.text);
   const code = typeof error.code === 'string' ? error.code : typeof error.type === 'string' ? error.type : '';
   const param = typeof error.param === 'string' && error.param ? error.param : undefined;
   const retryAfter = retryAfterSeconds(response.headers);
+  const type = typeof error.type === 'string' ? error.type : '';
+  const signal = quotaSignal({ headers: response.headers, body, words: `${code} ${type} ${message}` });
 
   const kind = ((): AiProviderErrorKind => {
     if (body === undefined && isWebPage(response)) return 'not-api';
+    // A budget or spend limit that names its reset passes by itself; checked before auth and credit.
+    if (quotaWithReset(status, signal) && code !== 'invalid_api_key') return 'rate-limited';
     if (status === 401 || status === 403 || code === 'invalid_api_key') return 'auth';
     if (status === 402 || code === 'insufficient_quota' || /insufficient[_ ]quota|credit/i.test(code)) return 'credit';
+    if (status === 429 && signal.permanent && signal.resetAfterSeconds === undefined) return 'credit';
     if (code === 'context_length_exceeded' || CONTEXT_WORDS.test(message)) return 'context-length';
     if (status === 404 || code === 'model_not_found')
       return code === 'model_not_found' || MODEL_WORDS.test(message) ? 'model-missing' : 'endpoint-missing';
     if (status === 429) return 'rate-limited';
     // 408: the provider or a proxy in front of it gave up waiting, such as a reply stream that dropped.
     if (status >= 500 || status === 408) return 'server';
+    if (throttledWithout429(status, code, message)) return 'rate-limited';
     if ((status === 400 || status === 422) && rejectedParameter(param, code, message)) return 'bad-parameter';
     return 'bad-request';
   })();
@@ -107,7 +143,7 @@ export function parseOpenAiStyleError(response: AiHttpResponse): AiProviderError
     status,
     message,
     ...(kind === 'bad-parameter' ? { parameter: rejectedParameter(param, code, message) } : {}),
-    ...(retryAfter !== undefined ? { retryAfterSeconds: retryAfter } : {}),
+    ...(kind === 'rate-limited' ? waitFields(signal, retryAfter) : retryAfter !== undefined ? { retryAfterSeconds: retryAfter } : {}),
   };
 }
 
@@ -350,7 +386,11 @@ export function streamedError(raw: unknown): AiProviderError {
   const code = typeof error.code === 'number' ? error.code : typeof error.status === 'number' ? error.status : 500;
   const status = code >= 400 && code < 600 ? code : 500;
   if (CONTEXT_WORDS.test(message)) return { kind: 'context-length', status, message };
+  const words = `${typeof error.type === 'string' ? error.type : ''} ${message}`;
+  const signal = quotaSignal({ body: raw, words });
+  if (status === 429 || quotaWithReset(status, signal) || (status < 500 && THROTTLE_WORDS.test(words))) {
+    return { kind: 'rate-limited', status, message, ...waitFields(signal, undefined) };
+  }
   if (status === 401 || status === 403) return { kind: 'auth', status, message };
-  if (status === 429) return { kind: 'rate-limited', status, message };
   return { kind: 'server', status, message };
 }

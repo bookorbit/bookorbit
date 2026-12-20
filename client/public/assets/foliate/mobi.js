@@ -1123,8 +1123,8 @@ class KF8 {
 
     try {
       const ncx = await this.mobi.getNCX()
-      const map = ({ label, pos, children }) => {
-        const [fid, off] = pos
+      const map = ({ label, pos, offset, children }) => {
+        const [fid, off] = this.#tocPosition(pos, offset)
         const href = makePosURI(fid, off)
         const arr = this.#fragmentOffsets.get(fid)
         if (arr) arr.push(off)
@@ -1281,6 +1281,18 @@ class KF8 {
   }
   getIndexByFID(fid) {
     return this.#sections.findIndex((section) => section.frags.some((frag) => frag.index === fid))
+  }
+  // A contents entry names its place twice: as a fragment, and as an offset into the text. Some files
+  // number the fragment by section, which drifts as soon as a section has more than one, so the offset
+  // decides when the two name different sections.
+  #tocPosition(pos, offset) {
+    if (offset == null) return pos
+    const index = this.#sections.findIndex(({ skel, length }) => offset >= skel.offset && offset < skel.offset + length)
+    if (index < 0 || index === this.getIndexByFID(pos[0])) return pos
+    const { skel, frags } = this.#sections[index]
+    const start = Math.max(0, offset - skel.offset - skel.length)
+    const frag = frags.find((frag) => start >= frag.offset && start < frag.offset + frag.length)
+    return frag ? [frag.index, start - frag.offset] : pos
   }
   #setFragmentSelector(id, offset, selector) {
     const map = this.#fragmentSelectors.get(id)

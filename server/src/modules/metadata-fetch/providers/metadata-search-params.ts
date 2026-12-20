@@ -15,6 +15,8 @@ export interface MetadataSearchParams {
   // Presence, including an empty map, identifies a refresh of an established book. Discovery
   // flows omit this property because they have no stored provider identity to preserve.
   existingProviderIds?: Partial<Record<MetadataProviderKey, string>>;
+  // An automatic audiobook refresh can trust an exact Audible ASIN even when the stored title differs.
+  preferStoredAudibleId?: boolean;
   // Restricts refreshes to exact stored identities. Providers must not fall back to search when an
   // ID lookup returns no usable candidate.
   existingProviderIdsOnly?: boolean;

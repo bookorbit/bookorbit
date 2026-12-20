@@ -7,6 +7,8 @@ import {
   estimateReadAloudWorkBytes,
   languageSubtagOf,
   Permission,
+  READ_ALOUD_LANGUAGES,
+  readAloudModelFor,
   type CreateReadAloudJobRequest,
   type ReadAloudCapability,
   type ReadAloudGranularity,
@@ -15,16 +17,18 @@ import {
 import { formatBytes } from '@/lib/formatting'
 import { formatLanguageName } from '@/i18n/formatters'
 import { Select } from '@/components/ui/select'
+import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useReadAloudPreferences } from '../composables/useReadAloudPreferences'
 import { deviceLabel, formatReadAloudDuration } from '../lib/read-aloud'
 import ReadAloudTrackList from './ReadAloudTrackList.vue'
 
-/** Display names for the model ids the server reports; an id this build does not know shows as sent. */
-const MODEL_NAMES: Record<string, string> = { quartznet15x5: 'QuartzNet15x5' }
+const MODEL_NAMES = { quartznet15x5: 'QuartzNet15x5', mms: 'MMS' } as const
 
 const props = defineProps<{
   open: boolean
+  opener?: HTMLElement | null
+  bookTitle?: string | null
   capability: ReadAloudCapability
   defaultLanguage: string | null
   /** A previous job's input, for "Start over"; null starts from the book's defaults. */
@@ -39,10 +43,15 @@ const emit = defineEmits<{ close: []; create: [input: CreateReadAloudJobRequest]
 const { t, locale } = useI18n()
 const { hasPermission } = usePermissions()
 const preferences = useReadAloudPreferences()
+const { supportsFeature } = useAppInfo()
+const canSaveHighlighting = computed(() => supportsFeature('bulk-book-generation'))
+const highlightingSaveFailed = ref(false)
+let highlightingChanged = false
 const savingDefault = preferences.saving
 const ids = useId()
 const trackListId = `${ids}-tracks`
 const languageHintId = `${ids}-language-hint`
+const mmsNoteId = `${ids}-mms-note`
 
 const epubFileId = ref<number | null>(null)
 const trackOrder = ref<number[]>([])
@@ -85,7 +94,8 @@ const audioSummary = computed(() => {
 })
 
 const existingReadAlongs = computed(() => props.capability.existingReadAlongs)
-const modelName = computed(() => MODEL_NAMES[props.capability.model as string] ?? props.capability.model)
+const model = computed(() => (language.value ? readAloudModelFor(language.value) : null))
+const modelName = computed(() => (model.value ? MODEL_NAMES[model.value] : null))
 const showEpubChoice = computed(() => props.capability.epubFiles.length > 1)
 const singleEpub = computed(() => (props.capability.epubFiles.length === 1 ? props.capability.epubFiles[0]! : null))
 
@@ -96,10 +106,10 @@ const languageOptions = computed(() =>
 )
 
 /** The book's language as a code; metadata often states it as a name such as "English". */
-const bookLanguage = computed(() => languageSubtagOf(props.defaultLanguage, props.capability.supportedLanguages))
+const bookLanguage = computed(() => languageSubtagOf(props.defaultLanguage, READ_ALOUD_LANGUAGES))
 
 /**
- * Where the selection came from. A book language the model cannot use is said even once a default
+ * Where the selection came from. A book language the worker cannot align is said even once a default
  * fills in, because aligning narration in one language against a model for another fails.
  */
 const languageHint = computed(() => {
@@ -107,12 +117,19 @@ const languageHint = computed(() => {
   if (isDefault && defaultSaved.value) return t('book.detail.files.readAloud.dialog.languageSavedAsDefault')
   const base = bookLanguage.value
   if (base && !isSupportedLanguage(base)) {
-    return t('book.detail.files.readAloud.dialog.languageUnsupported', { language: formatLanguageName(base) })
+    const name = formatLanguageName(base)
+    return (READ_ALOUD_LANGUAGES as readonly string[]).includes(base)
+      ? t('book.detail.files.readAloud.dialog.languageNeedsWorkerUpdate', { language: name })
+      : t('book.detail.files.readAloud.dialog.languageUnsupported', { language: name })
   }
   if (isDefault) return t('book.detail.files.readAloud.dialog.languageIsDefault')
   if (language.value && language.value === base) return t('book.detail.files.readAloud.dialog.languageFromBook')
   return null
 })
+
+const languageDescribedBy = computed(
+  () => [languageHint.value ? languageHintId : null, model.value === 'mms' ? mmsNoteId : null].filter(Boolean).join(' ') || undefined,
+)
 
 const canSetDefaultLanguage = computed(
   () => preferences.loaded.value && language.value.length > 0 && language.value !== preferences.defaultLanguage.value,
@@ -140,13 +157,20 @@ const lowDiskWarning = computed(() => {
   return t('book.detail.files.readAloud.dialog.lowDisk', { needed: formatBytes(needed), free: formatBytes(free) })
 })
 
-const canSubmit = computed(() => epubFileId.value !== null && includedTrackIds.value.length > 0 && language.value.length > 0 && !props.busy)
+const canSubmit = computed(
+  () =>
+    epubFileId.value !== null &&
+    includedTrackIds.value.length > 0 &&
+    language.value.length > 0 &&
+    !props.busy &&
+    (!canSaveHighlighting.value || props.initial !== null || preferences.loaded.value),
+)
 
 function isSupportedLanguage(code: string): boolean {
   return (props.capability.supportedLanguages as readonly string[]).includes(code)
 }
 
-/** A previous job's language, then the book's, then the user's saved default: the first the model supports. */
+/** A previous job's language, then the book's, then the user's saved default: the first the worker can align. */
 function preferredLanguage(): string {
   const candidates = props.initial ? [languageSubtagOf(props.initial.language)] : [bookLanguage.value]
   candidates.push(preferences.defaultLanguage.value)
@@ -183,7 +207,9 @@ function initialise(): void {
   language.value = preferredLanguage()
   defaultSaved.value = false
   defaultSaveFailed.value = false
-  granularity.value = initial?.granularity ?? 'sentence'
+  granularity.value = initial?.granularity ?? preferences.defaultGranularity.value ?? 'sentence'
+  highlightingChanged = false
+  highlightingSaveFailed.value = false
 
   const existingIds = capability.existingReadAlongs.map((file) => file.fileId)
   existingChoice.value =
@@ -221,7 +247,7 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return
-    returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    returnFocusTo = props.opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     initialise()
     void loadPreferences()
   },
@@ -231,7 +257,9 @@ watch(
 /** The saved default arrives after the dialog opens; it only fills a selection nobody has made yet. */
 async function loadPreferences(): Promise<void> {
   await preferences.load()
-  if (props.open && !language.value) language.value = preferredLanguage()
+  if (!props.open) return
+  if (!language.value) language.value = preferredLanguage()
+  if (!props.initial && !highlightingChanged) granularity.value = preferences.defaultGranularity.value ?? 'sentence'
 }
 
 watch(language, () => {
@@ -285,6 +313,16 @@ async function handleSetDefaultLanguage(): Promise<void> {
   document.getElementById(`${ids}-language`)?.focus()
 }
 
+function handleHighlightingChange(): void {
+  highlightingChanged = true
+  highlightingSaveFailed.value = false
+}
+
+async function handleSetDefaultHighlighting(): Promise<void> {
+  if (preferences.saving.value || granularity.value === preferences.defaultGranularity.value) return
+  highlightingSaveFailed.value = !(await preferences.saveDefaultGranularity(granularity.value))
+}
+
 function existingOrigin(generatedByJobId: string | null): string {
   return generatedByJobId ? t('book.detail.files.readAloud.dialog.existing.generated') : t('book.detail.files.readAloud.dialog.existing.imported')
 }
@@ -317,6 +355,7 @@ function handleSubmit(): void {
           <div class="min-w-0 flex-1">
             <DialogTitle class="text-base font-semibold text-foreground">{{ t('book.detail.files.readAloud.dialog.title') }}</DialogTitle>
             <DialogDescription class="mt-1 text-sm text-muted-foreground">
+              <span v-if="bookTitle" class="mb-1 block break-words font-medium text-foreground">{{ bookTitle }}</span>
               {{ t('book.detail.files.readAloud.dialog.description') }}
             </DialogDescription>
           </div>
@@ -494,12 +533,7 @@ function handleSubmit(): void {
               t('book.detail.files.readAloud.dialog.language')
             }}</label>
             <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <Select
-                :id="`${ids}-language`"
-                v-model="language"
-                class="sm:max-w-xs sm:flex-1"
-                :aria-describedby="languageHint ? languageHintId : undefined"
-              >
+              <Select :id="`${ids}-language`" v-model="language" class="sm:max-w-xs sm:flex-1" :aria-describedby="languageDescribedBy">
                 <option value="" disabled>{{ t('book.detail.files.readAloud.dialog.chooseLanguage') }}</option>
                 <option v-for="option in languageOptions" :key="option.code" :value="option.code">{{ option.name }}</option>
               </Select>
@@ -527,6 +561,7 @@ function handleSubmit(): void {
               <label class="flex cursor-pointer items-start gap-3 rounded-md px-1 py-1">
                 <input
                   v-model="granularity"
+                  @change="handleHighlightingChange"
                   type="radio"
                   :name="`${ids}-granularity`"
                   value="sentence"
@@ -540,6 +575,7 @@ function handleSubmit(): void {
               <label class="flex cursor-pointer items-start gap-3 rounded-md px-1 py-1">
                 <input
                   v-model="granularity"
+                  @change="handleHighlightingChange"
                   type="radio"
                   :name="`${ids}-granularity`"
                   value="word"
@@ -558,6 +594,19 @@ function handleSubmit(): void {
                 </span>
               </label>
             </div>
+            <button
+              v-if="canSaveHighlighting && preferences.loaded.value"
+              type="button"
+              class="mt-2 rounded text-xs font-medium underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
+              :class="granularity === preferences.defaultGranularity.value ? 'text-muted-foreground' : 'text-foreground underline'"
+              :aria-disabled="savingDefault || granularity === preferences.defaultGranularity.value"
+              @click="handleSetDefaultHighlighting"
+            >
+              {{
+                t(granularity === preferences.defaultGranularity.value ? 'book.generation.highlightingDefault' : 'book.generation.saveHighlighting')
+              }}
+            </button>
+            <p v-if="highlightingSaveFailed" role="alert" class="mt-1 text-xs text-destructive">{{ t('book.generation.saveHighlightingFailed') }}</p>
           </fieldset>
 
           <!-- What runs it -->
@@ -565,16 +614,19 @@ function handleSubmit(): void {
             <Cpu class="mt-px size-3.5 shrink-0" aria-hidden="true" />
             <div class="min-w-0 flex-1">
               <p class="flex flex-wrap gap-x-1.5">
-                <span class="font-medium text-foreground">{{ t('book.detail.files.readAloud.dialog.model', { model: modelName }) }}</span>
+                <span v-if="modelName" class="font-medium text-foreground">{{
+                  t('book.detail.files.readAloud.dialog.model', { model: modelName })
+                }}</span>
                 <template v-if="deviceLine">
-                  <span aria-hidden="true">·</span>
+                  <span v-if="modelName" aria-hidden="true">·</span>
                   <span>{{ deviceLine }}</span>
                 </template>
                 <template v-if="estimatedSize">
-                  <span aria-hidden="true">·</span>
+                  <span v-if="modelName || deviceLine" aria-hidden="true">·</span>
                   <span class="tabular-nums">{{ estimatedSize }}</span>
                 </template>
               </p>
+              <p v-if="model === 'mms'" :id="mmsNoteId" class="mt-1">{{ t('book.detail.files.readAloud.dialog.mmsNote') }}</p>
               <p class="mt-1">{{ t('book.detail.files.readAloud.dialog.processingNote') }}</p>
             </div>
           </div>

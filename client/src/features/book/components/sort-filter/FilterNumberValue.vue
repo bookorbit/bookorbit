@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  CAWPILE_SCORE_MAX,
+  CAWPILE_SCORE_MIN,
   COMMUNITY_RATING_PROVIDER_KEYS,
+  cawpileSlotOfField,
   isBuiltInMetadataProviderKey,
   type CommunityRatingProvider,
   type Rule,
@@ -10,7 +13,15 @@ import {
 } from '@bookorbit/types'
 import { useMetadataProviderLabels } from '@/features/book/composables/useMetadataProviderLabels'
 import { fieldLabel } from '@/features/book/lib/filter-labels'
-import { BYTES_PER_MIB, NUMBER_PRESETS, isCommunityRatingField, matchesPreset, type NumberPreset } from '@/features/book/lib/filter-fields'
+import {
+  BYTES_PER_MIB,
+  NUMBER_PRESETS,
+  cawpileValueCheck,
+  isCommunityRatingField,
+  matchesPreset,
+  type NumberPreset,
+} from '@/features/book/lib/filter-fields'
+import { formatNumber } from '@/i18n/formatters'
 import { providerShortLabel } from '@/lib/provider-colors'
 import { handleRadioGroupKeydown } from '@/lib/roving-index'
 import { choiceChip, fieldInput, unitText } from './filter-styles'
@@ -18,7 +29,8 @@ import { choiceChip, fieldInput, unitText } from './filter-styles'
 /**
  * A number filter: quick picks where a field has them (page counts, metadata score), the rating
  * provider as chips for community ratings, then the value itself, with a second box for "between".
- * File sizes are typed in megabytes and stored in bytes.
+ * File sizes are typed in megabytes and stored in bytes. A CAWPILE score or slot only takes a value
+ * the server accepts; anything else leaves the rule without one and marks the box invalid.
  */
 const props = defineProps<{
   rule: Rule
@@ -48,8 +60,15 @@ const providerOptions = computed<{ value: CommunityRatingProvider; label: string
   ]
 })
 
+const isCawpileSlot = computed(() => cawpileSlotOfField(props.rule.field) !== null)
+const isCawpileScore = computed(() => props.rule.field === 'cawpileScore')
+const valueCheck = computed(() => cawpileValueCheck(props.rule.field))
+
 const limits = computed(() => {
+  if (isCawpileSlot.value) return { min: String(CAWPILE_SCORE_MIN), step: '1', max: String(CAWPILE_SCORE_MAX) }
   switch (props.rule.field) {
+    case 'cawpileScore':
+      return { min: String(CAWPILE_SCORE_MIN), step: '0.1', max: String(CAWPILE_SCORE_MAX) }
     case 'fileSize':
       return { min: '0', step: '0.1', max: undefined }
     case 'communityRating':
@@ -63,9 +82,18 @@ const limits = computed(() => {
   }
 })
 
+const rangeHintId = `filter-number-range-${useId()}`
+const rangeHint = computed(() => {
+  if (isCawpileSlot.value) return t('book.filter.cawpileRange.slot', { min: formatNumber(CAWPILE_SCORE_MIN), max: formatNumber(CAWPILE_SCORE_MAX) })
+  if (!isCawpileScore.value) return null
+  const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 }
+  return t('book.filter.cawpileRange.score', { min: formatNumber(CAWPILE_SCORE_MIN, oneDecimal), max: formatNumber(CAWPILE_SCORE_MAX, oneDecimal) })
+})
+
 function shown(value: Rule['value'] | Rule['valueTo']): string {
   if (value === undefined || value === null || value === '') return ''
   if (isFileSize.value && typeof value === 'number') return String(Math.round((value / BYTES_PER_MIB) * 100) / 100)
+  if (isCawpileScore.value && typeof value === 'number') return value.toFixed(1)
   return String(value)
 }
 
@@ -74,12 +102,20 @@ function parsed(raw: string | number): number | undefined {
   if (text.trim() === '') return undefined
   const n = Number(text)
   if (!Number.isFinite(n)) return undefined
+  if (valueCheck.value && !valueCheck.value(n)) return undefined
   return isFileSize.value ? Math.round(n * BYTES_PER_MIB) : n
 }
 
 // The boxes keep what was typed, so "1." survives until the next digit; the rule only follows.
 const valueText = ref<string | number>(shown(props.rule.value))
 const valueToText = ref<string | number>(shown(props.rule.valueTo))
+
+function isInvalid(text: string | number): boolean {
+  return valueCheck.value !== null && String(text).trim() !== '' && parsed(text) === undefined
+}
+
+const valueInvalid = computed(() => isInvalid(valueText.value))
+const valueToInvalid = computed(() => isInvalid(valueToText.value))
 
 watch(
   () => props.rule.value,
@@ -151,14 +187,16 @@ function presetLabel(preset: NumberPreset) {
       <input
         v-model="valueText"
         type="number"
-        inputmode="decimal"
+        :inputmode="isCawpileSlot ? 'numeric' : 'decimal'"
         :min="limits.min"
         :max="limits.max"
         :step="limits.step"
         :placeholder="between ? t('book.filter.min') : t('book.filter.typeValue')"
         :aria-label="between ? t('book.filter.minimumLabel', { field: label }) : t('book.filter.valueLabel', { field: label })"
+        :aria-invalid="valueInvalid || undefined"
+        :aria-describedby="rangeHint ? rangeHintId : undefined"
         :class="fieldInput"
-        class="w-full"
+        class="w-full aria-invalid:border-destructive"
         @input="handleValue"
       />
       <template v-if="between">
@@ -166,18 +204,28 @@ function presetLabel(preset: NumberPreset) {
         <input
           v-model="valueToText"
           type="number"
-          inputmode="decimal"
+          :inputmode="isCawpileSlot ? 'numeric' : 'decimal'"
           :min="limits.min"
           :max="limits.max"
           :step="limits.step"
           :placeholder="t('book.filter.max')"
           :aria-label="t('book.filter.maximumLabel', { field: label })"
+          :aria-invalid="valueToInvalid || undefined"
+          :aria-describedby="rangeHint ? rangeHintId : undefined"
           :class="fieldInput"
-          class="w-full"
+          class="w-full aria-invalid:border-destructive"
           @input="handleValueTo"
         />
       </template>
       <span v-if="isFileSize" :class="unitText">{{ t('book.filter.unit.megabytes') }}</span>
     </div>
+    <p
+      v-if="rangeHint"
+      :id="rangeHintId"
+      class="px-0.5 text-xs"
+      :class="valueInvalid || valueToInvalid ? 'text-destructive' : 'text-muted-foreground'"
+    >
+      {{ rangeHint }}
+    </p>
   </div>
 </template>

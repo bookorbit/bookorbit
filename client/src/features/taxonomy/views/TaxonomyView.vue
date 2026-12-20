@@ -9,9 +9,11 @@ import { Permission, taxonomyRouteSegment, type GroupRule, type TaxonomyKind, ty
 
 import EntityNotFound from '@/components/EntityNotFound.vue'
 import BrowseHeader from '@/components/browse-header/BrowseHeader.vue'
+import BrowseHeaderFacts from '@/components/browse-header/BrowseHeaderFacts.vue'
 import BrowseLibraryPicker from '@/components/browse-header/BrowseLibraryPicker.vue'
 import BrowsePageMenu from '@/components/browse-header/BrowsePageMenu.vue'
-import { outlineButton } from '@/components/browse-header/browse-header'
+import { outlineButton, type BrowseHeaderFact } from '@/components/browse-header/browse-header'
+import { useBookCountFacts } from '@/components/browse-header/useBookCountFacts'
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { useLibraryQueryParam } from '@/composables/useLibraryQueryParam'
 import { usePageTitle } from '@/composables/usePageTitle'
@@ -60,7 +62,9 @@ const page = useBookListPage({
   bucketsEndpoint: (id) => scoped(`/api/v1/${segment}/${id}/books/jump-buckets`),
   collapseScope: () => ({ taxonomyPages: true }),
   backupFilePrefix: props.kind,
+  refreshTotals: load,
 })
+const { bookCountFacts } = useBookCountFacts()
 
 const name = computed(() => detail.value?.name ?? '')
 const fallbackTitle = computed(() => (isTag ? t('titles.tag') : t('titles.genre')))
@@ -69,14 +73,12 @@ usePageTitle(computed(() => name.value || `${fallbackTitle.value} #${entityId.va
 const libraries = computed(() => detail.value?.libraries ?? [])
 const activeLibrary = computed(() => libraries.value.find((library) => library.id === libraryId.value) ?? null)
 
-const countFact = computed(() => {
-  const entry = detail.value
-  if (!entry) return null
-  if (!activeLibrary.value) return page.countFact(entry.bookCount)
-  if (page.isNarrowed) return page.countFact(activeLibrary.value.bookCount)
-  return t('components.browseHeader.facts.booksOf', { matching: formatNumber(activeLibrary.value.bookCount), total: entry.bookCount })
+const countFacts = computed<BrowseHeaderFact[]>(() => {
+  if (!activeLibrary.value) return page.countFacts(detail.value)
+  if (page.isNarrowed) return page.countFacts(activeLibrary.value)
+  return bookCountFacts(detail.value, activeLibrary.value.workCount)
 })
-const foldedCount = computed(() => (detail.value ? formatNumber(detail.value.bookCount) : undefined))
+const foldedCount = computed(() => (detail.value ? formatNumber(detail.value.workCount) : undefined))
 const loadError = computed(() => detailError.value ?? page.booksError)
 
 const canManage = computed(() => hasPermission(Permission.LibraryEditMetadata))
@@ -272,7 +274,7 @@ defineOptions({ name: 'TaxonomyView' })
         </template>
 
         <template #facts>
-          <span v-if="countFact" class="shrink-0 truncate">{{ countFact }}</span>
+          <BrowseHeaderFacts :facts="countFacts" />
         </template>
 
         <template v-if="detail" #actions>
@@ -324,6 +326,7 @@ defineOptions({ name: 'TaxonomyView' })
             <template v-if="libraries.length > 1" #extras>
               <BrowseLibraryPicker
                 show-counts
+                :all-count="detail?.workCount"
                 :menu-label="t('components.browseHeader.facets.library')"
                 :libraries="libraries"
                 :model-value="libraryId"

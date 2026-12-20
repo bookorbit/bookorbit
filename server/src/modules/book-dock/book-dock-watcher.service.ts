@@ -39,6 +39,16 @@ export class BookDockWatcherService implements OnApplicationBootstrap, OnModuleD
   private readonly pendingTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; type: EventType }>();
   /** Paths the dock is moving itself. Events under them are dropped until the move is recorded. */
   private readonly heldPaths = new Set<string>();
+  /**
+   * Loose files a stability wait is already watching. A file being written fires an event on every
+   * write, and the wait that is running sees each of those changes; a second would only duplicate it.
+   */
+  private readonly settlingFiles = new Set<string>();
+  /**
+   * Set from shutdown until the next start. `stopping` clears as soon as the scan in flight ends,
+   * and a wait on a file still being written must not carry on polling into a process trying to exit.
+   */
+  private closed = false;
   /** Whether a `_libraries` folder is really an old dropped book. Cleared at the start of every scan pass. */
   private readonly legacyLibrariesBook = new Map<string, boolean>();
   private legacyLibrariesWarned = false;
@@ -57,12 +67,14 @@ export class BookDockWatcherService implements OnApplicationBootstrap, OnModuleD
   }
 
   async onApplicationBootstrap(): Promise<void> {
+    this.closed = false;
     await this.startWatcher();
     this.rescan().catch((err) => this.logger.warn(`Initial Book Dock rescan failed: ${(err as Error).message}`));
   }
 
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
+    this.closed = true;
     for (const entry of this.pendingTimers.values()) clearTimeout(entry.timer);
     this.pendingTimers.clear();
     this.pendingScans.clear();
@@ -194,7 +206,7 @@ export class BookDockWatcherService implements OnApplicationBootstrap, OnModuleD
 
       if (!(await this.isSafePath(path))) return;
       if (!isPrimaryFormat(path)) return;
-      await waitForStability(path);
+      if (!(await this.waitUntilSettled(path))) return;
       if (await this.processingState.isPaused()) return;
       const id = await this.ingestService.ingestFromWatchedFolder(path, target.arrival);
       if (id !== null) this.emitChange();
@@ -209,6 +221,36 @@ export class BookDockWatcherService implements OnApplicationBootstrap, OnModuleD
       }
       await this.keptFiles.forget(path);
       this.emitChange();
+    }
+  }
+
+  /**
+   * Waits for a loose file to stop changing, however long that takes. A single wait gives up after
+   * a minute, and a book copied in over a slow share is still growing then: ingesting it would read,
+   * and could file, part of it. False when a wait already running covers the file, or the watcher
+   * has shut down.
+   */
+  private async waitUntilSettled(path: string): Promise<boolean> {
+    if (this.settlingFiles.has(path)) return false;
+    this.settlingFiles.add(path);
+    const startedAt = Date.now();
+    let reported = false;
+    try {
+      while (!(await waitForStability(path))) {
+        if (this.closed) return false;
+        if (!reported) {
+          reported = true;
+          this.logger.log(
+            `[book_dock.settle] [start] path="${sanitizeLogValue(path)}" - still being written after a minute, waiting for it to finish`,
+          );
+        }
+      }
+      if (reported) {
+        this.logger.log(`[book_dock.settle] [end] path="${sanitizeLogValue(path)}" durationMs=${Date.now() - startedAt} - finished writing`);
+      }
+      return !this.closed;
+    } finally {
+      this.settlingFiles.delete(path);
     }
   }
 
@@ -331,6 +373,16 @@ export class BookDockWatcherService implements OnApplicationBootstrap, OnModuleD
       if ((await this.repo.findByUnitDirectory(dir))?.autoFinalizeSuppressed) return 0;
       if (!skipIngest) {
         const result = await this.ingestService.ingestUnitDirectory(dir, target.arrival);
+        if (!result.settled) {
+          // Tracks are still arriving. Neither this folder nor its sub-folders are taken in until
+          // they stop, and the scan comes round again on its own: the scan queue runs one folder
+          // at a time, so it cannot sit here for the rest of the copy.
+          this.logger.log(
+            `[book_dock.settle] [end] path="${sanitizeLogValue(dir)}" settled=false - folder still being written after a minute, checking again`,
+          );
+          this.schedule('create', dir);
+          return created;
+        }
         consumedDirectories = result.consumedDirectories;
         created += result.created;
         if (result.created > 0) this.emitChange();

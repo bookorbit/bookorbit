@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CircleAlert, Loader2, Pencil, Trash2, Zap } from '@lucide/vue'
+import { CircleAlert, Hourglass, Loader2, Pencil, Trash2, Zap } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import type { AiConnection } from '@bookorbit/types'
 
 import { Button } from '@/components/ui/button'
 import { relativeTimestamp } from '@/lib/relative-time'
-import { apiTypeLabel, connectionHost, failureText, formatAiCost, maskedHint } from '../lib/ai-format'
+import { apiTypeLabel, connectionHost, failureText, formatAiCost, maskedHint, quotaResetTime } from '../lib/ai-format'
 import { aiColumns, aiTable, type AiStatusTone } from '../lib/ai-settings-ui'
 import AiStatusText from './AiStatusText.vue'
 
@@ -28,6 +28,20 @@ const keyLabel = computed(() => {
   return props.connection.keyHint ? maskedHint(props.connection.keyHint) : t('settings.admin.ai.connections.keySaved')
 })
 
+/** Models waiting on a used-up quota, each with when it resets or that it is being checked. */
+const quotas = computed(() =>
+  props.connection.quotas.map((wait) => {
+    const time = wait.known ? quotaResetTime(wait.until) : null
+    return {
+      model: wait.model,
+      words: time
+        ? t('settings.admin.ai.connections.quotaUntil', { model: wait.model, time })
+        : t('settings.admin.ai.connections.quotaChecking', { model: wait.model }),
+      providerMessage: wait.message,
+    }
+  }),
+)
+
 const status = computed<{ tone: AiStatusTone; label: string }>(() => {
   const connection = props.connection
   if (connection.status === 'failing') {
@@ -36,6 +50,7 @@ const status = computed<{ tone: AiStatusTone; label: string }>(() => {
       label: t('settings.admin.ai.connections.statusFailing', { time: relativeTimestamp(connection.failingSince ?? connection.updatedAt) }),
     }
   }
+  if (quotas.value.length > 0) return { tone: 'warning', label: t('settings.admin.ai.connections.statusQuota') }
   if (connection.status === 'working' && connection.lastTest) {
     return { tone: 'ok', label: t('settings.admin.ai.connections.statusWorking', { time: relativeTimestamp(connection.lastTest.at) }) }
   }
@@ -117,6 +132,19 @@ function handleDelete() {
         <span class="min-w-0">
           {{ failure.words }}
           <span v-if="failure.providerMessage" class="font-mono break-words text-muted-foreground">{{ failure.providerMessage }}</span>
+        </span>
+      </p>
+      <p
+        v-for="wait in quotas"
+        :key="wait.model"
+        :class="[aiTable.note, 'text-foreground']"
+        data-testid="ai-connection-quota"
+        :data-model="wait.model"
+      >
+        <Hourglass :class="[aiTable.noteIcon, 'text-warning']" aria-hidden="true" />
+        <span class="min-w-0">
+          {{ wait.words }}
+          <span v-if="wait.providerMessage" class="font-mono break-words text-muted-foreground">{{ wait.providerMessage }}</span>
         </span>
       </p>
       <p v-if="!connection.usable" :class="[aiTable.note, 'text-destructive']">

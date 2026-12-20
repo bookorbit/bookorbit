@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, nextTick, reactive, ref, type PropType } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import type { BookCard, SeriesDetail } from '@bookorbit/types'
+import type { BookCard, SeriesBookSort, SeriesDetail } from '@bookorbit/types'
 import SeriesDetailView from './SeriesDetailView.vue'
 import SeriesCompletionBar from '../components/SeriesCompletionBar.vue'
 
@@ -21,6 +21,7 @@ class MockIntersectionObserver {
 const mocks = vi.hoisted(() => ({
   route: null as unknown as { params: { seriesId: string }; query: Record<string, unknown> },
   routerPush: vi.fn<(to: unknown) => Promise<void>>(),
+  routerReplace: vi.fn<(to: unknown) => Promise<void>>(),
   fetchLibraries: vi.fn<() => Promise<void>>(),
   setBookContext: vi.fn<(ids: number[], total: number) => void>(),
   loadBooks: vi.fn<(input?: unknown) => Promise<void>>(),
@@ -31,12 +32,13 @@ const mocks = vi.hoisted(() => ({
   error: null as unknown as { value: string | null },
   notFound: null as unknown as { value: boolean },
   hasMore: null as unknown as { value: boolean },
-  sort: null as unknown as { value: 'seriesIndex' | 'title' | 'addedAt' },
+  sort: null as unknown as { value: SeriesBookSort },
   order: null as unknown as { value: 'asc' | 'desc' },
   libraryId: null as unknown as { value: number | null },
   unit: null as unknown as { value: 'volume' | 'chapter' | null },
   fetchSeriesBooks: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   api: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  publicationSortSupported: null as unknown as { value: boolean },
   readOnlyLibraryIds: new Set<number>(),
 }))
 
@@ -45,7 +47,7 @@ vi.mock('vue-router', async (importOriginal) => {
   return {
     ...actual,
     useRoute: () => mocks.route,
-    useRouter: () => ({ push: mocks.routerPush }),
+    useRouter: () => ({ push: mocks.routerPush, replace: mocks.routerReplace }),
   }
 })
 
@@ -66,7 +68,9 @@ vi.mock('@/features/book/composables/useBookNavigation', () => ({
 }))
 
 vi.mock('@/features/book/composables/useCoverVersions', () => ({
-  useCoverVersions: () => ({ coverUrl: (bookId: number) => `/covers/${bookId}` }),
+  useCoverVersions: () => ({
+    coverUrl: (bookId: number, _type?: string, version?: string) => (version ? `/covers/${bookId}?v=${version}` : `/covers/${bookId}`),
+  }),
 }))
 
 vi.mock('@/composables/useDisplaySettings', () => ({
@@ -86,6 +90,13 @@ vi.mock('@/features/library/composables/useLibraries', () => ({
   }),
 }))
 
+vi.mock('@/features/settings/composables/useAppInfo', () => ({
+  useAppInfo: () => ({
+    ensureAppInfo: async () => {},
+    supportsFeature: (feature: string) => feature === 'series-publication-date-sort' && mocks.publicationSortSupported.value,
+  }),
+}))
+
 vi.mock('@/composables/usePageTitle', () => ({
   usePageTitle: () => undefined,
 }))
@@ -100,6 +111,15 @@ vi.mock('../api/series', () => ({
 
 vi.mock('@/lib/api', () => ({
   api: (...args: unknown[]) => mocks.api(...args),
+}))
+
+// The card menus' Up Next item loads the whole audiobook player, which these views never open.
+vi.mock('@/features/audio-player/components/UpNextMenuItem.vue', () => ({
+  default: { name: 'UpNextMenuItem', render: () => null },
+}))
+
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
 }))
 
 vi.mock('../composables/useSeriesDetail', async () => {
@@ -299,10 +319,13 @@ describe('SeriesDetailView', () => {
     mocks.order = ref('asc')
     mocks.libraryId = ref<number | null>(null)
     mocks.unit = ref<'volume' | 'chapter' | null>(null)
+    mocks.publicationSortSupported = ref(false)
 
     mocks.readOnlyLibraryIds.clear()
     mocks.routerPush.mockReset()
     mocks.routerPush.mockResolvedValue(undefined)
+    mocks.routerReplace.mockReset()
+    mocks.routerReplace.mockResolvedValue(undefined)
     mocks.fetchLibraries.mockReset()
     mocks.fetchLibraries.mockResolvedValue(undefined)
     mocks.setBookContext.mockReset()
@@ -325,6 +348,45 @@ describe('SeriesDetailView', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('offers publication date when supported and starts with the oldest book', async () => {
+    const wrapper = mountView()
+    const control = wrapper.getComponent({ name: 'SingleSortControl' })
+    expect(control.props('fields')).not.toContain('publishedDate')
+    await flushPromises()
+
+    mocks.publicationSortSupported.value = true
+    await nextTick()
+    expect(control.props('fields')).toContain('publishedDate')
+
+    mocks.loadBooks.mockClear()
+    control.vm.$emit('change', 'publishedDate', 'desc')
+    await nextTick()
+    expect(control.props('field')).toBe('publishedDate')
+    expect(control.props('dir')).toBe('asc')
+    expect(mocks.loadBooks).toHaveBeenCalledWith({ reset: true, keepPreviousData: true })
+
+    control.vm.$emit('change', 'publishedDate', 'desc')
+    await nextTick()
+    expect(control.props('dir')).toBe('desc')
+    wrapper.unmount()
+  })
+
+  it('falls back to series order when publication sorting becomes unavailable', async () => {
+    mocks.publicationSortSupported.value = true
+    mocks.sort.value = 'publishedDate'
+    mocks.order.value = 'desc'
+    const wrapper = mountView()
+    const control = wrapper.getComponent({ name: 'SingleSortControl' })
+    await flushPromises()
+
+    mocks.publicationSortSupported.value = false
+    await nextTick()
+    expect(control.props('fields')).not.toContain('publishedDate')
+    expect(control.props('field')).toBe('seriesIndex')
+    expect(control.props('dir')).toBe('asc')
+    wrapper.unmount()
   })
 
   it('renders book grids without depending on global view mode', async () => {
@@ -707,6 +769,22 @@ describe('SeriesDetailView', () => {
     expect(secondStyle).toBe(style)
   })
 
+  it('requests each lead cover by the version its book card carries, so a changed cover is a new url', async () => {
+    mocks.fetchSeriesBooks.mockResolvedValueOnce({
+      items: [makeBook({ id: 7, seriesIndex: '1', hasCover: true, coverVersion: 'ebook:v2:-' })],
+      total: 1,
+      page: 0,
+      size: 8,
+      seriesInfo: makeSeriesInfo(),
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="lead-cover-artwork"]').attributes('src')).toBe('/covers/7?v=ebook:v2:-')
+  })
+
   it('keeps its loaded books when the route moves on and back while the view is kept alive', async () => {
     mountView()
     await flushPromises()
@@ -808,5 +886,63 @@ describe('SeriesDetailView', () => {
 
     expect(mocks.setBookContext).toHaveBeenCalledWith([102], 1)
     expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'book-detail', params: { bookId: 102 }, query: { tab: 'edit' } })
+  })
+
+  describe('a magazine', () => {
+    const magazinePage = { name: 'magazine-detail', params: { seriesId: 42 }, query: { libraryId: '3', from: '/library/3' } }
+
+    it('moves on to its own page in place, with the query it came with, and shows none of this one', async () => {
+      mocks.seriesInfo.value = null
+      mocks.route.query = { libraryId: '3', from: '/library/3' }
+      const wrapper = mountView()
+      await flushPromises()
+      expect(mocks.routerReplace).not.toHaveBeenCalled()
+      mocks.setBookContext.mockClear()
+
+      mocks.seriesInfo.value = makeSeriesInfo({ kind: 'periodical' })
+      mocks.items.value = [makeBook({ id: 8 })]
+      await flushPromises()
+
+      expect(mocks.routerReplace).toHaveBeenCalledExactlyOnceWith(magazinePage)
+      expect(mocks.routerPush).not.toHaveBeenCalled()
+      expect(wrapper.find('h1').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="virtual-book-grid"]').exists()).toBe(false)
+      expect(mocks.setBookContext).not.toHaveBeenCalled()
+    })
+
+    it('asks again when a kept page is opened once more, and stays if the magazine became a book series', async () => {
+      mocks.seriesInfo.value = null
+      const shown = ref(true)
+      const Host = defineComponent({
+        components: { SeriesDetailView },
+        setup: () => ({ shown }),
+        template: '<KeepAlive><SeriesDetailView v-if="shown" /></KeepAlive>',
+      })
+      mount(Host, { global: { stubs: { VirtualBookGrid: VirtualBookGridStub, SeriesBookDialogs: true, EntityNotFound: true } } })
+      await flushPromises()
+      mocks.seriesInfo.value = makeSeriesInfo({ kind: 'periodical' })
+      await flushPromises()
+      expect(mocks.routerReplace).toHaveBeenCalledTimes(1)
+
+      shown.value = false
+      await flushPromises()
+      mocks.loadBooks.mockClear()
+      shown.value = true
+      await flushPromises()
+      expect(mocks.loadBooks).toHaveBeenCalledWith({ reset: true })
+      mocks.seriesInfo.value = makeSeriesInfo({ kind: 'books' })
+      await flushPromises()
+      expect(mocks.routerReplace).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps a series here when the server does not name its kind', async () => {
+      mocks.seriesInfo.value = null
+      const wrapper = mountView()
+      await flushPromises()
+      mocks.seriesInfo.value = makeSeriesInfo()
+      await flushPromises()
+      expect(mocks.routerReplace).not.toHaveBeenCalled()
+      expect(wrapper.get('h1').text()).toBe('The Series')
+    })
   })
 })

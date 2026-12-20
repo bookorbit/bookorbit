@@ -141,3 +141,45 @@ describe('BookTableCollapsedSeriesCell comic flag', () => {
     expect(wrapper.text()).toBe('-')
   })
 })
+
+describe('BookTableCollapsedSeriesCell for a magazine', () => {
+  const collapsedSeries = {
+    bookCount: 61,
+    readCount: 37,
+    coverBookIds: [152, 151],
+    seriesLatestAddedAt: null,
+    kind: 'periodical' as const,
+    firstYear: 1926,
+    lastYear: 1930,
+  }
+
+  it('counts issues, years and what is read under the name', () => {
+    const cell = mountCell('pdf', 'title', { overrides: { seriesName: 'Amazing Stories', collapsedSeries } }).get(
+      '[data-testid="magazine-title-cell"]',
+    )
+
+    expect(cell.text()).toContain('Amazing Stories')
+    expect(cell.text()).toContain('61 issues · 1926-1930 · 37 read')
+    expect(cell.text()).not.toContain('books')
+  })
+
+  it('says nothing is read by saying nothing, and leaves out unknown years', () => {
+    const cell = mountCell('pdf', 'title', {
+      overrides: { collapsedSeries: { ...collapsedSeries, readCount: 0, firstYear: null, lastYear: null } },
+    }).get('[data-testid="magazine-title-cell"]')
+
+    expect(cell.text()).toMatch(/61 issues$/)
+  })
+
+  it('labels the row and its button as a magazine', () => {
+    expect(mountCell('pdf', 'lockRow', { overrides: { collapsedSeries } }).get('[role="img"]').attributes('aria-label')).toBe('Magazine row')
+    expect(mountCell('pdf', 'actions', { overrides: { collapsedSeries } }).get('button').attributes('aria-label')).toBe('Open magazine')
+  })
+
+  it('keeps the wording of book series', () => {
+    const wrapper = mountCell('epub', 'title')
+
+    expect(wrapper.find('[data-testid="magazine-title-cell"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('(3 books)')
+  })
+})

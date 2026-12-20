@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { SCROLLER_TYPES, WIDGET_TYPES, type ScrollerConfig, type ScrollerType, type WidgetType } from '@bookorbit/types'
+import { SCROLLER_TYPES, type ScrollerConfig, type ScrollerType } from '@bookorbit/types'
 
 import { i18n, setI18nLocale } from '@/i18n'
 import en from '@/locales/en.json'
 import pt from '@/locales/pt.json'
+import { DASHBOARD_WIDGET_TYPES, type DashboardWidgetType } from '../../lib/widget-lineup'
 import { useDashboardLabels } from '../useDashboardLabels'
 
 // The composable calls useI18n(), so it has to run inside a component setup.
@@ -38,25 +39,25 @@ const CATALOGS: Record<'en' | 'pt', CatalogNames> = {
 
 // Mirrors the kebab-case type to camel-case message key mapping the composable owns.
 // Declared independently so a mistake in either map fails the test rather than cancelling out.
-const WIDGET_KEY_BY_TYPE: Record<WidgetType, string> = {
+const WIDGET_KEY_BY_TYPE: Record<DashboardWidgetType, string> = {
   'reading-streak': 'readingStreak',
   'currently-reading': 'currentlyReading',
   'reading-goal': 'readingGoal',
-  'reading-dna': 'readingDna',
   'monthly-challenge': 'monthlyChallenge',
   'highlight-of-the-day': 'highlightOfTheDay',
-  'neglected-gems': 'neglectedGems',
-  'reading-rhythm': 'readingRhythm',
-  'diversity-score': 'diversityScore',
-  'library-overview': 'libraryOverview',
-  'year-projection': 'yearProjection',
-  'long-wait': 'longWait',
+  'time-to-read': 'timeToRead',
+  'pick-for-me': 'pickForMe',
+  'your-week': 'yourWeek',
+  'your-series': 'yourSeries',
+  'your-authors': 'yourAuthors',
+  'where-were-we': 'whereWereWe',
+  'on-its-way': 'onItsWay',
 }
 
 // A widget whose Portuguese name genuinely differs from English. Assertions that a
 // translated label is not the English one only hold for such a widget: a name that
 // falls back to English renders the English string for a legitimate reason.
-const PT_TRANSLATED_WIDGET = (Object.keys(WIDGET_KEY_BY_TYPE) as WidgetType[]).find(
+const PT_TRANSLATED_WIDGET = (Object.keys(WIDGET_KEY_BY_TYPE) as DashboardWidgetType[]).find(
   (type) => CATALOGS.pt.widgetNames[WIDGET_KEY_BY_TYPE[type]] !== CATALOGS.en.widgetNames[WIDGET_KEY_BY_TYPE[type]],
 )
 
@@ -87,8 +88,8 @@ describe('useDashboardLabels', () => {
     it('resolves every widget type through the English catalog', () => {
       const { widgetName } = mountComposable()
 
-      expect(WIDGET_TYPES.length).toBe(Object.keys(CATALOGS.en.widgetNames).length)
-      for (const type of WIDGET_TYPES) {
+      expect(DASHBOARD_WIDGET_TYPES.length).toBe(Object.keys(CATALOGS.en.widgetNames).length)
+      for (const type of DASHBOARD_WIDGET_TYPES) {
         const key = WIDGET_KEY_BY_TYPE[type]
         expect(widgetName(type), `widget name for ${type}`).toBe(CATALOGS.en.widgetNames[key])
       }
@@ -97,7 +98,7 @@ describe('useDashboardLabels', () => {
     it('never leaks a raw message path for any widget type', () => {
       const { widgetName } = mountComposable()
 
-      for (const type of WIDGET_TYPES) {
+      for (const type of DASHBOARD_WIDGET_TYPES) {
         const name = widgetName(type)
         expect(name.length, `widget name for ${type}`).toBeGreaterThan(0)
         expect(name, `widget name for ${type}`).not.toContain('dashboard.settings')
@@ -107,9 +108,9 @@ describe('useDashboardLabels', () => {
     it('gives every widget type a distinct name so the customization list is unambiguous', () => {
       const { widgetName } = mountComposable()
 
-      const names = WIDGET_TYPES.map((type) => widgetName(type))
+      const names = DASHBOARD_WIDGET_TYPES.map((type) => widgetName(type))
 
-      expect(new Set(names).size).toBe(WIDGET_TYPES.length)
+      expect(new Set(names).size).toBe(DASHBOARD_WIDGET_TYPES.length)
     })
 
     it('follows the active locale instead of rendering hardcoded English (issue #796)', async () => {
@@ -117,7 +118,7 @@ describe('useDashboardLabels', () => {
 
       await setI18nLocale('pt')
 
-      for (const type of WIDGET_TYPES) {
+      for (const type of DASHBOARD_WIDGET_TYPES) {
         const key = WIDGET_KEY_BY_TYPE[type]
         expect(widgetName(type), `widget name for ${type}`).toBe(CATALOGS.pt.widgetNames[key])
       }
@@ -139,6 +140,32 @@ describe('useDashboardLabels', () => {
       expect(translated).not.toBe(widgetName(type))
       expect(widgetName(type)).toBe(CATALOGS.en.widgetNames[WIDGET_KEY_BY_TYPE[type]])
     })
+  })
+
+  it('says in a sentence of its own what every widget shows', () => {
+    const { widgetDescription } = mountComposable()
+    const descriptions = DASHBOARD_WIDGET_TYPES.map((type) => widgetDescription(type))
+
+    expect(descriptions).toEqual(
+      DASHBOARD_WIDGET_TYPES.map((type) => (en.dashboard.settings.widgetDescriptions as Record<string, string>)[WIDGET_KEY_BY_TYPE[type]]),
+    )
+    expect(new Set(descriptions).size).toBe(DASHBOARD_WIDGET_TYPES.length)
+  })
+
+  it('says what each shelf holds, and what brings a waiting card onto the page', () => {
+    const { shelfDescription, widgetWait } = mountComposable()
+
+    expect(new Set(SCROLLER_TYPES.map((type) => shelfDescription(type))).size).toBe(SCROLLER_TYPES.length)
+    expect(widgetWait('currently-reading')).toBe(en.dashboard.arrange.waiting.openBook)
+    expect(widgetWait('reading-goal')).toBe(en.dashboard.arrange.waiting.other)
+  })
+
+  it('names a block of the page, card or shelf', () => {
+    const { itemName } = mountComposable()
+
+    expect(itemName({ kind: 'card', key: 'card-your-week', type: 'your-week' })).toBe('Your Week')
+    expect(itemName({ kind: 'card', key: 'card-get-started', type: 'get-started' })).toBe('Get Started')
+    expect(itemName({ kind: 'shelf', key: 'shelf-1', shelf: smartScopeShelf() })).toBe('Unread Favorites')
   })
 
   describe('shelfTypeName', () => {

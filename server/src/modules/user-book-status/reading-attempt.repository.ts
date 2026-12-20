@@ -1,15 +1,19 @@
 import { Inject, Injectable, InternalServerErrorException } from '@nestjs/common';
-import { and, asc, count, desc, eq, exists, gte, lt, lte, like, isNull, notExists, notInArray, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, lt, lte, like, isNull, notExists, notInArray, ne, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { ReadingAttemptOrigin, ReadingAttemptOutcome, ReadStatus, ReadStatusSource } from '@bookorbit/types';
 
+import { cawpileSelection } from '../../common/utils/cawpile.utils';
 import { buildSessionIdPrefix } from '../../common/utils/koreader-session-id.utils';
-import { minimumProgressAtThreshold } from '../../common/utils/progress-threshold.utils';
+import { minimumProgressAtThreshold, OPENING_PROGRESS_PERCENT } from '../../common/utils/progress-threshold.utils';
+import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import { DB } from '../../db';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import { readingAttempts, readingSessions, userBookStatus, users } from '../../db/schema';
 
 type Db = NodePgDatabase<typeof schema>;
+
 export type AttemptTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 type Tx = AttemptTransaction;
@@ -149,22 +153,150 @@ export class ReadingAttemptRepository {
     return first;
   }
 
-  async linkDatedStats(tx: Tx, userId: number, bookId: number, sessionIds: string[], timeZone: string) {
-    // Only a unique date match owns an offline session. Two reads can share a calendar day.
+  /** Files newly synced sessions under the reads their dates fall in; returns the reads that gained any. */
+  async linkDatedStats(tx: Tx, userId: number, bookId: number, sessionIds: string[], readerTimeZone: string): Promise<number[]> {
+    const owners = await this.linkByReadDates(
+      tx,
+      userId,
+      bookId,
+      readerTimeZone,
+      sql`and s.session_id = any(${sql.param(sessionIds)}::text[])`,
+      sql``,
+    );
+    return [...new Set(owners)];
+  }
+
+  /** Files the book's unlinked sessions that belong to this read by date; returns how many it took. */
+  async linkSessionsToRead(tx: Tx, userId: number, bookId: number, attemptId: number, readerTimeZone: string): Promise<number> {
+    const owners = await this.linkByReadDates(tx, userId, bookId, readerTimeZone, sql``, sql`and min(a.id) = ${attemptId}`);
+    return owners.length;
+  }
+
+  /** Files the book's unlinked sessions under the finished reads they belong to by date; returns those reads. */
+  async linkSessionsToFinishedReads(tx: Tx, userId: number, bookId: number, readerTimeZone: string): Promise<{ reads: number[]; sessions: number }> {
+    const owners = await this.linkByReadDates(tx, userId, bookId, readerTimeZone, sql``, sql`and bool_and(a.outcome is not null)`);
+    return { reads: [...new Set(owners)], sessions: owners.length };
+  }
+
+  /**
+   * Only a unique date match owns a session, since two reads can share a calendar day. A read with a
+   * start owns the days from it to its finish. One with only a finish owns the days back to when the
+   * read before it ended, so a book first reported already finished still takes its whole history;
+   * an active read without a start keeps matching every day, as it always has. Returns the owning read
+   * of each session it linked.
+   */
+  private async linkByReadDates(
+    tx: Tx,
+    userId: number,
+    bookId: number,
+    readerTimeZone: string,
+    sessionFilter: SQL,
+    ownerFilter: SQL,
+  ): Promise<number[]> {
+    const timeZone = postgresTimeZone(readerTimeZone);
+    const startedOn = sql`(s.started_at at time zone ${timeZone})::date`;
     const result = await tx.execute(sql`
       with matches as (
         select s.id, min(a.id) as attempt_id from reading_sessions s
         join reading_attempts a on a.user_id = s.user_id and a.book_id = s.book_id and a.deleted_at is null
-          and (a.started_on <= (s.started_at at time zone ${timeZone})::date or
-            (a.started_on is null and (a.outcome is null or a.ended_on = (s.started_at at time zone ${timeZone})::date)))
+          and (a.started_on <= ${startedOn} or (a.started_on is null and (
+            a.outcome is null or a.ended_on = ${startedOn} or (a.ended_on > ${startedOn} and not exists (
+              select 1 from reading_attempts p
+              where p.user_id = a.user_id and p.book_id = a.book_id and p.deleted_at is null and p.id <> a.id
+                and p.ended_on >= ${startedOn} and p.ended_on <= a.ended_on
+            ))
+          )))
           and (a.outcome is null or a.ended_on >= (s.ended_at at time zone ${timeZone})::date)
-        where s.user_id = ${userId} and s.book_id = ${bookId} and s.attempt_id is null
-          and s.session_id = any(${sql.param(sessionIds)}::text[])
-        group by s.id having count(*) = 1
+        where s.user_id = ${userId} and s.book_id = ${bookId} and s.attempt_id is null ${sessionFilter}
+        group by s.id having count(*) = 1 ${ownerFilter}
       )
       update reading_sessions s set attempt_id = matches.attempt_id from matches
-      where s.id = matches.id and s.attempt_id is null`);
-    return (result.rowCount ?? 0) > 0;
+      where s.id = matches.id and s.attempt_id is null
+      returning s.attempt_id`);
+    return (result.rows as { attempt_id: number | string }[]).map((row) => Number(row.attempt_id));
+  }
+
+  /**
+   * Gives finished reads that have no start the day of their earliest session, never later than the
+   * finish, when that session shows where the read began: on a day before the finish, or at the
+   * opening of the book. A lone visit on the finish day says nothing about when the read started.
+   * A read whose start was stated stays as it is, as does one an external service brought: its sync
+   * fills a missing start only while the start is still empty.
+   */
+  async inferStarts(
+    tx: Tx,
+    userId: number,
+    bookId: number,
+    attemptIds: number[],
+    readerTimeZone: string,
+  ): Promise<{ id: number; startedOn: string }[]> {
+    if (attemptIds.length === 0) return [];
+    const timeZone = postgresTimeZone(readerTimeZone);
+    const result = await tx.execute(sql`
+      update reading_attempts a set started_on = least(first_session.day, a.ended_on), updated_at = now()
+      from (
+        select distinct on (s.attempt_id) s.attempt_id, (s.started_at at time zone ${timeZone})::date as day,
+          s.end_progress - s.progress_delta as start_progress
+        from reading_sessions s
+        where s.user_id = ${userId} and s.book_id = ${bookId} and s.attempt_id = any(${sql.param(attemptIds)}::int[])
+        order by s.attempt_id, s.started_at, s.id
+      ) first_session
+      where a.id = first_session.attempt_id and a.user_id = ${userId} and a.book_id = ${bookId} and a.deleted_at is null
+        and a.started_on is null and a.outcome is not null and a.ended_on is not null and a.external_provider is null
+        and (first_session.day < a.ended_on or first_session.start_progress <= ${OPENING_PROGRESS_PERCENT})
+      returning a.id, a.started_on::text as started_on`);
+    return (result.rows as { id: number | string; started_on: string }[]).map((row) => ({ id: Number(row.id), startedOn: row.started_on }));
+  }
+
+  /** Carries an inferred start onto the book's status when that read is the one the status shows. */
+  async projectInferredStart(tx: Tx, userId: number, bookId: number, inferred: { id: number; startedOn: string }[]): Promise<boolean> {
+    if (inferred.length === 0) return false;
+    const target = (await this.findActive(tx, userId, bookId)) ?? (await this.findLatest(tx, userId, bookId));
+    const startedOn = target ? inferred.find((read) => read.id === target.id)?.startedOn : undefined;
+    if (!startedOn) return false;
+    const rows = await tx
+      .update(userBookStatus)
+      .set({ startedAt: new Date(`${startedOn}T00:00:00.000Z`), updatedAt: new Date() })
+      .where(
+        and(
+          eq(userBookStatus.userId, userId),
+          eq(userBookStatus.bookId, bookId),
+          isNull(userBookStatus.startedAt),
+          notInArray(userBookStatus.status, ['unread', 'want_to_read']),
+        ),
+      )
+      .returning({ bookId: userBookStatus.bookId });
+    return rows.length > 0;
+  }
+
+  async findUserTimeZone(tx: Tx, userId: number): Promise<string> {
+    const [row] = await tx.select({ settings: users.settings }).from(users).where(eq(users.id, userId)).limit(1);
+    return resolveTimeZone((row?.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC');
+  }
+
+  /**
+   * Books with a finished read and an unlinked session dated no later than its finish, after
+   * (userId, bookId). The two days of slack cover any timezone; the link itself compares exact days.
+   */
+  async findSessionLinkCandidates(after: { userId: number; bookId: number }, limit: number) {
+    const result = await this.db.execute(sql`
+      select distinct on (a.user_id, a.book_id) a.user_id, a.book_id, u.settings
+      from reading_attempts a
+      join users u on u.id = a.user_id
+      where a.deleted_at is null and a.outcome is not null and a.ended_on is not null
+        and (a.user_id, a.book_id) > (${after.userId}, ${after.bookId})
+        and exists (
+          select 1 from reading_sessions s
+          where s.user_id = a.user_id and s.book_id = a.book_id and s.attempt_id is null
+            and s.started_at < (a.ended_on + 2)::timestamp at time zone 'UTC'
+        )
+      order by a.user_id, a.book_id
+      limit ${limit}`);
+    return (result.rows as { user_id: number | string; book_id: number | string; settings: unknown }[]).map((row) => ({
+      userId: Number(row.user_id),
+      bookId: Number(row.book_id),
+      timeZone: resolveTimeZone((row.settings as { timezone?: unknown } | null)?.timezone, 'UTC'),
+    }));
   }
 
   findLegacyBackfillCandidates(limit: number) {
@@ -205,13 +337,14 @@ export class ReadingAttemptRepository {
     userId: number,
     bookId: number,
     attemptId: number,
-    timezone: string,
+    readerTimeZone: string,
     startedOn: string | null,
     endedOn: string | null,
   ): Promise<void> {
+    const timeZone = postgresTimeZone(readerTimeZone);
     const boundaries = [eq(readingSessions.userId, userId), eq(readingSessions.bookId, bookId), isNull(readingSessions.attemptId)];
-    if (startedOn) boundaries.push(sql`(${readingSessions.startedAt} at time zone ${timezone})::date >= ${startedOn}::date`);
-    if (endedOn) boundaries.push(sql`(${readingSessions.startedAt} at time zone ${timezone})::date <= ${endedOn}::date`);
+    if (startedOn) boundaries.push(sql`(${readingSessions.startedAt} at time zone ${timeZone})::date >= ${startedOn}::date`);
+    if (endedOn) boundaries.push(sql`(${readingSessions.startedAt} at time zone ${timeZone})::date <= ${endedOn}::date`);
     await tx
       .update(readingSessions)
       .set({ attemptId })
@@ -367,6 +500,7 @@ export class ReadingAttemptRepository {
           externalId: readingAttempts.externalId,
           rating: readingAttempts.rating,
           ratingExact: readingAttempts.ratingExact,
+          ...cawpileSelection(readingAttempts),
           totalSessions: sql<number>`count(${readingSessions.id})::int`,
           totalSeconds: sql<number>`coalesce(sum(${readingSessions.durationSeconds}), 0)::int`,
           createdAt: readingAttempts.createdAt,

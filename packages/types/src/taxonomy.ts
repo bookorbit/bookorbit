@@ -20,6 +20,8 @@ export type TaxonomySummary = {
   lastAddedAt: string | null;
   /** Up to three recently added books with a cover, newest first. */
   coverBookIds: number[];
+  /** Cover version of each book in `coverBookIds`, as a book card's `coverVersion`. Absent from servers without `cover-versions`. */
+  coverVersionByBookId?: Record<number, string>;
 };
 
 export type TaxonomyPage = {
@@ -35,6 +37,8 @@ export type TaxonomyLibraryCount = {
   id: number;
   name: string;
   bookCount: number;
+  /** `bookCount` with linked editions counted once. */
+  workCount: number;
 };
 
 export type TaxonomyDetail = {
@@ -43,6 +47,8 @@ export type TaxonomyDetail = {
   name: string;
   /** Visible books across every library the viewer can open. */
   bookCount: number;
+  /** `bookCount` with linked editions counted once, also when they sit in different libraries. */
+  workCount: number;
   /** The libraries holding those books, most books first. */
   libraries: TaxonomyLibraryCount[];
 };

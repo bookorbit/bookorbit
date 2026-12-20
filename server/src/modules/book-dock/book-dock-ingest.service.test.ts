@@ -6,6 +6,7 @@ import { UploadValidatorService } from '../upload/upload-validator.service';
 import { BookDockIngestService } from './book-dock-ingest.service';
 import { buildSingleBookCandidate } from '../scanner/lib/walk';
 import { inspectEpubMediaOverlayFields } from '../reader/epub/epub-media-overlay-capability';
+import { waitForDirectoryStability } from '../../common/utils/fs-stability.utils';
 
 vi.mock('fs/promises', () => ({
   mkdir: vi.fn().mockResolvedValue(undefined),
@@ -20,7 +21,7 @@ vi.mock('../scanner/lib/walk', async (importOriginal) => ({
   buildSingleBookCandidate: vi.fn(),
 }));
 
-vi.mock('../../common/utils/fs-stability.utils', () => ({ waitForDirectoryStability: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../../common/utils/fs-stability.utils', () => ({ waitForDirectoryStability: vi.fn().mockResolvedValue(true) }));
 vi.mock('../reader/epub/epub-media-overlay-capability', () => ({
   inspectEpubMediaOverlayFields: vi
     .fn()
@@ -44,6 +45,7 @@ function makeService(bookDockPath = '/books/book-dock') {
     createUnit: vi.fn().mockImplementation((data: Record<string, unknown>) => Promise.resolve({ id: 900, ...data })),
     findById: vi.fn(),
     findByAbsolutePath: vi.fn().mockResolvedValue(null),
+    findUnitFiles: vi.fn().mockResolvedValue([]),
     bookLibraryExists: vi.fn().mockResolvedValue(true),
     findSelectionBatch: vi.fn(),
     update: vi.fn(),
@@ -465,6 +467,132 @@ describe('BookDockIngestService', () => {
     });
   });
 
+  // #2391: a request import claims its row before it copies, so the watcher can queue it while
+  // the copy is still running. Nothing may read the file until every byte its source had is there.
+  describe('rows a request import is still copying in', () => {
+    const claimedRow = (overrides: Record<string, unknown> = {}) => ({
+      id: 21,
+      status: 'pending',
+      format: 'm4b',
+      absolutePath: '/books/book-dock/request-1-book.m4b',
+      fileSize: 6_675_220,
+      unitDirectory: null,
+      autoFinalizeSuppressed: true,
+      ...overrides,
+    });
+
+    it('leaves the row pending while the file is shorter than its source', async () => {
+      const { service, repo, metadataService, events } = makeService();
+      repo.findById.mockResolvedValue(claimedRow());
+      mockedStat.mockResolvedValue({ size: 2_359_296 } as never);
+
+      await (service as any).processMetadataJob(21);
+
+      expect(repo.update).not.toHaveBeenCalled();
+      expect(metadataService.extractAndSave).not.toHaveBeenCalled();
+      expect(events.emit).not.toHaveBeenCalled();
+      expect(Logger.prototype.log).toHaveBeenCalledWith(expect.stringContaining('placedBytes=2359296 expectedBytes=6675220'));
+    });
+
+    it('says so once, however often the watcher sees the copy grow', async () => {
+      const { service, repo } = makeService();
+      repo.findById.mockResolvedValue(claimedRow());
+      mockedStat.mockResolvedValueOnce({ size: 1_000_000 } as never).mockResolvedValueOnce({ size: 2_000_000 } as never);
+
+      await (service as any).processMetadataJob(21);
+      await (service as any).processMetadataJob(21);
+
+      const reports = vi.mocked(Logger.prototype.log).mock.calls.filter(([message]) => String(message).includes('still being copied in'));
+      expect(reports).toHaveLength(1);
+    });
+
+    it('leaves the row pending while the copy has not created the file yet', async () => {
+      const { service, repo, metadataService } = makeService();
+      repo.findById.mockResolvedValue(claimedRow());
+      mockedStat.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+
+      await (service as any).processMetadataJob(21);
+
+      expect(repo.update).not.toHaveBeenCalled();
+      expect(metadataService.extractAndSave).not.toHaveBeenCalled();
+    });
+
+    it('reads the file once all of it is in place', async () => {
+      const { service, repo, metadataService } = makeService();
+      const row = claimedRow();
+      repo.findById.mockResolvedValue(row);
+      mockedStat.mockResolvedValue({ size: 6_675_220 } as never);
+
+      await (service as any).processMetadataJob(21);
+
+      expect(repo.update).toHaveBeenCalledWith(21, { status: 'extracting', holdReason: null });
+      expect(metadataService.extractAndSave).toHaveBeenCalledWith(21, row.absolutePath, 'm4b', '/data/book-dock-covers');
+    });
+
+    it('waits for every track of a multi-file import, not only the one metadata is read from', async () => {
+      const { service, repo, metadataService } = makeService();
+      repo.findById.mockResolvedValue(claimedRow({ unitDirectory: '/books/book-dock/request-1-Book', fileSize: 1000 }));
+      repo.findUnitFiles.mockResolvedValue([
+        { absolutePath: '/books/book-dock/request-1-Book/01.mp3', fileSize: 1000 },
+        { absolutePath: '/books/book-dock/request-1-Book/02.mp3', fileSize: 3000 },
+      ]);
+      mockedStat.mockImplementation((path) => Promise.resolve({ size: String(path).endsWith('01.mp3') ? 1000 : 512 }) as never);
+
+      await (service as any).processMetadataJob(21);
+
+      expect(metadataService.extractAndSave).not.toHaveBeenCalled();
+      expect(Logger.prototype.log).toHaveBeenCalledWith(expect.stringContaining('02.mp3" placedBytes=512 expectedBytes=3000'));
+    });
+
+    it('never holds back a file the watcher found by itself', async () => {
+      const { service, repo, metadataService } = makeService();
+      repo.findById.mockResolvedValue(claimedRow({ autoFinalizeSuppressed: false }));
+
+      await (service as any).processMetadataJob(21);
+
+      expect(repo.findUnitFiles).not.toHaveBeenCalled();
+      expect(metadataService.extractAndSave).toHaveBeenCalled();
+    });
+
+    it('runs again when the import finishes while a run that found the copy unfinished is under way', async () => {
+      const { service, repo, metadataService } = makeService();
+      const row = claimedRow();
+      repo.findById.mockResolvedValue(row);
+      repo.findByAbsolutePath.mockResolvedValue(row);
+      let checkStarted!: () => void;
+      let releaseCheck!: () => void;
+      const started = new Promise<void>((resolve) => (checkStarted = resolve));
+      const released = new Promise<void>((resolve) => (releaseCheck = resolve));
+      repo.findUnitFiles.mockImplementationOnce(async () => {
+        checkStarted();
+        await released;
+        return [];
+      });
+      mockedStat.mockResolvedValueOnce({ size: 2_359_296 } as never).mockResolvedValue({ size: 6_675_220 } as never);
+
+      // The watcher's sighting starts a run that will find the copy unfinished...
+      expect(await service.ingestFromWatchedFolder(row.absolutePath)).toBeNull();
+      await started;
+      // ...and the import reports the file placed before that run has finished looking.
+      await service.queuePlacedFile(row.absolutePath);
+      releaseCheck();
+      await (service as any).metadataQueue.waitForIdle();
+
+      expect(metadataService.extractAndSave).toHaveBeenCalledTimes(1);
+      expect(metadataService.extractAndSave).toHaveBeenCalledWith(21, row.absolutePath, 'm4b', '/data/book-dock-covers');
+    });
+
+    it('creates the row as a watched file would when the claimed row is gone', async () => {
+      const { service, repo } = makeService();
+      mockedStat.mockResolvedValue({ size: 2048 } as never);
+      repo.create.mockResolvedValue({ id: 10 });
+
+      await service.queuePlacedFile('/watched/novel.epub');
+
+      expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ absolutePath: '/watched/novel.epub', fileSize: 2048 }));
+    });
+  });
+
   describe('ingestUnitDirectory', () => {
     function candidateFile(absolutePath: string, format: string, role = 'content') {
       return { absolutePath, relPath: absolutePath, ino: 1n, sizeBytes: 10, mtime: new Date(), format, role };
@@ -495,6 +623,19 @@ describe('BookDockIngestService', () => {
         ['Chapter 2.mp3', 1],
         ['cover.jpg', null],
       ]);
+    });
+
+    it('makes no book of a folder still being written after a minute, and says it has not settled', async () => {
+      const { service, repo } = makeService();
+      vi.mocked(buildSingleBookCandidate).mockResolvedValue({
+        folderPath: '/books/book-dock/Neuromancer',
+        files: [candidateFile('/books/book-dock/Neuromancer/Chapter 1.mp3', 'mp3')],
+      } as never);
+      vi.mocked(waitForDirectoryStability).mockResolvedValueOnce(false);
+
+      await expect(service.ingestUnitDirectory('/books/book-dock/Neuromancer')).resolves.toMatchObject({ created: 0, settled: false });
+
+      expect(repo.createUnit).not.toHaveBeenCalled();
     });
 
     /**
@@ -1321,8 +1462,8 @@ describe('BookDockIngestService', () => {
       userId: 0,
       canManageAll: true,
     });
-    expect(enqueueSpy).toHaveBeenCalledWith(1, { primary: 1, secondary: 1 });
-    expect(enqueueSpy).toHaveBeenCalledWith(2, { primary: 2, secondary: 2 });
+    expect(enqueueSpy).toHaveBeenCalledWith(1, { primary: 1, secondary: 1 }, { rerunIfRunning: false });
+    expect(enqueueSpy).toHaveBeenCalledWith(2, { primary: 2, secondary: 2 }, { rerunIfRunning: false });
   });
 
   it('requeueProcessableFiles does no work while paused', async () => {

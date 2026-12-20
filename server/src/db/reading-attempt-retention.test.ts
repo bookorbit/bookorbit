@@ -15,7 +15,7 @@ function recorder() {
   const db = {
     execute: vi.fn((query: SQL) => {
       statements.push(dialect.sqlToQuery(query).sql.replace(/\s+/g, ' ').trim());
-      return Promise.resolve();
+      return Promise.resolve({ rows: [] });
     }),
   };
   return { db, statements };

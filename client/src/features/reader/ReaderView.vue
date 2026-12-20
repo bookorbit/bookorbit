@@ -5,7 +5,7 @@ import { useLocalStorage } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useFoliate, type RelocateDetail } from './epub/composables/useFoliate'
-import type { SelectionDetail } from './epub/composables/useFoliateSelection'
+import { getSelectionAnchor, type SelectionDetail } from './epub/composables/useFoliateSelection'
 import { useReaderProgress, type NewerPosition } from './shared/composables/useReaderProgress'
 import { useReadingSession } from './shared/composables/useReadingSession'
 import { useReaderPageTitle } from './shared/composables/useReaderPageTitle'
@@ -32,6 +32,7 @@ import { useTtsPosition } from '@/features/tts/composables/useTtsPosition'
 import { useTtsKeyboard } from '@/features/tts/composables/useTtsKeyboard'
 import { getProviders, getVoices } from '@/features/tts/api/tts.api'
 import { useMediaOverlay } from './media-overlay/composables/useMediaOverlay'
+import { useMediaOverlayPlaylist } from './media-overlay/composables/useMediaOverlayPlaylist'
 import { mediaOverlayFragmentSeconds, resolveMediaOverlayResume, type MediaOverlayResumePosition } from './media-overlay/lib/media-overlay-resume'
 import { injectMediaOverlayHighlightCss, MEDIA_OVERLAY_DEFAULT_ACTIVE_CLASS } from './media-overlay/lib/media-overlay-highlight'
 import { startMediaOverlayWithFallback } from './media-overlay/lib/media-overlay-start'
@@ -49,19 +50,23 @@ import DictionaryPopover from './epub/components/DictionaryPopover.vue'
 import TranslationPopover from './epub/components/TranslationPopover.vue'
 import TranslationSheet from './epub/components/TranslationSheet.vue'
 import KeyboardShortcutsModal from './epub/components/KeyboardShortcutsModal.vue'
+import PdfLoading from './pdf-v4/components/PdfLoading.vue'
 import CbzReaderView from './cbz/CbzReaderView.vue'
-import AudiobookReaderView from './audiobook/AudiobookReaderView.vue'
+import AudiobookPlayerView from '@/features/audio-player/components/AudiobookPlayerView.vue'
 import type { ReaderState } from './epub/composables/useReaderState'
 import type { FoliateLocationContext, FoliateRenderer } from './epub/composables/useFoliate'
-import type { EpubMediaOverlayPlaylist, EpubReaderSettings } from '@bookorbit/types'
+import type { EpubReaderSettings } from '@bookorbit/types'
 import { findMatchingCfiRange } from './epub/utils'
 import { getFormatGroup } from '@bookorbit/types'
 import { resolveReaderResumeTarget } from '@/lib/reading-checkpoint'
-import { api } from '@/lib/api'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 
-const PdfV4ReaderView = defineAsyncComponent(() => import('./pdf-v4/PdfV4ReaderView.vue'))
+const PdfV4ReaderView = defineAsyncComponent({
+  loader: () => import('./pdf-v4/PdfV4ReaderView.vue'),
+  loadingComponent: PdfLoading,
+  delay: 0,
+})
 
 const { t } = useI18n()
 const route = useRoute()
@@ -269,24 +274,22 @@ const translationText = ref('')
 const translationPosition = ref({ x: 0, y: 0, showBelow: false })
 const isMobile = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)
 
+function getLookupPosition() {
+  const { x, top, bottom } = selection.getAnchor.value?.() ?? getSelectionAnchor()
+  const showBelow = top < 120
+  return { x: Math.max(100, Math.min(x, window.innerWidth - 150)), y: showBelow ? bottom + 10 : top - 50, showBelow }
+}
+
 function handleDefine() {
   dictionaryWord.value = selection.text.value
-  dictionaryPosition.value = {
-    x: selection.position.value.x,
-    y: selection.position.value.y,
-    showBelow: selection.showBelow.value,
-  }
+  dictionaryPosition.value = getLookupPosition()
   selection.dismiss()
   showDictionary.value = true
 }
 
 function handleTranslate() {
   translationText.value = selection.text.value
-  translationPosition.value = {
-    x: selection.position.value.x,
-    y: selection.position.value.y,
-    showBelow: selection.showBelow.value,
-  }
+  translationPosition.value = getLookupPosition()
   selection.dismiss()
   showTranslation.value = true
 }
@@ -310,9 +313,10 @@ const { setExpanded: setMiniPlayerExpanded, setReaderFooterVisible } = useTtsMin
 const { loadBookPreferences, loadUserPreferences, defaultProviderId, defaultVoiceId, defaultSpeed } = useTtsPreferences()
 const ttsPosition = useTtsPosition()
 const mediaOverlay = useMediaOverlay()
+const { allowsNarration, load: loadMediaOverlayPlaylist } = useMediaOverlayPlaylist(bookId, fileId)
 let mediaOverlayStartId = 0
 
-const isMediaOverlayAvailable = computed(() => isTtsAvailable && hasMediaOverlay.value)
+const isMediaOverlayAvailable = computed(() => isTtsAvailable && hasMediaOverlay.value && allowsNarration.value === true)
 const isTtsActive = computed(() => isActive.value && currentBook.value?.bookFileId === fileId)
 const isNavigationLocked = computed(
   () =>
@@ -333,7 +337,6 @@ const showTtsResumePrompt = ref(false)
 const clearingSavedTtsPosition = ref(false)
 const pendingTtsChapterNavigation = ref<number | null>(null)
 const lastNavigationBlockedToastAt = ref(0)
-let mediaOverlayPlaylistPromise: Promise<EpubMediaOverlayPlaylist | null> | null = null
 // A paused narration can still finish loading its page. Keep its relocations separate from
 // reading progress until the reader explicitly navigates, rather than relying on playback state.
 let relocationSource: 'text' | 'narration' = 'text'
@@ -525,7 +528,11 @@ async function handleStartTts() {
 
 // The headphones button drives embedded narration when the book has media
 // overlays, otherwise it falls back to synthesized TTS.
-function handleStartListen() {
+async function handleStartListen() {
+  if (isTtsAvailable && hasMediaOverlay.value && allowsNarration.value === null) {
+    primeAudioContext()
+    await loadMediaOverlayPlaylist()
+  }
   if (isMediaOverlayAvailable.value) {
     void handleStartMediaOverlay()
     return
@@ -571,15 +578,6 @@ function getCurrentNarrationPos(): MediaOverlayResumePosition | null {
     return { section: progress.mediaOverlaySectionIndex.value, fragment: progress.mediaOverlayFragment.value }
   }
   return null
-}
-
-async function loadMediaOverlayPlaylist(): Promise<EpubMediaOverlayPlaylist | null> {
-  if (!mediaOverlayPlaylistPromise) {
-    mediaOverlayPlaylistPromise = api(`/api/v1/epub/${bookId}/media-overlay?fileId=${fileId}`)
-      .then((res) => (res.ok ? (res.json() as Promise<EpubMediaOverlayPlaylist>) : null))
-      .catch(() => null)
-  }
-  return mediaOverlayPlaylistPromise
 }
 
 async function resolveSavedNarrationPos(): Promise<MediaOverlayResumePosition | null> {
@@ -678,6 +676,10 @@ async function handleReadFromHere() {
   if (!ensureTtsAvailable()) return
   const range = selection.selectionRange.value
 
+  if (hasMediaOverlay.value && allowsNarration.value === null) {
+    primeAudioContext()
+    await loadMediaOverlayPlaylist()
+  }
   // Embedded narration takes precedence: play the pre-recorded audio from the
   // selected sentence rather than synthesizing TTS.
   if (isMediaOverlayAvailable.value) {
@@ -929,6 +931,10 @@ const {
   getMediaActiveClass,
 } = useFoliate(() => containerRef.value, onRelocateHandler, onApplyStylesHandler, onMiddleTapHandler, onChapterLoadHandler, canRunManualNavigation)
 
+watch(hasMediaOverlay, (available) => {
+  if (available && isTtsAvailable) void loadMediaOverlayPlaylist()
+})
+
 const {
   isSaving: isSavingAnnotation,
   handleHighlight,
@@ -963,10 +969,10 @@ function handleTextSelected(detail: SelectionDetail) {
   selection.show(detail, match?.id ?? null)
 }
 
-function handleAnnotationClick(cfi: string, popupPosition: { x: number; y: number; showBelow: boolean }) {
+function handleAnnotationClick(cfi: string, getAnchor: SelectionDetail['getAnchor']) {
   const ann = annotations.annotations.value.find((a) => a.cfi === cfi)
   if (!ann) return
-  selection.show({ text: ann.text, cfi, range: null, popupPosition }, ann.id)
+  selection.show({ text: ann.text, cfi, range: null, getAnchor }, ann.id)
 }
 
 setTextSelectedHandler(handleTextSelected)
@@ -1358,7 +1364,7 @@ onUnmounted(() => {
 <template>
   <PdfV4ReaderView v-if="isPdfFormat" :bookId="bookId" :fileId="fileId" :peek-mode="isPeekMode" />
   <CbzReaderView v-else-if="isComicFormat" :bookId="bookId" :fileId="fileId" :peek-mode="isPeekMode" :source="pageImageSource" />
-  <AudiobookReaderView v-else-if="isAudioFormat" :bookId="bookId" :fileId="fileId" :peek-mode="isPeekMode" />
+  <AudiobookPlayerView v-else-if="isAudioFormat" :book-id="bookId" :file-id="fileId" :peek-mode="isPeekMode" />
   <div
     v-else
     class="fixed inset-0 flex overflow-hidden"
@@ -1750,8 +1756,7 @@ onUnmounted(() => {
 
     <SelectionPopup
       :visible="selection.visible.value"
-      :position="selection.position.value"
-      :showBelow="selection.showBelow.value"
+      :getAnchor="selection.getAnchor.value"
       :selectedText="selection.text.value"
       :overlappingAnnotationId="selection.overlappingAnnotationId.value"
       :isTtsAvailable="isTtsAvailable"

@@ -114,6 +114,8 @@ export const AI_FAILURE_CODES = [
   "provider-error",
   "no-image-input",
   "effort-rejected",
+  /** The provider's usage quota is used up until it resets: a wait, not a failure. */
+  "quota",
 ] as const;
 export type AiFailureCode = (typeof AI_FAILURE_CODES)[number];
 
@@ -134,6 +136,8 @@ export interface AiTestStep {
   location?: string;
   /** `rate-limited`: when to try again. */
   retryAfterSeconds?: number;
+  /** `quota`: when the provider said the quota resets, absent when it did not say. */
+  resetsAt?: string;
 }
 
 export interface AiConnectionTest {
@@ -176,10 +180,25 @@ export interface AiConnection {
   failingCode: AiFailureCode | null;
   /** Plain words, with any key or header value removed. */
   failingReason: string | null;
+  /** Models on this connection whose usage quota is used up now. Not a failure: work resumes when it resets. */
+  quotas: AiQuotaWait[];
   /** This month, through this connection. */
   month: { requests: number; costMicros: number };
   createdAt: string;
   updatedAt: string;
+}
+
+/** A model whose usage quota the provider said is used up. */
+export interface AiQuotaWait {
+  model: string;
+  /** When work tries again: the provider's reset time when it gave one, otherwise the next check. */
+  until: string;
+  /** True when the provider said when the quota resets. */
+  known: boolean;
+  /** The first refusal since a request last went through. */
+  since: string;
+  /** The provider's own words, with any key or header value removed. */
+  message: string | null;
 }
 
 export interface AiConnectionHeaderInput {
@@ -528,5 +547,6 @@ export const AI_ERROR_CODES = [
   "too-long",
   "bad-request",
   "cancelled",
+  "quota",
 ] as const;
 export type AiErrorCode = (typeof AI_ERROR_CODES)[number];

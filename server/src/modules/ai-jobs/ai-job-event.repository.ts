@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
@@ -28,6 +28,20 @@ export class AiJobEventRepository {
         )
       `);
     }
+  }
+
+  /** The provider's words from each job's latest failure, for the jobs whose latest failure has them. */
+  async latestFailureProviderMessages(jobIds: readonly string[]): Promise<Map<string, string>> {
+    if (jobIds.length === 0) return new Map();
+    const rows = await this.db
+      .selectDistinctOn([aiJobEvents.jobId], {
+        jobId: aiJobEvents.jobId,
+        message: sql<string | null>`${aiJobEvents.data} ->> 'providerMessage'`,
+      })
+      .from(aiJobEvents)
+      .where(and(inArray(aiJobEvents.jobId, [...jobIds]), eq(aiJobEvents.code, 'failed')))
+      .orderBy(aiJobEvents.jobId, desc(aiJobEvents.id));
+    return new Map(rows.flatMap((row) => (row.message ? [[row.jobId, row.message] as const] : [])));
   }
 
   async list(jobId: string, afterId: number | null): Promise<AiJobEventRow[]> {

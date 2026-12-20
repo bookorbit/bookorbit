@@ -1,5 +1,6 @@
 import type { Params } from 'nestjs-pino';
 import type { IncomingMessage, ServerResponse } from 'http';
+import { createRequire } from 'node:module';
 
 import { isHttpLogMarkedAsDebug } from './utils/http-log-level.utils';
 import { redactUrlCredentials } from './utils/log-url.utils';
@@ -79,7 +80,7 @@ export const loggerConfig: Params = {
     ...(isDev
       ? {
           transport: {
-            target: 'pino-pretty',
+            target: createRequire(__filename).resolve('pino-pretty'),
             options: {
               colorize: true,
               singleLine: true,

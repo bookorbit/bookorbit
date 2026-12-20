@@ -40,14 +40,18 @@ export interface SidebarLayout {
 export const SIDEBAR_PRIMARY_STYLES = ["list", "icons"] as const;
 export type SidebarPrimaryStyle = (typeof SIDEBAR_PRIMARY_STYLES)[number];
 
-/** Movable nav groups that may draw as an icon row. Browse is left out: its rows are there for their counts. */
-export const SIDEBAR_ICON_GROUP_IDS = ["reading"] as const;
+/** Movable nav groups that may draw as an icon row. Browse's totals move into each icon's tooltip there. */
+export const SIDEBAR_ICON_GROUP_IDS = ["browse", "reading"] as const;
 export type SidebarIconGroupId = (typeof SIDEBAR_ICON_GROUP_IDS)[number];
 
 /** Totals behind the sidebar Browse badges, served as one cached payload so the shell needs a single request. */
 export interface BrowseCounts {
   authors: number;
+  /** Every series, magazines included. */
   series: number;
+  /** `series` without the magazines, and the magazines. Absent from servers without `magazines`. */
+  bookSeries?: number;
+  magazines?: number;
   annotations: number;
   /** Genres with books the viewer can see. Absent from servers that predate genre pages. */
   genres?: number;

@@ -27,18 +27,25 @@ function chipOf(badge: SidebarNavBadge | null): string | null {
   return badge.value > CHIP_MAX ? t('components.sidebar.iconBadgeOverflow', { count: formatNumber(CHIP_MAX) }) : formatNumber(badge.value)
 }
 
+/** A total the list would print beside its row; as an icon it moves into the tooltip and the description. */
+function totalOf(badge: SidebarNavBadge | null): string | null {
+  if (badge === null || badge.tone === 'accent' || badge.label || badge.value <= 0) return null
+  return formatNumber(badge.value)
+}
+
 const tiles = computed(() =>
   props.entries.map((entry) => {
     const chip = chipOf(entry.badge)
     const signal = entry.signal
-    const described = chip !== null || signal !== null
+    const total = signal ? null : totalOf(entry.badge)
+    const described = chip !== null || signal !== null || total !== null
     return {
       entry,
       chip,
       signal,
       badgeId: described ? `${uid}-${entry.id}-badge` : undefined,
       badgeText: signal?.description ?? entry.badge?.label ?? formatNumber(entry.badge?.value ?? 0),
-      tipLines: signal ? signal.details : entry.badge?.label ? [entry.badge.label] : [],
+      tipLines: signal ? signal.details : entry.badge?.label ? [entry.badge.label] : total ? [total] : [],
     }
   }),
 )

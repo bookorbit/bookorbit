@@ -9,10 +9,12 @@ import type { RequestUser } from '../../common/types/request-user';
 import { AUDITABLE_KEY } from '../../common/decorators/auditable.decorator';
 import { FORBIDDEN_PERMISSION_KEY } from '../../common/decorators/forbid-permission.decorator';
 import { PERMISSION_KEY } from '../../common/decorators/require-permission.decorator';
+import { RESOLVES_MERGED_BOOK_KEY } from '../../common/decorators/resolves-merged-book.decorator';
 import { BulkRunHandlerRegistry } from '../bulk-runs/bulk-run-handler.registry';
 import { BulkRunStreams } from '../bulk-runs/bulk-run-streams.service';
 import { BulkRunsService } from '../bulk-runs/bulk-runs.service';
 import { BookEmbedAudioCoverBulkHandler, BookReExtractCoverBulkHandler, BookRefreshMetadataBulkHandler } from './book-bulk-run-handlers';
+import { BookResetSortTitleBulkHandler } from './book-sort-title-bulk-handler';
 import { BookController } from './book.controller';
 import { FASTIFY_ROUTE_CONFIG_METADATA } from '@nestjs/platform-fastify/constants.js';
 import { EMPTY_CONTENT_FILTER_RULES } from '@bookorbit/types';
@@ -156,6 +158,9 @@ function makeController() {
     saveProgress: vi.fn(),
     clearFileProgress: vi.fn(),
     updatePersonalNote: vi.fn(),
+    updatePersonalRating: vi.fn(),
+    saveCawpile: vi.fn(),
+    removeCawpile: vi.fn(),
     updateAddedAt: vi.fn(),
     updateMetadata: vi.fn(),
     updateMetadataAndLocks: vi.fn(),
@@ -168,6 +173,7 @@ function makeController() {
     getKoboState: vi.fn(),
     setReadStatus: vi.fn(),
     getDetail: vi.fn(),
+    getReadAloudSync: vi.fn(),
     resolveSelectionToIds: vi.fn().mockImplementation((dto: { bookIds?: number[] }) => Promise.resolve(dto.bookIds ?? [])),
   };
   const fileWriteService = {
@@ -494,6 +500,13 @@ describe('BookController', () => {
       one: 'Bulk embedded audiobook covers for 1 book',
       many: 'Bulk embedded audiobook covers for 3 books',
     },
+    {
+      method: 'bulkResetSortTitle' as const,
+      kind: 'book-reset-sort-title',
+      action: AuditAction.BookBulkResetSortTitle,
+      one: 'Bulk reset sort titles for 1 book',
+      many: 'Bulk reset sort titles for 3 books',
+    },
   ])('starts a $kind bulk run on the resolved selection and audits the resolved count', async ({ method, kind, action, one, many }) => {
     const { controller, bookService, bulkRuns } = makeController();
     const { reply } = makeReply();
@@ -536,7 +549,7 @@ describe('BookController', () => {
     expect(bookService.bulkSetStatus).toHaveBeenCalledWith([7, 9], dto, user);
   });
 
-  it.each(['bulkRefreshMetadata', 'bulkReExtractCover', 'bulkEmbedAudioCover'] as const)(
+  it.each(['bulkRefreshMetadata', 'bulkReExtractCover', 'bulkEmbedAudioCover', 'bulkResetSortTitle'] as const)(
     'rejects an unauthorized %s selection before starting SSE',
     async (method) => {
       const { controller, bookService, bulkRuns } = makeController();
@@ -561,6 +574,7 @@ describe('BookController', () => {
       for (const Handler of [BookRefreshMetadataBulkHandler, BookReExtractCoverBulkHandler, BookEmbedAudioCoverBulkHandler]) {
         new Handler(registry, bookService as never).onModuleInit();
       }
+      new BookResetSortTitleBulkHandler(registry, {} as never, { notify: vi.fn() } as never).onModuleInit();
       // Mirrors the repository's atomic check: no row once the account holds `max` unfinished runs.
       const repo = {
         insertWithinLimit: vi.fn((_values: unknown, max: number) => Promise.resolve(unfinished >= max ? null : { id: 'run-1' })),
@@ -582,6 +596,7 @@ describe('BookController', () => {
       { method: 'bulkRefreshMetadata' as const, done: { done: true, processed: 0, failed: 0 } },
       { method: 'bulkReExtractCover' as const, done: { done: true, processed: 0, updated: 0 } },
       { method: 'bulkEmbedAudioCover' as const, done: { done: true, processed: 0, succeeded: 0, failed: 0, skipped: 0, cancelled: false } },
+      { method: 'bulkResetSortTitle' as const, done: { done: true, processed: 0, reset: 0, unchanged: 0, failed: 0 } },
     ])('answers an empty $method selection with the empty done event and creates no run', async ({ method, done }) => {
       const { controller, bookService, repo } = makeStreamingController();
       const { reply, raw } = makeReply();
@@ -596,7 +611,7 @@ describe('BookController', () => {
       expect(repo.insertWithinLimit).not.toHaveBeenCalled();
     });
 
-    it.each(['bulkRefreshMetadata', 'bulkReExtractCover', 'bulkEmbedAudioCover'] as const)(
+    it.each(['bulkRefreshMetadata', 'bulkReExtractCover', 'bulkEmbedAudioCover', 'bulkResetSortTitle'] as const)(
       'answers %s with 429 before the stream when ten runs are unfinished',
       async (method) => {
         const { controller, repo } = makeStreamingController(BULK_RUN_MAX_UNFINISHED);
@@ -953,7 +968,8 @@ describe('BookController', () => {
     bookService.getThumbnailPath.mockResolvedValue('/tmp/thumb.jpg');
     mockStat.mockResolvedValue({ mtimeMs: 1000 } as never);
 
-    await controller.getThumbnail(7, makeUser(), reply, { t: '1234567890' }, undefined);
+    await controller.getThumbnail(7, makeUser(), reply, { t: '1234567890', preferredMediaKind: 'audiobook' }, undefined);
+    expect(bookService.getThumbnailPath).toHaveBeenCalledWith(7, expect.anything(), expect.objectContaining({ preferredMediaKind: 'audiobook' }));
     expect(headers['Cache-Control']).toBe('public, max-age=31536000, immutable');
   });
 
@@ -972,7 +988,7 @@ describe('BookController', () => {
 
     await expect(controller.reExtractCover(42, user)).resolves.toEqual({ processed: 1, updated: 1 });
 
-    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, undefined);
+    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, undefined, false);
   });
 
   it('passes an explicit medium through re-extract-cover', async () => {
@@ -982,7 +998,17 @@ describe('BookController', () => {
 
     await controller.reExtractCover(42, user, { medium: 'audio' });
 
-    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, 'audio');
+    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, 'audio', false);
+  });
+
+  it('passes explicit custom cover replacement through re-extract-cover', async () => {
+    const { controller, bookService } = makeController();
+    const user = makeUser();
+    bookService.reExtractCover.mockResolvedValue({ processed: 1, updated: 1 });
+
+    await controller.reExtractCover(42, user, { medium: 'ebook', replaceCustom: 'true' });
+
+    expect(bookService.reExtractCover).toHaveBeenCalledWith(42, user, 'ebook', true);
   });
 
   it('logs and rethrows download failures', async () => {
@@ -1068,7 +1094,30 @@ describe('BookController', () => {
     expect(bookService.getIsbnCandidates).toHaveBeenCalledWith(7, user);
     expect(bookService.getKoboState).toHaveBeenCalledWith(7, user);
     expect(bookService.setReadStatus).toHaveBeenCalledWith(7, { status: 'reading' }, user);
-    expect(bookService.getDetail).toHaveBeenCalledWith(7, user);
+    expect(bookService.getDetail).toHaveBeenCalledWith(7, user, { deferReadAloudSync: false });
+  });
+
+  it('defers the read-aloud sync measurement only when the detail request opts in', async () => {
+    const { controller, bookService } = makeController();
+    const user = makeUser();
+    bookService.getDetail.mockResolvedValue({ id: 7 });
+
+    await controller.getDetail(7, user, 'true');
+    await controller.getDetail(7, user, 'false');
+    await controller.getDetail(7, user, '1');
+
+    expect(bookService.getDetail).toHaveBeenNthCalledWith(1, 7, user, { deferReadAloudSync: true });
+    expect(bookService.getDetail).toHaveBeenNthCalledWith(2, 7, user, { deferReadAloudSync: false });
+    expect(bookService.getDetail).toHaveBeenNthCalledWith(3, 7, user, { deferReadAloudSync: false });
+  });
+
+  it('serves the read-aloud sync status for the requesting user', async () => {
+    const { controller, bookService } = makeController();
+    const user = makeUser();
+    bookService.getReadAloudSync.mockResolvedValue({ state: 'enabled' });
+
+    await expect(controller.getReadAloudSync(7, user)).resolves.toEqual({ state: 'enabled' });
+    expect(bookService.getReadAloudSync).toHaveBeenCalledWith(7, user);
   });
 
   it('returns the save result shape only when synchronous file write is requested', async () => {
@@ -1164,7 +1213,7 @@ describe('BookController', () => {
     expect(deleteAudit.getResourceId({}, bulkDeletion)).toBeUndefined();
     expect(deleteAudit.getMeta({}, bulkDeletion)).toEqual(bulkDeletion);
     // The bulk run routes audit once the selection is resolved, so a query selection logs its real count.
-    for (const method of ['bulkRefreshMetadata', 'bulkReExtractCover', 'bulkEmbedAudioCover'] as const) {
+    for (const method of ['bulkRefreshMetadata', 'bulkReExtractCover', 'bulkEmbedAudioCover', 'bulkResetSortTitle'] as const) {
       expect(Reflect.getMetadata(AUDITABLE_KEY, BookController.prototype[method])).toBeUndefined();
     }
     expect(embedAudit.getResourceId({ params: { id: '42' } })).toBe(42);
@@ -1175,6 +1224,7 @@ describe('BookController', () => {
     expect(updateAddedAtAudit.getResourceId({ params: { id: '44' } })).toBe(44);
     expect(updateAddedAtAudit.description({ params: { id: '44' } })).toBe('Updated added date for book #44');
     expect(Reflect.getMetadata(PERMISSION_KEY, BookController.prototype.updateAddedAt)).toBe(Permission.LibraryEditMetadata);
+    expect(Reflect.getMetadata(PERMISSION_KEY, BookController.prototype.bulkResetSortTitle)).toBe(Permission.LibraryEditMetadata);
     expect(updateMetadataAndLocksAudit.getResourceId({ params: { id: '44' } })).toBe(44);
     expect(updateMetadataAndLocksAudit.description({ params: { id: '44' } })).toBe('Updated metadata and locks for book #44');
     expect(updateLocksAudit.getResourceId({ params: { id: '44' } })).toBe(44);
@@ -1192,6 +1242,7 @@ describe('BookController', () => {
       BookController.prototype.bulkRefreshMetadata,
       BookController.prototype.bulkReExtractCover,
       BookController.prototype.bulkEmbedAudioCover,
+      BookController.prototype.bulkResetSortTitle,
       BookController.prototype.bulkSetStatus,
       BookController.prototype.bulkSetRating,
       BookController.prototype.bulkSetMetadata,
@@ -1254,6 +1305,30 @@ describe('BookController', () => {
     await controller.downloadFile(1, makeUser(), reply);
 
     expect(headers['Content-Disposition']).toBe(`attachment; filename="ok-__-_.epub"; filename*=UTF-8''ok-%F0%9F%98%80-.epub`);
+  });
+
+  describe('CAWPILE routes', () => {
+    it('save and remove answer what the star route answers, for the caller', async () => {
+      const { controller, bookService } = makeController();
+      const user = makeUser();
+      const scores = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 } };
+      bookService.saveCawpile.mockResolvedValue({ id: 5, rating: 4 });
+      bookService.removeCawpile.mockResolvedValue({ id: 5, rating: 4 });
+
+      await expect(controller.saveCawpile(5, scores as never, user)).resolves.toEqual({ id: 5, rating: 4 });
+      await expect(controller.removeCawpile(5, user)).resolves.toEqual({ id: 5, rating: 4 });
+
+      expect(bookService.saveCawpile).toHaveBeenCalledWith(5, scores, user);
+      expect(bookService.removeCawpile).toHaveBeenCalledWith(5, user);
+    });
+
+    it('carry the same guard metadata as the star route', () => {
+      const keys = [PERMISSION_KEY, FORBIDDEN_PERMISSION_KEY, AUDITABLE_KEY, RESOLVES_MERGED_BOOK_KEY];
+      const metadata = (handler: (...args: never[]) => unknown) => keys.map((key) => Reflect.getMetadata(key, handler) as unknown);
+
+      expect(metadata(BookController.prototype.saveCawpile)).toEqual(metadata(BookController.prototype.updatePersonalRating));
+      expect(metadata(BookController.prototype.removeCawpile)).toEqual(metadata(BookController.prototype.updatePersonalRating));
+    });
   });
 
   describe('bulkEditMetadata', () => {

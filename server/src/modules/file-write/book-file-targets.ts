@@ -1,6 +1,8 @@
 import { basename, dirname, extname, join, relative } from 'path';
 
 import { isAudioFormat, resolveUploadPath } from '@bookorbit/types';
+import { isInsideRoot } from '../../common/utils/file-move.utils';
+import { keepIssueFolders } from '../../common/utils/issue-path.utils';
 import { buildPatternTokens, type PatternTokenMetadata } from '../../common/utils/pattern-tokens.utils';
 
 /** The parts of a book file that decide where it lands. */
@@ -168,7 +170,12 @@ function resolveRelPathFor(file: TargetBookFile, input: BookFileTargetsInput): s
     libraryName: input.libraryName,
     mediaOverlayAvailable: file.mediaOverlayAvailable,
   });
-  return resolveUploadPath(input.pattern, tokens, format, { sanitizeForCrossPlatform: input.sanitizeForCrossPlatform });
+  const resolved = resolveUploadPath(input.pattern, tokens, format, { sanitizeForCrossPlatform: input.sanitizeForCrossPlatform });
+  if (!resolved) return null;
+  // Metadata is free text, and with cross-platform sanitizing off nothing else removes a `..`
+  // segment from it, so a title can name a path above the library folder.
+  if (!isInsideRoot(input.libraryFolderPath, join(input.libraryFolderPath, resolved))) return null;
+  return keepIssueFolders(resolved, relative(input.libraryFolderPath, file.absolutePath), input.metadata);
 }
 
 function isAudioContentFile(file: TargetBookFile, primaryFileId: number): boolean {

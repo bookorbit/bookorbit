@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { useElementSize } from '@vueuse/core'
+import { computed, nextTick, onActivated, onDeactivated, ref, watch, watchPostEffect } from 'vue'
+import { useElementBounding, useElementSize, useWindowSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, CircleCheck, Loader2, Lock, Redo2, Save, Undo2 } from '@lucide/vue'
 import type { BookChapterWriteBack, BookFileWriteDisabledReason } from '@bookorbit/types'
@@ -59,6 +59,31 @@ const conflictPanel = ref<HTMLElement | null>(null)
 const conflictMessage = ref<HTMLElement | null>(null)
 const { width } = useElementSize(root)
 const compact = computed(() => width.value > 0 && width.value < COMPACT_PX)
+
+const TOAST_CLEARANCE_CSS_VAR = '--chapter-save-bar-clearance'
+const TOAST_GAP_PX = 12
+const { height, top, bottom, update: updateBounds } = useElementBounding(root)
+const { height: viewportHeight } = useWindowSize()
+const active = ref(true)
+
+onActivated(() => {
+  updateBounds()
+  active.value = true
+})
+
+onDeactivated(() => {
+  active.value = false
+})
+
+// The sticky bar can change height and position as the chapter editor scrolls or wraps.
+watchPostEffect((onCleanup) => {
+  if (!active.value || height.value <= 0 || bottom.value <= 0 || top.value >= viewportHeight.value) return
+
+  const clearance = Math.ceil(viewportHeight.value - Math.max(0, top.value)) + TOAST_GAP_PX
+  const style = document.documentElement.style
+  style.setProperty(TOAST_CLEARANCE_CSS_VAR, `${clearance}px`)
+  onCleanup(() => style.removeProperty(TOAST_CLEARANCE_CSS_VAR))
+})
 
 watch(
   () => props.conflict,

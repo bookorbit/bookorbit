@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, serial, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, serial, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 
 import { users } from './auth';
 
@@ -57,3 +57,21 @@ export const userAchievements = pgTable(
 
 export type UserAchievementRow = typeof userAchievements.$inferSelect;
 export type NewUserAchievement = typeof userAchievements.$inferInsert;
+
+/** A user's latest achievement reset. Reading before `countFrom` no longer counts toward any achievement. */
+export const userAchievementResets = pgTable(
+  'user_achievement_resets',
+  {
+    userId: integer('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // The first day, in the user's own calendar, whose reading counts.
+    countFrom: date('count_from', { mode: 'string' }).notNull(),
+    // Bumped by every reset, so an evaluation that began before one cannot award after it.
+    generation: integer('generation').notNull().default(1),
+    resetAt: timestamp('reset_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('user_achievement_resets_generation_chk', sql`${t.generation} >= 1`)],
+);
+
+export type UserAchievementResetRow = typeof userAchievementResets.$inferSelect;

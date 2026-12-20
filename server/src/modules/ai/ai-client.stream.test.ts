@@ -6,6 +6,7 @@ import type { AiConnectionService, ResolvedAiConnection } from './ai-connection.
 import { AiEventsService } from './ai-events.service';
 import { AiJobsBridge } from './ai-jobs-bridge.service';
 import type { AiLedgerRepository } from './ai-ledger.repository';
+import { createInMemoryAiQuota } from './testing/in-memory-ai-quota';
 import { AiLimiterService } from './ai-limiter';
 import type { AiHttpOptions, AiHttpRequest, AiHttpResponse, AiHttpService, AiHttpStream } from './ai-network';
 import { defaultFeatureSettings, emptySlot, type AiSettingsService, type AiSettingsSnapshot } from './ai-settings.service';
@@ -83,6 +84,8 @@ function setup(options: { careful?: boolean } = {}) {
       return Promise.resolve(next());
     }),
   };
+  const events = new AiEventsService();
+  const { quota, repo: quotaRows } = createInMemoryAiQuota(events);
   const client = new AiClient(
     connections as unknown as AiConnectionService,
     settings as unknown as AiSettingsService,
@@ -91,10 +94,11 @@ function setup(options: { careful?: boolean } = {}) {
     new AiLimiterService(),
     http as unknown as AiHttpService,
     new AiJobsBridge(),
-    new AiEventsService(),
+    events,
+    quota,
   );
   client.streamRetryDelaysMs = [1];
-  return { client, snapshot, rows, sent, http, connections, budget, reply: (...next: (() => Opened)[]) => (replies = next) };
+  return { client, snapshot, rows, sent, http, connections, budget, quotaRows, reply: (...next: (() => Opened)[]) => (replies = next) };
 }
 
 const request = (overrides: Partial<AiRequest> = {}): AiRequest => ({
@@ -161,6 +165,26 @@ describe('AiClient.stream', () => {
     expect(error).toBeInstanceOf(AiError);
     expect((error as AiError).code).toBe('provider-down');
     expect(t.http.open).toHaveBeenCalledTimes(2);
+    expect(t.connections.markFailing).not.toHaveBeenCalled();
+  });
+
+  it('waits out a dated quota for everyone: no retry, and the wait recorded for the model', async () => {
+    const t = setup();
+    const body = { error: { code: 'model_cooldown', message: 'All credentials for model gpt-6-luna are cooling down', reset_seconds: 1119 } };
+    t.reply(() => ({ ...whole(429, body), headers: new Headers({ 'content-type': 'application/json', 'retry-after': '1119' }) }));
+    const error = await run(t.client).catch((err: unknown) => err as AiError);
+    expect(error).toMatchObject({ code: 'quota', details: { failure: 'quota', retryAfterSeconds: 1119 } });
+    expect(t.http.open).toHaveBeenCalledTimes(1);
+    expect([...t.quotaRows.rows.values()]).toEqual([expect.objectContaining({ connectionId: 1, model: 'gpt-6-luna', known: true })]);
+  });
+
+  it("does not record an undated quota from one reader's two quick tries", async () => {
+    const t = setup();
+    t.reply(() => whole(429, { error: { type: 'usage_limit_reached', message: 'The usage limit has been reached' } }));
+    const error = await run(t.client).catch((err: unknown) => err as AiError);
+    expect(error).toMatchObject({ code: 'quota' });
+    expect(t.http.open).toHaveBeenCalledTimes(2);
+    expect(t.quotaRows.rows.size).toBe(0);
     expect(t.connections.markFailing).not.toHaveBeenCalled();
   });
 

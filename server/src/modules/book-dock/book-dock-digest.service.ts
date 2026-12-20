@@ -110,7 +110,7 @@ export class BookDockDigestService implements OnModuleDestroy {
         title: 'Book auto-finalized',
         message: `"${first.fileName}" was added to your library`,
         scope,
-        meta: { fileId: first.fileId, bookId: first.bookId },
+        meta: { fileId: first.fileId, bookId: first.bookId, fileName: first.fileName },
       };
     }
     const dock = digest.dockId === null ? undefined : await this.dockRegistry.findById(digest.dockId);

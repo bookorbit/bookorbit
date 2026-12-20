@@ -252,7 +252,7 @@ export async function setBookMetadata(
     publisher?: string | null;
     publishedYear?: number | null;
     originalPublishedYear?: number | null;
-    seriesMemberships?: MetadataSeriesMembership[];
+    seriesMemberships?: (MetadataSeriesMembership & { volumeIndex?: string | null })[];
     seriesName?: string | null;
     seriesIndex?: string | null;
     language?: string | null;

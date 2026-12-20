@@ -6,6 +6,7 @@ import { validate } from 'class-validator';
 import { MetadataProviderKey } from '@bookorbit/types';
 
 import { PROVIDER_ID_MAX_LENGTHS } from '../../../common/utils/provider-id.utils';
+import { isOriginalPublishedYear } from '../../../common/utils/published-date.utils';
 
 import { BulkBookIdsDto } from './bulk-book-ids.dto';
 import { BulkQuerySelectionDto } from './bulk-query-selection.dto';
@@ -47,11 +48,32 @@ describe('Book DTO validation', () => {
       0,
     );
     expect((await errorsFor(UpdateBookMetadataDto, { editionName: 'a'.repeat(501) })).length).toBeGreaterThan(0);
-    expect((await errorsFor(UpdateBookMetadataDto, { originalPublishedYear: 999 })).length).toBeGreaterThan(0);
+    expect((await errorsFor(UpdateBookMetadataDto, { originalPublishedYear: 0 })).length).toBeGreaterThan(0);
     expect((await errorsFor(UpdateBookMetadataDto, { originalPublishedYear: 2201 })).length).toBeGreaterThan(0);
     expect((await errorsFor(UpdateBookMetadataDto, { originalPublishedYear: 1965.5 })).length).toBeGreaterThan(0);
     expect((await strictErrorsFor(BulkSetMetadataDto, { bookIds: [1], field: 'editionName', value: 'Full Cast' })).length).toBe(0);
     expect((await strictErrorsFor(BulkSetMetadataDto, { bookIds: [1], field: 'originalPublishedYear', value: 1965 })).length).toBe(0);
+  });
+
+  // Issue #2681: a work first published before year 1000 could not be saved.
+  it('accepts a first published year from 1 to 2200 on both edit routes and rejects the rest', async () => {
+    for (const year of [1, 54, 200, 999, 1000, 1965, 2200]) {
+      expect(await strictErrorsFor(UpdateBookMetadataDto, { originalPublishedYear: year })).toHaveLength(0);
+      expect(await strictErrorsFor(UpdateBookMetadataAndLocksDto, { metadata: { originalPublishedYear: year }, lockedFields: [] })).toHaveLength(0);
+    }
+    for (const year of [0, -300, 2201, 1965.5]) {
+      expect((await strictErrorsFor(UpdateBookMetadataDto, { originalPublishedYear: year })).length).toBeGreaterThan(0);
+      expect(
+        (await strictErrorsFor(UpdateBookMetadataAndLocksDto, { metadata: { originalPublishedYear: year }, lockedFields: [] })).length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the first published year decorators in step with isOriginalPublishedYear', async () => {
+    for (const year of [-300, 0, 1, 2, 999, 1000, 2200, 2201]) {
+      const accepted = (await strictErrorsFor(UpdateBookMetadataDto, { originalPublishedYear: year })).length === 0;
+      expect(accepted, `year ${year}`).toBe(isOriginalPublishedYear(year));
+    }
   });
 
   it('validates bulk selection DTOs for explicit ids and query payloads', async () => {

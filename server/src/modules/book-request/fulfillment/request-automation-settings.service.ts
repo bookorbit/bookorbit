@@ -106,6 +106,19 @@ export class RequestAutomationSettingsService {
     return folderId === null ? { libraryId: null, folderId: null } : { libraryId: stored.libraryId, folderId };
   }
 
+  /**
+   * The folder the instance default names for this medium, when `libraryId` is the library that
+   * default points at; null for any other library, which has no preferred folder.
+   *
+   * A request that names a library and no folder is still going to the default library, so it goes
+   * to the default folder rather than to whichever folder the library lists first. Only ever a
+   * fallback: a folder the requester or approver named is never replaced by this.
+   */
+  async defaultFolderIn(mediaKind: BookRequestMediaKind, libraryId: number): Promise<number | null> {
+    const destination = await this.resolveDestinationFor(mediaKind);
+    return destination.libraryId === libraryId ? destination.folderId : null;
+  }
+
   async update(payload: UpdateBookRequestAutomationSettingsPayload): Promise<BookRequestAutomationSettings> {
     const writes: Array<Promise<void>> = [];
 

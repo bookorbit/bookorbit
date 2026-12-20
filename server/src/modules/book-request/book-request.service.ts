@@ -322,7 +322,7 @@ export class BookRequestService {
     };
 
     const plan = await this.planSubmission(dto, half, subject, actor, selfServe);
-    if (plan.kind === 'join') return this.joinPlanned(plan, subject);
+    if (plan.kind === 'join') return this.joinPlanned(plan, subject, actor);
 
     let row: BookRequestRow | undefined;
     // Two people hitting Request on the same book at once: the loser of the insert race is folded
@@ -346,6 +346,7 @@ export class BookRequestService {
           return await this.joinPlanned(
             { kind: 'join', existing: winner, work: plan.work, selfServe: plan.selfServe, joinsBook: plan.joinsBook },
             subject,
+            actor,
           );
         } catch (joinError: unknown) {
           // The winner was deleted between finding it and reading it back. Same recovery.
@@ -363,13 +364,13 @@ export class BookRequestService {
         title: 'New book request',
         message: `${subject.name} requested "${row.title}"`,
         actionUrl: '/requests?tab=all',
-        meta: { requestId: row.id },
+        meta: { requestId: row.id, bookTitle: row.title, requesterName: subject.name },
       });
     }
 
     const joined = await this.repo.findById(row.id);
     if (!joined) throw new NotFoundException('Book request not found');
-    return { request: await this.toItem(joined, subject.id), subscribed: false };
+    return { request: await this.toItem(joined, actor, subject.id), subscribed: false };
   }
 
   /**
@@ -428,7 +429,7 @@ export class BookRequestService {
       for (const plan of plans) {
         const mediaKind = plan.work.mediaKind as BookRequestMediaKind;
         if (plan.kind === 'join') {
-          const result = await this.joinPlanned(plan, subject);
+          const result = await this.joinPlanned(plan, subject, actor);
           results.set(mediaKind, result);
           rowIds.set(mediaKind, result.request.id);
           continue;
@@ -452,12 +453,12 @@ export class BookRequestService {
         if (results.has(mediaKind)) {
           // Re-read after linking, so the joined half reports the companion it now has.
           const joined = await this.repo.findById(rowIds.get(mediaKind)!);
-          if (joined) results.set(mediaKind, { ...results.get(mediaKind)!, request: await this.toItem(joined, subject.id) });
+          if (joined) results.set(mediaKind, { ...results.get(mediaKind)!, request: await this.toItem(joined, actor, subject.id) });
           continue;
         }
         const joined = await this.repo.findById(rowIds.get(mediaKind)!);
         if (!joined) throw new NotFoundException('Book request not found');
-        results.set(mediaKind, { request: await this.toItem(joined, subject.id), subscribed: false });
+        results.set(mediaKind, { request: await this.toItem(joined, actor, subject.id), subscribed: false });
       }
 
       this.logger.log(
@@ -548,6 +549,13 @@ export class BookRequestService {
     } else if (existingBookId === null) {
       targetLibraryId = await this.resolveRequestedLibrary(half.targetLibraryId, subject);
       targetFolderId = await this.resolveDestinationFolder(half.targetFolderId, targetLibraryId);
+
+      // Naming the library the operator set as this medium's default, but no folder in it, still
+      // means the operator's folder. A library with no default of its own is left to file into its
+      // first folder, as before.
+      if (targetLibraryId !== null && targetFolderId === null) {
+        targetFolderId = await this.automationSettings.defaultFolderIn(half.mediaKind, targetLibraryId);
+      }
 
       // The instance default for this medium, which is the last rung: the requester named nowhere,
       // and the medium is the only thing about the eventual file that is known this early.
@@ -642,8 +650,9 @@ export class BookRequestService {
    * made from a book's page also tells the joined request which book to land in, unless that
    * request already lands somewhere else.
    */
-  private async joinPlanned(plan: JoinPlan, subject: RequestUser): Promise<BookRequestSubmitResult> {
-    const result = plan.selfServe ? await this.takeOnOrAttach(plan.existing, subject) : await this.attachTo(plan.existing.id, subject);
+  private async joinPlanned(plan: JoinPlan, subject: RequestUser, actor: RequestUser): Promise<BookRequestSubmitResult> {
+    if (plan.selfServe) await this.tryTakeOn(plan.existing, subject);
+    const result = await this.attachTo(plan.existing.id, subject, actor);
     if (plan.joinsBook && plan.existing.targetLibraryId === plan.joinsBook.libraryId) {
       await this.repo.setTargetBookIfUnset(plan.existing.id, plan.joinsBook.bookId);
     }
@@ -697,7 +706,7 @@ export class BookRequestService {
       message:
         waiting.length > 1 ? `${subject.name} requested "${lead.title}" as an ebook and an audiobook` : `${subject.name} requested "${lead.title}"`,
       actionUrl: '/requests?tab=all',
-      meta: { requestId: lead.id },
+      meta: { requestId: lead.id, bookTitle: lead.title, requesterName: subject.name, bothFormats: waiting.length > 1 },
     });
   }
 
@@ -743,12 +752,12 @@ export class BookRequestService {
    * a library they cannot even read - the same rule a fresh self-serve submission is held to.
    * Either way they are subscribed, which is honest: somebody else is driving it.
    */
-  private async takeOnOrAttach(existing: BookRequestRow, user: RequestUser): Promise<BookRequestSubmitResult> {
-    if (existing.userId === user.id) return this.attachTo(existing.id, user);
-    if (!(await this.canTakeOn(existing, user))) return this.attachTo(existing.id, user);
+  private async tryTakeOn(existing: BookRequestRow, user: RequestUser): Promise<void> {
+    if (existing.userId === user.id) return;
+    if (!(await this.canTakeOn(existing, user))) return;
 
     const claimed = await this.repo.claimForSelfServe(existing.id, user.id, CLAIMABLE_STATUSES, MAX_LIVE_SELF_SERVE_REQUESTS);
-    if (!claimed) return this.attachTo(existing.id, user);
+    if (!claimed) return;
 
     this.logger.log(
       `[book_request.take_on] [end] requestId=${existing.id} userId=${user.id} requesterId=${existing.userId} from=${existing.status} - a self-fulfiller took on a request somebody else had asked for`,
@@ -761,11 +770,10 @@ export class BookRequestService {
       title: 'Book request approved',
       message: `"${existing.title}" was approved: ${user.name} is fetching it`,
       actionUrl: '/requests',
-      meta: { requestId: existing.id },
+      meta: { requestId: existing.id, bookTitle: existing.title, fetcherName: user.name },
     });
 
     this.gateway.emitChanged();
-    return this.attachTo(existing.id, user);
   }
 
   private async canTakeOn(existing: BookRequestRow, user: RequestUser): Promise<boolean> {
@@ -780,13 +788,13 @@ export class BookRequestService {
   }
 
   /** Puts the caller's name against a request that already exists rather than making a second one. */
-  private async attachTo(requestId: number, user: RequestUser): Promise<BookRequestSubmitResult> {
+  private async attachTo(requestId: number, user: RequestUser, actor: RequestUser): Promise<BookRequestSubmitResult> {
     const joined = await this.repo.findById(requestId);
     if (!joined) throw new NotFoundException('Book request not found');
 
     // Before toItem, which reads the subscriber list, so the caller sees themselves on it.
     if (joined.request.userId !== user.id) await this.repo.addSubscriber(requestId, user.id);
-    return { request: await this.toItem(joined, user.id), subscribed: true };
+    return { request: await this.toItem(joined, actor, user.id), subscribed: true };
   }
 
   /**
@@ -880,7 +888,7 @@ export class BookRequestService {
       sortDir: dto.sortDir,
       groupPairs: dto.groupPairs,
     });
-    return { items: await this.toListItems(items, user.id, dto.groupPairs === true), total };
+    return { items: await this.toListItems(items, user, dto.groupPairs === true), total };
   }
 
   async listAll(dto: ListAllBookRequestsDto, user: RequestUser): Promise<BookRequestPage> {
@@ -893,7 +901,7 @@ export class BookRequestService {
       sortDir: dto.sortDir,
       groupPairs: dto.groupPairs,
     });
-    return { items: await this.toListItems(items, user.id, dto.groupPairs === true), total };
+    return { items: await this.toListItems(items, user, dto.groupPairs === true), total };
   }
 
   async getMineViewCounts(dto: ListBookRequestsDto, user: RequestUser): Promise<BookRequestViewCounts> {
@@ -978,7 +986,7 @@ export class BookRequestService {
 
   async getOne(id: number, user: RequestUser): Promise<BookRequestItem> {
     const joined = await this.requireVisible(id, user);
-    return this.toItem(joined, user.id);
+    return this.toItem(joined, user);
   }
 
   /**
@@ -1229,20 +1237,14 @@ export class BookRequestService {
       });
     }
 
-    // The approver may reroute, but only somewhere they can reach themselves.
-    let targetLibraryId = joined.request.targetLibraryId;
-    if (dto.targetLibraryId !== undefined && dto.targetLibraryId !== null) {
-      await this.libraryService.verifyAccess(user, dto.targetLibraryId);
-      targetLibraryId = dto.targetLibraryId;
-    }
-
-    // A stored folder belongs to the stored library. Rerouted elsewhere with no folder named, it
-    // would be refused as not part of the new library, and nothing the approver sends can clear it,
-    // so it is left behind and the new library's own folder is used.
+    // Clients can echo the saved destination. Only a change requires the approver's own access.
+    let targetLibraryId = dto.targetLibraryId ?? joined.request.targetLibraryId;
     const rerouted = targetLibraryId !== joined.request.targetLibraryId;
-    // Requests made before an instance default existed carry no destination at all, and there is
-    // no reason to make the approver retype one the operator has since set.
+    const changedFolder = dto.targetFolderId != null && dto.targetFolderId !== joined.request.targetFolderId;
+
+    // A stored folder belongs to the saved library and cannot follow a reroute.
     let carriedFolderId = dto.targetFolderId ?? (rerouted ? null : joined.request.targetFolderId);
+    const useInstanceDefault = targetLibraryId === null;
     if (targetLibraryId === null) {
       const fallback = await this.automationSettings.resolveDestinationFor(mediaKind);
       targetLibraryId = fallback.libraryId;
@@ -1255,6 +1257,8 @@ export class BookRequestService {
       throw actionRefusal('BOOK_REQUEST_DESTINATION_REQUIRED', 'Pick a destination library before approving this request');
     }
 
+    if (rerouted || changedFolder) await this.libraryService.verifyAccess(user, targetLibraryId);
+    if (!useInstanceDefault) carriedFolderId ??= await this.automationSettings.defaultFolderIn(mediaKind, targetLibraryId);
     const targetFolderId = await this.resolveDestinationFolder(carriedFolderId, targetLibraryId);
 
     // Nothing below this line happens unless the approval is the one that committed. Two
@@ -1279,7 +1283,7 @@ export class BookRequestService {
       title: 'Book request approved',
       message: `"${joined.request.title}" was approved`,
       actionUrl: '/requests',
-      meta: { requestId: id },
+      meta: { requestId: id, bookTitle: joined.request.title },
     });
 
     this.automation.considerRequest(id);
@@ -1470,8 +1474,8 @@ export class BookRequestService {
     await this.notifier.notifyInterested(id, NotificationType.BookRequestRejected, {
       title: 'Book request rejected',
       message: dto.decisionNote?.trim() ? `"${joined.request.title}": ${dto.decisionNote.trim()}` : `"${joined.request.title}" was rejected`,
-      actionUrl: '/requests',
-      meta: { requestId: id },
+      actionUrl: `/requests/${id}?tab=mine`,
+      meta: { requestId: id, bookTitle: joined.request.title, note: dto.decisionNote?.trim() || null },
     });
 
     return this.getOne(id, user);
@@ -1545,7 +1549,7 @@ export class BookRequestService {
     await this.notifier.notifyBookAvailable(id, dto.matchedBookId ?? null, {
       title: 'Your requested book is available',
       message: `"${joined.request.title}" is ready`,
-      meta: { requestId: id, bookId: dto.matchedBookId ?? null },
+      meta: { requestId: id, bookId: dto.matchedBookId ?? null, bookTitle: joined.request.title },
     });
     // Closing one half of a pair by hand still tells the other half where it belongs.
     if (dto.matchedBookId != null && (await this.companions.handOn(joined.request, dto.matchedBookId))) this.gateway.emitChanged();
@@ -1576,15 +1580,23 @@ export class BookRequestService {
     return { pending, active, mine, mineTotal, allTotal };
   }
 
-  private async toItems(rows: BookRequestJoinedRow[], viewerId: number): Promise<BookRequestItem[]> {
+  private async toItems(rows: BookRequestJoinedRow[], viewer: RequestUser, dismissedFor = viewer.id): Promise<BookRequestItem[]> {
     const ids = rows.map((r) => r.request.id);
-    const [subscribers, downloads, dismissed] = await Promise.all([
+    const [subscribers, downloads, dismissed, visibleIds] = await Promise.all([
       this.repo.findSubscribers(ids),
       this.downloads.findLatestForRequests(ids),
-      this.repo.findDismissedRequestIds(viewerId, ids),
+      this.repo.findDismissedRequestIds(dismissedFor, ids),
+      rows.some((row) => row.targetLibraryName != null) ? this.reachableLibraryIds(viewer) : [],
     ]);
+    const visible = visibleIds === null ? null : new Set(visibleIds);
     return rows.map((row) =>
-      mapBookRequestRow(row, subscribers.get(row.request.id) ?? [], downloads.get(row.request.id) ?? null, dismissed.has(row.request.id)),
+      mapBookRequestRow(
+        row,
+        subscribers.get(row.request.id) ?? [],
+        downloads.get(row.request.id) ?? null,
+        dismissed.has(row.request.id),
+        visible === null || (row.request.targetLibraryId !== null && visible.has(row.request.targetLibraryId)),
+      ),
     );
   }
 
@@ -1592,21 +1604,21 @@ export class BookRequestService {
    * A page of the list, with each pair's folded-away half attached to the half that leads it. The
    * companions are read in one batch for the page, never one at a time.
    */
-  private async toListItems(rows: BookRequestListRow[], viewerId: number, groupPairs: boolean): Promise<BookRequestItem[]> {
-    const items = await this.toItems(rows, viewerId);
-    if (!groupPairs) return items;
+  private async toListItems(rows: BookRequestListRow[], viewer: RequestUser, groupPairs: boolean): Promise<BookRequestItem[]> {
+    if (!groupPairs) return this.toItems(rows, viewer);
 
     const companionIds = rows.map((row) => row.visibleCompanionId).filter((id): id is number => id !== null);
-    const companions = companionIds.length ? await this.toItems(await this.repo.findByIds(companionIds), viewerId) : [];
-    const byId = new Map(companions.map((item) => [item.id, item]));
-    return items.map((item, index) => {
+    const companions = companionIds.length ? await this.repo.findByIds(companionIds) : [];
+    const items = await this.toItems([...rows, ...companions], viewer);
+    const byId = new Map(items.slice(rows.length).map((item) => [item.id, item]));
+    return items.slice(0, rows.length).map((item, index) => {
       const companionId = rows[index]!.visibleCompanionId;
       return { ...item, companion: companionId === null ? null : (byId.get(companionId) ?? null) };
     });
   }
 
-  private async toItem(row: BookRequestJoinedRow, viewerId: number): Promise<BookRequestItem> {
-    const [item] = await this.toItems([row], viewerId);
+  private async toItem(row: BookRequestJoinedRow, viewer: RequestUser, dismissedFor = viewer.id): Promise<BookRequestItem> {
+    const [item] = await this.toItems([row], viewer, dismissedFor);
     return item;
   }
 }

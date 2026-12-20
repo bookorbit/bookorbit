@@ -764,6 +764,55 @@ describe('EditMetadataTab edition fields', () => {
     expect(body.metadata).toEqual({ editionName: 'Full Cast', originalPublishedYear: 1965 })
   })
 
+  it('saves a first published year from before year 1000 and lets the box take one', async () => {
+    const wrapper = mountTab(makeBook({ originalPublishedYear: null }))
+    await flushPromises()
+
+    const input = wrapper.get<HTMLInputElement>('[data-field="originalPublishedYear"] input')
+    expect(input.attributes('min')).toBe('1')
+    expect(input.attributes('max')).toBe('2200')
+
+    await input.setValue('200')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(JSON.parse(patchCalls()[0]![1]!.body as string).metadata).toEqual({ originalPublishedYear: 200 })
+  })
+
+  it('shows one issue date for a magazine issue in place of a day and a year, and saves only that', async () => {
+    const issue = {
+      date: '1930-12-01',
+      precision: 'month',
+      endDate: null,
+      number: '57',
+      numberEnd: null,
+      volume: null,
+      label: null,
+      special: false,
+    } as const
+    const wrapper = mountTab(makeBook({ publishedDate: '1930-12-01', publishedYear: 1930, issue }))
+    await flushPromises()
+
+    // Under the year's lock, which is what keeps a scan from changing an issue's date.
+    let input = wrapper.get<HTMLInputElement>('[data-field="publishedYear"] input')
+    expect(wrapper.findAll('[data-field="publishedYear"] input')).toHaveLength(1)
+    expect(fieldOrder(wrapper)).not.toContain('publishedDate')
+    expect(input.element.value).toBe('December 1930')
+
+    await input.setValue('not a date')
+    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    await wrapper.get('[aria-label="common.cancel"]').trigger('click')
+    input = wrapper.get<HTMLInputElement>('[data-field="publishedYear"] input')
+    expect(input.element.value).toBe('December 1930')
+
+    await input.setValue('Mar 12, 1927')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    const body = JSON.parse(patchCalls()[0]![1]!.body as string)
+    expect(body.metadata).toEqual({ issueDate: { date: '1927-03-12', precision: 'day', endDate: null } })
+  })
+
   it('clears the first published year when the box is emptied', async () => {
     const wrapper = mountTab(makeBook({ originalPublishedYear: 1965 }))
     await flushPromises()

@@ -141,7 +141,6 @@
   "GET /user-preferences/server-fonts",
   "GET /user-preferences/theme",
   "GET /user-preferences/whats-new",
-  "GET /user-statistics/reading-source-distribution",
   "GET /users/:id/content-filters",
   "GET /users/me/content-filters",
   "PATCH /api/v3/content/:contentId/annotations",

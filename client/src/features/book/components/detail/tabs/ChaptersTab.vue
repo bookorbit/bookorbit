@@ -931,7 +931,11 @@ function handleKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="chapters-tab flex flex-col gap-3.5 lg:h-full lg:min-h-0" @keydown="handleKeydown">
+  <div
+    class="chapters-tab flex min-h-0 flex-col gap-3.5 @min-[62.5rem]/book-detail:h-full"
+    :class="{ 'lg:h-full': !showRail }"
+    @keydown="handleKeydown"
+  >
     <button
       v-if="store.operation.value?.status === 'failed' && !saveConflict"
       class="self-start rounded-md px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -981,7 +985,7 @@ function handleKeydown(event: KeyboardEvent) {
         @done="finishEditing"
       />
 
-      <div class="chapters-body lg:min-h-0 lg:flex-1" :class="{ 'with-rail': showRail }">
+      <div class="chapters-body" :class="showRail ? 'with-rail @min-[62.5rem]/chapterstab:flex-1' : 'lg:flex-1'">
         <ChapterListCard
           ref="listCard"
           :rows="rows"

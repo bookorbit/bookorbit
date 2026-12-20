@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -19,10 +19,22 @@ import { jobActionLabel, jobDayLabel, jobResultText, jobTypeLabel } from '../lib
 import { jobsFilterFromQuery, jobsFilterQuery } from '../lib/jobs-filter'
 import { JOB_ACTION_ICONS, JOB_QUEUE_BANDS, jobMoment, jobQueueBand, localDayKey } from '../lib/job-presentation'
 
+const BookGenerationDialog = defineAsyncComponent(() => import('@/features/book-generation/components/BookGenerationDialog.vue'))
+
 const { t } = useI18n()
 const { hasPermission } = usePermissions()
 const route = useRoute()
 const router = useRouter()
+const generationBatch = computed(() => {
+  const value = route.query.generationBatch
+  return typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value) ? value : null
+})
+
+function closeGenerationBatch() {
+  const query = { ...route.query }
+  delete query.generationBatch
+  void router.replace({ query })
+}
 const jobs = useJobList(jobsFilterFromQuery(route.query))
 const {
   view,
@@ -69,7 +81,7 @@ const filterQuery = computed(() => jobsFilterQuery({ view: view.value, type: typ
 function syncAddress() {
   if (route.name !== 'jobs-activity') return
   if (JSON.stringify(filterQuery.value) === JSON.stringify(jobsFilterQuery(jobsFilterFromQuery(route.query)))) return
-  void router.replace({ query: filterQuery.value })
+  void router.replace({ query: { ...filterQuery.value, ...(generationBatch.value ? { generationBatch: generationBatch.value } : {}) } })
 }
 
 /** A link into the page, such as a toast's "Open Jobs", while the page is already open. */
@@ -244,6 +256,7 @@ function handleNext() {
 
 <template>
   <section class="flex flex-col gap-5" aria-labelledby="jobs-activity-title">
+    <BookGenerationDialog v-if="generationBatch" :key="generationBatch" :run-id="generationBatch" @close="closeGenerationBatch" />
     <h2 id="jobs-activity-title" class="sr-only">{{ t('aiArea.sections.activity') }}</h2>
 
     <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">

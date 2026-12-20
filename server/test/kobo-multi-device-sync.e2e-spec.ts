@@ -390,13 +390,15 @@ describe('Kobo multi-device library sync (e2e)', { timeout: 180_000 }, () => {
       .select({ entitlementId: schema.koboBookEntitlements.entitlementId })
       .from(schema.koboBookEntitlements)
       .where(and(eq(schema.koboBookEntitlements.userId, userId), eq(schema.koboBookEntitlements.bookId, targetBookId)));
+    // Newer than the 0% an earlier case's echo stamped with its run time, or the hub keeps that 0%.
+    const changedAt = new Date().toISOString();
     const readingState = {
       EntitlementId: identity!.entitlementId,
-      LastModified: '2026-12-01T00:00:00.000Z',
-      PriorityTimestamp: '2026-12-01T00:00:00.000Z',
-      CurrentBookmark: { LastModified: '2026-12-01T00:00:00.000Z', ProgressPercent: 42 },
-      Statistics: { LastModified: '2026-12-01T00:00:00.000Z', SpentReadingMinutes: 12 },
-      StatusInfo: { LastModified: '2026-12-01T00:00:00.000Z', Status: 'Reading' },
+      LastModified: changedAt,
+      PriorityTimestamp: changedAt,
+      CurrentBookmark: { LastModified: changedAt, ProgressPercent: 42 },
+      Statistics: { LastModified: changedAt, SpentReadingMinutes: 12 },
+      StatusInfo: { LastModified: changedAt, Status: 'Reading' },
     };
 
     await putReadingState(deviceA, identity!.entitlementId, readingState);

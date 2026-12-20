@@ -157,6 +157,36 @@ describe('metadata format extractors', () => {
     );
   });
 
+  it('epub extractor carries the Sort Title the file declares, and nothing when it declares none', async () => {
+    const opf = {
+      title: 'The Hobbit',
+      subtitle: null,
+      description: null,
+      isbn10: null,
+      isbn13: null,
+      publisher: null,
+      publishedYear: null,
+      language: 'en',
+      seriesName: null,
+      seriesIndex: null,
+      authors: [],
+      narrators: [],
+      genres: [],
+      tags: [],
+      rating: null,
+      pageCount: null,
+    };
+    mockExtractEpubCover.mockResolvedValue(null);
+
+    mockExtractEpubMetadata.mockResolvedValue({ ...opf, sortTitle: 'Hobbit, The' } as Awaited<ReturnType<typeof extractEpubMetadata>>);
+    await expect(new EpubFormatExtractor().extract('/books/hobbit.epub')).resolves.toMatchObject({ title: 'The Hobbit', sortTitle: 'Hobbit, The' });
+
+    mockExtractEpubMetadata.mockResolvedValue({ ...opf, sortTitle: null } as Awaited<ReturnType<typeof extractEpubMetadata>>);
+    const without = await new EpubFormatExtractor().extract('/books/hobbit.epub');
+    expect(without?.title).toBe('The Hobbit');
+    expect(without?.sortTitle ?? null).toBeNull();
+  });
+
   it('epub extractor returns genres and tags separately and tolerates cover extraction errors', async () => {
     mockExtractEpubMetadata.mockResolvedValue({
       title: 'Dune',
@@ -231,6 +261,43 @@ describe('metadata format extractors', () => {
       }),
     );
     expect(mockReadFile).toHaveBeenCalledWith('/books/metadata.opf', 'utf8');
+  });
+
+  it('opf extractor carries the Sort Title a sidecar declares, like its title', async () => {
+    mockReadFile.mockResolvedValue(`
+      <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title id="t1">The Hobbit</dc:title>
+          <meta refines="#t1" property="file-as">Hobbit, The</meta>
+        </metadata>
+      </package>
+    `);
+    await expect(new OpfFormatExtractor().extract('/books/metadata.opf')).resolves.toMatchObject({ title: 'The Hobbit', sortTitle: 'Hobbit, The' });
+
+    mockReadFile.mockResolvedValue(`
+      <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title>The Hobbit</dc:title>
+          <meta name="calibre:title_sort" content="Hobbit, The"/>
+        </metadata>
+      </package>
+    `);
+    await expect(new OpfFormatExtractor().extract('/books/metadata.opf')).resolves.toMatchObject({ title: 'The Hobbit', sortTitle: 'Hobbit, The' });
+  });
+
+  it('opf extractor reports no Sort Title for a sidecar that declares a malformed or blank one', async () => {
+    mockReadFile.mockResolvedValue(`
+      <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+        <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title id="t1">The Hobbit</dc:title>
+          <meta refines="#elsewhere" property="file-as">Hobbit, The</meta>
+          <meta name="calibre:title_sort" content="   "/>
+        </metadata>
+      </package>
+    `);
+    const parsed = await new OpfFormatExtractor().extract('/books/metadata.opf');
+    expect(parsed?.title).toBe('The Hobbit');
+    expect(parsed?.sortTitle ?? null).toBeNull();
   });
 
   it('opf extractor carries narrators declared by role nrt', async () => {
@@ -660,6 +727,26 @@ describe('metadata format extractors', () => {
     expect(mockExtractAudioMetadata).toHaveBeenCalledWith('/books/a.m4b', { cover: false });
     expect(opf).toEqual(expect.objectContaining({ title: 'No Cover Read', cover: null }));
     expect(mockReadFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('pdf extractor searches the pages for an ISBN unless told the book is a magazine issue', async () => {
+    mockParsePdfFile.mockResolvedValue(null);
+
+    await new PdfFormatExtractor().extract('/books/a.pdf');
+    await new PdfFormatExtractor().extract('/books/a.pdf', { isbn: false });
+
+    expect(mockParsePdfFile.mock.calls.map(([, options]) => options?.scanIsbn)).toEqual([true, false]);
+  });
+
+  it('comic extractor passes on a month that has no day', async () => {
+    mockDetectComicContainerFormat.mockResolvedValueOnce('cbz');
+    mockExtractCbzMetadata.mockResolvedValue({ publishedDate: null, publishedYear: 1928, publishedMonth: 7 } as never);
+
+    await expect(new ComicFormatExtractor('cbz').extract('/books/a.cbz', { cover: false })).resolves.toMatchObject({
+      publishedDate: null,
+      publishedYear: 1928,
+      publishedMonth: 7,
+    });
   });
 
   // Persisting an unreadable file as empty metadata would wipe whatever the book already had.

@@ -7,6 +7,7 @@ import { buildContentFilterClauses } from '../../common/utils/content-filter-sql
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
+import { finishedSince, readingDaySince, type AchievementCutoff } from './achievement-cutoff';
 import {
   audiobookProgress,
   authors,
@@ -98,7 +99,7 @@ export class AchievementHintsRepository {
     return Number(row?.value ?? 0);
   }
 
-  async findMonthsWithReading(userId: number, year: number): Promise<number[]> {
+  async findMonthsWithReading(userId: number, cutoff: AchievementCutoff | null, year: number): Promise<number[]> {
     const month = sql<number>`extract(month from ${userReadingDailyStats.day})::int`;
     const rows = await this.db
       .selectDistinct({ month })
@@ -109,19 +110,27 @@ export class AchievementHintsRepository {
           gte(userReadingDailyStats.day, sql`${`${year}-01-01`}::date`),
           lt(userReadingDailyStats.day, sql`${`${year + 1}-01-01`}::date`),
           gt(userReadingDailyStats.sessionsCount, 0),
+          readingDaySince(cutoff),
         ),
       );
     return rows.map((row) => Number(row.month)).sort((a, b) => a - b);
   }
 
   /** First years of the decades (10) or centuries (100) the user has finished a book from. */
-  async findFinishedPeriods(userId: number, years: 10 | 100): Promise<number[]> {
+  async findFinishedPeriods(userId: number, cutoff: AchievementCutoff | null, years: 10 | 100): Promise<number[]> {
     const period = periodOf(years);
     const rows = await this.db
       .select({ period })
       .from(userBookStatus)
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, userBookStatus.bookId))
-      .where(and(eq(userBookStatus.userId, userId), eq(userBookStatus.status, 'read'), isNotNull(bookMetadata.publishedYear)))
+      .where(
+        and(
+          eq(userBookStatus.userId, userId),
+          eq(userBookStatus.status, 'read'),
+          isNotNull(bookMetadata.publishedYear),
+          finishedSince(cutoff, userId, userBookStatus.bookId),
+        ),
+      )
       .groupBy(period);
     return rows.map((row) => Number(row.period)).sort((a, b) => a - b);
   }
@@ -279,14 +288,16 @@ export class AchievementHintsRepository {
    * whose unfinished books get closest to `target`, then the one already read most. Bounded by the
    * authors of the user's finished books.
    */
-  async findAuthorToDeepen(scope: HintScope, target: number): Promise<HintAuthor | null> {
+  async findAuthorToDeepen(scope: HintScope, cutoff: AchievementCutoff | null, target: number): Promise<HintAuthor | null> {
     const finishedWorks = sql<number>`count(distinct ${workKeySql(userBookStatus.bookId)})::int`;
     const finishedByAuthor = this.db.$with('finished_by_author').as(
       this.db
         .select({ authorId: bookAuthors.authorId, finished: finishedWorks.as('finished') })
         .from(userBookStatus)
         .innerJoin(bookAuthors, eq(bookAuthors.bookId, userBookStatus.bookId))
-        .where(and(eq(userBookStatus.userId, scope.userId), eq(userBookStatus.status, 'read')))
+        .where(
+          and(eq(userBookStatus.userId, scope.userId), eq(userBookStatus.status, 'read'), finishedSince(cutoff, scope.userId, userBookStatus.bookId)),
+        )
         .groupBy(bookAuthors.authorId)
         .having(sql`${finishedWorks} < ${target}`),
     );
@@ -316,13 +327,19 @@ export class AchievementHintsRepository {
   }
 
   /** Language values on the user's finished books, as stored and in the database's collation order. */
-  async findFinishedLanguages(userId: number): Promise<string[]> {
+  async findFinishedLanguages(userId: number, cutoff: AchievementCutoff | null): Promise<string[]> {
     const rows = await this.db
       .selectDistinct({ language: bookMetadata.language })
       .from(userBookStatus)
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, userBookStatus.bookId))
       .where(
-        and(eq(userBookStatus.userId, userId), eq(userBookStatus.status, 'read'), isNotNull(bookMetadata.language), ne(bookMetadata.language, '')),
+        and(
+          eq(userBookStatus.userId, userId),
+          eq(userBookStatus.status, 'read'),
+          isNotNull(bookMetadata.language),
+          ne(bookMetadata.language, ''),
+          finishedSince(cutoff, userId, userBookStatus.bookId),
+        ),
       )
       .orderBy(asc(bookMetadata.language));
     return rows.map((row) => row.language).filter((language): language is string => language !== null);

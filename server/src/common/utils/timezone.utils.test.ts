@@ -86,6 +86,18 @@ describe('timezone utils', () => {
     expect(toDateKeyInTimeZone(denverMidnight, 'America/Denver')).toBe(dateKey);
   });
 
+  it.each([
+    ['America/Santiago', '2026-09-06', '2026-09-06T04:00:00.000Z', '2026-09-05'],
+    ['Asia/Beirut', '2026-03-29', '2026-03-28T22:00:00.000Z', '2026-03-28'],
+    ['America/Havana', '2026-03-08', '2026-03-08T05:00:00.000Z', '2026-03-07'],
+  ])('starts a day whose midnight a clock change skips (%s, %s) at its first instant', (timeZone, dateKey, firstInstant, dayBefore) => {
+    const start = toTimeZoneStartOfDay(dateKey, timeZone);
+
+    expect(start.toISOString()).toBe(firstInstant);
+    expect(toDateKeyInTimeZone(start, timeZone)).toBe(dateKey);
+    expect(toDateKeyInTimeZone(new Date(start.getTime() - 1), timeZone)).toBe(dayBefore);
+  });
+
   it('throws when date key is malformed', () => {
     expect(() => toTimeZoneStartOfDay('2026-02-30', 'UTC')).toThrow(RangeError);
   });

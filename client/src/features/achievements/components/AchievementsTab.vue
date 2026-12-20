@@ -16,7 +16,7 @@ import AchievementShelf from './AchievementShelf.vue'
 import AchievementShowcase from './AchievementShowcase.vue'
 
 const { t } = useI18n()
-const { categories, totalEarned, totalAvailable, loading, error, reload } = useAchievements()
+const { categories, totalEarned, totalAvailable, countingFrom, loading, error, reload } = useAchievements()
 const { hints, reload: reloadHints } = useAchievementHints()
 
 const activeFilter = ref<FilterState>('all')
@@ -104,6 +104,7 @@ function handleClose(): void {
         :total-available="totalAvailable"
         :in-progress-count="counts['in-progress']"
         :hints="hints"
+        :counting-from="countingFrom"
         @open="handleOpen"
         @show-in-progress="handleShowInProgress"
       />

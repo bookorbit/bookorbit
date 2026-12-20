@@ -189,6 +189,23 @@ describe('FileRenameService', () => {
     expect(notificationService.notify).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['title', { title: '../../../../tmp/escape' }, ['Author']],
+    ['author', { title: 'Book' }, ['../../../../tmp']],
+  ])('refuses to move a file out of the library folder through a %s when cross-platform sanitizing is off', async (_name, metadata, authors) => {
+    const { service, renameRepo, appSettings } = makeService();
+    appSettings.isCrossPlatformPathSanitizationEnabled.mockResolvedValue(false);
+    renameRepo.findBookRenameData.mockResolvedValue(
+      makeRenameData({ fileNamingPattern: '{authors}/{title}', metadata, authors, bookFolderPath: '/library/Old Title.epub' }),
+    );
+
+    const result = await service.performRename(5, 12);
+
+    expect(result).toEqual(expect.objectContaining({ status: 'skipped', reason: 'pattern resolved outside the library folder' }));
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(mockMkdir).not.toHaveBeenCalled();
+  });
+
   it('uses ISBN-10 in the naming pattern when ISBN-13 is absent', async () => {
     const { service, renameRepo } = makeService();
     renameRepo.findBookRenameData.mockResolvedValue(

@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { DEFAULT_INDEXER_CATEGORIES, INDEXER_COLORS } from '@bookorbit/types';
 
 import type { RequestIndexerManagerRow, RequestIndexerRow } from '../../../db/schema';
+import { IndexerSearchException } from './indexer-adapter';
 import { IndexerConfigService } from './indexer-config.service';
 import { PluginIndexerAdapter } from './plugins/plugin-host';
 
@@ -636,6 +637,34 @@ describe('IndexerConfigService', () => {
 
     await expect(service.test(9)).resolves.toMatchObject({ success: true });
     expect(repo.recordTestResult).toHaveBeenCalledWith(9, true, null);
+  });
+
+  describe('account', () => {
+    it("returns what the source's adapter says about the account", async () => {
+      const status = { className: 'VIP', unsatisfied: { count: 3, limit: 50 } };
+      const { service } = makeService({ adapter: { account: vi.fn().mockResolvedValue(status) } });
+
+      await expect(service.account(9)).resolves.toBe(status);
+    });
+
+    it('404s a source that cannot describe its account', async () => {
+      const { service } = makeService();
+
+      await expect(service.account(9)).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it("reports the source's refusal as a bad gateway with its own message", async () => {
+      const { service } = makeService({
+        adapter: { account: vi.fn().mockRejectedValue(new IndexerSearchException('unauthorized', 'MyAnonaMouse: the session expired')) },
+      });
+
+      const error = await service.account(9).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(BadGatewayException);
+      expect((error as BadGatewayException).getResponse()).toMatchObject({
+        message: 'MyAnonaMouse: the session expired',
+        errorCode: 'INDEXER_ACCOUNT_FAILED',
+      });
+    });
   });
 
   it('keeps bounded plugin strings large enough for challenge cookies', async () => {

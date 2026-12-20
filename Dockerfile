@@ -1,7 +1,7 @@
-ARG NODE_IMAGE=node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+ARG NODE_IMAGE=node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
 
 FROM ${NODE_IMAGE} AS base
-RUN npm install -g pnpm@12.23.0
+RUN npm install -g pnpm@12.30.1
 
 # Stage 1: Build client
 FROM base AS client-builder
@@ -42,10 +42,15 @@ COPY packages/ ./packages/
 COPY server/ ./server/
 RUN pnpm --config.verify-deps-before-run=false --filter server run build
 
-# pnpm deploy prunes to prod deps; dist/ is gitignored so copy it in after.
+# pnpm deploy prunes dependencies but copies the whole package folder, including src/, test/ and
+# the already-built dist/. Drop them so dist/ is not nested into itself and the sources stay out
+# of the runtime image.
 RUN pnpm --config.allow-unused-patches=true --filter server deploy --prod --legacy /deploy
-RUN cp -r /app/server/dist /deploy/dist
-RUN mkdir -p /deploy/migrations && cp -r /app/server/src/db/migrations/. /deploy/migrations/
+RUN rm -rf /deploy/src /deploy/test /deploy/dist && cp -r /app/server/dist /deploy/dist
+# The migrator only reads the SQL files and meta/_journal.json; the per-migration snapshots are
+# drizzle-kit generate inputs and make up most of this folder.
+RUN mkdir -p /deploy/migrations && cp -r /app/server/src/db/migrations/. /deploy/migrations/ && \
+    rm -f /deploy/migrations/meta/*_snapshot.json
 
 # Stage 3: Runtime image
 FROM ${NODE_IMAGE} AS runtime
@@ -60,8 +65,10 @@ COPY server/requirements/kobo-cloudscraper.txt /tmp/kobo-cloudscraper-requiremen
 
 # pip is build-only here. Leaving it installed also leaves pip/_vendor/vendor.txt,
 # which Trivy reads as installed msgpack and setuptools and fails the image scan on.
+# font-liberation: poppler maps PDF fonts that are not embedded (Helvetica, Times, Courier) to
+# system fonts. With none installed, pdftoppm drops that text, exits 0, and the cover is blank.
 RUN apk upgrade --no-cache && \
-    apk add --no-cache 'libexpat>=2.9.0-r0' poppler-utils djvulibre util-linux su-exec ffmpeg python3 py3-pip tini tzdata && \
+    apk add --no-cache 'libexpat>=2.9.0-r0' poppler-utils font-liberation djvulibre util-linux su-exec ffmpeg python3 py3-pip tini tzdata && \
     python3 -m venv /opt/bookorbit-python && \
     /opt/bookorbit-python/bin/python -m pip install --no-cache-dir -r /tmp/kobo-cloudscraper-requirements.txt && \
     /opt/bookorbit-python/bin/python -m pip uninstall -y pip && \

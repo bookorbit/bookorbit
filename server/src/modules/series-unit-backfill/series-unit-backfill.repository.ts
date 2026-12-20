@@ -55,7 +55,7 @@ export class SeriesUnitBackfillRepository {
       INNER JOIN ${bookFiles} ON ${bookFiles.id} = ${books.primaryFileId}
       WHERE ${books.id} > ${afterBookId}
         AND ${libraries.regexMetadata} IS NOT NULL
-        AND ${bookMetadata.seriesId} IS NOT NULL
+        AND ${bookMetadata.seriesId} IN (SELECT id FROM book_series WHERE kind = 'books')
         AND ${bookMetadata.seriesIndex} IS NOT NULL
         AND (${bookMetadata.seriesUnit} IS NULL OR (${bookMetadata.seriesUnit} IN ('chapter', 'issue') AND ${bookMetadata.seriesVolumeIndex} IS NULL))
         AND ${bookFiles.relPath} IS NOT NULL

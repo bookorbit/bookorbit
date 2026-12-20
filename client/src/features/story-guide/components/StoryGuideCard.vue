@@ -1,31 +1,61 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import { ArrowUpCircle, Ellipsis, Galaxy, Loader2, Play, RefreshCw, RotateCcw, Sparkles, Trash2, X, XCircle } from '@lucide/vue'
+import {
+  ArrowUpCircle,
+  Ban,
+  BookOpen,
+  Check,
+  Clock,
+  Copy,
+  Ellipsis,
+  Galaxy,
+  Info,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  TriangleAlert,
+  X,
+  XCircle,
+  type LucideIcon,
+} from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
-import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Button, type ButtonVariants } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { formatPercent } from '@/i18n/formatters'
 import { useStoryGuideStatus } from '../composables/useStoryGuideStatus'
+import { storyGuideCardView, type StoryGuideCardDot, type StoryGuideCardIcon, type StoryGuideCardTone } from '../lib/story-guide-card-view'
 import { storyGuideConfirmation, type StoryGuideConfirmation, type StoryGuideConfirmationChoice } from '../lib/story-guide-confirmation'
 import {
   storyGuideActionLabel,
   storyGuideBuiltLine,
-  storyGuideBuiltText,
-  storyGuideEstimateLine,
-  storyGuideNoticeSentence,
-  storyGuidePhaseText,
-  storyGuideProgressTitle,
+  storyGuideFormat,
+  storyGuideHowDescription,
+  storyGuideImportedLine,
+  storyGuideOfferDetail,
 } from '../lib/story-guide-copy'
-import { DESTRUCTIVE_STORY_GUIDE_ACTIONS, type StoryGuideAction, type StoryGuidePhase } from '../lib/story-guide-presentation'
+import { DESTRUCTIVE_STORY_GUIDE_ACTIONS, type StoryGuideAction } from '../lib/story-guide-presentation'
 import StoryGuideConfirmDialog from './StoryGuideConfirmDialog.vue'
+import StoryGuideCopyName from './StoryGuideCopyName.vue'
+import StoryGuideCounts from './StoryGuideCounts.vue'
+import StoryGuideHowDialog from './StoryGuideHowDialog.vue'
 
-const props = defineProps<{ bookId: number }>()
+const props = defineProps<{ bookId: number; bookTitle?: string | null }>()
 
 const { t } = useI18n()
 const headingId = useId()
 
-const { status, presentation, pending, perform } = useStoryGuideStatus(() => props.bookId)
+const { status, presentation, reader, pending, perform } = useStoryGuideStatus(() => props.bookId)
+
+const title = computed(() => props.bookTitle?.trim() || t('book.untitled'))
+const howOpen = ref(false)
 
 const confirming = ref<StoryGuideConfirmation | null>(null)
 const busyChoice = ref<string | null>(null)
@@ -38,16 +68,65 @@ watch(
   () => props.bookId,
   () => {
     confirming.value = null
+    howOpen.value = false
   },
 )
 
-const builtText = computed(() => (presentation.value.builtNote ? storyGuideBuiltText(presentation.value.builtNote) : null))
-/** A built guide with nothing else to show gets a status row; beside other rows it stays a footnote. */
-const builtLine = computed(() =>
-  presentation.value.rows.length === 0 && presentation.value.builtNote ? storyGuideBuiltLine(presentation.value.builtNote) : null,
-)
-const builtModels = computed(() => presentation.value.builtNote?.models ?? [])
-const shown = computed(() => presentation.value.rows.length > 0 || presentation.value.menu.length > 0 || builtText.value !== null)
+const view = computed(() => storyGuideCardView({ presentation: presentation.value, status: status.value, reader: reader.value }))
+const strip = computed(() => view.value.strip)
+const offerRow = computed(() => (strip.value?.kind === 'offer' ? strip.value.row : null))
+
+const guide = computed(() => status.value?.guide ?? null)
+const counts = computed(() => guide.value?.counts ?? null)
+const builtNote = computed(() => presentation.value.builtNote)
+const coverage = computed(() => (reader.value?.kind === 'ready' ? reader.value.coverage : (builtNote.value?.coverage ?? null)))
+const builtAt = computed(() => {
+  const value = guide.value?.builtAt
+  const date = value ? new Date(value) : null
+  return date && !Number.isNaN(date.getTime()) ? date : null
+})
+const builtLine = computed(() => (builtNote.value ? storyGuideBuiltLine(builtNote.value) : null))
+const builtModels = computed(() => builtNote.value?.models ?? [])
+const importedLine = computed(() => (builtNote.value ? storyGuideImportedLine(builtNote.value) : null))
+/** Whose guide it is, when it was built for another copy of the book. */
+const origin = computed(() => {
+  const from = builtNote.value?.from ?? null
+  if (from === null) return null
+  if (from === 'unknown') return { text: t('book.detail.storyGuide.copy.unknown'), book: null }
+  const format = storyGuideFormat(from.format)
+  if (!from.book) return { text: t('book.detail.storyGuide.copy.sameBook', { format }), book: null }
+  const book = from.book.title?.trim() || t('book.untitled')
+  return { text: t('book.detail.storyGuide.copy.otherBook', { format, book }), book: from.book.id }
+})
+const howDescription = computed(() => storyGuideHowDescription(title.value, coverage.value, builtAt.value))
+const menuActions = computed<StoryGuideAction[]>(() => {
+  const { builtNote, menu } = presentation.value
+  return builtNote || strip.value?.kind === 'build' ? ['howItWorks', ...menu] : menu
+})
+/** Admins can fix the reason a build stopped or cannot start in the server's AI settings. */
+const settingsInMenu = computed(() => presentation.value.rows.some((row) => row.kind === 'notice' && row.settingsHint))
+
+type MenuItem = { kind: 'action'; action: StoryGuideAction } | { kind: 'settings' }
+type MenuEntry = MenuItem & { key: string; separated: boolean }
+
+/** The menu as drawn: a rule after the explainer and before Delete, the AI settings last before Delete. */
+const menuEntries = computed<MenuEntry[]>(() => {
+  const entries: MenuEntry[] = []
+  const add = (item: MenuItem) => {
+    const last = entries.at(-1)
+    const separated =
+      last !== undefined && ((last.kind === 'action' && last.action === 'howItWorks') || (item.kind === 'action' && item.action === 'delete'))
+    entries.push({ ...item, key: item.kind === 'action' ? item.action : item.kind, separated })
+  }
+  for (const action of menuActions.value) {
+    if (action === 'delete' && settingsInMenu.value) add({ kind: 'settings' })
+    add({ kind: 'action', action })
+  }
+  if (settingsInMenu.value && !menuActions.value.includes('delete')) add({ kind: 'settings' })
+  return entries
+})
+const hasMenu = computed(() => menuEntries.value.length > 0 || builtNote.value !== null)
+const shown = computed(() => reader.value !== null || presentation.value.rows.length > 0 || hasMenu.value)
 const busy = computed(() => pending.value !== null)
 
 const ICONS = {
@@ -60,14 +139,54 @@ const ICONS = {
   cancelBuild: XCircle,
   dismiss: X,
   delete: Trash2,
+  useOffer: Check,
+  skipOffer: X,
+  howItWorks: Smartphone,
 } as const
+
+const TILE_ICONS: Record<StoryGuideCardIcon, LucideIcon> = {
+  galaxy: Galaxy,
+  sparkles: Sparkles,
+  ban: Ban,
+  copy: Copy,
+  clock: Clock,
+  pause: Pause,
+  alert: TriangleAlert,
+  loader: Loader2,
+}
+
+const TILE_TONES: Record<StoryGuideCardTone, string> = {
+  neutral: 'bg-muted text-muted-foreground',
+  primary: 'bg-primary/14 text-primary ring-1 ring-inset ring-primary/30',
+  warning: 'bg-warning/15 text-warning ring-1 ring-inset ring-warning/30',
+  destructive: 'bg-destructive/14 text-destructive ring-1 ring-inset ring-destructive/30',
+}
+
+const DOTS: Record<StoryGuideCardDot, string> = {
+  ready: 'bg-[var(--pill-success)]',
+  building: 'bg-primary',
+  update: 'bg-warning',
+}
+
+/** The icons the strip's own buttons carry; the ones that stop or dismiss carry none. */
+const STRIP_ICONS: Partial<Record<StoryGuideAction, LucideIcon>> = {
+  keepBuilding: Play,
+  resume: Play,
+  retry: RefreshCw,
+}
 
 function isDestructive(action: StoryGuideAction): boolean {
   return DESTRUCTIVE_STORY_GUIDE_ACTIONS.has(action)
 }
 
-function phaseText(phase: StoryGuidePhase): string {
-  return storyGuidePhaseText(phase)
+function stripVariant(action: StoryGuideAction): ButtonVariants['variant'] {
+  if (isDestructive(action)) return 'destructive-outline'
+  return action === 'dismiss' ? 'ghost' : 'outline'
+}
+
+function stripLabel(action: StoryGuideAction, tryNow: boolean): string {
+  if (action === 'retry' && tryNow) return t('book.detail.storyGuide.card.tryNow')
+  return storyGuideActionLabel(action)
 }
 
 function percent(fraction: number): number {
@@ -80,6 +199,11 @@ function progressLabel(fraction: number): string {
 
 /** Asks first when the action has a confirmation; Try again and Dismiss go straight through. */
 function request(action: StoryGuideAction, from: HTMLElement | null) {
+  if (action === 'howItWorks') {
+    opener.value = from
+    howOpen.value = true
+    return
+  }
   const confirmation = storyGuideConfirmation(action, status.value)
   if (!confirmation) {
     void perform(action)
@@ -110,6 +234,22 @@ function handleUpdate(event: Event) {
   request('update', control(event))
 }
 
+function handleHowItWorks(event: Event) {
+  request('howItWorks', control(event))
+}
+
+function handleCloseHow() {
+  howOpen.value = false
+}
+
+function handleUseOffer() {
+  void perform('useOffer')
+}
+
+function handleSkipOffer() {
+  void perform('skipOffer')
+}
+
 /** The control that asked, or the menu button when a finished action took that control away. */
 function returnFocus(): HTMLElement | null {
   if (opener.value?.isConnected) return opener.value
@@ -120,7 +260,7 @@ async function handleChoice(choice: StoryGuideConfirmationChoice) {
   if (!choice.action) return
   busyChoice.value = choice.id
   try {
-    await perform(choice.action, choice.fixes)
+    await perform(choice.action, choice.fixes, choice.copies)
   } finally {
     busyChoice.value = null
     confirming.value = null
@@ -133,17 +273,82 @@ function handleCloseConfirmation() {
 </script>
 
 <template>
-  <section v-if="shown" class="rounded-xl border border-border bg-card px-3.5 py-3" :aria-labelledby="headingId" data-testid="story-guide-card">
-    <div class="flex min-h-5 items-center gap-2">
-      <h3 :id="headingId" class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-        {{ t('book.detail.storyGuide.title') }}
-      </h3>
-      <DropdownMenu v-if="presentation.menu.length > 0">
+  <section
+    v-if="shown"
+    class="rounded-xl border border-border bg-card px-3 py-2.5"
+    :aria-labelledby="headingId"
+    :data-state="view.state"
+    data-testid="story-guide-card"
+  >
+    <div class="flex min-h-[34px] items-center gap-2.5">
+      <span
+        class="relative flex size-[34px] shrink-0 items-center justify-center rounded-[10px]"
+        :class="TILE_TONES[view.tone]"
+        :data-tone="view.tone"
+        aria-hidden="true"
+        data-testid="story-guide-tile"
+      >
+        <component :is="TILE_ICONS[view.icon]" class="size-[17px]" :class="view.spin ? 'animate-spin motion-reduce:animate-none' : ''" />
+        <span
+          v-if="view.orbit"
+          class="absolute -inset-px animate-spin rounded-[11px] border-[1.5px] border-transparent border-t-primary border-e-primary/45 motion-reduce:animate-none"
+          data-testid="story-guide-orbit"
+        />
+        <span
+          v-if="view.pip"
+          class="absolute -end-[3px] -top-[3px] size-[9px] rounded-full bg-warning ring-2 ring-card"
+          data-testid="story-guide-pip"
+        />
+      </span>
+
+      <div class="min-w-0 flex-1" :title="view.detail ?? undefined">
+        <h3 :id="headingId" class="truncate text-[13.5px] leading-4 font-semibold tracking-tight text-foreground">
+          {{ t('book.detail.storyGuide.title') }}
+        </h3>
+        <div :aria-live="view.live ? 'polite' : 'off'" aria-atomic="true">
+          <p class="mt-0.5 flex items-center gap-1.5 text-[11.5px] leading-[14px] text-muted-foreground" data-testid="story-guide-status">
+            <span v-if="view.dot" class="size-1.5 shrink-0 rounded-full" :class="DOTS[view.dot]" :data-dot="view.dot" aria-hidden="true" />
+            <span class="truncate tabular-nums" :data-testid="view.lineTestId ?? undefined">{{ view.line }}</span>
+          </p>
+          <Popover v-if="view.why && offerRow">
+            <PopoverTrigger as-child>
+              <button
+                type="button"
+                class="mt-px block max-w-full truncate rounded-sm text-start text-[11.5px] leading-[14px] text-foreground underline decoration-border underline-offset-2 transition-colors hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                data-testid="story-guide-why"
+              >
+                {{ view.why }}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" class="w-64 p-3 text-[12.5px] leading-snug" data-testid="story-guide-offer-detail">
+              <p class="text-foreground"><StoryGuideCopyName :copy="offerRow.from" says="offer" /></p>
+              <p class="mt-1.5 text-muted-foreground">{{ storyGuideOfferDetail(offerRow) }}</p>
+            </PopoverContent>
+          </Popover>
+          <p v-else-if="view.why" class="mt-px truncate text-[11.5px] leading-[14px] text-foreground tabular-nums" data-testid="story-guide-why">
+            {{ view.why }}
+          </p>
+          <p v-if="view.detail" class="sr-only">{{ view.detail }}</p>
+        </div>
+      </div>
+
+      <button
+        v-if="view.state === 'readerReady'"
+        type="button"
+        class="-my-1 -me-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        :aria-label="t('book.detail.storyGuide.info')"
+        :title="t('book.detail.storyGuide.actions.howItWorks')"
+        data-testid="story-guide-info"
+        @click="handleHowItWorks"
+      >
+        <Info class="size-4" aria-hidden="true" />
+      </button>
+      <DropdownMenu v-if="hasMenu">
         <DropdownMenuTrigger as-child>
           <button
             ref="menuTrigger"
             type="button"
-            class="-my-1 -me-1.5 ms-auto inline-flex size-7 items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+            class="-my-1 -me-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-muted"
             :aria-label="t('book.detail.storyGuide.menu')"
             :disabled="busy"
             data-testid="story-guide-menu"
@@ -151,157 +356,137 @@ function handleCloseConfirmation() {
             <Ellipsis class="size-4" aria-hidden="true" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="min-w-48">
-          <DropdownMenuItem
-            v-for="action in presentation.menu"
-            :key="action"
-            :variant="isDestructive(action) ? 'destructive' : 'default'"
-            :data-action="action"
-            @select="handleMenuAction(action)"
-          >
-            <component :is="ICONS[action]" aria-hidden="true" />
-            {{ storyGuideActionLabel(action) }}
+        <DropdownMenuContent align="end" class="min-w-56 max-w-[min(18rem,calc(100vw-2rem))]">
+          <div v-if="builtNote" class="px-2 pt-1.5 pb-2 text-[11px] leading-snug text-muted-foreground" data-testid="story-guide-built">
+            <p v-if="builtLine" class="text-xs font-semibold text-foreground tabular-nums">{{ builtLine }}</p>
+            <ul
+              v-if="builtModels.length > 0"
+              class="mt-0.5 font-mono break-all"
+              :aria-label="t('book.detail.storyGuide.models')"
+              data-testid="story-guide-models"
+            >
+              <li v-for="model in builtModels" :key="model">{{ model }}</li>
+            </ul>
+            <p v-if="importedLine" class="mt-0.5 tabular-nums" data-testid="story-guide-imported">{{ importedLine }}</p>
+            <p v-if="origin && origin.book === null" class="mt-0.5" data-testid="story-guide-from">{{ origin.text }}</p>
+          </div>
+          <DropdownMenuItem v-if="origin && origin.book !== null" as-child>
+            <RouterLink :to="{ name: 'book-detail', params: { bookId: origin.book } }" data-testid="story-guide-from">
+              <BookOpen aria-hidden="true" />
+              {{ origin.text }}
+            </RouterLink>
           </DropdownMenuItem>
+          <DropdownMenuSeparator v-if="builtNote && menuEntries.length > 0" />
+          <template v-for="entry in menuEntries" :key="entry.key">
+            <DropdownMenuSeparator v-if="entry.separated" />
+            <DropdownMenuItem v-if="entry.kind === 'settings'" as-child>
+              <RouterLink :to="{ name: 'settings-admin-ai' }" data-testid="story-guide-settings-hint">
+                <Settings aria-hidden="true" />
+                {{ t('book.detail.storyGuide.card.aiSettings') }}
+              </RouterLink>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              v-else
+              :variant="isDestructive(entry.action) ? 'destructive' : 'default'"
+              :data-action="entry.action"
+              @select="handleMenuAction(entry.action)"
+            >
+              <component :is="ICONS[entry.action]" aria-hidden="true" />
+              {{ storyGuideActionLabel(entry.action) }}
+            </DropdownMenuItem>
+          </template>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
 
-    <div v-if="presentation.rows.length > 0" class="mt-2 flex flex-col gap-3">
-      <template v-for="row in presentation.rows" :key="row.kind">
-        <div v-if="row.kind === 'buildCard'" data-testid="story-guide-build-card">
-          <p class="text-[13px] leading-snug text-muted-foreground">{{ t('book.detail.storyGuide.cardSummary') }}</p>
-          <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <Button size="sm" :disabled="busy" data-testid="story-guide-build" @click="handleBuild">
-              <Loader2 v-if="pending === 'build'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              <Sparkles v-else aria-hidden="true" />
-              {{ t('book.detail.storyGuide.build') }}
-            </Button>
-            <span
-              v-if="storyGuideEstimateLine(row.estimate)"
-              class="text-[11px] tabular-nums text-muted-foreground"
-              data-testid="story-guide-estimate"
-            >
-              {{ storyGuideEstimateLine(row.estimate) }}
-            </span>
-          </div>
-        </div>
-
-        <p v-else-if="row.kind === 'checking'" class="flex items-center gap-2 text-[13px] text-muted-foreground" role="status">
-          <Loader2 class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {{ t('book.detail.storyGuide.checking') }}
-        </p>
-
-        <div v-else-if="row.kind === 'waiting'" data-testid="story-guide-waiting">
-          <p v-if="row.title !== 'storyGuide'" class="text-[13px] font-medium text-foreground">{{ storyGuideProgressTitle(row.title) }}</p>
-          <p class="text-[13px] leading-snug" :class="row.title === 'storyGuide' ? 'text-foreground' : 'text-muted-foreground'">
-            {{ t('book.detail.storyGuide.waiting') }}
-          </p>
-          <p v-if="row.ahead !== null" class="mt-0.5 text-[11px] tabular-nums text-muted-foreground">
-            {{ t('book.detail.storyGuide.ahead', { count: row.ahead }) }}
-          </p>
-        </div>
-
-        <div v-else-if="row.kind === 'progress'" data-testid="story-guide-progress">
-          <p v-if="row.title !== 'storyGuide'" class="text-[13px] font-medium text-foreground">{{ storyGuideProgressTitle(row.title) }}</p>
-          <div class="flex items-baseline gap-3">
-            <p class="min-w-0 flex-1 text-[13px] leading-snug text-muted-foreground tabular-nums">{{ phaseText(row.phase) }}</p>
-            <p v-if="row.minutesLeft !== null" class="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-              {{ t('book.detail.storyGuide.minutesLeft', { count: row.minutesLeft }) }}
-            </p>
-          </div>
-          <div
-            v-if="row.fraction !== null"
-            class="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-valuenow="percent(row.fraction)"
-            :aria-valuetext="progressLabel(row.fraction)"
-            :aria-label="phaseText(row.phase)"
-          >
-            <div
-              class="h-full rounded-full bg-primary transition-[width] duration-500 motion-reduce:transition-none"
-              :style="{ width: `${percent(row.fraction)}%` }"
-            />
-          </div>
-        </div>
-
-        <div v-else-if="row.kind === 'notice'" data-testid="story-guide-notice">
-          <p v-if="row.title !== 'storyGuide'" class="text-[13px] font-medium text-foreground">{{ storyGuideProgressTitle(row.title) }}</p>
-          <p class="text-[13px] leading-snug text-foreground" role="status">{{ storyGuideNoticeSentence(row.notice) }}</p>
-          <p v-if="row.stillTheCase" class="mt-0.5 text-[11px] text-muted-foreground" role="status" data-testid="story-guide-still">
-            {{ t('book.detail.storyGuide.stillTheCase') }}
-          </p>
-          <p v-if="row.settingsHint" class="mt-1 text-[11px] leading-snug" data-testid="story-guide-settings-hint">
-            <RouterLink
-              :to="{ name: 'settings-admin-ai' }"
-              class="text-foreground underline decoration-border underline-offset-2 transition-colors hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {{ t('book.detail.storyGuide.settingsHint') }}
-            </RouterLink>
-          </p>
-          <div v-if="row.actions.length > 0" class="mt-2.5 flex flex-wrap gap-2">
-            <Button
-              v-for="action in row.actions"
-              :key="action"
-              size="sm"
-              :variant="isDestructive(action) ? 'destructive-outline' : 'outline'"
-              :disabled="busy"
-              :data-action="action"
-              @click="handleRowAction(action, $event)"
-            >
-              <Loader2 v-if="pending === action" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              {{ storyGuideActionLabel(action) }}
-            </Button>
-          </div>
-        </div>
-
-        <div v-else-if="row.kind === 'update'" class="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="story-guide-update">
-          <p class="min-w-0 flex-1 text-[13px] leading-snug text-foreground">{{ t('book.detail.storyGuide.updateAvailable') }}</p>
-          <Button size="sm" variant="outline" :disabled="busy" @click="handleUpdate">
-            <Loader2 v-if="pending === 'update'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            {{ t('book.detail.storyGuide.update') }}
-          </Button>
-        </div>
-      </template>
-    </div>
-
-    <template v-if="builtLine">
-      <div class="mt-2.5 flex items-center gap-2.5" data-testid="story-guide-built">
+    <template v-if="strip">
+      <div v-if="strip.kind === 'build'" class="mt-2.5 flex items-center gap-2" data-testid="story-guide-build-card">
+        <Button size="sm" class="shrink-0" :disabled="busy" data-testid="story-guide-build" @click="handleBuild">
+          <Loader2 v-if="pending === 'build'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <Sparkles v-else aria-hidden="true" />
+          {{ t('book.detail.storyGuide.build') }}
+        </Button>
         <span
-          class="flex size-[34px] shrink-0 items-center justify-center rounded-[10px] bg-primary/14 text-primary ring-1 ring-inset ring-primary/30"
-          aria-hidden="true"
+          v-if="strip.note"
+          class="ms-auto min-w-0 truncate text-[11px] tabular-nums text-muted-foreground"
+          :title="strip.noteTitle ?? undefined"
+          data-testid="story-guide-estimate"
         >
-          <Galaxy class="size-[17px]" />
+          {{ strip.note }}
         </span>
-        <div class="min-w-0">
-          <p class="text-[13px] font-semibold leading-tight text-foreground">{{ t('book.detail.storyGuide.readyInApps') }}</p>
-          <p class="mt-px text-[11.5px] leading-snug tabular-nums text-muted-foreground">{{ builtLine }}</p>
-        </div>
       </div>
-      <ul
-        v-if="builtModels.length > 0"
-        class="mt-2.5 flex flex-wrap gap-1.5 border-t border-border pt-2.5"
-        :aria-label="t('book.detail.storyGuide.models')"
-        data-testid="story-guide-models"
-      >
-        <li
-          v-for="model in builtModels"
-          :key="model"
-          class="rounded-md bg-muted px-[7px] py-1 font-mono text-[10.5px] leading-none text-muted-foreground"
+
+      <div v-else-if="strip.kind === 'notice'" class="mt-2.5 flex items-center gap-2" data-testid="story-guide-notice">
+        <Button
+          v-for="action in strip.row.actions"
+          :key="action"
+          size="sm"
+          class="shrink-0"
+          :variant="stripVariant(action)"
+          :disabled="busy"
+          :data-action="action"
+          @click="handleRowAction(action, $event)"
         >
-          {{ model }}
-        </li>
-      </ul>
+          <Loader2 v-if="pending === action" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <component :is="STRIP_ICONS[action]" v-else-if="STRIP_ICONS[action]" aria-hidden="true" />
+          {{ stripLabel(action, strip.tryNow) }}
+        </Button>
+        <span
+          v-if="strip.note"
+          class="ms-auto min-w-0 truncate text-[11px] text-muted-foreground"
+          :role="strip.still ? 'status' : undefined"
+          :data-testid="strip.still ? 'story-guide-still' : undefined"
+        >
+          {{ strip.note }}
+        </span>
+      </div>
+
+      <div v-else-if="strip.kind === 'progress'" class="mt-2.5" data-testid="story-guide-progress">
+        <div
+          v-if="strip.row.fraction !== null"
+          class="h-[5px] overflow-hidden rounded-full bg-muted"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="percent(strip.row.fraction)"
+          :aria-valuetext="progressLabel(strip.row.fraction)"
+          :aria-label="strip.phaseFull"
+        >
+          <div
+            class="h-full rounded-full bg-primary transition-[width] duration-500 motion-reduce:transition-none"
+            :style="{ width: `${percent(strip.row.fraction)}%` }"
+          />
+        </div>
+        <p class="mt-1.5 flex items-center justify-between gap-2.5 text-[11px] leading-[14px] tabular-nums text-muted-foreground">
+          <span class="min-w-0 truncate" :title="strip.phaseFull">{{ strip.phase }}</span>
+          <span v-if="strip.timeLeft" class="shrink-0">{{ strip.timeLeft }}</span>
+        </p>
+      </div>
+
+      <div v-else-if="strip.kind === 'update'" class="mt-2.5 flex items-center gap-2" data-testid="story-guide-update">
+        <Button size="sm" variant="outline" class="shrink-0" :disabled="busy" data-action="update" @click="handleUpdate">
+          <Loader2 v-if="pending === 'update'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <ArrowUpCircle v-else aria-hidden="true" />
+          {{ t('book.detail.storyGuide.update') }}
+        </Button>
+        <span v-if="strip.note" class="ms-auto min-w-0 truncate text-[11px] tabular-nums text-muted-foreground" :title="strip.noteTitle ?? undefined">
+          {{ strip.note }}
+        </span>
+      </div>
+
+      <div v-else-if="strip.kind === 'offer'" class="mt-2.5 flex items-center gap-2" data-testid="story-guide-offer">
+        <Button size="sm" class="shrink-0" :disabled="busy" data-action="useOffer" @click="handleUseOffer">
+          <Loader2 v-if="pending === 'useOffer'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          {{ t('book.detail.storyGuide.offer.use') }}
+        </Button>
+        <Button size="sm" variant="ghost" class="shrink-0" :disabled="busy" data-action="skipOffer" @click="handleSkipOffer">
+          <Loader2 v-if="pending === 'skipOffer'" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          {{ t('book.detail.storyGuide.offer.skip') }}
+        </Button>
+      </div>
+
+      <StoryGuideCounts v-else-if="strip.kind === 'counts'" :counts="counts" />
     </template>
-    <p
-      v-else-if="builtText"
-      class="text-muted-foreground"
-      :class="presentation.rows.length > 0 ? 'mt-3 border-t border-border pt-2 text-[11px]' : 'mt-1.5 text-[13px] leading-snug'"
-      data-testid="story-guide-built"
-    >
-      {{ builtText }}
-    </p>
 
     <StoryGuideConfirmDialog
       :confirmation="confirming"
@@ -310,5 +495,6 @@ function handleCloseConfirmation() {
       @choose="handleChoice"
       @close="handleCloseConfirmation"
     />
+    <StoryGuideHowDialog :open="howOpen" :description="howDescription" :counts="counts" :return-focus="returnFocus" @close="handleCloseHow" />
   </section>
 </template>

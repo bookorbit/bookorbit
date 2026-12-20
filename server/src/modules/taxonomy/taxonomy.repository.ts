@@ -7,8 +7,9 @@ import type { ContentFilterRules, TaxonomyIndexSort, TaxonomyKind, TaxonomyLibra
 import { accentInsensitiveIlike, buildSearchPattern } from '../../common/utils/accent-insensitive-search.utils';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { DB } from '../../db';
+import { workCountSql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
-import { bookGenres, bookMetadata, bookTags, books, genres, libraries, tags, userBookStatus } from '../../db/schema';
+import { bookGenres, bookLinks, bookMetadata, bookTags, books, genres, libraries, tags, userBookStatus } from '../../db/schema';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -189,13 +190,27 @@ export class TaxonomyRepository {
     const t = KIND_TABLES[kind];
     const bookCount = sql<number>`count(distinct ${books.id})::int`;
     return this.db
-      .select({ id: libraries.id, name: libraries.name, bookCount })
+      .select({ id: libraries.id, name: libraries.name, bookCount, workCount: workCountSql })
       .from(t.junction)
       .innerJoin(books, eq(books.id, t.bookId))
       .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .leftJoin(bookLinks, eq(bookLinks.bookId, books.id))
       .where(and(eq(t.entityId, id), ...this.visibilityClauses(visibility)))
       .groupBy(libraries.id, libraries.name)
       .orderBy(desc(bookCount), asc(libraries.name));
+  }
+
+  /** Works carrying the name in every visible library. Editions can sit in different ones, so the per-library counts do not add up to this. */
+  async countWorks(kind: TaxonomyKind, id: number, visibility: TaxonomyVisibility): Promise<number> {
+    if (visibility.libraryIds.length === 0) return 0;
+    const t = KIND_TABLES[kind];
+    const [row] = await this.db
+      .select({ total: workCountSql })
+      .from(t.junction)
+      .innerJoin(books, eq(books.id, t.bookId))
+      .leftJoin(bookLinks, eq(bookLinks.bookId, books.id))
+      .where(and(eq(t.entityId, id), ...this.visibilityClauses(visibility)));
+    return row?.total ?? 0;
   }
 
   async findSimilar(kind: TaxonomyKind, entry: TaxonomyEntry, visibility: TaxonomyVisibility, limit: number): Promise<TaxonomyName[]> {

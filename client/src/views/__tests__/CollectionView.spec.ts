@@ -16,7 +16,7 @@ vi.mock('vue-router', async (importOriginal) => ({
   useRouter: () => ({}),
 }))
 vi.mock('@/features/book/composables/useBookListPage', () => ({
-  useBookListPage: () => ({ countFact: () => '', booksInitialized: false, reload }),
+  useBookListPage: () => ({ countFacts: () => [], booksInitialized: false, reload }),
 }))
 
 enableAutoUnmount(afterEach)

@@ -11,6 +11,7 @@ import { useCollections } from '../composables/useCollections'
 import IconPicker from '@/components/IconPicker.vue'
 import type { BookSelectionPayload, Collection } from '@bookorbit/types'
 import { useVirtualKeyboard } from '@/composables/useVirtualKeyboard'
+import { entityCount } from '@/lib/entity-count'
 
 const props = defineProps<{
   open: boolean
@@ -81,7 +82,7 @@ function membershipLabel(collection: Collection): string {
   }
   const partial = partialCount(collection)
   if (partial > 0) return t('collection.addToSheet.partialInCollection', { partial, total })
-  return t('collection.addToSheet.bookCount', { count: collection.bookCount })
+  return t('collection.addToSheet.bookCount', { count: entityCount(collection) ?? 0 })
 }
 
 function markCollectionChanged(collectionId: number): void {

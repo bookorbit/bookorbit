@@ -17,7 +17,7 @@ export type AiJobUnfinishedStatus = (typeof AI_JOB_UNFINISHED_STATUSES)[number];
 
 /**
  * Why a job waits. Every one but `over-estimate` and `user` clears on its own when its cause does;
- * `user` is a person's pause and waits for Resume.
+ * `user` is a person's pause and waits for Resume. `quota` waits for the provider's usage quota to reset.
  */
 export const AI_JOB_PAUSE_REASONS = [
   "budget",
@@ -28,14 +28,23 @@ export const AI_JOB_PAUSE_REASONS = [
   "off",
   "slot-empty",
   "user",
+  "quota",
 ] as const;
 export type AiJobPauseReason = (typeof AI_JOB_PAUSE_REASONS)[number];
 
-/** Why a job ended. `provider-down` ends a job that stayed paused for it too long. */
-export const AI_JOB_FAILURE_REASONS = ["low-coverage", "requester", "source-changed", "unreadable", "provider-down", "error"] as const;
+/** Why a job ended. `provider-down` and `quota` end a job that stayed paused for them too long. */
+export const AI_JOB_FAILURE_REASONS = ["low-coverage", "requester", "source-changed", "unreadable", "provider-down", "quota", "error"] as const;
 export type AiJobFailureReason = (typeof AI_JOB_FAILURE_REASONS)[number];
 
 export type AiJobReason = AiJobPauseReason | AiJobFailureReason;
+
+/** When a job waiting on a used-up quota tries again. */
+export interface AiJobQuotaWait {
+  /** The provider's reset time when it gave one, otherwise the next check. */
+  until: string;
+  /** True when the provider said when the quota resets. */
+  known: boolean;
+}
 
 /** Why one unit of a step was left out. Only these lower a step's coverage. */
 export const AI_JOB_SKIP_REASONS = ["refused", "filtered", "invalid-json", "too-long"] as const;

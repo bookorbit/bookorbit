@@ -16,6 +16,7 @@ async function run(): Promise<void> {
     const buffer = await readFile(data.absolutePath);
     const parsed = await parsePdfBuffer(data.absolutePath, buffer, {
       extractCover: data.extractCover,
+      scanIsbn: data.scanIsbn,
       onWarning: (warning) => warnings.push(warning),
     });
     postMessage({ type: 'result', result: { parsed, warnings } });

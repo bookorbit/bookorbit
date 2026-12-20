@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/lib/api-json'
 import {
@@ -11,6 +11,7 @@ import {
   modelPairLabel,
   monthLabel,
   outcomeLabel,
+  quotaResetTime,
   tryFailureText,
   usageFeatureLabel,
 } from './ai-format'
@@ -93,5 +94,44 @@ describe('AI formatting', () => {
     expect(parseNumberField('12.5', { min: 0, max: 100, integer: true })).toEqual({ ok: false })
     expect(parseNumberField('0.001', { min: 0, max: 100 })).toEqual({ ok: false })
     expect(parseNumberField('101', { min: 0, max: 100 })).toEqual({ ok: false })
+  })
+})
+
+/** Intl puts a narrow space before AM and PM; the sentences read the same either way. */
+function spaced(text: string | null): string | null {
+  return text === null ? null : text.replace(/\s/g, ' ')
+}
+
+describe('quota reset times', () => {
+  const now = new Date(2026, 11, 1, 13, 0)
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('reads the time alone today, the weekday within the week, and the date beyond it', () => {
+    expect(spaced(quotaResetTime(new Date(2026, 11, 1, 18, 40).toISOString(), now))).toBe('6:40 PM')
+    expect(spaced(quotaResetTime(new Date(2026, 11, 3, 9, 5).toISOString(), now))).toBe('Thu 9:05 AM')
+    expect(spaced(quotaResetTime(new Date(2026, 11, 31, 0, 0).toISOString(), now))).toBe('Dec 31, 12:00 AM')
+    expect(spaced(quotaResetTime(new Date(2027, 0, 9, 8, 0).toISOString(), now))).toBe('Jan 9, 2027, 8:00 AM')
+  })
+
+  it('has no time for one that is missing, unreadable or already past', () => {
+    expect(quotaResetTime(null, now)).toBeNull()
+    expect(quotaResetTime('', now)).toBeNull()
+    expect(quotaResetTime('soon', now)).toBeNull()
+    expect(quotaResetTime(new Date(2026, 11, 1, 12, 59).toISOString(), now)).toBeNull()
+  })
+
+  it('says when a used-up quota resets, and that requests wait when the provider did not say', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(now)
+    expect(spaced(failureText('quota', { resetsAt: new Date(2026, 11, 1, 18, 40).toISOString() }))).toBe(
+      "The provider's quota is used up until 6:40 PM. Requests wait until then.",
+    )
+    expect(failureText('quota')).toBe("The provider's quota is used up. Requests wait until it resets.")
+    expect(failureText('quota', { resetsAt: new Date(2026, 11, 1, 9, 0).toISOString() })).toBe(
+      "The provider's quota is used up. Requests wait until it resets.",
+    )
   })
 })

@@ -20,6 +20,7 @@ export const BOOK_FILE_RETIRE_RULES: Readonly<Record<string, BookFileRetireRuleK
   'reader_preferences.book_file_id': 'survivor-wins',
   'tts_reading_position.book_file_id': 'newer-wins',
   'annotation_positions.book_file_id': 'survivor-wins',
+  'annotation_xpointer_failures.book_file_id': 'drop',
   'bookmarks.book_file_id': 'repoint',
   'koreader_book_hash_links.book_file_id': 'survivor-wins',
   'koreader_device_progress.book_file_id': 'newer-wins',
@@ -37,4 +38,5 @@ export const BOOK_FILE_RETIRE_RULES: Readonly<Record<string, BookFileRetireRuleK
   'kobo_device_deliveries.source_file_id': 'drop',
   'read_aloud_jobs.output_file_id': 'repoint',
   'read_aloud_jobs.replace_file_id': 'repoint',
+  'story_guide_imports.file_id': 'repoint',
 };

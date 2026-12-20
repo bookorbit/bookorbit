@@ -480,15 +480,41 @@ describe('KoreaderPluginService', () => {
       expect(userBookStatusService.updateManual).toHaveBeenCalledWith(7, 20, { status: 'abandoned' }, undefined, 'UTC');
     });
 
-    it('keeps the server status on a same-day tie or older device date', async () => {
+    it('keeps the server status on an older completion or a same-day abandonment', async () => {
       serverStatus('reading', '2026-06-05T08:00:00.000Z');
 
-      const tie = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'complete', statusModified: '2026-06-05' }]));
+      const tie = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'abandoned', statusModified: '2026-06-05' }]));
       const older = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'complete', statusModified: '2026-06-04' }]));
 
       expect(userBookStatusService.updateManual).not.toHaveBeenCalled();
       expect(tie.results[0]!.statusApplied).toBe(false);
       expect(older.results[0]!.statusApplied).toBe(false);
+    });
+
+    it.each(['reading', 'rereading'])('accepts same-day completion from %s using the account timezone', async (status) => {
+      serverStatus(status, '2026-06-06T01:00:00.000Z');
+      userBookStatusService.updateManual.mockResolvedValue({ status: 'read', updatedAt: '2026-06-06T02:00:00.000Z' });
+      const result = await service.uploadBookStates(
+        makeUser({ timezone: 'America/Denver' }),
+        statesDto([{ hash: HASH_A, status: 'complete', statusModified: '2026-06-05' }]),
+      );
+
+      expect(result.results[0]).toMatchObject({ status: 'complete', statusApplied: true });
+      expect(userBookStatusService.updateManual).toHaveBeenCalledWith(
+        7,
+        20,
+        { status: 'read', finishedAt: new Date('2026-06-05T00:00:00.000Z') },
+        { endedOn: '2026-06-05' },
+        'America/Denver',
+      );
+    });
+
+    it.each(['want_to_read', 'rereading'])('preserves %s when a later device echoes its projected Reading status', async (status) => {
+      serverStatus(status, '2026-06-05T08:00:00.000Z');
+      const result = await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: 'reading', statusModified: '2026-06-06' }]));
+
+      expect(result.results[0]).toMatchObject({ status: 'reading', statusApplied: false, statusUpdatedAt: '2026-06-05T08:00:00.000Z' });
+      expect(userBookStatusService.updateManual).not.toHaveBeenCalled();
     });
 
     it.each([

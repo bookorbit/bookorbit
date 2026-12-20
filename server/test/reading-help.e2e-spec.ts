@@ -169,6 +169,43 @@ describe('Reading help (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     expect(ledger[0]).toMatchObject({ slot: 'fast', outcome: 'ok' });
   });
 
+  it('answers a typed question from its passages and notes, and refuses one that is not well formed', async () => {
+    expect((await appInfo()).features).toContain('reading-help-questions');
+    const typed = {
+      kind: 'question',
+      fileId: book.bookFileId,
+      language: 'en',
+      question: 'Why will Darcy not dance?',
+      notes: ['Bingley brings his friends to the assembly.'],
+      passages: ['Mr. Darcy came into the room with Mr. Bingley.', 'He would not dance with Elizabeth.'],
+    };
+    for (const wrong of [
+      { ...typed, question: '  ' },
+      { ...typed, question: 'x'.repeat(301) },
+      { ...typed, notes: ['a', 'b', 'c', 'd', 'e'] },
+      { ...typed, notes: ['x'.repeat(1_001)] },
+      { ...typed, term: 'Darcy' },
+      { ...typed, scope: 'chapter' },
+      question({ question: 'Why?' }),
+      question({ notes: ['A note.'] }),
+    ]) {
+      expect((await ask(reader, wrong)).statusCode, JSON.stringify(wrong).slice(0, 80)).toBe(400);
+    }
+
+    const response = await ask(reader, typed);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(eventsOf(response.body).at(-1)).toMatchObject({ type: 'done', cached: false, careful: false });
+    const sent = JSON.stringify(stub.requests.at(-1)?.body ?? {});
+    expect(sent).toContain("You answer a reader's question");
+    expect(sent).toContain('Bingley brings his friends to the assembly.');
+    expect(sent).toContain('Question: Why will Darcy not dance?');
+
+    const before = stub.requests.length;
+    const again = await ask(reader, typed);
+    expect(eventsOf(again.body).at(-1)).toMatchObject({ type: 'done', cached: true });
+    expect(stub.requests.length).toBe(before);
+  });
+
   it('answers the same question again from the cache, without calling the provider', async () => {
     const before = stub.requests.length;
     const response = await ask(reader);

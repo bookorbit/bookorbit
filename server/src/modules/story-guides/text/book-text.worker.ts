@@ -1,23 +1,11 @@
-import { parentPort, workerData } from 'worker_threads';
-
-import type { BookTextWorkerData, BookTextWorkerMessage } from './book-text-reader';
-import { BookTextError } from './book-text.types';
+import { foldText } from '../print/fold';
+import { sketchOf } from '../print/hashes';
+import type { BookTextWorkerData } from './book-text-reader';
+import type { BookText } from './book-text.types';
 import { extractBookText } from './foliate-book-text';
+import { answerTextWorker } from './text-worker-thread';
 
-async function run(): Promise<void> {
-  const data = workerData as BookTextWorkerData;
-  try {
-    const result = await extractBookText(data.absolutePath, data.foliateDir, data.limits);
-    post({ type: 'result', result });
-  } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    const reason = error instanceof BookTextError ? { reason: error.reason } : {};
-    post({ type: 'error', errorClass: err.name, errorMessage: err.message, ...reason });
-  }
-}
-
-function post(message: BookTextWorkerMessage): void {
-  parentPort?.postMessage(message);
-}
-
-void run();
+void answerTextWorker<BookTextWorkerData, BookText>(async (data) => {
+  const book = await extractBookText(data.absolutePath, data.foliateDir, data.limits);
+  return data.sketch ? { ...book, sketch: sketchOf(foldText(book.sections, []).letters) } : book;
+});

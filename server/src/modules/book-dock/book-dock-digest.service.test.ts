@@ -59,7 +59,7 @@ describe('BookDockDigestService', () => {
       title: 'Book auto-finalized',
       message: `"${row.fileName}" was added to your library`,
       scope: { kind: 'user', userId: 5 },
-      meta: { fileId: row.id, bookId: 77 },
+      meta: { fileId: row.id, bookId: 77, fileName: row.fileName },
     });
   });
 

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref } from 'vue'
-import type { AuthUser, WidgetConfig } from '@bookorbit/types'
-import { WIDGET_TYPES } from '@bookorbit/types'
+import type { AuthUser } from '@bookorbit/types'
 
 vi.mock('@/features/auth/composables/useAuth', () => ({
   useAuth: vi.fn<() => unknown>(),
@@ -13,6 +12,7 @@ vi.mock('@/lib/api', () => ({
 
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { api } from '@/lib/api'
+import { DASHBOARD_WIDGET_TYPES, type DashboardWidgetConfig } from '../lib/widget-lineup'
 import { useDashboardWidgets } from './useDashboardWidgets'
 
 const mockUseAuth = vi.mocked(useAuth)
@@ -52,30 +52,26 @@ describe('useDashboardWidgets', () => {
       setupAuth()
       const { widgets } = useDashboardWidgets()
 
-      expect(widgets.value).toHaveLength(WIDGET_TYPES.length)
-      expect(widgets.value[0]!.type).toBe('reading-streak')
-      expect(widgets.value[1]!.type).toBe('currently-reading')
-      expect(widgets.value[2]!.type).toBe('reading-goal')
-      expect(widgets.value[3]!.type).toBe('reading-dna')
-      expect(widgets.value[11]!.type).toBe('long-wait')
-      expect(widgets.value[9]!.enabled).toBe(false)
-      expect(widgets.value[10]!.enabled).toBe(false)
-      expect(widgets.value[11]!.enabled).toBe(false)
+      expect(widgets.value.map((widget) => widget.type)).toEqual(DASHBOARD_WIDGET_TYPES)
+      expect(widgets.value[0]).toMatchObject({ type: 'currently-reading', enabled: true })
+      expect(widgets.value.filter((widget) => !widget.enabled).map((widget) => widget.type)).toEqual([
+        'monthly-challenge',
+        'where-were-we',
+        'on-its-way',
+      ])
     })
 
     it('returns user-saved widgets first, then appends any missing types', () => {
-      const widgets: WidgetConfig[] = [
-        { id: 'a', type: 'library-overview', enabled: true, order: 1 },
+      const widgets: DashboardWidgetConfig[] = [
+        { id: 'a', type: 'your-week', enabled: true, order: 1 },
         { id: 'b', type: 'reading-goal', enabled: false, order: 2 },
       ]
       setupAuth({ dashboardConfig: { widgets } })
       const { widgets: result } = useDashboardWidgets()
 
-      expect(result.value).toHaveLength(WIDGET_TYPES.length)
-      expect(result.value[0]!.type).toBe('library-overview')
-      expect(result.value[1]!.type).toBe('reading-goal')
-      expect(result.value[1]!.enabled).toBe(false)
-      // Missing types appended after saved ones
+      expect(result.value).toHaveLength(DASHBOARD_WIDGET_TYPES.length)
+      expect(result.value[0]!.type).toBe('your-week')
+      expect(result.value[1]).toMatchObject({ type: 'reading-goal', enabled: false })
       const appendedTypes = result.value.slice(2).map((w) => w.type)
       expect(appendedTypes).toContain('currently-reading')
       expect(appendedTypes).toContain('reading-streak')
@@ -85,7 +81,7 @@ describe('useDashboardWidgets', () => {
       setupAuth({ dashboardConfig: { widgets: [] } })
       const { widgets } = useDashboardWidgets()
 
-      expect(widgets.value).toHaveLength(WIDGET_TYPES.length)
+      expect(widgets.value).toHaveLength(DASHBOARD_WIDGET_TYPES.length)
     })
 
     it('filters out widgets with invalid types and appends all valid defaults', () => {
@@ -94,13 +90,13 @@ describe('useDashboardWidgets', () => {
           widgets: [
             { id: '1', type: 'invalid-type', enabled: true, order: 1 },
             { id: '2', type: 'reading-goal', enabled: true, order: 2 },
+            { id: '3', type: 'currently-reading', enabled: true, order: 3 },
           ],
         },
       })
       const { widgets } = useDashboardWidgets()
 
-      // Only reading-goal is valid; the other types are appended
-      expect(widgets.value).toHaveLength(WIDGET_TYPES.length)
+      expect(widgets.value).toHaveLength(DASHBOARD_WIDGET_TYPES.length)
       expect(widgets.value[0]!.type).toBe('reading-goal')
     })
 
@@ -117,9 +113,16 @@ describe('useDashboardWidgets', () => {
     })
   })
 
+  it('knows a layout the reader chose from one that still follows the defaults', () => {
+    setupAuth()
+    expect(useDashboardWidgets().widgetsChosen.value).toBe(false)
+    setupAuth({ dashboardConfig: { widgets: [{ id: 'a', type: 'your-week', enabled: true, order: 1 }] } })
+    expect(useDashboardWidgets().widgetsChosen.value).toBe(true)
+  })
+
   describe('enabledWidgets', () => {
     it('returns only enabled widgets sorted by order', () => {
-      const widgetsList: WidgetConfig[] = WIDGET_TYPES.map((type, index) => ({
+      const widgetsList: DashboardWidgetConfig[] = DASHBOARD_WIDGET_TYPES.map((type, index) => ({
         id: String(index + 1),
         type,
         enabled: type === 'currently-reading' || type === 'reading-streak',
@@ -129,8 +132,8 @@ describe('useDashboardWidgets', () => {
       const { enabledWidgets } = useDashboardWidgets()
 
       expect(enabledWidgets.value).toHaveLength(2)
-      expect(enabledWidgets.value[0]!.type).toBe('reading-streak')
-      expect(enabledWidgets.value[1]!.type).toBe('currently-reading')
+      expect(enabledWidgets.value[0]!.type).toBe('currently-reading')
+      expect(enabledWidgets.value[1]!.type).toBe('reading-streak')
     })
   })
 
@@ -186,7 +189,10 @@ describe('useDashboardWidgets', () => {
       const { me } = setupAuth({ dashboardConfig: { readingGoal: 12, widgets: [] } })
       const { saveWidgets } = useDashboardWidgets()
 
-      const newWidgets: WidgetConfig[] = [{ id: '1', type: 'reading-goal', enabled: true, order: 1 }]
+      const newWidgets: DashboardWidgetConfig[] = [
+        { id: '1', type: 'reading-goal', enabled: true, order: 1 },
+        { id: '2', type: 'currently-reading', enabled: true, order: 2 },
+      ]
       await saveWidgets(newWidgets)
 
       expect(mockApi).toHaveBeenCalledWith('/api/v1/users/me/settings', {
@@ -197,7 +203,7 @@ describe('useDashboardWidgets', () => {
 
       const body = JSON.parse((mockApi.mock.calls[0]![1] as { body: string }).body)
       expect(body.settings.dashboardConfig.readingGoal).toBe(12)
-      expect(body.settings.dashboardConfig.widgets).toHaveLength(WIDGET_TYPES.length)
+      expect(body.settings.dashboardConfig.widgets).toHaveLength(DASHBOARD_WIDGET_TYPES.length)
       expect(body.settings.dashboardConfig.widgets[0].type).toBe('reading-goal')
       expect(me).toHaveBeenCalled()
     })
@@ -210,7 +216,7 @@ describe('useDashboardWidgets', () => {
 
       const body = JSON.parse((mockApi.mock.calls[0]![1] as { body: string }).body)
       expect(body.settings.dashboardConfig.libraryIds).toEqual([2])
-      expect(body.settings.dashboardConfig.widgets).toHaveLength(WIDGET_TYPES.length)
+      expect(body.settings.dashboardConfig.widgets).toHaveLength(DASHBOARD_WIDGET_TYPES.length)
     })
 
     it('throws if API returns non-ok response', async () => {
@@ -224,7 +230,7 @@ describe('useDashboardWidgets', () => {
 
   describe('saveReadingGoal', () => {
     it('calls PATCH /api/v1/users/me/settings and preserves existing widgets', async () => {
-      const existingWidgets: WidgetConfig[] = [{ id: '1', type: 'reading-goal', enabled: true, order: 1 }]
+      const existingWidgets: DashboardWidgetConfig[] = [{ id: '1', type: 'reading-goal', enabled: true, order: 1 }]
       const { me } = setupAuth({ dashboardConfig: { widgets: existingWidgets } })
       const { saveReadingGoal } = useDashboardWidgets()
 

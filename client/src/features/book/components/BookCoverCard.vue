@@ -5,6 +5,9 @@ import BookCardFormatBadges from './BookCardFormatBadges.vue'
 import BookCardHoverPanel, { type CardDockAction } from './BookCardHoverPanel.vue'
 import BookCardLabel from './BookCardLabel.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '../lib/book-formats'
+import { peekableFiles, peekLocation } from '../lib/peek-files'
+import BookPeekMenuItem from './BookPeekMenuItem.vue'
+import UpNextMenuItem from '@/features/audio-player/components/UpNextMenuItem.vue'
 import { cardMediaView } from '../lib/card-media'
 import { cardEditionCount } from '../lib/book-editions'
 import { readStatusLabel } from '../lib/read-status-label'
@@ -16,10 +19,12 @@ import {
   BookText,
   Check,
   Download,
-  ExternalLink,
   Eye,
+  ExternalLink,
   FolderInput,
   FolderPlus,
+  FolderCog,
+  Galaxy,
   Image,
   Layers,
   Lock,
@@ -35,7 +40,7 @@ import {
   TriangleAlert,
 } from '@lucide/vue'
 import { useBookStatus, STATUS_ICONS, STATUS_COLORS } from '../composables/useBookStatus'
-import type { ReadStatus } from '@bookorbit/types'
+import type { ReadStatus, UserBookStatus } from '@bookorbit/types'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,16 +60,18 @@ import { useLibraryPermissions } from '@/features/library/composables/useLibrary
 import { useDisplaySettings, type GridCardLabelField } from '@/composables/useDisplaySettings'
 import { COVER_ASPECT_RATIO_KEY, DEFAULT_COVER_ASPECT_RATIO, coverAspectRatioValue, fittedCoverFrameStyle } from '../lib/cover-aspect-ratio'
 import { useBookDownload } from '@/features/book/composables/useBookDownload'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import SendBookDialog from '@/features/email/components/SendBookDialog.vue'
+import BookCreateMenuItems from './BookCreateMenuItems.vue'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
 import { fetchAuthors } from '@/features/author/api/author'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
+import { bookSeriesKind, seriesLocation } from '@/features/series/lib/series-location'
 import { seriesNameWithPosition, seriesPositionToken } from '@/features/series/lib/series-unit-label'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
 import { useLongPress } from '../composables/useLongPress'
+import { regenerateCover } from '../api/regenerate-cover'
 
 const { t } = useI18n()
 
@@ -82,6 +89,17 @@ const props = defineProps<{
   allowMoveToLibrary?: boolean
   /** The medium the surrounding grid shows, such as a series' Audiobooks group. */
   mediaKind?: ConcreteBookMediaKind | null
+  /** The grid names the book itself in the `caption` slot, as a magazine does with its issues, so the series position stays off the cover. */
+  ownCaption?: boolean
+  /** Leaves the cover bare at rest but for its progress: the badges a person turned on wait for the hover panel. */
+  quiet?: boolean
+}>()
+
+defineSlots<{
+  /** Below the cover. `open` is what a click on the card does, for a link to `to`. */
+  caption?: (card: { to: RouteLocationRaw; open: () => void }) => unknown
+  /** Under the badges at the top of the cover's end edge. */
+  badge?: () => unknown
 }>()
 
 type BookActionType = 'quick-view' | 'add-to-collection' | 'move-to-library' | 'delete'
@@ -89,6 +107,8 @@ const emit = defineEmits<{
   action: [type: BookActionType]
   select: [event: MouseEvent]
   'update:book': [updated: BookCard]
+  /** The reader set another reading status from the card's menu, and the server has it. */
+  'status-change': [status: UserBookStatus]
 }>()
 
 const authorLine = computed(() => props.book.authors.join(', ') || null)
@@ -105,6 +125,7 @@ const primaryFile = computed(() => {
   const fileOfKind = kind ? openableFiles.value.find((f) => getBookMediaKind(f.format) === kind) : undefined
   return fileOfKind ?? openableFiles.value.find((f) => f.role === 'primary') ?? openableFiles.value[0] ?? null
 })
+const peekFiles = computed(() => peekableFiles(openableFiles.value))
 const primaryDownloadFile = computed(() => downloadableFiles.value[0] ?? null)
 const mediaProfile = computed(() => getBookMediaProfile(formatEntries.value.flatMap((entry) => entry.files)))
 const formatOverlayKey = computed(() => {
@@ -135,14 +156,16 @@ const reExtractingCover = ref(false)
 
 async function reExtractCover() {
   if (reExtractingCover.value) return
+  const bookId = props.book.id
+  const kind = mediaView.value?.kind
+  const medium = kind === 'audiobook' ? 'audio' : kind ? 'ebook' : undefined
   reExtractingCover.value = true
   try {
-    const res = await fetch(`/api/v1/books/${props.book.id}/re-extract-cover`, { method: 'POST' })
-    if (!res.ok) {
-      toast.error(t('book.coverRegeneration.failed'))
+    if (!(await regenerateCover(bookId, medium))) {
+      toast.error(t('book.coverRegeneration.noUsableCover'))
       return
     }
-    bumpVersion(props.book.id)
+    bumpVersion(bookId)
   } catch {
     toast.error(t('book.coverRegeneration.failed'))
   } finally {
@@ -157,7 +180,40 @@ async function handleRefreshMetadata() {
 const { hasPermission } = usePermissions()
 const { hasLibraryPermission, isReadOnlyLibrary } = useLibraryPermissions()
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
-const { cardOverlays, formatBadgeStyle, bookCoverDisplayMode, gridCardPrimaryLabel, gridCardSecondaryLabel, cardInfoMode } = useDisplaySettings()
+const canDeleteBook = computed(() => hasLibraryPermission('library_delete_books', props.book?.libraryId, 'editor'))
+
+function handleDeleteBook() {
+  emit('action', 'delete')
+}
+
+const offersMove = computed(() => props.allowMoveToLibrary === true && canEditMetadata.value)
+
+function handleAddToCollection() {
+  emit('action', 'add-to-collection')
+}
+
+function handleMoveToLibrary() {
+  emit('action', 'move-to-library')
+}
+
+function openEditMetadata() {
+  void router.push({ name: 'book-detail', params: { bookId: props.book.id }, query: { tab: 'edit' } })
+}
+
+function openSendDialog() {
+  showSendDialog.value = true
+}
+
+const {
+  cardOverlays: chosenOverlays,
+  formatBadgeStyle,
+  bookCoverDisplayMode,
+  gridCardPrimaryLabel,
+  gridCardSecondaryLabel,
+  cardInfoMode,
+  bookCardPrimaryAction,
+} = useDisplaySettings()
+const cardOverlays = computed(() => (props.quiet ? chosenOverlays.value.filter((overlay) => overlay === 'progress-bar') : chosenOverlays.value))
 const injectedCoverAspectRatio = inject(COVER_ASPECT_RATIO_KEY, ref(DEFAULT_COVER_ASPECT_RATIO))
 const effectiveCoverAspectRatio = computed<CoverAspectRatio>(
   () => props.coverAspectRatio ?? mediaView.value?.coverAspectRatio ?? props.book.coverAspectRatio ?? injectedCoverAspectRatio.value,
@@ -167,12 +223,16 @@ const showSendDialog = ref(false)
 const hasProgress = computed(() => props.book.readingProgress != null && props.book.readingProgress > 0)
 const showProgressBar = computed(() => cardOverlays.value.includes('progress-bar') && hasProgress.value)
 const showFormatOverlay = computed(() => cardOverlays.value.includes('format') && hasFormatBadges.value)
+const showPanelFormats = computed(() => chosenOverlays.value.includes('format') && hasFormatBadges.value)
 const showRatingOverlay = computed(() => cardOverlays.value.includes('rating') && props.book.rating != null)
+/** Only where the server says the book has a guide, and the person turned the mark on: it is off by default. */
+const showStoryGuideMark = computed(() => cardOverlays.value.includes('story-guide') && props.book.hasStoryGuide === true && !isMissing.value)
 const showLockStatusPill = computed(() => cardOverlays.value.includes('lock-status') && !props.selectionMode && !isMissing.value)
 const metadataLocked = computed(() => props.book.hasMetadataLocks)
 
 const showSeriesPositionBadge = computed(
-  () => cardOverlays.value.includes('series-position') && props.book.seriesIndex != null && !props.selectionMode && !isMissing.value,
+  () =>
+    cardOverlays.value.includes('series-position') && !props.ownCaption && props.book.seriesIndex != null && !props.selectionMode && !isMissing.value,
 )
 const seriesPositionLabel = computed(() => {
   const index = props.book.seriesIndex
@@ -182,12 +242,7 @@ const seriesPositionLabel = computed(() => {
 /** Other editions this viewer can see stand behind the card; the pill says how many in all. */
 const editionCount = computed(() => cardEditionCount(props.book))
 const menuLabel = computed(() => t('book.card.moreActions', { title: props.book.title?.trim() || t('book.untitled') }))
-const showEditionsPill = computed(() => editionCount.value > 0 && !props.selectionMode && !isMissing.value)
-
-const seriesPositionTooltip = computed(() => {
-  const label = seriesPositionLabel.value
-  return props.book.seriesName ? `${props.book.seriesName} ${label}` : label
-})
+const showEditionsPill = computed(() => !props.quiet && editionCount.value > 0 && !props.selectionMode && !isMissing.value)
 
 const ratingColor = computed(() => {
   const r = Math.round(props.book.rating ?? 0)
@@ -201,8 +256,14 @@ const ratingColor = computed(() => {
 const coverLoaded = ref(false)
 const coverFailed = ref(false)
 const coverImageRatio = ref<number | null>(null)
+const coverHovered = ref(false)
+const coverFocused = ref(false)
 const isMissing = computed(() => props.book.status === 'missing')
 const showMobileOverlay = ref(false)
+/** An open dock menu blocks the pointer from the page, so without this the card would lose its hover and slide the menu with it. */
+const dockMenuOpen = ref(false)
+const revealPinned = computed(() => showMobileOverlay.value || dockMenuOpen.value)
+const showHoverBlur = computed(() => !props.selectionMode && (coverHovered.value || coverFocused.value || revealPinned.value))
 const root = ref<HTMLElement | null>(null)
 const coverSlotRatio = computed(() => coverAspectRatioValue(String(effectiveCoverAspectRatio.value)))
 const coverOverlayFrameStyle = computed(() => {
@@ -229,25 +290,20 @@ function handleArtworkError() {
 }
 
 const detailsLocation = computed<RouteLocationRaw>(() => ({ name: 'book-detail', params: { bookId: props.book.id } }))
-const seriesLocation = computed<RouteLocationRaw | null>(() =>
-  props.book.seriesId == null ? null : { name: 'series-detail', params: { seriesId: props.book.seriesId }, query: { from: route.fullPath } },
+const seriesPageLocation = computed<RouteLocationRaw | null>(() =>
+  props.book.seriesId == null ? null : seriesLocation(props.book.seriesId, bookSeriesKind(props.book), { from: route.fullPath }),
 )
 
-function readerLocation(file: BookFileRef, mode?: 'peek'): RouteLocationRaw {
+function readerLocation(file: BookFileRef): RouteLocationRaw {
   return {
     name: 'reader',
     params: { bookId: props.book.id, fileId: file.id },
-    query: mode === 'peek' ? { format: file.format ?? 'epub', mode } : { format: file.format ?? 'epub' },
+    query: { format: file.format ?? 'epub' },
   }
 }
 
-function openFile(file: BookFileRef, mode?: 'peek') {
-  router.push(readerLocation(file, mode))
-}
-
-function peekPrimaryFile() {
-  if (!primaryFile.value || isMissing.value) return
-  openFile(primaryFile.value, 'peek')
+function openFile(file: BookFileRef) {
+  router.push(readerLocation(file))
 }
 
 function openBookDetails() {
@@ -259,8 +315,8 @@ function openBookDetailsInNewTab() {
 }
 
 function openSeriesDetails() {
-  if (seriesLocation.value == null) return
-  void router.push(seriesLocation.value)
+  if (seriesPageLocation.value == null) return
+  void router.push(seriesPageLocation.value)
 }
 
 async function openAuthorDetails() {
@@ -316,6 +372,23 @@ function revealTouchOverlay() {
   showMobileOverlay.value = true
 }
 
+function handleCoverPointerEnter(event: PointerEvent) {
+  coverHovered.value = event.pointerType !== 'touch' && window.matchMedia('(hover: hover)').matches
+}
+
+function handleCoverPointerLeave() {
+  coverHovered.value = false
+}
+
+function handleCoverFocusIn(event: FocusEvent) {
+  coverFocused.value = event.target instanceof HTMLElement && event.target.matches(':focus-visible')
+}
+
+function handleCoverFocusOut(event: FocusEvent) {
+  coverFocused.value =
+    event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)
+}
+
 /** Touch has no hover, so holding a card reveals the panel that hovering shows. */
 const {
   onPointerDown: handleCoverPointerDown,
@@ -328,7 +401,7 @@ const {
 /** A click on the card opens the book's details; reading has its own button in the hover dock. */
 function handleCardClick(event: MouseEvent) {
   const target = event.target
-  if (target instanceof Element && target.closest('button, [data-card-click-blocker]')) return
+  if (target instanceof Element && target.closest('button')) return
   if (props.selectionMode) {
     emit('select', event)
     return
@@ -342,9 +415,13 @@ function handleCardClick(event: MouseEvent) {
   openBookDetails()
 }
 
+function handleSelectBook(event: MouseEvent) {
+  emit('select', event)
+}
+
 function handleCardAuxClick(event: MouseEvent) {
   const target = event.target
-  if (target instanceof Element && target.closest('button, [data-card-click-blocker]')) return
+  if (target instanceof Element && target.closest('button')) return
   if (props.selectionMode) return
   openInNewTabIfRequested(event, detailsLocation.value)
 }
@@ -383,22 +460,41 @@ function openAuthorBrowse() {
 const showHoverTitle = computed(
   () => (cardInfoMode.value === 'hover-overlay' || !props.showLabel) && (coverLoaded.value || !props.book.hasCover || coverFailed.value),
 )
-/** The hover panel restates what the badges say, so every badge gives way to it. */
-const restFadeClass = computed(() => (showMobileOverlay.value ? 'opacity-0' : 'group-hover:opacity-0 group-focus-within:opacity-0'))
-/** Badges that take the pointer (for their tooltips) must also stop taking it once they fade. */
-const interactiveRestFadeClass = computed(() =>
-  showMobileOverlay.value
-    ? 'opacity-0 pointer-events-none'
-    : 'group-hover:opacity-0 group-hover:pointer-events-none group-focus-within:opacity-0 group-focus-within:pointer-events-none',
-)
+/**
+ * The hover panel restates what the badges say, so every badge gives way to it. Only keyboard focus reveals it: a click leaves focus
+ * on a dock button, and a closed sheet or menu hands it back, and neither should hold the card lit once the pointer has left.
+ */
+const restFadeClass = computed(() => (revealPinned.value ? 'opacity-0' : 'group-hover:opacity-0 group-has-[:focus-visible]:opacity-0'))
 const overlayVisibilityClass = computed(() =>
-  showMobileOverlay.value
+  revealPinned.value
     ? 'opacity-100'
-    : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100',
+    : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-has-[:focus-visible]:opacity-100',
 )
 const panelRevealClass = computed(() =>
-  showMobileOverlay.value ? '' : 'translate-y-1.5 group-hover:translate-y-0 group-focus-within:translate-y-0 motion-reduce:translate-y-0',
+  revealPinned.value ? '' : 'translate-y-1 group-hover:translate-y-0 group-has-[:focus-visible]:translate-y-0 motion-reduce:translate-y-0',
 )
+
+const coverLiftClass = computed(() => {
+  if (isMissing.value || props.selectionMode) return ''
+  return dockMenuOpen.value
+    ? '[transform:var(--cover-hover-transform)] motion-reduce:[transform:none]'
+    : 'group-hover:[transform:var(--cover-hover-transform)] motion-reduce:group-hover:[transform:none]'
+})
+
+/** Only opening pins the card: a closing menu still holds focus through its exit animation, so letting go then would drop the card and lift it again when focus returns. */
+function handleDockMenuOpenChange(open: boolean) {
+  if (open) dockMenuOpen.value = true
+}
+
+/** Reka hands focus back to the trigger on its own timer once the menu has gone; let that land first so keyboard focus takes over without a gap. */
+function handleDockMenuCloseAutoFocus() {
+  setTimeout(() => setTimeout(releaseDockMenu))
+}
+
+function releaseDockMenu() {
+  dockMenuOpen.value = false
+}
+
 const showBelowCoverLabelArea = computed(() => props.showLabel && cardInfoMode.value === 'below-cover')
 
 const { downloadFile, exportBooks } = useBookDownload()
@@ -418,6 +514,10 @@ function handleDownloadFile(file: BookFileRef) {
     return
   }
   void downloadFile(file.id)
+}
+
+function handleDownloadPrimary() {
+  if (primaryDownloadFile.value) handleDownloadFile(primaryDownloadFile.value)
 }
 
 function handleExportAll() {
@@ -441,21 +541,26 @@ async function handleSetStatus(status: ReadStatus) {
   const prev = localReadStatus.value
   localReadStatus.value = status
   try {
-    await setStatus(props.book.id, status)
+    emit('status-change', await setStatus(props.book.id, status))
   } catch {
     localReadStatus.value = prev
   }
 }
 
-const canOpenPrimaryFile = computed(() => primaryFile.value != null && !isMissing.value)
+const dockFile = computed(() => (isMissing.value ? null : primaryFile.value))
 const isUnderway = computed(() => {
   const progress = props.book.readingProgress
   return progress != null && progress > 0 && progress < 100 && localReadStatus.value !== 'read'
 })
 
 const dockAction = computed<CardDockAction>(() => {
-  if (!canOpenPrimaryFile.value) {
+  if (!dockFile.value) {
     return { icon: BookText, label: t('book.actions.details'), ariaLabel: t('book.actions.bookDetails'), progress: null, progressLabel: null }
+  }
+  const progress = isUnderway.value ? props.book.readingProgress! : null
+  const progressLabel = progress === null ? null : formatPercent(progress / 100)
+  if (bookCardPrimaryAction.value === 'peek') {
+    return { icon: Eye, label: t('book.actions.peek'), ariaLabel: t('book.actions.peekHint'), progress, progressLabel }
   }
   const icon = isAudiobook.value ? Play : BookOpen
   if (localReadStatus.value === 'read') {
@@ -463,8 +568,6 @@ const dockAction = computed<CardDockAction>(() => {
       ? { icon, label: t('book.actions.listen'), ariaLabel: t('book.card.dock.listenAgain'), progress: null, progressLabel: null }
       : { icon, label: t('book.actions.read'), ariaLabel: t('book.card.dock.readAgain'), progress: null, progressLabel: null }
   }
-  const progress = isUnderway.value ? props.book.readingProgress! : null
-  const progressLabel = progress === null ? null : formatPercent(progress / 100)
   if (isAudiobook.value) {
     return progress === null
       ? { icon, label: t('book.actions.listen'), ariaLabel: t('book.actions.startListening'), progress, progressLabel }
@@ -476,10 +579,10 @@ const dockAction = computed<CardDockAction>(() => {
 })
 
 function handleDockPrimary(event: MouseEvent) {
-  const file = canOpenPrimaryFile.value ? primaryFile.value : null
-  if (openInNewTabIfRequested(event, file ? readerLocation(file) : detailsLocation.value)) return
-  if (file) openFile(file)
-  else openBookDetails()
+  const file = dockFile.value
+  const location = file ? (bookCardPrimaryAction.value === 'peek' ? peekLocation(props.book.id, file) : readerLocation(file)) : detailsLocation.value
+  if (openInNewTabIfRequested(event, location)) return
+  void router.push(location)
 }
 
 function resolveBookLabel(field: GridCardLabelField): string | null {
@@ -500,7 +603,7 @@ const secondaryLabelText = computed(() => resolveBookLabel(gridCardSecondaryLabe
 
 function resolveLabelLocation(field: GridCardLabelField): RouteLocationRaw | null {
   if (field === 'book-title') return detailsLocation.value
-  if (field === 'series-title' || field === 'series-title-position') return seriesLocation.value
+  if (field === 'series-title' || field === 'series-title-position') return seriesPageLocation.value
   return null
 }
 
@@ -520,6 +623,10 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
     <!-- Cover -->
     <div
       class="group [-webkit-touch-callout:none]"
+      @pointerenter="handleCoverPointerEnter"
+      @pointerleave="handleCoverPointerLeave"
+      @focusin="handleCoverFocusIn"
+      @focusout="handleCoverFocusOut"
       @pointerdown="handleCoverPointerDown"
       @pointermove="handleCoverPointerMove"
       @pointerup="handleCoverPointerUp"
@@ -527,7 +634,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
     >
       <BookCoverSurface
         class="book-cover-surface--spine-fitted relative w-full rounded-sm overflow-hidden transition-[box-shadow,transform,ring] duration-150 will-change-transform"
-        :class="isMissing || selectionMode ? '' : 'group-hover:[transform:var(--cover-hover-transform)] motion-reduce:group-hover:[transform:none]'"
+        :class="coverLiftClass"
         :interactive="!isMissing && !selectionMode"
         :disable-spine="isAudiobook"
         :is-comic="isComic"
@@ -546,6 +653,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
           :alt="book.title ?? ''"
           :frame-aspect-ratio="effectiveCoverAspectRatio"
           :image-class="isMissing ? 'brightness-50' : ''"
+          :hover-blur="showHoverBlur"
           :spine="!isAudiobook"
           :is-comic="isComic"
           :authors="book.authors"
@@ -581,49 +689,55 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               <component :is="metadataLocked ? Lock : LockOpen" :size="12" :class="metadataLocked ? 'text-amber-400' : 'text-emerald-400'" />
             </div>
 
-            <Tooltip v-if="showSeriesPositionBadge">
-              <TooltipTrigger as-child>
-                <div
-                  data-card-click-blocker
-                  class="pointer-events-auto flex items-center bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150 cursor-default"
-                  :class="interactiveRestFadeClass"
-                >
-                  <span class="text-[9px] font-bold text-white leading-none">{{ seriesPositionLabel }}</span>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>{{ seriesPositionTooltip }}</p>
-              </TooltipContent>
-            </Tooltip>
+            <div
+              v-if="showSeriesPositionBadge"
+              data-testid="card-series-position"
+              class="flex items-center bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
+              :class="restFadeClass"
+            >
+              <span class="text-[9px] font-bold text-white leading-none">{{ seriesPositionLabel }}</span>
+            </div>
 
-            <Tooltip v-if="showEditionsPill">
-              <TooltipTrigger as-child>
-                <div
-                  data-card-click-blocker
-                  data-testid="card-editions-pill"
-                  class="pointer-events-auto flex items-center gap-[3px] bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150 cursor-default"
-                  :class="interactiveRestFadeClass"
-                  role="img"
-                  :aria-label="t('book.editions.card.count', { count: editionCount })"
-                >
-                  <Layers class="size-[9px] text-white" aria-hidden="true" />
-                  <span class="text-[9px] font-bold text-white leading-none" aria-hidden="true">{{ formatNumber(editionCount) }}</span>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>{{ t('book.editions.card.count', { count: editionCount }) }}</p>
-              </TooltipContent>
-            </Tooltip>
+            <div
+              v-if="showEditionsPill"
+              data-testid="card-editions-pill"
+              class="flex items-center gap-[3px] bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
+              :class="restFadeClass"
+              role="img"
+              :aria-label="t('book.editions.card.count', { count: editionCount })"
+            >
+              <Layers class="size-[9px] text-white" aria-hidden="true" />
+              <span class="text-[9px] font-bold text-white leading-none" aria-hidden="true">{{ formatNumber(editionCount) }}</span>
+            </div>
+
+            <div v-if="$slots.badge && !selectionMode && !isMissing" class="flex transition-opacity duration-150" :class="restFadeClass">
+              <slot name="badge" />
+            </div>
           </div>
 
-          <!-- Bottom-left overlay: rating -->
+          <!-- Bottom-left overlay: rating, and the story guide mark beside it -->
           <div
-            v-if="showRatingOverlay && !selectionMode"
-            class="absolute bottom-1.5 left-1.5 z-10 flex items-center gap-0.5 bg-black/60 rounded-full px-1.5 py-0.5 pointer-events-none transition-opacity duration-150"
-            :class="restFadeClass"
+            v-if="(showRatingOverlay || showStoryGuideMark) && !selectionMode"
+            class="absolute bottom-1.5 left-1.5 z-10 flex items-center gap-1 pointer-events-none"
           >
-            <Star class="size-3" :style="{ fill: ratingColor, color: ratingColor }" />
-            <span class="text-[9px] font-bold text-white leading-none">{{ formatNumber(book.ratingExact ?? book.rating ?? 0) }}</span>
+            <div
+              v-if="showRatingOverlay"
+              class="flex items-center gap-0.5 bg-black/60 rounded-full px-1.5 py-0.5 transition-opacity duration-150"
+              :class="restFadeClass"
+            >
+              <Star class="size-3" :style="{ fill: ratingColor, color: ratingColor }" />
+              <span class="text-[9px] font-bold text-white leading-none">{{ formatNumber(book.ratingExact ?? book.rating ?? 0) }}</span>
+            </div>
+            <div
+              v-if="showStoryGuideMark"
+              data-testid="card-story-guide"
+              class="flex items-center justify-center rounded-full bg-black/60 p-1 transition-opacity duration-150"
+              :class="restFadeClass"
+              role="img"
+              :aria-label="t('book.card.storyGuide')"
+            >
+              <Galaxy :size="12" class="text-white" aria-hidden="true" />
+            </div>
           </div>
 
           <!-- Bottom-right overlay: the format badge, in the style the user chose; it places itself -->
@@ -645,18 +759,23 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             :style="{ width: `${book.readingProgress}%` }"
           />
 
-          <div
+          <button
             v-if="selectionMode"
-            class="absolute inset-0 z-30 pointer-events-none rounded-sm"
+            type="button"
+            :aria-label="t('book.card.selectBook', { title: book.title ?? t('book.untitled') })"
+            :aria-pressed="selected === true"
+            class="absolute inset-0 z-30 rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
             :class="selected ? 'bg-primary/20 ring-2 ring-inset ring-primary' : ''"
+            @click.stop="handleSelectBook"
           >
-            <div
+            <span
               class="absolute top-1.5 left-1.5 h-5 w-5 rounded-xs flex items-center justify-center transition-colors"
               :class="selected ? 'bg-primary' : 'bg-black/40 border border-white/50'"
+              aria-hidden="true"
             >
               <Check v-if="selected" class="text-primary-foreground" :size="12" />
-            </div>
-          </div>
+            </span>
+          </button>
 
           <!-- Missing badge -->
           <div v-if="isMissing" class="absolute top-1.5 right-1.5 z-20">
@@ -679,16 +798,16 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
           <div
             v-if="!selectionMode"
             data-testid="grid-card-hover-overlay"
-            class="absolute inset-0 z-20 flex flex-col justify-end p-[clamp(6px,5cqi,12px)] transition-opacity duration-150"
+            class="absolute inset-0 z-20 flex flex-col justify-end p-[clamp(6px,5cqi,12px)] transition-opacity duration-150 ease-out motion-reduce:transition-none"
             :class="overlayVisibilityClass"
           >
             <BookCardHoverPanel
-              class="transition-transform duration-240 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none"
+              class="transition-transform duration-150 ease-out motion-reduce:transition-none"
               :class="panelRevealClass"
               :action="dockAction"
               :own-keys="ownFormatKeys"
               :linked="book.linked"
-              :show-formats="showFormatOverlay"
+              :show-formats="showPanelFormats"
               :title="showHoverTitle ? (book.title ?? '-') : null"
               :author="authorLine"
               :show-menu="!showBelowCoverLabelArea"
@@ -696,15 +815,12 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               @primary="handleDockPrimary"
               @quick-view="openQuickView"
               @author="openAuthorBrowse"
+              @menu-open-change="handleDockMenuOpenChange"
             >
               <template #menu>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem v-if="openableFiles.length <= 1 && primaryFile && !isMissing" @click="openFile(primaryFile)">
-                    <BookOpen class="size-4 mr-2" />
-                    {{ t('book.actions.read') }}
-                  </DropdownMenuItem>
-                  <DropdownMenuSub v-else-if="openableFiles.length > 1 && !isMissing">
-                    <DropdownMenuSubTrigger>
+                <DropdownMenuContent align="end" @close-auto-focus="handleDockMenuCloseAutoFocus">
+                  <DropdownMenuSub v-if="primaryFile && !isMissing">
+                    <DropdownMenuSubTrigger data-testid="book-menu-read">
                       <BookOpen class="size-4 mr-2" />
                       {{ t('book.actions.read') }}
                     </DropdownMenuSubTrigger>
@@ -712,21 +828,20 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                       <DropdownMenuItem v-for="file in openableFiles" :key="file.id" @click="openFile(file)">
                         <span v-if="isMultiTrackAudio && isAudioFile(file)">{{ t('book.file.audiobook') }}</span>
                         <span v-else>{{ fileFormatName(file) }}</span>
-                        <span v-if="file.role === 'primary' && !isMultiTrackAudio" class="ml-auto pl-4 text-[10px] text-primary">{{
-                          t('book.file.primary')
-                        }}</span>
+                        <span
+                          v-if="file.role === 'primary' && !isMultiTrackAudio && openableFiles.length > 1"
+                          class="ml-auto pl-4 text-[10px] text-primary"
+                          >{{ t('book.file.primary') }}</span
+                        >
                       </DropdownMenuItem>
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
-                  <DropdownMenuItem v-if="primaryFile && !isMissing" @click="peekPrimaryFile">
-                    <Eye class="size-4 mr-2" />
-                    {{ t('book.actions.peek') }}
-                  </DropdownMenuItem>
+                  <BookPeekMenuItem v-if="!isMissing" :book-id="book.id" :files="peekFiles" />
+                  <UpNextMenuItem v-if="!isMissing" :book-id="book.id" :files="openableFiles" />
 
-                  <!-- Download submenu -->
                   <DropdownMenuItem
                     v-if="hasPermission('library_download') && downloadableFiles.length === 1 && primaryDownloadFile"
-                    @click="handleDownloadFile(primaryDownloadFile)"
+                    @click="handleDownloadPrimary"
                   >
                     <Download class="size-4 mr-2" />
                     {{ t('book.actions.download') }}
@@ -757,42 +872,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                     <ExternalLink class="size-4 mr-2" />
                     {{ t('common.openInNewTab') }}
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator v-if="canEditMetadata" />
-                  <DropdownMenuSub v-if="canEditMetadata">
-                    <DropdownMenuSubTrigger>
-                      <Pencil class="size-4 mr-2" />
-                      {{ t('book.actions.metadata') }}
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent>
-                      <DropdownMenuItem @click="router.push({ name: 'book-detail', params: { bookId: book.id }, query: { tab: 'edit' } })">
-                        <Pencil class="size-4 mr-2" />
-                        {{ t('book.actions.editMetadata') }}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem :disabled="anyRefreshing" @click="handleRefreshMetadata">
-                        <Loader2 v-if="anyRefreshing" class="size-4 mr-2 animate-spin" />
-                        <RefreshCw v-else class="size-4 mr-2" />
-                        {{ t('book.actions.refreshMetadata') }}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem :disabled="reExtractingCover" @click="reExtractCover">
-                        <Loader2 v-if="reExtractingCover" class="size-4 mr-2 animate-spin" />
-                        <Image v-else class="size-4 mr-2" />
-                        {{ t('book.actions.regenerateCover') }}
-                      </DropdownMenuItem>
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                  <DropdownMenuItem @click="emit('action', 'add-to-collection')">
-                    <FolderPlus class="size-4 mr-2" />
-                    {{ t('book.actions.addToCollection') }}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    v-if="allowMoveToLibrary && canEditMetadata"
-                    :disabled="isReadOnlyLibrary(book?.libraryId)"
-                    :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
-                    @click="emit('action', 'move-to-library')"
-                  >
-                    <FolderInput class="size-4 mr-2" />
-                    {{ t('book.move.action') }}
-                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger>
                       <component
@@ -810,16 +890,59 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                       </DropdownMenuItem>
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
-                  <DropdownMenuItem v-if="hasPermission('email_send')" @click="showSendDialog = true">
+                  <DropdownMenuSub v-if="offersMove">
+                    <DropdownMenuSubTrigger data-testid="book-menu-organize">
+                      <FolderCog class="size-4 mr-2" />
+                      {{ t('book.actions.organize') }}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuItem @click="handleAddToCollection">
+                        <FolderPlus class="size-4 mr-2" />
+                        {{ t('book.actions.addToCollection') }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        :disabled="isReadOnlyLibrary(book?.libraryId)"
+                        :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
+                        @click="handleMoveToLibrary"
+                      >
+                        <FolderInput class="size-4 mr-2" />
+                        {{ t('book.move.action') }}
+                      </DropdownMenuItem>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                  <DropdownMenuItem v-else @click="handleAddToCollection">
+                    <FolderPlus class="size-4 mr-2" />
+                    {{ t('book.actions.addToCollection') }}
+                  </DropdownMenuItem>
+                  <DropdownMenuSub v-if="canEditMetadata">
+                    <DropdownMenuSubTrigger data-testid="book-menu-metadata">
+                      <Pencil class="size-4 mr-2" />
+                      {{ t('book.actions.metadata') }}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuItem @click="openEditMetadata">
+                        <Pencil class="size-4 mr-2" />
+                        {{ t('book.actions.editMetadata') }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem :disabled="anyRefreshing" @click="handleRefreshMetadata">
+                        <Loader2 v-if="anyRefreshing" class="size-4 mr-2 animate-spin" />
+                        <RefreshCw v-else class="size-4 mr-2" />
+                        {{ t('book.actions.refreshMetadata') }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem :disabled="reExtractingCover" @click="reExtractCover">
+                        <Loader2 v-if="reExtractingCover" class="size-4 mr-2 animate-spin" />
+                        <Image v-else class="size-4 mr-2" />
+                        {{ t('book.actions.regenerateCover') }}
+                      </DropdownMenuItem>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                  <BookCreateMenuItems :book="book" />
+                  <DropdownMenuItem v-if="hasPermission('email_send')" @click="openSendDialog">
                     <Send class="size-4 mr-2" />
                     {{ t('book.actions.sendViaEmail') }}
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator v-if="hasPermission('email_send') || hasPermission('library_delete_books')" />
-                  <DropdownMenuItem
-                    v-if="hasPermission('library_delete_books')"
-                    class="text-destructive focus:text-destructive"
-                    @click="emit('action', 'delete')"
-                  >
+                  <DropdownMenuSeparator v-if="canDeleteBook" />
+                  <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
                     <Trash2 class="size-4 mr-2" />
                     {{ t('common.delete') }}
                   </DropdownMenuItem>
@@ -830,6 +953,8 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
         </div>
       </BookCoverSurface>
     </div>
+
+    <slot name="caption" :to="detailsLocation" :open="openBookDetails" />
 
     <!-- Below-cover label row (below-cover mode only) -->
     <div v-if="showBelowCoverLabelArea" class="grid-card-label" data-testid="grid-card-label">
@@ -854,12 +979,8 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem v-if="openableFiles.length <= 1 && primaryFile && !isMissing" @click="openFile(primaryFile)">
-              <BookOpen class="size-4 mr-2" />
-              {{ t('book.actions.read') }}
-            </DropdownMenuItem>
-            <DropdownMenuSub v-else-if="openableFiles.length > 1 && !isMissing">
-              <DropdownMenuSubTrigger>
+            <DropdownMenuSub v-if="primaryFile && !isMissing">
+              <DropdownMenuSubTrigger data-testid="book-menu-read">
                 <BookOpen class="size-4 mr-2" />
                 {{ t('book.actions.read') }}
               </DropdownMenuSubTrigger>
@@ -867,20 +988,20 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                 <DropdownMenuItem v-for="file in openableFiles" :key="file.id" @click="openFile(file)">
                   <span v-if="isMultiTrackAudio && isAudioFile(file)">{{ t('book.file.audiobook') }}</span>
                   <span v-else>{{ fileFormatName(file) }}</span>
-                  <span v-if="file.role === 'primary' && !isMultiTrackAudio" class="ml-auto pl-4 text-[10px] text-primary">{{
-                    t('book.file.primary')
-                  }}</span>
+                  <span
+                    v-if="file.role === 'primary' && !isMultiTrackAudio && openableFiles.length > 1"
+                    class="ml-auto pl-4 text-[10px] text-primary"
+                    >{{ t('book.file.primary') }}</span
+                  >
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            <DropdownMenuItem v-if="primaryFile && !isMissing" @click="peekPrimaryFile">
-              <Eye class="size-4 mr-2" />
-              {{ t('book.actions.peek') }}
-            </DropdownMenuItem>
+            <BookPeekMenuItem v-if="!isMissing" :book-id="book.id" :files="peekFiles" />
+            <UpNextMenuItem v-if="!isMissing" :book-id="book.id" :files="openableFiles" />
 
             <DropdownMenuItem
               v-if="hasPermission('library_download') && downloadableFiles.length === 1 && primaryDownloadFile"
-              @click="handleDownloadFile(primaryDownloadFile)"
+              @click="handleDownloadPrimary"
             >
               <Download class="size-4 mr-2" />
               {{ t('book.actions.download') }}
@@ -911,14 +1032,51 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               <ExternalLink class="size-4 mr-2" />
               {{ t('common.openInNewTab') }}
             </DropdownMenuItem>
-            <DropdownMenuSeparator v-if="canEditMetadata" />
-            <DropdownMenuSub v-if="canEditMetadata">
+            <DropdownMenuSeparator />
+            <DropdownMenuSub>
               <DropdownMenuSubTrigger>
+                <component :is="STATUS_ICONS[localReadStatus ?? 'unread']" class="size-4 mr-2" :class="STATUS_COLORS[localReadStatus ?? 'unread']" />
+                {{ t('book.actions.setStatus') }}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem v-for="status in READ_STATUSES" :key="status" @click="handleSetStatus(status)">
+                  <component :is="STATUS_ICONS[status]" class="size-4 mr-2" :class="STATUS_COLORS[status]" />
+                  {{ readStatusLabel(status) }}
+                  <Check v-if="localReadStatus === status" class="size-3 ml-auto text-primary" />
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub v-if="offersMove">
+              <DropdownMenuSubTrigger data-testid="book-menu-organize">
+                <FolderCog class="size-4 mr-2" />
+                {{ t('book.actions.organize') }}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem @click="handleAddToCollection">
+                  <FolderPlus class="size-4 mr-2" />
+                  {{ t('book.actions.addToCollection') }}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  :disabled="isReadOnlyLibrary(book?.libraryId)"
+                  :title="isReadOnlyLibrary(book?.libraryId) ? t('library.readOnly.reason') : undefined"
+                  @click="handleMoveToLibrary"
+                >
+                  <FolderInput class="size-4 mr-2" />
+                  {{ t('book.move.action') }}
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem v-else @click="handleAddToCollection">
+              <FolderPlus class="size-4 mr-2" />
+              {{ t('book.actions.addToCollection') }}
+            </DropdownMenuItem>
+            <DropdownMenuSub v-if="canEditMetadata">
+              <DropdownMenuSubTrigger data-testid="book-menu-metadata">
                 <Pencil class="size-4 mr-2" />
                 {{ t('book.actions.metadata') }}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                <DropdownMenuItem @click="router.push({ name: 'book-detail', params: { bookId: book.id }, query: { tab: 'edit' } })">
+                <DropdownMenuItem @click="openEditMetadata">
                   <Pencil class="size-4 mr-2" />
                   {{ t('book.actions.editMetadata') }}
                 </DropdownMenuItem>
@@ -934,33 +1092,13 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            <DropdownMenuItem @click="emit('action', 'add-to-collection')">
-              <FolderPlus class="size-4 mr-2" />
-              {{ t('book.actions.addToCollection') }}
-            </DropdownMenuItem>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <component :is="STATUS_ICONS[localReadStatus ?? 'unread']" class="size-4 mr-2" :class="STATUS_COLORS[localReadStatus ?? 'unread']" />
-                {{ t('book.actions.setStatus') }}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuItem v-for="status in READ_STATUSES" :key="status" @click="handleSetStatus(status)">
-                  <component :is="STATUS_ICONS[status]" class="size-4 mr-2" :class="STATUS_COLORS[status]" />
-                  {{ readStatusLabel(status) }}
-                  <Check v-if="localReadStatus === status" class="size-3 ml-auto text-primary" />
-                </DropdownMenuItem>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuItem v-if="hasPermission('email_send')" @click="showSendDialog = true">
+            <BookCreateMenuItems :book="book" />
+            <DropdownMenuItem v-if="hasPermission('email_send')" @click="openSendDialog">
               <Send class="size-4 mr-2" />
               {{ t('book.actions.sendViaEmail') }}
             </DropdownMenuItem>
-            <DropdownMenuSeparator v-if="hasPermission('email_send') || hasPermission('library_delete_books')" />
-            <DropdownMenuItem
-              v-if="hasPermission('library_delete_books')"
-              class="text-destructive focus:text-destructive"
-              @click="emit('action', 'delete')"
-            >
+            <DropdownMenuSeparator v-if="canDeleteBook" />
+            <DropdownMenuItem v-if="canDeleteBook" class="text-destructive focus:text-destructive" @click="handleDeleteBook">
               <Trash2 class="size-4 mr-2" />
               {{ t('common.delete') }}
             </DropdownMenuItem>

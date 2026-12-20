@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { CircleAlert, LoaderCircle } from '@lucide/vue'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import AuthAlert from './components/AuthAlert.vue'
-import AuthPlate from './components/AuthPlate.vue'
+import AuthShell from './components/AuthShell.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -43,14 +43,14 @@ function goToLogin() {
 </script>
 
 <template>
-  <AuthPlate :heading="status === 'loading' ? t('auth.magicLink.signingIn') : t('auth.magicLink.loginFailed')">
-    <div v-if="status === 'loading'" class="flex justify-center py-2" role="status" :aria-label="t('auth.magicLink.signingIn')">
+  <AuthShell :heading="status === 'loading' ? t('auth.magicLink.signingIn') : t('auth.magicLink.loginFailed')">
+    <div v-if="status === 'loading'" class="flex py-2" role="status" :aria-label="t('auth.magicLink.signingIn')">
       <LoaderCircle :size="24" class="animate-spin text-primary" aria-hidden="true" />
     </div>
 
     <template v-else>
       <AuthAlert :icon="CircleAlert">{{ errorMessage }}</AuthAlert>
-      <p class="mt-[1.375rem] text-center font-serif text-[0.9375rem]">
+      <p class="mt-6 text-sm">
         <button
           type="button"
           class="font-medium text-primary hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -60,5 +60,5 @@ function goToLogin() {
         </button>
       </p>
     </template>
-  </AuthPlate>
+  </AuthShell>
 </template>

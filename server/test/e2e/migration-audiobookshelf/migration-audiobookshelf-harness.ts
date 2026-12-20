@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm';
 import type { Permission } from '@bookorbit/types';
 import * as schema from '../../../src/db/schema';
 import { closeE2EContext, createE2EContext, type Db, type E2EContext, waitForCondition } from '../app-harness';
+import { reclaimOwnership } from '../docker-ownership';
 
 const DEFAULT_ABS_IMAGE = 'ghcr.io/advplyr/audiobookshelf:2.36.0';
 const ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -108,6 +109,7 @@ export async function createMigrationAudiobookshelfE2EContext(
 
 export async function closeMigrationAudiobookshelfE2EContext(ctx: MigrationAudiobookshelfE2EContext, captureLogs = false): Promise<void> {
   const results = await Promise.allSettled([closeE2EContext(ctx), stopAudiobookshelfContainer(ctx.audiobookshelf, captureLogs)]);
+  await reclaimOwnership(ctx.audiobookshelf.image, ctx.fixtureRoot);
   const fixtureResult = await Promise.allSettled([rm(ctx.fixtureRoot, { recursive: true, force: true })]);
   restoreEnv(ctx.envSnapshot);
   const failed = [...results, ...fixtureResult].find((result): result is PromiseRejectedResult => result.status === 'rejected');

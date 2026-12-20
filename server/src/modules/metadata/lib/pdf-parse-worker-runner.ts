@@ -7,6 +7,7 @@ import type { PdfParsed, PdfParseWarning } from './pdf-parser';
 export interface PdfParseWorkerData {
   absolutePath: string;
   extractCover: boolean;
+  scanIsbn: boolean;
 }
 
 export interface PdfParseWorkerResult {

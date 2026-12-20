@@ -1,7 +1,7 @@
 import { resolveUploadPath } from '@bookorbit/types';
 import { describe, expect, it } from 'vitest';
 
-import { buildPatternTokens, patternReferencesToken } from './pattern-tokens.utils';
+import { buildPatternTokens, patternReferencesPrimaryVolume, patternReferencesToken, type PatternSeriesMembership } from './pattern-tokens.utils';
 
 describe('pattern-tokens.utils', () => {
   describe('buildPatternTokens', () => {
@@ -55,6 +55,62 @@ describe('pattern-tokens.utils', () => {
       });
       const pattern = '{series[0]} {seriesIndex[0]}/<{series[1]}>< {seriesIndex[1]}>/{series[2]} {seriesIndex[2]:fixed2}<{series[3]}>';
       expect(resolveUploadPath(pattern, tokens, 'epub')).toBe('First 15/Second/Third 02.50.epub');
+    });
+
+    describe('volume', () => {
+      const pattern = '{series}/<{year} - Volume {volume}/>{series}< - Volume {volume}> - {seriesIndex}';
+      const path = (membership: PatternSeriesMembership) =>
+        resolveUploadPath(
+          pattern,
+          buildPatternTokens({
+            metadata: {
+              publishedYear: 2023,
+              seriesName: membership.seriesName,
+              seriesIndex: membership.seriesIndex,
+              seriesMemberships: [membership],
+            },
+            originalStem: 'book',
+            format: 'cbr',
+          }),
+          'cbr',
+        );
+
+      it.each([
+        ['an issue with a volume', 'issue', '1', 'SuperHero/2023 - Volume 01/SuperHero - Volume 01 - 03.cbr'],
+        ['a chapter with a volume', 'chapter', '2.5', 'SuperHero/2023 - Volume 02.5/SuperHero - Volume 02.5 - 03.cbr'],
+        ['an issue with no volume', 'issue', null, 'SuperHero/SuperHero - 03.cbr'],
+        ['a collected volume', 'volume', '1', 'SuperHero/SuperHero - 03.cbr'],
+        ['an unclassified book', null, '1', 'SuperHero/SuperHero - 03.cbr'],
+      ] as const)('files %s', (_case, unit, volumeIndex, expected) => {
+        expect(path({ seriesName: 'SuperHero', seriesIndex: '3', unit, volumeIndex })).toBe(expected);
+      });
+
+      it('leaves the token out for a book in no series', () => {
+        const tokens = buildPatternTokens({ metadata: { title: 'One Shot' }, originalStem: 'book', format: 'cbz' });
+        expect(tokens).not.toHaveProperty('volume');
+        expect(resolveUploadPath('<Volume {volume} - >{title}', tokens, 'cbz')).toBe('One Shot.cbz');
+      });
+
+      it('reads each series by position', () => {
+        const tokens = buildPatternTokens({
+          metadata: {
+            seriesMemberships: [
+              { seriesName: 'Doom Patrol', seriesIndex: '4', unit: 'issue', volumeIndex: '2' },
+              { seriesName: 'Event', seriesIndex: '9', unit: 'issue', volumeIndex: '10' },
+              { seriesName: 'Omnibus', seriesIndex: '1', unit: 'volume', volumeIndex: '3' },
+            ],
+          },
+          originalStem: 'book',
+          format: 'cbz',
+        });
+        expect(resolveUploadPath('{volume} {volume[0]} {volume[1]}< {volume[2]}>< {volume[3]}>', tokens, 'cbz')).toBe('02 02 10.cbz');
+      });
+
+      it('reads the volume of a file not saved yet from its own unit and volume', () => {
+        const incoming = { seriesName: 'Batman', seriesIndex: '17', seriesUnit: 'issue', seriesVolumeIndex: '2' } as const;
+        const tokens = buildPatternTokens({ metadata: incoming, originalStem: 'book', format: 'cbz' });
+        expect(tokens.volume).toBe('02');
+      });
     });
 
     it('keeps an additional series name within one folder with either sanitization setting', () => {
@@ -170,6 +226,17 @@ describe('pattern-tokens.utils', () => {
       expect(buildPatternTokens({ metadata, originalStem: 'book', format: 'EPUB', mediaOverlayAvailable: true })['readaloud']).toBe('readaloud');
       expect(buildPatternTokens({ metadata, originalStem: 'book', format: 'epub', mediaOverlayAvailable: false })['readaloud']).toBeUndefined();
       expect(buildPatternTokens({ metadata, originalStem: 'book', format: 'm4b', mediaOverlayAvailable: true })['readaloud']).toBeUndefined();
+    });
+  });
+
+  describe('patternReferencesPrimaryVolume', () => {
+    it.each([
+      ['{series}/<Volume {volume}/>{title}', true],
+      ['{volume[0]:upper}', true],
+      ['{volume[1]}', false],
+      ['Volume {seriesIndex}', false],
+    ])('%s: %s', (pattern, expected) => {
+      expect(patternReferencesPrimaryVolume(pattern)).toBe(expected);
     });
   });
 

@@ -5,19 +5,19 @@ describe('useReaderSelection', () => {
   it('shows selection popup with provided details and clears overlapping id when not given', () => {
     const selection = useReaderSelection()
     selection.overlappingAnnotationId.value = 99
+    const getAnchor = () => ({ x: 120, top: 180, bottom: 240 })
 
     selection.show({
       text: 'Selected text',
       cfi: 'epubcfi(/6/2)',
       range: null,
-      popupPosition: { x: 120, y: 240, showBelow: true },
+      getAnchor,
     })
 
     expect(selection.visible.value).toBe(true)
     expect(selection.text.value).toBe('Selected text')
     expect(selection.cfi.value).toBe('epubcfi(/6/2)')
-    expect(selection.position.value).toEqual({ x: 120, y: 240 })
-    expect(selection.showBelow.value).toBe(true)
+    expect(selection.getAnchor.value).toBe(getAnchor)
     expect(selection.overlappingAnnotationId.value).toBeNull()
   })
 
@@ -29,7 +29,7 @@ describe('useReaderSelection', () => {
         text: 'Highlighted text',
         cfi: 'epubcfi(/6/4!/4/2,/1:0,/1:10)',
         range: null,
-        popupPosition: { x: 100, y: 200, showBelow: false },
+        getAnchor: () => ({ x: 100, top: 200, bottom: 240 }),
       },
       42,
     )

@@ -59,6 +59,7 @@ describe('Metadata provider cache (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =
   });
 
   beforeEach(async () => {
+    await ctx.app.get(MetadataCacheSweeper).idle();
     await ctx.db.execute(sql`TRUNCATE TABLE provider_metadata_cache`);
     await ctx.db.delete(schema.appSettings).where(sql`${schema.appSettings.key} in ('metadata_cache_config', 'metadata_cache_clear_markers')`);
   });

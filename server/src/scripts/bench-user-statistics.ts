@@ -29,17 +29,16 @@ const CANDIDATE_BASE_URLS = ['http://localhost:6262', 'http://localhost:3010', '
 
 const CASES: BenchCase[] = [
   { name: 'summary', path: '/api/v1/user-statistics/summary' },
-  { name: 'heatmap-30d', path: '/api/v1/user-statistics/reading-heatmap?days=30' },
-  { name: 'heatmap-90d', path: '/api/v1/user-statistics/reading-heatmap?days=90' },
-  { name: 'heatmap-365d', path: '/api/v1/user-statistics/reading-heatmap?days=365' },
-  { name: 'peak-hours-365d', path: '/api/v1/user-statistics/peak-hours?days=365' },
-  { name: 'favorite-days-365d', path: '/api/v1/user-statistics/favorite-days?days=365' },
-  { name: 'completion-timeline-365d', path: '/api/v1/user-statistics/completion-timeline?days=365' },
-  { name: 'completion-timeline-1825d', path: '/api/v1/user-statistics/completion-timeline?days=1825' },
-  { name: 'goal-trajectory-365d', path: '/api/v1/user-statistics/goal-trajectory?days=365&goalBooks=12' },
-  { name: 'progress-funnel-365d', path: '/api/v1/user-statistics/progress-funnel?days=365' },
-  { name: 'completion-latency-365d', path: '/api/v1/user-statistics/completion-latency?days=365' },
-  { name: 'completion-latency-1825d', path: '/api/v1/user-statistics/completion-latency?days=1825' },
+  { name: 'reading-year', path: '/api/v1/user-statistics/reading-year' },
+  { name: 'reading-year-rolling', path: '/api/v1/user-statistics/reading-year?period=last-12-months' },
+  { name: 'reading-calendar', path: '/api/v1/user-statistics/reading-calendar' },
+  { name: 'reading-rhythm', path: '/api/v1/user-statistics/reading-rhythm' },
+  { name: 'nightstand', path: '/api/v1/user-statistics/nightstand' },
+  { name: 'finished-books', path: '/api/v1/user-statistics/finished-books' },
+  { name: 'genre-hours', path: '/api/v1/user-statistics/genre-hours' },
+  { name: 'where-you-stop', path: '/api/v1/user-statistics/where-you-stop' },
+  { name: 'where-you-stop-books', path: '/api/v1/user-statistics/where-you-stop/books?stage=before-25' },
+  { name: 'session-length', path: '/api/v1/user-statistics/session-length' },
 ];
 
 function percentile(sorted: number[], p: number): number {

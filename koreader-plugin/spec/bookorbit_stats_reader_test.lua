@@ -130,6 +130,27 @@ do
     assertEqual(summary.day_seconds[1], 0, "days without reading stay zero")
 end
 
+-- The book's first reading event may precede the recent pace window.
+do
+    local now = 1780000000
+    local first_read = now - 21 * 86400
+    local Reader = load(function(sql, params)
+        if sql:find("SELECT id FROM book", 1, true) then
+            return FakeSqlite.resultSet{ { "7" }, { "9" } }
+        end
+        assert(sql:find("MIN(start_time)", 1, true), "the first event comes from the full history")
+        assertEqual(params[1], now - 14 * 86400, "the cutoff applies to the recent time total")
+        assertEqual(params[2], 7, "the first matching row contributes to pace")
+        assertEqual(params[3], 9, "the second matching row contributes to pace")
+        return FakeSqlite.resultSet{ { "7200", "120", "490", tostring(first_read), "3600" } }
+    end)
+
+    local pace = Reader.getBookPace("abc123", 14, now)
+    assertEqual(pace.first_read, first_read, "the book's first activity can predate the cutoff")
+    assertEqual(pace.seconds_per_page, 60, "seconds per page uses the full history")
+    assertEqual(pace.recent_seconds, 3600, "daily pace uses recent reading time")
+end
+
 -- A busy database gets one reopen before the query is given up on.
 do
     local Reader, stats = load(function(sql)

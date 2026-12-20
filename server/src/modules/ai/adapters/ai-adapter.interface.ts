@@ -60,7 +60,8 @@ export interface AiAdapterResult {
  *
  * - `auth`, `credit`, `spend-limit`, `not-api`, `endpoint-missing`: need the admin; never retried.
  * - `model-missing`: the slot's model is gone.
- * - `rate-limited`, `server` (5xx and 408): retried with backoff.
+ * - `rate-limited`, `server` (5xx and 408): retried with backoff. A `rate-limited` answer whose
+ *   reset is far off is a used-up quota: work waits for the reset instead.
  * - `bad-parameter`: retried once without `parameter`.
  * - `context-length`: the input is too long for the model.
  * - `bad-request`: anything else the provider refused.
@@ -85,6 +86,10 @@ export interface AiProviderError {
   message: string;
   parameter?: string;
   retryAfterSeconds?: number;
+  /** Seconds until the provider expects requests to go through, from every place it says so; the longest wins. */
+  resetAfterSeconds?: number;
+  /** The answer names a usage quota or window (a daily limit, a five-hour window, a cooldown), not a pace. */
+  quota?: boolean;
 }
 
 /**

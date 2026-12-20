@@ -56,7 +56,12 @@ import { useLibraries } from '@/features/library/composables/useLibraries'
 import { getProviderColor } from '@/lib/provider-colors'
 import { useCandidateGroups, type CandidateGroup, type CandidateIsbnChoice } from '../composables/useCandidateGroups'
 import { formatLanguageName } from '@/i18n/formatters'
-import { requestLanguageOptions, useRequestDestinationDefault, useRequestLanguageDefault } from '../composables/useRequestDestinationDefault'
+import {
+  requestLanguageOptions,
+  startingFolderId,
+  useRequestDestinationDefault,
+  useRequestLanguageDefault,
+} from '../composables/useRequestDestinationDefault'
 import { submitFailureText, useRequestSubmission } from '../composables/useRequestSubmission'
 import RequestCover from './RequestCover.vue'
 import RequestPairCover from './RequestPairCover.vue'
@@ -121,8 +126,11 @@ const searchChoice = computed<SearchChoice>(() => (pairMode.value ? 'pair' : med
  */
 const FORMATS_BY_MEDIA = BOOK_REQUEST_FORMATS_BY_MEDIA_KIND
 
-const title = ref('')
-const author = ref('')
+const prefill = window.history.state?.discoverRequest
+const fromDiscovery = prefill && prefill.userId === user.value?.id && typeof prefill.title === 'string' && typeof prefill.author === 'string'
+const title = ref<string>(fromDiscovery ? prefill.title : '')
+const author = ref<string>(fromDiscovery ? prefill.author : '')
+if (prefill) window.history.replaceState({ ...window.history.state, discoverRequest: null }, '')
 const searchCard = ref<HTMLElement | null>(null)
 const authorInput = ref<HTMLInputElement | null>(null)
 const language = ref<string | null>(null)
@@ -134,15 +142,19 @@ const language = ref<string | null>(null)
 const preferredFormats = ref<Record<BookRequestMediaKind, string[]>>({ ebook: [], audiobook: [] })
 const note = ref('')
 const optionsOpen = ref(false)
-const targetLibraryId = ref<number | null>(null)
-const targetFolderId = ref<number | null>(null)
+// Undefined follows the sole writable library. Null is an explicit choice to leave it unset.
+const initialLibraryId = computed(() => resolveDestination(libraries.value).libraryId)
+const pickedLibraryId = ref<number | null>()
+const targetLibraryId = computed(() => (pickedLibraryId.value === undefined ? initialLibraryId.value : pickedLibraryId.value))
 /**
- * Where the audiobook half of a pair lands. The ebook half keeps the select a single request uses,
- * and this one starts on the audiobook's own instance default, since the two media are often filed
- * into different libraries.
+ * Only what the requester chose in the folder select. The folder a request carries is derived from
+ * it (see `targetFolderId`), so an untouched form follows the instance default rather than being
+ * stamped with whichever folder the library lists first.
  */
-const audioTargetLibraryId = ref<number | null>(null)
-const audioTargetFolderId = ref<number | null>(null)
+const pickedFolderId = ref<number | null>(null)
+const pickedAudioLibraryId = ref<number | null>()
+const audioTargetLibraryId = computed(() => (pickedAudioLibraryId.value === undefined ? initialLibraryId.value : pickedAudioLibraryId.value))
+const pickedAudioFolderId = ref<number | null>(null)
 const activeCoverUrls = ref<Record<string, string | null>>({})
 const failedProviderIcons = ref(new Set<MetadataProviderKey>())
 const expandedMetadataGroups = ref(new Set<string>())
@@ -160,16 +172,27 @@ const selfFulfils = computed(() => hasPermission(Permission.BookRequestSelfFulfi
 const fulfillmentMode = ref<'automatic' | 'choose_release'>('automatic')
 const canChooseFulfillment = computed(() => autoApproves.value && selfFulfils.value)
 const choosesRelease = computed(() => selfFulfils.value && (!autoApproves.value || fulfillmentMode.value === 'choose_release'))
-/**
- * Either way there is no second pair of eyes, so every destination rule below reads from this
- * rather than from auto-approval alone: the select is shown, an unset destination is fatal, and a
- * single library is worth preselecting.
- */
 const settlesOnCreate = computed(() => autoApproves.value || selfFulfils.value)
 const selectedLibrary = computed(() => libraries.value.find((library) => library.id === targetLibraryId.value) ?? null)
 const folders = computed(() => selectedLibrary.value?.folders ?? [])
 const audioFolders = computed(() => libraries.value.find((library) => library.id === audioTargetLibraryId.value)?.folders ?? [])
-const showDestination = computed(() => settlesOnCreate.value || libraries.value.length > 1)
+
+/** The medium the first select files: the ebook half in a pair, otherwise whatever the toggle is on. */
+const targetMediaKind = computed<BookRequestMediaKind>(() => (pairMode.value ? 'ebook' : mediaKind.value))
+
+/**
+ * The folder a request carries: the requester's pick while it still belongs to the chosen library,
+ * otherwise where that library starts for this medium. Derived rather than written when the library
+ * changes, so switching medium also moves an untouched folder to that medium's default.
+ */
+function folderFor(libraryId: number | null, picked: number | null, kind: BookRequestMediaKind): number | null {
+  const own = libraries.value.find((library) => library.id === libraryId)?.folders ?? []
+  return own.some((folder) => folder.id === picked) ? picked : startingFolderId(libraries.value, libraryId, instanceDefaultFor(kind))
+}
+
+const targetFolderId = computed(() => folderFor(targetLibraryId.value, pickedFolderId.value, targetMediaKind.value))
+const audioTargetFolderId = computed(() => folderFor(audioTargetLibraryId.value, pickedAudioFolderId.value, 'audiobook'))
+const showDestination = computed(() => settlesOnCreate.value || libraries.value.length > 0)
 /**
  * Nowhere for the book to go, which for an auto-approving requester is fatal: nobody decides on
  * their request afterwards, so there is no later point where a destination could be picked.
@@ -238,18 +261,6 @@ onMounted(async () => {
   // Your own interface language, until you pin one. Never the edition's: that is the silent
   // inheritance that turned a request for a book into a request for a translation.
   language.value = resolveLanguage(locale.value)
-  // One library is only worth preselecting for the requester who is also the approver.
-  targetLibraryId.value = resolveDestination(libraries.value, undefined, settlesOnCreate.value).libraryId
-  audioTargetLibraryId.value = resolveDestination(libraries.value, undefined, settlesOnCreate.value).libraryId
-})
-
-// A folder only means anything inside its own library, so it never outlives the library choice.
-watch(targetLibraryId, () => {
-  targetFolderId.value = folders.value[0]?.id ?? null
-})
-
-watch(audioTargetLibraryId, () => {
-  audioTargetFolderId.value = audioFolders.value[0]?.id ?? null
 })
 
 // Results stream in provider by provider, so annotate as they land rather than once at the end.
@@ -381,24 +392,27 @@ function requestExtras(): { note: string | null; preferredFormats: string[] } {
   return { note: note.value.trim() || null, preferredFormats: [...activeFormats.value] }
 }
 
+// A folder only means anything inside its own library, so a pick never outlives the library choice.
 function handleLibraryChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  targetLibraryId.value = value === '' ? null : Number(value)
+  pickedLibraryId.value = value === '' ? null : Number(value)
+  pickedFolderId.value = null
 }
 
 function handleFolderChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  targetFolderId.value = value === '' ? null : Number(value)
+  pickedFolderId.value = value === '' ? null : Number(value)
 }
 
 function handleAudioLibraryChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  audioTargetLibraryId.value = value === '' ? null : Number(value)
+  pickedAudioLibraryId.value = value === '' ? null : Number(value)
+  pickedAudioFolderId.value = null
 }
 
 function handleAudioFolderChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  audioTargetFolderId.value = value === '' ? null : Number(value)
+  pickedAudioFolderId.value = value === '' ? null : Number(value)
 }
 
 const providerLabels = computed(() => new Map(providers.value.map((provider) => [provider.key, provider.label])))

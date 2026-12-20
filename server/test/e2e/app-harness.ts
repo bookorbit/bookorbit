@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { expect, vi } from 'vitest';
+import fastifyCompress from '@fastify/compress';
 import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import { count, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -15,12 +16,18 @@ import { DEFAULT_FORMAT_PRIORITY } from '@bookorbit/types';
 
 import { AppModule } from '../../src/app.module';
 import { GlobalExceptionFilter } from '../../src/common/filters/http-exception.filter';
+import { registerDeclaredCompressionOptOuts } from '../../src/common/utils/bootstrap.utils';
 import { DB } from '../../src/db';
 import * as schema from '../../src/db/schema';
 import { books, bookFiles, libraries, libraryFolders, scanJobs } from '../../src/db/schema';
 import { MetadataService } from '../../src/modules/metadata/metadata.service';
 import { allowAppAttest } from './allow-app-attest';
-import { APP_ATTEST_POLICY, appAttestPolicy } from '../../src/modules/app-attest/app-attest.policy';
+import {
+  ANDROID_KEY_ATTEST_POLICY,
+  androidKeyAttestPolicy,
+  APP_ATTEST_POLICY,
+  appAttestPolicy,
+} from '../../src/modules/app-attest/app-attest.policy';
 
 export type Db = NodePgDatabase<typeof schema>;
 type OrganizationMode = 'book_per_file' | 'book_per_folder';
@@ -125,6 +132,8 @@ export async function createE2EContext(
   options: {
     isolateAppData?: boolean;
     multipart?: boolean;
+    compress?: boolean;
+    realMetadata?: boolean;
     realAppAttest?: boolean;
     /** With `realAppAttest`: the App Attest policy of a server in this environment, such as `production`. */
     appAttestNodeEnv?: string;
@@ -137,10 +146,12 @@ export async function createE2EContext(
   }
   const builder = Test.createTestingModule({
     imports: [AppModule],
-  })
-    .overrideProvider(MetadataService)
-    .useValue(makeMetadataNoopMock());
-  if (options.appAttestNodeEnv) builder.overrideProvider(APP_ATTEST_POLICY).useValue(appAttestPolicy(options.appAttestNodeEnv));
+  });
+  if (!options.realMetadata) builder.overrideProvider(MetadataService).useValue(makeMetadataNoopMock());
+  if (options.appAttestNodeEnv) {
+    builder.overrideProvider(APP_ATTEST_POLICY).useValue(appAttestPolicy(options.appAttestNodeEnv));
+    builder.overrideProvider(ANDROID_KEY_ATTEST_POLICY).useValue(androidKeyAttestPolicy(options.appAttestNodeEnv));
+  }
   const moduleFixture = await (options.realAppAttest ? builder : allowAppAttest(builder)).compile();
 
   const app = moduleFixture.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
@@ -153,6 +164,10 @@ export async function createE2EContext(
     }),
   );
   app.useGlobalFilters(new GlobalExceptionFilter());
+  if (options.compress) {
+    registerDeclaredCompressionOptOuts(app.getHttpAdapter().getInstance());
+    await app.register(fastifyCompress as never, { encodings: ['gzip', 'br'] });
+  }
   await app.register(fastifyCookie as never);
   if (options.multipart) await app.register(fastifyMultipart as never);
   await app.init();

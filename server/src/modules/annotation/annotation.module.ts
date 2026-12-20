@@ -10,6 +10,9 @@ import { AnnotationExportService } from './annotation-export.service';
 import { AnnotationHubController } from './annotation-hub.controller';
 import { AnnotationHubService } from './annotation-hub.service';
 import { AnnotationConversionService } from './annotation-conversion.service';
+import { AnnotationImportController } from './annotation-import.controller';
+import { AnnotationImportRepository } from './annotation-import.repository';
+import { AnnotationImportService } from './annotation-import.service';
 import { AnnotationPositionRepository } from './annotation-position.repository';
 import { AnnotationRepository } from './annotation.repository';
 import { AnnotationService } from './annotation.service';
@@ -19,7 +22,7 @@ import { DevicePositionRebuilderRegistry } from './device-position-rebuilder';
 
 @Module({
   imports: [BookModule, AchievementModule, PositionConverterModule, LibraryModule, KoreaderDeviceDirectoryModule],
-  controllers: [AnnotationController, AnnotationHubController],
+  controllers: [AnnotationController, AnnotationImportController, AnnotationHubController],
   providers: [
     AnnotationService,
     AnnotationRepository,
@@ -29,6 +32,8 @@ import { DevicePositionRebuilderRegistry } from './device-position-rebuilder';
     AnnotationConversionService,
     AnnotationExportService,
     AnnotationHubService,
+    AnnotationImportService,
+    AnnotationImportRepository,
     DevicePositionRebuilderRegistry,
   ],
   exports: [AnnotationSyncService, AnnotationHubService, AnnotationConversionService, DevicePositionRebuilderRegistry],

@@ -730,6 +730,7 @@ describe('kobo status projection', () => {
 
       expect(mockAttempts.applyManualStatus).toHaveBeenCalledWith(1, 10, 'unread', undefined, '2026-05-01', expect.any(String), {
         statusWasExplicit: false,
+        timeZone: expect.any(String),
       });
       expect(mockAchievementEvents.emit).toHaveBeenCalledWith(ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED, {
         userId: 1,
@@ -805,7 +806,10 @@ describe('kobo status projection', () => {
 
       await attemptService.bulkSetManual(1, [10], 'read', { finishedAt: null }, { endedOn: null }, 'America/Denver');
 
-      expect(mockAttempts.applyManualStatus).toHaveBeenCalledWith(1, 10, 'read', undefined, null, expect.any(String), { statusWasExplicit: true });
+      expect(mockAttempts.applyManualStatus).toHaveBeenCalledWith(1, 10, 'read', undefined, null, expect.any(String), {
+        statusWasExplicit: true,
+        timeZone: 'America/Denver',
+      });
       expect(mockRepo.findUserTimeZone).not.toHaveBeenCalled();
     });
   });

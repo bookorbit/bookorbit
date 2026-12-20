@@ -19,7 +19,7 @@ const emit = defineEmits<{
 const chips = computed(() => {
   const listed = new Set(props.facets.map((facet) => facet.format as string))
   const missing = props.selected.filter((format) => !listed.has(format)).map((format) => ({ format, count: 0 }))
-  return [...props.facets.map((facet) => ({ format: facet.format as string, count: facet.count })), ...missing]
+  return [...props.facets.map((facet) => ({ format: facet.format as string, count: facet.workCount })), ...missing]
 })
 
 function handleToggle(format: string) {

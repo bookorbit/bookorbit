@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { AUDIO_BOOK_FILE_WRITE_FIELDS, type WriteResult } from '@bookorbit/types';
 import { AUDIO_WRITE_FORMATS, FORMAT_FLAC, FORMAT_M4A, FORMAT_M4B, FORMAT_MP3 } from '../../file-write.constants';
-import type { BookWritePayload } from '../../interfaces/book-write-payload.interface';
+import { type BookWritePayload, publishedDateText } from '../../interfaces/book-write-payload.interface';
 import type { FormatWriter } from '../../interfaces/format-writer.interface';
 import type { FormatWriteOptions } from '../../interfaces/format-write-options.interface';
 import { AudioMetadataEmbedder, type AudioMetadataArg } from './audio-metadata-embedder';
@@ -98,12 +98,12 @@ function buildAudioMetadataArgs(payload: BookWritePayload, options: FormatWriteO
   }
 
   if (canWriteField(payload, options, 'publishedYear')) {
-    const date = payload.publishedDate ?? (payload.publishedYear == null ? '' : String(payload.publishedYear));
+    const date = publishedDateText(payload) ?? (payload.publishedYear == null ? '' : String(payload.publishedYear));
     const year = payload.publishedYear == null ? '' : String(payload.publishedYear);
     pushFormatMetadata(metadata, 'date', date);
     pushFormatMetadata(metadata, 'year', year);
   } else if (canWriteField(payload, options, 'publishedDate')) {
-    pushFormatMetadata(metadata, 'date', payload.publishedDate ?? '');
+    pushFormatMetadata(metadata, 'date', publishedDateText(payload) ?? '');
   }
 
   if (canWriteField(payload, options, 'publisher')) {

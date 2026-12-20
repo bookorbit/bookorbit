@@ -45,25 +45,20 @@ function setupAuth(settings: Record<string, unknown> = {}) {
   return { userRef }
 }
 
-const LEGACY_USER_CHART_ORDER_WITH_SOURCE_SECOND: StatisticsChartId[] = [
-  'reading-heatmap',
-  'reading-source-distribution',
-  'peak-reading-hours',
-  'favorite-reading-days',
-  'completion-timeline',
-  'goal-trajectory',
-  'progress-funnel',
-  'completion-latency',
-  'genre-reading-time',
-  'reading-pace',
-  'books-completed',
-  'reading-clock',
-  'reading-session-timeline',
-  'session-archetypes',
+/** Chart ids saved by builds before My Reading was rebuilt; settings still hold them. */
+const RETIRED_USER_CHART_IDS = ['reading-heatmap', 'reading-source-distribution', 'peak-reading-hours', 'session-archetypes']
+
+/** Library Stats chart ids saved before the tab was rebuilt. */
+const RETIRED_LIBRARY_CHART_IDS = [
+  'library-integrity-gauge',
+  'format-distribution',
+  'top-authors',
+  'books-added-over-time',
+  'publication-year-timeline',
 ]
 
-function chartEntries(ids: StatisticsChartId[]): ChartConfigEntry[] {
-  return ids.map((id, order) => ({ id, order, visible: true }))
+function chartEntries(ids: string[]): ChartConfigEntry[] {
+  return ids.map((id, order) => ({ id: id as StatisticsChartId, order, visible: true }))
 }
 
 describe('useStatisticsConfig - persist', () => {
@@ -84,7 +79,7 @@ describe('useStatisticsConfig - persist', () => {
     const { init, toggleVisibility } = useStatisticsConfig()
     init()
 
-    toggleVisibility('format-distribution')
+    toggleVisibility('library-formats')
     await vi.advanceTimersByTimeAsync(700)
     await flushPromises()
 
@@ -125,26 +120,62 @@ describe('useStatisticsConfig - persist', () => {
     const { init, toggleVisibility } = useStatisticsConfig()
     init()
 
-    toggleVisibility('format-distribution')
+    toggleVisibility('library-formats')
     await vi.advanceTimersByTimeAsync(700)
     await flushPromises()
 
     expect(mockToast.error).toHaveBeenCalledWith('Failed to save chart configuration')
   })
 
-  it('migrates the old default user chart order to put Where You Read last', async () => {
+  it('drops retired My Reading chart ids and adds the new cards in their default order', async () => {
     setupAuth({
       statisticsConfig: {
-        charts: chartEntries(LEGACY_USER_CHART_ORDER_WITH_SOURCE_SECOND),
+        charts: chartEntries(['library-formats', ...RETIRED_USER_CHART_IDS]),
       },
     })
 
     const { useStatisticsConfig } = await import('./useStatisticsConfig')
-    const { init, orderedUserCharts } = useStatisticsConfig()
+    const { DEFAULT_USER_CHART_ORDER } = await import('@bookorbit/types')
+    const { init, orderedUserCharts, orderedLibraryCharts } = useStatisticsConfig()
     init()
 
-    const chartIds = orderedUserCharts.value.map((chart) => chart.id)
-    expect(chartIds[1]).toBe('peak-reading-hours')
-    expect(chartIds.at(-1)).toBe('reading-source-distribution')
+    expect(orderedUserCharts.value.map((chart) => chart.id)).toEqual(DEFAULT_USER_CHART_ORDER)
+    expect(orderedUserCharts.value.every((chart) => chart.visible)).toBe(true)
+    expect(orderedLibraryCharts.value[0]?.id).toBe('library-formats')
+  })
+
+  it('replaces the retired Library Stats charts with the band and the new cards, hidden ones staying hidden', async () => {
+    setupAuth({
+      statisticsConfig: {
+        charts: [
+          ...chartEntries(RETIRED_LIBRARY_CHART_IDS),
+          { id: 'library-growth', order: RETIRED_LIBRARY_CHART_IDS.length, visible: false },
+          ...chartEntries(['reading-year']).map((entry) => ({ ...entry, order: RETIRED_LIBRARY_CHART_IDS.length + 1 })),
+        ],
+      },
+    })
+
+    const { useStatisticsConfig } = await import('./useStatisticsConfig')
+    const { DEFAULT_LIBRARY_CHART_ORDER } = await import('@bookorbit/types')
+    const { init, orderedLibraryCharts, visibleLibraryCharts } = useStatisticsConfig()
+    init()
+
+    const ids = orderedLibraryCharts.value.map((chart) => chart.id)
+    expect(ids).toEqual(['library-growth', ...DEFAULT_LIBRARY_CHART_ORDER.filter((id) => id !== 'library-growth')])
+    expect(visibleLibraryCharts.value.map((chart) => chart.id)).toEqual(DEFAULT_LIBRARY_CHART_ORDER.filter((id) => id !== 'library-growth'))
+  })
+
+  it('resets Library Stats to the band, Metadata health first and How it grew last', async () => {
+    setupAuth()
+
+    const { useStatisticsConfig } = await import('./useStatisticsConfig')
+    const { DEFAULT_LIBRARY_CHART_ORDER } = await import('@bookorbit/types')
+    const { init, resetToDefaults, toggleVisibility, orderedLibraryCharts } = useStatisticsConfig()
+    init()
+    toggleVisibility('metadata-health')
+    resetToDefaults()
+
+    expect(orderedLibraryCharts.value.map((chart) => chart.id)).toEqual(DEFAULT_LIBRARY_CHART_ORDER)
+    expect(orderedLibraryCharts.value.every((chart) => chart.visible)).toBe(true)
   })
 })

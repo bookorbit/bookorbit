@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronRight, LibraryBig } from '@lucide/vue'
+import { ChevronRight, LibraryBig, Newspaper } from '@lucide/vue'
 import { FORMAT_TO_GROUP, isComicFormat, type BookCard } from '@bookorbit/types'
 import BookCoverSurface from '../BookCoverSurface.vue'
 import BookTableChipsCell from './BookTableChipsCell.vue'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
+import { issueCountText } from '@/features/series/lib/magazine-summary'
 
 const props = defineProps<{
   book: BookCard
@@ -24,6 +25,14 @@ const collapsed = computed(() => props.book.collapsedSeries!)
 const seriesName = computed(() => props.book.seriesName ?? '')
 const readCount = computed(() => collapsed.value.readCount)
 const bookCount = computed(() => collapsed.value.bookCount)
+const isMagazine = computed(() => collapsed.value.kind === 'periodical')
+const rowIcon = computed(() => (isMagazine.value ? Newspaper : LibraryBig))
+const rowLabel = computed(() => (isMagazine.value ? t('magazines.card.row') : t('book.table.series.seriesRow')))
+const openLabel = computed(() => (isMagazine.value ? t('magazines.card.open') : t('book.tableView.openSeries')))
+const magazineLine = computed(() => {
+  const issues = issueCountText(t, bookCount.value, collapsed.value.firstYear, collapsed.value.lastYear)
+  return readCount.value > 0 ? `${issues} · ${t('book.collapsedSeries.readCount', { count: readCount.value })}` : issues
+})
 const coverIds = computed(() => collapsed.value.coverBookIds.filter((id) => id > 0).slice(0, 4))
 const primaryFile = computed(() => props.book.files.find((file) => file.role === 'primary') ?? props.book.files[0] ?? null)
 const isAudiobook = computed(() => primaryFile.value?.format != null && FORMAT_TO_GROUP[primaryFile.value.format] === 'audio')
@@ -44,11 +53,11 @@ function handleOpenSeries() {
   <div v-if="colId === 'lockRow'" class="flex h-6 w-6 items-center justify-center">
     <Tooltip>
       <TooltipTrigger as-child>
-        <span role="img" tabindex="0" :aria-label="t('book.table.series.seriesRow')" class="rounded-sm focus-visible:ring-2 focus-visible:ring-ring">
-          <LibraryBig :size="13" class="text-muted-foreground" aria-hidden="true" />
+        <span role="img" tabindex="0" :aria-label="rowLabel" class="rounded-sm focus-visible:ring-2 focus-visible:ring-ring">
+          <component :is="rowIcon" :size="13" class="text-muted-foreground" aria-hidden="true" />
         </span>
       </TooltipTrigger>
-      <TooltipContent>{{ t('book.table.series.seriesRow') }}</TooltipContent>
+      <TooltipContent>{{ rowLabel }}</TooltipContent>
     </Tooltip>
   </div>
 
@@ -89,6 +98,12 @@ function handleOpenSeries() {
     </div>
   </div>
 
+  <!-- Two lines inside the cover's height: name, issues, years and read count do not fit beside each other. -->
+  <div v-else-if="colId === 'title' && isMagazine" class="flex h-9 min-w-0 flex-col justify-center px-1" data-testid="magazine-title-cell">
+    <span class="block truncate text-sm/[18px] font-medium" :title="seriesName">{{ seriesName }}</span>
+    <span class="block truncate text-[11px]/[14px] text-muted-foreground">{{ magazineLine }}</span>
+  </div>
+
   <div v-else-if="colId === 'title'" class="flex items-center gap-2 min-w-0 h-full px-1">
     <span class="font-medium text-sm truncate block">{{ seriesName }}</span>
     <span class="text-xs text-muted-foreground shrink-0 mt-0.5">{{ t('book.table.series.bookCount', { count: bookCount }) }}</span>
@@ -104,14 +119,14 @@ function handleOpenSeries() {
       <TooltipTrigger as-child>
         <button
           type="button"
-          :aria-label="t('book.tableView.openSeries')"
+          :aria-label="openLabel"
           class="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           @click.stop="handleOpenSeries"
         >
           <ChevronRight :size="16" aria-hidden="true" />
         </button>
       </TooltipTrigger>
-      <TooltipContent>{{ t('book.tableView.openSeries') }}</TooltipContent>
+      <TooltipContent>{{ openLabel }}</TooltipContent>
     </Tooltip>
   </div>
 

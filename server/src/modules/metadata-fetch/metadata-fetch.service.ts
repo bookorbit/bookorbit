@@ -16,7 +16,7 @@ import { DEFAULT_CACHE_DIRECTIVE, type CacheDirective } from '../../common/provi
 import type { RequestUser } from '../../common/types/request-user';
 import { resolveTextMediaKind } from '../../common/utils/book-media.utils';
 import { ProviderOperationExecutor } from '../metadata-cache/provider-operation-executor.service';
-import { filterAndRank } from './candidate-relevance';
+import { filterAndRank, matchesAudibleId } from './candidate-relevance';
 import { MetadataFetchRepository, StoredProviderIdsRow } from './metadata-fetch.repository';
 import { ProviderIdStore } from './provider-ids/provider-id.store';
 import { ProviderRun, type RunOperation } from './metadata-provider-run';
@@ -263,7 +263,10 @@ export class MetadataFetchService {
     if (isIdentifiable(provider) && existingProviderId) {
       const lookup = await run.lookup(existingProviderId, params);
       if (lookup.value) {
-        const rankedLookup = filterAndRank([lookup.value], params, 1);
+        const rankedLookup =
+          params.preferStoredAudibleId && provider.key === MetadataProviderKey.AUDIBLE
+            ? [lookup.value].filter((candidate) => matchesAudibleId(candidate, existingProviderId))
+            : filterAndRank([lookup.value], params, 1);
         if (rankedLookup.length > 0) return withCacheInfo(rankedLookup, lookup);
       }
       if (lookup.stopped || params.existingProviderIdsOnly) return [];

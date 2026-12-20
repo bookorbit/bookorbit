@@ -7,11 +7,12 @@ function makeService() {
     findPrimaryFilesByBookIds: vi.fn(),
     findCards: vi.fn(),
     findCardsByBookIds: vi.fn(),
-    countWhere: vi.fn(),
+    countBooksAndWorks: vi.fn(),
     findLibraryIdsByBookIds: vi.fn(),
     findRecommendationTitlesByBookIds: vi.fn(),
     findById: vi.fn(),
     updateMetadataFields: vi.fn(),
+    findBookIdsWithStoryGuide: vi.fn(),
   };
   const service = new BookReadService(bookRepo as never);
   return { service, bookRepo };
@@ -61,13 +62,24 @@ describe('BookReadService', () => {
     const where = {} as never;
     const patch = { title: 'Updated' };
 
-    bookRepo.countWhere.mockResolvedValue(12);
+    bookRepo.countBooksAndWorks.mockResolvedValue({ bookCount: 12, workCount: 10 });
     bookRepo.updateMetadataFields.mockResolvedValue(undefined);
 
-    await expect(service.countWhere(where)).resolves.toBe(12);
-    expect(bookRepo.countWhere).toHaveBeenCalledWith(where);
+    await expect(service.countBooksAndWorks(where)).resolves.toEqual({ bookCount: 12, workCount: 10 });
+    expect(bookRepo.countBooksAndWorks).toHaveBeenCalledWith(where);
 
     await expect(service.updateMetadataFields(3, patch)).resolves.toBeUndefined();
     expect(bookRepo.updateMetadataFields).toHaveBeenCalledWith(3, patch);
+  });
+
+  it('marks the cards of books that have a story guide, with one lookup for the page', async () => {
+    const { service, bookRepo } = makeService();
+    bookRepo.findBookIdsWithStoryGuide.mockResolvedValue(new Set([2]));
+    const cards = [{ id: 1 }, { id: 2 }] as Array<{ id: number; hasStoryGuide?: true }>;
+
+    await service.attachCardGuides(cards as never);
+
+    expect(bookRepo.findBookIdsWithStoryGuide).toHaveBeenCalledExactlyOnceWith([1, 2]);
+    expect(cards.map((card) => card.hasStoryGuide)).toEqual([undefined, true]);
   });
 });

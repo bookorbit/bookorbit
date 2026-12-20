@@ -6,6 +6,14 @@ export interface RegexMetadataTask {
   inputPath?: string;
 }
 
+/** The engine hands the `issue` group on as text: reading it needs the shared package, which a worker cannot load. */
+export type RegexEngineFields = RegexMetadataFields & { issuePath?: string };
+
+export interface RegexMetadataWorkerMessage {
+  result: RegexMetadataPreview | 'ready';
+  cpuUsage?: NodeJS.CpuUsage;
+}
+
 /**
  * Shared-package values the worker needs. A worker thread resolves packages without the aliases the
  * server process runs under, so it must not import values from @bookorbit/types itself; the
@@ -82,8 +90,8 @@ function normalizeGroups(
   ruleIndex: number,
   diagnostics: RegexMetadataDiagnostic[],
   shared: RegexMetadataWorkerData,
-): RegexMetadataFields {
-  const metadata: RegexMetadataFields = {};
+): RegexEngineFields {
+  const metadata: RegexEngineFields = {};
   for (const [group, field, limit] of [
     ['title', 'title', 1000],
     ['series', 'seriesName', 200],
@@ -127,6 +135,8 @@ function normalizeGroups(
       metadata.publishedYear = Number(date.slice(0, 4));
     }
   }
+  const issuePath = groups.issue?.trim();
+  if (issuePath) metadata.issuePath = issuePath;
   return metadata;
 }
 

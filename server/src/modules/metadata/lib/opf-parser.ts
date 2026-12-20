@@ -1,10 +1,19 @@
 import { XMLParser } from 'fast-xml-parser';
 import { parseSeriesIndex } from '@bookorbit/types';
+import {
+  isAuthorCreator,
+  isNarratorCreator,
+  pickOpfIdentifier,
+  readCalibreSeriesIndex,
+  readCreatorRoles,
+  readOpfIdentifier,
+} from '../../../common/utils/opf-metadata.utils';
 import { parsePublishedDateKey, parsePublishedYear } from '../../../common/utils/published-date.utils';
-import { boundProviderId, type ProviderIdField } from '../../../common/utils/provider-id.utils';
 
 export interface ParsedOpf {
   title: string | null;
+  /** The Sort Title the file carries for its main title: an EPUB 3 `file-as` refinement, else Calibre's `calibre:title_sort`. */
+  sortTitle: string | null;
   subtitle: string | null;
   description: string | null;
   isbn10: string | null;
@@ -84,16 +93,6 @@ function getText(node: unknown): string {
   return '';
 }
 
-function parseIsbn(raw: string): {
-  isbn10: string | null;
-  isbn13: string | null;
-} {
-  const digits = raw.replace(/[^\dX]/gi, '');
-  if (digits.length === 13) return { isbn10: null, isbn13: digits };
-  if (digits.length === 10) return { isbn10: digits, isbn13: null };
-  return { isbn10: null, isbn13: null };
-}
-
 function parseYear(raw: string): number | null {
   return parsePublishedYear(raw) ?? null;
 }
@@ -102,15 +101,6 @@ function parseNumber(raw: string | null): number | null {
   if (!raw) return null;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? parsed : null;
-}
-
-function parseCalibreSeriesIndex(raw: string): string | null {
-  const parsed = parseSeriesIndex(raw);
-  if (parsed === null) return null;
-
-  // Calibre serializes whole-number series positions with a single `.0`; other
-  // fractional digits are exact user-facing labels and must remain untouched.
-  return /^\d+\.0$/.test(parsed) ? parsed.slice(0, -2) : parsed;
 }
 
 function parseBookOrbitTags(raw: string | null): string[] {
@@ -125,79 +115,6 @@ function parseBookOrbitTags(raw: string | null): string[] {
       .map((item) => item.trim())
       .filter(Boolean);
   }
-}
-
-type ProviderKey =
-  'google' | 'amazon' | 'goodreads' | 'hardcover' | 'hardcoverEdition' | 'openlibrary' | 'ranobedb' | 'kobo' | 'lubimyczytac' | 'aladin' | 'itunes';
-
-// Calibre 9.x (opf3) writes provider identifiers as bare `prefix:value` text inside <dc:identifier>.
-// Only these known prefixes are recognized, as a lowest-priority fallback after opf:scheme and urn:.
-const PREFIX_TO_PROVIDER: Record<string, ProviderKey> = {
-  amazon: 'amazon',
-  asin: 'amazon',
-  'mobi-asin': 'amazon',
-  goodreads: 'goodreads',
-  google: 'google',
-  openlibrary: 'openlibrary',
-  hardcover: 'hardcover',
-  hardcover_edition: 'hardcoverEdition',
-  'hardcover-edition': 'hardcoverEdition',
-  hardcoveredition: 'hardcoverEdition',
-  kobo: 'kobo',
-  itunes: 'itunes',
-  lubimyczytac: 'lubimyczytac',
-  ranobedb: 'ranobedb',
-  aladin: 'aladin',
-};
-
-const PROVIDER_PREFIXES: Record<ProviderKey, readonly string[]> = {
-  amazon: ['urn:amazon:', 'amazon:', 'asin:', 'mobi-asin:'],
-  google: ['urn:google:', 'google:'],
-  goodreads: ['urn:goodreads:', 'goodreads:'],
-  hardcover: ['urn:hardcover:', 'hardcover:'],
-  hardcoverEdition: ['urn:hardcover_edition:', 'hardcover_edition:', 'hardcover-edition:', 'hardcoveredition:'],
-  openlibrary: ['urn:openlibrary:', 'openlibrary:'],
-  ranobedb: ['urn:ranobedb:', 'ranobedb:'],
-  kobo: ['urn:kobo:', 'kobo:'],
-  lubimyczytac: ['urn:lubimyczytac:', 'lubimyczytac:'],
-  aladin: ['urn:aladin:', 'aladin:'],
-  itunes: ['urn:itunes:', 'itunes:'],
-};
-
-const PROVIDER_ID_FIELD: Record<ProviderKey, ProviderIdField> = {
-  google: 'googleBooksId',
-  amazon: 'amazonId',
-  goodreads: 'goodreadsId',
-  hardcover: 'hardcoverId',
-  hardcoverEdition: 'hardcoverEditionId',
-  openlibrary: 'openLibraryId',
-  ranobedb: 'ranobedbId',
-  kobo: 'koboId',
-  lubimyczytac: 'lubimyczytacId',
-  aladin: 'aladinId',
-  itunes: 'itunesId',
-};
-
-function normalizeProviderId(provider: ProviderKey, raw: string): string | null {
-  const value = raw.trim();
-  if (!value) return null;
-
-  const lower = value.toLowerCase();
-  for (const prefix of PROVIDER_PREFIXES[provider]) {
-    if (lower.startsWith(prefix)) {
-      return bound(provider, value.slice(prefix.length).trim() || null);
-    }
-  }
-
-  return bound(provider, value);
-}
-
-// An OPF is untrusted input: a scheme attribute only claims what a value is. Anything that cannot
-// fit the column is not the identifier it claims to be, so it is dropped here rather than left to
-// fail the metadata write or reappear as a 400 the next time the user saves the book by hand.
-function bound(provider: ProviderKey, value: string | null): string | null {
-  if (value === null) return null;
-  return boundProviderId(PROVIDER_ID_FIELD[provider], value) ?? null;
 }
 
 // Calibre stores custom-column values in a `calibre:user_metadata` JSON blob keyed by column name,
@@ -242,19 +159,6 @@ function parseCalibreUserMetadata(raw: string | null): { pageCount: number | nul
   return { pageCount, subtitle, extraTags };
 }
 
-// MARC relator `nrt`, plus the spelled-out word some writers emit instead of the code.
-const NARRATOR_ROLES = new Set(['nrt', 'narrator']);
-
-function normalizeCreatorRole(role: string | null | undefined): string {
-  if (!role) return '';
-  const trimmed = role.trim().toLowerCase();
-  if (!trimmed) return '';
-  const pathParts = trimmed.split('/');
-  const withoutPath = pathParts[pathParts.length - 1] ?? trimmed;
-  const colonParts = withoutPath.split(':');
-  return colonParts[colonParts.length - 1] ?? withoutPath;
-}
-
 // Build a map of id → array of refining meta nodes (EPUB 3).
 function buildRefineMap(metas: unknown[]): Map<string, unknown[]> {
   const map = new Map<string, unknown[]>();
@@ -287,6 +191,27 @@ function getRefineValues(refines: Map<string, unknown[]>, id: string, property: 
     if (m['@_property'] === property) values.push(getText(m));
   }
   return values;
+}
+
+function readMainTitleSortTitle(titleNode: unknown, refines: Map<string, unknown[]>, idCounts: Map<string, number>): string | null {
+  if (typeof titleNode !== 'object' || titleNode === null) return null;
+  const id = (titleNode as Record<string, unknown>)['@_id'];
+  if (typeof id !== 'string' || !id || idCounts.get(id) !== 1) return null;
+  if (getRefineValues(refines, id, 'title-type').includes('subtitle')) return null;
+  return getRefineValues(refines, id, 'file-as').find(Boolean) ?? null;
+}
+
+/** How many metadata elements declare each `id`; a refinement cannot name one element when an id is shared. */
+function countElementIds(metadata: Record<string, unknown>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const value of Object.values(metadata)) {
+    for (const node of toArray(value)) {
+      if (typeof node !== 'object' || node === null) continue;
+      const id = (node as Record<string, unknown>)['@_id'];
+      if (typeof id === 'string' && id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+  return counts;
 }
 
 export function parseOpf(xml: string): ParsedOpf {
@@ -326,10 +251,12 @@ export function parseOpf(xml: string): ParsedOpf {
   // ── Titles ─────────────────────────────────────────────────────────────────
   let title: string | null = null;
   let subtitle: string | null = null;
+  let mainTitleNode: unknown = null;
 
   const rawTitles = toArray(metadata['title']);
   if (rawTitles.length === 1) {
-    title = getText(rawTitles[0]);
+    mainTitleNode = rawTitles[0];
+    title = getText(mainTitleNode);
   } else if (rawTitles.length > 1) {
     // EPUB 3: look for title-type refinements.
     for (const t of rawTitles) {
@@ -337,13 +264,25 @@ export function parseOpf(xml: string): ParsedOpf {
       const id = mo['@_id'] as string | undefined;
       const type = id ? getRefineValue(refineMap, id, 'title-type') : null;
       if (type === 'subtitle') subtitle = getText(t);
-      else title ??= getText(t);
+      else if (title === null) {
+        mainTitleNode = t;
+        title = getText(t);
+      }
     }
-    title ??= getText(rawTitles[0]);
+    if (title === null) {
+      mainTitleNode = rawTitles[0];
+      title = getText(mainTitleNode);
+    }
   }
   if (title) title = titleFromFileName(title);
   subtitle ??= namedMeta('bookorbit:subtitle');
   subtitle ??= calibreUser.subtitle;
+
+  // ── Sort title ─────────────────────────────────────────────────────────────
+  // Only the element the parser took as the main title can carry it: a `file-as` that refines the
+  // subtitle, a creator, or nothing says nothing about this title, and an id several elements share
+  // does not identify one of them.
+  const sortTitle = readMainTitleSortTitle(mainTitleNode, refineMap, countElementIds(metadata)) ?? namedMeta('calibre:title_sort');
 
   // ── Authors and narrators ──────────────────────────────────────────────────
   const authors: { name: string; sortName: string | null }[] = [];
@@ -353,7 +292,7 @@ export function parseOpf(xml: string): ParsedOpf {
   // A roleless <dc:creator> is an author by EPUB 2 convention, but a roleless <dc:contributor> is
   // not: contributors carry packaging tools (`bkp`) and other incidentals, so only an explicit
   // narrator role is taken from them.
-  const collectPerson = (node: unknown, defaults: { role: string; allowAuthor: boolean }): void => {
+  const collectPerson = (node: unknown, allowAuthor: boolean): void => {
     const mo = (typeof node === 'object' && node !== null ? node : {}) as Record<string, unknown>;
     const name = getText(node);
     if (!name) return;
@@ -363,9 +302,9 @@ export function parseOpf(xml: string): ParsedOpf {
     const roles3 = id ? getRefineValues(refineMap, id, 'role') : [];
     // EPUB 2: opf:role attribute
     const role2 = (mo['@_opf:role'] ?? mo['@_role']) as string | undefined;
-    const roles = (roles3.length > 0 ? roles3 : [role2 ?? defaults.role]).map(normalizeCreatorRole).filter(Boolean);
+    const roles = readCreatorRoles(roles3, role2);
 
-    if (roles.some((role) => NARRATOR_ROLES.has(role))) {
+    if (isNarratorCreator(roles)) {
       const key = name.toLowerCase();
       if (!seenNarrators.has(key)) {
         seenNarrators.add(key);
@@ -373,8 +312,7 @@ export function parseOpf(xml: string): ParsedOpf {
       }
     }
 
-    if (!defaults.allowAuthor) return;
-    if (roles.length > 0 && !roles.includes('aut')) return; // skip editors, illustrators, etc.
+    if (!allowAuthor || !isAuthorCreator(roles)) return; // skip editors, illustrators, etc.
 
     // EPUB 3: file-as via refines; EPUB 2: opf:file-as attribute
     const sortName = (id ? getRefineValue(refineMap, id, 'file-as') : null) ?? ((mo['@_opf:file-as'] ?? mo['@_file-as'] ?? null) as string | null);
@@ -382,111 +320,17 @@ export function parseOpf(xml: string): ParsedOpf {
     authors.push({ name, sortName: sortName?.trim() || null });
   };
 
-  for (const creator of toArray(metadata['creator'])) collectPerson(creator, { role: 'aut', allowAuthor: true });
-  for (const contributor of toArray(metadata['contributor'])) collectPerson(contributor, { role: '', allowAuthor: false });
+  for (const creator of toArray(metadata['creator'])) collectPerson(creator, true);
+  for (const contributor of toArray(metadata['contributor'])) collectPerson(contributor, false);
 
   // ── Identifiers → ISBN + provider IDs ─────────────────────────────────────
-  let isbn10: string | null = null;
-  let isbn13: string | null = null;
-
-  // Two-pass collection: opf:scheme-based identifiers take priority over urn:-based ones
-  // regardless of document order. Collect both sets first, then resolve.
-  let schemeGoogleBooksId: string | null = null;
-  let schemeGoodreadsId: string | null = null;
-  let schemeAmazonId: string | null = null;
-  let schemeHardcoverId: string | null = null;
-  let schemeHardcoverEditionId: string | null = null;
-  let schemeOpenLibraryId: string | null = null;
-  let schemeRanobedbId: string | null = null;
-  let schemeKoboId: string | null = null;
-  let schemeLubimyczytacId: string | null = null;
-  let schemeAladinId: string | null = null;
-  let schemeItunesId: string | null = null;
-
-  let urnGoogleBooksId: string | null = null;
-  let urnGoodreadsId: string | null = null;
-  let urnAmazonId: string | null = null;
-  let urnHardcoverId: string | null = null;
-  let urnHardcoverEditionId: string | null = null;
-  let urnOpenLibraryId: string | null = null;
-  let urnRanobedbId: string | null = null;
-  let urnKoboId: string | null = null;
-  let urnLubimyczytacId: string | null = null;
-  let urnAladinId: string | null = null;
-  let urnItunesId: string | null = null;
-
-  // Calibre prefix:value identifiers have the lowest priority, after scheme and urn.
-  const prefixIds: Partial<Record<ProviderKey, string>> = {};
-
-  for (const ident of toArray(metadata['identifier'])) {
+  const identifiers = toArray(metadata['identifier']).flatMap((ident) => {
     const mo = (typeof ident === 'object' && ident !== null ? ident : {}) as Record<string, unknown>;
-    const scheme = ((mo['@_opf:scheme'] ?? mo['@_scheme'] ?? '') as string).toLowerCase().trim();
-    const value = getText(ident);
-    if (!value) continue;
-    const lowerValue = value.toLowerCase();
+    return readOpfIdentifier((mo['@_opf:scheme'] ?? mo['@_scheme'] ?? '') as string, getText(ident));
+  });
 
-    const looksLikeBareIsbn = scheme === '' && /^[\d\s-]{9,17}$/.test(value) && /^\d{9}[\dX]$|^\d{13}$/.test(value.replace(/[\s-]/g, ''));
-    if (scheme === 'isbn' || lowerValue.includes('isbn') || looksLikeBareIsbn) {
-      const parsed = parseIsbn(value);
-      isbn10 ??= parsed.isbn10;
-      isbn13 ??= parsed.isbn13;
-    }
-
-    // opf:scheme-based provider identifiers (preferred format)
-    if (scheme === 'google') schemeGoogleBooksId ??= normalizeProviderId('google', value);
-    if (scheme === 'amazon') schemeAmazonId ??= normalizeProviderId('amazon', value);
-    if (scheme === 'goodreads') schemeGoodreadsId ??= normalizeProviderId('goodreads', value);
-    if (scheme === 'hardcover') schemeHardcoverId ??= normalizeProviderId('hardcover', value);
-    if (scheme === 'hardcover_edition' || scheme === 'hardcover-edition' || scheme === 'hardcoveredition') {
-      schemeHardcoverEditionId ??= normalizeProviderId('hardcoverEdition', value);
-    }
-    if (scheme === 'openlibrary') schemeOpenLibraryId ??= normalizeProviderId('openlibrary', value);
-    if (scheme === 'ranobedb') schemeRanobedbId ??= normalizeProviderId('ranobedb', value);
-    if (scheme === 'kobo') schemeKoboId ??= normalizeProviderId('kobo', value);
-    if (scheme === 'lubimyczytac') schemeLubimyczytacId ??= normalizeProviderId('lubimyczytac', value);
-    if (scheme === 'aladin') schemeAladinId ??= normalizeProviderId('aladin', value);
-    if (scheme === 'itunes') schemeItunesId ??= normalizeProviderId('itunes', value);
-
-    // urn:-prefixed provider identifiers (legacy / backward-compat)
-    if (lowerValue.startsWith('urn:goodreads:')) urnGoodreadsId ??= normalizeProviderId('goodreads', value);
-    if (lowerValue.startsWith('urn:amazon:')) urnAmazonId ??= normalizeProviderId('amazon', value);
-    if (lowerValue.startsWith('urn:hardcover:')) urnHardcoverId ??= normalizeProviderId('hardcover', value);
-    if (lowerValue.startsWith('urn:hardcover_edition:')) urnHardcoverEditionId ??= normalizeProviderId('hardcoverEdition', value);
-    if (lowerValue.startsWith('urn:hardcover-edition:')) urnHardcoverEditionId ??= normalizeProviderId('hardcoverEdition', value);
-    if (lowerValue.startsWith('urn:google:')) urnGoogleBooksId ??= normalizeProviderId('google', value);
-    if (lowerValue.startsWith('urn:openlibrary:')) urnOpenLibraryId ??= normalizeProviderId('openlibrary', value);
-    if (lowerValue.startsWith('urn:ranobedb:')) urnRanobedbId ??= normalizeProviderId('ranobedb', value);
-    if (lowerValue.startsWith('urn:kobo:')) urnKoboId ??= normalizeProviderId('kobo', value);
-    if (lowerValue.startsWith('urn:lubimyczytac:')) urnLubimyczytacId ??= normalizeProviderId('lubimyczytac', value);
-    if (lowerValue.startsWith('urn:aladin:')) urnAladinId ??= normalizeProviderId('aladin', value);
-    if (lowerValue.startsWith('urn:itunes:')) urnItunesId ??= normalizeProviderId('itunes', value);
-
-    // Calibre prefix:value only applies when there is no opf:scheme attribute and the value is not a urn.
-    if (scheme === '' && !lowerValue.startsWith('urn:')) {
-      const colon = value.indexOf(':');
-      if (colon > 0) {
-        const provider = PREFIX_TO_PROVIDER[value.slice(0, colon).toLowerCase()];
-        if (provider) {
-          const id = normalizeProviderId(provider, value);
-          if (id) prefixIds[provider] ??= id;
-        }
-      }
-    }
-  }
-
-  // Priority: opf:scheme, then urn:, then Calibre prefix:value.
-  const googleBooksId = schemeGoogleBooksId ?? urnGoogleBooksId ?? prefixIds.google ?? null;
-  const goodreadsId = schemeGoodreadsId ?? urnGoodreadsId ?? prefixIds.goodreads ?? null;
-  const amazonId = schemeAmazonId ?? urnAmazonId ?? prefixIds.amazon ?? null;
-  const hardcoverId = schemeHardcoverId ?? urnHardcoverId ?? prefixIds.hardcover ?? null;
-  const hardcoverEditionId = schemeHardcoverEditionId ?? urnHardcoverEditionId ?? prefixIds.hardcoverEdition ?? null;
-  const openLibraryId = schemeOpenLibraryId ?? urnOpenLibraryId ?? prefixIds.openlibrary ?? null;
-  const ranobedbId = schemeRanobedbId ?? urnRanobedbId ?? prefixIds.ranobedb ?? null;
-  const koboId = schemeKoboId ?? urnKoboId ?? prefixIds.kobo ?? null;
-  const lubimyczytacId = schemeLubimyczytacId ?? urnLubimyczytacId ?? prefixIds.lubimyczytac ?? null;
-  const aladinId = schemeAladinId ?? urnAladinId ?? prefixIds.aladin ?? null;
-  const itunesId = schemeItunesId ?? urnItunesId ?? prefixIds.itunes ?? null;
-
+  const isbn13 = pickOpfIdentifier(identifiers, 'isbn13');
+  let isbn10 = pickOpfIdentifier(identifiers, 'isbn10');
   isbn10 ??= propertyMeta('bookorbit:isbn10') ?? namedMeta('bookorbit:isbn10');
 
   // ── Genres and tags ────────────────────────────────────────────────────────
@@ -503,7 +347,7 @@ export function parseOpf(xml: string): ParsedOpf {
   let seriesIndex: string | null = null;
   const rawSeriesIdx = namedMeta('calibre:series_index');
   if (rawSeriesIdx) {
-    seriesIndex = parseCalibreSeriesIndex(rawSeriesIdx);
+    seriesIndex = readCalibreSeriesIndex(rawSeriesIdx);
   }
 
   if (!seriesName) {
@@ -526,8 +370,8 @@ export function parseOpf(xml: string): ParsedOpf {
   // ── Scalar fields ──────────────────────────────────────────────────────────
   const descriptionNode = toArray(metadata['description'])[0];
   const description = getText(descriptionNode) || null;
-  const publisher = getText(metadata['publisher']) || null;
-  const language = getText(metadata['language']) || null;
+  const publisher = getText(toArray(metadata['publisher'])[0]) || null;
+  const language = getText(toArray(metadata['language'])[0]) || null;
 
   const rawDate = toArray(metadata['date'])[0];
   const rawDateText = rawDate ? getText(rawDate) : null;
@@ -588,6 +432,7 @@ export function parseOpf(xml: string): ParsedOpf {
 
   return {
     title: title || null,
+    sortTitle,
     subtitle: subtitle || null,
     description,
     isbn10,
@@ -604,17 +449,17 @@ export function parseOpf(xml: string): ParsedOpf {
     narrators,
     genres,
     tags,
-    googleBooksId,
-    goodreadsId,
-    amazonId,
-    hardcoverId,
-    hardcoverEditionId,
-    openLibraryId,
-    ranobedbId,
-    koboId,
-    lubimyczytacId,
-    aladinId,
-    itunesId,
+    googleBooksId: pickOpfIdentifier(identifiers, 'googleBooksId'),
+    goodreadsId: pickOpfIdentifier(identifiers, 'goodreadsId'),
+    amazonId: pickOpfIdentifier(identifiers, 'amazonId'),
+    hardcoverId: pickOpfIdentifier(identifiers, 'hardcoverId'),
+    hardcoverEditionId: pickOpfIdentifier(identifiers, 'hardcoverEditionId'),
+    openLibraryId: pickOpfIdentifier(identifiers, 'openLibraryId'),
+    ranobedbId: pickOpfIdentifier(identifiers, 'ranobedbId'),
+    koboId: pickOpfIdentifier(identifiers, 'koboId'),
+    lubimyczytacId: pickOpfIdentifier(identifiers, 'lubimyczytacId'),
+    aladinId: pickOpfIdentifier(identifiers, 'aladinId'),
+    itunesId: pickOpfIdentifier(identifiers, 'itunesId'),
     customMetadata,
     coverHref,
     renditionLayout: propertyMeta('rendition:layout'),

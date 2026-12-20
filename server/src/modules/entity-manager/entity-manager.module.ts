@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AuthorsModule } from '../authors/authors.module';
 import { FileWriteModule } from '../file-write/file-write.module';
 import { LibraryModule } from '../library/library.module';
+import { UserPreferencesModule } from '../user-preferences/user-preferences.module';
 import { MetadataScoreModule } from '../metadata-score/metadata-score.module';
 import { EntityManagerController } from './entity-manager.controller';
 import { EntityManagerRepository } from './entity-manager.repository';
@@ -17,7 +18,7 @@ import { SeriesStrategy } from './strategies/series.strategy';
 import { TagStrategy } from './strategies/tag.strategy';
 
 @Module({
-  imports: [AuthorsModule, FileWriteModule, LibraryModule, MetadataScoreModule],
+  imports: [AuthorsModule, FileWriteModule, LibraryModule, MetadataScoreModule, UserPreferencesModule],
   controllers: [EntityManagerController],
   providers: [
     EntityManagerService,

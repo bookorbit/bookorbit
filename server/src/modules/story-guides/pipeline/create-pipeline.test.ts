@@ -18,7 +18,7 @@ describe('createStoryGuidePipeline', () => {
 
   it('keeps the pipeline name within the 40 characters a job and an artifact row hold', () => {
     expect(name.length).toBeLessThanOrEqual(40);
-    expect(name.split('.').slice(-2)).toEqual(['su1', `as${pipeline.assembleVersion}`]);
+    expect(name.split('.').slice(-2)).toEqual(['su2', `as${pipeline.assembleVersion}`]);
   });
 
   it('shortens every step to two letters no other step or the assembly shares', () => {

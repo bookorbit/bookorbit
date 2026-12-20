@@ -1,10 +1,21 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, gt, inArray, like, lt, sql } from 'drizzle-orm';
+import { AUDIO_FORMAT_LIST } from '@bookorbit/types';
+import { and, eq, gt, inArray, isNotNull, isNull, like, lt, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { preserveOutgoingChapters } from '../../../db/preserve-audiobook-revision';
 import { DB } from '../../../db';
 import { refreshPrimaryAuthorSortNamesForAuthors, refreshPrimaryAuthorSortNamesForBooks } from '../../../db/book-author-sort-key';
+import {
+  applyEmbeddedSeriesSortNames,
+  applyEmbeddedSortTitles,
+  captureSortInputs,
+  refreshSortTitlesForBooks,
+  touchesSortInputs,
+  type EmbeddedSeriesSortName,
+  type EmbeddedSortTitle,
+} from '../../../db/book-sort-title';
+import { touchesPublishedDate, withIssueDetails } from '../../../common/utils/published-date-precision.utils';
 import * as schema from '../../../db/schema';
 import { SeriesIdentityService } from '../../../common/services/series-identity.service';
 import { SeriesMembershipService } from '../../../common/services/series-membership.service';
@@ -15,11 +26,16 @@ import {
   type ReadingDailyStatsSegment,
 } from '../../../common/utils/reading-daily-stats.utils';
 import { resolveTimeZone } from '../../../common/utils/timezone.utils';
-import { type TargetBookFile, uniqueNumbers } from './executor-utils';
+import { importedReadingSessionPrefix, type TargetBookFile, uniqueNumbers } from './executor-utils';
 
 type Db = NodePgDatabase<typeof schema>;
 
 const BATCH_CHUNK_SIZE = 500;
+
+type ImportedBookMetadata = Partial<typeof schema.bookMetadata.$inferInsert> & {
+  embeddedSortTitle?: string;
+  embeddedSeriesSortName?: string;
+};
 
 type UserBookStatusMergeItem = Omit<typeof schema.userBookStatus.$inferInsert, 'updatedAt'> & {
   sourceUpdatedAt: Date | null;
@@ -95,6 +111,12 @@ function bookMetadataConflictSet(item: Record<string, unknown>): Record<string, 
       set[property] = sql.raw(`excluded.${column}`);
     }
   }
+  if (set.publishedDate !== undefined) {
+    // An imported date says nothing about its precision, so one that replaces another drops the old one's.
+    const unchanged = sql.raw('book_metadata.published_date IS NOT DISTINCT FROM excluded.published_date');
+    set.publishedDatePrecision = sql`CASE WHEN ${unchanged} THEN book_metadata.published_date_precision END`;
+    set.issueEndDate = sql`CASE WHEN ${unchanged} THEN book_metadata.issue_end_date END`;
+  }
   set.updatedAt = sql`now()`;
   return set;
 }
@@ -121,16 +143,25 @@ export class MigrationImportRepository {
   async upsertBookMetadata(bookId: number, values: Partial<typeof schema.bookMetadata.$inferInsert>): Promise<void> {
     if (!this.inTransaction && Object.prototype.hasOwnProperty.call(values, 'chapters'))
       return this.withTransaction((repo) => repo.upsertBookMetadata(bookId, values));
+    const before = touchesSortInputs(values) ? await captureSortInputs(this.db, [bookId]) : undefined;
     const shouldSyncSeries =
       Object.prototype.hasOwnProperty.call(values, 'seriesName') || Object.prototype.hasOwnProperty.call(values, 'seriesIndex');
-    const patch = await preserveOutgoingChapters(this.db, bookId, (await this.seriesIdentity?.resolveMetadataPatch(values, this.db)) ?? values, true);
+    const patch = await preserveOutgoingChapters(
+      this.db,
+      bookId,
+      (await this.seriesIdentity?.resolveMetadataPatch(values, this.db, { bookIds: [bookId] })) ?? values,
+      true,
+    );
     await this.db
       .insert(schema.bookMetadata)
       .values({ bookId, ...patch })
-      .onConflictDoUpdate({ target: schema.bookMetadata.bookId, set: patch });
+      .onConflictDoUpdate({ target: schema.bookMetadata.bookId, set: withIssueDetails(patch) });
     if (shouldSyncSeries) {
       await this.seriesMemberships?.syncPrimaryFromMetadata(bookId, this.db);
+    } else if (touchesPublishedDate(values)) {
+      await this.seriesMemberships?.syncOrderDates([bookId], this.db);
     }
+    if (before) await refreshSortTitlesForBooks(this.db, [bookId], before);
   }
 
   // --- Authors ---
@@ -234,15 +265,19 @@ export class MigrationImportRepository {
       });
   }
 
+  /** Clears the stars. A row holding CAWPILE scores keeps them, and its `updatedAt`, with no stars. */
   async clearUserBookRatings(userIds: number[], bookIds: number[]): Promise<void> {
     const targetUserIds = uniqueNumbers(userIds);
     const targetBookIds = uniqueNumbers(bookIds);
     if (targetUserIds.length === 0 || targetBookIds.length === 0) return;
     for (const userBatch of chunk(targetUserIds, BATCH_CHUNK_SIZE)) {
       for (const bookBatch of chunk(targetBookIds, BATCH_CHUNK_SIZE)) {
+        const pairs = and(inArray(schema.userBookRatings.userId, userBatch), inArray(schema.userBookRatings.bookId, bookBatch));
+        await this.db.delete(schema.userBookRatings).where(and(pairs, isNull(schema.userBookRatings.cawpileVariant)));
         await this.db
-          .delete(schema.userBookRatings)
-          .where(and(inArray(schema.userBookRatings.userId, userBatch), inArray(schema.userBookRatings.bookId, bookBatch)));
+          .update(schema.userBookRatings)
+          .set({ rating: null, ratingExact: null, updatedAt: schema.userBookRatings.updatedAt })
+          .where(and(pairs, isNotNull(schema.userBookRatings.cawpileVariant)));
       }
     }
   }
@@ -373,16 +408,25 @@ export class MigrationImportRepository {
 
   // --- Batch operations ---
 
-  async batchUpsertBookMetadata(items: Array<{ bookId: number } & Partial<typeof schema.bookMetadata.$inferInsert>>): Promise<void> {
+  async batchUpsertBookMetadata(items: Array<{ bookId: number } & ImportedBookMetadata>): Promise<void> {
     if (items.length === 0) return;
     if (!this.inTransaction && items.some((item) => Object.prototype.hasOwnProperty.call(item, 'chapters')))
       return this.withTransaction((repo) => repo.batchUpsertBookMetadata(items));
+    const seriesSortNames = new Map<number, EmbeddedSeriesSortName>();
     for (const batch of chunk(items, BATCH_CHUNK_SIZE)) {
-      for (const item of batch) {
+      const sortInputIds = batch.filter(touchesSortInputs).map((item) => item.bookId);
+      const before = await captureSortInputs(this.db, sortInputIds);
+      const sortTitles: EmbeddedSortTitle[] = [];
+      for (const { embeddedSortTitle, embeddedSeriesSortName, ...item } of batch) {
         const shouldSyncSeries =
           Object.prototype.hasOwnProperty.call(item, 'seriesName') || Object.prototype.hasOwnProperty.call(item, 'seriesIndex');
         const patch = {
-          ...(await preserveOutgoingChapters(this.db, item.bookId, (await this.seriesIdentity?.resolveMetadataPatch(item, this.db)) ?? item, true)),
+          ...(await preserveOutgoingChapters(
+            this.db,
+            item.bookId,
+            (await this.seriesIdentity?.resolveMetadataPatch(item, this.db, { bookIds: [item.bookId] })) ?? item,
+            true,
+          )),
           bookId: item.bookId,
         };
         const set = bookMetadataConflictSet(patch);
@@ -391,10 +435,18 @@ export class MigrationImportRepository {
           set,
         });
         if (shouldSyncSeries) {
-          await this.seriesMemberships?.syncPrimaryFromMetadata(item.bookId, this.db);
+          const memberships = await this.seriesMemberships?.syncPrimaryFromMetadata(item.bookId, this.db);
+          const seriesId = memberships?.[0]?.seriesId;
+          if (seriesId !== undefined && embeddedSeriesSortName) seriesSortNames.set(seriesId, { seriesId, sortName: embeddedSeriesSortName });
+        } else if (touchesPublishedDate(item)) {
+          await this.seriesMemberships?.syncOrderDates([item.bookId], this.db);
         }
+        if (embeddedSortTitle) sortTitles.push({ bookId: item.bookId, sortTitle: embeddedSortTitle });
       }
+      await refreshSortTitlesForBooks(this.db, sortInputIds, before);
+      await applyEmbeddedSortTitles(this.db, sortTitles);
     }
+    await applyEmbeddedSeriesSortNames(this.db, [...seriesSortNames.values()]);
   }
 
   async batchDeleteBookAuthors(bookIds: number[]): Promise<void> {
@@ -717,6 +769,8 @@ export class MigrationImportRepository {
             bookFileId: sql`excluded.book_file_id`,
             bookId: sql`excluded.book_id`,
             source: sql`excluded.source`,
+            sessionType: sql`case when excluded.session_type = 'listen' and ${schema.readingSessions.sessionType} = 'read'
+              then excluded.session_type else ${schema.readingSessions.sessionType} end`,
             startedAt: sql`excluded.started_at`,
             endedAt: sql`excluded.ended_at`,
             durationSeconds: sql`excluded.duration_seconds`,
@@ -729,6 +783,35 @@ export class MigrationImportRepository {
     for (const group of affectedDaysByUserLibrary.values()) {
       await this.recomputeReadingDailyStats(group.userId, group.libraryId, [...group.days], group.timeZone);
     }
+  }
+
+  async repairAudiobookshelfSessionTypesBatch(afterId: number): Promise<{ nextCursor: number | null; updated: number }> {
+    const { readingSessions, bookFiles } = schema;
+    const legacySession = and(
+      eq(readingSessions.sessionType, 'read'),
+      eq(readingSessions.source, 'web'),
+      like(readingSessions.sessionId, `${importedReadingSessionPrefix('audiobookshelf')}%`),
+    );
+    const format = sql<string | null>`lower(coalesce(${bookFiles.format}, ${readingSessions.fileFormatSnapshot}))`;
+    // Audiobookshelf imported only playback sessions, even when no target file could be matched.
+    const candidates = await this.db
+      .select({ id: readingSessions.id })
+      .from(readingSessions)
+      .leftJoin(bookFiles, eq(readingSessions.bookFileId, bookFiles.id))
+      .where(and(gt(readingSessions.id, afterId), legacySession, or(isNull(format), inArray(format, AUDIO_FORMAT_LIST))))
+      .orderBy(readingSessions.id)
+      .limit(BATCH_CHUNK_SIZE);
+
+    const last = candidates.at(-1);
+    if (!last) return { nextCursor: null, updated: 0 };
+
+    const ids = candidates.map(({ id }) => id);
+    const result = await this.db
+      .update(readingSessions)
+      .set({ sessionType: 'listen' })
+      .where(and(legacySession, inArray(readingSessions.id, ids)));
+    const nextCursor = candidates.length === BATCH_CHUNK_SIZE ? last.id : null;
+    return { nextCursor, updated: result.rowCount ?? 0 };
   }
 
   async batchInsertBookmarks(items: Array<typeof schema.bookmarks.$inferInsert>): Promise<void> {

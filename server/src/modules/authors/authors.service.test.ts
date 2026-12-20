@@ -43,6 +43,8 @@ describe('AuthorsService', () => {
     findById: vi.fn(),
     findBookIdsPage: vi.fn(),
     buildBooksWhere: vi.fn(),
+    buildBookOrderBy: vi.fn(),
+    buildVisibleBooksWhere: vi.fn(),
     updateAuthorById: vi.fn(),
     findVisibleAuthorIds: vi.fn(),
     countDistinctBooks: vi.fn(),
@@ -59,7 +61,10 @@ describe('AuthorsService', () => {
   const bookReadService = {
     findCardsByBookIds: vi.fn(),
     findCardsCollapsed: vi.fn(),
-    countWhere: vi.fn(),
+    findCardsLinkCollapsed: vi.fn(),
+    attachCardLinks: vi.fn(),
+    attachCardGuides: vi.fn(),
+    countBooksAndWorks: vi.fn(),
   };
 
   const libraryService = {
@@ -70,7 +75,6 @@ describe('AuthorsService', () => {
   const authorMetadataFetchService = {
     listProviders: vi.fn(),
     search: vi.fn(),
-    lookupById: vi.fn(),
     lookupByIdDetailed: vi.fn(),
     stream: vi.fn(),
     quickSearch: vi.fn(),
@@ -102,6 +106,9 @@ describe('AuthorsService', () => {
   const metadataScoreService = {
     calculateAndSaveMany: vi.fn(),
   };
+  const bookChanges = { notify: vi.fn() };
+  const userPreferences = { getTitleOrderMode: vi.fn() };
+  const coverStore = { enrichCardFaces: vi.fn(), versionsFor: vi.fn() };
 
   let service: AuthorsService;
 
@@ -117,8 +124,13 @@ describe('AuthorsService', () => {
       enrichmentExecutor as any,
       enrichmentOrchestrator as any,
       metadataScoreService as any,
-      { enrichCardFaces: vi.fn().mockResolvedValue(undefined) } as any,
+      coverStore as any,
+      bookChanges as any,
+      userPreferences as any,
     );
+    userPreferences.getTitleOrderMode.mockResolvedValue('library');
+    coverStore.enrichCardFaces.mockResolvedValue(undefined);
+    coverStore.versionsFor.mockResolvedValue(new Map());
     libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
     libraryService.findEditableLibraryIds.mockResolvedValue([1, 2]);
     authorImageStorage.getThumbnailUrlIfExists.mockResolvedValue(null);
@@ -390,6 +402,44 @@ describe('AuthorsService', () => {
     );
   });
 
+  describe('findAll cover versions', () => {
+    const author = (id: number, coverBookId: number | null) => ({
+      id,
+      name: `Author ${id}`,
+      sortName: null,
+      description: null,
+      bookCount: 1,
+      lastAddedAt: null,
+      coverBookId,
+    });
+
+    it('names the cover version of each author cover book, in one lookup for the page', async () => {
+      authorsRepo.findPage.mockResolvedValue({ items: [author(1, 11), author(2, 12), author(3, null)], total: 3, page: 0, size: 50 });
+      coverStore.versionsFor.mockResolvedValue(
+        new Map([
+          [11, 'ebook:2026-12-06T00:00:00.000Z:-'],
+          [12, 'legacy:2026-01-01T00:00:00.000Z'],
+        ]),
+      );
+
+      const page = await service.findAll(reqUser(), {});
+
+      expect(coverStore.versionsFor).toHaveBeenCalledTimes(1);
+      expect(coverStore.versionsFor).toHaveBeenCalledWith([11, 12]);
+      expect(page.items.map((item) => item.coverVersion)).toEqual(['ebook:2026-12-06T00:00:00.000Z:-', 'legacy:2026-01-01T00:00:00.000Z', undefined]);
+      expect(page.items.map((item) => item.coverBookId)).toEqual([11, 12, null]);
+    });
+
+    it('leaves the version out for a cover book the cover store cannot resolve', async () => {
+      authorsRepo.findPage.mockResolvedValue({ items: [author(1, 11)], total: 1, page: 0, size: 50 });
+
+      const page = await service.findAll(reqUser(), {});
+
+      expect(page.items[0]).not.toHaveProperty('coverVersion');
+      expect(page.items[0]!.coverBookId).toBe(11);
+    });
+  });
+
   it('findAll rejects excessively deep offsets', async () => {
     await expect(service.findAll(reqUser(), { page: 2_000_000, size: 100 })).rejects.toBeInstanceOf(BadRequestException);
   });
@@ -443,7 +493,7 @@ describe('AuthorsService', () => {
       };
     }
 
-    function emptyCollapsedResult(rows: ReturnType<typeof collapsedRow>[], total: number, bookTotal = total) {
+    function emptyCollapsedResult(rows: ReturnType<typeof collapsedRow>[], total: number, bookTotal = total, workTotal = bookTotal) {
       return {
         rows,
         authorRows: [],
@@ -455,6 +505,7 @@ describe('AuthorsService', () => {
         narratorRows: [],
         seriesMembershipRows: [],
         total,
+        workTotal,
         bookTotal,
       };
     }
@@ -476,6 +527,18 @@ describe('AuthorsService', () => {
       expect(result.items[0]!.collapsedSeries).toEqual(expect.objectContaining({ bookCount: 41 }));
     });
 
+    it('marks the cards of a collapsed page with the story guide lookup', async () => {
+      bookReadService.findCardsCollapsed.mockResolvedValue(emptyCollapsedResult([collapsedRow(1, 'Discworld', 1)], 1));
+      bookReadService.attachCardGuides.mockImplementationOnce((cards: Array<{ hasStoryGuide?: true }>) => {
+        cards[0]!.hasStoryGuide = true;
+        return Promise.resolve();
+      });
+
+      const result = await service.findBooks(reqUser(), 10, { collapseSeries: true });
+
+      expect(result.items[0]!.hasStoryGuide).toBe(true);
+    });
+
     it('reports rows as total and books as bookTotal', async () => {
       bookReadService.findCardsCollapsed.mockResolvedValue(emptyCollapsedResult([collapsedRow(1, 'Discworld', 41)], 30, 200));
 
@@ -485,13 +548,24 @@ describe('AuthorsService', () => {
       expect(result.bookTotal).toBe(200);
     });
 
+    it('reports the works behind the rows only when linked editions fold too', async () => {
+      bookReadService.findCardsCollapsed.mockResolvedValue(emptyCollapsedResult([], 30, 200, 180));
+
+      await expect(service.findBooks(reqUser(), 10, { collapseSeries: true, collapseLinked: true })).resolves.toMatchObject({
+        total: 30,
+        bookTotal: 200,
+        workTotal: 180,
+      });
+      await expect(service.findBooks(reqUser(), 10, { collapseSeries: true })).resolves.not.toHaveProperty('workTotal');
+    });
+
     it('uses counts returned with the collapsed rows without a second query', async () => {
       bookReadService.findCardsCollapsed.mockResolvedValue(emptyCollapsedResult([], 30, 200));
 
       const result = await service.findBooks(reqUser(), 10, { collapseSeries: true, page: 20 });
 
       expect(result).toEqual({ items: [], total: 30, bookTotal: 200, page: 20, size: 50 });
-      expect(bookReadService.countWhere).not.toHaveBeenCalled();
+      expect(bookReadService.countBooksAndWorks).not.toHaveBeenCalled();
     });
 
     it('maps the author sort onto the collapsed sort spec', async () => {
@@ -529,6 +603,35 @@ describe('AuthorsService', () => {
     });
   });
 
+  describe('findBooks with collapseLinked alone', () => {
+    it('marks the cards of the folded page with the story guide lookup', async () => {
+      authorsRepo.findById.mockResolvedValue({ id: 10, name: 'Author', bookCount: 2 });
+      authorsRepo.buildBooksWhere.mockReturnValue({ fake: 'where' });
+      bookReadService.findCardsLinkCollapsed.mockResolvedValue({
+        rows: [makeBookRow(1, 'A')],
+        authorRows: [],
+        fileRows: [],
+        genreRows: [],
+        progressRows: [],
+        statusRows: [],
+        narratorRows: [],
+        tagRows: [],
+        seriesMembershipRows: [],
+        total: 1,
+        bookTotal: 2,
+      });
+      bookReadService.attachCardGuides.mockImplementationOnce((cards: Array<{ hasStoryGuide?: true }>) => {
+        cards[0]!.hasStoryGuide = true;
+        return Promise.resolve();
+      });
+
+      const result = await service.findBooks(reqUser(), 10, { collapseLinked: true });
+
+      expect(bookReadService.attachCardGuides).toHaveBeenCalledOnce();
+      expect(result.items[0]!.hasStoryGuide).toBe(true);
+    });
+  });
+
   it('findBooks passes sort, order, size, and libraryId to findBookIdsPage', async () => {
     authorsRepo.findById.mockResolvedValue({ id: 10, name: 'Author', bookCount: 3 });
     authorsRepo.findBookIdsPage.mockResolvedValue({ bookIds: [], total: 0, page: 0, size: 10 });
@@ -546,6 +649,55 @@ describe('AuthorsService', () => {
         contentFilters: undefined,
       }),
     );
+  });
+
+  describe("title order of an author's books", () => {
+    beforeEach(() => {
+      authorsRepo.findById.mockResolvedValue({ id: 10, name: 'Author', bookCount: 3 });
+      authorsRepo.findBookIdsPage.mockResolvedValue({ bookIds: [], total: 0, page: 0, size: 50 });
+      authorsRepo.buildBooksWhere.mockReturnValue({ fake: 'where' });
+      authorsRepo.buildBookOrderBy.mockReturnValue([]);
+      bookReadService.findCardsLinkCollapsed.mockResolvedValue({
+        rows: [],
+        authorRows: [],
+        fileRows: [],
+        genreRows: [],
+        progressRows: [],
+        statusRows: [],
+        narratorRows: [],
+        tagRows: [],
+        seriesMembershipRows: [],
+        total: 0,
+        bookTotal: 0,
+      });
+    });
+
+    it.each(['library', 'original'] as const)('hands the reader %s order to a flat title sort', async (mode) => {
+      userPreferences.getTitleOrderMode.mockResolvedValue(mode);
+
+      await service.findBooks(reqUser(7), 10, { sort: 'title' });
+
+      expect(userPreferences.getTitleOrderMode).toHaveBeenCalledWith(7);
+      expect(authorsRepo.findBookIdsPage).toHaveBeenCalledWith(expect.objectContaining({ sort: 'title', titleOrder: mode }));
+    });
+
+    it('hands the reader order to the sort of a list that folds linked editions', async () => {
+      userPreferences.getTitleOrderMode.mockResolvedValue('original');
+
+      await service.findBooks(reqUser(), 10, { sort: 'title', order: 'asc', collapseLinked: true });
+
+      expect(authorsRepo.buildBookOrderBy).toHaveBeenCalledWith('title', 'asc', 'original');
+    });
+
+    it('reads no preference for the sorts the mode does not touch', async () => {
+      await service.findBooks(reqUser(), 10, { sort: 'publishedYear' });
+      await service.findBooks(reqUser(), 10, {});
+      await service.findBooks(reqUser(), 10, { collapseLinked: true });
+
+      expect(userPreferences.getTitleOrderMode).not.toHaveBeenCalled();
+      expect(authorsRepo.findBookIdsPage.mock.calls[0]![0]).not.toHaveProperty('titleOrder');
+      expect(authorsRepo.buildBookOrderBy).toHaveBeenCalledWith('addedAt', 'desc', undefined);
+    });
   });
 
   it('findBooks assembles and returns books in bookIds page order', async () => {
@@ -569,6 +721,32 @@ describe('AuthorsService', () => {
     expect(bookReadService.findCardsByBookIds).toHaveBeenCalledWith([3, 1, 2], 7);
     expect(result.total).toBe(3);
     expect(result.items.map((b) => b.id)).toEqual([3, 1, 2]);
+  });
+
+  it('findBooks marks the books that have a story guide, whichever page they come on', async () => {
+    authorsRepo.findById.mockResolvedValue({ id: 5, name: 'Author', bookCount: 2 });
+    authorsRepo.findBookIdsPage.mockResolvedValue({ bookIds: [1, 2], total: 2, page: 0, size: 50 });
+    bookReadService.findCardsByBookIds.mockResolvedValue({
+      rows: [makeBookRow(1, 'A'), makeBookRow(2, 'B')],
+      authorRows: [],
+      fileRows: [],
+      genreRows: [],
+      progressRows: [],
+      statusRows: [],
+      narratorRows: [],
+      tagRows: [],
+      seriesMembershipRows: [],
+      total: 2,
+    });
+    bookReadService.attachCardGuides.mockImplementationOnce((cards: Array<{ id: number; hasStoryGuide?: true }>) => {
+      for (const card of cards) if (card.id === 2) card.hasStoryGuide = true;
+      return Promise.resolve();
+    });
+
+    const result = await service.findBooks(reqUser(), 5, {});
+
+    expect(bookReadService.attachCardGuides).toHaveBeenCalledOnce();
+    expect(result.items.map((card) => card.hasStoryGuide)).toEqual([undefined, true]);
   });
 
   it('findBooks preserves per-user status and all card enrichments', async () => {
@@ -735,21 +913,39 @@ describe('AuthorsService', () => {
   });
 
   it('lookupMetadata forwards provider key and id', async () => {
-    authorMetadataFetchService.lookupById.mockResolvedValue({ provider: 'audnexus', providerId: 'A1', name: 'John Smith' });
+    authorMetadataFetchService.lookupByIdDetailed.mockResolvedValue({
+      candidate: { provider: 'audnexus', providerId: 'A1', name: 'John Smith' },
+      failure: null,
+    });
 
     await expect(service.lookupMetadata({ provider: 'audnexus', id: 'A1', region: 'ca' })).resolves.toEqual({
       provider: 'audnexus',
       providerId: 'A1',
       name: 'John Smith',
     });
-    expect(authorMetadataFetchService.lookupById).toHaveBeenCalledWith('audnexus', 'A1', 'ca', {
+    expect(authorMetadataFetchService.lookupByIdDetailed).toHaveBeenCalledWith('audnexus', 'A1', 'ca', {
       directive: { policy: 'default', allowFallback: true },
     });
 
     await service.lookupMetadata({ provider: 'audnexus', id: 'A1', cache: 'refresh' });
-    expect(authorMetadataFetchService.lookupById).toHaveBeenLastCalledWith('audnexus', 'A1', undefined, {
+    expect(authorMetadataFetchService.lookupByIdDetailed).toHaveBeenLastCalledWith('audnexus', 'A1', undefined, {
       directive: { policy: 'refresh', allowFallback: true },
     });
+  });
+
+  it('lookupMetadata reports a provider challenge as unavailable', async () => {
+    authorMetadataFetchService.lookupByIdDetailed.mockResolvedValue({ candidate: null, failure: { httpStatus: 202 } });
+
+    await expect(service.lookupMetadata({ provider: 'goodreads', id: '933601' })).rejects.toMatchObject({
+      status: 503,
+      response: { errorCode: 'AUTHOR_METADATA_PROVIDER_UNAVAILABLE' },
+    });
+  });
+
+  it.each([null, { httpStatus: 404 }])('lookupMetadata returns null for a missing author with failure %j', async (failure) => {
+    authorMetadataFetchService.lookupByIdDetailed.mockResolvedValue({ candidate: null, failure });
+
+    await expect(service.lookupMetadata({ provider: 'goodreads', id: '999999999' })).resolves.toBeNull();
   });
 
   it('streamMetadata proxies through provider stream options', () => {
@@ -802,6 +998,14 @@ describe('AuthorsService', () => {
       authorsRepo.findRelatedLibraryIds.mockResolvedValue([1]);
       authorsRepo.updateAuthorById.mockResolvedValue({ id: 32 });
       authorsRepo.findById.mockResolvedValue({ id: 32, name: 'John Reid', sortName: null, description: null, bookCount: 3, lastAddedAt: null });
+    });
+
+    it('update reports changed books only for the fields a smart scope can ask about', async () => {
+      await service.update(reqUser(), 32, { website: 'https://johnreid.example' });
+      expect(bookChanges.notify).not.toHaveBeenCalled();
+
+      await service.update(reqUser(), 32, { gender: null });
+      expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ everyone: true });
     });
 
     it('update writes facts, takes the year from a full date and tidies lists', async () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DEFAULT_LOCALE, NotificationType, ACHIEVEMENT_CATEGORY_LABELS, type Locale } from '@bookorbit/types';
 import type {
   AchievementCatalogueResponse,
@@ -10,7 +10,8 @@ import type {
 } from '@bookorbit/types';
 import { serverText } from '../../common/i18n/server-text';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
-import { getYearInTimeZone, resolveTimeZone, toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
+import { addDateKeyDays } from '../../common/utils/reading-daily-stats.utils';
+import { getYearInTimeZone, isDateKey, resolveTimeZone, toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
 import type { RequestUser } from '../../common/types/request-user';
 
 import { NotificationService } from '../notification/notification.service';
@@ -27,16 +28,32 @@ import {
   ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED,
   ACHIEVEMENT_EVENT_BOOK_PROGRESS_CHANGED,
   ACHIEVEMENT_EVENT_BACKFILL,
+  type AnnotationCreatedPayload,
+  type BookStatusChangedPayload,
+  type ReadingSessionSavedPayload,
 } from './achievement-events.service';
+import { toAchievementCutoff, type AchievementCutoff } from './achievement-cutoff';
 import { EvaluatorRegistry } from './evaluators/evaluator-registry';
 import { ACHIEVEMENT_SEED } from './seed/achievement-seed';
 import type { AchievementRow, UserAchievementRow } from '../../db/schema';
+
+interface ProgressSubject {
+  userId: number;
+  isSuperuser: boolean;
+  timeZone: string;
+  cutoff: AchievementCutoff | null;
+}
+
+interface BackfillRun {
+  pending: boolean;
+  settled: Promise<void>;
+}
 
 @Injectable()
 export class AchievementService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AchievementService.name);
   private readonly eventHandlers = new Map<string, (payload: Record<string, unknown>) => void>();
-  private readonly backfillRuns = new Map<number, { pending: boolean }>();
+  private readonly backfillRuns = new Map<number, BackfillRun>();
   private seedPromise: Promise<void> | null = null;
 
   constructor(
@@ -64,7 +81,11 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
 
   async getCatalogue(user: RequestUser, locale: Locale = DEFAULT_LOCALE): Promise<AchievementCatalogueResponse> {
     const userId = user.id;
-    const [allAchievements, userAchievements] = await Promise.all([this.repo.findAllAchievements(), this.repo.findUserAchievements(userId)]);
+    const [allAchievements, userAchievements, reset] = await Promise.all([
+      this.repo.findAllAchievements(),
+      this.repo.findUserAchievements(userId),
+      this.repo.findUserReset(userId),
+    ]);
 
     const earnedMap = new Map<string, UserAchievementRow>();
     for (const ua of userAchievements) {
@@ -72,7 +93,8 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
     }
 
     const timeZone = resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC');
-    const progressMap = await this.computeProgress(userId, user.isSuperuser, timeZone, allAchievements, earnedMap);
+    const cutoff = toAchievementCutoff(reset?.countFrom, timeZone);
+    const progressMap = await this.computeProgress(userId, user.isSuperuser, timeZone, cutoff, allAchievements, earnedMap);
     const accessibleBookIds = await this.getAccessibleContextBookIds(user, userAchievements);
 
     const categoryOrder: AchievementCategory[] = ['reading', 'library', 'exploration', 'dedication', 'devices'];
@@ -110,7 +132,7 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    return { categories, totalEarned, totalAvailable };
+    return { categories, totalEarned, totalAvailable, countingFrom: reset?.countFrom ?? null };
   }
 
   async claimCelebration(user: RequestUser, locale: Locale = DEFAULT_LOCALE): Promise<AchievementCelebrationClaim | null> {
@@ -135,6 +157,38 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
     if (result === 'foreign') throw new NotFoundException('Achievement celebration claim not found');
   }
 
+  /**
+   * Removes all of the user's achievements and counts reading only from `countFrom`, a day in their own
+   * calendar (tomorrow when omitted, so nothing recorded today counts). Whatever reading since then has
+   * earned is awarded back silently before this returns, so the returned catalogue is current.
+   */
+  async resetAchievements(user: RequestUser, countFrom: string | undefined, locale: Locale = DEFAULT_LOCALE): Promise<AchievementCatalogueResponse> {
+    const timeZone = resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC');
+    const tomorrow = addDateKeyDays(toDateKeyInTimeZone(new Date(), timeZone), 1);
+    const day = countFrom ?? tomorrow;
+    if (!isDateKey(day) || day > tomorrow) throw new BadRequestException('countFrom must be a date no later than tomorrow');
+
+    const event = 'achievement.reset';
+    const startedAt = Date.now();
+    this.logger.log(`[${event}] [start] userId=${user.id} countFrom=${day} - achievement reset started`);
+    try {
+      const removed = await this.repo.resetUser(user.id, day);
+      await this.queueBackfill(user.id);
+      const catalogue = await this.getCatalogue(user, locale);
+      this.logger.log(
+        `[${event}] [end] userId=${user.id} countFrom=${day} removed=${removed} earned=${catalogue.totalEarned} durationMs=${Date.now() - startedAt} - achievement reset completed`,
+      );
+      return catalogue;
+    } catch (error) {
+      const errorClass = error instanceof Error ? error.name : 'Error';
+      const errorMessage = sanitizeLogValue(error instanceof Error ? error.message : String(error));
+      this.logger.error(
+        `[${event}] [fail] userId=${user.id} countFrom=${day} durationMs=${Date.now() - startedAt} errorClass=${errorClass} error="${errorMessage}" - achievement reset failed`,
+      );
+      throw error;
+    }
+  }
+
   async handleEvent(eventName: string, payload: Record<string, unknown>): Promise<void> {
     const userId = payload.userId as number;
     if (!userId) return;
@@ -145,19 +199,26 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
     try {
       if (!(await this.userService.isAchievementEnabled(userId))) return;
 
+      // The reset generation is read before anything else, so awards decided from this snapshot are
+      // dropped if a reset lands while the evaluation runs.
+      const reset = await this.repo.findUserReset(userId);
+      const generation = reset?.generation ?? 0;
       const [earnedKeys, isSuperuser, timeZone] = await Promise.all([
         this.repo.findUserEarnedKeys(userId),
         this.repo.findUserIsSuperuser(userId),
         this.repo.findUserTimeZone(userId),
       ]);
-      const awards = await this.registry.evaluate({ userId, isSuperuser, eventName, timeZone, payload }, earnedKeys);
+      const cutoff = toAchievementCutoff(reset?.countFrom, timeZone);
+      if (cutoff && (await this.isBeforeCutoff(eventName, payload, userId, cutoff))) return;
+
+      const awards = await this.registry.evaluate({ userId, isSuperuser, eventName, timeZone, cutoff, payload }, earnedKeys);
       // Backfill is a retroactive catch-up, so it awards silently instead of flooding the user with notifications.
       const notify = eventName !== ACHIEVEMENT_EVENT_BACKFILL;
 
       let awarded = 0;
       for (const award of awards) {
         if (earnedKeys.has(award.key)) continue;
-        const row = await this.repo.award(userId, award.key, award.context);
+        const row = await this.repo.award(userId, award.key, award.context, generation);
         if (row) {
           awarded++;
           earnedKeys.add(award.key);
@@ -166,7 +227,7 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
       }
 
       if (awarded > 0) {
-        await this.evaluateMetaBadges(userId, isSuperuser, timeZone, earnedKeys, notify);
+        await this.evaluateMetaBadges({ userId, isSuperuser, timeZone, cutoff, generation }, earnedKeys, notify);
       }
 
       if (awarded > 0) {
@@ -180,6 +241,33 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
       this.logger.error(
         `[${event}] [fail] userId=${userId} event=${eventName} durationMs=${Date.now() - startedAt} errorClass=${errorClass} error="${errorMessage}" - achievement evaluation failed`,
       );
+    }
+  }
+
+  /**
+   * Whether the reading an event reports happened before the user's reset. Live checks read the event
+   * itself (a session's length, a book's page count), so a device catching up on old reading or a book
+   * marked finished on an old date must not reach them. Events that only lead to database reads need no
+   * check here: those reads apply the cutoff themselves.
+   */
+  private async isBeforeCutoff(eventName: string, payload: Record<string, unknown>, userId: number, cutoff: AchievementCutoff): Promise<boolean> {
+    switch (eventName) {
+      case ACHIEVEMENT_EVENT_READING_SESSION_SAVED: {
+        const raw = (payload as unknown as ReadingSessionSavedPayload).startedAt as Date | string;
+        const startedAt = raw instanceof Date ? raw : new Date(raw);
+        return Number.isNaN(startedAt.getTime()) || startedAt < cutoff.from;
+      }
+      case ACHIEVEMENT_EVENT_BOOK_STATUS_CHANGED: {
+        const { bookId, newStatus } = payload as unknown as BookStatusChangedPayload;
+        const outcome = newStatus === 'read' ? 'completed' : newStatus === 'abandoned' ? 'abandoned' : null;
+        return outcome !== null && !(await this.repo.hasReadClosedSince(userId, cutoff, bookId, outcome));
+      }
+      case ACHIEVEMENT_EVENT_ANNOTATION_CREATED:
+        return !(await this.repo.isAnnotationCounted(userId, cutoff, (payload as unknown as AnnotationCreatedPayload).annotationId));
+      case ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED:
+        return new Date() < cutoff.from;
+      default:
+        return false;
     }
   }
 
@@ -284,23 +372,28 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
   private handleBackfillEvent(payload: Record<string, unknown>): void {
     const userId = payload.userId as number;
     if (!userId) return;
+    void this.queueBackfill(userId);
+  }
 
+  /** Resolves once a backfill run that started after this call has finished. Never rejects: evaluation logs its own failures. */
+  private queueBackfill(userId: number): Promise<void> {
     const active = this.backfillRuns.get(userId);
     if (active) {
       active.pending = true;
-      return;
+      return active.settled;
     }
 
-    const run = { pending: false };
+    const run: BackfillRun = { pending: false, settled: Promise.resolve() };
     this.backfillRuns.set(userId, run);
-    void this.drainBackfillRuns(userId, run, payload);
+    run.settled = this.drainBackfillRuns(userId, run);
+    return run.settled;
   }
 
-  private async drainBackfillRuns(userId: number, run: { pending: boolean }, payload: Record<string, unknown>): Promise<void> {
+  private async drainBackfillRuns(userId: number, run: BackfillRun): Promise<void> {
     try {
       do {
         run.pending = false;
-        await this.handleEvent(ACHIEVEMENT_EVENT_BACKFILL, payload);
+        await this.handleEvent(ACHIEVEMENT_EVENT_BACKFILL, { userId });
       } while (run.pending);
     } finally {
       this.backfillRuns.delete(userId);
@@ -321,14 +414,19 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async evaluateMetaBadges(userId: number, isSuperuser: boolean, timeZone: string, earnedKeys: Set<string>, notify: boolean): Promise<void> {
+  private async evaluateMetaBadges(
+    subject: { userId: number; isSuperuser: boolean; timeZone: string; cutoff: AchievementCutoff | null; generation: number },
+    earnedKeys: Set<string>,
+    notify: boolean,
+  ): Promise<void> {
+    const { userId, isSuperuser, timeZone, cutoff, generation } = subject;
     const metaAwards = await this.registry.evaluate(
-      { userId, isSuperuser, eventName: ACHIEVEMENT_EVENT_ACHIEVEMENT_AWARDED, timeZone, payload: { userId } },
+      { userId, isSuperuser, eventName: ACHIEVEMENT_EVENT_ACHIEVEMENT_AWARDED, timeZone, cutoff, payload: { userId } },
       earnedKeys,
     );
     for (const award of metaAwards) {
       if (earnedKeys.has(award.key)) continue;
-      const row = await this.repo.award(userId, award.key, award.context);
+      const row = await this.repo.award(userId, award.key, award.context, generation);
       if (row) {
         earnedKeys.add(award.key);
         if (notify) await this.sendNotification(userId, award.key);
@@ -340,10 +438,12 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
     userId: number,
     isSuperuser: boolean,
     timeZone: string,
+    cutoff: AchievementCutoff | null,
     allAchievements: AchievementRow[],
     earnedMap: Map<string, UserAchievementRow>,
   ): Promise<Map<string, number>> {
     const progressMap = new Map<string, number>();
+    const subject: ProgressSubject = { userId, isSuperuser, timeZone, cutoff };
 
     const tieredGroups = new Map<string, AchievementRow[]>();
     for (const a of allAchievements) {
@@ -359,7 +459,7 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
       .map(([groupKey]) => groupKey);
 
     const progressEntries = await Promise.all(
-      groupsToFetch.map(async (groupKey) => [groupKey, await this.getProgressForGroup(userId, isSuperuser, timeZone, groupKey)] as const),
+      groupsToFetch.map(async (groupKey) => [groupKey, await this.getProgressForGroup(subject, groupKey)] as const),
     );
 
     for (const [groupKey, progress] of progressEntries) {
@@ -376,7 +476,7 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
 
     await Promise.all(
       singleBadgesToFetch.map(async (a) => {
-        const progress = await this.computeSingleBadgeProgress(userId, isSuperuser, timeZone, a.key);
+        const progress = await this.computeSingleBadgeProgress(subject, a.key);
         if (progress !== null) {
           progressMap.set(a.key, progress);
         }
@@ -386,91 +486,91 @@ export class AchievementService implements OnModuleInit, OnModuleDestroy {
     return progressMap;
   }
 
-  private async computeSingleBadgeProgress(userId: number, isSuperuser: boolean, timeZone: string, key: string): Promise<number | null> {
+  private async computeSingleBadgeProgress({ userId, isSuperuser, timeZone, cutoff }: ProgressSubject, key: string): Promise<number | null> {
     switch (key) {
       case 'marathoner':
-        return this.repo.getMaxSessionMinutes(userId);
+        return this.repo.getMaxSessionMinutes(userId, cutoff);
       case 'binge_reader': {
         const now = new Date();
         const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        return this.repo.countBooksFinishedInDateRange(userId, oneWeekAgo, now);
+        return this.repo.countBooksFinishedInDateRange(userId, cutoff, oneWeekAgo, now);
       }
       case 'curator':
-        return this.repo.countCollections(userId);
+        return this.repo.countCollections(userId, cutoff);
       case 'author_deep_dive':
-        return this.repo.maxBooksPerAuthor(userId);
+        return this.repo.maxBooksPerAuthor(userId, cutoff);
       case 'multi_format':
         return this.repo.countDistinctFormats(userId, isSuperuser);
       case 'century_span':
-        return this.repo.countDistinctCenturiesRead(userId);
+        return this.repo.countDistinctCenturiesRead(userId, cutoff);
       case 'decade_sampler':
-        return this.repo.countDistinctDecadesRead(userId);
+        return this.repo.countDistinctDecadesRead(userId, cutoff);
       case 'short_story_fan':
-        return this.repo.countFinishedBooksByMaxPageCount(userId, 100);
+        return this.repo.countFinishedBooksByMaxPageCount(userId, cutoff, 100);
       case 'genre_devotee':
-        return this.repo.maxBooksPerGenre(userId);
+        return this.repo.maxBooksPerGenre(userId, cutoff);
       case 'note_keeper':
-        return this.repo.countAnnotationsWithNotes(userId);
+        return this.repo.countAnnotationsWithNotes(userId, cutoff);
       case 'deep_dive_session':
-        return this.repo.countAnnotationsOnDay(userId, new Date(), timeZone);
+        return this.repo.countAnnotationsOnDay(userId, cutoff, new Date(), timeZone);
       case 'monthly_reader_2': {
         const [year, month] = toDateKeyInTimeZone(new Date(), timeZone).split('-');
-        return this.repo.countBooksFinishedInMonth(userId, Number(year), Number(month));
+        return this.repo.countBooksFinishedInMonth(userId, cutoff, Number(year), Number(month));
       }
       case 'yearly_finisher_12':
-        return this.repo.countBooksFinishedInYear(userId, getYearInTimeZone(new Date(), timeZone));
+        return this.repo.countBooksFinishedInYear(userId, cutoff, getYearInTimeZone(new Date(), timeZone));
       case 'category_sweeper':
         return this.repo.countDistinctEarnedCategories(userId);
       case 'year_round_reader':
-        return this.repo.countDistinctMonthsWithReading(userId, getYearInTimeZone(new Date(), timeZone));
+        return this.repo.countDistinctMonthsWithReading(userId, cutoff, getYearInTimeZone(new Date(), timeZone));
       case 'consistent_reader':
         return null;
       case 'weekend_rhythm':
         return null;
       case 'seasonal_reader': {
-        return this.repo.countDistinctSeasonsWithReading(userId, getYearInTimeZone(new Date(), timeZone));
+        return this.repo.countDistinctSeasonsWithReading(userId, cutoff, getYearInTimeZone(new Date(), timeZone));
       }
       case 'across_the_board':
-        return this.repo.countDistinctRatingValues(userId);
+        return this.repo.countDistinctRatingValues(userId, cutoff);
       case 'power_hour':
-        return this.repo.getMaxSessionPages(userId);
+        return this.repo.getMaxSessionPages(userId, cutoff);
       case 'speed_reader':
-        return this.repo.getMaxPagesInADay(userId, timeZone);
+        return this.repo.getMaxPagesInADay(userId, cutoff, timeZone);
       case 'wordsmith':
-        return this.repo.getMaxNoteLength(userId);
+        return this.repo.getMaxNoteLength(userId, cutoff);
       case 'box_of_crayons':
-        return this.repo.countDistinctColors(userId);
+        return this.repo.countDistinctColors(userId, cutoff);
       case 'full_orbit':
-        return this.repo.countDistinctSources(userId);
+        return this.repo.countDistinctSources(userId, cutoff);
       case 'two_worlds':
-        return this.repo.maxSourcesOnSingleBook(userId);
+        return this.repo.maxSourcesOnSingleBook(userId, cutoff);
       default:
         return null;
     }
   }
 
-  private async getProgressForGroup(userId: number, isSuperuser: boolean, timeZone: string, groupKey: string): Promise<number | null> {
+  private async getProgressForGroup({ userId, isSuperuser, timeZone, cutoff }: ProgressSubject, groupKey: string): Promise<number | null> {
     switch (groupKey) {
       case 'books_finished':
-        return this.repo.countFinishedBooks(userId);
+        return this.repo.countFinishedBooks(userId, cutoff);
       case 'pages_read':
-        return this.repo.sumPagesRead(userId);
+        return this.repo.sumPagesRead(userId, cutoff);
       case 'hours_read':
-        return this.repo.sumReadingHours(userId);
+        return this.repo.sumReadingHours(userId, cutoff);
       case 'library_builder':
         return this.repo.countAccessibleBooks(userId, isSuperuser);
       case 'annotator':
-        return this.repo.countAnnotations(userId);
+        return this.repo.countAnnotations(userId, cutoff);
       case 'genre_explorer':
-        return this.repo.countDistinctGenresRead(userId);
+        return this.repo.countDistinctGenresRead(userId, cutoff);
       case 'polyglot':
-        return this.repo.countDistinctLanguagesRead(userId);
+        return this.repo.countDistinctLanguagesRead(userId, cutoff);
       case 'streak':
-        return this.repo.getCurrentStreak(userId, timeZone);
+        return this.repo.getCurrentStreak(userId, cutoff, timeZone);
       case 'long_book':
-        return this.repo.getMaxFinishedBookPageCount(userId);
+        return this.repo.getMaxFinishedBookPageCount(userId, cutoff);
       case 'critic':
-        return this.repo.countRatings(userId);
+        return this.repo.countRatings(userId, cutoff);
       default:
         return null;
     }

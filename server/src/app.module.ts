@@ -26,6 +26,7 @@ import {
 import { validateEnv } from './config/env.validation';
 import { loggerConfig } from './common/logger.config';
 import { CommonModule } from './common/common.module';
+import { BookChangesModule } from './common/book-changes/book-changes.module';
 import { LibraryScopeModule } from './common/library-scope/library-scope.module';
 import { SeriesIdentityModule } from './common/series-identity.module';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
@@ -58,6 +59,7 @@ import { MetadataHttpProviderModule } from './modules/metadata-http-provider/met
 import { MetadataModule } from './modules/metadata/metadata.module';
 import { NarratorModule } from './modules/narrator/narrator.module';
 import { ReaderPreferencesModule } from './modules/reader-preferences/reader-preferences.module';
+import { DiscoverModule } from './modules/discover/discover.module';
 import { RecommendationModule } from './modules/recommendation/recommendation.module';
 import { UserPreferencesModule } from './modules/user-preferences/user-preferences.module';
 import { ScannerModule } from './modules/scanner/scanner.module';
@@ -99,6 +101,7 @@ import { CustomIconModule } from './modules/custom-icon/custom-icon.module';
 import { AccountActivityModule } from './modules/account-activity/account-activity.module';
 import { SharedReadingInsightsModule } from './modules/shared-reading-insights/shared-reading-insights.module';
 import { BookDuplicatesModule } from './modules/book-duplicates/book-duplicates.module';
+import { BookGenerationModule } from './modules/book-generation/book-generation.module';
 import { MaintenanceModule } from './modules/maintenance/maintenance.module';
 import { BookLinkModule } from './modules/book-link/book-link.module';
 import { BookMergeModule } from './modules/book-merge/book-merge.module';
@@ -163,6 +166,7 @@ import { BulkRunsModule } from './modules/bulk-runs/bulk-runs.module';
     SeriesIdentityModule,
     CommonModule,
     LibraryScopeModule,
+    BookChangesModule,
     SeedModule,
     AuthModule,
     AppSettingsModule,
@@ -190,6 +194,7 @@ import { BulkRunsModule } from './modules/bulk-runs/bulk-runs.module';
     CustomMetadataModule,
     CustomIconModule,
     RecommendationModule,
+    DiscoverModule,
     KoboModule,
     OpdsModule,
     BookmarkModule,
@@ -253,6 +258,7 @@ import { BulkRunsModule } from './modules/bulk-runs/bulk-runs.module';
     JobsModule,
     SetupOverviewModule,
     BulkRunsModule,
+    BookGenerationModule,
   ],
   providers: [
     // Before the audit interceptor, so an audited route records the book the request now lands on.

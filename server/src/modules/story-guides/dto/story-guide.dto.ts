@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 import {
   AI_JOB_KINDS,
@@ -13,15 +13,18 @@ import {
   type StoryGuideListSort,
   type StoryGuideBuildKind,
   type StoryGuideBuildRequest,
+  type StoryGuideCopiesChoice,
   type StoryGuideDeleteAllRequest,
   type StoryGuideFileRequest,
   type StoryGuideFixesChoice,
+  type StoryGuideMatchRequest,
   type StoryGuideSpeedResetRequest,
 } from '@bookorbit/types';
 
 const MAX_ID = 2_147_483_647;
 const MAX_OFFSET = 1_000_000;
 const FIXES_CHOICES: readonly StoryGuideFixesChoice[] = ['keep', 'delete'];
+const COPIES_CHOICES: readonly StoryGuideCopiesChoice[] = ['all', 'this'];
 
 /** `?fileId=` on status and delete: the book file the guide is for; absent picks the book's first. */
 export class StoryGuideFileQueryDto {
@@ -38,6 +41,11 @@ export class StoryGuideDeleteQueryDto extends StoryGuideFileQueryDto {
   @IsOptional()
   @IsIn(FIXES_CHOICES)
   fixes?: StoryGuideFixesChoice;
+
+  /** Every copy that has the guide, unless only this one is meant. */
+  @IsOptional()
+  @IsIn(COPIES_CHOICES)
+  copies?: StoryGuideCopiesChoice;
 }
 
 export class StoryGuideFileDto implements StoryGuideFileRequest {
@@ -51,6 +59,12 @@ export class StoryGuideFileDto implements StoryGuideFileRequest {
 export class StoryGuideBuildDto extends StoryGuideFileDto implements StoryGuideBuildRequest {
   @IsIn(AI_JOB_KINDS)
   kind!: StoryGuideBuildKind;
+}
+
+/** The answer to a guide the status offers. */
+export class StoryGuideMatchDto extends StoryGuideFileDto implements StoryGuideMatchRequest {
+  @IsBoolean()
+  use!: boolean;
 }
 
 export class StoryGuideDeleteAllDto implements StoryGuideDeleteAllRequest {

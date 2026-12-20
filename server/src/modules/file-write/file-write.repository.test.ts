@@ -148,9 +148,24 @@ describe('FileWriteRepository', () => {
     await expect(repo.loadPayload(12)).resolves.toMatchObject({ pageCount: null });
   });
 
+  it('loadPayload says how exact the published date is', async () => {
+    const metadataChain = chain([{ title: 'July 1928', publishedDate: '1928-07-01', publishedDatePrecision: 'month', publishedYear: 1928 }]);
+    const db = { select: vi.fn().mockReturnValue(chain([])).mockReturnValueOnce(metadataChain) };
+
+    await expect(new FileWriteRepository(db as never).loadPayload(13)).resolves.toMatchObject({
+      publishedDate: '1928-07-01',
+      publishedDatePrecision: 'month',
+      publishedYear: 1928,
+    });
+  });
+
   it('loadPayload maps metadata, authors, genres, and tags', async () => {
     const meta = {
-      title: 'Dune',
+      title: 'The Dune',
+      sortTitle: 'Dune, The',
+      sortTitleSource: 'embedded',
+      publishedDate: null,
+      publishedDatePrecision: null,
       subtitle: 'Book One',
       description: 'Arrakis',
       publisher: 'Ace',
@@ -334,6 +349,16 @@ describe('FileWriteRepository', () => {
         triggeredBy: 'sync',
       }),
     );
+  });
+
+  it('findFieldsEverWritten returns the fields a successful write recorded, and asks nothing for none', async () => {
+    const c = { from: vi.fn().mockReturnThis(), where: vi.fn().mockResolvedValue([{ rating: true, pageCount: false, tags: null }]) };
+    const db = { select: vi.fn().mockReturnValue(c) };
+    const repo = new FileWriteRepository(db as never);
+
+    await expect(repo.findFieldsEverWritten(4, ['rating', 'pageCount', 'tags'])).resolves.toEqual(new Set(['rating']));
+    await expect(repo.findFieldsEverWritten(4, [])).resolves.toEqual(new Set());
+    expect(db.select).toHaveBeenCalledTimes(1);
   });
 
   it('findWriteLog normalizes fieldsWritten and writtenAt', async () => {

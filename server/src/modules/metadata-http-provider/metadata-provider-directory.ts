@@ -38,6 +38,20 @@ function entry(
  * be read, so the tab never comes up empty. Keep it in step with `directory.json` in the repository.
  */
 export const BUNDLED_PROVIDER_DIRECTORY: readonly MetadataProviderDirectoryEntry[] = [
+  {
+    key: 'bnf',
+    name: 'BnF',
+    summary:
+      'French books from the Bibliothèque nationale de France catalogue: titles, authors, publishers, dates, ISBN lookups, page counts, summaries, subjects, series and covers.',
+    image: 'ghcr.io/bookorbit/bnf-provider',
+    version: '0.1.1',
+    port: 8080,
+    docsUrl: 'https://github.com/bookorbit/bookorbit-metadata-providers/tree/main/providers/bnf',
+    homepage: 'https://catalogue.bnf.fr',
+    color: '#00548c',
+    mediaTypes: ['book'],
+    languages: ['fr'],
+  },
   entry(
     'douban',
     'Douban',

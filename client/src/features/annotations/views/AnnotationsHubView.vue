@@ -9,6 +9,7 @@ import { ANNOTATION_HIGHLIGHT_COLORS, type AnnotationHubItem, type AnnotationIte
 import { formatDate } from '@/i18n/formatters'
 import { downloadFromUrl } from '@/lib/download'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
+import { usePermissions } from '@/features/auth/composables/usePermissions'
 import PageTitleRow from '@/components/page-header/PageTitleRow.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import AnnotationStream from '../components/shared/AnnotationStream.vue'
@@ -16,10 +17,12 @@ import AnnotationEntry from '../components/shared/AnnotationEntry.vue'
 import AnnotationEntryDetail from '../components/shared/AnnotationEntryDetail.vue'
 import HubSideRail from '../components/hub/HubSideRail.vue'
 import HubEmptyStage from '../components/hub/HubEmptyStage.vue'
+import ImportHighlightsDialog from '../components/import/ImportHighlightsDialog.vue'
 import { annotationReaderRoute } from '../lib/annotation-reader-route'
 import { buildHubChips } from '../lib/hub-chips'
 import { buildHubGroups, HUB_VIEWS, HUB_VIEW_KEYS, type HubViewKey } from '../lib/hub-groups'
 import type { StreamGroup } from '../lib/stream-groups'
+import { useAnnotationImportRun } from '../composables/useAnnotationImportRun'
 import { useAnnotationsHub } from '../composables/useAnnotationsHub'
 import { useAnnotationsUrlSync } from '../composables/useAnnotationsUrlSync'
 import { useDensity } from '../composables/useDensity'
@@ -31,6 +34,8 @@ const hub = useAnnotationsHub()
 useAnnotationsUrlSync(hub)
 const { density } = useDensity()
 const { openHighlightsInPeek } = useDisplaySettings()
+const { isDemoRestrictedAccount } = usePermissions()
+const importRun = useAnnotationImportRun()
 
 /**
  * The source margin only earns its column when there is room for it and a cursor to scan
@@ -46,6 +51,12 @@ const compact = computed(() => density.value === 'compact')
 const activeId = ref<number | null>(null)
 const purgeConfirmId = ref<number | null>(null)
 const purging = ref(false)
+const importOpen = ref(false)
+
+const importState = computed(() => {
+  if (isDemoRestrictedAccount.value) return undefined
+  return importRun.running.value ? 'running' : 'ready'
+})
 
 const chips = computed(() =>
   buildHubChips(
@@ -216,6 +227,25 @@ function handleExport(format: 'md' | 'csv' | 'json') {
   void downloadFromUrl(hub.exportUrl(format), `annotations.${format}`)
 }
 
+function handleImport() {
+  importOpen.value = true
+}
+
+function handleCloseImport() {
+  importOpen.value = false
+}
+
+watch(importRun.finished, () => {
+  void hub.refresh()
+})
+
+watch(importRun.reviewAsked, () => {
+  hub.resetAllFilters()
+  hub.status.value = 'active'
+  hub.originFilter.value = 'import'
+  hub.needsReviewOnly.value = true
+})
+
 watch(
   () => hub.items.value,
   (items) => {
@@ -241,7 +271,7 @@ onMounted(() => {
       {{ t('annotations.hub.loadFailed') }}
     </div>
 
-    <HubEmptyStage v-else-if="blank" class="mt-8" />
+    <HubEmptyStage v-else-if="blank" class="mt-8" :import-state="importState" @import="handleImport" />
 
     <!--
       Two surfaces. The reading column owns the height and is the only thing that scrolls;
@@ -278,6 +308,7 @@ onMounted(() => {
         :chips="chips"
         :selection-count="hub.selectedIds.value.size"
         :search-books="hub.searchBooks"
+        :import-state="importState"
         @update:view="handleViewChange"
         @toggle-notes="hub.toggleNotesOnly"
         @toggle-review="hub.toggleNeedsReviewOnly"
@@ -286,6 +317,7 @@ onMounted(() => {
         @clear-trash="handleClearTrash"
         @reset-filters="hub.resetAllFilters"
         @load-more="hub.loadMore"
+        @import="handleImport"
         @export="handleExport"
         @select-all="hub.selectAllOnPage"
         @clear-selection="hub.clearSelection"
@@ -346,6 +378,8 @@ onMounted(() => {
         @open-trash="handleOpenTrash"
       />
     </div>
+
+    <ImportHighlightsDialog v-if="importOpen" @close="handleCloseImport" />
 
     <ConfirmDialog
       :open="purgeConfirmId !== null"

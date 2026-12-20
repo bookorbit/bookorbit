@@ -2,22 +2,26 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/comm
 import { Interval } from '@nestjs/schedule';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
+import type { AiJobPauseReason } from '@bookorbit/types';
+
 import type { AiJobRow } from '../../db/schema';
 import { AiFeatureRegistry } from './ai-feature.registry';
 import { AiJobActivityService } from './ai-job-activity.service';
 import { AiJobNotifier } from './ai-job-notifier.service';
-import { AiJobPauses } from './ai-job-pauses.service';
+import { AiJobPauses, restartsPause } from './ai-job-pauses.service';
 import { AiJobRepository } from './ai-job.repository';
 import { AiJobStepRepository } from './ai-job-step.repository';
 import {
   AI_JOBS_HOUSEKEEPING_INTERVAL_MS,
   AI_JOBS_MAX_ATTEMPTS,
   AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS,
+  AI_JOBS_QUOTA_GIVE_UP_MS,
+  AI_JOBS_QUOTA_UNKNOWN_GIVE_UP_MS,
   AI_JOBS_RECOVERY_INTERVAL_MS,
   AI_JOBS_STEP_CACHE_TTL_MS,
   AI_JOBS_SWEEP_INTERVAL_MS,
 } from './ai-jobs.constants';
-import { AI_JOBS_PORTS, type AiJobsPorts } from './ai-jobs.ports';
+import { AI_JOBS_PORTS, type AiJobsPorts, type AiQuotaHold } from './ai-jobs.ports';
 
 /** Rows removed per statement, and statements per sweep, so one sweep never holds the table long. */
 const SWEEP_BATCH = 5_000;
@@ -75,16 +79,18 @@ export class AiJobLifecycle implements OnApplicationBootstrap {
 
   /**
    * Paused jobs whose cause cleared go back to the queue: the switch on, a slot filled, a connection
-   * passing again, budget left. Over-estimate waits for Continue, and a provider unreachable for a
-   * day fails the job. Runs every minute; the AI connection may also call it when a connection, a
-   * slot, the budget or a switch changes, so jobs resume without waiting.
+   * passing again, budget left, a used-up quota reset. Over-estimate waits for Continue, a provider
+   * unreachable for a day fails the job, and so does a quota that stays used up well past its reset.
+   * Runs every minute, so a quota's reset time is met within one; the AI connection may also call it
+   * when a connection, a slot, the budget, a quota or a switch changes, so jobs resume without waiting.
    */
   @Interval(AI_JOBS_HOUSEKEEPING_INTERVAL_MS)
   async resumePaused(): Promise<void> {
     if (this.resuming) return;
     this.resuming = true;
     try {
-      const giveUpBefore = Date.now() - AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS;
+      const now = Date.now();
+      const giveUpBefore = now - AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS;
       let resumed = 0;
       const features = this.registry.list().map((feature) => feature.id);
       for (const row of await this.jobs.listResumable(features, RESUME_BATCH)) {
@@ -94,7 +100,19 @@ export class AiJobLifecycle implements OnApplicationBootstrap {
             continue;
           }
           const feature = this.registry.get(row.feature);
-          if (!feature || (await this.pauses.blocker(row, feature, false))) continue;
+          if (!feature) continue;
+          if (row.reason === 'quota') {
+            const hold = await this.ports.health.quota(row.feature, row.models ?? {});
+            if (hold && quotaGiveUpAt(hold) <= now) {
+              await this.giveUpOnQuota(row, hold);
+              continue;
+            }
+          }
+          const blocker = await this.pauses.blocker(row, feature, false);
+          if (blocker) {
+            await this.followCause(row, blocker);
+            continue;
+          }
           if (await this.jobs.resumePaused(row.id)) {
             resumed++;
             await this.activity.record(row.id, 'info', null, 'resumed', { reason: row.reason, by: 'auto' });
@@ -109,6 +127,29 @@ export class AiJobLifecycle implements OnApplicationBootstrap {
     } finally {
       this.resuming = false;
     }
+  }
+
+  /**
+   * A job paused for an outage whose cause turns out to be a used-up quota, or the other way round,
+   * takes the new reason and starts that reason's clock: each gives up on its own terms.
+   */
+  private async followCause(row: AiJobRow, blocker: AiJobPauseReason): Promise<void> {
+    if (!restartsPause(row.reason, blocker)) return;
+    if (await this.jobs.switchPauseReason(row.id, row.reason as AiJobPauseReason, blocker)) {
+      await this.activity.record(row.id, 'info', null, 'paused', { reason: blocker });
+    }
+  }
+
+  private async giveUpOnQuota(row: AiJobRow, hold: AiQuotaHold): Promise<void> {
+    const failed = await this.jobs.failPaused(row.id, 'quota');
+    if (!failed) return;
+    const days = Math.round((Date.now() - hold.since.getTime()) / (24 * 60 * 60_000));
+    await this.activity.record(row.id, 'error', null, 'failed', {
+      reason: 'quota',
+      detail: `The provider's quota stayed used up for ${days} days`,
+    });
+    await this.ports.budget.release(row.id).catch(() => undefined);
+    await this.notifier.notify(failed, 'failed');
   }
 
   private async giveUp(row: AiJobRow): Promise<void> {
@@ -148,4 +189,9 @@ export class AiJobLifecycle implements OnApplicationBootstrap {
       `[ai_jobs.lifecycle] [fail] action=${action}${jobId ? ` jobId=${jobId}` : ''} errorClass=${error instanceof Error ? error.name : 'Error'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - AI jobs housekeeping failed`,
     );
   }
+}
+
+/** When a job stops waiting on a quota: a stated reset gets the long horizon, an unstated one the short. */
+function quotaGiveUpAt(hold: AiQuotaHold): number {
+  return hold.since.getTime() + (hold.known ? AI_JOBS_QUOTA_GIVE_UP_MS : AI_JOBS_QUOTA_UNKNOWN_GIVE_UP_MS);
 }

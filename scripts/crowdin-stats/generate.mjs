@@ -4,6 +4,11 @@ import { rename, unlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { dayNumber, formatCount, formatDay, round, utcToday } from "../chart-kit/format.mjs";
+import { THEME } from "../chart-kit/theme.mjs";
+import { KEEP_CLEAR, chartFrame, circle, header, line, rect, statBand, text } from "../chart-kit/svg.mjs";
+import { FLAG_DEFS, renderFlag } from "./flags.mjs";
+
 // The badge feed is a cached snapshot and can lag the project by hours, which
 // silently renders a stale chart. Prefer the Crowdin API when a token is
 // available and keep the badge feed as the tokenless fallback.
@@ -14,39 +19,40 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
 const SOURCE_LANGUAGE_ID = "en";
 
-const WIDTH = 460;
-const PADDING_X = 20;
-const DIVIDER_Y = 51;
+const WIDTH = 720;
+const PADDING_X = 28;
+const CONTENT_WIDTH = WIDTH - PADDING_X * 2;
+const STRIP_Y = 140;
+const STRIP_GAP = 3;
+const COLUMNS_TOP = 190;
+const COLUMN_WIDTH = 316;
+const COLUMN_X = [PADDING_X, 376];
+const ROW_HEIGHT = 24;
+const GROUP_HEAD = 32;
+const GROUP_GAP = 12;
+const FOOTER_PADDING = 24;
+const EMPTY_HEIGHT = 160;
+const FLAG_SIZE = 16;
+const NAME_X = 28;
+const BAR_X = 178;
+const BAR_WIDTH = 98;
+const LABEL_CHAR_WIDTH = 6.6;
+const LABEL_MAX_WIDTH = 142;
+const COMPACT_FIRST_LINE = 24;
+const COMPACT_LINE = 20;
+const COMPACT_CHAR_WIDTH = 6.2;
+const COMPACT_MAX_WIDTH = 236;
+const COMPACT_FLAG_SIZE = 14;
+const COMPACT_FLAG_GAP = 5;
+const COMPACT_ITEM_GAP = 16;
 
-const ROW_BASELINE = 78;
-const ROW_HEIGHT = 25;
-const BAR_HEIGHT = 6;
-const BAR_RADIUS = 3;
-const BAR_BASELINE_OFFSET = 8;
-
-const FLAG_WIDTH = 26;
-const LABEL_CHAR_WIDTH = 7.1;
-const LABEL_MAX_WIDTH = 140;
-const LABEL_GAP = 18;
-const PERCENT_WIDTH = 38;
-const PERCENT_GAP = 14;
-
-const LEGEND_SWATCH = 8;
-const LEGEND_CHAR_WIDTH = 5.9;
-const LEGEND_TEXT_GAP = 14;
-const LEGEND_ITEM_GAP = 22;
-const LEGEND_RULE_GAP = 20;
-const LEGEND_BASELINE_GAP = 40;
-const LEGEND_BOTTOM_PADDING = 20;
-const EMPTY_HEIGHT = 96;
-
-// Ordered high to low; the first tier a percentage clears wins. Three tiers is a
-// hard ceiling, not a style choice: a fourth needs an amber that sits at deuteranopia
-// ΔE 1.4 against the orange, which no threshold tuning can separate.
+// Ordered best to worst; the first tier a percentage clears wins. A language at 99% is
+// shown as complete: a few untranslated strings is the normal state of a living project.
 const TIERS = [
-  { className: "bar-done", label: "Complete", min: 100 },
-  { className: "bar-progress", label: "In progress", min: 70 },
-  { className: "bar-low", label: "Needs work", min: 0 },
+  { label: "Complete", min: 99, color: THEME.green },
+  { label: "Almost there", min: 80, color: THEME.blue },
+  { label: "In progress", min: 1, color: THEME.violet },
+  { label: "Needs translators", min: 0, color: THEME.faint, compact: true },
 ];
 
 export class CrowdinStatsError extends Error {
@@ -168,39 +174,40 @@ export async function fetchStats({ token, statsUrl = STATS_URL, projectId = PROJ
   return { stats: await fetchCrowdinStats(statsUrl, fetchImpl), source: "cached badge feed" };
 }
 
-function escapeXml(value) {
-  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-function flagFromLocale(locale) {
-  const region = /[-_]([A-Za-z]{2})$/.exec(locale || "")?.[1];
-  if (!region) return "";
-
-  return String.fromCodePoint(...[...region.toUpperCase()].map((letter) => letter.codePointAt(0) + 0x1f1a5));
-}
-
-// The label column is sized by the single widest name, so Crowdin's Chinese names
-// would cost every other row roughly 60px of bar. The flags already carry the
-// region, leaving the script marker as the only part the name has to supply.
+// English is the source language, not a translation, so it is read for its string
+// count but never drawn or averaged.
 const DISPLAY_NAME_OVERRIDES = new Map([
-  ["zh-CN", "Chinese (S)"],
-  ["zh-TW", "Chinese (T)"],
+  ["zh-CN", "Chinese (Simplified)"],
+  ["zh-TW", "Chinese (Traditional)"],
+  ["pt-BR", "Portuguese (BR)"],
 ]);
 
-function displayFor(languageId, apiLanguage) {
-  const flag = flagFromLocale(apiLanguage?.locale);
-  const name = DISPLAY_NAME_OVERRIDES.get(languageId) || apiLanguage?.name || languageId;
+const englishNames = new Intl.DisplayNames(["en"], { type: "language" });
 
-  return {
-    name: flag ? name.split(",")[0].trim() : name,
-    flag,
-  };
+function intlName(languageId) {
+  try {
+    return englishNames.of(languageId);
+  } catch {
+    return undefined;
+  }
+}
+
+// The badge feed names regional variants "Portuguese, Brazilian"; a bracket reads better on a card.
+function displayName(languageId, apiName) {
+  const override = DISPLAY_NAME_OVERRIDES.get(languageId);
+  if (override) return override;
+  const name = apiName || intlName(languageId) || languageId;
+  return name.replace(/^([^,(]+),\s*(.+)$/, "$1 ($2)");
 }
 
 function toPercent(value) {
   const parsed = Number.parseInt(String(value).replace("%", ""), 10);
   if (!Number.isFinite(parsed)) return 0;
   return Math.min(100, Math.max(0, parsed));
+}
+
+function toCount(value) {
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
 export function extractLanguages(statsData) {
@@ -212,21 +219,19 @@ export function extractLanguages(statsData) {
     const languageId = data?.languageId;
     if (!languageId) continue;
 
-    const display = displayFor(languageId, data.language);
+    const language = {
+      id: languageId,
+      name: displayName(languageId, data.language?.name),
+      totalStrings: toCount(data.phrases?.total),
+      translatedStrings: toCount(data.phrases?.translated),
+    };
 
     if (languageId === SOURCE_LANGUAGE_ID) {
-      source = { id: languageId, ...display, percent: 100, isSource: true, translatedWords: 0, totalWords: 0 };
+      source = { ...language, percent: 100, isSource: true };
       continue;
     }
 
-    targets.push({
-      id: languageId,
-      ...display,
-      percent: toPercent(data.translationProgress),
-      isSource: false,
-      translatedWords: data.words?.translated || 0,
-      totalWords: data.words?.total || 0,
-    });
+    targets.push({ ...language, percent: toPercent(data.translationProgress), isSource: false });
   }
 
   targets.sort((a, b) => b.percent - a.percent || a.name.localeCompare(b.name, "en"));
@@ -234,127 +239,193 @@ export function extractLanguages(statsData) {
   return source ? [source, ...targets] : targets;
 }
 
-function averagePercent(languages) {
-  const targets = languages.filter((language) => !language.isSource);
+function averagePercent(targets) {
   if (targets.length === 0) return 0;
-
-  const totalWords = targets.reduce((sum, language) => sum + language.totalWords, 0);
-  if (totalWords > 0) {
-    const translatedWords = targets.reduce((sum, language) => sum + language.translatedWords, 0);
-    return Math.round((translatedWords / totalWords) * 100);
-  }
-
   return Math.round(targets.reduce((sum, language) => sum + language.percent, 0) / targets.length);
 }
 
-function truncateToWidth(name, availableWidth, charWidth) {
-  const maxCharacters = Math.floor(availableWidth / charWidth);
-  if (maxCharacters <= 1 || name.length <= maxCharacters) return name;
-  return `${name.slice(0, maxCharacters - 1).trimEnd()}…`;
+export function tierOf(percent) {
+  return TIERS.findIndex((tier) => percent >= tier.min);
 }
 
-function labelFor(language, availableWidth, charWidth) {
-  const textWidth = availableWidth - (language.flag ? FLAG_WIDTH : 0);
-  const name = truncateToWidth(language.name, textWidth, charWidth);
+function truncate(name) {
+  const limit = Math.floor(LABEL_MAX_WIDTH / LABEL_CHAR_WIDTH);
+  return name.length > limit ? `${name.slice(0, limit - 1).trimEnd()}…` : name;
+}
+
+// Languages that cannot share a line with the "Help wanted" label wrap onto further lines.
+// Each carries its offset along the line, since the flag and the name are drawn separately.
+export function wrapLanguages(languages, maxWidth) {
+  const lines = [];
+  let current = [];
+  let used = 0;
+  for (const language of languages) {
+    const name = truncate(language.name);
+    const width = COMPACT_FLAG_SIZE + COMPACT_FLAG_GAP + name.length * COMPACT_CHAR_WIDTH;
+    if (current.length && used + COMPACT_ITEM_GAP + width > maxWidth) {
+      lines.push(current);
+      current = [];
+      used = 0;
+    }
+    const offset = current.length ? used + COMPACT_ITEM_GAP : 0;
+    current.push({ language, name, offset });
+    used = offset + width;
+  }
+  if (current.length) lines.push(current);
+  return lines;
+}
+
+function buildGroups(targets) {
+  return TIERS.map((tier, index) => {
+    const items = targets.filter((language) => tierOf(language.percent) === index);
+    const lines = tier.compact ? wrapLanguages(items, COMPACT_MAX_WIDTH) : [];
+    const body = tier.compact ? COMPACT_FIRST_LINE + (lines.length - 1) * COMPACT_LINE : items.length * ROW_HEIGHT;
+    return { ...tier, index, items, lines, height: items.length ? GROUP_HEAD + body + GROUP_GAP : 0 };
+  }).filter((group) => group.items.length > 0);
+}
+
+// Tiers keep their order within a column. With at most four of them, trying every split
+// is cheap and finds the one that makes the two columns closest in height.
+export function computeLayout(targets) {
+  const groups = buildGroups(targets);
+  let best;
+
+  for (let mask = 0; mask < 2 ** groups.length; mask += 1) {
+    const columns = [[], []];
+    groups.forEach((group, index) => columns[(mask >> index) & 1].push(group));
+    const heights = columns.map((column) => column.reduce((sum, group) => sum + group.height, 0));
+    const cost = Math.max(...heights);
+    if (!best || cost < best.cost) best = { cost, columns, heights };
+  }
 
   return {
-    text: language.flag ? `${language.flag}  ${name}` : name,
-    width: (language.flag ? FLAG_WIDTH : 0) + name.length * charWidth,
+    columns: best?.columns ?? [[], []],
+    height: groups.length ? COLUMNS_TOP + best.cost + FOOTER_PADDING : EMPTY_HEIGHT,
   };
 }
 
-export function computeLayout(languages) {
-  const count = languages.length;
-  const labels = languages.map((language) => labelFor(language, LABEL_MAX_WIDTH, LABEL_CHAR_WIDTH));
-  // The label column tracks the widest name rather than a fixed slab, so a short
-  // language list does not open a gap between each name and its bar.
-  const labelWidth = count ? Math.max(...labels.map((label) => label.width)) : 0;
-  const barX = Math.round(PADDING_X + labelWidth + LABEL_GAP);
-  const lastRowY = ROW_BASELINE + Math.max(0, count - 1) * ROW_HEIGHT;
-
-  return {
-    count,
-    labels,
-    barX,
-    barWidth: WIDTH - PADDING_X - PERCENT_WIDTH - PERCENT_GAP - barX,
-    lastRowY,
-    legendY: lastRowY + LEGEND_BASELINE_GAP,
-    height: count ? lastRowY + LEGEND_BASELINE_GAP + LEGEND_BOTTOM_PADDING : EMPTY_HEIGHT,
-  };
+function renderRow(language, group, x, y) {
+  const trackY = y - 4;
+  const headX = x + BAR_X + (BAR_WIDTH * language.percent) / 100;
+  return (
+    renderFlag(language.id, x + FLAG_SIZE / 2, y - 4.5, FLAG_SIZE, { edge: THEME.text, fill: THEME.grid }) +
+    text(x + NAME_X, y, truncate(language.name), { size: 13 }) +
+    `<line x1="${x + BAR_X}" y1="${trackY}" x2="${x + BAR_X + BAR_WIDTH}" y2="${trackY}" stroke="${THEME.faint}" stroke-opacity=".7" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 5"/>` +
+    `<line x1="${x + BAR_X}" y1="${trackY}" x2="${round(headX)}" y2="${trackY}" stroke="${group.color}" stroke-width="2.4" stroke-linecap="round"/>` +
+    circle(headX, trackY, 6.5, group.color, 'opacity=".2"') +
+    circle(headX, trackY, 3.2, group.color) +
+    text(x + COLUMN_WIDTH, y, `${language.percent}%`, { size: 12.5, weight: 600, anchor: "end" })
+  );
 }
 
-function barClass(language) {
-  return TIERS.find((tier) => language.percent >= tier.min).className;
+function renderGroup(group, x, top) {
+  let y = top;
+  let markup =
+    circle(x + 4, y - 4, 7, group.color, 'opacity=".18"') +
+    circle(x + 4, y - 4, 3, group.color) +
+    text(x + 16, y, group.label, { size: 12, weight: 600 }) +
+    text(x + COLUMN_WIDTH, y, String(group.items.length), { size: 12, fill: THEME.muted, anchor: "end" }) +
+    line(x, y + 9, x + COLUMN_WIDTH, y + 9, THEME.grid);
+  y += GROUP_HEAD;
+
+  if (group.compact) {
+    group.lines.forEach((line, index) => {
+      const baseline = y + index * COMPACT_LINE;
+      for (const { language, name, offset } of line) {
+        markup += renderFlag(language.id, x + offset + COMPACT_FLAG_SIZE / 2, baseline - 4.5, COMPACT_FLAG_SIZE, {
+          edge: THEME.text,
+          fill: THEME.grid,
+        });
+        markup += text(x + offset + COMPACT_FLAG_SIZE + COMPACT_FLAG_GAP, baseline, name, { size: 13 });
+      }
+    });
+    return markup + text(x + COLUMN_WIDTH, y, "Help wanted", { size: 12, fill: THEME.gold, anchor: "end" });
+  }
+
+  for (const language of group.items) {
+    markup += renderRow(language, group, x, y);
+    y += ROW_HEIGHT;
+  }
+  return markup;
 }
 
-function renderRow(language, index, layout) {
-  const baseline = ROW_BASELINE + index * ROW_HEIGHT;
-  const barY = baseline - BAR_BASELINE_OFFSET;
-  const fillWidth = Math.round((language.percent / 100) * layout.barWidth);
-
-  return `
-  <text x="${PADDING_X}" y="${baseline}" class="lang-label">${escapeXml(layout.labels[index].text)}</text>
-  <rect x="${layout.barX}" y="${barY}" width="${layout.barWidth}" height="${BAR_HEIGHT}" rx="${BAR_RADIUS}" class="bar-bg" />
-  <rect x="${layout.barX}" y="${barY}" width="${fillWidth}" height="${BAR_HEIGHT}" rx="${BAR_RADIUS}" class="${barClass(language)}" />
-  <text x="${WIDTH - PADDING_X}" y="${baseline}" text-anchor="end" class="pct-label">${language.percent}%</text>`;
-}
-
-// Every tier is listed even when no language currently falls in it, so the colour
-// scale stays self-describing and the card height does not shift as progress moves.
-function renderLegend(layout) {
+function renderSummaryStrip(groups) {
+  const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const unit = (CONTENT_WIDTH - STRIP_GAP * (groups.length - 1)) / total;
   let x = PADDING_X;
-
-  const entries = TIERS.map((tier) => {
-    const entry = `
-  <rect x="${x}" y="${layout.legendY - LEGEND_SWATCH}" width="${LEGEND_SWATCH}" height="${LEGEND_SWATCH}" rx="2" class="${tier.className}" />
-  <text x="${x + LEGEND_TEXT_GAP}" y="${layout.legendY}" class="legend-label">${tier.label}</text>`;
-    x += LEGEND_TEXT_GAP + tier.label.length * LEGEND_CHAR_WIDTH + LEGEND_ITEM_GAP;
-    return entry;
-  }).join("");
-
-  return `
-  <line x1="${PADDING_X}" y1="${layout.lastRowY + LEGEND_RULE_GAP}" x2="${WIDTH - PADDING_X}" y2="${layout.lastRowY + LEGEND_RULE_GAP}" class="grid" />${entries}`;
+  let segments = "";
+  for (const group of groups) {
+    const width = unit * group.items.length;
+    segments += rect(x, STRIP_Y, width, 7, { radius: 3.5, fill: group.color });
+    x += width + STRIP_GAP;
+  }
+  return `<g opacity=".45" filter="url(#glowSm)">${segments}</g>${segments}`;
 }
 
-function renderBody(languages, layout) {
-  if (layout.count === 0) return "";
-
-  return languages.map((language, index) => renderRow(language, index, layout)).join("") + renderLegend(layout);
-}
-
-export function generateSvg(statsData) {
+export function generateSvg(statsData, { updatedAt = utcToday() } = {}) {
   const languages = extractLanguages(statsData);
-  const layout = computeLayout(languages);
-  const targetCount = languages.filter((language) => !language.isSource).length;
-  const summary =
-    targetCount > 0
-      ? `Crowdin · ${targetCount} ${targetCount === 1 ? "language" : "languages"} · ${averagePercent(languages)}% average`
-      : "Crowdin · no translation data";
+  const targets = languages.filter((language) => !language.isSource);
+  const totalStrings = Math.max(0, ...languages.map((language) => language.totalStrings));
+  const average = averagePercent(targets);
+  const updatedLabel = `Updated ${formatDay(dayNumber(updatedAt), { year: true })}`;
+  const layout = computeLayout(targets);
+  const description = targets.length
+    ? `Translation progress for ${targets.length} ${targets.length === 1 ? "language" : "languages"}, ${average}% on average.`
+    : "No translation data is available.";
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${layout.height}" viewBox="0 0 ${WIDTH} ${layout.height}" fill="none" role="img" aria-label="BookOrbit translation progress">
-  <title>BookOrbit translation progress</title>
-  <style>
-    .card { fill: #0d1117; stroke: #30363d; stroke-width: 1px; rx: 12px; }
-    .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 600; fill: #f0f6fc; }
-    .subtitle { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: #8b949e; }
-    .lang-label { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 500; fill: #e6edf3; }
-    .pct-label { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 600; fill: #e6edf3; font-variant-numeric: tabular-nums; }
-    .legend-label { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: #8b949e; }
-    .grid { stroke: #21262d; stroke-width: 1; }
-    .bar-bg { fill: #21262d; }
-    .bar-done { fill: #2ea043; }
-    .bar-progress { fill: #2f81f7; }
-    .bar-low { fill: #db6d28; }
-  </style>
-  <rect width="${WIDTH - 2}" height="${layout.height - 2}" x="1" y="1" class="card" />
+  let body = header(WIDTH, "Translations", "Crowdin");
 
-  <text x="${PADDING_X}" y="35" class="title">Translation Progress</text>
-  <text x="${WIDTH - PADDING_X}" y="35" text-anchor="end" class="subtitle">${escapeXml(summary)}</text>
+  if (targets.length === 0) {
+    body += text(PADDING_X, 100, "No translation data", { size: 16, weight: 600 });
+    body += text(PADDING_X, 122, "Crowdin returned no target languages.", { size: 12, fill: THEME.muted });
+    return chartFrame({
+      width: WIDTH,
+      height: EMPTY_HEIGHT,
+      title: "BookOrbit translation progress",
+      description,
+      body,
+      seed: 9,
+      keepClear: [...KEEP_CLEAR.header, [20, 76, 400, 60]],
+    });
+  }
 
-  <line x1="${PADDING_X}" y1="${DIVIDER_Y}" x2="${WIDTH - PADDING_X}" y2="${DIVIDER_Y}" class="grid" />
-${renderBody(languages, layout)}
-</svg>
-`;
+  const blocks = [];
+  if (totalStrings > 0) blocks.push([220, formatCount(totalStrings), "interface strings"]);
+  blocks.push([352, String(targets.filter((language) => language.percent >= 80).length), "languages at 80% or more"]);
+  body += statBand(`${average}%`, `${targets.length}-language average`, blocks);
+
+  body += renderSummaryStrip(layout.columns.flat().sort((a, b) => a.index - b.index));
+  layout.columns.forEach((column, index) => {
+    let top = COLUMNS_TOP;
+    for (const group of column) {
+      body += renderGroup(group, COLUMN_X[index], top);
+      top += group.height;
+    }
+  });
+
+  const { height } = layout;
+  body += line(PADDING_X, height - 40, WIDTH - PADDING_X, height - 40, THEME.grid);
+  body += text(PADDING_X, height - 20, updatedLabel, { size: 11, fill: THEME.muted });
+  body += text(WIDTH - PADDING_X, height - 20, "Help translate on Crowdin", { size: 12, weight: 600, fill: THEME.blueHi, anchor: "end" });
+
+  return chartFrame({
+    width: WIDTH,
+    height,
+    title: "BookOrbit translation progress",
+    description,
+    body,
+    defs: FLAG_DEFS,
+    seed: 9,
+    orbits: [{ cx: 650, cy: 70, rx: 160, ry: 46, rotate: -12, planetAt: [560, 114] }],
+    keepClear: [
+      ...KEEP_CLEAR.statBand,
+      ...KEEP_CLEAR.header,
+      [20, 132, 680, 24],
+      [20, 168, 340, height - 220],
+      [368, 168, 340, height - 220],
+      [20, height - 46, 680, 40],
+    ],
+  });
 }
 
 async function writeFileAtomically(path, contents) {

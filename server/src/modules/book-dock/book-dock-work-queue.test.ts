@@ -81,6 +81,72 @@ describe('BookDockWorkQueue', () => {
     expect(handled).toEqual([7]);
   });
 
+  it('runs a running file once more when a caller asks for a rerun', async () => {
+    const handled: number[] = [];
+    let releaseFirst!: () => void;
+    let firstStarted!: () => void;
+    const firstDone = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const firstStart = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+
+    const queue = new BookDockWorkQueue(
+      1,
+      async (fileId) => {
+        handled.push(fileId);
+        if (handled.length === 1) {
+          firstStarted();
+          await firstDone;
+        }
+      },
+      vi.fn(),
+    );
+
+    queue.enqueue(7);
+    await firstStart;
+    expect(queue.enqueue(7, undefined, { rerunIfRunning: true })).toBe(true);
+    expect(queue.enqueue(7, undefined, { rerunIfRunning: true })).toBe(true);
+    expect(queue.enqueue(7)).toBe(false);
+
+    releaseFirst();
+    await queue.waitForIdle();
+
+    expect(handled).toEqual([7, 7]);
+  });
+
+  it('drops a requested rerun when the queue is stopped', async () => {
+    const handled: number[] = [];
+    let releaseFirst!: () => void;
+    let firstStarted!: () => void;
+    const firstDone = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const firstStart = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+
+    const queue = new BookDockWorkQueue(
+      1,
+      async (fileId) => {
+        handled.push(fileId);
+        firstStarted();
+        await firstDone;
+      },
+      vi.fn(),
+    );
+
+    queue.enqueue(7);
+    await firstStart;
+    queue.enqueue(7, undefined, { rerunIfRunning: true });
+    queue.stop();
+    releaseFirst();
+    await queue.waitForIdle();
+
+    expect(handled).toEqual([7]);
+  });
+
   it('reports job errors and keeps draining the queue', async () => {
     const error = new Error('failed');
     const handled: number[] = [];

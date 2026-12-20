@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JobListItem } from '@bookorbit/types'
 
 import {
@@ -143,6 +143,15 @@ describe('job copy', () => {
     expect(jobTypeIcon('bulk-run')).not.toBe(jobTypeIcon('time-machine'))
   })
 
+  it('says the AI provider refused a story guide when the row carries its words', () => {
+    const guide = { type: 'story-guide' as const, status: 'failed' as const, reason: 'error' }
+    expect(jobReasonText(job({ ...guide, extra: { providerMessage: 'Rate limit exceeded' } }))).toBe('The AI provider refused a request.')
+    expect(jobReasonText(job(guide))).toBe('Something went wrong on the server.')
+    expect(jobReasonText(job({ ...guide, reason: 'low-coverage', extra: { providerMessage: 'x' } }))).toBe(
+      'The AI provider refused too much of the book.',
+    )
+  })
+
   it('spells out every status, including one only the Jobs area has', () => {
     expect(jobStatusLabel('needs-you')).toBe('Needs you')
     expect(jobStatusLabel('failed')).toBe('Failed')
@@ -178,5 +187,30 @@ describe('job presentation', () => {
     expect(jobMoment({ ...base, status: 'running' })).toEqual({ kind: 'started', at: base.startedAt })
     expect(jobMoment({ ...base, status: 'queued' })).toEqual({ kind: 'queued', at: base.createdAt })
     expect(localDayKey(new Date(2026, 0, 5, 23, 30).toISOString())).toBe('2026-01-05')
+  })
+})
+
+describe('job copy for a used-up quota', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('says when a story guide picks up again, when the provider said', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 1, 13, 0))
+    const until = new Date(2026, 11, 1, 18, 40).toISOString()
+    const known = jobReasonText(job({ type: 'story-guide', status: 'paused', reason: 'quota', extra: { quota: { until, known: true } } }))
+    expect(known?.replace(/\s/g, ' ')).toBe("The AI provider's quota is used up until 6:40 PM.")
+    const checking = job({ type: 'story-guide', status: 'paused', reason: 'quota', extra: { quota: { until, known: false } } })
+    expect(jobReasonText(checking)).toBe("The AI provider's quota is used up. It picks up again once it resets.")
+    expect(jobReasonText(job({ type: 'story-guide', status: 'paused', reason: 'quota', extra: { quota: {} } }))).toBe(
+      "The AI provider's quota is used up. It picks up again once it resets.",
+    )
+  })
+
+  it('says the quota stayed used up on a build that gave up', () => {
+    expect(jobReasonText(job({ type: 'story-guide', status: 'failed', reason: 'quota', extra: { quota: {} } }))).toBe(
+      "The AI provider's quota stayed used up for too long.",
+    )
   })
 })

@@ -81,6 +81,7 @@ async function writeNarratedEpub(path: string): Promise<void> {
   <manifest>
     <item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml" media-overlay="overlay"/>
     <item id="overlay" href="MediaOverlays/chapter.smil" media-type="application/smil+xml"/>
+    <item id="script" href="e.js" media-type="text/javascript"/>
     ${manifestAudio}
   </manifest>
   <spine><itemref idref="chapter"/></spine>
@@ -94,6 +95,7 @@ async function writeNarratedEpub(path: string): Promise<void> {
     </seq></body></smil>`,
     { name: 'OEBPS/MediaOverlays/chapter.smil' },
   );
+  archive.append('document.title = "ran";', { name: 'OEBPS/e.js' });
   for (const audio of AUDIO) archive.append(audio.bytes, { name: audio.entry, store: audio.store });
   await archive.finalize();
   await complete;
@@ -178,6 +180,55 @@ describe('media-overlay audio over HTTP', () => {
     const response = await app.inject({ method: 'GET', url: '/epub/1/media-overlay/file/OEBPS/Audio/chapter%25201.mp4' });
 
     expect(response.statusCode).toBe(404);
+  });
+
+  describe('entries a book supplies', () => {
+    const script = '/epub/1/file/OEBPS/e.js';
+
+    it.each(['script', 'document', 'iframe', 'worker', 'object', 'embed'])(
+      'refuses a %s request for a script the book ships',
+      async (destination) => {
+        const response = await app.inject({ method: 'GET', url: script, headers: { 'sec-fetch-dest': destination } });
+
+        expect(response.statusCode).toBe(403);
+        expect(response.body).not.toContain('document.title');
+      },
+    );
+
+    it('refuses to open or embed narration', async () => {
+      const response = await app.inject({
+        method: 'GET',
+        url: requestPath(AUDIO[0].entry),
+        headers: { 'sec-fetch-dest': 'iframe' },
+      });
+
+      expect(response.statusCode).toBe(403);
+    });
+
+    it("serves the entry to the reader's fetch as an inert, destination-keyed, private response", async () => {
+      const response = await app.inject({ method: 'GET', url: script, headers: { 'sec-fetch-dest': 'empty', 'accept-encoding': 'gzip' } });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-security-policy']).toBe("sandbox; default-src 'none'");
+      expect(String(response.headers['vary']).toLowerCase()).toContain('sec-fetch-dest');
+      expect(response.headers['cache-control']).toBe('private, max-age=3600');
+    });
+
+    it('serves the entry unchanged to a client that sends no fetch metadata', async () => {
+      const response = await app.inject({ method: 'GET', url: script });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toBe('text/javascript');
+      expect(response.body).toBe('document.title = "ran";');
+    });
+
+    it('sandboxes and keys narration the same way', async () => {
+      const response = await app.inject({ method: 'GET', url: requestPath(AUDIO[0].entry), headers: { 'sec-fetch-dest': 'audio' } });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-security-policy']).toBe("sandbox; default-src 'none'");
+      expect(String(response.headers['vary']).toLowerCase()).toContain('sec-fetch-dest');
+    });
   });
 
   it('answers an open range past the end with 416 too', async () => {

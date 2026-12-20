@@ -18,10 +18,6 @@ export function mapGoodreadsApolloState(state: Record<string, unknown>, bookId: 
   const seriesRef = firstSeries?.series?.__ref;
   const series = findSeries(state, seriesRef) ?? firstSeries?.series;
 
-  const primaryContributorRef = book.primaryContributorEdge?.node?.__ref;
-  const contributor = findContributor(state, primaryContributorRef);
-  const authorName = contributor?.name;
-
   const details = book.details;
   const work = findWork(state, book.work?.__ref);
 
@@ -41,7 +37,7 @@ export function mapGoodreadsApolloState(state: Record<string, unknown>, bookId: 
     providerId: bookId,
     title,
     subtitle,
-    authors: authorName ? [authorName] : undefined,
+    authors: mapAuthors(state, book),
     description: normalize(book.description),
     publisher: normalize(details?.publisher),
     publishedDate,
@@ -151,6 +147,26 @@ function scoreBookShape(book: GoodreadsApolloBook): number {
   return score;
 }
 
+function mapAuthors(state: Record<string, unknown>, book: GoodreadsApolloBook): string[] | undefined {
+  const primaryRef = book.primaryContributorEdge?.node?.__ref;
+  const secondaryEdges = Array.isArray(book.secondaryContributorEdges) ? book.secondaryContributorEdges : [];
+  const authors = new Set<string>();
+
+  if (primaryRef || secondaryEdges.length === 0) {
+    const primaryName = normalize(findContributor(state, primaryRef)?.name);
+    if (primaryName) authors.add(primaryName);
+  }
+
+  for (const edge of secondaryEdges) {
+    const ref = edge?.node?.__ref;
+    if (edge?.role !== 'Author' || !ref) continue;
+    const name = normalize(findContributor(state, ref)?.name);
+    if (name) authors.add(name);
+  }
+
+  return authors.size ? [...authors] : undefined;
+}
+
 function findContributor(state: Record<string, unknown>, ref: string | undefined): GoodreadsApolloContributor | undefined {
   if (ref) {
     return state[ref] as GoodreadsApolloContributor | undefined;
@@ -183,7 +199,7 @@ function splitTitle(fullTitle: string): { title: string; subtitle?: string } {
 }
 
 function normalize(value: string | undefined | null): string | undefined {
-  if (!value || value === 'null') return undefined;
+  if (typeof value !== 'string' || value === 'null') return undefined;
   return value.trim() || undefined;
 }
 

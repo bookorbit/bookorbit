@@ -16,8 +16,8 @@ function setup() {
   return { service: new BulkRunActorService(auth as never, apiKeys as never), auth, apiKeys };
 }
 
-const sessionRun = { requestedBy: 7, credentialKind: 'session', apiKeyId: null };
-const keyRun = { requestedBy: 7, credentialKind: 'api_key', apiKeyId: 41 };
+const sessionRun = { requestedBy: 7, credentialKind: 'session', apiKeyId: null, kind: 'book-refresh-metadata' } as const;
+const keyRun = { requestedBy: 7, credentialKind: 'api_key', apiKeyId: 41, kind: 'book-refresh-metadata' } as const;
 
 async function stoppedCode(promise: Promise<unknown>): Promise<string | null> {
   const error = await promise.then(
@@ -52,6 +52,15 @@ describe('BulkRunActorService', () => {
     expect(await stoppedCode(service.resolve({ ...sessionRun, requestedBy: null }))).toBe('requester-gone');
   });
 
+  it('checks the generation permission for the specific batch', async () => {
+    const { service, auth } = setup();
+    const narrator = { ...editor, permissions: [Permission.LibraryGenerateReadAloud] } as RequestUser;
+    auth.findActingUser.mockResolvedValue(narrator);
+    await expect(service.resolve({ ...sessionRun, kind: 'book-read-aloud' })).resolves.toBe(narrator);
+    expect(await stoppedCode(service.resolve({ ...sessionRun, kind: 'book-story-guide' }))).toBe('access-revoked');
+    expect(await stoppedCode(service.resolve(sessionRun))).toBe('access-revoked');
+  });
+
   it('acts as the key for a key run and stops when the key is revoked', async () => {
     const { service, apiKeys } = setup();
     await expect(service.resolve(keyRun)).resolves.toBe(keyActor);
@@ -59,6 +68,13 @@ describe('BulkRunActorService', () => {
     apiKeys.actorForStoredKey.mockResolvedValueOnce(null);
     expect(await stoppedCode(service.resolve(keyRun))).toBe('credential-revoked');
     expect(await stoppedCode(service.resolve({ ...keyRun, apiKeyId: null }))).toBe('credential-revoked');
+  });
+
+  it('stops a stored Story Guide run started by an administrator API key', async () => {
+    const { service, apiKeys } = setup();
+    apiKeys.actorForStoredKey.mockResolvedValue({ ...keyActor, isSuperuser: true });
+    expect(await stoppedCode(service.resolve({ ...keyRun, kind: 'book-story-guide' }))).toBe('credential-revoked');
+    expect(apiKeys.actorForStoredKey).not.toHaveBeenCalled();
   });
 
   it('names the key in audit events caused by a key run', async () => {

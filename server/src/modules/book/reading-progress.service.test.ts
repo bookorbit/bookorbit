@@ -31,7 +31,7 @@ function makeService() {
     getProgress: vi.fn().mockResolvedValue(storedRow()),
     verifyBookAccess: vi.fn().mockResolvedValue(undefined),
     verifyFileAccess: vi.fn().mockResolvedValue({ id: 64 }),
-    saveProgress: vi.fn().mockResolvedValue(undefined),
+    saveProgress: vi.fn().mockResolvedValue(true),
     clearFileProgress: vi.fn().mockResolvedValue(undefined),
   };
   const repo = {
@@ -123,6 +123,7 @@ describe('ReadingProgressService', () => {
         koreaderProgress: '/body/p[1]',
       },
       user,
+      undefined,
     );
     expect(result.results).toEqual([expect.objectContaining({ fileId: 64, status: 'saved' })]);
   });
@@ -144,25 +145,15 @@ describe('ReadingProgressService', () => {
     expect(cleared.mediaOverlaySectionIndex).toBeNull();
   });
 
-  it('returns the stored position instead of saving a write made before it', async () => {
+  it('passes the edit time into the save and reports a write superseded by storage', async () => {
     const { service, books } = makeService();
-    const result = await service.save([{ fileId: 64, percentage: 8, editedAt: '2026-10-21T09:59:59.000Z' }], user);
-    expect(books.saveProgress).not.toHaveBeenCalled();
+    books.saveProgress.mockResolvedValue(false);
+    const editedAt = '2026-10-21T09:59:59.000Z';
+
+    const result = await service.save([{ fileId: 64, kind: 'text', percentage: 8, editedAt }], user);
+
+    expect(books.saveProgress).toHaveBeenCalledWith(7, 64, expect.objectContaining({ source: 'text' }), user, new Date(editedAt));
     expect(result.results[0]).toEqual({ fileId: 64, status: 'superseded', progress: toReadingProgressEntry(64, storedRow()) });
-  });
-
-  it('saves a write made at or after the stored position', async () => {
-    const { service, books } = makeService();
-    await service.save([{ fileId: 64, percentage: 8, editedAt: '2026-10-21T10:00:00.000Z' }], user);
-    await service.save([{ fileId: 64, percentage: 9, editedAt: '2026-10-21T10:00:01.000Z' }], user);
-    expect(books.saveProgress).toHaveBeenCalledTimes(2);
-  });
-
-  it('saves a write with an edit time when nothing was stored yet', async () => {
-    const { service, books, repo } = makeService();
-    repo.findProgress.mockResolvedValueOnce(null);
-    await service.save([{ fileId: 64, percentage: 8, editedAt: '2026-10-21T09:00:00.000Z' }], user);
-    expect(books.saveProgress).toHaveBeenCalledTimes(1);
   });
 
   it('writes nothing when any file in the batch is out of reach', async () => {

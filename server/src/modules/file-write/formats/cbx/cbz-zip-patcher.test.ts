@@ -93,9 +93,12 @@ describe('cbz-zip-patcher', () => {
     mockCreateWriteStream.mockImplementation(() => new PassThrough() as never);
   });
 
-  it('readComicInfoFromZip finds comicinfo case-insensitively in root or nested paths', async () => {
+  it('readComicInfoFromZip finds comicinfo case-insensitively at the archive root only', async () => {
     mockOpenFile.mockResolvedValue({
-      files: [{ path: 'pages/001.jpg' }, { path: 'META/ComicInfo.XML', buffer: vi.fn().mockResolvedValue(Buffer.from('<ComicInfo/>')) }],
+      files: [
+        { path: 'Issue 1/ComicInfo.xml', buffer: vi.fn().mockResolvedValue(Buffer.from('<ComicInfo><Title>Nested</Title></ComicInfo>')) },
+        { path: 'comicinfo.XML', buffer: vi.fn().mockResolvedValue(Buffer.from('<ComicInfo/>')) },
+      ],
     } as never);
 
     await expect(readComicInfoFromZip('/book.cbz')).resolves.toBe('<ComicInfo/>');
@@ -109,7 +112,7 @@ describe('cbz-zip-patcher', () => {
 
   it('writeComicInfoToZip preserves other entries and writes xml to existing comic info path', async () => {
     const existingEntry = {
-      path: 'metadata/ComicInfo.xml',
+      path: 'comicinfo.XML',
       stream: vi.fn(() => streamFrom('oldxml')),
     };
     const imageEntry = {
@@ -125,7 +128,7 @@ describe('cbz-zip-patcher', () => {
     expect(imageEntry.stream).toHaveBeenCalledTimes(1);
     expect(lastArchive.append).toHaveBeenCalledWith(expect.objectContaining({ pipe: expect.any(Function) }), { name: 'pages/001.jpg' });
     expect(lastArchive.append).toHaveBeenCalledWith(Buffer.from('<ComicInfo><Title>New</Title></ComicInfo>', 'utf-8'), {
-      name: 'metadata/ComicInfo.xml',
+      name: 'comicinfo.XML',
     });
     expect(mockRename).toHaveBeenCalledWith('/books/.cbx-write-uuid-1234', '/books/a.cbz');
   });

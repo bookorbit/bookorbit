@@ -35,8 +35,14 @@ export interface GoodreadsApolloBook {
     userPosition?: string;
     series?: { __ref?: string; title?: string };
   }>;
-  primaryContributorEdge?: { node?: { __ref?: string }; role?: string };
+  primaryContributorEdge?: GoodreadsApolloContributorEdge;
+  secondaryContributorEdges?: GoodreadsApolloContributorEdge[];
   work?: { __ref?: string };
+}
+
+interface GoodreadsApolloContributorEdge {
+  node?: { __ref?: string };
+  role?: string;
 }
 
 export interface GoodreadsApolloDetails {

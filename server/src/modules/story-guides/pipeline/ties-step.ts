@@ -142,8 +142,10 @@ export function narratorFill(
   lexicon: StoryLexicon = ENGLISH_STORY_LEXICON,
 ): Map<string, FilledNarrator> {
   const entityOf = new Map<string, number>();
+  const castOf = new Map<number, number>();
   const namesOfCast = new Map<number, string[]>();
   for (const entity of review.cast) {
+    for (const id of entity.members) castOf.set(id, entity.id);
     const keys = entity.members.flatMap((id) => merge.entities[id].names.map((name) => name.key));
     namesOfCast.set(entity.id, [entity.name, ...keys.filter((key) => key !== nameKey(entity.name))]);
     for (const key of [nameKey(entity.name), ...keys]) if (!entityOf.has(key)) entityOf.set(key, entity.id);
@@ -152,7 +154,9 @@ export function narratorFill(
   const named = new Map<string, number>();
   for (const passage of passages) {
     const narrator = names.get(passage.id)?.narrator;
-    const entity = narrator ? entityOf.get(nameKey(narrator)) : undefined;
+    // A narrator written with a case ending ("Kunt") is not among the merged names, but the passage still places it.
+    const placed = narrator ? merge.placement[passage.id]?.[nameKey(narrator)] : undefined;
+    const entity = narrator ? (entityOf.get(nameKey(narrator)) ?? (placed === undefined ? undefined : castOf.get(placed))) : undefined;
     if (entity !== undefined) named.set(passage.id, entity);
   }
   const byChapter = new Map<number, Set<number>>();
@@ -274,10 +278,11 @@ export function checkTies(
       if (me.size > 0 && overlaps(me, ta)) ta = new Set([...ta, ...lexicon.firstPersonWords]);
       if (me.size > 0 && overlaps(me, tb)) tb = new Set([...tb, ...lexicon.firstPersonWords]);
       const wideWords = textWords(text.slice(Math.max(0, span[0] - TIE_WINDOW), paragraphEnd));
-      if (overlaps(ta, quoteWords) && overlaps(tb, quoteWords)) evidence = 'quote';
-      else if (overlaps(ta, paragraphWords) && overlaps(tb, paragraphWords)) evidence = 'paragraph';
-      else if ((overlaps(ta, paragraphWords) && overlaps(tb, wideWords)) || (overlaps(tb, paragraphWords) && overlaps(ta, wideWords)))
-        evidence = 'nearby';
+      const inA = namedBy(ta, lexicon.nameInflection);
+      const inB = namedBy(tb, lexicon.nameInflection);
+      if (inA(quoteWords) && inB(quoteWords)) evidence = 'quote';
+      else if (inA(paragraphWords) && inB(paragraphWords)) evidence = 'paragraph';
+      else if ((inA(paragraphWords) && inB(wideWords)) || (inB(paragraphWords) && inA(wideWords))) evidence = 'nearby';
       else reason = 'a side is not named near the quote';
       const shown = straight(text.slice(span[0], span[1]));
       if (
@@ -326,6 +331,17 @@ function entityOf(name: string, cast: TiesCast, placement: Readonly<Record<strin
 function overlaps(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   for (const item of a) if (b.has(item)) return true;
   return false;
+}
+
+/** Whether words name a side: one of its tokens as a word, or with a case ending where names inflect ("bokát" for "boka"). */
+function namedBy(tokens: ReadonlySet<string>, inflection: StoryLexicon['nameInflection']): (words: ReadonlySet<string>) => boolean {
+  if (!inflection) return (words) => overlaps(tokens, words);
+  const patterns = [...tokens].filter((token) => token.length >= 3).map((token) => new RegExp(`^${inflection(escapeRegExp(token))}$`, 'u'));
+  return (words) => {
+    if (overlaps(tokens, words)) return true;
+    for (const word of words) if (patterns.some((pattern) => pattern.test(word))) return true;
+    return false;
+  };
 }
 
 /** A tie placed on the cast: `a` and `b` are the keys a payload names. */
@@ -412,7 +428,7 @@ export function tiesAiStep(): AiStep<StoryGuideSubject> {
   };
   return {
     id: 'ties',
-    version: 2,
+    version: 4,
     slot: 'fast',
     dependsOn: ['text', 'names', 'merge', 'review'],
     units: (ctx) => passagesWithCast(textResult(ctx), namesResults(ctx)).map((passage) => ({ id: passage.id })),
@@ -423,7 +439,7 @@ export function tiesAiStep(): AiStep<StoryGuideSubject> {
     },
     async run(ctx, unit) {
       const { passage, cast, placement } = prepare(ctx, unit.id);
-      const answers = await splitWhileTooLong(passage.text, (part) => askForJson(ctx, tiesRequest(part, cast), readTiesAnswer));
+      const answers = await splitWhileTooLong(passage.text, (part) => askForJson(ctx, tiesRequest(part, cast), readTiesAnswer, 'relations'));
       return checkTies(answers.flat(), passage, cast, placement);
     },
   };

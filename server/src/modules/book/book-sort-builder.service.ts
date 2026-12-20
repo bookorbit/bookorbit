@@ -2,8 +2,9 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { AnyColumn, SQL, sql } from 'drizzle-orm';
 
 import { MAX_RANDOM_SORT_SEED, parseCustomSortFieldId } from '@bookorbit/types';
-import type { CustomMetadataFieldType, CustomMetadataFieldTypeMap, SortField, SortSpec } from '@bookorbit/types';
+import type { CawpileSortField, CustomMetadataFieldType, CustomMetadataFieldTypeMap, SortField, SortSpec, TitleOrderMode } from '@bookorbit/types';
 import { bookLastReadAtSql } from '../../db/book-last-read';
+import { bookPublicationDateOrderBy } from '../../db/book-publication-date-sql';
 import {
   authors,
   bookAuthors,
@@ -14,14 +15,18 @@ import {
   books,
   collectionBooks,
   narrators,
+  userBookRatings,
 } from '../../db/schema';
 import { seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
+import { KEY_COLLATION, bookSeriesKey, bookTitleKey } from '../../common/utils/title-order-sql.utils';
 
 export type BookSortContext = {
   defaultCollectionId?: number;
   /** Seed for the `random` sort field. See `resolveRandomSortSeed`. */
   randomSeed?: number;
   query?: string;
+  /** The reader's title order. Absent means Library Order, the default for every account. */
+  titleOrder?: TitleOrderMode;
 };
 
 /**
@@ -52,9 +57,12 @@ export function customMetadataValueColumn(fieldId: number, fieldTypes: CustomMet
   return type ? (CUSTOM_VALUE_COLUMNS[type] ?? null) : null;
 }
 
+/** The `user_book_ratings` column a CAWPILE sort reads. Slot fields are named after their Drizzle keys. */
+export function cawpileSortColumn(field: CawpileSortField): string {
+  return (field === 'cawpileScore' ? userBookRatings.cawpileScoreTenths : userBookRatings[field]).name;
+}
+
 const SORT_FIELD_MAP: Partial<Record<SortField, AnyColumn>> = {
-  title: bookMetadata.title,
-  series: bookMetadata.seriesName,
   seriesIndex: bookMetadata.seriesIndex,
   addedAt: books.addedAt,
   updatedAt: books.updatedAt,
@@ -74,7 +82,7 @@ export class BookSortBuilder {
       if (!D) continue;
       this.appendField(result, field, D, sort, userId, customFieldTypes, context);
     }
-    if (result.length === 0) result.push(sql`${bookMetadata.title} ASC NULLS LAST`);
+    if (result.length === 0) result.push(sql`${bookTitleKey(context?.titleOrder)} ${sql.raw(KEY_COLLATION)} ASC NULLS LAST`);
     result.push(sql`${books.id} ASC`);
     return result;
   }
@@ -108,9 +116,16 @@ export class BookSortBuilder {
         const q = context?.query?.trim();
         if (!q) throw new BadRequestException('relevance sort requires a non-empty search query');
         result.push(sql`${this.buildRelevanceScore(q)} ${sql.raw(D)}`);
-        result.push(sql`${bookMetadata.title} ASC NULLS LAST`);
+        result.push(sql`${bookTitleKey(context?.titleOrder)} ${sql.raw(KEY_COLLATION)} ASC NULLS LAST`);
         break;
       }
+      case 'title':
+        result.push(sql`${bookTitleKey(context?.titleOrder)} ${sql.raw(KEY_COLLATION)} ${sql.raw(D)} NULLS LAST`);
+        break;
+      case 'series':
+        result.push(sql`${bookSeriesKey(context?.titleOrder)} ${sql.raw(KEY_COLLATION)} ${sql.raw(D)} NULLS LAST`);
+        result.push(sql`${bookMetadata.seriesId} ${sql.raw(D)} NULLS LAST`);
+        break;
       case 'author':
         result.push(sql`${books.primaryAuthorSortName} ${sql.raw(D)} NULLS LAST`);
         break;
@@ -145,6 +160,19 @@ export class BookSortBuilder {
           sql`(SELECT ubr.rating FROM user_book_ratings ubr WHERE ubr.book_id = books.id AND ubr.user_id = ${userId}) ${sql.raw(D)} NULLS LAST`,
         );
         break;
+      case 'cawpileScore':
+      case 'cawpileC':
+      case 'cawpileA':
+      case 'cawpileW':
+      case 'cawpileP':
+      case 'cawpileI':
+      case 'cawpileL':
+      case 'cawpileE':
+        if (userId === undefined) throw new BadRequestException(`${field} sort requires an authenticated user`);
+        result.push(
+          sql`(SELECT ubr.${sql.raw(cawpileSortColumn(field))} FROM user_book_ratings ubr WHERE ubr.book_id = books.id AND ubr.user_id = ${userId}) ${sql.raw(D)} NULLS LAST`,
+        );
+        break;
       case 'collectionOrder': {
         const collectionId = context?.defaultCollectionId;
         if (collectionId === undefined) throw new BadRequestException('collectionOrder sort requires a collection scope');
@@ -167,15 +195,16 @@ export class BookSortBuilder {
         );
         break;
       case 'publishedDate':
-        result.push(sql`coalesce(${bookMetadata.publishedDate}, make_date(${bookMetadata.publishedYear}, 1, 1)) ${sql.raw(D)} NULLS LAST`);
+        result.push(bookPublicationDateOrderBy(D));
         break;
       case 'publishedYear':
         result.push(sql`${bookMetadata.publishedYear} ${sql.raw(D)} NULLS LAST`);
         break;
       case 'seriesIndex':
-        result.push(...seriesIndexOrderBy(bookMetadata.seriesIndex, bookMetadata.seriesUnit, bookMetadata.seriesVolumeIndex, D));
+        result.push(...seriesIndexOrderBy(bookMetadata, D));
         if (!allSorts.some((s) => s.field === 'series')) {
-          result.push(sql`${bookMetadata.seriesName} ${sql.raw(D)} NULLS LAST`);
+          result.push(sql`${bookSeriesKey(context?.titleOrder)} ${sql.raw(KEY_COLLATION)} ${sql.raw(D)} NULLS LAST`);
+          result.push(sql`${bookMetadata.seriesId} ${sql.raw(D)} NULLS LAST`);
         }
         break;
       case 'format':

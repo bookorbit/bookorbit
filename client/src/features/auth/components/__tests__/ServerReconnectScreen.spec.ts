@@ -13,6 +13,10 @@ vi.mock('../AuthAppearanceToolbar.vue', () => ({
   default: { name: 'AuthAppearanceToolbar', template: '<div />' },
 }))
 
+vi.mock('../AuthGalaxy.vue', () => ({
+  default: { name: 'AuthGalaxy', template: '<div />' },
+}))
+
 describe('ServerReconnectScreen', () => {
   it('names the wait and announces why', () => {
     const wrapper = mount(ServerReconnectScreen)

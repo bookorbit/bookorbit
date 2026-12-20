@@ -7,6 +7,7 @@ import { toast } from 'vue-sonner'
 import { READING_HISTORY_PAGE_SIZE_MAX, type ReadingHistoryItem } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
 import { formatNumber } from '@/i18n/formatters'
+import { useCawpileSetting } from '@/features/book/composables/useCawpileSetting'
 import { fetchReadingHistoryPage, type ReadingHistoryListParams } from '../api/reading-history.api'
 import { EXPORT_MIME, exportFileName, saveBlob, toCsv, toJson, toMarkdown, type ExportFormat } from '../lib/history-export'
 
@@ -14,6 +15,7 @@ const props = defineProps<{ params: ReadingHistoryListParams; periodLabel: strin
 const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
+const { enabled: cawpileEnabled } = useCawpileSetting()
 
 const PREVIEW_LINES = 40
 /** A bound on one export, far beyond any reader's history, so a runaway loop cannot fetch forever. */
@@ -41,9 +43,9 @@ const downloadLabel = computed(() =>
 )
 
 function build(items: ReadingHistoryItem[]): string {
-  if (format.value === 'csv') return toCsv(items)
+  if (format.value === 'csv') return toCsv(items, { cawpile: cawpileEnabled.value })
   if (format.value === 'json') return toJson(items)
-  return toMarkdown(items, heading.value, t)
+  return toMarkdown(items, heading.value, t, { cawpile: cawpileEnabled.value })
 }
 
 const previewLines = computed(() => {

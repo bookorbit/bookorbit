@@ -1,305 +1,107 @@
 import { Logger } from '@nestjs/common';
+import * as unzipper from 'unzipper';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { KoreaderChapterExtractorService } from './koreader-chapter-extractor.service';
 
 vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-vi.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
-vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
-function makeDb() {
-  const orderBy = vi.fn().mockResolvedValue([]);
-  const selectWhere = vi.fn().mockReturnValue({ orderBy });
-  const selectFrom = vi.fn().mockReturnValue({ where: selectWhere });
+const FILE = { absolutePath: '/path/to/book.epub', format: 'epub' };
+const STORED = [{ chapterIndex: 0, href: 'OPS/chapter.xhtml', title: '第一章' }];
 
-  const limit = vi.fn().mockResolvedValue([]);
-  const limitWhere = vi.fn().mockReturnValue({ limit });
-  const limitFrom = vi.fn().mockReturnValue({ where: limitWhere });
+const CONTAINER = '<container><rootfiles><rootfile full-path="OPS/content.opf"/></rootfiles></container>';
+const PACKAGE = `<package><manifest>
+  <item id="nav" href="nav.xhtml" properties="nav"/>
+  <item id="chapter" href="chapter.xhtml"/>
+</manifest><spine><itemref idref="chapter"/></spine></package>`;
+const NAV = `<html xmlns:epub="http://www.idpf.org/2007/ops"><body><section><nav epub:type="toc"><ol>
+  <li><span>Part 1</span><ol>
+    <li><a href="chapter.xhtml#start"><ruby>第一章<rt>だいいっしょう</rt></ruby></a></li>
+    <li><a href="chapter.xhtml#next">Later in the same chapter</a></li>
+  </ol></li>
+</ol></nav></section></body></html>`;
 
-  const select = vi.fn().mockReturnValue({ from: selectFrom });
-
-  const deleteWhere = vi.fn().mockResolvedValue(undefined);
-
-  const values = vi.fn().mockResolvedValue([]);
-  const insert = vi.fn().mockReturnValue({ values });
-
+function makeZip(nav: string) {
   return {
-    select,
-    _selectFrom: selectFrom,
-    _selectWhere: selectWhere,
-    _orderBy: orderBy,
-    _limitFrom: limitFrom,
-    _limitWhere: limitWhere,
-    _limit: limit,
-    delete: vi.fn().mockReturnValue({ where: deleteWhere }),
-    _deleteWhere: deleteWhere,
-    insert,
-    _values: values,
-  };
+    files: Object.entries({ 'META-INF/container.xml': CONTAINER, 'OPS/content.opf': PACKAGE, 'OPS/nav.xhtml': nav }).map(([path, content]) => ({
+      path,
+      buffer: () => Promise.resolve(Buffer.from(content)),
+    })),
+  } as unknown as unzipper.CentralDirectory;
 }
 
 describe('KoreaderChapterExtractorService', () => {
-  let db: ReturnType<typeof makeDb>;
+  const repo = {
+    findChapterExtractionFile: vi.fn(),
+    getChapters: vi.fn(),
+    replaceExtractedChapters: vi.fn(),
+  };
+  const open = vi.spyOn(unzipper.Open, 'file');
   let service: KoreaderChapterExtractorService;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    db = makeDb();
-    service = new KoreaderChapterExtractorService(db as never);
+    repo.findChapterExtractionFile.mockResolvedValue(FILE);
+    repo.getChapters.mockResolvedValue([]);
+    repo.replaceExtractedChapters.mockResolvedValue(true);
+    open.mockResolvedValue(makeZip(NAV));
+    service = new KoreaderChapterExtractorService(repo as never);
   });
 
-  describe('getStoredChapters', () => {
-    it('queries bookFileChapters ordered by chapterIndex and returns rows', async () => {
-      const rows = [
-        { index: 0, href: 'ch1.xhtml', title: 'Chapter 1' },
-        { index: 1, href: 'ch2.xhtml', title: 'Chapter 2' },
-      ];
-      db._orderBy.mockResolvedValue(rows);
+  it.each([undefined, { absolutePath: '/path/to/book.pdf', format: 'pdf' }])('skips a missing or non-EPUB file (%j)', async (file) => {
+    repo.findChapterExtractionFile.mockResolvedValue(file);
 
-      const result = await service.getStoredChapters(42);
-
-      expect(result).toEqual(rows);
-      expect(db.select).toHaveBeenCalledTimes(1);
-      expect(db._orderBy).toHaveBeenCalledTimes(1);
-    });
-
-    it('returns empty array when no chapters exist', async () => {
-      db._orderBy.mockResolvedValue([]);
-
-      const result = await service.getStoredChapters(99);
-
-      expect(result).toEqual([]);
-    });
+    await expect(service.extractAndStoreChapters(1)).resolves.toEqual([]);
+    expect(open).not.toHaveBeenCalled();
   });
 
-  describe('invalidateChapters', () => {
-    it('calls db.delete().where() and resolves', async () => {
-      await service.invalidateChapters(7);
+  it('uses current cached titles without opening the archive', async () => {
+    repo.getChapters.mockResolvedValue(STORED);
 
-      expect(db.delete).toHaveBeenCalledTimes(1);
-      expect(db._deleteWhere).toHaveBeenCalledTimes(1);
-    });
+    await expect(service.extractAndStoreChapters(1)).resolves.toEqual(STORED);
+    expect(repo.getChapters).toHaveBeenCalledWith(1, 2);
+    expect(open).not.toHaveBeenCalled();
   });
 
-  describe('extractAndStoreChapters', () => {
-    it('returns [] when file is not found', async () => {
-      db.select.mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([]),
-          }),
-        }),
-      });
+  it('extracts the first linked ruby label from a wrapped TOC under a linkless parent', async () => {
+    await expect(service.extractAndStoreChapters(1)).resolves.toEqual(STORED);
+    expect(repo.getChapters).toHaveBeenCalledWith(1, 2);
+    expect(repo.replaceExtractedChapters).toHaveBeenCalledWith(1, FILE.absolutePath, 2, STORED);
+  });
 
-      const result = await service.extractAndStoreChapters(1);
-
-      expect(result).toEqual([]);
+  it('returns cached chapters to concurrent callers while extracting only once', async () => {
+    let finish!: (zip: unzipper.CentralDirectory) => void;
+    let markStarted!: () => void;
+    const pending = new Promise<unzipper.CentralDirectory>((resolve) => {
+      finish = resolve;
     });
-
-    it('returns [] when file format is not epub', async () => {
-      db.select.mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ absolutePath: '/books/book.pdf', format: 'pdf' }]),
-          }),
-        }),
-      });
-
-      const result = await service.extractAndStoreChapters(2);
-
-      expect(result).toEqual([]);
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
     });
-
-    it('returns getStoredChapters result when extraction is already in progress', async () => {
-      const storedChapters = [{ index: 0, href: 'ch1.xhtml', title: 'Intro' }];
-
-      db.select
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ absolutePath: '/books/book.epub', format: 'epub' }]),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              orderBy: vi.fn().mockResolvedValue(storedChapters),
-            }),
-          }),
-        });
-
-      (service as never)['extractionInProgress'].add(5);
-
-      const result = await service.extractAndStoreChapters(5);
-
-      expect(result).toEqual(storedChapters);
-
-      (service as never)['extractionInProgress'].delete(5);
+    open.mockImplementationOnce(() => {
+      markStarted();
+      return pending;
     });
+    repo.getChapters.mockResolvedValueOnce([]).mockResolvedValueOnce(STORED);
 
-    it('returns getStoredChapters when chapters already exist in DB', async () => {
-      const storedChapters = [{ index: 0, href: 'oebps/ch1.xhtml', title: 'Chapter 1' }];
+    const extraction = service.extractAndStoreChapters(1);
+    await started;
+    const concurrentResult = service.extractAndStoreChapters(1);
+    await expect(concurrentResult).resolves.toEqual(STORED);
+    finish(makeZip(NAV));
+    await extraction;
 
-      db.select
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ absolutePath: '/books/book.epub', format: 'epub' }]),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ chapterIndex: 0 }]),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              orderBy: vi.fn().mockResolvedValue(storedChapters),
-            }),
-          }),
-        });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(repo.replaceExtractedChapters).toHaveBeenCalledTimes(1);
+  });
 
-      const result = await service.extractAndStoreChapters(10);
+  it('preserves the cache on a read failure and retries the next time', async () => {
+    open.mockRejectedValueOnce(new Error('bad zip'));
 
-      expect(result).toEqual(storedChapters);
-    });
-
-    it('returns [] and logs warning when extractChaptersFromEpub throws', async () => {
-      db.select
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ absolutePath: '/books/book.epub', format: 'epub' }]),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([]),
-            }),
-          }),
-        });
-
-      vi.spyOn(service as never, 'extractChaptersFromEpub').mockRejectedValue(new Error('zip read failed'));
-
-      const result = await service.extractAndStoreChapters(20);
-
-      expect(result).toEqual([]);
-      expect(Logger.prototype.warn).toHaveBeenCalledTimes(1);
-    });
-
-    it('clears extractionInProgress after an error', async () => {
-      db.select
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ absolutePath: '/books/book.epub', format: 'epub' }]),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([]),
-            }),
-          }),
-        });
-
-      vi.spyOn(service as never, 'extractChaptersFromEpub').mockRejectedValue(new Error('bad zip'));
-
-      await service.extractAndStoreChapters(30);
-
-      expect((service as never)['extractionInProgress'].has(30)).toBe(false);
-    });
-
-    it('inserts chapters and returns them on successful extraction', async () => {
-      const extractedChapters = [
-        { index: 0, href: 'oebps/ch1.xhtml', title: 'Chapter 1' },
-        { index: 1, href: 'oebps/ch2.xhtml', title: 'Chapter 2' },
-      ];
-
-      db.select
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ absolutePath: '/books/book.epub', format: 'epub' }]),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([]),
-            }),
-          }),
-        });
-
-      vi.spyOn(service as never, 'extractChaptersFromEpub').mockResolvedValue(extractedChapters);
-
-      const result = await service.extractAndStoreChapters(50);
-
-      expect(result).toEqual(extractedChapters);
-      expect(db.insert).toHaveBeenCalledTimes(1);
-      expect(db._values).toHaveBeenCalledWith([
-        { bookFileId: 50, chapterIndex: 0, href: 'oebps/ch1.xhtml', title: 'Chapter 1' },
-        { bookFileId: 50, chapterIndex: 1, href: 'oebps/ch2.xhtml', title: 'Chapter 2' },
-      ]);
-    });
-
-    it('skips insert when extraction returns empty array', async () => {
-      db.select
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ absolutePath: '/books/empty.epub', format: 'epub' }]),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([]),
-            }),
-          }),
-        });
-
-      vi.spyOn(service as never, 'extractChaptersFromEpub').mockResolvedValue([]);
-
-      const result = await service.extractAndStoreChapters(60);
-
-      expect(result).toEqual([]);
-      expect(db.insert).not.toHaveBeenCalled();
-    });
-
-    it('clears extractionInProgress after successful extraction', async () => {
-      db.select
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ absolutePath: '/books/book.epub', format: 'epub' }]),
-            }),
-          }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([]),
-            }),
-          }),
-        });
-
-      vi.spyOn(service as never, 'extractChaptersFromEpub').mockResolvedValue([]);
-
-      await service.extractAndStoreChapters(70);
-
-      expect((service as never)['extractionInProgress'].has(70)).toBe(false);
-    });
+    await expect(service.extractAndStoreChapters(1)).resolves.toEqual([]);
+    expect(repo.replaceExtractedChapters).not.toHaveBeenCalled();
+    await expect(service.extractAndStoreChapters(1)).resolves.toHaveLength(1);
+    expect(open).toHaveBeenCalledTimes(2);
   });
 });

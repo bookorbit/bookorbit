@@ -18,6 +18,7 @@ import { normalizeIntegrationTab, type IntegrationTab } from '@/features/setting
 import { i18n } from '@/i18n'
 import { registerAuthGuard } from './guards/auth.guard'
 import { registerRouteTitleHook } from './title-resolver'
+import { isPdfReader } from './view-key'
 
 const t = i18n.global.t
 
@@ -148,6 +149,10 @@ export const routes: RouteRecordRaw[] = [
       {
         path: '',
         name: 'dashboard',
+        beforeEnter: (to, from) => {
+          to.meta.returningFromPdf = isPdfReader(from)
+        },
+        props: (route) => ({ returningFromPdf: route.meta.returningFromPdf === true }),
         component: () => import('@/views/DashboardView.vue'),
         meta: { titleRow: true, title: () => t('titles.dashboard') },
       },
@@ -317,6 +322,16 @@ export const routes: RouteRecordRaw[] = [
             name: 'settings-metadata-reminders',
             component: () => import('@/features/settings/MetadataRemindersSettings.vue'),
             meta: { maxWidth: 'max-w-3xl', title: () => t('metadataReminders.title') },
+          },
+          {
+            path: 'discovery',
+            name: 'settings-discovery',
+            component: () => import('@/features/settings/DiscoverySettings.vue'),
+            meta: {
+              requiredPermission: Permission.ManageMetadataConfig,
+              permissionFallback: 'settings-account-profile',
+              title: () => t('discover.settings.title'),
+            },
           },
           {
             path: 'metadata/providers',
@@ -621,6 +636,12 @@ export const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: '/statistics/books',
+        name: 'statistics-books',
+        component: () => import('@/features/statistics/books/views/StatisticsBooksView.vue'),
+        meta: { titleRow: true, title: resolveStatisticsTitle },
+      },
+      {
         path: '/history',
         name: 'reading-history',
         component: () => import('@/features/reading-history/views/ReadingHistoryView.vue'),
@@ -697,6 +718,20 @@ export const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: '/magazines',
+        name: 'magazines',
+        component: () => import('@/features/series/views/MagazinesView.vue'),
+        meta: { titleRow: true, title: () => t('titles.magazines') },
+      },
+      {
+        path: '/magazines/:seriesId',
+        name: 'magazine-detail',
+        component: () => import('@/features/series/views/MagazineDetailView.vue'),
+        meta: {
+          title: (to) => fallbackById('titles.magazineItem', numericParam(to, 'seriesId')),
+        },
+      },
+      {
         path: '/genres',
         name: 'genres',
         component: () => import('@/features/taxonomy/views/TaxonomyIndexView.vue'),
@@ -723,6 +758,12 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('@/features/taxonomy/views/TaxonomyView.vue'),
         props: (to) => ({ kind: 'tag', id: numericParam(to, 'id') ?? 0 }),
         meta: { titleRow: true, title: (to) => fallbackById('titles.tag', numericParam(to, 'id')) },
+      },
+      {
+        path: '/discover',
+        name: 'discover',
+        component: () => import('@/features/discover/views/DiscoverView.vue'),
+        meta: { titleRow: true, title: () => t('titles.discover'), requiredPermission: Permission.DiscoverExternal },
       },
       {
         path: '/jobs',

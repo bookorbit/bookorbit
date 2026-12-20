@@ -163,7 +163,18 @@ export class GoodreadsAuthorMetadataProvider implements IdentifiableAuthorMetada
         });
       }
       const body = await res.text();
-      if (isWafChallenge(res.status, body)) markProviderDegraded('goodreads_challenge_page');
+      if (isWafChallenge(res.status, body) || res.headers.get('x-amzn-waf-action') === 'challenge') {
+        if (op === 'lookup') {
+          this.logger.warn(
+            `[goodreads_author] [fail] op=${op} method=GET status=${res.status} durationMs=${Date.now() - startedAt} errorClass=AuthorMetadataProviderError error="Goodreads challenge page"`,
+          );
+          throw new AuthorMetadataProviderError('Goodreads returned a challenge for the author profile', {
+            httpStatus: res.status,
+            transient: true,
+          });
+        }
+        markProviderDegraded('goodreads_challenge_page');
+      }
       this.logger.log(`[goodreads_author] [end] op=${op} method=GET status=${res.status} durationMs=${Date.now() - startedAt}`);
       return body;
     } catch (error) {

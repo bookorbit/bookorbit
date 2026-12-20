@@ -78,7 +78,7 @@ const groups = computed(() => groupByLetter(items.value, grouped.value))
 const cloudTop = computed(() => (viewMode.value === 'cloud' && grouped.value ? top.value : []))
 const showSkeleton = computed(() => !initialLoadComplete.value && items.value.length === 0)
 
-const libraryOptions = computed(() => libraries.value.map(({ id, name, bookCount }) => ({ id, name, bookCount })))
+const libraryOptions = computed(() => libraries.value.map(({ id, name, bookCount, workCount }) => ({ id, name, bookCount, workCount })))
 
 function parseSort(value: unknown): TaxonomyIndexSort | null {
   return SORT_FIELDS.includes(value as TaxonomyIndexSort) ? (value as TaxonomyIndexSort) : null

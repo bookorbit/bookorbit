@@ -94,6 +94,7 @@ const validDisplayPreferences: DisplayPreferences = {
   gridCardPrimaryLabel: 'hidden',
   gridCardSecondaryLabel: 'hidden',
   cardInfoMode: 'hover-overlay',
+  bookCardPrimaryAction: 'read',
   thumbnailClickAction: 'reader',
   openHighlightsInPeek: false,
   placeholderCoverStyle: 'bauhaus',
@@ -119,6 +120,7 @@ const repo = {
     >
   >(),
   upsert: vi.fn<(...args: [number, string, Record<string, unknown>]) => Promise<void>>(),
+  merge: vi.fn<(...args: [number, string, Record<string, unknown>]) => Promise<void>>(),
   delete: vi.fn<(...args: [number, string]) => Promise<void>>(),
 };
 
@@ -203,17 +205,24 @@ describe('UserPreferencesService', () => {
 
   it('upsertReadAloudPreferences saves and clears the default language', async () => {
     await expect(service.upsertReadAloudPreferences(11, { defaultLanguage: 'de' })).resolves.toBeUndefined();
-    expect(repo.upsert).toHaveBeenCalledWith(11, 'read-aloud', { defaultLanguage: 'de' });
+    expect(repo.merge).toHaveBeenCalledWith(11, 'read-aloud', { defaultLanguage: 'de' });
 
     await expect(service.upsertReadAloudPreferences(11, { defaultLanguage: null })).resolves.toBeUndefined();
-    expect(repo.upsert).toHaveBeenLastCalledWith(11, 'read-aloud', { defaultLanguage: null });
+    expect(repo.merge).toHaveBeenLastCalledWith(11, 'read-aloud', { defaultLanguage: null });
+  });
+
+  it('patches highlighting independently of the language fallback', async () => {
+    await service.upsertReadAloudPreferences(11, { defaultGranularity: 'word' });
+    expect(repo.merge).toHaveBeenCalledWith(11, 'read-aloud', { defaultGranularity: 'word' });
+    await expect(service.upsertReadAloudPreferences(11, { defaultGranularity: 'paragraph' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(repo.merge).toHaveBeenCalledTimes(1);
   });
 
   it('upsertReadAloudPreferences rejects a language name, a full tag and unknown fields', async () => {
     for (const settings of [{ defaultLanguage: 'English' }, { defaultLanguage: 'en-US' }, { defaultLanguage: 'en', unexpected: true }]) {
       await expect(service.upsertReadAloudPreferences(11, settings)).rejects.toBeInstanceOf(BadRequestException);
     }
-    expect(repo.upsert).not.toHaveBeenCalled();
+    expect(repo.merge).not.toHaveBeenCalled();
   });
 
   it('getBookRequestPreferences returns no language when nothing was saved', async () => {
@@ -469,6 +478,20 @@ describe('UserPreferencesService', () => {
   it('upsertDisplayPreferences persists validated settings', async () => {
     await expect(service.upsertDisplayPreferences(11, validDisplayPreferences as unknown as Record<string, unknown>)).resolves.toBeUndefined();
     expect(repo.upsert).toHaveBeenCalledWith(11, 'display', validDisplayPreferences);
+  });
+
+  it('upsertDisplayPreferences accepts Peek as the book card primary action', async () => {
+    await service.upsertDisplayPreferences(11, { ...validDisplayPreferences, bookCardPrimaryAction: 'peek' });
+
+    expect(repo.upsert).toHaveBeenCalledWith(11, 'display', expect.objectContaining({ bookCardPrimaryAction: 'peek' }));
+  });
+
+  it('upsertDisplayPreferences defaults the book card primary action to Read when omitted', async () => {
+    const { bookCardPrimaryAction, ...withoutAction } = validDisplayPreferences;
+    void bookCardPrimaryAction;
+    await service.upsertDisplayPreferences(11, withoutAction);
+
+    expect(repo.upsert).toHaveBeenCalledWith(11, 'display', expect.objectContaining({ bookCardPrimaryAction: 'read' }));
   });
 
   it('upsertDisplayPreferences accepts all valid thumbnailClickAction values', async () => {

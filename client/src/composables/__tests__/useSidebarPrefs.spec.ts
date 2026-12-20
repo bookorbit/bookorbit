@@ -107,7 +107,10 @@ describe('useSidebarPrefs', () => {
     it('keeps group styles only for groups that offer icons, with a known style', async () => {
       const { parseSidebarLayout } = await loadModule()
 
-      expect(parseSidebarLayout({ groupStyles: { reading: 'icons', browse: 'icons' } }).groupStyles).toEqual({ reading: 'icons' })
+      expect(parseSidebarLayout({ groupStyles: { reading: 'icons', browse: 'icons', libraries: 'icons' } }).groupStyles).toEqual({
+        browse: 'icons',
+        reading: 'icons',
+      })
       expect(parseSidebarLayout({ groupStyles: { reading: 'grid' } }).groupStyles).toEqual({})
       expect(parseSidebarLayout({ groupStyles: 'icons' }).groupStyles).toEqual({})
     })

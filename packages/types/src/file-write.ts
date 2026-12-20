@@ -49,6 +49,7 @@ export const BOOK_FILE_WRITE_FIELDS = [
   ...CORE_BOOK_FILE_WRITE_FIELDS,
   ...COMMON_PROVIDER_BOOK_FILE_WRITE_FIELDS,
   ...COMIC_BOOK_FILE_WRITE_FIELDS,
+  "sortTitle",
   "itunesId",
   "audibleId",
   "librofmId",
@@ -60,6 +61,7 @@ export type BookFileWriteField = (typeof BOOK_FILE_WRITE_FIELDS)[number];
 
 export const BOOK_FILE_WRITE_FIELD_LABELS = {
   title: "Title",
+  sortTitle: "Sort title",
   subtitle: "Subtitle",
   description: "Description",
   publisher: "Publisher",
@@ -104,9 +106,12 @@ export const BOOK_FILE_WRITE_FIELD_LABELS = {
   coverBytes: "Cover",
 } as const satisfies Record<BookFileWriteField, string>;
 
+// Only EPUB carries a Sort Title (a `file-as` refinement and Calibre's `calibre:title_sort`); every
+// other format has no slot for one, so it stays out of the core list the other formats share.
 export const EPUB_BOOK_FILE_WRITE_FIELDS = [
   ...CORE_BOOK_FILE_WRITE_FIELDS,
   ...COMMON_PROVIDER_BOOK_FILE_WRITE_FIELDS,
+  "sortTitle",
   "itunesId",
   "coverBytes",
 ] as const satisfies readonly BookFileWriteField[];

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   check,
   date,
   index,
@@ -16,12 +17,53 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
-import type { ReadStatus, ReadStatusSource, ReadingAttemptOrigin, ReadingAttemptOutcome, ReadingSessionSource } from '@bookorbit/types';
+import type {
+  AnnotationOrigin,
+  AudiobookClientKind,
+  CawpileVariant,
+  ReadStatus,
+  ReadStatusSource,
+  ReadingAttemptOrigin,
+  ReadingAttemptOutcome,
+  ReadingSessionSource,
+} from '@bookorbit/types';
 
 import { bookFiles, books } from './books';
 import { timestamptz } from './columns';
 import { libraries } from './libraries';
 import { users } from './auth';
+
+/**
+ * A CAWPILE rating: its kind and seven 1-10 scores, all present or all absent. The score is the
+ * mean in whole tenths (84 for 8.4), kept so it can be sorted and filtered on.
+ */
+const cawpileColumns = () => ({
+  cawpileVariant: varchar('cawpile_variant', { length: 20 }).$type<CawpileVariant>(),
+  cawpileC: smallint('cawpile_c'),
+  cawpileA: smallint('cawpile_a'),
+  cawpileW: smallint('cawpile_w'),
+  cawpileP: smallint('cawpile_p'),
+  cawpileI: smallint('cawpile_i'),
+  cawpileL: smallint('cawpile_l'),
+  cawpileE: smallint('cawpile_e'),
+  cawpileScoreTenths: smallint('cawpile_score_tenths').generatedAlwaysAs(
+    sql`round((cawpile_c + cawpile_a + cawpile_w + cawpile_p + cawpile_i + cawpile_l + cawpile_e) * 10 / 7.0)::smallint`,
+  ),
+});
+
+type CawpileColumnSet = Record<
+  'cawpileVariant' | 'cawpileC' | 'cawpileA' | 'cawpileW' | 'cawpileP' | 'cawpileI' | 'cawpileL' | 'cawpileE',
+  AnyPgColumn
+>;
+
+const cawpileChecks = (table: string, t: CawpileColumnSet) => {
+  const scores = sql.join([t.cawpileC, t.cawpileA, t.cawpileW, t.cawpileP, t.cawpileI, t.cawpileL, t.cawpileE], sql`, `);
+  return [
+    check(`${table}_cawpile_variant_chk`, sql`${t.cawpileVariant} is null or ${t.cawpileVariant} in ('fiction', 'nonfiction')`),
+    check(`${table}_cawpile_complete_chk`, sql`num_nulls(${t.cawpileVariant}, ${scores}) in (0, 8)`),
+    check(`${table}_cawpile_range_chk`, sql`least(${scores}) >= 1 and greatest(${scores}) <= 10`),
+  ];
+};
 
 export const userBookStatus = pgTable(
   'user_book_status',
@@ -78,6 +120,7 @@ export const readingAttempts = pgTable(
     // This read's own 1-5 stars. The book's rating follows its latest finished read.
     rating: smallint('rating'),
     ratingExact: real('rating_exact'),
+    ...cawpileColumns(),
     // Written just before the book is deleted, so the read can still be named afterwards.
     bookTitleSnapshot: varchar('book_title_snapshot', { length: 1000 }),
     // A JSON array of names: author names can contain commas.
@@ -112,6 +155,7 @@ export const readingAttempts = pgTable(
       'reading_attempts_rating_exact_chk',
       sql`${t.ratingExact} is null or (${t.ratingExact} in (0.5, 1.5, 2.5, 3.5, 4.5) and ${t.rating} is not null and ${t.rating} = ceil(${t.ratingExact}))`,
     ),
+    ...cawpileChecks('reading_attempts', t),
   ],
 );
 
@@ -129,6 +173,7 @@ export const userBookRatings = pgTable(
       .references(() => books.id, { onDelete: 'cascade' }),
     rating: integer('rating'),
     ratingExact: real('rating_exact'),
+    ...cawpileColumns(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow()
@@ -144,6 +189,7 @@ export const userBookRatings = pgTable(
       'user_book_ratings_rating_exact_chk',
       sql`${t.ratingExact} is null or (${t.ratingExact} in (0.5, 1.5, 2.5, 3.5, 4.5) and ${t.rating} is not null and ${t.rating} = ceil(${t.ratingExact}))`,
     ),
+    ...cawpileChecks('user_book_ratings', t),
   ],
 );
 
@@ -431,6 +477,8 @@ export const audiobookProgress = pgTable(
     capturedAt: timestamp('captured_at', { withTimezone: true }).notNull().defaultNow(),
     operationId: uuid('operation_id'),
     manifestRevision: varchar('manifest_revision', { length: 64 }),
+    /** What kind of client saved the position, read from its User-Agent. Null when not known. */
+    clientKind: text('client_kind').$type<AudiobookClientKind>(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow()
@@ -449,6 +497,28 @@ export const audiobookProgress = pgTable(
 
 export type AudiobookProgress = typeof audiobookProgress.$inferSelect;
 export type NewAudiobookProgress = typeof audiobookProgress.$inferInsert;
+
+/** Each account's Up Next: the audiobooks waiting to be played, in play order. */
+export const audiobookUpNextItems = pgTable(
+  'audiobook_up_next_items',
+  {
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: integer('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.bookId] }),
+    index('audiobook_up_next_items_user_position_idx').on(t.userId, t.position),
+    index('audiobook_up_next_items_book_id_idx').on(t.bookId),
+  ],
+);
+
+export type AudiobookUpNextItemRow = typeof audiobookUpNextItems.$inferSelect;
 
 // Manifest revisions a client may still hold, keyed to the track layout they describe. A playback
 // write naming an older revision is accepted when its positions key matches today's, because the
@@ -516,7 +586,11 @@ export const bookmarks = pgTable(
     // Canonical KOReader xpointer for a device-created bookmark, kept so it returns
     // to devices at its original position instead of surviving a double conversion.
     devicePos: varchar('device_pos', { length: 4000 }),
+    // One-based page KOReader/Kobo reported for a device bookmark. Not the PDF anchor below.
     pageno: integer('pageno'),
+    // PDF page anchor: zero-based page index within book_file_id. Mutually exclusive with cfi and
+    // position_seconds, and never synced to devices.
+    pageIndex: integer('page_index'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -539,7 +613,11 @@ export const bookmarks = pgTable(
     uniqueIndex('bookmarks_user_book_pos_uidx')
       .on(t.userId, t.bookId, t.positionSeconds)
       .where(sql`${t.positionSeconds} is not null and ${t.cfi} is null and ${t.deletedAt} is null`),
+    uniqueIndex('bookmarks_user_book_file_page_uidx')
+      .on(t.userId, t.bookId, t.bookFileId, t.pageIndex)
+      .where(sql`${t.pageIndex} is not null and ${t.deletedAt} is null`),
     check('bookmarks_origin_chk', sql`${t.origin} in ('web', 'koreader', 'kobo')`),
+    check('bookmarks_page_index_chk', sql`${t.pageIndex} is null or (${t.pageIndex} >= 0 and ${t.cfi} is null and ${t.positionSeconds} is null)`),
   ],
 );
 
@@ -561,7 +639,7 @@ export const annotations = pgTable(
     style: varchar('style', { length: 20 }).notNull().default('highlight'),
     note: text('note'),
     chapterTitle: varchar('chapter_title', { length: 500 }),
-    origin: varchar('origin', { length: 10 }).$type<'web' | 'koreader' | 'kobo'>().notNull().default('web'),
+    origin: varchar('origin', { length: 10 }).$type<AnnotationOrigin>().notNull().default('web'),
     // Bumped on every content mutation (edit, soft delete, restore, device position
     // correction); annotation_sync_state.lastAppliedVersion tracks per-device delivery.
     version: integer('version').notNull().default(1),
@@ -600,7 +678,7 @@ export const annotations = pgTable(
       .on(t.userId, t.bookId, sql`coalesce(${t.sourceCreatedAt}, ${t.createdAt}) desc`, t.id.desc())
       .where(sql`${t.deletedAt} is null`),
     check('annotations_style_chk', sql`${t.style} in ('highlight', 'underline', 'strikethrough', 'squiggly', 'invert')`),
-    check('annotations_origin_chk', sql`${t.origin} in ('web', 'koreader', 'kobo')`),
+    check('annotations_origin_chk', sql`${t.origin} in ('web', 'koreader', 'kobo', 'import')`),
   ],
 );
 
@@ -645,6 +723,27 @@ export const annotationPositions = pgTable(
 
 export type AnnotationPosition = typeof annotationPositions.$inferSelect;
 export type NewAnnotationPosition = typeof annotationPositions.$inferInsert;
+
+export const annotationXpointerFailures = pgTable(
+  'annotation_xpointer_failures',
+  {
+    annotationId: integer('annotation_id')
+      .notNull()
+      .references(() => annotations.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookFileId: integer('book_file_id')
+      .notNull()
+      .references(() => bookFiles.id, { onDelete: 'cascade' }),
+    annotationVersion: integer('annotation_version').notNull(),
+    converterVersion: integer('converter_version').notNull(),
+    retryAfter: timestamptz('retry_after').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.annotationId, t.bookFileId] }), index('annotation_xpointer_failures_file_idx').on(t.bookFileId)],
+);
+
+export type NewAnnotationXpointerFailure = typeof annotationXpointerFailures.$inferInsert;
 
 export interface AnnotationDeviceContent {
   note: string | null;

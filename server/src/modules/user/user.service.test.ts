@@ -906,7 +906,15 @@ describe('UserService.updateSeriesCollapsePreferences', () => {
 
     expect(userRepo.update).toHaveBeenCalledWith(1, {
       settings: {
-        seriesCollapsePreferences: { global: true, libraries: {}, collections: {}, smartScopes: {}, authorPages: false, taxonomyPages: false },
+        seriesCollapsePreferences: {
+          global: true,
+          libraries: {},
+          collections: {},
+          smartScopes: {},
+          authorPages: false,
+          taxonomyPages: false,
+          statisticsPages: false,
+        },
       },
     });
   });
@@ -930,6 +938,7 @@ describe('UserService.updateSeriesCollapsePreferences', () => {
           smartScopes: {},
           authorPages: false,
           taxonomyPages: false,
+          statisticsPages: false,
         },
       },
     });
@@ -954,6 +963,7 @@ describe('UserService.updateSeriesCollapsePreferences', () => {
           smartScopes: {},
           authorPages: false,
           taxonomyPages: false,
+          statisticsPages: false,
         },
       },
     });
@@ -978,6 +988,7 @@ describe('UserService.updateSeriesCollapsePreferences', () => {
           smartScopes: {},
           authorPages: false,
           taxonomyPages: false,
+          statisticsPages: false,
         },
       },
     });
@@ -1022,6 +1033,7 @@ describe('UserService.updateSeriesCollapsePreferences', () => {
           smartScopes: { '3': true },
           authorPages: false,
           taxonomyPages: false,
+          statisticsPages: false,
         },
       },
     });
@@ -1046,6 +1058,7 @@ describe('UserService.updateSeriesCollapsePreferences', () => {
           smartScopes: {},
           authorPages: true,
           taxonomyPages: false,
+          statisticsPages: false,
         },
       },
     });
@@ -1063,9 +1076,56 @@ describe('UserService.updateSeriesCollapsePreferences', () => {
 
     expect(userRepo.update).toHaveBeenCalledWith(1, {
       settings: {
-        seriesCollapsePreferences: { global: true, libraries: {}, collections: {}, smartScopes: {}, authorPages: true, taxonomyPages: true },
+        seriesCollapsePreferences: {
+          global: true,
+          libraries: {},
+          collections: {},
+          smartScopes: {},
+          authorPages: true,
+          taxonomyPages: true,
+          statisticsPages: false,
+        },
       },
     });
+  });
+
+  it('sets the Library Stats books flag on its own and keeps it when another scope is written', async () => {
+    userRepo.findByIdWithPermissions.mockResolvedValue({
+      id: 1,
+      settings: {
+        seriesCollapsePreferences: { global: false, libraries: {}, collections: {}, taxonomyPages: true },
+      },
+    });
+
+    await service.updateSeriesCollapsePreferences(1, { statisticsPages: true });
+
+    expect(userRepo.update).toHaveBeenCalledWith(1, {
+      settings: {
+        seriesCollapsePreferences: {
+          global: false,
+          libraries: {},
+          collections: {},
+          smartScopes: {},
+          authorPages: false,
+          taxonomyPages: true,
+          statisticsPages: true,
+        },
+      },
+    });
+
+    userRepo.findByIdWithPermissions.mockResolvedValue({
+      id: 1,
+      settings: { seriesCollapsePreferences: { global: false, libraries: {}, collections: {}, statisticsPages: true } },
+    });
+
+    await service.updateSeriesCollapsePreferences(1, { global: true });
+
+    expect(userRepo.update).toHaveBeenLastCalledWith(
+      1,
+      expect.objectContaining({
+        settings: expect.objectContaining({ seriesCollapsePreferences: expect.objectContaining({ statisticsPages: true }) }),
+      }),
+    );
   });
 
   it('leaves the author pages flag alone when another scope is written', async () => {

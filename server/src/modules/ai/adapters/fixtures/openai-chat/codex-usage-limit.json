@@ -1,0 +1,18 @@
+{
+  "status": 429,
+  "headers": {
+    "content-type": "application/json",
+    "retry-after": "13446"
+  },
+  "body": {
+    "error": {
+      "type": "usage_limit_reached",
+      "message": "The usage limit has been reached",
+      "plan_type": "team",
+      "resets_at": 1796179297,
+      "eligible_promo": null,
+      "limit_window_minutes": 300,
+      "resets_in_seconds": 13446
+    }
+  }
+}

@@ -45,6 +45,8 @@ const emit = defineEmits<{
   updatePlugin: []
   removePlugin: []
   reviewPluginUpdate: []
+  checkPluginUpdate: []
+  installPluginUpdate: []
   automaticPluginUpdate: [enabled: boolean]
 }>()
 
@@ -76,6 +78,14 @@ function handleRemovePlugin() {
 
 function handleReviewPluginUpdate() {
   emit('reviewPluginUpdate')
+}
+
+function handleCheckPluginUpdate() {
+  emit('checkPluginUpdate')
+}
+
+function handleInstallPluginUpdate() {
+  emit('installPluginUpdate')
 }
 
 function handleAutomaticPluginUpdate(enabled: boolean) {
@@ -136,7 +146,10 @@ function handleAutomaticPluginUpdate(enabled: boolean) {
             :updateable="pluginUpdateable === true"
             :status="pluginUpdateStatus"
             :busy="pluginBusy"
+            :label="indexer.name"
             @review="handleReviewPluginUpdate"
+            @check="handleCheckPluginUpdate"
+            @install="handleInstallPluginUpdate"
             @automatic="handleAutomaticPluginUpdate"
           />
         </div>

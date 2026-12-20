@@ -50,7 +50,7 @@ describe('UploadProcessorService', () => {
   const deleteWhere = vi.fn();
 
   const tx = {
-    execute: vi.fn().mockResolvedValue(undefined),
+    execute: vi.fn<(query: SQL) => Promise<{ rows: [] }>>(),
     select: vi.fn(() => ({ from: selectFrom })),
     insert: vi.fn((table: unknown) => {
       if (table === books) {
@@ -86,6 +86,7 @@ describe('UploadProcessorService', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    tx.execute.mockResolvedValue({ rows: [] });
     db.select.mockReturnValue({ from: () => ({ where: audioFilesWhere }) });
     audioFilesWhere.mockResolvedValue([{ absolutePath: '/path/to/library/book.m4b', format: 'm4b' }]);
 
@@ -866,5 +867,30 @@ describe('UploadProcessorService', () => {
 
     expect(scanner.extractMetadataWithLibraryRules).toHaveBeenCalledWith(7);
     expect(metadataService.extractAndSave).toHaveBeenCalledTimes(plainCalls);
+  });
+
+  it('keeps the volume an upload was filed under once the library rules have read its path', async () => {
+    const volume = { seriesUnit: 'issue', seriesVolumeIndex: '2', seriesIndex: '17' } as const;
+    const scanner = { extractMetadataWithLibraryRules: vi.fn().mockResolvedValue(true) };
+    const keepFiledVolume = vi.fn().mockResolvedValue(undefined);
+    const withRules = new UploadProcessorService(
+      db as any,
+      { ...metadataService, keepFiledVolume } as any,
+      coverStore as any,
+      fileLocks,
+      undefined,
+      undefined,
+      scanner as any,
+    );
+
+    await withRules.processNewBookImport(7, 1, '/tmp/book.cbz', 'cbz', volume);
+    await withRules.extractMetadata(8, '/tmp/book.cbz', 'cbz', volume);
+    await withRules.extractMetadata(9, '/tmp/book.cbz', 'cbz');
+
+    expect(keepFiledVolume.mock.calls).toEqual([
+      [7, volume],
+      [8, volume],
+    ]);
+    expect(keepFiledVolume.mock.invocationCallOrder[0]).toBeGreaterThan(scanner.extractMetadataWithLibraryRules.mock.invocationCallOrder[0]!);
   });
 });

@@ -12,8 +12,10 @@ export const TOKEN_DESCRIPTION_KEYS: Record<PatternToken, string> = {
   firstPublishedYear: 'settings.reader.fileNaming.tokenFirstPublishedYear',
   'series[1]': 'settings.reader.fileNaming.tokenIndexedSeries',
   'seriesIndex[1]': 'settings.reader.fileNaming.tokenIndexedSeriesIndex',
+  'volume[1]': 'settings.reader.fileNaming.tokenIndexedVolume',
   series: 'settings.reader.fileNaming.tokenSeries',
   seriesIndex: 'settings.reader.fileNaming.tokenSeriesIndex',
+  volume: 'settings.reader.fileNaming.tokenVolume',
   publisher: 'settings.reader.fileNaming.tokenPublisher',
   isbn: 'settings.reader.fileNaming.tokenIsbn',
   language: 'settings.reader.fileNaming.tokenLanguage',
@@ -33,7 +35,7 @@ export const MODIFIER_DESCRIPTION_KEYS: Record<PatternModifier, string> = {
   lower: 'settings.reader.fileNaming.modLower',
 }
 
-type SeriesSelector = `${'series' | 'seriesIndex'}[${number}]`
+type SeriesSelector = `${'series' | 'seriesIndex' | 'volume'}[${number}]`
 export type SuggestedToken = PatternToken | SeriesSelector
 
 export function suggestionDescriptionKey(token: SuggestedToken): string {
@@ -48,7 +50,7 @@ export const MODIFIER_NAMES: readonly PatternModifier[] = PATTERN_MODIFIERS
  * containing it, so `{ser` offers series before seriesIndex and `{index` still finds seriesIndex.
  */
 export function matchTokens(query: string): SuggestedToken[] {
-  const indexed = /^(series|seriesIndex)\[(0|[1-9]\d*)\]?$/.exec(query)
+  const indexed = /^(series|seriesIndex|volume)\[(0|[1-9]\d*)\]?$/.exec(query)
   if (indexed) return [`${indexed[1]}[${indexed[2]}]` as SeriesSelector]
 
   const needle = query.toLowerCase()
@@ -67,7 +69,7 @@ export function partialTokenAt(pattern: string, caret: number): { start: number;
   const open = before.lastIndexOf('{')
   if (open === -1) return null
   const typed = before.slice(open + 1)
-  if (!/^(?:[A-Za-z]*|series(?:Index)?\[\d*\]?)$/.test(typed)) return null
+  if (!/^(?:[A-Za-z]*|(?:series(?:Index)?|volume)\[\d*\]?)$/.test(typed)) return null
   return { start: open, query: typed }
 }
 

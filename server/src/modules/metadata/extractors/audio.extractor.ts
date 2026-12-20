@@ -2,6 +2,7 @@ import { execFile as execFileCallback, spawn } from 'child_process';
 import { extname } from 'path';
 import { promisify } from 'util';
 import { parseSeriesIndex as parseSeriesIndexLabel, type AudiobookChapter } from '@bookorbit/types';
+import type { IAudioMetadata, IOptions } from 'music-metadata';
 import { parsePublishedDateKey, parsePublishedYear, publishedYearFromDateKey } from '../../../common/utils/published-date.utils';
 
 const execFile = promisify(execFileCallback);
@@ -56,6 +57,7 @@ interface FfprobeChapter {
 
 interface FfprobeOutput {
   format?: {
+    format_name?: string;
     duration?: string;
     tags?: Record<string, string>;
   };
@@ -75,7 +77,9 @@ export async function extractAudioMetadata(absolutePath: string, options: { cove
 
     const data: FfprobeOutput = JSON.parse(stdout);
     const streams = data.streams ?? [];
-    const tags = resolveTags(data.format?.tags, streams);
+    const tags = normalizeTags(data.format?.tags ?? {});
+    if (data.format?.format_name === 'mp3') await recoverId3v1Tags(absolutePath, tags);
+    addAudioStreamTags(tags, streams);
     const chapters = data.chapters ?? [];
 
     const rawAlbumArtist = tagValue(tags, 'albumartist') ?? tagValue(tags, 'album_artist');
@@ -158,12 +162,42 @@ export type AudioProbeReader = 'builtin' | 'ffprobe';
 // seeks there rather than scanning. Every other format states its length in the headers.
 const AUDIO_FORMATS_READ_TO_END = new Set(['.ogg', '.oga', '.opus']);
 // The same allowance ffprobe gets before it is killed. The parser cannot be stopped, but the scan
-// moves on to ffprobe instead of waiting on it.
+// can continue with ffprobe's result instead of waiting on it.
 const IN_PROCESS_READ_TIMEOUT_MS = 30_000;
 // The parser drops chapters past its cap with only a warning, where ffprobe returns every one.
 const IN_PROCESS_MAX_CHAPTERS = 1000;
 // No audiobook file runs a week; a longer answer is a misread.
 const MAX_PLAUSIBLE_LENGTH_SECONDS = 7 * 24 * 60 * 60;
+
+async function recoverId3v1Tags(absolutePath: string, tags: Record<string, string>): Promise<void> {
+  // ffprobe replaces invalid UTF-8 in its JSON, so the Latin-1 text must come from the file.
+  const damagedFields = ['title', 'artist', 'album', 'comment'].filter((field) => tagValue(tags, field)?.includes('\ufffd'));
+  if (damagedFields.length === 0) return;
+
+  const metadata = await parseAudioFileInProcess(absolutePath, { skipCovers: true });
+  const native = metadata?.native;
+  if (!native?.ID3v1 || Object.keys(native).length !== 1) return;
+
+  for (const field of damagedFields) {
+    const recovered = native.ID3v1.find((tag) => tag.id === field)?.value;
+    if (typeof recovered === 'string' && recovered.trim()) tags[field] = recovered;
+  }
+}
+
+async function parseAudioFileInProcess(absolutePath: string, options: IOptions): Promise<IAudioMetadata | null> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const { parseFile } = await loadMusicMetadata();
+    const timedOut = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), IN_PROCESS_READ_TIMEOUT_MS);
+    });
+    return await Promise.race([parseFile(absolutePath, options), timedOut]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Length and chapters for one file, without tags or cover art. A scan needs both from every file of
@@ -180,21 +214,13 @@ export async function probeAudioFile(absolutePath: string, reader: AudioProbeRea
 }
 
 async function probeAudioFileInProcess(absolutePath: string): Promise<AudioFileProbe | null> {
-  let timer: NodeJS.Timeout | undefined;
   try {
-    const { parseFile } = await loadMusicMetadata();
-    const timedOut = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), IN_PROCESS_READ_TIMEOUT_MS);
+    const parsed = await parseAudioFileInProcess(absolutePath, {
+      duration: AUDIO_FORMATS_READ_TO_END.has(extname(absolutePath).toLowerCase()),
+      includeChapters: true,
+      maxChapterCount: IN_PROCESS_MAX_CHAPTERS,
+      skipCovers: true,
     });
-    const parsed = await Promise.race([
-      parseFile(absolutePath, {
-        duration: AUDIO_FORMATS_READ_TO_END.has(extname(absolutePath).toLowerCase()),
-        includeChapters: true,
-        maxChapterCount: IN_PROCESS_MAX_CHAPTERS,
-        skipCovers: true,
-      }),
-      timedOut,
-    ]);
     if (!parsed) return null;
     const { format } = parsed;
 
@@ -220,8 +246,6 @@ async function probeAudioFileInProcess(absolutePath: string): Promise<AudioFileP
     return { chapters: mapped, durationMs: Math.round(seconds * 1000), durationSeconds: Math.round(seconds) };
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -316,15 +340,13 @@ function normalizeTags(tags: Record<string, string>): Record<string, string> {
 // Ogg files (Opus, Vorbis) carry their comments on the audio stream and leave the format's own tags
 // empty, so a file that reads as untagged here may simply keep its tags one level down. Only audio
 // streams count: an attached cover picture carries its own title and comment, which are not the book's.
-function resolveTags(formatTags: Record<string, string> | undefined, streams: FfprobeStream[]): Record<string, string> {
-  const tags = normalizeTags(formatTags ?? {});
+function addAudioStreamTags(tags: Record<string, string>, streams: FfprobeStream[]): void {
   for (const stream of streams) {
     if (stream.codec_type !== 'audio') continue;
     for (const [key, value] of Object.entries(normalizeTags(stream.tags ?? {}))) {
       if (tagValue(tags, key) === null) tags[key] = value;
     }
   }
-  return tags;
 }
 
 function tagValue(tags: Record<string, string>, key: string): string | null {

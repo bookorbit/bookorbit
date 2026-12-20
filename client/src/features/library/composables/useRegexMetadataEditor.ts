@@ -2,6 +2,8 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import {
   FOLDER_SERIES_REGEX_METADATA,
   isFolderSeriesRegexMetadata,
+  isMagazinesRegexMetadata,
+  MAGAZINES_REGEX_METADATA,
   REGEX_METADATA_LIMITS,
   resolveRegexMetadataConfig,
   type RegexMetadataConfig,
@@ -129,15 +131,22 @@ export function useRegexMetadataEditor(saved: RegexMetadataConfig | null, librar
     moveRule(index, 1)
   }
 
-  function applyFolderSeriesPreset() {
+  function applyPreset(preset: RegexMetadataConfig) {
     enabled.value = true
-    rules.value = FOLDER_SERIES_REGEX_METADATA.rules.map((rule) => ({ ...rule }))
+    rules.value = preset.rules.map((rule) => ({ ...rule }))
+  }
+  function applyFolderSeriesPreset() {
+    applyPreset(FOLDER_SERIES_REGEX_METADATA)
+  }
+  function applyMagazinesPreset() {
+    applyPreset(MAGAZINES_REGEX_METADATA)
   }
 
   function value(): RegexMetadataConfig | null {
     if (!enabled.value) return null
     const config: RegexMetadataConfig = { rules: rules.value.map((rule) => ({ ...rule })) }
     // Unedited preset rules stay marked as the preset, so the library keeps getting its fixes.
+    if (isMagazinesRegexMetadata(config)) return { preset: 'magazines', ...config }
     return isFolderSeriesRegexMetadata(config) ? { preset: 'folder_series', ...config } : config
   }
 
@@ -190,6 +199,7 @@ export function useRegexMetadataEditor(saved: RegexMetadataConfig | null, librar
     moveUp,
     moveDown,
     applyFolderSeriesPreset,
+    applyMagazinesPreset,
     value,
     preview,
   }

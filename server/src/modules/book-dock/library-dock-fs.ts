@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import type { Dirent } from 'fs';
 import { link, lstat, readdir, rename, rmdir, unlink, writeFile } from 'fs/promises';
-import { extname, join, sep } from 'path';
+import { dirname, extname, join, sep } from 'path';
 
 import type { LibraryDockFiling } from '@bookorbit/types';
 
@@ -181,4 +181,19 @@ function numberedName(name: string, attempt: number, isDirectory: boolean): stri
   const ext = isDirectory ? '' : extname(name);
   const stem = ext ? name.slice(0, -ext.length) : name;
   return `${stem} (${attempt})${ext}`;
+}
+
+/**
+ * Removes the folders a unit's files came out of, deepest first, up to and including the unit's own.
+ * A two-disc audiobook leaves `CD 1` and `CD 2` behind, and one of those is enough to keep the folder
+ * above it. Only ever empty ones: anything still in there is unaccounted for, and worth leaving for a
+ * human.
+ */
+export async function removeEmptiedUnitDirectories(unitDirectory: string, filePaths: string[]): Promise<void> {
+  const directories = new Set([unitDirectory]);
+  for (const path of filePaths) {
+    for (let directory = dirname(path); directory.startsWith(unitDirectory + sep); directory = dirname(directory)) directories.add(directory);
+  }
+  // A folder's path is always longer than its parent's.
+  for (const directory of [...directories].sort((a, b) => b.length - a.length)) await rmdir(directory).catch(() => {});
 }

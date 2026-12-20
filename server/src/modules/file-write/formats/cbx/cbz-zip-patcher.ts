@@ -21,9 +21,12 @@ async function openZipFile(filePath: string): Promise<ZipCentralDirectory> {
   }
 }
 
+/**
+ * Only the document at the archive root, which is the one a scan reads. Writing over one inside a
+ * folder would replace tags BookOrbit never stored with the little it knows about the book.
+ */
 function isComicInfoEntry(entryPath: string): boolean {
-  const normalized = entryPath.replace(/\\/g, '/').toLowerCase();
-  return normalized === 'comicinfo.xml' || normalized.endsWith('/comicinfo.xml');
+  return entryPath.toLowerCase() === 'comicinfo.xml';
 }
 
 export async function readComicInfoFromZip(filePath: string): Promise<string | null> {

@@ -15,8 +15,8 @@ function makeBook(id: number): BookCard {
   return { id, title: `Book ${id}` } as BookCard
 }
 
-function makePage(items: BookCard[], total = items.length, bookTotal = total): AuthorBooksPage {
-  return { items, total, bookTotal, page: 0, size: 50 }
+function makePage(items: BookCard[], total = items.length, workTotal = total): AuthorBooksPage {
+  return { items, total, bookTotal: workTotal + 3, workTotal, page: 0, size: 50 }
 }
 
 describe('useAuthorBooks', () => {
@@ -88,7 +88,7 @@ describe('useAuthorBooks', () => {
       )
       .mockResolvedValueOnce(makePage([makeBook(50)], 1, 4))
 
-    const { load, items, total, bookTotal, collapseSeries } = useAuthorBooks(authorId)
+    const { load, items, total, workTotal, collapseSeries } = useAuthorBooks(authorId)
     const flatLoad = load(true)
 
     // The toggle flips while the flat request is still out, so the reset it asks for is the one
@@ -105,7 +105,7 @@ describe('useAuthorBooks', () => {
     expect(items.value).toHaveLength(1)
     expect(items.value[0]!.id).toBe(50)
     expect(total.value).toBe(1)
-    expect(bookTotal.value).toBe(4)
+    expect(workTotal.value).toBe(4)
   })
 
   it('keeps the error of a stale request off the page when a reset is queued behind it', async () => {
@@ -181,12 +181,12 @@ describe('useAuthorBooks', () => {
     // and the book count must not be the thing driving it.
     mockFetchAuthorBooks.mockResolvedValueOnce(makePage([makeBook(1), makeBook(2)], 30, 200))
 
-    const { load, items, total, bookTotal, hasMore } = useAuthorBooks(authorId)
+    const { load, items, total, workTotal, hasMore } = useAuthorBooks(authorId)
     await load(true)
 
     expect(items.value).toHaveLength(2)
     expect(total.value).toBe(30)
-    expect(bookTotal.value).toBe(200)
+    expect(workTotal.value).toBe(200)
     expect(hasMore.value).toBe(true)
   })
 
@@ -194,11 +194,11 @@ describe('useAuthorBooks', () => {
     const authorId = ref(1)
     mockFetchAuthorBooks.mockResolvedValueOnce(makePage([makeBook(1), makeBook(2)], 2, 200))
 
-    const { load, hasMore, bookTotal } = useAuthorBooks(authorId)
+    const { load, hasMore, workTotal } = useAuthorBooks(authorId)
     await load(true)
 
     expect(hasMore.value).toBe(false)
-    expect(bookTotal.value).toBe(200)
+    expect(workTotal.value).toBe(200)
   })
 
   it('resets items and page on reset=true', async () => {

@@ -14,9 +14,11 @@ import type {
   ReadAloudCapability,
   ReadAloudDecisions,
   ReadAloudEligibilityReason,
+  ReadAloudGranularity,
   ReadAloudJob,
   ReadAloudJobEvent,
   ReadAloudJobReport,
+  ReadAloudLanguage,
   ReadAloudWorkerRequest,
 } from '@bookorbit/types';
 import {
@@ -25,10 +27,13 @@ import {
   languageSubtagOf,
   Permission,
   READ_ALOUD_ACTIVE_JOB_STATUSES,
+  READ_ALOUD_LANGUAGES,
   READ_ALOUD_MAX_AUDIO_FILES,
-  READ_ALOUD_QUARTZNET_LANGUAGES,
+  readAloudModelFor,
+  readAloudWorkerModels,
 } from '@bookorbit/types';
 
+import { preferredAudioVersion } from '../../common/utils/audiobook-chapters.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import type { RequestUser } from '../../common/types/request-user';
 import type { ReadAloudJobRow } from '../../db/schema';
@@ -48,7 +53,11 @@ import { ReadAloudWorkerClientService, type WorkerHealthState } from './read-alo
 import { ReadAloudWorkspace } from './read-aloud-workspace.service';
 import { READ_ALOUD_FAILED_WORK_TTL_MS } from './read-aloud.constants';
 
-const QUARTZNET_LANGUAGES = new Set<string>(READ_ALOUD_QUARTZNET_LANGUAGES);
+/** The languages whose model the worker runs, or the QuartzNet15x5 ones every worker handles while it has not answered. */
+function workerLanguages(health: WorkerHealthState): ReadAloudLanguage[] {
+  const models = 'health' in health ? readAloudWorkerModels(health.health) : ['quartznet15x5'];
+  return READ_ALOUD_LANGUAGES.filter((code) => models.includes(readAloudModelFor(code)));
+}
 
 /** Sees and reorders everyone's read-along jobs in the Jobs area. */
 export function managesReadAlong(user: { isSuperuser: boolean; permissions: readonly string[] }): boolean {
@@ -70,6 +79,12 @@ function libraryAllowsEpub(allowedFormats: string[]): boolean {
   return normalized.length === 0 || normalized.includes('epub');
 }
 type BookFile = BookDetail['files'][number];
+
+export interface ReadAloudBatchOptions {
+  language?: string;
+  fallbackLanguage?: string;
+  granularity: ReadAloudGranularity;
+}
 
 @Injectable()
 export class ReadAloudService {
@@ -115,8 +130,7 @@ export class ReadAloudService {
     });
     const sourceBytes = [...epubFiles.slice(0, 1), ...audioFiles].reduce((total, file) => total + (file.sizeBytes ?? 0), 0);
     return {
-      model: 'quartznet15x5',
-      supportedLanguages: [...READ_ALOUD_QUARTZNET_LANGUAGES],
+      supportedLanguages: workerLanguages(health),
       workerConfigured: health.state !== 'not_configured',
       workerAvailable: health.state === 'ok',
       workerDevice: health.state === 'ok' ? health.health.device : null,
@@ -138,10 +152,72 @@ export class ReadAloudService {
 
   async create(bookId: number, dto: CreateReadAloudJobDto, user: RequestUser): Promise<ReadAloudJob> {
     const book = await this.books.getDetail(bookId, user);
+    return this.presenter.present(await this.createForBook(book, dto, user), user);
+  }
+
+  async refreshWorkerHealth(): Promise<void> {
+    await this.worker.healthState(true);
+  }
+
+  async queueBatchItem(bookId: number, jobId: string, options: ReadAloudBatchOptions, user: RequestUser): Promise<string | null> {
+    const book = await this.books.getDetail(bookId, user);
+    if (await this.jobs.findById(jobId)) return null;
+    const [library, placement, existing, health, active] = await Promise.all([
+      this.libraries.findOne(book.libraryId),
+      this.jobs.findBookPlacement(bookId),
+      this.jobs.findReadAlongFiles(bookId),
+      this.worker.healthState(),
+      this.jobs.findActiveForBook(bookId),
+    ]);
+    if (active) return 'job_active';
+    if (existing.length > 0) return 'already-read-along';
+
+    const epubs = this.epubCandidates(book);
+    const audio = this.audioCandidates(book);
+    const reason = this.eligibility({
+      readOnly: libraryFilePolicy.isReadOnly(book.libraryId, library.readOnly),
+      health,
+      mounted: health.state === 'ok' && !!placement && (await this.isMounted(placement.folderPath, health.health.libraryRoots)),
+      bookMissing: book.status === 'missing',
+      singleFileLibrary: library.organizationMode === 'book_per_file',
+      hasAudio: audio.length > 0,
+      tooManyAudioFiles: audio.length > READ_ALOUD_MAX_AUDIO_FILES,
+      epubAllowed: libraryAllowsEpub(placement?.allowedFormats ?? []),
+      hasEpub: epubs.length > 0,
+      hasActiveJob: false,
+    });
+    if (reason === 'no_audiobook' && epubs.length === 0) return 'no-read-aloud-sources';
+    if (reason) return reason;
+    if (epubs.length !== 1) return 'choose-epub';
+
+    const supported = new Set<string>(workerLanguages(health));
+    const metadataLanguage = book.language?.trim();
+    const bookLanguage = languageSubtagOf(metadataLanguage, READ_ALOUD_LANGUAGES);
+    if (!options.language && bookLanguage && !supported.has(bookLanguage)) return 'unsupported_language';
+    if (!options.language && !bookLanguage && metadataLanguage && !/^(und(?:-[a-z0-9-]+)?|unknown)$/i.test(metadataLanguage)) {
+      return 'choose-language';
+    }
+    const language = options.language ?? bookLanguage ?? options.fallbackLanguage;
+    if (!language) return 'choose-language';
+    if (!supported.has(language)) return 'unsupported_language';
+
+    try {
+      await this.createForBook(book, { language, granularity: options.granularity }, user, jobId);
+      return null;
+    } catch (error) {
+      if (error instanceof ConflictException) return 'job-or-read-along-exists';
+      if (error instanceof ServiceUnavailableException) return 'worker_unavailable';
+      if (error instanceof BadRequestException) return 'read-aloud-input-changed';
+      throw error;
+    }
+  }
+
+  private async createForBook(book: BookDetail, dto: CreateReadAloudJobDto, user: RequestUser, batchJobId?: string): Promise<ReadAloudJobRow> {
+    const bookId = book.id;
     const [library, placement, health] = await Promise.all([
       this.libraries.findOne(book.libraryId),
       this.jobs.findBookPlacement(bookId),
-      this.worker.healthState(true),
+      this.worker.healthState(!batchJobId),
     ]);
     libraryFilePolicy.assertWritable(book.libraryId, library.readOnly);
     if (health.state !== 'ok') throw new ServiceUnavailableException('Read-aloud worker is unavailable');
@@ -156,7 +232,7 @@ export class ReadAloudService {
     }
 
     const epubCandidates = this.epubCandidates(book);
-    const audioCandidates = this.audioCandidates(book);
+    const audioCandidates = this.audioCandidates(book, dto.audioFileIds !== undefined);
     const epubFileId = dto.epubFileId ?? (epubCandidates.length === 1 ? epubCandidates[0]!.id : undefined);
     const audioFileIds = dto.audioFileIds ?? audioCandidates.map((file) => file.id);
     if (epubFileId === undefined) throw new BadRequestException('Select an EPUB source');
@@ -178,9 +254,9 @@ export class ReadAloudService {
       replaceFileId = dto.replaceFileId;
     }
 
-    const locale = this.parseLocale(dto.language ?? languageSubtagOf(book.language, READ_ALOUD_QUARTZNET_LANGUAGES) ?? 'en');
-    if (!QUARTZNET_LANGUAGES.has(locale.language)) {
-      throw new BadRequestException(`QuartzNet15x5 does not support language "${locale.language}"`);
+    const locale = this.parseLocale(dto.language ?? languageSubtagOf(book.language, READ_ALOUD_LANGUAGES) ?? 'en');
+    if (!(workerLanguages(health) as readonly string[]).includes(locale.language)) {
+      throw new BadRequestException(`The read-aloud worker cannot align language "${locale.language}"`);
     }
     const selectedIds = [epubFileId, ...audioFileIds];
     const sourceRows = await this.jobs.findSourceFiles(bookId, selectedIds);
@@ -195,7 +271,8 @@ export class ReadAloudService {
       replaceFileId,
       sourceHashes: Object.fromEntries(sourceRows.map((file) => [String(file.id), file.fileHash])),
     };
-    const row = await this.jobs.create({ bookId, requestedByUserId: user.id, input, replaceFileId });
+    const values = { bookId, requestedByUserId: user.id, input, replaceFileId };
+    const row = batchJobId ? await this.jobs.createForBatch(batchJobId, values) : await this.jobs.create(values);
     if (!row) throw new ConflictException('A read-aloud job is already active for this book');
     await this.activity.record(row.id, 'info', 'queued', 'job_created', null, {
       tracks: audioFileIds.length,
@@ -207,7 +284,7 @@ export class ReadAloudService {
       `[read_aloud.create] [end] jobId=${row.id} bookId=${bookId} userId=${user.id} tracks=${audioFileIds.length} - read-aloud job queued`,
     );
     this.notifier.jobsChanged(user.id);
-    return this.presenter.present(row, user);
+    return row;
   }
 
   async get(jobId: string, user: RequestUser): Promise<ReadAloudJob> {
@@ -417,7 +494,7 @@ export class ReadAloudService {
         workDir: this.workspace.dir(row.id),
         language: input.language,
         granularity: input.granularity,
-        model: 'quartznet15x5',
+        model: readAloudModelFor(input.language),
         sourceBytes: input.sourceBytes,
         audioDurationSeconds: durations.every((value) => value != null) ? durations.reduce<number>((total, value) => total + value!, 0) : null,
         decisions: row.decisions,
@@ -445,7 +522,14 @@ export class ReadAloudService {
         const validation = await this.publisher.validate(row);
         return { validation, fileId: await this.publisher.publish(row, user) };
       });
-      const completed = await this.jobs.complete(row.id, fileId, validation.report, validation.warnings, validation.coverage);
+      const completed = await this.jobs.complete(
+        row.id,
+        fileId,
+        validation.report,
+        validation.warnings,
+        validation.coverage,
+        validation.sourceTracks,
+      );
       await this.workspace.remove(row.id);
       await this.activity.record(row.id, 'info', 'completed', 'published', null, { fileId, durationMs: Date.now() - startedAt });
       if (completed) {
@@ -514,8 +598,10 @@ export class ReadAloudService {
     return book.files.filter((file) => isContentBookFile(file) && file.format?.toLowerCase() === 'epub' && file.mediaOverlay?.available !== true);
   }
 
-  private audioCandidates(book: BookDetail): BookFile[] {
-    return book.files.filter((file) => isContentBookFile(file) && file.format != null && isAudioFormat(file.format));
+  private audioCandidates(book: BookDetail, explicitSelection = false): BookFile[] {
+    const audio = book.files.filter((file) => isContentBookFile(file) && file.format != null && isAudioFormat(file.format));
+    const preferred = explicitSelection ? null : preferredAudioVersion(audio);
+    return preferred ? [preferred] : audio;
   }
 
   private candidate(file: BookFile, format: string) {

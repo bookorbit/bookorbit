@@ -23,12 +23,16 @@ import {
   normaliseUsage,
   parseJson,
   parseModelList,
+  quotaWithReset,
   refusesEffort,
   rejectedParameter,
   retryAfterSeconds,
   streamedError,
   strictSchema,
+  throttledWithout429,
+  waitFields,
 } from './ai-adapter-common';
+import { quotaSignal } from './ai-quota-signal';
 
 /** Still accepted by Anthropic, and required by Bedrock and Ollama. */
 const ANTHROPIC_VERSION = '2023-06-01';
@@ -125,6 +129,8 @@ export class AnthropicMessagesAdapter implements AiAdapter {
     const type = typeof error.type === 'string' ? error.type : '';
     const message = typeof error.message === 'string' ? error.message : response.text.slice(0, 300);
     const retryAfter = retryAfterSeconds(response.headers);
+    const errorCode = isRecord(error.details) && typeof error.details.error_code === 'string' ? error.details.error_code : '';
+    const signal = quotaSignal({ headers: response.headers, body, words: `${type} ${errorCode} ${message}` });
     const parameter =
       status === 400
         ? (rejectedParameter(undefined, type, message) ?? (refusesEffort(message, /\beffort\b/i) ? EFFORT_PARAMETER : undefined))
@@ -132,13 +138,19 @@ export class AnthropicMessagesAdapter implements AiAdapter {
 
     const kind = ((): AiProviderErrorKind => {
       if (body === undefined && isWebPage(response)) return 'not-api';
-      if (status === 401 || status === 403 || type === 'authentication_error' || type === 'permission_error') return 'auth';
+      if (status === 401 || type === 'authentication_error') return 'auth';
+      // A spend limit or plan window that names when access returns ("You will regain access on
+      // 2026-09-01 at 00:00 UTC"), or a subscription's own reset header, passes by itself.
+      if (quotaWithReset(status, signal)) return 'rate-limited';
+      if (status === 403 || type === 'permission_error') return 'auth';
       if (status === 402 || /credit balance/i.test(message)) return 'credit';
       if (/prompt is too long|context window|too many tokens/i.test(message)) return 'context-length';
       if (status === 404) return /model/i.test(message) || type === 'not_found_error' ? 'model-missing' : 'endpoint-missing';
-      // Without retry-after, Anthropic's 429 is a spend limit, not a pace to slow to.
-      if (status === 429) return retryAfter === undefined ? 'spend-limit' : 'rate-limited';
+      // Without a time to come back, Anthropic's 429 is a spend limit, not a pace to slow to.
+      if (status === 429) return signal.resetAfterSeconds === undefined ? 'spend-limit' : 'rate-limited';
+      if (status === 400 && /reached your specified api usage limits/i.test(message)) return 'spend-limit';
       if (status >= 500 || status === 408 || type === 'overloaded_error' || type === 'api_error') return 'server';
+      if (throttledWithout429(status, type, message)) return 'rate-limited';
       if (parameter) return 'bad-parameter';
       return 'bad-request';
     })();
@@ -148,7 +160,7 @@ export class AnthropicMessagesAdapter implements AiAdapter {
       status,
       message,
       ...(kind === 'bad-parameter' ? { parameter } : {}),
-      ...(retryAfter !== undefined ? { retryAfterSeconds: retryAfter } : {}),
+      ...(kind === 'rate-limited' ? waitFields(signal, retryAfter) : retryAfter !== undefined ? { retryAfterSeconds: retryAfter } : {}),
     };
   }
 

@@ -4,10 +4,13 @@ import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { refreshPrimaryAuthorSortNamesForBooks } from '../../db/book-author-sort-key';
+import { captureSortInputs, refreshSeriesSortNames, refreshSortTitlesForBooks } from '../../db/book-sort-title';
 import { bumpKoreaderHashRevisions, deleteBookFilesWithHashInvalidation, deleteBooksWithHashInvalidation } from '../../db/book-file-hash-history';
 import * as schema from '../../db/schema';
+import { syncIssueOrderDates } from '../../db/series-order-date-sql';
 import type { BookMergeSnapshot } from '../../db/schema';
 import { selectMovedPrimary } from '../../common/utils/primary-file-selection.utils';
+import { cawpileColumnListSql, cawpileColumns, cawpileCopySql, cawpileFromColumns, cawpileSelection } from '../../common/utils/cawpile.utils';
 import type { BookFacts } from './field-picks';
 import type { AttemptUpdate, MergeAttempt, MergeStatusRow } from './reading-history-merge';
 
@@ -182,6 +185,8 @@ export class BookConsolidationRepository {
 
   async writeMetadata(tx: ConsolidationTx, targetBookId: number, values: Record<string, unknown>, lockedFields: string[] | null): Promise<void> {
     const set = { ...values, ...(lockedFields ? { lockedFields } : {}), embedding: null, updatedAt: new Date() };
+    const sortInputsBefore = await captureSortInputs(tx, [targetBookId]);
+    const carriedSortTitle = Object.prototype.hasOwnProperty.call(values, 'sortTitleSource');
     const updated = await tx
       .update(schema.bookMetadata)
       .set(set)
@@ -190,6 +195,7 @@ export class BookConsolidationRepository {
     if (updated.length === 0) {
       await tx.insert(schema.bookMetadata).values({ bookId: targetBookId, ...(set as object) } as typeof schema.bookMetadata.$inferInsert);
     }
+    await refreshSortTitlesForBooks(tx, [targetBookId], sortInputsBefore, carriedSortTitle ? { keepEmbedded: true, recomputeAuto: true } : undefined);
   }
 
   async replaceAuthors(tx: ConsolidationTx, targetBookId: number, sourceBookId: number): Promise<void> {
@@ -209,12 +215,24 @@ export class BookConsolidationRepository {
   }
 
   async replaceSeries(tx: ConsolidationTx, targetBookId: number, sourceBookId: number): Promise<void> {
-    await tx.delete(schema.bookSeriesMemberships).where(eq(schema.bookSeriesMemberships.bookId, targetBookId));
-    await tx.execute(sql`
+    const removed = await tx
+      .delete(schema.bookSeriesMemberships)
+      .where(eq(schema.bookSeriesMemberships.bookId, targetBookId))
+      .returning({ seriesId: schema.bookSeriesMemberships.seriesId });
+    const inserted = await tx.execute<{ series_id: number }>(sql`
       insert into book_series_memberships (book_id, series_id, series_index, series_unit, series_volume_index, display_order, created_at, updated_at)
       select ${targetBookId}::int, series_id, series_index, series_unit, series_volume_index, display_order, created_at, now()
       from book_series_memberships where book_id = ${sourceBookId}
+      returning series_id
     `);
+    const changed = [...removed.map((row) => row.seriesId), ...inserted.rows.map((row) => Number(row.series_id))];
+    if (changed.length > 0) await refreshSeriesSortNames(tx, changed);
+  }
+
+  /** A magazine issue sits at its date, and the merge may have taken the date, the magazine or both from the other book. */
+  async syncIssueOrderDate(tx: ConsolidationTx, bookId: number): Promise<void> {
+    await tx.update(schema.bookMetadata).set({ seriesOrderDate: null }).where(eq(schema.bookMetadata.bookId, bookId));
+    await syncIssueOrderDates(tx, [bookId]);
   }
 
   async uniteGenres(tx: ConsolidationTx, targetBookId: number, sourceBookId: number, excludeGenreIds: number[]): Promise<void> {
@@ -334,6 +352,7 @@ export class BookConsolidationRepository {
         externalProvider: schema.readingAttempts.externalProvider,
         externalId: schema.readingAttempts.externalId,
         rating: schema.readingAttempts.rating,
+        ...cawpileSelection(schema.readingAttempts),
         deletedAt: schema.readingAttempts.deletedAt,
       })
       .from(schema.readingAttempts)
@@ -350,6 +369,7 @@ export class BookConsolidationRepository {
       externalProvider: row.externalProvider,
       externalId: row.externalId,
       rating: row.rating,
+      cawpile: cawpileFromColumns(row),
       deleted: row.deletedAt !== null,
     }));
   }
@@ -383,10 +403,14 @@ export class BookConsolidationRepository {
   }
 
   async updateAttempt(tx: ConsolidationTx, update: AttemptUpdate): Promise<void> {
-    const { id, ...change } = update;
+    const { id, cawpile, ...change } = update;
     await tx
       .update(schema.readingAttempts)
-      .set({ ...(change as Partial<typeof schema.readingAttempts.$inferInsert>), updatedAt: new Date() })
+      .set({
+        ...(change as Partial<typeof schema.readingAttempts.$inferInsert>),
+        ...(cawpile === undefined ? {} : cawpileColumns(cawpile)),
+        updatedAt: new Date(),
+      })
       .where(eq(schema.readingAttempts.id, id));
   }
 
@@ -437,7 +461,7 @@ export class BookConsolidationRepository {
     `);
     await tx.execute(sql`update annotations set book_id = ${k}, updated_at = now() where book_id = ${s}`);
 
-    // Three unique keys on bookmarks; a live row beats a tombstone, then the newer edit wins.
+    // Four unique keys on bookmarks; a live row beats a tombstone, then the newer edit wins.
     await tx.execute(sql`
       with pairs as (
         select s.id as s_id, t.id as t_id,
@@ -452,6 +476,8 @@ export class BookConsolidationRepository {
           or (s.cfi is not null and t.cfi = s.cfi)
           or (s.position_seconds is not null and s.cfi is null and t.cfi is null and s.deleted_at is null and t.deleted_at is null
               and t.position_seconds = s.position_seconds)
+          or (s.page_index is not null and s.deleted_at is null and t.deleted_at is null
+              and t.page_index = s.page_index and t.book_file_id = s.book_file_id)
         )
         where s.book_id = ${s}
       )
@@ -488,6 +514,18 @@ export class BookConsolidationRepository {
       update collection_books c set book_id = ${k}
       where c.book_id = ${s} and not exists (select 1 from collection_books t where t.book_id = ${k} and t.collection_id = c.collection_id)
     `);
+
+    // A queue already holding the kept book keeps its place; the source's row goes with the delete.
+    await tx.execute(sql`
+      update audiobook_up_next_items u set book_id = ${k}
+      where u.book_id = ${s} and not exists (select 1 from audiobook_up_next_items t where t.book_id = ${k} and t.user_id = u.user_id)
+    `);
+
+    // A reader who stopped Discover from using the source as a seed keeps that choice for the kept book.
+    await tx.execute(sql`
+      update discovery_seed_exclusions e set book_id = ${k}
+      where e.book_id = ${s} and not exists (select 1 from discovery_seed_exclusions t where t.book_id = ${k} and t.user_id = e.user_id)
+    `);
   }
 
   /** Both non-empty and different: joined when it fits the 10,000-character limit, else the source's goes to the journal. */
@@ -514,7 +552,11 @@ export class BookConsolidationRepository {
     `);
   }
 
-  /** The rating of the latest completed read when there is one, else the kept book's, else the source's. Returns users whose rating changed. */
+  /**
+   * The rating of the latest completed read when there is one, else the kept book's, else the
+   * source's. CAWPILE scores come with that read's stars; stars it got by hand leave the kept
+   * book's scores alone. Returns users whose rating changed.
+   */
   async reconcileRatings(tx: ConsolidationTx, targetBookId: number, sourceBookId: number): Promise<number[]> {
     const before = rowsOf<{ user_id: number; rating: number | null }>(
       await tx.execute(sql`select user_id, coalesce(rating_exact, rating) as rating from user_book_ratings where book_id = ${targetBookId}`),
@@ -525,15 +567,16 @@ export class BookConsolidationRepository {
     `);
     await tx.execute(sql`
       with latest as (
-        select distinct on (user_id) user_id, rating, rating_exact
+        select distinct on (user_id) user_id, rating, rating_exact, ${cawpileColumnListSql()}
         from reading_attempts
         where book_id = ${targetBookId} and outcome = 'completed' and deleted_at is null
         order by user_id, coalesce(ended_on, started_on) desc nulls last, id desc
       )
-      update user_book_ratings r set rating = latest.rating, rating_exact = latest.rating_exact, updated_at = now()
+      update user_book_ratings r set rating = latest.rating, rating_exact = latest.rating_exact, ${cawpileCopySql('latest', 'r')}, updated_at = now()
       from latest
       where r.book_id = ${targetBookId} and r.user_id = latest.user_id and latest.rating is not null
-        and (r.rating, r.rating_exact) is distinct from (latest.rating, latest.rating_exact)
+        and ((r.rating, r.rating_exact) is distinct from (latest.rating, latest.rating_exact)
+          or (latest.cawpile_variant is not null and (${cawpileColumnListSql('r')}) is distinct from (${cawpileColumnListSql('latest')})))
     `);
     const after = rowsOf<{ user_id: number; rating: number | null }>(
       await tx.execute(sql`select user_id, coalesce(rating_exact, rating) as rating from user_book_ratings where book_id = ${targetBookId}`),
@@ -547,7 +590,7 @@ export class BookConsolidationRepository {
     await tx.execute(sql`
       update audiobook_progress t set
         percentage = s.percentage, current_file_id = s.current_file_id, position_seconds = s.position_seconds,
-        captured_at = s.captured_at, revision = greatest(t.revision, s.revision) + 1,
+        captured_at = s.captured_at, client_kind = s.client_kind, revision = greatest(t.revision, s.revision) + 1,
         operation_id = null, manifest_revision = null, updated_at = now()
       from audiobook_progress s
       where t.book_id = ${targetBookId} and s.book_id = ${sourceBookId} and s.user_id = t.user_id and s.captured_at > t.captured_at
@@ -619,6 +662,7 @@ export class BookConsolidationRepository {
           or exists (select 1 from user_book_ratings where book_id = ${bookId})
           or exists (select 1 from collection_books where book_id = ${bookId})
           or exists (select 1 from audiobook_progress where book_id = ${bookId})
+          or exists (select 1 from audiobook_up_next_items where book_id = ${bookId})
           or exists (select 1 from kobo_book_entitlements where book_id = ${bookId})
           or exists (select 1 from hardcover_book_state where book_id = ${bookId})
           or exists (select 1 from storygraph_book_state where book_id = ${bookId})
@@ -696,6 +740,13 @@ export class BookConsolidationRepository {
     await tx.execute(sql`update upload_sessions set result_book_id = ${k}, updated_at = now() where result_book_id = ${s}`);
     // A kept Book Dock original follows the book its copy now belongs to.
     await tx.execute(sql`update book_dock_kept_files set book_id = ${k} where book_id = ${s}`);
+    // The same guide file open on both books is one import.
+    await tx.execute(sql`
+      delete from story_guide_imports x using story_guide_imports y
+      where x.book_id = ${s} and y.book_id = ${k} and y.user_id = x.user_id and y.file_sha256 = x.file_sha256
+        and x.status in ('checking', 'choose') and y.status in ('checking', 'choose')
+    `);
+    await tx.execute(sql`update story_guide_imports set book_id = ${k} where book_id = ${s}`);
     await tx.execute(sql`
       insert into book_duplicate_dismissals (user_id, kind, book_id_a, book_id_b, created_at)
       select user_id, kind,
@@ -900,6 +951,17 @@ export class BookConsolidationRepository {
       sql`y.user_id = x.user_id and y.device_id = x.device_id and y.page = x.page and y.start_time = x.start_time`,
     );
     await survivorWins(sql`book_file_hash_history`, sql`y.file_hash = x.file_hash`);
+    // One live bookmark per (user, book, file, page); the newer edit keeps the page, as with a progress row.
+    await tx.execute(sql`
+      delete from bookmarks x using bookmarks y
+      where x.book_file_id = ${l} and y.book_file_id = ${w} and x.page_index is not null and y.page_index = x.page_index
+        and x.deleted_at is null and y.deleted_at is null and y.user_id = x.user_id and y.book_id = x.book_id and y.updated_at >= x.updated_at
+    `);
+    await tx.execute(sql`
+      delete from bookmarks y using bookmarks x
+      where y.book_file_id = ${w} and x.book_file_id = ${l} and x.page_index is not null and y.page_index = x.page_index
+        and x.deleted_at is null and y.deleted_at is null and y.user_id = x.user_id and y.book_id = x.book_id and x.updated_at > y.updated_at
+    `);
     for (const table of [
       sql`reading_sessions`,
       sql`annotation_positions`,
@@ -914,6 +976,7 @@ export class BookConsolidationRepository {
     await tx.execute(sql`update audiobook_progress set current_file_id = ${w} where current_file_id = ${l}`);
     await tx.execute(sql`update read_aloud_jobs set output_file_id = ${w} where output_file_id = ${l}`);
     await tx.execute(sql`update read_aloud_jobs set replace_file_id = ${w} where replace_file_id = ${l}`);
+    await tx.execute(sql`update story_guide_imports set file_id = ${w} where file_id = ${l}`);
     await tx.execute(sql`delete from kobo_device_deliveries where source_file_id = ${l}`);
     await deleteBookFilesWithHashInvalidation(tx, eq(schema.bookFiles.id, l));
   }

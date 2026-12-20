@@ -49,6 +49,7 @@ export type ProvisioningMethod = (typeof ProvisioningMethod)[keyof typeof Provis
 export interface UserSettings {
   metadataReminderPreferences?: import("./metadata-reminders").MetadataReminderPreferences;
   showBookRequests?: boolean;
+  discoveryAcknowledged?: boolean;
   syncReaderPreferences?: boolean;
   syncThemePreferences?: boolean;
   statisticsConfig?: import("./statistics").StatisticsSettings;
@@ -69,6 +70,8 @@ export interface UserSettings {
     enabled?: boolean;
   };
   timezone?: string;
+  /** Show CAWPILE scoring beside the stars. Absent means off; turning it off keeps saved scores. */
+  cawpileRatings?: boolean;
 }
 
 export interface AuthUser {

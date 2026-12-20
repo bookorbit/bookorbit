@@ -263,7 +263,7 @@ describe('AuthorMetadataFetchService', () => {
     });
   });
 
-  it('lookupById returns null when provider is missing or not identifiable', async () => {
+  it('lookupByIdDetailed returns no candidate when the provider is missing or not identifiable', async () => {
     registry.find.mockReturnValueOnce(undefined).mockReturnValueOnce({
       key: 'audnexus',
       label: 'Audnexus',
@@ -271,12 +271,12 @@ describe('AuthorMetadataFetchService', () => {
       search: vi.fn(),
     });
 
-    await expect(service.lookupById('audnexus', 'x1')).resolves.toBeNull();
-    await expect(service.lookupById('audnexus', 'x2')).resolves.toBeNull();
+    await expect(service.lookupByIdDetailed('audnexus', 'x1')).resolves.toMatchObject({ candidate: null, failure: null });
+    await expect(service.lookupByIdDetailed('audnexus', 'x2')).resolves.toMatchObject({ candidate: null, failure: null });
     expect(executor.execute).not.toHaveBeenCalled();
   });
 
-  it('lookupById delegates to identifiable provider', async () => {
+  it('lookupByIdDetailed delegates to the identifiable provider', async () => {
     const provider = {
       key: 'audnexus',
       label: 'Audnexus',
@@ -286,24 +286,11 @@ describe('AuthorMetadataFetchService', () => {
     };
     registry.find.mockReturnValue(provider);
 
-    await expect(service.lookupById('audnexus', '42', 'us')).resolves.toEqual({
-      provider: 'audnexus',
-      providerId: '42',
-      name: 'Douglas Adams',
+    await expect(service.lookupByIdDetailed('audnexus', '42', 'us')).resolves.toMatchObject({
+      candidate: { provider: 'audnexus', providerId: '42', name: 'Douglas Adams' },
+      failure: null,
     });
     expect(provider.lookupById).toHaveBeenCalledWith('42', 'us', expect.any(AbortSignal));
-  });
-
-  it('lookupById swallows provider failures as today', async () => {
-    registry.find.mockReturnValue({
-      key: 'audnexus',
-      label: 'Audnexus',
-      identifiable: true,
-      search: vi.fn(),
-      lookupById: vi.fn().mockRejectedValue(new AuthorMetadataProviderError('boom', { transient: true })),
-    });
-
-    await expect(service.lookupById('audnexus', '42')).resolves.toBeNull();
   });
 
   it('lookupByIdDetailed reports a provider failure apart from an id that matched nobody', async () => {
@@ -435,11 +422,15 @@ describe('AuthorMetadataFetchService', () => {
         outboundRequests: 0,
       });
 
-      await expect(service.lookupById('audnexus', ' A1 ', 'CA', { directive: { policy: 'default', allowFallback: true } })).resolves.toEqual({
-        provider: 'audnexus',
-        providerId: 'A1',
-        name: 'Jane Doe',
-        cache: { fetchedAt: '2026-09-01T00:00:00.000Z', stale: false },
+      await expect(
+        service.lookupByIdDetailed('audnexus', ' A1 ', 'CA', { directive: { policy: 'default', allowFallback: true } }),
+      ).resolves.toMatchObject({
+        candidate: {
+          provider: 'audnexus',
+          providerId: 'A1',
+          name: 'Jane Doe',
+          cache: { fetchedAt: '2026-09-01T00:00:00.000Z', stale: false },
+        },
       });
       const [request] = executor.execute.mock.calls[0]!;
       expect(request.descriptor).toEqual({ inputs: { id: 'A1', region: 'ca' } });

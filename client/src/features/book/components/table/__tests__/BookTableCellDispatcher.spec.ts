@@ -142,3 +142,32 @@ describe('BookTableCellDispatcher lock row', () => {
     expect(wrapper.emitted('lockAll')).toBeFalsy()
   })
 })
+
+describe('BookTableCellDispatcher published date of an issue', () => {
+  const issue = {
+    date: '1930-12-01',
+    precision: 'month',
+    endDate: null,
+    number: '57',
+    numberEnd: null,
+    volume: null,
+    label: null,
+    special: false,
+  } as const
+  const published = { colId: 'publishedDate' as ColumnId, cellType: 'date' as CellType, value: '1930-12-01' as never }
+
+  it('is as precise as the issue is dated', () => {
+    expect(mountDispatcher({ ...published, book: makeBook({ issue }) }).text()).toBe('December 1930')
+  })
+
+  it('stays a day for books, and for other dates of an issue', () => {
+    expect(mountDispatcher(published).text()).toBe('Dec 1, 1930')
+    expect(mountDispatcher({ ...published, colId: 'addedAt' as ColumnId, book: makeBook({ issue }) }).text()).toBe('Dec 1, 1930')
+  })
+
+  it('falls back to the stored date when the issue has none', () => {
+    const undated = { ...issue, date: null, precision: null }
+
+    expect(mountDispatcher({ ...published, book: makeBook({ issue: undated }) }).text()).toBe('Dec 1, 1930')
+  })
+})

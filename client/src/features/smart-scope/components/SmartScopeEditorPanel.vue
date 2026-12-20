@@ -94,6 +94,7 @@ async function fetchPreview() {
     const body: Record<string, unknown> = {
       sort: draftSort.value,
       pagination: { page: 0, size: 1 },
+      collapseLinked: true,
     }
     if (draftFilter.value) body.filter = draftFilter.value
     const res = await api('/api/v1/books/query', {

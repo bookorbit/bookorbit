@@ -1,0 +1,4186 @@
+# Italian translation of BookOrbit for KOReader.
+# Based on the v3.11.0 template (plugin 2.5.0).
+msgid ""
+msgstr ""
+"Project-Id-Version: bookorbit.koplugin\n"
+"Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
+"POT-Creation-Date: 2026-11-25 00:19+0000\n"
+"PO-Revision-Date: 2026-12-02 22:27+0100\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Language: it_IT\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Poedit 3.10\n"
+
+msgid "BookOrbit Sync"
+msgstr "Sincronizzazione BookOrbit"
+
+msgid "Browse and download your BookOrbit library from KOReader, then synchronize reading progress, book status, ratings, reading statistics and highlights to BookOrbit. Highlights sync two ways: notes, edits and deletions made in the BookOrbit web reader appear on this device and vice versa."
+msgstr "Sfoglia e scarica la tua libreria di BookOrbit da KOReader e sincronizza progressi di lettura, stato del libro, valutazioni, statistiche di lettura ed evidenziazioni con BookOrbit. Le evidenziazioni si sincronizzano in entrambe le direzioni: note, modifiche ed eliminazioni nel lettore web di BookOrbit compaiono anche qui e viceversa."
+
+msgid "Synced your library"
+msgstr "Biblioteca sincronizzata"
+
+msgid "Synced this book"
+msgstr "Libro sincronizzato"
+
+msgid "Sent reading progress"
+msgstr "Progressi di lettura inviati"
+
+msgid "Pulled reading progress"
+msgstr "Progressi di lettura ricevuti"
+
+msgid "Connection test passed"
+msgstr "Connessione verificata"
+
+msgid "Skipped a book not in BookOrbit"
+msgstr "Libro assente da BookOrbit ignorato"
+
+msgid "Library sync failed"
+msgstr "Sincronizzazione biblioteca non riuscita"
+
+msgid "Book sync failed"
+msgstr "Sincronizzazione libro non riuscita"
+
+msgid "Could not send progress"
+msgstr "Impossibile inviare i progressi"
+
+msgid "Could not pull progress"
+msgstr "Impossibile ricevere i progressi"
+
+msgid "Could not match the open book"
+msgstr "Impossibile associare il libro aperto"
+
+msgid "Changes are waiting to send"
+msgstr "Modifiche in attesa di invio"
+
+msgid "Connection test failed"
+msgstr "Verifica connessione non riuscita"
+
+msgid "Update check failed"
+msgstr "Ricerca aggiornamenti non riuscita"
+
+msgid "Highlight sync needs attention"
+msgstr "Verifica la sincronizzazione delle evidenziazioni"
+
+msgid "login failed"
+msgstr "accesso non riuscito"
+
+msgid "server not reachable"
+msgstr "server irraggiungibile"
+
+msgid "server request failed"
+msgstr "richiesta al server non riuscita"
+
+msgid "invalid server response"
+msgstr "risposta del server non valida"
+
+msgid "server update required"
+msgstr "aggiornamento del server necessario"
+
+msgid "request too large"
+msgstr "richiesta troppo grande"
+
+msgid "background request interrupted"
+msgstr "richiesta in background interrotta"
+
+msgid "partial sync failure"
+msgstr "sincronizzazione parzialmente non riuscita"
+
+msgid "lifecycle sync could not be saved"
+msgstr "impossibile salvare la sincronizzazione di apertura e chiusura"
+
+msgid "server error %1"
+msgstr "errore del server %1"
+
+msgid "unknown error"
+msgstr "errore sconosciuto"
+
+msgid "%1 reading events, %2 highlights uploaded"
+msgstr "%1 eventi di lettura, %2 evidenziazioni inviate"
+
+msgid "%1 books, %2 reading events, %3 highlights"
+msgstr "%1 libri, %2 eventi di lettura, %3 evidenziazioni"
+
+msgid "%1. %2"
+msgstr "%1. %2"
+
+msgid "1 book needs to be opened and synced once to recover its reading history."
+msgid_plural "%1 books need to be opened and synced once to recover their reading history."
+msgstr[0] "Apri e sincronizza 1 libro per recuperarne la cronologia di lettura."
+msgstr[1] "Apri e sincronizza %1 libri per recuperarne la cronologia di lettura."
+
+msgid "Progress pushed"
+msgstr "Progressi inviati"
+
+msgid "Progress pulled"
+msgstr "Progressi ricevuti"
+
+msgid "Connection test succeeded"
+msgstr "Connessione verificata"
+
+msgid "Highlights: %1 sent, %2 received"
+msgstr "Evidenziazioni: %1 inviate, %2 ricevute"
+
+msgid "Sync failed"
+msgstr "Sincronizzazione non riuscita"
+
+msgid "%1, %2 %3"
+msgstr "%1, %2 %3"
+
+msgid "Good morning"
+msgstr "Buongiorno"
+
+msgid "Good afternoon"
+msgstr "Buon pomeriggio"
+
+msgid "Good evening"
+msgstr "Buonasera"
+
+msgid "Good morning, %1"
+msgstr "Buongiorno, %1"
+
+msgid "Good afternoon, %1"
+msgstr "Buon pomeriggio, %1"
+
+msgid "Good evening, %1"
+msgstr "Buonasera, %1"
+
+msgid "%1 min"
+msgstr "%1 min"
+
+msgid "%1 h"
+msgstr "%1 h"
+
+msgid "%1 h %2 min"
+msgstr "%1 h %2 min"
+
+msgid "%1m"
+msgstr "%1 min"
+
+msgid "%1h"
+msgstr "%1 h"
+
+msgid "%1h %2m"
+msgstr "%1 h %2 min"
+
+msgid "just now"
+msgstr "adesso"
+
+msgid "%1 min ago"
+msgstr "%1 min fa"
+
+msgid "%1 h ago"
+msgstr "%1 h fa"
+
+msgid "yesterday"
+msgstr "ieri"
+
+msgid "Early %1 %2"
+msgstr "Inizio %1 %2"
+
+msgid "Mid %1 %2"
+msgstr "Metà %1 %2"
+
+msgid "Late %1 %2"
+msgstr "Fine %1 %2"
+
+msgctxt "Month and year"
+msgid "%1 %2"
+msgstr "%1 %2"
+
+msgid "<1%"
+msgstr "<1%"
+
+msgid "Today"
+msgstr "Oggi"
+
+msgid "Tomorrow"
+msgstr "Domani"
+
+msgctxt "Day and month"
+msgid "%1 %2"
+msgstr "%1 %2"
+
+msgid "New moon"
+msgstr "Luna nuova"
+
+msgid "Waxing crescent"
+msgstr "Luna crescente"
+
+msgid "First quarter"
+msgstr "Primo quarto"
+
+msgid "Waxing gibbous"
+msgstr "Gibbosa crescente"
+
+msgid "Full moon"
+msgstr "Luna piena"
+
+msgid "Waning gibbous"
+msgstr "Gibbosa calante"
+
+msgid "Last quarter"
+msgstr "Ultimo quarto"
+
+msgid "Waning crescent"
+msgstr "Luna calante"
+
+msgid "Full moon %1 %2 %3"
+msgstr "Luna piena %1 %2 %3"
+
+msgid "New moon %1 %2 %3"
+msgstr "Luna nuova %1 %2 %3"
+
+msgid "Ampersand"
+msgstr "E commerciale"
+
+msgid "Book, to write"
+msgstr "Libro, scrivere"
+
+msgid "Pilcrow"
+msgstr "Segno di paragrafo"
+
+msgid "Ain"
+msgstr "Ain"
+
+msgid "Sharp s"
+msgstr "S tedesca"
+
+msgid "Ka"
+msgstr "Ka"
+
+msgid "Section sign"
+msgstr "Segno di sezione"
+
+msgctxt "Glyph meaning"
+msgid "To read"
+msgstr "Leggere"
+
+msgid "A, in Bengali"
+msgstr "A, in bengalese"
+
+msgid "At sign"
+msgstr "Chiocciola"
+
+msgid "Alef"
+msgstr "Alef"
+
+msgid "Eth"
+msgstr "Eth"
+
+msgid "Writing"
+msgstr "Scrittura"
+
+msgid "Omega"
+msgstr "Omega"
+
+msgid "Zhe"
+msgstr "Zhe"
+
+msgid "Long s"
+msgstr "S lunga"
+
+msgid "About a day to go"
+msgstr "Manca circa un giorno"
+
+msgid "About 1 day to go"
+msgid_plural "About %1 days to go"
+msgstr[0] "Manca circa 1 giorno"
+msgstr[1] "Mancano circa %1 giorni"
+
+msgid "About 1 week to go"
+msgid_plural "About %1 weeks to go"
+msgstr[0] "Manca circa 1 settimana"
+msgstr[1] "Mancano circa %1 settimane"
+
+msgid "About 1 month to go"
+msgid_plural "About %1 months to go"
+msgstr[0] "Manca circa 1 mese"
+msgstr[1] "Mancano circa %1 mesi"
+
+msgid "Earned today"
+msgstr "Ottenuto oggi"
+
+msgid "Earned yesterday"
+msgstr "Ottenuto ieri"
+
+msgid "Earned %1"
+msgstr "Ottenuto %1"
+
+msgid "Earned %1 %2"
+msgstr "Ottenuto il %1 %2"
+
+msgctxt "Day and month name"
+msgid "%1 %2"
+msgstr "%1 %2"
+
+msgid "%1 today"
+msgstr "%1 oggi"
+
+msgid "Reading with you"
+msgstr "Legge con te"
+
+msgid "Fast asleep"
+msgstr "Dorme profondamente"
+
+msgid "Wakes up when you read"
+msgstr "Si sveglia quando leggi"
+
+msgid "%1 day in a row!"
+msgid_plural "%1 days in a row!"
+msgstr[0] "%1 giorno di fila!"
+msgstr[1] "%1 giorni di fila!"
+
+msgid "A new best"
+msgstr "Nuovo record"
+
+msgid "Your best is %1"
+msgstr "Il tuo record è %1"
+
+msgid "Book finished!"
+msgstr "Libro finito!"
+
+msgid "%1 read today"
+msgstr "%1 di lettura oggi"
+
+msgid "Past bedtime"
+msgstr "È ora di dormire"
+
+msgid "Open a book to start"
+msgstr "Apri un libro per iniziare"
+
+msgid "Ready when you are"
+msgstr "Pronto quando vuoi"
+
+msgid "%1% lit"
+msgstr "Illuminata al %1%"
+
+msgid "since %1"
+msgstr "dal %1"
+
+msgid "Pages turned"
+msgstr "Pagine sfogliate"
+
+msgid "Glyph of the day"
+msgstr "Carattere del giorno"
+
+msgid "No glyph today."
+msgstr "Nessun carattere oggi."
+
+msgid "The fonts on this device have no glyph to show today."
+msgstr "I caratteri disponibili sul dispositivo non ne contengono uno da mostrare oggi."
+
+msgid "Tree rings"
+msgstr "Anelli dell'albero"
+
+msgid "A ring grows for every month you read."
+msgstr "Cresce un anello per ogni mese in cui leggi."
+
+msgid "%1, %2"
+msgstr "%1, %2"
+
+msgid "One ring a month"
+msgstr "Un anello al mese"
+
+msgid "Widest"
+msgstr "Più largo"
+
+msgid "Thinnest"
+msgstr "Più sottile"
+
+msgid "12 months"
+msgstr "12 mesi"
+
+msgid "Widest ring"
+msgstr "Anello più largo"
+
+msgid "End"
+msgstr "Fine"
+
+msgid "now"
+msgstr "adesso"
+
+msgid "Next stop"
+msgstr "Prossima tappa"
+
+msgid "Open a book and its chapters line up here."
+msgstr "Apri un libro: qui vedrai i suoi capitoli."
+
+msgid "Open a book to start."
+msgstr "Apri un libro per iniziare."
+
+msgid "%1 stop to the end"
+msgid_plural "%1 stops to the end"
+msgstr[0] "%1 tappa alla fine"
+msgstr[1] "%1 tappe alla fine"
+
+msgid "End of book in %1"
+msgstr "Fine del libro tra %1"
+
+msgid "%1 stop"
+msgid_plural "%1 stops"
+msgstr[0] "%1 tappa"
+msgstr[1] "%1 tappe"
+
+msgid "Common"
+msgstr "Comune"
+
+msgid "Rare"
+msgstr "Raro"
+
+msgid "Epic"
+msgstr "Epico"
+
+msgid "Legendary"
+msgstr "Leggendario"
+
+msgid "Badges show up here with a newer BookOrbit server."
+msgstr "I distintivi compariranno qui con una versione più recente di BookOrbit."
+
+msgid "Needs a newer server."
+msgstr "Serve un server più recente."
+
+msgid "Next badge"
+msgstr "Prossimo distintivo"
+
+msgid "Achievements are off."
+msgstr "Traguardi disattivati."
+
+msgid "Achievements are turned off in your BookOrbit settings."
+msgstr "I traguardi sono disattivati nelle impostazioni di BookOrbit."
+
+msgid "No badges yet."
+msgstr "Nessun distintivo per ora."
+
+msgid "Read a little and your first badge shows up here."
+msgstr "Leggi un po' e qui apparirà il tuo primo distintivo."
+
+msgid "New badge"
+msgstr "Nuovo distintivo"
+
+msgid "%1 of %2"
+msgstr "%1 di %2"
+
+msgid "Books you download and never open collect dust here."
+msgstr "Qui prendono polvere i libri scaricati e mai aperti."
+
+msgid "Gathering dust"
+msgstr "A prendere polvere"
+
+msgid "Unopened books collect dust here."
+msgstr "Qui prendono polvere i libri mai aperti."
+
+msgid "Never opened in %1 month"
+msgid_plural "Never opened in %1 months"
+msgstr[0] "Mai aperto in %1 mese"
+msgstr[1] "Mai aperto in %1 mesi"
+
+msgid "Never opened in %1 day"
+msgid_plural "Never opened in %1 days"
+msgstr[0] "Mai aperto in %1 giorno"
+msgstr[1] "Mai aperto in %1 giorni"
+
+msgid "%1 month unopened"
+msgid_plural "%1 months unopened"
+msgstr[0] "Mai aperto da %1 mese"
+msgstr[1] "Mai aperto da %1 mesi"
+
+msgid "%1 day unopened"
+msgid_plural "%1 days unopened"
+msgstr[0] "Mai aperto da %1 giorno"
+msgstr[1] "Mai aperto da %1 giorni"
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "%1 book"
+msgid_plural "%1 books"
+msgstr[0] "%1 libro"
+msgstr[1] "%1 libri"
+
+msgid "%1 more never opened, %2 MB in all"
+msgid_plural "%1 more never opened, %2 MB in all"
+msgstr[0] "Ancora %1 mai aperto, %2 MB in totale"
+msgstr[1] "Altri %1 mai aperti, %2 MB in totale"
+
+msgid "Finish forecast"
+msgstr "Fine prevista"
+
+msgid "When your book ends at your pace"
+msgstr "Quando finirai il libro al tuo ritmo"
+
+msgid "One square a day for a whole year"
+msgstr "Un quadrato al giorno per tutto l'anno"
+
+msgid "Year in reading"
+msgstr "Un anno di letture"
+
+msgid "Ahead or behind on your yearly goal"
+msgstr "In anticipo o in ritardo sul tuo obiettivo annuale"
+
+msgid "Goal pace"
+msgstr "Andamento verso l'obiettivo"
+
+msgid "Brightness and warmth steppers"
+msgstr "Regola luminosità e tonalità"
+
+msgid "Light"
+msgstr "Luce"
+
+msgid "A word you looked up, in context"
+msgstr "Una parola cercata, nel suo contesto"
+
+msgid "Word of the day"
+msgstr "Parola del giorno"
+
+msgid "A year ago"
+msgstr "Un anno fa"
+
+msgid "What you were reading last year"
+msgstr "Cosa leggevi l'anno scorso"
+
+msgid "Quick settings"
+msgstr "Impostazioni rapide"
+
+msgid "Wi-Fi, light, night mode, rotate, sync"
+msgstr "Wi-Fi, luce, modalità notturna, rotazione, sincronizzazione"
+
+msgid "Reading records"
+msgstr "Record di lettura"
+
+msgid "Your longest and average sessions"
+msgstr "Le tue sessioni più lunghe e la loro media"
+
+msgid "When you read"
+msgstr "Quando leggi"
+
+msgid "Your reading by hour of the day"
+msgstr "Le letture per ora del giorno"
+
+msgid "Covers of the books you finished"
+msgstr "Copertine dei libri terminati"
+
+msgid "Finished this year"
+msgstr "Letti quest'anno"
+
+msgid "Books you put down a while ago"
+msgstr "Libri lasciati da parte da un po'"
+
+msgid "Pick back up"
+msgstr "Riprendi la lettura"
+
+msgid "Books waiting for their turn"
+msgstr "Libri in attesa del loro turno"
+
+msgid "Want to read"
+msgstr "Da leggere"
+
+msgid "Continue reading"
+msgstr "Continua a leggere"
+
+msgid "Your current book with Resume"
+msgstr "Il libro in corso, da riprendere"
+
+msgid "Also reading"
+msgstr "Altre letture in corso"
+
+msgid "The rest of your pile"
+msgstr "Gli altri libri della tua pila"
+
+msgid "Highlight of the day"
+msgstr "Evidenziazione del giorno"
+
+msgid "One of your highlights, daily"
+msgstr "Una tua evidenziazione al giorno"
+
+msgid "Days in a row, and your best"
+msgstr "Giorni consecutivi e record"
+
+msgid "Streak"
+msgstr "Serie di giorni"
+
+msgid "Minutes read each day"
+msgstr "Minuti di lettura al giorno"
+
+msgid "This week"
+msgstr "Questa settimana"
+
+msgid "Minutes read today"
+msgstr "Minuti di lettura oggi"
+
+msgid "Reading calendar"
+msgstr "Calendario di lettura"
+
+msgid "This month, one square a day"
+msgstr "Questo mese, un quadrato al giorno"
+
+msgid "The next book in each series you read"
+msgstr "Il prossimo libro di ogni serie che leggi"
+
+msgid "Up next in series"
+msgstr "Prossimi della serie"
+
+msgid "A shuffle of your library"
+msgstr "Una scelta casuale dalla biblioteca"
+
+msgid "Discover"
+msgstr "Scopri"
+
+msgid "Recently added"
+msgstr "Aggiunti di recente"
+
+msgid "The newest books in your library"
+msgstr "I libri più recenti della biblioteca"
+
+msgid "One library, collection, SmartScope, author or series"
+msgstr "Una biblioteca, raccolta, SmartScope, autore o serie"
+
+msgid "Shelf from your library"
+msgstr "Scaffale della biblioteca"
+
+msgid "All your books"
+msgstr "Tutti i tuoi libri"
+
+msgid "Library"
+msgstr "Biblioteca"
+
+msgid "Every series"
+msgstr "Tutte le serie"
+
+msgid "Series"
+msgstr "Serie"
+
+msgid "Authors"
+msgstr "Autori"
+
+msgid "Every author"
+msgstr "Tutti gli autori"
+
+msgid "Collections"
+msgstr "Raccolte"
+
+msgid "Your collections"
+msgstr "Le tue raccolte"
+
+msgid "SmartScopes"
+msgstr "SmartScopes"
+
+msgid "Your saved SmartScopes"
+msgstr "I tuoi SmartScopes salvati"
+
+msgid "Books on this device, and space left"
+msgstr "Libri sul dispositivo e spazio libero"
+
+msgid "On device"
+msgstr "Sul dispositivo"
+
+msgid "Search"
+msgstr "Cerca"
+
+msgid "Search your library"
+msgstr "Cerca nella biblioteca"
+
+msgid "Clock"
+msgstr "Orologio"
+
+msgid "Time and date, each minute"
+msgstr "Ora e data, aggiornate ogni minuto"
+
+msgid "Last sync, with Sync now"
+msgstr "Ultima sincronizzazione, con comando di avvio"
+
+msgid "Sync status"
+msgstr "Stato sincronizzazione"
+
+msgid "A cat that keeps you company"
+msgstr "Un gatto che ti tiene compagnia"
+
+msgid "Reading buddy"
+msgstr "Compagno di lettura"
+
+msgid "A floppy-eared friend for every chapter"
+msgstr "Un amico dalle orecchie pendenti per ogni capitolo"
+
+msgid "Reading dog"
+msgstr "Cane lettore"
+
+msgid "A quiet companion with a curious nose"
+msgstr "Un compagno tranquillo dal naso curioso"
+
+msgid "Reading rabbit"
+msgstr "Coniglio lettore"
+
+msgid "A feathered friend for one more page"
+msgstr "Un amico piumato per leggere ancora una pagina"
+
+msgid "Reading owl"
+msgstr "Gufo lettore"
+
+msgid "A little bookworm in a feathered coat"
+msgstr "Un piccolo topo di biblioteca con le piume"
+
+msgid "Reading penguin"
+msgstr "Pinguino lettore"
+
+msgid "Reading robot"
+msgstr "Robot lettore"
+
+msgid "Recharges with a good book"
+msgstr "Si ricarica con un buon libro"
+
+msgid "A tiny night owl with a cape and fangs"
+msgstr "Un piccolo nottambulo con mantello e zanne"
+
+msgid "Reading vampire"
+msgstr "Vampiro lettore"
+
+msgid "A little dragon guarding a hoard of stories"
+msgstr "Un draghetto che custodisce un tesoro di storie"
+
+msgid "Reading dragon"
+msgstr "Drago lettore"
+
+msgid "A friendly spirit between the pages"
+msgstr "Uno spirito amichevole tra le pagine"
+
+msgid "Reading ghost"
+msgstr "Fantasma lettore"
+
+msgid "A book that reads you back"
+msgstr "Un libro che legge te"
+
+msgid "Reading mimic"
+msgstr "Libro mimetico lettore"
+
+msgid "Reading mummy"
+msgstr "Mummia lettrice"
+
+msgid "Three thousand years of catching up"
+msgstr "Tremila anni di letture da recuperare"
+
+msgid "Never without her spellbook"
+msgstr "Mai senza il suo libro di incantesimi"
+
+msgid "Reading witch"
+msgstr "Strega lettrice"
+
+msgid "Reading skeleton"
+msgstr "Scheletro lettore"
+
+msgid "Reads to the bone"
+msgstr "Legge fino all'osso"
+
+msgid "Burns the midnight oil"
+msgstr "Una fiamma per le letture notturne"
+
+msgid "Reading candle"
+msgstr "Candela lettrice"
+
+msgid "Came a long way for a good book"
+msgstr "Viene da lontano per un buon libro"
+
+msgid "Reading alien"
+msgstr "Alieno lettore"
+
+msgid "Chapter line"
+msgstr "Percorso dei capitoli"
+
+msgid "Your book as a line, chapters as stops"
+msgstr "Il libro come percorso, i capitoli come tappe"
+
+msgid "The badge you are closest to earning"
+msgstr "Il distintivo che stai per ottenere"
+
+msgid "Books you downloaded and never opened"
+msgstr "Libri scaricati e mai aperti"
+
+msgid "A ring for every month you read"
+msgstr "Un anello per ogni mese di lettura"
+
+msgid "Every page, on a counter"
+msgstr "Un contatore per ogni pagina"
+
+msgid "One letter from your fonts"
+msgstr "Una lettera dei tuoi caratteri"
+
+msgid "A clock face, each minute"
+msgstr "Un quadrante, aggiornato ogni minuto"
+
+msgid "Analog clock"
+msgstr "Orologio analogico"
+
+msgid "Moon phase"
+msgstr "Fase lunare"
+
+msgid "Tonight's moon"
+msgstr "La luna di stasera"
+
+msgctxt "Widget category"
+msgid "New"
+msgstr "Novità"
+
+msgctxt "Widget category"
+msgid "Reading"
+msgstr "Lettura"
+
+msgid "Stats"
+msgstr "Statistiche"
+
+msgid "Device"
+msgstr "Dispositivo"
+
+msgid "Decor"
+msgstr "Decorazioni"
+
+msgid "There is not enough room on this page for that size."
+msgstr "Non c'è abbastanza spazio su questa pagina per tali dimensioni."
+
+msgid "%1 is full. Remove a widget there first."
+msgstr "%1 è piena. Rimuovi prima un riquadro da lì."
+
+msgid "Moved to %1."
+msgstr "Spostato in %1."
+
+msgid "This page is full. Remove a widget first, or add it on another page."
+msgstr "Pagina piena. Rimuovi un riquadro o aggiungilo a un'altra pagina."
+
+msgid "Show a shelf of"
+msgstr "Mostra uno scaffale di"
+
+msgid "Pick where its books come from"
+msgstr "Scegli da dove provengono i libri"
+
+msgid "A library, collection or SmartScope"
+msgstr "Una biblioteca, raccolta o SmartScope"
+
+msgid "An author"
+msgstr "Un autore"
+
+msgid "A series"
+msgstr "Una serie"
+
+msgid "Pages"
+msgstr "Pagine"
+
+msgid "Back to how it started"
+msgstr "Torna alla disposizione iniziale"
+
+msgid "Reset this page"
+msgstr "Ripristina questa pagina"
+
+msgid "Every page back to how it started"
+msgstr "Ripristina la disposizione iniziale di tutte le pagine"
+
+msgid "Reset all pages"
+msgstr "Ripristina tutte le pagine"
+
+msgid "Reset all pages?"
+msgstr "Ripristinare tutte le pagine?"
+
+msgid "Every page goes back to its starting layout."
+msgstr "Ogni pagina torna alla disposizione iniziale."
+
+msgid "Reset"
+msgstr "Ripristina"
+
+msgid "Home"
+msgstr "Pagina iniziale"
+
+msgid "Insights"
+msgstr "Approfondimenti"
+
+msgid "Pick a book to start"
+msgstr "Scegli un libro per iniziare"
+
+msgid "Start here"
+msgstr "Inizia qui"
+
+msgid "Three picks from your library"
+msgstr "Tre proposte dalla biblioteca"
+
+msgid "Picks from your library"
+msgstr "Proposte dalla biblioteca"
+
+msgid "Start reading"
+msgstr "Inizia a leggere"
+
+msgid "Shuffle"
+msgstr "Scelta casuale"
+
+msgid "Pick a book from your library to begin"
+msgstr "Scegli un libro della biblioteca per iniziare"
+
+msgid "Continue reading · %1 of %2"
+msgstr "Continua a leggere · %1 di %2"
+
+msgid "%1 left"
+msgstr "Rimangono %1"
+
+msgid "Download"
+msgstr "Scarica"
+
+msgid "Resume"
+msgstr "Riprendi"
+
+msgid "Resume reading"
+msgstr "Riprendi la lettura"
+
+msgid "%1 / %2"
+msgstr "%1 / %2"
+
+msgid "%1 day"
+msgid_plural "%1 days"
+msgstr[0] "%1 giorno"
+msgstr[1] "%1 giorni"
+
+msgid "Read today"
+msgstr "Letto oggi"
+
+msgid "best %1"
+msgstr "record %1"
+
+msgid "Nothing yet"
+msgstr "Ancora nulla"
+
+msgid "Not yet"
+msgstr "Non ancora"
+
+msgid "avg %1 min"
+msgstr "media %1 min"
+
+msgid "%1 goal"
+msgstr "obiettivo %1"
+
+msgid "Set a goal in BookOrbit."
+msgstr "Imposta un obiettivo in BookOrbit."
+
+msgid "Set a reading goal in BookOrbit to track your pace."
+msgstr "Imposta un obiettivo di lettura in BookOrbit per seguire il tuo ritmo."
+
+msgid "First book starts it"
+msgstr "Inizia con il primo libro"
+
+msgid "New"
+msgstr "Novità"
+
+msgid "Starting out"
+msgstr "All'inizio"
+
+msgid "Goal met"
+msgstr "Obiettivo raggiunto"
+
+msgid "Goal met · on pace for %1"
+msgstr "Obiettivo raggiunto · al ritmo di %1"
+
+msgid "on pace for %1"
+msgstr "al ritmo di %1"
+
+msgid "%1 ahead"
+msgstr "%1 in anticipo"
+
+msgid "%1 ahead of pace"
+msgstr "%1 in anticipo sul ritmo"
+
+msgid "%1 behind"
+msgstr "%1 in ritardo"
+
+msgid "%1 behind pace"
+msgstr "%1 in ritardo sul ritmo"
+
+msgid "%1 of 1 book"
+msgid_plural "%1 of %2 books"
+msgstr[0] "%1 di 1 libro"
+msgstr[1] "%1 di %2 libri"
+
+msgid "Less"
+msgstr "Meno"
+
+msgid "More"
+msgstr "Altro"
+
+msgid "Your reading days fill in here"
+msgstr "Qui compaiono i tuoi giorni di lettura"
+
+msgid "Best day %1, %2"
+msgstr "Giorno migliore %1, %2"
+
+msgctxt "Weekday, day and month"
+msgid "%1 %2 %3"
+msgstr "%1 %2 %3"
+
+msgid "Past 1 month"
+msgid_plural "Past %1 months"
+msgstr[0] "Ultimo mese"
+msgstr[1] "Ultimi %1 mesi"
+
+msgctxt "Time read"
+msgid "read"
+msgstr "di lettura"
+
+msgid "day"
+msgid_plural "days"
+msgstr[0] "giorno"
+msgstr[1] "giorni"
+
+msgid "best streak"
+msgstr "record di giorni consecutivi"
+
+msgid "a reading day"
+msgstr "un giorno di lettura"
+
+msgid "1 day"
+msgid_plural "%1 days"
+msgstr[0] "1 giorno"
+msgstr[1] "%1 giorni"
+
+msgid "1 day read"
+msgid_plural "%1 days read"
+msgstr[0] "1 giorno di lettura"
+msgstr[1] "%1 giorni di lettura"
+
+msgid "All %1"
+msgstr "Tutti: %1"
+
+msgid "Books you start show up here."
+msgstr "Qui compaiono i libri che inizi."
+
+msgid "Your highlights come back here, one a day."
+msgstr "Qui ritrovi le tue evidenziazioni, una al giorno."
+
+msgid "In progress"
+msgstr "In corso"
+
+msgid "Mark books Want to read and they wait here."
+msgstr "Contrassegna i libri come Da leggere: ti aspettano qui."
+
+msgid "Books you put down a while ago show up here."
+msgstr "Qui compaiono i libri che hai lasciato da parte."
+
+msgid "Books you finish this year gather here."
+msgstr "Qui si raccolgono i libri terminati quest'anno."
+
+msgid "Shelf"
+msgstr "Scaffale"
+
+msgid "Finished in %1"
+msgstr "Terminati nel %1"
+
+msgid "See all"
+msgstr "Mostra tutti"
+
+msgid "Loading…"
+msgstr "Caricamento…"
+
+msgid "Connect to Wi-Fi to fill this shelf."
+msgstr "Collegati al Wi-Fi per riempire questo scaffale."
+
+msgid "Nothing here yet."
+msgstr "Ancora nulla qui."
+
+msgid "book"
+msgid_plural "books"
+msgstr[0] "libro"
+msgstr[1] "libri"
+
+msgid "series"
+msgid_plural "series"
+msgstr[0] "serie"
+msgstr[1] "serie"
+
+msgid "author"
+msgid_plural "authors"
+msgstr[0] "autore"
+msgstr[1] "autori"
+
+msgid "collection"
+msgid_plural "collections"
+msgstr[0] "raccolta"
+msgstr[1] "raccolte"
+
+msgid "scope"
+msgid_plural "scopes"
+msgstr[0] "filtro"
+msgstr[1] "filtri"
+
+msgid "book here"
+msgid_plural "books here"
+msgstr[0] "libro qui"
+msgstr[1] "libri qui"
+
+msgid "%1 GB free"
+msgstr "%1 GB liberi"
+
+msgid "Books"
+msgstr "Libri"
+
+msgid "Title, author"
+msgstr "Titolo, autore"
+
+msgid "not yet"
+msgstr "non ancora"
+
+msgid "Offline"
+msgstr "Non in linea"
+
+msgid "Sync"
+msgstr "Sincronizzazione"
+
+msgid "Synced"
+msgstr "Sincronizzato"
+
+msgid "saved %1"
+msgstr "salvato %1"
+
+msgid "Connect"
+msgstr "Connetti"
+
+msgid "Sync now"
+msgstr "Sincronizza ora"
+
+msgid "Mornings"
+msgstr "Mattina"
+
+msgid "Afternoons"
+msgstr "Pomeriggio"
+
+msgid "Evenings"
+msgstr "Sera"
+
+msgid "Late nights"
+msgstr "Notte"
+
+msgid "Read on this device and your hours show up here."
+msgstr "Leggi su questo dispositivo e qui vedrai i tuoi orari."
+
+msgid "Most at %1"
+msgstr "Soprattutto alle %1"
+
+msgid "Your records appear as you read on this device."
+msgstr "I tuoi record compaiono man mano che leggi sul dispositivo."
+
+msgid "longest session"
+msgstr "sessione più lunga"
+
+msgid "pages an hour"
+msgstr "pagine all'ora"
+
+msgid "average session"
+msgstr "sessione media"
+
+msgid "sessions"
+msgstr "sessioni"
+
+msgid "Night"
+msgstr "Notte"
+
+msgid "Rotate"
+msgstr "Ruota"
+
+msgctxt "Action"
+msgid "Sync"
+msgstr "Sincronizza"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "This device has no frontlight."
+msgstr "Questo dispositivo non ha illuminazione frontale."
+
+msgid "Brightness"
+msgstr "Luminosità"
+
+msgid "Brightness · Warmth"
+msgstr "Luminosità · Tonalità"
+
+msgid "Finish"
+msgstr "Termina"
+
+msgid "Read a little"
+msgstr "Leggi un po'"
+
+msgid "Read a little on this device and a finish date shows up here."
+msgstr "Leggi un po' sul dispositivo e qui comparirà la data di fine prevista."
+
+msgid "%1 left at ~%2 min a day"
+msgstr "Rimangono %1 a circa %2 min al giorno"
+
+msgid "Look up a word while reading and one comes back here each day."
+msgstr "Cerca una parola mentre leggi: ogni giorno ne ritroverai una qui."
+
+msgid "Look up a word while reading."
+msgstr "Cerca una parola durante la lettura."
+
+msgid "Check back next year."
+msgstr "Torna l'anno prossimo."
+
+msgid "Next year, this shows what you were reading today."
+msgstr "L'anno prossimo vedrai qui cosa stavi leggendo oggi."
+
+msgid "Stopped at %1%"
+msgstr "Interrotto al %1%"
+
+msgid "%1% read"
+msgstr "%1% letto"
+
+msgid "Pick it up"
+msgstr "Riprendi"
+
+msgid "%1 over %2 day, then you stopped at %3%."
+msgid_plural "%1 over %2 days, then you stopped at %3%."
+msgstr[0] "%1 in %2 giorno, poi hai interrotto al %3%."
+msgstr[1] "%1 in %2 giorni, poi hai interrotto al %3%."
+
+msgid "Stopped at %1%."
+msgstr "Interrotto al %1%."
+
+msgid "Could not draw this widget."
+msgstr "Impossibile visualizzare questo riquadro."
+
+msgid "Untitled"
+msgstr "Senza titolo"
+
+msgid "%1, to %2"
+msgstr "%1, fino a %2"
+
+msgid "%1 · %2%"
+msgstr "%1 · %2%"
+
+msgid "Not on this device"
+msgstr "Non sul dispositivo"
+
+msgid "On this device"
+msgstr "Su questo dispositivo"
+
+msgctxt "Action"
+msgid "Read"
+msgstr "Leggi"
+
+msgid "Details"
+msgstr "Dettagli"
+
+msgid "About this book"
+msgstr "Informazioni sul libro"
+
+msgid "Genres & tags"
+msgstr "Generi e tag"
+
+msgid "Remove from this device"
+msgstr "Rimuovi dal dispositivo"
+
+msgid "Stays in your library"
+msgstr "Rimane nella biblioteca"
+
+msgid "Download options"
+msgstr "Opzioni di scaricamento"
+
+msgid "Edition, folder and file name"
+msgstr "Edizione, cartella e nome del file"
+
+msgid "Pick books to download or mark read together"
+msgstr "Seleziona libri da scaricare o segnare come letti insieme"
+
+msgid "Select"
+msgstr "Seleziona"
+
+msgid "Unselect"
+msgstr "Deseleziona"
+
+msgid "Open the file browser to remove this book."
+msgstr "Apri il gestore file per rimuovere questo libro."
+
+msgid "%1, page %2 of %3"
+msgstr "%1, pagina %2 di %3"
+
+msgid "Checking…"
+msgstr "Verifica…"
+
+msgid "No position yet"
+msgstr "Ancora nessuna posizione"
+
+msgid "Not checked yet"
+msgstr "Non ancora verificato"
+
+msgid "This device"
+msgstr "Questo dispositivo"
+
+msgid "BookOrbit"
+msgstr "BookOrbit"
+
+msgid "BookOrbit is further ahead"
+msgstr "BookOrbit è più avanti"
+
+msgid "BookOrbit has an earlier place"
+msgstr "BookOrbit è più indietro"
+
+msgid "Go back to %1"
+msgstr "Torna a %1"
+
+msgid "Jump to %1"
+msgstr "Vai a %1"
+
+msgid "Stay at %1"
+msgstr "Rimani a %1"
+
+msgid "Stay here"
+msgstr "Rimani qui"
+
+msgid "Reading time syncs either way. Highlights and bookmarks don't sync for this copy."
+msgstr "Il tempo di lettura si sincronizza in entrambe le direzioni. Evidenziazioni e segnalibri non si sincronizzano per questa copia."
+
+msgid "Highlights, bookmarks and reading time sync either way."
+msgstr "Evidenziazioni, segnalibri e tempo di lettura si sincronizzano in entrambe le direzioni."
+
+msgid "When BookOrbit is ahead"
+msgstr "Quando BookOrbit è più avanti"
+
+msgid "When BookOrbit is behind"
+msgstr "Quando BookOrbit è più indietro"
+
+msgid "Ask"
+msgstr "Chiedi"
+
+msgid "Synced %1"
+msgstr "Sincronizzato %1"
+
+msgid "In BookOrbit"
+msgstr "In BookOrbit"
+
+msgid "Not matched yet"
+msgstr "Non ancora associato"
+
+msgid "Syncing…"
+msgstr "Sincronizzazione…"
+
+msgid "Open BookOrbit"
+msgstr "Apri BookOrbit"
+
+msgid "Could not sync: %1"
+msgstr "Sincronizzazione non riuscita: %1"
+
+msgid "This copy is a different file from the one in BookOrbit. Progress syncs as a percentage. Highlights and bookmarks don't sync. Download the book from BookOrbit to sync everything."
+msgstr "Questa copia è diversa dal file in BookOrbit. I progressi si sincronizzano in percentuale, ma non le evidenziazioni e i segnalibri. Scarica il libro da BookOrbit per sincronizzare tutto."
+
+msgid "Auto-sync"
+msgstr "Sincronizzazione automatica"
+
+msgid "For every book"
+msgstr "Per ogni libro"
+
+msgid "Book details in BookOrbit"
+msgstr "Dettagli del libro in BookOrbit"
+
+msgid "%1 highlights, %2 bookmarks"
+msgstr "%1 evidenziazioni, %2 segnalibri"
+
+msgid "Open BookOrbit Home"
+msgstr "Apri la pagina iniziale di BookOrbit"
+
+msgid "Book synced"
+msgstr "Libro sincronizzato"
+
+msgid "BookOrbit sign-in failed. Check your account"
+msgstr "Accesso a BookOrbit non riuscito. Controlla l'account"
+
+msgid "BookOrbit server not reachable"
+msgstr "Server BookOrbit irraggiungibile"
+
+msgid "This book is not in your BookOrbit library"
+msgstr "Questo libro non è nella tua biblioteca BookOrbit"
+
+msgid "1 reading event."
+msgid_plural "%1 reading events."
+msgstr[0] "1 evento di lettura."
+msgstr[1] "%1 eventi di lettura."
+
+msgid "Highlights synced: %1 uploaded, %2 applied, %3 deleted."
+msgstr "Evidenziazioni sincronizzate: %1 inviate, %2 applicate, %3 eliminate."
+
+msgid "BookOrbit server needs an update for two-way highlights."
+msgstr "Aggiorna il server BookOrbit per sincronizzare le evidenziazioni in entrambe le direzioni."
+
+msgid "Two-way highlight and bookmark sync is disabled."
+msgstr "Sincronizzazione bidirezionale di evidenziazioni e segnalibri disattivata."
+
+msgid "Progress was not changed."
+msgstr "Progressi invariati."
+
+msgid "Some uploads failed and will retry on the next sync."
+msgstr "Alcuni invii non sono riusciti. Verranno ritentati alla prossima sincronizzazione."
+
+msgid "BookOrbit sync is already running"
+msgstr "Sincronizzazione BookOrbit già in corso"
+
+msgid "Sign in to BookOrbit first"
+msgstr "Accedi prima a BookOrbit"
+
+msgid "in %1"
+msgstr "in %1"
+
+msgid "Download books"
+msgstr "Scarica libri"
+
+msgid "Download settings"
+msgstr "Impostazioni di scaricamento"
+
+msgid "Folder"
+msgstr "Cartella"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "Files already there"
+msgstr "File già presenti"
+
+msgid "Read-aloud EPUBs"
+msgstr "EPUB con lettura ad alta voce"
+
+msgid "How"
+msgstr "Modalità"
+
+msgid "Files already there are replaced"
+msgstr "I file già presenti vengono sostituiti"
+
+msgid "Replacing a book can move its place and highlights. Each old file stays until its new copy is complete."
+msgstr "Sostituire un libro può alterare la posizione di lettura e le evidenziazioni. Il vecchio file resta finché la nuova copia non è completa."
+
+msgid "%1 is already on this device"
+msgid_plural "%1 are already on this device"
+msgstr[0] "%1 è già sul dispositivo"
+msgstr[1] "%1 sono già sul dispositivo"
+
+msgid "%1 has no format this reader opens"
+msgid_plural "%1 have no format this reader opens"
+msgstr[0] "%1 non ha un formato compatibile"
+msgstr[1] "%1 non hanno un formato compatibile"
+
+msgid "Downloading %1 of %2"
+msgstr "Scaricamento %1 di %2"
+
+msgid "Getting ready…"
+msgstr "Preparazione…"
+
+msgid "Downloaded"
+msgstr "Scaricato"
+
+msgid "Already here"
+msgstr "Già presente"
+
+msgid "Skipped"
+msgstr "Saltato"
+
+msgid "Failed"
+msgstr "Non riuscito"
+
+msgid "Stop after this book"
+msgstr "Ferma dopo questo libro"
+
+msgid "Stopping after this book…"
+msgstr "Arresto dopo questo libro…"
+
+msgid "%1, and %2 more"
+msgstr "%1 e altri %2"
+
+msgid "These did not download"
+msgstr "Scaricamenti non riusciti"
+
+msgid "Retry failed"
+msgstr "Riprova quelli non riusciti"
+
+msgid "View on device"
+msgstr "Mostra sul dispositivo"
+
+msgid "Done"
+msgstr "Fatto"
+
+msgid "BookOrbit login failed. Check your KOReader credentials."
+msgstr "Accesso a BookOrbit non riuscito. Verifica le credenziali KOReader."
+
+msgid "Could not reach the BookOrbit server: %1"
+msgstr "Server BookOrbit irraggiungibile: %1"
+
+msgid "Could not reach the BookOrbit server."
+msgstr "Server BookOrbit irraggiungibile."
+
+msgid "Refreshing..."
+msgstr "Aggiornamento..."
+
+msgid "Offline cache"
+msgstr "Cache non in linea"
+
+msgid "Filter: %1"
+msgstr "Filtro: %1"
+
+msgid "Results page %1"
+msgstr "Pagina dei risultati %1"
+
+msgid "Loading..."
+msgstr "Caricamento..."
+
+msgid "BookOrbit server error (%1)."
+msgstr "Errore del server BookOrbit (%1)."
+
+msgid "Could not reach the BookOrbit server. Check your connection."
+msgstr "Server BookOrbit irraggiungibile. Verifica la connessione."
+
+msgid "No libraries you can access."
+msgstr "Nessuna biblioteca accessibile."
+
+msgid "No collections yet."
+msgstr "Ancora nessuna raccolta."
+
+msgid "No SmartScopes yet."
+msgstr "Ancora nessuno SmartScope."
+
+msgid "No authors found."
+msgstr "Nessun autore trovato."
+
+msgid "No series found."
+msgstr "Nessuna serie trovata."
+
+msgid "No books match \"%1\"."
+msgstr "Nessun libro corrisponde a \"%1\"."
+
+msgid "No books match these filters."
+msgstr "Nessun libro corrisponde a questi filtri."
+
+msgid "No books here yet."
+msgstr "Ancora nessun libro qui."
+
+msgid "Opening %1…"
+msgstr "Apertura di %1…"
+
+msgid "Filter this list"
+msgstr "Filtra questo elenco"
+
+msgid "Part of a name"
+msgstr "Parte del nome"
+
+msgid "Filter"
+msgstr "Filtra"
+
+msgid "Or press Enter on the keyboard"
+msgstr "Oppure premi Invio sulla tastiera"
+
+msgid "Filtered by: %1"
+msgstr "Filtrato per: %1"
+
+msgid "Show the whole list"
+msgstr "Mostra l'elenco completo"
+
+msgid "Libraries"
+msgstr "Biblioteche"
+
+msgid "Opening books…"
+msgstr "Apertura libri…"
+
+msgid "No downloaded books are linked on this device yet"
+msgstr "Nessun libro scaricato ancora associato su questo dispositivo"
+
+msgid "%1 search: %2"
+msgstr "Ricerca %1: %2"
+
+msgid "Search: %1"
+msgstr "Ricerca: %1"
+
+msgid "Search BookOrbit"
+msgstr "Cerca in BookOrbit"
+
+msgid "Search in %1"
+msgstr "Cerca in %1"
+
+msgid "Title, author, series or ISBN"
+msgstr "Titolo, autore, serie o ISBN"
+
+msgid "All"
+msgstr "Tutti"
+
+msgid "Order: %1"
+msgstr "Ordine: %1"
+
+msgid "%1 (%2)"
+msgstr "%1 (%2)"
+
+msgid "%1 book - Sort: %2"
+msgid_plural "%1 books - Sort: %2"
+msgstr[0] "%1 libro - Ordine: %2"
+msgstr[1] "%1 libri - Ordine: %2"
+
+msgid "Sort: %1"
+msgstr "Ordine: %1"
+
+msgid "%1 - Filter: %2"
+msgstr "%1 - Filtro: %2"
+
+msgid "Read %1/%2 - %3"
+msgstr "Letti %1/%2 - %3"
+
+msgid "Sort books"
+msgstr "Ordina libri"
+
+msgid "%1 x %2"
+msgstr "%1 x %2"
+
+msgid "Grid (columns x rows)"
+msgstr "Griglia (colonne x righe)"
+
+msgid "Read status"
+msgstr "Stato di lettura"
+
+msgid "The books you selected"
+msgstr "I libri selezionati"
+
+msgid "Selected books"
+msgstr "Libri selezionati"
+
+msgid "This page"
+msgstr "Questa pagina"
+
+msgid "Current page"
+msgstr "Pagina corrente"
+
+msgid "Everything in this list"
+msgstr "Tutto questo elenco"
+
+msgid "Current list"
+msgstr "Elenco corrente"
+
+msgid "View: List"
+msgstr "Vista: elenco"
+
+msgid "View: Mosaic"
+msgstr "Vista: mosaico"
+
+msgid "Titles: Hidden"
+msgstr "Titoli: nascosti"
+
+msgid "Titles: Shown"
+msgstr "Titoli: visibili"
+
+msgid "Refresh"
+msgstr "Aggiorna"
+
+msgid "Filter..."
+msgstr "Filtra..."
+
+msgid "Clear filter"
+msgstr "Rimuovi filtro"
+
+msgid "Select books"
+msgstr "Seleziona libri"
+
+msgid "Download..."
+msgstr "Scarica..."
+
+msgid "Status: %1"
+msgstr "Stato: %1"
+
+msgid "Format: %1"
+msgstr "Formato: %1"
+
+msgid "Grid: %1"
+msgstr "Griglia: %1"
+
+msgid "Dashboard"
+msgstr "Pagina principale"
+
+msgid "Close BookOrbit"
+msgstr "Chiudi BookOrbit"
+
+msgid "This BookOrbit server does not support catalog edits."
+msgstr "Questo server BookOrbit non supporta la modifica del catalogo."
+
+msgid "Loading the next page…"
+msgstr "Caricamento della pagina successiva…"
+
+msgid "%1 widget does not fit at this interface size"
+msgid_plural "%1 widgets do not fit at this interface size"
+msgstr[0] "%1 riquadro non entra con queste dimensioni dell'interfaccia"
+msgstr[1] "%1 riquadri non entrano con queste dimensioni dell'interfaccia"
+
+msgid "Tap a widget to move, resize or remove it"
+msgstr "Tocca un riquadro per spostarlo, ridimensionarlo o rimuoverlo"
+
+msgid "Edit %1"
+msgstr "Modifica %1"
+
+msgid "Add widget"
+msgstr "Aggiungi riquadro"
+
+msgid "All books"
+msgstr "Tutti i libri"
+
+msgid "Wide"
+msgstr "Largo"
+
+msgid "Size"
+msgstr "Dimensione"
+
+msgid "Earlier"
+msgstr "Prima"
+
+msgid "Later"
+msgstr "Dopo"
+
+msgid "Page"
+msgstr "Pagina"
+
+msgid "Remove"
+msgstr "Rimuovi"
+
+msgid "Add a widget"
+msgstr "Aggiungi un riquadro"
+
+msgid "%1 widgets · %2 new"
+msgstr "%1 riquadri · %2 nuovi"
+
+msgid "Reader"
+msgstr "Lettore"
+
+msgid "Your book first, then your pile, highlight and shelves"
+msgstr "Prima il libro in corso, poi la pila, le evidenziazioni e gli scaffali"
+
+msgid "Year in reading, records and forecast up front"
+msgstr "Anno di letture, record e previsioni in primo piano"
+
+msgid "Pick back up, Up next and Want to read first"
+msgstr "Prima le letture da riprendere, i prossimi libri e quelli da leggere"
+
+msgid "Set up your dashboard"
+msgstr "Configura la pagina principale"
+
+msgid "Pick a starting layout. Each comes with four pages, Home, Insights, Library and Decor, that you can change any time: hold a widget to edit it."
+msgstr "Scegli una disposizione iniziale. Ognuna ha quattro pagine: Pagina iniziale, Approfondimenti, Biblioteca e Decorazioni. Puoi cambiarle quando vuoi: tieni premuto un riquadro per modificarlo."
+
+msgid "%1 comes with four pages"
+msgstr "%1 comprende quattro pagine"
+
+msgid "Start with %1"
+msgstr "Inizia con %1"
+
+msgid "Finding books..."
+msgstr "Ricerca libri..."
+
+msgid "EPUB first"
+msgstr "Prima EPUB"
+
+msgid "PDF first"
+msgstr "Prima PDF"
+
+msgid "Comics first"
+msgstr "Prima fumetti"
+
+msgid "Skip existing"
+msgstr "Salta quelli esistenti"
+
+msgid "Overwrite existing"
+msgstr "Sovrascrivi quelli esistenti"
+
+msgid "1 selected"
+msgid_plural "%1 selected"
+msgstr[0] "1 selezionato"
+msgstr[1] "%1 selezionati"
+
+msgid "%1 book selected"
+msgid_plural "%1 books selected"
+msgstr[0] "%1 libro selezionato"
+msgstr[1] "%1 libri selezionati"
+
+msgid "Download selected"
+msgstr "Scarica selezionati"
+
+msgid "Select this page"
+msgstr "Seleziona questa pagina"
+
+msgid "Clear the selection"
+msgstr "Annulla selezione"
+
+msgid "Done selecting"
+msgstr "Fine selezione"
+
+msgid "BookOrbit default"
+msgstr "Predefinito BookOrbit"
+
+msgid "With narration"
+msgstr "Con narrazione"
+
+msgid "Text only"
+msgstr "Solo testo"
+
+msgid "Saved in BookOrbit for this device. Books already here stay as they are."
+msgstr "Salvato in BookOrbit per questo dispositivo. I libri già presenti restano invariati."
+
+msgid "Whatever your BookOrbit settings say"
+msgstr "Secondo le impostazioni di BookOrbit"
+
+msgid "Narration taken out, so books stay small"
+msgstr "Narrazione rimossa per ridurre le dimensioni dei libri"
+
+msgid "The audio comes too"
+msgstr "Scarica anche l'audio"
+
+msgid "Which file to take when a book has several"
+msgstr "Quale file scegliere se un libro ne ha diversi"
+
+msgid "Can move a book's place and highlights"
+msgstr "Può alterare posizione di lettura e evidenziazioni"
+
+msgid "Download %1 book"
+msgid_plural "Download %1 books"
+msgstr[0] "Scarica %1 libro"
+msgstr[1] "Scarica %1 libri"
+
+msgid "A bulk download is already running."
+msgstr "Uno scaricamento multiplo è già in corso."
+
+msgid "No books to download."
+msgstr "Nessun libro da scaricare."
+
+msgid "Could not prepare bulk download."
+msgstr "Impossibile preparare lo scaricamento multiplo."
+
+msgid "Resuming previous bulk download..."
+msgstr "Ripresa dello scaricamento multiplo precedente..."
+
+msgid "Could not load the selected books."
+msgstr "Impossibile caricare i libri selezionati."
+
+msgid "Loading list page %1..."
+msgstr "Caricamento pagina %1 dell'elenco..."
+
+msgid "Path conflict - using unique filename"
+msgstr "Conflitto di percorso - uso un nome file univoco"
+
+msgid "Checking book..."
+msgstr "Verifica del libro..."
+
+msgid "Already on device - skipping"
+msgstr "Già sul dispositivo - saltato"
+
+msgid "No supported format - skipping"
+msgstr "Nessun formato supportato - saltato"
+
+msgid "Loading book details..."
+msgstr "Caricamento dettagli del libro..."
+
+msgid "Could not load book details"
+msgstr "Impossibile caricare i dettagli del libro"
+
+msgid "Already downloaded - skipping"
+msgstr "Già scaricato - saltato"
+
+msgid "File already exists - skipping"
+msgstr "File già esistente - saltato"
+
+msgid "Download failed"
+msgstr "Scaricamento non riuscito"
+
+msgid "Download complete"
+msgstr "Scaricamento completato"
+
+msgid "Downloading - %1"
+msgstr "Scaricamento - %1"
+
+msgid "Downloading..."
+msgstr "Scaricamento..."
+
+msgid "Bulk download complete"
+msgstr "Scaricamento multiplo completato"
+
+msgid "Bulk download stopped"
+msgstr "Scaricamento multiplo interrotto"
+
+msgid "Linked for sync"
+msgstr "Associato per la sincronizzazione"
+
+msgid "Already on this device"
+msgstr "Già sul dispositivo"
+
+msgid "Already downloaded"
+msgstr "Già scaricato"
+
+msgid "Kept a file not from BookOrbit"
+msgstr "Conservato un file non proveniente da BookOrbit"
+
+msgid "Saved under a new name"
+msgstr "Salvato con un nuovo nome"
+
+msgid "No format this reader opens"
+msgstr "Nessun formato compatibile"
+
+msgid "Stopped at the %1 page enumeration limit. Run it again to continue."
+msgstr "Raggiunto il limite di %1 pagine dell'elenco. Ripeti per continuare."
+
+msgid "The book list could not be loaded to the end. Run it again to continue."
+msgstr "Impossibile caricare l'intero elenco dei libri. Ripeti per continuare."
+
+msgid "Books whose file names clashed were saved with their BookOrbit ID added."
+msgstr "Ai nomi dei file in conflitto è stato aggiunto l'ID BookOrbit."
+
+msgid "Files not from BookOrbit were already there and were kept: %1"
+msgstr "File già presenti non provenienti da BookOrbit, conservati: %1"
+
+msgid "Failed downloads"
+msgstr "Scaricamenti non riusciti"
+
+msgid "Updating Home…"
+msgstr "Aggiornamento pagina iniziale…"
+
+msgid "Home needs a newer BookOrbit server. Showing the catalog instead."
+msgstr "La pagina iniziale richiede un server BookOrbit più recente. Viene mostrato il catalogo."
+
+msgid "%1 #%2"
+msgstr "%1 n. %2"
+
+msgid "%1 (text only)"
+msgstr "%1 (solo testo)"
+
+msgctxt "Book field"
+msgid "Series"
+msgstr "Serie"
+
+msgid "Publisher"
+msgstr "Editore"
+
+msgid "Published"
+msgstr "Pubblicato"
+
+msgid "Language"
+msgstr "Lingua"
+
+msgid "ISBN-13"
+msgstr "ISBN-13"
+
+msgid "ISBN-10"
+msgstr "ISBN-10"
+
+msgid "File"
+msgstr "File"
+
+msgid "Added"
+msgstr "Aggiunto"
+
+msgid "Opening the book…"
+msgstr "Apertura del libro…"
+
+msgid "Saving the read status…"
+msgstr "Salvataggio stato di lettura…"
+
+msgid "Marked %1"
+msgstr "Contrassegnato: %1"
+
+msgid "Saving your rating…"
+msgstr "Salvataggio valutazione…"
+
+msgid "Rating cleared"
+msgstr "Valutazione rimossa"
+
+msgid "Rating saved"
+msgstr "Valutazione salvata"
+
+msgid "No supported format"
+msgstr "Nessun formato supportato"
+
+msgid "Download %1 - %2"
+msgstr "Scarica %1 - %2"
+
+msgid "Download (%1)"
+msgstr "Scarica (%1)"
+
+msgid "unsupported"
+msgstr "non supportato"
+
+msgid "Book details"
+msgstr "Dettagli del libro"
+
+msgid "Mark as unread"
+msgstr "Segna come non letto"
+
+msgid "Mark as read"
+msgstr "Segna come letto"
+
+msgid "More by %1"
+msgstr "Altri libri di %1"
+
+msgid "More by this author"
+msgstr "Altri libri dell'autore"
+
+msgid "Open series"
+msgstr "Apri la serie"
+
+msgid "Highlights (%1)"
+msgstr "Evidenziazioni (%1)"
+
+msgid "Refresh from BookOrbit"
+msgstr "Aggiorna da BookOrbit"
+
+msgid "Remove from device"
+msgstr "Rimuovi dal dispositivo"
+
+msgid "Download cancelled"
+msgstr "Scaricamento annullato"
+
+msgid "No highlights in this book yet"
+msgstr "Ancora nessuna evidenziazione in questo libro"
+
+msgid "Loading EPUB delivery preference..."
+msgstr "Caricamento preferenze di scaricamento EPUB..."
+
+msgid "Saving EPUB delivery preference..."
+msgstr "Salvataggio preferenze di scaricamento EPUB..."
+
+msgid "Loading book..."
+msgstr "Caricamento del libro..."
+
+msgid "No file this reader can open"
+msgstr "Nessun file compatibile"
+
+msgid ""
+"Downloading:\n"
+"%1\n"
+"\n"
+"%2"
+msgstr ""
+"Scaricamento:\n"
+"%1\n"
+"\n"
+"%2"
+
+msgid "This book is not on this device. Connect to BookOrbit to download it."
+msgstr "Questo libro non è sul dispositivo. Collegati a BookOrbit per scaricarlo."
+
+msgid "Opening shelves…"
+msgstr "Apertura scaffali…"
+
+msgid "Shelves"
+msgstr "Scaffali"
+
+msgid "Searching for “%1”…"
+msgstr "Ricerca di «%1»…"
+
+msgid "Searching..."
+msgstr "Ricerca..."
+
+msgid "Series order"
+msgstr "Ordine della serie"
+
+msgid "Publication date"
+msgstr "Data di pubblicazione"
+
+msgid "Title"
+msgstr "Titolo"
+
+msgid "Last read"
+msgstr "Ultima lettura"
+
+msgid "Added to library"
+msgstr "Aggiunta alla biblioteca"
+
+msgid "First to last"
+msgstr "Dal primo all'ultimo"
+
+msgid "Last to first"
+msgstr "Dall'ultimo al primo"
+
+msgid "Newest"
+msgstr "Più recenti"
+
+msgid "Oldest"
+msgstr "Più vecchi"
+
+msgid "A–Z"
+msgstr "A–Z"
+
+msgid "Z–A"
+msgstr "Z–A"
+
+msgid "Oldest first"
+msgstr "Prima i più vecchi"
+
+msgid "Recent first"
+msgstr "Prima i più recenti"
+
+msgid "Still checking which books are on this device"
+msgstr "Verifica dei libri sul dispositivo ancora in corso"
+
+msgid "Sort and filter"
+msgstr "Ordina e filtra"
+
+msgid "Finished"
+msgstr "Terminati"
+
+msgid "Reading"
+msgstr "In lettura"
+
+msgid "Unread"
+msgstr "Non letti"
+
+msgid "Saved for this list"
+msgstr "Salvato per questo elenco"
+
+msgid "All libraries"
+msgstr "Tutte le biblioteche"
+
+msgid "Any"
+msgstr "Qualsiasi"
+
+msgid "Author"
+msgstr "Autore"
+
+msgid "Read"
+msgstr "Letti"
+
+msgid "All series"
+msgstr "Tutte le serie"
+
+msgid "Everyone"
+msgstr "Tutti"
+
+msgctxt "Series filter"
+msgid "Finished"
+msgstr "Terminate"
+
+msgctxt "Authors filter"
+msgid "Read"
+msgstr "Letti"
+
+msgid "Reading now"
+msgstr "In lettura"
+
+msgid "Most books"
+msgstr "Più libri"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Loading libraries…"
+msgstr "Caricamento biblioteche…"
+
+msgid "Marking %1 of %2 read…"
+msgstr "Contrassegno come letti: %1 di %2…"
+
+msgid "Marked %1 read. %2 could not be updated."
+msgstr "%1 segnati come letti. Impossibile aggiornarne %2."
+
+msgid "Marked %1 read"
+msgstr "%1 segnati come letti"
+
+msgid "Nothing matches “%1”"
+msgstr "Nessun risultato per «%1»"
+
+msgid "Try fewer words, or search the whole library from the header."
+msgstr "Prova con meno parole o cerca in tutta la biblioteca dalla barra in alto."
+
+msgid "Books you have not downloaded appear here."
+msgstr "Qui compaiono i libri che non hai scaricato."
+
+msgid "Clear filters"
+msgstr "Rimuovi filtri"
+
+msgid "Every book here is on this device"
+msgstr "Tutti questi libri sono sul dispositivo"
+
+msgid "Clear a filter to see more."
+msgstr "Rimuovi un filtro per vedere altri risultati."
+
+msgid "Nothing matches these filters"
+msgstr "Nessun risultato per questi filtri"
+
+msgid "Authors appear here as books are added to your libraries."
+msgstr "Gli autori compaiono qui quando aggiungi libri alle biblioteche."
+
+msgid "No authors yet"
+msgstr "Ancora nessun autore"
+
+msgid "No series yet"
+msgstr "Ancora nessuna serie"
+
+msgid "Series appear here as books that belong to one are added."
+msgstr "Le serie compaiono qui quando aggiungi libri che ne fanno parte."
+
+msgid "Books you add to BookOrbit appear here."
+msgstr "Qui compaiono i libri che aggiungi a BookOrbit."
+
+msgid "No books here yet"
+msgstr "Ancora nessun libro qui"
+
+msgid "Author A–Z"
+msgstr "Autore A–Z"
+
+msgid "Title A–Z"
+msgstr "Titolo A–Z"
+
+msgid "Recently updated"
+msgstr "Aggiornati di recente"
+
+msgid "Author Z–A"
+msgstr "Autore Z–A"
+
+msgid "Reverse series order"
+msgstr "Ordine inverso della serie"
+
+msgid "Title Z–A"
+msgstr "Titolo Z–A"
+
+msgid "%1 (oldest)"
+msgstr "%1 (più vecchi)"
+
+msgid "Publication date (oldest)"
+msgstr "Data di pubblicazione (più vecchi)"
+
+msgid "Publication date (newest)"
+msgstr "Data di pubblicazione (più recenti)"
+
+msgid "Not on device"
+msgstr "Non sul dispositivo"
+
+msgid "Name A–Z"
+msgstr "Nome A–Z"
+
+msgid "Name Z–A"
+msgstr "Nome Z–A"
+
+msgid "Tap books to add or remove"
+msgstr "Tocca i libri per aggiungerli o rimuoverli"
+
+msgid "Tap covers to add or remove"
+msgstr "Tocca le copertine per aggiungerle o rimuoverle"
+
+msgid "%1 · last read first"
+msgstr "%1 · ultima lettura più recente"
+
+msgid "%1 · oldest read first"
+msgstr "%1 · ultima lettura meno recente"
+
+msgid "most books first"
+msgstr "prima chi ha più libri"
+
+msgid "%1 author"
+msgid_plural "%1 authors"
+msgstr[0] "%1 autore"
+msgstr[1] "%1 autori"
+
+msgid "1 series"
+msgid_plural "%1 series"
+msgstr[0] "1 serie"
+msgstr[1] "%1 serie"
+
+msgid "Pick a series"
+msgstr "Scegli una serie"
+
+msgid "Pick an author"
+msgstr "Scegli un autore"
+
+msgid "Their books become a shelf on Home"
+msgstr "I suoi libri diventano uno scaffale nella pagina iniziale"
+
+msgid "Author · %1 in your library"
+msgstr "Autore · %1 nella biblioteca"
+
+msgid "%1 results for “%2”"
+msgstr "%1 risultati per «%2»"
+
+msgid "%1 library"
+msgid_plural "%1 libraries"
+msgstr[0] "%1 biblioteca"
+msgstr[1] "%1 biblioteche"
+
+msgid "%1 collection"
+msgid_plural "%1 collections"
+msgstr[0] "%1 raccolta"
+msgstr[1] "%1 raccolte"
+
+msgid "%1 scope"
+msgid_plural "%1 scopes"
+msgstr[0] "%1 filtro"
+msgstr[1] "%1 filtri"
+
+msgid "Its books become a shelf on Home"
+msgstr "I suoi libri diventano uno scaffale nella pagina iniziale"
+
+msgid "Pick a shelf"
+msgstr "Scegli uno scaffale"
+
+msgid "Standalone"
+msgstr "Autoconclusivo"
+
+msgid "Books %1 – %2"
+msgstr "Libri %1 – %2"
+
+msgid "saved list from %1. Books on this device open."
+msgstr "elenco salvato il %1. Puoi aprire i libri sul dispositivo."
+
+msgid "saved list. Books on this device open."
+msgstr "elenco salvato. Puoi aprire i libri sul dispositivo."
+
+msgid "Mark read"
+msgstr "Segna come letto"
+
+msgid "Recently read"
+msgstr "Letti di recente"
+
+msgid "A-Z"
+msgstr "A-Z"
+
+msgid "Z-A"
+msgstr "Z-A"
+
+msgid "newest first"
+msgstr "prima i più recenti"
+
+msgid "oldest first"
+msgstr "prima i più vecchi"
+
+msgid "To read"
+msgstr "Da leggere"
+
+msgid "On hold"
+msgstr "In pausa"
+
+msgid "Rereading"
+msgstr "In rilettura"
+
+msgid "Skimmed"
+msgstr "Sfogliato"
+
+msgid "Abandoned"
+msgstr "Abbandonato"
+
+msgid "1 day ago"
+msgid_plural "%1 days ago"
+msgstr[0] "1 giorno fa"
+msgstr[1] "%1 giorni fa"
+
+msgid "The download destination is outside the selected folder or contains a symbolic link."
+msgstr "La destinazione è fuori dalla cartella selezionata o contiene un collegamento simbolico."
+
+msgid "Could not create a temporary download folder in the selected folder."
+msgstr "Impossibile creare una cartella temporanea nella cartella selezionata."
+
+msgid "The downloaded file failed its integrity check. Retry the download. The previous file was kept."
+msgstr "Il file scaricato non ha superato la verifica di integrità. Riprova. Il file precedente è stato conservato."
+
+msgid "The download was incomplete. Retry the download. The previous file was kept."
+msgstr "Scaricamento incompleto. Riprova. Il file precedente è stato conservato."
+
+msgid "The download exceeded its expected size. The previous file was kept."
+msgstr "Il file scaricato supera le dimensioni previste. Il file precedente è stato conservato."
+
+msgid "Could not save the download. Check free space and folder permissions. The previous file was kept."
+msgstr "Impossibile salvare il file. Verifica spazio libero e permessi della cartella. Il file precedente è stato conservato."
+
+msgid "No cover"
+msgstr "Senza copertina"
+
+msgid "Loading cover"
+msgstr "Caricamento copertina"
+
+msgid "Cover unavailable"
+msgstr "Copertina non disponibile"
+
+msgctxt "Month in a date"
+msgid "February"
+msgstr "febbraio"
+
+msgctxt "Month in a date"
+msgid "January"
+msgstr "gennaio"
+
+msgctxt "Month in a date"
+msgid "April"
+msgstr "aprile"
+
+msgctxt "Month in a date"
+msgid "March"
+msgstr "marzo"
+
+msgctxt "Month in a date"
+msgid "June"
+msgstr "giugno"
+
+msgctxt "Month in a date"
+msgid "May"
+msgstr "maggio"
+
+msgctxt "Month in a date"
+msgid "August"
+msgstr "agosto"
+
+msgctxt "Month in a date"
+msgid "July"
+msgstr "luglio"
+
+msgctxt "Month in a date"
+msgid "October"
+msgstr "ottobre"
+
+msgctxt "Month in a date"
+msgid "September"
+msgstr "settembre"
+
+msgctxt "Month in a date"
+msgid "December"
+msgstr "dicembre"
+
+msgctxt "Month in a date"
+msgid "November"
+msgstr "novembre"
+
+msgctxt "Short month in a date"
+msgid "Feb"
+msgstr "feb"
+
+msgctxt "Short month in a date"
+msgid "Jan"
+msgstr "gen"
+
+msgctxt "Short month in a date"
+msgid "Apr"
+msgstr "apr"
+
+msgctxt "Short month in a date"
+msgid "Mar"
+msgstr "mar"
+
+msgctxt "Short month in a date"
+msgid "Jun"
+msgstr "giu"
+
+msgctxt "Short month in a date"
+msgid "May"
+msgstr "mag"
+
+msgctxt "Short month in a date"
+msgid "Aug"
+msgstr "ago"
+
+msgctxt "Short month in a date"
+msgid "Jul"
+msgstr "lug"
+
+msgctxt "Short month in a date"
+msgid "Oct"
+msgstr "ott"
+
+msgctxt "Short month in a date"
+msgid "Sep"
+msgstr "set"
+
+msgctxt "Short month in a date"
+msgid "Dec"
+msgstr "dic"
+
+msgctxt "Short month in a date"
+msgid "Nov"
+msgstr "nov"
+
+msgctxt "Month and day"
+msgid "%1 %2"
+msgstr "%2 %1"
+
+msgid "The server returned an invalid EPUB delivery preference. Reconnect and retry."
+msgstr "Il server ha restituito una preferenza EPUB non valida. Riconnettiti e riprova."
+
+msgid "Could not load the EPUB delivery default from BookOrbit. Reconnect and retry, or choose a variant for this download."
+msgstr "Impossibile caricare la preferenza EPUB predefinita da BookOrbit. Riconnettiti e riprova, oppure scegli una variante da scaricare."
+
+msgid "Could not migrate the EPUB delivery preference to BookOrbit. Reconnect and retry."
+msgstr "Impossibile trasferire la preferenza EPUB a BookOrbit. Riconnettiti e riprova."
+
+msgid "This server cannot confirm support for the requested EPUB variant. Reconnect to a compatible server and retry."
+msgstr "Il server non può confermare il supporto della variante EPUB richiesta. Collegati a un server compatibile e riprova."
+
+msgid "Could not save the EPUB delivery preference in BookOrbit. Reconnect and retry."
+msgstr "Impossibile salvare la preferenza EPUB in BookOrbit. Riconnettiti e riprova."
+
+msgid "This server does not support a server default. Update BookOrbit first."
+msgstr "Questo server non supporta una preferenza predefinita. Aggiorna prima BookOrbit."
+
+msgid "Audiobook"
+msgstr "Audiolibro"
+
+msgid "Read-along edition"
+msgstr "Edizione con narrazione"
+
+msgid "%1 file"
+msgstr "File %1"
+
+msgid "Another edition"
+msgstr "Altra edizione"
+
+msgid "Main edition"
+msgstr "Edizione principale"
+
+msgid "Main file"
+msgstr "File principale"
+
+msgid "Also available"
+msgstr "Disponibile anche"
+
+msgid "Text only here; narration plays in BookOrbit"
+msgstr "Qui solo testo; narrazione in BookOrbit"
+
+msgid "Text only; narration in BookOrbit"
+msgstr "Solo testo; narrazione in BookOrbit"
+
+msgid "audiobook"
+msgstr "audiolibro"
+
+msgid "audiobook, %1"
+msgstr "audiolibro, %1"
+
+msgid "%1 format"
+msgstr "formato %1"
+
+msgid "Not for KOReader: %1. In BookOrbit."
+msgstr "Non per KOReader: %1. Disponibile in BookOrbit."
+
+msgid "Not for KOReader: %1"
+msgstr "Non per KOReader: %1"
+
+msgid "Not for KOReader"
+msgstr "Non per KOReader"
+
+msgid "Similar books"
+msgstr "Libri simili"
+
+msgid "Book %1 of %2 · %3"
+msgstr "Libro %1 di %2 · %3"
+
+msgid "Book %1 · %2"
+msgstr "Libro %1 · %2"
+
+msgid "%1, %2 and %3 more"
+msgstr "%1, %2 e altri %3"
+
+msgid "%1 and %2 more"
+msgstr "%1 e altri %2"
+
+msgctxt "Book language"
+msgid "English"
+msgstr "Inglese"
+
+msgctxt "Book language"
+msgid "Japanese"
+msgstr "Giapponese"
+
+msgctxt "Book language"
+msgid "French"
+msgstr "Francese"
+
+msgctxt "Book language"
+msgid "German"
+msgstr "Tedesco"
+
+msgctxt "Book language"
+msgid "Spanish"
+msgstr "Spagnolo"
+
+msgctxt "Book language"
+msgid "Italian"
+msgstr "Italiano"
+
+msgctxt "Book language"
+msgid "Portuguese"
+msgstr "Portoghese"
+
+msgctxt "Book language"
+msgid "Dutch"
+msgstr "Olandese"
+
+msgctxt "Day, month and year"
+msgid "%1 %2 %3"
+msgstr "%1 %2 %3"
+
+msgid "ISBN"
+msgstr "ISBN"
+
+msgid "Collection"
+msgstr "Raccolta"
+
+msgid "Not downloaded"
+msgstr "Non scaricato"
+
+msgid "None"
+msgstr "Nessuno"
+
+msgid "Readable file"
+msgstr "File leggibile"
+
+msgid "Read again"
+msgstr "Rileggi"
+
+msgid "Continue"
+msgstr "Continua"
+
+msgid "Audiobook only"
+msgstr "Solo audiolibro"
+
+msgid "Audiobook · listen in BookOrbit"
+msgstr "Audiolibro · ascolta in BookOrbit"
+
+msgid "No file KOReader can open"
+msgstr "Nessun file compatibile con KOReader"
+
+msgid "Unavailable"
+msgstr "Non disponibile"
+
+msgid "Download when online"
+msgstr "Scarica quando connesso"
+
+msgid "Download %1 · %2"
+msgstr "Scarica %1 · %2"
+
+msgid "Download · %1"
+msgstr "Scarica · %1"
+
+msgid "Download %1"
+msgstr "Scarica %1"
+
+msgid "p. %1 of %2"
+msgstr "p. %1 di %2"
+
+msgid "%1 / 1 page"
+msgid_plural "%1 / %2 pages"
+msgstr[0] "%1 / 1 pagina"
+msgstr[1] "%1 / %2 pagine"
+
+msgid "Previous"
+msgstr "Precedente"
+
+msgctxt "Next book"
+msgid "Next"
+msgstr "Successivo"
+
+msgid "1 page an hour"
+msgid_plural "%1 pages an hour"
+msgstr[0] "1 pagina all'ora"
+msgstr[1] "%1 pagine all'ora"
+
+msgid "%1 p/h"
+msgstr "%1 p/h"
+
+msgid "Downloading"
+msgstr "Scaricamento"
+
+msgid "Back"
+msgstr "Indietro"
+
+msgid "Changes sync when you're back."
+msgstr "Le modifiche si sincronizzeranno al tuo ritorno."
+
+msgid "Author unknown"
+msgstr "Autore sconosciuto"
+
+msgid "%1 over 1 day"
+msgid_plural "%1 over %2 days"
+msgstr[0] "%1 in 1 giorno"
+msgstr[1] "%1 in %2 giorni"
+
+msgid "Finished %1"
+msgstr "Terminato %1"
+
+msgid "about %1 at your pace"
+msgstr "circa %1 al tuo ritmo"
+
+msgid "about %1"
+msgstr "circa %1"
+
+msgid "1 page"
+msgid_plural "%1 pages"
+msgstr[0] "1 pagina"
+msgstr[1] "%1 pagine"
+
+msgid "Not started"
+msgstr "Non iniziato"
+
+msgid "Last read %1"
+msgstr "Ultima lettura %1"
+
+msgid "Finish %1, %2"
+msgstr "Fine prevista %1, %2"
+
+msgid "Finish %1"
+msgstr "Fine prevista %1"
+
+msgid "Done %1"
+msgstr "Terminato %1"
+
+msgid "This book"
+msgstr "Questo libro"
+
+msgid "Next: Book %1, %2"
+msgstr "Prossimo: libro %1, %2"
+
+msgid "%1 of %2 read"
+msgstr "%1 di %2 letti"
+
+msgid "%1: %2 of %3 read"
+msgstr "%1: %2 di %3 letti"
+
+msgid "Next: Book %1"
+msgstr "Prossimo: libro %1"
+
+msgid "No description yet."
+msgstr "Ancora nessuna descrizione."
+
+msgid "Needs Wi-Fi"
+msgstr "Richiede Wi-Fi"
+
+msgid "Get"
+msgstr "Ottieni"
+
+msgid "Also in BookOrbit"
+msgstr "Anche in BookOrbit"
+
+msgid "Read the full description"
+msgstr "Leggi la descrizione completa"
+
+msgid "Read all"
+msgstr "Leggi tutto"
+
+msgid "Genres and tags"
+msgstr "Generi e tag"
+
+msgid "Pace"
+msgstr "Ritmo"
+
+msgid "Reading days"
+msgstr "Giorni di lettura"
+
+msgid "Time read"
+msgstr "Tempo di lettura"
+
+msgid "Started"
+msgstr "Iniziato"
+
+msgid "%1 over 1 day, finished %3"
+msgid_plural "%1 over %2 days, finished %3"
+msgstr[0] "%1 in 1 giorno, terminato %3"
+msgstr[1] "%1 in %2 giorni, terminato %3"
+
+msgid "%1 over 1 day since %3"
+msgid_plural "%1 over %2 days since %3"
+msgstr[0] "%1 in 1 giorno dal %3"
+msgstr[1] "%1 in %2 giorni dal %3"
+
+msgid "%1 over 1 day since %3, last read %4"
+msgid_plural "%1 over %2 days since %3, last read %4"
+msgstr[0] "%1 in 1 giorno dal %3, ultima lettura %4"
+msgstr[1] "%1 in %2 giorni dal %3, ultima lettura %4"
+
+msgid "1 highlight"
+msgid_plural "%1 highlights"
+msgstr[0] "1 evidenziazione"
+msgstr[1] "%1 evidenziazioni"
+
+msgid "Your highlights"
+msgstr "Le tue evidenziazioni"
+
+msgid "Your reading on this device"
+msgstr "La tua lettura sul dispositivo"
+
+msgid "Formats"
+msgstr "Formati"
+
+msgid "Clear"
+msgstr "Cancella"
+
+msgid "Tap a star"
+msgstr "Tocca una stella"
+
+msgid "Your verdict"
+msgstr "Il tuo giudizio"
+
+msgid "Rating"
+msgstr "Valutazione"
+
+msgid "Status"
+msgstr "Stato"
+
+msgid "Book"
+msgstr "Libro"
+
+msgid "More details"
+msgstr "Altri dettagli"
+
+msgid "Testing…"
+msgstr "Verifica…"
+
+msgid "Connection works"
+msgstr "Connessione funzionante"
+
+msgid "Failed: %1"
+msgstr "Non riuscito: %1"
+
+msgid "Rechecking…"
+msgstr "Nuova verifica…"
+
+msgid "Done: every book was checked again"
+msgstr "Fatto: tutti i libri sono stati ricontrollati"
+
+msgid "Could not recheck: %1"
+msgstr "Impossibile ricontrollare: %1"
+
+msgid "Run from here"
+msgstr "Esegui da qui"
+
+msgid "Everything the sync knows, for bug reports"
+msgstr "Dettagli della sincronizzazione per segnalare problemi"
+
+msgid "Technical details"
+msgstr "Dettagli tecnici"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "The ebook"
+msgstr "Il libro digitale"
+
+msgid "The ebook, for Kobo"
+msgstr "Il libro digitale, per Kobo"
+
+msgid "Fixed pages"
+msgstr "Pagine fisse"
+
+msgid "The comic"
+msgstr "Il fumetto"
+
+msgid "Scanned pages"
+msgstr "Pagine scansionate"
+
+msgid "Read-along EPUB, text only"
+msgstr "EPUB con narrazione, solo testo"
+
+msgid "Narration taken out, %1"
+msgstr "Narrazione rimossa, %1"
+
+msgid "Narration taken out, so it stays small"
+msgstr "Narrazione rimossa per ridurre le dimensioni"
+
+msgid "Read-along EPUB with narration"
+msgstr "EPUB con narrazione inclusa"
+
+msgid "Includes the audio"
+msgstr "Include l'audio"
+
+msgid "Includes the audio, %1"
+msgstr "Include l'audio, %1"
+
+msgid "Edition"
+msgstr "Edizione"
+
+msgid "Save to"
+msgstr "Salva in"
+
+msgid "File name"
+msgstr "Nome file"
+
+msgid "Replace"
+msgstr "Sostituisci"
+
+msgid "Replacing it can move your place and highlights. The old copy stays until the new one is complete."
+msgstr "La sostituzione può alterare la posizione e le evidenziazioni. La vecchia copia resta finché la nuova non è completa."
+
+msgid "Starting…"
+msgstr "Avvio…"
+
+msgid "%1%"
+msgstr "%1%"
+
+msgid "Linked to BookOrbit, so your place and highlights sync."
+msgstr "Associato a BookOrbit: posizione di lettura e evidenziazioni si sincronizzano."
+
+msgid "Saved, but not linked for sync yet. Open it, then use Sync now in the BookOrbit menu."
+msgstr "Salvato, ma non ancora associato. Aprilo e scegli Sincronizza ora nel menu di BookOrbit."
+
+msgid "Saved to %1"
+msgstr "Salvato in %1"
+
+msgid "The download did not finish"
+msgstr "Scaricamento incompleto"
+
+msgid "Try again"
+msgstr "Riprova"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Getting that edition…"
+msgstr "Recupero dell'edizione…"
+
+msgid "Saved as .%1 in %2"
+msgstr "Salvato come .%1 in %2"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "never"
+msgstr "mai"
+
+msgid "%1 uploaded, %2 applied, %3 deleted, %4 failed, %5 skipped"
+msgstr "%1 inviati, %2 applicati, %3 eliminati, %4 non riusciti, %5 saltati"
+
+msgid "%1, %2 not synced (different copy)"
+msgstr "%1, %2 non sincronizzati (copia diversa)"
+
+msgid "%1 at %2"
+msgstr "%1 alle %2"
+
+msgid "none"
+msgstr "nessuno"
+
+msgid "%1 uploaded, %2 applied, %3 deleted, %4 failed"
+msgstr "%1 inviati, %2 applicati, %3 eliminati, %4 non riusciti"
+
+msgid "pending"
+msgstr "in attesa"
+
+msgid "two-way sync off"
+msgstr "sincronizzazione bidirezionale disattivata"
+
+msgid "no reader book"
+msgstr "nessun libro aperto"
+
+msgid "not synced: this copy differs from BookOrbit's file"
+msgstr "non sincronizzato: copia diversa dal file in BookOrbit"
+
+msgid "matched, sync scheduled"
+msgstr "associato, sincronizzazione pianificata"
+
+msgid "unmatched, retrying match"
+msgstr "non associato, nuovo tentativo di associazione"
+
+msgid "unmatched, sync scheduled"
+msgstr "non associato, sincronizzazione pianificata"
+
+msgid "matched, idle"
+msgstr "associato, inattivo"
+
+msgid "unmatched, skipped"
+msgstr "non associato, saltato"
+
+msgid "unmatched, idle"
+msgstr "non associato, inattivo"
+
+msgid "Failed: %1. Skipped: %2."
+msgstr "Non riusciti: %1. Saltati: %2."
+
+msgid "Bookmarks: %1 uploaded, %2 applied, %3 deleted."
+msgstr "Segnalibri: %1 inviati, %2 applicati, %3 eliminati."
+
+msgid "Bookmarks failed: %1."
+msgstr "Segnalibri non riusciti: %1."
+
+msgid "%1 closed book(s) updated."
+msgstr "Libri chiusi aggiornati: %1."
+
+msgid "%1 book(s) skipped: the copy on this device is a different file from the one in BookOrbit."
+msgstr "Libri saltati: %1. La copia sul dispositivo è diversa dal file in BookOrbit."
+
+msgid "with audio"
+msgstr "con audio"
+
+msgctxt "Read status"
+msgid "rereading"
+msgstr "in rilettura"
+
+msgid "%1 and others"
+msgstr "%1 e altri"
+
+msgid "All %1 read"
+msgstr "Tutti e %1 letti"
+
+msgctxt "Percent read"
+msgid "%1 read"
+msgstr "%1 letto"
+
+msgid "all %1"
+msgstr "tutti e %1"
+
+msgctxt "Books read"
+msgid "read"
+msgstr "letti"
+
+msgid "%1 reading"
+msgstr "%1 in lettura"
+
+msgid "Reading %1 of %2"
+msgstr "In lettura %1 di %2"
+
+msgid "%1 read"
+msgstr "%1 letti"
+
+msgid "%1 in progress"
+msgstr "%1 in corso"
+
+msgid "Up next"
+msgstr "Prossimi"
+
+msgid "Up next · Book %1"
+msgstr "Prossimo · Libro %1"
+
+msgid "Start book"
+msgstr "Inizia il libro"
+
+msgid "Start book %1"
+msgstr "Inizia il libro %1"
+
+msgid "Reading order"
+msgstr "Ordine di lettura"
+
+msgid "%1 on this device"
+msgstr "%1 sul dispositivo"
+
+msgid "None on this device yet"
+msgstr "Ancora nessuno sul dispositivo"
+
+msgid "Born %1"
+msgstr "Nascita: %1"
+
+msgid "born %1"
+msgstr "nascita: %1"
+
+msgid "Download all %1"
+msgstr "Scarica tutti e %1"
+
+msgid "Full bio"
+msgstr "Biografia completa"
+
+msgid "Everything %1"
+msgstr "Tutto %1"
+
+msgid "Authors %1"
+msgstr "Autori %1"
+
+msgid "Series %1"
+msgstr "Serie %1"
+
+msgid "Books %1"
+msgstr "Libri %1"
+
+msgid "Check the spelling, or try fewer or different words."
+msgstr "Controlla l'ortografia oppure prova con meno parole o parole diverse."
+
+msgid "Sort by"
+msgstr "Ordina per"
+
+msgid "Show"
+msgstr "Mostra"
+
+msgid "Reset to defaults"
+msgstr "Ripristina predefiniti"
+
+msgid "Saved for every list"
+msgstr "Salvato per tutti gli elenchi"
+
+msgid "Jump to"
+msgstr "Vai a"
+
+msgid "Page %1"
+msgstr "Pagina %1"
+
+msgid "reading"
+msgstr "in lettura"
+
+msgid "Updates as books change"
+msgstr "Si aggiorna quando cambiano i libri"
+
+msgid "%1 selected"
+msgid_plural "%1 selected"
+msgstr[0] "%1 selezionato"
+msgstr[1] "%1 selezionati"
+
+msgid "of %1"
+msgstr "di %1"
+
+msgid "First"
+msgstr "Primo"
+
+msgid "Last"
+msgstr "Ultimo"
+
+msgid "Off"
+msgstr "Disattivato"
+
+msgid "On"
+msgstr "Attivato"
+
+msgid "unknown"
+msgstr "sconosciuto"
+
+msgid "%1, %2 string"
+msgid_plural "%1, %2 strings"
+msgstr[0] "%1, %2 stringa"
+msgstr[1] "%1, %2 stringhe"
+
+msgid "English"
+msgstr "Inglese"
+
+msgid "%1, no plugin translation"
+msgstr "%1, nessuna traduzione del plugin"
+
+msgid "Device ID"
+msgstr "ID dispositivo"
+
+msgid "Plugin"
+msgstr "Plugin"
+
+msgid "Latest plugin"
+msgstr "Ultima versione del plugin"
+
+msgid "Account"
+msgstr "Account"
+
+msgid "Server"
+msgstr "Server"
+
+msgid "not set"
+msgstr "non impostato"
+
+msgid "Username"
+msgstr "Nome utente"
+
+msgid "Login"
+msgstr "Accedi"
+
+msgid "configured"
+msgstr "configurato"
+
+msgid "not configured"
+msgstr "non configurato"
+
+msgid "Last error"
+msgstr "Ultimo errore"
+
+msgid "Last results"
+msgstr "Ultimi risultati"
+
+msgid "Test connection"
+msgstr "Verifica connessione"
+
+msgid "Last sync"
+msgstr "Ultima sincronizzazione"
+
+msgid "Last sweep"
+msgstr "Ultimo controllo completo"
+
+msgid "Matched local books"
+msgstr "Libri locali associati"
+
+msgid "Unmatched local books"
+msgstr "Libri locali non associati"
+
+msgid "Auto sync"
+msgstr "Sincronizzazione automatica"
+
+msgid "Two-way highlights & bookmarks"
+msgstr "Evidenziazioni e segnalibri bidirezionali"
+
+msgid "Skip offline auto-sync"
+msgstr "Salta sincronizzazione automatica offline"
+
+msgid "Current sync"
+msgstr "Sincronizzazione in corso"
+
+msgid "Current sync started"
+msgstr "Inizio sincronizzazione in corso"
+
+msgid "Next sync"
+msgstr "Prossima sincronizzazione"
+
+msgid "Pending syncs"
+msgstr "Sincronizzazioni in attesa"
+
+msgid "Pending lifecycle syncs"
+msgstr "Sincronizzazioni di apertura e chiusura in attesa"
+
+msgid "Parked lifecycle syncs"
+msgstr "Sincronizzazioni di apertura e chiusura sospese"
+
+msgid "Lifecycle sync storage"
+msgstr "Archivio sincronizzazioni di apertura e chiusura"
+
+msgid "Highlights"
+msgstr "Evidenziazioni"
+
+msgid "Open highlights"
+msgstr "Evidenziazioni del libro aperto"
+
+msgid "Highlight apply retry"
+msgstr "Nuovo tentativo di applicare evidenziazioni"
+
+msgid "Last highlight sync"
+msgstr "Ultima sincronizzazione evidenziazioni"
+
+msgid "Last bookmark sync"
+msgstr "Ultima sincronizzazione segnalibri"
+
+msgid "Retry highlight sync"
+msgstr "Riprova sincronizzazione evidenziazioni"
+
+msgid "Retry open-book match"
+msgstr "Riprova associazione libro aperto"
+
+msgid "Recheck all book matches"
+msgstr "Ricontrolla tutte le associazioni"
+
+msgid "Check for update"
+msgstr "Cerca aggiornamenti"
+
+msgid "Run"
+msgstr "Esegui"
+
+msgid "Set the BookOrbit server address first."
+msgstr "Imposta prima l'indirizzo del server BookOrbit."
+
+msgid "No server address"
+msgstr "Nessun indirizzo del server"
+
+msgid "Not signed in"
+msgstr "Accesso non effettuato"
+
+msgid "Testing the connection…"
+msgstr "Verifica della connessione…"
+
+msgid "Connection failed: %1"
+msgstr "Connessione non riuscita: %1"
+
+msgid "Not reachable"
+msgstr "Irraggiungibile"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Stopped"
+msgstr "Arrestato"
+
+msgid "Another sync is running"
+msgstr "Un'altra sincronizzazione è in corso"
+
+msgid "Not in your BookOrbit library"
+msgstr "Assente dalla biblioteca BookOrbit"
+
+msgid "Could not read this book"
+msgstr "Impossibile leggere questo libro"
+
+msgid "Stop syncing?"
+msgstr "Interrompere la sincronizzazione?"
+
+msgid "What has synced so far is kept. The rest syncs next time."
+msgstr "I dati già sincronizzati restano. Gli altri verranno sincronizzati la prossima volta."
+
+msgid "Stop"
+msgstr "Interrompi"
+
+msgid "Rechecking"
+msgstr "Nuova verifica"
+
+msgid "Starting"
+msgstr "Avvio"
+
+msgid "Sync stopped: %1"
+msgstr "Sincronizzazione interrotta: %1"
+
+msgid "Books rechecked"
+msgstr "Libri ricontrollati"
+
+msgid "Library synced"
+msgstr "Biblioteca sincronizzata"
+
+msgid "Turn on KOReader's Gestures plugin first: Settings, Taps and gestures."
+msgstr "Attiva prima il plugin Gestures di KOReader: Impostazioni, Tocchi e gesti."
+
+msgid "Server address"
+msgstr "Indirizzo server"
+
+msgid "Enter a valid http:// or https:// server address."
+msgstr "Inserisci un indirizzo server http:// o https:// valido."
+
+msgid "The address you open BookOrbit at in a browser."
+msgstr "L'indirizzo con cui apri BookOrbit nel browser."
+
+msgid "Server set to %1"
+msgstr "Server impostato su %1"
+
+msgid "Logged in to BookOrbit."
+msgstr "Accesso a BookOrbit effettuato."
+
+msgid "Login failed. Create or check your KOReader credentials in BookOrbit web settings."
+msgstr "Accesso non riuscito. Crea o verifica le credenziali KOReader nelle impostazioni web di BookOrbit."
+
+msgid "Signed in to BookOrbit"
+msgstr "Accesso a BookOrbit effettuato"
+
+msgid "This list"
+msgstr "Questo elenco"
+
+msgid "Here"
+msgstr "Qui"
+
+msgid ", changes saved here"
+msgstr ", modifiche salvate qui"
+
+msgid "Just now"
+msgstr "Adesso"
+
+msgid "1 waiting"
+msgid_plural "%1 waiting"
+msgstr[0] "1 in attesa"
+msgstr[1] "%1 in attesa"
+
+msgid "Wi-Fi is off"
+msgstr "Wi-Fi disattivato"
+
+msgid "Nothing waiting"
+msgstr "Nulla in attesa"
+
+msgctxt "Menu tile"
+msgid "Sync now"
+msgstr "Sincronizza ora"
+
+msgid "Customize"
+msgstr "Personalizza"
+
+msgid "Edit Home"
+msgstr "Modifica pagina iniziale"
+
+msgid "Your board"
+msgstr "La tua pagina"
+
+msgid "Back to book"
+msgstr "Torna al libro"
+
+msgid "Files"
+msgstr "File"
+
+msgid "File browser"
+msgstr "Gestore file"
+
+msgid "Close this book and open KOReader files"
+msgstr "Chiudi il libro e apri il gestore file di KOReader"
+
+msgid "Sort, filter and view"
+msgstr "Ordina, filtra e visualizza"
+
+msgid "Opening, sync, Home, downloads"
+msgstr "Avvio, sincronizzazione, pagina iniziale, scaricamenti"
+
+msgid "1 change waiting to send"
+msgid_plural "%1 changes waiting to send"
+msgstr[0] "1 modifica in attesa di invio"
+msgstr[1] "%1 modifiche in attesa di invio"
+
+msgid "The last sync did not finish"
+msgstr "Ultima sincronizzazione incompleta"
+
+msgid "All synced"
+msgstr "Tutto sincronizzato"
+
+msgid "Not synced yet"
+msgstr "Non ancora sincronizzato"
+
+msgid "Help & about"
+msgstr "Aiuto e informazioni"
+
+msgid "Version %1"
+msgstr "Versione %1"
+
+msgid "Version %1 is ready"
+msgstr "Versione %1 disponibile"
+
+msgid "Update"
+msgstr "Aggiorna"
+
+msgid "BookOrbit %1 is ready"
+msgstr "BookOrbit %1 disponibile"
+
+msgid "Takes a few seconds, then KOReader restarts"
+msgstr "Richiede pochi secondi, poi KOReader si riavvia"
+
+msgid "Go to"
+msgstr "Vai a"
+
+msgid "Could not sync progress with BookOrbit"
+msgstr "Impossibile sincronizzare i progressi con BookOrbit"
+
+msgid "Now at %1, from %2"
+msgstr "Ora a %1, da %2"
+
+msgid "Now at %1"
+msgstr "Ora a %1"
+
+msgid "No book is open"
+msgstr "Nessun libro aperto"
+
+msgid "The open book changed. Sync again"
+msgstr "Il libro aperto è cambiato. Sincronizza di nuovo"
+
+msgid "Could not check BookOrbit's position"
+msgstr "Impossibile verificare la posizione in BookOrbit"
+
+msgid "Kept your place. BookOrbit is further ahead."
+msgstr "Posizione mantenuta. BookOrbit è più avanti."
+
+msgid "Progress sent to BookOrbit"
+msgstr "Progressi inviati a BookOrbit"
+
+msgid "BookOrbit has no position for this book yet"
+msgstr "BookOrbit non ha ancora una posizione per questo libro"
+
+msgid "Already in sync"
+msgstr "Già sincronizzato"
+
+msgid "Not available"
+msgstr "Non disponibile"
+
+msgid "Never"
+msgstr "Mai"
+
+msgid "no shortcut"
+msgstr "nessuna scorciatoia"
+
+msgid "At startup"
+msgstr "All'avvio"
+
+msgid "BookOrbit is home"
+msgstr "BookOrbit come pagina iniziale"
+
+msgid "File browser first"
+msgstr "Prima il gestore file"
+
+msgid "Automatic"
+msgstr "Automatico"
+
+msgid "By hand"
+msgstr "Manuale"
+
+msgid "ask before jumping"
+msgstr "chiedi prima di spostarti"
+
+msgid "jump to newer"
+msgstr "vai alla posizione più recente"
+
+msgid "stay put"
+msgstr "mantieni la posizione"
+
+msgid "%1 layout, %2 size"
+msgstr "disposizione %1, dimensione %2"
+
+msgid "Opening BookOrbit"
+msgstr "Avvio di BookOrbit"
+
+msgid "Downloads"
+msgstr "Scaricamenti"
+
+msgid "About & updates"
+msgstr "Informazioni e aggiornamenti"
+
+msgid "Shortcut"
+msgstr "Scorciatoia"
+
+msgid "1 change waiting"
+msgid_plural "%1 changes waiting"
+msgstr[0] "1 modifica in attesa"
+msgstr[1] "%1 modifiche in attesa"
+
+msgid "Help"
+msgstr "Aiuto"
+
+msgid "Open BookOrbit from the menu bar or your shortcut"
+msgstr "Apri BookOrbit dalla barra dei menu o dalla scorciatoia"
+
+msgid "Show the file browser"
+msgstr "Mostra il gestore file"
+
+msgid "Once, when KOReader starts"
+msgstr "Una volta, all'avvio di KOReader"
+
+msgid "At startup, and whenever you close a book"
+msgstr "All'avvio e ogni volta che chiudi un libro"
+
+msgid "Make BookOrbit home"
+msgstr "Imposta BookOrbit come pagina iniziale"
+
+msgid "This device has no touchscreen. KOReader's keyboard shortcuts can open BookOrbit: its action is \"BookOrbit: open\"."
+msgstr "Questo dispositivo non ha uno schermo tattile. Puoi aprire BookOrbit con le scorciatoie da tastiera di KOReader: l'azione è \"BookOrbit: apri\"."
+
+msgid "Change"
+msgstr "Modifica"
+
+msgid "Pick one"
+msgstr "Scegline uno"
+
+msgid "Opens BookOrbit from any book"
+msgstr "Apre BookOrbit da qualsiasi libro"
+
+msgid "Opens BookOrbit from the file browser and from any book"
+msgstr "Apre BookOrbit dal gestore file e da qualsiasi libro"
+
+msgid "Pick a gesture to open BookOrbit"
+msgstr "Scegli un gesto per aprire BookOrbit"
+
+msgid "No shortcut"
+msgstr "Nessuna scorciatoia"
+
+msgid "BookOrbit in the menu bar"
+msgstr "BookOrbit nella barra dei menu"
+
+msgid "One tap from KOReader's top menu"
+msgstr "Un tocco dal menu superiore di KOReader"
+
+msgid "Only under Tools in KOReader's menu"
+msgstr "Solo in Strumenti nel menu di KOReader"
+
+msgid "When KOReader starts"
+msgstr "All'avvio di KOReader"
+
+msgid "KOReader menu bar"
+msgstr "Barra dei menu di KOReader"
+
+msgid "Pull when a book opens, push when it closes and on sleep"
+msgstr "Ricevi all'apertura del libro, invia alla chiusura e alla sospensione"
+
+msgid "Every few page turns"
+msgstr "Ogni poche pagine sfogliate"
+
+msgid "Push while reading"
+msgstr "Invia durante la lettura"
+
+msgid "pages"
+msgstr "pagine"
+
+msgid "Never wake Wi-Fi just to sync"
+msgstr "Non riattivare il Wi-Fi solo per sincronizzare"
+
+msgid "Skip when offline"
+msgstr "Salta se non in linea"
+
+msgid "Bring marks made elsewhere to this device"
+msgstr "Ricevi i segni fatti su altri dispositivi"
+
+msgid "Jump"
+msgstr "Vai"
+
+msgid "Stay"
+msgstr "Rimani"
+
+msgid "BookOrbit is ahead"
+msgstr "BookOrbit è più avanti"
+
+msgid "Read further elsewhere"
+msgstr "Lettura più avanzata altrove"
+
+msgid "BookOrbit is behind"
+msgstr "BookOrbit è più indietro"
+
+msgid "This device read further"
+msgstr "Lettura più avanzata su questo dispositivo"
+
+msgid "Read further on another device"
+msgstr "Lettura più avanzata su un altro dispositivo"
+
+msgid "BookOrbit is further behind"
+msgstr "BookOrbit è più indietro"
+
+msgid "When positions differ"
+msgstr "Quando le posizioni differiscono"
+
+msgid "Customize Home"
+msgstr "Personalizza pagina iniziale"
+
+msgid "Move, resize, add and remove widgets"
+msgstr "Sposta, ridimensiona, aggiungi e rimuovi riquadri"
+
+msgid "Opens the book when it is on this device"
+msgstr "Apre il libro se è sul dispositivo"
+
+msgid "Shows the book's details"
+msgstr "Mostra i dettagli del libro"
+
+msgid "Tap Continue reading"
+msgstr "Tocca Continua a leggere"
+
+msgid "Ink"
+msgstr "Inchiostro"
+
+msgid "Outline"
+msgstr "Contorno"
+
+msgid "Soft"
+msgstr "Tenue"
+
+msgid "Accents"
+msgstr "Accenti"
+
+msgid "Tinted"
+msgstr "Sfumato"
+
+msgid "Colour"
+msgstr "Colore"
+
+msgid "Replaces your pages with a starter set"
+msgstr "Sostituisce le pagine con un insieme iniziale"
+
+msgid "Starting layout"
+msgstr "Disposizione iniziale"
+
+msgid "Tile style"
+msgstr "Stile riquadri"
+
+msgid "Interface size"
+msgstr "Dimensione interfaccia"
+
+msgid "Text and controls across BookOrbit"
+msgstr "Testo e comandi di tutto BookOrbit"
+
+msgid "Back to the starting layout and outline tiles"
+msgstr "Torna alla disposizione iniziale e ai riquadri con contorno"
+
+msgid "Reset Home"
+msgstr "Ripristina pagina iniziale"
+
+msgid "Look"
+msgstr "Aspetto"
+
+msgid "Download folder"
+msgstr "Cartella di scaricamento"
+
+msgid "Books you download from BookOrbit are saved here. KOReader uses the same folder for its own downloads."
+msgstr "Qui vengono salvati i libri scaricati da BookOrbit. KOReader usa la stessa cartella per i propri scaricamenti."
+
+msgid "Not set"
+msgstr "Non impostato"
+
+msgid "Nobody"
+msgstr "Nessuno"
+
+msgid "Signed in as"
+msgstr "Accesso come"
+
+msgid "Sign out"
+msgstr "Esci dall'account"
+
+msgid "This device stops syncing until you sign in again"
+msgstr "Il dispositivo non si sincronizza finché non accedi di nuovo"
+
+msgid "Matches every book on this device again"
+msgstr "Associa di nuovo tutti i libri sul dispositivo"
+
+msgid "Recheck all books"
+msgstr "Ricontrolla tutti i libri"
+
+msgid "Update to %1"
+msgstr "Aggiorna a %1"
+
+msgid "BookOrbit for KOReader"
+msgstr "BookOrbit per KOReader"
+
+msgid "Version %1 is ready, you have %2"
+msgstr "Versione %1 disponibile, hai la %2"
+
+msgid "another action"
+msgstr "un'altra azione"
+
+msgid "Menu bar only"
+msgstr "Solo barra dei menu"
+
+msgid "Top-left hold and top-right tap work in books only. Other choices also work in the file browser. Existing actions are named before replacement."
+msgstr "La pressione prolungata in alto a sinistra e il tocco in alto a destra funzionano solo nei libri. Le altre opzioni funzionano anche nel gestore file. Le azioni esistenti sono indicate prima della sostituzione."
+
+msgid "Choose where to open BookOrbit"
+msgstr "Scegli da dove aprire BookOrbit"
+
+msgid "BookOrbit for KOReader %1"
+msgstr "BookOrbit per KOReader %1"
+
+msgid "Start Home from this layout?"
+msgstr "Usare questa disposizione per la pagina iniziale?"
+
+msgid "Your pages are replaced by this layout's pages."
+msgstr "Le tue pagine saranno sostituite da quelle di questa disposizione."
+
+msgid "Reset Home?"
+msgstr "Ripristinare la pagina iniziale?"
+
+msgid "Your pages and tile style go back to how they started."
+msgstr "Le pagine e lo stile dei riquadri tornano come all'inizio."
+
+msgid "Sign out of BookOrbit?"
+msgstr "Uscire da BookOrbit?"
+
+msgid "This device stops syncing until you sign in again. Books already downloaded stay on it."
+msgstr "Il dispositivo non si sincronizza finché non accedi di nuovo. I libri già scaricati rimangono."
+
+msgid "%1."
+msgstr "%1."
+
+msgid "Use it"
+msgstr "Usalo"
+
+msgid "Use this gesture for BookOrbit?"
+msgstr "Usare questo gesto per BookOrbit?"
+
+msgid "In books: hold the top-left corner"
+msgstr "Nei libri: tieni premuto l'angolo in alto a sinistra"
+
+msgid "Tap the bottom-right corner"
+msgstr "Tocca l'angolo in basso a destra"
+
+msgid "Two-finger tap, top right"
+msgstr "Tocca con due dita in alto a destra"
+
+msgid "In books: tap the top-right corner"
+msgstr "Nei libri: tocca l'angolo in alto a destra"
+
+msgid "Free"
+msgstr "Libero"
+
+msgid "Replaces %1"
+msgstr "Sostituisce %1"
+
+msgid "Replaces %1 and %2"
+msgstr "Sostituisce %1 e %2"
+
+msgid "In books, replaces %1"
+msgstr "Nei libri, sostituisce %1"
+
+msgid "In the file browser, replaces %1"
+msgstr "Nel gestore file, sostituisce %1"
+
+msgid "Opens BookOrbit"
+msgstr "Apre BookOrbit"
+
+msgid "BookOrbit found"
+msgstr "BookOrbit trovato"
+
+msgid "No BookOrbit server answered there"
+msgstr "Nessun server BookOrbit ha risposto a questo indirizzo"
+
+msgid "Test"
+msgstr "Verifica"
+
+msgid "No KOReader login yet?"
+msgstr "Non hai ancora le credenziali KOReader?"
+
+msgid "Scan to create one in BookOrbit on your phone, or open Settings, KOReader on the web."
+msgstr "Scansiona il codice per crearle in BookOrbit sul telefono, oppure apri Impostazioni, KOReader sul sito."
+
+msgid "Create one in BookOrbit on the web: Settings, KOReader."
+msgstr "Creale in BookOrbit sul sito: Impostazioni, KOReader."
+
+msgid "KOReader login"
+msgstr "Credenziali KOReader"
+
+msgid "Password"
+msgstr "Password"
+
+msgid "Sign in"
+msgstr "Accedi"
+
+msgid "Not now"
+msgstr "Non ora"
+
+msgid "Sign in to BookOrbit"
+msgstr "Accedi a BookOrbit"
+
+msgid "Sync progress and highlights, and browse your library"
+msgstr "Sincronizza progressi e evidenziazioni e sfoglia la biblioteca"
+
+msgid "The BookOrbit icon stays in KOReader's menu bar, so you can sign in later."
+msgstr "L'icona BookOrbit resta nella barra dei menu di KOReader, così potrai accedere più tardi."
+
+msgid "Your KOReader login, made in BookOrbit on the web: Settings, KOReader."
+msgstr "Le credenziali KOReader create in BookOrbit sul sito: Impostazioni, KOReader."
+
+msgid "Next"
+msgstr "Avanti"
+
+msgid "Type the server's address first"
+msgstr "Inserisci prima l'indirizzo del server"
+
+msgid "Looking for BookOrbit…"
+msgstr "Ricerca di BookOrbit…"
+
+msgid "Could not reach it: %1"
+msgstr "Impossibile raggiungerlo: %1"
+
+msgid "That address is not a BookOrbit server"
+msgstr "L'indirizzo non corrisponde a un server BookOrbit"
+
+msgid "Signing in…"
+msgstr "Accesso in corso…"
+
+msgid "That username and password were not accepted. Check your KOReader login in BookOrbit on the web: Settings, KOReader."
+msgstr "Nome utente e password non accettati. Controlla le credenziali KOReader in BookOrbit sul sito: Impostazioni, KOReader."
+
+msgid "Rechecking books…"
+msgstr "Nuovo controllo dei libri…"
+
+msgid "Offline: 1 change waiting"
+msgid_plural "Offline: %1 changes waiting"
+msgstr[0] "Non in linea: 1 modifica in attesa"
+msgstr[1] "Non in linea: %1 modifiche in attesa"
+
+msgid "Kept on this device and sent when Wi-Fi is back"
+msgstr "Conservate sul dispositivo e inviate al ritorno del Wi-Fi"
+
+msgid "They go out with the next sync"
+msgstr "Saranno inviate alla prossima sincronizzazione"
+
+msgid "Sync now to match the books on this device with your library"
+msgstr "Sincronizza ora per associare i libri del dispositivo a quelli della biblioteca"
+
+msgid "Everything is synced"
+msgstr "Tutto sincronizzato"
+
+msgid "Last sync %1"
+msgstr "Ultima sincronizzazione %1"
+
+msgid "Last sync %1, %2"
+msgstr "Ultima sincronizzazione %1, %2"
+
+msgid "books matched"
+msgstr "libri associati"
+
+msgid "not in BookOrbit"
+msgstr "assenti da BookOrbit"
+
+msgid "waiting to send"
+msgstr "in attesa di invio"
+
+msgid "Sync events will show here."
+msgstr "Qui compaiono gli eventi di sincronizzazione."
+
+msgid "Stop syncing"
+msgstr "Interrompi sincronizzazione"
+
+msgid "Connect and sync"
+msgstr "Connetti e sincronizza"
+
+msgid "Connection failed"
+msgstr "Connessione non riuscita"
+
+msgid "%1 on %2"
+msgstr "%1 su %2"
+
+msgid "Recent activity"
+msgstr "Attività recente"
+
+msgid "Books not in BookOrbit"
+msgstr "Libri assenti da BookOrbit"
+
+msgid "Some books on this device are not in your BookOrbit library: files copied by hand, or edited since they were downloaded. Recheck all books to try matching them again."
+msgstr "Alcuni libri sul dispositivo non sono nella biblioteca BookOrbit: file copiati a mano o modificati dopo lo scaricamento. Ricontrolla tutti i libri per tentare di associarli di nuovo."
+
+msgid "Sync stopped"
+msgstr "Sincronizzazione interrotta"
+
+msgid "What synced so far is kept. The rest syncs next time."
+msgstr "I dati già sincronizzati restano. Gli altri verranno sincronizzati la prossima volta."
+
+msgid "Check your KOReader login in BookOrbit: Settings, KOReader."
+msgstr "Controlla le credenziali KOReader in BookOrbit: Impostazioni, KOReader."
+
+msgid "Sign-in failed"
+msgstr "Accesso non riuscito"
+
+msgid "BookOrbit sign-in failed"
+msgstr "Accesso a BookOrbit non riuscito"
+
+msgid "BookOrbit is not reachable"
+msgstr "BookOrbit irraggiungibile"
+
+msgid "Check the connection and try again."
+msgstr "Verifica la connessione e riprova."
+
+msgid "The server could not finish the sync"
+msgstr "Il server non ha completato la sincronizzazione"
+
+msgid "Try again in a moment."
+msgstr "Riprova tra poco."
+
+msgid "Highlights updated: %1 applied, %2 deleted, %3 closed book(s)."
+msgstr "Evidenziazioni aggiornate: %1 applicate, %2 eliminate, %3 libri chiusi."
+
+msgid "Some books failed and will retry on the next sync."
+msgstr "Alcuni libri non sono stati sincronizzati. Verranno ritentati alla prossima sincronizzazione."
+
+msgid "reading events"
+msgstr "eventi di lettura"
+
+msgid "highlights"
+msgstr "evidenziazioni"
+
+msgid "BookOrbit sync: reading local library (%1)"
+msgstr "Sincronizzazione BookOrbit: lettura biblioteca locale (%1)"
+
+msgid "Reading library"
+msgstr "Lettura biblioteca"
+
+msgid "BookOrbit sync: matching books..."
+msgstr "Sincronizzazione BookOrbit: associazione libri..."
+
+msgid "Matching books"
+msgstr "Associazione libri"
+
+msgid "BookOrbit sync: uploading reading data (%1/%2)"
+msgstr "Sincronizzazione BookOrbit: invio dati di lettura (%1/%2)"
+
+msgid "Reading data %1/%2"
+msgstr "Dati di lettura %1/%2"
+
+msgid "BookOrbit sync: checking books (%1/%2)"
+msgstr "Sincronizzazione BookOrbit: verifica libri (%1/%2)"
+
+msgid "Checking %1/%2"
+msgstr "Verifica %1/%2"
+
+msgid "BookOrbit sync: syncing highlights (%1/%2)"
+msgstr "Sincronizzazione BookOrbit: evidenziazioni (%1/%2)"
+
+msgid "Highlights %1/%2"
+msgstr "Evidenziazioni %1/%2"
+
+msgid "A sync is already running"
+msgstr "Una sincronizzazione è già in corso"
+
+msgid "Syncing this book first. Try again shortly."
+msgstr "Sincronizzazione di questo libro in corso. Riprova tra poco."
+
+msgid "Sign in to BookOrbit first."
+msgstr "Accedi prima a BookOrbit."
+
+msgid "Rechecking every book against BookOrbit. This may take a while."
+msgstr "Nuova verifica di tutti i libri rispetto a BookOrbit. Potrebbe richiedere un po' di tempo."
+
+msgid "Syncing to BookOrbit. This may take a while on first run."
+msgstr "Sincronizzazione con BookOrbit. La prima volta potrebbe richiedere un po' di tempo."
+
+msgid "Rechecking books"
+msgstr "Nuova verifica libri"
+
+msgid "Syncing your library"
+msgstr "Sincronizzazione biblioteca"
+
+msgid "Stopping…"
+msgstr "Arresto…"
+
+msgid "Search books, authors and series"
+msgstr "Cerca libri, autori e serie"
+
+msgid "Recent"
+msgstr "Recenti"
+
+msgid "Nothing to show."
+msgstr "Nulla da mostrare."
+
+msgid "%1 in this book"
+msgstr "%1 in questo libro"
+
+msgid "Genres"
+msgstr "Generi"
+
+msgid "Tags"
+msgstr "Tag"
+
+msgid "No tags on this book yet. Tags added in BookOrbit show here."
+msgstr "Ancora nessun tag per questo libro. I tag aggiunti in BookOrbit compaiono qui."
+
+msgid "Retry"
+msgstr "Riprova"
+
+msgid "Tap anywhere to stop"
+msgstr "Tocca ovunque per interrompere"
+
+msgid "Tap to stop"
+msgstr "Tocca per interrompere"
+
+msgid "New version"
+msgstr "Nuova versione"
+
+msgid "BookOrbit server"
+msgstr "Server BookOrbit"
+
+msgid "An update for this plugin"
+msgstr "Un aggiornamento per questo plugin"
+
+msgid "It downloads from your BookOrbit server. KOReader then restarts to use it."
+msgstr "Viene scaricato dal server BookOrbit. KOReader si riavvia per utilizzarlo."
+
+msgid "Update now"
+msgstr "Aggiorna ora"
+
+msgid "%1 KB"
+msgstr "%1 KB"
+
+msgid "Updating to %1"
+msgstr "Aggiornamento a %1"
+
+msgid "Keep KOReader open until it finishes."
+msgstr "Tieni aperto KOReader fino al termine."
+
+msgid "BookOrbit %1 is installed"
+msgstr "BookOrbit %1 installato"
+
+msgid "KOReader restarts to use it."
+msgstr "KOReader si riavvia per utilizzarlo."
+
+msgid "Restart now"
+msgstr "Riavvia ora"
+
+msgid "BookOrbit %1"
+msgstr "BookOrbit %1"
+
+msgid "The update did not finish"
+msgstr "Aggiornamento incompleto"
+
+msgid "Nothing changed: this device still runs the version it had."
+msgstr "Nulla è cambiato: il dispositivo usa ancora la versione precedente."
+
+msgid "Something went wrong."
+msgstr "Qualcosa è andato storto."
+
+msgid "Plugin update available: v%1 -> v%2"
+msgstr "Aggiornamento plugin disponibile: v%1 -> v%2"
+
+msgid "Installed plugin: v%1 (Check for update)"
+msgstr "Plugin installato: v%1 (Cerca aggiornamenti)"
+
+msgid "Installed plugin: v%1 (Login required)"
+msgstr "Plugin installato: v%1 (Accesso richiesto)"
+
+msgid "Could not check for update: %1"
+msgstr "Impossibile verificare gli aggiornamenti: %1"
+
+msgid "Checking for an update…"
+msgstr "Ricerca aggiornamento…"
+
+msgid "latest plugin version unavailable"
+msgstr "ultima versione del plugin non disponibile"
+
+msgid "Could not determine the latest plugin version from the server."
+msgstr "Impossibile determinare l'ultima versione del plugin dal server."
+
+msgid "BookOrbit is up to date, v%1"
+msgstr "BookOrbit aggiornato, v%1"
+
+msgid "An update is already in progress."
+msgstr "Un aggiornamento è già in corso."
+
+msgid "Cannot find where the plugin is installed."
+msgstr "Impossibile trovare la cartella di installazione del plugin."
+
+msgid "The server does not have the plugin package available."
+msgstr "Il pacchetto del plugin non è disponibile sul server."
+
+msgid "Update failed: %1"
+msgstr "Aggiornamento non riuscito: %1"
+
+msgid "Login to BookOrbit"
+msgstr "Accedi a BookOrbit"
+
+msgid "BookOrbit is set up as %1"
+msgstr "BookOrbit configurato come %1"
+
+msgid "Lifecycle sync storage is full. Open BookOrbit diagnostics and reconnect before closing more books."
+msgstr "L'archivio delle sincronizzazioni di apertura e chiusura è pieno. Apri la diagnostica di BookOrbit e riconnettiti prima di chiudere altri libri."
+
+msgid "BookOrbit could not save a sync"
+msgstr "BookOrbit non ha potuto salvare una sincronizzazione"
+
+msgid "BookOrbit has many pending lifecycle syncs. Reconnect soon to drain them."
+msgstr "BookOrbit ha molte sincronizzazioni di apertura e chiusura in attesa. Riconnettiti presto per completarle."
+
+msgid "Many syncs are waiting. Reconnect soon"
+msgstr "Molte sincronizzazioni in attesa. Riconnettiti presto"
+
+msgid "Lifecycle sync"
+msgstr "Sincronizzazione di apertura e chiusura"
+
+msgid "Remote book changes are pending until the local book is available."
+msgstr "Le modifiche remote del libro restano in attesa finché il libro locale non è disponibile."
+
+msgid "A pending lifecycle sync keeps failing and was parked. Use \"Sync this book\" to retry it."
+msgstr "Una sincronizzazione di apertura e chiusura non riesce ed è stata sospesa. Usa \"Sincronizza questo libro\" per riprovare."
+
+msgid "Highlight sync queued"
+msgstr "Sincronizzazione evidenziazioni in coda"
+
+msgid "Could not identify the open book"
+msgstr "Impossibile identificare il libro aperto"
+
+msgid "Match retry queued"
+msgstr "Nuovo tentativo di associazione in coda"
+
+msgid "BookOrbit sync queued"
+msgstr "Sincronizzazione BookOrbit in coda"
+
+msgid "Progress push"
+msgstr "Invio progressi"
+
+msgid "Progress pull"
+msgstr "Ricezione progressi"
+
+msgid "Highlight sync"
+msgstr "Sincronizzazione evidenziazioni"
+
+msgid "Open book match"
+msgstr "Associazione libro aperto"
+
+msgid "Book match recheck"
+msgstr "Nuova verifica associazione libro"
+
+msgid "Library sync"
+msgstr "Sincronizzazione biblioteca"
+
+msgid "Waiting for another sync"
+msgstr "In attesa di un'altra sincronizzazione"
+
+msgid "Book sync"
+msgstr "Sincronizzazione libro"
+
+msgid "Could not read this book's data"
+msgstr "Impossibile leggere i dati di questo libro"
+
+msgid "BookOrbit: sync all books"
+msgstr "BookOrbit: sincronizza tutti i libri"
+
+msgid "BookOrbit: sync this book"
+msgstr "BookOrbit: sincronizza questo libro"
+
+msgid "BookOrbit: push progress"
+msgstr "BookOrbit: invia progressi"
+
+msgid "BookOrbit: pull progress"
+msgstr "BookOrbit: ricevi progressi"
+
+msgid "BookOrbit: this book"
+msgstr "BookOrbit: questo libro"
+
+msgid "BookOrbit: open"
+msgstr "BookOrbit: apri"
+
+msgid "%1 highlight(s) updated"
+msgstr "Evidenziazioni aggiornate: %1"
+
+msgid "%1 bookmark(s) updated"
+msgstr "Segnalibri aggiornati: %1"
+
+msgid "Auto sync needs Wi-Fi to turn on by itself"
+msgstr "La sincronizzazione automatica richiede l'attivazione automatica del Wi-Fi"
+
+msgid "Open KOReader's Network settings, set 'Action when Wi-Fi is off' to 'Turn on', then turn Auto sync on again."
+msgstr "Apri le impostazioni di rete di KOReader, imposta 'Azione quando il Wi-Fi è spento' su 'Attiva', poi riattiva la sincronizzazione automatica."
+
+msgid "Auto sync off"
+msgstr "Sincronizzazione automatica disattivata"
+
+msgid "Auto sync on"
+msgstr "Sincronizzazione automatica attivata"

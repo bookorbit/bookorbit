@@ -6,7 +6,6 @@ import type { AcceptableValue } from 'reka-ui'
 import type { GroupRule, Rule, RuleField } from '@bookorbit/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useFilterFields } from '@/features/book/composables/useFilterFields'
-import { isRuleComplete } from '@/features/book/lib/filter-fields'
 import FieldPickerPopover from './sort-filter/FieldPickerPopover.vue'
 import FilterBuilderGroup from './sort-filter/FilterBuilderGroup.vue'
 import FilterBuilderRow from './sort-filter/FilterBuilderRow.vue'
@@ -87,11 +86,25 @@ function openLater(apply: () => void) {
   setTimeout(apply, 0)
 }
 
+function takesValue(rule: Rule): boolean {
+  return fields.kindOf(rule.field) !== 'choice' && rule.operator !== 'isEmpty' && rule.operator !== 'isNotEmpty'
+}
+
+const builderRef = ref<HTMLElement | null>(null)
+
+function focusRow(id: number) {
+  const row = builderRef.value?.querySelector<HTMLElement>(`[data-rule-id="${id}"]`)
+  const target = row?.querySelector<HTMLElement>('[data-row-focus="operator"]') ?? row?.querySelector<HTMLElement>('[data-row-focus="field"]')
+  target?.focus()
+}
+
+// The field picker hands focus over on a pick, so the new row always takes it: its value panel, or its operator when there is no value to set.
 function addRule(group: DraftGroup, field: RuleField) {
   const node: DraftRule = { id: nextDraftId(), kind: 'rule', rule: fields.newRule(field) }
   group.children.push(node)
   commit()
-  if (!isRuleComplete(node.rule)) openLater(() => (openValueFor.value = node.id))
+  if (takesValue(node.rule)) openLater(() => (openValueFor.value = node.id))
+  else openLater(() => focusRow(node.id))
 }
 
 function addGroup(parent: DraftGroup) {
@@ -144,6 +157,7 @@ const context: FilterBuilderContext = {
   openValueFor,
   openFieldFor,
   addRule,
+  focusRow,
   addGroup,
   replaceRule,
   duplicate,
@@ -181,7 +195,7 @@ function handleClearAll() {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-col" data-testid="filter-builder">
+  <div ref="builderRef" class="flex min-h-0 flex-col" data-testid="filter-builder">
     <div v-if="root.children.length === 0" class="grid justify-items-center gap-1.5 px-5 pt-7 pb-6 text-center" data-testid="filter-builder-empty">
       <Funnel :size="22" class="text-muted-foreground" aria-hidden="true" />
       <p class="text-sm font-semibold text-foreground">{{ t('book.filter.builder.emptyTitle') }}</p>

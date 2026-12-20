@@ -1,13 +1,18 @@
+import { bookTitleKey, keyOrderBy, seriesNameKey } from '../../../common/utils/title-order-sql.utils';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { SQL, and, asc, count, desc, eq, exists, inArray, notExists, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { SeriesKind } from '@bookorbit/types';
 
 import { buildContentFilterClauses } from '../../../common/utils/content-filter-sql.utils';
 import { accentInsensitiveIlike } from '../../../common/utils/accent-insensitive-search.utils';
 import { normalizeMetadataText, normalizeMetadataTextKey } from '../../../common/utils/metadata-text-normalize.utils';
 import { DB } from '../../../db';
+import { carryManualSeriesSortName, refreshSeriesSortNames } from '../../../db/book-sort-title';
 import * as schema from '../../../db/schema';
 import { bookMetadata, books, bookSeries, bookSeriesMemberships } from '../../../db/schema';
+import { carryMagazineNaming } from '../../../db/magazine-naming-sql';
+import { syncIssueOrderDates } from '../../../db/series-order-date-sql';
 import type {
   BrowseParams,
   BrowseResult,
@@ -64,7 +69,7 @@ export class SeriesStrategy implements EntityStrategy {
           s2.name AS "nameB",
           similarity(s1.name, s2.name) AS "simScore"
         FROM book_series s1
-        JOIN book_series s2 ON s1.id < s2.id AND s1.name % s2.name
+        JOIN book_series s2 ON s1.id < s2.id AND s1.kind = s2.kind AND s1.name % s2.name
         WHERE similarity(s1.name, s2.name) >= ${similarityThreshold}
           AND EXISTS (
             SELECT 1 FROM book_series_memberships bsm
@@ -103,8 +108,8 @@ export class SeriesStrategy implements EntityStrategy {
           s1.name AS "nameA",
           s2.name AS "nameB",
           similarity(s1.name, s2.name) AS "simScore"
-        FROM (SELECT id, name FROM book_series WHERE id IN (${batchIdList})) s1
-        JOIN book_series s2 ON s1.id < s2.id AND s1.name % s2.name
+        FROM (SELECT id, name, kind FROM book_series WHERE id IN (${batchIdList})) s1
+        JOIN book_series s2 ON s1.id < s2.id AND s1.kind = s2.kind AND s1.name % s2.name
         WHERE similarity(s1.name, s2.name) >= ${similarityThreshold}
       `);
     });
@@ -157,15 +162,12 @@ export class SeriesStrategy implements EntityStrategy {
       .groupBy(bookSeries.id, bookSeries.name)
       .$dynamic();
 
+    const nameOrder = keyOrderBy(seriesNameKey(params.titleOrder), params.sortOrder === 'asc' ? 'ASC' : 'DESC');
     itemQuery
       .orderBy(
-        params.sortBy === 'bookCount'
-          ? params.sortOrder === 'asc'
-            ? asc(bookCountExpr)
-            : desc(bookCountExpr)
-          : params.sortOrder === 'asc'
-            ? asc(bookSeries.name)
-            : desc(bookSeries.name),
+        ...(params.sortBy === 'bookCount' ? [params.sortOrder === 'asc' ? asc(bookCountExpr) : desc(bookCountExpr)] : []),
+        nameOrder,
+        asc(bookSeries.id),
       )
       .limit(params.pageSize)
       .offset((params.page - 1) * params.pageSize);
@@ -193,6 +195,7 @@ export class SeriesStrategy implements EntityStrategy {
       await this.mergeMemberships(sourceIds, targetId, affectedBookIds, tx as unknown as Db);
       await this.syncPrimaryMetadataForBooks(affectedBookIds, tx as unknown as Db);
       await this.deleteUnusedSeriesRows(sourceIds, tx as unknown as Db);
+      await refreshSeriesSortNames(tx, [targetId, ...sourceIds]);
     });
 
     return { affectedBookIds };
@@ -215,15 +218,20 @@ export class SeriesStrategy implements EntityStrategy {
       };
     }
 
-    const target = await this.upsertSeries(newName);
+    // A new name only meets names of its own kind: a magazine never merges into a book series by being renamed.
+    const target = await this.upsertSeries(newName, current.kind);
     const wasImplicitMerge = target.id !== entityId;
 
     await this.db.transaction(async (tx) => {
+      // A target that already has members is another series being merged into, so its Sort Name stands.
+      const joinsExisting = wasImplicitMerge && (await this.hasMembers(target.id, tx as unknown as Db));
       if (wasImplicitMerge) {
+        if (!joinsExisting) await carryManualSeriesSortName(tx, entityId, target.id);
         await this.mergeMemberships([entityId], target.id, affectedBookIds, tx as unknown as Db);
       }
       await this.syncPrimaryMetadataForBooks(affectedBookIds, tx as unknown as Db);
       await this.deleteUnusedSeriesRows([entityId], tx as unknown as Db);
+      await refreshSeriesSortNames(tx, [target.id, ...(wasImplicitMerge ? [entityId] : [])], { renamed: !wasImplicitMerge });
     });
 
     return {
@@ -247,6 +255,7 @@ export class SeriesStrategy implements EntityStrategy {
           .where(and(inArray(bookSeriesMemberships.bookId, affectedBookIds), eq(bookSeriesMemberships.seriesId, entityId)));
         await this.syncPrimaryMetadataForBooks(affectedBookIds, tx as unknown as Db);
         await this.deleteUnusedSeriesRows([entityId], tx as unknown as Db);
+        await refreshSeriesSortNames(tx, [entityId]);
       });
     } else if (input.mode === 'hard') {
       await this.deleteUnusedSeriesRows([entityId], this.db);
@@ -293,39 +302,48 @@ export class SeriesStrategy implements EntityStrategy {
           .innerJoin(books, eq(books.id, bookSeriesMemberships.bookId))
           .innerJoin(bookMetadata, eq(bookMetadata.bookId, bookSeriesMemberships.bookId))
           .where(and(eq(bookSeriesMemberships.seriesId, Number(id)), ...buildEntityBookScopeClauses(this.db, scope)))
-          .orderBy(asc(bookMetadata.title))
+          .orderBy(keyOrderBy(bookTitleKey(scope?.titleOrder), 'ASC'), asc(bookMetadata.bookId))
           .limit(limit)
       : await baseQuery
           .innerJoin(bookMetadata, eq(bookMetadata.bookId, bookSeriesMemberships.bookId))
           .where(eq(bookSeriesMemberships.seriesId, Number(id)))
-          .orderBy(asc(bookMetadata.title))
+          .orderBy(keyOrderBy(bookTitleKey(undefined), 'ASC'), asc(bookMetadata.bookId))
           .limit(limit);
     return rows.map((row) => row.title);
   }
 
-  async findEntityById(id: number | string): Promise<{ id: number; name: string } | null> {
+  async findEntityById(id: number | string): Promise<{ id: number; name: string; kind: SeriesKind } | null> {
     const [row] = await this.db
-      .select({ id: bookSeries.id, name: bookSeries.name })
+      .select({ id: bookSeries.id, name: bookSeries.name, kind: bookSeries.kind })
       .from(bookSeries)
       .where(eq(bookSeries.id, Number(id)))
       .limit(1);
     return row ?? null;
   }
 
-  private async upsertSeries(name: string): Promise<{ id: number; name: string }> {
+  private async upsertSeries(name: string, kind: SeriesKind): Promise<{ id: number; name: string }> {
     const displayName = normalizeMetadataText(name);
     const normalized = normalizeMetadataTextKey(displayName);
     if (!displayName || !normalized) throw new BadRequestException('Name cannot be empty');
     const [row] = await this.db
       .insert(bookSeries)
-      .values({ name: displayName, normalizedName: normalized })
+      .values({ name: displayName, normalizedName: normalized, kind })
       .onConflictDoUpdate({
-        target: bookSeries.normalizedName,
+        target: [bookSeries.normalizedName, bookSeries.kind],
         set: { name: displayName, updatedAt: new Date() },
       })
       .returning({ id: bookSeries.id, name: bookSeries.name });
     if (!row) throw new BadRequestException('Unable to resolve series');
     return row;
+  }
+
+  private async hasMembers(seriesId: number, db: Db): Promise<boolean> {
+    const [row] = await db
+      .select({ bookId: bookSeriesMemberships.bookId })
+      .from(bookSeriesMemberships)
+      .where(eq(bookSeriesMemberships.seriesId, seriesId))
+      .limit(1);
+    return row !== undefined;
   }
 
   private async findAffectedBookIdsInLibraries(seriesIds: number[], libraryIds: number[] | undefined): Promise<number[]> {
@@ -364,6 +382,7 @@ export class SeriesStrategy implements EntityStrategy {
         AND series_id IN (${sourceIdList})
     `);
 
+    await carryMagazineNaming(db, sourceSeriesIds, targetId);
     await this.renumberMemberships(bookIds, db);
   }
 
@@ -410,6 +429,7 @@ export class SeriesStrategy implements EntityStrategy {
           series_index = bsm.series_index,
           series_unit = bsm.series_unit,
           series_volume_index = bsm.series_volume_index,
+          series_order_date = NULL,
           updated_at = now()
       FROM book_series_memberships bsm
       JOIN book_series bs ON bs.id = bsm.series_id
@@ -425,6 +445,7 @@ export class SeriesStrategy implements EntityStrategy {
           series_index = NULL,
           series_unit = NULL,
           series_volume_index = NULL,
+          series_order_date = NULL,
           updated_at = now()
       WHERE bm.book_id IN (${bookIdList})
         AND NOT EXISTS (
@@ -433,6 +454,14 @@ export class SeriesStrategy implements EntityStrategy {
           WHERE bsm.book_id = bm.book_id
         )
     `);
+
+    // A merge can move books into a magazine or out of one, so the dates they sort by start over.
+    await db.execute(sql`
+      UPDATE book_series_memberships
+      SET series_order_date = NULL
+      WHERE book_id IN (${bookIdList}) AND series_order_date IS NOT NULL
+    `);
+    await syncIssueOrderDates(db, scopedBookIds);
 
     await db.execute(sql`
       UPDATE books

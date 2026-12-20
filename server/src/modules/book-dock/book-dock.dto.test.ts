@@ -127,12 +127,28 @@ describe('BookDock DTO validation', () => {
       ranobedbId: 'ranobedb-id',
       lubimyczytacId: 'lubimyczytac-id',
       aladinId: 'aladin-id',
+      externalProviderIds: { douban: '2567698' },
+      externalProviderLinks: { douban: 'https://book.douban.com/subject/2567698/' },
       comicMetadata: { issueNumber: '1', pencillers: ['Artist'] },
     };
 
     await expect(pipe.transform({ selectedMetadata }, { type: 'body', metatype: UpdateBookDockFileDto, data: undefined })).resolves.toMatchObject({
       selectedMetadata,
     });
+  });
+
+  it('limits provider links to bounded external keys and values and still rejects unknown fields', async () => {
+    const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+    const check = (selectedMetadata: object) => pipe.transform({ selectedMetadata }, { type: 'body', metatype: UpdateBookDockFileDto });
+    for (const externalProviderLinks of [
+      { google: 'https://example.test/' },
+      { douban: 42 },
+      { douban: 'x'.repeat(2049) },
+      Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`provider${i}`, 'https://example.test/'])),
+    ]) {
+      await expect(check({ externalProviderLinks })).rejects.toThrow();
+    }
+    await expect(check({ unknownField: true })).rejects.toThrow();
   });
 
   it('normalizes legacy fetched metadata into a payload accepted by the production validation path', async () => {

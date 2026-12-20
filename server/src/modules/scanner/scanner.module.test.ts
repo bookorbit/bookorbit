@@ -16,6 +16,9 @@ import { BookMetadataFetchModule } from '../book-metadata-fetch/book-metadata-fe
 import { JobsModule } from '../jobs/jobs.module';
 import { MetadataModule } from '../metadata/metadata.module';
 import { NotificationModule } from '../notification/notification.module';
+import { ReadingAttemptEventsModule } from '../user-book-status/reading-attempt-events.module';
+import { BookChangesEventListener } from './book-changes-event-listener.service';
+import { BookChangesRelay } from './book-changes-relay.service';
 import { FileEventProcessorService } from './file-event-processor.service';
 import { FileWatcherService } from './file-watcher.service';
 import { LibraryScanJobSource } from './library-scan-job-source';
@@ -41,7 +44,8 @@ describe('ScannerModule', () => {
     expect(imports[7]).toEqual(expect.objectContaining({ forwardRef: expect.any(Function) }));
     expect(imports[8]).toBe(BookConsolidationModule);
     expect(imports[9]).toBe(JobsModule);
-    expect(imports).toHaveLength(10);
+    expect(imports[10]).toBe(ReadingAttemptEventsModule);
+    expect(imports).toHaveLength(11);
 
     expect(Reflect.getMetadata('controllers', ScannerModule)).toEqual([ScannerController]);
     expect(Reflect.getMetadata('providers', ScannerModule)).toEqual([
@@ -54,6 +58,8 @@ describe('ScannerModule', () => {
       RegexMetadataReapplyService,
       ScanJobHousekeepingService,
       LibraryScanJobSource,
+      BookChangesEventListener,
+      BookChangesRelay,
     ]);
     expect(Reflect.getMetadata('exports', ScannerModule)).toEqual([ScannerService, FileWatcherService, ScanGateway]);
   });

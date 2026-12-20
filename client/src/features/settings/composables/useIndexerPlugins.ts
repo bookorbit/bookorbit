@@ -31,6 +31,8 @@ export interface IndexerPluginsOptions {
   fetchPluginUpdates: (refresh?: boolean) => Promise<boolean>
   inspectPluginUpdate: (type: string) => Promise<{ inspection: PluginUpdateReview | null; error: string | null }>
   installPluginUpdate: (type: string, sha256: string) => Promise<{ status: PluginUpdateStatus | null; error: string | null }>
+  checkSinglePluginUpdate: (type: string) => Promise<{ status: PluginUpdateStatus | null; error: string | null }>
+  installLatestPluginUpdate: (type: string) => Promise<{ status: PluginUpdateStatus | null; error: string | null }>
   setPluginAutomaticUpdate: (type: string, enabled: boolean) => Promise<{ status: PluginUpdateStatus | null; error: string | null }>
   fetchIndexers: (options?: { silent?: boolean; withAdapters?: boolean }) => Promise<void>
   /** The type currently open in the editor, so removing its plugin closes the form behind it. */
@@ -63,6 +65,8 @@ export function useIndexerPlugins(options: IndexerPluginsOptions) {
     fetchPluginUpdates,
     inspectPluginUpdate,
     installPluginUpdate,
+    checkSinglePluginUpdate,
+    installLatestPluginUpdate,
     setPluginAutomaticUpdate,
   } = options
   const { editingType, cancelEdit, startCreateFor } = options
@@ -229,6 +233,16 @@ export function useIndexerPlugins(options: IndexerPluginsOptions) {
     }
   }
 
+  function rememberPluginUpdate(status: PluginUpdateStatus) {
+    const index = pluginUpdates.value.findIndex((entry) => entry.type === status.type)
+    if (index === -1) pluginUpdates.value.push(status)
+    else pluginUpdates.value[index] = status
+  }
+
+  function pluginLabelFor(type: string): string {
+    return adapterFor(type)?.label ?? type
+  }
+
   async function setAutomaticUpdate(type: string, enabled: boolean) {
     pluginBusy.value = true
     try {
@@ -237,10 +251,58 @@ export function useIndexerPlugins(options: IndexerPluginsOptions) {
         toast.error(error ?? t('settings.system.requests.indexers.plugins.autoUpdateFailed'))
         return
       }
-      const index = pluginUpdates.value.findIndex((entry) => entry.type === type)
-      if (index === -1) pluginUpdates.value.push(status)
-      else pluginUpdates.value[index] = status
+      rememberPluginUpdate(status)
       if (enabled && status.state === 'current') await fetchIndexers({ silent: true, withAdapters: true })
+    } finally {
+      pluginBusy.value = false
+    }
+  }
+
+  function reportPluginCheck(type: string, status: PluginUpdateStatus) {
+    const label = pluginLabelFor(type)
+    if (status.state === 'failed') {
+      toast.error(status.error ?? t('settings.system.requests.indexers.plugins.updateCheckFailed'))
+    } else if (status.state === 'available') {
+      toast.success(t('settings.system.requests.indexers.plugins.checkedAvailable', { label, version: status.latestVersion ?? '' }))
+    } else if (status.state === 'custom') {
+      toast.success(t('settings.system.requests.indexers.plugins.checkedCustom', { label }))
+    } else {
+      toast.success(t('settings.system.requests.indexers.plugins.checkedCurrent', { label }))
+    }
+  }
+
+  async function checkOnePluginUpdate(type: string) {
+    pluginBusy.value = true
+    try {
+      const { status, error } = await checkSinglePluginUpdate(type)
+      if (!status) {
+        toast.error(error ?? t('settings.system.requests.indexers.plugins.updateCheckFailed'))
+        return
+      }
+      rememberPluginUpdate(status)
+      reportPluginCheck(type, status)
+    } finally {
+      pluginBusy.value = false
+    }
+  }
+
+  /** Checks, then installs what the publisher's signature vouches for, with no review step in between. */
+  async function installLatestUpdate(type: string) {
+    const versionBefore = adapterFor(type)?.version
+    pluginBusy.value = true
+    try {
+      const { status, error } = await installLatestPluginUpdate(type)
+      if (!status) {
+        toast.error(error ?? t('settings.system.requests.indexers.plugins.installFailed'))
+        return
+      }
+      rememberPluginUpdate(status)
+      if (status.state === 'current' && status.currentVersion && status.currentVersion !== versionBefore) {
+        toast.success(t('settings.system.requests.indexers.plugins.updated', { label: pluginLabelFor(type), version: status.currentVersion }))
+        await Promise.all([fetchIndexers({ silent: true, withAdapters: true }), fetchPluginUpdates(false)])
+        return
+      }
+      reportPluginCheck(type, status)
     } finally {
       pluginBusy.value = false
     }
@@ -410,6 +472,8 @@ export function useIndexerPlugins(options: IndexerPluginsOptions) {
     handleRowPluginRemove,
     checkPluginUpdates,
     reviewPublishedUpdate,
+    checkOnePluginUpdate,
+    installLatestUpdate,
     setAutomaticUpdate,
     startPluginInstall,
     startPluginUpdate,

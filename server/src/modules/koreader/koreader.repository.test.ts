@@ -1234,7 +1234,8 @@ describe('KoreaderRepository', () => {
 
   describe('upsertReadingProgress', () => {
     function mockUpsertChain() {
-      const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+      const returning = vi.fn().mockResolvedValue([{ bookFileId: 44 }]);
+      const onConflictDoUpdate = vi.fn().mockReturnValue({ returning });
       const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
       db.insert.mockReturnValue({ values });
       return { onConflictDoUpdate, values };

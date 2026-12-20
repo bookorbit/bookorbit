@@ -27,6 +27,18 @@ import type {
 import { users } from './auth';
 import { bookFiles, books } from './books';
 
+export type ReadAloudSourceTrack = {
+  name: string;
+  sourceFileId: number;
+  startSeconds: number;
+  endSeconds: number;
+};
+
+export type ReadAloudSourceMap = {
+  outputHash: string;
+  tracks: ReadAloudSourceTrack[];
+};
+
 export const readAloudJobs = pgTable(
   'read_aloud_jobs',
   {
@@ -50,6 +62,7 @@ export const readAloudJobs = pgTable(
       .default(sql`'{"chapters":{},"audio":[]}'::jsonb`),
     resumeFrom: varchar('resume_from', { length: 30 }),
     report: jsonb('report').$type<ReadAloudReportSummary>(),
+    audioSourceMap: jsonb('audio_source_map').$type<ReadAloudSourceMap>(),
     warnings: jsonb('warnings').$type<ReadAloudWarningCode[]>().notNull().default([]),
     coverage: jsonb('coverage').$type<ReadAloudNarrationCoverage>(),
     errorCode: varchar('error_code', { length: 50 }),

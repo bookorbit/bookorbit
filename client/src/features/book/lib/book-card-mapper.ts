@@ -32,6 +32,7 @@ export function mergeBookCardWithDetail(book: BookCard, detail: BookDetail): Boo
     seriesUnit: detail.seriesMemberships ? primarySeriesUnit(detail) : book.seriesUnit,
     seriesVolumeIndex: detail.seriesMemberships ? primarySeriesVolumeIndex(detail) : book.seriesVolumeIndex,
     seriesMemberships: detail.seriesMemberships,
+    issue: detail.issue,
     rating: detail.rating,
     ratingExact: detail.ratingExact,
     authors: detail.authors.map((author) => author.name),
@@ -83,7 +84,7 @@ export function detectChangedColumns(previous: BookCard, next: BookCard): Column
   if (!sameStringArray(previous.authors, next.authors)) changed.add('authors')
   if (previous.seriesName !== next.seriesName) changed.add('seriesName')
   if (previous.seriesIndex !== next.seriesIndex) changed.add('seriesIndex')
-  if (previous.publishedDate !== next.publishedDate) changed.add('publishedDate')
+  if (previous.publishedDate !== next.publishedDate || JSON.stringify(previous.issue) !== JSON.stringify(next.issue)) changed.add('publishedDate')
   if (previous.publishedYear !== next.publishedYear) changed.add('publishedYear')
   if (previous.language !== next.language) changed.add('language')
   if ((previous.ratingExact ?? previous.rating) !== (next.ratingExact ?? next.rating)) changed.add('rating')

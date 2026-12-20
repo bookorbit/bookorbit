@@ -2,6 +2,7 @@ import type { Component } from 'vue'
 import {
   Barcode,
   BookMarked,
+  BookOpenText,
   Building,
   Calendar,
   CalendarCheck,
@@ -9,9 +10,12 @@ import {
   CalendarDays,
   CalendarPlus,
   CircleDashed,
+  CloudSun,
+  Eye,
   FileCheck,
   FileText,
   FileType,
+  Gauge,
   HardDrive,
   Headphones,
   History,
@@ -24,27 +28,44 @@ import {
   Lock,
   Mic,
   MessageSquareText,
+  PenLine,
   Percent,
+  Puzzle,
+  Route,
   Shapes,
+  Smile,
   Sparkles,
   Star,
   Tag,
   TextQuote,
   Type,
   User,
+  UserRound,
   VenusAndMars,
   Users,
 } from '@lucide/vue'
 import type { CustomMetadataFieldType, GroupRule, Rule, RuleField, RuleOperator, StaticRuleField } from '@bookorbit/types'
-import { CUSTOM_FIELD_OPERATORS, CUSTOM_FIELD_TYPE_OPERATORS, FIELD_OPERATORS, isCustomRuleField } from '@bookorbit/types'
+import {
+  CAWPILE_RULE_FIELDS,
+  CAWPILE_VARIANTS,
+  CUSTOM_FIELD_OPERATORS,
+  CUSTOM_FIELD_TYPE_OPERATORS,
+  FIELD_OPERATORS,
+  cawpileSlotOfField,
+  isCawpileScoreRuleValue,
+  isCawpileSlotRuleValue,
+  isCawpileVariant,
+  isCustomRuleField,
+} from '@bookorbit/types'
 
 /**
  * How a filter field takes its value, which decides the control its panel shows: a checklist, a
- * text box, a number with presets, stars, a date preset list, or a choice between states.
+ * text box, a number with presets, stars, a date preset list, a choice between states, or one
+ * value picked from a short fixed set.
  */
-export type FilterKind = 'list' | 'text' | 'number' | 'rating' | 'date' | 'choice'
+export type FilterKind = 'list' | 'text' | 'number' | 'rating' | 'date' | 'choice' | 'option'
 
-export type FilterGroupKey = 'book' | 'reading' | 'library' | 'metadata' | 'custom'
+export type FilterGroupKey = 'book' | 'reading' | 'cawpile' | 'library' | 'metadata' | 'custom'
 
 export const FILTER_FIELD_KINDS: Record<StaticRuleField, FilterKind> = {
   title: 'text',
@@ -63,6 +84,15 @@ export const FILTER_FIELD_KINDS: Record<StaticRuleField, FilterKind> = {
   readStatus: 'list',
   readProgress: 'choice',
   rating: 'rating',
+  cawpileScore: 'number',
+  cawpileKind: 'option',
+  cawpileC: 'number',
+  cawpileA: 'number',
+  cawpileW: 'number',
+  cawpileP: 'number',
+  cawpileI: 'number',
+  cawpileL: 'number',
+  cawpileE: 'number',
   startedAt: 'date',
   finishedAt: 'date',
   seriesStatus: 'choice',
@@ -102,6 +132,15 @@ export const FILTER_FIELD_ICONS: Record<StaticRuleField, Component> = {
   readStatus: CircleDashed,
   readProgress: Percent,
   rating: Star,
+  cawpileScore: Gauge,
+  cawpileKind: BookOpenText,
+  cawpileC: UserRound,
+  cawpileA: CloudSun,
+  cawpileW: PenLine,
+  cawpileP: Route,
+  cawpileI: Eye,
+  cawpileL: Puzzle,
+  cawpileE: Smile,
   startedAt: CalendarClock,
   finishedAt: CalendarCheck,
   seriesStatus: BookMarked,
@@ -144,6 +183,7 @@ export const FILTER_FIELD_GROUPS: { key: Exclude<FilterGroupKey, 'custom'>; fiel
     ],
   },
   { key: 'reading', fields: ['readStatus', 'readProgress', 'rating', 'startedAt', 'finishedAt', 'seriesStatus'] },
+  { key: 'cawpile', fields: [...CAWPILE_RULE_FIELDS] },
   {
     key: 'library',
     fields: ['library', 'collection', 'format', 'fileSize', 'pageCount', 'addedAt', 'fileAvailability', 'cover', 'audioCover'],
@@ -245,6 +285,29 @@ export function isCommunityRatingField(field: RuleField): field is 'communityRat
   return field === 'communityRating' || field === 'communityRatingCount'
 }
 
+/** The values an `option` field offers, in the order they are listed. Labels come from `filterValueLabel`. */
+export const OPTION_VALUES: Partial<Record<StaticRuleField, readonly string[]>> = {
+  cawpileKind: CAWPILE_VARIANTS,
+}
+
+/** Where a new CAWPILE rule starts: a slot at 8 or more, the score at 7.0 or more, the kind at fiction. */
+function cawpileStartValue(field: RuleField): number | string | undefined {
+  if (field === 'cawpileKind') return 'fiction'
+  if (field === 'cawpileScore') return 7
+  return cawpileSlotOfField(field) ? 8 : undefined
+}
+
+/**
+ * What a value of a CAWPILE rule must be, which the server holds it to: a slot a whole number from
+ * 1 to 10, the score 1 to 10 with one decimal place at most, the kind one of the two kinds. Null
+ * for every other field.
+ */
+export function cawpileValueCheck(field: RuleField): ((value: unknown) => boolean) | null {
+  if (field === 'cawpileKind') return isCawpileVariant
+  if (field === 'cawpileScore') return isCawpileScoreRuleValue
+  return cawpileSlotOfField(field) ? isCawpileSlotRuleValue : null
+}
+
 export const BYTES_PER_MIB = 1024 ** 2
 
 /** Days a relative date filter starts on, "Last 30 days". */
@@ -304,6 +367,10 @@ export function defaultRule(field: RuleField, customType?: CustomMetadataFieldTy
   if (LIST_OPERATORS.includes(operator)) rule.value = []
   else if (RELATIVE_DAY_OPERATORS.includes(operator)) rule.value = DEFAULT_RELATIVE_DAYS
   else if (kind === 'rating') rule.value = 4
+  else {
+    const start = cawpileStartValue(field)
+    if (start !== undefined) rule.value = start
+  }
   return rule
 }
 
@@ -346,7 +413,13 @@ export function withOperator(rule: Rule, operator: RuleOperator, kind: FilterKin
   } else if (RELATIVE_DAY_OPERATORS.includes(was) && kind === 'date') {
     delete next.value
   }
-  if (NO_VALUE_OPERATORS.includes(was) && kind === 'rating') next.value = 4
+  if (NO_VALUE_OPERATORS.includes(was)) {
+    if (kind === 'rating') next.value = 4
+    else {
+      const start = cawpileStartValue(rule.field)
+      if (start !== undefined) next.value = start
+    }
+  }
   if (operator !== 'between') delete next.valueTo
   return next
 }

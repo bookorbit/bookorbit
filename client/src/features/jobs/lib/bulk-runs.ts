@@ -41,6 +41,9 @@ const LABEL_KEYS: Record<BulkRunKind, string> = {
   'book-embed-audio-cover': 'book.audioCoverEmbed.bulkInProgress',
   'author-refresh-metadata': 'jobsArea.bulk.labels.author-refresh-metadata',
   'book-move': 'jobsArea.bulk.labels.book-move',
+  'book-read-aloud': 'jobsArea.bulk.labels.book-read-aloud',
+  'book-story-guide': 'jobsArea.bulk.labels.book-story-guide',
+  'book-reset-sort-title': 'jobsArea.bulk.labels.book-reset-sort-title',
 }
 
 export function bulkRunLabel(kind: BulkRunKind): string {

@@ -7,7 +7,6 @@ import { getModelDir, loadCtcModel, resolveCtcRun, type CtcRun } from "@storytel
 import type { ReadAloudStageDetail, ReadAloudStageUnit } from "@bookorbit/types";
 import { StageError, type Pipeline, type StageContext } from "./pipeline-contract.js";
 
-const ENGINE = "ctc-local";
 const MAX_SPLIT_HOURS = 2;
 /** Written only after every package file matched the registry and the model loaded. */
 const INSTALL_MARKER = ".bookorbit-installed";
@@ -20,8 +19,10 @@ type InstallModelPackage = (
 /** STAlign's own `pipeline --ctc` stages, called with the options Storyteller's server uses. */
 export const pipeline: Pipeline = {
   async modelInstalled(context) {
+    // A remote emission server installs and runs its own model.
+    if (context.job.ctcServer) return true;
     const run = ctcRun(context);
-    return isInstalled(run) && existsSync(join(packageDir(run), INSTALL_MARKER));
+    return isInstalled(run) && existsSync(markerPath(run));
   },
 
   async prepareAudio(context) {
@@ -54,7 +55,7 @@ export const pipeline: Pipeline = {
   async downloadModel(context) {
     const run = ctcRun(context);
     const startedAt = Date.now();
-    const marker = join(packageDir(run), INSTALL_MARKER);
+    const marker = markerPath(run);
     context.event("info", "model_download_started", `Downloading the ${run.variant} model`, { variant: run.variant });
     await rm(marker, { force: true });
     let verified = true;
@@ -95,12 +96,12 @@ export const pipeline: Pipeline = {
       if (message.startsWith("Found existing emissions for ")) cached += 1;
     });
     const job = context.job;
+    const engineOptions = job.ctcServer
+      ? { engine: "ctc-server" as const, serverUrl: job.ctcServer.url, serverApiKey: job.ctcServer.apiKey }
+      : { engine: "ctc-local" as const, device: job.device, dtype: job.dtype, batchSize: job.batchSize };
     await emit(context.paths.processedAudioDir, context.paths.emissionsDir, {
-      engine: ENGINE,
-      device: job.device,
+      ...engineOptions,
       model: job.model,
-      dtype: job.dtype,
-      batchSize: job.batchSize,
       language: new Intl.Locale(job.language),
       concurrency: 1,
       signal: context.signal,
@@ -110,7 +111,7 @@ export const pipeline: Pipeline = {
     if (cached > 0) {
       context.event("info", "emissions_cached", `Reused emissions for ${cached} of ${total} tracks`, { cached, tracks: total });
     }
-    return { data: { tracks: total, cached, device: job.device } };
+    return { data: { tracks: total, cached, device: job.ctcServer ? "server" : job.device } };
   },
 
   async markupEbook(context) {
@@ -159,6 +160,11 @@ function ctcRun(context: StageContext): CtcRun {
 
 function packageDir(run: CtcRun): string {
   return join(getModelDir(), run.package.subdir);
+}
+
+/** One per package: MMS's fp32 and fp16 packages share a folder, so a shared marker would vouch for both. */
+function markerPath(run: CtcRun): string {
+  return join(packageDir(run), `${INSTALL_MARKER}-${run.package.name}`);
 }
 
 /** ghost-story's own installed check: the package's entry file exists in the model folder. */

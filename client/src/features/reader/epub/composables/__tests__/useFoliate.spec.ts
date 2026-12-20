@@ -17,7 +17,8 @@ vi.mock('../useFoliateAnnotations', () => ({
   }),
 }))
 
-vi.mock('../useFoliateSelection', () => ({
+vi.mock('../useFoliateSelection', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../useFoliateSelection')>()),
   useFoliateSelection: () => ({
     setHandler: vi.fn<() => void>(),
     setInteractionStartHandler: vi.fn<() => void>(),
@@ -46,6 +47,7 @@ vi.mock('../../lib/book-alignment', () => alignmentMock)
 
 import { api, getAccessToken } from '@/lib/api'
 import { useFoliate } from '../useFoliate'
+import type { SelectionDetail } from '../useFoliateSelection'
 
 describe('useFoliate.open', () => {
   let container: HTMLDivElement
@@ -353,14 +355,15 @@ describe('useFoliate.open', () => {
 
   it('suppresses tap navigation when an annotation is shown', async () => {
     const foliate = useFoliate(() => container)
-    const onAnnotationClick = vi.fn<(cfi: string, popupPosition: { x: number; y: number; showBelow: boolean }) => void>()
+    const onAnnotationClick = vi.fn<(cfi: string, getAnchor: SelectionDetail['getAnchor']) => void>()
     foliate.setAnnotationClickHandler(onAnnotationClick)
 
     await foliate.open(1, 1, 'epub', null, undefined)
     viewEl?.dispatchEvent(new CustomEvent('show-annotation', { detail: { value: 'epubcfi(/6/4)' } }))
 
     expect(inputMock.suppressNextTapNavigation).toHaveBeenCalledTimes(1)
-    expect(onAnnotationClick).toHaveBeenCalledWith('epubcfi(/6/4)', expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }))
+    expect(onAnnotationClick).toHaveBeenCalledWith('epubcfi(/6/4)', expect.any(Function))
+    expect(onAnnotationClick.mock.calls[0]?.[1]()).toEqual({ x: window.innerWidth / 2, top: 0, bottom: 100 })
     expect(inputMock.suppressNextTapNavigation.mock.invocationCallOrder[0]!).toBeLessThan(onAnnotationClick.mock.invocationCallOrder[0]!)
   })
 

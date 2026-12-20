@@ -192,6 +192,43 @@ describe('RequestAutomationSettingsService destinations', () => {
   });
 });
 
+describe('RequestAutomationSettingsService.defaultFolderIn', () => {
+  const stored = { [bookRequestDefaultLibraryKey('ebook')]: '4', [bookRequestDefaultFolderKey('ebook')]: '12' };
+
+  it('names the default folder for the library the default points at', async () => {
+    const { service } = makeService(stored);
+
+    await expect(service.defaultFolderIn('ebook', 4)).resolves.toBe(12);
+  });
+
+  it('has no opinion about any other library', async () => {
+    const { service } = makeService(stored);
+
+    await expect(service.defaultFolderIn('ebook', 5)).resolves.toBeNull();
+  });
+
+  it('reads the medium it was asked about, not another one', async () => {
+    const { service } = makeService(stored);
+
+    await expect(service.defaultFolderIn('audiobook', 4)).resolves.toBeNull();
+  });
+
+  it('has no opinion when the medium has no default', async () => {
+    const { service } = makeService();
+
+    await expect(service.defaultFolderIn('ebook', 4)).resolves.toBeNull();
+  });
+
+  it('names the first folder when the stored folder is gone, as the resolved destination does', async () => {
+    const { service } = makeService(stored, {
+      folderBelongsToLibrary: vi.fn().mockResolvedValue(false),
+      findFirstFolderId: vi.fn().mockResolvedValue(9),
+    });
+
+    await expect(service.defaultFolderIn('ebook', 4)).resolves.toBe(9);
+  });
+});
+
 describe('RequestAutomationSettingsService.resolveDestinationFor', () => {
   it('resolves the stored destination for the medium asked about', async () => {
     const { service } = makeService({

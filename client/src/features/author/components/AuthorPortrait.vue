@@ -45,12 +45,9 @@ watch(
     portraitFailed.value = false
   },
 )
-watch(
-  () => props.author.coverBookId,
-  () => {
-    coverFailed.value = false
-  },
-)
+watch([() => props.author.coverBookId, () => props.author.coverVersion], () => {
+  coverFailed.value = false
+})
 
 const portraitSrc = computed(() => {
   if (portraitFailed.value) return ''
@@ -60,7 +57,7 @@ const portraitSrc = computed(() => {
 const coverSrc = computed(() => {
   if (!props.coverFallback || portraitSrc.value || coverFailed.value) return ''
   const bookId = props.author.coverBookId
-  return bookId ? coverUrl(bookId) : ''
+  return bookId ? coverUrl(bookId, 'thumbnail', props.author.coverVersion) : ''
 })
 
 const source = computed<'portrait' | 'cover' | 'monogram'>(() => {

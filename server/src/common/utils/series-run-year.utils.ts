@@ -18,6 +18,20 @@ export function splitSeriesRunYear(name: string | null | undefined): SeriesRunYe
 }
 
 /**
+ * Letters, marks and digits only. A series folder cannot carry some punctuation and usually drops
+ * the rest, so "Star Ranger: Origins" in a file is "Star Ranger Origins" on disk. NFKC first, because
+ * macOS can hand back a decomposed folder name and a file may use full-width punctuation. Lowercased
+ * last, because a Greek sigma lowercases by where its word ends and stripping punctuation moves that.
+ */
+function looseNameKey(value: string | null | undefined): string | null {
+  const key = value
+    ?.normalize('NFKC')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '')
+    .toLowerCase();
+  return key ? key : null;
+}
+
+/**
  * True when `qualified` is `bare` plus a run year, so replacing it with `bare` would only drop
  * the year that keeps two runs of one title apart.
  */
@@ -25,5 +39,8 @@ export function isRunYearQualifiedName(qualified: string | null | undefined, bar
   const run = splitSeriesRunYear(qualified);
   if (!run) return false;
   const bareKey = normalizeMetadataTextKey(bare);
-  return bareKey !== null && bareKey === normalizeMetadataTextKey(run.base);
+  if (bareKey === null) return false;
+  if (bareKey === normalizeMetadataTextKey(run.base)) return true;
+  const looseKey = looseNameKey(bare);
+  return looseKey !== null && looseKey === looseNameKey(run.base);
 }

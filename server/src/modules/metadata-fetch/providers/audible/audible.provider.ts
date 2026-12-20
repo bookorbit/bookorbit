@@ -4,6 +4,7 @@ import { MetadataCandidate, MetadataProviderKey } from '@bookorbit/types';
 import { ProviderConfigService } from '../../../metadata-preferences/provider-config.service';
 import { markProviderFailed } from '../../../../common/provider-cache/provider-call-context';
 import type { ProviderCacheSpec } from '../../../../common/provider-cache/provider-cache-spec';
+import { boundedResponse } from '../../../../common/utils/bounded-response';
 import { sanitizeLogValue } from '../../../../common/utils/log-sanitize.utils';
 import { audibleApiOrigin } from '../../../../common/utils/metadata-provider-hosts.utils';
 import { fetchWithThrottle } from '../../fetch-with-throttle';
@@ -45,6 +46,16 @@ export class AudibleProvider implements IdentifiableProvider {
   async search(params: MetadataSearchParams): Promise<MetadataCandidate[]> {
     const { enabled, domain } = await this.providerConfig.getConfig().then((c) => c.audible);
     if (!enabled || !allowsAudiobookProviders(params)) return [];
+    try {
+      return await this.searchCatalog(params, domain);
+    } catch (err) {
+      if (err instanceof ProviderThrottleError) throw err;
+      markProviderFailed('audible.search: unusable response');
+      return [];
+    }
+  }
+
+  async searchCatalog(params: MetadataSearchParams, domain: string): Promise<MetadataCandidate[]> {
     const normalizedDomain = normalizeAudibleDomain(domain);
 
     const query = this.buildQuery(params);
@@ -58,34 +69,22 @@ export class AudibleProvider implements IdentifiableProvider {
     url.searchParams.set('image_sizes', '500,1024');
     const requestUrl = url.toString();
     const startedAt = Date.now();
-    const safeQuery = sanitizeLogValue(query);
-    this.logger.log(`[audible] [start] op=search query="${safeQuery}"`);
+    this.logger.log(`[audible] [start] op=search`);
 
+    // Every caller sees the same start, end and fail lines, discovery included. Titles stay out of the log.
     try {
-      const res = await fetchWithThrottle(requestUrl, { signal: buildRequestSignal(PROVIDER_TIMEOUT_MS.DEFAULT, params.signal) });
-      if (!res.ok) {
-        this.logger.warn(
-          `[audible] [fail] op=search query="${safeQuery}" status=${res.status} durationMs=${Date.now() - startedAt} message="non-ok response"`,
-        );
-        return [];
-      }
-      const body = (await res.json()) as AudibleSearchResponse;
-      if (!Array.isArray(body.products)) markProviderFailed('audible.search: response without products');
-      const results = (body.products ?? []).map(mapAudibleProduct);
-      this.logger.log(
-        `[audible] [end] op=search query="${safeQuery}" status=${res.status} resultCount=${results.length} durationMs=${Date.now() - startedAt}`,
-      );
+      const res = await fetchWithThrottle(requestUrl, { redirect: 'error', signal: buildRequestSignal(PROVIDER_TIMEOUT_MS.DEFAULT, params.signal) });
+      if (!res.ok) throw new Error(`Audible catalog answered ${res.status}`);
+      const body = (await (res.body ? boundedResponse(res, 2 * 1024 * 1024) : res).json()) as AudibleSearchResponse;
+      if (!Array.isArray(body.products)) throw new Error('Invalid Audible catalog response');
+      const results = body.products.map(mapAudibleProduct);
+      this.logger.log(`[audible] [end] op=search status=${res.status} resultCount=${results.length} durationMs=${Date.now() - startedAt}`);
       return results;
     } catch (err) {
-      if (err instanceof ProviderThrottleError) {
-        this.logger.warn(`[audible] [fail] op=search query="${safeQuery}" durationMs=${Date.now() - startedAt} message="throttled"`);
-        throw err;
-      }
-      markProviderFailed('audible.search: unusable response');
-      this.logger.error(
-        `[audible] [fail] op=search query="${safeQuery}" durationMs=${Date.now() - startedAt} message="${err instanceof Error ? err.message : String(err)}"`,
-      );
-      return [];
+      const line = `[audible] [fail] op=search durationMs=${Date.now() - startedAt} errorClass=${err instanceof Error ? err.name : 'unknown'} error="${sanitizeLogValue(err instanceof Error ? err.message : String(err))}"`;
+      if (err instanceof ProviderThrottleError) this.logger.warn(line);
+      else this.logger.error(line);
+      throw err;
     }
   }
 
@@ -103,7 +102,15 @@ export class AudibleProvider implements IdentifiableProvider {
     this.logger.log(`[audible] [start] op=lookup providerId="${providerId}"`);
 
     try {
-      const res = await fetchWithThrottle(requestUrl, { signal: buildRequestSignal(PROVIDER_TIMEOUT_MS.DEFAULT, signal) });
+      const res = await fetchWithThrottle(
+        requestUrl,
+        { signal: buildRequestSignal(PROVIDER_TIMEOUT_MS.DEFAULT, signal) },
+        { acceptedStatuses: [404] },
+      );
+      if (res.status === 404) {
+        this.logger.log(`[audible] [end] op=lookup providerId="${providerId}" status=404 found=false durationMs=${Date.now() - startedAt}`);
+        return null;
+      }
       if (!res.ok) {
         this.logger.warn(
           `[audible] [fail] op=lookup providerId="${providerId}" status=${res.status} durationMs=${Date.now() - startedAt} message="non-ok response"`,

@@ -22,6 +22,13 @@ describe('resolvePreview', () => {
     expect(firstToken('<{seriesIndex[1]:fixed2} - >')).toBe('seriesIndex[1]')
   })
 
+  it('previews a comic issue by volume and drops the folder for a book without one', () => {
+    const pattern = '{series}/<Volume {volume}/>{series}< v{volume[0]}> #{seriesIndex}'
+    const options = { ...FILE, extension: 'cbz' }
+    expect(resolvePreview(pattern, PREVIEW_BOOKS.comicIssue.metadata, options).path).toBe('Daredevil/Volume 02/Daredevil v02 #01.cbz')
+    expect(resolvePreview(pattern, PREVIEW_BOOKS.manyAuthors.metadata, options).path).toBe('The Sandman/The Sandman #01.cbz')
+  })
+
   it('names every level from the real resolver', () => {
     const preview = resolvePreview(DEFAULT_UPLOAD_PATTERN_BOOK_PER_FOLDER, EXAMPLE_PATTERN_METADATA, FOLDER)
 

@@ -33,6 +33,8 @@ export interface FilterBuilderContext {
   /** The field picker that is open: `add:<groupId>` for a group's Add filter, `field:<ruleId>` for a row's field. */
   openFieldFor: Ref<string | null>
   addRule: (group: DraftGroup, field: RuleField) => void
+  /** Moves focus to a row's operator, or its field when the field has a single operator. */
+  focusRow: (id: number) => void
   addGroup: (parent: DraftGroup) => void
   replaceRule: (node: DraftRule, rule: Rule) => void
   duplicate: (parent: DraftGroup, index: number) => void

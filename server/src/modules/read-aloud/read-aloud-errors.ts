@@ -32,6 +32,14 @@ export class ReadAloudWorkerLostError extends ReadAloudJobError {
   }
 }
 
+/** The server still has every source, so only the worker lost the library. A retry works once it is back. */
+export class ReadAloudLibraryUnreachableError extends ReadAloudJobError {
+  constructor(message: string) {
+    super('library_not_mounted', message);
+    this.name = 'ReadAloudLibraryUnreachableError';
+  }
+}
+
 /**
  * Maps any failure to a whitelisted code. Raw codes such as `ENOENT` or a Postgres `23505` never
  * reach the client; they stay in the message, which only the log and `last_error` see.

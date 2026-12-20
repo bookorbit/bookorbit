@@ -1,8 +1,10 @@
+import { stat } from 'node:fs/promises';
+
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
-import type { ReadAloudErrorCode, ReadAloudJobStage, ReadAloudWorkerJob, ReadAloudWorkerRequest } from '@bookorbit/types';
-import { READ_ALOUD_ACTIVE_JOB_STATUSES } from '@bookorbit/types';
+import type { ReadAloudErrorCode, ReadAloudJobStage, ReadAloudWorkerHealth, ReadAloudWorkerJob, ReadAloudWorkerRequest } from '@bookorbit/types';
+import { READ_ALOUD_ACTIVE_JOB_STATUSES, readAloudWorkerModels } from '@bookorbit/types';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { readAloudConfig } from '../../config/config';
@@ -14,6 +16,7 @@ import {
   publicationErrorCode,
   ReadAloudCancelledError,
   ReadAloudJobError,
+  ReadAloudLibraryUnreachableError,
   ReadAloudWorkerLostError,
 } from './read-aloud-errors';
 import { ReadAloudJobRepository } from './read-aloud-job.repository';
@@ -59,8 +62,15 @@ const NOT_RETRYABLE = new Set<ReadAloudErrorCode>([
  */
 const WORKER_MOUNT_GAPS = new Set<ReadAloudErrorCode>(['source_missing', 'library_not_mounted']);
 
+function isFile(path: string): Promise<boolean> {
+  return stat(path).then(
+    (info) => info.isFile(),
+    () => false,
+  );
+}
+
 function isRetryable(error: unknown, code: ReadAloudErrorCode): boolean {
-  if (!NOT_RETRYABLE.has(code)) return true;
+  if (!NOT_RETRYABLE.has(code) || error instanceof ReadAloudLibraryUnreachableError) return true;
   return error instanceof WorkerRejectedError && WORKER_MOUNT_GAPS.has(code);
 }
 
@@ -100,8 +110,10 @@ export class ReadAloudWorkerService {
       const running = health.health.activeJobId;
       const job = running ? await this.adoptRunning(running) : await this.jobs.claimNext();
       if (!job) return;
+      // Adopting can refresh the health before it claims, and the job runs on what that refresh found.
+      const latest = running ? await this.worker.healthState() : health;
       this.activeJobId = job.id;
-      void this.process(job, health.health.device)
+      void this.process(job, latest.state === 'ok' ? latest.health : health.health)
         .catch((error: unknown) => this.logUnhandled(job, error))
         .finally(() => {
           this.activeJobId = null;
@@ -137,7 +149,8 @@ export class ReadAloudWorkerService {
     return fresh.health.activeJobId ? null : await this.jobs.claimNext();
   }
 
-  private async process(job: ReadAloudJobRow, device: string): Promise<void> {
+  private async process(job: ReadAloudJobRow, health: ReadAloudWorkerHealth): Promise<void> {
+    const device = health.device;
     const event = 'read_aloud.process_job';
     const startedAt = Date.now();
     this.logger.log(
@@ -148,9 +161,14 @@ export class ReadAloudWorkerService {
       await this.activity.record(job.id, 'info', job.stage as ReadAloudJobStage, 'claimed', null, { attempt: job.attemptCount, device });
       await this.notifier.pushUpdate(await this.jobs.updateProgress(job.id, { stage: job.stage as ReadAloudJobStage, progress: 0, device }));
       const context = await this.readAloud.resolveProcessingContext(job);
+      if (!readAloudWorkerModels(health).includes(context.request.model)) {
+        throw new ReadAloudJobError('worker_incompatible', `Update the read-aloud worker to use the ${context.request.model} speech model`);
+      }
       await this.workspace.ensure(job.id);
       const request: ReadAloudWorkerRequest = { ...context.request, maxOutputBytes: this.config.maxOutputBytes };
-      const finalState = await this.runOnWorker(job, request);
+      const finalState = await this.runOnWorker(job, request).catch(async (error: unknown) => {
+        throw await this.explainMissingSource(error, request);
+      });
       if (finalState.status === 'cancelled') {
         // A worker that is shutting down cancels its running job itself. Only a cancel someone asked
         // for ends the job; otherwise it goes back to the queue and resumes from its cached work.
@@ -158,7 +176,8 @@ export class ReadAloudWorkerService {
         throw new ReadAloudWorkerLostError('The worker stopped the job without being asked to, usually because it was shutting down');
       }
       if (finalState.status === 'failed') {
-        throw new ReadAloudJobError(finalState.errorCode ?? 'unknown', finalState.error ?? 'The read-aloud worker reported a failure');
+        const failure = new ReadAloudJobError(finalState.errorCode ?? 'unknown', finalState.error ?? 'The read-aloud worker reported a failure');
+        throw await this.explainMissingSource(failure, request);
       }
       await this.finish(job, context.user, startedAt);
     } catch (error) {
@@ -166,6 +185,18 @@ export class ReadAloudWorkerService {
     } finally {
       clearInterval(heartbeat);
     }
+  }
+
+  /**
+   * The worker calls any source it cannot find missing. When this server can still see every one of
+   * them, the book is fine and the worker has lost the library, usually through an unmounted share.
+   */
+  private async explainMissingSource(error: unknown, request: ReadAloudWorkerRequest): Promise<unknown> {
+    if (classifyReadAloudError(error) !== 'source_missing') return error;
+    for (const path of [request.epubPath, ...request.audioPaths]) {
+      if (!(await isFile(path))) return error;
+    }
+    return new ReadAloudLibraryUnreachableError(errorMessage(error));
   }
 
   /** Submits the job and follows it until the worker reports a final state. */
@@ -304,7 +335,7 @@ export class ReadAloudWorkerService {
     } catch (error) {
       throw new ReadAloudJobError(publicationErrorCode(error), errorMessage(error), { cause: error });
     }
-    const completed = await this.jobs.complete(job.id, fileId, validation.report, validation.warnings, validation.coverage);
+    const completed = await this.jobs.complete(job.id, fileId, validation.report, validation.warnings, validation.coverage, validation.sourceTracks);
     await this.workspace.remove(job.id);
     await this.activity.record(job.id, 'info', 'completed', 'published', null, { fileId, durationMs: Date.now() - startedAt });
     if (completed) {

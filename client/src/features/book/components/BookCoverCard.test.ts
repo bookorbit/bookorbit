@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { config, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import type { BookCard, ConcreteBookMediaKind, CoverAspectRatio } from '@bookorbit/types'
+import { DropdownMenu, DropdownMenuContent } from '@/components/ui/dropdown-menu'
+import BookCardHoverPanel from './BookCardHoverPanel.vue'
+import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverCard from './BookCoverCard.vue'
 
 config.global.stubs = { ...config.global.stubs, RouterLink: RouterLinkStub }
@@ -68,6 +71,7 @@ const mockBookCoverDisplayMode = ref('blurred-fit')
 const mockGridCardPrimaryLabel = ref('hidden')
 const mockGridCardSecondaryLabel = ref('hidden')
 const mockCardInfoMode = ref('hover-overlay')
+const mockBookCardPrimaryAction = ref('read')
 vi.mock('@/composables/useDisplaySettings', () => ({
   useDisplaySettings: () => ({
     cardOverlays: mockCardOverlays,
@@ -78,6 +82,7 @@ vi.mock('@/composables/useDisplaySettings', () => ({
     gridCardPrimaryLabel: mockGridCardPrimaryLabel,
     gridCardSecondaryLabel: mockGridCardSecondaryLabel,
     cardInfoMode: mockCardInfoMode,
+    bookCardPrimaryAction: mockBookCardPrimaryAction,
   }),
 }))
 
@@ -247,6 +252,7 @@ describe('BookCoverCard', () => {
     mockGridCardPrimaryLabel.value = 'hidden'
     mockGridCardSecondaryLabel.value = 'hidden'
     mockCardInfoMode.value = 'hover-overlay'
+    mockBookCardPrimaryAction.value = 'read'
     mockFetchAuthors.mockResolvedValue({
       items: [{ id: 7, name: 'Frank Herbert', sortName: null, bookCount: 1, lastAddedAt: '2024-01-01T00:00:00Z' }],
       total: 1,
@@ -270,11 +276,76 @@ describe('BookCoverCard', () => {
       expect(classes).toEqual(
         expect.arrayContaining(['opacity-0', 'pointer-events-none', 'group-hover:opacity-100', 'group-hover:pointer-events-auto']),
       )
-      expect(classes).toContain('group-focus-within:opacity-100')
+      expect(classes).toContain('group-has-[:focus-visible]:opacity-100')
+      expect(classes).not.toContain('group-focus-within:opacity-100')
     })
 
     it('is absent in selection mode', () => {
       expect(mountCard({ selectionMode: true }).find('[data-testid="grid-card-hover-overlay"]').exists()).toBe(false)
+    })
+
+    describe('focus inside the card', () => {
+      function focusDockButton(wrapper: ReturnType<typeof mountCard>, keyboard: boolean) {
+        const button = wrapper.get('[data-testid="grid-card-quick-view"]').element
+        vi.spyOn(button, 'matches').mockImplementation((selector) => selector === ':focus-visible' && keyboard)
+        button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      }
+
+      it('lights the card for keyboard focus', async () => {
+        const wrapper = mountCard()
+        focusDockButton(wrapper, true)
+        await wrapper.vm.$nextTick()
+
+        expect(wrapper.getComponent(BookCoverArtwork).props('hoverBlur')).toBe(true)
+      })
+
+      it('ignores focus a click or a returning sheet leaves behind', async () => {
+        const wrapper = mountCard()
+        focusDockButton(wrapper, false)
+        await wrapper.vm.$nextTick()
+
+        expect(wrapper.getComponent(BookCoverArtwork).props('hoverBlur')).toBe(false)
+      })
+    })
+
+    describe('while the dock menu is open', () => {
+      beforeEach(() => vi.useFakeTimers())
+      afterEach(() => vi.useRealTimers())
+
+      const cover = (wrapper: ReturnType<typeof mountCard>) => wrapper.get('.book-cover-surface--spine-fitted')
+      const panel = (wrapper: ReturnType<typeof mountCard>) => wrapper.get('[data-testid="grid-card-hover-panel"]')
+
+      function expectHeld(wrapper: ReturnType<typeof mountCard>) {
+        expect(overlay(wrapper).classes()).toContain('opacity-100')
+        expect(overlay(wrapper).classes()).not.toContain('pointer-events-none')
+        expect(panel(wrapper).classes()).not.toContain('translate-y-1')
+        expect(cover(wrapper).classes()).toContain('[transform:var(--cover-hover-transform)]')
+      }
+
+      it('holds the hovered card still until the closed menu has handed focus back', async () => {
+        const wrapper = mountCard()
+        const dockPanel = wrapper.getComponent(BookCardHoverPanel)
+
+        dockPanel.getComponent(DropdownMenu).vm.$emit('update:open', true)
+        await wrapper.vm.$nextTick()
+        expectHeld(wrapper)
+
+        dockPanel.getComponent(DropdownMenu).vm.$emit('update:open', false)
+        await wrapper.vm.$nextTick()
+        expectHeld(wrapper)
+
+        dockPanel.getComponent(DropdownMenuContent).vm.$emit('closeAutoFocus', new Event('focus'))
+        await wrapper.vm.$nextTick()
+        expectHeld(wrapper)
+
+        vi.runAllTimers()
+        await wrapper.vm.$nextTick()
+
+        expect(overlay(wrapper).classes()).toEqual(expect.arrayContaining(['opacity-0', 'pointer-events-none']))
+        expect(panel(wrapper).classes()).toContain('translate-y-1')
+        expect(cover(wrapper).classes()).not.toContain('[transform:var(--cover-hover-transform)]')
+        expect(cover(wrapper).classes()).toContain('group-hover:[transform:var(--cover-hover-transform)]')
+      })
     })
   })
 
@@ -517,11 +588,12 @@ describe('BookCoverCard', () => {
   // ── selection mode UI ─────────────────────────────────────────────────────
 
   describe('selection mode', () => {
-    it('renders selection checkbox overlay in selection mode', () => {
-      const wrapper = mountCard({ selectionMode: true })
-      // There is a selection overlay div (absolute inset-0 z-30)
-      const selectionOverlay = wrapper.find('.z-30')
-      expect(selectionOverlay.exists()).toBe(true)
+    it('offers a named selection button that emits one selection event', async () => {
+      const wrapper = mountCard({ selectionMode: true, book: makeBook({ title: 'The Orchard Clock' }) })
+      const selection = wrapper.get('button[aria-label="Select The Orchard Clock"]')
+      expect(selection.attributes('aria-pressed')).toBe('false')
+      await selection.trigger('click')
+      expect(wrapper.emitted('select')).toHaveLength(1)
     })
 
     it('shows checkmark when selected', () => {
@@ -529,6 +601,7 @@ describe('BookCoverCard', () => {
       // Check that the selection overlay has primary styling
       const selectionOverlay = wrapper.find('.z-30')
       expect(selectionOverlay.classes()).toContain('bg-primary/20')
+      expect(selectionOverlay.attributes('aria-pressed')).toBe('true')
     })
 
     it('does not show check in unselected state', () => {
@@ -627,8 +700,8 @@ describe('BookCoverCard', () => {
       mockDownloadFile.mockClear()
 
       const epubItems = wrapper.findAll('[data-testid="dropdown-item"]').filter((item) => item.text().trim() === 'EPUB e-book')
-      expect(epubItems).toHaveLength(2)
-      await epubItems[1]!.trigger('click')
+      expect(epubItems).toHaveLength(3)
+      await epubItems[2]!.trigger('click')
 
       expect(mockDownloadFile).toHaveBeenCalledWith(22)
       expect(mockExportBooks).not.toHaveBeenCalled()
@@ -643,14 +716,17 @@ describe('BookCoverCard', () => {
       await regenerate!.trigger('click')
       await flushPromises()
 
-      expect(fetchMock).toHaveBeenCalledWith('/api/v1/books/42/re-extract-cover', { method: 'POST' })
+      expect(fetchMock).toHaveBeenCalledWith('/api/v1/books/42/re-extract-cover?replaceCustom=true', expect.objectContaining({ method: 'POST' }))
       expect(mockToastError).toHaveBeenCalledWith('Could not regenerate the cover')
       expect(mockBumpVersion).not.toHaveBeenCalled()
       vi.unstubAllGlobals()
     })
 
     it('refreshes the cover after a successful regeneration', async () => {
-      vi.stubGlobal('fetch', vi.fn<() => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true }))
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<() => Promise<Response>>().mockResolvedValue(new Response(JSON.stringify({ processed: 1, updated: 1 }), { status: 201 })),
+      )
       const wrapper = mountCard({ book: makeBook({ id: 42 }) })
       const regenerate = wrapper.findAll('[data-testid="dropdown-item"]').find((item) => item.text().trim() === 'Regenerate Cover')
 
@@ -659,6 +735,30 @@ describe('BookCoverCard', () => {
 
       expect(mockBumpVersion).toHaveBeenCalledWith(42)
       expect(mockToastError).not.toHaveBeenCalled()
+      vi.unstubAllGlobals()
+    })
+
+    it('reports zero updates for the displayed audiobook slot and keeps its cover', async () => {
+      const fetchMock = vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValue(new Response(JSON.stringify({ processed: 1, updated: 0 }), { status: 201 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const book = makeBook({
+        id: 42,
+        files: [makeFile({ id: 10, format: 'epub', role: 'primary' }), makeFile({ id: 11, format: 'm4b', role: 'content' })],
+      })
+      const wrapper = mountCard({ book, mediaKind: 'audiobook' })
+      const regenerate = wrapper.findAll('[data-testid="dropdown-item"]').find((item) => item.text().trim() === 'Regenerate Cover')
+
+      await regenerate!.trigger('click')
+      await flushPromises()
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/books/42/re-extract-cover?replaceCustom=true&medium=audio',
+        expect.objectContaining({ method: 'POST' }),
+      )
+      expect(mockToastError).toHaveBeenCalledWith('No usable cover could be retrieved from the file. The cover was not changed.')
+      expect(mockBumpVersion).not.toHaveBeenCalled()
       vi.unstubAllGlobals()
     })
   })
@@ -686,7 +786,8 @@ describe('BookCoverCard', () => {
       mockCardOverlays.value = ['format']
     })
 
-    it('draws an ebook-primary book as its audiobook in an audiobook grid', async () => {
+    it.each(['read', 'peek'])('opens the audiobook in an audiobook grid with the %s action', async (action) => {
+      mockBookCardPrimaryAction.value = action
       const book = dualFormatBook('epub')
       const wrapper = mountCard({ book, mediaKind: 'audiobook' })
 
@@ -696,7 +797,11 @@ describe('BookCoverCard', () => {
       expect(wrapper.getComponent({ name: 'BookCoverArtwork' }).props('isAudio')).toBe(true)
 
       await wrapper.get('[data-testid="grid-card-primary-action"]').trigger('click')
-      expect(mockRouterPush).toHaveBeenCalledWith(expect.objectContaining({ name: 'reader', params: { bookId: 42, fileId: 11 } }))
+      expect(mockRouterPush).toHaveBeenCalledWith({
+        name: 'reader',
+        params: { bookId: 42, fileId: 11 },
+        query: action === 'peek' ? { format: 'm4b', mode: 'peek' } : { format: 'm4b' },
+      })
     })
 
     it('draws an audiobook-primary book as its ebook in an ebook grid', async () => {
@@ -823,12 +928,12 @@ describe('BookCoverCard', () => {
       expect(wrapper.text()).toContain('#3')
     })
 
-    it('marks badge as a card-click blocker and disables hit-testing on hover', () => {
+    it('leaves the pointer to the cover, with no tooltip of its own', () => {
       mockCardOverlays.value = ['series-position']
       const wrapper = mountCard({ book: makeBook({ seriesIndex: '3', seriesName: 'Dune' }) })
-      const badge = wrapper.find('[data-card-click-blocker]')
-      expect(badge.exists()).toBe(true)
-      expect(badge.classes()).toContain('group-hover:pointer-events-none')
+      const badge = wrapper.get('[data-testid="card-series-position"]')
+      expect(badge.classes()).not.toContain('pointer-events-auto')
+      expect(wrapper.text()).not.toContain('Dune #3')
     })
 
     it('shows #1.5 badge when seriesIndex is 1.5', () => {
@@ -861,16 +966,10 @@ describe('BookCoverCard', () => {
       expect(wrapper.text()).not.toContain('#2')
     })
 
-    it('tooltip content includes series name and number', () => {
-      mockCardOverlays.value = ['series-position']
-      const wrapper = mountCard({ book: makeBook({ seriesIndex: '3', seriesName: 'Sprawl' }) })
-      expect(wrapper.text()).toContain('Sprawl #3')
-    })
-
-    it('tooltip content shows only number when seriesName is null', () => {
+    it('shows the number when seriesName is null', () => {
       mockCardOverlays.value = ['series-position']
       const wrapper = mountCard({ book: makeBook({ seriesIndex: '3', seriesName: null }) })
-      expect(wrapper.text()).toContain('#3')
+      expect(wrapper.get('[data-testid="card-series-position"]').text()).toBe('#3')
     })
 
     it('names the unit of a classified position', () => {
@@ -885,7 +984,7 @@ describe('BookCoverCard', () => {
       mockCardOverlays.value = ['series-position']
       const wrapper = mountCard({ book: makeBook({ seriesIndex: '3', seriesName: 'Sprawl', seriesUnit: null }) })
 
-      expect(wrapper.text()).toContain('Sprawl #3')
+      expect(wrapper.get('[data-testid="card-series-position"]').text()).toBe('#3')
       expect(wrapper.text()).not.toContain('Vol.')
     })
 
@@ -898,13 +997,12 @@ describe('BookCoverCard', () => {
       expect(wrapper.get('[data-testid="grid-card-label-primary"]').text()).toBe('Harbor Ch. 84')
     })
 
-    it('does not open the reader when the series badge is clicked', async () => {
+    it('opens book details, not the reader, when the series badge is clicked', async () => {
       setTouchMode(false)
       mockCardOverlays.value = ['series-position']
-      const wrapper = mountCard({ book: makeBook({ seriesIndex: '3', seriesName: 'Dune' }) })
-      const badge = wrapper.find('[data-card-click-blocker]')
-      expect(badge.exists()).toBe(true)
-      await badge.trigger('click')
+      const wrapper = mountCard({ book: makeBook({ id: 42, seriesIndex: '3', seriesName: 'Dune' }) })
+      await wrapper.get('[data-testid="card-series-position"]').trigger('click')
+      expect(mockRouterPush).toHaveBeenCalledWith({ name: 'book-detail', params: { bookId: 42 } })
       expect(mockRouterPush).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'reader' }))
     })
   })

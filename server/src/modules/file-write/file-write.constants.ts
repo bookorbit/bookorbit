@@ -24,6 +24,13 @@ export function createBookWriteFieldMask(): Set<BookWritePayloadKey> {
   return new Set(BOOK_WRITE_FIELD_KEYS);
 }
 
+/**
+ * Fields a comic can hold without BookOrbit ever having stored them: a scan imports neither the page
+ * count nor the rating, and earlier versions skipped the ISBN, the tags and the ComicVine id. An empty
+ * one is therefore no sign that somebody cleared it.
+ */
+export const COMIC_FIELDS_SCANS_MISS = ['pageCount', 'rating', 'isbn13', 'tags', 'comicvineId'] as const satisfies readonly BookWritePayloadKey[];
+
 export const COMIC_INFO_PROVIDER_ID_KEYS = [
   'goodreadsId',
   'amazonId',

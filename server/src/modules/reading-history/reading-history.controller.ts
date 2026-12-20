@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Put, Query } from '@nestjs/common';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { SaveCawpileDto } from '../../common/dto/save-cawpile.dto';
 import type { RequestUser } from '../../common/types/request-user';
 import { ReadingHistoryPeriodQueryDto, ReadingHistoryQueryDto, UpdateReadRatingDto } from './dto/reading-history-query.dto';
 import { ReadingHistoryService } from './reading-history.service';
@@ -28,6 +29,16 @@ export class ReadingHistoryController {
   @Patch(':attemptId/rating')
   setRating(@CurrentUser() user: RequestUser, @Param('attemptId', ParseIntPipe) attemptId: number, @Body() dto: UpdateReadRatingDto) {
     return this.service.setRating(user, attemptId, dto.rating);
+  }
+
+  @Put(':attemptId/cawpile')
+  saveCawpile(@CurrentUser() user: RequestUser, @Param('attemptId', ParseIntPipe) attemptId: number, @Body() dto: SaveCawpileDto) {
+    return this.service.saveCawpile(user, attemptId, dto);
+  }
+
+  @Delete(':attemptId/cawpile')
+  removeCawpile(@CurrentUser() user: RequestUser, @Param('attemptId', ParseIntPipe) attemptId: number) {
+    return this.service.removeCawpile(user, attemptId);
   }
 
   @Delete(':attemptId')

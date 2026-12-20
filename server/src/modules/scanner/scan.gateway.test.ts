@@ -1,4 +1,5 @@
 import type { BookMergedEvent, BookMissingEvent, BookTransferredEvent, CoverRefreshedEvent, ScanProgressEvent } from '@bookorbit/types';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
 
 import { ACHIEVEMENT_EVENT_BOOK_PROGRESS_CHANGED, AchievementEventsService } from '../achievement/achievement-events.service';
@@ -12,6 +13,7 @@ function makeGateway() {
   const scopeRepo = { findGrantedLevel: vi.fn().mockResolvedValue(null) };
   const achievementEvents = new AchievementEventsService();
   const appConfiguration = { appUrl: 'http://localhost:6263' };
+  const bookChanges = new BookChangesService();
   const gateway = new ScanGateway(
     new AuthenticatorService(jwtService as never, authService as never) as any,
     scanJobStore as any,
@@ -19,8 +21,10 @@ function makeGateway() {
     achievementEvents,
     new LibraryScopeService(scopeRepo as any),
     appConfiguration as any,
+    undefined,
+    bookChanges,
   );
-  return { gateway, jwtService, authService, scanJobStore, scopeRepo, achievementEvents };
+  return { gateway, jwtService, authService, scanJobStore, scopeRepo, achievementEvents, bookChanges };
 }
 
 const reader = { id: 42, username: 'reader', isSuperuser: false };
@@ -58,6 +62,58 @@ describe('emitBookMissing', () => {
     gateway['server'] = undefined as any;
 
     expect(() => gateway.emitBookMissing({ libraryId: 1, bookIds: [1] })).not.toThrow();
+  });
+});
+
+// ── books:changed ─────────────────────────────────────────────────────────────
+
+describe('emitBooksChanged', () => {
+  it('reaches each library and reader room once, with no book data', () => {
+    const { gateway } = makeGateway();
+    const { server, to, emit } = mockServer();
+    gateway['server'] = server as any;
+
+    gateway.emitBooksChanged({ libraryIds: [7, 8], userIds: [42] });
+
+    expect(to).toHaveBeenCalledExactlyOnceWith(['library:7', 'library:8', 'user:42']);
+    expect(emit).toHaveBeenCalledExactlyOnceWith('books:changed');
+  });
+
+  it('reaches every client when the change concerns everyone', () => {
+    const { gateway } = makeGateway();
+    const { server, to, emit } = mockServer();
+    gateway['server'] = server as any;
+
+    gateway.emitBooksChanged('everyone');
+
+    expect(to).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledExactlyOnceWith('books:changed');
+  });
+
+  // An empty room list means "everyone" to socket.io, which is the opposite of nobody.
+  it('reaches nobody when there is no room to tell', () => {
+    const { gateway } = makeGateway();
+    const { server, to, emit } = mockServer();
+    gateway['server'] = server as any;
+
+    gateway.emitBooksChanged({ libraryIds: [], userIds: [] });
+
+    expect(to).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+});
+
+describe('hasClients', () => {
+  it('counts connected sockets, and nobody when no socket server is running', () => {
+    const { gateway } = makeGateway();
+    gateway['server'] = { sockets: new Map([['sock-1', {}]]) } as any;
+    expect(gateway.hasClients()).toBe(true);
+
+    gateway['server'] = { sockets: new Map() } as any;
+    expect(gateway.hasClients()).toBe(false);
+
+    gateway['server'] = undefined as any;
+    expect(gateway.hasClients()).toBe(false);
   });
 });
 
@@ -412,5 +468,17 @@ describe('remaining emit methods', () => {
     gateway.emitBookMerged({ libraryId: 3, targetBookId: 2, sourceBookIds: [4] });
 
     expect(to).toHaveBeenCalledWith(['library:3']);
+  });
+
+  // A change named by its books finds only the library they are in now, so a move and a merge name the ones they left.
+  it('announces a transfer and a merge as a change to every library they touched', () => {
+    const { gateway, bookChanges } = makeGateway();
+    const heard = vi.fn();
+    bookChanges.listen(heard);
+
+    gateway.emitBookTransferred({ fromLibraryId: 3, toLibraryId: 8, bookIds: [1] });
+    gateway.emitBookMerged({ libraryId: 3, targetBookId: 2, sourceBookIds: [4, 5], sourceLibraryIds: [8, 3] });
+
+    expect(heard.mock.calls).toEqual([[{ libraryIds: [3, 8] }], [{ libraryIds: [3, 8] }]]);
   });
 });

@@ -1,4 +1,4 @@
-import type { ReleaseCandidateItem } from '@bookorbit/types'
+import type { ReleaseCandidateItem, ReleaseSeriesEntry } from '@bookorbit/types'
 
 import { formatLanguageName } from '@/i18n/formatters'
 
@@ -25,6 +25,24 @@ export function formatKey(value: string | null): string | null {
 /** Every format the release claims, in the order the server put them: preferred ones first. */
 export function formatKeys(release: ReleaseCandidateItem): string[] {
   return release.formats.map((value) => value.toUpperCase())
+}
+
+/** One book of a series reads "#3"; a pack's "1-16, 13.5" is a range and reads as written. */
+export function isSingleSeriesPosition(position: string | null): boolean {
+  return position !== null && /^\d+(?:\.\d+)?$/.test(position)
+}
+
+/**
+ * The series as a row shows it and as the filter keys it. Source data rather than a sentence, so
+ * it needs no translation: the name as the source wrote it and the position after it.
+ */
+export function seriesLabel(entry: ReleaseSeriesEntry): string {
+  if (entry.position === null) return entry.name
+  return isSingleSeriesPosition(entry.position) ? `${entry.name} #${entry.position}` : `${entry.name} ${entry.position}`
+}
+
+export function seriesKeys(release: ReleaseCandidateItem): string[] {
+  return release.series.map(seriesLabel)
 }
 
 export interface ReleaseFacet {

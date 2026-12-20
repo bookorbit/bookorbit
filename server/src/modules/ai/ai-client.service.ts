@@ -16,6 +16,7 @@ import { AiLimiterAbortedError, AiLimiterService } from './ai-limiter';
 import { aiMonthKey } from './ai-month';
 import { AI_MAX_RESPONSE_BYTES, AiHttpService, AiNetworkError, classifyAiNetworkError, type AiHttpResponse } from './ai-network';
 import { aiProviderTarget } from './ai-provider-target';
+import { AiQuotaService, isQuotaWait } from './ai-quota.service';
 import { scrubSecrets } from './ai-scrub';
 import { AiSettingsService, type AiSettingsSnapshot } from './ai-settings.service';
 import { readSseEvents } from './ai-sse';
@@ -24,8 +25,10 @@ import { readSseEvents } from './ai-sse';
 export const AI_RETRY_DELAYS_MS = [5_000, 20_000, 60_000, 120_000];
 /** Tries per request for errors that may pass by themselves. */
 export const AI_MAX_TRIES = AI_RETRY_DELAYS_MS.length + 1;
-/** A `retry-after` longer than this gives up instead of waiting. */
-const MAX_RETRY_AFTER_SECONDS = 600;
+/** Enough of a provider's error to tell throttling from a refused parameter. */
+const PROVIDER_MESSAGE_LOG_LENGTH = 300;
+/** Outcomes that mean the provider took the request, so any quota wait on the model is over. */
+const ANSWERED: ReadonlySet<AiUsageOutcome> = new Set(['ok', 'length', 'refused', 'filtered', 'invalid-json']);
 /** Every attempt of one request, retries of all kinds together; a backstop against loops. */
 const MAX_ATTEMPTS = 12;
 /** A conservative token count for text: three bytes of UTF-8 per token. */
@@ -78,7 +81,10 @@ interface Run {
   lengthRetried: boolean;
   repaired: boolean;
   transientFailures: number;
-  lastTransient: { failure: AiFailureCode; message: string } | null;
+  /** `quota`: the provider named a used-up quota without saying when it resets. */
+  lastTransient: { failure: AiFailureCode; message: string; quota?: boolean } | null;
+  /** A quota wait stood on this connection and model when the request began; any answer ends it. */
+  quotaWait: boolean;
   secrets: string[];
   host: string;
   /** Tries for errors that may pass, and the waits between them. */
@@ -95,7 +101,8 @@ interface Run {
  *
  * Errors that need the admin (a rejected key, no credit, a wrong URL) are not retried: the
  * connection is marked failing and the caller gets a typed error to pause on. Errors that may pass
- * (5xx, timeouts, 429) are retried with backoff, then reported as `provider-down`.
+ * (5xx, timeouts, 429) are retried with backoff, then reported as `provider-down`. A used-up quota
+ * is neither: the wait is recorded for the connection and model, and the caller gets `quota`.
  */
 @Injectable()
 export class AiClient {
@@ -115,6 +122,7 @@ export class AiClient {
     private readonly http: AiHttpService,
     private readonly bridge: AiJobsBridge,
     private readonly events: AiEventsService,
+    private readonly quota: AiQuotaService,
   ) {}
 
   /** The connection, model and terms a slot uses now; a job records this at start. */
@@ -179,6 +187,7 @@ export class AiClient {
       (await this.resolveSlot(request.slot, settings));
     const connection = (await this.connections.resolve(choice.connectionId)) as ResolvedAiConnection & { id: number };
     const target = aiProviderTarget(connection);
+    const quotaWait = (await this.quota.find(connection.id, choice.model)) !== null;
     return {
       request,
       choice,
@@ -194,6 +203,7 @@ export class AiClient {
       repaired: false,
       transientFailures: 0,
       lastTransient: null,
+      quotaWait,
       secrets: AiConnectionService.secretsOf(target),
       host: hostOf(connection.baseUrl),
       transientLimit: interactive ? AI_STREAM_TRIES : AI_MAX_TRIES,
@@ -477,7 +487,7 @@ export class AiClient {
     const message = scrubSecrets(error.message, run.secrets);
     const details: AiErrorDetails = { connectionId: run.connection.id, providerMessage: message };
     const usage = { input: 0, output: 0, reasoning: 0, cached: 0 };
-    const record = (outcome: AiUsageOutcome) => this.record(run, attempt, outcome, usage, null, response.durationMs, error.status);
+    const record = (outcome: AiUsageOutcome) => this.record(run, attempt, outcome, usage, null, response.durationMs, error.status, message);
 
     switch (error.kind) {
       case 'bad-parameter': {
@@ -500,18 +510,18 @@ export class AiClient {
       }
       case 'rate-limited': {
         await record('rate-limited');
-        run.lastTransient = { failure: 'rate-limited', message: 'The provider kept answering 429 Too Many Requests' };
-        if (error.retryAfterSeconds === undefined) return { retry: true, transient: 'rate-limited', delayMs: this.backoff(run) };
-        if (error.retryAfterSeconds > MAX_RETRY_AFTER_SECONDS) {
-          await this.markFailing(run, 'rate-limited', `The provider asked to wait ${error.retryAfterSeconds} seconds`);
-          throw new AiError('provider-down', 'The provider asked to wait longer than BookOrbit waits', {
-            ...details,
-            failure: 'rate-limited',
-            retryAfterSeconds: error.retryAfterSeconds,
-          });
-        }
+        const wait = error.resetAfterSeconds ?? error.retryAfterSeconds;
+        // Waiting out a used-up quota here would hold the connection, Ask the Book included, for hours.
+        if (wait !== undefined && isQuotaWait(wait)) return await this.quotaRefused(run, wait, message, details);
+        run.lastTransient = {
+          failure: 'rate-limited',
+          message:
+            error.status === 429 ? 'The provider kept answering 429 Too Many Requests' : `The provider kept answering ${error.status}: ${message}`,
+          ...(error.quota ? { quota: true } : {}),
+        };
+        if (wait === undefined) return { retry: true, transient: 'rate-limited', delayMs: this.backoff(run) };
         // The whole connection waits, not only this request; the next acquire waits with it.
-        this.limiters.for(run.connection.id).hold(error.retryAfterSeconds * 1000);
+        this.limiters.for(run.connection.id).hold(wait * 1000);
         return { retry: true, transient: 'rate-limited' };
       }
       case 'server':
@@ -575,9 +585,33 @@ export class AiClient {
 
   private async giveUp(run: Run): Promise<never> {
     const last = run.lastTransient ?? { failure: 'unreachable' as const, message: 'The provider could not be reached' };
+    if (last.quota) return await this.quotaRefused(run, null, last.message, { connectionId: run.connection.id });
     // Two quick tries for one reader say little about the connection; builds keep that judgement.
     if (!run.interactive) await this.markFailing(run, last.failure, last.message);
     throw new AiError('provider-down', last.message, { connectionId: run.connection.id, failure: last.failure });
+  }
+
+  /**
+   * The provider said this model's quota is used up. A stated reset is recorded whoever asked; an
+   * unstated one only for work in the background, since two quick tries for one reader say little.
+   */
+  private async quotaRefused(run: Run, resetAfterSeconds: number | null, message: string, details: AiErrorDetails): Promise<never> {
+    if (resetAfterSeconds !== null || !run.interactive) {
+      try {
+        const wait = await this.quota.record(run.connection.id, run.choice.model, { resetAfterSeconds, message: message || null });
+        details = { ...details, quotaUntil: wait.until.toISOString() };
+      } catch (err) {
+        this.logger.error(
+          `[ai-quota] [fail] connection=${run.connection.id} model=${sanitizeLogValue(run.choice.model)} errorClass=${err instanceof Error ? err.name : 'Error'} - Could not record the quota wait`,
+        );
+      }
+    }
+    const when = resetAfterSeconds === null ? '' : `; it resets in about ${Math.ceil(resetAfterSeconds / 60)} minutes`;
+    throw new AiError('quota', `The provider's quota is used up${when}`, {
+      ...details,
+      failure: 'quota',
+      ...(resetAfterSeconds !== null ? { retryAfterSeconds: resetAfterSeconds } : {}),
+    });
   }
 
   /** The delay before the next try after this many transient failures (counting the one just had). */
@@ -633,6 +667,7 @@ export class AiClient {
     cost: number | null,
     durationMs: number,
     status?: number,
+    providerMessage?: string,
   ): Promise<void> {
     const { request, choice, connection } = run;
     run.spent.usage = {
@@ -666,7 +701,18 @@ export class AiClient {
         `[ai-client] [ledger] feature=${sanitizeLogValue(request.feature)} outcome=${outcome} - Could not record usage: ${sanitizeLogValue(err instanceof Error ? err.message : String(err))}`,
       );
     }
-    const line = `[ai-client] [attempt] host=${sanitizeLogValue(run.host)} model=${sanitizeLogValue(choice.model)} attempt=${attempt.number} outcome=${outcome}${status ? ` status=${status}` : ''} input=${usage.input} output=${usage.output} durationMs=${Math.round(durationMs)} - Request finished`;
+    if (run.quotaWait && ANSWERED.has(outcome)) {
+      run.quotaWait = false;
+      await this.quota
+        .clear(connection.id, choice.model)
+        .catch((err: unknown) =>
+          this.logger.error(
+            `[ai-quota] [fail] connection=${connection.id} errorClass=${err instanceof Error ? err.name : 'Error'} - Could not clear the quota wait`,
+          ),
+        );
+    }
+    const error = providerMessage ? ` error="${sanitizeLogValue(providerMessage, PROVIDER_MESSAGE_LOG_LENGTH)}"` : '';
+    const line = `[ai-client] [attempt] host=${sanitizeLogValue(run.host)} model=${sanitizeLogValue(choice.model)} attempt=${attempt.number} outcome=${outcome}${status ? ` status=${status}` : ''} input=${usage.input} output=${usage.output} durationMs=${Math.round(durationMs)}${error} - Request finished`;
     if (outcome === 'ok') this.logger.debug(line);
     else this.logger.warn(line);
   }

@@ -6,8 +6,10 @@ import type { BookFileWriteField, WriteResult } from "./file-write";
 import type { CustomMetadataBookValue } from "./custom-metadata";
 import type { CoverAspectRatio } from "./library";
 import { DEFAULT_FORMAT_PRIORITY } from "./library";
+import type { BookIssue, SeriesKind } from "./periodical";
 import type { SeriesIndex } from "./series-index";
 import type { SeriesUnit } from "./series-unit";
+import type { SortTextSource } from "./title-order";
 import type { EpubMediaOverlayCapability } from "./epub";
 import { READ_ALONG_FORMAT_PRIORITY } from "./format-priority";
 
@@ -94,6 +96,8 @@ export type ReadingAttempt = {
   /** This read's own stars; null when unrated. */
   rating: number | null;
   ratingExact?: number | null;
+  /** This read's own CAWPILE scores; null when it has none, absent from servers without `cawpile-ratings`. */
+  cawpile?: import("./cawpile").CawpileRating | null;
   totalSessions: number;
   totalSeconds: number;
   createdAt: string;
@@ -216,6 +220,8 @@ export type BookSeriesMembership = {
   displayOrder: number;
   /** Series-level, shared by every book in the series and by every user. */
   expectedBookCount: number | null;
+  /** `periodical` when the series is a magazine and the book one of its issues. Absent from servers without `magazines`. */
+  kind?: SeriesKind;
 };
 
 export type BookCard = {
@@ -266,8 +272,14 @@ export type BookCard = {
   tags: string[];
   customMetadata: CustomMetadataBookValue[];
   collapsedSeries?: import("./series-collapse").CollapsedSeriesInfo;
+  /** The issue this book is, when it is in a magazine: the one a series page lists, else the first. Sent only by servers with `magazines`. */
+  issue?: BookIssue;
+  /** The name of an undated issue's file, which is all that tells it apart. Sent with `issue`. */
+  issueFileName?: string;
   /** Present when the book is linked with others the viewer can see. Sent only by servers with `book-links`. */
   linked?: import("./book-link").BookCardLinkInfo;
+  /** `true` when a file of the book has a built story guide. Absent, never `false`, otherwise. Sent only by servers with `story-guide-counts`. */
+  hasStoryGuide?: true;
 };
 
 export type BookDetailFile = {
@@ -314,6 +326,9 @@ export type ReadAloudProgressSync = {
   koreaderDownloadAvailable: boolean;
 };
 
+/** Returned only for an opted-in book detail request when sync status requires a separate read. */
+export type BookDetailReadAloudSyncDeferral = { readAloudSyncDeferred?: true };
+
 export type BookFileWriteDisabledReason =
   "library_disabled" | "no_primary_file" | "format_not_supported" | "format_disabled" | "file_exceeds_size_limit";
 
@@ -349,6 +364,12 @@ export type BookDetail = {
   addedAt: string;
   updatedAt: string | null;
   title: string | null;
+  /** The text Library Order files the book under, equal to the title when nothing moves. Absent from servers without `title-sorting`. */
+  sortTitle?: string | null;
+  /** Where `sortTitle` came from. Absent from servers without `title-sorting`. */
+  sortTitleSource?: SortTextSource;
+  /** The language whose article rules generated `sortTitle`, set only while the source is automatic and a language has rules. */
+  sortTitleLanguage?: string | null;
   subtitle: string | null;
   description: string | null;
   isbn10: string | null;
@@ -365,6 +386,8 @@ export type BookDetail = {
   rating: number | null;
   /** Fractional personal rating when present. Fall back to rating. */
   ratingExact?: number | null;
+  /** The caller's CAWPILE scores beside `rating`; null when none, absent from servers without `cawpile-ratings`. */
+  cawpile?: import("./cawpile").CawpileRating | null;
   personalNote: string | null;
   personalNoteUpdatedAt: string | null;
   communityRatings: BookCommunityRating[];
@@ -414,6 +437,8 @@ export type BookDetail = {
   editionName?: string | null;
   /** The work's first publication year, which this edition's `publishedYear` may be later than. Sent like `editionName`. */
   originalPublishedYear?: number | null;
+  /** The issue this book is, when it is in a magazine. Sent only by servers with `magazines`. */
+  issue?: BookIssue;
 };
 
 export type BookCoverSlot = {
@@ -517,22 +542,29 @@ export type BooksPage = {
   size: number;
   /** Books behind the cards, set when a collapse flag folded any together. Equals `total` otherwise. */
   bookTotal?: number;
+  /** `bookTotal` with linked editions counted once, set when the listing folds them (`collapseLinked`). */
+  workTotal?: number;
 };
 
 export type BookFormatFacet = {
   format: BookFilterFormat;
   count: number;
+  /** `count` with linked editions counted once. */
+  workCount: number;
 };
 
 /**
  * Counts for a library's browse header, from the same query as its listing. `total` and the
  * format counts are books, never collapsed-series cards. A format counts every book holding a
  * file in it, which is how the `format` filter matches, and it is counted without the root-level
- * format rule so picking one format still shows the others.
+ * format rule so picking one format still shows the others. The work counts are the same with
+ * linked editions counted once, as a listing with `collapseLinked` shows them.
  */
 export type LibraryBookFacets = {
   total: number;
   libraryTotal: number;
+  workTotal: number;
+  libraryWorkTotal: number;
   formats: BookFormatFacet[];
 };
 
@@ -548,6 +580,9 @@ export type BookRecommendation = {
   readStatus: UserBookStatus | null;
   isAudiobook?: boolean;
   isComic?: boolean;
+  /** The issue a similar book is of the magazine in `seriesName`. Both absent for any other book, and from servers that predate them. */
+  issue?: BookIssue;
+  seriesName?: string;
 };
 
 /** A recommendation row before a user's read status is attached, for lookups that have no user in scope. */
@@ -566,6 +601,8 @@ export type SeriesBookRecommendation = {
   readStatus: UserBookStatus | null;
   isAudiobook?: boolean;
   isComic?: boolean;
+  /** Set when the series is a magazine. */
+  issue?: BookIssue;
 };
 
 export type CoverSearchResult = {

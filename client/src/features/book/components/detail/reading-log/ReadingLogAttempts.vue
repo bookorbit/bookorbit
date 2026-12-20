@@ -2,11 +2,14 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight, Check, Pencil, Plus, RotateCcw, Trash2, X } from '@lucide/vue'
-import type { ReadingAttempt, ReadingAttemptOutcome } from '@bookorbit/types'
+import type { ReadingAttempt, ReadingAttemptOutcome, SaveCawpileRequest } from '@bookorbit/types'
 import { READING_ATTEMPT_OUTCOMES } from '@bookorbit/types'
 import { formatDate } from '@/i18n/formatters'
 import type { ReadingAttemptDraft } from '@/features/book/composables/useReadingAttempts'
+import { useCawpileSetting } from '@/features/book/composables/useCawpileSetting'
+import type { CawpilePersist } from '@/features/book/lib/cawpile'
 import { compareReadingOrder } from '@/features/book/lib/reading-attempt-order'
+import CawpileRatingControl from '@/features/book/components/cawpile/CawpileRatingControl.vue'
 import HistoryStars from '@/features/reading-history/components/HistoryStars.vue'
 
 const props = defineProps<{
@@ -16,6 +19,9 @@ const props = defineProps<{
   error: string | null
   canManage: boolean
   bookId: number
+  persistCawpile?: (attemptId: number, request: SaveCawpileRequest | null) => Promise<boolean>
+  /** Reads whose stars or CAWPILE scores are being saved; their stars and chip wait together. */
+  ratingBusyIds?: ReadonlySet<number>
 }>()
 
 const emit = defineEmits<{
@@ -26,6 +32,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { enabled: cawpileEnabled } = useCawpileSetting()
 
 const addOpen = ref(false)
 const rereadOpen = ref(false)
@@ -142,6 +149,21 @@ function handleDeleteClick(attempt: ReadingAttempt) {
 
 function handleRate(attempt: ReadingAttempt, rating: number | null) {
   emit('rate', attempt.id, rating)
+}
+
+// One stable function per read, so a row's chip is not handed a new prop on every render.
+const cawpilePersists = new Map<number, CawpilePersist>()
+function cawpilePersistFor(attemptId: number): CawpilePersist {
+  let persist = cawpilePersists.get(attemptId)
+  if (!persist) {
+    persist = (request) => props.persistCawpile?.(attemptId, request) ?? Promise.resolve(false)
+    cawpilePersists.set(attemptId, persist)
+  }
+  return persist
+}
+
+function isRatingBusy(attemptId: number): boolean {
+  return props.ratingBusyIds?.has(attemptId) ?? false
 }
 
 const historyRoute = computed(() => ({ name: 'reading-history', query: { book: String(props.bookId), year: 'all' } }))
@@ -335,8 +357,28 @@ defineExpose({ openAddForm })
               <span class="font-medium text-foreground">{{ formatDuration(attempt.totalSeconds) }}</span>
             </template>
           </p>
+          <div
+            v-if="attempt.outcome && cawpileEnabled && persistCawpile"
+            class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1"
+            data-test="attempt-rating-line"
+          >
+            <HistoryStars
+              interactive
+              :rating="attempt.ratingExact ?? attempt.rating"
+              :size="11"
+              :busy="isRatingBusy(attempt.id)"
+              @rate="handleRate(attempt, $event)"
+            />
+            <CawpileRatingControl
+              size="sm"
+              :cawpile="attempt.cawpile"
+              :stars="attempt.ratingExact ?? attempt.rating"
+              :disabled="isRatingBusy(attempt.id)"
+              :persist="cawpilePersistFor(attempt.id)"
+            />
+          </div>
           <HistoryStars
-            v-if="attempt.outcome"
+            v-else-if="attempt.outcome"
             class="mt-1"
             interactive
             :rating="attempt.ratingExact ?? attempt.rating"

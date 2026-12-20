@@ -72,7 +72,11 @@ const { onActivity, elapsedMinutes } = useReadingSession(
   { trackingEnabled },
 )
 const progress = useReaderProgress(props.bookId, props.fileId, elapsedMinutes, 0, { trackingEnabled })
-const { pageCount, bookTitle, seriesId, loading, error, pageUrl, thumbnailUrl, load } = useCbz(props.fileId, props.bookId, props.source ?? 'cbz')
+const { pageCount, bookTitle, seriesId, isIssue, loading, error, pageUrl, thumbnailUrl, load } = useCbz(
+  props.fileId,
+  props.bookId,
+  props.source ?? 'cbz',
+)
 const {
   fitMode,
   viewMode,
@@ -1025,7 +1029,7 @@ async function initializeReader() {
       currentPage.value = spreadLayout.value.anchorForPage(currentPage.value)
     }
 
-    if (seriesFlowEnabled.value) void loadNextBook(seriesId.value, props.bookId)
+    if (seriesFlowEnabled.value) void loadNextBook(seriesId.value, props.bookId, isIssue.value ? null : 'cbx')
     void loadComicNotes()
 
     readerReady = true

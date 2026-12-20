@@ -131,7 +131,7 @@ describe('AddToCollectionSheet', () => {
   })
 
   it('adds books when clicking a non-member collection and emits done on close', async () => {
-    fetchCollectionsWithMembershipMock.mockResolvedValue([makeCollection({ id: 2, name: 'Queue', memberCount: 0, bookCount: 4 })])
+    fetchCollectionsWithMembershipMock.mockResolvedValue([makeCollection({ id: 2, name: 'Queue', memberCount: 0, bookCount: 6, workCount: 4 })])
     addBooksToCollectionMock.mockResolvedValue(makeCollection({ id: 2, name: 'Queue' }))
 
     const wrapper = mountSheet()

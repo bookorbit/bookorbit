@@ -160,6 +160,11 @@ const overlayOptions = computed<{ key: CardOverlayKey; label: string; hint: stri
     label: t('settings.appearance.bookCovers.overlays.lockStatus.label'),
     hint: t('settings.appearance.bookCovers.overlays.lockStatus.hint'),
   },
+  {
+    key: 'story-guide',
+    label: t('settings.appearance.bookCovers.overlays.storyGuide.label'),
+    hint: t('settings.appearance.bookCovers.overlays.storyGuide.hint'),
+  },
 ])
 
 // One book in three formats, so every style has something to fold; sample data like the placeholder books.

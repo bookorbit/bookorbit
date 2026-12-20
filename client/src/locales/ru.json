@@ -19,6 +19,10 @@
     "show": "Показать",
     "hide": "Скрыть",
     "undo": "Отменить",
+    "appStores": {
+      "appStore": "Скачать в App Store",
+      "googlePlay": "Скачайте в Google Play"
+    },
     "pagination": {
       "label": "Нумерация страниц",
       "pageOf": "Страница {page} из {totalPages}",
@@ -26,6 +30,18 @@
       "nextPage": "Следующая страница",
       "goToPage": "Перейти на страницу {page}"
     }
+  },
+  "discover": {
+    "settings": {
+      "enable": "Включить обнаружение",
+      "sources": "Источники",
+      "audible": "Идентификатор Audible",
+      "audibleHint": "Связанные аудиокниги из каталога Audible.",
+      "book": "Подробности о книге",
+      "dashboard": "Панель"
+    },
+    "muteSeries": "Скрыть эту серию",
+    "setAside": "Не использовать"
   },
   "settings": {
     "privacySharing": {
@@ -5521,6 +5537,17 @@
       "notShownAgain": "Эта ссылка больше не будет показана."
     },
     "userForm": {
+      "permissionLabels": {
+        "library_download": "Скачать книги",
+        "library_upload": "Загрузить книги",
+        "library_edit_metadata": "Изменить метаданные",
+        "library_delete_books": "Удалить книги",
+        "library_merge_books": "Объединить книги",
+        "book_request_access": "Запросить книги",
+        "book_request_self_fulfill": "Скачать книги напрямую",
+        "manage_users": "Управление пользователями",
+        "view_audit_log": "Просмотр журнала аудита"
+      },
       "editUser": "Изменить пользователя",
       "createUser": "Создать пользователя",
       "createSharedAccount": "Создать общую учетную запись",
@@ -5878,7 +5905,8 @@
         "webReader": "Веб-ридер",
         "koreader": "KOReader",
         "pdf": "PDF",
-        "kobo": "Kobo"
+        "kobo": "Kobo",
+        "page": "По страницам"
       },
       "status": {
         "exact": "Точное совпадение",
@@ -5949,7 +5977,8 @@
         "syncKoboBody": "Отметки, сделанные на устройстве, поступают при следующей синхронизации.",
         "syncKoreader": "Синхронизация KOReader",
         "syncKoreaderBody": "Плагин загружает аннотации с их позициями.",
-        "goToLibrary": "Перейти в библиотеку"
+        "goToLibrary": "Перейти в библиотеку",
+        "importFile": "Импортировать файл"
       },
       "toast": {
         "movedToTrash": "Перемещено в корзину",
@@ -12603,9 +12632,7 @@
     "common": {
       "failedToLoad": "Не удалось загрузить",
       "retry": "Повторить",
-      "untitled": "Без названия",
-      "cover": "Обложка",
-      "bookCover": "Обложка книги"
+      "untitled": "Без названия"
     },
     "libraryLoad": {
       "errorTitle": "Не удается загрузить ваши библиотеки",
@@ -12624,25 +12651,12 @@
       }
     },
     "settings": {
-      "title": "Настроить панель",
-      "preferencesTitle": "Настройки главной панели",
-      "tabs": {
-        "widgets": "Виджеты",
-        "shelves": "Полки"
-      },
       "widgetNames": {
         "readingStreak": "Серия чтения",
         "currentlyReading": "Читаю сейчас",
         "readingGoal": "Цель чтения",
-        "readingDna": "Читательский портрет",
         "monthlyChallenge": "Челлендж месяца",
-        "highlightOfTheDay": "Цитата дня",
-        "neglectedGems": "Забытые жемчужины",
-        "readingRhythm": "Ритм чтения",
-        "diversityScore": "Разнообразие чтения",
-        "libraryOverview": "Обзор библиотеки",
-        "yearProjection": "Прогноз года",
-        "longWait": "Давно ждут прочтения"
+        "highlightOfTheDay": "Цитата дня"
       },
       "shelfNames": {
         "recentlyAdded": "Недавно добавленные",
@@ -12670,21 +12684,12 @@
         "title": "Библиотеки для главной панели",
         "description": "Выберите, какие библиотеки предоставляют книги и данные для чтения на этой панели управления.",
         "allLibraries": "Все доступные библиотеки",
-        "summaryNone": "Библиотеки не выбраны",
-        "summaryCount": "{count, plural, one {# библиотека} other {# библиотек} few {# библиотек} many {# библиотек}}",
         "required": "Выберите хотя бы одну библиотеку."
       },
       "shelfRows": {
         "label": "Ряды книг",
-        "option": "{count, plural, one {Один ряд книг} other {# рядов книг} few {# рядов книг} many {# рядов книг}}",
-        "hint": "Укажите, сколько рядов книг показывать на каждой полке. На узких экранах отображается не более двух."
-      },
-      "reorderHintWidget": "Перетащите для переупорядочения. Переключите, чтобы показать или скрыть виджет.",
-      "reorderHintShelf": "Перетащите для переупорядочения. Переключите, чтобы показать или скрыть полку.",
-      "smartScope": "Умный список",
-      "noSmartScopes": "Пока нет умных списков. Создайте список на боковой панели.",
-      "addShelf": "Добавить полку",
-      "resetToDefaults": "Сброс по умолчанию"
+        "option": "{count, plural, one {Один ряд книг} other {# рядов книг} few {# рядов книг} many {# рядов книг}}"
+      }
     },
     "welcome": {
       "emptyTitle": "Ваша библиотека пуста",
@@ -12696,100 +12701,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Сейчас читается",
-        "empty": "Нет читаемых книг. Начните читать книгу, чтобы увидеть ее здесь.",
-        "continueReading": "Продолжить чтение"
-      },
-      "diversityScore": {
-        "title": "Оценка разнообразия",
-        "notEnoughData": "Прочитайте по крайней мере 3 книги, чтобы увидеть свой рейтинг разнообразия",
-        "booksAnalyzed": "{count, plural, =0 {Книги не проанализированы} one {# книга проанализирована} few {# книг проанализирована} many {# книг проанализирована} other {# книг проанализирована}}",
-        "subScores": {
-          "genre": "Жанр",
-          "author": "Автор",
-          "era": "Эра",
-          "language": "Lang"
-        }
+        "empty": "Нет читаемых книг. Начните читать книгу, чтобы увидеть ее здесь."
       },
       "highlightOfTheDay": {
         "title": "Цитата дня",
         "empty": "Выделите абзацы в книге, чтобы увидеть их здесь"
       },
-      "libraryOverview": {
-        "title": "Обзор библиотеки",
-        "empty": "Ваша библиотека пуста. Добавьте несколько книг, чтобы начать.",
-        "addedThisYear": "+{count} добавлено в этом году",
-        "stats": {
-          "books": "Книги",
-          "authors": "Авторы",
-          "series": "Серии",
-          "storage": "Хранилище"
-        }
-      },
-      "longWait": {
-        "title": "Давно ждут прочтения",
-        "empty": "В очереди нет книг - вы уже начали читать все!",
-        "daysWaiting": "дней в ожидании",
-        "pages": "{count, plural, =0 {нет страниц} one {# страница} few {# страницы} many {# страницы} other {# страницы}}",
-        "startReading": "Начать чтение"
-      },
-      "monthlyChallenge": {
-        "title": "Челлендж месяца",
-        "complete": "Завершено!"
-      },
-      "neglectedGems": {
-        "title": "Забытые жемчужины",
-        "empty": "Все книги с высокой оценкой уже прочитаны!",
-        "rating": "{rating}/5",
-        "daysWaiting": "Ожидает {count}",
-        "queued": "В очереди",
-        "addToQueue": "Добавить в очередь",
-        "shuffle": "Перемешать"
-      },
-      "readingDna": {
-        "title": "Читательский портрет",
-        "notEnoughData": "Прочитайте не менее 5 книг, чтобы открыть свой читательский профиль",
-        "basedOn": "{count, plural, =0 {На основе нет книг} one {На основе # книги} few {На основе # книг} many {На основе # книг} other {На основе # книг}}",
-        "traits": {
-          "length": "Длина",
-          "variety": "Разнообразие",
-          "rhythm": "Ритм",
-          "time": "Время",
-          "speed": "Скорость"
-        }
-      },
       "readingGoal": {
-        "title": "Цель чтения {year}",
-        "setGoalPrompt": "Задайте цель чтения, чтобы отслеживать прогресс",
         "setGoal": "Установить цель",
         "booksPerYear": "Книги в год",
-        "ofGoal": "из {goal}",
-        "percentComplete": "{percentage}% выполнено",
         "editGoal": "Изменить цель"
-      },
-      "readingRhythm": {
-        "title": "Ритм чтения",
-        "empty": "Начните читать, и постепенно сформируется ваш ритм чтения",
-        "activeDays": "{count, plural, =0 {Нет активных дней} one {# активен день} few {# активных дней} many {# активных дней} other {# активных дней}}",
-        "consistency": "{activeDays} · Стабильность {percent}%",
-        "avgPerDay": "{time} в день"
-      },
-      "readingStreak": {
-        "title": "Серия чтения",
-        "empty": "Читайте сегодня, чтобы начать серию дней чтения",
-        "streakLabel": "{count, plural, =0 {дней серия} one {день серия} few {дня серия} many {дней серия} other {дней серия}}",
-        "best": "{count, plural, =0 {Лучшая: # дней} one {Лучшая: # день} few {Лучшая: # дня} many {Лучшая: # дней} other {Лучше: # дней}}",
-        "lastSevenDays": "Последние 7 дней"
-      },
-      "yearProjection": {
-        "title": "Прогноз года",
-        "books": "книги",
-        "trendUp": "Растёт",
-        "trendDown": "Снижается",
-        "trendSteady": "Ровный темп",
-        "pages": "страницы",
-        "hours": "часов",
-        "readCount": "Прочитано {count}",
-        "daysLeft": "Осталось дней: {count}"
       }
     }
   },
@@ -16012,6 +15933,13 @@
         "emptyDescriptionWithAppleClients": "Читайте в веб-версии, приложении для iOS, Apple Watch, KOReader или Kobo, чтобы увидеть распределение по источникам.",
         "emptyDescriptionWithNativeClients": "Читайте в веб-версии, приложениях для iOS и Android, Apple Watch, KOReader или Kobo, чтобы увидеть распределение по источникам."
       }
+    },
+    "myReading": {
+      "finished": {
+        "series": {
+          "goal": "Цель"
+        }
+      }
     }
   },
   "taxonomy": {
@@ -16838,7 +16766,6 @@
     },
     "dashboard": {
       "customize": "Настроить панель управления",
-      "allShelvesHidden": "Все полки скрыты.",
       "greeting": {
         "night": "Добрый ночь;",
         "morning": "Доброе утро,",

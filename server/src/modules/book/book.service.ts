@@ -1,4 +1,5 @@
 import { PathService } from '../path/path.service';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { libraryFilePolicy, readOnlyLibraryError } from '../../common/services/library-file-policy';
 import { ReadingAttemptEventsService } from '../user-book-status/reading-attempt-events.service';
 import {
@@ -16,21 +17,24 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { lstat, mkdtemp, rm, stat, rename } from 'fs/promises';
 import { and, inArray, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 import { MAX_BOOK_QUERY_OFFSET_ROWS, isBookQueryOffsetWithinLimit } from '../../common/constants/pagination.constants';
-import { chapterProvenance, normalizeAudiobookChapters, resolveStoredAudiobookChapters } from '../../common/utils/audiobook-chapters.utils';
+import { audiobookLayout, chapterProvenance, normalizeAudiobookChapters, playbackChapters } from '../../common/utils/audiobook-chapters.utils';
 import { coverFetchInputs, resolveIsAudiobook, resolveSearchMediaKind } from '../../common/utils/book-media.utils';
+import { issueDateColumns, toBookIssue } from '../../common/utils/published-date-precision.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { isUniqueViolation } from '../../common/utils/db-error.utils';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
 import { chunk, mapWithConcurrency } from '../../common/utils/batch.utils';
 import { ratingColumns } from '../../common/utils/rating.utils';
+import type { CawpileInput } from '../../common/utils/cawpile.utils';
 import { SelfWriteRegistry } from '../../common/services/self-write-registry.service';
 import { FileLockService, bookOperationLockKey } from '../../common/services/file-lock.service';
 import { selectPrimaryFile } from '../../common/utils/primary-file-selection.utils';
 import { normalizeMetadataText, normalizeMetadataTextKey } from '../../common/utils/metadata-text-normalize.utils';
 import { compareBookFilePaths } from '../../common/utils/audio-track-order.utils';
-import { isPublishedYear, normalizePublishedDate, publishedYearFromDateKey } from '../../common/utils/published-date.utils';
+import { isOriginalPublishedYear, normalizePublishedDate, publishedYearFromDateKey } from '../../common/utils/published-date.utils';
 import { buildPatternTokens } from '../../common/utils/pattern-tokens.utils';
 import { SeriesExpectedCountService } from '../../common/services/series-expected-count.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
@@ -49,10 +53,13 @@ import {
   BOOK_MERGED_ERROR_CODE,
   BOOK_METADATA_LOCK_FIELDS,
   DEFAULT_DOWNLOAD_PATTERN,
+  DEFAULT_TITLE_ORDER_MODE,
   COVER_MEDIA,
   DEFAULT_FORMAT_PRIORITY,
   MetadataProviderKey,
   Permission,
+  cawpileScore,
+  cawpileStars,
   customSortFieldIds,
   hasCollectionScopedSort,
   isAudioFormat,
@@ -68,6 +75,7 @@ import type {
   AudioCoverEmbedResult,
   BookCard,
   BookCommunityRating,
+  BookDetailReadAloudSyncDeferral,
   BookKoboState,
   BookMetadataRefreshPreviewFields,
   BookMetadataRefreshPreviewResponse,
@@ -93,13 +101,17 @@ import type {
   UserBookStatus,
   WriteResult,
   EpubMediaOverlayCapability,
+  TitleOrderMode,
 } from '@bookorbit/types';
 import type { BookIsbnCandidates, ContentFilterRules, LinkedBookSummary } from '@bookorbit/types';
 import { assembleBookCards, assembleCollapsedBookCards } from './utils/assemble-book-cards';
+import { isCacheableJumpSort, JumpBucketsCache, thinJumpBuckets } from './jump-buckets-cache.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { UpdateBookFileDto } from './dto/update-book-file.dto';
 import { AppSettingsService } from '../app-settings/app-settings.service';
 import { BookEmbedderService } from '../embedding/book-embedder.service';
+import { UserPreferencesService } from '../user-preferences/user-preferences.service';
+import { sortTitleGenerationLanguage } from '../../db/book-sort-title';
 import { MetadataService } from '../metadata/metadata.service';
 import { MetadataExtractionService } from '../metadata/metadata-extraction.service';
 import { MetadataScoreService } from '../metadata-score/metadata-score.service';
@@ -123,7 +135,7 @@ import {
   AchievementEventsService,
 } from '../achievement/achievement-events.service';
 import { BookMetadataLockService } from '../book-metadata-lock/book-metadata-lock.service';
-import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
+import { BookCoverStore, type CoverReadOptions } from '../book-cover-store/book-cover-store.service';
 import { selectEmbeddedCoverSources } from '../book-cover-store/cover-sources';
 import { CoverSlotReconciler } from '../metadata/cover-slot-reconciler.service';
 import { AudiobookChaptersService } from '../audiobook-chapters/audiobook-chapters.service';
@@ -132,6 +144,7 @@ import { AudiobookEbookProgressSyncService } from './audiobook-ebook-progress-sy
 import type { DeliveryArtifact } from './delivery-artifact.service';
 import { DeliverySelectionService } from './delivery-selection.service';
 import { AudiolessEpubService } from './audioless-epub.service';
+import { attachCardGuides } from './book-card-guides';
 import { attachCardLinks } from './book-card-links';
 import { BookLinkMembersRepository, toLinkedBookSummary } from './book-link-members.repository';
 import { BookRepository } from './book.repository';
@@ -155,6 +168,7 @@ import { READING_DATE_ERROR_CODES } from '../user-book-status/user-book-status.c
 import { readEpubAudioTimelineSeconds } from '../reader/epub/epub-audio-timeline';
 import { inspectEpubMediaOverlayFields, mediaOverlayCapabilityFromFields } from '../reader/epub/epub-media-overlay-capability';
 import { readAloudDurationsMatch } from '../reader/epub/epub-media-overlay-timeline';
+import type { AudioSyncFile } from './read-aloud-source-timeline';
 import { computeFileHash } from '../scanner/lib/hash';
 import { compareCfi } from '../position-converter/cfi.utils';
 import { PositionConverterService } from '../position-converter/position-converter.service';
@@ -185,6 +199,9 @@ const METADATA_UPDATE_FAILPOINTS = [
 const EXPLICIT_REFRESH_DIRECTIVE: CacheDirective = { policy: 'refresh', allowFallback: true };
 /** The most ids one `IN` list takes on the bulk paths. */
 const BOOK_ID_QUERY_CHUNK = 1000;
+/** Asked of a letter or category rail to get it whole; real rails hold a few dozen buckets. */
+const JUMP_RAIL_WHOLE_MAX_BUCKETS = 1000;
+const JUMP_RAIL_KEY_DIALECT = new PgDialect();
 
 /** Why one book of a bulk run was passed over without being worked on. */
 export type BulkBookSkipCode = 'not-found' | 'no-access';
@@ -203,6 +220,12 @@ export type MetadataUpdateFailpoint = (typeof METADATA_UPDATE_FAILPOINTS)[number
 export type ExportScope = 'primary' | 'all' | 'audio';
 
 const NARRATION_PERCENT_TOLERANCE = 5;
+
+/** All a smart scope can ask about progress, so a page turn within a stage changes no count. */
+function progressStage(percentage: number | null | undefined): 'unread' | 'inProgress' | 'finished' {
+  if (!percentage) return 'unread';
+  return percentage < 100 ? 'inProgress' : 'finished';
+}
 
 export type BulkEditFieldResult = { updated: number; skippedLocked: number };
 export type BulkEditMetadataResult = {
@@ -385,12 +408,19 @@ export class BookService {
     @Optional() private readonly providerRegistry?: ProviderRegistry,
     @Optional() private readonly bookAlias?: BookAliasService,
     @Optional() private readonly linkMembers?: BookLinkMembersRepository,
+    @Optional() private readonly bookChanges?: BookChangesService,
+    @Optional() private readonly jumpBucketsCache?: JumpBucketsCache,
+    @Optional() private readonly userPreferences?: UserPreferencesService,
   ) {
     this.appDataPath = this.config.get<string>('storage.appDataPath')!;
   }
 
   private isSuperuser(user: RequestUser): boolean {
     return user.isSuperuser;
+  }
+
+  private contentFiltersFor(user: RequestUser): ContentFilterRules | undefined {
+    return this.isSuperuser(user) ? undefined : user.contentFilters;
   }
 
   private hasPermission(user: RequestUser, permissionName: Permission): boolean {
@@ -410,7 +440,7 @@ export class BookService {
     bookIds: number[],
     user: RequestUser,
     required: AccessLevel = 'viewer',
-    contentFilters?: ContentFilterRules,
+    contentFilters: ContentFilterRules | undefined = this.contentFiltersFor(user),
   ): Promise<{ id: number; libraryId: number }[]> {
     const uniqueBookIds = [...new Set(bookIds)];
     const rows: { id: number; libraryId: number }[] = [];
@@ -742,6 +772,21 @@ export class BookService {
     throw new BadRequestException('Either bookIds or query must be provided');
   }
 
+  async verifySelectedBooks(bookIds: number[], user: RequestUser): Promise<void> {
+    try {
+      await this.verifyLibraryAccessForBookIds(bookIds, user, 'viewer', this.isSuperuser(user) ? undefined : user.contentFilters);
+    } catch (error) {
+      if (error instanceof ForbiddenException) throw new NotFoundException('One or more books were not found');
+      throw error;
+    }
+  }
+
+  async visibleBookTitles(bookIds: number[], user: RequestUser): Promise<Map<number, string | null>> {
+    if (bookIds.length === 0) return new Map();
+    const rows = await this.bookRepo.findTitlesByIds(bookIds, await this.accessibleBooksWhere(user));
+    return new Map(rows.map(({ id, title }) => [id, title]));
+  }
+
   acquireExportSlot(userId: number): () => void {
     const current = this.activeExportCounts.get(userId) ?? 0;
     if (current >= EXPORT_LIMITS.MAX_CONCURRENT_PER_USER) {
@@ -839,6 +884,7 @@ export class BookService {
         userId: user.id,
         q: dto.query.q,
         timeZone,
+        contentFilters: this.contentFiltersFor(user),
       });
       const rowCount = await this.bookRepo.countWhere(where);
       if (rowCount === 0) throw new BadRequestException('No books matched export selection');
@@ -912,6 +958,7 @@ export class BookService {
         userId: user.id,
         q: dto.query.q,
         timeZone,
+        contentFilters: this.contentFiltersFor(user),
       });
       const rowCount = await this.bookRepo.countWhere(where);
       if (rowCount === 0) throw new BadRequestException('No books matched export selection');
@@ -1257,23 +1304,32 @@ export class BookService {
     const hasQuery = Boolean(query.q?.trim());
     const narrowed = Boolean(query.filter) || hasQuery;
 
-    const [total, libraryTotal, formatCounts] = await Promise.all([
-      this.bookRepo.countWhere(where),
-      narrowed ? this.bookRepo.countWhere(this.queryBuilder.buildWhere(undefined, scope)) : null,
+    const [matching, wholeLibrary, formatCounts] = await Promise.all([
+      this.bookRepo.countBooksAndWorks(where),
+      narrowed ? this.bookRepo.countBooksAndWorks(this.queryBuilder.buildWhere(undefined, scope)) : null,
       this.bookRepo.countFormatFacets(formatWhere, BOOK_FILTER_FORMATS),
     ]);
-    const formats = formatCounts.filter((facet) => facet.count > 0).sort((a, b) => b.count - a.count || a.format.localeCompare(b.format));
+    const formats = formatCounts
+      .filter((facet) => facet.count > 0)
+      .sort((a, b) => b.workCount - a.workCount || b.count - a.count || a.format.localeCompare(b.format));
 
     const durationMs = Date.now() - start;
     if (durationMs >= 500) {
       this.logger.warn(
-        `[book.facets_query] [end] userId=${user.id} libraryId=${libraryId} filterCount=${query.filter?.rules?.length ?? 0} hasQuery=${hasQuery} total=${total} formatCount=${formats.length} durationMs=${durationMs} - slow query`,
+        `[book.facets_query] [end] userId=${user.id} libraryId=${libraryId} filterCount=${query.filter?.rules?.length ?? 0} hasQuery=${hasQuery} total=${matching.bookCount} formatCount=${formats.length} durationMs=${durationMs} - slow query`,
       );
     }
-    return { total, libraryTotal: libraryTotal ?? total, formats };
+    const library = wholeLibrary ?? matching;
+    return {
+      total: matching.bookCount,
+      libraryTotal: library.bookCount,
+      workTotal: matching.workCount,
+      libraryWorkTotal: library.workCount,
+      formats,
+    };
   }
 
-  async globalQuery(user: RequestUser, query: BookQuery): Promise<BooksPage> {
+  async globalQuery(user: RequestUser, query: BookQuery, matchAllTerms = false): Promise<BooksPage> {
     this.assertPaginationWindow(query.pagination.page, query.pagination.size);
     const accessibleLibraryIds = await this.libraryService.findAccessibleLibraryIds(user);
     const timeZone = this.resolveUserTimeZone(user);
@@ -1281,6 +1337,7 @@ export class BookService {
       accessibleLibraryIds,
       userId: user.id,
       q: query.q,
+      ...(matchAllTerms ? { matchAllTerms } : {}),
       timeZone,
       contentFilters: this.isSuperuser(user) ? undefined : user.contentFilters,
     });
@@ -1340,20 +1397,34 @@ export class BookService {
     const reportsBookTotal = query.collapseSeries === true || query.collapseLinked === true;
 
     const customFieldTypes = await this.resolveCustomSortFieldTypes(query.sort);
+    const titleOrder = await this.resolveTitleOrder(userId);
 
     if (shouldCollapse) {
-      const { rows, authorRows, fileRows, genreRows, tagRows, progressRows, statusRows, narratorRows, seriesMembershipRows, total, bookTotal } =
-        await this.bookRepo.findCardsCollapsed({
-          where,
-          sort: query.sort,
-          limit: size,
-          offset: page * size,
-          userId,
-          customFieldTypes,
-          ...(options?.defaultCollectionId !== undefined ? { defaultCollectionId: options.defaultCollectionId } : {}),
-          ...(query.randomSeed !== undefined ? { randomSeed: query.randomSeed } : {}),
-          ...(collapseLinked ? { collapseLinked: true } : {}),
-        });
+      const {
+        rows,
+        authorRows,
+        fileRows,
+        genreRows,
+        tagRows,
+        progressRows,
+        statusRows,
+        narratorRows,
+        seriesMembershipRows,
+        total,
+        workTotal,
+        bookTotal,
+      } = await this.bookRepo.findCardsCollapsed({
+        where,
+        sort: query.sort,
+        limit: size,
+        offset: page * size,
+        userId,
+        customFieldTypes,
+        titleOrder,
+        ...(options?.defaultCollectionId !== undefined ? { defaultCollectionId: options.defaultCollectionId } : {}),
+        ...(query.randomSeed !== undefined ? { randomSeed: query.randomSeed } : {}),
+        ...(collapseLinked ? { collapseLinked: true } : {}),
+      });
       // Collapsed rows render BookTableCollapsedSeriesCell which does not display custom metadata.
       const cards = assembleCollapsedBookCards(
         rows,
@@ -1368,12 +1439,14 @@ export class BookService {
       );
       await this.coverStore.enrichCardFaces(cards);
       await this.attachCardLinks(cards, options?.viewer);
+      await attachCardGuides(this.bookRepo, cards);
       const result: BooksPage = {
         items: cards,
         total,
         page,
         size,
         bookTotal: bookTotal ?? total,
+        ...(query.collapseLinked === true ? { workTotal } : {}),
       };
       const durationMs = Date.now() - start;
       if (durationMs >= 500) {
@@ -1385,6 +1458,7 @@ export class BookService {
     }
 
     const orderBy = this.queryBuilder.buildOrderBy(query.sort, userId, customFieldTypes, {
+      titleOrder,
       ...(options?.defaultCollectionId !== undefined ? { defaultCollectionId: options.defaultCollectionId } : {}),
       ...(query.randomSeed !== undefined ? { randomSeed: query.randomSeed } : {}),
       ...(query.q !== undefined ? { query: query.q } : {}),
@@ -1417,12 +1491,14 @@ export class BookService {
     );
     await this.coverStore.enrichCardFaces(cards);
     await this.attachCardLinks(cards, options?.viewer);
+    await attachCardGuides(this.bookRepo, cards);
     const result: BooksPage = {
       items: cards,
       total,
       page,
       size,
       ...(reportsBookTotal ? { bookTotal: bookTotal ?? total } : {}),
+      ...(query.collapseLinked === true ? { workTotal: total } : {}),
     };
     const durationMs = Date.now() - start;
     if (durationMs >= 500) {
@@ -1431,6 +1507,11 @@ export class BookService {
       );
     }
     return result;
+  }
+
+  /** The reader's title order, resolved once per request; Library Order where none is stored. */
+  async resolveTitleOrder(userId: number): Promise<TitleOrderMode> {
+    return (await this.userPreferences?.getTitleOrderMode(userId)) ?? DEFAULT_TITLE_ORDER_MODE;
   }
 
   /**
@@ -1449,6 +1530,7 @@ export class BookService {
   async executeBookIdsQuery(userId: number, where: SQL | undefined, query: BookQuery): Promise<number[]> {
     const customFieldTypes = await this.resolveCustomSortFieldTypes(query.sort);
     const orderBy = this.queryBuilder.buildOrderBy(query.sort, userId, customFieldTypes, {
+      titleOrder: await this.resolveTitleOrder(userId),
       ...(query.randomSeed !== undefined ? { randomSeed: query.randomSeed } : {}),
     });
     return this.bookRepo.findCardIds({
@@ -1474,11 +1556,49 @@ export class BookService {
     return this.executeJumpBucketsQuery(user.id, where, query, timeZone);
   }
 
+  /**
+   * A listing's jump rail. Letter and category rails are cached whole per reader and listing and
+   * thinned to the rail's height, so a resize or a return to the listing costs no query; a temporal
+   * rail picks its unit from the height, so it is cached per height.
+   */
   async executeJumpBucketsQuery(
     userId: number,
     where: SQL | undefined,
     query: JumpBucketsQuery,
     timeZone = 'UTC',
+    collapseOptions?: SeriesCollapseQueryOptions,
+  ): Promise<JumpBucketsResponse> {
+    const strategy = jumpRailStrategyForSort(query.sort);
+    if (!strategy) throw new BadRequestException('jump buckets are not available for this sort');
+    const titleOrder = await this.resolveTitleOrder(userId);
+    if (!this.jumpBucketsCache || !isCacheableJumpSort(query.sort))
+      return this.computeJumpBuckets(userId, where, query, titleOrder, timeZone, collapseOptions);
+
+    const whole = strategy.kind !== 'temporal';
+    const asked: JumpBucketsQuery = whole ? { ...query, maxBuckets: JUMP_RAIL_WHOLE_MAX_BUCKETS } : query;
+    const key = JSON.stringify({
+      where: where ? JUMP_RAIL_KEY_DIALECT.sqlToQuery(where) : null,
+      listing: { ...asked, pagination: undefined },
+      titleOrder,
+      timeZone,
+      seriesSelectionFilter: collapseOptions ? (collapseOptions.seriesSelectionFilter ?? null) : 'query',
+    });
+    const response = await this.jumpBucketsCache.get(userId, key, () =>
+      this.computeJumpBuckets(userId, where, asked, titleOrder, timeZone, collapseOptions),
+    );
+    if (!whole) return response;
+    // A rail too long to hold whole came back already thinned, which a second thinning would not reproduce.
+    if (response.buckets.length >= JUMP_RAIL_WHOLE_MAX_BUCKETS)
+      return this.computeJumpBuckets(userId, where, query, titleOrder, timeZone, collapseOptions);
+    return { ...response, buckets: thinJumpBuckets(response.buckets, query.maxBuckets) };
+  }
+
+  private async computeJumpBuckets(
+    userId: number,
+    where: SQL | undefined,
+    query: JumpBucketsQuery,
+    titleOrder: TitleOrderMode,
+    timeZone: string,
     collapseOptions?: SeriesCollapseQueryOptions,
   ): Promise<JumpBucketsResponse> {
     const event = 'book.jump_buckets';
@@ -1514,6 +1634,7 @@ export class BookService {
             linkCollapseOrderBy = sortByRepresentative
               ? null
               : this.queryBuilder.buildOrderBy(query.sort, userId, await this.resolveCustomSortFieldTypes(query.sort), {
+                  titleOrder,
                   ...randomSeedOption,
                   ...(query.q !== undefined ? { query: query.q } : {}),
                 });
@@ -1530,6 +1651,7 @@ export class BookService {
           kind: strategy.kind,
           userId,
           maxBuckets: query.maxBuckets,
+          titleOrder,
         };
         // The primary sort decides bucket boundaries, but secondary tiers still order
         // rows inside a bucket, so they can reference custom fields. The temporal path
@@ -1541,6 +1663,7 @@ export class BookService {
           : await this.bookRepo.findJumpBuckets({
               ...discreteOpts,
               orderBy: this.queryBuilder.buildOrderBy(query.sort, userId, customFieldTypes, {
+                titleOrder,
                 ...randomSeedOption,
                 ...(query.q !== undefined ? { query: query.q } : {}),
               }),
@@ -1572,7 +1695,7 @@ export class BookService {
     return this.coverStore.resolve(id, { variant: size === 'display' ? 'display' : 'cover', ...resolveOptions });
   }
 
-  async getThumbnailPath(id: number, user: RequestUser, options: { medium?: CoverMedium; strict?: boolean } = {}): Promise<string | null> {
+  async getThumbnailPath(id: number, user: RequestUser, options: CoverReadOptions = {}): Promise<string | null> {
     await this.verifyBookAccess(id, user);
     return this.coverStore.resolve(id, { variant: 'thumbnail', ...options });
   }
@@ -1928,6 +2051,7 @@ export class BookService {
     this.logger.log(`[${event}] [start] fileId=${fileId} userId=${user.id} - delete file started`);
     try {
       const file = await this.verifyFileAccess(fileId, user);
+      await this.libraryService.verifyAccessLevel(user, file.libraryId, 'editor');
 
       using _write = libraryFilePolicy.beginWrite(file.libraryId, file.readOnly);
       using _paths = await this.paths.beginFileWrites([file.absolutePath], [file.libraryId]);
@@ -1955,6 +2079,7 @@ export class BookService {
         await this.bookRepo.updateBookPrimaryFile(file.bookId, newPrimary?.id ?? null);
       }
       void this.coverReconciler?.enqueue([file.bookId], { filesChanged: true });
+      this.bookChanges?.notify({ bookIds: [file.bookId] });
 
       this.logger.log(`[${event}] [end] fileId=${fileId} durationMs=${Date.now() - startedAt} - delete file completed`);
     } catch (err) {
@@ -1970,7 +2095,7 @@ export class BookService {
   async searchAcrossLibraries(q: string, limit: number, user: RequestUser) {
     const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
     const contentFilters = this.isSuperuser(user) ? undefined : user.contentFilters;
-    return this.bookRepo.searchAcrossLibraries(libraryIds, q, limit, contentFilters);
+    return this.bookRepo.searchAcrossLibraries(libraryIds, q, limit, contentFilters, await this.resolveTitleOrder(user.id));
   }
 
   async deleteBooks(bookIds: number[], user: RequestUser): Promise<BookDeletionAuditMeta> {
@@ -1982,7 +2107,7 @@ export class BookService {
         this.logger.log(`[${event}] [end] count=0 durationMs=${Date.now() - startedAt} deletedBooks=0 deletedFiles=0 - delete books completed`);
         return { total: 0, books: [], omitted: 0 };
       }
-      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user);
+      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user, 'editor');
       const rowIds = new Set(rows.map((row) => row.id));
       const deletedBookIds = [...new Set(bookIds)].filter((bookId) => rowIds.has(bookId));
       const auditedBookIds = deletedBookIds.slice(0, MAX_DELETION_AUDIT_BOOKS);
@@ -2055,7 +2180,7 @@ export class BookService {
         this.logger.log(`[${event}] [end] count=0 durationMs=${Date.now() - startedAt} deletedBooks=0 - missing book record deletion completed`);
         return { total: 0, books: [], omitted: 0 };
       }
-      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user);
+      const rows = await this.verifyLibraryAccessForBookIds(bookIds, user, 'editor');
       const rowIds = new Set(rows.map((row) => row.id));
       const candidateIds = [...new Set(bookIds)].filter((bookId) => rowIds.has(bookId));
       // Audit titles are read first: the rows are gone once the delete commits.
@@ -2213,7 +2338,9 @@ export class BookService {
     if (dto.subtitle !== undefined) scalarFields.subtitle = dto.subtitle ?? null;
     if (dto.description !== undefined) scalarFields.description = dto.description ?? null;
     if (dto.publisher !== undefined) scalarFields.publisher = normalizeMetadataText(dto.publisher);
-    if (dto.publishedDate !== undefined) {
+    if (dto.issueDate !== undefined) {
+      Object.assign(scalarFields, issueDateColumns(dto.issueDate));
+    } else if (dto.publishedDate !== undefined) {
       const publishedDate = this.normalizeUpdatePublishedDate(dto.publishedDate);
       scalarFields.publishedDate = publishedDate;
       if (publishedDate !== null) {
@@ -2265,7 +2392,15 @@ export class BookService {
 
     const communityRatings = this.normalizeCommunityRatingInputs(dto.communityRatings);
     const scalarFieldCount = Object.keys(scalarFields).length;
-    const hasMetadataUpdate = Object.keys(dto).length > 0;
+    // Scalar edits and series memberships already move updatedAt; these lists replace rows in their own tables.
+    const touchesUpdatedAt =
+      scalarFieldCount === 0 &&
+      (dto.authors !== undefined ||
+        dto.genres !== undefined ||
+        dto.tags !== undefined ||
+        dto.audioMetadata?.narrators !== undefined ||
+        dto.sortTitle !== undefined);
+    const hasFileMetadataUpdate = Object.entries(dto).some(([field, value]) => field !== 'sortTitle' && value !== undefined);
     const customMetadataLibraryId = dto.customMetadata !== undefined ? await this.bookRepo.findLibraryIdByBookId(id) : null;
     if (dto.customMetadata !== undefined && customMetadataLibraryId === null) throw new NotFoundException(`Book ${id} not found`);
     let replacedAuthorIds: number[] = [];
@@ -2280,6 +2415,11 @@ export class BookService {
       }
       this.throwIfMetadataUpdateFailpoint('afterScalarUpdate');
 
+      // After the scalar update, so a title written in the same save is what a reset regenerates from.
+      if (dto.sortTitle !== undefined) {
+        await this.bookRepo.setSortTitleOverride(id, dto.sortTitle, tx);
+      }
+
       if (communityRatings !== undefined) {
         await this.bookRepo.replaceCommunityRatings(id, communityRatings, tx);
       }
@@ -2287,10 +2427,10 @@ export class BookService {
       if (dto.seriesMemberships !== undefined) {
         const previous = (await this.seriesMemberships?.findByBookId(id, tx)) ?? [];
         const totalOptions = { previousSeriesIds: new Set(previous.map((membership) => membership.seriesId)) };
-        await this.seriesMemberships?.replaceForBook(id, dto.seriesMemberships, tx);
+        await this.seriesMemberships?.replaceForBook(id, dto.seriesMemberships, tx, { joinMagazines: true });
         // After replaceForBook, because it is what creates any series row the editor named.
         for (const membership of dto.seriesMemberships ?? []) {
-          if (membership.expectedBookCount === undefined) continue;
+          if (membership.expectedBookCount === undefined || membership.kind === 'periodical') continue;
           await this.seriesExpectedCount?.setManual(membership.seriesName, membership.expectedBookCount ?? null, tx, totalOptions);
         }
       }
@@ -2333,6 +2473,11 @@ export class BookService {
         normalizedLockedFields = await this.bookMetadataLockService.replaceLockedFields(id, options.lockedFields, tx);
       }
 
+      // Last, so the books row is locked after the metadata rows, the order every scalar edit takes.
+      if (touchesUpdatedAt) {
+        await this.bookRepo.touchUpdatedAt([id], tx);
+      }
+
       this.throwIfMetadataUpdateFailpoint('beforeTransactionCommit');
     });
 
@@ -2355,7 +2500,7 @@ export class BookService {
       });
     }
 
-    if (hasMetadataUpdate) {
+    if (hasFileMetadataUpdate) {
       this.embedder?.embedBook(id).catch((err: Error) => this.logger.warn(`Embedding failed for book ${id}: ${err.message}`));
       const hasRenameRelevantField =
         dto.seriesMemberships !== undefined ||
@@ -2384,6 +2529,8 @@ export class BookService {
         }
       }
       await this.scoreService.calculateAndSave(id);
+    } else if (normalizedLockedFields !== undefined || dto.sortTitle !== undefined) {
+      this.bookChanges?.notify({ bookIds: [id] });
     }
 
     const detail = await this.getDetail(id, user);
@@ -2455,6 +2602,7 @@ export class BookService {
     try {
       await this.verifyBookAccess(id, user, 'editor');
       const normalizedLockedFields = await this.bookMetadataLockService.replaceLockedFields(id, lockedFields);
+      this.bookChanges?.notify({ bookIds: [id] });
       const detail = await this.getDetail(id, user);
       this.logger.log(
         `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} lockedFields=${normalizedLockedFields.length} - metadata lock update completed`,
@@ -2573,6 +2721,7 @@ export class BookService {
       koboContentSourceProgressPercent: row.koboContentSourceProgressPercent ?? null,
       koreaderProgress: row.koreaderProgress ?? null,
       updatedAt: row.updatedAt ?? null,
+      textUpdatedAt: row.textUpdatedAt ?? null,
     }));
   }
 
@@ -2729,13 +2878,13 @@ export class BookService {
     return Math.abs(narrated - dto.percentage) > NARRATION_PERCENT_TOLERANCE ? { ...dto, percentage: narrated } : dto;
   }
 
-  async saveProgress(userId: number, fileId: number, request: SaveProgressDto, user: RequestUser) {
+  async saveProgress(userId: number, fileId: number, request: SaveProgressDto, user: RequestUser, editedAt?: Date): Promise<boolean> {
     const file = await this.verifyFileAccess(fileId, user);
     const dto = this.withNarrationPercentage(file, request);
     const previous = await this.bookRepo.findProgress(userId, fileId);
     const now = new Date();
     const text = await this.resolveTextPosition(fileId, dto, previous ?? null);
-    await this.bookRepo.upsertProgress(
+    const saved = await this.bookRepo.upsertProgress(
       userId,
       fileId,
       text.cfi,
@@ -2752,7 +2901,10 @@ export class BookService {
       dto.koreaderProgress ?? null,
       dto.source === 'narration' ? { percentage: dto.percentage, updatedAt: now } : null,
       text.moved ? now : null,
+      editedAt,
     );
+    if (!saved) return false;
+    if (progressStage(previous?.percentage) !== progressStage(text.percentage)) this.bookChanges?.notify({ userId });
     // Everything downstream reads the position the file now holds, not the one the client sent.
     // A narration write that did not move the text position must not move a Kobo bookmark, an
     // audiobook position, or a read status either.
@@ -2795,12 +2947,12 @@ export class BookService {
         sourceUpdatedAt: now,
       });
     }
-    const strongRereadEvidence = previous != null && previous.percentage - text.percentage >= 10;
+    // A file position can be replayed by another client without any new reading.
     await this.autoUpdateReadStatusForProgress(userId, file, text.percentage, {
       origin: 'bookorbit',
       timeZone: this.resolveUserTimeZone(user),
-      strongRereadEvidence,
     });
+    return true;
   }
 
   async syncAudioProgressForExternalEbookProgress(
@@ -2846,6 +2998,7 @@ export class BookService {
     const file = await this.verifyFileAccess(fileId, user);
     const resetAt = new Date();
     await this.bookRepo.clearFileProgress(userId, fileId);
+    this.bookChanges?.notify({ userId });
     await this.audiobookEbookProgressSync?.startNarrationAfterReset({ userId, bookId: file.bookId, fileIds: [fileId], resetAt });
   }
 
@@ -2853,6 +3006,7 @@ export class BookService {
     await this.verifyBookAccess(bookId, user);
     const resetAt = new Date();
     await this.bookRepo.clearBookProgress(userId, bookId);
+    this.bookChanges?.notify({ userId });
     await this.audiobookEbookProgressSync?.startNarrationAfterReset({ userId, bookId, resetAt });
   }
 
@@ -3004,10 +3158,25 @@ export class BookService {
     );
   }
 
-  async bulkSetRating(bookIds: number[], rating: number | null, user: RequestUser): Promise<void> {
+  /** Books whose `rating` is locked are skipped. A CAWPILE rating is stored beside the stars it set. */
+  async bulkSetRating(bookIds: number[], rating: number | null, user: RequestUser, cawpile?: CawpileInput): Promise<void> {
     const event = 'book.bulk.set_rating';
     const startedAt = Date.now();
     this.logger.log(`[${event}] [start] userId=${user.id} count=${bookIds.length} rating=${rating ?? 'null'} - bulk set rating started`);
+    const { uniqueIds, updatableIds } = await this.ratingWritableBookIds(bookIds, user);
+    if (updatableIds.length > 0) await this.writePersonalRatings(updatableIds, rating, user.id, cawpile);
+    this.logger.log(
+      `[${event}] [end] userId=${user.id} count=${uniqueIds.length} rating=${rating ?? 'null'} updated=${updatableIds.length} skippedLocked=${uniqueIds.length - updatableIds.length} durationMs=${Date.now() - startedAt} - bulk set rating completed`,
+    );
+  }
+
+  /** Removes CAWPILE scores and keeps the stars. Books whose `rating` is locked are skipped. */
+  async bulkClearCawpile(bookIds: number[], user: RequestUser): Promise<void> {
+    const { updatableIds } = await this.ratingWritableBookIds(bookIds, user);
+    if (updatableIds.length > 0) await this.bookRepo.bulkClearCawpile(updatableIds, user.id);
+  }
+
+  private async ratingWritableBookIds(bookIds: number[], user: RequestUser): Promise<{ uniqueIds: number[]; updatableIds: number[] }> {
     const uniqueIds = [...new Set(bookIds)];
     await this.verifyLibraryAccessForBookIds(uniqueIds, user, 'viewer', this.isSuperuser(user) ? undefined : user.contentFilters);
     const updatableIds: number[] = [];
@@ -3015,21 +3184,18 @@ export class BookService {
       const lockedIds = await this.bookMetadataLockService.getBookIdsWithLockedField(ids, 'rating');
       updatableIds.push(...ids.filter((id) => !lockedIds.has(id)));
     }
-    if (updatableIds.length > 0) await this.writePersonalRatings(updatableIds, rating, user.id);
-    this.logger.log(
-      `[${event}] [end] userId=${user.id} count=${uniqueIds.length} rating=${rating ?? 'null'} updated=${updatableIds.length} skippedLocked=${uniqueIds.length - updatableIds.length} durationMs=${Date.now() - startedAt} - bulk set rating completed`,
-    );
+    return { uniqueIds, updatableIds };
   }
 
-  private async writePersonalRatings(bookIds: number[], rating: number | null, userId: number): Promise<void> {
-    await this.bookRepo.bulkSetRating(bookIds, rating, userId);
+  private async writePersonalRatings(bookIds: number[], rating: number | null, userId: number, cawpile?: CawpileInput): Promise<void> {
+    await this.bookRepo.bulkSetRating(bookIds, rating, userId, cawpile);
     this.achievementEvents?.emit(ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, { userId, bookIds, rating });
   }
 
   private parseBulkOriginalPublishedYear(value: string | number | string[] | null | undefined): number | null {
     if (value === null || value === undefined) return null;
     const year = typeof value === 'number' ? value : Array.isArray(value) ? Number.NaN : Number(value);
-    if (!isPublishedYear(year)) throw new BadRequestException('originalPublishedYear must be a whole year from 1000 to 2200');
+    if (!isOriginalPublishedYear(year)) throw new BadRequestException('originalPublishedYear must be a whole year from 1 to 2200');
     return year;
   }
 
@@ -3091,6 +3257,7 @@ export class BookService {
             }
             await this.narratorService.replaceForBook(bookId, names, { executor: tx });
           }
+          await this.bookRepo.touchUpdatedAt(updatableIds, tx);
         });
       }
       await this.triggerPostMetadataUpdateEffects(updatableIds, user.id);
@@ -3110,15 +3277,15 @@ export class BookService {
         for (const bookId of bookIds) {
           await this.metadataService.replaceTags(bookId, tags, { executor: tx });
         }
-        return;
+      } else {
+        const currentTagsMap = await this.bookRepo.findTagsByBookIds(bookIds, tx);
+        for (const bookId of bookIds) {
+          const current = currentTagsMap.get(bookId) ?? [];
+          const next = mode === 'add' ? [...new Set([...current, ...tags])] : current.filter((t) => !tags.includes(t));
+          await this.metadataService.replaceTags(bookId, next, { executor: tx });
+        }
       }
-
-      const currentTagsMap = await this.bookRepo.findTagsByBookIds(bookIds, tx);
-      for (const bookId of bookIds) {
-        const current = currentTagsMap.get(bookId) ?? [];
-        const next = mode === 'add' ? [...new Set([...current, ...tags])] : current.filter((t) => !tags.includes(t));
-        await this.metadataService.replaceTags(bookId, next, { executor: tx });
-      }
+      await this.bookRepo.touchUpdatedAt(bookIds, tx);
     });
     await this.triggerPostMetadataUpdateEffects(bookIds, user.id);
 
@@ -3134,6 +3301,7 @@ export class BookService {
     await this.verifyLibraryAccessForBookIds(bookIds, user, 'editor');
     const fields: BookMetadataLockField[] = locked ? [...BOOK_METADATA_LOCK_FIELDS] : [];
     await this.bookMetadataLockService.bulkReplaceLockedFields(bookIds, fields);
+    this.bookChanges?.notify({ bookIds });
     this.logger.log(
       `[${event}] [end] userId=${user.id} count=${bookIds.length} locked=${locked} durationMs=${Date.now() - startedAt} - bulk set metadata lock completed`,
     );
@@ -3179,6 +3347,12 @@ export class BookService {
       for (const id of updatableIds) allUpdatedBookIds.add(id);
     };
 
+    const listEditedBookIds = new Set<number>();
+    const recordListResult = (fieldName: string, updatableIds: number[]) => {
+      recordResult(fieldName, updatableIds);
+      for (const id of updatableIds) listEditedBookIds.add(id);
+    };
+
     try {
       await this.bookRepo.withTransaction(async (tx) => {
         for (const fieldName of ['seriesName', 'publisher', 'language', 'editionName'] as const) {
@@ -3195,7 +3369,7 @@ export class BookService {
           const ids = getSeriesUpdatableIds();
           recordResult('seriesMemberships', ids);
           for (const bookId of ids) {
-            await this.seriesMemberships?.replaceForBook(bookId, fields.seriesMemberships, tx);
+            await this.seriesMemberships?.replaceForBook(bookId, fields.seriesMemberships, tx, { joinMagazines: true });
           }
         }
 
@@ -3221,7 +3395,7 @@ export class BookService {
 
         if (fields.authors) {
           const ids = getUpdatableIds('authors');
-          recordResult('authors', ids);
+          recordListResult('authors', ids);
           if (ids.length > 0) {
             const names = this.normalizePersonNameListValues(fields.authors.values);
             if (fields.authors.mode === 'replace') {
@@ -3252,7 +3426,7 @@ export class BookService {
 
         if (fields.genres) {
           const ids = getUpdatableIds('genres');
-          recordResult('genres', ids);
+          recordListResult('genres', ids);
           if (ids.length > 0) {
             const names = this.normalizeListValues(fields.genres.values);
             if (fields.genres.mode === 'replace') {
@@ -3272,7 +3446,7 @@ export class BookService {
 
         if (fields.tags) {
           const ids = getUpdatableIds('tags');
-          recordResult('tags', ids);
+          recordListResult('tags', ids);
           if (ids.length > 0) {
             const names = this.normalizeListValues(fields.tags.values);
             if (fields.tags.mode === 'replace') {
@@ -3292,7 +3466,7 @@ export class BookService {
 
         if (fields.narrators) {
           const ids = getUpdatableIds('narrators');
-          recordResult('narrators', ids);
+          recordListResult('narrators', ids);
           if (ids.length > 0) {
             const names = this.normalizePersonNameListValues(fields.narrators.values);
             if (fields.narrators.mode === 'replace') {
@@ -3312,6 +3486,8 @@ export class BookService {
             }
           }
         }
+
+        if (listEditedBookIds.size > 0) await this.bookRepo.touchUpdatedAt([...listEditedBookIds], tx);
       });
     } catch (error) {
       const durationMs = Date.now() - startedAt;
@@ -3679,7 +3855,11 @@ export class BookService {
    * The caller has checked access. A locked slot is left alone; with no medium named, the book is
    * queued for cover reconciliation once a slot was attempted.
    */
-  private async reExtractCoverItem(id: number, medium?: CoverMedium): Promise<Exclude<BulkReExtractCoverItem, { status: 'skipped' }>> {
+  private async reExtractCoverItem(
+    id: number,
+    medium?: CoverMedium,
+    replaceCustom = false,
+  ): Promise<Exclude<BulkReExtractCoverItem, { status: 'skipped' }>> {
     const [files, coverLocked, audioCoverLocked] = await Promise.all([
       this.bookRepo.findCoverSourceFilesByBookIds([id]),
       this.bookMetadataLockService.getCoverLockedBookIds([id]),
@@ -3697,7 +3877,11 @@ export class BookService {
     if (unlocked.length === 0) return { status: 'locked' };
     let saved = false;
     for (const { medium: slot, source } of unlocked) {
-      saved = (await this.metadataService.refreshCoverForBook(id, source.absolutePath, source.format ?? '', slot)) || saved;
+      const params = [id, source.absolutePath, source.format ?? '', slot] as const;
+      const updated = replaceCustom
+        ? await this.metadataService.refreshCoverForBook(...params, { replaceCustom: true })
+        : await this.metadataService.refreshCoverForBook(...params);
+      saved ||= updated;
     }
     if (!medium) await this.coverReconciler?.enqueue([id]);
     return { status: 'attempted', updated: saved };
@@ -3708,18 +3892,28 @@ export class BookService {
    * other cover writes do, rather than `{ processed: 0, updated: 0 }`, which a client cannot tell
    * from a file with no art. Nothing is written in that case, so the check can follow the run.
    */
-  async reExtractCover(id: number, user: RequestUser, medium?: CoverMedium): Promise<{ processed: number; updated: number }> {
-    let skippedLocked = false;
-    const result = await this.bulkReExtractCover([id], user, undefined, {
-      medium,
-      onSkippedLocked: () => {
-        skippedLocked = true;
-      },
-    });
-    if (skippedLocked) {
-      await this.bookMetadataLockService.assertFieldsUnlocked(id, medium ? [medium === 'audio' ? 'audioCover' : 'cover'] : ['cover', 'audioCover']);
+  async reExtractCover(id: number, user: RequestUser, medium?: CoverMedium, replaceCustom = false): Promise<{ processed: number; updated: number }> {
+    if (!replaceCustom) {
+      let skippedLocked = false;
+      const result = await this.bulkReExtractCover([id], user, undefined, {
+        medium,
+        onSkippedLocked: () => {
+          skippedLocked = true;
+        },
+      });
+      if (skippedLocked) {
+        await this.bookMetadataLockService.assertFieldsUnlocked(id, medium ? [medium === 'audio' ? 'audioCover' : 'cover'] : ['cover', 'audioCover']);
+      }
+      return result;
     }
-    return result;
+
+    await this.verifyLibraryAccessForBookIds([id], user, 'editor');
+    const target = medium ?? (await this.coverStore.faceMediumFor(id, { convertLegacy: true }));
+    const item = await this.reExtractCoverItem(id, target, true);
+    if (item.status === 'locked') {
+      await this.bookMetadataLockService.assertFieldsUnlocked(id, [target === 'audio' ? 'audioCover' : 'cover']);
+    }
+    return item.status === 'attempted' ? { processed: 1, updated: Number(item.updated) } : { processed: 0, updated: 0 };
   }
 
   private async resolveExportFileSize(file: ExportCandidateFile): Promise<number> {
@@ -3749,7 +3943,10 @@ export class BookService {
         throw new BadRequestException(`Too many books selected. Limit is ${EXPORT_LIMITS.MAX_BOOKS}.`);
       }
 
-      const rows = await this.bookRepo.findLibraryIdsByBookIds(uniqueBookIds);
+      const contentFilters = this.contentFiltersFor(user);
+      const rows = contentFilters
+        ? await this.bookRepo.findLibraryIdsByBookIds(uniqueBookIds, contentFilters)
+        : await this.bookRepo.findLibraryIdsByBookIds(uniqueBookIds);
       const foundBookIds = new Set(rows.map((row) => row.id));
       const missingBookIds = uniqueBookIds.filter((id) => !foundBookIds.has(id));
       if (missingBookIds.length > 0) {
@@ -3828,29 +4025,39 @@ export class BookService {
     }
   }
 
-  async getDetail(id: number, user: RequestUser): Promise<BookDetailDto> {
+  async getDetail(
+    id: number,
+    user: RequestUser,
+    options?: { deferReadAloudSync?: boolean },
+  ): Promise<BookDetailDto & BookDetailReadAloudSyncDeferral> {
     await this.verifyBookAccess(id, user);
-    const [result, personalRating, personalNote, readStatus, comicMeta, collectionRows, readAloudSyncMode, coverContext, linked] = await Promise.all([
-      this.bookRepo.findById(id),
-      this.bookRepo.findRatingByBookAndUser(id, user.id),
-      this.userBookNoteService.findOne(user.id, id),
-      this.userBookStatusService.findOne(user.id, id),
-      this.comicMetadataService.findByBookId(id),
-      this.bookRepo.findCollectionsByBookId(id, user.id),
-      this.bookRepo.findReadAloudSyncMode(user.id, id),
-      this.coverStore.contextFor(id),
-      this.findLinkedBooks(id, user),
-    ]);
+    const [result, personalRating, cawpile, personalNote, readStatus, comicMeta, collectionRows, readAloudSyncMode, coverContext, linked] =
+      await Promise.all([
+        this.bookRepo.findById(id),
+        this.bookRepo.findRatingByBookAndUser(id, user.id),
+        this.bookRepo.findCawpileByBookAndUser(id, user.id),
+        this.userBookNoteService.findOne(user.id, id),
+        this.userBookStatusService.findOne(user.id, id),
+        this.comicMetadataService.findByBookId(id),
+        this.bookRepo.findCollectionsByBookId(id, user.id),
+        this.bookRepo.findReadAloudSyncMode(user.id, id),
+        this.coverStore.contextFor(id),
+        this.findLinkedBooks(id, user),
+      ]);
     if (!result || !coverContext) throw new NotFoundException(`Book ${id} not found`);
 
     const { book, authorRows, genreRows, tagRows, fileRows, narratorRows, seriesMembershipRows, communityRatingRows } = result;
     const meta = book.book_metadata;
+    const magazine = seriesMembershipRows.find((membership) => membership.kind === 'periodical');
     const customMetadata = await this.customMetadataService.getBookValues(id, book.books.libraryId);
     const externalProviderIds = (await this.providerIdStore?.readMany([id]))?.get(id);
     const hasAudioFiles = fileRows.some((f) => f.format && isAudioFormat(f.format));
     const orderedFileRows = hasAudioFiles ? [...fileRows].sort((a, b) => compareBookFilePaths(a.absolutePath, b.absolutePath)) : fileRows;
     const storedChapters = meta?.chapters as AudiobookChapter[] | null | undefined;
-    const resolvedChapters = resolveStoredAudiobookChapters(storedChapters, orderedFileRows);
+    const layout = audiobookLayout(orderedFileRows);
+    const resolvedChapters = playbackChapters(storedChapters, layout);
+    const staleDuration =
+      layout.preferred && !meta?.lockedFields?.includes('durationSeconds') && meta?.durationSeconds === this.sumPositiveDurations(layout.files);
     const chapters = resolvedChapters ? normalizeAudiobookChapters(resolvedChapters) : null;
     const hasStoredChapters = (storedChapters?.length ?? 0) > 0;
     const supplementalFields = buildBookDetailSupplementalFields({
@@ -3858,7 +4065,7 @@ export class BookService {
       hasAudioFiles,
       narratorRows,
       audioMeta: {
-        durationSeconds: meta?.durationSeconds,
+        durationSeconds: staleDuration ? layout.preferred!.durationSeconds : meta?.durationSeconds,
         abridged: meta?.abridged,
         chaptersSource: hasStoredChapters ? (meta?.chaptersSource ?? null) : chapters?.length ? 'tracks' : null,
         chaptersUpdatedAt: hasStoredChapters ? (meta?.chaptersUpdatedAt ?? null) : null,
@@ -3868,7 +4075,11 @@ export class BookService {
       collections: collectionRows,
     });
     const mediaOverlayByFileId = await this.resolveMediaOverlayCapabilities(fileRows);
-    const readAloudSync = await this.resolveReadAloudProgressSync(fileRows, mediaOverlayByFileId, book.books.primaryFileId, readAloudSyncMode);
+    const overlayFile = this.selectReadAloudOverlay(fileRows, mediaOverlayByFileId, book.books.primaryFileId);
+    const readAloudSyncDeferred = options?.deferReadAloudSync === true && overlayFile != null && hasAudioFiles && readAloudSyncMode !== 'disabled';
+    const readAloudSync = readAloudSyncDeferred
+      ? this.buildReadAloudProgressSync(fileRows, overlayFile, null, readAloudSyncMode)
+      : await this.resolveReadAloudProgressSync(id, fileRows, overlayFile, readAloudSyncMode);
 
     return {
       id: book.books.id,
@@ -3880,6 +4091,9 @@ export class BookService {
       addedAt: book.books.addedAt,
       updatedAt: book.books.updatedAt ?? null,
       title: meta?.title ?? null,
+      sortTitle: meta?.sortTitle ?? meta?.title ?? null,
+      sortTitleSource: meta?.sortTitleSource ?? 'auto',
+      sortTitleLanguage: sortTitleGenerationLanguage(meta?.sortTitleSource ?? 'auto', meta?.language),
       subtitle: meta?.subtitle ?? null,
       description: meta?.description ?? null,
       isbn10: meta?.isbn10 ?? null,
@@ -3895,7 +4109,9 @@ export class BookService {
       seriesName: meta?.seriesName ?? null,
       seriesIndex: meta?.seriesIndex ?? null,
       seriesMemberships: seriesMembershipRows,
+      ...(meta && magazine ? { issue: toBookIssue({ ...meta, seriesIndex: magazine.seriesIndex, seriesVolumeIndex: magazine.volumeIndex }) } : {}),
       ...ratingColumns(personalRating),
+      cawpile,
       personalNote: personalNote?.note ?? null,
       personalNoteUpdatedAt: personalNote ? new Date(personalNote.updatedAt) : null,
       communityRatings: this.mapCommunityRatingRows(communityRatingRows),
@@ -3943,6 +4159,7 @@ export class BookService {
       lastWrittenAt: meta?.lastWrittenAt ?? null,
       metadataScore: meta?.metadataScore ?? null,
       readAloudSync,
+      ...(readAloudSyncDeferred ? { readAloudSyncDeferred: true as const } : {}),
       formatPriority: (book.libraries?.formatPriority as string[] | null) ?? [],
       customMetadata,
       fileWriteStatus: this.fileWriteService?.resolveBookFileWriteStatus(
@@ -3965,6 +4182,18 @@ export class BookService {
       linkIsLead: linked.isLead,
       linkSelf: linked.self,
     };
+  }
+
+  async getReadAloudSync(bookId: number, user: RequestUser): Promise<ReadAloudProgressSync> {
+    await this.verifyBookAccess(bookId, user);
+    const [book, mode] = await Promise.all([
+      this.bookRepo.findAudioEbookProgressSyncFiles(bookId),
+      this.bookRepo.findReadAloudSyncMode(user.id, bookId),
+    ]);
+    if (!book) throw new NotFoundException(`Book ${bookId} not found`);
+    const capabilities = await this.resolveMediaOverlayCapabilities(book.files);
+    const overlayFile = this.selectReadAloudOverlay(book.files, capabilities, book.primaryFileId);
+    return this.resolveReadAloudProgressSync(bookId, book.files, overlayFile, mode);
   }
 
   /** Other books shown as this one, only those this user may see. Empty when it is not linked. */
@@ -4024,15 +4253,19 @@ export class BookService {
   }
 
   private async resolveReadAloudProgressSync(
-    fileRows: Array<{ id: number; format: string | null; absolutePath: string; durationSeconds: number | null }>,
-    mediaOverlayByFileId: Map<number, EpubMediaOverlayCapability | null>,
-    primaryFileId: number | null,
+    bookId: number,
+    fileRows: AudioSyncFile[],
+    overlayFile: AudioSyncFile | null,
     mode: ReadAloudProgressSyncMode,
   ): Promise<ReadAloudProgressSync> {
-    const overlayFile = this.selectReadAloudOverlay(fileRows, mediaOverlayByFileId, primaryFileId);
     const hasAudio = fileRows.some((file) => file.format && isAudioFormat(file.format));
-    const timelineSeconds = overlayFile && hasAudio && mode !== 'disabled' ? await this.measureReadAloudTimeline(overlayFile) : null;
-    return this.buildReadAloudProgressSync(fileRows, overlayFile, timelineSeconds, mode);
+    if (!overlayFile || !hasAudio || mode === 'disabled') return this.buildReadAloudProgressSync(fileRows, overlayFile, null, mode);
+
+    const [timelineSeconds, generatedSync] = await Promise.all([
+      this.measureReadAloudTimeline(overlayFile),
+      this.audiobookEbookProgressSync?.supportsGeneratedSync(bookId, overlayFile, fileRows).catch(() => false),
+    ]);
+    return this.buildReadAloudProgressSync(fileRows, overlayFile, timelineSeconds, mode, generatedSync);
   }
 
   /**
@@ -4061,12 +4294,13 @@ export class BookService {
   }
 
   private buildReadAloudProgressSync(
-    fileRows: Array<{ id: number; format: string | null; durationSeconds: number | null }>,
+    fileRows: AudioSyncFile[],
     overlayFile: { id: number } | null,
     overlayDurationSeconds: number | null,
     mode: ReadAloudProgressSyncMode,
+    generatedSync?: boolean,
   ): ReadAloudProgressSync {
-    const audioFiles = fileRows.filter((file) => file.format && isAudioFormat(file.format));
+    const audioFiles = audiobookLayout(fileRows).tracks;
     const audioDurationSeconds = this.sumPositiveDurations(audioFiles);
     const durationDifferenceSeconds =
       audioDurationSeconds != null && overlayDurationSeconds != null ? Math.abs(audioDurationSeconds - overlayDurationSeconds) : null;
@@ -4094,6 +4328,9 @@ export class BookService {
     if (audioFiles.length === 0) {
       return { ...base, state: 'unavailable', unavailableReason: 'no_audio_files' };
     }
+    if (generatedSync === true) return { ...base, state: 'enabled', unavailableReason: null };
+    if (generatedSync === false) return { ...base, state: 'unavailable', unavailableReason: null };
+
     if (audioDurationSeconds == null || overlayDurationSeconds == null || overlayDurationSeconds <= 0) {
       return { ...base, state: 'unavailable', unavailableReason: 'missing_duration' };
     }
@@ -4209,6 +4446,12 @@ export class BookService {
     }
   }
 
+  async getPersonalNote(id: number, user: RequestUser): Promise<Pick<BookDetailDto, 'personalNote'>> {
+    await this.verifyBookAccess(id, user);
+    const note = await this.userBookNoteService.findOne(user.id, id);
+    return { personalNote: note?.note ?? null };
+  }
+
   async updatePersonalNote(id: number, dto: UpdatePersonalNoteDto, user: RequestUser): Promise<BookDetailDto> {
     await this.verifyBookAccess(id, user);
     // A body without `note` leaves the note alone, as an omitted key does on the other partial
@@ -4221,6 +4464,22 @@ export class BookService {
     await this.verifyBookAccess(id, user);
     await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
     await this.writePersonalRatings([id], rating, user.id);
+    return this.getDetail(id, user);
+  }
+
+  /** Stores a CAWPILE rating and sets the stars it gives, the way a star click does. */
+  async saveCawpile(id: number, input: CawpileInput, user: RequestUser): Promise<BookDetailDto> {
+    await this.verifyBookAccess(id, user);
+    await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
+    await this.writePersonalRatings([id], cawpileStars(cawpileScore(input.scores)), user.id, input);
+    return this.getDetail(id, user);
+  }
+
+  /** Removes the CAWPILE scores; the stars stay. */
+  async removeCawpile(id: number, user: RequestUser): Promise<BookDetailDto> {
+    await this.verifyBookAccess(id, user);
+    await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
+    await this.bookRepo.bulkClearCawpile([id], user.id);
     return this.getDetail(id, user);
   }
 
@@ -4422,6 +4681,16 @@ export class BookService {
     this.logger.warn(
       `[book.file_metadata_pdf] [fail] path="${pathValue}" code=${warning.code} errorClass=${warning.errorClass} error="${errorMessage}" - pdf file metadata warning emitted`,
     );
+  }
+
+  /** For edits another module wrote itself: file write-back, renames and scores follow as after any edit, without holding up the answer. */
+  followMetadataEdit(bookIds: number[], userId: number): void {
+    void this.triggerPostMetadataUpdateEffects(bookIds, userId).catch((error: unknown) => {
+      const { name, message } = error instanceof Error ? error : new Error(String(error));
+      this.logger.warn(
+        `[book.follow_metadata_edit] [fail] userId=${userId} count=${bookIds.length} errorClass=${name} error="${sanitizeLogValue(message)}" - follow-up work after an edit failed`,
+      );
+    });
   }
 
   private async triggerPostMetadataUpdateEffects(bookIds: number[], userId: number): Promise<void> {

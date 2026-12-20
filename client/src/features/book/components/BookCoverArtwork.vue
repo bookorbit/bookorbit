@@ -21,6 +21,7 @@ const props = withDefaults(
     decoding?: 'async' | 'auto' | 'sync'
     backdropClass?: string
     imageClass?: string
+    hoverBlur?: boolean
     resetKey?: string | number | null
     spine?: boolean
     isComic?: boolean
@@ -40,6 +41,7 @@ const props = withDefaults(
     decoding: 'async',
     backdropClass: 'blur-md brightness-90',
     imageClass: '',
+    hoverBlur: false,
     resetKey: null,
     spine: true,
     isComic: false,
@@ -102,6 +104,10 @@ const spineStyle = computed(() => {
   return { inset: '0' }
 })
 
+// A recycled tile keeps fading: when the next cover is already cached it arrives within a frame or
+// two and the fade reverses into a clean swap, which hiding at once would turn into a grey flash.
+const revealTransitionClass = computed(() => (instant.value ? '' : 'transition-opacity duration-300 ease-out motion-reduce:transition-none'))
+
 function restoreFromCoverCache() {
   const cached = getCachedCoverRatio(props.src)
   instant.value = cached !== null
@@ -152,42 +158,59 @@ function handleImageError() {
 
 <template>
   <template v-if="canRenderImage">
+    <!-- The pulse waits, so a cover that arrives quickly never starts it. -->
     <span
       :class="[
-        'absolute inset-0 z-0 bg-foreground/5 transition-opacity duration-200 ease-out',
-        loaded ? 'opacity-0 pointer-events-none' : 'animate-pulse opacity-100',
+        'absolute inset-0 z-0 bg-foreground/5',
+        revealTransitionClass,
+        loaded ? 'pointer-events-none opacity-0' : 'animate-pulse opacity-100 [animation-delay:700ms] motion-reduce:animate-none',
       ]"
       data-testid="cover-skeleton"
       aria-hidden="true"
     />
-    <img
-      v-if="showBlurredBackdrop"
-      :src="src ?? ''"
-      :class="['absolute inset-0 z-0 h-full w-full scale-110 object-cover transition-opacity duration-300 ease-out', backdropClass]"
-      aria-hidden="true"
-      loading="lazy"
-    />
+    <!-- Backdrop, cover and spine reveal as one layer, so the blurred backdrop never shows ahead of the cover. -->
     <span
-      :class="['book-cover-artwork-frame z-[1]', useNaturalFrame ? 'book-cover-artwork-frame--natural' : 'book-cover-artwork-frame--full']"
-      :style="frameStyle"
+      :class="['absolute inset-0 z-[1] rounded-[inherit]', revealTransitionClass, loaded ? 'opacity-100' : 'opacity-0']"
+      data-testid="cover-artwork-layer"
     >
       <img
-        :ref="handleImageRef"
+        v-if="showBlurredBackdrop"
         :src="src ?? ''"
-        :alt="alt"
-        :loading="loading"
-        :decoding="decoding"
-        :class="[
-          'absolute inset-0 h-full w-full',
-          instant ? '' : 'transition-opacity duration-300 ease-out',
-          imageFitClass,
-          loaded ? 'opacity-100' : 'opacity-0',
-          imageClass,
-        ]"
-        @load="handleImageLoad"
-        @error="handleImageError"
+        :class="['absolute inset-0 z-0 h-full w-full scale-110 object-cover', backdropClass]"
+        aria-hidden="true"
+        loading="lazy"
       />
-      <span v-if="showSpineLayer" class="book-cover-spine-layer absolute inset-0 z-[3]" :data-cover-spine="spineMode" :style="spineStyle" />
+      <span
+        :class="['book-cover-artwork-frame z-[1]', useNaturalFrame ? 'book-cover-artwork-frame--natural' : 'book-cover-artwork-frame--full']"
+        :style="frameStyle"
+      >
+        <img
+          :ref="handleImageRef"
+          :src="src ?? ''"
+          :alt="alt"
+          :loading="loading"
+          :decoding="decoding"
+          :class="['absolute inset-0 h-full w-full', imageFitClass, imageClass]"
+          @load="handleImageLoad"
+          @error="handleImageError"
+        />
+        <Transition
+          enter-active-class="transition-opacity duration-150 ease-out motion-reduce:transition-none"
+          leave-active-class="transition-opacity duration-150 ease-out motion-reduce:transition-none"
+          enter-from-class="opacity-0"
+          leave-to-class="opacity-0"
+        >
+          <span
+            v-if="hoverBlur && loaded"
+            class="pointer-events-none absolute inset-0 z-[2] [mask-image:linear-gradient(to_top,black_18%,transparent_52%)]"
+            data-testid="cover-hover-blur"
+            aria-hidden="true"
+          >
+            <img :key="src ?? ''" :src="src ?? ''" :class="['absolute inset-0 h-full w-full blur-[3px]', imageFitClass, imageClass]" alt="" />
+          </span>
+        </Transition>
+        <span v-if="showSpineLayer" class="book-cover-spine-layer absolute inset-0 z-[3]" :data-cover-spine="spineMode" :style="spineStyle" />
+      </span>
     </span>
   </template>
   <span

@@ -5,6 +5,9 @@ import { MAX_SERIES_TOTAL_BOOKS } from '../common/utils/series-total-books.utils
 import { bookSeries, bookSeriesMemberships, books } from './schema';
 
 /**
+ * A magazine never has gaps: its issues follow dates, and a daily paper's numbers would report
+ * hundreds of holes a year.
+ *
  * "This series is missing a volume or a chapter", decided in SQL over a query grouped by series
  * that joins `books` through `book_series_memberships` to `book_series`. The Series page's Gaps tab
  * and the `seriesStatus` `hasGaps` book filter both use it, so the two can never disagree about a
@@ -22,7 +25,7 @@ import { bookSeries, bookSeriesMemberships, books } from './schema';
  * safe-integer range, and either way the line reports no gaps.
  */
 export function seriesHasGapsSql(): SQL<boolean> {
-  return sql<boolean>`(${volumeLineHasGaps()} OR ${chapterRunsHaveGaps()})`;
+  return sql<boolean>`(${bookSeries.kind} = 'books' AND (${volumeLineHasGaps()} OR ${chapterRunsHaveGaps()}))`;
 }
 
 function volumeLineHasGaps(): SQL {

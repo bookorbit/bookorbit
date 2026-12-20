@@ -1,7 +1,8 @@
-import { computed, ref, watch, type Ref } from 'vue'
-import type { ReadingAttempt, ReadingAttemptListResponse, ReadingAttemptOutcome, UserBookStatus } from '@bookorbit/types'
+import { computed, reactive, ref, watch, type Ref } from 'vue'
+import type { ReadingAttempt, ReadingAttemptListResponse, ReadingAttemptOutcome, SaveCawpileRequest, UserBookStatus } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { compareReadingOrder } from '@/features/book/lib/reading-attempt-order'
+import { responseCawpile, saveReadCawpile } from '@/features/book/lib/cawpile'
 import { updateReadRating } from '@/features/reading-history/api/reading-history.api'
 
 export type ReadingAttemptDraft = {
@@ -23,6 +24,8 @@ export function useReadingAttempts(bookIdRef: Ref<number>) {
   const loading = ref(false)
   const saving = ref(false)
   const error = ref<string | null>(null)
+  /** Reads with a rating write in flight: stars and CAWPILE set the same rating, so one waits for the other. */
+  const ratingBusyIds = reactive(new Set<number>())
 
   const byId = computed(() => new Map(attempts.value.map((attempt) => [attempt.id, attempt])))
   /** Oldest first, so "attempt 2" means the second one the reader started. */
@@ -115,19 +118,56 @@ export function useReadingAttempts(bookIdRef: Ref<number>) {
     if (index === -1) return null
     const previous = attempts.value[index]!
     attempts.value[index] = { ...previous, rating: rating === null ? null : Math.round(rating), ratingExact: rating }
+    ratingBusyIds.add(attemptId)
     try {
       const updated = await updateReadRating(attemptId, rating)
       const current = attempts.value.findIndex((attempt) => attempt.id === attemptId)
-      if (current !== -1) attempts.value[current] = { ...attempts.value[current]!, rating: updated.rating, ratingExact: updated.ratingExact ?? null }
+      if (current !== -1) {
+        const attempt = attempts.value[current]!
+        attempts.value[current] = {
+          ...attempt,
+          rating: updated.rating,
+          ratingExact: updated.ratingExact ?? null,
+          cawpile: responseCawpile(updated, attempt.cawpile ?? null),
+        }
+      }
       return updated.bookRatingChanged
     } catch {
       const current = attempts.value.findIndex((attempt) => attempt.id === attemptId)
       if (current !== -1) attempts.value[current] = { ...attempts.value[current]!, rating: previous.rating, ratingExact: previous.ratingExact }
       return null
+    } finally {
+      ratingBusyIds.delete(attemptId)
+    }
+  }
+
+  /**
+   * Saves one read's CAWPILE scores, or removes them when `request` is null. The server sets the
+   * read's stars from them, so this resolves like `rate`: true when the book's own rating changed too.
+   */
+  async function saveCawpile(attemptId: number, request: SaveCawpileRequest | null): Promise<boolean | null> {
+    if (ratingBusyIds.has(attemptId)) return null
+    ratingBusyIds.add(attemptId)
+    try {
+      const updated = await saveReadCawpile(attemptId, request)
+      const current = attempts.value.findIndex((attempt) => attempt.id === attemptId)
+      if (current !== -1) {
+        attempts.value[current] = {
+          ...attempts.value[current]!,
+          rating: updated.rating,
+          ratingExact: updated.ratingExact ?? null,
+          cawpile: updated.cawpile ?? null,
+        }
+      }
+      return updated.bookRatingChanged
+    } catch {
+      return null
+    } finally {
+      ratingBusyIds.delete(attemptId)
     }
   }
 
   watch(bookIdRef, () => void load(), { immediate: true })
 
-  return { attempts, total, loading, saving, error, byId, ordinalById, load, save, startReread, remove, rate }
+  return { attempts, total, loading, saving, error, ratingBusyIds, byId, ordinalById, load, save, startReread, remove, rate, saveCawpile }
 }

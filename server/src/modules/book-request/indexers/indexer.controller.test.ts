@@ -34,7 +34,15 @@ describe('IndexerController plugin routes', () => {
   const registry = { describe: vi.fn().mockReturnValue([]) };
   const plugins = { loadFailures: vi.fn().mockReturnValue([]) };
   const pluginInstaller = { inspect: vi.fn(), install: vi.fn(), remove: vi.fn() };
-  const pluginUpdates = { list: vi.fn(), refreshAll: vi.fn(), inspect: vi.fn(), apply: vi.fn(), setAutomatic: vi.fn() };
+  const pluginUpdates = {
+    list: vi.fn(),
+    refreshAll: vi.fn(),
+    checkOne: vi.fn(),
+    checkAndInstall: vi.fn(),
+    inspect: vi.fn(),
+    apply: vi.fn(),
+    setAutomatic: vi.fn(),
+  };
 
   const controller = new IndexerController(service as never, registry as never, plugins as never, pluginInstaller as never, pluginUpdates as never);
 
@@ -76,11 +84,15 @@ describe('IndexerController plugin routes', () => {
     it('refuses every remote update operation', async () => {
       await expect(controller.listPluginUpdates(operator)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.checkPluginUpdates(operator)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(controller.checkPluginUpdate(operator, 'demo')).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(controller.installLatestPluginUpdate(operator, 'demo')).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.inspectPluginUpdate(operator, 'demo')).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.installPluginUpdate(operator, 'demo', { sha256: '0'.repeat(64) })).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.setPluginAutomaticUpdate(operator, 'demo', { enabled: true })).rejects.toBeInstanceOf(ForbiddenException);
       expect(pluginUpdates.list).not.toHaveBeenCalled();
       expect(pluginUpdates.refreshAll).not.toHaveBeenCalled();
+      expect(pluginUpdates.checkOne).not.toHaveBeenCalled();
+      expect(pluginUpdates.checkAndInstall).not.toHaveBeenCalled();
       expect(pluginUpdates.inspect).not.toHaveBeenCalled();
       expect(pluginUpdates.apply).not.toHaveBeenCalled();
       expect(pluginUpdates.setAutomatic).not.toHaveBeenCalled();
@@ -119,6 +131,22 @@ describe('IndexerController plugin routes', () => {
       await controller.removePlugin(admin, 'demo');
 
       expect(pluginInstaller.remove).toHaveBeenCalledWith('demo', 'operator@example.com');
+    });
+
+    it('checks one plugin without installing it', async () => {
+      pluginUpdates.checkOne.mockResolvedValue({ type: 'demo', state: 'available' });
+
+      await expect(controller.checkPluginUpdate(admin, 'demo')).resolves.toEqual({ type: 'demo', state: 'available' });
+      expect(pluginUpdates.checkOne).toHaveBeenCalledWith('demo', true);
+      expect(pluginUpdates.apply).not.toHaveBeenCalled();
+    });
+
+    it('installs the latest signed update and attributes it to the caller', async () => {
+      pluginUpdates.checkAndInstall.mockResolvedValue({ type: 'demo', state: 'current' });
+
+      await controller.installLatestPluginUpdate(admin, 'demo');
+
+      expect(pluginUpdates.checkAndInstall).toHaveBeenCalledWith('demo', 'operator@example.com');
     });
 
     it('installs a reviewed signed update and attributes it to the caller', async () => {

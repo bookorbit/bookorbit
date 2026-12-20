@@ -38,7 +38,14 @@ import type {
 } from './dto/notebook-query.dto';
 import { decodeNotebookCursor, encodeNotebookCursor } from './notebook-cursor';
 import { isoFromSortKey, localYearOfSortKey, onThisDayRanges, rangeYearOfSortKey, reviewOlderThan } from './notebook-dates';
-import { NOTEBOOK_KIND_RANK, notebookKindForRank, resolveNotebookKinds, toNotebookFilters, type NotebookScope } from './notebook-filters';
+import {
+  NOTEBOOK_KIND_RANK,
+  NOTEBOOK_ORIGINS,
+  notebookKindForRank,
+  resolveNotebookKinds,
+  toNotebookFilters,
+  type NotebookScope,
+} from './notebook-filters';
 import {
   toNotebookBookLabel,
   toNotebookBookmark,
@@ -53,7 +60,7 @@ type EntryRef = Pick<NotebookEntryKey, 'kindRank' | 'id'>;
 type LoadOptions = NotebookMapOptions & { status: 'active' | 'trashed' };
 
 const TRASH_KINDS: NotebookEntryKind[] = ['highlight', 'journal'];
-const OVERVIEW_ORIGINS = new Set<string>(['web', 'koreader', 'kobo']);
+const OVERVIEW_ORIGINS = new Set<string>(NOTEBOOK_ORIGINS);
 
 function entryMapKey(kind: NotebookEntryKind, id: number): string {
   return `${kind}:${id}`;

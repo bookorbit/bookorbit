@@ -712,6 +712,7 @@ describe('a run', () => {
       expect.objectContaining({
         title: 'Book move completed with errors',
         message: '37 moved to Manga, 3 failed',
+        meta: { targetLibraryId: 2, targetLibraryName: 'Manga', moved: 37, failed: 3 },
         scope: { kind: 'user', userId: 7 },
       }),
     );

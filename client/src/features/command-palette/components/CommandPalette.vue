@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
+import type { SeriesSummary } from '@bookorbit/types'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { ArrowLeft, ArrowRight, FileText, LibraryBig, PackageOpen, Loader2, Search, X } from '@lucide/vue'
 import PaginationNav from '@/components/PaginationNav.vue'
@@ -19,7 +20,8 @@ import { formatNumber, formatPercent } from '@/i18n/formatters'
 import { useCommandPalette } from '../composables/useCommandPalette'
 import { useCommandPaletteResults, type PaletteItem, type PaletteTab } from '../composables/useCommandPaletteResults'
 import { highlightSegments } from '../lib/highlight'
-import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
+import { seriesLocation } from '@/features/series/lib/series-location'
+import { seriesPlaceLabel } from '@/features/series/lib/series-place-label'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -115,7 +117,7 @@ function itemLocation(item: PaletteItem): RouteLocationRaw | null {
     case 'author':
       return { name: 'author-detail', params: { id: item.author.id } }
     case 'series':
-      return { name: 'series-detail', params: { seriesId: item.series.id } }
+      return seriesLocation(item.series.id, item.series.kind)
     case 'place':
     case 'setting':
       return item.to
@@ -218,11 +220,31 @@ function bookSubtitle(item: PaletteItem) {
   return item.book.authors.join(', ')
 }
 
+function seriesCoverVersion(item: PaletteItem) {
+  if (item.kind !== 'series') return undefined
+  const [leadBookId] = item.series.coverBookIds
+  return leadBookId === undefined ? undefined : item.series.coverVersionByBookId?.[leadBookId]
+}
+
+function seriesCountLabel({ kind, bookCount }: SeriesSummary) {
+  return kind === 'periodical' ? t('magazines.issueCount', { count: bookCount }) : t('components.appHeader.bookCount', { count: bookCount })
+}
+
+function seriesKindLabel({ kind }: SeriesSummary) {
+  return kind === 'periodical' ? t('commandPalette.kinds.magazine') : t('commandPalette.kinds.series')
+}
+
 function seriesLabel(item: PaletteItem) {
   if (item.kind !== 'book' || !item.book.seriesName) return ''
-  return item.book.seriesIndex
-    ? seriesNameWithPosition(t, item.book.seriesName, item.book.seriesIndex, item.book.seriesUnit, item.book.seriesVolumeIndex)
-    : item.book.seriesName
+  const { seriesName, seriesIndex, seriesUnit, seriesVolumeIndex, issue } = item.book
+  return seriesPlaceLabel(t, {
+    seriesName,
+    seriesIndex,
+    unit: seriesUnit,
+    volumeIndex: seriesVolumeIndex,
+    kind: issue ? 'periodical' : 'books',
+    issue,
+  })
 }
 
 /** A result that stands for several editions says so; its format chips show only the edition it opens. */
@@ -453,6 +475,7 @@ const highlightClass = 'rounded-[2px] bg-(--shell-accent-tint) font-semibold tex
                   <BookCoverImage
                     v-if="item.series.coverBookIds[0]"
                     :book-id="item.series.coverBookIds[0]"
+                    :version="seriesCoverVersion(item)"
                     type="thumbnail"
                     class="relative h-12 w-8 rounded-[2px] bg-muted object-cover"
                     alt=""
@@ -467,10 +490,10 @@ const highlightClass = 'rounded-[2px] bg-(--shell-accent-tint) font-semibold tex
                   </span>
                   <span class="mt-0.5 block truncate text-[13px] text-muted-foreground">
                     <template v-if="item.series.authors.length">{{ item.series.authors.join(', ') }} · </template>
-                    {{ t('components.appHeader.bookCount', { count: item.series.bookCount }) }}
+                    {{ seriesCountLabel(item.series) }}
                   </span>
                 </span>
-                <span class="shrink-0 text-xs text-muted-foreground">{{ t('commandPalette.kinds.series') }}</span>
+                <span class="shrink-0 text-xs text-muted-foreground">{{ seriesKindLabel(item.series) }}</span>
               </template>
 
               <template v-else-if="item.kind === 'place'">

@@ -69,4 +69,48 @@ describe('smart scope templates', () => {
     expect(() => parseScopeTemplate(JSON.stringify({ ...template, customFields: [{ label: field.label, type: 'text' }] }))).toThrow('invalid')
     expect(() => exportScopeTemplate(scope, [{ ...field, archivedAt: '2026-01-01' }])).toThrow('missingCustomField')
   })
+
+  it('carries CAWPILE rules and sorts across unchanged, with no reference to map', () => {
+    const cawpileScope: SmartScope = {
+      ...scope,
+      filter: {
+        type: 'group',
+        join: 'AND',
+        rules: [
+          { type: 'rule', field: 'cawpileScore', operator: 'between', value: 7, valueTo: 8.9 },
+          { type: 'rule', field: 'cawpileKind', operator: 'eq', value: 'nonfiction' },
+          { type: 'rule', field: 'cawpileW', operator: 'gte', value: 9 },
+          { type: 'rule', field: 'cawpileE', operator: 'isEmpty' },
+        ],
+      },
+      defaultSort: [
+        { field: 'cawpileScore', dir: 'desc' },
+        { field: 'cawpileC', dir: 'asc' },
+      ],
+    }
+
+    const template = exportScopeTemplate(cawpileScope, [])
+
+    expect(template.filter).toEqual(cawpileScope.filter)
+    expect(template.defaultSort).toEqual(cawpileScope.defaultSort)
+    expect(parseScopeTemplate(serializeScopeTemplate(template))).toEqual(template)
+    expect(scopeReferences(template)).toEqual([])
+  })
+
+  it('refuses CAWPILE values the server would refuse', () => {
+    const template = exportScopeTemplate({ ...scope, filter: null, defaultSort: [] }, [])
+    const withRule = (rule: Record<string, unknown>) =>
+      JSON.stringify({ ...template, filter: { type: 'group', join: 'AND', rules: [{ type: 'rule', ...rule }] } })
+
+    expect(() => parseScopeTemplate(withRule({ field: 'cawpileW', operator: 'gte', value: 11 }))).toThrow('invalid')
+    expect(() => parseScopeTemplate(withRule({ field: 'cawpileW', operator: 'gte', value: 7.5 }))).toThrow('invalid')
+    expect(() => parseScopeTemplate(withRule({ field: 'cawpileW', operator: 'gte', value: '8' }))).toThrow('invalid')
+    expect(() => parseScopeTemplate(withRule({ field: 'cawpileScore', operator: 'gte', value: 8.65 }))).toThrow('invalid')
+    expect(() => parseScopeTemplate(withRule({ field: 'cawpileScore', operator: 'between', value: 7, valueTo: 10.5 }))).toThrow('invalid')
+    expect(() => parseScopeTemplate(withRule({ field: 'cawpileKind', operator: 'eq', value: 'poetry' }))).toThrow('invalid')
+    expect(() => parseScopeTemplate(withRule({ field: 'cawpileKind', operator: 'gte', value: 'fiction' }))).toThrow('invalid')
+    expect(parseScopeTemplate(withRule({ field: 'cawpileScore', operator: 'lte', value: 8.6 })).filter?.rules).toEqual([
+      { type: 'rule', field: 'cawpileScore', operator: 'lte', value: 8.6 },
+    ])
+  })
 })

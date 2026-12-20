@@ -1,5 +1,5 @@
 import { AiJobFailure, AiJobPause, AiUnitSkipped } from './ai-feature';
-import { AiError, aiErrorCode, DISCONNECTED_AI_JOBS_PORTS } from './ai-jobs.ports';
+import { AiError, aiErrorCode, aiProviderMessage, DISCONNECTED_AI_JOBS_PORTS } from './ai-jobs.ports';
 
 describe('aiErrorCode', () => {
   it('reads the code of an AiError', () => {
@@ -18,6 +18,23 @@ describe('aiErrorCode', () => {
     ['nothing', undefined],
   ])('is null for %s', (_label, value) => {
     expect(aiErrorCode(value)).toBeNull();
+  });
+});
+
+describe('aiProviderMessage', () => {
+  const refusal = (details: unknown) => Object.assign(new Error('refused'), { name: 'AiError', code: 'bad-request', details });
+
+  it("reads the provider's words from the client's error", () => {
+    expect(aiProviderMessage(refusal({ providerMessage: '  Rate limit exceeded ' }))).toBe('Rate limit exceeded');
+  });
+
+  it.each([
+    ['an error without details', new AiError('bad-request', 'refused')],
+    ['blank words', refusal({ providerMessage: '   ' })],
+    ['words that are not text', refusal({ providerMessage: 42 })],
+    ['another error carrying details', Object.assign(new Error('boom'), { details: { providerMessage: 'x' } })],
+  ])('is null for %s', (_label, value) => {
+    expect(aiProviderMessage(value)).toBeNull();
   });
 });
 

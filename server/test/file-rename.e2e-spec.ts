@@ -307,6 +307,30 @@ describe('Bulk file rename (e2e)', { timeout: SUITE_TIMEOUT_MS }, () => {
       await expect(pathExists(expected)).resolves.toBe(true);
     });
 
+    it('files an issue under its volume and a collected volume without one', async () => {
+      const lib = await createLibrary(ctx, {
+        mode: 'book_per_file',
+        fileRenameEnabled: true,
+        fileNamingPattern: '{series}/<Volume {volume}/>{series}< - Volume {volume}> - {seriesIndex}',
+      });
+      await createEpubFile(join(lib.folderPath, 'issue.epub'), 'issue');
+      await createEpubFile(join(lib.folderPath, 'collected.epub'), 'collected');
+      await triggerAndWaitForScan(ctx, lib.libraryId);
+      const [issue, collected] = await findAllBooksInLibrary(ctx, lib.libraryId);
+      await setBookMetadata(ctx, issue.bookId, {
+        title: 'Issue',
+        seriesMemberships: [{ seriesName: 'SuperHero', seriesIndex: '3', unit: 'issue', volumeIndex: '1' }],
+      });
+      await setBookMetadata(ctx, collected.bookId, {
+        title: 'Collected',
+        seriesMemberships: [{ seriesName: 'SuperHero', seriesIndex: '3', unit: 'volume' }],
+      });
+
+      expect(getDoneEvent((await executeBulkRename(ctx, lib.libraryId)).events)).toMatchObject({ succeeded: 2, failed: 0 });
+      const paths = (await findAllBooksInLibrary(ctx, lib.libraryId)).map((book) => book.relPath).sort();
+      expect(paths).toEqual(['SuperHero/SuperHero - 03.epub', 'SuperHero/Volume 01/SuperHero - Volume 01 - 03.epub']);
+    });
+
     it('organises books under series subfolder with index prefix', async () => {
       const lib = await createLibrary(ctx, {
         mode: 'book_per_file',

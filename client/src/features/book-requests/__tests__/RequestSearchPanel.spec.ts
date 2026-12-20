@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MetadataProviderKey, Permission } from '@bookorbit/types'
 import type {
   BookRequestMediaKind,
@@ -36,7 +36,7 @@ const state = vi.hoisted(
       defaultFor: ReturnType<typeof vi.fn>
       mediaKind: Ref<BookRequestMediaKind>
       pairMode: Ref<boolean>
-      libraries: Ref<{ id: number; name: string; folders: { id: number; path: string }[]; organizationMode?: string }[]>
+      libraries: Ref<{ id: number; name: string; folders: { id: number; path: string }[]; readOnly?: boolean; organizationMode?: string }[]>
       hasSearched: Ref<boolean>
       providers: Ref<MetadataProviderInfo[]>
       groups: Ref<CandidateGroup[]>
@@ -148,8 +148,7 @@ vi.mock('../composables/useRequestDestinationDefault', async (importOriginal) =>
       destinations: ref({}),
       load: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
       defaultFor: state.defaultFor,
-      // The panel never preselects the instance default; only what the request already carries.
-      resolveDestination: () => ({ libraryId: null, folderId: null }),
+      resolveDestination: actual.useRequestDestinationDefault().resolveDestination,
     }),
     useRequestLanguageDefault: () => ({
       defaultLanguage: ref(null),
@@ -166,8 +165,8 @@ import RequestSearchPanel from '../components/RequestSearchPanel.vue'
 
 const NO_DEFAULT: ResolvedRequestDestination = { libraryId: null, libraryName: null, folderId: null }
 
-async function render() {
-  const wrapper = mount(RequestSearchPanel)
+async function render(attachTo?: Element) {
+  const wrapper = mount(RequestSearchPanel, { attachTo })
   // The panel resolves its destination in an async `onMounted`.
   await new Promise((resolve) => setTimeout(resolve, 0))
   return wrapper
@@ -185,6 +184,18 @@ beforeEach(() => {
 })
 
 describe('RequestSearchPanel provider sources', () => {
+  it('consumes an editable discovery prefill once without searching or submitting', async () => {
+    window.history.replaceState({ discoverRequest: { userId: 7, title: 'The Valley', author: 'Robin Lake' } }, '')
+    const wrapper = await render()
+    expect((wrapper.get('#request-title').element as HTMLInputElement).value).toBe('The Valley')
+    expect((wrapper.get('#request-author').element as HTMLInputElement).value).toBe('Robin Lake')
+    await wrapper.get('#request-title').setValue('Edited title')
+    expect(state.search).not.toHaveBeenCalled()
+    expect(state.submit).not.toHaveBeenCalled()
+    expect(window.history.state.discoverRequest).toBeNull()
+    wrapper.unmount()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     state.mediaKind.value = 'ebook'
@@ -438,21 +449,21 @@ describe('RequestSearchPanel provider sources', () => {
   it('shows the recommended ISBN and explains the deterministic ranking', async () => {
     state.hasPermission.mockImplementation((permission: string) => permission === Permission.BookRequestSelfFulfill)
     state.defaultFor.mockReturnValue({ libraryId: 4, libraryName: 'Novels', folderId: null })
-    const wrapper = await render()
+    const wrapper = await render(document.body)
+    onTestFinished(() => wrapper.unmount())
 
     expect(wrapper.findAll('button').find((button) => button.text() === 'Choose release')).toBeDefined()
 
     await wrapper.get('button[aria-label="How BookOrbit chooses the recommended ISBN"]').trigger('click')
-    await wrapper.vm.$nextTick()
-
-    expect(document.body.textContent).toContain('How the recommended search is chosen')
-    expect(document.body.textContent).toContain('ISBN 9780441013593')
-    expect(document.body.textContent).toContain('Prefer the requested language')
+    await vi.waitFor(() => {
+      const explanation = document.body.querySelector('[role="dialog"]')?.textContent
+      expect(explanation).toContain('How the recommended search is chosen')
+      expect(explanation).toContain('ISBN 9780441013593')
+      expect(explanation).toContain('Prefer the requested language')
+    })
 
     await wrapper.get('button[aria-label="Choose an edition to search"]').trigger('click')
-    await wrapper.vm.$nextTick()
-
-    expect(document.body.textContent).toContain('Recommended')
+    await vi.waitFor(() => expect(document.body.querySelector('[role="menu"]')?.textContent).toContain('Recommended'))
   })
 
   it('makes the selected media kind visually distinct', async () => {
@@ -700,6 +711,240 @@ describe('RequestSearchPanel destination', () => {
 
     expect(blockingHint(wrapper)).toBe(false)
     expect(wrapper.get('#request-library').text()).toContain('Default (Audiobooks)')
+  })
+
+  /**
+   * The folder a request carries is what it is filed into, so an untouched form must not stamp
+   * every request with whichever folder a library lists first when the operator chose another.
+   */
+  describe('folder inside the chosen library', () => {
+    const NOVELS_DEFAULT = { libraryId: 4, libraryName: 'Novels', folderId: 9 }
+
+    beforeEach(() => {
+      state.libraries.value = [
+        {
+          id: 4,
+          name: 'Novels',
+          folders: [
+            { id: 8, path: '/books/first' },
+            { id: 9, path: '/books/default' },
+          ],
+        },
+        {
+          id: 5,
+          name: 'Audiobooks',
+          folders: [
+            { id: 10, path: '/audio/first' },
+            { id: 11, path: '/audio/default' },
+          ],
+        },
+      ]
+      state.defaultFor.mockImplementation((kind: BookRequestMediaKind) =>
+        kind === 'audiobook' ? { libraryId: 5, libraryName: 'Audiobooks', folderId: 11 } : NOVELS_DEFAULT,
+      )
+      state.submit.mockResolvedValue({ request: { id: 31, userId: 7, status: 'approved' }, subscribed: false })
+
+      const candidate: MetadataCandidate = {
+        provider: MetadataProviderKey.GOOGLE,
+        providerId: 'google-1',
+        title: 'One Dark Window',
+        isbn13: '9780441013593',
+        publishedYear: 2022,
+        language: 'en',
+      }
+      const choice = {
+        isbn: '9780441013593',
+        candidate,
+        providers: [MetadataProviderKey.GOOGLE],
+        languageRank: 1,
+        agreementCount: 1,
+        providerPriority: 0,
+        providerResultRank: 0,
+        yearDistance: 0,
+      }
+      state.groups.value = [
+        {
+          key: 'one-dark-window',
+          candidate,
+          candidates: [candidate],
+          isbns: ['9780441013593'],
+          isbnChoices: [choice],
+          recommendedIsbnChoice: choice,
+          title: 'One Dark Window',
+          authors: ['Rachel Gillig'],
+          coverUrl: null,
+          coverUrls: [],
+          publishedYear: 2022,
+          providers: [MetadataProviderKey.GOOGLE],
+          availability: null,
+          pairAvailability: null,
+          audioCoverUrls: [],
+        },
+      ]
+    })
+
+    async function submit(wrapper: Awaited<ReturnType<typeof render>>) {
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Get automatically')!
+        .trigger('click')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+
+    function submitted() {
+      return state.submit.mock.calls[0]![1] as { targetLibraryId: number | null; targetFolderId: number | null }
+    }
+
+    it('submits the only writable library for manual approval without an instance default', async () => {
+      state.hasPermission.mockImplementation((permission: string) => permission === Permission.BookRequestAccess)
+      state.defaultFor.mockReturnValue(NO_DEFAULT)
+      state.libraries.value[1]!.readOnly = true
+      const wrapper = await render()
+
+      expect((wrapper.get('#request-library').element as HTMLSelectElement).value).toBe('4')
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Request')!
+        .trigger('click')
+      expect(submitted()).toMatchObject({ targetLibraryId: 4, targetFolderId: 8 })
+    })
+
+    it('allows the requester to leave the choice to the approver even after a library refresh', async () => {
+      state.hasPermission.mockReturnValue(false)
+      state.defaultFor.mockReturnValue(NO_DEFAULT)
+      state.libraries.value = [state.libraries.value[0]!]
+      const wrapper = await render()
+      await wrapper.get('#request-library').setValue('')
+      state.libraries.value = [...state.libraries.value]
+      await wrapper.vm.$nextTick()
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Request')!
+        .trigger('click')
+      expect(submitted()).toMatchObject({ targetLibraryId: null, targetFolderId: null })
+    })
+
+    /** The reported case: one library the requester can see, preselected, with a default folder that is not its first. */
+    it('starts a preselected single library on the default folder instead of its first', async () => {
+      state.libraries.value = [state.libraries.value[0]!]
+
+      const wrapper = await render()
+
+      expect((wrapper.get('#request-folder').element as HTMLSelectElement).value).toBe('9')
+      await submit(wrapper)
+      expect(submitted()).toMatchObject({ targetLibraryId: 4, targetFolderId: 9 })
+    })
+
+    it('starts the default library on the default folder when it is picked by hand', async () => {
+      const wrapper = await render()
+
+      await wrapper.get('#request-library').setValue('4')
+
+      expect((wrapper.get('#request-folder').element as HTMLSelectElement).value).toBe('9')
+      await submit(wrapper)
+      expect(submitted()).toMatchObject({ targetLibraryId: 4, targetFolderId: 9 })
+    })
+
+    it('starts any other library on its first folder', async () => {
+      const wrapper = await render()
+
+      await wrapper.get('#request-library').setValue('5')
+
+      expect((wrapper.get('#request-folder').element as HTMLSelectElement).value).toBe('10')
+      await submit(wrapper)
+      expect(submitted()).toMatchObject({ targetLibraryId: 5, targetFolderId: 10 })
+    })
+
+    it('sends no folder while no library is chosen, so the server applies the default itself', async () => {
+      const wrapper = await render()
+
+      await submit(wrapper)
+
+      expect(submitted()).toMatchObject({ targetLibraryId: null, targetFolderId: null })
+    })
+
+    it('keeps a folder the requester picked, including the first one', async () => {
+      const wrapper = await render()
+      await wrapper.get('#request-library').setValue('4')
+
+      await wrapper.get('#request-folder').setValue('8')
+
+      await submit(wrapper)
+      expect(submitted()).toMatchObject({ targetLibraryId: 4, targetFolderId: 8 })
+    })
+
+    it('forgets a folder pick when the library changes, even if the library is chosen again', async () => {
+      const wrapper = await render()
+      await wrapper.get('#request-library').setValue('4')
+      await wrapper.get('#request-folder').setValue('8')
+
+      await wrapper.get('#request-library').setValue('5')
+      await wrapper.get('#request-library').setValue('4')
+
+      expect((wrapper.get('#request-folder').element as HTMLSelectElement).value).toBe('9')
+    })
+
+    /** Both defaults can sit in one library, and an untouched folder has to follow the medium. */
+    it('moves an untouched folder to the default of the medium the requester switches to', async () => {
+      state.libraries.value = [
+        {
+          id: 4,
+          name: 'Library',
+          folders: [
+            { id: 8, path: '/a' },
+            { id: 9, path: '/b' },
+            { id: 10, path: '/c' },
+          ],
+        },
+      ]
+      state.defaultFor.mockImplementation((kind: BookRequestMediaKind) => ({
+        libraryId: 4,
+        libraryName: 'Library',
+        folderId: kind === 'ebook' ? 9 : 10,
+      }))
+      const wrapper = await render()
+      expect((wrapper.get('#request-folder').element as HTMLSelectElement).value).toBe('9')
+
+      state.mediaKind.value = 'audiobook'
+      await wrapper.vm.$nextTick()
+
+      expect((wrapper.get('#request-folder').element as HTMLSelectElement).value).toBe('10')
+    })
+
+    it('keeps a folder the requester picked when they switch medium', async () => {
+      state.libraries.value = [
+        {
+          id: 4,
+          name: 'Library',
+          folders: [
+            { id: 8, path: '/a' },
+            { id: 9, path: '/b' },
+            { id: 10, path: '/c' },
+          ],
+        },
+      ]
+      state.defaultFor.mockImplementation((kind: BookRequestMediaKind) => ({
+        libraryId: 4,
+        libraryName: 'Library',
+        folderId: kind === 'ebook' ? 9 : 10,
+      }))
+      const wrapper = await render()
+      await wrapper.get('#request-folder').setValue('8')
+
+      state.mediaKind.value = 'audiobook'
+      await wrapper.vm.$nextTick()
+
+      expect((wrapper.get('#request-folder').element as HTMLSelectElement).value).toBe('8')
+    })
+
+    it('ignores a default folder the library does not list', async () => {
+      state.defaultFor.mockReturnValue({ ...NOVELS_DEFAULT, folderId: 99 })
+      const wrapper = await render()
+
+      await wrapper.get('#request-library').setValue('4')
+
+      expect((wrapper.get('#request-folder').element as HTMLSelectElement).value).toBe('8')
+    })
   })
 })
 
@@ -1081,6 +1326,19 @@ describe('RequestSearchPanel pair mode', () => {
     expect(state.search).toHaveBeenLastCalledWith(expect.not.objectContaining({ mediaKind: expect.anything() }))
   })
 
+  it('starts both halves in the only writable library when manual approval is required', async () => {
+    state.pairMode.value = true
+    state.libraries.value = [state.libraries.value[0]!]
+    state.groups.value = [group({ ebook: null, audiobook: null })]
+    state.submitPair.mockResolvedValue(null)
+    const wrapper = await render()
+
+    await button(wrapper, 'Request both')!.trigger('click')
+
+    const destination = expect.objectContaining({ targetLibraryId: 1, targetFolderId: 11 })
+    expect(state.submitPair).toHaveBeenCalledWith(dune, expect.objectContaining({ ebook: destination, audiobook: destination }))
+  })
+
   it('shows where each half stands and submits both, each to its own library', async () => {
     state.pairMode.value = true
     state.groups.value = [group({ ebook: null, audiobook: null })]
@@ -1101,6 +1359,48 @@ describe('RequestSearchPanel pair mode', () => {
       }),
     )
     expect(state.submit).not.toHaveBeenCalled()
+  })
+
+  it("starts each half of a pair on the default folder of its own medium's library", async () => {
+    state.pairMode.value = true
+    state.libraries.value = [
+      {
+        id: 1,
+        name: 'Books',
+        folders: [
+          { id: 11, path: '/books/first' },
+          { id: 12, path: '/books/default' },
+        ],
+        organizationMode: 'book_per_folder',
+      },
+      {
+        id: 2,
+        name: 'Audiobooks',
+        folders: [
+          { id: 21, path: '/audio/first' },
+          { id: 22, path: '/audio/default' },
+        ],
+        organizationMode: 'book_per_folder',
+      },
+    ]
+    state.defaultFor.mockImplementation((kind: BookRequestMediaKind) =>
+      kind === 'ebook' ? { libraryId: 1, libraryName: 'Books', folderId: 12 } : { libraryId: 2, libraryName: 'Audiobooks', folderId: 22 },
+    )
+    state.groups.value = [group({ ebook: null, audiobook: null })]
+    state.submitPair.mockResolvedValue(null)
+    const wrapper = await render()
+
+    await wrapper.get('#request-library').setValue('1')
+    await wrapper.get('#request-audio-library').setValue('2')
+    await button(wrapper, 'Request both')!.trigger('click')
+
+    expect(state.submitPair).toHaveBeenCalledWith(
+      dune,
+      expect.objectContaining({
+        ebook: expect.objectContaining({ targetLibraryId: 1, targetFolderId: 12 }),
+        audiobook: expect.objectContaining({ targetLibraryId: 2, targetFolderId: 22 }),
+      }),
+    )
   })
 
   it('asks only for the missing format, aimed at the copy already on the shelf', async () => {

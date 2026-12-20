@@ -20,6 +20,7 @@ import { NarratorModule } from '../narrator/narrator.module';
 import { UserBookNoteModule } from '../user-book-note/user-book-note.module';
 import { PositionConverterModule } from '../position-converter/position-converter.module';
 import { UserBookStatusModule } from '../user-book-status/user-book-status.module';
+import { UserPreferencesModule } from '../user-preferences/user-preferences.module';
 import { AudiobookEbookProgressSyncService } from './audiobook-ebook-progress-sync.service';
 import { DeliveryArtifactRepository } from './delivery-artifact.repository';
 import { DeliveryHashRegistrationService } from './delivery-hash-registration.service';
@@ -31,12 +32,18 @@ import { BookQueryBuilder } from './book-query-builder.service';
 import { BookSortBuilder } from './book-sort-builder.service';
 import { BookController } from './book.controller';
 import { BookEmbedAudioCoverBulkHandler, BookReExtractCoverBulkHandler, BookRefreshMetadataBulkHandler } from './book-bulk-run-handlers';
+import { BookResetSortTitleBulkHandler } from './book-sort-title-bulk-handler';
+import { BookSortTitleRepository } from './book-sort-title.repository';
+import { BookSortTitleService } from './book-sort-title.service';
 import { BookLinkMembersRepository } from './book-link-members.repository';
 import { BookRepository } from './book.repository';
 import { BookJobSubjects } from './book-job-subjects.service';
 import { BookJobSubjectsRepository } from './book-job-subjects.repository';
 import { BookService } from './book.service';
 import { BookAuthorSortKeyBackfillService } from './book-author-sort-key-backfill.service';
+import { BookSortTitleBackfillService } from './book-sort-title-backfill.service';
+import { EpubMediaOverlayBackfillService } from './epub-media-overlay-backfill.service';
+import { JumpBucketsCache } from './jump-buckets-cache.service';
 import { ReadingAttemptController } from './reading-attempt.controller';
 import { ReadingProgressController } from './reading-progress.controller';
 import { ReadingProgressService } from './reading-progress.service';
@@ -63,6 +70,7 @@ import { ReadingProgressService } from './reading-progress.service';
     UserBookStatusModule,
     AchievementModule,
     PositionConverterModule,
+    UserPreferencesModule,
   ],
   controllers: [BookController, ReadingAttemptController, ReadingProgressController],
   providers: [
@@ -70,6 +78,9 @@ import { ReadingProgressService } from './reading-progress.service';
     BookRefreshMetadataBulkHandler,
     BookReExtractCoverBulkHandler,
     BookEmbedAudioCoverBulkHandler,
+    BookResetSortTitleBulkHandler,
+    BookSortTitleService,
+    BookSortTitleRepository,
     BookRepository,
     BookJobSubjects,
     BookJobSubjectsRepository,
@@ -77,7 +88,10 @@ import { ReadingProgressService } from './reading-progress.service';
     BookReadService,
     BookSortBuilder,
     BookQueryBuilder,
+    JumpBucketsCache,
     BookAuthorSortKeyBackfillService,
+    BookSortTitleBackfillService,
+    EpubMediaOverlayBackfillService,
     AudiobookEbookProgressSyncService,
     AudiolessEpubService,
     DeliveryArtifactService,

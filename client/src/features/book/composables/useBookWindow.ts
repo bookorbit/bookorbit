@@ -1,4 +1,5 @@
 import { computed, shallowRef, watch, type Ref } from 'vue'
+import { titleOrderEpoch } from '@/composables/useTitleOrderPreference'
 import { api } from '@/lib/api'
 import type { BookCard, BookQuery, BooksPage } from '@bookorbit/types'
 
@@ -39,6 +40,8 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
   const total = shallowRef(0)
   /** Books behind the cards. Differs from `total` only when a collapse flag folded books together. */
   const bookTotal = shallowRef(0)
+  /** `bookTotal` with linked editions counted once when the listing folds them. */
+  const workTotal = shallowRef(0)
   const loading = shallowRef(false)
   const initialized = shallowRef(false)
   const error = shallowRef<string | null>(null)
@@ -122,6 +125,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
       slots.value = next
       total.value = data.total
       bookTotal.value = data.bookTotal ?? data.total
+      workTotal.value = data.workTotal ?? bookTotal.value
       error.value = null
       failedAt.delete(block)
     } catch (e) {
@@ -133,6 +137,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
         slots.value = []
         total.value = 0
         bookTotal.value = 0
+        workTotal.value = 0
       }
       failedAt.set(block, Date.now())
       error.value = e instanceof Error ? e.message : 'Failed to load books'
@@ -185,6 +190,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     slots.value = []
     total.value = 0
     bookTotal.value = 0
+    workTotal.value = 0
   }
 
   /**
@@ -274,6 +280,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     slots.value = next
     total.value = Math.max(0, total.value - removed)
     bookTotal.value = Math.max(0, bookTotal.value - removed)
+    workTotal.value = Math.max(0, workTotal.value - removed)
   }
 
   function prependBooks(cards: BookCard[]) {
@@ -285,6 +292,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     slots.value = [...fresh, ...slots.value]
     total.value = total.value + fresh.length
     bookTotal.value = bookTotal.value + fresh.length
+    workTotal.value = workTotal.value + fresh.length
   }
 
   // Writable view over the loaded cards so existing consumers that assign
@@ -312,15 +320,21 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     },
   })
 
-  const queryKey = computed(() => `${options.endpoint.value ?? ''}|${JSON.stringify(canonicalizeQueryValue(options.query.value))}`)
+  const queryKey = computed(
+    () => `${options.endpoint.value ?? ''}|${JSON.stringify(canonicalizeQueryValue(options.query.value))}|${titleOrderEpoch.value}`,
+  )
+  let loadedTitleOrderEpoch = titleOrderEpoch.value
 
   watch(
     queryKey,
     () => {
       // Rows from another library or collection are not a useful stand-in for this one, so only a
-      // query change within the same scope keeps them.
+      // query change within the same scope keeps them. A new Title order reshuffles every row, so
+      // nothing on screen stands in for it either.
       const sameScope = options.endpoint.value !== null && options.endpoint.value === loadedEndpoint
-      startQuery(sameScope && hasContentToPreserve())
+      const orderChanged = loadedTitleOrderEpoch !== titleOrderEpoch.value
+      loadedTitleOrderEpoch = titleOrderEpoch.value
+      startQuery(sameScope && !orderChanged && hasContentToPreserve())
     },
     { immediate: true },
   )
@@ -329,6 +343,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     slots,
     total,
     bookTotal,
+    workTotal,
     loading,
     initialized,
     error,

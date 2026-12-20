@@ -14,7 +14,7 @@ vi.mock('dns/promises', async (importOriginal) => ({
 import { forgetDispatchers } from '../../../../common/utils/safe-fetch';
 import type { ResolvedClientConfig } from '../download-client-adapter';
 import type { DownloadContentRemovalService } from '../download-content-removal.service';
-import { SabnzbdAdapter } from './sabnzbd.adapter';
+import { SabnzbdAdapter, withoutJobPrefix } from './sabnzbd.adapter';
 
 const CLIENT_KEY = 'a'.repeat(64);
 const OTHER_KEY = 'b'.repeat(64);
@@ -72,6 +72,28 @@ function emptyListings() {
 function configuredCategory() {
   return { config: { categories: [{ name: 'bookorbit' }] } };
 }
+
+describe('withoutJobPrefix', () => {
+  const job = { downloadClientId: 9, clientKey: CLIENT_KEY };
+
+  it.each([
+    ['the job name', `bookorbit-9-${CLIENT_KEY}-Dune.epub`, 'Dune.epub'],
+    ['a title with its separators turned into spaces', `bookorbit 9 ${CLIENT_KEY} Dune 1965`, 'Dune 1965'],
+    ['a name without it', 'Dune.epub', 'Dune.epub'],
+    ['a name that only mentions it', `Dune bookorbit-9-${CLIENT_KEY}-x.epub`, `Dune bookorbit-9-${CLIENT_KEY}-x.epub`],
+    ["another job's name", `bookorbit-9-${OTHER_KEY}-Dune.epub`, `bookorbit-9-${OTHER_KEY}-Dune.epub`],
+    ["another client's name", `bookorbit-99-${CLIENT_KEY}-Dune.epub`, `bookorbit-99-${CLIENT_KEY}-Dune.epub`],
+    ['a name with nothing left after it', `bookorbit-9-${CLIENT_KEY}-.epub`, `bookorbit-9-${CLIENT_KEY}-.epub`],
+  ])('reads %s', (_name, input, expected) => {
+    expect(withoutJobPrefix(input, job)).toBe(expected);
+  });
+
+  it('leaves a name alone when the download has no client or no key', () => {
+    const name = `bookorbit-9-${CLIENT_KEY}-Dune.epub`;
+    expect(withoutJobPrefix(name, { downloadClientId: null, clientKey: CLIENT_KEY })).toBe(name);
+    expect(withoutJobPrefix(name, { downloadClientId: 9, clientKey: null })).toBe(name);
+  });
+});
 
 describe('SabnzbdAdapter', () => {
   afterEach(() => {

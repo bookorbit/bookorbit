@@ -144,6 +144,27 @@ describe('PluginUpdateService', () => {
     await expect(restarted.list()).resolves.toEqual([expect.objectContaining({ type: 'demo', autoUpdate: true })]);
   });
 
+  it('checks and installs the latest published update in one call', async () => {
+    const status = await service.checkAndInstall('demo', 'operator@example.com');
+
+    expect(installer.installVerifiedUpdate).toHaveBeenCalledWith(SOURCE, 'demo', 'operator@example.com');
+    expect(status).toMatchObject({ state: 'current', currentVersion: '1.1.0', latestVersion: '1.1.0' });
+  });
+
+  it('installs nothing when the check finds no newer version', async () => {
+    manifest.version = '1.0.0';
+
+    await expect(service.checkAndInstall('demo', 'operator@example.com')).resolves.toMatchObject({ state: 'custom', latestVersion: '1.0.0' });
+    expect(installer.installVerifiedUpdate).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed check instead of installing', async () => {
+    vi.mocked(safeFetch).mockRejectedValue(new Error('network down'));
+
+    await expect(service.checkAndInstall('demo', 'operator@example.com')).resolves.toMatchObject({ state: 'failed', error: 'network down' });
+    expect(installer.installVerifiedUpdate).not.toHaveBeenCalled();
+  });
+
   it('requires the reviewed digest when a person confirms an update', async () => {
     await expect(service.apply('demo', '0'.repeat(64), 'operator@example.com')).rejects.toThrow('changed after it was reviewed');
     expect(installer.installVerifiedUpdate).not.toHaveBeenCalled();

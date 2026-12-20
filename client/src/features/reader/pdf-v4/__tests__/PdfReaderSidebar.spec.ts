@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import type { AnnotationItem } from '@bookorbit/types'
+import type { PdfPageBookmark } from '../composables/usePdfBookmarks'
 
 type PageRef = { kind: 'objectNumber'; objectNumber: number }
 type Hit = {
@@ -172,6 +173,19 @@ function makeAnnotation(id: number, overrides: Partial<AnnotationItem> = {}): An
   }
 }
 
+function makeBookmark(id: number, pageIndex: number, overrides: Partial<PdfPageBookmark> = {}): PdfPageBookmark {
+  return {
+    id,
+    bookId: 9,
+    bookFileId: 33,
+    pageIndex,
+    title: `Page ${pageIndex + 1}`,
+    note: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
 describe('PdfReaderSidebar', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -338,8 +352,8 @@ describe('PdfReaderSidebar', () => {
     const wrapper = mountSidebar()
 
     const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs).toHaveLength(4)
-    expect(tabs.map((tab) => tab.attributes('aria-label'))).toEqual(['Pages', 'Contents', 'Search', 'Notes'])
+    expect(tabs).toHaveLength(5)
+    expect(tabs.map((tab) => tab.attributes('aria-label'))).toEqual(['Pages', 'Contents', 'Search', 'Marks', 'Notes'])
 
     const active = tabs[2]!
     expect(active.attributes('aria-selected')).toBe('true')
@@ -356,7 +370,7 @@ describe('PdfReaderSidebar', () => {
     const tabList = wrapper.get('[role="tablist"]')
 
     await tabList.trigger('keydown', { key: 'ArrowDown' })
-    expect(wrapper.emitted('update:activeTab')?.at(-1)).toEqual(['highlights'])
+    expect(wrapper.emitted('update:activeTab')?.at(-1)).toEqual(['bookmarks'])
 
     await tabList.trigger('keydown', { key: 'ArrowUp' })
     expect(wrapper.emitted('update:activeTab')?.at(-1)).toEqual(['contents'])
@@ -374,7 +388,7 @@ describe('PdfReaderSidebar', () => {
   it('keeps the rail available while the panel is closed', () => {
     const wrapper = mountSidebar({ open: false })
 
-    expect(wrapper.findAll('[role="tab"]')).toHaveLength(4)
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(5)
     expect(wrapper.find('aside').exists()).toBe(false)
     expect(wrapper.get('[role="tab"][aria-label="Search"]').attributes('aria-selected')).toBe('false')
   })
@@ -390,7 +404,71 @@ describe('PdfReaderSidebar', () => {
 
     expect(wrapper.find('aside').exists()).toBe(false)
     expect(wrapper.find('[data-testid="bottom-sheet"]').exists()).toBe(true)
-    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['Pages', 'Contents', 'Search', 'Notes'])
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['Pages', 'Contents', 'Search', 'Marks', 'Notes'])
+  })
+
+  it('wraps from the last destination to the first and back in the bottom sheet', async () => {
+    const wrapper = mountSidebar({ layout: 'sheet', activeTab: 'highlights' })
+    const tabList = wrapper.get('[role="tablist"]')
+
+    await tabList.trigger('keydown', { key: 'ArrowRight' })
+    expect(wrapper.emitted('update:activeTab')?.at(-1)).toEqual(['thumbnails'])
+
+    await tabList.trigger('keydown', { key: 'ArrowLeft' })
+    expect(wrapper.emitted('update:activeTab')?.at(-1)).toEqual(['bookmarks'])
+
+    await tabList.trigger('keydown', { key: 'End' })
+    expect(wrapper.emitted('update:activeTab')?.at(-1)).toEqual(['highlights'])
+  })
+
+  it('lists the page bookmarks on the marks destination with their count', () => {
+    const wrapper = mountSidebar({
+      activeTab: 'bookmarks',
+      bookmarks: [makeBookmark(1, 2, { title: 'Proof' }), makeBookmark(2, 8)],
+      visiblePages: [8],
+    })
+
+    expect(wrapper.get('h2').text()).toContain('Marks')
+    expect(wrapper.get('h2').text()).toContain('2')
+    expect(wrapper.get('[role="tab"][aria-label="Marks"]').text()).toBe('2')
+    expect(wrapper.findAll('[data-testid="pdf-bookmarks-list"] li')).toHaveLength(2)
+    expect(wrapper.get('[aria-current="location"]').text()).toContain('Page 9')
+  })
+
+  it('keeps the notes badge off the marks destination and the other way round', () => {
+    const wrapper = mountSidebar({ bookmarks: [makeBookmark(1, 0)], annotations: [makeAnnotation(1), makeAnnotation(2), makeAnnotation(3)] })
+
+    expect(wrapper.get('[role="tab"][aria-label="Marks"]').text()).toBe('1')
+    expect(wrapper.get('[role="tab"][aria-label="Notes"]').text()).toBe('3')
+    expect(wrapper.get('[role="tab"][aria-label="Search"]').text()).toBe('')
+  })
+
+  it('shows the bookmarks in the bottom sheet too', () => {
+    const wrapper = mountSidebar({ layout: 'sheet', activeTab: 'bookmarks', bookmarks: [makeBookmark(1, 4)] })
+
+    expect(wrapper.find('[data-testid="pdf-bookmarks-list"]').exists()).toBe(true)
+  })
+
+  it('passes bookmark actions through to the reader', async () => {
+    const bookmark = makeBookmark(5, 4)
+    const wrapper = mountSidebar({ activeTab: 'bookmarks', bookmarks: [bookmark] })
+
+    await wrapper.get('[data-testid="pdf-bookmarks-list"] li > button').trigger('click')
+    await wrapper.get('button[aria-label="Edit bookmark"]').trigger('click')
+    await wrapper.get('button[aria-label="Delete bookmark"]').trigger('click')
+
+    expect(wrapper.emitted('navigateBookmark')).toEqual([[bookmark]])
+    expect(wrapper.emitted('editBookmark')).toEqual([[bookmark]])
+    expect(wrapper.emitted('deleteBookmark')).toEqual([[5]])
+  })
+
+  it('offers a retry when the bookmarks could not load', async () => {
+    const wrapper = mountSidebar({ activeTab: 'bookmarks', bookmarksLoadError: true })
+
+    await wrapper.get('[role="alert"] button').trigger('click')
+
+    expect(wrapper.emitted('retryBookmarks')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('No bookmarks yet')
   })
 
   it('resizes the docked panel with the keyboard within its bounds', async () => {

@@ -6,6 +6,7 @@ export function useAchievements() {
   const categories = ref<AchievementCategoryGroup[]>([])
   const totalEarned = ref(0)
   const totalAvailable = ref(0)
+  const countingFrom = ref<string | null>(null)
   const loading = ref(true)
   const error = ref(false)
 
@@ -17,6 +18,7 @@ export function useAchievements() {
       categories.value = data.categories
       totalEarned.value = data.totalEarned
       totalAvailable.value = data.totalAvailable
+      countingFrom.value = data.countingFrom ?? null
     } catch {
       error.value = true
     } finally {
@@ -26,5 +28,5 @@ export function useAchievements() {
 
   onMounted(load)
 
-  return { categories, totalEarned, totalAvailable, loading, error, reload: load }
+  return { categories, totalEarned, totalAvailable, countingFrom, loading, error, reload: load }
 }

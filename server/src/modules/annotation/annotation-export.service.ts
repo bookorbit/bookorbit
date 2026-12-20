@@ -78,7 +78,22 @@ export class AnnotationExportService {
   }
 
   private toCsv(rows: HubAnnotationRow[]): string {
-    const header = ['book', 'chapter', 'text', 'note', 'color', 'style', 'origin', 'page', 'cfi', 'xpointer', 'highlightedAt', 'createdAt', 'author'];
+    const header = [
+      'book',
+      'chapter',
+      'text',
+      'note',
+      'color',
+      'style',
+      'origin',
+      'page',
+      'cfi',
+      'xpointer',
+      'highlightedAt',
+      'createdAt',
+      'author',
+      'isbn',
+    ];
     const escape = (value: string | null): string => {
       const raw = value ?? '';
       return /[",\n\r]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
@@ -100,6 +115,7 @@ export class AnnotationExportService {
           escape(this.highlightedAt(row).toISOString()),
           escape(row.createdAt.toISOString()),
           escape(row.author),
+          escape(row.isbn),
         ].join(','),
       );
     }
@@ -124,6 +140,7 @@ export class AnnotationExportService {
         xpointer: row.xpointer,
         highlightedAt: this.highlightedAt(row).toISOString(),
         createdAt: row.createdAt.toISOString(),
+        isbn: row.isbn,
       })),
       null,
       2,

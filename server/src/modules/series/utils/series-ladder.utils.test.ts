@@ -291,3 +291,54 @@ describe('buildVolumeLadder with runs whose issue numbers restart', () => {
     expect(ladder.chapterGapPositions).toEqual([{ index: 2, volumeIndex: '2' }]);
   });
 });
+
+describe('buildVolumeLadder with specials that have neither a unit nor a number', () => {
+  function issue(bookId: number, run: string | null, seriesIndex: string, status: string | null = null): SeriesMemberRow {
+    return { bookId, seriesIndex, unit: 'issue', volumeIndex: run, title: `Issue ${run ?? '-'}/${seriesIndex}`, status };
+  }
+
+  function special(bookId: number, status: string | null = null): SeriesMemberRow {
+    return member(bookId, null, status, `Special ${bookId}`);
+  }
+
+  it('draws a special after the issues instead of as the only volume', () => {
+    const ladder = build([issue(1, null, '1', 'read'), issue(2, null, '2', 'read'), issue(3, null, '4'), special(9)]);
+
+    expect(ladder.volumes.map((slot) => `${slot.index}:${slot.status}`)).toEqual(['1:read', '2:read', '3:missing', '4:unread', 'null:unread']);
+    expect(ladder.counts).toEqual({ ownedVolumeCount: 4, readVolumeCount: 2, readingVolumeCount: 0 });
+    expect(ladder.gaps).toEqual([3]);
+    expect(ladder.chapterGaps).toEqual([3]);
+    expect(ladder.next).toMatchObject({ bookId: 3, unit: 'issue' });
+  });
+
+  it('never turns a single run into two, so its gap keeps its bare number', () => {
+    const ladder = build([issue(1, '2', '1'), issue(2, '2', '3'), special(9)]);
+
+    expect(ladder.gaps).toEqual([2]);
+    expect(ladder.chapterGaps).toEqual([2]);
+    expect(ladder.volumes.at(-1)).toEqual({ index: null, bookId: 9, title: 'Special 9', status: 'unread' });
+  });
+
+  it('offers the special once every issue is read', () => {
+    const ladder = build([issue(1, '1', '1', 'read'), issue(2, '2', '1', 'read'), special(9)]);
+
+    expect(ladder.next).toEqual({ bookId: 9, index: null, title: 'Special 9', unit: null, volumeIndex: null });
+  });
+
+  it('keeps a special on the volume line beside real volumes, but offers the chapters first', () => {
+    const members = [member(1, '1', 'read', 'Volume 1', 'volume'), chapter(10, '80'), special(9)];
+    const ladder = build(members);
+
+    expect(ladder.volumes.map((slot) => slot.bookId)).toEqual([1, 9]);
+    expect(ladder.counts).toMatchObject({ ownedVolumeCount: 2, readVolumeCount: 1 });
+    expect(ladder.next).toMatchObject({ bookId: 10, unit: 'chapter' });
+  });
+
+  it('leaves a series of plain numbers with a special as it was', () => {
+    const ladder = build([member(1, '1', 'read'), member(2, '3'), special(9)]);
+
+    expect(ladder.volumes.map((slot) => slot.index)).toEqual([1, 2, 3, null]);
+    expect(ladder.gaps).toEqual([2]);
+    expect(ladder.next).toMatchObject({ bookId: 2 });
+  });
+});

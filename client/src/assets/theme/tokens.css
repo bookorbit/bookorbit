@@ -220,6 +220,7 @@
   --pill-android: oklch(0.58 0.11 95);
   --pill-koreader: oklch(0.52 0.2 295);
   --pill-kobo: oklch(0.55 0.1 195);
+  --pill-import: oklch(0.55 0.17 355);
   --pill-repaired: oklch(0.62 0.14 70);
   --pill-pending: oklch(0.55 0.09 255);
   --pill-file-as-book: oklch(0.58 0.15 150);
@@ -353,11 +354,8 @@
   --medal-blank-glyph: color-mix(in oklch, var(--muted-foreground) 70%, var(--card));
   --medal-shadow: oklch(0.2 0.02 260 / 0.22);
   --shelf-line: color-mix(in oklch, var(--foreground) 14%, transparent);
-  /* Sign-in pages: a bookplate pasted on an endpaper. Light mode prints the plate on a warm sheet. */
-  --plate: oklch(0.975 0.012 84);
-  --plate-rule: color-mix(in oklch, var(--foreground) 42%, transparent);
-  --endpaper: color-mix(in oklch, var(--primary) 5%, var(--background));
-  --endpaper-ink: color-mix(in oklch, var(--primary) 14%, var(--background));
+  /* Sign-in pages: the ground behind the galaxy, darker than the app's own at night. */
+  --auth-sky: var(--background);
 }
 
 @media (min-width: 40rem) {
@@ -487,6 +485,7 @@
   --pill-android: oklch(0.75 0.14 95);
   --pill-koreader: oklch(0.72 0.17 295);
   --pill-kobo: oklch(0.74 0.1 195);
+  --pill-import: oklch(0.73 0.15 355);
   --pill-repaired: oklch(0.78 0.13 70);
   --pill-pending: oklch(0.72 0.09 255);
   --pill-file-as-book: oklch(0.75 0.13 150);
@@ -581,8 +580,5 @@
   --medal-blank-glyph: color-mix(in oklch, var(--muted-foreground) 62%, var(--card));
   --medal-shadow: oklch(0 0 0 / 0.55);
   --shelf-line: color-mix(in oklch, var(--foreground) 12%, transparent);
-  --plate: var(--card);
-  --plate-rule: color-mix(in oklch, var(--foreground) 34%, transparent);
-  --endpaper: color-mix(in oklch, var(--primary) 7%, var(--background));
-  --endpaper-ink: color-mix(in oklch, var(--primary) 17%, var(--background));
+  --auth-sky: color-mix(in srgb, var(--background) 65%, black);
 }

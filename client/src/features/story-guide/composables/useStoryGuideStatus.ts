@@ -1,18 +1,19 @@
 import { computed, onBeforeUnmount, onMounted, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { toast } from 'vue-sonner'
-import { Permission, type StoryGuideFixesChoice, type StoryGuideStatus } from '@bookorbit/types'
+import { Permission, type StoryGuideCopiesChoice, type StoryGuideFixesChoice, type StoryGuideStatus } from '@bookorbit/types'
 
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { errorMessage } from '@/lib/api-json'
-import { buildStoryGuide, cancelStoryGuide, deleteStoryGuide, getStoryGuideStatus, retryStoryGuide } from '../api/story-guide.api'
+import { buildStoryGuide, cancelStoryGuide, deleteStoryGuide, getStoryGuideStatus, matchStoryGuide, retryStoryGuide } from '../api/story-guide.api'
 import { watchStoryGuide } from '../lib/story-guide-socket'
 import {
   isStoryGuideBuilding,
   isStoryGuideChecking,
   storyGuidePresentation,
-  type StoryGuideAction,
+  storyGuideReaderView,
   type StoryGuidePresentation,
+  type StoryGuideServerAction,
 } from '../lib/story-guide-presentation'
 
 export const STORY_GUIDE_FIRST_POLL_MS = 5_000
@@ -20,7 +21,7 @@ export const STORY_GUIDE_LONGEST_POLL_MS = 60_000
 export const STORY_GUIDE_CHECKING_AGAIN_MS = 3_000
 export const STORY_GUIDE_STILL_THE_CASE_MS = 4_000
 
-function failureKey(action: StoryGuideAction): string {
+function failureKey(action: StoryGuideServerAction): string {
   switch (action) {
     case 'build':
     case 'update':
@@ -35,11 +36,15 @@ function failureKey(action: StoryGuideAction): string {
       return 'book.detail.storyGuide.failed.cancel'
     case 'delete':
       return 'book.detail.storyGuide.failed.delete'
+    case 'useOffer':
+    case 'skipOffer':
+      return 'book.detail.storyGuide.failed.match'
   }
 }
 
 /**
- * One book's story guide status for its page, for people who may build guides. Asked for when the
+ * One book's story guide status for its page, for anyone who can see the book: someone who may build
+ * guides gets the card's actions, anyone else the numbers and the state. Asked for when the
  * page opens, when the server offers story guides at all, and again whenever the `/story-guides`
  * socket says the book changed. While a build is queued or running and the page is visible it is
  * also polled: once a minute while the socket pushes, since another server may be running the job,
@@ -57,14 +62,21 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
 
   const status = ref<StoryGuideStatus | null>(null)
   /** An action on its way to the server; controls wait for it. */
-  const pending = ref<StoryGuideAction | null>(null)
+  const pending = ref<StoryGuideServerAction | null>(null)
   /** Shown under a paused job's sentence for a few seconds after Try again found the same cause. */
   const stillTheCase = ref(false)
+  /** The first ask for this book has finished, or there was nothing to ask; a null status then means there is none. */
+  const answered = ref(false)
 
   const mayBuild = computed(() => hasPermission(Permission.LibraryGenerateStoryGuide))
   const managesSettings = computed(() => hasPermission(Permission.ManageAppSettings))
   const presentation = computed<StoryGuidePresentation>(() =>
-    storyGuidePresentation({ status: status.value, managesSettings: managesSettings.value, stillTheCase: stillTheCase.value }),
+    storyGuidePresentation({
+      status: status.value,
+      bookId: toValue(bookId),
+      managesSettings: managesSettings.value,
+      stillTheCase: stillTheCase.value,
+    }),
   )
 
   let etag: string | null = null
@@ -97,12 +109,13 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
   }
 
   /**
-   * Whether asking is worth it: the server advertises story guides, and either builds them now or
-   * has some built. A server that has neither gets no status calls at all.
+   * Whether asking is worth it: the server advertises story guides, and builds them now or has some built. Someone who cannot build guides only has the ones that exist to see.
+   * A server with nothing to offer gets no status calls at all.
    */
   function serverOffersGuides(): boolean {
     if (!supportsFeature('story-guides')) return false
     const info = storyGuides.value
+    if (!mayBuild.value) return info === null || info.served
     return info === null || info.building || info.served
   }
 
@@ -158,6 +171,11 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
     }
   }
 
+  /** Something the server does by itself will change the status. */
+  function isMoving(): boolean {
+    return isStoryGuideBuilding(status.value)
+  }
+
   function startPolling(current: number) {
     if (polling) return
     polling = true
@@ -168,7 +186,7 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
         if (token !== pollToken || current !== generation) return
         const changed = await fetchStatus(current)
         if (token !== pollToken || current !== generation) return
-        if (!isStoryGuideBuilding(status.value)) {
+        if (!isMoving()) {
           polling = false
           schedule()
           return
@@ -241,7 +259,7 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
   function schedule() {
     if (!mounted || !pageVisible()) return
     const current = generation
-    if (isStoryGuideBuilding(status.value)) startPolling(current)
+    if (isMoving()) startPolling(current)
     else stopPolling()
     if (!isStoryGuideChecking(status.value)) checkingWait = STORY_GUIDE_CHECKING_AGAIN_MS
     else if (!checkingTimer && (!askedAgain || !live)) {
@@ -269,17 +287,26 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
     checkingWait = STORY_GUIDE_CHECKING_AGAIN_MS
     pending.value = null
     stillTheCase.value = false
-    if (!mayBuild.value) return
+    answered.value = false
     await ensureAppInfo()
-    if (current !== generation || !serverOffersGuides()) return
+    if (current !== generation) return
+    if (!serverOffersGuides()) {
+      answered.value = true
+      return
+    }
     await fetchStatus(current)
     if (current !== generation) return
+    answered.value = true
     startWatching(current)
     schedule()
   }
 
-  /** Sends an action and shows the status it answers with. `fixes` is for delete. */
-  async function perform(action: StoryGuideAction, fixes: StoryGuideFixesChoice = 'keep'): Promise<void> {
+  /** Sends an action and shows the status it answers with. `fixes` and `copies` are for delete. */
+  async function perform(
+    action: StoryGuideServerAction,
+    fixes: StoryGuideFixesChoice = 'keep',
+    copies: StoryGuideCopiesChoice = 'all',
+  ): Promise<void> {
     const before = status.value
     if (!before || pending.value) return
     const current = generation
@@ -304,7 +331,11 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
           next = await cancelStoryGuide(id, fileId)
           break
         case 'delete':
-          next = await deleteStoryGuide(id, fileId, fixes)
+          next = await deleteStoryGuide(id, fileId, fixes, copies)
+          break
+        case 'useOffer':
+        case 'skipOffer':
+          next = await matchStoryGuide(id, fileId, action === 'useOffer')
           break
       }
       if (current !== generation) return
@@ -329,7 +360,7 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
 
   function handleVisibilityChange() {
     if (!pageVisible()) stopTimers()
-    else if (stale || isStoryGuideBuilding(status.value)) void refreshNow()
+    else if (stale || isMoving()) void refreshNow()
     else schedule()
   }
 
@@ -355,5 +386,8 @@ export function useStoryGuideStatus(bookId: MaybeRefOrGetter<number>) {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
   })
 
-  return { status, presentation, pending, perform, reload: load }
+  /** What someone who cannot build guides sees; null for someone who can, who has the presentation. */
+  const reader = computed(() => storyGuideReaderView(status.value))
+
+  return { status, presentation, reader, pending, answered, perform, reload: load, refresh: refreshNow }
 }

@@ -5,6 +5,7 @@ import { JobChangesService } from '../jobs/job-changes.service';
 import { JobSourceRegistry } from '../jobs/job-source.registry';
 import { AiJobChanges } from './ai-job-changes.service';
 import type { AiJobPageRow } from './ai-job.repository';
+import type { AiQuotaHold } from './ai-jobs.ports';
 import { StoryGuideJobSource } from './story-guide-job-source';
 
 const JOB_ID = '3f2a7c1e-0b5d-4e8a-9c3f-1d2e3f4a5b6c';
@@ -27,6 +28,7 @@ function page(change: Partial<AiJobPageRow> = {}): AiJobPageRow {
     done: 0,
     total: 0,
     reason: null,
+    models: null,
     requestedBy: builder.id,
     costMicros: 2_500_000,
     createdAt: new Date('2026-11-15T10:00:00.000Z'),
@@ -57,9 +59,21 @@ function makeSource() {
       Promise.resolve({ results: ids.map((id) => ({ id, outcome: 'done', status: 'cancelled', reason: null })) }),
     ),
   };
-  const source = new StoryGuideJobSource(registry, changes, aiChanges, features as never, jobs as never, queue as never);
+  const events = { latestFailureProviderMessages: vi.fn<(ids: readonly string[]) => Promise<Map<string, string>>>(() => Promise.resolve(new Map())) };
+  const quota = vi.fn<(feature: string, models: unknown) => Promise<AiQuotaHold | null>>(() => Promise.resolve(null));
+  const ports = { health: { quota } };
+  const source = new StoryGuideJobSource(
+    registry,
+    changes,
+    aiChanges,
+    features as never,
+    jobs as never,
+    events as never,
+    queue as never,
+    ports as never,
+  );
   source.onModuleInit();
-  return { source, registry, changes, aiChanges, jobs, queue };
+  return { source, registry, changes, aiChanges, jobs, events, queue, quota };
 }
 
 const viewerOf = (who: RequestUser, all = false) => ({ user: who, access: { own: true, all } });
@@ -96,6 +110,57 @@ describe('StoryGuideJobSource', () => {
       viewerOf(manager, true),
     );
     expect(row?.item).toMatchObject({ status: 'running', position: null, done: 4, total: 10, startedAt: '2026-11-15T10:05:00.000Z' });
+  });
+
+  it("shows a failed build's provider refusal to managers only", async () => {
+    const { source, jobs, events } = makeSource();
+    const failed = page({ status: 'failed', reason: 'error', rank: 0 });
+    const running = page({ id: 'a1b2c3d4-0000-4000-8000-000000000000', status: 'running', rank: 0 });
+    jobs.pageForJobs.mockResolvedValue([failed, running]);
+    events.latestFailureProviderMessages.mockImplementation((ids) =>
+      Promise.resolve(new Map(ids.filter((id) => id === JOB_ID).map((id) => [id, 'Rate limit exceeded']))),
+    );
+    const query = { view: 'failed' as const, owner: null, cutoffAt: new Date(0), after: null, typeIndex: 0, limit: 51 };
+
+    const managed = await source.list(query, viewerOf(manager, true));
+    expect(events.latestFailureProviderMessages).toHaveBeenCalledWith([JOB_ID]);
+    expect(managed.map((row) => row.item.extra)).toEqual([{ providerMessage: 'Rate limit exceeded' }, null]);
+
+    events.latestFailureProviderMessages.mockClear();
+    const own = await source.list({ ...query, owner: { id: 4, ownerless: false } }, viewerOf(builder));
+    expect(events.latestFailureProviderMessages).toHaveBeenCalledWith([]);
+    expect(own.map((row) => row.item.extra)).toEqual([null, null]);
+  });
+
+  it('says when a build waiting on a quota tries again, looking each set of models up once', async () => {
+    const { source, jobs, quota } = makeSource();
+    const models = { fast: { connectionId: 1, model: 'f' } };
+    const first = page({ status: 'paused', reason: 'quota', models, rank: 0 });
+    const second = page({ id: 'a1b2c3d4-0000-4000-8000-000000000000', status: 'paused', reason: 'quota', models, rank: 0 });
+    const other = page({ id: 'b1b2c3d4-0000-4000-8000-000000000000', status: 'paused', reason: 'provider-down', models, rank: 0 });
+    jobs.pageForJobs.mockResolvedValue([first, second, other]);
+    quota.mockResolvedValue({ until: new Date('2026-12-01T18:00:00Z'), known: true, since: new Date('2026-12-01T13:00:00Z') });
+    const query = { view: 'queue' as const, owner: null, cutoffAt: new Date(0), after: null, typeIndex: 0, limit: 51 };
+
+    const rows = await source.list(query, viewerOf(builder));
+    expect(rows.map((row) => row.item.reason)).toEqual(['quota', 'quota', 'provider-down']);
+    expect(rows.map((row) => row.item.extra)).toEqual([
+      { quota: { until: '2026-12-01T18:00:00.000Z', known: true } },
+      { quota: { until: '2026-12-01T18:00:00.000Z', known: true } },
+      null,
+    ]);
+    expect(quota).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks a quota with no time once its wait is over, and on a build that gave up', async () => {
+    const { source, jobs, quota } = makeSource();
+    const paused = page({ status: 'paused', reason: 'quota', rank: 0 });
+    const failed = page({ id: 'a1b2c3d4-0000-4000-8000-000000000000', status: 'failed', reason: 'quota', rank: 0 });
+    jobs.pageForJobs.mockResolvedValue([paused, failed]);
+    const query = { view: 'queue' as const, owner: null, cutoffAt: new Date(0), after: null, typeIndex: 0, limit: 51 };
+    const rows = await source.list(query, viewerOf(builder));
+    expect(rows.map((row) => row.item.extra)).toEqual([{ quota: {} }, { quota: {} }]);
+    expect(quota).toHaveBeenCalledWith(STORY_GUIDE_FEATURE, {});
   });
 
   it('has nothing waiting on a person', async () => {

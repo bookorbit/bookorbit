@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { defineAsyncComponent, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useChangePasswordDialog } from '@/composables/useChangePasswordDialog'
 import ChangePasswordDialog from '@/features/auth/ChangePasswordDialog.vue'
@@ -10,33 +10,41 @@ import { useSessionBootstrap } from '@/features/auth/composables/useSessionBoots
 import ServerReconnectScreen from '@/features/auth/components/ServerReconnectScreen.vue'
 import TtsMiniPlayer from '@/features/tts/components/TtsMiniPlayer.vue'
 import MediaOverlayMiniPlayer from '@/features/reader/media-overlay/components/MediaOverlayMiniPlayer.vue'
+import PlayerDock from '@/features/audio-player/components/PlayerDock.vue'
+import { useNowPlayingSlot } from '@/features/audio-player/composables/useNowPlayingSlot'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { resolveRouteViewKey } from '@/router/view-key'
+import { isPdfReader, resolveRouteViewKey } from '@/router/view-key'
 import LegalNotices from '@/components/legal/LegalNotices.vue'
+import StoryGuideBuildDialog from '@/features/story-guide/components/StoryGuideBuildDialog.vue'
+import { useReadAloudMenuRequest } from '@/features/read-aloud/composables/useReadAloudMenuRequest'
+import { useStoryGuideBuildRequest } from '@/features/story-guide/composables/useStoryGuideBuildRequest'
 
-// The bottom-edge TTS player publishes its measured height, so the toaster clears it.
-const TOASTER_OFFSET = {
-  right: '16px',
-  bottom: 'max(16px, var(--tts-mini-player-clearance, 0px))',
-}
-const TOASTER_MOBILE_OFFSET = {
-  left: '16px',
-  right: '16px',
-  bottom: 'max(16px, var(--tts-mini-player-clearance, 0px))',
-}
+const ReadAloudMenuDialog = defineAsyncComponent(() => import('@/features/read-aloud/components/ReadAloudMenuDialog.vue'))
+
+const TOASTER_BOTTOM = 'max(16px, var(--tts-mini-player-clearance, 0px), var(--now-playing-clearance, 0px), var(--chapter-save-bar-clearance, 0px))'
+const TOASTER_OFFSET = { right: '16px', bottom: TOASTER_BOTTOM }
+const TOASTER_MOBILE_OFFSET = { ...TOASTER_OFFSET, left: '16px' }
 
 const { isOpen } = useChangePasswordDialog()
+const { request: storyGuideBuildRequest, closeStoryGuideBuild } = useStoryGuideBuildRequest()
+
+const { request: readAloudMenuRequest, closeReadAloudMenu } = useReadAloudMenuRequest()
 
 const route = useRoute()
 const { user } = useAuth()
 const { unreachable: serverUnreachable } = useSessionBootstrap()
 const { popupOpen, evaluate, syncPopup } = useWhatsNew()
+// The app shell hosts the players in its now-playing slot; pages without the shell get floating bars.
+const { slotMounted, fullPlayerOpen } = useNowPlayingSlot()
 
 watch(
   () => user.value,
   async (current) => {
-    if (!current) return
+    if (!current) {
+      closeReadAloudMenu()
+      return
+    }
     await evaluate()
     syncPopup(route.name as string | undefined)
   },
@@ -53,15 +61,27 @@ watch(
   <TooltipProvider :delay-duration="0">
     <ServerReconnectScreen v-if="serverUnreachable" />
     <router-view v-slot="{ Component, route: activeRoute }">
-      <Transition name="page" mode="out-in">
+      <!-- A leaving viewer releases its image tiles immediately, before a CSS fade could finish. -->
+      <component v-if="isPdfReader(activeRoute)" :is="Component" :key="resolveRouteViewKey(activeRoute)" />
+      <Transition v-else name="page" mode="out-in">
         <component :is="Component" :key="resolveRouteViewKey(activeRoute)" />
       </Transition>
     </router-view>
     <ChangePasswordDialog v-if="isOpen" />
     <WhatsNewDialog v-if="popupOpen" />
+    <StoryGuideBuildDialog
+      v-if="storyGuideBuildRequest"
+      :key="storyGuideBuildRequest.bookId"
+      :request="storyGuideBuildRequest"
+      @close="closeStoryGuideBuild"
+    />
+    <ReadAloudMenuDialog v-if="readAloudMenuRequest" :key="readAloudMenuRequest.bookId" :request="readAloudMenuRequest" @close="closeReadAloudMenu" />
     <LegalNotices />
-    <TtsMiniPlayer />
-    <MediaOverlayMiniPlayer />
+    <template v-if="!slotMounted && !fullPlayerOpen">
+      <PlayerDock floating />
+      <TtsMiniPlayer />
+      <MediaOverlayMiniPlayer />
+    </template>
     <Toaster rich-colors position="bottom-right" :visible-toasts="5" :gap="8" :offset="TOASTER_OFFSET" :mobile-offset="TOASTER_MOBILE_OFFSET" />
   </TooltipProvider>
 </template>

@@ -1,16 +1,17 @@
 import { randomUUID } from 'crypto';
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { readdir, rm, stat } from 'fs/promises';
 import { join } from 'path';
 
 import * as unzipper from 'unzipper';
-import { Permission } from '@bookorbit/types';
+import { Permission, type BooksPage } from '@bookorbit/types';
 
+import { postgresErrorCode } from '../src/common/utils/db-error.utils';
 import { appSettings } from '../src/db/schema/auth';
 import { bookCovers } from '../src/db/schema/book-covers';
 import { bookFiles, books } from '../src/db/schema/books';
-import { bookMetadata } from '../src/db/schema/metadata';
+import { authors, bookAuthors, bookMetadata } from '../src/db/schema/metadata';
 import { CoverSlotBackfillService } from '../src/modules/cover/cover-slot-backfill.service';
 
 import {
@@ -32,6 +33,7 @@ import { createSlotCoverArtifacts } from './e2e/slot-cover-artifacts';
 type InjectResponse = Awaited<ReturnType<MetadataWriteE2EContext['app']['inject']>>;
 
 const SCENARIO_TIMEOUT_MS = 120_000;
+const READ_ALONG_SECONDS = 3600;
 
 function responseMessage(response: { message?: string | string[] }): string {
   if (Array.isArray(response.message)) return response.message.join(' ');
@@ -60,6 +62,7 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
   let visibleLibrary!: Awaited<ReturnType<typeof createLibraryWithFolder>>;
   let hiddenLibrary!: Awaited<ReturnType<typeof createLibraryWithFolder>>;
+  let readAlongLibrary!: Awaited<ReturnType<typeof createLibraryWithFolder>>;
   let visibleLibraryName!: string;
   let hiddenLibraryName!: string;
 
@@ -71,6 +74,8 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
   let visiblePdf!: LocatedBookFile;
   let visibleCbz!: LocatedBookFile;
   let hiddenEpub!: LocatedBookFile;
+  let readAlongEpub!: LocatedBookFile;
+  let readAlongUser!: TestUserSession;
 
   beforeAll(async () => {
     ctx = await createMetadataWriteE2EContext();
@@ -83,6 +88,9 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     });
     hiddenLibrary = await createLibraryWithFolder(ctx, {
       name: hiddenLibraryName,
+    });
+    readAlongLibrary = await createLibraryWithFolder(ctx, {
+      name: `book-api-read-along-${randomUUID()}`,
     });
 
     await createEpubFixture(visibleLibrary.folderPath, 'contracts/alpha-contract.epub', {
@@ -97,24 +105,47 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       title: 'Omega Hidden EPUB',
     });
 
+    await createEpubFixture(readAlongLibrary.folderPath, 'sync/read-along-sync.epub', {
+      title: 'Read Along Sync EPUB',
+    });
+
     await triggerAndWaitForLibraryScan(ctx, visibleLibrary.libraryId);
     await triggerAndWaitForLibraryScan(ctx, hiddenLibrary.libraryId);
+    await triggerAndWaitForLibraryScan(ctx, readAlongLibrary.libraryId);
 
     visibleEpub = await locateBookFileByRelPath(ctx, visibleLibrary.libraryId, 'contracts/alpha-contract.epub');
     visiblePdf = await locateBookFileByRelPath(ctx, visibleLibrary.libraryId, 'contracts/beta-contract.pdf');
     visibleCbz = await locateBookFileByRelPath(ctx, visibleLibrary.libraryId, 'contracts/gamma-contract.cbz');
     hiddenEpub = await locateBookFileByRelPath(ctx, hiddenLibrary.libraryId, 'restricted/omega-hidden.epub');
+    readAlongEpub = await locateBookFileByRelPath(ctx, readAlongLibrary.libraryId, 'sync/read-along-sync.epub');
+
+    await ctx.db
+      .update(bookFiles)
+      .set({ mediaOverlayAvailable: true, mediaOverlayDurationSeconds: READ_ALONG_SECONDS, mediaOverlayCheckedAt: new Date() })
+      .where(eq(bookFiles.id, readAlongEpub.bookFileId));
+    await ctx.db.insert(bookFiles).values({
+      bookId: readAlongEpub.bookId,
+      libraryFolderId: readAlongLibrary.libraryFolderId,
+      absolutePath: join(readAlongLibrary.folderPath, 'sync/read-along-sync.m4b'),
+      relPath: 'sync/read-along-sync.m4b',
+      ino: 987_654_321n,
+      format: 'm4b',
+      role: 'content',
+      durationSeconds: READ_ALONG_SECONDS,
+    });
 
     limitedUser = await createUserAndLogin(ctx);
     crossLibraryUser = await createUserAndLogin(ctx);
     downloadUser = await createUserAndLogin(ctx, {
       permissions: [Permission.LibraryDownload],
     });
+    readAlongUser = await createUserAndLogin(ctx);
 
     await grantLibraryAccess(ctx, limitedUser.userId, visibleLibrary.libraryId, 'viewer');
     await grantLibraryAccess(ctx, crossLibraryUser.userId, visibleLibrary.libraryId, 'viewer');
     await grantLibraryAccess(ctx, crossLibraryUser.userId, hiddenLibrary.libraryId, 'viewer');
     await grantLibraryAccess(ctx, downloadUser.userId, visibleLibrary.libraryId, 'viewer');
+    await grantLibraryAccess(ctx, readAlongUser.userId, readAlongLibrary.libraryId, 'viewer');
 
     await createSlotCoverArtifacts(ctx, visibleEpub.bookId, {
       coverExtension: 'png',
@@ -128,6 +159,57 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
   });
 
   describe('query and search', () => {
+    it('ranks an exact title ahead of author matches and optionally matches words across scoped fields', async () => {
+      const reader = await createUserAndLogin(ctx);
+      const library = await createLibraryWithFolder(ctx, { name: 'Fulfilment search' });
+      const hidden = await createLibraryWithFolder(ctx, { name: 'Hidden fulfilment search' });
+      await grantLibraryAccess(ctx, reader.userId, library.libraryId, 'viewer');
+
+      const [lennox, carson] = await ctx.db
+        .insert(authors)
+        .values([{ name: 'Jules Lennox' }, { name: 'Anne Carson' }])
+        .returning();
+      const earlierTitles = Array.from({ length: 6 }, (_, index) => `Earlier Book ${index + 1}`);
+      const fixtures = [
+        ...earlierTitles.map((title) => ({ target: library, title, authorId: lennox.id })),
+        { target: library, title: 'Nox', authorId: carson.id },
+        { target: hidden, title: 'Nox', authorId: carson.id },
+      ];
+      for (const { target, title, authorId } of fixtures) {
+        const [{ id }] = await ctx.db
+          .insert(books)
+          .values({
+            libraryId: target.libraryId,
+            libraryFolderId: target.libraryFolderId,
+            folderPath: join(target.folderPath, title),
+            status: 'present',
+          })
+          .returning({ id: books.id });
+        await ctx.db.insert(bookMetadata).values({ bookId: id, title });
+        await ctx.db.insert(bookAuthors).values({ bookId: id, authorId });
+      }
+
+      async function search(q: string, page = 0, matchAllTerms = true): Promise<BooksPage> {
+        const response = await ctx.app.inject({
+          method: 'POST',
+          url: matchAllTerms ? '/api/v1/books/query?matchAllTerms=true' : '/api/v1/books/query',
+          headers: authHeader(reader.accessToken),
+          payload: { q, sort: [{ field: 'relevance', dir: 'desc' }], pagination: { page, size: 6 } },
+        });
+        expect(response.statusCode).toBe(201);
+        return response.json();
+      }
+
+      const first = await search('nox');
+      const second = await search('nox', 1);
+      expect(first.total).toBe(7);
+      expect(first.items.map((book) => book.title)).toEqual(['Nox', ...earlierTitles.slice(0, 5)]);
+      expect(second.items.map((book) => book.title)).toEqual(['Earlier Book 6']);
+      expect(await search('anne  carson nox')).toMatchObject({ total: 1, items: [{ title: 'Nox', libraryId: library.libraryId }] });
+      expect(await search('nox %')).toMatchObject({ total: 0, items: [] });
+      expect(await search('anne carson nox', 0, false)).toMatchObject({ total: 0, items: [] });
+    });
+
     it('returns scoped global and library query results with filters, sorting, and pagination', async () => {
       const filteredQuery = {
         filter: {
@@ -503,6 +585,27 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
   });
 
   describe('detail and reader state', () => {
+    it('reads only the current user’s personal review and checks library access', async () => {
+      const url = `/api/v1/books/${visibleEpub.bookId}/personal-note`;
+      const headers = authHeader(limitedUser.accessToken);
+      const note = 'A private review.\n\nA second paragraph.';
+      const saved = await ctx.app.inject({ method: 'PATCH', url, headers, payload: { note } });
+      expect(saved.statusCode).toBe(200);
+      expect(saved.json()).toMatchObject({ personalNote: note });
+
+      const own = await ctx.app.inject({ method: 'GET', url, headers });
+      expect(own.statusCode).toBe(200);
+      expect(own.headers['cache-control']).toBe('private, no-store');
+      expect(own.json()).toEqual({ personalNote: note });
+
+      const other = await ctx.app.inject({ method: 'GET', url, headers: authHeader(crossLibraryUser.accessToken) });
+      expect(other.statusCode).toBe(200);
+      expect(other.json()).toEqual({ personalNote: null });
+
+      const denied = await ctx.app.inject({ method: 'GET', url: `/api/v1/books/${hiddenEpub.bookId}/personal-note`, headers });
+      expect(denied.statusCode).toBe(404);
+    });
+
     it('returns detail payload fields and keeps progress and status isolated per user', async () => {
       const saveProgress = await ctx.app.inject({
         method: 'POST',
@@ -608,6 +711,7 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
           mediaOverlaySectionIndex: null,
           mediaOverlayFragment: null,
           updatedAt: null,
+          textUpdatedAt: null,
         },
       ]);
 
@@ -662,6 +766,46 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       });
 
       expect(inaccessibleDetail.statusCode).toBe(404);
+    });
+
+    it('serves the same sync status separately and enforces book visibility', async () => {
+      const headers = authHeader(limitedUser.accessToken);
+      const bookUrl = `/api/v1/books/${visibleEpub.bookId}`;
+      const [detail, sync, hidden] = await Promise.all([
+        ctx.app.inject({ method: 'GET', url: `${bookUrl}?deferReadAloudSync=true`, headers }),
+        ctx.app.inject({ method: 'GET', url: `${bookUrl}/read-aloud-sync`, headers }),
+        ctx.app.inject({ method: 'GET', url: `/api/v1/books/${hiddenEpub.bookId}/read-aloud-sync`, headers }),
+      ]);
+
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json()).not.toHaveProperty('readAloudSyncDeferred');
+      expect(sync.statusCode).toBe(200);
+      expect(sync.json()).toEqual(detail.json().readAloudSync);
+      expect(hidden.statusCode).toBe(404);
+    });
+
+    it('defers the sync status of a read-along book only for an opted-in detail request', async () => {
+      const headers = authHeader(readAlongUser.accessToken);
+      const bookUrl = `/api/v1/books/${readAlongEpub.bookId}`;
+      const [deferred, full, sync] = await Promise.all([
+        ctx.app.inject({ method: 'GET', url: `${bookUrl}?deferReadAloudSync=true`, headers }),
+        ctx.app.inject({ method: 'GET', url: bookUrl, headers }),
+        ctx.app.inject({ method: 'GET', url: `${bookUrl}/read-aloud-sync`, headers }),
+      ]);
+
+      expect(deferred.statusCode).toBe(200);
+      expect(deferred.json().readAloudSyncDeferred).toBe(true);
+      expect(deferred.json().readAloudSync).toMatchObject({ overlayFileId: readAlongEpub.bookFileId, overlayDurationSeconds: null });
+      expect(deferred.json().files.find((file: { id: number }) => file.id === readAlongEpub.bookFileId).mediaOverlay).toEqual({
+        available: true,
+        durationSeconds: READ_ALONG_SECONDS,
+      });
+
+      expect(full.statusCode).toBe(200);
+      expect(full.json()).not.toHaveProperty('readAloudSyncDeferred');
+      expect(sync.statusCode).toBe(200);
+      expect(sync.json()).toMatchObject({ overlayFileId: readAlongEpub.bookFileId, audioDurationSeconds: READ_ALONG_SECONDS });
+      expect(sync.json()).toEqual(full.json().readAloudSync);
     });
   });
 
@@ -945,5 +1089,184 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
         }
       },
     );
+  });
+
+  describe('first published year', () => {
+    // Issue #2681: a work first published before year 1000 could not be saved, by the editor or by the database.
+    let bookId!: number;
+
+    beforeAll(async () => {
+      const library = await createLibraryWithFolder(ctx, { name: `book-api-first-published-${randomUUID()}` });
+      await createPdfFixture(library.folderPath, 'first-published/ancient.pdf', 'First Published Ancient');
+      await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+      bookId = (await locateBookFileByRelPath(ctx, library.libraryId, 'first-published/ancient.pdf')).bookId;
+    });
+
+    async function storedYear(): Promise<number | null> {
+      const [row] = await ctx.db.select({ year: bookMetadata.originalPublishedYear }).from(bookMetadata).where(eq(bookMetadata.bookId, bookId));
+      return row!.year;
+    }
+
+    function saveFromEditor(originalPublishedYear: number | null) {
+      return ctx.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/books/${bookId}/metadata-and-locks`,
+        headers: authHeader(ctx.adminToken),
+        payload: { metadata: { originalPublishedYear }, lockedFields: [] },
+      });
+    }
+
+    it.each([1, 54, 200, 999, 1000])('stores a first published year of %i saved from the editor', async (year) => {
+      const response = await saveFromEditor(year);
+
+      expect(response.statusCode).toBe(200);
+      expect((response.json() as { originalPublishedYear: number | null }).originalPublishedYear).toBe(year);
+      expect(await storedYear()).toBe(year);
+    });
+
+    it.each([0, -300, 2201])('rejects a first published year of %i and keeps the stored one', async (year) => {
+      expect((await saveFromEditor(200)).statusCode).toBe(200);
+
+      const response = await saveFromEditor(year);
+
+      expectError(response, 400, 'metadata.originalPublishedYear');
+      expect(await storedYear()).toBe(200);
+    });
+
+    it('lets the database hold a first published year from 1 to 2200 and nothing else', async () => {
+      const write = async (year: number) => {
+        try {
+          await ctx.db.update(bookMetadata).set({ originalPublishedYear: year }).where(eq(bookMetadata.bookId, bookId));
+        } catch (error) {
+          return postgresErrorCode(error);
+        }
+        return null;
+      };
+
+      expect(await write(0)).toBe('23514');
+      expect(await write(-300)).toBe('23514');
+      expect(await write(2201)).toBe('23514');
+      expect(await write(1)).toBeNull();
+      expect(await write(2200)).toBeNull();
+    });
+  });
+
+  describe('updatedAt after relation edits', () => {
+    const PINNED_AT = new Date('2020-01-01T00:00:00.000Z');
+    let library!: Awaited<ReturnType<typeof createLibraryWithFolder>>;
+    let editedId!: number;
+    let siblingId!: number;
+    let bystanderId!: number;
+    let lockedId!: number;
+
+    beforeAll(async () => {
+      library = await createLibraryWithFolder(ctx, { name: `book-api-updated-at-${randomUUID()}` });
+      const names = ['edited', 'sibling', 'bystander', 'locked'];
+      for (const name of names) await createPdfFixture(library.folderPath, `updated-at/${name}.pdf`, `Updated At ${name}`);
+      await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+      [editedId, siblingId, bystanderId, lockedId] = (
+        await Promise.all(names.map((name) => locateBookFileByRelPath(ctx, library.libraryId, `updated-at/${name}.pdf`)))
+      ).map((located) => located.bookId) as [number, number, number, number];
+
+      const lock = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/books/bulk-set-metadata-lock',
+        headers: authHeader(ctx.adminToken),
+        payload: { bookIds: [lockedId], locked: true },
+      });
+      expect(lock.statusCode).toBe(204);
+    });
+
+    beforeEach(async () => {
+      await ctx.db
+        .update(books)
+        .set({ updatedAt: PINNED_AT })
+        .where(inArray(books.id, [editedId, siblingId, bystanderId, lockedId]));
+    });
+
+    async function listedUpdatedAt(): Promise<Map<number, Date | null>> {
+      const listing = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/libraries/${library.libraryId}/books`,
+        headers: authHeader(ctx.adminToken),
+        payload: { pagination: { page: 0, size: 50 } },
+      });
+      expect(listing.statusCode).toBe(201);
+      const items = (listing.json() as { items: { id: number; updatedAt: string | null }[] }).items;
+      return new Map(items.map((item) => [item.id, item.updatedAt ? new Date(item.updatedAt) : null]));
+    }
+
+    async function expectOnlyMoved(movedIds: number[]): Promise<void> {
+      const stamps = await listedUpdatedAt();
+      for (const id of [editedId, siblingId, bystanderId, lockedId]) {
+        const stamp = stamps.get(id);
+        if (movedIds.includes(id)) {
+          expect(stamp?.getTime(), `book ${id} should have moved`).toBeGreaterThan(PINNED_AT.getTime());
+        } else {
+          expect(stamp, `book ${id} should not have moved`).toEqual(PINNED_AT);
+        }
+      }
+    }
+
+    it.each([
+      ['genres', { genres: ['Updated At Genre'] }],
+      ['tags', { tags: ['updated-at-tag'] }],
+      ['authors', { authors: ['Updated At Author'] }],
+      ['series memberships', { seriesMemberships: [{ seriesName: 'Updated At Saga', seriesIndex: '1' }] }],
+      ['narrators', { audioMetadata: { narrators: ['Updated At Narrator'] } }],
+    ])('moves the book when only its %s change through the single edit', async (_name, payload) => {
+      const response = await ctx.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/books/${editedId}/metadata`,
+        headers: authHeader(ctx.adminToken),
+        payload,
+      });
+
+      expect(response.statusCode).toBe(200);
+      await expectOnlyMoved([editedId]);
+    });
+
+    it.each(['genres', 'tags', 'authors', 'narrators'])('moves every unlocked selected book when %s are set in bulk', async (field) => {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/books/bulk-set-metadata',
+        headers: authHeader(ctx.adminToken),
+        payload: { bookIds: [editedId, siblingId, lockedId], field, value: ['Updated At Bulk'] },
+      });
+
+      expect(response.statusCode).toBe(204);
+      await expectOnlyMoved([editedId, siblingId]);
+    });
+
+    it.each(['add', 'remove', 'replace'])('moves the selected books when tags are updated in %s mode', async (mode) => {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/books/bulk-update-tags',
+        headers: authHeader(ctx.adminToken),
+        payload: { bookIds: [editedId, siblingId], mode, tags: ['updated-at-bulk-tag'] },
+      });
+
+      expect(response.statusCode).toBe(204);
+      await expectOnlyMoved([editedId, siblingId]);
+    });
+
+    it.each([
+      ['genres', { genres: { mode: 'add', values: ['Updated At Genre'] } }],
+      ['tags', { tags: { mode: 'replace', values: ['updated-at-tag'] } }],
+      ['authors', { authors: { mode: 'replace', values: ['Updated At Author'] } }],
+      ['narrators', { narrators: { mode: 'add', values: ['Updated At Narrator'] } }],
+      ['series memberships', { seriesMemberships: [{ seriesName: 'Updated At Saga', seriesIndex: '2' }] }],
+    ])('moves every unlocked selected book when %s change through the bulk editor', async (_name, fields) => {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/books/bulk-edit-metadata',
+        headers: authHeader(ctx.adminToken),
+        payload: { bookIds: [editedId, siblingId, lockedId], fields },
+      });
+
+      expect(response.statusCode).toBe(201);
+      expect(response.json()).toMatchObject({ updatedBooks: 2 });
+      await expectOnlyMoved([editedId, siblingId]);
+    });
   });
 });

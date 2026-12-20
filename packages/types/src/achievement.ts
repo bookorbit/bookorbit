@@ -42,6 +42,16 @@ export interface AchievementCatalogueResponse {
   categories: AchievementCategoryGroup[];
   totalEarned: number;
   totalAvailable: number;
+  /**
+   * After a reset, the first day (YYYY-MM-DD, the user's own calendar) whose reading counts toward
+   * achievements; null when the user never reset. Older servers leave it out.
+   */
+  countingFrom?: string | null;
+}
+
+export interface ResetAchievementsRequest {
+  /** First day whose reading counts, YYYY-MM-DD, no later than tomorrow. Defaults to tomorrow. */
+  countFrom?: string;
 }
 
 export interface AchievementCelebrationClaim {

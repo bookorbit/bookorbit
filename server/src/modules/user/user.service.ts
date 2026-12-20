@@ -499,6 +499,7 @@ export class UserService {
       smartScopes: { ...(currentPrefs.smartScopes ?? {}), ...(dto.smartScopes ?? {}) },
       authorPages: dto.authorPages !== undefined ? dto.authorPages : (currentPrefs.authorPages ?? false),
       taxonomyPages: dto.taxonomyPages !== undefined ? dto.taxonomyPages : (currentPrefs.taxonomyPages ?? false),
+      statisticsPages: dto.statisticsPages !== undefined ? dto.statisticsPages : (currentPrefs.statisticsPages ?? false),
     };
 
     // Remove entries set to null (deletion of overrides)

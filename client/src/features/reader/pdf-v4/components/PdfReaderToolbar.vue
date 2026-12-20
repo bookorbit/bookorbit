@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
   ArrowLeft,
+  Bookmark,
+  BookmarkCheck,
   ChevronLeft,
   ChevronRight,
   Hand,
@@ -33,6 +35,7 @@ const props = defineProps<{
   fullscreen: boolean
   fullscreenSupported: boolean
   headerPinned: boolean
+  bookmarked: boolean
   peekMode?: boolean
 }>()
 
@@ -51,6 +54,7 @@ const emit = defineEmits<{
   selectTool: []
   toggleFullscreen: []
   toggleHeaderPin: []
+  toggleBookmark: []
   'update:settingsOpen': [open: boolean]
   startReading: []
 }>()
@@ -107,6 +111,10 @@ function handleToggleHeaderPin() {
   emit('toggleHeaderPin')
 }
 
+function handleToggleBookmark() {
+  emit('toggleBookmark')
+}
+
 function handleSettingsOpenChange(open: boolean) {
   emit('update:settingsOpen', open)
 }
@@ -117,7 +125,10 @@ function handleStartReading() {
 </script>
 
 <template>
-  <header class="relative z-50 flex h-11 shrink-0 items-center gap-1 border-b border-border bg-background/95 px-2 backdrop-blur-md sm:px-3">
+  <header
+    :class="props.fullscreen && !props.headerPinned ? 'absolute inset-x-0 top-0' : 'relative'"
+    class="z-50 flex h-11 shrink-0 items-center gap-1 border-b border-border bg-background/95 px-2 backdrop-blur-md sm:px-3"
+  >
     <div class="flex shrink-0 items-center gap-1">
       <Tooltip>
         <TooltipTrigger as-child>
@@ -206,6 +217,22 @@ function handleStartReading() {
           {{ t('reader.peek.startReading') }}
         </button>
       </div>
+
+      <Tooltip>
+        <TooltipTrigger as-child>
+          <button
+            class="viewer-btn"
+            :class="props.bookmarked ? '!text-primary' : ''"
+            :aria-label="t('reader.header.toggleBookmark')"
+            :aria-pressed="props.bookmarked"
+            @click="handleToggleBookmark"
+          >
+            <BookmarkCheck v-if="props.bookmarked" :size="18" />
+            <Bookmark v-else :size="18" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{{ t('reader.header.toggleBookmark') }}</TooltipContent>
+      </Tooltip>
 
       <div class="viewer-sep hidden md:block" />
 

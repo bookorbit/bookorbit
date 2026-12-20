@@ -103,6 +103,16 @@ test("fingerprints: decision key order does not matter, granularity and sources 
   assert.equal(fingerprint(stageInputs("marking_up_ebook", source())), fingerprint(stageInputs("marking_up_ebook", touched)));
 });
 
+test("fingerprints: a different speech model reruns emissions and alignment, not the audio or markup", () => {
+  const mms = source({ model: "mms" });
+  for (const stage of ["generating_emissions", "aligning"]) {
+    assert.notEqual(fingerprint(stageInputs(stage, source())), fingerprint(stageInputs(stage, mms)), stage);
+  }
+  for (const stage of ["preparing_audio", "marking_up_ebook"]) {
+    assert.equal(fingerprint(stageInputs(stage, source())), fingerprint(stageInputs(stage, mms)), stage);
+  }
+});
+
 test("weights: skipped stages are renormalized so a run still ends at 100", () => {
   const all = normalizedWeights(["preparing_audio", "generating_emissions", "marking_up_ebook", "aligning", "validating"]);
   assert.equal(Math.round([...all.values()].reduce((sum, value) => sum + value, 0)), 100);

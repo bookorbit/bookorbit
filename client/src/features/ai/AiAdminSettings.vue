@@ -16,7 +16,7 @@ import AiSpendingSection from './components/AiSpendingSection.vue'
 import AiStatusStrip from './components/AiStatusStrip.vue'
 import AiUsageView from './components/AiUsageView.vue'
 import { useAiAdmin } from './composables/useAiAdmin'
-import { slotList } from './lib/ai-format'
+import { quotaResetTime, slotList } from './lib/ai-format'
 
 const { t } = useI18n()
 
@@ -128,7 +128,9 @@ async function handleTest(connection: AiConnection) {
   testingId.value = connection.id
   try {
     const result = await aiApi.testSavedConnection(connection.id)
+    const quota = result.steps.find((step) => step.ok === false && step.code === 'quota')
     if (result.ok) toast.success(t('settings.admin.ai.connections.testPassed', { name: connection.name }))
+    else if (quota) toast.warning(quotaToast(connection.name, quota.resetsAt))
     else toast.error(t('settings.admin.ai.connections.testFailed', { name: connection.name }))
   } catch (reason) {
     toast.error(errorMessage(reason, 'settings.admin.ai.test.failed'))
@@ -136,6 +138,12 @@ async function handleTest(connection: AiConnection) {
     testingId.value = null
   }
   await Promise.all([loadConnections(), loadOverview()])
+}
+
+/** A used-up quota is not a broken connection: requests wait for the reset instead of failing. */
+function quotaToast(name: string, resetsAt: string | undefined): string {
+  const time = quotaResetTime(resetsAt)
+  return time ? t('settings.admin.ai.connections.testQuotaUntil', { name, time }) : t('settings.admin.ai.connections.testQuota', { name })
 }
 
 /** The status strip names a failing provider by id; its row may still be loading. */

@@ -1,9 +1,11 @@
 import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
 import { visibleIdsOrAllForPlace } from '../../common/library-visibility/library-visibility';
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import type { ReadingHistoryMarks, ReadingHistoryPage, ReadingHistoryRatingResponse, ReadingHistorySummary } from '@bookorbit/types';
+import type { CawpileRating, ReadingHistoryMarks, ReadingHistoryPage, ReadingHistoryRatingResponse, ReadingHistorySummary } from '@bookorbit/types';
+import { cawpileScore, cawpileStars } from '@bookorbit/types';
 
 import { StatsCache } from '../../common/cache/stats-cache';
+import { cawpileRating, type CawpileInput } from '../../common/utils/cawpile.utils';
 import { principalCacheKey, type RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
@@ -172,17 +174,52 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
    * rates the book too, through the same path as rating the book directly.
    */
   async setRating(user: RequestUser, attemptId: number, rating: number | null): Promise<ReadingHistoryRatingResponse> {
-    const read = await this.repo.findOwnedRead(user.id, attemptId);
-    if (!read) throw new NotFoundException('Read not found');
+    const read = await this.findOwnedRead(user, attemptId);
     await this.repo.setReadRating(user.id, attemptId, rating);
-    const bookId = read.latestCompleted ? read.bookId : null;
+    const bookId = this.bookOf(read);
     if (bookId !== null) await this.bookService.bulkSetRating([bookId], rating, user);
     this.summaryCache.clearForScopePrefix(`${user.id}:`);
+    return this.ratingResponse(rating, bookId !== null, read.cawpile);
+  }
+
+  /** Stores a CAWPILE rating on one read and sets the stars it gives, reaching the book as `setRating` does. */
+  async saveCawpile(user: RequestUser, attemptId: number, input: CawpileInput): Promise<ReadingHistoryRatingResponse> {
+    const read = await this.findOwnedRead(user, attemptId);
+    const rating = cawpileStars(cawpileScore(input.scores));
+    await this.repo.setReadRating(user.id, attemptId, rating, input);
+    const bookId = this.bookOf(read);
+    if (bookId !== null) await this.bookService.bulkSetRating([bookId], rating, user, input);
+    this.summaryCache.clearForScopePrefix(`${user.id}:`);
+    return this.ratingResponse(rating, bookId !== null, cawpileRating(input.variant, input.scores));
+  }
+
+  /** Removes one read's CAWPILE scores, and the book's when this read is the one the book follows. Stars stay. */
+  async removeCawpile(user: RequestUser, attemptId: number): Promise<ReadingHistoryRatingResponse> {
+    const read = await this.findOwnedRead(user, attemptId);
+    await this.repo.clearReadCawpile(user.id, attemptId);
+    const bookId = this.bookOf(read);
+    if (bookId !== null) await this.bookService.bulkClearCawpile([bookId], user);
+    return this.ratingResponse(read.ratingExact ?? read.rating, bookId !== null, null);
+  }
+
+  private async findOwnedRead(user: RequestUser, attemptId: number) {
+    const read = await this.repo.findOwnedRead(user.id, attemptId);
+    if (!read) throw new NotFoundException('Read not found');
+    return read;
+  }
+
+  /** The book a read's rating reaches: only its latest completed read rates the book. */
+  private bookOf(read: { latestCompleted: boolean; bookId: number | null }): number | null {
+    return read.latestCompleted ? read.bookId : null;
+  }
+
+  private ratingResponse(rating: number | null, bookRatingChanged: boolean, cawpile: CawpileRating | null): ReadingHistoryRatingResponse {
     const ratingExact = rating !== null && !Number.isInteger(rating) ? rating : null;
     return {
       rating: rating === null ? null : Math.round(rating),
       ...(ratingExact === null ? {} : { ratingExact }),
-      bookRatingChanged: bookId !== null,
+      bookRatingChanged,
+      cawpile,
     };
   }
 

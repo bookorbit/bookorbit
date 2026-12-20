@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
-import type { BookDetail } from '@bookorbit/types'
+import type { BookDetail, BookDetailReadAloudSyncDeferral } from '@bookorbit/types'
 import DetailsTab from '../DetailsTab.vue'
 import BookReadingActivityCard from '../../details/BookReadingActivityCard.vue'
 import ReadAloudSyncMeter from '../../details/ReadAloudSyncMeter.vue'
 import BookCoverStack from '../../details/BookCoverStack.vue'
 import BookCoverLightbox from '@/features/book/components/BookCoverLightbox.vue'
 import ReadAloudInviteChip from '@/features/read-aloud/components/ReadAloudInviteChip.vue'
+import CawpileRatingControl from '@/features/book/components/cawpile/CawpileRatingControl.vue'
+import PersonalRatingStars from '@/features/book/components/PersonalRatingStars.vue'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 import { useProviderLinkSettings } from '@/features/book/composables/useProviderLinkSettings'
 
@@ -15,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(),
   push: vi.fn<(to: unknown) => void>(),
   hasPermission: vi.fn<(...args: unknown[]) => boolean>(),
-  user: { value: { settings: { timezone: 'UTC' } } },
+  user: { value: { settings: { timezone: 'UTC' } as { timezone: string; cawpileRatings?: boolean } } },
 }))
 
 vi.mock('vue-router', async (importOriginal) => {
@@ -139,7 +141,7 @@ const RouterLinkStub = defineComponent({
 let mountedWrappers: Array<{ unmount: () => void }> = []
 let resizeObserverCallbacks: ResizeObserverCallback[] = []
 
-function mountDetails(book: BookDetail) {
+function mountDetails(book: BookDetail & BookDetailReadAloudSyncDeferral) {
   const wrapper = shallowMount(DetailsTab, {
     props: { book },
     global: {
@@ -183,6 +185,7 @@ describe('DetailsTab cover surface', () => {
     mocks.hasPermission.mockReset()
     mocks.hasPermission.mockReturnValue(true)
     mocks.user.value.settings.timezone = 'UTC'
+    delete mocks.user.value.settings.cawpileRatings
     useProviderLinkSettings().settings.value = { amazonDomain: 'amazon.com' }
 
     mocks.api.mockImplementation(async (input) => {
@@ -229,6 +232,7 @@ describe('DetailsTab cover surface', () => {
     mountedWrappers = []
     bookSpineOverlay.value = 'off'
     bookCoverDisplayMode.value = 'blurred-fit'
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -262,7 +266,7 @@ describe('DetailsTab cover surface', () => {
     expect(surfaces.every((surface) => surface.attributes('style')?.includes('aspect-ratio: 2 / 1'))).toBe(true)
   })
 
-  it('constrains cover width to the column height remaining above its actions', async () => {
+  it('sizes the cover from its column width, never from the height of the column that contains it', async () => {
     const wrapper = mountDetails(makeBook())
     await flushPromises()
 
@@ -271,15 +275,17 @@ describe('DetailsTab cover surface', () => {
     const column = wrapper.get<HTMLElement>('[data-test="cover-column"]')
     const actions = wrapper.get<HTMLElement>('[data-test="cover-actions"]')
 
-    Object.defineProperty(column.element, 'clientHeight', { configurable: true, value: 320 })
+    const readColumnHeight = vi.fn<() => number>(() => 320)
+    Object.defineProperty(column.element, 'clientHeight', { configurable: true, get: readColumnHeight })
     vi.spyOn(actions.element, 'getBoundingClientRect').mockReturnValue({ height: 84 } as DOMRect)
 
     for (const callback of resizeObserverCallbacks) callback([], {} as ResizeObserver)
     await flushPromises()
 
-    expect(frame.style.maxWidth).toBe('')
-    expect(frame.style.getPropertyValue('--detail-cover-max-width')).toBe('146px')
-    expect(frame.classList).toContain('@min-[46rem]/book-detail:max-w-[var(--detail-cover-max-width)]')
+    expect(readColumnHeight).not.toHaveBeenCalled()
+    expect(frame.style.getPropertyValue('--detail-cover-max-width')).toBe('')
+    expect(frame.className).not.toContain('detail-cover-max-width')
+    expect(frame.classList).toContain('w-full')
   })
 
   it('anchors wide-layout covers beside the top of the metadata column', async () => {
@@ -498,68 +504,77 @@ describe('DetailsTab cover surface', () => {
     expect(activityCard.classes().some((className) => className.includes('min-h-0'))).toBe(false)
   })
 
-  it('places Story Guide in the rail on a narrow pane and under the cover actions on a wide one, mounted once', async () => {
+  it('places Story Guide in the rail right after Formats at every width, mounted once', async () => {
     const wrapper = mountDetails(makeBook())
     await flushPromises()
 
-    const layout = wrapper.get<HTMLElement>('[data-test="details-layout"]')
     const column = wrapper.get<HTMLElement>('[data-test="cover-column"]')
-    const storyGuide = () => wrapper.findAllComponents({ name: 'StoryGuideCard' })
-    const editions = () => wrapper.findAllComponents({ name: 'BookEditionsCard' })
+    const storyGuide = wrapper.findAllComponents({ name: 'StoryGuideCard' })
+    const editions = wrapper.findAllComponents({ name: 'BookEditionsCard' })
 
-    expect(storyGuide()).toHaveLength(1)
-    expect(column.element.contains(storyGuide()[0]!.element)).toBe(false)
-    expect(storyGuide()[0]!.element.previousElementSibling).toBe(editions()[0]!.element)
-
-    vi.spyOn(layout.element, 'getBoundingClientRect').mockReturnValue({ width: 1000 } as DOMRect)
-    for (const callback of resizeObserverCallbacks) callback([], {} as ResizeObserver)
-    await flushPromises()
-
-    expect(storyGuide()).toHaveLength(1)
-    const cardInColumn = storyGuide()[0]!.element as HTMLElement
-    expect(column.element.contains(cardInColumn)).toBe(true)
-    expect(cardInColumn.previousElementSibling).toBe(wrapper.get('[data-test="cover-actions"]').element)
-
-    expect(editions()).toHaveLength(1)
-    expect(column.element.contains(editions()[0]!.element)).toBe(false)
+    expect(storyGuide).toHaveLength(1)
+    expect(column.element.contains(storyGuide[0]!.element)).toBe(false)
+    expect(storyGuide[0]!.element.previousElementSibling).toBe(editions[0]!.element)
   })
 
-  it('lists the three most recent reading sessions', () => {
-    const sessions = Array.from({ length: 5 }, (_, index) => ({
-      id: index + 1,
-      bookFileId: 101,
-      startedAt: `2026-01-0${index + 1}T10:00:00.000Z`,
-      endedAt: `2026-01-0${index + 1}T10:30:00.000Z`,
-      durationSeconds: 1800,
-      progressDelta: 5,
-      endProgress: (index + 1) * 10,
-      format: 'epub',
-      source: null,
-      attemptId: null,
-    }))
-    const wrapper = shallowMount(BookReadingActivityCard, {
-      props: {
-        stats: {
-          totalSessions: 5,
-          totalSeconds: 9000,
-          avgDurationSeconds: 1800,
-          firstSessionAt: sessions[0]!.startedAt,
-          lastSessionAt: sessions[4]!.startedAt,
-          dailySummary: [],
-          paceProgressDelta: 0,
-          paceDurationSeconds: 0,
-          progressSummary: [],
-          latestEndProgress: 50,
-          bySource: [],
-          longestSessionSeconds: 1800,
-          longestSessionAt: sessions[0]!.startedAt,
-          backtrackCount: 0,
-        },
-        sessions,
-      },
-    })
+  it('hands Your reading the status and dates, and saves edited dates through the status route in one request', async () => {
+    const readStatus = {
+      status: 'read' as const,
+      source: 'manual' as const,
+      startedAt: '2026-09-27T00:00:00.000Z',
+      finishedAt: '2026-10-26T00:00:00.000Z',
+      updatedAt: '2026-10-26T00:00:00.000Z',
+    }
+    const wrapper = mountDetails(makeBook({ readStatus }))
+    await flushPromises()
 
-    expect(wrapper.findAll('li')).toHaveLength(3)
+    const card = wrapper.getComponent(BookReadingActivityCard)
+    expect(card.props('bookId')).toBe(12)
+    expect(card.props('status')).toBe('read')
+    expect(card.props('dates')).toEqual({ startedAt: '2026-09-27', finishedAt: '2026-10-26' })
+
+    const updated = { ...readStatus, startedAt: '2026-09-20T00:00:00.000Z', finishedAt: '2026-10-30T00:00:00.000Z' }
+    mocks.api.mockImplementationOnce(async () => response(updated))
+    const save = card.props('saveDates')!
+    await expect(save({ startedAt: '2026-09-20', finishedAt: '2026-10-30' })).resolves.toBeNull()
+
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/books/12/status', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ startedAt: '2026-09-20', finishedAt: '2026-10-30' }),
+    })
+    expect(wrapper.emitted('saved')!.at(-1)![0]).toMatchObject({ readStatus: updated })
+  })
+
+  it('refuses reading dates in the wrong order before asking the server', async () => {
+    const wrapper = mountDetails(makeBook())
+    await flushPromises()
+    mocks.api.mockClear()
+
+    const save = wrapper.getComponent(BookReadingActivityCard).props('saveDates')!
+    await expect(save({ startedAt: '2026-05-10', finishedAt: '2026-05-01' })).resolves.toContain('May 10, 2026')
+    expect(mocks.api).not.toHaveBeenCalledWith('/api/v1/books/12/status', expect.anything())
+  })
+
+  it('keeps the review in one place: no toggle, no review card, and the full text behind Read review', async () => {
+    const wrapper = mountDetails(makeBook({ personalNote: 'Read it in one sitting.', personalNoteUpdatedAt: '2026-09-30T00:00:00.000Z' }))
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="Toggle personal review"]').exists()).toBe(false)
+    const summary = wrapper.get('[data-test="review-summary"]')
+    expect(summary.text()).toContain('Read it in one sitting.')
+    expect(wrapper.get('[data-test="review-open"]').text()).toBe('Read review')
+    expect(wrapper.find('[data-test="review-text"]').exists()).toBe(false)
+  })
+
+  it('leaves file size and the reading dates out of the Details list', async () => {
+    const wrapper = mountDetails(makeBook())
+    await flushPromises()
+
+    const details = wrapper.get('section[aria-label="Details"]')
+    expect(details.text()).not.toContain('File Size')
+    expect(details.text()).not.toContain('Date Started')
+    expect(details.text()).not.toContain('Date Finished')
   })
 
   it('summarizes pending Kobo sync state for each affected device', async () => {
@@ -642,6 +657,44 @@ describe('DetailsTab cover surface', () => {
     expect(seriesLinks.map((link) => ({ text: link.text(), to: link.props('to') }))).toEqual([...expectedLinks, ...expectedLinks])
   })
 
+  it('names a magazine issue by its date and links it to the magazine page', async () => {
+    const issue = {
+      date: '1930-12-01',
+      precision: 'month',
+      endDate: null,
+      number: '57',
+      numberEnd: null,
+      volume: null,
+      label: null,
+      special: false,
+    } as const
+    const wrapper = mountDetails(
+      makeBook({
+        seriesId: 191,
+        seriesName: 'Amazing Stories',
+        seriesIndex: '57',
+        issue,
+        seriesMemberships: [
+          {
+            seriesId: 191,
+            seriesName: 'Amazing Stories',
+            seriesIndex: '57',
+            unit: 'issue',
+            displayOrder: 0,
+            expectedBookCount: null,
+            kind: 'periodical',
+          },
+        ],
+      }),
+    )
+    await flushPromises()
+
+    const links = wrapper.findAllComponents(RouterLinkStub).filter((link) => link.text().includes('December 1930'))
+    expect(links.map((link) => [link.text(), link.props('to')])).toEqual(
+      Array(2).fill(['Amazing Stories · December 1930', { name: 'magazine-detail', params: { seriesId: 191 } }]),
+    )
+  })
+
   it('falls back to primary series fields when memberships are absent', async () => {
     const wrapper = mountDetails(
       makeBook({
@@ -681,6 +734,39 @@ describe('DetailsTab cover surface', () => {
     const tooltips = titledEls.map((el) => el.attributes('title') ?? '')
     expect(tooltips.some((t) => t.includes('4.8 / 5') && t.includes('104,451'))).toBe(true)
     expect(tooltips.some((t) => t.includes('4.3 / 5') && t.includes('12,345'))).toBe(true)
+  })
+
+  it('keeps the compact personal stars interactive while CAWPILE is off', async () => {
+    const wrapper = mountDetails(makeBook({ rating: 4 }))
+    await flushPromises()
+
+    const row = wrapper.get('[data-test="compact-rating-row"]')
+    expect(row.getComponent(PersonalRatingStars).props()).toMatchObject({ rating: 4, interactive: true })
+    expect(wrapper.findAllComponents(CawpileRatingControl)).toHaveLength(0)
+  })
+
+  it('puts the CAWPILE chip beside the compact stars and saves through the book route', async () => {
+    mocks.user.value.settings.cawpileRatings = true
+    const cawpile = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+    const saved = makeBook({ rating: 4, cawpile })
+    const defaultImplementation = mocks.api.getMockImplementation()!
+    mocks.api.mockImplementation(async (input, init) => (String(input).endsWith('/cawpile') ? response(saved) : defaultImplementation(input, init)))
+
+    const wrapper = mountDetails(makeBook({ rating: 2, cawpile: null }))
+    await flushPromises()
+
+    const row = wrapper.get('[data-test="compact-rating-row"]')
+    expect(row.getComponent(PersonalRatingStars).props('rating')).toBe(2)
+    const control = row.getComponent(CawpileRatingControl)
+    expect(wrapper.findAllComponents(CawpileRatingControl)).toHaveLength(2)
+    expect(control.props()).toMatchObject({ cawpile: null, stars: 2, readonly: false })
+
+    await expect(control.props('persist')({ variant: 'fiction', scores: cawpile.scores })).resolves.toBe(true)
+    await flushPromises()
+
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/books/12/cawpile', expect.objectContaining({ method: 'PUT' }))
+    expect(wrapper.emitted('saved')?.at(-1)).toEqual([saved])
+    for (const control of wrapper.findAllComponents(CawpileRatingControl)) expect(control.props()).toMatchObject({ cawpile, stars: 4 })
   })
 
   it('uses the configured Amazon domain for the book provider link', async () => {
@@ -957,8 +1043,7 @@ describe('DetailsTab cover surface', () => {
     )
     await flushPromises()
 
-    expect(wrapper.text().match(/Sep 7, 2026/g)).toHaveLength(2)
-    expect(wrapper.text()).not.toContain('Sep 6, 2026')
+    expect(wrapper.getComponent(BookReadingActivityCard).props('dates')).toEqual({ startedAt: '2026-09-07', finishedAt: '2026-09-07' })
   })
 
   it('hides added date editing when the user cannot edit metadata', async () => {
@@ -969,7 +1054,42 @@ describe('DetailsTab cover surface', () => {
     expect(wrapper.find('button[aria-label="Edit date added"]').exists()).toBe(false)
   })
 
-  it('shows read-aloud sync state and persists the toggle', async () => {
+  it('renders the book while sync is loading and discards the response after navigation', async () => {
+    vi.useFakeTimers()
+    const plainBook = makeBook()
+    const overlay = { ...plainBook.files[0]!, mediaOverlay: { available: true, durationSeconds: 3600 } }
+    const audiobook = { ...plainBook.files[0]!, id: 102, format: 'm4b', role: 'content', durationSeconds: 3600 }
+    const book = makeBook({ files: [overlay, audiobook] })
+    const deferredBook = { ...book, readAloudSyncDeferred: true as const }
+    const originalApi = mocks.api.getMockImplementation()!
+    let resolveSync!: (value: Response) => void
+    const pending = new Promise<Response>((resolve) => {
+      resolveSync = resolve
+    })
+    mocks.api.mockImplementation((input, init) => (String(input).endsWith('/read-aloud-sync') ? pending : originalApi(input, init)))
+
+    const wrapper = mountDetails(deferredBook)
+
+    expect(wrapper.get('h1').text()).toBe(book.title)
+    expect(wrapper.get('[data-test="read-aloud-sync-trigger"]').text()).toBe('Checking sync…')
+    expect(wrapper.find('[data-test="read-aloud-sync-toggle"]').exists()).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(300)
+    const syncCall = mocks.api.mock.calls.find(([input]) => String(input).endsWith('/read-aloud-sync'))
+    expect(syncCall?.[0]).toBe('/api/v1/books/12/read-aloud-sync')
+
+    const nextBook = makeBook({ ...book, id: 13, title: 'Next book', readAloudSync: { ...book.readAloudSync, mode: 'disabled', state: 'disabled' } })
+    await wrapper.setProps({ book: nextBook })
+    expect(syncCall?.[1]?.signal?.aborted).toBe(true)
+
+    resolveSync(response({ ...book.readAloudSync, state: 'enabled' }))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(wrapper.get('h1').text()).toBe('Next book')
+    expect(wrapper.get('[data-test="read-aloud-sync-trigger"]').text()).toBe('Sync off')
+  })
+
+  it('retries a failed sync check, shows the result, and persists the toggle', async () => {
+    vi.useFakeTimers()
     const book = makeBook({
       files: [
         {
@@ -1000,21 +1120,23 @@ describe('DetailsTab cover surface', () => {
       },
     })
     const updated = makeBook({ ...book, readAloudSync: { ...book.readAloudSync, mode: 'disabled', state: 'disabled' } })
-    mocks.api.mockImplementation(async (input) => {
-      const url = String(input)
-      if (url.endsWith('/read-aloud-sync')) return response(updated)
-      if (url.includes('/metadata-preferences/provider-links')) return response({ amazonDomain: 'amazon.com' })
-      if (url.includes('/metadata-score/weights')) return response({})
-      if (url.includes('/playback-state')) return response(null)
-      if (url.includes('/collections/membership')) return response([])
-      if (url.includes('/kobo-state')) return response({ eligibleForKoboSync: false, syncCollections: [], readingState: null, snapshots: [] })
-      if (url.includes('/koreader/books/')) return response(null)
-      if (url.startsWith('/api/v1/reading-progress')) return response({ items: [] })
-      if (url.includes('/progress')) return response([])
-      return response({})
+    const originalApi = mocks.api.getMockImplementation()!
+    const loadSync = vi
+      .fn<() => Promise<Response>>()
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockResolvedValue(response(book.readAloudSync))
+    mocks.api.mockImplementation(async (input, init) => {
+      if (!String(input).endsWith('/read-aloud-sync')) return originalApi(input, init)
+      return init?.method === 'PATCH' ? response(updated) : loadSync()
     })
-    const wrapper = mountDetails(book)
-    await flushPromises()
+    const wrapper = mountDetails({ ...book, readAloudSyncDeferred: true })
+    await vi.advanceTimersByTimeAsync(300)
+
+    const syncPanel = wrapper.get('[data-test="read-aloud-sync"]')
+    expect(syncPanel.get('[role="status"]').text()).toBe('Could not check read-aloud progress sync.')
+    await syncPanel.get('button').trigger('click')
+    expect(syncPanel.get('[role="status"]').text()).toBe('Checking sync…')
+    await vi.advanceTimersByTimeAsync(300)
 
     const trigger = wrapper.get('[data-test="read-aloud-sync-trigger"]')
     expect(trigger.text()).toBe('Synced')
@@ -1023,7 +1145,7 @@ describe('DetailsTab cover surface', () => {
     expect(wrapper.find('[data-test="read-aloud-sync-attention"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="read-aloud-sync"]').text()).toContain('Enabled')
     await wrapper.get('[data-test="read-aloud-sync-toggle"]').trigger('click')
-    await flushPromises()
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(mocks.api).toHaveBeenCalledWith('/api/v1/books/12/read-aloud-sync', {
       method: 'PATCH',

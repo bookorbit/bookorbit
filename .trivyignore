@@ -1,0 +1,8 @@
+# Alpine 3.24 already ships these fixes for x86_64 (busybox r35, sqlite-libs r1) but the aarch64
+# repository still serves busybox r32 and sqlite-libs r0, so the arm64 image cannot be upgraded
+# yet and Trivy fails it. Low exposure here: wget only probes the local health endpoint, the app
+# runs no user-controlled shell input, and only the sqlite library is installed, not its CLI.
+# Each entry expires so the ignore cannot outlive the lag; delete the file once aarch64 catches up.
+CVE-2026-124747 exp:2027-01-08
+CVE-2026-38754 exp:2027-01-08
+CVE-2026-119586 exp:2027-01-08

@@ -1,6 +1,6 @@
 import { PathService } from '../path/path.service';
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { rmdir, unlink } from 'fs/promises';
+import { unlink } from 'fs/promises';
 import { eq, inArray } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
@@ -29,6 +29,7 @@ import { BookDockGateway } from './book-dock.gateway';
 import { normalizeBookDockMetadata, normalizeBookDockMetadataSources } from './book-dock-metadata.utils';
 import { BookDockProcessingStateService } from './book-dock-processing-state.service';
 import { BookDockWatcherService } from './book-dock-watcher.service';
+import { removeEmptiedUnitDirectories } from './library-dock-fs';
 import { inspectEpubMediaOverlayFields } from '../reader/epub/epub-media-overlay-capability';
 import type { BookDockFileRow, BookDockUnitFileRow } from '../../db/schema';
 
@@ -537,8 +538,10 @@ export class BookDockService {
       ]);
       for (const file of unitFiles) await safeUnlink(file.absolutePath);
       if (row.unitDirectory) {
-        // Non-recursive: anything still in there is unaccounted for, and worth leaving for a human.
-        await rmdir(row.unitDirectory).catch(() => {});
+        await removeEmptiedUnitDirectories(
+          row.unitDirectory,
+          unitFiles.map((file) => file.absolutePath),
+        );
       }
       await safeUnlink(row.absolutePath);
     }

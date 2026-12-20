@@ -1,3 +1,4 @@
+import type { ReadAloudAppInfo } from "./read-aloud";
 import type { StoryGuidesAppInfo } from "./story-guide";
 import type { ReadingHelpAppInfo } from "./reading-help";
 import type { VisionScanAppInfo } from "./vision-scan";
@@ -100,6 +101,7 @@ export const SERVER_FEATURES = [
    * `storyGuides`.
    */
   "story-guides",
+  "bulk-book-generation",
   /**
    * `GET /mobile/books/files/:fileId/story-guide/fixes` pages the fixes made to a text's story guide
    * for everyone by revision cursor, with the ones that find no target marked, and
@@ -117,6 +119,11 @@ export const SERVER_FEATURES = [
    * model and streams it back. `app-info` carries `readingHelp`.
    */
   "reading-help",
+  /**
+   * `POST /mobile/reading-help` takes the `question` kind: a question the reader typed, with its
+   * `question` and optional `notes` fields. A server without it refuses the kind with a 400.
+   */
+  "reading-help-questions",
   /**
    * `POST /books/:id/embed-audio-cover` and `POST /books/bulk-embed-audio-cover` write a book's square
    * audiobook cover into its read-along EPUBs. The single route answers a `WriteResult` with `code`
@@ -168,6 +175,66 @@ export const SERVER_FEATURES = [
   "half-star-ratings",
   /** Book filters accept `narrator`; `GET /metadata/narrators` suggests visible narrator names. */
   "narrator-filter",
+  /**
+   * A story guide is carried to the other copies of its book: other formats, other editions, a file
+   * that replaced another. Its status carries `guide.origin`, `guide.source` and `guide.copies`, and
+   * `offer` for one that fits only in part, answered by `POST /books/:bookId/story-guide/match`.
+   * `DELETE /books/:bookId/story-guide` removes it from every copy, or with `copies=this` from one.
+   */
+  "story-guide-copies",
+  /**
+   * `guide.counts` on `GET /books/:bookId/story-guide` says how many people, places, terms, ties and
+   * chapter summaries a guide holds, to anyone who can see the book; book cards carry
+   * `hasStoryGuide` for a book that has one; and `story-guide` is a card overlay a person may turn on.
+   */
+  "story-guide-counts",
+  /**
+   * `PUT`/`DELETE books/:id/cawpile` and `reading-history/:attemptId/cawpile` save or remove a
+   * CAWPILE rating, which sets the stars. Book detail, reading attempts, History items and the read
+   * rating answer carry `cawpile`, and account settings take `cawpileRatings`.
+   */
+  "cawpile-ratings",
+  /**
+   * Book filters and Smart Scopes accept the `CAWPILE_RULE_FIELDS` and sorts the `CAWPILE_SORT_FIELDS`,
+   * read from the requesting reader's book-level CAWPILE rating.
+   */
+  "cawpile-rules",
+  /**
+   * `POST /books/:id/bookmarks` accepts `page` with `bookFileId` for a PDF, `GET /books/:id/bookmarks`
+   * accepts `kind=page`, and bookmark responses carry `bookFileId` and `pageIndex`.
+   */
+  "pdf-page-bookmarks",
+  /** The web and iOS Series pages can send `sort=publishedDate` to `GET /series/:id/books`. */
+  "series-publication-date-sort",
+  /** Magazines and newspapers: series of kind `periodical`, issue dates, year groups and the issue dates window. */
+  "magazines",
+  /**
+   * The account's audiobook Up Next queue is kept on the server: `GET`/`PUT /audiobooks/up-next`,
+   * `POST /audiobooks/up-next/items` and `DELETE /audiobooks/up-next/items/:bookId`. Playback states
+   * carry `clientKind`, and audio reader preferences accept speeds up to 4.
+   */
+  "audiobook-up-next",
+  /**
+   * CAWPILE scores set half stars from 0.5 to 5, the score rounded to a whole number and halved
+   * (`cawpileStars`). Servers without it band scores into whole stars: 9.0 and up five, 7.0 four,
+   * 4.6 three, 2.3 two, anything lower one.
+   */
+  "cawpile-half-stars",
+  /**
+   * Books from outside the library: `GET /discover/status` and the other `discover/*` routes, for
+   * readers with `discover_external`. Lookups answer 403 until the account setting
+   * `discoveryAcknowledged` is true, which `PATCH /users/me/settings` accepts.
+   */
+  "discover",
+  /**
+   * Titles and series are filed under a Sort Title and a Sort Name, and every digit run compares as a
+   * number. Book detail carries `sortTitle`, `sortTitleSource` and `sortTitleLanguage`; metadata
+   * updates accept `sortTitle` (omitted leaves it, null returns it to automatic); `seriesInfo` carries
+   * `sortName`, `sortNameSource` and `sortNameLanguage`; `PUT /series/:seriesId/sort-name` sets or
+   * resets a Sort Name; `GET`/`PUT /user-preferences/title-order` choose Library Order or Original
+   * Title Order; and `POST /books/bulk-reset-sort-title` returns books to automatic sort titles.
+   */
+  "title-sorting",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];
@@ -187,6 +254,8 @@ export interface AppInfoResponse {
   visionScan?: VisionScanAppInfo;
   /** Whether reading help can answer now; absent on servers without it. */
   readingHelp?: ReadingHelpAppInfo;
+  /** Whether a read-aloud worker is set up; absent on servers older than the field. */
+  readAloud?: ReadAloudAppInfo;
 }
 
 /** Public, credential-free identity check for explicitly enrolled connection aliases. */

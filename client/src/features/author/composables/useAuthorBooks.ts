@@ -1,6 +1,7 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 
 import type { BookCard } from '@bookorbit/types'
+import { titleOrderEpoch } from '@/composables/useTitleOrderPreference'
 import { fetchAuthorBooks } from '../api/author'
 import type { AuthorBookSort, SortDirection } from '../types/author'
 
@@ -10,8 +11,8 @@ export function useAuthorBooks(authorId: Ref<number>) {
   const items = ref<BookCard[]>([])
   /** Rows, so it keeps matching `items` once a series arrives as a single collapsed card. */
   const total = ref(0)
-  /** Books behind those rows. Equal to `total` while the list is flat. */
-  const bookTotal = ref(0)
+  /** Books behind those rows, linked editions counted once. Equal to `total` until series collapse. */
+  const workTotal = ref(0)
   const loading = ref(false)
   const error = ref<string | null>(null)
 
@@ -60,7 +61,7 @@ export function useAuthorBooks(authorId: Ref<number>) {
       if (!resetQueued) {
         items.value = reset ? data.items : [...items.value, ...data.items]
         total.value = data.total
-        bookTotal.value = data.bookTotal
+        workTotal.value = data.workTotal ?? data.bookTotal
         page.value += 1
       }
     } catch (err) {
@@ -74,10 +75,16 @@ export function useAuthorBooks(authorId: Ref<number>) {
     }
   }
 
+  watch(titleOrderEpoch, () => {
+    if (sort.value === 'title' && authorId.value && !Number.isNaN(authorId.value) && (items.value.length > 0 || loading.value)) {
+      void load(true)
+    }
+  })
+
   return {
     items,
     total,
-    bookTotal,
+    workTotal,
     loading,
     error,
     hasMore,

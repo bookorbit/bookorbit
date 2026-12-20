@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 
 import * as schema from '../src/db/schema';
 import { exchangeDeviceId } from '../src/common/utils/koreader-exchange-device.utils';
-import { createEpubFixture } from './e2e/reader-state-isolation/reader-state-isolation-fixture-builder';
+import { createEpubFixture, createZipArchiveFixture } from './e2e/reader-state-isolation/reader-state-isolation-fixture-builder';
 import {
   authHeader,
   closeReaderStateIsolationE2EContext,
@@ -776,5 +776,218 @@ describe('KOReader annotation exchange (e2e)', { timeout: 120_000 }, () => {
 
     const overview = await ctx.app.inject({ method: 'GET', url: '/api/v1/annotations/overview', headers: authHeader(ctx.adminToken) });
     expect(overview.statusCode).toBe(200);
+  });
+
+  it('rebuilds stale ruby highlights and chapter titles when an existing EPUB syncs', async () => {
+    const xhtml = (body: string) => `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="ja">
+      <head><title>第一章</title></head><body>${body}</body></html>`;
+    const chapter = xhtml(`<p>ここは<ruby>東京<rp>（</rp><rt>とうきょう</rt><rp>）</rp></ruby>です。</p>
+      <p><ruby>東京<rt>とうきょう</rt></ruby>
+      <ruby>都<rt>と</rt></ruby>渋谷区</p><p>ここは東京です。</p>`);
+    const nav = xhtml(`<section><nav epub:type="toc"><ol><li><span>Part 1</span><ol>
+      <li><a href="chapter.xhtml"><ruby>第一章<rt>だいいっしょう</rt></ruby></a></li>
+      </ol></li></ol></nav></section>`);
+    const path = await createZipArchiveFixture(library.folderPath, 'ruby-exchange.epub', [
+      { path: 'mimetype', content: 'application/epub+zip', store: true },
+      {
+        path: 'META-INF/container.xml',
+        content: '<container><rootfiles><rootfile full-path="OPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+      },
+      {
+        path: 'OPS/content.opf',
+        content: `<package version="3.0" unique-identifier="uid" xmlns="http://www.idpf.org/2007/opf">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:uuid:${randomUUID()}</dc:identifier>
+          <dc:title>Ruby Exchange</dc:title><dc:language>ja</dc:language><meta property="dcterms:modified">2026-12-01T00:00:00Z</meta></metadata>
+          <manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>
+          <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest>
+          <spine><itemref idref="chapter"/></spine></package>`,
+      },
+      { path: 'OPS/chapter.xhtml', content: chapter },
+      { path: 'OPS/nav.xhtml', content: nav },
+    ]);
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const file = await locateBookByAbsolutePath(ctx, path);
+    const [bookFile] = await ctx.db.select().from(schema.bookFiles).where(eq(schema.bookFiles.id, file.bookFileId));
+    const hash = bookFile.fileHash!;
+    await ctx.db.insert(schema.bookFileChapters).values({ bookFileId: file.bookFileId, chapterIndex: 0, href: 'OPS/chapter.xhtml' });
+
+    const root = '/body[1]/DocFragment[1]/body[1]';
+    const rubyText = 'ここは東京です。';
+    const browserText = 'ここは東京（とうきょう）です。';
+    const progress = `${root}/p[2]/text()[2].0`;
+    const imported = await exchange([
+      {
+        hash,
+        keys: [],
+        keysComplete: false,
+        changes: [rubyText, browserText].map((text, index) => ({
+          datetime: `2026-06-06 09:00:0${index}`,
+          drawer: 'lighten',
+          color: 'yellow',
+          text,
+          posFormat: 'xpointer',
+          pos0: `${root}/p[1]/text()[1].0`,
+          pos1: `${root}/p[1]/text()[2].3`,
+        })),
+      },
+    ]);
+    expect(imported.results[0].applied.created).toBe(2);
+    const [annotation] = await ctx.db
+      .select()
+      .from(schema.annotations)
+      .where(and(eq(schema.annotations.bookId, file.bookId), eq(schema.annotations.text, rubyText)));
+    await ctx.db.insert(schema.annotationPositions).values({
+      annotationId: annotation.id,
+      userId: annotation.userId,
+      bookFileId: file.bookFileId,
+      format: 'cfi',
+      status: 'failed',
+      converterVersion: 2,
+    });
+
+    const annotations = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/books/${file.bookId}/annotations?readerFileId=${file.bookFileId}`,
+      headers: authHeader(ctx.adminToken),
+    });
+    expect(annotations.statusCode).toBe(200);
+    const highlights = annotations.json();
+    expect(highlights).toHaveLength(2);
+    expect(highlights).toEqual(
+      expect.arrayContaining([rubyText, browserText].map((text) => expect.objectContaining({ text, cfi: 'epubcfi(/6/2!/4/2,/1:0,/3:3)' }))),
+    );
+
+    const synced = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/v1/koreader/syncs/progress',
+      headers: deviceHeaders(),
+      payload: { document: hash, progress, percentage: 0.58, device: 'Ruby exchange', device_id: DEVICE_ID },
+    });
+    expect(synced.statusCode).toBe(200);
+    await expect
+      .poll(() => ctx.db.select().from(schema.bookFileChapters).where(eq(schema.bookFileChapters.bookFileId, file.bookFileId)))
+      .toMatchObject([{ title: '第一章', extractorVersion: 2 }]);
+    const [reading] = await ctx.db.select().from(schema.readingProgress).where(eq(schema.readingProgress.bookFileId, file.bookFileId));
+    expect(reading.cfi).toBe('epubcfi(/6/2!/4/4/5:0)');
+
+    const info = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/epub/${file.bookId}/info?fileId=${file.bookFileId}`,
+      headers: authHeader(ctx.adminToken),
+    });
+    expect(info.statusCode).toBe(200);
+    expect(info.json().toc.children).toEqual([{ label: 'Part 1', children: [{ label: '第一章', href: 'OPS/chapter.xhtml' }] }]);
+  });
+
+  it('pages past a full conversion budget of unreachable ranges and stops announcing the failed ranges', async () => {
+    const path = await createEpubFixture(library.folderPath, 'unreachable-ranges.epub', { title: 'Unreachable Ranges' });
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const file = await locateBookByAbsolutePath(ctx, path);
+    const [bookFile] = await ctx.db.select().from(schema.bookFiles).where(eq(schema.bookFiles.id, file.bookFileId));
+    const hash = bookFile.fileHash!;
+    const deviceId = 'conversion-budget-device';
+    const create = async (cfi: string) => {
+      const result = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/books/${file.bookId}/annotations`,
+        headers: authHeader(ctx.adminToken),
+        payload: { cfi, text: 'fixture', bookFileId: file.bookFileId },
+      });
+      expect(result.statusCode).toBe(201);
+      return result.json().id as number;
+    };
+    const failedIds: number[] = [];
+    for (let index = 0; index < 20; index++) {
+      failedIds.push(await create(`epubcfi(/6/${200 + index * 2}!/4/2,/1:0,/1:7)`));
+    }
+    const validId = await create(FIXTURE_CFI);
+    const request = [{ hash, keys: [], keysComplete: false, changes: [] }];
+
+    const first = await exchange(request, deviceId);
+    expect(first.results[0]).toMatchObject({ more: true, skippedNoPosition: 21, toApply: { add: [] } });
+    const failures = await ctx.db
+      .select()
+      .from(schema.annotationXpointerFailures)
+      .where(eq(schema.annotationXpointerFailures.bookFileId, file.bookFileId));
+    expect(failures.map((failure) => failure.annotationId).sort((a, b) => a - b)).toEqual(failedIds);
+
+    const next = await exchange(request, deviceId);
+    const [valid] = next.results[0].toApply.add;
+    expect(next.results[0]).toMatchObject({ more: false, skippedNoPosition: 0 });
+    expect(valid).toMatchObject({ serverId: validId, text: 'fixture' });
+    await exchangeAck([{ hash, applied: [{ serverId: validId, version: valid.version, status: 'applied', verified: true }], deleted: [] }], deviceId);
+
+    const pending = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/koreader/plugin/annotations/pending',
+      headers: deviceHeaders(),
+      payload: { deviceId, deviceModel: 'E2E', pluginVersion: '2.6.4', hashes: [hash] },
+    });
+    expect(pending.statusCode).toBe(201);
+    expect(pending.json()).toEqual({ pending: [] });
+    expect((await exchange(request, deviceId)).results[0]).toMatchObject({ more: false, skippedNoPosition: 0, toApply: { add: [] } });
+  });
+
+  it('saves every mark in a batch containing a longer highlight and note', async () => {
+    const text = '可'.repeat(10_001);
+    const note = '読'.repeat(5_001);
+    const first = { drawer: 'lighten', posFormat: 'xpointer', pos0: FIXTURE_XPOINTER_0, pos1: FIXTURE_XPOINTER_1 };
+    const changes = [
+      { ...first, datetime: '2026-05-02 09:00:00', text, note },
+      { ...first, datetime: '2026-05-02 09:00:01', text: 'fixture', note: 'ordinary note' },
+    ];
+    const result = await exchange([{ hash: fileHash, keys: [], keysComplete: false, changes }], 'long-note-device');
+    expect(result.results[0].applied.created).toBe(2);
+    const rows = await ctx.db.select().from(schema.annotations).where(eq(schema.annotations.bookId, epub.bookId));
+    expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ text, note }), expect.objectContaining({ note: 'ordinary note' })]));
+  });
+
+  it('repairs a stale note even when the previous server recorded its current version as already applied', async () => {
+    const deviceId = 'previous-stale-note-device';
+    const datetime = '2026-05-03 09:00:00';
+    const change = {
+      datetime,
+      drawer: 'lighten',
+      posFormat: 'xpointer',
+      pos0: FIXTURE_XPOINTER_0,
+      pos1: FIXTURE_XPOINTER_1,
+      text: 'fixture',
+      note: 'stale on device',
+    };
+    const request = { hash: fileHash, keys: [], keysComplete: false, changes: [change] };
+    expect((await exchange([request], deviceId)).results[0].applied.created).toBe(1);
+
+    const [annotation] = await ctx.db
+      .select()
+      .from(schema.annotations)
+      .where(and(eq(schema.annotations.bookId, epub.bookId), eq(schema.annotations.deviceCreatedAt, datetime)));
+    const update = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/books/${epub.bookId}/annotations/${annotation.id}`,
+      headers: authHeader(ctx.adminToken),
+      payload: { note: 'current on server' },
+    });
+    expect(update.statusCode).toBe(200);
+    const [current] = await ctx.db.select().from(schema.annotations).where(eq(schema.annotations.id, annotation.id));
+    await ctx.db
+      .update(schema.annotationSyncState)
+      .set({ lastAppliedVersion: current.version })
+      .where(
+        and(
+          eq(schema.annotationSyncState.annotationId, annotation.id),
+          eq(schema.annotationSyncState.deviceId, exchangeDeviceId(deviceId, fileHash)),
+        ),
+      );
+
+    const pull = [{ ...request, changes: [] }];
+    const response = await exchange(pull, deviceId);
+    expect(response.results[0].toApply.edit).toContainEqual(
+      expect.objectContaining({ serverId: annotation.id, version: current.version, note: 'current on server' }),
+    );
+    await exchangeAck(
+      [{ hash: fileHash, applied: [{ serverId: annotation.id, version: current.version, status: 'applied', verified: true }], deleted: [] }],
+      deviceId,
+    );
+    expect((await exchange(pull, deviceId)).results[0].toApply.edit).toEqual([]);
   });
 });

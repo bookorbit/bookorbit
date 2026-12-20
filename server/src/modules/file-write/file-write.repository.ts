@@ -296,10 +296,13 @@ export class FileWriteRepository {
 
     return {
       title: meta.title,
+      sortTitle: meta.sortTitle?.trim() || meta.title?.trim() || null,
+      sortTitleSource: meta.sortTitleSource,
       subtitle: meta.subtitle,
       description: meta.description,
       publisher: meta.publisher,
       publishedDate: meta.publishedDate,
+      publishedDatePrecision: meta.publishedDatePrecision,
       publishedYear: meta.publishedYear,
       language: meta.language,
       pageCount: typeof meta.pageCount === 'number' && meta.pageCount > 0 ? meta.pageCount : null,
@@ -369,6 +372,21 @@ export class FileWriteRepository {
       durationMs: entry.result.durationMs,
       triggeredBy: entry.triggeredBy,
     });
+  }
+
+  /** Which of `fields` BookOrbit has at some point written into this file. */
+  async findFieldsEverWritten<TField extends string>(bookFileId: number, fields: readonly TField[]): Promise<Set<TField>> {
+    if (fields.length === 0) return new Set();
+
+    const [row] = await this.db
+      .select(
+        Object.fromEntries(
+          fields.map((field) => [field, sql<boolean | null>`bool_or(${fileWriteLog.fieldsWritten} @> ${JSON.stringify([field])}::jsonb)`]),
+        ),
+      )
+      .from(fileWriteLog)
+      .where(and(eq(fileWriteLog.bookFileId, bookFileId), eq(fileWriteLog.status, 'success')));
+    return new Set(fields.filter((field) => row?.[field] === true));
   }
 
   async setLastWrittenAt(bookId: number, writtenAt: Date): Promise<void> {

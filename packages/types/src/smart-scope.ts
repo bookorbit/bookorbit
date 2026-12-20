@@ -21,6 +21,8 @@ export interface SmartScope {
   displayOrder: number;
   /** Matching books. Null when the filter failed to validate. */
   bookCount?: number | null;
+  /** `bookCount` with linked editions counted once. */
+  workCount?: number | null;
   createdAt: string;
   updatedAt: string;
 }

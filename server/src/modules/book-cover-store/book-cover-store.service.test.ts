@@ -4,8 +4,10 @@ import { join } from 'path';
 import sharp from 'sharp';
 
 import { bookCoverDirPath, bookCoverSlotDirPath } from '../../common/book-cover-storage';
+import { FileLockService } from '../../common/services/file-lock.service';
+import { compressedTextChunks, progressiveJpeg, withPngChunks } from '../metadata/lib/cover-test-fixtures';
 import type { BookCoverContext, BookCoverSlotRow } from './book-cover-store.repository';
-import { BookCoverStore } from './book-cover-store.service';
+import { BookCoverStore, pickCoverVersions } from './book-cover-store.service';
 
 function slot(medium: 'ebook' | 'audio', source: 'extracted' | 'custom' = 'extracted'): BookCoverSlotRow {
   return {
@@ -63,7 +65,8 @@ function makeStore(root: string, current: BookCoverContext) {
   };
   const events = { emitChanged: vi.fn() };
   const config = { getOrThrow: vi.fn().mockReturnValue(root) };
-  return { store: new BookCoverStore(config as never, repository as never, events as never), repository, events };
+  const fileLocks = new FileLockService();
+  return { store: new BookCoverStore(config as never, repository as never, events as never, fileLocks), repository, events, fileLocks };
 }
 
 /** A book with no slot rows until the store imports one, after which it has that slot. */
@@ -209,6 +212,53 @@ describe('BookCoverStore', () => {
     expect(faces.get(7)?.coverAspectRatio).toBe('1/1');
   });
 
+  it('names the version of each book it can resolve, and leaves out one it cannot', async () => {
+    const { store, repository } = makeStore(join(tmpdir(), 'unused-cover-store'), context());
+    const faceRow = (bookId: number) => ({
+      bookId,
+      libraryCoverAspectRatio: '2/3',
+      primaryFormat: 'epub',
+      primaryReadAlong: false,
+      media: { hasEbook: true, hasAudio: false },
+      legacyVersion: 'x',
+    });
+    Object.assign(repository, { findFaceRows: vi.fn().mockResolvedValue([faceRow(7), faceRow(8)]) });
+    repository.slotsFor.mockResolvedValue(new Map([[7, [slot('ebook')]]]));
+
+    const versions = await store.versionsFor([7, 8, 9]);
+
+    expect([...versions.keys()]).toEqual([7, 8]);
+    expect(versions.get(7)).toMatch(/^ebook:/);
+    expect(versions.get(8)).toBe('legacy:x');
+    expect(pickCoverVersions([8, 9], versions)).toEqual({ 8: 'legacy:x' });
+  });
+
+  it('stamps a cover not yet in a slot with the time a caller names, and leaves slotted covers alone', async () => {
+    const { store, repository } = makeStore(join(tmpdir(), 'unused-cover-store'), context());
+    const faceRow = (bookId: number) => ({
+      bookId,
+      libraryCoverAspectRatio: '2/3',
+      primaryFormat: 'm4b',
+      primaryReadAlong: false,
+      media: { hasEbook: false, hasAudio: true },
+      legacyVersion: 'book-time',
+    });
+    Object.assign(repository, { findFaceRows: vi.fn().mockResolvedValue([faceRow(7), faceRow(8), faceRow(9)]) });
+    repository.slotsFor.mockResolvedValue(new Map([[7, [slot('audio')]]]));
+
+    const versions = await store.versionsFor(
+      [7, 8, 9],
+      new Map([
+        [7, 'cover-time'],
+        [8, 'cover-time'],
+      ]),
+    );
+
+    expect(versions.get(7)).toMatch(/^audio:/);
+    expect(versions.get(8)).toBe('legacy:cover-time');
+    expect(versions.get(9)).toBe('legacy:book-time');
+  });
+
   it("resolves the primary file's face and honors explicit strict and fallback reads", async () => {
     const root = await mkdtemp(join(tmpdir(), 'cover-store-resolve-'));
     try {
@@ -223,6 +273,36 @@ describe('BookCoverStore', () => {
       await rm(join(ebookDir, 'cover_extracted.jpg'));
       await expect(store.resolve(7, { medium: 'ebook', variant: 'cover' })).resolves.toBe(join(audioDir, 'cover_extracted.jpg'));
       await expect(store.resolve(7, { medium: 'ebook', variant: 'cover', strict: true })).resolves.toBeNull();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('prefers art only for a matching content format and keeps the normal cover fallback', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cover-store-media-kind-'));
+    try {
+      const ebookDir = bookCoverSlotDirPath(root, 7, 'ebook');
+      const audioDir = bookCoverSlotDirPath(root, 7, 'audio');
+      const ebookCover = join(ebookDir, 'cover_extracted.jpg');
+      const audioCover = join(audioDir, 'cover_extracted.jpg');
+      await Promise.all([mkdir(ebookDir, { recursive: true }), mkdir(audioDir, { recursive: true })]);
+      await Promise.all([writeFile(ebookCover, 'ebook'), writeFile(audioCover, 'audio')]);
+      const book = context();
+      const { store, repository } = makeStore(root, book);
+      const preference = { preferredMediaKind: 'audiobook', variant: 'cover' } as const;
+
+      await expect(store.resolve(7, preference)).resolves.toBe(audioCover);
+      await expect(store.resolve(7, { ...preference, medium: 'ebook' })).resolves.toBe(ebookCover);
+
+      repository.findContext.mockResolvedValueOnce(
+        context({
+          files: [{ id: 70, format: 'epub', role: 'content', mediaOverlayAvailable: true }],
+        }),
+      );
+      await expect(store.resolve(7, preference)).resolves.toBe(ebookCover);
+
+      await rm(audioCover);
+      await expect(store.resolve(7, preference)).resolves.toBe(ebookCover);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -337,13 +417,14 @@ describe('BookCoverStore', () => {
   describe('display cover', () => {
     const ebookOnly = () => context({ media: { hasEbook: true, hasAudio: false }, slots: [slot('ebook')] });
 
-    async function withCover(cover: Buffer, run: (store: BookCoverStore, dir: string) => Promise<void>): Promise<void> {
+    async function withCover(cover: Buffer, run: (store: BookCoverStore, dir: string, fileLocks: FileLockService) => Promise<void>): Promise<void> {
       const root = await mkdtemp(join(tmpdir(), 'cover-store-display-'));
       try {
         const dir = bookCoverSlotDirPath(root, 7, 'ebook');
         await mkdir(dir, { recursive: true });
         await writeFile(join(dir, 'cover_extracted.jpg'), cover);
-        await run(makeStore(root, ebookOnly()).store, dir);
+        const { store, fileLocks } = makeStore(root, ebookOnly());
+        await run(store, dir, fileLocks);
       } finally {
         await rm(root, { recursive: true, force: true });
       }
@@ -368,6 +449,21 @@ describe('BookCoverStore', () => {
         await utimes(join(dir, 'display.jpg'), past, past);
         await writeFile(join(dir, 'cover_extracted.jpg'), await image(2400, 2400));
 
+        await expect(store.resolve(7, { variant: 'display' })).resolves.toBe(join(dir, 'display.jpg'));
+        expect(await sharp(await readFile(join(dir, 'display.jpg'))).metadata()).toMatchObject({ width: 600, height: 600 });
+      });
+    });
+
+    it('discards a display copy if another cover becomes preferred before publication', async () => {
+      await withCover(await image(1600, 2400), async (store, dir, fileLocks) => {
+        const custom = join(dir, 'cover_custom.jpg');
+        vi.spyOn(fileLocks, 'withLock').mockImplementationOnce(async (_key, publish) => {
+          await writeFile(custom, await image(2400, 2400));
+          return publish();
+        });
+
+        await expect(store.resolve(7, { variant: 'display' })).resolves.toBe(custom);
+        expect(await readdir(dir)).not.toContain('display.jpg');
         await expect(store.resolve(7, { variant: 'display' })).resolves.toBe(join(dir, 'display.jpg'));
         expect(await sharp(await readFile(join(dir, 'display.jpg'))).metadata()).toMatchObject({ width: 600, height: 600 });
       });
@@ -410,6 +506,23 @@ describe('BookCoverStore', () => {
       );
       expect(events.emitChanged).toHaveBeenCalledTimes(2);
       expect(await readFile(join(ebookDir, 'cover_extracted.jpg'))).toEqual(extracted);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('stores an uploaded PNG without its text chunks, and refuses a JPEG with too many scans to decode', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cover-store-custom-'));
+    try {
+      const { store } = makeStore(root, context({ media: { hasEbook: true, hasAudio: false }, slots: [] }));
+      const png = await sharp({ create: { width: 60, height: 90, channels: 3, background: { r: 40, g: 120, b: 200 } } })
+        .png()
+        .toBuffer();
+
+      await expect(store.saveCustom(7, 'ebook', withPngChunks(png, compressedTextChunks(20, 8 * 1024 * 1024)))).resolves.toBe(true);
+      expect((await readFile(join(bookCoverSlotDirPath(root, 7, 'ebook'), 'cover_custom.png'))).equals(png)).toBe(true);
+
+      await expect(store.saveCustom(7, 'ebook', progressiveJpeg(64, 101))).rejects.toThrow('Invalid image file');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -473,6 +586,20 @@ describe('BookCoverStore', () => {
     }
   });
 
+  it('selects the visible slot for a legacy square cover on an ebook-primary book', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cover-store-legacy-face-'));
+    try {
+      const legacyDir = bookCoverDirPath(root, 7);
+      await mkdir(legacyDir, { recursive: true });
+      await writeFile(join(legacyDir, 'cover_custom.jpg'), await image(80, 80));
+      const { store } = makeLegacyStore(root, context({ coverSource: 'custom', slots: [] }));
+
+      await expect(store.faceMediumFor(7, { convertLegacy: true })).resolves.toBe('audio');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('does not mutate a locked slot', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cover-store-lock-'));
     try {
@@ -482,6 +609,67 @@ describe('BookCoverStore', () => {
       expect(repository.applySlotMutation).not.toHaveBeenCalled();
       expect(events.emitChanged).not.toHaveBeenCalled();
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('restores the custom cover and its artifacts if the replacement cannot commit', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cover-store-replace-'));
+    try {
+      const { store, repository, events } = makeStore(root, context({ slots: [slot('ebook', 'custom')] }));
+      const dir = bookCoverSlotDirPath(root, 7, 'ebook');
+      const custom = await image(1600, 2400);
+      const fallback = await image(70, 90);
+      await store.saveCustom(7, 'ebook', custom);
+      await store.saveExtracted(7, 'ebook', fallback, { origin: 'embedded' });
+      await expect(store.resolve(7, { variant: 'display', medium: 'ebook' })).resolves.toBe(join(dir, 'display.jpg'));
+      const before = new Map(await Promise.all((await readdir(dir)).map(async (file) => [file, await readFile(join(dir, file))] as const)));
+      events.emitChanged.mockClear();
+      repository.applySlotMutation.mockRejectedValueOnce(new Error('slot update failed'));
+
+      await expect(store.saveExtracted(7, 'ebook', await image(80, 120), { origin: 'embedded', overwrite: true })).rejects.toThrow(
+        'slot update failed',
+      );
+
+      const after = new Map(await Promise.all((await readdir(dir)).map(async (file) => [file, await readFile(join(dir, file))] as const)));
+      expect(after).toEqual(before);
+      expect(events.emitChanged).not.toHaveBeenCalled();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('lets a queued custom upload proceed after a failed replacement rolls back', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cover-store-replace-queue-'));
+    const committing = Promise.withResolvers<void>();
+    const finishCommit = Promise.withResolvers<void>();
+    try {
+      const { store, repository } = makeStore(root, context({ slots: [slot('ebook', 'custom')] }));
+      const newest = await image(90, 120);
+      await store.saveCustom(7, 'ebook', await image(60, 90));
+      repository.applySlotMutation.mockImplementationOnce(async () => {
+        committing.resolve();
+        await finishCommit.promise;
+        throw new Error('slot update failed');
+      });
+
+      const replacing = expect(store.saveExtracted(7, 'ebook', await image(80, 120), { origin: 'embedded', overwrite: true })).rejects.toThrow(
+        'slot update failed',
+      );
+      await committing.promise;
+      const readsAtCommit = repository.findContext.mock.calls.length;
+      const uploading = store.saveCustom(7, 'ebook', newest);
+      const readsDuringCommit = repository.findContext.mock.calls.length;
+      finishCommit.resolve();
+
+      await replacing;
+      await expect(uploading).resolves.toBe(true);
+      expect(readsDuringCommit).toBe(readsAtCommit);
+      const current = await store.resolve(7, { variant: 'cover', medium: 'ebook' });
+      expect(current).toBeTruthy();
+      await expect(readFile(current!)).resolves.toEqual(newest);
+    } finally {
+      finishCommit.resolve();
       await rm(root, { recursive: true, force: true });
     }
   });

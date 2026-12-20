@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDate as formatLocaleDate, formatNumber } from '@/i18n/formatters'
 import { formatBytes as formatFileSize } from '@/lib/formatting'
@@ -10,7 +10,6 @@ import {
   ChevronDown,
   Combine,
   Crown,
-  Eye,
   Library,
   Headphones,
   Link2,
@@ -19,7 +18,6 @@ import {
   Pencil,
   RotateCcw,
   Send,
-  StickyNote,
   FolderInput,
   Trash2,
   TriangleAlert,
@@ -28,8 +26,13 @@ import {
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { savePersonalRating } from '@/features/book/lib/personal-rating'
+import { responseCawpile, saveBookCawpile } from '@/features/book/lib/cawpile'
+import { useCawpileSetting } from '@/features/book/composables/useCawpileSetting'
+import CawpileRatingControl from '@/features/book/components/cawpile/CawpileRatingControl.vue'
 import BookFormatChip from '@/features/book/components/BookFormatChip.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '@/features/book/lib/book-formats'
+import { peekableFiles } from '@/features/book/lib/peek-files'
+import BookPeekButton from '@/features/book/components/BookPeekButton.vue'
 import { providerIconPathSafe } from '@/features/book/lib/provider-icons'
 import { createBookProviderLinks, createExternalProviderLinks } from '@/features/book/lib/provider-links'
 import { useMetadataProviderLabels } from '@/features/book/composables/useMetadataProviderLabels'
@@ -50,12 +53,15 @@ import {
 } from '@bookorbit/types'
 import type {
   BookDetail,
+  BookDetailReadAloudSyncDeferral,
   BookKoboState,
   BookMergedEvent,
+  CawpileRating,
   CoverMedium,
   CustomMetadataBookValue,
-  ReadAloudProgressSync,
   ReadStatus,
+  SaveCawpileRequest,
+  SeriesKind,
   UserBookStatus,
 } from '@bookorbit/types'
 import { STATUS_ICONS, STATUS_COLORS, useBookStatus } from '@/features/book/composables/useBookStatus'
@@ -104,14 +110,17 @@ import ReadAloudSyncMeter from '@/features/book/components/detail/details/ReadAl
 import StoryGuideCard from '@/features/story-guide/components/StoryGuideCard.vue'
 import BookMissingFormatRequest from '@/features/book-requests/components/BookMissingFormatRequest.vue'
 import { useBookReadingLog } from '@/features/book/composables/useBookReadingLog'
+import { useReadAloudSyncStatus } from '@/features/book/composables/useReadAloudSyncStatus'
 import { useProviderLinkSettings } from '@/features/book/composables/useProviderLinkSettings'
 import { hasReadAlong } from '@/features/book/lib/file-capabilities'
-import { COVER_STACK_ASPECT_RATIO, hasCoverPair } from '@/features/book/lib/cover-stack'
+import { hasCoverPair } from '@/features/book/lib/cover-stack'
 import BookCoverStack from '@/features/book/components/detail/details/BookCoverStack.vue'
 import ReadAloudInviteChip from '@/features/read-aloud/components/ReadAloudInviteChip.vue'
 import ReadAloudSparkles from '@/features/read-aloud/components/ReadAloudSparkles.vue'
 import { useReadAloudInvite } from '@/features/read-aloud/composables/useReadAloudInvite'
-import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
+import { issueDateText } from '@/features/series/lib/issue-label'
+import { seriesLocation } from '@/features/series/lib/series-location'
+import { seriesPlaceLabel } from '@/features/series/lib/series-place-label'
 
 type FileProgress = {
   percentage: number
@@ -137,13 +146,14 @@ type CollectionMembership = {
 type SeriesDisplayLink = {
   key: string
   seriesId: number | null
+  kind?: SeriesKind
   label: string
 }
 
 const MergeBooksSheet = defineAsyncComponent(() => import('@/features/book/components/merge/MergeBooksSheet.vue'))
 const LinkBooksSheet = defineAsyncComponent(() => import('@/features/book/components/link/LinkBooksSheet.vue'))
 
-const props = defineProps<{ book: BookDetail }>()
+const props = defineProps<{ book: BookDetail & BookDetailReadAloudSyncDeferral }>()
 const emit = defineEmits<{ saved: [BookDetail]; moved: []; merged: [BookMergedEvent]; 'links-changed': []; refetch: [] }>()
 const { t } = useI18n()
 const router = useRouter()
@@ -173,11 +183,10 @@ const mobileMoreMenuOpen = ref(false)
 const readMenuOpen = ref(false)
 const mobileReadMenuOpen = ref(false)
 const showSendDialog = ref(false)
-const showPersonalReview = ref(false)
-
-function togglePersonalReview() {
-  showPersonalReview.value = !showPersonalReview.value
-}
+const personalReviewOpen = ref(false)
+const personalReviewHeadingId = useId()
+const personalReviewEditor = ref<HTMLTextAreaElement | null>(null)
+const personalReviewEditButton = ref<HTMLButtonElement | null>(null)
 
 const { weights: scoreWeights, fetchWeights } = useMetadataScoreWeights()
 const { settings: providerLinkSettings, loadSettings: loadProviderLinkSettings } = useProviderLinkSettings()
@@ -332,6 +341,7 @@ const isRatingLocked = computed(() => isLocked('rating'))
 const canViewKobo = computed(() => hasPermission('kobo_sync'))
 const canViewKoreader = computed(() => hasPermission('koreader_sync'))
 const canEditMetadata = computed(() => hasLibraryPermission('library_edit_metadata', props.book?.libraryId, 'editor'))
+const canDeleteBook = computed(() => canDeleteInLibrary(props.book?.libraryId))
 const canManageReadingState = computed(() => hasPermission('library_edit_metadata'))
 const canMergeBook = computed(
   () => !isDemoRestrictedAccount.value && hasLibraryPermission(Permission.LibraryMergeBooks, props.book?.libraryId, 'editor'),
@@ -389,88 +399,9 @@ watch(coverSrc, () => {
   coverImageRatio.value = null
 })
 
-/**
- * The cover frame follows the library's aspect ratio, so a 1/1 library makes it much shorter than
- * a 2/3 one. The column height is fixed by the grid, so the width is derived from the space left
- * after the actions: that keeps the group top-packed without overflowing short viewports.
- */
-const coverColumnEl = ref<HTMLElement | null>(null)
-const coverActionsEl = ref<HTMLElement | null>(null)
-const coverColumnHeight = ref(0)
-const coverActionsHeight = ref(0)
-let coverLayoutObserver: ResizeObserver | null = null
-const COVER_GROUP_GAP_PX = 16
-
-const coverMaxWidth = computed(() => {
-  const availableHeight = coverColumnHeight.value - coverActionsHeight.value - COVER_GROUP_GAP_PX
-  if (availableHeight <= 0) return undefined
-  const parts = (showCoverStack.value ? COVER_STACK_ASPECT_RATIO : detailCoverAspectRatio.value).split('/').map((part) => Number(part.trim()))
-  const width = parts[0]
-  const height = parts[1]
-  if (width === undefined || height === undefined) return undefined
-  if (!Number.isFinite(width) || !Number.isFinite(height) || height <= 0) return undefined
-  return `${Math.floor(availableHeight * (width / height))}px`
-})
-
-function measureCoverLayout() {
-  coverColumnHeight.value = coverColumnEl.value?.clientHeight ?? 0
-  coverActionsHeight.value = coverActionsEl.value?.getBoundingClientRect().height ?? 0
-}
-
 function toggleDescription() {
   descriptionExpanded.value = !descriptionExpanded.value
 }
-
-onMounted(() => {
-  coverLayoutObserver = new ResizeObserver(measureCoverLayout)
-  if (coverColumnEl.value) coverLayoutObserver.observe(coverColumnEl.value)
-  if (coverActionsEl.value) coverLayoutObserver.observe(coverActionsEl.value)
-  measureCoverLayout()
-})
-
-onBeforeUnmount(() => {
-  coverLayoutObserver?.disconnect()
-  coverLayoutObserver = null
-})
-
-watch([coverColumnEl, coverActionsEl], ([column, actions]) => {
-  coverLayoutObserver?.disconnect()
-  if (column) coverLayoutObserver?.observe(column)
-  if (actions) coverLayoutObserver?.observe(actions)
-  measureCoverLayout()
-})
-
-/**
- * From 46rem of pane width, Story Guide sits under the cover's actions instead of in the rail. The
- * width is measured rather than left to a container query because the card must mount in one
- * place only: it loads the guide's status when it mounts and polls while a build runs.
- */
-const WIDE_DETAIL_LAYOUT_REM = 46
-const detailsLayoutEl = ref<HTMLElement | null>(null)
-const detailsLayoutWidth = ref<number | null>(null)
-let detailsLayoutObserver: ResizeObserver | null = null
-
-function measureDetailsLayout() {
-  detailsLayoutWidth.value = detailsLayoutEl.value?.getBoundingClientRect().width ?? 0
-}
-
-const storyGuideBesideCover = computed<boolean | null>(() => {
-  const width = detailsLayoutWidth.value
-  if (width === null) return null
-  const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-  return width >= WIDE_DETAIL_LAYOUT_REM * rootFontSize
-})
-
-onMounted(() => {
-  measureDetailsLayout()
-  detailsLayoutObserver = new ResizeObserver(measureDetailsLayout)
-  if (detailsLayoutEl.value) detailsLayoutObserver.observe(detailsLayoutEl.value)
-})
-
-onBeforeUnmount(() => {
-  detailsLayoutObserver?.disconnect()
-  detailsLayoutObserver = null
-})
 
 const coverAspectRatio = useBookCoverAspectRatio(() => props.book)
 const { bookCoverDisplayMode } = useDisplaySettings()
@@ -500,7 +431,13 @@ const openableFiles = computed(() =>
     .filter((file) => READER_OPENABLE_FORMATS.has(file.format!.toLowerCase())),
 )
 const hasMultipleFiles = computed(() => openableFiles.value.length > 1)
-const readAloudSync = ref<ReadAloudProgressSync>(props.book.readAloudSync)
+const peekFiles = computed(() => peekableFiles(openableFiles.value))
+const {
+  sync: readAloudSync,
+  loadState: readAloudSyncLoadState,
+  apply: applyReadAloudSync,
+  retry: retryReadAloudSync,
+} = useReadAloudSyncStatus(() => props.book)
 const readAloudSyncSaving = ref(false)
 const readAloudSyncError = ref<string | null>(null)
 const readAloudInviteBook = computed(() => props.book)
@@ -538,15 +475,26 @@ const readAloudSyncAudiobookNote = computed(() =>
   syncsEpubCopiesOnly.value && readAloudSync.value.unavailableReason !== 'no_audio_files' ? readAloudSyncUnavailableReason() : null,
 )
 const readAloudSyncChipLabel = computed(() => {
+  if (readAloudSyncLoadState.value === 'loading') return t('book.detail.details.readAloudSync.checking')
+  if (readAloudSyncLoadState.value === 'failed') return t('book.detail.details.readAloudSync.loadFailedShort')
   if (!syncsEpubCopiesOnly.value) return t(`book.detail.details.readAloudSync.chip.${readAloudSync.value.state}`)
   return readAloudSyncAudiobookNote.value ? t('book.detail.details.readAloudSync.chip.partial') : t('book.detail.details.readAloudSync.chip.enabled')
 })
 const readAloudSyncAligned = computed(
-  () => readAloudSync.value.state === 'enabled' || (syncsEpubCopiesOnly.value && readAloudSyncAudiobookNote.value == null),
+  () =>
+    !readAloudSyncLoadState.value &&
+    (readAloudSync.value.state === 'enabled' || (syncsEpubCopiesOnly.value && readAloudSyncAudiobookNote.value == null)),
+)
+const readAloudSyncMuted = computed(() => readAloudSyncLoadState.value != null || readAloudSync.value.state === 'disabled')
+const readAloudSyncLoadMessage = computed(() =>
+  readAloudSyncLoadState.value === 'failed' ? t('book.detail.details.readAloudSync.loadFailed') : t('book.detail.details.readAloudSync.checking'),
 )
 const readAloudSyncChipAria = computed(() => t('book.detail.details.readAloudSync.chipAria', { status: readAloudSyncChipLabel.value }))
 const readAloudSyncNeedsAttention = computed(
-  () => (readAloudSync.value.state === 'unavailable' && !syncsEpubCopiesOnly.value) || readAloudSyncAudiobookNote.value != null,
+  () =>
+    readAloudSyncLoadState.value === 'failed' ||
+    (!readAloudSyncLoadState.value &&
+      ((readAloudSync.value.state === 'unavailable' && !syncsEpubCopiesOnly.value) || readAloudSyncAudiobookNote.value != null)),
 )
 const readAloudSyncToggleLabel = computed(() => {
   if (readAloudSyncSaving.value) return t('book.detail.details.readAloudSync.saving')
@@ -564,16 +512,12 @@ function readAloudSyncUnavailableReason(): string {
   return t(`book.detail.details.readAloudSync.reason.${reason}`)
 }
 
-watch(
-  () => props.book.readAloudSync,
-  (value) => {
-    readAloudSync.value = value
-    readAloudSyncError.value = null
-  },
-)
+watch(readAloudSync, () => {
+  readAloudSyncError.value = null
+})
 
 async function handleToggleReadAloudSync() {
-  if (readAloudSyncSaving.value) return
+  if (readAloudSyncSaving.value || readAloudSyncLoadState.value) return
   const mode = readAloudSync.value.mode === 'disabled' ? 'auto' : 'disabled'
   readAloudSyncSaving.value = true
   readAloudSyncError.value = null
@@ -585,7 +529,7 @@ async function handleToggleReadAloudSync() {
     })
     if (!res.ok) throw new Error('Failed to update read-aloud sync')
     const updated = (await res.json()) as BookDetail
-    readAloudSync.value = updated.readAloudSync
+    applyReadAloudSync(updated.readAloudSync)
     emit('saved', updated)
   } catch {
     readAloudSyncError.value = t('book.detail.details.readAloudSync.saveFailed')
@@ -625,6 +569,16 @@ watch(
 )
 
 const isSavingRating = ref(false)
+const { enabled: cawpileEnabled } = useCawpileSetting()
+const localCawpile = ref<CawpileRating | null>(null)
+
+watch(
+  () => props.book.cawpile,
+  (value) => {
+    localCawpile.value = value ?? null
+  },
+  { immediate: true },
+)
 
 async function setRating(rating: number | null) {
   if (isRatingLocked.value || isSavingRating.value) return
@@ -634,9 +588,29 @@ async function setRating(rating: number | null) {
     const updated = await savePersonalRating(bookId, rating)
     if (props.book.id !== bookId) return
     localRating.value = updated.ratingExact ?? updated.rating
+    localCawpile.value = responseCawpile(updated, localCawpile.value)
     emit('saved', updated)
   } catch {
     toast.error(t('book.bulkActions.ratingFailed'))
+  } finally {
+    isSavingRating.value = false
+  }
+}
+
+/** A CAWPILE save sets the stars, so it shares the stars' busy state and answers the same book detail. */
+async function persistCawpile(request: SaveCawpileRequest | null): Promise<boolean> {
+  if (isRatingLocked.value || isSavingRating.value) return false
+  const bookId = props.book.id
+  isSavingRating.value = true
+  try {
+    const updated = await saveBookCawpile(bookId, request)
+    if (props.book.id !== bookId) return true
+    localRating.value = updated.ratingExact ?? updated.rating
+    localCawpile.value = updated.cawpile ?? null
+    emit('saved', updated)
+    return true
+  } catch {
+    return false
   } finally {
     isSavingRating.value = false
   }
@@ -658,27 +632,54 @@ const {
   save: savePersonalNoteDraft,
 } = usePersonalNote(computed(() => props.book))
 
-const personalNoteUpdatedLabel = computed(() => (props.book.personalNoteUpdatedAt ? formatDateTime(props.book.personalNoteUpdatedAt) : null))
+const personalNoteUpdatedLabel = computed(() => (props.book.personalNoteUpdatedAt ? formatDate(props.book.personalNoteUpdatedAt) : null))
 
-function startVisiblePersonalNoteEdit() {
-  showPersonalReview.value = true
+/** The review opens in a popover: to read with a note, straight into the editor without one. A draft survives closing it. */
+function handlePersonalReviewOpenChange(open: boolean) {
+  personalReviewOpen.value = open
+  if (open) {
+    if (!hasPersonalNote.value && !personalNoteEditing.value) startPersonalNoteEdit()
+    if (personalNoteEditing.value) void nextTick(() => personalReviewEditor.value?.focus())
+    return
+  }
+  if (personalNoteEditing.value && !canSavePersonalNote.value && !personalNoteSaving.value) cancelPersonalNoteEdit()
+}
+
+function handleEditPersonalReview() {
   startPersonalNoteEdit()
+  void nextTick(() => personalReviewEditor.value?.focus())
+}
+
+function handleCancelPersonalReview() {
+  cancelPersonalNoteEdit()
+  if (!hasPersonalNote.value) {
+    personalReviewOpen.value = false
+    return
+  }
+  void nextTick(() => personalReviewEditButton.value?.focus())
 }
 
 watch(
   () => props.book.id,
   () => {
-    showPersonalReview.value = false
+    personalReviewOpen.value = false
   },
 )
 
 async function savePersonalNote() {
   const updated = await savePersonalNoteDraft()
-  if (updated) emit('saved', updated)
+  if (updated) {
+    emit('saved', updated)
+    if (!updated.personalNote?.trim()) {
+      personalReviewOpen.value = false
+      return
+    }
+    void nextTick(() => personalReviewEditButton.value?.focus())
+  }
 }
 
 const bookIdRef = computed(() => props.book.id)
-const { sessions: readingSessions, stats: readingStats, loading: readingLogLoading } = useBookReadingLog(bookIdRef)
+const { stats: readingStats, loading: readingLogLoading } = useBookReadingLog(bookIdRef)
 
 const { setStatus, updateStatus } = useBookStatus()
 
@@ -729,13 +730,7 @@ const savedReadingDates = ref<{ startedAt: string; finishedAt: string }>({
   startedAt: readingDateToDateKey(props.book.readStatus?.startedAt, userTimeZone.value),
   finishedAt: readingDateToDateKey(props.book.readStatus?.finishedAt, userTimeZone.value),
 })
-const draftReadingDates = ref<{ startedAt: string; finishedAt: string }>({
-  startedAt: savedReadingDates.value.startedAt,
-  finishedAt: savedReadingDates.value.finishedAt,
-})
 const savingReadingDates = ref(false)
-const readingDatesError = ref<string | null>(null)
-const activeReadingDateField = ref<'startedAt' | 'finishedAt' | null>(null)
 const todayDateInput = computed(() => dateToDateKey(new Date()))
 
 function validateAddedDate(value: string): string | null {
@@ -747,7 +742,7 @@ function validateAddedDate(value: string): string | null {
 const canSaveAddedDate = computed(() => draftAddedDate.value !== addedDate.value && !savingAddedDate.value)
 
 function startEditingAddedDate() {
-  if (savingAddedDate.value || isEditingAnyReadingDate.value) return
+  if (savingAddedDate.value || savingReadingDates.value) return
   draftAddedDate.value = addedDate.value
   addedDateError.value = null
   editingAddedDate.value = true
@@ -818,9 +813,6 @@ function readingDateSaveError(error: unknown): string {
   return t('book.detail.details.saveReadingDatesError')
 }
 
-const isEditingAnyReadingDate = computed(() => activeReadingDateField.value !== null)
-const isEditingAnyDate = computed(() => editingAddedDate.value || isEditingAnyReadingDate.value)
-
 function formatDisplayDate(dateKey: string): string {
   if (!dateKey) return '-'
   const [year, month, day] = dateKey.split('-').map(Number)
@@ -828,47 +820,18 @@ function formatDisplayDate(dateKey: string): string {
   return formatLocaleDate(d, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
-function isEditingReadingDate(field: 'startedAt' | 'finishedAt') {
-  return activeReadingDateField.value === field
-}
-
-function hasReadingDateFieldChanges(field: 'startedAt' | 'finishedAt') {
-  return draftReadingDates.value[field] !== savedReadingDates.value[field]
-}
-
-function startEditingReadingDate(field: 'startedAt' | 'finishedAt') {
-  if (savingReadingDates.value) return
-  activeReadingDateField.value = field
-  draftReadingDates.value = { ...savedReadingDates.value }
-  readingDatesError.value = null
-}
-
-watch(
-  draftReadingDates,
-  (value) => {
-    readingDatesError.value = validateReadingDates(value)
-  },
-  { deep: true },
-)
-
 function applyReadStatusUpdate(updatedReadStatus: UserBookStatus) {
   localReadStatus.value = updatedReadStatus.status
   const normalizedDates = normalizeReadStatusDates(updatedReadStatus)
   savedReadingDates.value = normalizedDates
-  draftReadingDates.value = { ...normalizedDates }
-  readingDatesError.value = null
   emit('saved', { ...props.book, readStatus: updatedReadStatus })
 }
 
 watch(
   () => props.book.readStatus,
   (value) => {
-    activeReadingDateField.value = null
     localReadStatus.value = value?.status ?? null
-    const normalizedDates = normalizeReadStatusDates(value)
-    savedReadingDates.value = normalizedDates
-    draftReadingDates.value = { ...normalizedDates }
-    readingDatesError.value = null
+    savedReadingDates.value = normalizeReadStatusDates(value)
   },
   { immediate: true },
 )
@@ -890,40 +853,24 @@ async function handleSetReadStatus(status: ReadStatus) {
   }
 }
 
-async function saveReadingDateField(field: 'startedAt' | 'finishedAt') {
-  if (!isEditingReadingDate(field)) return
-  if (savingReadingDates.value) return
-  const validationError = validateReadingDates(draftReadingDates.value)
-  readingDatesError.value = validationError
-  if (validationError) return
-
-  if (!hasReadingDateFieldChanges(field)) {
-    activeReadingDateField.value = null
-    return
-  }
-
-  const patch =
-    field === 'startedAt'
-      ? ({ startedAt: draftReadingDates.value.startedAt || null } as const)
-      : ({ finishedAt: draftReadingDates.value.finishedAt || null } as const)
+/** Saves the reading dates edited on the Your reading card; only the dates that changed are sent. */
+async function saveReadingDates(dates: { startedAt: string; finishedAt: string }): Promise<string | null> {
+  const validationError = validateReadingDates(dates)
+  if (validationError) return validationError
+  const patch: { startedAt?: string | null; finishedAt?: string | null } = {}
+  if (dates.startedAt !== savedReadingDates.value.startedAt) patch.startedAt = dates.startedAt || null
+  if (dates.finishedAt !== savedReadingDates.value.finishedAt) patch.finishedAt = dates.finishedAt || null
+  if (Object.keys(patch).length === 0) return null
 
   savingReadingDates.value = true
   try {
-    const updatedReadStatus = await updateStatus(props.book.id, patch)
-    applyReadStatusUpdate(updatedReadStatus)
-    activeReadingDateField.value = null
+    applyReadStatusUpdate(await updateStatus(props.book.id, patch))
+    return null
   } catch (error) {
-    readingDatesError.value = readingDateSaveError(error)
+    return readingDateSaveError(error)
   } finally {
     savingReadingDates.value = false
   }
-}
-
-function cancelReadingDateEdit(field: 'startedAt' | 'finishedAt') {
-  if (!isEditingReadingDate(field)) return
-  activeReadingDateField.value = null
-  draftReadingDates.value[field] = savedReadingDates.value[field]
-  readingDatesError.value = null
 }
 
 const fileProgressById = ref<Record<number, FileProgress>>({})
@@ -933,6 +880,11 @@ const koboState = ref<BookKoboState | null>(null)
 const supplementalLoading = ref(false)
 const resettingFileIds = ref<number[]>([])
 const providerIconErrors = ref<Record<string, boolean>>({})
+
+const supportsDiscovery = computed(() => {
+  const { status, issue, title, authors, providerIds } = props.book
+  return status === 'present' && !issue && !!title?.trim() && (authors.some((author) => author.name.trim()) || !!providerIds.audible)
+})
 
 const providerLinks = computed(() => [
   ...createBookProviderLinks(props.book.providerIds, providerLinkSettings.value),
@@ -1065,6 +1017,12 @@ const koboAnomaly = computed(() => {
   return null
 })
 
+const publishedText = computed(() => {
+  const { issue, publishedDate, publishedYear } = props.book
+  if (issue) return issueDateText(issue) ?? '-'
+  return publishedDate ? formatDisplayDate(publishedDate) : publishedYear || '-'
+})
+
 const seriesLinks = computed<SeriesDisplayLink[]>(() => {
   const memberships = props.book.seriesMemberships ?? []
   if (memberships.length > 0) {
@@ -1075,7 +1033,8 @@ const seriesLinks = computed<SeriesDisplayLink[]>(() => {
       .map((membership) => ({
         key: `${membership.seriesId}-${membership.displayOrder}`,
         seriesId: membership.seriesId,
-        label: seriesNameWithPosition(t, membership.seriesName, membership.seriesIndex, membership.unit, membership.volumeIndex),
+        kind: membership.kind,
+        label: seriesPlaceLabel(t, { ...membership, issue: props.book.issue }),
       }))
   }
 
@@ -1084,14 +1043,10 @@ const seriesLinks = computed<SeriesDisplayLink[]>(() => {
     {
       key: `primary-${props.book.seriesId ?? 'unknown'}`,
       seriesId: props.book.seriesId ?? null,
-      label: seriesNameWithPosition(t, props.book.seriesName, props.book.seriesIndex, null),
+      label: seriesPlaceLabel(t, { seriesName: props.book.seriesName, seriesIndex: props.book.seriesIndex }),
     },
   ]
 })
-
-function formatDateTime(iso: string): string {
-  return formatLocaleDate(new Date(iso), { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-}
 
 function formatAddedDateTime(iso: string): string {
   return formatLocaleDate(new Date(iso), {
@@ -1241,8 +1196,8 @@ function handleDeleteFromMenu() {
   promptDelete(props.book.id, deleteEditionsChoice(props.book, canDeleteInLibrary))
 }
 
-function canDeleteInLibrary(libraryId: number): boolean {
-  return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId)
+function canDeleteInLibrary(libraryId: number | undefined): boolean {
+  return hasLibraryPermission(Permission.LibraryDeleteBooks, libraryId, 'editor')
 }
 
 function handleSendFromMenu() {
@@ -1300,30 +1255,22 @@ function openEditCover() {
   router.push({ name: 'book-detail', params: { bookId: props.book.id }, query: { tab: 'edit' } })
 }
 
-function openBookWithMode(mode?: 'peek') {
+function openBook() {
   if (!primaryFile.value) return
   router.push({
     name: 'reader',
     params: { bookId: props.book.id, fileId: primaryFile.value.id },
-    query: mode === 'peek' ? { format: primaryFile.value.format ?? 'epub', mode } : { format: primaryFile.value.format ?? 'epub' },
+    query: { format: primaryFile.value.format ?? 'epub' },
   })
 }
 
-function openBook() {
-  openBookWithMode()
-}
-
-function peekBook() {
-  openBookWithMode('peek')
-}
-
-function openBookFile(file: BookDetail['files'][number], mode?: 'peek') {
+function openBookFile(file: BookDetail['files'][number]) {
   readMenuOpen.value = false
   mobileReadMenuOpen.value = false
   router.push({
     name: 'reader',
     params: { bookId: props.book.id, fileId: file.id },
-    query: mode === 'peek' ? { format: file.format ?? 'epub', mode } : { format: file.format ?? 'epub' },
+    query: { format: file.format ?? 'epub' },
   })
 }
 
@@ -1479,13 +1426,11 @@ watch(
   <!-- Below 46rem of pane width the page is a single column. Above it, the shelf follows the
        natural height of the three-column content instead of being pinned to the viewport bottom. -->
   <div
-    ref="detailsLayoutEl"
     data-test="details-layout"
     class="flex flex-col gap-5 @min-[46rem]/book-detail:grid @min-[46rem]/book-detail:content-start @min-[46rem]/book-detail:grid-cols-[clamp(12rem,23cqi,17rem)_minmax(16rem,1fr)_clamp(15rem,26cqi,19.25rem)] @min-[46rem]/book-detail:gap-x-6 @min-[46rem]/book-detail:gap-y-5"
   >
     <!-- Cover column -->
     <div
-      ref="coverColumnEl"
       data-test="cover-column"
       class="flex min-w-0 flex-col gap-4 @min-[46rem]/book-detail:col-start-1 @min-[46rem]/book-detail:row-start-1 @min-[46rem]/book-detail:min-h-0 @min-[46rem]/book-detail:self-start"
     >
@@ -1494,10 +1439,7 @@ watch(
           class="w-28 shrink-0 sm:w-36 @min-[46rem]/book-detail:flex @min-[46rem]/book-detail:w-full @min-[46rem]/book-detail:items-start @min-[46rem]/book-detail:justify-end"
           :class="!showCoverStack && hasCover && coverLoaded && !coverFailed ? 'cursor-zoom-in' : ''"
         >
-          <div
-            class="w-full @min-[46rem]/book-detail:max-h-full @min-[46rem]/book-detail:max-w-[var(--detail-cover-max-width)]"
-            :style="{ '--detail-cover-max-width': coverMaxWidth }"
-          >
+          <div class="w-full @min-[46rem]/book-detail:max-h-full">
             <BookCoverStack
               v-if="showCoverStack"
               :book="book"
@@ -1581,12 +1523,26 @@ watch(
             <template v-for="series in seriesLinks" :key="`m-${series.key}`">
               <RouterLink
                 v-if="series.seriesId != null"
-                :to="{ name: 'series-detail', params: { seriesId: series.seriesId } }"
+                :to="seriesLocation(series.seriesId, series.kind)"
                 class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium transition-colors hover:bg-muted/80"
                 >{{ series.label }}</RouterLink
               >
               <span v-else class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">{{ series.label }}</span>
             </template>
+          </div>
+          <div class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5" data-test="compact-rating-row">
+            <span class="inline-flex items-center gap-1">
+              <PersonalRatingStars :rating="localRating" :interactive="!isRatingLocked" :disabled="isSavingRating" :size="18" @rate="setRating" />
+              <span v-if="localRating !== null" class="text-xs tabular-nums text-muted-foreground">{{ formatNumber(localRating) }}</span>
+            </span>
+            <CawpileRatingControl
+              v-if="cawpileEnabled"
+              :cawpile="localCawpile"
+              :stars="localRating"
+              :readonly="isRatingLocked"
+              :disabled="isSavingRating"
+              :persist="persistCawpile"
+            />
           </div>
           <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
             <DropdownMenu>
@@ -1618,7 +1574,7 @@ watch(
         @show-all="handleShowAllEditions"
       />
 
-      <div ref="coverActionsEl" data-test="cover-actions">
+      <div data-test="cover-actions">
         <div class="space-y-2">
           <div class="flex gap-2">
             <!-- Read/Play button: split when multiple files, plain when single -->
@@ -1674,19 +1630,7 @@ watch(
               {{ isPrimaryAudio ? t('book.detail.details.listen') : t('book.detail.details.read') }}
             </button>
 
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <button
-                  class="flex items-center justify-center h-9 w-12 shrink-0 rounded-md border border-input bg-background hover:bg-muted transition-colors disabled:opacity-50"
-                  :disabled="!primaryFile"
-                  :aria-label="t('book.detail.details.peek')"
-                  @click="peekBook"
-                >
-                  <Eye class="size-4" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{{ t('book.detail.details.peek') }}</TooltipContent>
-            </Tooltip>
+            <BookPeekButton :book-id="book.id" :files="peekFiles" />
           </div>
 
           <div class="flex gap-2">
@@ -1708,7 +1652,7 @@ watch(
               <Send class="size-3.5" />
             </button>
             <Popover
-              v-if="canManageReadingState || canEditMetadata || canMergeBook || canLinkBook || canUnlinkBook || hasPermission('library_delete_books')"
+              v-if="canManageReadingState || canEditMetadata || canMergeBook || canLinkBook || canUnlinkBook || canDeleteBook"
               v-model:open="moreMenuOpen"
             >
               <PopoverTrigger as-child>
@@ -1779,7 +1723,7 @@ watch(
                   {{ t('book.editions.remove') }}
                 </button>
                 <button
-                  v-if="hasPermission('library_delete_books')"
+                  v-if="canDeleteBook"
                   class="flex w-full items-center gap-2 px-2 py-1.5 text-start rounded-xs text-sm text-destructive hover:bg-destructive/10 transition-colors"
                   @click="handleDeleteFromMenu"
                 >
@@ -1802,8 +1746,6 @@ watch(
           <TooltipContent>{{ koboAnomaly.tooltip }}</TooltipContent>
         </Tooltip>
       </div>
-
-      <StoryGuideCard v-if="storyGuideBesideCover === true" :book-id="book.id" />
     </div>
 
     <!-- Main column -->
@@ -1833,12 +1775,12 @@ watch(
             <span class="ml-1 font-medium text-foreground">{{ narratorLine }}</span>
           </p>
           <template v-if="seriesLinks.length">
-            <span class="text-muted-foreground text-xs">·</span>
+            <span v-if="authorLinks.length || narratorLine" class="text-muted-foreground text-xs">·</span>
             <span class="inline-flex flex-wrap items-center gap-1">
               <template v-for="series in seriesLinks" :key="series.key">
                 <RouterLink
                   v-if="series.seriesId != null"
-                  :to="{ name: 'series-detail', params: { seriesId: series.seriesId } }"
+                  :to="seriesLocation(series.seriesId, series.kind)"
                   class="text-xs px-2 py-0.5 rounded-xs bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
                   >{{ series.label }}</RouterLink
                 >
@@ -1853,6 +1795,15 @@ watch(
             <PersonalRatingStars :rating="localRating" :interactive="!isRatingLocked" :disabled="isSavingRating" :size="18" @rate="setRating" />
             <span v-if="localRating !== null" class="text-xs tabular-nums text-muted-foreground">{{ formatNumber(localRating) }}</span>
           </div>
+          <CawpileRatingControl
+            v-if="cawpileEnabled"
+            class="ms-1.5"
+            :cawpile="localCawpile"
+            :stars="localRating"
+            :readonly="isRatingLocked"
+            :disabled="isSavingRating"
+            :persist="persistCawpile"
+          />
 
           <template v-if="isRatingLocked">
             <Tooltip>
@@ -1884,20 +1835,6 @@ watch(
             </DropdownMenuContent>
           </DropdownMenu>
           <HeroReadingProgress v-if="heroProgress !== null" :percentage="heroProgress" class="ms-2" />
-
-          <div class="w-px h-3.5 bg-border mx-1.5" />
-
-          <button
-            type="button"
-            :aria-label="t('book.detail.details.personalReview.toggleAria')"
-            class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
-            :class="{ 'text-primary hover:text-primary': showPersonalReview }"
-            @click="togglePersonalReview"
-          >
-            <StickyNote class="size-3.5" />
-            <span>{{ t('book.detail.details.personalReview.title') }}</span>
-            <span v-if="hasPersonalNote" class="size-1.5 rounded-full bg-primary" />
-          </button>
         </div>
       </div>
 
@@ -1921,7 +1858,7 @@ watch(
               :title="readAloudSyncChipAria"
             >
               <span class="flex size-6 items-center justify-center">
-                <ReadAloudSyncMeter :aligned="readAloudSyncAligned" :muted="readAloudSync.state === 'disabled'" />
+                <ReadAloudSyncMeter :aligned="readAloudSyncAligned" :muted="readAloudSyncMuted" />
               </span>
               <span class="flex h-full items-center gap-1.5 border-l border-border/60 bg-background/50 pl-1.5 pr-1">
                 {{ readAloudSyncChipLabel }}
@@ -1931,7 +1868,19 @@ watch(
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" class="w-80 max-w-[calc(100vw-2rem)] p-3">
-            <div data-test="read-aloud-sync">
+            <div v-if="readAloudSyncLoadState" data-test="read-aloud-sync">
+              <p class="text-xs font-semibold text-foreground">{{ t('book.detail.details.readAloudSync.title') }}</p>
+              <p class="mt-1 text-xs text-muted-foreground" role="status">{{ readAloudSyncLoadMessage }}</p>
+              <button
+                v-if="readAloudSyncLoadState === 'failed'"
+                type="button"
+                class="mt-3 rounded-md border border-input px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                @click="retryReadAloudSync"
+              >
+                {{ t('common.retry') }}
+              </button>
+            </div>
+            <div v-else data-test="read-aloud-sync">
               <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p class="text-xs font-semibold text-foreground">{{ t('book.detail.details.readAloudSync.title') }}</p>
                 <span class="text-[11px] text-muted-foreground">{{ readAloudSyncStatus }}</span>
@@ -2092,99 +2041,7 @@ watch(
         </div>
       </div>
 
-      <!-- Collapsible Personal Review container -->
-      <div v-show="showPersonalReview" class="mt-4 p-4 border border-border/70 rounded-lg bg-card/60 shadow-sm">
-        <div class="mb-3 flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <p class="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-              {{ t('book.detail.details.personalReview.title') }}
-            </p>
-            <p v-if="personalNoteUpdatedLabel && !personalNoteEditing" class="mt-0.5 text-[11px] text-muted-foreground">
-              Updated {{ personalNoteUpdatedLabel }}
-            </p>
-          </div>
-          <Tooltip v-if="!personalNoteEditing">
-            <TooltipTrigger as-child>
-              <button
-                type="button"
-                class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xs border border-input text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                :aria-label="t('book.detail.details.personalReview.editAria')"
-                @click="startPersonalNoteEdit"
-              >
-                <Pencil class="size-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{{ hasPersonalNote ? 'Edit personal review' : 'Add personal review' }}</TooltipContent>
-          </Tooltip>
-        </div>
-
-        <template v-if="personalNoteEditing">
-          <textarea
-            v-model="personalNoteDraft"
-            class="min-h-24 max-h-72 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-relaxed text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
-            rows="4"
-            :maxlength="PERSONAL_NOTE_MAX_LENGTH"
-            :placeholder="t('book.detail.details.personalReview.placeholder')"
-          />
-          <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p class="text-[11px] text-muted-foreground">{{ personalNoteCharCount }}/{{ PERSONAL_NOTE_MAX_LENGTH }}</p>
-            <div class="flex items-center gap-1.5">
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <button
-                    type="button"
-                    class="inline-flex h-8 w-8 items-center justify-center rounded-xs border border-input text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                    :aria-label="t('book.detail.details.personalReview.clearAria')"
-                    :disabled="!canClearPersonalNoteDraft || personalNoteSaving"
-                    @click="clearPersonalNoteDraft"
-                  >
-                    <Trash2 class="size-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{{ t('book.detail.details.personalReview.clearAria') }}</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <button
-                    type="button"
-                    class="inline-flex h-8 w-8 items-center justify-center rounded-xs border border-input text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                    :aria-label="t('book.detail.details.personalReview.cancelEditAria')"
-                    :disabled="personalNoteSaving"
-                    @click="cancelPersonalNoteEdit"
-                  >
-                    <X class="size-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{{ t('common.cancel') }}</TooltipContent>
-              </Tooltip>
-              <button
-                type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-xs bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-                :disabled="!canSavePersonalNote"
-                @click="savePersonalNote"
-              >
-                <Check class="size-3.5" />
-                {{ personalNoteSaving ? 'Saving...' : 'Save' }}
-              </button>
-            </div>
-          </div>
-          <p v-if="personalNoteError" class="mt-2 text-xs text-rose-500">{{ personalNoteError }}</p>
-        </template>
-        <template v-else-if="hasPersonalNote">
-          <p class="line-clamp-4 whitespace-pre-line break-words text-sm leading-relaxed text-foreground">{{ personalNotePreview }}</p>
-        </template>
-        <button
-          v-else
-          type="button"
-          class="inline-flex items-center gap-1.5 rounded-md border border-dashed border-input px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
-          @click="startPersonalNoteEdit"
-        >
-          <Pencil class="size-3.5" />
-          Add personal review
-        </button>
-      </div>
-
-      <section class="rounded-xl border border-border bg-card px-4 py-3.5">
+      <section class="@container/review-summary rounded-xl border border-border bg-card px-4 py-3.5">
         <div>
           <div class="flex items-baseline gap-3">
             <p class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -2211,25 +2068,129 @@ watch(
           />
           <p v-else class="mt-2 text-sm italic text-muted-foreground">{{ t('book.detail.details.noDescription') }}</p>
         </div>
-        <div class="mt-3 flex items-center gap-2.5 border-t border-border pt-3">
-          <p class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <div
+          class="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 border-t border-border pt-2 @min-[24rem]/review-summary:grid-cols-[auto_minmax(0,1fr)_auto]"
+          data-test="review-summary"
+        >
+          <p class="col-span-full text-[10px] font-semibold tracking-wider text-muted-foreground uppercase @min-[24rem]/review-summary:col-span-1">
             {{ t('book.detail.details.yourReview') }}
           </p>
-          <p class="truncate text-[11px] text-muted-foreground">
+          <p dir="auto" class="line-clamp-2 min-w-0 text-start text-[11px] leading-snug break-words text-muted-foreground">
             {{ hasPersonalNote ? personalNotePreview : t('book.detail.details.reviewNotWritten') }}
           </p>
-          <button
-            type="button"
-            class="ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-input px-2.5 text-xs font-medium transition-colors hover:bg-muted"
-            @click="startVisiblePersonalNoteEdit"
-          >
-            <Pencil class="size-3" />
-            {{ t('book.detail.details.writeReview') }}
-          </button>
+          <Popover :open="personalReviewOpen" @update:open="handlePersonalReviewOpenChange">
+            <PopoverTrigger as-child>
+              <button
+                type="button"
+                class="inline-flex min-h-7 items-center gap-1 justify-self-end rounded-sm text-[11px] font-semibold whitespace-nowrap text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
+                data-test="review-open"
+              >
+                <Pencil v-if="!hasPersonalNote" class="size-3 shrink-0" aria-hidden="true" />
+                {{ hasPersonalNote ? t('book.detail.details.personalReview.read') : t('book.detail.details.writeReview') }}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              class="w-[22rem] max-w-[calc(100vw-2rem)] p-4"
+              align="end"
+              role="dialog"
+              :aria-labelledby="personalReviewHeadingId"
+              data-test="review-popover"
+            >
+              <h2 :id="personalReviewHeadingId" class="mb-2 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                {{ t('book.detail.details.personalReview.title') }}
+              </h2>
+              <template v-if="personalReviewOpen && personalNoteEditing">
+                <textarea
+                  ref="personalReviewEditor"
+                  v-model="personalNoteDraft"
+                  class="min-h-28 max-h-[min(18rem,50vh)] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-base leading-relaxed text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary sm:text-sm"
+                  rows="5"
+                  dir="auto"
+                  :aria-labelledby="personalReviewHeadingId"
+                  :maxlength="PERSONAL_NOTE_MAX_LENGTH"
+                  :placeholder="t('book.detail.details.personalReview.placeholder')"
+                />
+                <div class="mt-2 flex items-center justify-between gap-2">
+                  <p class="text-[11px] tabular-nums text-muted-foreground">
+                    {{ formatNumber(personalNoteCharCount) }}/{{ formatNumber(PERSONAL_NOTE_MAX_LENGTH) }}
+                  </p>
+                  <div class="flex items-center gap-1.5">
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <button
+                          type="button"
+                          class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-input text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                          :aria-label="t('book.detail.details.personalReview.clearAria')"
+                          :disabled="!canClearPersonalNoteDraft || personalNoteSaving"
+                          @click="clearPersonalNoteDraft"
+                        >
+                          <Trash2 class="size-3.5" aria-hidden="true" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>{{ t('book.detail.details.personalReview.clearAria') }}</TooltipContent>
+                    </Tooltip>
+                    <button
+                      type="button"
+                      class="h-8 rounded-md border border-input px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+                      :disabled="personalNoteSaving"
+                      @click="handleCancelPersonalReview"
+                    >
+                      {{ t('common.cancel') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                      :disabled="!canSavePersonalNote"
+                      data-test="review-save"
+                      @click="savePersonalNote"
+                    >
+                      <Check class="size-3.5" aria-hidden="true" />
+                      {{ personalNoteSaving ? t('book.detail.details.saving') : t('common.save') }}
+                    </button>
+                  </div>
+                </div>
+                <p v-if="personalNoteError" class="mt-2 text-xs text-destructive" role="alert">
+                  {{ t('book.detail.details.personalReview.saveFailed') }}
+                </p>
+              </template>
+              <template v-else-if="personalReviewOpen">
+                <p
+                  dir="auto"
+                  class="max-h-[min(22rem,55vh)] overflow-y-auto text-[13.5px] leading-relaxed break-words whitespace-pre-wrap text-foreground"
+                  data-test="review-text"
+                >
+                  {{ personalNotePreview }}
+                </p>
+                <div class="mt-3 flex items-center gap-2">
+                  <p v-if="personalNoteUpdatedLabel" class="text-[11px] text-muted-foreground">
+                    {{ t('book.detail.details.personalReview.updated', { date: personalNoteUpdatedLabel }) }}
+                  </p>
+                  <button
+                    ref="personalReviewEditButton"
+                    type="button"
+                    class="ms-auto inline-flex h-8 items-center gap-1.5 rounded-md border border-input px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    data-test="review-edit"
+                    @click="handleEditPersonalReview"
+                  >
+                    <Pencil class="size-3.5" aria-hidden="true" />
+                    {{ t('book.detail.details.personalReview.edit') }}
+                  </button>
+                </div>
+              </template>
+            </PopoverContent>
+          </Popover>
         </div>
       </section>
 
-      <BookReadingActivityCard :stats="readingStats" :sessions="readingSessions" :loading="readingLogLoading" />
+      <BookReadingActivityCard
+        :book-id="book.id"
+        :stats="readingStats"
+        :loading="readingLogLoading"
+        :status="localReadStatus"
+        :dates="savedReadingDates"
+        :max-date="todayDateInput"
+        :save-dates="saveReadingDates"
+      />
     </div>
 
     <!-- Detail rail -->
@@ -2271,7 +2232,7 @@ watch(
           <div class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0">
             <dt class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('book.detail.details.published') }}</dt>
             <dd class="truncate text-[13px] font-medium">
-              {{ book.publishedDate ? formatDisplayDate(book.publishedDate) : book.publishedYear || '-' }}
+              {{ publishedText }}
             </dd>
           </div>
           <div
@@ -2313,10 +2274,6 @@ watch(
               <div v-if="book.isbn10" :class="book.isbn13 ? 'text-xs text-muted-foreground' : ''">{{ book.isbn10 }}</div>
             </dd>
             <dd v-else class="truncate text-[13px] font-medium">-</dd>
-          </div>
-          <div class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0">
-            <dt class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('book.detail.details.fileSize') }}</dt>
-            <dd class="truncate text-[13px] font-medium">{{ formatFileSize(primaryFile?.sizeBytes) }}</dd>
           </div>
           <div class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0">
             <dt class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('book.detail.details.library') }}</dt>
@@ -2372,7 +2329,7 @@ watch(
                 class="p-0.5 rounded-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
                 :title="t('book.detail.details.editDateAdded')"
                 :aria-label="t('book.detail.details.editDateAdded')"
-                :disabled="isEditingAnyDate || savingAddedDate || savingReadingDates"
+                :disabled="editingAddedDate || savingAddedDate || savingReadingDates"
                 @click="startEditingAddedDate"
               >
                 <Pencil class="size-3" />
@@ -2381,92 +2338,6 @@ watch(
           </div>
           <HardcoverBookSyncGridItem :book-id="book.id" />
           <StorygraphBookSyncGridItem :book-id="book.id" />
-          <div class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0">
-            <dt class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('book.detail.details.dateStarted') }}</dt>
-            <template v-if="isEditingReadingDate('startedAt')">
-              <dd class="mt-1">
-                <div class="flex items-center gap-1.5">
-                  <input
-                    v-model="draftReadingDates.startedAt"
-                    type="date"
-                    :max="todayDateInput"
-                    class="w-full rounded-xs border border-input bg-background px-2 py-1 text-xs text-foreground"
-                  />
-                  <button
-                    class="h-6 rounded-xs bg-primary px-2 text-[10px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-                    :disabled="!hasReadingDateFieldChanges('startedAt') || savingReadingDates"
-                    @click="saveReadingDateField('startedAt')"
-                  >
-                    {{ savingReadingDates ? t('book.detail.details.saving') : t('common.save') }}
-                  </button>
-                  <button
-                    class="inline-flex h-6 w-6 items-center justify-center rounded-xs border border-destructive/30 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
-                    :title="t('book.detail.details.cancelDateStartedEdit')"
-                    :aria-label="t('book.detail.details.cancelDateStartedEdit')"
-                    :disabled="savingReadingDates"
-                    @click="cancelReadingDateEdit('startedAt')"
-                  >
-                    <X class="size-3" />
-                  </button>
-                </div>
-                <p v-if="readingDatesError" class="mt-1 text-[10px] text-rose-500">{{ readingDatesError }}</p>
-              </dd>
-            </template>
-            <dd v-else class="flex items-center gap-1.5">
-              <span class="text-[13px] font-medium">{{ formatDisplayDate(savedReadingDates.startedAt) }}</span>
-              <button
-                class="p-0.5 rounded-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-                :title="t('book.detail.details.editDateStarted')"
-                :disabled="isEditingAnyDate || savingReadingDates"
-                @click="startEditingReadingDate('startedAt')"
-              >
-                <Pencil class="size-3" />
-              </button>
-            </dd>
-          </div>
-          <div class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0">
-            <dt class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('book.detail.details.dateFinished') }}</dt>
-            <template v-if="isEditingReadingDate('finishedAt')">
-              <dd class="mt-1">
-                <div class="flex items-center gap-1.5">
-                  <input
-                    v-model="draftReadingDates.finishedAt"
-                    type="date"
-                    :max="todayDateInput"
-                    class="w-full rounded-xs border border-input bg-background px-2 py-1 text-xs text-foreground"
-                  />
-                  <button
-                    class="h-6 rounded-xs bg-primary px-2 text-[10px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-                    :disabled="!hasReadingDateFieldChanges('finishedAt') || savingReadingDates"
-                    @click="saveReadingDateField('finishedAt')"
-                  >
-                    {{ savingReadingDates ? t('book.detail.details.saving') : t('common.save') }}
-                  </button>
-                  <button
-                    class="inline-flex h-6 w-6 items-center justify-center rounded-xs border border-destructive/30 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
-                    :title="t('book.detail.details.cancelDateFinishedEdit')"
-                    :aria-label="t('book.detail.details.cancelDateFinishedEdit')"
-                    :disabled="savingReadingDates"
-                    @click="cancelReadingDateEdit('finishedAt')"
-                  >
-                    <X class="size-3" />
-                  </button>
-                </div>
-                <p v-if="readingDatesError" class="mt-1 text-[10px] text-rose-500">{{ readingDatesError }}</p>
-              </dd>
-            </template>
-            <dd v-else class="flex items-center gap-1.5">
-              <span class="text-[13px] font-medium">{{ formatDisplayDate(savedReadingDates.finishedAt) }}</span>
-              <button
-                class="p-0.5 rounded-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-                :title="t('book.detail.details.editDateFinished')"
-                :disabled="isEditingAnyDate || savingReadingDates"
-                @click="startEditingReadingDate('finishedAt')"
-              >
-                <Pencil class="size-3" />
-              </button>
-            </dd>
-          </div>
         </dl>
       </section>
 
@@ -2476,7 +2347,7 @@ watch(
         </template>
       </BookEditionsCard>
 
-      <StoryGuideCard v-if="storyGuideBesideCover === false" :book-id="book.id" />
+      <StoryGuideCard :book-id="book.id" :book-title="book.title" />
 
       <div v-if="filledCustomMetadata.length > 0" class="mt-6 pt-5 border-t border-border">
         <p class="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground mb-3">{{ t('book.detail.details.customMetadata') }}</p>
@@ -2508,6 +2379,7 @@ watch(
         :book-id="book.id"
         :series-name="book.seriesName"
         :author-count="book.authors.length"
+        :supports-discovery="supportsDiscovery"
         size="lg"
         flush
         :editions="editions"
@@ -2598,7 +2470,7 @@ watch(
   -webkit-line-clamp: 4;
 }
 
-@media (min-height: 56rem) {
+@media (min-height: 64rem) {
   .synopsis-copy--clamped {
     -webkit-line-clamp: 6;
   }

@@ -1,8 +1,32 @@
+export interface SelectionAnchor {
+  x: number
+  top: number
+  bottom: number
+}
+
 export interface SelectionDetail {
   text: string
   cfi: string | null
   range: Range | null
-  popupPosition: { x: number; y: number; showBelow: boolean }
+  getAnchor: () => SelectionAnchor
+}
+
+export function getSelectionAnchor(range?: Range, doc = range?.startContainer.ownerDocument): SelectionAnchor {
+  if (!range) return { x: window.innerWidth / 2, top: 0, bottom: 100 }
+
+  const rect = range.getBoundingClientRect()
+  const frame = doc?.defaultView?.frameElement as HTMLIFrameElement | null | undefined
+  if (!frame) return { x: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom }
+
+  const frameRect = frame.getBoundingClientRect()
+  // Foliate scales the iframe itself in fixed-layout EPUBs.
+  const scaleX = frame.offsetWidth ? frameRect.width / frame.offsetWidth : 1
+  const scaleY = frame.offsetHeight ? frameRect.height / frame.offsetHeight : 1
+  return {
+    x: frameRect.left + (rect.left + rect.width / 2) * scaleX,
+    top: frameRect.top + rect.top * scaleY,
+    bottom: frameRect.top + rect.bottom * scaleY,
+  }
 }
 
 export function useFoliateSelection(getView: () => unknown) {
@@ -32,24 +56,6 @@ export function useFoliateSelection(getView: () => unknown) {
     const text = range.toString().trim()
     if (!text) return
 
-    const iframe = doc.defaultView?.frameElement as HTMLIFrameElement | null
-    const rangeRect = range.getBoundingClientRect()
-    let popupX = rangeRect.left + rangeRect.width / 2
-    let selectionTop = rangeRect.top
-    let selectionBottom = rangeRect.bottom
-
-    if (iframe) {
-      const iframeRect = iframe.getBoundingClientRect()
-      popupX = iframeRect.left + rangeRect.left + rangeRect.width / 2
-      selectionTop = iframeRect.top + rangeRect.top
-      selectionBottom = iframeRect.top + rangeRect.bottom
-    }
-
-    const minSpaceAbove = 120
-    const showBelow = selectionTop < minSpaceAbove
-    const popupY = showBelow ? selectionBottom + 10 : selectionTop - 50
-    const clampedX = Math.max(100, Math.min(popupX, window.innerWidth - 150))
-
     const view = getView() as {
       renderer?: { getContents?: () => { index: number }[] }
       getCFI?: (index: number, range: Range) => string | null
@@ -58,7 +64,8 @@ export function useFoliateSelection(getView: () => unknown) {
     const content = contents?.[0]
     const selectionCfi = content ? (view?.getCFI?.(content.index, range) ?? null) : null
 
-    onTextSelected?.({ text, cfi: selectionCfi, range: range.cloneRange(), popupPosition: { x: clampedX, y: popupY, showBelow } })
+    const selectionRange = range.cloneRange()
+    onTextSelected?.({ text, cfi: selectionCfi, range: selectionRange, getAnchor: () => getSelectionAnchor(selectionRange, doc) })
   }
 
   function scheduleSelection(doc: Document, delay: number) {

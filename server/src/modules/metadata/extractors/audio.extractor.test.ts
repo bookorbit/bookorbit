@@ -17,6 +17,7 @@ const mockParseFile = parseFile as unknown as Mock;
 
 interface FfprobeOutput {
   format?: {
+    format_name?: string;
     duration?: string;
     tags?: Record<string, string>;
   };
@@ -83,6 +84,28 @@ function resetMocks() {
 function makeParsed(format: Record<string, unknown>) {
   mockParseFile.mockResolvedValue({ format, common: {}, native: {}, quality: { warnings: [] } });
 }
+
+describe('extractAudioMetadata ID3v1 recovery', () => {
+  beforeEach(() => resetMocks());
+
+  it.each([
+    { format: 'mp3', title: 'Readable title' },
+    { format: 'mov,mp4,m4a,3gp,3g2,mj2', title: 'Title with \ufffd' },
+  ])('skips the additional parser for $format with "$title"', async ({ format, title }) => {
+    makeExecFileSuccess(makeProbeOutput({ format: { format_name: format, tags: { title } } }));
+
+    await expect(extractAudioMetadata('/path/book')).resolves.toMatchObject({ title });
+    expect(mockParseFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps the ffprobe metadata when the additional parser fails', async () => {
+    const title = 'Azt mes\ufffdld el, Pista!';
+    makeExecFileSuccess(makeProbeOutput({ format: { format_name: 'mp3', tags: { title } } }));
+
+    await expect(extractAudioMetadata('/path/book.mp3')).resolves.toMatchObject({ title, durationSeconds: 3600 });
+    expect(mockParseFile).toHaveBeenCalledWith('/path/book.mp3', { skipCovers: true });
+  });
+});
 
 // ── AUTHOR / NARRATOR SPLIT ───────────────────────────────────────────────────
 

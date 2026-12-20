@@ -3,18 +3,24 @@ import { defineComponent, h, ref, shallowRef } from 'vue'
 import { mount } from '@vue/test-utils'
 import type { BookCard, GroupRule, SortSpec } from '@bookorbit/types'
 import { i18n } from '@/i18n'
+import { SHARED_VIEW_SCOPE } from '@/lib/view-scope'
 import { useBookListPage, type BookListPage, type BookListPageOptions } from './useBookListPage'
 
 const mocks = vi.hoisted(() => ({
   windowOptions: null as null | Record<string, unknown>,
   reset: vi.fn<() => void>(),
   refreshBuckets: vi.fn<() => void>(),
+  linkSync: null as null | { refresh: () => void },
   handleBookAction: vi.fn<(book: BookCard, action: string) => void>(),
   setPreference: vi.fn<(ctx: unknown, value: boolean | null) => Promise<void>>(),
   getEffectivePreference: vi.fn<(ctx: unknown) => boolean>(),
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn<(...args: unknown[]) => void>() }), useRoute: () => ({ params: {}, query: {} }) }))
+
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
+}))
 
 vi.mock('./useBookViewWindow', async () => {
   const { computed, ref } = await import('vue')
@@ -26,7 +32,8 @@ vi.mock('./useBookViewWindow', async () => {
         booksProxy: books,
         slots: books,
         total: ref(0),
-        bookTotal: ref(3),
+        bookTotal: ref(5),
+        workTotal: ref(3),
         loading: ref(false),
         initialized: ref(true),
         error: ref<string | null>(null),
@@ -97,7 +104,12 @@ vi.mock('./useSeriesCollapsePreference', async () => {
 vi.mock('./useBookViewContext', () => ({ useBookViewContext: vi.fn<(...args: unknown[]) => void>() }))
 vi.mock('./useScrollRestoreOnActivate', () => ({ useScrollRestoreOnActivate: vi.fn<(...args: unknown[]) => void>() }))
 vi.mock('./useBookProgressRefresh', () => ({ useBookProgressRefresh: vi.fn<(...args: unknown[]) => void>() }))
-vi.mock('./useBookLinkSync', () => ({ useBookLinkSync: () => ({ scheduleRefresh: vi.fn<(...args: unknown[]) => void>() }) }))
+vi.mock('./useBookLinkSync', () => ({
+  useBookLinkSync: (options: { refresh: () => void }) => {
+    mocks.linkSync = options
+    return { scheduleRefresh: vi.fn<(...args: unknown[]) => void>() }
+  },
+}))
 vi.mock('./useBookMergeSync', () => ({ useBookMergeSync: () => ({ applyMerged: vi.fn<(...args: unknown[]) => void>() }) }))
 vi.mock('./useBulkEditMetadata', async () => {
   const { ref } = await import('vue')
@@ -111,6 +123,25 @@ vi.mock('@/composables/useInfiniteScrollSentinel', async () => {
   const { ref } = await import('vue')
   return { useInfiniteScrollSentinel: () => ({ sentinel: ref(null) }) }
 })
+
+function mountSharedPage() {
+  let page!: BookListPage
+  const Host = defineComponent({
+    setup() {
+      page = useBookListPage({
+        viewType: 'statistics',
+        scopeId: shallowRef<typeof SHARED_VIEW_SCOPE>(SHARED_VIEW_SCOPE),
+        listEndpoint: () => '/api/v1/statistics/books/query?lens=missing%3Apages',
+        bucketsEndpoint: () => '/api/v1/statistics/books/jump-buckets?lens=missing%3Apages',
+        collapseScope: () => ({ statisticsPages: true }),
+        backupFilePrefix: 'statistics',
+      })
+      return () => h('div')
+    },
+  })
+  mount(Host, { global: { plugins: [i18n] } })
+  return page
+}
 
 function mountPage(overrides: Partial<BookListPageOptions> = {}) {
   let page!: BookListPage
@@ -163,15 +194,29 @@ describe('useBookListPage', () => {
     expect(page.effectiveCollapseEnabled).toBe(false)
   })
 
-  it('counts the entity total until a search narrows it', () => {
+  it('counts the entity with linked editions as one until a search narrows it', () => {
     const page = mountPage()
+    const texts = (entity: Parameters<typeof page.countFacts>[0]) => page.countFacts(entity).map((fact) => fact.text)
 
-    expect(page.countFact(12)).toBe('12 books')
-    expect(page.countFact(undefined)).toBeNull()
+    expect(texts({ bookCount: 12, workCount: 9 })).toEqual(['9 books', '12 editions'])
+    expect(texts({ bookCount: 12, workCount: 12 })).toEqual(['12 books'])
+    expect(texts(undefined)).toEqual([])
+    expect(page.filterMatchCount).toBe(3)
 
     page.setFilter({ type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'title', operator: 'contains', value: 'x' }] } as GroupRule)
 
-    expect(page.countFact(12)).toBe('3 of 12 books')
+    expect(texts({ bookCount: 12, workCount: 9 })).toEqual(['3 of 9 books'])
+  })
+
+  it('re-reads the totals with the listing when editions are linked or unlinked', () => {
+    const refreshTotals = vi.fn<() => void>()
+    mountPage({ refreshTotals })
+
+    mocks.linkSync!.refresh()
+
+    expect(mocks.reset).toHaveBeenCalledOnce()
+    expect(mocks.refreshBuckets).toHaveBeenCalledOnce()
+    expect(refreshTotals).toHaveBeenCalledOnce()
   })
 
   it('remembers a sort chosen through the setter under the view type', () => {
@@ -181,6 +226,21 @@ describe('useBookListPage', () => {
 
     expect(page.tableSort).toEqual([{ field: 'addedAt', dir: 'desc' }])
     expect(JSON.parse(localStorage.getItem('bookorbit:sort:genre:31')!)).toEqual([{ field: 'addedAt', dir: 'desc' }])
+  })
+
+  it('remembers a page with no entity id once for every visit, not under a made-up id', async () => {
+    mocks.getEffectivePreference.mockReturnValue(true)
+    const page = mountSharedPage()
+
+    expect(page.scopeId).toBe('shared')
+    expect((mocks.windowOptions!.listEndpoint as (id: string) => string)('shared')).toBe('/api/v1/statistics/books/query?lens=missing%3Apages')
+    expect(mocks.getEffectivePreference).toHaveBeenCalledWith({ statisticsPages: true })
+
+    page.setSortModel([{ field: 'addedAt', dir: 'desc' }])
+    expect(JSON.parse(localStorage.getItem('bookorbit:sort:statistics:shared')!)).toEqual([{ field: 'addedAt', dir: 'desc' }])
+
+    await page.handleCollapseSeriesUpdate(false)
+    expect(mocks.setPreference).toHaveBeenCalledWith({ statisticsPages: true }, false)
   })
 
   it('clears search and filters for a different entity', () => {

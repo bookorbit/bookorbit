@@ -10,6 +10,8 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import { imageContentTypeFromPath } from '../../common/image-content-type';
 import type { RequestUser } from '../../common/types/request-user';
 import { BookRequestService } from './book-request.service';
+import { sendReleaseCover } from './indexers/release-cover.reply';
+import { ReleaseCoverService } from './indexers/release-cover.service';
 import { DownloadClientConfigService } from './download-clients/download-client-config.service';
 import { RequestFulfillmentService } from './fulfillment/request-fulfillment.service';
 import { RequestImportService } from './fulfillment/request-import.service';
@@ -19,6 +21,7 @@ import { RequestUploadService } from './fulfillment/request-upload.service';
 import { PlanBookRequestUploadDto, StartBookRequestUploadDto, UPLOAD_PLAN_BODY_LIMIT_BYTES } from './dto/book-request-upload.dto';
 import { GRAB_BODY_LIMIT_BYTES, GrabBookRequestDto } from './dto/grab-book-request.dto';
 import { InspectBookRequestReleaseDto } from './dto/inspect-book-request-release.dto';
+import { ReleaseCoverQueryDto } from './dto/release-cover-query.dto';
 import { SelectReleaseUnitDto } from './dto/select-release-unit.dto';
 import { SearchBookRequestReleasesDto } from './dto/search-book-request-releases.dto';
 
@@ -50,6 +53,7 @@ export class BookRequestSelfFulfilController {
     private readonly imports: RequestImportService,
     private readonly verification: RequestVerificationService,
     private readonly uploads: RequestUploadService,
+    private readonly covers: ReleaseCoverService,
   ) {}
 
   /** Names and ids only, so the grab dialog can offer a choice it is allowed to act on. */
@@ -80,6 +84,17 @@ export class BookRequestSelfFulfilController {
   async inspectRelease(@Param('id', ParseIntPipe) id: number, @Body() dto: InspectBookRequestReleaseDto, @CurrentUser() user: RequestUser) {
     await this.service.assertCanFulfil(id, user);
     return this.fulfillment.inspectRelease(id, dto);
+  }
+
+  @Get(':id/releases/cover')
+  async releaseCover(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() dto: ReleaseCoverQueryDto,
+    @CurrentUser() user: RequestUser,
+    @Res() reply: FastifyReply,
+  ) {
+    await this.service.assertCanFulfil(id, user);
+    return sendReleaseCover(reply, await this.covers.cover(id, dto.indexerId, dto.releaseGuid.trim(), dto.size));
   }
 
   @Post(':id/grab')

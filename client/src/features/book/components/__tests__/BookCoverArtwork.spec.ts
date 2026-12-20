@@ -125,6 +125,24 @@ describe('BookCoverArtwork', () => {
     expect(frame.attributes('style')).toContain('translateX(-50%)')
   })
 
+  it('renders the decorative hover blur only for loaded, active artwork in its fitted frame', async () => {
+    const wrapper = mountArtwork({ mode: 'natural-bottom' })
+    const blurSelector = '[data-testid="cover-hover-blur"]'
+
+    await wrapper.setProps({ hoverBlur: true })
+    expect(wrapper.find(blurSelector).exists()).toBe(false)
+
+    const image = await triggerMainImageLoad(wrapper, 1200, 600)
+    const frame = wrapper.get('.book-cover-artwork-frame--natural')
+    const blur = frame.get(blurSelector)
+    expect(blur.attributes('aria-hidden')).toBe('true')
+    expect(blur.get('img').attributes()).toMatchObject({ src: image.attributes('src'), alt: '' })
+    expect(blur.get('img').classes()).toContain('object-cover')
+
+    await wrapper.setProps({ hoverBlur: false })
+    expect(wrapper.find(blurSelector).exists()).toBe(false)
+  })
+
   it('uses the global display mode when no explicit mode is provided', async () => {
     bookCoverDisplayMode.value = 'fill-crop'
     const wrapper = mountArtwork()
@@ -227,13 +245,25 @@ describe('BookCoverArtwork', () => {
   })
 
   describe('cover load cache (anti-flicker)', () => {
-    it('shows the skeleton and fade-in for a cover that has never loaded', () => {
-      const wrapper = mountArtwork({ src: '/fresh-cover.jpg' })
-      const image = wrapper.find('img[alt="Dune cover"]')
+    const artworkLayer = (wrapper: ReturnType<typeof mountArtwork>) => wrapper.get('[data-testid="cover-artwork-layer"]')
+    const skeleton = (wrapper: ReturnType<typeof mountArtwork>) => wrapper.get('[data-testid="cover-skeleton"]')
 
-      expect(image.classes()).toContain('opacity-0')
-      expect(image.classes()).toContain('transition-opacity')
+    it('keeps a never-loaded cover hidden, then fades the whole artwork in once it loads', async () => {
+      const wrapper = mountArtwork({ src: '/fresh-cover.jpg' })
+
+      expect(artworkLayer(wrapper).classes()).toEqual(expect.arrayContaining(['opacity-0', 'transition-opacity']))
       expect(wrapper.find('.animate-pulse').exists()).toBe(true)
+
+      await triggerMainImageLoad(wrapper, 600, 900)
+
+      expect(artworkLayer(wrapper).classes()).toEqual(expect.arrayContaining(['opacity-100', 'transition-opacity']))
+      expect(skeleton(wrapper).classes()).toEqual(expect.arrayContaining(['opacity-0', 'transition-opacity']))
+    })
+
+    it('holds the skeleton pulse back so a quickly loaded cover never flickers', () => {
+      const wrapper = mountArtwork({ src: '/pulse.jpg' })
+
+      expect(skeleton(wrapper).classes()).toEqual(expect.arrayContaining(['[animation-delay:700ms]', 'motion-reduce:animate-none']))
     })
 
     it('skips the skeleton and fade for a cached cover after pool reassignment', async () => {
@@ -241,11 +271,10 @@ describe('BookCoverArtwork', () => {
       await triggerMainImageLoad(first, 600, 900)
 
       const second = mountArtwork({ src: '/cached-cover.jpg' })
-      const image = second.find('img[alt="Dune cover"]')
 
-      expect(image.classes()).toContain('opacity-100')
-      expect(image.classes()).not.toContain('transition-opacity')
-      expect(second.find('[data-testid="cover-skeleton"]').classes()).toContain('opacity-0')
+      expect(artworkLayer(second).classes()).toContain('opacity-100')
+      expect(artworkLayer(second).classes()).not.toContain('transition-opacity')
+      expect(skeleton(second).classes()).toContain('opacity-0')
     })
 
     it('restores instantly when src changes to an already-loaded cover', async () => {
@@ -253,12 +282,11 @@ describe('BookCoverArtwork', () => {
       await triggerMainImageLoad(warm, 600, 900)
 
       const wrapper = mountArtwork({ src: '/cold.jpg' })
-      expect(wrapper.find('img[alt="Dune cover"]').classes()).toContain('opacity-0')
+      expect(artworkLayer(wrapper).classes()).toContain('opacity-0')
 
       await wrapper.setProps({ src: '/warm.jpg' })
-      const image = wrapper.find('img[alt="Dune cover"]')
-      expect(image.classes()).toContain('opacity-100')
-      expect(wrapper.find('[data-testid="cover-skeleton"]').classes()).toContain('opacity-0')
+      expect(artworkLayer(wrapper).classes()).toContain('opacity-100')
+      expect(skeleton(wrapper).classes()).toContain('opacity-0')
     })
 
     it('still shows the skeleton when src changes to an unseen cover', async () => {
@@ -266,9 +294,17 @@ describe('BookCoverArtwork', () => {
       await triggerMainImageLoad(wrapper, 600, 900)
 
       await wrapper.setProps({ src: '/never-seen.jpg' })
-      const image = wrapper.find('img[alt="Dune cover"]')
-      expect(image.classes()).toContain('opacity-0')
+
+      expect(artworkLayer(wrapper).classes()).toEqual(expect.arrayContaining(['opacity-0', 'transition-opacity']))
       expect(wrapper.find('.animate-pulse').exists()).toBe(true)
+    })
+
+    it('keeps the blurred backdrop inside the artwork layer so it reveals with the cover', async () => {
+      const wrapper = mountArtwork({ mode: 'blurred-fit' })
+
+      await triggerMainImageLoad(wrapper, 600, 900)
+
+      expect(artworkLayer(wrapper).find('img.blur-md').exists()).toBe(true)
     })
   })
 })

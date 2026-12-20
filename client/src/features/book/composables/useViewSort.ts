@@ -1,20 +1,22 @@
 import { computed, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 import type { SortSpec } from '@bookorbit/types'
+import type { ViewScopeId } from '@/lib/view-scope'
 import { sortFieldLabel } from '../lib/filter-labels'
 import { DEFAULT_SORT, copySort, sortsEqual } from '../lib/sort-defaults'
 
-function storageKey(prefix: string, id: number) {
+function storageKey(prefix: string, id: ViewScopeId) {
   return `bookorbit:sort:${prefix}:${id}`
 }
 
 /**
- * A view's sort, remembered per entity in localStorage. The default may be reactive: a smart
- * scope's own default sort arrives with the scope, so `loadSort()` re-reads once it is known.
+ * A view's sort, remembered per entity in localStorage, or once for a page that lists no single
+ * entity (`SHARED_VIEW_SCOPE`). The default may be reactive: a smart scope's own default sort
+ * arrives with the scope, so `loadSort()` re-reads once it is known.
  */
 export function useViewSort(
   sort: Ref<SortSpec[]>,
   keyPrefix: string,
-  entityId: Ref<number | null>,
+  entityId: Ref<ViewScopeId | null>,
   defaultSort: MaybeRefOrGetter<SortSpec[]> = DEFAULT_SORT,
 ) {
   function loadSort() {

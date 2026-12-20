@@ -169,8 +169,50 @@ describe('OpenAiChatAdapter', () => {
       ['context-length', { kind: 'context-length' }],
       ['server-error', { kind: 'server', status: 503 }],
       ['web-page', { kind: 'not-api' }],
+      ['cliproxy-model-cooldown', { kind: 'rate-limited', status: 429, retryAfterSeconds: 1119, resetAfterSeconds: 1119, quota: true }],
+      ['codex-usage-limit', { kind: 'rate-limited', status: 429, retryAfterSeconds: 13_446, resetAfterSeconds: 13_446, quota: true }],
+      ['insufficient-quota', { kind: 'credit', status: 429 }],
+      [
+        'gemini-daily-quota',
+        { kind: 'rate-limited', status: 429, resetAfterSeconds: 1, quota: true, message: 'You exceeded your current quota. Please retry in 1s.' },
+      ],
     ])('%s', (name, expected) => {
       expect(adapter.parseError(fixture(name))).toMatchObject(expected);
+    });
+
+    it('keeps a plain throttle a pace, not a quota', () => {
+      const error = adapter.parseError(fixture('rate-limited'));
+      expect(error).toMatchObject({ kind: 'rate-limited', retryAfterSeconds: 40, resetAfterSeconds: 40 });
+      expect(error.quota).toBeUndefined();
+    });
+
+    const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => ({
+      status,
+      headers: new Headers({ 'content-type': 'application/json', ...headers }),
+      text: JSON.stringify(body),
+      durationMs: 1,
+    });
+
+    it.each([
+      ['credit_balance_exhausted', 'Your credit balance is exhausted'],
+      ['organization_usage_limit_exceeded', 'Your organization has reached its usage limit'],
+    ])('reads %s on a 429 as out of credit, which waits for the admin', (code, message) => {
+      expect(adapter.parseError(answer(429, { error: { code, type: 'insufficient_quota', message } })).kind).toBe('credit');
+    });
+
+    it('reads a budget refusal that names its reset as a wait, even on a 402 or 403', () => {
+      const resetsAt = new Date(Date.now() + 2 * 3600_000).toISOString();
+      for (const status of [402, 403]) {
+        const error = adapter.parseError(
+          answer(status, { error: { message: 'Key budget exceeded for this period', metadata: { resets_at: resetsAt } } }),
+        );
+        expect(error).toMatchObject({ kind: 'rate-limited', status, quota: true });
+        expect(error.resetAfterSeconds).toBeGreaterThan(7100);
+      }
+    });
+
+    it('still reads a 403 without a reset as a refused key', () => {
+      expect(adapter.parseError(answer(403, { error: { message: 'Quota project not set' } })).kind).toBe('auth');
     });
 
     it.each([
@@ -181,6 +223,29 @@ describe('OpenAiChatAdapter', () => {
       const text = JSON.stringify({ error: { message, type: 'invalid_request_error', param: null, code: null } });
       const response = { status: 400, headers: new Headers({ 'content-type': 'application/json' }), text, durationMs: 1 };
       expect(adapter.parseError(response)).toMatchObject({ kind: 'bad-parameter', parameter: 'reasoning_effort' });
+    });
+
+    it.each([
+      [400, '{"error":{"message":"Rate limit exceeded: 10 requests per minute","type":"invalid_request_error","code":null}}'],
+      [400, '{"error":{"message":"Quota exceeded for requests per minute","status":"RESOURCE_EXHAUSTED","code":"RESOURCE_EXHAUSTED"}}'],
+      [400, '{"error":{"message":"Too many concurrent requests for this model"}}'],
+      [422, '{"detail":"Throttled: slow down"}'],
+    ])('retries throttling a server answers with %i instead of 429', (status, text) => {
+      const response = { status, headers: new Headers({ 'content-type': 'application/json' }), text, durationMs: 1 };
+      expect(adapter.parseError(response)).toMatchObject({ kind: 'rate-limited', status });
+    });
+
+    it('keeps an exhausted quota as a credit problem, not throttling', () => {
+      const text =
+        '{"error":{"message":"You exceeded your current quota, rate limits apply","type":"insufficient_quota","code":"insufficient_quota"}}';
+      const response = { status: 400, headers: new Headers({ 'content-type': 'application/json' }), text, durationMs: 1 };
+      expect(adapter.parseError(response).kind).toBe('credit');
+    });
+
+    it('keeps a plain refusal as a refused request', () => {
+      const text = '{"error":{"message":"Invalid value for messages[0].role","type":"invalid_request_error"}}';
+      const response = { status: 400, headers: new Headers({ 'content-type': 'application/json' }), text, durationMs: 1 };
+      expect(adapter.parseError(response)).toMatchObject({ kind: 'bad-request', message: 'Invalid value for messages[0].role' });
     });
 
     it('tells a missing endpoint from a missing model', () => {

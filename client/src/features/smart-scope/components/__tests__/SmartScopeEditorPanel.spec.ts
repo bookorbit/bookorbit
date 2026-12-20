@@ -16,6 +16,10 @@ vi.mock('@/lib/api', () => ({
   api: mockState.api,
 }))
 
+vi.mock('@/features/book/composables/useCawpileSetting', () => ({
+  useCawpileSetting: () => ({ enabled: { value: false } }),
+}))
+
 const SHARING_SWITCH = 'button[aria-label="Visible to all users"]'
 const KOBO_SWITCH = 'button[aria-label="Sync to Kobo"]'
 const TALL_SHAPE = 'input[name="smart-scope-grid-shape"][value="2/3"]'
@@ -85,6 +89,20 @@ describe('SmartScopeEditorPanel', () => {
 
     expect(wrapper.find(SHARING_SWITCH).attributes('aria-checked')).toBe('true')
     expect(wrapper.find(KOBO_SWITCH).attributes('aria-checked')).toBe('false')
+  })
+
+  it('previews the match count with linked editions counted once, like the scope itself', async () => {
+    vi.useFakeTimers()
+    try {
+      await openPanel(makeSmartScope())
+      await vi.advanceTimersByTimeAsync(450)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const [url, init] = mockState.api.mock.calls[0]!
+    expect(url).toBe('/api/v1/books/query')
+    expect(JSON.parse(String(init?.body))).toMatchObject({ collapseLinked: true })
   })
 
   it('shows a private scope as not shared', async () => {

@@ -4,6 +4,7 @@ import { filtersFromQuery, queryFromFilters } from '../composables/useReadingHis
 import { canvasToBlob, exportFileName, toCsv, toMarkdown } from '../lib/history-export'
 import { readSpanDays } from '../lib/history-format'
 import { historyRouteForChartClick } from '../lib/chart-month-link'
+import { readSeriesLine } from '../lib/read-facts'
 import { fitTiles, withAlpha } from '../lib/share-poster'
 
 const t = (key: string, values?: Record<string, unknown>) => (values ? `${key}(${JSON.stringify(values)})` : key)
@@ -35,6 +36,33 @@ function item(overrides: Partial<ReadingHistoryItem> = {}): ReadingHistoryItem {
     ...overrides,
   }
 }
+
+describe('readSeriesLine', () => {
+  const july = {
+    date: '1928-07-01',
+    precision: 'month',
+    endDate: null,
+    number: '4',
+    numberEnd: null,
+    volume: null,
+    label: null,
+    special: false,
+  } as const
+
+  it('gives a book its place in its series, and nothing without one', () => {
+    expect(readSeriesLine(t, item({ seriesName: 'Dune', seriesIndex: '2' }))).toBe('Dune #2')
+    expect(readSeriesLine(t, item({ seriesName: 'Dune' }))).toBe('Dune')
+    expect(readSeriesLine(t, item())).toBe('')
+  })
+
+  it('names an issue of a magazine by its date, and an issue nothing tells apart by its magazine', () => {
+    const issue = item({ seriesName: 'Amazing Stories', seriesIndex: '4', issue: july })
+    expect(readSeriesLine(t, issue)).toBe('Amazing Stories · July 1928')
+    expect(readSeriesLine(t, item({ seriesName: 'Amazing Stories', issue: { ...july, date: null, precision: null, number: null } }))).toBe(
+      'Amazing Stories',
+    )
+  })
+})
 
 describe('reading history filters in the URL', () => {
   it('reads defaults from an empty query: this year, finished reads, newest first', () => {
@@ -111,6 +139,37 @@ describe('reading history export', () => {
       'finished_on,started_on,title,authors,read_number,outcome,format,pages,minutes_read,sessions,rating,where,highlights,journal_entries,book_id,removed_from_library',
     )
     expect(csv[1]).toBe('2026-10-19,2026-10-14,"Commas, ""quotes""","Vaillant, John",1,completed,epub,567,4,4,4,BookOrbit; KOReader,0,0,10,')
+  })
+
+  it('appends the CAWPILE score, kind and seven scores after the existing CSV columns, as raw values', () => {
+    const cawpile = { variant: 'nonfiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+    const csv = toCsv([item({ rating: 4, cawpile }), item({ id: 2, cawpile: null })], { cawpile: true })
+      .trim()
+      .split('\n')
+    const plain = toCsv([item({ rating: 4, cawpile })])
+      .trim()
+      .split('\n')
+
+    expect(csv[0]).toBe(`${plain[0]},cawpile_score,cawpile_kind,cawpile_c,cawpile_a,cawpile_w,cawpile_p,cawpile_i,cawpile_l,cawpile_e`)
+    expect(csv[1]).toBe(`${plain[1]},8.4,nonfiction,9,8,9,7,8,8,10`)
+    expect(csv[2]!.endsWith(',,,,,,,,,')).toBe(true)
+  })
+
+  it('leaves the CSV and Markdown exactly as before while CAWPILE is off', () => {
+    const cawpile = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+
+    expect(toCsv([item({ cawpile })])).toBe(toCsv([item()]))
+    expect(toMarkdown([item({ cawpile })], 'History', t)).toBe(toMarkdown([item()], 'History', t))
+  })
+
+  it('writes the CAWPILE score, kind and named scores into the Markdown line', () => {
+    const cawpile = { variant: 'fiction' as const, scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
+    const md = toMarkdown([item({ rating: 4, cawpile })], 'History', t, { cawpile: true })
+
+    expect(md).toContain('cawpile.export.score({"score":"8.4"})')
+    expect(md).toContain('cawpile.kind.fiction')
+    expect(md).toContain('cawpile.export.slotScore({"name":"cawpile.slots.fiction.c.name","score":"9"})')
+    expect(md).toContain('cawpile.export.slotScore({"name":"cawpile.slots.fiction.e.name","score":"10"})')
   })
 
   it('names the file after the period, safe on every platform', () => {

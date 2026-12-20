@@ -63,6 +63,7 @@ describe('CalibreWebAutomatedSnapshotConnector', () => {
       {
         id: 10,
         title: 'Example Book',
+        sortTitle: null,
         pubdate: '2026-01-02T00:00:00Z',
         seriesIndex: 2,
         authorSort: 'Author, Ada',

@@ -3,6 +3,7 @@ import { Inject, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs
 import type { ConfigType } from '@nestjs/config';
 import { OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit, SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import { Namespace, Server, Socket } from 'socket.io';
+import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 
 import type {
@@ -53,6 +54,7 @@ export class ScanGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     private readonly libraryScope: LibraryScopeService,
     @Inject(appConfig.KEY) app: ConfigType<typeof appConfig>,
     @Optional() private readonly coverEvents?: BookCoverEventsService,
+    @Optional() private readonly bookChanges?: BookChangesService,
   ) {
     this.clientOrigin = app.appUrl;
   }
@@ -160,16 +162,20 @@ export class ScanGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     this.server?.to(`library:${event.libraryId}`).emit('book:moved', event);
   }
 
+  /** Every move and merge is told to clients here, so it is announced here as a change to the libraries it touched. */
   emitBookTransferred(event: BookTransferredEvent): void {
+    const libraryIds = [event.fromLibraryId, event.toLibraryId];
+    this.bookChanges?.notify({ libraryIds });
     this.logger.debug(
       `[scanner.ws_emit] [book:transferred] fromLibraryId=${event.fromLibraryId} toLibraryId=${event.toLibraryId} bookCount=${event.bookIds.length}`,
     );
-    this.server?.to([`library:${event.fromLibraryId}`, `library:${event.toLibraryId}`]).emit('book:transferred', event);
+    this.server?.to(libraryIds.map((id) => `library:${id}`)).emit('book:transferred', event);
   }
 
   /** To the room of every library the merge touched: viewers of a library the books left must drop them too. */
   emitBookMerged(event: BookMergedEvent): void {
     const libraryIds = [...new Set([event.libraryId, ...(event.sourceLibraryIds ?? [])])];
+    this.bookChanges?.notify({ libraryIds });
     this.logger.debug(
       `[scanner.ws_emit] [book:merged] libraryId=${event.libraryId} libraryIds=${libraryIds.join(',')} targetBookId=${event.targetBookId} sourceCount=${event.sourceBookIds.length}`,
     );
@@ -199,6 +205,20 @@ export class ScanGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
   emitBooksAdded(event: ScanBooksAddedEvent): void {
     this.server?.to(`library:${event.libraryId}`).emit('scan:books:added', event);
+  }
+
+  /** Carries no book data: each client reads again what it shows, under its own access. */
+  emitBooksChanged(audience: 'everyone' | { libraryIds: readonly number[]; userIds: readonly number[] }): void {
+    const rooms =
+      audience === 'everyone' ? null : [...audience.libraryIds.map((id) => `library:${id}`), ...audience.userIds.map((id) => `user:${id}`)];
+    if (rooms?.length === 0) return;
+    if (rooms) this.server?.to(rooms).emit('books:changed');
+    else this.server?.emit('books:changed');
+  }
+
+  /** Whether any socket is connected at all. */
+  hasClients(): boolean {
+    return ((this.server as unknown as Namespace | undefined)?.sockets?.size ?? 0) > 0;
   }
 
   /** Whether any socket has joined the library's room. A namespaced gateway's server is its namespace, which holds the rooms. */

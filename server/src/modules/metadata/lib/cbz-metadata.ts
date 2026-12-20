@@ -4,6 +4,7 @@ import { createExtractorFromData, UnrarError } from 'node-unrar-js';
 import { parseSeriesIndex } from '@bookorbit/types';
 import { extractCbzZipEntry, isSupportedCbzZipCompression, readCbzZipIndex } from '../../../common/cbz-zip-reader';
 import { getSevenZip } from '../../../common/sevenzip';
+import { identifyComicInfoLink, splitComicInfoWeb, type ComicInfoLinkProviderKey } from '../../../common/utils/comic-info-web.utils';
 import { parsePublishedDateKey, parsePublishedYear } from '../../../common/utils/published-date.utils';
 import { normalizeSeriesTotalBooks } from '../../../common/utils/series-total-books.utils';
 import { cleanupSevenZipArtifacts, createSevenZipTempId, type SevenZipInstance } from './sevenzip-vfs';
@@ -33,6 +34,8 @@ export interface ParsedCbzMetadata {
   publisher: string | null;
   publishedDate: string | null;
   publishedYear: number | null;
+  /** Only when the year and month are known and the day is not. */
+  publishedMonth: number | null;
   language: string | null;
   pageCount: number | null;
   rating: number | null;
@@ -54,6 +57,10 @@ export interface ParsedCbzMetadata {
   aladinId: string | null;
   itunesId: string | null;
   comicMetadata: ParsedCbzComicMetadata | null;
+}
+
+function monthOrNull(year: number | null, month: number | null): number | null {
+  return year !== null && month !== null && Number.isInteger(month) && month >= 1 && month <= 12 ? month : null;
 }
 
 // ── Parsers ───────────────────────────────────────────────────────────────────
@@ -89,38 +96,13 @@ function parseProjectxManagedNotes(notes: string | null): Map<string, string> {
   return fields;
 }
 
-function parseProviderIdsFromWebUrl(
-  webUrl: string | null,
-): Partial<Record<'goodreadsId' | 'amazonId' | 'hardcoverId' | 'googleBooksId' | 'openLibraryId' | 'koboId', string>> {
-  if (!webUrl) return {};
-
-  if (webUrl.startsWith('https://www.goodreads.com/book/show/')) {
-    return { goodreadsId: webUrl.slice('https://www.goodreads.com/book/show/'.length) || '' };
+function parseProviderIdsFromWeb(web: string | null): Partial<Record<ComicInfoLinkProviderKey, string>> {
+  const ids: Partial<Record<ComicInfoLinkProviderKey, string>> = {};
+  for (const link of splitComicInfoWeb(web)) {
+    const provider = identifyComicInfoLink(link);
+    if (provider) ids[provider.key] ??= provider.id;
   }
-  if (webUrl.startsWith('https://www.amazon.com/dp/')) {
-    return { amazonId: webUrl.slice('https://www.amazon.com/dp/'.length) || '' };
-  }
-  if (webUrl.startsWith('https://hardcover.app/books/')) {
-    return { hardcoverId: webUrl.slice('https://hardcover.app/books/'.length) || '' };
-  }
-  if (webUrl.startsWith('https://books.google.com/books?id=')) {
-    return { googleBooksId: webUrl.slice('https://books.google.com/books?id='.length) || '' };
-  }
-  if (webUrl.startsWith('https://openlibrary.org/works/')) {
-    return { openLibraryId: webUrl.slice('https://openlibrary.org/works/'.length) || '' };
-  }
-  if (webUrl.startsWith('https://www.kobo.com/us/en/ebook/')) {
-    return { koboId: webUrl.slice('https://www.kobo.com/us/en/ebook/'.length) || '' };
-  }
-
-  return {};
-}
-
-function parseComicVineIdFromWebUrl(webUrl: string | null): string | null {
-  if (!webUrl) return null;
-  // Web may hold multiple space-separated URLs, so scan rather than match a fixed prefix.
-  // 4000- must start a path segment, otherwise a segment merely ending in it, such as "14000-777", matches too.
-  return /comicvine\.gamespot\.com\/(?:[^\s]*\/)?4000-(\d+)/i.exec(webUrl)?.[1] ?? null;
+  return ids;
 }
 
 function parseComicVineIdFromNotes(notes: string | null): string | null {
@@ -134,7 +116,7 @@ function parseCbxRating(value: string | null): number | null {
   if (!value) return null;
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return null;
-  return Math.min(10, Math.max(0, parsed * 2));
+  return Math.min(5, Math.max(0, parsed));
 }
 
 function parseIsbn13(value: string | null): string | null {
@@ -170,10 +152,9 @@ function parseComicInfoXml(xmlBuf: Buffer): ParsedCbzMetadata | null {
         ? (parsePublishedDateKey(`${year}-${String(Math.floor(month)).padStart(2, '0')}-${String(Math.floor(day)).padStart(2, '0')}`) ?? null)
         : null;
     const notesText = str('Notes');
-    const webText = str('Web');
     const managedNotes = parseProjectxManagedNotes(notesText);
-    const providerIdsFromWeb = parseProviderIdsFromWebUrl(webText);
-    const comicvineId = managedNotes.get('comicvineId') ?? parseComicVineIdFromWebUrl(webText) ?? parseComicVineIdFromNotes(notesText) ?? null;
+    const providerIdsFromWeb = parseProviderIdsFromWeb(str('Web'));
+    const comicvineId = managedNotes.get('comicvineId') ?? providerIdsFromWeb.comicvineId ?? parseComicVineIdFromNotes(notesText) ?? null;
 
     const genres = splitDelimited(str('Genre'));
     const tags = splitDelimited(str('Tags'));
@@ -213,6 +194,7 @@ function parseComicInfoXml(xmlBuf: Buffer): ParsedCbzMetadata | null {
       publisher: str('Publisher'),
       publishedDate,
       publishedYear: year,
+      publishedMonth: publishedDate ? null : monthOrNull(year, month),
       language: str('LanguageISO'),
       pageCount: num('PageCount'),
       rating: parseCbxRating(str('CommunityRating')),
@@ -286,6 +268,7 @@ function parseComicBookInfoJson(comment: string): ParsedCbzMetadata | null {
       publisher: (cbi['publisher'] as string) ?? null,
       publishedDate,
       publishedYear: publicationYear,
+      publishedMonth: publishedDate ? null : monthOrNull(publicationYear, publicationMonth),
       language: null,
       pageCount: null,
       rating: null,
@@ -319,6 +302,9 @@ function toArrayBuffer(buf: Buffer): ArrayBuffer {
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
 }
 
+/** ComicInfo.xml is a few kilobytes of text; this leaves room for a long summary and no more. */
+const MAX_COMIC_INFO_BYTES = 8 * 1024 * 1024;
+
 /**
  * Extract metadata from a CBZ file.
  * Tries ComicInfo.xml first (embedded file), then ComicBookInfo JSON (ZIP comment).
@@ -330,7 +316,7 @@ export async function extractCbzMetadata(absolutePath: string): Promise<ParsedCb
 
     const comicInfoEntry = index.entries.find((entry) => entry.name.toLowerCase() === 'comicinfo.xml' && isSupportedCbzZipCompression(entry));
     if (comicInfoEntry) {
-      const comicInfoBuf = await extractCbzZipEntry(absolutePath, comicInfoEntry);
+      const comicInfoBuf = await extractCbzZipEntry(absolutePath, comicInfoEntry, MAX_COMIC_INFO_BYTES);
       if (comicInfoBuf) {
         const parsed = parseComicInfoXml(comicInfoBuf);
         if (parsed) return parsed;

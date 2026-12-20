@@ -16,7 +16,7 @@ import { Permission } from '@bookorbit/types';
 import type { RequestUser } from '../../common/types/request-user';
 import { PermissionService } from '../../common/services/permission.service';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
-import { UserService } from '../user/user.service';
+import { AuthService } from '../auth/auth.service';
 import { KoreaderAuthFailureLimiter } from './koreader-auth-failure-limiter';
 import { KoreaderRepository } from './koreader.repository';
 
@@ -38,7 +38,7 @@ export class KoreaderAuthGuard implements CanActivate {
 
   constructor(
     private readonly repo: KoreaderRepository,
-    private readonly userService: UserService,
+    private readonly authService: AuthService,
     private readonly permissionService: PermissionService,
     private readonly failureLimiter: KoreaderAuthFailureLimiter,
   ) {}
@@ -80,8 +80,8 @@ export class KoreaderAuthGuard implements CanActivate {
       throw new ForbiddenException('Sync is disabled');
     }
 
-    const user = await this.userService.findByIdWithPermissions(koreaderUser.userId);
-    if (!user || !user.active) {
+    const user = await this.authService.findActingUser(koreaderUser.userId);
+    if (!user) {
       throw new UnauthorizedException('Account not found or disabled');
     }
 

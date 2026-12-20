@@ -9,8 +9,9 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdow
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import EntityNotFound from '@/components/EntityNotFound.vue'
 import BrowseHeader from '@/components/browse-header/BrowseHeader.vue'
+import BrowseHeaderFacts from '@/components/browse-header/BrowseHeaderFacts.vue'
 import BrowsePageMenu from '@/components/browse-header/BrowsePageMenu.vue'
-import { outlineButton } from '@/components/browse-header/browse-header'
+import { outlineButton, type BrowseHeaderFact } from '@/components/browse-header/browse-header'
 import BookListContent from '@/features/book/components/list-page/BookListContent.vue'
 import BookListDialogs from '@/features/book/components/list-page/BookListDialogs.vue'
 import BookListToolbar from '@/features/book/components/list-page/BookListToolbar.vue'
@@ -20,6 +21,7 @@ import EditCollectionDialog from '@/features/collection/components/EditCollectio
 import { useCollections } from '@/features/collection/composables/useCollections'
 import { canMutateCollection } from '@/features/collection/lib/collection-access'
 import { usePageTitle } from '@/composables/usePageTitle'
+import { entityCount } from '@/lib/entity-count'
 import { cn } from '@/lib/utils'
 import { normalizeCoverAspectRatio, type CoverAspectRatio } from '@bookorbit/types'
 
@@ -114,23 +116,16 @@ function closeCollectionEditor() {
 
 const hasPageMenu = computed(() => (isCollectionOwner.value && collection.value !== undefined) || page.canExport)
 
-interface HeaderFact {
-  key: string
-  text: string
-}
-
-const headerFacts = computed<HeaderFact[]>(() => {
-  const facts: HeaderFact[] = []
-  const count = page.countFact(collection.value?.bookCount)
-  if (count) facts.push({ key: 'count', text: count })
+const headerFacts = computed<BrowseHeaderFact[]>(() => {
+  const facts = page.countFacts(collection.value)
   const description = collection.value?.description?.trim()
   if (description) facts.push({ key: 'description', text: description })
   return facts
 })
 
 const foldedCount = computed(() => {
-  const count = collection.value?.bookCount
-  return typeof count === 'number' ? formatNumber(count) : undefined
+  const count = collection.value ? entityCount(collection.value) : null
+  return count === null ? undefined : formatNumber(count)
 })
 
 const confirmDeleteOpen = ref(false)
@@ -218,10 +213,7 @@ defineOptions({ name: 'CollectionView' })
         :scroll-container="page.mainEl"
       >
         <template #facts>
-          <template v-for="(fact, index) in headerFacts" :key="fact.key">
-            <span v-if="index > 0" class="size-[3px] shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
-            <span class="truncate" :class="fact.key === 'count' ? 'shrink-0' : ''">{{ fact.text }}</span>
-          </template>
+          <BrowseHeaderFacts :facts="headerFacts" />
         </template>
 
         <template #actions>

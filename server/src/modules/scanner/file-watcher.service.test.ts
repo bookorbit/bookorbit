@@ -175,13 +175,14 @@ describe('process()', () => {
   it('schedules a folder scan and emits book-moved when handleCreate returns book-moved', async () => {
     const { service, processor, gateway, scannerService } = makeService();
     const scheduleFolderScanSpy = vi.spyOn(service as any, 'scheduleFolderScan');
-    processor.handleCreate = vi.fn().mockResolvedValue({ type: 'book-moved', libraryId: 1, bookIds: [5] });
+    const previousRelPaths = new Map([[5, 'Author/old.epub']]);
+    processor.handleCreate = vi.fn().mockResolvedValue({ type: 'book-moved', libraryId: 1, bookIds: [5], previousRelPaths });
 
     await (service as any).process('create', '/books/moved.epub', 1);
 
     expect((gateway as any).emitBookMoved).toHaveBeenCalledWith({ libraryId: 1, bookIds: [5] });
     expect(scheduleFolderScanSpy).toHaveBeenCalledWith('/books/moved.epub', 1);
-    expect(scannerService.refreshRegexMetadataAfterMoveAsync).toHaveBeenCalledWith([5]);
+    expect(scannerService.refreshRegexMetadataAfterMoveAsync).toHaveBeenCalledWith([5], previousRelPaths);
     expect(scannerService.startScanAsync).not.toHaveBeenCalled();
   });
 

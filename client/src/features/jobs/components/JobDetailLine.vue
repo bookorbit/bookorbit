@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Ban, CircleCheck, Clock, Pause, ScanEye, TriangleAlert } from '@lucide/vue'
+import { Ban, CircleCheck, Clock, Info, Pause, ScanEye, TriangleAlert } from '@lucide/vue'
 import type { JobListItem } from '@bookorbit/types'
 
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { formatNumber, formatPercent } from '@/i18n/formatters'
 import { jobOutcomeText, jobPhaseText, jobPlaceText, jobReasonText, jobSubjectLabel } from '../lib/job-copy'
 import { jobProgress } from '../lib/job-presentation'
@@ -26,6 +27,9 @@ const costText = computed(() => {
   if (props.compact || !props.showCost || cost === null) return null
   return formatNumber(cost, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 })
+
+/** A failed AI job's refusal in the provider's own words; the server sends it only to those who manage AI. */
+const providerMessage = computed(() => (props.item.status === 'failed' ? props.item.extra?.providerMessage?.trim() || null : null))
 
 interface Mark {
   icon: Component
@@ -87,6 +91,23 @@ const mark = computed<Mark | null>(() => {
   >
     <component :is="mark.icon" class="size-3.5 shrink-0" :class="[mark.tone, compact ? 'mt-px' : undefined]" aria-hidden="true" />
     <span class="min-w-0" :class="compact ? 'line-clamp-2' : 'truncate'" data-testid="job-detail-text">{{ mark.text }}</span>
+    <Popover v-if="providerMessage">
+      <PopoverTrigger as-child>
+        <button
+          type="button"
+          class="-my-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          :aria-label="t('jobsArea.providerMessage.show', { name: jobSubjectLabel(item) })"
+          :title="t('jobsArea.providerMessage.title')"
+          data-testid="job-provider-message"
+        >
+          <Info class="size-3.5" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" class="w-80 max-w-[calc(100vw-2rem)]" data-testid="job-provider-message-content">
+        <p class="text-xs font-medium text-muted-foreground">{{ t('jobsArea.providerMessage.title') }}</p>
+        <p class="mt-1.5 font-mono text-xs break-words text-foreground">{{ providerMessage }}</p>
+      </PopoverContent>
+    </Popover>
     <span v-if="costText && item.status !== 'queued'" class="shrink-0 text-[12.5px] text-muted-foreground tabular-nums" :title="t('jobsArea.cost')">{{
       costText
     }}</span>

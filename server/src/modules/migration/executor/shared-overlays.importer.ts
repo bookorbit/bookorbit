@@ -35,7 +35,7 @@ export class SharedOverlaysImporter {
   private async importMetadata(runId: number, planned: PlannerResult, ensureRunning: RunStateCheck): Promise<void> {
     const sourceBooksById = new Map(planned.execution.sourceData.books.map((row) => [row.sourceBookId, row]));
     const counters = emptyCounters();
-    const batch: Array<{ bookId: number } & Record<string, unknown>> = [];
+    const batch: Parameters<MigrationImportRepository['batchUpsertBookMetadata']>[0] = [];
 
     if (!isDomainAvailable(planned, 'metadata')) {
       counters.processed = planned.execution.matchedBooks.length;
@@ -55,12 +55,17 @@ export class SharedOverlaysImporter {
       }
 
       const patch = buildMetadataPatch(sourceBook);
-      if (Object.keys(patch).length === 0) {
+      if (Object.keys(patch).length === 0 && !sourceBook.sortTitle && !sourceBook.seriesSortName) {
         counters.skipped += 1;
         continue;
       }
 
-      batch.push({ bookId: match.targetBookId, ...patch });
+      batch.push({
+        bookId: match.targetBookId,
+        ...patch,
+        ...(sourceBook.sortTitle ? { embeddedSortTitle: sourceBook.sortTitle } : {}),
+        ...(sourceBook.seriesSortName ? { embeddedSeriesSortName: sourceBook.seriesSortName } : {}),
+      });
       counters.imported += 1;
     }
 

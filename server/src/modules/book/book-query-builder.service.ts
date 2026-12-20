@@ -4,9 +4,16 @@ import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { alias } from 'drizzle-orm/pg-core';
 
 import {
+  CAWPILE_SLOT_FIELDS,
   PLAIN_EPUB_FILTER_FORMAT,
   READ_ALONG_FORMAT_PRIORITY,
   STORY_GUIDE_FEATURE,
+  cawpileScoreTenths,
+  cawpileSlotOfField,
+  isCawpileRuleField,
+  isCawpileScoreRuleValue,
+  isCawpileSlotRuleValue,
+  isCawpileVariant,
   parseCustomRuleFieldId,
   parseCustomSortFieldId,
   parseSeriesIndex,
@@ -29,17 +36,18 @@ import { isDateKey, resolveTimeZone, toDateKeyInTimeZone } from '../../common/ut
 import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { accentInsensitiveIlike, buildSearchPattern, escapeLikePattern } from '../../common/utils/accent-insensitive-search.utils';
-import {
-  compareSeriesIndexSql,
-  seriesIndexSortKey,
-  seriesIndexSortKeySql,
-  seriesVolumeSortKey,
-  seriesVolumeSortKeySql,
-} from '../../common/utils/series-index-sql.utils';
-import { seriesUnitRank, seriesUnitRankSql } from '../../common/utils/series-unit.utils';
+import { compareSeriesIndexSql, seriesIndexSortKey, seriesIndexOrderBySql, seriesVolumeSortKey } from '../../common/utils/series-index-sql.utils';
+import { seriesUnitRank } from '../../common/utils/series-unit.utils';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import { activeCoverSlotSql, coverMediaSql } from '../book-cover-store/book-cover-store.repository';
-import { BookSortBuilder, customMetadataValueColumn, resolveRandomSortSeed, type BookSortContext } from './book-sort-builder.service';
+import {
+  BookSortBuilder,
+  cawpileSortColumn,
+  customMetadataValueColumn,
+  resolveRandomSortSeed,
+  type BookSortContext,
+} from './book-sort-builder.service';
 import {
   audiobookProgress,
   aiArtifacts,
@@ -70,6 +78,22 @@ import {
 
 type Db = NodePgDatabase<typeof schema>;
 
+const INTEGER_MAX = 2_147_483_647;
+const TRIGRAM_TERM = /[\p{L}\p{N}]{3}/u;
+
+/**
+ * A rule value compared with an integer column. Postgres types a bare parameter from the integer it
+ * meets, so a fraction or a number past the integer range would fail the whole query; as numeric it
+ * compares exactly. A whole value in range stays a plain parameter so the column's index still applies.
+ */
+function integerColumnValue(value: number): number | SQL {
+  return Number.isInteger(value) && Math.abs(value) <= INTEGER_MAX ? value : sql`${value}::numeric`;
+}
+
+function plainValue(value: number): number {
+  return value;
+}
+
 /** What a rule can see beyond its own fields: who is asking and which books the query is limited to. */
 type RuleContext = {
   userId?: number;
@@ -93,6 +117,7 @@ export class BookQueryBuilder {
       implicitLibraryId?: number;
       userId?: number;
       q?: string;
+      matchAllTerms?: boolean;
       timeZone?: string;
       contentFilters?: ContentFilterRules;
     },
@@ -120,9 +145,10 @@ export class BookQueryBuilder {
       );
     }
 
-    if (ctx.q?.trim()) {
+    const q = ctx.q?.trim();
+    if (q) {
       const searchLibraryIds = ctx.implicitLibraryId === undefined ? ctx.accessibleLibraryIds : [ctx.implicitLibraryId];
-      clauses.push(this.buildQuickSearch(ctx.q.trim(), searchLibraryIds));
+      clauses.push(ctx.matchAllTerms ? this.buildAllTermsSearch(q, searchLibraryIds) : this.buildQuickSearch(q, searchLibraryIds));
     }
 
     if (ctx.contentFilters) {
@@ -133,10 +159,30 @@ export class BookQueryBuilder {
   }
 
   buildQuickSearch(q: string, libraryIds: number[]): SQL {
-    const pattern = buildSearchPattern(q);
     // Unanchored patterns without a run of three word characters can scan the entire trigram index.
-    const useTrigramSearch = /[\p{L}\p{N}]{3}/u.test(q);
+    return this.buildSearchPredicate(buildSearchPattern(q), libraryIds, TRIGRAM_TERM.test(q));
+  }
 
+  private buildAllTermsSearch(q: string, libraryIds: number[]): SQL {
+    const terms = [...new Set(q.split(/\s+/))];
+    if (terms.length === 1) return this.buildQuickSearch(q, libraryIds);
+
+    // Use one likely selective, indexable term to narrow the candidates. Checking the rest through
+    // one correlated predicate keeps the query plan bounded even when a search contains many words.
+    const byLength = terms.toSorted((a, b) => b.length - a.length);
+    const anchor = byLength.find((term) => TRIGRAM_TERM.test(term)) ?? byLength[0];
+    const remaining = terms.filter((term) => term !== anchor).map(buildSearchPattern);
+    const termMatches = this.buildSearchPredicate(sql`search_terms.pattern`, libraryIds, false);
+    return and(
+      this.buildQuickSearch(anchor, libraryIds),
+      sql`not exists (
+        select 1 from unnest(${sql.param(remaining)}::text[]) as search_terms(pattern)
+        where (${termMatches}) is not true
+      )`,
+    )!;
+  }
+
+  private buildSearchPredicate(pattern: string | SQL, libraryIds: number[], useTrigramSearch: boolean): SQL {
     const metadataPredicates = [
       accentInsensitiveIlike(bookMetadata.title, pattern),
       accentInsensitiveIlike(bookMetadata.subtitle, pattern),
@@ -178,7 +224,14 @@ export class BookQueryBuilder {
 
   private groupToSql(node: GroupRule, depth: number, ctx: RuleContext): SQL {
     if (depth > 5) throw new BadRequestException('Filter nesting exceeds maximum depth of 5');
-    const clauses = node.rules.map((r) => (r.type === 'group' ? this.groupToSql(r, depth + 1, ctx) : this.ruleToSql(r, ctx)));
+    // A group's CAWPILE rules all read the same rating row, so they share one lookup.
+    const cawpileRules = node.rules.filter((r): r is Rule => r.type !== 'group' && isCawpileRuleField(r.field));
+    const clauses: SQL[] = [];
+    for (const r of node.rules) {
+      if (r.type === 'group') clauses.push(this.groupToSql(r, depth + 1, ctx));
+      else if (!isCawpileRuleField(r.field)) clauses.push(this.ruleToSql(r, ctx));
+      else if (r === cawpileRules[0]) clauses.push(...this.cawpileRulesToSql(cawpileRules, node.join, ctx.userId));
+    }
     return node.join === 'AND' ? and(...clauses)! : or(...clauses)!;
   }
 
@@ -205,13 +258,19 @@ export class BookQueryBuilder {
       case 'publishedDate':
         return this.publishedDateRuleToSql(operator, value as string | number, valueTo as string | number | undefined, timeZone);
       case 'publishedYear':
-        return this.numericRuleToSql(bookMetadata.publishedYear, operator, value as number, valueTo as number | undefined);
+        return this.numericRuleToSql(bookMetadata.publishedYear, operator, value as number, valueTo as number | undefined, integerColumnValue);
       case 'originalPublishedYear':
-        return this.numericRuleToSql(bookMetadata.originalPublishedYear, operator, value as number, valueTo as number | undefined);
+        return this.numericRuleToSql(
+          bookMetadata.originalPublishedYear,
+          operator,
+          value as number,
+          valueTo as number | undefined,
+          integerColumnValue,
+        );
       case 'seriesIndex':
         return this.seriesIndexRuleToSql(operator, value as string, valueTo as string | undefined);
       case 'pageCount':
-        return this.numericRuleToSql(bookMetadata.pageCount, operator, value as number, valueTo as number | undefined);
+        return this.numericRuleToSql(bookMetadata.pageCount, operator, value as number, valueTo as number | undefined, integerColumnValue);
       case 'rating':
         if (userId === undefined) throw new BadRequestException('rating filter requires an authenticated user');
         return this.ratingRuleToSql(operator, value as number | undefined, valueTo as number | undefined, userId);
@@ -259,6 +318,7 @@ export class BookQueryBuilder {
           operator,
           value as number,
           valueTo as number | undefined,
+          integerColumnValue,
         );
       case 'addedAt':
         return this.dateRuleToSql(operator, value as string | number, valueTo as string | undefined);
@@ -276,7 +336,7 @@ export class BookQueryBuilder {
       case 'isbn':
         return this.isbnRuleToSql(operator, value as string | undefined);
       case 'metadataScore':
-        return this.numericRuleToSql(bookMetadata.metadataScore, operator, value as number, valueTo as number | undefined);
+        return this.numericRuleToSql(bookMetadata.metadataScore, operator, value as number, valueTo as number | undefined, integerColumnValue);
       case 'cover':
         return this.coverRuleToSql(operator);
       case 'audioCover':
@@ -330,31 +390,37 @@ export class BookQueryBuilder {
     }
   }
 
-  private numericRuleToSql(col: AnyColumn | SQL, operator: string, value?: number, valueTo?: number): SQL {
+  private numericRuleToSql(
+    col: AnyColumn | SQL,
+    operator: string,
+    value?: number,
+    valueTo?: number,
+    bind: (value: number) => number | SQL = plainValue,
+  ): SQL {
     const expression = col as SQL;
     switch (operator) {
       case 'eq':
         this.assertNumber(value, operator, 'value');
-        return eq(expression, value!);
+        return eq(expression, bind(value!));
       case 'notEq':
         this.assertNumber(value, operator, 'value');
-        return ne(expression, value!);
+        return ne(expression, bind(value!));
       case 'gt':
         this.assertNumber(value, operator, 'value');
-        return gt(expression, value!);
+        return gt(expression, bind(value!));
       case 'gte':
         this.assertNumber(value, operator, 'value');
-        return gte(expression, value!);
+        return gte(expression, bind(value!));
       case 'lt':
         this.assertNumber(value, operator, 'value');
-        return lt(expression, value!);
+        return lt(expression, bind(value!));
       case 'lte':
         this.assertNumber(value, operator, 'value');
-        return lte(expression, value!);
+        return lte(expression, bind(value!));
       case 'between':
         this.assertNumber(value, operator, 'value');
         this.assertNumber(valueTo, operator, 'valueTo');
-        return and(gte(expression, value!), lte(expression, valueTo!))!;
+        return and(gte(expression, bind(value!)), lte(expression, bind(valueTo!)))!;
       case 'isEmpty':
         return isNull(expression);
       case 'isNotEmpty':
@@ -556,32 +622,102 @@ export class BookQueryBuilder {
     switch (operator) {
       case 'eq':
         this.assertNumber(value, operator, 'value');
-        return sql`${ratingExpr} = ${value!}`;
+        return sql`${ratingExpr} = ${integerColumnValue(value!)}`;
       case 'notEq':
         this.assertNumber(value, operator, 'value');
-        return sql`${ratingExpr} <> ${value!}`;
+        return sql`${ratingExpr} <> ${integerColumnValue(value!)}`;
       case 'gt':
         this.assertNumber(value, operator, 'value');
-        return sql`${ratingExpr} > ${value!}`;
+        return sql`${ratingExpr} > ${integerColumnValue(value!)}`;
       case 'gte':
         this.assertNumber(value, operator, 'value');
-        return sql`${ratingExpr} >= ${value!}`;
+        return sql`${ratingExpr} >= ${integerColumnValue(value!)}`;
       case 'lt':
         this.assertNumber(value, operator, 'value');
-        return sql`${ratingExpr} < ${value!}`;
+        return sql`${ratingExpr} < ${integerColumnValue(value!)}`;
       case 'lte':
         this.assertNumber(value, operator, 'value');
-        return sql`${ratingExpr} <= ${value!}`;
+        return sql`${ratingExpr} <= ${integerColumnValue(value!)}`;
       case 'between':
         this.assertNumber(value, operator, 'value');
         this.assertNumber(valueTo, operator, 'valueTo');
-        return sql`${ratingExpr} >= ${value!} and ${ratingExpr} <= ${valueTo!}`;
+        return sql`${ratingExpr} >= ${integerColumnValue(value!)} and ${ratingExpr} <= ${integerColumnValue(valueTo!)}`;
       case 'isEmpty':
         return sql`${ratingExpr} is null`;
       case 'isNotEmpty':
         return sql`${ratingExpr} is not null`;
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for numeric field`);
+    }
+  }
+
+  /**
+   * One group's CAWPILE rules against the reader's own book-level rating row. The comparisons go into
+   * a single EXISTS joined by the group's own join, which Postgres runs as a semi-join over the reader's
+   * rated books, and a book without scores never matches one, `notEq` included. `isEmpty` is the one
+   * rule a book without a row satisfies, so it stays a separate NOT EXISTS.
+   */
+  private cawpileRulesToSql(rules: Rule[], join: GroupRule['join'], userId: number | undefined): SQL[] {
+    if (userId === undefined) throw new BadRequestException(`${rules[0]!.field} filter requires an authenticated user`);
+    const existsRating = (condition: SQL) => {
+      const sq = this.db
+        .select({ one: sql`1` })
+        .from(userBookRatings)
+        .where(and(eq(userBookRatings.bookId, books.id), eq(userBookRatings.userId, userId), condition)!);
+      return sql`exists (${sq})`;
+    };
+
+    const matches: SQL[] = [];
+    let unscored = false;
+    for (const rule of rules) {
+      if (rule.operator === 'isEmpty' && rule.field !== 'cawpileKind') unscored = true;
+      else matches.push(this.cawpileMatchSql(rule));
+    }
+
+    const clauses: SQL[] = [];
+    if (matches.length > 0) clauses.push(existsRating(join === 'AND' ? and(...matches)! : or(...matches)!));
+    // The variant and the seven scores are null together, so one null test stands for every field.
+    if (unscored) clauses.push(not(existsRating(isNotNull(userBookRatings.cawpileScoreTenths))));
+    return clauses;
+  }
+
+  private cawpileMatchSql(rule: Rule): SQL {
+    const { field, operator, value, valueTo } = rule;
+    if (field === 'cawpileKind') {
+      if (operator !== 'eq' && operator !== 'notEq') throw new BadRequestException(`Invalid operator '${operator}' for ${field} field`);
+      if (!isCawpileVariant(value)) throw new BadRequestException(`Operator '${operator}' requires 'fiction' or 'nonfiction'`);
+      return operator === 'eq' ? eq(userBookRatings.cawpileVariant, value) : ne(userBookRatings.cawpileVariant, value);
+    }
+
+    const slot = cawpileSlotOfField(field);
+    const column = slot ? userBookRatings[CAWPILE_SLOT_FIELDS[slot]] : userBookRatings.cawpileScoreTenths;
+    const stored = (input: unknown, name: string): number => {
+      if (slot) {
+        if (!isCawpileSlotRuleValue(input)) throw new BadRequestException(`Operator '${operator}' requires a whole number from 1 to 10 as ${name}`);
+        return input;
+      }
+      if (!isCawpileScoreRuleValue(input)) throw new BadRequestException(`Operator '${operator}' requires a score from 1 to 10 as ${name}`);
+      return cawpileScoreTenths(input);
+    };
+    switch (operator) {
+      case 'eq':
+        return eq(column, stored(value, 'value'));
+      case 'notEq':
+        return ne(column, stored(value, 'value'));
+      case 'gt':
+        return gt(column, stored(value, 'value'));
+      case 'gte':
+        return gte(column, stored(value, 'value'));
+      case 'lt':
+        return lt(column, stored(value, 'value'));
+      case 'lte':
+        return lte(column, stored(value, 'value'));
+      case 'between':
+        return and(gte(column, stored(value, 'value')), lte(column, stored(valueTo, 'valueTo')))!;
+      case 'isNotEmpty':
+        return isNotNull(column);
+      default:
+        throw new BadRequestException(`Invalid operator '${operator}' for ${field} field`);
     }
   }
 
@@ -605,29 +741,30 @@ export class BookQueryBuilder {
       return sql`exists (${sq})`;
     };
 
+    const bind = field === 'communityRatingCount' ? integerColumnValue : plainValue;
     switch (operator) {
       case 'eq':
         this.assertNumber(value, operator, 'value');
-        return existsCommunityRating(eq(metricColumn, value!));
+        return existsCommunityRating(eq(metricColumn, bind(value!)));
       case 'notEq':
         this.assertNumber(value, operator, 'value');
-        return existsCommunityRating(ne(metricColumn, value!));
+        return existsCommunityRating(ne(metricColumn, bind(value!)));
       case 'gt':
         this.assertNumber(value, operator, 'value');
-        return existsCommunityRating(gt(metricColumn, value!));
+        return existsCommunityRating(gt(metricColumn, bind(value!)));
       case 'gte':
         this.assertNumber(value, operator, 'value');
-        return existsCommunityRating(gte(metricColumn, value!));
+        return existsCommunityRating(gte(metricColumn, bind(value!)));
       case 'lt':
         this.assertNumber(value, operator, 'value');
-        return existsCommunityRating(lt(metricColumn, value!));
+        return existsCommunityRating(lt(metricColumn, bind(value!)));
       case 'lte':
         this.assertNumber(value, operator, 'value');
-        return existsCommunityRating(lte(metricColumn, value!));
+        return existsCommunityRating(lte(metricColumn, bind(value!)));
       case 'between':
         this.assertNumber(value, operator, 'value');
         this.assertNumber(valueTo, operator, 'valueTo');
-        return existsCommunityRating(and(gte(metricColumn, value!), lte(metricColumn, valueTo!))!);
+        return existsCommunityRating(and(gte(metricColumn, bind(value!)), lte(metricColumn, bind(valueTo!)))!);
       case 'isEmpty':
         return not(existsCommunityRating(isNotNull(metricColumn)));
       case 'isNotEmpty':
@@ -888,7 +1025,7 @@ export class BookQueryBuilder {
         if (days! < 0) throw new BadRequestException(`Operator '${operator}' requires a non-negative value`);
         const wholeDays = Math.floor(days!);
         const shiftDays = wholeDays > 0 ? wholeDays - 1 : 0;
-        return sql`${dateExpr} >= (timezone(${timeZone}, now())::date - ${shiftDays}::int)`;
+        return sql`${dateExpr} >= (timezone(${postgresTimeZone(timeZone)}, now())::date - ${shiftDays}::int)`;
       }
       case 'moreThanAgo': {
         const days = typeof value === 'string' ? Number(value) : value;
@@ -896,7 +1033,7 @@ export class BookQueryBuilder {
         if (days! < 0) throw new BadRequestException(`Operator '${operator}' requires a non-negative value`);
         const wholeDays = Math.floor(days!);
         const shiftDays = wholeDays > 0 ? wholeDays - 1 : 0;
-        return sql`${dateExpr} < (timezone(${timeZone}, now())::date - ${shiftDays}::int)`;
+        return sql`${dateExpr} < (timezone(${postgresTimeZone(timeZone)}, now())::date - ${shiftDays}::int)`;
       }
       case 'isEmpty':
         return sql`${dateExpr} is null`;
@@ -941,7 +1078,7 @@ export class BookQueryBuilder {
         if (days! < 0) throw new BadRequestException(`Operator '${operator}' requires a non-negative value`);
         const wholeDays = Math.floor(days!);
         const shiftDays = wholeDays > 0 ? wholeDays - 1 : 0;
-        return sql`${dateExpr} >= (timezone(${timeZone}, now())::date - ${shiftDays}::int)`;
+        return sql`${dateExpr} >= (timezone(${postgresTimeZone(timeZone)}, now())::date - ${shiftDays}::int)`;
       }
       case 'moreThanAgo': {
         const days = typeof value === 'string' ? Number(value) : value;
@@ -949,7 +1086,7 @@ export class BookQueryBuilder {
         if (days! < 0) throw new BadRequestException(`Operator '${operator}' requires a non-negative value`);
         const wholeDays = Math.floor(days!);
         const shiftDays = wholeDays > 0 ? wholeDays - 1 : 0;
-        return sql`${dateExpr} < (timezone(${timeZone}, now())::date - ${shiftDays}::int)`;
+        return sql`${dateExpr} < (timezone(${postgresTimeZone(timeZone)}, now())::date - ${shiftDays}::int)`;
       }
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for ${fieldLabel} field`);
@@ -958,7 +1095,7 @@ export class BookQueryBuilder {
 
   private readStatusDateExpr(field: 'startedAt' | 'finishedAt', userId: number, timeZone: string): SQL {
     const column = field === 'startedAt' ? userBookStatus.startedAt : userBookStatus.finishedAt;
-    return sql`(SELECT (${column} AT TIME ZONE ${timeZone})::date FROM ${userBookStatus} WHERE ${userBookStatus.bookId} = ${books.id} AND ${userBookStatus.userId} = ${userId})`;
+    return sql`(SELECT (${column} AT TIME ZONE ${postgresTimeZone(timeZone)})::date FROM ${userBookStatus} WHERE ${userBookStatus.bookId} = ${books.id} AND ${userBookStatus.userId} = ${userId})`;
   }
 
   private parseDateKey(value: string | number | undefined, operator: string, key: 'value' | 'valueTo', timeZone: string): string {
@@ -1127,6 +1264,7 @@ export class BookQueryBuilder {
           case when ${isCompleted} then true else false end as is_completed
         from ${books} b
         inner join ${bookMetadata} m on m.book_id = b.id
+        inner join ${bookSeries} bs on bs.id = m.series_id and bs.kind = 'books'
         left join ${bookFiles} bf on bf.id = b.primary_file_id
         left join ${readingProgress} rp on rp.book_file_id = bf.id and rp.user_id = ${userId}
         left join ${audiobookProgress} ab on ab.book_id = b.id and ab.user_id = ${userId}
@@ -1342,7 +1480,7 @@ export class BookQueryBuilder {
   }
 
   static buildCollapseOrderBy(sort: SortSpec[], userId: number, customFieldTypes?: CustomMetadataFieldTypeMap, context?: BookSortContext): SQL {
-    if (sort.length === 0) return sql`sort_title ASC NULLS LAST, r.id ASC`;
+    if (sort.length === 0) return sql`sort_title COLLATE "C" ASC NULLS LAST, r.id ASC`;
 
     if (!Number.isSafeInteger(userId)) throw new BadRequestException('Invalid userId for collapse order');
     const safeUserId = String(Math.trunc(userId));
@@ -1365,13 +1503,13 @@ export class BookQueryBuilder {
       }
       switch (field) {
         case 'title':
-          parts.push(`sort_title ${D} NULLS LAST`);
+          parts.push(`sort_title COLLATE "C" ${D} NULLS LAST`);
           break;
         // sort_series is NULL for standalone books, so series stacks lead in both directions
         // and the standalones that follow are ordered by title.
         case 'series':
-          parts.push(`sort_series ${D} NULLS LAST`);
-          parts.push(`sort_title ${D} NULLS LAST`);
+          parts.push(`sort_series COLLATE "C" ${D} NULLS LAST`);
+          parts.push(`sort_title COLLATE "C" ${D} NULLS LAST`);
           break;
         case 'addedAt':
           parts.push(`sort_added_at ${D} NULLS LAST`);
@@ -1382,12 +1520,9 @@ export class BookQueryBuilder {
           parts.push(`sort_collection_position ${D} NULLS LAST`);
           break;
         case 'seriesIndex':
-          parts.push(`${seriesUnitRankSql('series_unit')} ${D}`);
-          parts.push(`${seriesVolumeSortKeySql('series_volume_index')} ${D}`);
-          parts.push(`${seriesIndexSortKeySql('series_index')} ${D} NULLS LAST`);
-          parts.push(`series_index COLLATE "C" ${D} NULLS LAST`);
+          parts.push(seriesIndexOrderBySql(null, D));
           if (!sort.some((s) => s.field === 'series')) {
-            parts.push(`sort_title ${D} NULLS LAST`);
+            parts.push(`sort_title COLLATE "C" ${D} NULLS LAST`);
           }
           break;
         case 'publishedYear':
@@ -1401,6 +1536,17 @@ export class BookQueryBuilder {
           break;
         case 'rating':
           parts.push(`rating ${D} NULLS LAST`);
+          break;
+        // Projected from the reader's rating row by both collapsed representatives CTEs.
+        case 'cawpileScore':
+        case 'cawpileC':
+        case 'cawpileA':
+        case 'cawpileW':
+        case 'cawpileP':
+        case 'cawpileI':
+        case 'cawpileL':
+        case 'cawpileE':
+          parts.push(`r.${cawpileSortColumn(field)} ${D} NULLS LAST`);
           break;
         case 'publisher':
           parts.push(`publisher ${D} NULLS LAST`);
@@ -1453,7 +1599,7 @@ export class BookQueryBuilder {
           break;
       }
     }
-    if (parts.length === 0) parts.push('sort_title ASC NULLS LAST');
+    if (parts.length === 0) parts.push('sort_title COLLATE "C" ASC NULLS LAST');
     parts.push('r.id ASC');
     return sql.join(
       parts.map((part) => (typeof part === 'string' ? sql.raw(part) : part)),

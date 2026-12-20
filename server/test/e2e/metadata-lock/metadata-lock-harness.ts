@@ -10,7 +10,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { Test } from '@nestjs/testing';
 import { and, count, eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { DEFAULT_FORMAT_PRIORITY, MetadataProviderKey } from '@bookorbit/types';
+import { DEFAULT_FORMAT_PRIORITY, MetadataProviderKey, type CoverMedium } from '@bookorbit/types';
 
 import { AppModule } from '../../../src/app.module';
 import { GlobalExceptionFilter } from '../../../src/common/filters/http-exception.filter';
@@ -367,11 +367,12 @@ export async function uploadBookCover(
   buffer: Buffer,
   fileName = 'cover.png',
   contentType = 'image/png',
+  medium?: CoverMedium,
 ) {
   const { body, boundary } = buildMultipartBody(fileName, buffer, contentType);
   return ctx.app.inject({
     method: 'POST',
-    url: `/api/v1/books/${bookId}/cover`,
+    url: `/api/v1/books/${bookId}/cover${medium ? `?medium=${medium}` : ''}`,
     headers: {
       ...authHeader(ctx.adminToken),
       'content-type': `multipart/form-data; boundary=${boundary}`,

@@ -498,6 +498,111 @@ describe('RequestIndexersPanel', () => {
       expect(toastMock.success).toHaveBeenCalledWith('Updated Demo Tracker to 2.5.0.')
     })
 
+    describe('updating one plugin from its own row', () => {
+      const usingPlugin = indexer({ adapterType: 'demo-tracker', name: 'A tracker' })
+      const status = (overrides: Record<string, unknown> = {}) => ({
+        type: 'demo-tracker',
+        currentVersion: '2.4.1',
+        latestVersion: '2.4.1',
+        state: 'current',
+        autoUpdate: false,
+        ...overrides,
+      })
+
+      it('says when the plugin was last checked', async () => {
+        const threeHoursAgo = new Date(Date.now() - 3 * 3_600_000).toISOString()
+        const wrapper = await mountPanel({
+          indexers: [usingPlugin],
+          adapters: [descriptor(), PLUGIN],
+          pluginUpdates: [status({ checkedAt: threeHoursAgo })],
+        })
+
+        expect(wrapper.text()).toContain('Up to date')
+        expect(wrapper.text()).toContain('Checked 3 hours ago')
+      })
+
+      it('checks only that plugin and reports a newer version without installing it', async () => {
+        const wrapper = await mountPanel({ indexers: [usingPlugin], adapters: [descriptor(), PLUGIN], pluginUpdates: [status()] })
+        apiMock.mockClear()
+        apiMock.mockResolvedValue(response(status({ latestVersion: '2.5.0', state: 'available', checkedAt: new Date().toISOString() })))
+
+        await clickInPanel(wrapper, 'Check now')
+
+        expect(apiMock).toHaveBeenCalledTimes(1)
+        expect(apiMock).toHaveBeenCalledWith(`${PATH}/plugins/demo-tracker/update/check`, expect.objectContaining({ method: 'POST' }))
+        expect(wrapper.text()).toContain('Version 2.5.0 available')
+        expect(wrapper.text()).toContain('Checked this minute')
+        expect(toastMock.success).toHaveBeenCalledWith('Version 2.5.0 of Demo Tracker is available.')
+      })
+
+      it('says so when the check finds nothing newer', async () => {
+        const wrapper = await mountPanel({ indexers: [usingPlugin], adapters: [descriptor(), PLUGIN], pluginUpdates: [status()] })
+        apiMock.mockResolvedValue(response(status({ checkedAt: new Date().toISOString() })))
+
+        await clickInPanel(wrapper, 'Check now')
+
+        expect(toastMock.success).toHaveBeenCalledWith('Demo Tracker is up to date.')
+      })
+
+      it('reports a failed check with the reason the server gave', async () => {
+        const wrapper = await mountPanel({ indexers: [usingPlugin], adapters: [descriptor(), PLUGIN], pluginUpdates: [status()] })
+        apiMock.mockResolvedValue(response(status({ state: 'failed', error: 'the update server redirected more than 3 times' })))
+
+        await clickInPanel(wrapper, 'Check now')
+
+        expect(toastMock.error).toHaveBeenCalledWith('the update server redirected more than 3 times')
+        expect(wrapper.text()).toContain('Update check failed')
+      })
+
+      it('installs the latest update in one click and refreshes the plugin list', async () => {
+        const wrapper = await mountPanel({
+          indexers: [usingPlugin],
+          adapters: [descriptor(), PLUGIN],
+          pluginUpdates: [status({ latestVersion: '2.5.0', state: 'available' })],
+        })
+        apiMock.mockClear()
+        apiMock.mockImplementation((url: string, init?: RequestInit) => {
+          if (url.endsWith('/plugins/demo-tracker/update/latest') && init?.method === 'POST') {
+            return Promise.resolve(response(status({ currentVersion: '2.5.0', latestVersion: '2.5.0', checkedAt: new Date().toISOString() })))
+          }
+          if (url.endsWith('/plugins/updates'))
+            return Promise.resolve(response({ updates: [status({ currentVersion: '2.5.0', latestVersion: '2.5.0' })] }))
+          if (url.endsWith('/adapters')) return Promise.resolve(response({ adapters: [descriptor(), PLUGIN], pluginFailures: [] }))
+          return Promise.resolve(response({ indexers: [usingPlugin], encryptionConfigured: true }))
+        })
+
+        await clickInPanel(wrapper, 'Install 2.5.0')
+
+        expect(apiMock).toHaveBeenCalledWith(`${PATH}/plugins/demo-tracker/update/latest`, expect.objectContaining({ method: 'POST' }))
+        expect(apiMock).not.toHaveBeenCalledWith(`${PATH}/plugins/demo-tracker/update/inspect`, expect.anything())
+        expect(toastMock.success).toHaveBeenCalledWith('Updated Demo Tracker to 2.5.0.')
+        expect(wrapper.text()).toContain('Up to date')
+      })
+
+      it('offers check and install while the plugin is current', async () => {
+        const wrapper = await mountPanel({ indexers: [usingPlugin], adapters: [descriptor(), PLUGIN], pluginUpdates: [status()] })
+        apiMock.mockResolvedValue(response(status({ checkedAt: new Date().toISOString() })))
+
+        await clickInPanel(wrapper, 'Check and install')
+
+        expect(apiMock).toHaveBeenCalledWith(`${PATH}/plugins/demo-tracker/update/latest`, expect.objectContaining({ method: 'POST' }))
+        expect(toastMock.success).toHaveBeenCalledWith('Demo Tracker is up to date.')
+        expect(toastMock.success).not.toHaveBeenCalledWith(expect.stringContaining('Updated'))
+      })
+
+      it('shows neither button for a plugin without a signed update channel', async () => {
+        const wrapper = await mountPanel({
+          indexers: [usingPlugin],
+          adapters: [descriptor(), { ...PLUGIN, updateable: false }],
+          pluginUpdates: [],
+        })
+
+        const names = wrapper.findAll('button').map((button) => nameOf(button.element as HTMLButtonElement))
+        expect(names.some((name) => name.includes('Check now'))).toBe(false)
+        expect(names.some((name) => name.includes('Check and install'))).toBe(false)
+      })
+    })
+
     it('requires an explicit per-plugin opt-in for automatic signed updates', async () => {
       const status = {
         type: 'demo-tracker',
@@ -753,6 +858,55 @@ describe('RequestIndexersPanel', () => {
       const sheetNames = [...sheet().querySelectorAll('button')].map(nameOf)
       expect(sheetNames).toContain('Delete source')
       expect(sheetNames).not.toContain('Delete plugin')
+    })
+  })
+
+  describe('the account behind a source', () => {
+    const REPORTING = descriptor({ ...PLUGIN, reportsAccount: true })
+    const TRACKER = indexer({ id: 9, adapterType: 'demo-tracker', name: 'A tracker' })
+
+    async function openWithAccount(options: { adapters: IndexerAdapterDescriptor[]; indexers: IndexerItem[] }) {
+      const wrapper = await mountPanel(options)
+      const base = apiMock.getMockImplementation()!
+      apiMock.mockImplementation((url: string, init?: RequestInit) =>
+        url.endsWith('/account')
+          ? Promise.resolve(
+              response({
+                className: 'Power User',
+                vipUntil: null,
+                ratio: 2,
+                bonusPoints: 10,
+                freeleechTokens: 1,
+                unsatisfied: { count: 3, limit: 50 },
+                checkedAt: '2026-08-19T00:00:00.000Z',
+              }),
+            )
+          : base(url, init),
+      )
+      await clickInPanel(wrapper, 'Edit A tracker')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('reads the account when the editor opens a source whose plugin reports one', async () => {
+      await openWithAccount({ adapters: [descriptor(), REPORTING], indexers: [TRACKER] })
+
+      expect(apiMock).toHaveBeenCalledWith(`${PATH}/9/account`)
+      expect(sheet().querySelector('[data-indexer-account]')?.textContent).toContain('Power User')
+    })
+
+    it('asks nothing of a plugin that does not report an account', async () => {
+      await openWithAccount({ adapters: [descriptor(), PLUGIN], indexers: [TRACKER] })
+
+      expect(apiMock).not.toHaveBeenCalledWith(`${PATH}/9/account`)
+      expect(sheet().querySelector('[data-indexer-account]')).toBeNull()
+    })
+
+    /** Without a credential there is no account to read, and the source would only say so. */
+    it('asks nothing of a source with no credential saved', async () => {
+      await openWithAccount({ adapters: [descriptor(), REPORTING], indexers: [{ ...TRACKER, hasCredential: false }] })
+
+      expect(apiMock).not.toHaveBeenCalledWith(`${PATH}/9/account`)
     })
   })
 
