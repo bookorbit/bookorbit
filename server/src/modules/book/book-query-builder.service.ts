@@ -79,6 +79,7 @@ import {
 type Db = NodePgDatabase<typeof schema>;
 
 const INTEGER_MAX = 2_147_483_647;
+const TRIGRAM_TERM = /[\p{L}\p{N}]{3}/u;
 
 /**
  * A rule value compared with an integer column. Postgres types a bare parameter from the integer it
@@ -116,6 +117,7 @@ export class BookQueryBuilder {
       implicitLibraryId?: number;
       userId?: number;
       q?: string;
+      matchAllTerms?: boolean;
       timeZone?: string;
       contentFilters?: ContentFilterRules;
     },
@@ -143,9 +145,10 @@ export class BookQueryBuilder {
       );
     }
 
-    if (ctx.q?.trim()) {
+    const q = ctx.q?.trim();
+    if (q) {
       const searchLibraryIds = ctx.implicitLibraryId === undefined ? ctx.accessibleLibraryIds : [ctx.implicitLibraryId];
-      clauses.push(this.buildQuickSearch(ctx.q.trim(), searchLibraryIds));
+      clauses.push(ctx.matchAllTerms ? this.buildAllTermsSearch(q, searchLibraryIds) : this.buildQuickSearch(q, searchLibraryIds));
     }
 
     if (ctx.contentFilters) {
@@ -156,10 +159,30 @@ export class BookQueryBuilder {
   }
 
   buildQuickSearch(q: string, libraryIds: number[]): SQL {
-    const pattern = buildSearchPattern(q);
     // Unanchored patterns without a run of three word characters can scan the entire trigram index.
-    const useTrigramSearch = /[\p{L}\p{N}]{3}/u.test(q);
+    return this.buildSearchPredicate(buildSearchPattern(q), libraryIds, TRIGRAM_TERM.test(q));
+  }
 
+  private buildAllTermsSearch(q: string, libraryIds: number[]): SQL {
+    const terms = [...new Set(q.split(/\s+/))];
+    if (terms.length === 1) return this.buildQuickSearch(q, libraryIds);
+
+    // Use one likely selective, indexable term to narrow the candidates. Checking the rest through
+    // one correlated predicate keeps the query plan bounded even when a search contains many words.
+    const byLength = terms.toSorted((a, b) => b.length - a.length);
+    const anchor = byLength.find((term) => TRIGRAM_TERM.test(term)) ?? byLength[0];
+    const remaining = terms.filter((term) => term !== anchor).map(buildSearchPattern);
+    const termMatches = this.buildSearchPredicate(sql`search_terms.pattern`, libraryIds, false);
+    return and(
+      this.buildQuickSearch(anchor, libraryIds),
+      sql`not exists (
+        select 1 from unnest(${sql.param(remaining)}::text[]) as search_terms(pattern)
+        where (${termMatches}) is not true
+      )`,
+    )!;
+  }
+
+  private buildSearchPredicate(pattern: string | SQL, libraryIds: number[], useTrigramSearch: boolean): SQL {
     const metadataPredicates = [
       accentInsensitiveIlike(bookMetadata.title, pattern),
       accentInsensitiveIlike(bookMetadata.subtitle, pattern),

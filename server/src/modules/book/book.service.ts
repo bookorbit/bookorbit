@@ -1329,7 +1329,7 @@ export class BookService {
     };
   }
 
-  async globalQuery(user: RequestUser, query: BookQuery): Promise<BooksPage> {
+  async globalQuery(user: RequestUser, query: BookQuery, matchAllTerms = false): Promise<BooksPage> {
     this.assertPaginationWindow(query.pagination.page, query.pagination.size);
     const accessibleLibraryIds = await this.libraryService.findAccessibleLibraryIds(user);
     const timeZone = this.resolveUserTimeZone(user);
@@ -1337,6 +1337,7 @@ export class BookService {
       accessibleLibraryIds,
       userId: user.id,
       q: query.q,
+      ...(matchAllTerms ? { matchAllTerms } : {}),
       timeZone,
       contentFilters: this.isSuperuser(user) ? undefined : user.contentFilters,
     });

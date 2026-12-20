@@ -12140,6 +12140,7 @@
       "fulfilSearchBooks": "Search your library by title or author",
       "fulfilSearchDock": "Search the Library Dock by file name",
       "fulfilSearching": "Searching...",
+      "fulfilSearchFailed": "Could not load search results.",
       "fulfilNoResults": "Nothing matched. Try a different search.",
       "errors": {
         "notFound": "That request no longer exists.",

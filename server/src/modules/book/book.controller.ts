@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  DefaultValuePipe,
   Delete,
   ForbiddenException,
   Get,
@@ -12,6 +13,7 @@ import {
   Logger,
   NotFoundException,
   Param,
+  ParseBoolPipe,
   ParseIntPipe,
   Patch,
   Post,
@@ -161,8 +163,12 @@ export class BookController {
 
   @Post('query')
   @KeyReadSafe()
-  globalQuery(@Body(BookQueryPipe) query: BookQuery, @CurrentUser() user: RequestUser) {
-    return this.bookService.globalQuery(user, query);
+  globalQuery(
+    @Body(BookQueryPipe) query: BookQuery,
+    @CurrentUser() user: RequestUser,
+    @Query('matchAllTerms', new DefaultValuePipe(false), ParseBoolPipe) matchAllTerms: boolean,
+  ) {
+    return this.bookService.globalQuery(user, query, matchAllTerms);
   }
 
   @Post('bulk-refresh-metadata')

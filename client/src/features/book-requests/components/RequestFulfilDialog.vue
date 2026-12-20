@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { BookOpen, FileText, Headphones, Images, Loader2, Search } from '@lucide/vue'
 import { getBookMediaProfile, type BookCard, type BookDockFile } from '@bookorbit/types'
+import PaginationNav from '@/components/PaginationNav.vue'
 import { Button } from '@/components/ui/button'
 import BookCoverImage from '@/features/book/components/BookCoverImage.vue'
 import { formatBytes } from '@/lib/formatting'
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const picker = useFulfilmentPicker()
+const results = useTemplateRef('results')
 
 const libraryResults = computed(() =>
   picker.books.value.map((book) => {
@@ -37,12 +39,13 @@ const libraryResults = computed(() =>
 const hasResults = computed(() => (picker.source.value === 'book' ? libraryResults.value.length > 0 : picker.dockFiles.value.length > 0))
 const hasSearched = computed(() => picker.query.value.trim() !== '')
 
-/** Every opening starts from nothing: a choice made for one request must not close another. */
+watch(() => props.open, picker.reset)
 watch(
-  () => props.open,
-  (open) => {
-    if (open) picker.reset()
+  [picker.books, picker.dockFiles],
+  () => {
+    if (results.value) results.value.scrollTop = 0
   },
+  { flush: 'post' },
 )
 
 function handleOpenChange(open: boolean) {
@@ -60,6 +63,10 @@ function handleConfirm() {
 
 function handleQuery(event: Event) {
   picker.search((event.target as HTMLInputElement).value)
+}
+
+function handlePageChange(page: number) {
+  if (!props.busy) picker.goToPage(page)
 }
 
 function selectBookSource() {
@@ -132,10 +139,14 @@ function dockFileMeta(file: BookDockFile): string {
           />
         </div>
 
-        <div class="mt-3 min-h-0 flex-1 overflow-y-auto">
-          <p v-if="picker.searching.value" role="status" class="text-sm text-muted-foreground">{{ t('bookRequests.detail.fulfilSearching') }}</p>
+        <p v-if="picker.searching.value" role="status" class="mt-3 text-sm text-muted-foreground">{{ t('bookRequests.detail.fulfilSearching') }}</p>
 
-          <p v-else-if="hasSearched && !hasResults" role="status" class="text-sm text-muted-foreground">
+        <div ref="results" class="mt-3 min-h-0 flex-1 overflow-y-auto" :aria-busy="picker.searching.value">
+          <p
+            v-if="hasSearched && !hasResults && !picker.searching.value && picker.failedPage.value === null"
+            role="status"
+            class="text-sm text-muted-foreground"
+          >
             {{ t('bookRequests.detail.fulfilNoResults') }}
           </p>
 
@@ -198,9 +209,23 @@ function dockFileMeta(file: BookDockFile): string {
           </ul>
         </div>
 
+        <div v-if="picker.failedPage.value !== null" class="mt-3 flex flex-wrap items-center gap-2">
+          <p role="alert" class="text-sm text-muted-foreground">{{ t('bookRequests.detail.fulfilSearchFailed') }}</p>
+          <Button variant="outline" size="sm" :disabled="busy" @click="picker.retrySearch">{{ t('common.retry') }}</Button>
+        </div>
+
+        <PaginationNav
+          v-if="picker.totalPages.value > 1"
+          class="mt-3"
+          :page="picker.page.value"
+          :total-pages="picker.totalPages.value"
+          :aria-disabled="busy || picker.searching.value"
+          @update:page="handlePageChange"
+        />
+
         <div class="mt-5 flex justify-end gap-2">
           <Button variant="outline" :disabled="busy" @click="handleCancel">{{ t('common.cancel') }}</Button>
-          <Button :disabled="busy || picker.selected.value === null" @click="handleConfirm">
+          <Button :disabled="busy || picker.searching.value || picker.selected.value === null" @click="handleConfirm">
             <Loader2 v-if="busy" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
             {{ t('bookRequests.actions.markFulfilled') }}
           </Button>
