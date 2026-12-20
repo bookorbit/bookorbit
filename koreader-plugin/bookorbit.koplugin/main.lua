@@ -287,6 +287,7 @@ function BookOrbit:setCustomHeader(name, value)
     headers[clean_name] = clean_value
     self.settings.custom_headers = headers
     G_reader_settings:flush()
+    self:refreshActiveCatalogApi(false)
     return clean_name, clean_value
 end
 
@@ -296,6 +297,7 @@ function BookOrbit:removeCustomHeader(name)
     headers[name] = nil
     self.settings.custom_headers = headers
     G_reader_settings:flush()
+    self:refreshActiveCatalogApi(false)
 end
 
 function BookOrbit:newClient()

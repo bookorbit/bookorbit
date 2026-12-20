@@ -18,6 +18,7 @@ local T = require("ffi/util").template
 local BoardMetrics = require("bookorbit_board_metrics")
 local BoardStore = require("bookorbit_board_store")
 local BoardUI = require("bookorbit_board_ui")
+local DialogUI = require("bookorbit_dialog_ui")
 local DownloadRoot = require("bookorbit_download_root")
 local MenuPage = require("bookorbit_menu_page")
 local MenuUI = require("bookorbit_menu_ui")
