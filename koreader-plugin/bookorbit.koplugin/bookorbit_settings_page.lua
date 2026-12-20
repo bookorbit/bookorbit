@@ -20,6 +20,7 @@ local BoardStore = require("bookorbit_board_store")
 local BoardUI = require("bookorbit_board_ui")
 local DialogUI = require("bookorbit_dialog_ui")
 local DownloadRoot = require("bookorbit_download_root")
+local HeadersFile = require("bookorbit_headers_file")
 local MenuPage = require("bookorbit_menu_page")
 local MenuUI = require("bookorbit_menu_ui")
 local Shortcut = require("bookorbit_shortcut")
@@ -497,6 +498,8 @@ local function headersBody(page, w, embedded)
         MenuUI.group(w, rows),
         space(nil, px(12)),
         text(_("Sent on every BookOrbit request (such as Cloudflare Access service tokens)."), { s = 13, col = INK.g3, w = w, lines = 3 }),
+        space(nil, px(8)),
+        text(T(_("Or put them in a file at %1, one Name: Value per line. File headers replace saved ones."), HeadersFile.path()), { s = 13, col = INK.g3, w = w, lines = 4 }),
     }
 end
 

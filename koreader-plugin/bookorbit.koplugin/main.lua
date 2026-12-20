@@ -35,6 +35,7 @@ local BookOrbitApi = require("bookorbit_api")
 local BookOrbitBookSync = require("bookorbit_book_sync")
 local BookOrbitCatalog = require("bookorbit_catalog")
 local BookOrbitChapterMap = require("bookorbit_chapter_map")
+local BookOrbitHeadersFile = require("bookorbit_headers_file")
 local BookOrbitHighlightSummary = require("bookorbit_highlight_summary")
 local BookOrbitLifecycleOutbox = require("bookorbit_lifecycle_outbox")
 local BookOrbitOpenAnnotationScheduler = require("bookorbit_open_annotation_scheduler")
@@ -270,7 +271,7 @@ function BookOrbit:apiOpts(background_requests)
         device_model = Device.model,
         plugin_version = PLUGIN_VERSION,
         background_requests = background_requests == true,
-        custom_headers = self.settings.custom_headers,
+        custom_headers = BookOrbitHeadersFile.merge(self.settings.custom_headers, BookOrbitHeadersFile.load()),
     }
 end
 

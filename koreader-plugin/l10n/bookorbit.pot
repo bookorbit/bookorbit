@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-20 21:38+0000\n"
+"POT-Creation-Date: 2026-12-20 22:09+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -4957,6 +4957,10 @@ msgstr ""
 
 #: bookorbit_settings_page.lua
 msgid "Sent on every BookOrbit request (such as Cloudflare Access service tokens)."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Or put them in a file at %1, one Name: Value per line. File headers replace saved ones."
 msgstr ""
 
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
