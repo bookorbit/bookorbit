@@ -13,6 +13,7 @@ import {
   ANNOTATION_COLOR_NAME_MAX_ENTRIES,
   ANNOTATION_COLOR_NAME_PREFERENCES_DEFAULTS,
   GLOW_TEXTURE_IDS,
+  MAX_BOOK_REQUEST_LIBRARY_SETUPS,
   MAX_SERVER_FONTS,
   STYLE_IDS,
   SUPPORTED_LOCALES,
@@ -108,7 +109,13 @@ const validCoverSearchPreferences: CoverSearchPreferences = {
   defaultProvider: 'itunes',
 };
 
-const validBookRequestPreferences: BookRequestPreferences = { defaultLanguage: 'de' };
+const validBookRequestPreferences: BookRequestPreferences = {
+  defaultLanguage: 'de',
+  librarySetups: [
+    { libraryId: 3, media: 'ebook', preferredFormats: { ebook: ['epub'] } },
+    { libraryId: 4, media: 'both', audiobookLibraryId: 9 },
+  ],
+};
 
 const repo = {
   findByCategory: vi.fn<
@@ -225,12 +232,12 @@ describe('UserPreferencesService', () => {
     expect(repo.merge).not.toHaveBeenCalled();
   });
 
-  it('getBookRequestPreferences returns no language when nothing was saved', async () => {
-    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: null });
+  it('getBookRequestPreferences returns no language and no setups when nothing was saved', async () => {
+    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: null, librarySetups: [] });
     expect(repo.findByCategory).toHaveBeenCalledWith(7, 'book-requests');
   });
 
-  it('getBookRequestPreferences returns the pinned language', async () => {
+  it('getBookRequestPreferences returns the pinned language and the library setups', async () => {
     repo.findByCategory.mockResolvedValueOnce({ data: validBookRequestPreferences });
 
     await expect(service.getBookRequestPreferences(7)).resolves.toEqual(validBookRequestPreferences);
@@ -239,12 +246,54 @@ describe('UserPreferencesService', () => {
   it('getBookRequestPreferences falls back safely when stored data is malformed', async () => {
     repo.findByCategory.mockResolvedValueOnce({ data: { defaultLanguage: 'klingon' } } as never);
 
-    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: null });
+    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: null, librarySetups: [] });
   });
 
-  it('upsertBookRequestPreferences saves a pinned language', async () => {
+  it('getBookRequestPreferences keeps what it can read when a language or a setup is unreadable', async () => {
+    const [setup] = validBookRequestPreferences.librarySetups;
+    repo.findByCategory.mockResolvedValueOnce({ data: { defaultLanguage: 'klingon', librarySetups: [setup] } } as never);
+    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: null, librarySetups: [setup] });
+
+    repo.findByCategory.mockResolvedValueOnce({
+      data: { defaultLanguage: 'de', librarySetups: [{ libraryId: 8, media: 'vinyl' }, setup, { ...setup, media: 'both' }] },
+    } as never);
+    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: 'de', librarySetups: [setup] });
+  });
+
+  it('upsertBookRequestPreferences saves the language and the setups', async () => {
     await expect(service.upsertBookRequestPreferences(11, { ...validBookRequestPreferences })).resolves.toBeUndefined();
-    expect(repo.upsert).toHaveBeenCalledWith(11, 'book-requests', validBookRequestPreferences);
+    expect(repo.merge).toHaveBeenCalledWith(11, 'book-requests', validBookRequestPreferences);
+  });
+
+  /** A client that knows only the language must not clear the setups, so a save writes what it names. */
+  it('upsertBookRequestPreferences writes only the fields it is given', async () => {
+    await service.upsertBookRequestPreferences(11, { defaultLanguage: 'fr' });
+    expect(repo.merge).toHaveBeenLastCalledWith(11, 'book-requests', { defaultLanguage: 'fr' });
+
+    await service.upsertBookRequestPreferences(11, { librarySetups: [] });
+    expect(repo.merge).toHaveBeenLastCalledWith(11, 'book-requests', { librarySetups: [] });
+    expect(repo.upsert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'two setups for one library',
+      [
+        { libraryId: 3, media: 'ebook' },
+        { libraryId: 3, media: 'both' },
+      ],
+    ],
+    ['an unknown medium', [{ libraryId: 3, media: 'comic' }]],
+    ['a format the medium cannot have', [{ libraryId: 3, media: 'ebook', preferredFormats: { ebook: ['m4b'] } }]],
+    ['a library id that is not one', [{ libraryId: 0, media: 'ebook' }]],
+    ['an unknown field', [{ libraryId: 3, media: 'ebook', name: 'Cooking' }]],
+    [
+      'more setups than the limit',
+      Array.from({ length: MAX_BOOK_REQUEST_LIBRARY_SETUPS + 1 }, (_, index) => ({ libraryId: index + 1, media: 'ebook' })),
+    ],
+  ])('upsertBookRequestPreferences rejects %s', async (_, librarySetups) => {
+    await expect(service.upsertBookRequestPreferences(11, { librarySetups })).rejects.toBeInstanceOf(BadRequestException);
+    expect(repo.merge).not.toHaveBeenCalled();
   });
 
   /**
@@ -255,7 +304,7 @@ describe('UserPreferencesService', () => {
   it('getBookRequestPreferences drops a destination pinned before the instance default existed', async () => {
     repo.findByCategory.mockResolvedValueOnce({ data: { defaultLibraryId: 4, defaultFolderId: 9, defaultLanguage: 'de' } } as never);
 
-    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: 'de' });
+    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: 'de', librarySetups: [] });
   });
 
   it('getBookRequestPreferences drops a per-medium destination too', async () => {
@@ -263,26 +312,26 @@ describe('UserPreferencesService', () => {
       data: { destinations: { ebook: { libraryId: 4, folderId: 9 } }, defaultLanguage: 'de' },
     } as never);
 
-    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: 'de' });
+    await expect(service.getBookRequestPreferences(7)).resolves.toEqual({ defaultLanguage: 'de', librarySetups: [] });
   });
 
   it('upsertBookRequestPreferences drops a destination a stale client still sends', async () => {
     await expect(service.upsertBookRequestPreferences(11, { defaultLibraryId: 4, defaultLanguage: 'de' })).resolves.toBeUndefined();
-    expect(repo.upsert).toHaveBeenCalledWith(11, 'book-requests', { defaultLanguage: 'de' });
+    expect(repo.merge).toHaveBeenCalledWith(11, 'book-requests', { defaultLanguage: 'de' });
   });
 
   it('upsertBookRequestPreferences rejects a language no release could be matched against', async () => {
     await expect(service.upsertBookRequestPreferences(11, { ...validBookRequestPreferences, defaultLanguage: 'klingon' })).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    expect(repo.upsert).not.toHaveBeenCalled();
+    expect(repo.merge).not.toHaveBeenCalled();
   });
 
   it('upsertBookRequestPreferences rejects unknown fields', async () => {
     await expect(service.upsertBookRequestPreferences(11, { ...validBookRequestPreferences, unexpected: true })).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    expect(repo.upsert).not.toHaveBeenCalled();
+    expect(repo.merge).not.toHaveBeenCalled();
   });
 
   it('getLocalePreferences returns null when repository has no row', async () => {

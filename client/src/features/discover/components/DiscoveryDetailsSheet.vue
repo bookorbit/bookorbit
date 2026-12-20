@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
@@ -19,30 +19,50 @@ import {
   Star,
   UserX,
 } from '@lucide/vue'
-import type { DiscoverReason, DiscoverSiteRating, DiscoverSuggestion, DiscoverySource } from '@bookorbit/types'
+import type { BookRequestItem, DiscoverReason, DiscoverSiteRating, DiscoverSuggestion, DiscoverySource } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useAuth } from '@/features/auth/composables/useAuth'
+import QuickRequestCard from '@/features/book-requests/components/QuickRequestCard.vue'
 import RequestCover from '@/features/book-requests/components/RequestCover.vue'
+import RequestedCard from '@/features/book-requests/components/RequestedCard.vue'
+import { releaseSearchQuery } from '@/features/book-requests/composables/useRequestSender'
+import type { FollowedRequest } from '@/features/book-requests/followedRequest'
+import type { RequestWork } from '@/features/book-requests/quickRequest'
+import type { RequestChoice } from '@/features/book-requests/requestSetup'
 import { formatCompactNumber, formatDate, formatList, formatNumber } from '@/i18n/formatters'
 import { useDiscoveryMarks } from '../composables/useDiscoveryMarks'
 import { splitBlurb } from '../lib/blurb'
+import { suggestedLibraryId, suggestedMedium } from '../lib/request'
 import { seedQuery } from '../lib/seeds'
 import { providerIconPath } from '@/features/book/lib/provider-icons'
 import { discoverySiteRatings, knownLinks, sourceLabelKey } from '../lib/sources'
 
-const props = defineProps<{ item: DiscoverSuggestion | null; canRequest: boolean }>()
-const emit = defineEmits<{ close: [] }>()
+const props = withDefaults(
+  defineProps<{
+    item: DiscoverSuggestion | null
+    canRequest: boolean
+    /** The reader's own requests for this book, at most one per format. */
+    requests?: FollowedRequest[]
+  }>(),
+  { requests: () => [] },
+)
+const emit = defineEmits<{ close: []; requested: [item: DiscoverSuggestion, made: BookRequestItem[]] }>()
 const { t } = useI18n()
 const router = useRouter()
 const { user } = useAuth()
 const { hide, mute, isSaved, toggleSaved, setAsideSeed } = useDiscoveryMarks()
 
 const notForYouOpen = ref(false)
+const requesting = ref(false)
+const justSent = ref(false)
+const actions = useTemplateRef<HTMLElement>('actions')
 watch(
   () => props.item?.workKey,
   () => {
     notForYouOpen.value = false
+    requesting.value = false
+    justSent.value = false
   },
 )
 
@@ -98,14 +118,69 @@ function reasonKey(reason: DiscoverReason) {
   return 'discover.owned'
 }
 
-async function requestBook() {
+/** One format asked for leaves the other to ask for; both leaves nothing. */
+const canRequestMore = computed(() => props.canRequest && !justSent.value && props.requests.length < 2)
+const work = computed<RequestWork | null>(() => {
   const item = props.item
-  if (!item || !props.canRequest || !user.value) return
+  if (!item) return null
+  const asked = props.requests[0]?.mediaKind
+  return {
+    title: item.title,
+    authors: item.authors,
+    libraryId: suggestedLibraryId(item),
+    choice: asked ? (asked === 'ebook' ? 'audiobook' : 'ebook') : suggestedMedium(item),
+    choiceGiven: asked !== undefined,
+  }
+})
+
+/** The pressed button is gone once the card opens or closes, so focus stays with what replaced it. */
+async function settleFocus() {
+  await nextTick()
+  if (!document.activeElement || document.activeElement === document.body) actions.value?.focus({ preventScroll: true })
+}
+
+function startRequest() {
+  if (!props.canRequest) return
+  requesting.value = true
+  void settleFocus()
+}
+
+function cancelRequest() {
+  requesting.value = false
+  void settleFocus()
+}
+
+function handleSent(made: BookRequestItem[]) {
+  if (props.item) emit('requested', props.item, made)
+  requesting.value = false
+  justSent.value = true
+  void settleFocus()
+}
+
+async function pickRelease({ requestId, searchIsbn }: { requestId: number; searchIsbn: string | null | undefined }) {
+  emit('close')
+  await router.push({ name: 'book-request-releases', params: { id: requestId }, query: { tab: 'mine', ...releaseSearchQuery(searchIsbn) } })
+}
+
+async function viewRequest(requestId: number) {
+  emit('close')
+  await router.push({ name: 'book-request-detail', params: { id: requestId }, query: { tab: 'mine' } })
+}
+
+async function openBook(bookId: number) {
+  emit('close')
+  await router.push({ name: 'book-detail', params: { bookId } })
+}
+
+/** Hands the book to the request page, for when nothing the card found is the right one. */
+async function searchForBook(choice: RequestChoice) {
+  const item = props.item
+  if (!item || !user.value) return
   emit('close')
   await router.push({
     name: 'book-requests',
     query: { tab: 'search' },
-    state: { discoverRequest: { userId: user.value.id, title: item.title, author: item.authors[0] ?? '' } },
+    state: { discoverRequest: { userId: user.value.id, title: item.title, author: item.authors[0] ?? '', choice } },
   })
 }
 
@@ -152,7 +227,7 @@ function muteSeries() {
 
 <template>
   <Sheet :open="!!item" @update:open="handleOpen">
-    <SheetContent v-if="item" class="w-full gap-0 overflow-y-auto sm:max-w-md">
+    <SheetContent v-if="item" class="w-full gap-0 overflow-y-auto sm:max-w-[480px]">
       <div class="relative">
         <div v-if="item.coverUrl" aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-[330px] overflow-hidden">
           <img
@@ -207,8 +282,28 @@ function muteSeries() {
             </li>
           </ul>
 
-          <div class="flex flex-col gap-2">
-            <Button v-if="canRequest" class="h-11 w-full text-[15px]" @click="requestBook">{{ t('bookRequests.search.request') }}</Button>
+          <div ref="actions" tabindex="-1" class="flex flex-col gap-2 outline-none">
+            <QuickRequestCard
+              v-if="requesting && work"
+              :key="item.workKey"
+              :work="work"
+              @cancel="cancelRequest"
+              @sent="handleSent"
+              @pick-release="pickRelease"
+              @search="searchForBook"
+            />
+            <template v-else>
+              <RequestedCard v-if="requests.length" :requests="requests" @view="viewRequest" @open-book="openBook" />
+              <Button
+                v-if="canRequestMore"
+                :variant="requests.length ? 'outline' : 'default'"
+                class="w-full"
+                :class="requests.length ? 'h-10' : 'h-11 text-[15px]'"
+                @click="startRequest"
+              >
+                {{ t(requests.length ? 'bookRequests.quick.requestOther' : 'bookRequests.search.request') }}
+              </Button>
+            </template>
             <div class="grid gap-2" :class="links.length ? 'grid-cols-2' : 'grid-cols-1'">
               <Button variant="outline" class="h-10" :aria-pressed="saved" @click="toggleSave">
                 <BookmarkCheck v-if="saved" class="size-4 text-primary" aria-hidden="true" /><Bookmark v-else class="size-4" aria-hidden="true" />{{

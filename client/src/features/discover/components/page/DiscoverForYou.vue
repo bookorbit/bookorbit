@@ -30,7 +30,7 @@ const { suggestions, dismiss, asking, loading, outcome, partial, cursor, cooling
   { capped: false },
 )
 const canRequest = useCanRequestFromDiscovery()
-const requested = useDiscoveryRequests(suggestions, canRequest)
+const { requested, requestsFor, markRequested } = useDiscoveryRequests(suggestions, canRequest)
 const { filters, formatShown, ratingSources, minRatings, ratingCutoffs, active, passes, setMinRating, reset } = useDiscoveryFilters(
   sources,
   suggestions,
@@ -215,6 +215,12 @@ function retry() {
       @confirm="confirm"
       @cancel="cancel"
     />
-    <DiscoveryDetailsSheet :item="selected" :can-request="canRequest" @close="closeDetails" />
+    <DiscoveryDetailsSheet
+      :item="selected"
+      :can-request="canRequest"
+      :requests="requestsFor(selected)"
+      @close="closeDetails"
+      @requested="markRequested"
+    />
   </div>
 </template>

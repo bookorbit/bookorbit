@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import DiscoveryCard from '../components/DiscoveryCard.vue'
+import QuickRequestCard from '@/features/book-requests/components/QuickRequestCard.vue'
 import { Permission, type DiscoverSuggestion } from '@bookorbit/types'
 import { i18n } from '@/i18n'
 import DiscoveryShelf from '../components/DiscoveryShelf.vue'
@@ -38,6 +39,7 @@ const global = {
     SheetHeader: { template: '<div><slot/></div>' },
     BookCarousel: true,
     EditionsTable: true,
+    QuickRequestCard: true,
   },
 }
 function deferredResponse() {
@@ -269,7 +271,7 @@ describe('Beyond your library', () => {
     wrapper.unmount()
   })
 
-  it('never starts a live lookup on mount and hands off only the suggested book', async () => {
+  it('never starts a live lookup on mount and requests the suggested book in place', async () => {
     user.value.settings.discoveryAcknowledged = true
     user.value.permissions.push(Permission.BookRequestAccess)
     mocks.api.mockResolvedValueOnce(response({ ...page, suggestions: [], outcome: 'noMatch' }))
@@ -285,11 +287,13 @@ describe('Beyond your library', () => {
     expect(wrapper.text()).toContain('Because you rated First highly')
     const request = wrapper.findAll('button').find((button) => button.text() === 'Request')!
     await request.trigger('click')
-    expect(mocks.push).toHaveBeenCalledWith({
-      name: 'book-requests',
-      query: { tab: 'search' },
-      state: { discoverRequest: { userId: 7, title: 'Other', author: 'Robin Lake' } },
-    })
+    const card = wrapper.getComponent(QuickRequestCard)
+    expect(card.props('work')).toEqual({ title: 'Other', authors: ['Robin Lake'], libraryId: null, choice: 'audiobook', choiceGiven: false })
+    expect(mocks.push).not.toHaveBeenCalled()
+    card.vm.$emit('cancel')
+    await flushPromises()
+    expect(wrapper.findComponent(QuickRequestCard).exists()).toBe(false)
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Request')).toBe(true)
     wrapper.unmount()
   })
 

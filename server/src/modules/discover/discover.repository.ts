@@ -45,6 +45,7 @@ export class DiscoverRepository {
     return this.db
       .select({
         bookId: books.id,
+        libraryId: books.libraryId,
         title: sql<string>`${bookMetadata.title}`,
         author: firstAuthor,
         asin: bookMetadata.audibleId,

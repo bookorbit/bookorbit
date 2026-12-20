@@ -102,4 +102,14 @@ describe('useRouteTab', () => {
 
     expect(router.currentRoute.value.name).toBe('requests')
   })
+
+  it('leaves the tab and the address alone while a kept page is not the one on screen', async () => {
+    const { router, api } = await mountTab({ routeName: 'requests', start: '/requests?tab=mine' })
+
+    await router.push('/requests/34?tab=all')
+    await settle()
+
+    expect(api.activeTab.value).toBe('mine')
+    expect(router.currentRoute.value.fullPath).toBe('/requests/34?tab=all')
+  })
 })

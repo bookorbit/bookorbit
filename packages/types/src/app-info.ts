@@ -235,6 +235,11 @@ export const SERVER_FEATURES = [
    * Title Order; and `POST /books/bulk-reset-sort-title` returns books to automatic sort titles.
    */
   "title-sorting",
+  /**
+   * `GET`/`PUT /user-preferences/book-requests` carry `librarySetups`, what a person asks for per
+   * library, a save keeps the fields it leaves out, and Discover reasons carry `libraryId`.
+   */
+  "book-request-library-setups",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

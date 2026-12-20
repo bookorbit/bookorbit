@@ -23,7 +23,7 @@ const { suggestions, dismiss, asking, loading, outcome, partial, cursor, cooling
   },
 )
 const canRequest = useCanRequestFromDiscovery()
-const requested = useDiscoveryRequests(suggestions, canRequest)
+const { requested, requestsFor, markRequested } = useDiscoveryRequests(suggestions, canRequest)
 const status = useDiscoveryMessage({ loading, cooling, partial, suggestions, outcome }, sourceNames)
 const message = computed(() => (outcome.value === 'noMatch' && !suggestions.value.length ? t('discover.page.soonNoAuthors') : status.value))
 const selected = shallowRef<DiscoverSuggestion | null>(null)
@@ -108,6 +108,12 @@ function retry() {
       @confirm="confirm"
       @cancel="cancel"
     />
-    <DiscoveryDetailsSheet :item="selected" :can-request="canRequest" @close="closeDetails" />
+    <DiscoveryDetailsSheet
+      :item="selected"
+      :can-request="canRequest"
+      :requests="requestsFor(selected)"
+      @close="closeDetails"
+      @requested="markRequested"
+    />
   </div>
 </template>

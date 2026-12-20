@@ -13275,6 +13275,79 @@
       "uploadedBy": "Uploaded by {name}",
       "uploaded": "Uploaded",
       "attemptStopped": "Upload stopped"
+    },
+    "setup": {
+      "libraryLabel": "Library: {library}. {caption}",
+      "yours": "Your setup",
+      "changed": "Changed from your setup",
+      "none": "No setup yet",
+      "default": "Default library",
+      "onlyEbook": "Takes e-books only",
+      "onlyAudiobook": "Takes audiobooks only",
+      "needed": "Needed before you can send",
+      "menuOnlyEbook": "E-books only",
+      "menuOnlyAudiobook": "Audiobooks only",
+      "unavailable": "{library} does not take this format",
+      "remember": "Remember for {library}",
+      "remembered": "Remembered for {library}",
+      "forget": "Forget the setup for {library}",
+      "saveFailed": "Could not save this setup"
+    },
+    "quick": {
+      "label": "Request {title}",
+      "requestOther": "Request another format",
+      "looking": "Finding the right book",
+      "answered": "{count, plural, =0 {Asking the book sites} one {# site has answered} other {# sites have answered}}",
+      "sitesAgree": "{count, plural, one {# site agrees} other {# sites agree}}",
+      "oneSite": "{site} only",
+      "change": "Change",
+      "changeLabel": "Choose a different book",
+      "sameTitle": "{count, plural, one {# book is called {title}} other {# books are called {title}}}",
+      "whichBook": "Which of these do you mean?",
+      "closest": "The closest books found",
+      "noneOfThese": "None of these?",
+      "searchYourself": "Search yourself",
+      "nothing": "You can still ask for it by title and author, or {search}.",
+      "searchInline": "search yourself",
+      "joinsEbook": "Joins the e-book you have here",
+      "joinsAudiobook": "Joins the audiobook you have here",
+      "tryAgain": "Try again",
+      "moreWays": "More ways to get it",
+      "getAutomaticallyHint": "BookOrbit picks the release",
+      "chooseReleaseHint": "Opens the release picker",
+      "details": {
+        "any": "{language}, any file type",
+        "formats": "{language}, {formats} first",
+        "together": "{language}, both as one book",
+        "separately": "{language}, arrives as two books",
+        "apart": "{language}, audiobook goes to {library}",
+        "sameLibrary": "Same library",
+        "noteAdded": "Note added"
+      }
+    },
+    "requested": {
+      "requested": {
+        "ebook": "E-book requested",
+        "audiobook": "Audiobook requested",
+        "both": "Both requested"
+      },
+      "onItsWay": {
+        "ebook": "E-book on its way",
+        "audiobook": "Audiobook on its way",
+        "both": "Both on their way"
+      },
+      "arrived": {
+        "ebook": "The e-book is in your library",
+        "audiobook": "The audiobook is in your library",
+        "both": "Both are in your library"
+      },
+      "stopped": {
+        "ebook": "E-book request stopped",
+        "audiobook": "Audiobook request stopped",
+        "both": "Request stopped"
+      },
+      "progress": "Downloading, {percent}",
+      "openBook": "Open book"
     }
   },
   "collection": {
