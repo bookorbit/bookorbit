@@ -2906,12 +2906,14 @@
           "region": "Region",
           "cookie": "Cookie",
           "coverResolution": "Cover Resolution",
+          "coverSearchEnabled": "Include in online cover search",
           "country": "Country",
           "language": "Language",
           "ttbKey": "TTB Key"
         },
         "helpers": {
-          "googleApiKey": "Google Books API key from Google Cloud."
+          "googleApiKey": "Google Books API key from Google Cloud.",
+          "googleCoverSearch": "Show Google Books in Find cover online when this source is enabled."
         },
         "hints": {
           "google": "Broad coverage from Google's book index. Google Books now requires an API key before this provider can be enabled.",
@@ -8407,6 +8409,7 @@
         "authorField": "Author",
         "sourceField": "Source",
         "allSources": "All Sources",
+        "googleBooks": "Google Books",
         "audiobookCovers": "Audiobook covers",
         "squareHint": "(square)",
         "searching": "Searching...",

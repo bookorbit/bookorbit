@@ -37,6 +37,10 @@ export class CoverService {
     private readonly coverStore: BookCoverStore,
   ) {}
 
+  listProviders(): Promise<CoverProviderKey[]> {
+    return this.providerRegistry.listAvailable();
+  }
+
   async searchCovers(params: CoverSearchParams & { provider?: string }): Promise<CoverSearchResult[]> {
     const { provider, ...searchParams } = params;
     const providers = this.providerRegistry.select(provider);

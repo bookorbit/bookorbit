@@ -85,6 +85,7 @@ export interface LibraryMetadataPreferences {
 export interface GoogleProviderConfig {
   enabled: boolean;
   apiKey: string;
+  coverSearchEnabled?: boolean;
 }
 
 export interface HardcoverProviderConfig {
