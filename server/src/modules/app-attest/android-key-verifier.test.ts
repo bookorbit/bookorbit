@@ -64,6 +64,32 @@ describe('verifyAndroidAttestation', () => {
     expect(reason(() => verify({ verifiedBootState: VERIFIED_BOOT_STATE.selfSigned, deviceLocked: false }))).toBe('device boot is not verified');
   });
 
+  describe('when the server allows unverified boot', () => {
+    const allowing = (chain: AndroidChain) => ({ ...productionPolicy(chain), allowUnverifiedBoot: true });
+
+    it('accepts an unlocked phone, and still reports that its boot is not verified', () => {
+      const attested = verify({ verifiedBootState: VERIFIED_BOOT_STATE.unverified, deviceLocked: false }, allowing);
+      expect(attested).toMatchObject({ environment: 'production', verifiedBoot: false });
+    });
+
+    it.each([
+      ['a failed boot', { verifiedBootState: VERIFIED_BOOT_STATE.failed }, 'device boot is not verified'],
+      ['a software keystore', { securityLevel: 0, softwareOnly: true }, 'key is not hardware backed'],
+      ['another package', { packageName: 'com.example.reader' }, 'app id is not allowed'],
+      ['another signing certificate', { signatureDigest: Buffer.alloc(32, 1) }, 'app id is not allowed'],
+    ] as [string, AndroidChainSpec, string][])('still refuses %s', (_, spec, expected) => {
+      const unlocked = { verifiedBootState: VERIFIED_BOOT_STATE.unverified, deviceLocked: false };
+      expect(reason(() => verify({ ...unlocked, ...spec }, allowing))).toBe(expected);
+    });
+
+    it('still refuses a chain that does not reach a trusted root', () => {
+      const untrusted = (chain: AndroidChain) => ({ ...allowing(chain), trustedRoots: [androidChain().rootPem] });
+      expect(reason(() => verify({ verifiedBootState: VERIFIED_BOOT_STATE.unverified }, untrusted))).toBe(
+        'certificate chain does not reach a trusted root',
+      );
+    });
+  });
+
   it.each([
     ['an unverified boot', { verifiedBootState: VERIFIED_BOOT_STATE.unverified }, 'device boot is not verified'],
     ['a failed boot', { verifiedBootState: VERIFIED_BOOT_STATE.failed }, 'device boot is not verified'],

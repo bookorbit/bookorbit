@@ -26,7 +26,7 @@ export const BOOKORBIT_ANDROID_RELEASE_DIGESTS: readonly string[] = [
 
 export const ANDROID_KEY_ATTEST_POLICY = Symbol('ANDROID_KEY_ATTEST_POLICY');
 
-export function androidKeyAttestPolicy(nodeEnv: string): AndroidAttestationPolicy {
+export function androidKeyAttestPolicy(nodeEnv: string, allowUnverifiedBoot = false): AndroidAttestationPolicy {
   const production = nodeEnv === 'production';
   return {
     apps: [
@@ -36,6 +36,7 @@ export function androidKeyAttestPolicy(nodeEnv: string): AndroidAttestationPolic
     ],
     trustedRoots: GOOGLE_KEY_ATTESTATION_ROOTS,
     allowDevelopment: !production,
+    allowUnverifiedBoot,
   };
 }
 
@@ -50,14 +51,17 @@ export interface AppAttestPolicy {
    * production server.
    */
   acceptUnsigned?: boolean;
+  /** Whether a release-only route also accepts an Android key from a phone without verified boot. */
+  allowUnverifiedBoot?: boolean;
 }
 
-export function appAttestPolicy(nodeEnv: string): AppAttestPolicy {
+export function appAttestPolicy(nodeEnv: string, allowUnverifiedBoot = false): AppAttestPolicy {
   return {
     appIds: [BOOKORBIT_IOS_APP_ID],
     // Development attestations come only from builds our team signs; production refuses them anyway.
     allowDevelopment: nodeEnv !== 'production',
     trustedRoots: [APPLE_APP_ATTESTATION_ROOT_CA],
     acceptUnsigned: nodeEnv !== 'production',
+    allowUnverifiedBoot,
   };
 }

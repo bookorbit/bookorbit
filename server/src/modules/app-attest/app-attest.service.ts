@@ -123,7 +123,8 @@ export class AppAttestService {
 
     const key = this.store.findKey(keyId);
     if (!key || key.userId !== user.id) throw refusal(APP_ATTEST_ERROR_CODES.unknownKey, 'Unknown App Attest key');
-    if (releaseOnly && (key.environment !== 'production' || (key.platform === 'android' && !key.verifiedBoot))) {
+    const unverifiedBoot = key.platform === 'android' && !key.verifiedBoot && !this.policy.allowUnverifiedBoot;
+    if (releaseOnly && (key.environment !== 'production' || unverifiedBoot)) {
       throw refusal(APP_ATTEST_ERROR_CODES.invalid, 'This route requires a release app on a verified device');
     }
 

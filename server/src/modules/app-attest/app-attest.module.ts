@@ -18,11 +18,15 @@ import { AttestationRevocations } from './attestation-revocations';
     AppAttestGuard,
     AndroidKeyAttestService,
     AttestationRevocations,
-    { provide: APP_ATTEST_POLICY, inject: [appConfig.KEY], useFactory: (app: ConfigType<typeof appConfig>) => appAttestPolicy(app.nodeEnv) },
+    {
+      provide: APP_ATTEST_POLICY,
+      inject: [appConfig.KEY],
+      useFactory: (app: ConfigType<typeof appConfig>) => appAttestPolicy(app.nodeEnv, app.appAttestAllowUnverifiedBoot),
+    },
     {
       provide: ANDROID_KEY_ATTEST_POLICY,
       inject: [appConfig.KEY],
-      useFactory: (app: ConfigType<typeof appConfig>) => androidKeyAttestPolicy(app.nodeEnv),
+      useFactory: (app: ConfigType<typeof appConfig>) => androidKeyAttestPolicy(app.nodeEnv, app.appAttestAllowUnverifiedBoot),
     },
   ],
   exports: [AppAttestService, AppAttestGuard],

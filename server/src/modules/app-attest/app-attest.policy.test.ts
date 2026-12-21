@@ -1,5 +1,6 @@
 import {
   androidKeyAttestPolicy,
+  appAttestPolicy,
   BOOKORBIT_ANDROID_DEBUG_PACKAGE,
   BOOKORBIT_ANDROID_PACKAGE,
   BOOKORBIT_ANDROID_RELEASE_DIGESTS,
@@ -25,6 +26,13 @@ describe('Android attestation policy', () => {
       { packageName: BOOKORBIT_ANDROID_PACKAGE, signatureDigests: BOOKORBIT_ANDROID_RELEASE_DIGESTS, development: false },
     ]);
     expect(policy.allowDevelopment).toBe(false);
+  });
+
+  it('requires verified boot unless the server opts out', () => {
+    expect(androidKeyAttestPolicy('production').allowUnverifiedBoot).toBe(false);
+    expect(appAttestPolicy('production').allowUnverifiedBoot).toBe(false);
+    expect(androidKeyAttestPolicy('production', true)).toMatchObject({ allowUnverifiedBoot: true, allowDevelopment: false });
+    expect(appAttestPolicy('production', true)).toMatchObject({ allowUnverifiedBoot: true, allowDevelopment: false, acceptUnsigned: false });
   });
 
   it('accepts the debug package on any key outside production only', () => {

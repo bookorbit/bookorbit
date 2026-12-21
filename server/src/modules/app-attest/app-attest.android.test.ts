@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { VERIFIED_BOOT_STATE } from './android-key-description';
@@ -29,17 +29,18 @@ class StubRevocations extends AttestationRevocations {
   }
 }
 
-function setup(chain = androidChain()) {
+function setup(chain = androidChain(), allowUnverifiedBoot = false) {
   const policy: AndroidAttestationPolicy = {
     apps: [{ packageName: FIXTURE_PACKAGE, signatureDigests: [FIXTURE_SIGNATURE_DIGEST.toString('hex')], development: false }],
     trustedRoots: [chain.rootPem],
     allowDevelopment: false,
+    allowUnverifiedBoot,
   };
   const store = new AppAttestStore();
   const revocations = new StubRevocations();
   const androidKeys = new AndroidKeyAttestService(policy, store, revocations);
   const appAttest = new AppAttestService(
-    { appIds: [ATTESTATION_FIXTURE.appId], allowDevelopment: true, trustedRoots: [ATTESTATION_FIXTURE.rootPem] },
+    { appIds: [ATTESTATION_FIXTURE.appId], allowDevelopment: true, trustedRoots: [ATTESTATION_FIXTURE.rootPem], allowUnverifiedBoot },
     store,
   );
   return { chain, store, revocations, androidKeys, appAttest };
@@ -109,6 +110,15 @@ describe('androidAttestClientData', () => {
 });
 
 describe('AndroidKeyAttestService', () => {
+  it('warns at startup only while unverified boot is allowed', () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    setup(androidChain(), false).androidKeys.onModuleInit();
+    expect(warn).not.toHaveBeenCalled();
+    setup(androidChain(), true).androidKeys.onModuleInit();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('APP_ATTEST_ALLOW_UNVERIFIED_BOOT is on'));
+    warn.mockRestore();
+  });
+
   it('registers a key once per challenge', async () => {
     const { chain, store, androidKeys, appAttest } = setup();
 
@@ -169,6 +179,29 @@ describe('AppAttestService with an Android key', () => {
     await expect(register(androidKeys, store, chain)).resolves.toMatchObject({ environment: 'production' });
     expect(await errorCode(() => appAttest.verifyRequest(user, signed(chain), true))).toBe('APP_ATTEST_INVALID');
     expect(() => appAttest.verifyRequest(user, signed(chain))).not.toThrow();
+  });
+
+  it.each([
+    ['an unlocked phone', { verifiedBootState: VERIFIED_BOOT_STATE.unverified, deviceLocked: false }],
+    ["a locked phone on its owner's own OS", { verifiedBootState: VERIFIED_BOOT_STATE.selfSigned, deviceLocked: true }],
+  ])('serves release-only routes to %s only when the server allows unverified boot', async (_, spec) => {
+    const allowed = setup(androidChain(spec), true);
+    await register(allowed.androidKeys, allowed.store, allowed.chain);
+    expect(() => allowed.appAttest.verifyRequest(user, signed(allowed.chain), true)).not.toThrow();
+    expect(await errorCode(() => allowed.appAttest.verifyRequest(user, signed(allowed.chain, { signedUrl: '/api/v1/other' }), true))).toBe(
+      'APP_ATTEST_INVALID',
+    );
+
+    const refused = setup(androidChain(spec));
+    await register(refused.androidKeys, refused.store, refused.chain).catch(() => undefined);
+    expect(await errorCode(() => refused.appAttest.verifyRequest(user, signed(refused.chain), true))).toMatch(/^APP_ATTEST_(INVALID|KEY_UNKNOWN)$/);
+  });
+
+  it('refuses a development key on a release-only route even when unverified boot is allowed', async () => {
+    const { chain, store, androidKeys, appAttest } = setup(androidChain(), true);
+    await register(androidKeys, store, chain);
+    store.findKey(chain.keyId)!.environment = 'development';
+    expect(await errorCode(() => appAttest.verifyRequest(user, signed(chain), true))).toBe('APP_ATTEST_INVALID');
   });
 
   it('refuses a request with no nonce as unsigned', async () => {

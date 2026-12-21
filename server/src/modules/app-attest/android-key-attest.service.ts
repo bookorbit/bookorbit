@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import type { RequestUser } from '../../common/types/request-user';
@@ -12,7 +12,7 @@ import type { RegisterAndroidKeyDto } from './dto/register-android-key.dto';
 
 /** Registers an Android Key Attestation key; its requests are checked by `AppAttestService` like iOS's. */
 @Injectable()
-export class AndroidKeyAttestService {
+export class AndroidKeyAttestService implements OnModuleInit {
   private readonly logger = new Logger(AndroidKeyAttestService.name);
 
   constructor(
@@ -20,6 +20,13 @@ export class AndroidKeyAttestService {
     private readonly store: AppAttestStore,
     private readonly revocations: AttestationRevocations,
   ) {}
+
+  onModuleInit(): void {
+    if (!this.policy.allowUnverifiedBoot) return;
+    this.logger.warn(
+      '[app-attest.policy] [end] allowUnverifiedBoot=true - APP_ATTEST_ALLOW_UNVERIFIED_BOOT is on: Android devices without verified boot are accepted',
+    );
+  }
 
   async registerKey(user: RequestUser, dto: RegisterAndroidKeyDto): Promise<{ keyId: string; environment: AppAttestEnvironment }> {
     const startedAt = Date.now();

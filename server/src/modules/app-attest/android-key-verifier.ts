@@ -28,6 +28,8 @@ export interface AndroidAttestationPolicy {
    * verified boot state. Each is forgeable, so only a server outside production allows it.
    */
   allowDevelopment: boolean;
+  /** Also accepts an unlocked phone, or one on its owner's own OS. The owner of the server opts in to this. */
+  allowUnverifiedBoot?: boolean;
   now?: Date;
 }
 
@@ -75,7 +77,7 @@ export function verifyAndroidAttestation(input: AndroidAttestationInput, policy:
   // A software keystore enforces nothing in hardware and lists everything as software enforced.
   const enforced = hardware ? description.hardwareEnforced : mergeLists(description.hardwareEnforced, description.softwareEnforced);
   checkKey(enforced);
-  if (hardware) checkRootOfTrust(enforced, policy.allowDevelopment);
+  if (hardware) checkRootOfTrust(enforced, policy);
 
   const identity = matchApp(description, policy);
   const leaf = certificates[0];
@@ -176,12 +178,14 @@ function checkKey(enforced: AuthorizationList): void {
 /**
  * Verified boot is what makes the package name mean anything: on an unlocked phone the OS that
  * names the package to the keystore could name any. A locked phone on its owner's own signed OS
- * (GrapheneOS, CalyxOS) reports Self-signed and is accepted.
+ * (GrapheneOS, CalyxOS) reports Self-signed and is accepted. A server can opt in to unlocked phones,
+ * but never to one whose boot verification failed.
  */
-function checkRootOfTrust(enforced: AuthorizationList, allowDevelopment: boolean): void {
-  if (allowDevelopment) return;
+function checkRootOfTrust(enforced: AuthorizationList, policy: AndroidAttestationPolicy): void {
+  if (policy.allowDevelopment) return;
   const root = enforced.rootOfTrust;
   if (!root) throw new AppAttestVerificationError('attestation has no root of trust');
+  if (policy.allowUnverifiedBoot && root.verifiedBootState !== VERIFIED_BOOT_STATE.failed) return;
   const locked =
     root.verifiedBootState === VERIFIED_BOOT_STATE.verified || (root.verifiedBootState === VERIFIED_BOOT_STATE.selfSigned && root.deviceLocked);
   if (!locked) throw new AppAttestVerificationError('device boot is not verified');
