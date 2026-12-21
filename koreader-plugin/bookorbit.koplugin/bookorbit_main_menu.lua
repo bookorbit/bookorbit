@@ -633,9 +633,18 @@ function MainMenu:refreshActiveCatalogApi(refresh)
     if refresh then self.catalog_browser:refreshCurrent() end
 end
 
+-- Gateway headers belong to one server address; a different address starts
+-- without them and never receives the old server's credentials.
+function MainMenu:clearCustomHeaders()
+    self.settings.custom_headers = nil
+    self.settings.custom_headers_server_url = nil
+    self.settings.headers_file_fingerprint = nil
+end
+
 function MainMenu:applyServerAddress(server_url)
     if self.settings.server_url ~= server_url then
         self:clearAccountCaches()
+        self:clearCustomHeaders()
     end
     self.settings.server_url = server_url
     self:refreshActiveCatalogApi(false)
@@ -723,6 +732,9 @@ end
 function MainMenu:completeSignIn(server_url, username, userkey)
     if self.settings.server_url ~= server_url or self.settings.username ~= username then
         self:clearAccountCaches()
+    end
+    if self.settings.server_url ~= server_url then
+        self:clearCustomHeaders()
     end
     self.settings.server_url = server_url
     self.settings.username = username

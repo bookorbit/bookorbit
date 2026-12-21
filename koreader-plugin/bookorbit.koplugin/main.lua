@@ -182,6 +182,7 @@ function BookOrbit:init()
     self.settings.ui_scale = require("bookorbit_board_metrics").setUserScale(self.settings.ui_scale)
 
     self:applyProvision()
+    self:applyHeadersFile()
     BookOrbitStateManager.setAccount(self.settings)
 
     if self.settings.auto_sync and Device:hasSeamlessWifiToggle() and G_reader_settings:readSetting("wifi_enable_action") ~= "turn_on" then
@@ -233,6 +234,7 @@ function BookOrbit:applyProvision()
         and BookOrbitApi.normalizeCustomHeaders(provision.custom_headers) or nil
     local fingerprint_parts = {
         server_url, provision.username, provision.userkey, tostring(provision.generated_at),
+        custom_headers and "headers" or "noheaders",
     }
     if custom_headers then
         local keys = {}
@@ -249,6 +251,7 @@ function BookOrbit:applyProvision()
         self.settings.userkey = provision.userkey
         if custom_headers then
             self.settings.custom_headers = custom_headers
+            self.settings.custom_headers_server_url = server_url
         end
         self.settings.provision_fingerprint = fingerprint
         self.provision_applied = true
@@ -271,8 +274,39 @@ function BookOrbit:apiOpts(background_requests)
         device_model = Device.model,
         plugin_version = PLUGIN_VERSION,
         background_requests = background_requests == true,
-        custom_headers = BookOrbitHeadersFile.merge(self.settings.custom_headers, BookOrbitHeadersFile.load()),
+        custom_headers = self:headersForServer(),
     }
+end
+
+-- Only send headers to the server they were configured for, so a changed
+-- server address never receives gateway credentials saved for another one.
+function BookOrbit:headersForServer()
+    if not self.settings.server_url or self.settings.custom_headers_server_url ~= self.settings.server_url then
+        return nil
+    end
+    return self.settings.custom_headers
+end
+
+-- Imports headers copied into the headers text file into saved settings, so
+-- they appear in the settings list and can be edited afterwards. One import
+-- per file content: editing a header in the UI is not undone on next start.
+function BookOrbit:applyHeadersFile()
+    local text = BookOrbitHeadersFile.readText()
+    if text == nil then
+        if self.settings.headers_file_fingerprint ~= nil then
+            self.settings.headers_file_fingerprint = nil
+            G_reader_settings:flush()
+        end
+        return
+    end
+    local fingerprint = md5(text)
+    if self.settings.headers_file_fingerprint == fingerprint then return end
+    local headers = BookOrbitHeadersFile.parse(text)
+    self.settings.custom_headers = BookOrbitHeadersFile.merge(self.settings.custom_headers, headers)
+    self.settings.custom_headers_server_url = self.settings.server_url
+    self.settings.headers_file_fingerprint = fingerprint
+    G_reader_settings:flush()
+    logger.info("BookOrbit: imported headers from the headers file")
 end
 
 function BookOrbit:setCustomHeader(name, value)
@@ -287,6 +321,7 @@ function BookOrbit:setCustomHeader(name, value)
     end
     headers[clean_name] = clean_value
     self.settings.custom_headers = headers
+    self.settings.custom_headers_server_url = self.settings.server_url
     G_reader_settings:flush()
     self:refreshActiveCatalogApi(false)
     return clean_name, clean_value
@@ -297,6 +332,7 @@ function BookOrbit:removeCustomHeader(name)
     local headers = BookOrbitApi.normalizeCustomHeaders(self.settings.custom_headers)
     headers[name] = nil
     self.settings.custom_headers = headers
+    self.settings.custom_headers_server_url = self.settings.server_url
     G_reader_settings:flush()
     self:refreshActiveCatalogApi(false)
 end

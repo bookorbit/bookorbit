@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-20 22:09+0000\n"
+"POT-Creation-Date: 2026-12-21 09:53+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -4922,6 +4922,46 @@ msgid "Books you download from BookOrbit are saved here. KOReader uses the same 
 msgstr ""
 
 #: bookorbit_settings_page.lua
+msgid "Send no extra headers"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Cloudflare Access"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Service token Client ID and secret"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Client ID"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Client secret"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Access token ID and token"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Pangolin"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Token ID"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Token"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Your own header names and values"
+msgstr ""
+
+#: bookorbit_settings_page.lua
 msgid "%1 header"
 msgid_plural "%1 headers"
 msgstr[0] ""
@@ -4956,11 +4996,11 @@ msgid "e.g. CF-Access-Client-Id: your-token"
 msgstr ""
 
 #: bookorbit_settings_page.lua
-msgid "Sent on every BookOrbit request (such as Cloudflare Access service tokens)."
+msgid "Sent on every BookOrbit request."
 msgstr ""
 
 #: bookorbit_settings_page.lua
-msgid "Or put them in a file at %1, one Name: Value per line. File headers replace saved ones."
+msgid "Or copy them in at %1, one Name: Value per line; the file is imported when it changes."
 msgstr ""
 
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
@@ -5017,6 +5057,22 @@ msgstr ""
 
 #: bookorbit_settings_page.lua
 msgid "Your pages and tile style go back to how they started."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Saved headers are removed from this device."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Turn off the access gate?"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Saved headers are replaced by this gate's fields."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Use %1?"
 msgstr ""
 
 #: bookorbit_settings_page.lua

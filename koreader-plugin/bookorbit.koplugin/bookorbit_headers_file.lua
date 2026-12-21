@@ -37,11 +37,17 @@ function HeadersFile.parse(text)
     return entries
 end
 
-function HeadersFile.load(path)
+function HeadersFile.readText(path)
     local file = io.open(path or HeadersFile.path(), "r")
-    if not file then return {} end
+    if not file then return nil end
     local text = file:read("*a")
     file:close()
+    return text
+end
+
+function HeadersFile.load(path)
+    local text = HeadersFile.readText(path)
+    if text == nil then return {} end
     return HeadersFile.parse(text)
 end
 

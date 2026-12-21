@@ -437,10 +437,51 @@ local function sortedHeaderNames(custom_headers)
     return names
 end
 
+-- Access gates the user can pick; the header names are what identifies the
+-- gate, so a headers text file needs no type field of its own.
+local HEADER_GATES = {
+    { id = "none", label = _("None"), sub = _("Send no extra headers") },
+    { id = "cloudflare", label = _("Cloudflare Access"), sub = _("Service token Client ID and secret"), fields = {
+        { name = "CF-Access-Client-Id", label = _("Client ID") },
+        { name = "CF-Access-Client-Secret", label = _("Client secret") },
+    } },
+    { id = "pangolin", label = _("Pangolin"), sub = _("Access token ID and token"), fields = {
+        { name = "P-Access-Token-Id", label = _("Token ID") },
+        { name = "P-Access-Token", label = _("Token") },
+    } },
+    { id = "headers", label = _("Custom headers"), sub = _("Your own header names and values") },
+}
+
+local function gateOf(id)
+    for _, gate in ipairs(HEADER_GATES) do
+        if gate.id == id then return gate end
+    end
+end
+
+local function headersGate(custom_headers)
+    local names = sortedHeaderNames(custom_headers)
+    if #names == 0 then return "none" end
+    for _, gate in ipairs(HEADER_GATES) do
+        if gate.fields then
+            local allowed = {}
+            for _, field in ipairs(gate.fields) do allowed[field.name:lower()] = true end
+            local only = true
+            for _, name in ipairs(names) do
+                if not allowed[name:lower()] then only = false break end
+            end
+            if only then return gate.id end
+        end
+    end
+    return "headers"
+end
+
 local function customHeadersSummary(custom_headers)
-    local count = #sortedHeaderNames(custom_headers)
-    if count == 0 then return _("None") end
-    return T(_.ngettext("%1 header", "%1 headers", count), count)
+    local gate = headersGate(custom_headers)
+    if gate == "headers" then
+        local count = #sortedHeaderNames(custom_headers)
+        return T(_.ngettext("%1 header", "%1 headers", count), count)
+    end
+    return gateOf(gate).label
 end
 
 local function maskHeaderValue(value)
@@ -468,39 +509,89 @@ local function accountBody(page, w, embedded)
     }
 end
 
-local function headersBody(page, w, embedded)
+local function headerRows(page, iw, names)
     local settings = page.plugin.settings
-    local iw = MenuUI.rowsIn(w)
-    local names = sortedHeaderNames(settings.custom_headers)
     local rows = {}
     for _i, name in ipairs(names) do
-        local value = settings.custom_headers[name]
         table.insert(rows, MenuUI.row(iw, {
             icon = "key-round",
             label = name,
             data = true,
-            sub = maskHeaderValue(value),
+            sub = maskHeaderValue(settings.custom_headers[name]),
             sub_data = true,
             chevron = true,
             action = { kind = "header-edit", name = name },
         }))
     end
-    table.insert(rows, MenuUI.row(iw, {
-        icon = "plus",
-        label = _("Add header"),
-        sub = _("e.g. CF-Access-Client-Id: your-token"),
-        chevron = true,
-        action = { kind = "header-add" },
-    }))
-    return {
+    return rows
+end
+
+local function headersBody(page, w, embedded)
+    local settings = page.plugin.settings
+    local iw = MenuUI.rowsIn(w)
+    local gate_id = headersGate(settings.custom_headers)
+    local gate = gateOf(gate_id)
+
+    local gate_rows = {}
+    for _, choice in ipairs(HEADER_GATES) do
+        table.insert(gate_rows, MenuUI.row(iw, {
+            label = choice.label,
+            sub = choice.sub,
+            radio = choice.id == gate_id,
+            h = 60,
+            action = { kind = "headers-gate", mode = choice.id },
+        }))
+    end
+
+    local blocks = {}
+    if gate.fields then
+        local rows = {}
+        for _, field in ipairs(gate.fields) do
+            local value = type(settings.custom_headers) == "table" and settings.custom_headers[field.name] or nil
+            table.insert(rows, MenuUI.row(iw, {
+                icon = "key-round",
+                label = field.label,
+                sub = value and maskHeaderValue(value) or _("Not set"),
+                sub_data = true,
+                chevron = true,
+                action = { kind = "header-edit", name = field.name },
+            }))
+        end
+        table.insert(blocks, MenuUI.group(w, rows))
+    else
+        local names = sortedHeaderNames(settings.custom_headers)
+        -- Rows go in small groups so a long list can turn pages instead of
+        -- running past the bottom of the screen.
+        for first = 1, #names, 3 do
+            local chunk = {}
+            for index = first, math.min(first + 2, #names) do table.insert(chunk, names[index]) end
+            table.insert(blocks, MenuUI.group(w, headerRows(page, iw, chunk)))
+        end
+        table.insert(blocks, MenuUI.group(w, {
+            MenuUI.row(iw, {
+                icon = "plus",
+                label = _("Add header"),
+                sub = _("e.g. CF-Access-Client-Id: your-token"),
+                chevron = true,
+                action = { kind = "header-add" },
+            }),
+        }))
+    end
+
+    local out = {
         embedded and text(_("Custom headers"), { s = 18, b = true, w = w }) or false,
         embedded and space(nil, px(12)) or false,
-        MenuUI.group(w, rows),
+        MenuUI.group(w, gate_rows),
         space(nil, px(12)),
-        text(_("Sent on every BookOrbit request (such as Cloudflare Access service tokens)."), { s = 13, col = INK.g3, w = w, lines = 3 }),
-        space(nil, px(8)),
-        text(T(_("Or put them in a file at %1, one Name: Value per line. File headers replace saved ones."), HeadersFile.path()), { s = 13, col = INK.g3, w = w, lines = 4 }),
     }
+    for _, block in ipairs(blocks) do
+        table.insert(out, block)
+        table.insert(out, space(nil, px(12)))
+    end
+    table.insert(out, text(_("Sent on every BookOrbit request."), { s = 13, col = INK.g3, w = w, lines = 2 }))
+    table.insert(out, space(nil, px(8)))
+    table.insert(out, text(T(_("Or copy them in at %1, one Name: Value per line; the file is imported when it changes."), HeadersFile.path()), { s = 13, col = INK.g3, w = w, lines = 4 }))
+    return out
 end
 
 -- Recheck all books runs in place: progress, then the outcome, on its row.
@@ -954,6 +1045,30 @@ local function onAction(page, action)
         plugin:chooseDownloadFolder(catalog, function() page:refresh() end)
     elseif kind == "server" then
         plugin:setServerAddress(function() page:refresh() end)
+    elseif kind == "headers-gate" then
+        local target = action.mode
+        if headersGate(settings.custom_headers) == target then return true end
+        local function apply()
+            if target == "none" then
+                settings.custom_headers = nil
+                settings.custom_headers_server_url = nil
+            elseif target == "headers" then
+                -- Keep what is there so it can be reviewed as custom headers.
+            else
+                settings.custom_headers = {}
+                settings.custom_headers_server_url = settings.server_url
+            end
+            G_reader_settings:flush()
+            page:refresh()
+        end
+        local has_headers = #sortedHeaderNames(settings.custom_headers) > 0
+        if target == "none" and has_headers then
+            confirm(_("Turn off the access gate?"), _("Saved headers are removed from this device."), _("Remove"), apply)
+        elseif target ~= "headers" and target ~= "none" and has_headers then
+            confirm(T(_("Use %1?"), gateOf(target).label), _("Saved headers are replaced by this gate's fields."), _("Replace"), apply)
+        else
+            apply()
+        end
     elseif kind == "header-add" then
         local BookOrbitApi = require("bookorbit_api")
         local function parseHeaderInput(raw)
