@@ -574,7 +574,7 @@ local function headersBody(page, w, embedded)
     if #partials > 0 then
         local lines = {}
         for _, partial in ipairs(partials) do
-            table.insert(lines, T(_("%1 is set without %2. Sent as custom headers."), partial.present, partial.missing))
+            table.insert(lines, T(_("%1 is set without %2. Sent as custom headers; check they are correct."), partial.present, partial.missing))
         end
         table.insert(out, space(nil, px(8)))
         table.insert(out, text(table.concat(lines, " "), { s = 13, col = INK.g3, w = w, lines = 4 }))
