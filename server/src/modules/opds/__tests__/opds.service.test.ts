@@ -361,6 +361,19 @@ describe('OpdsService', () => {
       expect(xml).toContain('fileId=11');
     });
 
+    type FeedLink = { rel: string; href: string };
+
+    function feedLinks(xml: string) {
+      const parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(xml);
+      return parsed.feed.link as FeedLink[];
+    }
+
+    function linkParams(links: FeedLink[], rel: string) {
+      const matches = links.filter((link) => link.rel === rel);
+      expect(matches, rel).toHaveLength(1);
+      return new URL(matches[0].href, 'http://localhost').searchParams;
+    }
+
     it('emits one Sort facet link per option when activeSort is provided', () => {
       const xml = service.generateAcquisitionFeed(
         'Catalog',
@@ -415,12 +428,12 @@ describe('OpdsService', () => {
         'title_asc',
       );
 
-      const facetLinks = xml.match(/<link rel="http:\/\/opds-spec\.org\/facet"[^>]*\/>/g) ?? [];
-      expect(facetLinks.length).toBeGreaterThan(0);
+      const facetLinks = feedLinks(xml).filter((link) => link.rel === 'http://opds-spec.org/facet');
+      expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
       for (const link of facetLinks) {
-        expect(link).toContain('page=1');
-        expect(link).not.toMatch(/page=3/);
-        expect(link).toContain('libraryId=5');
+        const params = new URL(link.href, 'http://localhost').searchParams;
+        expect(params.getAll('page')).toEqual(['1']);
+        expect(params.getAll('libraryId')).toEqual(['5']);
       }
     });
 
@@ -438,17 +451,12 @@ describe('OpdsService', () => {
         'author_desc',
       );
 
-      const selfLink = xml.match(/<link rel="self"[^>]*\/>/)![0];
-      expect(selfLink).toContain('sort=author_desc');
-      const nextLink = xml.match(/<link rel="next"[^>]*\/>/)![0];
-      expect(nextLink).toContain('sort=author_desc');
-      const prevLink = xml.match(/<link rel="previous"[^>]*\/>/)![0];
-      expect(prevLink).toContain('sort=author_desc');
-      const firstLink = xml.match(/<link rel="first"[^>]*\/>/)![0];
-      expect(firstLink).toContain('sort=author_desc');
-      const lastLink = xml.match(/<link rel="last"[^>]*\/>/)![0];
-      expect(lastLink).toContain('sort=author_desc');
-      expect(lastLink).toContain('page=10');
+      const links = feedLinks(xml);
+      for (const rel of ['self', 'next', 'previous', 'first', 'last']) {
+        const params = linkParams(links, rel);
+        expect(params.getAll('sort')).toEqual(['author_desc']);
+        if (rel === 'last') expect(params.getAll('page')).toEqual(['10']);
+      }
     });
 
     it('per-collection feed emits the full Sort facet group', () => {
@@ -483,12 +491,12 @@ describe('OpdsService', () => {
         'title_asc',
       );
 
-      const facetLinks = xml.match(/<link rel="http:\/\/opds-spec\.org\/facet"[^>]*\/>/g) ?? [];
+      const facetLinks = feedLinks(xml).filter((link) => link.rel === 'http://opds-spec.org/facet');
       expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
       for (const link of facetLinks) {
-        expect(link).toContain('collectionId=7');
-        expect(link).toContain('page=1');
-        expect(link).not.toMatch(/page=3/);
+        const params = new URL(link.href, 'http://localhost').searchParams;
+        expect(params.getAll('collectionId')).toEqual(['7']);
+        expect(params.getAll('page')).toEqual(['1']);
       }
     });
 
@@ -506,15 +514,12 @@ describe('OpdsService', () => {
         'author_desc',
       );
 
-      const selfLink = xml.match(/<link rel="self"[^>]*\/>/)![0];
-      expect(selfLink).toContain('collectionId=7');
-      expect(selfLink).toContain('sort=author_desc');
-      const nextLink = xml.match(/<link rel="next"[^>]*\/>/)![0];
-      expect(nextLink).toContain('collectionId=7');
-      expect(nextLink).toContain('sort=author_desc');
-      const prevLink = xml.match(/<link rel="previous"[^>]*\/>/)![0];
-      expect(prevLink).toContain('collectionId=7');
-      expect(prevLink).toContain('sort=author_desc');
+      const links = feedLinks(xml);
+      for (const rel of ['self', 'next', 'previous', 'first', 'last']) {
+        const params = linkParams(links, rel);
+        expect(params.getAll('collectionId')).toEqual(['7']);
+        expect(params.getAll('sort')).toEqual(['author_desc']);
+      }
     });
 
     it('per-collection feed marks the active facet from the sort override', () => {
@@ -550,8 +555,7 @@ describe('OpdsService', () => {
       const selfPath = `${BASE}/catalog?${parameter}=${encodeURIComponent(value)}&page=2&size=10&sort=title_asc`;
       const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 100, 2, 10, selfPath, 'test-token', undefined, 'title_asc');
 
-      const parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(xml);
-      const links = parsed.feed.link as Array<{ rel: string; href: string }>;
+      const links = feedLinks(xml);
       const facetLinks = links.filter((link) => link.rel === 'http://opds-spec.org/facet');
       expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
       for (const link of facetLinks) {
@@ -560,9 +564,7 @@ describe('OpdsService', () => {
         expect(params.getAll('page')).toEqual(['1']);
       }
 
-      const nextLink = links.find((link) => link.rel === 'next');
-      expect(nextLink).toBeDefined();
-      const next = new URL(nextLink!.href, 'http://localhost').searchParams;
+      const next = linkParams(links, 'next');
       expect(next.getAll(parameter)).toEqual([value]);
       expect(next.getAll('page')).toEqual(['3']);
       expect(next.getAll('sort')).toEqual(['title_asc']);
