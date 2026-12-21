@@ -543,7 +543,7 @@ describe('OpdsService', () => {
       ['libraryId', `${BASE}/catalog?libraryId=3&page=2&size=10&sort=title_asc`, 'libraryId=3'],
       ['seriesId', `${BASE}/catalog?seriesId=4&page=2&size=10&sort=title_asc`, 'seriesId=4'],
       ['smartScopeId', `${BASE}/catalog?smartScopeId=9&page=2&size=10&sort=title_asc`, 'smartScopeId=9'],
-      ['author', `${BASE}/catalog?author=Frank%20Herbert&page=2&size=10&sort=title_asc`, 'author=Frank'],
+      ['author', `${BASE}/catalog?author=Frank%20Herbert&page=2&size=10&sort=title_asc`, 'author=Frank+Herbert'],
       ['series', `${BASE}/catalog?series=Dune&page=2&size=10&sort=title_asc`, 'series=Dune'],
       ['q', `${BASE}/catalog?q=dune&page=2&size=10&sort=title_asc`, 'q=dune'],
     ])('shared /catalog route carries the %s filter through facet and pagination links', (_name, selfPath, needle) => {
