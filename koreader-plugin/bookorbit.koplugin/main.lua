@@ -305,7 +305,14 @@ function BookOrbit:applyHeadersFile()
         return
     end
     local fingerprint = md5(text)
-    if self.settings.headers_file_fingerprint == fingerprint then return end
+    if self.settings.headers_file_fingerprint == fingerprint then
+        -- Left over from a build that did not remove the file after import.
+        if os.remove(BookOrbitHeadersFile.path()) then
+            self.settings.headers_file_fingerprint = nil
+            G_reader_settings:flush()
+        end
+        return
+    end
     local headers = BookOrbitHeadersFile.parse(text)
     self.settings.custom_headers = BookOrbitHeadersFile.merge(self.settings.custom_headers, headers)
     self.settings.custom_headers_server_url = self.settings.server_url
