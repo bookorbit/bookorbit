@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
+import { isPublicDemo } from '@/composables/usePublicDemo'
 
 import {
   DEFAULT_STATISTICS_FILTERS,
@@ -53,6 +54,8 @@ function normalizeFilters(saved: StatisticsFilterConfig | undefined): Statistics
 }
 
 async function persist() {
+  // The demo account is shared, so a visitor's library filter lives only in this tab.
+  if (isPublicDemo()) return
   const payload: StatisticsSettings = { charts: config.value, filters: filters.value }
   try {
     await api('/api/v1/users/me/settings', {

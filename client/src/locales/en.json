@@ -7255,10 +7255,16 @@
       }
     },
     "magicLink": {
+      "demoNotice": "Public demo: browse, read and listen. Downloads, devices and settings are turned off.",
+      "reopen": "Open the original demo link to verify this browser and start a new session.",
       "signingIn": "Signing you in...",
       "loginFailed": "Login failed",
       "goToLogin": "Go to login",
       "errors": {
+        "verification": "Verification failed. Check your connection and try again.",
+        "rateLimited": "Too many sign-in attempts. Wait a moment and try again.",
+        "invalidLink": "This sign-in link is invalid or has expired.",
+        "signInFailed": "Sign-in failed. Try again.",
         "noToken": "No token provided"
       }
     },

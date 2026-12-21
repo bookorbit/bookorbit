@@ -27,6 +27,10 @@ function isValidPostgresConnectionString(value: string): boolean {
   }
 }
 
+function isEnabledFlag(value: string | undefined): boolean {
+  return value !== undefined && ['true', '1', 'yes', 'on'].includes(value);
+}
+
 function booleanEnvFlag(name: string) {
   return z
     .string()
@@ -61,6 +65,15 @@ const envSchema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
   SETUP_BOOTSTRAP_TOKEN: z.string().optional(),
   DISABLE_LOCAL_AUTH: booleanEnvFlag('DISABLE_LOCAL_AUTH'),
+  PUBLIC_DEMO: booleanEnvFlag('PUBLIC_DEMO'),
+  MAGIC_LINK_TURNSTILE_SITE_KEY: z.string().trim().optional(),
+  MAGIC_LINK_TURNSTILE_SECRET_KEY: z.string().trim().optional(),
+  MAGIC_LINK_TURNSTILE_HOSTNAME: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.union([z.literal(''), z.hostname()]))
+    .optional(),
   APP_DATA_PATH: z.string().default('/data'),
   COVER_SLOTS_BACKFILL_MODE: z.enum(['background', 'sync', 'skip']).optional(),
   BOOK_DOCK_PATH: z
@@ -185,6 +198,20 @@ export function validateEnv(config: Record<string, unknown>) {
     throw new Error(
       'Environment validation failed:\n  READ_ALOUD_WORKER_TOKEN: READ_ALOUD_WORKER_TOKEN is required when the worker URL is configured',
     );
+  }
+  const { MAGIC_LINK_TURNSTILE_SITE_KEY: siteKey, MAGIC_LINK_TURNSTILE_SECRET_KEY: secretKey, MAGIC_LINK_TURNSTILE_HOSTNAME: hostname } = result.data;
+  if (Boolean(siteKey) !== Boolean(secretKey) || (siteKey && siteKey === secretKey)) {
+    throw new Error(
+      'Environment validation failed:\n  MAGIC_LINK_TURNSTILE_SITE_KEY: MAGIC_LINK_TURNSTILE_SITE_KEY and MAGIC_LINK_TURNSTILE_SECRET_KEY must be set together, to different values',
+    );
+  }
+  if (Boolean(siteKey) !== Boolean(hostname)) {
+    throw new Error(
+      'Environment validation failed:\n  MAGIC_LINK_TURNSTILE_HOSTNAME: MAGIC_LINK_TURNSTILE_HOSTNAME must be set together with both Turnstile keys',
+    );
+  }
+  if (isEnabledFlag(result.data.PUBLIC_DEMO) && !siteKey) {
+    throw new Error('Environment validation failed:\n  PUBLIC_DEMO: PUBLIC_DEMO requires the three MAGIC_LINK_TURNSTILE_* settings');
   }
   return result.data;
 }

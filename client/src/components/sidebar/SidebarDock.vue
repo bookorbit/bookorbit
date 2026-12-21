@@ -23,6 +23,7 @@ import { useAuth } from '@/features/auth/composables/useAuth'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import NotificationSheet from '@/features/notifications/components/NotificationSheet.vue'
 import { useWhatsNew } from '@/features/whats-new/composables/useWhatsNew'
+import { usePublicDemo } from '@/composables/usePublicDemo'
 import { useThemeStore } from '@/stores/theme'
 
 const props = defineProps<{ isRail: boolean; isMobile: boolean }>()
@@ -37,7 +38,9 @@ const { user, logout } = useAuth()
 const { hasPermission, isDemoRestrictedAccount } = usePermissions()
 const { open: openChangePassword } = useChangePasswordDialog()
 const { openLegalNotices } = useLegalNotices()
-const { hasUnseen: hasUnseenWhatsNew } = useWhatsNew()
+const { hasUnseen } = useWhatsNew()
+const { publicDemo } = usePublicDemo()
+const hasUnseenWhatsNew = computed(() => hasUnseen.value && !publicDemo.value)
 const themeStore = useThemeStore()
 
 const iconRadiusClass = computed(() => (themeStore.radius === 'sharp' ? 'rounded-none' : 'rounded-full'))
@@ -77,7 +80,7 @@ function navigateToAccount() {
 }
 
 function navigateToSettings() {
-  goTo('settings-libraries')
+  goTo(publicDemo.value ? 'settings-appearance-theme' : 'settings-libraries')
 }
 
 function navigateToWhatsNew() {
@@ -122,7 +125,7 @@ function handleNotificationNavigate() {
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem @click="navigateToAccount">
+          <DropdownMenuItem v-if="!publicDemo" @click="navigateToAccount">
             <User :size="13" class="mr-2 text-muted-foreground" />
             {{ t('components.appHeader.account') }}
           </DropdownMenuItem>
@@ -175,7 +178,7 @@ function handleNotificationNavigate() {
                   <ExternalLink :size="12" class="ml-auto text-muted-foreground" />
                 </a>
               </DropdownMenuItem>
-              <DropdownMenuItem @click="navigateToWhatsNew">
+              <DropdownMenuItem v-if="!publicDemo" @click="navigateToWhatsNew">
                 <Sparkles :size="14" class="mr-2 text-muted-foreground" />
                 {{ t('components.appHeader.whatsNew') }}
                 <span v-if="hasUnseenWhatsNew" class="ml-auto h-1.5 w-1.5 rounded-full bg-primary" :aria-label="t('components.appHeader.new')" />

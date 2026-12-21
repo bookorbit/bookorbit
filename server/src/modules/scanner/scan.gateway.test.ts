@@ -15,7 +15,7 @@ function makeGateway() {
   const appConfiguration = { appUrl: 'http://localhost:6263' };
   const bookChanges = new BookChangesService();
   const gateway = new ScanGateway(
-    new AuthenticatorService(jwtService as never, authService as never) as any,
+    new AuthenticatorService(jwtService as never, authService as never, {} as never, { publicDemo: false }) as any,
     scanJobStore as any,
     {} as any,
     achievementEvents,

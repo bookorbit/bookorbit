@@ -2120,6 +2120,19 @@
   {
     "file": "server/src/modules/discover/discover.controller.ts",
     "className": "DiscoverController",
+    "methodName": "savedCount",
+    "httpMethod": "GET",
+    "path": "/discover/saved/count",
+    "permissions": ["Permission.DiscoverExternal"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/discover/discover.controller.ts",
+    "className": "DiscoverController",
     "methodName": "setSaved",
     "httpMethod": "PUT",
     "path": "/discover/saved",
