@@ -539,26 +539,33 @@ describe('OpdsService', () => {
     });
 
     it.each([
-      ['collectionId', `${BASE}/catalog?collectionId=7&page=2&size=10&sort=title_asc`, 'collectionId=7'],
-      ['libraryId', `${BASE}/catalog?libraryId=3&page=2&size=10&sort=title_asc`, 'libraryId=3'],
-      ['seriesId', `${BASE}/catalog?seriesId=4&page=2&size=10&sort=title_asc`, 'seriesId=4'],
-      ['smartScopeId', `${BASE}/catalog?smartScopeId=9&page=2&size=10&sort=title_asc`, 'smartScopeId=9'],
-      ['author', `${BASE}/catalog?author=Frank%20Herbert&page=2&size=10&sort=title_asc`, 'author=Frank+Herbert'],
-      ['series', `${BASE}/catalog?series=Dune&page=2&size=10&sort=title_asc`, 'series=Dune'],
-      ['q', `${BASE}/catalog?q=dune&page=2&size=10&sort=title_asc`, 'q=dune'],
-    ])('shared /catalog route carries the %s filter through facet and pagination links', (_name, selfPath, needle) => {
+      ['collectionId', '7'],
+      ['libraryId', '3'],
+      ['seriesId', '4'],
+      ['smartScopeId', '9'],
+      ['author', 'Frank Herbert'],
+      ['series', 'Dune'],
+      ['q', 'dune'],
+    ])('shared /catalog route carries the %s filter through facet and pagination links', (parameter, value) => {
+      const selfPath = `${BASE}/catalog?${parameter}=${encodeURIComponent(value)}&page=2&size=10&sort=title_asc`;
       const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 100, 2, 10, selfPath, 'test-token', undefined, 'title_asc');
 
-      const facetLinks = xml.match(/<link rel="http:\/\/opds-spec\.org\/facet"[^>]*\/>/g) ?? [];
+      const parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(xml);
+      const links = parsed.feed.link as Array<{ rel: string; href: string }>;
+      const facetLinks = links.filter((link) => link.rel === 'http://opds-spec.org/facet');
       expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
       for (const link of facetLinks) {
-        expect(link).toContain(needle);
-        expect(link).toContain('page=1');
+        const params = new URL(link.href, 'http://localhost').searchParams;
+        expect(params.getAll(parameter)).toEqual([value]);
+        expect(params.getAll('page')).toEqual(['1']);
       }
 
-      const nextLink = xml.match(/<link rel="next"[^>]*\/>/)![0];
-      expect(nextLink).toContain(needle);
-      expect(nextLink).toContain('sort=title_asc');
+      const nextLink = links.find((link) => link.rel === 'next');
+      expect(nextLink).toBeDefined();
+      const next = new URL(nextLink!.href, 'http://localhost').searchParams;
+      expect(next.getAll(parameter)).toEqual([value]);
+      expect(next.getAll('page')).toEqual(['3']);
+      expect(next.getAll('sort')).toEqual(['title_asc']);
     });
 
     it('omits Sort facets when activeSort is not provided', () => {
