@@ -9,14 +9,22 @@ vi.mock('fs/promises', () => ({
 import { createReadStream } from 'fs';
 import { stat } from 'fs/promises';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import type { MockedFunction } from 'vitest';
 
 import { OpdsController } from './opds.controller';
+import { OpdsService } from './opds.service';
+import { OpdsBookService } from './opds-book.service';
+import { OpdsAuthGuard } from './opds-auth.guard';
+import { OpdsEnabledGuard } from './opds-enabled.guard';
+import { BookService } from '../book/book.service';
+import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
+import { ScannerService } from '../scanner/scanner.service';
 
 const mockCreateReadStream = createReadStream as MockedFunction<typeof createReadStream>;
 const mockStat = stat as MockedFunction<typeof stat>;
 
-function makeController() {
+async function makeController() {
   const opdsService = {
     generateRootNavigation: vi.fn().mockReturnValue('<root />'),
     generateLibrariesNavigation: vi.fn().mockReturnValue('<libraries />'),
@@ -26,7 +34,7 @@ function makeController() {
     generateSeriesNavigation: vi.fn().mockReturnValue('<series />'),
     generateAcquisitionFeed: vi.fn().mockReturnValue('<feed />'),
     generateOpenSearchDescription: vi.fn().mockReturnValue('<search />'),
-  } as never;
+  };
   const opdsBookService = {
     getAccessibleLibraries: vi.fn().mockResolvedValue([{ id: 1, name: 'Main', bookCount: 10 }]),
     getUserCollections: vi.fn().mockResolvedValue([{ id: 4, name: 'Favorites', bookCount: 2 }]),
@@ -46,16 +54,32 @@ function makeController() {
       title: 'Book Title',
       authorName: 'Author Name',
     }),
-  } as never;
+  };
   const bookService = {
     resolveDownloadFilename: vi.fn().mockResolvedValue('BadTitle - Author.epub'),
-  } as never;
+  };
   const coverStore = {
     resolve: vi.fn().mockResolvedValue(null),
   };
 
+  const module = await Test.createTestingModule({
+    controllers: [OpdsController],
+    providers: [
+      { provide: OpdsService, useValue: opdsService },
+      { provide: OpdsBookService, useValue: opdsBookService },
+      { provide: BookService, useValue: bookService },
+      { provide: BookCoverStore, useValue: coverStore },
+      { provide: ScannerService, useValue: { rescanRegisteredFile: vi.fn() } },
+    ],
+  })
+    .overrideGuard(OpdsEnabledGuard)
+    .useValue({})
+    .overrideGuard(OpdsAuthGuard)
+    .useValue({})
+    .compile();
+
   return {
-    controller: new OpdsController(opdsService, opdsBookService, bookService, coverStore as never, { rescanRegisteredFile: vi.fn() } as never),
+    controller: module.get(OpdsController),
     opdsService,
     opdsBookService,
     bookService,
@@ -83,8 +107,8 @@ describe('OpdsController', () => {
     vi.resetAllMocks();
   });
 
-  it('renders root navigation feed', () => {
-    const { controller, opdsService } = makeController();
+  it('renders root navigation feed', async () => {
+    const { controller, opdsService } = await makeController();
     const reply = makeReply();
 
     controller.root({} as never, reply);
@@ -95,7 +119,7 @@ describe('OpdsController', () => {
   });
 
   it('renders navigation endpoints with OPDS navigation mime type', async () => {
-    const { controller, opdsBookService, opdsService } = makeController();
+    const { controller, opdsBookService, opdsService } = await makeController();
     const user = { userId: 8, isSuperuser: false } as never;
 
     await controller.libraries(user, makeReply());
@@ -113,7 +137,7 @@ describe('OpdsController', () => {
   });
 
   it('catalog clamps pagination and passes parsed filters to the book service', async () => {
-    const { controller, opdsBookService, opdsService } = makeController();
+    const { controller, opdsBookService, opdsService } = await makeController();
     const reply = makeReply();
     const user = { userId: 7, isSuperuser: true, sortOrder: 'author_desc', coverToken: 'token' } as never;
 
@@ -150,7 +174,7 @@ describe('OpdsController', () => {
   });
 
   it('catalog applies ?sort= override and falls back to stored sort when absent or unknown', async () => {
-    const override = makeController();
+    const override = await makeController();
     const user = { userId: 7, isSuperuser: false, sortOrder: 'recent', coverToken: 'token' } as never;
 
     await override.controller.catalog(
@@ -181,7 +205,7 @@ describe('OpdsController', () => {
       'published_desc',
     );
 
-    const unknown = makeController();
+    const unknown = await makeController();
     await unknown.controller.catalog(
       user,
       1,
@@ -201,7 +225,7 @@ describe('OpdsController', () => {
     expect(unknown.opdsService.generateAcquisitionFeed.mock.calls[0][9]).toBe('recent');
 
     // A repeated ?sort=a&sort=b arrives from Fastify as an array and must not pick either value.
-    const repeated = makeController();
+    const repeated = await makeController();
     await repeated.controller.catalog(user, 1, 50, undefined, undefined, undefined, undefined, undefined, undefined, makeReply(), undefined, [
       'title_asc',
       'title_desc',
@@ -212,7 +236,7 @@ describe('OpdsController', () => {
   });
 
   it('catalog keeps the pre-facet self URL when no ?sort= is passed', async () => {
-    const { controller, opdsBookService, opdsService } = makeController();
+    const { controller, opdsBookService, opdsService } = await makeController();
     const user = { userId: 7, isSuperuser: false, sortOrder: 'title_desc', coverToken: 'token' } as never;
 
     await controller.catalog(user, 2, 25, '3', undefined, undefined, undefined, undefined, undefined, makeReply());
@@ -222,7 +246,7 @@ describe('OpdsController', () => {
   });
 
   it('per-collection catalog threads collectionId and sort into the self path', async () => {
-    const { controller, opdsBookService, opdsService } = makeController();
+    const { controller, opdsBookService, opdsService } = await makeController();
     const user = { userId: 7, isSuperuser: false, sortOrder: 'recent', coverToken: 'token' } as never;
 
     await controller.catalog(user, 1, 50, undefined, '8', undefined, undefined, undefined, undefined, makeReply(), undefined, 'published_desc');
@@ -248,7 +272,7 @@ describe('OpdsController', () => {
   it('catalog generates unique feed ids per filter context', async () => {
     const user = { userId: 5, isSuperuser: false, sortOrder: 'recent', coverToken: 'tok' } as never;
 
-    const noFilters = makeController();
+    const noFilters = await makeController();
     await noFilters.controller.catalog(user, 1, 50, undefined, undefined, undefined, undefined, undefined, undefined, makeReply());
     expect(noFilters.opdsService.generateAcquisitionFeed).toHaveBeenCalledWith(
       expect.anything(),
@@ -263,7 +287,7 @@ describe('OpdsController', () => {
       expect.anything(),
     );
 
-    const libraryOnly = makeController();
+    const libraryOnly = await makeController();
     await libraryOnly.controller.catalog(user, 1, 50, '1', undefined, undefined, undefined, undefined, undefined, makeReply());
     expect(libraryOnly.opdsService.generateAcquisitionFeed).toHaveBeenCalledWith(
       expect.anything(),
@@ -278,7 +302,7 @@ describe('OpdsController', () => {
       expect.anything(),
     );
 
-    const searchOnly = makeController();
+    const searchOnly = await makeController();
     await searchOnly.controller.catalog(user, 1, 50, undefined, undefined, undefined, undefined, undefined, 'dune', makeReply());
     expect(searchOnly.opdsService.generateAcquisitionFeed).toHaveBeenCalledWith(
       expect.anything(),
@@ -293,7 +317,7 @@ describe('OpdsController', () => {
       expect.anything(),
     );
 
-    const multiFilter = makeController();
+    const multiFilter = await makeController();
     await multiFilter.controller.catalog(user, 1, 50, '2', undefined, undefined, 'Frank Herbert', undefined, undefined, makeReply());
     expect(multiFilter.opdsService.generateAcquisitionFeed).toHaveBeenCalledWith(
       expect.anything(),
@@ -310,7 +334,7 @@ describe('OpdsController', () => {
   });
 
   it('rejects invalid catalog filter ids and deep pagination windows', async () => {
-    const { controller } = makeController();
+    const { controller } = await makeController();
     const user = { userId: 7, isSuperuser: false, sortOrder: 'recent', coverToken: 'token' } as never;
     const reply = makeReply();
 
@@ -323,7 +347,7 @@ describe('OpdsController', () => {
   });
 
   it('renders recent and surprise acquisition feeds', async () => {
-    const { controller, opdsBookService, opdsService } = makeController();
+    const { controller, opdsBookService, opdsService } = await makeController();
     const user = { userId: 12, isSuperuser: false, coverToken: 'cover-token' } as never;
 
     await controller.recent(user, 0, 1000, makeReply());
@@ -344,8 +368,8 @@ describe('OpdsController', () => {
     );
   });
 
-  it('returns OpenSearch description with OPDS search mime type', () => {
-    const { controller } = makeController();
+  it('returns OpenSearch description with OPDS search mime type', async () => {
+    const { controller } = await makeController();
     const reply = makeReply();
 
     controller.searchDescription({} as never, reply);
@@ -355,7 +379,7 @@ describe('OpdsController', () => {
   });
 
   it('serves the ebook cover the slot store resolves for OPDS clients', async () => {
-    const { controller, opdsBookService, coverStore } = makeController();
+    const { controller, opdsBookService, coverStore } = await makeController();
     const reply = makeReply();
     const stream = { kind: 'stream' };
 
@@ -375,7 +399,7 @@ describe('OpdsController', () => {
   });
 
   it('returns 304 when cover ETag matches If-None-Match', async () => {
-    const { controller, coverStore } = makeController();
+    const { controller, coverStore } = await makeController();
     const reply = makeReply();
 
     coverStore.resolve.mockResolvedValue('/books/covers/42/ebook/cover_custom.jpg');
@@ -390,14 +414,14 @@ describe('OpdsController', () => {
   });
 
   it('throws NotFoundException when no cover exists', async () => {
-    const { controller } = makeController();
+    const { controller } = await makeController();
 
     await expect(controller.cover(42, { userId: 7, isSuperuser: false } as never, makeReply())).rejects.toThrow(NotFoundException);
     expect(mockStat).not.toHaveBeenCalled();
   });
 
   it('serves thumbnail image when available', async () => {
-    const { controller, coverStore } = makeController();
+    const { controller, coverStore } = await makeController();
     const reply = makeReply();
     const stream = { kind: 'thumbnail-stream' };
 
@@ -416,7 +440,7 @@ describe('OpdsController', () => {
   });
 
   it('returns 304 for thumbnail when ETag matches', async () => {
-    const { controller, coverStore } = makeController();
+    const { controller, coverStore } = await makeController();
     const reply = makeReply();
 
     coverStore.resolve.mockResolvedValue('/books/covers/12/ebook/thumbnail.jpg');
@@ -431,14 +455,14 @@ describe('OpdsController', () => {
   });
 
   it('throws NotFoundException when the book has no thumbnail to serve', async () => {
-    const { controller } = makeController();
+    const { controller } = await makeController();
 
     await expect(controller.thumbnail(12, { userId: 1, isSuperuser: false } as never, makeReply())).rejects.toThrow(NotFoundException);
     expect(mockStat).not.toHaveBeenCalled();
   });
 
   it('serves a thumbnail rebuilt on demand when the file is missing beside an intact cover', async () => {
-    const { controller, coverStore } = makeController();
+    const { controller, coverStore } = await makeController();
     const reply = makeReply();
     const stream = { kind: 'repaired-thumbnail-stream' };
     coverStore.resolve.mockResolvedValue('/books/covers/12/ebook/thumbnail.jpg');
@@ -453,7 +477,7 @@ describe('OpdsController', () => {
   });
 
   it('does not attempt a repair when the thumbnail stat fails for a reason other than a missing file', async () => {
-    const { controller, coverStore } = makeController();
+    const { controller, coverStore } = await makeController();
     coverStore.resolve.mockResolvedValue('/books/covers/42/ebook/thumbnail.jpg');
     mockStat.mockRejectedValue(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
 
@@ -462,7 +486,7 @@ describe('OpdsController', () => {
   });
 
   it('throws NotFoundException when thumbnail file is missing and no cover can rebuild it', async () => {
-    const { controller, coverStore } = makeController();
+    const { controller, coverStore } = await makeController();
     coverStore.resolve.mockResolvedValueOnce('/books/covers/42/ebook/thumbnail.jpg').mockResolvedValueOnce(null);
     mockStat.mockRejectedValue(Object.assign(new Error('missing thumbnail'), { code: 'ENOENT' }));
 
@@ -472,7 +496,7 @@ describe('OpdsController', () => {
   });
 
   it('downloads file with sanitized attachment name', async () => {
-    const { controller, opdsBookService } = makeController();
+    const { controller, opdsBookService } = await makeController();
     const reply = makeReply();
     const stream = { kind: 'download-stream' };
 
@@ -497,7 +521,7 @@ describe('OpdsController', () => {
   });
 
   it('throws NotFoundException when requested download file is unavailable', async () => {
-    const { controller, opdsBookService } = makeController();
+    const { controller, opdsBookService } = await makeController();
     opdsBookService.getBookFiles.mockResolvedValue(null);
 
     await expect(controller.download(88, 77, { userId: 2, isSuperuser: false } as never, makeReply())).rejects.toThrow(NotFoundException);
