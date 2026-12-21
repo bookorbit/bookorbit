@@ -292,8 +292,9 @@ function BookOrbit:headersForServer()
 end
 
 -- Imports headers copied into the headers text file into saved settings, so
--- they appear in the settings list and can be edited afterwards. One import
--- per file content: editing a header in the UI is not undone on next start.
+-- they appear in the settings list and can be edited afterwards. Like the
+-- provision file, the file is removed once imported; file headers replace
+-- saved ones with the same name.
 function BookOrbit:applyHeadersFile()
     local text = BookOrbitHeadersFile.readText()
     if text == nil then
@@ -308,7 +309,9 @@ function BookOrbit:applyHeadersFile()
     local headers = BookOrbitHeadersFile.parse(text)
     self.settings.custom_headers = BookOrbitHeadersFile.merge(self.settings.custom_headers, headers)
     self.settings.custom_headers_server_url = self.settings.server_url
-    self.settings.headers_file_fingerprint = fingerprint
+    -- Keep the fingerprint only if the file could not be removed, so the same
+    -- file is not imported again over later edits.
+    self.settings.headers_file_fingerprint = os.remove(BookOrbitHeadersFile.path()) and nil or fingerprint
     G_reader_settings:flush()
     logger.info("BookOrbit: imported headers from the headers file")
 end
