@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-21 11:05+0000\n"
+"POT-Creation-Date: 2026-12-21 11:24+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -4993,6 +4993,10 @@ msgstr ""
 
 #: bookorbit_settings_page.lua
 msgid "e.g. CF-Access-Client-Id: your-token"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "%1 is set without %2. Sent as custom headers."
 msgstr ""
 
 #: bookorbit_settings_page.lua

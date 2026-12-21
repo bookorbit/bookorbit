@@ -459,20 +459,8 @@ local function gateOf(id)
 end
 
 local function headersGate(custom_headers)
-    local names = sortedHeaderNames(custom_headers)
-    if #names == 0 then return "none" end
-    for _, gate in ipairs(HEADER_GATES) do
-        if gate.fields then
-            local allowed = {}
-            for _, field in ipairs(gate.fields) do allowed[field.name:lower()] = true end
-            local only = true
-            for _, name in ipairs(names) do
-                if not allowed[name:lower()] then only = false break end
-            end
-            if only then return gate.id end
-        end
-    end
-    return "headers"
+    local gate, partials = HeadersFile.gateOf(custom_headers)
+    return gate, partials
 end
 
 local function customHeadersSummary(custom_headers)
@@ -529,7 +517,7 @@ end
 local function headersBody(page, w, embedded)
     local settings = page.plugin.settings
     local iw = MenuUI.rowsIn(w)
-    local gate_id = headersGate(settings.custom_headers)
+    local gate_id, partials = headersGate(settings.custom_headers)
     local gate = gateOf(gate_id)
 
     local gate_rows = {}
@@ -582,8 +570,16 @@ local function headersBody(page, w, embedded)
         embedded and text(_("Custom headers"), { s = 18, b = true, w = w }) or false,
         embedded and space(nil, px(12)) or false,
         MenuUI.group(w, gate_rows),
-        space(nil, px(12)),
     }
+    if #partials > 0 then
+        local lines = {}
+        for _, partial in ipairs(partials) do
+            table.insert(lines, T(_("%1 is set without %2. Sent as custom headers."), partial.present, partial.missing))
+        end
+        table.insert(out, space(nil, px(8)))
+        table.insert(out, text(table.concat(lines, " "), { s = 13, col = INK.g3, w = w, lines = 4 }))
+    end
+    table.insert(out, space(nil, px(12)))
     for _, block in ipairs(blocks) do
         table.insert(out, block)
         table.insert(out, space(nil, px(12)))

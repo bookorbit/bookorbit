@@ -70,4 +70,50 @@ function HeadersFile.merge(saved_headers, file_headers)
     return out
 end
 
+-- Known access gates, identified by the exact pair of header names they use.
+local GATE_NAMES = {
+    { id = "cloudflare", names = { "CF-Access-Client-Id", "CF-Access-Client-Secret" } },
+    { id = "pangolin", names = { "P-Access-Token-Id", "P-Access-Token" } },
+}
+
+-- Returns the gate whose two header names are the only ones set ("none" when
+-- empty), plus a list of incomplete pairs for headers that look like one gate
+-- but are missing its partner. Incomplete pairs stay custom headers with a
+-- warning rather than being treated as the gate.
+function HeadersFile.gateOf(custom_headers)
+    local lower = {}
+    if type(custom_headers) == "table" then
+        for name, value in pairs(custom_headers) do
+            if type(name) == "string" and type(value) == "string" and value ~= "" then
+                lower[name:lower()] = name
+            end
+        end
+    end
+    local count = 0
+    for _ in pairs(lower) do count = count + 1 end
+    if count == 0 then return "none", {} end
+
+    for _, gate in ipairs(GATE_NAMES) do
+        local first, second = gate.names[1]:lower(), gate.names[2]:lower()
+        if count == 2 and lower[first] and lower[second] then
+            return gate.id, {}
+        end
+    end
+
+    local partials = {}
+    for _, gate in ipairs(GATE_NAMES) do
+        local first, second = gate.names[1], gate.names[2]
+        local has_first = lower[first:lower()] ~= nil
+        local has_second = lower[second:lower()] ~= nil
+        if has_first ~= has_second then
+            partials[#partials + 1] = {
+                gate = gate.id,
+                present = has_first and lower[first:lower()] or lower[second:lower()],
+                missing = has_first and second or first,
+            }
+        end
+    end
+    return "headers", partials
+end
+
 return HeadersFile

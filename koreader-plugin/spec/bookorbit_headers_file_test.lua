@@ -172,4 +172,31 @@ assertEqual(loaded[1].value, "from-file", "load keeps the value")
 os.remove(path)
 assertEqual(#HeadersFile.load(path), 0, "a missing file gives no headers")
 
+
+-- Gate detection: a complete pair is that gate, anything incomplete stays custom.
+local gate, partials = HeadersFile.gateOf(nil)
+assertEqual(gate, "none", "no headers means no gate")
+assertEqual(#partials, 0, "no headers has no warning")
+
+gate, partials = HeadersFile.gateOf({ ["CF-Access-Client-Id"] = "id", ["CF-Access-Client-Secret"] = "sec" })
+assertEqual(gate, "cloudflare", "the full Cloudflare pair is Cloudflare")
+assertEqual(#partials, 0, "a complete pair has no warning")
+
+gate, partials = HeadersFile.gateOf({ ["p-access-token-id"] = "id", ["P-Access-Token"] = "tok" })
+assertEqual(gate, "pangolin", "the full Pangolin pair is Pangolin regardless of case")
+
+gate, partials = HeadersFile.gateOf({ ["CF-Access-Client-Id"] = "id", ["CF-Access-Client-Secret"] = "sec", ["X-Custom"] = "v" })
+assertEqual(gate, "headers", "extra headers make it custom")
+assertEqual(#partials, 0, "a complete pair with extras needs no warning")
+
+gate, partials = HeadersFile.gateOf({ ["CF-Access-Client-Id"] = "id" })
+assertEqual(gate, "headers", "a lone Cloudflare header is custom")
+assertEqual(#partials, 1, "a lone Cloudflare header warns")
+assertEqual(partials[1].present, "CF-Access-Client-Id", "warning names the header that is set")
+assertEqual(partials[1].missing, "CF-Access-Client-Secret", "warning names the header that is missing")
+
+gate, partials = HeadersFile.gateOf({ ["CF-Access-Client-Id"] = "id", ["P-Access-Token"] = "tok" })
+assertEqual(gate, "headers", "mixed gates stay custom")
+assertEqual(#partials, 2, "each incomplete pair warns")
+
 print("bookorbit_headers_file_test.lua: ok")
