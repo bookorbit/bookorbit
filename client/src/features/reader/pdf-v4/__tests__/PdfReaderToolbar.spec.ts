@@ -41,6 +41,15 @@ function mountToolbar(overrides: Partial<InstanceType<typeof PdfReaderToolbar>['
 }
 
 describe('PdfReaderToolbar', () => {
+  it('overlays an auto-hiding header and reserves space for a pinned header', async () => {
+    const wrapper = mountToolbar({ fullscreen: true })
+    expect(wrapper.get('header').classes()).toContain('absolute')
+    await wrapper.setProps({ headerPinned: true })
+    expect(wrapper.get('header').classes()).toContain('relative')
+    await wrapper.setProps({ fullscreen: false, headerPinned: false })
+    expect(wrapper.get('header').classes()).toContain('relative')
+  })
+
   it('shows the current spread and commits a clamped page number', async () => {
     const wrapper = mountToolbar()
     const input = wrapper.get('input[aria-label="Current page"]')

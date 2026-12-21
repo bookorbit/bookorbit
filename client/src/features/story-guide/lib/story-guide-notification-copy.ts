@@ -15,15 +15,18 @@ function count(meta: Record<string, unknown>, key: string): number {
  * any other type, or one stored without the fields this needs; the server's English text shows then.
  */
 export function storyGuideNotificationCopy(
-  notification: { type: string; meta: Record<string, unknown> | null },
+  notification: { type: string; message?: string | null; meta: Record<string, unknown> | null },
   t: (key: string, values?: Record<string, unknown>) => string,
 ): { title: string; message: string | null } | null {
   const { type, meta } = notification
   if (!meta) return null
-  if (type === NotificationType.StoryGuideReady) {
-    if (meta.kind !== 'import' || typeof meta.since !== 'string') return null
-    const since = new Date(meta.since)
+  if (type === NotificationType.StoryGuideReady || type === NotificationType.StoryGuideFailed) {
+    if (!('bookTitle' in meta)) return null
     const title = typeof meta.bookTitle === 'string' && meta.bookTitle.trim() ? meta.bookTitle : t(`${KEY}.untitledBook`)
+    if (type === NotificationType.StoryGuideFailed) return { title: t(`${KEY}.failedTitle`, { title }), message: notification.message ?? null }
+    if (meta.kind !== 'import') return { title: t(`${KEY}.readyTitle`, { title }), message: notification.message ?? null }
+    if (typeof meta.since !== 'string') return null
+    const since = new Date(meta.since)
     return {
       title: t(`${KEY}.readyTitle`, { title }),
       message: Number.isNaN(since.getTime()) ? null : t(`${KEY}.arrivedMessage`, { date: formatDate(since, { month: 'long', day: 'numeric' }) }),

@@ -88,7 +88,10 @@ describe('MigrationImportRepository', () => {
   describe('imported dates', () => {
     function importRepo() {
       const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
-      const db = { insert: vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ onConflictDoUpdate }) }) };
+      const db = {
+        insert: vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ onConflictDoUpdate }) }),
+        execute: vi.fn().mockResolvedValue({ rows: [] }),
+      };
       const seriesMemberships = { syncPrimaryFromMetadata: vi.fn().mockResolvedValue([]), syncOrderDates: vi.fn().mockResolvedValue(undefined) };
       const repo = new MigrationImportRepository(db as never, undefined, seriesMemberships as never);
       const conflictSet = () => onConflictDoUpdate.mock.calls[0]![0].set as Record<string, never>;

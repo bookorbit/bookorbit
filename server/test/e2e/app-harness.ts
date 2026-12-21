@@ -133,6 +133,7 @@ export async function createE2EContext(
     isolateAppData?: boolean;
     multipart?: boolean;
     compress?: boolean;
+    realMetadata?: boolean;
     realAppAttest?: boolean;
     /** With `realAppAttest`: the App Attest policy of a server in this environment, such as `production`. */
     appAttestNodeEnv?: string;
@@ -145,9 +146,8 @@ export async function createE2EContext(
   }
   const builder = Test.createTestingModule({
     imports: [AppModule],
-  })
-    .overrideProvider(MetadataService)
-    .useValue(makeMetadataNoopMock());
+  });
+  if (!options.realMetadata) builder.overrideProvider(MetadataService).useValue(makeMetadataNoopMock());
   if (options.appAttestNodeEnv) {
     builder.overrideProvider(APP_ATTEST_POLICY).useValue(appAttestPolicy(options.appAttestNodeEnv));
     builder.overrideProvider(ANDROID_KEY_ATTEST_POLICY).useValue(androidKeyAttestPolicy(options.appAttestNodeEnv));

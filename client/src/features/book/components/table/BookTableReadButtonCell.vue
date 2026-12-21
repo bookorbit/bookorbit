@@ -3,11 +3,19 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { BookOpen, ChevronDown, Eye, Play } from '@lucide/vue'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { isAudioFormat, READER_OPENABLE_FORMATS } from '@bookorbit/types'
 import type { BookCard, BookFileRef } from '@bookorbit/types'
 import BookFormatChip from '@/features/book/components/BookFormatChip.vue'
 import { bookFormatEntries, fileFormatKey, formatKeyName } from '@/features/book/lib/book-formats'
+import { defaultPeekFile, peekableFiles } from '@/features/book/lib/peek-files'
 
 const props = defineProps<{
   book: BookCard
@@ -25,6 +33,8 @@ const openableFiles = computed<BookFileRef[]>(() =>
 )
 
 const primaryFile = computed(() => openableFiles.value.find((file) => file.role === 'primary') ?? openableFiles.value[0] ?? null)
+const peekFiles = computed(() => peekableFiles(openableFiles.value))
+const peekFile = computed(() => defaultPeekFile(peekFiles.value))
 
 const canOpen = computed(() => props.book.status !== 'missing' && !!primaryFile.value)
 const hasMultipleFormats = computed(() => openableFiles.value.length > 1)
@@ -56,8 +66,8 @@ function openPrimaryFile() {
   openFile(primaryFile.value)
 }
 
-function peekPrimaryFile() {
-  openFile(primaryFile.value, 'peek')
+function peekDefaultFile() {
+  openFile(peekFile.value, 'peek')
 }
 </script>
 
@@ -92,10 +102,14 @@ function peekPrimaryFile() {
             <span class="flex-1 truncate text-xs">{{ actionLabel(file) }}</span>
             <span v-if="file.role === 'primary' && !isMultiTrackAudio" class="text-[10px] text-primary">{{ t('book.table.read.primary') }}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem v-for="file in openableFiles" :key="`peek-${file.id}`" class="gap-2" @select="openFile(file, 'peek')">
-            <Eye :size="13" class="text-primary" />
-            <span class="flex-1 truncate text-xs">{{ t('book.table.read.peekFormat', { format: formatLabel(file) }) }}</span>
-          </DropdownMenuItem>
+          <template v-if="peekFiles.length > 0">
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel class="py-1 text-xs font-medium text-muted-foreground">{{ t('book.actions.peek') }}</DropdownMenuLabel>
+            <DropdownMenuItem v-for="file in peekFiles" :key="`peek-${file.id}`" class="gap-2" @select="openFile(file, 'peek')">
+              <Eye :size="13" class="text-primary" />
+              <span class="flex-1 truncate text-xs">{{ t('book.table.read.peekFormat', { format: formatLabel(file) }) }}</span>
+            </DropdownMenuItem>
+          </template>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -103,7 +117,8 @@ function peekPrimaryFile() {
     <div v-else class="mr-auto inline-flex h-7 items-center overflow-hidden rounded-md">
       <button
         type="button"
-        class="inline-flex h-7 w-7 items-center justify-center rounded-l-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+        class="inline-flex h-7 w-7 items-center justify-center text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+        :class="peekFile ? 'rounded-l-md' : 'rounded-md'"
         :aria-label="actionLabel(primaryFile)"
         :title="actionLabel(primaryFile)"
         @click.stop="openPrimaryFile"
@@ -111,16 +126,18 @@ function peekPrimaryFile() {
         <Play v-if="isAudioFile(primaryFile)" :size="13" class="text-sky-500" />
         <BookOpen v-else :size="13" class="text-emerald-500" />
       </button>
-      <div class="w-px shrink-0 bg-border/80" />
-      <button
-        type="button"
-        class="inline-flex h-7 w-7 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-        :aria-label="t('book.table.read.peekFormat', { format: formatLabel(primaryFile) })"
-        :title="t('book.table.read.peekFormat', { format: formatLabel(primaryFile) })"
-        @click.stop="peekPrimaryFile"
-      >
-        <Eye :size="13" class="text-primary" />
-      </button>
+      <template v-if="peekFile">
+        <div class="w-px shrink-0 bg-border/80" />
+        <button
+          type="button"
+          class="inline-flex h-7 w-7 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+          :aria-label="t('book.table.read.peekFormat', { format: formatLabel(peekFile) })"
+          :title="t('book.table.read.peekFormat', { format: formatLabel(peekFile) })"
+          @click.stop="peekDefaultFile"
+        >
+          <Eye :size="13" class="text-primary" />
+        </button>
+      </template>
     </div>
   </div>
 

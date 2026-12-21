@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { defineComponent } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 
-import { useWidgetData, WIDGET_RETRY_DELAYS_MS } from '../useWidgetData'
+import { provideWidgetMemory, useWidgetData, WIDGET_RETRY_DELAYS_MS } from '../useWidgetData'
 
 const { recoveryListeners } = vi.hoisted(() => ({ recoveryListeners: new Set<() => void>() }))
 
@@ -102,6 +102,28 @@ describe('useWidgetData', () => {
     await Promise.resolve()
 
     expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens on what it showed before when a layout change builds it anew, and asks again', async () => {
+    const fetcher = vi.fn<() => Promise<number>>().mockResolvedValueOnce(7).mockResolvedValueOnce(8)
+    const Card = defineComponent(() => {
+      const { data } = useWidgetData(fetcher)
+      return () => h('b', data.value ?? 'nothing')
+    })
+    const layout = ref('wide')
+    const page = mount(
+      defineComponent(() => {
+        provideWidgetMemory()
+        return () => h(Card, { key: layout.value })
+      }),
+    )
+    expect(page.text()).toBe('nothing')
+    await vi.waitFor(() => expect(page.text()).toBe('7'))
+
+    layout.value = 'narrow'
+    await page.vm.$nextTick()
+    expect(page.text()).toBe('7')
+    await vi.waitFor(() => expect(page.text()).toBe('8'))
   })
 
   it('stops retrying and listening when the widget goes away', async () => {

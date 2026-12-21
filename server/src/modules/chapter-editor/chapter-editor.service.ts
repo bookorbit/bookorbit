@@ -43,8 +43,8 @@ import { mapWithConcurrency } from '../../common/utils/batch.utils';
 import {
   computeChapterEditorRevision,
   normalizeAudiobookChapters,
-  orderAudiobookTracks,
-  resolveStoredAudiobookChapters,
+  audiobookLayout,
+  playbackChapters,
 } from '../../common/utils/audiobook-chapters.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { AudiobookChaptersService } from '../audiobook-chapters/audiobook-chapters.service';
@@ -96,7 +96,7 @@ interface PauseWindowPlan {
 interface EditorContext {
   bookId: number;
   row: ChapterRow | null;
-  rows: TrackRow[];
+  layout: ReturnType<typeof audiobookLayout<TrackRow>>;
   tracks: TrackRow[];
   revision: string;
 }
@@ -393,10 +393,11 @@ export class ChapterEditorService {
 
   private async findContext(bookId: number): Promise<EditorContext | null> {
     const [row, rows] = await Promise.all([this.repo.findChapterRow(bookId), this.repo.findTrackRows(bookId)]);
-    const tracks = orderAudiobookTracks(rows);
+    const layout = audiobookLayout(rows);
+    const { tracks } = layout;
     if (tracks.length === 0) return null;
     const revision = computeChapterEditorRevision(row, rows);
-    return { bookId, row, rows, tracks, revision };
+    return { bookId, row, layout, tracks, revision };
   }
 
   private async loadContext(bookId: number): Promise<EditorContext> {
@@ -471,7 +472,7 @@ export class ChapterEditorService {
   /** The list the editor shows: what is stored, or one chapter per file when nothing is. */
   private editorChapters(context: EditorContext): AudiobookChapter[] {
     const stored = context.row?.chapters?.length ? context.row.chapters : null;
-    const resolved = resolveStoredAudiobookChapters(stored, context.rows);
+    const resolved = playbackChapters(stored, context.layout);
     return resolved ? normalizeAudiobookChapters(resolved) : [];
   }
 

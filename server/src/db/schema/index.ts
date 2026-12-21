@@ -46,6 +46,7 @@ export * from './read-aloud';
 export * from './storygraph';
 export * from './shared-reading-insights';
 export * from './user-preferences';
+export * from './discovery';
 export * from './tts';
 export * from './upload-sessions';
 export * from './metadata-cache';

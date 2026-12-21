@@ -1,6 +1,11 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { BookCard, BooksPage, JumpBucketsResponse, SortSpec, TemporalJumpBucketGranularity } from '@bookorbit/types';
-import { eq } from 'drizzle-orm';
+import { Permission } from '@bookorbit/types';
+import { eq, sql } from 'drizzle-orm';
 
+import { deleteBooksWithHashInvalidation } from '../src/db/book-file-hash-history';
+import { captureSortInputs, refreshSeriesSortNames, refreshSortTitlesForBooks } from '../src/db/book-sort-title';
 import { refreshPrimaryAuthorSortNamesForBooks } from '../src/db/book-author-sort-key';
 import {
   authors,
@@ -9,17 +14,22 @@ import {
   bookMetadata,
   books,
   bookSeries,
+  bookSeriesMemberships,
   readingProgress,
   userBookRatings,
   userBookStatus,
   users,
 } from '../src/db/schema';
+import { BookSortTitleBackfillService } from '../src/modules/book/book-sort-title-backfill.service';
+import { FileWriteService } from '../src/modules/file-write/file-write.service';
+import { createEpubFixture } from './e2e/metadata-write/metadata-write-fixture-builder';
 import {
   authHeader,
   closeMetadataWriteE2EContext,
   createLibraryWithFolder,
   createMetadataWriteE2EContext,
   createUserAndLogin,
+  grantLibraryAccess,
   type MetadataWriteE2EContext,
 } from './e2e/metadata-write/metadata-write-harness';
 
@@ -103,11 +113,12 @@ describe('Jump buckets invariant (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =>
     authorIds?: number[];
     addedAt: Date;
     libraryFolderId: number;
+    scopeLibraryId?: number;
   }): Promise<number> {
     const [book] = await ctx.db
       .insert(books)
       .values({
-        libraryId,
+        libraryId: input.scopeLibraryId ?? libraryId,
         libraryFolderId: input.libraryFolderId,
         folderPath: `/seed/${Math.random().toString(36).slice(2)}`,
         status: 'present',
@@ -576,5 +587,223 @@ describe('Jump buckets invariant (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =>
 
     expect(bucketsResponse.statusCode).toBeGreaterThanOrEqual(403);
     expect(bucketsResponse.statusCode).toBe(listingResponse.statusCode);
+  });
+  it('compares natural digit runs, postpones zero padding, and bounds multibyte keys', async () => {
+    async function naturalOrder(values: string[]): Promise<string[]> {
+      const { rows } = await ctx.db.execute<{ value: string }>(sql`
+        SELECT value FROM unnest(ARRAY[${sql.join(
+          values.map((value) => sql`${value}`),
+          sql`, `,
+        )}]::text[]) AS value
+        ORDER BY public.bookorbit_natural_key_v1(value) COLLATE "C"
+      `);
+      return rows.map(({ value }) => value);
+    }
+    const cases = [
+      ['Book 1', 'Book 01', 'Book 001', 'Book 2', 'Book 10'],
+      ['Volume 1.9', 'Volume 1.10', 'Volume 02 Chapter 3', 'Volume 2 Chapter 12'],
+      ['90', '100', '103', '104', '105', `1${'0'.repeat(100)}`, '8'.repeat(499), '1'.repeat(500), `1${'0'.repeat(999)}`],
+      ['"Anchor"', '¿Quién?', 'Three', '三体'],
+    ];
+    for (const expected of cases) expect(await naturalOrder([...expected].reverse())).toEqual(expected);
+    const { rows } = await ctx.db.execute<{ empty: string | null; bytes: number }>(sql`
+      SELECT public.bookorbit_natural_key_v1(NULL) AS empty,
+        octet_length(public.bookorbit_natural_key_v1(repeat('界', 1000))) AS bytes
+    `);
+    expect(rows[0]?.empty).toBeNull();
+    expect(rows[0]?.bytes).toBeLessThan(2704);
+  });
+
+  it('keeps reader preferences and rail offsets separate, then bulk resets a manual override', async () => {
+    const library = await createLibraryWithFolder(ctx, { name: 'Reader title order' });
+    const seed = (title: string) =>
+      seedBook({ title, scopeLibraryId: library.libraryId, libraryFolderId: library.libraryFolderId, addedAt: new Date('2024-01-01') });
+    const book10 = await seed('The Book 10');
+    const book2 = await seed('The Book 2');
+    const delta = await seed('Delta');
+    const anchor = await seed('"Anchor"');
+    const ids = [book10, book2, delta, anchor];
+    await refreshSortTitlesForBooks(ctx.db, ids, await captureSortInputs(ctx.db, ids));
+
+    const original = await createUserAndLogin(ctx);
+    await grantLibraryAccess(ctx, original.userId, library.libraryId);
+    const saveMode = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/v1/user-preferences/title-order',
+      headers: authHeader(original.accessToken),
+      payload: { settings: { mode: 'original' } },
+    });
+    expect(saveMode.statusCode).toBe(204);
+
+    async function list(token: string, dir: SortSpec['dir'], page: number): Promise<number[]> {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/libraries/${library.libraryId}/books`,
+        headers: authHeader(token),
+        payload: { sort: [{ field: 'title', dir }], pagination: { page, size: 2 } },
+      });
+      expect(response.statusCode).toBe(201);
+      return response.json<BooksPage>().items.map((book) => book.id);
+    }
+    async function rail(token: string): Promise<Array<[string, number]>> {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/libraries/${library.libraryId}/books/jump-buckets`,
+        headers: authHeader(token),
+        payload: { sort: [{ field: 'title', dir: 'asc' }], pagination: { page: 0, size: 2 }, maxBuckets: 32 },
+      });
+      expect(response.statusCode).toBe(201);
+      return response.json<JumpBucketsResponse>().buckets.map(({ key, index }) => [key, index]);
+    }
+
+    expect(await list(ctx.adminToken, 'asc', 0)).toEqual([anchor, book2]);
+    expect(await list(ctx.adminToken, 'asc', 1)).toEqual([book10, delta]);
+    expect(await list(original.accessToken, 'asc', 0)).toEqual([anchor, delta]);
+    expect(await list(original.accessToken, 'desc', 0)).toEqual([book10, book2]);
+    expect(await rail(original.accessToken)).toEqual([
+      ['A', 0],
+      ['D', 1],
+      ['T', 2],
+    ]);
+    expect(await rail(ctx.adminToken)).toEqual([
+      ['A', 0],
+      ['B', 1],
+      ['D', 3],
+    ]);
+
+    const override = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/books/${book2}/metadata`,
+      headers: authHeader(ctx.adminToken),
+      payload: { sortTitle: 'Zulu' },
+    });
+    expect(override.statusCode).toBe(200);
+    expect(override.json()).toMatchObject({ title: 'The Book 2', sortTitle: 'Zulu', sortTitleSource: 'manual' });
+    expect(await rail(ctx.adminToken)).toEqual([
+      ['A', 0],
+      ['B', 1],
+      ['D', 2],
+      ['Z', 3],
+    ]);
+
+    const reset = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/books/bulk-reset-sort-title',
+      headers: authHeader(ctx.adminToken),
+      payload: { query: { libraryId: library.libraryId } },
+    });
+    expect(reset.statusCode).toBe(200);
+    expect(JSON.parse(reset.body.trim().split('\n').at(-1)!.slice('data: '.length))).toMatchObject({ done: true, reset: 1, unchanged: 3, failed: 0 });
+    expect(await rail(ctx.adminToken)).toEqual([
+      ['A', 0],
+      ['B', 1],
+      ['D', 3],
+    ]);
+  });
+  it('regenerates a shared series after deletion and requires access to edit every member library', async () => {
+    const visible = await createLibraryWithFolder(ctx, { name: 'Visible sort name' });
+    const hidden = await createLibraryWithFolder(ctx, { name: 'Hidden sort name' });
+    const [series] = await ctx.db.insert(bookSeries).values({ name: 'The Archive', normalizedName: 'the archive' }).returning();
+    const seed = (scope: typeof visible, language: string) =>
+      seedBook({
+        title: 'The Archive 1',
+        language,
+        seriesId: series!.id,
+        seriesName: series!.name,
+        seriesIndex: 1,
+        scopeLibraryId: scope.libraryId,
+        libraryFolderId: scope.libraryFolderId,
+        addedAt: new Date('2024-01-01'),
+      });
+    const [visibleBook, hiddenBook] = await Promise.all([seed(visible, 'en'), seed(hidden, 'fr')]);
+    await ctx.db.insert(bookSeriesMemberships).values([
+      { bookId: visibleBook, seriesId: series!.id },
+      { bookId: hiddenBook, seriesId: series!.id },
+    ]);
+    await refreshSeriesSortNames(ctx.db, [series!.id]);
+
+    const editor = await createUserAndLogin(ctx, { permissions: [Permission.LibraryEditMetadata] });
+    await grantLibraryAccess(ctx, editor.userId, visible.libraryId, 'editor');
+    const details = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/series/${series!.id}/books`,
+      headers: authHeader(editor.accessToken),
+    });
+    expect(details.statusCode).toBe(200);
+    expect(details.json().seriesInfo).toMatchObject({ bookCount: 1, sortName: 'The Archive', canEditSortName: false });
+    const refused = await ctx.app.inject({
+      method: 'PUT',
+      url: `/api/v1/series/${series!.id}/sort-name`,
+      headers: authHeader(editor.accessToken),
+      payload: { sortName: 'Shared override' },
+    });
+    expect(refused.statusCode).toBe(403);
+
+    await ctx.db.transaction((tx) => deleteBooksWithHashInvalidation(tx, eq(books.id, hiddenBook)));
+    const [updated] = await ctx.db.select({ sortName: bookSeries.sortName }).from(bookSeries).where(eq(bookSeries.id, series!.id));
+    expect(updated?.sortName).toBe('Archive, The');
+
+    const saved = await ctx.app.inject({
+      method: 'PUT',
+      url: `/api/v1/series/${series!.id}/sort-name`,
+      headers: authHeader(editor.accessToken),
+      payload: { sortName: 'Shared override' },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ sortName: 'Shared override', sortNameSource: 'manual' });
+  });
+
+  it('backfills stale rows while keeping file bytes and manual values intact across reruns', async () => {
+    const library = await createLibraryWithFolder(ctx, { name: 'Sort title upgrade', fileWriteEnabled: true });
+    const title = 'The Upgrade';
+    const absolutePath = await createEpubFixture(library.folderPath, 'upgrade.epub', { title });
+    const digest = async () =>
+      createHash('sha256')
+        .update(await readFile(absolutePath))
+        .digest('hex');
+    const before = await digest();
+    const bookId = await seedBook({
+      title,
+      language: 'en',
+      scopeLibraryId: library.libraryId,
+      libraryFolderId: library.libraryFolderId,
+      addedAt: new Date('2024-01-01'),
+    });
+    const [file] = await ctx.db
+      .insert(bookFiles)
+      .values({
+        bookId,
+        libraryFolderId: library.libraryFolderId,
+        absolutePath,
+        relPath: 'upgrade.epub',
+        ino: 1_800_000n,
+        format: 'epub',
+        role: 'content',
+      })
+      .returning({ id: bookFiles.id });
+    await ctx.db.update(books).set({ primaryFileId: file!.id }).where(eq(books.id, bookId));
+
+    const backfill = ctx.app.get(BookSortTitleBackfillService);
+    const readSort = async () => {
+      const [row] = await ctx.db.select().from(bookMetadata).where(eq(bookMetadata.bookId, bookId));
+      return row;
+    };
+    expect((await readSort())?.sortTitle).toBeNull();
+    await Promise.all([backfill.run(), backfill.run()]);
+    expect(await readSort()).toMatchObject({ sortTitle: 'Upgrade, The', sortTitleSource: 'auto' });
+
+    const scheduledWrite = vi.spyOn(ctx.app.get(FileWriteService), 'scheduleWrite');
+    const edit = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/books/${bookId}/metadata`,
+      headers: authHeader(ctx.adminToken),
+      payload: { sortTitle: 'An Override' },
+    });
+    expect(edit.statusCode).toBe(200);
+    expect(scheduledWrite).not.toHaveBeenCalled();
+    scheduledWrite.mockRestore();
+    await backfill.run();
+    expect(await readSort()).toMatchObject({ sortTitle: 'An Override', sortTitleSource: 'manual' });
+    expect(await digest()).toBe(before);
   });
 });

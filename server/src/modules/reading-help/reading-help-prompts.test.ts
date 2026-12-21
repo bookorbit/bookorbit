@@ -35,6 +35,14 @@ describe('readingHelpPrompt', () => {
     expect(stop.user).toContain('Pages:\nElizabeth reads the letter.');
   });
 
+  it('names the one turn of a passage in a single short sentence', () => {
+    const beat = readingHelpPrompt({ kind: 'recap-beat', language: 'German', scope: 'book', passages: ['Darcy writes a letter.'] });
+    expect(beat.maxSentences).toBe(1);
+    expect(beat.user).toContain('Passage:\nDarcy writes a letter.');
+    expect(beat.system).toContain('at most eight words');
+    expect(beat.system).toContain('Respond in German.');
+  });
+
   it('answers a question in up to four sentences, with the notes before the passages', () => {
     const prompt = readingHelpPrompt({
       kind: 'question',
@@ -61,7 +69,7 @@ describe('readingHelpPrompt', () => {
   });
 
   it('never names a book or an author', () => {
-    for (const kind of ['term', 'description', 'recap-note', 'recap-stop', 'question'] as const) {
+    for (const kind of ['term', 'description', 'recap-note', 'recap-stop', 'recap-beat', 'question'] as const) {
       const prompt = readingHelpPrompt({ kind, language: 'English', term: 'X', scope: 'book', passages: ['P'], question: 'Q?' });
       expect(prompt.system).not.toMatch(/\{|\}|undefined/);
       expect(prompt.user).not.toMatch(/undefined/);

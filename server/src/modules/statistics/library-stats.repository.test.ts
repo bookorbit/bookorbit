@@ -40,23 +40,67 @@ function makeDb(selects: unknown[] = [], executes: unknown[] = []) {
 }
 
 describe('LibraryStatsRepository', () => {
-  it('turns PostgreSQL bigints and missing rows into numbers on the band', async () => {
-    const { db } = makeDb(
-      [[{ books: 4, addedThisYear: 1, medianScore: 72.5, lowScoreCount: 1, publishers: 2 }]],
-      [[{ bytes: '6442450944' }], [{ count: 3 }], []],
-    );
+  it('reads every shared count and spread off the scoped books in one pass', async () => {
+    const { db, calls } = makeDb([
+      [
+        {
+          books: 4,
+          addedThisYear: 1,
+          medianScore: 72.5,
+          lowScoreCount: 1,
+          publishers: 2,
+          noPublisher: 1,
+          noGenre: 3,
+          noYear: 0,
+          pagesMeasured: 2,
+          pagesP25: 100,
+          pagesMedian: 150,
+          pagesP75: 200,
+          pagesP99: 300,
+          pagesUnknown: 2,
+          audioMeasured: 1,
+          audioP25: 3600,
+          audioMedian: 3600,
+          audioP75: 3600,
+          audioP99: 3600,
+          audioSeconds: '6442450944',
+          noNarrator: 1,
+        },
+      ],
+    ]);
     const repo = new LibraryStatsRepository(db as never);
 
-    await expect(repo.overview(scope, '2026-01-01')).resolves.toEqual({
+    await expect(repo.scopeSummary(scope, '2026-01-01')).resolves.toEqual({
       books: 4,
       addedThisYear: 1,
       medianScore: 72.5,
       lowScoreCount: 1,
       publishers: 2,
-      storageBytes: 6_442_450_944,
-      authors: 3,
-      series: 0,
+      noPublisher: 1,
+      noGenre: 3,
+      noYear: 0,
+      pages: { measured: 2, p25: 100, median: 150, p75: 200, p99: 300 },
+      pagesUnknown: 2,
+      listening: { measured: 1, p25: 3600, median: 3600, p75: 3600, p99: 3600 },
+      audioSeconds: 6_442_450_944,
+      noNarrator: 1,
     });
+    expect(calls.filter((call) => call.method === 'select')).toHaveLength(1);
+    const fields = calls.find((call) => call.method === 'select')!.args[0] as Record<string, SQL>;
+    expect(dialect.sqlToQuery(fields.addedThisYear!).params).toEqual(['UTC', '2026-01-01']);
+  });
+
+  it('turns missing rows into zeros and nulls', async () => {
+    const { db } = makeDb([[]], [[], []]);
+    const repo = new LibraryStatsRepository(db as never);
+
+    await expect(repo.scopeSummary(scope, '2026-01-01')).resolves.toMatchObject({ books: 0, medianScore: null, pages: { measured: 0, p99: null } });
+    await expect(repo.creatorCounts(scope)).resolves.toEqual({ authors: 0, series: 0 });
+  });
+
+  it('counts distinct authors and book series', async () => {
+    const { db } = makeDb([], [[{ count: 3 }], [{ count: 2 }]]);
+    await expect(new LibraryStatsRepository(db as never).creatorCounts(scope)).resolves.toEqual({ authors: 3, series: 2 });
   });
 
   it('counts every health detail by library in one grouped pass', async () => {
@@ -96,7 +140,7 @@ describe('LibraryStatsRepository', () => {
   });
 
   it('keeps only known reading groups', async () => {
-    const { db } = makeDb([
+    const { db, calls } = makeDb([
       [
         { libraryId: 1, name: 'A', group: 'finished', books: 2 },
         { libraryId: 1, name: 'A', group: 'bogus', books: 1 },
@@ -105,6 +149,9 @@ describe('LibraryStatsRepository', () => {
     const repo = new LibraryStatsRepository(db as never);
 
     await expect(repo.readGroupsByLibrary(scope)).resolves.toEqual([{ libraryId: 1, name: 'A', group: 'finished', books: 2 }]);
+    const fields = calls.find((call) => call.method === 'select')!.args[0] as Record<string, SQL>;
+    expect(dialect.sqlToQuery(fields.group!).sql).toMatch(/^\(case "reader_status"\."status" when/);
+    expect(calls.filter((call) => call.method === 'leftJoin')).toHaveLength(2);
   });
 
   it('asks for no genre pairs with fewer than two genres', async () => {
@@ -164,10 +211,18 @@ describe('LibraryStatsRepository', () => {
     expect(rows[1]).toEqual({ bookId: 2, bytes: 12, title: 'scan', hasCover: false, format: 'pdf' });
   });
 
-  it('reports the top publishers with the total and blank count', async () => {
-    const { db } = makeDb([[{ books: 10, none: 3 }], [{ name: 'Tor', books: 4, total: 6 }]]);
+  it('reports the top publishers with the total', async () => {
+    const { db } = makeDb([[{ name: 'Tor', books: 4, total: 6 }]]);
     const repo = new LibraryStatsRepository(db as never);
 
-    await expect(repo.topPublishers(scope, 10)).resolves.toEqual({ books: 10, none: 3, publishers: [{ name: 'Tor', books: 4 }], total: 6 });
+    await expect(repo.topPublishers(scope, 10)).resolves.toEqual({ publishers: [{ name: 'Tor', books: 4 }], total: 6 });
+  });
+
+  it('finds the longest audiobook, or none', async () => {
+    const { db } = makeDb([[{ bookId: 3, title: null, seconds: '90' }], []]);
+    const repo = new LibraryStatsRepository(db as never);
+
+    await expect(repo.longestAudiobook(scope)).resolves.toEqual({ bookId: 3, title: null, seconds: 90 });
+    await expect(repo.longestAudiobook(scope)).resolves.toBeNull();
   });
 });

@@ -1,6 +1,8 @@
 import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import {
+  BOOK_SORT_TITLE_MAX_LENGTH,
+  MAX_EXTERNAL_PROVIDER_LINK_LENGTH,
   SERIES_INDEX_MAX_LENGTH,
   SERIES_INDEX_PATTERN,
   SERIES_KINDS,
@@ -68,7 +70,6 @@ export class BookSeriesMembershipDto {
 }
 
 const MAX_EXTERNAL_PROVIDER_ID_LENGTH = 512;
-const MAX_EXTERNAL_PROVIDER_LINK_LENGTH = 2048;
 
 export class CommunityRatingDto {
   // Any provider key, not only built-ins: released iOS builds send back every rating they were
@@ -80,6 +81,8 @@ export class CommunityRatingDto {
 
 export class UpdateBookMetadataDto {
   @IsOptional() @IsString() @MaxLength(1000) title?: string | null;
+  /** Omitted leaves the Sort Title alone; a string sets a manual one; null or blank returns it to an automatic one. */
+  @IsOptional() @IsString() @MaxLength(BOOK_SORT_TITLE_MAX_LENGTH) sortTitle?: string | null;
   @IsOptional() @IsString() @MaxLength(1000) subtitle?: string | null;
   @IsOptional() @IsString() description?: string | null;
   @IsOptional() @IsString() @MaxLength(500) publisher?: string | null;
@@ -88,7 +91,7 @@ export class UpdateBookMetadataDto {
   /** A magazine issue's date, as exact as it is known. Takes the place of `publishedDate` and `publishedYear`. */
   @IsOptional() @ValidateNested() @Type(() => IssueDateDto) issueDate?: IssueDateDto | null;
   @IsOptional() @IsString() @MaxLength(500) editionName?: string | null;
-  @IsOptional() @IsInt() @Min(1000) @Max(2200) originalPublishedYear?: number | null;
+  @IsOptional() @IsInt() @Min(1) @Max(2200) originalPublishedYear?: number | null;
   @IsOptional() @IsString() @MaxLength(100) language?: string | null;
   // A provider page count of 0 (e.g. Google Books returns 0 when unknown) means "unknown"; normalize it to null instead of rejecting it (issue #329).
   @IsOptional() @Transform(({ value }) => (value === 0 ? null : value)) @IsInt() @Min(1) pageCount?: number | null;

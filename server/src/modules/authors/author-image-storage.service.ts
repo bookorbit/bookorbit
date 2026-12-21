@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
-import { ensureSafeRemoteHost } from '../../common/utils/ssrf.utils';
+import { TooManyRedirectsException, isRefusedDestination, safeFetchFollowingRedirects } from '../../common/utils/safe-fetch';
 import { access, copyFile, mkdir, readdir, rm, stat, unlink, writeFile } from 'fs/promises';
 import { constants as fsConstants } from 'fs';
 import { join } from 'path';
@@ -50,7 +50,7 @@ export class AuthorImageStorageService {
   }
 
   async saveFromUrl(authorId: number, rawUrl: string): Promise<boolean> {
-    const url = await this.normalizeUrl(rawUrl);
+    const url = this.normalizeUrl(rawUrl);
     if (!url) return false;
 
     const bytes = await this.fetchImageFromUrl(url);
@@ -190,7 +190,7 @@ export class AuthorImageStorageService {
     }
   }
 
-  private async normalizeUrl(rawUrl: string): Promise<string | null> {
+  private normalizeUrl(rawUrl: string): string | null {
     const trimmed = rawUrl.trim();
     if (!trimmed) return null;
 
@@ -207,57 +207,43 @@ export class AuthorImageStorageService {
       return null;
     }
 
-    if (!(await this.isSafeRemoteHost(parsed.hostname))) {
-      return null;
-    }
-
     return parsed.toString();
   }
 
-  private async isSafeRemoteHost(hostname: string): Promise<boolean> {
-    try {
-      await ensureSafeRemoteHost(hostname);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  private async fetchImageFromUrl(url: string, redirectCount = 0): Promise<Buffer | null> {
+  private async fetchImageFromUrl(url: string): Promise<Buffer | null> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
     try {
-      const res = await fetch(url, {
-        signal: controller.signal,
-        redirect: 'manual',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; BookOrbit/1.0; +https://bookorbit.app)',
-          Accept: 'image/*',
+      const res = await safeFetchFollowingRedirects(
+        url,
+        {
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; BookOrbit/1.0; +https://bookorbit.app)',
+            Accept: 'image/*',
+          },
         },
-      });
-      if (isRedirectStatus(res.status)) {
-        if (redirectCount >= MAX_REDIRECTS) {
-          throw new AuthorImageStorageError('Too many image redirects', { transient: false });
-        }
-        const location = res.headers.get('location');
-        if (!location) return null;
-        const nextUrl = await this.resolveRedirectUrl(url, location);
-        if (!nextUrl) return null;
-        return this.fetchImageFromUrl(nextUrl, redirectCount + 1);
-      }
+        { maxRedirects: MAX_REDIRECTS },
+      );
       if (res.status === 429 || res.status >= 500) {
+        void res.body?.cancel().catch(() => undefined);
         throw new AuthorImageStorageError(`Image fetch failed with status ${res.status}`, {
           transient: true,
           httpStatus: res.status,
           retryAfterMs: parseRetryAfterMs(res.headers.get('retry-after')),
         });
       }
-      if (!res.ok) return null;
+      if (!res.ok) {
+        void res.body?.cancel().catch(() => undefined);
+        return null;
+      }
 
       const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-      if (!contentType.startsWith('image/')) return null;
-      if (!res.body) return null;
+      if (!contentType.startsWith('image/') || !res.body) {
+        void res.body?.cancel().catch(() => undefined);
+        return null;
+      }
 
       const chunks: Uint8Array[] = [];
       let total = 0;
@@ -273,26 +259,17 @@ export class AuthorImageStorageService {
       if (error instanceof AuthorImageStorageError) {
         throw error;
       }
+      if (error instanceof TooManyRedirectsException) {
+        throw new AuthorImageStorageError('Too many image redirects', { transient: false });
+      }
+      // A refused destination (private address, bad scheme, unresolvable host) will not improve on a retry.
+      if (isRefusedDestination(error)) return null;
       const message = error instanceof Error ? error.message : String(error);
       throw new AuthorImageStorageError(`Image fetch failed: ${message}`, { transient: true });
     } finally {
       clearTimeout(timeout);
     }
   }
-
-  private async resolveRedirectUrl(currentUrl: string, location: string): Promise<string | null> {
-    let resolved: URL;
-    try {
-      resolved = new URL(location, currentUrl);
-    } catch {
-      return null;
-    }
-    return this.normalizeUrl(resolved.toString());
-  }
-}
-
-function isRedirectStatus(status: number): boolean {
-  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
 function parseRetryAfterMs(value: string | null): number | null {

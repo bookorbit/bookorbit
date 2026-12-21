@@ -19,6 +19,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   AnnotationOrigin,
+  AudiobookClientKind,
   CawpileVariant,
   ReadStatus,
   ReadStatusSource,
@@ -476,6 +477,8 @@ export const audiobookProgress = pgTable(
     capturedAt: timestamp('captured_at', { withTimezone: true }).notNull().defaultNow(),
     operationId: uuid('operation_id'),
     manifestRevision: varchar('manifest_revision', { length: 64 }),
+    /** What kind of client saved the position, read from its User-Agent. Null when not known. */
+    clientKind: text('client_kind').$type<AudiobookClientKind>(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow()
@@ -494,6 +497,28 @@ export const audiobookProgress = pgTable(
 
 export type AudiobookProgress = typeof audiobookProgress.$inferSelect;
 export type NewAudiobookProgress = typeof audiobookProgress.$inferInsert;
+
+/** Each account's Up Next: the audiobooks waiting to be played, in play order. */
+export const audiobookUpNextItems = pgTable(
+  'audiobook_up_next_items',
+  {
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: integer('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.bookId] }),
+    index('audiobook_up_next_items_user_position_idx').on(t.userId, t.position),
+    index('audiobook_up_next_items_book_id_idx').on(t.bookId),
+  ],
+);
+
+export type AudiobookUpNextItemRow = typeof audiobookUpNextItems.$inferSelect;
 
 // Manifest revisions a client may still hold, keyed to the track layout they describe. A playback
 // write naming an older revision is accepted when its positions key matches today's, because the
@@ -698,6 +723,27 @@ export const annotationPositions = pgTable(
 
 export type AnnotationPosition = typeof annotationPositions.$inferSelect;
 export type NewAnnotationPosition = typeof annotationPositions.$inferInsert;
+
+export const annotationXpointerFailures = pgTable(
+  'annotation_xpointer_failures',
+  {
+    annotationId: integer('annotation_id')
+      .notNull()
+      .references(() => annotations.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookFileId: integer('book_file_id')
+      .notNull()
+      .references(() => bookFiles.id, { onDelete: 'cascade' }),
+    annotationVersion: integer('annotation_version').notNull(),
+    converterVersion: integer('converter_version').notNull(),
+    retryAfter: timestamptz('retry_after').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.annotationId, t.bookFileId] }), index('annotation_xpointer_failures_file_idx').on(t.bookFileId)],
+);
+
+export type NewAnnotationXpointerFailure = typeof annotationXpointerFailures.$inferInsert;
 
 export interface AnnotationDeviceContent {
   note: string | null;

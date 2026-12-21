@@ -5,12 +5,13 @@ import { readdir, rm, stat } from 'fs/promises';
 import { join } from 'path';
 
 import * as unzipper from 'unzipper';
-import { Permission } from '@bookorbit/types';
+import { Permission, type BooksPage } from '@bookorbit/types';
 
+import { postgresErrorCode } from '../src/common/utils/db-error.utils';
 import { appSettings } from '../src/db/schema/auth';
 import { bookCovers } from '../src/db/schema/book-covers';
 import { bookFiles, books } from '../src/db/schema/books';
-import { bookMetadata } from '../src/db/schema/metadata';
+import { authors, bookAuthors, bookMetadata } from '../src/db/schema/metadata';
 import { CoverSlotBackfillService } from '../src/modules/cover/cover-slot-backfill.service';
 
 import {
@@ -158,6 +159,57 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
   });
 
   describe('query and search', () => {
+    it('ranks an exact title ahead of author matches and optionally matches words across scoped fields', async () => {
+      const reader = await createUserAndLogin(ctx);
+      const library = await createLibraryWithFolder(ctx, { name: 'Fulfilment search' });
+      const hidden = await createLibraryWithFolder(ctx, { name: 'Hidden fulfilment search' });
+      await grantLibraryAccess(ctx, reader.userId, library.libraryId, 'viewer');
+
+      const [lennox, carson] = await ctx.db
+        .insert(authors)
+        .values([{ name: 'Jules Lennox' }, { name: 'Anne Carson' }])
+        .returning();
+      const earlierTitles = Array.from({ length: 6 }, (_, index) => `Earlier Book ${index + 1}`);
+      const fixtures = [
+        ...earlierTitles.map((title) => ({ target: library, title, authorId: lennox.id })),
+        { target: library, title: 'Nox', authorId: carson.id },
+        { target: hidden, title: 'Nox', authorId: carson.id },
+      ];
+      for (const { target, title, authorId } of fixtures) {
+        const [{ id }] = await ctx.db
+          .insert(books)
+          .values({
+            libraryId: target.libraryId,
+            libraryFolderId: target.libraryFolderId,
+            folderPath: join(target.folderPath, title),
+            status: 'present',
+          })
+          .returning({ id: books.id });
+        await ctx.db.insert(bookMetadata).values({ bookId: id, title });
+        await ctx.db.insert(bookAuthors).values({ bookId: id, authorId });
+      }
+
+      async function search(q: string, page = 0, matchAllTerms = true): Promise<BooksPage> {
+        const response = await ctx.app.inject({
+          method: 'POST',
+          url: matchAllTerms ? '/api/v1/books/query?matchAllTerms=true' : '/api/v1/books/query',
+          headers: authHeader(reader.accessToken),
+          payload: { q, sort: [{ field: 'relevance', dir: 'desc' }], pagination: { page, size: 6 } },
+        });
+        expect(response.statusCode).toBe(201);
+        return response.json();
+      }
+
+      const first = await search('nox');
+      const second = await search('nox', 1);
+      expect(first.total).toBe(7);
+      expect(first.items.map((book) => book.title)).toEqual(['Nox', ...earlierTitles.slice(0, 5)]);
+      expect(second.items.map((book) => book.title)).toEqual(['Earlier Book 6']);
+      expect(await search('anne  carson nox')).toMatchObject({ total: 1, items: [{ title: 'Nox', libraryId: library.libraryId }] });
+      expect(await search('nox %')).toMatchObject({ total: 0, items: [] });
+      expect(await search('anne carson nox', 0, false)).toMatchObject({ total: 0, items: [] });
+    });
+
     it('returns scoped global and library query results with filters, sorting, and pagination', async () => {
       const filteredQuery = {
         filter: {
@@ -659,6 +711,7 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
           mediaOverlaySectionIndex: null,
           mediaOverlayFragment: null,
           updatedAt: null,
+          textUpdatedAt: null,
         },
       ]);
 
@@ -1036,6 +1089,66 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
         }
       },
     );
+  });
+
+  describe('first published year', () => {
+    // Issue #2681: a work first published before year 1000 could not be saved, by the editor or by the database.
+    let bookId!: number;
+
+    beforeAll(async () => {
+      const library = await createLibraryWithFolder(ctx, { name: `book-api-first-published-${randomUUID()}` });
+      await createPdfFixture(library.folderPath, 'first-published/ancient.pdf', 'First Published Ancient');
+      await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+      bookId = (await locateBookFileByRelPath(ctx, library.libraryId, 'first-published/ancient.pdf')).bookId;
+    });
+
+    async function storedYear(): Promise<number | null> {
+      const [row] = await ctx.db.select({ year: bookMetadata.originalPublishedYear }).from(bookMetadata).where(eq(bookMetadata.bookId, bookId));
+      return row!.year;
+    }
+
+    function saveFromEditor(originalPublishedYear: number | null) {
+      return ctx.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/books/${bookId}/metadata-and-locks`,
+        headers: authHeader(ctx.adminToken),
+        payload: { metadata: { originalPublishedYear }, lockedFields: [] },
+      });
+    }
+
+    it.each([1, 54, 200, 999, 1000])('stores a first published year of %i saved from the editor', async (year) => {
+      const response = await saveFromEditor(year);
+
+      expect(response.statusCode).toBe(200);
+      expect((response.json() as { originalPublishedYear: number | null }).originalPublishedYear).toBe(year);
+      expect(await storedYear()).toBe(year);
+    });
+
+    it.each([0, -300, 2201])('rejects a first published year of %i and keeps the stored one', async (year) => {
+      expect((await saveFromEditor(200)).statusCode).toBe(200);
+
+      const response = await saveFromEditor(year);
+
+      expectError(response, 400, 'metadata.originalPublishedYear');
+      expect(await storedYear()).toBe(200);
+    });
+
+    it('lets the database hold a first published year from 1 to 2200 and nothing else', async () => {
+      const write = async (year: number) => {
+        try {
+          await ctx.db.update(bookMetadata).set({ originalPublishedYear: year }).where(eq(bookMetadata.bookId, bookId));
+        } catch (error) {
+          return postgresErrorCode(error);
+        }
+        return null;
+      };
+
+      expect(await write(0)).toBe('23514');
+      expect(await write(-300)).toBe('23514');
+      expect(await write(2201)).toBe('23514');
+      expect(await write(1)).toBeNull();
+      expect(await write(2200)).toBeNull();
+    });
   });
 
   describe('updatedAt after relation edits', () => {

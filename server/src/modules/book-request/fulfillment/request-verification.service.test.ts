@@ -400,7 +400,9 @@ describe('RequestVerificationService against the configured threshold', () => {
     await ingest();
 
     expect(finalizeService.finalizeManagedFile).not.toHaveBeenCalled();
-    expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 7 }), expect.stringContaining('scored'));
+    expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 7 }), expect.stringContaining('scored'), {
+      notice: { reviewCode: expect.any(String) },
+    });
   });
 
   /**
@@ -432,6 +434,7 @@ describe('RequestVerificationService against the configured threshold', () => {
       expect.objectContaining({ id: 11 }),
       expect.objectContaining({ id: 7 }),
       expect.stringContaining('reviewed'),
+      { notice: { reviewCode: 'held_on_request' } },
     );
   });
 
@@ -445,6 +448,7 @@ describe('RequestVerificationService against the configured threshold', () => {
       expect.anything(),
       expect.objectContaining({ id: 7 }),
       expect.stringContaining('reviewed'),
+      { notice: { reviewCode: 'held_on_request' } },
     );
   });
 
@@ -454,7 +458,9 @@ describe('RequestVerificationService against the configured threshold', () => {
     await ingest();
 
     expect(fulfillment.holdForReview).toHaveBeenCalledTimes(1);
-    expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 7 }), expect.stringContaining('scored'));
+    expect(fulfillment.holdForReview).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 7 }), expect.stringContaining('scored'), {
+      notice: { reviewCode: expect.any(String) },
+    });
   });
 });
 
@@ -1003,7 +1009,7 @@ describe('RequestVerificationService review surface', () => {
     expect(notifier.notifyResponsible).toHaveBeenCalledWith(
       expect.objectContaining({ id: 7 }),
       NotificationType.BookRequestFailed,
-      expect.objectContaining({ meta: { requestId: 7, downloadId: 11, dockFileId: 100 } }),
+      expect.objectContaining({ actionUrl: '/requests/7?tab=all', meta: expect.objectContaining({ requestId: 7, downloadId: 11, dockFileId: 100 }) }),
     );
     expect(gateway.emitChanged).toHaveBeenCalledOnce();
   });
@@ -1101,7 +1107,11 @@ describe('RequestVerificationService when a held file leaves the Book Dock', () 
       statusReason: null,
     });
     expect(downloads.updateIf).toHaveBeenCalledExactlyOnceWith(11, ['needs_review'], { status: 'imported', importedAt: expect.any(Date) });
-    expect(notifier.notifyBookAvailable).toHaveBeenCalledWith(7, 55, expect.objectContaining({ meta: { requestId: 7, bookId: 55 } }));
+    expect(notifier.notifyBookAvailable).toHaveBeenCalledWith(
+      7,
+      55,
+      expect.objectContaining({ meta: expect.objectContaining({ requestId: 7, bookId: 55 }) }),
+    );
     expect(companions.handOn).toHaveBeenCalledWith(heldRequest, 55);
     expect(notifier.notifyResponsible).not.toHaveBeenCalled();
     expect(gateway.emitChanged).toHaveBeenCalledOnce();
@@ -1127,7 +1137,10 @@ describe('RequestVerificationService when a held file leaves the Book Dock', () 
     expect(notifier.notifyResponsible).toHaveBeenCalledWith(
       heldRequest,
       NotificationType.BookRequestFailed,
-      expect.objectContaining({ title: 'Book request import discarded', meta: { requestId: 7, downloadId: 11, dockFileId: 100 } }),
+      expect.objectContaining({
+        title: 'Book request import discarded',
+        meta: expect.objectContaining({ requestId: 7, downloadId: 11, dockFileId: 100, bookTitle: expect.any(String), discarded: true }),
+      }),
     );
     expect(notifier.notifyBookAvailable).not.toHaveBeenCalled();
     expect(companions.handOn).not.toHaveBeenCalled();

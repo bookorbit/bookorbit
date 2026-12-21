@@ -9,6 +9,12 @@ export function normalizeMetadataTextKey(value: string | null | undefined): stri
   return normalizeMetadataText(value)?.toLowerCase() ?? null;
 }
 
+// Keep the indexed lookup broad. Author and volume agreement are checked on the bounded matches.
+// "&" reads as "and", as discoveryTitle() does, so "Pride & Prejudice" finds "Pride and Prejudice".
+export function discoveryTitleSql(value: SQLWrapper): SQL<string> {
+  return sql<string>`btrim(regexp_replace(lower(public.bookorbit_unaccent(replace(split_part(split_part(split_part(${value}, ':', 1), '(', 1), '[', 1), '&', ' and '))), '[[:space:][:punct:]]+', ' ', 'g'))`;
+}
+
 export function normalizeMetadataTextSql(value: SQLWrapper): SQL<string> {
   return sql<string>`btrim(regexp_replace(replace(${value}, chr(160), ' '), '[[:space:]]+', ' ', 'g'))`;
 }

@@ -2,6 +2,7 @@ import { inArray, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { koboEntitlementsOfBooks, koboTombstoneCtes } from './kobo-entitlement-tombstones';
 import { dropReads, retainFileReadingSessions, retainFinishedReads } from './reading-attempt-retention';
+import { refreshSeriesSortNames } from './book-sort-title';
 import * as schema from './schema';
 
 export async function recordBookFileHashHistory(
@@ -84,16 +85,24 @@ export async function deleteBooksWithHashInvalidation(
   options: { keepFinishedReads?: boolean } = {},
 ): Promise<void> {
   await (options.keepFinishedReads ? retainFinishedReads(db, filter) : dropReads(db, filter));
-  await db.execute(sql`
+  const affected = await db.execute<{ series_id: number }>(sql`
     with deleted as (
       delete from ${schema.books} where ${filter} returning id, library_id
     ),
     ${smallLinkGroupsCte(sql`select id from deleted`)}
-    ${koboTombstoneCtes(koboEntitlementsOfBooks(filter))}
-    update ${schema.libraries}
-    set koreader_hash_revision = koreader_hash_revision + 1
-    where id in (select library_id from deleted)
+    ${koboTombstoneCtes(koboEntitlementsOfBooks(filter))},
+    updated_libraries as (
+      update ${schema.libraries}
+      set koreader_hash_revision = koreader_hash_revision + 1
+      where id in (select library_id from deleted)
+    )
+    select distinct m.series_id from deleted
+    join ${schema.bookSeriesMemberships} m on m.book_id = deleted.id
   `);
+  await refreshSeriesSortNames(
+    db,
+    affected.rows.map((row) => row.series_id),
+  );
 }
 
 /**
@@ -114,14 +123,23 @@ export async function deleteLibraryFoldersWithHashInvalidation(db: Pick<NodePgDa
   // The folder's books go with it by cascade; their finished reads stay in history.
   const booksFilter = sql`${schema.books.libraryFolderId} in (select ${schema.libraryFolders.id} from ${schema.libraryFolders} where ${filter})`;
   await retainFinishedReads(db, booksFilter);
-  await db.execute(sql`
+  const affected = await db.execute<{ series_id: number }>(sql`
     with deleted as (
-      delete from ${schema.libraryFolders} where ${filter} returning library_id
+      delete from ${schema.libraryFolders} where ${filter} returning id, library_id
     ),
     ${smallLinkGroupsCte(sql`select ${schema.books.id} from ${schema.books} where ${booksFilter}`)}
-    ${koboTombstoneCtes(koboEntitlementsOfBooks(booksFilter))}
-    update ${schema.libraries}
-    set koreader_hash_revision = koreader_hash_revision + 1
-    where id in (select library_id from deleted)
+    ${koboTombstoneCtes(koboEntitlementsOfBooks(booksFilter))},
+    updated_libraries as (
+      update ${schema.libraries}
+      set koreader_hash_revision = koreader_hash_revision + 1
+      where id in (select library_id from deleted)
+    )
+    select distinct m.series_id from deleted
+    join ${schema.books} b on b.library_folder_id = deleted.id
+    join ${schema.bookSeriesMemberships} m on m.book_id = b.id
   `);
+  await refreshSeriesSortNames(
+    db,
+    affected.rows.map((row) => row.series_id),
+  );
 }

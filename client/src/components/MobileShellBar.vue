@@ -7,6 +7,8 @@ import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { useCommandPalette } from '@/features/command-palette/composables/useCommandPalette'
 import JobsNeedsYouDot from '@/features/jobs/components/JobsNeedsYouDot.vue'
 import { useJobsNeedsYou } from '@/features/jobs/composables/useJobsSummary'
+import NotificationsUnreadDot from '@/features/notifications/components/NotificationsUnreadDot.vue'
+import { useNotifications } from '@/features/notifications/composables/useNotifications'
 
 /**
  * Phones have no global header. Pages that open with a title row carry the menu and search buttons
@@ -20,6 +22,11 @@ const { openPalette } = useCommandPalette()
 const visible = computed(() => isMobile.value && route.meta.titleRow !== true)
 const needsYou = useJobsNeedsYou()
 const descriptionId = useId()
+const { visibleUnreadCount } = useNotifications()
+const unreadDescriptionId = useId()
+const describedBy = computed(
+  () => [needsYou.value > 0 && descriptionId, visibleUnreadCount.value > 0 && unreadDescriptionId].filter(Boolean).join(' ') || undefined,
+)
 
 function handleSearch() {
   openPalette()
@@ -33,11 +40,9 @@ function handleSearch() {
     data-testid="mobile-shell-bar"
   >
     <span class="relative flex">
-      <SidebarTrigger
-        class="size-9 rounded-md text-foreground hover:bg-(--shell-accent-wash)"
-        :described-by="needsYou > 0 ? descriptionId : undefined"
-      />
+      <SidebarTrigger class="size-9 rounded-md text-foreground hover:bg-(--shell-accent-wash)" :described-by="describedBy" />
       <JobsNeedsYouDot :description-id="descriptionId" ring="shell" />
+      <NotificationsUnreadDot :description-id="unreadDescriptionId" ring="shell" />
     </span>
     <span class="flex-1" aria-hidden="true" />
     <button

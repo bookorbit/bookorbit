@@ -132,7 +132,11 @@ export class CalibreWebAutomatedNormalizer {
         ? selectSingleNamedValue(publisherLinks.get(record.id) ?? [], counters, 'multiple_publishers')
         : null;
       const language = records.capabilities.languages ? selectLanguage(languageLinks.get(record.id) ?? []) : null;
-      const seriesName = records.capabilities.series ? selectSingleNamedValue(seriesLinks.get(record.id) ?? [], counters, 'multiple_series') : null;
+      const linkedSeries = records.capabilities.series ? (seriesLinks.get(record.id) ?? []) : [];
+      const seriesName = selectSingleNamedValue(linkedSeries, counters, 'multiple_series');
+      const seriesSortName = normalizeText(
+        [...linkedSeries].sort((left, right) => left.id - right.id).find((link) => normalizeText(link.value) === seriesName)?.sort ?? null,
+      );
       const rating = records.capabilities.ratings ? selectRating(ratingLinks.get(record.id) ?? [], counters) : null;
       const description = records.capabilities.comments ? selectSingleText(comments.get(record.id) ?? [], counters, 'multiple_comments') : null;
       const tags = records.capabilities.tags ? normalizeNamedValues(tagLinks.get(record.id) ?? []) : [];
@@ -161,6 +165,8 @@ export class CalibreWebAutomatedNormalizer {
       const sourceBook: SourceBook = {
         sourceBookId,
         ...metadata,
+        ...(record.sortTitle ? { sortTitle: normalizeText(record.sortTitle) } : {}),
+        ...(seriesSortName ? { seriesSortName } : {}),
         asin: normalizedIdentifiers.asin,
         author: authors.length > 0 ? authors.map((author) => author.name).join(' & ') : null,
         authors,

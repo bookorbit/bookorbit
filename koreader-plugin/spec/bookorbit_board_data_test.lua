@@ -120,18 +120,34 @@ assertEqual(d.goal.books .. "/" .. d.goal.done, "24/10", "the goal comes from th
 assertEqual(d.continue_reading[1].on_device, true, "books are decorated with their device state")
 
 -- The forecast divides what is left of the book by the recent daily pace.
-pace = { seconds_per_page = 60, total_pages = 300, recent_seconds = 14 * 30 * 60 }
+pace = { first_read = now - 21 * DAY, seconds_per_page = 60, total_pages = 300, recent_seconds = 14 * 30 * 60 }
 local f = BoardData.forecast({ progressPercentage = 50 }, "a", now)
 assertEqual(math.floor(f.minutes_left + 0.5), 150, "half of a 300-page book at a minute a page is 150 minutes")
 assertEqual(f.per_day, 30, "two weeks of 30 minutes a day is the pace")
 assertEqual(f.days_out, 4, "150 minutes at 30 a day ends on the fifth day, four days out")
-pace = { seconds_per_page = 60, total_pages = 300, recent_seconds = 0 }
+pace = { first_read = now - 21 * DAY, seconds_per_page = 60, total_pages = 300, recent_seconds = 0 }
 f = BoardData.forecast({ progressPercentage = 50 }, "b", now)
 assertEqual(f.per_day, 5, "a quiet fortnight still assumes five minutes a day")
-pace = { seconds_per_page = 60, total_pages = 300, recent_seconds = 14 * 30 * 60 }
+pace = { first_read = now - 21 * DAY, seconds_per_page = 60, total_pages = 300, recent_seconds = 14 * 30 * 60 }
 f = BoardData.forecast({ progressPercentage = 100 }, "c", now)
 assertEqual(f.days_out .. " " .. f.day, "0 Today", "a finished book forecasts today")
 assertEqual(BoardData.forecast({ progressPercentage = 10 }, nil, now), nil, "no forecast without the book's statistics")
+
+pace = { first_read = now - 2 * DAY, seconds_per_page = 60, total_pages = 490, recent_seconds = 180 * 60 }
+f = BoardData.forecast({ progressPercentage = 180 / 490 * 100 }, "recent", now)
+assertEqual(f.per_day, 60, "three hours over the book's first three days is one hour per day")
+assertEqual(f.days_out, 5, "310 minutes at 60 a day finishes five days from today")
+pace.recent_seconds = 120 * 60
+f = BoardData.forecast({ progressPercentage = 50 }, "recent-with-gap", now)
+assertEqual(f.per_day, 40, "days without activity after the first reading day still count")
+
+pace.first_read = BoardData.dayStart(now) + 3600
+pace.recent_seconds = 60 * 60
+f = BoardData.forecast({ progressPercentage = 50 }, "started-today", now)
+assertEqual(f.per_day, 60, "reading on the first day uses one day")
+pace.first_read = BoardData.dayStart(now) - 1800
+f = BoardData.forecast({ progressPercentage = 50 }, "started-last-night", now)
+assertEqual(f.per_day, 30, "yesterday and today count as two days even within 24 hours")
 
 -- Progress labels: a started book never reads 0%, an unfinished one never 100%.
 assertEqual(BoardData.pctLabel({ progressPercentage = 0.2 }), "<1%", "a barely started book")

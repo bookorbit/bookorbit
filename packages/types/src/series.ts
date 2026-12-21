@@ -1,15 +1,7 @@
 import type { BooksPage } from "./book";
-import type {
-  BookIssue,
-  IssueDate,
-  IssueNameAnswer,
-  IssueNameFields,
-  IssueNameShape,
-  IssueNameTwoWay,
-  IssueNaming,
-  SeriesKind,
-} from "./periodical";
+import type { BookIssue, IssueDate, IssueNameAnswer, IssueNameFields, IssueNameShape, IssueNameTwoWay, IssueNaming, SeriesKind } from "./periodical";
 import type { SeriesIndex } from "./series-index";
+import type { SortTextSource } from "./title-order";
 import type { SeriesUnit, SeriesUnitCounts } from "./series-unit";
 
 export const SERIES_BOOK_SORTS = ["seriesIndex", "title", "addedAt", "publishedDate"] as const;
@@ -276,6 +268,14 @@ export type SeriesPage = {
 export type SeriesDetail = {
   id: number;
   name: string;
+  /** The text Library Order files the series under. Absent from servers without `title-sorting`. */
+  sortName?: string;
+  /** Where `sortName` came from. Absent from servers without `title-sorting`. */
+  sortNameSource?: SortTextSource;
+  /** The language whose article rules generated `sortName`, set only while the source is automatic and a language has rules. */
+  sortNameLanguage?: string | null;
+  /** Whether the reader may edit the shared Sort Name across all libraries containing the series. */
+  canEditSortName?: boolean;
   bookCount: number;
   /** Books counted once per work: linked editions count as one. Absent from servers without `book-editions`. */
   workCount?: number;

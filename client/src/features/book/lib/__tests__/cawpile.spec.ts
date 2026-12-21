@@ -32,6 +32,12 @@ describe('cawpileStarsChangedByHand', () => {
     expect(cawpileStarsChangedByHand(scored, 4.5)).toBe(true)
     expect(cawpileStarsChangedByHand(scored, null)).toBe(true)
   })
+
+  it('takes the half stars a score gives as its own, and the old chart stars as set by hand', () => {
+    const nine: CawpileRating = { variant: 'fiction', scores: { c: 9, a: 9, w: 9, p: 9, i: 9, l: 9, e: 9 }, score: 9 }
+    expect(cawpileStarsChangedByHand(nine, 4.5)).toBe(false)
+    expect(cawpileStarsChangedByHand(nine, 5)).toBe(true)
+  })
 })
 
 describe('formatCawpileScore', () => {

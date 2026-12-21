@@ -834,30 +834,42 @@ describe('parseIssueNumber', () => {
 });
 
 describe('untrusted names and large magazines', () => {
-  const fill = (part: string) => part.repeat(Math.ceil(4096 / part.length)).slice(0, 4096);
-  const hostile = ['0', '(', '[a', '2024-', '1.', 'May-', '1 March ', 'Vol 1 No ', 'a/', ' -_. ', 'No 1 15 21 ', '2024 12 16 ', 'a²'].map(fill);
+  const fill = (part: string, size: number) => part.repeat(Math.ceil(size / part.length)).slice(0, size);
+  const hostileParts = ['0', '(', '[a', '2024-', '1.', 'May-', '1 March ', 'Vol 1 No ', 'a/', ' -_. ', 'No 1 15 21 ', '2024 12 16 ', 'a²'];
+  const hostile = hostileParts.map((part) => fill(part, 4096));
 
-  /** CPU time in milliseconds. Other work on the machine can slow a round down, so a slow one gets a few more tries. */
+  /**
+   * This thread's CPU time in milliseconds. The process-wide figure also counts the test files running beside this one.
+   * Other work on the machine can still slow a round down, so a slow one gets a few more tries.
+   */
   function cpuTime(work: () => void, limit: number): number {
     let quickest = Infinity;
     for (let round = 0; round < 5 && quickest >= limit; round++) {
-      const start = process.cpuUsage();
+      const start = process.threadCpuUsage();
       work();
-      const { user, system } = process.cpuUsage(start);
+      const { user, system } = process.threadCpuUsage(start);
       quickest = Math.min(quickest, (user + system) / 1000);
     }
     return quickest;
   }
 
-  it('reads hostile names quickly', () => {
-    const read = () => {
-      for (const name of hostile) {
+  // A fixed limit in milliseconds depends on the machine: shared CI runners took 50 to 120 ms for what a laptop reads in 5.
+  // The parsers cut names at 1000 characters, ten times the short ones here. So linear work takes up to ten times as long
+  // on the long names, and quadratic work up to a hundred times. The limit of thirty sits well clear of both.
+  it('reads hostile names in about the time short ones take', () => {
+    const read = (names: string[]) => () => {
+      for (const name of names) {
         readIssuePath(name);
         parseIssueDate(name);
         parseIssueNumber(name);
       }
     };
-    expect(cpuTime(read, 50)).toBeLessThan(50);
+    const readShort = read(hostileParts.map((part) => fill(part, 100)));
+    const readLong = read(hostile);
+    readShort();
+    readLong();
+    const budget = Math.max(cpuTime(readShort, 0), 1) * 30;
+    expect(cpuTime(readLong, budget)).toBeLessThan(budget);
   });
 
   it('never throws and gives only what can be stored', () => {

@@ -5,6 +5,7 @@ import { i18n } from '@/i18n'
 import type { EditionEntry } from '@/features/book/lib/book-editions'
 
 const mocks = vi.hoisted(() => ({ api: vi.fn<(input: string) => Promise<Response>>() }))
+vi.mock('@/features/auth/composables/useAuth', () => ({ useAuth: () => ({ user: { value: null } }) }))
 vi.mock('@/lib/api', () => ({ api: mocks.api }))
 
 const DiscoverRow = (await import('../DiscoverRow.vue')).default

@@ -8394,9 +8394,7 @@
     "common": {
       "failedToLoad": "로드에 실패했습니다.",
       "retry": "재시도",
-      "untitled": "제목 없음",
-      "cover": "표지",
-      "bookCover": "책 표지"
+      "untitled": "제목 없음"
     },
     "libraryLoad": {
       "errorTitle": "라이브러리를 로드할 수 없습니다",
@@ -8415,24 +8413,12 @@
       }
     },
     "settings": {
-      "title": "대시보드 사용자 정의",
-      "tabs": {
-        "widgets": "위젯",
-        "shelves": "선반"
-      },
       "widgetNames": {
         "readingStreak": "출석",
         "currentlyReading": "읽고 있는 책",
         "readingGoal": "독서 목표",
-        "readingDna": "독서 DNA",
         "monthlyChallenge": "월간 챌린지",
-        "highlightOfTheDay": "오늘의 하이라이트",
-        "neglectedGems": "빛 바랜 보석",
-        "readingRhythm": "독서 리듬",
-        "diversityScore": "다양성 점수",
-        "libraryOverview": "라이브러리 요약",
-        "yearProjection": "연간 전망",
-        "longWait": "기다리는 책"
+        "highlightOfTheDay": "오늘의 하이라이트"
       },
       "shelfNames": {
         "recentlyAdded": "최근 추가된 책",
@@ -8455,21 +8441,12 @@
         "title": "대시보드 라이브러리",
         "description": "이 대시보드에 책과 독서 데이터를 제공할 라이브러리를 선택하세요.",
         "allLibraries": "접근 가능한 모든 라이브러리",
-        "summaryNone": "선택된 라이브러리 없음",
-        "summaryCount": "{count, plural, one {#개 라이브러리} other {#개 라이브러리}}",
         "required": "최소 한 개 이상의 라이브러리를 선택하세요."
       },
       "shelfRows": {
         "label": "책 행 개수",
-        "option": "{count, plural, one {1줄로 나열} other {#줄로 나열}}",
-        "hint": "각 선반에 표시할 책의 행 개수를 설정합니다. 좁은 화면에서는 최대 두 개만 표시됩니다."
-      },
-      "reorderHintWidget": "드래그하여 순서를 변경하세요. 위젯을 표시하거나 숨기려면 토글하세요.",
-      "reorderHintShelf": "드래그하여 순서를 변경하세요. 선반을 표시하거나 숨기려면 토글하세요.",
-      "smartScope": "스마트 스코프",
-      "noSmartScopes": "스마트 스코프가 아직 없습니다. 사이드바에서 새로 생성해 주세요.",
-      "addShelf": "선반 추가",
-      "resetToDefaults": "기본값으로 초기화"
+        "option": "{count, plural, one {1줄로 나열} other {#줄로 나열}}"
+      }
     },
     "welcome": {
       "emptyTitle": "라이브러리가 비었습니다.",
@@ -8481,100 +8458,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "읽고 있는 책",
-        "empty": "읽고 있는 책이 없습니다. 책을 읽기 시작하면 이곳에 표시됩니다.",
-        "continueReading": "이어서 읽기"
-      },
-      "diversityScore": {
-        "title": "다양성 점수",
-        "notEnoughData": "다양성 점수를 확인하려면 최소 3권의 책을 읽어 주세요.",
-        "booksAnalyzed": "{count, plural, =0 {분석된 책 없음} one {#권의 책이 분석됨} other {#권의 책이 분석됨}}",
-        "subScores": {
-          "genre": "장르",
-          "author": "저자",
-          "era": "시대",
-          "language": "언어"
-        }
+        "empty": "읽고 있는 책이 없습니다. 책을 읽기 시작하면 이곳에 표시됩니다."
       },
       "highlightOfTheDay": {
         "title": "오늘의 하이라이트",
         "empty": "책을 읽으며 추가한 하이라이트를 여기서 확인하실 수 있습니다."
       },
-      "libraryOverview": {
-        "title": "라이브러리 요약",
-        "empty": "라이브러리가 비어 있습니다. 책을 추가해서 시작해 보세요.",
-        "addedThisYear": "올해 책 {count}권이 추가됨",
-        "stats": {
-          "books": "책",
-          "authors": "저자",
-          "series": "시리즈",
-          "storage": "저장 공간"
-        }
-      },
-      "longWait": {
-        "title": "기다리는 책",
-        "empty": "기다리는 책이 없습니다. 이미 모두 읽기 시작하셨어요!",
-        "daysWaiting": "일째 기다리는 중",
-        "pages": "{count, plural, =0 {페이지 없음} one {#페이지} other {#페이지}}",
-        "startReading": "독서 시작"
-      },
-      "monthlyChallenge": {
-        "title": "월간 챌린지",
-        "complete": "완료!"
-      },
-      "neglectedGems": {
-        "title": "빛 바랜 보석",
-        "empty": "개인 최고 평점 도서들을 모두 읽었습니다!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}일째 기다리는 중",
-        "queued": "대기 중",
-        "addToQueue": "대기열에 추가",
-        "shuffle": "섞기"
-      },
-      "readingDna": {
-        "title": "독서 DNA",
-        "notEnoughData": "독서 DNA를 해제하려면 최소 5권의 책을 읽어 주세요.",
-        "basedOn": "{count, plural, =0 {0개 도서 기반} one {#개 도서 기반} other {#개 도서 기반}}",
-        "traits": {
-          "length": "길이",
-          "variety": "다양성",
-          "rhythm": "리듬",
-          "time": "시간",
-          "speed": "속도"
-        }
-      },
       "readingGoal": {
-        "title": "{year}년 독서 목표",
-        "setGoalPrompt": "진행 상황을 추적하기 전에 먼저 독서 목표를 설정하세요.",
         "setGoal": "목표 설정",
         "booksPerYear": "연간 도서 수",
-        "ofGoal": "{goal}권 목표",
-        "percentComplete": "{percentage}% 완료",
         "editGoal": "목표 수정"
-      },
-      "readingRhythm": {
-        "title": "독서 리듬",
-        "empty": "독서 리듬을 확인하려면 독서를 시작해 보세요.",
-        "activeDays": "{count, plural, =0 {활동일 없음} one {# 활동일} other {# 활동일}}",
-        "consistency": "{activeDays} · 꾸준함 {percent}%",
-        "avgPerDay": "평균 {time}/일"
-      },
-      "readingStreak": {
-        "title": "출석",
-        "empty": "오늘의 독서를 시작하면 출석이 표시됩니다.",
-        "streakLabel": "{count, plural, =0 {일 연속 출석} one {일 연속 출석} other {N일 연속 출석}}",
-        "best": "{count, plural, =0 {최고 기록: 0일} one {최고 기록: #일} other {최고 기록: #일}}",
-        "lastSevenDays": "지난 7일"
-      },
-      "yearProjection": {
-        "title": "연간 전망",
-        "books": "책",
-        "trendUp": "상승세",
-        "trendDown": "하락세",
-        "trendSteady": "꾸준한 속도",
-        "pages": "페이지",
-        "hours": "시간",
-        "readCount": "{count}권 읽음",
-        "daysLeft": "{count}일 남음"
       }
     }
   },
@@ -11289,7 +11182,6 @@
     },
     "dashboard": {
       "customize": "대시보드 커스터마이징",
-      "allShelvesHidden": "모든 선반이 숨겨져 있습니다.",
       "greeting": {
         "night": "안녕하세요,",
         "morning": "좋은 아침이에요,",

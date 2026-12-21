@@ -5,6 +5,8 @@ import { z } from 'zod';
 
 import { DEV_CLIENT_ORIGIN } from './dev-client-origin';
 
+/** The value `.env.example` ships and `authConfig` falls back to, so it is public. */
+const DEFAULT_JWT_SECRET = 'change-me-in-production';
 const BOOLEAN_ENV_VALUES = ['true', 'false', '1', '0', 'yes', 'no', 'on', 'off'];
 const TRUST_PROXY_BOOLEAN_VALUES = ['true', 'false', 'yes', 'no', 'on', 'off'];
 
@@ -54,13 +56,7 @@ const envSchema = z.object({
     .refine((value) => value === '' || isIP(value) !== 0, 'HOST must be an IPv4 or IPv6 address without a port or brackets')
     .optional(),
   DATABASE_URL: z.string().refine(isValidPostgresConnectionString, 'DATABASE_URL must be a valid PostgreSQL connection string').optional(),
-  JWT_SECRET: z
-    .string()
-    .min(16, 'JWT_SECRET must be at least 16 characters')
-    .refine(
-      (val) => process.env.NODE_ENV !== 'production' || val !== 'change-me-in-production',
-      'JWT_SECRET must be changed from the default value in production',
-    ),
+  JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
   JWT_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
   SETUP_BOOTSTRAP_TOKEN: z.string().optional(),
@@ -176,6 +172,11 @@ export function validateEnv(config: Record<string, unknown>) {
   if (!result.success) {
     const errors = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Environment validation failed:\n${errors}`);
+  }
+  // Judged on the parsed NODE_ENV, not process.env: the config module validates before it copies
+  // a value from .env into the process environment, so process.env can still be unset here.
+  if (result.data.NODE_ENV === 'production' && result.data.JWT_SECRET.trim() === DEFAULT_JWT_SECRET) {
+    throw new Error('Environment validation failed:\n  JWT_SECRET: JWT_SECRET must be changed from the default value in production');
   }
   if (result.data.NODE_ENV === 'production' && !result.data.SETUP_BOOTSTRAP_TOKEN?.trim()) {
     throw new Error('Environment validation failed:\n  SETUP_BOOTSTRAP_TOKEN: SETUP_BOOTSTRAP_TOKEN is required in production');

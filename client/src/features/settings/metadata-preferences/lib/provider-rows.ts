@@ -40,18 +40,7 @@ export interface ProviderRowDef {
 /** A provider slice of the draft, addressed by field key rather than by concrete shape. */
 export type ProviderDraftEntry = { enabled: boolean } & Record<string, unknown>
 
-export const AUDIBLE_DOMAINS = [
-  'audible.com',
-  'audible.co.uk',
-  'audible.de',
-  'audible.fr',
-  'audible.it',
-  'audible.es',
-  'audible.ca',
-  'audible.com.au',
-  'audible.co.jp',
-  'audible.in',
-]
+export { AUDIBLE_DOMAINS } from '@bookorbit/types'
 
 export const KOBO_COUNTRIES = ['us', 'ca', 'gb', 'au', 'nz', 'de', 'fr', 'it', 'es', 'nl', 'pt', 'br', 'jp']
 export const KOBO_LANGUAGES = ['en', 'fr', 'de', 'it', 'es', 'nl', 'pt', 'ja', 'all']

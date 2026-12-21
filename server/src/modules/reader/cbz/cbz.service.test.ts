@@ -43,6 +43,7 @@ const mockStat = stat as MockedFunction<typeof stat>;
 const mockOpen = open as MockedFunction<typeof open>;
 const mockCreateReadStream = createReadStream as unknown as MockedFunction<typeof createReadStream>;
 const mockCreateInflateRaw = createInflateRaw as unknown as MockedFunction<typeof createInflateRaw>;
+const realCreateInflateRaw = (await vi.importActual<typeof import('zlib')>('zlib')).createInflateRaw;
 const mockCreateExtractorFromFile = createExtractorFromFile as MockedFunction<typeof createExtractorFromFile>;
 const mockDetectComicContainerFormat = detectComicContainerFormat as MockedFunction<typeof detectComicContainerFormat>;
 const mockExtractCb7ToDisk = extractCb7ToDisk as MockedFunction<typeof extractCb7ToDisk>;
@@ -181,20 +182,17 @@ describe('CbzService', () => {
     await expect(service.getPageCount(1, user)).resolves.toBe(2);
   });
 
-  it('streams DEFLATE CBZ entries in natural order and pipes through inflate', async () => {
-    const inflatedStream = { kind: 'inflated' };
-    const rawStream = { pipe: vi.fn().mockReturnValue(inflatedStream) };
-    const inflateStream = { kind: 'inflate-transform' };
-
+  it('streams DEFLATE CBZ entries in natural order, inflated', async () => {
+    const page = Buffer.from('two '.repeat(40));
     bookService.verifyFileAccess.mockResolvedValue({ format: 'cbz', absolutePath: '/books/two.cbz' });
     mockCbzFile(
       buildCbzBuffer([
         { name: '10.jpg', data: Buffer.from([10]), compression: 8 },
-        { name: '2.jpg', data: Buffer.from([2]), compression: 8 },
+        { name: '2.jpg', data: page, compression: 8 },
       ]),
     );
-    mockCreateReadStream.mockReturnValue(rawStream as unknown as ReturnType<typeof createReadStream>);
-    mockCreateInflateRaw.mockReturnValue(inflateStream as ReturnType<typeof createInflateRaw>);
+    mockCreateReadStream.mockReturnValue(Readable.from([deflateRawSync(page)]) as unknown as ReturnType<typeof createReadStream>);
+    mockCreateInflateRaw.mockImplementation(realCreateInflateRaw);
 
     const result = served(await service.streamPage(2, 0, user));
 
@@ -202,8 +200,9 @@ describe('CbzService', () => {
       '/books/two.cbz',
       expect.objectContaining({ start: expect.any(Number), end: expect.any(Number) }),
     );
-    expect(rawStream.pipe).toHaveBeenCalledWith(inflateStream);
-    expect(result.stream).toBe(inflatedStream);
+    const chunks: Buffer[] = [];
+    for await (const chunk of result.stream as AsyncIterable<Buffer>) chunks.push(chunk);
+    expect(Buffer.concat(chunks)).toEqual(page);
     expect(result.mimeType).toBe('image/jpeg');
   });
 

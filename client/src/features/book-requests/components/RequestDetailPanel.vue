@@ -377,6 +377,10 @@ const confirmLabel = computed(() => t(CONFIRM_COPY[confirming.value ?? 'cancel']
 
 const selectedLibrary = computed(() => libraries.value.find((library) => library.id === targetLibraryId.value) ?? null)
 const folders = computed(() => selectedLibrary.value?.folders ?? [])
+const savedLibraryOutsidePicker = computed(() => {
+  const id = request.value?.targetLibraryId
+  return id != null && !libraries.value.some((library) => library.id === id) ? id : null
+})
 
 onMounted(async () => {
   await fetchRequest(requestId.value)
@@ -509,7 +513,7 @@ watch(
 
 // Libraries can land after the panel has rendered, and an untouched picker still needs them.
 watch(libraries, () => {
-  if (targetLibraryId.value === null) resetDestination()
+  if (!destinationEdited.value) resetDestination()
 })
 
 /** The medium this request is for, unless it is a retired one that has no instance default. */
@@ -536,7 +540,7 @@ watch(unpickedDestination, () => {
 /** What the request already carries, or the only library there is. */
 function resetDestination() {
   const carried = { libraryId: request.value?.targetLibraryId ?? null, folderId: request.value?.targetFolderId ?? null }
-  const destination = resolveDestination(libraries.value, carried, true, requestMediaKind.value)
+  const destination = resolveDestination(libraries.value, carried, requestMediaKind.value)
   targetLibraryId.value = destination.libraryId
   targetFolderId.value = destination.folderId
   destinationEdited.value = false
@@ -545,7 +549,10 @@ function resetDestination() {
 function handleLibraryChange(event: Event) {
   const value = Number((event.target as HTMLSelectElement).value)
   targetLibraryId.value = Number.isInteger(value) && value > 0 ? value : null
-  // A folder from the library we just left would file the book back into it.
+  if (targetLibraryId.value !== null && targetLibraryId.value === request.value?.targetLibraryId) {
+    resetDestination()
+    return
+  }
   targetFolderId.value = startingFolderId(libraries.value, targetLibraryId.value, unpickedDestination.value)
   destinationEdited.value = true
 }
@@ -1112,6 +1119,9 @@ async function handleFileAnyway() {
                   <!-- Names the instance default, so an approver can see where a request that
                      chose nowhere would land rather than guessing from an empty select. -->
                   <option value="">{{ unpickedDestinationLabel }}</option>
+                  <option v-if="savedLibraryOutsidePicker !== null" :value="savedLibraryOutsidePicker">
+                    {{ t('bookRequests.detail.keepDestination') }}
+                  </option>
                   <option v-for="library in libraries" :key="library.id" :value="library.id">{{ library.name }}</option>
                 </select>
               </div>

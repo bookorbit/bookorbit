@@ -208,6 +208,33 @@ export const SERVER_FEATURES = [
   "series-publication-date-sort",
   /** Magazines and newspapers: series of kind `periodical`, issue dates, year groups and the issue dates window. */
   "magazines",
+  /**
+   * The account's audiobook Up Next queue is kept on the server: `GET`/`PUT /audiobooks/up-next`,
+   * `POST /audiobooks/up-next/items` and `DELETE /audiobooks/up-next/items/:bookId`. Playback states
+   * carry `clientKind`, and audio reader preferences accept speeds up to 4.
+   */
+  "audiobook-up-next",
+  /**
+   * CAWPILE scores set half stars from 0.5 to 5, the score rounded to a whole number and halved
+   * (`cawpileStars`). Servers without it band scores into whole stars: 9.0 and up five, 7.0 four,
+   * 4.6 three, 2.3 two, anything lower one.
+   */
+  "cawpile-half-stars",
+  /**
+   * Books from outside the library: `GET /discover/status` and the other `discover/*` routes, for
+   * readers with `discover_external`. Lookups answer 403 until the account setting
+   * `discoveryAcknowledged` is true, which `PATCH /users/me/settings` accepts.
+   */
+  "discover",
+  /**
+   * Titles and series are filed under a Sort Title and a Sort Name, and every digit run compares as a
+   * number. Book detail carries `sortTitle`, `sortTitleSource` and `sortTitleLanguage`; metadata
+   * updates accept `sortTitle` (omitted leaves it, null returns it to automatic); `seriesInfo` carries
+   * `sortName`, `sortNameSource` and `sortNameLanguage`; `PUT /series/:seriesId/sort-name` sets or
+   * resets a Sort Name; `GET`/`PUT /user-preferences/title-order` choose Library Order or Original
+   * Title Order; and `POST /books/bulk-reset-sort-title` returns books to automatic sort titles.
+   */
+  "title-sorting",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

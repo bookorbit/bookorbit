@@ -6,6 +6,7 @@ import {
   BookMarked,
   BookOpen,
   BrainCircuit,
+  Compass,
   Database,
   Waypoints,
   DownloadCloud,
@@ -285,6 +286,15 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
         isVisible: anyPermission('manage_libraries'),
       },
       {
+        id: 'discovery',
+        routeName: 'settings-discovery',
+        labelKey: 'discover.settings.title',
+        descriptionKey: 'discover.settings.description',
+        icon: Compass,
+        keywords: 'audible goodreads discovery beyond your library recommendations suggestions marketplace sources',
+        isVisible: anyPermission(Permission.ManageMetadataConfig),
+      },
+      {
         id: 'metadata',
         routeName: 'settings-metadata-providers',
         labelKey: 'settings.common.nav.metadata',
@@ -517,7 +527,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
             descriptionKey: 'settings.nav.descriptions.oidc',
             icon: ShieldCheck,
             keywords: 'oidc sso single sign on auth provider claims',
-            isVisible: anyPermission('manage_app_settings'),
+            isVisible: superuserOnly,
           },
           {
             id: 'admin-api-keys',

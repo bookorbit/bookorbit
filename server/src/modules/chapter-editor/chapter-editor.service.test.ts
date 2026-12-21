@@ -180,6 +180,24 @@ async function refusal(run: Promise<unknown>): Promise<{ status: number; body: {
 }
 
 describe('ChapterEditorService.getState', () => {
+  it('uses only the playable version for chapter edits and writes', async () => {
+    const { service, fileWriteService } = makeService({
+      tracks: [track(1, 'Book.opus', 60, 1, 'opus'), track(2, 'Book.m4b', 60, 2, 'm4b')],
+      row: chapterRow({
+        chapters: [
+          { title: 'Opening', startMs: 0 },
+          { title: 'Opening', startMs: 60000 },
+        ],
+        source: 'embedded',
+      }),
+    });
+    const state = await service.getState(BOOK_ID, USER);
+    expect(state.totalDurationMs).toBe(60000);
+    expect(state.chapters).toEqual([{ title: 'Opening', startMs: 0 }]);
+    expect(state.tracks).toEqual([{ fileId: 2, name: 'Book.m4b', startMs: 0, durationMs: 60000 }]);
+    expect(fileWriteService.resolveChapterWriteStatus).toHaveBeenCalledWith(BOOK_ID, [2]);
+  });
+
   it('serves a stored list with who saved it and the track timeline', async () => {
     const { service, bookService, fileWriteService } = makeService({ lockedFields: ['chapters'] });
 

@@ -39,9 +39,9 @@ vi.mock('./BookCoverCard.vue', () => ({
 vi.mock('./CollapsedSeriesCard.vue', () => ({
   default: {
     name: 'CollapsedSeriesCard',
-    props: ['book', 'showLabel', 'selectionMode', 'coverAspectRatio'],
+    props: ['book', 'showLabel', 'selectionMode', 'coverAspectRatio', 'mediaKind'],
     template:
-      '<div data-testid="collapsed-series-card" :data-selection-mode="String(selectionMode)" :data-cover-ratio="coverAspectRatio || \'\'">{{ book.id }}<span v-if="showLabel" data-testid="series-card-label-slot" /></div>',
+      '<div data-testid="collapsed-series-card" :data-selection-mode="String(selectionMode)" :data-cover-ratio="coverAspectRatio || \'\'" :data-media-kind="mediaKind || \'\'">{{ book.id }}<span v-if="showLabel" data-testid="series-card-label-slot" /></div>',
   },
 }))
 
@@ -91,6 +91,21 @@ function makeBook(id: number, overrides: Partial<BookCard> = {}): BookCard {
 }
 
 describe('VirtualBookGrid', () => {
+  it.each([
+    { virtualized: true, squareCoverScale: 1 },
+    { virtualized: false, squareCoverScale: 1 },
+    { virtualized: false, squareCoverScale: 1.2 },
+  ])('passes the media preference to collapsed cards with %o', (layout) => {
+    const book = makeBook(1, {
+      collapsedSeries: { bookCount: 3, readCount: 0, coverBookIds: [1, 2, 3], seriesLatestAddedAt: null },
+    })
+    const wrapper = mount(VirtualBookGrid, {
+      props: { books: [book], coverSize: 120, gridGap: 12, mediaKind: 'audiobook', ...layout },
+    })
+
+    expect(wrapper.get('[data-testid="collapsed-series-card"]').attributes('data-media-kind')).toBe('audiobook')
+  })
+
   it('uses the virtual scroller by default', () => {
     const wrapper = mount(VirtualBookGrid, {
       props: {

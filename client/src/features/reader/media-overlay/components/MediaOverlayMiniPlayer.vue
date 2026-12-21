@@ -8,6 +8,9 @@ import TtsSpeedControl from '@/features/tts/components/TtsSpeedControl.vue'
 import TtsSleepTimerPicker from '@/features/tts/components/TtsSleepTimerPicker.vue'
 import CoverFill from '@/features/book/components/CoverFill.vue'
 
+/** Docked: drawn in the app shell's now-playing slot, in the page's flow, instead of floating over it. */
+const props = withDefaults(defineProps<{ docked?: boolean }>(), { docked: false })
+
 const { t } = useI18n()
 const { isActive, isPlaying, rate, currentBook, error, sleepTimer, toggle, nextSentence, prevSentence, setRate, stop } = useMediaOverlay()
 const { isReaderFooterVisible } = useTtsMiniPlayerUi()
@@ -16,6 +19,11 @@ const showPanel = ref(false)
 
 const containerPositionClass = computed(() =>
   isReaderFooterVisible.value ? 'bottom-[calc(1rem+2.5rem)] sm:bottom-[calc(1rem+2.75rem)]' : 'bottom-4',
+)
+const rootClass = computed(() =>
+  props.docked
+    ? 'relative w-full'
+    : ['fixed z-50 left-1/2 -translate-x-1/2 w-[min(480px,calc(100vw-16px))] transition-[bottom] duration-300', containerPositionClass.value],
 )
 
 function handleSetRate(value: number) {
@@ -34,11 +42,7 @@ function handleStop() {
 
 <template>
   <Transition name="slide-up">
-    <div
-      v-if="isActive"
-      class="fixed z-50 left-1/2 -translate-x-1/2 w-[min(480px,calc(100vw-16px))] transition-[bottom] duration-300"
-      :class="containerPositionClass"
-    >
+    <div v-if="isActive" :class="rootClass">
       <div class="bg-card border border-border rounded-xl shadow-2xl overflow-hidden">
         <div v-if="showPanel" class="px-3 pt-3 pb-1 space-y-3">
           <TtsSpeedControl :speed="rate" @update:speed="handleSetRate" />

@@ -154,6 +154,13 @@ export class FileRenameService implements OnModuleDestroy {
 
     const currentAbsolutePath = data.file.absolutePath;
     const baseNewAbsolutePath = join(data.libraryFolderPath, resolvedRelPath);
+    if (!isInsideRoot(data.libraryFolderPath, baseNewAbsolutePath)) {
+      const reason = 'pattern resolved outside the library folder';
+      this.logger.warn(
+        `[${FILE_RENAME_EVENT}] [end] bookId=${bookId} userId=${userId} durationMs=${Date.now() - startedAt} status=skipped reason="${reason}" - rename skipped: ${reason}`,
+      );
+      return { status: 'skipped', reason, oldPath: data.file.absolutePath, newPath: baseNewAbsolutePath, durationMs: Date.now() - startedAt };
+    }
     const currentFolderPath = data.bookFolderPath;
     const isBookPerFolder = data.organizationMode === 'book_per_folder';
     const bookHasOwnFolder = isBookPerFolder && currentFolderPath !== currentAbsolutePath;

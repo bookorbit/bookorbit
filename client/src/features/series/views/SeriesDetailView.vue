@@ -36,6 +36,7 @@ import SeriesCompletionBar from '../components/SeriesCompletionBar.vue'
 import SeriesOwnershipBar from '../components/SeriesOwnershipBar.vue'
 import SeriesGapBanner from '../components/SeriesGapBanner.vue'
 import SeriesUnitTabs from '../components/SeriesUnitTabs.vue'
+import SeriesSortNameEditor from '../components/SeriesSortNameEditor.vue'
 import { fetchSeriesBooks } from '../api/series'
 import { groupSeriesBooksByMedia } from '../composables/useSeriesBookMediaGroups'
 import { useSeriesDetail } from '../composables/useSeriesDetail'
@@ -80,6 +81,7 @@ const {
   unitCounts,
   hasUnitTabs,
   load: loadBooks,
+  applySortName,
 } = useSeriesDetail(seriesId)
 useLibraryQueryParam(libraryId)
 
@@ -491,6 +493,7 @@ defineOptions({ name: 'SeriesDetailView' })
               <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div class="min-w-0">
                   <h1 class="text-xl font-bold text-foreground">{{ seriesInfo.name }}</h1>
+                  <SeriesSortNameEditor :info="seriesInfo" @saved="applySortName" />
                   <div class="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                     <span data-testid="series-unit-count">{{ seriesCountLabel }}</span>
                     <span v-if="visibleSeriesAuthors.length > 0">

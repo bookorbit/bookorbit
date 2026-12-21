@@ -75,8 +75,13 @@ export class AudiobookController {
 
   @ResolvesMergedBook({ params: ['bookId'] })
   @Put(':bookId/playback-state')
-  putPlaybackState(@Param('bookId', ParseIntPipe) bookId: number, @Body() dto: PutAudiobookPlaybackStateDto, @CurrentUser() user: RequestUser) {
-    return this.service.putPlaybackState(bookId, dto, user);
+  putPlaybackState(
+    @Param('bookId', ParseIntPipe) bookId: number,
+    @Body() dto: PutAudiobookPlaybackStateDto,
+    @CurrentUser() user: RequestUser,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.service.putPlaybackState(bookId, dto, user, userAgent);
   }
 
   @Delete(':bookId/playback-state')

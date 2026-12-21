@@ -1,6 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue'
 
-import type { BookCard, SeriesBookSort, SeriesDetail, SeriesUnitClass } from '@bookorbit/types'
+import type { BookCard, SeriesBookSort, SeriesDetail, SeriesUnitClass, UpdateSeriesSortNameResult } from '@bookorbit/types'
+import { titleOrderEpoch } from '@/composables/useTitleOrderPreference'
 import { fetchSeriesBooks } from '../api/series'
 import { seriesHasMixedUnits } from '../lib/series-unit-label'
 import type { SortDirection } from '../types/series'
@@ -38,6 +39,11 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
   // with one kind; a filter on a tab that no longer shows would hide books with no way back.
   watch(seriesInfo, (info) => {
     if (info && unit.value !== null && !seriesHasMixedUnits(info.unitCounts)) unit.value = null
+  })
+
+  // Books are ordered by Sort Title or by title according to the reader's Title order, so a new mode starts the list over.
+  watch(titleOrderEpoch, () => {
+    if (seriesId.value !== null && (seriesInfo.value !== null || loading.value)) void load({ reset: true, keepPreviousData: true })
   })
 
   let requestToken = 0
@@ -104,6 +110,17 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
     }
   }
 
+  /** Takes a saved Sort Name into the header without reading the series again. */
+  function applySortName(result: UpdateSeriesSortNameResult): void {
+    if (!seriesInfo.value) return
+    seriesInfo.value = {
+      ...seriesInfo.value,
+      sortName: result.sortName,
+      sortNameSource: result.sortNameSource,
+      sortNameLanguage: result.sortNameLanguage,
+    }
+  }
+
   return {
     seriesInfo,
     items,
@@ -119,5 +136,6 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
     unitCounts,
     hasUnitTabs,
     load,
+    applySortName,
   }
 }

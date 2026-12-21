@@ -717,6 +717,7 @@ describe('CbzReaderView', () => {
     })
 
     it('on a phone, opening a note turns to its page and puts the sheet away', async () => {
+      stubViewport(390)
       mocks.savedMode = 'paginated'
       mocks.pageCount = 10
       mocks.savedPageNumber = 1

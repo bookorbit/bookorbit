@@ -8,11 +8,14 @@ vi.mock('fs/promises', () => ({
   readdir: vi.fn(),
 }));
 vi.mock('../../common/utils/path-identity.utils', () => ({ pathsReferToSameEntry: vi.fn() }));
+vi.mock('./lib/hash', () => ({ computeFileHash: vi.fn() }));
 
 import { stat, readdir } from 'fs/promises';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
+import { computeFileHash } from './lib/hash';
 
 const mockStat = stat as MockedFunction<typeof stat>;
+const mockFingerprint = computeFileHash as MockedFunction<typeof computeFileHash>;
 const mockReaddir = readdir as MockedFunction<typeof readdir>;
 const mockPathsReferToSameEntry = pathsReferToSameEntry as MockedFunction<typeof pathsReferToSameEntry>;
 
@@ -109,6 +112,7 @@ beforeEach(() => {
   mockRepo.findPresentDuplicateBookFilesByHash.mockResolvedValue([]);
   mockRepo.replaceDuplicateBookWithMovedBook.mockResolvedValue(null);
   mockPathsReferToSameEntry.mockResolvedValue(false);
+  mockFingerprint.mockResolvedValue('new-content');
   mockReaddir.mockResolvedValue([]);
   mockRepo.updateBookPrimaryFile.mockResolvedValue(undefined);
 });
@@ -708,7 +712,7 @@ describe('handleCreate — move detection', () => {
     mockRepo.findBookFileByAbsolutePath.mockResolvedValue(null);
     mockRepo.findMissingBookByFolderPath.mockResolvedValue(null);
     mockRepo.findBookFileWithContextByIno.mockResolvedValue({
-      file: { id: 50, bookId: 30, absolutePath: '/books/OldAuthor/book.epub' },
+      file: { id: 50, bookId: 30, sizeBytes: 70000, mtime: new Date('2024-01-01'), absolutePath: '/books/OldAuthor/book.epub' },
       libraryId: 2,
       folderPath: '/books/OldAuthor',
       libraryFolderPath: '/books',
@@ -795,7 +799,7 @@ describe('handleCreate — move detection', () => {
     mockRepo.findBookFileByAbsolutePath.mockResolvedValue(null);
     mockRepo.findMissingBookByFolderPath.mockResolvedValue(null);
     mockRepo.findBookFileWithContextByIno.mockResolvedValue({
-      file: { id: 60, bookId: 40, absolutePath: '/books/old.epub' },
+      file: { id: 60, bookId: 40, sizeBytes: 12345, mtime: new Date('2024-01-01'), absolutePath: '/books/old.epub' },
       libraryId: 3,
       folderPath: '/books/old.epub',
       libraryFolderPath: '/books',
@@ -815,7 +819,7 @@ describe('handleCreate — move detection', () => {
     mockRepo.findMissingBookByFolderPath.mockResolvedValue(null);
     mockRepo.findLibrarySettings.mockResolvedValue({ organizationMode: 'book_per_file', formatPriority: ['epub'] } as any);
     mockRepo.findBookFileWithContextByIno.mockResolvedValue({
-      file: { id: 61, bookId: 41, absolutePath: '/books/old.epub' },
+      file: { id: 61, bookId: 41, sizeBytes: 12345, mtime: new Date('2024-01-01'), absolutePath: '/books/old.epub' },
       libraryId: 3,
       folderPath: '/books/old.epub',
       libraryFolderPath: '/books',
@@ -853,7 +857,7 @@ describe('handleCreate — directory move detection', () => {
     mockRepo.findMissingBooksByFolderPath.mockResolvedValue([]);
     mockReaddir.mockResolvedValue([{ isFile: () => true, name: 'book.epub', parentPath: '/books/NewAuthor' }] as any);
     mockRepo.findBookFileWithContextByIno.mockResolvedValue({
-      file: { id: 70, bookId: 50, absolutePath: '/books/OldAuthor/book.epub' },
+      file: { id: 70, bookId: 50, sizeBytes: 90000, mtime: new Date('2024-01-01'), absolutePath: '/books/OldAuthor/book.epub' },
       libraryId: 4,
       folderPath: '/books/OldAuthor',
       libraryFolderPath: '/books',
@@ -991,5 +995,109 @@ describe('reconcileMissingBooks', () => {
     );
     expect(mockRepo.markBooksAsPresent).not.toHaveBeenCalled();
     expect(results).toEqual([{ type: 'book-transferred', fromLibraryId: 2, toLibraryId: 7, bookIds: [52] }]);
+  });
+});
+
+// ── A reused inode ──────────────────────────────────────────────────────────
+// Linux gives a deleted file's inode to the next file created, so an inode match alone proves no move.
+
+describe('a new file that only reuses a deleted inode', () => {
+  const recordedMtime = new Date('2024-01-01');
+  const match = (file: Record<string, unknown> = {}, folderPath = '/books/Deleted') =>
+    ({
+      file: {
+        id: 50,
+        bookId: 30,
+        absolutePath: `${folderPath}/old.epub`,
+        relPath: 'old.epub',
+        ino: 4000n,
+        sizeBytes: 70000,
+        mtime: recordedMtime,
+        fileHash: 'old-content',
+        ...file,
+      },
+      libraryId: 2,
+      folderPath,
+      libraryFolderPath: '/books',
+      bookStatus: 'missing',
+    }) as any;
+
+  const createFile = async (stats: { size?: number; mtime?: Date }, path = '/books/Added/new.epub') => {
+    mockStat.mockResolvedValueOnce(makeFileStat({ ino: 4000n, size: 70000, ...stats })).mockRejectedValue(new Error('ENOENT'));
+    mockRepo.findBookFileByAbsolutePath.mockResolvedValue(null);
+    mockRepo.findMissingBookByFolderPath.mockResolvedValue(null);
+    return makeService().handleCreate(path);
+  };
+
+  it('leaves the record with its book when the new file differs in size', async () => {
+    mockRepo.findBookFileWithContextByIno.mockResolvedValue(match());
+
+    const result = await createFile({ size: 90000 });
+
+    expect(result).toEqual({ type: 'scan-required', scope: 'file' });
+    expect(mockRepo.updateBookFile).not.toHaveBeenCalled();
+    expect(mockRepo.updateBookFolderPath).not.toHaveBeenCalled();
+  });
+
+  it('leaves the record when the size agrees but neither the time nor the content does', async () => {
+    mockRepo.findBookFileWithContextByIno.mockResolvedValue(match());
+
+    const result = await createFile({ mtime: new Date('2025-06-01') });
+
+    expect(result).toEqual({ type: 'scan-required', scope: 'file' });
+    expect(mockRepo.updateBookFile).not.toHaveBeenCalled();
+  });
+
+  it('follows a moved file whose time changed but whose content did not', async () => {
+    mockRepo.findBookFileWithContextByIno.mockResolvedValue(match());
+    mockFingerprint.mockResolvedValue('old-content');
+
+    const result = await createFile({ mtime: new Date('2025-06-01') });
+
+    expect(result).toMatchObject({ type: 'book-moved', bookIds: [30] });
+  });
+
+  it('follows a file edited and renamed inside its own book folder', async () => {
+    mockRepo.findBookFileWithContextByIno.mockResolvedValue(match({}, '/books/Author'));
+
+    const result = await createFile({ size: 90000, mtime: new Date('2025-06-01') }, '/books/Author/new.epub');
+
+    expect(result).toMatchObject({ type: 'book-moved', bookIds: [30] });
+  });
+
+  describe("when the file's own event records the path first", () => {
+    const createDirectory = () => {
+      mockStat
+        .mockResolvedValueOnce(makeFileStat({ isDirectory: true, isFile: false }))
+        .mockResolvedValueOnce(makeFileStat({ ino: 4000n, size: 90000 }))
+        .mockRejectedValue(new Error('ENOENT'));
+      mockRepo.findMissingBooksByFolderPath.mockResolvedValue([]);
+      mockReaddir.mockResolvedValue([{ isFile: () => true, name: 'new.epub', parentPath: '/books/Author' }] as any);
+      mockRepo.findBookFileWithContextByIno.mockResolvedValue(match({}, '/books/Author'));
+      mockRepo.updateBookFile.mockRejectedValue(new Error('duplicate key value violates unique constraint'));
+      return makeService().handleCreate('/books/Author');
+    };
+
+    it('leaves the folder to a scan instead of failing', async () => {
+      mockRepo.findBookFileByAbsolutePath.mockResolvedValue({ file: { id: 51 } } as any);
+
+      await expect(createDirectory()).resolves.toEqual({ type: 'scan-required', scope: 'directory' });
+      expect(mockRepo.updateBookFolderPath).not.toHaveBeenCalled();
+    });
+
+    it('still fails when the path is not recorded, so the error is another one', async () => {
+      mockRepo.findBookFileByAbsolutePath.mockResolvedValue(null);
+
+      await expect(createDirectory()).rejects.toThrow('duplicate key');
+    });
+  });
+
+  it('does not fail when the folder event records a new file in a missing book first', async () => {
+    mockStat.mockResolvedValue(makeFileStat({ ino: 4000n }));
+    mockRepo.findBookFileByAbsolutePath.mockResolvedValueOnce(null).mockResolvedValue({ file: { id: 50 } } as any);
+    mockRepo.findMissingBookByFolderPath.mockResolvedValue({ id: 30, libraryId: 2, libraryFolderId: 1 } as any);
+    mockRepo.createBookFile.mockRejectedValue(new Error('duplicate key value violates unique constraint'));
+
+    await expect(makeService().handleCreate('/books/Author/new.epub')).resolves.toEqual({ type: 'scan-required', scope: 'file' });
   });
 });

@@ -1,3 +1,4 @@
+import { bookTitleKey, keyOrderBy } from '../../../common/utils/title-order-sql.utils';
 import { BadRequestException, Inject } from '@nestjs/common';
 import { SQL, and, asc, count, eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -48,6 +49,9 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
     const trimmed = value.trim();
     return trimmed || null;
   }
+
+  /** Called with the books a merge, rename or delete wrote, for fields other values are derived from. */
+  protected afterBooksUpdated?(bookIds: number[]): Promise<void>;
 
   protected buildIdentityEqualsCondition(alias: string, value: string): SQL {
     return sql`${sql.raw(`${alias}.${this.rawFieldName}`)} = ${value}`;
@@ -178,6 +182,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
       for (const row of affectedRows.rows) affectedBookIds.add(row.bookId);
     }
 
+    await this.afterBooksUpdated?.([...affectedBookIds]);
     return { affectedBookIds: [...affectedBookIds] };
   }
 
@@ -211,6 +216,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
       RETURNING bm.book_id AS "bookId"
     `);
 
+    await this.afterBooksUpdated?.(affectedRows.rows.map((r) => r.bookId));
     return {
       oldName: currentValue,
       affectedBookIds: affectedRows.rows.map((r) => r.bookId),
@@ -234,6 +240,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
       RETURNING bm.book_id AS "bookId"
     `);
 
+    await this.afterBooksUpdated?.(affectedRows.rows.map((r) => r.bookId));
     return { name: value, affectedBookIds: affectedRows.rows.map((r) => r.bookId) };
   }
 
@@ -279,7 +286,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
     const scopedQuery = scope ? query.innerJoin(books, eq(books.id, bookMetadata.bookId)) : query;
     const rows = await scopedQuery
       .where(and(eq(this.field, value), ...(scope ? buildEntityBookScopeClauses(this.db, scope) : [])))
-      .orderBy(asc(bookMetadata.title))
+      .orderBy(keyOrderBy(bookTitleKey(scope?.titleOrder), 'ASC'), asc(bookMetadata.bookId))
       .limit(limit);
     return rows.map((r) => r.title);
   }

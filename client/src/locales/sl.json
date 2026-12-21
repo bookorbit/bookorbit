@@ -9295,9 +9295,7 @@
     "common": {
       "failedToLoad": "Nalaganje ni uspelo",
       "retry": "Poskusi znova",
-      "untitled": "Brez naslova",
-      "cover": "Naslovnica",
-      "bookCover": "Naslovnica knjige"
+      "untitled": "Brez naslova"
     },
     "libraryLoad": {
       "errorTitle": "Vaših knjižnic ni mogoče naložiti",
@@ -9316,25 +9314,12 @@
       }
     },
     "settings": {
-      "title": "Prilagodi nadzorno ploščo",
-      "preferencesTitle": "Preferencialne armature",
-      "tabs": {
-        "widgets": "Gradniki",
-        "shelves": "Police"
-      },
       "widgetNames": {
         "readingStreak": "Bralni niz",
         "currentlyReading": "Trenutno bereš",
         "readingGoal": "Bralni cilj",
-        "readingDna": "Bralni DNK",
         "monthlyChallenge": "Mesečni izziv",
-        "highlightOfTheDay": "Vrhunec dneva",
-        "neglectedGems": "Zapostavljeni biseri",
-        "readingRhythm": "Bralni ritem",
-        "diversityScore": "Ocena raznolikosti",
-        "libraryOverview": "Pregled knjižnice",
-        "yearProjection": "Letna napoved",
-        "longWait": "Dolgo čakanje"
+        "highlightOfTheDay": "Vrhunec dneva"
       },
       "shelfNames": {
         "recentlyAdded": "Nedavno dodano",
@@ -9362,21 +9347,12 @@
         "title": "Dashboard knjižnice",
         "description": "Izberite, katere knjižnice prispevajo knjige in branje podatkov na to armaturno ploščo.",
         "allLibraries": "Vse dostopne knjižnice",
-        "summaryNone": "Izbrane niso nobene knjižnice",
-        "summaryCount": "{count,plural,one{# knjižnica} two{# knjižnice} few{# knjižnice} other{# knjižnice}}",
         "required": "Izberite vsaj eno knjižnico."
       },
       "shelfRows": {
         "label": "Vrste knjig",
-        "option": "{count, plural, one {Ena vrsta knjig} two {# vrsti knjig} few {# vrste knjig} other {# vrstic knjig}}",
-        "hint": "Nastavite, koliko vrstic knjig prikazuje vsaka polica. Ozki zasloni prikazujejo največ dve."
-      },
-      "reorderHintWidget": "Povleci za spremembo vrstnega reda. Preklopi za prikaz ali skritje gradnika.",
-      "reorderHintShelf": "Povleci za spremembo vrstnega reda. Preklopi za prikaz ali skritje police.",
-      "smartScope": "Pametni obseg",
-      "noSmartScopes": "Ni še pametnih obsegov. Ustvari eno v stranski vrstici.",
-      "addShelf": "Dodaj polico",
-      "resetToDefaults": "Ponastavi na privzeto"
+        "option": "{count, plural, one {Ena vrsta knjig} two {# vrsti knjig} few {# vrste knjig} other {# vrstic knjig}}"
+      }
     },
     "welcome": {
       "emptyTitle": "Tvoja knjižnica je prazna",
@@ -9388,100 +9364,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Trenutno bereš",
-        "empty": "Ni knjig v branju. Začni brati eno, da jo vidiš tukaj.",
-        "continueReading": "Nadaljuj branje"
-      },
-      "diversityScore": {
-        "title": "Ocena raznolikosti",
-        "notEnoughData": "Preberi vsaj 3 knjige, da vidiš svojo oceno raznolikosti",
-        "booksAnalyzed": "{count, plural, =0 {ni analiziranih knjig} one {# analizirana knjiga} two {# analiziranih knjig} few {# analiziranih knjig} other {# analiziranih knjig}}",
-        "subScores": {
-          "genre": "Žanr",
-          "author": "Avtor",
-          "era": "Obdobje",
-          "language": "Jezik"
-        }
+        "empty": "Ni knjig v branju. Začni brati eno, da jo vidiš tukaj."
       },
       "highlightOfTheDay": {
         "title": "Poudarek dneva",
         "empty": "Med branjem označi odlomke, da jih vidiš tukaj"
       },
-      "libraryOverview": {
-        "title": "Pregled knjižnice",
-        "empty": "Tvoja knjižnica je prazna. Dodaj nekaj knjig za začetek.",
-        "addedThisYear": "+{count} dodanih letos",
-        "stats": {
-          "books": "Knjige",
-          "authors": "Avtorji",
-          "series": "Serija",
-          "storage": "Prostor"
-        }
-      },
-      "longWait": {
-        "title": "Dolgo čakanje",
-        "empty": "Ni knjig, ki čakajo. Vse si že začel!",
-        "daysWaiting": "dni čakanja",
-        "pages": "{count, plural, =0 {ni strani} one {# stran} two {# strani} few {# strani} other {# strani}}",
-        "startReading": "Začni brati"
-      },
-      "monthlyChallenge": {
-        "title": "Mesečni izziv",
-        "complete": "Dokončano!"
-      },
-      "neglectedGems": {
-        "title": "Zapostavljeni biseri",
-        "empty": "Vse tvoje najbolje ocenjene knjige so prebrane!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count} dni čakanja",
-        "queued": "V vrsti",
-        "addToQueue": "Dodaj v vrsto",
-        "shuffle": "Premešaj"
-      },
-      "readingDna": {
-        "title": "Bralni DNK",
-        "notEnoughData": "Preberi vsaj 5 knjig, da odkleneš svoj bralni DNK",
-        "basedOn": "{count, plural, =0 {Na podlagi 0 knjig} one {Na podlagi # knjige} two {Na podlagi # knjig} few {Na podlagi # knjig} other {Na podlagi # knjig}}",
-        "traits": {
-          "length": "Dolžina",
-          "variety": "Raznolikost",
-          "rhythm": "Ritem",
-          "time": "Čas",
-          "speed": "Hitrost"
-        }
-      },
       "readingGoal": {
-        "title": "Bralni cilj {year}",
-        "setGoalPrompt": "Nastavi bralni cilj za spremljanje napredka",
         "setGoal": "Nastavi cilj",
         "booksPerYear": "Knjig na leto",
-        "ofGoal": "od {goal}",
-        "percentComplete": "{percentage} % dokončano",
         "editGoal": "Uredi cilj"
-      },
-      "readingRhythm": {
-        "title": "Bralni ritem",
-        "empty": "Začni brati, da se izoblikuje tvoj ritem",
-        "activeDays": "{count, plural, =0 {ni aktivnih dni} one {# aktiven dan} two {# aktivnih dni} few {# aktivnih dni} other {# aktivnih dni}}",
-        "consistency": "{activeDays} · {percent} % doslednosti",
-        "avgPerDay": "povprečno {time}/dan"
-      },
-      "readingStreak": {
-        "title": "Bralni niz",
-        "empty": "Beri danes, da začneš svoj niz",
-        "streakLabel": "{count, plural, =0 {dni niza} one {dan niza} two {dni niza} few {dni niza} other {dni niza}}",
-        "best": "{count, plural, =0 {Najboljši: # dni} one {Najboljši: # dan} two {Najboljši: # dneva} few {Najboljši: # dni} other {Najboljši: # dni}}",
-        "lastSevenDays": "Zadnjih 7 dni"
-      },
-      "yearProjection": {
-        "title": "Letna napoved",
-        "books": "knjig",
-        "trendUp": "Trend narašča",
-        "trendDown": "Trend upada",
-        "trendSteady": "Stabilno tempo",
-        "pages": "strani",
-        "hours": "ur",
-        "readCount": "{count} prebranih",
-        "daysLeft": "še {count} dni"
       }
     }
   },
@@ -12683,7 +12575,6 @@
     },
     "dashboard": {
       "customize": "Prilagodi nadzorno ploščo",
-      "allShelvesHidden": "Vse police so skrite.",
       "greeting": {
         "night": "Lahko noč,",
         "morning": "Dobro jutro,",

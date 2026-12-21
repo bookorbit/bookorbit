@@ -33,6 +33,16 @@ export function isAllowedImageHost(url: string): boolean {
   }
 }
 
+/** Mirror of the server rule: a highlight links only to http or https addresses. */
+export function isWebLink(url: string): boolean {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'https:' || protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
 /** Lucide icon names are PascalCase; reject anything else so we never resolve a non-icon export. */
 export function isIconNameShape(name: string | null | undefined): boolean {
   return !!name && /^[A-Z][A-Za-z0-9]*$/.test(name)

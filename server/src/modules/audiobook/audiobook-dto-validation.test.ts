@@ -3,8 +3,12 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
+import { AUDIOBOOK_UP_NEXT_MAX } from '@bookorbit/types';
+
+import { AddAudiobookUpNextItemDto } from './dto/add-audiobook-up-next-item.dto';
 import { CreateAudiobookBookmarkDto } from './dto/create-audiobook-bookmark.dto';
 import { PutAudiobookPlaybackStateDto } from './dto/put-audiobook-playback-state.dto';
+import { ReplaceAudiobookUpNextDto } from './dto/replace-audiobook-up-next.dto';
 import { UpdateAudiobookBookmarkDto } from './dto/update-audiobook-bookmark.dto';
 
 async function errorsFor<T extends object>(type: new () => T, value: Record<string, unknown>) {
@@ -42,5 +46,31 @@ describe('Audiobook DTO validation', () => {
     expect(await errorsFor(CreateAudiobookBookmarkDto, { ...create, positionSeconds: 50 })).not.toHaveLength(0);
     expect(await errorsFor(UpdateAudiobookBookmarkDto, { title: 'Renamed', note: null })).toHaveLength(0);
     expect(await errorsFor(UpdateAudiobookBookmarkDto, { title: '' })).not.toHaveLength(0);
+  });
+
+  it('takes a whole Up Next queue of at most the cap, as book ids', async () => {
+    const full = Array.from({ length: AUDIOBOOK_UP_NEXT_MAX }, (_, index) => index + 1);
+
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, { bookIds: full })).toHaveLength(0);
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, { bookIds: [] })).toHaveLength(0);
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, { bookIds: [3, 3, 1] })).toHaveLength(0);
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, { bookIds: [...full, AUDIOBOOK_UP_NEXT_MAX + 1] })).not.toHaveLength(0);
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, { bookIds: [1, 2.5] })).not.toHaveLength(0);
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, { bookIds: [0] })).not.toHaveLength(0);
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, { bookIds: [2_147_483_648] })).not.toHaveLength(0);
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, { bookIds: '1,2' })).not.toHaveLength(0);
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, {})).not.toHaveLength(0);
+    expect(await errorsFor(ReplaceAudiobookUpNextDto, { bookIds: [1], items: [] })).not.toHaveLength(0);
+  });
+
+  it('adds one Up Next book with an optional next or last placement', async () => {
+    expect(await errorsFor(AddAudiobookUpNextItemDto, { bookId: 4 })).toHaveLength(0);
+    expect(await errorsFor(AddAudiobookUpNextItemDto, { bookId: 4, placement: 'next' })).toHaveLength(0);
+    expect(await errorsFor(AddAudiobookUpNextItemDto, { bookId: 4, placement: 'last' })).toHaveLength(0);
+    expect(await errorsFor(AddAudiobookUpNextItemDto, { bookId: 4, placement: 'first' })).not.toHaveLength(0);
+    expect(await errorsFor(AddAudiobookUpNextItemDto, { bookId: '4' })).not.toHaveLength(0);
+    expect(await errorsFor(AddAudiobookUpNextItemDto, { bookId: 0 })).not.toHaveLength(0);
+    expect(await errorsFor(AddAudiobookUpNextItemDto, {})).not.toHaveLength(0);
+    expect(await errorsFor(AddAudiobookUpNextItemDto, { bookId: 4, position: 0 })).not.toHaveLength(0);
   });
 });

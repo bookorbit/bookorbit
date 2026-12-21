@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
+import { basename, extname } from 'node:path';
 
-import { isAudioFormat, type AudiobookChapter, type AudiobookChapterSource } from '@bookorbit/types';
+import { AUDIO_FORMAT_LIST, isAudioFormat, type AudiobookChapter, type AudiobookChapterSource } from '@bookorbit/types';
 
 import { compareAudioTracks } from './book-media.utils';
 import { naturalCompare } from './natural-sort.utils';
@@ -84,6 +84,55 @@ export function sameAudiobookChapters(left: readonly AudiobookChapter[] | null, 
 /** A book's audio tracks in playback order, as the manifest lists them. */
 export function orderAudiobookTracks<T extends { format: string | null; sortOrder?: number | null; absolutePath: string }>(rows: readonly T[]): T[] {
   return rows.filter((row) => row.format !== null && isAudioFormat(row.format)).sort(compareAudioTracks);
+}
+
+/**
+ * Only collapse a whole book made of sibling encodings. Matching lengths alone are common
+ * across numbered tracks and disc folders. One second covers whole-second probe rounding.
+ */
+export function preferredAudioVersion<T extends ChapterTrackRow>(audio: readonly T[]): T | null {
+  if (audio.length < 2 || audio.length > AUDIO_FORMAT_LIST.length) return null;
+  const versions = new Map<string, T>();
+  let stem: string | undefined;
+  let shortest = Infinity;
+  let longest = 0;
+  for (const file of audio) {
+    const { absolutePath, durationSeconds } = file;
+    const format = file.format?.toLowerCase();
+    if (!format || !isAudioFormat(format) || versions.has(format)) return null;
+    if (durationSeconds == null || !Number.isFinite(durationSeconds) || durationSeconds <= 0) return null;
+    const extension = extname(absolutePath);
+    if (extension.toLowerCase() !== '.' + format) return null;
+    const path = absolutePath.slice(0, -extension.length);
+    stem ??= path;
+    if (path !== stem) return null;
+    shortest = Math.min(shortest, durationSeconds);
+    longest = Math.max(longest, durationSeconds);
+    if (longest - shortest > 1) return null;
+    versions.set(format, file);
+  }
+  for (const format of AUDIO_FORMAT_LIST) {
+    const version = versions.get(format);
+    if (version) return version;
+  }
+  return null;
+}
+
+export function audiobookLayout<T extends ChapterTrackRow>(rows: readonly T[]) {
+  const files = orderAudiobookTracks(rows);
+  const preferred = preferredAudioVersion(files);
+  return { files, tracks: preferred ? [preferred] : files, preferred };
+}
+
+/** Older scans may have stored a second copy's chapters after the first recording ended. */
+export function playbackChapters(
+  stored: AudiobookChapter[] | null | undefined,
+  layout: ReturnType<typeof audiobookLayout>,
+): AudiobookChapter[] | null {
+  if (!layout.preferred) return resolveStoredAudiobookChapters(stored, layout.files);
+  if (!stored) return null;
+  const endMs = layout.preferred.durationSeconds! * 1000;
+  return normalizeAudiobookChapters(stored).filter((chapter) => chapter.startMs < endMs);
 }
 
 /** Provenance columns for a chapter write; only a person's edit names who made it. */
@@ -203,7 +252,7 @@ export function computeChapterEditorRevision(
         state?.chapters ?? null,
         state?.source ?? null,
         state?.updatedAt?.toISOString() ?? null,
-        orderAudiobookTracks([...rows]).map((track) => [
+        audiobookLayout(rows).tracks.map((track) => [
           track.id,
           track.absolutePath,
           track.format,

@@ -1,7 +1,7 @@
 import type { StaticRuleField, StaticSortField } from "./query";
 
 /**
- * CAWPILE: seven scores from 1 to 10, averaged and banded into the 1-5 stars every other feature
+ * CAWPILE: seven scores from 1 to 10, averaged and halved into the 0.5-5 stars every other feature
  * reads. The slots are fixed; the variant only changes the name each slot shows. Names and every
  * other piece of copy belong to the clients.
  */
@@ -17,7 +17,7 @@ export const CAWPILE_SCORE_MAX = 10;
 /** One whole number from `CAWPILE_SCORE_MIN` to `CAWPILE_SCORE_MAX` per slot. */
 export type CawpileScores = Record<CawpileSlot, number>;
 
-export type CawpileStars = 1 | 2 | 3 | 4 | 5;
+export type CawpileStars = 0.5 | 1 | 1.5 | 2 | 2.5 | 3 | 3.5 | 4 | 4.5 | 5;
 
 export interface CawpileRating {
   variant: CawpileVariant;
@@ -38,14 +38,14 @@ export function cawpileScore(scores: CawpileScores): number {
   return Math.round((sum * 10) / CAWPILE_SLOTS.length) / 10;
 }
 
-/** The stars a score from `cawpileScore` gives. There is no zero-star result. */
+/**
+ * The stars a score from `cawpileScore` gives: the score rounded to a whole number, then halved, so
+ * 9.0 gives 4.5 and 7.0 gives 3.5. No score lands on a tie, since seven whole numbers average to
+ * some n/7. There is no zero-star result.
+ */
 export function cawpileStars(score: number): CawpileStars {
-  const tenths = Math.round(score * 10);
-  if (tenths >= 90) return 5;
-  if (tenths >= 70) return 4;
-  if (tenths >= 46) return 3;
-  if (tenths >= 23) return 2;
-  return 1;
+  const tenths = Math.min(Math.max(Math.round(score * 10), CAWPILE_SCORE_MIN * 10), CAWPILE_SCORE_MAX * 10);
+  return (Math.floor((tenths + 5) / 10) / 2) as CawpileStars;
 }
 
 export function isCawpileVariant(value: unknown): value is CawpileVariant {

@@ -47,14 +47,12 @@ export class AuthSessionService {
   async refresh(rawToken: string, userId: number, tokenVersion: number, sessionId: number) {
     const tokens = [rawToken];
     for (let hop = 0; hop < 5; hop++) tokens.push(nextRefreshToken(tokens[hop], this.config.jwtSecret));
-    const now = new Date();
     const result = await this.repository.exchange({
       sessionId,
       userId,
       tokenVersion,
       tokenHashes: tokens.map(hashRefreshToken),
-      now,
-      expiresAt: this.expiry(now),
+      expiresAt: this.expiry(),
       graceMs: this.config.refreshRotationGraceMs,
     });
     if (!result) throw new UnauthorizedException();

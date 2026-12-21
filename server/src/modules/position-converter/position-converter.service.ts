@@ -18,6 +18,9 @@ import {
 } from './position-converter.core';
 import { parseXPointer } from './xpointer.utils';
 
+/** How far back `textBefore` looks for chapters, so a book of very short files is not read whole. */
+const TEXT_BEFORE_MAX_SPINE_ITEMS = 12;
+
 export interface XPointerToCfiParams {
   bookFileId: number;
   pos0: string;
@@ -135,6 +138,37 @@ export class PositionConverterService {
     const result: CfiToXPointerResult = cfiRangeToXPointer(doc, chapterIndex, params.cfi, params.text);
     if (result.status === 'failed') return { status: 'failed', reason: result.reason, chapterIndex };
     return { status: result.status, pos0: result.pos0, pos1: result.pos1, chapterIndex };
+  }
+
+  /**
+   * The text of the chapters the reader has read, in reading order, the last one cut at their page:
+   * never a word past it. Spine items with less than `minChars` of text, such as a title page, are
+   * passed over. Null when the position cannot be placed in the file.
+   */
+  async textBefore(params: {
+    bookFileId: number;
+    cfi: string | null;
+    xpointer: string | null;
+    chapters: number;
+    minChars: number;
+  }): Promise<Array<{ chapterIndex: number; href: string; text: string }> | null> {
+    const position = await this.resolvePositionCp(params.bookFileId, params.cfi, params.xpointer);
+    if (position.status === 'failed') return null;
+    const hrefs = await this.epubDom.getSpineHrefs(params.bookFileId);
+    if (!hrefs) return null;
+
+    const read: Array<{ chapterIndex: number; href: string; text: string }> = [];
+    const keep = (chapterIndex: number, text: string) => {
+      const href = hrefs[chapterIndex];
+      if (href !== undefined && text.length >= params.minChars) read.unshift({ chapterIndex, href, text });
+    };
+    keep(position.chapterIndex, [...position.doc.index.collapsed].slice(0, position.cp).join(''));
+    const earliest = Math.max(0, position.chapterIndex - TEXT_BEFORE_MAX_SPINE_ITEMS);
+    for (let index = position.chapterIndex - 1; index >= earliest && read.length < params.chapters; index -= 1) {
+      const doc = await this.epubDom.getChapter(params.bookFileId, index);
+      if (doc) keep(index, doc.index.collapsed);
+    }
+    return read;
   }
 
   /** Orders two CFIs by reading position: negative when `a` comes first, null when either cannot be read. */

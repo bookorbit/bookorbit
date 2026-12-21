@@ -105,7 +105,7 @@ export function isPrivateOrLocalAddress(address: string): boolean {
   if (!groups) return true;
   const carried = carriedIpv4(groups);
   if (carried) return isPrivateOrLocalV4(carried);
-  if (isLocalUseNat64(groups)) return true;
+  if (isLocalUseNat64(groups) || isTeredo(groups)) return true;
   // fc00::/7 (unique local) and fe80::/10 (link-local).
   return (groups[0] & 0xfe00) === 0xfc00 || (groups[0] & 0xffc0) === 0xfe80;
 }
@@ -123,7 +123,7 @@ export function isLinkLocalOrMetadataAddress(address: string): boolean {
   if (!groups) return true;
   const carried = carriedIpv4(groups);
   if (carried) return isLinkLocalV4(carried);
-  if (isLocalUseNat64(groups)) return true;
+  if (isLocalUseNat64(groups) || isTeredo(groups)) return true;
   if ((groups[0] & 0xffc0) === 0xfe80) return true;
   return groups.join(':') === EC2_METADATA_V6;
 }
@@ -157,6 +157,14 @@ function carriedIpv4(groups: number[]): string | null {
  */
 function isLocalUseNat64(groups: number[]): boolean {
   return groups[0] === 0x64 && groups[1] === 0xff9b && groups[2] === 1;
+}
+
+/**
+ * Teredo, `2001::/32`. It tunnels IPv6 through an IPv4 NAT, hides the IPv4 address it reaches by
+ * inverting its bits, and no server has a use for it, so the whole prefix is refused.
+ */
+function isTeredo(groups: number[]): boolean {
+  return groups[0] === 0x2001 && groups[1] === 0;
 }
 
 function ipv4Of(high: number, low: number): string {

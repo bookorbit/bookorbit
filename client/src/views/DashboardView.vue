@@ -1,64 +1,36 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { useDiscoveryAccess } from '@/features/discover/composables/useDiscovery'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, Loader2, RefreshCw, Settings2, Sparkles } from '@lucide/vue'
-import type { ScrollerType } from '@bookorbit/types'
 
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { getDashboardGreetingLabel } from '@/features/dashboard/lib/greeting'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import PageTitleRow from '@/components/page-header/PageTitleRow.vue'
-import DashboardScroller from '@/features/dashboard/components/DashboardScroller.vue'
-import DashboardSettingsSheet from '@/features/dashboard/components/DashboardSettingsSheet.vue'
+import DashboardBoard from '@/features/dashboard/components/DashboardBoard.vue'
 import DashboardWelcome from '@/features/dashboard/components/DashboardWelcome.vue'
-import DashboardWidgetRow from '@/features/dashboard/components/DashboardWidgetRow.vue'
-import { SHELF_LAYOUT, useDashboardConfig } from '@/features/dashboard/composables/useDashboardConfig'
-import { useDashboardLabels } from '@/features/dashboard/composables/useDashboardLabels'
+import { useDashboardConfig } from '@/features/dashboard/composables/useDashboardConfig'
 import { useOnboardingTour } from '@/features/onboarding/composables/useOnboardingTour'
 import { useSmartScopes } from '@/features/smart-scope/composables/useSmartScopes'
 
+const props = defineProps<{ returningFromPdf?: boolean }>()
 const { t } = useI18n()
+const discoveryEnabled = useDiscoveryAccess('dashboard')
 const { hasPermission } = usePermissions()
 const { user } = useAuth()
 const { libraries, loading: librariesLoading, loaded: librariesLoaded, error: librariesError, fetchLibraries } = useLibraries()
-const { scrollers, shelfLayout, pruneDeletedSmartScopeScrollers } = useDashboardConfig()
-const { shelfTitle } = useDashboardLabels()
+const { scrollers, pruneDeletedSmartScopeScrollers } = useDashboardConfig()
 const { maybeStartTour } = useOnboardingTour()
 const { smartScopes, loaded: smartScopesLoaded, fetchSmartScopes } = useSmartScopes()
 
-const settingsOpen = ref(false)
+const arranging = ref(false)
+const customizeButton = useTemplateRef<HTMLButtonElement>('customizeButton')
 const dashboardRevision = ref(0)
 const now = ref(new Date())
+let tourTimer: number | undefined
 let greetingTimer: number | null = null
-
-const enabledScrollers = computed(() =>
-  (Array.isArray(scrollers.value) ? scrollers.value : []).filter((s) => s.enabled).sort((a, b) => a.order - b.order),
-)
-
-interface DashboardShelf {
-  key: string
-  title: string
-  limit: number
-  rows: number
-  type: ScrollerType
-  smartScopeId?: number
-}
-
-const shelves = computed<DashboardShelf[]>(() =>
-  enabledScrollers.value.map((scroller) => ({
-    key: `${scroller.id}-${scroller.type}-${scroller.smartScopeId ?? 0}-${scroller.rows}`,
-    title: shelfTitle(scroller),
-    limit: scroller.limit,
-    rows: scroller.rows,
-    type: scroller.type,
-    smartScopeId: scroller.smartScopeId,
-  })),
-)
-
-const shelfLayoutClass = computed(() =>
-  shelfLayout.value === SHELF_LAYOUT.TWO_COLUMNS ? 'grid min-w-0 items-start gap-5 xl:grid-cols-2' : 'space-y-5',
-)
 
 const libraryState = computed(() => {
   if (librariesLoaded.value) return libraries.value.length === 0 ? 'empty' : 'ready'
@@ -86,11 +58,19 @@ function handleRetryLibraries() {
   void fetchLibraries()
 }
 
-function handleOpenSettings() {
-  settingsOpen.value = true
+function handleCustomize() {
+  arranging.value = true
 }
 
-function handleDashboardSettingsSaved() {
+// The button is away while the page is arranged, and the one that ended it goes with the tray.
+watch(arranging, async (isArranging) => {
+  if (isArranging) return
+  await nextTick()
+  customizeButton.value?.focus({ preventScroll: true })
+})
+
+/** The cards ask for their books once, so a new choice of libraries starts them over. */
+function handleRestart() {
   dashboardRevision.value += 1
 }
 
@@ -100,12 +80,11 @@ onMounted(() => {
   greetingTimer = window.setInterval(() => {
     now.value = new Date()
   }, 60_000)
-  nextTick(() => {
-    setTimeout(maybeStartTour, 500)
-  })
+  if (!props.returningFromPdf) tourTimer = window.setTimeout(maybeStartTour, 500)
 })
 
 onUnmounted(() => {
+  window.clearTimeout(tourTimer)
   if (greetingTimer !== null) {
     window.clearInterval(greetingTimer)
     greetingTimer = null
@@ -117,20 +96,26 @@ onUnmounted(() => {
   <div>
     <main class="relative flex-none">
       <!-- Scrollers / Welcome -->
-      <div class="space-y-5 pb-8 pt-2 sm:pr-2">
-        <PageTitleRow class="animate-fade-up" style="animation-delay: 40ms" :eyebrow="t('components.sidebar.dashboard')" :icon="Sparkles">
+      <div class="space-y-3.5 pb-8 pt-2 sm:space-y-4.5 sm:pr-2">
+        <PageTitleRow
+          :class="{ 'animate-fade-up': !props.returningFromPdf }"
+          style="animation-delay: 40ms"
+          :eyebrow="t('components.sidebar.dashboard')"
+          :icon="Sparkles"
+        >
           <template #title>
             <span class="block truncate text-[19px] leading-[25px] font-bold tracking-[-0.015em] text-foreground sm:text-[22px] sm:leading-[27px]">
               {{ greetingText }}<span class="ms-1.5 text-primary">{{ greetingName }}</span>
             </span>
           </template>
-          <template v-if="libraryState === 'ready'" #actions>
+          <template v-if="libraryState === 'ready' && !arranging" #actions>
             <!-- Icon-only below sm so the greeting keeps its width; the label stays available to assistive tech. -->
             <button
+              ref="customizeButton"
               type="button"
               :aria-label="t('views.dashboard.customize')"
               class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-input px-3 text-[13px] font-medium whitespace-nowrap text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:px-2"
-              @click="handleOpenSettings"
+              @click="handleCustomize"
             >
               <Settings2 :size="14" class="text-muted-foreground" aria-hidden="true" />
               <span class="hidden sm:inline">{{ t('views.dashboard.customize') }}</span>
@@ -160,29 +145,15 @@ onUnmounted(() => {
           </button>
         </div>
         <DashboardWelcome v-else-if="libraryState === 'empty'" :can-create="hasPermission('manage_libraries')" />
-        <template v-else>
-          <DashboardWidgetRow :key="`widgets-${dashboardRevision}`" class="animate-fade-up" />
-          <div v-if="enabledScrollers.length > 0" :class="shelfLayoutClass">
-            <template v-for="(shelf, index) in shelves" :key="`${dashboardRevision}-${shelf.key}`">
-              <DashboardScroller
-                :type="shelf.type"
-                :title="shelf.title"
-                :limit="shelf.limit"
-                :rows="shelf.rows"
-                :smartScope-id="shelf.smartScopeId"
-                class="min-w-0 animate-fade-up"
-                :style="{ animationDelay: `${index * 100}ms` }"
-              />
-            </template>
-          </div>
-          <div v-if="enabledScrollers.length === 0" class="px-2 py-12 text-center">
-            <p class="text-sm text-muted-foreground">{{ t('views.dashboard.allShelvesHidden') }}</p>
-            <button class="mt-2 text-sm text-primary hover:underline" @click="handleOpenSettings">{{ t('views.dashboard.customize') }}</button>
-          </div>
-        </template>
+        <DashboardBoard
+          v-else
+          :discovery-enabled="discoveryEnabled"
+          :skip-arrival="props.returningFromPdf"
+          :key="dashboardRevision"
+          v-model:arranging="arranging"
+          @restart="handleRestart"
+        />
       </div>
     </main>
-
-    <DashboardSettingsSheet v-model:open="settingsOpen" @saved="handleDashboardSettingsSaved" />
   </div>
 </template>

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { NotificationItem } from '@bookorbit/types'
 import { NotificationType } from '@bookorbit/types'
 
@@ -421,47 +421,174 @@ describe('useNotifications', () => {
     })
   })
 
-  describe('clearAll', () => {
-    it('calls DELETE on notifications endpoint', async () => {
+  describe('clearing', () => {
+    const older = '2026-01-01T00:00:00.000Z'
+    const newer = '2026-01-02T00:00:00.000Z'
+
+    async function loaded(items: NotificationItem[]) {
       const useNotifications = await loadModule()
-      const { fetchNotifications, clearAll } = useNotifications()
+      const notificationsApi = useNotifications()
+      mockApi.mockReturnValueOnce(mockOk({ items, total: items.length }))
+      await notificationsApi.fetchNotifications(true)
+      mockApi.mockClear()
+      return notificationsApi
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      mockApi.mockReset()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('hides everything at once but sends nothing while it can still be undone', async () => {
+      const { requestClear, others, needsYou, visibleUnreadCount } = await loaded([
+        makeNotification({ id: 1 }),
+        makeNotification({ id: 2, type: NotificationType.ScanFailed }),
+      ])
+
+      await requestClear('all')
+
+      expect(others.value).toEqual([])
+      expect(needsYou.value).toEqual([])
+      expect(visibleUnreadCount.value).toBe(0)
+      expect(mockApi).not.toHaveBeenCalled()
+    })
+
+    it('brings everything back on undo', async () => {
+      const { requestClear, undoClear, others } = await loaded([makeNotification({ id: 1 })])
+
+      await requestClear('all')
+      undoClear()
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(others.value).toHaveLength(1)
+      expect(mockApi).not.toHaveBeenCalled()
+    })
+
+    it('sends the clear after the undo window, bounded to what was on screen', async () => {
+      const { requestClear, notifications } = await loaded([
+        makeNotification({ id: 1, updatedAt: newer }),
+        makeNotification({ id: 2, updatedAt: older }),
+      ])
+      mockApi
+        .mockReturnValueOnce(mockOk())
+        .mockReturnValueOnce(mockOk({ items: [], total: 0 }))
+        .mockReturnValueOnce(mockOk({ count: 0 }))
+
+      await requestClear('all')
+      await vi.advanceTimersByTimeAsync(8000)
+
+      expect(mockApi).toHaveBeenNthCalledWith(1, `/api/v1/notifications?updatedThrough=${encodeURIComponent(newer)}`, {
+        method: 'DELETE',
+        keepalive: true,
+      })
+      expect(notifications.value).toEqual([])
+    })
+
+    it('keeps a notification that arrives during the undo window', async () => {
+      const { requestClear, others, subscribe } = await loaded([makeNotification({ id: 1, updatedAt: older })])
+      subscribe()
+      const onNew = mockSocket.on.mock.calls.find(([event]: unknown[]) => event === 'notification:new')?.[1] as (item: NotificationItem) => void
+
+      await requestClear('all')
+      onNew(makeNotification({ id: 9, updatedAt: newer }))
+
+      expect(others.value.map((n) => n.id)).toEqual([9])
+    })
+
+    it('clears only read ones, and sends that before marking anything else read', async () => {
+      const { requestClear, markAsRead, others } = await loaded([makeNotification({ id: 1, read: true }), makeNotification({ id: 2 })])
+      mockApi
+        .mockReturnValueOnce(mockOk())
+        .mockReturnValueOnce(mockOk({ items: [makeNotification({ id: 2 })], total: 1 }))
+        .mockReturnValueOnce(mockOk({ count: 1 }))
+        .mockReturnValueOnce(mockOk())
+
+      await requestClear('read')
+      expect(others.value.map((n) => n.id)).toEqual([2])
+      await markAsRead(2)
+
+      expect(mockApi.mock.calls[0]?.[0]).toBe(`/api/v1/notifications?updatedThrough=${encodeURIComponent(older)}&readOnly=true`)
+      expect(mockApi).toHaveBeenLastCalledWith('/api/v1/notifications/2/read', { method: 'PATCH' })
+    })
+
+    it('shows the items again when the server refuses', async () => {
+      const { requestClear, others } = await loaded([makeNotification({ id: 1 })])
+      mockApi.mockReturnValueOnce(mockFail())
+
+      await requestClear('all')
+      await vi.advanceTimersByTimeAsync(8000)
+
+      expect(others.value).toHaveLength(1)
+    })
+  })
+
+  describe('needs you', () => {
+    async function open(page: NotificationItem[], unreadProblems: NotificationItem[]) {
+      const useNotifications = await loadModule()
+      const notificationsApi = useNotifications()
+      mockApi.mockReset()
+      mockApi
+        .mockReturnValueOnce(mockOk({ items: page, total: 50 }))
+        .mockReturnValueOnce(mockOk({ items: unreadProblems, total: unreadProblems.length }))
+      await notificationsApi.fetchNotifications(true)
+      await notificationsApi.fetchAttention()
+      return notificationsApi
+    }
+
+    const problem = (id: number, updatedAt: string, overrides: Partial<NotificationItem> = {}) =>
+      makeNotification({ id, type: NotificationType.ScanFailed, updatedAt, ...overrides })
+
+    it('takes unread warnings and errors, including ones older than the loaded page', async () => {
+      const loadedProblem = problem(3, '2026-01-03T00:00:00.000Z')
+      const { needsYou, others } = await open(
+        [loadedProblem, makeNotification({ id: 2 }), problem(1, '2026-01-01T00:00:00.000Z', { read: true })],
+        [loadedProblem, problem(40, '2025-12-01T00:00:00.000Z')],
+      )
+
+      expect(mockApi).toHaveBeenLastCalledWith('/api/v1/notifications?needsAttention=true&limit=100')
+      expect(needsYou.value.map((n) => n.id)).toEqual([3, 40])
+      expect(others.value.map((n) => n.id)).toEqual([2, 1])
+    })
+
+    it('moves an item down once it is read', async () => {
+      const item = problem(3, '2026-01-03T00:00:00.000Z')
+      const { needsYou, others, markAsRead } = await open([item], [{ ...item }])
+      mockApi.mockReturnValueOnce(mockOk())
+
+      await markAsRead(3)
+
+      expect(needsYou.value).toEqual([])
+      expect(others.value.map((n) => n.id)).toEqual([3])
+    })
+
+    it('dismisses one that is older than the loaded page', async () => {
+      const { needsYou, dismiss } = await open([], [problem(40, '2025-12-01T00:00:00.000Z')])
+      mockApi.mockReturnValueOnce(mockOk())
+
+      await dismiss(40)
+
+      expect(mockApi).toHaveBeenLastCalledWith('/api/v1/notifications/40', { method: 'DELETE' })
+      expect(needsYou.value).toEqual([])
+    })
+  })
+
+  describe('load failure', () => {
+    it('is reported, and forgotten once a load works', async () => {
+      const useNotifications = await loadModule()
+      const { fetchNotifications, loadFailed } = useNotifications()
+      mockApi.mockReset()
+
+      mockApi.mockReturnValueOnce(Promise.reject(new Error('offline')))
+      await fetchNotifications(true)
+      expect(loadFailed.value).toBe(true)
 
       mockApi.mockReturnValueOnce(mockOk({ items: [], total: 0 }))
       await fetchNotifications(true)
-
-      mockApi.mockReturnValueOnce(mockOk())
-      await clearAll()
-
-      expect(mockApi).toHaveBeenCalledWith('/api/v1/notifications', { method: 'DELETE' })
-    })
-
-    it('clears notifications, total, and unreadCount', async () => {
-      const useNotifications = await loadModule()
-      const { fetchNotifications, clearAll, notifications, total, unreadCount } = useNotifications()
-
-      mockApi.mockReturnValueOnce(mockOk({ items: [makeNotification({ id: 1 }), makeNotification({ id: 2 })], total: 2 }))
-      await fetchNotifications(true)
-
-      mockApi.mockReturnValueOnce(mockOk())
-      await clearAll()
-
-      expect(notifications.value).toEqual([])
-      expect(total.value).toBe(0)
-      expect(unreadCount.value).toBe(0)
-    })
-
-    it('restores state when api fails', async () => {
-      const useNotifications = await loadModule()
-      const { fetchNotifications, clearAll, notifications, total } = useNotifications()
-
-      mockApi.mockReturnValueOnce(mockOk({ items: [makeNotification({ id: 1 })], total: 1 }))
-      await fetchNotifications(true)
-
-      mockApi.mockReturnValueOnce(mockFail())
-      await clearAll()
-
-      expect(notifications.value).toHaveLength(1)
-      expect(total.value).toBe(1)
+      expect(loadFailed.value).toBe(false)
     })
   })
 

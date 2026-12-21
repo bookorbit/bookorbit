@@ -981,7 +981,33 @@ describe('Book merge (e2e)', () => {
         positionSeconds: 1800,
         revision: 3,
         capturedAt: new Date(),
+        clientKind: 'app',
       });
+      // An older position on the kept book, saved from a browser: the source's newer one replaces it.
+      const [keptFile] = await ctx.db.select().from(schema.bookFiles).where(eq(schema.bookFiles.bookId, keptId));
+      await ctx.db.insert(schema.audiobookProgress).values({
+        userId: adminId,
+        bookId: keptId,
+        percentage: 0.1,
+        currentFileId: keptFile.id,
+        positionSeconds: 60,
+        capturedAt: new Date(Date.now() - 60_000),
+        clientKind: 'browser',
+      });
+
+      // Up Next: the admin queued only the source; a listener queued both books.
+      const listener = await createUserAndLogin(ctx, { permissions: [] });
+      await ctx.db.insert(schema.audiobookUpNextItems).values([
+        { userId: adminId, bookId: sourceId, position: 3 },
+        { userId: listener.userId, bookId: keptId, position: 0 },
+        { userId: listener.userId, bookId: sourceId, position: 1 },
+      ]);
+      // Discover seeds: the admin set aside only the source; the listener set aside both books.
+      await ctx.db.insert(schema.discoverySeedExclusions).values([
+        { userId: adminId, bookId: sourceId },
+        { userId: listener.userId, bookId: keptId },
+        { userId: listener.userId, bookId: sourceId },
+      ]);
 
       // The kept book has no authors, so the source's list is taken whole.
       await ctx.db.delete(schema.bookAuthors).where(eq(schema.bookAuthors.bookId, keptId));
@@ -1032,7 +1058,33 @@ describe('Book merge (e2e)', () => {
       const [comic] = await ctx.db.select().from(schema.comicMetadata).where(eq(schema.comicMetadata.bookId, keptId));
       expect(comic).toMatchObject({ issueNumber: '1', volumeName: 'Old English' });
       const [progress] = await ctx.db.select().from(schema.audiobookProgress).where(eq(schema.audiobookProgress.bookId, keptId));
-      expect(progress).toMatchObject({ userId: adminId, currentFileId: track.id });
+      expect(progress).toMatchObject({ userId: adminId, currentFileId: track.id, clientKind: 'app' });
+      const queued = await ctx.db
+        .select({
+          userId: schema.audiobookUpNextItems.userId,
+          bookId: schema.audiobookUpNextItems.bookId,
+          position: schema.audiobookUpNextItems.position,
+        })
+        .from(schema.audiobookUpNextItems)
+        .where(inArray(schema.audiobookUpNextItems.userId, [adminId, listener.userId]));
+      expect(queued).toEqual(
+        expect.arrayContaining([
+          { userId: adminId, bookId: keptId, position: 3 },
+          { userId: listener.userId, bookId: keptId, position: 0 },
+        ]),
+      );
+      expect(queued.filter((row) => row.bookId === keptId)).toHaveLength(2);
+      const setAside = await ctx.db
+        .select({ userId: schema.discoverySeedExclusions.userId, bookId: schema.discoverySeedExclusions.bookId })
+        .from(schema.discoverySeedExclusions)
+        .where(inArray(schema.discoverySeedExclusions.userId, [adminId, listener.userId]));
+      expect(setAside).toEqual(
+        expect.arrayContaining([
+          { userId: adminId, bookId: keptId },
+          { userId: listener.userId, bookId: keptId },
+        ]),
+      );
+      expect(setAside).toHaveLength(2);
       const [moved] = await ctx.db.select().from(schema.koboBookEntitlements).where(eq(schema.koboBookEntitlements.id, entitlement.id));
       expect(moved.bookId).toBe(keptId);
       expect(await ctx.db.select().from(schema.koboSnapshotBooks).where(eq(schema.koboSnapshotBooks.bookId, keptId))).toHaveLength(1);

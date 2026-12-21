@@ -1,4 +1,4 @@
-import { onUnmounted, ref, unref, type MaybeRef } from 'vue'
+import { getCurrentInstance, onUnmounted, ref, unref, type MaybeRef } from 'vue'
 import { api } from '@/lib/api'
 import { createUuid } from '@/lib/uuid'
 
@@ -175,12 +175,15 @@ export function useReadingSession(bookFileId: number, getProgress: () => Progres
   document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('beforeunload', onBeforeUnload)
 
-  onUnmounted(() => {
+  function dispose() {
     endSession()
     stopElapsedInterval()
     document.removeEventListener('visibilitychange', onVisibilityChange)
     window.removeEventListener('beforeunload', onBeforeUnload)
-  })
+  }
 
-  return { onActivity, endSession, elapsedMinutes }
+  // The app-wide audiobook player owns a session outside any component and disposes it itself.
+  if (getCurrentInstance()) onUnmounted(dispose)
+
+  return { onActivity, endSession, elapsedMinutes, dispose }
 }

@@ -17,6 +17,7 @@ import {
 
 const props = withDefaults(
   defineProps<{
+    floatingHeader?: boolean
     activeTab: PdfSidebarTab
     open?: boolean
     layout?: PdfSidebarLayout
@@ -191,6 +192,7 @@ function handleResizeKeydown(event: KeyboardEvent) {
 
 <template>
   <PdfNavRail
+    :class="{ 'pt-13': props.floatingHeader }"
     v-if="props.layout !== 'sheet'"
     :active-tab="props.activeTab"
     :open="props.open"
@@ -205,7 +207,7 @@ function handleResizeKeydown(event: KeyboardEvent) {
     v-if="props.layout !== 'sheet' && props.open"
     data-pdf-reader-panel
     class="relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-e border-border bg-card text-card-foreground"
-    :class="props.layout === 'overlay' ? 'absolute inset-y-0 start-14 z-30 shadow-2xl' : ''"
+    :class="[props.layout === 'overlay' ? 'absolute inset-y-0 start-14 z-30 shadow-2xl' : '', { 'pt-11': props.floatingHeader }]"
     :style="{ width: `${props.width}px` }"
   >
     <div class="flex h-11 shrink-0 items-center gap-2 border-b border-border ps-3 pe-1">

@@ -863,6 +863,11 @@ describe('Authorization matrix (e2e)', () => {
           params: { bookId: String(bookA.bookId) },
           token: 'readAloudUser',
         },
+        [Permission.DiscoverExternal]: {
+          method: 'GET',
+          path: '/discover/status',
+          token: 'allPerms',
+        },
         [Permission.LibraryGenerateStoryGuide]: {
           method: 'POST',
           path: '/books/:bookId/story-guide/cancel',

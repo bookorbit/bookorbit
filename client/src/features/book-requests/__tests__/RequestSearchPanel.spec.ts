@@ -21,7 +21,6 @@ const state = vi.hoisted(
     ({
       hasPermission: vi.fn<(permission: string) => boolean>(),
       defaultFor: vi.fn<(mediaKind: BookRequestMediaKind) => ResolvedRequestDestination>(),
-      resolveDestination: vi.fn<() => { libraryId: number | null; folderId: number | null }>(),
       submit: vi.fn<() => Promise<unknown>>(),
       submitPair: vi.fn<() => Promise<unknown>>(),
       submitFreeText: vi.fn<() => Promise<unknown>>(),
@@ -35,10 +34,9 @@ const state = vi.hoisted(
     }) as {
       hasPermission: ReturnType<typeof vi.fn>
       defaultFor: ReturnType<typeof vi.fn>
-      resolveDestination: ReturnType<typeof vi.fn>
       mediaKind: Ref<BookRequestMediaKind>
       pairMode: Ref<boolean>
-      libraries: Ref<{ id: number; name: string; folders: { id: number; path: string }[]; organizationMode?: string }[]>
+      libraries: Ref<{ id: number; name: string; folders: { id: number; path: string }[]; readOnly?: boolean; organizationMode?: string }[]>
       hasSearched: Ref<boolean>
       providers: Ref<MetadataProviderInfo[]>
       groups: Ref<CandidateGroup[]>
@@ -150,8 +148,7 @@ vi.mock('../composables/useRequestDestinationDefault', async (importOriginal) =>
       destinations: ref({}),
       load: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
       defaultFor: state.defaultFor,
-      // Nothing preselected unless a test says the requester can see exactly one library.
-      resolveDestination: state.resolveDestination,
+      resolveDestination: actual.useRequestDestinationDefault().resolveDestination,
     }),
     useRequestLanguageDefault: () => ({
       defaultLanguage: ref(null),
@@ -184,10 +181,21 @@ beforeEach(() => {
   state.providers.value = []
   state.groups.value = []
   state.routeQuery = {}
-  state.resolveDestination.mockReturnValue({ libraryId: null, folderId: null })
 })
 
 describe('RequestSearchPanel provider sources', () => {
+  it('consumes an editable discovery prefill once without searching or submitting', async () => {
+    window.history.replaceState({ discoverRequest: { userId: 7, title: 'The Valley', author: 'Robin Lake' } }, '')
+    const wrapper = await render()
+    expect((wrapper.get('#request-title').element as HTMLInputElement).value).toBe('The Valley')
+    expect((wrapper.get('#request-author').element as HTMLInputElement).value).toBe('Robin Lake')
+    await wrapper.get('#request-title').setValue('Edited title')
+    expect(state.search).not.toHaveBeenCalled()
+    expect(state.submit).not.toHaveBeenCalled()
+    expect(window.history.state.discoverRequest).toBeNull()
+    wrapper.unmount()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     state.mediaKind.value = 'ebook'
@@ -787,10 +795,38 @@ describe('RequestSearchPanel destination', () => {
       return state.submit.mock.calls[0]![1] as { targetLibraryId: number | null; targetFolderId: number | null }
     }
 
+    it('submits the only writable library for manual approval without an instance default', async () => {
+      state.hasPermission.mockImplementation((permission: string) => permission === Permission.BookRequestAccess)
+      state.defaultFor.mockReturnValue(NO_DEFAULT)
+      state.libraries.value[1]!.readOnly = true
+      const wrapper = await render()
+
+      expect((wrapper.get('#request-library').element as HTMLSelectElement).value).toBe('4')
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Request')!
+        .trigger('click')
+      expect(submitted()).toMatchObject({ targetLibraryId: 4, targetFolderId: 8 })
+    })
+
+    it('allows the requester to leave the choice to the approver even after a library refresh', async () => {
+      state.hasPermission.mockReturnValue(false)
+      state.defaultFor.mockReturnValue(NO_DEFAULT)
+      state.libraries.value = [state.libraries.value[0]!]
+      const wrapper = await render()
+      await wrapper.get('#request-library').setValue('')
+      state.libraries.value = [...state.libraries.value]
+      await wrapper.vm.$nextTick()
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Request')!
+        .trigger('click')
+      expect(submitted()).toMatchObject({ targetLibraryId: null, targetFolderId: null })
+    })
+
     /** The reported case: one library the requester can see, preselected, with a default folder that is not its first. */
     it('starts a preselected single library on the default folder instead of its first', async () => {
       state.libraries.value = [state.libraries.value[0]!]
-      state.resolveDestination.mockReturnValue({ libraryId: 4, folderId: 8 })
 
       const wrapper = await render()
 
@@ -866,7 +902,6 @@ describe('RequestSearchPanel destination', () => {
         libraryName: 'Library',
         folderId: kind === 'ebook' ? 9 : 10,
       }))
-      state.resolveDestination.mockReturnValue({ libraryId: 4, folderId: 8 })
       const wrapper = await render()
       expect((wrapper.get('#request-folder').element as HTMLSelectElement).value).toBe('9')
 
@@ -893,7 +928,6 @@ describe('RequestSearchPanel destination', () => {
         libraryName: 'Library',
         folderId: kind === 'ebook' ? 9 : 10,
       }))
-      state.resolveDestination.mockReturnValue({ libraryId: 4, folderId: 8 })
       const wrapper = await render()
       await wrapper.get('#request-folder').setValue('8')
 
@@ -1290,6 +1324,19 @@ describe('RequestSearchPanel pair mode', () => {
     expect(button(wrapper, 'Both')!.attributes('aria-pressed')).toBe('true')
     expect(state.search).toHaveBeenLastCalledWith(expect.objectContaining({ mediaKinds: ['ebook', 'audiobook'] }))
     expect(state.search).toHaveBeenLastCalledWith(expect.not.objectContaining({ mediaKind: expect.anything() }))
+  })
+
+  it('starts both halves in the only writable library when manual approval is required', async () => {
+    state.pairMode.value = true
+    state.libraries.value = [state.libraries.value[0]!]
+    state.groups.value = [group({ ebook: null, audiobook: null })]
+    state.submitPair.mockResolvedValue(null)
+    const wrapper = await render()
+
+    await button(wrapper, 'Request both')!.trigger('click')
+
+    const destination = expect.objectContaining({ targetLibraryId: 1, targetFolderId: 11 })
+    expect(state.submitPair).toHaveBeenCalledWith(dune, expect.objectContaining({ ebook: destination, audiobook: destination }))
   })
 
   it('shows where each half stands and submits both, each to its own library', async () => {

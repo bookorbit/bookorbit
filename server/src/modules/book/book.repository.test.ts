@@ -166,7 +166,7 @@ describe('BookRepository', () => {
     const stateDeleteWhere = vi.fn().mockResolvedValue(undefined);
     const bookDeleteWhere = vi.fn().mockResolvedValue(undefined);
     const tx = {
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
       select: vi.fn().mockReturnValueOnce(bookSelect).mockReturnValueOnce(folderSelect),
       update: vi.fn().mockReturnValue({ set: updateSet }),
       delete: vi.fn().mockReturnValueOnce({ where: stateDeleteWhere }).mockReturnValueOnce({ where: bookDeleteWhere }),
@@ -194,7 +194,7 @@ describe('BookRepository', () => {
     const bookSelect = makeSelectChain('for', [{ id: 11, libraryFolderId: 7, folderPath: '/books/Salt Road' }]);
     const folderSelect = makeSelectChain('for', [{ id: 7 }]);
     const tx = {
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
       select: vi.fn().mockReturnValueOnce(bookSelect).mockReturnValueOnce(folderSelect),
       update: vi.fn().mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) }),
       delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
@@ -227,7 +227,7 @@ describe('BookRepository', () => {
     const updateWhere = vi.fn().mockResolvedValue(undefined);
     const stateDeleteWhere = vi.fn().mockRejectedValue(new Error('invalidation failed'));
     const tx = {
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
       select: vi.fn().mockReturnValueOnce(bookSelect).mockReturnValueOnce(folderSelect),
       update: vi.fn().mockReturnValue({ set: vi.fn().mockReturnValue({ where: updateWhere }) }),
       delete: vi.fn().mockReturnValue({ where: stateDeleteWhere }),
@@ -249,7 +249,7 @@ describe('BookRepository', () => {
     const bookSelect = makeSelectChain('for', bookRows);
     const folderSelect = makeSelectChain('for', [{ id: 7 }]);
     const tx = {
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
       select: vi.fn().mockReturnValueOnce(bookSelect).mockReturnValueOnce(folderSelect),
       update: vi.fn().mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) }),
       delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
@@ -1071,15 +1071,17 @@ describe('BookRepository', () => {
     const updateWhere = vi.fn().mockResolvedValue(undefined);
     const updateBuilder = { set: vi.fn().mockReturnValue({ where: updateWhere }) };
     const db = {
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
       delete: vi.fn().mockReturnValue(deleteBuilder),
       update: vi.fn().mockReturnValue(updateBuilder),
     };
-    const repo = new BookRepository(db as never);
+    const dbWithTransaction = { ...db, transaction: vi.fn().mockImplementation((run) => run(db)) };
+    const repo = new BookRepository(dbWithTransaction as never);
 
     await repo.deleteByIds([10, 11]);
     await repo.updateMetadataFields(10, { title: 'Updated' });
-    expect(db.execute).toHaveBeenCalledTimes(3);
+    // Three for the delete, then the title read before and after the update that regenerates the Sort Title.
+    expect(db.execute).toHaveBeenCalledTimes(5);
     expect(new PgDialect().sqlToQuery(db.execute.mock.calls[2]![0]).sql).toContain('delete from "books"');
     expect(db.update).toHaveBeenCalledTimes(2);
     expect(updateBuilder.set).toHaveBeenNthCalledWith(1, { title: 'Updated' });
@@ -1510,7 +1512,7 @@ describe('BookRepository', () => {
           ]),
         ),
       insert: vi.fn().mockReturnValue(insertChain),
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
     };
     const repo = new BookRepository(db as never);
 
@@ -1577,7 +1579,7 @@ describe('BookRepository', () => {
           ]),
         ),
       insert: vi.fn().mockReturnValue(insertChain),
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
     };
     const repo = new BookRepository(db as never);
 
@@ -1618,7 +1620,7 @@ describe('BookRepository', () => {
         .mockReturnValueOnce(makeSelectChain('limit', [{ bookId: 10, primaryFileId: 9, format: 'epub', markAsFinishedPercentComplete: 98 }]))
         .mockReturnValueOnce(makeSelectChain('limit', [existingState])),
       insert: vi.fn().mockReturnValue(insertChain),
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
     };
     const repo = new BookRepository(db as never);
 
@@ -1655,7 +1657,7 @@ describe('BookRepository', () => {
         .mockReturnValueOnce(makeSelectChain('limit', [{ bookId: 10, primaryFileId: 9, format: 'epub', markAsFinishedPercentComplete: 98 }]))
         .mockReturnValueOnce(makeSelectChain('limit', [existingState])),
       insert: vi.fn().mockReturnValue(insertChain),
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
     };
     const repo = new BookRepository(db as never);
 
@@ -1695,7 +1697,7 @@ describe('BookRepository', () => {
           ]),
         ),
       insert: vi.fn().mockReturnValue(insertChain),
-      execute: vi.fn().mockResolvedValue(undefined),
+      execute: vi.fn().mockResolvedValue({ rows: [] }),
     };
     const repo = new BookRepository(db as never);
 
@@ -1756,7 +1758,7 @@ describe('BookRepository', () => {
           .mockReturnValueOnce(makeSelectChain('limit', [{ bookId: 10, primaryFileId: 9, format: 'epub', markAsFinishedPercentComplete }]))
           .mockReturnValueOnce(makeSelectChain('limit', [])),
         insert: vi.fn().mockReturnValue(insertChain),
-        execute: vi.fn().mockResolvedValue(undefined),
+        execute: vi.fn().mockResolvedValue({ rows: [] }),
       };
 
       await new BookRepository(db as never).syncKoboReadingStateFromProgress(5, 9, percentage);
@@ -2104,7 +2106,7 @@ describe('BookRepository', () => {
     });
 
     function ratingDb(insertChain: ReturnType<typeof makeInsertChain>) {
-      const tx = { insert: vi.fn().mockReturnValue(insertChain), execute: vi.fn().mockResolvedValue(undefined) };
+      const tx = { insert: vi.fn().mockReturnValue(insertChain), execute: vi.fn().mockResolvedValue({ rows: [] }) };
       return { tx, db: { transaction: vi.fn((callback: (executor: typeof tx) => Promise<void>) => callback(tx)) } };
     }
 
@@ -2205,7 +2207,7 @@ describe('BookRepository', () => {
     });
 
     it('clears the scores of each book and its latest finished read, leaving stars and updated_at alone', async () => {
-      const tx = { execute: vi.fn().mockResolvedValue(undefined) };
+      const tx = { execute: vi.fn().mockResolvedValue({ rows: [] }) };
       const db = { transaction: vi.fn((callback: (executor: typeof tx) => Promise<void>) => callback(tx)) };
 
       await new BookRepository(db as never).bulkClearCawpile([10, 20], 7);

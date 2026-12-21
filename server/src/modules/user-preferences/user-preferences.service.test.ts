@@ -94,6 +94,7 @@ const validDisplayPreferences: DisplayPreferences = {
   gridCardPrimaryLabel: 'hidden',
   gridCardSecondaryLabel: 'hidden',
   cardInfoMode: 'hover-overlay',
+  bookCardPrimaryAction: 'read',
   thumbnailClickAction: 'reader',
   openHighlightsInPeek: false,
   placeholderCoverStyle: 'bauhaus',
@@ -477,6 +478,20 @@ describe('UserPreferencesService', () => {
   it('upsertDisplayPreferences persists validated settings', async () => {
     await expect(service.upsertDisplayPreferences(11, validDisplayPreferences as unknown as Record<string, unknown>)).resolves.toBeUndefined();
     expect(repo.upsert).toHaveBeenCalledWith(11, 'display', validDisplayPreferences);
+  });
+
+  it('upsertDisplayPreferences accepts Peek as the book card primary action', async () => {
+    await service.upsertDisplayPreferences(11, { ...validDisplayPreferences, bookCardPrimaryAction: 'peek' });
+
+    expect(repo.upsert).toHaveBeenCalledWith(11, 'display', expect.objectContaining({ bookCardPrimaryAction: 'peek' }));
+  });
+
+  it('upsertDisplayPreferences defaults the book card primary action to Read when omitted', async () => {
+    const { bookCardPrimaryAction, ...withoutAction } = validDisplayPreferences;
+    void bookCardPrimaryAction;
+    await service.upsertDisplayPreferences(11, withoutAction);
+
+    expect(repo.upsert).toHaveBeenCalledWith(11, 'display', expect.objectContaining({ bookCardPrimaryAction: 'read' }));
   });
 
   it('upsertDisplayPreferences accepts all valid thumbnailClickAction values', async () => {

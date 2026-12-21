@@ -6,10 +6,11 @@ import { useI18n } from 'vue-i18n'
 import type { StoryGuideCounts } from '@bookorbit/types'
 
 import appStoreBadge from '@/assets/app-store-badge.svg'
+import googlePlayBadge from '@/assets/google-play-badge.png'
 import entryArt from '@/assets/story-guide/story-guide-entry.svg'
 import skyArt from '@/assets/story-guide/story-guide-sky.svg'
 import { Button } from '@/components/ui/button'
-import { IOS_APP_STORE_URL } from '@/lib/app-links'
+import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@/lib/app-links'
 import { STORY_GUIDE_COUNT_ICONS } from '../lib/story-guide-count-icons'
 import { storyGuideCountItems } from '../lib/story-guide-counts'
 
@@ -125,20 +126,28 @@ function handleCloseAutoFocus(event: Event) {
         </div>
 
         <footer class="flex flex-none flex-wrap items-center gap-x-3.5 gap-y-2.5 border-t border-border px-4 pt-3 pb-4 sm:px-[18px] sm:pb-3">
-          <p class="min-w-0 flex-[1_1_160px] text-[12.5px] text-muted-foreground">{{ t('book.detail.storyGuide.howItWorks.platforms') }}</p>
-          <div class="flex w-full items-center gap-2 sm:w-auto">
-            <Button type="button" variant="outline" class="h-[42px] flex-1 sm:h-[34px] sm:flex-none" @click="handleClose">{{
-              t('common.close')
-            }}</Button>
-            <a
-              :href="IOS_APP_STORE_URL"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-block h-10 shrink-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              data-testid="story-guide-app-store"
-            >
-              <img :src="appStoreBadge" :alt="t('book.detail.storyGuide.howItWorks.appStore')" class="h-10 w-auto" />
-            </a>
+          <p class="min-w-0 flex-[1_1_160px] text-[12.5px] text-muted-foreground">{{ t('book.detail.storyGuide.howItWorks.mobilePlatforms') }}</p>
+          <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <Button type="button" variant="outline" class="h-10 flex-1 sm:flex-none" @click="handleClose">{{ t('common.close') }}</Button>
+            <div class="flex flex-wrap items-center gap-2">
+              <a
+                :href="IOS_APP_STORE_URL"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-block h-10 shrink-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                data-testid="story-guide-app-store"
+              >
+                <img :src="appStoreBadge" :alt="t('book.detail.storyGuide.howItWorks.appStore')" class="h-10 w-auto" />
+              </a>
+              <a
+                :href="ANDROID_PLAY_STORE_URL"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-block h-10 shrink-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <img :src="googlePlayBadge" :alt="t('common.appStores.googlePlay')" class="h-10 w-auto" />
+              </a>
+            </div>
           </div>
         </footer>
       </DialogContent>

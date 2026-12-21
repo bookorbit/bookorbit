@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Check,
@@ -27,6 +27,7 @@ import type {
 } from '@bookorbit/types'
 import {
   BOOK_FILE_WRITE_FIELD_LABELS,
+  BOOK_SORT_TITLE_MAX_LENGTH,
   IDENTIFIER_INPUT_KIND_BY_FIELD,
   getPrimaryBookFile,
   isKnownMetadataProviderKey,
@@ -68,7 +69,7 @@ import { diagnosticsFallbackProviders } from '@/features/metadata-cache/lib/meta
 import { filterProviderIdFields, isProviderIdFieldAvailable, isProviderIdFormField } from '@/features/book/lib/provider-id-fields'
 import { formatCommunityRatingLine } from '@/features/book/lib/community-rating'
 import { coverFieldMedium, coverLockField } from '@/features/book/lib/cover-slots'
-import { formatList, formatNumber } from '@/i18n/formatters'
+import { formatLanguageName, formatList, formatNumber } from '@/i18n/formatters'
 import { useMetadataReminders } from '@/features/metadata-reminders/composables/useMetadataReminders'
 import { missingMetadataFields } from '@/features/metadata-reminders/lib/missing-metadata'
 import MetadataReminderSheet from '@/features/metadata-reminders/components/MetadataReminderSheet.vue'
@@ -178,7 +179,28 @@ const FIELD_CONTROL_MONO_CLASS = `${FIELD_CONTROL_CLASS} font-mono`
 // spinner would cover the digits of a year.
 const NUMBER_CONTROL_CLASS = '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
 
-const { form, saving, error, isDirty, includeAudioMetadata, includeNarrators, isIssue, syncFromBook, reset, save } = useMetadataEditor()
+const {
+  form,
+  sortTitle,
+  supportsSortTitle,
+  editSortTitle,
+  resetSortTitle,
+  saving,
+  error,
+  isDirty,
+  includeAudioMetadata,
+  includeNarrators,
+  isIssue,
+  syncFromBook,
+  reset,
+  save,
+} = useMetadataEditor()
+const sortTitleId = useId()
+const sortTitleSourceLabel = computed(() =>
+  sortTitle.value.language
+    ? t('titleSorting.generatedWithLanguage', { language: formatLanguageName(sortTitle.value.language) })
+    : t(`titleSorting.source.${sortTitle.value.source}`),
+)
 const {
   lockedFields,
   updating: updatingLocks,
@@ -1218,6 +1240,31 @@ function handleCoverChanged(medium: CoverMedium | null) {
                 <input v-model="form.title" :class="FIELD_CONTROL_CLASS" :disabled="isLocked('title')" />
               </MetadataFieldLabel>
 
+              <div v-if="supportsSortTitle" class="space-y-1">
+                <div class="flex flex-wrap items-center justify-between gap-1">
+                  <label :for="sortTitleId" class="text-xs font-medium text-foreground">{{ t('titleSorting.bookLabel') }}</label>
+                  <button
+                    v-if="sortTitle.source !== 'auto' || typeof form.sortTitleOverride === 'string'"
+                    type="button"
+                    class="rounded px-1.5 py-0.5 text-xs text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                    :disabled="saving"
+                    @click="resetSortTitle"
+                  >
+                    {{ t('titleSorting.reset') }}
+                  </button>
+                </div>
+                <input
+                  :id="sortTitleId"
+                  :value="sortTitle.text ?? ''"
+                  :maxlength="BOOK_SORT_TITLE_MAX_LENGTH"
+                  :aria-describedby="`${sortTitleId}-source`"
+                  :class="FIELD_CONTROL_CLASS"
+                  :disabled="saving"
+                  @input="editSortTitle"
+                />
+                <p :id="`${sortTitleId}-source`" class="text-xs text-muted-foreground">{{ sortTitleSourceLabel }}</p>
+              </div>
+
               <MetadataFieldLabel
                 :label="t('book.detail.editMetadata.subtitleLabel')"
                 field="subtitle"
@@ -1447,7 +1494,7 @@ function handleCoverChanged(medium: CoverMedium | null) {
                   <input
                     :value="form.originalPublishedYear ?? ''"
                     type="number"
-                    min="1000"
+                    min="1"
                     max="2200"
                     :class="[controlClass(form.originalPublishedYear == null), NUMBER_CONTROL_CLASS]"
                     :disabled="isLocked('originalPublishedYear')"

@@ -29,6 +29,7 @@ import {
 export const MAIN_TITLE_ID = 't-main';
 export const SUBTITLE_ID = 't-sub';
 export const SERIES_COLLECTION_ID = 'series-col';
+const CALIBRE_TITLE_SORT = 'calibre:title_sort';
 
 const MANAGED_DC = new Set(['title', 'creator', 'description', 'publisher', 'date', 'language', 'subject', 'identifier']);
 const IDENTIFIER_FIELDS: readonly OpfIdentifierField[] = [
@@ -48,6 +49,17 @@ export interface ReconciledMetadata {
   movedTitle: OrderedNode[];
   /** Authors the file already has, when they have to be moved to give the authors their order. */
   movedAuthors: Map<Author, OrderedNode[]>;
+  sortTitle: SortTitleWrite;
+}
+
+/** What a save does with the Sort Title; whatever the file already holds is updated in place by the reconciler. */
+export interface SortTitleWrite {
+  /** False when the stored value is blank or the file's own value is protected: the save leaves the file's Sort Title as it is. */
+  written: boolean;
+  /** The text for a calibre:title_sort meta the file does not have yet. */
+  calibreMeta: string | null;
+  /** The text for a file-as refinement on a main title this save creates. */
+  newTitleRefinement: string | null;
 }
 
 export interface ReconcileOptions {
@@ -55,6 +67,8 @@ export interface ReconcileOptions {
   uniqueIdentifierId: string;
   metaTag: string;
   ancestorAttrs: Record<string, unknown>[];
+  /** Hands out an id nothing in the package has or refers to. */
+  mintId: (base: string) => string;
 }
 
 /**
@@ -72,6 +86,7 @@ export function reconcileMetadata(children: OrderedNode[], payload: BookWritePay
 
   const movedTitle = reconcileTitles(source, payload, missing, options);
   const movedAuthors = reconcileAuthors(source, payload, missing, options);
+  const sortTitle = reconcileSortTitle(source, payload, missing, options);
   reconcileDescription(source, payload, missing);
   reconcileRepeatable(source, payload, missing, 'publisher');
   reconcileRepeatable(source, payload, missing, 'language');
@@ -87,6 +102,7 @@ export function reconcileMetadata(children: OrderedNode[], payload: BookWritePay
     missing,
     movedTitle: movedTitle.filter((node) => remaining.has(node)),
     movedAuthors: new Map([...movedAuthors].map(([author, nodes]) => [author, nodes.filter((node) => remaining.has(node))])),
+    sortTitle,
   };
 }
 
@@ -210,9 +226,7 @@ function reconcileTitles(
   missing: BookWritePayload,
   { epubVersion }: ReconcileOptions,
 ): OrderedNode[] {
-  const titles = source.elements('title');
-  const subtitles = titles.length > 1 ? titles.filter((title) => refinement(title, 'title-type') === 'subtitle') : [];
-  const mainTitles = titles.filter((title) => !subtitles.includes(title));
+  const { subtitles, mainTitles } = splitTitles(source);
 
   if (isSameText(subtitles.at(-1)?.text, payload.subtitle)) missing.subtitle = null;
   else source.drop(subtitles);
@@ -225,6 +239,12 @@ function reconcileTitles(
   missing.title = null;
   const subtitleIsNew = epubVersion === 3 && missing.subtitle != null;
   return subtitleIsNew ? [mainTitles[0].node, ...mainTitles[0].refinements] : [];
+}
+
+function splitTitles(source: SourceMetadata): { subtitles: SourceElement[]; mainTitles: SourceElement[] } {
+  const titles = source.elements('title');
+  const subtitles = titles.length > 1 ? titles.filter((title) => refinement(title, 'title-type') === 'subtitle') : [];
+  return { subtitles, mainTitles: titles.filter((title) => !subtitles.includes(title)) };
 }
 
 function reconcileAuthors(
@@ -279,6 +299,61 @@ function updateAuthor(source: SourceMetadata, creator: SourceElement, author: Au
 
   updateText(creator.node, author.name);
   return true;
+}
+
+/**
+ * The Sort Title is written as a `file-as` refinement of the main title (EPUB 3) and as Calibre's
+ * `calibre:title_sort`, the two places a scan reads it from.
+ *
+ * The stored value may be one BookOrbit generated without ever reading the file. An automatic value
+ * therefore never replaces a different Sort Title the file carries for the title being written; that
+ * one is curated data. A value that is manual or embedded, or that the file does not contradict, is
+ * written. A missing source counts as automatic. A file whose title is another one describes a
+ * title this save replaces, so what it holds is stale and is replaced as well. When the save
+ * rewrites a protected title element, the refinement moves to the new one instead of going with the old.
+ */
+function reconcileSortTitle(source: SourceMetadata, payload: BookWritePayload, missing: BookWritePayload, options: ReconcileOptions): SortTitleWrite {
+  missing.sortTitle = null;
+  const untouched: SortTitleWrite = { written: false, calibreMeta: null, newTitleRefinement: null };
+  const wanted = payload.sortTitle?.trim();
+  if (!wanted) return untouched;
+
+  const title = splitTitles(source).mainTitles[0];
+  const keptTitle = title && !source.isDropped(title) ? title : undefined;
+  const refinable = options.epubVersion === 3 && !(keptTitle && refinement(keptTitle, 'title-type') === 'subtitle');
+  // The refinement names its title by id, which a title does not need to have and which must not be shared.
+  const refiners = refinable && title && !source.hasSharedId(title) ? title.refinements : [];
+  const refinements = refiners.filter((node) => attr(getNodeAttrs(node), '@_property') === 'file-as');
+  const calibreMetas = source.metas('@_name', CALIBRE_TITLE_SORT);
+
+  const refined = refinements.map(getNodeText).find(Boolean);
+  const carried = [...refinements.map(getNodeText), ...calibreMetas.map(calibreContent)].filter(Boolean);
+  const isProtected = (payload.sortTitleSource ?? 'auto') === 'auto' && title !== undefined && isSameName(title.text, payload.title);
+  if (isProtected && carried.some((value) => value !== wanted)) {
+    return !keptTitle && refined ? { ...untouched, newTitleRefinement: refined } : untouched;
+  }
+
+  for (const meta of calibreMetas) {
+    if (calibreContent(meta) !== wanted) meta.node[':@'] = { ...getNodeAttrs(meta.node), '@_content': wanted };
+  }
+  // Whatever form the file already uses is updated in place. The other one is only added to a file that holds neither.
+  const holdsNone = refinements.length === 0 && calibreMetas.length === 0;
+  const calibreMeta = holdsNone ? wanted : null;
+  if (!refinable) return { written: true, calibreMeta, newTitleRefinement: null };
+  if (!keptTitle) return { written: true, calibreMeta, newTitleRefinement: holdsNone || refinements.length > 0 ? wanted : null };
+
+  const target = refinements.find((node) => getNodeText(node) !== '') ?? refinements[0];
+  if (target) updateText(target, wanted);
+  else if (holdsNone && !source.hasSharedId(keptTitle)) {
+    const id = keptTitle.id || options.mintId(MAIN_TITLE_ID);
+    if (!keptTitle.id) keptTitle.node[':@'] = { ...getNodeAttrs(keptTitle.node), '@_id': id };
+    source.addRefinement({ ...keptTitle, id }, makeTextNode(options.metaTag, wanted, { '@_refines': `#${id}`, '@_property': 'file-as' }));
+  }
+  return { written: true, calibreMeta, newTitleRefinement: null };
+}
+
+function calibreContent({ node }: SourceElement): string {
+  return attr(getNodeAttrs(node), '@_content').trim();
 }
 
 function reconcileDescription(source: SourceMetadata, payload: BookWritePayload, missing: BookWritePayload): void {

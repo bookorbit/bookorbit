@@ -302,6 +302,9 @@ function toArrayBuffer(buf: Buffer): ArrayBuffer {
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
 }
 
+/** ComicInfo.xml is a few kilobytes of text; this leaves room for a long summary and no more. */
+const MAX_COMIC_INFO_BYTES = 8 * 1024 * 1024;
+
 /**
  * Extract metadata from a CBZ file.
  * Tries ComicInfo.xml first (embedded file), then ComicBookInfo JSON (ZIP comment).
@@ -313,7 +316,7 @@ export async function extractCbzMetadata(absolutePath: string): Promise<ParsedCb
 
     const comicInfoEntry = index.entries.find((entry) => entry.name.toLowerCase() === 'comicinfo.xml' && isSupportedCbzZipCompression(entry));
     if (comicInfoEntry) {
-      const comicInfoBuf = await extractCbzZipEntry(absolutePath, comicInfoEntry);
+      const comicInfoBuf = await extractCbzZipEntry(absolutePath, comicInfoEntry, MAX_COMIC_INFO_BYTES);
       if (comicInfoBuf) {
         const parsed = parseComicInfoXml(comicInfoBuf);
         if (parsed) return parsed;

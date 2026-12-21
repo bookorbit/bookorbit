@@ -95,6 +95,10 @@ function handleAbout() {
 function handleLogout() {
   void logout()
 }
+
+function handleNotificationNavigate() {
+  emit('navigate')
+}
 </script>
 
 <template>
@@ -135,7 +139,13 @@ function handleLogout() {
       </DropdownMenu>
 
       <div class="ms-auto flex items-center gap-(--dock-gap) group-data-[collapsible=icon]:contents">
-        <NotificationSheet v-if="canAccessNotifications" :icon-radius-class="iconRadiusClass" />
+        <NotificationSheet
+          v-if="canAccessNotifications"
+          :icon-radius-class="iconRadiusClass"
+          :is-mobile="isMobile"
+          :anchor="dockRef"
+          @navigate="handleNotificationNavigate"
+        />
 
         <Tooltip>
           <DropdownMenu>

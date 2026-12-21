@@ -1,7 +1,11 @@
-import type { BookFileWriteField, CustomMetadataBookValue, PublishedDatePrecision } from '@bookorbit/types';
+import type { BookFileWriteField, CustomMetadataBookValue, PublishedDatePrecision, SortTextSource } from '@bookorbit/types';
 
 export interface BookWritePayload {
   title?: string | null;
+  /** What Library Order files the book under: the stored Sort Title, else the title. Only an EPUB takes it. */
+  sortTitle?: string | null;
+  /** Where `sortTitle` came from. An automatic value never replaces one a file already carries. */
+  sortTitleSource?: SortTextSource;
   subtitle?: string | null;
   description?: string | null;
   publisher?: string | null;
@@ -60,5 +64,5 @@ export function publishedDateText(payload: Pick<BookWritePayload, 'publishedDate
 type AssertNoFieldDrift<T extends never> = T;
 export type BookWritePayloadMissingFieldCheck = AssertNoFieldDrift<Exclude<BookWritePayloadKey, keyof BookWritePayload>>;
 export type BookWritePayloadExtraFieldCheck = AssertNoFieldDrift<
-  Exclude<keyof BookWritePayload, BookWritePayloadKey | 'customMetadata' | 'publishedDatePrecision'>
+  Exclude<keyof BookWritePayload, BookWritePayloadKey | 'customMetadata' | 'publishedDatePrecision' | 'sortTitleSource'>
 >;

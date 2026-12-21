@@ -1,5 +1,5 @@
 /** Which provider subsystem a cache entry belongs to. Book and author registries share some keys. */
-export const METADATA_CACHE_NAMESPACES = ["book", "author"] as const;
+export const METADATA_CACHE_NAMESPACES = ["book", "author", "discover"] as const;
 export type MetadataCacheNamespace = (typeof METADATA_CACHE_NAMESPACES)[number];
 
 /** The cache policies a client may request. Every other policy is chosen by the server. */

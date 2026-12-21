@@ -60,6 +60,16 @@ describe('SidebarIconRow', () => {
     expect(wrapper.find('[data-testid="tooltip-content"]').text()).toContain('3 active requests of yours')
   })
 
+  it('keeps a library total off the tile but in the tooltip and the description', () => {
+    const wrapper = mountRow([entry('authors', { badge: { value: 1452 } }), entry('discover')])
+
+    const [authors, discover] = wrapper.findAllComponents(RouterLinkStub)
+    expect(authors?.find('.rounded-full').exists()).toBe(false)
+    expect(wrapper.find(`[id="${authors?.attributes('aria-describedby')}"]`).text()).toBe('1,452')
+    expect(wrapper.findAll('[data-testid="tooltip-content"]').map((tip) => tip.text())).toEqual(['authors label1,452', 'discover label'])
+    expect(discover?.attributes('aria-describedby')).toBeUndefined()
+  })
+
   function signal(overrides: Partial<SidebarNavSignal> = {}): SidebarNavSignal {
     return { activity: null, failed: false, attention: false, details: [], description: '', ...overrides }
   }
@@ -104,11 +114,12 @@ describe('SidebarIconRow', () => {
     expect(wrapper.find(`[id="${describedBy}"]`).text()).toBe('1,234')
   })
 
-  it('leaves totals that are not work waiting off the tile', () => {
+  it('leaves totals that are not work waiting off the tile, and an empty queue undescribed', () => {
     const wrapper = mountRow([entry('authors', { badge: { value: 42 } }), entry('book-dock', { badge: accent(0) })])
 
     expect(wrapper.find('.rounded-full[aria-hidden="true"]').exists()).toBe(false)
-    for (const link of wrapper.findAllComponents(RouterLinkStub)) expect(link.attributes('aria-describedby')).toBeUndefined()
+    const [, dock] = wrapper.findAllComponents(RouterLinkStub)
+    expect(dock?.attributes('aria-describedby')).toBeUndefined()
   })
 
   it('tells the sidebar a page was chosen so the phone sheet can close', async () => {

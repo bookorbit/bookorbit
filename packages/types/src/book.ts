@@ -9,6 +9,7 @@ import { DEFAULT_FORMAT_PRIORITY } from "./library";
 import type { BookIssue, SeriesKind } from "./periodical";
 import type { SeriesIndex } from "./series-index";
 import type { SeriesUnit } from "./series-unit";
+import type { SortTextSource } from "./title-order";
 import type { EpubMediaOverlayCapability } from "./epub";
 import { READ_ALONG_FORMAT_PRIORITY } from "./format-priority";
 
@@ -363,6 +364,12 @@ export type BookDetail = {
   addedAt: string;
   updatedAt: string | null;
   title: string | null;
+  /** The text Library Order files the book under, equal to the title when nothing moves. Absent from servers without `title-sorting`. */
+  sortTitle?: string | null;
+  /** Where `sortTitle` came from. Absent from servers without `title-sorting`. */
+  sortTitleSource?: SortTextSource;
+  /** The language whose article rules generated `sortTitle`, set only while the source is automatic and a language has rules. */
+  sortTitleLanguage?: string | null;
   subtitle: string | null;
   description: string | null;
   isbn10: string | null;

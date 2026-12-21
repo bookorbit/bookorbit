@@ -170,7 +170,11 @@ describe('RequestAutomationService.considerRequest', () => {
     );
     expect(notifier.notifyApprovers).toHaveBeenCalledWith(
       'book_request_needs_release',
-      expect.objectContaining({ message: expect.stringContaining('Dune'), meta: { requestId: 7 } }),
+      expect.objectContaining({
+        message: expect.stringContaining('Dune'),
+        actionUrl: '/requests/7/releases?tab=all',
+        meta: expect.objectContaining({ requestId: 7, bookTitle: expect.any(String) }),
+      }),
     );
   });
 

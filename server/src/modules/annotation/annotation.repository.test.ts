@@ -667,7 +667,7 @@ describe('AnnotationRepository', () => {
       await repo.findHubAll(10, { status: 'active' });
 
       const terms = db._queries[0].orderBy.mock.calls[0].map((fragment: unknown) => compileSql([fragment]));
-      expect(terms[0]).toBe('"book_metadata"."title" asc');
+      expect(terms[0]).toBe('"book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST');
       expect(terms[1]).toBe('"annotations"."book_id" asc');
       expect(terms.join(' ')).toContain("ap_pdf.format = 'pdf'");
       expect(terms.join(' ')).toContain('regexp_matches("annotation_positions"."pos0"');

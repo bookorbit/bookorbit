@@ -1,4 +1,5 @@
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 import {
   LIBRARY_STATS_LIMITS,
@@ -36,6 +37,7 @@ import { StatsCache } from '../../common/cache/stats-cache';
 import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
 import { hiddenLibrariesCacheKey } from '../../common/library-visibility/library-visibility';
 import { principalCacheKey, type RequestUser } from '../../common/types/request-user';
+import { ConcurrencyLimiter } from '../../common/utils/concurrency-limiter';
 import { toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
@@ -47,12 +49,21 @@ import {
   type LengthSummary,
   type LibraryStatsScope,
   type MissingCounts,
+  type ScopeSummary,
 } from './library-stats.repository';
 import { resolveStatisticsLibraryIds, statisticsBooksWhere, statisticsTimeZone } from './library-stats-scope';
 import { SECONDS_PER_HOUR } from './statistics-lens.registry';
 
 const LIBRARY_STATS_CACHE_TTL_MS = 300_000;
+/** How long past its five minutes, or past a book change, a card still answers at once while it reloads. */
+const LIBRARY_STATS_STALE_MS = 86_400_000;
 const LIBRARY_STATS_CACHE_MAX_ENTRIES = 2_000;
+/**
+ * Card loads running at once, across every reader. The tab asks for a dozen cards together, each a
+ * scan of the scoped books; run all at once on a small server, every card finishes late.
+ */
+const LIBRARY_STATS_CONCURRENCY = 3;
+const SCOPE_KEY_DIALECT = new PgDialect();
 /** About this many bins on a length curve; never more than `LIBRARY_STATS_LIMITS.lengthBins`. */
 const LENGTH_TARGET_BINS = 20;
 /** Steps a length curve may take, in its unit, before scaling by powers of ten. */
@@ -125,14 +136,24 @@ function emptyMissing(): MissingCounts {
   return Object.fromEntries(METADATA_HEALTH_FIELDS.map((field) => [field, 0])) as MissingCounts;
 }
 
+function sameIds(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
 /**
  * The Library Stats tab's cards. Each answer is aggregated in SQL over the reader's Statistics
- * libraries and cached for five minutes per reader and scope; a book change drops the cache, a
- * reader's own change (a status) drops only theirs.
+ * libraries and cached for five minutes per reader and scope. Past that, or after a book change, the
+ * last answer is still served while a fresh one loads, so the tab opens at once; a reader's own change
+ * (a status) drops theirs outright. Passes several cards read are loaded once and shared.
  */
 @Injectable()
 export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
-  private readonly cache = new StatsCache({ ttlMs: LIBRARY_STATS_CACHE_TTL_MS, maxEntries: LIBRARY_STATS_CACHE_MAX_ENTRIES });
+  private readonly cache = new StatsCache({
+    ttlMs: LIBRARY_STATS_CACHE_TTL_MS,
+    maxEntries: LIBRARY_STATS_CACHE_MAX_ENTRIES,
+    staleMs: LIBRARY_STATS_STALE_MS,
+  });
+  private readonly limiter = new ConcurrencyLimiter(LIBRARY_STATS_CONCURRENCY);
   private stopListening: (() => void) | null = null;
 
   constructor(
@@ -147,7 +168,7 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     this.stopListening = this.bookChanges.listen((change) => {
       if ('userId' in change) this.cache.clearForScope(String(change.userId));
-      else this.cache.clear();
+      else this.cache.markStale();
     });
   }
 
@@ -159,23 +180,28 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
   getOverview(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsOverviewResponse> {
     const today = toDateKeyInTimeZone(new Date(), statisticsTimeZone(user));
     return this.card('overview', user, query, { today }, async (scope): Promise<CardResult<LibraryStatsOverviewResponse>> => {
-      const row = await this.repo.overview(scope, `${today.slice(0, 4)}-01-01`);
+      const [summary, creators, storageBytes] = await Promise.all([
+        this.summary(user, query, scope),
+        this.repo.creatorCounts(scope),
+        this.totalBytes(user, query, scope),
+      ]);
       return {
-        books: row.books,
-        addedThisYear: row.addedThisYear,
-        storageBytes: row.storageBytes,
-        authors: row.authors,
-        series: row.series,
-        publishers: row.publishers,
-        medianScore: roundOrNull(row.medianScore),
-        lowScoreCount: row.lowScoreCount,
+        books: summary.books,
+        addedThisYear: summary.addedThisYear,
+        storageBytes,
+        authors: creators.authors,
+        series: creators.series,
+        publishers: summary.publishers,
+        medianScore: roundOrNull(summary.medianScore),
+        lowScoreCount: summary.lowScoreCount,
       };
     });
   }
 
   getHealth(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsHealthResponse> {
     return this.card('health', user, query, {}, async (scope): Promise<CardResult<LibraryStatsHealthResponse>> => {
-      const [rows, median] = await Promise.all([this.repo.healthByLibrary(scope), this.repo.medianScore(scope)]);
+      const [rows, summary] = await Promise.all([this.libraryRows(user, query, scope), this.summary(user, query, scope)]);
+      const median = summary.medianScore;
       const sorted = rows
         .filter((row) => row.total > 0)
         .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name) || a.libraryId - b.libraryId);
@@ -203,7 +229,8 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
 
   getFormats(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsFormatsResponse> {
     return this.card('formats', user, query, {}, async (scope): Promise<CardResult<LibraryStatsFormatsResponse>> => {
-      const [libraries, links] = await Promise.all([this.repo.booksByLibrary(scope), this.repo.formatsByLibrary(scope)]);
+      const [rows, links] = await Promise.all([this.libraryRows(user, query, scope), this.repo.formatsByLibrary(scope)]);
+      const libraries = rows.map((row) => ({ libraryId: row.libraryId, name: row.name, books: row.total }));
       const formats = new Map<string, { format: string; books: number; bytes: number }>();
       for (const link of links) {
         const entry = formats.get(link.format) ?? { format: link.format, books: 0, bytes: 0 };
@@ -232,7 +259,7 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
   getStorage(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsStorageResponse> {
     return this.card('storage', user, query, {}, async (scope): Promise<CardResult<LibraryStatsStorageResponse>> => {
       const [totalBytes, topRows, biggestRows] = await Promise.all([
-        this.repo.totalBytes(scope),
+        this.totalBytes(user, query, scope),
         this.repo.storageTopBooks(scope, LIBRARY_STATS_LIMITS.storageBooksPerFormat),
         this.repo.biggestBooks(scope, LIBRARY_STATS_LIMITS.biggestBooks),
       ]);
@@ -266,7 +293,7 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
 
   getGenres(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsGenresResponse> {
     return this.card('genres', user, query, {}, async (scope): Promise<CardResult<LibraryStatsGenresResponse>> => {
-      const [summary, top] = await Promise.all([this.repo.genreSummary(scope), this.repo.topGenres(scope, LIBRARY_STATS_LIMITS.genres)]);
+      const [summary, top] = await Promise.all([this.summary(user, query, scope), this.repo.topGenres(scope, LIBRARY_STATS_LIMITS.genres)]);
       const linkIds = top.genres.slice(0, LIBRARY_STATS_LIMITS.genreLinkGenres).map((genre) => genre.id);
       const pairs = await this.repo.genrePairs(scope, linkIds);
       return {
@@ -305,14 +332,14 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
 
   getPublished(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsPublishedResponse> {
     return this.card('published', user, query, {}, async (scope): Promise<CardResult<LibraryStatsPublishedResponse>> => {
-      const result = await this.repo.publishedYears(scope);
-      return { totalBooks: result.books, years: result.years, unknownCount: result.unknown };
+      const [summary, years] = await Promise.all([this.summary(user, query, scope), this.repo.publishedYearCounts(scope)]);
+      return { totalBooks: summary.books, years, unknownCount: summary.noYear };
     });
   }
 
   getLength(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsLengthResponse> {
     return this.card('length', user, query, {}, async (scope): Promise<CardResult<LibraryStatsLengthResponse>> => {
-      const summary = await this.repo.lengthSummary(scope);
+      const summary = await this.summary(user, query, scope);
       const pageStep = lengthCurveStep(Math.ceil(summary.pages.p99 ?? 0));
       const hourStep = lengthCurveStep(Math.ceil((summary.listening.p99 ?? 0) / SECONDS_PER_HOUR));
       const pageStarts = summary.pages.measured > 0 ? lengthBinStarts(Math.ceil(summary.pages.p99 ?? 0), pageStep) : [];
@@ -368,14 +395,18 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
 
   getNarrators(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsNarratorsResponse> {
     return this.card('narrators', user, query, {}, async (scope): Promise<CardResult<LibraryStatsNarratorsResponse>> => {
-      const [audio, top] = await Promise.all([this.repo.audioSummary(scope), this.repo.topNarrators(scope, LIBRARY_STATS_LIMITS.narrators)]);
+      const [summary, longest, top] = await Promise.all([
+        this.summary(user, query, scope),
+        this.repo.longestAudiobook(scope),
+        this.repo.topNarrators(scope, LIBRARY_STATS_LIMITS.narrators),
+      ]);
       return {
-        audiobookCount: audio.audiobooks,
-        totalSeconds: audio.seconds,
-        longest: audio.longest,
+        audiobookCount: summary.listening.measured,
+        totalSeconds: summary.audioSeconds,
+        longest,
         narrators: top.narrators,
         narratorTotal: top.total,
-        noNarratorCount: audio.noNarrator,
+        noNarratorCount: summary.noNarrator,
       };
     });
   }
@@ -408,8 +439,8 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
 
   getPublishers(user: RequestUser, query: StatisticsFilterQueryDto): Promise<LibraryStatsPublishersResponse> {
     return this.card('publishers', user, query, {}, async (scope): Promise<CardResult<LibraryStatsPublishersResponse>> => {
-      const top = await this.repo.topPublishers(scope, LIBRARY_STATS_LIMITS.publishers);
-      return { totalBooks: top.books, publishers: top.publishers, publisherTotal: top.total, noPublisherCount: top.none };
+      const [summary, top] = await Promise.all([this.summary(user, query, scope), this.repo.topPublishers(scope, LIBRARY_STATS_LIMITS.publishers)]);
+      return { totalBooks: summary.books, publishers: top.publishers, publisherTotal: top.total, noPublisherCount: summary.noPublisher };
     });
   }
 
@@ -504,25 +535,65 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
     extraKey: Record<string, string>,
     load: (scope: LibraryStatsScope, libraryIds: number[]) => Promise<CardResult<T>>,
   ): Promise<T> {
-    const timeZone = statisticsTimeZone(user);
+    return this.cache.get(
+      String(user.id),
+      this.cacheKey(card, user, query, extraKey),
+      () =>
+        this.limiter.run(async () => {
+          const libraryIds = await resolveStatisticsLibraryIds(this.libraryScope, user, query.libraryIds);
+          const scope: LibraryStatsScope = {
+            where: statisticsBooksWhere(this.queryBuilder, user, libraryIds),
+            lens: { userId: user.id, timeZone: statisticsTimeZone(user) },
+          };
+          const result = await load(scope, libraryIds);
+          return { ...result, libraryIds } as T;
+        }),
+      // A stale answer is served only over the libraries the reader still sees.
+      { serveStale: async (value) => sameIds(value.libraryIds, await resolveStatisticsLibraryIds(this.libraryScope, user, query.libraryIds)) },
+    );
+  }
+
+  private cacheKey(card: string, user: RequestUser, query: StatisticsFilterQueryDto, extraKey: Record<string, string>): string {
     const key = JSON.stringify({
       card,
       su: user.isSuperuser,
       libraryIds: [...new Set(query.libraryIds ?? [])].sort((a, b) => a - b),
       hidden: hiddenLibrariesCacheKey(user, 'stats'),
       contentFilters: user.isSuperuser ? null : this.normalizeContentFilters(user.contentFilters),
-      timeZone,
+      timeZone: statisticsTimeZone(user),
       ...extraKey,
     });
-    return this.cache.get(String(user.id), principalCacheKey(user, key), async () => {
-      const libraryIds = await resolveStatisticsLibraryIds(this.libraryScope, user, query.libraryIds);
-      const scope: LibraryStatsScope = {
-        where: statisticsBooksWhere(this.queryBuilder, user, libraryIds),
-        lens: { userId: user.id, timeZone },
-      };
-      const result = await load(scope, libraryIds);
-      return { ...result, libraryIds } as T;
-    });
+    return principalCacheKey(user, key);
+  }
+
+  /**
+   * A pass several cards read, run once for all of them and kept as long as a card. Keyed on the exact
+   * scope it counted, so a card never mixes it with another library set. Never served stale: a card
+   * reloading behind a stale answer must not rebuild it from another stale pass.
+   */
+  private shared<T>(
+    part: string,
+    user: RequestUser,
+    query: StatisticsFilterQueryDto,
+    scope: LibraryStatsScope,
+    extraKey: Record<string, string>,
+    load: () => Promise<T>,
+  ): Promise<T> {
+    const counted = JSON.stringify(SCOPE_KEY_DIALECT.sqlToQuery(scope.where));
+    return this.cache.get(String(user.id), this.cacheKey(`shared:${part}`, user, query, { ...extraKey, counted }), load);
+  }
+
+  private summary(user: RequestUser, query: StatisticsFilterQueryDto, scope: LibraryStatsScope): Promise<ScopeSummary> {
+    const today = toDateKeyInTimeZone(new Date(), statisticsTimeZone(user));
+    return this.shared('summary', user, query, scope, { today }, () => this.repo.scopeSummary(scope, `${today.slice(0, 4)}-01-01`));
+  }
+
+  private libraryRows(user: RequestUser, query: StatisticsFilterQueryDto, scope: LibraryStatsScope): Promise<HealthLibraryRow[]> {
+    return this.shared('library-rows', user, query, scope, {}, () => this.repo.healthByLibrary(scope));
+  }
+
+  private totalBytes(user: RequestUser, query: StatisticsFilterQueryDto, scope: LibraryStatsScope): Promise<number> {
+    return this.shared('total-bytes', user, query, scope, {}, () => this.repo.totalBytes(scope));
   }
 
   private normalizeContentFilters(contentFilters: RequestUser['contentFilters']) {

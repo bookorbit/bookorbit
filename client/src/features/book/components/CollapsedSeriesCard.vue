@@ -2,7 +2,7 @@
 import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
-import { getBookMediaProfile, type BookCard, type CoverAspectRatio } from '@bookorbit/types'
+import { getBookMediaProfile, type BookCard, type ConcreteBookMediaKind, type CoverAspectRatio } from '@bookorbit/types'
 import { Library, Newspaper } from '@lucide/vue'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverPlaceholder from './BookCoverPlaceholder.vue'
@@ -25,6 +25,7 @@ const props = defineProps<{
   coverAspectRatio?: CoverAspectRatio
   showLabel?: boolean
   selectionMode?: boolean
+  mediaKind?: ConcreteBookMediaKind | null
 }>()
 
 const { t } = useI18n()
@@ -97,6 +98,14 @@ watch(resolvedCoverId, () => {
   singleCoverRatio.value = null
 })
 watch(
+  () => props.mediaKind ?? null,
+  () => {
+    failedCovers.value = new Set()
+    loadedCovers.value = new Set()
+    singleCoverRatio.value = null
+  },
+)
+watch(
   allCoverIds,
   (ids) => {
     const activeIds = new Set(ids)
@@ -126,9 +135,10 @@ function handleSingleCoverError() {
   singleCoverRatio.value = null
 }
 
-function coverVersionFor(bookId: number): string | null | undefined {
-  if (bookId === props.book.id) return props.book.coverVersion
-  return collapsed.value.coverUpdatedAtByBookId?.[bookId]
+function seriesCoverUrl(bookId: number): string {
+  const version = bookId === props.book.id ? props.book.coverVersion : collapsed.value.coverUpdatedAtByBookId?.[bookId]
+  const preference = props.mediaKind ? { preferredMediaKind: props.mediaKind } : undefined
+  return coverUrl(bookId, 'thumbnail', version, preference)
 }
 
 const seriesLocation = computed<RouteLocationRaw | null>(() =>
@@ -270,7 +280,7 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
             data-testid="series-stack-cover"
           >
             <BookCoverArtwork
-              :src="coverUrl(bookId, 'thumbnail', coverVersionFor(bookId))"
+              :src="seriesCoverUrl(bookId)"
               :has-cover="!isMagazine || bookId !== book.id || (book.hasCover && !failedCovers.has(bookId))"
               :title="seriesName"
               :author-line="authorLine"
@@ -306,7 +316,7 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
         <!-- Single cover mode -->
         <div v-else-if="!isMosaic && resolvedCoverId != null" class="absolute inset-0" data-testid="series-single-cover">
           <BookCoverArtwork
-            :src="coverUrl(resolvedCoverId, 'thumbnail', coverVersionFor(resolvedCoverId))"
+            :src="seriesCoverUrl(resolvedCoverId)"
             :has-cover="true"
             :title="seriesName"
             :author-line="authorLine"
@@ -335,7 +345,7 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
               </div>
               <img
                 v-if="!failedCovers.has(bookId)"
-                :src="coverUrl(bookId, 'thumbnail', coverVersionFor(bookId))"
+                :src="seriesCoverUrl(bookId)"
                 class="absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ease-out"
                 :class="loadedCovers.has(bookId) ? 'opacity-100' : 'opacity-0'"
                 loading="lazy"

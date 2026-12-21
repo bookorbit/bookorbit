@@ -187,7 +187,7 @@ export function isMagazinesRegexMetadata(config: RegexMetadataConfig | null | un
   return (
     !!config &&
     (config.preset === "magazines" ||
-      (config.rules.length === 1 && config.rules[0]!.pattern === rule!.pattern && config.rules[0]!.flags === rule!.flags))
+      (config.rules?.length === 1 && config.rules[0]!.pattern === rule!.pattern && config.rules[0]!.flags === rule!.flags))
   );
 }
 
@@ -196,7 +196,7 @@ export function isFolderSeriesRegexMetadata(config: RegexMetadataConfig | null |
   return (
     !!config &&
     (config.preset === "folder_series" ||
-      (config.rules.length === preset.length &&
+      (config.rules?.length === preset.length &&
         config.rules.every((rule, index) => rule.pattern === preset[index]!.pattern && rule.flags === preset[index]!.flags)))
   );
 }

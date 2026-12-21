@@ -10,7 +10,7 @@ import { Viewer, type AnyPlugin, type InitialDocument } from '@embedpdf/vue/runt
 import { searchPlugin } from '@embedpdf/vue/search'
 import { selectionPlugin } from '@embedpdf/vue/selection'
 import { stagePlugin } from '@embedpdf/vue/stage'
-import { LoaderCircle } from '@lucide/vue'
+import PdfLoading from './components/PdfLoading.vue'
 import type { PdfReaderSettings } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { useReaderProgress } from '../shared/composables/useReaderProgress'
@@ -235,21 +235,11 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-else-if="!readerReady" class="absolute inset-0 flex items-center justify-center bg-background">
-      <div class="flex flex-col items-center gap-3 text-muted-foreground" role="status" aria-live="polite">
-        <LoaderCircle :size="30" class="animate-spin text-primary" />
-        <span class="text-sm">{{ t('reader.pdf.preparing') }}</span>
-      </div>
-    </div>
+    <PdfLoading v-else-if="!readerReady" />
 
     <Viewer v-else :key="viewerKey" :engine="createPdfEngine" :plugins="plugins" :initial-documents="initialDocuments">
       <template #fallback>
-        <div class="absolute inset-0 flex items-center justify-center bg-background">
-          <div class="flex flex-col items-center gap-3 text-muted-foreground" role="status" aria-live="polite">
-            <LoaderCircle :size="30" class="animate-spin text-primary" />
-            <span class="text-sm">{{ t('reader.pdf.preparing') }}</span>
-          </div>
-        </div>
+        <PdfLoading />
       </template>
       <template #error="{ error }">
         <div class="absolute inset-0 flex items-center justify-center p-6">

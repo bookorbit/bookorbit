@@ -33,6 +33,7 @@ import {
   readAloudWorkerModels,
 } from '@bookorbit/types';
 
+import { preferredAudioVersion } from '../../common/utils/audiobook-chapters.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import type { RequestUser } from '../../common/types/request-user';
 import type { ReadAloudJobRow } from '../../db/schema';
@@ -231,7 +232,7 @@ export class ReadAloudService {
     }
 
     const epubCandidates = this.epubCandidates(book);
-    const audioCandidates = this.audioCandidates(book);
+    const audioCandidates = this.audioCandidates(book, dto.audioFileIds !== undefined);
     const epubFileId = dto.epubFileId ?? (epubCandidates.length === 1 ? epubCandidates[0]!.id : undefined);
     const audioFileIds = dto.audioFileIds ?? audioCandidates.map((file) => file.id);
     if (epubFileId === undefined) throw new BadRequestException('Select an EPUB source');
@@ -597,8 +598,10 @@ export class ReadAloudService {
     return book.files.filter((file) => isContentBookFile(file) && file.format?.toLowerCase() === 'epub' && file.mediaOverlay?.available !== true);
   }
 
-  private audioCandidates(book: BookDetail): BookFile[] {
-    return book.files.filter((file) => isContentBookFile(file) && file.format != null && isAudioFormat(file.format));
+  private audioCandidates(book: BookDetail, explicitSelection = false): BookFile[] {
+    const audio = book.files.filter((file) => isContentBookFile(file) && file.format != null && isAudioFormat(file.format));
+    const preferred = explicitSelection ? null : preferredAudioVersion(audio);
+    return preferred ? [preferred] : audio;
   }
 
   private candidate(file: BookFile, format: string) {

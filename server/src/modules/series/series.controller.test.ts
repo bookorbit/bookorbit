@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 
-import { PATH_METADATA } from '@nestjs/common/constants';
+import { RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 
 import { PERMISSION_KEY } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -33,6 +34,7 @@ function makeController() {
     findBooks: vi.fn(),
     findNextBook: vi.fn(),
     countByKind: vi.fn(),
+    updateSortName: vi.fn(),
   };
   const magazineService = {
     findYears: vi.fn(),
@@ -89,6 +91,23 @@ describe('SeriesController', () => {
     expect(result).toBe(expected);
   });
 
+  it('updateSortName hands the user, the numeric series id and the body to the service', async () => {
+    const { controller, seriesService } = makeController();
+    const user = makeUser();
+    const dto = { sortName: 'Hobbit, The' };
+    const expected = { sortName: 'Hobbit, The', sortNameSource: 'manual', sortNameLanguage: null };
+    seriesService.updateSortName.mockResolvedValue(expected);
+
+    expect(await controller.updateSortName(user, 42, dto)).toBe(expected);
+    expect(seriesService.updateSortName).toHaveBeenCalledWith(user, 42, dto);
+  });
+
+  it('serves the Sort Name edit on PUT :seriesId/sort-name', () => {
+    const handler = SeriesController.prototype.updateSortName;
+    expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(':seriesId/sort-name');
+    expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.PUT);
+  });
+
   it('countByKind delegates to service', async () => {
     const { controller, seriesService } = makeController();
     const user = makeUser();
@@ -124,15 +143,15 @@ describe('SeriesController', () => {
 
   it('asks for the right to edit metadata to see or set the dates of issues, and for nothing to read the rest', () => {
     const permissions = Object.fromEntries(
-      (['findIssueDates', 'updateIssueDates', 'findAll', 'countByKind', 'findYears', 'findBooks', 'findNextBook'] as const).map((method) => [
-        method,
-        Reflect.getMetadata(PERMISSION_KEY, SeriesController.prototype[method]) as unknown,
-      ]),
+      (['findIssueDates', 'updateIssueDates', 'updateSortName', 'findAll', 'countByKind', 'findYears', 'findBooks', 'findNextBook'] as const).map(
+        (method) => [method, Reflect.getMetadata(PERMISSION_KEY, SeriesController.prototype[method]) as unknown],
+      ),
     );
 
     expect(permissions).toEqual({
       findIssueDates: Permission.LibraryEditMetadata,
       updateIssueDates: Permission.LibraryEditMetadata,
+      updateSortName: Permission.LibraryEditMetadata,
       findAll: undefined,
       countByKind: undefined,
       findYears: undefined,

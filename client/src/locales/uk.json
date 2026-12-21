@@ -12601,9 +12601,7 @@
     "common": {
       "failedToLoad": "Не вдалося завантажити",
       "retry": "Повторити спробу",
-      "untitled": "Без назви",
-      "cover": "Обкладинка",
-      "bookCover": "Книжкова обкладинка"
+      "untitled": "Без назви"
     },
     "libraryLoad": {
       "errorTitle": "Не вдалося завантажити ваші бібліотеки",
@@ -12622,25 +12620,12 @@
       }
     },
     "settings": {
-      "title": "Налаштування панелі",
-      "preferencesTitle": "Налаштування меню налаштувань",
-      "tabs": {
-        "widgets": "Віджети",
-        "shelves": "Укриття"
-      },
       "widgetNames": {
         "readingStreak": "Читання серії",
         "currentlyReading": "Зараз прочитано",
         "readingGoal": "Ціль читання",
-        "readingDna": "Читання ДНК",
         "monthlyChallenge": "Місячний виклик",
-        "highlightOfTheDay": "Виділення дня",
-        "neglectedGems": "Забуті коштовні камені",
-        "readingRhythm": "Читання Rhythm",
-        "diversityScore": "Рівень різноманітності",
-        "libraryOverview": "Огляд бібліотеки",
-        "yearProjection": "Проект року",
-        "longWait": "Довге очікування"
+        "highlightOfTheDay": "Виділення дня"
       },
       "shelfNames": {
         "recentlyAdded": "Нещодавно додані",
@@ -12668,21 +12653,12 @@
         "title": "Панелі бібліотек",
         "description": "Виберіть, які бібліотеки вносять до книг та читають дані на цю панель.",
         "allLibraries": "Всі доступні бібліотеки",
-        "summaryNone": "Бібліотеки не вибрані",
-        "summaryCount": "{count, plural, one {# бібліотека} other {# бібліотеки} few {# бібліотеки} many {# бібліотеки}}",
         "required": "Виберіть принаймні одну бібліотеку."
       },
       "shelfRows": {
         "label": "Записи книг",
-        "option": "{count, plural, one {Один рядок книг} other {# рядків книг} few {# рядків книг} many {# рядків книг}}",
-        "hint": "Яку кількість рядків книжок на полиці показує, які екрани не показують максимум два."
-      },
-      "reorderHintWidget": "Перетягніть щоб змінити порядок. Ввімкніть, щоб показати або приховати віджет.",
-      "reorderHintShelf": "Перетягніть щоб змінити порядок. Ввімкніть, щоб показати або приховати полицю.",
-      "smartScope": "Розумна область видимості",
-      "noSmartScopes": "Ще немає Розумних областей. Створіть його з бічної панелі.",
-      "addShelf": "Додати полицю",
-      "resetToDefaults": "Скинути до типових"
+        "option": "{count, plural, one {Один рядок книг} other {# рядків книг} few {# рядків книг} many {# рядків книг}}"
+      }
     },
     "welcome": {
       "emptyTitle": "Ваша бібліотека порожня",
@@ -12694,100 +12670,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Зараз прочитано",
-        "empty": "Жодного статті неактивні. Почніть читати його тут.",
-        "continueReading": "Продовжити читання"
-      },
-      "diversityScore": {
-        "title": "Рівень різноманітності",
-        "notEnoughData": "Прочитайте мінімум 3 книги, щоб побачити вашу оцінку різноманітності",
-        "booksAnalyzed": "{count, plural, =0 {Жодна книга не проаналізована} one {# книга проаналізована} few {# книг проаналізовано} many {# книг проаналізовано} other {# книг проаналізовано}}",
-        "subScores": {
-          "genre": "Жанр",
-          "author": "Автор",
-          "era": "Ера",
-          "language": "Lang"
-        }
+        "empty": "Жодного статті неактивні. Почніть читати його тут."
       },
       "highlightOfTheDay": {
         "title": "Виділення дня",
         "empty": "Підсвічувати уривки під час читання, щоб побачити їх тут"
       },
-      "libraryOverview": {
-        "title": "Огляд бібліотеки",
-        "empty": "Ваша бібліотека порожня. Додайте кілька книг, щоб почати.",
-        "addedThisYear": "+ Додано{count} цього року",
-        "stats": {
-          "books": "Книжки",
-          "authors": "Автори",
-          "series": "Серія",
-          "storage": "Сховище"
-        }
-      },
-      "longWait": {
-        "title": "Довге очікування",
-        "empty": "Жодних книг не чекає. Ви все починали!",
-        "daysWaiting": "днів у очікуванні",
-        "pages": "{count, plural, =0 {Жодних сторінок} one {# сторінка} few {# сторінки} many {# сторінки} other {# сторінки}}",
-        "startReading": "Почати читати"
-      },
-      "monthlyChallenge": {
-        "title": "Місячний виклик",
-        "complete": "Complete!"
-      },
-      "neglectedGems": {
-        "title": "Забуті коштовні камені",
-        "empty": "Всі ваші рейтингові книги були прочитані!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}д очікування",
-        "queued": "Поставлено в чергу",
-        "addToQueue": "Додати до черги",
-        "shuffle": "Випадковий порядок"
-      },
-      "readingDna": {
-        "title": "Читання ДНК",
-        "notEnoughData": "Читайте щонайменше 5 книг, щоб розблокувати вашу ДНК для читання",
-        "basedOn": "{count, plural, =0 {Грунтуючись на кількох книгах} one {На основі # книг} few {На основі # книг} many {На основі # книг} other {На основі # книг}}",
-        "traits": {
-          "length": "Довжина",
-          "variety": "Різновид мови",
-          "rhythm": "Ритм",
-          "time": "Час",
-          "speed": "Швидкість"
-        }
-      },
       "readingGoal": {
-        "title": "Читання мети {year}",
-        "setGoalPrompt": "Встановіть мету читання для відстеження ваших досягнень",
         "setGoal": "Встановити ціль",
         "booksPerYear": "Книжки на рік",
-        "ofGoal": "з {goal}",
-        "percentComplete": "{percentage}% complete",
         "editGoal": "Редагувати ціль"
-      },
-      "readingRhythm": {
-        "title": "Читання Rhythm",
-        "empty": "Почніть читати, щоб побачити форму ритму",
-        "activeDays": "{count, plural, =0 {немає активних днів} one {# активний день} few {# активних днів} many {# активних днів} other {# активних днів}}",
-        "consistency": "{activeDays} · {percent}% послідовності",
-        "avgPerDay": "у середньому {time}/день"
-      },
-      "readingStreak": {
-        "title": "Читання серії",
-        "empty": "Прочитайте сьогодні, щоб почати вашу серію",
-        "streakLabel": "{count, plural, =0 {day streak} one {day streak} few {days streak} many {days streak} other {days streak}}",
-        "best": "{count, plural, =0 {Найкраще: # день} one {Найкраще: # день} few {Найкращі: # дні} many {Найкращі: # дні} other {Найкращі: # дні}}",
-        "lastSevenDays": "Останні 7 днів"
-      },
-      "yearProjection": {
-        "title": "Проект року",
-        "books": "книги",
-        "trendUp": "Популярні",
-        "trendDown": "У тренді",
-        "trendSteady": "Стійкий темп",
-        "pages": "сторінок",
-        "hours": "годин",
-        "readCount": "{count} прочитано",
-        "daysLeft": "Залишилося {count}д"
       }
     }
   },
@@ -16836,7 +16728,6 @@
     },
     "dashboard": {
       "customize": "Налаштування панелі керування",
-      "allShelvesHidden": "Усі полиці приховані.",
       "greeting": {
         "night": "На добраніч,",
         "morning": "Доброго ранку,",

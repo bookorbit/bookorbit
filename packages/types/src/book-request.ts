@@ -1,3 +1,4 @@
+import type { BookRequestVerificationReason } from "./book-request-review";
 import type { BookRequestDownloadItem } from "./download-client";
 import { AUDIO_FORMAT_LIST, COMIC_FORMAT_LIST, EBOOK_FORMAT_LIST } from "./book";
 
@@ -279,6 +280,19 @@ export const BOOK_REQUEST_HANDBACK_CODES = [
 ] as const;
 
 export type BookRequestHandbackCode = (typeof BOOK_REQUEST_HANDBACK_CODES)[number];
+
+/**
+ * Why a finished download is waiting on a person, carried in the needs-review notification's `meta`
+ * so a client can word it. Reasons without a code stay as the server's English text.
+ */
+export type BookRequestReviewNoticeCode =
+  BookRequestVerificationReason | "held_on_request" | "multiple_books" | "release_too_large" | "no_destination_folder";
+
+export interface BookRequestReviewNotice {
+  reviewCode: BookRequestReviewNoticeCode;
+  /** Separate books found, with `multiple_books`. */
+  count?: number;
+}
 
 /** Values a handback message interpolates. Deliberately flat: these are message parameters. */
 export type BookRequestFailureMeta = Record<string, string | number>;

@@ -121,7 +121,14 @@ assertEqual(table.concat(hand_order["KOMenu:menu_buttons"], ","),
 assertEqual(table.concat(hand_order.tools, ","), "calibre,bookorbit,custom_tool",
     "hand-maintained tools are preserved")
 
-IntegrationMenuPin.refresh(false)
+IntegrationMenuPin.ensure(false)
+assertEqual(IntegrationMenuPin.tab, true, "opening a book keeps the startup icon setting")
+assertEqual(table.concat(filemanager_order["KOMenu:menu_buttons"], ","),
+    "filemanager_settings,bookshelf_tab,setting,tools,search,plus_menu,bookorbit_tab,main",
+    "the running menu order is kept until restart")
+
+package.loaded["bookorbit_menu_pin"] = nil
+require("bookorbit_menu_pin").ensure(false)
 assertEqual(table.concat(filemanager_order["KOMenu:menu_buttons"], ","),
     "filemanager_settings,bookshelf_tab,setting,tools,search,plus_menu,main",
     "disabling the icon preserves later plugin tabs")

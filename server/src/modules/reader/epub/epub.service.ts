@@ -439,6 +439,9 @@ export class EpubService {
     const libraryId = await this.bookReadService.findLibraryIdByBookId(bookId);
     if (libraryId === null) throw new NotFoundException(`Book ${bookId} not found`);
     await this.libraryService.verifyAccess(user, libraryId);
+    if (!user.isSuperuser && user.contentFilters && !(await this.bookReadService.checkBookPassesContentFilters(bookId, user.contentFilters))) {
+      throw new NotFoundException(`Book ${bookId} not found`);
+    }
 
     if (fileId != null) {
       const file = await this.bookReadService.findFileById(fileId);

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, exists, getTableColumns, gt, inArray, isNotNull, isNull, lt, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, getTableColumns, gt, inArray, isNotNull, isNull, lt, notExists, or, sql, type SQLWrapper } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
@@ -7,6 +7,7 @@ import * as schema from '../../db/schema';
 import {
   annotationPositions,
   annotationSyncState,
+  annotationXpointerFailures,
   annotations,
   koboDevices,
   AnnotationPosition,
@@ -15,6 +16,7 @@ import {
   NewAnnotation,
   NewAnnotationPosition,
   NewAnnotationSyncState,
+  NewAnnotationXpointerFailure,
 } from '../../db/schema';
 import type { AnnotationPositionFormat, AnnotationSyncSource } from './annotation.constants';
 
@@ -25,6 +27,35 @@ type Executor = Db | DbTx;
 // updated_at has an $onUpdateFn, which Drizzle applies to every builder update that does
 // not set it. Bookkeeping writes set it to itself so the row does not look edited.
 const keepUpdatedAt = sql`${annotations.updatedAt}`;
+
+export interface XpointerConversionTarget {
+  bookFileId: number;
+  converterVersion: number;
+}
+
+function canPushXpointer(annotationId: SQLWrapper, version: SQLWrapper, bookFileId: SQLWrapper | number, converterVersion: number, userId: number) {
+  return sql`(
+    not exists (
+      select 1 from ${annotationXpointerFailures} f
+      where f.annotation_id = ${annotationId} and f.user_id = ${userId} and f.book_file_id = ${bookFileId}
+        and f.annotation_version = ${version} and f.converter_version >= ${converterVersion}
+        and f.retry_after > now()
+    )
+    or exists (
+      select 1 from ${annotationPositions} ap
+      where ap.annotation_id = ${annotationId} and ap.format = 'xpointer'
+        and ap.pos0 is not null and ap.status <> 'failed'
+        and (ap.book_file_id is null or ap.book_file_id = ${bookFileId})
+        and (ap.converter_version is null or ap.converter_version >= ${converterVersion})
+    )
+  )`;
+}
+
+function deviceNeedsEdit(version: SQLWrapper, note: SQLWrapper, appliedVersion: SQLWrapper, deviceContent: SQLWrapper, source: AnnotationSyncSource) {
+  const staleNote =
+    source === 'koreader' ? sql`or (${deviceContent} is not null and (${deviceContent} ->> 'note') is distinct from ${note})` : sql.empty();
+  return sql`(${version} > ${appliedVersion} ${staleNote})`;
+}
 
 export interface CanonicalWithPosition {
   annotation: AnnotationRow;
@@ -299,7 +330,7 @@ export class AnnotationSyncRepository {
   async findPendingDeviceBooks(
     userId: number,
     source: AnnotationSyncSource,
-    pairs: { deviceId: string; bookId: number }[],
+    pairs: { deviceId: string; bookId: number; bookFileId: number }[],
     devicePositionFormat: AnnotationPositionFormat,
     converterVersion: number,
   ): Promise<Set<string>> {
@@ -307,15 +338,17 @@ export class AnnotationSyncRepository {
     const rows = await this.db.execute<{ device_id: string; book_id: number }>(sql`
       select p.device_id, p.book_id
       from (values ${sql.join(
-        pairs.map((pair) => sql`(${pair.deviceId}::text, ${pair.bookId}::int)`),
+        pairs.map((pair) => sql`(${pair.deviceId}::text, ${pair.bookId}::int, ${pair.bookFileId}::int)`),
         sql`, `,
-      )}) as p(device_id, book_id)
+      )}) as p(device_id, book_id, book_file_id)
       where exists (
           select 1 from ${annotationSyncState} s
           inner join ${annotations} a on a.id = s.annotation_id
           where s.user_id = ${userId} and s.source = ${source} and s.device_id = p.device_id and a.book_id = p.book_id
             and ((a.deleted_at is not null and s.delete_acked_at is null)
-              or (a.deleted_at is null and s.last_applied_version > 0 and a.version > s.last_applied_version))
+              or (a.deleted_at is null and s.last_applied_version > 0
+                and ${deviceNeedsEdit(sql`a.version`, sql`a.note`, sql`s.last_applied_version`, sql`s.device_content`, source)}
+                and ${canPushXpointer(sql`a.id`, sql`a.version`, sql`p.book_file_id`, converterVersion, userId)}))
         )
         or exists (
           select 1 from ${annotations} a
@@ -328,11 +361,7 @@ export class AnnotationSyncRepository {
               select 1 from ${annotationPositions} ap
               where ap.annotation_id = a.id and ap.format in (${devicePositionFormat}, 'cfi') and ap.status <> 'failed'
             )
-            and not exists (
-              select 1 from ${annotationPositions} ap
-              where ap.annotation_id = a.id and ap.format = ${devicePositionFormat} and ap.status = 'failed'
-                and ap.converter_version >= ${converterVersion}
-            )
+            and ${canPushXpointer(sql`a.id`, sql`a.version`, sql`p.book_file_id`, converterVersion, userId)}
         )
     `);
     return new Set(rows.rows.map((row) => `${row.device_id}:${row.book_id}`));
@@ -346,6 +375,7 @@ export class AnnotationSyncRepository {
     bookId: number,
     limit: number,
     requiredPositionFormats?: AnnotationPositionFormat[],
+    target?: XpointerConversionTarget,
   ): Promise<AnnotationRow[]> {
     return this.db
       .select(getTableColumns(annotations))
@@ -355,6 +385,7 @@ export class AnnotationSyncRepository {
           eq(annotations.userId, userId),
           eq(annotations.bookId, bookId),
           isNull(annotations.deletedAt),
+          target ? canPushXpointer(annotations.id, annotations.version, target.bookFileId, target.converterVersion, userId) : undefined,
           notExists(
             this.db
               .select({ one: sql`1` })
@@ -395,6 +426,7 @@ export class AnnotationSyncRepository {
     deviceId: string,
     bookId: number,
     limit: number,
+    target?: XpointerConversionTarget,
   ): Promise<{ state: AnnotationSyncStateRow; annotation: AnnotationRow }[]> {
     return this.db
       .select({ state: annotationSyncState, annotation: annotations })
@@ -407,11 +439,29 @@ export class AnnotationSyncRepository {
           eq(annotationSyncState.deviceId, deviceId),
           eq(annotations.bookId, bookId),
           isNull(annotations.deletedAt),
-          sql`${annotations.version} > ${annotationSyncState.lastAppliedVersion}`,
+          deviceNeedsEdit(annotations.version, annotations.note, annotationSyncState.lastAppliedVersion, annotationSyncState.deviceContent, source),
+          target ? canPushXpointer(annotations.id, annotations.version, target.bookFileId, target.converterVersion, userId) : undefined,
         ),
       )
       .orderBy(asc(annotations.id))
       .limit(limit);
+  }
+
+  async recordXpointerFailures(rows: NewAnnotationXpointerFailure[]): Promise<void> {
+    if (rows.length === 0) return;
+    await this.db
+      .insert(annotationXpointerFailures)
+      .values(rows)
+      .onConflictDoUpdate({
+        target: [annotationXpointerFailures.annotationId, annotationXpointerFailures.bookFileId],
+        set: {
+          annotationVersion: sql`excluded.annotation_version`,
+          converterVersion: sql`excluded.converter_version`,
+          retryAfter: sql`excluded.retry_after`,
+        },
+        setWhere: sql`excluded.annotation_version >= ${annotationXpointerFailures.annotationVersion}
+          and excluded.converter_version >= ${annotationXpointerFailures.converterVersion}`,
+      });
   }
 
   /** Soft-deleted annotations this device has not acknowledged deleting yet. */

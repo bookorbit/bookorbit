@@ -178,10 +178,12 @@ function press(key: string, init: KeyboardEventInit = {}, target: HTMLElement = 
 describe('PdfReaderContent', () => {
   afterEach(() => {
     for (const wrapper of mounted.splice(0)) wrapper.unmount()
+    vi.unstubAllGlobals()
   })
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn<() => void>(), removeEventListener: vi.fn<() => void>() }))
     mocks.listeners = {}
     mocks.bookmarkOptions = undefined
     fullscreen.value = false
@@ -231,6 +233,31 @@ describe('PdfReaderContent', () => {
     await nextTick()
 
     expect(mocks.goToPage).toHaveBeenCalledExactlyOnceWith(6, { behavior: 'instant' })
+  })
+
+  it('keeps a single loader over the toolbar until the viewport presents the saved page', async () => {
+    document.status = 'loading'
+    const wrapper = shallowMount(PdfReaderContent, {
+      props: { bookId: 42, fileId: 101, initialPage: 7, settings },
+      global: { stubs: { PdfReaderToolbar: ToolbarStub, DocumentGate: false } },
+    })
+    mounted.push(wrapper)
+    expect(wrapper.findComponent(ToolbarStub).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'PdfLoading' }).exists()).toBe(true)
+    document.status = 'ready'
+    await nextTick()
+    expect(wrapper.getComponent(ToolbarStub).attributes('inert')).toBeDefined()
+    wrapper.getComponent({ name: 'PdfDocumentViewport' }).vm.$emit('presented')
+    await nextTick()
+    expect(wrapper.findComponent({ name: 'PdfLoading' }).exists()).toBe(false)
+    expect(wrapper.getComponent(ToolbarStub).attributes('inert')).toBeUndefined()
+  })
+
+  it.each(['locked', 'error'])('allows the %s document prompt through the loading state', (status) => {
+    document.status = status
+    const wrapper = mountContent(1)
+    expect(wrapper.findComponent({ name: 'PdfLoading' }).exists()).toBe(false)
+    expect(wrapper.findComponent(ToolbarStub).exists()).toBe(false)
   })
 
   it('marks the opening page as restored and later turns as moves', () => {

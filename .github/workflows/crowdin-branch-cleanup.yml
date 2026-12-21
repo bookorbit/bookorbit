@@ -4,8 +4,7 @@ on:
   pull_request:
     types: [closed]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   delete-service-branch:
@@ -15,6 +14,8 @@ jobs:
     name: Delete l10n_main
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
     steps:
       - name: Delete the Crowdin service branch
         env:

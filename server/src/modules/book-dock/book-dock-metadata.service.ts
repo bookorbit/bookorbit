@@ -66,6 +66,7 @@ export class BookDockMetadataService {
     if (!data) return {};
     return {
       title: data.title ?? undefined,
+      ...(data.sortTitle ? { sortTitle: data.sortTitle } : {}),
       subtitle: data.subtitle ?? undefined,
       description: data.description ?? undefined,
       publisher: data.publisher ?? undefined,

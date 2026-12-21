@@ -73,11 +73,28 @@ export function comicInfoDate(base: ParsedBookData | null): IssueDate | null {
   return { date, precision: 'month', endDate: null };
 }
 
+/** A Sort Title the file carries belongs to the file's own title; a title the rules replaced no longer has one. */
+function withoutStaleSortTitle(base: ParsedBookData | null, merged: ParsedBookData): ParsedBookData {
+  if (!base?.sortTitle || merged.title?.trim() === base.title?.trim()) return merged;
+  const rest = { ...merged };
+  delete rest.sortTitle;
+  return rest;
+}
+
 export function mergeRegexMetadata(
   base: ParsedBookData | null,
   regex: RegexMetadataFields,
   preferRegex: boolean,
   options: RegexDecisionOptions = { units: false },
+): ParsedBookData {
+  return withoutStaleSortTitle(base, mergeRegexFields(base, regex, preferRegex, options));
+}
+
+function mergeRegexFields(
+  base: ParsedBookData | null,
+  regex: RegexMetadataFields,
+  preferRegex: boolean,
+  options: RegexDecisionOptions,
 ): ParsedBookData {
   const result: ParsedBookData = base ? { ...base } : { authors: [], genres: [], cover: null };
   const decided = decideRegexFields(base, regex, preferRegex, options);

@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { BookOpen, User, Sparkles, ChevronLeft, ChevronRight, Layers, Plus } from '@lucide/vue'
+import DiscoveryShelf from '@/features/discover/components/DiscoveryShelf.vue'
+import { useDiscoveryAccess } from '@/features/discover/composables/useDiscovery'
+import { Compass, BookOpen, User, Sparkles, ChevronLeft, ChevronRight, Layers, Plus } from '@lucide/vue'
 
 import type { BookRecommendation, SeriesBookRecommendation } from '@bookorbit/types'
 import { api } from '@/lib/api'
@@ -11,13 +13,14 @@ import type { EditionEntry } from '@/features/book/lib/book-editions'
 import { formatNumber } from '@/i18n/formatters'
 
 type FetchedSection = 'series' | 'author' | 'similar'
-type Section = 'editions' | FetchedSection
+type Section = 'beyond' | 'editions' | FetchedSection
 
 const props = withDefaults(
   defineProps<{
     bookId: number
     seriesName: string | null
     authorCount: number
+    supportsDiscovery?: boolean
     /** Cover size for the shelf; 'lg' is the book detail layout. */
     size?: 'md' | 'lg'
     /** Drops the top rule and margin when the row sits in its own grid cell. */
@@ -30,6 +33,7 @@ const props = withDefaults(
     editionsPending?: boolean
   }>(),
   {
+    supportsDiscovery: true,
     size: 'md',
     flush: false,
     editions: () => [],
@@ -47,6 +51,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const discoveryEnabled = useDiscoveryAccess('book')
+const discoveryToolbar = useTemplateRef<HTMLElement>('discoveryToolbar')
 
 const seriesBooks = ref<SeriesBookRecommendation[]>([])
 const authorBooks = ref<BookRecommendation[]>([])
@@ -97,10 +103,12 @@ const availablePills = computed<Section[]>(() => {
   if (filteredSeriesBooks.value.length > 0) pills.push('series')
   if (authorBooks.value.length > 0) pills.push('author')
   if (filteredSimilar.value.length > 0) pills.push('similar')
+  if (props.supportsDiscovery && discoveryEnabled.value && !isMagazine.value) pills.push('beyond')
   return pills
 })
 
 const pillLabels = computed<Record<Section, string>>(() => ({
+  beyond: t('discover.title'),
   editions: t('book.detail.discover.editions'),
   series: isMagazine.value ? t('book.detail.discover.moreIssues') : t('book.detail.discover.moreInSeries'),
   author: t('book.detail.discover.byAuthor'),
@@ -108,6 +116,7 @@ const pillLabels = computed<Record<Section, string>>(() => ({
 }))
 
 const pillIcons: Record<Section, typeof BookOpen> = {
+  beyond: Compass,
   editions: Layers,
   series: BookOpen,
   author: User,
@@ -115,6 +124,7 @@ const pillIcons: Record<Section, typeof BookOpen> = {
 }
 
 async function fetchSection(section: FetchedSection) {
+  const bookId = props.bookId
   if (fetched.value.has(section)) return
   fetched.value = new Set([...fetched.value, section])
   loading.value = { ...loading.value, [section]: true }
@@ -129,18 +139,19 @@ async function fetchSection(section: FetchedSection) {
     if (!res.ok) return
 
     const data = await res.json()
+    if (props.bookId !== bookId) return
     if (section === 'series') seriesBooks.value = data
     else if (section === 'author') authorBooks.value = data
     else similarBooks.value = data
   } catch {
   } finally {
-    loading.value = { ...loading.value, [section]: false }
+    if (props.bookId === bookId) loading.value = { ...loading.value, [section]: false }
   }
 }
 
 async function selectSection(section: Section) {
   activeSection.value = section
-  if (section !== 'editions') await fetchSection(section)
+  if (section !== 'editions' && section !== 'beyond') await fetchSection(section)
 }
 
 function setPillRef(section: Section, element: unknown) {
@@ -173,17 +184,23 @@ function handleRemoveEdition(bookId: number) {
   emit('remove-edition', bookId)
 }
 
-function handleScroll(direction: 'left' | 'right') {
-  activeCarouselRef.value?.scroll(direction)
+function scrollBack() {
+  activeCarouselRef.value?.scroll('left')
+}
+
+function scrollForward() {
+  activeCarouselRef.value?.scroll('right')
 }
 
 async function initSection() {
+  const bookId = props.bookId
   if (hasEditions.value) activeSection.value = 'editions'
   const candidates: FetchedSection[] = []
   if (props.seriesName) candidates.push('series')
   if (props.authorCount > 0) candidates.push('author')
   candidates.push('similar')
   await Promise.all(candidates.map((s) => fetchSection(s)))
+  if (props.bookId !== bookId) return
   // A tab picked while the shelves loaded, or the Editions tab, stays.
   if (activeSection.value === null) activeSection.value = candidates.find((s) => booksForSection(s).length > 0) ?? null
 }
@@ -212,20 +229,25 @@ watch(hasEditions, (has) => {
   }
 })
 
-const hasAnyContent = computed(() => availablePills.value.length > 0 || Object.values(loading.value).some(Boolean))
+watch(availablePills, (pills) => {
+  if (activeSection.value === 'beyond' && !pills.includes('beyond')) activeSection.value = pills[0] ?? null
+})
+
+const loadingLocal = computed(() => Object.values(loading.value).some(Boolean))
+const hasAnyContent = computed(() => availablePills.value.length > 0 || loadingLocal.value)
 const editionCount = computed(() => formatNumber(props.editions.length))
 </script>
 
 <template>
   <div v-if="hasAnyContent" :class="flush ? 'flex h-full min-h-0 flex-col' : 'mt-8 pt-6 border-t border-border'">
-    <div class="flex items-center justify-between mb-4">
-      <div class="inline-flex items-center gap-1 rounded-lg bg-muted/55 p-1">
+    <div class="flex items-center justify-between gap-1 sm:gap-2" :class="activeSection === 'beyond' ? 'mb-2' : 'mb-4'">
+      <div class="inline-flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-muted/55 p-1">
         <button
           v-for="pill in availablePills"
           :key="pill"
           :ref="(element) => setPillRef(pill, element)"
           type="button"
-          class="flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 max-sm:px-2 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           :class="
             activeSection === pill
               ? 'bg-background text-foreground shadow-sm ring-1 ring-border'
@@ -258,29 +280,40 @@ const editionCount = computed(() => formatNumber(props.editions.length))
           <span class="max-sm:hidden">{{ t('book.editions.table.add') }}</span>
         </button>
       </div>
-      <div v-else class="flex items-center gap-1">
+      <div v-else-if="activeSection && activeSection !== 'beyond'" class="flex items-center gap-1">
         <button
           class="h-6 w-6 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-          @click="handleScroll('left')"
+          :aria-label="t('common.previous')"
+          @click="scrollBack"
         >
           <ChevronLeft :size="14" />
         </button>
         <button
           class="h-6 w-6 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-          @click="handleScroll('right')"
+          :aria-label="t('common.next')"
+          @click="scrollForward"
         >
           <ChevronRight :size="14" />
         </button>
       </div>
+      <div ref="discoveryToolbar" v-show="activeSection === 'beyond'" class="shrink-0" />
     </div>
 
     <Transition name="discover-fade" mode="out-in">
       <div :key="activeSection ?? 'init'">
-        <div v-if="activeSection === null" class="flex gap-3 overflow-x-auto pb-2">
+        <div v-if="activeSection === null && loadingLocal" class="flex gap-3 overflow-x-auto pb-2">
           <div v-for="i in 10" :key="i" class="w-24 shrink-0">
             <div class="w-full rounded-sm bg-muted animate-shimmer" style="aspect-ratio: 2/3" />
           </div>
         </div>
+        <DiscoveryShelf
+          v-else-if="activeSection === 'beyond'"
+          :key="bookId"
+          :path="'books/' + bookId"
+          :toolbar="discoveryToolbar"
+          :size="size"
+          book
+        />
         <EditionsTable
           v-else-if="activeSection === 'editions'"
           :editions="editions"

@@ -1,6 +1,7 @@
 import type { AuthorAutoEnrichmentConfig, DefaultLibraryAccessConfig, OidcAutoProvision, OidcBaseConfig, OidcClaimMapping } from '@bookorbit/types';
 
 export const APP_SETTING_KEYS = {
+  DISCOVERY_CONFIG: 'discovery_config',
   ALLOW_REGISTRATION: 'allow_registration',
   OPDS_ENABLED: 'opds_enabled',
   BOOK_DOCK_PAUSED: 'book_dock_paused',
@@ -33,6 +34,7 @@ export const APP_SETTING_KEYS = {
   SERIES_HARDCOVER_TOTALS_RESET: 'series_hardcover_totals_reset_v1',
   // v2 runs again where v1 already ran, to pick up the run a volume folder names (#2043).
   SERIES_UNITS_BACKFILLED: 'series_units_backfilled_v2',
+  READING_SESSIONS_LINKED_TO_READS: 'reading_sessions_linked_to_reads_v1',
   INITIAL_SETUP_COMPLETED_AT: 'initial_setup_completed_at',
   UPDATE_CHECK_ENABLED: 'update_check_enabled',
   MAX_UPLOAD_SIZE_MB: 'max_upload_size_mb',

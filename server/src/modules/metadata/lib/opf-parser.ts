@@ -12,6 +12,8 @@ import { parsePublishedDateKey, parsePublishedYear } from '../../../common/utils
 
 export interface ParsedOpf {
   title: string | null;
+  /** The Sort Title the file carries for its main title: an EPUB 3 `file-as` refinement, else Calibre's `calibre:title_sort`. */
+  sortTitle: string | null;
   subtitle: string | null;
   description: string | null;
   isbn10: string | null;
@@ -191,6 +193,27 @@ function getRefineValues(refines: Map<string, unknown[]>, id: string, property: 
   return values;
 }
 
+function readMainTitleSortTitle(titleNode: unknown, refines: Map<string, unknown[]>, idCounts: Map<string, number>): string | null {
+  if (typeof titleNode !== 'object' || titleNode === null) return null;
+  const id = (titleNode as Record<string, unknown>)['@_id'];
+  if (typeof id !== 'string' || !id || idCounts.get(id) !== 1) return null;
+  if (getRefineValues(refines, id, 'title-type').includes('subtitle')) return null;
+  return getRefineValues(refines, id, 'file-as').find(Boolean) ?? null;
+}
+
+/** How many metadata elements declare each `id`; a refinement cannot name one element when an id is shared. */
+function countElementIds(metadata: Record<string, unknown>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const value of Object.values(metadata)) {
+    for (const node of toArray(value)) {
+      if (typeof node !== 'object' || node === null) continue;
+      const id = (node as Record<string, unknown>)['@_id'];
+      if (typeof id === 'string' && id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 export function parseOpf(xml: string): ParsedOpf {
   const root = parser.parse(xml) as Record<string, unknown>;
   const pkg = (root['package'] ?? root['opf:package'] ?? {}) as Record<string, unknown>;
@@ -228,10 +251,12 @@ export function parseOpf(xml: string): ParsedOpf {
   // ── Titles ─────────────────────────────────────────────────────────────────
   let title: string | null = null;
   let subtitle: string | null = null;
+  let mainTitleNode: unknown = null;
 
   const rawTitles = toArray(metadata['title']);
   if (rawTitles.length === 1) {
-    title = getText(rawTitles[0]);
+    mainTitleNode = rawTitles[0];
+    title = getText(mainTitleNode);
   } else if (rawTitles.length > 1) {
     // EPUB 3: look for title-type refinements.
     for (const t of rawTitles) {
@@ -239,13 +264,25 @@ export function parseOpf(xml: string): ParsedOpf {
       const id = mo['@_id'] as string | undefined;
       const type = id ? getRefineValue(refineMap, id, 'title-type') : null;
       if (type === 'subtitle') subtitle = getText(t);
-      else title ??= getText(t);
+      else if (title === null) {
+        mainTitleNode = t;
+        title = getText(t);
+      }
     }
-    title ??= getText(rawTitles[0]);
+    if (title === null) {
+      mainTitleNode = rawTitles[0];
+      title = getText(mainTitleNode);
+    }
   }
   if (title) title = titleFromFileName(title);
   subtitle ??= namedMeta('bookorbit:subtitle');
   subtitle ??= calibreUser.subtitle;
+
+  // ── Sort title ─────────────────────────────────────────────────────────────
+  // Only the element the parser took as the main title can carry it: a `file-as` that refines the
+  // subtitle, a creator, or nothing says nothing about this title, and an id several elements share
+  // does not identify one of them.
+  const sortTitle = readMainTitleSortTitle(mainTitleNode, refineMap, countElementIds(metadata)) ?? namedMeta('calibre:title_sort');
 
   // ── Authors and narrators ──────────────────────────────────────────────────
   const authors: { name: string; sortName: string | null }[] = [];
@@ -395,6 +432,7 @@ export function parseOpf(xml: string): ParsedOpf {
 
   return {
     title: title || null,
+    sortTitle,
     subtitle: subtitle || null,
     description,
     isbn10,

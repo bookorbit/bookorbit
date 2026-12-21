@@ -233,6 +233,32 @@ describe('BookCoverStore', () => {
     expect(pickCoverVersions([8, 9], versions)).toEqual({ 8: 'legacy:x' });
   });
 
+  it('stamps a cover not yet in a slot with the time a caller names, and leaves slotted covers alone', async () => {
+    const { store, repository } = makeStore(join(tmpdir(), 'unused-cover-store'), context());
+    const faceRow = (bookId: number) => ({
+      bookId,
+      libraryCoverAspectRatio: '2/3',
+      primaryFormat: 'm4b',
+      primaryReadAlong: false,
+      media: { hasEbook: false, hasAudio: true },
+      legacyVersion: 'book-time',
+    });
+    Object.assign(repository, { findFaceRows: vi.fn().mockResolvedValue([faceRow(7), faceRow(8), faceRow(9)]) });
+    repository.slotsFor.mockResolvedValue(new Map([[7, [slot('audio')]]]));
+
+    const versions = await store.versionsFor(
+      [7, 8, 9],
+      new Map([
+        [7, 'cover-time'],
+        [8, 'cover-time'],
+      ]),
+    );
+
+    expect(versions.get(7)).toMatch(/^audio:/);
+    expect(versions.get(8)).toBe('legacy:cover-time');
+    expect(versions.get(9)).toBe('legacy:book-time');
+  });
+
   it("resolves the primary file's face and honors explicit strict and fallback reads", async () => {
     const root = await mkdtemp(join(tmpdir(), 'cover-store-resolve-'));
     try {
@@ -247,6 +273,36 @@ describe('BookCoverStore', () => {
       await rm(join(ebookDir, 'cover_extracted.jpg'));
       await expect(store.resolve(7, { medium: 'ebook', variant: 'cover' })).resolves.toBe(join(audioDir, 'cover_extracted.jpg'));
       await expect(store.resolve(7, { medium: 'ebook', variant: 'cover', strict: true })).resolves.toBeNull();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('prefers art only for a matching content format and keeps the normal cover fallback', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'cover-store-media-kind-'));
+    try {
+      const ebookDir = bookCoverSlotDirPath(root, 7, 'ebook');
+      const audioDir = bookCoverSlotDirPath(root, 7, 'audio');
+      const ebookCover = join(ebookDir, 'cover_extracted.jpg');
+      const audioCover = join(audioDir, 'cover_extracted.jpg');
+      await Promise.all([mkdir(ebookDir, { recursive: true }), mkdir(audioDir, { recursive: true })]);
+      await Promise.all([writeFile(ebookCover, 'ebook'), writeFile(audioCover, 'audio')]);
+      const book = context();
+      const { store, repository } = makeStore(root, book);
+      const preference = { preferredMediaKind: 'audiobook', variant: 'cover' } as const;
+
+      await expect(store.resolve(7, preference)).resolves.toBe(audioCover);
+      await expect(store.resolve(7, { ...preference, medium: 'ebook' })).resolves.toBe(ebookCover);
+
+      repository.findContext.mockResolvedValueOnce(
+        context({
+          files: [{ id: 70, format: 'epub', role: 'content', mediaOverlayAvailable: true }],
+        }),
+      );
+      await expect(store.resolve(7, preference)).resolves.toBe(ebookCover);
+
+      await rm(audioCover);
+      await expect(store.resolve(7, preference)).resolves.toBe(ebookCover);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

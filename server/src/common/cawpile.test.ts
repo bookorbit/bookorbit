@@ -50,38 +50,46 @@ describe('cawpileScore', () => {
 
 describe('cawpileStars', () => {
   it.each([
-    [15, 2.1, 1],
-    [16, 2.3, 2],
-    [31, 4.4, 2],
-    [32, 4.6, 3],
-    [48, 6.9, 3],
-    [49, 7, 4],
-    [62, 8.9, 4],
-    [63, 9, 5],
-    [7, 1, 1],
+    [7, 1, 0.5],
+    [10, 1.4, 0.5],
+    [11, 1.6, 1],
+    [17, 2.4, 1],
+    [18, 2.6, 1.5],
+    [35, 5, 2.5],
+    [45, 6.4, 3],
+    [46, 6.6, 3.5],
+    [49, 7, 3.5],
+    [59, 8.4, 4],
+    [60, 8.6, 4.5],
+    [63, 9, 4.5],
+    [66, 9.4, 4.5],
+    [67, 9.6, 5],
     [70, 10, 5],
-  ])('sum %i scores %d and gives %i stars', (sum, score, stars) => {
+  ])('sum %i scores %d and gives %d stars', (sum, score, stars) => {
     expect(cawpileScore(scoresWithSum(sum))).toBe(score);
     expect(cawpileStars(score)).toBe(stars);
   });
 
-  it('puts the band edges no sum can reach on the lower side', () => {
-    expect(cawpileStars(2.2)).toBe(1);
-    expect(cawpileStars(4.5)).toBe(2);
+  it('rounds a score no sum can reach at .5 up', () => {
+    expect(cawpileStars(8.5)).toBe(4.5);
+    expect(cawpileStars(9.5)).toBe(5);
   });
 
-  it('compares in tenths, so float drift just under a band edge still counts as the edge', () => {
-    expect(cawpileStars(2.3 - 1e-12)).toBe(2);
-    expect(cawpileStars(4.6 - 1e-12)).toBe(3);
-    expect(cawpileStars(7 - 1e-12)).toBe(4);
-    expect(cawpileStars(9 - 1e-12)).toBe(5);
+  it('compares in tenths, so float drift just under a half still counts as the half', () => {
+    expect(cawpileStars(1.5 - 1e-12)).toBe(1);
+    expect(cawpileStars(8.5 - 1e-12)).toBe(4.5);
+    expect(cawpileStars(9.5 - 1e-12)).toBe(5);
   });
 
-  it('agrees with the mock sheet bands for every possible sum', () => {
-    const mockStars = (x: number) => (x >= 9 ? 5 : x >= 7 ? 4 : x >= 4.6 ? 3 : x >= 2.3 ? 2 : 1);
+  it('keeps out-of-range scores between half a star and five', () => {
+    expect(cawpileStars(0)).toBe(0.5);
+    expect(cawpileStars(12)).toBe(5);
+  });
+
+  it('halves the whole-number score for every possible sum', () => {
     for (const sum of SUMS) {
       const score = cawpileScore(scoresWithSum(sum));
-      expect(cawpileStars(score)).toBe(mockStars(score));
+      expect(cawpileStars(score)).toBe(Math.round(sum / 7) / 2);
     }
   });
 });

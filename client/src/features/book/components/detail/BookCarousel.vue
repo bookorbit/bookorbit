@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 
@@ -10,6 +10,7 @@ import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import BookCoverSurface from '@/features/book/components/BookCoverSurface.vue'
 import { useI18n } from 'vue-i18n'
 import { issueTitleText } from '@/features/series/lib/issue-label'
+import { ROW_COVER_WIDTH, shelfCover, shelfCoverShape } from '@/features/dashboard/lib/shelf-tiles'
 import type { BookIssue, CoverAspectRatio, ReadStatus, UserBookStatus } from '@bookorbit/types'
 
 export interface CarouselBook {
@@ -45,13 +46,6 @@ const props = withDefaults(
     size: 'md',
   },
 )
-
-/** Both ratios resolve to the same cover height, so a mixed shelf stays level. */
-const cardWidthClass = computed(() => {
-  const square = props.size === 'lg' ? 'w-46' : 'w-38'
-  const portrait = props.size === 'lg' ? 'w-31' : 'w-30'
-  return { square, portrait }
-})
 
 const { t } = useI18n()
 const { coverUrl } = useCoverVersions()
@@ -135,14 +129,19 @@ defineExpose({ scroll })
       </div>
     </div>
 
-    <div v-if="loading" class="flex gap-6 overflow-x-auto pb-2">
-      <div v-for="i in 10" :key="i" class="shrink-0" :class="cardWidthClass.portrait">
+    <div v-if="loading" class="flex gap-6 overflow-x-auto pb-2" :class="ROW_COVER_WIDTH[size]">
+      <div v-for="i in 10" :key="i" class="shrink-0" :class="shelfCover('portrait').tile">
         <div class="w-full rounded-sm bg-muted animate-shimmer" style="aspect-ratio: 2/3" />
       </div>
     </div>
 
     <!-- Room for the ring around the open book, which the scroller would cut off. -->
-    <div v-else ref="scrollEl" class="flex gap-6 overflow-x-auto pb-2" :class="currentBookId ? '-mx-1 -mt-1 px-1 pt-1' : ''">
+    <div
+      v-else
+      ref="scrollEl"
+      class="flex items-end gap-6 overflow-x-auto pb-2"
+      :class="[ROW_COVER_WIDTH[size], currentBookId ? '-mx-1 -mt-1 px-1 pt-1' : '']"
+    >
       <RouterLink
         v-for="(book, index) in books"
         :key="book.id"
@@ -150,12 +149,17 @@ defineExpose({ scroll })
         :data-book-id="book.id"
         :aria-current="isCurrent(book) ? 'page' : undefined"
         class="shrink-0 text-left group animate-fade-up"
-        :class="book.coverAspectRatio === '1/1' ? cardWidthClass.square : cardWidthClass.portrait"
+        :class="shelfCover(shelfCoverShape(book.coverAspectRatio)).tile"
         :style="{ animationDelay: `${index * 40}ms` }"
       >
         <BookCoverSurface
           class="book-cover-surface--spine-fitted relative w-full rounded-sm overflow-hidden transition-transform duration-150 group-hover:[transform:var(--cover-hover-transform)] motion-reduce:group-hover:[transform:none]"
-          :class="isCurrent(book) ? 'outline-2 outline-offset-2 outline-primary' : ''"
+          :class="
+            isCurrent(book) && [
+              'outline-2 outline-offset-2 outline-primary has-[.book-cover-artwork-frame--natural]:outline-none',
+              '[&_.book-cover-artwork-frame--natural]:outline-2 [&_.book-cover-artwork-frame--natural]:outline-offset-2 [&_.book-cover-artwork-frame--natural]:outline-primary',
+            ]
+          "
           :interactive="true"
           :disable-spine="isAudiobook(book)"
           :is-comic="isComic(book)"

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -8,15 +9,13 @@ import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import { eq } from 'drizzle-orm';
 import type { AudiobookManifest, EpubMediaOverlayPlaylist } from '@bookorbit/types';
 
-import { audiobookProgress, bookFileAudioTimelines, bookFiles, books } from '../src/db/schema';
+import { audiobookProgress, bookFileAudioTimelines, bookFiles, bookMetadata, books } from '../src/db/schema';
 import { EpubMediaOverlayBackfillService } from '../src/modules/book/epub-media-overlay-backfill.service';
-import { MetadataService } from '../src/modules/metadata/metadata.service';
 import { closeE2EContext, createE2EContext, seedLibrary, triggerAndWaitForLibraryScan, type E2EContext } from './e2e/app-harness';
 
 const run = promisify(execFile);
 const requireInstaller = createRequire(__filename);
 const ffmpeg = (requireInstaller('@ffmpeg-installer/ffmpeg') as { path: string }).path;
-const ffprobe = (requireInstaller('@ffprobe-installer/ffprobe') as { path: string }).path;
 const oldCheck = new Date('2000-01-01T00:00:00Z');
 
 async function writeEpub(path: string, title: string, audio: [Buffer | null, Buffer | null]) {
@@ -84,11 +83,7 @@ describe('Audiobook and EPUB narration delivery (e2e)', { timeout: 60_000 }, () 
   }
 
   beforeAll(async () => {
-    ctx = await createE2EContext({ isolateAppData: true, compress: true });
-    Object.assign(ctx.app.get(MetadataService), {
-      extractAndAggregateAudioDuration: vi.fn().mockResolvedValue(undefined),
-      extractMergedAudioChapters: vi.fn().mockResolvedValue(undefined),
-    });
+    ctx = await createE2EContext({ isolateAppData: true, compress: true, realMetadata: true });
     root = await mkdtemp(join(tmpdir(), 'bookorbit-media-delivery-'));
     const stripped = join(root, 'Stripped');
     await mkdir(stripped);
@@ -119,24 +114,94 @@ describe('Audiobook and EPUB narration delivery (e2e)', { timeout: 60_000 }, () 
       await writeEpub(join(root, title, `${title}.epub`), title, resources);
     }
 
+    const versions = join(root, 'Versions');
+    await mkdir(versions);
+    const m4b = join(versions, 'Book.m4b');
+    await run(ffmpeg, ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=12', '-c:a', 'aac', m4b]);
+    await run(ffmpeg, ['-nostdin', '-v', 'error', '-i', m4b, '-c:a', 'libopus', join(versions, 'Book.opus')]);
+    const recording = await readFile(m4b);
+    await writeEpub(join(versions, 'Book.epub'), 'Versions', [recording, recording]);
+
     const { libraryId } = await seedLibrary(ctx.db, { rootPath: root, mode: 'book_per_folder' });
     await triggerAndWaitForLibraryScan(ctx, libraryId);
     const { bookId } = await readEpub('Stripped');
     const response = await get(`/api/v1/audiobooks/${bookId}/manifest`);
     expect(response.statusCode).toBe(200);
     const [asset] = response.json<AudiobookManifest>().assets;
-    const measured = await run(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', audioPath]);
-    // The harness skips metadata extraction, so supply the measured duration for the sync test.
-    await ctx.db
-      .update(bookFiles)
-      .set({ durationSeconds: Math.round(Number(measured.stdout)) })
-      .where(eq(bookFiles.id, asset!.fileId!));
+    expect(asset!.durationMs).toBe(12_000);
     assetUrl = `/api/v1/audiobooks/${bookId}/assets/${asset!.assetId}/content`;
   });
 
   afterAll(async () => {
     if (ctx) await closeE2EContext(ctx);
     if (root) await rm(root, { recursive: true, force: true });
+  });
+
+  it('plays one recording once when M4B and Opus encodings sit beside its read-along EPUB', async () => {
+    const { bookId, file } = await readEpub('Versions');
+    const progressUrl = `/api/v1/books/files/${file.id}/progress`;
+    const detail = (await get(`/api/v1/books/${bookId}`)).json();
+    expect(detail.files.map((file: { format: string }) => file.format)).toEqual(['epub', 'm4b', 'opus']);
+    const [stored] = await ctx.db.select({ duration: bookMetadata.durationSeconds }).from(bookMetadata).where(eq(bookMetadata.bookId, bookId));
+    expect(stored?.duration).toBe(12);
+    expect(detail.audioMetadata.durationSeconds).toBe(12);
+    expect(detail.readAloudSync).toMatchObject({ state: 'enabled', audioDurationSeconds: 12, overlayDurationSeconds: 12 });
+    expect((await get(`/api/v1/books/${bookId}/read-aloud-sync`)).json()).toEqual(detail.readAloudSync);
+
+    const url = `/api/v1/audiobooks/${bookId}`;
+    const manifest = (await get(url + '/manifest')).json<AudiobookManifest>();
+    expect(manifest.totalDurationMs).toBe(12_000);
+    expect(manifest.assets).toEqual([expect.objectContaining({ format: 'm4b', durationMs: 12_000 })]);
+    expect(manifest.chapters).toEqual([]);
+    const assetId = manifest.assets[0]!.assetId;
+    const files = await ctx.db.select().from(bookFiles).where(eq(bookFiles.bookId, bookId));
+    const alternate = 'aud_' + files.find((file) => file.format === 'opus')!.publicId;
+    expect((await get(url + '/assets/' + alternate + '/content')).statusCode).toBe(200);
+
+    let baseRevision = 0;
+    async function savePosition(source: string, positionMs: number, percentage: number) {
+      const response = await ctx.app.inject({
+        method: 'PUT',
+        url: url + '/playback-state',
+        headers: { authorization: `Bearer ${ctx.adminToken}` },
+        payload: {
+          assetId: source,
+          positionMs,
+          baseRevision,
+          manifestRevision: manifest.revision,
+          capturedAt: new Date().toISOString(),
+          operationId: randomUUID(),
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ assetId, positionMs, percentage, completed: percentage === 100 });
+      baseRevision = response.json().revision;
+    }
+    await savePosition(alternate, 120, 1);
+    await savePosition(alternate, 6000, 50);
+    expect((await get(progressUrl)).json()).toMatchObject({ positionSeconds: 6, percentage: 50 });
+
+    const saved = await ctx.app.inject({
+      method: 'POST',
+      url: progressUrl,
+      headers: { authorization: `Bearer ${ctx.adminToken}` },
+      payload: {
+        source: 'narration',
+        percentage: 75,
+        positionSeconds: 9,
+        mediaOverlayFragment: 'OPS/chapter.xhtml#later',
+        mediaOverlaySectionIndex: 0,
+      },
+    });
+    expect([200, 201, 204]).toContain(saved.statusCode);
+    const resumed = (await get(url + '/playback-state')).json();
+    expect(resumed).toMatchObject({ assetId, positionMs: 9000, percentage: 75 });
+    baseRevision = resumed.revision;
+
+    await savePosition(assetId, 6000, 50);
+    await savePosition(assetId, 12000, 100);
+    expect((await get(url + '/playback-state')).json()).toMatchObject({ assetId, percentage: 100, completed: true });
+    expect((await get(`/api/v1/books/${bookId}`)).json().readStatus.status).toBe('read');
   });
 
   it('serves exact bytes for full, closed, open, clamped and suffix requests', async () => {

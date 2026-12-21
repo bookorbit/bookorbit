@@ -629,9 +629,33 @@ describe('ReadingSessionService - read status activity', () => {
       12,
       expect.objectContaining({ bookId: 2179 }),
       100,
-      expect.objectContaining({ occurredAt: new Date(ENDED_AT), origin: 'bookorbit', meaningfulActivity: true }),
+      expect.objectContaining({ occurredAt: new Date(ENDED_AT), origin: 'bookorbit' }),
     );
   });
+
+  it.each([
+    { durationSeconds: 300, endProgress: 8, progressDelta: 3, openingSession: true },
+    { durationSeconds: 299, endProgress: 8, progressDelta: 3, openingSession: false },
+    { durationSeconds: 300, endProgress: 8, progressDelta: 2, openingSession: false },
+    { durationSeconds: 300, endProgress: 87.96, progressDelta: 2, openingSession: false },
+    { durationSeconds: 300, endProgress: 5, progressDelta: 0, openingSession: false },
+  ])(
+    'classifies a $durationSeconds-second session ending at $endProgress% with a $progressDelta-point gain',
+    async ({ durationSeconds, endProgress, progressDelta, openingSession }) => {
+      await service.save(
+        6558,
+        { sessionId: 'session-1', startedAt: '2026-09-20T01:02:15.815Z', endedAt: ENDED_AT, durationSeconds, progressDelta, endProgress },
+        chicagoReader,
+      );
+
+      expect(bookService.autoUpdateReadStatusForProgress).toHaveBeenCalledWith(
+        12,
+        expect.objectContaining({ bookId: 2179 }),
+        endProgress,
+        expect.objectContaining({ openingSession }),
+      );
+    },
+  );
 
   it('files the session and the status against the same timezone', async () => {
     await saveFinishingSession(chicagoReader);

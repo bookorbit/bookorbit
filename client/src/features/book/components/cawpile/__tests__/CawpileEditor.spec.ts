@@ -68,6 +68,17 @@ describe('CawpileEditor', () => {
     expect(editor.text()).toContain('4 stars')
   })
 
+  it('shows half the whole-number score as stars, half stars included', async () => {
+    const editor = mountEditor()
+
+    await scoreAll(editor, [9, 9, 9, 9, 9, 9, 9])
+    expect(editor.text()).toContain('9.0')
+    expect(editor.text()).toContain('4.5 stars')
+
+    await scoreAll(editor, [1, 1, 1, 1, 1, 1, 1])
+    expect(editor.text()).toContain('0.5 stars')
+  })
+
   it('saves the kind and exactly the seven slots', async () => {
     const editor = mountEditor()
     await scoreAll(editor, [9, 8, 9, 7, 8, 8, 10])

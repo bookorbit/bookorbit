@@ -4638,9 +4638,7 @@
     "common": {
       "failedToLoad": "Kunne ikke indlæse",
       "retry": "Forsøg igen",
-      "untitled": "Unavngivet",
-      "cover": "Omslag",
-      "bookCover": "Bogomslag"
+      "untitled": "Unavngivet"
     },
     "scroller": {
       "failedToLoad": "Indlæsning mislykkedes.",
@@ -4655,24 +4653,12 @@
       }
     },
     "settings": {
-      "title": "Tilpas Dashboard",
-      "tabs": {
-        "widgets": "Widgets",
-        "shelves": "Hylder"
-      },
       "widgetNames": {
         "readingStreak": "Læser Streak",
         "currentlyReading": "Læser Aktuelt",
         "readingGoal": "Læser Mål",
-        "readingDna": "Læser DNA",
         "monthlyChallenge": "Månedlig Udfordring",
-        "highlightOfTheDay": "Fremhævning af dagen",
-        "neglectedGems": "Oversete Gems",
-        "readingRhythm": "Læser Rytme",
-        "diversityScore": "Mangfoldighed Score",
-        "libraryOverview": "Biblioteks Oversigt",
-        "yearProjection": "Årsprojektion",
-        "longWait": "Den Lange Vent"
+        "highlightOfTheDay": "Fremhævning af dagen"
       },
       "shelfNames": {
         "recentlyAdded": "Senest Tilføjet",
@@ -4682,13 +4668,7 @@
         "upNextInSeries": "Næste i serie",
         "random": "Opdag Noget Nyt",
         "smartScope": "Smart Anvendelsesområde"
-      },
-      "reorderHintWidget": "Træk for at ændre rækkefølge. Skift for at vise eller skjule en widget.",
-      "reorderHintShelf": "Træk for at omarrangere. Skift for at vise eller skjule en hylde.",
-      "smartScope": "Smart Anvendelsesområde",
-      "noSmartScopes": "Endnu ingen Smart Scopes endnu. Opret en fra sidebjælken.",
-      "addShelf": "Tilføj hylde",
-      "resetToDefaults": "Nulstil til standardindstillinger"
+      }
     },
     "welcome": {
       "emptyTitle": "Dit bibliotek er tomt",
@@ -4700,100 +4680,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Læser Aktuelt",
-        "empty": "Ingen bøger i gang. Begynd at læse en for at se den her.",
-        "continueReading": "Fortsæt læsning"
-      },
-      "diversityScore": {
-        "title": "Mangfoldighed Score",
-        "notEnoughData": "Læs mindst 3 bøger for at se din mangfoldighed score",
-        "booksAnalyzed": "{count, plural, =0 {ingen bøger analyseret} one {# bog analyseret} other {# bøger analyseret}}",
-        "subScores": {
-          "genre": "Genre",
-          "author": "Forfatter",
-          "era": "Era",
-          "language": "Lang"
-        }
+        "empty": "Ingen bøger i gang. Begynd at læse en for at se den her."
       },
       "highlightOfTheDay": {
         "title": "Fremhævning af dagen",
         "empty": "Fremhæv passager under læsning for at se dem her"
       },
-      "libraryOverview": {
-        "title": "Biblioteks Oversigt",
-        "empty": "Dit bibliotek er tomt. Tilføj nogle bøger for at komme i gang.",
-        "addedThisYear": "+{count} tilføjet i år",
-        "stats": {
-          "books": "Bøger",
-          "authors": "Forfattere",
-          "series": "Serie",
-          "storage": "Lagerplads"
-        }
-      },
-      "longWait": {
-        "title": "Den Lange Vent",
-        "empty": "Ingen bøger venter. Du har startet alt!",
-        "daysWaiting": "dage venter",
-        "pages": "{count, plural, =0 {ingen sider} one {# side} other {# sider}}",
-        "startReading": "Start Læsning"
-      },
-      "monthlyChallenge": {
-        "title": "Månedlig Udfordring",
-        "complete": "Complete!"
-      },
-      "neglectedGems": {
-        "title": "Oversete Gems",
-        "empty": "Alle dine topbedømte bøger er blevet læst!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d venter",
-        "queued": "I Kø",
-        "addToQueue": "Føj til kø",
-        "shuffle": "Bland"
-      },
-      "readingDna": {
-        "title": "Læser DNA",
-        "notEnoughData": "Læs mindst 5 bøger for at låse dit LæseDNA op",
-        "basedOn": "{count, plural, =0 {Baseret på ingen bøger} one {Baseret på # bog} other {Baseret på # bøger}}",
-        "traits": {
-          "length": "Længde",
-          "variety": "Varietet",
-          "rhythm": "Rytme",
-          "time": "Tid",
-          "speed": "Hastighed"
-        }
-      },
       "readingGoal": {
-        "title": "Læsning Af Mål {year}",
-        "setGoalPrompt": "Sæt et læsemål til at spore dine fremskridt",
         "setGoal": "Sæt mål",
         "booksPerYear": "Bøger pr. år",
-        "ofGoal": "af {goal}",
-        "percentComplete": "{percentage}% complete",
         "editGoal": "Rediger mål"
-      },
-      "readingRhythm": {
-        "title": "Læser Rytme",
-        "empty": "Begynd at læse for at se din rytme tage form",
-        "activeDays": "{count, plural, =0 {ingen aktive dage} one {# aktiv dag} other {# aktive dage}}",
-        "consistency": "{activeDays} · {percent}% konsistens",
-        "avgPerDay": "avg {time}/dag"
-      },
-      "readingStreak": {
-        "title": "Læser Streak",
-        "empty": "Læs i dag for at starte din streak",
-        "streakLabel": "{count, plural, =0 {dag streak} one {dag streak} other {dage streak}}",
-        "best": "{count, plural, =0 {bedste: # dag} one {bedste: # dag} other {bedste: # dage}}",
-        "lastSevenDays": "Seneste 7 dage"
-      },
-      "yearProjection": {
-        "title": "Årsprojektion",
-        "books": "bøger",
-        "trendUp": "Tendenser op",
-        "trendDown": "Populære ned",
-        "trendSteady": "Stabilt tempo",
-        "pages": "sider",
-        "hours": "timer",
-        "readCount": "{count} læst",
-        "daysLeft": "{count}d tilbage"
       }
     }
   },
@@ -6569,7 +6465,6 @@
     },
     "dashboard": {
       "customize": "Tilpas dashboard",
-      "allShelvesHidden": "Alle hylder er skjult.",
       "greeting": {
         "night": "God nat,",
         "morning": "God morgen,",

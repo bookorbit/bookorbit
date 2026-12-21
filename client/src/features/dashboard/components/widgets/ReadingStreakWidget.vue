@@ -1,66 +1,100 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Flame, Trophy } from '@lucide/vue'
+import { useElementSize } from '@vueuse/core'
 
-import { useReadingStreakWidget } from '../../composables/useReadingStreakWidget'
+import { formatDate, formatNumber } from '@/i18n/formatters'
+import { formatSpan } from '@/features/statistics/shared/lib/format'
+import { fetchReadingStreak } from '../../api/dashboard-widget.api'
+import { useWidgetData } from '../../composables/useWidgetData'
+import { readingCalendar, type CalendarDay, type ReadingLevel } from '../../lib/reading-calendar'
+import WidgetCard from '../WidgetCard.vue'
 
-const { data, loading, error } = useReadingStreakWidget()
+const DAY_SIZE = 12.5
+const DAY_GAP = 3
+const MAX_WEEKS = 53
+/** Room for the calendar in the narrowest card, until the card has been measured. */
+const NARROW_CALENDAR = 328
+
+const LEVEL_CLASS: Record<ReadingLevel, string> = {
+  0: 'bg-muted-foreground/17',
+  1: 'bg-primary/32',
+  2: 'bg-primary/54',
+  3: 'bg-primary/77',
+  4: 'bg-primary',
+}
+
 const { t } = useI18n()
+const { data, loading, error, refresh } = useWidgetData(fetchReadingStreak)
+
+const bodyEl = ref<HTMLElement | null>(null)
+const { width } = useElementSize(bodyEl)
+/** As many weeks as keep the days square. */
+const weeks = computed(() => Math.min(MAX_WEEKS, Math.max(1, Math.floor(((width.value || NARROW_CALENDAR) + DAY_GAP) / (DAY_SIZE + DAY_GAP)))))
+const calendar = computed(() => {
+  const { startDate, dailyMinutes } = data.value ?? {}
+  return startDate && dailyMinutes?.length ? readingCalendar(startDate, dailyMinutes, weeks.value) : null
+})
+const prompt = computed(() => {
+  if (!data.value) return ''
+  if (data.value.lastSevenDays.at(-1)) return t('dashboard.widgets.readingStreak.doneToday')
+  const next = data.value.currentStreak + 1
+  return next === 1 ? t('dashboard.widgets.readingStreak.startToday') : t('dashboard.widgets.readingStreak.readToday', { count: formatNumber(next) })
+})
+
+function dayText(day: CalendarDay): string {
+  const date = formatDate(day.date, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  return day.minutes > 0
+    ? t('dashboard.widgets.readingStreak.dayRead', { date, time: formatSpan(day.minutes * 60) })
+    : t('dashboard.widgets.readingStreak.dayNone', { date })
+}
+
+function monthText(month: Date | null): string {
+  return month ? formatDate(month, { month: 'short', timeZone: 'UTC' }) : ''
+}
 </script>
 
 <template>
-  <div class="flex h-full flex-col p-3">
-    <div class="mb-3 flex items-center gap-2 self-start">
-      <Flame :size="16" class="text-primary" />
-      <span class="text-[15px] font-semibold text-foreground">{{ t('dashboard.widgets.readingStreak.title') }}</span>
-    </div>
+  <WidgetCard
+    type="reading-streak"
+    :title="t('dashboard.widgets.readingStreak.shortTitle')"
+    :loading="loading && !data"
+    :error="error && !data"
+    skeleton="covers"
+    @retry="refresh"
+  >
+    <template #side>
+      <template v-if="data && data.longestStreak > 0">{{
+        t('dashboard.widgets.readingStreak.bestDays', { count: data.longestStreak }, data.longestStreak)
+      }}</template>
+    </template>
 
-    <!-- Loading -->
-    <div v-if="loading" class="flex flex-1 flex-col items-center justify-center gap-3">
-      <div class="h-12 w-12 animate-pulse rounded-full bg-muted" />
-      <div class="h-3 w-20 animate-pulse rounded-xs bg-muted" />
-    </div>
+    <div v-if="data" ref="bodyEl" class="flex min-h-0 flex-1 flex-col justify-between">
+      <p class="flex items-baseline gap-1.5 text-[13px] leading-none text-foreground">
+        <span class="text-[30px] leading-[0.8] font-[750] tracking-[-0.03em]">{{ formatNumber(data.currentStreak) }}</span>
+        {{ t('dashboard.widgets.readingStreak.daysInARow', { count: data.currentStreak }, data.currentStreak) }}
+        <span class="ms-auto text-[12.5px] text-muted-foreground">{{ prompt }}</span>
+      </p>
 
-    <!-- Error -->
-    <div v-else-if="error" class="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-      {{ t('dashboard.common.failedToLoad') }}
-    </div>
-
-    <!-- Empty (no reading at all) -->
-    <div v-else-if="!data || (data.currentStreak === 0 && data.longestStreak === 0)" class="flex flex-1 flex-col items-center justify-center gap-2">
-      <div class="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-        <Flame :size="16" class="text-muted-foreground" />
-      </div>
-      <p class="text-center text-xs text-muted-foreground">{{ t('dashboard.widgets.readingStreak.empty') }}</p>
-    </div>
-
-    <!-- Streak data -->
-    <div v-else class="flex flex-1 flex-col items-center justify-center gap-2.5">
-      <!-- Current streak -->
-      <div class="flex flex-col items-center mb-1">
-        <div class="flex items-baseline gap-1">
-          <Flame :size="20" class="text-orange-500" />
-          <span class="text-3xl font-bold tabular-nums">{{ data.currentStreak }}</span>
+      <div
+        v-if="calendar"
+        role="img"
+        :aria-label="t('dashboard.widgets.readingStreak.calendar', { count: weeks }, weeks)"
+        :style="{ '--weeks': weeks }"
+      >
+        <div class="mb-1.25 grid h-2.75 grid-cols-[repeat(var(--weeks),minmax(0,1fr))] gap-0.75 text-[11px] leading-none text-muted-foreground">
+          <span v-for="(month, index) in calendar.months" :key="index" class="w-0 whitespace-nowrap">{{ monthText(month) }}</span>
         </div>
-        <span class="text-xs text-muted-foreground">{{ t('dashboard.widgets.readingStreak.streakLabel', { count: data.currentStreak }) }}</span>
+        <div class="grid grid-flow-col grid-cols-[repeat(var(--weeks),minmax(0,1fr))] grid-rows-[repeat(7,12.5px)] gap-0.75">
+          <span
+            v-for="day in calendar.days"
+            :key="day.date.getTime()"
+            :title="dayText(day)"
+            class="rounded-[3px]"
+            :class="[LEVEL_CLASS[day.level], day.isToday ? 'ring-[1.5px] ring-foreground ring-inset' : '']"
+          />
+        </div>
       </div>
-
-      <!-- Best streak -->
-      <div class="flex items-center gap-1 text-xs text-muted-foreground">
-        <Trophy :size="12" />
-        <span>{{ t('dashboard.widgets.readingStreak.best', { count: data.longestStreak }) }}</span>
-      </div>
-
-      <!-- Last 7 days dots -->
-      <div class="flex items-center gap-1.5">
-        <div
-          v-for="(active, i) in data.lastSevenDays"
-          :key="i"
-          class="h-3 w-3 rounded-full transition-colors"
-          :class="active ? 'bg-primary' : 'bg-muted'"
-        />
-      </div>
-      <p class="text-[11px] text-muted-foreground">{{ t('dashboard.widgets.readingStreak.lastSevenDays') }}</p>
     </div>
-  </div>
+  </WidgetCard>
 </template>

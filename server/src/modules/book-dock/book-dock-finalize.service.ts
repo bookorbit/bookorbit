@@ -38,6 +38,8 @@ import type {
   BookDockMetadata,
   ComicMetadataFields,
   IssueDate,
+  IssueNameFields,
+  IssueNameReading,
   MetadataSeriesMembership,
   RegexMetadataConfig,
 } from '@bookorbit/types';
@@ -62,12 +64,14 @@ import { NotificationService } from '../notification/notification.service';
 import { SeriesIdentityService } from '../../common/services/series-identity.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
 import { chapterProvenance, normalizeAudiobookChapters } from '../../common/utils/audiobook-chapters.utils';
+import { isInsideRoot } from '../../common/utils/file-move.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveExistingPathSpelling } from '../../common/utils/path-identity.utils';
 import { resolveSingleFileBookPath } from '../../common/utils/book-path.utils';
 import { normalizePublishedDate, publishedYearFromDateKey } from '../../common/utils/published-date.utils';
 import { buildPatternTokens, patternReferencesPrimaryVolume, patternReferencesToken } from '../../common/utils/pattern-tokens.utils';
 import { DB } from '../../db';
+import { applyEmbeddedSortTitles, captureSortInputs, refreshSortTitlesForBooks, setSortTitleOverride } from '../../db/book-sort-title';
 import * as schema from '../../db/schema';
 import { bookMetadata, bookNarrators, libraries, libraryFolders } from '../../db/schema';
 import { AppSettingsService } from '../app-settings/app-settings.service';
@@ -212,6 +216,7 @@ type NormalizedFinalizeMetadata = {
   seriesMemberships: MetadataSeriesMembership[] | undefined;
   communityRatings: Array<{ provider: MetadataProviderKey; rating: number; ratingCount: number | null }> | undefined;
   externalProviderIds: Partial<Record<string, string>> | undefined;
+  externalProviderLinks: Partial<Record<string, string>> | undefined;
   comicMetadata: ComicMetadataFields | undefined;
 };
 
@@ -321,6 +326,22 @@ function pickedIssueDate(row: FilingRow): IssueDate | null {
   if (date) return { date, precision: 'day', endDate: null };
   const year = isPicked(row, 'publishedYear') ? normalizePublishedYear(picked?.publishedYear) : null;
   return year ? { date: `${String(year).padStart(4, '0')}-01-01`, precision: 'year', endDate: null } : null;
+}
+
+function pickedIssueNumber(row: FilingRow): string | null {
+  return isPicked(row, 'seriesIndex') ? parseSeriesIndex(pickedMetadata(row)?.seriesIndex) : null;
+}
+
+/**
+ * The issue with what a person typed. A name that reads two ways keeps both readings, so the magazine's
+ * answer still decides the rest, but each reading carries what was typed and no answer can replace it.
+ */
+function withTypedIssueFields(issue: IssueNameReading, typed: Partial<IssueNameFields>): IssueNameReading {
+  const twoWay = issue.twoWay && {
+    ...issue.twoWay,
+    readings: Object.fromEntries(Object.entries(issue.twoWay.readings).map(([answer, fields]) => [answer, fields && { ...fields, ...typed }])),
+  };
+  return { ...issue, ...typed, twoWay };
 }
 
 /**
@@ -921,6 +942,15 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       const filedRow = rowAsFiled(row, reduced.files);
       const format = filedRow.format ?? extname(filedRow.fileName).toLowerCase().slice(1);
       const patternDestPath = await this.resolveDestination(library, folder.path, filedRow, format);
+      if (!isInsideRoot(folder.path, patternDestPath)) {
+        return {
+          fileId: row.id,
+          fileName: row.fileName,
+          row,
+          status: 'invalid_target',
+          message: 'The naming pattern places this file outside the library folder',
+        };
+      }
       const volume = await this.readIncomingVolume(library, filedRow, await this.namingPattern(library));
       let destPath = patternDestPath;
       if (override?.targetFileName) {
@@ -1839,7 +1869,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
 
   /**
    * In a library of magazines the file's own name says which issue it is, and no later scan reads it:
-   * the naming pattern may have replaced it. A title, magazine or date picked in the dock stays.
+   * the naming pattern may have replaced it. A title, magazine, date or number picked in the dock stays.
    */
   private async readIncomingIssue(library: NamingLibrary | undefined, row: FilingRow): Promise<IncomingIssue | null> {
     const read = (seriesName?: string | null) => this.regexMetadata.readIncomingIssue(library?.regexMetadata, { fileName: row.fileName, seriesName });
@@ -1848,7 +1878,9 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     const incoming = (await read(picked?.seriesName)) ?? (tagged ? await read(tagged) : null);
     if (!incoming) return null;
     const date = pickedIssueDate(row);
-    return { ...incoming, title: picked?.title?.trim() || incoming.title, ...(date && { issue: { ...incoming.issue, date } }) };
+    const number = pickedIssueNumber(row);
+    const typed = { ...(date && { date }), ...(number && { number, numberEnd: null }) };
+    return { ...incoming, title: picked?.title?.trim() || incoming.title, issue: withTypedIssueFields(incoming.issue, typed) };
   }
 
   /** What a filed file brings. An issue takes neither a cover nor a detail the dock looked up by itself, because the providers know books. */
@@ -2092,10 +2124,22 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     };
     const patch = (await this.seriesIdentity?.resolveMetadataPatch(scalarFields)) ?? scalarFields;
 
+    const sortInputsBefore = await captureSortInputs(this.db, [bookId]);
     await this.db
       .update(bookMetadata)
       .set({ ...patch, ...buildAudioMetadataPatch(audio) })
       .where(eq(bookMetadata.bookId, bookId));
+    await refreshSortTitlesForBooks(this.db, [bookId], sortInputsBefore);
+    const chosen = pickedMetadata(row);
+    const hasPickedSortTitle = chosen !== null && Object.prototype.hasOwnProperty.call(chosen, 'sortTitle');
+    const pickedSortTitle = hasPickedSortTitle ? chosen.sortTitle?.trim() || null : undefined;
+    const embeddedSortTitle = row.embeddedMetadata?.sortTitle?.trim() || null;
+    const titleMatchesEmbedded = Boolean(meta.title?.trim()) && meta.title?.trim() === row.embeddedMetadata?.title?.trim();
+    if (pickedSortTitle !== undefined && pickedSortTitle !== embeddedSortTitle) {
+      if (pickedSortTitle !== null) await setSortTitleOverride(this.db, bookId, pickedSortTitle);
+    } else if (titleMatchesEmbedded && embeddedSortTitle) {
+      await applyEmbeddedSortTitles(this.db, [{ bookId, sortTitle: embeddedSortTitle, displayTitle: row.embeddedMetadata?.title }]);
+    }
     if (meta.seriesMemberships !== undefined) {
       const [primary, ...others] = meta.seriesMemberships;
       const memberships =
@@ -2105,7 +2149,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
       await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
     }
 
-    if (meta.externalProviderIds) await this.providerIdStore?.write(bookId, meta.externalProviderIds);
+    if (meta.externalProviderIds) await this.providerIdStore?.write(bookId, meta.externalProviderIds, meta.externalProviderLinks);
     if (meta.communityRatings !== undefined) {
       await this.bookReadService.replaceCommunityRatings(bookId, meta.communityRatings);
     }
@@ -2385,6 +2429,7 @@ function normalizeFinalizeMetadata(meta: BookDockMetadata | null | undefined): N
     seriesMemberships: finalizeSeriesMemberships(normalizedMeta?.seriesMemberships, seriesName, seriesIndex),
     communityRatings: normalizeCommunityRatings(normalizedMeta?.communityRatings),
     externalProviderIds: normalizedMeta?.externalProviderIds ?? undefined,
+    externalProviderLinks: normalizedMeta?.externalProviderLinks ?? undefined,
     comicMetadata: normalizeComicMetadata(normalizedMeta?.comicMetadata),
   };
 }

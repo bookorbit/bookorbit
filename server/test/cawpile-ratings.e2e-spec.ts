@@ -174,25 +174,35 @@ describe('CAWPILE ratings (e2e)', { timeout: TIMEOUT }, () => {
     for (const item of log.body.items) expect(Object.keys(item).filter((key) => key.startsWith('cawpile') && key !== 'cawpile')).toEqual([]);
   });
 
-  it('derives the stars at every band edge and stores the tenths the answer shows', async () => {
-    const bookId = await createBook('Band Edges');
-    const edges: Array<[sum: number, score: number, stars: number]> = [
-      [7, 1, 1],
-      [15, 2.1, 1],
-      [16, 2.3, 2],
-      [31, 4.4, 2],
-      [32, 4.6, 3],
-      [48, 6.9, 3],
-      [49, 7, 4],
-      [62, 8.9, 4],
-      [63, 9, 5],
-      [70, 10, 5],
+  it('derives half the whole-number score as stars, at every step, and stores the tenths the answer shows', async () => {
+    const bookId = await createBook('Half Steps');
+    const steps: Array<[sum: number, score: number, rating: number, ratingExact: number | null]> = [
+      [7, 1, 1, 0.5],
+      [10, 1.4, 1, 0.5],
+      [11, 1.6, 1, null],
+      [18, 2.6, 2, 1.5],
+      [35, 5, 3, 2.5],
+      [45, 6.4, 3, null],
+      [46, 6.6, 4, 3.5],
+      [49, 7, 4, 3.5],
+      [59, 8.4, 4, null],
+      [60, 8.6, 5, 4.5],
+      [63, 9, 5, 4.5],
+      [66, 9.4, 5, 4.5],
+      [67, 9.6, 5, null],
+      [70, 10, 5, null],
     ];
-    for (const [sum, score, stars] of edges) {
+    for (const [sum, score, rating, ratingExact] of steps) {
       const scores = scoresSumming(sum);
       const saved = await call<BookDetail>(reader.token, 'PUT', `/books/${bookId}/cawpile`, { variant: 'nonfiction', scores });
-      expect([sum, saved.status, saved.body.rating, saved.body.cawpile]).toEqual([sum, 200, stars, { variant: 'nonfiction', scores, score }]);
-      expect([sum, (await storedBook(reader.id, bookId))?.tenths]).toEqual([sum, Math.round(score * 10)]);
+      expect([sum, saved.status, saved.body.rating, saved.body.ratingExact ?? null, saved.body.cawpile]).toEqual([
+        sum,
+        200,
+        rating,
+        ratingExact,
+        { variant: 'nonfiction', scores, score },
+      ]);
+      expect([sum, await storedBook(reader.id, bookId)]).toMatchObject([sum, { rating, ratingExact, tenths: Math.round(score * 10) }]);
     }
   });
 

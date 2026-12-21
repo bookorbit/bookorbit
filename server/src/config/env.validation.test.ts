@@ -190,6 +190,47 @@ describe('validateEnv', () => {
     SETUP_BOOTSTRAP_TOKEN: '1234567890abcdef',
   };
 
+  describe('the default JWT secret', () => {
+    const DEFAULT_SECRET = 'change-me-in-production';
+    const originalNodeEnv = process.env.NODE_ENV;
+
+    afterEach(() => {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+    });
+
+    it('is refused in production', () => {
+      expect(() => validateEnv({ ...PRODUCTION_ENV, JWT_SECRET: DEFAULT_SECRET })).toThrow(
+        'JWT_SECRET: JWT_SECRET must be changed from the default value in production',
+      );
+      expect(() => validateEnv({ ...PRODUCTION_ENV, JWT_SECRET: `  ${DEFAULT_SECRET}  ` })).toThrow('must be changed from the default');
+    });
+
+    /**
+     * The config module validates what `.env` holds before it copies any of it into process.env,
+     * so NODE_ENV=production in `.env` alone is what the validator has to go by.
+     */
+    it('is refused when only the validated config says production, and process.env does not', () => {
+      delete process.env.NODE_ENV;
+
+      expect(() => validateEnv({ ...PRODUCTION_ENV, JWT_SECRET: DEFAULT_SECRET })).toThrow('must be changed from the default');
+    });
+
+    it('is not refused by a production process environment when the config being validated is not production', () => {
+      process.env.NODE_ENV = 'production';
+
+      expect(() => validateEnv({ ...BASE_ENV, JWT_SECRET: DEFAULT_SECRET })).not.toThrow();
+    });
+
+    it('stays usable outside production, as the example file ships it', () => {
+      expect(validateEnv({ ...BASE_ENV, JWT_SECRET: DEFAULT_SECRET }).JWT_SECRET).toBe(DEFAULT_SECRET);
+    });
+
+    it('accepts any other secret in production', () => {
+      expect(() => validateEnv({ ...PRODUCTION_ENV, JWT_SECRET: 'a-long-secret-nobody-published' })).not.toThrow();
+    });
+  });
+
   it('ignores variables it does not know, so a deployment still setting a retired one boots', () => {
     expect(() => validateEnv({ ...PRODUCTION_ENV, RETIRED_SETTING: 'value' })).not.toThrow();
   });

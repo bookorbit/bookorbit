@@ -7264,7 +7264,7 @@
       "reading": "Läser",
       "onHold": "På håll",
       "rereading": "Läser om",
-      "read": "Läsa",
+      "read": "Läst",
       "skimmed": "Skummad",
       "abandoned": "Övergiven"
     },
@@ -12888,9 +12888,7 @@
     "common": {
       "failedToLoad": "Det gick inte att ladda",
       "retry": "Försök igen",
-      "untitled": "Namnlös",
-      "cover": "Omslag",
-      "bookCover": "Bok omslag"
+      "untitled": "Namnlös"
     },
     "libraryLoad": {
       "errorTitle": "Det gick inte att läsa in dina bibliotek",
@@ -12909,25 +12907,12 @@
       }
     },
     "settings": {
-      "title": "Anpassa instrumentpanel",
-      "preferencesTitle": "Inställningar för översikten",
-      "tabs": {
-        "widgets": "Widgetar",
-        "shelves": "Hyllor"
-      },
       "widgetNames": {
         "readingStreak": "Lässvit",
         "currentlyReading": "Läser just nu",
         "readingGoal": "Läser mål",
-        "readingDna": "Läser DNA",
         "monthlyChallenge": "Månatlig utmaning",
-        "highlightOfTheDay": "Höjdpunkt på dagen",
-        "neglectedGems": "Försummade pärlor",
-        "readingRhythm": "Läsa rytm",
-        "diversityScore": "Mångfald Betyg",
-        "libraryOverview": "Bibliotek översikt",
-        "yearProjection": "Projicering av år",
-        "longWait": "Den långa väntetiden"
+        "highlightOfTheDay": "Höjdpunkt på dagen"
       },
       "shelfNames": {
         "recentlyAdded": "Nyligen tillagda",
@@ -12955,21 +12940,12 @@
         "title": "Bibliotek i översikten",
         "description": "Välj vilka bibliotek som bidrar med böcker och läsdata till översikten.",
         "allLibraries": "Alla tillgängliga bibliotek",
-        "summaryNone": "Inga bibliotek valda",
-        "summaryCount": "{count, plural, one {# bibliotek} other {# bibliotek}}",
         "required": "Välj minst ett bibliotek."
       },
       "shelfRows": {
         "label": "Rader med böcker",
-        "option": "{count, plural, one {En rad med böcker} other {# rader med böcker}}",
-        "hint": "Välj hur många rader med böcker varje hylla visar. På smala skärmar visas högst två."
-      },
-      "reorderHintWidget": "Dra för att ordna om. Växla för att visa eller dölja en widget.",
-      "reorderHintShelf": "Dra för att ordna om. Växla för att visa eller dölja en hylla.",
-      "smartScope": "Smart omfattning",
-      "noSmartScopes": "Inga Smart Scopes ännu. Skapa en från sidofältet.",
-      "addShelf": "Lägg till hylla",
-      "resetToDefaults": "Återställ till standardvärden"
+        "option": "{count, plural, one {En rad med böcker} other {# rader med böcker}}"
+      }
     },
     "welcome": {
       "emptyTitle": "Ditt bibliotek är tomt",
@@ -12981,100 +12957,16 @@
     "widgets": {
       "currentlyReading": {
         "title": "Läser just nu",
-        "empty": "Inga böcker pågår. Börja läsa en för att se den här.",
-        "continueReading": "Fortsätt läsa"
-      },
-      "diversityScore": {
-        "title": "Mångfald Betyg",
-        "notEnoughData": "Läs minst 3 böcker för att se din mångfald poäng",
-        "booksAnalyzed": "{count, plural, =0 {inga böcker analyserade} one {# bok analyserad} other {# böcker analyserade}}",
-        "subScores": {
-          "genre": "Genre",
-          "author": "Författare",
-          "era": "Era",
-          "language": "Lang"
-        }
+        "empty": "Inga böcker pågår. Börja läsa en för att se den här."
       },
       "highlightOfTheDay": {
         "title": "Höjdpunkt på dagen",
         "empty": "Markera passager medan du läser för att se dem här"
       },
-      "libraryOverview": {
-        "title": "Bibliotek översikt",
-        "empty": "Ditt bibliotek är tomt. Lägg till några böcker för att komma igång.",
-        "addedThisYear": "+{count} tillagt i år",
-        "stats": {
-          "books": "Böcker",
-          "authors": "Författare",
-          "series": "Serie",
-          "storage": "Lagring"
-        }
-      },
-      "longWait": {
-        "title": "Den långa väntetiden",
-        "empty": "Inga böcker väntar. Du har startat allt!",
-        "daysWaiting": "dagar väntar",
-        "pages": "{count, plural, =0 {inga sidor} one {# sida} other {# sidor}}",
-        "startReading": "Börja läsa"
-      },
-      "monthlyChallenge": {
-        "title": "Månatlig utmaning",
-        "complete": "Complete!"
-      },
-      "neglectedGems": {
-        "title": "Försummade pärlor",
-        "empty": "Alla dina topprankade böcker har lästs!",
-        "rating": "{rating}/5",
-        "daysWaiting": "{count}d väntar",
-        "queued": "Köad",
-        "addToQueue": "Lägg till i kö",
-        "shuffle": "Blanda"
-      },
-      "readingDna": {
-        "title": "Läser DNA",
-        "notEnoughData": "Läs minst 5 böcker för att låsa upp ditt läs-DNA",
-        "basedOn": "{count, plural, =0 {Baserat på inga böcker} one {Baserat på # bok} other {Baserat på # böcker}}",
-        "traits": {
-          "length": "Längd",
-          "variety": "Variation",
-          "rhythm": "Rytm",
-          "time": "Tid",
-          "speed": "Hastighet"
-        }
-      },
       "readingGoal": {
-        "title": "Läser mål {year}",
-        "setGoalPrompt": "Ange ett läsmål för att följa dina framsteg",
         "setGoal": "Ange mål",
         "booksPerYear": "Böcker per år",
-        "ofGoal": "av {goal}",
-        "percentComplete": "{percentage}% complete",
         "editGoal": "Redigera mål"
-      },
-      "readingRhythm": {
-        "title": "Läsa rytm",
-        "empty": "Börja läsa för att se din rytm ta form",
-        "activeDays": "{count, plural, =0 {inga aktiva dagar} one {# aktiva dagar} other {# aktiva dagar}}",
-        "consistency": "{activeDays} · {percent}% konsistens",
-        "avgPerDay": "avg {time}/dag"
-      },
-      "readingStreak": {
-        "title": "Lässvit",
-        "empty": "Läs idag för att starta din svit",
-        "streakLabel": "{count, plural, =0 {dagsvit} one {dagsvit} other {dagsvit}}",
-        "best": "{count, plural, =0 {Bästa: # dag} one {Bästa: # dag} other {Bästa: # dagar}}",
-        "lastSevenDays": "Senaste 7 dagarna"
-      },
-      "yearProjection": {
-        "title": "Projicering av år",
-        "books": "böcker",
-        "trendUp": "Trendande upp",
-        "trendDown": "Trendande nedåt",
-        "trendSteady": "Stadigt tempo",
-        "pages": "sidor",
-        "hours": "timmar",
-        "readCount": "{count} läs",
-        "daysLeft": "{count}d till vänster"
       }
     }
   },
@@ -17251,7 +17143,6 @@
     },
     "dashboard": {
       "customize": "Anpassa instrumentpanelen",
-      "allShelvesHidden": "Alla hyllor är dolda.",
       "greeting": {
         "night": "God natt,",
         "morning": "God morgon,",

@@ -5,6 +5,8 @@ import type * as unzipper from 'unzipper';
 
 const parser = new XMLParser({ ignoreAttributes: false, removeNSPrefix: true, htmlEntities: true });
 const MULTIMEDIA_ENTRY = /\.(?:smil|mp3|m4a|m4b|aac|ogg|opus|wav|flac|mp4|webm)$/i;
+const NARRATION_ENTRY = /\.(?:smil|mp3|m4a|m4b|aac|ogg|opus|wav|flac)$/i;
+const AUDIO_ENTRY = /\.(?:mp3|m4a|m4b|aac|ogg|opus|wav|flac)$/i;
 const asArray = <T>(value: T | T[] | undefined): T[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 const invalid = (reason: string): never => {
   throw new BadRequestException({ code: 'UNSUPPORTED_TEXT_ONLY_EPUB', message: reason });
@@ -64,6 +66,18 @@ export async function readEpubEntry(entry: unzipper.File, maxBytes: number): Pro
   }
 }
 
+/** An entry the narration rewrite removes: an audio track or an overlay document, never video. */
+export const isNarrationEntry = (path: string): boolean => NARRATION_ENTRY.test(path);
+
+export interface DeliveryInspectionOptions {
+  /**
+   * Accept audiobook tracks that no media overlay plays, whether the manifest omits them or lists
+   * them without a SMIL reference. Only a source that is about to be rewritten may set this; the
+   * rewritten archive is inspected without it, which is how a track left behind is caught.
+   */
+  allowUnmappedNarration?: boolean;
+}
+
 // Judged by entry names alone, so it still answers for a package too malformed to inspect.
 export function hasMultimediaEntries(files: unzipper.File[]): boolean {
   return files.some((file) => {
@@ -88,7 +102,12 @@ export function validateEpubEntries(files: unzipper.File[], maxEntries: number):
   return entries;
 }
 
-export async function inspectDeliveryEpub(zip: unzipper.CentralDirectory, maxEntries: number, maxXmlBytes: number): Promise<boolean> {
+export async function inspectDeliveryEpub(
+  zip: unzipper.CentralDirectory,
+  maxEntries: number,
+  maxXmlBytes: number,
+  options: DeliveryInspectionOptions = {},
+): Promise<boolean> {
   const entries = validateEpubEntries(zip.files, maxEntries);
   const xml = async (key: string) => {
     const entry = entries.get(key);
@@ -137,8 +156,12 @@ export async function inspectDeliveryEpub(zip: unzipper.CentralDirectory, maxEnt
   const overlayItems = items.filter((item) => item['@_media-overlay']);
   const audioPaths = new Set(items.filter((item) => /^audio\//i.test(item['@_media-type'] ?? '')).map((item) => resolve(item['@_href'], opfKey)));
   const declared = new Set(items.map((item) => resolve(item['@_href'], opfKey)));
+  const tolerateUnmapped = options.allowUnmappedNarration === true && overlayItems.length > 0;
+  const undeclaredAudio: string[] = [];
   for (const key of entries.keys()) {
-    if (MULTIMEDIA_ENTRY.test(key) && !declared.has(key)) return invalid('Undeclared multimedia is unsupported');
+    if (!MULTIMEDIA_ENTRY.test(key) || declared.has(key)) continue;
+    if (!tolerateUnmapped || !isNarrationEntry(key)) return invalid('Undeclared multimedia is unsupported');
+    if (AUDIO_ENTRY.test(key)) undeclaredAudio.push(key);
   }
   const overlayAudio = new Set<string>();
   for (const item of overlayItems) {
@@ -180,11 +203,12 @@ export async function inspectDeliveryEpub(zip: unzipper.CentralDirectory, maxEnt
     for (const href of audio) overlayAudio.add(resolve(href, smilKey));
   }
   if ([...overlayAudio].some((key) => !audioPaths.has(key))) return invalid('Undeclared overlay audio is unsupported');
-  if ([...audioPaths].some((key) => !overlayAudio.has(key))) return invalid('Audio outside media overlays is unsupported');
+  if (!tolerateUnmapped && [...audioPaths].some((key) => !overlayAudio.has(key))) return invalid('Audio outside media overlays is unsupported');
+  const removableAudio = [...audioPaths, ...undeclaredAudio];
   for (const item of items.filter((item) => /(?:xhtml|svg|css)/i.test(item['@_media-type'] ?? ''))) {
     const content = (await readEpubEntry(entries.get(resolve(item['@_href'], opfKey))!, maxXmlBytes)).toString('utf8');
     if (/<(?:\w+:)?(?:audio|video|object|embed)\b/i.test(content)) return invalid('Embedded multimedia is unsupported');
-    for (const path of audioPaths) {
+    for (const path of removableAudio) {
       if (content.includes(posix.basename(path))) return invalid('Audio referenced outside media overlays');
     }
   }

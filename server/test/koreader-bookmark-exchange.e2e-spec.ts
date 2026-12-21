@@ -470,4 +470,16 @@ describe('KOReader bookmark exchange (e2e)', { timeout: 120_000 }, () => {
     });
     expect(response.statusCode).toBe(401);
   });
+
+  it('accepts a batch with a long Unicode dogear label and keeps the web title bounded', async () => {
+    const first = { datetime: '2026-06-05 10:00:00', pos: '/body/DocFragment[1]/body/p/text().4', note: 'Ordinary dogear' };
+    const truncated = '📚'.repeat(500);
+    const second = { datetime: '2026-06-05 10:00:01', pos: '/body/DocFragment[1]/body/p/text().6', note: truncated + 'a' };
+    const result = await exchange([{ hash: fileHash, keys: [], keysComplete: false, changes: [first, second] }], 'long-dogear-device');
+
+    expect(result.results[0]).toMatchObject({ accepted: 2, rejected: 0 });
+    expect(await listWebBookmarks()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ title: first.note }), expect.objectContaining({ title: truncated })]),
+    );
+  });
 });

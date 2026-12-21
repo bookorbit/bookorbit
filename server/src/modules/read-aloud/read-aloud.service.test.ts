@@ -209,6 +209,18 @@ describe('ReadAloudService.capability', () => {
 });
 
 describe('ReadAloudService.create', () => {
+  it('defaults to one encoding but accepts an explicitly selected alternate source', async () => {
+    const [epub, mp3] = sourceFiles();
+    const opus = { ...mp3!, id: 103, format: 'opus', absolutePath: '/library/novel/01.opus', filename: '01.opus' };
+    const { service, jobs } = makeService({ book: bookDetail({ files: [epub, opus, mp3] }) });
+    expect((await service.capability(12, OWNER)).audioFiles.map((file) => file.id)).toEqual([102]);
+    await service.create(12, new CreateReadAloudJobDto(), OWNER);
+    expect(jobs.findSourceFiles).toHaveBeenCalledWith(12, [101, 102]);
+    jobs.findSourceFiles.mockResolvedValue([epub, opus]);
+    await service.create(12, Object.assign(new CreateReadAloudJobDto(), { audioFileIds: [103] }), OWNER);
+    expect(jobs.findSourceFiles).toHaveBeenLastCalledWith(12, [101, 103]);
+  });
+
   it('stores the listening order, source hashes, and replace target', async () => {
     const { service, jobs } = makeService();
     jobs.findReadAlongFiles.mockResolvedValue([{ fileId: 300, filename: 'x', sizeBytes: 1, generatedByJobId: null }]);

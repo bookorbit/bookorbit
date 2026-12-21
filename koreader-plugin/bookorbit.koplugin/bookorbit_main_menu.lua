@@ -269,6 +269,10 @@ function MainMenu:menuBarIconEnabled()
     return self.settings.menu_bar_icon ~= false
 end
 
+function MainMenu:menuBarIconActive()
+    return require("bookorbit_menu_pin").tab
+end
+
 function MainMenu:menuBarIconPath()
     if not self.path then return nil end
     local path = self.path .. "/assets/bookorbit.tab.svg"
@@ -291,9 +295,9 @@ end
 function MainMenu:setMenuBarIconEnabled(enabled)
     self.settings.menu_bar_icon = enabled == true
     G_reader_settings:flush()
-    require("bookorbit_menu_pin").refresh(enabled == true)
-    -- The menu rebuilds from the rewritten order the next time it opens.
-    if self.ui and self.ui.menu then self.ui.menu.tab_item_table = nil end
+    if self:menuBarIconActive() ~= self:menuBarIconEnabled() then
+        UIManager:askForRestart()
+    end
 end
 
 local function closeKOReaderMenu(ui)
@@ -366,7 +370,7 @@ function MainMenu:addToMainMenu(menu_items)
         sorting_hint = "tools",
         sub_item_table = items,
     }
-    if self:menuBarIconEnabled() then
+    if self:menuBarIconActive() then
         -- A tab that acts as a button, like the reader's file browser tab.
         -- BookOrbitMenuPin lists it in KOReader's menu bar order.
         menu_items.bookorbit_tab = {

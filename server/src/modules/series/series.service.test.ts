@@ -1,5 +1,5 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { EMPTY_CONTENT_FILTER_RULES, type SeriesKind } from '@bookorbit/types';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { EMPTY_CONTENT_FILTER_RULES, Permission, type SeriesKind } from '@bookorbit/types';
 
 import { SeriesService } from './series.service';
 import type { SeriesMemberRow } from './series.repository';
@@ -56,6 +56,12 @@ describe('SeriesService', () => {
     findBookIds: vi.fn(),
     findNextReadableBook: vi.fn(),
     countSeries: vi.fn(),
+    findLadderRows: vi.fn(),
+    findMemberLibraryIds: vi.fn(),
+    findSortNameRow: vi.fn(),
+    findMemberLanguages: vi.fn(),
+    setSortName: vi.fn(),
+    buildVisibleBooksWhere: vi.fn(),
   };
 
   const bookReadService = {
@@ -65,6 +71,15 @@ describe('SeriesService', () => {
 
   const libraryService = {
     findAccessibleLibraryIds: vi.fn(),
+    findEditableLibraryIds: vi.fn(),
+  };
+
+  const userPreferences = {
+    getTitleOrderMode: vi.fn(),
+  };
+
+  const bookChanges = {
+    notify: vi.fn(),
   };
 
   const coverStore = {
@@ -85,8 +100,19 @@ describe('SeriesService', () => {
     magazineService.findPageIssues.mockResolvedValue({ latestIssue: null, readingIssue: null });
     coverStore.enrichCardFaces.mockResolvedValue(undefined);
     coverStore.versionsFor.mockResolvedValue(new Map());
-    service = new SeriesService(seriesRepo as any, bookReadService as any, libraryService as any, coverStore as any, magazineService as any);
+    service = new SeriesService(
+      seriesRepo as any,
+      bookReadService as any,
+      libraryService as any,
+      coverStore as any,
+      magazineService as any,
+      userPreferences as any,
+      bookChanges as any,
+    );
     libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
+    libraryService.findEditableLibraryIds.mockResolvedValue([1, 2]);
+    seriesRepo.findMemberLibraryIds.mockResolvedValue([]);
+    userPreferences.getTitleOrderMode.mockResolvedValue('library');
   });
 
   describe('countByKind', () => {
@@ -103,6 +129,52 @@ describe('SeriesService', () => {
 
       await expect(service.countByKind(reqUser())).resolves.toEqual({ books: 0, periodicals: 0 });
       expect(seriesRepo.countSeries).toHaveBeenCalledWith({ libraryIds: [], contentFilters: undefined });
+    });
+  });
+
+  describe('findLadders', () => {
+    const member = (bookId: number, seriesIndex: string, status: string | null): SeriesMemberRow => ({
+      bookId,
+      seriesIndex,
+      title: null,
+      status,
+      unit: 'issue',
+      volumeIndex: null,
+    });
+
+    it('answers in the order asked for, with the missing numbers in place and the next book named', async () => {
+      seriesRepo.findLadderRows.mockResolvedValue([
+        { id: 1, name: 'One', expectedBookCount: null, members: [member(1, '1', 'read')], membersTruncated: false },
+        {
+          id: 2,
+          name: 'Two',
+          expectedBookCount: null,
+          members: [member(5, '11', 'read'), member(6, '12', 'reading'), member(7, '14', null)],
+          membersTruncated: false,
+        },
+      ]);
+
+      const ladders = await service.findLadders(reqUser(), [1, 2], [2, 3, 1], 100);
+
+      expect(seriesRepo.findLadderRows).toHaveBeenCalledWith({ seriesIds: [2, 3, 1], userId: 7, libraryIds: [1, 2], contentFilters: undefined });
+      expect(ladders.map((ladder) => ladder.seriesId)).toEqual([2, 1]);
+      expect(ladders[0]).toMatchObject({ name: 'Two', unit: 'issue', nextBookId: 6, ownedCount: 3, finishedCount: 1, missingCount: 1 });
+      expect(ladders[0]!.slots.map((slot) => [slot.index, slot.bookId])).toEqual([
+        [11, 5],
+        [12, 6],
+        [13, null],
+        [14, 7],
+      ]);
+      expect(ladders[1]!.nextBookId).toBeNull();
+    });
+
+    it('stops at the slot limit', async () => {
+      const members = Array.from({ length: 10 }, (_, index) => member(index + 1, String(index + 1), null));
+      seriesRepo.findLadderRows.mockResolvedValue([{ id: 1, name: 'One', expectedBookCount: null, members, membersTruncated: false }]);
+
+      const [ladder] = await service.findLadders(reqUser(), [1], [1], 4);
+
+      expect(ladder!.slots).toHaveLength(4);
     });
   });
 
@@ -704,6 +776,28 @@ describe('SeriesService', () => {
       expect(result.seriesInfo.bookCount).toBe(0);
       expect(result.seriesInfo.ownedVolumeCount).toBe(0);
       expect(result.seriesInfo.readVolumeCount).toBe(0);
+      expect(result.seriesInfo.canEditSortName).toBe(false);
+    });
+
+    it('reports canEditSortName in empty state when the user may edit every member library', async () => {
+      seriesRepo.findDetail.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        id: 42,
+        name: 'The Expanse',
+        sortName: 'Expanse, The',
+        sortNameSource: 'auto',
+        bookCount: 2,
+        readCount: 0,
+        authors: [],
+        indices: [],
+      });
+      seriesRepo.findMemberLanguages.mockResolvedValue([{ language: 'en', count: 2 }]);
+      seriesRepo.findMemberLibraryIds.mockResolvedValue([1]);
+      libraryService.findEditableLibraryIds.mockResolvedValue([1, 2]);
+
+      const editor = { ...reqUser(), permissions: [Permission.LibraryEditMetadata] };
+      const result = await service.findBooks(editor, 42, { libraryId: 2 });
+
+      expect(result.seriesInfo.canEditSortName).toBe(true);
     });
 
     it('throws 404 when series does not exist in any library', async () => {
@@ -1164,6 +1258,192 @@ describe('SeriesService', () => {
       seriesRepo.findNextReadableBook.mockResolvedValue({ ...row, format: null });
 
       await expect(service.findNextBook(reqUser(), 42, 90, {})).resolves.toEqual({ next: null });
+    });
+  });
+
+  describe('title order', () => {
+    it.each(['library', 'original'] as const)('lists series in the reader %s order', async (mode) => {
+      userPreferences.getTitleOrderMode.mockResolvedValue(mode);
+      seriesRepo.findPage.mockResolvedValue({ items: [], total: 0, facets: EMPTY_FACETS, page: 0, size: 50 });
+
+      await service.findAll(reqUser(9), { sort: 'name' });
+
+      expect(userPreferences.getTitleOrderMode).toHaveBeenCalledWith(9);
+      expect(seriesRepo.findPage).toHaveBeenCalledWith(expect.objectContaining({ titleOrder: mode }));
+    });
+
+    it('reads the mode for a series listing even when the sort is not by name, since names break its ties', async () => {
+      seriesRepo.findPage.mockResolvedValue({ items: [], total: 0, facets: EMPTY_FACETS, page: 0, size: 50 });
+
+      await service.findAll(reqUser(), { sort: 'bookCount' });
+
+      expect(seriesRepo.findPage).toHaveBeenCalledWith(expect.objectContaining({ titleOrder: 'library' }));
+    });
+
+    it('orders the books of a series by the reader mode only when sorting by title', async () => {
+      seriesRepo.findDetail.mockResolvedValue({
+        id: 42,
+        name: 'Test',
+        sortNameSource: 'manual',
+        bookCount: 0,
+        readCount: 0,
+        authors: [],
+        indices: [],
+      });
+      seriesRepo.findBookIds.mockResolvedValue({ bookIds: [], total: 0 });
+      userPreferences.getTitleOrderMode.mockResolvedValue('original');
+
+      await service.findBooks(reqUser(), 42, { sort: 'title' });
+      expect(seriesRepo.findBookIds).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'title', titleOrder: 'original' }));
+
+      userPreferences.getTitleOrderMode.mockClear();
+      await service.findBooks(reqUser(), 42, { sort: 'seriesIndex' });
+      expect(userPreferences.getTitleOrderMode).not.toHaveBeenCalled();
+      expect(seriesRepo.findBookIds.mock.calls.at(-1)![0]).not.toHaveProperty('titleOrder');
+    });
+  });
+
+  describe('series sort name in the detail payload', () => {
+    const detail = (overrides: Record<string, unknown>) => ({
+      id: 42,
+      name: 'The Hobbit',
+      sortName: 'Hobbit, The',
+      sortNameSource: 'auto',
+      bookCount: 0,
+      readCount: 0,
+      authors: [],
+      indices: [],
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      seriesRepo.findBookIds.mockResolvedValue({ bookIds: [], total: 0 });
+    });
+
+    it('names the generation language while the Sort Name is automatic', async () => {
+      seriesRepo.findDetail.mockResolvedValue(detail({}));
+      seriesRepo.findMemberLanguages.mockResolvedValue(['en', 'en', 'de']);
+
+      const { seriesInfo } = await service.findBooks(reqUser(), 42, {});
+
+      expect(seriesRepo.findMemberLanguages).toHaveBeenCalledWith(42);
+      expect(seriesInfo).toMatchObject({ sortName: 'Hobbit, The', sortNameSource: 'auto', sortNameLanguage: 'en' });
+    });
+
+    it('reports no language, and reads none, for an edited or imported Sort Name', async () => {
+      seriesRepo.findDetail.mockResolvedValue(detail({ sortNameSource: 'manual' }));
+
+      const { seriesInfo } = await service.findBooks(reqUser(), 42, {});
+
+      expect(seriesRepo.findMemberLanguages).not.toHaveBeenCalled();
+      expect(seriesInfo).toMatchObject({ sortName: 'Hobbit, The', sortNameSource: 'manual', sortNameLanguage: null });
+    });
+
+    it('falls back to the name when no Sort Name is stored', async () => {
+      seriesRepo.findDetail.mockResolvedValue(detail({ sortName: null, sortNameSource: 'embedded' }));
+
+      const { seriesInfo } = await service.findBooks(reqUser(), 42, {});
+
+      expect(seriesInfo).toMatchObject({ sortName: 'The Hobbit', sortNameSource: 'embedded', sortNameLanguage: null });
+    });
+  });
+
+  describe('updateSortName', () => {
+    const editor = { ...reqUser(), permissions: [Permission.LibraryEditMetadata] };
+    const visibleWhere = { visible: true };
+    const stored = (overrides: Record<string, unknown> = {}) => ({
+      id: 42,
+      name: 'The Hobbit',
+      sortName: 'Hobbit Saga, The',
+      sortNameSource: 'manual',
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      seriesRepo.buildVisibleBooksWhere.mockReturnValue(visibleWhere);
+      seriesRepo.findMemberLibraryIds.mockResolvedValue([1, 2]);
+      seriesRepo.findSortNameRow.mockResolvedValue(stored());
+      seriesRepo.setSortName.mockResolvedValue(undefined);
+      seriesRepo.findMemberLanguages.mockResolvedValue(['en']);
+    });
+
+    it('sets a manual Sort Name, announces it and answers with the stored value', async () => {
+      const result = await service.updateSortName(editor, 42, { sortName: 'Hobbit Saga, The' });
+
+      expect(seriesRepo.setSortName).toHaveBeenCalledWith(42, 'Hobbit Saga, The');
+      expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ everyone: true });
+      expect(result).toEqual({ sortName: 'Hobbit Saga, The', sortNameSource: 'manual', sortNameLanguage: null });
+    });
+
+    it('returns the series to automatic for null and names the language that generated it', async () => {
+      seriesRepo.findSortNameRow.mockResolvedValue(stored({ sortName: 'Hobbit, The', sortNameSource: 'auto' }));
+
+      const result = await service.updateSortName(editor, 42, { sortName: null });
+
+      expect(seriesRepo.setSortName).toHaveBeenCalledWith(42, null);
+      expect(result).toEqual({ sortName: 'Hobbit, The', sortNameSource: 'auto', sortNameLanguage: 'en' });
+      expect(bookChanges.notify).toHaveBeenCalledOnce();
+    });
+
+    it('checks the series against the books this reader can see', async () => {
+      await service.updateSortName(editor, 42, { sortName: 'X' });
+
+      expect(seriesRepo.buildVisibleBooksWhere).toHaveBeenCalledWith([1, 2], undefined);
+      expect(seriesRepo.findMemberLibraryIds).toHaveBeenNthCalledWith(1, 42, visibleWhere);
+      expect(seriesRepo.findMemberLibraryIds).toHaveBeenNthCalledWith(2, 42);
+    });
+
+    it('applies the content filters of a reader who is not a superuser', async () => {
+      const filtered = { ...editor, contentFilters: EMPTY_CONTENT_FILTER_RULES };
+
+      await service.updateSortName(filtered as any, 42, { sortName: 'X' });
+
+      expect(seriesRepo.buildVisibleBooksWhere).toHaveBeenCalledWith([1, 2], EMPTY_CONTENT_FILTER_RULES);
+    });
+
+    it('refuses with 403 when any library holding a member is not one the reader may edit', async () => {
+      libraryService.findEditableLibraryIds.mockResolvedValue([1]);
+
+      await expect(service.updateSortName(editor, 42, { sortName: 'X' })).rejects.toBeInstanceOf(ForbiddenException);
+      expect(seriesRepo.setSortName).not.toHaveBeenCalled();
+      expect(bookChanges.notify).not.toHaveBeenCalled();
+    });
+
+    it('refuses when a member sits in a library the reader cannot even see, without naming it', async () => {
+      seriesRepo.findMemberLibraryIds.mockResolvedValueOnce([1]).mockResolvedValueOnce([1, 99]);
+
+      const error = await service.updateSortName(editor, 42, { sortName: 'X' }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect((error as ForbiddenException).message).not.toMatch(/99/);
+      expect(seriesRepo.setSortName).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for a series that does not exist', async () => {
+      seriesRepo.findMemberLibraryIds.mockResolvedValue([]);
+
+      await expect(service.updateSortName(editor, 404, { sortName: 'X' })).rejects.toBeInstanceOf(NotFoundException);
+      expect(seriesRepo.setSortName).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for a series none of whose books the reader can see, even in a library they could edit', async () => {
+      seriesRepo.findMemberLibraryIds.mockResolvedValueOnce([]);
+
+      await expect(service.updateSortName(editor, 42, { sortName: 'X' })).rejects.toBeInstanceOf(NotFoundException);
+      expect(seriesRepo.setSortName).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 without querying when the reader has no library access', async () => {
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([]);
+
+      await expect(service.updateSortName(editor, 42, { sortName: 'X' })).rejects.toBeInstanceOf(NotFoundException);
+      expect(seriesRepo.findMemberLibraryIds).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 when the series is gone by the time the stored value is read', async () => {
+      seriesRepo.findSortNameRow.mockResolvedValue(null);
+
+      await expect(service.updateSortName(editor, 42, { sortName: 'X' })).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 });

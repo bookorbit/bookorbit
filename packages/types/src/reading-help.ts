@@ -11,17 +11,18 @@
  * - `description`: the same question for an entry in the app's lists of people, places and terms.
  * - `recap-note`: a few sentences on one piece of text the reader has read.
  * - `recap-stop`: where the reader stopped, from the last stretch read word for word.
+ * - `recap-beat`: the one turn of the story in a stretch the reader has read, as a single short line.
  * - `question`: a question the reader typed about the story so far, from passages that bear on it
  *   and, optionally, notes on earlier pages. Only sent to a server listing `reading-help-questions`.
  */
-export const READING_HELP_KINDS = ["term", "description", "recap-note", "recap-stop", "question"] as const;
+export const READING_HELP_KINDS = ["term", "description", "recap-note", "recap-stop", "recap-beat", "question"] as const;
 export type ReadingHelpKind = (typeof READING_HELP_KINDS)[number];
 
 /** For `term`: the whole book so far, or the chapter on screen. */
 export const READING_HELP_SCOPES = ["book", "chapter"] as const;
 export type ReadingHelpScope = (typeof READING_HELP_SCOPES)[number];
 
-/** Most passages one request carries. `recap-note` and `recap-stop` carry exactly one. */
+/** Most passages one request carries. The `recap-` kinds carry exactly one. */
 export const READING_HELP_MAX_PASSAGES = 24;
 /** Longest single passage, in characters. */
 export const READING_HELP_MAX_PASSAGE_LENGTH = 12_000;

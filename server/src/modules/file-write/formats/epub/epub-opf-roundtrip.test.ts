@@ -194,9 +194,16 @@ describe('EPUB package metadata round trip', () => {
     const filePath = await writeEpub(PACKAGES[0]);
     const before = await metadataOf(filePath);
 
-    await write(filePath, { ...(await scan(filePath)), title: 'A New Title' });
+    await write(filePath, { ...(await scan(filePath)), title: 'A New Title', sortTitle: 'A New Title' });
 
-    expect(await metadataOf(filePath)).toEqual(['<dc:title>A New Title', ...before.filter((element) => element !== '<dc:title>Little Nemo')]);
+    expect(await metadataOf(filePath)).toEqual([
+      '<dc:title>A New Title',
+      ...before
+        .filter((element) => element !== '<dc:title>Little Nemo')
+        .map((element) =>
+          element.startsWith('<meta name="calibre:title_sort"') ? '<meta name="calibre:title_sort" content="A New Title">' : element,
+        ),
+    ]);
   });
 
   it('changes nothing but the edited title in an EPUB 3', async () => {
@@ -204,11 +211,12 @@ describe('EPUB package metadata round trip', () => {
     const before = await metadataOf(filePath);
     const ofOldTitle = (element: string) => /id="(title|collection)"|refines="#(title|collection)"/.test(element);
 
-    await write(filePath, { ...(await scan(filePath)), title: 'A New Title' });
+    await write(filePath, { ...(await scan(filePath)), title: 'A New Title', sortTitle: 'A New Title' });
 
     expect(await metadataOf(filePath)).toEqual([
       '<dc:title id="t-main">A New Title',
       '<meta refines="#t-main" property="title-type">main',
+      '<meta refines="#t-main" property="file-as">A New Title',
       ...before.filter((element) => !ofOldTitle(element)),
     ]);
   });
@@ -279,5 +287,97 @@ describe('EPUB package metadata round trip', () => {
     const refined = first.flatMap((element) => / refines="#([^"]+)"/.exec(element)?.[1] ?? []);
     expect(new Set(ids).size).toBe(ids.length);
     expect(refined.filter((id) => !ids.includes(id))).toEqual([]);
+  });
+});
+
+describe('EPUB Sort Title round trip', () => {
+  const manual: Pick<BookWritePayload, 'sortTitleSource'> = { sortTitleSource: 'manual' };
+
+  it.each(PACKAGES)('reads back the Sort Title it wrote into an EPUB $version', async (source) => {
+    const filePath = await writeEpub(source);
+
+    await write(filePath, { ...(await scan(filePath)), sortTitle: 'Nemo, Little', ...manual });
+
+    expect((await scan(filePath)).sortTitle).toBe('Nemo, Little');
+    expect(await new EpubFormatExtractor().extract(filePath, { cover: false })).toMatchObject({
+      title: expect.any(String),
+      sortTitle: 'Nemo, Little',
+    });
+  });
+
+  it.each(PACKAGES)('stays the same on the next save of an EPUB $version, with nothing duplicated', async (source) => {
+    const filePath = await writeEpub(source);
+    await write(filePath, { ...(await scan(filePath)), sortTitle: 'Nemo, Little', ...manual });
+    const first = await metadataOf(filePath);
+
+    await write(filePath, { ...(await scan(filePath)), sortTitle: 'Nemo, Little', ...manual });
+
+    expect(await metadataOf(filePath)).toEqual(first);
+    expect(first.filter((element) => /title_sort|property="file-as">Nemo, Little/.test(element))).toHaveLength(1);
+  });
+
+  it('keeps every other refinement of the EPUB 3 title when it replaces the Sort Title', async () => {
+    const filePath = await writeEpub(PACKAGES[1]);
+    const before = await metadataOf(filePath);
+
+    await write(filePath, { ...(await scan(filePath)), sortTitle: 'Nemo, The Little', ...manual });
+
+    const after = await metadataOf(filePath);
+    expect(after.filter((element) => element.includes('refines="#title"'))).toEqual([
+      '<meta refines="#title" property="title-type">main',
+      '<meta refines="#title" property="display-seq">1',
+      '<meta refines="#title" property="file-as">Nemo, The Little',
+    ]);
+    expect(after.filter((element) => !element.includes('refines="#title"'))).toEqual(
+      before.filter((element) => !element.includes('refines="#title"')),
+    );
+  });
+
+  it('writes both forms into an EPUB 3 whose title has no id and carries no Sort Title', async () => {
+    const filePath = await writeEpub({
+      version: '3.0',
+      uid: 'pub-id',
+      metadata: '<dc:identifier id="pub-id">urn:uuid:abc</dc:identifier><dc:title xml:lang="en">The Hobbit</dc:title><dc:language>en</dc:language>',
+    });
+
+    await write(filePath, { title: 'The Hobbit', sortTitle: 'Hobbit, The', sortTitleSource: 'auto', language: 'en' });
+
+    expect(await metadataOf(filePath)).toEqual(
+      expect.arrayContaining([
+        '<meta name="calibre:title_sort" content="Hobbit, The">',
+        '<dc:title xml:lang="en" id="t-main">The Hobbit',
+        '<meta refines="#t-main" property="file-as">Hobbit, The',
+      ]),
+    );
+    expect((await scan(filePath)).sortTitle).toBe('Hobbit, The');
+  });
+
+  it('does not overwrite a Sort Title the file carries when the stored one is automatic', async () => {
+    const filePath = await writeEpub(PACKAGES[1]);
+    const before = await metadataOf(filePath);
+
+    await write(filePath, { ...(await scan(filePath)), sortTitle: 'Nemo, The Little', sortTitleSource: 'auto' });
+
+    expect(await metadataOf(filePath)).toEqual(before);
+    expect((await scan(filePath)).sortTitle).toBe('Little Nemo, The');
+  });
+
+  it('writes an embedded Sort Title over the file own', async () => {
+    const filePath = await writeEpub(PACKAGES[0]);
+
+    await write(filePath, { ...(await scan(filePath)), sortTitle: 'Nemo, Little', sortTitleSource: 'embedded' });
+
+    expect((await scan(filePath)).sortTitle).toBe('Nemo, Little');
+  });
+
+  it.each(PACKAGES)('leaves the Sort Title of an EPUB $version alone when the stored one is blank', async (source) => {
+    const filePath = await writeEpub(source);
+    const before = await metadataOf(filePath);
+
+    await write(filePath, { ...(await scan(filePath)), sortTitle: '  ', sortTitleSource: 'manual' });
+    expect(await metadataOf(filePath)).toEqual(before);
+
+    await write(filePath, { ...(await scan(filePath)), sortTitle: null, sortTitleSource: 'manual' });
+    expect(await metadataOf(filePath)).toEqual(before);
   });
 });

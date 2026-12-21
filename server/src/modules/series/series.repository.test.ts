@@ -300,6 +300,55 @@ describe('SeriesRepository', () => {
     });
   });
 
+  describe('findPage title order', () => {
+    const render = (value: unknown) => new PgDialect().sqlToQuery(value as SQL).sql;
+    const orderOf = (chain: Record<string, unknown>) => (chain.orderBy as ReturnType<typeof vi.fn>).mock.calls[0]!.map(render);
+
+    async function orderFor(params: Partial<Parameters<SeriesRepository['findPage']>[0]>) {
+      const { select, dataChain } = makeFindPageDb([{ ...NO_FACETS }], []);
+      db.select = select;
+      stubPageHelpers(repo);
+      await repo.findPage({ ...BASE_PARAMS, ...params });
+      return orderOf(dataChain);
+    }
+
+    it.each([
+      ['library' as const, '"book_series"."sort_name_key"'],
+      ['original' as const, '"book_series"."name_key"'],
+    ])('sorts by name on the %s key, bytewise, nulls last, ending on the id', async (titleOrder, column) => {
+      expect(await orderFor({ titleOrder, order: 'asc' })).toEqual([`${column} COLLATE "C" ASC NULLS LAST`, '"book_series"."id" asc']);
+      expect(await orderFor({ titleOrder, order: 'desc' })).toEqual([`${column} COLLATE "C" DESC NULLS LAST`, '"book_series"."id" asc']);
+    });
+
+    it('files series under their Sort Name when the mode is not known, as Library Order is the default', async () => {
+      expect(await orderFor({})).toEqual(['"book_series"."sort_name_key" COLLATE "C" ASC NULLS LAST', '"book_series"."id" asc']);
+    });
+
+    it.each([
+      ['library' as const, '"book_series"."sort_name_key"'],
+      ['original' as const, '"book_series"."name_key"'],
+    ])('breaks the ties of every other sort on the %s key before the id', async (titleOrder, column) => {
+      for (const sort of ['bookCount', 'lastAddedAt', 'readProgress', 'latestIssue'] as const) {
+        expect((await orderFor({ titleOrder, sort })).slice(-2)).toEqual([`${column} COLLATE "C" ASC NULLS LAST`, '"book_series"."id" asc']);
+      }
+    });
+
+    it('keeps relevance leading and orders only the ties of a search by name', async () => {
+      const order = await orderFor({ titleOrder: 'original', sort: 'relevance', order: 'desc', q: 'dune' });
+
+      expect(order[0]).toContain('similarity(');
+      expect(order[0]).toContain(' desc');
+      expect(order.slice(-2)).toEqual(['"book_series"."name_key" COLLATE "C" ASC NULLS LAST', '"book_series"."id" asc']);
+    });
+
+    it('orders an empty search by name alone', async () => {
+      expect(await orderFor({ titleOrder: 'library', sort: 'relevance' })).toEqual([
+        '"book_series"."sort_name_key" COLLATE "C" ASC NULLS LAST',
+        '"book_series"."id" asc',
+      ]);
+    });
+  });
+
   describe('findPage over magazines', () => {
     const row = (id: number, kind: string, years: { firstYear: number | null; lastYear: number | null }) => ({
       id,
@@ -411,6 +460,18 @@ describe('SeriesRepository', () => {
       expect(result).toBeNull();
     });
 
+    it('carries the stored Sort Name and where it came from', async () => {
+      const mainChain = makeChain([{ id: 42, name: 'The Hobbit', sortName: 'Hobbit, The', sortNameSource: 'auto', bookCount: 1, readCount: 0 }]);
+      db.select.mockReturnValueOnce(mainChain).mockReturnValueOnce(makeChain([]));
+      vi.spyOn(repo as never, 'fetchAuthorsForSeries').mockResolvedValue(new Map());
+
+      await expect(repo.findDetail({ seriesId: 42, userId: 7, libraryIds: [1] })).resolves.toMatchObject({
+        sortName: 'Hobbit, The',
+        sortNameSource: 'auto',
+      });
+      expect((mainChain.groupBy as ReturnType<typeof vi.fn>).mock.calls[0]).toHaveLength(6);
+    });
+
     it('returns detail row with authors and indices when series is found', async () => {
       const mainChain = makeChain([{ id: 42, name: 'Dune', bookCount: 6, readCount: 2 }]);
       const membersChain = makeChain([
@@ -479,6 +540,9 @@ describe('SeriesRepository', () => {
   });
 
   describe('findBookIds', () => {
+    const render = (value: unknown) => new PgDialect().sqlToQuery(value as SQL);
+    const orderOf = (chain: Record<string, unknown>) => (chain.orderBy as ReturnType<typeof vi.fn>).mock.calls[0]!.map((term) => render(term).sql);
+
     const BOOK_PARAMS = {
       seriesId: 42,
       kind: 'books' as const,
@@ -532,6 +596,44 @@ describe('SeriesRepository', () => {
       expect(dataChain.orderBy).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ['library' as const, 'asc' as const, '"book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST'],
+      ['library' as const, 'desc' as const, '"book_metadata"."sort_title_key" COLLATE "C" DESC NULLS LAST'],
+      ['original' as const, 'asc' as const, '"book_metadata"."title_key" COLLATE "C" ASC NULLS LAST'],
+      ['original' as const, 'desc' as const, '"book_metadata"."title_key" COLLATE "C" DESC NULLS LAST'],
+    ])('orders a title sort by the %s key %s, then by id', async (titleOrder, order, expected) => {
+      const dataChain = makeChain([]);
+      db.select.mockReturnValueOnce(dataChain).mockReturnValueOnce(makeChain([{ total: 0 }]));
+
+      await repo.findBookIds({ ...BOOK_PARAMS, sort: 'title', order, titleOrder });
+
+      expect(orderOf(dataChain)).toEqual([expected, '"books"."id" asc']);
+    });
+
+    it('files a title sort under the Sort Title when no mode is given', async () => {
+      const dataChain = makeChain([]);
+      db.select.mockReturnValueOnce(dataChain).mockReturnValueOnce(makeChain([{ total: 0 }]));
+
+      await repo.findBookIds({ ...BOOK_PARAMS, sort: 'title' });
+
+      expect(orderOf(dataChain)[0]).toBe('"book_metadata"."sort_title_key" COLLATE "C" ASC NULLS LAST');
+    });
+
+    it('leaves the series position order alone whatever the mode', async () => {
+      const [library, original] = [makeChain([]), makeChain([])];
+      db.select
+        .mockReturnValueOnce(library)
+        .mockReturnValueOnce(makeChain([{ total: 0 }]))
+        .mockReturnValueOnce(original)
+        .mockReturnValueOnce(makeChain([{ total: 0 }]));
+
+      await repo.findBookIds({ ...BOOK_PARAMS, titleOrder: 'library' });
+      await repo.findBookIds({ ...BOOK_PARAMS, titleOrder: 'original' });
+
+      expect(orderOf(library)).toEqual(orderOf(original));
+      expect(orderOf(library).join(' ')).not.toContain('_key');
+    });
+
     it('sorts by addedAt when sort is addedAt', async () => {
       const dataChain = makeChain([{ id: 5 }]);
       const countChain = makeChain([{ total: 1 }]);
@@ -562,9 +664,6 @@ describe('SeriesRepository', () => {
       expect(typeof result.total).toBe('number');
       expect(result.total).toBe(42);
     });
-
-    const render = (value: unknown) => new PgDialect().sqlToQuery(value as SQL);
-    const orderOf = (chain: Record<string, unknown>) => (chain.orderBy as ReturnType<typeof vi.fn>).mock.calls[0]!.map((term) => render(term).sql);
 
     it.each([
       [
@@ -683,6 +782,66 @@ describe('SeriesRepository', () => {
 
       expect(result).toBeNull();
       expect(db.select).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('series Sort Name writes', () => {
+    it('reads the libraries holding a member, narrowed to what the reader may see when asked', async () => {
+      const chain = makeChain([{ libraryId: 3 }, { libraryId: 5 }]);
+      db.select = vi.fn();
+      (db as unknown as { selectDistinct: unknown }).selectDistinct = vi.fn().mockReturnValue(chain);
+      const visible = { visible: true } as unknown as SQL;
+
+      await expect(repo.findMemberLibraryIds(42, visible)).resolves.toEqual([3, 5]);
+      expect(chain.where).toHaveBeenCalledOnce();
+    });
+
+    it('finds nothing for a series with no member', async () => {
+      (db as unknown as { selectDistinct: unknown }).selectDistinct = vi.fn().mockReturnValue(makeChain([]));
+
+      await expect(repo.findMemberLibraryIds(42)).resolves.toEqual([]);
+    });
+
+    it('reads the stored Sort Name row, or null for an unknown series', async () => {
+      db.select.mockReturnValueOnce(makeChain([{ id: 42, name: 'X', sortName: null, sortNameSource: 'auto' }])).mockReturnValueOnce(makeChain([]));
+
+      await expect(repo.findSortNameRow(42)).resolves.toEqual({ id: 42, name: 'X', sortName: null, sortNameSource: 'auto' });
+      await expect(repo.findSortNameRow(43)).resolves.toBeNull();
+    });
+
+    it('writes a manual Sort Name inside one transaction through the shared helper', async () => {
+      const executed: string[] = [];
+      const tx = {
+        execute: vi.fn((query: SQL) => {
+          executed.push(new PgDialect().sqlToQuery(query).sql);
+          return Promise.resolve({ rows: [], rowCount: 1 });
+        }),
+      };
+      (db as unknown as { transaction: unknown }).transaction = vi.fn((work: (tx: unknown) => Promise<unknown>) => work(tx));
+
+      await repo.setSortName(42, '  Hobbit Saga, The ');
+
+      expect(db.transaction).toHaveBeenCalledOnce();
+      expect(executed).toHaveLength(1);
+      expect(executed[0]).toContain('UPDATE book_series');
+      expect(executed[0]).toContain("sort_name_source = 'manual'");
+    });
+
+    it('returns the series to automatic for a blank value and regenerates the name in the same transaction', async () => {
+      const executed: string[] = [];
+      const tx = {
+        execute: vi.fn((query: SQL) => {
+          executed.push(new PgDialect().sqlToQuery(query).sql);
+          return Promise.resolve({ rows: [], rowCount: 0 });
+        }),
+      };
+      (db as unknown as { transaction: unknown }).transaction = vi.fn((work: (tx: unknown) => Promise<unknown>) => work(tx));
+
+      await repo.setSortName(42, null);
+
+      expect(executed[0]).toContain("sort_name_source = 'auto'");
+      expect(executed[0]).toContain('sort_name = NULL');
+      expect(executed.length).toBeGreaterThan(1);
     });
   });
 });

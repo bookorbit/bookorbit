@@ -52,7 +52,7 @@ export class GoodreadsProvider implements IdentifiableProvider {
   private readonly logger = new Logger(GoodreadsProvider.name);
 
   readonly cache: ProviderCacheSpec<MetadataSearchParams> = {
-    version: 1,
+    version: 2,
     trustEmpty: false,
     context: async () => providerCacheContext((await this.providerConfig.getConfig()).goodreads.enabled),
     // An ISBN picks the query, but title and author still rank what autocomplete returns for it.
@@ -497,3 +497,11 @@ function normalizeSearchText(value: string): string {
 function tokenizeSearchText(value: string): string[] {
   return value.split(' ').filter((token) => token.length > 1);
 }
+
+// Discovery asks the same site and must look and back off the same way.
+export {
+  HEADERS as GOODREADS_HTML_HEADERS,
+  JSON_HEADERS as GOODREADS_JSON_HEADERS,
+  blockedError as goodreadsBlockedError,
+  isWafChallenge as isGoodreadsWafChallenge,
+};

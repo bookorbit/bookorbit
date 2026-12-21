@@ -23,7 +23,7 @@ interface FieldSpec {
 }
 
 export const BOOK_MERGE_FIELD_SPECS: Record<BookMergeField, FieldSpec> = {
-  title: { columns: ['title'], locks: ['title'] },
+  title: { columns: ['title'], carries: ['sortTitle', 'sortTitleSource', 'sortTitleRulesVersion'], locks: ['title'] },
   subtitle: { columns: ['subtitle'], locks: ['subtitle'] },
   authors: { columns: [], locks: ['authors'] },
   description: { columns: ['description'], locks: ['description'] },

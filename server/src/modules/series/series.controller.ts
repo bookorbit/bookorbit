@@ -8,6 +8,7 @@ import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { ListIssueDatesDto, SeriesYearsDto, UpdateIssueDatesDto } from './dto/issue-dates.dto';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
+import { UpdateSeriesSortNameDto } from './dto/update-series-sort-name.dto';
 import { MagazineService } from './magazine.service';
 import { SeriesService } from './series.service';
 
@@ -44,6 +45,12 @@ export class SeriesController {
   @RequirePermission(Permission.LibraryEditMetadata)
   updateIssueDates(@CurrentUser() user: RequestUser, @Param('seriesId', ParseIntPipe) seriesId: number, @Body() dto: UpdateIssueDatesDto) {
     return this.magazineService.updateIssueDates(user, seriesId, dto);
+  }
+
+  @Put(':seriesId/sort-name')
+  @RequirePermission(Permission.LibraryEditMetadata)
+  updateSortName(@CurrentUser() user: RequestUser, @Param('seriesId', ParseIntPipe) seriesId: number, @Body() dto: UpdateSeriesSortNameDto) {
+    return this.seriesService.updateSortName(user, seriesId, dto);
   }
 
   @Get(':seriesId/books')

@@ -335,23 +335,43 @@ describe('BulkEditMetadataDialog', () => {
       expect(fields).toEqual({ editionName: { value: 'Full Cast' }, originalPublishedYear: { value: 1965 } })
     })
 
-    it('holds Apply back for a first published year the server cannot store', async () => {
+    it.each(['0', '2201'])('holds Apply back for a first published year of %s, which the server cannot store', async (year) => {
       const wrapper = mountDialog()
       await wrapper
         .findAll('button')
         .find((b) => b.text() === 'First published')!
         .trigger('click')
       await nextTick()
-      await wrapper.find('input[placeholder="e.g. 2024"]').setValue('965')
+      await wrapper.find('input[placeholder="e.g. 2024"]').setValue(year)
       await nextTick()
 
-      expect(wrapper.text()).toContain('Enter a year from 1000 to 2200')
+      expect(wrapper.text()).toContain('Enter a year from 1 to 2200')
       expect(
         wrapper
           .findAll('button')
           .find((b) => b.text().includes('Apply'))
           ?.attributes('disabled'),
       ).toBeDefined()
+    })
+
+    it('emits a first published year from before year 1000', async () => {
+      const wrapper = mountDialog()
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text() === 'First published')!
+        .trigger('click')
+      await nextTick()
+      await wrapper.find('input[placeholder="e.g. 2024"]').setValue('200')
+      await nextTick()
+
+      expect(wrapper.text()).not.toContain('Enter a year from')
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text().includes('Apply'))!
+        .trigger('click')
+      await nextTick()
+
+      expect((wrapper.emitted('confirm')![0] as [Record<string, unknown>])[0]).toEqual({ originalPublishedYear: { value: 200 } })
     })
 
     it('emits confirm with null when scalar field is empty', async () => {

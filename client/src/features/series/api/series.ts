@@ -12,6 +12,8 @@ import type {
   SeriesYears,
   UpdateIssueDatesRequest,
   UpdateIssueDatesResult,
+  UpdateSeriesSortNameRequest,
+  UpdateSeriesSortNameResult,
 } from '@bookorbit/types'
 import type { CompletionStatus, SeriesListSort, SortDirection } from '../types/series'
 
@@ -83,5 +85,15 @@ export async function updateIssueDates(seriesId: number, body: UpdateIssueDatesR
     body: JSON.stringify(body),
   })
   if (!res.ok) throw await apiError(res, 'magazines.dates.failure.save')
+  return res.json()
+}
+
+export async function updateSeriesSortName(seriesId: number, body: UpdateSeriesSortNameRequest): Promise<UpdateSeriesSortNameResult> {
+  const res = await api(`/api/v1/series/${seriesId}/sort-name`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await apiError(res, 'titleSorting.seriesSaveFailed')
   return res.json()
 }

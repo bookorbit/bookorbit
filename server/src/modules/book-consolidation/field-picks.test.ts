@@ -37,6 +37,10 @@ describe('merge field picks', () => {
     expect(BOOK_MERGE_FIELD_SPECS.series.carries).toEqual(['issueNumberEnd']);
   });
 
+  it('moves a Sort Title together with the title it files', () => {
+    expect(BOOK_MERGE_FIELD_SPECS.title.carries).toEqual(['sortTitle', 'sortTitleSource', 'sortTitleRulesVersion']);
+  });
+
   it('keeps a locked edition name on the kept book', () => {
     const target = facts(1, { editionName: null }, ['editionName']);
     const source = facts(2, { editionName: 'Full Cast' });

@@ -624,7 +624,10 @@ describe('RequestImportService.importDownload', () => {
       expect.anything(),
       expect.objectContaining({ id: 7 }),
       'this release contains 2 separate books, so one has to be chosen',
-      { releaseUnits: [expect.objectContaining({ index: 0, title: 'Mort' }), expect.objectContaining({ index: 1, title: 'Small Gods' })] },
+      {
+        releaseUnits: [expect.objectContaining({ index: 0, title: 'Mort' }), expect.objectContaining({ index: 1, title: 'Small Gods' })],
+        notice: { reviewCode: 'multiple_books', count: 2 },
+      },
     );
   });
 
@@ -645,6 +648,7 @@ describe('RequestImportService.importDownload', () => {
       expect.anything(),
       expect.objectContaining({ id: 7 }),
       expect.stringContaining('deeper or larger than BookOrbit reads'),
+      { notice: { reviewCode: 'release_too_large' } },
     );
   });
 
@@ -661,6 +665,7 @@ describe('RequestImportService.importDownload', () => {
       expect.anything(),
       expect.objectContaining({ id: 7 }),
       expect.stringContaining('deeper or larger than BookOrbit reads'),
+      { notice: { reviewCode: 'release_too_large' } },
     );
   });
 

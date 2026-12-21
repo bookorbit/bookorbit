@@ -2,9 +2,12 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { ConfigService } from '@nestjs/config';
 import {
   COVER_MEDIA,
+  getBookMediaKind,
   isAudioFormat,
+  isContentBookFile,
   type BookCard,
   type BookCoverSlot,
+  type ConcreteBookMediaKind,
   type CoverAspectRatio,
   type CoverMedia,
   type CoverMedium,
@@ -43,6 +46,7 @@ import {
 } from './book-cover-store.repository';
 
 export type CoverVariant = 'cover' | 'display' | 'thumbnail';
+export type CoverReadOptions = { medium?: CoverMedium; strict?: boolean; preferredMediaKind?: ConcreteBookMediaKind };
 
 type SaveOptions = {
   origin: BookCoverOrigin;
@@ -97,7 +101,7 @@ export class BookCoverStore {
     this.appDataPath = config.getOrThrow<string>('storage.appDataPath');
   }
 
-  async resolve(bookId: number, options: { medium?: CoverMedium; variant: CoverVariant; strict?: boolean }): Promise<string | null> {
+  async resolve(bookId: number, options: CoverReadOptions & { variant: CoverVariant }): Promise<string | null> {
     const existing = await this.repository.findContext(bookId);
     if (!existing) return null;
     const context = await this.convertOnRead(existing);
@@ -106,7 +110,16 @@ export class BookCoverStore {
         .filter((slot) => slot.dormantSince === null && this.mediumIsActive(slot.medium as CoverMedium, context.media))
         .map((slot) => [slot.medium as CoverMedium, slot]),
     );
-    const order = this.resolutionOrder(context, options.medium, options.strict === true);
+    let { medium } = options;
+    const { preferredMediaKind, strict } = options;
+    if (
+      !medium &&
+      preferredMediaKind &&
+      context.files.some((file) => isContentBookFile(file) && getBookMediaKind(file.format) === preferredMediaKind)
+    ) {
+      medium = preferredMediaKind === 'audiobook' ? 'audio' : 'ebook';
+    }
+    const order = this.resolutionOrder(context, medium, strict === true);
 
     for (const medium of order) {
       if (!activeSlots.has(medium)) continue;
@@ -490,13 +503,20 @@ export class BookCoverStore {
     });
   }
 
-  /** Faces for rows that carry no files of their own: two queries, whatever the number of books. */
-  async facesFor(bookIds: readonly number[]): Promise<Map<number, BookCoverFace>> {
+  /**
+   * Faces for rows that carry no files of their own: two queries, whatever the number of books.
+   * `legacyVersions` replaces a book's own timestamp for a cover not yet in a slot, for a list
+   * that promises the version its book page shows, which stamps that cover by its metadata.
+   */
+  async facesFor(bookIds: readonly number[], legacyVersions?: ReadonlyMap<number, string>): Promise<Map<number, BookCoverFace>> {
     const ids = [...new Set(bookIds)];
     const faces = new Map<number, BookCoverFace>();
     if (ids.length === 0) return faces;
     const [rows, slotsByBookId] = await Promise.all([this.repository.findFaceRows(ids), this.repository.slotsFor(ids)]);
-    for (const row of rows) faces.set(row.bookId, this.faceOf({ ...row, slots: slotsByBookId.get(row.bookId) ?? [] }));
+    for (const row of rows) {
+      const legacyVersion = legacyVersions?.get(row.bookId) ?? row.legacyVersion;
+      faces.set(row.bookId, this.faceOf({ ...row, legacyVersion, slots: slotsByBookId.get(row.bookId) ?? [] }));
+    }
     return faces;
   }
 
@@ -505,8 +525,8 @@ export class BookCoverStore {
    * `?t=<version>` makes a cover that changed a new URL to every cache. Books the store cannot find
    * are left out, so a client falls back to the bare path for them.
    */
-  async versionsFor(bookIds: readonly number[]): Promise<Map<number, string>> {
-    const faces = await this.facesFor(bookIds);
+  async versionsFor(bookIds: readonly number[], legacyVersions?: ReadonlyMap<number, string>): Promise<Map<number, string>> {
+    const faces = await this.facesFor(bookIds, legacyVersions);
     return new Map([...faces].map(([bookId, face]) => [bookId, face.coverVersion]));
   }
 

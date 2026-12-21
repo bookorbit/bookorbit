@@ -7,7 +7,7 @@ import { OidcErrorCode } from '@bookorbit/types'
 import { setAccessToken } from '@/lib/api'
 import { CircleAlert, LoaderCircle } from '@lucide/vue'
 import AuthAlert from './components/AuthAlert.vue'
-import AuthPlate from './components/AuthPlate.vue'
+import AuthShell from './components/AuthShell.vue'
 import { useAuth } from './composables/useAuth'
 import { useOidc, OidcLoginError } from './composables/useOidc'
 
@@ -85,14 +85,14 @@ onMounted(async () => {
 </script>
 
 <template>
-  <AuthPlate :heading="error ? t('auth.oidc.loginFailed') : t('auth.oidc.completingSignIn')">
-    <div v-if="!error" class="flex justify-center py-2" role="status" :aria-label="t('auth.oidc.completingSignIn')">
+  <AuthShell :heading="error ? t('auth.oidc.loginFailed') : t('auth.oidc.completingSignIn')">
+    <div v-if="!error" class="flex py-2" role="status" :aria-label="t('auth.oidc.completingSignIn')">
       <LoaderCircle :size="24" class="animate-spin text-primary" aria-hidden="true" />
     </div>
 
     <template v-else>
       <AuthAlert :icon="CircleAlert">{{ error }}</AuthAlert>
-      <p class="mt-[1.375rem] text-center font-serif text-[0.9375rem]">
+      <p class="mt-6 text-sm">
         <RouterLink
           to="/login"
           class="font-medium text-primary hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -100,5 +100,5 @@ onMounted(async () => {
         >
       </p>
     </template>
-  </AuthPlate>
+  </AuthShell>
 </template>

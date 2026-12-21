@@ -1730,6 +1730,19 @@
     "apiKey": "write"
   },
   {
+    "file": "server/src/modules/series/series.controller.ts",
+    "className": "SeriesController",
+    "methodName": "updateSortName",
+    "httpMethod": "PUT",
+    "path": "/series/:seriesId/sort-name",
+    "permissions": ["Permission.LibraryEditMetadata"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
     "file": "server/src/modules/book-dock/book-dock.controller.ts",
     "className": "BookDockController",
     "methodName": "refetchMetadata",

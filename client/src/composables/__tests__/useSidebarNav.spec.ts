@@ -48,6 +48,7 @@ function makeContext(
     browseCounts: BrowseCounts | null
     hasMagazines: boolean
     storyGuidesBuilding: boolean
+    discoverEnabled: boolean
   }> = {},
 ) {
   const permissions = overrides.permissions ?? []
@@ -61,6 +62,7 @@ function makeContext(
     browseCounts: overrides.browseCounts ?? null,
     hasMagazines: overrides.hasMagazines,
     storyGuidesBuilding: overrides.storyGuidesBuilding,
+    discoverEnabled: overrides.discoverEnabled,
   }
 }
 
@@ -300,6 +302,14 @@ describe('sidebar nav registry', () => {
       expect(resolveNavEntry(entry(id), makeContext(), makeRoute('dashboard'), id).badge).toBeNull()
       expect(resolveNavEntry(entry(id), zeroed, makeRoute('dashboard'), id).badge).toBeNull()
     }
+  })
+
+  it('shows Discover under Browse only to a reader with the permission once an admin turned it on', () => {
+    expect(entry('discover').zone).toBe('browse')
+    expect(allowedIds(makeContext({ discoverEnabled: true }))).not.toContain('discover')
+    expect(allowedIds(makeContext({ permissions: [Permission.DiscoverExternal] }))).not.toContain('discover')
+    expect(allowedIds(makeContext({ permissions: [Permission.DiscoverExternal], discoverEnabled: true }))).toContain('discover')
+    expect(resolveNavEntry(entry('discover'), makeContext(), makeRoute('discover'), 'Discover').isActive).toBe(true)
   })
 
   it('shows Magazines right after Series, and only to someone who has them', () => {

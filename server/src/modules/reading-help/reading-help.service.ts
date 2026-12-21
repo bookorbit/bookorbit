@@ -50,7 +50,7 @@ const CAREFUL_MAX_OUTPUT_TOKENS = 6_000;
 const CACHE_UNUSED_DAYS = 180;
 const CACHE_MAX_BYTES = 64 * 1024 * 1024;
 /** A recap reads one stretch of pages; the other kinds read passages gathered across the book. */
-const ONE_PASSAGE_KINDS: readonly ReadingHelpKind[] = ['recap-note', 'recap-stop'];
+const ONE_PASSAGE_KINDS: readonly ReadingHelpKind[] = ['recap-note', 'recap-stop', 'recap-beat'];
 
 export function readingHelpError(code: ReadingHelpErrorCode, message: string): HttpException {
   const body = { message, errorCode: code };
@@ -118,6 +118,11 @@ export class ReadingHelpService {
       careful: hasModel(slots.careful),
       passageTokens: READING_HELP_PASSAGE_TOKENS,
     };
+  }
+
+  /** Whether an answer could be written now, for a caller inside the server. */
+  async isOn(): Promise<boolean> {
+    return this.appInfo(await this.settings.snapshot()).enabled;
   }
 
   /**
@@ -301,7 +306,7 @@ function checkShape(request: ReadingHelpRequest): void {
     throw new BadRequestException('Only a question takes a question or notes');
   }
   if (ONE_PASSAGE_KINDS.includes(request.kind) && request.passages.length !== 1) {
-    throw new BadRequestException('A recap note or stop carries exactly one passage');
+    throw new BadRequestException('A recap carries exactly one passage');
   }
   const total = request.passages.reduce((sum, passage) => sum + passage.length, 0);
   if (total > READING_HELP_MAX_TOTAL_LENGTH) throw new BadRequestException('The passages are longer than one answer reads');

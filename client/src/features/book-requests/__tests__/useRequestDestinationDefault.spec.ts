@@ -110,13 +110,18 @@ describe('useRequestDestinationDefault', () => {
     expect(preferences.resolveDestination(LIBRARIES, { libraryId: 5, folderId: null })).toEqual({ libraryId: 5, folderId: 10 })
   })
 
-  it('preselects the only library there is, unless the caller says not to', async () => {
+  it('preselects the only library there is', async () => {
     apiMock.mockResolvedValueOnce(response(NO_DEFAULTS))
     const preferences = await freshComposable()
     await preferences.load()
 
     expect(preferences.resolveDestination([LIBRARIES[1]!])).toEqual({ libraryId: 5, folderId: 10 })
-    expect(preferences.resolveDestination([LIBRARIES[1]!], undefined, false)).toEqual({ libraryId: null, folderId: null })
+  })
+
+  it('keeps a private destination instead of replacing it with the only library the approver can see', async () => {
+    const preferences = await freshComposable()
+    const saved = { libraryId: 42, folderId: 71 }
+    expect(preferences.resolveDestination([LIBRARIES[1]!], saved)).toEqual(saved)
   })
 
   describe('with an instance default', () => {
@@ -136,25 +141,25 @@ describe('useRequestDestinationDefault', () => {
     it('starts a library the request names without a folder on the default folder', async () => {
       const preferences = await withDefaults()
 
-      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: null }, true, 'ebook')).toEqual({ libraryId: 4, folderId: 9 })
+      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: null }, 'ebook')).toEqual({ libraryId: 4, folderId: 9 })
     })
 
     it('starts the only library there is on the default folder rather than its first', async () => {
       const preferences = await withDefaults()
 
-      expect(preferences.resolveDestination([LIBRARIES[0]!], undefined, true, 'ebook')).toEqual({ libraryId: 4, folderId: 9 })
+      expect(preferences.resolveDestination([LIBRARIES[0]!], undefined, 'ebook')).toEqual({ libraryId: 4, folderId: 9 })
     })
 
     it('reads the default of the medium it is asked about', async () => {
       const preferences = await withDefaults()
 
-      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: null }, true, 'audiobook')).toEqual({ libraryId: 4, folderId: 8 })
+      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: null }, 'audiobook')).toEqual({ libraryId: 4, folderId: 8 })
     })
 
     it('keeps a folder the request already carries over the default folder', async () => {
       const preferences = await withDefaults()
 
-      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: 8 }, true, 'ebook')).toEqual({ libraryId: 4, folderId: 8 })
+      expect(preferences.resolveDestination(LIBRARIES, { libraryId: 4, folderId: 8 }, 'ebook')).toEqual({ libraryId: 4, folderId: 8 })
     })
 
     it('does not apply a default when the caller names no medium', async () => {
@@ -166,7 +171,7 @@ describe('useRequestDestinationDefault', () => {
     it('still never preselects the default library itself', async () => {
       const preferences = await withDefaults()
 
-      expect(preferences.resolveDestination(LIBRARIES, undefined, true, 'ebook')).toEqual({ libraryId: null, folderId: null })
+      expect(preferences.resolveDestination(LIBRARIES, undefined, 'ebook')).toEqual({ libraryId: null, folderId: null })
     })
   })
 })

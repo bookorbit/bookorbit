@@ -878,4 +878,116 @@ describe('KOReader annotation exchange (e2e)', { timeout: 120_000 }, () => {
     expect(info.statusCode).toBe(200);
     expect(info.json().toc.children).toEqual([{ label: 'Part 1', children: [{ label: '第一章', href: 'OPS/chapter.xhtml' }] }]);
   });
+
+  it('pages past a full conversion budget of unreachable ranges and stops announcing the failed ranges', async () => {
+    const path = await createEpubFixture(library.folderPath, 'unreachable-ranges.epub', { title: 'Unreachable Ranges' });
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const file = await locateBookByAbsolutePath(ctx, path);
+    const [bookFile] = await ctx.db.select().from(schema.bookFiles).where(eq(schema.bookFiles.id, file.bookFileId));
+    const hash = bookFile.fileHash!;
+    const deviceId = 'conversion-budget-device';
+    const create = async (cfi: string) => {
+      const result = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/books/${file.bookId}/annotations`,
+        headers: authHeader(ctx.adminToken),
+        payload: { cfi, text: 'fixture', bookFileId: file.bookFileId },
+      });
+      expect(result.statusCode).toBe(201);
+      return result.json().id as number;
+    };
+    const failedIds: number[] = [];
+    for (let index = 0; index < 20; index++) {
+      failedIds.push(await create(`epubcfi(/6/${200 + index * 2}!/4/2,/1:0,/1:7)`));
+    }
+    const validId = await create(FIXTURE_CFI);
+    const request = [{ hash, keys: [], keysComplete: false, changes: [] }];
+
+    const first = await exchange(request, deviceId);
+    expect(first.results[0]).toMatchObject({ more: true, skippedNoPosition: 21, toApply: { add: [] } });
+    const failures = await ctx.db
+      .select()
+      .from(schema.annotationXpointerFailures)
+      .where(eq(schema.annotationXpointerFailures.bookFileId, file.bookFileId));
+    expect(failures.map((failure) => failure.annotationId).sort((a, b) => a - b)).toEqual(failedIds);
+
+    const next = await exchange(request, deviceId);
+    const [valid] = next.results[0].toApply.add;
+    expect(next.results[0]).toMatchObject({ more: false, skippedNoPosition: 0 });
+    expect(valid).toMatchObject({ serverId: validId, text: 'fixture' });
+    await exchangeAck([{ hash, applied: [{ serverId: validId, version: valid.version, status: 'applied', verified: true }], deleted: [] }], deviceId);
+
+    const pending = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/koreader/plugin/annotations/pending',
+      headers: deviceHeaders(),
+      payload: { deviceId, deviceModel: 'E2E', pluginVersion: '2.6.4', hashes: [hash] },
+    });
+    expect(pending.statusCode).toBe(201);
+    expect(pending.json()).toEqual({ pending: [] });
+    expect((await exchange(request, deviceId)).results[0]).toMatchObject({ more: false, skippedNoPosition: 0, toApply: { add: [] } });
+  });
+
+  it('saves every mark in a batch containing a longer highlight and note', async () => {
+    const text = '可'.repeat(10_001);
+    const note = '読'.repeat(5_001);
+    const first = { drawer: 'lighten', posFormat: 'xpointer', pos0: FIXTURE_XPOINTER_0, pos1: FIXTURE_XPOINTER_1 };
+    const changes = [
+      { ...first, datetime: '2026-05-02 09:00:00', text, note },
+      { ...first, datetime: '2026-05-02 09:00:01', text: 'fixture', note: 'ordinary note' },
+    ];
+    const result = await exchange([{ hash: fileHash, keys: [], keysComplete: false, changes }], 'long-note-device');
+    expect(result.results[0].applied.created).toBe(2);
+    const rows = await ctx.db.select().from(schema.annotations).where(eq(schema.annotations.bookId, epub.bookId));
+    expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ text, note }), expect.objectContaining({ note: 'ordinary note' })]));
+  });
+
+  it('repairs a stale note even when the previous server recorded its current version as already applied', async () => {
+    const deviceId = 'previous-stale-note-device';
+    const datetime = '2026-05-03 09:00:00';
+    const change = {
+      datetime,
+      drawer: 'lighten',
+      posFormat: 'xpointer',
+      pos0: FIXTURE_XPOINTER_0,
+      pos1: FIXTURE_XPOINTER_1,
+      text: 'fixture',
+      note: 'stale on device',
+    };
+    const request = { hash: fileHash, keys: [], keysComplete: false, changes: [change] };
+    expect((await exchange([request], deviceId)).results[0].applied.created).toBe(1);
+
+    const [annotation] = await ctx.db
+      .select()
+      .from(schema.annotations)
+      .where(and(eq(schema.annotations.bookId, epub.bookId), eq(schema.annotations.deviceCreatedAt, datetime)));
+    const update = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/books/${epub.bookId}/annotations/${annotation.id}`,
+      headers: authHeader(ctx.adminToken),
+      payload: { note: 'current on server' },
+    });
+    expect(update.statusCode).toBe(200);
+    const [current] = await ctx.db.select().from(schema.annotations).where(eq(schema.annotations.id, annotation.id));
+    await ctx.db
+      .update(schema.annotationSyncState)
+      .set({ lastAppliedVersion: current.version })
+      .where(
+        and(
+          eq(schema.annotationSyncState.annotationId, annotation.id),
+          eq(schema.annotationSyncState.deviceId, exchangeDeviceId(deviceId, fileHash)),
+        ),
+      );
+
+    const pull = [{ ...request, changes: [] }];
+    const response = await exchange(pull, deviceId);
+    expect(response.results[0].toApply.edit).toContainEqual(
+      expect.objectContaining({ serverId: annotation.id, version: current.version, note: 'current on server' }),
+    );
+    await exchangeAck(
+      [{ hash: fileHash, applied: [{ serverId: annotation.id, version: current.version, status: 'applied', verified: true }], deleted: [] }],
+      deviceId,
+    );
+    expect((await exchange(pull, deviceId)).results[0].toApply.edit).toEqual([]);
+  });
 });

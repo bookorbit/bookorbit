@@ -19,7 +19,9 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { normalizeMetadataTextKeySql } from '../../common/utils/metadata-text-normalize.utils';
+import { BOOK_SORT_TITLE_MAX_LENGTH } from '@bookorbit/types';
+
+import { discoveryTitleSql, normalizeMetadataTextKeySql } from '../../common/utils/metadata-text-normalize.utils';
 
 const embedding256 = customType<{ data: number[]; driverData: string }>({
   dataType: () => 'vector(256)',
@@ -41,6 +43,7 @@ import type {
   ChapterLookupReviewSummary,
   PublishedDatePrecision,
   SeriesUnit,
+  SortTextSource,
 } from '@bookorbit/types';
 
 import { users } from './auth';
@@ -54,6 +57,16 @@ export const bookMetadata = pgTable(
       .primaryKey()
       .references(() => books.id, { onDelete: 'cascade' }),
     title: varchar('title', { length: 1000 }),
+    /** The filing text of Library Order. Null while an automatic value has not been generated yet. */
+    sortTitle: varchar('sort_title', { length: BOOK_SORT_TITLE_MAX_LENGTH }),
+    /** Only `manual` survives a rename and a rebuild; `embedded` survives a rebuild; `auto` is regenerated. */
+    sortTitleSource: varchar('sort_title_source', { length: 8 }).$type<SortTextSource>().notNull().default('auto'),
+    /** The article rules version that generated an automatic `sortTitle`; null until generated. */
+    sortTitleRulesVersion: integer('sort_title_rules_version'),
+    /** Natural comparison key of `title`, compared with COLLATE "C". See `bookorbit_natural_key_v1`. */
+    titleKey: text('title_key').generatedAlwaysAs(sql`public.bookorbit_natural_key_v1(title)`),
+    /** Natural comparison key of what Library Order files the book under. */
+    sortTitleKey: text('sort_title_key').generatedAlwaysAs(sql`public.bookorbit_natural_key_v1(COALESCE(sort_title, title))`),
     subtitle: varchar('subtitle', { length: 1000 }),
     description: text('description'),
     isbn10: varchar('isbn10', { length: 10 }),
@@ -138,8 +151,12 @@ export const bookMetadata = pgTable(
       .where(sql`numbered_chapter_count >= chapter_count * 0.8 AND chapter_count >= 2`),
     index('bm_title_trgm_idx').using('gin', t.title.op('gin_trgm_ops')),
     index('bm_title_unaccent_trgm_idx').using('gin', sql`public.bookorbit_unaccent(${t.title}) gin_trgm_ops`),
+    index('bm_discovery_title_idx').on(discoveryTitleSql(t.title)),
     index('bm_title_lower_idx').on(sql`lower(${t.title})`),
     index('bm_title_book_id_idx').on(t.title, t.bookId),
+    index('bm_title_key_book_id_idx').on(sql`(${t.titleKey} COLLATE "C")`, t.bookId),
+    index('bm_sort_title_key_book_id_idx').on(sql`(${t.sortTitleKey} COLLATE "C")`, t.bookId),
+    check('bm_sort_title_source_chk', sql`${t.sortTitleSource} in ('auto', 'embedded', 'manual')`),
     index('bm_subtitle_unaccent_trgm_idx').using('gin', sql`public.bookorbit_unaccent(${t.subtitle}) gin_trgm_ops`),
     index('bm_series_trgm_idx').using('gin', t.seriesName.op('gin_trgm_ops')),
     index('bm_series_unaccent_trgm_idx').using('gin', sql`public.bookorbit_unaccent(${t.seriesName}) gin_trgm_ops`),
@@ -211,7 +228,7 @@ export const bookMetadata = pgTable(
     check('book_metadata_published_year_range_chk', sql`${t.publishedYear} is null or (${t.publishedYear} >= 1000 and ${t.publishedYear} <= 2200)`),
     check(
       'book_metadata_original_published_year_range_chk',
-      sql`${t.originalPublishedYear} is null or (${t.originalPublishedYear} >= 1000 and ${t.originalPublishedYear} <= 2200)`,
+      sql`${t.originalPublishedYear} is null or (${t.originalPublishedYear} >= 1 and ${t.originalPublishedYear} <= 2200)`,
     ),
     check(
       'book_metadata_published_date_precision_chk',

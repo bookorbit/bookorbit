@@ -1,8 +1,10 @@
+import { ForbiddenException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 
 import { AppSettingsController } from './app-settings.controller';
 import { AppSettingsService } from './app-settings.service';
 import { OidcProviderService } from './oidc-provider.service';
+import type { RequestUser } from '../../common/types/request-user';
 
 function makeService(): jest.Mocked<AppSettingsService> {
   return {
@@ -46,6 +48,9 @@ function makeOidcProviderService(): jest.Mocked<OidcProviderService> {
     deleteGroupMapping: vi.fn(),
   } as unknown as jest.Mocked<OidcProviderService>;
 }
+
+const superuser = { id: 1, isSuperuser: true } as RequestUser;
+const delegatedAdmin = { id: 2, isSuperuser: false } as RequestUser;
 
 describe('AppSettingsController', () => {
   let controller: AppSettingsController;
@@ -176,19 +181,19 @@ describe('AppSettingsController', () => {
 
     it('getOidcProvider masks clientSecret', async () => {
       oidcProviderService.findBySlugOrFail.mockResolvedValue({ id: 1, slug: 'keycloak', clientSecret: 'secret123' } as never);
-      const result = await controller.getOidcProvider('keycloak');
+      const result = await controller.getOidcProvider(superuser, 'keycloak');
       expect(result.clientSecret).toBe('***');
     });
 
     it('getOidcProvider returns empty clientSecret when not set', async () => {
       oidcProviderService.findBySlugOrFail.mockResolvedValue({ id: 1, slug: 'keycloak', clientSecret: '' } as never);
-      const result = await controller.getOidcProvider('keycloak');
+      const result = await controller.getOidcProvider(superuser, 'keycloak');
       expect(result.clientSecret).toBe('');
     });
 
     it('testOidcProviderConnection delegates to service', async () => {
       oidcProviderService.testConnection.mockResolvedValue({ success: true, issuer: 'https://kc.example.com' } as never);
-      const result = await controller.testOidcProviderConnection('keycloak', 'https://kc.example.com');
+      const result = await controller.testOidcProviderConnection(superuser, 'keycloak', 'https://kc.example.com');
       expect(oidcProviderService.testConnection).toHaveBeenCalledWith('https://kc.example.com');
       expect(result.success).toBe(true);
     });
@@ -196,8 +201,61 @@ describe('AppSettingsController', () => {
     it('testOidcProviderConnection falls back to saved issuerUri', async () => {
       oidcProviderService.findBySlugOrFail.mockResolvedValue({ issuerUri: 'https://saved.example.com' } as never);
       oidcProviderService.testConnection.mockResolvedValue({ success: true } as never);
-      await controller.testOidcProviderConnection('keycloak');
+      await controller.testOidcProviderConnection(superuser, 'keycloak');
       expect(oidcProviderService.testConnection).toHaveBeenCalledWith('https://saved.example.com');
+    });
+
+    it('listOidcProviders masks every clientSecret', async () => {
+      oidcProviderService.findAll.mockResolvedValue([
+        { id: 1, slug: 'keycloak', clientSecret: 'secret123' },
+        { id: 2, slug: 'other', clientSecret: '' },
+      ] as never);
+      const result = await controller.listOidcProviders(superuser);
+      expect(result.map((provider) => provider.clientSecret)).toEqual(['***', '']);
+    });
+
+    it('lets a superuser write providers and group mappings', async () => {
+      oidcProviderService.create.mockResolvedValue({ id: 1 } as never);
+      await controller.createOidcProvider(superuser, { slug: 'keycloak' } as never);
+      await controller.updateOidcProvider(superuser, 'keycloak', { enabled: true } as never);
+      await controller.deleteOidcProvider(superuser, 'keycloak');
+      await controller.reorderOidcProviders(superuser, { slugs: ['keycloak'] });
+      await controller.createProviderGroupMapping(superuser, 'keycloak', { oidcGroupClaim: 'staff', permissionName: 'upload' } as never);
+      await controller.updateProviderGroupMapping(superuser, 'keycloak', 3, { permissionName: 'upload' } as never);
+      await controller.deleteProviderGroupMapping(superuser, 'keycloak', 3);
+
+      expect(oidcProviderService.create).toHaveBeenCalledOnce();
+      expect(oidcProviderService.update).toHaveBeenCalledOnce();
+      expect(oidcProviderService.remove).toHaveBeenCalledWith('keycloak');
+      expect(oidcProviderService.reorder).toHaveBeenCalledWith(['keycloak']);
+      expect(oidcProviderService.createGroupMapping).toHaveBeenCalledOnce();
+      expect(oidcProviderService.updateGroupMapping).toHaveBeenCalledOnce();
+      expect(oidcProviderService.deleteGroupMapping).toHaveBeenCalledWith('keycloak', 3);
+    });
+
+    describe('without superuser status', () => {
+      const calls: Array<[string, (c: AppSettingsController) => unknown]> = [
+        ['listOidcProviders', (c) => c.listOidcProviders(delegatedAdmin)],
+        ['getOidcProvider', (c) => c.getOidcProvider(delegatedAdmin, 'keycloak')],
+        ['createOidcProvider', (c) => c.createOidcProvider(delegatedAdmin, { slug: 'x', allowLocalLinking: true } as never)],
+        ['updateOidcProvider', (c) => c.updateOidcProvider(delegatedAdmin, 'keycloak', { allowLocalLinking: true } as never)],
+        ['deleteOidcProvider', (c) => c.deleteOidcProvider(delegatedAdmin, 'keycloak')],
+        ['testOidcProviderConnection', (c) => c.testOidcProviderConnection(delegatedAdmin, 'keycloak', 'https://kc.example.com')],
+        ['reorderOidcProviders', (c) => c.reorderOidcProviders(delegatedAdmin, { slugs: ['keycloak'] })],
+        ['listProviderGroupMappings', (c) => c.listProviderGroupMappings(delegatedAdmin, 'keycloak')],
+        ['createProviderGroupMapping', (c) => c.createProviderGroupMapping(delegatedAdmin, 'keycloak', {} as never)],
+        ['updateProviderGroupMapping', (c) => c.updateProviderGroupMapping(delegatedAdmin, 'keycloak', 3, {} as never)],
+        ['deleteProviderGroupMapping', (c) => c.deleteProviderGroupMapping(delegatedAdmin, 'keycloak', 3)],
+      ];
+
+      it.each(calls)('%s is refused with 403 and touches nothing', async (_name, call) => {
+        await expect(Promise.resolve().then(() => call(controller))).rejects.toBeInstanceOf(ForbiddenException);
+        for (const fn of Object.values(oidcProviderService)) expect(fn).not.toHaveBeenCalled();
+      });
+
+      it('still serves the public provider list to anyone', async () => {
+        await expect(controller.getOidcProvidersPublic()).resolves.toEqual([]);
+      });
     });
   });
 });

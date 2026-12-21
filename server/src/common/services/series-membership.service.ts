@@ -6,6 +6,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import { bookFiles, bookMetadata, bookSeries, bookSeriesMemberships, books, libraries } from '../../db/schema';
+import { refreshSeriesSortNames } from '../../db/book-sort-title';
 import { carryMagazineNaming } from '../../db/magazine-naming-sql';
 import { syncIssueOrderDates } from '../../db/series-order-date-sql';
 import { issueNumberEndBeside } from '../utils/published-date-precision.utils';
@@ -75,7 +76,10 @@ export class SeriesMembershipService {
     const current = needsCurrent ? await this.findCurrent(bookId, executor) : undefined;
     const normalized = await this.normalizeMemberships(bookId, inputs, executor, current, options);
 
-    await executor.delete(bookSeriesMemberships).where(eq(bookSeriesMemberships.bookId, bookId));
+    const removed = await executor
+      .delete(bookSeriesMemberships)
+      .where(eq(bookSeriesMemberships.bookId, bookId))
+      .returning({ seriesId: bookSeriesMemberships.seriesId });
 
     if (normalized.length > 0) {
       await executor.insert(bookSeriesMemberships).values(
@@ -91,12 +95,28 @@ export class SeriesMembershipService {
     }
 
     await this.syncPrimaryMetadata(bookId, normalized, executor);
+    await this.refreshSortNamesOfChangedSeries(
+      removed.map((row) => row.seriesId),
+      normalized.map((membership) => membership.seriesId),
+      executor,
+    );
     const primary = normalized[0];
     if (primary?.kind === 'periodical' && current?.primary?.kind === 'periodical' && current.primary.seriesId !== primary.seriesId) {
       await this.carryNamingOfEmptiedMagazine(current.primary.seriesId, primary.seriesId, executor);
     }
     if (normalized.some((membership) => membership.kind === 'periodical')) await syncIssueOrderDates(executor, [bookId]);
     return normalized;
+  }
+
+  /** A series gains or loses a member language when a book joins or leaves it, so its automatic Sort Name is rebuilt. */
+  private async refreshSortNamesOfChangedSeries(
+    before: readonly number[],
+    after: readonly number[],
+    executor: SeriesMembershipExecutor,
+  ): Promise<void> {
+    const kept = new Set(before.filter((id) => after.includes(id)));
+    const changed = [...new Set([...before, ...after])].filter((id) => !kept.has(id));
+    if (changed.length > 0) await refreshSeriesSortNames(executor, changed);
   }
 
   /** Call after writing a published date without touching the series: a magazine issue sits at its date. */

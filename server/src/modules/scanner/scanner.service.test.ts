@@ -3729,6 +3729,101 @@ describe('cross-library transfer', () => {
   });
 });
 
+// ── A reused inode ──────────────────────────────────────────────────────────
+// Linux gives a deleted file's inode to the next file created, so an inode match alone proves no move.
+
+describe('a new file that only reuses a deleted inode', () => {
+  const deletedPath = '/library/Author/Deleted/deleted.epub';
+  const addedPath = '/library/Author/Added/added.epub';
+  const added = (overrides: Partial<FileStat> = {}) =>
+    makeFileStat({ absolutePath: addedPath, relPath: 'Author/Added/added.epub', ino: 5151n, sizeBytes: 2048, ...overrides });
+  const deleted = () =>
+    makeBookFile({ id: 21, bookId: 10, absolutePath: deletedPath, relPath: 'Author/Deleted/deleted.epub', ino: 5151n, fileHash: 'deleted-content' });
+  const recordedElsewhere = (libraryId: number) => ({
+    file: deleted(),
+    libraryId,
+    bookStatus: 'missing',
+    folderPath: '/library/Author/Deleted',
+    libraryFolderPath: '/library',
+  });
+  const book = (id: number, folderPath: string) => ({ id, libraryId: 1, libraryFolderId: 1, folderPath, status: 'present' });
+
+  const scan = async (repo: ReturnType<typeof makeRepo>, candidate: BookCandidate) => {
+    mockFindCandidates.mockResolvedValue({ candidates: [candidate], skippedDirs: new Set(), unchangedDirs: new Set(), dirMtimes: new Map() });
+    mockFingerprint.mockResolvedValue('added-content');
+    mockStat.mockRejectedValue(Object.assign(new Error('not found'), { code: 'ENOENT' }));
+    const done = awaitScan(repo);
+    const { service } = makeService(repo);
+    await service.startScan(1, 'manual');
+    await done;
+    expect(repo.failScanJob).not.toHaveBeenCalled();
+  };
+
+  it("does not move another library's book here", async () => {
+    const repo = makeRepo({
+      findBookFilesByBookId: vi.fn().mockResolvedValue([deleted()]),
+      findMissingBookFileWithContextByIno: vi.fn().mockResolvedValue(recordedElsewhere(2)),
+      findBookFileWithContextByIno: vi.fn().mockResolvedValue(recordedElsewhere(2)),
+    });
+
+    await scan(repo, makeCandidate('/library/Author/Added', [added()]));
+
+    expect(repo.moveBookToLibrary).not.toHaveBeenCalled();
+    expect(repo.createBook).toHaveBeenCalled();
+  });
+
+  it('does not hand the deleted book of this library to the new folder', async () => {
+    const repo = makeRepo({
+      findBooksByLibraryFolder: vi.fn().mockResolvedValue([book(10, '/library/Author/Deleted')]),
+      findBookFilesByLibraryFolder: vi.fn().mockResolvedValue([deleted()]),
+    });
+
+    await scan(repo, makeCandidate('/library/Author/Added', [added()]));
+
+    expect(repo.updateBookFolderPath).not.toHaveBeenCalled();
+    expect(repo.createBook).toHaveBeenCalled();
+  });
+
+  it('records it as a new file of the book it was added to', async () => {
+    const repo = makeRepo({
+      findBooksByLibraryFolder: vi.fn().mockResolvedValue([book(9, '/library/Author/Added'), book(10, '/library/Author/Deleted')]),
+      findBookFilesByLibraryFolder: vi.fn().mockResolvedValue([deleted()]),
+      findBookFileWithContextByIno: vi.fn().mockResolvedValue(recordedElsewhere(1)),
+      findMissingBookFileWithContextByIno: vi.fn().mockResolvedValue(recordedElsewhere(1)),
+    });
+
+    await scan(repo, makeCandidate('/library/Author/Added', [added()]));
+
+    expect(repo.updateBookFile).not.toHaveBeenCalledWith(21, expect.anything());
+    expect(repo.createBookFile).toHaveBeenCalledWith(expect.objectContaining({ bookId: 9, absolutePath: addedPath }));
+  });
+
+  it('follows a moved file whose time changed but whose content did not', async () => {
+    const repo = makeRepo({
+      findBooksByLibraryFolder: vi.fn().mockResolvedValue([book(10, '/library/Author/Deleted')]),
+      findBookFilesByLibraryFolder: vi.fn().mockResolvedValue([{ ...deleted(), sizeBytes: 2048, fileHash: 'added-content' }]),
+    });
+
+    await scan(repo, makeCandidate('/library/Author/Added', [added({ mtime: new Date('2025-06-01') })]));
+
+    expect(repo.updateBookFolderPath).toHaveBeenCalledWith(10, '/library/Author/Added');
+    expect(repo.createBook).not.toHaveBeenCalled();
+  });
+
+  it('keeps the record of a file edited and renamed inside its own book', async () => {
+    const repo = makeRepo({
+      findBooksByLibraryFolder: vi.fn().mockResolvedValue([book(10, '/library/Author/Deleted')]),
+      findBookFilesByLibraryFolder: vi.fn().mockResolvedValue([deleted()]),
+    });
+    const renamedPath = '/library/Author/Deleted/renamed.epub';
+
+    await scan(repo, makeCandidate('/library/Author/Deleted', [added({ absolutePath: renamedPath, relPath: 'Author/Deleted/renamed.epub' })]));
+
+    expect(repo.updateBookFile).toHaveBeenCalledWith(21, expect.objectContaining({ absolutePath: renamedPath }));
+    expect(repo.createBookFile).not.toHaveBeenCalled();
+  });
+});
+
 // ── Virtual sibling drain / merge ────────────────────────────────────────────
 
 describe('virtual sibling drain', () => {

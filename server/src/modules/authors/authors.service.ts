@@ -13,6 +13,7 @@ import type {
   MergeAuthorsResult,
   MetadataCacheServedProvider,
   MetadataCacheUsage,
+  TitleOrderMode,
 } from '@bookorbit/types';
 import { assembleBookCards, assembleCollapsedBookCards } from '../book/utils/assemble-book-cards';
 import { BookChangesService } from '../../common/book-changes/book-changes.service';
@@ -24,6 +25,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { BookReadService } from '../book/book-read.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import { LibraryService } from '../library/library.service';
+import { UserPreferencesService } from '../user-preferences/user-preferences.service';
 import { AuthorMetadataPreferencesService } from './author-metadata-preferences.service';
 import { MetadataScoreService } from '../metadata-score/metadata-score.service';
 import { AuthorImageStorageError, AuthorImageStorageService } from './author-image-storage.service';
@@ -130,6 +132,7 @@ export class AuthorsService {
     private readonly metadataScoreService: MetadataScoreService,
     private readonly coverStore: BookCoverStore,
     private readonly bookChanges: BookChangesService,
+    private readonly userPreferences: UserPreferencesService,
   ) {}
 
   private assertPaginationWindow(page: number, size: number): void {
@@ -235,6 +238,7 @@ export class AuthorsService {
       return this.findBooksLinkCollapsed(user, authorId, dto, libraryIds);
     }
 
+    const titleOrder = await this.titleOrderFor(user, dto);
     const page = await this.authorsRepo.findBookIdsPage({
       authorId,
       page: dto.page ?? 0,
@@ -243,6 +247,7 @@ export class AuthorsService {
       order: dto.order ?? 'desc',
       libraryIds,
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
+      ...(titleOrder ? { titleOrder } : {}),
     });
 
     if (page.bookIds.length === 0) {
@@ -336,7 +341,7 @@ export class AuthorsService {
     });
     const folded = await this.bookReadService.findCardsLinkCollapsed({
       where,
-      orderBy: this.authorsRepo.buildBookOrderBy(dto.sort ?? 'addedAt', dto.order ?? 'desc'),
+      orderBy: this.authorsRepo.buildBookOrderBy(dto.sort ?? 'addedAt', dto.order ?? 'desc', await this.titleOrderFor(user, dto)),
       limit: size,
       offset: page * size,
       userId: user.id,
@@ -356,6 +361,11 @@ export class AuthorsService {
     await this.bookReadService.attachCardGuides(items);
     await this.attachCardLinks(user, items);
     return { items, total: folded.total, bookTotal: folded.bookTotal, workTotal: folded.total, page, size };
+  }
+
+  /** The reader's title order, looked up only for a title sort, the one order that depends on it. */
+  private async titleOrderFor(user: RequestUser, dto: ListAuthorBooksDto): Promise<TitleOrderMode | undefined> {
+    return dto.sort === 'title' ? this.userPreferences.getTitleOrderMode(user.id) : undefined;
   }
 
   private async attachCardLinks(user: RequestUser, cards: BookCard[]): Promise<void> {

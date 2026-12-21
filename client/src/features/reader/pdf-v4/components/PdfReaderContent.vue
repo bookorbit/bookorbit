@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AlertTriangle, ExternalLink, LoaderCircle } from '@lucide/vue'
+import { AlertTriangle, ExternalLink } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { DocumentGate, useDocument, usePageList } from '@embedpdf/vue/runtime'
 import { SelectionMenu } from '@embedpdf/vue/selection'
@@ -17,6 +17,7 @@ import {
 import type { AnnotationItem, PdfReaderSettings } from '@bookorbit/types'
 import { formatNumber } from '@/i18n/formatters'
 import { useFullscreen } from '../../shared/composables/useFullscreen'
+import PdfLoading from './PdfLoading.vue'
 import PdfDocumentViewport from './PdfDocumentViewport.vue'
 import PdfPasswordPrompt from './PdfPasswordPrompt.vue'
 import PdfReaderSettingsPanel from './PdfReaderSettingsPanel.vue'
@@ -61,6 +62,17 @@ const { scrollTop, scrollHeight, clientHeight, scrollableY } = useScrollMetrics(
 const documentStatus = useDocument((document) => document.status)
 const documentPageCount = useDocument((document) => document.pageCount)
 const pages = usePageList()
+const documentReady = computed(() => documentStatus.value === 'ready' && documentPageCount.value > 0)
+const firstPictureShown = ref(false)
+const opening = computed(() => {
+  if (documentStatus.value === 'locked' || documentStatus.value === 'error') return false
+  return documentStatus.value !== 'ready' || (documentPageCount.value > 0 && !firstPictureShown.value)
+})
+
+function handlePresented() {
+  firstPictureShown.value = true
+}
+
 const { isPanning, togglePan, activateTextSelection } = usePdfInteractionMode()
 const { isFullscreen, isFullscreenSupported, toggleFullscreen } = useFullscreen()
 
@@ -101,6 +113,7 @@ const {
   trackPointer: trackHeaderPointer,
   togglePinned: toggleHeaderPinned,
 } = usePdfFullscreenChrome(isFullscreen, hasOpenUi)
+const floatingHeader = computed(() => isFullscreen.value && !headerPinned.value)
 const highlights = usePdfHighlights({ bookId: props.bookId, fileId: props.fileId })
 const hasModalOpen = computed(() => pendingExternalUrl.value !== null || editingBookmark.value !== null || highlights.showNoteDialog.value)
 const bookmarks = usePdfBookmarks({
@@ -447,6 +460,7 @@ function handleScreenScrollKey(event: KeyboardEvent) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  if (!documentReady.value) return
   if (event.key === 'Tab') revealHeader()
   const target = event.target as HTMLElement | null
   const editing = target?.matches('input, textarea, select, button, a, [role="button"], [role="menuitem"], [contenteditable="true"]') === true
@@ -530,8 +544,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-hidden bg-background" @pointermove="handlePointerMove" @pointerdown="handlePointerDown">
+  <div class="relative flex h-full min-h-0 flex-col overflow-hidden bg-background" @pointermove="handlePointerMove" @pointerdown="handlePointerDown">
+    <PdfLoading v-if="opening" />
     <PdfReaderToolbar
+      v-if="documentReady"
+      :inert="opening || undefined"
       v-show="headerVisible"
       :current-page-start="pageRange.start"
       :current-page-end="pageRange.end"
@@ -580,8 +597,10 @@ onUnmounted(() => {
       </template>
     </PdfReaderToolbar>
 
-    <div class="relative flex min-h-0 flex-1 overflow-hidden">
+    <div :inert="opening || undefined" class="relative flex min-h-0 flex-1 overflow-hidden">
       <PdfReaderSidebar
+        v-if="documentReady"
+        :floating-header="floatingHeader"
         :active-tab="sidebar.activeTab.value"
         :open="sidebar.open.value"
         :layout="sidebar.layout.value"
@@ -613,14 +632,6 @@ onUnmounted(() => {
 
       <div class="relative min-w-0 flex-1 overflow-hidden">
         <DocumentGate>
-          <template #fallback>
-            <div class="absolute inset-0 flex items-center justify-center bg-background">
-              <div class="flex flex-col items-center gap-3 text-muted-foreground" role="status" aria-live="polite">
-                <LoaderCircle :size="28" class="animate-spin text-primary" />
-                <span class="text-sm">{{ t('reader.pdf.loading') }}</span>
-              </div>
-            </div>
-          </template>
           <template #locked="{ document }">
             <PdfPasswordPrompt :document="document" @back="handleBack" />
           </template>
@@ -662,7 +673,14 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
-          <PdfDocumentViewport v-else :annotations="highlights.annotations.value" @external-link="handleExternalLink">
+          <PdfDocumentViewport
+            v-else
+            :annotations="highlights.annotations.value"
+            :paged="currentScrollMode === 'page'"
+            @presented="handlePresented"
+            @retry="handleRetryDocument"
+            @external-link="handleExternalLink"
+          >
             <template #overlay>
               <SelectionMenu placement="top" :gap="8">
                 <PdfSelectionPopup

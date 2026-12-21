@@ -1296,6 +1296,41 @@
       "when": 1797133593096,
       "tag": "0184_add_magazines",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1797482350180,
+      "tag": "0185_add_audiobook_up_next",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1797540598292,
+      "tag": "0186_add_discover",
+      "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1797606791273,
+      "tag": "0187_add_annotation_xpointer_failures",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1797627722460,
+      "tag": "0188_relax_original_published_year_range",
+      "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1797634308949,
+      "tag": "0189_add_title_series_sorting",
+      "breakpoints": true
     }
   ]
 }

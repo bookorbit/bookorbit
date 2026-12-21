@@ -22,6 +22,11 @@ describe('jump-bucket-expr', () => {
   it('preserves non-Latin alphabetic initials instead of folding them into the symbol bucket', () => {
     const text = toSqlText(letterJumpBucketExpr(sql.raw('rail_value')));
     expect(text).toContain("~ '^[[:alpha:]]$'");
-    expect(text).toContain('upper(substr(btrim(COALESCE(rail_value');
+    expect(text).toContain("upper(substr(regexp_replace(btrim(COALESCE(rail_value, '')), '^[^[:alnum:]]+', '')");
+  });
+
+  it('skips the same leading punctuation as the natural comparison key', () => {
+    const text = toSqlText(letterJumpBucketExpr(sql.raw('rail_value')));
+    expect(text).toContain("'^[^[:alnum:]]+'");
   });
 });

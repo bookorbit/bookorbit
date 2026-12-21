@@ -5,6 +5,7 @@ import {
   ANNOTATION_COLOR_NAME_PREFERENCES_DEFAULTS,
   AUTHOR_COVER_SHAPES,
   BACKGROUND_IDS,
+  BOOK_CARD_PRIMARY_ACTIONS,
   BOOK_COVER_DISPLAY_MODES,
   BOOK_DETAIL_COVER_TINTS,
   BOOK_SHADOW_STRENGTHS,
@@ -19,6 +20,7 @@ import {
   DEFAULT_READ_ALOUD_PREFERENCES,
   RETIRED_BOOK_REQUEST_PREFERENCE_FIELDS,
   DEFAULT_COVER_SEARCH_PROVIDER,
+  DEFAULT_TITLE_ORDER_PREFERENCES,
   FONT_FAMILY_NAME_MAX_LENGTH,
   FORMAT_BADGE_STYLES,
   GLOW_REACH_MAX,
@@ -37,6 +39,7 @@ import {
   SURFACE_PALETTE_IDS,
   TABLE_DENSITIES,
   THEME_IDS,
+  TITLE_ORDER_MODES,
   type AnnotationColorNamePreferences,
   type BookRequestPreferences,
   type DisplayPreferences,
@@ -45,6 +48,8 @@ import {
   type ReadAloudPreferences,
   type ServerFontPreferences,
   type ThemePreferences,
+  type TitleOrderMode,
+  type TitleOrderPreferences,
   type WhatsNewPreferences,
 } from '@bookorbit/types';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
@@ -96,6 +101,7 @@ const DISPLAY_PREFERENCES_SCHEMA = z
     gridCardPrimaryLabel: z.enum(GRID_CARD_LABEL_FIELDS).default('hidden'),
     gridCardSecondaryLabel: z.enum(GRID_CARD_LABEL_FIELDS).default('hidden'),
     cardInfoMode: z.enum(CARD_INFO_MODES).default('hover-overlay'),
+    bookCardPrimaryAction: z.enum(BOOK_CARD_PRIMARY_ACTIONS).default('read'),
     thumbnailClickAction: z.enum(BOOK_THUMBNAIL_CLICK_ACTION).default('details'),
     openHighlightsInPeek: z.boolean().default(false),
     placeholderCoverStyle: z.enum(PLACEHOLDER_COVER_STYLES).default('bauhaus'),
@@ -174,6 +180,12 @@ const LOCALE_PREFERENCES_SCHEMA = z
     locale: z.enum(SUPPORTED_LOCALES),
   })
   .strict();
+
+const TITLE_ORDER_PREFERENCES_SCHEMA = z
+  .object({
+    mode: z.enum(TITLE_ORDER_MODES),
+  })
+  .strict() satisfies z.ZodType<TitleOrderPreferences>;
 
 const WHATS_NEW_PREFERENCES_SCHEMA = z
   .object({
@@ -263,6 +275,29 @@ export class UserPreferencesService {
       );
       throw err;
     }
+  }
+
+  /** An absent or unreadable preference is Library Order, the same on a fresh installation as after an upgrade. */
+  async getTitleOrderPreferences(userId: number): Promise<TitleOrderPreferences> {
+    const row = await this.repo.findByCategory(userId, 'title-order');
+    const result = TITLE_ORDER_PREFERENCES_SCHEMA.safeParse(row?.data);
+    return result.success ? result.data : { ...DEFAULT_TITLE_ORDER_PREFERENCES };
+  }
+
+  async getTitleOrderMode(userId: number): Promise<TitleOrderMode> {
+    return (await this.getTitleOrderPreferences(userId)).mode;
+  }
+
+  async upsertTitleOrderPreferences(userId: number, data: Record<string, unknown>): Promise<void> {
+    const result = TITLE_ORDER_PREFERENCES_SCHEMA.safeParse(data);
+    if (!result.success) {
+      const firstIssue = result.error.issues[0];
+      const issuePath = firstIssue?.path.length ? firstIssue.path.join('.') : 'settings';
+      const issueMessage = firstIssue?.message ?? 'Invalid settings payload';
+      throw new BadRequestException(`Invalid title order preferences at "${issuePath}": ${issueMessage}`);
+    }
+
+    await this.repo.upsert(userId, 'title-order', result.data);
   }
 
   async getServerFontPreferences(userId: number): Promise<ServerFontPreferences> {

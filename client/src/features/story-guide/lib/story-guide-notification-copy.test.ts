@@ -34,8 +34,16 @@ describe('storyGuideNotificationCopy', () => {
     })
   })
 
+  it('names the book a guide was built for, or could not be', () => {
+    expect(copy(NotificationType.StoryGuideReady, { kind: 'build', bookTitle: 'Emma' })).toEqual({ title: 'Story guide ready: Emma', message: null })
+    expect(copy(NotificationType.StoryGuideFailed, { kind: 'build', bookTitle: null })).toEqual({
+      title: 'Story guide failed: Untitled book',
+      message: null,
+    })
+  })
+
   it('leaves everything else as the server wrote it', () => {
-    expect(copy(NotificationType.StoryGuideReady, { kind: 'build', bookTitle: 'Emma' })).toBeNull()
+    expect(copy(NotificationType.StoryGuideReady, { kind: 'build' })).toBeNull()
     expect(copy(NotificationType.StoryGuidesImported, null)).toBeNull()
     expect(copy(NotificationType.StoryGuidesImported, { total: 'many' })).toBeNull()
     expect(copy('something_else', { total: 4 })).toBeNull()

@@ -148,3 +148,23 @@ describe('a path that names a magazine issue', () => {
     });
   });
 });
+
+describe('a Sort Title carried by the file', () => {
+  const withSortTitle: ParsedBookData = { title: 'The Hobbit', sortTitle: 'Hobbit, The', authors: [], genres: [], cover: null };
+
+  it('stays when the rules leave the title alone', () => {
+    expect(mergeRegexMetadata(withSortTitle, { seriesName: 'Middle-earth' }, true)).toMatchObject({ title: 'The Hobbit', sortTitle: 'Hobbit, The' });
+    expect(mergeRegexMetadata(withSortTitle, { title: 'The Hobbit' }, true)).toMatchObject({ sortTitle: 'Hobbit, The' });
+  });
+
+  it('is dropped when the rules replace the title it described', () => {
+    expect(mergeRegexMetadata(withSortTitle, { title: 'There and Back Again' }, true)).not.toHaveProperty('sortTitle');
+  });
+
+  it('stays when the file leads and the rules only fill what it lacks', () => {
+    expect(mergeRegexMetadata(withSortTitle, { title: 'There and Back Again' }, false)).toMatchObject({
+      title: 'The Hobbit',
+      sortTitle: 'Hobbit, The',
+    });
+  });
+});

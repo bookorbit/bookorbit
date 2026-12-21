@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 
-import type { BookCard, DashboardScrollerBatchResponse, DashboardScrollerResponse } from '@bookorbit/types';
+import type { BookCard, DashboardIssueStack, DashboardScrollerBatchResponse, DashboardScrollerResponse } from '@bookorbit/types';
+import { withoutHiddenLibraries } from '../../common/library-visibility/library-visibility';
 import type { RequestUser } from '../../common/types/request-user';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
@@ -9,12 +10,15 @@ import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import { assembleBookCards, type CardSeriesMembershipRow } from '../book/utils/assemble-book-cards';
 import { SmartScopeService } from '../smart-scope/smart-scope.service';
 import { LibraryService } from '../library/library.service';
+import { stackArrivals } from './dashboard-arrivals.calculations';
 import { DashboardRepository, type ScrollerSelectionOptions } from './dashboard.repository';
 import { resolveDashboardLibraryIds, scrollerLibraryIds } from './dashboard-library-scope';
 import { DASHBOARD_SCROLLER_MAX_LIMIT, type DashboardScrollerBatchDto, type DashboardScrollerBatchItemDto } from './dto/dashboard-scroller-batch.dto';
 import { ScrollerType } from './dto/scroller-type.enum';
 
 const SCROLLER_QUERY_CONCURRENCY = 3;
+/** Far enough back to see past a large magazine import to the books that came before it. */
+const RECENT_ARRIVALS_SCAN_LIMIT = 1_000;
 
 /** Shelves have always answered without the series memberships of books. Only an issue needs them, to say which one of its magazine it is. */
 function ofMagazineIssues(rows: CardSeriesMembershipRow[]): CardSeriesMembershipRow[] {
@@ -67,15 +71,15 @@ export class DashboardService {
     const selections = await mapWithConcurrency(dto.items, SCROLLER_QUERY_CONCURRENCY, async (item) => {
       const selectionStartedAt = Date.now();
       try {
-        const bookIds = await this.findBatchScrollerBookIds(item, user, accessibleLibraryIds);
-        return { item, bookIds, failed: false };
+        const { bookIds, stacks } = await this.findBatchScrollerBooks(item, user, accessibleLibraryIds);
+        return { item, bookIds, stacks, failed: false };
       } catch (error) {
         const errorClass = error instanceof Error ? error.constructor.name : typeof error;
         const message = sanitizeLogValue(error instanceof Error ? error.message : error);
         this.logger.warn(
           `[dashboard.scroller_query] [fail] userId=${user.id} type=${item.type} smartScopeId=${item.smartScopeId ?? 0} durationMs=${Date.now() - selectionStartedAt} errorClass=${errorClass} error="${message}" - scroller selection failed`,
         );
-        return { item, bookIds: [] as number[], failed: true };
+        return { item, bookIds: [] as number[], stacks: [] as DashboardIssueStack[], failed: true };
       }
     });
 
@@ -97,10 +101,11 @@ export class DashboardService {
       throw error;
     }
     const cardsById = new Map(cards.map((card) => [card.id, card]));
-    const items = selections.map(({ item, bookIds, failed }) => ({
+    const items = selections.map(({ item, bookIds, stacks, failed }) => ({
       id: item.id,
       books: bookIds.map((id) => cardsById.get(id)).filter((card): card is BookCard => card != null),
       failed,
+      ...(stacks.length > 0 ? { stacks } : {}),
     }));
 
     this.logger.debug(
@@ -109,14 +114,27 @@ export class DashboardService {
     return { items };
   }
 
-  private async findBatchScrollerBookIds(item: DashboardScrollerBatchItemDto, user: RequestUser, accessibleLibraryIds: number[]): Promise<number[]> {
+  private async findBatchScrollerBooks(
+    item: DashboardScrollerBatchItemDto,
+    user: RequestUser,
+    accessibleLibraryIds: number[],
+  ): Promise<{ bookIds: number[]; stacks: DashboardIssueStack[] }> {
     const startedAt = Date.now();
     this.logger.debug(
       `[dashboard.scroller_query] [start] userId=${user.id} type=${item.type} smartScopeId=${item.smartScopeId ?? 0} limit=${item.limit} - scroller selection started`,
     );
 
     let bookIds: number[];
-    if (item.type === ScrollerType.SMART_SCOPE) {
+    let stacks: DashboardIssueStack[] = [];
+    if (item.type === ScrollerType.RECENTLY_ADDED && item.stackIssues) {
+      const contentFilters = user.isSuperuser ? undefined : user.contentFilters;
+      const arrivals = await this.dashboardRepo.findRecentArrivals(
+        scrollerLibraryIds(item.type, accessibleLibraryIds, user),
+        RECENT_ARRIVALS_SCAN_LIMIT,
+        contentFilters,
+      );
+      ({ bookIds, stacks } = stackArrivals(arrivals, item.limit));
+    } else if (item.type === ScrollerType.SMART_SCOPE) {
       const smartScopeId = this.assertSmartScopeId(item.smartScopeId);
       bookIds = await this.smartScopeService.executeSmartScopeBookIds(smartScopeId, user, item.limit, accessibleLibraryIds);
     } else {
@@ -126,7 +144,7 @@ export class DashboardService {
     this.logger.debug(
       `[dashboard.scroller_query] [end] userId=${user.id} type=${item.type} smartScopeId=${item.smartScopeId ?? 0} resultCount=${bookIds.length} durationMs=${Date.now() - startedAt} - scroller selection completed`,
     );
-    return bookIds;
+    return { bookIds, stacks };
   }
 
   async getScroller(type: ScrollerType, user: RequestUser, limit: number, smartScopeId?: number): Promise<DashboardScrollerResponse> {
@@ -174,6 +192,10 @@ export class DashboardService {
       case ScrollerType.RANDOM:
         return null;
     }
+  }
+
+  discoveryLibraryIds(user: RequestUser, accessibleLibraryIds: number[]): number[] {
+    return withoutHiddenLibraries(resolveDashboardLibraryIds(accessibleLibraryIds, user), user, 'shelves');
   }
 
   // Book-id selection without web card assembly lets other clients shape the

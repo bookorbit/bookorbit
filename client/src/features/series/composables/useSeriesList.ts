@@ -1,6 +1,7 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import type { SeriesFacets, SeriesKind, SeriesPage, SeriesSummary } from '@bookorbit/types'
+import { titleOrderEpoch } from '@/composables/useTitleOrderPreference'
 import { fetchSeries } from '../api/series'
 import type { CompletionStatus, SeriesListSort, SortDirection } from '../types/series'
 
@@ -105,6 +106,11 @@ export function useSeriesList(kind: () => SeriesKind | null = () => null) {
       return false
     }
   }
+
+  // Series are ordered by Sort Name or by name according to the reader's Title order, so a new mode starts the list over.
+  watch(titleOrderEpoch, () => {
+    void load(true)
+  })
 
   return {
     items,

@@ -263,6 +263,8 @@ export function resolveBookDockSearchTitle(fileName: string, metadataTitle?: str
 
 export interface BookDockMetadata {
   title?: string | null;
+  /** A filing title read from the original file. */
+  sortTitle?: string | null;
   subtitle?: string | null;
   authors?: string[];
   narrators?: string[];
@@ -302,6 +304,8 @@ export interface BookDockMetadata {
   aladinId?: string | null;
   /** Ids from external providers, keyed by provider. Absent on older servers. */
   externalProviderIds?: Partial<Record<string, string>> | null;
+  /** Record pages for the corresponding external provider IDs. */
+  externalProviderLinks?: Partial<Record<string, string>> | null;
   comicMetadata?: ComicMetadataFields | null;
 }
 
