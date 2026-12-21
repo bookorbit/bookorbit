@@ -23,7 +23,13 @@ import { AiJobActivityService } from './ai-job-activity.service';
 import { AiJobChecks } from './ai-job-checks.service';
 import { AiJobRepository } from './ai-job.repository';
 import { AiJobStepRepository, type CachedUnit, type CacheScope } from './ai-job-step.repository';
-import { AI_JOBS_MIN_COVERAGE, AI_JOBS_OVER_ESTIMATE_FACTOR, AI_JOBS_STATE_CHECK_MS, AI_JOBS_UNIT_CONCURRENCY } from './ai-jobs.constants';
+import {
+  AI_JOBS_MIN_COVERAGE,
+  AI_JOBS_OVER_ESTIMATE_FACTOR,
+  AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS,
+  AI_JOBS_STATE_CHECK_MS,
+  AI_JOBS_UNIT_CONCURRENCY,
+} from './ai-jobs.constants';
 import { AI_JOBS_PORTS, aiErrorCode, aiErrorSpent, aiProviderMessage, type AiJobsPorts, type AiResult, type AiUsage } from './ai-jobs.ports';
 
 export type AiArtifactValues = Omit<NewAiArtifactRow, 'jobId' | 'builtAt' | 'copyOf' | 'origin'>;
@@ -33,7 +39,8 @@ export type AiStepTiming = Omit<NewAiStepTimingRow, 'id' | 'createdAt'>;
 
 export type AiRunOutcome =
   | { kind: 'completed'; artifact: AiArtifactValues; timings: AiStepTiming[] }
-  | { kind: 'paused'; reason: AiJobPauseReason; detail: string | null }
+  /** `stalled`: the job's own requests ended it `provider-down` before a model step finished a unit; the worker counts it. */
+  | { kind: 'paused'; reason: AiJobPauseReason; detail: string | null; stalled?: boolean }
   /** `providerMessage`: the provider's own words when it refused a request, for those who manage AI. */
   | { kind: 'failed'; reason: AiJobFailureReason; detail: string | null; step: string | null; providerMessage?: string }
   /** Cancelled, or no longer this worker's: whoever moved the job owns what happens next. */
@@ -76,19 +83,20 @@ export class AiJobRunner {
   ) {}
 
   async run(row: AiJobRow, owner: string, controller: AbortController): Promise<AiRunOutcome> {
+    const finished = new FinishedUnits(row, owner, this.jobs);
     try {
-      return await this.execute(row, owner, controller);
+      return await this.execute(row, owner, controller, finished);
     } catch (error) {
-      return outcomeOf(error, controller.signal);
+      return outcomeOf(error, controller.signal, { finishedAny: finished.any, stalledRuns: row.stalledRuns });
     }
   }
 
-  private async execute(row: AiJobRow, owner: string, controller: AbortController): Promise<AiRunOutcome> {
+  private async execute(row: AiJobRow, owner: string, controller: AbortController, finished: FinishedUnits): Promise<AiRunOutcome> {
     const feature = this.registry.get(row.feature);
     if (!feature) throw new AiJobFailure('error', `No feature ${row.feature} on this server`);
     const { subject } = await this.checks.verify(row, feature);
     const models = await this.prepare(row, owner, feature);
-    const run = new JobRun(row, owner, feature, subject, models, controller, this.jobs);
+    const run = new JobRun(row, owner, feature, subject, models, controller, this.jobs, finished);
 
     for (const [index, step] of feature.steps.entries()) {
       if (index > 0) {
@@ -239,6 +247,7 @@ export class AiJobRunner {
       jobId: run.row.id,
     });
     run.apply(step.id, unit.id, value);
+    if (step.slot) await run.finished.add();
   }
 
   private async request(
@@ -300,6 +309,27 @@ export class AiJobRunner {
   }
 }
 
+/** The units of model steps a run finishes itself, answered or left out, rather than reuses from the cache. */
+class FinishedUnits {
+  private count = 0;
+
+  constructor(
+    private readonly row: AiJobRow,
+    private readonly owner: string,
+    private readonly jobs: AiJobRepository,
+  ) {}
+
+  get any(): boolean {
+    return this.count > 0;
+  }
+
+  /** The first one shows the job is moving again, so its stalled-run count starts over. */
+  async add(): Promise<void> {
+    this.count++;
+    if (this.count === 1 && this.row.stalledRuns > 0) await this.jobs.clearStalledRuns(this.row.id, this.owner);
+  }
+}
+
 /** One run's in-memory state: the results so far, spending, and whether it still owns the job. */
 class JobRun {
   readonly coverage = new Map<string, number>();
@@ -317,6 +347,7 @@ class JobRun {
     readonly models: AiJobModels,
     private readonly controller: AbortController,
     private readonly jobs: AiJobRepository,
+    readonly finished: FinishedUnits,
   ) {
     this.costMicros = row.costMicros;
   }
@@ -451,7 +482,13 @@ function modelSummary(models: AiJobModels): Record<string, string | number | nul
   return Object.fromEntries(Object.entries(models).map(([slot, value]) => [slot, value?.model ?? null]));
 }
 
-function outcomeOf(error: unknown, signal: AbortSignal): AiRunOutcome {
+/**
+ * What a run that threw ends as. A `provider-down` from the job's own requests, rather than from the
+ * check before them, after no model step finished a unit is a stalled run: the provider may pass its
+ * connection test yet fail this job's work, so enough of them in a row fail the job instead of letting
+ * it pause and resume without end.
+ */
+function outcomeOf(error: unknown, signal: AbortSignal, progress: { finishedAny: boolean; stalledRuns: number }): AiRunOutcome {
   const step = error instanceof AiStepError ? error.step : null;
   const cause = error instanceof AiStepError ? error.cause : error;
   if (cause instanceof AiRunStopped) return { kind: 'stopped' };
@@ -459,6 +496,13 @@ function outcomeOf(error: unknown, signal: AbortSignal): AiRunOutcome {
   if (cause instanceof AiJobFailure) return { kind: 'failed', reason: cause.reason, detail: cause.message, step };
   const code = aiErrorCode(cause);
   if (code === 'cancelled' || (signal.aborted && code !== null)) return { kind: 'stopped' };
+  if (code === 'provider-down' && !progress.finishedAny) {
+    const stalledRuns = progress.stalledRuns + 1;
+    if (stalledRuns >= AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS) {
+      return { kind: 'failed', reason: 'provider-down', detail: `The provider failed this job's requests on ${stalledRuns} runs in a row`, step };
+    }
+    return { kind: 'paused', reason: 'provider-down', detail: cause instanceof Error ? cause.message : null, stalled: true };
+  }
   if (code && PAUSE_CODES.has(code))
     return { kind: 'paused', reason: code as AiJobPauseReason, detail: cause instanceof Error ? cause.message : null };
   if (signal.aborted) return { kind: 'stopped' };
