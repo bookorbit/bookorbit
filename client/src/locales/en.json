@@ -1780,7 +1780,7 @@
           "count": "Counts when at least one is set",
           "cover": "Counts when a cover image is stored",
           "providerId": "Counts when the ID is stored",
-          "seriesIndex": "Counts when above zero, so volume 0 never counts"
+          "seriesIndex": "Counts when above zero, not volume 0"
         },
         "rail": {
           "title": "Where your books land",
