@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { mkdir, readFile, stat, utimes, writeFile } from 'fs/promises';
 import { dirname, join, relative } from 'path';
 
+import { load } from 'cheerio';
 import { eq, inArray } from 'drizzle-orm';
 import { Permission } from '@bookorbit/types';
 import { ConfigService } from '@nestjs/config';
@@ -674,11 +675,11 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
       // Alpha has a full date; Beta only a year, which sorts as January 1 of that year.
       await ctx.db
         .update(schema.bookMetadata)
-        .set({ publishedDate: '1999-05-01', publishedYear: 1999 })
+        .set({ publishedDate: '2005-05-01', publishedYear: 2005 })
         .where(eq(schema.bookMetadata.bookId, visibleBookAlpha.bookId));
       await ctx.db
         .update(schema.bookMetadata)
-        .set({ publishedDate: null, publishedYear: 2005 })
+        .set({ publishedDate: null, publishedYear: 1999 })
         .where(eq(schema.bookMetadata.bookId, visibleBookBeta.bookId));
       const betaBeforeAlpha = (body: string) => {
         const beta = body.indexOf('<title>Visible Beta</title>');
@@ -690,22 +691,28 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
 
       const newest = await opdsGet('/api/v1/opds/catalog?sort=published_desc', ownerCredentials);
       expect(newest.statusCode).toBe(200);
-      expect(betaBeforeAlpha(newest.body)).toBe(true);
+      expect(betaBeforeAlpha(newest.body)).toBe(false);
       expect(newest.body).toMatch(/<link rel="self" href="[^"]*sort=published_desc/);
       expect(newest.body).toMatch(/<link rel="http:\/\/opds-spec\.org\/facet"[^>]*sort=published_desc[^>]*opds:activeFacet="true"/);
 
       const oldest = await opdsGet('/api/v1/opds/catalog?sort=published_asc', ownerCredentials);
       expect(oldest.statusCode).toBe(200);
-      expect(betaBeforeAlpha(oldest.body)).toBe(false);
+      expect(betaBeforeAlpha(oldest.body)).toBe(true);
 
-      const titleDesc = await opdsGet(`/api/v1/opds/catalog?libraryId=${visibleLibrary.libraryId}&sort=title_desc`, ownerCredentials);
+      const titleDescPath = `/api/v1/opds/catalog?libraryId=${visibleLibrary.libraryId}&sort=title_desc`;
+      const titleDesc = await opdsGet(titleDescPath, ownerCredentials);
       expect(titleDesc.statusCode).toBe(200);
       expect(betaBeforeAlpha(titleDesc.body)).toBe(true);
-      const facetHrefs = [...titleDesc.body.matchAll(/<link rel="http:\/\/opds-spec\.org\/facet" href="([^"]*)"/g)].map((match) => match[1]);
-      expect(facetHrefs).toHaveLength(10);
-      for (const href of facetHrefs) {
-        expect(href).toContain(`libraryId=${visibleLibrary.libraryId}`);
-        expect(href).toContain('page=1');
+
+      const secondPage = await opdsGet(`${titleDescPath}&page=2&size=1`, ownerCredentials);
+      expect(secondPage.statusCode).toBe(200);
+      const $ = load(secondPage.body, { xml: true });
+      const facets = $('feed > link[rel="http://opds-spec.org/facet"]');
+      expect(facets).toHaveLength(10);
+      for (const facet of facets) {
+        const params = new URL(facet.attribs.href, 'http://localhost').searchParams;
+        expect(params.get('libraryId')).toBe(String(visibleLibrary.libraryId));
+        expect(params.get('page')).toBe('1');
       }
 
       for (const path of [
