@@ -590,7 +590,7 @@ local function headersBody(page, w, embedded)
     end
     table.insert(out, text(_("Sent on every BookOrbit request."), { s = 13, col = INK.g3, w = w, lines = 2 }))
     table.insert(out, space(nil, px(8)))
-    table.insert(out, text(T(_("Or copy them in at %1, one Name: Value per line; the file is imported when it changes."), HeadersFile.path()), { s = 13, col = INK.g3, w = w, lines = 4 }))
+    table.insert(out, text(T(_("Or copy them to %1, one Name: Value per line; the file is imported when it changes."), HeadersFile.path()), { s = 13, col = INK.g3, w = w, lines = 4 }))
     return out
 end
 

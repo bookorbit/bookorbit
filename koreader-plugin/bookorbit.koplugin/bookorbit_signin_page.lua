@@ -281,6 +281,7 @@ local function test(page, then_fn)
     NetworkMgr:runWhenConnected(function()
         local opts = page.plugin:apiOpts(false)
         opts.server_url, opts.username, opts.userkey = normalized, nil, nil
+        if normalized ~= page.plugin.settings.server_url then opts.custom_headers = nil end
         local body, err = busy(_("Looking for BookOrbit…"), function() return BookOrbitApi.new(opts):auth() end)
         if body or err == 401 or err == 403 then
             s.test, s.test_message = "found", nil
@@ -305,6 +306,7 @@ signIn = function(page)
     NetworkMgr:runWhenConnected(function()
         local opts = plugin:apiOpts(false)
         opts.server_url, opts.username, opts.userkey = normalized, s.username, md5(s.password)
+        if normalized ~= plugin.settings.server_url then opts.custom_headers = nil end
         Device:setIgnoreInput(true)
         local body, err = busy(_("Signing in…"), function() return BookOrbitApi.new(opts):auth() end)
         Device:setIgnoreInput(false)

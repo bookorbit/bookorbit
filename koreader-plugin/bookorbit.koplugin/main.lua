@@ -246,6 +246,10 @@ function BookOrbit:applyProvision()
     end
     local fingerprint = md5(table.concat(fingerprint_parts, "\0"))
     if self.settings.provision_fingerprint ~= fingerprint then
+        if not custom_headers and self.settings.server_url ~= server_url then
+            self.settings.custom_headers = nil
+            self.settings.custom_headers_server_url = nil
+        end
         self.settings.server_url = server_url
         self.settings.username = provision.username
         self.settings.userkey = provision.userkey

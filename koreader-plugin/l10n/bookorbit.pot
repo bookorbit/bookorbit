@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-21 09:53+0000\n"
+"POT-Creation-Date: 2026-12-21 11:05+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -5000,7 +5000,7 @@ msgid "Sent on every BookOrbit request."
 msgstr ""
 
 #: bookorbit_settings_page.lua
-msgid "Or copy them in at %1, one Name: Value per line; the file is imported when it changes."
+msgid "Or copy them to %1, one Name: Value per line; the file is imported when it changes."
 msgstr ""
 
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
