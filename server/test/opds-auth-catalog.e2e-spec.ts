@@ -675,7 +675,7 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
       // Alpha has a full date; Beta only a year, which sorts as January 1 of that year.
       await ctx.db
         .update(schema.bookMetadata)
-        .set({ publishedDate: '2005-05-01', publishedYear: 2005 })
+        .set({ publishedDate: '1999-06-15', publishedYear: 1999 })
         .where(eq(schema.bookMetadata.bookId, visibleBookAlpha.bookId));
       await ctx.db
         .update(schema.bookMetadata)
