@@ -6,7 +6,7 @@ import { callingWords, familyPart, mostCommon, nameKey, namePattern, namesConfli
 import { ENGLISH_STORY_LEXICON, storyLexicon, type StoryLexicon } from './story-lexicon';
 import { namesResults, textResult } from './step-context';
 import type { StoryGuideSubject } from './story-guide-subject';
-import type { PassageSpan, StoryMergedEntity, StoryMergeResult, StoryNameEntry, StoryNamesResult } from './story-guide.types';
+import type { StoryMergedEntity, StoryMergeResult, StoryNameEntry, StoryNamesResult } from './story-guide.types';
 import type { StoryPassage } from './text-step';
 
 interface Building extends Omit<StoryMergedEntity, 'names'> {
