@@ -19,6 +19,7 @@ local BookOrbitBookSync = require("bookorbit_book_sync")
 local BookOrbitApi = require("bookorbit_api")
 local BookOrbitSweep = require("bookorbit_sweep")
 local Transfer = require("bookorbit_download_transfer")
+local WifiSession = require("bookorbit_wifi_session")
 -- Loaded on first use: specs load this module without KOReader's widgets.
 local Toast = setmetatable({}, { __index = function(_t, key) return require("bookorbit_toast")[key] end })
 
@@ -294,10 +295,12 @@ function UpdateCheck:doCheckForUpdate()
     self._checking_update = true
     local api_opts = self:apiOpts(false)
     local checking = Toast.loading(_("Checking for an update…"))
+    local release = WifiSession.hold()
     local completed, result = Trapper:dismissableRunInSubprocess(function()
         local body, err = BookOrbitApi.new(api_opts):getPluginVersion()
         return { body = body, err = err }
     end, checking)
+    release()
     checking:close()
     self._checking_update = false
     if not completed then return end

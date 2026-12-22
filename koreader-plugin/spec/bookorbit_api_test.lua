@@ -328,6 +328,11 @@ assertEqual(err, nil, "an all-invalid batch is not reported as a network error")
 assertEqual(request_count, requests_before_empty_match, "an empty sanitized batch is not sent to the server")
 
 local wrapped = true
+local wifi_holds = 0
+package.loaded["bookorbit_wifi_session"].hold = function()
+    wifi_holds = wifi_holds + 1
+    return function() wifi_holds = wifi_holds - 1 end
+end
 local subprocess_calls = 0
 local subprocess_result_mode = "normal"
 package.loaded["ui/trapper"] = {
@@ -338,6 +343,7 @@ package.loaded["ui/trapper"] = {
         assertEqual(type(trap_widget), "table", "background request uses a detached trap widget")
         assertEqual(task_returns_simple_string, true, "background request uses a string result envelope")
         subprocess_calls = subprocess_calls + 1
+        assertEqual(wifi_holds, 1, "Wi-Fi is held during a background request")
         in_subprocess = true
         local result = task()
         in_subprocess = false
@@ -364,6 +370,7 @@ assertEqual(body.ok, true, "background request returns decoded body")
 assertEqual(err, nil, "background request preserves success result")
 assertEqual(subprocess_calls, 1, "wrapped background request uses subprocess")
 assertEqual(request_ran_in_subprocess, true, "HTTP request runs inside subprocess task")
+assertEqual(wifi_holds, 0, "Wi-Fi is released after a background request")
 
 local background_identity_client = BookOrbitApi.new{
     server_url = "https://bookorbit.example.com/api/v1",

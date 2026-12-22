@@ -16,6 +16,7 @@ local util = require("util")
 
 local TransferPolicy = require("bookorbit_transfer_policy")
 local TransferProgress = require("bookorbit_transfer_progress")
+local WifiSession = require("bookorbit_wifi_session")
 local Proxy = require("bookorbit_proxy")
 
 local MAX_BODY_BYTES = 900 * 1024 -- stays under the server's 1 MiB body limit
@@ -351,6 +352,7 @@ function BookOrbitApi:runInSubprocess(fn, trap_widget)
     local Trapper = require("ui/trapper")
     -- An unmounted widget lets Trapper poll without intercepting reader input.
     local widget = trap_widget or {}
+    local release = WifiSession.hold()
     local completed, encoded = Trapper:dismissableRunInSubprocess(function()
         self.subprocess_depth = (self.subprocess_depth or 0) + 1
         local ok, body, err, errbody = pcall(fn)
@@ -360,6 +362,7 @@ function BookOrbitApi:runInSubprocess(fn, trap_widget)
         end
         return encodeSubprocessResult(body, err, errbody)
     end, widget, true)
+    release()
     if type(widget) == "table" then widget.dismiss_callback = nil end
     if not completed then return false end
     local result, decode_err = decodeSubprocessResult(encoded)
