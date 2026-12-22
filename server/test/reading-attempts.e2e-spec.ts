@@ -192,6 +192,62 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     expect(editedHistory.items[0]?.endedOn).toBe(`${year}-08-23`);
   });
 
+  it('keeps a KOReader hold through the progress that follows it, until reading continues', async () => {
+    const book = await createBook();
+    const fileHash = randomUUID().replaceAll('-', '');
+    await ctx.db.update(schema.bookFiles).set({ fileHash }).where(eq(schema.bookFiles.id, book.fileId));
+    const device = { deviceId: 'hold-e2e', deviceModel: 'E2E', pluginVersion: '1.7.0' };
+    const plugin = async (path: string, payload: object) => {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/koreader/plugin/${path}`,
+        headers: deviceHeaders,
+        payload: { ...device, ...payload },
+      });
+      expect(response.statusCode).toBe(201);
+      return response.json() as { results: { status?: string }[] };
+    };
+    const closeBookAt = async (percentage: number) => {
+      const response = await ctx.app.inject({
+        method: 'PUT',
+        url: '/api/v1/koreader/syncs/progress',
+        headers: deviceHeaders,
+        payload: { document: fileHash, percentage, device: device.deviceModel, device_id: device.deviceId },
+      });
+      expect(response.statusCode).toBe(200);
+    };
+    const status = async () => {
+      const detail = await ctx.app.inject({ method: 'GET', url: `/api/v1/books/${book.bookId}`, headers: auth(ctx.adminToken) });
+      return detail.json().readStatus.status as string;
+    };
+
+    // A sweep sends the status first and the position the reader had reached second.
+    await plugin('book-states', { books: [{ hash: fileHash, status: 'abandoned', statusModified: new Date().toISOString().slice(0, 10) }] });
+    expect(await status()).toBe('on_hold');
+    await plugin('progress', { items: [{ hash: fileHash, percentage: 0.45, timestamp: Math.floor(Date.now() / 1000) - 3 * 86_400 }] });
+    expect(await status()).toBe('on_hold');
+
+    await closeBookAt(0.45);
+    expect(await status()).toBe('on_hold');
+    const held = await listAttempts(book.bookId);
+    expect(held.total).toBe(1);
+    expect(held.items[0]).toMatchObject({ outcome: null, endedOn: null });
+
+    await closeBookAt(0.5);
+    expect(await status()).toBe('reading');
+    expect((await listAttempts(book.bookId)).total).toBe(1);
+
+    // The plugin sends a status only when it changed, so its next sync just asks and is told Reading.
+    expect((await plugin('book-states', { books: [{ hash: fileHash }] })).results[0]?.status).toBe('reading');
+    expect(await status()).toBe('reading');
+
+    // Put on hold again the same day the book was read and synced.
+    await plugin('book-states', { books: [{ hash: fileHash, status: 'abandoned', statusModified: new Date().toISOString().slice(0, 10) }] });
+    await closeBookAt(0.5);
+    expect(await status()).toBe('on_hold');
+    expect((await listAttempts(book.bookId)).items).toEqual([expect.objectContaining({ outcome: null, endedOn: null })]);
+  });
+
   it('3. starts a manual reread and resets progress without deleting history', async () => {
     const book = await createBook();
     await patchStatus(book.bookId, { status: 'read', startedAt: '2024-01-01', finishedAt: '2024-01-10' });

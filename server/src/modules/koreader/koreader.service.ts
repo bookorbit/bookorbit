@@ -545,11 +545,13 @@ export class KoreaderService {
       })
       .catch(() => undefined);
     const strongRereadEvidence = previousPercentage !== null && previousPercentage - bookorbitPercentage >= 10;
+    const positionUnchanged = previousPercentage !== null && Math.abs(previousPercentage - bookorbitPercentage) <= LATE_PUSH_PERCENT_EPSILON;
     await this.bookService.autoUpdateReadStatusForProgress(userId, bookFile, bookorbitPercentage, {
       origin: 'koreader',
       occurredAt: data.timestamp ? new Date(data.timestamp * 1000) : new Date(),
       timeZone,
       strongRereadEvidence,
+      positionUnchanged,
     });
     this.achievementEvents.emit(ACHIEVEMENT_EVENT_BOOK_PROGRESS_CHANGED, {
       userId,

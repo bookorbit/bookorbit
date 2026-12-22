@@ -29,6 +29,8 @@ export type AutoReadingActivity = {
   origin?: 'bookorbit' | 'kobo' | 'koreader';
   strongRereadEvidence?: boolean;
   openingSession?: boolean;
+  /** The reader reported the place it was already at, so nothing new was read. */
+  positionUnchanged?: boolean;
 };
 
 @Injectable()
@@ -284,6 +286,8 @@ export class UserBookStatusService {
         finishThreshold: normalizedFinishThreshold,
         strongRereadEvidence: activity.strongRereadEvidence === true,
         openingSession: activity.openingSession,
+        occurredAt: activity.occurredAt,
+        positionUnchanged: activity.positionUnchanged,
         timeZone,
       });
       if (updated && updated.status !== (existing?.status ?? null)) {

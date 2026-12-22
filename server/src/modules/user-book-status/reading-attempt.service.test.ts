@@ -459,6 +459,45 @@ describe('ReadingAttemptService', () => {
     expect(result.status).toBe('on_hold');
   });
 
+  describe('activity reported for a book on hold', () => {
+    // The fake repository records every status at 2026-07-12T12:00Z.
+    const report = (activity: { occurredAt?: Date; positionUnchanged?: boolean; progress?: number }) =>
+      service.recordActivity({
+        userId: 1,
+        bookId: 10,
+        occurredOn: '2026-07-12',
+        origin: 'koreader',
+        progress: 45,
+        readingThreshold: 5,
+        finishThreshold: 98,
+        strongRereadEvidence: false,
+        ...activity,
+      });
+
+    beforeEach(async () => {
+      await service.applyManualStatus(1, 10, 'on_hold', undefined, undefined, '2026-07-12');
+    });
+
+    it.each([
+      ['reading from before the hold', { occurredAt: new Date('2026-07-12T11:59:59.000Z') }],
+      ['a finish from before the hold', { occurredAt: new Date('2026-07-12T11:59:59.000Z'), progress: 100 }],
+      ['the place it was already at', { occurredAt: new Date('2026-07-12T12:05:00.000Z'), positionUnchanged: true }],
+    ])('stays on hold for %s', async (_label, activity) => {
+      await expect(report(activity)).resolves.toBeNull();
+
+      expect(fake.projections.at(-1)?.status).toBe('on_hold');
+      expect(fake.rows).toHaveLength(1);
+      expect(fake.rows[0]).toMatchObject({ outcome: null, endedOn: null });
+    });
+
+    it('resumes the same read when reading continues after the hold', async () => {
+      const result = await report({ occurredAt: new Date('2026-07-12T12:05:00.000Z') });
+
+      expect(result?.status).toBe('reading');
+      expect(fake.rows).toHaveLength(1);
+    });
+  });
+
   it('rejects an end date before the start date', async () => {
     await expect(service.createHistorical(1, 10, { startedOn: '2026-07-12', endedOn: '2026-07-01', outcome: 'completed' })).rejects.toBeInstanceOf(
       BadRequestException,
