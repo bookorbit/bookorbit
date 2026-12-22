@@ -70,10 +70,17 @@ export interface FilledNarrator {
   entity: number;
 }
 
+interface TieOwner {
+  name: string;
+  names: string[];
+  filledEntity?: number;
+}
+
 /** The passage's cast as the ties step reads it. */
 export interface TiesCast {
   /** Name key to the entry name it belongs to. */
   lookup: Map<string, string>;
+  canonicalOwners?: TieOwner[];
   /** Entry name to all its names. */
   namesOf: Map<string, string[]>;
   /** The "Names" list sent with the passage. */
@@ -93,10 +100,12 @@ export function tiesCast(
 ): TiesCast {
   const lookup = new Map<string, string>();
   const namesOf = new Map<string, string[]>();
+  const canonicalOwners: TieOwner[] | undefined = lexicon.canonicalNameMatches ? [] : undefined;
   const lines: string[] = [];
   for (const entry of names.entries) {
     const all = [entry.name, ...entry.aliases];
     namesOf.set(entry.name, all);
+    canonicalOwners?.push({ name: entry.name, names: all });
     for (const name of all) if (!lookup.has(nameKey(name))) lookup.set(nameKey(name), entry.name);
     lines.push(`${entry.name} (${entry.kind})` + (entry.aliases.length > 0 ? `, also ${entry.aliases.join(', ')}` : ''));
   }
@@ -105,13 +114,14 @@ export function tiesCast(
   if (!narrator && fill) {
     narrator = fill.name;
     filled = fill;
+    canonicalOwners?.push({ name: fill.name, names: [fill.name, ...fill.names], filledEntity: fill.entity });
     if (!namesOf.has(fill.name)) {
       namesOf.set(fill.name, fill.names);
       for (const name of fill.names) if (!lookup.has(nameKey(name))) lookup.set(nameKey(name), fill.name);
       lines.push(`${fill.name} (character)`);
     }
   }
-  return { lookup, namesOf, lines, narrator, filled, lexicon };
+  return { lookup, canonicalOwners, namesOf, lines, narrator, filled, lexicon };
 }
 
 export function tiesRequest(passageText: string, cast: Pick<TiesCast, 'lines' | 'narrator'>): AiStepRequest {
@@ -141,22 +151,40 @@ export function narratorFill(
   review: StoryReviewResult,
   lexicon: StoryLexicon = ENGLISH_STORY_LEXICON,
 ): Map<string, FilledNarrator> {
-  const entityOf = new Map<string, number>();
+  const entityOf = new Map<string, number | null>();
   const castOf = new Map<number, number>();
   const namesOfCast = new Map<number, string[]>();
   for (const entity of review.cast) {
     for (const id of entity.members) castOf.set(id, entity.id);
-    const keys = entity.members.flatMap((id) => merge.entities[id].names.map((name) => name.key));
-    namesOfCast.set(entity.id, [entity.name, ...keys.filter((key) => key !== nameKey(entity.name))]);
-    for (const key of [nameKey(entity.name), ...keys]) if (!entityOf.has(key)) entityOf.set(key, entity.id);
+    const members = entity.members.flatMap((id) => merge.entities[id].names);
+    const keys = members.map((name) => name.key);
+    if (lexicon.canonicalNameMatches) {
+      const selected = new Map([[endpointKey(entity.name), entity.name]]);
+      for (const name of members) {
+        const key = name.key.normalize('NFC');
+        if (!selected.has(key)) selected.set(key, name.text);
+      }
+      namesOfCast.set(entity.id, [...selected.values()]);
+      for (const key of selected.keys()) claimOwner(entityOf, key, entity.id);
+    } else {
+      namesOfCast.set(entity.id, [entity.name, ...keys.filter((key) => key !== nameKey(entity.name))]);
+      for (const key of [nameKey(entity.name), ...keys]) if (!entityOf.has(key)) entityOf.set(key, entity.id);
+    }
   }
   const nameOfCast = new Map(review.cast.map((entity) => [entity.id, entity.name]));
   const named = new Map<string, number>();
   for (const passage of passages) {
     const narrator = names.get(passage.id)?.narrator;
     // A narrator written with a case ending ("Kunt") is not among the merged names, but the passage still places it.
-    const placed = narrator ? merge.placement[passage.id]?.[nameKey(narrator)] : undefined;
-    const entity = narrator ? (entityOf.get(nameKey(narrator)) ?? (placed === undefined ? undefined : castOf.get(placed))) : undefined;
+    if (!narrator) continue;
+    const placement = merge.placement[passage.id] ?? {};
+    const key = lexicon.canonicalNameMatches ? endpointKey(narrator) : nameKey(narrator);
+    const placed = lexicon.canonicalNameMatches ? canonicalPlacement(placement).get(key) : placement[key];
+    const owner = entityOf.get(key);
+    if (owner === null || placed === null) continue;
+    const placedCast = placed === undefined ? undefined : castOf.get(placed);
+    if (lexicon.canonicalNameMatches && owner !== undefined && placedCast !== undefined && owner !== placedCast) continue;
+    const entity = owner ?? placedCast;
     if (entity !== undefined) named.set(passage.id, entity);
   }
   const byChapter = new Map<number, Set<number>>();
@@ -193,10 +221,57 @@ export function nameTokens(names: readonly string[], lexicon: StoryLexicon = ENG
   return tokens;
 }
 
-function textWords(text: string, lexicon: StoryLexicon): Set<string> {
+function endpointKey(name: string): string {
+  return nameKey(name).normalize('NFC');
+}
+
+function claimOwner(owners: Map<string, number | null>, key: string, entity: number | null): void {
+  const prior = owners.get(key);
+  owners.set(key, prior === undefined || prior === entity ? entity : null);
+}
+
+function canonicalPlacement(placement: Readonly<Record<string, number>>): Map<string, number | null> {
+  const owners = new Map<string, number | null>();
+  for (const [key, entity] of Object.entries(placement)) claimOwner(owners, key.normalize('NFC'), entity);
+  return owners;
+}
+
+function frenchTieEvidence(cast: TiesCast, placement: Readonly<Record<string, number>>, lexicon: StoryLexicon) {
+  const placed = canonicalPlacement(placement);
+  const endpoints = new Map<string, number | null>();
+  const tokenOwners = new Map<string, number | null>();
+  const entities = new Map<number, TieOwner>();
+  for (const owner of cast.canonicalOwners ?? []) {
+    const entity = owner.filledEntity ?? placed.get(endpointKey(owner.name)) ?? null;
+    for (const name of owner.names) claimOwner(endpoints, endpointKey(name), entity);
+    for (const token of nameTokens(owner.names, lexicon)) claimOwner(tokenOwners, token, entity);
+    if (entity === null) continue;
+    const existing = entities.get(entity);
+    if (existing) existing.names.push(...owner.names);
+    else entities.set(entity, { name: owner.name, names: [...owner.names] });
+  }
+  return {
+    tokenOwners,
+    resolve(name: string) {
+      const entity = endpoints.get(endpointKey(name));
+      return entity == null ? undefined : { ...entities.get(entity)!, entity };
+    },
+  };
+}
+
+function textWords(text: string, lexicon: StoryLexicon, tokenOwners?: ReadonlyMap<string, number | null>): Set<string> {
   const lower = straight(text).toLowerCase();
   const words = lexicon.canonicalNameMatches ? lexicon.nameFold(lower).match(/[\p{L}\p{M}\p{N}_']+/gu) : lower.match(/[\p{L}\p{N}_']+/gu);
-  return new Set((words ?? []).map((word) => word.replace(/'s$/u, '')));
+  const tokens = (words ?? []).map((word) => word.replace(/'s$/u, ''));
+  const found = new Set(tokens);
+  if (tokenOwners) {
+    for (const token of tokens) {
+      if (!token.startsWith("d'") || tokenOwners.has(token)) continue;
+      const suffix = token.slice(2);
+      if (tokenOwners.get(suffix) != null) found.add(suffix);
+    }
+  }
+  return found;
 }
 
 /** The quote in the passage, matched word by word whatever the punctuation and case between; null when absent. */
@@ -209,9 +284,10 @@ export function findQuote(quote: string, passageText: string, lexicon: StoryLexi
   return match ? [match.index, match.index + match[0].length] : null;
 }
 
-function withoutNames(quote: string, names: readonly string[]): string {
-  let text = straight(quote);
-  const unique = [...new Set(names.map(straight))].sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
+function withoutNames(quote: string, names: readonly string[], lexicon: StoryLexicon): string {
+  const comparison = (value: string) => (lexicon.canonicalNameMatches ? straight(value).normalize('NFC') : straight(value));
+  let text = comparison(quote);
+  const unique = [...new Set(names.map(comparison))].sort((a, b) => b.length - a.length || (a < b ? -1 : 1));
   for (const name of unique) text = text.replace(new RegExp(`${WORD_EDGE}${escapeRegExp(name)}(?:'s)?${WORD_EDGE}`, 'giu'), ' ');
   return text;
 }
@@ -246,10 +322,16 @@ export function checkTies(
   const lexicon = cast.lexicon ?? ENGLISH_STORY_LEXICON;
   const kept: StoryTie[] = [];
   const dropped: StoryDroppedTie[] = [];
+  const french = lexicon.canonicalNameMatches ? frenchTieEvidence(cast, placement, lexicon) : undefined;
+  const frenchNarrator = french && cast.narrator ? french.resolve(cast.narrator)?.entity : undefined;
   for (const item of relations) {
     const relation = item !== null && typeof item === 'object' ? (item as Record<string, unknown>) : {};
-    let a = cast.lookup.get(nameKey(cleanName(relation.a)));
-    let b = cast.lookup.get(nameKey(cleanName(relation.b)));
+    const aName = cleanName(relation.a);
+    const bName = cleanName(relation.b);
+    let aOwner = french?.resolve(aName);
+    let bOwner = french?.resolve(bName);
+    let a = french ? aOwner?.name : cast.lookup.get(nameKey(aName));
+    let b = french ? bOwner?.name : cast.lookup.get(nameKey(bName));
     const type = (typeof relation.type === 'string' ? relation.type : relation.type == null ? '' : String(relation.type as string))
       .split(':')
       .at(-1)!
@@ -261,32 +343,38 @@ export function checkTies(
     let evidence: StoryTie['evidence'] | null = null;
     if (!storyGuideTieType(type)) reason = 'type not on the list';
     else if (!a || !b) reason = 'name not in the cast';
-    else if (a === b) reason = 'points at itself';
+    else if (french ? aOwner?.entity === bOwner?.entity : a === b) reason = 'points at itself';
     else if (!span) reason = 'quote not in the passage';
     else {
-      const quoteWords = textWords(text.slice(span[0], span[1]), lexicon);
+      const quoteWords = textWords(text.slice(span[0], span[1]), lexicon, french?.tokenOwners);
       const p0 = lastBefore(text, '\n', Math.max(0, lastBefore(text, '\n', span[0]))) + 1;
       const p1 = text.indexOf('\n', span[1]);
       const paragraphEnd = p1 >= 0 ? p1 : text.length;
-      const paragraphWords = textWords(text.slice(p0, paragraphEnd), lexicon);
-      let ta = nameTokens(cast.namesOf.get(a)!, lexicon);
-      let tb = nameTokens(cast.namesOf.get(b)!, lexicon);
-      const me = cast.narrator && cast.namesOf.has(cast.narrator) ? nameTokens(cast.namesOf.get(cast.narrator)!, lexicon) : new Set<string>();
-      if (me.size > 0 && overlaps(me, ta)) ta = new Set([...ta, ...lexicon.firstPersonWords]);
-      if (me.size > 0 && overlaps(me, tb)) tb = new Set([...tb, ...lexicon.firstPersonWords]);
-      const wideWords = textWords(text.slice(Math.max(0, span[0] - TIE_WINDOW), paragraphEnd), lexicon);
+      const paragraphWords = textWords(text.slice(p0, paragraphEnd), lexicon, french?.tokenOwners);
+      const namesA = aOwner?.names ?? cast.namesOf.get(a)!;
+      const namesB = bOwner?.names ?? cast.namesOf.get(b)!;
+      let ta = nameTokens(namesA, lexicon);
+      let tb = nameTokens(namesB, lexicon);
+      const me =
+        !french && cast.narrator && cast.namesOf.has(cast.narrator) ? nameTokens(cast.namesOf.get(cast.narrator)!, lexicon) : new Set<string>();
+      const narrates = (owner: typeof aOwner, tokens: ReadonlySet<string>) =>
+        french ? frenchNarrator !== undefined && frenchNarrator === owner?.entity : overlaps(me, tokens);
+      if (narrates(aOwner, ta)) ta = new Set([...ta, ...lexicon.firstPersonWords]);
+      if (narrates(bOwner, tb)) tb = new Set([...tb, ...lexicon.firstPersonWords]);
+      const wideWords = textWords(text.slice(Math.max(0, span[0] - TIE_WINDOW), paragraphEnd), lexicon, french?.tokenOwners);
       const inA = namedBy(ta, lexicon.nameInflection);
       const inB = namedBy(tb, lexicon.nameInflection);
       if (inA(quoteWords) && inB(quoteWords)) evidence = 'quote';
       else if (inA(paragraphWords) && inB(paragraphWords)) evidence = 'paragraph';
       else if ((inA(paragraphWords) && inB(wideWords)) || (inB(paragraphWords) && inA(wideWords))) evidence = 'nearby';
       else reason = 'a side is not named near the quote';
-      const shown = straight(text.slice(span[0], span[1]));
+      const rawQuote = text.slice(span[0], span[1]);
+      const shown = lexicon.canonicalNameMatches ? straight(rawQuote).normalize('NFC') : straight(rawQuote);
       if (
         !reason &&
         storyGuideTieType(type)!.group === 'family' &&
         lexicon.kinTitle.test(shown) &&
-        !lexicon.familyWords.test(withoutNames(text.slice(span[0], span[1]), [...cast.namesOf.get(a)!, ...cast.namesOf.get(b)!])) &&
+        !lexicon.familyWords.test(withoutNames(shown, [...namesA, ...namesB], lexicon)) &&
         !lexicon.possessiveKin.test(shown)
       ) {
         reason = 'family only by a title';
@@ -298,10 +386,11 @@ export function checkTies(
       a &&
       b &&
       elder &&
-      cast.namesOf.get(b)!.some((name) => elder.test(name)) &&
-      !cast.namesOf.get(a)!.some((name) => elder.test(name))
+      (bOwner?.names ?? cast.namesOf.get(b)!).some((name) => elder.test(name)) &&
+      !(aOwner?.names ?? cast.namesOf.get(a)!).some((name) => elder.test(name))
     ) {
       [a, b] = [b, a];
+      [aOwner, bOwner] = [bOwner, aOwner];
     }
     if (reason || !a || !b || !span || !evidence) {
       dropped.push({ a: a ?? cleanName(relation.a), type, b: b ?? cleanName(relation.b), quote, reason: reason ?? 'name not in the cast' });
@@ -312,8 +401,8 @@ export function checkTies(
       a,
       type: type as StoryGuideTieType,
       b,
-      aEntity: entityOf(a, cast, placement),
-      bEntity: entityOf(b, cast, placement),
+      aEntity: aOwner?.entity ?? entityOf(a, cast, placement),
+      bEntity: bOwner?.entity ?? entityOf(b, cast, placement),
       quote: at,
       evidence,
     });
@@ -433,7 +522,7 @@ export function tiesAiStep(): AiStep<StoryGuideSubject> {
       const { passage, cast } = prepare(ctx, unit.id);
       const request = tiesRequest(passage.text, cast);
       return cast.lexicon?.language === 'fr'
-        ? hashOf('ties', request.system, request.user, 'fr-validation-2')
+        ? hashOf('ties', request.system, request.user, 'fr-validation-3')
         : hashOf('ties', request.system, request.user);
     },
     async run(ctx, unit) {

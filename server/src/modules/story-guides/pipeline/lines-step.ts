@@ -344,7 +344,7 @@ export function linesAiStep(): AiStep<StoryGuideSubject> {
       const lexicon = storyLexicon(ctx.subject.text.language);
       const request = linesRequest(rows, lexicon);
       return lexicon.language === 'fr'
-        ? hashOf('lines', unit.id, request.system, request.user, 'fr-validation-2')
+        ? hashOf('lines', unit.id, request.system, request.user, 'fr-validation-3')
         : hashOf('lines', unit.id, request.system, request.user);
     },
     async run(ctx, unit) {

@@ -205,10 +205,11 @@ export function nameKey(name: string): string {
 /** A name's own words, without titles and role words ("Inspector Gregson" is "gregson"). */
 export function ownWords(
   name: string,
-  lexicon: Pick<StoryLexicon, 'titles' | 'namePrefixWords'> & Partial<Pick<StoryLexicon, 'nameFold'>> = OWN_WORDS_EN,
+  lexicon: Pick<StoryLexicon, 'titles' | 'namePrefixWords'> & Partial<Pick<StoryLexicon, 'nameFold' | 'canonicalNameMatches'>> = OWN_WORDS_EN,
 ): string[] {
   const words = nameKey(name)
     .split(' ')
+    .map((word) => (lexicon.canonicalNameMatches ? word.normalize('NFC') : word))
     .filter((word) => word.length > 0 && !lexicon.titles.has(word) && !lexicon.namePrefixWords.has(word));
   return lexicon.nameFold ? words.map(lexicon.nameFold) : words;
 }
@@ -271,13 +272,17 @@ export function namePattern(name: string, inflection: NameInflection = null, fla
 
 // Expand the pattern rather than normalizing the source, so matches still carry raw UTF-16 offsets.
 function canonicalNamePattern(name: string): string {
-  const clusters = name.normalize('NFD').match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
-  return clusters
-    .map((cluster) => {
-      const composed = cluster.normalize('NFC');
-      return composed === cluster ? escapeRegExp(cluster) : `(?:${escapeRegExp(composed)}|${escapeRegExp(cluster)})`;
+  const decomposed = name.normalize('NFD');
+  const clusters = decomposed.match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
+  const composed = clusters.map((cluster) => cluster.normalize('NFC'));
+  const expanded = clusters
+    .map((cluster, index) => {
+      const nfc = composed[index];
+      return nfc === cluster ? escapeRegExp(cluster) : `(?:${escapeRegExp(nfc)}|${escapeRegExp(cluster)})`;
     })
     .join('');
+  if (name === decomposed || name === composed.join('') || new RegExp(`^(?:${expanded})$`, 'u').test(name)) return expanded;
+  return `(?:${escapeRegExp(name)}|${expanded})`;
 }
 
 /**

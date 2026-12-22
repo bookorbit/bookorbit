@@ -251,6 +251,7 @@ export function applyReview(
   const bareWords = (id: number) =>
     nameKey(entities[id].name)
       .split(' ')
+      .map((word) => (lexicon.canonicalNameMatches ? word.normalize('NFC') : word))
       .filter((word) => word && !titles.has(word) && !namePrefixWords.has(word))
       .map(nameFold);
 
@@ -260,6 +261,7 @@ export function applyReview(
   const untitled = (entity: StoryMergedEntity) =>
     splitWords(entity.name)
       .map((word) => word.toLowerCase())
+      .map((word) => (lexicon.canonicalNameMatches ? word.normalize('NFC') : word))
       .filter((word) => !titles.has(word.replace(/^\.+|\.+$/g, '')))
       .map(nameFold);
   const personal = (entity: StoryMergedEntity) =>
@@ -401,7 +403,7 @@ export function applyReview(
           members.filter((other) => other !== id),
           text,
           group.modelFrom,
-          lexicon.nameInflection,
+          lexicon,
         );
         if (quote) links.push({ members: [id, quote.partner], at: quote.at, chapter: chapterOf.get(quote.at.passage)!, reveal: true });
         else block(id, 'reveal-without-quote');
@@ -431,7 +433,7 @@ function revealQuote(
   partners: readonly number[],
   text: TextStepResult,
   fromChapter: number,
-  inflection: StoryLexicon['nameInflection'],
+  lexicon: StoryLexicon,
 ): { at: PassageSpan; partner: number } | null {
   const mine = entities[id].names.map((name) => name.text);
   const theirs = partners.flatMap((partner) => entities[partner].names.map((name) => ({ text: name.text, partner })));
@@ -440,8 +442,8 @@ function revealQuote(
     let best: { start: number; end: number; partner: number } | null = null;
     let lineStart = 0;
     for (const line of passage.text.split('\n')) {
-      const own = occurrences(line, mine, inflection);
-      const other = theirs.flatMap(({ text: name, partner }) => occurrences(line, [name], inflection).map((found) => ({ ...found, partner })));
+      const own = occurrences(line, mine, lexicon);
+      const other = theirs.flatMap(({ text: name, partner }) => occurrences(line, [name], lexicon).map((found) => ({ ...found, partner })));
       for (const a of own) {
         for (const b of other) {
           if (a.start < b.end && b.start < a.end) continue;
@@ -470,17 +472,18 @@ function aliasCue(
   text: Pick<TextStepResult, 'passages'>,
   lexicon: StoryLexicon,
 ): boolean {
+  const canonical = lexicon.canonicalNameMatches;
   const mine = entities[a].names.map((name) => name.text);
   const theirs = entities[b].names.map((name) => name.text);
   for (const passage of text.passages) {
     for (const line of passage.text.split('\n')) {
-      const own = occurrences(line, mine, lexicon.nameInflection);
+      const own = occurrences(line, mine, lexicon);
       if (own.length === 0) continue;
       for (const x of own) {
-        for (const y of occurrences(line, theirs, lexicon.nameInflection)) {
+        for (const y of occurrences(line, theirs, lexicon)) {
           if (x.start < y.end && y.start < x.end) continue;
           const between = line.slice(Math.min(x.start, y.start), Math.max(x.end, y.end));
-          if (splitWords(between).length <= QUOTE_WORDS && lexicon.aliasCue.test(between)) return true;
+          if (splitWords(between).length <= QUOTE_WORDS && lexicon.aliasCue.test(canonical ? between.normalize('NFC') : between)) return true;
         }
       }
     }
@@ -489,11 +492,14 @@ function aliasCue(
 }
 
 /** Whole-word occurrences of any of the names, comparing apostrophes as one, with their case endings where names inflect. */
-function occurrences(line: string, names: readonly string[], inflection: StoryLexicon['nameInflection']): { start: number; end: number }[] {
+function occurrences(line: string, names: readonly string[], lexicon: StoryLexicon): { start: number; end: number }[] {
   const folded = line.replace(/’/g, "'");
   return names.flatMap((name) => {
     if (!name) return [];
-    return [...folded.matchAll(namePattern(name, inflection))].map((match) => ({ start: match.index, end: match.index + match[0].length }));
+    return [...folded.matchAll(namePattern(name, lexicon.nameInflection, 'gu', lexicon.canonicalNameMatches))].map((match) => ({
+      start: match.index,
+      end: match.index + match[0].length,
+    }));
   });
 }
 
@@ -581,7 +587,7 @@ export function reviewAiStep(): AiStep<StoryGuideSubject> {
         request.system,
         request.user,
       ]);
-      return lexicon.language === 'fr' ? hashOf('review', requests, 'fr') : hashOf('review', requests);
+      return lexicon.language === 'fr' ? hashOf('review', requests, 'fr-validation-2') : hashOf('review', requests);
     },
     async run(ctx) {
       const merge = mergeResult(ctx);

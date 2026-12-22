@@ -250,14 +250,16 @@ export function validateEntries(
   const key = (name: string) => fold(name.replace(/’/g, "'").replace(/\./g, '').toLowerCase().trim());
   const merged: RawNameEntry[] = [];
   for (const entry of checked) {
+    const aliases = lexicon.canonicalNameMatches ? new Set(entry.aliases.map(fold)) : undefined;
     const home = merged.find(
       (other) =>
         other.aliases.some((alias) => key(alias) === key(entry.name)) ||
-        (lexicon.canonicalNameMatches &&
-          other.name !== entry.name &&
+        (aliases &&
           fold(other.name) === fold(entry.name) &&
           other.kind === entry.kind &&
-          other.what === entry.what),
+          fold(other.what) === fold(entry.what) &&
+          (other.aliases.every((alias) => aliases.has(fold(alias))) ||
+            [...aliases].every((alias) => other.aliases.some((known) => fold(known) === alias)))),
     );
     if (home) {
       const known = new Set(home.aliases.map(key));
@@ -364,7 +366,7 @@ export function namesAiStep(): AiStep<StoryGuideSubject> {
       const lexicon = storyLexicon(ctx.subject.text.language);
       const request = namesRequest(bookOf(ctx.subject), passageById(textResult(ctx), unit.id).text, lexicon);
       return lexicon.language === 'fr'
-        ? hashOf('names', request.system, request.user, 'fr-validation-2')
+        ? hashOf('names', request.system, request.user, 'fr-validation-3')
         : hashOf('names', request.system, request.user);
     },
     async run(ctx, unit) {

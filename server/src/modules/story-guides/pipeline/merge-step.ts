@@ -10,7 +10,7 @@ import type { PassageSpan, StoryMergedEntity, StoryMergeResult, StoryNameEntry, 
 import type { StoryPassage } from './text-step';
 
 interface Building extends Omit<StoryMergedEntity, 'names'> {
-  names: Map<string, { text: string; at: PassageSpan }>;
+  names: Map<string, StoryMergedEntity['names'][number]>;
 }
 
 /** The kind most of an entity's entries gave, ties going to the first. */
@@ -123,11 +123,11 @@ export function mergeNames(
             either && other !== undefined && other !== target && person(other) && theirs.length === 1 && ownWords(entities[other].name).length === 1;
           if (anotherPerson || anotherFirstName || anotherPersonsWord) continue;
         }
-        if (!entity.names.has(key)) {
+        if (!entity.names.has(matchKey(name))) {
           const at = entry.at[name];
           // Found only with an ending that changes the name ("Boká" in "Bokát"): show the name, not the printed stem.
           const shown = at.text.replace(/’/g, "'") === name.replace(/’/g, "'") ? at.text : name;
-          entity.names.set(key, { text: shown, at });
+          entity.names.set(matchKey(name), { key, text: shown, at });
           add(byAlias, matchKey(name), target);
         }
       }
@@ -141,7 +141,7 @@ export function mergeNames(
   });
 
   return {
-    entities: entities.map((entity) => ({ ...entity, names: [...entity.names].map(([key, name]) => ({ key, ...name })) })),
+    entities: entities.map((entity) => ({ ...entity, names: [...entity.names.values()] })),
     placement,
   };
 }
@@ -229,7 +229,7 @@ export function mergeAiStep(): AiStep<StoryGuideSubject> {
     slot: null,
     dependsOn: ['text', 'names'],
     units: () => [{ id: 'book' }],
-    fingerprint: (ctx) => (storyLexicon(ctx.subject.text.language).canonicalNameMatches ? hashOf('merge', 'fr') : hashOf('merge')),
+    fingerprint: (ctx) => (storyLexicon(ctx.subject.text.language).canonicalNameMatches ? hashOf('merge', 'fr-validation-2') : hashOf('merge')),
     run: (ctx) => Promise.resolve(mergeNames(textResult(ctx).passages, namesResults(ctx), storyLexicon(ctx.subject.text.language))),
   };
 }

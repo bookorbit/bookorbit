@@ -166,7 +166,8 @@ export function summariesAiStep(): AiStep<StoryGuideSubject> {
       const { chapter, previous } = prepare(ctx, unit.id);
       const lexicon = storyLexicon(ctx.subject.text.language);
       const request = summariesRequest(chapter, previous, lexicon);
-      return hashOf('summaries', unit.id, request.system, request.user, summariesRewriteSystem(lexicon), SUMMARIES_SCHEMA);
+      const inputs = [unit.id, request.system, request.user, summariesRewriteSystem(lexicon), SUMMARIES_SCHEMA];
+      return lexicon.language === 'fr' ? hashOf('summaries', ...inputs, 'fr-validation-2') : hashOf('summaries', ...inputs);
     },
     async run(ctx, unit) {
       const { unit: summaryUnit, text, chapter, previous } = prepare(ctx, unit.id);

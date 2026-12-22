@@ -277,7 +277,8 @@ export function profilesAiStep(): AiStep<StoryGuideSubject> {
       const { rows, chapter } = prepare(ctx, unit.id);
       const lexicon = storyLexicon(ctx.subject.text.language);
       const request = profilesRequest(chapter, rows, lexicon);
-      return hashOf('profiles', unit.id, request.system, request.user, profilesRewriteSystem(lexicon), PROFILES_SCHEMA);
+      const inputs = [unit.id, request.system, request.user, profilesRewriteSystem(lexicon), PROFILES_SCHEMA];
+      return lexicon.language === 'fr' ? hashOf('profiles', ...inputs, 'fr-validation-2') : hashOf('profiles', ...inputs);
     },
     async run(ctx, unit) {
       const { unit: profilesUnit, text, merge, rows, chapter } = prepare(ctx, unit.id);

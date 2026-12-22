@@ -162,7 +162,9 @@ it('merges canonical French spellings while preserving their spans and keeping d
   const cast = syntheticNames(text, { c1p1: [['Émilie']], c2p1: [[decomposed], ['Jeanne Coté'], ['Jeanne Côté']] });
   const result = mergeNames(text.passages, cast, storyLexicon('fr'));
   expect(result.entities.map((entity) => entity.name)).toEqual(['Émilie', 'Jeanne Coté', 'Jeanne Côté']);
-  expect(result.entities[0].names.map(({ at }) => at.text)).toEqual(['Émilie', decomposed]);
+  expect(result.entities[0].names.map(({ at }) => at.text)).toEqual(['Émilie']);
+  expect(result.placement.c2p1[decomposed.toLowerCase()]).toBe(0);
+  expect(cast.get('c2p1')!.entries[0].at[decomposed]).toEqual({ passage: 'c2p1', offset: 0, text: decomposed });
 
   const step = mergeAiStep();
   const inputs = { text: { book: text }, names: Object.fromEntries(cast) };
@@ -198,8 +200,13 @@ it.each(['NFC', 'NFD'] as const)('merges through a French alias across canonical
   expect(result.entities[0].names.map(({ at }) => at)).toEqual([
     { passage: 'c1p1', offset: text.passages[0].text.indexOf(first), text: first },
     { passage: 'c2p1', offset: 0, text: 'Le Guet' },
-    { passage: 'c2p1', offset: text.passages[1].text.indexOf(alias), text: alias },
   ]);
+  expect(result.placement.c2p1[alias.toLowerCase()]).toBe(0);
+  expect(names.get('c2p1')!.entries[0].at[alias]).toEqual({
+    passage: 'c2p1',
+    offset: text.passages[1].text.indexOf(alias),
+    text: alias,
+  });
 });
 
 it('does not join through a canonically shared French alias with two owners', () => {

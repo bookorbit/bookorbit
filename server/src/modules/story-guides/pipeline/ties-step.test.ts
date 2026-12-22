@@ -26,11 +26,17 @@ import {
   type PlacedTie,
 } from './ties-step';
 
-function passage(text: string, entries: readonly SyntheticEntry[], narrator?: string, fill?: FilledNarrator) {
+function passage(
+  text: string,
+  entries: readonly SyntheticEntry[],
+  narrator?: string,
+  fill?: FilledNarrator,
+  lexicon?: ReturnType<typeof storyLexicon>,
+) {
   const book = syntheticText([[text]]);
   const names = syntheticNames(book, { c1p1: entries }, narrator ? { c1p1: narrator } : {});
-  const merge = mergeNames(book.passages, names);
-  const cast = tiesCast(names.get('c1p1')!, text, fill);
+  const merge = mergeNames(book.passages, names, lexicon);
+  const cast = tiesCast(names.get('c1p1')!, text, fill, lexicon);
   return {
     cast,
     merge,
@@ -386,11 +392,14 @@ describe('French relationship evidence', () => {
       const mock = passage(
         source.replace(/[ÉZ]\p{L}+/gu, (word) => word.normalize(other)),
         castNames,
+        undefined,
+        undefined,
+        french,
       );
       const result = checkTies(
         [tie(castNames[0][0], 'sibling_of', castNames[1][0], printed)],
         { id: 'c1p1', text },
-        { ...mock.cast, lexicon: french },
+        mock.cast,
         mock.merge.placement.c1p1,
       );
       expect(result.dropped).toEqual([]);
@@ -401,13 +410,13 @@ describe('French relationship evidence', () => {
   });
 
   it('does not use an unaccented name as evidence for a distinct person', () => {
-    const mock = passage('Élodie et Zoé attendent.', [['Élodie'], ['Zoé']]);
+    const mock = passage('Élodie et Zoé attendent.', [['Élodie'], ['Zoé']], undefined, undefined, french);
     const text = 'Elodie et Zoe étaient sœurs.';
     const result = checkTies(
       [tie('Élodie', 'sibling_of', 'Zoé', 'Elodie et Zoe étaient sœurs')],
       { id: 'c1p1', text },
-      { ...mock.cast, lexicon: french },
-      {},
+      mock.cast,
+      mock.merge.placement.c1p1,
     );
     expect(result.kept).toEqual([]);
     expect(result.dropped.map(({ reason }) => reason)).toEqual(['a side is not named near the quote']);
@@ -415,10 +424,10 @@ describe('French relationship evidence', () => {
 
   it.each(["'", '’'])('shows that generic %s elisions do not yet establish narrator evidence', (apostrophe) => {
     const text = `J${apostrophe}aime Zoé. J${apostrophe}habite ici. J${apostrophe}attends. J${apostrophe}accompagne Zoé. J${apostrophe}ignore la suite.`;
-    const { cast } = passage('Élodie et Zoé.', [['Élodie'], ['Zoé']]);
+    const { cast, merge } = passage('Élodie et Zoé.', [['Élodie'], ['Zoé']], undefined, undefined, french);
     const quote = `J${apostrophe}aime Zoé`;
     expect(toldInFirstPerson(text, french)).toBe(true);
-    const result = checkTies([tie('Élodie', 'friend_of', 'Zoé', quote)], { id: 'c1p1', text }, { ...cast, lexicon: french, narrator: 'Élodie' }, {});
+    const result = checkTies([tie('Élodie', 'friend_of', 'Zoé', quote)], { id: 'c1p1', text }, { ...cast, narrator: 'Élodie' }, merge.placement.c1p1);
     expect(result.dropped.map(({ reason }) => reason)).toEqual(['a side is not named near the quote']);
     expect(toldInFirstPerson(`Elle se retourne. « ${text} » Elle sourit.`, french)).toBe(false);
   });
