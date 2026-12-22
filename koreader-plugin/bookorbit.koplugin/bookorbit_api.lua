@@ -388,8 +388,9 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
         request.proxy = self:getProxy(current_url)
         if sameOrigin(current_url, self.server_url) and request.proxy
                 and current_url:lower():match("^https://")
-                and next(self.custom_headers) ~= nil then
-            -- The proxied HTTPS transport does not authenticate the server.
+                and not Proxy.canVerifyTls() then
+            -- Without CA verification the tunnel cannot authenticate the
+            -- server, so neither account nor gateway credentials are sent.
             return nil, "proxy_tls_unverified"
         end
 
@@ -584,8 +585,9 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
         request.proxy = self:getProxy(current_url)
         if sameOrigin(current_url, self.server_url) and request.proxy
                 and current_url:lower():match("^https://")
-                and next(self.custom_headers) ~= nil then
-            -- The proxied HTTPS transport does not authenticate the server.
+                and not Proxy.canVerifyTls() then
+            -- Without CA verification the tunnel cannot authenticate the
+            -- server, so neither account nor gateway credentials are sent.
             return fail(out, "proxy_tls_unverified")
         end
 

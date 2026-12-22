@@ -20,6 +20,10 @@ local mime = { b64 = function() return "encoded-credentials" end }
 local response
 local raw
 local tls
+local ca_available = false
+local hostname_matches = true
+local checked_host
+local last_tls_params
 package.loaded["socket"] = {
     tcp = function()
         raw = { sent = "", position = 1 }
@@ -49,11 +53,20 @@ package.loaded["socket.url"] = url
 package.loaded["mime"] = mime
 package.loaded["ssl.https"] = { TIMEOUT = 10 }
 package.loaded["ssl"] = {
-    wrap = function()
+    get_system_ca = function()
+        return ca_available and "/test/ca-bundle.crt" or nil
+    end,
+    checkhostname = function() return true end,
+    wrap = function(_, params)
+        last_tls_params = params
         tls = setmetatable({}, { __index = {
             sni = function(self, host) self.host = host end,
             settimeout = function(self, value) self.timeout = value end,
             dohandshake = function() return 1 end,
+            checkhostname = function(self, host)
+                checked_host = host
+                return hostname_matches
+            end,
             send = function() return 1 end,
             receive = function() return "ok" end,
             close = function() return 1 end,
@@ -97,5 +110,24 @@ conn = Proxy.connectSocket("http://127.0.0.1:3128")()
 success, err = conn:connect("books.example", 443)
 assertEqual(success, nil, "rejects oversized proxy response")
 assertEqual(err, "proxy_response_too_large", "bounds proxy headers")
+
+ca_available = true
+response = "HTTP/1.1 200 Connection Established\r\n\r\n"
+assertEqual(Proxy.canVerifyTls(), true, "verification is available with a CA bundle")
+conn = Proxy.connectSocket("http://127.0.0.1:3128")()
+assertEqual(conn:connect("books.example", 443), 1, "verified CONNECT succeeds")
+assertEqual(last_tls_params.verify, "peer", "proxied TLS verifies the certificate chain")
+assertEqual(last_tls_params.cafile, "/test/ca-bundle.crt", "proxied TLS uses KOReader's CA bundle")
+assertEqual(checked_host, "books.example", "proxied TLS checks the certificate hostname")
+
+hostname_matches = false
+conn = Proxy.connectSocket("http://127.0.0.1:3128")()
+success, err = conn:connect("books.example", 443)
+assertEqual(success, nil, "hostname mismatch rejects the connection")
+assertEqual(err, "hostname_mismatch", "hostname mismatch reports why")
+hostname_matches = true
+
+ca_available = false
+assertEqual(Proxy.canVerifyTls(), false, "verification is unavailable without a CA bundle")
 
 print("bookorbit_proxy_test.lua: ok")

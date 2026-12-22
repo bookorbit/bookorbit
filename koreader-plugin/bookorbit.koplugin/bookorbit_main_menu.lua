@@ -657,6 +657,7 @@ function MainMenu:applyServerAddress(server_url)
         G_reader_settings:flush()
     end
     if self.applyHeadersFile then self:applyHeadersFile(server_url) end
+    G_reader_settings:flush()
     self:refreshActiveCatalogApi(false)
 end
 

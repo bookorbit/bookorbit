@@ -58,6 +58,8 @@ package.loaded["bookorbit_sweep"] = {
     end,
 }
 
+G_reader_settings = { flush = function() end }
+
 package.path = "koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
 
 local MainMenu = require("bookorbit_main_menu")

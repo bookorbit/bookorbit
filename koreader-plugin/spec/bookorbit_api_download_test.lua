@@ -54,6 +54,11 @@ package.loaded["ltn12"] = {
         end,
     },
 }
+package.loaded["ssl"] = {
+    get_system_ca = function() return "/etc/ssl/certs/ca-certificates.crt" end,
+    checkhostname = function() return true end,
+}
+
 local encoded_subprocess_result
 package.loaded["rapidjson"] = {
     null = setmetatable({}, { __tostring = function() return "null" end }),
