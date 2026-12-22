@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { UploadErrorCode } from '@bookorbit/types'
 import { i18n } from '@/i18n'
 import en from '@/locales/en.json'
-import { describeUploadFailure, isRetryableUploadFailure, type BookDockUploadFailure, type UploadFailureReason } from '../upload-failure'
+import { PackagedEpubError } from '@/lib/packaged-epub'
+import {
+  describeUploadFailure,
+  isRetryableUploadFailure,
+  packingFailure,
+  type BookDockUploadFailure,
+  type UploadFailureReason,
+} from '../upload-failure'
 
 const MB = 1024 * 1024
 
@@ -108,5 +115,29 @@ describe('isRetryableUploadFailure', () => {
     ['conflict', server({ status: 409 }), false],
   ])('%s', (_label, failure, expected) => {
     expect(isRetryableUploadFailure(failure)).toBe(expected)
+  })
+})
+
+describe('a book the browser could not send', () => {
+  it('blames the file rather than the server', () => {
+    expect(render(describeUploadFailure({ kind: 'unreadable' }))).toBe(
+      'The browser could not read this file. Check that it opens on this device, then drag it here.',
+    )
+    expect(render(describeUploadFailure({ kind: 'incompleteEpub' }))).toBe(
+      'This folder or .zip is not a complete EPUB. If there is a book inside it, upload that book instead.',
+    )
+  })
+
+  it('offers a retry only where one can help', () => {
+    expect(isRetryableUploadFailure({ kind: 'unreadable' })).toBe(true)
+    expect(isRetryableUploadFailure({ kind: 'incompleteEpub' })).toBe(false)
+  })
+
+  it('gives each packing problem its own reason', () => {
+    expect(packingFailure(new PackagedEpubError('tooLarge'), MB)).toEqual({ kind: 'tooLarge', limitBytes: MB })
+    expect(packingFailure(new PackagedEpubError('incomplete'), MB)).toEqual({ kind: 'incompleteEpub' })
+    expect(packingFailure(new PackagedEpubError('unreadable'), MB)).toEqual({ kind: 'unreadable' })
+    expect(packingFailure(new PackagedEpubError('network'), MB)).toEqual({ kind: 'network' })
+    expect(packingFailure(new Error('anything else'), MB)).toEqual({ kind: 'unreadable' })
   })
 })

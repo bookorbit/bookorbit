@@ -16,6 +16,8 @@ const SETTLE_TIMEOUT_MS = 10 * 60_000
 
 export type UploadFailure =
   | { kind: 'network' }
+  /** The browser could not read the file, so its request died on this device. */
+  | { kind: 'unreadable' }
   | {
       kind: 'server'
       status: number
@@ -44,7 +46,7 @@ export interface SessionUploadOptions {
 
 class UploadStepError extends Error {
   constructor(readonly failure: UploadFailure) {
-    super(failure.kind === 'network' ? 'network' : `status ${failure.status}`)
+    super(failure.kind === 'server' ? `status ${failure.status}` : failure.kind)
   }
 }
 
@@ -77,6 +79,21 @@ export function parseUploadFailure(status: number, responseText: string): Upload
 }
 
 /**
+ * A file the browser cannot read ends its request exactly as a lost connection does: no status and no
+ * reason. Reading the file is the only way to tell the two apart.
+ */
+export async function explainUploadFailure(failure: UploadFailure, file: File): Promise<UploadFailure> {
+  if (failure.kind !== 'network') return failure
+  try {
+    // Chrome lists a file that has since gone as empty, and an empty slice of it reads without complaint.
+    await (file.size === 0 ? file : file.slice(0, 1)).arrayBuffer()
+    return failure
+  } catch {
+    return { kind: 'unreadable' }
+  }
+}
+
+/**
  * Sends a file as an upload session: created, filled chunk by chunk, then completed. A request that
  * fails on the way is retried, and a chunk the server already took is never sent twice.
  */
@@ -90,7 +107,8 @@ export async function uploadWithSession(options: SessionUploadOptions): Promise<
     const completed = await retrying(() => requestSession(`${SESSIONS_URL}/${session.id}/complete`, { method: 'POST' }))
     return { ok: true, session: await settle(completed) }
   } catch (error) {
-    return { ok: false, failure: error instanceof UploadStepError ? error.failure : { kind: 'network' }, sessionId }
+    const failure: UploadFailure = error instanceof UploadStepError ? error.failure : { kind: 'network' }
+    return { ok: false, failure: await explainUploadFailure(failure, options.file), sessionId }
   }
 }
 
@@ -238,7 +256,7 @@ async function retrying<T>(step: () => Promise<T>): Promise<T> {
 
 /** Lost on the way, or answered by something in front of BookOrbit that may not answer so next time. */
 function isTransient(failure: UploadFailure): boolean {
-  if (failure.kind === 'network') return true
+  if (failure.kind !== 'server') return failure.kind === 'network'
   return failure.status === 408 || failure.status === 429 || (failure.status >= 500 && !failure.fromBookOrbit)
 }
 

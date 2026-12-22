@@ -40,6 +40,10 @@
     "show": "Show",
     "hide": "Hide",
     "undo": "Undo",
+    "uploadErrors": {
+      "unreadable": "The browser could not read this file. Check that it opens on this device, then drag it here.",
+      "incompleteEpub": "This folder or .zip is not a complete EPUB. If there is a book inside it, upload that book instead."
+    },
     "appStores": {
       "appStore": "Download on the App Store",
       "googlePlay": "Get it on Google Play"
@@ -13249,6 +13253,7 @@
       },
       "fileErrors": {
         "connection": "Connection lost at {sent} of {total}",
+        "unreadable": "The browser could not read this file",
         "notABook": "The file is not what its name says",
         "tooLarge": "Larger than this server accepts",
         "storageFull": "The server is out of space",
@@ -13257,6 +13262,7 @@
         "other": "Could not send this file"
       },
       "startFailed": "Could not start the upload",
+      "unreadable": "The browser could not read {names}",
       "noneMatched": "None of those files are ones this upload is waiting for",
       "progressLabel": "Upload progress for {title}",
       "card": {
