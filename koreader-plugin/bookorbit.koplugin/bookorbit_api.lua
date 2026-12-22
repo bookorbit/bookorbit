@@ -270,6 +270,12 @@ function BookOrbitApi.normalizeCustomHeaders(raw)
     return out
 end
 
+local function httpsTlsError(url, proxy)
+    if not tostring(url):lower():match("^https://") then return nil end
+    if Proxy.canVerifyTls() then return nil end
+    return proxy and "proxy_tls_unverified" or "tls_verification_unavailable"
+end
+
 local function canApplyCustomHeaders(url, server_url)
     return sameOrigin(url, server_url) and tostring(url):lower():match("^https://") ~= nil
 end
@@ -390,13 +396,8 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
         request.url = current_url
         request.sink = ltn12.sink.table(sink)
         request.proxy = self:getProxy(current_url)
-        if sameOrigin(current_url, self.server_url) and request.proxy
-                and current_url:lower():match("^https://")
-                and not Proxy.canVerifyTls() then
-            -- Without CA verification the tunnel cannot authenticate the
-            -- server, so neither account nor gateway credentials are sent.
-            return nil, "proxy_tls_unverified"
-        end
+        local tls_err = httpsTlsError(current_url, request.proxy)
+        if tls_err then return nil, tls_err end
 
         socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
         local code, headers, status = socket.skip(1, sendHttpRequest(request))
@@ -587,13 +588,8 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
         end
 
         request.proxy = self:getProxy(current_url)
-        if sameOrigin(current_url, self.server_url) and request.proxy
-                and current_url:lower():match("^https://")
-                and not Proxy.canVerifyTls() then
-            -- Without CA verification the tunnel cannot authenticate the
-            -- server, so neither account nor gateway credentials are sent.
-            return fail(out, "proxy_tls_unverified")
-        end
+        local tls_err = httpsTlsError(current_url, request.proxy)
+        if tls_err then return fail(out, tls_err) end
 
         socketutil:set_timeout(
             opts.block_timeout or socketutil.FILE_BLOCK_TIMEOUT,

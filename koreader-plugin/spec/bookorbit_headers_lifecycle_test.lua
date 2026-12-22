@@ -130,6 +130,15 @@ plugin:applyHeadersFile()
 assertEqual(headers_text, "# Server: https://a.example/api/v1\nX-Gate: file-value\n", "no server leaves the headers file in place")
 assertEqual(plugin.settings.custom_headers, nil, "no server imports no headers")
 
+-- Unassigned saved headers are not sent to an arbitrary sign-in address.
+plugin = newPlugin({
+    server_url = nil,
+    custom_headers = { ["X-Gate"] = "unassigned" },
+    custom_headers_server_url = nil,
+})
+assertEqual(plugin:headersForSignIn("https://b.example/api/v1"), nil,
+    "unassigned headers are not sent to an unconfirmed address")
+
 -- Sign-in to another server previews its file headers without changing A's state.
 headers_text = "# Server: https://b.example/api/v1\nX-Gate: b-value\n"
 headers_removed = 0

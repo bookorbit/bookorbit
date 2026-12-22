@@ -599,9 +599,9 @@ local function headersBody(page, w, embedded)
         table.insert(out, block)
         table.insert(out, space(nil, px(12)))
     end
-    table.insert(out, text(_("Sent on every BookOrbit request."), { s = 13, col = INK.g3, w = w, lines = 2 }))
+    table.insert(out, text(_("Sent only to the configured server over HTTPS."), { s = 13, col = INK.g3, w = w, lines = 2 }))
     table.insert(out, space(nil, px(8)))
-    table.insert(out, text(T(_("Or copy them to %1, one Name: Value per line. It is imported on start, replacing saved headers with the same names, then removed."), HeadersFile.path()), { s = 13, col = INK.g3, w = w, lines = 4 }))
+    table.insert(out, text(T(_("Or copy them to %1, starting with # Server: https://books.example.com, then one Name: Value per line. Use the final HTTPS address; it is imported on start, replacing saved headers with the same names, then removed."), HeadersFile.path()), { s = 13, col = INK.g3, w = w, lines = 4 }))
     return out
 end
 

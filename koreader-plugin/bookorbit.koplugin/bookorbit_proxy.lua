@@ -77,6 +77,9 @@ function Proxy.connectSocket(proxy_url)
                     or target_port ~= math.floor(target_port) then
                 return nil, "invalid_https_target"
             end
+            local ssl = require("ssl")
+            local cafile = caFile(ssl)
+            if not cafile then return nil, "tls_verification_unavailable" end
             local connected, connect_err = self.sock:connect(config.host, config.port)
             if not connected then return nil, connect_err end
             local tls_host = host:match("^%[(.*)%]$") or host
@@ -106,14 +109,10 @@ function Proxy.connectSocket(proxy_url)
             end
             if not headers_complete then return nil, "proxy_response_too_large" end
 
-            -- Match KOReader's LuaSec HTTPS transport: verify the chain when a
-            -- CA bundle is available, and always check the hostname when it is.
-            local ssl = require("ssl")
-            local cafile = caFile(ssl)
             local tls, tls_err = ssl.wrap(self.sock, {
                 protocol = "any",
                 options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1" },
-                verify = cafile and "peer" or "none",
+                verify = "peer",
                 cafile = cafile,
                 mode = "client",
             })
@@ -123,12 +122,10 @@ function Proxy.connectSocket(proxy_url)
             self.sock = tls
             local handshook, handshake_err = tls:dohandshake()
             if not handshook then return nil, handshake_err end
-            if cafile then
-                local host_ok, host_err = tls:checkhostname(tls_host)
-                if not host_ok then
-                    pcall(function() tls:close() end)
-                    return nil, host_err or "hostname_mismatch"
-                end
+            local host_ok, host_err = tls:checkhostname(tls_host)
+            if not host_ok then
+                pcall(function() tls:close() end)
+                return nil, host_err or "hostname_mismatch"
             end
             for name, method in pairs(getmetatable(tls).__index) do
                 if type(method) == "function" then

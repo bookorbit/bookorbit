@@ -678,6 +678,16 @@ assertEqual(plain_body, nil, "proxied HTTPS is refused without CA verification")
 assertEqual(plain_err, "proxy_tls_unverified", "proxied ordinary requests also report unverified TLS")
 assertEqual(#request_history, before_proxy_guard, "ordinary credentials are blocked before sending")
 
+local direct_https_client = BookOrbitApi.new{
+    server_url = "https://bookorbit.example.com/api/v1",
+    username = "reader",
+    userkey = "secret",
+}
+local direct_body, direct_err = direct_https_client:auth()
+assertEqual(direct_body, nil, "direct HTTPS is refused without CA verification")
+assertEqual(direct_err, "tls_verification_unavailable", "direct HTTPS reports unavailable verification")
+assertEqual(#request_history, before_proxy_guard, "direct HTTPS credentials are blocked before sending")
+
 ssl_ca_available = true
 mock_http_queue = { { code = 200, body = "{\"ok\":true}" } }
 local verified_body, verified_err = proxied_custom_client:auth()

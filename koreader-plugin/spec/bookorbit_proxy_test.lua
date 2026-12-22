@@ -20,7 +20,7 @@ local mime = { b64 = function() return "encoded-credentials" end }
 local response
 local raw
 local tls
-local ca_available = false
+local ca_available = true
 local hostname_matches = true
 local checked_host
 local last_tls_params
@@ -129,5 +129,9 @@ hostname_matches = true
 
 ca_available = false
 assertEqual(Proxy.canVerifyTls(), false, "verification is unavailable without a CA bundle")
+conn = Proxy.connectSocket("http://127.0.0.1:3128")()
+success, err = conn:connect("books.example", 443)
+assertEqual(success, nil, "connections without CA verification are rejected")
+assertEqual(err, "tls_verification_unavailable", "missing CA verification reports why")
 
 print("bookorbit_proxy_test.lua: ok")

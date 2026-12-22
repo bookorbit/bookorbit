@@ -313,8 +313,7 @@ function BookOrbit:headersForSignIn(server_url)
     if not server_url then return nil end
     local settings = self.settings
     local base = nil
-    if settings.custom_headers_server_url == server_url
-            or settings.custom_headers_server_url == nil then
+    if settings.custom_headers_server_url == server_url then
         base = settings.custom_headers
     end
     local file_headers, file_fingerprint
