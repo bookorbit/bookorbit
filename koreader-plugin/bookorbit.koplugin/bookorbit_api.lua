@@ -333,10 +333,8 @@ local function sendHttpRequest(request)
 
     local transport_request = {}
     for key, value in pairs(request) do transport_request[key] = value end
-    if request.proxy then
-        transport_request.create = Proxy.connectSocket(request.proxy)
-        transport_request.proxy = nil
-    end
+    transport_request.create = Proxy.connectSocket(request.proxy)
+    transport_request.proxy = nil
     -- LuaSocket's global proxy overrides a custom HTTPS socket unless cleared.
     local global_proxy = http.PROXY
     http.PROXY = nil

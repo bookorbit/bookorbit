@@ -983,6 +983,13 @@ local function onAction(page, action)
     if kind == "page" then
         turn(page, action.delta)
     elseif kind == "view" then
+        if action.view == "headers" and not settings.server_url then
+            plugin:setServerAddress(function()
+                if settings.server_url then table.insert(page.stack, "headers") end
+                page:refresh()
+            end)
+            return true
+        end
         if page._two_pane and action.view ~= "shortcut" and action.view ~= "headers" then
             page.detail = action.view
             page.stack = { "root" }

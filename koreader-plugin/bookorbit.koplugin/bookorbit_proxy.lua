@@ -26,21 +26,70 @@ local function proxyConfig(proxy_url)
     }
 end
 
+local CA_BUNDLE_PATHS = {
+    "data/ca-bundle.crt",
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/pki/tls/cacert.pem",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+}
+
+local function fileExists(path)
+    local handle = io.open(path, "r")
+    if handle then handle:close(); return true end
+    return false
+end
+
 local function caFile(ssl)
-    if type(ssl.get_system_ca) ~= "function" or type(ssl.checkhostname) ~= "function" then
-        return nil
+    if type(ssl.get_system_ca) == "function" then
+        local ok, cafile = pcall(ssl.get_system_ca)
+        if ok then
+            return type(cafile) == "string" and cafile ~= "" and cafile or nil
+        end
     end
-    local ok, cafile = pcall(ssl.get_system_ca)
-    if ok and type(cafile) == "string" and cafile ~= "" then return cafile end
+    for _, path in ipairs(CA_BUNDLE_PATHS) do
+        if fileExists(path) then return path end
+    end
     return nil
 end
 
--- Whether a CONNECT tunnel can authenticate the HTTPS server. When false,
--- BookOrbitApi refuses to send credentials through the proxy.
+-- Whether HTTPS verification is available on this device.
 function Proxy.canVerifyTls()
     local ok, ssl = pcall(require, "ssl")
-    if not ok then return false end
+    if not ok or type(ssl.wrap) ~= "function" then return false end
     return caFile(ssl) ~= nil
+end
+
+local function hostnameMatches(hostname, pattern)
+    hostname = tostring(hostname or ""):lower():gsub("%.$", "")
+    pattern = tostring(pattern or ""):lower():gsub("%.$", "")
+    if pattern:match("^%*%.") then
+        local rest = hostname:match("^[^%.]+%.(.+)$")
+        return rest ~= nil and rest == pattern:sub(3)
+    end
+    return pattern == hostname
+end
+
+local function certMatchesHostname(cert, hostname)
+    if not cert then return false end
+    local ok, matches = pcall(function()
+        local ext = (cert:extensions() or {})["2.5.29.17"]
+        if ext and ext.dNSName and #ext.dNSName > 0 then
+            for _, value in ipairs(ext.dNSName) do
+                if hostnameMatches(hostname, value) then return true end
+            end
+            return false
+        end
+        for _, value in ipairs(cert:subject() or {}) do
+            if value.name == "commonName" then
+                return hostnameMatches(hostname, value.value)
+            end
+        end
+        return false
+    end)
+    return ok and matches == true
 end
 
 local function readLine(sock, remaining)
@@ -59,8 +108,11 @@ end
 
 function Proxy.connectSocket(proxy_url)
     return function()
-        local config = proxyConfig(proxy_url)
-        if not config then error("invalid_http_proxy") end
+        local config
+        if proxy_url ~= nil and proxy_url ~= "" then
+            config = proxyConfig(proxy_url)
+            if not config then error("invalid_http_proxy") end
+        end
 
         local socket = require("socket")
         local conn = { sock = assert(socket.tcp()) }
@@ -80,34 +132,40 @@ function Proxy.connectSocket(proxy_url)
             local ssl = require("ssl")
             local cafile = caFile(ssl)
             if not cafile then return nil, "tls_verification_unavailable" end
-            local connected, connect_err = self.sock:connect(config.host, config.port)
-            if not connected then return nil, connect_err end
-            local tls_host = host:match("^%[(.*)%]$") or host
-            local authority = tls_host:find(":", 1, true)
-                and "[" .. tls_host .. "]:" .. tostring(target_port)
-                or tls_host .. ":" .. tostring(target_port)
-            local sent, send_err = self.sock:send("CONNECT " .. authority .. " HTTP/1.1\r\nHost: "
-                .. authority .. "\r\n" .. config.authorization .. "\r\n")
-            if not sent then return nil, send_err end
 
-            local status, status_err = readLine(self.sock, 8192)
-            if not status then return nil, status_err end
-            if status:match("^HTTP/%d+%.%d+%s+(%d%d%d)") ~= "200" then
-                return nil, "proxy_connect_failed"
-            end
-            local header_bytes = #status + 2
-            local headers_complete = false
-            for _ = 1, 64 do
-                local line, line_err = readLine(self.sock, 8192 - header_bytes)
-                if not line then return nil, line_err end
-                header_bytes = header_bytes + #line + 2
-                if header_bytes > 8192 then return nil, "proxy_response_too_large" end
-                if line == "" then
-                    headers_complete = true
-                    break
+            local tls_host = host:match("^%[(.*)%]$") or host
+            if config then
+                local connected, connect_err = self.sock:connect(config.host, config.port)
+                if not connected then return nil, connect_err end
+                local authority = tls_host:find(":", 1, true)
+                    and "[" .. tls_host .. "]:" .. tostring(target_port)
+                    or tls_host .. ":" .. tostring(target_port)
+                local sent, send_err = self.sock:send("CONNECT " .. authority .. " HTTP/1.1\r\nHost: "
+                    .. authority .. "\r\n" .. config.authorization .. "\r\n")
+                if not sent then return nil, send_err end
+
+                local status, status_err = readLine(self.sock, 8192)
+                if not status then return nil, status_err end
+                if status:match("^HTTP/%d+%.%d+%s+(%d%d%d)") ~= "200" then
+                    return nil, "proxy_connect_failed"
                 end
+                local header_bytes = #status + 2
+                local headers_complete = false
+                for _ = 1, 64 do
+                    local line, line_err = readLine(self.sock, 8192 - header_bytes)
+                    if not line then return nil, line_err end
+                    header_bytes = header_bytes + #line + 2
+                    if header_bytes > 8192 then return nil, "proxy_response_too_large" end
+                    if line == "" then
+                        headers_complete = true
+                        break
+                    end
+                end
+                if not headers_complete then return nil, "proxy_response_too_large" end
+            else
+                local connected, connect_err = self.sock:connect(tls_host, target_port)
+                if not connected then return nil, connect_err end
             end
-            if not headers_complete then return nil, "proxy_response_too_large" end
 
             local tls, tls_err = ssl.wrap(self.sock, {
                 protocol = "any",
@@ -122,10 +180,9 @@ function Proxy.connectSocket(proxy_url)
             self.sock = tls
             local handshook, handshake_err = tls:dohandshake()
             if not handshook then return nil, handshake_err end
-            local host_ok, host_err = tls:checkhostname(tls_host)
-            if not host_ok then
+            if not certMatchesHostname(tls:getpeercertificate(), tls_host) then
                 pcall(function() tls:close() end)
-                return nil, host_err or "hostname_mismatch"
+                return nil, "hostname_mismatch"
             end
             for name, method in pairs(getmetatable(tls).__index) do
                 if type(method) == "function" then

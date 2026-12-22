@@ -20,11 +20,15 @@ local BookOrbitHeadersFile = {
     path = function() return "/tmp/bookorbit_headers.txt" end,
     readText = function() return headers_text end,
     serverUrl = function(text)
+        local found
         for line in tostring(text or ""):gmatch("[^\n]+") do
             local url = line:match("^#%s*[Ss]erver%s*:%s*(%S+)%s*$")
-            if url then return url end
+            if url then
+                if found then return nil end
+                found = url
+            end
         end
-        return nil
+        return found
     end,
     parse = function(text)
         local entries = {}

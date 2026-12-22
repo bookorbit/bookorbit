@@ -22,7 +22,7 @@ local raw
 local tls
 local ca_available = true
 local hostname_matches = true
-local checked_host
+local cert_requests = 0
 local last_tls_params
 package.loaded["socket"] = {
     tcp = function()
@@ -56,16 +56,20 @@ package.loaded["ssl"] = {
     get_system_ca = function()
         return ca_available and "/test/ca-bundle.crt" or nil
     end,
-    checkhostname = function() return true end,
     wrap = function(_, params)
         last_tls_params = params
         tls = setmetatable({}, { __index = {
             sni = function(self, host) self.host = host end,
             settimeout = function(self, value) self.timeout = value end,
             dohandshake = function() return 1 end,
-            checkhostname = function(self, host)
-                checked_host = host
-                return hostname_matches
+            getpeercertificate = function()
+                cert_requests = cert_requests + 1
+                return {
+                    subject = function()
+                        return { { name = "commonName", value = hostname_matches and "books.example" or "other.example" } }
+                    end,
+                    extensions = function() return {} end,
+                }
             end,
             send = function() return 1 end,
             receive = function() return "ok" end,
@@ -112,13 +116,18 @@ assertEqual(success, nil, "rejects oversized proxy response")
 assertEqual(err, "proxy_response_too_large", "bounds proxy headers")
 
 ca_available = true
+cert_requests = 0
 response = "HTTP/1.1 200 Connection Established\r\n\r\n"
 assertEqual(Proxy.canVerifyTls(), true, "verification is available with a CA bundle")
 conn = Proxy.connectSocket("http://127.0.0.1:3128")()
 assertEqual(conn:connect("books.example", 443), 1, "verified CONNECT succeeds")
 assertEqual(last_tls_params.verify, "peer", "proxied TLS verifies the certificate chain")
 assertEqual(last_tls_params.cafile, "/test/ca-bundle.crt", "proxied TLS uses KOReader's CA bundle")
-assertEqual(checked_host, "books.example", "proxied TLS checks the certificate hostname")
+assertEqual(cert_requests, 1, "proxied TLS checks the certificate hostname")
+
+local direct = Proxy.connectSocket()()
+assertEqual(direct:connect("books.example", 443), 1, "direct verified TLS connects")
+assertEqual(last_tls_params.verify, "peer", "direct TLS verifies the certificate chain")
 
 hostname_matches = false
 conn = Proxy.connectSocket("http://127.0.0.1:3128")()

@@ -146,6 +146,8 @@ assertEqual(HeadersFile.path(), "/tmp/bookorbit-headers-test/bookorbit_headers.t
 assertEqual(HeadersFile.serverUrl("# Server: https://books.example.com/\nX-A: 1\n"),
     "https://books.example.com/api/v1", "a server directive names the destination")
 assertEqual(HeadersFile.serverUrl("X-A: 1\n"), nil, "a file without a server directive has no destination")
+assertEqual(HeadersFile.serverUrl("# Server: https://a.example/\n# Server: https://b.example/\n"), nil,
+    "a file with two server directives is rejected")
 
 local parsed = HeadersFile.parse("# comment\r\n\n  CF-Access-Client-Id :  id-1  \r\nCF-Access-Client-Secret: secret\n")
 assertEqual(#parsed, 2, "comments and blank lines are skipped")

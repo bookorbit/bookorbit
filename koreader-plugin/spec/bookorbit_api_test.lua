@@ -71,6 +71,7 @@ package.loaded["ltn12"] = {
 
 local ssl_ca_available = true
 package.loaded["ssl"] = {
+    wrap = function() return {} end,
     get_system_ca = function()
         return ssl_ca_available and "/etc/ssl/certs/ca-certificates.crt" or nil
     end,

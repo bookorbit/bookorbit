@@ -54,8 +54,12 @@ package.loaded["ltn12"] = {
         end,
     },
 }
+local ssl_ca_available = true
 package.loaded["ssl"] = {
-    get_system_ca = function() return "/etc/ssl/certs/ca-certificates.crt" end,
+    wrap = function() return {} end,
+    get_system_ca = function()
+        return ssl_ca_available and "/etc/ssl/certs/ca-certificates.crt" or nil
+    end,
     checkhostname = function() return true end,
 }
 
@@ -364,6 +368,20 @@ assertEqual(proxied_https_api:downloadBlocking("/thumb", final_path, { temp_path
 assertEqual(requests[#requests].proxy, nil, "HTTPS download keeps the proxy URL out of LuaSocket")
 assertEqual(type(requests[#requests].create), "function", "HTTPS download uses a CONNECT socket")
 os.remove(final_path)
+
+ssl_ca_available = false
+local unverified_https_api = BookOrbitApi.new{
+    server_url = "https://books.example.com/api/v1",
+    username = "reader",
+    userkey = "key",
+}
+local before_unverified = #requests
+local unverified_ok, unverified_err = unverified_https_api:downloadBlocking("/thumb", final_path, { temp_path = temp_path })
+assertEqual(unverified_ok, nil, "HTTPS download is refused without CA verification")
+assertEqual(unverified_err, "tls_verification_unavailable", "unverified HTTPS download reports why")
+assertEqual(#requests, before_unverified, "unverified HTTPS download sends no request")
+assertEqual(exists(final_path), false, "unverified HTTPS download publishes nothing")
+ssl_ca_available = true
 
 G_reader_settings = {
     isTrue = function(_, key) return key == "http_proxy_enabled" end,
