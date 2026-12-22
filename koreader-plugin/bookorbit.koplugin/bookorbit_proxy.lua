@@ -92,20 +92,19 @@ local function certMatchesHostname(cert, hostname)
         local dns_names = ext and ext.dNSName or {}
         local ip_addresses = ext and ext.iPAddress or {}
         if isIpLiteral(hostname) then
-            if #ip_addresses > 0 then
-                local target = normalizeIp(hostname)
-                for _, value in ipairs(ip_addresses) do
-                    if normalizeIp(value) == target then return true end
-                end
-                return false
+            local target = normalizeIp(hostname)
+            for _, value in ipairs(ip_addresses) do
+                if normalizeIp(value) == target then return true end
             end
-        elseif #dns_names > 0 then
+            return false
+        end
+        if #dns_names > 0 then
             for _, value in ipairs(dns_names) do
                 if hostnameMatches(hostname, value) then return true end
             end
             return false
         end
-        if #dns_names > 0 or #ip_addresses > 0 then return false end
+        if #ip_addresses > 0 then return false end
         for _, value in ipairs(cert:subject() or {}) do
             if value.name == "commonName" then
                 return hostnameMatches(hostname, value.value)

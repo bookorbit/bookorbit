@@ -23,6 +23,7 @@ local tls
 local ca_available = true
 local fallback_ca_available = false
 local hostname_matches = true
+local cert_cn_override
 local cert_extensions = {}
 local cert_requests = 0
 local last_tls_params
@@ -76,7 +77,8 @@ package.loaded["ssl"] = {
                 cert_requests = cert_requests + 1
                 return {
                     subject = function()
-                        return { { name = "commonName", value = hostname_matches and "books.example" or "other.example" } }
+                        local value = cert_cn_override or (hostname_matches and "books.example" or "other.example")
+                        return { { name = "commonName", value = value } }
                     end,
                     extensions = function() return cert_extensions end,
                 }
@@ -161,6 +163,12 @@ assertEqual(success, nil, "unmatched IP SAN is rejected")
 assertEqual(err, "hostname_mismatch", "unmatched IP SAN reports hostname mismatch")
 cert_extensions = {}
 hostname_matches = true
+cert_cn_override = "127.0.0.1"
+local ip_cn_only = Proxy.connectSocket()()
+success, err = ip_cn_only:connect("127.0.0.1", 443)
+assertEqual(success, nil, "an IP host requires an IP SAN, not a matching Common Name")
+assertEqual(err, "hostname_mismatch", "a CN-only IP certificate reports hostname mismatch")
+cert_cn_override = nil
 
 ca_available = false
 assertEqual(Proxy.canVerifyTls(), false, "verification is unavailable without a CA bundle")
