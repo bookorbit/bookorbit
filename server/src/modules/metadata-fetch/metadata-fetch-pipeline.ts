@@ -84,6 +84,12 @@ export interface MetadataFetchRunOptions {
   coverMedia?: CoverMedia;
   /** Cover slots whose lock is set. A locked slot is neither resolved nor searched for. */
   lockedCoverSlots?: readonly CoverMedium[];
+  /**
+   * Values the book states that `existingFields` leaves out, for a flow whose fetched values win over
+   * them, such as Book Dock. Only audiobook sources asked about an ebook read these, since they may
+   * add to what a book has but never replace it.
+   */
+  statedFields?: Pick<ExistingMetadataFields, 'genres' | 'seriesName' | 'seriesIndex'>;
   /** How providers may use the metadata cache. Defaults to reading fresh answers with fallback. */
   cacheDirective?: CacheDirective;
 }
@@ -106,6 +112,9 @@ interface SearchCollection {
 
 type ResolvedProviderIds = Partial<Record<MetadataProviderKey, string>>;
 type CandidatesByProvider = Map<string, MetadataCandidate>;
+
+/** The only fields an audiobook source may supply to a book without audio. */
+const EBOOK_SUPPLEMENT_FIELDS = ['genres', 'seriesName', 'seriesIndex'] as const satisfies readonly MetadataField[];
 
 const COVER_FIELD_BY_MEDIUM: Record<CoverMedium, 'cover' | 'audioCover'> = { ebook: 'cover', audio: 'audioCover' };
 const EXPECTED_SHAPE: Record<CoverMedium, 'portrait' | 'square'> = { ebook: 'portrait', audio: 'square' };
@@ -210,12 +219,14 @@ export class MetadataFetchPipeline {
     const { preferences, registeredKeys, providerConfig } = await this.resolveProviderPreferenceContext(libraryId);
     const scope = this.fetchScope(params, options);
     const existingProviderIdsOnly = preferences.options?.providerIdMode === 'existingOnly' && params.existingProviderIds !== undefined;
+    const ebookSupplements = this.ebookSupplementProviders(preferences, params, scope.media);
     const providerSelection = this.deriveProviderSet(
       preferences,
       registeredKeys,
       providerConfig,
       scope.media,
       existingProviderIdsOnly ? params.existingProviderIds : undefined,
+      ebookSupplements,
     );
     // Providers in cooldown are asked of the cache only, so they still contribute without a request.
     const searchProviders = [...providerSelection.activeProviders, ...providerSelection.throttledProviders];
@@ -244,16 +255,22 @@ export class MetadataFetchPipeline {
       this.logger.warn(`[metadata.seriesTotals] [fail] errorClass=${err.name} - series totals not recorded; resolution continues`);
     });
 
-    const { anchor, accepted: agreeing } = this.rejectDisagreeingCandidates(
+    const { anchor, accepted } = this.rejectDisagreeingCandidates(
       preferences,
       searchProviders,
       this.firstPerProvider(candidates),
       searchParams,
-      coverOnlyProviders,
+      new Set([...coverOnlyProviders, ...ebookSupplements]),
     );
+    const agreeing: CandidatesByProvider = new Map();
+    const supplements: CandidatesByProvider = new Map();
+    for (const [provider, candidate] of accepted) {
+      (ebookSupplements.has(candidate.provider) ? supplements : agreeing).set(provider, candidate);
+    }
     const { resolved, sources, providerIds } = this.applyPreferences(
       preferences,
       agreeing,
+      supplements,
       existingFields,
       params.existingProviderIds,
       options,
@@ -299,7 +316,7 @@ export class MetadataFetchPipeline {
           ...new Set([...providerSelection.activeProviders, ...pass2Providers.filter((p) => !providerSelection.throttledProviders.includes(p))]),
         ],
       },
-      [...agreeing.values(), ...pass2Candidates],
+      [...agreeing.values(), ...supplements.values(), ...pass2Candidates],
       resolved,
       coverSlots,
     );
@@ -382,6 +399,26 @@ export class MetadataFetchPipeline {
       for (const provider of fieldPreference.providers) fullRole.add(provider);
     }
     return new Set(activeProviders.filter((provider) => !fullRole.has(provider)));
+  }
+
+  /**
+   * Audiobook-only sources allowed to answer for a book without audio, when the setting is on. Being
+   * named in any other rule does not bring one in, and a comic never asks: an audiobook of the same
+   * name is a different work.
+   */
+  private ebookSupplementProviders(
+    preferences: MetadataFetchPreferences,
+    params: MetadataSearchParams,
+    media: CoverMedia,
+  ): ReadonlySet<MetadataProviderKey> {
+    const providers = new Set<MetadataProviderKey>();
+    if (!preferences.options?.audiobookSourcesForEbooks || media.hasAudio || params.mediaKind === 'comic') return providers;
+    for (const field of EBOOK_SUPPLEMENT_FIELDS) {
+      const rule = preferences.fields[field];
+      if (!rule?.enabled) continue;
+      for (const provider of rule.providers) if (this.registry.servesOnlyAudiobooks(provider)) providers.add(provider);
+    }
+    return providers;
   }
 
   private resolveCoverSlotForMedium(
@@ -545,29 +582,29 @@ export class MetadataFetchPipeline {
    * Drops candidates that describe a different book from the anchor, before field rules get to
    * source individual fields from them. Without this, every provider that matched the wrong book
    * still contributes whichever fields it ranks first for, and the result is one record assembled
-   * out of several books. Cover-only providers are held to the anchor but never pick it, unless no
-   * other provider found anything.
+   * out of several books. Providers with a limited role, for a cover slot or as a supplement to an
+   * ebook, are held to the anchor but never pick it, unless no other provider found anything.
    */
   private rejectDisagreeingCandidates(
     preferences: MetadataFetchPreferences,
     activeProviders: readonly MetadataProviderKey[],
     byProvider: ReadonlyMap<string, MetadataCandidate>,
     params: MetadataSearchParams,
-    coverOnlyProviders: ReadonlySet<MetadataProviderKey>,
+    limitedProviders: ReadonlySet<MetadataProviderKey>,
   ): { anchor: MetadataCandidate | undefined; accepted: CandidatesByProvider } {
     const ordered = this.orderByIdentityTrust(preferences, activeProviders, byProvider);
-    const identifying = ordered.filter((candidate) => !coverOnlyProviders.has(candidate.provider));
-    const coverOnly = ordered.filter((candidate) => coverOnlyProviders.has(candidate.provider));
-    const agreement = resolveCandidateAgreement(identifying.length > 0 ? identifying : coverOnly, params);
+    const identifying = ordered.filter((candidate) => !limitedProviders.has(candidate.provider));
+    const limited = ordered.filter((candidate) => limitedProviders.has(candidate.provider));
+    const agreement = resolveCandidateAgreement(identifying.length > 0 ? identifying : limited, params);
     const accepted = [...agreement.accepted];
     const rejected = [...agreement.rejected];
-    if (identifying.length > 0 && coverOnly.length > 0) {
+    if (identifying.length > 0 && limited.length > 0) {
       if (agreement.anchor) {
-        const checked = acceptAgainstAnchor(agreement.anchor, coverOnly);
+        const checked = acceptAgainstAnchor(agreement.anchor, limited);
         accepted.push(...checked.accepted);
         rejected.push(...checked.rejected);
       } else {
-        accepted.push(...coverOnly);
+        accepted.push(...limited);
       }
     }
 
@@ -615,14 +652,16 @@ export class MetadataFetchPipeline {
 
   /**
    * Field-rule providers, narrowed to what can answer for the book's media when they are known: an
-   * audiobook source is neither queried for nor reported missing from a book without audio, and a
-   * cover rule for a medium the book lacks contributes nothing.
+   * audiobook source is neither queried for nor reported missing from a book without audio, unless it
+   * is one of the `supplements` the caller lets in, and a cover rule for a medium the book lacks
+   * contributes nothing.
    */
   private deriveConfiguredProviderSelection(
     preferences: MetadataFetchPreferences,
     registeredKeys: MetadataProviderKey[],
     providerConfig: ProviderConfigurations,
     media?: CoverMedia,
+    supplements?: ReadonlySet<MetadataProviderKey>,
   ): ConfiguredProviderSelection {
     const eligible = new Set(media ? this.registry.keysForMedia(registeredKeys, media) : registeredKeys);
     const fieldRuleProviders = new Set<MetadataProviderKey>();
@@ -633,7 +672,7 @@ export class MetadataFetchPipeline {
       if (!fieldPreference.enabled) continue;
       if (media && !this.fieldApplies(field, media)) continue;
       for (const providerKey of fieldPreference.providers) {
-        if (!eligible.has(providerKey)) continue;
+        if (!eligible.has(providerKey) && !supplements?.has(providerKey)) continue;
         fieldRuleProviders.add(providerKey);
         if (providerConfig[providerKey]?.enabled === false) {
           disabledFieldRuleProviders.add(providerKey);
@@ -661,8 +700,9 @@ export class MetadataFetchPipeline {
     providerConfig: ProviderConfigurations,
     media: CoverMedia,
     requiredProviderIds?: Partial<Record<MetadataProviderKey, string>>,
+    supplements?: ReadonlySet<MetadataProviderKey>,
   ): ProviderSelectionDiagnostics {
-    const configuredProviderSelection = this.deriveConfiguredProviderSelection(preferences, registeredKeys, providerConfig, media);
+    const configuredProviderSelection = this.deriveConfiguredProviderSelection(preferences, registeredKeys, providerConfig, media, supplements);
 
     const activeProviders: MetadataProviderKey[] = [];
     const throttledProviders: MetadataProviderKey[] = [];
@@ -733,6 +773,7 @@ export class MetadataFetchPipeline {
   private applyPreferences(
     preferences: MetadataFetchPreferences,
     byProvider: Map<string, MetadataCandidate>,
+    supplements: CandidatesByProvider,
     existing: ExistingMetadataFields,
     existingProviderIds: Partial<Record<MetadataProviderKey, string>> | undefined,
     options: MetadataFetchRunOptions | undefined,
@@ -835,7 +876,13 @@ export class MetadataFetchPipeline {
       }
     }
 
-    const seriesMemberships = this.resolveSeriesMemberships(byProvider, result, sources);
+    if (supplements.size > 0) {
+      const stated = { ...existing, ...options?.statedFields };
+      this.addSupplementGenres(result, sources, preferences, byProvider, supplements, stated.genres, options?.preserveExisting === true);
+      this.fillSupplementSeries(result, sources, preferences, supplements, stated);
+    }
+
+    const seriesMemberships = this.resolveSeriesMemberships(new Map([...byProvider, ...supplements]), result, sources);
     if (seriesMemberships) result.seriesMemberships = seriesMemberships;
 
     const providerIds: ResolvedProviderIds = {};
@@ -876,6 +923,89 @@ export class MetadataFetchPipeline {
     if (filteredComicMetadata) result.comicMetadata = filteredComicMetadata;
 
     return { resolved: result, sources, providerIds };
+  }
+
+  /**
+   * Appends the audiobook sources' genres after everything the book and its other sources hold, so a
+   * genre limit cuts these first. When the rule stops at the first provider with genres, they count
+   * only if no other source had any.
+   */
+  private addSupplementGenres(
+    result: ResolvedMetadataFields,
+    sources: Record<string, string>,
+    preferences: MetadataFetchPreferences,
+    byProvider: CandidatesByProvider,
+    supplements: CandidatesByProvider,
+    statedGenres: unknown,
+    preserveExisting: boolean,
+  ): void {
+    const rule = preferences.fields.genres;
+    if (!rule.enabled) return;
+    if ((preserveExisting || rule.mergeStrategy === 'fillMissing') && !this.isMissing(statedGenres)) return;
+
+    const options = preferences.options?.genres;
+    const blocked = createGenreBlocklistTokenSet(options?.blocklist);
+    const withGenres = (candidates: CandidatesByProvider) =>
+      rule.providers
+        .map((provider) => ({ provider, genres: applyGenreFetchOptions(candidates.get(provider)?.genres, blocked, null) }))
+        .filter(({ genres }) => genres.length > 0);
+
+    let found = withGenres(supplements);
+    if (options?.mode !== 'merge') found = withGenres(byProvider).length > 0 ? [] : found.slice(0, 1);
+    if (found.length === 0) return;
+
+    const held = result.genres ?? statedGenres;
+    const current = Array.isArray(held) ? held.filter((genre): genre is string => typeof genre === 'string') : [];
+    const genres = mergeExistingGenres(
+      current,
+      found.flatMap((entry) => entry.genres),
+      options?.maxCount,
+    );
+    if (this.arraysEqual(genres, current)) return;
+    result.genres = genres;
+    sources.genres ??= found[0]!.provider;
+  }
+
+  /**
+   * Fills a series no other source gave a book that has none. A number alone is taken only from a
+   * source that counts in the same series: Audible files "Dune" as 12 in "The Dune Sequence".
+   */
+  private fillSupplementSeries(
+    result: ResolvedMetadataFields,
+    sources: Record<string, string>,
+    preferences: MetadataFetchPreferences,
+    supplements: CandidatesByProvider,
+    stated: ExistingMetadataFields,
+  ): void {
+    if (!this.isMissing(result.seriesIndex) || !this.isMissing(stated.seriesIndex)) return;
+    const { seriesName: nameRule, seriesIndex: indexRule } = preferences.fields;
+
+    let seriesName = this.isMissing(result.seriesName) ? stated.seriesName : result.seriesName;
+    if (this.isMissing(seriesName) && nameRule.enabled) {
+      const provider = nameRule.providers.find((key) => supplements.get(key)?.seriesName?.trim());
+      if (provider) {
+        seriesName = supplements.get(provider)!.seriesName;
+        result.seriesName = seriesName as string;
+        sources.seriesName = provider;
+      }
+    }
+
+    if (!indexRule.enabled || typeof seriesName !== 'string' || !seriesName.trim()) return;
+    for (const provider of indexRule.providers) {
+      const seriesIndex = this.seriesIndexWithin(supplements.get(provider), seriesName);
+      if (seriesIndex === undefined) continue;
+      result.seriesIndex = seriesIndex;
+      sources.seriesIndex = provider;
+      return;
+    }
+  }
+
+  private seriesIndexWithin(candidate: MetadataCandidate | undefined, seriesName: string): string | undefined {
+    if (!candidate) return undefined;
+    const key = normalizeMetadataTextKey(seriesName);
+    const stated = [{ seriesName: candidate.seriesName, seriesIndex: candidate.seriesIndex }, ...(candidate.seriesMemberships ?? [])];
+    const match = stated.find((entry) => normalizeMetadataTextKey(entry.seriesName) === key && !this.isMissing(entry.seriesIndex));
+    return match?.seriesIndex ?? undefined;
   }
 
   private resolveIsbns(

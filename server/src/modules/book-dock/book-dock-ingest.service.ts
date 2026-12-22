@@ -534,6 +534,8 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
         {
           coverMedia,
           lockedCoverSlots: [params.isAudiobook ? 'ebook' : 'audio'],
+          // Fetched values win over the file's own once filed, so the file's say what it already has.
+          statedFields: { genres: meta?.genres, seriesName: meta?.seriesName, seriesIndex: meta?.seriesIndex },
           cacheDirective: force ? { policy: 'refresh', allowFallback: false } : { policy: 'default', allowFallback: true },
         },
       );

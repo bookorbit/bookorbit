@@ -69,6 +69,11 @@ export interface MetadataFetchOptions {
   };
   saveProviderIds: boolean;
   providerIdMode: ProviderIdFetchMode;
+  /**
+   * Lets the audiobook-only sources named in the genre and series rules answer for an ebook without
+   * audio. They add genres and fill an empty series, and supply nothing else. Absent means off.
+   */
+  audiobookSourcesForEbooks?: boolean;
 }
 
 export interface MetadataFetchPreferences {

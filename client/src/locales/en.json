@@ -3070,7 +3070,8 @@
             "overwriteBody": "Replace whenever a provider has data."
           },
           "summary": "Providers are tried top to bottom and the first one that returns a value wins. The merge strategy decides whether that value may replace what the book already has; genres can also append new unique values. Set defaults here, then override individual fields per library.",
-          "summaryByMedium": "Providers are tried top to bottom, and the first one with a value wins; genres in merge mode and community ratings combine every provider instead. The merge strategy decides whether a value may replace what the book already has. Audible, AudNexus and Libro.fm only answer for books with audio, read-aloud EPUBs included, so putting them first prefers audiobook metadata without touching ebook-only books. Cover art of the wrong shape fills a slot only when nothing else can. A library override replaces that field's whole rule."
+          "summaryByMedium": "Providers are tried top to bottom, and the first one with a value wins; genres in merge mode and community ratings combine every provider instead. The merge strategy decides whether a value may replace what the book already has. Audible, AudNexus and Libro.fm only answer for books with audio, read-aloud EPUBs included, so putting them first prefers audiobook metadata without touching ebook-only books. Cover art of the wrong shape fills a slot only when nothing else can. A library override replaces that field's whole rule.",
+          "ebookException": "Audible, AudNexus and Libro.fm can still add genres and fill in an empty series on ebooks when “{option}” is on under Global defaults."
         },
         "libraryOverrides": {
           "title": "Library Overrides",
@@ -3094,6 +3095,10 @@
             "hint": "Applied after exclusions and duplicate removal. Leave empty for unlimited. This affects future metadata fetches.",
             "unlimited": "Unlimited",
             "error": "Enter a whole number from 1 to {max}, or leave the field empty."
+          },
+          "audiobookSourcesForEbooks": {
+            "label": "Also use audiobook sources for ebooks",
+            "hint": "When Audible, AudNexus or Libro.fm is in the Genres or Series rules, let it add genres and fill in an empty series on ebooks too. It never replaces what a book already has, and supplies nothing else."
           },
           "storeProviderIds": {
             "label": "Store provider IDs on books",
