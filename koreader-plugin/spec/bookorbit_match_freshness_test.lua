@@ -247,7 +247,7 @@ assert(apply_at < assert(step_match:find("setMatched", 1, true)),
     "the response token is applied before the match is stamped against it")
 
 local open_match = assert(main:match(
-    "function BookOrbit:matchOpenBookForAutoSync%(on_done%)%s*(.-)%s*\n-- Two%-way annotation"))
+    "function BookOrbit:matchOpenBookForAutoSync%(on_done, opts%)%s*(.-)%s*\n-- Two%-way annotation"))
 assert(open_match:find("BookOrbitState.isMatchFresh", 1, true),
     "the open-book match path honors the same age bound")
 assert(not open_match:find("if state:getBook(digest) then", 1, true),

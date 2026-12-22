@@ -5,6 +5,7 @@ import { ITUNES_COVER_RESOLUTIONS } from '@bookorbit/types';
 export class GoogleProviderConfigDto {
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsString() apiKey?: string;
+  @IsOptional() @IsBoolean() coverSearchEnabled?: boolean;
 }
 
 export class AmazonProviderConfigDto {

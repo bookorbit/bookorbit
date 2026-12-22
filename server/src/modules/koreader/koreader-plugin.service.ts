@@ -29,7 +29,8 @@ type ResolvedBookFile = { bookFileId: number; bookId: number; libraryId: number;
 const DEVICE_STATUS_TO_READ_STATUS: Record<string, ReadStatus> = {
   reading: 'reading',
   complete: 'read',
-  abandoned: 'abandoned',
+  // KOReader's stored name for its "On hold" button; it has no abandoned status of its own.
+  abandoned: 'on_hold',
 };
 
 const READ_STATUS_TO_DEVICE_STATUS: Record<ReadStatus, string> = {
@@ -469,8 +470,10 @@ export class KoreaderPluginService {
       // A device echo cannot distinguish server statuses that project to the same value.
       if (READ_STATUS_TO_DEVICE_STATUS[existing.status] === deviceStatus) return false;
       const serverDate = toDateKeyInTimeZone(new Date(existing.updatedAt), state.timeZone);
-      const isCompletion = mapped === 'read' && (existing.status === 'reading' || existing.status === 'rereading');
-      if (!statusModified || statusModified < serverDate || (statusModified === serverDate && !isCompletion)) return false;
+      // Every synced position dates the server's Reading status today, so a finish or a hold made on
+      // the device the same day would otherwise always lose to the reading that led up to it.
+      const endsReading = (mapped === 'read' || mapped === 'on_hold') && (existing.status === 'reading' || existing.status === 'rereading');
+      if (!statusModified || statusModified < serverDate || (statusModified === serverDate && !endsReading)) return false;
     }
 
     const finishedOn =

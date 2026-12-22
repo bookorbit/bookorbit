@@ -572,6 +572,14 @@ export class AiClient {
       throw cancelled();
     }
     const message = scrubSecrets(error.message, run.secrets);
+    // The provider just answered at the smaller allowance, so the doubled one not finishing in time is
+    // the reply's length, not an outage: retrying the same request would time out again.
+    if (error.failure === 'timeout' && run.lengthRetried) {
+      await this.record(run, attempt, 'timeout', usage, null, durationMs);
+      throw new AiError('too-long', 'The reply was cut short, and the retry with twice the output allowance did not finish in time', {
+        connectionId: run.connection.id,
+      });
+    }
     if (error.failure === 'timeout' || error.failure === 'unreachable' || error.failure === 'provider-error') {
       await this.record(run, attempt, error.failure === 'timeout' ? 'timeout' : 'error:provider-down', usage, null, durationMs);
       run.lastTransient = { failure: error.failure, message };

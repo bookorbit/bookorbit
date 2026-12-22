@@ -1,17 +1,20 @@
 import { ref } from 'vue'
 import {
   BOOK_REQUEST_MEDIA_KINDS,
+  BOOK_REQUEST_SETUP_MEDIA,
   DEFAULT_BOOK_REQUEST_PREFERENCES,
   emptyResolvedRequestDestinations,
   NO_REQUEST_DESTINATION,
   NO_RESOLVED_REQUEST_DESTINATION,
   REQUEST_LANGUAGE_CODES,
   toRequestLanguage,
+  type BookRequestLibrarySetup,
   type BookRequestMediaKind,
   type BookRequestPreferences,
   type RequestDestination,
   type ResolvedRequestDestination,
   type ResolvedRequestDestinations,
+  type UpdateBookRequestPreferences,
 } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { formatLanguageName } from '@/i18n/formatters'
@@ -21,6 +24,7 @@ const DEFAULTS_ENDPOINT = '/api/v1/book-requests/default-destinations'
 
 const destinations = ref<ResolvedRequestDestinations>(emptyResolvedRequestDestinations())
 const defaultLanguage = ref<string | null>(DEFAULT_BOOK_REQUEST_PREFERENCES.defaultLanguage)
+const librarySetups = ref<BookRequestLibrarySetup[]>(DEFAULT_BOOK_REQUEST_PREFERENCES.librarySetups)
 const isSaving = ref(false)
 
 let hasLoadedDefaults = false
@@ -42,8 +46,23 @@ function normalizeLanguageCode(value: unknown): string | null {
   return typeof value === 'string' ? toRequestLanguage(value) : null
 }
 
-function current(): BookRequestPreferences {
-  return { defaultLanguage: defaultLanguage.value }
+/** A setup naming a medium this client does not know is left alone on the server and never applied here. */
+function normalizeSetups(value: unknown): BookRequestLibrarySetup[] {
+  if (!Array.isArray(value)) return []
+  return (value as BookRequestLibrarySetup[]).filter(
+    (setup) => normalizeId(setup?.libraryId) !== null && (BOOK_REQUEST_SETUP_MEDIA as readonly string[]).includes(setup.media),
+  )
+}
+
+/** Signing out ends what one person saved, so the next one on this device starts from their own. */
+export function resetRequestPreferences(): void {
+  hasLoadedPreferences = false
+  inFlightPreferences = null
+  hasLoadedDefaults = false
+  inFlightDefaults = null
+  destinations.value = emptyResolvedRequestDestinations()
+  defaultLanguage.value = DEFAULT_BOOK_REQUEST_PREFERENCES.defaultLanguage
+  librarySetups.value = []
 }
 
 /**
@@ -105,6 +124,7 @@ async function fetchPreferences(): Promise<boolean> {
 
     const body = (await response.json()) as { settings?: Partial<BookRequestPreferences> }
     defaultLanguage.value = normalizeLanguageCode(body.settings?.defaultLanguage)
+    librarySetups.value = normalizeSetups(body.settings?.librarySetups)
     hasLoadedPreferences = true
     return true
   } catch {
@@ -112,29 +132,43 @@ async function fetchPreferences(): Promise<boolean> {
   }
 }
 
-async function persist(settings: BookRequestPreferences): Promise<boolean> {
-  const previous = current()
-  defaultLanguage.value = settings.defaultLanguage
+/** Shown at once and sent as just the fields that changed, so the server keeps the rest. */
+async function persist(settings: UpdateBookRequestPreferences): Promise<boolean> {
+  const previous: BookRequestPreferences = { defaultLanguage: defaultLanguage.value, librarySetups: librarySetups.value }
+  show({ ...previous, ...settings })
   isSaving.value = true
 
   try {
     const response = await api(PREFERENCES_ENDPOINT, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ settings } satisfies { settings: BookRequestPreferences }),
+      body: JSON.stringify({ settings } satisfies { settings: UpdateBookRequestPreferences }),
     })
     if (!response.ok) {
-      defaultLanguage.value = previous.defaultLanguage
+      show(previous)
       return false
     }
-    hasLoadedPreferences = true
     return true
   } catch {
-    defaultLanguage.value = previous.defaultLanguage
+    show(previous)
     return false
   } finally {
     isSaving.value = false
   }
+}
+
+function show(settings: BookRequestPreferences): void {
+  defaultLanguage.value = settings.defaultLanguage
+  librarySetups.value = settings.librarySetups
+}
+
+/** One fetch answers for both the language and the library setups. */
+function loadPreferences(): Promise<boolean> {
+  if (hasLoadedPreferences) return Promise.resolve(true)
+  inFlightPreferences ??= fetchPreferences().finally(() => {
+    inFlightPreferences = null
+  })
+  return inFlightPreferences
 }
 
 /**
@@ -186,21 +220,10 @@ export function useRequestDestinationDefault() {
   return { destinations, load, defaultFor, resolveDestination }
 }
 
-/**
- * The language a new request asks for. The only thing this category still stores: destinations
- * moved to the instance default, and a reading language has no instance-level answer.
- */
+/** The language a new request asks for: a reading language has no instance-level answer, so it is each person's own. */
 export function useRequestLanguageDefault() {
-  async function load(): Promise<boolean> {
-    if (hasLoadedPreferences) return true
-    inFlightPreferences ??= fetchPreferences().finally(() => {
-      inFlightPreferences = null
-    })
-    return inFlightPreferences
-  }
-
   function setDefault(language: string | null): Promise<boolean> {
-    return persist({ ...current(), defaultLanguage: normalizeLanguageCode(language) })
+    return persist({ defaultLanguage: normalizeLanguageCode(language) })
   }
 
   /**
@@ -214,7 +237,36 @@ export function useRequestLanguageDefault() {
     return defaultLanguage.value ?? normalizeLanguageCode(fallback)
   }
 
-  return { defaultLanguage, isSaving, load, setDefault, resolveLanguage }
+  return { defaultLanguage, isSaving, load: loadPreferences, setDefault, resolveLanguage }
+}
+
+/**
+ * What this person asks for per library. Loaded with the language above, which every request form
+ * already reads before it opens.
+ */
+export function useRequestLibrarySetups() {
+  function setupFor(libraryId: number | null): BookRequestLibrarySetup | null {
+    return librarySetups.value.find((setup) => setup.libraryId === libraryId) ?? null
+  }
+
+  /**
+   * The list is saved whole, so it is read again first: a setup saved in another tab or on a phone
+   * since this page opened must not be dropped by saving a different one here.
+   */
+  async function replace(libraryId: number, next: BookRequestLibrarySetup | null): Promise<boolean> {
+    if (!(await fetchPreferences())) return false
+    const others = librarySetups.value.filter((setup) => setup.libraryId !== libraryId)
+    return persist({ librarySetups: next ? [...others, next] : others })
+  }
+
+  return {
+    librarySetups,
+    isSaving,
+    load: loadPreferences,
+    setupFor,
+    saveSetup: (setup: BookRequestLibrarySetup) => replace(setup.libraryId, setup),
+    forgetSetup: (libraryId: number) => replace(libraryId, null),
+  }
 }
 
 /**

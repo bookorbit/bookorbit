@@ -8,6 +8,7 @@ export const VERIFIED_BOOT_STATE = { verified: 0, selfSigned: 1, unverified: 2, 
 export const KEYMINT = { purposeSign: 2, algorithmEc: 3, curveP256: 1, originGenerated: 0 } as const;
 
 export interface RootOfTrust {
+  verifiedBootKey: Buffer;
   deviceLocked: boolean;
   verifiedBootState: number;
 }
@@ -93,8 +94,11 @@ function parseAuthorizationList(element: DerElement | undefined, name: string): 
 
 function parseRootOfTrust(element: DerElement): RootOfTrust {
   const fields = derChildren(expectUniversal(element, DER_TAG.sequence, 'rootOfTrust'));
-  derOctets(fields[0], 'verifiedBootKey');
-  return { deviceLocked: derBoolean(fields[1], 'deviceLocked'), verifiedBootState: derUnsigned(fields[2], 'verifiedBootState') };
+  return {
+    verifiedBootKey: derOctets(fields[0], 'verifiedBootKey'),
+    deviceLocked: derBoolean(fields[1], 'deviceLocked'),
+    verifiedBootState: derUnsigned(fields[2], 'verifiedBootState'),
+  };
 }
 
 function parseApplicationId(bytes: Buffer): AttestationApplicationId {

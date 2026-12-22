@@ -35,11 +35,11 @@ describe('server bind address', () => {
     const { NestFactory } = await import('@nestjs/core');
     const { ConfigModule } = await import('@nestjs/config');
     const { Logger } = await import('nestjs-pino');
-    const { appConfig } = await import('./config/config');
+    const { appConfig, authConfig } = await import('./config/config');
     const { validateEnv } = await import('./config/env.validation');
 
     moduleFixture = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot({ ignoreEnvFile: true, validate: validateEnv, load: [appConfig] })],
+      imports: [ConfigModule.forRoot({ ignoreEnvFile: true, validate: validateEnv, load: [appConfig, authConfig] })],
       providers: [{ provide: Logger, useValue: { log: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), verbose: vi.fn() } }],
     }).compile();
     const create = vi.spyOn(NestFactory, 'create').mockImplementation((_module, adapter) => {

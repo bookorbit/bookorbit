@@ -53,6 +53,11 @@ export const aiJobs = pgTable(
     costMicros: bigint('cost_micros', { mode: 'number' }),
     /** How many times someone chose Continue past the over-estimate cap. */
     capRaises: smallint('cap_raises').notNull().default(0),
+    /**
+     * Runs in a row that ended `provider-down` from the job's own requests before a model step
+     * finished a unit. Such a unit finishing, or a person resuming or retrying the job, starts it over.
+     */
+    stalledRuns: smallint('stalled_runs').notNull().default(0),
     pausedAt: timestamp('paused_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })

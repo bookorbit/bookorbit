@@ -1,0 +1,1 @@
+ALTER TABLE "ai_jobs" ADD COLUMN "stalled_runs" smallint DEFAULT 0 NOT NULL;

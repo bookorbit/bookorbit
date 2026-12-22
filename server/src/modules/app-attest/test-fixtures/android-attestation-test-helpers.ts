@@ -86,10 +86,16 @@ function certificate(spec: CertificateSpec): Buffer {
 export interface KeyDescriptionSpec {
   challenge: Buffer;
   securityLevel?: number;
+  /** Differs from `securityLevel` only where a test says so. */
+  keyMintSecurityLevel?: number;
+  withoutHardwareRootOfTrust?: boolean;
   packageName?: string;
   signatureDigest?: Buffer;
   verifiedBootState?: number;
   deviceLocked?: boolean;
+  verifiedBootKey?: Buffer;
+  /** A root of trust the OS writes into the software list, which the hardware's own must outrank. */
+  softwareBootKeyClaim?: Buffer;
   origin?: number;
   purposes?: number[];
   algorithm?: number;
@@ -102,6 +108,9 @@ export interface KeyDescriptionSpec {
 export const FIXTURE_PACKAGE = 'app.bookorbit.reader';
 export const FIXTURE_SIGNATURE_DIGEST = createHash('sha256').update('the release signing certificate').digest();
 
+const rootOfTrust = (bootKey: Buffer, locked: boolean, state: number) =>
+  explicit(704, seq(octets(bootKey), bool(locked), enumerated(state), octets(Buffer.alloc(32))));
+
 export function keyDescription(spec: KeyDescriptionSpec): Buffer {
   const level = spec.securityLevel ?? 1;
   const keyTags = [
@@ -110,7 +119,9 @@ export function keyDescription(spec: KeyDescriptionSpec): Buffer {
     explicit(3, int(256)),
     explicit(10, int(spec.ecCurve ?? 1)),
     explicit(702, int(spec.origin ?? 0)),
-    explicit(704, seq(octets(Buffer.alloc(32)), bool(spec.deviceLocked ?? true), enumerated(spec.verifiedBootState ?? 0), octets(Buffer.alloc(32)))),
+    ...(spec.withoutHardwareRootOfTrust
+      ? []
+      : [rootOfTrust(spec.verifiedBootKey ?? Buffer.alloc(32), spec.deviceLocked ?? true, spec.verifiedBootState ?? 0)]),
   ];
   const applicationId = spec.withoutApplicationId
     ? []
@@ -125,9 +136,19 @@ export function keyDescription(spec: KeyDescriptionSpec): Buffer {
           ),
         ),
       ];
-  const software = spec.softwareOnly ? seq(...keyTags, ...applicationId) : seq(...applicationId);
+  const claim = spec.softwareBootKeyClaim ? [rootOfTrust(spec.softwareBootKeyClaim, true, 1)] : [];
+  const software = spec.softwareOnly ? seq(...keyTags, ...applicationId) : seq(...claim, ...applicationId);
   const hardware = spec.softwareOnly ? seq() : seq(...keyTags);
-  return seq(int(400), enumerated(level), int(400), enumerated(level), octets(spec.challenge), octets(Buffer.alloc(0)), software, hardware);
+  return seq(
+    int(400),
+    enumerated(level),
+    int(400),
+    enumerated(spec.keyMintSecurityLevel ?? level),
+    octets(spec.challenge),
+    octets(Buffer.alloc(0)),
+    software,
+    hardware,
+  );
 }
 
 const p256 = () => generateKeyPairSync('ec', { namedCurve: 'P-256' });

@@ -873,7 +873,12 @@ describe('BookDockIngestService', () => {
         },
         {},
         undefined,
-        { coverMedia: { hasEbook: true, hasAudio: false }, lockedCoverSlots: ['audio'], cacheDirective: { policy: 'default', allowFallback: true } },
+        {
+          coverMedia: { hasEbook: true, hasAudio: false },
+          lockedCoverSlots: ['audio'],
+          statedFields: {},
+          cacheDirective: { policy: 'default', allowFallback: true },
+        },
       );
       expect(repo.update).toHaveBeenNthCalledWith(1, 8, { status: 'fetching' });
       expect(repo.update).toHaveBeenNthCalledWith(2, 8, { status: 'ready' });
@@ -904,7 +909,12 @@ describe('BookDockIngestService', () => {
         },
         { isbn10: undefined, isbn13: '9781401284770' },
         undefined,
-        { coverMedia: { hasEbook: true, hasAudio: false }, lockedCoverSlots: ['audio'], cacheDirective: { policy: 'default', allowFallback: true } },
+        {
+          coverMedia: { hasEbook: true, hasAudio: false },
+          lockedCoverSlots: ['audio'],
+          statedFields: {},
+          cacheDirective: { policy: 'default', allowFallback: true },
+        },
       );
     });
 
@@ -919,8 +929,32 @@ describe('BookDockIngestService', () => {
       expect(metadataFetchPipeline.runWithSources).toHaveBeenCalledWith(expect.objectContaining({ isAudiobook: true }), {}, undefined, {
         coverMedia: { hasEbook: false, hasAudio: true },
         lockedCoverSlots: ['ebook'],
+        statedFields: {},
         cacheDirective: { policy: 'default', allowFallback: true },
       });
+    });
+
+    it('tells the lookup which genres and series the file already states', async () => {
+      const { service, appSettings, repo, metadataFetchPipeline } = makeService();
+      appSettings.isBookDockAutoFetchEnabled.mockResolvedValue(true);
+      const stated = { genres: ['Classics'], seriesName: 'Dune', seriesIndex: '1' };
+      repo.findById.mockResolvedValue({
+        id: 8,
+        fileName: 'Dune.epub',
+        status: 'ready',
+        format: 'epub',
+        embeddedMetadata: { title: 'Dune', ...stated },
+      });
+      (metadataFetchPipeline as any).runWithSources = vi.fn().mockResolvedValue({ resolved: {}, sources: {} });
+
+      await (service as any).autoFetchMetadataAsync(8);
+
+      expect(metadataFetchPipeline.runWithSources).toHaveBeenCalledWith(
+        expect.anything(),
+        { isbn10: undefined, isbn13: undefined },
+        undefined,
+        expect.objectContaining({ statedFields: stated }),
+      );
     });
 
     it('asks providers live for a manual refetch, without falling back to saved answers', async () => {
@@ -1092,6 +1126,7 @@ describe('BookDockIngestService', () => {
       expect(metadataFetchPipeline.runWithSources).toHaveBeenCalledWith(expect.objectContaining({ isAudiobook: false }), {}, undefined, {
         coverMedia: { hasEbook: true, hasAudio: true },
         lockedCoverSlots: ['audio'],
+        statedFields: {},
         cacheDirective: { policy: 'default', allowFallback: true },
       });
     });

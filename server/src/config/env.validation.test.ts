@@ -9,6 +9,37 @@ const BASE_ENV = {
 };
 
 describe('validateEnv', () => {
+  it('requires a complete, distinct Turnstile key pair', () => {
+    const keys = {
+      MAGIC_LINK_TURNSTILE_SITE_KEY: 'site',
+      MAGIC_LINK_TURNSTILE_SECRET_KEY: 'secret',
+      MAGIC_LINK_TURNSTILE_HOSTNAME: 'demo.example.org',
+    };
+    expect(validateEnv({ ...BASE_ENV, ...keys })).toMatchObject(keys);
+    expect(validateEnv({ ...BASE_ENV, ...keys, PUBLIC_DEMO: 'true' }).PUBLIC_DEMO).toBe('true');
+    expect(() => validateEnv({ ...BASE_ENV, PUBLIC_DEMO: 'true' })).toThrow('PUBLIC_DEMO');
+    expect(validateEnv({ ...BASE_ENV, PUBLIC_DEMO: 'false' }).PUBLIC_DEMO).toBe('false');
+    expect(() => validateEnv({ ...BASE_ENV, ...keys, PUBLIC_DEMO: 'all-api' })).toThrow('PUBLIC_DEMO');
+    for (const value of ['', ' ', 'secret']) {
+      expect(() => validateEnv({ ...BASE_ENV, ...keys, MAGIC_LINK_TURNSTILE_SITE_KEY: value })).toThrow('MAGIC_LINK_TURNSTILE_SITE_KEY');
+    }
+    expect(() => validateEnv({ ...BASE_ENV, MAGIC_LINK_TURNSTILE_SITE_KEY: 'site' })).toThrow('MAGIC_LINK_TURNSTILE_SECRET_KEY');
+    for (const hostname of ['', 'https://demo.example.org', '*.example.org']) {
+      expect(() => validateEnv({ ...BASE_ENV, ...keys, MAGIC_LINK_TURNSTILE_HOSTNAME: hostname })).toThrow('MAGIC_LINK_TURNSTILE_HOSTNAME');
+    }
+  });
+
+  it('boots with the Turnstile and demo defaults docker-compose.yml gives the app', () => {
+    const compose = readFileSync(resolve(__dirname, '../../../docker-compose.yml'), 'utf8');
+    const defaults = [...compose.matchAll(/^\s+(MAGIC_LINK_TURNSTILE_\w+|PUBLIC_DEMO): \$\{\1:-([^}]*)\}$/gm)].map(
+      ([, name, value]) => [name!, value!] as const,
+    );
+    expect(defaults.map(([name]) => name)).toEqual(
+      expect.arrayContaining(['MAGIC_LINK_TURNSTILE_HOSTNAME', 'MAGIC_LINK_TURNSTILE_SITE_KEY', 'MAGIC_LINK_TURNSTILE_SECRET_KEY', 'PUBLIC_DEMO']),
+    );
+    expect(() => validateEnv({ ...BASE_ENV, ...Object.fromEntries(defaults) })).not.toThrow();
+  });
+
   it('allows HOST to remain unset', () => {
     expect(validateEnv(BASE_ENV).HOST).toBeUndefined();
   });

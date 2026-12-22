@@ -48,6 +48,7 @@ const GRID_VIEW_NAMES = [
   'SmartScopesView',
   'CollectionsView',
   'StatisticsBooksView',
+  'DiscoverView',
 ]
 
 const viewKey = computed(() => {

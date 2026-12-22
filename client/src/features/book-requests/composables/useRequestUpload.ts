@@ -20,7 +20,7 @@ const CONCURRENT_FILES = 3
 export type RequestUploadFileState = 'waiting' | 'sending' | 'done' | 'failed'
 
 /** Why a file did not arrive, as a key the drawer translates. */
-export type RequestUploadFileError = 'connection' | 'notABook' | 'tooLarge' | 'storageFull' | 'notExpected' | 'expired' | 'other'
+export type RequestUploadFileError = 'connection' | 'unreadable' | 'notABook' | 'tooLarge' | 'storageFull' | 'notExpected' | 'expired' | 'other'
 
 export interface RequestUploadFile {
   /** The manifest entry, which is also the upload session's target. */
@@ -137,6 +137,7 @@ function releasePathOf(plan: BookRequestUploadPlan, path: string): string {
 
 function errorOf(failure: UploadFailure): RequestUploadFileError {
   if (failure.kind === 'network') return 'connection'
+  if (failure.kind === 'unreadable') return 'unreadable'
   switch (failure.errorCode) {
     case UploadErrorCode.InvalidContent:
     case UploadErrorCode.UnsupportedFormat:

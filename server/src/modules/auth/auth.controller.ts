@@ -239,6 +239,6 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: ONE_MINUTE_MS } })
   @HttpCode(HttpStatus.OK)
   loginWithMagicLink(@Body() dto: MagicLinkLoginDto, @Res({ passthrough: true }) reply: FastifyReply, @Req() req: FastifyRequest) {
-    return this.magicLinkService.loginWithToken(dto.token, reply, req.ip);
+    return this.magicLinkService.loginWithToken(dto.token, reply, req.ip, dto.turnstileToken);
   }
 }

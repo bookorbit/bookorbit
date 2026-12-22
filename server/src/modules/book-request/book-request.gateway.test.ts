@@ -7,7 +7,10 @@ function makeGateway() {
   const jwtService = { verify: vi.fn() };
   const authService = { validateSessionUser: vi.fn() };
   const jobChanges = { notify: vi.fn() };
-  const gateway = new BookRequestGateway(new AuthenticatorService(jwtService as never, authService as never) as any, jobChanges as never);
+  const gateway = new BookRequestGateway(
+    new AuthenticatorService(jwtService as never, authService as never, {} as never, { publicDemo: false }) as any,
+    jobChanges as never,
+  );
   return { gateway, jwtService, authService, jobChanges };
 }
 

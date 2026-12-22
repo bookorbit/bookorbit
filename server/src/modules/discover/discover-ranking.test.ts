@@ -6,6 +6,7 @@ const config = { ...DEFAULT_DISCOVERY_CONFIG, audible: { enabled: true, domain: 
 function seed(bookId: number, fields: Partial<Seed> = {}): Seed {
   return {
     bookId,
+    libraryId: 1,
     title: 'Book ' + bookId,
     author: 'Author ' + bookId,
     kind: 'library',
@@ -30,6 +31,17 @@ describe('discovery ranking', () => {
     const selected = dashboardSeeds(favorites, finished, [seed(50)]);
     expect(selected.map((item) => item.bookId)).toEqual([0, 12, 1, 13, 2, 14, 3, 15, 4, 16, 5, 17]);
     expect(dashboardSeeds(favorites, [], [seed(50)]).every((item) => item.kind === 'favorite')).toBe(true);
+  });
+
+  it('says which library each reason comes from, and nothing for a book outside the library', () => {
+    const answers = [
+      { seed: seed(1, { libraryId: 4 }), source: 'audible' as const, candidates: [candidate('Found', 'B1')] },
+      { seed: seed(0, { libraryId: null }), source: 'audible' as const, candidates: [candidate('Found', 'B1')] },
+    ];
+    expect(rankSuggestions(answers, new Set(), config)[0].reasons).toEqual([
+      { bookId: 1, title: 'Book 1', kind: 'library', libraryId: 4 },
+      { bookId: 0, title: 'Book 0', kind: 'library' },
+    ]);
   });
 
   it('deduplicates linked editions, limiting repeated authors and series', () => {

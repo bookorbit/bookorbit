@@ -51,18 +51,19 @@ function onReset() {
 </script>
 
 <template>
-  <div
-    class="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-2 border-t border-border/60 px-4 py-2.5 first:border-t-0 md:grid-cols-[minmax(0,1fr)_92px_minmax(110px,150px)_44px] md:items-center md:gap-x-4 md:py-1.5"
-    :class="scoring ? '' : 'bg-muted/20'"
-  >
-    <div class="min-w-0">
-      <p :id="labelId" class="truncate text-[13px] font-semibold" :class="scoring ? 'text-foreground' : 'text-muted-foreground'">
+  <!-- Below the ledger's table width a row stacks: the name and its rule get the whole first line, and the
+       share bar and stepper share the second, so no rule has to squeeze beside a control on a phone.
+       From there the row joins the ledger's grid as a subgrid, so every row and the header share one set
+       of column widths. -->
+  <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-2.5 @xl:grid-cols-subgrid @xl:px-6 @xl:py-1.5">
+    <div class="col-span-2 min-w-0 @xl:col-span-1">
+      <p :id="labelId" class="break-words text-[13px] font-semibold" :class="scoring ? 'text-foreground' : 'text-muted-foreground'">
         {{ label }}
       </p>
-      <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ rule }}</p>
+      <p class="mt-0.5 break-words text-xs text-muted-foreground">{{ rule }}</p>
     </div>
 
-    <div class="flex items-center justify-end">
+    <div class="col-start-2 row-start-2 flex items-center justify-end @xl:row-start-1">
       <ScoreWeightStepper
         :weight="weight"
         :label="label"
@@ -75,17 +76,17 @@ function onReset() {
     </div>
 
     <!-- Share is the number that means something; the raw weight above only has meaning against the total.
-         On mobile it takes a full row of its own, since the stepper already fills the line above. -->
-    <div class="col-span-2 flex items-center gap-2.5 md:col-span-1 md:col-start-3">
+         Bar rows and not-scored rows hold the same minimum, so either sizes the column the same way. -->
+    <div class="col-start-1 row-start-2 flex min-w-0 items-center gap-2.5 @xl:col-start-3 @xl:row-start-1 @xl:min-w-26">
       <template v-if="scoring">
-        <div class="h-1.5 min-w-10 flex-1 overflow-hidden rounded-full bg-foreground/10">
+        <div class="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-foreground/10">
           <div class="h-full rounded-full bg-primary/70" :style="{ width: `${barWidth}%` }" />
         </div>
         <span class="w-11 shrink-0 text-right text-xs font-semibold tabular-nums text-foreground">{{ sharePercent }}</span>
       </template>
       <span
         v-else
-        class="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+        class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
       >
         <EyeOff :size="10" aria-hidden="true" />
         {{ t('settings.admin.scoreWeights.notScored') }}
@@ -93,7 +94,7 @@ function onReset() {
       <button
         v-if="changed"
         type="button"
-        class="inline-flex shrink-0 items-center gap-1 rounded-xs px-1 text-xs font-semibold tabular-nums text-primary transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary md:hidden"
+        class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-xs px-1 text-xs font-semibold tabular-nums text-primary transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary @xl:hidden"
         :aria-label="t('settings.admin.scoreWeights.revertField', { field: label })"
         @click="onReset"
       >
@@ -102,11 +103,12 @@ function onReset() {
       </button>
     </div>
 
-    <div class="hidden items-center justify-end md:flex">
+    <!-- Wide enough for the widest revert (+20), so a column never shifts while weights are edited. -->
+    <div class="hidden min-w-12 items-center justify-end @xl:flex">
       <button
         v-if="changed"
         type="button"
-        class="inline-flex items-center gap-1 rounded-xs px-1 text-xs font-semibold tabular-nums text-primary transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+        class="inline-flex items-center gap-1 whitespace-nowrap rounded-xs px-1 text-xs font-semibold tabular-nums text-primary transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
         :aria-label="t('settings.admin.scoreWeights.revertField', { field: label })"
         @click="onReset"
       >

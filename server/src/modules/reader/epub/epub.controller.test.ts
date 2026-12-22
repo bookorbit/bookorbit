@@ -59,7 +59,7 @@ describe('EpubController', () => {
 
     await controller.getFile(9, 'OPS/text/Chapter%201.xhtml', '13', user, nativeClient, reply as any);
 
-    expect(epubService.streamFile).toHaveBeenCalledWith(9, 'OPS/text/Chapter 1.xhtml', 13, user);
+    expect(epubService.streamFile).toHaveBeenCalledWith(9, 'OPS/text/Chapter 1.xhtml', 13, user, 'OPS/text/Chapter%201.xhtml');
     expect(reply.header).toHaveBeenCalledWith('Content-Type', 'application/xhtml+xml');
     expect(reply.header).toHaveBeenCalledWith('Content-Length', 321);
     expect(reply.header).toHaveBeenCalledWith('Cache-Control', 'private, max-age=3600');

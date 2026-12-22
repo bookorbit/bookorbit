@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import {
   BookHeadphones,
-  BookOpen,
   Check,
   ChevronDown,
   CircleHelp,
@@ -12,6 +11,7 @@ import {
   Library,
   Loader2,
   Pin,
+  PinOff,
   Search,
   SlidersHorizontal,
   User,
@@ -21,20 +21,11 @@ import {
   BOOK_REQUEST_FORMATS_BY_MEDIA_KIND,
   BOOK_REQUEST_MEDIA_KINDS,
   canonicalizeBookRequestIsbn,
-  isBookRequestFulfiller,
-  isGrabbableBookRequestStatus,
   MAX_BOOK_REQUEST_SEARCH_ISBNS,
   METADATA_SEARCH_MAX_RESULTS_PER_PROVIDER,
-  Permission,
 } from '@bookorbit/types'
-import type {
-  BookRequestMediaKind,
-  BookRequestMetadataSource,
-  BookRequestPairSubmitResult,
-  BookRequestSubmitResult,
-  MetadataCandidate,
-  MetadataProviderKey,
-} from '@bookorbit/types'
+import type { BookRequestMediaKind, MetadataCandidate, MetadataProviderKey } from '@bookorbit/types'
+import AppIcon from '@/components/AppIcon.vue'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -47,30 +38,26 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { toast } from 'vue-sonner'
 import { useAuth } from '@/features/auth/composables/useAuth'
-import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useMetadataSearch } from '@/features/book/composables/useMetadataSearch'
 import MetadataCacheNotice from '@/features/metadata-cache/components/MetadataCacheNotice.vue'
 import SearchFreshButton from '@/features/metadata-cache/components/SearchFreshButton.vue'
 import { providerIconPathSafe } from '@/features/book/lib/provider-icons'
-import { useLibraries } from '@/features/library/composables/useLibraries'
 import { getProviderColor } from '@/lib/provider-colors'
 import { useCandidateGroups, type CandidateGroup, type CandidateIsbnChoice } from '../composables/useCandidateGroups'
 import { formatLanguageName } from '@/i18n/formatters'
-import {
-  requestLanguageOptions,
-  startingFolderId,
-  useRequestDestinationDefault,
-  useRequestLanguageDefault,
-} from '../composables/useRequestDestinationDefault'
-import { submitFailureText, useRequestSubmission } from '../composables/useRequestSubmission'
+import { REQUEST_CHOICES, useRequestForm } from '../composables/useRequestForm'
+import { releaseSearchQuery, useRequestSender, type RequestOutcome } from '../composables/useRequestSender'
+import { useRequestSubmission } from '../composables/useRequestSubmission'
 import RequestCover from './RequestCover.vue'
 import RequestPairCover from './RequestPairCover.vue'
+import RequestRememberRow from './RequestRememberRow.vue'
 import { requestMediaIcon } from '../requestMedia'
-import { pairHalfState, pairSubmission, pairSubmissionLabelKey, type PairHalfState, type PairSubmission } from '../requestPair'
+import type { PairHalfState } from '../requestPair'
+import type { RequestChoice } from '../requestSetup'
 
 const emit = defineEmits<{ submitted: [] }>()
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const {
   filteredResults,
   coverProviderOrder,
@@ -85,40 +72,58 @@ const {
   searchFresh,
   cacheSummary,
 } = useMetadataSearch()
-const { libraries: allLibraries, fetchLibraries } = useLibraries()
-const libraries = computed(() => allLibraries.value.filter((library) => !library.readOnly))
-const { hasPermission } = usePermissions()
 const { user } = useAuth()
 const router = useRouter()
 const route = useRoute()
+const submission = useRequestSubmission()
+const { mediaKind, pairMode, annotate, getAvailability, checkFreeText } = submission
+const form = useRequestForm({ mediaKind, pairMode })
 const {
-  lastFailure,
-  submitting,
-  mediaKind,
-  pairMode,
-  annotate,
-  getAvailability,
-  submit,
-  submitPair,
-  submitFreeText,
-  submitPairFreeText,
-  checkFreeText,
-  candidateKey,
-} = useRequestSubmission()
-const { load: loadDefaultDestination, defaultFor: instanceDefaultFor, resolveDestination } = useRequestDestinationDefault()
+  libraries,
+  choice: searchChoice,
+  language,
+  languageOptions,
+  isLanguagePinned,
+  savingLanguage,
+  toggleLanguageDefault,
+  preferredFormats,
+  formatKinds,
+  isPreferredFormat,
+  togglePreferredFormat,
+  note,
+  autoApproves,
+  selfFulfils,
+  fulfillmentMode,
+  canChooseFulfillment,
+  choosesRelease,
+  settlesOnCreate,
+  targetLibraryId,
+  targetFolderId,
+  audioTargetLibraryId,
+  audioTargetFolderId,
+  folders,
+  audioFolders,
+  showDestination,
+  destinationMissing,
+  pairDestinationsMissing,
+  anyDestinationMissing,
+  pairLanding,
+  destination,
+  matchesSetup,
+  savingSetup,
+} = form
 const {
-  defaultLanguage,
-  isSaving: savingLanguage,
-  load: loadLanguageDefault,
-  setDefault: setLanguageDefault,
-  resolveLanguage,
-} = useRequestLanguageDefault()
-
-/** What the toggle offers: each medium on its own, then both together beside the two it combines. */
-type SearchChoice = BookRequestMediaKind | 'pair'
-const SEARCH_CHOICES: readonly SearchChoice[] = [...BOOK_REQUEST_MEDIA_KINDS, 'pair']
-const MAX_REQUEST_METADATA_SOURCES = 20
-const searchChoice = computed<SearchChoice>(() => (pairMode.value ? 'pair' : mediaKind.value))
+  handleCoverSourceChange,
+  resetCovers,
+  isJoinable,
+  isRequestDisabled,
+  requestLabel,
+  pairPlan,
+  pairState,
+  pairRequestLabel,
+  isPairRequestDisabled,
+  ...sender
+} = useRequestSender({ submission, form, providerLabel })
 
 /**
  * What each medium may be asked for, taken from the shared lists rather than restated here, so the
@@ -133,29 +138,7 @@ const author = ref<string>(fromDiscovery ? prefill.author : '')
 if (prefill) window.history.replaceState({ ...window.history.state, discoverRequest: null }, '')
 const searchCard = ref<HTMLElement | null>(null)
 const authorInput = ref<HTMLInputElement | null>(null)
-const language = ref<string | null>(null)
-/**
- * A preference, not a filter: a release in another format still appears, it simply scores lower.
- * Kept per medium, because "epub" means nothing to an audiobook search and clearing the whole set
- * on every media-kind press would throw away a choice the requester had just made.
- */
-const preferredFormats = ref<Record<BookRequestMediaKind, string[]>>({ ebook: [], audiobook: [] })
-const note = ref('')
 const optionsOpen = ref(false)
-// Undefined follows the sole writable library. Null is an explicit choice to leave it unset.
-const initialLibraryId = computed(() => resolveDestination(libraries.value).libraryId)
-const pickedLibraryId = ref<number | null>()
-const targetLibraryId = computed(() => (pickedLibraryId.value === undefined ? initialLibraryId.value : pickedLibraryId.value))
-/**
- * Only what the requester chose in the folder select. The folder a request carries is derived from
- * it (see `targetFolderId`), so an untouched form follows the instance default rather than being
- * stamped with whichever folder the library lists first.
- */
-const pickedFolderId = ref<number | null>(null)
-const pickedAudioLibraryId = ref<number | null>()
-const audioTargetLibraryId = computed(() => (pickedAudioLibraryId.value === undefined ? initialLibraryId.value : pickedAudioLibraryId.value))
-const pickedAudioFolderId = ref<number | null>(null)
-const activeCoverUrls = ref<Record<string, string | null>>({})
 const failedProviderIcons = ref(new Set<MetadataProviderKey>())
 const expandedMetadataGroups = ref(new Set<string>())
 // An audiobook request shows audiobook art, so its covers follow the Audiobook cover rule.
@@ -165,77 +148,16 @@ const { groups } = useCandidateGroups(filteredResults, mediaKind, getAvailabilit
   audioCoverProviderOrder,
 })
 
-// Nobody approves these requests afterwards, so this is the only chance to say where the book goes.
-const autoApproves = computed(() => hasPermission(Permission.BookRequestAutoApprove))
-/** May download it now rather than asking for it, and pick the release by hand on the next screen. */
-const selfFulfils = computed(() => hasPermission(Permission.BookRequestSelfFulfill))
-const fulfillmentMode = ref<'automatic' | 'choose_release'>('automatic')
-const canChooseFulfillment = computed(() => autoApproves.value && selfFulfils.value)
-const choosesRelease = computed(() => selfFulfils.value && (!autoApproves.value || fulfillmentMode.value === 'choose_release'))
-const settlesOnCreate = computed(() => autoApproves.value || selfFulfils.value)
-const selectedLibrary = computed(() => libraries.value.find((library) => library.id === targetLibraryId.value) ?? null)
-const folders = computed(() => selectedLibrary.value?.folders ?? [])
-const audioFolders = computed(() => libraries.value.find((library) => library.id === audioTargetLibraryId.value)?.folders ?? [])
+const PAIR_LANDING_KEYS = {
+  together: 'bookRequests.search.pair.landsTogether',
+  separately: 'bookRequests.search.pair.landsSeparately',
+  apart: 'bookRequests.search.pair.landsApart',
+} as const
 
-/** The medium the first select files: the ebook half in a pair, otherwise whatever the toggle is on. */
-const targetMediaKind = computed<BookRequestMediaKind>(() => (pairMode.value ? 'ebook' : mediaKind.value))
-
-/**
- * The folder a request carries: the requester's pick while it still belongs to the chosen library,
- * otherwise where that library starts for this medium. Derived rather than written when the library
- * changes, so switching medium also moves an untouched folder to that medium's default.
- */
-function folderFor(libraryId: number | null, picked: number | null, kind: BookRequestMediaKind): number | null {
-  const own = libraries.value.find((library) => library.id === libraryId)?.folders ?? []
-  return own.some((folder) => folder.id === picked) ? picked : startingFolderId(libraries.value, libraryId, instanceDefaultFor(kind))
-}
-
-const targetFolderId = computed(() => folderFor(targetLibraryId.value, pickedFolderId.value, targetMediaKind.value))
-const audioTargetFolderId = computed(() => folderFor(audioTargetLibraryId.value, pickedAudioFolderId.value, 'audiobook'))
-const showDestination = computed(() => settlesOnCreate.value || libraries.value.length > 0)
-/**
- * Nowhere for the book to go, which for an auto-approving requester is fatal: nobody decides on
- * their request afterwards, so there is no later point where a destination could be picked.
- *
- * The instance default counts. It is applied server-side when the form names nothing, so leaving
- * the select on "Default (Novels)" is a destination, not the absence of one; treating it as
- * missing is what disabled every Request button on an instance that had defaults set.
- */
-const destinationMissing = computed(
-  () => settlesOnCreate.value && targetLibraryId.value === null && instanceDefaultFor(mediaKind.value).libraryId === null,
+/** What the two destinations add up to, said before anything is submitted. */
+const pairLandingHint = computed(() =>
+  pairLanding.value ? t(PAIR_LANDING_KEYS[pairLanding.value.kind], { library: pairLanding.value.library }) : null,
 )
-
-/** The library each half of a pair lands in: the one picked, or the instance default for its medium. */
-function pairLibraryId(kind: BookRequestMediaKind): number | null {
-  const picked = kind === 'ebook' ? targetLibraryId.value : audioTargetLibraryId.value
-  return picked ?? instanceDefaultFor(kind).libraryId
-}
-
-function pairDestinationMissing(kind: BookRequestMediaKind): boolean {
-  return settlesOnCreate.value && pairLibraryId(kind) === null
-}
-
-const pairDestinationsMissing = computed(() => pairMode.value && BOOK_REQUEST_MEDIA_KINDS.some(pairDestinationMissing))
-/** The indexer fallback creates whatever the toggle is on, so it needs every destination that will create. */
-const freeTextDestinationMissing = computed(() => (pairMode.value ? pairDestinationsMissing.value : destinationMissing.value))
-
-/**
- * What the two destinations add up to, said before anything is submitted: one book holding both
- * formats, two books in one library that keeps a book per file, or two libraries.
- */
-const pairLandingHint = computed(() => {
-  if (!pairMode.value) return null
-  const ebookLibraryId = pairLibraryId('ebook')
-  const audioLibraryId = pairLibraryId('audiobook')
-  if (ebookLibraryId === null || audioLibraryId === null) return null
-  if (ebookLibraryId !== audioLibraryId) return t('bookRequests.search.pair.landsApart')
-
-  const library = libraries.value.find((candidate) => candidate.id === ebookLibraryId)
-  const name = library?.name ?? instanceDefaultFor('ebook').libraryName ?? ''
-  return library?.organizationMode === 'book_per_file'
-    ? t('bookRequests.search.pair.landsSeparately', { library: name })
-    : t('bookRequests.search.pair.landsTogether', { library: name })
-})
 
 const canSearch = computed(() => title.value.trim() !== '' || author.value.trim() !== '')
 
@@ -247,21 +169,25 @@ const unpickedDestinationLabel = computed(() => unpickedLabelFor(mediaKind.value
 const unpickedAudioDestinationLabel = computed(() => unpickedLabelFor('audiobook'))
 
 function unpickedLabelFor(kind: BookRequestMediaKind): string {
-  const fallback = instanceDefaultFor(kind)
+  const fallback = form.instanceDefaultFor(kind)
   if (fallback.libraryName !== null) return t('bookRequests.search.libraryDefault', { library: fallback.libraryName })
   return settlesOnCreate.value ? t('bookRequests.search.libraryChoose') : t('bookRequests.search.libraryAny')
 }
 
-const isLanguagePinned = computed(() => language.value !== null && defaultLanguage.value === language.value)
-
-const languageOptions = computed(() => requestLanguageOptions(locale.value))
+/** What the Discover sheet asked to look for, when the book it found was not the right one. */
+const prefillChoice = fromDiscovery ? REQUEST_CHOICES.find((choice) => choice === prefill.choice) : undefined
 
 onMounted(async () => {
-  await Promise.all([loadProviders(), fetchLibraries(), loadDefaultDestination(), loadLanguageDefault()])
-  // Your own interface language, until you pin one. Never the edition's: that is the silent
-  // inheritance that turned a request for a book into a request for a translation.
-  language.value = resolveLanguage(locale.value)
+  await Promise.all([loadProviders(), form.load()])
+  // Somebody quicker than the libraries loading has already chosen, and their choice stands.
+  if (!form.touched.value) form.start({ choice: prefillChoice ?? searchChoice.value })
 })
+
+const setupLibrary = computed(() => destination.value?.library?.name ?? null)
+
+function saveOrForgetSetup() {
+  void (matchesSetup.value ? form.forget() : form.remember())
+}
 
 // Results stream in provider by provider, so annotate as they land rather than once at the end.
 watch(filteredResults, (results) => {
@@ -270,7 +196,7 @@ watch(filteredResults, (results) => {
 
 async function runSearch() {
   if (!canSearch.value) return
-  activeCoverUrls.value = {}
+  resetCovers()
   await search({
     title: title.value.trim() || undefined,
     author: author.value.trim() || undefined,
@@ -298,7 +224,7 @@ const showCacheNotice = computed(() => hasSearched.value && cacheSummary.value.c
 const showSearchFresh = computed(() => hasSearched.value && !isStreaming.value && !showCacheNotice.value)
 
 function handleSearchFresh() {
-  activeCoverUrls.value = {}
+  resetCovers()
   void searchFresh()
 }
 
@@ -307,17 +233,21 @@ function handleSearchSubmit(event: Event) {
   void runSearch()
 }
 
-function selectSearchChoice(choice: SearchChoice) {
-  pairMode.value = choice === 'pair'
-  mediaKind.value = choice === 'pair' ? 'ebook' : choice
+function selectSearchChoice(choice: RequestChoice) {
+  form.chooseFormat(choice)
   if (hasSearched.value) void runSearch()
 }
 
-function choiceLabel(choice: SearchChoice): string {
+function choiceHint(choice: RequestChoice): string | undefined {
+  if (!form.isChoiceAvailable(choice)) return t('bookRequests.setup.unavailable', { library: destination.value?.name ?? '' })
+  return choice === 'pair' ? t('bookRequests.search.pair.choiceHint') : undefined
+}
+
+function choiceLabel(choice: RequestChoice): string {
   return choice === 'pair' ? t('bookRequests.search.pair.choice') : t(`bookRequests.mediaKind.${choice}`)
 }
 
-function choiceIcon(choice: SearchChoice) {
+function choiceIcon(choice: RequestChoice) {
   return choice === 'pair' ? BookHeadphones : mediaIconFor(choice)
 }
 
@@ -333,26 +263,6 @@ function handleLanguageChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
   language.value = value === '' ? null : value
 }
-
-async function toggleLanguageDefault() {
-  if (savingLanguage.value) return
-
-  const wasPinned = isLanguagePinned.value
-  if (!(await setLanguageDefault(wasPinned ? null : language.value))) {
-    toast.error(t('bookRequests.search.languageDefaultFailed'))
-    return
-  }
-
-  toast.success(
-    wasPinned
-      ? t('bookRequests.search.languageDefaultCleared')
-      : t('bookRequests.search.languageDefaultSaved', { language: formatLanguageName(language.value ?? '') }),
-  )
-}
-
-const activeFormats = computed(() => preferredFormats.value[mediaKind.value])
-/** The media whose format preferences the options panel offers: one, or both halves of a pair. */
-const formatKinds = computed<BookRequestMediaKind[]>(() => (pairMode.value ? [...BOOK_REQUEST_MEDIA_KINDS] : [mediaKind.value]))
 
 /** What the collapsed row has to say for itself, so a set preference is never silently hidden. */
 const optionsSummary = computed(() => {
@@ -373,46 +283,32 @@ function formatLegend(kind: BookRequestMediaKind): string {
   return kind === 'audiobook' ? t('bookRequests.search.pair.preferredAudiobookFormats') : t('bookRequests.search.pair.preferredEbookFormats')
 }
 
-function isPreferredFormat(format: string, kind: BookRequestMediaKind): boolean {
-  return preferredFormats.value[kind].includes(format)
-}
-
-function togglePreferredFormat(format: string, kind: BookRequestMediaKind) {
-  const current = preferredFormats.value[kind]
-  const next = current.includes(format) ? current.filter((value) => value !== format) : [...current, format]
-  preferredFormats.value = { ...preferredFormats.value, [kind]: next }
-}
-
 function toggleOptions() {
   optionsOpen.value = !optionsOpen.value
 }
 
-/** The two the request carries beyond the work itself, sent by both submission paths. */
-function requestExtras(): { note: string | null; preferredFormats: string[] } {
-  return { note: note.value.trim() || null, preferredFormats: [...activeFormats.value] }
+function selectValue(event: Event): number | null {
+  const value = (event.target as HTMLSelectElement).value
+  return value === '' ? null : Number(value)
 }
 
-// A folder only means anything inside its own library, so a pick never outlives the library choice.
+/** The library can bring another format with it, and then the results on screen answer the wrong question. */
 function handleLibraryChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  pickedLibraryId.value = value === '' ? null : Number(value)
-  pickedFolderId.value = null
+  const asked = searchChoice.value
+  form.chooseLibrary(selectValue(event))
+  if (hasSearched.value && searchChoice.value !== asked) void runSearch()
 }
 
 function handleFolderChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  pickedFolderId.value = value === '' ? null : Number(value)
+  form.pickFolder(selectValue(event))
 }
 
 function handleAudioLibraryChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  pickedAudioLibraryId.value = value === '' ? null : Number(value)
-  pickedAudioFolderId.value = null
+  form.chooseAudioLibrary(selectValue(event))
 }
 
 function handleAudioFolderChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  pickedAudioFolderId.value = value === '' ? null : Number(value)
+  form.pickAudioFolder(selectValue(event))
 }
 
 const providerLabels = computed(() => new Map(providers.value.map((provider) => [provider.key, provider.label])))
@@ -487,21 +383,6 @@ function candidateLanguage(candidate: MetadataCandidate): string {
   return candidate.language ? formatLanguageName(candidate.language) : t('bookRequests.search.identifiers.notProvided')
 }
 
-function requestMetadataSources(group: CandidateGroup, selected: MetadataCandidate): BookRequestMetadataSource[] {
-  const candidates = [
-    selected,
-    ...group.candidates.filter((candidate) => candidate.provider !== selected.provider || candidate.providerId !== selected.providerId),
-  ].slice(0, MAX_REQUEST_METADATA_SOURCES)
-
-  return candidates.map((candidate) => ({
-    providerKey: candidate.provider,
-    providerId: candidate.providerId,
-    providerLabel: candidateProviderLabel(candidate),
-    isbn10: candidate.isbn10 ?? null,
-    isbn13: candidate.isbn13 ?? null,
-  }))
-}
-
 function searchScopeText(group: CandidateGroup): string {
   return group.isbns.length === 0
     ? t('bookRequests.search.identifiers.titleAuthorOnly')
@@ -510,10 +391,6 @@ function searchScopeText(group: CandidateGroup): string {
 
 function isbnSearchChoices(group: CandidateGroup): CandidateIsbnChoice[] {
   return group.isbnChoices.slice(0, MAX_BOOK_REQUEST_SEARCH_ISBNS)
-}
-
-function recommendedSearchChoice(group: CandidateGroup): CandidateIsbnChoice | null {
-  return group.recommendedIsbnChoice
 }
 
 function searchChoiceProviders(choice: CandidateIsbnChoice): string {
@@ -528,62 +405,6 @@ function recommendedSearchLabel(group: CandidateGroup): string {
   return group.recommendedIsbnChoice
     ? t('bookRequests.search.identifiers.primaryIsbn', { isbn: group.recommendedIsbnChoice.isbn })
     : t('bookRequests.search.identifiers.primaryTitleAuthor')
-}
-
-function isGroupSubmitting(group: CandidateGroup): boolean {
-  return group.candidates.some((candidate) => submitting.value === candidateKey(candidate))
-}
-
-/** Joining a request someone else already made never touches the destination, so it stays open. */
-function isRequestDisabled(group: CandidateGroup): boolean {
-  if (isGroupSubmitting(group) || group.availability?.alreadySubscribed) return true
-  if (group.availability?.existingRequestId) return false
-  return destinationMissing.value
-}
-
-/**
- * Three different actions wear this button. Joining wins over downloading: the work is already
- * claimed, and a self-server who presses it is subscribing, not starting a second download.
- */
-function requestLabel(group: CandidateGroup): string {
-  if (isJoinable(group)) return t('bookRequests.search.joinRequest')
-  if (choosesRelease.value) return t('bookRequests.search.chooseRelease')
-  return autoApproves.value ? t('bookRequests.search.getAutomatically') : t('bookRequests.search.request')
-}
-
-function isJoinable(group: CandidateGroup): boolean {
-  return Boolean(group.availability?.existingRequestId) && !group.availability?.alreadySubscribed
-}
-
-const pairLabelMode = computed<'request' | 'get' | 'choose'>(() => (choosesRelease.value ? 'choose' : autoApproves.value ? 'get' : 'request'))
-
-/** Nothing is known yet for a half the annotation has not answered, which reads as not asked for. */
-function pairAvailabilityOf(group: CandidateGroup) {
-  return group.pairAvailability ?? { ebook: null, audiobook: null }
-}
-
-function pairPlan(group: CandidateGroup): PairSubmission {
-  return pairSubmission(pairAvailabilityOf(group))
-}
-
-function pairState(group: CandidateGroup, kind: BookRequestMediaKind): PairHalfState {
-  return pairHalfState(pairAvailabilityOf(group)[kind])
-}
-
-function pairRequestLabel(group: CandidateGroup): string {
-  return t(pairSubmissionLabelKey(pairPlan(group), pairAvailabilityOf(group), pairLabelMode.value))
-}
-
-/**
- * Joining needs no destination, and nor does a format aimed at a copy already on the shelf, which
- * lands beside it. Everything else needs one for each half it creates.
- */
-function isPairRequestDisabled(group: CandidateGroup): boolean {
-  if (isGroupSubmitting(group)) return true
-  const plan = pairPlan(group)
-  if (plan.kind === 'none') return true
-  if (plan.kind === 'single') return plan.joinBookId === null && plan.state === 'new' && pairDestinationMissing(plan.mediaKind)
-  return plan.actionable.some((kind) => pairState(group, kind) === 'new' && pairDestinationMissing(kind))
 }
 
 /** A joined request reads as such, which is the only part of a half's state worth a colour. */
@@ -664,23 +485,16 @@ onUnmounted(() => {
   if (hintHandle !== null) clearTimeout(hintHandle)
 })
 
-/**
- * Where a submitted request leaves you.
- *
- * `subscribed` means the work was already claimed, which is often somebody else's request. It is
- * not always: choosing a release twice folds you into *your own* row, and a self-fulfiller whose
- * submission collides with an undriven request takes that row on rather than queueing behind it.
- * Opening the picker therefore requires both manual intent and a request this person can drive.
- */
-async function afterSubmit(result: BookRequestSubmitResult, openPicker: boolean, searchIsbn?: string | null): Promise<void> {
-  const mine = isBookRequestFulfiller(result.request, user.value?.id)
-  if (openPicker && mine && isGrabbableBookRequestStatus(result.request.status)) {
-    await router.push({ name: 'book-request-releases', params: { id: result.request.id }, query: releasesQuery(searchIsbn) })
-    return
+async function settle(outcome: RequestOutcome | null): Promise<void> {
+  if (!outcome) return
+  if (outcome.kind === 'refused') {
+    toast.error(outcome.message)
+  } else if (outcome.kind === 'pick') {
+    await router.push({ name: 'book-request-releases', params: { id: outcome.requestId }, query: releasesQuery(outcome.searchIsbn) })
+  } else {
+    toast.success(outcome.message)
+    emit('submitted')
   }
-
-  toast.success(result.subscribed ? t('bookRequests.search.joinedExisting') : t('bookRequests.search.submitted'))
-  emit('submitted')
 }
 
 /**
@@ -693,46 +507,13 @@ function releasesQuery(searchIsbn?: string | null): LocationQuery {
   const carried = { ...route.query }
   delete carried.isbn
   delete carried.search
-  if (searchIsbn === undefined) return carried
-  return searchIsbn ? { ...carried, isbn: searchIsbn } : { ...carried, search: 'title-author' }
+  return { ...carried, ...releaseSearchQuery(searchIsbn) }
 }
 
-/**
- * Requests what was typed, with no provider record behind it. A self-fulfiller goes on to pick the
- * release; anyone else leaves it to the approver, or to automation when their requests auto-approve,
- * both of which search the indexers by the same title and author.
- */
 async function submitTypedRequest(selfServe: boolean) {
   freeTextBusy.value = true
   try {
-    if (pairMode.value) {
-      const pair = await submitPairFreeText(
-        { title: title.value, author: author.value },
-        { language: language.value, selfServe, note: note.value.trim() || null, ...pairHalves() },
-      )
-      if (!pair) {
-        toast.error(submitFailureText(lastFailure.value, t) ?? t('bookRequests.search.submitFailed'))
-        return
-      }
-      await afterPairSubmit(pair, selfServe)
-      return
-    }
-
-    const result = await submitFreeText(
-      { title: title.value, author: author.value },
-      {
-        targetLibraryId: targetLibraryId.value,
-        targetFolderId: targetFolderId.value,
-        language: language.value,
-        selfServe,
-        ...requestExtras(),
-      },
-    )
-    if (!result) {
-      toast.error(submitFailureText(lastFailure.value, t) ?? t('bookRequests.search.submitFailed'))
-      return
-    }
-    await afterSubmit(result, selfServe)
+    await settle(await sender.requestTyped({ title: title.value, author: author.value }, selfServe))
   } finally {
     freeTextBusy.value = false
   }
@@ -747,146 +528,23 @@ async function requestAnyway() {
 }
 
 async function requestGroup(group: CandidateGroup) {
-  const choice = recommendedSearchChoice(group)
-  await requestGroupChoice(group, choice?.candidate ?? group.candidate, choice?.isbn ?? null, choosesRelease.value)
+  await settle(await sender.requestGroup(group))
 }
 
 async function requestCandidate(group: CandidateGroup, candidate: MetadataCandidate): Promise<void> {
-  await requestGroupChoice(group, candidate, canonicalizeBookRequestIsbn(candidate.isbn10, candidate.isbn13), true)
+  await requestEdition(group, candidate, canonicalizeBookRequestIsbn(candidate.isbn10, candidate.isbn13))
 }
 
 async function requestTitleAuthor(group: CandidateGroup): Promise<void> {
-  await requestGroupChoice(group, group.candidate, null, true)
+  await requestEdition(group, group.candidate, null)
 }
 
-async function requestGroupChoice(group: CandidateGroup, candidate: MetadataCandidate, isbn: string | null, openPicker = true): Promise<void> {
-  const hasSelectedCover = Object.prototype.hasOwnProperty.call(activeCoverUrls.value, group.key)
-  const result = await submit(candidate, {
-    targetLibraryId: targetLibraryId.value,
-    targetFolderId: targetFolderId.value,
-    language: language.value,
-    coverUrl: hasSelectedCover ? (activeCoverUrls.value[group.key] ?? null) : group.coverUrl,
-    selfServe: openPicker,
-    isbn10: null,
-    isbn13: isbn,
-    providerKey: candidate.provider,
-    providerId: candidate.providerId,
-    metadataSources: requestMetadataSources(group, candidate),
-    ...requestExtras(),
-  })
-  if (!result) {
-    toast.error(submitFailureText(lastFailure.value, t) ?? t('bookRequests.search.submitFailed'))
-    return
-  }
-  await afterSubmit(result, openPicker, isbn)
+async function requestEdition(group: CandidateGroup, candidate: MetadataCandidate, isbn: string | null): Promise<void> {
+  await settle(await sender.requestEdition(group, candidate, isbn))
 }
 
-/** Where each half of a pair lands and what it prefers, read off the two halves of the form. */
-function pairHalves(group?: CandidateGroup) {
-  return {
-    ebook: {
-      targetLibraryId: targetLibraryId.value,
-      targetFolderId: targetFolderId.value,
-      preferredFormats: [...preferredFormats.value.ebook],
-      ...(group ? { coverUrl: shownCover(group) } : {}),
-    },
-    audiobook: {
-      targetLibraryId: audioTargetLibraryId.value,
-      targetFolderId: audioTargetFolderId.value,
-      preferredFormats: [...preferredFormats.value.audiobook],
-      ...(group ? { coverUrl: shownAudioCover(group) } : {}),
-    },
-  }
-}
-
-/** The cover the requester is actually looking at, which is not always the first one offered. */
-function shownCover(group: CandidateGroup): string | null {
-  return Object.prototype.hasOwnProperty.call(activeCoverUrls.value, group.key) ? (activeCoverUrls.value[group.key] ?? null) : group.coverUrl
-}
-
-function shownAudioCover(group: CandidateGroup): string | null {
-  const key = `${group.key}|audio`
-  return Object.prototype.hasOwnProperty.call(activeCoverUrls.value, key) ? (activeCoverUrls.value[key] ?? null) : (group.audioCoverUrls[0] ?? null)
-}
-
-/**
- * A "both" press, sent the way its availability says it should be: as a pair, or as the one
- * format still missing, aimed at the copy already on the shelf so it joins it.
- */
 async function requestPairGroup(group: CandidateGroup): Promise<void> {
-  const plan = pairPlan(group)
-  if (plan.kind === 'none') return
-
-  const choice = recommendedSearchChoice(group)
-  const candidate = choice?.candidate ?? group.candidate
-  const isbn = choice?.isbn ?? null
-  const openPicker = choosesRelease.value
-  const work = {
-    language: language.value,
-    selfServe: openPicker,
-    isbn10: null,
-    isbn13: isbn,
-    providerKey: candidate.provider,
-    providerId: candidate.providerId,
-    metadataSources: requestMetadataSources(group, candidate),
-    note: note.value.trim() || null,
-  }
-
-  if (plan.kind === 'single') {
-    const half = pairHalves(group)[plan.mediaKind]
-    const result = await submit(candidate, { ...work, ...half, mediaKind: plan.mediaKind, targetBookId: plan.joinBookId })
-    if (!result) {
-      toast.error(submitFailureText(lastFailure.value, t) ?? t('bookRequests.search.submitFailed'))
-      return
-    }
-    if (plan.joinBookId !== null && !result.subscribed && !openPicker) {
-      toast.success(t('bookRequests.search.pair.submittedJoinsBook'))
-      emit('submitted')
-      return
-    }
-    await afterSubmit(result, openPicker, isbn)
-    return
-  }
-
-  const result = await submitPair(candidate, { ...work, coverUrl: shownCover(group), ...pairHalves(group) })
-  if (!result) {
-    toast.error(submitFailureText(lastFailure.value, t) ?? t('bookRequests.search.submitFailed'))
-    return
-  }
-  await afterPairSubmit(result, openPicker, isbn)
-}
-
-/**
- * Where a submitted pair leaves you. Somebody choosing their own releases goes straight to the
- * picker for the first half they can drive, whose tabs then carry them to the other.
- */
-async function afterPairSubmit(result: BookRequestPairSubmitResult, openPicker: boolean, searchIsbn?: string | null): Promise<void> {
-  const halves = BOOK_REQUEST_MEDIA_KINDS.map((kind) => result[kind])
-  if (openPicker) {
-    const drivable = halves.filter(
-      (half) => isBookRequestFulfiller(half.request, user.value?.id) && isGrabbableBookRequestStatus(half.request.status),
-    )
-    const first = drivable[0]
-    if (first) {
-      await router.push({ name: 'book-request-releases', params: { id: first.request.id }, query: releasesQuery(searchIsbn) })
-      return
-    }
-  }
-
-  const joined = halves.filter((half) => half.subscribed).length
-  toast.success(
-    joined === halves.length
-      ? t('bookRequests.search.joinedExisting')
-      : joined > 0
-        ? t('bookRequests.search.pair.submittedPartlyJoined')
-        : t('bookRequests.search.pair.submitted'),
-  )
-  emit('submitted')
-}
-
-function handleCoverSourceChange(payload: { key: string | undefined; src: string | null }) {
-  if (!payload.key) return
-  activeCoverUrls.value = { ...activeCoverUrls.value, [payload.key]: payload.src }
+  await settle(await sender.requestPairGroup(group))
 }
 
 function mediaIconFor(kind: BookRequestMediaKind) {
@@ -940,23 +598,94 @@ function mediaIconFor(kind: BookRequestMediaKind) {
         </div>
 
         <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 border-t border-border bg-muted px-3 py-2.5">
+          <!-- The library comes first because picking one sets the format, and everything else this person saved for it. -->
+          <template v-if="showDestination">
+            <div class="flex w-full items-center gap-1.5 sm:w-auto">
+              <label for="request-library" class="sr-only">
+                {{ pairMode ? t('bookRequests.search.pair.ebookLibraryLabel') : t('bookRequests.search.libraryLabel') }}
+              </label>
+              <div class="relative min-w-0 flex-1 sm:flex-none">
+                <AppIcon
+                  :icon="destination?.library?.icon"
+                  :fallback="Library"
+                  :size="16"
+                  class="pointer-events-none absolute start-3 top-2.5 text-foreground"
+                />
+                <select
+                  id="request-library"
+                  :value="targetLibraryId ?? ''"
+                  class="h-9 w-full min-w-0 rounded-md border border-input bg-card ps-[34px] pe-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:max-w-[16rem] sm:min-w-[11.875rem]"
+                  @change="handleLibraryChange"
+                >
+                  <!-- Names the instance default rather than saying nothing, so leaving this alone
+                       is a visible choice instead of a request going somewhere unstated. -->
+                  <option value="">{{ unpickedDestinationLabel }}</option>
+                  <option v-for="library in libraries" :key="library.id" :value="library.id">{{ library.name }}</option>
+                </select>
+              </div>
+            </div>
+
+            <template v-if="settlesOnCreate && folders.length > 1">
+              <label for="request-folder" class="sr-only">{{ t('bookRequests.search.folderLabel') }}</label>
+              <select
+                id="request-folder"
+                :value="targetFolderId ?? ''"
+                class="h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:w-auto sm:max-w-[15rem] sm:min-w-[11rem]"
+                @change="handleFolderChange"
+              >
+                <option v-for="folder in folders" :key="folder.id" :value="folder.id">{{ folder.path }}</option>
+              </select>
+            </template>
+          </template>
+
           <!-- A real track, so the choices read as one control rather than as loose links. -->
-          <fieldset class="inline-flex h-9 max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-card p-[3px]">
+          <fieldset
+            class="inline-flex h-9 w-full max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-card p-[3px] sm:w-auto"
+          >
             <legend class="sr-only">{{ t('bookRequests.search.mediaKindLabel') }}</legend>
             <button
-              v-for="choice in SEARCH_CHOICES"
+              v-for="choice in REQUEST_CHOICES"
               :key="choice"
               type="button"
-              class="inline-flex h-full shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
+              class="inline-flex h-full shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40 disabled:hover:bg-transparent motion-reduce:transition-none max-sm:flex-1 max-sm:justify-center"
               :class="searchChoice === choice ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground hover:bg-accent'"
               :aria-pressed="searchChoice === choice"
-              :title="choice === 'pair' ? t('bookRequests.search.pair.choiceHint') : undefined"
+              :disabled="!form.isChoiceAvailable(choice)"
+              :title="choiceHint(choice)"
               @click="selectSearchChoice(choice)"
             >
               <component :is="choiceIcon(choice)" :size="13" aria-hidden="true" />
               {{ choiceLabel(choice) }}
             </button>
           </fieldset>
+
+          <template v-if="showDestination && pairMode">
+            <div class="flex w-full items-center gap-1.5 sm:w-auto">
+              <Headphones :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <label for="request-audio-library" class="sr-only">{{ t('bookRequests.search.pair.audiobookLibraryLabel') }}</label>
+              <select
+                id="request-audio-library"
+                :value="audioTargetLibraryId ?? ''"
+                class="h-9 min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:max-w-[15rem] sm:min-w-[11rem] sm:flex-none"
+                @change="handleAudioLibraryChange"
+              >
+                <option value="">{{ unpickedAudioDestinationLabel }}</option>
+                <option v-for="library in libraries" :key="library.id" :value="library.id">{{ library.name }}</option>
+              </select>
+            </div>
+
+            <template v-if="settlesOnCreate && audioFolders.length > 1">
+              <label for="request-audio-folder" class="sr-only">{{ t('bookRequests.search.pair.audiobookFolderLabel') }}</label>
+              <select
+                id="request-audio-folder"
+                :value="audioTargetFolderId ?? ''"
+                class="h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:w-auto sm:max-w-[15rem] sm:min-w-[11rem]"
+                @change="handleAudioFolderChange"
+              >
+                <option v-for="folder in audioFolders" :key="folder.id" :value="folder.id">{{ folder.path }}</option>
+              </select>
+            </template>
+          </template>
 
           <fieldset
             v-if="canChooseFulfillment"
@@ -982,67 +711,6 @@ function mediaIconFor(kind: BookRequestMediaKind) {
               {{ t('bookRequests.search.fulfillmentChooseRelease') }}
             </button>
           </fieldset>
-
-          <template v-if="showDestination">
-            <div class="flex w-full items-center gap-1.5 sm:w-auto">
-              <!-- In a pair each select is one medium's, so the medium is said beside it, not only to a screen reader. -->
-              <BookOpen v-if="pairMode" :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <label for="request-library" class="sr-only">
-                {{ pairMode ? t('bookRequests.search.pair.ebookLibraryLabel') : t('bookRequests.search.libraryLabel') }}
-              </label>
-              <select
-                id="request-library"
-                :value="targetLibraryId ?? ''"
-                class="h-9 min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:max-w-[15rem] sm:min-w-[11rem] sm:flex-none"
-                @change="handleLibraryChange"
-              >
-                <!-- Names the instance default rather than saying nothing, so leaving this alone
-                     is a visible choice instead of a request going somewhere unstated. -->
-                <option value="">{{ unpickedDestinationLabel }}</option>
-                <option v-for="library in libraries" :key="library.id" :value="library.id">{{ library.name }}</option>
-              </select>
-            </div>
-
-            <template v-if="settlesOnCreate && folders.length > 1">
-              <label for="request-folder" class="sr-only">{{ t('bookRequests.search.folderLabel') }}</label>
-              <select
-                id="request-folder"
-                :value="targetFolderId ?? ''"
-                class="h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:w-auto sm:max-w-[15rem] sm:min-w-[11rem]"
-                @change="handleFolderChange"
-              >
-                <option v-for="folder in folders" :key="folder.id" :value="folder.id">{{ folder.path }}</option>
-              </select>
-            </template>
-
-            <template v-if="pairMode">
-              <div class="flex w-full items-center gap-1.5 sm:w-auto">
-                <Headphones :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <label for="request-audio-library" class="sr-only">{{ t('bookRequests.search.pair.audiobookLibraryLabel') }}</label>
-                <select
-                  id="request-audio-library"
-                  :value="audioTargetLibraryId ?? ''"
-                  class="h-9 min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:max-w-[15rem] sm:min-w-[11rem] sm:flex-none"
-                  @change="handleAudioLibraryChange"
-                >
-                  <option value="">{{ unpickedAudioDestinationLabel }}</option>
-                  <option v-for="library in libraries" :key="library.id" :value="library.id">{{ library.name }}</option>
-                </select>
-              </div>
-
-              <template v-if="settlesOnCreate && audioFolders.length > 1">
-                <label for="request-audio-folder" class="sr-only">{{ t('bookRequests.search.pair.audiobookFolderLabel') }}</label>
-                <select
-                  id="request-audio-folder"
-                  :value="audioTargetFolderId ?? ''"
-                  class="h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:w-auto sm:max-w-[15rem] sm:min-w-[11rem]"
-                  @change="handleAudioFolderChange"
-                >
-                  <option v-for="folder in audioFolders" :key="folder.id" :value="folder.id">{{ folder.path }}</option>
-                </select>
-              </template>
-            </template>
-          </template>
 
           <!-- Always offered, unlike the destination: the language decides what gets grabbed. -->
           <div class="flex w-full items-center gap-1.5 sm:w-auto">
@@ -1073,6 +741,8 @@ function mediaIconFor(kind: BookRequestMediaKind) {
             </button>
           </div>
 
+          <RequestRememberRow :form="form" class="px-2 text-xs" />
+
           <!--
             Collapsed by default: the common path is type, search, press Request, and neither of
             these is needed for it. The summary is what keeps a set preference from disappearing
@@ -1094,7 +764,7 @@ function mediaIconFor(kind: BookRequestMediaKind) {
             v-if="showManualSearchOverride"
             type="button"
             class="inline-flex h-9 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60 motion-reduce:transition-none"
-            :disabled="freeTextBusy || freeTextDestinationMissing"
+            :disabled="freeTextBusy || anyDestinationMissing"
             @click="startFreeTextSearch"
           >
             <Search :size="13" aria-hidden="true" />
@@ -1140,6 +810,20 @@ function mediaIconFor(kind: BookRequestMediaKind) {
               :placeholder="t('bookRequests.search.notePlaceholder')"
             ></textarea>
           </div>
+
+          <button
+            v-if="setupLibrary"
+            type="button"
+            class="inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 justify-self-start rounded-sm text-xs font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            :class="matchesSetup ? 'text-foreground' : 'text-primary'"
+            :disabled="savingSetup"
+            @click="saveOrForgetSetup"
+          >
+            <component :is="matchesSetup ? PinOff : Pin" :size="13" class="shrink-0" aria-hidden="true" />
+            <span class="truncate">{{
+              t(matchesSetup ? 'bookRequests.setup.forget' : 'bookRequests.setup.remember', { library: setupLibrary })
+            }}</span>
+          </button>
         </div>
       </div>
     </form>
@@ -1177,7 +861,7 @@ function mediaIconFor(kind: BookRequestMediaKind) {
         variant="outline"
         size="sm"
         class="w-full shrink-0 sm:w-auto"
-        :disabled="freeTextBusy || freeTextDestinationMissing"
+        :disabled="freeTextBusy || anyDestinationMissing"
         @click="startFreeTextSearch"
       >
         {{ t('bookRequests.search.freeTextAction') }}
@@ -1187,7 +871,7 @@ function mediaIconFor(kind: BookRequestMediaKind) {
         variant="outline"
         size="sm"
         class="w-full shrink-0 sm:w-auto"
-        :disabled="freeTextBusy || freeTextDestinationMissing"
+        :disabled="freeTextBusy || anyDestinationMissing"
         @click="requestAnyway"
       >
         {{ t('bookRequests.search.requestAnywayAction') }}
@@ -1393,7 +1077,7 @@ function mediaIconFor(kind: BookRequestMediaKind) {
                   v-for="choice in isbnSearchChoices(group)"
                   :key="choice.isbn"
                   class="items-center gap-3 py-2"
-                  @click="requestGroupChoice(group, choice.candidate, choice.isbn)"
+                  @click="requestEdition(group, choice.candidate, choice.isbn)"
                 >
                   <span class="min-w-0 flex-1">
                     <span class="block truncate font-mono text-xs text-foreground">{{ choice.isbn }}</span>

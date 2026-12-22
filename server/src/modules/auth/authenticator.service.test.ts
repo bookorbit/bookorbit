@@ -1,15 +1,20 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
 import { AuthenticatorService } from './authenticator.service';
 
 const SECRET = 'authenticator-test-secret';
 
-function makeAuthenticator() {
+function makeAuthenticator(publicDemo = false) {
   const jwtService = new JwtService({ secret: SECRET });
   const authService = { validateSessionUser: vi.fn() };
   const apiKeys = { authenticate: vi.fn() };
-  return { authenticator: new AuthenticatorService(jwtService, authService as never, apiKeys as never), jwtService, authService, apiKeys };
+  return {
+    authenticator: new AuthenticatorService(jwtService, authService as never, apiKeys as never, { publicDemo }),
+    jwtService,
+    authService,
+    apiKeys,
+  };
 }
 
 function socketWith(auth: Record<string, unknown> | undefined) {
@@ -74,6 +79,21 @@ describe('AuthenticatorService', () => {
     authService.validateSessionUser.mockResolvedValue({ id: 7 });
 
     await expect(authenticator.authenticateSocket(socketWith({ token: jwtService.sign({ sub: 7, ver: 3, sid: 11 }) }))).resolves.toEqual({ id: 7 });
+  });
+
+  it('refuses a public demo visitor a socket, but not an admin or another account on the demo', async () => {
+    const { authenticator, jwtService, authService } = makeAuthenticator(true);
+    const token = jwtService.sign({ sub: 7, ver: 3, sid: 11 });
+    authService.validateSessionUser.mockResolvedValueOnce({ id: 7, provisioningMethod: 'shared', isSuperuser: false });
+    await expect(authenticator.authenticateSocket(socketWith({ token }))).rejects.toBeInstanceOf(ForbiddenException);
+
+    for (const user of [
+      { id: 1, provisioningMethod: 'local', isSuperuser: true },
+      { id: 2, provisioningMethod: 'local', isSuperuser: false },
+    ]) {
+      authService.validateSessionUser.mockResolvedValueOnce(user);
+      await expect(authenticator.authenticateSocket(socketWith({ token }))).resolves.toBe(user);
+    }
   });
 
   it('authenticates an API key presented on a socket handshake through the key authenticator', async () => {

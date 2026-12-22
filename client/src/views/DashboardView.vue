@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useDiscoveryAccess } from '@/features/discover/composables/useDiscovery'
+import { usePublicDemo } from '@/composables/usePublicDemo'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, Loader2, RefreshCw, Settings2, Sparkles } from '@lucide/vue'
 
@@ -16,6 +17,7 @@ import { useOnboardingTour } from '@/features/onboarding/composables/useOnboardi
 import { useSmartScopes } from '@/features/smart-scope/composables/useSmartScopes'
 
 const props = defineProps<{ returningFromPdf?: boolean }>()
+const { publicDemo } = usePublicDemo()
 const { t } = useI18n()
 const discoveryEnabled = useDiscoveryAccess('dashboard')
 const { hasPermission } = usePermissions()
@@ -95,6 +97,7 @@ onUnmounted(() => {
 <template>
   <div>
     <main class="relative flex-none">
+      <p v-if="publicDemo" class="px-4 py-2 text-sm text-muted-foreground" role="status">{{ t('auth.magicLink.demoNotice') }}</p>
       <!-- Scrollers / Welcome -->
       <div class="space-y-3.5 pb-8 pt-2 sm:space-y-4.5 sm:pr-2">
         <PageTitleRow

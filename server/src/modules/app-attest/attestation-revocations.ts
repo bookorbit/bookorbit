@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { normalizeSerial } from './android-key-verifier';
+import { GOOGLE_REVOKED_SERIALS } from './google-revoked-serials';
 
 export const ANDROID_ATTESTATION_STATUS_URL = 'https://android.googleapis.com/attestation/status';
 
@@ -16,13 +17,14 @@ interface StatusList {
 
 /**
  * Google's list of revoked and suspended attestation certificates, asked for at most once a day.
- * A server that cannot reach it keeps the last list it had, and lets a registration through on it:
- * failing closed would refuse every Android phone on a server with no internet.
+ * It starts from the copy shipped with the server, so one that cannot reach Google, by fault or on
+ * purpose, still refuses every key revoked before the release. Failing closed instead would refuse
+ * every Android phone on a server with no internet.
  */
 @Injectable()
 export class AttestationRevocations {
   private readonly logger = new Logger(AttestationRevocations.name);
-  private revoked = new Set<string>();
+  private revoked = new Set(GOOGLE_REVOKED_SERIALS);
   private nextRefreshAt = 0;
   private pending: Promise<void> | null = null;
 
@@ -35,18 +37,18 @@ export class AttestationRevocations {
   private async refresh(now: number): Promise<void> {
     const startedAt = Date.now();
     try {
-      const response = await fetch(ANDROID_ATTESTATION_STATUS_URL, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      // Without the query, Google's caches can answer with a copy that is days old.
+      const response = await fetch(`${ANDROID_ATTESTATION_STATUS_URL}?t=${now}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (!response.ok) throw new Error(`status list answered ${response.status}`);
       if (Number(response.headers.get('content-length') ?? 0) > MAX_BYTES) throw new Error('status list is too large');
       const text = await response.text();
       if (text.length > MAX_BYTES) throw new Error('status list is too large');
       const list = JSON.parse(text) as StatusList;
       if (!list.entries || typeof list.entries !== 'object') throw new Error('status list has no entries');
-      this.revoked = new Set(
-        Object.entries(list.entries)
-          .filter(([, entry]) => entry?.status === 'REVOKED' || entry?.status === 'SUSPENDED')
-          .map(([serial]) => normalizeSerial(serial)),
-      );
+      const live = Object.entries(list.entries)
+        .filter(([, entry]) => entry?.status === 'REVOKED' || entry?.status === 'SUSPENDED')
+        .map(([serial]) => normalizeSerial(serial));
+      this.revoked = new Set([...GOOGLE_REVOKED_SERIALS, ...live]);
       this.nextRefreshAt = now + REFRESH_MS;
       this.logger.debug(`[app-attest.revocations] [end] entries=${this.revoked.size} durationMs=${Date.now() - startedAt} - status list refreshed`);
     } catch (error) {

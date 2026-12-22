@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Bookmark, CheckCheck, EyeOff, Star } from '@lucide/vue'
+import { Bookmark, Check, EyeOff, Star } from '@lucide/vue'
 import type { DiscoverSuggestion } from '@bookorbit/types'
 import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
 import BookCoverSurface from '@/features/book/components/BookCoverSurface.vue'
@@ -35,9 +35,8 @@ const { isSaved } = useDiscoveryMarks()
 const saved = computed(() => isSaved(props.item))
 const CHIP =
   'flex max-w-full items-center gap-1 rounded-md border border-border bg-background/95 px-1 py-1 text-[10px] leading-4 font-semibold text-foreground shadow-sm backdrop-blur-sm sm:px-1.5 sm:text-[11px]'
-/** The saved mark and the hide button are one shape, mirrored in the two top corners. */
-const CORNER =
-  'flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-background/95 shadow-sm backdrop-blur-sm pointer-fine:size-8'
+/** What this reader already did with the book: an icon only, small enough to leave the artwork alone. */
+const MARK = 'flex size-5.5 shrink-0 items-center justify-center rounded-full bg-background/95 shadow-sm backdrop-blur-sm'
 const rating = computed(() => props.item.rating && formatNumber(props.item.rating, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))
 const audio = computed(() => props.item.coverShape === 'square')
 const cover = computed(() => shelfCover(props.item.coverShape))
@@ -116,15 +115,17 @@ function dismiss() {
           />
         </BookCoverSurface>
         <span v-if="requested || saved || label" class="absolute start-1.5 top-1.5 z-30 flex max-w-[calc(100%-3.25rem)] flex-col items-start gap-1">
-          <span v-if="saved" :class="[CORNER, 'text-primary']" :title="t('discover.saved')" data-testid="discover-card-saved">
-            <Bookmark class="size-4 fill-current" aria-hidden="true" />
-            <span class="sr-only">{{ t('discover.saved') }}</span>
+          <span v-if="requested || saved" class="flex gap-1">
+            <span v-if="requested" :class="[MARK, 'text-success']" :title="t('discover.requested')" data-testid="discover-card-requested">
+              <Check class="size-3.5 stroke-3" aria-hidden="true" />
+              <span class="sr-only">{{ t('discover.requested') }}</span>
+            </span>
+            <span v-if="saved" :class="[MARK, 'text-primary']" :title="t('discover.saved')" data-testid="discover-card-saved">
+              <Bookmark class="size-3 fill-current" aria-hidden="true" />
+              <span class="sr-only">{{ t('discover.saved') }}</span>
+            </span>
           </span>
           <span v-if="label" :class="CHIP" data-testid="discover-card-label">{{ label }}</span>
-          <span v-if="requested" :class="CHIP">
-            <CheckCheck class="size-3.5 shrink-0 text-success" aria-hidden="true" />
-            <span class="truncate" :title="t('discover.requested')">{{ t('discover.requested') }}</span>
-          </span>
         </span>
         <span
           v-if="ratingAtRest && (siteRatings.length || rating)"
@@ -210,10 +211,7 @@ function dismiss() {
     </button>
     <button
       type="button"
-      :class="[
-        CORNER,
-        'absolute end-1.5 top-1.5 z-30 text-foreground hover:bg-background hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 motion-safe:transition motion-safe:group-hover/card:-translate-y-1 motion-safe:group-focus-within/card:-translate-y-1',
-      ]"
+      class="absolute end-1.5 top-1.5 z-30 flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-background/95 text-foreground shadow-sm backdrop-blur-sm hover:bg-background hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-fine:size-8 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 motion-safe:transition motion-safe:group-hover/card:-translate-y-1 motion-safe:group-focus-within/card:-translate-y-1"
       :title="t('discover.notInterested')"
       :aria-label="t('discover.hideBook', { title: item.title })"
       @click="dismiss"

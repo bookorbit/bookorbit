@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { reactive, readonly, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import type {
@@ -9,6 +9,7 @@ import type {
   DiscoveryMuteChange,
   DiscoveryMuteKind,
   DiscoverySave,
+  DiscoverySavedCount,
   DiscoverySeedExclusion,
 } from '@bookorbit/types'
 import { useAuth } from '@/features/auth/composables/useAuth'
@@ -26,6 +27,12 @@ const muted = reactive(new Set<string>())
 const setAside = reactive(new Set<number>())
 /** Saved or unsaved here, over what the server said when it sent the suggestion. */
 const savedState = reactive(new Map<string, boolean>())
+/** How many books the Saved tab lists, once a page that shows it has asked. */
+const savedCount = ref<number | null>(null)
+let countsSaved = false
+/** The newest count asked for or changed here, so an older answer never lands over it. */
+let countTurn = 0
+let savesPending = 0
 let owner: number | undefined
 
 function clear() {
@@ -33,6 +40,9 @@ function clear() {
   muted.clear()
   setAside.clear()
   savedState.clear()
+  savedCount.value = null
+  countsSaved = false
+  countTurn++
 }
 
 export function forgetDiscoveryMarks() {
@@ -80,6 +90,33 @@ export function useDiscoveryMarks() {
     return !item.authors.some((name) => muted.has(muteId('author', name))) && !(item.seriesName && muted.has(muteId('series', item.seriesName)))
   }
 
+  async function loadSavedCount() {
+    const id = reader()
+    if (!id) return
+    countsSaved = true
+    const turn = ++countTurn
+    try {
+      const response = await api('/api/v1/discover/saved/count')
+      if (!response.ok) return
+      const { total } = (await response.json()) as DiscoverySavedCount
+      if (turn === countTurn) savedCount.value = total
+    } catch {
+      // The tab works without its number.
+    }
+  }
+
+  /** Moves the count at once, and lets the server settle it when the change is through, whichever way that went. */
+  async function whileSaving(by: number, change: Promise<boolean>) {
+    countTurn++
+    savesPending++
+    if (savedCount.value !== null) savedCount.value = Math.max(0, savedCount.value + by)
+    try {
+      return await change
+    } finally {
+      if (!--savesPending && countsSaved) void loadSavedCount()
+    }
+  }
+
   /** Offers to take back a change the server already saved; `revert` undoes it there, `restore` here. */
   function withUndo(id: number, message: string, revert: () => Promise<boolean>, restore: () => void, failed: string) {
     async function undo() {
@@ -95,12 +132,15 @@ export function useDiscoveryMarks() {
     const id = reader()
     const { workKey } = item
     if (!id || hidden.has(workKey)) return
+    const wasSaved = isSaved(item)
     hidden.add(workKey)
     savedState.set(workKey, false)
-    const saved = await send('dismissal', { workKey, dismissed: true, reason, work: toWork(item) })
+    const dismissal = send('dismissal', { workKey, dismissed: true, reason, work: toWork(item) })
+    const saved = await (wasSaved ? whileSaving(-1, dismissal) : dismissal)
     if (user.value?.id !== id) return
     if (!saved) {
       hidden.delete(workKey)
+      savedState.set(workKey, wasSaved)
       toast.error(t('discover.hideFailed'))
       return
     }
@@ -146,7 +186,7 @@ export function useDiscoveryMarks() {
     const { workKey } = item
     const next = !isSaved(item)
     savedState.set(workKey, next)
-    const ok = await send('saved', { workKey, saved: next, ...(next ? { work: toWork(item) } : {}) })
+    const ok = await whileSaving(next ? 1 : -1, send('saved', { workKey, saved: next, ...(next ? { work: toWork(item) } : {}) }))
     if (user.value?.id !== id) return
     if (!ok) {
       savedState.set(workKey, !next)
@@ -198,5 +238,18 @@ export function useDiscoveryMarks() {
     hidden.clear()
   }
 
-  return { isShown, hide, mute, isSaved, toggleSaved, setAsideSeed, restoreBook, unmute, allowSeed, forgetHidden }
+  return {
+    isShown,
+    hide,
+    mute,
+    isSaved,
+    toggleSaved,
+    savedCount: readonly(savedCount),
+    loadSavedCount,
+    setAsideSeed,
+    restoreBook,
+    unmute,
+    allowSeed,
+    forgetHidden,
+  }
 }

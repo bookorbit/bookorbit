@@ -23,6 +23,7 @@ const NetworkErrorMock = vi.hoisted(() => class NetworkError extends Error {})
 vi.mock('@/router', () => ({
   default: {
     push: routerPushMock,
+    replace: vi.fn<(to: string) => void>(),
     currentRoute: currentRouteMock,
   },
 }))
@@ -110,6 +111,15 @@ describe('useAuth', () => {
         json: async () => ({}),
       } as Response),
     )
+  })
+
+  it.each([undefined, 'proof'])('only sends a magic link proof when available (%s)', async (turnstileToken) => {
+    const { useAuth } = await import('../useAuth')
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 401 }))
+    vi.stubGlobal('fetch', request)
+    await expect(useAuth().loginWithMagicLink('link', turnstileToken)).rejects.toMatchObject({ errorCode: 'invalid_link' })
+    expect(request.mock.calls[0][0]).toBe('/api/v1/auth/magic-links/login')
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toStrictEqual(turnstileToken ? { token: 'link', turnstileToken } : { token: 'link' })
   })
 
   it('carries the lockout code and retry window off a rejected login', async () => {

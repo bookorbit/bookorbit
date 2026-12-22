@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { authConfig } from '../../config/config';
 import { AuthService } from './auth.service';
 
 const raw = 'a'.repeat(64);
@@ -13,7 +14,7 @@ const credentials = {
 };
 const user = { id: 2, tokenVersion: 3, active: true, username: 'reader', provisioningMethod: 'local', permissions: [] };
 
-async function fixture() {
+async function fixture(publicDemo = false) {
   const repository = {
     findRefresh: vi.fn().mockResolvedValue({ id: 10, sessionId: 7, userId: 2, authenticationMethod: 'password' }),
     findSession: vi.fn().mockResolvedValue({ id: 7, userId: 2, clientKind: 'native' }),
@@ -31,10 +32,14 @@ async function fixture() {
     UserService: users,
     AuthenticationPolicyService: policy,
     MagicLinkRepository: magic,
+    OidcProviderService: { findEnabled: vi.fn().mockResolvedValue([]) },
     AuditEventsService: { emit: vi.fn() },
     ConfigService: { get: (key: string) => (key === 'auth.jwtExpiresIn' ? '15m' : undefined) },
   };
-  const module = await Test.createTestingModule({ providers: [AuthService] })
+  const auth = publicDemo
+    ? { publicDemo: true, jwtSecret: 'test-secret', magicLinkTurnstileSiteKey: 'site', magicLinkTurnstileHostname: 'demo.example.org' }
+    : { publicDemo: false };
+  const module = await Test.createTestingModule({ providers: [AuthService, { provide: authConfig.KEY, useValue: auth }] })
     .useMocker((token) => (typeof token === 'function' ? (mocks[token.name] ?? {}) : {}))
     .compile();
   const reply = { setCookie: vi.fn(), header: vi.fn() };
@@ -54,6 +59,30 @@ async function fixture() {
 }
 
 describe('Auth native and web transports', () => {
+  it('keeps sign-in open in the public demo but never registration', async () => {
+    const { service } = await fixture(true);
+    expect(await service.loginOptions()).toEqual({
+      publicDemo: true,
+      magicLinkTurnstileSiteKey: 'site',
+      passwordLoginEnabled: true,
+      allowRegistration: false,
+      oidcProviders: [],
+    });
+  });
+
+  it('holds a demo visitor to the browser grant on refresh, but not an admin or other account', async () => {
+    const { service, repository, request, res, sessions, users } = await fixture(true);
+    users.findByIdWithPermissions.mockResolvedValue({ ...user, provisioningMethod: 'shared', isSuperuser: false });
+    await expect(service.refresh(request(), res, { refreshToken: raw })).rejects.toThrow(UnauthorizedException);
+    repository.findSession.mockResolvedValue({ id: 7, userId: 2, clientKind: 'web', authenticationMethod: 'magic_link' });
+    await expect(service.refresh(request(raw), res)).rejects.toThrow(UnauthorizedException);
+    expect(sessions.refresh).not.toHaveBeenCalled();
+
+    users.findByIdWithPermissions.mockResolvedValue({ ...user, isSuperuser: true });
+    repository.findSession.mockResolvedValue({ id: 7, userId: 2, clientKind: 'native' });
+    expect(await service.refresh(request(), res, { refreshToken: raw })).toEqual(credentials);
+  });
+
   it('returns all native credentials without setting cookies', async () => {
     const { service, reply, res } = await fixture();
     expect(await service.issueTokensForUser(2, res, 'oidc', { clientKind: 'native' })).toMatchObject(credentials);

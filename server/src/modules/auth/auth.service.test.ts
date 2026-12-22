@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import fastifyCookie from '@fastify/cookie';
 import Fastify from 'fastify';
-import { LoginErrorCode } from '@bookorbit/types';
+import { LoginErrorCode, Permission } from '@bookorbit/types';
 
 vi.mock('bcryptjs', () => ({
   hash: vi.fn((value: string) => Promise.resolve(`mock-hash:${value}`)),
@@ -109,6 +109,9 @@ function makeService(dbOverrides?: Record<string, unknown>) {
     isPasswordLoginEnabled: vi.fn().mockReturnValue(true),
   };
 
+  const auth: { publicDemo: boolean; magicLinkTurnstileSiteKey?: string; magicLinkTurnstileSecretKey?: string } = {
+    publicDemo: false,
+  };
   const service = new AuthService(
     userService as never,
     config as never,
@@ -121,10 +124,12 @@ function makeService(dbOverrides?: Record<string, unknown>) {
     sessions as never,
     sessionRepo as never,
     db,
+    auth as never,
   );
 
   return {
     service,
+    auth,
     db,
     userService,
     config,
@@ -199,6 +204,14 @@ describe('AuthService', () => {
   });
 
   describe('loginOptions', () => {
+    it('publishes only the public Turnstile key', async () => {
+      const { service, auth } = makeService();
+      Object.assign(auth, { magicLinkTurnstileSiteKey: 'public-site-key', magicLinkTurnstileSecretKey: 'private-secret' });
+      const options = await service.loginOptions();
+      expect(options.magicLinkTurnstileSiteKey).toBe('public-site-key');
+      expect(JSON.stringify(options)).not.toContain('private-secret');
+    });
+
     it('returns password and registration policy with the enabled OIDC providers atomically', async () => {
       const { service, appSettings, oidcProviderService } = makeService();
       appSettings.getValue.mockResolvedValue('true');
@@ -632,6 +645,20 @@ describe('AuthService', () => {
 
       const response = service.buildUserResponse(user as never);
       expect(response.permissions).toEqual(['library_download', 'kobo_sync']);
+    });
+
+    it('marks only a public demo visitor, who is told DemoRestricted alone', () => {
+      const { service, auth } = makeService();
+      auth.publicDemo = true;
+      const visitor = service.buildUserResponse(makeFullUser({ provisioningMethod: 'shared', permissions: ['library_download'] }) as never);
+      expect(visitor).toMatchObject({ publicDemo: true, permissions: [Permission.DemoRestricted] });
+
+      const admin = service.buildUserResponse(makeFullUser({ isSuperuser: true }) as never);
+      expect(admin.permissions).toEqual(['*']);
+      expect(admin).not.toHaveProperty('publicDemo');
+      const reader = service.buildUserResponse(makeFullUser({ permissions: ['library_download'] }) as never);
+      expect(reader.permissions).toEqual(['library_download']);
+      expect(reader).not.toHaveProperty('publicDemo');
     });
 
     it('includes all user fields in response', () => {

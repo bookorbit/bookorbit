@@ -128,6 +128,14 @@ describe('parseTrustProxy', () => {
 });
 
 describe('buildCspDirectives', () => {
+  it('allows Turnstile scripts and frames only for opted-in instances', () => {
+    const origin = 'https://challenges.cloudflare.com';
+    for (const directive of ['scriptSrc', 'frameSrc'] as const) {
+      expect(buildCspDirectives()[directive]).not.toContain(origin);
+      expect(buildCspDirectives({ allowTurnstile: true })[directive]).toContain(origin);
+    }
+  });
+
   it('returns directives with required sources when Cloudflare Insights is disabled', () => {
     const directives = buildCspDirectives({ allowCloudflareInsights: false });
 

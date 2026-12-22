@@ -56,16 +56,16 @@ export class EpubController {
   @Get(':bookId/file/*')
   async getFile(
     @Param('bookId', ParseIntPipe) bookId: number,
-    @Param('*') encodedPath: string,
+    @Param('*') routerPath: string,
     @Query('fileId') fileId: string | undefined,
     @CurrentUser() user: RequestUser,
     @Req() request: FastifyRequest,
     @Res() reply: FastifyReply,
   ) {
     assertPassiveFetch(request);
-    const filePath = this.decodePathParam(encodedPath);
+    const filePath = this.decodePathParam(routerPath);
 
-    const { stream, contentType, size } = await this.epubService.streamFile(bookId, filePath, this.parseFileId(fileId), user);
+    const { stream, contentType, size } = await this.epubService.streamFile(bookId, filePath, this.parseFileId(fileId), user, routerPath);
 
     reply.header('Content-Type', contentType);
     markResourceInert(reply);

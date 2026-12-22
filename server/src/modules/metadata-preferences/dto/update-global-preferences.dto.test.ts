@@ -139,6 +139,17 @@ describe('UpdateGlobalPreferencesDto', () => {
     expect(errors).toHaveLength(0);
   });
 
+  it('accepts the ebook option as a boolean, or left out by a client that does not know it', async () => {
+    const inputFor = (extra: Record<string, unknown>) => ({
+      fields: { title: { enabled: true, providers: [MetadataProviderKey.GOOGLE], mergeStrategy: 'fillMissing' } },
+      options: { genres: { mode: 'merge' }, saveProviderIds: true, providerIdMode: 'preferExisting', ...extra },
+    });
+
+    expect((await validateInput(inputFor({ audiobookSourcesForEbooks: true }))).errors).toHaveLength(0);
+    expect((await validateInput(inputFor({}))).errors).toHaveLength(0);
+    expect((await validateInput(inputFor({ audiobookSourcesForEbooks: 'yes' }))).errors).not.toHaveLength(0);
+  });
+
   it('accepts advanced options when the genre blocklist is omitted', async () => {
     const { errors } = await validateInput({
       fields: {

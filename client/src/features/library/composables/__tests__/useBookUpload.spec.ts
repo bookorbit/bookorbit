@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import { folderEntry, unreadableFile } from '@/lib/__tests__/helpers/epub-folder'
+import { PackagedEpub, PackagedEpubError } from '@/lib/packaged-epub'
 import type { SessionUploadOptions } from '@/lib/upload-session'
 import { ref } from 'vue'
 import { useBookUpload, SUPPORTED_FORMATS_ACCEPT } from '../useBookUpload'
@@ -153,5 +155,102 @@ describe('library upload of a large file', () => {
     await upload.startUpload(3)
 
     expect(upload.files.value[0]).toMatchObject({ status: 'error', error: 'Not an audiobook' })
+  })
+})
+
+describe('library upload of an EPUB folder', () => {
+  const sent: { url: string; file: File }[] = []
+  let answer: 'created' | 'lost' = 'created'
+
+  class RecordingXhr {
+    status = 0
+    responseText = ''
+    upload = { onprogress: null }
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    private url = ''
+    open(_method: string, url: string) {
+      this.url = url
+    }
+    setRequestHeader() {}
+    send(form: FormData) {
+      sent.push({ url: this.url, file: form.get('file') as File })
+      this.status = 201
+      this.responseText = JSON.stringify({ bookId: 41 })
+      queueMicrotask(() => (answer === 'created' ? this.onload?.() : this.onerror?.()))
+    }
+  }
+
+  const packed = new File([new Uint8Array(64)], 'Dune.epub')
+  const folder = () => PackagedEpub.fromFolder(folderEntry('Dune.epub'), new File([], 'Dune.epub', { lastModified: 1 }))
+  let pack: MockInstance<PackagedEpub['pack']>
+
+  beforeEach(() => {
+    sent.length = 0
+    answer = 'created'
+    pack = vi.spyOn(PackagedEpub.prototype, 'pack').mockReset().mockResolvedValue(packed)
+    sessionMocks.uploadWithSession.mockReset()
+    vi.stubGlobal('XMLHttpRequest', RecordingXhr)
+  })
+
+  afterEach(() => {
+    pack.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
+  it('packs it when the upload starts and sends the packed book', async () => {
+    const upload = useBookUpload()
+    upload.addFiles([folder()])
+    upload.applyAllowedFormats(['epub'])
+    expect(upload.pendingCount.value).toBe(1)
+    expect(pack).not.toHaveBeenCalled()
+
+    const uploading = upload.startUpload(3, 9)
+    expect(upload.isUploading.value).toBe(true)
+    await uploading
+
+    expect(pack).toHaveBeenCalledExactlyOnceWith(500 * 1024 * 1024)
+    expect(sent.map(({ url, file }) => [url, file.name, file.size])).toEqual([['/api/v1/libraries/3/upload?folderId=9', 'Dune.epub', 64]])
+    expect(upload.files.value[0]).toMatchObject({ status: 'done', bookId: 41 })
+  })
+
+  it('lists one folder once, and two books of one name both', () => {
+    const upload = useBookUpload()
+    upload.addFiles([folder(), folder(), PackagedEpub.fromFolder(folderEntry('Dune.epub'), new File([], 'Dune.epub', { lastModified: 2 }))])
+
+    expect(upload.files.value).toHaveLength(2)
+    expect(new Set(upload.files.value.map((item) => item.id)).size).toBe(2)
+  })
+
+  it.each([
+    ['tooLarge', 'File exceeds the 500 MB limit', false],
+    ['incomplete', 'This folder or .zip is not a complete EPUB. If there is a book inside it, upload that book instead.', false],
+    ['unreadable', 'The browser could not read this file. Check that it opens on this device, then drag it here.', true],
+    ['network', 'Network error', true],
+  ] as const)('explains a folder that is %s, and offers a retry only where one can help', async (problem, message, retries) => {
+    pack.mockRejectedValueOnce(new PackagedEpubError(problem))
+    const upload = useBookUpload()
+    upload.addFiles([folder()])
+
+    await upload.startUpload(3)
+    expect(sent).toHaveLength(0)
+    expect(upload.files.value[0]).toMatchObject({ status: 'error', error: message })
+
+    upload.retryFile(upload.files.value[0]!.id)
+    await upload.startUpload(3)
+    expect(upload.files.value[0]!.status).toBe(retries ? 'done' : 'error')
+  })
+
+  it('says a file could not be read when that is what ended its upload', async () => {
+    answer = 'lost'
+    const upload = useBookUpload()
+    upload.addFiles([unreadableFile('Dune.epub'), new File(['x'], 'Emma.epub')])
+
+    await upload.startUpload(3)
+
+    expect(upload.files.value.map((item) => item.error)).toEqual([
+      'The browser could not read this file. Check that it opens on this device, then drag it here.',
+      'Network error',
+    ])
   })
 })

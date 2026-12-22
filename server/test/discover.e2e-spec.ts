@@ -7,6 +7,7 @@ import {
   type DiscoverSuggestion,
   type DiscoveryHiddenPage,
   type DiscoveryMute,
+  type DiscoverySavedCount,
   type DiscoverySavedPage,
 } from '@bookorbit/types';
 import * as schema from '../src/db/schema';
@@ -407,9 +408,9 @@ describe('Beyond your library', { timeout: 60_000 }, () => {
     await settings(user, { libraryVisibility: { hidden: { shelves: [hidden.libraryId] } } });
     const result = await suggestions(user, 'library');
     expect(result.suggestions[0].reasons).toMatchObject([
-      { bookId: favorite, kind: 'favorite' },
-      { bookId: finished, kind: 'finished' },
-      { bookId: recent, kind: 'library' },
+      { bookId: favorite, kind: 'favorite', libraryId: library.libraryId },
+      { bookId: finished, kind: 'finished', libraryId: library.libraryId },
+      { bookId: recent, kind: 'library', libraryId: library.libraryId },
     ]);
     expect(result.nextCursor).toBeUndefined();
     expect(catalog).toHaveBeenCalledTimes(3);
@@ -620,7 +621,11 @@ describe('Beyond your library', { timeout: 60_000 }, () => {
     );
     const path = 'books/' + (await add(library, 'Save source', 'B840000000'));
     const [keep, also] = (await suggestions(user, path)).suggestions;
-    const savedTitles = async (reader: TestUserSession) => (await get(reader, 'saved')).json<DiscoverySavedPage>().works.map((item) => item.title);
+    const savedTitles = async (reader: TestUserSession) => {
+      const titles = (await get(reader, 'saved')).json<DiscoverySavedPage>().works.map((item) => item.title);
+      expect((await get(reader, 'saved/count')).json<DiscoverySavedCount>()).toEqual({ total: titles.length });
+      return titles;
+    };
 
     expect((await send(user, 'PUT', 'saved', { workKey: keep.workKey, saved: true })).statusCode).toBe(400);
     expect((await send(user, 'PUT', 'saved', { workKey: keep.workKey, saved: true, work: work(keep) })).statusCode).toBe(204);
@@ -707,7 +712,7 @@ describe('Beyond your library', { timeout: 60_000 }, () => {
         ['Soon One', day(30)],
         ['Just Out', day(-10)],
       ]);
-      expect(result.suggestions[0].reasons).toEqual([{ bookId: loved, title: 'Loved One', kind: 'favorite' }]);
+      expect(result.suggestions[0].reasons).toEqual([{ bookId: loved, title: 'Loved One', kind: 'favorite', libraryId: library.libraryId }]);
       expect(catalog.mock.calls.at(-1)![0]).toContain('author=Ada+Stone');
 
       await enableGoodreads(false);

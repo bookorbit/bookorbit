@@ -1,9 +1,12 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { AuthenticationMethod } from '@bookorbit/types';
 import type { Socket } from 'socket.io';
 
 import type { RequestUser } from '../../common/types/request-user';
+import { isPublicDemoVisitor } from '../../common/utils/public-demo';
+import { authConfig } from '../../config/config';
 import { ApiKeyAuthenticator } from '../api-key/api-key.authenticator';
 import { isApiKeyShaped } from '../api-key/api-key-token';
 import { AuthService } from './auth.service';
@@ -26,6 +29,7 @@ export class AuthenticatorService {
     private readonly jwtService: JwtService,
     private readonly authService: AuthService,
     private readonly apiKeys: ApiKeyAuthenticator,
+    @Inject(authConfig.KEY) private readonly auth: Pick<ConfigType<typeof authConfig>, 'publicDemo'>,
   ) {}
 
   authenticateApiKey(token: string, address: string | null): Promise<RequestUser> {
@@ -51,7 +55,11 @@ export class AuthenticatorService {
   async authenticateSocket(client: Socket): Promise<RequestUser> {
     const token: unknown = client.handshake.auth?.token;
     if (typeof token !== 'string' || token.length === 0) throw new UnauthorizedException('No token provided');
-    if (isApiKeyShaped(token)) return this.authenticateApiKey(token, client.handshake.address || null);
-    return this.authenticateAccessToken(token);
+    const user = isApiKeyShaped(token)
+      ? await this.authenticateApiKey(token, client.handshake.address || null)
+      : await this.authenticateAccessToken(token);
+    // A public demo visitor works over HTTP alone. A refusal, not an auth failure, so the client does not retry.
+    if (isPublicDemoVisitor(this.auth, user)) throw new ForbiddenException('Not available in the public demo');
+    return user;
   }
 }

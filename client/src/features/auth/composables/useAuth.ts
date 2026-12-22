@@ -25,6 +25,7 @@ import { resetSmartScopes } from '@/features/smart-scope/composables/useSmartSco
 import { resetCollections } from '@/features/collection/composables/useCollections'
 import { resetBrowseCounts } from '@/composables/useBrowseCounts'
 import { resetBookRequestSummary } from '@/features/book-requests/composables/useBookRequestSummary'
+import { resetRequestPreferences } from '@/features/book-requests/composables/useRequestDestinationDefault'
 import { clearReleaseSearchCache } from '@/features/book-requests/composables/useReleasePicker'
 
 const SESSION_REFRESH_INTERVAL_MS = 5 * 60 * 1000
@@ -76,6 +77,7 @@ function clearAuth() {
   resetCollections()
   resetBrowseCounts()
   resetBookRequestSummary()
+  resetRequestPreferences()
   clearReleaseSearchCache()
   user.value = null
   setAccessToken(null)
@@ -107,11 +109,13 @@ async function hydratePreferences(options: { refreshUser?: boolean } = {}): Prom
     await me()
   }
 
-  if (user.value?.settings?.syncThemePreferences) {
+  // A demo visitor's theme, layout and language stay in their browser, never the shared account's.
+  const publicDemo = user.value?.publicDemo === true
+  if (!publicDemo && user.value?.settings?.syncThemePreferences) {
     await loadFromServer()
     await loadDisplaySettingsFromServer()
   }
-  await hydrateLocalePreference()
+  if (!publicDemo) await hydrateLocalePreference()
 
   initThemeSync()
   initDisplaySettingsSync()
@@ -245,17 +249,18 @@ export function useAuth() {
     }
   }
 
-  async function loginWithMagicLink(token: string): Promise<void> {
+  async function loginWithMagicLink(token: string, turnstileToken?: string): Promise<void> {
     const res = await fetchWithAuthProxyRecovery('/api/v1/auth/magic-links/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, turnstileToken }),
     })
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}))
-      throw new Error(err.message ?? 'Invalid or expired magic link')
+      const code = res.status === 429 ? 'rate_limited' : res.status === 401 ? 'invalid_link' : err.errorCode
+      throw new LoginError(code, err.retryAfterSeconds, err.message ?? 'Magic link sign-in failed')
     }
 
     const data: AuthResponse = await res.json()
@@ -263,7 +268,7 @@ export function useAuth() {
     user.value = data.user
     await hydratePreferences()
     startSessionRefresh()
-    router.push('/')
+    router.replace('/')
   }
 
   return { user, isLoading, init, login, loginWithMagicLink, logout, me, register, setup }

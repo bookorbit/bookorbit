@@ -321,6 +321,21 @@ describe('AiClient', () => {
       expect(rows.map((row) => row.outcome)).toEqual(['length', 'length']);
     });
 
+    it('fails too-long when the doubled retry times out, without retrying it or marking the connection failing', async () => {
+      const { client, respond, rows, sent, connections } = setup();
+      respond((request) => {
+        if (bodyOf(request).max_tokens > 800) throw new AiNetworkError('timeout', 'The provider did not answer in time');
+        return reply('{"names":[', 'length');
+      });
+      await expect(errorOf(client.complete(request()))).resolves.toMatchObject({
+        code: 'too-long',
+        spent: { input: 1000, output: 200, cost: 0.0018 },
+      });
+      expect(sent.map((entry) => bodyOf(entry).max_tokens)).toEqual([800, 1600]);
+      expect(rows.map((row) => row.outcome)).toEqual(['length', 'timeout']);
+      expect(connections.markFailing).not.toHaveBeenCalled();
+    });
+
     it('maps a context-length error to too-long, which features split on', async () => {
       const { client, respondInOrder } = setup();
       respondInOrder(loadFixture('openai-chat', 'context-length'));

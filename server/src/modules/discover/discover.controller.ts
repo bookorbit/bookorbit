@@ -257,6 +257,11 @@ export class DiscoverController {
     return this.discover.saved(user, offset);
   }
 
+  @Get('saved/count')
+  savedCount(@CurrentUser() user: RequestUser) {
+    return this.discover.savedCount(user);
+  }
+
   @Put('saved')
   @HttpCode(204)
   setSaved(@CurrentUser() user: RequestUser, @Body() body: DiscoverySaveDto) {
