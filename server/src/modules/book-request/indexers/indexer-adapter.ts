@@ -86,8 +86,8 @@ export interface ReleaseCandidate {
   title: string;
   /**
    * The bare work title, where the indexer publishes one alongside the decorated release name.
-   * Scored against instead of `title`, never displayed: the release name is what carries the
-   * language and format flags an approver reads.
+   * Scored against instead of `title`; the picker also shows it as bibliographic detail while
+   * keeping the release name with its language and format flags.
    */
   bookTitle?: string;
   downloadUrl?: string;

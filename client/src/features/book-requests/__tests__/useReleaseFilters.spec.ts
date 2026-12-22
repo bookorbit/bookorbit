@@ -44,6 +44,19 @@ function guids(list: readonly ReleaseCandidateItem[]): string[] {
 }
 
 describe('useReleaseFilters', () => {
+  it('keeps ranking and filtering identical when bibliography is present', () => {
+    const items = [release({ guid: 'low', score: 40, formats: ['pdf'] }), release({ guid: 'high', score: 90, formats: ['epub'] })]
+    const legacy = useReleaseFilters(ref(items))
+    const rich = useReleaseFilters(
+      ref(items.map((item) => ({ ...item, bookTitle: 'Pride and Prejudice', author: 'Jane Austen', sourceIdentifier: 'ASIN:B00FIXTURE1' }))),
+    )
+    expect(guids(rich.visibleReleases.value)).toEqual(guids(legacy.visibleReleases.value))
+    legacy.selectFormat('EPUB')
+    rich.selectFormat('EPUB')
+    expect(guids(rich.visibleReleases.value)).toEqual(['high'])
+    expect(guids(rich.visibleReleases.value)).toEqual(guids(legacy.visibleReleases.value))
+  })
+
   it('shows everything until a filter is chosen', () => {
     const filters = useReleaseFilters(ref([release({ guid: 'a' }), release({ guid: 'b' })]))
 
