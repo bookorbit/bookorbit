@@ -43,7 +43,7 @@ export class ITunesCoverProvider implements CoverProvider {
     url.searchParams.set('limit', '25');
 
     const size = coverResolution === 'high' ? 10_000 : 600;
-    const previewSize = 300;
+    const previewSize = Math.min(size, 900);
 
     try {
       const response = await fetch(url.toString(), { signal: AbortSignal.timeout(10_000) });

@@ -50,8 +50,9 @@ local BookOrbitProgressSync = require("bookorbit_progress_sync")
 local BookOrbitSidecar = require("bookorbit_sidecar")
 local BookOrbitSweep = require("bookorbit_sweep")
 local BookOrbitUpdater = require("bookorbit_updater")
+local BookOrbitWifiSession = require("bookorbit_wifi_session")
 
-local PLUGIN_VERSION = "2.6.4"
+local PLUGIN_VERSION = "2.6.6"
 
 local SYNC_STRATEGY = {
     PROMPT = 1,
@@ -126,7 +127,7 @@ function BookOrbit:init()
         self.page_update_counter = 0
         -- Push only, no pull, no network nagging: relies on the connection
         -- being already up, like the stock kosync periodic push.
-        if self.settings.auto_sync and (self.settings.pages_before_update or 0) > 0 then
+        if self.settings.auto_sync and (self.settings.pages_before_update or 0) > 0 and NetworkMgr:isConnected() then
             self:requestProgressPush(false, false, "periodic")
         end
     end
@@ -531,7 +532,7 @@ function BookOrbit:requestLifecycleOutboxDrain(source, interactive)
         return true
     end
     if not interactive or self.settings.skip_sync_when_offline then return false end
-    NetworkMgr:willRerunWhenConnected(submit)
+    BookOrbitWifiSession.willRerunWhenConnected(submit, { manual = true })
     return false
 end
 
@@ -738,16 +739,14 @@ function BookOrbit:requestAnnotationExchange(source)
         interactive = false,
         async = true,
         run = function(done)
-            local execute = function()
+            -- Waits outside the queue: a connection that never comes would
+            -- otherwise hold up every later sync.
+            if not BookOrbitWifiSession.willRerunWhenConnected(function()
+                    self:requestAnnotationExchange(source)
+                end, { manual = source == "diagnostics_retry" }) then
                 self:exchangeAnnotationsForOpenBook(source or "auto")
-                done()
             end
-            if NetworkMgr:willRerunWhenConnected(function()
-                    self:runInSyncCoroutine(execute)
-                end) then
-                return
-            end
-            execute()
+            done()
         end,
     }
 end
@@ -764,29 +763,28 @@ function BookOrbit:scheduleOpenHighlightRetry(reason, retry_count)
         retry_count = retry_count + 1,
         max_retries = OPEN_HIGHLIGHT_MAX_RETRIES,
     }
+    local release_wifi = BookOrbitWifiSession.hold()
     UIManager:scheduleIn(OPEN_HIGHLIGHT_RETRY_DELAY, function()
+        release_wifi()
         self.open_highlight_retry_status = nil
         if self:shouldSkipAutoSyncOffline("annotation_retry") then return end
-        self:submitSyncJob{
-            family = "annotation_exchange",
-            label = _("Highlight sync"),
-            source = reason or "annotation_retry",
-            priority = SYNC_JOB_PRIORITY.auto,
-            interactive = false,
-            async = true,
-            run = function(done)
-                local execute = function()
-                    self:exchangeAnnotationsForOpenBook(reason or "annotation_retry", retry_count + 1)
+        local function submit()
+            self:submitSyncJob{
+                family = "annotation_exchange",
+                label = _("Highlight sync"),
+                source = reason or "annotation_retry",
+                priority = SYNC_JOB_PRIORITY.auto,
+                interactive = false,
+                async = true,
+                run = function(done)
+                    if not BookOrbitWifiSession.willRerunWhenConnected(submit) then
+                        self:exchangeAnnotationsForOpenBook(reason or "annotation_retry", retry_count + 1)
+                    end
                     done()
-                end
-                if NetworkMgr:willRerunWhenConnected(function()
-                        self:runInSyncCoroutine(execute)
-                    end) then
-                    return
-                end
-                execute()
-            end,
-        }
+                end,
+            }
+        end
+        submit()
     end)
 end
 
@@ -800,7 +798,7 @@ function BookOrbit:requestOpenBookMatch(source, opts)
         interactive = false,
         async = true,
         run = function(done)
-            self:matchOpenBookForAutoSync(function(matched)
+            local waits = self:matchOpenBookForAutoSync(function(matched)
                 done()
                 if not matched then return end
                 if opts.schedule_annotation_sync and self.settings.annotation_sync then
@@ -808,7 +806,11 @@ function BookOrbit:requestOpenBookMatch(source, opts)
                 end
                 if opts.skip_progress_pull then return end
                 self:requestProgressPull(true, false, "reader_ready")
-            end)
+            end, {
+                manual = source == "diagnostics",
+                on_connected = function() self:requestOpenBookMatch(source, opts) end,
+            })
+            if waits then done() end
         end,
     }
 end
@@ -853,10 +855,7 @@ function BookOrbit:requestSweep(interactive, source, opts)
         }
     end
 
-    if NetworkMgr:willRerunWhenConnected(submit) then
-        return
-    end
-    submit()
+    BookOrbitWifiSession.runWhenConnected(submit, { manual = interactive == true })
 end
 
 function BookOrbit:requestManualBookSync(snap, opts)
@@ -911,15 +910,13 @@ function BookOrbit:requestManualBookSync(snap, opts)
                 end
             end
 
-            local run = function()
-                self:syncBookThenProgress(snap.digest, run_book_sync)
-            end
-            if NetworkMgr:willRerunWhenConnected(function()
-                    self:runInSyncCoroutine(run)
-                end) then
+            if BookOrbitWifiSession.willRerunWhenConnected(function()
+                    self:requestManualBookSync(snap, opts)
+                end, { manual = true }) then
+                done()
                 return
             end
-            run()
+            self:syncBookThenProgress(snap.digest, run_book_sync)
         end,
     }
 end
@@ -1020,7 +1017,10 @@ local function titleFromFile(file)
     return title ~= "" and title or name
 end
 
-function BookOrbit:matchOpenBookForAutoSync(on_done)
+-- opts: manual; on_connected runs in place of the match when that had to wait
+-- for a connection, so a queued job can give up its turn and come back. Returns
+-- true while it waits.
+function BookOrbit:matchOpenBookForAutoSync(on_done, opts)
     if not self:isLoggedIn() or not self.ui or not self.ui.document then
         if on_done then on_done(false) end
         return
@@ -1083,10 +1083,10 @@ function BookOrbit:matchOpenBookForAutoSync(on_done)
         if on_done then on_done(false) end
         return
     end
-    if NetworkMgr:willRerunWhenConnected(function()
+    if BookOrbitWifiSession.willRerunWhenConnected(opts and opts.on_connected or function()
             self:runInSyncCoroutine(run)
-        end) then
-        return
+        end, opts) then
+        return true
     end
     self:runInSyncCoroutine(run)
 end
@@ -1219,6 +1219,7 @@ function BookOrbit:openCatalogBrowser(prefer_cached_dashboard)
             self.catalog_browser = nil
         end,
     }
+    BookOrbitWifiSession.browsingStarted(self.catalog_browser)
     UIManager:show(self.catalog_browser)
 end
 
@@ -1355,8 +1356,22 @@ end
 
 function BookOrbit:_onNetworkDisconnecting()
     logger.dbg("BookOrbit: onNetworkDisconnecting")
+    BookOrbitWifiSession.forget()
+    -- Everything is synced already. A push now would lose the race with the
+    -- radio and be reported as a failed sync.
+    if BookOrbitWifiSession.isGivenBack() then return end
     if self:shouldSkipAutoSyncOffline("network_disconnecting") then return end
     self:requestProgressPush(false, false, "network_disconnecting", SYNC_JOB_PRIORITY.lifecycle)
+end
+
+-- Without auto sync, or with no book open, this one stays in place of
+-- _onNetworkDisconnecting (see registerEvents).
+function BookOrbit:onNetworkDisconnecting()
+    BookOrbitWifiSession.forget()
+end
+
+function BookOrbit:onNetworkConnecting()
+    BookOrbitWifiSession.connecting()
 end
 
 function BookOrbit:onBookOrbitPushProgress()

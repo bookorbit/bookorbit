@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ChevronRight, Search, X } from '@lucide/vue'
 import { useModifierKey } from '@/composables/useModifierKey'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { usePublicDemo } from '@/composables/usePublicDemo'
 import { useBookRequestVisibility } from '@/features/book-requests/composables/useBookRequestVisibility'
 import { useSettingsNavStatus } from '../composables/useSettingsNavStatus'
 import { searchSettingsNav, visibleSettingsNav, type SettingsNavItem, type SettingsNavSearchHit } from '../lib/settings-nav'
@@ -14,6 +15,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { isSuperuser, userPermissions, isDemoRestrictedAccount } = usePermissions()
+const { publicDemo } = usePublicDemo()
 const { showBookRequests } = useBookRequestVisibility()
 const { isMac, modifierKey } = useModifierKey()
 
@@ -29,6 +31,7 @@ const groups = computed(() =>
     permissions: userPermissions.value,
     isDemoRestricted: isDemoRestrictedAccount.value,
     showBookRequests: showBookRequests.value,
+    publicDemo: publicDemo.value,
   }),
 )
 

@@ -8,7 +8,7 @@ export function makeFakeRepo() {
   const rows: Row[] = [];
   let nextId = 1;
   const transactionContext = {};
-  const statuses = new Map<string, { status: ReadStatus; source: string; startedAt: Date | null; finishedAt: Date | null }>();
+  const statuses = new Map<string, { status: ReadStatus; source: string; startedAt: Date | null; finishedAt: Date | null; updatedAt: Date }>();
   const projections: Array<{
     status: ReadStatus;
     source: 'manual' | 'auto';
@@ -100,7 +100,7 @@ export function makeFakeRepo() {
     }),
     project: vi.fn((_tx: object, userId: number, bookId: number, projection: (typeof projections)[number]) => {
       projections.push(projection);
-      statuses.set(`${userId}:${bookId}`, projection);
+      statuses.set(`${userId}:${bookId}`, { ...projection, updatedAt: new Date('2026-07-12T12:00:00.000Z') });
       return Promise.resolve();
     }),
     findStatus: vi.fn((_tx: object, userId: number, bookId: number) => Promise.resolve(statuses.get(`${userId}:${bookId}`) ?? null)),

@@ -1,4 +1,4 @@
-import type { Router } from 'vue-router'
+import type { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router'
 import type { Permission } from '@bookorbit/types'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { useChangePasswordDialog } from '@/composables/useChangePasswordDialog'
@@ -7,6 +7,52 @@ import { useLoginOptions } from '@/features/auth/composables/useLoginOptions'
 import { whenSessionResolved } from '@/features/auth/composables/useSessionBootstrap'
 
 const PASSWORD_ONLY_PUBLIC_PATHS = new Set(['/forgot-password', '/reset-password'])
+
+/** Pages a public demo visitor may open. Anything else, including pages added later, leads to the dashboard. */
+const PUBLIC_DEMO_ROUTE_NAMES: ReadonlySet<string> = new Set([
+  'libraries',
+  'library',
+  'smart-scopes',
+  'smartScope',
+  'collections',
+  'collection',
+  'authors',
+  'author-detail',
+  'series',
+  'series-detail',
+  'magazines',
+  'magazine-detail',
+  'genres',
+  'genre-detail',
+  'tags',
+  'tag-detail',
+  'statistics',
+  'statistics-books',
+  'annotations',
+  'reading-history',
+  'achievements',
+  'book-detail',
+  'reader',
+  'settings-appearance',
+  'settings-appearance-theme',
+  'settings-appearance-book-covers',
+  'settings-appearance-layout',
+  'settings-appearance-language',
+  'settings-reader',
+  'settings-reader-general',
+  'settings-reader-ebook',
+  'settings-reader-pdf',
+  'settings-reader-comics',
+  'settings-reader-audio',
+  'settings-reader-fonts',
+])
+const PUBLIC_DEMO_BOOK_TABS: ReadonlySet<string> = new Set(['details', 'chapters', 'reading-log', 'highlights'])
+
+function publicDemoRedirect(to: RouteLocationNormalized): RouteLocationRaw | undefined {
+  if (to.path !== '/' && (typeof to.name !== 'string' || !PUBLIC_DEMO_ROUTE_NAMES.has(to.name))) return { path: '/' }
+  if (to.name === 'book-detail' && !PUBLIC_DEMO_BOOK_TABS.has(String(to.query.tab ?? 'details'))) return { path: to.path, query: { tab: 'details' } }
+  return undefined
+}
 
 function permissionFallback(name: string | undefined) {
   return name ? { name } : { path: '/' }
@@ -66,6 +112,11 @@ export function registerAuthGuard(router: Router): void {
       useChangePasswordDialog().open(true)
       // Allow navigation to '/' but block everything else
       if (to.path !== '/') return { path: '/' }
+    }
+
+    if (user.value.publicDemo) {
+      const redirect = publicDemoRedirect(to)
+      if (redirect) return redirect
     }
 
     const permissions = user.value.permissions ?? []

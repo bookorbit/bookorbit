@@ -18,6 +18,23 @@ describe('splitBlurb', () => {
     expect(splitBlurb('AN ENTIRELY SHOUTED BLURB')).toEqual({ tagline: null, body: 'AN ENTIRELY SHOUTED BLURB' })
   })
 
+  it('gives the sentence back its opening word', () => {
+    expect(splitBlurb('NEW YORK TIMES BESTSELLER A sweeping historical adventure')).toEqual({
+      tagline: 'NEW YORK TIMES BESTSELLER',
+      body: 'A sweeping historical adventure',
+    })
+    expect(splitBlurb('THE SUNDAY TIMES BESTSELLER I never meant to stay')).toEqual({
+      tagline: 'THE SUNDAY TIMES BESTSELLER',
+      body: 'I never meant to stay',
+    })
+    expect(splitBlurb('BESTSELLER IN ITALIA È una storia').body).toBe('È una storia')
+    expect(splitBlurb('NPR PICK A story').tagline).toBeNull()
+    expect(splitBlurb('NAMED A BEST BOOK OF THE YEAR "A masterly adventure."')).toEqual({
+      tagline: 'NAMED A BEST BOOK OF THE YEAR',
+      body: '"A masterly adventure."',
+    })
+  })
+
   it('reads capitals in other scripts', () => {
     expect(splitBlurb('BESTSELLER DER SPIEGEL ÜBERALL Ein bewegender Roman').tagline).toBe('BESTSELLER DER SPIEGEL ÜBERALL')
   })

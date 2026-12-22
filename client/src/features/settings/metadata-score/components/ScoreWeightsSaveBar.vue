@@ -37,13 +37,10 @@ function discard() {
 </script>
 
 <template>
+  <!-- Solid fills: the bar sticks over the rows while they are edited, and a translucent one let them show through. -->
   <div
-    class="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-2.5 backdrop-blur md:px-6"
-    :class="
-      dirty
-        ? 'border-primary/30 bg-primary/10 supports-[backdrop-filter]:bg-primary/10'
-        : 'border-border bg-card/90 supports-[backdrop-filter]:bg-card/75'
-    "
+    class="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-2.5 md:px-6"
+    :class="dirty ? 'border-primary/30 bg-[color-mix(in_oklch,var(--primary)_10%,var(--card))]' : 'border-border bg-card'"
   >
     <div v-if="dirty" class="min-w-0" role="status">
       <p class="flex items-center gap-2 text-sm font-medium text-foreground">

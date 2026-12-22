@@ -100,6 +100,7 @@ export function useFieldRuleScopes() {
       },
       saveProviderIds: source.options?.saveProviderIds ?? true,
       providerIdMode: source.options?.providerIdMode ?? 'preferExisting',
+      audiobookSourcesForEbooks: source.options?.audiobookSourcesForEbooks ?? false,
     }
   }
 

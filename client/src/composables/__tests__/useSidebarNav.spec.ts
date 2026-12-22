@@ -49,6 +49,7 @@ function makeContext(
     hasMagazines: boolean
     storyGuidesBuilding: boolean
     discoverEnabled: boolean
+    publicDemo: boolean
   }> = {},
 ) {
   const permissions = overrides.permissions ?? []
@@ -63,6 +64,7 @@ function makeContext(
     hasMagazines: overrides.hasMagazines,
     storyGuidesBuilding: overrides.storyGuidesBuilding,
     discoverEnabled: overrides.discoverEnabled,
+    publicDemo: overrides.publicDemo,
   }
 }
 
@@ -136,6 +138,25 @@ describe('sidebar nav registry', () => {
     const reading = SIDEBAR_NAV_REGISTRY.filter((candidate) => candidate.zone === 'reading').map((candidate) => candidate.id)
 
     expect(reading).toEqual(['statistics', 'reading-history', 'achievements', 'annotations'])
+  })
+
+  it('shows a public demo visitor only the browsing and reading entries, whatever the account holds', () => {
+    const everything = makeContext({
+      permissions: ['*', 'book_dock_access', 'book_request_access', 'manage_libraries'],
+      discoverEnabled: true,
+      hasMagazines: true,
+    })
+    expect(allowedIds({ ...everything, publicDemo: true }).sort()).toEqual([
+      'achievements',
+      'annotations',
+      'authors',
+      'dashboard',
+      'genres',
+      'magazines',
+      'reading-history',
+      'series',
+      'statistics',
+    ])
   })
 
   it('hides Achievements when the user has turned achievements off', () => {

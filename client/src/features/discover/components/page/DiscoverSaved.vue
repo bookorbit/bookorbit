@@ -20,7 +20,7 @@ const canRequest = useCanRequestFromDiscovery()
 const selected = shallowRef<DiscoverSuggestion | null>(null)
 /** Unsaved or hidden here drop off at once; the server forgets them too. */
 const items = computed(() => works.value.map((work) => asSuggestion(work, true)).filter((item) => isSaved(item) && isShown(item)))
-const requested = useDiscoveryRequests(items, canRequest)
+const { requested, requestsFor, markRequested } = useDiscoveryRequests(items, canRequest)
 
 onMounted(() => void load())
 
@@ -67,6 +67,12 @@ function retry() {
     <div v-if="hasMore && loaded" class="flex justify-center">
       <Button variant="outline" :disabled="loading" @click="loadMore">{{ t('discover.page.loadMore') }}</Button>
     </div>
-    <DiscoveryDetailsSheet :item="selected" :can-request="canRequest" @close="closeDetails" />
+    <DiscoveryDetailsSheet
+      :item="selected"
+      :can-request="canRequest"
+      :requests="requestsFor(selected)"
+      @close="closeDetails"
+      @requested="markRequested"
+    />
   </div>
 </template>

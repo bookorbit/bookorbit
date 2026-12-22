@@ -4,7 +4,7 @@ import { AuthenticatorService } from '../auth/authenticator.service';
 function makeGateway() {
   const jwtService = { verify: vi.fn() };
   const authService = { validateSessionUser: vi.fn() };
-  const gateway = new BookDockGateway(new AuthenticatorService(jwtService as never, authService as never) as any);
+  const gateway = new BookDockGateway(new AuthenticatorService(jwtService as never, authService as never, {} as never, { publicDemo: false }) as any);
   return { gateway, jwtService, authService };
 }
 

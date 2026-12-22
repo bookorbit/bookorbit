@@ -109,4 +109,14 @@ describe('Discover card info', () => {
     expect(wrapper.get('.sr-only').text()).toContain('The Far Blue')
     expect(wrapper.find('[data-testid="discover-card-rating"]').exists()).toBe(true)
   })
+
+  it('marks a requested and a saved book with named icons, and leaves the rating alone', () => {
+    const wrapper = mount(DiscoveryCard, { props: { item: { ...item, saved: true }, requested: true, ratingAtRest: true } })
+    const [requested, saved] = ['requested', 'saved'].map((mark) => wrapper.get(`[data-testid="discover-card-${mark}"]`))
+    expect([requested!.attributes('title'), saved!.attributes('title')]).toEqual(['Requested', 'Saved'])
+    expect(requested!.get('.sr-only').text()).toBe('Requested')
+    expect(saved!.get('.sr-only').text()).toBe('Saved')
+    expect(wrapper.get('[data-testid="discover-card-rating"]').text()).toBe('4.3')
+    expect(card().find('[data-testid="discover-card-requested"]').exists()).toBe(false)
+  })
 })

@@ -86,7 +86,7 @@ describe('NotificationGateway handshake rejection', () => {
     const authService = { validateSessionUser: vi.fn().mockResolvedValue(overrides.user ?? null) };
     const notificationRepo = { countUnread: vi.fn().mockResolvedValue(0) };
     const config = { appUrl: 'http://localhost:6263' };
-    const authenticator = new AuthenticatorService(jwtService as never, authService as never);
+    const authenticator = new AuthenticatorService(jwtService as never, authService as never, {} as never, { publicDemo: false });
     const gateway = new NotificationGateway(authenticator, notificationRepo as never, config as never);
     const client = { id: 'sock-1', handshake: { auth: { token: 'jwt' } }, data: {}, join: vi.fn(), emit: vi.fn(), disconnect: vi.fn() };
     return { gateway, client };

@@ -120,6 +120,7 @@ async function handleOidcLogin(provider: OidcProviderPublic) {
 <template>
   <AuthShell :heading="t('auth.login.subtitle')">
     <div class="flex flex-col gap-4">
+      <p v-if="loginOptions?.publicDemo" class="text-sm text-muted-foreground" role="status">{{ t('auth.magicLink.reopen') }}</p>
       <AuthAlert v-if="justRegistered" tone="notice" :icon="CircleCheck">{{ t('auth.login.registeredNotice') }}</AuthAlert>
       <AuthAlert v-else-if="justReset" tone="notice" :icon="CircleCheck">{{ t('auth.login.resetNotice') }}</AuthAlert>
 

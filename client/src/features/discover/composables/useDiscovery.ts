@@ -49,6 +49,11 @@ export function useDiscoveryStatus(refresh = true) {
   return status
 }
 
+/** Asks again for a surface that was kept rather than opened. */
+export function refreshDiscoveryStatus() {
+  loadStatus(statusFor, true)
+}
+
 /** The sites a lookup may contact, as the last status check reported them. */
 export function useDiscoverySources() {
   return computed<DiscoverySource[]>(() => status.value?.sources ?? [])

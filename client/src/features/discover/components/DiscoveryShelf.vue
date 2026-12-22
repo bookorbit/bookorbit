@@ -39,7 +39,7 @@ const selected = shallowRef<DiscoverSuggestion | null>(null)
 const { suggestions, dismiss, asking, loading, outcome, partial, cursor, cooling, restored, start, confirm, cancel, more, resume } = useDiscovery(
   props.path,
 )
-const requested = useDiscoveryRequests(suggestions, canRequest)
+const { requested, requestsFor, markRequested } = useDiscoveryRequests(suggestions, canRequest)
 const sources = useDiscoverySources()
 const placeholder = computed(() => discoveryCoverShape(sources.value))
 const sourceNames = computed(() => formatConjunctionList(sources.value.map((source) => t(sourceLabelKey(source)))))
@@ -260,6 +260,12 @@ function closeDetails() {
       @confirm="confirm"
       @cancel="cancel"
     />
-    <DiscoveryDetailsSheet :item="selected" :can-request="canRequest" @close="closeDetails" />
+    <DiscoveryDetailsSheet
+      :item="selected"
+      :can-request="canRequest"
+      :requests="requestsFor(selected)"
+      @close="closeDetails"
+      @requested="markRequested"
+    />
   </section>
 </template>

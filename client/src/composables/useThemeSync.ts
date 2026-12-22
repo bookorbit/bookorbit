@@ -16,6 +16,7 @@ import { watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { i18n } from '@/i18n'
 import { useAuth } from '@/features/auth/composables/useAuth'
+import { isPublicDemo } from '@/composables/usePublicDemo'
 import { api, getAccessToken } from '@/lib/api'
 import { useThemeStore } from '@/stores/theme'
 
@@ -43,7 +44,7 @@ function getCurrentPrefs(): ThemePreferences {
 
 function isSyncEnabled(): boolean {
   const { user } = useAuth()
-  return user.value?.settings?.syncThemePreferences === true
+  return user.value?.settings?.syncThemePreferences === true && !isPublicDemo()
 }
 
 function sanitizeServerPrefs(raw: unknown): Partial<ThemePreferences> {

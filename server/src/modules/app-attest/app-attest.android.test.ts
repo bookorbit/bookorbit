@@ -6,6 +6,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { VERIFIED_BOOT_STATE } from './android-key-description';
 import { AndroidKeyAttestService } from './android-key-attest.service';
 import type { AndroidAttestationPolicy } from './android-key-verifier';
+import { GRAPHENEOS_VERIFIED_BOOT_KEYS } from './grapheneos-boot-keys';
 import { APP_ATTEST_HEADERS, AppAttestService, androidAttestClientData, appAttestBodySha256, type AttestedRequest } from './app-attest.service';
 import { AppAttestStore } from './app-attest.store';
 import { AttestationRevocations } from './attestation-revocations';
@@ -33,6 +34,7 @@ function setup(chain = androidChain()) {
   const policy: AndroidAttestationPolicy = {
     apps: [{ packageName: FIXTURE_PACKAGE, signatureDigests: [FIXTURE_SIGNATURE_DIGEST.toString('hex')], development: false }],
     trustedRoots: [chain.rootPem],
+    trustedBootKeys: GRAPHENEOS_VERIFIED_BOOT_KEYS,
     allowDevelopment: false,
   };
   const store = new AppAttestStore();
@@ -161,7 +163,7 @@ describe('AppAttestService with an Android key', () => {
     expect(() => appAttest.verifyRequest(user, signed(chain, { method: 'POST', body: Buffer.from('{"rating":4}') }))).not.toThrow();
   });
 
-  it('requires verified manufacturer boot when the route is release-only', async () => {
+  it('requires a verified boot when the route is release-only', async () => {
     const verified = await registered();
     expect(() => verified.appAttest.verifyRequest(user, signed(verified.chain), true)).not.toThrow();
 
@@ -169,6 +171,18 @@ describe('AppAttestService with an Android key', () => {
     await expect(register(androidKeys, store, chain)).resolves.toMatchObject({ environment: 'production' });
     expect(await errorCode(() => appAttest.verifyRequest(user, signed(chain), true))).toBe('APP_ATTEST_INVALID');
     expect(() => appAttest.verifyRequest(user, signed(chain))).not.toThrow();
+  });
+
+  it('serves a release-only route to a locked phone on an official GrapheneOS release', async () => {
+    const chain = androidChain({
+      verifiedBootState: VERIFIED_BOOT_STATE.selfSigned,
+      verifiedBootKey: Buffer.from(GRAPHENEOS_VERIFIED_BOOT_KEYS[0], 'hex'),
+    });
+    const { store, androidKeys, appAttest } = setup(chain);
+    await register(androidKeys, store, chain);
+
+    expect(() => appAttest.verifyRequest(user, signed(chain), true)).not.toThrow();
+    expect(await errorCode(() => appAttest.verifyRequest(otherUser, signed(chain), true))).toBe('APP_ATTEST_KEY_UNKNOWN');
   });
 
   it('refuses a request with no nonce as unsigned', async () => {

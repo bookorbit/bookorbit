@@ -12,7 +12,7 @@ export const PROVIDER_GROUP_ORDER: ProviderGroupId[] = ['books', 'audiobooks', '
 export interface ProviderFieldDef {
   key: string
   label: string
-  type: 'text' | 'password' | 'select'
+  type: 'text' | 'password' | 'select' | 'checkbox'
   options?: readonly string[]
   placeholder?: string
   helper?: string

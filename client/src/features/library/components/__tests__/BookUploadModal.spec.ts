@@ -3,6 +3,9 @@ import { computed, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Library } from '@bookorbit/types'
 import { i18n } from '@/i18n'
+import { dropOf, folderEntry } from '@/lib/__tests__/helpers/epub-folder'
+import { formatBytes } from '@/lib/formatting'
+import { PackagedEpub } from '@/lib/packaged-epub'
 import BookUploadModal from '../BookUploadModal.vue'
 import { makeLibrary } from '../../test/fixtures'
 import type { FileUploadItem } from '../../composables/useBookUpload'
@@ -16,6 +19,7 @@ const startUpload = vi.fn<(...args: unknown[]) => Promise<void>>()
 const startDockUpload = vi.fn<(libraryId: number) => Promise<void>>()
 const applyAllowedFormats = vi.fn<(formats: readonly string[]) => void>()
 const files = ref<FileUploadItem[]>([])
+const addFiles = vi.fn<(files: File[]) => void>()
 const { dockTargetsMock, permissions } = vi.hoisted(() => ({
   dockTargetsMock: vi.fn<() => Promise<{ dockId: number; libraryId: number; libraryName: string; allowedFormats: string[] }[]>>(),
   permissions: { dockAccess: false },
@@ -39,7 +43,7 @@ vi.mock('../../composables/useBookUpload', () => ({
     doneCount: ref(0),
     errorCount: ref(0),
     uploadedBookIds: ref([]),
-    addFiles: vi.fn<(files: File[]) => void>(),
+    addFiles,
     removeFile: vi.fn<(id: string) => void>(),
     retryFile: vi.fn<(id: string) => void>(),
     reset: vi.fn<() => void>(),
@@ -219,5 +223,43 @@ describe('BookUploadModal library dock (D23)', () => {
     await flushPromises()
 
     expect(applyAllowedFormats).toHaveBeenLastCalledWith(['epub'])
+  })
+})
+
+describe('BookUploadModal with an EPUB folder', () => {
+  const folderItem = (packed?: File): FileUploadItem => ({
+    id: 'folder',
+    file: PackagedEpub.fromFolder(folderEntry('Dune.epub')),
+    packed,
+    status: packed ? 'done' : 'pending',
+    progress: 0,
+    resumeKey: 'folder-key',
+  })
+
+  it('takes a dropped folder as a book', async () => {
+    addFiles.mockClear()
+    files.value = []
+    mountUpload(3)
+    await flushPromises()
+
+    await wrapper.get('.border-dashed').trigger('drop', { dataTransfer: dropOf(folderEntry('Dune.epub')) })
+
+    expect(addFiles.mock.calls[0]![0].map((file) => [file.name, file instanceof PackagedEpub])).toEqual([['Dune.epub', true]])
+  })
+
+  it('shows no size, and no total, until the folder is packed', async () => {
+    files.value = [{ ...files.value[0]!, file: new File([new Uint8Array(2048)], 'Emma.epub') }, folderItem()]
+    mountUpload(3)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Dune.epub')
+    expect(wrapper.text().split(formatBytes(2048))).toHaveLength(2)
+    expect(wrapper.text()).not.toContain(formatBytes(0))
+
+    files.value = [files.value[0]!, folderItem(new File([new Uint8Array(1024)], 'Dune.epub'))]
+    await flushPromises()
+
+    expect(wrapper.text()).toContain(formatBytes(1024))
+    expect(wrapper.text()).toContain(formatBytes(3072))
   })
 })

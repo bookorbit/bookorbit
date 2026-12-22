@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MetadataProviderKey, Permission } from '@bookorbit/types'
 import type {
+  BookRequestLibrarySetup,
   BookRequestMediaKind,
   BookRequestMetadataSource,
   MetadataCandidate,
@@ -31,12 +32,23 @@ const state = vi.hoisted(
       push: vi.fn<() => Promise<void>>(),
       routeQuery: {} as Record<string, string>,
       toastError: vi.fn<(message: string) => void>(),
+      setups: [] as BookRequestLibrarySetup[],
     }) as {
+      setups: BookRequestLibrarySetup[]
       hasPermission: ReturnType<typeof vi.fn>
       defaultFor: ReturnType<typeof vi.fn>
       mediaKind: Ref<BookRequestMediaKind>
       pairMode: Ref<boolean>
-      libraries: Ref<{ id: number; name: string; folders: { id: number; path: string }[]; readOnly?: boolean; organizationMode?: string }[]>
+      libraries: Ref<
+        {
+          id: number
+          name: string
+          folders: { id: number; path: string }[]
+          readOnly?: boolean
+          organizationMode?: string
+          allowedFormats?: string[]
+        }[]
+      >
       hasSearched: Ref<boolean>
       providers: Ref<MetadataProviderInfo[]>
       groups: Ref<CandidateGroup[]>
@@ -157,6 +169,12 @@ vi.mock('../composables/useRequestDestinationDefault', async (importOriginal) =>
       setDefault: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
       resolveLanguage: () => null,
     }),
+    useRequestLibrarySetups: () => ({
+      isSaving: ref(false),
+      setupFor: (libraryId: number | null) => state.setups.find((setup) => setup.libraryId === libraryId) ?? null,
+      saveSetup: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
+      forgetSetup: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
+    }),
   }
 })
 
@@ -181,6 +199,69 @@ beforeEach(() => {
   state.providers.value = []
   state.groups.value = []
   state.routeQuery = {}
+  state.setups = []
+  state.pairMode.value = false
+})
+
+describe('RequestSearchPanel library setups', () => {
+  const LIBRARIES = [
+    { id: 4, name: 'Cookbooks', folders: [{ id: 40, path: '/cook' }] },
+    { id: 5, name: 'Audiobooks', folders: [{ id: 50, path: '/audio' }] },
+    { id: 6, name: 'Reference', folders: [{ id: 60, path: '/ref' }], allowedFormats: ['epub'] },
+  ]
+  const chosen = (wrapper: Awaited<ReturnType<typeof render>>) =>
+    ['E-book', 'Audiobook', 'Both'].find((text) =>
+      wrapper.findAll('button').some((button) => button.text() === text && button.attributes('aria-pressed') === 'true'),
+    )
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.mediaKind.value = 'ebook'
+    state.hasSearched.value = false
+    state.hasPermission.mockReturnValue(false)
+    state.defaultFor.mockReturnValue(NO_DEFAULT)
+    state.libraries.value = LIBRARIES
+    window.history.replaceState({}, '')
+  })
+
+  it('opens on the setup of the only library, and of the instance default', async () => {
+    state.setups = [{ libraryId: 5, media: 'both' }]
+    state.libraries.value = [LIBRARIES[1]!]
+    expect(chosen(await render())).toBe('Both')
+
+    state.libraries.value = LIBRARIES
+    state.defaultFor.mockReturnValue({ libraryId: 5, libraryName: 'Audiobooks', folderId: null })
+    const wrapper = await render()
+    expect(chosen(wrapper)).toBe('Both')
+    expect((wrapper.get('#request-library').element as HTMLSelectElement).value).toBe('5')
+  })
+
+  it('brings the format with the library and searches again only when it changed', async () => {
+    state.setups = [{ libraryId: 5, media: 'audiobook' }]
+    const wrapper = await render()
+    state.hasSearched.value = true
+    await wrapper.get('#request-title').setValue('The Pirate Queen')
+    await wrapper.get('#request-library').setValue('5')
+    expect(chosen(wrapper)).toBe('Audiobook')
+    expect(state.search).toHaveBeenCalledTimes(1)
+    await wrapper.get('#request-library').setValue('4')
+    expect(chosen(wrapper)).toBe('Audiobook')
+    expect(state.search).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Remember for Cookbooks')
+  })
+
+  it('turns off the formats the chosen library keeps out', async () => {
+    const wrapper = await render()
+    await wrapper.get('#request-library').setValue('6')
+    const audiobook = wrapper.findAll('button').find((button) => button.text() === 'Audiobook')!
+    expect(audiobook.attributes('disabled')).toBeDefined()
+    expect(audiobook.attributes('title')).toBe('Reference does not take this format')
+  })
+
+  it('keeps the format Discover was asking for', async () => {
+    window.history.replaceState({ discoverRequest: { userId: 7, title: 'The Valley', author: 'Robin Lake', choice: 'pair' } }, '')
+    expect(chosen(await render())).toBe('Both')
+  })
 })
 
 describe('RequestSearchPanel provider sources', () => {

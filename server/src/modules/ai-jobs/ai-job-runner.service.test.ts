@@ -1,5 +1,6 @@
 import { gunzipSync } from 'zlib';
 
+import { AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS } from './ai-jobs.constants';
 import { AiError, type AiRequest } from './ai-jobs.ports';
 import { defaultAnswer, hangUntilAborted, type FakeArtifact } from './testing/fake-ai-feature';
 import { createRunnerHarness } from './testing/in-memory-ai-jobs';
@@ -165,6 +166,60 @@ describe('AiJobRunner with a used-up quota', () => {
     h.client.handler = (request) => (++calls > 2 ? Promise.reject(new AiError('quota')) : answer(request));
     expect(await h.run(h.job(6))).toMatchObject({ kind: 'paused', reason: 'quota' });
     expect(h.saves.filter((save) => save.value.outcome === 'ok').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('AiJobRunner when its own requests keep ending provider-down', () => {
+  it('counts a run whose model steps finished no unit as stalled, even when a code step did', async () => {
+    const h = createRunnerHarness();
+    h.client.handler = () => Promise.reject(new AiError('provider-down', 'The provider did not answer in time'));
+    expect(await h.run(h.job(3))).toEqual({ kind: 'paused', reason: 'provider-down', detail: 'The provider did not answer in time', stalled: true });
+  });
+
+  it('fails provider-down, naming the step, on the last stalled run the limit allows', async () => {
+    const h = createRunnerHarness();
+    h.client.handler = () => Promise.reject(new AiError('provider-down', 'The provider did not answer in time'));
+    expect(await h.run(h.job(3, { stalledRuns: AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS - 1 }))).toEqual({
+      kind: 'failed',
+      reason: 'provider-down',
+      detail: `The provider failed this job's requests on ${AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS} runs in a row`,
+      step: 'names',
+    });
+  });
+
+  it('does not count a run that finished a unit first, and starts the count over once', async () => {
+    const h = createRunnerHarness();
+    let calls = 0;
+    const answer = h.client.handler;
+    h.client.handler = (request) => (++calls > 2 ? Promise.reject(new AiError('provider-down')) : answer(request));
+    const outcome = await h.run(h.job(6, { stalledRuns: AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS - 1 }));
+    expect(outcome).toMatchObject({ kind: 'paused', reason: 'provider-down' });
+    expect(outcome).not.toHaveProperty('stalled');
+    expect(h.jobState.stalledCleared).toBe(1);
+  });
+
+  it('leaves the count alone while the job has none', async () => {
+    const h = createRunnerHarness();
+    expect(await h.run(h.job(3))).toMatchObject({ kind: 'completed' });
+    expect(h.jobState.stalledCleared).toBe(0);
+  });
+
+  it('does not count units reused from the cache as progress', async () => {
+    const h = createRunnerHarness();
+    const answer = h.client.handler;
+    h.client.handler = (request) => (request.slot === 'careful' ? Promise.reject(new AiError('provider-down')) : answer(request));
+    const row = h.job(3);
+    expect(await h.run(row)).not.toHaveProperty('stalled');
+    expect(await h.run(row)).toMatchObject({ kind: 'paused', reason: 'provider-down', stalled: true });
+  });
+
+  it('does not count a pause from the check before any request, even at the limit', async () => {
+    const h = createRunnerHarness();
+    h.portsState.health = 'provider-down';
+    const outcome = await h.run(h.job(3, { stalledRuns: AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS - 1 }));
+    expect(outcome).toMatchObject({ kind: 'paused', reason: 'provider-down' });
+    expect(outcome).not.toHaveProperty('stalled');
+    expect(h.client.calls).toHaveLength(0);
   });
 });
 

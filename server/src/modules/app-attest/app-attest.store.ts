@@ -13,7 +13,7 @@ export interface StoredAppAttestKey extends NonceState {
   environment: AppAttestEnvironment;
   /** Absent for a key iOS registered. */
   platform?: AppAttestPlatform;
-  /** Android only: bootloader locked and boot verified by the device manufacturer. */
+  /** Android only: bootloader locked, booting the manufacturer's OS or an official GrapheneOS release. */
   verifiedBoot?: boolean;
   counter: number;
   recentCounters: Set<number>;

@@ -7,7 +7,7 @@ import { AuditAction, AuditResource, NotificationType, Permission, type AiJobSub
 import type { RequestUser } from '../src/common/types/request-user';
 import * as schema from '../src/db/schema';
 import { AiJobEventRepository } from '../src/modules/ai-jobs/ai-job-event.repository';
-import { AI_JOBS_MAX_ATTEMPTS } from '../src/modules/ai-jobs/ai-jobs.constants';
+import { AI_JOBS_MAX_ATTEMPTS, AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS } from '../src/modules/ai-jobs/ai-jobs.constants';
 import { AiError, type AiRequest } from '../src/modules/ai-jobs/ai-jobs.ports';
 import { defaultAnswer, hangUntilAborted } from '../src/modules/ai-jobs/testing/fake-ai-feature';
 import { openAiJobsDb, type AiJobsDb } from './e2e/ai-jobs/ai-jobs-db';
@@ -720,6 +720,36 @@ describe('AI jobs (e2e)', { timeout: 120_000 }, () => {
       edge('paused', 'failed');
       expect(engine.sent.filter((notice) => notice.meta?.jobId === target.job.id)).toHaveLength(1);
       expect(engine.portsState.released).toContain(target.job.id);
+    });
+
+    it('fails a job whose own requests keep failing while its connection test passes, tells the requester once, and Try again counts afresh', async () => {
+      const target = await queued();
+      engine.client.handler = () => Promise.reject(new AiError('provider-down', 'The provider did not answer in time'));
+      for (let run = 1; run < AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS; run++) {
+        expect(await engine.runUntil(target.job.id, ['paused'])).toMatchObject({ status: 'paused', reason: 'provider-down', stalledRuns: run });
+        await engine.lifecycle.resumePaused();
+        expect(await engine.job(target.job.id)).toMatchObject({ status: 'queued', stalledRuns: run });
+      }
+      expect(await engine.runUntil(target.job.id, ['failed'])).toMatchObject({ status: 'failed', reason: 'provider-down' });
+      expect(engine.sent.filter((notice) => notice.meta?.jobId === target.job.id)).toHaveLength(1);
+      expect(engine.portsState.released).toContain(target.job.id);
+      expect(await act('retry', target)).toMatchObject({ kind: 'resumed', job: { status: 'queued', stalledRuns: 0 } });
+    });
+
+    it("starts a job's stalled-run count over when a unit finishes or a person resumes it", async () => {
+      const target = await queued(6);
+      engine.client.handler = () => Promise.reject(new AiError('provider-down', 'The provider did not answer in time'));
+      expect(await engine.runUntil(target.job.id, ['paused'])).toMatchObject({ stalledRuns: 1 });
+
+      const manager = await engine.user();
+      expect(await act('retry', { book: target.book, actor: manager })).toMatchObject({ kind: 'resumed', job: { stalledRuns: 0 } });
+      expect(await engine.runUntil(target.job.id, ['paused'])).toMatchObject({ stalledRuns: 1 });
+
+      let calls = 0;
+      engine.client.handler = (request) =>
+        ++calls > 2 ? Promise.reject(new AiError('provider-down', 'The provider did not answer in time')) : defaultAnswer(request);
+      await engine.lifecycle.resumePaused();
+      expect(await engine.runUntil(target.job.id, ['paused'])).toMatchObject({ reason: 'provider-down', stalledRuns: 0 });
     });
 
     it('cancels a queued job: it leaves status and never runs', async () => {

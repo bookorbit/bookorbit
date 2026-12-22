@@ -907,6 +907,24 @@ describe('KoreaderService', () => {
       );
     });
 
+    it.each([
+      [0.45, true],
+      [0.46, false],
+    ])('reports whether a position of %s moved on from the one already known', async (percentage, positionUnchanged) => {
+      mockRepo.getDeviceProgressForFiles.mockResolvedValue(
+        new Map([[10, [{ device: 'Kobo Libra 2', deviceId: 'device-a', percentage: 0.45, syncTimestamp: 1600000000, updatedAt: new Date() }]]]),
+      );
+
+      await service.applyBulkProgress(7, [{ bookFile: bookFile(10), percentage, timestamp: 1700000000 }], device);
+
+      expect(mockBookService.autoUpdateReadStatusForProgress).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ id: 10 }),
+        expect.any(Number),
+        expect.objectContaining({ positionUnchanged }),
+      );
+    });
+
     it('extracts chapters once per non-stale file', async () => {
       await service.applyBulkProgress(
         7,

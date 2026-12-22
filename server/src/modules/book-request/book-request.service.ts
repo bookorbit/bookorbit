@@ -19,6 +19,7 @@ import {
   isBookRequestMediaKind,
   isFulfillableBookRequestStatus,
   isSettledBookRequestStatus,
+  libraryTakesMedium,
   NotificationType,
   Permission,
   REQUEST_LANGUAGE_CODES,
@@ -75,7 +76,6 @@ import {
 } from './book-request.repository';
 import { RequestAutomationService } from './fulfillment/request-automation.service';
 import { RequestCompanionService } from './fulfillment/request-companion.service';
-import { libraryTakesMedium } from './library-takes-medium';
 import { RETIRED_MEDIUM_REFUSAL } from './retired-media';
 import { RequestAutomationSettingsService } from './fulfillment/request-automation-settings.service';
 import { IndexerConfigService } from './indexers/indexer-config.service';

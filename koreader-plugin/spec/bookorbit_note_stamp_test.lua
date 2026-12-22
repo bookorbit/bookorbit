@@ -42,4 +42,41 @@ assertEqual(dogear.datetime_updated, nil, "dogears are not touched")
 
 assertEqual(BookOrbitNoteStamp.install({}), false, "a reader without highlights is left alone")
 
+-- "Merge highlights" deletes the overlapping highlights and saves one new item
+-- under the first one's datetime, without an edit time.
+local function highlightItem(datetime, pos0, pos1, note)
+    return { drawer = "lighten", datetime = datetime, pos0 = pos0, pos1 = pos1, note = note }
+end
+
+local first = highlightItem("2026-07-08 09:00:00", "/body/p[1]/text().0", "/body/p[1]/text().45")
+local second = highlightItem("2026-07-08 09:01:00", "/body/p[1]/text().30", "/body/p[1]/text().80", "kept note")
+local untouched = highlightItem("2026-07-08 09:02:00", "/body/p[2]/text().0", "/body/p[2]/text().10")
+local reader = { annotation = { annotations = { first, second, untouched } } }
+local merge_calls = {}
+reader.highlight = {
+    writePdfAnnotation = function() end,
+    mergeHighlights = function(self, highlights)
+        table.insert(merge_calls, { self = self, highlights = highlights })
+        local annotations = reader.annotation.annotations
+        table.remove(annotations, 2)
+        table.remove(annotations, 1)
+        table.insert(annotations, 1, highlightItem(first.datetime, first.pos0, second.pos1, second.note))
+        return "merged"
+    end,
+}
+assertEqual(BookOrbitNoteStamp.install(reader), true, "installs on a reader that can merge")
+
+before = os.date("%Y-%m-%d %H:%M:%S")
+local tapped = { 1, 2 }
+assertEqual(reader.highlight:mergeHighlights(tapped), "merged", "the original merge still runs")
+assertEqual(#merge_calls, 1, "the merge runs once")
+assertEqual(merge_calls[1].self, reader.highlight, "on the same module")
+assertEqual(merge_calls[1].highlights, tapped, "with the same highlights")
+local merged = reader.annotation.annotations[1]
+assertEqual(merged.datetime, first.datetime, "the merged highlight keeps its identity")
+assert(merged.datetime_updated and merged.datetime_updated >= before, "the merge dates the highlight")
+assertEqual(untouched.datetime_updated, nil, "highlights outside the merge are left alone")
+
+assertEqual(highlight.mergeHighlights, nil, "a KOReader without merging gains no merge function")
+
 print("bookorbit_note_stamp_test: ok")

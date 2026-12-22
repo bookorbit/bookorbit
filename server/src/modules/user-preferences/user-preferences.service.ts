@@ -8,6 +8,8 @@ import {
   BOOK_CARD_PRIMARY_ACTIONS,
   BOOK_COVER_DISPLAY_MODES,
   BOOK_DETAIL_COVER_TINTS,
+  BOOK_REQUEST_FORMATS_BY_MEDIA_KIND,
+  BOOK_REQUEST_SETUP_MEDIA,
   BOOK_SHADOW_STRENGTHS,
   BOOK_SPINE_OVERLAYS,
   BOOK_THUMBNAIL_CLICK_ACTION,
@@ -27,6 +29,7 @@ import {
   GLOW_REACH_MIN,
   GLOW_TEXTURE_IDS,
   GRID_CARD_LABEL_FIELDS,
+  MAX_BOOK_REQUEST_LIBRARY_SETUPS,
   MAX_SERVER_FONTS,
   PLACEHOLDER_COVER_STYLES,
   RADIUS_IDS,
@@ -41,6 +44,8 @@ import {
   THEME_IDS,
   TITLE_ORDER_MODES,
   type AnnotationColorNamePreferences,
+  type BookRequestLibrarySetup,
+  type BookRequestMediaKind,
   type BookRequestPreferences,
   type DisplayPreferences,
   type CoverSearchPreferences,
@@ -129,9 +134,8 @@ const COVER_SEARCH_DEFAULTS: CoverSearchPreferences = {
 
 /**
  * Destinations used to live here: first one pair for every medium, then one pair per medium. Both
- * are now answered by the instance default, so anything stored under either shape is dropped on
- * the way in rather than rejected. The object is strict and a strict parse failure falls back to
- * the defaults, which would take the user's pinned language down with it.
+ * are now answered by the instance default, so a client that still sends either shape has it
+ * dropped on the way in rather than refused.
  */
 function dropRetiredFields(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return value;
@@ -140,25 +144,64 @@ function dropRetiredFields(value: unknown): unknown {
   return record;
 }
 
-const BOOK_REQUEST_PREFERENCES_SCHEMA = z.preprocess(
+/**
+ * Restricted to codes the release matcher can actually compare: a language it does not know is a
+ * hard filter nothing satisfies, so storing one would reject every release rather than leaving the
+ * field open.
+ */
+const REQUEST_LANGUAGE_SCHEMA = z
+  .string()
+  .refine((value) => REQUEST_LANGUAGE_CODES.includes(value), { message: 'must be a language the release matcher can compare' })
+  .nullable();
+
+const LIBRARY_ID_SCHEMA = z.number().int().positive();
+
+function preferredFormatsSchema(mediaKind: BookRequestMediaKind) {
+  const known = BOOK_REQUEST_FORMATS_BY_MEDIA_KIND[mediaKind];
+  return z
+    .array(z.string().refine((value) => known.includes(value), { message: `must be a format an ${mediaKind} can have` }))
+    .max(known.length)
+    .optional();
+}
+
+const LIBRARY_SETUP_SCHEMA = z
+  .object({
+    libraryId: LIBRARY_ID_SCHEMA,
+    media: z.enum(BOOK_REQUEST_SETUP_MEDIA),
+    preferredFormats: z
+      .object({ ebook: preferredFormatsSchema('ebook'), audiobook: preferredFormatsSchema('audiobook') })
+      .strict()
+      .optional(),
+    audiobookLibraryId: LIBRARY_ID_SCHEMA.nullable().optional(),
+  })
+  .strict();
+
+const LIBRARY_SETUPS_SCHEMA = z
+  .array(LIBRARY_SETUP_SCHEMA)
+  .max(MAX_BOOK_REQUEST_LIBRARY_SETUPS)
+  .refine((setups) => new Set(setups.map((setup) => setup.libraryId)).size === setups.length, { message: 'must hold one setup per library' });
+
+/** What a save may carry. Only the fields it names are written, so one setting never clears another. */
+const BOOK_REQUEST_PREFERENCES_UPDATE_SCHEMA = z.preprocess(
   dropRetiredFields,
-  z
-    .object({
-      /**
-       * Defaulted rather than required, so a row stored before this field existed still parses.
-       *
-       * Restricted to codes the release matcher can actually compare: a language it does not know
-       * is a hard filter nothing satisfies, so storing one would reject every release rather than
-       * leaving the field open.
-       */
-      defaultLanguage: z
-        .string()
-        .refine((value) => REQUEST_LANGUAGE_CODES.includes(value), { message: 'must be a language the release matcher can compare' })
-        .nullable()
-        .default(null),
-    })
-    .strict(),
+  z.object({ defaultLanguage: REQUEST_LANGUAGE_SCHEMA.optional(), librarySetups: LIBRARY_SETUPS_SCHEMA.optional() }).strict(),
 );
+
+/**
+ * What a stored row reads back as. Each part falls back on its own: a language or a setup this build
+ * cannot read is left out, and takes nothing else down with it.
+ */
+const STORED_BOOK_REQUEST_PREFERENCES_SCHEMA = z.object({
+  defaultLanguage: REQUEST_LANGUAGE_SCHEMA.catch(DEFAULT_BOOK_REQUEST_PREFERENCES.defaultLanguage),
+  librarySetups: z
+    .array(LIBRARY_SETUP_SCHEMA.nullable().catch(null))
+    .catch([])
+    .transform((setups) => {
+      const byLibrary = new Map<number, BookRequestLibrarySetup>();
+      for (const setup of setups) if (setup && !byLibrary.has(setup.libraryId)) byLibrary.set(setup.libraryId, setup);
+      return [...byLibrary.values()];
+    }),
+});
 
 /**
  * Any well-formed language subtag, not only the current speech model's: the model's language list
@@ -434,12 +477,11 @@ export class UserPreferencesService {
 
   async getBookRequestPreferences(userId: number): Promise<BookRequestPreferences> {
     const row = await this.repo.findByCategory(userId, 'book-requests');
-    const result = BOOK_REQUEST_PREFERENCES_SCHEMA.safeParse(row?.data);
-    return result.success ? result.data : { ...DEFAULT_BOOK_REQUEST_PREFERENCES };
+    return STORED_BOOK_REQUEST_PREFERENCES_SCHEMA.parse(row?.data ?? {});
   }
 
   async upsertBookRequestPreferences(userId: number, data: Record<string, unknown>): Promise<void> {
-    const result = BOOK_REQUEST_PREFERENCES_SCHEMA.safeParse(data);
+    const result = BOOK_REQUEST_PREFERENCES_UPDATE_SCHEMA.safeParse(data);
     if (!result.success) {
       const firstIssue = result.error.issues[0];
       const issuePath = firstIssue?.path.length ? firstIssue.path.join('.') : 'settings';
@@ -447,7 +489,7 @@ export class UserPreferencesService {
       throw new BadRequestException(`Invalid book request preferences at "${issuePath}": ${issueMessage}`);
     }
 
-    await this.repo.upsert(userId, 'book-requests', result.data);
+    await this.repo.merge(userId, 'book-requests', result.data);
   }
 
   async getReadAloudPreferences(userId: number): Promise<ReadAloudPreferences> {

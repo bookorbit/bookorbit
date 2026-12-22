@@ -324,13 +324,25 @@ export class AiJobRepository {
     this.announce(row ?? null, 'progress');
   }
 
-  async pause(id: string, owner: string, reason: AiJobPauseReason): Promise<AiJobRow | null> {
+  /** `stalled` counts the run toward the job's stalled-run limit. */
+  async pause(id: string, owner: string, reason: AiJobPauseReason, change: { stalled?: boolean } = {}): Promise<AiJobRow | null> {
     const [row] = await this.db
       .update(aiJobs)
-      .set({ status: 'paused', reason, pausedAt: new Date(), ...LEASE_CLEARED })
+      .set({
+        status: 'paused',
+        reason,
+        pausedAt: new Date(),
+        ...(change.stalled ? { stalledRuns: sql`${aiJobs.stalledRuns} + 1` } : {}),
+        ...LEASE_CLEARED,
+      })
       .where(this.runningFor(id, owner))
       .returning();
     return this.announce(row ?? null, 'state');
+  }
+
+  /** A unit finished: the job is no longer stalled. */
+  async clearStalledRuns(id: string, owner: string): Promise<void> {
+    await this.db.update(aiJobs).set({ stalledRuns: 0 }).where(this.runningFor(id, owner));
   }
 
   async fail(id: string, owner: string, reason: AiJobFailureReason): Promise<AiJobRow | null> {
@@ -365,7 +377,8 @@ export class AiJobRepository {
 
   /**
    * Back to the queue from a pause, under a fresh attempt count. `requestedBy` hands the job to the
-   * person who resumed it; `raiseCap` is Continue on an over-estimate pause.
+   * person who resumed it and starts its stalled-run count over; `raiseCap` is Continue on an
+   * over-estimate pause.
    */
   async resumePaused(id: string, change: { requestedBy?: number; raiseCap?: boolean } = {}): Promise<AiJobRow | null> {
     const [row] = await this.db
@@ -377,7 +390,7 @@ export class AiJobRepository {
         nextAttemptAt: DB_NOW,
         attempts: 0,
         ...LEASE_CLEARED,
-        ...(change.requestedBy == null ? {} : { requestedBy: change.requestedBy }),
+        ...(change.requestedBy == null ? {} : { requestedBy: change.requestedBy, stalledRuns: 0 }),
         ...(change.raiseCap ? { capRaises: sql`${aiJobs.capRaises} + 1` } : {}),
       })
       .where(and(eq(aiJobs.id, id), eq(aiJobs.status, 'paused')))
@@ -430,6 +443,7 @@ export class AiJobRepository {
         total: 0,
         requestedBy,
         attempts: 0,
+        stalledRuns: 0,
         nextAttemptAt: DB_NOW,
         finishedAt: null,
         dismissedAt: null,

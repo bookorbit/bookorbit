@@ -10,6 +10,11 @@ export class CoverProviderRegistry {
     private readonly providers: CoverProvider[],
   ) {}
 
+  async listAvailable(): Promise<CoverProviderKey[]> {
+    const available = await Promise.all(this.providers.map((provider) => provider.isAvailable?.() ?? Promise.resolve(true)));
+    return this.providers.filter((_, index) => available[index]).map((provider) => provider.key);
+  }
+
   select(provider?: string): CoverProvider[] {
     const selected = provider?.trim();
     if (!selected) return [this.requireProvider(DEFAULT_COVER_PROVIDER_KEY)];

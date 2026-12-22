@@ -51,6 +51,7 @@ local CatalogDetail = require("bookorbit_catalog_detail")
 local CatalogFocus = require("bookorbit_catalog_focus")
 local CatalogLists = require("bookorbit_catalog_lists")
 local CatalogThumbnails = require("bookorbit_catalog_thumbnails")
+local WifiSession = require("bookorbit_wifi_session")
 -- Loaded on first use: specs load this module without KOReader's widgets.
 local Toast = setmetatable({}, { __index = function(_t, key) return require("bookorbit_toast")[key] end })
 
@@ -2512,6 +2513,7 @@ end
 
 function BookOrbitCatalog:onCloseWidget()
     self.catalog_closed = true
+    WifiSession.browsingEnded(self)
     self.dashboard_request_generation = self.dashboard_request_generation + 1
     self.on_device_hydration_generation = self.on_device_hydration_generation + 1
     self:cancelThumbnailJobs()
