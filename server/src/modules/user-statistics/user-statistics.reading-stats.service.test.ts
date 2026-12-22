@@ -30,6 +30,7 @@ function session(
     source: 'web',
     sessionType: 'read',
     progressDelta: null,
+    blocked: false,
     ...overrides,
   };
 }
@@ -123,7 +124,7 @@ describe('UserStatisticsService My Reading routes', () => {
       daysRead: 3,
       daysElapsed: 98,
     });
-    expect(repo.getFinishedInPeriod).toHaveBeenCalledWith(7, [2], '2026-01-01', '2026-12-31', 3);
+    expect(repo.getFinishedInPeriod).toHaveBeenCalledWith(7, [2], undefined, '2026-01-01', '2026-12-31', 3);
     expect(calendar.days.reduce((sum, day) => sum + day.readingSeconds + day.listeningSeconds, 0)).toBe(year.totalSeconds);
     expect(calendar.days).toEqual([
       { day: '2026-01-01', readingSeconds: 1800, listeningSeconds: 0, sessionsCount: 1 },
@@ -135,6 +136,53 @@ describe('UserStatisticsService My Reading routes', () => {
       { day: '2026-04-07', device: 'web', medium: 'reading', format: 'epub', seconds: 1200 },
       { day: '2026-04-08', device: 'unknown', medium: 'listening', format: 'unknown', seconds: 3600 },
     ]);
+  });
+
+  it('asks for every list and count of books under the content filters, which a superuser has none of', async () => {
+    const contentFilters = { includeTagIds: [], excludeTagIds: [901], includeGenreIds: [], excludeGenreIds: [902] };
+    const restricted = { ...user(), contentFilters };
+    const superuser = { ...restricted, id: 8, isSuperuser: true };
+
+    for (const account of [restricted, superuser]) {
+      await service.getNightstand(account, {});
+      await service.getFinishedBooks(account, {});
+      await service.getGenreHours(account, {});
+      await service.getStoppedBooks(account, { stage: 'after-75' });
+      await service.getReadingYear(account, {});
+      await service.getWhereYouStop(account, {});
+      await service.getReadingDay(account, '2026-04-08', {});
+    }
+    const dayPages = repo.getActivitySessionPage.mock.calls.filter((call) => call[6] !== undefined);
+    expect(dayPages.map((call) => [call[0], call[6]])).toEqual([[7, contentFilters]]);
+
+    for (const query of [
+      repo.getNightstandBooks,
+      repo.getFinishedBooksInPeriod,
+      repo.getGenreHours,
+      repo.getStoppedBooks,
+      repo.getFinishedInPeriod,
+      repo.getActivityCompletionTimeline,
+    ]) {
+      expect(query.mock.calls.map((call) => call[2])).toEqual([contentFilters, undefined]);
+    }
+    expect(repo.getStopFunnels.mock.calls.map((call) => call[2])).toEqual([contentFilters, contentFilters, undefined, undefined]);
+  });
+
+  it('counts a blocked book in the day but leaves its sessions out of the list', async () => {
+    const at = (hour: number) => ({
+      startedAt: new Date(Date.UTC(2026, 3, 8, hour)),
+      endedAt: new Date(Date.UTC(2026, 3, 8, hour, 30)),
+      durationSeconds: 1800,
+    });
+    repo.getActivitySessionPage.mockResolvedValue([
+      session({ id: 1, ...at(6) }),
+      session({ id: 2, ...at(7), bookId: 11, bookTitle: 'Blocked Book', sessionType: 'listen', blocked: true }),
+    ]);
+
+    const day = await service.getReadingDay(user(), '2026-04-08', {});
+
+    expect(day).toMatchObject({ readingSeconds: 1800, listeningSeconds: 1800, sessionsCount: 2 });
+    expect(day.sessions.map((item) => item.bookTitle)).toEqual(['A Book']);
   });
 
   it('reads one day with sessions split at midnight and raw devices', async () => {
@@ -224,7 +272,7 @@ describe('UserStatisticsService My Reading routes', () => {
 
     const result = await service.getNightstand(user(), { libraryIds: [1], period: '2025' });
 
-    expect(repo.getNightstandBooks).toHaveBeenCalledWith(7, [1], 25);
+    expect(repo.getNightstandBooks).toHaveBeenCalledWith(7, [1], undefined, 25);
     expect(repo.getUsualPaceByMedium).toHaveBeenCalledWith(7, [1], new Date('2025-04-09T00:00:00.000Z'));
     expect(result.total).toBe(30);
     expect(
@@ -264,7 +312,7 @@ describe('UserStatisticsService My Reading routes', () => {
 
     const result = await service.getFinishedBooks(user(), { period: 'last-12-months' });
 
-    expect(repo.getFinishedBooksInPeriod).toHaveBeenCalledWith(7, [1, 2], '2025-04-09', '2026-04-08', 1001);
+    expect(repo.getFinishedBooksInPeriod).toHaveBeenCalledWith(7, [1, 2], undefined, '2025-04-09', '2026-04-08', 1001);
     expect(result.books).toHaveLength(1000);
     expect(result.truncated).toBe(true);
     expect(result.goalBooks).toBeNull();
@@ -284,8 +332,8 @@ describe('UserStatisticsService My Reading routes', () => {
     await service.getWhereYouStop(user({ timezone: 'America/New_York' }), { period: '2025' });
 
     expect(repo.getStopFunnels.mock.calls).toEqual([
-      [7, [1, 2], new Date('2025-01-01T05:00:00.000Z'), new Date('2026-01-01T05:00:00.000Z'), 99],
-      [7, [1, 2], new Date('2024-01-01T05:00:00.000Z'), new Date('2025-01-01T05:00:00.000Z'), 99],
+      [7, [1, 2], undefined, new Date('2025-01-01T05:00:00.000Z'), new Date('2026-01-01T05:00:00.000Z'), 99],
+      [7, [1, 2], undefined, new Date('2024-01-01T05:00:00.000Z'), new Date('2025-01-01T05:00:00.000Z'), 99],
     ]);
   });
 
@@ -304,7 +352,7 @@ describe('UserStatisticsService My Reading routes', () => {
       total: 1,
       books: [{ bookId: 4, title: 'Stalled', hasCover: false, coverVersion: null, progress: 30 }],
     });
-    expect(repo.getStoppedBooks.mock.calls.map((call) => [call[4], call[5], call[6]])).toEqual([
+    expect(repo.getStoppedBooks.mock.calls.map((call) => [call[5], call[6], call[7]])).toEqual([
       ['all', { min: 25, max: 50 }, 50],
       ['listening', { min: 75, max: 99 }, 50],
     ]);
@@ -332,7 +380,7 @@ describe('UserStatisticsService My Reading routes', () => {
 
     const result = await service.getGenreHours(user(), {});
 
-    expect(repo.getGenreHours).toHaveBeenCalledWith(7, [1, 2], expect.any(Date), expect.any(Date), { genres: 6, authors: 5, books: 8 });
+    expect(repo.getGenreHours).toHaveBeenCalledWith(7, [1, 2], undefined, expect.any(Date), expect.any(Date), { genres: 6, authors: 5, books: 8 });
     expect(result).toEqual({
       period: expect.objectContaining({ key: '2026' }),
       totalSeconds: 1000,
