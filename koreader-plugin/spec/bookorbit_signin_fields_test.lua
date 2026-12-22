@@ -71,8 +71,17 @@ assertEqual(page.closed, nil, "a rejected login leaves the page open")
 assertEqual(page.form.error ~= nil, true, "and says why on the page")
 assertEqual(signed_in, nil, "nothing is stored")
 
+-- An unrelated JSON response from a gateway does not count as sign-in.
+auth_result = { { message = "gateway login" } }
+page.on_action(page, { kind = "edit", field = "password" })
+entries[#entries].on_submit("secret")
+assertEqual(page.closed, nil, "gateway JSON leaves the sign-in page open")
+assertEqual(signed_in, nil, "gateway JSON does not commit sign-in")
+assertEqual(page.form.error, "That address is not a BookOrbit server",
+    "gateway JSON reports that it is not a BookOrbit server")
+
 -- Editing a field clears the problem; a good password signs in.
-auth_result = { { ok = true } }
+auth_result = { { authorized = "OK", username = "reader" } }
 page.on_action(page, { kind = "edit", field = "password" })
 entries[#entries].on_submit("secret")
 assertEqual(page.form.error, nil, "a new value clears the old problem")

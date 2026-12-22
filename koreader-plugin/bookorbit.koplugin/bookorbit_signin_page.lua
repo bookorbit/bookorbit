@@ -197,6 +197,10 @@ local function ready(s)
     return BookOrbitApi.normalizeServerUrl(s.server) and (s.username or "") ~= "" and (s.password or "") ~= ""
 end
 
+local function isAuthorized(body)
+    return type(body) == "table" and body.authorized == "OK"
+end
+
 local function firstMissing(s)
     if not BookOrbitApi.normalizeServerUrl(s.server) then return "server" end
     if (s.username or "") == "" then return "username" end
@@ -289,8 +293,11 @@ local function test(page, then_fn)
             opts.custom_headers = nil
         end
         local body, err = busy(_("Looking for BookOrbit…"), function() return BookOrbitApi.new(opts):auth() end)
-        if body or err == 401 or err == 403 then
+        if isAuthorized(body) or err == 401 or err == 403 then
             s.test, s.test_message = "found", nil
+        elseif body then
+            s.test = "failed"
+            s.test_message = _("That address is not a BookOrbit server")
         else
             s.test = "failed"
             s.test_message = err == 404 and _("That address is not a BookOrbit server") or T(_("Could not reach it: %1"), page.plugin:errorLabel(err))
@@ -322,11 +329,13 @@ signIn = function(page)
         Device:setIgnoreInput(true)
         local body, err = busy(_("Signing in…"), function() return BookOrbitApi.new(opts):auth() end)
         Device:setIgnoreInput(false)
-        if body then
+        if isAuthorized(body) then
             plugin:completeSignIn(normalized, s.username, opts.userkey)
             page:close()
             if page.on_signed_in then page.on_signed_in() end
             return
+        elseif body then
+            s.error = _("That address is not a BookOrbit server")
         elseif err == 401 or err == 403 then
             s.error = _("That username and password were not accepted. Check your KOReader login in BookOrbit on the web: Settings, KOReader.")
         else
