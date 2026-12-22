@@ -48,7 +48,7 @@ CF-Access-Client-Id: your-client-id
 CF-Access-Client-Secret: your-client-secret
 ```
 
-The file is imported when the plugin starts, or at sign-in when no server is set yet. It replaces any saved headers with the same names, then is deleted after import. Files for another server, or files with no or multiple `# Server:` lines, are ignored and left in place.
+The file is imported when the plugin starts, or at sign-in when no server is set yet. It replaces any saved headers with the same names, then is deleted after import. If the `# Server:` line is missing, or multiple are present, the file is ignored and left in place. Files for another server are also ignored.
 
 Interface size defaults to 1.05x when no preference is saved. Existing scale choices are preserved.
 
