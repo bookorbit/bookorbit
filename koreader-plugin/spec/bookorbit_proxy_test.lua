@@ -21,9 +21,19 @@ local response
 local raw
 local tls
 local ca_available = true
+local fallback_ca_available = false
 local hostname_matches = true
+local cert_extensions = {}
 local cert_requests = 0
 local last_tls_params
+local real_io_open = io.open
+io.open = function(path, mode)
+    if path == "/etc/ssl/certs/ca-certificates.crt" then
+        if fallback_ca_available then return { close = function() end } end
+        return nil
+    end
+    return real_io_open(path, mode)
+end
 package.loaded["socket"] = {
     tcp = function()
         raw = { sent = "", position = 1 }
@@ -68,7 +78,7 @@ package.loaded["ssl"] = {
                     subject = function()
                         return { { name = "commonName", value = hostname_matches and "books.example" or "other.example" } }
                     end,
-                    extensions = function() return {} end,
+                    extensions = function() return cert_extensions end,
                 }
             end,
             send = function() return 1 end,
@@ -136,11 +146,33 @@ assertEqual(success, nil, "hostname mismatch rejects the connection")
 assertEqual(err, "hostname_mismatch", "hostname mismatch reports why")
 hostname_matches = true
 
+-- IP literals accept matching IP subject alternative names for IPv4 and IPv6.
+cert_extensions = { ["2.5.29.17"] = { iPAddress = { "127.0.0.1", "::1" } } }
+hostname_matches = false
+for _, ip in ipairs({ "127.0.0.1", "::1" }) do
+    local direct = Proxy.connectSocket()()
+    assertEqual(direct:connect(ip, 443), 1, "direct TLS accepts matching IP SAN " .. ip)
+end
+local proxied = Proxy.connectSocket("http://127.0.0.1:3128")()
+assertEqual(proxied:connect("127.0.0.1", 443), 1, "proxied TLS accepts matching IP SAN")
+local wrong_ip = Proxy.connectSocket()()
+success, err = wrong_ip:connect("192.0.2.1", 443)
+assertEqual(success, nil, "unmatched IP SAN is rejected")
+assertEqual(err, "hostname_mismatch", "unmatched IP SAN reports hostname mismatch")
+cert_extensions = {}
+hostname_matches = true
+
 ca_available = false
 assertEqual(Proxy.canVerifyTls(), false, "verification is unavailable without a CA bundle")
 conn = Proxy.connectSocket("http://127.0.0.1:3128")()
 success, err = conn:connect("books.example", 443)
 assertEqual(success, nil, "connections without CA verification are rejected")
 assertEqual(err, "tls_verification_unavailable", "missing CA verification reports why")
+
+fallback_ca_available = true
+assertEqual(Proxy.canVerifyTls(), true, "a fallback CA bundle is found when get_system_ca is nil")
+conn = Proxy.connectSocket("http://127.0.0.1:3128")()
+assertEqual(conn:connect("books.example", 443), 1, "fallback CA bundle allows verified connections")
+fallback_ca_available = false
 
 print("bookorbit_proxy_test.lua: ok")

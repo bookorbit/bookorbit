@@ -45,9 +45,7 @@ end
 local function caFile(ssl)
     if type(ssl.get_system_ca) == "function" then
         local ok, cafile = pcall(ssl.get_system_ca)
-        if ok then
-            return type(cafile) == "string" and cafile ~= "" and cafile or nil
-        end
+        if ok and type(cafile) == "string" and cafile ~= "" then return cafile end
     end
     for _, path in ipairs(CA_BUNDLE_PATHS) do
         if fileExists(path) then return path end
@@ -72,16 +70,42 @@ local function hostnameMatches(hostname, pattern)
     return pattern == hostname
 end
 
+local function isIpLiteral(host)
+    return host:match("^%d+%.%d+%.%d+%.%d+$") ~= nil or host:find(":", 1, true) ~= nil
+end
+
+local function normalizeIp(value)
+    local host = tostring(value or ""):lower():match("^%[(.*)%]$") or tostring(value or ""):lower()
+    local ok, socket = pcall(require, "socket")
+    if ok and type(socket) == "table" and type(socket.dns) == "table"
+            and type(socket.dns.toip) == "function" then
+        local resolved_ok, resolved = pcall(socket.dns.toip, host)
+        if resolved_ok and type(resolved) == "string" then return resolved:lower() end
+    end
+    return host
+end
+
 local function certMatchesHostname(cert, hostname)
     if not cert then return false end
     local ok, matches = pcall(function()
         local ext = (cert:extensions() or {})["2.5.29.17"]
-        if ext and ext.dNSName and #ext.dNSName > 0 then
-            for _, value in ipairs(ext.dNSName) do
+        local dns_names = ext and ext.dNSName or {}
+        local ip_addresses = ext and ext.iPAddress or {}
+        if isIpLiteral(hostname) then
+            if #ip_addresses > 0 then
+                local target = normalizeIp(hostname)
+                for _, value in ipairs(ip_addresses) do
+                    if normalizeIp(value) == target then return true end
+                end
+                return false
+            end
+        elseif #dns_names > 0 then
+            for _, value in ipairs(dns_names) do
                 if hostnameMatches(hostname, value) then return true end
             end
             return false
         end
+        if #dns_names > 0 or #ip_addresses > 0 then return false end
         for _, value in ipairs(cert:subject() or {}) do
             if value.name == "commonName" then
                 return hostnameMatches(hostname, value.value)
