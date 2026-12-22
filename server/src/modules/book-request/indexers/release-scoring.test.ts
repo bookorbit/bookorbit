@@ -235,6 +235,28 @@ describe('scoreRelease', () => {
   });
 
   /** A tracker that states the series outright is believed over a number guessed out of the name. */
+  describe('umlauts a release name spells out', () => {
+    const asked = request({ title: 'Phönix', authors: ['Frank Schätzing'], mediaKind: 'audiobook', preferredFormats: ['m4b'] });
+
+    it.each(['Frank.Schaetzing.-.Phoenix.German.M4B-GRP', 'Frank.Schätzing.-.Phönix.German.M4B-GRP', 'Frank.Schatzing.-.Phonix.German.M4B-GRP'])(
+      'gives %s the full match',
+      (title) => {
+        expect(pointsFor(scoreRelease(release({ title }), asked), 'authorMatch')).toBe(61);
+      },
+    );
+
+    it('matches a request typed in plain letters against a release that kept the umlauts', () => {
+      const plain = { ...asked, title: 'Phoenix', authors: ['Frank Schaetzing'] };
+      const stated = release({ bookTitle: 'Phönix', author: 'Frank Schätzing', format: 'm4b' });
+      expect(pointsFor(scoreRelease(stated, plain), 'authorMatch')).toBe(61);
+    });
+
+    it('still marks a different book down', () => {
+      const other = scoreRelease(release({ title: 'Frank.Schaetzing.-.Der.Schwarm.German.M4B-GRP' }), asked);
+      expect(other.reasons[0].points).toBeLessThan(25);
+    });
+  });
+
   describe('a series position the source states', () => {
     const asked = request({ title: 'Be Still My Vampire Heart', authors: ['Kerrelyn Sparks'], seriesName: 'Love at Stake', seriesIndex: 3 });
     const title = 'Kerrelyn Sparks - Be Still My Vampire Heart [M4B]';

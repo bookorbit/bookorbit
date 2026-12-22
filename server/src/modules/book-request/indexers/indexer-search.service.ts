@@ -28,7 +28,7 @@ import { IndexerOperationLock } from './indexer-operation-lock';
 import { IndexerRegistry } from './indexer-registry';
 import { indexerSecrets, withSafeInfoUrl } from './release-info-url';
 import { rejectRelease, scoreRelease, toReleaseItem, type ScoredRelease, type ScoringRequest } from './release-scoring';
-import { buildSearchText } from './search-text';
+import { buildSearchText, respellQuery } from './search-text';
 
 /**
  * Parallel search across every enabled indexer is exactly the pattern that gets a private tracker
@@ -383,52 +383,51 @@ export class IndexerSearchService {
     }
 
     // Withheld rather than flagged, so an adapter cannot search an identifier it was never given.
+    const textQuery: ReleaseQuery = { ...query, isbn13: null, isbn13s: [] };
     let indexerQuery: IndexerSearchQuery =
       this.searchesIsbn(config) && query.isbn13 ? { kind: 'isbn', value: query.isbn13 } : { kind: 'titleAuthor', value: buildSearchText(query) };
-    let indexerScopedQuery: ReleaseQuery = indexerQuery.kind === 'isbn' ? query : { ...query, isbn13: null, isbn13s: [] };
 
     const configuredTimeoutMs = (config.perIndexerTimeoutSeconds ?? 20) * 1000;
     const managerRemainingMs = managerDeadlineAt === undefined ? configuredTimeoutMs : Math.max(1, managerDeadlineAt - Date.now());
     const deadline = AbortSignal.timeout(Math.min(configuredTimeoutMs, managerRemainingMs));
-    try {
-      // Raced against the deadline rather than merely handed it. An adapter that never settles -
-      // a plugin awaiting a dead promise, an HTTP client that loses its own timeout - holds one of
-      // the three search slots for the life of the process and `Promise.all` below never resolves,
-      // so the picker spins with no error to show for it.
-      let releases = await withDeadline(
-        adapter.search(indexerScopedQuery, config, deadline),
-        deadline,
-        () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
-      );
-      if (releases.length === 0 && indexerQuery.kind === 'isbn') {
-        indexerQuery = { kind: 'titleAuthor', value: buildSearchText(query) };
-        indexerScopedQuery = { ...query, isbn13: null, isbn13s: [] };
-        releases = await withDeadline(
-          adapter.search(indexerScopedQuery, config, deadline),
+    // Raced against the deadline rather than merely handed it. An adapter that never settles -
+    // a plugin awaiting a dead promise, an HTTP client that loses its own timeout - holds one of
+    // the three search slots for the life of the process and `Promise.all` below never resolves,
+    // so the picker spins with no error to show for it.
+    const searchUntilFound = async (attempts: ReleaseQuery[], searchConfig: ResolvedIndexerConfig): Promise<ReleaseCandidate[]> => {
+      for (const attempt of attempts) {
+        const found = await withDeadline(
+          adapter.search(attempt, searchConfig, deadline),
           deadline,
           () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
         );
+        if (found.length > 0) return found;
       }
-      if (releases.length === 0 && indexerQuery.kind === 'titleAuthor' && query.author?.trim()) {
-        const titleOnlyQuery = { ...indexerScopedQuery, author: null };
-        releases = await withDeadline(
-          adapter.search(titleOnlyQuery, config, deadline),
-          deadline,
-          () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
-        );
+      return [];
+    };
+
+    // The request's own spelling runs to the end first, so a respelled retry can never use up the
+    // time of a search that would have found something. The author goes back in for that retry,
+    // because an indexer answers with a bounded page that a bare title can fill with other books.
+    const respelled = respellQuery(textQuery);
+    const spellings = respelled ? [textQuery, respelled] : [textQuery];
+    const withoutAuthor = (spelling: ReleaseQuery): ReleaseQuery => ({ ...spelling, author: null });
+
+    try {
+      let releases: ReleaseCandidate[] = [];
+      if (indexerQuery.kind === 'isbn') {
+        releases = await searchUntilFound([query], config);
+        if (releases.length === 0) indexerQuery = { kind: 'titleAuthor', value: buildSearchText(query) };
+      }
+      if (releases.length === 0) {
+        const attempts = query.author?.trim() ? spellings.flatMap((spelling) => [spelling, withoutAuthor(spelling)]) : spellings;
+        releases = await searchUntilFound(attempts, config);
       }
       if (releases.length === 0 && config.autoExpandCategories && config.categories[query.mediaKind].length > 0) {
-        releases = await withDeadline(
-          adapter.search(
-            // The author was already tried and answered nothing, so the widest retry drops it here
-            // too rather than narrowing the text again while it widens the categories.
-            { ...indexerScopedQuery, author: null },
-            { ...config, categories: { ...config.categories, [query.mediaKind]: [] } },
-            deadline,
-          ),
-          deadline,
-          () => new IndexerSearchException('timeout', `${config.name} did not answer in time`),
-        );
+        // The author was already tried and answered nothing, so the widest retry drops it here
+        // too rather than narrowing the text again while it widens the categories.
+        const uncategorised = { ...config, categories: { ...config.categories, [query.mediaKind]: [] } };
+        releases = await searchUntilFound(spellings.map(withoutAuthor), uncategorised);
       }
       // Vetted here rather than in each adapter, so a plugin is held to the same rule as the
       // built-ins and a candidate refreshed for a grab is held to it a second time.
