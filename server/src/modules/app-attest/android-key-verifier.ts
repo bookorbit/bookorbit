@@ -8,6 +8,7 @@ import {
   VERIFIED_BOOT_STATE,
   type AuthorizationList,
   type KeyDescription,
+  type RootOfTrust,
 } from './android-key-description';
 import { AppAttestVerificationError, type AttestedKey } from './app-attest-verifier';
 import { certificateExtension, DerError } from './der';
@@ -28,6 +29,8 @@ export interface AndroidAttestationPolicy {
    * verified boot state. Each is forgeable, so only a server outside production allows it.
    */
   allowDevelopment: boolean;
+  /** Lowercase hex: a locked phone on a self-signed OS with one of these boot keys counts as verified. */
+  trustedBootKeys?: readonly string[];
   now?: Date;
 }
 
@@ -91,7 +94,7 @@ export function verifyAndroidAttestation(input: AndroidAttestationInput, policy:
     publicKeyPem: leaf.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
     appId: identity.packageName,
     environment,
-    verifiedBoot: hardware && root?.verifiedBootState === VERIFIED_BOOT_STATE.verified && root.deviceLocked,
+    verifiedBoot: hardware && root !== undefined && isVerifiedBoot(root, policy.trustedBootKeys ?? []),
     revocableSerials: anchoredAtGoogle ? certificates.slice(1).map((certificate) => normalizeSerial(certificate.serialNumber)) : [],
   };
 }
@@ -185,6 +188,16 @@ function checkRootOfTrust(enforced: AuthorizationList, allowDevelopment: boolean
   const locked =
     root.verifiedBootState === VERIFIED_BOOT_STATE.verified || (root.verifiedBootState === VERIFIED_BOOT_STATE.selfSigned && root.deviceLocked);
   if (!locked) throw new AppAttestVerificationError('device boot is not verified');
+}
+
+/**
+ * What a release-only route asks for: a locked phone on its manufacturer's OS, or on a listed build
+ * signed by that OS's own vendor. Any other self-signed OS could be anyone's.
+ */
+function isVerifiedBoot(root: RootOfTrust, trustedBootKeys: readonly string[]): boolean {
+  if (!root.deviceLocked) return false;
+  if (root.verifiedBootState === VERIFIED_BOOT_STATE.verified) return true;
+  return root.verifiedBootState === VERIFIED_BOOT_STATE.selfSigned && trustedBootKeys.includes(root.verifiedBootKey.toString('hex'));
 }
 
 /** The package always comes from the software list: the keystore is told it by the OS. */
