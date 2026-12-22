@@ -270,6 +270,10 @@ function BookOrbitApi.normalizeCustomHeaders(raw)
     return out
 end
 
+local function canApplyCustomHeaders(url, server_url)
+    return sameOrigin(url, server_url) and tostring(url):lower():match("^https://") ~= nil
+end
+
 local function applyCustomHeaders(target_headers, custom_headers)
     if type(custom_headers) ~= "table" then return end
     for name, value in pairs(custom_headers) do
@@ -370,7 +374,7 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
             ["x-auth-user"] = self.username,
             ["x-auth-key"] = self.userkey,
         }
-        if sameOrigin(current_url, self.server_url) then
+        if canApplyCustomHeaders(current_url, self.server_url) then
             applyCustomHeaders(headers, self.custom_headers)
         end
         for name, value in pairs(extra_headers or {}) do
@@ -578,7 +582,7 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
             },
         }
 
-        if sameOrigin(current_url, self.server_url) then
+        if canApplyCustomHeaders(current_url, self.server_url) then
             applyCustomHeaders(request.headers, self.custom_headers)
         end
 

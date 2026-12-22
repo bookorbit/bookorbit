@@ -605,6 +605,18 @@ assertEqual(last_request_headers["CF-Access-Client-Secret"], "client-secret-2",
 assertEqual(last_request_headers["x-auth-key"], "secret",
     "custom_headers cannot override x-auth-key")
 
+local http_custom_client = BookOrbitApi.new{
+    server_url = "http://bookorbit.example.com/api/v1",
+    username = "reader",
+    userkey = "secret",
+    custom_headers = { ["CF-Access-Client-Id"] = "client-id-1" },
+}
+mock_http_body = "{\"ok\":true}"
+mock_http_code = 200
+http_custom_client:auth()
+assertEqual(last_request_headers["CF-Access-Client-Id"], nil,
+    "custom headers are not sent over plain HTTP")
+
 mock_http_queue = {
     { code = 200, body = "book-bytes", headers = { ["content-length"] = "10" } },
 }
@@ -635,8 +647,8 @@ local before_origin_redirect = #request_history
 local upgraded_custom_body, upgraded_custom_err = http_custom_client:auth()
 assertEqual(upgraded_custom_err, nil, "same-host HTTPS upgrade authenticates")
 assertEqual(upgraded_custom_body.ok, true, "same-host HTTPS upgrade decodes the final body")
-assertEqual(request_history[before_origin_redirect + 1].headers["CF-Access-Client-Id"], "client-id-1",
-    "custom headers are sent to the configured HTTP origin")
+assertEqual(request_history[before_origin_redirect + 1].headers["CF-Access-Client-Id"], nil,
+    "custom headers are not sent over plain HTTP")
 assertEqual(request_history[before_origin_redirect + 2].headers["CF-Access-Client-Id"], nil,
     "custom headers are omitted after an origin-changing redirect")
 mock_http_queue = nil

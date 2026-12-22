@@ -1060,8 +1060,8 @@ local function onAction(page, action)
         local target = action.mode
         local detected = headersGate(settings.custom_headers)
         local current_mode = page.header_gate_mode or detected
-        if current_mode == target then return true end
         local has_headers = #sortedHeaderNames(settings.custom_headers) > 0
+        if current_mode == target and not (target == "none" and has_headers) then return true end
         local function remove_headers()
             plugin:clearCustomHeaders()
             G_reader_settings:flush()

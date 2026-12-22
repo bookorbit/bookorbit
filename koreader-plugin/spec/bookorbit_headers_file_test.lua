@@ -143,6 +143,9 @@ local function assertEqual(actual, expected, label)
 end
 
 assertEqual(HeadersFile.path(), "/tmp/bookorbit-headers-test/bookorbit_headers.txt", "file lives in the settings folder")
+assertEqual(HeadersFile.serverUrl("# Server: https://books.example.com/\nX-A: 1\n"),
+    "https://books.example.com/api/v1", "a server directive names the destination")
+assertEqual(HeadersFile.serverUrl("X-A: 1\n"), nil, "a file without a server directive has no destination")
 
 local parsed = HeadersFile.parse("# comment\r\n\n  CF-Access-Client-Id :  id-1  \r\nCF-Access-Client-Secret: secret\n")
 assertEqual(#parsed, 2, "comments and blank lines are skipped")

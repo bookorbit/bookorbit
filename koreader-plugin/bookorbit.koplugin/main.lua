@@ -320,9 +320,13 @@ function BookOrbit:headersForSignIn(server_url)
     local file_headers, file_fingerprint
     local text = BookOrbitHeadersFile.readText()
     if text ~= nil then
-        file_fingerprint = md5(text)
-        if settings.headers_file_fingerprint ~= file_fingerprint then
-            file_headers = BookOrbitHeadersFile.parse(text)
+        if BookOrbitHeadersFile.serverUrl(text) ~= server_url then
+            logger.warn("BookOrbit: ignoring headers file for another server")
+        else
+            file_fingerprint = md5(text)
+            if settings.headers_file_fingerprint ~= file_fingerprint then
+                file_headers = BookOrbitHeadersFile.parse(text)
+            end
         end
     end
     local headers = file_headers and BookOrbitHeadersFile.merge(base, file_headers) or base
@@ -383,6 +387,10 @@ function BookOrbit:applyHeadersFile(server_url)
             self.settings.headers_file_fingerprint = nil
             G_reader_settings:flush()
         end
+        return
+    end
+    if BookOrbitHeadersFile.serverUrl(text) ~= target_url then
+        logger.warn("BookOrbit: ignoring headers file for another server")
         return
     end
     local headers = BookOrbitHeadersFile.parse(text)

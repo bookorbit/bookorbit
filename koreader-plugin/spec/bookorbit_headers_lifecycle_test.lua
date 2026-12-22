@@ -19,6 +19,13 @@ local provision
 local BookOrbitHeadersFile = {
     path = function() return "/tmp/bookorbit_headers.txt" end,
     readText = function() return headers_text end,
+    serverUrl = function(text)
+        for line in tostring(text or ""):gmatch("[^\n]+") do
+            local url = line:match("^#%s*[Ss]erver%s*:%s*(%S+)%s*$")
+            if url then return url end
+        end
+        return nil
+    end,
     parse = function(text)
         local entries = {}
         for line in tostring(text or ""):gmatch("[^\n]+") do
@@ -117,14 +124,14 @@ local function newPlugin(values)
 end
 
 -- A headers file is left alone until a server address exists.
-headers_text = "X-Gate: file-value\n"
+headers_text = "# Server: https://a.example/api/v1\nX-Gate: file-value\n"
 local plugin = newPlugin({ server_url = nil, custom_headers = nil })
 plugin:applyHeadersFile()
-assertEqual(headers_text, "X-Gate: file-value\n", "no server leaves the headers file in place")
+assertEqual(headers_text, "# Server: https://a.example/api/v1\nX-Gate: file-value\n", "no server leaves the headers file in place")
 assertEqual(plugin.settings.custom_headers, nil, "no server imports no headers")
 
 -- Sign-in to another server previews its file headers without changing A's state.
-headers_text = "X-Gate: b-value\n"
+headers_text = "# Server: https://b.example/api/v1\nX-Gate: b-value\n"
 headers_removed = 0
 plugin = newPlugin({
     server_url = "https://a.example/api/v1",
@@ -137,7 +144,7 @@ local sign_in_headers = plugin:headersForSignIn("https://b.example/api/v1")
 assertEqual(sign_in_headers["X-Gate"], "b-value", "sign-in preview uses the headers file")
 assertEqual(plugin.settings.custom_headers["X-Gate"], "a-value", "sign-in preview keeps the saved server's headers")
 assertEqual(plugin.settings.custom_headers_server_url, "https://a.example/api/v1", "sign-in preview keeps the saved association")
-assertEqual(headers_text, "X-Gate: b-value\n", "sign-in preview does not remove the headers file")
+assertEqual(headers_text, "# Server: https://b.example/api/v1\nX-Gate: b-value\n", "sign-in preview does not remove the headers file")
 assertEqual(headers_removed, 0, "sign-in preview removes nothing")
 
 -- Committing a successful sign-in binds the preview and consumes the file once.
@@ -149,16 +156,28 @@ assertEqual(plugin.settings.custom_headers_server_url, "https://b.example/api/v1
 assertEqual(headers_text, nil, "successful sign-in removes the headers file")
 assertEqual(headers_removed, 1, "successful sign-in consumes the file once")
 assertEqual(plugin.settings.headers_file_fingerprint, nil, "successful import clears its fingerprint")
-assertEqual(fingerprint_at_headers_remove, md5("X-Gate: b-value\n"), "import persists its fingerprint before removing the file")
+assertEqual(fingerprint_at_headers_remove, md5("# Server: https://b.example/api/v1\nX-Gate: b-value\n"), "import persists its fingerprint before removing the file")
+
+-- A headers file naming another server is ignored and left in place.
+headers_text = "# Server: https://other.example/api/v1\nX-Gate: other-value\n"
+headers_removed = 0
+plugin = newPlugin({ server_url = "https://a.example/api/v1", custom_headers = nil })
+plugin:applyHeadersFile()
+assertEqual(plugin.settings.custom_headers, nil, "a file for another server is not imported")
+assertEqual(headers_text, "# Server: https://other.example/api/v1\nX-Gate: other-value\n",
+    "a file for another server is left in place")
+assertEqual(headers_removed, 0, "a file for another server is not removed")
+local mismatch_headers = plugin:headersForSignIn("https://a.example/api/v1")
+assertEqual(mismatch_headers, nil, "sign-in does not send a file for another server")
 
 -- A failed removal keeps the fingerprint and does not re-import the leftover file over later edits.
-headers_text = "X-Gate: original\n"
+headers_text = "# Server: https://a.example/api/v1\nX-Gate: original\n"
 headers_removed = 0
 headers_remove_ok = false
 plugin = newPlugin({ server_url = "https://a.example/api/v1", custom_headers = nil })
 plugin:applyHeadersFile()
 assertEqual(plugin.settings.custom_headers["X-Gate"], "original", "failed removal still keeps imported headers")
-local failed_fingerprint = md5("X-Gate: original\n")
+local failed_fingerprint = md5("# Server: https://a.example/api/v1\nX-Gate: original\n")
 assertEqual(plugin.settings.headers_file_fingerprint, failed_fingerprint, "failed removal keeps the fingerprint")
 plugin.settings.custom_headers["X-Gate"] = "edited"
 headers_remove_ok = true

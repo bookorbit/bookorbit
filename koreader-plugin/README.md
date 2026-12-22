@@ -40,7 +40,7 @@ Inside BookOrbit, the menu button (or a swipe down from the top edge, on any Boo
 
 If your BookOrbit server is behind Cloudflare Access, Pangolin or another zero-trust gateway, open Settings > Account > Custom headers. Pick a preset and fill in its fields, or add your own header names and values. Saved headers are sent only to the server address they were configured for, and changing the server address clears them.
 
-To avoid typing tokens on the device, copy a `bookorbit_headers.txt` file into KOReader's settings folder with one `Name: Value` pair per line and comments starting with `#`. It is imported on start, or at sign-in when no server is set yet, replacing saved headers with the same names, then removed.
+To avoid typing tokens on the device, copy a `bookorbit_headers.txt` file into KOReader's settings folder. It must start with a `# Server: https://books.example.com` line naming the server it belongs to, followed by one `Name: Value` pair per line; other comments start with `#`. It is imported on start, or at sign-in when no server is set yet, replacing saved headers with the same names, then removed. Files for another server are ignored and left in place.
 
 Interface size defaults to 1.05x when no preference is saved. Existing scale choices are preserved.
 

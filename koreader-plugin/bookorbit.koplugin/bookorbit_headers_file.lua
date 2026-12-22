@@ -17,6 +17,16 @@ function HeadersFile.path()
     return DataStorage:getSettingsDir() .. "/" .. FILE_NAME
 end
 
+-- Returns the normalized server named by a "# Server: URL" line, or nil.
+function HeadersFile.serverUrl(text)
+    if type(text) ~= "string" then return nil end
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+        local server = line:gsub("\r$", ""):match("^%s*#%s*[Ss]erver%s*:%s*(%S+)%s*$")
+        if server then return BookOrbitApi.normalizeServerUrl(server) end
+    end
+    return nil
+end
+
 -- Returns a list of { name, value } pairs in file order. Lines that fail
 -- validation are skipped with a warning rather than failing the whole file.
 function HeadersFile.parse(text)
