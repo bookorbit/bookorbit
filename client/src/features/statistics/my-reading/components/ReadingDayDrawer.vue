@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
-import { BookOpen, Headphones, Info, X } from '@lucide/vue'
+import { ArrowRight, BookOpen, Headphones, Info, X } from '@lucide/vue'
 import type { ReadingDayResponse } from '@bookorbit/types'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import StatisticsCover from '../../shared/components/StatisticsCover.vue'
@@ -73,6 +73,15 @@ function sittingSource(sitting: Sitting): string {
   return sitting.formats.length ? `${devices} · ${sitting.formats.join(', ')}` : devices
 }
 
+/** The Timeline narrows to one library at most, so only a single picked one goes along. */
+const timelineRoute = computed(() => {
+  const { libraryIds } = filters.value
+  return {
+    name: 'reading-timeline',
+    query: { day: selectedDay.value ?? undefined, ...(libraryIds.length === 1 ? { library: String(libraryIds[0]) } : {}) },
+  }
+})
+
 function handleOpenChange(value: boolean) {
   if (!value) close()
 }
@@ -105,6 +114,14 @@ function handleOpenChange(value: boolean) {
             <X class="size-4" aria-hidden="true" />
           </button>
         </div>
+        <RouterLink
+          v-if="data && total"
+          :to="timelineRoute"
+          class="text-primary focus-visible:outline-ring -mt-1.5 inline-flex items-center gap-1 justify-self-start rounded-sm text-[12.5px] font-semibold hover:underline focus-visible:outline-2"
+          @click="close"
+        >
+          {{ t('statistics.myReading.drawer.timeline') }}<ArrowRight class="size-3.5" aria-hidden="true" />
+        </RouterLink>
         <div v-if="data && total">
           <div class="flex h-2 gap-0.5 overflow-hidden rounded-[5px]" aria-hidden="true">
             <i class="block h-full" :style="{ width: `${(data.readingSeconds / total) * 100}%`, background: colors.accent }" />

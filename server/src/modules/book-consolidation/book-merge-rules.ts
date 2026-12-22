@@ -39,6 +39,7 @@ export const BOOK_MERGE_RULES: Readonly<Record<string, BookMergeRuleKind>> = {
   'user_book_status.book_id': 'reconcile',
   'reading_sessions.book_id': 'repoint',
   'reading_session_sync_cursors.book_id': 'repoint',
+  'reading_session_deletions.book_id': 'repoint',
   'audiobook_progress.book_id': 'follow-audio',
   'audiobook_up_next_items.book_id': 'repoint',
   'annotations.book_id': 'repoint',

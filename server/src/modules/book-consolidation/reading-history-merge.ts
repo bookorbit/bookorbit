@@ -8,6 +8,8 @@ export interface MergeAttempt {
   id: number;
   side: MergeSide;
   startedOn: string | null;
+  /** Travels with `startedOn`: whether it was taken from reading activity, and so may move with it. */
+  startInferred: boolean;
   endedOn: string | null;
   outcome: string | null;
   externalProvider: string | null;
@@ -28,6 +30,7 @@ export interface MergeStatusRow {
 export interface AttemptUpdate {
   id: number;
   startedOn?: string | null;
+  startInferred?: boolean;
   endedOn?: string | null;
   rating?: number | null;
   cawpile?: CawpileInput | null;
@@ -83,6 +86,16 @@ function minDate(a: string | null, b: string | null): string | null {
   if (a === null) return b;
   if (b === null) return a;
   return a < b ? a : b;
+}
+
+/** What the survivor has to change to start when the earlier of the two did. A start either read states is stated. */
+function earlierStart(survivor: MergeAttempt, loser: MergeAttempt): Pick<AttemptUpdate, 'startedOn' | 'startInferred'> {
+  const startedOn = minDate(survivor.startedOn, loser.startedOn);
+  const startInferred = startedOn !== null && [survivor, loser].every((attempt) => attempt.startedOn !== startedOn || attempt.startInferred);
+  return {
+    ...(startedOn === survivor.startedOn ? {} : { startedOn }),
+    ...(startInferred === survivor.startInferred ? {} : { startInferred }),
+  };
 }
 
 function maxDate(a: string | null, b: string | null): string | null {
@@ -159,8 +172,8 @@ export function planReadingHistoryMerge(input: {
   if (targetActive && sourceActive) {
     const survivor = startsEarlier(sourceActive, targetActive) ? sourceActive : targetActive;
     const loser = survivor === targetActive ? sourceActive : targetActive;
-    const startedOn = minDate(survivor.startedOn, loser.startedOn);
-    if (startedOn !== survivor.startedOn) plan.update(survivor.id, { startedOn });
+    const start = earlierStart(survivor, loser);
+    if (Object.keys(start).length > 0) plan.update(survivor.id, start);
     plan.fold(loser, survivor);
   }
 
@@ -225,10 +238,8 @@ function inheritRating(plan: PlanBuilder, survivor: MergeAttempt, loser: MergeAt
 function collapseCompleted(plan: PlanBuilder, a: MergeAttempt, b: MergeAttempt): void {
   const survivor = a.externalId !== null && b.externalId === null ? a : b.externalId !== null && a.externalId === null ? b : a.id > b.id ? a : b;
   const loser = survivor === a ? b : a;
-  const startedOn = minDate(survivor.startedOn, loser.startedOn);
   const endedOn = maxDate(survivor.endedOn, loser.endedOn);
-  const change: Omit<AttemptUpdate, 'id'> = {};
-  if (startedOn !== survivor.startedOn) change.startedOn = startedOn;
+  const change: Omit<AttemptUpdate, 'id'> = earlierStart(survivor, loser);
   if (endedOn !== survivor.endedOn) change.endedOn = endedOn;
   if (Object.keys(change).length > 0) plan.update(survivor.id, change);
   inheritRating(plan, survivor, loser);

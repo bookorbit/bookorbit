@@ -2259,5 +2259,83 @@
     "allowDefault": false,
     "useGuards": [],
     "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/reading-timeline/reading-timeline.controller.ts",
+    "className": "ReadingTimelineController",
+    "methodName": "calendar",
+    "httpMethod": "GET",
+    "path": "/reading-timeline/calendar",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/reading-timeline/reading-timeline.controller.ts",
+    "className": "ReadingTimelineController",
+    "methodName": "days",
+    "httpMethod": "GET",
+    "path": "/reading-timeline/days",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/reading-timeline/reading-timeline.controller.ts",
+    "className": "ReadingTimelineController",
+    "methodName": "day",
+    "httpMethod": "GET",
+    "path": "/reading-timeline/days/:day",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/reading-session/book-reading-session.controller.ts",
+    "className": "BookReadingSessionController",
+    "methodName": "updateSession",
+    "httpMethod": "PATCH",
+    "path": "/books/:bookId/sessions/:sessionId",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/reading-session/book-reading-session.controller.ts",
+    "className": "BookReadingSessionController",
+    "methodName": "moveSessions",
+    "httpMethod": "POST",
+    "path": "/books/:bookId/sessions/move",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/reading-session/book-reading-session.controller.ts",
+    "className": "BookReadingSessionController",
+    "methodName": "deleteSessions",
+    "httpMethod": "POST",
+    "path": "/books/:bookId/sessions/delete",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
   }
 ]

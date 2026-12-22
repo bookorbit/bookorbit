@@ -9,6 +9,7 @@ function attempt(side: MergeSide, overrides: Partial<MergeAttempt> = {}): MergeA
     id: nextId++,
     side,
     startedOn: null,
+    startInferred: false,
     endedOn: null,
     outcome: null,
     externalProvider: null,
@@ -62,6 +63,29 @@ describe('planReadingHistoryMerge', () => {
     expect(plan.clearExternalIds).toEqual([]);
     expect(plan.updates.find((update) => update.externalId !== undefined)).toBeUndefined();
     expect(plan.softDelete).toEqual([s.id]);
+  });
+
+  it.each([
+    ['states the start it takes from a read that states it', false, true, false],
+    ['infers the start it takes from a read that inferred it', true, false, true],
+  ])('%s', (_label, startInferred, survivorInferred, expected) => {
+    const k = attempt('target', { startedOn: '2024-01-01', startInferred, endedOn: '2024-01-20', outcome: 'completed' });
+    const s = attempt('source', { startedOn: '2024-01-05', startInferred: survivorInferred, endedOn: '2024-01-20', outcome: 'completed' });
+
+    const plan = planReadingHistoryMerge({ target: [k], source: [s], targetStatus: null, sourceStatus: null });
+
+    expect(plan.softDelete).toEqual([k.id]);
+    expect(plan.updates).toEqual([{ id: s.id, startedOn: '2024-01-01', startInferred: expected }]);
+  });
+
+  it('states a start both reads have when either states it', () => {
+    const k = attempt('target', { startedOn: '2024-01-01', startInferred: true });
+    const s = attempt('source', { startedOn: '2024-01-01' });
+
+    const plan = planReadingHistoryMerge({ target: [k], source: [s], targetStatus: null, sourceStatus: null });
+
+    expect(plan.softDelete).toEqual([s.id]);
+    expect(plan.updates).toEqual([{ id: k.id, startInferred: false }]);
   });
 
   it('treats an undated start as the later one', () => {

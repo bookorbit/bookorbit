@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { computed } from 'vue'
 import { setI18nLocale } from '@/i18n'
 import { formatBytes } from '@/lib/formatting'
-import { formatCompactNumber, formatDate, formatLanguageName, formatListParts, formatNumber } from './formatters'
+import { setClockFormat } from './clock-format'
+import { formatCompactNumber, formatDate, formatDateRange, formatLanguageName, formatListParts, formatNumber } from './formatters'
 
 describe('locale formatters', () => {
   afterEach(async () => {
@@ -71,5 +73,84 @@ describe('locale formatters', () => {
         .map((part) => part.value)
         .join(''),
     ).toBe('Comics en Novels')
+  })
+})
+
+describe('clock format', () => {
+  const midnight = new Date('2026-01-15T00:05:00Z')
+  const afternoon = new Date('2026-01-15T14:05:00Z')
+  const time: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }
+
+  afterEach(async () => {
+    setClockFormat(null)
+    vi.restoreAllMocks()
+    await setI18nLocale('en')
+  })
+
+  it.each([null, undefined, 'auto', '24H', 24])('leaves the clock to the interface language for %s', async (value) => {
+    setClockFormat(value)
+    await setI18nLocale('en')
+    expect(formatDate(afternoon, time)).toBe('2:05 PM')
+
+    await setI18nLocale('nl')
+    expect(formatDate(afternoon, time)).toBe('14:05')
+  })
+
+  it('writes a 24-hour clock whatever the interface language', () => {
+    setClockFormat('24h')
+    expect(formatDate(afternoon, time)).toBe('14:05')
+    expect(formatDate(afternoon, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })).toBe('Jan 15, 2026, 14:05')
+  })
+
+  it('writes midnight as 00:05, never 24:05', () => {
+    setClockFormat('24h')
+    expect(formatDate(midnight, time)).toBe('00:05')
+    expect(formatDate(midnight, { ...time, hour: '2-digit' })).toBe('00:05')
+  })
+
+  it('writes a 12-hour clock whatever the interface language', async () => {
+    await setI18nLocale('nl')
+    setClockFormat('12h')
+    expect(formatDate(afternoon, time)).toBe('2:05 p.m.')
+    expect(formatDate(midnight, time)).toBe('12:05 a.m.')
+  })
+
+  it('applies to both ends of a range', () => {
+    setClockFormat('24h')
+    expect(formatDateRange(midnight, afternoon, time)).toBe('00:05-14:05')
+  })
+
+  it.each(['12h', '24h'])('leaves dates without a time alone on %s', (value) => {
+    const automatic = formatDate(afternoon, { dateStyle: 'full', timeZone: 'UTC' })
+    const monthOnly = formatDate(afternoon, { month: 'long', timeZone: 'UTC' })
+    setClockFormat(value)
+    expect(formatDate(afternoon, { dateStyle: 'full', timeZone: 'UTC' })).toBe(automatic)
+    expect(formatDate(afternoon, { month: 'long', timeZone: 'UTC' })).toBe(monthOnly)
+  })
+
+  it('keeps a clock the caller fixed itself', () => {
+    setClockFormat('12h')
+    expect(formatDate(afternoon, { ...time, hourCycle: 'h23' })).toBe('14:05')
+    setClockFormat('24h')
+    expect(formatDate(afternoon, { ...time, hour12: true })).toBe('2:05 PM')
+  })
+
+  it('updates a time already on screen', () => {
+    const shown = computed(() => formatDate(afternoon, time))
+    expect(shown.value).toBe('2:05 PM')
+    setClockFormat('24h')
+    expect(shown.value).toBe('14:05')
+    setClockFormat(null)
+    expect(shown.value).toBe('2:05 PM')
+  })
+
+  it('keeps one formatter per clock and reuses it', () => {
+    const options: Intl.DateTimeFormatOptions = { ...time, second: '2-digit' }
+    const create = vi.spyOn(Intl, 'DateTimeFormat')
+    for (const value of [null, '24h', '12h', null, '24h', '12h']) {
+      setClockFormat(value)
+      formatDate(afternoon, options)
+    }
+    expect(create).toHaveBeenCalledTimes(3)
   })
 })

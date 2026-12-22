@@ -347,6 +347,7 @@ export class BookConsolidationRepository {
         userId: schema.readingAttempts.userId,
         bookId: schema.readingAttempts.bookId,
         startedOn: schema.readingAttempts.startedOn,
+        startInferred: schema.readingAttempts.startInferred,
         endedOn: schema.readingAttempts.endedOn,
         outcome: schema.readingAttempts.outcome,
         externalProvider: schema.readingAttempts.externalProvider,
@@ -364,6 +365,7 @@ export class BookConsolidationRepository {
       bookId: row.bookId!,
       side: row.bookId === targetBookId ? 'target' : 'source',
       startedOn: row.startedOn,
+      startInferred: row.startInferred,
       endedOn: row.endedOn,
       outcome: row.outcome,
       externalProvider: row.externalProvider,
@@ -446,6 +448,7 @@ export class BookConsolidationRepository {
     const s = sourceBookId;
 
     await tx.execute(sql`update reading_sessions set book_id = ${k} where book_id = ${s}`);
+    await tx.execute(sql`update reading_session_deletions set book_id = ${k} where book_id = ${s}`);
     await tx.execute(sql`
       update reading_session_sync_cursors c set book_id = ${k}
       where c.book_id = ${s} and not exists (

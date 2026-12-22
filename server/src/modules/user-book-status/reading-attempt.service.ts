@@ -342,6 +342,7 @@ export class ReadingAttemptService {
           userId: input.userId,
           bookId: input.bookId,
           startedOn: input.occurredOn,
+          startInferred: true,
           endedOn: input.occurredOn,
           outcome: 'completed',
           origin: input.origin,
@@ -354,6 +355,7 @@ export class ReadingAttemptService {
           userId: input.userId,
           bookId: input.bookId,
           startedOn: input.occurredOn,
+          startInferred: true,
           origin: input.origin,
         });
         changed = true;

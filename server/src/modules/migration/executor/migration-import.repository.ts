@@ -1,6 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AUDIO_FORMAT_LIST } from '@bookorbit/types';
-import { and, eq, gt, inArray, isNotNull, isNull, like, lt, or, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, inArray, isNotNull, isNull, like, lt, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { preserveOutgoingChapters } from '../../../db/preserve-audiobook-revision';
@@ -16,6 +16,7 @@ import {
   type EmbeddedSortTitle,
 } from '../../../db/book-sort-title';
 import { touchesPublishedDate, withIssueDetails } from '../../../common/utils/published-date-precision.utils';
+import { findDeletedSessionIds } from '../../../db/reading-session-edits';
 import * as schema from '../../../db/schema';
 import { SeriesIdentityService } from '../../../common/services/series-identity.service';
 import { SeriesMembershipService } from '../../../common/services/series-membership.service';
@@ -659,6 +660,7 @@ export class MigrationImportRepository {
     }
   }
 
+  /** Brings a source's sessions up to date, leaving alone those their reader changed or deleted here. */
   async syncImportedReadingSessions(params: {
     items: Array<typeof schema.readingSessions.$inferInsert>;
     userIds: number[];
@@ -679,6 +681,7 @@ export class MigrationImportRepository {
       durationSeconds: number;
       progressDelta: number | null;
       libraryId: number;
+      editedAt: Date | null;
     }> = [];
     for (const userBatch of chunk(targetUserIds, BATCH_CHUNK_SIZE)) {
       existing.push(
@@ -693,6 +696,7 @@ export class MigrationImportRepository {
             durationSeconds: schema.readingSessions.durationSeconds,
             progressDelta: schema.readingSessions.progressDelta,
             libraryId: schema.books.libraryId,
+            editedAt: schema.readingSessions.editedAt,
           })
           .from(schema.readingSessions)
           .innerJoin(schema.books, eq(schema.books.id, schema.readingSessions.bookId))
@@ -700,9 +704,25 @@ export class MigrationImportRepository {
       );
     }
 
-    const desiredKeys = new Set(params.items.map((item) => `${item.userId}:${item.sessionId}`));
+    const keptKeys = new Set(existing.filter((row) => row.editedAt !== null).map((row) => `${row.userId}:${row.sessionId}`));
+    const sessionIdsByUserId = new Map<number, string[]>();
+    for (const item of params.items) {
+      const sessionIds = sessionIdsByUserId.get(item.userId);
+      if (sessionIds) sessionIds.push(item.sessionId);
+      else sessionIdsByUserId.set(item.userId, [item.sessionId]);
+    }
+    for (const [userId, sessionIds] of sessionIdsByUserId) {
+      for (const batch of chunk(sessionIds, BATCH_CHUNK_SIZE)) {
+        for (const sessionId of await findDeletedSessionIds(this.db, userId, batch)) keptKeys.add(`${userId}:${sessionId}`);
+      }
+    }
+    const items = params.items.filter((item) => !keptKeys.has(`${item.userId}:${item.sessionId}`));
+
+    const desiredKeys = new Set(items.map((item) => `${item.userId}:${item.sessionId}`));
     const targetBookIdSet = new Set(targetBookIds);
-    const relevantExisting = existing.filter((row) => targetBookIdSet.has(row.bookId) || desiredKeys.has(`${row.userId}:${row.sessionId}`));
+    const relevantExisting = existing.filter(
+      (row) => row.editedAt === null && (targetBookIdSet.has(row.bookId) || desiredKeys.has(`${row.userId}:${row.sessionId}`)),
+    );
     const stale = relevantExisting.filter((row) => targetBookIdSet.has(row.bookId) && !desiredKeys.has(`${row.userId}:${row.sessionId}`));
     const timeZonesByUserId = await this.fetchTimeZonesByUserIds(targetUserIds);
     const affectedDaysByUserLibrary = new Map<string, { userId: number; libraryId: number; timeZone: string; days: Set<string> }>();
@@ -740,13 +760,13 @@ export class MigrationImportRepository {
         stale.map((row) => row.id),
         BATCH_CHUNK_SIZE,
       )) {
-        await this.db.delete(schema.readingSessions).where(inArray(schema.readingSessions.id, batch));
+        await this.db.delete(schema.readingSessions).where(and(inArray(schema.readingSessions.id, batch), isNull(schema.readingSessions.editedAt)));
       }
     }
 
-    const libraryIdsByBookId = await this.fetchLibraryIdsByBookIds(params.items.map((item) => item.bookId));
+    const libraryIdsByBookId = await this.fetchLibraryIdsByBookIds(items.map((item) => item.bookId));
 
-    for (const item of params.items) {
+    for (const item of items) {
       const libraryId = libraryIdsByBookId.get(item.bookId);
       if (!libraryId) continue;
       addAffectedDays({
@@ -759,7 +779,7 @@ export class MigrationImportRepository {
       });
     }
 
-    for (const batch of chunk(params.items, BATCH_CHUNK_SIZE)) {
+    for (const batch of chunk(items, BATCH_CHUNK_SIZE)) {
       await this.db
         .insert(schema.readingSessions)
         .values(batch)
@@ -777,7 +797,28 @@ export class MigrationImportRepository {
             progressDelta: sql`excluded.progress_delta`,
             endProgress: sql`excluded.end_progress`,
           },
+          setWhere: isNull(schema.readingSessions.editedAt),
         });
+      // An import can run for long, and its reader may have deleted one of these since they were checked.
+      await this.db.delete(schema.readingSessions).where(
+        and(
+          inArray(
+            schema.readingSessions.sessionId,
+            batch.map((item) => item.sessionId),
+          ),
+          exists(
+            this.db
+              .select({ id: schema.readingSessionDeletions.id })
+              .from(schema.readingSessionDeletions)
+              .where(
+                and(
+                  eq(schema.readingSessionDeletions.userId, schema.readingSessions.userId),
+                  eq(schema.readingSessionDeletions.sessionId, schema.readingSessions.sessionId),
+                ),
+              ),
+          ),
+        ),
+      );
     }
 
     for (const group of affectedDaysByUserLibrary.values()) {

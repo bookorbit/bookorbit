@@ -334,6 +334,15 @@ describe('UserService', () => {
     expect(userRepo.update).toHaveBeenCalledWith(5, { settings });
   });
 
+  it.each(['12h', '24h', null])('stores the clock choice %s as sent and leaves the reading stats alone', async (clockFormat) => {
+    userRepo.update.mockResolvedValue({ id: 5, settings: { timezone: 'America/Halifax', clockFormat } });
+
+    await service.updateMySettings(reqUser({ id: 5 }), { settings: { clockFormat } });
+
+    expect(userRepo.update).toHaveBeenCalledWith(5, { settings: { clockFormat } });
+    expect(userStatistics.rebuildDailyStatsForUser).not.toHaveBeenCalled();
+  });
+
   it('rebuilds daily reading stats when the timezone actually changes', async () => {
     userRepo.findSettingsById.mockResolvedValue({ timezone: 'UTC' });
     userRepo.update.mockResolvedValue({ id: 5, settings: { timezone: 'America/Halifax' } });

@@ -5,7 +5,7 @@ import { and, asc, eq, gte, isNull, like, lte } from 'drizzle-orm';
 
 import * as schema from '../src/db/schema';
 import { Permission } from '@bookorbit/types';
-import { buildSessionId, buildSessionIdPrefix, koreaderSessionDeviceKey } from '../src/common/utils/koreader-session-id.utils';
+import { buildSessionId, buildSessionIdPrefix } from '../src/common/utils/koreader-session-id.utils';
 import { KOREADER_SESSION_GAP_SECONDS, deriveKoreaderSessions, type KoreaderPageEvent } from '../src/modules/koreader/koreader-stats.util';
 import { APP_SETTING_KEYS } from '../src/common/constants/app-settings.constants';
 import { ReadingAttemptRepository } from '../src/modules/user-book-status/reading-attempt.repository';
@@ -529,15 +529,15 @@ describe('KOReader page stats derivation (e2e)', { timeout: 180_000 }, () => {
     return (await storedSessions()).filter((row) => row.startedAt.getTime() >= fromEpoch * 1000 && row.startedAt.getTime() < toEpoch * 1000);
   }
 
-  async function tombstonesFor(fromEpoch: number) {
+  async function deletionsFrom(fromEpoch: number) {
     return ctx.db
       .select({
-        deviceKey: schema.koreaderSessionTombstones.deviceKey,
-        startTime: schema.koreaderSessionTombstones.startTime,
-        endTime: schema.koreaderSessionTombstones.endTime,
+        sessionId: schema.readingSessionDeletions.sessionId,
+        startedAt: schema.readingSessionDeletions.startedAt,
+        endedAt: schema.readingSessionDeletions.endedAt,
       })
-      .from(schema.koreaderSessionTombstones)
-      .where(and(eq(schema.koreaderSessionTombstones.bookFileId, epub.bookFileId), gte(schema.koreaderSessionTombstones.startTime, fromEpoch)));
+      .from(schema.readingSessionDeletions)
+      .where(and(eq(schema.readingSessionDeletions.bookId, epub.bookId), gte(schema.readingSessionDeletions.startedAt, new Date(fromEpoch * 1000))));
   }
 
   it('keeps a deleted session deleted when the device reads on within the session gap', async () => {
@@ -549,9 +549,7 @@ describe('KOReader page stats derivation (e2e)', { timeout: 180_000 }, () => {
 
     await deleteSessionFromLog(derived!.id);
     expect(await sessionsBetween(base, base + 86_400)).toEqual([]);
-    expect(await tombstonesFor(base)).toEqual([
-      { deviceKey: koreaderSessionDeviceKey(DEVICE_ID), startTime: base, endTime: sitting.at(-1)!.startTime + sitting.at(-1)!.durationSeconds },
-    ]);
+    expect(await deletionsFrom(base)).toEqual([{ sessionId: derived!.sessionId, startedAt: derived!.startedAt, endedAt: derived!.endedAt }]);
 
     // Ten minutes after the deleted sitting ended: close enough that derivation used to merge the
     // stored events back in and re-insert the deleted session under its old id.

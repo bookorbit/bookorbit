@@ -44,6 +44,14 @@ const readingLogRoute = computed(() =>
   props.item.bookId === null ? null : { name: 'book-detail', params: { bookId: props.item.bookId }, query: { tab: 'reading-log' } },
 )
 
+/** Opens on the day the read began, running forwards to its end. A removed book has no sessions left, only its finish day. */
+const timelineRoute = computed(() => {
+  const { bookId, startedOn, endedOn } = props.item
+  if (bookId === null) return endedOn ? { name: 'reading-timeline', query: { day: endedOn } } : null
+  const day = startedOn ?? endedOn
+  return { name: 'reading-timeline', query: { book: String(bookId), order: 'oldest', ...(day ? { day } : {}) } }
+})
+
 // By read, not on mount: the side panel keeps this block when another cover is picked.
 watch(
   () => props.item.id,
@@ -125,6 +133,13 @@ function handleRetry() {
           class="inline-flex items-center gap-1 text-[11.5px] font-semibold text-primary hover:underline"
         >
           {{ t('readingHistory.notes.readingLog') }}<ArrowRight class="size-3" aria-hidden="true" />
+        </RouterLink>
+        <RouterLink
+          v-if="timelineRoute"
+          :to="timelineRoute"
+          class="inline-flex items-center gap-1 text-[11.5px] font-semibold text-primary hover:underline"
+        >
+          {{ t('readingHistory.notes.timeline') }}<ArrowRight class="size-3" aria-hidden="true" />
         </RouterLink>
       </div>
     </div>

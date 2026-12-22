@@ -56,6 +56,10 @@ const mockBookService = {
 const mockUserStatistics = { invalidateUser: vi.fn() };
 const mockKoreaderDevices = { describeSessionDevices: vi.fn() };
 
+const TX = { transaction: true };
+type Persist = (tx: typeof TX) => Promise<unknown[]>;
+const mockRelink = { recordChange: vi.fn((_scope: unknown, persist: Persist) => persist(TX).then(() => undefined)) };
+
 describe('ReadingSessionService', () => {
   let service: ReadingSessionService;
 
@@ -71,6 +75,7 @@ describe('ReadingSessionService', () => {
       { emit: vi.fn() } as never,
       mockUserStatistics as never,
       mockKoreaderDevices as never,
+      mockRelink as never,
     );
   });
 
@@ -241,7 +246,10 @@ describe('ReadingSessionService', () => {
 const mockRepoExtended = {
   saveSession: vi.fn(),
   listByBook: vi.fn(),
-  deleteSessionByBook: vi.fn(),
+  changeSession: vi.fn(),
+  moveSessions: vi.fn(),
+  deleteSessions: vi.fn(),
+  findBookSession: vi.fn(),
   findBookContext: vi.fn(),
   findLatestEndProgressBefore: vi.fn(),
   insertManualSession: vi.fn(),
@@ -250,6 +258,7 @@ const mockRepoExtended = {
 const mockBookServiceExtended = {
   verifyFileAccess: vi.fn(),
   verifyBookAccess: vi.fn(),
+  autoUpdateReadStatusForProgress: vi.fn(),
 };
 
 function makeServiceExtended() {
@@ -259,6 +268,7 @@ function makeServiceExtended() {
     { emit: vi.fn() } as never,
     mockUserStatistics as never,
     mockKoreaderDevices as never,
+    mockRelink as never,
   );
 }
 
@@ -387,6 +397,20 @@ describe('ReadingSessionService - listByBook', () => {
   });
 });
 
+const STORED = {
+  id: 555,
+  bookFileId: 42,
+  startedAt: '2026-04-15T10:00:00.000Z',
+  endedAt: '2026-04-15T10:45:00.000Z',
+  durationSeconds: 2700,
+  progressDelta: null,
+  endProgress: null,
+  format: 'epub',
+  source: 'manual' as const,
+  attemptId: 30,
+  sessionType: 'read' as const,
+};
+
 describe('ReadingSessionService - createManualSession', () => {
   const achievementEmit = vi.fn();
 
@@ -397,6 +421,7 @@ describe('ReadingSessionService - createManualSession', () => {
       { emit: achievementEmit } as never,
       mockUserStatistics as never,
       mockKoreaderDevices as never,
+      mockRelink as never,
     );
   }
 
@@ -406,6 +431,7 @@ describe('ReadingSessionService - createManualSession', () => {
     mockRepoExtended.findBookContext.mockResolvedValue({ libraryId: 3, files: [{ id: 42, format: 'epub' }] });
     mockRepoExtended.findLatestEndProgressBefore.mockResolvedValue(null);
     mockRepoExtended.insertManualSession.mockResolvedValue({ id: 555 });
+    mockRepoExtended.findBookSession.mockResolvedValue({ session: STORED, koreaderSessionId: null });
     vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   });
@@ -415,11 +441,11 @@ describe('ReadingSessionService - createManualSession', () => {
     const result = await svc.createManualSession(10, { startedAt: '2026-04-15T10:00:00.000Z', durationMinutes: 45 }, makeUser({ id: 5 }));
 
     expect(mockBookServiceExtended.verifyBookAccess).toHaveBeenCalledWith(10, expect.objectContaining({ id: 5 }));
+    expect(mockRelink.recordChange).toHaveBeenCalledWith({ userId: 5, bookId: 10, timeZone: 'UTC' }, expect.any(Function));
     expect(mockRepoExtended.insertManualSession).toHaveBeenCalledWith(
+      TX,
+      { userId: 5, bookId: 10, timeZone: 'UTC' },
       expect.objectContaining({
-        userId: 5,
-        bookId: 10,
-        libraryId: 3,
         bookFileId: 42,
         startedAt: new Date('2026-04-15T10:00:00.000Z'),
         endedAt: new Date('2026-04-15T10:45:00.000Z'),
@@ -428,38 +454,33 @@ describe('ReadingSessionService - createManualSession', () => {
         endProgress: null,
       }),
     );
-    const { sessionId } = mockRepoExtended.insertManualSession.mock.calls[0][0] as { sessionId: string };
+    const { sessionId } = mockRepoExtended.insertManualSession.mock.calls[0][2] as { sessionId: string };
     expect(sessionId.startsWith('manual:')).toBe(true);
-    expect(result).toMatchObject({ id: 555, bookFileId: 42, durationSeconds: 2700, format: 'epub', source: 'manual' });
-    expect(mockUserStatistics.invalidateUser).toHaveBeenCalledWith(5);
+    expect(mockRepoExtended.findBookSession).toHaveBeenCalledWith(5, 10, 555);
+    expect(result).toBe(STORED);
   });
 
   it('computes progressDelta from the latest prior endProgress', async () => {
     mockRepoExtended.findLatestEndProgressBefore.mockResolvedValue(40);
 
     const svc = makeManualService();
-    const result = await svc.createManualSession(
-      10,
-      { startedAt: '2026-04-15T10:00:00.000Z', durationMinutes: 30, endProgress: 55.5 },
-      makeUser({ id: 5 }),
-    );
+    await svc.createManualSession(10, { startedAt: '2026-04-15T10:00:00.000Z', durationMinutes: 30, endProgress: 55.5 }, makeUser({ id: 5 }));
 
     expect(mockRepoExtended.findLatestEndProgressBefore).toHaveBeenCalledWith(5, 10, new Date('2026-04-15T10:00:00.000Z'));
-    expect(result.progressDelta).toBe(15.5);
-    expect(result.endProgress).toBe(55.5);
+    expect(mockRepoExtended.insertManualSession).toHaveBeenCalledWith(
+      TX,
+      expect.anything(),
+      expect.objectContaining({ progressDelta: 15.5, endProgress: 55.5 }),
+    );
   });
 
   it('treats missing prior progress as zero', async () => {
     mockRepoExtended.findLatestEndProgressBefore.mockResolvedValue(null);
 
     const svc = makeManualService();
-    const result = await svc.createManualSession(
-      10,
-      { startedAt: '2026-04-15T10:00:00.000Z', durationMinutes: 30, endProgress: 20 },
-      makeUser({ id: 5 }),
-    );
+    await svc.createManualSession(10, { startedAt: '2026-04-15T10:00:00.000Z', durationMinutes: 30, endProgress: 20 }, makeUser({ id: 5 }));
 
-    expect(result.progressDelta).toBe(20);
+    expect(mockRepoExtended.insertManualSession).toHaveBeenCalledWith(TX, expect.anything(), expect.objectContaining({ progressDelta: 20 }));
   });
 
   it('skips the prior-progress lookup when endProgress is omitted', async () => {
@@ -495,14 +516,9 @@ describe('ReadingSessionService - createManualSession', () => {
     });
 
     const svc = makeManualService();
-    const result = await svc.createManualSession(
-      10,
-      { startedAt: '2026-04-15T10:00:00.000Z', durationMinutes: 30, format: 'PDF' },
-      makeUser({ id: 5 }),
-    );
+    await svc.createManualSession(10, { startedAt: '2026-04-15T10:00:00.000Z', durationMinutes: 30, format: 'PDF' }, makeUser({ id: 5 }));
 
-    expect(mockRepoExtended.insertManualSession).toHaveBeenCalledWith(expect.objectContaining({ bookFileId: 43 }));
-    expect(result.format).toBe('pdf');
+    expect(mockRepoExtended.insertManualSession).toHaveBeenCalledWith(TX, expect.anything(), expect.objectContaining({ bookFileId: 43 }));
   });
 
   it('leaves bookFileId null for multi-format books without a format hint', async () => {
@@ -515,11 +531,9 @@ describe('ReadingSessionService - createManualSession', () => {
     });
 
     const svc = makeManualService();
-    const result = await svc.createManualSession(10, { startedAt: '2026-04-15T10:00:00.000Z', durationMinutes: 30 }, makeUser({ id: 5 }));
+    await svc.createManualSession(10, { startedAt: '2026-04-15T10:00:00.000Z', durationMinutes: 30 }, makeUser({ id: 5 }));
 
-    expect(mockRepoExtended.insertManualSession).toHaveBeenCalledWith(expect.objectContaining({ bookFileId: null }));
-    expect(result.bookFileId).toBeNull();
-    expect(result.format).toBeNull();
+    expect(mockRepoExtended.insertManualSession).toHaveBeenCalledWith(TX, expect.anything(), expect.objectContaining({ bookFileId: null }));
   });
 
   it('throws NotFoundException when the book context is missing', async () => {
@@ -539,46 +553,94 @@ describe('ReadingSessionService - createManualSession', () => {
   });
 });
 
-describe('ReadingSessionService - deleteSessionByBook', () => {
+describe('ReadingSessionService - changing sessions', () => {
+  const START = '2026-04-10T20:00:00.000Z';
+  const future = () => new Date(Date.now() + 60_000).toISOString();
+  const reader = makeUser({ id: 5, settings: { timezone: 'America/Halifax' } });
+  const scope = { userId: 5, bookId: 10, timeZone: 'America/Halifax' };
+  const changed = { id: 555, sessionId: 'web-555', attemptId: 30, before: null, after: { startedAt: new Date(START), endedAt: new Date(START) } };
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockBookServiceExtended.verifyBookAccess.mockResolvedValue(undefined);
+    mockRepoExtended.changeSession.mockResolvedValue(changed);
+    mockRepoExtended.moveSessions.mockResolvedValue([changed]);
+    mockRepoExtended.deleteSessions.mockResolvedValue([changed]);
+    mockRepoExtended.findBookSession.mockResolvedValue({ session: STORED, koreaderSessionId: null });
+    mockKoreaderDevices.describeSessionDevices.mockResolvedValue(new Map());
     vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   });
 
-  it('throws NotFoundException when session not found', async () => {
-    mockRepoExtended.deleteSessionByBook.mockResolvedValue({ found: false });
+  const operations: [string, () => Promise<unknown>, ReturnType<typeof vi.fn>][] = [
+    ['updateSession', () => makeServiceExtended().updateSession(10, 555, { startedAt: START }, reader), mockRepoExtended.changeSession],
+    ['moveSessions', () => makeServiceExtended().moveSessions(10, { sessionIds: [555], startedAt: START }, reader), mockRepoExtended.moveSessions],
+    ['deleteSessions', () => makeServiceExtended().deleteSessions(10, [555], reader), mockRepoExtended.deleteSessions],
+  ];
 
-    const svc = makeServiceExtended();
-    await expect(svc.deleteSessionByBook(10, 99, makeUser())).rejects.toThrow(NotFoundException);
-  });
-
-  it('completes without error when session found', async () => {
-    mockRepoExtended.deleteSessionByBook.mockResolvedValue({ found: true });
-
-    const svc = makeServiceExtended();
-    await expect(svc.deleteSessionByBook(10, 5, makeUser())).resolves.toBeUndefined();
-    expect(mockUserStatistics.invalidateUser).toHaveBeenCalledWith(7);
-  });
-
-  it('rethrows when access check fails', async () => {
+  it.each(operations)('%s changes nothing on a book its caller cannot open', async (_name, operation, repoMethod) => {
     mockBookServiceExtended.verifyBookAccess.mockRejectedValueOnce(new ForbiddenException());
 
-    const svc = makeServiceExtended();
-    await expect(svc.deleteSessionByBook(10, 5, makeUser())).rejects.toThrow(ForbiddenException);
+    await expect(operation()).rejects.toThrow(ForbiddenException);
+    expect(mockRelink.recordChange).not.toHaveBeenCalled();
+    expect(repoMethod).not.toHaveBeenCalled();
   });
 
-  it('calls verifyBookAccess before calling repo', async () => {
-    mockRepoExtended.deleteSessionByBook.mockResolvedValue({ found: true });
-    const user = makeUser({ id: 5 });
+  it.each(operations)('%s answers 404 for a session that is not there, inside the transaction', async (_name, operation, repoMethod) => {
+    repoMethod.mockResolvedValue(null);
+
+    await expect(operation()).rejects.toThrow(NotFoundException);
+    expect(mockRelink.recordChange).toHaveBeenCalledWith(scope, expect.any(Function));
+    expect(repoMethod.mock.calls[0]!.slice(0, 2)).toEqual([TX, scope]);
+  });
+
+  it('updateSession hands over only what was sent, and null clears the progress', async () => {
+    const svc = makeServiceExtended();
+    await svc.updateSession(10, 555, { durationSeconds: 600 }, reader);
+    await svc.updateSession(10, 555, { startedAt: START, endProgress: null }, reader);
+
+    expect(mockRepoExtended.changeSession).toHaveBeenNthCalledWith(1, TX, scope, 555, {
+      startedAt: undefined,
+      durationSeconds: 600,
+      endProgress: undefined,
+    });
+    expect(mockRepoExtended.changeSession).toHaveBeenNthCalledWith(2, TX, scope, 555, {
+      startedAt: new Date(START),
+      durationSeconds: undefined,
+      endProgress: null,
+    });
+  });
+
+  it('updateSession names the device of a KOReader session', async () => {
+    const device = { deviceId: 'phone-1', model: 'husky', name: 'Pixel' };
+    mockRepoExtended.findBookSession.mockResolvedValue({ session: { ...STORED, source: 'koreader' }, koreaderSessionId: 'kor:v2-aaaa:42:1' });
+    mockKoreaderDevices.describeSessionDevices.mockResolvedValue(new Map([['kor:v2-aaaa:42:1', device]]));
+
+    await expect(makeServiceExtended().updateSession(10, 555, { startedAt: START }, reader)).resolves.toMatchObject({ id: 555, device });
+    expect(mockKoreaderDevices.describeSessionDevices).toHaveBeenCalledWith(5, ['kor:v2-aaaa:42:1']);
+  });
+
+  it('refuses a start in the future before anything is written', async () => {
     const svc = makeServiceExtended();
 
-    await svc.deleteSessionByBook(10, 5, user);
+    await expect(svc.updateSession(10, 555, { startedAt: future() }, reader)).rejects.toThrow(BadRequestException);
+    await expect(svc.moveSessions(10, { sessionIds: [555], startedAt: future() }, reader)).rejects.toThrow(BadRequestException);
+    expect(mockRelink.recordChange).not.toHaveBeenCalled();
+  });
 
-    const bookAccessOrder = mockBookServiceExtended.verifyBookAccess.mock.invocationCallOrder[0];
-    const repoOrder = mockRepoExtended.deleteSessionByBook.mock.invocationCallOrder[0];
-    expect(bookAccessOrder).toBeLessThan(repoOrder);
+  it('refuses a move that takes a later session of the sitting into the future', async () => {
+    const ahead = new Date(Date.now() + 60_000);
+    mockRepoExtended.moveSessions.mockResolvedValue([changed, { ...changed, id: 556, after: { startedAt: ahead, endedAt: ahead } }]);
+
+    await expect(makeServiceExtended().moveSessions(10, { sessionIds: [555, 556], startedAt: START }, reader)).rejects.toThrow(BadRequestException);
+  });
+
+  it('never touches the read status', async () => {
+    const svc = makeServiceExtended();
+    await svc.updateSession(10, 555, { endProgress: 100 }, reader);
+    await svc.deleteSessions(10, [555], reader);
+
+    expect(mockBookServiceExtended.autoUpdateReadStatusForProgress).not.toHaveBeenCalled();
   });
 });
 
@@ -611,6 +673,7 @@ describe('ReadingSessionService - read status activity', () => {
       { emit: vi.fn() } as never,
       { invalidateUser: vi.fn() } as never,
       mockKoreaderDevices as never,
+      mockRelink as never,
     );
   });
 

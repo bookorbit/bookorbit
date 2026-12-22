@@ -738,6 +738,23 @@ describe('UserStatisticsService', () => {
       expect(repo.getReadingRhythmCells).toHaveBeenCalledTimes(3);
     });
 
+    it('knows whose daily totals are being rebuilt, until the last rebuild of them ends', async () => {
+      const ends: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+      const rebuild = () =>
+        new Promise((resolve, reject) => ends.push({ resolve: () => resolve({ deleted: 0, inserted: 0, libraries: 0 }), reject }));
+      const repo = { ...rhythmRepo(), rebuildDailyStatsForUser: vi.fn(rebuild) };
+      const service = new UserStatisticsService(repo as any, new ReadingAttemptEventsService(), libraryScopeStub as never);
+      const [first, second] = [service.rebuildDailyStatsForUser(1, 'America/Halifax'), service.rebuildDailyStatsForUser(1, 'UTC')];
+      expect([1, 2].map((userId) => service.isRebuildingDailyStats(userId))).toEqual([true, false]);
+
+      ends[0]!.reject(new Error('gone'));
+      await expect(first).rejects.toThrow('gone');
+      expect(service.isRebuildingDailyStats(1)).toBe(true);
+      ends[1]!.resolve();
+      await second;
+      expect(service.isRebuildingDailyStats(1)).toBe(false);
+    });
+
     it('drops only the rebuilt user from the statistics cache', async () => {
       const repo = { ...rhythmRepo(), rebuildDailyStatsForUser: vi.fn().mockResolvedValue({ deleted: 4, inserted: 2, libraries: 1 }) };
       const service = new UserStatisticsService(repo as any, new ReadingAttemptEventsService(), libraryScopeStub as never);

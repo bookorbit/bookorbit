@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, min, notLike, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, min, ne, notLike, or, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import type {
@@ -15,19 +15,49 @@ import {
   aggregateReadingSessionDailyStats,
   getDayRangeForDateKeys,
   getReadingSessionDayKeys,
+  settleReadingDailyStats,
   splitReadingSessionByDay,
   type ReadingDailyStatsSegment,
 } from '../../common/utils/reading-daily-stats.utils';
-import { parseKoreaderSessionId } from '../../common/utils/koreader-session-id.utils';
 import { resolveTimeZone, toDateKeyInTimeZone } from '../../common/utils/timezone.utils';
 import { DB } from '../../db';
 import { bookLastReadSql } from '../../db/book-last-read';
+import {
+  findDeletedSessionIds,
+  findReaderChangedSessions,
+  lockKoreaderStats,
+  readingSessionEditMark,
+  recordSessionDeletions,
+} from '../../db/reading-session-edits';
 import { readingSessionFormatSql } from '../../db/reading-session-format';
 import * as schema from '../../db/schema';
-import { bookFiles, books, koreaderSessionTombstones, readingSessionSyncCursors, readingSessions, userReadingDailyStats } from '../../db/schema';
+import { bookFiles, books, readingSessionSyncCursors, readingSessions, userReadingDailyStats, type ReadingSession } from '../../db/schema';
+import type { ReaderChangedSession } from '../user-book-status/reading-session-relink.service';
 
 type Db = NodePgDatabase<typeof schema>;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+type BookSessionRow = Pick<
+  ReadingSession,
+  | 'id'
+  | 'bookFileId'
+  | 'startedAt'
+  | 'endedAt'
+  | 'durationSeconds'
+  | 'progressDelta'
+  | 'endProgress'
+  | 'source'
+  | 'attemptId'
+  | 'sessionType'
+  | 'sessionId'
+> & { format: string | null };
+
+/** The book whose sessions a reader changes, and the zone their days are counted in. */
+export interface ReaderSessionScope {
+  userId: number;
+  bookId: number;
+  timeZone: string;
+}
 
 export interface BookReadingSessionPage extends BookReadingSessionListResponse {
   /** Stored session id of each listed KOReader session, by row id. Internal: never sent to clients. */
@@ -41,6 +71,55 @@ const MIN_READING_SESSION_SECONDS = 10;
 function toReadingSessionType(value: string | null | undefined): ReadingSessionType {
   return (READING_SESSION_TYPES as readonly string[]).includes(value ?? '') ? (value as ReadingSessionType) : 'read';
 }
+
+function bookSessionColumns() {
+  return {
+    id: readingSessions.id,
+    bookFileId: readingSessions.bookFileId,
+    startedAt: readingSessions.startedAt,
+    endedAt: readingSessions.endedAt,
+    durationSeconds: readingSessions.durationSeconds,
+    progressDelta: readingSessions.progressDelta,
+    endProgress: readingSessions.endProgress,
+    format: sql<string | null>`nullif(${readingSessionFormatSql()}, '')`,
+    source: readingSessions.source,
+    attemptId: readingSessions.attemptId,
+    sessionType: readingSessions.sessionType,
+    sessionId: readingSessions.sessionId,
+  };
+}
+
+function toBookReadingSession(row: BookSessionRow): BookReadingSession {
+  return {
+    id: row.id,
+    bookFileId: row.bookFileId ?? null,
+    startedAt: row.startedAt.toISOString(),
+    endedAt: row.endedAt.toISOString(),
+    durationSeconds: row.durationSeconds,
+    progressDelta: row.progressDelta ?? null,
+    endProgress: row.endProgress ?? null,
+    format: row.format ?? null,
+    source: row.source ?? null,
+    attemptId: row.attemptId ?? null,
+    sessionType: toReadingSessionType(row.sessionType),
+  };
+}
+
+/** Percent points between two places in a book, as the reading log stores a gain. */
+export function progressGain(from: number, to: number): number {
+  return Math.round(Math.max(-100, Math.min(100, to - from)) * 100) / 100;
+}
+
+function toReaderChange(session: ReadingSession, after: { startedAt: Date; endedAt: Date } | null): ReaderChangedSession {
+  return {
+    id: session.id,
+    sessionId: session.sessionId,
+    attemptId: session.attemptId,
+    before: { startedAt: session.startedAt, endedAt: session.endedAt },
+    after: after && { startedAt: after.startedAt, endedAt: after.endedAt },
+  };
+}
+
 const ESTIMATE_CLEANUP_PAGE_SIZE = 500;
 const CLEANUP_DAILY_STATS_MAX_SPAN_DAYS = 31;
 // Cumulative device counters tick in whole minutes, so less than one tick left is rounding, not reading.
@@ -98,7 +177,7 @@ export type SaveReadingSessionResult =
   | { kind: 'superseded'; addedSeconds: number }
   | {
       kind: 'skipped';
-      reason: 'duration_below_minimum' | 'book_file_not_found' | 'duplicate_session_id';
+      reason: 'duration_below_minimum' | 'book_file_not_found' | 'duplicate_session_id' | 'changed_by_reader' | 'deleted_by_reader';
     };
 
 export type RecordCumulativeReadingSessionResult =
@@ -130,10 +209,7 @@ export interface RecordCumulativeReadingSessionParams {
   timeZone: string;
 }
 
-export interface InsertManualSessionParams {
-  userId: number;
-  bookId: number;
-  libraryId: number;
+export interface ManualSession {
   bookFileId: number | null;
   sessionId: string;
   startedAt: Date;
@@ -141,7 +217,6 @@ export interface InsertManualSessionParams {
   durationSeconds: number;
   progressDelta: number | null;
   endProgress: number | null;
-  timeZone: string;
 }
 
 @Injectable()
@@ -218,36 +293,28 @@ export class ReadingSessionRepository {
         // identical write: an equal or smaller duration is still a no-op, so a stale retry can
         // never shrink a session.
         const [existing] = await tx
-          .select({
-            id: readingSessions.id,
-            durationSeconds: readingSessions.durationSeconds,
-            progressDelta: readingSessions.progressDelta,
-          })
+          .select()
           .from(readingSessions)
           .where(and(eq(readingSessions.userId, userId), eq(readingSessions.sessionId, sessionId)))
-          .limit(1);
+          .limit(1)
+          .for('update');
 
-        if (!existing || durationSeconds <= existing.durationSeconds) {
+        if (existing?.editedAt) {
+          result = { kind: 'skipped', reason: 'changed_by_reader' };
+        } else if (!existing || durationSeconds <= existing.durationSeconds) {
           result = { kind: 'skipped', reason: 'duplicate_session_id' };
         } else {
-          const addedSeconds = durationSeconds - existing.durationSeconds;
-          const addedProgress = progressDelta === null ? null : progressDelta - (existing.progressDelta ?? 0);
+          const next = { endedAt, durationSeconds, progressDelta, endProgress };
+          await tx.update(readingSessions).set(next).where(eq(readingSessions.id, existing.id));
+          // A later end spreads the whole session differently over its days, not only what was added.
+          await this.settleSessionDays(tx, { userId, bookId: existing.bookId, timeZone }, [existing], [{ ...existing, ...next }]);
 
-          await tx.update(readingSessions).set({ endedAt, durationSeconds, progressDelta, endProgress }).where(eq(readingSessions.id, existing.id));
-
-          // Daily stats accumulate, so only add the portion beyond the checkpoint.
-          await this.upsertDailyStats(tx, {
-            userId,
-            libraryId,
-            startedAt,
-            endedAt,
-            durationSeconds: addedSeconds,
-            progressDelta: addedProgress,
-            timeZone,
-          });
-
-          result = { kind: 'superseded', addedSeconds };
+          result = { kind: 'superseded', addedSeconds: durationSeconds - existing.durationSeconds };
         }
+      } else if ((await findDeletedSessionIds(tx, userId, [sessionId])).size > 0) {
+        // Checked after the insert, which waits for a delete of the same session still in flight.
+        await tx.delete(readingSessions).where(eq(readingSessions.id, inserted[0]!.id));
+        result = { kind: 'skipped', reason: 'deleted_by_reader' };
       } else {
         result = { kind: 'saved' };
         await this.upsertDailyStats(tx, { userId, libraryId, startedAt, endedAt, durationSeconds, progressDelta, timeZone });
@@ -350,12 +417,26 @@ export class ReadingSessionRepository {
             eq(readingSessions.source, params.source),
             eq(readingSessions.sourceDeviceKey, params.sourceDeviceKey),
             notLike(readingSessions.sessionId, `${params.sessionIdPrefix}%`),
+            isNull(readingSessions.editedAt),
             lt(readingSessions.startedAt, params.endedAt),
             gt(readingSessions.endedAt, cursor.lastModified),
           ),
         );
+      // Without these, the counter would bring back the time of a session its reader deleted or shortened.
+      const changedByReader = await findReaderChangedSessions(tx, {
+        userId: params.userId,
+        bookId: params.bookId,
+        source: params.source,
+        from: cursor.lastModified,
+        to: params.endedAt,
+      });
+      const changedSeconds = changedByReader
+        .filter((session) => session.sourceDeviceKey === params.sourceDeviceKey && !session.sessionId.startsWith(params.sessionIdPrefix))
+        .reduce((total, session) => {
+          return total + measuredShareOfWindow({ ...session, seconds: session.durationSeconds }, cursor.lastModified, params.endedAt);
+        }, 0);
 
-      const durationSeconds = counterSeconds - (measured?.seconds ?? 0);
+      const durationSeconds = counterSeconds - (measured?.seconds ?? 0) - changedSeconds;
       if (durationSeconds < SYNC_COUNTER_RESOLUTION_SECONDS) {
         await this.updateSyncCursor(tx, params, cursor.generation);
         return { kind: 'skipped', reason: 'measured_session_present' };
@@ -413,31 +494,14 @@ export class ReadingSessionRepository {
     });
   }
 
-  async insertManualSession(params: InsertManualSessionParams): Promise<{ id: number; attemptId: number | null }> {
-    const { userId, bookId, libraryId, bookFileId, sessionId, startedAt, endedAt, durationSeconds, progressDelta, endProgress, timeZone } = params;
-
-    return this.db.transaction(async (tx) => {
-      const [inserted] = await tx
-        .insert(readingSessions)
-        .values({
-          userId,
-          bookId,
-          bookFileId,
-          attemptId: sql`(select id from reading_attempts where user_id = ${userId} and book_id = ${bookId} and outcome is null and deleted_at is null limit 1)`,
-          sessionId,
-          source: 'manual',
-          startedAt,
-          endedAt,
-          durationSeconds,
-          progressDelta,
-          endProgress,
-        })
-        .returning({ id: readingSessions.id, attemptId: readingSessions.attemptId });
-
-      await this.upsertDailyStats(tx, { userId, libraryId, startedAt, endedAt, durationSeconds, progressDelta, timeZone });
-
-      return { id: inserted.id, attemptId: inserted.attemptId ?? null };
-    });
+  /** Adds a session its reader entered. The read it belongs to is worked out afterwards, from its date. */
+  async insertManualSession(tx: Tx, scope: ReaderSessionScope, session: ManualSession): Promise<ReaderChangedSession> {
+    const [inserted] = await tx
+      .insert(readingSessions)
+      .values({ ...session, userId: scope.userId, bookId: scope.bookId, source: 'manual' })
+      .returning();
+    await this.settleReaderChange(tx, scope, [], [inserted!]);
+    return { ...toReaderChange(inserted!, session), before: null };
   }
 
   async findBookContext(bookId: number): Promise<{ libraryId: number; files: { id: number; format: string | null }[] } | null> {
@@ -452,8 +516,14 @@ export class ReadingSessionRepository {
     return { libraryId: bookRow.libraryId, files };
   }
 
-  async findLatestEndProgressBefore(userId: number, bookId: number, before: Date): Promise<number | null> {
-    const [row] = await this.db
+  async findLatestEndProgressBefore(
+    userId: number,
+    bookId: number,
+    before: Date,
+    executor: Pick<Db, 'select'> = this.db,
+    exceptId?: number,
+  ): Promise<number | null> {
+    const [row] = await executor
       .select({ endProgress: readingSessions.endProgress })
       .from(readingSessions)
       .where(
@@ -462,6 +532,7 @@ export class ReadingSessionRepository {
           eq(readingSessions.bookId, bookId),
           lt(readingSessions.startedAt, before),
           isNotNull(readingSessions.endProgress),
+          exceptId === undefined ? undefined : ne(readingSessions.id, exceptId),
         ),
       )
       .orderBy(desc(readingSessions.startedAt))
@@ -521,20 +592,7 @@ export class ReadingSessionRepository {
 
     const [rows, countRows, statsRows, summaryRows, sourceRows, latestEndProgress] = await Promise.all([
       this.db
-        .select({
-          id: readingSessions.id,
-          bookFileId: readingSessions.bookFileId,
-          startedAt: readingSessions.startedAt,
-          endedAt: readingSessions.endedAt,
-          durationSeconds: readingSessions.durationSeconds,
-          progressDelta: readingSessions.progressDelta,
-          endProgress: readingSessions.endProgress,
-          format: sql<string | null>`nullif(${readingSessionFormatSql()}, '')`,
-          source: readingSessions.source,
-          attemptId: readingSessions.attemptId,
-          sessionType: readingSessions.sessionType,
-          sessionId: readingSessions.sessionId,
-        })
+        .select(bookSessionColumns())
         .from(readingSessions)
         .leftJoin(bookFiles, eq(bookFiles.id, readingSessions.bookFileId))
         .where(whereClause)
@@ -660,64 +718,259 @@ export class ReadingSessionRepository {
       backtrackCount,
     };
 
-    const items: BookReadingSession[] = rows.map((r) => ({
-      id: r.id,
-      bookFileId: r.bookFileId ?? null,
-      startedAt: (r.startedAt as Date).toISOString(),
-      endedAt: (r.endedAt as Date).toISOString(),
-      durationSeconds: r.durationSeconds,
-      progressDelta: r.progressDelta ?? null,
-      endProgress: r.endProgress ?? null,
-      format: r.format ?? null,
-      source: r.source ?? null,
-      attemptId: r.attemptId ?? null,
-      sessionType: toReadingSessionType(r.sessionType),
-    }));
+    const items = rows.map(toBookReadingSession);
 
     const koreaderSessionIds = new Map(rows.filter((r) => r.source === 'koreader').map((r) => [r.id, r.sessionId]));
 
     return { items, total, page, pageSize, stats, koreaderSessionIds };
   }
 
-  async deleteSessionByBook(userId: number, bookId: number, sessionId: number, timeZone = 'UTC'): Promise<{ found: boolean }> {
-    return this.db.transaction(async (tx) => {
-      const [row] = await tx
+  /**
+   * Changes one session for its reader. Returns null when it is not theirs or not on this book, and
+   * writes nothing when the values are the ones it already has.
+   */
+  async changeSession(
+    tx: Tx,
+    scope: ReaderSessionScope,
+    id: number,
+    change: { startedAt?: Date; durationSeconds?: number; endProgress?: number | null },
+  ): Promise<ReaderChangedSession | null> {
+    const [current] = await this.lockReaderSessions(tx, scope, [id]);
+    if (!current) return null;
+
+    const startedAt = change.startedAt ?? current.startedAt;
+    const durationSeconds = change.durationSeconds ?? current.durationSeconds;
+    const endedAt =
+      durationSeconds === current.durationSeconds
+        ? new Date(current.endedAt.getTime() + startedAt.getTime() - current.startedAt.getTime())
+        : new Date(startedAt.getTime() + durationSeconds * 1000);
+    const endProgress = change.endProgress === undefined ? current.endProgress : change.endProgress;
+    const progressDelta = await this.gainAfterChange(tx, scope, current, { startedAt, endProgress });
+
+    const unchanged =
+      startedAt.getTime() === current.startedAt.getTime() && durationSeconds === current.durationSeconds && endProgress === current.endProgress;
+    if (!unchanged) {
+      await tx
+        .update(readingSessions)
+        .set({ startedAt, endedAt, durationSeconds, endProgress, progressDelta, ...readingSessionEditMark() })
+        .where(eq(readingSessions.id, id));
+      await this.settleReaderChange(tx, scope, [current], [{ ...current, startedAt, endedAt, durationSeconds, endProgress, progressDelta }]);
+    }
+    return toReaderChange(current, { startedAt, endedAt });
+  }
+
+  /**
+   * Moves sessions together so the earliest starts at `startedAt`, all or none. Returns null when one
+   * of them is not theirs, not on this book or already gone.
+   */
+  async moveSessions(tx: Tx, scope: ReaderSessionScope, ids: number[], startedAt: Date): Promise<ReaderChangedSession[] | null> {
+    const current = await this.lockReaderSessions(tx, scope, ids);
+    if (current.length !== ids.length) return null;
+
+    const shiftMs = startedAt.getTime() - current[0]!.startedAt.getTime();
+    if (shiftMs === 0) return [];
+    const shift = sql`make_interval(secs => ${shiftMs / 1000}::double precision)`;
+    await tx
+      .update(readingSessions)
+      .set({
+        startedAt: sql`${readingSessions.startedAt} + ${shift}`,
+        endedAt: sql`${readingSessions.endedAt} + ${shift}`,
+        ...readingSessionEditMark(),
+      })
+      .where(inArray(readingSessions.id, ids));
+    const moved = current.map((session) => ({
+      ...session,
+      startedAt: new Date(session.startedAt.getTime() + shiftMs),
+      endedAt: new Date(session.endedAt.getTime() + shiftMs),
+    }));
+    for (const session of moved) {
+      const progressDelta = await this.gainAfterChange(tx, scope, session, session);
+      if (progressDelta === session.progressDelta) continue;
+      session.progressDelta = progressDelta;
+      await tx.update(readingSessions).set({ progressDelta }).where(eq(readingSessions.id, session.id));
+    }
+    await this.settleReaderChange(tx, scope, current, moved);
+    return current.map((session, index) => toReaderChange(session, moved[index]!));
+  }
+
+  /** Deletes sessions for their reader, all or none. Returns null when one is not theirs, not on this book or already gone. */
+  async deleteSessions(tx: Tx, scope: ReaderSessionScope, ids: number[]): Promise<ReaderChangedSession[] | null> {
+    const current = await this.lockReaderSessions(tx, scope, ids);
+    if (current.length !== ids.length) return null;
+
+    // Whatever recorded a session can send it again, so the deletion is written down before the row goes.
+    await recordSessionDeletions(tx, current);
+    await tx.delete(readingSessions).where(inArray(readingSessions.id, ids));
+    await this.settleReaderChange(tx, scope, current, []);
+    return current.map((session) => toReaderChange(session, null));
+  }
+
+  async findBookSession(
+    userId: number,
+    bookId: number,
+    id: number,
+  ): Promise<{ session: BookReadingSession; koreaderSessionId: string | null } | null> {
+    const [row] = await this.db
+      .select(bookSessionColumns())
+      .from(readingSessions)
+      .leftJoin(bookFiles, eq(bookFiles.id, readingSessions.bookFileId))
+      .where(and(eq(readingSessions.id, id), eq(readingSessions.userId, userId), eq(readingSessions.bookId, bookId)))
+      .limit(1);
+    return row ? { session: toBookReadingSession(row), koreaderSessionId: row.source === 'koreader' ? row.sessionId : null } : null;
+  }
+
+  /** The reader's sessions on this book, earliest first, held against every sync that could rewrite them. */
+  private async lockReaderSessions(tx: Tx, scope: ReaderSessionScope, ids: number[]) {
+    const own = and(eq(readingSessions.userId, scope.userId), eq(readingSessions.bookId, scope.bookId), inArray(readingSessions.id, ids));
+    const sources = await tx
+      .select({ source: readingSessions.source, bookFileId: readingSessions.bookFileId, sourceDeviceKey: readingSessions.sourceDeviceKey })
+      .from(readingSessions)
+      .where(own);
+    const koreaderFileIds = new Set(sources.flatMap((row) => (row.source === 'koreader' && row.bookFileId !== null ? [row.bookFileId] : [])));
+    for (const bookFileId of [...koreaderFileIds].sort((a, b) => a - b)) await lockKoreaderStats(tx, scope.userId, bookFileId);
+    const deviceKeys = new Set(sources.flatMap((row) => (row.sourceDeviceKey === null ? [] : [row.sourceDeviceKey])));
+    for (const deviceKey of [...deviceKeys].sort()) await this.lockSyncSource(tx, scope.userId, scope.bookId, deviceKey);
+
+    return tx.select().from(readingSessions).where(own).orderBy(asc(readingSessions.startedAt), asc(readingSessions.id)).for('update');
+  }
+
+  /**
+   * What a session gained once it is changed. One a device measured keeps the place it began at. One
+   * entered by hand begins where the session before it ended, which depends on when it was.
+   */
+  private async gainAfterChange(
+    tx: Tx,
+    scope: ReaderSessionScope,
+    session: Pick<ReadingSession, 'id' | 'source' | 'endProgress' | 'progressDelta'>,
+    next: { startedAt: Date; endProgress: number | null },
+  ): Promise<number | null> {
+    if (next.endProgress === null) return null;
+    if (session.source !== 'manual') {
+      if (next.endProgress === session.endProgress) return session.progressDelta;
+      if (session.endProgress !== null && session.progressDelta !== null) {
+        return progressGain(session.endProgress - session.progressDelta, next.endProgress);
+      }
+    }
+    return progressGain((await this.findLatestEndProgressBefore(scope.userId, scope.bookId, next.startedAt, tx, session.id)) ?? 0, next.endProgress);
+  }
+
+  /** Brings what is counted from the changed sessions up to date: later hand-entered gains, then the days they touch. */
+  private async settleReaderChange(tx: Tx, scope: ReaderSessionScope, before: ReadingSession[], after: ReadingSession[]): Promise<void> {
+    const followers = await this.settleFollowingGains(
+      tx,
+      scope,
+      [...before, ...after].map((session) => session.startedAt),
+    );
+    await this.settleSessionDays(tx, scope, [...before, ...followers.before], [...after, ...followers.after]);
+  }
+
+  /** Recomputes the hand-entered gains that began where a session at one of these starts ended; returns the sessions that changed. */
+  private async settleFollowingGains(
+    tx: Tx,
+    scope: ReaderSessionScope,
+    starts: Date[],
+  ): Promise<{ before: ReadingSession[]; after: ReadingSession[] }> {
+    const followers = new Map<number, ReadingSession>();
+    for (const at of new Set(starts.map((start) => start.getTime()))) {
+      const follower = await this.findNextWithProgress(tx, scope, new Date(at));
+      if (follower?.source === 'manual') followers.set(follower.id, follower);
+    }
+    const settled = { before: [] as ReadingSession[], after: [] as ReadingSession[] };
+    for (const follower of followers.values()) {
+      const progressDelta = await this.gainAfterChange(tx, scope, follower, follower);
+      if (progressDelta === follower.progressDelta) continue;
+      await tx.update(readingSessions).set({ progressDelta }).where(eq(readingSessions.id, follower.id));
+      settled.before.push(follower);
+      settled.after.push({ ...follower, progressDelta });
+    }
+    return settled;
+  }
+
+  /**
+   * Brings the daily totals up to date for sessions that changed from `before` to `after`. The days are
+   * settled over every library that has a part in them, held in the order a rebuild takes them.
+   */
+  private async settleSessionDays(tx: Tx, scope: ReaderSessionScope, before: ReadingSession[], after: ReadingSession[]): Promise<void> {
+    const { userId, bookId, timeZone } = scope;
+    const byDay = (sessions: ReadingSession[]) =>
+      new Map(aggregateReadingSessionDailyStats(sessions, timeZone).map((segment) => [segment.day, segment]));
+    const [was, now] = [byDay(before), byDay(after)];
+    const groups = groupDateKeysByMaxSpan([...was.keys(), ...now.keys()]).map((days) => ({ days, range: getDayRangeForDateKeys(days, timeZone)! }));
+    if (groups.length === 0) return;
+    const [book] = await tx.select({ libraryId: books.libraryId }).from(books).where(eq(books.id, bookId)).limit(1);
+    if (!book) return;
+
+    const during = or(...groups.map(({ range }) => and(lt(readingSessions.startedAt, range.end), gt(readingSessions.endedAt, range.start))));
+    const statsOn = (days: string[]) => and(eq(userReadingDailyStats.userId, userId), inArray(userReadingDailyStats.day, days));
+    const libraries = await tx
+      .selectDistinct({ id: userReadingDailyStats.libraryId })
+      .from(userReadingDailyStats)
+      .where(statsOn(groups.flatMap(({ days }) => days)))
+      .union(
+        tx
+          .selectDistinct({ id: books.libraryId })
+          .from(readingSessions)
+          .innerJoin(books, eq(books.id, readingSessions.bookId))
+          .where(and(eq(readingSessions.userId, userId), during)),
+      );
+    const libraryIds = [...new Set([book.libraryId, ...libraries.map(({ id }) => id)])].sort((a, b) => a - b);
+    for (const libraryId of libraryIds) await this.lockDailyStats(tx, userId, libraryId);
+
+    for (const { days, range } of groups) {
+      const here = and(statsOn(days), inArray(userReadingDailyStats.libraryId, libraryIds));
+      const totals = await tx.select().from(userReadingDailyStats).where(here);
+      const sessions = await tx
         .select({
-          id: readingSessions.id,
-          sessionId: readingSessions.sessionId,
-          source: readingSessions.source,
-          bookFileId: readingSessions.bookFileId,
+          libraryId: books.libraryId,
           startedAt: readingSessions.startedAt,
           endedAt: readingSessions.endedAt,
           durationSeconds: readingSessions.durationSeconds,
           progressDelta: readingSessions.progressDelta,
-          libraryId: books.libraryId,
         })
         .from(readingSessions)
         .innerJoin(books, eq(books.id, readingSessions.bookId))
-        .where(and(eq(readingSessions.id, sessionId), eq(readingSessions.userId, userId), eq(readingSessions.bookId, bookId)))
-        .limit(1);
+        .where(
+          and(
+            eq(readingSessions.userId, userId),
+            inArray(books.libraryId, libraryIds),
+            lt(readingSessions.startedAt, range.end),
+            gt(readingSessions.endedAt, range.start),
+          ),
+        );
+      const wanted = new Set(days);
+      const settled = settleReadingDailyStats({
+        days,
+        libraryId: book.libraryId,
+        stored: new Map(libraryIds.map((id) => [id, new Map(totals.filter((row) => row.libraryId === id).map((row) => [row.day, row]))])),
+        sessions: new Map(
+          libraryIds.map((id) => {
+            const own = sessions.filter((session) => session.libraryId === id);
+            return [id, new Map(aggregateReadingSessionDailyStats(own, timeZone, wanted).map((segment) => [segment.day, segment]))];
+          }),
+        ),
+        before: was,
+        after: now,
+      });
+      await tx.delete(userReadingDailyStats).where(here);
+      for (const [libraryId, segments] of settled) await this.insertDailyStatsSegments(tx, userId, libraryId, segments, 'replace');
+    }
+  }
 
-      if (!row) return { found: false };
-
-      const { startedAt, endedAt, durationSeconds, progressDelta, libraryId } = row;
-      const affectedDays = getReadingSessionDayKeys({ startedAt, endedAt, durationSeconds, progressDelta: progressDelta ?? null }, timeZone);
-
-      await tx.delete(readingSessions).where(eq(readingSessions.id, sessionId));
-
-      // A KOReader session is derived from page events that stay stored, so without this the next
-      // event within the session gap, or a plugin uploading its history again, re-derives it.
-      const derived = row.source === 'koreader' ? parseKoreaderSessionId(row.sessionId) : null;
-      const startTime = Math.floor(startedAt.getTime() / 1000);
-      const endTime = Math.ceil(endedAt.getTime() / 1000);
-      if (derived && row.bookFileId != null && endTime > startTime) {
-        await tx.insert(koreaderSessionTombstones).values({ userId, bookFileId: row.bookFileId, deviceKey: derived.deviceKey, startTime, endTime });
-      }
-
-      await this.recomputeDailyStats(tx, userId, libraryId, affectedDays, timeZone);
-
-      return { found: true };
-    });
+  private async findNextWithProgress(tx: Tx, scope: ReaderSessionScope, after: Date): Promise<ReadingSession | undefined> {
+    const [row] = await tx
+      .select()
+      .from(readingSessions)
+      .where(
+        and(
+          eq(readingSessions.userId, scope.userId),
+          eq(readingSessions.bookId, scope.bookId),
+          gt(readingSessions.startedAt, after),
+          isNotNull(readingSessions.endProgress),
+        ),
+      )
+      .orderBy(asc(readingSessions.startedAt), asc(readingSessions.id))
+      .limit(1);
+    return row;
   }
 
   async deleteLegacyKoreaderSyncEstimatesBatch(limit: number): Promise<{ deleted: number }> {
@@ -738,7 +991,13 @@ export class ReadingSessionRepository {
         .from(readingSessions)
         .innerJoin(books, eq(books.id, readingSessions.bookId))
         .innerJoin(schema.users, eq(schema.users.id, readingSessions.userId))
-        .where(and(eq(readingSessions.source, 'koreader'), sql<boolean>`${readingSessions.sessionId} ~ ${'^ks-[0-9a-f]{12}-[0-9a-f]{32}$'}`))
+        .where(
+          and(
+            eq(readingSessions.source, 'koreader'),
+            isNull(readingSessions.editedAt),
+            sql<boolean>`${readingSessions.sessionId} ~ ${'^ks-[0-9a-f]{12}-[0-9a-f]{32}$'}`,
+          ),
+        )
         .orderBy(readingSessions.id)
         .limit(limit);
 
@@ -911,6 +1170,7 @@ export class ReadingSessionRepository {
       eq(readingSessions.source, params.source),
       eq(readingSessions.sourceDeviceKey, params.sourceDeviceKey),
       like(readingSessions.sessionId, `${params.estimateSessionIdPrefix}%`),
+      isNull(readingSessions.editedAt),
     );
     const collectAffectedDays = (row: { startedAt: Date; endedAt: Date; durationSeconds: number; progressDelta: number | null }) => {
       for (const day of getReadingSessionDayKeys(row, params.timeZone)) affectedDays.add(day);

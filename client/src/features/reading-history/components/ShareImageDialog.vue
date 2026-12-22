@@ -18,7 +18,7 @@ import { POSTER_SIZES, drawPoster, type PosterLook, type PosterShape, type Poste
 
 type SharePeriod = 'year' | 'quarter' | 'month'
 
-const props = defineProps<{ year: number; quarter: number | null }>()
+const props = defineProps<{ year: number; quarter: number | null; libraryId: number | null }>()
 const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
@@ -148,10 +148,11 @@ async function load() {
   loading.value = true
   failed.value = false
   try {
-    const params = { year: props.year, quarter: null, outcomes: ['completed' as const], search: '', bookId: null, sort: 'newest' as const }
+    const whole = { year: props.year, quarter: null, libraryId: props.libraryId }
+    const params = { ...whole, outcomes: ['completed' as const], search: '', bookId: null, sort: 'newest' as const }
     const [first, yearSummary] = await Promise.all([
       fetchReadingHistoryPage(params, 0, READING_HISTORY_PAGE_SIZE_MAX),
-      fetchReadingHistorySummary({ year: props.year, quarter: null }),
+      fetchReadingHistorySummary(whole),
     ])
     const all = [...first.items]
     for (let offset = all.length; offset < Math.min(first.total, MAX_READS); offset += READING_HISTORY_PAGE_SIZE_MAX) {

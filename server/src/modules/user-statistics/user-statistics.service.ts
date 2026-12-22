@@ -104,6 +104,8 @@ const STOPPED_BOOKS_LIMIT = 50;
 
 @Injectable()
 export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
+  /** Readers whose daily totals are being rebuilt, and how many rebuilds of each are running. */
+  private readonly rebuilding = new Map<number, number>();
   private readonly cache = new StatsCache({
     ttlMs: USER_STATS_CACHE_TTL_MS,
     maxEntries: USER_STATS_CACHE_MAX_ENTRIES,
@@ -1306,8 +1308,20 @@ export class UserStatisticsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async rebuildDailyStatsForUser(userId: number, timeZone: string) {
-    const result = await this.repo.rebuildDailyStatsForUser(userId, timeZone);
-    this.cache.clearForScope(String(userId));
-    return result;
+    this.rebuilding.set(userId, (this.rebuilding.get(userId) ?? 0) + 1);
+    try {
+      const result = await this.repo.rebuildDailyStatsForUser(userId, timeZone);
+      this.cache.clearForScope(String(userId));
+      return result;
+    } finally {
+      const others = this.rebuilding.get(userId)! - 1;
+      if (others > 0) this.rebuilding.set(userId, others);
+      else this.rebuilding.delete(userId);
+    }
+  }
+
+  /** Whether the reader's daily totals may still be cut in another time zone than their sessions are. */
+  isRebuildingDailyStats(userId: number): boolean {
+    return this.rebuilding.has(userId);
   }
 }

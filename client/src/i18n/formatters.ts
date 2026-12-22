@@ -1,6 +1,7 @@
 import type { Ref } from 'vue'
 import type { Locale } from '@bookorbit/types'
 import { i18n } from '@/i18n'
+import { withClockFormat } from './clock-format'
 
 const numberFormatters = new Map<string, Intl.NumberFormat>()
 const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>()
@@ -82,8 +83,9 @@ export function formatListParts(values: string[]): ListPart[] {
   return listFormatter({ style: 'long', type: 'conjunction' }).formatToParts(values)
 }
 
-function dateTimeFormatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+function dateTimeFormatter(requested: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const locale = activeLocale()
+  const options = withClockFormat(requested)
   const key = formatterKey(locale, options)
   let formatter = dateTimeFormatters.get(key)
   if (!formatter) {

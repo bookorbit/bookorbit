@@ -29,6 +29,7 @@ import { magazineIssue, magazineIssueSql, type MagazineIssueRow } from '../../co
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
+import { readingSessionEditMark } from '../../db/reading-session-edits';
 import { readingSessionFormatSql } from '../../db/reading-session-format';
 import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
@@ -1243,7 +1244,7 @@ export class UserStatisticsRepository {
 
       const touched = await tx
         .update(readingSessions)
-        .set({ startedAt, endedAt, durationSeconds })
+        .set({ startedAt, endedAt, durationSeconds, ...readingSessionEditMark() })
         .where(and(eq(readingSessions.userId, userId), eq(readingSessions.id, sessionId)))
         .returning({ id: readingSessions.id });
       if (touched.length === 0) return { updated: null, conflict: null };

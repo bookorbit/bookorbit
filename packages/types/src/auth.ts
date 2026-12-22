@@ -46,6 +46,9 @@ export const ProvisioningMethod = {
 
 export type ProvisioningMethod = (typeof ProvisioningMethod)[keyof typeof ProvisioningMethod];
 
+export const CLOCK_FORMATS = ["12h", "24h"] as const;
+export type ClockFormat = (typeof CLOCK_FORMATS)[number];
+
 export interface UserSettings {
   metadataReminderPreferences?: import("./metadata-reminders").MetadataReminderPreferences;
   showBookRequests?: boolean;
@@ -70,6 +73,8 @@ export interface UserSettings {
     enabled?: boolean;
   };
   timezone?: string;
+  /** How the web app writes clock times. Absent or null means Automatic: the interface language decides. */
+  clockFormat?: ClockFormat | null;
   /** Show CAWPILE scoring beside the stars. Absent means off; turning it off keeps saved scores. */
   cawpileRatings?: boolean;
 }

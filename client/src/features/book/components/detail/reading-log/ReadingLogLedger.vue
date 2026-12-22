@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, ChevronUp, ChevronsUpDown, Loader2, RotateCcw, Trash2, X } from '@lucide/vue'
+import { ChevronDown, ChevronUp, ChevronsUpDown, Loader2, Pencil, RotateCcw, Trash2, X } from '@lucide/vue'
 import type { BookReadingSession, ReadingAttempt, ReadingSessionSourceBucket } from '@bookorbit/types'
 import { toReadingSessionSourceBucket, READING_SESSION_SOURCE_BUCKET_LABELS } from '@bookorbit/types'
 import { formatDate } from '@/i18n/formatters'
@@ -26,6 +26,7 @@ const emit = defineEmits<{
   sortChange: [sortBy: string, sortDir: 'asc' | 'desc']
   loadMore: []
   deleteSession: [sessionId: number]
+  editSession: [session: BookReadingSession]
 }>()
 
 const { t } = useI18n()
@@ -36,11 +37,11 @@ const { t } = useI18n()
 // beside it. Hidden grid items are removed from the grid entirely, so each step declares exactly
 // the columns it still renders.
 const ROW_GRID =
-  'grid items-center gap-x-2.5 grid-cols-[4.5rem_3.25rem_2.75rem_minmax(0,1fr)_3rem_1.5rem] ' +
-  '@[30rem]/ledger:grid-cols-[5rem_3.5rem_3rem_3.5rem_minmax(0,1fr)_3.25rem_1.5rem] ' +
-  '@[36rem]/ledger:grid-cols-[5.5rem_3.5rem_3rem_3.5rem_minmax(0,1fr)_3.25rem_4.75rem_1.5rem]'
+  'grid items-center gap-x-2.5 grid-cols-[4.5rem_3.25rem_2.75rem_minmax(0,1fr)_3rem_2.75rem] ' +
+  '@[31.25rem]/ledger:grid-cols-[5rem_3.5rem_3rem_3.5rem_minmax(0,1fr)_3.25rem_2.75rem] ' +
+  '@[37.25rem]/ledger:grid-cols-[5.5rem_3.5rem_3rem_3.5rem_minmax(0,1fr)_3.25rem_4.75rem_2.75rem]'
 // The source column makes room for a device name only when a listed session has one.
-const ROW_GRID_WITH_DEVICE = `${ROW_GRID} @[42rem]/ledger:grid-cols-[5.5rem_3.5rem_3rem_3.5rem_minmax(0,1fr)_3.25rem_10rem_1.5rem]`
+const ROW_GRID_WITH_DEVICE = `${ROW_GRID} @[43.25rem]/ledger:grid-cols-[5.5rem_3.5rem_3rem_3.5rem_minmax(0,1fr)_3.25rem_10rem_2.75rem]`
 
 const BUCKET_TOKEN: Record<ReadingSessionSourceBucket, string> = {
   bookorbit: '--pill-web',
@@ -241,6 +242,11 @@ function handleDeleteSessionClick(event: MouseEvent) {
   confirmDeleteId.value = sessionId
 }
 
+function handleEditSessionClick(session: BookReadingSession) {
+  confirmDeleteId.value = null
+  emit('editSession', session)
+}
+
 function clearConfirmDelete() {
   confirmDeleteId.value = null
 }
@@ -304,7 +310,7 @@ function handleLoadMore() {
         </button>
         <button
           :data-sort-column="columnFor('change').id"
-          class="hidden items-center gap-1 text-[10px] font-semibold uppercase tracking-wider transition-colors @[30rem]/ledger:flex"
+          class="hidden items-center gap-1 text-[10px] font-semibold uppercase tracking-wider transition-colors @[31.25rem]/ledger:flex"
           :class="sortBy === columnFor('change').id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'"
           @click="handleSortClick"
         >
@@ -327,7 +333,7 @@ function handleLoadMore() {
           <ChevronDown v-else-if="sortBy === columnFor('reached').id" :size="10" />
           <ChevronsUpDown v-else :size="10" class="opacity-0 transition-opacity group-hover/ledgerhead:opacity-50" />
         </button>
-        <span class="hidden text-[10px] font-semibold uppercase tracking-wider text-muted-foreground @[36rem]/ledger:block">{{
+        <span class="hidden text-[10px] font-semibold uppercase tracking-wider text-muted-foreground @[37.25rem]/ledger:block">{{
           t('book.detail.readingLog.ledger.colSource')
         }}</span>
         <span />
@@ -372,7 +378,7 @@ function handleLoadMore() {
               formatDuration(row.session.durationSeconds)
             }}</span>
             <span
-              class="hidden whitespace-nowrap text-xs font-semibold leading-4 tabular-nums @[30rem]/ledger:block"
+              class="hidden whitespace-nowrap text-xs font-semibold leading-4 tabular-nums @[31.25rem]/ledger:block"
               :class="
                 (row.session.progressDelta ?? 0) > 0.05
                   ? 'text-primary'
@@ -402,7 +408,7 @@ function handleLoadMore() {
               </RouterLink>
               <template v-else>{{ formatEndProgress(row.session.endProgress) }}</template>
             </span>
-            <span class="hidden min-w-0 items-center gap-1.5 @[36rem]/ledger:flex">
+            <span class="hidden min-w-0 items-center gap-1.5 @[37.25rem]/ledger:flex">
               <span
                 role="img"
                 class="size-1.5 shrink-0 rounded-full"
@@ -421,7 +427,7 @@ function handleLoadMore() {
                 v-if="deviceLabel(row.session)"
                 data-session-device
                 aria-hidden="true"
-                class="hidden min-w-0 truncate text-[11px] leading-4 text-muted-foreground @[42rem]/ledger:block"
+                class="hidden min-w-0 truncate text-[11px] leading-4 text-muted-foreground @[43.25rem]/ledger:block"
                 :title="sourceTitle(row.session)"
               >
                 {{ deviceLabel(row.session) }}
@@ -436,6 +442,15 @@ function handleLoadMore() {
                 @click="clearConfirmDelete"
               >
                 <X :size="12" />
+              </button>
+              <button
+                v-else
+                class="inline-flex size-5 items-center justify-center rounded-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                :title="t('common.edit')"
+                :aria-label="t('book.detail.readingLog.table.editAria')"
+                @click="handleEditSessionClick(row.session)"
+              >
+                <Pencil :size="12" />
               </button>
               <button
                 :data-session-id="row.session.id"

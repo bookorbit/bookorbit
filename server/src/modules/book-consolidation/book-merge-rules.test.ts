@@ -15,8 +15,8 @@ describe('book merge rule registry', () => {
     expect(Object.keys(BOOK_MERGE_RULES).filter((key) => !present.has(key))).toEqual([]);
   });
 
-  it('covers the 63 single columns and the composite file key', () => {
-    expect(bookForeignKeys).toHaveLength(64);
+  it('covers the 64 single columns and the composite file key', () => {
+    expect(bookForeignKeys).toHaveLength(65);
     expect(bookForeignKeys.filter((foreignKey) => foreignKey.key.includes('+'))).toEqual([
       { key: 'book_files.book_id+library_folder_id', onDelete: 'cascade' },
     ]);
@@ -28,6 +28,12 @@ describe('book merge rule registry', () => {
     for (const key of setNull) {
       expect(['repoint', 'reconcile']).toContain(BOOK_MERGE_RULES[key]);
     }
+  });
+});
+
+describe('sessions their reader deleted', () => {
+  it('follow the book, so the kept book does not take them back from a device', () => {
+    expect(BOOK_MERGE_RULES['reading_session_deletions.book_id']).toBe('repoint');
   });
 });
 
