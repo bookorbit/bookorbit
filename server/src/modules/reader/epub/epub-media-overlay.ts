@@ -111,10 +111,17 @@ function zipEntryIndex(files: unzipper.File[]): EpubZipEntryIndex {
  * decoded, so an entry whose name holds a literal escape such as `%20` is found only that way, but
  * it must not answer for the entry its escape decodes to. Within each tier the first entry wins.
  */
-export function findEpubZipEntry(files: unzipper.File[], path: string): unzipper.File | undefined {
-  const index = zipEntryIndex(files);
+function findIndexedEntry(index: EpubZipEntryIndex, path: string): unzipper.File | undefined {
   const clean = normalizeEpubZipPath(path);
   return index.exact.get(cleanEpubZipPath(path)) ?? index.decoded.get(clean) ?? index.caseless.get(clean.toLowerCase());
+}
+
+export function findEpubZipEntry(files: unzipper.File[], path: string): unzipper.File | undefined {
+  const index = zipEntryIndex(files);
+  const entry = findIndexedEntry(index, path);
+  if (entry || !path.includes('%40')) return entry;
+  // OPF/SMIL writers can escape @ while leaving it literal in ZIP names. It cannot change path structure.
+  return findIndexedEntry(index, path.replaceAll('%40', '@'));
 }
 
 function parseClock(value: unknown): number | null {

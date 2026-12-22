@@ -15,7 +15,7 @@ import { AuditInterceptor } from '../../common/interceptors/audit.interceptor';
 import { PermissionService } from '../../common/services/permission.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
-import { appConfig } from '../../config/config';
+import { appConfig, authConfig } from '../../config/config';
 import { DB } from '../../db';
 import { AchievementEventsService } from '../achievement/achievement-events.service';
 import { AuditEventsService } from '../audit/audit-events.service';
@@ -68,6 +68,7 @@ describe('scan gateway over socket.io behind the global guards', () => {
         { provide: ApiKeyAuthenticator, useValue: { authenticate: vi.fn() } },
         { provide: ScannerRepository, useValue: {} },
         { provide: LibraryScopeService, useValue: new LibraryScopeService(scopeRepo as never) },
+        { provide: authConfig.KEY, useValue: { publicDemo: false } },
         { provide: appConfig.KEY, useValue: { appUrl: 'http://localhost:6263' } },
         { provide: PermissionService, useValue: {} },
         { provide: DB, useValue: {} },

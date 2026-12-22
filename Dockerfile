@@ -40,6 +40,9 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 
 COPY packages/ ./packages/
 COPY server/ ./server/
+# A published image attests strictly whatever NODE_ENV says. `test -f` fails the build if the file moves.
+RUN test -f server/src/modules/app-attest/release-build.ts && \
+    printf 'export const RELEASE_BUILD: boolean = true;\n' > server/src/modules/app-attest/release-build.ts
 RUN pnpm --config.verify-deps-before-run=false --filter server run build
 
 # pnpm deploy prunes dependencies but copies the whole package folder, including src/, test/ and
@@ -47,6 +50,10 @@ RUN pnpm --config.verify-deps-before-run=false --filter server run build
 # of the runtime image.
 RUN pnpm --config.allow-unused-patches=true --filter server deploy --prod --legacy /deploy
 RUN rm -rf /deploy/src /deploy/test /deploy/dist && cp -r /app/server/dist /deploy/dist
+# Fails the build if the server that ships would take development attestation or unsigned requests.
+RUN node -e "const p = require('/deploy/dist/modules/app-attest/app-attest.policy.js'); \
+    const ios = p.appAttestPolicy('development'); \
+    if (ios.allowDevelopment || ios.acceptUnsigned || p.androidKeyAttestPolicy('development').allowDevelopment) process.exit(1)"
 # The migrator only reads the SQL files and meta/_journal.json; the per-migration snapshots are
 # drizzle-kit generate inputs and make up most of this folder.
 RUN mkdir -p /deploy/migrations && cp -r /app/server/src/db/migrations/. /deploy/migrations/ && \

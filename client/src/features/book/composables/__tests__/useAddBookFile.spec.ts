@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, vi, beforeEach, type MockInstance } from 'vitest'
+import { folderEntry, unreadableFile } from '@/lib/__tests__/helpers/epub-folder'
+import { PackagedEpub, PackagedEpubError } from '@/lib/packaged-epub'
 import type { SessionUploadOptions } from '@/lib/upload-session'
 
 vi.mock('@/lib/api', () => ({
@@ -469,5 +471,62 @@ describe('useAddBookFile with a large file', () => {
 
     reset()
     expect(sessionMocks.cancelUploadSession).toHaveBeenCalledWith('session-1')
+  })
+})
+
+describe('useAddBookFile with an EPUB folder', () => {
+  const folder = () => PackagedEpub.fromFolder(folderEntry('Dune.epub'), new File([], 'Dune.epub', { lastModified: 1 }))
+  let pack: MockInstance<PackagedEpub['pack']>
+
+  beforeEach(() => {
+    mockXhrInstances.length = 0
+    pack = vi
+      .spyOn(PackagedEpub.prototype, 'pack')
+      .mockReset()
+      .mockResolvedValue(new File([new Uint8Array(64)], 'Dune.epub'))
+  })
+
+  afterEach(() => pack.mockRestore())
+
+  it('sends the packed book', async () => {
+    const { files, isUploading, addFiles, startUpload } = useAddBookFile()
+    addFiles([folder(), folder()])
+    expect(files.value).toHaveLength(1)
+
+    const uploading = startUpload(5)
+    expect(isUploading.value).toBe(true)
+    const xhr = await nextXhr()
+    const sent = (xhr.send.mock.calls[0]![0] as FormData).get('file') as File
+    xhr.onload!()
+    await uploading
+
+    expect([sent.name, sent.size]).toEqual(['Dune.epub', 64])
+    expect(files.value[0]).toMatchObject({ status: 'done' })
+  })
+
+  it('explains an incomplete folder and does not retry it', async () => {
+    pack.mockRejectedValue(new PackagedEpubError('incomplete'))
+    const { files, addFiles, startUpload, retryFile } = useAddBookFile()
+    addFiles([folder()])
+
+    await startUpload(5)
+    retryFile(files.value[0].id)
+
+    expect(mockXhrInstances).toHaveLength(0)
+    expect(files.value[0]).toMatchObject({
+      status: 'error',
+      error: 'This folder or .zip is not a complete EPUB. If there is a book inside it, upload that book instead.',
+    })
+  })
+
+  it('says a file could not be read when that is what ended its upload', async () => {
+    const { files, addFiles, startUpload } = useAddBookFile()
+    addFiles([unreadableFile('Dune.epub')])
+
+    const uploading = startUpload(5)
+    ;(await nextXhr()).onerror!()
+    await uploading
+
+    expect(files.value[0].error).toBe('The browser could not read this file. Check that it opens on this device, then drag it here.')
   })
 })

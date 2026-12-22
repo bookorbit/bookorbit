@@ -7,6 +7,7 @@ import { PackageOpen, CheckCircle2, AlertCircle } from '@lucide/vue'
 import type { BookDockDockCounts, BookDockFile, BookDockHoldReason, BookDockSummary } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { formatBytes } from '@/lib/formatting'
+import { droppedBookFiles, pickedBookFiles } from '@/lib/packaged-epub'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { Permission } from '@bookorbit/types'
 import {
@@ -371,7 +372,7 @@ function triggerUpload() {
 function onEmptyUploadSelected(event: Event) {
   const input = event.target as HTMLInputElement
   if (input.files?.length) {
-    addFiles(input.files, uploadTarget.value)
+    addFiles(pickedBookFiles(input.files), uploadTarget.value)
     input.value = ''
   }
 }
@@ -627,8 +628,8 @@ function onDrop(e: DragEvent) {
   dragCounter = 0
   dragOver.value = false
   // Unsupported files go through too, so the upload failures panel can say why they were refused.
-  const files = e.dataTransfer?.files
-  if (files?.length) addFiles(files, uploadTarget.value)
+  const files = droppedBookFiles(e.dataTransfer)
+  if (files.length) addFiles(files, uploadTarget.value)
 }
 
 watch(isUploading, (uploading, was) => {

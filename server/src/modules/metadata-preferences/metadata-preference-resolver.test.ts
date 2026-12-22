@@ -108,6 +108,7 @@ describe('MetadataPreferenceResolver', () => {
       genres: { mode: 'merge', blocklist: [], maxCount: null },
       saveProviderIds: true,
       providerIdMode: 'preferExisting',
+      audiobookSourcesForEbooks: false,
     });
   });
 
@@ -172,6 +173,15 @@ describe('MetadataPreferenceResolver', () => {
 
     expect(resolved.fields.title.mergeStrategy).toBe('overwriteIfProvided');
     expect(resolved.fields.genres.mergeStrategy).toBe('mergeExisting');
+  });
+
+  it('keeps audiobook sources for ebooks off unless the stored option is exactly true', () => {
+    const defaults = resolver.getDefaultPreferences();
+    const resolvedWith = (audiobookSourcesForEbooks?: unknown) =>
+      resolver.resolve({ ...defaults, options: { ...defaults.options!, audiobookSourcesForEbooks: audiobookSourcesForEbooks as boolean } }).options;
+
+    expect(resolvedWith(true)?.audiobookSourcesForEbooks).toBe(true);
+    for (const stored of [undefined, null, 'true', false]) expect(resolvedWith(stored)?.audiobookSourcesForEbooks).toBe(false);
   });
 
   it('normalizes malformed options to safe defaults', () => {

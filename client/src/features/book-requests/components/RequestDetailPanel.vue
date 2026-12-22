@@ -52,7 +52,7 @@ import { requestMediaIcon } from '../requestMedia'
 import { localizedRequestActionFailure } from '../requestActionFailure'
 import { currentRequestProgress } from '../requestPipeline'
 import { sourceDotClass } from '../sourceColors'
-import { dragCarriesFiles, pickedFromDrop, pickedFromInput, type PickedUploadFile } from '../requestUploadFiles'
+import { dragCarriesFiles, pickedFromDrop, pickedFromInput, restoreZippedEpubs, type PickedUpload } from '../requestUploadFiles'
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -778,14 +778,31 @@ function handleAddMissing() {
   openPicker('resume')
 }
 
-async function takeFiles(picked: PickedUploadFile[], purpose: PickPurpose) {
-  const current = request.value
-  if (!current || picked.length === 0) return
+/** The request whose files are being read. Packing a large EPUB folder takes long enough to notice. */
+const readingFor = ref<number | null>(null)
+const readingFiles = computed(() => readingFor.value !== null && readingFor.value === request.value?.id)
+
+/** Reading takes a moment, in which the drawer may step to another request, so the files keep the one they were given to. */
+async function takeFiles(reading: Promise<PickedUpload>, purpose: PickPurpose) {
+  const id = request.value?.id
+  if (id === undefined) return
+  readingFor.value = id
+  let picked: PickedUpload
+  try {
+    picked = await reading
+  } finally {
+    if (readingFor.value === id) readingFor.value = null
+  }
+  const { files, unreadable } = picked
+  if (unreadable.length > 0) toast.error(t('bookRequests.upload.unreadable', { names: unreadable.join(', ') }))
+  if (files.length === 0) return
   if (purpose === 'resume') {
-    if (uploads.resume(current.id, picked) === 0) toast.error(t('bookRequests.upload.noneMatched'))
+    if (uploads.resume(id, files) === 0) toast.error(t('bookRequests.upload.noneMatched'))
     return
   }
-  await uploads.pick(current.id, picked, { append: purpose === 'append' })
+  // Files given while these were being read are staged by now, and must not be replaced.
+  const staged = (uploads.stateFor(id)?.picked.length ?? 0) > 0
+  await uploads.pick(id, files, { append: purpose === 'append' || staged })
 }
 
 async function handleFilesPicked(event: Event) {
@@ -793,7 +810,10 @@ async function handleFilesPicked(event: Event) {
   const picked = input.files ? pickedFromInput(input.files) : []
   // Cleared, so picking the same file again after clearing it still fires a change.
   input.value = ''
-  await takeFiles(picked, pickPurpose.value)
+  await takeFiles(
+    restoreZippedEpubs(picked).then((files) => ({ files, unreadable: [] })),
+    pickPurpose.value,
+  )
 }
 
 function handleDragEnter(event: DragEvent) {
@@ -817,7 +837,7 @@ async function handleDrop(event: DragEvent) {
   const purpose = dropPurpose.value
   if (!purpose || !event.dataTransfer || !dragCarriesFiles(event)) return
   event.preventDefault()
-  await takeFiles(await pickedFromDrop(event.dataTransfer), purpose)
+  await takeFiles(pickedFromDrop(event.dataTransfer), purpose)
 }
 
 async function handleStartUpload() {
@@ -1218,18 +1238,23 @@ async function handleFileAnyway() {
       </div>
 
       <div
-        v-if="dragDepth > 0"
+        v-if="dragDepth > 0 || readingFiles"
         class="pointer-events-none absolute inset-2.5 z-[5] grid place-items-center rounded-[calc(var(--radius)+4px)] border-2 border-dashed border-[color-mix(in_oklab,var(--primary)_65%,transparent)] bg-[color-mix(in_oklab,var(--primary)_9%,color-mix(in_oklab,var(--background)_82%,transparent))] backdrop-blur-[2px]"
         aria-hidden="true"
       >
         <div class="grid max-w-[340px] justify-items-center gap-1.5 p-6 text-center">
           <span class="mb-1 grid size-11 place-items-center rounded-lg bg-[color-mix(in_oklab,var(--primary)_14%,transparent)] text-primary">
-            <Upload :size="22" />
+            <Loader2 v-if="readingFiles" :size="22" class="animate-spin motion-reduce:animate-none" />
+            <Upload v-else :size="22" />
           </span>
-          <p class="text-[15px] font-semibold text-foreground">{{ t('bookRequests.upload.drop.title') }}</p>
-          <p class="text-[13px] leading-[1.45] text-muted-foreground">{{ t('bookRequests.upload.drop.body') }}</p>
+          <p v-if="readingFiles" class="text-[15px] font-semibold text-foreground">{{ t('bookRequests.upload.planning') }}</p>
+          <template v-else>
+            <p class="text-[15px] font-semibold text-foreground">{{ t('bookRequests.upload.drop.title') }}</p>
+            <p class="text-[13px] leading-[1.45] text-muted-foreground">{{ t('bookRequests.upload.drop.body') }}</p>
+          </template>
         </div>
       </div>
+      <p class="sr-only" role="status">{{ readingFiles ? t('bookRequests.upload.planning') : '' }}</p>
     </div>
 
     <input ref="fileInput" type="file" multiple class="hidden" tabindex="-1" aria-hidden="true" @change="handleFilesPicked" />

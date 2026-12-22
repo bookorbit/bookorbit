@@ -386,6 +386,30 @@ describe('EPUB media overlay duration', () => {
 describe('findEpubZipEntry', () => {
   const entry = (path: string) => ({ path }) as ZipEntry;
 
+  it('resolves escaped at signs against literal ZIP member names', () => {
+    const file = entry('OPS/MediaOverlays/@public@chapter 1.smil');
+
+    expect(findEpubZipEntry([file], 'OPS/MediaOverlays/%40public%40chapter%201.smil')).toBe(file);
+  });
+
+  it('keeps an existing match for the escaped spelling ahead of the at-sign fallback', () => {
+    const literalAt = entry('OPS/@chapter.smil');
+    const literalEscape = entry('OPS/%40chapter.smil');
+    const differentCase = entry('OPS/%40Chapter.smil');
+
+    expect(findEpubZipEntry([literalAt, literalEscape], 'OPS/%40chapter.smil')).toBe(literalEscape);
+    expect(findEpubZipEntry([literalAt, differentCase], 'OPS/%40chapter.smil')).toBe(differentCase);
+    expect(findEpubZipEntry([literalAt, literalEscape], 'OPS/@chapter.smil')).toBe(literalAt);
+  });
+
+  it('does not apply the at-sign fallback to an escaped percent or to URL delimiters', () => {
+    const files = [entry('OPS/@chapter.smil'), entry('OPS/@name%40chapter.smil'), entry('OPS/chapter#1.smil')];
+
+    expect(findEpubZipEntry(files, 'OPS/%2540chapter.smil')).toBeUndefined();
+    expect(findEpubZipEntry(files, 'OPS/%40name%2540chapter.smil')).toBe(files[1]);
+    expect(findEpubZipEntry(files, 'OPS/chapter%231.smil')).toBeUndefined();
+  });
+
   it('prefers the entry named exactly over an earlier one whose literal escape decodes to it', () => {
     const files = [entry('OPS/audio/track%201.mp3'), entry('OPS/audio/track 1.mp3')];
 

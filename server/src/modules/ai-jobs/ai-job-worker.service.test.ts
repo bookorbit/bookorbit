@@ -177,9 +177,21 @@ describe('AiJobWorker', () => {
     w.queue.push(row);
     await w.worker.tick();
     await w.worker.idle();
-    expect(w.jobs.pause).toHaveBeenCalledWith(row.id, expect.any(String), 'budget');
+    expect(w.jobs.pause).toHaveBeenCalledWith(row.id, expect.any(String), 'budget', { stalled: undefined });
     expect(w.activity.record).toHaveBeenCalledWith(row.id, 'warn', null, 'paused', { reason: 'budget' });
     expect(w.release).not.toHaveBeenCalled();
+    expect(w.notifier.notify).not.toHaveBeenCalled();
+  });
+
+  it('counts a stalled run toward the limit and logs how many in a row', async () => {
+    const w = makeWorker({ kind: 'paused', reason: 'provider-down', detail: 'The provider did not answer in time', stalled: true });
+    const row = w.h.job();
+    w.jobs.pause.mockResolvedValueOnce({ id: row.id, status: 'paused', stalledRuns: 2 } as AiJobRow);
+    w.queue.push(row);
+    await w.worker.tick();
+    await w.worker.idle();
+    expect(w.jobs.pause).toHaveBeenCalledWith(row.id, expect.any(String), 'provider-down', { stalled: true });
+    expect(w.activity.record).toHaveBeenCalledWith(row.id, 'warn', null, 'paused', { reason: 'provider-down', stalledRuns: 2 });
     expect(w.notifier.notify).not.toHaveBeenCalled();
   });
 

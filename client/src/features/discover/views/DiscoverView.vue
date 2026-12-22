@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, onActivated, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { Compass, LoaderCircle } from '@lucide/vue'
 import PageTitleRow from '@/components/page-header/PageTitleRow.vue'
+import { useKeptPage } from '@/composables/useKeptPage'
 import { useRouteTab } from '@/composables/useRouteTab'
-import { useDiscoverySources, useDiscoveryStatus } from '../composables/useDiscovery'
+import { formatCompactNumber, formatNumber } from '@/i18n/formatters'
+import { refreshDiscoveryStatus, useDiscoverySources, useDiscoveryStatus } from '../composables/useDiscovery'
+import { useDiscoveryMarks } from '../composables/useDiscoveryMarks'
 import { parseSeedChoice, seedPath } from '../lib/seeds'
 import DiscoverComingSoon from '../components/page/DiscoverComingSoon.vue'
 import DiscoverForYou from '../components/page/DiscoverForYou.vue'
@@ -32,8 +35,37 @@ const { activeTab, selectTab } = useRouteTab<DiscoverTab>({
   availableTabs: tabs,
   fallback: 'for-you',
 })
-const choice = computed(() => parseSeedChoice(route.query))
+/** The page is kept while the reader looks at a request, so only its own address may change what it lists. */
+const query = shallowRef(route.query)
+watch(
+  () => route.query,
+  (next) => {
+    if (route.name === 'discover') query.value = next
+  },
+)
+const { visit } = useKeptPage()
+watch(visit, refreshDiscoveryStatus)
+const choice = computed(() => parseSeedChoice(query.value))
 const choiceKey = computed(() => seedPath(choice.value))
+
+/**
+ * Only Saved has a number: it is a list the reader made, with a total. For you and Coming soon load
+ * in batches, so theirs would only say how much has loaded.
+ */
+const { savedCount, loadSavedCount } = useDiscoveryMarks()
+function countSaved() {
+  if (enabled.value) void loadSavedCount()
+}
+watch(enabled, countSaved, { immediate: true })
+/** Opening the list reads it afresh, and a kept page may have missed a save or an arrival elsewhere. */
+watch(activeTab, (tab) => {
+  if (tab === 'saved') countSaved()
+})
+let opened = false
+onActivated(() => {
+  if (opened) countSaved()
+  opened = true
+})
 
 /** Arrow keys move along the tabs, as a tablist does everywhere else. */
 async function moveTab(event: KeyboardEvent) {
@@ -84,10 +116,20 @@ function choose(tab: DiscoverTab) {
           @click="choose(tab)"
         >
           {{ t(`discover.page.tabs.${tab}`) }}
+          <template v-if="tab === 'saved' && savedCount">
+            <span
+              class="ms-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/15 px-1.5 text-xs font-semibold text-primary tabular-nums"
+              aria-hidden="true"
+              data-testid="discover-saved-count"
+            >
+              {{ formatCompactNumber(savedCount) }}
+            </span>
+            <span class="sr-only">{{ formatNumber(savedCount) }}</span>
+          </template>
         </button>
       </div>
 
-      <section :id="`discover-panel-${activeTab}`" role="tabpanel" :aria-labelledby="`discover-tab-${activeTab}`">
+      <section :id="`discover-panel-${activeTab}`" :key="visit" role="tabpanel" :aria-labelledby="`discover-tab-${activeTab}`">
         <DiscoverForYou v-if="activeTab === 'for-you'" :key="choiceKey" :choice="choice" />
         <DiscoverSaved v-else-if="activeTab === 'saved'" />
         <DiscoverComingSoon v-else-if="activeTab === 'soon'" />

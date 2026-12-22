@@ -209,7 +209,7 @@ describe('Discover page', () => {
     expect(wrapper.findAll('[data-work-key]')).toHaveLength(2)
     await match.setValue('all')
     expect(wrapper.findAll('[data-work-key]')).toHaveLength(0)
-    expect(calls().map(([url]) => url)).toEqual(['/api/v1/discover/status', '/api/v1/discover/library?cached=true'])
+    expect(calls().map(([url]) => url)).toEqual(['/api/v1/discover/status', '/api/v1/discover/saved/count', '/api/v1/discover/library?cached=true'])
 
     await wrapper
       .findAll('button')
@@ -268,7 +268,7 @@ describe('Discover page', () => {
   it('waits to be asked before looking up your reading, and opens on saved answers', async () => {
     routes['/api/v1/discover/library'] = { suggestions: [opener], outcome: 'ok', partial: false }
     const { wrapper } = await open('/discover')
-    expect(calls().map(([url]) => url)).toEqual(['/api/v1/discover/status', '/api/v1/discover/library?cached=true'])
+    expect(calls().map(([url]) => url)).toEqual(['/api/v1/discover/status', '/api/v1/discover/saved/count', '/api/v1/discover/library?cached=true'])
     expect(wrapper.find('[data-work-key="opener"]').exists()).toBe(true)
   })
 
@@ -327,5 +327,61 @@ describe('Discover page', () => {
     expect(recent.findAll('[data-work-key]').map((card) => card.attributes('data-work-key'))).toEqual(['latest', 'earlier'])
     expect(upcoming.findAll('[data-testid="discover-card-label"]')[1]!.text()).toMatch(/Mar 4, \d{4}/)
     expect(recent.findAll('[data-testid="discover-card-label"]')[1]!.text()).toBe('Jan 2, 2020')
+  })
+
+  describe('the Saved count', () => {
+    const COUNT = '/api/v1/discover/saved/count'
+    const shown = (wrapper: Awaited<ReturnType<typeof open>>['wrapper']) => wrapper.find('[data-testid="discover-saved-count"]')
+    const counted = () => calls().filter(([url]) => url === COUNT).length
+
+    it('shows on every tab, is read out in full, and leaves the other tabs without one', async () => {
+      routes[COUNT] = { total: 1234 }
+      const { wrapper } = await open('/discover')
+      expect(shown(wrapper).text()).toBe('1.2K')
+      expect(shown(wrapper).attributes('aria-hidden')).toBe('true')
+      expect(wrapper.findAll('[role="tab"] .sr-only').map((text) => text.text())).toEqual(['1,234'])
+    })
+
+    it('shows nothing for an empty list or while Discover is off', async () => {
+      routes[COUNT] = { total: 0 }
+      const { wrapper } = await open('/discover')
+      expect(shown(wrapper).exists()).toBe(false)
+      wrapper.unmount()
+      forgetDiscoveryShelves()
+      mocks.api.mockClear()
+      status = { enabled: false, sources: [] }
+      await open('/discover')
+      expect(counted()).toBe(0)
+    })
+
+    it('moves the moment a book is unsaved, then follows the server', async () => {
+      routes[COUNT] = { total: 3 }
+      routes['/api/v1/discover/saved'] = { works: [{ ...toWork(opener), savedAt: '2026-12-01T00:00:00.000Z' }] }
+      const { wrapper } = await open('/discover?tab=saved')
+      expect(shown(wrapper).text()).toBe('3')
+      const answer = mocks.api.getMockImplementation()!
+      let finish!: (value: unknown) => void
+      mocks.api.mockImplementation((url, init) => (init?.method === 'PUT' ? new Promise((resolve) => (finish = resolve)) : answer(url, init)))
+      await wrapper.get('[data-work-key="opener"] button.group').trigger('click')
+      const unsave = wrapper.findAll('[data-testid="sheet"] button').find((button) => button.text() === 'Saved')!
+      await unsave.trigger('click')
+      expect(shown(wrapper).text()).toBe('2')
+      routes[COUNT] = { total: 1 }
+      finish(empty)
+      await flushPromises()
+      expect(shown(wrapper).text()).toBe('1')
+    })
+
+    it('goes back when the change is refused', async () => {
+      routes[COUNT] = { total: 3 }
+      routes['/api/v1/discover/saved'] = { works: [{ ...toWork(opener), savedAt: '2026-12-01T00:00:00.000Z' }] }
+      const { wrapper } = await open('/discover?tab=saved')
+      const answer = mocks.api.getMockImplementation()!
+      mocks.api.mockImplementation(async (url, init) => (init?.method === 'PUT' ? { ok: false } : answer(url, init)))
+      await wrapper.get('[data-work-key="opener"] button[aria-label]').trigger('click')
+      await flushPromises()
+      expect(shown(wrapper).text()).toBe('3')
+      expect(wrapper.find('[data-work-key="opener"] [data-testid="discover-card-saved"]').exists()).toBe(true)
+    })
   })
 })

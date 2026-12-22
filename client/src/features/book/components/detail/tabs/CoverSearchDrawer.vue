@@ -14,7 +14,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { defaultProvider, load: loadCoverSearchPreferences } = useCoverSearchPreferences()
+const { defaultProvider, load: loadCoverSearchPreferences, loadAvailableProviders } = useCoverSearchPreferences()
 
 const emit = defineEmits<{
   'update:open': [boolean]
@@ -23,10 +23,11 @@ const emit = defineEmits<{
 
 const searchTitle = ref(props.initialTitle)
 const searchAuthor = ref(props.initialAuthor)
-type SearchProvider = CoverSearchDefaultProvider | 'audiobookcovers'
+type SearchProvider = CoverSearchDefaultProvider | 'audiobookcovers' | 'google'
 
 const searchProvider = ref<SearchProvider>(defaultProvider.value)
 const isAudiobookSearch = ref(props.isAudiobook)
+const googleBooksAvailable = ref(false)
 const isSearching = ref(false)
 const searchResults = ref<CoverSearchResult[]>([])
 const hasSearched = ref(false)
@@ -34,8 +35,15 @@ let openSequence = 0
 
 const resultAspectClass = computed(() => (isAudiobookSearch.value ? 'aspect-square' : 'aspect-[2/3]'))
 
+async function refreshGoogleBooksAvailability(sequence: number) {
+  googleBooksAvailable.value = false
+  const providers = await loadAvailableProviders()
+  if (sequence === openSequence && props.open) googleBooksAvailable.value = providers.includes('google')
+}
+
 onMounted(() => {
   void loadCoverSearchPreferences()
+  if (props.open) void refreshGoogleBooksAvailability(openSequence)
 })
 
 watch(
@@ -53,6 +61,7 @@ watch(
     const openedWith = defaultProvider.value
     searchProvider.value = openedWith
 
+    void refreshGoogleBooksAvailability(sequence)
     await loadCoverSearchPreferences()
     if (sequence === openSequence && searchProvider.value === openedWith) searchProvider.value = defaultProvider.value
   },
@@ -60,7 +69,7 @@ watch(
 
 function toggleAudiobookSearch() {
   isAudiobookSearch.value = !isAudiobookSearch.value
-  if (!isAudiobookSearch.value && searchProvider.value === 'audiobookcovers') {
+  if (searchProvider.value === (isAudiobookSearch.value ? 'google' : 'audiobookcovers')) {
     searchProvider.value = defaultProvider.value
   }
 }
@@ -150,6 +159,7 @@ function handleOpenChange(val: boolean) {
               >
                 <option value="duckduckgo">DuckDuckGo</option>
                 <option value="itunes">iTunes</option>
+                <option v-if="googleBooksAvailable && !isAudiobookSearch" value="google">{{ t('book.detail.coverSearch.googleBooks') }}</option>
                 <option v-if="isAudiobookSearch" value="audiobookcovers">AudiobookCovers</option>
                 <option value="all">{{ t('book.detail.coverSearch.allSources') }}</option>
               </select>
@@ -208,7 +218,7 @@ function handleOpenChange(val: boolean) {
             ]"
             @click="handleSelect(String(res.url))"
           >
-            <img :src="res.previewUrl" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" loading="lazy" />
+            <img :src="res.previewUrl" class="size-full object-contain" alt="" loading="lazy" decoding="async" />
             <div
               class="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2"
             >
@@ -218,6 +228,7 @@ function handleOpenChange(val: boolean) {
               <span class="text-xs font-bold text-white uppercase tracking-widest">{{ t('book.detail.coverSearch.selectCover') }}</span>
             </div>
             <div
+              v-if="res.width > 0 && res.height > 0"
               class="absolute top-2 right-2 px-1.5 py-0.5 rounded-md text-[10px] font-bold text-white backdrop-blur-md shadow-sm"
               :class="res.width >= 1000 ? 'bg-green-500/80' : 'bg-black/50'"
             >

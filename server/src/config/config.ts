@@ -31,6 +31,10 @@ export const authConfig = registerAs('auth', () => ({
   setupBootstrapToken: process.env.SETUP_BOOTSTRAP_TOKEN ?? '',
   refreshRotationGraceMs: parsePositiveInteger(process.env.AUTH_REFRESH_ROTATION_GRACE_MS, 30_000),
   passwordLoginEnabled: !parseBooleanFlag(process.env.DISABLE_LOCAL_AUTH, false),
+  publicDemo: parseBooleanFlag(process.env.PUBLIC_DEMO, false),
+  magicLinkTurnstileSiteKey: process.env.MAGIC_LINK_TURNSTILE_SITE_KEY?.trim() || undefined,
+  magicLinkTurnstileSecretKey: process.env.MAGIC_LINK_TURNSTILE_SECRET_KEY?.trim() || undefined,
+  magicLinkTurnstileHostname: process.env.MAGIC_LINK_TURNSTILE_HOSTNAME?.trim().toLowerCase() || undefined,
 }));
 
 export const storageConfig = registerAs('storage', () => {

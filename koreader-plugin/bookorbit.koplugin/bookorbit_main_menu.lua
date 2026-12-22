@@ -20,6 +20,7 @@ local BookOrbitApi = require("bookorbit_api")
 local BookOrbitHighlightDiagnostics = require("bookorbit_highlight_diagnostics")
 local BookOrbitSweep = require("bookorbit_sweep")
 local BoardStore = require("bookorbit_board_store")
+local WifiSession = require("bookorbit_wifi_session")
 
 local MainMenu = {}
 
@@ -445,7 +446,7 @@ function MainMenu:onMenuSheetAction(page, catalog, action)
         local start = function()
             self:startSheetSync(page, catalog)
         end
-        if kind == "connect" then NetworkMgr:runWhenConnected(start) else start() end
+        if kind == "connect" then WifiSession.runWhenConnected(start, { manual = true }) else start() end
     elseif kind == "sync-stop" then
         self:confirmStopSync()
     elseif kind == "customize" then

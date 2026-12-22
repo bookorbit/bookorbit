@@ -27,6 +27,13 @@ export const AI_JOBS_OVER_ESTIMATE_FACTOR = 3;
 export const AI_JOBS_PROVIDER_DOWN_GIVE_UP_MS = 24 * 60 * 60_000;
 
 /**
+ * A job whose runs end `provider-down` from its own requests this many times in a row, none of them
+ * finishing a unit of a model step, fails: the provider passes its connection test but cannot do this
+ * job's work.
+ */
+export const AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS = 3;
+
+/**
  * A job waiting on a used-up quota fails once the quota has stayed used up this long: long enough
  * for a monthly allowance when the provider said when it resets, and for a weekly one when it did not.
  */

@@ -50,6 +50,7 @@ export function createRunnerHarness() {
     models: null as AiJobRow['models'],
     usage: { tokens: 0, costMicros: 0 },
     progress: [] as { phase: string; done: number; total: number }[],
+    stalledCleared: 0,
   };
   const jobs = {
     setModels: (_id: string, _owner: string, models: AiJobRow['models']) => {
@@ -66,6 +67,10 @@ export function createRunnerHarness() {
       return Promise.resolve();
     },
     isRunningFor: () => Promise.resolve(jobState.running),
+    clearStalledRuns: () => {
+      jobState.stalledCleared++;
+      return Promise.resolve();
+    },
   } as unknown as AiJobRepository;
 
   const events: { code: string; step: string | null; data: unknown }[] = [];
@@ -130,6 +135,7 @@ export function createRunnerHarness() {
       tokens: 0,
       costMicros: null,
       capRaises: 0,
+      stalledRuns: 0,
       pausedAt: null,
       createdAt: now,
       updatedAt: now,

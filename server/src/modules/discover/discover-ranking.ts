@@ -15,7 +15,9 @@ import { normalizeAudibleDomain } from '../../common/utils/metadata-provider-hos
 import { coverPath, coverShape } from './discover-covers';
 import { ownedKey, type DiscoveryBook } from './discover.repository';
 
-export type Seed = DiscoveryBook & { kind: DiscoverReason['kind'] };
+/** A book outside the library can be a seed too ("More like this" on a suggestion), and has no library. */
+type SeedBook = Omit<DiscoveryBook, 'libraryId'> & { libraryId: number | null };
+export type Seed = SeedBook & { kind: DiscoverReason['kind'] };
 export type Answer = { seed: Seed; source: DiscoverySource; candidates: MetadataCandidate[] };
 
 type Work = {
@@ -25,7 +27,7 @@ type Work = {
   seeds: Partial<Record<DiscoverySource, Map<number, number>>>;
 };
 
-export function selectSeeds(groups: Array<{ kind: Seed['kind']; books: DiscoveryBook[] }>): Seed[] {
+export function selectSeeds(groups: Array<{ kind: Seed['kind']; books: SeedBook[] }>): Seed[] {
   const selected: Seed[] = [];
   const links = new Set<number>();
   const works = new Set<string>();
@@ -139,7 +141,14 @@ export function rankSuggestions(answers: Answer[], owned: Set<string>, config: D
       work.picks[source] ??= item;
       const seeds = (work.seeds[source] ??= new Map());
       if (!seeds.has(seed.bookId)) seeds.set(seed.bookId, (25 - rank) / 25);
-      if (!work.reasons.some((entry) => entry.bookId === seed.bookId)) work.reasons.push({ bookId: seed.bookId, title: seed.title, kind: seed.kind });
+      if (!work.reasons.some((entry) => entry.bookId === seed.bookId)) {
+        work.reasons.push({
+          bookId: seed.bookId,
+          title: seed.title,
+          kind: seed.kind,
+          ...(seed.libraryId === null ? {} : { libraryId: seed.libraryId }),
+        });
+      }
     }
   }
   return [...works].map(([workKey, work]) => suggestion(workKey, work, config)).sort((a, b) => b.score - a.score);

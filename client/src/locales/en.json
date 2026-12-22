@@ -40,6 +40,10 @@
     "show": "Show",
     "hide": "Hide",
     "undo": "Undo",
+    "uploadErrors": {
+      "unreadable": "The browser could not read this file. Check that it opens on this device, then drag it here.",
+      "incompleteEpub": "This folder or .zip is not a complete EPUB. If there is a book inside it, upload that book instead."
+    },
     "appStores": {
       "appStore": "Download on the App Store",
       "googlePlay": "Get it on Google Play"
@@ -1780,7 +1784,7 @@
           "count": "Counts when at least one is set",
           "cover": "Counts when a cover image is stored",
           "providerId": "Counts when the ID is stored",
-          "seriesIndex": "Counts when above zero, so volume 0 never counts"
+          "seriesIndex": "Counts when above zero, not volume 0"
         },
         "rail": {
           "title": "Where your books land",
@@ -2906,12 +2910,14 @@
           "region": "Region",
           "cookie": "Cookie",
           "coverResolution": "Cover Resolution",
+          "coverSearchEnabled": "Include in online cover search",
           "country": "Country",
           "language": "Language",
           "ttbKey": "TTB Key"
         },
         "helpers": {
-          "googleApiKey": "Google Books API key from Google Cloud."
+          "googleApiKey": "Google Books API key from Google Cloud.",
+          "googleCoverSearch": "Show Google Books in Find cover online when this source is enabled."
         },
         "hints": {
           "google": "Broad coverage from Google's book index. Google Books now requires an API key before this provider can be enabled.",
@@ -3068,7 +3074,8 @@
             "overwriteBody": "Replace whenever a provider has data."
           },
           "summary": "Providers are tried top to bottom and the first one that returns a value wins. The merge strategy decides whether that value may replace what the book already has; genres can also append new unique values. Set defaults here, then override individual fields per library.",
-          "summaryByMedium": "Providers are tried top to bottom, and the first one with a value wins; genres in merge mode and community ratings combine every provider instead. The merge strategy decides whether a value may replace what the book already has. Audible, AudNexus and Libro.fm only answer for books with audio, read-aloud EPUBs included, so putting them first prefers audiobook metadata without touching ebook-only books. Cover art of the wrong shape fills a slot only when nothing else can. A library override replaces that field's whole rule."
+          "summaryByMedium": "Providers are tried top to bottom, and the first one with a value wins; genres in merge mode and community ratings combine every provider instead. The merge strategy decides whether a value may replace what the book already has. Audible, AudNexus and Libro.fm only answer for books with audio, read-aloud EPUBs included, so putting them first prefers audiobook metadata without touching ebook-only books. Cover art of the wrong shape fills a slot only when nothing else can. A library override replaces that field's whole rule.",
+          "ebookException": "Audible, AudNexus and Libro.fm can still add genres and fill in an empty series on ebooks when “{option}” is on under Global defaults."
         },
         "libraryOverrides": {
           "title": "Library Overrides",
@@ -3092,6 +3099,10 @@
             "hint": "Applied after exclusions and duplicate removal. Leave empty for unlimited. This affects future metadata fetches.",
             "unlimited": "Unlimited",
             "error": "Enter a whole number from 1 to {max}, or leave the field empty."
+          },
+          "audiobookSourcesForEbooks": {
+            "label": "Also use audiobook sources for ebooks",
+            "hint": "When Audible, AudNexus or Libro.fm is in the Genres or Series rules, let it add genres and fill in an empty series on ebooks too. It never replaces what a book already has, and supplies nothing else."
           },
           "storeProviderIds": {
             "label": "Store provider IDs on books",
@@ -7255,10 +7266,16 @@
       }
     },
     "magicLink": {
+      "demoNotice": "Public demo: browse, read and listen. Downloads, devices and settings are turned off.",
+      "reopen": "Open the original demo link to verify this browser and start a new session.",
       "signingIn": "Signing you in...",
       "loginFailed": "Login failed",
       "goToLogin": "Go to login",
       "errors": {
+        "verification": "Verification failed. Check your connection and try again.",
+        "rateLimited": "Too many sign-in attempts. Wait a moment and try again.",
+        "invalidLink": "This sign-in link is invalid or has expired.",
+        "signInFailed": "Sign-in failed. Try again.",
         "noToken": "No token provided"
       }
     },
@@ -8401,6 +8418,7 @@
         "authorField": "Author",
         "sourceField": "Source",
         "allSources": "All Sources",
+        "googleBooks": "Google Books",
         "audiobookCovers": "Audiobook covers",
         "squareHint": "(square)",
         "searching": "Searching...",
@@ -13235,6 +13253,7 @@
       },
       "fileErrors": {
         "connection": "Connection lost at {sent} of {total}",
+        "unreadable": "The browser could not read this file",
         "notABook": "The file is not what its name says",
         "tooLarge": "Larger than this server accepts",
         "storageFull": "The server is out of space",
@@ -13243,6 +13262,7 @@
         "other": "Could not send this file"
       },
       "startFailed": "Could not start the upload",
+      "unreadable": "The browser could not read {names}",
       "noneMatched": "None of those files are ones this upload is waiting for",
       "progressLabel": "Upload progress for {title}",
       "card": {
@@ -13275,6 +13295,79 @@
       "uploadedBy": "Uploaded by {name}",
       "uploaded": "Uploaded",
       "attemptStopped": "Upload stopped"
+    },
+    "setup": {
+      "libraryLabel": "Library: {library}. {caption}",
+      "yours": "Your setup",
+      "changed": "Changed from your setup",
+      "none": "No setup yet",
+      "default": "Default library",
+      "onlyEbook": "Takes e-books only",
+      "onlyAudiobook": "Takes audiobooks only",
+      "needed": "Needed before you can send",
+      "menuOnlyEbook": "E-books only",
+      "menuOnlyAudiobook": "Audiobooks only",
+      "unavailable": "{library} does not take this format",
+      "remember": "Remember for {library}",
+      "remembered": "Remembered for {library}",
+      "forget": "Forget the setup for {library}",
+      "saveFailed": "Could not save this setup"
+    },
+    "quick": {
+      "label": "Request {title}",
+      "requestOther": "Request another format",
+      "looking": "Finding the right book",
+      "answered": "{count, plural, =0 {Asking the book sites} one {# site has answered} other {# sites have answered}}",
+      "sitesAgree": "{count, plural, one {# site agrees} other {# sites agree}}",
+      "oneSite": "{site} only",
+      "change": "Change",
+      "changeLabel": "Choose a different book",
+      "sameTitle": "{count, plural, one {# book is called {title}} other {# books are called {title}}}",
+      "whichBook": "Which of these do you mean?",
+      "closest": "The closest books found",
+      "noneOfThese": "None of these?",
+      "searchYourself": "Search yourself",
+      "nothing": "You can still ask for it by title and author, or {search}.",
+      "searchInline": "search yourself",
+      "joinsEbook": "Joins the e-book you have here",
+      "joinsAudiobook": "Joins the audiobook you have here",
+      "tryAgain": "Try again",
+      "moreWays": "More ways to get it",
+      "getAutomaticallyHint": "BookOrbit picks the release",
+      "chooseReleaseHint": "Opens the release picker",
+      "details": {
+        "any": "{language}, any file type",
+        "formats": "{language}, {formats} first",
+        "together": "{language}, both as one book",
+        "separately": "{language}, arrives as two books",
+        "apart": "{language}, audiobook goes to {library}",
+        "sameLibrary": "Same library",
+        "noteAdded": "Note added"
+      }
+    },
+    "requested": {
+      "requested": {
+        "ebook": "E-book requested",
+        "audiobook": "Audiobook requested",
+        "both": "Both requested"
+      },
+      "onItsWay": {
+        "ebook": "E-book on its way",
+        "audiobook": "Audiobook on its way",
+        "both": "Both on their way"
+      },
+      "arrived": {
+        "ebook": "The e-book is in your library",
+        "audiobook": "The audiobook is in your library",
+        "both": "Both are in your library"
+      },
+      "stopped": {
+        "ebook": "E-book request stopped",
+        "audiobook": "Audiobook request stopped",
+        "both": "Request stopped"
+      },
+      "progress": "Downloading, {percent}",
+      "openBook": "Open book"
     }
   },
   "collection": {

@@ -6,7 +6,7 @@ Syncs your KOReader reading life into BookOrbit:
 - **Progress sync**: pulls progress on book open (with a conflict prompt), pushes periodically and on close/suspend.
 - **Reading statistics**: uploads KOReader's per-page time events; BookOrbit turns them into reading sessions and daily stats.
 - **Two-way highlights**: device highlights appear as native highlights on the web reader; highlights, edits and deletions made on the web come back to the device.
-- **Status & ratings**: reading/complete/abandoned status and star ratings sync both ways, newest-change-wins.
+- **Status & ratings**: Reading/On hold/Finished status and star ratings sync both ways, newest-change-wins.
 
 Only books BookOrbit already knows about are synced, matched by the same partial-MD5 file hash KOReader uses internally. Unmatched books on the device are re-checked automatically as your library changes.
 
@@ -54,7 +54,7 @@ Settings > About & updates checks for plugin updates; an available update also s
 
 A first sync on a device with years of history uploads in batches of 500 events (roughly 400 requests per 200k events, a few minutes of background work), and is safe to interrupt.
 
-Status, rating and review conflicts use calendar dates: a same-day tie keeps the server value. Manual sync and sweeps return canonical state to open and closed books. KOReader has three status labels: read/skimmed map to Finished, on-hold/abandoned to On hold, and unread/want-to-read/reading/rereading to Reading. This coarser mapping clears stale completion after a reset without changing the richer BookOrbit status.
+Status, rating and review conflicts use calendar dates: a same-day tie keeps the server value, except that Finished or On hold set on the device wins over Reading. Manual sync and sweeps return canonical state to open and closed books. KOReader has three status labels: read/skimmed map to Finished, on-hold/abandoned to On hold, and unread/want-to-read/reading/rereading to Reading. On hold set on the device arrives as On hold (KOReader stores it as `abandoned`), and only reading done after the hold resumes the book. This coarser mapping clears stale completion after a reset without changing the richer BookOrbit status.
 
 Reading sessions use the complete device identity, so devices sharing a name prefix remain independent. Older session IDs remain readable; affected legacy sessions are rebuilt from stored page events as fresh reading extends them. Historical deletion markers remain authoritative. Copying a statistics database while keeping its device ID deduplicates its events; assigning the copy a new ID counts that historical reading separately. Progress-only KOSync requests do not create reading-time sessions.
 

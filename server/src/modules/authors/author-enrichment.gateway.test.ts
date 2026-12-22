@@ -13,7 +13,7 @@ function makeGateway() {
   const appConfiguration = { appUrl: 'http://localhost:6263' };
 
   const gateway = new AuthorEnrichmentGateway(
-    new AuthenticatorService(jwtService as never, authService as never) as any,
+    new AuthenticatorService(jwtService as never, authService as never, {} as never, { publicDemo: false }) as any,
     queueRepo as any,
     enrichmentConfig as any,
     session as any,

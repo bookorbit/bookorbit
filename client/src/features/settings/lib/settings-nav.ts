@@ -55,6 +55,8 @@ export interface SettingsNavContext {
   permissions: readonly string[]
   isDemoRestricted: boolean
   showBookRequests?: boolean
+  /** The server is a public demo: only the pages in PUBLIC_DEMO_SETTINGS_IDS show. */
+  publicDemo?: boolean
 }
 
 /** Live signals the rail renders beside a row. Resolved by the nav, not stored in this file. */
@@ -607,7 +609,24 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
   },
 ]
 
+/** The pages a public demo keeps: their choices stay in the visitor's browser. A page added later stays hidden there. */
+const PUBLIC_DEMO_SETTINGS_IDS: ReadonlySet<string> = new Set([
+  'appearance',
+  'appearance-theme',
+  'appearance-book-covers',
+  'appearance-layout',
+  'appearance-language',
+  'reader',
+  'reader-general',
+  'reader-ebook',
+  'reader-pdf',
+  'reader-comics',
+  'reader-audio',
+  'reader-fonts',
+])
+
 function isItemVisible(item: SettingsNavItem, context: SettingsNavContext): boolean {
+  if (context.publicDemo && !PUBLIC_DEMO_SETTINGS_IDS.has(item.id)) return false
   return item.isVisible ? item.isVisible(context) : true
 }
 

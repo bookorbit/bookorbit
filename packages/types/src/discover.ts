@@ -45,6 +45,8 @@ export interface DiscoverReason {
   bookId: number;
   title: string;
   kind: "book" | "favorite" | "finished" | "library";
+  /** The library the reader's book is in; absent on servers older than the field. */
+  libraryId?: number;
 }
 
 export interface DiscoverLink {
@@ -173,6 +175,11 @@ export interface DiscoverySavedWork extends DiscoveryWork {
 export interface DiscoverySavedPage {
   works: DiscoverySavedWork[];
   nextOffset?: number;
+}
+
+/** How many books the whole Saved list holds, counted as `DiscoverySavedPage` lists them. */
+export interface DiscoverySavedCount {
+  total: number;
 }
 
 /** A suggestion to start a new list from: "More like this". */

@@ -150,8 +150,13 @@ export class AiJobWorker implements OnApplicationShutdown {
         return;
       }
       case 'paused': {
-        const paused = await this.jobs.pause(row.id, owner, outcome.reason);
-        if (paused) await this.activity.record(row.id, 'warn', null, 'paused', { reason: outcome.reason });
+        const paused = await this.jobs.pause(row.id, owner, outcome.reason, { stalled: outcome.stalled });
+        if (paused) {
+          await this.activity.record(row.id, 'warn', null, 'paused', {
+            reason: outcome.reason,
+            ...(outcome.stalled ? { stalledRuns: paused.stalledRuns } : {}),
+          });
+        }
         return;
       }
       case 'failed': {

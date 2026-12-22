@@ -13,6 +13,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
 import { ConfigService } from '@nestjs/config';
 import { compare, hash } from 'bcryptjs';
 import { createHash, timingSafeEqual } from 'crypto';
@@ -21,10 +22,12 @@ import { and, count, eq, gt, isNull, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { AuditAction, AuthenticationMethod, LoginErrorCode } from '@bookorbit/types';
+import { AuditAction, AuthenticationMethod, LoginErrorCode, Permission } from '@bookorbit/types';
 import type { AuthenticationMethod as AuthenticationMethodValue, AuthClientOptions, NativeCredentials, LoginOptionsResponse } from '@bookorbit/types';
 
 import { APP_SETTING_KEYS } from '../../common/constants/app-settings.constants';
+import { clearDemoGrant, hasDemoGrant, isPublicDemoVisitor } from '../../common/utils/public-demo';
+import { authConfig } from '../../config/config';
 import { DB } from '../../db/db.module';
 import * as schema from '../../db/schema';
 import { AUDIT_EVENT, AuditEventsService } from '../audit/audit-events.service';
@@ -94,9 +97,12 @@ export class AuthService {
     private readonly sessions: AuthSessionService,
     private readonly sessionRepo: AuthSessionRepository,
     @Inject(DB) private readonly db: NodePgDatabase<typeof schema>,
+    @Inject(authConfig.KEY) private readonly auth: ConfigType<typeof authConfig>,
   ) {}
 
+  // A self-registered account would be a real account, outside the demo's limits, so the demo never opens sign-up.
   private async isRegistrationOpen(): Promise<boolean> {
+    if (this.auth.publicDemo) return false;
     return (await this.appSettings.getValue(APP_SETTING_KEYS.ALLOW_REGISTRATION)) === 'true';
   }
 
@@ -172,7 +178,9 @@ export class AuthService {
     const [allowRegistration, providers] = await Promise.all([this.isRegistrationOpen(), this.oidcProviderService.findEnabled()]);
     const passwordLoginEnabled = this.authenticationPolicy.isPasswordLoginEnabled();
     return {
+      ...(this.auth.publicDemo ? { publicDemo: true } : {}),
       passwordLoginEnabled,
+      magicLinkTurnstileSiteKey: this.auth.magicLinkTurnstileSiteKey,
       allowRegistration: passwordLoginEnabled && allowRegistration,
       oidcProviders: providers.map((provider) => ({
         slug: provider.slug,
@@ -329,8 +337,19 @@ export class AuthService {
       avatarUrl: resolveUserAvatarUrl(user),
       provisioningMethod: user.provisioningMethod,
       authenticationMethod,
-      permissions: user.isSuperuser ? ['*'] : user.permissions,
+      permissions: this.effectivePermissions(user),
+      ...(isPublicDemoVisitor(this.auth, user) ? { publicDemo: true } : {}),
     };
+  }
+
+  /**
+   * What this session may do, which is not always what the account holds: a public demo visitor can
+   * browse, read and listen but never download or manage anything (PublicDemoGuard enforces it), so the
+   * web app is told DemoRestricted alone.
+   */
+  private effectivePermissions(user: RequestUser): string[] {
+    if (isPublicDemoVisitor(this.auth, user)) return [Permission.DemoRestricted];
+    return user.isSuperuser ? ['*'] : user.permissions;
   }
 
   async issueTokensForUser(
@@ -370,6 +389,13 @@ export class AuthService {
       }
       const user = await this.userService.findByIdWithPermissions(row.userId);
       if (!user?.active || !(await this.canActNow(user))) throw new UnauthorizedException();
+      // A visitor's session lives only as long as the browser grant Turnstile issued, and never in an app.
+      if (
+        isPublicDemoVisitor(this.auth, user) &&
+        (native || session.authenticationMethod !== AuthenticationMethod.MagicLink || !hasDemoGrant(req, this.auth, row.userId, row.sessionId))
+      ) {
+        throw new UnauthorizedException();
+      }
       const credentials = await this.sessions.refresh(rawToken, row.userId, user.tokenVersion, row.sessionId);
       return this.deliverCredentials(credentials, reply, native);
     } catch (error) {
@@ -402,6 +428,7 @@ export class AuthService {
       }
     }
     if (!native) {
+      if (this.auth.publicDemo) clearDemoGrant(reply);
       this.clearRefreshCookie(reply);
       this.clearAccessCookie(reply);
     }

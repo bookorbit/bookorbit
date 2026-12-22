@@ -107,7 +107,11 @@ interface WorkExtras {
   metadataSources?: BookRequestMetadataSource[]
 }
 
-export function useRequestSubmission() {
+/**
+ * @param options.everyMedium Annotates both media whatever is being asked for, for a screen that has
+ * to know whether the other format is already on the shelf.
+ */
+export function useRequestSubmission(options: { everyMedium?: boolean } = {}) {
   const availability = ref<Record<string, BookRequestAvailability>>({})
   /**
    * Why the last submission was refused, so the page can say the specific reason rather than
@@ -123,7 +127,9 @@ export function useRequestSubmission() {
    * result is annotated for both, and `mediaKind` stays on the ebook that leads the pair.
    */
   const pairMode = ref(false)
-  const annotatedKinds = computed<BookRequestMediaKind[]>(() => (pairMode.value ? [...BOOK_REQUEST_MEDIA_KINDS] : [mediaKind.value]))
+  const annotatedKinds = computed<BookRequestMediaKind[]>(() =>
+    pairMode.value || options.everyMedium ? [...BOOK_REQUEST_MEDIA_KINDS] : [mediaKind.value],
+  )
 
   /** Claimed keys, in flight or already answered, so a candidate is never asked about twice. */
   let claimed = new Set<string>()

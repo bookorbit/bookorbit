@@ -11,6 +11,7 @@ import {
   type DiscoveryMute,
   type DiscoveryMuteChange,
   type DiscoverySave,
+  type DiscoverySavedCount,
   type DiscoverySavedPage,
   type DiscoverySeedExclusion,
   type DiscoverySource,
@@ -32,6 +33,7 @@ import { SmartScopeService } from '../smart-scope/smart-scope.service';
 import { coverSourceUrl } from './discover-covers';
 import { DiscoverRepository } from './discover.repository';
 import { restoreWork, storeWork } from './discover-works';
+import type { StoredDiscoveryWork } from '../../db/schema';
 import {
   authorSeeds,
   byRelease,
@@ -50,6 +52,8 @@ function workHash(key: string) {
 }
 
 const PAGE = 50;
+/** Saved books checked against the library at a time when only their number is wanted. */
+const COUNT_BATCH = 500;
 /** Books read from a collection or smart scope before the most varied dozen are kept as seeds. */
 const SEED_POOL = 48;
 /** How far back Coming soon still shows a release. */
@@ -222,17 +226,31 @@ export class DiscoverService {
     const config = await this.requireAccess(user);
     const libraryIds = await this.libraries.findAccessibleLibraryIds(user);
     const rows = await this.repo.savedWorks(user.id, offset, PAGE + 1);
-    const page = rows.slice(0, PAGE);
-    const candidates = page.flatMap(({ work }) =>
+    const listed = await this.withoutOwned(rows.slice(0, PAGE), libraryIds);
+    return {
+      works: listed.map(({ work, createdAt }) => ({ ...restoreWork(work, config), savedAt: createdAt.toISOString() })),
+      nextOffset: rows.length > PAGE ? offset + PAGE : undefined,
+    };
+  }
+
+  /** Counts what `saved` lists, so a book that has arrived since is in neither. */
+  async savedCount(user: RequestUser): Promise<DiscoverySavedCount> {
+    await this.requireAccess(user);
+    const libraryIds = await this.libraries.findAccessibleLibraryIds(user);
+    let total = 0;
+    for (let offset = 0; ; offset += COUNT_BATCH) {
+      const rows = await this.repo.savedWorks(user.id, offset, COUNT_BATCH);
+      total += (await this.withoutOwned(rows, libraryIds)).length;
+      if (rows.length < COUNT_BATCH) return { total };
+    }
+  }
+
+  private async withoutOwned<T extends { work: StoredDiscoveryWork }>(rows: T[], libraryIds: number[]): Promise<T[]> {
+    const candidates = rows.flatMap(({ work }) =>
       work.links.map((link) => ({ provider: link.source, providerId: link.id, title: work.title, authors: work.authors })),
     );
     const owned = await this.repo.owned({ libraryIds }, candidates);
-    return {
-      works: page
-        .filter(({ work }) => !work.links.some((link) => owned.has(ownedKey({ provider: link.source, providerId: link.id }))))
-        .map(({ work, createdAt }) => ({ ...restoreWork(work, config), savedAt: createdAt.toISOString() })),
-      nextOffset: rows.length > PAGE ? offset + PAGE : undefined,
-    };
+    return rows.filter(({ work }) => !work.links.some((link) => owned.has(ownedKey({ provider: link.source, providerId: link.id }))));
   }
 
   /** "More like this" for a book outside the library: the site's own id, with the title and author to find it elsewhere. */
@@ -242,6 +260,7 @@ export class DiscoverService {
     const libraryIds = await this.libraries.findAccessibleLibraryIds(user);
     const seed: Seed = {
       bookId: 0,
+      libraryId: null,
       title,
       author: author ?? null,
       asin: source === 'audible' ? id : null,

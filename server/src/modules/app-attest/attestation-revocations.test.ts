@@ -1,4 +1,6 @@
-import { AttestationRevocations } from './attestation-revocations';
+import { normalizeSerial } from './android-key-verifier';
+import { ANDROID_ATTESTATION_STATUS_URL, AttestationRevocations } from './attestation-revocations';
+import { GOOGLE_REVOKED_SERIALS } from './google-revoked-serials';
 
 function statusList(entries: Record<string, { status: string }>) {
   return new Response(JSON.stringify({ entries }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -26,6 +28,8 @@ describe('AttestationRevocations', () => {
 
     await revocations.anyRevoked(['4'], 24 * 60 * 60_000 + 1);
     expect(fetch).toHaveBeenCalledTimes(2);
+    // A plain request can be answered by a cache with a copy that is days old.
+    expect(fetch).toHaveBeenLastCalledWith(`${ANDROID_ATTESTATION_STATUS_URL}?t=${24 * 60 * 60_000 + 1}`, expect.anything());
   });
 
   it('keeps the last list when Google cannot be reached', async () => {
@@ -38,7 +42,29 @@ describe('AttestationRevocations', () => {
     expect(await revocations.anyRevoked(['11'], 24 * 60 * 60_000 + 2)).toBe(false);
   });
 
-  it('lets a registration through when no list was ever fetched', async () => {
+  it('refuses a serial in the shipped copy when Google was never reached', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('blocked'));
+    const revocations = new AttestationRevocations();
+
+    expect(await revocations.anyRevoked([GOOGLE_REVOKED_SERIALS[0]])).toBe(true);
+    expect(await revocations.anyRevoked([`00${GOOGLE_REVOKED_SERIALS.at(-1)!.toUpperCase()}`])).toBe(true);
+  });
+
+  it('keeps refusing a shipped serial the live list leaves out', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(statusList({ '10': { status: 'REVOKED' } }));
+    const revocations = new AttestationRevocations();
+
+    expect(await revocations.anyRevoked(['10'])).toBe(true);
+    expect(await revocations.anyRevoked([GOOGLE_REVOKED_SERIALS[0]])).toBe(true);
+  });
+
+  it('ships distinct serials in the form a chain is compared in', () => {
+    expect(GOOGLE_REVOKED_SERIALS.length).toBeGreaterThan(1_000);
+    expect(new Set(GOOGLE_REVOKED_SERIALS).size).toBe(GOOGLE_REVOKED_SERIALS.length);
+    expect(GOOGLE_REVOKED_SERIALS.filter((serial) => normalizeSerial(serial) !== serial || !/^[0-9a-f]+$/.test(serial))).toEqual([]);
+  });
+
+  it('lets through a serial that neither the shipped copy nor any fetched list names', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('nope', { status: 503 }));
     expect(await new AttestationRevocations().anyRevoked(['10'])).toBe(false);
   });

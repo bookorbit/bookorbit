@@ -57,7 +57,7 @@ export class AudiobookCoversCoverProvider implements CoverProvider {
     const seenIds = new Set<string>();
 
     for (const match of html.matchAll(RESULT_PATTERN)) {
-      const [, id, previewUrl, , fullUrl] = match;
+      const [, id, , previewUrl, fullUrl] = match;
       if (seenIds.has(id)) continue;
       seenIds.add(id);
       results.push({

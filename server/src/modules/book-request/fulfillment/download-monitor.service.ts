@@ -34,6 +34,13 @@ const TRACKER_ERROR_GRACE_MS = 5 * 60 * 1000;
 const DIRECT_PROGRESS_INTERVAL_MS = 1_000;
 const TORRENT_PROGRESS_INTERVAL_MS = 5_000;
 /**
+ * How long a tick that changes nothing goes unsaved. Every save is a transaction and a disk sync of
+ * its own, so a queue of stalled torrents rewriting itself each poll keeps a slow disk busy. One is
+ * still let through now and then because it also sends the progress event, and the web client drops
+ * progress it has not heard about for thirty minutes.
+ */
+const UNCHANGED_PROGRESS_REFRESH_MS = 5 * 60 * 1000;
+/**
  * The resume sweep is a scan for downloads nothing else will look at again, not a progress read,
  * so it keeps its own slower cadence rather than following the poll interval down.
  */
@@ -330,6 +337,17 @@ export class DownloadMonitorService implements OnModuleInit, OnModuleDestroy {
     return Date.now() - (row.grabbedAt ?? row.createdAt).getTime() >= graceMs;
   }
 
+  private isUnchangedSinceRecentSave(row: BookRequestDownloadRow, nextStatus: BookRequestDownloadStatus, status: DownloadStatus): boolean {
+    return (
+      nextStatus === row.status &&
+      status.progressPercent === row.progressPercent &&
+      status.downloadedBytes === row.downloadedBytes &&
+      status.totalBytes === row.totalBytes &&
+      (status.contentPath ?? row.contentPath) === row.contentPath &&
+      Date.now() - row.updatedAt.getTime() < UNCHANGED_PROGRESS_REFRESH_MS
+    );
+  }
+
   private async applyStatus(
     row: BookRequestDownloadRow,
     status: DownloadStatus,
@@ -369,6 +387,9 @@ export class DownloadMonitorService implements OnModuleInit, OnModuleDestroy {
         : status.state === 'queued'
           ? 'queued'
           : 'downloading';
+
+    // A finished download always goes through: it still has an import or a staging fetch to start.
+    if (status.state !== 'completed' && this.isUnchangedSinceRecentSave(row, nextStatus, status)) return;
 
     const movedBytes = status.downloadedBytes > row.downloadedBytes;
     // A finished cloud download waiting for a staging slot reports the same bytes every poll, so

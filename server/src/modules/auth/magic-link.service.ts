@@ -1,15 +1,19 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import type { ConfigType } from '@nestjs/config';
 import { createHash } from 'crypto';
 import type { FastifyReply } from 'fastify';
 
 import { AuditAction, AuditResource, AuthenticationMethod } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
+import { isPublicDemoVisitor, issueDemoGrant } from '../../common/utils/public-demo';
+import { authConfig } from '../../config/config';
 import { AUDIT_EVENT, AuditEventsService } from '../audit/audit-events.service';
 import { UserService } from '../user/user.service';
 import { AuthService } from './auth.service';
 import { CreateMagicLinkDto } from './dto/create-magic-link.dto';
 import { MagicLinkRepository } from './magic-link.repository';
+import { MagicLinkTurnstileService } from './magic-link-turnstile.service';
 
 const MAX_TOKENS_PER_USER = 25;
 
@@ -26,6 +30,8 @@ export class MagicLinkService {
     private readonly userService: UserService,
     private readonly authService: AuthService,
     private readonly auditEvents: AuditEventsService,
+    private readonly turnstile: MagicLinkTurnstileService,
+    @Inject(authConfig.KEY) private readonly auth: ConfigType<typeof authConfig>,
   ) {}
 
   async createToken(actor: RequestUser, dto: CreateMagicLinkDto) {
@@ -76,7 +82,8 @@ export class MagicLinkService {
     };
   }
 
-  async loginWithToken(rawToken: string, reply: FastifyReply, ip?: string) {
+  async loginWithToken(rawToken: string, reply: FastifyReply, ip?: string, turnstileToken?: string) {
+    await this.turnstile.verify(turnstileToken);
     const tokenHash = sha256(rawToken);
     const row = await this.magicLinkRepo.findByTokenHash(tokenHash);
 
@@ -116,6 +123,7 @@ export class MagicLinkService {
 
     await this.magicLinkRepo.updateUsage(row.id);
     const result = await this.authService.issueTokensForUser(row.userId, reply, AuthenticationMethod.MagicLink);
+    if (isPublicDemoVisitor(this.auth, user)) issueDemoGrant(reply, this.auth, row.userId, result.sessionId);
 
     this.logger.log(`[magic_link.login] [end] tokenId=${row.id} userId=${row.userId} ip=${ip ?? 'unknown'} - magic link login completed`);
 

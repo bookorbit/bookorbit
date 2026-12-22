@@ -2,6 +2,7 @@ import type { DisplayPreferences } from '@bookorbit/types'
 import { watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { useAuth } from '@/features/auth/composables/useAuth'
+import { isPublicDemo } from '@/composables/usePublicDemo'
 import { api, getAccessToken } from '@/lib/api'
 import { applyDisplayPreferences, getDisplayPreferencesSnapshot, useDisplaySettings } from '@/composables/useDisplaySettings'
 
@@ -12,7 +13,7 @@ let pagehideRegistered = false
 
 function isSyncEnabled(): boolean {
   const { user } = useAuth()
-  return user.value?.settings?.syncThemePreferences === true
+  return user.value?.settings?.syncThemePreferences === true && !isPublicDemo()
 }
 
 function flushPendingSave(): void {

@@ -285,11 +285,18 @@ export class ReadingAttemptService {
     finishThreshold: number;
     strongRereadEvidence: boolean;
     openingSession?: boolean;
+    occurredAt?: Date;
+    positionUnchanged?: boolean;
     /** The reader's timezone, which files late sessions into the read they belong to. */
     timeZone?: string;
   }): Promise<UserBookStatus | null> {
     let changed = false;
     const result = await this.repo.bookTransaction<UserBookStatus | null>(input.userId, input.bookId, async (tx) => {
+      const current = await this.repo.findStatus(tx, input.userId, input.bookId);
+      // Only reading done after a book was put on hold resumes it. A device sends its status first
+      // and the position it had already reached second, which must not undo the hold.
+      if (current?.status === 'on_hold' && (input.positionUnchanged || (input.occurredAt && input.occurredAt <= current.updatedAt))) return null;
+
       let active: Awaited<ReturnType<ReadingAttemptRepository['findActive']>> | null = await this.repo.findActive(tx, input.userId, input.bookId);
       let latest = active ?? (await this.repo.findLatest(tx, input.userId, input.bookId));
       const hasCompleted = await this.repo.hasCompleted(tx, input.userId, input.bookId);
@@ -372,7 +379,6 @@ export class ReadingAttemptService {
         projectionTarget = (await this.adoptSessions(tx, input.userId, input.bookId, projectionTarget, input.timeZone, true)).read;
       }
 
-      const current = await this.repo.findStatus(tx, input.userId, input.bookId);
       const projection: AttemptProjection = {
         status,
         source: 'auto',
