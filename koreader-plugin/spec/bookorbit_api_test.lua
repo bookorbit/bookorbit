@@ -574,7 +574,7 @@ local control_name, _control_v, control_err = BookOrbitApi.validateCustomHeader(
 assertEqual(control_name, nil, "a control character in a header value is rejected")
 assertEqual(control_err, "invalid_value", "control character returns invalid_value")
 
-for _, reserved in ipairs({ "Transfer-Encoding", "X-BookOrbit-Device-Id", "X-BookOrbit-Plugin-Version" }) do
+for _, reserved in ipairs({ "Transfer-Encoding", "Proxy-Authorization", "X-BookOrbit-Device-Id", "X-BookOrbit-Plugin-Version" }) do
     local reserved_name, _reserved_v, reserved_err = BookOrbitApi.validateCustomHeader(reserved, "value")
     assertEqual(reserved_name, nil, reserved .. " is reserved")
     assertEqual(reserved_err, "reserved_name", reserved .. " returns reserved_name")

@@ -72,15 +72,12 @@ end
 -- Saved headers first, then file headers, so a file entry replaces a saved
 -- header with the same name regardless of case.
 function HeadersFile.merge(saved_headers, file_headers)
-    local out, by_lower = {}, {}
+    local out = {}
     local function put(name, value)
         local clean_name, clean_value = BookOrbitApi.validateCustomHeader(name, value)
         if not clean_name then return end
-        local key = clean_name:lower()
-        if by_lower[key] and by_lower[key] ~= clean_name then
-            out[by_lower[key]] = nil
-        end
-        by_lower[key] = clean_name
+        local existing = BookOrbitApi.findCustomHeader(out, clean_name)
+        if existing and existing ~= clean_name then out[existing] = nil end
         out[clean_name] = clean_value
     end
     for name, value in pairs(saved_headers or {}) do put(name, value) end

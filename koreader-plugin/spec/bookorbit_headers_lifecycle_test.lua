@@ -98,6 +98,14 @@ env.BookOrbitApi = {
         if type(name) ~= "string" or type(value) ~= "string" then return nil, nil, "invalid" end
         return name, value
     end,
+    findCustomHeader = function(headers, name)
+        if type(headers) ~= "table" or type(name) ~= "string" then return nil end
+        local wanted = name:lower()
+        for key in pairs(headers) do
+            if type(key) == "string" and key:lower() == wanted then return key end
+        end
+        return nil
+    end,
 }
 
 local chunk = assert(loadstring(extract("function BookOrbit:headersForServer", "function BookOrbit:newClient") .. "\nreturn BookOrbit"))
@@ -142,6 +150,10 @@ plugin = newPlugin({
 })
 assertEqual(plugin:headersForSignIn("https://b.example/api/v1"), nil,
     "unassigned headers are not sent to an unconfirmed address")
+assertEqual(plugin:adoptUnassignedHeaders("https://b.example/api/v1"), true,
+    "unassigned headers can be adopted by the confirmed server")
+assertEqual(plugin.settings.custom_headers_server_url, "https://b.example/api/v1",
+    "adoption binds headers to the confirmed server")
 
 -- Sign-in to another server previews its file headers without changing A's state.
 headers_text = "# Server: https://b.example/api/v1\nX-Gate: b-value\n"

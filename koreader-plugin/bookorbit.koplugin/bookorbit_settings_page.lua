@@ -18,6 +18,7 @@ local T = require("ffi/util").template
 local BoardMetrics = require("bookorbit_board_metrics")
 local BoardStore = require("bookorbit_board_store")
 local BoardUI = require("bookorbit_board_ui")
+local BookOrbitApi = require("bookorbit_api")
 local DialogUI = require("bookorbit_dialog_ui")
 local DownloadRoot = require("bookorbit_download_root")
 local HeadersFile = require("bookorbit_headers_file")
@@ -438,14 +439,9 @@ local function sortedHeaderNames(custom_headers)
 end
 
 local function storedHeaderKey(custom_headers, name)
-    if type(custom_headers) ~= "table" then return nil end
-    if type(custom_headers[name]) == "string" and custom_headers[name] ~= "" then return name end
-    local wanted = name:lower()
-    for key, value in pairs(custom_headers) do
-        if type(key) == "string" and key:lower() == wanted
-                and type(value) == "string" and value ~= "" then
-            return key
-        end
+    local key = BookOrbitApi.findCustomHeader(custom_headers, name)
+    if key and type(custom_headers[key]) == "string" and custom_headers[key] ~= "" then
+        return key
     end
     return nil
 end
@@ -471,13 +467,8 @@ local function gateOf(id)
     end
 end
 
-local function headersGate(custom_headers)
-    local gate, partials = HeadersFile.gateOf(custom_headers)
-    return gate, partials
-end
-
 local function customHeadersSummary(custom_headers)
-    local gate = headersGate(custom_headers)
+    local gate = HeadersFile.gateOf(custom_headers)
     if gate == "headers" then
         local count = #sortedHeaderNames(custom_headers)
         return T(_.ngettext("%1 header", "%1 headers", count), count)
@@ -530,7 +521,7 @@ end
 local function headersBody(page, w, embedded)
     local settings = page.plugin.settings
     local iw = MenuUI.rowsIn(w)
-    local detected_gate, partials = headersGate(settings.custom_headers)
+    local detected_gate, partials = HeadersFile.gateOf(settings.custom_headers)
     local gate_id = page.header_gate_mode or detected_gate
     local gate = gateOf(gate_id)
 
@@ -1065,7 +1056,7 @@ local function onAction(page, action)
         plugin:setServerAddress(function() page:refresh() end)
     elseif kind == "headers-gate" then
         local target = action.mode
-        local detected = headersGate(settings.custom_headers)
+        local detected = HeadersFile.gateOf(settings.custom_headers)
         local current_mode = page.header_gate_mode or detected
         local has_headers = #sortedHeaderNames(settings.custom_headers) > 0
         if current_mode == target and not (target == "none" and has_headers) then return true end
@@ -1098,7 +1089,6 @@ local function onAction(page, action)
             select_mode()
         end
     elseif kind == "header-add" then
-        local BookOrbitApi = require("bookorbit_api")
         local function parseHeaderInput(raw)
             local name, value = tostring(raw or ""):match("^([^:]+):(.*)$")
             if not name then return nil, nil, "format" end
@@ -1136,7 +1126,6 @@ local function onAction(page, action)
             end,
         }
     elseif kind == "header-edit" and action.name then
-        local BookOrbitApi = require("bookorbit_api")
         local header_name = action.name
         local current_value = type(settings.custom_headers) == "table" and settings.custom_headers[header_name] or ""
         require("bookorbit_text_entry").open{

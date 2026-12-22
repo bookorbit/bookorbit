@@ -650,12 +650,7 @@ function MainMenu:applyServerAddress(server_url)
         end
     end
     self.settings.server_url = server_url
-    if type(self.settings.custom_headers) == "table"
-            and next(self.settings.custom_headers) ~= nil
-            and self.settings.custom_headers_server_url == nil then
-        self.settings.custom_headers_server_url = server_url
-        G_reader_settings:flush()
-    end
+    if self.adoptUnassignedHeaders then self:adoptUnassignedHeaders(server_url) end
     if self.applyHeadersFile then self:applyHeadersFile(server_url) end
     G_reader_settings:flush()
     self:refreshActiveCatalogApi(false)
@@ -750,10 +745,8 @@ function MainMenu:completeSignIn(server_url, username, userkey)
         self:clearCustomHeaders()
     end
     local has_pending = self.pending_headers and self.pending_headers.server_url == server_url
-    if not has_pending and type(self.settings.custom_headers) == "table"
-            and next(self.settings.custom_headers) ~= nil
-            and self.settings.custom_headers_server_url == nil then
-        self.settings.custom_headers_server_url = server_url
+    if not has_pending and self.adoptUnassignedHeaders then
+        self:adoptUnassignedHeaders(server_url)
     end
     self.settings.server_url = server_url
     self.settings.username = username

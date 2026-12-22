@@ -210,6 +210,7 @@ local RESERVED_HEADER_NAMES = {
     ["content-length"] = true,
     ["content-type"] = true,
     ["host"] = true,
+    ["proxy-authorization"] = true,
     ["transfer-encoding"] = true,
     ["x-auth-key"] = true,
     ["x-auth-user"] = true,
@@ -244,10 +245,18 @@ function BookOrbitApi.validateCustomHeader(name, value)
     return clean_name, clean_value
 end
 
+function BookOrbitApi.findCustomHeader(headers, name)
+    if type(headers) ~= "table" or type(name) ~= "string" then return nil end
+    local wanted = name:lower()
+    for key in pairs(headers) do
+        if type(key) == "string" and key:lower() == wanted then return key end
+    end
+    return nil
+end
+
 function BookOrbitApi.normalizeCustomHeaders(raw)
     if type(raw) ~= "table" then return {} end
     local out = {}
-    local by_lower = {}
     for k, v in pairs(raw) do
         local name, value
         if type(k) == "number" and type(v) == "table" then
@@ -256,11 +265,8 @@ function BookOrbitApi.normalizeCustomHeaders(raw)
             name, value = BookOrbitApi.validateCustomHeader(k, v)
         end
         if name and value then
-            local lower = name:lower()
-            if by_lower[lower] and by_lower[lower] ~= name then
-                out[by_lower[lower]] = nil
-            end
-            by_lower[lower] = name
+            local existing = BookOrbitApi.findCustomHeader(out, name)
+            if existing and existing ~= name then out[existing] = nil end
             out[name] = value
         end
     end
