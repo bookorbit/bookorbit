@@ -105,7 +105,7 @@ function Tls.wrapConnection(conn, host)
         mode = "client",
     })
     if not tls then return nil, tls_err end
-    tls:sni(tls_host)
+    if not isIpLiteral(tls_host) then tls:sni(tls_host) end
     tls:settimeout(require("ssl.https").TIMEOUT)
     local handshook, handshake_err = tls:dohandshake()
     if not handshook then

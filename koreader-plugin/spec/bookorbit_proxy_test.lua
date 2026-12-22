@@ -157,6 +157,7 @@ hostname_matches = false
 for _, ip in ipairs({ "127.0.0.1", "::1" }) do
     local direct = Tls.connectSocket()()
     assertEqual(direct:connect(ip, 443), 1, "direct TLS accepts matching IP SAN " .. ip)
+    assertEqual(tls.host, nil, "IP connections do not send an SNI hostname")
 end
 local proxied = Proxy.connectSocket("http://127.0.0.1:3128")()
 assertEqual(proxied:connect("127.0.0.1", 443), 1, "proxied TLS accepts matching IP SAN")
