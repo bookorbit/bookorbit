@@ -50,7 +50,6 @@ local ERROR_LABELS = {
     background_request_interrupted = function() return _("background request interrupted") end,
     partial_failure = function() return _("partial sync failure") end,
     outbox_persistence = function() return _("lifecycle sync could not be saved") end,
-    proxy_tls_unverified = function() return _("the server cannot be verified through the HTTP proxy") end,
     tls_verification_unavailable = function() return _("the server's certificate cannot be verified") end,
     unsafe_redirect = function() return _("the server redirected to an unsafe address") end,
 }

@@ -27,14 +27,14 @@ local cert_cn_override
 local cert_extensions = { ["2.5.29.17"] = { dNSName = { "books.example" } } }
 local cert_requests = 0
 local last_tls_params
-local real_io_open = io.open
-io.open = function(path, mode)
-    if path == "/etc/ssl/certs/ca-certificates.crt" then
-        if fallback_ca_available then return { close = function() end } end
+package.loaded["libs/libkoreader-lfs"] = {
+    attributes = function(path, attribute)
+        if path == "/etc/ssl/certs/ca-certificates.crt" and fallback_ca_available then
+            return attribute == "mode" and "file" or { mode = "file" }
+        end
         return nil
-    end
-    return real_io_open(path, mode)
-end
+    end,
+}
 package.loaded["socket"] = {
     tcp = function()
         raw = { sent = "", position = 1 }
@@ -93,6 +93,7 @@ package.loaded["ssl"] = {
 
 package.path = "koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
 local Proxy = require("bookorbit_proxy")
+local Tls = require("bookorbit_tls")
 
 local function assertEqual(actual, expected, label)
     if actual ~= expected then error(label .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual)) end
@@ -130,14 +131,14 @@ assertEqual(err, "proxy_response_too_large", "bounds proxy headers")
 ca_available = true
 cert_requests = 0
 response = "HTTP/1.1 200 Connection Established\r\n\r\n"
-assertEqual(Proxy.canVerifyTls(), true, "verification is available with a CA bundle")
+assertEqual(Tls.canVerify(), true, "verification is available with a CA bundle")
 conn = Proxy.connectSocket("http://127.0.0.1:3128")()
 assertEqual(conn:connect("books.example", 443), 1, "verified CONNECT succeeds")
 assertEqual(last_tls_params.verify, "peer", "proxied TLS verifies the certificate chain")
 assertEqual(last_tls_params.cafile, "/test/ca-bundle.crt", "proxied TLS uses KOReader's CA bundle")
 assertEqual(cert_requests, 1, "proxied TLS checks the certificate hostname")
 
-local direct = Proxy.connectSocket()()
+local direct = Tls.connectSocket()()
 assertEqual(direct:connect("books.example", 443), 1, "direct verified TLS connects")
 assertEqual(last_tls_params.verify, "peer", "direct TLS verifies the certificate chain")
 
@@ -154,24 +155,24 @@ cert_extensions = { ["2.5.29.17"] = { dNSName = { "books.example" } } }
 cert_extensions = { ["2.5.29.17"] = { iPAddress = { "127.0.0.1", "::1" } } }
 hostname_matches = false
 for _, ip in ipairs({ "127.0.0.1", "::1" }) do
-    local direct = Proxy.connectSocket()()
+    local direct = Tls.connectSocket()()
     assertEqual(direct:connect(ip, 443), 1, "direct TLS accepts matching IP SAN " .. ip)
 end
 local proxied = Proxy.connectSocket("http://127.0.0.1:3128")()
 assertEqual(proxied:connect("127.0.0.1", 443), 1, "proxied TLS accepts matching IP SAN")
-local wrong_ip = Proxy.connectSocket()()
+local wrong_ip = Tls.connectSocket()()
 success, err = wrong_ip:connect("192.0.2.1", 443)
 assertEqual(success, nil, "unmatched IP SAN is rejected")
 assertEqual(err, "hostname_mismatch", "unmatched IP SAN reports hostname mismatch")
 cert_extensions = {}
 hostname_matches = true
 cert_cn_override = "127.0.0.1"
-local ip_cn_only = Proxy.connectSocket()()
+local ip_cn_only = Tls.connectSocket()()
 success, err = ip_cn_only:connect("127.0.0.1", 443)
 assertEqual(success, nil, "an IP host requires an IP SAN, not a matching Common Name")
 assertEqual(err, "hostname_mismatch", "a CN-only IP certificate reports hostname mismatch")
 cert_cn_override = "books.example"
-local dns_cn_only = Proxy.connectSocket()()
+local dns_cn_only = Tls.connectSocket()()
 success, err = dns_cn_only:connect("books.example", 443)
 assertEqual(success, nil, "a DNS host requires a DNS SAN, not a matching Common Name")
 assertEqual(err, "hostname_mismatch", "a CN-only DNS certificate reports hostname mismatch")
@@ -179,14 +180,14 @@ cert_cn_override = nil
 cert_extensions = { ["2.5.29.17"] = { dNSName = { "books.example" } } }
 
 ca_available = false
-assertEqual(Proxy.canVerifyTls(), false, "verification is unavailable without a CA bundle")
+assertEqual(Tls.canVerify(), false, "verification is unavailable without a CA bundle")
 conn = Proxy.connectSocket("http://127.0.0.1:3128")()
 success, err = conn:connect("books.example", 443)
 assertEqual(success, nil, "connections without CA verification are rejected")
 assertEqual(err, "tls_verification_unavailable", "missing CA verification reports why")
 
 fallback_ca_available = true
-assertEqual(Proxy.canVerifyTls(), true, "a fallback CA bundle is found when get_system_ca is nil")
+assertEqual(Tls.canVerify(), true, "a fallback CA bundle is found when get_system_ca is nil")
 conn = Proxy.connectSocket("http://127.0.0.1:3128")()
 assertEqual(conn:connect("books.example", 443), 1, "fallback CA bundle allows verified connections")
 fallback_ca_available = false

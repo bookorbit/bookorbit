@@ -70,24 +70,7 @@ package.loaded["ltn12"] = {
 }
 
 local ssl_ca_available = true
-local CA_PATHS = {
-    "data/ca-bundle.crt",
-    "/etc/ssl/certs/ca-certificates.crt",
-    "/etc/pki/tls/certs/ca-bundle.crt",
-    "/etc/ssl/ca-bundle.pem",
-    "/etc/pki/tls/cacert.pem",
-    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
-    "/etc/ssl/cert.pem",
-}
-local real_io_open = io.open
-io.open = function(path, mode)
-    if not ssl_ca_available then
-        for _, ca in ipairs(CA_PATHS) do
-            if path == ca then return nil end
-        end
-    end
-    return real_io_open(path, mode)
-end
+package.loaded["libs/libkoreader-lfs"] = { attributes = function() return nil end }
 package.loaded["ssl"] = {
     wrap = function() return {} end,
     get_system_ca = function()
@@ -683,7 +666,7 @@ local proxied_custom_client = BookOrbitApi.new{
 local before_proxy_guard = #request_history
 local proxied_body, proxied_err = proxied_custom_client:auth()
 assertEqual(proxied_body, nil, "proxied HTTPS with custom headers is refused without CA verification")
-assertEqual(proxied_err, "proxy_tls_unverified", "proxied custom headers report unverified TLS")
+assertEqual(proxied_err, "tls_verification_unavailable", "proxied custom headers report unverified TLS")
 assertEqual(#request_history, before_proxy_guard, "proxied custom headers are blocked before sending")
 
 local proxied_plain_client = BookOrbitApi.new{
@@ -694,7 +677,7 @@ local proxied_plain_client = BookOrbitApi.new{
 }
 local plain_body, plain_err = proxied_plain_client:auth()
 assertEqual(plain_body, nil, "proxied HTTPS is refused without CA verification")
-assertEqual(plain_err, "proxy_tls_unverified", "proxied ordinary requests also report unverified TLS")
+assertEqual(plain_err, "tls_verification_unavailable", "proxied ordinary requests also report unverified TLS")
 assertEqual(#request_history, before_proxy_guard, "ordinary credentials are blocked before sending")
 
 local direct_https_client = BookOrbitApi.new{

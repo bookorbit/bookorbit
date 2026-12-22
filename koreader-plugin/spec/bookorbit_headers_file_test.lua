@@ -130,6 +130,8 @@ package.loaded["rapidjson"] = {
     end,
 }
 
+package.loaded["libs/libkoreader-lfs"] = { attributes = function() return nil end }
+
 package.path = "koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
 
 local BookOrbitApi = require("bookorbit_api")

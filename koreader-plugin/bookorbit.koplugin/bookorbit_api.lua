@@ -18,6 +18,7 @@ local TransferPolicy = require("bookorbit_transfer_policy")
 local TransferProgress = require("bookorbit_transfer_progress")
 local WifiSession = require("bookorbit_wifi_session")
 local Proxy = require("bookorbit_proxy")
+local Tls = require("bookorbit_tls")
 
 local MAX_BODY_BYTES = 900 * 1024 -- stays under the server's 1 MiB body limit
 local MATCH_HASH_LENGTH = 32
@@ -222,15 +223,11 @@ local function hasDisallowedControl(value)
     end
     return false
 end
-local function trimString(value)
-    return tostring(value):match("^[ \t]*(.-)[ \t]*$")
-end
-
 function BookOrbitApi.validateCustomHeader(name, value)
     if type(name) ~= "string" or hasDisallowedControl(name) then
         return nil, nil, "invalid_name"
     end
-    local clean_name = trimString(name)
+    local clean_name = util.trim(name)
     if clean_name == "" or not clean_name:match("^[!#$%%&'*+%-%.^_`|~0-9A-Za-z]+$") then
         return nil, nil, "invalid_name"
     end
@@ -240,7 +237,7 @@ function BookOrbitApi.validateCustomHeader(name, value)
     if type(value) ~= "string" or hasDisallowedControl(value) then
         return nil, nil, "invalid_value"
     end
-    local clean_value = trimString(value)
+    local clean_value = util.trim(value)
     if clean_value == "" then
         return nil, nil, "invalid_value"
     end
@@ -270,10 +267,10 @@ function BookOrbitApi.normalizeCustomHeaders(raw)
     return out
 end
 
-local function httpsTlsError(url, proxy)
+local function httpsTlsError(url)
     if not tostring(url):lower():match("^https://") then return nil end
-    if Proxy.canVerifyTls() then return nil end
-    return proxy and "proxy_tls_unverified" or "tls_verification_unavailable"
+    if Tls.canVerify() then return nil end
+    return "tls_verification_unavailable"
 end
 
 local function canApplyCustomHeaders(url, server_url)
@@ -333,7 +330,11 @@ local function sendHttpRequest(request)
 
     local transport_request = {}
     for key, value in pairs(request) do transport_request[key] = value end
-    transport_request.create = Proxy.connectSocket(request.proxy)
+    if request.proxy then
+        transport_request.create = Proxy.connectSocket(request.proxy)
+    else
+        transport_request.create = Tls.connectSocket()
+    end
     transport_request.proxy = nil
     -- LuaSocket's global proxy overrides a custom HTTPS socket unless cleared.
     local global_proxy = http.PROXY
@@ -394,7 +395,7 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
         request.url = current_url
         request.sink = ltn12.sink.table(sink)
         request.proxy = self:getProxy(current_url)
-        local tls_err = httpsTlsError(current_url, request.proxy)
+        local tls_err = httpsTlsError(current_url)
         if tls_err then return nil, tls_err end
 
         socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
@@ -586,7 +587,7 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
         end
 
         request.proxy = self:getProxy(current_url)
-        local tls_err = httpsTlsError(current_url, request.proxy)
+        local tls_err = httpsTlsError(current_url)
         if tls_err then return fail(out, tls_err) end
 
         socketutil:set_timeout(

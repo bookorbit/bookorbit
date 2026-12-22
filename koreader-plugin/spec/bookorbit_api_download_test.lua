@@ -55,24 +55,7 @@ package.loaded["ltn12"] = {
     },
 }
 local ssl_ca_available = true
-local CA_PATHS = {
-    "data/ca-bundle.crt",
-    "/etc/ssl/certs/ca-certificates.crt",
-    "/etc/pki/tls/certs/ca-bundle.crt",
-    "/etc/ssl/ca-bundle.pem",
-    "/etc/pki/tls/cacert.pem",
-    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
-    "/etc/ssl/cert.pem",
-}
-local real_io_open = io.open
-io.open = function(path, mode)
-    if not ssl_ca_available then
-        for _, ca in ipairs(CA_PATHS) do
-            if path == ca then return nil end
-        end
-    end
-    return real_io_open(path, mode)
-end
+package.loaded["libs/libkoreader-lfs"] = { attributes = function() return nil end }
 package.loaded["ssl"] = {
     wrap = function() return {} end,
     get_system_ca = function()
