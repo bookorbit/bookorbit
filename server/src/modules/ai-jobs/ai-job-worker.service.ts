@@ -3,6 +3,7 @@ import { hostname } from 'os';
 import { Inject, Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 
+import { dailyHoursOpenAt } from '../../common/utils/daily-hours.utils';
 import { IdlePoll } from '../../common/utils/idle-poll';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import type { AiJobRow } from '../../db/schema';
@@ -64,8 +65,10 @@ export class AiJobWorker implements OnApplicationShutdown {
       let due = false;
       for (const feature of this.registry.list()) {
         if (!(await this.jobs.hasDueJob(feature.id))) continue;
-        due = true;
         const settings = await this.ports.settings.get(feature.id);
+        // Outside the allowed hours nothing may start, so nothing is due until the poll that finds them open.
+        if (dailyHoursOpenAt(settings.allowedHours)) continue;
+        due = true;
         const limit = Math.min(MAX_BUILDS_AT_ONCE, Math.max(1, Math.floor(settings.buildsAtOnce)));
         for (;;) {
           const owner = `${this.instance}:${randomUUID().slice(0, 8)}`;
@@ -83,6 +86,11 @@ export class AiJobWorker implements OnApplicationShutdown {
     } finally {
       this.dispatching = false;
     }
+  }
+
+  /** Looks for due jobs at the next tick: a setting that decides what may start has changed. */
+  wake(): void {
+    this.idlePoll.wake();
   }
 
   /** Ends this server's run of a job at once instead of at its next request. */
@@ -157,6 +165,11 @@ export class AiJobWorker implements OnApplicationShutdown {
             ...(outcome.stalled ? { stalledRuns: paused.stalledRuns } : {}),
           });
         }
+        return;
+      }
+      case 'outside-hours': {
+        const queued = await this.jobs.requeue(row.id, owner);
+        if (queued) await this.activity.record(row.id, 'info', null, 'outside_hours');
         return;
       }
       case 'failed': {

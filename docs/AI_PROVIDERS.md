@@ -53,6 +53,15 @@ Each feature has a switch, its own limits and an optional share of the budget. T
 
 Turning a feature off stops new builds and pauses running ones. What it already built stays available, because serving it sends nothing to the provider.
 
+### When builds may run
+
+Story guide builds can be kept to part of the day, such as the hours when nobody uses a local model or a subscription has room to spare. Under **When builds may run**, choose **Only between set hours** and enter when they may start and when they stop. The times are in the server's time zone (`TZ`), which the page names, and may run past midnight.
+
+- Every build waits for the hours, including one started by hand. The book page and **Jobs** show when it can start.
+- When the hours end, a build in progress finishes the requests it has already sent, stops, and goes back to its place in the queue. What it finished is kept, so it carries on from there the next day.
+- A part of the book that needs several requests is finished once it has begun, so the last requests can go out a little after the hours end.
+- Changing the hours, or going back to **At any time**, applies at once. The hours do not apply to photo scans or reading help, which answer someone who is waiting.
+
 ### Reading help
 
 Reading help writes short answers for readers while they read: who or what a selected name is, a description for a Constellations entry, Story Recap notes, and answers to questions a reader types in Constellations. The app sends `POST /api/v1/mobile/reading-help` with passages it took from before the reader's place, and the server streams the answer back as server-sent events. Only those passages, the words or question asked about and, for a question, short notes on earlier pages go to the provider; the book's title, its author and the rest of its text do not.

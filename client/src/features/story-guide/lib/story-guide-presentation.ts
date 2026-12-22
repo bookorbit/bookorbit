@@ -86,8 +86,8 @@ export type StoryGuideRow =
       settingsHint: boolean
       stillTheCase: boolean
     }
-  /** A queued job; `ahead` only when someone is ahead. */
-  | { kind: 'waiting'; title: StoryGuideProgressTitle; ahead: number | null }
+  /** A queued job; `ahead` only when someone is ahead, `startsAt` only while the server's allowed hours hold builds back. */
+  | { kind: 'waiting'; title: StoryGuideProgressTitle; ahead: number | null; startsAt: string | null }
   | { kind: 'progress'; title: StoryGuideProgressTitle; phase: StoryGuidePhase; fraction: number | null; minutesLeft: number | null }
   /** An outdated guide, or one built with models the slots no longer use. */
   | { kind: 'update' }
@@ -304,7 +304,7 @@ export function storyGuidePresentation({
       case 'queued': {
         const position = count(job.position)
         const ahead = position !== null && position - 1 > 0 ? position - 1 : null
-        rows.push({ kind: 'waiting', title, ahead })
+        rows.push({ kind: 'waiting', title, ahead, startsAt: typeof job.startsAt === 'string' ? job.startsAt : null })
         menu.push('cancelBuild')
         break
       }

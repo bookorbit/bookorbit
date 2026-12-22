@@ -41,7 +41,7 @@ describe('aiProviderMessage', () => {
 describe('DISCONNECTED_AI_JOBS_PORTS', () => {
   it('reads every feature as switched off, with every slot missing', async () => {
     const ports = DISCONNECTED_AI_JOBS_PORTS;
-    expect(await ports.settings.get('any')).toEqual({ enabled: false, buildsAtOnce: 1 });
+    expect(await ports.settings.get('any')).toEqual({ enabled: false, buildsAtOnce: 1, allowedHours: null });
     expect(await ports.slots.resolve('any', ['fast', 'careful'])).toEqual({ models: {}, missing: ['fast', 'careful'] });
     expect(await ports.health.check('any', {})).toBe('slot-empty');
     expect(await ports.health.retest('any', {})).toBe('slot-empty');

@@ -48,6 +48,8 @@ Holding any permission in the table opens the page. Each type then decides which
 
 A row about a book the viewer can no longer reach is listed without the book's title, cover or link. Library scans and chapter lookups only cover libraries the viewer can reach. The metadata auto-fetch and author enrichment queues appear as summary rows, and chapter lookups as one row per account in each view, rather than a row per book or author.
 
+A queued story guide shows its place in the queue and, while the server's hours for building them are closed, when it may start; see [AI Providers](AI_PROVIDERS.md#when-builds-may-run).
+
 ## Actions
 
 A row offers only what the viewer may do to it now: cancel, pause, resume, try again, continue, dismiss, move to the top of their own jobs, or move ahead of everyone (managers only, read-aloud). When a row offers nothing, a short note says why. Selecting several rows offers every action that at least one of them allows; each action is taken only on the rows that allow it, and the button shows how many that is when it is not all of them. Cancelling always asks first.

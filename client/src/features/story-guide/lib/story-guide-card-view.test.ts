@@ -47,6 +47,22 @@ describe('storyGuideCardView', () => {
     activateI18nLocale('en')
   })
 
+  it('names the time a queued build waits for outside the allowed hours, and drops it once that has passed', () => {
+    const queued = (startsAt: string, guide: StoryGuideInfo | null = null) =>
+      card(status({ guide, job: { kind: guide ? 'update' : 'build', state: 'queued', position: 3, startsAt } }))
+    const tonight = new Date('2026-12-09T01:00:00').toISOString()
+
+    const waiting = queued(tonight)
+    expect(waiting.line).toMatch(/^Waiting until 1:00.AM$/)
+    expect(waiting.detail).toMatch(/^This server builds story guides only at set hours\. This one waits until 1:00.AM\.$/)
+    const update = queued(tonight, GUIDE)
+    expect(update.line).toBe('Ready · update queued')
+    expect(update.detail).toContain('This one waits until')
+
+    const passed = queued(new Date('2026-12-08T09:59:00').toISOString())
+    expect(passed).toMatchObject({ line: 'Queued · 2 books ahead', detail: null })
+  })
+
   it.each([
     ['not built', status(), { state: 'notBuilt', tone: 'neutral', icon: 'sparkles', dot: null, line: 'Not built yet', why: null, strip: 'build' }],
     [

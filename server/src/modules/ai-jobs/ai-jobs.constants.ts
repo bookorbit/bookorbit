@@ -11,7 +11,7 @@ export const AI_JOBS_MAX_ATTEMPTS = 5;
 /** Units of one parallel step in flight at once. The connection's limiter bounds actual requests. */
 export const AI_JOBS_UNIT_CONCURRENCY = 12;
 
-/** How often a running job re-reads its own row before a request, to notice a cancel from another server. */
+/** How often a running job re-reads its own row and its allowed hours before a request, to notice a cancel or a change. */
 export const AI_JOBS_STATE_CHECK_MS = 1_000;
 
 /** Below this share of finished units, a step fails the job with `low-coverage`. */

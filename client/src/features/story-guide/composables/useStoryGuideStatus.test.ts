@@ -472,7 +472,7 @@ describe('useStoryGuideStatus', () => {
     await sent
     expect(storyGuideApi.buildStoryGuide).toHaveBeenCalledWith(7, 812, 'build')
     expect(api().pending.value).toBeNull()
-    expect(api().presentation.value.rows).toEqual([{ kind: 'waiting', title: 'storyGuide', ahead: 1 }])
+    expect(api().presentation.value.rows).toEqual([{ kind: 'waiting', title: 'storyGuide', ahead: 1, startsAt: null }])
 
     await vi.advanceTimersByTimeAsync(5_000)
     expect(getStatus).toHaveBeenCalledTimes(2)

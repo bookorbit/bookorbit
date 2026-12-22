@@ -11,6 +11,7 @@ import {
   type JobSubject,
 } from '@bookorbit/types';
 
+import { dailyHoursOpenAt } from '../../common/utils/daily-hours.utils';
 import type { RequestUser } from '../../common/types/request-user';
 import { JobChangesService } from '../jobs/job-changes.service';
 import type { JobAccess, JobSource, JobViewer, SourceActionResult, SourceCountQuery, SourceListQuery, SourceRow } from '../jobs/job-source';
@@ -30,9 +31,9 @@ export interface StoryGuideJobRow extends SourceRow {
   job: AiJobPageRow;
 }
 
-function extraOf(providerMessage: string | undefined, quota: JobExtra['quota']): JobExtra | null {
-  if (!providerMessage && !quota) return null;
-  return { ...(providerMessage ? { providerMessage } : {}), ...(quota ? { quota } : {}) };
+function extraOf(providerMessage: string | undefined, quota: JobExtra['quota'], startsAt: Date | null): JobExtra | null {
+  if (!providerMessage && !quota && !startsAt) return null;
+  return { ...(providerMessage ? { providerMessage } : {}), ...(quota ? { quota } : {}), ...(startsAt ? { startsAt: startsAt.toISOString() } : {}) };
 }
 
 /** A job waiting on, or stopped by, a used-up quota; a paused one says when it tries again. */
@@ -105,6 +106,7 @@ export class StoryGuideJobSource implements JobSource<StoryGuideJobRow>, OnModul
     const failed = viewer.access.all ? rows.filter((job) => job.status === 'failed').map((job) => job.id) : [];
     const providerMessages = await this.events.latestFailureProviderMessages(failed);
     const holds = await this.quotaHolds(rows);
+    const opensAt = await this.opensAt(rows);
     return rows.map((job) => ({
       nativeId: job.id,
       key: job.key,
@@ -126,7 +128,7 @@ export class StoryGuideJobSource implements JobSource<StoryGuideJobRow>, OnModul
         startedAt: job.startedAt?.toISOString() ?? null,
         pausedAt: job.pausedAt?.toISOString() ?? null,
         finishedAt: job.finishedAt?.toISOString() ?? null,
-        extra: extraOf(providerMessages.get(job.id), quotaOf(job, holds)),
+        extra: extraOf(providerMessages.get(job.id), quotaOf(job, holds), job.status === 'queued' ? opensAt : null),
       },
     }));
   }
@@ -140,6 +142,12 @@ export class StoryGuideJobSource implements JobSource<StoryGuideJobRow>, OnModul
       if (!holds.has(key)) holds.set(key, await this.ports.health.quota(job.feature, job.models ?? {}));
     }
     return holds;
+  }
+
+  /** When queued builds may run again; null inside their allowed hours, or with none queued to ask for. */
+  private async opensAt(rows: AiJobPageRow[]): Promise<Date | null> {
+    if (!rows.some((job) => job.status === 'queued')) return null;
+    return dailyHoursOpenAt((await this.ports.settings.get(STORY_GUIDE_FEATURE)).allowedHours);
   }
 
   async counts(query: SourceCountQuery): Promise<JobCounts> {

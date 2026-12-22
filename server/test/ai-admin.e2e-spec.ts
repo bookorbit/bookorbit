@@ -247,6 +247,29 @@ describe('AI admin routes (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     expect(unknown.statusCode).toBe(404);
   });
 
+  it('saves the hours builds may run, and refuses ones that are no stretch of time', async () => {
+    const put = (body: unknown, feature = 'story-guides') => call(admin, 'PUT', `/admin/ai/settings/features/${feature}`, body);
+    const saved = await put({ allowedHours: { from: '22:00', to: '06:00' } });
+    expect(saved.statusCode).toBe(200);
+    const settings = saved.json() as AiSettings;
+    expect(settings.features[0].settings).toMatchObject({ enabled: true, allowedHours: { from: '22:00', to: '06:00' } });
+    expect(settings.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+    for (const allowedHours of [
+      { from: '22:00', to: '22:00' },
+      { from: '22:00', to: '24:00' },
+      { from: '9:00', to: '10:00' },
+      { from: '22:00' },
+      'nights',
+    ]) {
+      expect((await put({ allowedHours })).statusCode).toBe(400);
+    }
+    expect((await put({ allowedHours: null }, 'reading-help')).statusCode).toBe(400);
+
+    const cleared = await put({ allowedHours: null });
+    expect((cleared.json() as AiSettings).features[0].settings.allowedHours).toBeNull();
+  });
+
   it('saves the budget', async () => {
     const response = await call(admin, 'PUT', '/admin/ai/settings/budget', { monthlyBudget: 5, buildsPerMonth: 20 });
     expect(response.statusCode).toBe(200);

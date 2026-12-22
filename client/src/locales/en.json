@@ -2154,6 +2154,22 @@
           "maxWordsBrief": "Longer books aren't built.",
           "concurrentBuilds": "Builds at once",
           "concurrentBuildsBrief": "Further builds wait their turn.",
+          "hours": {
+            "label": "When builds may run",
+            "brief": "Outside these hours builds wait in the queue, and one in progress stops and carries on later.",
+            "any": "At any time",
+            "limited": "Only between set hours",
+            "between": "Between",
+            "and": "and",
+            "from": "Builds may start from",
+            "to": "Builds stop at",
+            "serverTime": "In the server's time ({zone}). May run past midnight.",
+            "line": "Builds run from {from} to {to}",
+            "errors": {
+              "missing": "Enter both times.",
+              "same": "Enter two different times."
+            }
+          },
           "readerMonthlyBudget": "Each reader, per month (dollars)",
           "readerMonthlyBudgetBrief": "Applies when the model has prices. Empty for no limit.",
           "readerRequestsPerMonth": "Each reader, answers per month",
@@ -10409,6 +10425,7 @@
           "offerClose": "Text differs a little",
           "queued": "Queued",
           "queuedAhead": "{count, plural, one {Queued · # book ahead} other {Queued · # books ahead}}",
+          "queuedUntil": "Waiting until {time}",
           "updateQueued": "Ready · update queued",
           "rebuildQueued": "Ready · rebuild queued",
           "building": "Building · {percent}",
@@ -10479,6 +10496,7 @@
         "estimateNoTime": "The time shows after the first finished build.",
         "checking": "Checking this book",
         "waiting": "Story guide waiting to start",
+        "waitingForHours": "This server builds story guides only at set hours. This one waits until {time}.",
         "ahead": "{count, plural, one {# book ahead} other {# books ahead}}",
         "minutesLeft": "{count, plural, one {About # minute left} other {About # minutes left}}",
         "updating": "Updating the story guide",
@@ -20073,6 +20091,8 @@
         "label": "Story guide",
         "next": "Next in story guides",
         "position": "#{position} in story guides",
+        "nextAt": "Next in story guides, at {time}",
+        "positionFrom": "#{position} in story guides, from {time}",
         "completed": "Story guide ready."
       },
       "read-along": {

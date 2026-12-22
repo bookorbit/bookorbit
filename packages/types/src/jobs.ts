@@ -96,6 +96,8 @@ export interface JobExtra {
   providerMessage?: string;
   /** An AI job paused or failed on a used-up quota; `until` is when a paused one tries again. */
   quota?: Partial<AiJobQuotaWait>;
+  /** When queued jobs of its type may run again, sent only outside their allowed hours. */
+  startsAt?: string;
 }
 
 export interface JobListItem {

@@ -6,6 +6,7 @@ import {
   isContentBookFile,
   Permission,
   STORY_GUIDE_FEATURE,
+  type AiDailyHours,
   type AiJobKind,
   type AiJobModels,
   type StoryGuideBuild,
@@ -31,6 +32,7 @@ import {
 
 import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import type { RequestUser } from '../../common/types/request-user';
+import { dailyHoursOpenAt } from '../../common/utils/daily-hours.utils';
 import { rankFilesByFormatPriority } from '../../common/utils/primary-file-selection.utils';
 import type { AiJobRow, BookFileTextRow } from '../../db/schema';
 import { AiSettingsService, type AiFeatureConfiguration } from '../ai/ai-settings.service';
@@ -554,7 +556,12 @@ export class StoryGuidesService {
     const guide = view?.artifact ? await this.guideInfo(view, basis, models, canManage) : null;
     if (guide && canManage && view?.key) guide.orphanedFixes = await this.fixes.orphanCount(view.key);
     const job = jobStatus?.job
-      ? await this.jobInfo(jobStatus.job, jobStatus.ahead, canManage, seesCost(user), { text, artifact: jobStatus.artifact, models })
+      ? await this.jobInfo(jobStatus.job, jobStatus.ahead, canManage, seesCost(user), {
+          text,
+          artifact: jobStatus.artifact,
+          models,
+          allowedHours: own.allowedHours ?? null,
+        })
       : null;
 
     // A guide of another copy may be on its way; nobody should pay for one meanwhile.
@@ -633,7 +640,7 @@ export class StoryGuidesService {
     ahead: number | null,
     canManage: boolean,
     withCost: boolean,
-    context: { text: BookFileTextRow | null; artifact: AiArtifactInfo | null; models: AiJobModels },
+    context: { text: BookFileTextRow | null; artifact: AiArtifactInfo | null; models: AiJobModels; allowedHours: AiDailyHours | null },
   ): Promise<StoryGuideJob> {
     const state = row.status as StoryGuideJob['state'];
     const job: StoryGuideJob = { kind: row.kind as AiJobKind, state, phase: row.phase };
@@ -644,7 +651,11 @@ export class StoryGuidesService {
       job.reason = row.reason === 'quota' ? 'provider-down' : row.reason;
       if (row.reason === 'quota') job.quota = (await this.jobs.quotaWait(row)) ?? {};
     }
-    if (state === 'queued' && ahead !== null) job.position = ahead + 1;
+    if (state === 'queued') {
+      if (ahead !== null) job.position = ahead + 1;
+      const opensAt = dailyHoursOpenAt(context.allowedHours);
+      if (opensAt) job.startsAt = opensAt.toISOString();
+    }
     if (state === 'running') {
       job.done = row.done;
       job.total = row.total;

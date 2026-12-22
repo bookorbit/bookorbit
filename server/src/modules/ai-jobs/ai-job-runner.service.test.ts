@@ -1,7 +1,8 @@
 import { gunzipSync } from 'zlib';
 
-import { AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS } from './ai-jobs.constants';
+import { AI_JOBS_PROVIDER_DOWN_GIVE_UP_RUNS, AI_JOBS_STATE_CHECK_MS } from './ai-jobs.constants';
 import { AiError, type AiRequest } from './ai-jobs.ports';
+import { hoursAround } from './testing/allowed-hours';
 import { defaultAnswer, hangUntilAborted, type FakeArtifact } from './testing/fake-ai-feature';
 import { createRunnerHarness } from './testing/in-memory-ai-jobs';
 
@@ -166,6 +167,70 @@ describe('AiJobRunner with a used-up quota', () => {
     h.client.handler = (request) => (++calls > 2 ? Promise.reject(new AiError('quota')) : answer(request));
     expect(await h.run(h.job(6))).toMatchObject({ kind: 'paused', reason: 'quota' });
     expect(h.saves.filter((save) => save.value.outcome === 'ok').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('AiJobRunner when the allowed hours end', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  it('keeps what finished, sends no more, and picks up from there in the next hours', async () => {
+    const h = createRunnerHarness();
+    const row = h.job(4);
+    h.portsState.settings.allowedHours = hoursAround(-60, 10);
+    h.client.handler = (request) => {
+      if (request.user.startsWith('Passage 3')) pass(11 * 60_000);
+      return defaultAnswer(request);
+    };
+    expect(await h.run(row)).toEqual({ kind: 'outside-hours' });
+    expect(h.client.callsFor('fast')).toHaveLength(4);
+    expect(h.client.callsFor('careful')).toHaveLength(0);
+    expect(h.saves.filter((save) => save.step === 'names')).toHaveLength(4);
+
+    pass(23 * 60 * 60_000);
+    expect((await h.run(row)).kind).toBe('completed');
+    expect(h.client.callsFor('fast')).toHaveLength(4);
+    expect(h.client.callsFor('careful')).toHaveLength(1);
+  });
+
+  it('lets a unit that has sent a request send the rest of them', async () => {
+    const h = createRunnerHarness();
+    const row = h.job(1);
+    h.featureState.subjects.get(String(row.subjectRef.fileId))!.passages = ['Person0 met Place0. '.repeat(200)];
+    h.portsState.settings.allowedHours = hoursAround(-60, 10);
+    h.client.handler = (request) => {
+      if (h.client.calls.length > 1) return defaultAnswer(request);
+      pass(11 * 60_000);
+      throw new AiError('too-long');
+    };
+    expect(await h.run(row)).toEqual({ kind: 'outside-hours' });
+    expect(h.client.callsFor('fast')).toHaveLength(3);
+    expect(h.saves.filter((save) => save.step === 'names')).toEqual([expect.objectContaining({ value: expect.objectContaining({ outcome: 'ok' }) })]);
+  });
+
+  it('hears hours that change while it runs', async () => {
+    const h = createRunnerHarness();
+    h.client.handler = (request) => {
+      h.portsState.settings.allowedHours = hoursAround(60, 120);
+      pass(AI_JOBS_STATE_CHECK_MS);
+      return defaultAnswer(request);
+    };
+    expect(await h.run(h.job(2))).toEqual({ kind: 'outside-hours' });
+    expect(h.client.callsFor('careful')).toHaveLength(0);
+  });
+
+  it('finishes a job that has no request left to send', async () => {
+    const h = createRunnerHarness();
+    h.portsState.settings.allowedHours = hoursAround(-60, 10);
+    h.client.handler = (request) => {
+      if (request.slot === 'careful') pass(11 * 60_000);
+      return defaultAnswer(request);
+    };
+    expect((await h.run(h.job(2))).kind).toBe('completed');
   });
 });
 
