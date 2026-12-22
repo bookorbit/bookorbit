@@ -23,10 +23,13 @@ function HeadersFile.serverUrl(text)
     if type(text) ~= "string" then return nil end
     local found
     for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-        local server = line:gsub("\r$", ""):match("^%s*#%s*[Ss]erver%s*:%s*(%S+)%s*$")
-        if server then
+        local clean = line:gsub("\r$", "")
+        if clean:match("^%s*#%s*[Ss]erver%s*:") then
             if found then return nil end
-            found = BookOrbitApi.normalizeServerUrl(server)
+            local server = clean:match("^%s*#%s*[Ss]erver%s*:%s*(.-)%s*$")
+            local normalized = BookOrbitApi.normalizeServerUrl(server)
+            if not normalized or not normalized:match("^https://") then return nil end
+            found = normalized
         end
     end
     return found

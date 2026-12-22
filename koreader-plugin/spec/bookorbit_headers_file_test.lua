@@ -148,6 +148,12 @@ assertEqual(HeadersFile.serverUrl("# Server: https://books.example.com/\nX-A: 1\
 assertEqual(HeadersFile.serverUrl("X-A: 1\n"), nil, "a file without a server directive has no destination")
 assertEqual(HeadersFile.serverUrl("# Server: https://a.example/\n# Server: https://b.example/\n"), nil,
     "a file with two server directives is rejected")
+assertEqual(HeadersFile.serverUrl("# Server: not a url\n# Server: https://a.example/\n"), nil,
+    "an invalid server directive rejects the whole file")
+assertEqual(HeadersFile.serverUrl("# Server:\n# Server: https://a.example/\n"), nil,
+    "a blank server directive rejects the whole file")
+assertEqual(HeadersFile.serverUrl("# Server: http://a.example/\n"), nil,
+    "an HTTP server directive is rejected")
 
 local parsed = HeadersFile.parse("# comment\r\n\n  CF-Access-Client-Id :  id-1  \r\nCF-Access-Client-Secret: secret\n")
 assertEqual(#parsed, 2, "comments and blank lines are skipped")

@@ -24,7 +24,7 @@ local ca_available = true
 local fallback_ca_available = false
 local hostname_matches = true
 local cert_cn_override
-local cert_extensions = {}
+local cert_extensions = { ["2.5.29.17"] = { dNSName = { "books.example" } } }
 local cert_requests = 0
 local last_tls_params
 local real_io_open = io.open
@@ -142,11 +142,13 @@ assertEqual(direct:connect("books.example", 443), 1, "direct verified TLS connec
 assertEqual(last_tls_params.verify, "peer", "direct TLS verifies the certificate chain")
 
 hostname_matches = false
+cert_extensions = { ["2.5.29.17"] = { dNSName = { "other.example" } } }
 conn = Proxy.connectSocket("http://127.0.0.1:3128")()
 success, err = conn:connect("books.example", 443)
 assertEqual(success, nil, "hostname mismatch rejects the connection")
 assertEqual(err, "hostname_mismatch", "hostname mismatch reports why")
 hostname_matches = true
+cert_extensions = { ["2.5.29.17"] = { dNSName = { "books.example" } } }
 
 -- IP literals accept matching IP subject alternative names for IPv4 and IPv6.
 cert_extensions = { ["2.5.29.17"] = { iPAddress = { "127.0.0.1", "::1" } } }
@@ -168,7 +170,13 @@ local ip_cn_only = Proxy.connectSocket()()
 success, err = ip_cn_only:connect("127.0.0.1", 443)
 assertEqual(success, nil, "an IP host requires an IP SAN, not a matching Common Name")
 assertEqual(err, "hostname_mismatch", "a CN-only IP certificate reports hostname mismatch")
+cert_cn_override = "books.example"
+local dns_cn_only = Proxy.connectSocket()()
+success, err = dns_cn_only:connect("books.example", 443)
+assertEqual(success, nil, "a DNS host requires a DNS SAN, not a matching Common Name")
+assertEqual(err, "hostname_mismatch", "a CN-only DNS certificate reports hostname mismatch")
 cert_cn_override = nil
+cert_extensions = { ["2.5.29.17"] = { dNSName = { "books.example" } } }
 
 ca_available = false
 assertEqual(Proxy.canVerifyTls(), false, "verification is unavailable without a CA bundle")

@@ -98,17 +98,8 @@ local function certMatchesHostname(cert, hostname)
             end
             return false
         end
-        if #dns_names > 0 then
-            for _, value in ipairs(dns_names) do
-                if hostnameMatches(hostname, value) then return true end
-            end
-            return false
-        end
-        if #ip_addresses > 0 then return false end
-        for _, value in ipairs(cert:subject() or {}) do
-            if value.name == "commonName" then
-                return hostnameMatches(hostname, value.value)
-            end
+        for _, value in ipairs(dns_names) do
+            if hostnameMatches(hostname, value) then return true end
         end
         return false
     end)

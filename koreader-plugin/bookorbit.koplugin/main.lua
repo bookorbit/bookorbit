@@ -346,6 +346,10 @@ function BookOrbit:commitHeadersForServer(server_url)
     if pending.headers then
         self.settings.custom_headers = pending.headers
         self.settings.custom_headers_server_url = server_url
+    elseif self.settings.custom_headers_server_url == nil
+            and type(self.settings.custom_headers) == "table"
+            and next(self.settings.custom_headers) ~= nil then
+        self.settings.custom_headers_server_url = server_url
     else
         self:clearCustomHeaders()
     end

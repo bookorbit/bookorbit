@@ -741,15 +741,16 @@ end
 
 -- Stores credentials the sign-in page verified.
 function MainMenu:completeSignIn(server_url, username, userkey)
-    if self.settings.server_url ~= server_url or self.settings.username ~= username then
+    local previous_server = self.settings.server_url
+    if previous_server ~= server_url or self.settings.username ~= username then
         self:clearAccountCaches()
     end
-    if self.commitHeadersForServer then self:commitHeadersForServer(server_url) end
-    if self.settings.server_url ~= nil and self.settings.server_url ~= server_url
+    if previous_server ~= nil and previous_server ~= server_url
             and self.settings.custom_headers_server_url ~= server_url then
         self:clearCustomHeaders()
     end
-    if type(self.settings.custom_headers) == "table"
+    local has_pending = self.pending_headers and self.pending_headers.server_url == server_url
+    if not has_pending and type(self.settings.custom_headers) == "table"
             and next(self.settings.custom_headers) ~= nil
             and self.settings.custom_headers_server_url == nil then
         self.settings.custom_headers_server_url = server_url
@@ -757,6 +758,7 @@ function MainMenu:completeSignIn(server_url, username, userkey)
     self.settings.server_url = server_url
     self.settings.username = username
     self.settings.userkey = userkey
+    if self.commitHeadersForServer then self:commitHeadersForServer(server_url) end
     G_reader_settings:flush()
     self:refreshActiveCatalogApi(true)
     require("bookorbit_toast").show(_("Signed in to BookOrbit"))
