@@ -279,12 +279,11 @@ local function test(page, then_fn)
         return
     end
     NetworkMgr:runWhenConnected(function()
-        if page.plugin.prepareHeadersForServer then
-            page.plugin:prepareHeadersForServer(normalized)
-        end
         local opts = page.plugin:apiOpts(false)
         opts.server_url, opts.username, opts.userkey = normalized, nil, nil
-        if page.plugin.headersForServer then
+        if page.plugin.headersForSignIn then
+            opts.custom_headers = page.plugin:headersForSignIn(normalized)
+        elseif page.plugin.headersForServer then
             opts.custom_headers = page.plugin:headersForServer(normalized)
         elseif normalized ~= page.plugin.settings.server_url then
             opts.custom_headers = nil
@@ -311,12 +310,11 @@ signIn = function(page)
     end
     local normalized = BookOrbitApi.normalizeServerUrl(s.server)
     NetworkMgr:runWhenConnected(function()
-        if plugin.prepareHeadersForServer then
-            plugin:prepareHeadersForServer(normalized)
-        end
         local opts = plugin:apiOpts(false)
         opts.server_url, opts.username, opts.userkey = normalized, s.username, md5(s.password)
-        if plugin.headersForServer then
+        if plugin.headersForSignIn then
+            opts.custom_headers = plugin:headersForSignIn(normalized)
+        elseif plugin.headersForServer then
             opts.custom_headers = plugin:headersForServer(normalized)
         elseif normalized ~= plugin.settings.server_url then
             opts.custom_headers = nil

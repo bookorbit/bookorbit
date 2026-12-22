@@ -246,6 +246,7 @@ function BookOrbit:applyProvision()
             table.insert(fingerprint_parts, k .. "=" .. custom_headers[k])
         end
     end
+    local fingerprint = md5(table.concat(fingerprint_parts, "\0"))
     if self.settings.provision_fingerprint ~= fingerprint then
         if not custom_headers and self.settings.server_url ~= server_url then
             self:clearCustomHeaders()
@@ -292,18 +293,71 @@ function BookOrbit:headersForServer(server_url)
     return self.settings.custom_headers
 end
 
--- Adopts headers saved before a server was chosen, and imports the headers
--- file for the server a sign-in is about to contact.
-function BookOrbit:prepareHeadersForServer(server_url)
-    if not server_url then return end
-    local settings = self.settings
-    local headers = settings.custom_headers
-    if type(headers) == "table" and next(headers) ~= nil
-            and settings.custom_headers_server_url == nil then
-        settings.custom_headers_server_url = server_url
-        G_reader_settings:flush()
+local function editableHeaders(settings)
+    if settings.server_url then
+        if settings.custom_headers_server_url == settings.server_url then
+            return settings.custom_headers
+        end
+        return nil
     end
-    self:applyHeadersFile(server_url)
+    if settings.custom_headers_server_url == nil then
+        return settings.custom_headers
+    end
+    return nil
+end
+
+-- Headers for a sign-in attempt, without committing them. Saved headers for
+-- another server are never included, and the headers file is only consumed
+-- once sign-in succeeds.
+function BookOrbit:headersForSignIn(server_url)
+    if not server_url then return nil end
+    local settings = self.settings
+    local base = nil
+    if settings.custom_headers_server_url == server_url
+            or settings.custom_headers_server_url == nil then
+        base = settings.custom_headers
+    end
+    local file_headers, file_fingerprint
+    local text = BookOrbitHeadersFile.readText()
+    if text ~= nil then
+        file_fingerprint = md5(text)
+        if settings.headers_file_fingerprint ~= file_fingerprint then
+            file_headers = BookOrbitHeadersFile.parse(text)
+        end
+    end
+    local headers = file_headers and BookOrbitHeadersFile.merge(base, file_headers) or base
+    headers = BookOrbitApi.normalizeCustomHeaders(headers)
+    if next(headers) == nil then headers = nil end
+    self.pending_headers = {
+        server_url = server_url,
+        headers = headers,
+        file_fingerprint = file_fingerprint,
+    }
+    return headers
+end
+
+function BookOrbit:commitHeadersForServer(server_url)
+    local pending = self.pending_headers
+    self.pending_headers = nil
+    if not pending or pending.server_url ~= server_url then return end
+    if pending.headers then
+        self.settings.custom_headers = pending.headers
+        self.settings.custom_headers_server_url = server_url
+    else
+        self:clearCustomHeaders()
+    end
+    G_reader_settings:flush()
+    if pending.file_fingerprint then
+        local text = BookOrbitHeadersFile.readText()
+        if text ~= nil and md5(text) == pending.file_fingerprint then
+            self.settings.headers_file_fingerprint = pending.file_fingerprint
+            G_reader_settings:flush()
+            if os.remove(BookOrbitHeadersFile.path()) then
+                self.settings.headers_file_fingerprint = nil
+                G_reader_settings:flush()
+            end
+        end
+    end
 end
 
 -- Imports headers copied into the headers text file into saved settings, so
@@ -351,7 +405,7 @@ end
 function BookOrbit:setCustomHeader(name, value)
     local clean_name, clean_value, err = BookOrbitApi.validateCustomHeader(name, value)
     if not clean_name then return nil, err end
-    local headers = BookOrbitApi.normalizeCustomHeaders(self.settings.custom_headers)
+    local headers = BookOrbitApi.normalizeCustomHeaders(editableHeaders(self.settings))
     local lower = clean_name:lower()
     for existing in pairs(headers) do
         if existing:lower() == lower and existing ~= clean_name then
@@ -368,7 +422,7 @@ end
 
 function BookOrbit:removeCustomHeader(name)
     if type(name) ~= "string" then return end
-    local headers = BookOrbitApi.normalizeCustomHeaders(self.settings.custom_headers)
+    local headers = BookOrbitApi.normalizeCustomHeaders(editableHeaders(self.settings))
     local lower = name:lower()
     for existing in pairs(headers) do
         if existing:lower() == lower then

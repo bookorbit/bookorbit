@@ -386,6 +386,12 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
         request.url = current_url
         request.sink = ltn12.sink.table(sink)
         request.proxy = self:getProxy(current_url)
+        if sameOrigin(current_url, self.server_url) and request.proxy
+                and current_url:lower():match("^https://")
+                and next(self.custom_headers) ~= nil then
+            -- The proxied HTTPS transport does not authenticate the server.
+            return nil, "proxy_tls_unverified"
+        end
 
         socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
         local code, headers, status = socket.skip(1, sendHttpRequest(request))
@@ -576,6 +582,12 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
         end
 
         request.proxy = self:getProxy(current_url)
+        if sameOrigin(current_url, self.server_url) and request.proxy
+                and current_url:lower():match("^https://")
+                and next(self.custom_headers) ~= nil then
+            -- The proxied HTTPS transport does not authenticate the server.
+            return fail(out, "proxy_tls_unverified")
+        end
 
         socketutil:set_timeout(
             opts.block_timeout or socketutil.FILE_BLOCK_TIMEOUT,

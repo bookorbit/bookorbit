@@ -1161,7 +1161,18 @@ local function onAction(page, action)
             end,
             on_submit = function(value)
                 if page.header_replace_on_save then
-                    plugin:clearCustomHeaders()
+                    local gate = gateOf(page.header_gate_mode)
+                    local kept = {}
+                    if gate and gate.fields then
+                        local allowed = {}
+                        for _, field in ipairs(gate.fields) do allowed[field.name:lower()] = true end
+                        for name, field_value in pairs(settings.custom_headers or {}) do
+                            if type(name) == "string" and allowed[name:lower()] then
+                                kept[name] = field_value
+                            end
+                        end
+                    end
+                    settings.custom_headers = kept
                     page.header_replace_on_save = false
                 end
                 if plugin:setCustomHeader(header_name, value) then
@@ -1234,6 +1245,7 @@ function Settings.open(plugin, catalog, view)
         catalog = catalog,
         stack = stack,
         open_view = view and view ~= "root" and view ~= "shortcut" and view ~= "headers" and view or nil,
+        gestures_data = plugin:gesturesData(),
     }
     UIManager:show(page, "ui")
     return page

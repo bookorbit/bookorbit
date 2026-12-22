@@ -633,4 +633,17 @@ assertEqual(request_history[before_origin_redirect + 2].headers["CF-Access-Clien
     "custom headers are omitted after an origin-changing redirect")
 mock_http_queue = nil
 
+local proxied_custom_client = BookOrbitApi.new{
+    server_url = "https://bookorbit.example.com/api/v1",
+    username = "reader",
+    userkey = "secret",
+    proxy = "http://127.0.0.1:8080",
+    custom_headers = { ["CF-Access-Client-Id"] = "client-id-1" },
+}
+local before_proxy_guard = #request_history
+local proxied_body, proxied_err = proxied_custom_client:auth()
+assertEqual(proxied_body, nil, "proxied HTTPS with custom headers is refused")
+assertEqual(proxied_err, "proxy_tls_unverified", "proxied custom headers report unverified TLS")
+assertEqual(#request_history, before_proxy_guard, "proxied custom headers are blocked before sending")
+
 print("bookorbit_api_test.lua: ok")
