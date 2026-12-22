@@ -35,6 +35,7 @@ export class AppAttestGuard implements CanActivate {
     if (apiKeyCredentialOf(request.user)) {
       throw new ForbiddenException({ message: 'API keys cannot use this route', errorCode: 'API_KEY_ROUTE_FORBIDDEN' });
     }
+    if (!this.appAttest.isEnabled()) return true;
     const options = this.reflector.getAllAndOverride<RequireAppAttestOptions>(APP_ATTEST_OPTIONS_KEY, [context.getHandler(), context.getClass()]);
     if (options?.unsignedOutsideProduction && this.appAttest.acceptsUnsigned() && !carriesAssertion(request.headers)) return true;
     this.appAttest.verifyRequest(

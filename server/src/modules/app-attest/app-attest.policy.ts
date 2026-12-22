@@ -50,14 +50,17 @@ export interface AppAttestPolicy {
    * production server.
    */
   acceptUnsigned?: boolean;
+  /** The operator turned attestation off: guarded routes accept any signed-in user, on every platform. */
+  disabled?: boolean;
 }
 
-export function appAttestPolicy(nodeEnv: string): AppAttestPolicy {
+export function appAttestPolicy(nodeEnv: string, enabled = true): AppAttestPolicy {
   return {
     appIds: [BOOKORBIT_IOS_APP_ID],
     // Development attestations come only from builds our team signs; production refuses them anyway.
     allowDevelopment: nodeEnv !== 'production',
     trustedRoots: [APPLE_APP_ATTESTATION_ROOT_CA],
     acceptUnsigned: nodeEnv !== 'production',
+    disabled: !enabled,
   };
 }

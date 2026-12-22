@@ -273,6 +273,51 @@ describe('App Attest enforcement (e2e)', { timeout: TIMEOUT }, () => {
   });
 });
 
+describe('App Attest turned off on a production server (e2e)', { timeout: TIMEOUT }, () => {
+  let ctx: E2EContext;
+
+  beforeAll(async () => {
+    ctx = await createE2EContext({ isolateAppData: true, realAppAttest: true, appAttestNodeEnv: 'production', appAttestEnabled: false });
+  });
+
+  afterAll(async () => {
+    await closeE2EContext(ctx);
+  });
+
+  function send(method: string, path: string, headers: Record<string, string>) {
+    const hasBody = method !== 'GET' && method !== 'DELETE';
+    return ctx.app.inject({
+      method: method as 'GET',
+      url: `/api/v1${path}`,
+      headers: { ...(hasBody ? { 'content-type': 'application/json' } : {}), ...headers },
+      ...(hasBody ? { payload: '{}' } : {}),
+    });
+  }
+
+  it('lets a signed-in user past the check on every guarded route, with or without an assertion', async () => {
+    const signedIn = { authorization: `Bearer ${ctx.adminToken}` };
+    const unverifiable = { ...signedIn, 'x-bookorbit-attest-key': 'AAAA', 'x-bookorbit-attest-assertion': 'AAAA', 'x-bookorbit-attest-time': '0' };
+    const failures: string[] = [];
+    for (const [method, path] of GUARDED_ROUTES) {
+      for (const headers of [signedIn, unverifiable]) {
+        const response = await send(method, path, headers);
+        if (response.statusCode === 401 || response.statusCode === 403 || response.body.includes('APP_ATTEST_'))
+          failures.push(`${method} ${path} -> ${response.statusCode} ${response.body.slice(0, 200)}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('still refuses a signed-out request on every guarded route', async () => {
+    const failures: string[] = [];
+    for (const [method, path] of GUARDED_ROUTES) {
+      const response = await send(method, path, {});
+      if (response.statusCode !== 401) failures.push(`${method} ${path} -> ${response.statusCode}`);
+    }
+    expect(failures).toEqual([]);
+  });
+});
+
 describe('App Attest enforcement outside production (e2e)', { timeout: TIMEOUT }, () => {
   let ctx: E2EContext;
 

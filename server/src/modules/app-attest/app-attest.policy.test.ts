@@ -1,9 +1,17 @@
 import {
   androidKeyAttestPolicy,
+  appAttestPolicy,
   BOOKORBIT_ANDROID_DEBUG_PACKAGE,
   BOOKORBIT_ANDROID_PACKAGE,
   BOOKORBIT_ANDROID_RELEASE_DIGESTS,
 } from './app-attest.policy';
+
+describe('App Attest policy', () => {
+  it('is on unless the operator turns it off', () => {
+    expect(appAttestPolicy('production').disabled).toBe(false);
+    expect(appAttestPolicy('production', false).disabled).toBe(true);
+  });
+});
 
 describe('Android attestation policy', () => {
   it('pins the release signing certificates', () => {

@@ -137,6 +137,8 @@ export async function createE2EContext(
     realAppAttest?: boolean;
     /** With `realAppAttest`: the App Attest policy of a server in this environment, such as `production`. */
     appAttestNodeEnv?: string;
+    /** With `appAttestNodeEnv`: whether the operator left attestation on. */
+    appAttestEnabled?: boolean;
   } = {},
 ): Promise<E2EContext> {
   let isolatedAppData: E2EContext['isolatedAppData'] = null;
@@ -149,7 +151,7 @@ export async function createE2EContext(
   });
   if (!options.realMetadata) builder.overrideProvider(MetadataService).useValue(makeMetadataNoopMock());
   if (options.appAttestNodeEnv) {
-    builder.overrideProvider(APP_ATTEST_POLICY).useValue(appAttestPolicy(options.appAttestNodeEnv));
+    builder.overrideProvider(APP_ATTEST_POLICY).useValue(appAttestPolicy(options.appAttestNodeEnv, options.appAttestEnabled));
     builder.overrideProvider(ANDROID_KEY_ATTEST_POLICY).useValue(androidKeyAttestPolicy(options.appAttestNodeEnv));
   }
   const moduleFixture = await (options.realAppAttest ? builder : allowAppAttest(builder)).compile();

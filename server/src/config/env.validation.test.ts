@@ -103,6 +103,13 @@ describe('validateEnv', () => {
     }
   });
 
+  it('accepts only boolean-like values for APP_ATTEST_ENABLED', () => {
+    for (const APP_ATTEST_ENABLED of ['true', 'false', '1', '0']) {
+      expect(() => validateEnv({ ...BASE_ENV, APP_ATTEST_ENABLED })).not.toThrow();
+    }
+    expect(() => validateEnv({ ...BASE_ENV, APP_ATTEST_ENABLED: 'maybe' })).toThrow('APP_ATTEST_ENABLED must be one of true/false/1/0/yes/no/on/off');
+  });
+
   it('rejects invalid DISABLE_LOCAL_AUTH values', () => {
     expect(() => validateEnv({ ...BASE_ENV, DISABLE_LOCAL_AUTH: 'maybe' })).toThrow('DISABLE_LOCAL_AUTH must be one of true/false/1/0/yes/no/on/off');
   });

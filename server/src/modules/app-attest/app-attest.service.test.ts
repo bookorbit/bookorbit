@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { APP_ATTEST_HEADERS, AppAttestService, appAttestBodySha256, appAttestClientData, type AttestedRequest } from './app-attest.service';
@@ -81,6 +81,15 @@ describe('appAttestClientData', () => {
 });
 
 describe('AppAttestService', () => {
+  it('warns at startup only when attestation is off', () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    new AppAttestService(appAttestPolicy('production'), new AppAttestStore()).onModuleInit();
+    expect(warn).not.toHaveBeenCalled();
+    new AppAttestService(appAttestPolicy('production', false), new AppAttestStore()).onModuleInit();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('APP_ATTEST_ENABLED is off'));
+    warn.mockRestore();
+  });
+
   it('issues single-use challenges bound to the user', () => {
     const { service, store } = setup();
     const { challenge } = service.issueChallenge(user);

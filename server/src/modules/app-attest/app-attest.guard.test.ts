@@ -234,6 +234,30 @@ describe('AppAttestGuard', () => {
     });
   });
 
+  describe('when the operator turned attestation off', () => {
+    beforeEach(() => {
+      policy.disabled = true;
+    });
+
+    afterEach(() => {
+      policy.disabled = false;
+    });
+
+    it.each(['probe', 'probe-unsigned', 'probe-release'])('accepts an unsigned request on /%s', async (path) => {
+      expect((await app.inject({ method: 'GET', url: `/api/v1/${path}` })).statusCode).toBe(200);
+    });
+
+    it('ignores an assertion it cannot verify', async () => {
+      const headers = { [APP_ATTEST_HEADERS.keyId]: 'AAAA', [APP_ATTEST_HEADERS.assertion]: 'AAAA', [APP_ATTEST_HEADERS.timestamp]: '0' };
+      expect((await app.inject({ method: 'GET', url: '/api/v1/probe-release', headers })).statusCode).toBe(200);
+    });
+
+    it('still refuses an API key', () => {
+      const guard = new AppAttestGuard(new AppAttestService(policy, store));
+      expect(() => guard.canActivate(contextFor({ id: 7, credential: { kind: 'api_key', keyId: 3 } }))).toThrow('API keys cannot use this route');
+    });
+  });
+
   it('refuses an API key before verifying, because a key is never an attested app', () => {
     const verifyRequest = vi.fn();
     const keyUser = { id: 7, credential: { kind: 'api_key', keyId: 3 } };

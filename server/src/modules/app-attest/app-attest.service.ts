@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import type { RequestUser } from '../../common/types/request-user';
@@ -60,13 +60,23 @@ export function androidAttestClientData(method: string, url: string, timestamp: 
 }
 
 @Injectable()
-export class AppAttestService {
+export class AppAttestService implements OnModuleInit {
   private readonly logger = new Logger(AppAttestService.name);
 
   constructor(
     @Inject(APP_ATTEST_POLICY) private readonly policy: AppAttestPolicy,
     private readonly store: AppAttestStore,
   ) {}
+
+  onModuleInit(): void {
+    if (this.isEnabled()) return;
+    this.logger.warn('[app-attest.policy] [end] enabled=false - APP_ATTEST_ENABLED is off: app-only routes accept any signed-in user');
+  }
+
+  /** Off only when the operator set APP_ATTEST_ENABLED=false; guarded routes then skip the check. */
+  isEnabled(): boolean {
+    return this.policy.disabled !== true;
+  }
 
   /** Outside production, a route marked for it accepts a request that carries no assertion. */
   acceptsUnsigned(): boolean {

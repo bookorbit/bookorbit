@@ -11,6 +11,7 @@ function resetEnv(): void {
   delete process.env.APP_URL;
   delete process.env.APP_VERSION;
   delete process.env.OIDC_ALLOW_LOCAL_ISSUERS;
+  delete process.env.APP_ATTEST_ENABLED;
   delete process.env.SWAGGER_ENABLED;
   delete process.env.KOBO_CLOUDSCRAPER_PYTHON;
   delete process.env.KOREADER_PLUGIN_PATH;
@@ -56,6 +57,7 @@ describe('config', () => {
       githubReleasesToken: undefined,
       metadataProviderDirectoryUrl: 'https://raw.githubusercontent.com/bookorbit/bookorbit-metadata-providers/main/directory.json',
       oidcAllowLocalIssuers: false,
+      appAttestEnabled: true,
       swaggerEnabled: false,
       koboCloudscraperPython: undefined,
       koreaderPluginSourcePath: undefined,
@@ -68,6 +70,7 @@ describe('config', () => {
     process.env.APP_URL = 'https://bookorbit.local';
     process.env.APP_VERSION = 'v2.3.4';
     process.env.OIDC_ALLOW_LOCAL_ISSUERS = 'true';
+    process.env.APP_ATTEST_ENABLED = 'false';
     process.env.SWAGGER_ENABLED = 'true';
     process.env.KOBO_CLOUDSCRAPER_PYTHON = '/opt/bookorbit-python/bin/python';
     process.env.KOREADER_PLUGIN_PATH = '/opt/koreader/bookorbit.koplugin';
@@ -86,6 +89,7 @@ describe('config', () => {
       githubReleasesToken: 'ghp_example',
       metadataProviderDirectoryUrl: null,
       oidcAllowLocalIssuers: true,
+      appAttestEnabled: false,
       swaggerEnabled: true,
       koboCloudscraperPython: '/opt/bookorbit-python/bin/python',
       koreaderPluginSourcePath: '/opt/koreader/bookorbit.koplugin',

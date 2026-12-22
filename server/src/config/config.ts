@@ -15,6 +15,7 @@ export const appConfig = registerAs('app', () => ({
   githubReleasesToken: process.env.GITHUB_RELEASES_TOKEN?.trim() || undefined,
   metadataProviderDirectoryUrl: parseDirectoryUrl(process.env.METADATA_PROVIDER_DIRECTORY_URL),
   oidcAllowLocalIssuers: parseBooleanFlag(process.env.OIDC_ALLOW_LOCAL_ISSUERS, false),
+  appAttestEnabled: parseBooleanFlag(process.env.APP_ATTEST_ENABLED, true),
   swaggerEnabled: parseBooleanFlag(process.env.SWAGGER_ENABLED, false),
   koboCloudscraperPython: process.env.KOBO_CLOUDSCRAPER_PYTHON?.trim() || undefined,
   koreaderPluginSourcePath: process.env.KOREADER_PLUGIN_PATH?.trim() || undefined,
