@@ -1063,8 +1063,7 @@ local function onAction(page, action)
         if current_mode == target then return true end
         local has_headers = #sortedHeaderNames(settings.custom_headers) > 0
         local function remove_headers()
-            settings.custom_headers = nil
-            settings.custom_headers_server_url = nil
+            plugin:clearCustomHeaders()
             G_reader_settings:flush()
             plugin:refreshActiveCatalogApi(false)
             page.header_gate_mode = "none"
@@ -1162,8 +1161,7 @@ local function onAction(page, action)
             end,
             on_submit = function(value)
                 if page.header_replace_on_save then
-                    settings.custom_headers = nil
-                    settings.custom_headers_server_url = nil
+                    plugin:clearCustomHeaders()
                     page.header_replace_on_save = false
                 end
                 if plugin:setCustomHeader(header_name, value) then

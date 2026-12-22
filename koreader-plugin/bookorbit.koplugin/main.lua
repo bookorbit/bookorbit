@@ -248,8 +248,7 @@ function BookOrbit:applyProvision()
     end
     if self.settings.provision_fingerprint ~= fingerprint then
         if not custom_headers and self.settings.server_url ~= server_url then
-            self.settings.custom_headers = nil
-            self.settings.custom_headers_server_url = nil
+            self:clearCustomHeaders()
         end
         self.settings.server_url = server_url
         self.settings.username = provision.username
