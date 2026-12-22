@@ -230,13 +230,14 @@ function BookOrbit:applyProvision()
         return
     end
 
-    local custom_headers = type(provision.custom_headers) == "table"
+    local has_custom_headers = type(provision.custom_headers) == "table"
+    local custom_headers = has_custom_headers
         and BookOrbitApi.normalizeCustomHeaders(provision.custom_headers) or nil
     local fingerprint_parts = {
         server_url, provision.username, provision.userkey, tostring(provision.generated_at),
-        custom_headers and "headers" or "noheaders",
     }
-    if custom_headers then
+    if has_custom_headers then
+        table.insert(fingerprint_parts, "headers")
         local keys = {}
         for k in pairs(custom_headers) do table.insert(keys, k) end
         table.sort(keys)
@@ -244,7 +245,6 @@ function BookOrbit:applyProvision()
             table.insert(fingerprint_parts, k .. "=" .. custom_headers[k])
         end
     end
-    local fingerprint = md5(table.concat(fingerprint_parts, "\0"))
     if self.settings.provision_fingerprint ~= fingerprint then
         if not custom_headers and self.settings.server_url ~= server_url then
             self.settings.custom_headers = nil
@@ -284,18 +284,36 @@ end
 
 -- Only send headers to the server they were configured for, so a changed
 -- server address never receives gateway credentials saved for another one.
-function BookOrbit:headersForServer()
-    if not self.settings.server_url or self.settings.custom_headers_server_url ~= self.settings.server_url then
+function BookOrbit:headersForServer(server_url)
+    local target_url = server_url or self.settings.server_url
+    if not target_url or self.settings.custom_headers_server_url ~= target_url then
         return nil
     end
     return self.settings.custom_headers
 end
 
+-- Adopts headers saved before a server was chosen, and imports the headers
+-- file for the server a sign-in is about to contact.
+function BookOrbit:prepareHeadersForServer(server_url)
+    if not server_url then return end
+    local settings = self.settings
+    local headers = settings.custom_headers
+    if type(headers) == "table" and next(headers) ~= nil
+            and settings.custom_headers_server_url == nil then
+        settings.custom_headers_server_url = server_url
+        G_reader_settings:flush()
+    end
+    self:applyHeadersFile(server_url)
+end
+
 -- Imports headers copied into the headers text file into saved settings, so
 -- they appear in the settings list and can be edited afterwards. Like the
 -- provision file, the file is removed once imported; file headers replace
--- saved ones with the same name.
-function BookOrbit:applyHeadersFile()
+-- saved ones with the same name. A file is left untouched until a server
+-- address has been chosen for it.
+function BookOrbit:applyHeadersFile(server_url)
+    local target_url = server_url or self.settings.server_url
+    if not target_url then return end
     local text = BookOrbitHeadersFile.readText()
     if text == nil then
         if self.settings.headers_file_fingerprint ~= nil then
@@ -314,12 +332,19 @@ function BookOrbit:applyHeadersFile()
         return
     end
     local headers = BookOrbitHeadersFile.parse(text)
-    self.settings.custom_headers = BookOrbitHeadersFile.merge(self.settings.custom_headers, headers)
-    self.settings.custom_headers_server_url = self.settings.server_url
-    -- Keep the fingerprint only if the file could not be removed, so the same
-    -- file is not imported again over later edits.
-    self.settings.headers_file_fingerprint = os.remove(BookOrbitHeadersFile.path()) and nil or fingerprint
+    local existing = self.settings.custom_headers_server_url == target_url
+        and self.settings.custom_headers or nil
+    self.settings.custom_headers = BookOrbitHeadersFile.merge(existing, headers)
+    self.settings.custom_headers_server_url = target_url
+    -- Persist the imported headers and marker before removing the file, then
+    -- clear the marker only once removal succeeds. A failed removal keeps the
+    -- fingerprint so the leftover file is not imported again over later edits.
+    self.settings.headers_file_fingerprint = fingerprint
     G_reader_settings:flush()
+    if os.remove(BookOrbitHeadersFile.path()) then
+        self.settings.headers_file_fingerprint = nil
+        G_reader_settings:flush()
+    end
     logger.info("BookOrbit: imported headers from the headers file")
 end
 
@@ -344,7 +369,12 @@ end
 function BookOrbit:removeCustomHeader(name)
     if type(name) ~= "string" then return end
     local headers = BookOrbitApi.normalizeCustomHeaders(self.settings.custom_headers)
-    headers[name] = nil
+    local lower = name:lower()
+    for existing in pairs(headers) do
+        if existing:lower() == lower then
+            headers[existing] = nil
+        end
+    end
     self.settings.custom_headers = headers
     self.settings.custom_headers_server_url = self.settings.server_url
     G_reader_settings:flush()

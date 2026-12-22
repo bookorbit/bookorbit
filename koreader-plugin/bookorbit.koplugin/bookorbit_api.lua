@@ -133,6 +133,12 @@ local function parseHttpUrl(value)
     }
 end
 
+local function sameOrigin(first, second)
+    local a, b = parseHttpUrl(first), parseHttpUrl(second)
+    return a ~= nil and b ~= nil
+        and a.scheme == b.scheme and a.host == b.host and a.port == b.port
+end
+
 local function absoluteUrl(base, location)
     if location:match("^https?://") then return location end
     local parsed = parseHttpUrl(base)
@@ -202,16 +208,25 @@ local RESERVED_HEADER_NAMES = {
     ["content-length"] = true,
     ["content-type"] = true,
     ["host"] = true,
+    ["transfer-encoding"] = true,
     ["x-auth-key"] = true,
     ["x-auth-user"] = true,
+    ["x-bookorbit-device-id"] = true,
+    ["x-bookorbit-plugin-version"] = true,
 }
-
+local function hasDisallowedControl(value)
+    for index = 1, #value do
+        local byte = value:byte(index)
+        if (byte < 32 and byte ~= 9) or byte == 127 then return true end
+    end
+    return false
+end
 local function trimString(value)
-    return tostring(value):match("^%s*(.-)%s*$")
+    return tostring(value):match("^[ \t]*(.-)[ \t]*$")
 end
 
 function BookOrbitApi.validateCustomHeader(name, value)
-    if type(name) ~= "string" then
+    if type(name) ~= "string" or hasDisallowedControl(name) then
         return nil, nil, "invalid_name"
     end
     local clean_name = trimString(name)
@@ -221,11 +236,11 @@ function BookOrbitApi.validateCustomHeader(name, value)
     if RESERVED_HEADER_NAMES[clean_name:lower()] then
         return nil, nil, "reserved_name"
     end
-    if type(value) ~= "string" then
+    if type(value) ~= "string" or hasDisallowedControl(value) then
         return nil, nil, "invalid_value"
     end
     local clean_value = trimString(value)
-    if clean_value == "" or clean_value:match("[\r\n%z]") then
+    if clean_value == "" then
         return nil, nil, "invalid_value"
     end
     return clean_name, clean_value
@@ -332,21 +347,12 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
         url = initial_url,
         method = method,
         redirect = false,
-        headers = {
-            ["accept"] = "application/json",
-            ["x-auth-user"] = self.username,
-            ["x-auth-key"] = self.userkey,
-        },
     }
 
-    applyCustomHeaders(request.headers, self.custom_headers)
-
-    for name, value in pairs(extra_headers or {}) do
-        request.headers[name] = value
-    end
-
+    local body_json
     if body then
-        local body_json, encode_err = rapidjson.encode(body, ENCODE_OPTIONS)
+        local encode_err
+        body_json, encode_err = rapidjson.encode(body, ENCODE_OPTIONS)
         if not body_json then
             return nil, "encode_error: " .. tostring(encode_err)
         end
@@ -354,12 +360,27 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
             return nil, "body_too_large"
         end
         request.source = ltn12.source.string(body_json)
-        request.headers["Content-Type"] = "application/json"
-        request.headers["Content-Length"] = #body_json
     end
 
     local current_url = initial_url
     for redirect_count = 0, MAX_DOWNLOAD_REDIRECTS do
+        local headers = {
+            ["accept"] = "application/json",
+            ["x-auth-user"] = self.username,
+            ["x-auth-key"] = self.userkey,
+        }
+        if sameOrigin(current_url, self.server_url) then
+            applyCustomHeaders(headers, self.custom_headers)
+        end
+        for name, value in pairs(extra_headers or {}) do
+            headers[name] = value
+        end
+        if body_json then
+            headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = #body_json
+        end
+        request.headers = headers
+
         local sink = {}
         request.url = current_url
         request.sink = ltn12.sink.table(sink)
@@ -547,7 +568,9 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
             },
         }
 
-        applyCustomHeaders(request.headers, self.custom_headers)
+        if sameOrigin(current_url, self.server_url) then
+            applyCustomHeaders(request.headers, self.custom_headers)
+        end
 
         request.proxy = self:getProxy(current_url)
 

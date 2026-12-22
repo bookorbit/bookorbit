@@ -437,6 +437,19 @@ local function sortedHeaderNames(custom_headers)
     return names
 end
 
+local function storedHeaderKey(custom_headers, name)
+    if type(custom_headers) ~= "table" then return nil end
+    if type(custom_headers[name]) == "string" and custom_headers[name] ~= "" then return name end
+    local wanted = name:lower()
+    for key, value in pairs(custom_headers) do
+        if type(key) == "string" and key:lower() == wanted
+                and type(value) == "string" and value ~= "" then
+            return key
+        end
+    end
+    return nil
+end
+
 -- Access gates the user can pick; the header names are what identifies the
 -- gate, so a headers text file needs no type field of its own.
 local HEADER_GATES = {
@@ -517,7 +530,8 @@ end
 local function headersBody(page, w, embedded)
     local settings = page.plugin.settings
     local iw = MenuUI.rowsIn(w)
-    local gate_id, partials = headersGate(settings.custom_headers)
+    local detected_gate, partials = headersGate(settings.custom_headers)
+    local gate_id = page.header_gate_mode or detected_gate
     local gate = gateOf(gate_id)
 
     local gate_rows = {}
@@ -535,14 +549,15 @@ local function headersBody(page, w, embedded)
     if gate.fields then
         local rows = {}
         for _, field in ipairs(gate.fields) do
-            local value = type(settings.custom_headers) == "table" and settings.custom_headers[field.name] or nil
+            local stored = storedHeaderKey(settings.custom_headers, field.name)
+            local value = stored and settings.custom_headers[stored] or nil
             table.insert(rows, MenuUI.row(iw, {
                 icon = "key-round",
                 label = field.label,
                 sub = value and maskHeaderValue(value) or _("Not set"),
                 sub_data = true,
                 chevron = true,
-                action = { kind = "header-edit", name = field.name },
+                action = { kind = "header-edit", name = stored or field.name },
             }))
         end
         table.insert(blocks, MenuUI.group(w, rows))
@@ -888,7 +903,7 @@ local function build(page, sw, sh)
         local header = MenuUI.pageHeader(w, _("Shortcut"), { sub = _("Choose where to open BookOrbit") })
         items = { header, space(nil, px(8)) }
         for _i, item in ipairs(shortcutBody(page, w, avail - header:getSize().h - px(8))) do table.insert(items, item) end
-    elseif two_pane then
+    elseif two_pane and view ~= "headers" then
         page.detail = view ~= "root" and view or page.detail or "opening"
         local left_w, gutter, right_w = paneWidths(w)
         local left = vstack({ w = left_w }, settingsList(page, left_w, true))
@@ -968,7 +983,7 @@ local function onAction(page, action)
     if kind == "page" then
         turn(page, action.delta)
     elseif kind == "view" then
-        if page._two_pane and action.view ~= "shortcut" then
+        if page._two_pane and action.view ~= "shortcut" and action.view ~= "headers" then
             page.detail = action.view
             page.stack = { "root" }
         else
@@ -1043,27 +1058,38 @@ local function onAction(page, action)
         plugin:setServerAddress(function() page:refresh() end)
     elseif kind == "headers-gate" then
         local target = action.mode
-        if headersGate(settings.custom_headers) == target then return true end
-        local function apply()
-            if target == "none" then
-                settings.custom_headers = nil
-                settings.custom_headers_server_url = nil
-            elseif target == "headers" then
-                -- Keep what is there so it can be reviewed as custom headers.
-            else
-                settings.custom_headers = {}
-                settings.custom_headers_server_url = settings.server_url
-            end
+        local detected = headersGate(settings.custom_headers)
+        local current_mode = page.header_gate_mode or detected
+        if current_mode == target then return true end
+        local has_headers = #sortedHeaderNames(settings.custom_headers) > 0
+        local function remove_headers()
+            settings.custom_headers = nil
+            settings.custom_headers_server_url = nil
             G_reader_settings:flush()
+            plugin:refreshActiveCatalogApi(false)
+            page.header_gate_mode = "none"
+            page.header_replace_on_save = false
             page:refresh()
         end
-        local has_headers = #sortedHeaderNames(settings.custom_headers) > 0
-        if target == "none" and has_headers then
-            confirm(_("Turn off the access gate?"), _("Saved headers are removed from this device."), _("Remove"), apply)
-        elseif target ~= "headers" and target ~= "none" and has_headers then
-            confirm(T(_("Use %1?"), gateOf(target).label), _("Saved headers are replaced by this gate's fields."), _("Replace"), apply)
+        local function select_mode()
+            page.header_gate_mode = target
+            page.header_replace_on_save = target ~= "headers" and target ~= "none" and detected ~= target
+            page:refresh()
+        end
+        if target == "none" then
+            if has_headers then
+                confirm(_("Turn off the access gate?"), _("Saved headers are removed from this device."), _("Remove"), remove_headers)
+            else
+                remove_headers()
+            end
+        elseif target ~= "headers" and has_headers and detected ~= target then
+            confirm(T(_("Use %1?"), gateOf(target).label), _("Saved headers are replaced by this gate's fields."), _("Replace"), function()
+                page.header_gate_mode = target
+                page.header_replace_on_save = true
+                page:refresh()
+            end)
         else
-            apply()
+            select_mode()
         end
     elseif kind == "header-add" then
         local BookOrbitApi = require("bookorbit_api")
@@ -1096,6 +1122,8 @@ local function onAction(page, action)
             on_submit = function(value)
                 local name, val = parseHeaderInput(value)
                 if name and plugin:setCustomHeader(name, val) then
+                    page.header_gate_mode = "headers"
+                    page.header_replace_on_save = false
                     require("bookorbit_toast").show(T(_("Saved %1"), name))
                     page:refresh()
                 end
@@ -1110,6 +1138,7 @@ local function onAction(page, action)
             value = current_value,
             hint = _("Header value"),
             icon = "key-round",
+            password = true,
             validate = function(value)
                 local clean_name = BookOrbitApi.validateCustomHeader(header_name, value)
                 if not clean_name then return _("Enter a non-empty header value.") end
@@ -1132,6 +1161,11 @@ local function onAction(page, action)
                 end
             end,
             on_submit = function(value)
+                if page.header_replace_on_save then
+                    settings.custom_headers = nil
+                    settings.custom_headers_server_url = nil
+                    page.header_replace_on_save = false
+                end
                 if plugin:setCustomHeader(header_name, value) then
                     require("bookorbit_toast").show(T(_("Saved %1"), header_name))
                     page:refresh()
@@ -1186,7 +1220,7 @@ function Settings.open(plugin, catalog, view)
     -- The shortcut picker is always a page of its own; other groups open
     -- beside the list when it is two panes (see twoPane).
     local stack = { "root" }
-    if view == "shortcut" then table.insert(stack, view) end
+    if view == "shortcut" or view == "headers" then table.insert(stack, view) end
     local page = MenuPage:new{
         name = "bookorbit_settings",
         build = build,
@@ -1201,8 +1235,7 @@ function Settings.open(plugin, catalog, view)
         plugin = plugin,
         catalog = catalog,
         stack = stack,
-        open_view = view and view ~= "root" and view ~= "shortcut" and view or nil,
-        gestures_data = plugin:gesturesData(),
+        open_view = view and view ~= "root" and view ~= "shortcut" and view ~= "headers" and view or nil,
     }
     UIManager:show(page, "ui")
     return page

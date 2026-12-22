@@ -88,6 +88,7 @@ package.loaded["socket.http"] = {
         last_request_proxy = request.proxy
         table.insert(request_history, {
             url = request.url,
+            headers = request.headers,
             proxy = request.proxy,
             global_proxy = last_global_proxy,
             redirect = request.redirect,
@@ -544,6 +545,24 @@ local crlf_name, _crlf_v, crlf_err = BookOrbitApi.validateCustomHeader("X-Test",
 assertEqual(crlf_name, nil, "CRLF in header value is rejected")
 assertEqual(crlf_err, "invalid_value", "CRLF in header value returns invalid_value")
 
+local padded_crlf, _padded_v, padded_err = BookOrbitApi.validateCustomHeader("X-Test", "\r\nvalue\r\n")
+assertEqual(padded_crlf, nil, "CRLF around a header value is rejected before trimming")
+assertEqual(padded_err, "invalid_value", "trimmed CRLF returns invalid_value")
+
+local newline_name, _newline_v, newline_err = BookOrbitApi.validateCustomHeader("X-Test\r\n", "value")
+assertEqual(newline_name, nil, "CRLF in a header name is rejected before trimming")
+assertEqual(newline_err, "invalid_name", "trimmed header name returns invalid_name")
+
+local control_name, _control_v, control_err = BookOrbitApi.validateCustomHeader("X-Test", "bad\1value")
+assertEqual(control_name, nil, "a control character in a header value is rejected")
+assertEqual(control_err, "invalid_value", "control character returns invalid_value")
+
+for _, reserved in ipairs({ "Transfer-Encoding", "X-BookOrbit-Device-Id", "X-BookOrbit-Plugin-Version" }) do
+    local reserved_name, _reserved_v, reserved_err = BookOrbitApi.validateCustomHeader(reserved, "value")
+    assertEqual(reserved_name, nil, reserved .. " is reserved")
+    assertEqual(reserved_err, "reserved_name", reserved .. " returns reserved_name")
+end
+
 local normalized_headers = BookOrbitApi.normalizeCustomHeaders{
     ["CF-Access-Client-Id"] = "client-id-1",
     ["CF-Access-Client-Secret"] = "client-secret-2",
@@ -586,5 +605,25 @@ assertEqual(last_request_headers["CF-Access-Client-Secret"], "client-secret-2",
     "downloadBlocking attaches custom CF-Access-Client-Secret header")
 assertEqual(last_request_headers["x-auth-key"], "secret",
     "downloadBlocking preserves x-auth-key")
+
+mock_http_queue = {
+    { code = 301, headers = { location = "https://bookorbit.example.com/api/v1/redirected" } },
+    { code = 200, body = "{\"ok\":true}" },
+}
+local http_custom_client = BookOrbitApi.new{
+    server_url = "http://bookorbit.example.com/api/v1",
+    username = "reader",
+    userkey = "secret",
+    custom_headers = { ["CF-Access-Client-Id"] = "client-id-1" },
+}
+local before_origin_redirect = #request_history
+local upgraded_custom_body, upgraded_custom_err = http_custom_client:auth()
+assertEqual(upgraded_custom_err, nil, "same-host HTTPS upgrade authenticates")
+assertEqual(upgraded_custom_body.ok, true, "same-host HTTPS upgrade decodes the final body")
+assertEqual(request_history[before_origin_redirect + 1].headers["CF-Access-Client-Id"], "client-id-1",
+    "custom headers are sent to the configured HTTP origin")
+assertEqual(request_history[before_origin_redirect + 2].headers["CF-Access-Client-Id"], nil,
+    "custom headers are omitted after an origin-changing redirect")
+mock_http_queue = nil
 
 print("bookorbit_api_test.lua: ok")

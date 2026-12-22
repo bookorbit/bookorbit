@@ -279,9 +279,16 @@ local function test(page, then_fn)
         return
     end
     NetworkMgr:runWhenConnected(function()
+        if page.plugin.prepareHeadersForServer then
+            page.plugin:prepareHeadersForServer(normalized)
+        end
         local opts = page.plugin:apiOpts(false)
         opts.server_url, opts.username, opts.userkey = normalized, nil, nil
-        if normalized ~= page.plugin.settings.server_url then opts.custom_headers = nil end
+        if page.plugin.headersForServer then
+            opts.custom_headers = page.plugin:headersForServer(normalized)
+        elseif normalized ~= page.plugin.settings.server_url then
+            opts.custom_headers = nil
+        end
         local body, err = busy(_("Looking for BookOrbit…"), function() return BookOrbitApi.new(opts):auth() end)
         if body or err == 401 or err == 403 then
             s.test, s.test_message = "found", nil
@@ -304,9 +311,16 @@ signIn = function(page)
     end
     local normalized = BookOrbitApi.normalizeServerUrl(s.server)
     NetworkMgr:runWhenConnected(function()
+        if plugin.prepareHeadersForServer then
+            plugin:prepareHeadersForServer(normalized)
+        end
         local opts = plugin:apiOpts(false)
         opts.server_url, opts.username, opts.userkey = normalized, s.username, md5(s.password)
-        if normalized ~= plugin.settings.server_url then opts.custom_headers = nil end
+        if plugin.headersForServer then
+            opts.custom_headers = plugin:headersForServer(normalized)
+        elseif normalized ~= plugin.settings.server_url then
+            opts.custom_headers = nil
+        end
         Device:setIgnoreInput(true)
         local body, err = busy(_("Signing in…"), function() return BookOrbitApi.new(opts):auth() end)
         Device:setIgnoreInput(false)

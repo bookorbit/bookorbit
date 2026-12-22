@@ -638,7 +638,6 @@ end
 function MainMenu:clearCustomHeaders()
     self.settings.custom_headers = nil
     self.settings.custom_headers_server_url = nil
-    self.settings.headers_file_fingerprint = nil
 end
 
 function MainMenu:applyServerAddress(server_url)
@@ -647,6 +646,7 @@ function MainMenu:applyServerAddress(server_url)
         self:clearCustomHeaders()
     end
     self.settings.server_url = server_url
+    if self.applyHeadersFile then self:applyHeadersFile(server_url) end
     self:refreshActiveCatalogApi(false)
 end
 
@@ -733,8 +733,14 @@ function MainMenu:completeSignIn(server_url, username, userkey)
     if self.settings.server_url ~= server_url or self.settings.username ~= username then
         self:clearAccountCaches()
     end
-    if self.settings.server_url ~= server_url then
+    if self.settings.server_url ~= server_url
+            and self.settings.custom_headers_server_url ~= server_url then
         self:clearCustomHeaders()
+    end
+    if type(self.settings.custom_headers) == "table"
+            and next(self.settings.custom_headers) ~= nil
+            and self.settings.custom_headers_server_url == nil then
+        self.settings.custom_headers_server_url = server_url
     end
     self.settings.server_url = server_url
     self.settings.username = username
