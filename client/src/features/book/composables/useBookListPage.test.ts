@@ -133,6 +133,7 @@ function mountSharedPage() {
         scopeId: shallowRef<typeof SHARED_VIEW_SCOPE>(SHARED_VIEW_SCOPE),
         listEndpoint: () => '/api/v1/statistics/books/query?lens=missing%3Apages',
         bucketsEndpoint: () => '/api/v1/statistics/books/jump-buckets?lens=missing%3Apages',
+        listing: () => ({ kind: 'statistics', lens: 'missing:pages' }),
         collapseScope: () => ({ statisticsPages: true }),
         backupFilePrefix: 'statistics',
       })
@@ -152,6 +153,7 @@ function mountPage(overrides: Partial<BookListPageOptions> = {}) {
         scopeId: shallowRef(31),
         listEndpoint: (id) => `/api/v1/genres/${id}/books/query`,
         bucketsEndpoint: (id) => `/api/v1/genres/${id}/books/jump-buckets`,
+        listing: (id) => ({ kind: 'genre', id }),
         collapseScope: () => ({ taxonomyPages: true }),
         backupFilePrefix: 'genre',
         ...overrides,
@@ -272,6 +274,29 @@ describe('useBookListPage', () => {
 
     expect(mocks.reset).toHaveBeenCalledOnce()
     expect(mocks.refreshBuckets).toHaveBeenCalledOnce()
+  })
+
+  it('exports its own books, narrowed and ordered as shown', () => {
+    const scopeId = shallowRef(31)
+    const page = mountPage({ scopeId })
+    const filter = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'title', operator: 'contains', value: 'x' }] } as GroupRule
+
+    expect(page.listing).toEqual({ kind: 'genre', id: 31 })
+    expect(page.metadataExportQuery).toEqual({ filter: undefined, q: undefined, sort: [{ field: 'title', dir: 'asc' }] })
+
+    page.setFilter(filter)
+    page.setSortModel([{ field: 'addedAt', dir: 'desc' }])
+    scopeId.value = 32
+
+    expect(page.listing).toEqual({ kind: 'genre', id: 32 })
+    expect(page.metadataExportQuery).toEqual({ filter, q: undefined, sort: [{ field: 'addedAt', dir: 'desc' }] })
+  })
+
+  it('offers no export of everything while the page has no books to name', () => {
+    const page = mountPage({ listing: () => null })
+
+    expect(page.listing).toBeUndefined()
+    expect(page.metadataExportQuery).toBeUndefined()
   })
 
   it('opens and closes its sheets through setters', () => {

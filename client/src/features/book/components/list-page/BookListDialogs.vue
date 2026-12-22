@@ -86,6 +86,8 @@ function handleRemoveFromCollection() {
     :selected-book-ids="[...page.selectedIds]"
     :selected-count="page.selectedCount"
     :total-count="page.bookTotal"
+    :all-matching-query="page.metadataExportQuery"
+    :listing="page.listing"
     :sort="page.tableSort"
     :visible-columns="page.visibleExportColumns"
     default-scope="selected"

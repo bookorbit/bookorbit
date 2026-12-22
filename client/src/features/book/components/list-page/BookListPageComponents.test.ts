@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { i18n } from '@/i18n'
 import type { BookListPage } from '@/features/book/composables/useBookListPage'
 import BookListContent from './BookListContent.vue'
 import BookListDialogs from './BookListDialogs.vue'
 import BookListToolbar from './BookListToolbar.vue'
+
+const { api } = vi.hoisted(() => ({ api: vi.fn<(input: string, init?: RequestInit) => Promise<Response>>() }))
+vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<object>()), api }))
 
 const BOOK = { id: 4, title: 'Dune' }
 
@@ -78,6 +81,17 @@ const stubs = {
   VirtualBookTable: stub('VirtualBookTable'),
   BookListRow: stub('BookListRow', ['select', 'action']),
   JumpRail: stub('JumpRail'),
+}
+
+const dialogStubs = {
+  SelectionActionBar: true,
+  BookQuickView: true,
+  MetadataExportDialog: true,
+  AddToCollectionSheet: true,
+  MoveToLibrarySheet: true,
+  BulkEditMetadataDialog: true,
+  SendBookDialog: true,
+  DeleteBookDialog: true,
 }
 
 describe('BookListToolbar', () => {
@@ -160,21 +174,35 @@ describe('BookListContent', () => {
 })
 
 describe('BookListDialogs', () => {
+  // Issue #2619: opened from the page menu with nothing selected, every way to export was disabled.
+  it('exports every book of the page when none is selected', async () => {
+    api.mockImplementation(async () => new Response('{}', { status: 200 }))
+    const listing = { kind: 'smartScope', id: 37 }
+    const query = { sort: [{ field: 'title', dir: 'asc' }] }
+    const page = fakePage({ viewType: 'smartScope', bookTotal: 52, metadataExportOpen: false, metadataExportQuery: query, listing })
+    const wrapper = mount(BookListDialogs, {
+      props: { page },
+      global: { plugins: [i18n], stubs: { ...dialogStubs, MetadataExportDialog: false, Teleport: { template: '<div><slot /></div>' } } },
+    })
+
+    page.metadataExportOpen = true
+    await flushPromises()
+
+    const button = (text: string) => wrapper.findAll('button').find((candidate) => candidate.text().includes(text))!
+    expect(button('Selected rows').attributes('disabled')).toBeDefined()
+    expect(button('All matching rows').attributes('disabled')).toBeUndefined()
+    expect(wrapper.findAll('button').at(-1)!.attributes('disabled')).toBeUndefined()
+    const [url, init] = api.mock.calls[0]!
+    expect(url).toBe('/api/v1/books/metadata-export/preflight')
+    expect(JSON.parse(String(init!.body))).toMatchObject({ query, listing, viewType: 'smartScope' })
+  })
+
   it('forwards a remove-from-collection request to the host', async () => {
     const wrapper = mount(BookListDialogs, {
       props: { page: fakePage(), inCollection: true },
       global: {
         plugins: [i18n],
-        stubs: {
-          SelectionActionBar: stub('SelectionActionBar', ['remove-from-collection']),
-          BookQuickView: true,
-          MetadataExportDialog: true,
-          AddToCollectionSheet: true,
-          MoveToLibrarySheet: true,
-          BulkEditMetadataDialog: true,
-          SendBookDialog: true,
-          DeleteBookDialog: true,
-        },
+        stubs: { ...dialogStubs, SelectionActionBar: stub('SelectionActionBar', ['remove-from-collection']) },
       },
     })
 

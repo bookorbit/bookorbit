@@ -6,6 +6,7 @@ import {
   STATISTICS_LIBRARY_IDS_PARAM,
   formatStatisticsLens,
   parseStatisticsLens,
+  type BookListingRef,
   type StatisticsLens,
 } from '@bookorbit/types'
 
@@ -60,4 +61,9 @@ export function lensBooksEndpoint(address: StatisticsLensAddress): string {
 
 export function lensJumpBucketsEndpoint(address: StatisticsLensAddress): string {
   return `/api/v1/statistics/${STATISTICS_BOOKS_JUMP_BUCKETS_ROUTE}?${lensQueryString(address)}`
+}
+
+/** The same address as a listing, for a request that acts on every book the page shows. */
+export function lensListing(address: StatisticsLensAddress): BookListingRef {
+  return { kind: 'statistics', lens: formatStatisticsLens(address.lens), libraryIds: address.libraryIds }
 }

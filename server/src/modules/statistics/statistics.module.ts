@@ -1,5 +1,6 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 
+import { BookListingRegistry } from '../book/book-listing.registry';
 import { BookModule } from '../book/book.module';
 import { BookCoverStoreModule } from '../book-cover-store/book-cover-store.module';
 import { SeriesModule } from '../series/series.module';
@@ -15,4 +16,13 @@ import { StatisticsService } from './statistics.service';
   controllers: [StatisticsController],
   providers: [StatisticsService, StatisticsRepository, LibraryStatsService, LibraryStatsRepository, StatisticsBooksService],
 })
-export class StatisticsModule {}
+export class StatisticsModule implements OnModuleInit {
+  constructor(
+    private readonly listings: BookListingRegistry,
+    private readonly statisticsBooks: StatisticsBooksService,
+  ) {}
+
+  onModuleInit(): void {
+    this.listings.register('statistics', (scope, user, query) => this.statisticsBooks.resolveListing(user, scope, query));
+  }
+}

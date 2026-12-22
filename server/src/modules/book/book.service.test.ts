@@ -145,6 +145,7 @@ function makeService(
     seriesExpectedCount?: unknown;
     metadataExtraction?: unknown;
     jumpBucketsCache?: unknown;
+    listings?: unknown;
   } = {},
 ) {
   const bookRepo = {
@@ -392,6 +393,8 @@ function makeService(
     undefined,
     bookChanges as never,
     overrides.jumpBucketsCache as never,
+    undefined,
+    overrides.listings as never,
   );
 
   return {
@@ -823,6 +826,88 @@ describe('BookService', () => {
   });
 
   describe('metadata export', () => {
+    describe('from a listing page', () => {
+      const SCOPE_WHERE = { listing: 'scope' };
+      const filter = { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'title', operator: 'contains', value: 'dune' }] };
+
+      function makeListingService(resolved: unknown = { where: SCOPE_WHERE, sort: [{ field: 'addedAt', dir: 'desc' }] }) {
+        const listings = { resolve: vi.fn().mockResolvedValue(resolved) };
+        const made = makeService({ listings });
+        made.libraryService.findAccessibleLibraryIds.mockResolvedValue([5]);
+        made.libraryService.findAll.mockResolvedValue([{ id: 5, name: 'Main Library' }]);
+        made.bookRepo.countWhere.mockResolvedValue(1);
+        made.bookRepo.findLibraryIdsByBookIds.mockResolvedValue([{ id: 1, libraryId: 5 }]);
+        const executeBooksQuery = vi
+          .spyOn(made.service, 'executeBooksQuery')
+          .mockResolvedValue({ items: [makeBookCard(1)], total: 1, page: 0, size: 1 });
+        return { ...made, listings, executeBooksQuery };
+      }
+
+      it('counts and exports the books of the listing, never every book the reader can open', async () => {
+        const { service, listings, bookRepo, queryBuilder, executeBooksQuery } = makeListingService();
+        const user = makeUser({ id: 12 });
+        const listing = { kind: 'smartScope', id: 37 };
+        const dto = { query: { filter, q: 'dune', sort: [{ field: 'title', dir: 'asc' }] }, listing, format: 'json', viewType: 'library' } as never;
+
+        const preflight = await service.getMetadataExportPreflight(dto, user);
+        const exported = await service.buildMetadataExport(dto, user);
+
+        expect(listings.resolve).toHaveBeenCalledTimes(2);
+        expect(listings.resolve).toHaveBeenCalledWith(listing, user, { filter, q: 'dune', sort: [{ field: 'title', dir: 'asc' }] });
+        expect(queryBuilder.buildWhere).not.toHaveBeenCalled();
+        expect(bookRepo.countWhere.mock.calls).toEqual([[SCOPE_WHERE], [SCOPE_WHERE]]);
+        expect(executeBooksQuery).toHaveBeenCalledWith(
+          12,
+          SCOPE_WHERE,
+          expect.objectContaining({ sort: [{ field: 'addedAt', dir: 'desc' }], pagination: { page: 0, size: 1 } }),
+          { defaultCollectionId: undefined },
+        );
+        expect(preflight).toMatchObject({ rowCount: 1, scope: 'all-matching' });
+        expect(preflight.fileName).toContain('bookorbit-smartScope-all-matching-');
+        expect((JSON.parse(exported.content) as { meta: unknown }).meta).toMatchObject({
+          viewType: 'smartScope',
+          query: { listing, filterApplied: true },
+        });
+      });
+
+      it("keeps a collection's own order for the whole collection and for selected rows", async () => {
+        const sort = [{ field: 'collectionOrder', dir: 'asc' }];
+        const { service, executeBooksQuery } = makeListingService({ where: SCOPE_WHERE, sort, defaultCollectionId: 8 });
+        const listing = { kind: 'collection', id: 8 };
+
+        await service.buildMetadataExport({ query: { sort }, listing, format: 'csv' } as never, makeUser());
+        await service.buildMetadataExport({ bookIds: [1], sort, listing, format: 'csv' } as never, makeUser());
+
+        for (const call of executeBooksQuery.mock.calls)
+          expect(call.slice(2)).toEqual([expect.objectContaining({ sort }), { defaultCollectionId: 8 }]);
+        expect(executeBooksQuery).toHaveBeenCalledTimes(2);
+      });
+
+      it('does not look the listing up for selected rows in any other order', async () => {
+        const { service, listings } = makeListingService();
+
+        await service.buildMetadataExport(
+          { bookIds: [1], sort: [{ field: 'title', dir: 'asc' }], listing: { kind: 'genre', id: 3 }, format: 'csv' } as never,
+          makeUser(),
+        );
+
+        expect(listings.resolve).not.toHaveBeenCalled();
+      });
+
+      it('refuses a listing it cannot narrow to, instead of widening the export', async () => {
+        const listing = { kind: 'genre', id: 3 };
+        const run = (service: BookService, dto: object) =>
+          service.getMetadataExportPreflight({ format: 'csv', listing, ...dto } as never, makeUser());
+
+        await expect(run(makeListingService(null).service, { query: {} })).rejects.toThrow('No books matched export selection');
+        await expect(run(makeListingService().service, { query: { libraryId: 5 } })).rejects.toThrow(BadRequestException);
+        await expect(run(makeListingService().service, { query: { filter: { type: 'group', join: 'AND', rules: [] } } })).rejects.toThrow(
+          BadRequestException,
+        );
+        await expect(run(makeService().service, { query: {} })).rejects.toThrow('Book listings are not available');
+      });
+    });
+
     it('builds metadata export preflight for query selection', async () => {
       const { service, libraryService, queryBuilder, bookRepo } = makeService();
       const user = makeUser({ id: 12 });

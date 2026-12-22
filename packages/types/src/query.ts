@@ -470,6 +470,21 @@ export type BookQuery = {
   randomSeed?: number;
 };
 
+/**
+ * What names the books of a page that lists its own, so a request can act on everything the page
+ * shows. A library needs none: a `libraryId` beside the query already names it.
+ */
+export type BookListingRef =
+  | { kind: "smartScope"; id: number }
+  | { kind: "collection"; id: number }
+  | { kind: "genre"; id: number; libraryId?: number }
+  | { kind: "tag"; id: number; libraryId?: number }
+  | { kind: "statistics"; lens: string; libraryIds?: number[] };
+
+export type BookListingKind = BookListingRef["kind"];
+
+export const BOOK_LISTING_KINDS = ["smartScope", "collection", "genre", "tag", "statistics"] as const satisfies readonly BookListingKind[];
+
 /** Upper bound for `BookQuery.randomSeed`, chosen so the seed always fits a signed 32-bit int. */
 export const MAX_RANDOM_SORT_SEED = 2_147_483_647;
 

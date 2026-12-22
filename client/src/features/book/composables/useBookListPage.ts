@@ -1,6 +1,6 @@
 import { computed, provide, reactive, ref, toValue, watch, type ComponentPublicInstance, type MaybeRefOrGetter, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
-import type { BookCard, BookMergedEvent, ConcreteBookMediaKind, CoverAspectRatio, GroupRule, SortSpec } from '@bookorbit/types'
+import type { BookCard, BookListingRef, BookMergedEvent, ConcreteBookMediaKind, CoverAspectRatio, GroupRule, SortSpec } from '@bookorbit/types'
 import type { BrowseHeaderFact } from '@/components/browse-header/browse-header'
 import { useBookCountFacts } from '@/components/browse-header/useBookCountFacts'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
@@ -15,6 +15,7 @@ import { DEFAULT_SORT } from '@/features/book/lib/sort-defaults'
 import { sortFieldLabel } from '@/features/book/lib/filter-labels'
 import { useBookLinkSync } from './useBookLinkSync'
 import { useBookMergeSync } from './useBookMergeSync'
+import type { MetadataExportQuery } from './useBookMetadataExport'
 import { useBookNavigation } from './useBookNavigation'
 import { useBookTableShell } from './useBookTableShell'
 import { useBookViewContext } from './useBookViewContext'
@@ -47,6 +48,8 @@ export interface BookListPageOptions<Id extends ViewScopeId = number> {
   scopeId: Ref<Id>
   listEndpoint: (id: Id) => string
   bucketsEndpoint: (id: Id) => string
+  /** Names the page's books to a request that acts on all of them; null when the page has none to name. */
+  listing: (id: Id) => BookListingRef | null
   /** The sort a fresh visit starts with and "Reset sort" returns to. */
   defaultSort?: MaybeRefOrGetter<SortSpec[]>
   /** Seeds the window before the remembered sort loads; only needed when it differs from the library default. */
@@ -257,6 +260,12 @@ export function useBookListPage<Id extends ViewScopeId = number>(options: BookLi
 
   const metadataExportOpen = ref(false)
   const visibleExportColumns = computed(() => tableRef.value?.allColumns.filter((column) => column.visible).map((column) => column.id) ?? [])
+
+  const listing = computed(() => options.listing(scopeId.value) ?? undefined)
+  // Without the listing this query would match every book the reader can open, so none is offered.
+  const metadataExportQuery = computed<MetadataExportQuery | undefined>(() =>
+    listing.value ? { filter: filter.value, q: debouncedQuery.value || undefined, sort: tableSort.value } : undefined,
+  )
 
   function openMetadataExport() {
     metadataExportOpen.value = true
@@ -473,7 +482,9 @@ export function useBookListPage<Id extends ViewScopeId = number>(options: BookLi
     handleBooksMoved,
     handleBooksMerged,
     handleBooksLinked,
+    listing,
     metadataExportOpen,
+    metadataExportQuery,
     visibleExportColumns,
     openMetadataExport,
     bulkEditSubmitting,

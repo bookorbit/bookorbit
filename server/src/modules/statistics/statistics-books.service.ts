@@ -15,6 +15,7 @@ import {
 import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
+import type { BookListingQuery, ResolvedBookListing } from '../book/book-listing.registry';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
 import { BookService } from '../book/book.service';
 import type { StatisticsBooksScopeDto } from './dto/statistics-books-scope.dto';
@@ -74,6 +75,12 @@ export class StatisticsBooksService {
     });
   }
 
+  /** The books the lens's page lists, for a request that acts on all of them. */
+  async resolveListing(user: RequestUser, scope: StatisticsBooksScopeDto, query: BookListingQuery): Promise<ResolvedBookListing | null> {
+    const where = await this.buildWhere(user, this.parseLens(scope.lens), scope.libraryIds, query);
+    return where ? { where, sort: query.sort } : null;
+  }
+
   private parseLens(text: string | undefined): StatisticsLens {
     const lens = parseStatisticsLens(text);
     if (!lens) throw new BadRequestException('Invalid statistics lens');
@@ -89,7 +96,12 @@ export class StatisticsBooksService {
    * The lens over the Statistics libraries the reader asked for. Those libraries also bound how
    * series gaps are judged when the reader filters by them, as on the card that counted them.
    */
-  private async buildWhere(user: RequestUser, lens: StatisticsLens, requested: number[] | undefined, query: BookQuery): Promise<SQL | null> {
+  private async buildWhere(
+    user: RequestUser,
+    lens: StatisticsLens,
+    requested: number[] | undefined,
+    query: Pick<BookQuery, 'filter' | 'q'>,
+  ): Promise<SQL | null> {
     const libraryIds = await resolveStatisticsLibraryIds(this.libraryScope, user, requested);
     if (libraryIds.length === 0) return null;
     const timeZone = statisticsTimeZone(user);

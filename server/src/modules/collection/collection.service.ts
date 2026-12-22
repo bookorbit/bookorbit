@@ -9,6 +9,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { normalizeIconValue } from '../../common/utils/icon-value.utils';
 import type { Collection as CollectionRow } from '../../db/schema/collections';
 import { BookService } from '../book/book.service';
+import type { BookListingQuery, ResolvedBookListing } from '../book/book-listing.registry';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
 import { LibraryService } from '../library/library.service';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_COLLECTION_CREATED } from '../achievement/achievement-events.service';
@@ -326,7 +327,13 @@ export class CollectionService {
     return this.bookService.executeJumpBucketsQuery(user.id, where, query, timeZone);
   }
 
-  private async buildBooksWhere(id: number, user: RequestUser, query: BookQuery): Promise<SQL | undefined> {
+  /** The books the collection's page lists, for a request that acts on all of them. */
+  async resolveListing(id: number, user: RequestUser, query: BookListingQuery): Promise<ResolvedBookListing | null> {
+    const where = await this.buildBooksWhere(id, user, query);
+    return where ? { where, sort: query.sort, defaultCollectionId: id } : null;
+  }
+
+  private async buildBooksWhere(id: number, user: RequestUser, query: Pick<BookQuery, 'filter' | 'q'>): Promise<SQL | undefined> {
     await this.getReadableCollectionOrThrow(id, user);
     const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
     const timeZone = resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC');

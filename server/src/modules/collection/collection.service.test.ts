@@ -1,8 +1,10 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { CollectionService } from './collection.service';
-import { EMPTY_CONTENT_FILTER_RULES } from '@bookorbit/types';
+import { EMPTY_CONTENT_FILTER_RULES, type SortSpec } from '@bookorbit/types';
 
 function makeUser(overrides?: Partial<RequestUser>): RequestUser {
   return {
@@ -611,6 +613,22 @@ describe('CollectionService', () => {
         { defaultCollectionId: 10, viewer: expect.objectContaining({ id: 1 }) },
       );
       expect(result).toEqual({ items: [{ id: 2 }, { id: 1 }], total: 2, page: 0, size: 50 });
+    });
+
+    it('resolves the whole collection as a listing in its own order, only for a reader who may open it', async () => {
+      const { service, collectionRepo, queryBuilder } = makeService();
+      const sort: SortSpec[] = [{ field: 'collectionOrder', dir: 'asc' }];
+      collectionRepo.buildReadableMembershipWhere.mockReturnValue(sql`member`);
+      queryBuilder.buildWhere.mockReturnValue(sql`visible`);
+
+      collectionRepo.findById.mockResolvedValueOnce([makeCollection()]);
+      const listing = await service.resolveListing(10, makeUser(), { q: 'science', sort });
+      expect(listing).toMatchObject({ sort, defaultCollectionId: 10 });
+      expect(new PgDialect().sqlToQuery(listing!.where).sql).toBe('(visible and member)');
+      expect(queryBuilder.buildWhere).toHaveBeenCalledWith(undefined, expect.objectContaining({ accessibleLibraryIds: [100], q: 'science' }));
+
+      collectionRepo.findById.mockResolvedValueOnce([makeCollection({ userId: 999 })]);
+      await expect(service.resolveListing(10, makeUser(), { sort })).rejects.toThrow(ForbiddenException);
     });
 
     it('propagates ownership errors before loading collection books', async () => {

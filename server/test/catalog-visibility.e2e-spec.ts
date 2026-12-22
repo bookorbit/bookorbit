@@ -670,6 +670,140 @@ describe('Catalog visibility (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     });
   });
 
+  // Issue #2619: these pages offered an export that could not cover what they list.
+  describe('metadata export of a listing page', () => {
+    const token = `ListingExport${randomUUID().replaceAll('-', '').slice(0, 10)}`;
+    const COLLECTION_ORDER = [{ field: 'collectionOrder', dir: 'asc' }];
+    let exporter: TestUserSession;
+    let library: CreatedLibrary;
+    let otherLibrary: CreatedLibrary;
+    let listed: number[];
+    let listings: Record<string, { page: string; listing: object }>;
+
+    const post = (url: string, payload: object, session = exporter) =>
+      ctx.app.inject({ method: 'POST', url: `/api/v1${url}`, headers: authHeader(session.accessToken), payload });
+    const exportOf = async (payload: object) => {
+      const response = await post('/books/metadata-export/download', { format: 'json', ...payload });
+      expect(response.statusCode, response.body).toBe(201);
+      return (response.json() as { items: Array<{ bookId: number }> }).items.map(({ bookId }) => bookId);
+    };
+    const pageOf = async (url: string, query: object) => {
+      const response = await post(url, { ...query, pagination: { page: 0, size: 50 } });
+      expect(response.statusCode, response.body).toBe(201);
+      return (response.json() as { items: Array<{ id: number }> }).items.map(({ id }) => id);
+    };
+
+    beforeAll(async () => {
+      library = await createLibraryWithFolder(ctx, { name: `${token} Library` });
+      otherLibrary = await createLibraryWithFolder(ctx, { name: `${token} Other Library` });
+      const closedLibrary = await createLibraryWithFolder(ctx, { name: `${token} Closed Library` });
+      exporter = await createUserAndLogin(ctx, { permissions: [Permission.LibraryDownload] });
+      await grantLibraryAccess(ctx, exporter.userId, library.libraryId);
+      await grantLibraryAccess(ctx, exporter.userId, otherLibrary.libraryId);
+
+      const zebra = await seedCatalogBook(ctx, library, token, 'Zebra');
+      const apple = await seedCatalogBook(ctx, library, token, 'Apple');
+      const mango = await seedCatalogBook(ctx, otherLibrary, token, 'Mango');
+      const filtered = await seedCatalogBook(ctx, library, token, 'Filtered');
+      const closed = await seedCatalogBook(ctx, closedLibrary, token, 'Closed');
+      const unlisted = await seedCatalogBook(ctx, library, token, 'Unlisted');
+      await ctx.db.insert(schema.userContentFilterTags).values({ userId: exporter.userId, filterType: 'exclude', tagId: filtered.tagId });
+
+      const members = [zebra, apple, mango, filtered, closed];
+      listed = [zebra.bookId, apple.bookId, mango.bookId];
+      await ctx.db.update(schema.bookMetadata).set({ publishedYear: 1999 }).where(eq(schema.bookMetadata.bookId, unlisted.bookId));
+      const [genre] = await ctx.db
+        .insert(schema.genres)
+        .values({ name: `${token} Shared Genre` })
+        .returning({ id: schema.genres.id });
+      const [tag] = await ctx.db
+        .insert(schema.tags)
+        .values({ name: `${token} Shared Tag` })
+        .returning({ id: schema.tags.id });
+      const [collection] = await ctx.db
+        .insert(schema.collections)
+        .values({ userId: exporter.userId, name: `${token} Collection` })
+        .returning({ id: schema.collections.id });
+      await ctx.db.insert(schema.bookGenres).values(members.map(({ bookId }) => ({ bookId, genreId: genre!.id })));
+      await ctx.db.insert(schema.bookTags).values(members.map(({ bookId }) => ({ bookId, tagId: tag!.id })));
+      for (const { bookId } of members) await ctx.db.insert(schema.collectionBooks).values({ collectionId: collection!.id, bookId });
+      const [scope] = await ctx.db
+        .insert(schema.smartScopes)
+        .values({
+          userId: exporter.userId,
+          name: `${token} Scope`,
+          filter: {
+            type: 'group',
+            join: 'AND',
+            rules: [{ type: 'rule', field: 'genre', operator: 'includesAny', value: [`${token} Shared Genre`] }],
+          },
+        })
+        .returning({ id: schema.smartScopes.id });
+
+      listings = {
+        smartScope: { page: `/smart-scopes/${scope!.id}/books/query`, listing: { kind: 'smartScope', id: scope!.id } },
+        collection: { page: `/collections/${collection!.id}/books/query`, listing: { kind: 'collection', id: collection!.id } },
+        genre: { page: `/genres/${genre!.id}/books/query`, listing: { kind: 'genre', id: genre!.id } },
+        tag: { page: `/tags/${tag!.id}/books/query`, listing: { kind: 'tag', id: tag!.id } },
+        statistics: { page: '/statistics/books/query?lens=year:unknown', listing: { kind: 'statistics', lens: 'year:unknown' } },
+      };
+    });
+
+    it.each(['smartScope', 'collection', 'genre', 'tag', 'statistics'])('exports exactly the books a %s page lists, in its order', async (kind) => {
+      const { page, listing } = listings[kind]!;
+      const search = { q: `${token} Apple Book` };
+      const descending = { sort: [{ field: 'title', dir: 'desc' }] };
+
+      const shown = await pageOf(page, descending);
+      expect(shown).toEqual([listed[0], listed[2], listed[1]]);
+      expect(await exportOf({ query: descending, listing })).toEqual(shown);
+
+      expect(await pageOf(page, { ...descending, ...search })).toEqual([listed[1]]);
+      expect(await exportOf({ query: { ...descending, ...search }, listing })).toEqual([listed[1]]);
+
+      const preflight = await post('/books/metadata-export/preflight', { query: descending, listing, format: 'csv' });
+      expect(preflight.json()).toMatchObject({ rowCount: 3, scope: 'all-matching' });
+      expect((preflight.json() as { fileName: string }).fileName).toContain(`bookorbit-${kind}-all-matching-`);
+    });
+
+    it('exports a collection in the order books were added, whole or as selected rows', async () => {
+      const { page, listing } = listings.collection!;
+      expect(await pageOf(page, { sort: COLLECTION_ORDER })).toEqual(listed);
+      expect(await exportOf({ query: { sort: COLLECTION_ORDER }, listing })).toEqual(listed);
+      expect(await exportOf({ bookIds: [listed[2], listed[0]], sort: COLLECTION_ORDER, listing })).toEqual([listed[0], listed[2]]);
+    });
+
+    it('keeps an export within the one library its page is narrowed to', async () => {
+      const inLibrary = { libraryId: library.libraryId };
+      const query = { sort: [{ field: 'title', dir: 'asc' }] };
+      for (const kind of ['genre', 'tag']) {
+        expect(await exportOf({ query, listing: { ...listings[kind]!.listing, ...inLibrary } })).toEqual([listed[1], listed[0]]);
+      }
+      const lens = { ...listings.statistics!.listing, libraryIds: [otherLibrary.libraryId] };
+      expect(await exportOf({ query, listing: lens })).toEqual([listed[2]]);
+    });
+
+    it('refuses a private listing of someone else and one it cannot read', async () => {
+      const outsider = await createUserAndLogin(ctx, { permissions: [Permission.LibraryDownload] });
+      await grantLibraryAccess(ctx, outsider.userId, library.libraryId);
+      const preflight = (listing: unknown, session?: TestUserSession) =>
+        post('/books/metadata-export/preflight', { query: {}, format: 'csv', listing }, session);
+
+      expect((await preflight(listings.smartScope!.listing, outsider)).statusCode).toBe(403);
+      expect((await preflight(listings.collection!.listing, outsider)).statusCode).toBe(403);
+      expect((await preflight({ kind: 'collection', id: 2_000_000_000 })).statusCode).toBe(404);
+      for (const listing of [
+        null,
+        {},
+        { kind: 'series', id: 1 },
+        { kind: 'statistics', lens: 'nonsense' },
+        { ...listings.collection!.listing, libraryId: 1 },
+      ]) {
+        expect((await preflight(listing)).statusCode, JSON.stringify(listing)).toBe(400);
+      }
+    });
+  });
+
   it('still requires authentication', async () => {
     const response = await ctx.app.inject({
       method: 'GET',
