@@ -869,6 +869,29 @@ describe('KoreaderCatalogService', () => {
       expect(opdsBookService.getShelfNames).toHaveBeenCalledWith(7, false, narrowed);
     });
 
+    it('says when the status changed and when the book was finished, and nothing without a status', async () => {
+      const { service, opdsBookService, userBookStatusService } = makeService();
+      opdsBookService.getBooksPage.mockResolvedValueOnce({
+        total: 3,
+        entries: [makeEntry(10, 'Dune'), makeEntry(11, 'Emma'), makeEntry(12, 'Ulysses')],
+      });
+      opdsBookService.getDeviceBookFacts.mockResolvedValueOnce([facts, { ...facts, id: 11 }, { ...facts, id: 12 }]);
+      userBookStatusService.findByBookIds.mockResolvedValueOnce(
+        new Map([
+          [10, { status: 'read', finishedAt: '2026-03-02T00:00:00.000Z', updatedAt: '2026-03-04T09:30:00.000Z' }],
+          [11, { status: 'reading', finishedAt: null, updatedAt: '2026-03-05T09:30:00.000Z' }],
+        ]),
+      );
+
+      const { items } = await service.getDeviceBooks(makeUser({ id: 7 }), [10, 11, 12]);
+
+      expect(items.map(({ id, readStatus, statusUpdatedAt, finishedAt }) => ({ id, readStatus, statusUpdatedAt, finishedAt }))).toEqual([
+        { id: 10, readStatus: 'read', statusUpdatedAt: '2026-03-04T09:30:00.000Z', finishedAt: '2026-03-02T00:00:00.000Z' },
+        { id: 11, readStatus: 'reading', statusUpdatedAt: '2026-03-05T09:30:00.000Z', finishedAt: null },
+        { id: 12, readStatus: null, statusUpdatedAt: null, finishedAt: null },
+      ]);
+    });
+
     it('leaves out a book that went away between the two queries', async () => {
       const { service, opdsBookService } = makeService();
       opdsBookService.getDeviceBookFacts.mockResolvedValueOnce([facts]);

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-23 03:36+0000\n"
+"POT-Creation-Date: 2026-12-23 04:16+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -1779,10 +1779,6 @@ msgid "Open the file browser to remove this book."
 msgstr ""
 
 #: bookorbit_book_sheet.lua
-msgid "%1, page %2 of %3"
-msgstr ""
-
-#: bookorbit_book_sheet.lua
 msgid "Checking…"
 msgstr ""
 
@@ -1790,8 +1786,22 @@ msgstr ""
 msgid "No position yet"
 msgstr ""
 
+#. TRANSLATORS: Shown beside "BookOrbit" when the server could not be asked for the reading position.
+#: bookorbit_book_sheet.lua
+msgid "Could not check"
+msgstr ""
+
+#: bookorbit_book_sheet.lua
+msgid "%1, page %2 of %3"
+msgstr ""
+
 #: bookorbit_book_sheet.lua
 msgid "Not checked yet"
+msgstr ""
+
+#. TRANSLATORS: Button beside "Not checked yet": asks BookOrbit for the reading position, turning on Wi-Fi if needed.
+#: bookorbit_book_sheet.lua
+msgid "Check now"
 msgstr ""
 
 #: bookorbit_book_sheet.lua bookorbit_main_menu.lua

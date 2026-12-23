@@ -11,6 +11,8 @@ Immediate mutations join the outermost transaction and flush once. Derived
 on-device maps are cached against the published generation.
 ]]
 
+local lfs = require("libs/libkoreader-lfs")
+
 local BookOrbitState = require("bookorbit_state")
 
 local StateManager = {}
@@ -280,14 +282,27 @@ function StateManager.lastExchange(file)
     }
 end
 
+-- How many books on this device the server does not know. The records of deleted
+-- books stay: KOReader's statistics still list those books, and without a record
+-- every sweep would ask about them again.
+local function countUnmatchedOnDevice(state)
+    local counted, count = {}, 0
+    for file, digest in pairs(state.files) do
+        if state.unmatched[digest] and not counted[digest] and lfs.attributes(file, "mode") == "file" then
+            counted[digest] = true
+            count = count + 1
+        end
+    end
+    return count
+end
+
 function StateManager.summary()
     local state = ensure()
-    local matched, unmatched = 0, 0
+    local matched = 0
     for _ in pairs(state.books) do matched = matched + 1 end
-    for _ in pairs(state.unmatched) do unmatched = unmatched + 1 end
     return {
         matched = matched,
-        unmatched = unmatched,
+        unmatched = countUnmatchedOnDevice(state),
         lastSweepAt = state.global.lastSweepAt or 0,
         needsFullRecheck = state.global.needsFullRecheck == true,
     }

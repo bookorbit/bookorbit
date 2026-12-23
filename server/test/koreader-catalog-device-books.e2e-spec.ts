@@ -31,6 +31,8 @@ const KOREADER_USERNAME = `device-books-${randomUUID().slice(0, 8)}`;
 const KOREADER_PASSWORD = 'DeviceBooksPass123';
 const ADDED_AT = new Date('2026-01-05T08:00:00.000Z');
 const COVER_CHANGED_AT = new Date('2026-03-09T08:00:00.000Z');
+const FINISHED_AT = new Date('2026-02-10T00:00:00.000Z');
+const FINISH_NOTED_AT = new Date('2026-02-11T19:30:00.000Z');
 
 // What the plugin keeps to list a device's books with no connection. It must order and group them
 // exactly as the server would, so the expectations are read off the server's own lists.
@@ -177,6 +179,10 @@ describe('KOReader device books (e2e)', { timeout: 300_000 }, () => {
         updatedAt: new Date(Date.UTC(2026, 1, 20 - place)),
       })),
     );
+    await ctx.db.insert(schema.userBookStatus).values([
+      { userId: reader.userId, bookId: ids[4]!, status: 'read', source: 'manual', finishedAt: FINISHED_AT, updatedAt: FINISH_NOTED_AT },
+      { userId: other.userId, bookId: ids[5]!, status: 'read', source: 'manual', finishedAt: FINISHED_AT, updatedAt: FINISH_NOTED_AT },
+    ]);
 
     const [own, foreign, empty] = await ctx.db
       .insert(schema.collections)
@@ -250,6 +256,22 @@ describe('KOReader device books (e2e)', { timeout: 300_000 }, () => {
     );
     expect(reading).toEqual([ids[0], ids[3], ids[1]]);
     expect(reading.reverse()).toEqual(await listed('recently_read&readStatus=reading'));
+  });
+
+  it('gives this reader status of each book with its dates, and none for a book without one', async () => {
+    const { items } = await listDeviceBooks([ids[0]!, ids[4]!, ids[5]!]);
+    const status = (id: number) => {
+      const { readStatus, statusUpdatedAt, finishedAt } = items.find((item) => item.id === id)!;
+      return { readStatus, statusUpdatedAt, finishedAt };
+    };
+
+    expect(status(ids[0]!)).toEqual({ readStatus: 'reading', statusUpdatedAt: '2026-02-18T00:00:00.000Z', finishedAt: null });
+    expect(status(ids[4]!)).toEqual({
+      readStatus: 'read',
+      statusUpdatedAt: FINISH_NOTED_AT.toISOString(),
+      finishedAt: FINISHED_AT.toISOString(),
+    });
+    expect(status(ids[5]!)).toEqual({ readStatus: null, statusUpdatedAt: null, finishedAt: null });
   });
 
   it('carries a key for each author that orders them as the author list does', async () => {

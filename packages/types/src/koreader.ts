@@ -377,6 +377,8 @@ export interface KoreaderCatalogDeviceBook extends KoreaderCatalogBookListItem {
   rating: number | null;
   /** When the read status last changed: it orders the books of `sort=recently_read` that were never opened. */
   statusUpdatedAt: string | null;
+  /** When the reader finished the book. Null when no finish is recorded for its status. */
+  finishedAt: string | null;
   publishedDate: string | null;
   publishedYear: number | null;
   isbn13: string | null;

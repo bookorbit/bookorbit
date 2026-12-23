@@ -325,4 +325,33 @@ local invalid_maps, invalid_maps_err = StateManager.adoptOnDeviceMaps({
 assertEqual(invalid_maps, nil, "malformed transport records are refused")
 assertEqual(invalid_maps_err, "invalid_maps", "malformed maps report their error")
 
+-- "Not in BookOrbit" kept counting books deleted from the device (#2710). Their
+-- records stay: they keep a sweep from asking about them again.
+disk = {
+    books = { aaa = { bookId = 1, fileId = 11, file = "/books/a.epub" } },
+    unmatched = { kept = 10, copied = 10, deleted = 10, only_in_statistics = 10 },
+    files = {
+        ["/books/a.epub"] = "aaa",
+        ["/books/kept.epub"] = "kept",
+        ["/books/copied.epub"] = "copied",
+        ["/card/copied.epub"] = "copied",
+        ["/books/deleted.epub"] = "deleted",
+    },
+    global = {},
+}
+for _, path in ipairs({ "/books/kept.epub", "/books/copied.epub", "/card/copied.epub", "/books/deleted.epub" }) do
+    existing_files[path] = true
+end
+StateManager.reset()
+assertEqual(StateManager.summary().unmatched, 3, "a book counts once however many copies it has, and only with a file here")
+assertEqual(StateManager.summary().matched, 1, "matched books are counted as before")
+existing_files["/books/deleted.epub"] = nil
+existing_files["/books/copied.epub"] = nil
+assertEqual(StateManager.summary().unmatched, 2, "a deleted book is not counted, one with a copy left is")
+assertEqual(StateManager.session().unmatched.deleted, 10, "what the server said of it is kept")
+existing_files["/card/copied.epub"] = nil
+assertEqual(StateManager.summary().unmatched, 1, "a card that is out takes its books with it")
+existing_files["/card/copied.epub"] = true
+assertEqual(StateManager.summary().unmatched, 2, "and brings them back")
+
 print("bookorbit_state_manager_test.lua: ok")

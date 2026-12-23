@@ -87,6 +87,7 @@ local outbox = {
         if removed > 0 then return nil end
         return entry
     end,
+    isSending = function() return false end,
     markStarted = function() return entry end,
     isComplete = function() return false end,
     isBlocked = function() return true end,
@@ -168,5 +169,18 @@ plugin.catalog_browser = nil
 plugin.catalog_edits_sent = true
 plugin:requestLifecycleOutboxDrain("network_connected")
 assert(plugin.catalog_edits_sent == nil, "with the catalog closed there is nobody to tell")
+
+-- The reader's plugin may have begun sending an entry while the file browser's
+-- waited for its turn to.
+local started = {}
+local taken, other = { id = "taken", generation = 1 }, { id = "other", generation = 1 }
+local queue = { taken, other }
+outbox.nextEntry = function() return table.remove(queue, 1) end
+outbox.readLatest = function() return taken end
+outbox.isSending = function(_, id) return id == "taken" end
+outbox.markStarted = function(_, id) table.insert(started, id) return nil, "stop here" end
+plugin.recordLifecycleOutboxError = function() end
+plugin:requestLifecycleOutboxDrain("network_connected")
+assert(table.concat(started, ",") == "other", "it takes the next one instead of sending the same one twice")
 
 print("bookorbit_lifecycle_unmatched_test.lua: ok")

@@ -104,6 +104,21 @@ assertEqual(table.concat(plugin.ran, " "), "book:d1 highlights:annotation_open h
 assertEqual(plugin:getSyncCoordinator():isBusy(), false, "and the queue empties")
 assertEqual(holds, 0, "and Wi-Fi is released")
 
+-- A book that cannot be read ends the sync before it is queued. The sheet that
+-- started it has to hear of that, or it goes on saying "Syncing…".
+plugin = newPlugin()
+connected, result = true, nil
+plugin.isLoggedIn = function() return true end
+plugin.ui = { document = {} }
+local toasts, readable = 0, package.loaded["bookorbit_book_sync"].capture
+package.loaded["bookorbit_toast"] = { error = function() toasts = toasts + 1 end }
+package.loaded["bookorbit_book_sync"].capture = function() return nil end
+plugin:onBookOrbitSyncBook({ quiet = true, on_done = function(err) result = err or "synced" end })
+assertEqual(result, "capture", "the sheet hears why")
+plugin:onBookOrbitSyncBook()
+assertEqual(toasts, 2, "and a sync started by a gesture still says so itself")
+package.loaded["bookorbit_book_sync"].capture = readable
+
 -- A highlight exchange that failed tries again a little later: Wi-Fi stays on
 -- for that, and the retry keeps its count through the wait for a connection.
 plugin = newPlugin()

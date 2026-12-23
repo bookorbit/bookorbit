@@ -479,6 +479,7 @@ export class KoreaderCatalogService {
           ...this.mapBookListItem(entry, progressMap.get(fact.id) ?? null, status?.status ?? null),
           ...fact,
           statusUpdatedAt: status?.updatedAt ?? null,
+          finishedAt: status?.finishedAt ?? null,
           authorEntries: authors,
           seriesEntries: series,
         },

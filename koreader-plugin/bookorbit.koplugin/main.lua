@@ -448,7 +448,7 @@ function BookOrbit:requestLifecycleOutboxDrain(source, interactive)
                 interactive = false,
                 async = true,
                 run = function(done)
-                    local current = outbox:readLatest(entry.id)
+                    local current = not outbox:isSending(entry.id) and outbox:readLatest(entry.id)
                         or outbox:nextEntry{ include_blocked = interactive == true }
                     if not current then
                         done()
@@ -1301,6 +1301,7 @@ function BookOrbit:onBookOrbitSyncBook(opts)
     local snap = BookOrbitBookSync.capture(self)
     if not snap then
         Toast.error(_("Could not read this book's data"))
+        if opts and opts.on_done then opts.on_done("capture") end
         return
     end
 
