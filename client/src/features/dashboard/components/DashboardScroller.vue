@@ -14,6 +14,7 @@ import { useDashboardScroller } from '../composables/useDashboardScroller'
 import DashboardIssueStack from './DashboardIssueStack.vue'
 import { useDeleteBook } from '@/features/book/composables/useDeleteBook'
 import { coverShapeOf } from '../lib/board-order'
+import { isListShelfType, type ListShelfType } from '../lib/list-shelf'
 import { SHELF_ICONS } from '../lib/shelf-icons'
 import { SHELF_COVERS_ACROSS, shelfCover, shelfCoverShape } from '../lib/shelf-tiles'
 import { MIN_SHELF_ROWS, chunkIntoBands, effectiveShelfRows, shelfBookLimit } from '../lib/shelf-rows'
@@ -27,7 +28,8 @@ const props = defineProps<{
   title: string
   limit?: number
   rows?: number
-  smartScopeId?: number
+  /** The Smart Scope or collection a shelf of that type shows. */
+  listId?: number
 }>()
 
 const attrs = useAttrs()
@@ -43,7 +45,12 @@ const shelfRows = computed(() => effectiveShelfRows(props.rows ?? MIN_SHELF_ROWS
 const { books, stacks, loading, error, refresh } = useDashboardScroller(
   props.type,
   shelfBookLimit(props.limit ?? DEFAULT_BOOKS_PER_ROW, shelfRows.value),
-  props.smartScopeId,
+  props.listId,
+)
+
+const LIST_ROUTES: Record<ListShelfType, string> = { 'smart-scope': 'smartScope', collection: 'collection' }
+const listPage = computed(() =>
+  isListShelfType(props.type) && props.listId ? { name: LIST_ROUTES[props.type], params: { id: props.listId } } : null,
 )
 
 const bands = computed(() => chunkIntoBands(books.value, shelfRows.value))
@@ -164,8 +171,8 @@ function tileOf(book: BookCard) {
           </button>
         </template>
         <RouterLink
-          v-if="smartScopeId && type === 'smart-scope'"
-          :to="{ name: 'smartScope', params: { id: smartScopeId } }"
+          v-if="listPage"
+          :to="listPage"
           class="rounded-sm text-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >{{ t('dashboard.scroller.seeAll') }}</RouterLink
         >
@@ -221,6 +228,7 @@ function tileOf(book: BookCard) {
         <template v-else-if="type === 'up-next-in-series'">{{ t('dashboard.scroller.empty.upNextInSeries') }}</template>
         <template v-else-if="type === 'recently-added'">{{ t('dashboard.scroller.empty.recentlyAdded') }}</template>
         <template v-else-if="type === 'smart-scope'">{{ t('dashboard.scroller.empty.smartScope') }}</template>
+        <template v-else-if="type === 'collection'">{{ t('dashboard.scroller.empty.collection') }}</template>
         <template v-else>{{ t('dashboard.scroller.empty.default') }}</template>
       </p>
     </div>

@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { Aperture, BookMarked, BookmarkPlus, Compass, Headphones, ListOrdered, Shuffle, Sparkles } from '@lucide/vue'
+import { Aperture, BookMarked, BookmarkPlus, Compass, FolderOpen, Headphones, ListOrdered, Shuffle, Sparkles } from '@lucide/vue'
 import type { DashboardShelfType } from '@bookorbit/types'
 
 export const SHELF_ICONS: Record<DashboardShelfType, Component> = {
@@ -11,4 +11,5 @@ export const SHELF_ICONS: Record<DashboardShelfType, Component> = {
   random: Shuffle,
   discovery: Compass,
   'smart-scope': Aperture,
+  collection: FolderOpen,
 }

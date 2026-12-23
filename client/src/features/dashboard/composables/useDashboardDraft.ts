@@ -1,9 +1,10 @@
 import { computed, ref, type Ref } from 'vue'
-import { SCROLLER_TYPE, SCROLLER_TYPES, WIDGET_TYPE, type DashboardShelfLayout, type ScrollerConfig, type DashboardShelfType } from '@bookorbit/types'
+import { SCROLLER_TYPES, WIDGET_TYPE, type DashboardShelfLayout, type ScrollerConfig, type DashboardShelfType } from '@bookorbit/types'
 
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { cardItem, orderBoard, shelfItem, splitOrder, type BoardItem } from '../lib/board-order'
 import { DASHBOARD_WIDGET_TYPES, DEFAULT_WIDGETS, type DashboardWidgetType } from '../lib/widget-lineup'
+import { isListShelfType, listIdField, shelfListId, type ListShelfType, type ShelfList } from '../lib/list-shelf'
 import { dashboardShelves, DEFAULT_SCROLLERS, DEFAULT_SHELF_LAYOUT, SCROLLER_LABELS, useDashboardConfig } from './useDashboardConfig'
 import { useDashboardWidgets } from './useDashboardWidgets'
 
@@ -71,12 +72,13 @@ export function useDashboardDraft(discoveryEnabled: Ref<boolean> = ref(false)) {
   )
   const spareShelfTypes = computed<DashboardShelfType[]>(() =>
     [...SCROLLER_TYPES, ...(discoveryEnabled.value ? ['discovery' as const] : [])].filter(
-      (type) => type !== SCROLLER_TYPE.SMART_SCOPE && !items.value.some((item) => item.kind === 'shelf' && item.shelf.type === type),
+      (type) => !isListShelfType(type) && !items.value.some((item) => item.kind === 'shelf' && item.shelf.type === type),
     ),
   )
-  const shownSmartScopes = computed<ReadonlySet<number>>(
-    () => new Set(items.value.flatMap((item) => (item.kind === 'shelf' && item.shelf.smartScopeId ? [item.shelf.smartScopeId] : []))),
-  )
+
+  function showsList(type: ListShelfType, listId: number): boolean {
+    return items.value.some((item) => item.kind === 'shelf' && item.shelf.type === type && shelfListId(item.shelf) === listId)
+  }
 
   function insert(item: BoardItem, at: number): string {
     const next = [...items.value]
@@ -89,22 +91,22 @@ export function useDashboardDraft(discoveryEnabled: Ref<boolean> = ref(false)) {
     return insert(cardItem(type), at)
   }
 
-  function addShelf(type: DashboardShelfType, at: number, smartScope?: { id: number; name: string }): string | null {
+  function addShelf(type: DashboardShelfType, at: number, list?: ShelfList): string | null {
     if (type === 'discovery' ? !spareShelfTypes.value.includes(type) : isFull.value) return null
-    const spare = smartScope ? undefined : spareShelves.value.find((shelf) => shelf.type === type)
+    const spare = list ? undefined : spareShelves.value.find((shelf) => shelf.type === type)
     spareShelves.value = spareShelves.value.filter((shelf) => shelf !== spare)
     const known = [...scrollers.value, ...spareShelves.value, ...items.value.flatMap((item) => (item.kind === 'shelf' ? [item.shelf] : []))]
     const id = String(Math.max(0, ...known.map((shelf) => Number(shelf.id) || 0)) + 1)
     const fresh: ScrollerConfig = { id, type, label: SCROLLER_LABELS[type], enabled: true, order: 0, limit: 20, rows: 1 }
     return insert(
-      shelfItem(spare ? { ...spare, enabled: true } : { ...fresh, ...(smartScope ? { label: smartScope.name, smartScopeId: smartScope.id } : {}) }),
+      shelfItem(spare ? { ...spare, enabled: true } : { ...fresh, ...(list ? { label: list.name, ...listIdField(type, list.id) } : {}) }),
       at,
     )
   }
 
   function remove(key: string) {
     const gone = items.value.find((item) => item.key === key)
-    if (gone?.kind === 'shelf' && gone.shelf.type !== SCROLLER_TYPE.SMART_SCOPE) {
+    if (gone?.kind === 'shelf' && !isListShelfType(gone.shelf.type)) {
       const { after: _place, ...shelf } = gone.shelf
       spareShelves.value = [...spareShelves.value, { ...shelf, enabled: false }]
     }
@@ -174,7 +176,7 @@ export function useDashboardDraft(discoveryEnabled: Ref<boolean> = ref(false)) {
     librariesChanged,
     spareCards,
     spareShelfTypes,
-    shownSmartScopes,
+    showsList,
     begin,
     updateDiscovery,
     restore,

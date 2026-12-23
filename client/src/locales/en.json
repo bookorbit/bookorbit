@@ -13954,6 +13954,7 @@
         "upNextInSeries": "No next-in-series picks yet. Finish a volume to surface the next one.",
         "recentlyAdded": "No books in your library yet.",
         "smartScope": "No books match this smartScope.",
+        "collection": "This collection has no books to show.",
         "default": "No books found."
       }
     },
@@ -13993,7 +13994,8 @@
         "wantToRead": "Want to Read",
         "upNextInSeries": "Up Next in Series",
         "random": "Discover Something New",
-        "smartScope": "Smart Scope"
+        "smartScope": "Smart Scope",
+        "collection": "Collection"
       },
       "shelfLayout": {
         "title": "Shelf layout",
@@ -14025,7 +14027,8 @@
         "wantToRead": "The books you marked to read.",
         "upNextInSeries": "The next book of each series you are in.",
         "random": "A random pick from your libraries.",
-        "smartScope": "The books one of your Smart Scopes finds."
+        "smartScope": "The books one of your Smart Scopes finds.",
+        "collection": "The books of a collection, in its order."
       }
     },
     "welcome": {

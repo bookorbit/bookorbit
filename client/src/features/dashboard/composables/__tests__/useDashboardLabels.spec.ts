@@ -69,6 +69,7 @@ const SHELF_KEY_BY_TYPE: Record<ScrollerType, string> = {
   'up-next-in-series': 'upNextInSeries',
   random: 'random',
   'smart-scope': 'smartScope',
+  collection: 'collection',
 }
 
 function smartScopeShelf(overrides: Partial<ScrollerConfig> = {}): ScrollerConfig {
@@ -218,7 +219,7 @@ describe('useDashboardLabels', () => {
       const { shelfTitle, shelfTypeName } = mountComposable()
 
       for (const type of SCROLLER_TYPES) {
-        if (type === 'smart-scope') continue
+        if (type === 'smart-scope' || type === 'collection') continue
         const stored: ScrollerConfig = { id: '1', type, label: 'Stale Stored Label', enabled: true, order: 1, limit: 20, rows: 1 }
         expect(shelfTitle(stored), `shelf title for ${type}`).toBe(shelfTypeName(type))
       }
@@ -233,6 +234,14 @@ describe('useDashboardLabels', () => {
       await setI18nLocale('pt')
 
       expect(shelfTitle(shelf)).toBe('Unread Favorites')
+    })
+
+    it('titles a collection shelf with the name of its collection, and generically without one', () => {
+      const { shelfTitle } = mountComposable()
+      const shelf = smartScopeShelf({ type: 'collection', label: 'Summer 2026', smartScopeId: undefined, collectionId: 6 })
+
+      expect(shelfTitle(shelf)).toBe('Summer 2026')
+      expect(shelfTitle({ ...shelf, collectionId: undefined })).toBe(CATALOGS.en.shelfNames.collection)
     })
 
     it('trims surrounding whitespace from a smart scope name', () => {

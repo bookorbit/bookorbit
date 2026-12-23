@@ -149,6 +149,7 @@ function makeService(
   } = {},
 ) {
   const bookRepo = {
+    findCardIds: vi.fn(),
     findCards: vi.fn(),
     countWhere: vi.fn(),
     countBooksAndWorks: vi.fn(),
@@ -7263,6 +7264,18 @@ describe('BookService', () => {
 
       expect(queryBuilder.buildOrderBy).toHaveBeenCalledWith(query.sort, 12, undefined, { defaultCollectionId: 42, titleOrder: 'library' });
       expect(bookRepo.findCards).toHaveBeenCalledWith(expect.objectContaining({ orderBy: 'collection-order' }));
+    });
+
+    it('passes collection ordering context to an id-only query', async () => {
+      const { service, bookRepo, queryBuilder } = makeService();
+      const query: BookQuery = { pagination: { page: 0, size: 20 }, sort: [{ field: 'collectionOrder', dir: 'asc' }] };
+      queryBuilder.buildOrderBy.mockReturnValue('collection-order');
+      bookRepo.findCardIds.mockResolvedValue([7, 3]);
+
+      await expect(service.executeBookIdsQuery(12, undefined, query, { defaultCollectionId: 42 })).resolves.toEqual([7, 3]);
+
+      expect(queryBuilder.buildOrderBy).toHaveBeenCalledWith(query.sort, 12, undefined, { defaultCollectionId: 42, titleOrder: 'library' });
+      expect(bookRepo.findCardIds).toHaveBeenCalledWith({ where: undefined, orderBy: 'collection-order', limit: 20, offset: 0, userId: 12 });
     });
 
     it('rejects collectionOrder when the query is not scoped to a collection', async () => {

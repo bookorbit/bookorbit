@@ -61,9 +61,9 @@ describe('DashboardController', () => {
       const mockResult = [{ id: 101 }];
       dashboardService.getScroller.mockResolvedValue(mockResult);
 
-      const result = await controller.getScroller('up-next-in-series', 33, 0, user);
+      const result = await controller.getScroller('collection', 33, 0, 6, user);
 
-      expect(dashboardService.getScroller).toHaveBeenCalledWith('up-next-in-series', user, 33, 0);
+      expect(dashboardService.getScroller).toHaveBeenCalledWith('collection', user, 33, 0, 6);
       expect(result).toEqual(mockResult);
     });
 

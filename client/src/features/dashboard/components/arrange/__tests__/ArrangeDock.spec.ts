@@ -1,10 +1,9 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import type { SmartScope } from '@bookorbit/types'
 
 import ArrangeDock from '../ArrangeDock.vue'
 
-const PROPS = { cards: [], shelves: [], smartScopes: [], isFull: false, saving: false, failed: false } as const
+const PROPS = { cards: [], shelves: [], lists: [], isFull: false, saving: false, failed: false } as const
 const show = (props: Partial<InstanceType<typeof ArrangeDock>['$props']> = {}) => mount(ArrangeDock, { props: { ...PROPS, ...props } })
 const button = (wrapper: ReturnType<typeof show>, name: string) =>
   wrapper.findAll('button').find((entry) => (entry.attributes('aria-label') ?? entry.text()) === name)!
@@ -21,11 +20,56 @@ describe('ArrangeDock', () => {
   })
 
   it('takes no more shelves when the page is full, but still cards', () => {
-    const wrapper = show({ cards: ['your-week'], shelves: ['want-to-read'], smartScopes: [{ id: 1, name: 'Unread' } as SmartScope], isFull: true })
+    const wrapper = show({
+      cards: ['your-week'],
+      shelves: ['want-to-read'],
+      lists: [{ type: 'smart-scope', lists: [{ id: 1, name: 'Unread' }] }],
+      isFull: true,
+    })
 
     expect(button(wrapper, 'Add Your Week').attributes('disabled')).toBeUndefined()
     expect(button(wrapper, 'Add Want to Read').attributes('disabled')).toBeDefined()
     expect(button(wrapper, 'Add Want to Read').attributes('title')).toContain('Remove a shelf')
+    expect(wrapper.get('[aria-haspopup="menu"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('offers Smart Scopes and collections in a menu each, and adds the one that is picked', async () => {
+    const slot = { template: '<div><slot /></div>' }
+    const wrapper = mount(ArrangeDock, {
+      props: {
+        ...PROPS,
+        lists: [
+          { type: 'smart-scope', lists: [{ id: 1, name: 'Unread' }] },
+          {
+            type: 'collection',
+            lists: [
+              { id: 1, name: 'Summer 2026' },
+              { id: 2, name: 'Winter' },
+            ],
+          },
+        ],
+      },
+      global: {
+        stubs: {
+          DropdownMenu: slot,
+          DropdownMenuTrigger: slot,
+          DropdownMenuContent: slot,
+          DropdownMenuItem: { emits: ['select'], template: '<button @click="$emit(\'select\')"><slot /></button>' },
+        },
+      },
+    })
+
+    expect(wrapper.findAll('li').map((tile) => tile.get('button').text())).toEqual([
+      expect.stringContaining('Smart Scope'),
+      expect.stringContaining('The books of a collection'),
+    ])
+    await button(wrapper, 'Winter').trigger('click')
+    await button(wrapper, 'Unread').trigger('click')
+
+    expect(wrapper.emitted('add')).toEqual([
+      [{ kind: 'shelf', type: 'collection', list: { id: 2, name: 'Winter' } }],
+      [{ kind: 'shelf', type: 'smart-scope', list: { id: 1, name: 'Unread' } }],
+    ])
   })
 
   it('says so when everything is on the page', () => {

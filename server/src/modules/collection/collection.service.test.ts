@@ -73,6 +73,7 @@ function makeService() {
   const bookService = {
     resolveSelectionToIds: vi.fn(),
     executeBooksQuery: vi.fn(),
+    executeBookIdsQuery: vi.fn(),
     executeJumpBucketsQuery: vi.fn(),
   };
 
@@ -629,6 +630,35 @@ describe('CollectionService', () => {
 
       collectionRepo.findById.mockResolvedValueOnce([makeCollection({ userId: 999 })]);
       await expect(service.resolveListing(10, makeUser(), { sort })).rejects.toThrow(ForbiddenException);
+    });
+
+    it('answers a shelf in collection order, from its libraries the reader can still open', async () => {
+      const { service, collectionRepo, libraryService, queryBuilder, bookService } = makeService();
+      const user = makeUser();
+      collectionRepo.findById.mockResolvedValue([makeCollection()]);
+      collectionRepo.buildReadableMembershipWhere.mockReturnValue(sql`member`);
+      queryBuilder.buildWhere.mockReturnValue(sql`visible`);
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([100, 101]);
+      bookService.executeBookIdsQuery.mockResolvedValue([7, 3]);
+      bookService.executeBooksQuery.mockResolvedValue({ items: [{ id: 7 }], total: 1, page: 0, size: 20 });
+      const query = { sort: [{ field: 'collectionOrder', dir: 'asc' }], pagination: { page: 0, size: 20 } };
+
+      await expect(service.findShelfBookIds(10, user, 20, [101, 999])).resolves.toEqual([7, 3]);
+      await expect(service.findShelfBooks(10, user, 20, [101, 999])).resolves.toMatchObject({ total: 1 });
+
+      expect(queryBuilder.buildWhere.mock.calls.map(([, context]) => context.accessibleLibraryIds)).toEqual([[101], [101]]);
+      expect(new PgDialect().sqlToQuery(bookService.executeBookIdsQuery.mock.calls[0]![1]).sql).toBe('(visible and member)');
+      expect(bookService.executeBookIdsQuery).toHaveBeenCalledWith(user.id, expect.anything(), query, { defaultCollectionId: 10 });
+      expect(bookService.executeBooksQuery).toHaveBeenCalledWith(user.id, expect.anything(), query, { defaultCollectionId: 10, viewer: user });
+    });
+
+    it('refuses a shelf of a collection the reader may not open', async () => {
+      const { service, collectionRepo, bookService } = makeService();
+      collectionRepo.findById.mockResolvedValueOnce([makeCollection({ userId: 999 })]).mockResolvedValueOnce([]);
+
+      await expect(service.findShelfBookIds(10, makeUser(), 20, [100])).rejects.toThrow(ForbiddenException);
+      await expect(service.findShelfBookIds(10, makeUser(), 20, [100])).rejects.toThrow(NotFoundException);
+      expect(bookService.executeBookIdsQuery).not.toHaveBeenCalled();
     });
 
     it('propagates ownership errors before loading collection books', async () => {

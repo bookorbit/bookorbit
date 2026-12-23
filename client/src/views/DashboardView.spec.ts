@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { ref, type Ref } from 'vue'
-import type { Library, SmartScope } from '@bookorbit/types'
+import type { Collection, Library, SmartScope } from '@bookorbit/types'
 
 import DashboardView from './DashboardView.vue'
 import DashboardBoard from '@/features/dashboard/components/DashboardBoard.vue'
@@ -18,7 +18,10 @@ const mocks = vi.hoisted(() => ({
   smartScopesLoaded: null as unknown as Ref<boolean>,
   fetchSmartScopes: vi.fn<() => Promise<void>>(),
   scrollers: null as unknown as Ref<never[]>,
-  pruneDeletedSmartScopeScrollers: vi.fn<(ids: number[]) => void>(),
+  collections: null as unknown as Ref<Collection[]>,
+  collectionsLoaded: null as unknown as Ref<boolean>,
+  fetchCollections: vi.fn<() => Promise<void>>(),
+  reconcileListShelves: vi.fn<(type: string, lists: { id: number }[]) => void>(),
   maybeStartTour: vi.fn<() => void>(),
 }))
 
@@ -48,10 +51,14 @@ vi.mock('@/features/smart-scope/composables/useSmartScopes', () => ({
   }),
 }))
 
+vi.mock('@/features/collection/composables/useCollections', () => ({
+  useCollections: () => ({ collections: mocks.collections, loaded: mocks.collectionsLoaded, fetchCollections: mocks.fetchCollections }),
+}))
+
 vi.mock('@/features/dashboard/composables/useDashboardConfig', () => ({
   useDashboardConfig: () => ({
     scrollers: mocks.scrollers,
-    pruneDeletedSmartScopeScrollers: mocks.pruneDeletedSmartScopeScrollers,
+    reconcileListShelves: mocks.reconcileListShelves,
   }),
 }))
 
@@ -81,7 +88,10 @@ describe('DashboardView library loading states', () => {
     mocks.scrollers = ref([])
     mocks.fetchLibraries.mockReset().mockResolvedValue()
     mocks.fetchSmartScopes.mockReset().mockResolvedValue()
-    mocks.pruneDeletedSmartScopeScrollers.mockReset()
+    mocks.collections = ref([])
+    mocks.collectionsLoaded = ref(false)
+    mocks.fetchCollections.mockReset().mockResolvedValue()
+    mocks.reconcileListShelves.mockReset()
     mocks.maybeStartTour.mockReset()
   })
 
@@ -192,6 +202,21 @@ describe('DashboardView library loading states', () => {
     await flushPromises()
 
     expect(wrapper.getComponent(DashboardBoard).vm).not.toBe(before)
+  })
+
+  it('brings the shelves in line with each kind of list, once that list has loaded', async () => {
+    wrapper = await mountView()
+    expect(mocks.fetchCollections).toHaveBeenCalled()
+    expect(mocks.reconcileListShelves).not.toHaveBeenCalled()
+
+    mocks.collections.value = [{ id: 6, name: 'Summer 2026' } as Collection]
+    mocks.collectionsLoaded.value = true
+    await flushPromises()
+    expect(mocks.reconcileListShelves.mock.calls).toEqual([['collection', [{ id: 6, name: 'Summer 2026' }]]])
+
+    mocks.smartScopesLoaded.value = true
+    await flushPromises()
+    expect(mocks.reconcileListShelves).toHaveBeenLastCalledWith('smart-scope', [])
   })
 
   it('moves from the error state to dashboard content after a successful retry', async () => {

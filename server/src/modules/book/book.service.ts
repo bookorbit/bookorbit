@@ -1553,10 +1553,16 @@ export class BookService {
     await attachCardLinks(this.bookRepo, cards, () => this.accessibleBooksWhere(viewer));
   }
 
-  async executeBookIdsQuery(userId: number, where: SQL | undefined, query: BookQuery): Promise<number[]> {
+  async executeBookIdsQuery(
+    userId: number,
+    where: SQL | undefined,
+    query: BookQuery,
+    options?: Pick<BookQueryExecutionOptions, 'defaultCollectionId'>,
+  ): Promise<number[]> {
     const customFieldTypes = await this.resolveCustomSortFieldTypes(query.sort);
     const orderBy = this.queryBuilder.buildOrderBy(query.sort, userId, customFieldTypes, {
       titleOrder: await this.resolveTitleOrder(userId),
+      ...(options?.defaultCollectionId !== undefined ? { defaultCollectionId: options.defaultCollectionId } : {}),
       ...(query.randomSeed !== undefined ? { randomSeed: query.randomSeed } : {}),
     });
     return this.bookRepo.findCardIds({
