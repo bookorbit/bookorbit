@@ -1302,7 +1302,7 @@ describe('BookService', () => {
         { postSaveMode: 'schedule', chaptersSource: 'provider' },
       );
       expect(metadataService.downloadAndSaveCover).toHaveBeenCalledWith([{ url: 'https://img/c.jpg' }], 1, 'ebook');
-      expect(getDetailSpy).toHaveBeenCalledWith(1, user);
+      expect(getDetailSpy).toHaveBeenCalledWith(1, user, { deferReadAloudSync: true });
       expect(result).toEqual({ id: 1, title: 'Final' });
     });
 
@@ -1348,7 +1348,7 @@ describe('BookService', () => {
       });
       expect(metadataService.downloadAndSaveCover).toHaveBeenCalledTimes(1);
       expect(metadataService.downloadAndSaveCover).toHaveBeenCalledWith(audioCoverChoices, 1, 'audio');
-      expect(getDetailSpy).toHaveBeenCalledWith(1, user);
+      expect(getDetailSpy).toHaveBeenCalledWith(1, user, { deferReadAloudSync: true });
     });
 
     it('refreshMetadata hands the stored chapters to the pipeline so a fetch only fills a book without any', async () => {
@@ -2008,7 +2008,7 @@ describe('BookService', () => {
       expect(fileWriteService.scheduleWrite).not.toHaveBeenCalled();
       expect(fileRenameService.scheduleRename).not.toHaveBeenCalled();
       expect(embedder.embedBook).toHaveBeenCalledWith(5);
-      expect(detailSpy).toHaveBeenCalledWith(5, user);
+      expect(detailSpy).toHaveBeenCalledWith(5, user, { deferReadAloudSync: true });
       expect(result).toEqual({
         book: { id: 5 },
         write: { status: 'success', fieldsWritten: ['title'], durationMs: 12 },
@@ -2028,7 +2028,7 @@ describe('BookService', () => {
       });
 
       expect(bookRepo.updateAddedAt).toHaveBeenCalledWith(5, new Date('2020-06-15T04:00:00.000Z'));
-      expect(service.getDetail).toHaveBeenCalledWith(5, user);
+      expect(service.getDetail).toHaveBeenCalledWith(5, user, { deferReadAloudSync: true });
     });
 
     it('updateAddedAt rejects invalid and future dates before persistence', async () => {
@@ -2756,7 +2756,7 @@ describe('BookService', () => {
       const result = await service.updateMetadataLocks(5, ['title', 'title'], user);
 
       expect(bookMetadataLockService.replaceLockedFields).toHaveBeenCalledWith(5, ['title', 'title']);
-      expect(detailSpy).toHaveBeenCalledWith(5, user);
+      expect(detailSpy).toHaveBeenCalledWith(5, user, { deferReadAloudSync: true });
       expect(result).toEqual({ id: 5, lockedFields: ['title'] });
       expect(bookChanges.notify).toHaveBeenCalledExactlyOnceWith({ bookIds: [5] });
     });
@@ -4805,7 +4805,7 @@ describe('BookService', () => {
 
         expect(accessSpy).toHaveBeenCalledWith(10, user);
         expect(userBookNoteService.setNote).toHaveBeenCalledWith(77, 10, 'Loved it.');
-        expect(detailSpy).toHaveBeenCalledWith(10, user);
+        expect(detailSpy).toHaveBeenCalledWith(10, user, { deferReadAloudSync: true });
         expect(result).toEqual({ id: 10, personalNote: 'Loved it.' });
       });
 
@@ -4830,7 +4830,7 @@ describe('BookService', () => {
 
         expect(accessSpy).toHaveBeenCalledWith(10, user);
         expect(userBookNoteService.setNote).not.toHaveBeenCalled();
-        expect(detailSpy).toHaveBeenCalledWith(10, user);
+        expect(detailSpy).toHaveBeenCalledWith(10, user, { deferReadAloudSync: true });
         expect(result).toEqual({ id: 10, personalNote: 'Loved it.' });
       });
     });
@@ -5115,7 +5115,7 @@ describe('BookService', () => {
       expect(bookMetadataLockService.assertFieldsUnlocked).toHaveBeenCalledWith(5, ['rating']);
       expect(bookRepo.bulkSetRating).toHaveBeenCalledWith([5], 4, 42, CAWPILE);
       expect(achievementEvents.emit).toHaveBeenCalledWith(ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, { userId: 42, bookIds: [5], rating: 4 });
-      expect(detail).toHaveBeenCalledWith(5, user);
+      expect(detail).toHaveBeenCalledWith(5, user, { deferReadAloudSync: true });
     });
 
     it.each([
@@ -6324,6 +6324,45 @@ describe('BookService', () => {
       const legacyDetail = await service.getDetail(31, user);
       expect(legacyDetail).not.toHaveProperty('readAloudSyncDeferred');
       expect(legacyDetail.readAloudSync).toEqual(status);
+    });
+
+    describe('answering an edit of a read-along book', () => {
+      function setup() {
+        const audiobookEbookProgressSync = { supportsGeneratedSync: vi.fn().mockResolvedValue(true) };
+        const context = makeService({ audiobookEbookProgressSync });
+        vi.spyOn(context.service, 'verifyBookAccess').mockResolvedValue(undefined);
+        mockReadAlongDetail(context.bookRepo, { mediaOverlayDurationSeconds: 13203.4, mediaOverlayCheckedAt: new Date('2026-09-30T00:00:00.000Z') });
+        mockReadAudioTimelineSeconds.mockResolvedValue(21090);
+        return { ...context, audiobookEbookProgressSync };
+      }
+
+      it.each<[string, (service: BookService, user: RequestUser) => Promise<unknown>]>([
+        ['its metadata', (service, user) => service.updateMetadata(31, { publisher: 'Little, Brown' }, user)],
+        ['its metadata and locks', (service, user) => service.updateMetadataAndLocks(31, { metadata: { pageCount: 272 }, lockedFields: [] }, user)],
+        ['its locks', (service, user) => service.updateMetadataLocks(31, [], user)],
+        ['the date it was added', (service, user) => service.updateAddedAt(31, { addedAt: '2020-06-15' }, user)],
+        ['a rating', (service, user) => service.updatePersonalRating(31, 4, user)],
+        ['a note', (service, user) => service.updatePersonalNote(31, { note: 'Read aloud on the train' }, user)],
+      ])('does not analyse the EPUB when %s changes', async (_edit, edit) => {
+        const { service, bookRepo, audiobookEbookProgressSync } = setup();
+
+        const answer = (await edit(service, makeUser())) as Record<string, unknown>;
+
+        expect(answer.book ?? answer).toMatchObject({ id: 31, readAloudSyncDeferred: true });
+        expect(bookRepo.findAudioTimeline).not.toHaveBeenCalled();
+        expect(mockReadAudioTimelineSeconds).not.toHaveBeenCalled();
+        expect(audiobookEbookProgressSync.supportsGeneratedSync).not.toHaveBeenCalled();
+      });
+
+      it('still answers in full when its read-along sync is switched', async () => {
+        const { service, audiobookEbookProgressSync } = setup();
+
+        const detail = await service.updateReadAloudSyncMode(31, 'auto', makeUser());
+
+        expect(detail).not.toHaveProperty('readAloudSyncDeferred');
+        expect(detail.readAloudSync).toMatchObject({ overlayDurationSeconds: 21090, state: 'enabled' });
+        expect(audiobookEbookProgressSync.supportsGeneratedSync).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('inspects a read-along EPUB again once its check is cleared, and bridges to the audiobook with the fresh duration', async () => {

@@ -2308,7 +2308,7 @@ export class BookService {
     if (!isDateKey(dto.addedAt)) throw new BadRequestException('addedAt must be a valid date');
     if (dto.addedAt > toDateKeyInTimeZone(new Date(), timeZone)) throw new BadRequestException('addedAt cannot be in the future');
     await this.bookRepo.updateAddedAt(id, toTimeZoneStartOfDay(dto.addedAt, timeZone));
-    return this.getDetail(id, user);
+    return this.getEditedDetail(id, user);
   }
 
   async updateMetadataAndLocks(
@@ -2565,7 +2565,7 @@ export class BookService {
       this.bookChanges?.notify({ bookIds: [id] });
     }
 
-    const detail = await this.getDetail(id, user);
+    const detail = await this.getEditedDetail(id, user);
     return { detail, scalarFieldCount, normalizedLockedFields, write, libraryAutoWriteEnabled };
   }
 
@@ -2635,7 +2635,7 @@ export class BookService {
       await this.verifyBookAccess(id, user, 'editor');
       const normalizedLockedFields = await this.bookMetadataLockService.replaceLockedFields(id, lockedFields);
       this.bookChanges?.notify({ bookIds: [id] });
-      const detail = await this.getDetail(id, user);
+      const detail = await this.getEditedDetail(id, user);
       this.logger.log(
         `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} lockedFields=${normalizedLockedFields.length} - metadata lock update completed`,
       );
@@ -3766,9 +3766,9 @@ export class BookService {
         if (!url) continue;
         if (await this.metadataService.downloadAndSaveCover(choices ?? [{ url }], id, medium)) coverDownloaded = true;
       }
-      if (coverDownloaded) detail = await this.getDetail(id, user);
+      if (coverDownloaded) detail = await this.getEditedDetail(id, user);
 
-      const result = detail ?? (await this.getDetail(id, user));
+      const result = detail ?? (await this.getEditedDetail(id, user));
       const fallbackProviders = cache.servedProviders.filter((provider) => provider.source === 'fallback');
       this.logger.log(
         `[${event}] [end] bookId=${id} preview=false durationMs=${Date.now() - startedAt} updatedFields=${updatedFields} skippedLockedFields=${skippedFields.join('|') || 'none'} coverDownloaded=${coverDownloaded} cacheServed=${cache.servedProviders.length} cacheFallbacks=${fallbackProviders.length} - refresh metadata completed`,
@@ -4055,6 +4055,15 @@ export class BookService {
       );
       throw err;
     }
+  }
+
+  /**
+   * The book as an edit answers with it. An edit leaves the files alone, so whether a read-along
+   * EPUB lines up with the audiobook is left to its own read: working that out parses every
+   * narrated sentence in the EPUB, which holds up the whole server for many seconds on a long book.
+   */
+  private getEditedDetail(id: number, user: RequestUser): Promise<BookDetailDto & BookDetailReadAloudSyncDeferral> {
+    return this.getDetail(id, user, { deferReadAloudSync: true });
   }
 
   async getDetail(
@@ -4489,14 +4498,14 @@ export class BookService {
     // A body without `note` leaves the note alone, as an omitted key does on the other partial
     // routes; `null` clears it. The web and every iOS build send the key, null included.
     if (dto.note !== undefined) await this.userBookNoteService.setNote(user.id, id, dto.note);
-    return this.getDetail(id, user);
+    return this.getEditedDetail(id, user);
   }
 
   async updatePersonalRating(id: number, rating: number | null, user: RequestUser): Promise<BookDetailDto> {
     await this.verifyBookAccess(id, user);
     await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
     await this.writePersonalRatings([id], rating, user.id);
-    return this.getDetail(id, user);
+    return this.getEditedDetail(id, user);
   }
 
   /** Stores a CAWPILE rating and sets the stars it gives, the way a star click does. */
@@ -4504,7 +4513,7 @@ export class BookService {
     await this.verifyBookAccess(id, user);
     await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
     await this.writePersonalRatings([id], cawpileStars(cawpileScore(input.scores)), user.id, input);
-    return this.getDetail(id, user);
+    return this.getEditedDetail(id, user);
   }
 
   /** Removes the CAWPILE scores; the stars stay. */
@@ -4512,7 +4521,7 @@ export class BookService {
     await this.verifyBookAccess(id, user);
     await this.bookMetadataLockService.assertFieldsUnlocked(id, ['rating']);
     await this.bookRepo.bulkClearCawpile([id], user.id);
-    return this.getDetail(id, user);
+    return this.getEditedDetail(id, user);
   }
 
   async getIsbnCandidates(id: number, user: RequestUser): Promise<BookIsbnCandidates> {
