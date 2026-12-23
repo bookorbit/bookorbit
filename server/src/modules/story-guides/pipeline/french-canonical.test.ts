@@ -421,3 +421,62 @@ describe('French canonical quotations', () => {
     expect(findQuote(quote, text, french)).toBeNull();
   });
 });
+
+describe('French filled narrator with multiple placed Review members', () => {
+  it.each(pairs)('keeps printed member IDs and dated assembly (%s source, %s response)', (source, response) => {
+    const elodie = 'Élodie'.normalize(source);
+    const alias = 'Épervier'.normalize(source);
+    const zoe = 'Zoé'.normalize(source);
+    const cue = `${elodie} est surnommée ${alias}`.normalize(source);
+    const quote = `${alias} est la sœur de ${zoe}`.normalize(source);
+    const second = `${elodie} salue ${zoe}`;
+    const passageText = `😀 ${second}. Je sais que je reste et je regarde. ${quote}.`;
+    const fixture = book(
+      [`${elodie} arrive. Je sais où je vais et je reste.`, passageText, `${cue}. ${passageText}`, passageText, `${elodie} attend.`],
+      [[person(elodie)], ...Array.from({ length: 3 }, () => [person(elodie), person(alias), person(zoe)]), [person(elodie)]],
+      [elodie],
+    );
+    const groups = [{ ids: [0, 1], from: 3 }];
+    const review = fixture.review(groups);
+    expect(review.joins).toMatchObject([{ member: 1, into: 0, chapter: 3 }]);
+    const filled = narratorFill(fixture.text.passages, fixture.names, fixture.merge, review, french);
+    const results = fixture.text.passages.slice(1, 4).map((passage) => {
+      const cast = tiesCast(fixture.names.get(passage.id)!, passage.text, filled.get(passage.id), french);
+      const result = checkTies(
+        [
+          { a: alias.normalize(response), b: zoe.normalize(response), type: 'sibling_of', quote: quote.normalize(response) },
+          { a: elodie.normalize(response), b: zoe.normalize(response), type: 'friend_of', quote: second.normalize(response) },
+          { a: elodie.normalize(response), b: alias.normalize(response), type: 'friend_of', quote },
+        ],
+        passage,
+        cast,
+        fixture.merge.placement[passage.id],
+      );
+      expect(result.kept).toMatchObject([
+        { a: alias, aEntity: 1, bEntity: 2, evidence: 'quote', quote: { text: quote, offset: passage.text.indexOf(quote) } },
+        { a: elodie, aEntity: 0, bEntity: 2, evidence: 'quote', quote: { text: second, offset: passage.text.indexOf(second) } },
+      ]);
+      expect(result.dropped).toMatchObject([{ reason: 'points at itself' }]);
+      return result;
+    });
+    const payload = fixture.payload(groups, results);
+    const narrator = payload.entities.find(({ name }) => name === elodie)!;
+    const zoeEntity = payload.entities.find(({ name }) => name === zoe)!;
+    expect(narrator.joins[0].at).toMatchObject({ s: 2, o: 0, q: cue });
+    expect(payload.ties.filter(({ type }) => type === 'sibling_of').flatMap(({ a, b, quotes }) => quotes.map((at) => [new Set([a, b]), at]))).toEqual(
+      results.map(({ kept }, index) => [
+        new Set([index === 0 ? narrator.joins[0].key : narrator.key, zoeEntity.key]),
+        { s: index + 1, o: kept[0].quote.offset, q: quote },
+      ]),
+    );
+  });
+
+  it('keeps an unrelated third owner independent and rejects a conflicting fill claim', () => {
+    const quote = 'Irène est la sœur de Zoé';
+    const fixture = book([`Élodie attend. Je sais que je reste et je regarde. ${quote}.`], [[person('Élodie'), person('Irène'), person('Zoé')]]);
+    const fill = { name: 'Élodie', names: ['Épervier'], entity: 0, members: [0, 3] };
+    expect(relationship(fixture, 'Irène', 'Zoé', quote, 'sibling_of', fill).kept).toMatchObject([{ aEntity: 1, bEntity: 2 }]);
+    const conflict = { ...fill, names: [...fill.names, 'Ire\u0300ne'] };
+    expect(relationship(fixture, 'Irène', 'Zoé', quote, 'sibling_of', conflict).dropped).toMatchObject([{ reason: 'name not in the cast' }]);
+  });
+});

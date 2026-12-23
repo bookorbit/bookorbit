@@ -261,16 +261,25 @@ function frenchTieEvidence(cast: TiesCast, placement: Readonly<Record<string, nu
   const tokenOwners = new Map<string, number | null>();
   const entities = new Map<number, TieOwner>();
   for (const owner of owners) {
-    const entity = owner.filledEntity === undefined ? (placed.get(endpointKey(owner.name)) ?? null) : (narratorMember ?? owner.filledEntity);
-    for (const name of owner.names) claimOwner(endpoints, endpointKey(name), entity);
-    for (const token of nameTokens(owner.names, lexicon)) claimOwner(tokenOwners, token, entity);
-    if (entity === null) continue;
-    const existing = entities.get(entity);
-    if (existing) existing.names.push(...owner.names);
-    else entities.set(entity, { name: owner.name, names: [...owner.names] });
+    const fallback = owner.filledEntity === undefined ? (placed.get(endpointKey(owner.name)) ?? null) : (narratorMember ?? owner.filledEntity);
+    for (const name of owner.names) {
+      const key = endpointKey(name);
+      const local = endpoints.get(key);
+      // A filled alias can corroborate an explicit local member of the same reviewed cast.
+      const entity = owner.filledEntity !== undefined && local != null && localNarratorMembers.has(local) ? local : fallback;
+      claimOwner(endpoints, key, entity);
+      for (const token of nameTokens([name], lexicon)) claimOwner(tokenOwners, token, entity);
+      if (entity === null) continue;
+      const existing = entities.get(entity);
+      if (existing) existing.names.push(name);
+      else entities.set(entity, { name: owner.name, names: [name] });
+    }
   }
   return {
     tokenOwners,
+    sameEntity(a: number, b: number) {
+      return a === b || (localNarratorMembers.has(a) && localNarratorMembers.has(b));
+    },
     resolve(name: string) {
       const entity = endpoints.get(endpointKey(name));
       return entity == null ? undefined : { ...entities.get(entity)!, entity };
@@ -366,7 +375,7 @@ export function checkTies(
     let evidence: StoryTie['evidence'] | null = null;
     if (!storyGuideTieType(type)) reason = 'type not on the list';
     else if (!a || !b) reason = 'name not in the cast';
-    else if (french ? aOwner?.entity === bOwner?.entity : a === b) reason = 'points at itself';
+    else if (french && aOwner && bOwner ? french.sameEntity(aOwner.entity, bOwner.entity) : a === b) reason = 'points at itself';
     else if (!span) reason = 'quote not in the passage';
     else {
       const quoteWords = textWords(text.slice(span[0], span[1]), lexicon, french?.tokenOwners);
@@ -540,7 +549,7 @@ export function tiesAiStep(): AiStep<StoryGuideSubject> {
       const { passage, cast } = prepare(ctx, unit.id);
       const request = tiesRequest(passage.text, cast);
       return cast.lexicon?.language === 'fr'
-        ? hashOf('ties', request.system, request.user, 'fr-validation-3')
+        ? hashOf('ties', request.system, request.user, 'fr-validation-4')
         : hashOf('ties', request.system, request.user);
     },
     async run(ctx, unit) {
