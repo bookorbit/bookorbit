@@ -294,7 +294,7 @@ function textWords(text: string, lexicon: StoryLexicon, tokenOwners?: ReadonlyMa
   const found = new Set(tokens);
   if (tokenOwners) {
     for (const token of tokens) {
-      if (!token.startsWith("d'") || tokenOwners.has(token)) continue;
+      if (!/^[dl]'/u.test(token) || tokenOwners.has(token)) continue;
       const suffix = token.slice(2);
       if (tokenOwners.get(suffix) != null) found.add(suffix);
     }

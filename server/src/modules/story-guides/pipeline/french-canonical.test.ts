@@ -480,3 +480,51 @@ describe('French filled narrator with multiple placed Review members', () => {
     expect(relationship(fixture, 'Irène', 'Zoé', quote, 'sibling_of', conflict).dropped).toMatchObject([{ reason: 'name not in the cast' }]);
   });
 });
+
+describe('French article elision in Ties evidence', () => {
+  it.each(pairs)('grounds object, character and group ties (%s source, %s response)', (source, response) => {
+    const cases = [
+      { raw: 'Joël possède l’Éclair', name: 'Éclair', type: 'owns', kind: 'object' },
+      { raw: "Joël rencontre l'Épervier, son ami", name: 'Épervier', type: 'friend_of', kind: 'character' },
+      { raw: "Joël rejoint L'Alliance", name: 'Alliance', type: 'member_of', kind: 'group' },
+    ] as const;
+    for (const { raw, name, type, kind } of cases) {
+      const quote = raw.normalize(source);
+      const fixture = book([`😀 ${quote}.`], [[person('Joël'), { ...person(name), kind }]]);
+      const result = relationship(fixture, 'Joël'.normalize(response), name.normalize(response), raw.normalize(response), type);
+      expect(result.kept).toMatchObject([{ aEntity: 0, bEntity: 1, type, evidence: 'quote', quote: { text: quote, offset: 3 } }]);
+      expect(fixture.payload([], [result]).ties).toMatchObject([{ type, at: { s: 0, o: 3, q: quote } }]);
+    }
+  });
+
+  it.each([
+    ["L'Étranger", 'Étranger'],
+    ['L’Oracle', 'Oracle'],
+    ['L’Éclair', 'Éclair'],
+  ])('prefers the complete token %s and does not infer a second owner %s', (name, suffix) => {
+    const quote = `Joël salue ${name}`;
+    const fixture = book([`${name} attend.`, `${suffix} arrive.`, quote], [[person(name)], [person(suffix)], [person('Joël'), person(name)]]);
+    const passage = fixture.text.passages.at(-1)!;
+    const names = fixture.names.get(passage.id)!;
+    names.entries.push({ ...names.entries[0], name: suffix });
+    const placement = { ...fixture.merge.placement[passage.id], [nameKey(suffix)]: 1 };
+    const cast = tiesCast(names, passage.text, undefined, french);
+    const result = checkTies(
+      [name, suffix].map((b) => ({ a: 'Joël', b, type: 'friend_of', quote })),
+      passage,
+      cast,
+      placement,
+    );
+    expect(result.kept).toMatchObject([{ b: name, evidence: 'quote' }]);
+    expect(result.dropped).toMatchObject([{ b: suffix, reason: 'a side is not named near the quote' }]);
+  });
+
+  it('does not infer an article suffix claimed by multiple cast members', () => {
+    const quote = 'Joël parle de l’Évrard';
+    const source = `Léon Évrard et Paul Évrard attendent.\n\n${'Une longue pause. '.repeat(130)}\n\n${quote}.`;
+    const fixture = book([source], [[person('Joël'), person('Léon Évrard'), person('Paul Évrard')]]);
+    for (const name of ['Léon Évrard', 'Paul Évrard']) {
+      expect(relationship(fixture, 'Joël', name, quote, 'friend_of').dropped).toMatchObject([{ reason: 'a side is not named near the quote' }]);
+    }
+  });
+});
