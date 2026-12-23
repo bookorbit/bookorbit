@@ -540,3 +540,99 @@ describe("French Review canonically equivalent revelations", () => {
     expect(fixture.review([{ ids: [0, 1], from: 3 }]).joins).toEqual([]);
   });
 });
+
+describe("French family direction", () => {
+  it.each(pairs)(
+    "corrects one-sided elder titles and swaps both owners (%s stored, %s response)",
+    (stored, response) => {
+      for (const [title, type, raw] of [
+        [
+          "Grand-mère Irène",
+          "grandparent_of",
+          "Joël est le petit-fils de Grand-mère Irène",
+        ],
+        [
+          "Grand-père Rémi",
+          "grandparent_of",
+          "Joël est le petit-fils de Grand-père Rémi",
+        ],
+        [
+          "Tante Irène",
+          "aunt_or_uncle_of",
+          "Joël rend visite à Tante Irène, sa tante",
+        ],
+        [
+          "Oncle Rémi",
+          "aunt_or_uncle_of",
+          "Joël rend visite à Oncle Rémi, son oncle",
+        ],
+      ]) {
+        const quote = raw.normalize(stored);
+        const elder = title.normalize(stored);
+        const child = "Joël".normalize(stored);
+        const fixture = book(
+          [`😀 ${quote}.`],
+          [[person(child), person(elder)]],
+        );
+        const outcomes = [
+          relationship(
+            fixture,
+            child.normalize(response),
+            elder.normalize(response),
+            quote,
+            type,
+          ),
+          relationship(
+            fixture,
+            elder.normalize(response),
+            child.normalize(response),
+            quote,
+            type,
+          ),
+        ];
+        for (const result of outcomes) {
+          expect(result.dropped).toEqual([]);
+          expect(result.kept).toMatchObject([
+            {
+              a: elder,
+              b: child,
+              aEntity: 1,
+              bEntity: 0,
+              type,
+              evidence: "quote",
+              quote: { passage: "c1p1", text: quote, offset: 3 },
+            },
+          ]);
+        }
+      }
+    },
+  );
+
+  it.each([
+    ["Rémi", "Irène", "Irène est la grand-mère de Rémi"],
+    [
+      "Grand-père Rémi",
+      "Grand-mère Irène",
+      "Grand-mère Irène est la grand-mère de Grand-père Rémi",
+    ],
+  ])(
+    "leaves the proposed order when there is no unique elder title (%s, %s)",
+    (first, second, quote) => {
+      const fixture = book(
+        [quote],
+        [[person(first.normalize("NFD")), person(second.normalize("NFD"))]],
+      );
+      expect(
+        relationship(fixture, first, second, quote, "grandparent_of").kept,
+      ).toMatchObject([
+        {
+          a: first.normalize("NFD"),
+          b: second.normalize("NFD"),
+          aEntity: 0,
+          bEntity: 1,
+          quote: { text: quote, offset: 0 },
+        },
+      ]);
+    },
+  );
+});
