@@ -279,16 +279,16 @@ describe('French canonical profile response keys', () => {
       expect(await writeProfiles(ctx, through, '', [row], later)).toEqual({ through, profiles: [], dropped: [], rewritten: 0 });
     }
     const invalid = 'Elle est Épervier.';
-    for (const raw of [
-      '{}',
-      replyWith({ name, profile: 'Inconnue' }),
-      replyWith({ name, profile: 'Elle arrive.' }, { name: row.name, profile: 'Elle repart.' }),
+    for (const [raw, rejected] of [
+      ['{}', invalid],
+      [replyWith({ name, profile: 'Inconnue' }), 'Inconnue'],
+      [replyWith({ name, profile: 'Elle arrive.' }, { name: row.name, profile: 'Elle repart.' }), invalid],
     ]) {
       const ctx = fakeStepContext({}, (_, index) => (index === 0 ? replyWith({ name, profile: invalid }) : raw));
       expect(await writeProfiles(ctx, through, '', [row], later)).toEqual({
         through,
         profiles: [],
-        dropped: [{ entity: 0, name: row.name, text: invalid, reason: 'names-later-entity' }],
+        dropped: [{ entity: 0, name: row.name, text: rejected, reason: 'names-later-entity' }],
         rewritten: 1,
       });
     }
