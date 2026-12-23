@@ -224,6 +224,17 @@ export class BookStateDto {
   @Matches(DATE_ONLY)
   statusModified?: string;
 
+  // Epoch seconds, only for a status or a rating the reader set by hand on the device.
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  statusEditedAt?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  ratingEditedAt?: number;
+
   @IsOptional()
   @IsInt()
   @Min(1)

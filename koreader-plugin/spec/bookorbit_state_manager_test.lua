@@ -90,6 +90,16 @@ assertEqual(maps.byBookId[1], "/books/a.epub", "book id map")
 assertEqual(maps.byFileId[22], "/books/b.epub", "book file id map")
 assertEqual(maps.byBookId[3], nil, "missing file is not on device")
 
+-- A file on the device leads back to the digest it was matched by.
+disk.files["/books/moved.epub"] = "aaa"
+StateManager.reset()
+assertEqual(StateManager.digestOf("/books/moved.epub"), "aaa", "by the file it was seen under last")
+assertEqual(StateManager.digestOf("/books/b.epub"), "bbb", "or the one its match names")
+assertEqual(StateManager.digestOf("/books/unknown.epub"), nil, "a file that was never matched has none")
+disk.files["/books/moved.epub"] = nil
+StateManager.reset()
+maps = StateManager.onDeviceMaps()
+
 -- A repaint reuses the cached maps: no rescan, no filesystem probe.
 attribute_calls = 0
 local repeated = StateManager.onDeviceMaps()
@@ -243,6 +253,19 @@ end)
 book_session:flush()
 assertEqual(disk.books.aaa.annCount, 7, "session field is committed")
 assertEqual(disk.books.aaa.fileId, 99, "newer concurrent field is preserved")
+
+-- What the catalog asks of every book on the device: what was last exchanged.
+StateManager.mutateScoped({ digests = { "aaa" }, global = false }, function(current)
+    local synced = current.books.aaa
+    synced.sidecarMtime, synced.progressPushedPct, synced.statusSynced, synced.ratingSynced = 5000, 0.4, "reading", 3
+    synced.ratingEdit = { value = 5, at = 77 }
+end)
+local exchanged = StateManager.lastExchange("/books/a.epub")
+assertEqual(exchanged.sidecarMtime .. "/" .. exchanged.progressPushedPct .. "/" .. exchanged.statusSynced .. "/" .. exchanged.ratingSynced, "5000/0.4/reading/3", "by the book's file")
+assertEqual(tostring(exchanged.statusEdit) .. exchanged.ratingEdit.value .. exchanged.ratingEdit.at, "nil577", "with what waits to be sent")
+exchanged.ratingEdit.value = 1
+assertEqual(StateManager.lastExchange("/books/a.epub").ratingEdit.value, 5, "as a copy")
+assertEqual(StateManager.lastExchange("/books/nowhere.epub"), nil, "a file nobody synced has none")
 
 -- A caller that prepared its change before another path published is refused.
 local stale_generation = StateManager.generation()

@@ -24,7 +24,6 @@ package.loaded["datetime"] = {
     longMonthTranslation = {},
     shortMonthTranslation = {},
     secondsToHour = function() return "12:00" end,
-    stringISO8601ToSeconds = function() return nil end,
 }
 package.loaded["ui/network/manager"] = { isConnected = function() return true end }
 package.loaded["bookorbit_stats_reader"] = {

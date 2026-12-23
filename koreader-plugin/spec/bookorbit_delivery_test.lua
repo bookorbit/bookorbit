@@ -86,3 +86,23 @@ assert(variant == nil and err ~= nil)
 assert(Delivery.errorText(err) == "This server cannot confirm support for the requested EPUB variant. Reconnect to a compatible server and retry.")
 assert(Delivery.preference(settings, restarted) == 'original')
 print('central preference survives a server downgrade: ok')
+
+-- With each message goes the request that failed, which tells a server that
+-- answered from one that could not be reached.
+local cause
+Capabilities.reset()
+function central:getDeliverySettings() return nil, 'timeout' end
+variant, err, cause = Delivery.resolve(settings, central)
+assert(variant == nil and Delivery.errorText(err) and cause == 'timeout')
+function central:getDeliverySettings() return { readAloudDelivery = 'audioless_epub', deviceConfigured = false } end
+function central:setDeliverySettings() return nil, 500 end
+variant, err, cause = Delivery.resolve(settings, central)
+assert(variant == nil and Delivery.errorText(err) and cause == 500)
+Capabilities.reset()
+function restarted:getPluginVersion() return nil, 'network_error' end
+variant, err, cause = Delivery.resolve(settings, restarted)
+assert(variant == nil and Delivery.errorText(err) and cause == 'network_error')
+Capabilities.remember(restarted, { capabilities = {} })
+variant, err, cause = Delivery.resolve(settings, restarted)
+assert(variant == nil and Delivery.errorText(err) and cause == nil)
+print('the request behind a delivery message: ok')

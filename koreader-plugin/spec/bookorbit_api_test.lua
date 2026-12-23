@@ -536,6 +536,25 @@ mock_settings.http_proxy_enabled = false
 assertEqual(http_client:getProxy(), nil,
     "G_reader_settings proxy is ignored when disabled")
 
+-- The moment of a change made by hand goes only to a server that takes it.
+local function sentState(capabilities, version_error)
+    require("bookorbit_capabilities").reset()
+    local client, versions = BookOrbitApi:new{ server_url = "http://books.example.com", username = "reader" }, 0
+    function client:getPluginVersion()
+        versions = versions + 1
+        if version_error then return nil, version_error end
+        return { capabilities = capabilities }
+    end
+    function client:withDevice(body) return body end
+    function client:request(_, _, body) return body.books end
+    local sent = client:uploadBookStates({ { hash = "a", status = "complete", statusEditedAt = 5 }, { hash = "b", ratingCleared = true, ratingEditedAt = 6 }, { hash = "c", rating = 2 } })
+    client:uploadBookStates({ { hash = "c", rating = 2 } })
+    return sent[1].status .. tostring(sent[1].statusEditedAt) .. tostring(sent[2].ratingCleared) .. tostring(sent[2].ratingEditedAt) .. "/" .. versions
+end
+assertEqual(sentState({ "bookStateEditTimes" }), "complete5true6/1", "a server that orders changes by it gets the moment")
+assertEqual(sentState({}), "completeniltruenil/1", "an older one gets the change without")
+assertEqual(sentState(nil, "timeout"), "completeniltruenil/1", "and so does one that did not say")
+
 G_reader_settings = nil
 
 print("bookorbit_api_test.lua: ok")

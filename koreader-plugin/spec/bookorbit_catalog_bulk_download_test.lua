@@ -624,6 +624,7 @@ resetRun()
 Catalog.client = makeClient{ capabilities = { "catalogBulkManifest" }, manifest = function() return { items = {} } end }
 local processed = {}
 local cancel_ctx = {
+    source = { kind = "ids", ids = { 1, 2 } },
     page = { { id = 1 }, { id = 2 } },
     page_position = 0,
     index = 0,
@@ -698,11 +699,81 @@ assertEqual(checkpoint_store.record.counts.failed, 0, "requested stopping is not
 assertEqual(checkpoint_store.record.completed["1"] ~= nil, true, "the current published file is checkpointed")
 assertEqual(checkpoint_store.record.completed["2"], nil, "the unreached book remains resumable")
 
+-- A run over the books that waited for a connection hands back which of them
+-- failed, so the rest stop waiting. One that was stopped, or whose list could not
+-- be read, has not tried them all, and any other run settles nothing.
+local function runBooks(waiting, failing, client_opts)
+    resetRun()
+    local settled = {}
+    Catalog.waitingDownloaded = function(_, source, failed_books, failed_before)
+        table.insert(settled, { source = source, failed = failed_books, failed_before = failed_before })
+    end
+    transfer.run = function(opts)
+        if failing == "stop" then
+            Catalog.bulk_ctx.cancel_requested = true
+        elseif failing == "one, then stop" then
+            Catalog.bulk_ctx.cancel_requested = opts.destination:find("Book2", 1, true) ~= nil
+            if not Catalog.bulk_ctx.cancel_requested then return nil, "network_error" end
+        elseif failing and opts.destination:find("Book" .. failing, 1, true) then
+            return nil, "network_error"
+        end
+        return realTransferRun(opts)
+    end
+    Catalog.client = makeClient(client_opts or {
+        capabilities = { "catalogBulkManifest" },
+        manifest = function()
+            return { items = { manifestBook(1, "hash1001"), manifestBook(2, "hash1002") }, hasNext = false, manifestVersion = "lib-v1" }
+        end,
+    })
+    local source = Catalog:bulkBooksSource({ manifestBook(1), manifestBook(2), manifestBook(1) }, "Waiting books")
+    source.waiting = waiting
+    Catalog:startBulkSource(source)
+    drain()
+    transfer.run = realTransferRun
+    return settled, source
+end
+local settled, waiting_source = runBooks(true, 2)
+assertEqual(table.concat(waiting_source.ids, ","), "1,2", "a book asked for twice is downloaded once")
+assertEqual(#settled, 1, "a finished run over waiting books settles them once")
+assertEqual(settled[1].source, waiting_source, "for the books it was started with")
+assertEqual(#settled[1].failed .. ":" .. settled[1].failed[1].id, "1:2", "naming the one that failed")
+assertEqual(#runBooks(true, "stop"), 0, "a stopped run settles nothing")
+assertEqual(#runBooks(true, nil, { capabilities = { "catalogBulkManifest" }, manifest = function() return nil, 500 end }), 0,
+    "nor does one whose book list could not be read")
+assertEqual(#runBooks(nil), 0, "an ordinary run has no waiting books to settle")
+
+-- One that was stopped is picked up where it was, and still knows what failed
+-- before it was.
+settled, waiting_source = runBooks(true, "one, then stop")
+assertEqual(#settled .. "/" .. #checkpoint_store.record.failures, "0/1", "the stopped run keeps its failure")
+Catalog:startBulkSource(waiting_source)
+drain()
+assertEqual(#settled, 1, "the run that finishes it settles the books")
+assertEqual(settled[1].failed_before[1].id, 1, "apart from the one that failed before")
+
+-- What can be done with the books picked from a list. One this device answered
+-- has only books that are here already.
+local function selectionRows(context)
+    Catalog.bulkSelectedCount = function() return 2 end
+    Catalog.current_context = context
+    Catalog:showBulkSelectionActions()
+    local labels = {}
+    for _, row in ipairs(shown_widget.actions.rows) do
+        if row then table.insert(labels, row.label) end
+    end
+    return table.concat(labels, "|")
+end
+local selected_count = Catalog.bulkSelectedCount
+assertEqual(selectionRows({ kind = "books" }), "Download selected|Select this page|Clear the selection|Done selecting", "a list from the server offers to download")
+assertEqual(selectionRows({ kind = "books", answered_here = true }), "Select this page|Clear the selection|Done selecting", "one from this device does not")
+Catalog.bulkSelectedCount, Catalog.current_context = selected_count, nil
+
 -- Two books whose device paths collide publish to distinct destinations.
 resetRun()
 Catalog.client = makeClient{ capabilities = { "catalogBulkManifest" }, manifest = function() return { items = {} } end }
 transfer_result_hash = function() return nil end
 local collision_ctx = {
+    source = { kind = "ids", ids = { 1, 2, 3 } },
     index = 1,
     counts = { downloaded = 0, linked = 0, skipped_on_device = 0, skipped_unsupported = 0, skipped_existing = 0, path_conflicts = 0, failed = 0 },
     destination_paths = {},

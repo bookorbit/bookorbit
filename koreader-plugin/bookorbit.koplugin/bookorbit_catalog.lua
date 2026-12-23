@@ -50,6 +50,7 @@ local CatalogDashboard = require("bookorbit_catalog_dashboard")
 local CatalogDetail = require("bookorbit_catalog_detail")
 local CatalogFocus = require("bookorbit_catalog_focus")
 local CatalogLists = require("bookorbit_catalog_lists")
+local CatalogOffline = require("bookorbit_catalog_offline")
 local CatalogThumbnails = require("bookorbit_catalog_thumbnails")
 local WifiSession = require("bookorbit_wifi_session")
 -- Loaded on first use: specs load this module without KOReader's widgets.
@@ -253,6 +254,8 @@ CatalogFocus.install(BookOrbitCatalog)
 CatalogThumbnails.install(BookOrbitCatalog)
 -- The list pages (books, authors, series, shelves, search) draw themselves.
 CatalogLists.install(BookOrbitCatalog)
+-- What each of the pages above shows without a connection.
+CatalogOffline.install(BookOrbitCatalog)
 
 local Menu_recalculateDimen = Menu._recalculateDimen
 local Menu_updateItems = Menu.updateItems
@@ -296,6 +299,7 @@ function BookOrbitCatalog:setApi(api)
     end
     self.api = api
     self.client = BookOrbitApi.new(api)
+    if changed then self:resetOffline() end
     if changed and self.current_context then
         self:goDashboard()
         self:hydrateOnDeviceMaps()
@@ -311,6 +315,7 @@ function BookOrbitCatalog:init()
         download = self:pluginAssetFile(DOWNLOAD_ICON_FILE),
     })
     self:initThumbnailCache()
+    self:initOffline()
     self:initBulkDownloadState()
     self.view_mode = self.settings.catalog_view_mode == "list" and "list" or "mosaic"
     self.grid_cols = self:sanitizeGridValue(self.settings.catalog_grid_cols, DEFAULT_GRID_COLUMNS)
@@ -323,6 +328,8 @@ function BookOrbitCatalog:init()
     self.on_device_hydrating = false
     self.on_device_hydration_generation = 0
     self.on_device_hydration_failures = 0
+    -- Known from an earlier opening, they are there for the first drawing.
+    if BookOrbitStateManager.hasOnDeviceMaps() then self:refreshOnDevice() end
     self.dashboard_request_generation = 0
     self.catalog_closed = false
     -- Construction stays local: the widget opens on the cached dashboard (or a
@@ -355,6 +362,8 @@ function BookOrbitCatalog:init()
         UIManager:scheduleIn(1.0, function()
             self:cleanLegacyThumbnails()
         end)
+        self:sendOfflineChanges()
+        self:scheduleOfflineFill()
     end)
 end
 
@@ -470,48 +479,48 @@ function BookOrbitCatalog:resetTitleBar(title, subtitle)
     self:updateLeftIcon()
 end
 
-function BookOrbitCatalog:refreshCurrent()
+-- opts.connect: the reader asked for the server. opts.invisible: nobody asked,
+-- so what is on screen stays until the book page is here.
+function BookOrbitCatalog:refreshCurrent(opts)
+    opts = opts or {}
     self.thumbnail_failures = {}
     local context = self.current_context or {}
+    -- Without the server a cover that is dropped cannot be fetched again.
+    local offline = self:isOffline()
     if context.kind == "books" then
-        self:evictCachedCovers(context.books)
+        if not offline then self:evictCachedCovers(context.books) end
         local params = cloneParams(context.params or {})
         params.page = context.page or 1
         params.offset = context.offset
         self:loadBooks(params, context.title or _("Books"), false)
     elseif context.kind == "dashboard" then
-        self:evictCachedCovers(self.dashboardBooks(context.dashboard))
+        if not offline then self:evictCachedCovers(self.dashboardBooks(context.dashboard)) end
         self:loadDashboardRoot(true)
     elseif context.kind == "section" then
         self:reloadSection(context.section, { page = context.page, offset = context.offset })
     elseif context.kind == "detail" and context.detail then
-        self:evictCachedCovers(self:detailThumbnailBooks(context.detail))
-        self:runConnected(function()
-            local detail, err = self:fetchDeliveryBook(context.detail.id, nil, _("Refreshing..."))
-            if not detail then
-                local cached = self:cachedBookDetail(context.detail.id)
-                if cached and err ~= "cancelled" then
-                    context.detail = cached
-                    context.supported_files = self:supportedFiles(cached)
-                    context.stale = true
-                    context.subtitle = _("Offline cache")
-                    self:refreshOnDevice()
-                    self:updateItems()
-                    return
-                end
-                if err ~= "cancelled" then self:showWriteError(err) end
-                return
-            end
-            self:cacheBookDetail(detail)
+        local book_id = context.detail.id
+        local function show(detail, stale)
+            if self.current_context ~= context then return end
             self:cancelThumbnailJobs()
-            context.detail = detail
+            context.detail, context.stale = detail, stale == true
             context.supported_files = self:supportedFiles(detail)
-            context.stale = false
-            context.subtitle = ""
             self:refreshOnDevice()
             self:updateItems()
             self:scheduleThumbnailDownloads(self:detailThumbnailBooks(detail))
-        end)
+        end
+        local function answer() show(self:offlineDetail(book_id) or context.detail, true) end
+        if not offline and not opts.invisible then self:evictCachedCovers(self:detailThumbnailBooks(context.detail)) end
+        self:askOrAnswer(function()
+            local client = self.client
+            local detail, err = self:fetchDeliveryBook(book_id, nil, _("Refreshing..."), opts)
+            if self.client ~= client then return end
+            if not detail then
+                return self:requestFailed(err, opts, answer, function() self:refreshCurrent(opts) end)
+            end
+            self:cacheBookDetail(detail)
+            show(detail)
+        end, answer, opts)
     end
 end
 
@@ -595,9 +604,11 @@ function BookOrbitCatalog:refreshOnDevice()
     end
     local ok, maps = pcall(BookOrbitStateManager.onDeviceMaps)
     if ok and maps then
+        local changed = maps.generation ~= self.on_device_generation
         self.on_device = maps.byBookId
         self.on_device_files = maps.byFileId
         self.on_device_generation = maps.generation
+        if changed then self:scheduleOfflineFill() end
     else
         self.on_device = {}
         self.on_device_files = {}
@@ -648,7 +659,9 @@ function BookOrbitCatalog:hydrateOnDeviceMaps()
         if not adopted then return end
         self.on_device_hydration_failures = 0
         self:refreshOnDevice()
-        if self.current_context and self.updateItems then
+        if self:offlineListOutOfDate() then
+            self:listReload({ page = self.current_context.page })
+        elseif self.current_context and self.updateItems then
             self:updateItems(nil, true)
         end
     end)
@@ -666,8 +679,10 @@ function BookOrbitCatalog:ensureOnDeviceCurrent()
     self:hydrateOnDeviceMaps()
 end
 
-function BookOrbitCatalog:onDeviceBookPath(book)
-    local path = book and book.id and self.on_device and self.on_device[book.id]
+-- A mapped path while its file is still there. One deleted outside the plugin
+-- (another file manager, a computer) leaves the maps behind, so finding it gone
+-- rebuilds them once: the counts and lists that read them stop naming it.
+function BookOrbitCatalog:presentOnDevicePath(path)
     if type(path) ~= "string" then return nil end
     if lfs.attributes(path, "mode") == "file" then return path end
     if self.on_device_generation ~= nil and self.on_device_generation == BookOrbitStateManager.generation() then
@@ -675,6 +690,10 @@ function BookOrbitCatalog:onDeviceBookPath(book)
         self:hydrateOnDeviceMaps()
     end
     return nil
+end
+
+function BookOrbitCatalog:onDeviceBookPath(book)
+    return self:presentOnDevicePath(book and book.id and self.on_device and self.on_device[book.id])
 end
 
 function BookOrbitCatalog:isOnDevice(book)
@@ -704,8 +723,7 @@ function BookOrbitCatalog:onDeviceFilePath(file)
         -- before records existed. A narrated EPUB's copy could be either form, so it cannot.
         if file.sourceMediaOverlayAvailable ~= false then return nil end
     end
-    local path = file and file.id and self.on_device_files and self.on_device_files[file.id]
-    return type(path) == "string" and lfs.attributes(path, "mode") == "file" and path or nil
+    return self:presentOnDevicePath(file and file.id and self.on_device_files and self.on_device_files[file.id])
 end
 
 function BookOrbitCatalog:readStatusLabel(book)
@@ -923,7 +941,13 @@ end
 -- calls in a dismissable subprocess.
 function BookOrbitCatalog:runConnected(fn)
     NetworkMgr:runWhenConnected(function()
-        Trapper:wrap(fn)
+        Trapper:wrap(function()
+            -- What fills the store in the background waits for these.
+            self.connected_jobs = self.connected_jobs + 1
+            local ok, err = pcall(fn)
+            self.connected_jobs = self.connected_jobs - 1
+            if not ok then error(err, 0) end
+        end)
     end)
 end
 
@@ -979,7 +1003,8 @@ function BookOrbitCatalog:loadSection(section, opts)
         return self:loadShelves(opts)
     end
     local paged = (section == "authors" or section == "series")
-    self:runConnected(function()
+    local function answer() self:showOfflineSection(section, opts) end
+    self:askOrAnswer(function()
         local params
         if paged then
             self:listEnsureCapabilities()
@@ -989,59 +1014,61 @@ function BookOrbitCatalog:loadSection(section, opts)
             return self.client:catalogSection(section, params)
         end)
         if not body then
-            if err ~= "cancelled" then
-                self:showRetry(err, function()
-                    self:loadSection(section, opts)
-                end)
-            end
-            return
+            return self:requestFailed(err, opts, answer, function() self:loadSection(section, opts) end)
         end
+        if not body.size then body.size = params and params.size end
+        self:showSectionPage(section, body, opts)
+    end, answer, opts)
+end
 
-        local page = body.page or opts.page or 1
-        local q = body.query or opts.q
-        local item_table = {}
+-- extra: what a page answered by this device adds to the context.
+function BookOrbitCatalog:showSectionPage(section, body, opts, extra)
+    local paged = (section == "authors" or section == "series")
+    local page = body.page or opts.page or 1
+    local q = body.query or opts.q
+    local item_table = {}
 
-        for _, entry in ipairs(body.items or {}) do
-            local entry_params = self:paramsForEntry(section, entry)
-            table.insert(item_table, {
-                text = entry.title,
-                mandatory = entry.count and tostring(entry.count) or nil,
-                kind = opts.dashboard_source_index and "dashboard-source" or "books",
-                params = entry_params,
-                dashboard_source_index = opts.dashboard_source_index,
-                dashboard_source = opts.dashboard_source_index and {
-                    type = section,
-                    sourceName = entry.title,
-                    params = entry_params,
-                } or nil,
-            })
-        end
-
-        if #item_table == 0 then
-            table.insert(item_table, { text = self:emptyEntriesText(section), enabled = false })
-        end
-        local title = self:titleForSection(section)
-        local push = not opts.replace
-        self:switchTo(title, item_table, {
-            kind = "section",
-            title = title,
-            subtitle = paged and self:sectionSubtitle(page, q, body.hasNext) or "",
-            section = section,
-            page = page,
-            offset = body.offset,
-            q = q,
-            paged = paged,
-            has_next = body.hasNext == true,
-            has_previous = body.hasPrevious == true or page > 1,
+    for _, entry in ipairs(body.items or {}) do
+        local entry_params = self:paramsForEntry(section, entry)
+        table.insert(item_table, {
+            text = entry.title,
+            mandatory = entry.count and tostring(entry.count) or nil,
+            kind = opts.dashboard_source_index and "dashboard-source" or "books",
+            params = entry_params,
             dashboard_source_index = opts.dashboard_source_index,
-            entries = body.items or {},
-            total = body.total,
-            page_size = body.size or (params and params.size),
-            buckets = body.buckets,
-            sort = body.sort or opts.sort,
-            filter = body.filter or opts.filter or nil,
-        }, push)
-    end)
+            dashboard_source = opts.dashboard_source_index and {
+                type = section,
+                sourceName = entry.title,
+                params = entry_params,
+            } or nil,
+        })
+    end
+
+    if #item_table == 0 then
+        table.insert(item_table, { text = self:emptyEntriesText(section), enabled = false })
+    end
+    local title = self:titleForSection(section)
+    local context = {
+        kind = "section",
+        title = title,
+        subtitle = paged and self:sectionSubtitle(page, q, body.hasNext) or "",
+        section = section,
+        page = page,
+        offset = body.offset,
+        q = q,
+        paged = paged,
+        has_next = body.hasNext == true,
+        has_previous = body.hasPrevious == true or page > 1,
+        dashboard_source_index = opts.dashboard_source_index,
+        entries = body.items or {},
+        total = body.total,
+        page_size = body.size,
+        buckets = body.buckets,
+        sort = body.sort or opts.sort,
+        filter = body.filter or opts.filter or nil,
+    }
+    for key, value in pairs(extra or {}) do context[key] = value end
+    self:switchTo(title, item_table, context, not opts.replace)
 end
 
 function BookOrbitCatalog:reloadSection(section, overrides)
@@ -1132,9 +1159,8 @@ function BookOrbitCatalog:paramsForEntry(section, entry)
     return params
 end
 
--- Assumes an already-wrapped Trapper coroutine, so a caller that has its own
--- requests to make first can reuse it without nesting another wrap.
-function BookOrbitCatalog:fetchBookPage(params, title, push)
+-- Assumes an already-wrapped Trapper coroutine.
+function BookOrbitCatalog:fetchBookPage(params, title, push, opts, answer)
     local query = cloneParams(params)
     query.page = query.page or 1
     if not query.sort then
@@ -1149,69 +1175,20 @@ function BookOrbitCatalog:fetchBookPage(params, title, push)
     local body, err = self:fetch(title and T(_("Opening %1…"), title) or _("Opening books…"), function()
         return self.client:catalogBooks(query)
     end)
-    local offline_saved_at
+    if body then body, err = self:listFetchCompleteSeries(query, body, title) end
     if not body then
-        if err ~= "cancelled" then
-            -- Unreachable: the page this device saved for the same request.
-            local saved = self:listSavedPage(query, err)
-            if saved then
-                body = saved.body
-                offline_saved_at = saved.saved_at or 0
-            elseif query.on_device_filter and type(err) ~= "number" then
-                return self:showOnDeviceOffline(params, title, push)
-            else
-                self:showRetry(err, function()
-                    self:loadBooks(params, title, push)
-                end)
-            end
-        end
-        if not body then return end
-    else
-        self:listSavePage(query, body)
+        return self:requestFailed(err, opts, answer, function() self:loadBooks(params, title, push, opts) end)
     end
-
-    local complete, complete_err, tail_saved_at = self:listFetchCompleteSeries(query, body, title)
-    if not complete then
-        if complete_err ~= "cancelled" then
-            self:showRetry(complete_err, function()
-                self:loadBooks(params, title, push)
-            end)
-        end
-        return
-    end
-    if tail_saved_at then
-        offline_saved_at = offline_saved_at and math.min(offline_saved_at, tail_saved_at) or tail_saved_at
-    end
-    local complete_series = query.seriesId ~= nil or query.series ~= nil
-    self:showBookPage(complete, query, title or _("Books"), push ~= false,
-        offline_saved_at and { offline_saved_at = offline_saved_at } or { complete = complete_series })
+    self:withUnsentChanges(body.items)
+    self:showBookPage(body, query, title or _("Books"), push ~= false)
 end
 
--- opts.connect: the reader asked to reach the server, so even On device waits
--- for a connection.
+-- opts.connect: the reader asked for the server.
 function BookOrbitCatalog:loadBooks(params, title, push, opts)
-    if params and params.on_device_filter and not (opts and opts.connect) and not NetworkMgr:isConnected() then
-        return self:showOnDeviceOffline(params, title, push)
-    end
-    self:runConnected(function()
-        self:fetchBookPage(params, title, push)
-    end)
-end
-
--- On device built from this device alone, with the offline band in place of
--- the toolbar; the band's tap is what reaches the server. The device cannot
--- apply the server's filters (library, status, format), so offline the list
--- is every book here, by title, and says so.
-function BookOrbitCatalog:showOnDeviceOffline(params, title, push)
-    local query = {
-        ids = params.ids,
-        on_device_filter = true,
-        sort = "title",
-        order = "asc",
-        page = params.page or 1,
-        offset = params.offset,
-    }
-    self:showBookPage(self:listOnDeviceOfflineBody(query), query, title or _("On device"), push ~= false, { offline_saved_at = 0 })
+    local function answer() self:showOfflineBooks(params, title or _("Books"), push) end
+    self:askOrAnswer(function()
+        self:fetchBookPage(params, title, push, opts, answer)
+    end, answer, opts)
 end
 
 function BookOrbitCatalog:loadOnDevice()
@@ -1334,8 +1311,8 @@ function BookOrbitCatalog:orderActionLabel(query)
     return T(_("Order: %1"), self:directionLabel(query or {}))
 end
 
-function BookOrbitCatalog:showBookPage(body, query, title, push, opts)
-    opts = opts or {}
+-- extra: what a page answered by this device adds to the context.
+function BookOrbitCatalog:showBookPage(body, query, title, push, extra)
     local items = body.items or {}
     local page = body.page or query.page or 1
     local size = body.size or query.size or self:itemsPerPage()
@@ -1372,7 +1349,7 @@ function BookOrbitCatalog:showBookPage(body, query, title, push, opts)
     local offset = body.offset or query.offset
     local stored = cloneParams(query)
     stored.offset = nil
-    self:switchTo(title, item_table, {
+    local context = {
         kind = "books",
         title = title,
         subtitle = subtitle,
@@ -1388,16 +1365,16 @@ function BookOrbitCatalog:showBookPage(body, query, title, push, opts)
         series_summary = body.seriesSummary,
         on_device_filter = query.on_device_filter,
         not_on_device_filter = query.not_on_device_filter,
-        list_offline = opts.offline_saved_at ~= nil or nil,
-        list_saved_at = opts.offline_saved_at,
-    }, push)
+    }
+    for key, value in pairs(extra or {}) do context[key] = value end
+    self:switchTo(title, item_table, context, push)
 
-    if not opts.offline_saved_at and not opts.complete then
-        if offset then
-            if offset + size < total then self:prefetchNextPage(stored, nil, offset + size) end
-        elseif page < page_count then
-            self:prefetchNextPage(query, page + 1)
-        end
+    -- A series is here whole already.
+    if context.answered_here or query.seriesId or query.series then return end
+    if offset then
+        if offset + size < total then self:prefetchNextPage(stored, nil, offset + size) end
+    elseif page < page_count then
+        self:prefetchNextPage(query, page + 1)
     end
 end
 
@@ -1941,23 +1918,12 @@ function BookOrbitCatalog:loadAdjacentPageBook(page, select_first)
     query.page = page
     query.size = parent_context.params.size or self:itemsPerPage()
 
-    self:runConnected(function()
-        local body, err = self:fetch(_("Loading the next page…"), function()
-            return self.client:catalogBooks(query)
-        end)
-        if not body then
-            if err ~= "cancelled" then
-                self:showRetry(err, function()
-                    self:loadAdjacentPageBook(page, select_first)
-                end)
-            end
-            return
-        end
-
+    local function open(body)
         local new_items = body.items or {}
         if #new_items == 0 then return end
 
         parent_context.page = page
+        parent_context.page_size = body.size or parent_context.page_size
         parent_context.books = new_items
 
         local item_table = {}
@@ -1977,6 +1943,25 @@ function BookOrbitCatalog:loadAdjacentPageBook(page, select_first)
 
         local target_book = select_first and new_items[1] or new_items[#new_items]
         self:loadBookDetail(target_book.id)
+    end
+
+    -- A list from the server and one from this device do not have the same pages,
+    -- so each is turned where it came from.
+    if parent_context.answered_here then return open((self:offlineBookPage(query))) end
+    if self:isOffline() then
+        return Toast.show(_("Connect to see the rest of this list"), { icon = "cloud-off", timeout = 3 })
+    end
+    self:runConnected(function()
+        local body, err = self:fetch(_("Loading the next page…"), function()
+            return self.client:catalogBooks(query)
+        end)
+        if body then
+            self:withUnsentChanges(body.items)
+            return open(body)
+        end
+        if err ~= "cancelled" then
+            self:showRetry(err, function() self:loadAdjacentPageBook(page, select_first) end)
+        end
     end)
 end
 
@@ -2499,7 +2484,9 @@ function BookOrbitCatalog:onReturn()
         end)
     end
     self:updateLeftIcon()
-    if dirty then
+    if previous and self:canAskAgain(self.current_context) then
+        self:askAgain()
+    elseif dirty then
         self:refreshCurrent()
     end
     return true
@@ -2517,6 +2504,7 @@ function BookOrbitCatalog:onCloseWidget()
     self.dashboard_request_generation = self.dashboard_request_generation + 1
     self.on_device_hydration_generation = self.on_device_hydration_generation + 1
     self:cancelThumbnailJobs()
+    self:stopOfflineFill()
     if self.bulk_ctx then
         local ctx = self.bulk_ctx
         self.bulk_running = false

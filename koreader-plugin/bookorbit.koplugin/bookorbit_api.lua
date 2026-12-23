@@ -687,7 +687,14 @@ function BookOrbitApi:exchangeBookmarksAck(books)
     return self:request("POST", "/koreader/plugin/bookmarks/exchange-ack", self:withDevice({ books = books }))
 end
 
+-- A server that does not advertise bookStateEditTimes refuses the moment of a
+-- change made by hand, and goes by its day.
 function BookOrbitApi:uploadBookStates(books)
+    local timed = false
+    for _, book in ipairs(books) do timed = timed or book.statusEditedAt ~= nil or book.ratingEditedAt ~= nil end
+    if timed and require("bookorbit_capabilities").supports(self, "bookStateEditTimes") ~= true then
+        for _, book in ipairs(books) do book.statusEditedAt, book.ratingEditedAt = nil, nil end
+    end
     return self:request("POST", "/koreader/plugin/book-states", self:withDevice({ books = books }))
 end
 
@@ -748,6 +755,12 @@ function BookOrbitApi:catalogBooks(params)
         return self:request("POST", "/koreader/plugin/catalog/books/query", (wireParams(params)))
     end
     return self:request("GET", self:query("/koreader/plugin/catalog/books", params))
+end
+
+-- What the lists need to know of the books on this device, and the shelves they
+-- can be on. Only from servers advertising catalogDeviceBooks.
+function BookOrbitApi:catalogDeviceBooks(ids)
+    return self:request("POST", "/koreader/plugin/catalog/books/device", { ids = ids })
 end
 
 -- Cursor-paginated bulk download manifest. One page carries everything

@@ -413,6 +413,18 @@ function Outbox:allocateId(digest, now)
     end
 end
 
+-- What is queued for a book and not being sent right now, with its snapshot.
+function Outbox:queuedEntry(digest, file)
+    local found
+    for _, entry in ipairs(self:listMetadata()) do
+        if entry.digest == digest and entry.id ~= self.active_id then
+            local candidate = self:attachPayload(entry)
+            if candidate and candidate.snapshot.file == file then found = candidate end
+        end
+    end
+    return found
+end
+
 function Outbox:enqueue(snapshot, opts)
     opts = opts or {}
     if type(snapshot) ~= "table" or not validDigest(snapshot.digest) then
@@ -420,16 +432,7 @@ function Outbox:enqueue(snapshot, opts)
     end
     local status = self:status()
 
-    local existing, existing_with_payload
-    for _, entry in ipairs(self:listMetadata()) do
-        if entry.digest == snapshot.digest and entry.id ~= self.active_id then
-            local candidate = self:attachPayload(entry)
-            if candidate and candidate.snapshot.file == snapshot.file then
-                existing = entry
-                existing_with_payload = candidate
-            end
-        end
-    end
+    local existing = self:queuedEntry(snapshot.digest, snapshot.file)
     if status.hard_limit and not existing then return nil, "hard_limit" end
 
     local now = self.now()
@@ -439,10 +442,10 @@ function Outbox:enqueue(snapshot, opts)
     local stored_snapshot = {}
     for key, value in pairs(snapshot) do stored_snapshot[key] = value end
     stored_snapshot.stats_ids = copyArray(snapshot.stats_ids)
-    if existing_with_payload and existing_with_payload.acknowledged.stats ~= true then
+    if existing and existing.acknowledged.stats ~= true then
         stored_snapshot.stats_ids = mergeUniqueArrays(
-            existing_with_payload.snapshot.stats_ids, stored_snapshot.stats_ids)
-        stored_snapshot.stats_identity_repaired = existing_with_payload.snapshot.stats_identity_repaired == true
+            existing.snapshot.stats_ids, stored_snapshot.stats_ids)
+        stored_snapshot.stats_identity_repaired = existing.snapshot.stats_identity_repaired == true
             or stored_snapshot.stats_identity_repaired == true
     end
 

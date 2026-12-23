@@ -15,7 +15,7 @@ local env = setmetatable({
         return modes[path]
     end },
 }, { __index = _G })
-local chunk = assert(loadstring(assert(source:match("(function BookOrbitCatalog:onDeviceBookPath.-)\nfunction BookOrbitCatalog:readStatusLabel"))))
+local chunk = assert(loadstring(assert(source:match("(function BookOrbitCatalog:presentOnDevicePath.-)\nfunction BookOrbitCatalog:readStatusLabel"))))
 setfenv(chunk, env)
 chunk()
 
@@ -36,6 +36,10 @@ catalog.on_device_generation = generation
 catalog:onDeviceBookPath({ id = 1 })
 catalog:onDeviceBookPath({ id = 1 })
 assert(invalidations == 1 and hydrations == 1, "observing stale paths starts one asynchronous map reconciliation")
+catalog.on_device_generation = generation
+catalog:onDeviceFilePath({ id = 10 })
+catalog:onDeviceFilePath({ id = 10 })
+assert(invalidations == 2 and hydrations == 2, "a book page finding its file gone rebuilds the maps too")
 catalog.on_device_generation = nil
 modes[path] = "directory"
 assert(catalog:dashboardResumePath({ id = 1 }) == nil)
@@ -71,13 +75,28 @@ modes[path] = nil
 
 local detail_source = read("koreader-plugin/bookorbit.koplugin/bookorbit_catalog_detail.lua")
 env.CatalogDetail = catalog
-local detail_chunk = assert(loadstring(assert(detail_source:match("(function CatalogDetail:detailReadPath.-)\nfunction CatalogDetail:detailCache"))))
+local detail_chunk = assert(loadstring(assert(detail_source:match("(function CatalogDetail:detailReadPath.-\nend)\n"))))
 setfenv(detail_chunk, env)
 detail_chunk()
 function catalog:supportedFiles(detail) return detail.files or {} end
 assert(catalog:detailReadPath({ id = 1 }) == nil, "cached book fallback cannot resume a missing file")
 modes[path] = "file"
 assert(catalog:detailReadPath({ id = 1 }) == path, "legacy matching paths still work when present")
+
+-- Books that came or went are described to the store that answers offline.
+local refresh_chunk = assert(loadstring(assert(source:match("(function BookOrbitCatalog:refreshOnDevice.-\nend)\n"))))
+setfenv(refresh_chunk, env)
+refresh_chunk()
+local fills, known_maps, maps = 0, true, { generation = 7, byBookId = { [1] = path }, byFileId = { [10] = path } }
+function catalog:scheduleOfflineFill() fills = fills + 1 end
+env.BookOrbitStateManager.hasOnDeviceMaps = function() return known_maps end
+env.BookOrbitStateManager.onDeviceMaps = function() return maps end
+catalog.on_device_generation = 6
+assert(catalog:refreshOnDevice() == true and catalog.on_device == maps.byBookId and catalog.on_device_generation == 7)
+assert(fills == 1, "books that changed are filled in")
+assert(catalog:refreshOnDevice() == true and fills == 1, "the same ones are not, however often they are looked up")
+known_maps, hydrations = false, 0
+assert(catalog:refreshOnDevice() == false and hydrations == 1 and fills == 1, "while they are being looked up there is nothing to fill in")
 
 env.ON_DEVICE_MAX_IDS = 200
 env._ = function(text) return text end

@@ -28,11 +28,6 @@ package.loaded["datetime"] = {
     longMonthTranslation = {},
     shortMonthTranslation = {},
     secondsToHour = function() return "12:00" end,
-    stringISO8601ToSeconds = function(iso)
-        local y, m, d, hh, mm, ss = iso:match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
-        if not y then return nil end
-        return os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = tonumber(hh), min = tonumber(mm), sec = tonumber(ss) })
-    end,
 }
 package.loaded["device"] = { hasFrontlight = function() return false end }
 local connected = true
@@ -55,7 +50,7 @@ package.loaded["libs/libkoreader-lfs"] = { attributes = function() return nil en
 
 G_reader_settings = { isTrue = function() return false end }
 
-package.path = "koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
+package.path = "koreader-plugin/bookorbit.koplugin/?.lua;koreader-plugin/spec/?.lua;" .. package.path
 
 local BoardData = require("bookorbit_board_data")
 
@@ -70,8 +65,19 @@ local DAY = 86400
 local now = os.time({ year = 2026, month = 10, day = 14, hour = 15 })
 local function key(t) return os.date("%Y-%m-%d", t) end
 
+local offline = false
+local overlaid = {}
 local catalog = {
     settings = { username = "reader" },
+    showsOffline = function(_, context) return offline or context.answered_here == true end,
+    withDeviceProgress = function(_, book, saved_at)
+        table.insert(overlaid, book.id .. "@" .. saved_at)
+        return book.id == 1 and { id = 1, progressPercentage = 80 } or book
+    end,
+    deviceContinueReading = function(_, saved, saved_at)
+        table.insert(overlaid, "reading@" .. saved_at)
+        return { { id = 7, progressPercentage = 10 }, saved[1] }
+    end,
     isOnDevice = function(_, book) return book.id == 1 end,
     thumbnailDisplay = function() return nil, "missing" end,
     onDeviceCount = function() return 3 end,
@@ -118,6 +124,40 @@ assertEqual(d.streak.longest, 9, "the longest streak comes from the server")
 assertEqual(d.streak_week[7], true, "today is marked on the streak week")
 assertEqual(d.goal.books .. "/" .. d.goal.done, "24/10", "the goal comes from the server")
 assertEqual(d.continue_reading[1].on_device, true, "books are decorated with their device state")
+assertEqual(d.continue_reading[1].progressPercentage, 50, "with the server there, its progress is the one shown")
+assertEqual(#overlaid, 0, "and this device's record is not read")
+
+-- The server not answering and Wi-Fi being off are two things: the page follows
+-- the first, the tiles that turn Wi-Fi on and off the second.
+local saved_at = now - 7 * 3600
+local saved_home = { savedAt = saved_at, generatedAt = "2026-10-01T08:00:00Z", continueReading = { { id = 1, progressPercentage = 50 } },
+    boardShelves = { ["in-progress"] = { { id = 3 } }, ["recently-added"] = { { id = 1, progressPercentage = 50 }, { id = 2, progressPercentage = 20 } } } }
+local online = BoardData.build(catalog, { dashboard = saved_home, stale = true }, now)
+assertEqual(tostring(online.online) .. "/" .. tostring(online.connected), "true/true", "a server that answers is online")
+assertEqual(online.shelves["in-progress"][1].id, 3, "and says what is being read")
+offline = true
+d = BoardData.build(catalog, { dashboard = saved_home, stale = true }, now)
+assertEqual(tostring(d.online) .. "/" .. tostring(d.connected), "false/true", "Wi-Fi without an answering server is offline, but connected")
+
+-- Without it Home shows what was read here since it was made.
+assertEqual(d.continue_reading[1].id .. "," .. d.continue_reading[2].id, "7,1", "the books being read are this device's")
+assertEqual(d.continue_reading[2].progressPercentage, 50, "taken as it gives them")
+assertEqual(d.shelves["in-progress"], d.continue_reading, "and so is a shelf of them")
+assertEqual(d.shelves["recently-added"][1].progressPercentage, 80, "a book on another shelf shows how far it is now")
+assertEqual(d.shelves["recently-added"][2].progressPercentage, 20, "and one that was not read keeps what the server said")
+table.sort(overlaid)
+assertEqual(table.concat(overlaid, " "), ("1@S 2@S 3@S reading@S"):gsub("S", saved_at), "all counted from when this device kept that Home")
+assertEqual(saved_home.boardShelves["recently-added"][1].progressPercentage, 50, "the saved Home itself is left alone")
+assertEqual(d.fingerprint ~= online.fingerprint, true, "going offline redraws the page")
+overlaid = {}
+BoardData.build(catalog, { dashboard = { generatedAt = "1970-01-02T00:00:00Z", continueReading = {} } }, now)
+assertEqual(overlaid[1], "reading@86400", "one kept by an earlier version is counted from when the server made it")
+offline = false
+assertEqual(BoardData.build(catalog, { dashboard = saved_home, answered_here = true }, now).online, false, "a Home this device answered stays offline until it is loaded again")
+offline = true
+connected = false
+assertEqual(BoardData.build(catalog, { dashboard = saved_home, stale = true }, now).connected, false, "without Wi-Fi the tiles say so")
+offline, connected = false, true
 
 -- The forecast divides what is left of the book by the recent daily pace.
 pace = { first_read = now - 21 * DAY, seconds_per_page = 60, total_pages = 300, recent_seconds = 14 * 30 * 60 }
@@ -166,11 +206,12 @@ assertEqual(BoardData.partOfMonth("2025-09-10"):match("^Early") ~= nil, true, "t
 assertEqual(BoardData.partOfMonth("2025-09-11"):match("^Mid") ~= nil, true, "the eleventh is mid month")
 assertEqual(BoardData.partOfMonth("2025-09-21"):match("^Late") ~= nil, true, "the twenty-first is late")
 assertEqual(BoardData.partOfMonth("not a date"), nil, "junk has no label")
-local function iso(t) return os.date("%Y-%m-%dT%H:%M:%S", t) end
-assertEqual(BoardData.relativeDay(iso(now - 30), now), "just now", "seconds ago")
-assertEqual(BoardData.relativeDay(iso(now - 600), now), "10 min ago", "minutes ago")
-assertEqual(BoardData.relativeDay(iso(now - 3 * 3600), now), "3 h ago", "hours ago")
-assertEqual(BoardData.relativeDay(iso(now - DAY - 3600), now), "yesterday", "the day before")
+local today = os.time()
+local function iso(t) return os.date("!%Y-%m-%dT%H:%M:%S.000Z", t) end
+assertEqual(BoardData.relativeDay(iso(today - 30), today), "just now", "seconds ago")
+assertEqual(BoardData.relativeDay(iso(today - 600), today), "10 min ago", "minutes ago")
+assertEqual(BoardData.relativeDay(iso(today - 3 * 3600), today), "3 h ago", "hours ago")
+assertEqual(BoardData.relativeDay(iso(today - DAY - 60), today), "yesterday", "the day before")
 
 -- Hours and records read the device's whole recent history, so they are read
 -- only when a widget asks, and once a day.
@@ -211,4 +252,5 @@ assertEqual(disk_calls, 1, "a second render inside the window reuses the measure
 BoardData.storage("/books", now + 600)
 assertEqual(disk_calls, 2, "a later render measures again")
 
+require("helpers/other_time_zones")()
 print("bookorbit_board_data_test.lua: ok")

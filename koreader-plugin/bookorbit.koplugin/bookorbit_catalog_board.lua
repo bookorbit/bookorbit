@@ -146,8 +146,6 @@ function CatalogBoard:recalculateDashboardDimen()
     self.item_dimen = Geom:new{ x = 0, y = 0, w = self.inner_dimen.w, h = self.available_height }
 end
 
-local statusCluster = BoardUI.statusCluster
-
 function CatalogBoard:boardHeader(d, w, mode, page_name)
     local box = px(44)
     local tap_pad = math.floor((box - px(24)) / 2)
@@ -173,28 +171,35 @@ function CatalogBoard:boardHeader(d, w, mode, page_name)
             done,
         })
     end
-    local status = statusCluster(d)
+    -- Without the server the Offline button says so, and a tap connects. The
+    -- header drawn again for the clock keeps the button, which can hold the cursor.
+    local status = BoardUI.statusCluster({ clock = d.clock, connect = not d.online and function(button)
+        if self.board_snapshotting then return button end
+        self._board_connect = self._board_connect or self:boardRegion(function() return button end, { kind = "connect" })
+        return self._board_connect
+    end or nil })
     local search = iconButton("search", { kind = "search" })
     local menu = iconButton("menu", { kind = "menu" })
-    local right_w = status:getSize().w + px(6) + 2 * box - tap_pad
+    -- The button has an edge, so a long greeting stops short of it.
+    local right_w = status:getSize().w + px(6) + 2 * box - tap_pad + (d.online and 0 or px(10))
     local tw = w - right_w
     local function fits(parts) return runs(parts, { s = 13 }):getSize().w <= tw end
-    local parts
-    if d.online or not d.stale then
-        parts = { { t = d.date_long } }
-    else
-        -- Offline: the date gives way first, then when it was saved.
-        local offline = { t = _("Offline"), b = true, col = INK.black }
-        local saved = { t = d.updated and (", " .. T(_("saved %1"), d.updated)) or "" }
-        parts = { { t = d.date_long .. " · " }, offline, saved }
-        if not fits(parts) then parts = { offline, saved } end
-        if not fits(parts) then parts = { offline } end
+    local parts = { { t = d.date_long } }
+    if not d.online and d.updated then
+        -- How old this Home is says more than the date when both do not fit.
+        local saved = { t = T(_("saved %1"), d.updated) }
+        if fits({ parts[1], { t = " · " }, saved }) then
+            parts = { parts[1], { t = " · " }, saved }
+        elseif fits({ saved }) then
+            parts = { saved }
+        end
     end
     local sub = runs(parts, { s = 13, col = INK.g4, w = tw })
     -- A long greeting steps down to 18 before it is cut.
     local greet_s = BoardUI.fitSize(d.greeting, { s = 22, b = true }, tw, 18)
     return hstack({ w = w + tap_pad, h = px(64) }, {
         vstack({ w = tw }, { text(d.greeting, { s = greet_s, b = true, w = tw }), sub }),
+        flex(0),
         status,
         space(px(6), 1),
         search,
@@ -258,7 +263,7 @@ function CatalogBoard:boardItemAction(item, d)
     elseif t == "word" and d.word then
         return { kind = "lookup", word = d.word.word }
     elseif t == "sync" then
-        return { kind = d.online and "sync" or "wifi" }
+        return { kind = d.connected and "sync" or "wifi" }
     elseif t == "chapters" and lead then
         return { kind = "book", book = lead, resume = tap_resumes, list = { label = _("Continue reading"), books = d.continue_reading } }
     elseif t == "dust" then
@@ -737,6 +742,7 @@ function CatalogBoard:updateDashboardItems(select_number, no_recalculate_dimen)
     local state = BoardStore.read(self.settings)
     local ctx = { d = d, tiles = state.tiles, colour = state.colour, menu = self, tap_resumes = self.settings.catalog_dashboard_tap_resumes ~= false }
     self._board_ctx = ctx
+    self._board_connect = nil
     self._board_geometry = g
     local t_data = PROFILE and os.clock()
 
@@ -763,7 +769,10 @@ function CatalogBoard:updateDashboardItems(select_number, no_recalculate_dimen)
         end
     end
     table.insert(self.item_group, screen)
-    -- D-pad order: the grid row by row.
+    -- D-pad order: the Offline button, then the grid row by row.
+    if self._board_connect and packed and not self.board_edit then
+        table.insert(self.layout, { self._board_connect, is_chrome = true })
+    end
     for row_index = 1, #rows do
         if rows[row_index] and #rows[row_index] > 0 then table.insert(self.layout, rows[row_index]) end
     end
@@ -781,6 +790,7 @@ function CatalogBoard:updateDashboardItems(select_number, no_recalculate_dimen)
     self:boardScheduleClock()
     self:finishCustomUpdate(old_dimen, select_number)
     self:boardRefreshPets()
+    if packed and not self.board_edit then self:askAboutWaiting() end
 end
 
 -- A colour screen shows colour only through a dithered refresh (on Kaleido,
@@ -848,7 +858,9 @@ function CatalogBoard:boardRefreshClock()
     local ctx = self._board_ctx
     local header_tile = self._board_header
     if not ctx or not header_tile or not header_tile.dimen or not header_tile.dimen.x then return end
+    local was_online = ctx.d.online
     ctx.d = BoardData.build(self, self.current_context or {}, os.time())
+    if ctx.d.online ~= was_online then return self:updateItems(nil, true) end
     local g = self._board_geometry
     local header, hits = BoardUI.collectHits(function() return self:boardHeader(ctx.d, g.w, "normal", self:boardPageNames(g.cols)[self:boardPage()]) end)
     header_tile[1] = header
@@ -911,6 +923,8 @@ function CatalogBoard:boardRun(action, tile)
         self:loadBooks(action.params or {}, action.title)
     elseif kind == "shelf" then
         self:boardOpenShelf(action)
+    elseif kind == "connect" then
+        self:connectNow()
     elseif kind == "shuffle" then
         self:boardShuffle()
     elseif kind == "link" then
@@ -1178,7 +1192,7 @@ function CatalogBoard:boardDump(d, page)
         greetingFull = d.greeting, displayName = d.display_name, dateLong = d.date_long, clock = d.clock,
         weekday = d.weekday, dayMonth = d.day_month,
         battery = Device:hasBattery() and powerd:getCapacity() or nil,
-        sync = { online = d.online, label = "", short = "" },
+        sync = { online = d.connected, label = "", short = "" },
         syncWhen = d.last_sync_at and BoardData.relativeDay(os.date("!%Y-%m-%dT%H:%M:%SZ", d.last_sync_at), now) or (d.updated or "not yet"),
         updated = d.updated,
         totalBooks = d.counts.library,

@@ -622,6 +622,60 @@ describe('KoreaderPluginService', () => {
       expect(result.results[0]).toMatchObject({ rating: null, ratingSet: false, ratingUpdatedAt: writtenAt.toISOString() });
     });
 
+    describe('changes the reader made by hand on the device', () => {
+      const at = (iso: string) => Date.parse(iso) / 1000;
+
+      it.each([
+        ['given', { rating: 5 }, 5],
+        ['taken away', { ratingCleared: true }, null],
+      ])('takes a rating %s later the same day', async (_change, change, stored) => {
+        serverRating(4, new Date('2026-06-05T08:00:00.000Z'));
+
+        await service.uploadBookStates(
+          makeUser(),
+          statesDto([{ hash: HASH_A, ...change, statusModified: '2026-06-05', ratingEditedAt: at('2026-06-05T08:00:01Z') }]),
+        );
+
+        expect(pluginRepo.upsertRatings).toHaveBeenCalledWith(7, [{ bookId: 20, rating: stored }], expect.any(Date));
+      });
+
+      it('keeps a server rating given after it', async () => {
+        serverRating(4, new Date('2026-06-05T08:00:00.000Z'));
+
+        const result = await service.uploadBookStates(
+          makeUser(),
+          statesDto([{ hash: HASH_A, rating: 5, statusModified: '2026-06-05', ratingEditedAt: at('2026-06-05T07:59:59Z') }]),
+        );
+
+        expect(pluginRepo.upsertRatings).not.toHaveBeenCalled();
+        expect(result.results[0]).toMatchObject({ ratingApplied: false, rating: 4 });
+      });
+
+      it.each([
+        ['read', 'reading', 'reading'],
+        ['rereading', 'reading', 'reading'],
+        ['skimmed', 'complete', 'read'],
+        ['abandoned', 'abandoned', 'on_hold'],
+      ])('replaces a server %s with a device %s chosen later the same day', async (server, device, stored) => {
+        serverStatus(server, '2026-06-05T08:00:00.000Z');
+
+        await service.uploadBookStates(makeUser(), statesDto([{ hash: HASH_A, status: device, statusEditedAt: at('2026-06-05T09:00:00Z') }]));
+
+        expect(userBookStatusService.updateManual).toHaveBeenCalledExactlyOnceWith(7, 20, { status: stored }, undefined, 'UTC');
+      });
+
+      it('keeps a server status chosen after it', async () => {
+        serverStatus('read', '2026-06-05T08:00:00.000Z');
+
+        await service.uploadBookStates(
+          makeUser(),
+          statesDto([{ hash: HASH_A, status: 'reading', statusModified: '2026-06-05', statusEditedAt: at('2026-06-05T07:00:00Z') }]),
+        );
+
+        expect(userBookStatusService.updateManual).not.toHaveBeenCalled();
+      });
+    });
+
     it('applies a review note when none exists and returns canonical personal state', async () => {
       const result = await service.uploadBookStates(
         makeUser(),

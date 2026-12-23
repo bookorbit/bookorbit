@@ -171,34 +171,26 @@ function CatalogUtil.formatProgress(value)
 end
 
 -- Parses an ISO-8601 UTC timestamp ("2026-07-30T12:34:56.000Z") to an epoch,
--- or nil for anything unparseable. os.time reads the fields as local time, so
--- the current UTC offset is added back.
-local function parseIsoTimestamp(value)
+-- or nil for anything unparseable. Counted from the calendar: os.time, which
+-- KOReader's own parser uses, reads the fields as local time.
+function CatalogUtil.isoToEpoch(value)
     if type(value) ~= "string" then return nil end
     local year, month, day, hour, min, sec = value:match("^(%d%d%d%d)-(%d%d)-(%d%d)T(%d%d):(%d%d):(%d%d)")
     if not year then return nil end
-    local as_local = os.time({
-        year = tonumber(year),
-        month = tonumber(month),
-        day = tonumber(day),
-        hour = tonumber(hour),
-        min = tonumber(min),
-        sec = tonumber(sec),
-    })
-    if not as_local then return nil end
-    -- The probe table must infer DST exactly like the parsed table above did
-    -- (os.date("!*t") pins isdst=false, which skews zones currently in DST by
-    -- an hour), so both conversions share the same offset.
-    local probe = os.date("!*t")
-    probe.isdst = nil
-    local offset = os.time() - os.time(probe)
-    return as_local + offset
+    year, month, day = tonumber(year), tonumber(month), tonumber(day)
+    if month < 1 or month > 12 or day < 1 or day > 31 then return nil end
+    -- Years are counted from March, so that a leap day ends one.
+    if month <= 2 then year = year - 1 end
+    local days_before_month = math.floor((153 * ((month + 9) % 12) + 2) / 5)
+    local days = 365 * year + math.floor(year / 4) - math.floor(year / 100) + math.floor(year / 400)
+        + days_before_month + day - 1 - 719468
+    return days * 86400 + tonumber(hour) * 3600 + tonumber(min) * 60 + tonumber(sec)
 end
 
 -- A coarse relative label for a UTC timestamp: "just now", "12 min ago",
 -- "3 h ago", "yesterday", "5 days ago". Nil when the value cannot be parsed.
 function CatalogUtil.formatRelativeTime(value, now)
-    local timestamp = parseIsoTimestamp(value)
+    local timestamp = CatalogUtil.isoToEpoch(value)
     if not timestamp then return nil end
     now = now or os.time()
     local delta = now - timestamp

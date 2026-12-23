@@ -97,4 +97,26 @@ for _, target in ipairs({ "missing", "open.epub", "closed.epub" }) do
         "a missing or unrelated sweep path must not update the open book")
     assert(sidecar_calls == (target == "closed.epub" and 1 or 0))
 end
+-- A change made by hand is found although the book's record is as it was synced.
+for _, edit in ipairs({ false, "statusEdit", "ratingEdit" }) do
+    local settled = { bookId = 1, fileId = 2, file = "closed.epub", sidecarMtime = 1,
+        statusSyncedKnown = true, ratingSyncedKnown = true, reviewSyncedKnown = true }
+    if edit then settled[edit] = { value = "complete", at = 5 } end
+    local harness = SweepHarness.install{
+        library_version = "v1",
+        state = { books = { hash = settled }, global = { libraryVersion = "v1" } },
+        sidecar = {
+            sidecarMtime = function() return 1 end,
+            extract = function() return { status = "complete", annotations = {} } end,
+            buildStatePayload = function(hash) return { hash = hash, status = "complete" } end,
+        },
+    }
+    assert(require("bookorbit_sweep").run{ api = {}, annotation_sync = false, quiet = true, on_finish = function(err) assert(not err) end })
+    harness.scheduler:drain()
+    local sent = 0
+    for _, batch in ipairs(harness.calls.book_states) do
+        for _, state in ipairs(batch) do sent = sent + (state.status and 1 or 0) end
+    end
+    assert(sent == (edit and 1 or 0), "a full sync sends " .. tostring(edit) .. ": " .. sent)
+end
 print("bookorbit_status_exchange_sweep_test: PASS")

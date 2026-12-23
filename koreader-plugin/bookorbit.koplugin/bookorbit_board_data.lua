@@ -109,9 +109,8 @@ end
 
 -- Hours today, "yesterday", a weekday inside a week, then a short date.
 function BoardData.relativeDay(iso, now)
-    if type(iso) ~= "string" then return nil end
-    local t = datetime.stringISO8601ToSeconds and datetime.stringISO8601ToSeconds(iso)
-    if not t then return CatalogUtil.formatRelativeTime(iso, now) end
+    local t = CatalogUtil.isoToEpoch(iso)
+    if not t then return nil end
     now = now or os.time()
     local delta = now - t
     if delta < 60 then return _("just now") end
@@ -139,8 +138,7 @@ end
 
 -- "Aug 2025": when a book was last read, for books set aside a while.
 function BoardData.monthYear(iso)
-    if type(iso) ~= "string" then return nil end
-    local t = datetime.stringISO8601ToSeconds and datetime.stringISO8601ToSeconds(iso)
+    local t = CatalogUtil.isoToEpoch(iso)
     if not t then return nil end
     -- TRANSLATORS: %1 is the short month on its own (as in a calendar), %2 the year.
     return T(_.pgettext("Month and year", "%1 %2"), BoardData.shortMonth(t), tonumber(os.date("%Y", t)))
@@ -512,7 +510,7 @@ end
 
 -- When a badge was earned, in days.
 function BoardData.earnedLabel(iso, now)
-    local t = type(iso) == "string" and datetime.stringISO8601ToSeconds and datetime.stringISO8601ToSeconds(iso)
+    local t = CatalogUtil.isoToEpoch(iso)
     if not t then return nil end
     local days = math.floor((dayStart(now) - dayStart(t)) / DAY + 0.5)
     if days <= 0 then return _("Earned today") end
@@ -540,7 +538,7 @@ function BoardData.badges(body, now, pace)
     local out = { earned = tonumber(raw.earned) or 0, total = tonumber(raw.total) or 0, next = badge(raw.next), latest = badge(raw.latest) }
     if out.latest then
         out.latest.when = BoardData.earnedLabel(out.latest.awarded_at, now)
-        local t = out.latest.awarded_at and datetime.stringISO8601ToSeconds and datetime.stringISO8601ToSeconds(out.latest.awarded_at)
+        local t = CatalogUtil.isoToEpoch(out.latest.awarded_at)
         out.fresh = t ~= nil and now - t < DAY
     end
     local n = out.next
@@ -654,7 +652,10 @@ function BoardData.build(catalog, context, now)
     d.now = now
     d.loading = context.loading == true
     d.unavailable = context.unavailable == true
-    d.online = NetworkMgr:isConnected()
+    d.online = not catalog:showsOffline(context)
+    -- Wi-Fi itself, for the tiles that turn it on and off: connected is not the
+    -- same as the server answering.
+    d.connected = NetworkMgr:isConnected()
     d.stale = context.stale == true
     d.display_name = body.displayName or body.username or (catalog.settings and catalog.settings.username)
     d.greeting = BoardData.greeting(d.display_name, now)
@@ -667,8 +668,12 @@ function BoardData.build(catalog, context, now)
     local last_sync = catalog.settings and catalog.settings.last_sync
     d.last_sync_at = type(last_sync) == "table" and last_sync.event ~= "connection_test" and tonumber(last_sync.at) or nil
 
-    local function decorate(book)
+    -- Homes saved by older versions carry the server's time alone.
+    local saved_at = tonumber(body.savedAt) or CatalogUtil.isoToEpoch(body.generatedAt) or 0
+    -- A saved Home does not know what was read here since. current: this book does.
+    local function decorate(book, current)
         if type(book) ~= "table" then return nil end
+        if not d.online and not current then book = catalog:withDeviceProgress(book, saved_at) end
         local b = {}
         for k, v in pairs(book) do b[k] = v end
         b.on_device = catalog:isOnDevice(book) == true
@@ -677,21 +682,22 @@ function BoardData.build(catalog, context, now)
         b.cover_path, b.cover_state = path, state
         return b
     end
-    local function decorateAll(list)
+    local function decorateAll(list, current)
         local out = {}
         for _i, book in ipairs(type(list) == "table" and list or {}) do
-            local b = decorate(book)
+            local b = decorate(book, current)
             if b then table.insert(out, b) end
         end
         return out
     end
 
-    d.continue_reading = decorateAll(body.continueReading)
+    d.continue_reading = d.online and decorateAll(body.continueReading)
+        or decorateAll(catalog:deviceContinueReading(body.continueReading, saved_at), true)
     local shelves = type(body.boardShelves) == "table" and body.boardShelves or {}
     d.shelves = {}
     for source, books in pairs(shelves) do d.shelves[source] = decorateAll(books) end
     d.shelves["random"] = d.shelves["random"] or decorateAll(body.discover)
-    d.shelves["in-progress"] = d.shelves["in-progress"] or decorateAll(body.continueReading)
+    if not d.online or not d.shelves["in-progress"] then d.shelves["in-progress"] = d.continue_reading end
     -- A server too old to send the list shows the shelf's empty hint.
     d.shelves["finished"] = decorateAll(body.finishedThisYear)
 
@@ -773,12 +779,13 @@ function BoardData.build(catalog, context, now)
     -- Everything a widget's layout choice can depend on. Widgets remember
     -- their choice per fingerprint (see BoardUI.pick).
     local covers = {}
-    for _i, b in ipairs(d.continue_reading) do table.insert(covers, (b.cover_state or "") .. (b.on_device and "d" or "")) end
+    for _i, b in ipairs(d.continue_reading) do table.insert(covers, tostring(b.id) .. (b.cover_state or "") .. (b.on_device and "d" or "")) end
     d.fingerprint = table.concat({
-        tostring(body.generatedAt), tostring(body), tostring(d.online), tostring(d.stale), dateKey(now),
+        tostring(body.generatedAt), tostring(body), tostring(d.online), tostring(d.connected), tostring(d.stale), dateKey(now),
         d.light and (d.light.brightness .. "/" .. tostring(d.light.warmth)) or "-",
         d.today_min, d.week_min, d.streak.current, d.counts.device or 0,
         d.word and d.word.word or "-", d.forecast and math.floor(d.forecast.minutes_left) or "-",
+        lead and math.floor(tonumber(lead.progressPercentage) or 0) or "-",
         table.concat(covers, ","), tostring(G_reader_settings:isTrue("night_mode")),
         table.concat(d.recent_searches or {}, ","), tostring(d.last_sync_at), d.loading and "l" or "",
     }, "|")

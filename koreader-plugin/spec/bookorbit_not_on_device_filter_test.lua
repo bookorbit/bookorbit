@@ -3,14 +3,14 @@
 -- server to leave out, read fresh for every request rather than when the filter
 -- was chosen, and only to a server that advertises the body query.
 
-package.path = "koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
+package.path = "koreader-plugin/spec/?.lua;koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
 package.loaded["gettext"] = function(text) return text end
 package.loaded["ffi/util"] = { template = function(text, value) return (text:gsub("%%1", value or "")) end }
 package.loaded["document/documentregistry"] = {}
 package.loaded["util"] = {}
 for _, name in ipairs({ "device", "ui/widget/infomessage", "ui/network/manager", "ui/uimanager",
     "datetime", "logger", "bookorbit_board_data", "bookorbit_board_metrics",
-    "bookorbit_list_cache", "bookorbit_list_data", "bookorbit_list_pages", "bookorbit_list_view" }) do
+    "bookorbit_list_data", "bookorbit_list_pages", "bookorbit_list_view" }) do
     package.loaded[name] = {}
 end
 
@@ -31,13 +31,14 @@ end
 local files = { [12] = true, [3] = true, [40] = true }
 local maps_ready = true
 local captured, redrawn
-local catalog = setmetatable({ on_device = { [40] = "c", [3] = "a", [12] = "b", [7] = "gone" } }, { __index = Lists })
+local catalog = require("helpers/online_catalog")(
+    setmetatable({ on_device = { [40] = "c", [3] = "a", [12] = "b", [7] = "gone" } }, { __index = Lists }))
 function catalog:refreshOnDevice() return maps_ready end
 function catalog:isOnDevice(book) return files[book.id] == true end
 function catalog:runConnected(fn) fn() end
 function catalog:persistSetting() end
 function catalog:updateItems() redrawn = true end
-function catalog:fetchBookPage(params, title)
+function catalog:loadBooks(params, title)
     local query = {}
     for key, value in pairs(params) do query[key] = value end
     self:listDecorateBookQuery(query)
@@ -72,7 +73,7 @@ assertEqual(captured.query.excludeIds, "3,12,40", "the exclusion replaces them")
 
 -- A reload reads the device again, so a book downloaded from the list drops out of it.
 files[7] = true
-catalog:fetchBookPage(captured.params, captured.title)
+catalog:loadBooks(captured.params, captured.title)
 assertEqual(captured.query.excludeIds, "3,7,12,40", "a newly downloaded book is excluded on the next load")
 local stale = { not_on_device_filter = true, excludeIds = "1" }
 files = {}
@@ -132,6 +133,23 @@ assertEqual(sheet.staged.device, "on", "picking a choice stages it")
 sheet.pick = "device"
 catalog:listRun({ kind = "sheet-pick", value = false })
 assertEqual(sheet.staged.device, nil, "Any stages no device filter")
+
+-- A page this device answered holds only books that are here, whatever filter it
+-- keeps for the server: its sheet shows that, and offers no other.
+local offline_context = { kind = "books", answered_here = true, on_device_filter = false, not_on_device_filter = false,
+    params = { sort = "title", not_on_device_filter = true } }
+catalog.current_context = offline_context
+catalog:listOpenSheet("sort")
+assertEqual(offline_context.list_sheet.staged.device, "off", "the choice made for the server is kept")
+local offline_rows = {}
+for _, row in ipairs(catalog:listSortSheetModel(offline_context.list_sheet).rows) do offline_rows[row.key or row.label] = row end
+assertEqual(offline_rows.Device.value, "On this device", "offline the row says where the books are")
+assertEqual(offline_rows.Device.action, nil, "and cannot be changed")
+assertEqual(offline_rows.download, nil, "there is nothing to download without the server")
+assertEqual(offline_rows.library ~= nil and offline_rows.format ~= nil and offline_rows.select ~= nil, true, "the other filters stay")
+captured = nil
+catalog:listApplySheet()
+assertEqual(captured.params.not_on_device_filter, true, "applying another choice leaves the kept one alone")
 
 -- The toolbar and the empty page say what the list is.
 local toolbar = catalog:listToolbar("books", { not_on_device_filter = true, params = { readStatus = "unread" } })

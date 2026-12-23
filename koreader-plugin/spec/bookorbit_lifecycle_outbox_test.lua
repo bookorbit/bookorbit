@@ -72,6 +72,17 @@ collision_snapshot.stats_ids = { 41 }
 local collision = assert(outbox:enqueue(collision_snapshot, { reason = "close", annotation_sync = true }))
 assert(collision.id ~= replacement.id, "colliding files keep independent outbox entries")
 assertEqual(outbox:status().count, 2, "a shared digest cannot coalesce distinct files")
+
+-- What waits for a book can be read, unless it is being sent right now.
+local queued = outbox:queuedEntry("abcdef1234", "/books/moved.epub")
+assertEqual(queued.id .. queued.generation, replacement.id .. replacement.generation, "the latest entry of a book is found")
+assertEqual(queued.snapshot.progress, "/4/2", "with what it is going to send")
+assertEqual(outbox:queuedEntry("abcdef1234", "/books/collision.epub").id, collision.id, "for the file asked about")
+assertEqual(outbox:queuedEntry("abcdef1234", "/books/other.epub"), nil, "a file with nothing queued has none")
+assertEqual(outbox:queuedEntry("fedcba4321", "/books/moved.epub"), nil, "nor has a digest")
+outbox.active_id = replacement.id
+assertEqual(outbox:queuedEntry("abcdef1234", "/books/moved.epub"), nil, "an entry being sent is not one to add to")
+outbox.active_id = nil
 outbox:removeEntry(collision.id)
 
 fixture.fail_write = true

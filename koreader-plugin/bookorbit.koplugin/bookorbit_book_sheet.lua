@@ -342,7 +342,7 @@ local function onAction(page, action)
         })
     elseif kind == "open" then
         page:close()
-        plugin:browseCatalog(false)
+        plugin:browseCatalog()
     elseif kind == "details" then
         page:close()
         plugin:openBookDetails(page.book_data.book_id)

@@ -37,16 +37,21 @@ local function labels(data)
     return result
 end
 
-local fresh = labels({ online = true, updated = "just now" })
+local fresh = labels({ online = true, connected = true, updated = "just now" })
 assert(fresh.Sync and fresh["not yet"] and fresh["Sync now"])
 assert(not fresh.Synced and not fresh["just now"], "fetching a dashboard cannot claim a sync")
 
-local synced = labels({ online = true, last_sync_at = 123, updated = "just now" })
+local synced = labels({ online = true, connected = true, last_sync_at = 123, updated = "just now" })
 assert(synced.Synced and synced.yesterday and synced["Sync now"])
 assert(not synced["just now"], "the sync label uses the sync time, not the cache time")
 
-local offline = labels({ online = false, last_sync_at = 123, updated = "yesterday" })
+local offline = labels({ online = false, connected = false, last_sync_at = 123, updated = "yesterday" })
 assert(offline.Offline and offline["saved yesterday"] and offline.Connect)
 assert(not offline.Synced and not offline["Sync now"])
+
+-- The tile's tap syncs with Wi-Fi on and turns it on without, so its words
+-- follow Wi-Fi and not whether the server answered last.
+local unanswered = labels({ online = false, connected = true, last_sync_at = 123, updated = "yesterday" })
+assert(unanswered.Synced and unanswered["Sync now"] and not unanswered.Connect)
 
 print("bookorbit_board_sync_widget_test.lua: ok")

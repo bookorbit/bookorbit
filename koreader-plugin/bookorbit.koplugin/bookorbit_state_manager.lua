@@ -254,6 +254,32 @@ function StateManager.getBook(digest)
     return deepCopy(ensure():getBook(digest))
 end
 
+-- The digest a file on this device is matched by, or nil.
+function StateManager.digestOf(file)
+    local state = ensure()
+    if state.files[file] then return state.files[file] end
+    for digest, book in pairs(state.books) do
+        if book.file == file then return digest end
+    end
+    return nil
+end
+
+-- What was last exchanged with the server about the book of a file, or nil. Asked
+-- for every book on the device, so only this much of its state is copied.
+function StateManager.lastExchange(file)
+    local digest = StateManager.digestOf(file)
+    local book = digest and ensure():getBook(digest)
+    if not book then return nil end
+    return {
+        sidecarMtime = book.sidecarMtime,
+        progressPushedPct = book.progressPushedPct,
+        statusSynced = book.statusSynced,
+        ratingSynced = book.ratingSynced,
+        statusEdit = deepCopy(book.statusEdit),
+        ratingEdit = deepCopy(book.ratingEdit),
+    }
+end
+
 function StateManager.summary()
     local state = ensure()
     local matched, unmatched = 0, 0

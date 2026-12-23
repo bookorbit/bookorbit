@@ -131,4 +131,42 @@ assert(plugin.settings.activity_log[1].kind == "lifecycle_unmatched", "the skip 
 assert(plugin.settings.activity_log[1].sub == "KOReader Quickstart Guide", "Sync status identifies the document")
 assert(flushes == 1, "the resolved lifecycle state is persisted")
 
+-- The catalog hears once the queue is empty that what the reader set by hand has
+-- been sent, and nothing about books that only had been read.
+local function toldAfter(books, complete)
+    local queue, told, runs = {}, 0, 0
+    for index in ipairs(books) do
+        table.insert(queue, { id = "entry" .. index, generation = 1, acknowledged = {}, snapshot = { digest = tostring(index), stats_ids = {} } })
+    end
+    package.loaded["bookorbit_state_manager"].getBook = function(digest) return books[tonumber(digest)] end
+    package.loaded["bookorbit_book_sync"].run = function(opts)
+        runs = runs + 1
+        assert(told == 0, "not while there is more to send")
+        -- The answer settles the change before the entry is finished.
+        books[tonumber(opts.snap.digest)] = {}
+        opts.on_finish(not complete and "timeout" or nil)
+        return true
+    end
+    outbox.nextEntry = function() return (complete or runs == 0) and queue[1] or nil end
+    outbox.readLatest = function() return queue[1] end
+    outbox.markStarted = function() return queue[1] end
+    outbox.isComplete = function() return complete end
+    outbox.isBlocked = function() return false end
+    outbox.removeEntry = function() table.remove(queue, 1) end
+    plugin.catalog_browser = { offlineChangesSent = function() told = told + 1 end }
+    plugin:requestLifecycleOutboxDrain("network_connected")
+    if not complete then plugin:requestLifecycleOutboxDrain("network_connected") end
+    plugin:requestLifecycleOutboxDrain("network_connected")
+    return told
+end
+local edit = { value = "complete", at = 1 }
+assert(toldAfter({ { statusEdit = edit }, {} }, true) == 1, "a status set by hand was sent, with a book after it")
+assert(toldAfter({ { ratingEdit = edit } }, true) == 1, "a rating as well")
+assert(toldAfter({ {}, {} }, true) == 0, "books that were only read say nothing")
+assert(toldAfter({ { statusEdit = edit } }, false) == 0, "nor does a change that did not get through")
+plugin.catalog_browser = nil
+plugin.catalog_edits_sent = true
+plugin:requestLifecycleOutboxDrain("network_connected")
+assert(plugin.catalog_edits_sent == nil, "with the catalog closed there is nobody to tell")
+
 print("bookorbit_lifecycle_unmatched_test.lua: ok")

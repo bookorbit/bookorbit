@@ -820,6 +820,7 @@ local function sidecarEntry(ctx, md5)
 
     local sidecar_changed = mtime ~= book.sidecarMtime or (ctx.server_pending and ctx.server_pending[md5]) == true
     local state_unknown = book.statusSyncedKnown ~= true or book.ratingSyncedKnown ~= true or book.reviewSyncedKnown ~= true
+        or book.statusEdit ~= nil or book.ratingEdit ~= nil
     local extract = nil
     if sidecar_changed or state_unknown then
         extract = BookOrbitSidecar.extract(book.file)
@@ -894,8 +895,7 @@ local function sidecarEntry(ctx, md5)
     end
 
     if sidecar_changed and extract.percent_finished then
-        local pushed = book.progressPushedPct or -1
-        if math.abs(extract.percent_finished - pushed) > 0.001 then
+        if not BookOrbitSidecar.positionSent(extract.percent_finished, book.progressPushedPct) then
             pending.need_progress = true
             pending.percentage = extract.percent_finished
             local cand = ctx.candidates[md5]
