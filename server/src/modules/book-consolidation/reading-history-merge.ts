@@ -15,6 +15,8 @@ export interface MergeAttempt {
   externalProvider: string | null;
   externalId: string | null;
   rating: number | null;
+  /** The half star `rating` is rounded up from, null for whole stars. Travels with it. */
+  ratingExact: number | null;
   /** Travels with `rating`: whatever takes a read's stars takes its CAWPILE scores too. Stars set by hand carry none and clear none. */
   cawpile: CawpileInput | null;
   deleted: boolean;
@@ -33,6 +35,7 @@ export interface AttemptUpdate {
   startInferred?: boolean;
   endedOn?: string | null;
   rating?: number | null;
+  ratingExact?: number | null;
   cawpile?: CawpileInput | null;
   externalProvider?: string | null;
   externalId?: string | null;
@@ -231,7 +234,8 @@ export function planReadingHistoryMerge(input: {
 
 function inheritRating(plan: PlanBuilder, survivor: MergeAttempt, loser: MergeAttempt): void {
   if (survivor.rating === null && loser.rating !== null) {
-    plan.update(survivor.id, loser.cawpile ? { rating: loser.rating, cawpile: loser.cawpile } : { rating: loser.rating });
+    const { rating, ratingExact, cawpile } = loser;
+    plan.update(survivor.id, cawpile ? { rating, ratingExact, cawpile } : { rating, ratingExact });
   }
 }
 

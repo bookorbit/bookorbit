@@ -15,7 +15,10 @@ import {
 const mocks = vi.hoisted(() => ({
   api: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(),
   hasPermission: vi.fn<(...args: unknown[]) => boolean>(),
+  toastError: vi.fn<(message: string) => void>(),
 }))
+
+vi.mock('vue-sonner', () => ({ toast: { error: mocks.toastError } }))
 
 vi.mock('@/lib/api', () => ({
   api: mocks.api,
@@ -278,6 +281,7 @@ describe('ReadingLogTab', () => {
     mocks.api.mockImplementation(routeApi())
     mocks.hasPermission.mockReset()
     mocks.hasPermission.mockReturnValue(true)
+    mocks.toastError.mockReset()
     localStorage.clear()
     i18n.global.locale.value = 'en'
   })
@@ -981,6 +985,43 @@ describe('ReadingLogTab', () => {
     const blank = mountTab()
     await flushPromises()
     expect(blank.findAllComponents(RouterLinkStub).some((candidate) => candidate.text() === 'Timeline')).toBe(false)
+  })
+
+  describe('merging attempts', () => {
+    const reads = [makeAttempt({ id: 5, startedOn: '2026-09-01' }), makeAttempt({ id: 6, startedOn: '2026-09-21' })]
+
+    async function mergeWith(status: number) {
+      mocks.api.mockImplementation((input) =>
+        String(input).endsWith('/merge')
+          ? Promise.resolve(new Response(null, { status }))
+          : routeApi({ sessions: [makeSession()], attempts: reads })(input),
+      )
+      const wrapper = mountTab()
+      await flushPromises()
+      mocks.api.mockClear()
+      wrapper.findComponent(ReadingLogAttempts).vm.$emit('merge', 6, 5)
+      await flushPromises()
+      return { wrapper, urls: mocks.api.mock.calls.map(([input]) => String(input)) }
+    }
+
+    it('fetches the attempts, the sessions and the book again', async () => {
+      const { wrapper, urls } = await mergeWith(204)
+
+      expect(urls[0]).toBe('/api/v1/books/10/reading-attempts/6/merge')
+      expect(urls.some((url) => url.includes('/reading-attempts?'))).toBe(true)
+      expect(urls.some((url) => url.includes('/sessions?'))).toBe(true)
+      expect(wrapper.emitted('refetch')).toHaveLength(1)
+      expect(mocks.toastError).not.toHaveBeenCalled()
+    })
+
+    it('says that it was refused, and fetches it all again since the page was out of date', async () => {
+      const { wrapper, urls } = await mergeWith(409)
+
+      expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith('The attempts could not be merged. Check the list and try again.')
+      expect(urls.some((url) => url.includes('/reading-attempts?'))).toBe(true)
+      expect(urls.some((url) => url.includes('/sessions?'))).toBe(true)
+      expect(wrapper.emitted('refetch')).toHaveLength(1)
+    })
   })
 
   describe('CAWPILE on a read', () => {

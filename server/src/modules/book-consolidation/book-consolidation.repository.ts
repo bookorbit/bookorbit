@@ -353,6 +353,7 @@ export class BookConsolidationRepository {
         externalProvider: schema.readingAttempts.externalProvider,
         externalId: schema.readingAttempts.externalId,
         rating: schema.readingAttempts.rating,
+        ratingExact: schema.readingAttempts.ratingExact,
         ...cawpileSelection(schema.readingAttempts),
         deletedAt: schema.readingAttempts.deletedAt,
       })
@@ -371,6 +372,7 @@ export class BookConsolidationRepository {
       externalProvider: row.externalProvider,
       externalId: row.externalId,
       rating: row.rating,
+      ratingExact: row.ratingExact,
       cawpile: cawpileFromColumns(row),
       deleted: row.deletedAt !== null,
     }));

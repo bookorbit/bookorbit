@@ -120,3 +120,50 @@ describe('useReadingAttempts CAWPILE', () => {
     expect(reads.byId.value.get(5)).toMatchObject({ rating: 5, cawpile: scored })
   })
 })
+
+describe('useReadingAttempts merge', () => {
+  /** Answers the merge with `answer`, and every list request with the next of `lists`, the last one repeating. */
+  async function setupMerge(lists: ReadingAttempt[][], answer: () => Promise<Response>) {
+    const remaining = [...lists]
+    vi.mocked(api).mockImplementation(async (input) => {
+      if (String(input).endsWith('/merge')) return answer()
+      const items = remaining.length > 1 ? remaining.shift()! : remaining[0]!
+      return Response.json({ items, page: 1, pageSize: 50, total: items.length })
+    })
+    const reads = effectScope().run(() => useReadingAttempts(ref(10)))!
+    await flushPromises()
+    return reads
+  }
+
+  it('asks for the pair on screen and shows what is left', async () => {
+    const merged = attempt({ id: 6, startedOn: '2026-09-01', endedOn: '2026-09-12' })
+    const reads = await setupMerge(
+      [[attempt(), attempt({ id: 6, startedOn: '2026-09-11', endedOn: '2026-09-12' })], [merged]],
+      async () => new Response(null, { status: 204 }),
+    )
+
+    const merging = reads.merge(6, 5)
+    expect(reads.saving.value).toBe(true)
+    await expect(merging).resolves.toBe(true)
+
+    expect(vi.mocked(api)).toHaveBeenCalledWith('/api/v1/books/10/reading-attempts/6/merge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ previousAttemptId: 5 }),
+    })
+    expect(reads.attempts.value).toEqual([merged])
+    expect(reads.saving.value).toBe(false)
+  })
+
+  it.each([
+    ['is refused', async () => new Response(null, { status: 409 })],
+    ['cannot be sent', () => Promise.reject(new Error('offline'))],
+  ])('reports failure and loads the list again when it %s', async (_label, answer) => {
+    const reads = await setupMerge([[attempt()], [attempt(), attempt({ id: 7 })]], answer)
+
+    await expect(reads.merge(6, 5)).resolves.toBe(false)
+
+    expect(reads.attempts.value.map((read) => read.id)).toEqual([5, 7])
+    expect(reads.saving.value).toBe(false)
+  })
+})

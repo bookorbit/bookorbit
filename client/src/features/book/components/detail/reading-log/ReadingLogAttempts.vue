@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowRight, Check, Pencil, Plus, RotateCcw, Trash2, X } from '@lucide/vue'
+import { ArrowRight, Check, Merge, Pencil, Plus, RotateCcw, Trash2, X } from '@lucide/vue'
 import type { ReadingAttempt, ReadingAttemptOutcome, SaveCawpileRequest } from '@bookorbit/types'
 import { READING_ATTEMPT_OUTCOMES } from '@bookorbit/types'
 import { formatDate } from '@/i18n/formatters'
@@ -28,6 +28,7 @@ const emit = defineEmits<{
   save: [draft: ReadingAttemptDraft, attemptId: number | null]
   startReread: [resetProgress: boolean]
   remove: [attemptId: number]
+  merge: [attemptId: number, previousAttemptId: number]
   rate: [attemptId: number, rating: number | null]
 }>()
 
@@ -38,6 +39,7 @@ const addOpen = ref(false)
 const rereadOpen = ref(false)
 const editingId = ref<number | null>(null)
 const confirmDeleteId = ref<number | null>(null)
+const mergingId = ref<number | null>(null)
 const resetProgress = ref(true)
 const draft = ref<{ startedOn: string; endedOn: string; outcome: ReadingAttemptOutcome }>({ startedOn: '', endedOn: '', outcome: 'completed' })
 const localError = ref<string | null>(null)
@@ -50,6 +52,19 @@ const ordinalById = computed(() => {
 
 /** Newest first: the attempt in progress is the one worth seeing without scrolling. */
 const ordered = computed(() => [...props.attempts].sort((left, right) => compareReadingOrder(right, left)))
+
+const previousById = computed(() => new Map(ordered.value.slice(0, -1).map((attempt, index) => [attempt.id, ordered.value[index + 1]!])))
+
+/** The pair waiting to be confirmed, gone as soon as the list no longer holds it. */
+const merging = computed(() => {
+  const previous = mergingId.value === null ? undefined : previousById.value.get(mergingId.value)
+  if (!previous) return null
+  return {
+    attemptId: mergingId.value!,
+    previousId: previous.id,
+    ordinals: { later: ordinalById.value.get(mergingId.value!), earlier: ordinalById.value.get(previous.id) },
+  }
+})
 
 const outcomeOptions = computed(() =>
   READING_ATTEMPT_OUTCOMES.map((outcome) => ({ value: outcome, label: t(`book.detail.readingLog.attempts.outcome.${outcome}`) })),
@@ -91,6 +106,7 @@ function formatDuration(seconds: number): string {
 function resetDraft() {
   draft.value = { startedOn: '', endedOn: '', outcome: 'completed' }
   editingId.value = null
+  mergingId.value = null
   localError.value = null
 }
 
@@ -110,6 +126,7 @@ function handleEdit(attempt: ReadingAttempt) {
   addOpen.value = false
   rereadOpen.value = false
   confirmDeleteId.value = null
+  mergingId.value = null
   editingId.value = attempt.id
   draft.value = { startedOn: attempt.startedOn ?? '', endedOn: attempt.endedOn ?? '', outcome: attempt.outcome ?? 'completed' }
   localError.value = null
@@ -145,6 +162,24 @@ function handleDeleteClick(attempt: ReadingAttempt) {
     return
   }
   confirmDeleteId.value = attempt.id
+}
+
+function handleMergeClick(attempt: ReadingAttempt) {
+  resetDraft()
+  addOpen.value = false
+  rereadOpen.value = false
+  confirmDeleteId.value = null
+  mergingId.value = attempt.id
+}
+
+function handleCancelMerge() {
+  mergingId.value = null
+}
+
+function handleConfirmMerge() {
+  if (props.saving || !merging.value) return
+  emit('merge', merging.value.attemptId, merging.value.previousId)
+  mergingId.value = null
 }
 
 function handleRate(attempt: ReadingAttempt, rating: number | null) {
@@ -236,6 +271,26 @@ defineExpose({ openAddForm })
       </div>
     </div>
 
+    <div v-if="merging" class="flex-none border-b border-border bg-muted/40 px-3 py-2.5" data-test="attempt-merge">
+      <p class="text-xs font-medium text-foreground">{{ t('book.detail.readingLog.attempts.mergePrompt', merging.ordinals) }}</p>
+      <p class="mt-1 text-[11px] leading-snug text-muted-foreground">{{ t('book.detail.readingLog.attempts.mergeHint', merging.ordinals) }}</p>
+      <div class="mt-2.5 flex gap-2">
+        <button
+          class="inline-flex h-7 items-center rounded-md bg-primary px-2.5 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+          :disabled="saving"
+          @click="handleConfirmMerge"
+        >
+          {{ t('book.detail.readingLog.attempts.mergeConfirm') }}
+        </button>
+        <button
+          class="inline-flex h-7 items-center rounded-md border border-border px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          @click="handleCancelMerge"
+        >
+          {{ t('common.cancel') }}
+        </button>
+      </div>
+    </div>
+
     <div v-if="addOpen || editingId !== null" class="flex-none border-b border-border bg-muted/40 px-3 py-2.5">
       <div class="grid gap-2 sm:grid-cols-3">
         <label class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -303,22 +358,34 @@ defineExpose({ openAddForm })
           <span class="relative mt-1 size-2.5 rounded-full ring-2 ring-card" :style="{ backgroundColor: outcomeColor(attempt) }" aria-hidden="true" />
         </span>
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
+          <!-- The actions appear over the origin badge, so they take no room from the title while hidden. Touch has no hover: there they stay. -->
+          <div class="group/title relative flex items-center gap-x-2 gap-y-0.5 [@media(hover:none)]:flex-wrap">
             <span class="text-[11.5px] font-semibold" :style="{ color: outcomeColor(attempt) }">
               {{ t('book.detail.readingLog.attempts.ordinal', { index: ordinalById.get(attempt.id) }) }} · {{ outcomeLabel(attempt) }}
             </span>
             <span
-              class="inline-flex h-4 items-center rounded-xs border border-border px-1 text-[9px] font-medium uppercase tracking-wider text-muted-foreground"
+              class="inline-flex h-4 items-center rounded-xs border border-border px-1 text-[9px] font-medium uppercase tracking-wider text-muted-foreground transition-opacity group-hover:opacity-0 [@media(hover:hover)]:group-focus-within/title:opacity-0"
             >
               {{ attempt.origin }}
             </span>
-            <span class="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+            <span
+              class="absolute inset-y-0 end-0 flex items-center gap-0.5 bg-card ps-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:ms-auto [@media(hover:none)]:ps-0 [@media(hover:none)]:opacity-100"
+            >
               <button
                 class="inline-flex size-5 items-center justify-center rounded-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 :aria-label="t('book.detail.readingLog.attempts.editAria')"
                 @click="handleEdit(attempt)"
               >
                 <Pencil class="size-3" />
+              </button>
+              <button
+                v-if="previousById.has(attempt.id)"
+                class="inline-flex size-5 items-center justify-center rounded-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                :title="t('book.detail.readingLog.attempts.mergeAria')"
+                :aria-label="t('book.detail.readingLog.attempts.mergeAria')"
+                @click="handleMergeClick(attempt)"
+              >
+                <Merge class="size-3" />
               </button>
               <template v-if="canManage">
                 <button

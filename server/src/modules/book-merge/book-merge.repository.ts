@@ -763,10 +763,10 @@ export class BookMergeRepository {
   async findRatings(userIds: number[], bookId: number): Promise<Map<number, number | null>> {
     if (userIds.length === 0) return new Map();
     const rows = await this.db
-      .select({ userId: schema.userBookRatings.userId, rating: schema.userBookRatings.rating })
+      .select({ userId: schema.userBookRatings.userId, rating: schema.userBookRatings.rating, ratingExact: schema.userBookRatings.ratingExact })
       .from(schema.userBookRatings)
       .where(and(eq(schema.userBookRatings.bookId, bookId), inArray(schema.userBookRatings.userId, userIds)));
-    return new Map(rows.map((row) => [row.userId, row.rating]));
+    return new Map(rows.map((row) => [row.userId, row.ratingExact ?? row.rating]));
   }
 
   async findFilePath(fileId: number, bookId: number): Promise<string | null> {

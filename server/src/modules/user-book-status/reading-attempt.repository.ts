@@ -1,5 +1,5 @@
 import { Inject, Injectable, InternalServerErrorException } from '@nestjs/common';
-import { and, asc, count, desc, eq, exists, gte, inArray, lt, lte, like, isNull, notExists, notInArray, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, inArray, lt, lte, like, isNull, notExists, notInArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { ReadingAttemptOrigin, ReadingAttemptOutcome, ReadStatus, ReadStatusSource } from '@bookorbit/types';
 
@@ -11,6 +11,7 @@ import { DB } from '../../db';
 import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import { readingAttempts, readingSessions, userBookStatus, users } from '../../db/schema';
+import type { ReadMergeChange } from './reading-attempt-merge';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -645,6 +646,66 @@ export class ReadingAttemptRepository {
       .limit(1);
     const [row] = await (tx ? query.for('update') : query);
     return row ?? null;
+  }
+
+  /** The read before this one, in the order the apps number a book's reads. */
+  async findPrevious(tx: Tx, userId: number, bookId: number, read: { id: number; startedOn: string | null; endedOn: string | null }) {
+    const day = sql`coalesce(${readingAttempts.startedOn}, ${readingAttempts.endedOn})`;
+    const readDay = read.startedOn ?? read.endedOn;
+    const sameDayBefore = and(sql`${day} is not distinct from ${readDay}::date`, lt(readingAttempts.id, read.id));
+    const [row] = await tx
+      .select()
+      .from(readingAttempts)
+      .where(
+        and(
+          eq(readingAttempts.userId, userId),
+          eq(readingAttempts.bookId, bookId),
+          isNull(readingAttempts.deletedAt),
+          readDay === null ? sameDayBefore : or(isNull(day), sql`${day} < ${readDay}::date`, sameDayBefore),
+        ),
+      )
+      .orderBy(sql`${day} desc nulls last`, desc(readingAttempts.id))
+      .limit(1)
+      .for('update');
+    return row ?? null;
+  }
+
+  /** Folds one read into another: its sessions move over, and it is left behind as a deleted read. */
+  async absorb(tx: Tx, userId: number, keptId: number, absorbedId: number, change: ReadMergeChange) {
+    const now = new Date();
+    // Gives up its external id first: the unique index covers deleted reads too.
+    await tx
+      .update(readingAttempts)
+      .set({ deletedAt: now, updatedAt: now, ...(change.externalId ? { externalProvider: null, externalId: null } : {}) })
+      .where(and(eq(readingAttempts.id, absorbedId), eq(readingAttempts.userId, userId)));
+    const [kept] = await tx
+      .update(readingAttempts)
+      .set({ ...change, updatedAt: now })
+      .where(and(eq(readingAttempts.id, keptId), eq(readingAttempts.userId, userId)))
+      .returning();
+    await tx
+      .update(readingSessions)
+      .set({ attemptId: keptId })
+      .where(and(eq(readingSessions.userId, userId), eq(readingSessions.attemptId, absorbedId)));
+    return kept!;
+  }
+
+  /** Whether this is the book's most recent finish, the read its own rating follows. */
+  async isLatestCompleted(tx: Tx, userId: number, bookId: number, attemptId: number): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: readingAttempts.id })
+      .from(readingAttempts)
+      .where(
+        and(
+          eq(readingAttempts.userId, userId),
+          eq(readingAttempts.bookId, bookId),
+          eq(readingAttempts.outcome, 'completed'),
+          isNull(readingAttempts.deletedAt),
+        ),
+      )
+      .orderBy(sql`${readingAttempts.endedOn} desc nulls last`, desc(readingAttempts.id))
+      .limit(1);
+    return row?.id === attemptId;
   }
 
   async findByExternal(tx: Tx, userId: number, provider: string, externalId: string) {

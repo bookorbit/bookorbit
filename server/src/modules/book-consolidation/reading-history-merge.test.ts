@@ -15,6 +15,7 @@ function attempt(side: MergeSide, overrides: Partial<MergeAttempt> = {}): MergeA
     externalProvider: null,
     externalId: null,
     rating: null,
+    ratingExact: null,
     cawpile: null,
     deleted: false,
     ...overrides,
@@ -140,7 +141,7 @@ describe('planReadingHistoryMerge', () => {
     const plan = planReadingHistoryMerge({ target: [k], source: [s], targetStatus: status('read'), sourceStatus: status('read') });
 
     expect(plan.softDelete).toEqual([k.id]);
-    expect(plan.updates).toContainEqual({ id: s.id, endedOn: '2023-02-01', rating: 4 });
+    expect(plan.updates).toContainEqual({ id: s.id, endedOn: '2023-02-01', rating: 4, ratingExact: null });
     expect(plan.status).toMatchObject({ status: 'read' });
     expect(plan.status?.finishedAt?.toISOString().slice(0, 10)).toBe('2023-02-01');
   });
@@ -158,14 +159,33 @@ describe('planReadingHistoryMerge', () => {
 
     const plan = planReadingHistoryMerge({ target: [k], source: [s], targetStatus: null, sourceStatus: null });
 
-    expect(plan.updates).toContainEqual({ id: s.id, endedOn: '2023-02-01', rating: 4, cawpile: scores });
+    expect(plan.updates).toContainEqual({ id: s.id, endedOn: '2023-02-01', rating: 4, ratingExact: null, cawpile: scores });
+  });
+
+  it.each([
+    ['set by hand', null],
+    ['from CAWPILE scores', { variant: 'fiction' as const, scores: { c: 9, a: 9, w: 9, p: 9, i: 9, l: 9, e: 9 } }],
+  ])('hands a half star %s on as a half star', (_label, cawpile) => {
+    const scores = cawpile ? { cawpile } : {};
+    const sameDates = { startedOn: '2023-01-01', endedOn: '2023-02-01', outcome: 'completed' };
+    const survivor = attempt('source', { ...sameDates, externalProvider: 'hardcover', externalId: 'r1' });
+    const loser = attempt('target', { ...sameDates, rating: 5, ratingExact: 4.5, cawpile });
+    const collapsed = planReadingHistoryMerge({ target: [loser], source: [survivor], targetStatus: null, sourceStatus: null });
+    expect(collapsed.softDelete).toEqual([loser.id]);
+    expect(collapsed.updates).toEqual([{ id: survivor.id, rating: 5, ratingExact: 4.5, ...scores }]);
+
+    const undated = attempt('target', { outcome: 'completed', rating: 1, ratingExact: 0.5, cawpile });
+    const reads = ['2022', '2023'].map((year) => attempt('source', { startedOn: `${year}-01-01`, endedOn: `${year}-02-01`, outcome: 'completed' }));
+    const folded = planReadingHistoryMerge({ target: [undated], source: reads, targetStatus: null, sourceStatus: null });
+    expect(folded.softDelete).toEqual([undated.id]);
+    expect(folded.updates).toEqual([{ id: reads[1]!.id, rating: 1, ratingExact: 0.5, ...scores }]);
   });
 
   it('keeps the survivor’s own stars and scores, and takes no scores without stars', () => {
     const mine = { variant: 'nonfiction' as const, scores: { c: 5, a: 5, w: 5, p: 5, i: 5, l: 5, e: 5 } };
     const theirs = { variant: 'fiction' as const, scores: { c: 9, a: 9, w: 9, p: 9, i: 9, l: 9, e: 9 } };
 
-    const rated = attempt('target', { outcome: 'completed', rating: 3, cawpile: mine });
+    const rated = attempt('target', { outcome: 'completed', rating: 3, ratingExact: 2.5, cawpile: mine });
     const other = attempt('source', { outcome: 'completed', rating: 5, cawpile: theirs, externalProvider: 'hardcover', externalId: 'r2' });
     const kept = planReadingHistoryMerge({ target: [rated], source: [other], targetStatus: null, sourceStatus: null });
     expect(kept.updates.filter((update) => 'rating' in update || 'cawpile' in update)).toEqual([]);
@@ -184,7 +204,7 @@ describe('planReadingHistoryMerge', () => {
     const plan = planReadingHistoryMerge({ target: [survivor], source: [loser], targetStatus: null, sourceStatus: null });
 
     expect(plan.softDelete).toEqual([loser.id]);
-    expect(plan.updates).toEqual([{ id: survivor.id, rating: 4 }]);
+    expect(plan.updates).toEqual([{ id: survivor.id, rating: 4, ratingExact: null }]);
   });
 
   it('keeps genuine rereads apart', () => {
@@ -215,7 +235,7 @@ describe('planReadingHistoryMerge', () => {
 
     const plan = planReadingHistoryMerge({ target: [k], source: [s1, s2], targetStatus: null, sourceStatus: null });
 
-    expect(plan.updates).toEqual([{ id: s2.id, rating: 3, cawpile: scores }]);
+    expect(plan.updates).toEqual([{ id: s2.id, rating: 3, ratingExact: null, cawpile: scores }]);
   });
 
   it('collapses undated completed reads on both sides into one, and leaves several undated on one side alone', () => {

@@ -10178,6 +10178,11 @@
           "deleteAria": "Delete this attempt",
           "cancelDeleteAria": "Cancel deleting this attempt",
           "confirmDeleteAria": "Confirm deleting this attempt",
+          "mergeAria": "Merge with the previous attempt",
+          "mergePrompt": "Merge attempt {later} with attempt {earlier}?",
+          "mergeHint": "One attempt remains, with the sessions of both. It starts when attempt {earlier} did and keeps the outcome of attempt {later}. This cannot be undone.",
+          "mergeConfirm": "Merge",
+          "mergeFailed": "The attempts could not be merged. Check the list and try again.",
           "empty": "No attempts recorded",
           "emptyHint": "Start a reread, or add an attempt you finished before this library existed."
         },

@@ -51,6 +51,7 @@ describe('BookConsolidationRepository CAWPILE', () => {
         id: 1,
         bookId: 1,
         rating: 4,
+        ratingExact: 3.5,
         cawpileVariant: 'fiction',
         cawpileC: 9,
         cawpileA: 8,
@@ -65,6 +66,7 @@ describe('BookConsolidationRepository CAWPILE', () => {
         id: 2,
         bookId: 2,
         rating: 3,
+        ratingExact: null,
         cawpileVariant: null,
         cawpileC: null,
         cawpileA: null,
@@ -82,10 +84,12 @@ describe('BookConsolidationRepository CAWPILE', () => {
 
     const attempts = await new BookConsolidationRepository().loadAttempts({ select } as never, [7], [1, 2]);
 
-    expect(Object.keys(select.mock.calls[0]![0] as object)).toEqual(expect.arrayContaining(['cawpileVariant', 'cawpileC', 'cawpileE']));
-    expect(attempts.map((attempt) => [attempt.side, attempt.rating, attempt.cawpile])).toEqual([
-      ['target', 4, { variant: 'fiction', scores: SCORES, score: 8.4 }],
-      ['source', 3, null],
+    expect(Object.keys(select.mock.calls[0]![0] as object)).toEqual(
+      expect.arrayContaining(['ratingExact', 'cawpileVariant', 'cawpileC', 'cawpileE']),
+    );
+    expect(attempts.map((attempt) => [attempt.side, attempt.rating, attempt.ratingExact, attempt.cawpile])).toEqual([
+      ['target', 4, 3.5, { variant: 'fiction', scores: SCORES, score: 8.4 }],
+      ['source', 3, null, null],
     ]);
   });
 
@@ -95,11 +99,11 @@ describe('BookConsolidationRepository CAWPILE', () => {
     const tx = { update: vi.fn().mockReturnValue({ set }) };
     const repo = new BookConsolidationRepository();
 
-    await repo.updateAttempt(tx as never, { id: 5, rating: 4, cawpile: { variant: 'nonfiction', scores: SCORES } });
+    await repo.updateAttempt(tx as never, { id: 5, rating: 4, ratingExact: 3.5, cawpile: { variant: 'nonfiction', scores: SCORES } });
     await repo.updateAttempt(tx as never, { id: 5, rating: 2, cawpile: null });
     await repo.updateAttempt(tx as never, { id: 5, endedOn: '2024-02-01' });
 
-    expect(set.mock.calls[0]![0]).toMatchObject({ rating: 4, cawpileVariant: 'nonfiction', cawpileC: 9, cawpileE: 10 });
+    expect(set.mock.calls[0]![0]).toMatchObject({ rating: 4, ratingExact: 3.5, cawpileVariant: 'nonfiction', cawpileC: 9, cawpileE: 10 });
     expect(set.mock.calls[0]![0]).not.toHaveProperty('cawpile');
     expect(set.mock.calls[1]![0]).toMatchObject({ rating: 2, cawpileVariant: null, cawpileC: null, cawpileE: null });
     expect(Object.keys(set.mock.calls[2]![0] as object).sort()).toEqual(['endedOn', 'updatedAt']);

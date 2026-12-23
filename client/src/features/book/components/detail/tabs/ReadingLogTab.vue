@@ -79,6 +79,7 @@ const {
   save: saveAttempt,
   startReread,
   remove: removeAttempt,
+  merge: mergeAttempt,
   rate: rateAttempt,
   saveCawpile: saveAttemptCawpile,
 } = useReadingAttempts(bookIdRef)
@@ -290,6 +291,16 @@ async function persistAttemptCawpile(attemptId: number, request: SaveCawpileRequ
 async function handleRemoveAttempt(attemptId: number) {
   await removeAttempt(attemptId)
   await reload()
+}
+
+/**
+ * The merged read can carry another start, status and rating, all of which the book shows too. A
+ * refused merge fetches the same again: the reads changed elsewhere since this page showed them.
+ */
+async function handleMergeAttempt(attemptId: number, previousAttemptId: number) {
+  if (!(await mergeAttempt(attemptId, previousAttemptId))) toast.error(t('book.detail.readingLog.attempts.mergeFailed'))
+  void reload({ silent: true })
+  emit('refetch')
 }
 
 function handleRecordPast() {
@@ -514,6 +525,7 @@ const quickFilters = computed<{ label: string; value: QuickFilter }[]>(() => [
             @rate="handleRateAttempt"
             @start-reread="handleStartReread"
             @remove="handleRemoveAttempt"
+            @merge="handleMergeAttempt"
           />
           <ReadingLogRecords class="shrink-0" :stats="stats" :max="4" />
         </div>

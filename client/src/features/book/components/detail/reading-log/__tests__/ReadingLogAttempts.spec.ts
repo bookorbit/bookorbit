@@ -90,3 +90,68 @@ describe('ReadingLogAttempts CAWPILE', () => {
     expect(idle!.get('[data-cawpile-chip]').attributes('disabled')).toBeUndefined()
   })
 })
+
+describe('ReadingLogAttempts merge', () => {
+  const mergeButtons = (wrapper: ReturnType<typeof mountAttempts>['wrapper']) =>
+    wrapper.findAll('button[aria-label="Merge with the previous attempt"]')
+  const panel = (wrapper: ReturnType<typeof mountAttempts>['wrapper']) => wrapper.find('[data-test="attempt-merge"]')
+
+  it('offers it on every attempt that has one before it', async () => {
+    const { wrapper } = mountAttempts()
+    expect(wrapper.findAll('ol > li')).toHaveLength(3)
+    expect(mergeButtons(wrapper)).toHaveLength(2)
+    expect(wrapper.findAll('ol > li').at(-1)!.find('button[aria-label="Merge with the previous attempt"]').exists()).toBe(false)
+
+    await wrapper.setProps({ attempts: [attempts[0]!] })
+    expect(mergeButtons(wrapper)).toHaveLength(0)
+  })
+
+  it('needs no permission, like editing', async () => {
+    const { wrapper } = mountAttempts()
+    await wrapper.setProps({ canManage: false })
+    expect(mergeButtons(wrapper)).toHaveLength(2)
+  })
+
+  it('names both attempts and merges only once confirmed', async () => {
+    const { wrapper } = mountAttempts()
+    await mergeButtons(wrapper)[1]!.trigger('click')
+
+    expect(panel(wrapper).text()).toContain('Merge attempt 2 with attempt 1?')
+    expect(panel(wrapper).text()).toContain('keeps the outcome of attempt 2')
+    expect(wrapper.emitted('merge')).toBeUndefined()
+
+    await panel(wrapper).findAll('button')[0]!.trigger('click')
+    expect(wrapper.emitted('merge')).toEqual([[3, 2]])
+    expect(panel(wrapper).exists()).toBe(false)
+  })
+
+  it('does nothing when cancelled or while another change is being saved', async () => {
+    const { wrapper } = mountAttempts()
+    await mergeButtons(wrapper)[0]!.trigger('click')
+    await panel(wrapper).findAll('button')[1]!.trigger('click')
+    expect(panel(wrapper).exists()).toBe(false)
+
+    await mergeButtons(wrapper)[0]!.trigger('click')
+    await wrapper.setProps({ saving: true })
+    expect(panel(wrapper).findAll('button')[0]!.attributes('disabled')).toBeDefined()
+    expect(wrapper.emitted('merge')).toBeUndefined()
+  })
+
+  it('shares its place with the other forms, one at a time', async () => {
+    const { wrapper } = mountAttempts()
+    await wrapper.findAll('button[aria-label="Edit this attempt"]')[0]!.trigger('click')
+    await mergeButtons(wrapper)[0]!.trigger('click')
+    expect(wrapper.find('input[type="date"]').exists()).toBe(false)
+    expect(panel(wrapper).exists()).toBe(true)
+
+    await wrapper.findAll('button[aria-label="Edit this attempt"]')[0]!.trigger('click')
+    expect(panel(wrapper).exists()).toBe(false)
+  })
+
+  it('drops the question when the attempt is no longer in the list', async () => {
+    const { wrapper } = mountAttempts()
+    await mergeButtons(wrapper)[0]!.trigger('click')
+    await wrapper.setProps({ attempts: attempts.filter((item) => item.id !== 4) })
+    expect(panel(wrapper).exists()).toBe(false)
+  })
+})
