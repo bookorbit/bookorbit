@@ -510,6 +510,19 @@
   {
     "file": "server/src/modules/book-request/book-request.controller.ts",
     "className": "BookRequestController",
+    "methodName": "setNarrator",
+    "httpMethod": "POST",
+    "path": "/book-requests/:id/narrator",
+    "permissions": ["Permission.BookRequestAccess"],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/book-request/book-request.controller.ts",
+    "className": "BookRequestController",
     "methodName": "cancel",
     "httpMethod": "POST",
     "path": "/book-requests/:id/cancel",

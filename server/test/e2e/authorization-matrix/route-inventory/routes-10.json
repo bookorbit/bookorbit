@@ -1871,6 +1871,19 @@
     "apiKey": "public"
   },
   {
+    "file": "server/src/modules/koreader/koreader-catalog.controller.ts",
+    "className": "KoreaderCatalogController",
+    "methodName": "deviceBooks",
+    "httpMethod": "POST",
+    "path": "/koreader/plugin/catalog/books/device",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": true,
+    "allowDefault": false,
+    "useGuards": ["KoreaderAuthGuard"],
+    "apiKey": "public"
+  },
+  {
     "file": "server/src/modules/app-settings/app-settings.controller.ts",
     "className": "AppSettingsController",
     "methodName": "getStartingPermissions",
@@ -2331,6 +2344,19 @@
     "methodName": "deleteSessions",
     "httpMethod": "POST",
     "path": "/books/:bookId/sessions/delete",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "write"
+  },
+  {
+    "file": "server/src/modules/book/reading-attempt.controller.ts",
+    "className": "ReadingAttemptController",
+    "methodName": "merge",
+    "httpMethod": "POST",
+    "path": "/books/:bookId/reading-attempts/:attemptId/merge",
     "permissions": [],
     "libraryAccess": [],
     "isPublic": false,
