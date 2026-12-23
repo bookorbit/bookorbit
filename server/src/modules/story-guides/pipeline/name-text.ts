@@ -265,14 +265,14 @@ type NameInflection = StoryLexicon['nameInflection'];
  */
 export function namePattern(name: string, inflection: NameInflection = null, flags = 'gu', canonical = false): RegExp {
   const target = name.replace(/’/g, "'");
-  const escaped = canonical ? canonicalNamePattern(target) : escapeRegExp(target);
+  const escaped = canonical ? canonicalLiteralPattern(target) : escapeRegExp(target);
   const word = canonical ? '[\\p{L}\\p{M}\\p{N}_]' : WORD_CHAR;
   return new RegExp(`(?<!${word})${inflection ? inflection(escaped) : escaped}(?!${word})`, flags);
 }
 
 // Expand the pattern rather than normalizing the source, so matches still carry raw UTF-16 offsets.
-function canonicalNamePattern(name: string): string {
-  const decomposed = name.normalize('NFD');
+export function canonicalLiteralPattern(text: string): string {
+  const decomposed = text.normalize('NFD');
   const clusters = decomposed.match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
   const composed = clusters.map((cluster) => cluster.normalize('NFC'));
   const expanded = clusters
@@ -281,8 +281,8 @@ function canonicalNamePattern(name: string): string {
       return nfc === cluster ? escapeRegExp(cluster) : `(?:${escapeRegExp(nfc)}|${escapeRegExp(cluster)})`;
     })
     .join('');
-  if (name === decomposed || name === composed.join('') || new RegExp(`^(?:${expanded})$`, 'u').test(name)) return expanded;
-  return `(?:${escapeRegExp(name)}|${expanded})`;
+  if (text === decomposed || text === composed.join('') || new RegExp(`^(?:${expanded})$`, 'u').test(text)) return expanded;
+  return `(?:${escapeRegExp(text)}|${expanded})`;
 }
 
 /**
