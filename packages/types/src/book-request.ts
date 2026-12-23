@@ -274,6 +274,10 @@ export const BOOK_REQUEST_HANDBACK_CODES = [
   "MEDIUM_UNCOVERED",
   /** A release profile is active for this medium and nothing the search returned fell in a tier. */
   "PROFILE_EXCLUDED_ALL",
+  /** Releases were good enough, but none of them names the narrator asked for. Carries `narrator`. */
+  "NARRATOR_NOT_FOUND",
+  /** Several recordings were good enough and nobody said which narrator to take. Carries `count`. */
+  "NARRATOR_UNDECIDED",
   /** Everything good enough has already been tried for this request. */
   "ALL_TRIED",
   /** Nothing cleared the operator's score floor. Carries `floor`. */
@@ -463,6 +467,8 @@ export interface BookRequestItem extends BookRequestWorkSnapshot {
   mediaKind: StoredBookRequestMediaKind;
   status: BookRequestStatus;
   preferredFormats: string[];
+  /** Who should read an audiobook, when the requester said. Always null on an ebook. */
+  narrator: string | null;
   note: string | null;
   targetLibraryId: number | null;
   targetLibraryName: string | null;
@@ -541,6 +547,8 @@ export interface CreateBookRequestPayload extends Partial<BookRequestWorkSnapsho
   targetLibraryId?: number | null;
   targetFolderId?: number | null;
   preferredFormats?: string[];
+  /** Who should read it. Only kept on an audiobook. Advertised by the `book-request-narrator` server feature. */
+  narrator?: string | null;
   note?: string | null;
   /**
    * Fulfil this one yourself instead of queueing it. Refused server-side without
@@ -569,6 +577,11 @@ export interface BookRequestPairHalfPayload {
   coverUrl?: string | null;
 }
 
+export interface BookRequestPairAudiobookPayload extends BookRequestPairHalfPayload {
+  /** Who should read it. Advertised by the `book-request-narrator` server feature. */
+  narrator?: string | null;
+}
+
 /**
  * An ebook and an audiobook of one work, asked for together. Each half is submitted under the same
  * rules a single request is, so either one may join a request that already exists or arrive
@@ -580,7 +593,7 @@ export interface CreateBookRequestPairPayload extends Partial<BookRequestWorkSna
   selfServe?: boolean;
   userId?: number;
   ebook?: BookRequestPairHalfPayload;
-  audiobook?: BookRequestPairHalfPayload;
+  audiobook?: BookRequestPairAudiobookPayload;
 }
 
 export interface BookRequestPairSubmitResult {

@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { toast } from 'vue-sonner'
 import { MetadataProviderKey, Permission } from '@bookorbit/types'
 import type {
   BookRequestLibrarySetup,
@@ -1384,6 +1385,55 @@ describe('RequestSearchPanel pair mode', () => {
       { id: 1, name: 'Books', folders: [{ id: 11, path: '/books' }], organizationMode: 'book_per_folder' },
       { id: 2, name: 'Audiobooks', folders: [{ id: 21, path: '/audiobooks' }], organizationMode: 'book_per_folder' },
     ]
+  })
+
+  it('offers a narrator only where an audiobook is asked for, and sends the one picked from the results', async () => {
+    state.groups.value = [{ ...group(null), candidates: [{ ...dune, narrators: ['Simon Vance'] }] }]
+    state.submit.mockResolvedValue({ request: { id: 5, mediaKind: 'audiobook', status: 'pending', userId: 7, narrator: null }, subscribed: false })
+    const wrapper = await render()
+    expect(wrapper.find('[data-testid="request-narrator"]').exists()).toBe(false)
+
+    await button(wrapper, 'Audiobook')!.trigger('click')
+    await button(wrapper, 'Simon Vance')!.trigger('click')
+    const field = wrapper.get<HTMLInputElement>('[data-testid="request-narrator"]')
+    expect(field.element.value).toBe('Simon Vance')
+    expect(button(wrapper, 'Simon Vance')!.attributes('aria-pressed')).toBe('true')
+
+    await button(wrapper, 'Request')!.trigger('click')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(state.submit).toHaveBeenCalledWith(dune, expect.objectContaining({ narrator: 'Simon Vance' }))
+    // The next book has its own readers.
+    expect(field.element.value).toBe('')
+  })
+
+  it('says whose recording is on its way when the book was already requested with another narrator', async () => {
+    state.groups.value = [group(null)]
+    state.submit.mockResolvedValue({
+      request: { id: 5, mediaKind: 'audiobook', status: 'approved', userId: 9, narrator: 'Scott Brick' },
+      subscribed: true,
+    })
+    const wrapper = await render()
+    await button(wrapper, 'Audiobook')!.trigger('click')
+    await wrapper.get('[data-testid="request-narrator"]').setValue('Simon Vance')
+
+    await button(wrapper, 'Request')!.trigger('click')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(toast.success).toHaveBeenCalledWith('Added you to the existing audiobook request, which asks for Scott Brick')
+  })
+
+  it('keeps the narrator out of an ebook request', async () => {
+    state.groups.value = [group(null)]
+    state.submit.mockResolvedValue(null)
+    const wrapper = await render()
+    await button(wrapper, 'Audiobook')!.trigger('click')
+    await wrapper.get('[data-testid="request-narrator"]').setValue('Simon Vance')
+    await button(wrapper, 'E-book')!.trigger('click')
+
+    await button(wrapper, 'Request')!.trigger('click')
+
+    expect(state.submit).toHaveBeenCalledWith(dune, expect.objectContaining({ narrator: null }))
   })
 
   it('offers Both beside the two media it combines, and searches both media at once', async () => {

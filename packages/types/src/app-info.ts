@@ -247,6 +247,12 @@ export const SERVER_FEATURES = [
    * summary accept `libraryId`.
    */
   "reading-timeline",
+  /**
+   * An audiobook request can name a narrator: `narrator` on `POST /book-requests`, on the `audiobook`
+   * half of `POST /book-requests/pairs` and on every request returned, changed later with
+   * `POST /book-requests/:id/narrator`. Automation then grabs only a release that names them.
+   */
+  "book-request-narrator",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

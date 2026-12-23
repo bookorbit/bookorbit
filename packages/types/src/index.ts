@@ -50,6 +50,7 @@ export * from "./book-dock";
 export * from "./book-request";
 export * from "./book-request-automation";
 export * from "./book-request-destination";
+export * from "./book-request-narrator";
 export * from "./book-request-preferences";
 export * from "./book-request-profile";
 export * from "./book-request-review";

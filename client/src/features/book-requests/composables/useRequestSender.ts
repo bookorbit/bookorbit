@@ -9,8 +9,10 @@ import type {
   BookRequestSubmitResult,
   MetadataCandidate,
   MetadataProviderKey,
+  StoredBookRequestMediaKind,
 } from '@bookorbit/types'
 import { useAuth } from '@/features/auth/composables/useAuth'
+import { joinedNarratorText } from '../requestNarrator'
 import { pairHalfState, pairSubmission, pairSubmissionLabelKey, type PairHalfState, type PairSubmission } from '../requestPair'
 import type { CandidateGroup } from './useCandidateGroups'
 import type { RequestForm } from './useRequestForm'
@@ -163,6 +165,10 @@ export function useRequestSender(options: {
     return form.note.value.trim() || null
   }
 
+  function narratorFor(kind: StoredBookRequestMediaKind): string | null {
+    return kind === 'audiobook' ? form.askedNarrator.value : null
+  }
+
   /** Where each half of a pair lands and what it prefers, read off the two halves of the form. */
   function pairHalves(group?: CandidateGroup) {
     return {
@@ -176,6 +182,7 @@ export function useRequestSender(options: {
         targetLibraryId: form.audioTargetLibraryId.value,
         targetFolderId: form.audioTargetFolderId.value,
         preferredFormats: [...form.preferredFormats.value.audiobook],
+        narrator: narratorFor('audiobook'),
         ...(group ? { coverUrl: shownAudioCover(group) } : {}),
       },
     }
@@ -201,6 +208,7 @@ export function useRequestSender(options: {
       targetFolderId: form.targetFolderId.value,
       coverUrl: shownCover(group),
       preferredFormats: [...form.preferredFormats.value[form.mediaKind.value]],
+      narrator: narratorFor(form.mediaKind.value),
       targetBookId: joinBookId,
     })
     return result ? settled(result, openPicker, isbn, joinBookId) : refused()
@@ -247,6 +255,7 @@ export function useRequestSender(options: {
       targetLibraryId: form.targetLibraryId.value,
       targetFolderId: form.targetFolderId.value,
       preferredFormats: [...form.preferredFormats.value[form.mediaKind.value]],
+      narrator: narratorFor(form.mediaKind.value),
     })
     return result ? settled(result, selfServe) : refused()
   }
@@ -273,7 +282,7 @@ export function useRequestSender(options: {
     return {
       kind: 'sent',
       message: result.subscribed
-        ? t('bookRequests.search.joinedExisting')
+        ? (joinedNarratorText(result, narratorFor(result.request.mediaKind), t) ?? t('bookRequests.search.joinedExisting'))
         : t(joinBookId === null ? 'bookRequests.search.submitted' : 'bookRequests.search.pair.submittedJoinsBook'),
       requests: [result.request],
     }
@@ -288,14 +297,14 @@ export function useRequestSender(options: {
     const first = openPicker ? halves.find((half) => isDrivable(half.request)) : undefined
     if (first) return { kind: 'pick', requestId: first.request.id, searchIsbn }
 
-    const joined = halves.filter((half) => half.subscribed).length
-    const message =
-      joined === halves.length
-        ? t('bookRequests.search.joinedExisting')
-        : joined > 0
-          ? t('bookRequests.search.pair.submittedPartlyJoined')
-          : t('bookRequests.search.pair.submitted')
-    return { kind: 'sent', message, requests: halves.map((half) => half.request) }
+    return { kind: 'sent', message: pairSentText(result), requests: halves.map((half) => half.request) }
+  }
+
+  function pairSentText({ ebook, audiobook }: BookRequestPairSubmitResult): string {
+    const otherNarrator = joinedNarratorText(audiobook, narratorFor('audiobook'), t)
+    if (otherNarrator) return otherNarrator
+    if (ebook.subscribed && audiobook.subscribed) return t('bookRequests.search.joinedExisting')
+    return t(ebook.subscribed || audiobook.subscribed ? 'bookRequests.search.pair.submittedPartlyJoined' : 'bookRequests.search.pair.submitted')
   }
 
   return {

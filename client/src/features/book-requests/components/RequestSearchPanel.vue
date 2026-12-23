@@ -49,6 +49,7 @@ import { REQUEST_CHOICES, useRequestForm } from '../composables/useRequestForm'
 import { releaseSearchQuery, useRequestSender, type RequestOutcome } from '../composables/useRequestSender'
 import { useRequestSubmission } from '../composables/useRequestSubmission'
 import RequestCover from './RequestCover.vue'
+import RequestNarratorField from './RequestNarratorField.vue'
 import RequestPairCover from './RequestPairCover.vue'
 import RequestRememberRow from './RequestRememberRow.vue'
 import { requestMediaIcon } from '../requestMedia'
@@ -90,6 +91,9 @@ const {
   formatKinds,
   isPreferredFormat,
   togglePreferredFormat,
+  setNarrator,
+  takesNarrator,
+  askedNarrator,
   note,
   autoApproves,
   selfFulfils,
@@ -264,8 +268,7 @@ function handleLanguageChange(event: Event) {
   language.value = value === '' ? null : value
 }
 
-/** What the collapsed row has to say for itself, so a set preference is never silently hidden. */
-const optionsSummary = computed(() => {
+const formatsAndNoteSummary = computed(() => {
   const formats = formatKinds.value.flatMap((kind) => preferredFormats.value[kind])
   const hasNote = note.value.trim() !== ''
   if (formats.length === 0 && !hasNote) return null
@@ -273,6 +276,10 @@ const optionsSummary = computed(() => {
   const listed = formats.map((format) => format.toUpperCase()).join(', ')
   return hasNote ? t('bookRequests.search.optionsSummary', { formats: listed }) : listed
 })
+/** What the collapsed row has to say for itself, so a set preference is never silently hidden. */
+const optionsSummary = computed(() => [formatsAndNoteSummary.value, askedNarrator.value].filter(Boolean).join(' · ') || null)
+/** Every search result, for the readers they name. */
+const listedCandidates = computed(() => groups.value.flatMap((group) => group.candidates))
 
 function formatsFor(kind: BookRequestMediaKind): readonly string[] {
   return FORMATS_BY_MEDIA[kind]
@@ -489,7 +496,11 @@ async function settle(outcome: RequestOutcome | null): Promise<void> {
   if (!outcome) return
   if (outcome.kind === 'refused') {
     toast.error(outcome.message)
-  } else if (outcome.kind === 'pick') {
+    return
+  }
+  // A narrator belongs to the book just asked for, and left behind would rule out releases of the next one.
+  setNarrator('')
+  if (outcome.kind === 'pick') {
     await router.push({ name: 'book-request-releases', params: { id: outcome.requestId }, query: releasesQuery(outcome.searchIsbn) })
   } else {
     toast.success(outcome.message)
@@ -798,6 +809,8 @@ function mediaIconFor(kind: BookRequestMediaKind) {
               </button>
             </div>
           </fieldset>
+
+          <RequestNarratorField v-if="takesNarrator" :form="form" :candidates="listedCandidates" input-class="bg-card dark:bg-card" />
 
           <div class="grid gap-1.5">
             <label for="request-note" class="text-xs font-medium text-foreground">{{ t('bookRequests.search.noteLabel') }}</label>

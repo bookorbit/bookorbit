@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, NotebookPen, Pin, PinOff, SlidersHorizontal } from '@lucide/vue'
-import { BOOK_REQUEST_FORMATS_BY_MEDIA_KIND, libraryTakesMedium, type BookRequestMediaKind } from '@bookorbit/types'
+import { ChevronDown, Mic, NotebookPen, Pin, PinOff, SlidersHorizontal } from '@lucide/vue'
+import { BOOK_REQUEST_FORMATS_BY_MEDIA_KIND, libraryTakesMedium, type BookRequestMediaKind, type MetadataCandidate } from '@bookorbit/types'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { formatLanguageName, formatList } from '@/i18n/formatters'
 import type { RequestForm } from '../composables/useRequestForm'
+import RequestNarratorField from './RequestNarratorField.vue'
 
 /**
  * Everything about a request that rarely changes, folded to one line that still says what it is set
  * to, so nothing that decides the outcome is hidden along with the fields.
  */
-const props = defineProps<{ form: RequestForm }>()
+const props = defineProps<{ form: RequestForm; candidates: readonly MetadataCandidate[] }>()
 const { t } = useI18n()
 const open = ref(false)
 const id = useId()
@@ -110,6 +111,16 @@ function saveOrForget() {
           <span class="font-medium text-foreground">{{ audiobookLibrary }}</span>
         </template>
       </i18n-t>
+      <span
+        v-if="form.askedNarrator.value && !open"
+        class="inline-flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 text-primary"
+        :title="t('bookRequests.releases.narratedBy', { names: form.askedNarrator.value })"
+        data-testid="request-details-narrator"
+      >
+        <Mic class="size-[15px] shrink-0" aria-hidden="true" />
+        <span class="sr-only">{{ t('bookRequests.releases.narratedBy', { names: form.askedNarrator.value }) }}</span>
+        <span class="truncate" aria-hidden="true">{{ form.askedNarrator.value }}</span>
+      </span>
       <span v-if="hasNote && !open" class="shrink-0 text-primary" :title="t('bookRequests.quick.details.noteAdded')">
         <NotebookPen class="size-[15px]" aria-hidden="true" /><span class="sr-only">{{ t('bookRequests.quick.details.noteAdded') }}</span>
       </span>
@@ -176,6 +187,8 @@ function saveOrForget() {
           </button>
         </div>
       </fieldset>
+
+      <RequestNarratorField v-if="form.takesNarrator.value" :form="form" :candidates="candidates" />
 
       <div class="flex flex-col gap-1.5">
         <label :for="`${id}-note`" class="text-xs font-medium">{{ t('bookRequests.search.noteLabel') }}</label>

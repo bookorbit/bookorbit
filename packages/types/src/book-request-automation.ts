@@ -15,6 +15,7 @@ export const BOOK_REQUEST_AUTOMATION_SETTING_KEYS = {
   AUTO_GRAB_MIN_SCORE: "book_request_auto_grab_min_score",
   AUTO_RETRY_ENABLED: "book_request_auto_retry_enabled",
   MAX_AUTO_GRAB_ATTEMPTS: "book_request_max_auto_grab_attempts",
+  HOLD_FOR_NARRATOR: "book_request_hold_for_narrator",
   VERIFICATION_ENABLED: "book_request_verification_enabled",
   VERIFICATION_THRESHOLD: "book_request_verification_threshold",
   IMPORT_FORMATS: "book_request_import_formats",
@@ -71,6 +72,11 @@ export interface BookRequestAutomationSettings {
   autoRetryEnabled: boolean;
   /** Total automatic grabs allowed per request, first attempt included. */
   maxAutoGrabAttempts: number;
+  /**
+   * Whether an audiobook request that names no narrator waits for a person when the releases good
+   * enough to grab hold several recordings. Off, the highest-scoring one is taken, whoever reads it.
+   */
+  holdForNarrator: boolean;
   /**
    * Whether an approved request nothing could be found for is searched for again later.
    *
@@ -139,6 +145,8 @@ export const DEFAULT_BOOK_REQUEST_AUTOMATION_SETTINGS: BookRequestAutomationSett
   autoGrabMinScore: 80,
   autoRetryEnabled: true,
   maxAutoGrabAttempts: 3,
+  // Off, because popular books have many recordings and holding all of them stops auto-grab.
+  holdForNarrator: false,
   // Off, like auto-grab itself. This one reaches every configured tracker on a timer rather than
   // when somebody asked for something, so it is a decision an operator makes rather than inherits.
   autoSearchEnabled: false,

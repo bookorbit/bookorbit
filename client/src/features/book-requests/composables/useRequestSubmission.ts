@@ -6,6 +6,7 @@ import type {
   BookRequestFailureMeta,
   BookRequestMediaKind,
   BookRequestMetadataSource,
+  BookRequestPairAudiobookPayload,
   BookRequestPairHalfPayload,
   BookRequestPairSubmitResult,
   BookRequestSubmitErrorCode,
@@ -306,6 +307,7 @@ export function useRequestSubmission(options: { everyMedium?: boolean } = {}) {
       targetLibraryId?: number | null
       targetFolderId?: number | null
       preferredFormats?: string[]
+      narrator?: string | null
       /** The medium to ask for, when it is not the one the search is on: one half of a pair. */
       mediaKind?: BookRequestMediaKind
       /** The book on the shelf the new format should join. */
@@ -319,6 +321,7 @@ export function useRequestSubmission(options: { everyMedium?: boolean } = {}) {
       targetLibraryId: extra.targetLibraryId ?? null,
       targetFolderId: extra.targetFolderId ?? null,
       preferredFormats: extra.preferredFormats ?? [],
+      ...(extra.narrator ? { narrator: extra.narrator } : {}),
       ...(extra.targetBookId ? { targetBookId: extra.targetBookId } : {}),
     }
 
@@ -330,12 +333,12 @@ export function useRequestSubmission(options: { everyMedium?: boolean } = {}) {
   /** The ebook and the audiobook of one candidate, in one submission. */
   async function submitPair(
     candidate: MetadataCandidate,
-    extra: WorkExtras & { ebook: BookRequestPairHalfPayload; audiobook: BookRequestPairHalfPayload },
+    extra: WorkExtras & { ebook: BookRequestPairHalfPayload; audiobook: BookRequestPairAudiobookPayload },
   ): Promise<BookRequestPairSubmitResult | null> {
     const payload: CreateBookRequestPairPayload = {
       ...workPayload(candidate, extra),
       ebook: halfPayload(extra.ebook),
-      audiobook: halfPayload(extra.audiobook),
+      audiobook: audiobookHalfPayload(extra.audiobook),
     }
 
     const result = await post<BookRequestPairSubmitResult>('/api/v1/book-requests/pairs', payload, candidateKey(candidate))
@@ -384,6 +387,7 @@ export function useRequestSubmission(options: { everyMedium?: boolean } = {}) {
       selfServe?: boolean
       note?: string | null
       preferredFormats?: string[]
+      narrator?: string | null
     },
   ): Promise<BookRequestSubmitResult | null> {
     const title = work.title.trim()
@@ -398,6 +402,7 @@ export function useRequestSubmission(options: { everyMedium?: boolean } = {}) {
       language: extra.language ?? null,
       note: extra.note ?? null,
       preferredFormats: extra.preferredFormats ?? [],
+      ...(extra.narrator ? { narrator: extra.narrator } : {}),
       ...(extra.selfServe ? { selfServe: true } : {}),
     }
 
@@ -412,7 +417,7 @@ export function useRequestSubmission(options: { everyMedium?: boolean } = {}) {
       selfServe?: boolean
       note?: string | null
       ebook: BookRequestPairHalfPayload
-      audiobook: BookRequestPairHalfPayload
+      audiobook: BookRequestPairAudiobookPayload
     },
   ): Promise<BookRequestPairSubmitResult | null> {
     const title = work.title.trim()
@@ -425,7 +430,7 @@ export function useRequestSubmission(options: { everyMedium?: boolean } = {}) {
       note: extra.note ?? null,
       ...(extra.selfServe ? { selfServe: true } : {}),
       ebook: halfPayload(extra.ebook),
-      audiobook: halfPayload(extra.audiobook),
+      audiobook: audiobookHalfPayload(extra.audiobook),
     }
 
     return post<BookRequestPairSubmitResult>('/api/v1/book-requests/pairs', payload, FREE_TEXT_KEY)
@@ -457,6 +462,10 @@ function halfPayload(half: BookRequestPairHalfPayload): BookRequestPairHalfPaylo
     preferredFormats: half.preferredFormats ?? [],
     coverUrl: normalizeCoverUrl(half.coverUrl),
   }
+}
+
+function audiobookHalfPayload(half: BookRequestPairAudiobookPayload): BookRequestPairAudiobookPayload {
+  return { ...halfPayload(half), ...(half.narrator ? { narrator: half.narrator } : {}) }
 }
 
 function normalizeCoverUrl(value: string | null | undefined): string | null {

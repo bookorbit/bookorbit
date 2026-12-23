@@ -47,6 +47,7 @@ export function mapBookRequestRow(
     providerId: r.providerId,
     metadataSources: r.metadataSources ?? [],
     preferredFormats: r.preferredFormats ?? [],
+    narrator: r.narrator,
     note: r.note,
     targetLibraryId: r.targetLibraryId,
     targetLibraryName: canSeeDestination ? row.targetLibraryName : null,

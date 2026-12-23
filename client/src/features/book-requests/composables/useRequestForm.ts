@@ -1,7 +1,14 @@
 import { computed, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import { BOOK_REQUEST_MEDIA_KINDS, libraryTakesMedium, Permission, type BookRequestLibrarySetup, type BookRequestMediaKind } from '@bookorbit/types'
+import {
+  BOOK_REQUEST_MEDIA_KINDS,
+  libraryTakesMedium,
+  Permission,
+  toRequestNarrator,
+  type BookRequestLibrarySetup,
+  type BookRequestMediaKind,
+} from '@bookorbit/types'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useLibraries } from '@/features/library/composables/useLibraries'
 import { formatLanguageName } from '@/i18n/formatters'
@@ -75,6 +82,15 @@ export function useRequestForm({ mediaKind, pairMode }: { mediaKind: Ref<BookReq
   const preferredFormats = ref<Record<BookRequestMediaKind, string[]>>({ ebook: [], audiobook: [] })
   /** The media whose format preferences are on offer: one, or both halves of a pair. */
   const formatKinds = computed<BookRequestMediaKind[]>(() => (pairMode.value ? [...BOOK_REQUEST_MEDIA_KINDS] : [mediaKind.value]))
+  /** Who should read it, as typed. Kept while an ebook is chosen, so changing the format back does not lose it. */
+  const narrator = ref('')
+  const takesNarrator = computed(() => formatKinds.value.includes('audiobook'))
+  const askedNarrator = computed(() => (takesNarrator.value ? toRequestNarrator(narrator.value) : null))
+
+  function setNarrator(next: string) {
+    narrator.value = next
+  }
+
   const note = ref('')
 
   function setNote(next: string) {
@@ -375,6 +391,10 @@ export function useRequestForm({ mediaKind, pairMode }: { mediaKind: Ref<BookReq
     formatKinds,
     isPreferredFormat,
     togglePreferredFormat,
+    narrator,
+    setNarrator,
+    takesNarrator,
+    askedNarrator,
     note,
     setNote,
     autoApproves,

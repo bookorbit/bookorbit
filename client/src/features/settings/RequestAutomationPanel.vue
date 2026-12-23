@@ -231,6 +231,10 @@ function handleAutoRetryChange(enabled: boolean) {
   void persist({ autoRetryEnabled: enabled }, 'settings.system.requests.automation.saved')
 }
 
+function handleHoldForNarratorChange(enabled: boolean) {
+  void persist({ holdForNarrator: enabled }, 'settings.system.requests.automation.saved')
+}
+
 function handleMinScoreChange() {
   void persist({ autoGrabMinScore: minScore.value }, 'settings.system.requests.automation.saved')
 }
@@ -376,6 +380,18 @@ function handleVerificationChange(enabled: boolean) {
 
         <SettingsRow
           class="pl-3 md:pl-4"
+          :label="t('settings.system.requests.automation.holdForNarrator')"
+          :hint="t('settings.system.requests.automation.holdForNarratorShort')"
+        >
+          <ToggleSwitch
+            :model-value="settings.holdForNarrator"
+            :aria-label="t('settings.system.requests.automation.holdForNarrator')"
+            @update:model-value="handleHoldForNarratorChange"
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          class="pl-3 md:pl-4"
           :label="t('settings.system.requests.automation.autoSearch')"
           :hint="t('settings.system.requests.automation.autoSearchShort')"
         >
@@ -445,6 +461,7 @@ function handleVerificationChange(enabled: boolean) {
           <p class="settings-hint">{{ t('settings.system.requests.automation.minScoreHintV2') }}</p>
           <p class="settings-hint">{{ t('settings.system.requests.automation.autoRetryHint') }}</p>
           <p class="settings-hint">{{ t('settings.system.requests.automation.maxAttemptsHint') }}</p>
+          <p class="settings-hint">{{ t('settings.system.requests.automation.holdForNarratorHint') }}</p>
           <p class="settings-hint">{{ t('settings.system.requests.automation.autoSearchHint') }}</p>
           <p class="settings-hint">{{ t('settings.system.requests.automation.autoSearchIntervalHint') }}</p>
           <p class="settings-hint">{{ t('settings.system.requests.automation.autoSearchMaxAgeHint') }}</p>

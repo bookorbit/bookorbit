@@ -19,6 +19,7 @@ function release(overrides: Partial<ReleaseCandidateItem> = {}): ReleaseCandidat
     format: 'epub',
     formats: ['epub'],
     language: 'en',
+    narrators: [],
     fileCount: 1,
     freeleech: false,
     vipOnly: false,
@@ -52,6 +53,7 @@ function joined(overrides: Partial<BookRequestRow> = {}) {
       targetLibraryId: 2,
       mediaKind: 'ebook',
       authors: ['Frank Herbert'],
+      narrator: null,
       ...overrides,
     } as BookRequestRow,
     requesterUsername: 'bob',
@@ -696,6 +698,128 @@ describe('RequestAutomationService.considerRequest', () => {
     await settle();
 
     expect(notifier.notifyApprovers).not.toHaveBeenCalled();
+  });
+});
+
+describe('RequestAutomationService and the narrator of an audiobook', () => {
+  const audiobook = { mediaKind: 'audiobook', title: 'The Martian', authors: ['Andy Weir'] };
+  const wheaton = release({ guid: 'wheaton', title: 'The Martian', narrators: ['Wil Wheaton'], score: 94 });
+  const bray = release({ guid: 'bray', title: 'The Martian', narrators: ['R C Bray'], score: 89 });
+
+  function grabbed(fulfillment: ReturnType<typeof makeService>['fulfillment']): string[] {
+    return fulfillment.grab.mock.calls.map(([, choice]) => (choice as { releaseGuid: string }).releaseGuid);
+  }
+
+  it('takes the narrator asked for over a better-scoring recording', async () => {
+    const { service, fulfillment } = makeService({ request: { ...audiobook, narrator: 'R.C. Bray' }, releases: [wheaton, bray] });
+
+    service.considerRequest(7);
+    await settle();
+
+    expect(grabbed(fulfillment)).toEqual(['bray']);
+  });
+
+  it('hands the request back when no release good enough names that narrator', async () => {
+    const { service, fulfillment } = makeService({
+      request: { ...audiobook, narrator: 'Ray Porter' },
+      releases: [wheaton, release({ guid: 'weak', narrators: ['Ray Porter'], score: 40 })],
+    });
+
+    service.considerRequest(7);
+    await settle();
+
+    expect(fulfillment.grab).not.toHaveBeenCalled();
+    expect(fulfillment.setRequestStatus).toHaveBeenLastCalledWith(
+      7,
+      'approved',
+      expect.stringContaining('Ray Porter'),
+      { code: 'NARRATOR_NOT_FOUND', meta: { narrator: 'Ray Porter' } },
+      FROM_SEARCHING,
+    );
+  });
+
+  it('keeps searching the other ways while no release names the narrator', async () => {
+    const { service, releases, fulfillment } = makeService({ request: { ...audiobook, narrator: 'R.C. Bray', isbn13: '9780804139021' } });
+    const found = await releases.search();
+    releases.search.mockReset();
+    releases.search.mockResolvedValueOnce({ ...found, releases: [wheaton] }).mockResolvedValueOnce({ ...found, releases: [bray] });
+
+    service.considerRequest(7);
+    await settle();
+
+    expect(releases.search).toHaveBeenCalledTimes(2);
+    expect(grabbed(fulfillment)).toEqual(['bray']);
+  });
+
+  it('says the release was already tried, not that the narrator is missing, once it has been', async () => {
+    const { service, fulfillment } = makeService({
+      request: { ...audiobook, narrator: 'R.C. Bray' },
+      releases: [wheaton, bray],
+      tried: ['9:bray'],
+    });
+
+    service.considerRequest(7);
+    await settle();
+
+    expect(fulfillment.setRequestStatus).toHaveBeenLastCalledWith(
+      7,
+      'approved',
+      expect.any(String),
+      { code: 'ALL_TRIED', meta: undefined },
+      FROM_SEARCHING,
+    );
+  });
+
+  it('grabs the best score when nobody named a narrator and holding is off', async () => {
+    const { service, fulfillment } = makeService({ request: audiobook, releases: [wheaton, bray] });
+
+    service.considerRequest(7);
+    await settle();
+
+    expect(grabbed(fulfillment)).toEqual(['wheaton']);
+  });
+
+  describe('with holding switched on', () => {
+    const settings = { holdForNarrator: true };
+
+    it('leaves the choice between recordings to a person', async () => {
+      const { service, fulfillment } = makeService({ settings, request: audiobook, releases: [wheaton, bray] });
+
+      service.considerRequest(7);
+      await settle();
+
+      expect(fulfillment.grab).not.toHaveBeenCalled();
+      expect(fulfillment.setRequestStatus).toHaveBeenLastCalledWith(
+        7,
+        'approved',
+        expect.stringContaining('2 recordings'),
+        { code: 'NARRATOR_UNDECIDED', meta: { count: 2 } },
+        FROM_SEARCHING,
+      );
+    });
+
+    it.each([
+      ['a narrator was named', { ...audiobook, narrator: 'R.C. Bray' }, [wheaton, bray], 'bray'],
+      ['the other recording is not good enough to grab', audiobook, [wheaton, { ...bray, score: 40 }], 'wheaton'],
+      ['only one release says who reads it', audiobook, [wheaton, { ...bray, narrators: [] }], 'wheaton'],
+      ['the request is for an ebook', {}, [wheaton, bray], 'wheaton'],
+    ])('grabs as usual when %s', async (_case, request, releases, guid) => {
+      const { service, fulfillment } = makeService({ settings, request, releases });
+
+      service.considerRequest(7);
+      await settle();
+
+      expect(grabbed(fulfillment)).toEqual([guid]);
+    });
+
+    it('does not settle for the other narrator once the first one has been tried', async () => {
+      const { service, fulfillment } = makeService({ settings, request: audiobook, releases: [wheaton, bray], tried: ['9:wheaton'] });
+
+      service.considerRequest(7);
+      await settle();
+
+      expect(fulfillment.grab).not.toHaveBeenCalled();
+    });
   });
 });
 

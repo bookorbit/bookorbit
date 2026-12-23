@@ -11,8 +11,10 @@ import {
   isBookRequestMediaKind,
   isFulfillableBookRequestStatus,
   isGrabbableBookRequestStatus,
+  MAX_BOOK_REQUEST_NARRATOR_LENGTH,
   NO_RESOLVED_REQUEST_DESTINATION,
   Permission,
+  toRequestNarrator,
 } from '@bookorbit/types'
 import type { BookRequestItem } from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
@@ -105,6 +107,14 @@ const targetLibraryId = ref<number | null>(null)
 const targetFolderId = ref<number | null>(null)
 /** Whether the approver has changed the destination since it was last worked out from the request. */
 const destinationEdited = ref(false)
+/** The narrator as the approver has edited it, null until they do so a refreshed request still shows its own. */
+const editedNarrator = ref<string | null>(null)
+const narrator = computed({
+  get: () => editedNarrator.value ?? request.value?.narrator ?? '',
+  set: (value: string) => {
+    editedNarrator.value = value
+  },
+})
 
 const requestId = computed(() => Number(route.params.id))
 const canManage = computed(() => hasPermission(Permission.ManageBookRequests))
@@ -266,6 +276,7 @@ const facts = computed<RequestFact[]>(() => {
     label: t('bookRequests.detail.language'),
     value: row.language ? formatLanguageName(row.language) : t('bookRequests.detail.languageAny'),
   })
+  if (row.narrator) rows.push({ key: 'narrator', label: t('bookRequests.detail.narrator'), value: row.narrator })
   if (row.seriesName) rows.push({ key: 'series', label: t('bookRequests.detail.series'), value: row.seriesName })
   const isbn = row.isbn13 ?? row.isbn10
   if (isbn) rows.push({ key: 'isbn', label: t('bookRequests.detail.isbn'), value: isbn, numeric: true })
@@ -465,6 +476,7 @@ watch(requestId, async (id) => {
   fulfilOpen.value = false
   seeding.value = null
   decisionNote.value = ''
+  editedNarrator.value = null
   resetReview()
 
   // Switching between the halves of a pair: both are already loaded, so they trade places at once
@@ -625,11 +637,16 @@ function applyUpdate(outcome: ActionOutcome, failureKey: string): boolean {
 
 async function approveRequest(): Promise<boolean> {
   if (!request.value || targetLibraryId.value === null) return false
-  const outcome = await actions.approve(request.value.id, {
+  const { id } = request.value
+  // Read before anything is awaited, so moving on to the next request cannot change this one's answer.
+  const decision = {
     decisionNote: decisionNote.value.trim() || undefined,
     targetLibraryId: targetLibraryId.value,
     targetFolderId: targetFolderId.value ?? undefined,
-  })
+  }
+  if (!(await saveNarrator(request.value))) return false
+
+  const outcome = await actions.approve(id, decision)
   if (!applyUpdate(outcome, 'bookRequests.errors.approveFailed')) return false
   toast.success(t('bookRequests.toasts.approved'))
   return true
@@ -654,6 +671,15 @@ async function handleLanguageChange(event: Event) {
     return
   }
   toast.success(t('bookRequests.toasts.languageChanged'))
+}
+
+/** Stored ahead of the approval, which can start the automatic search the moment it lands. */
+async function saveNarrator(current: BookRequestItem): Promise<boolean> {
+  const wanted = toRequestNarrator(narrator.value)
+  if (current.mediaKind !== 'audiobook' || wanted === current.narrator) return true
+
+  const outcome = await actions.setNarrator(current.id, wanted)
+  return applyUpdate(outcome, 'bookRequests.errors.narratorChangeFailed')
 }
 
 function handleApprove() {
@@ -1157,6 +1183,19 @@ async function handleFileAnyway() {
                   <option value="">{{ t('bookRequests.detail.languageAny') }}</option>
                   <option v-for="option in languageOptions" :key="option.code" :value="option.code">{{ option.name }}</option>
                 </select>
+              </div>
+
+              <div v-if="request?.mediaKind === 'audiobook'" class="grid min-w-0 gap-1.5 @min-[30rem]:col-span-2">
+                <label for="request-narrator" class="text-xs font-medium text-foreground">{{ t('bookRequests.detail.narratorLabel') }}</label>
+                <input
+                  id="request-narrator"
+                  v-model="narrator"
+                  type="text"
+                  autocomplete="off"
+                  :maxlength="MAX_BOOK_REQUEST_NARRATOR_LENGTH"
+                  class="h-9 w-full rounded-sm border border-input bg-background px-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  :placeholder="t('bookRequests.search.narratorAny')"
+                />
               </div>
 
               <div v-if="folders.length > 1" class="grid min-w-0 gap-1.5 @min-[30rem]:col-span-2">

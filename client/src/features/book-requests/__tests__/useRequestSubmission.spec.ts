@@ -260,6 +260,20 @@ describe('useRequestSubmission for a pair', () => {
     scope.stop()
   })
 
+  it('names the narrator on the audiobook half alone, which is the only half the server takes one on', async () => {
+    const half = { request: { id: 10, status: 'pending' }, subscribed: false }
+    api.mockResolvedValueOnce({ ok: true, json: async () => ({ ebook: half, audiobook: half }) } as Response)
+    const scope = effectScope()
+    const state = scope.run(() => useRequestSubmission())!
+
+    await state.submitPair(dune, { ebook: {}, audiobook: { narrator: 'Simon Vance' } })
+
+    const body = JSON.parse(api.mock.calls[0]![1]!.body as string)
+    expect(body.audiobook.narrator).toBe('Simon Vance')
+    expect(body.ebook).not.toHaveProperty('narrator')
+    scope.stop()
+  })
+
   it('asks for one medium with the book it should join when only that one is missing', async () => {
     api.mockResolvedValueOnce({ ok: true, json: async () => ({ request: { id: 12, status: 'pending' }, subscribed: false }) } as Response)
     const scope = effectScope()

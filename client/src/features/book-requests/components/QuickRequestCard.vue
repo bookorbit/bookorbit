@@ -334,7 +334,7 @@ async function send() {
     >
       <component :is="standingNote.icon" class="size-[15px] shrink-0" aria-hidden="true" />{{ standingNote.text }}
     </div>
-    <QuickRequestDetails v-if="ready && step !== 'choosing' && !claimed" :form="form" />
+    <QuickRequestDetails v-if="ready && step !== 'choosing' && !claimed" :form="form" :candidates="match?.candidates ?? []" />
 
     <div
       v-if="failure"

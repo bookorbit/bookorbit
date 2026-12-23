@@ -197,6 +197,21 @@ describe('QuickRequestCard', () => {
     expect((wrapper.emitted('sent')![0]![0] as unknown[]).length).toBe(2)
   })
 
+  it('sends the narrator picked from the matched book and still names them once the details are folded', async () => {
+    setups = [{ libraryId: 2, media: 'audiobook' }]
+    const wrapper = await open([{ ...CLEAR[0]!, narrators: ['Simon Vance'] }, CLEAR[1]!], { ...WORK, libraryId: 2 })
+    const details = wrapper.get('[data-testid="request-details-summary"]')
+    await details.trigger('click')
+    await button(wrapper, 'Simon Vance')!.trigger('click')
+    await details.trigger('click')
+    expect(wrapper.get('[data-testid="request-details-narrator"]').text()).toContain('Simon Vance')
+
+    await button(wrapper, 'Request audiobook')!.trigger('click')
+    await flushPromises()
+
+    expect(submitted[0]).toMatchObject({ body: { mediaKind: 'audiobook', narrator: 'Simon Vance' } })
+  })
+
   it('names only the half still to ask for when the other is already on its way', async () => {
     setups = [{ libraryId: 2, media: 'both' }]
     availability = ({ mediaKind }) =>

@@ -60,6 +60,8 @@ export const bookRequests = pgTable(
     isbn13: varchar('isbn13', { length: 20 }),
     publishedYear: integer('published_year'),
     language: varchar('language', { length: 20 }),
+    /** Who should read an audiobook, when the requester said. Always null on an ebook. */
+    narrator: varchar('narrator', { length: 255 }),
     coverUrl: text('cover_url'),
     providerKey: varchar('provider_key', { length: 50 }),
     providerId: varchar('provider_id', { length: 255 }),
