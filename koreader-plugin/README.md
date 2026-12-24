@@ -38,7 +38,7 @@ Inside BookOrbit, the menu button (or a swipe down from the top edge, on any Boo
 
 ### Behind an access gateway
 
-If your BookOrbit server is behind Cloudflare Access, Pangolin or another zero-trust gateway, open Settings > Account > Custom headers. Pick a preset and fill in its fields, or add your own header names and values. Saved headers are sent only to the server address they were configured for, and changing the server address clears them.
+If your BookOrbit server is behind Cloudflare Access, Pangolin or another zero-trust gateway, open Settings > Account > Custom headers. Pick a preset and fill in its fields, or add your own header names and values. Saved headers are sent only to the server address they were configured for, and changing the server address clears them. Headers are only sent over HTTPS, so the server address must start with `https://`.
 
 To avoid typing tokens on the device, put a `bookorbit_headers.txt` file in KOReader's settings folder. The file must contain one `Name: Value` header pair per line and exactly one `# Server:` line naming the final HTTPS server address. Other lines starting with `#` are ignored. For example:
 
@@ -49,6 +49,8 @@ CF-Access-Client-Secret: your-client-secret
 ```
 
 The file is imported when the plugin starts, or at sign-in when no server is set yet. It replaces any saved headers with the same names, then is deleted after import. If the `# Server:` line is missing, or multiple are present, the file is ignored and left in place. Files for another server are also ignored.
+
+If the gateway rejects the headers, sign-in says that something in front of BookOrbit refused the request: check the header names and values. Some gateways redirect to their own login page instead, which shows as the server redirecting to an unsafe address. If you see that, the server is probably behind a gateway that needs a service token: create one in the gateway and add its headers as above.
 
 Interface size defaults to 1.05x when no preference is saved. Existing scale choices are preserved.
 
