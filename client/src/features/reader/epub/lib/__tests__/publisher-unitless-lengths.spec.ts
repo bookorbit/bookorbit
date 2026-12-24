@@ -60,6 +60,22 @@ describe('addPxToUnitlessLengths', () => {
     expect(addPxToUnitlessLengths(css)).toBe(css)
   })
 
+  it.each(['--page\\:width', '--page\\;width', '--page\\{width', '--éwidth'])('leaves the custom property %s alone', (property) => {
+    const css = `div { ${property}: 2; color: red }`
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it.each([
+    ['after the number', 'width: 600 /* page width */;', 'width: 600px /* page width */;'],
+    ['directly after the number', 'width: 600/* a; b */}', 'width: 600px/* a; b */}'],
+    ['before the colon', 'width /* a */: 600;', 'width /* a */: 600px;'],
+    ['after the colon', 'width:/* a */ 600;', 'width:/* a */ 600px;'],
+    ['before !important', 'width: 600 /* a */ !important;', 'width: 600px /* a */ !important;'],
+    ['before the property', '/* width: 1; **/ width: 600;', '/* width: 1; **/ width: 600px;'],
+  ])('fixes a declaration with a comment %s', (_position, css, fixed) => {
+    expect(addPxToUnitlessLengths(css)).toBe(fixed)
+  })
+
   it('leaves media query features alone', () => {
     const css = '@media (max-width: 600) { p { color: red } }'
     expect(addPxToUnitlessLengths(css)).toBe(css)

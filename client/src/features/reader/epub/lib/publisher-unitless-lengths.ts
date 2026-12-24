@@ -4,22 +4,28 @@
 // `overflow: hidden` clips every absolutely positioned line of text. Adding the `px` the book
 // assumed restores the layout and never changes a value the browser would have accepted.
 
-// Comments and strings are matched first so a declaration inside either is passed through.
-// The property must not be the tail of a longer name such as `line-height` or `--page-width`.
-const UNITLESS_LENGTH_DECLARATION =
-  /(\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')|(^|[^-\w])((?:(?:min|max)-)?(?:width|height)|top|right|bottom|left)(\s*:\s*)([+-]?(?:\d+\.?\d*|\.\d+))(?=\s*(?:!\s*important\s*)?(?:[;}]|$))/gi
+const COMMENT = String.raw`\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/`
+const GAP = String.raw`(?:\s|${COMMENT})*`
+const PROPERTY = '(?:(?:min|max)-)?(?:width|height)|top|right|bottom|left'
 
-const MAY_HAVE_UNITLESS_LENGTH = /(?:width|height|top|right|bottom|left)\s*:\s*[+-]?\.?\d/i
+// The property must open its declaration, so it is never the tail of a longer name such as
+// `line-height` or `--page\:width`. Comments, strings and escapes are matched whole so nothing inside them
+// is read as a declaration.
+const UNITLESS_LENGTH_DECLARATION = new RegExp(
+  String.raw`((?:^|[{};])${GAP}(?:${PROPERTY})${GAP}:${GAP})([+-]?(?:\d+\.?\d*|\.\d+))` +
+    String.raw`(?=${GAP}(?:!${GAP}important${GAP})?(?:[;}]|$))` +
+    String.raw`|${COMMENT}|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\\[\s\S]`,
+  'gi',
+)
+
+const MAY_HAVE_UNITLESS_LENGTH = new RegExp(String.raw`(?:width|height|top|right|bottom|left)${GAP}:${GAP}[+-]?\.?\d`, 'i')
 
 export function addPxToUnitlessLengths(css: string): string {
   if (!MAY_HAVE_UNITLESS_LENGTH.test(css)) return css
-  return css.replace(
-    UNITLESS_LENGTH_DECLARATION,
-    (match, skipped: string | undefined, prefix: string, property: string, separator: string, value: string) => {
-      if (skipped !== undefined || Number(value) === 0) return match
-      return `${prefix}${property}${separator}${value}px`
-    },
-  )
+  return css.replace(UNITLESS_LENGTH_DECLARATION, (match, declaration: string | undefined, value: string) => {
+    if (declaration === undefined || Number(value) === 0) return match
+    return `${declaration}${value}px`
+  })
 }
 
 export function fixPublisherUnitlessLengths(book: unknown): void {
