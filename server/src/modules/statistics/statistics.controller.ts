@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseInterceptors } from '@nestjs/common';
 
 import {
   LIBRARY_STATS_ROUTES,
@@ -10,6 +10,7 @@ import {
 
 import { KeyReadSafe } from '../../common/decorators/api-key-policy.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequestAbortInterceptor } from '../../common/interceptors/request-abort.interceptor';
 import type { RequestUser } from '../../common/types/request-user';
 import { BookQueryPipe, JumpBucketsQueryPipe } from '../book/pipes/book-query.pipe';
 import { StatisticsBooksScopeDto } from './dto/statistics-books-scope.dto';
@@ -107,6 +108,7 @@ export class StatisticsController {
   }
 
   @Post(STATISTICS_BOOKS_QUERY_ROUTE)
+  @UseInterceptors(RequestAbortInterceptor)
   @KeyReadSafe()
   queryLensBooks(@CurrentUser() user: RequestUser, @Query() scope: StatisticsBooksScopeDto, @Body(BookQueryPipe) query: BookQuery) {
     return this.statisticsBooks.queryBooks(user, scope, query);

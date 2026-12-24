@@ -1,5 +1,5 @@
-import { nextTick, ref } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope, nextTick, ref } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BookCard, BooksPage } from '@bookorbit/types'
 
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<unknown>>()
@@ -8,7 +8,7 @@ vi.mock('@/lib/api', () => ({
   api: (url: string, init?: RequestInit) => fetchMock(url, init),
 }))
 
-import { BOOK_WINDOW_BLOCK_SIZE, isBookPlaceholder, useBookWindow, type BookWindowQuery } from '../useBookWindow'
+import { BLOCK_SETTLE_MS, BOOK_WINDOW_BLOCK_SIZE, isBookPlaceholder, useBookWindow, type BookWindowQuery } from '../useBookWindow'
 
 function makeBook(id: number, overrides: Partial<BookCard> = {}): BookCard {
   return {
@@ -590,5 +590,130 @@ describe('useBookWindow', () => {
 
     expect((window.loadedCards.value.find((card) => card.id === 5) as BookCard).title).toBe('Updated')
     expect(window.total.value).toBe(20)
+  })
+
+  describe('showRange', () => {
+    const TOTAL = 56_000
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    /** Answers block 0 and leaves every later request open, so what is cancelled can be seen. */
+    async function makeScrolledWindow() {
+      mockBlocks(TOTAL)
+      const made = makeWindow()
+      await flush()
+      fetchMock.mockClear()
+      fetchMock.mockImplementation(() => new Promise(() => {}))
+      return made
+    }
+
+    const showBlock = (window: ReturnType<typeof useBookWindow>, block: number) =>
+      window.showRange(block * BOOK_WINDOW_BLOCK_SIZE + 10, block * BOOK_WINDOW_BLOCK_SIZE + 60)
+
+    function cancelledBlocks(): number[] {
+      const blocks = requestedBlocks()
+      return fetchMock.mock.calls.flatMap(([, init], index) => (init?.signal?.aborted ? [blocks[index]!] : []))
+    }
+
+    it('requests only where a fast scroll stops', async () => {
+      const { window } = await makeScrolledWindow()
+
+      for (let block = 1; block <= 300; block++) {
+        showBlock(window, block)
+        vi.advanceTimersByTime(16)
+      }
+      expect(requestedBlocks()).toEqual([])
+
+      vi.advanceTimersByTime(BLOCK_SETTLE_MS)
+      expect(requestedBlocks()).toEqual([300])
+    })
+
+    it('requests a block during a slow scroll, without waiting for it to stop', async () => {
+      const { window } = await makeScrolledWindow()
+
+      for (let row = 0; row < 12; row++) {
+        window.showRange(100 + row, 150 + row)
+        vi.advanceTimersByTime(16)
+      }
+      expect(requestedBlocks()).toEqual([1])
+    })
+
+    it('cancels a request once the reader has scrolled past it, and asks again on the way back', async () => {
+      const { window } = await makeScrolledWindow()
+      showBlock(window, 5)
+      vi.advanceTimersByTime(BLOCK_SETTLE_MS)
+
+      showBlock(window, 6)
+      expect(cancelledBlocks()).toEqual([])
+
+      showBlock(window, 20)
+      expect(cancelledBlocks()).toEqual([5])
+      expect(window.loading.value).toBe(false)
+      vi.advanceTimersByTime(BLOCK_SETTLE_MS)
+
+      showBlock(window, 5)
+      vi.advanceTimersByTime(BLOCK_SETTLE_MS)
+      expect(requestedBlocks()).toEqual([5, 20, 5])
+      expect(window.error.value).toBeNull()
+    })
+
+    it('ignores the answer of a cancelled request', async () => {
+      const { window } = await makeScrolledWindow()
+      let answer!: (value: unknown) => void
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+      showBlock(window, 5)
+      vi.advanceTimersByTime(BLOCK_SETTLE_MS)
+      showBlock(window, 20)
+
+      answer({ ok: false, status: 499 })
+      await flush()
+      expect(window.error.value).toBeNull()
+      expect(isBookPlaceholder(window.slots.value[510]!)).toBe(true)
+    })
+
+    it('never cancels a block that a caller is waiting for', async () => {
+      const { window } = await makeScrolledWindow()
+      void window.ensureRange(100, 199)
+      showBlock(window, 5)
+      vi.advanceTimersByTime(BLOCK_SETTLE_MS)
+      void window.ensureRange(500, 599)
+
+      showBlock(window, 200)
+      expect(cancelledBlocks()).toEqual([])
+    })
+
+    it('loads a jump at once and drops the one before it', async () => {
+      const { window } = await makeScrolledWindow()
+
+      window.showRange(1000, 1099, { immediate: true })
+      window.showRange(9000, 9099, { immediate: true })
+      expect(requestedBlocks()).toEqual([10, 90])
+      expect(cancelledBlocks()).toEqual([10])
+    })
+
+    it('forgets unsettled blocks when the query changes or the page goes away', async () => {
+      const { window, query } = await makeScrolledWindow()
+      showBlock(window, 50)
+      query.value = { sort: [{ field: 'title', dir: 'desc' }] }
+      await nextTick()
+      vi.advanceTimersByTime(BLOCK_SETTLE_MS * 2)
+      expect(requestedBlocks()).toEqual([0])
+
+      const scope = effectScope()
+      mockBlocks(TOTAL)
+      const other = scope.run(() => makeWindow())!.window
+      await flush()
+      fetchMock.mockClear()
+      showBlock(other, 50)
+      scope.stop()
+      vi.advanceTimersByTime(BLOCK_SETTLE_MS * 2)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
   })
 })
