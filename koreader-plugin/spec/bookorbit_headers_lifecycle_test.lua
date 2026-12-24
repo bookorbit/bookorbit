@@ -34,7 +34,7 @@ local BookOrbitHeadersFile = {
         local entries = {}
         for line in tostring(text or ""):gmatch("[^\n]+") do
             local name, value = line:match("^([^:]+):%s*(.-)%s*$")
-            if name then entries[#entries + 1] = { name = name, value = value } end
+            if name and line:sub(1, 1) ~= "#" then entries[#entries + 1] = { name = name, value = value } end
         end
         return entries
     end,
@@ -194,6 +194,18 @@ assertEqual(headers_text, "# Server: https://other.example/api/v1\nX-Gate: other
 assertEqual(headers_removed, 0, "a file for another server is not removed")
 local mismatch_headers = plugin:headersForSignIn("https://a.example/api/v1")
 assertEqual(mismatch_headers, nil, "sign-in does not send a file for another server")
+
+-- A file for this server with no valid header lines is left in place to be corrected.
+headers_text = "# Server: https://a.example/api/v1\nX-Gate = typo\n"
+headers_removed = 0
+plugin = newPlugin({ server_url = "https://a.example/api/v1", custom_headers = nil })
+plugin:applyHeadersFile()
+assertEqual(headers_removed, 0, "a file with no valid headers is not removed")
+assertEqual(headers_text, "# Server: https://a.example/api/v1\nX-Gate = typo\n", "a file with no valid headers stays in place")
+assertEqual(plugin.settings.headers_file_fingerprint, nil, "a file with no valid headers is not marked imported")
+plugin:headersForSignIn("https://a.example/api/v1")
+assertEqual(plugin.pending_headers and plugin.pending_headers.file_fingerprint or nil, nil,
+    "sign-in does not plan to consume a file with no valid headers")
 
 -- A failed removal keeps the fingerprint and does not re-import the leftover file over later edits.
 headers_text = "# Server: https://a.example/api/v1\nX-Gate: original\n"

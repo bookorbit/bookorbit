@@ -317,7 +317,7 @@ local function editableHeaders(settings)
 end
 
 -- Returns parsed entries, fingerprint and state: "missing", "wrong_server",
--- "already_imported" or "pending".
+-- "already_imported", "no_headers" or "pending".
 function BookOrbit:readHeadersFile(server_url)
     local text = BookOrbitHeadersFile.readText()
     if text == nil then return nil, nil, "missing" end
@@ -329,7 +329,12 @@ function BookOrbit:readHeadersFile(server_url)
     if self.settings.headers_file_fingerprint == fingerprint then
         return nil, fingerprint, "already_imported"
     end
-    return BookOrbitHeadersFile.parse(text), fingerprint, "pending"
+    local entries = BookOrbitHeadersFile.parse(text)
+    if #entries == 0 then
+        logger.warn("BookOrbit: headers file has no valid Name: Value lines; leaving it in place")
+        return nil, fingerprint, "no_headers"
+    end
+    return entries, fingerprint, "pending"
 end
 
 -- Headers for a sign-in attempt, without committing them. Saved headers for
@@ -398,7 +403,7 @@ function BookOrbit:applyHeadersFile(server_url)
             G_reader_settings:flush()
         end
         return
-    elseif state == "wrong_server" then
+    elseif state == "wrong_server" or state == "no_headers" then
         return
     elseif state == "already_imported" then
         -- Left over from a build that did not remove the file after import.
