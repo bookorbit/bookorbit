@@ -1,5 +1,3 @@
-local Tls = require("bookorbit_tls")
-
 local Proxy = {}
 
 local function proxyConfig(proxy_url)
@@ -62,9 +60,9 @@ function Proxy.connectSocket(proxy_url)
                     or target_port ~= math.floor(target_port) then
                 return nil, "invalid_https_target"
             end
-            local tls_host = host:match("^%[(.*)%]$") or host
             local connected, connect_err = self.sock:connect(config.host, config.port)
             if not connected then return nil, connect_err end
+            local tls_host = host:match("^%[(.*)%]$") or host
             local authority = tls_host:find(":", 1, true)
                 and "[" .. tls_host .. "]:" .. tostring(target_port)
                 or tls_host .. ":" .. tostring(target_port)
@@ -91,10 +89,25 @@ function Proxy.connectSocket(proxy_url)
             end
             if not headers_complete then return nil, "proxy_response_too_large" end
 
-            local ok, wrap_err = Tls.wrapConnection(conn, tls_host)
-            if not ok then
-                pcall(function() conn.sock:close() end)
-                return nil, wrap_err
+            -- Keep the same TLS policy as KOReader's LuaSec HTTPS transport.
+            local tls, tls_err = require("ssl").wrap(self.sock, {
+                protocol = "any",
+                options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1" },
+                verify = "none",
+                mode = "client",
+            })
+            if not tls then return nil, tls_err end
+            tls:sni(tls_host)
+            tls:settimeout(require("ssl.https").TIMEOUT)
+            self.sock = tls
+            local handshook, handshake_err = tls:dohandshake()
+            if not handshook then return nil, handshake_err end
+            for name, method in pairs(getmetatable(tls).__index) do
+                if type(method) == "function" then
+                    self[name] = function(_, ...)
+                        return method(self.sock, ...)
+                    end
+                end
             end
             return 1
         end

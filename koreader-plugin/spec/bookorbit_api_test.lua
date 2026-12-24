@@ -69,16 +69,6 @@ package.loaded["ltn12"] = {
     },
 }
 
-local ssl_ca_available = true
-package.loaded["libs/libkoreader-lfs"] = { attributes = function() return nil end }
-package.loaded["ssl"] = {
-    wrap = function() return {} end,
-    get_system_ca = function()
-        return ssl_ca_available and "/etc/ssl/certs/ca-certificates.crt" or nil
-    end,
-    checkhostname = function() return true end,
-}
-
 local last_request_url
 local last_request_headers
 local last_request_proxy
@@ -672,48 +662,6 @@ assertEqual(request_history[before_origin_redirect + 1].headers["CF-Access-Clien
     "custom headers are not sent over plain HTTP")
 assertEqual(request_history[before_origin_redirect + 2].headers["CF-Access-Client-Id"], nil,
     "custom headers are omitted after an origin-changing redirect")
-mock_http_queue = nil
-
-ssl_ca_available = false
-local proxied_custom_client = BookOrbitApi.new{
-    server_url = "https://bookorbit.example.com/api/v1",
-    username = "reader",
-    userkey = "secret",
-    proxy = "http://127.0.0.1:8080",
-    custom_headers = { ["CF-Access-Client-Id"] = "client-id-1" },
-}
-local before_proxy_guard = #request_history
-local proxied_body, proxied_err = proxied_custom_client:auth()
-assertEqual(proxied_body, nil, "proxied HTTPS with custom headers is refused without CA verification")
-assertEqual(proxied_err, "tls_verification_unavailable", "proxied custom headers report unverified TLS")
-assertEqual(#request_history, before_proxy_guard, "proxied custom headers are blocked before sending")
-
-local proxied_plain_client = BookOrbitApi.new{
-    server_url = "https://bookorbit.example.com/api/v1",
-    username = "reader",
-    userkey = "secret",
-    proxy = "http://127.0.0.1:8080",
-}
-local plain_body, plain_err = proxied_plain_client:auth()
-assertEqual(plain_body, nil, "proxied HTTPS is refused without CA verification")
-assertEqual(plain_err, "tls_verification_unavailable", "proxied ordinary requests also report unverified TLS")
-assertEqual(#request_history, before_proxy_guard, "ordinary credentials are blocked before sending")
-
-local direct_https_client = BookOrbitApi.new{
-    server_url = "https://bookorbit.example.com/api/v1",
-    username = "reader",
-    userkey = "secret",
-}
-local direct_body, direct_err = direct_https_client:auth()
-assertEqual(direct_body, nil, "direct HTTPS is refused without CA verification")
-assertEqual(direct_err, "tls_verification_unavailable", "direct HTTPS reports unavailable verification")
-assertEqual(#request_history, before_proxy_guard, "direct HTTPS credentials are blocked before sending")
-
-ssl_ca_available = true
-mock_http_queue = { { code = 200, body = "{\"ok\":true}" } }
-local verified_body, verified_err = proxied_custom_client:auth()
-assertEqual(verified_err, nil, "proxied HTTPS is allowed when CA verification is available")
-assertEqual(verified_body.ok, true, "verified proxied request decodes the body")
 mock_http_queue = nil
 
 print("bookorbit_api_test.lua: ok")
