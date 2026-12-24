@@ -262,4 +262,18 @@ end
 assert(warnsAboutHttps("http://books.example"), "an http server address warns that headers are not sent")
 assert(not warnsAboutHttps("https://books.example"), "an https server address shows no warning")
 
+-- Leaving the view after browsing to another gate, then reopening it, shows
+-- the saved gate again with nothing pending.
+local browsed = {
+    plugin = makePlugin({ server_url = "https://books.example", custom_headers = { ["CF-Access-Client-Id"] = "id", ["CF-Access-Client-Secret"] = "sec" } }),
+    catalog = {},
+    stack = { "root" },
+    refresh = function() end,
+    header_gate_mode = "pangolin",
+    header_replace_on_save = true,
+}
+action(browsed, { kind = "view", view = "headers" })
+assert(renderedGate(browsed) == "cloudflare", "reopening Custom headers shows the saved gate")
+assert(browsed.header_replace_on_save == false, "reopening Custom headers drops a pending replacement")
+
 print("bookorbit_headers_gate_test.lua: ok")

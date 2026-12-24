@@ -987,6 +987,11 @@ local function onAction(page, action)
             end)
             return true
         end
+        if action.view == "headers" then
+            -- A gate browsed to earlier was never saved; reopen on the saved one.
+            page.header_gate_mode = nil
+            page.header_replace_on_save = false
+        end
         if page._two_pane and action.view ~= "shortcut" and action.view ~= "headers" then
             page.detail = action.view
             page.stack = { "root" }
