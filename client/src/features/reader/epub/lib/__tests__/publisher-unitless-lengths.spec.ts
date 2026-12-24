@@ -96,12 +96,22 @@ p::before { content: "a; height: 770;"; }
   it.each([
     ['between comments with apostrophes', "/* don't */ .a { width: 600 } /* won't */", "/* don't */ .a { width: 600px } /* won't */"],
     [
-      'after a string that is never closed',
-      'p { font-family: "Foo;\n}\n.a { width: 600 }\n.b { font-family: "Bar" }',
-      'p { font-family: "Foo;\n}\n.a { width: 600px }\n.b { font-family: "Bar" }',
+      'after an unquoted url() that contains an apostrophe',
+      "p { background: url(it's) } .a { width: 600 } b { content: 'x' }",
+      "p { background: url(it's) } .a { width: 600px } b { content: 'x' }",
     ],
   ])('fixes a declaration %s', (_position, css, fixed) => {
     expect(addPxToUnitlessLengths(css)).toBe(fixed)
+  })
+
+  it.each(['\n', '\r\n', '\r', '\f'])('fixes a declaration after a string left unclosed at the line break %j', (lineBreak) => {
+    const css = (width: string) => `p { font-family: "Foo;${lineBreak}} .a { width: ${width} } .b { font-family: "Bar" }`
+    expect(addPxToUnitlessLengths(css('600'))).toBe(css('600px'))
+  })
+
+  it.each(['url(a\\);width:600;)', 'url( "a);width:600;" )'])('leaves the contents of %s alone', (url) => {
+    const css = `p { background: ${url} }`
+    expect(addPxToUnitlessLengths(css)).toBe(css)
   })
 
   it.each(['\n', '\r\n'])('leaves a string continued over an escaped line break %j alone', (lineBreak) => {
@@ -112,6 +122,7 @@ p::before { content: "a; height: 770;"; }
   it.each([
     ['a comment that repeats a property and a comment opener', `/*${'width/*'.repeat(40_000)}*/`],
     ['an unclosed comment', `a { width: 1px } ${'/* '.repeat(120_000)}`],
+    ['an unclosed url()', `a { width: 1px } ${'url('.repeat(120_000)}`],
     ['a very long number', `a { width: ${'1'.repeat(80_000)}x }`],
   ])('stays fast on %s', (_name, css) => {
     const start = performance.now()

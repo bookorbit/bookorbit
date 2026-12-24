@@ -4,21 +4,23 @@
 // `overflow: hidden` clips every absolutely positioned line of text. Adding the `px` the book
 // assumed restores the layout and never changes a value the browser would have accepted.
 
-// An unclosed comment runs to the end of the stylesheet, as it does in the browser. Letting
+// An unclosed comment or url() runs to the end of the stylesheet, as it does in the browser. Letting
 // it fail to match instead would rescan the rest of the stylesheet from every later opener.
 const COMMENT = String.raw`\/\*[^*]*(?:\*+[^/*][^*]*)*(?:\*+\/|\**$)`
 const GAP = String.raw`(?:\s|${COMMENT})*`
 const PROPERTY = '(?:(?:min|max)-)?(?:width|height)|top|right|bottom|left'
 // An unclosed string ends at the line break, so it cannot hide the rules after it.
-const STRING = String.raw`"(?:\\(?:\r\n|[\s\S])|[^"\\\n])*"|'(?:\\(?:\r\n|[\s\S])|[^'\\\n])*'`
+const STRING = String.raw`"(?:\\(?:\r\n|[\s\S])|[^"\\\n\r\f])*"|'(?:\\(?:\r\n|[\s\S])|[^'\\\n\r\f])*'`
+// Quotes inside an unquoted url() do not open a string.
+const UNQUOTED_URL = String.raw`url\((?!\s*["'])[^)\\]*(?:\\[\s\S][^)\\]*)*(?:\)|$)`
 
 // The property must open its declaration, so it is never the tail of a longer name such as
-// `line-height` or `--page\:width`. Comments, strings and escapes are matched whole so nothing
+// `line-height` or `--page\:width`. Comments, strings, URLs and escapes are matched whole so nothing
 // inside them is read as a declaration.
 const UNITLESS_LENGTH_DECLARATION = new RegExp(
   String.raw`((?:^|[{};])${GAP}(?:${PROPERTY})${GAP}:${GAP})([+-]?(?:\d+(?:\.\d+)?|\.\d+))` +
     String.raw`(?=${GAP}(?:!${GAP}important${GAP})?(?:[;}]|$))` +
-    String.raw`|${COMMENT}|${STRING}|\\[\s\S]`,
+    String.raw`|${COMMENT}|${STRING}|${UNQUOTED_URL}|\\[\s\S]`,
   'gi',
 )
 
