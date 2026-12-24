@@ -581,7 +581,7 @@ local function headersBody(page, w, embedded)
     }
     if settings.server_url and not tostring(settings.server_url):lower():match("^https://") then
         table.insert(out, space(nil, px(8)))
-        table.insert(out, text(_("These headers are only sent to an HTTPS server. Change the server address to start with https:// to use them."), { s = 13, col = INK.g3, w = w, lines = 3 }))
+        table.insert(out, text(_("These headers are only sent to an HTTPS server. Change the server address to start with https://, then enter the headers again."), { s = 13, col = INK.g3, w = w, lines = 3 }))
     end
     if #partials > 0 then
         local lines = {}
