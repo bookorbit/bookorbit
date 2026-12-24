@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-24 15:28+0000\n"
+"POT-Creation-Date: 2026-12-24 15:32+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -5370,6 +5370,10 @@ msgstr ""
 
 #: bookorbit_signin_page.lua
 msgid "Next"
+msgstr ""
+
+#: bookorbit_signin_page.lua
+msgid "Something in front of BookOrbit refused the request, such as Cloudflare Access. Check your custom headers."
 msgstr ""
 
 #: bookorbit_signin_page.lua
