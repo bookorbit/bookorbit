@@ -1,4 +1,9 @@
 {
+  "titleSorting": {
+    "bulk": {
+      "confirmSelected": "{count, plural, one {Kembalikan Urutan Judul dari buku yang dipilih ke otomatis.} other {Kembalikan Urutan Judul dari buku yang dipilih ke otomatis untuk # buku.}}"
+    }
+  },
   "common": {
     "resetSortAria": "Kembalikan urutan ke pengaturan awal",
     "save": "Simpan",
