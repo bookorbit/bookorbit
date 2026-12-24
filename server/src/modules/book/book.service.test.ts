@@ -7820,6 +7820,20 @@ describe('BookService', () => {
         expect(bookRepo.findCardsCollapsed).toHaveBeenCalledTimes(4);
       });
 
+      it('hands a running listing its client signal, so hanging up stops the query', async () => {
+        const { service, bookRepo, queryBuilder } = makeService();
+        queryBuilder.buildOrderBy.mockReturnValue('order-by');
+        bookRepo.findCardsCollapsed.mockResolvedValue(emptyCardQueryResult);
+        bookRepo.findCards.mockResolvedValue(emptyCardQueryResult);
+        const { signal } = new AbortController();
+
+        await runWithRequestSignal(signal, () => service.executeBooksQuery(1, undefined, query));
+        await runWithRequestSignal(signal, () => service.executeBooksQuery(1, undefined, { ...query, collapseSeries: false }));
+
+        expect(bookRepo.findCardsCollapsed.mock.calls[0]![0].signal).toBe(signal);
+        expect(bookRepo.findCards.mock.calls[0]![0].signal).toBe(signal);
+      });
+
       it('does not hold up a query that names its books', async () => {
         const { service, bookRepo, queryBuilder } = makeService();
         const finish = holdListings(bookRepo);
