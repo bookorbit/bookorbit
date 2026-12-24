@@ -83,18 +83,25 @@ assertEqual(page.form.error, "That address is not a BookOrbit server",
 -- BookOrbit's own refusal blames the login; a refusal without BookOrbit's
 -- JSON error blames whatever sits in front of it.
 local GATEWAY = "Something in front of BookOrbit refused the request, such as Cloudflare Access. Check your custom headers."
-auth_result = { nil, 401, { statusCode = 401, message = "Invalid credentials" } }
+local function bookorbitError(status, message)
+    return { statusCode = status, message = message, path = "/api/v1/koreader/users/auth", timestamp = "2026-12-24T15:00:00.000Z" }
+end
+auth_result = { nil, 401, bookorbitError(401, "Invalid credentials") }
 page.on_action(page, { kind = "sign-in" })
 assertEqual(page.form.error:find("username and password were not accepted", 1, true) ~= nil, true,
     "BookOrbit's 401 reports a wrong login")
 auth_result = { nil, 403, nil }
 page.on_action(page, { kind = "sign-in" })
 assertEqual(page.form.error, GATEWAY, "a gateway's 403 reports the custom headers")
+auth_result = { nil, 403, { statusCode = 403, message = "Forbidden" } }
+page.on_action(page, { kind = "sign-in" })
+assertEqual(page.form.error, GATEWAY, "a gateway's JSON 403 with a statusCode still reports the custom headers")
+auth_result = { nil, 403, nil }
 assertEqual(signed_in, nil, "a gateway refusal does not commit sign-in")
 page.on_action(page, { kind = "test" })
 assertEqual(page.form.test, "failed", "Test does not report a gateway refusal as found")
 assertEqual(page.form.test_message, GATEWAY, "Test points at the custom headers")
-auth_result = { nil, 401, { statusCode = 401, message = "Missing KOReader credentials" } }
+auth_result = { nil, 401, bookorbitError(401, "Missing KOReader credentials") }
 page.on_action(page, { kind = "test" })
 assertEqual(page.form.test, "found", "Test still finds BookOrbit when it refuses an empty login")
 

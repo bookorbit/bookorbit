@@ -270,12 +270,16 @@ local function busy(label, fn)
     return a, b, c
 end
 
--- BookOrbit answers a refused login with a JSON error carrying statusCode; a
--- 401 or 403 without one came from something in front of it, such as an
--- access gateway rejecting the custom headers.
+-- BookOrbit answers a refused login with its JSON error: statusCode matching
+-- the HTTP status, plus path and timestamp. A 401 or 403 without that came
+-- from something in front of it, such as an access gateway rejecting the
+-- custom headers.
 local function refusedBy(err, errbody)
     if err ~= 401 and err ~= 403 then return nil end
-    if type(errbody) == "table" and type(errbody.statusCode) == "number" then return "bookorbit" end
+    if type(errbody) == "table" and errbody.statusCode == err
+            and type(errbody.path) == "string" and type(errbody.timestamp) == "string" then
+        return "bookorbit"
+    end
     return "gateway"
 end
 
