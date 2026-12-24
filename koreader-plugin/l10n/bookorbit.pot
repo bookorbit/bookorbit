@@ -5133,6 +5133,10 @@ msgid "e.g. CF-Access-Client-Id: your-token"
 msgstr ""
 
 #: bookorbit_settings_page.lua
+msgid "These headers are only sent to an HTTPS server. Change the server address to start with https:// to use them."
+msgstr ""
+
+#: bookorbit_settings_page.lua
 msgid "%1 is set without %2. Sent as custom headers; check they are correct."
 msgstr ""
 

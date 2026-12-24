@@ -252,4 +252,14 @@ local subs = subsFor({ ["CF-Access-Client-Id"] = "abcd5efgh", ["CF-Access-Client
 assert(subs["Client ID"] == "********", "a short header value shows none of its characters")
 assert(subs["Client secret"] == "****WXYZ", "a long header value shows only its last four characters")
 
+local function warnsAboutHttps(server_url)
+    local _subs, body = subsFor({}, server_url)
+    for _, line in ipairs(collectTexts(body)) do
+        if line:find("only sent to an HTTPS server", 1, true) then return true end
+    end
+    return false
+end
+assert(warnsAboutHttps("http://books.example"), "an http server address warns that headers are not sent")
+assert(not warnsAboutHttps("https://books.example"), "an https server address shows no warning")
+
 print("bookorbit_headers_gate_test.lua: ok")

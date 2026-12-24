@@ -579,6 +579,10 @@ local function headersBody(page, w, embedded)
         embedded and space(nil, px(12)) or false,
         MenuUI.group(w, gate_rows),
     }
+    if settings.server_url and not tostring(settings.server_url):lower():match("^https://") then
+        table.insert(out, space(nil, px(8)))
+        table.insert(out, text(_("These headers are only sent to an HTTPS server. Change the server address to start with https:// to use them."), { s = 13, col = INK.g3, w = w, lines = 3 }))
+    end
     if #partials > 0 then
         local lines = {}
         for _i, partial in ipairs(partials) do
