@@ -83,9 +83,40 @@ describe('addPxToUnitlessLengths', () => {
 
   it('does not touch declarations inside comments or strings', () => {
     const css = `/* width: 600; */
-p::before { content: "height: 770"; }
+p::before { content: "a; height: 770;"; }
 [style*='width:467'] { color: red; }`
     expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it('does not mistake a comment opener inside a string for a comment', () => {
+    const css = 'p { /* a */ content: "/* b */ width: 5;" }'
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it.each([
+    ['between comments with apostrophes', "/* don't */ .a { width: 600 } /* won't */", "/* don't */ .a { width: 600px } /* won't */"],
+    [
+      'after a string that is never closed',
+      'p { font-family: "Foo;\n}\n.a { width: 600 }\n.b { font-family: "Bar" }',
+      'p { font-family: "Foo;\n}\n.a { width: 600px }\n.b { font-family: "Bar" }',
+    ],
+  ])('fixes a declaration %s', (_position, css, fixed) => {
+    expect(addPxToUnitlessLengths(css)).toBe(fixed)
+  })
+
+  it.each(['\n', '\r\n'])('leaves a string continued over an escaped line break %j alone', (lineBreak) => {
+    const css = `p::before { content: "a\\${lineBreak}; width: 600;" }`
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it.each([
+    ['a comment that repeats a property and a comment opener', `/*${'width/*'.repeat(40_000)}*/`],
+    ['an unclosed comment', `a { width: 1px } ${'/* '.repeat(120_000)}`],
+    ['a very long number', `a { width: ${'1'.repeat(80_000)}x }`],
+  ])('stays fast on %s', (_name, css) => {
+    const start = performance.now()
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+    expect(performance.now() - start).toBeLessThan(1000)
   })
 
   it('is idempotent', () => {
