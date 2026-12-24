@@ -239,4 +239,17 @@ for _, line in ipairs(collectTexts(partial_body)) do
 end
 assert(warned, "the incomplete pair warns about the missing header")
 
+local function subsFor(headers, server_url)
+    local masked_page = { plugin = makePlugin({ server_url = server_url, custom_headers = headers }), catalog = {}, refresh = function() end }
+    local body = headersBody(masked_page, 400, true)
+    local subs = {}
+    for _, row in ipairs(collectRows(body)) do
+        if row.label then subs[row.label] = row.sub end
+    end
+    return subs, body
+end
+local subs = subsFor({ ["CF-Access-Client-Id"] = "abcd5efgh", ["CF-Access-Client-Secret"] = "0123456789abcdefWXYZ" }, "https://books.example")
+assert(subs["Client ID"] == "********", "a short header value shows none of its characters")
+assert(subs["Client secret"] == "****WXYZ", "a long header value shows only its last four characters")
+
 print("bookorbit_headers_gate_test.lua: ok")

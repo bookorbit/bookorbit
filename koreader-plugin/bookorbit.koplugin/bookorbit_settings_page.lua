@@ -476,10 +476,12 @@ local function customHeadersSummary(custom_headers)
     return gateOf(gate).label
 end
 
+-- Only long values show a tail: on a short token, a few characters are most of it.
 local function maskHeaderValue(value)
     local s = tostring(value or "")
-    if #s <= 8 then return string.rep("*", #s) end
-    return s:sub(1, 4) .. "..." .. s:sub(-4)
+    if s == "" then return "" end
+    if #s < 20 then return "********" end
+    return "****" .. s:sub(-4)
 end
 
 local function accountBody(page, w, embedded)
