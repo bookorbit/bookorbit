@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { AuthUser, AuthResponse } from '@bookorbit/types'
 import {
   api,
@@ -10,6 +10,7 @@ import {
   setOnAuthFailure,
 } from '@/lib/api'
 import router from '@/router'
+import { setClockFormat } from '@/i18n/clock-format'
 import { cancelPendingDisplaySettingsSync, initDisplaySettingsSync, loadDisplaySettingsFromServer } from '@/composables/useDisplaySettingsSync'
 import { cancelPendingThemeSync, initThemeSync, loadFromServer } from '@/composables/useThemeSync'
 import { cancelPendingLocaleSync, hydrateLocalePreference, initLocaleSync } from '@/composables/useLocaleSync'
@@ -36,6 +37,10 @@ export type SessionOutcome = 'authenticated' | 'anonymous' | 'unreachable'
 const user = ref<AuthUser | null>(null)
 const isLoading = ref(false)
 let sessionRefreshTimer: number | null = null
+
+// Sign-in, profile reloads, settings saves and sign-out all go through `user`. Synchronous, so no render
+// pairs the new account with the previous account's clock.
+watch(() => user.value?.settings?.clockFormat, setClockFormat, { flush: 'sync' })
 
 function canRefreshSession() {
   return user.value && (typeof document === 'undefined' || document.visibilityState === 'visible')

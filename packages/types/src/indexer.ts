@@ -459,7 +459,8 @@ export interface ReleaseCandidateItem {
   language: string | null;
   /**
    * Who reads an audiobook release, in the source's order, where the source names anyone; empty
-   * otherwise. What tells two recordings of the same book apart. Shown and filtered on, never scored.
+   * otherwise. What tells two recordings of the same book apart. Shown, filtered on and matched
+   * against the narrator a request asks for, never scored.
    */
   narrators: string[];
   /**

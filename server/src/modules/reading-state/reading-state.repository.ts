@@ -22,8 +22,10 @@ import {
   koreaderDeviceProgress,
   koreaderPageStats,
   koreaderProgressResets,
+  koreaderSessionTombstones,
   readingProgress,
   readingAttempts,
+  readingSessionDeletions,
   readingSessions,
   userBookStatus,
   userReadingDailyStats,
@@ -86,6 +88,10 @@ export class ReadingStateRepository {
         tx.delete(koreaderDeviceProgress).where(and(eq(koreaderDeviceProgress.userId, userId), inArray(koreaderDeviceProgress.bookFileId, fileIds))),
         tx.delete(koreaderPageStats).where(and(eq(koreaderPageStats.userId, userId), inArray(koreaderPageStats.bookFileId, fileIds))),
         tx.delete(readingSessions).where(and(eq(readingSessions.userId, userId), eq(readingSessions.bookId, bookId))),
+        tx.delete(readingSessionDeletions).where(and(eq(readingSessionDeletions.userId, userId), eq(readingSessionDeletions.bookId, bookId))),
+        tx
+          .delete(koreaderSessionTombstones)
+          .where(and(eq(koreaderSessionTombstones.userId, userId), inArray(koreaderSessionTombstones.bookFileId, fileIds))),
         resetFileIds.length > 0
           ? tx
               .delete(koreaderProgressResets)

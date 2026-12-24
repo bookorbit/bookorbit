@@ -29,7 +29,7 @@ import {
   X,
   Zap,
 } from '@lucide/vue'
-import { isBookRequestFulfiller, isGrabbableBookRequestStatus, Permission, releaseInspectionBlocksGrab } from '@bookorbit/types'
+import { isBookRequestFulfiller, isGrabbableBookRequestStatus, isSameNarrator, Permission, releaseInspectionBlocksGrab } from '@bookorbit/types'
 import type {
   BookRequestItem,
   BookRequestStatus,
@@ -831,6 +831,11 @@ function narratedBy(release: ReleaseCandidateItem): string {
   return t('bookRequests.releases.narratedBy', { names: formatConjunctionList(release.narrators) })
 }
 
+/** Whether the source lists the narrator this request asks for among the release's readers. */
+function hasAskedNarrator(release: ReleaseCandidateItem): boolean {
+  return release.narrators.some((name) => isSameNarrator(name, request.value?.narrator))
+}
+
 /** The first `shown` readers; the chip counts the rest, and the opened score lists them all. */
 function narratorNames(release: ReleaseCandidateItem, shown: number): string {
   return formatList(release.narrators.slice(0, shown))
@@ -1037,6 +1042,10 @@ function showEverySource(): void {
             <template v-if="authorLine">
               <span aria-hidden="true"> · </span>
               {{ authorLine }}
+            </template>
+            <template v-if="request.narrator">
+              <span aria-hidden="true"> · </span>
+              <span data-testid="release-asked-narrator">{{ t('bookRequests.releases.narratorAsked', { name: request.narrator }) }}</span>
             </template>
           </p>
         </div>
@@ -1808,10 +1817,11 @@ function showEverySource(): void {
                         <span
                           v-if="release.narrators.length && !sharedNarrator"
                           data-narrators
-                          :class="[CHIP, 'min-w-0 border-border text-foreground']"
+                          :class="[CHIP, 'min-w-0', hasAskedNarrator(release) ? TONE_CHIPS.primary : 'border-border text-foreground']"
                           :title="narratedBy(release)"
                         >
-                          <Mic :size="12" class="flex-none text-muted-foreground" aria-hidden="true" />
+                          <Check v-if="hasAskedNarrator(release)" :size="12" class="flex-none" aria-hidden="true" />
+                          <Mic v-else :size="12" class="flex-none text-muted-foreground" aria-hidden="true" />
                           <span class="sr-only">{{ narratedBy(release) }}</span>
                           <span
                             v-for="shown in NARRATORS_SHOWN"

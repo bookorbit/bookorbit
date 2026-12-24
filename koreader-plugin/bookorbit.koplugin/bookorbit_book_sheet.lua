@@ -5,7 +5,8 @@ It answers what the menu is opened for in a book: is this book synced, and
 where does BookOrbit have me? Both positions side by side, Sync now and Open
 BookOrbit, or Jump and Stay when BookOrbit is further ahead. BookOrbit's
 position is the last one pulled; the sheet refreshes it in the background
-when online, so opening it never waits on Wi-Fi.
+when online, so opening it never waits on Wi-Fi. Without a connection, Check
+now turns Wi-Fi on to ask.
 ]]
 
 local ImageWidget = require("ui/widget/imagewidget")
@@ -20,6 +21,7 @@ local BookOrbitStateManager = require("bookorbit_state_manager")
 local DeviceNames = require("bookorbit_device_names")
 local MenuPage = require("bookorbit_menu_page")
 local MenuUI = require("bookorbit_menu_ui")
+local WifiSession = require("bookorbit_wifi_session")
 
 local INK = BoardMetrics.INK
 local px = BoardMetrics.px
@@ -79,7 +81,6 @@ function BookSheet.data(plugin)
         auto = plugin.settings.auto_sync == true,
         highlights = highlights,
         bookmarks = bookmarks,
-        online = NetworkMgr:isConnected(),
     }
 end
 
@@ -111,23 +112,32 @@ local function head(page, w, chip)
     return BoardUI.overlay(w, row:getSize().h, { { widget = row } })
 end
 
+local CHECK_TEXT = {
+    running = _("Checking…"),
+    done = _("No position yet"),
+    -- TRANSLATORS: Shown beside "BookOrbit" when the server could not be asked for the reading position.
+    failed = _("Could not check"),
+}
+
 -- This device's position beside BookOrbit's, the remote one in bold when it
 -- is the one asking to be followed.
 local function positions(page, w, remote, bold_remote)
     local d = page.book_data
     local pad = px(16)
     local pw = w - 2 * pad
-    local function position(glyph, label, value, bold)
+    local function position(glyph, label, value, bold, button)
         local v = text(value, { s = 14, b = bold, col = bold and INK.black or INK.g4, data = true })
+        local button_w = button and button:getSize().w + px(12) or 0
         return hstack({ w = pw, h = px(40), gap = px(12) }, {
             icon(glyph, px(20), { sw = 2 }),
-            text(label, { s = 15, w = pw - px(20) - 2 * px(12) - v:getSize().w }),
+            text(label, { s = 15, w = pw - px(20) - 2 * px(12) - v:getSize().w - button_w }),
             v,
+            button or false,
         })
     end
     local here = pct(d.local_pct) or "?"
     if d.page and d.pages then here = T(_("%1, page %2 of %3"), here, d.page, d.pages) end
-    local there
+    local there, check
     if remote and remote.percentage then
         local parts = { pct(remote.percentage) }
         local device = DeviceNames.label(remote.device, remote.device_name)
@@ -136,12 +146,16 @@ local function positions(page, w, remote, bold_remote)
         if when then table.insert(parts, when) end
         there = table.concat(parts, ", ")
     else
-        there = page.fetch_done and _("No position yet") or (d.online and _("Checking…") or _("Not checked yet"))
+        there = CHECK_TEXT[page.check] or _("Not checked yet")
+        if d.digest and (page.check == nil or page.check == "failed") then
+            -- TRANSLATORS: Button beside "Not checked yet": asks BookOrbit for the reading position, turning on Wi-Fi if needed.
+            check = MenuUI.pill(_("Check now"), { kind = "outline", h = 32, s = 13, pad_x = 12, action = { kind = "check" } })
+        end
     end
     return MenuUI.card(w, {
         position("tablet", _("This device"), here),
         BoardUI.rect(pw, MenuUI.hair(), INK.gb),
-        position("cloud", _("BookOrbit"), there, bold_remote),
+        position("cloud", _("BookOrbit"), there, bold_remote, check),
     }, { vpad = 4 })
 end
 
@@ -299,6 +313,41 @@ local function build(page, sw, sh)
     return BoardUI.overlay(sw, sh, { { widget = panel, x = x, y = y } })
 end
 
+-- Asks BookOrbit for its position. page.check says how that stands: nil before
+-- it was asked, "running", "done" or "failed".
+local function checkPosition(page, force)
+    local plugin = page.plugin
+    plugin:fetchRemoteProgress(page.book_data.digest, function(ok)
+        if page.closed then return end
+        page.check = ok and "done" or "failed"
+        page.book_data = BookSheet.data(plugin)
+        page:refresh()
+    end, force)
+end
+
+-- The sheet stays open: the button and the chip follow the sync.
+local function syncBook(page)
+    if page.sync and page.sync.running then return end
+    local plugin = page.plugin
+    page.sync = { running = true }
+    if not page.closed then page:refresh() end
+    plugin:onBookOrbitSyncBook({
+        quiet = true,
+        on_done = function(err)
+            if page.closed then
+                local Toast = require("bookorbit_toast")
+                if err then Toast.error(T(_("Could not sync: %1"), plugin:syncErrorLabel(err))) else Toast.show(_("Book synced")) end
+                return
+            end
+            page.sync = err and { err = plugin:syncErrorLabel(err) } or { done = true }
+            if not err then page.check = "running" end
+            page.book_data = BookSheet.data(plugin)
+            page:refresh()
+            if not err then checkPosition(page, true) end
+        end,
+    })
+end
+
 local function onAction(page, action)
     local plugin = page.plugin
     local kind = action.kind
@@ -316,33 +365,19 @@ local function onAction(page, action)
         return true
     end
     if kind == "sync" then
-        -- The sheet stays open: the button and the chip follow the sync.
-        page.sync = { running = true }
-        page:refresh()
-        plugin:onBookOrbitSyncBook({
-            quiet = true,
-            on_done = function(err)
-                if page.closed then
-                    local Toast = require("bookorbit_toast")
-                    if err then Toast.error(T(_("Could not sync: %1"), plugin:syncErrorLabel(err))) else Toast.show(_("Book synced")) end
-                    return
-                end
-                page.sync = err and { err = plugin:syncErrorLabel(err) } or { done = true }
-                page.book_data = BookSheet.data(plugin)
-                page:refresh()
-                if not err then
-                    plugin:fetchRemoteProgress(page.book_data.digest, function()
-                        if page.closed then return end
-                        page.fetch_done = true
-                        page.book_data = BookSheet.data(plugin)
-                        page:refresh()
-                    end, true)
-                end
-            end,
-        })
+        -- Connects first: KOReader does not say when Wi-Fi was refused, and a
+        -- sync still waiting for it would leave the sheet on "Syncing…".
+        WifiSession.runWhenConnected(function() syncBook(page) end, { manual = true })
+    elseif kind == "check" then
+        WifiSession.runWhenConnected(function()
+            if page.closed or page.check == "running" then return end
+            page.check = "running"
+            page:refresh()
+            checkPosition(page)
+        end, { manual = true })
     elseif kind == "open" then
         page:close()
-        plugin:browseCatalog(false)
+        plugin:browseCatalog()
     elseif kind == "details" then
         page:close()
         plugin:openBookDetails(page.book_data.book_id)
@@ -387,6 +422,8 @@ function BookSheet.openPrompt(plugin, prompt)
 end
 
 function BookSheet.open(plugin)
+    local data = BookSheet.data(plugin)
+    local check = data.digest and NetworkMgr:isConnected()
     local page = MenuPage:new{
         name = "bookorbit_book_sheet",
         backdrop = true,
@@ -394,7 +431,8 @@ function BookSheet.open(plugin)
         build = build,
         on_action = onAction,
         plugin = plugin,
-        book_data = BookSheet.data(plugin),
+        book_data = data,
+        check = check and "running" or nil,
         on_close = function(closed_page)
             if plugin.book_sheet == closed_page then plugin.book_sheet = nil end
         end,
@@ -409,15 +447,7 @@ function BookSheet.open(plugin)
     plugin.book_sheet = page
     UIManager:show(page, "ui")
     -- BookOrbit's position, refreshed behind the sheet when online.
-    local d = page.book_data
-    if d.online and d.digest and plugin.fetchRemoteProgress then
-        plugin:fetchRemoteProgress(d.digest, function()
-            if page.closed then return end
-            page.fetch_done = true
-            page.book_data = BookSheet.data(plugin)
-            page:refresh()
-        end)
-    end
+    if check then checkPosition(page) end
     return page
 end
 

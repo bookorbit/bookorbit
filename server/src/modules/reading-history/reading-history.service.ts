@@ -49,11 +49,18 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
     this.readingAttemptEvents.removeListener(READING_ATTEMPT_CHANGED, this.onReadingAttemptChanged);
   }
 
-  /** History of one book is about that book, so only the whole-history views leave out libraries hidden from Stats. */
-  private async scope(user: RequestUser, bookId: number | null = null): Promise<ReadingHistoryScope> {
+  /**
+   * History of one book is about that book, so only the whole-history views leave out libraries hidden
+   * from Stats, and not one that is asked for by name.
+   */
+  private async scope(user: RequestUser, bookId: number | null = null, libraryId?: number): Promise<ReadingHistoryScope> {
+    const visible =
+      bookId === null
+        ? await visibleIdsOrAllForPlace(this.libraryScope, user, 'stats', libraryId === undefined ? undefined : [libraryId])
+        : await this.libraryScope.visibleIdsOrAll(user);
     return {
       userId: user.id,
-      libraryIds: bookId === null ? await visibleIdsOrAllForPlace(this.libraryScope, user, 'stats') : await this.libraryScope.visibleIdsOrAll(user),
+      libraryIds: libraryId === undefined ? visible : visible === null || visible.includes(libraryId) ? [libraryId] : [],
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
       timeZone: resolveTimeZone(user.settings?.timezone),
     };
@@ -70,7 +77,7 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
   }
 
   async list(user: RequestUser, query: ReadingHistoryQueryDto): Promise<ReadingHistoryPage> {
-    const scope = await this.scope(user, query.bookId ?? null);
+    const scope = await this.scope(user, query.bookId ?? null, query.libraryId);
     const filter = {
       period: this.period(query),
       outcomes: query.outcomes?.length ? [...new Set(query.outcomes)] : ['completed' as const],
@@ -89,10 +96,10 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
   }
 
   async summary(user: RequestUser, query: ReadingHistoryPeriodQueryDto): Promise<ReadingHistorySummary> {
-    const scope = await this.scope(user);
+    const scope = await this.scope(user, null, query.libraryId);
     const period = this.period(query);
     const libraryKey = scope.libraryIds === null ? 'all' : [...scope.libraryIds].sort((a, b) => a - b).join(',');
-    const key = `${scope.timeZone}:${libraryKey}:${query.year ?? 'all'}:${query.quarter ?? '-'}`;
+    const key = `${scope.timeZone}:${libraryKey}:${query.libraryId ?? 'any'}:${query.year ?? 'all'}:${query.quarter ?? '-'}`;
     return this.summaryCache.get(`${user.id}:`, principalCacheKey(user, key), () => this.loadSummary(user, scope, period, query));
   }
 
@@ -133,7 +140,8 @@ export class ReadingHistoryService implements OnModuleInit, OnModuleDestroy {
 
       const target = Number((user.settings?.dashboardConfig as { readingGoal?: unknown } | undefined)?.readingGoal);
       let goal: ReadingHistorySummary['goal'] = null;
-      if (yearPeriod && Number.isInteger(target) && target > 0) {
+      // The goal counts every library, so one library alone says nothing about it.
+      if (yearPeriod && query.libraryId === undefined && Number.isInteger(target) && target > 0) {
         const reached = query.quarter == null ? totals.reads : (years.years.find((row) => row.year === query.year)?.reads ?? 0);
         goal = { target, reached, metOn: reached >= target ? await this.repo.goalMetOn(scope, yearPeriod, target) : null };
       }

@@ -1338,6 +1338,20 @@
       "when": 1797889687063,
       "tag": "0190_add_ai_job_stalled_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1797919833614,
+      "tag": "0191_add_reading_session_edits",
+      "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1797980978210,
+      "tag": "0192_add_book_request_narrator",
+      "breakpoints": true
     }
   ]
 }

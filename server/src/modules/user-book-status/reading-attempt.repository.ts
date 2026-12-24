@@ -1,5 +1,5 @@
 import { Inject, Injectable, InternalServerErrorException } from '@nestjs/common';
-import { and, asc, count, desc, eq, exists, gte, lt, lte, like, isNull, notExists, notInArray, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, inArray, lt, lte, like, isNull, notExists, notInArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { ReadingAttemptOrigin, ReadingAttemptOutcome, ReadStatus, ReadStatusSource } from '@bookorbit/types';
 
@@ -11,6 +11,7 @@ import { DB } from '../../db';
 import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import { readingAttempts, readingSessions, userBookStatus, users } from '../../db/schema';
+import type { ReadMergeChange } from './reading-attempt-merge';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -20,6 +21,8 @@ type Tx = AttemptTransaction;
 
 export type AttemptMutation = {
   startedOn?: string | null;
+  /** Whether `startedOn` came from reading activity; false when it is left out. */
+  startInferred?: boolean;
   endedOn?: string | null;
   outcome?: ReadingAttemptOutcome | null;
 };
@@ -233,7 +236,7 @@ export class ReadingAttemptRepository {
     if (attemptIds.length === 0) return [];
     const timeZone = postgresTimeZone(readerTimeZone);
     const result = await tx.execute(sql`
-      update reading_attempts a set started_on = least(first_session.day, a.ended_on), updated_at = now()
+      update reading_attempts a set started_on = least(first_session.day, a.ended_on), start_inferred = true, updated_at = now()
       from (
         select distinct on (s.attempt_id) s.attempt_id, (s.started_at at time zone ${timeZone})::date as day,
           s.end_progress - s.progress_delta as start_progress
@@ -267,6 +270,112 @@ export class ReadingAttemptRepository {
       )
       .returning({ bookId: userBookStatus.bookId });
     return rows.length > 0;
+  }
+
+  /** Which reads of the book have a start that was taken from reading activity, and what it is. */
+  async findInferredStarts(tx: Tx, userId: number, bookId: number): Promise<{ id: number; startedOn: string }[]> {
+    const rows = await tx
+      .select({ id: readingAttempts.id, startedOn: readingAttempts.startedOn })
+      .from(readingAttempts)
+      .where(
+        and(
+          eq(readingAttempts.userId, userId),
+          eq(readingAttempts.bookId, bookId),
+          eq(readingAttempts.startInferred, true),
+          isNull(readingAttempts.deletedAt),
+        ),
+      );
+    return rows.flatMap(({ id, startedOn }) => (startedOn === null ? [] : [{ id, startedOn }]));
+  }
+
+  /** The read each of these sessions belongs to; those with none are left out. */
+  async findSessionReads(tx: Tx, userId: number, ids: number[]): Promise<Map<number, number>> {
+    if (ids.length === 0) return new Map();
+    const rows = await tx
+      .select({ id: readingSessions.id, attemptId: readingSessions.attemptId })
+      .from(readingSessions)
+      .where(and(eq(readingSessions.userId, userId), inArray(readingSessions.id, ids)));
+    return new Map(rows.flatMap(({ id, attemptId }) => (attemptId === null ? [] : [[id, attemptId] as const])));
+  }
+
+  async unlinkSessions(tx: Tx, userId: number, ids: number[]): Promise<void> {
+    await tx
+      .update(readingSessions)
+      .set({ attemptId: null })
+      .where(and(eq(readingSessions.userId, userId), inArray(readingSessions.id, ids)));
+  }
+
+  /**
+   * Leaves sessions no date decided with one read: where its dates cover them too, and where they
+   * come before its start while no earlier read could claim them. A stated start only allows the
+   * second when `beforeStatedStart` is set.
+   */
+  async linkToOwnRead(
+    tx: Tx,
+    userId: number,
+    bookId: number,
+    attemptId: number,
+    ids: number[],
+    readerTimeZone: string,
+    beforeStatedStart: boolean,
+  ): Promise<void> {
+    const timeZone = postgresTimeZone(readerTimeZone);
+    const startedOn = sql`(s.started_at at time zone ${timeZone})::date`;
+    await tx.execute(sql`
+      update reading_sessions s set attempt_id = a.id
+      from reading_attempts a
+      where s.id = any(${sql.param(ids)}::int[]) and s.user_id = ${userId} and s.book_id = ${bookId} and s.attempt_id is null
+        and a.id = ${attemptId} and a.user_id = s.user_id and a.book_id = s.book_id and a.deleted_at is null
+        and (
+          ((a.started_on <= ${startedOn} or (a.started_on is null and a.outcome is null))
+            and (a.outcome is null or a.ended_on >= (s.ended_at at time zone ${timeZone})::date))
+          or (${startedOn} < a.started_on and (a.start_inferred or ${beforeStatedStart}::boolean) and not exists (
+            select 1 from reading_attempts p
+            where p.user_id = a.user_id and p.book_id = a.book_id and p.deleted_at is null and p.id <> a.id and p.ended_on >= ${startedOn}
+              and (p.started_on is null or p.started_on <= a.started_on)
+          ))
+        )`);
+  }
+
+  /**
+   * Moves inferred starts to the day of the earliest session each read has now, and the start its book
+   * shows along with it. A session read past midnight opens a read on the day it ended and has no link
+   * to it, so while it is there the start does not move on. `updated_at` of the book's status stays: it dates what the reader did last,
+   * and a hold is only lifted by reading done after it.
+   */
+  async moveInferredStarts(
+    tx: Tx,
+    userId: number,
+    bookId: number,
+    reads: { id: number; startedOn: string }[],
+    readerTimeZone: string,
+  ): Promise<void> {
+    if (reads.length === 0) return;
+    const timeZone = postgresTimeZone(readerTimeZone);
+    const result = await tx.execute(sql`
+      update reading_attempts a set started_on = least(first_session.day, a.ended_on), updated_at = now()
+      from (
+        select s.attempt_id, min((s.started_at at time zone ${timeZone})::date) as day
+        from reading_sessions s
+        where s.user_id = ${userId} and s.book_id = ${bookId} and s.attempt_id = any(${sql.param(reads.map((read) => read.id))}::int[])
+        group by s.attempt_id
+      ) first_session
+      where a.id = first_session.attempt_id and a.start_inferred and a.deleted_at is null
+        and (first_session.day <= a.started_on or not exists (
+          select 1 from reading_sessions o
+          where o.user_id = a.user_id and o.book_id = a.book_id and o.attempt_id is null
+            and (o.started_at at time zone ${timeZone})::date < a.started_on
+            and (o.ended_at at time zone ${timeZone})::date >= a.started_on
+        ))
+      returning a.id, a.started_on::text as started_on`);
+    const moved = new Map((result.rows as { id: number | string; started_on: string }[]).map((row) => [Number(row.id), row.started_on]));
+    const shown = (await this.findActive(tx, userId, bookId)) ?? (await this.findLatest(tx, userId, bookId));
+    const previous = shown && reads.find((read) => read.id === shown.id)?.startedOn;
+    const current = shown && moved.get(shown.id);
+    if (!previous || !current || previous === current) return;
+    await tx.execute(sql`
+      update user_book_status set started_at = ${current}::date::timestamp at time zone 'UTC'
+      where user_id = ${userId} and book_id = ${bookId} and started_at = ${previous}::date::timestamp at time zone 'UTC'`);
   }
 
   async findUserTimeZone(tx: Tx, userId: number): Promise<string> {
@@ -351,6 +460,8 @@ export class ReadingAttemptRepository {
       .where(and(...boundaries));
   }
 
+  // Held without the key: a session being stored takes a share of its read's key, and waits for the daily
+  // totals a reader's own change may already hold.
   async findActive(tx: Tx, userId: number, bookId: number) {
     const [row] = await tx
       .select()
@@ -364,7 +475,7 @@ export class ReadingAttemptRepository {
         ),
       )
       .limit(1)
-      .for('update');
+      .for('no key update');
     return row ?? null;
   }
 
@@ -388,7 +499,7 @@ export class ReadingAttemptRepository {
       )
       .orderBy(sql`coalesce(${readingAttempts.endedOn}, ${readingAttempts.startedOn}) desc nulls last`, desc(readingAttempts.id))
       .limit(1)
-      .for('update');
+      .for('no key update');
     return row ?? null;
   }
 
@@ -414,6 +525,7 @@ export class ReadingAttemptRepository {
       userId: number;
       bookId: number;
       startedOn: string | null;
+      startInferred?: boolean;
       endedOn: string | null;
       outcome: ReadingAttemptOutcome | null;
       origin: ReadingAttemptOrigin;
@@ -431,6 +543,7 @@ export class ReadingAttemptRepository {
       userId: number;
       bookId: number;
       startedOn: string | null;
+      startInferred?: boolean;
       origin: ReadingAttemptOrigin;
       externalProvider?: string | null;
       externalId?: string | null;
@@ -450,7 +563,7 @@ export class ReadingAttemptRepository {
   async update(tx: Tx, userId: number, bookId: number, attemptId: number, patch: AttemptMutation) {
     const [row] = await tx
       .update(readingAttempts)
-      .set({ ...patch, updatedAt: new Date() })
+      .set({ ...patch, ...(patch.startedOn !== undefined ? { startInferred: patch.startInferred ?? false } : {}), updatedAt: new Date() })
       .where(
         and(
           eq(readingAttempts.id, attemptId),
@@ -533,6 +646,66 @@ export class ReadingAttemptRepository {
       .limit(1);
     const [row] = await (tx ? query.for('update') : query);
     return row ?? null;
+  }
+
+  /** The read before this one, in the order the apps number a book's reads. */
+  async findPrevious(tx: Tx, userId: number, bookId: number, read: { id: number; startedOn: string | null; endedOn: string | null }) {
+    const day = sql`coalesce(${readingAttempts.startedOn}, ${readingAttempts.endedOn})`;
+    const readDay = read.startedOn ?? read.endedOn;
+    const sameDayBefore = and(sql`${day} is not distinct from ${readDay}::date`, lt(readingAttempts.id, read.id));
+    const [row] = await tx
+      .select()
+      .from(readingAttempts)
+      .where(
+        and(
+          eq(readingAttempts.userId, userId),
+          eq(readingAttempts.bookId, bookId),
+          isNull(readingAttempts.deletedAt),
+          readDay === null ? sameDayBefore : or(isNull(day), sql`${day} < ${readDay}::date`, sameDayBefore),
+        ),
+      )
+      .orderBy(sql`${day} desc nulls last`, desc(readingAttempts.id))
+      .limit(1)
+      .for('update');
+    return row ?? null;
+  }
+
+  /** Folds one read into another: its sessions move over, and it is left behind as a deleted read. */
+  async absorb(tx: Tx, userId: number, keptId: number, absorbedId: number, change: ReadMergeChange) {
+    const now = new Date();
+    // Gives up its external id first: the unique index covers deleted reads too.
+    await tx
+      .update(readingAttempts)
+      .set({ deletedAt: now, updatedAt: now, ...(change.externalId ? { externalProvider: null, externalId: null } : {}) })
+      .where(and(eq(readingAttempts.id, absorbedId), eq(readingAttempts.userId, userId)));
+    const [kept] = await tx
+      .update(readingAttempts)
+      .set({ ...change, updatedAt: now })
+      .where(and(eq(readingAttempts.id, keptId), eq(readingAttempts.userId, userId)))
+      .returning();
+    await tx
+      .update(readingSessions)
+      .set({ attemptId: keptId })
+      .where(and(eq(readingSessions.userId, userId), eq(readingSessions.attemptId, absorbedId)));
+    return kept!;
+  }
+
+  /** Whether this is the book's most recent finish, the read its own rating follows. */
+  async isLatestCompleted(tx: Tx, userId: number, bookId: number, attemptId: number): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: readingAttempts.id })
+      .from(readingAttempts)
+      .where(
+        and(
+          eq(readingAttempts.userId, userId),
+          eq(readingAttempts.bookId, bookId),
+          eq(readingAttempts.outcome, 'completed'),
+          isNull(readingAttempts.deletedAt),
+        ),
+      )
+      .orderBy(sql`${readingAttempts.endedOn} desc nulls last`, desc(readingAttempts.id))
+      .limit(1);
+    return row?.id === attemptId;
   }
 
   async findByExternal(tx: Tx, userId: number, provider: string, externalId: string) {

@@ -2,16 +2,14 @@
 Book detail mixin for the BookOrbit catalog browser.
 
 Owns the book detail page (drawn by bookorbit_detail_view from the model in
-bookorbit_detail_data), the offline detail cache, the book action sheet and
-the read status / rating writes. Installed onto the catalog controller as
-regular methods.
+bookorbit_detail_data), the book action sheet and the read status / rating
+writes. Installed onto the catalog controller as regular methods.
 
 The page has two levels: the main page and More details. Back on More
 details returns to the main page; page-turn keys and the footer pager step to
 the neighbouring book of the list the page was opened from.
 ]]
 
-local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
 local Geom = require("ui/geometry")
 local T = require("ffi/util").template
@@ -28,12 +26,8 @@ local formatBytes = CatalogUtil.formatBytes
 local formatDuration = CatalogUtil.formatDuration
 local isSupportedFormat = CatalogUtil.isSupportedFormat
 
-local DETAIL_CACHE_MAX_BOOKS = 80
-
 -- Development only: see CatalogDetail:detailDump.
 local DUMP_DIR = os.getenv("BO_DETAIL_DUMP")
-
-local Delivery = require("bookorbit_delivery")
 
 local CatalogDetail = {}
 
@@ -174,45 +168,6 @@ function CatalogDetail:detailReadPath(detail)
     return self:onDeviceBookPath(detail)
 end
 
-function CatalogDetail:detailCache()
-    local cache = self.settings.catalog_detail_cache
-    if type(cache) ~= "table" then
-        cache = {}
-        self.settings.catalog_detail_cache = cache
-    end
-    return cache
-end
-
-function CatalogDetail:cachedBookDetail(book_id)
-    local entry = self:detailCache()[Delivery.key(self.client) .. "|" .. Delivery.preference(self.settings, self.client) .. "|" .. tostring(book_id)]
-    if type(entry) == "table" and type(entry.detail) == "table" then
-        return entry.detail
-    end
-    return nil
-end
-
-function CatalogDetail:cacheBookDetail(detail)
-    if type(detail) ~= "table" or detail.id == nil then return end
-    local cache = self:detailCache()
-    cache[Delivery.key(self.client) .. "|" .. Delivery.preference(self.settings, self.client) .. "|" .. tostring(detail.id)] = {
-        detail = detail,
-        cachedAt = os.time(),
-    }
-    local entries = {}
-    for key, entry in pairs(cache) do
-        table.insert(entries, {
-            key = key,
-            cachedAt = type(entry) == "table" and tonumber(entry.cachedAt) or 0,
-        })
-    end
-    if #entries > DETAIL_CACHE_MAX_BOOKS then
-        table.sort(entries, function(a, b) return a.cachedAt < b.cachedAt end)
-        for i = 1, #entries - DETAIL_CACHE_MAX_BOOKS do
-            cache[entries[i].key] = nil
-        end
-    end
-    self:persistSetting("catalog_detail_cache", cache)
-end
 
 function CatalogDetail.detailRelatedSections(_unused, detail)
     return type(detail) == "table" and type(detail.relatedSections) == "table" and detail.relatedSections or {}
@@ -273,41 +228,40 @@ end
 function CatalogDetail:showBookActionSheet(detail, opts)
     if not detail then return end
     opts = opts or {}
-    return require("bookorbit_book_peek").open(self, detail, { allow_select = opts.allow_select })
+    return require("bookorbit_book_peek").open(self, detail, { allow_select = opts.allow_select, stale = opts.stale })
 end
 
 function CatalogDetail:showBookActionSheetForEntry(item)
     local book_id = item and (item.book_id or (item.book and item.book.id))
     if not book_id then return end
-    local cached = self:cachedBookDetail(book_id)
-    if cached and not NetworkMgr:isConnected() then
-        self:showBookActionSheet(cached, {
-            allow_select = item.kind == "book" and self:bookMode(),
-        })
-        return
+    self:withBookDetail(book_id, { title = item.book and item.book.title }, function(detail, stale)
+        self:showBookActionSheet(detail, { allow_select = item.kind == "book" and self:bookMode(), stale = stale })
+    end)
+end
+
+-- Hands show(detail, stale) the book: from the server, or without one what
+-- this device knows of it (stale).
+function CatalogDetail:withBookDetail(book_id, opts, show)
+    local function answer()
+        local detail = self:offlineDetail(book_id)
+        if detail then return show(detail, true) end
+        Toast.show(_("Connect to open this book"), { icon = "cloud-off", timeout = 3 })
     end
-    local title = (item.book and item.book.title) or (cached and cached.title)
-    self:runConnected(function()
+    self:askOrAnswer(function()
+        local title = opts.title
+        if not title then
+            local kept = self:cachedBookDetail(book_id)
+            title = kept and kept.title
+        end
+        local client = self.client
         local detail, err = self:fetchDeliveryBook(book_id, nil, title and T(_("Opening %1…"), title) or _("Opening the book…"))
+        if self.client ~= client then return end
         if not detail then
-            if cached and err ~= "cancelled" then
-                self:showBookActionSheet(cached, {
-                    allow_select = item.kind == "book" and self:bookMode(),
-                })
-                return
-            end
-            if err ~= "cancelled" then
-                self:showRetry(err, function()
-                    self:showBookActionSheetForEntry(item)
-                end)
-            end
-            return
+            return self:requestFailed(err, opts, answer, function() self:withBookDetail(book_id, opts, show) end)
         end
         self:cacheBookDetail(detail)
-        self:showBookActionSheet(detail, {
-            allow_select = item.kind == "book" and self:bookMode(),
-        })
-    end)
+        show(detail, false)
+    end, answer, opts)
 end
 
 function CatalogDetail:refreshDetailView()
@@ -316,37 +270,55 @@ function CatalogDetail:refreshDetailView()
     end
 end
 
-function CatalogDetail:applyReadStatus(detail, status)
-    self:runConnected(function()
-        local body, err = self:fetch(_("Saving the read status…"), function()
-            return self.client:catalogSetReadStatus(detail.id, status)
-        end)
-        if not body then
-            if err ~= "cancelled" then self:showWriteError(err) end
-            return
+function CatalogDetail:showBookChange(detail, message)
+    self:markStackDirty()
+    self:updateVisibleBookSummary(detail)
+    self:refreshDetailView()
+    Toast.show(message)
+end
+
+-- A rating or a status without the server: kept in KOReader's record of the
+-- book until the next sync. false when it cannot be.
+function CatalogDetail:keepBookChange(detail, change)
+    if not self:saveOffline(detail, change) then return false end
+    self:showBookChange(detail, _("Saved. It syncs when you're online"))
+    return true
+end
+
+-- change: as saveOffline takes it. ask() sends it; done(body) runs once it is saved.
+function CatalogDetail:changeBook(detail, change, message, ask, done)
+    if self:isOffline() then
+        if not self:keepBookChange(detail, change) then
+            Toast.show(_("Connect to change this book"), { icon = "cloud-off", timeout = 3 })
         end
+        return
+    end
+    self:runConnected(function()
+        local body, err = self:fetch(message, ask)
+        if body then
+            done(body)
+            return self:rememberChange(detail)
+        end
+        if self:noteUnreachable(err) and self:keepBookChange(detail, change) then return end
+        if err ~= "cancelled" then self:showWriteError(err) end
+    end)
+end
+
+function CatalogDetail:applyReadStatus(detail, status)
+    self:changeBook(detail, { status = status }, _("Saving the read status…"), function()
+        return self.client:catalogSetReadStatus(detail.id, status)
+    end, function(body)
         detail.readStatus = body.readStatus or status
-        self:markStackDirty()
-        self:updateVisibleBookSummary(detail)
-        self:refreshDetailView()
-        Toast.show(T(_("Marked %1"), DetailData.statusLabel(detail.readStatus)))
+        self:showBookChange(detail, T(_("Marked %1"), DetailData.statusLabel(detail.readStatus)))
     end)
 end
 
 function CatalogDetail:applyRating(detail, rating)
-    self:runConnected(function()
-        local body, err = self:fetch(_("Saving your rating…"), function()
-            return self.client:catalogSetRating(detail.id, rating)
-        end)
-        if not body then
-            if err ~= "cancelled" then self:showWriteError(err) end
-            return
-        end
+    self:changeBook(detail, { rating = rating or false }, _("Saving your rating…"), function()
+        return self.client:catalogSetRating(detail.id, rating)
+    end, function(body)
         detail.rating = body.rating
-        self:markStackDirty()
-        self:updateVisibleBookSummary(detail)
-        self:refreshDetailView()
-        Toast.show(detail.rating and _("Rating saved") or _("Rating cleared"))
+        self:showBookChange(detail, detail.rating and _("Rating saved") or _("Rating cleared"))
     end)
 end
 
@@ -354,28 +326,8 @@ end
 -- returns here; without it a detail page replaces the one shown (the pager).
 function CatalogDetail:loadBookDetail(book_id, opts)
     opts = opts or {}
-    local cached = self:cachedBookDetail(book_id)
-    if cached and not NetworkMgr:isConnected() then
-        self:showBookDetail(cached, { stale = true, push = opts.push, list = opts.list })
-        return
-    end
-    local title = opts.title or (cached and cached.title)
-    self:runConnected(function()
-        local detail, err = self:fetchDeliveryBook(book_id, nil, title and T(_("Opening %1…"), title) or _("Opening the book…"))
-        if not detail then
-            if cached and err ~= "cancelled" then
-                self:showBookDetail(cached, { stale = true, push = opts.push, list = opts.list })
-                return
-            end
-            if err ~= "cancelled" then
-                self:showRetry(err, function()
-                    self:loadBookDetail(book_id, opts)
-                end)
-            end
-            return
-        end
-        self:cacheBookDetail(detail)
-        self:showBookDetail(detail, { push = opts.push, list = opts.list })
+    self:withBookDetail(book_id, opts, function(detail, stale)
+        self:showBookDetail(detail, { stale = stale, push = opts.push, list = opts.list })
     end)
 end
 
@@ -471,7 +423,7 @@ function CatalogDetail:showBookDetail(detail, opts)
     }, {
         kind = "detail",
         title = detail.title or _("Book details"),
-        subtitle = opts.stale and _("Offline cache") or "",
+        subtitle = "",
         detail = detail,
         supported_files = supported_files,
         stale = opts.stale == true,
@@ -516,7 +468,7 @@ function CatalogDetail:detailListPosition()
     local parent_context = parent and parent.context or {}
     local books = parent_context.books or {}
     local page = tonumber(parent_context.page) or 1
-    local size = parent_context.params and tonumber(parent_context.params.size) or #books
+    local size = parent_context.params and tonumber(parent_context.params.size) or tonumber(parent_context.page_size) or #books
     local total = tonumber(parent_context.total) or #books
     local index = (page - 1) * size + current_idx
     local titles = {}
@@ -538,8 +490,10 @@ end
 function CatalogDetail:detailMenuItems(d, detail)
     local items = {}
     if d.status == "read" then
-        table.insert(items, { icon = "rotate-ccw", label = _("Mark as unread"), action = { kind = "status", value = "unread" } })
-    else
+        if not d.offline then
+            table.insert(items, { icon = "rotate-ccw", label = _("Mark as unread"), action = { kind = "status", value = "unread" } })
+        end
+    elseif not d.verdict_locked then
         table.insert(items, { icon = "book-check", label = _("Mark as read"), action = { kind = "status", value = "read" } })
     end
     if d.author_first then
@@ -552,7 +506,7 @@ function CatalogDetail:detailMenuItems(d, detail)
     if d.highlights and d.highlights.count > 0 then
         table.insert(items, { icon = "highlighter", label = T(_("Highlights (%1)"), d.highlights.count), action = { kind = "highlights" } })
     end
-    if #d.usable > 0 then
+    if #d.usable > 0 and not d.offline then
         table.insert(items, { icon = "download", label = _("Download options"), action = { kind = "download-options" } })
     end
     table.insert(items, { icon = "refresh-cw", label = _("Refresh from BookOrbit"), action = { kind = "refresh" } })
@@ -659,6 +613,8 @@ function CatalogDetail:detailRun(action, region, hold)
     end
     if kind == "back" then
         return self:detailBack()
+    elseif kind == "connect" then
+        return self:connectNow()
     elseif kind == "menu" then
         if context.detail_sheet == "menu" then return self:detailSetSheet(nil) end
         return self:detailSetSheet("menu")
@@ -714,7 +670,7 @@ function CatalogDetail:detailRun(action, region, hold)
         return self:showDownloadOptions(detail)
     elseif kind == "refresh" then
         context.detail_sheet = nil
-        return self:refreshCurrent()
+        return self:refreshCurrent({ connect = true })
     elseif kind == "remove" then
         context.detail_sheet = nil
         self:updateItems(nil, true)
@@ -738,6 +694,9 @@ function CatalogDetail:detailPrimary(d, detail, from_cover)
         return
     elseif p.kind == "download" and p.entry then
         return self:downloadDefaultFile(detail, p.entry.file)
+    elseif p.kind == "later" or p.kind == "queued" then
+        if p.kind == "queued" then self:stopWaitingFor({ detail.id }) else self:waitForBook(detail) end
+        return self:updateItems(nil, true)
     elseif p.kind == "downloading" then
         -- The button is the cancel control while it fills.
         self:nextDownloadGeneration()
@@ -907,7 +866,7 @@ function CatalogDetail:detailDump(d, context)
         end)(),
         authorBooks = #author_books > 0 and author_books or nil,
         authorFirst = d.author_first,
-        pager = d.pager, from = d.back, offline = d.offline, online = d.online, onDevice = d.on_device,
+        pager = d.pager, from = d.back, offline = d.offline, online = not d.offline, onDevice = d.on_device,
         clock = d.clock, battery = Device:hasBattery() and Device:getPowerDevice():getCapacity() or nil,
     }
     local doc = { data = model, page = context.detail_page or 1, sheet = context.detail_sheet,

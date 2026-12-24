@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { Download, FileJson2, FileSpreadsheet, Loader2, X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import type { SortSpec } from '@bookorbit/types'
+import type { BookListingRef, SortSpec } from '@bookorbit/types'
 import {
   useBookMetadataExport,
   type MetadataExportColumnsMode,
@@ -26,6 +26,7 @@ const props = withDefaults(
     selectedCount: number
     totalCount: number
     allMatchingQuery?: MetadataExportQuery
+    listing?: BookListingRef
     sort?: SortSpec[]
     visibleColumns?: string[]
     defaultScope?: MetadataExportScope
@@ -130,6 +131,7 @@ function buildRequest(): MetadataExportRequest | null {
     viewType: props.viewType,
     selectedBookIds: props.selectedBookIds,
     allMatchingQuery: props.allMatchingQuery,
+    listing: props.listing,
     sort: props.sort,
     options: {
       includePersonalData: settings.includePersonalData,

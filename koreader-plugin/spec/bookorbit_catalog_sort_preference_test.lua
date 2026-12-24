@@ -79,7 +79,6 @@ local function openCatalog(settings)
     function catalog:runConnected(fn) return fn() end
     function catalog:listEnsureCapabilities() end
     function catalog:listBookPageSize() return 20 end
-    function catalog:listSavePage() end
     function catalog:listFetchCompleteSeries(_, body) return body end
     function catalog:prefetchNextPage() end
     function catalog:updateItems() end

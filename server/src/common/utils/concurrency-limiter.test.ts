@@ -65,4 +65,56 @@ describe('ConcurrencyLimiter', () => {
     await Promise.all([first, second]);
     expect(secondStarted).toBe(true);
   });
+
+  it('drops a waiting task whose signal aborts and gives its turn to the next one', async () => {
+    const limiter = new ConcurrencyLimiter(1);
+    const gate = deferred<void>();
+    const running = limiter.run(() => gate.promise);
+    const controller = new AbortController();
+    const abandonedTask = vi.fn(() => Promise.resolve('abandoned'));
+    const abandoned = limiter.run(abandonedTask, controller.signal);
+    const next = limiter.run(() => Promise.resolve('next'));
+
+    controller.abort(new Error('gone'));
+    await expect(abandoned).rejects.toThrow('gone');
+
+    gate.resolve();
+    await running;
+    expect(await next).toBe('next');
+    expect(abandonedTask).not.toHaveBeenCalled();
+  });
+
+  it('refuses a task whose signal has already aborted without using a slot', async () => {
+    const limiter = new ConcurrencyLimiter(1);
+    await expect(limiter.run(() => Promise.resolve('late'), AbortSignal.abort(new Error('gone')))).rejects.toThrow('gone');
+    expect(await limiter.run(() => Promise.resolve('ok'))).toBe('ok');
+  });
+
+  it('lets a started task finish when its signal aborts, and frees the slot once', async () => {
+    const limiter = new ConcurrencyLimiter(1);
+    const controller = new AbortController();
+    const gate = deferred<string>();
+    const queuedFirst = limiter.run(() => gate.promise);
+    const started = limiter.run(() => Promise.resolve('finished'), controller.signal);
+    gate.resolve('first');
+    await queuedFirst;
+    expect(await started).toBe('finished');
+    controller.abort(new Error('gone'));
+
+    const order: number[] = [];
+    const last = deferred<void>();
+    const a = limiter.run(() => {
+      order.push(1);
+      return last.promise;
+    });
+    const b = limiter.run(() => {
+      order.push(2);
+      return Promise.resolve();
+    });
+    await tick();
+    expect(order).toEqual([1]);
+    last.resolve();
+    await Promise.all([a, b]);
+    expect(order).toEqual([1, 2]);
+  });
 });

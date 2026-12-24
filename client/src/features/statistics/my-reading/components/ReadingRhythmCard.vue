@@ -58,6 +58,8 @@ const option = computed(() => {
       itemStyle: { color: withAlpha(c.accent, Number((0.3 + 0.7 * Math.sqrt(totalOf(cell) / max)).toFixed(2))) },
     }))
   const hours = byHour.value.map((_, h) => h)
+  // Read here, not in the axis formatter ECharts calls later, so a changed clock redraws the axis.
+  const hourLabels = hours.map(formatHourShort)
   return {
     animationDuration: 600,
     grid: [
@@ -83,7 +85,7 @@ const option = computed(() => {
         data: hours,
         ...axis,
         splitLine: { show: false },
-        axisLabel: { ...axis.axisLabel, interval: phone ? 5 : 2, formatter: (v: string) => formatHourShort(Number(v)) },
+        axisLabel: { ...axis.axisLabel, interval: phone ? 5 : 2, formatter: (v: string) => hourLabels[Number(v)] },
       },
     ],
     yAxis: [

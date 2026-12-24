@@ -1547,6 +1547,239 @@ describe('Reading attempts main-flow simulation (docker e2e)', { timeout: TIMEOU
     expect(await counts()).toEqual({ completedBooks: 2, goal: 2, audiobookRead: expect.objectContaining({ readNumber: 1, completedReads: 1 }) });
   });
 
+  describe('merging a read with the one before it', () => {
+    const merge = (bookId: number, attemptId: number, payload: object, token = ctx.adminToken) =>
+      ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/books/${bookId}/reading-attempts/${attemptId}/merge`,
+        headers: auth(token),
+        payload,
+      });
+
+    async function addRead(bookId: number, startedOn: string | null, endedOn: string | null) {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/books/${bookId}/reading-attempts`,
+        headers: auth(ctx.adminToken),
+        payload: { startedOn, endedOn, outcome: 'completed' },
+      });
+      expect(response.statusCode).toBe(201);
+      return (response.json() as { id: number }).id;
+    }
+
+    async function addSession(book: BookFixture, attemptId: number | null, startedAt: string, minutes = 30) {
+      const start = new Date(startedAt);
+      const [row] = await ctx.db
+        .insert(schema.readingSessions)
+        .values({
+          userId: adminUserId,
+          bookId: book.bookId,
+          bookFileId: book.fileId,
+          attemptId,
+          sessionId: randomUUID(),
+          source: 'web',
+          sessionType: 'listen',
+          startedAt: start,
+          endedAt: new Date(start.getTime() + minutes * 60_000),
+          durationSeconds: minutes * 60,
+        })
+        .returning({ id: schema.readingSessions.id });
+      return row!.id;
+    }
+
+    const sessionOwners = async (bookId: number) =>
+      (
+        await ctx.db
+          .select({ attemptId: schema.readingSessions.attemptId })
+          .from(schema.readingSessions)
+          .where(eq(schema.readingSessions.bookId, bookId))
+      ).map((row) => row.attemptId);
+
+    const bookStatus = async (bookId: number) =>
+      (await ctx.app.inject({ method: 'GET', url: `/api/v1/books/${bookId}`, headers: auth(ctx.adminToken) })).json().readStatus;
+
+    it('turns one listen that was finished three times back into one finished book', async () => {
+      const book = await createBook();
+      const year = new Date().getUTCFullYear() - 1;
+      const finishedReads = () =>
+        ctx.app.get(DashboardWidgetRepository).countCompletedBooks(adminUserId, [libraryId], `${year}-01-01`, `${year + 1}-01-01`);
+      const before = await finishedReads();
+      const first = await addRead(book.bookId, `${year}-09-30`, `${year}-11-02`);
+      const second = await addRead(book.bookId, `${year}-11-01`, `${year}-11-02`);
+      const third = await addRead(book.bookId, `${year}-11-02`, `${year}-11-02`);
+      await addSession(book, first, `${year}-10-05T20:00:00.000Z`);
+      await addSession(book, second, `${year}-11-01T20:00:00.000Z`);
+      await addSession(book, third, `${year}-11-02T20:00:00.000Z`);
+      await expect(finishedReads()).resolves.toBe(before + 3);
+
+      expect((await merge(book.bookId, third, { previousAttemptId: second })).statusCode).toBe(204);
+      expect((await merge(book.bookId, third, { previousAttemptId: first })).statusCode).toBe(204);
+
+      const history = await listAttempts(book.bookId);
+      expect(history.items).toEqual([
+        expect.objectContaining({
+          id: third,
+          startedOn: `${year}-09-30`,
+          endedOn: `${year}-11-02`,
+          outcome: 'completed',
+          totalSessions: 3,
+          totalSeconds: 5400,
+        }),
+      ]);
+      expect(await sessionOwners(book.bookId)).toEqual([third, third, third]);
+      await expect(finishedReads()).resolves.toBe(before + 1);
+      expect(await bookStatus(book.bookId)).toMatchObject({
+        status: 'read',
+        startedAt: `${year}-09-30T00:00:00.000Z`,
+        finishedAt: `${year}-11-02T00:00:00.000Z`,
+      });
+    });
+
+    it('puts a rewound book back in progress, and what is read next joins the merged read', async () => {
+      const book = await createBook();
+      const finished = await addRead(book.bookId, '2026-01-01', '2026-01-10');
+      await ctx.app
+        .get(UserBookStatusService)
+        .autoUpdate(adminUserId, book.bookId, 60, 5, 98, { occurredAt: new Date('2026-01-11T08:00:00.000Z'), strongRereadEvidence: true });
+      expect(await bookStatus(book.bookId)).toMatchObject({ status: 'rereading' });
+      const open = (await listAttempts(book.bookId)).items.find((attempt) => attempt.outcome === null)!;
+
+      expect((await merge(book.bookId, open.id, { previousAttemptId: finished })).statusCode).toBe(204);
+
+      expect((await listAttempts(book.bookId)).items).toEqual([
+        expect.objectContaining({ id: open.id, startedOn: '2026-01-01', endedOn: null, outcome: null }),
+      ]);
+      expect(await bookStatus(book.bookId)).toMatchObject({ status: 'reading', startedAt: '2026-01-01T00:00:00.000Z', finishedAt: null });
+
+      const session = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/v1/books/files/${book.fileId}/sessions`,
+        headers: auth(ctx.adminToken),
+        payload: {
+          sessionId: randomUUID(),
+          startedAt: '2026-01-12T18:00:00.000Z',
+          endedAt: '2026-01-12T18:30:00.000Z',
+          durationSeconds: 1800,
+          progressDelta: 40,
+          endProgress: 100,
+        },
+      });
+      expect(session.statusCode).toBe(204);
+      expect((await listAttempts(book.bookId)).items).toEqual([
+        expect.objectContaining({ id: open.id, startedOn: '2026-01-01', endedOn: '2026-01-12', outcome: 'completed', totalSessions: 1 }),
+      ]);
+      expect(await bookStatus(book.bookId)).toMatchObject({ status: 'read', finishedAt: '2026-01-12T00:00:00.000Z' });
+    });
+
+    it('takes in sessions that fell between the two reads', async () => {
+      const book = await createBook();
+      const first = await addRead(book.bookId, '2026-02-01', '2026-02-05');
+      const second = await addRead(book.bookId, '2026-02-10', '2026-02-12');
+      await addSession(book, null, '2026-02-07T12:00:00.000Z');
+      await addSession(book, null, '2026-02-20T12:00:00.000Z');
+
+      expect((await merge(book.bookId, second, { previousAttemptId: first })).statusCode).toBe(204);
+
+      expect((await sessionOwners(book.bookId)).sort()).toEqual([second, null].sort());
+    });
+
+    it('merges into the read an implied, undated one came before', async () => {
+      const book = await createBook();
+      await patchStatus(book.bookId, { status: 'rereading', startedAt: '2026-03-01' });
+      const { items } = await listAttempts(book.bookId);
+      const implied = items.find((attempt) => attempt.outcome === 'completed')!;
+      const open = items.find((attempt) => attempt.outcome === null)!;
+      expect(implied.startedOn ?? implied.endedOn).toBeNull();
+
+      expect((await merge(book.bookId, open.id, { previousAttemptId: implied.id })).statusCode).toBe(204);
+
+      expect(await bookStatus(book.bookId)).toMatchObject({ status: 'reading', startedAt: '2026-03-01T00:00:00.000Z' });
+    });
+
+    it('gives the book the stars its latest read takes over', async () => {
+      const book = await createBook();
+      const first = await addRead(book.bookId, '2026-04-01', '2026-04-05');
+      const second = await addRead(book.bookId, '2026-04-06', '2026-04-07');
+      const rated = await ctx.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/reading-history/${first}/rating`,
+        headers: auth(ctx.adminToken),
+        payload: { rating: 4.5 },
+      });
+      expect(rated.statusCode).toBeLessThan(300);
+      expect(rated.json()).toMatchObject({ bookRatingChanged: false });
+
+      expect((await merge(book.bookId, second, { previousAttemptId: first })).statusCode).toBe(204);
+
+      expect((await listAttempts(book.bookId)).items).toEqual([expect.objectContaining({ id: second, rating: 5, ratingExact: 4.5 })]);
+      const [bookRating] = await ctx.db
+        .select()
+        .from(schema.userBookRatings)
+        .where(and(eq(schema.userBookRatings.userId, adminUserId), eq(schema.userBookRatings.bookId, book.bookId)));
+      expect(bookRating).toMatchObject({ rating: 5, ratingExact: 4.5 });
+    });
+
+    it('keeps one Hardcover read and never brings the other back', async () => {
+      const book = await createBook();
+      const attempts = ctx.app.get(ReadingAttemptService);
+      const hardcover = ctx.app.get(HardcoverRepository);
+      const first = await addRead(book.bookId, '2026-05-01', '2026-05-05');
+      const second = await addRead(book.bookId, '2026-05-06', '2026-05-07');
+      const third = await addRead(book.bookId, '2026-05-08', '2026-05-09');
+      await hardcover.linkReadingAttempt(adminUserId, first, 266201);
+      await hardcover.linkReadingAttempt(adminUserId, third, 266203);
+
+      // The unlinked read takes the link over; the next one has its own and leaves this one reserved.
+      expect((await merge(book.bookId, second, { previousAttemptId: first })).statusCode).toBe(204);
+      expect((await listAttempts(book.bookId)).items.find((attempt) => attempt.id === second)).toMatchObject({ externalId: '266201' });
+      expect((await merge(book.bookId, third, { previousAttemptId: second })).statusCode).toBe(204);
+
+      await attempts.importExternalRead(adminUserId, book.bookId, {
+        provider: 'hardcover',
+        externalId: '266201',
+        startedOn: '2026-05-01',
+        endedOn: '2026-05-05',
+      });
+      expect((await listAttempts(book.bookId)).items).toEqual([
+        expect.objectContaining({ id: third, startedOn: '2026-05-01', endedOn: '2026-05-09', externalId: '266203' }),
+      ]);
+    });
+
+    it('refuses a stale pair, a missing one and another reader', async () => {
+      const book = await createBook();
+      const first = await addRead(book.bookId, '2026-06-01', '2026-06-05');
+      const second = await addRead(book.bookId, '2026-06-06', '2026-06-07');
+      const third = await addRead(book.bookId, '2026-06-08', '2026-06-09');
+      const username = `merge-user-${randomUUID()}`;
+      const password = 'MergeUser123!';
+      const [user] = await ctx.db
+        .insert(schema.users)
+        .values({ username, name: 'Merge User', passwordHash: await hash(password, 4), isDefaultPassword: false, provisioningMethod: 'local' })
+        .returning({ id: schema.users.id });
+      await ctx.db.insert(schema.userLibraryAccess).values({ userId: user.id, libraryId, accessLevel: 'viewer' });
+      const login = await ctx.app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { username, password } });
+      const token = (login.json() as { accessToken: string }).accessToken;
+
+      expect((await merge(book.bookId, third, { previousAttemptId: first })).statusCode).toBe(409);
+      expect((await merge(book.bookId, first, { previousAttemptId: second })).statusCode).toBe(409);
+      expect((await merge(book.bookId, third, {})).statusCode).toBe(400);
+      expect((await merge(book.bookId, third, { previousAttemptId: second }, token)).statusCode).toBe(404);
+      expect((await listAttempts(book.bookId)).total).toBe(3);
+    });
+
+    it('merges once when the same request arrives twice', async () => {
+      const book = await createBook();
+      const first = await addRead(book.bookId, '2026-07-01', '2026-07-05');
+      const second = await addRead(book.bookId, '2026-07-06', '2026-07-07');
+      const third = await addRead(book.bookId, '2026-07-08', '2026-07-09');
+
+      const answers = await Promise.all([1, 2].map(() => merge(book.bookId, third, { previousAttemptId: second })));
+
+      expect(answers.map((answer) => answer.statusCode).sort()).toEqual([204, 409]);
+      expect((await listAttempts(book.bookId)).items.map((attempt) => attempt.id)).toEqual([third, first]);
+    });
+  });
+
   it('refreshes cached dashboard and statistics counts immediately after reading history and status date edits', async () => {
     const book = await createBook();
     let dashboardBaseline: number | undefined;

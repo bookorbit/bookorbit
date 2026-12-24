@@ -2,12 +2,25 @@
 import { computed, nextTick, onActivated, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import { Ellipsis, RotateCcw } from '@lucide/vue'
-import { formatOfKey, Permission, type BookDetail, type SaveCawpileRequest, type UserBookStatus } from '@bookorbit/types'
+import { CalendarDays, Ellipsis, RotateCcw } from '@lucide/vue'
+import {
+  formatOfKey,
+  Permission,
+  READING_SESSION_SOURCE_BUCKET_LABELS,
+  toReadingSessionSourceBucket,
+  type BookDetail,
+  type BookReadingSession,
+  type SaveCawpileRequest,
+  type UserBookStatus,
+} from '@bookorbit/types'
+import { koreaderOptionalDeviceLabel } from '@/features/koreader/lib/device-label'
+import { errorMessage } from '@/lib/api-json'
+import type { NewReadingSession, ReadingSessionPatch } from '@/features/book/api/reading-sessions.api'
+import { isListeningSession, type SessionBook } from '@/features/book/lib/session-book'
 import { bookFormatEntries } from '@/features/book/lib/book-formats'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useDeferredLoading } from '@/composables/useDeferredLoading'
-import { useBookReadingLog, type AddReadingSessionPayload } from '@/features/book/composables/useBookReadingLog'
+import { useBookReadingLog } from '@/features/book/composables/useBookReadingLog'
 import { useReadingAttempts, type ReadingAttemptDraft } from '@/features/book/composables/useReadingAttempts'
 import { useResetReadingState } from '@/features/book/composables/useResetReadingState'
 import { useKoreaderBookProgress } from '@/features/koreader/composables/useKoreaderBookProgress'
@@ -21,7 +34,7 @@ import ReadingLogRecords from '../reading-log/ReadingLogRecords.vue'
 import ReadingLogBand from '../reading-log/ReadingLogBand.vue'
 import ReadingLogEmptyStage from '../reading-log/ReadingLogEmptyStage.vue'
 import ReadingLogExportMenu from './ReadingLogExportMenu.vue'
-import AddSessionDialog from './AddSessionDialog.vue'
+import SessionFormDialog from '../../session/SessionFormDialog.vue'
 
 // Named for the KeepAlive `include` list in BookDetailView.
 defineOptions({ name: 'ReadingLogTab' })
@@ -48,6 +61,7 @@ const {
   hasMore,
   deleteSession,
   addSession,
+  updateSession,
   reload,
   exportAll,
   loadMore,
@@ -65,6 +79,7 @@ const {
   save: saveAttempt,
   startReread,
   remove: removeAttempt,
+  merge: mergeAttempt,
   rate: rateAttempt,
   saveCawpile: saveAttemptCawpile,
 } = useReadingAttempts(bookIdRef)
@@ -153,6 +168,8 @@ const uniqueFormats = computed(() => [
 
 const hasMultipleFormats = computed(() => uniqueFormats.value.length >= 2)
 
+const timelineRoute = computed(() => ({ name: 'reading-timeline', query: { book: String(props.book.id) } }))
+
 const bookTitle = computed(() => props.book.title ?? t('book.detail.readingLog.untitled'))
 
 // A book nobody has read has nothing for the ledger, the attempts card or the band to say.
@@ -218,6 +235,13 @@ function handleLoadMore() {
 
 async function handleDeleteSession(sessionId: number) {
   await deleteSession(sessionId)
+  handleSessionsChanged()
+}
+
+/** A read whose start came from its sessions follows them, and the book's own start date with it. */
+function handleSessionsChanged() {
+  void reloadAttempts({ silent: true })
+  emit('refetch')
 }
 
 function handleVitalsSaved(readStatus: UserBookStatus) {
@@ -269,37 +293,82 @@ async function handleRemoveAttempt(attemptId: number) {
   await reload()
 }
 
+/**
+ * The merged read can carry another start, status and rating, all of which the book shows too. A
+ * refused merge fetches the same again: the reads changed elsewhere since this page showed them.
+ */
+async function handleMergeAttempt(attemptId: number, previousAttemptId: number) {
+  if (!(await mergeAttempt(attemptId, previousAttemptId))) toast.error(t('book.detail.readingLog.attempts.mergeFailed'))
+  void reload({ silent: true })
+  emit('refetch')
+}
+
 function handleRecordPast() {
   emptyStageDismissed.value = true
   void nextTick(() => attemptsRef.value?.openAddForm())
 }
 
-const addDialogOpen = ref(false)
-const addSaving = ref(false)
-const addError = ref<string | null>(null)
+const sessionFormOpen = ref(false)
+const sessionFormBusy = ref(false)
+const sessionFormError = ref<string | null>(null)
+const editedSession = ref<BookReadingSession | null>(null)
+// The ledger shows times in the browser's zone, so the form reads them back in it.
+const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+const sessionBook = computed<SessionBook>(() => ({
+  id: props.book.id,
+  title: props.book.title,
+  authors: props.book.authors.map((author) => author.name),
+  hasCover: props.book.coverSource !== null,
+  coverVersion: props.book.coverVersion,
+  pageCount: props.book.pageCount,
+  formats: uniqueFormats.value,
+}))
+/** Named only where a device can send the session again. */
+const editedDevice = computed(() => {
+  const session = editedSession.value
+  if (!session) return null
+  const bucket = toReadingSessionSourceBucket(session.source)
+  if (bucket === 'bookorbit') return null
+  const device = session.device ? koreaderOptionalDeviceLabel(session.device.model, session.device.name) : null
+  return device ?? READING_SESSION_SOURCE_BUCKET_LABELS[bucket]
+})
+
+function openSessionForm(session: BookReadingSession | null) {
+  editedSession.value = session
+  sessionFormError.value = null
+  sessionFormOpen.value = true
+}
 
 function handleOpenAddSession() {
-  addError.value = null
-  addDialogOpen.value = true
+  openSessionForm(null)
 }
 
-function handleCloseAddSession() {
-  if (addSaving.value) return
-  addDialogOpen.value = false
+function handleEditSession(session: BookReadingSession) {
+  openSessionForm(session)
 }
 
-async function handleAddSessionSubmit(payload: AddReadingSessionPayload) {
-  addSaving.value = true
-  addError.value = null
+async function runSessionForm(change: () => Promise<void>, fallbackKey: string) {
+  sessionFormBusy.value = true
+  sessionFormError.value = null
   try {
-    await addSession(payload)
-    await reloadAttempts()
-    addDialogOpen.value = false
+    await change()
+    sessionFormOpen.value = false
+    handleSessionsChanged()
   } catch (cause) {
-    addError.value = cause instanceof Error ? cause.message : t('book.detail.readingLog.addSessionFailed')
+    sessionFormError.value = errorMessage(cause, fallbackKey)
   } finally {
-    addSaving.value = false
+    sessionFormBusy.value = false
   }
+}
+
+function handleAddSession(_bookId: number, session: NewReadingSession) {
+  void runSessionForm(() => addSession(session), 'readingSession.failed.add')
+}
+
+function handleSaveSession(patch: ReadingSessionPatch) {
+  const session = editedSession.value
+  if (session) void runSessionForm(() => updateSession(session.id, patch), 'readingSession.failed.edit')
 }
 
 const quickFilters = computed<{ label: string; value: QuickFilter }[]>(() => [
@@ -377,6 +446,7 @@ const quickFilters = computed<{ label: string; value: QuickFilter }[]>(() => [
           @sort-change="handleSortChange"
           @load-more="handleLoadMore"
           @delete-session="handleDeleteSession"
+          @edit-session="handleEditSession"
         >
           <template #actions>
             <div
@@ -409,6 +479,14 @@ const quickFilters = computed<{ label: string; value: QuickFilter }[]>(() => [
               <option value="">{{ t('book.detail.readingLog.filters.allFormats') }}</option>
               <option v-for="format in uniqueFormats" :key="format" :value="format">{{ format.toUpperCase() }}</option>
             </select>
+
+            <RouterLink
+              v-if="total > 0"
+              :to="timelineRoute"
+              class="inline-flex h-6 items-center gap-1 rounded-md border border-border px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <CalendarDays :size="12" aria-hidden="true" />{{ t('book.detail.readingLog.openTimeline') }}
+            </RouterLink>
 
             <ReadingLogExportMenu :book-title="bookTitle" :total="total" :export-all="exportAll" />
 
@@ -447,6 +525,7 @@ const quickFilters = computed<{ label: string; value: QuickFilter }[]>(() => [
             @rate="handleRateAttempt"
             @start-reread="handleStartReread"
             @remove="handleRemoveAttempt"
+            @merge="handleMergeAttempt"
           />
           <ReadingLogRecords class="shrink-0" :stats="stats" :max="4" />
         </div>
@@ -455,13 +534,17 @@ const quickFilters = computed<{ label: string; value: QuickFilter }[]>(() => [
       </template>
     </div>
 
-    <AddSessionDialog
-      :open="addDialogOpen"
-      :formats="uniqueFormats"
-      :saving="addSaving"
-      :error="addError"
-      @close="handleCloseAddSession"
-      @submit="handleAddSessionSubmit"
+    <SessionFormDialog
+      v-model:open="sessionFormOpen"
+      :session="editedSession"
+      :book="sessionBook"
+      :time-zone="browserZone"
+      :device="editedDevice"
+      :listening="editedSession !== null && isListeningSession(editedSession)"
+      :busy="sessionFormBusy"
+      :error="sessionFormError"
+      @add="handleAddSession"
+      @save="handleSaveSession"
     />
 
     <ResetReadingStateDialog

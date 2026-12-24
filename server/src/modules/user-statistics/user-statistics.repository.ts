@@ -5,6 +5,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import type {
   ActivityMediaBucket,
+  ContentFilterRules,
   ReadingRhythmCell,
   ReadingSessionSource,
   StopFunnel,
@@ -23,10 +24,12 @@ import {
   sortReadingDailyStatsSegments,
   type ReadingDailyStatsSegment,
 } from '../../common/utils/reading-daily-stats.utils';
+import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { magazineIssue, magazineIssueSql, type MagazineIssueRow } from '../../common/utils/published-date-precision.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
+import { readingSessionEditMark } from '../../db/reading-session-edits';
 import { readingSessionFormatSql } from '../../db/reading-session-format';
 import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
@@ -82,6 +85,8 @@ export type ActivitySessionRow = {
   endedAt: Date;
   durationSeconds: number;
   progressDelta: number | null;
+  /** The content filters the page was asked with block this book: its time counts, but it must not be named or shown. */
+  blocked: boolean;
 };
 
 export type ActivityPaceSummary = {
@@ -187,6 +192,19 @@ export class UserStatisticsRepository {
     return inArray(books.libraryId, libraryIds);
   }
 
+  /**
+   * The books an answer may name or count: those of the libraries in scope that the account's content
+   * filters let through. Totals of time, days and sessions are scoped by library alone, because the
+   * daily stats behind streaks hold no book to filter by.
+   */
+  private allowedBooksFilter(libraryIds: number[] | null, contentFilters: ContentFilterRules | undefined): SQL | undefined {
+    return and(this.libraryFilter(libraryIds), ...this.contentFilterClauses(contentFilters));
+  }
+
+  private contentFilterClauses(contentFilters: ContentFilterRules | undefined): SQL[] {
+    return contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
+  }
+
   private dailyStatsLibraryFilter(libraryIds: number[] | null) {
     if (libraryIds === null) return undefined;
     if (libraryIds.length === 0) return sql`false`;
@@ -197,6 +215,10 @@ export class UserStatisticsRepository {
     return this.intersectLibraryIds(accessibleLibraryIds, requested);
   }
 
+  /**
+   * One page of sessions by id. Sessions of books `contentFilters` block come back marked rather than
+   * left out, because a day's totals count them; totals that name no book pass no filters.
+   */
   async getActivitySessionPage(
     userId: number,
     libraryIds: number[] | null,
@@ -204,7 +226,9 @@ export class UserStatisticsRepository {
     untilExclusive: Date,
     afterId: number,
     limit: number,
+    contentFilters?: ContentFilterRules,
   ): Promise<ActivitySessionRow[]> {
+    const allowed = and(...this.contentFilterClauses(contentFilters));
     return this.db
       .select({
         id: readingSessions.id,
@@ -220,6 +244,7 @@ export class UserStatisticsRepository {
         endedAt: readingSessions.endedAt,
         durationSeconds: readingSessions.durationSeconds,
         progressDelta: readingSessions.progressDelta,
+        blocked: allowed ? sql<boolean>`not (${allowed})` : sql<boolean>`false`,
       })
       .from(readingSessions)
       .innerJoin(books, eq(books.id, readingSessions.bookId))
@@ -270,7 +295,11 @@ export class UserStatisticsRepository {
    * collapses a re-read into the year of its first finish. `endedOn` is a calendar date rather
    * than an instant, so it carries no zone to convert and is bucketed as stored.
    */
-  async getActivityCompletionTimeline(userId: number, libraryIds: number[] | null): Promise<UserCompletionTimelinePoint[]> {
+  async getActivityCompletionTimeline(
+    userId: number,
+    libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
+  ): Promise<UserCompletionTimelinePoint[]> {
     const yearExpr = sql<number>`extract(year from ${readingAttempts.endedOn})::int`;
     const monthExpr = sql<number>`extract(month from ${readingAttempts.endedOn})::int`;
 
@@ -288,7 +317,7 @@ export class UserStatisticsRepository {
           eq(readingAttempts.outcome, 'completed'),
           isNotNull(readingAttempts.endedOn),
           isNull(readingAttempts.deletedAt),
-          finishedReadScope(libraryIds),
+          finishedReadScope(libraryIds, this.contentFilterClauses(contentFilters)),
         ),
       )
       .groupBy(yearExpr, monthExpr)
@@ -335,7 +364,12 @@ export class UserStatisticsRepository {
     };
   }
 
-  async getActivityCompletionSpeedRows(userId: number, libraryIds: number[] | null, since: Date): Promise<ActivityCompletionSpeedRow[]> {
+  async getActivityCompletionSpeedRows(
+    userId: number,
+    libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
+    since: Date,
+  ): Promise<ActivityCompletionSpeedRow[]> {
     const result = await this.db.execute<ActivityCompletionSpeedRow>(sql`
       with first_completions as (
         select ${readingSessions.bookId} as book_id, min(${readingSessions.endedAt}) as completed_at
@@ -343,7 +377,7 @@ export class UserStatisticsRepository {
         inner join ${books} on ${books.id} = ${readingSessions.bookId}
         where ${readingSessions.userId} = ${userId}
           and ${readingSessions.endProgress} >= 99
-          and ${this.libraryFilter(libraryIds) ?? sql`true`}
+          and ${this.allowedBooksFilter(libraryIds, contentFilters) ?? sql`true`}
         group by ${readingSessions.bookId}
       )
       select
@@ -375,7 +409,12 @@ export class UserStatisticsRepository {
     }));
   }
 
-  async getActivityGenreTimeRows(userId: number, libraryIds: number[] | null, since: Date): Promise<ActivityGenreTimeRow[]> {
+  async getActivityGenreTimeRows(
+    userId: number,
+    libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
+    since: Date,
+  ): Promise<ActivityGenreTimeRow[]> {
     const result = await this.db.execute<ActivityGenreTimeRow>(sql`
       with book_totals as (
         select
@@ -388,7 +427,7 @@ export class UserStatisticsRepository {
         where ${readingSessions.userId} = ${userId}
           and ${readingSessions.startedAt} >= ${since}
           and ${readingSessions.durationSeconds} > 0
-          and ${this.libraryFilter(libraryIds) ?? sql`true`}
+          and ${this.allowedBooksFilter(libraryIds, contentFilters) ?? sql`true`}
         group by ${books.id}, ${bookMetadata.title}
       ), genre_books as (
         select
@@ -515,11 +554,12 @@ export class UserStatisticsRepository {
   async getFinishedInPeriod(
     userId: number,
     libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
     startDay: string,
     endDay: string,
     goalBooks: number | null,
   ): Promise<FinishedInPeriod> {
-    const filters = this.finishedInPeriodFilter(userId, libraryIds, startDay, endDay);
+    const filters = this.finishedInPeriodFilter(userId, libraryIds, contentFilters, startDay, endDay);
     const [countRow] = await this.db
       .select({ count: sql<number>`count(*)::int` })
       .from(readingAttempts)
@@ -543,6 +583,7 @@ export class UserStatisticsRepository {
   async getFinishedBooksInPeriod(
     userId: number,
     libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
     startDay: string,
     endDay: string,
     limit: number,
@@ -565,13 +606,19 @@ export class UserStatisticsRepository {
       .from(readingAttempts)
       .leftJoin(books, eq(books.id, readingAttempts.bookId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, readingAttempts.bookId))
-      .where(this.finishedInPeriodFilter(userId, libraryIds, startDay, endDay))
+      .where(this.finishedInPeriodFilter(userId, libraryIds, contentFilters, startDay, endDay))
       .orderBy(desc(readingAttempts.endedOn), desc(readingAttempts.id))
       .limit(limit);
     return rows.map((row) => ({ ...row, endedOn: row.endedOn!, listened: row.listened === true }));
   }
 
-  private finishedInPeriodFilter(userId: number, libraryIds: number[] | null, startDay: string, endDay: string): SQL | undefined {
+  private finishedInPeriodFilter(
+    userId: number,
+    libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
+    startDay: string,
+    endDay: string,
+  ): SQL | undefined {
     return and(
       eq(readingAttempts.userId, userId),
       eq(readingAttempts.outcome, 'completed'),
@@ -579,7 +626,7 @@ export class UserStatisticsRepository {
       isNull(readingAttempts.deletedAt),
       gte(readingAttempts.endedOn, startDay),
       lte(readingAttempts.endedOn, endDay),
-      finishedReadScope(libraryIds),
+      finishedReadScope(libraryIds, this.contentFilterClauses(contentFilters)),
     );
   }
 
@@ -629,7 +676,12 @@ export class UserStatisticsRepository {
    * furthest position are looked up per shelved book through their indexes, and the slower per-book
    * lookups (time spent, authors) run only for the books returned.
    */
-  async getNightstandBooks(userId: number, libraryIds: number[] | null, limit: number): Promise<{ total: number; books: NightstandRow[] }> {
+  async getNightstandBooks(
+    userId: number,
+    libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
+    limit: number,
+  ): Promise<{ total: number; books: NightstandRow[] }> {
     const result = await this.db.execute<
       {
         bookId: number;
@@ -650,7 +702,7 @@ export class UserStatisticsRepository {
         inner join ${books} on ${books.id} = ${userBookStatus.bookId}
         where ${userBookStatus.userId} = ${userId}
           and ${userBookStatus.status} in ('reading', 'rereading')
-          and ${this.libraryFilter(libraryIds) ?? sql`true`}
+          and ${this.allowedBooksFilter(libraryIds, contentFilters) ?? sql`true`}
       ), placed as (
         select
           shelf.book_id,
@@ -763,11 +815,12 @@ export class UserStatisticsRepository {
   async getGenreHours(
     userId: number,
     libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
     sinceInclusive: Date,
     untilExclusive: Date,
     limits: GenreHoursLimits,
   ): Promise<GenreHoursResult> {
-    const libraryFilter = this.libraryFilter(libraryIds) ?? sql`true`;
+    const booksInScope = this.allowedBooksFilter(libraryIds, contentFilters) ?? sql`true`;
     const result = await this.db.execute<{
       genre: string | null;
       genreSeconds: number;
@@ -790,7 +843,7 @@ export class UserStatisticsRepository {
           and ${readingSessions.startedAt} >= ${sinceInclusive}
           and ${readingSessions.startedAt} < ${untilExclusive}
           and ${readingSessions.durationSeconds} > 0
-          and ${libraryFilter}
+          and ${booksInScope}
         group by ${readingSessions.bookId}
       ), candidate_genres as (
         select distinct link.genre_id
@@ -801,7 +854,7 @@ export class UserStatisticsRepository {
         from ${bookGenres}
         inner join ${books} on ${books.id} = ${bookGenres.bookId}
         where ${bookGenres.genreId} in (select genre_id from candidate_genres)
-          and ${libraryFilter}
+          and ${booksInScope}
         group by ${bookGenres.genreId}
       ), book_genre as (
         select distinct on (link.book_id) link.book_id, genre.name as genre
@@ -908,6 +961,7 @@ export class UserStatisticsRepository {
   async getStopFunnels(
     userId: number,
     libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
     sinceInclusive: Date,
     untilExclusive: Date,
     finishedProgress: number,
@@ -924,7 +978,7 @@ export class UserStatisticsRepository {
           and ${readingSessions.startedAt} >= ${sinceInclusive}
           and ${readingSessions.startedAt} < ${untilExclusive}
           and ${readingSessions.endProgress} is not null
-          and ${this.libraryFilter(libraryIds) ?? sql`true`}
+          and ${this.allowedBooksFilter(libraryIds, contentFilters) ?? sql`true`}
         group by ${readingSessions.bookId}
       )
       select
@@ -960,6 +1014,7 @@ export class UserStatisticsRepository {
   async getStoppedBooks(
     userId: number,
     libraryIds: number[] | null,
+    contentFilters: ContentFilterRules | undefined,
     sinceInclusive: Date,
     untilExclusive: Date,
     medium: StopMedium,
@@ -992,7 +1047,7 @@ export class UserStatisticsRepository {
           and ${readingSessions.startedAt} < ${untilExclusive}
           and ${readingSessions.endProgress} is not null
           and ${mediumFilter}
-          and ${this.libraryFilter(libraryIds) ?? sql`true`}
+          and ${this.allowedBooksFilter(libraryIds, contentFilters) ?? sql`true`}
         group by ${readingSessions.bookId}
       ), banded as (
         select per_book.*, count(*) over () as total
@@ -1037,9 +1092,13 @@ export class UserStatisticsRepository {
     return startToday;
   }
 
-  async getSummary(userId: number, accessibleLibraryIds: number[] | null, filterLibraryIds?: number[]): Promise<UserStatisticsSummary> {
-    const libraryIds = this.intersectLibraryIds(accessibleLibraryIds, filterLibraryIds);
-    const libraryFilter = this.libraryFilter(libraryIds);
+  async getSummary(
+    userId: number,
+    accessibleLibraryIds: number[] | null,
+    filterLibraryIds: number[] | undefined,
+    contentFilters: ContentFilterRules | undefined,
+  ): Promise<UserStatisticsSummary> {
+    const booksInScope = this.allowedBooksFilter(this.intersectLibraryIds(accessibleLibraryIds, filterLibraryIds), contentFilters);
 
     // Status counts come from user_book_status (respects manual overrides)
     const [statusRow] = await this.db
@@ -1051,7 +1110,7 @@ export class UserStatisticsRepository {
       })
       .from(userBookStatus)
       .innerJoin(books, eq(books.id, userBookStatus.bookId))
-      .where(and(eq(userBookStatus.userId, userId), libraryFilter));
+      .where(and(eq(userBookStatus.userId, userId), booksInScope));
 
     // meanProgressPercent stays derived from actual reading position
     const perBookProgress = this.db
@@ -1062,7 +1121,7 @@ export class UserStatisticsRepository {
       .from(readingProgress)
       .innerJoin(bookFiles, eq(bookFiles.id, readingProgress.bookFileId))
       .innerJoin(books, eq(books.id, bookFiles.bookId))
-      .where(and(eq(readingProgress.userId, userId), libraryFilter))
+      .where(and(eq(readingProgress.userId, userId), booksInScope))
       .groupBy(bookFiles.bookId)
       .as('per_book_progress');
 
@@ -1083,11 +1142,12 @@ export class UserStatisticsRepository {
     userId: number,
     accessibleLibraryIds: number[] | null,
     filterLibraryIds: number[] | undefined,
+    contentFilters: ContentFilterRules | undefined,
     sinceInclusive: Date,
     untilExclusive: Date,
     limit = 3000,
   ): Promise<SessionTimelineItemRow[]> {
-    const libraryFilter = this.libraryFilter(this.intersectLibraryIds(accessibleLibraryIds, filterLibraryIds));
+    const booksInScope = this.allowedBooksFilter(this.intersectLibraryIds(accessibleLibraryIds, filterLibraryIds), contentFilters);
 
     return this.db
       .select({
@@ -1109,7 +1169,7 @@ export class UserStatisticsRepository {
           eq(readingSessions.userId, userId),
           lt(readingSessions.startedAt, untilExclusive),
           gt(readingSessions.endedAt, sinceInclusive),
-          libraryFilter,
+          booksInScope,
         ),
       )
       .orderBy(readingSessions.startedAt)
@@ -1120,9 +1180,10 @@ export class UserStatisticsRepository {
     userId: number,
     accessibleLibraryIds: number[] | null,
     filterLibraryIds: number[] | undefined,
+    contentFilters: ContentFilterRules | undefined,
     sessionId: number,
   ): Promise<SessionTimelineSessionRow | null> {
-    const libraryFilter = this.libraryFilter(this.intersectLibraryIds(accessibleLibraryIds, filterLibraryIds));
+    const booksInScope = this.allowedBooksFilter(this.intersectLibraryIds(accessibleLibraryIds, filterLibraryIds), contentFilters);
 
     const [row] = await this.db
       .select({
@@ -1140,7 +1201,7 @@ export class UserStatisticsRepository {
       .leftJoin(bookFiles, eq(bookFiles.id, readingSessions.bookFileId))
       .innerJoin(books, eq(books.id, readingSessions.bookId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, readingSessions.bookId))
-      .where(and(eq(readingSessions.userId, userId), eq(readingSessions.id, sessionId), libraryFilter))
+      .where(and(eq(readingSessions.userId, userId), eq(readingSessions.id, sessionId), booksInScope))
       .limit(1);
 
     return row ?? null;
@@ -1183,7 +1244,7 @@ export class UserStatisticsRepository {
 
       const touched = await tx
         .update(readingSessions)
-        .set({ startedAt, endedAt, durationSeconds })
+        .set({ startedAt, endedAt, durationSeconds, ...readingSessionEditMark() })
         .where(and(eq(readingSessions.userId, userId), eq(readingSessions.id, sessionId)))
         .returning({ id: readingSessions.id });
       if (touched.length === 0) return { updated: null, conflict: null };
@@ -1307,10 +1368,11 @@ export class UserStatisticsRepository {
     userId: number,
     accessibleLibraryIds: number[] | null,
     filterLibraryIds: number[] | undefined,
+    contentFilters: ContentFilterRules | undefined,
     since: Date,
     untilExclusive?: Date,
   ): Promise<UserProgressFunnel> {
-    const libraryFilter = this.libraryFilter(this.intersectLibraryIds(accessibleLibraryIds, filterLibraryIds));
+    const booksInScope = this.allowedBooksFilter(this.intersectLibraryIds(accessibleLibraryIds, filterLibraryIds), contentFilters);
     const timeFilter = untilExclusive
       ? and(gte(readingSessions.startedAt, since), lt(readingSessions.startedAt, untilExclusive))
       : gte(readingSessions.startedAt, since);
@@ -1322,7 +1384,7 @@ export class UserStatisticsRepository {
       })
       .from(readingSessions)
       .innerJoin(books, eq(books.id, readingSessions.bookId))
-      .where(and(eq(readingSessions.userId, userId), timeFilter, libraryFilter, isNotNull(readingSessions.endProgress)))
+      .where(and(eq(readingSessions.userId, userId), timeFilter, booksInScope, isNotNull(readingSessions.endProgress)))
       .groupBy(readingSessions.bookId)
       .as('per_book_progress');
 

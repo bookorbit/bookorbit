@@ -1,3 +1,4 @@
+import type { ContentFilterRules } from '@bookorbit/types';
 import type { SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -74,7 +75,7 @@ describe('UserStatisticsRepository', () => {
     const db = makeDb([[], [], []]);
     const repo = new UserStatisticsRepository(db as never);
 
-    await expect(repo.getSummary(5, [1, 2, 3], [1])).resolves.toEqual({
+    await expect(repo.getSummary(5, [1, 2, 3], [1], undefined)).resolves.toEqual({
       trackedBooks: 0,
       startedBooks: 0,
       inProgressBooks: 0,
@@ -87,7 +88,7 @@ describe('UserStatisticsRepository', () => {
     const db = makeDb([[{ trackedBooks: 4, startedBooks: 4, inProgressBooks: 1, completedBooks: 2 }], [], [{ meanProgressPercent: 40 }]]);
     const repo = new UserStatisticsRepository(db as never);
 
-    await expect(repo.getSummary(5, null)).resolves.toMatchObject({ trackedBooks: 4, completedBooks: 2 });
+    await expect(repo.getSummary(5, null, undefined, undefined)).resolves.toMatchObject({ trackedBooks: 4, completedBooks: 2 });
 
     const fields = db.select.mock.calls[0]![0] as Record<string, SQL>;
     const dialect = new PgDialect();
@@ -109,7 +110,7 @@ describe('UserStatisticsRepository', () => {
     const db = drizzle({ client: fakeClient as never, schema });
     const repo = new UserStatisticsRepository(db as never);
 
-    await expect(repo.getActivityCompletionTimeline(5, [2])).resolves.toEqual([{ year: 2026, month: 9, count: 5 }]);
+    await expect(repo.getActivityCompletionTimeline(5, [2], undefined)).resolves.toEqual([{ year: 2026, month: 9, count: 5 }]);
 
     expect(calls).toHaveLength(1);
     expect(calls[0]!.text).toContain('"reading_attempts"');
@@ -128,7 +129,7 @@ describe('UserStatisticsRepository', () => {
     const db = drizzle({ client: fakeClient as never, schema });
     const repo = new UserStatisticsRepository(db as never);
 
-    await repo.getActivityCompletionTimeline(5, [2, 7]);
+    await repo.getActivityCompletionTimeline(5, [2, 7], undefined);
 
     const { text, params } = calls[0]!;
     expect(text).toContain('"reading_attempts"."outcome" =');
@@ -150,7 +151,7 @@ describe('UserStatisticsRepository', () => {
     const db = drizzle({ client: fakeClient as never, schema });
     const repo = new UserStatisticsRepository(db as never);
 
-    await expect(repo.getActivityCompletionTimeline(5, [])).resolves.toEqual([]);
+    await expect(repo.getActivityCompletionTimeline(5, [], undefined)).resolves.toEqual([]);
     expect(calls[0]!.text).toContain('false');
   });
 
@@ -173,7 +174,7 @@ describe('UserStatisticsRepository', () => {
     const repo = new UserStatisticsRepository(db as never);
 
     await expect(
-      repo.getSessionTimelineItems(5, [1, 2, 3], [3], new Date('2026-04-15T00:00:00.000Z'), new Date('2026-04-16T00:00:00.000Z'), 100),
+      repo.getSessionTimelineItems(5, [1, 2, 3], [3], undefined, new Date('2026-04-15T00:00:00.000Z'), new Date('2026-04-16T00:00:00.000Z'), 100),
     ).resolves.toEqual([
       {
         sessionId: 10,
@@ -186,7 +187,7 @@ describe('UserStatisticsRepository', () => {
         durationSeconds: 1800,
       },
     ]);
-    await expect(repo.getSessionTimelineSessionById(5, [1, 2, 3], [3], 10)).resolves.toEqual(sessionRow);
+    await expect(repo.getSessionTimelineSessionById(5, [1, 2, 3], [3], undefined, 10)).resolves.toEqual(sessionRow);
   });
 
   it('returns conflict when moving timeline sessions into an overlap', async () => {
@@ -322,7 +323,7 @@ describe('UserStatisticsRepository', () => {
     const repo = new UserStatisticsRepository(db as never);
 
     await expect(
-      repo.getProgressFunnelInRange(5, [1, 2, 3], [1], new Date('2026-04-01T00:00:00.000Z'), new Date('2026-05-01T00:00:00.000Z')),
+      repo.getProgressFunnelInRange(5, [1, 2, 3], [1], undefined, new Date('2026-04-01T00:00:00.000Z'), new Date('2026-05-01T00:00:00.000Z')),
     ).resolves.toEqual({
       started: 5,
       reached25: 4,
@@ -331,7 +332,7 @@ describe('UserStatisticsRepository', () => {
       completed: 1,
     });
 
-    await expect(repo.getProgressFunnelInRange(5, [1, 2, 3], [1], new Date('2026-04-01T00:00:00.000Z'))).resolves.toEqual({
+    await expect(repo.getProgressFunnelInRange(5, [1, 2, 3], [1], undefined, new Date('2026-04-01T00:00:00.000Z'))).resolves.toEqual({
       started: 0,
       reached25: 0,
       reached50: 0,
@@ -454,7 +455,7 @@ describe('UserStatisticsRepository', () => {
       const { execute, repo } = executeRepo([]);
 
       await repo.getReadingRhythmCells(5, [], 'UTC', since, until);
-      await repo.getStopFunnels(5, [], since, until, 99);
+      await repo.getStopFunnels(5, [], undefined, since, until, 99);
 
       expect(compiled(execute, 0).text).toContain('and false');
       expect(compiled(execute, 1).text).toContain('and false');
@@ -463,7 +464,7 @@ describe('UserStatisticsRepository', () => {
     it('counts finished reads of a period and finds the day the goal was reached', async () => {
       const { calls, repo } = capturingDrizzle((text) => (text.includes('offset') ? [['2026-03-14']] : [[4]]));
 
-      await expect(repo.getFinishedInPeriod(5, [2], '2026-01-01', '2026-12-31', 3)).resolves.toEqual({
+      await expect(repo.getFinishedInPeriod(5, [2], undefined, '2026-01-01', '2026-12-31', 3)).resolves.toEqual({
         finishedCount: 4,
         goalReachedOn: '2026-03-14',
       });
@@ -480,8 +481,14 @@ describe('UserStatisticsRepository', () => {
     it('skips the goal lookup when the goal is unset or not yet reached', async () => {
       const { calls, repo } = capturingDrizzle(() => [[2]]);
 
-      await expect(repo.getFinishedInPeriod(5, null, '2026-01-01', '2026-12-31', null)).resolves.toEqual({ finishedCount: 2, goalReachedOn: null });
-      await expect(repo.getFinishedInPeriod(5, null, '2026-01-01', '2026-12-31', 3)).resolves.toEqual({ finishedCount: 2, goalReachedOn: null });
+      await expect(repo.getFinishedInPeriod(5, null, undefined, '2026-01-01', '2026-12-31', null)).resolves.toEqual({
+        finishedCount: 2,
+        goalReachedOn: null,
+      });
+      await expect(repo.getFinishedInPeriod(5, null, undefined, '2026-01-01', '2026-12-31', 3)).resolves.toEqual({
+        finishedCount: 2,
+        goalReachedOn: null,
+      });
 
       expect(calls).toHaveLength(2);
       expect(calls.every((call) => !call.text.includes('offset'))).toBe(true);
@@ -493,7 +500,7 @@ describe('UserStatisticsRepository', () => {
         [11, 7, 'Kept Book', 'extracted', '2026-01-05 10:00:00+00', null, '2026-01-20', false],
       ]);
 
-      await expect(repo.getFinishedBooksInPeriod(5, [2], '2026-01-01', '2026-12-31', 1001)).resolves.toEqual([
+      await expect(repo.getFinishedBooksInPeriod(5, [2], undefined, '2026-01-01', '2026-12-31', 1001)).resolves.toEqual([
         {
           id: 12,
           bookId: null,
@@ -551,7 +558,7 @@ describe('UserStatisticsRepository', () => {
         },
       ]);
 
-      const result = await repo.getNightstandBooks(5, [2], 25);
+      const result = await repo.getNightstandBooks(5, [2], undefined, 25);
 
       expect(execute).toHaveBeenCalledTimes(1);
       expect(result.total).toBe(31);
@@ -575,7 +582,7 @@ describe('UserStatisticsRepository', () => {
       expect(params).toContain(25);
 
       const empty = executeRepo([]);
-      await expect(empty.repo.getNightstandBooks(5, null, 25)).resolves.toEqual({ total: 0, books: [] });
+      await expect(empty.repo.getNightstandBooks(5, null, undefined, 25)).resolves.toEqual({ total: 0, books: [] });
     });
 
     it('says which issue of its magazine a book on the nightstand is, and adds nothing to a book of a series', async () => {
@@ -587,7 +594,7 @@ describe('UserStatisticsRepository', () => {
         { ...issue, bookId: 2, title: 'Dune', seriesKind: 'books', seriesName: 'Dune' },
       ]);
 
-      const { books } = await repo.getNightstandBooks(5, null, 25);
+      const { books } = await repo.getNightstandBooks(5, null, undefined, 25);
 
       expect(books[0]).toMatchObject({ seriesName: 'Amazing Stories', issue: { date: '1928-07-01', precision: 'month', number: '4' } });
       expect(books[1]).not.toHaveProperty('issue');
@@ -625,7 +632,7 @@ describe('UserStatisticsRepository', () => {
         },
       ]);
 
-      await expect(repo.getGenreHours(5, [2], since, until, { genres: 6, authors: 5, books: 8 })).resolves.toEqual({
+      await expect(repo.getGenreHours(5, [2], undefined, since, until, { genres: 6, authors: 5, books: 8 })).resolves.toEqual({
         rows: [
           {
             genre: null,
@@ -651,7 +658,7 @@ describe('UserStatisticsRepository', () => {
       expect(params).toEqual(expect.arrayContaining([6, 5, 8]));
 
       const empty = executeRepo([]);
-      await expect(empty.repo.getGenreHours(5, null, since, until, { genres: 6, authors: 5, books: 8 })).resolves.toEqual({
+      await expect(empty.repo.getGenreHours(5, null, undefined, since, until, { genres: 6, authors: 5, books: 8 })).resolves.toEqual({
         rows: [],
         totalSeconds: 0,
         moreGenresCount: 0,
@@ -680,7 +687,7 @@ describe('UserStatisticsRepository', () => {
         },
       ]);
 
-      await expect(repo.getStopFunnels(5, [2], since, until, 99)).resolves.toEqual({
+      await expect(repo.getStopFunnels(5, [2], undefined, since, until, 99)).resolves.toEqual({
         all: { started: 5, reached25: 4, reached50: 3, reached75: 2, finished: 1 },
         reading: { started: 3, reached25: 2, reached50: 2, reached75: 1, finished: 1 },
         listening: { started: 2, reached25: 2, reached50: 1, reached75: 1, finished: 0 },
@@ -690,7 +697,7 @@ describe('UserStatisticsRepository', () => {
       expect(params).toContain(99);
 
       const empty = executeRepo([]);
-      await expect(empty.repo.getStopFunnels(5, null, since, until, 99)).resolves.toEqual({
+      await expect(empty.repo.getStopFunnels(5, null, undefined, since, until, 99)).resolves.toEqual({
         all: { started: 0, reached25: 0, reached50: 0, reached75: 0, finished: 0 },
         reading: { started: 0, reached25: 0, reached50: 0, reached75: 0, finished: 0 },
         listening: { started: 0, reached25: 0, reached50: 0, reached75: 0, finished: 0 },
@@ -702,12 +709,12 @@ describe('UserStatisticsRepository', () => {
         { bookId: 3, total: '12', progress: '31.5', title: 'Half Read', coverSource: null, metadataUpdatedAt: '2026-02-02 02:02:02+00' },
       ]);
 
-      await expect(repo.getStoppedBooks(5, [2], since, until, 'listening', { min: 25, max: 50 }, 50)).resolves.toEqual({
+      await expect(repo.getStoppedBooks(5, [2], undefined, since, until, 'listening', { min: 25, max: 50 }, 50)).resolves.toEqual({
         total: 12,
         books: [{ bookId: 3, title: 'Half Read', coverSource: null, metadataUpdatedAt: new Date('2026-02-02T02:02:02.000Z'), progress: 31.5 }],
       });
-      await repo.getStoppedBooks(5, [2], since, until, 'reading', { min: 0, max: 25 }, 50);
-      await repo.getStoppedBooks(5, [2], since, until, 'all', { min: 75, max: 99 }, 50);
+      await repo.getStoppedBooks(5, [2], undefined, since, until, 'reading', { min: 0, max: 25 }, 50);
+      await repo.getStoppedBooks(5, [2], undefined, since, until, 'all', { min: 75, max: 99 }, 50);
 
       const listening = compiled(execute, 0);
       expect(listening.text).toContain(`"reading_sessions"."session_type" in ('tts', 'listen')`);
@@ -715,6 +722,73 @@ describe('UserStatisticsRepository', () => {
       expect(compiled(execute, 1).text).toContain(`"reading_sessions"."session_type" not in ('tts', 'listen')`);
       expect(compiled(execute, 2).text).not.toContain('"reading_sessions"."session_type"');
       expect(compiled(execute, 2).params).toEqual(expect.arrayContaining([75, 99]));
+    });
+  });
+
+  describe('content filters', () => {
+    const since = new Date('2026-01-01T00:00:00.000Z');
+    const until = new Date('2027-01-01T00:00:00.000Z');
+    const rules: ContentFilterRules = { includeTagIds: [], excludeTagIds: [901], includeGenreIds: [], excludeGenreIds: [902] };
+    const EXCLUDES = /not exists \(select 1 from "(book_tags|book_genres)"/g;
+
+    function capturingRepo() {
+      const calls: Array<{ text: string; params: unknown[] }> = [];
+      const fakeClient = {
+        query: vi.fn().mockImplementation((cfg: { text: string }, params: unknown[]) => {
+          calls.push({ text: cfg.text.replace(/\s+/g, ' '), params });
+          return Promise.resolve({ rows: [] });
+        }),
+      };
+      return { calls, repo: new UserStatisticsRepository(drizzle({ client: fakeClient as never, schema }) as never) };
+    }
+
+    type Filtered = (repo: UserStatisticsRepository, contentFilters: ContentFilterRules | undefined) => Promise<unknown>;
+    const filtered: Array<[string, number, Filtered]> = [
+      ['getActivityGenreTimeRows', 1, (repo, filters) => repo.getActivityGenreTimeRows(5, [2], filters, since)],
+      ['getFinishedBooksInPeriod', 1, (repo, filters) => repo.getFinishedBooksInPeriod(5, [2], filters, '2026-01-01', '2026-12-31', 10)],
+      ['getNightstandBooks', 1, (repo, filters) => repo.getNightstandBooks(5, [2], filters, 25)],
+      // Once for the books read, once for the reach that picks each book's genre.
+      ['getGenreHours', 2, (repo, filters) => repo.getGenreHours(5, [2], filters, since, until, { genres: 6, authors: 5, books: 8 })],
+      ['getStoppedBooks', 1, (repo, filters) => repo.getStoppedBooks(5, [2], filters, since, until, 'all', { min: 0, max: 25 }, 50)],
+      ['getSessionTimelineItems', 1, (repo, filters) => repo.getSessionTimelineItems(5, [2], undefined, filters, since, until)],
+      ['getActivityCompletionTimeline', 1, (repo, filters) => repo.getActivityCompletionTimeline(5, [2], filters)],
+      ['getActivityCompletionSpeedRows', 1, (repo, filters) => repo.getActivityCompletionSpeedRows(5, [2], filters, since)],
+      ['getFinishedInPeriod', 1, (repo, filters) => repo.getFinishedInPeriod(5, [2], filters, '2026-01-01', '2026-12-31', null)],
+      ['getStopFunnels', 1, (repo, filters) => repo.getStopFunnels(5, [2], filters, since, until, 99)],
+      ['getProgressFunnelInRange', 1, (repo, filters) => repo.getProgressFunnelInRange(5, [2], undefined, filters, since, until)],
+      ['getSessionTimelineSessionById', 1, (repo, filters) => repo.getSessionTimelineSessionById(5, [2], undefined, filters, 10)],
+    ];
+
+    it.each(filtered)('%s leaves blocked books out in SQL, and adds nothing without rules', async (_name, scopes, run) => {
+      const { calls, repo } = capturingRepo();
+
+      await run(repo, rules);
+      await run(repo, undefined);
+
+      expect(calls[0]!.text.match(EXCLUDES)).toHaveLength(scopes * 2);
+      expect(calls[0]!.params).toEqual(expect.arrayContaining([5, 2, 901, 902]));
+      expect(calls[1]!.text).not.toMatch(EXCLUDES);
+    });
+
+    it('getSummary leaves blocked books out of its counts and of the mean progress', async () => {
+      const { calls, repo } = capturingRepo();
+
+      await repo.getSummary(5, [2], undefined, rules);
+      await repo.getSummary(5, [2], undefined, undefined);
+
+      expect(calls.map(({ text }) => text.match(EXCLUDES)?.length ?? 0)).toEqual([2, 2, 0, 0]);
+    });
+
+    it('marks the sessions of blocked books instead of leaving them out of a page', async () => {
+      const { calls, repo } = capturingRepo();
+
+      await repo.getActivitySessionPage(5, [2], since, until, 0, 100, rules);
+      await repo.getActivitySessionPage(5, [2], since, until, 0, 100);
+
+      const [marked, plain] = calls.map(({ text }) => text.split(' from "reading_sessions"'));
+      expect(marked![0]).toMatch(/, not \(\(?not exists \(select 1 from "book_tags"/);
+      expect(marked!.slice(1).join()).not.toMatch(EXCLUDES);
+      expect(plain![0]).toMatch(/, false$/);
     });
   });
 

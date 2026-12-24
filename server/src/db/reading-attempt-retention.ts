@@ -48,7 +48,10 @@ export async function retainFinishedReads(db: Executor, booksFilter: SQL): Promi
  *
  * KOReader sessions still go with their file: they are re-derived from the device's page
  * statistics, and their ids name the file, so a kept copy would be counted twice if the file
- * came back. Call it in the same transaction as the delete, before it.
+ * came back. One its reader changed stays: nothing can derive the change again, and the span it
+ * was first recorded over is left out whenever the book's history is derived.
+ *
+ * Call it in the same transaction as the delete, before it.
  */
 export async function retainFileReadingSessions(db: Executor, filesFilter: SQL): Promise<void> {
   await db.execute(sql`
@@ -57,7 +60,7 @@ export async function retainFileReadingSessions(db: Executor, filesFilter: SQL):
         file_format_snapshot = nullif(${schema.bookFiles.format}, '')
     from ${schema.bookFiles}
     where ${schema.readingSessions.bookFileId} = ${schema.bookFiles.id}
-      and ${schema.readingSessions.source} is distinct from 'koreader'
+      and (${schema.readingSessions.source} is distinct from 'koreader' or ${schema.readingSessions.editedAt} is not null)
       and ${filesFilter}
   `);
 }

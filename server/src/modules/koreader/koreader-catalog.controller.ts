@@ -30,6 +30,7 @@ import {
   KoreaderCatalogBooksSearchDto,
   KoreaderCatalogDashboardQueryDto,
   KoreaderCatalogDashboardSectionQueryDto,
+  KoreaderCatalogDeviceBooksDto,
   KoreaderCatalogManifestQueryDto,
   KoreaderCatalogSectionQueryDto,
   KoreaderCatalogSetRatingDto,
@@ -88,6 +89,13 @@ export class KoreaderCatalogController {
   @Header('Cache-Control', 'no-store')
   booksQuery(@CurrentUser() user: RequestUser, @Body() body: KoreaderCatalogBooksSearchDto) {
     return this.catalogService.getBooksPage(user, body);
+  }
+
+  @Post('books/device')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  deviceBooks(@CurrentUser() user: RequestUser, @Body() body: KoreaderCatalogDeviceBooksDto) {
+    return this.catalogService.getDeviceBooks(user, body.ids);
   }
 
   @Get('manifest')

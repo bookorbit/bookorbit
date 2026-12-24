@@ -12,6 +12,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { SelfWriteRegistryModule } from '../../common/self-write-registry.module';
 
 import { LibraryModule } from '../library/library.module';
+import { BookListingRegistry } from './book-listing.registry';
 import { BookQueryBuilder } from './book-query-builder.service';
 import { BookReadService } from './book-read.service';
 import { BookSortBuilder } from './book-sort-builder.service';
@@ -59,6 +60,7 @@ describe('BookModule', () => {
       BookJobSubjects,
       BookJobSubjectsRepository,
       BookLinkMembersRepository,
+      BookListingRegistry,
       BookReadService,
       BookSortBuilder,
       BookQueryBuilder,
@@ -79,6 +81,7 @@ describe('BookModule', () => {
     expect(Reflect.getMetadata('exports', BookModule)).toEqual([
       BookService,
       BookJobSubjects,
+      BookListingRegistry,
       BookReadService,
       BookQueryBuilder,
       AudiolessEpubService,

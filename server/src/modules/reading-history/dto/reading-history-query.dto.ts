@@ -3,7 +3,9 @@ import { IsArray, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, Valida
 import type { ReadingAttemptOutcome, ReadingHistorySort } from '@bookorbit/types';
 import { PERSONAL_RATING_VALUES, READING_ATTEMPT_OUTCOMES, READING_HISTORY_PAGE_SIZE_MAX, READING_HISTORY_SORTS } from '@bookorbit/types';
 
-/** A period: a calendar year, optionally narrowed to one of its quarters. Neither means all time. */
+const MAX_ID = 2_147_483_647;
+
+/** A period, and one library when asked: a calendar year, optionally narrowed to one of its quarters. Neither means all time. */
 export class ReadingHistoryPeriodQueryDto {
   @IsOptional()
   @Type(() => Number)
@@ -18,6 +20,13 @@ export class ReadingHistoryPeriodQueryDto {
   @Min(1)
   @Max(4)
   quarter?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_ID)
+  libraryId?: number;
 }
 
 export class ReadingHistoryQueryDto extends ReadingHistoryPeriodQueryDto {

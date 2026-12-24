@@ -11,11 +11,13 @@ function makeController() {
     createHistorical: vi.fn().mockResolvedValue({ id: 1 }),
     update: vi.fn().mockResolvedValue({ id: 1 }),
     delete: vi.fn().mockResolvedValue(undefined),
+    mergeWithPrevious: vi.fn().mockResolvedValue(null),
   };
   const books = {
     verifyBookAccess: vi.fn().mockResolvedValue(undefined),
     clearBookProgressForReread: vi.fn().mockResolvedValue(undefined),
     setReadStatus: vi.fn().mockResolvedValue({ status: 'rereading' }),
+    bulkSetRating: vi.fn().mockResolvedValue(undefined),
   };
   return { controller: new ReadingAttemptController(attempts as never, books as never), attempts, books };
 }
@@ -48,6 +50,22 @@ describe('ReadingAttemptController', () => {
     expect(attempts.delete).toHaveBeenCalledWith(7, 10, 4);
   });
 
+  it('merges only after checking access, and leaves the book rating alone when nothing was taken over', async () => {
+    const { controller, attempts, books } = makeController();
+    await controller.merge(10, 4, { previousAttemptId: 3 }, user);
+    expect(attempts.mergeWithPrevious).toHaveBeenCalledWith(7, 10, 4, 3);
+    expect(books.verifyBookAccess.mock.invocationCallOrder[0]).toBeLessThan(attempts.mergeWithPrevious.mock.invocationCallOrder[0]!);
+    expect(books.bulkSetRating).not.toHaveBeenCalled();
+  });
+
+  it('rates the book with the stars its latest read took over', async () => {
+    const { controller, attempts, books } = makeController();
+    const cawpile = { variant: 'fiction', scores: {} };
+    attempts.mergeWithPrevious.mockResolvedValueOnce({ rating: 4.5, cawpile });
+    await controller.merge(10, 4, { previousAttemptId: 3 }, user);
+    expect(books.bulkSetRating).toHaveBeenCalledWith([10], 4.5, user, cawpile);
+  });
+
   // Every route here is scoped by user.id, so none takes a permission. Gating only start-reread and
   // delete left the controller contradicting itself: an attempt could be created and edited without
   // library_edit_metadata, but neither started nor removed.
@@ -57,6 +75,7 @@ describe('ReadingAttemptController', () => {
       ReadingAttemptController.prototype.create,
       ReadingAttemptController.prototype.startReread,
       ReadingAttemptController.prototype.update,
+      ReadingAttemptController.prototype.merge,
       ReadingAttemptController.prototype.delete,
     ];
 

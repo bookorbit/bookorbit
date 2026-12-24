@@ -2,23 +2,29 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, Plus, RotateCcw, SlidersHorizontal } from '@lucide/vue'
-import { SCROLLER_TYPE, type DashboardShelfType, type SmartScope } from '@bookorbit/types'
+import type { DashboardShelfType } from '@bookorbit/types'
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useDashboardLabels } from '../../composables/useDashboardLabels'
+import type { ListShelfType, ShelfList } from '../../lib/list-shelf'
 import { SHELF_ICONS } from '../../lib/shelf-icons'
 import { WIDGET_ACTION, WIDGET_MAIN_ACTION } from '../../lib/widget-actions'
 import { WIDGET_ICONS } from '../../lib/widget-icons'
 import type { DashboardWidgetType } from '../../lib/widget-lineup'
 
 /** What can still go on the page. */
-export type SpareBlock =
-  { kind: 'card'; type: DashboardWidgetType } | { kind: 'shelf'; type: DashboardShelfType; smartScope?: { id: number; name: string } }
+export type SpareBlock = { kind: 'card'; type: DashboardWidgetType } | { kind: 'shelf'; type: DashboardShelfType; list?: ShelfList }
+
+/** The lists of one type that have no shelf yet. */
+export interface SpareLists {
+  type: ListShelfType
+  lists: readonly ShelfList[]
+}
 
 const props = defineProps<{
   cards: readonly DashboardWidgetType[]
   shelves: readonly DashboardShelfType[]
-  smartScopes: readonly SmartScope[]
+  lists: readonly SpareLists[]
   /** No more shelves fit. */
   isFull: boolean
   saving: boolean
@@ -47,14 +53,14 @@ const tiles = computed(() => [
     disabled: props.isFull && type !== 'discovery',
   })),
 ])
-const isComplete = computed(() => tiles.value.length === 0 && props.smartScopes.length === 0)
+const isComplete = computed(() => tiles.value.length === 0 && props.lists.length === 0)
 
 function add(block: SpareBlock) {
   emit('add', block)
 }
 
-function addSmartScope(smartScope: SmartScope) {
-  emit('add', { kind: 'shelf', type: SCROLLER_TYPE.SMART_SCOPE, smartScope: { id: smartScope.id, name: smartScope.name } })
+function addList(type: ListShelfType, { id, name }: ShelfList) {
+  emit('add', { kind: 'shelf', type, list: { id, name } })
 }
 
 function grab(event: PointerEvent, block: SpareBlock) {
@@ -126,7 +132,7 @@ function handleDone() {
             <Plus :size="16" class="shrink-0 text-muted-foreground group-hover/tile:text-foreground" aria-hidden="true" />
           </button>
         </li>
-        <li v-if="smartScopes.length > 0" class="shrink-0 snap-start">
+        <li v-for="{ type, lists: choices } in lists" :key="type" class="shrink-0 snap-start">
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <button
@@ -135,19 +141,17 @@ function handleDone() {
                 :title="isFull ? t('dashboard.arrange.full') : undefined"
                 :disabled="isFull"
               >
-                <component :is="SHELF_ICONS['smart-scope']" :size="18" class="shrink-0 text-primary" aria-hidden="true" />
+                <component :is="SHELF_ICONS[type]" :size="18" class="shrink-0 text-primary" aria-hidden="true" />
                 <span class="min-w-0 flex-1">
-                  <span class="block truncate text-[13.5px] leading-tight font-semibold">{{ shelfTypeName('smart-scope') }}</span>
-                  <span class="mt-0.5 line-clamp-2 text-xs leading-[1.25] text-muted-foreground max-sm:hidden">{{
-                    shelfDescription('smart-scope')
-                  }}</span>
+                  <span class="block truncate text-[13.5px] leading-tight font-semibold">{{ shelfTypeName(type) }}</span>
+                  <span class="mt-0.5 line-clamp-2 text-xs leading-[1.25] text-muted-foreground max-sm:hidden">{{ shelfDescription(type) }}</span>
                 </span>
                 <ChevronDown :size="16" class="shrink-0 text-muted-foreground group-hover/tile:text-foreground" aria-hidden="true" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" class="max-h-72 w-60 overflow-y-auto">
-              <DropdownMenuItem v-for="smartScope in smartScopes" :key="smartScope.id" @select="addSmartScope(smartScope)">
-                <span class="truncate">{{ smartScope.name }}</span>
+              <DropdownMenuItem v-for="list in choices" :key="list.id" @select="addList(type, list)">
+                <span class="truncate">{{ list.name }}</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

@@ -10,12 +10,13 @@ package.loaded["ui/widget/container/inputcontainer"] = { extend = function(_, va
 package.loaded["ui/widget/verticalspan"] = { extend = function(_, value) return value end }
 package.loaded["bookorbit_board_metrics"] = { INK = {} }
 local builds, paints = 0, 0
-package.loaded["bookorbit_board_data"] = { build = function() builds = builds + 1; return { clock = "12:01" } end }
+local online = true
+package.loaded["bookorbit_board_data"] = { build = function() builds = builds + 1; return { clock = "12:01", online = online } end }
 package.loaded["bookorbit_board_ui"] = { collectHits = function(build) return build(), { { action = "header" } } end }
 package.loaded["ui/uimanager"] = { setDirty = function() paints = paints + 1 end }
 local Board = require("bookorbit_catalog_board")
 local old_header = { dimen = { x = 0 }, hits = { "edit-done" } }
-local catalog = setmetatable({ board_edit = {}, _board_ctx = {}, _board_header = old_header,
+local catalog = setmetatable({ board_edit = {}, _board_ctx = { d = { online = true } }, _board_header = old_header,
     _board_geometry = { w = 600, cols = 4 }, _board_tiles = {}, current_context = {} }, { __index = Board })
 function catalog:boardPageNames() return { "Home" } end
 function catalog:boardPage() return 1 end
@@ -26,6 +27,12 @@ assert(old_header.hits[1] == "edit-done", "Done click target survives clock tick
 catalog.board_edit = nil
 catalog:boardRefreshClock()
 assert(builds == 1 and paints == 1 and old_header[1] == "12:01", "normal header continues updating each minute")
+local redrawn = {}
+function catalog:updateItems(select_number, no_recalculate) table.insert(redrawn, tostring(select_number) .. tostring(no_recalculate)) end
+online = false
+catalog:boardRefreshClock()
+assert(paints == 1 and redrawn[1] == "niltrue", "a Home whose connection has changed is drawn whole, not only its header")
+online = true
 local brightness, warmth = 50, 50
 local power = {
     frontlightIntensity = function() return brightness end,

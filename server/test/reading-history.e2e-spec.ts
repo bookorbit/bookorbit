@@ -202,6 +202,22 @@ describe('Reading history (docker e2e)', { timeout: TIMEOUT }, () => {
     expect((await get<ReadingHistoryPage>(reader.token, `/reading-history?bookId=${comfort}`)).body.total).toBe(3);
   });
 
+  it('narrows the list and the summary to one library, and to nothing for one the reader cannot open', async () => {
+    const all = (await get<ReadingHistoryPage>(reader.token, '/reading-history?year=2026')).body;
+    const other = await seedLibrary(ctx.db, { rootPath: `${E2E_ROOT}/other`, mode: 'book_per_file', watch: false });
+    expect((await get<ReadingHistoryPage>(reader.token, `/reading-history?year=2026&libraryId=${libraryId}`)).body.total).toBe(all.total);
+    expect((await get<ReadingHistoryPage>(reader.token, `/reading-history?year=2026&libraryId=${other.libraryId}`)).body).toMatchObject({
+      total: 0,
+      items: [],
+    });
+
+    const summaryOf = async (id: number) =>
+      (await get<ReadingHistorySummary>(reader.token, `/reading-history/summary?year=2026&libraryId=${id}`)).body;
+    expect(await summaryOf(libraryId)).toMatchObject({ reads: 3, pages: 900 });
+    expect(await summaryOf(other.libraryId)).toMatchObject({ reads: 0, pages: 0, seconds: 0, years: [], goal: null });
+    expect((await get(reader.token, '/reading-history?libraryId=0')).status).toBe(400);
+  });
+
   it('summarises the year: reads, books, rereads, pages, and what was left out', async () => {
     const { body } = await get<ReadingHistorySummary>(reader.token, '/reading-history/summary?year=2026');
     expect(body).toMatchObject({ reads: 3, books: 2, rereads: 2, pages: 900, notCounted: 1, undatedReads: 1 });
@@ -457,7 +473,7 @@ describe('Reading history (docker e2e)', { timeout: TIMEOUT }, () => {
 
     const timeline = await ctx.app
       .get(UserStatisticsRepository)
-      .getSessionTimelineItems(reader.id, null, undefined, new Date('2026-06-01T00:00:00Z'), new Date('2026-06-05T00:00:00Z'));
+      .getSessionTimelineItems(reader.id, null, undefined, undefined, new Date('2026-06-01T00:00:00Z'), new Date('2026-06-05T00:00:00Z'));
     expect(timeline.filter((item) => item.bookId === bookId).map((item) => item.bookFormat)).toEqual(['epub', 'pdf']);
 
     // 5% of 320 pages: the kept session still counts toward page achievements.

@@ -920,6 +920,11 @@
         "title": "Reading Preferences",
         "timezoneHint": "Timezone is used for time-sensitive achievements like Early Bird and All-nighter.",
         "timezone": "Timezone",
+        "clock": "Clock",
+        "clockHint": "How times are written across the web app. Automatic follows the interface language.",
+        "clockAutomatic": "Automatic",
+        "clock12Hour": "12-hour",
+        "clock24Hour": "24-hour",
         "save": "Save preferences",
         "enableAchievements": "Enable achievements",
         "enableAchievementsHint": "Track achievement progress and show achievement-related interface. Manage achievement notifications separately in Notifications.",
@@ -2149,6 +2154,22 @@
           "maxWordsBrief": "Longer books aren't built.",
           "concurrentBuilds": "Builds at once",
           "concurrentBuildsBrief": "Further builds wait their turn.",
+          "hours": {
+            "label": "When builds may run",
+            "brief": "Outside these hours builds wait in the queue, and one in progress stops and carries on later.",
+            "any": "At any time",
+            "limited": "Only between set hours",
+            "between": "Between",
+            "and": "and",
+            "from": "Builds may start from",
+            "to": "Builds stop at",
+            "serverTime": "In the server's time ({zone}). May run past midnight.",
+            "line": "Builds run from {from} to {to}",
+            "errors": {
+              "missing": "Enter both times.",
+              "same": "Enter two different times."
+            }
+          },
           "readerMonthlyBudget": "Each reader, per month (dollars)",
           "readerMonthlyBudgetBrief": "Applies when the model has prices. Empty for no limit.",
           "readerRequestsPerMonth": "Each reader, answers per month",
@@ -5234,6 +5255,7 @@
           "minScoreShort": "Nothing below this is downloaded unattended.",
           "autoRetryShort": "A failed download falls through to the runner-up.",
           "maxAttemptsShort": "The first attempt and every retry count towards this.",
+          "holdForNarratorShort": "Waits for a manual pick when the request names no narrator.",
           "verificationShort": "Below this, the file waits in the Library Dock for review.",
           "loading": "Loading the automation settings...",
           "loadFailed": "Could not load the automation settings",
@@ -5250,6 +5272,8 @@
           "minScoreHintV2": "A release scoring below this is never downloaded automatically. Scores run to 100. Title and author relevance contributes most, followed by format and plausible file size, with swarm health and freeleech used when a source provides them. If nothing scores high enough, the request waits for someone to pick a release by hand and says why it stopped.",
           "autoRetry": "Try the next release after a failure",
           "autoRetryHint": "When an automatic download fails, the next-best release is tried instead of giving up. This covers a source refusing to hand the file over and a download that dies partway through. It only applies to releases BookOrbit chose itself: one an approver picked by hand stays failed and waits for them.",
+          "holdForNarrator": "Hold audiobooks with several narrators",
+          "holdForNarratorHint": "Popular audiobooks often have several recordings, and the score cannot tell them apart. With this on, an audiobook request that names no narrator waits for a release picked by hand when the releases good enough to download name different narrators. Releases that share a narrator count as one recording, and releases that name nobody are not counted. A request that names a narrator never waits for this: it only takes a release that names them.",
           "maxAttempts": "Attempts per request",
           "maxAttemptsHint": "Every release BookOrbit sends to a download client for this request counts towards this limit: the first automatic attempt, anything tried after a source turned one down, and anything tried after a download failed. Set it to 1 to stop after the first attempt.",
           "autoSearch": "Keep looking for requests nothing was found for",
@@ -10154,6 +10178,11 @@
           "deleteAria": "Delete this attempt",
           "cancelDeleteAria": "Cancel deleting this attempt",
           "confirmDeleteAria": "Confirm deleting this attempt",
+          "mergeAria": "Merge with the previous attempt",
+          "mergePrompt": "Merge attempt {later} with attempt {earlier}?",
+          "mergeHint": "One attempt remains, with the sessions of both. It starts when attempt {earlier} did and keeps the outcome of attempt {later}. This cannot be undone.",
+          "mergeConfirm": "Merge",
+          "mergeFailed": "The attempts could not be merged. Check the list and try again.",
           "empty": "No attempts recorded",
           "emptyHint": "Start a reread, or add an attempt you finished before this library existed."
         },
@@ -10326,8 +10355,10 @@
           "confirmDeleteAria": "Confirm delete session",
           "deleteAria": "Delete session",
           "loadMore": "Load more",
-          "showing": "Showing {shown} of {total} sessions"
-        }
+          "showing": "Showing {shown} of {total} sessions",
+          "editAria": "Edit session"
+        },
+        "openTimeline": "Timeline"
       },
       "richDescription": {
         "linkProtocolError": "Use http, https, or mailto.",
@@ -10402,6 +10433,7 @@
           "offerClose": "Text differs a little",
           "queued": "Queued",
           "queuedAhead": "{count, plural, one {Queued · # book ahead} other {Queued · # books ahead}}",
+          "queuedUntil": "Waiting until {time}",
           "updateQueued": "Ready · update queued",
           "rebuildQueued": "Ready · rebuild queued",
           "building": "Building · {percent}",
@@ -10472,6 +10504,7 @@
         "estimateNoTime": "The time shows after the first finished build.",
         "checking": "Checking this book",
         "waiting": "Story guide waiting to start",
+        "waitingForHours": "This server builds story guides only at set hours. This one waits until {time}.",
         "ahead": "{count, plural, one {# book ahead} other {# books ahead}}",
         "minutesLeft": "{count, plural, one {About # minute left} other {About # minutes left}}",
         "updating": "Updating the story guide",
@@ -12059,12 +12092,18 @@
       "joinRequest": "Add me too",
       "submitted": "Request submitted",
       "joinedExisting": "Added you to the existing request",
+      "joinedOtherNarrator": "Added you to the existing audiobook request, which asks for {narrator}",
+      "joinedAnyNarrator": "Added you to the existing audiobook request, which takes any narrator",
       "submitFailed": "Could not submit that request",
       "alreadyInLibrary": "Already in your library",
       "alreadyRequested": "Already requested by someone else",
       "alreadyRequestedByYou": "You already requested this",
       "preferredFormatsLabel": "Preferred formats",
       "preferredFormatsHint": "Releases in these formats are ranked higher. Other formats are still offered.",
+      "narratorLabel": "Narrator",
+      "narratorAny": "Any narrator",
+      "narratorHint": "When set, automatic downloads only take a release that names this narrator.",
+      "narratorSuggestions": "Narrators named in the results",
       "noteLabel": "Note for the approver",
       "notePlaceholder": "Anything worth knowing about this request",
       "moreOptions": "More options",
@@ -12138,6 +12177,8 @@
       "keepDestination": "Keep the saved destination",
       "destinationFolderLabel": "Destination folder",
       "languageLabel": "Language asked for",
+      "narrator": "Narrator",
+      "narratorLabel": "Narrator asked for",
       "languageAny": "Any language",
       "destinationRequired": "Approving files the book into a library, so pick one before you approve.",
       "fulfilTitle": "Close this request",
@@ -12292,6 +12333,7 @@
       "bulkDismissFailed": "Could not hide the selected requests",
       "selectUnitFailed": "That book could not be imported.",
       "languageChangeFailed": "Could not change the request language",
+      "narratorChangeFailed": "Could not change the narrator asked for",
       "leaveFailed": "That request could not be left",
       "bulkRejectFailed": "That selection could not be rejected",
       "discardImportFailed": "That import could not be discarded",
@@ -12580,6 +12622,7 @@
       "alreadyGrabbed": "Already snatched",
       "narrator": "Narrator",
       "narratedBy": "Narrated by {names}",
+      "narratorAsked": "Narrator asked for: {name}",
       "moreNarrators": "+{count}",
       "series": "Series",
       "seriesBook": "Book {position} of {name}",
@@ -12812,6 +12855,8 @@
       "NO_SOURCES_ENABLED": "Every search source is switched off, so nothing was searched for this request",
       "MEDIUM_UNCOVERED": "No enabled search source carries this kind of book, so nothing was searched for this request",
       "PROFILE_EXCLUDED_ALL": "No release matched the profile for this medium, so this one needs a release picked by hand",
+      "NARRATOR_NOT_FOUND": "No release good enough to grab names {narrator} as the narrator, so this one needs a release picked by hand",
+      "NARRATOR_UNDECIDED": "Found {count, plural, one {# recording} other {# recordings}} with different narrators, so this one needs a release picked by hand",
       "ALL_TRIED": "Every release good enough to grab has already been tried, so this one needs a release picked by hand",
       "BELOW_SCORE_FLOOR": "No release scored {floor} or better, so this one needs a release picked by hand",
       "ALL_BLOCKED": "Every release good enough to grab was ruled out by an earlier failure, so this one needs a release picked by hand",
@@ -13474,7 +13519,8 @@
       "surfaceOpacity": "Surface opacity",
       "surfaceOpacityValue": "{value}%",
       "surfaceBrightnessValue": "{value}%",
-      "readingHistory": "History"
+      "readingHistory": "History",
+      "readingTimeline": "Timeline"
     },
     "sidebar": {
       "dashboard": "Dashboard",
@@ -13928,6 +13974,7 @@
         "upNextInSeries": "No next-in-series picks yet. Finish a volume to surface the next one.",
         "recentlyAdded": "No books in your library yet.",
         "smartScope": "No books match this smartScope.",
+        "collection": "This collection has no books to show.",
         "default": "No books found."
       }
     },
@@ -13967,7 +14014,8 @@
         "wantToRead": "Want to Read",
         "upNextInSeries": "Up Next in Series",
         "random": "Discover Something New",
-        "smartScope": "Smart Scope"
+        "smartScope": "Smart Scope",
+        "collection": "Collection"
       },
       "shelfLayout": {
         "title": "Shelf layout",
@@ -13999,7 +14047,8 @@
         "wantToRead": "The books you marked to read.",
         "upNextInSeries": "The next book of each series you are in.",
         "random": "A random pick from your libraries.",
-        "smartScope": "The books one of your Smart Scopes finds."
+        "smartScope": "The books one of your Smart Scopes finds.",
+        "collection": "The books of a collection, in its order."
       }
     },
     "welcome": {
@@ -17106,7 +17155,9 @@
       "listView": "List view",
       "coversView": "Covers view",
       "oneBook": "One book",
-      "clearBook": "Show every book, not only {title}"
+      "clearBook": "Show every book, not only {title}",
+      "library": "Library",
+      "allLibraries": "All libraries"
     },
     "month": {
       "undated": "No finish date",
@@ -17152,7 +17203,8 @@
       "journal": "Journal",
       "thisRead": "This read",
       "allHighlights": "{count, plural, one {The highlight from this read} other {All # highlights from this read}}",
-      "readingLog": "Reading log"
+      "readingLog": "Reading log",
+      "timeline": "Timeline"
     },
     "personalReview": {
       "loading": "Loading personal review",
@@ -17321,6 +17373,250 @@
       "goalReads": "See {count, plural, one {the # read} other {all # reads}}",
       "bookReads": "See every read in History",
       "chartHint": "Select a month to see its reads in History"
+    }
+  },
+  "readingSession": {
+    "form": {
+      "addTitle": "Add session",
+      "editTitle": "Edit session",
+      "add": "Add",
+      "date": "Date",
+      "timeSpent": "Time spent",
+      "hours": "Hours",
+      "minutes": "Minutes",
+      "hoursShort": "h",
+      "minutesShort": "m",
+      "ends": "Ends",
+      "progress": "Progress at the end",
+      "progressAs": "Progress as",
+      "percent": "Percent",
+      "page": "Page",
+      "of": "of",
+      "pages": "Pages in this copy",
+      "progressNote": "Does not mark the book finished or move the reading position.",
+      "pageNote": "Used for this session only. The book keeps its own page count.",
+      "deviceNote": "Came from {device}. This change stays, even when the device syncs again."
+    },
+    "book": {
+      "label": "Book",
+      "recent": "Read lately",
+      "change": "Change book"
+    },
+    "errors": {
+      "date": "Pick a valid date and time.",
+      "future": "A session cannot start in the future.",
+      "duration": "Time spent must be between 1 minute and {hours} hours.",
+      "progress": "Progress must be between 0 and 100.",
+      "page": "The page must be between 0 and the number of pages."
+    },
+    "failed": {
+      "add": "The session could not be added. Try again.",
+      "edit": "The session could not be changed. Try again.",
+      "move": "The sitting could not be moved. Try again.",
+      "delete": "The sitting could not be deleted. Try again."
+    }
+  },
+  "readingTimeline": {
+    "title": "Timeline",
+    "listLabel": "Every reading day",
+    "retry": "Try again",
+    "toolbar": {
+      "search": "Search books",
+      "searchLabel": "Search titles and authors",
+      "clearSearch": "Clear search",
+      "filters": "Filters",
+      "medium": "Reading or listening",
+      "allMediums": "All",
+      "library": "Library",
+      "allLibraries": "All libraries",
+      "device": "Device",
+      "allDevices": "All devices",
+      "order": "Order",
+      "newest": "Newest first",
+      "oldest": "Oldest first",
+      "oneBook": "One book",
+      "clearBook": "Show every book, not only {title}"
+    },
+    "medium": {
+      "reading": "Read",
+      "listening": "Listened"
+    },
+    "hidden": {
+      "medium": "Finished books, achievements, highlights and journal entries are hidden while filtering by reading or listening.",
+      "device": "Finished books, achievements, highlights and journal entries are hidden while filtering by device.",
+      "both": "Finished books, achievements, highlights and journal entries are hidden while filtering by device and by reading or listening."
+    },
+    "month": {
+      "daysRead": "{count, plural, one {# day read} other {# days read}}",
+      "finished": "{count} finished"
+    },
+    "day": {
+      "today": "Today, {date}",
+      "yesterday": "Yesterday, {date}",
+      "noTime": "No reading time",
+      "failed": "This day could not be loaded.",
+      "add": "Add a session on {date}"
+    },
+    "gap": {
+      "days": "{count, plural, one {# day} other {# days}}",
+      "reading": "{days} without reading",
+      "book": "{days} without this book",
+      "match": "{days} without a match",
+      "range": "{from} to {to}"
+    },
+    "row": {
+      "untitled": "Untitled",
+      "clockSpan": "{start} to {end}",
+      "devices": "{count, plural, one {# device} other {# devices}}",
+      "onlyBook": "Only this book",
+      "parts": "Parts of this sitting",
+      "sittings": "{count, plural, one {# sitting} other {# sittings}}",
+      "titleToday": "{time} with this book today, in {sittings}",
+      "titleDay": "{time} with this book that day, in {sittings}",
+      "removedBook": "Reading from a removed book",
+      "journal": "Journal entry",
+      "books": "{count, plural, one {# book} other {# books}}",
+      "move": "Move",
+      "editPart": "Edit {span}"
+    },
+    "progress": {
+      "span": "{from} to {to}",
+      "upTo": "Up to {percent}",
+      "at": "At {percent}",
+      "under": "Under {percent}",
+      "none": "No progress"
+    },
+    "highlights": {
+      "count": "{count, plural, one {# highlight} other {# highlights}}",
+      "inBook": "{highlights} in {title}",
+      "all": "{count, plural, one {Show # highlight} other {Show all # highlights}}",
+      "fewer": "Show fewer",
+      "open": "{count, plural, one {See # highlight in Annotations} other {See all # in Annotations}}",
+      "noText": "Highlight without text"
+    },
+    "milestone": {
+      "started": "Started",
+      "startedAgain": "Started again",
+      "completed": "Finished",
+      "skimmed": "Skimmed",
+      "abandoned": "Abandoned",
+      "completedInDays": "{count, plural, one {Finished in one day} other {Finished in # days}}",
+      "skimmedInDays": "{count, plural, one {Skimmed in one day} other {Skimmed in # days}}",
+      "abandonedInDays": "{count, plural, one {Abandoned in one day} other {Abandoned after # days}}",
+      "inDays": "{count, plural, one {in one day} other {in # days}}",
+      "stars": "stars",
+      "line": {
+        "started": "Started {title}",
+        "startedAgain": "Started {title} again",
+        "completed": "Finished {title}",
+        "skimmed": "Skimmed {title}",
+        "abandoned": "Abandoned {title}"
+      }
+    },
+    "story": {
+      "completed": "{count, plural, one {Started {start}, finished {end}, # day} other {Started {start}, finished {end}, # days}}",
+      "skimmed": "{count, plural, one {Started {start}, skimmed {end}, # day} other {Started {start}, skimmed {end}, # days}}",
+      "abandoned": "{count, plural, one {Started {start}, abandoned {end}, # day} other {Started {start}, abandoned {end}, # days}}",
+      "completedSameDay": "Started and finished this day",
+      "skimmedSameDay": "Started and skimmed this day",
+      "abandonedSameDay": "Started and abandoned this day"
+    },
+    "more": {
+      "show": "Show {sittings}",
+      "showFinished": "Show {sittings}, {count} finished",
+      "sittings": "{count, plural, one {# more sitting} other {# more sittings}}",
+      "fewer": "Show fewer"
+    },
+    "brief": {
+      "also": "Also opened {books} briefly",
+      "only": "Opened {books} briefly",
+      "once": "Opened briefly",
+      "again": "Opened briefly {times}",
+      "times": "{count, plural, one {# time} other {# times}}",
+      "delete": "Delete the brief sitting with {title}"
+    },
+    "achievements": {
+      "earned": "Earned {name}",
+      "count": "{count, plural, one {# achievement} other {# achievements}}"
+    },
+    "calendar": {
+      "label": "Reading calendar",
+      "less": "Less",
+      "more": "More",
+      "nothing": "{date}: nothing",
+      "noTime": "{date}: no reading time",
+      "day": "{date}: {time}",
+      "olderYear": "Previous year",
+      "newerYear": "Next year",
+      "olderMonth": "Previous month",
+      "newerMonth": "Next month",
+      "emptyMonth": "Nothing read"
+    },
+    "summary": {
+      "time": "Time",
+      "daysRead": "{count, plural, one {Day read} other {Days read}}",
+      "books": "{count, plural, one {Book} other {Books}}",
+      "finished": "Finished",
+      "highlights": "{count, plural, one {Highlight} other {Highlights}}",
+      "longest": "Longest",
+      "longestOn": "Longest, {date}"
+    },
+    "zone": {
+      "title": "Days are counted in UTC.",
+      "body": "This browser is in {city}. Using that zone also moves days in Statistics and the streak.",
+      "use": "Use {city}",
+      "dismiss": "Not now",
+      "failed": "The time zone could not be saved."
+    },
+    "empty": {
+      "title": "Nothing here yet",
+      "body": "Days show up as soon as something is read, on the web, in the apps or on an e-reader.",
+      "byHand": "Past reading can be added by hand."
+    },
+    "noMatch": {
+      "title": "No days match",
+      "body": "Try another word, or clear the filters to see every day again.",
+      "clear": "Clear filters"
+    },
+    "error": {
+      "title": "The timeline could not be loaded",
+      "body": "The server did not answer. Nothing is lost."
+    },
+    "end": {
+      "newest": "The first recorded day.",
+      "oldest": "The latest recorded day."
+    },
+    "move": {
+      "title": "Move sitting",
+      "submit": "Move",
+      "startsAt": "Starts at",
+      "facts": "{time}, {span}. The time spent stays the same.",
+      "factsParts": "{count, plural, one {{time} in # part, {span}. The time spent stays the same.} other {{time} in # parts, {span}. The time spent stays the same.}}",
+      "midnight": "This sitting crosses midnight, so both days change."
+    },
+    "delete": {
+      "title": "Delete sitting?",
+      "facts": "{span} on {date}, {time}.",
+      "factsParts": "{count, plural, one {{span} on {date}, {time} in # part.} other {{span} on {date}, {time} in # parts.}}",
+      "effect": "It also leaves Statistics and the streak. This cannot be undone.",
+      "midnight": "It crosses midnight, so both days change."
+    },
+    "saved": {
+      "add": "Session added",
+      "edit": "Session changed",
+      "move": "Sitting moved",
+      "delete": "Sitting deleted"
+    },
+    "export": {
+      "title": "Export",
+      "format": "Format",
+      "submit": "Export",
+      "facts": "{count, plural, one {# day, one line per session. Up to {max} lines.} other {# days, one line per session. Up to {max} lines.}}",
+      "factsFiltered": "{count, plural, one {# day with the current filters, one line per session. Up to {max} lines.} other {# days with the current filters, one line per session. Up to {max} lines.}}",
+      "preparing": "Preparing day {done} of {total}",
+      "saved": "{count, plural, one {Exported # session} other {Exported # sessions}}",
+      "cut": "The file holds the first {max} sessions. Filter the days to export the rest.",
+      "failed": "The days could not be exported. Try again."
     }
   },
   "scanner": {
@@ -18516,7 +18812,8 @@
         "gain": "+{value}%",
         "inSittings": "{sessions} in {sittings}",
         "sittingCount": "{count, plural, one {# sitting} other {# sittings}}",
-        "empty": "Nothing was read on this day."
+        "empty": "Nothing was read on this day.",
+        "timeline": "Open in Timeline"
       }
     }
   },
@@ -19817,6 +20114,8 @@
         "label": "Story guide",
         "next": "Next in story guides",
         "position": "#{position} in story guides",
+        "nextAt": "Next in story guides, at {time}",
+        "positionFrom": "#{position} in story guides, from {time}",
         "completed": "Story guide ready."
       },
       "read-along": {
@@ -20096,6 +20395,7 @@
     "tts": "Text-to-Speech",
     "chapterHealth": "Chapter Health",
     "readingHistory": "Reading History",
+    "readingTimeline": "Timeline",
     "aiActivity": "AI activity",
     "aiStoryGuides": "Story guides",
     "jobs": "Jobs",

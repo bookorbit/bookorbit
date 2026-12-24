@@ -1,7 +1,7 @@
 {
-  "totalRoutes": 826,
+  "totalRoutes": 835,
   "byPermission": {
-    "(none)": 303,
+    "(none)": 311,
     "Permission.ManageMetadataConfig": 52,
     "Permission.EmailSend": 34,
     "Permission.LibraryEditMetadata": 74,
@@ -25,7 +25,7 @@
     "Permission.HardcoverSync": 1,
     "Permission.ReadwiseSync": 1,
     "Permission.StorygraphSync": 1,
-    "Permission.BookRequestAccess": 36,
+    "Permission.BookRequestAccess": 37,
     "Permission.ManageBookRequests": 31,
     "Permission.BookRequestSelfFulfill": 19,
     "Permission.LibraryGenerateReadAloud": 16,

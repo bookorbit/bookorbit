@@ -52,19 +52,22 @@ local function remember(settings, client, body)
 end
 
 function Delivery.refresh(settings, client)
-    local body = client:getDeliverySettings()
-    if not body then return nil, errors.load end
+    local body, err = client:getDeliverySettings()
+    if not body then return nil, errors.load, err end
     if type(body) ~= "table" or not validVariant(body.readAloudDelivery) then return remember(settings, client, body) end
     if body.deviceConfigured == false then
         local legacy = legacyPreference(settings, client)
-        body = client:setDeliverySettings(validVariant(legacy) and legacy or nil, true)
-        if not body then return nil, errors.migrate end
+        body, err = client:setDeliverySettings(validVariant(legacy) and legacy or nil, true)
+        if not body then return nil, errors.migrate, err end
     end
     return remember(settings, client, body)
 end
 
+-- Returns the variant to ask for (nil leaves it to an older server), or nil, a
+-- message and the failed request behind it, if one was.
 function Delivery.resolve(settings, client, override)
-    local supported = client.getPluginVersion and Capabilities.supports(client, "readAloudDeliveryVariants")
+    local supported, unknown
+    if client.getPluginVersion then supported, unknown = Capabilities.supports(client, "readAloudDeliveryVariants") end
     if supported then
         if override then return override end
         if Capabilities.supports(client, "readAloudDeliverySettings") then return Delivery.refresh(settings, client) end
@@ -72,7 +75,7 @@ function Delivery.resolve(settings, client, override)
     end
     local requested = override or Delivery.preference(settings, client)
     if requested == "original" or override then
-        return nil, errors.unsupported
+        return nil, errors.unsupported, unknown
     end
     return nil
 end

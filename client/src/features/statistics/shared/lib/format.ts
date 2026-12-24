@@ -1,5 +1,6 @@
 import { formatDate, formatNumber, formatPercent } from '@/i18n/formatters'
 import { i18n } from '@/i18n'
+import { activeClockFormat, withClockFormat } from '@/i18n/clock-format'
 
 const DAY_MS = 86_400_000
 
@@ -131,14 +132,16 @@ export function weekdayName(dayOfWeek: number, style: 'long' | 'short' = 'long')
   return formatDate(new Date(Date.UTC(2024, 0, 7 + dayOfWeek, 12)), { ...UTC, weekday: style })
 }
 
-/** An hour of the day: 2 PM. */
+/** An hour of the day: 2 PM, or 14:00 for a reader who chose the 24-hour clock, since a bare 14 reads as a count. */
 export function formatHour(hour: number): string {
-  return formatDate(new Date(Date.UTC(2024, 0, 1, hour)), { ...UTC, hour: 'numeric' })
+  const minutes: Intl.DateTimeFormatOptions = activeClockFormat() === '24h' ? { minute: '2-digit' } : {}
+  return formatDate(new Date(Date.UTC(2024, 0, 1, hour)), { ...UTC, hour: 'numeric', ...minutes })
 }
 
-/** An hour for a crowded axis: 2p in English, the locale's own hour elsewhere. */
+/** An hour for a crowded axis: 14 on a chosen 24-hour clock, otherwise 2p in English and the locale's own hour elsewhere. */
 export function formatHourShort(hour: number): string {
-  const parts = new Intl.DateTimeFormat(String(i18n.global.locale.value), { ...UTC, hour: 'numeric' }).formatToParts(
+  if (activeClockFormat() === '24h') return formatNumber(hour, { minimumIntegerDigits: 2 })
+  const parts = new Intl.DateTimeFormat(String(i18n.global.locale.value), withClockFormat({ ...UTC, hour: 'numeric' })).formatToParts(
     new Date(Date.UTC(2024, 0, 1, hour)),
   )
   const period = parts.find((p) => p.type === 'dayPeriod')?.value

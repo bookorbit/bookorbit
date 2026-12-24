@@ -1,6 +1,7 @@
 import type { StoryGuideStatus } from '@bookorbit/types'
 
 import { i18n } from '@/i18n'
+import { buildsStartTime } from '@/features/ai/lib/ai-hours'
 import {
   storyGuideBuiltLine,
   storyGuideEstimateSentence,
@@ -46,7 +47,10 @@ export function storyGuideBuildView(input: {
 
   if (status.job) {
     for (const row of presentation.rows) {
-      if (row.kind === 'waiting') return { kind: 'building', line: t('book.detail.storyGuide.waiting') }
+      if (row.kind === 'waiting') {
+        const time = buildsStartTime(row.startsAt)
+        return { kind: 'building', line: time ? t('book.detail.storyGuide.waitingForHours', { time }) : t('book.detail.storyGuide.waiting') }
+      }
       if (row.kind === 'progress') return { kind: 'building', line: storyGuidePhaseText(row.phase) }
       if (row.kind === 'notice') return { kind: 'building', line: storyGuideNoticeSentence(row.notice) }
     }

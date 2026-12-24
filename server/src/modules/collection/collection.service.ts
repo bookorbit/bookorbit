@@ -1,7 +1,14 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, type SQL } from 'drizzle-orm';
 
-import { normalizeCoverAspectRatio, type BookQuery, type BooksPage, type JumpBucketsQuery, type JumpBucketsResponse } from '@bookorbit/types';
+import {
+  normalizeCoverAspectRatio,
+  type BookQuery,
+  type BooksPage,
+  type JumpBucketsQuery,
+  type JumpBucketsResponse,
+  type SortSpec,
+} from '@bookorbit/types';
 import { BookChangesService } from '../../common/book-changes/book-changes.service';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
@@ -9,6 +16,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { normalizeIconValue } from '../../common/utils/icon-value.utils';
 import type { Collection as CollectionRow } from '../../db/schema/collections';
 import { BookService } from '../book/book.service';
+import type { BookListingQuery, ResolvedBookListing } from '../book/book-listing.registry';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
 import { LibraryService } from '../library/library.service';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_COLLECTION_CREATED } from '../achievement/achievement-events.service';
@@ -20,6 +28,7 @@ import { CollectionRepository } from './collection.repository';
 
 const COLLECTION_NOT_FOUND_MESSAGE = 'Collection not found';
 const COLLECTION_ACCESS_DENIED_MESSAGE = 'No access to this collection';
+const COLLECTION_ORDER: SortSpec[] = [{ field: 'collectionOrder', dir: 'asc' }];
 
 function isUniqueViolation(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -290,21 +299,37 @@ export class CollectionService {
 
   async getBooks(id: number, user: RequestUser, page: number, size: number, collapseSeries?: boolean, q?: string): Promise<BooksPage> {
     return this.queryBooks(id, user, {
-      sort: [{ field: 'collectionOrder', dir: 'asc' }],
+      sort: COLLECTION_ORDER,
       pagination: { page, size },
       ...(collapseSeries ? { collapseSeries: true } : {}),
       ...(q?.trim() ? { q: q.trim() } : {}),
     });
   }
 
-  async queryBooks(id: number, user: RequestUser, query: BookQuery): Promise<BooksPage> {
+  /** The collection's first books in its own order, from the given libraries only: a shelf speaks for no others. */
+  async findShelfBooks(id: number, user: RequestUser, size: number, libraryIds: readonly number[]): Promise<BooksPage> {
+    return this.queryBooks(id, user, { sort: COLLECTION_ORDER, pagination: { page: 0, size } }, libraryIds);
+  }
+
+  /** `findShelfBooks` without the cards, for a caller that loads those of several shelves at once. */
+  async findShelfBookIds(id: number, user: RequestUser, size: number, libraryIds: readonly number[]): Promise<number[]> {
+    const where = await this.buildBooksWhere(id, user, {}, libraryIds);
+    return this.bookService.executeBookIdsQuery(
+      user.id,
+      where,
+      { sort: COLLECTION_ORDER, pagination: { page: 0, size } },
+      { defaultCollectionId: id },
+    );
+  }
+
+  async queryBooks(id: number, user: RequestUser, query: BookQuery, libraryIdsRestriction?: readonly number[]): Promise<BooksPage> {
     const event = 'collection.query_books';
     const startedAt = Date.now();
     this.logger.log(
       `[${event}] [start] collectionId=${id} userId=${user.id} page=${query.pagination.page} size=${query.pagination.size} collapseSeries=${query.collapseSeries ?? false} hasSearch=${!!query.q?.trim()} - query collection books started`,
     );
     try {
-      const where = await this.buildBooksWhere(id, user, query);
+      const where = await this.buildBooksWhere(id, user, query, libraryIdsRestriction);
       const page = await this.bookService.executeBooksQuery(user.id, where, query, { defaultCollectionId: id, viewer: user });
 
       this.logger.log(
@@ -326,9 +351,23 @@ export class CollectionService {
     return this.bookService.executeJumpBucketsQuery(user.id, where, query, timeZone);
   }
 
-  private async buildBooksWhere(id: number, user: RequestUser, query: BookQuery): Promise<SQL | undefined> {
+  /** The books the collection's page lists, for a request that acts on all of them. */
+  async resolveListing(id: number, user: RequestUser, query: BookListingQuery): Promise<ResolvedBookListing | null> {
+    const where = await this.buildBooksWhere(id, user, query);
+    return where ? { where, sort: query.sort, defaultCollectionId: id } : null;
+  }
+
+  private async buildBooksWhere(
+    id: number,
+    user: RequestUser,
+    query: Pick<BookQuery, 'filter' | 'q'>,
+    libraryIdsRestriction?: readonly number[],
+  ): Promise<SQL | undefined> {
     await this.getReadableCollectionOrThrow(id, user);
-    const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
+    const accessibleLibraryIds = await this.libraryService.findAccessibleLibraryIds(user);
+    const libraryIds = libraryIdsRestriction
+      ? accessibleLibraryIds.filter((libraryId) => libraryIdsRestriction.includes(libraryId))
+      : accessibleLibraryIds;
     const timeZone = resolveTimeZone((user.settings as { timezone?: unknown } | undefined)?.timezone, 'UTC');
     const filterWhere = this.queryBuilder.buildWhere(query.filter, {
       accessibleLibraryIds: libraryIds,

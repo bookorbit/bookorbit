@@ -53,14 +53,14 @@ function Capabilities.remember(client, body)
 end
 
 -- Returns true when the feature is advertised, false when the server answered
--- without it, and nil when the answer is still unknown.
+-- without it, and nil and the error when the answer is still unknown.
 function Capabilities.supports(client, feature)
     local known = Capabilities.cached(client)
     if known then return known[feature] == true end
 
     local body, err = client:getPluginVersion()
     if not body then
-        if isTransient(err) then return nil end
+        if isTransient(err) then return nil, err end
         Capabilities.remember(client, {})
         return false
     end

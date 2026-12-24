@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import type { BookChangesService } from '../../common/book-changes/book-changes.service';
-import { Permission } from '@bookorbit/types';
+import { Permission, type AiDailyHours } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import type { BookFileTextRow } from '../../db/schema';
@@ -8,6 +8,7 @@ import type { AiConnectionService } from '../ai/ai-connection.service';
 import type { AiSettingsService } from '../ai/ai-settings.service';
 import type { AiJobsService } from '../ai-jobs/ai-jobs.service';
 import { AiStepRateTable, type AiStepRates } from '../ai-jobs/ai-step-rates.service';
+import { hoursAround } from '../ai-jobs/testing/allowed-hours';
 import type { BookService } from '../book/book.service';
 import type { StoryGuideCopiesRepository } from './copies/story-guide-copies.repository';
 import type { StoryGuideCopiesService } from './copies/story-guide-copies.service';
@@ -153,7 +154,7 @@ function setup(options: { text?: BookFileTextRow | null; enabled?: boolean; arti
     copies as unknown as StoryGuideCopiesService,
     copiesRepository as unknown as StoryGuideCopiesRepository,
   );
-  return { service, texts, jobs, books, fixes, connections, bookChanges, copies, copiesRepository };
+  return { service, texts, jobs, books, settings, fixes, connections, bookChanges, copies, copiesRepository };
 }
 
 describe('StoryGuidesService.status', () => {
@@ -780,6 +781,33 @@ describe('StoryGuidesService.status for a job waiting on a used-up quota', () =>
     jobs.status.mockResolvedValue(waiting('paused'));
     expect((await service.status(3, undefined, user())).status.job).toEqual({ kind: 'build', state: 'paused', phase: 'names' });
     expect(jobs.quotaWait).not.toHaveBeenCalled();
+  });
+});
+
+describe('StoryGuidesService.status for a queued job', () => {
+  const builder = user({ permissions: [Permission.LibraryGenerateStoryGuide] });
+
+  async function queuedJob(allowedHours: AiDailyHours | null, reader = builder) {
+    const { service, jobs, settings } = setup();
+    jobs.status.mockResolvedValue({
+      job: { kind: 'build', status: 'queued', reason: null, phase: null, costMicros: null },
+      ahead: 2,
+      artifact: null,
+    });
+    settings.features.mockResolvedValue({ 'story-guides': { enabled: true, limits: {}, monthlyBudget: null, buildsPerMonth: null, allowedHours } });
+    return (await service.status(3, undefined, reader)).status.job;
+  }
+
+  it('says when it may start outside the allowed hours, beside its place', async () => {
+    const job = await queuedJob(hoursAround(60, 120));
+    expect(job).toMatchObject({ state: 'queued', position: 3 });
+    expect(new Date(job!.startsAt!).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('says nothing inside them, without any, or to a reader', async () => {
+    expect(await queuedJob(hoursAround(-60, 60))).not.toHaveProperty('startsAt');
+    expect(await queuedJob(null)).not.toHaveProperty('startsAt');
+    expect(await queuedJob(hoursAround(60, 120), user())).toEqual({ kind: 'build', state: 'queued', phase: null });
   });
 });
 

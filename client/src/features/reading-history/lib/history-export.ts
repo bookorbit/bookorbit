@@ -79,7 +79,7 @@ function cawpileCells(cawpile: CawpileRating | null | undefined): (string | numb
   return [cawpile.score, cawpile.variant, ...CAWPILE_SLOTS.map((slot) => cawpile.scores[slot])]
 }
 
-function csvCell(value: string | number | null | undefined): string {
+export function csvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return ''
   const text = String(value)
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text

@@ -161,7 +161,9 @@ describe('KOReader plugin update source wiring', () => {
 
     // The long-press sheet downloads the file it names; the choices live in
     // the download sheet behind Download options.
-    expect(detailActionsBlock).toContain('require("bookorbit_book_peek").open(self, detail, { allow_select = opts.allow_select })');
+    expect(detailActionsBlock).toContain(
+      'require("bookorbit_book_peek").open(self, detail, { allow_select = opts.allow_select, stale = opts.stale })',
+    );
     expect(peek).toContain('catalog:downloadDefaultFile(detail, d.file)');
     expect(peek).toContain('label = _("Download options")');
     expect(peek).toContain('catalog:showDownloadOptions(detail)');

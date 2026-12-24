@@ -240,6 +240,19 @@ export const SERVER_FEATURES = [
    * library, a save keeps the fields it leaves out, and Discover reasons carry `libraryId`.
    */
   "book-request-library-setups",
+  /**
+   * `GET /reading-timeline/calendar`, `/reading-timeline/days` and `/reading-timeline/days/:day` answer
+   * every reading day; `PATCH /books/:bookId/sessions/:sessionId`, `POST /books/:bookId/sessions/move`
+   * and `/delete` change recorded sessions, which no device sync undoes; and `/reading-history` and its
+   * summary accept `libraryId`.
+   */
+  "reading-timeline",
+  /**
+   * An audiobook request can name a narrator: `narrator` on `POST /book-requests`, on the `audiobook`
+   * half of `POST /book-requests/pairs` and on every request returned, changed later with
+   * `POST /book-requests/:id/narrator`. Automation then grabs only a release that names them.
+   */
+  "book-request-narrator",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

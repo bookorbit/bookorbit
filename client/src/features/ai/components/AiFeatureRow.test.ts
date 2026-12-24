@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AiFeatureState, AiSettings } from '@bookorbit/types'
+import type { AiDailyHours, AiFeatureState, AiSettings } from '@bookorbit/types'
 
 import * as aiApi from '../api/ai.api'
 import AiFeatureRow from './AiFeatureRow.vue'
@@ -25,13 +25,14 @@ function settingsWith(state: AiFeatureState): AiSettings {
     slotHealth: {},
     features: [state],
     budget: { monthlyBudget: null, buildsPerMonth: null },
+    timeZone: 'Europe/Berlin',
   }
 }
 
 function mountRow(state: AiFeatureState, props: Record<string, unknown> = {}, attach = true) {
   return mount(AiFeatureRow, {
     ...(attach ? { attachTo: document.body } : {}),
-    props: { feature: state, open: true, failingSlot: null, month: null, ...props },
+    props: { feature: state, open: true, failingSlot: null, month: null, timeZone: 'Europe/Berlin', ...props },
   })
 }
 
@@ -101,6 +102,59 @@ describe('AiFeatureRow', () => {
     expect(wrapper.emitted('setOpen')?.[0]).toEqual([false])
   })
 
+  describe('the hours builds may run', () => {
+    const limited = (allowedHours: AiDailyHours) => feature({ settings: { ...feature().settings, allowedHours } })
+    const input = (wrapper: ReturnType<typeof mountRow>, end: 'from' | 'to') => wrapper.find(`[data-testid="ai-hours-${end}"]`)
+
+    it("offers a night in the server's time once builds are limited, and saves only that", async () => {
+      const update = vi.spyOn(aiApi, 'updateFeature').mockResolvedValue(settingsWith(feature()))
+      const wrapper = mountRow(feature())
+      const save = wrapper.find('[data-testid="ai-feature-save"]')
+      expect(input(wrapper, 'from').exists()).toBe(false)
+
+      await wrapper.find('[data-testid="ai-hours-choice"]').setValue('limited')
+      expect((input(wrapper, 'from').element as HTMLInputElement).value).toBe('01:00')
+      expect(wrapper.text()).toContain("In the server's time (Europe/Berlin).")
+      await input(wrapper, 'from').setValue('22:30')
+      await save.trigger('click')
+      await flushPromises()
+      expect(update).toHaveBeenCalledWith('story-guides', {
+        limits: { maxWords: 400_000, concurrentBuilds: 1 },
+        allowedHours: { from: '22:30', to: '07:00' },
+      })
+    })
+
+    it('clears them again', async () => {
+      const update = vi.spyOn(aiApi, 'updateFeature').mockResolvedValue(settingsWith(feature()))
+      const wrapper = mountRow(limited({ from: '22:00', to: '06:00' }))
+      expect(wrapper.find('[data-testid="ai-feature-save"]').attributes('disabled')).toBeDefined()
+      await wrapper.find('[data-testid="ai-hours-choice"]').setValue('any')
+      await wrapper.find('[data-testid="ai-feature-save"]').trigger('click')
+      await flushPromises()
+      expect(update).toHaveBeenCalledWith('story-guides', expect.objectContaining({ allowedHours: null }))
+    })
+
+    it.each([
+      ['a time left empty', '', 'Enter both times.'],
+      ['hours that end when they begin', '22:00', 'Enter two different times.'],
+    ])('refuses %s', async (_label, to, message) => {
+      const wrapper = mountRow(limited({ from: '22:00', to: '06:00' }))
+      await input(wrapper, 'to').setValue(to)
+      expect(wrapper.text()).toContain(message)
+      expect(input(wrapper, 'to').attributes('aria-invalid')).toBe('true')
+      expect(wrapper.find('[data-testid="ai-feature-save"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('puts back what is saved on Cancel, and shows it on the closed row', async () => {
+      const wrapper = mountRow(limited({ from: '22:00', to: '06:00' }))
+      expect(wrapper.find('[data-testid="ai-feature-hours"]').text()).toMatch(/^Builds run from 10:00.PM to 6:00.AM$/)
+      await wrapper.find('[data-testid="ai-hours-choice"]').setValue('any')
+      clickButton('Cancel')
+      await flushPromises()
+      expect((input(wrapper, 'from').element as HTMLInputElement).value).toBe('22:00')
+    })
+  })
+
   it('sums up a closed feature: its slots, limits and this month', async () => {
     const wrapper = mountRow(feature({ settings: { ...feature().settings, enabled: true } }), {
       open: false,
@@ -146,6 +200,7 @@ describe('AiFeatureRow', () => {
       const wrapper = mountRow(scans())
       expect(wrapper.find('[data-testid="ai-feature-max-words"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="ai-feature-save"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="ai-hours-choice"]').exists()).toBe(false)
       expect(wrapper.text()).toContain('Photo scans has no limits of its own. Its monthly limit is under Spending.')
       expect(wrapper.find('[data-testid="ai-feature-limits"]').text()).toBe('None of its own')
     })

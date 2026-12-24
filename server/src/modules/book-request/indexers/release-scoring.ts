@@ -10,6 +10,7 @@ import {
 import type { BookRequestMediaKind, ReleaseCandidateItem, ReleaseScoreReason, ReleaseTier } from '@bookorbit/types';
 
 import { normalizeIsbn, normalizeMetadataIsbn } from '../../../common/text-match/isbn-normalize';
+import { spellOutUmlauts, toPlainLatin } from '../../../common/text-match/latin-spelling';
 import {
   inferSeriesPositionFromTitle,
   parseSeriesPosition,
@@ -256,9 +257,12 @@ export function toReleaseItem(scored: ScoredRelease, indexerName: string, reques
  * while a sequel or a picture book that merely contains the requested title loses points.
  */
 function matchReason(candidate: ReleaseCandidate, request: ScoringRequest): ReleaseScoreReason {
-  const titleScore = titleSimilarity(candidate, request);
   const authors = request.authors.filter(Boolean);
-  const authorScore = authors.length > 0 ? authorSimilarity(candidate, authors) : null;
+  const plainCandidate = inPlainSpelling(candidate);
+  const plainRequest = { ...request, title: plainSpelling(request.title), authors: authors.map(plainSpelling) };
+  const titleScore = Math.max(titleSimilarity(candidate, request), titleSimilarity(plainCandidate, plainRequest));
+  const authorScore =
+    authors.length > 0 ? Math.max(authorSimilarity(candidate, authors), authorSimilarity(plainCandidate, plainRequest.authors)) : null;
   const candidateSeriesIndex = [candidate.bookTitle, candidate.title]
     .filter((title): title is string => Boolean(title?.trim()))
     .map((title) => inferSeriesPositionFromTitle(title, request.seriesName))
@@ -288,6 +292,24 @@ function matchReason(candidate: ReleaseCandidate, request: ScoringRequest): Rele
   return {
     code: authorScore !== null && authorScore > 0 && titleScore > 0 ? 'authorMatch' : 'titleMatch',
     points: round(combined * WEIGHTS.match),
+  };
+}
+
+/**
+ * A name as a release spells it. Title comparison drops the mark from an umlaut, which reads
+ * "Schätzing" as "schatzing" and leaves it unequal to the "Schaetzing" of a release name, so both
+ * sides are compared this way as well. "Schatzing" still agrees through the ordinary comparison.
+ */
+function plainSpelling(value: string): string {
+  return toPlainLatin(spellOutUmlauts(value));
+}
+
+function inPlainSpelling(candidate: ReleaseCandidate): ReleaseCandidate {
+  return {
+    ...candidate,
+    title: plainSpelling(candidate.title),
+    bookTitle: candidate.bookTitle && plainSpelling(candidate.bookTitle),
+    author: candidate.author && plainSpelling(candidate.author),
   };
 }
 

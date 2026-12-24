@@ -97,8 +97,8 @@ describe('UserStatisticsService', () => {
     expect(repo.resolveActivityLibraryIds).toHaveBeenCalledWith([1], [2]);
     expect(result.completion.funnel).toEqual({ days: 365, current: funnel, previous: funnel });
     expect(repo.getProgressFunnelInRange.mock.calls).toEqual([
-      [7, [1], [2], new Date('2025-04-09T00:00:00.000Z'), new Date('2026-04-09T00:00:00.000Z')],
-      [7, [1], [2], new Date('2024-04-09T00:00:00.000Z'), new Date('2025-04-09T00:00:00.000Z')],
+      [7, [1], [2], undefined, new Date('2025-04-09T00:00:00.000Z'), new Date('2026-04-09T00:00:00.000Z')],
+      [7, [1], [2], undefined, new Date('2024-04-09T00:00:00.000Z'), new Date('2025-04-09T00:00:00.000Z')],
     ]);
   });
 
@@ -137,6 +137,37 @@ describe('UserStatisticsService', () => {
       bySource: { bookorbit: 0, ios: 0, watchos: 0, android: 0, koreader: 1800, kobo: 0 },
     });
     expect(result.sessions[0]).toEqual(expect.objectContaining({ durationOnDaySeconds: 1800, hasCover: true, sourceBucket: 'koreader' }));
+  });
+
+  it('names no blocked book in the Activity day, genre and timeline answers, and moves no session of one', async () => {
+    const contentFilters = { includeTagIds: [], excludeTagIds: [901], includeGenreIds: [], excludeGenreIds: [902] };
+    const at = { startedAt: new Date('2026-04-08T06:00:00.000Z'), endedAt: new Date('2026-04-08T06:30:00.000Z'), durationSeconds: 1800 };
+    const shown = { id: 1, bookId: 10, bookTitle: 'Shown Book', coverSource: null, source: 'web', sessionType: 'read', blocked: false, ...at };
+    const repo = {
+      resolveActivityLibraryIds: vi.fn().mockReturnValue([1]),
+      getActivitySessionPage: vi.fn().mockResolvedValue([shown, { ...shown, id: 2, bookId: 11, bookTitle: 'Blocked Book', blocked: true }]),
+      getActivityGenreTimeRows: vi.fn().mockResolvedValue([]),
+      getSessionTimelineItems: vi.fn().mockResolvedValue([]),
+      getSessionTimelineSessionById: vi.fn().mockResolvedValue(null),
+    };
+    const service = new UserStatisticsService(repo as any, new ReadingAttemptEventsService(), libraryScopeStub as never);
+    const restricted = { id: 7, isSuperuser: false, settings: { timezone: 'UTC' }, contentFilters } as any;
+    const move = { startedAt: '2026-04-08T09:00:00.000Z', endedAt: '2026-04-08T09:30:00.000Z' };
+
+    const day = await service.getActivityDay(restricted, '2026-04-08', {});
+    expect(day.totals).toMatchObject({ totalSeconds: 3600, sessionsCount: 2 });
+    expect(day.sessions.map((item) => item.bookTitle)).toEqual(['Shown Book']);
+
+    for (const account of [restricted, { ...restricted, id: 8, isSuperuser: true }]) {
+      if (account.isSuperuser) await service.getActivityDay(account, '2026-04-08', {});
+      await service.getActivityGenreTime(account, {});
+      await service.getSessionTimeline(account, {});
+      await expect(service.updateSessionTimelineSession(account, 2, move, {})).rejects.toThrow('Reading session not found');
+    }
+    expect(repo.getActivitySessionPage.mock.calls.map((call) => call[6])).toEqual([contentFilters, undefined]);
+    expect(repo.getActivityGenreTimeRows.mock.calls.map((call) => call[2])).toEqual([contentFilters, undefined]);
+    expect(repo.getSessionTimelineItems.mock.calls.map((call) => call[3])).toEqual([contentFilters, undefined]);
+    expect(repo.getSessionTimelineSessionById.mock.calls.map((call) => call[3])).toEqual([contentFilters, undefined]);
   });
 
   it('rejects future Activity calendar years', async () => {
@@ -293,9 +324,9 @@ describe('UserStatisticsService', () => {
     await service.getSummary({ ...user, settings: { libraryVisibility: { hidden: { stats: [2] } } } }, {});
     await service.getSummary({ ...user, settings: { libraryVisibility: { hidden: { stats: [2] } } } }, { libraryIds: [2] });
 
-    expect(repo.getSummary).toHaveBeenNthCalledWith(1, 124, null, undefined);
-    expect(repo.getSummary).toHaveBeenNthCalledWith(2, 124, [1, 3], undefined);
-    expect(repo.getSummary).toHaveBeenNthCalledWith(3, 124, null, [2]);
+    expect(repo.getSummary).toHaveBeenNthCalledWith(1, 124, null, undefined, undefined);
+    expect(repo.getSummary).toHaveBeenNthCalledWith(2, 124, [1, 3], undefined, undefined);
+    expect(repo.getSummary).toHaveBeenNthCalledWith(3, 124, null, [2], undefined);
   });
 
   it('rounds mean progress to two decimals', async () => {
@@ -313,7 +344,7 @@ describe('UserStatisticsService', () => {
 
     const result = await service.getSummary({ id: 123, isSuperuser: false } as any, { libraryIds: [1, 2] });
 
-    expect(repo.getSummary).toHaveBeenCalledWith(123, [1], [1, 2]);
+    expect(repo.getSummary).toHaveBeenCalledWith(123, [1], [1, 2], undefined);
     expect(result).toEqual({
       trackedBooks: 5,
       startedBooks: 4,
@@ -358,7 +389,7 @@ describe('UserStatisticsService', () => {
     });
 
     expect(repo.getSessionTimelineItems).toHaveBeenCalledTimes(1);
-    const [, , , since, until, limit] = repo.getSessionTimelineItems.mock.calls[0];
+    const [, , , , since, until, limit] = repo.getSessionTimelineItems.mock.calls[0];
     expect(since.toISOString()).toBe('2026-04-06T00:00:00.000Z');
     expect(until.toISOString()).toBe('2026-04-13T00:00:00.000Z');
     expect(limit).toBe(3000);
@@ -618,6 +649,28 @@ describe('UserStatisticsService', () => {
       expect(repo.getReadingRhythmCells.mock.calls[1]![3]).toEqual(new Date('2025-04-08T14:00:00.000Z'));
     });
 
+    it('caches each set of content filters apart, whatever order its ids come in', async () => {
+      const repo = rhythmRepo();
+      const service = new UserStatisticsService(repo as any, new ReadingAttemptEventsService(), libraryScopeStub as never);
+      const none = { includeTagIds: [], excludeTagIds: [], includeGenreIds: [], excludeGenreIds: [] };
+      const loadsWith = async (contentFilters: object, isSuperuser = false) => {
+        const before = repo.getReadingRhythmCells.mock.calls.length;
+        await service.getReadingRhythm({ id: 7, isSuperuser, settings: {}, contentFilters } as any, { libraryIds: [1] });
+        return repo.getReadingRhythmCells.mock.calls.length - before;
+      };
+
+      expect(await loadsWith(none)).toBe(1);
+      expect(await loadsWith({ ...none, excludeGenreIds: [4, 3] })).toBe(1);
+      expect(await loadsWith({ ...none, excludeGenreIds: [3, 4] })).toBe(0);
+      expect(await loadsWith({ ...none, excludeTagIds: [3, 4] })).toBe(1);
+      expect(await loadsWith({ ...none, includeTagIds: [3, 4] })).toBe(1);
+      expect(await loadsWith({ ...none, includeGenreIds: [3, 4] })).toBe(1);
+      expect(await loadsWith({ ...none, excludeGenreIds: [3, 4], exemptRequestsFromUserId: 7 })).toBe(1);
+      expect(await loadsWith(none)).toBe(0);
+      expect(await loadsWith({ ...none, excludeGenreIds: [3] }, true)).toBe(1);
+      expect(await loadsWith({ ...none, excludeGenreIds: [5] }, true)).toBe(0);
+    });
+
     it('invalidates cached answers after a reading-session mutation', async () => {
       const repo = rhythmRepo([cell(60)], [cell(90)]);
       const service = new UserStatisticsService(repo as any, new ReadingAttemptEventsService(), libraryScopeStub as never);
@@ -683,6 +736,23 @@ describe('UserStatisticsService', () => {
       expect(repo.getReadingRhythmCells).toHaveBeenCalledTimes(3);
       await service.getReadingRhythm(userB, query);
       expect(repo.getReadingRhythmCells).toHaveBeenCalledTimes(3);
+    });
+
+    it('knows whose daily totals are being rebuilt, until the last rebuild of them ends', async () => {
+      const ends: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+      const rebuild = () =>
+        new Promise((resolve, reject) => ends.push({ resolve: () => resolve({ deleted: 0, inserted: 0, libraries: 0 }), reject }));
+      const repo = { ...rhythmRepo(), rebuildDailyStatsForUser: vi.fn(rebuild) };
+      const service = new UserStatisticsService(repo as any, new ReadingAttemptEventsService(), libraryScopeStub as never);
+      const [first, second] = [service.rebuildDailyStatsForUser(1, 'America/Halifax'), service.rebuildDailyStatsForUser(1, 'UTC')];
+      expect([1, 2].map((userId) => service.isRebuildingDailyStats(userId))).toEqual([true, false]);
+
+      ends[0]!.reject(new Error('gone'));
+      await expect(first).rejects.toThrow('gone');
+      expect(service.isRebuildingDailyStats(1)).toBe(true);
+      ends[1]!.resolve();
+      await second;
+      expect(service.isRebuildingDailyStats(1)).toBe(false);
     });
 
     it('drops only the rebuilt user from the statistics cache', async () => {

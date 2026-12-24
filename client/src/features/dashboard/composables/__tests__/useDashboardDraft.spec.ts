@@ -122,7 +122,22 @@ describe('useDashboardDraft', () => {
     expect(draft.items.value[0]).toMatchObject({ shelf: { enabled: true, rows: 3 } })
     expect(draft.addShelf('smart-scope', 2, { id: 42, name: 'Unread Favorites' })).toBe('shelf-7')
     expect(draft.items.value[2]).toMatchObject({ shelf: { label: 'Unread Favorites', smartScopeId: 42 } })
-    expect([...draft.shownSmartScopes.value]).toEqual([42])
+  })
+
+  it('holds each Smart Scope and collection once, and forgets one that is taken off', () => {
+    const draft = draftOf()
+    const key = draft.addShelf('collection', 0, { id: 42, name: 'Summer 2026' })!
+    draft.addShelf('smart-scope', 1, { id: 7, name: 'Unread' })
+
+    expect(draft.items.value[0]).toMatchObject({ shelf: { type: 'collection', label: 'Summer 2026', collectionId: 42 } })
+    expect([draft.showsList('collection', 42), draft.showsList('smart-scope', 7)]).toEqual([true, true])
+    expect([draft.showsList('collection', 7), draft.showsList('smart-scope', 42)]).toEqual([false, false])
+    expect(draft.spareShelfTypes.value).not.toContain('collection')
+
+    draft.remove(key)
+    expect(draft.showsList('collection', 42)).toBe(false)
+    expect(draft.addShelf('collection', 0, { id: 43, name: 'Winter' })).not.toBeNull()
+    expect(draft.items.value[0]).toMatchObject({ shelf: { label: 'Winter', collectionId: 43 } })
   })
 
   it('adds no more shelves than the dashboard holds', () => {

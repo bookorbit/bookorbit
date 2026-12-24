@@ -153,6 +153,44 @@ describe('Book DTO validation', () => {
     expect((await errorsFor(MetadataExportDto, { bookIds: [1], format: 'csv', viewType: 'series' })).length).toBeGreaterThan(0);
   });
 
+  it('accepts a metadata export of every listing kind, each with its own fields only', async () => {
+    const withListing = (listing: unknown) => strictErrorsFor(MetadataExportDto, { query: {}, format: 'csv', listing });
+    for (const listing of [
+      { kind: 'smartScope', id: 3 },
+      { kind: 'collection', id: 3 },
+      { kind: 'genre', id: 3 },
+      { kind: 'genre', id: 3, libraryId: 2 },
+      { kind: 'tag', id: 3, libraryId: 2 },
+      { kind: 'statistics', lens: 'year:unknown' },
+      { kind: 'statistics', lens: 'year:unknown', libraryIds: [1, 2] },
+    ]) {
+      expect(await withListing(listing), JSON.stringify(listing)).toHaveLength(0);
+      expect(plainToInstance(MetadataExportDto, { listing }).listing).toEqual(listing);
+    }
+    expect(await strictErrorsFor(MetadataExportDto, { bookIds: [1], format: 'csv', listing: { kind: 'collection', id: 3 } })).toHaveLength(0);
+
+    // Anything dropped or read as "no listing" here would export more books than the page shows.
+    for (const listing of [
+      null,
+      [],
+      'collection',
+      {},
+      { id: 3 },
+      { kind: 'series', id: 3 },
+      { kind: 'smartScope' },
+      { kind: 'collection', id: 0 },
+      { kind: 'collection', id: '3' },
+      { kind: 'collection', id: 3, libraryId: 2 },
+      { kind: 'genre', id: 3, libraryId: 0 },
+      { kind: 'genre', id: 3, lens: 'year:unknown' },
+      { kind: 'statistics', id: 3 },
+      { kind: 'statistics', lens: 'x'.repeat(4609) },
+      { kind: 'statistics', lens: 'year:unknown', libraryIds: ['1'] },
+    ]) {
+      expect((await withListing(listing)).length, JSON.stringify(listing)).toBeGreaterThan(0);
+    }
+  });
+
   it('coerces GetBooksDto numeric query values and enforces bounds', async () => {
     const valid = plainToInstance(GetBooksDto, { libraryId: '3', page: '0', size: '50', search: 'dune' });
     const validErrors = await validate(valid);

@@ -13,8 +13,8 @@ const user = {
   contentFilters: { includeTagIds: [], includeGenreIds: [], excludeTagIds: [], excludeGenreIds: [] },
 } as unknown as RequestUser;
 
-function setup() {
-  const libraryScope = { visibleIdsOrAll: vi.fn(() => Promise.resolve([1, 2])) };
+function setup({ visible = [1, 2] }: { visible?: number[] | null } = {}) {
+  const libraryScope = { visibleIdsOrAll: vi.fn(() => Promise.resolve(visible)) };
   const repo = {
     list: vi.fn(() => Promise.resolve([])),
     count: vi.fn(() => Promise.resolve(0)),
@@ -105,6 +105,48 @@ describe('ReadingHistoryService', () => {
     expect(summary.months).toHaveLength(12);
     expect(repo.completedByMonth).toHaveBeenLastCalledWith(expect.anything(), { from: '2026-01-01', until: '2027-01-01' });
     expect(summary.goal?.reached).toBe(14);
+  });
+
+  describe('one library', () => {
+    const scopeOf = (call: unknown[] | undefined) => call?.[0] as { libraryIds: number[] | null };
+
+    it('narrows the list and every number, and leaves the goal out, which counts all libraries', async () => {
+      const { service, repo } = setup();
+      await service.list(user, { libraryId: 2 });
+      const summary = await service.summary(user, { year: 2026, libraryId: 2 });
+      for (const mock of [
+        repo.list,
+        repo.count,
+        repo.months,
+        repo.totals,
+        repo.readingTimeTotal,
+        repo.records,
+        repo.formats,
+        repo.sources,
+        repo.years,
+      ]) {
+        expect(scopeOf(mock.mock.calls[0]).libraryIds).toEqual([2]);
+      }
+      expect(summary.goal).toBeNull();
+      expect(repo.goalMetOn).not.toHaveBeenCalled();
+    });
+
+    it('answers nothing for a library the reader cannot open, and any library for someone who sees all', async () => {
+      const { service, repo } = setup();
+      await service.list(user, { libraryId: 9 });
+      expect(scopeOf(repo.list.mock.calls[0]).libraryIds).toEqual([]);
+
+      const all = setup({ visible: null });
+      await all.service.list({ ...user, isSuperuser: true } as RequestUser, { libraryId: 9 });
+      expect(scopeOf(all.repo.list.mock.calls[0]).libraryIds).toEqual([9]);
+    });
+
+    it('keeps the summary of one library apart from the one of all, also when that is the only one', async () => {
+      const { service, repo } = setup({ visible: [2] });
+      expect((await service.summary(user, { year: 2026 })).goal).not.toBeNull();
+      expect((await service.summary(user, { year: 2026, libraryId: 2 })).goal).toBeNull();
+      expect(repo.totals).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('rates the book too when the read is its latest finish', async () => {

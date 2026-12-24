@@ -116,6 +116,7 @@ function handleOpenSlot(slot: AiSlot) {
           :open="openKeys.has(keyOf(feature.id))"
           :failing-slot="failingSlot(feature)"
           :month="monthOf(feature.id)"
+          :time-zone="settings.timeZone"
           @updated="handleUpdated"
           @set-open="handleSetOpen(feature.id, $event)"
           @open-slot="handleOpenSlot"

@@ -1,6 +1,6 @@
--- Issue 1741: opening the dashboard must never wait for a connection. Every
--- entry point opens the catalog at once; only the auto-open is offline-tolerant
--- from the start, and asking for a connection is left to the catalog's refresh.
+-- Issues 1741 and 1965: opening the dashboard never waits for a connection and
+-- never asks for one. Every entry point opens the catalog at once, all in the same
+-- way; only the Offline button on the page connects.
 
 package.loaded["gettext"] = function(text)
     return text
@@ -80,7 +80,7 @@ for _, name in ipairs({ "isLoggedIn", "browseCatalog", "onBookOrbitOpenDashboard
     chunk()
 end
 
-local opened = {}
+local opened = 0
 local plugin = {
     SYNC_STRATEGY = { PROMPT = 1, SILENT = 2, DISABLE = 3 },
     settings = { server_url = "http://bookorbit.test/api/v1", username = "reader", userkey = "key" },
@@ -92,8 +92,9 @@ end
 plugin.promptLogin = function()
     prompted_login = prompted_login + 1
 end
-plugin.openCatalogBrowser = function(_, prefer_cached_dashboard)
-    table.insert(opened, prefer_cached_dashboard)
+plugin.openCatalogBrowser = function(_, ...)
+    opened = opened + 1
+    assertEqual(select("#", ...), 0, "every open is the same open")
 end
 
 local function openDashboardMenuItem()
@@ -107,30 +108,27 @@ end
 
 -- Tools > BookOrbit > Open BookOrbit while offline.
 openDashboardMenuItem().callback()
-assertEqual(#opened, 1, "the menu opens the dashboard while offline")
-assertEqual(opened[1], false, "the menu open is explicit, so its refresh may ask for a connection")
-assertEqual(waits, 0, "the menu does not wait for a connection before opening")
+assertEqual(opened, 1, "the menu opens the dashboard while offline")
+assertEqual(waits, 0, "the menu neither waits for a connection nor asks for one")
 
 -- The gesture and dispatcher action.
-opened = {}
+opened = 0
 plugin:onBookOrbitOpenDashboard()
-assertEqual(#opened, 1, "the dispatcher action opens the dashboard while offline")
-assertEqual(opened[1], false, "the dispatcher action is an explicit open")
-assertEqual(waits, 0, "the dispatcher action does not wait for a connection")
+assertEqual(opened, 1, "the dispatcher action opens the dashboard while offline")
+assertEqual(waits, 0, "the dispatcher action neither waits for a connection nor asks for one")
 
--- The auto-open stays offline-tolerant: it never asks for a connection.
-opened = {}
+-- The auto-open, which nobody asked for.
+opened = 0
 plugin.ui = { file_chooser = {} }
 plugin:maybeAutoOpenCatalog("filemanager")
-assertEqual(#opened, 1, "the auto-open opens the dashboard")
-assertEqual(opened[1], true, "the auto-open prefers the cached dashboard")
-assertEqual(waits, 0, "the auto-open does not wait for a connection")
+assertEqual(opened, 1, "the auto-open opens the dashboard")
+assertEqual(waits, 0, "the auto-open neither waits for a connection nor asks for one")
 
 -- Logged out, nothing opens and the user is asked to sign in.
-opened = {}
+opened = 0
 plugin.settings = {}
 plugin:browseCatalog()
-assertEqual(#opened, 0, "a logged-out open does not open the catalog")
+assertEqual(opened, 0, "a logged-out open does not open the catalog")
 assertEqual(prompted_login, 1, "a logged-out open asks the user to log in")
 
 print("bookorbit_dashboard_offline_open_test.lua: ok")

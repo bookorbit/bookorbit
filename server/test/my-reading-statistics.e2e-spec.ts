@@ -1,6 +1,10 @@
 import { randomUUID } from 'crypto';
 import { hash } from 'bcryptjs';
 import type {
+  ActivityDayDetailResponse,
+  ActivityCompletionSpeedResponse,
+  ActivityGenreTimeResponse,
+  ActivityOverviewResponse,
   FinishedBooksResponse,
   GenreHoursResponse,
   NightstandResponse,
@@ -10,6 +14,8 @@ import type {
   ReadingYearResponse,
   SessionLengthResponse,
   StoppedBooksResponse,
+  UserReadingSessionTimeline,
+  UserStatisticsSummary,
   WhereYouStopResponse,
 } from '@bookorbit/types';
 import { eq } from 'drizzle-orm';
@@ -52,7 +58,7 @@ describe('My Reading statistics (docker e2e)', { timeout: TIMEOUT }, () => {
   };
   const books = {} as Record<'a1' | 'a2' | 'a3' | 'a4' | 'a5' | 'b1', Book>;
 
-  async function createUser(username: string, libraryIds: number[], settings: Record<string, unknown>): Promise<Reader> {
+  async function createUser(username: string, libraryIds: number[], settings: Record<string, unknown>, isSuperuser = false): Promise<Reader> {
     const password = 'MyReadingStats123!';
     const [user] = await ctx.db
       .insert(schema.users)
@@ -62,6 +68,7 @@ describe('My Reading statistics (docker e2e)', { timeout: TIMEOUT }, () => {
         passwordHash: await hash(password, 4),
         isDefaultPassword: false,
         provisioningMethod: 'local',
+        isSuperuser,
         settings,
       })
       .returning({ id: schema.users.id });
@@ -128,23 +135,27 @@ describe('My Reading statistics (docker e2e)', { timeout: TIMEOUT }, () => {
       progressDelta?: number | null;
       attemptId?: number;
     } = {},
-  ) {
+  ): Promise<number> {
     const start = new Date(startedAt);
     const end = new Date(endedAt);
-    await ctx.db.insert(schema.readingSessions).values({
-      userId,
-      bookId: book.bookId,
-      bookFileId: book.fileId,
-      sessionId: `my-reading-${randomUUID()}`,
-      source: fields.source ?? 'web',
-      sessionType: fields.sessionType ?? 'read',
-      startedAt: start,
-      endedAt: end,
-      durationSeconds: Math.round((end.getTime() - start.getTime()) / 1000),
-      progressDelta: fields.progressDelta ?? null,
-      endProgress: fields.endProgress ?? null,
-      attemptId: fields.attemptId ?? null,
-    });
+    const [row] = await ctx.db
+      .insert(schema.readingSessions)
+      .values({
+        userId,
+        bookId: book.bookId,
+        bookFileId: book.fileId,
+        sessionId: `my-reading-${randomUUID()}`,
+        source: fields.source ?? 'web',
+        sessionType: fields.sessionType ?? 'read',
+        startedAt: start,
+        endedAt: end,
+        durationSeconds: Math.round((end.getTime() - start.getTime()) / 1000),
+        progressDelta: fields.progressDelta ?? null,
+        endProgress: fields.endProgress ?? null,
+        attemptId: fields.attemptId ?? null,
+      })
+      .returning({ id: schema.readingSessions.id });
+    return row.id;
   }
 
   async function addRead(
@@ -477,5 +488,248 @@ describe('My Reading statistics (docker e2e)', { timeout: TIMEOUT }, () => {
     expect(finished.books.map((read) => read.title)).toEqual(['Night Owl']);
     expect(finished.months).toEqual([{ year: 2025, month: 5, count: 1 }]);
     expect(stops.current.all).toEqual({ started: 1, reached25: 1, reached50: 1, reached75: 1, finished: 1 });
+  });
+
+  /**
+   * An account whose admin blocks books by genre or tag, beside one without rules and a superuser
+   * whose leftover rules do not count, all three with the same reading. The restricted account asks
+   * for every answer once before its rules are set, so an answer cached then must not be served after.
+   */
+  describe('content filters', () => {
+    const DAY = '2025-04-02';
+    const SHOWN = 'Shown Tale';
+    const BLOCKED_BY_GENRE = 'Genre Blocked Tale';
+    const BLOCKED_BY_TAG = 'Tag Blocked Tale';
+    const ALL = [SHOWN, BLOCKED_BY_GENRE, BLOCKED_BY_TAG].sort();
+    const labels = { shared: `Shared ${tag}`, barred: `Barred ${tag}`, mature: `Mature ${tag}`, author: `Barred Author ${tag}` };
+    const bookIds = {} as Record<'shown' | 'byGenre' | 'byTag', number>;
+    const accounts = {} as Record<'restricted' | 'open' | 'superuser', Reader>;
+    const sessionIds = {} as Record<keyof typeof accounts, Record<'shown' | 'byGenre' | 'byTag', number>>;
+
+    const sorted = (titles: Array<string | null>) => titles.map(String).sort();
+    const namingRoutes: Array<{ route: string; path: string; titles: (body: unknown) => string[] }> = [
+      {
+        route: 'activity-days/:day',
+        path: `activity-days/${DAY}`,
+        titles: (body) => sorted((body as ActivityDayDetailResponse).sessions.map((item) => item.bookTitle)),
+      },
+      {
+        route: 'activity-details/genre-time',
+        path: 'activity-details/genre-time',
+        titles: (body) =>
+          sorted([
+            ...new Set(
+              (body as ActivityGenreTimeResponse).genres.flatMap((genre) =>
+                genre.authors.flatMap((author) => author.books.map((book) => book.title)),
+              ),
+            ),
+          ]),
+      },
+      {
+        route: 'session-timeline',
+        path: 'session-timeline?year=2025&week=14',
+        titles: (body) => sorted((body as UserReadingSessionTimeline).items.map((item) => item.bookTitle)),
+      },
+      {
+        route: 'reading-day/:day',
+        path: `reading-day/${DAY}`,
+        titles: (body) => sorted((body as ReadingDayResponse).sessions.map((item) => item.bookTitle)),
+      },
+      { route: 'nightstand', path: 'nightstand', titles: (body) => sorted((body as NightstandResponse).books.map((book) => book.title)) },
+      {
+        route: 'finished-books',
+        path: 'finished-books?period=2025',
+        titles: (body) => sorted((body as FinishedBooksResponse).books.map((book) => book.title)),
+      },
+      {
+        route: 'genre-hours',
+        path: 'genre-hours?period=2025',
+        titles: (body) =>
+          sorted((body as GenreHoursResponse).genres.flatMap((genre) => genre.authors.flatMap((author) => author.books.map((book) => book.title)))),
+      },
+      {
+        route: 'where-you-stop/books',
+        path: 'where-you-stop/books?period=2025&stage=25-to-50',
+        titles: (body) => sorted((body as StoppedBooksResponse).books.map((book) => book.title)),
+      },
+    ];
+    const beforeRules = new Map<string, string[]>();
+    const aprilReads = (months: Array<{ year: number; month: number; count: number }>) =>
+      months.find((item) => item.year === 2025 && item.month === 4)?.count ?? 0;
+    const finishedCounts: Array<{ count: string; path: string; of: (body: unknown) => number }> = [
+      { count: 'reading-year finishedCount', path: 'reading-year?period=2025', of: (body) => (body as ReadingYearResponse).finishedCount },
+      { count: 'finished-books months', path: 'finished-books?period=2025', of: (body) => aprilReads((body as FinishedBooksResponse).months) },
+      {
+        count: 'where-you-stop started',
+        path: 'where-you-stop?period=last-12-months',
+        of: (body) => (body as WhereYouStopResponse).current.all.started,
+      },
+      {
+        count: 'where-you-stop finished',
+        path: 'where-you-stop?period=last-12-months',
+        of: (body) => (body as WhereYouStopResponse).current.all.finished,
+      },
+      {
+        count: 'activity-overview completion months',
+        path: 'activity-overview',
+        of: (body) => aprilReads((body as ActivityOverviewResponse).completion.months),
+      },
+      {
+        count: 'activity-overview funnel',
+        path: 'activity-overview',
+        of: (body) => (body as ActivityOverviewResponse).completion.funnel.current.completed,
+      },
+      { count: 'activity-overview goal', path: 'activity-overview', of: (body) => (body as ActivityOverviewResponse).goal.completedBooks },
+      {
+        count: 'activity-details/completion-speed',
+        path: 'activity-details/completion-speed',
+        of: (body) => (body as ActivityCompletionSpeedResponse).sampleCount,
+      },
+      { count: 'summary', path: 'summary', of: (body) => (body as UserStatisticsSummary).trackedBooks },
+    ];
+
+    beforeAll(async () => {
+      const library = await seedLibrary(ctx.db, { rootPath: `${E2E_ROOT}/c`, mode: 'book_per_file', watch: false });
+      const shown = await createBook(library, { title: SHOWN, format: 'epub', author: names.ada, genres: [labels.shared], cover: true });
+      const byGenre = await createBook(library, {
+        title: BLOCKED_BY_GENRE,
+        format: 'epub',
+        author: labels.author,
+        genres: [labels.shared, labels.barred],
+        cover: true,
+      });
+      const byTag = await createBook(library, { title: BLOCKED_BY_TAG, format: 'epub', author: labels.author, genres: [labels.shared], cover: true });
+      Object.assign(bookIds, { shown: shown.bookId, byGenre: byGenre.bookId, byTag: byTag.bookId });
+      const [mature] = await ctx.db.insert(schema.tags).values({ name: labels.mature }).returning({ id: schema.tags.id });
+      await ctx.db.insert(schema.bookTags).values({ bookId: byTag.bookId, tagId: mature.id });
+      const [barred] = await ctx.db.select({ id: schema.genres.id }).from(schema.genres).where(eq(schema.genres.name, labels.barred));
+
+      const settings = { timezone: 'UTC', dashboardConfig: { readingGoal: 3 } };
+      accounts.restricted = await createUser(`my-reading-restricted-${tag}`, [library.libraryId], settings);
+      accounts.open = await createUser(`my-reading-open-${tag}`, [library.libraryId], settings);
+      accounts.superuser = await createUser(`my-reading-superuser-${tag}`, [], settings, true);
+      await ctx.db.insert(schema.userContentFilterGenres).values({ userId: accounts.superuser.id, filterType: 'exclude', genreId: barred.id });
+
+      const recent = Date.now() - 3 * 60 * 60 * 1000;
+      for (const [name, account] of Object.entries(accounts) as Array<[keyof typeof accounts, Reader]>) {
+        const ids = {} as Record<'shown' | 'byGenre' | 'byTag', number>;
+        for (const [index, [key, book]] of Object.entries({ shown, byGenre, byTag }).entries()) {
+          ids[key as keyof typeof ids] = await addSession(account.id, book, `${DAY}T1${index}:00:00Z`, `${DAY}T1${index}:30:00Z`, {
+            endProgress: 30 + index,
+          });
+          await addSession(account.id, book, new Date(recent + index * 600_000), new Date(recent + index * 600_000 + 300_000), {
+            endProgress: 100,
+          });
+          await addRead(account.id, book, null, `2025-04-1${index}`);
+          await addRead(account.id, book, null, toDateKeyInTimeZone(new Date(), 'UTC'));
+          await ctx.db.insert(schema.userBookStatus).values({ userId: account.id, bookId: book.bookId, status: 'reading', source: 'manual' });
+        }
+        sessionIds[name] = ids;
+      }
+
+      for (const { route, path, titles } of namingRoutes) beforeRules.set(route, titles(await get(accounts.restricted, path)));
+      for (const { count, path, of } of finishedCounts) expect(of(await get(accounts.restricted, path)), count).toBe(3);
+      const saved = await ctx.app.inject({
+        method: 'PUT',
+        url: `/api/v1/users/${accounts.restricted.id}/content-filters`,
+        headers: { authorization: `Bearer ${ctx.adminToken}` },
+        payload: { excludeGenreIds: [barred.id], excludeTagIds: [mature.id] },
+      });
+      expect(saved.statusCode, saved.body).toBe(204);
+    });
+
+    it.each(namingRoutes)('$route leaves out the books the account may not see', async ({ route, path, titles }) => {
+      expect(beforeRules.get(route)).toEqual(ALL);
+
+      const body = await get(accounts.restricted, path);
+      expect(titles(body)).toEqual([SHOWN]);
+      const text = JSON.stringify(body);
+      expect(text).not.toContain('Blocked Tale');
+      expect(text).not.toContain(labels.author);
+      expect(text).not.toContain(labels.barred);
+      expect(text).not.toMatch(new RegExp(`"bookId":(${bookIds.byGenre}|${bookIds.byTag})\\b`));
+    });
+
+    it.each(namingRoutes)('$route stays whole for an account without rules and for a superuser', async ({ path, titles }) => {
+      expect(titles(await get(accounts.open, path))).toEqual(ALL);
+      expect(titles(await get(accounts.superuser, path))).toEqual(ALL);
+    });
+
+    it('counts only the listed books where a count or a time describes the list', async () => {
+      const nightstand = await get<NightstandResponse>(accounts.restricted, 'nightstand');
+      const stopped = await get<StoppedBooksResponse>(accounts.restricted, 'where-you-stop/books?period=2025&stage=25-to-50');
+      const hours = await get<GenreHoursResponse>(accounts.restricted, 'genre-hours?period=2025');
+      const genreTime = await get<ActivityGenreTimeResponse>(accounts.restricted, 'activity-details/genre-time');
+
+      expect(nightstand.total).toBe(1);
+      expect(stopped.total).toBe(1);
+      expect(hours.totalSeconds).toBe(1800);
+      expect(hours.genres).toEqual([expect.objectContaining({ name: labels.shared, seconds: 1800, moreAuthorsCount: 0 })]);
+      expect(genreTime.totalSeconds).toBe(300);
+      expect(genreTime.genres.map((genre) => genre.genre)).toEqual([labels.shared]);
+    });
+
+    it.each(finishedCounts)('$count counts only the books the account may see', async ({ path, of }) => {
+      expect(of(await get(accounts.restricted, path))).toBe(1);
+      expect(of(await get(accounts.open, path))).toBe(3);
+      expect(of(await get(accounts.superuser, path))).toBe(3);
+    });
+
+    it('reaches the goal on the same finished books as the Home goal tile', async () => {
+      const goalTile = async (who: Reader) => {
+        const response = await ctx.app.inject({
+          method: 'GET',
+          url: '/api/v1/dashboard/widgets/reading-goal',
+          headers: { authorization: `Bearer ${who.token}` },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return (response.json() as { completedBooks: number }).completedBooks;
+      };
+
+      for (const who of [accounts.restricted, accounts.open]) {
+        expect((await get<ActivityOverviewResponse>(who, 'activity-overview')).goal.completedBooks).toBe(await goalTile(who));
+      }
+      expect((await get<ReadingYearResponse>(accounts.restricted, 'reading-year?period=2025')).goalReachedOn).toBeNull();
+      expect((await get<ReadingYearResponse>(accounts.open, 'reading-year?period=2025')).goalReachedOn).toBe('2025-04-12');
+    });
+
+    it('keeps the totals of time, days and sessions whole', async () => {
+      const day = await get<ReadingDayResponse>(accounts.restricted, `reading-day/${DAY}`);
+      const activityDay = await get<ActivityDayDetailResponse>(accounts.restricted, `activity-days/${DAY}`);
+      expect(day).toMatchObject({ readingSeconds: 5400, listeningSeconds: 0, sessionsCount: 3 });
+      expect(activityDay.totals).toMatchObject({ totalSeconds: 5400, sessionsCount: 3 });
+
+      const finishedOnly = { finishedCount: 0, goalReachedOn: null };
+      const year = async (who: Reader) => ({ ...(await get<ReadingYearResponse>(who, 'reading-year?period=2025')), ...finishedOnly });
+      expect(await year(accounts.restricted)).toEqual(await year(accounts.open));
+      for (const path of ['reading-calendar?period=2025', 'reading-rhythm?period=2025', 'session-length?period=2025', 'activity-calendar/2025']) {
+        expect(await get(accounts.restricted, path), path).toEqual(await get(accounts.open, path));
+      }
+      const [restricted, open] = await Promise.all(
+        [accounts.restricted, accounts.open].map((who) => get<ActivityOverviewResponse>(who, 'activity-overview')),
+      );
+      expect(restricted!.dailyActivity).toEqual(open!.dailyActivity);
+      expect(restricted!.rhythm).toEqual(open!.rhythm);
+      expect(restricted!.pace).toEqual(open!.pace);
+    });
+
+    it('PATCH session-timeline/:sessionId neither moves nor names a session of a blocked book', async () => {
+      const move = (who: Reader, sessionId: number, hour: number) =>
+        ctx.app.inject({
+          method: 'PATCH',
+          url: `/api/v1/user-statistics/session-timeline/${sessionId}`,
+          headers: { authorization: `Bearer ${who.token}` },
+          payload: { startedAt: `${DAY}T${hour}:00:00.000Z`, endedAt: `${DAY}T${hour}:30:00.000Z` },
+        });
+
+      const refused = await move(accounts.restricted, sessionIds.restricted.byGenre, 11);
+      expect(refused.statusCode, refused.body).toBe(404);
+      expect(refused.body).not.toContain('Blocked Tale');
+      expect((await move(accounts.restricted, sessionIds.restricted.byTag, 12)).statusCode).toBe(404);
+
+      expect((await move(accounts.restricted, sessionIds.restricted.shown, 10)).json()).toMatchObject({ bookTitle: SHOWN });
+      expect((await move(accounts.open, sessionIds.open.byGenre, 11)).json()).toMatchObject({ bookTitle: BLOCKED_BY_GENRE });
+      expect((await move(accounts.superuser, sessionIds.superuser.byGenre, 11)).json()).toMatchObject({ bookTitle: BLOCKED_BY_GENRE });
+    });
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { lensBooksEndpoint, lensJumpBucketsEndpoint, lensQueryString, parseLensAddress, parseLensLibraryIds } from './lens-address'
+import { formatStatisticsLens } from '@bookorbit/types'
+import { lensBooksEndpoint, lensJumpBucketsEndpoint, lensListing, lensQueryString, parseLensAddress, parseLensLibraryIds } from './lens-address'
 
 describe('parseLensAddress', () => {
   it('reads the lens and the comma-joined libraries a card link carries', () => {
@@ -63,6 +64,7 @@ describe('lens endpoints', () => {
 
   it('points at the statistics list and jump rail routes', () => {
     expect(lensBooksEndpoint(address)).toBe(`/api/v1/statistics/books/query?${lensQueryString(address)}`)
+    expect(lensListing(address)).toEqual({ kind: 'statistics', lens: formatStatisticsLens(address.lens), libraryIds: address.libraryIds })
     expect(lensJumpBucketsEndpoint(address)).toBe(`/api/v1/statistics/books/jump-buckets?${lensQueryString(address)}`)
   })
 })

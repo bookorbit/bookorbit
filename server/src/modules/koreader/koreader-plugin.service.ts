@@ -107,6 +107,14 @@ export interface SweepCompleteResult {
   libraryVersion: string;
 }
 
+/**
+ * KOReader dates a change by its day alone, which cannot order two changes made on one day. A change
+ * made by hand in the plugin also carries its moment, which can.
+ */
+function isEditedAfter(editedAt: number | undefined, updatedAt: Date): boolean {
+  return editedAt !== undefined && editedAt * 1000 > updatedAt.getTime();
+}
+
 @Injectable()
 export class KoreaderPluginService {
   private readonly logger = new Logger(KoreaderPluginService.name);
@@ -413,13 +421,13 @@ export class KoreaderPluginService {
   ): Promise<BookStatesUploadResult['results'][number]> {
     let statusApplied = false;
     if (book.status) {
-      statusApplied = await this.applyStatus(userId, bookId, book.status, state, book.statusModified);
+      statusApplied = await this.applyStatus(userId, bookId, book.status, state, book.statusModified, book.statusEditedAt);
     }
 
     const hasRatingField = book.rating !== undefined;
     let ratingResult: RatingApplyResult;
     if (hasRatingField || book.ratingCleared === true) {
-      ratingResult = this.applyRating(bookId, hasRatingField ? (book.rating ?? null) : null, state, book.statusModified);
+      ratingResult = this.applyRating(bookId, hasRatingField ? (book.rating ?? null) : null, state, book.statusModified, book.ratingEditedAt);
     } else {
       const current = state.ratings.get(bookId);
       ratingResult = { applied: false, rating: current?.rating ?? null, updatedAt: current?.updatedAt ?? null };
@@ -460,13 +468,20 @@ export class KoreaderPluginService {
    * status that can differ from the requested one, so a book written during this batch is
    * returned directly so the response carries the projected canonical status.
    */
-  private async applyStatus(userId: number, bookId: number, deviceStatus: string, state: BookStateBatch, statusModified?: string): Promise<boolean> {
+  private async applyStatus(
+    userId: number,
+    bookId: number,
+    deviceStatus: string,
+    state: BookStateBatch,
+    statusModified?: string,
+    editedAt?: number,
+  ): Promise<boolean> {
     const mapped = DEVICE_STATUS_TO_READ_STATUS[deviceStatus];
     if (!mapped) return false;
 
     const existing = state.statuses.get(bookId);
-    if (existing) {
-      if (existing.status === mapped) return true;
+    if (existing?.status === mapped) return true;
+    if (existing && !isEditedAfter(editedAt, new Date(existing.updatedAt))) {
       // A device echo cannot distinguish server statuses that project to the same value.
       if (READ_STATUS_TO_DEVICE_STATUS[existing.status] === deviceStatus) return false;
       const serverDate = toDateKeyInTimeZone(new Date(existing.updatedAt), state.timeZone);
@@ -497,12 +512,12 @@ export class KoreaderPluginService {
     return true;
   }
 
-  private applyRating(bookId: number, rating: number | null, state: BookStateBatch, statusModified?: string): RatingApplyResult {
+  private applyRating(bookId: number, rating: number | null, state: BookStateBatch, statusModified?: string, editedAt?: number): RatingApplyResult {
     const current = state.ratings.get(bookId);
     if (current) {
       if (current.rating === rating) return { applied: true, rating: current.rating, updatedAt: current.updatedAt };
       const serverDate = current.updatedAt.toISOString().slice(0, 10);
-      if (!statusModified || statusModified <= serverDate) {
+      if (!isEditedAfter(editedAt, current.updatedAt) && (!statusModified || statusModified <= serverDate)) {
         return { applied: false, rating: current.rating, updatedAt: current.updatedAt };
       }
     }

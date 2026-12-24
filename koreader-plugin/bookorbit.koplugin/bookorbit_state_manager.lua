@@ -11,6 +11,8 @@ Immediate mutations join the outermost transaction and flush once. Derived
 on-device maps are cached against the published generation.
 ]]
 
+local lfs = require("libs/libkoreader-lfs")
+
 local BookOrbitState = require("bookorbit_state")
 
 local StateManager = {}
@@ -254,14 +256,53 @@ function StateManager.getBook(digest)
     return deepCopy(ensure():getBook(digest))
 end
 
+-- The digest a file on this device is matched by, or nil.
+function StateManager.digestOf(file)
+    local state = ensure()
+    if state.files[file] then return state.files[file] end
+    for digest, book in pairs(state.books) do
+        if book.file == file then return digest end
+    end
+    return nil
+end
+
+-- What was last exchanged with the server about the book of a file, or nil. Asked
+-- for every book on the device, so only this much of its state is copied.
+function StateManager.lastExchange(file)
+    local digest = StateManager.digestOf(file)
+    local book = digest and ensure():getBook(digest)
+    if not book then return nil end
+    return {
+        sidecarMtime = book.sidecarMtime,
+        progressPushedPct = book.progressPushedPct,
+        statusSynced = book.statusSynced,
+        ratingSynced = book.ratingSynced,
+        statusEdit = deepCopy(book.statusEdit),
+        ratingEdit = deepCopy(book.ratingEdit),
+    }
+end
+
+-- How many books on this device the server does not know. The records of deleted
+-- books stay: KOReader's statistics still list those books, and without a record
+-- every sweep would ask about them again.
+local function countUnmatchedOnDevice(state)
+    local counted, count = {}, 0
+    for file, digest in pairs(state.files) do
+        if state.unmatched[digest] and not counted[digest] and lfs.attributes(file, "mode") == "file" then
+            counted[digest] = true
+            count = count + 1
+        end
+    end
+    return count
+end
+
 function StateManager.summary()
     local state = ensure()
-    local matched, unmatched = 0, 0
+    local matched = 0
     for _ in pairs(state.books) do matched = matched + 1 end
-    for _ in pairs(state.unmatched) do unmatched = unmatched + 1 end
     return {
         matched = matched,
-        unmatched = unmatched,
+        unmatched = countUnmatchedOnDevice(state),
         lastSweepAt = state.global.lastSweepAt or 0,
         needsFullRecheck = state.global.needsFullRecheck == true,
     }

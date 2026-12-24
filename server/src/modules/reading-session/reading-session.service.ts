@@ -16,11 +16,15 @@ import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import { BookService } from '../book/book.service';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_READING_SESSION_SAVED } from '../achievement/achievement-events.service';
+import { ReadingSessionRelinkService } from '../user-book-status/reading-session-relink.service';
 import { UserStatisticsService } from '../user-statistics/user-statistics.service';
+import type { MoveBookReadingSessionsDto } from './dto/book-reading-sessions-selection.dto';
 import type { CreateManualReadingSessionDto } from './dto/create-manual-reading-session.dto';
 import type { ListBookReadingSessionsDto } from './dto/list-book-reading-sessions.dto';
 import type { SaveReadingSessionDto } from './dto/save-reading-session.dto';
+import type { UpdateBookReadingSessionDto } from './dto/update-book-reading-session.dto';
 import {
+  progressGain,
   ReadingSessionRepository,
   type ReadingSessionSyncOptions,
   type RecordCumulativeReadingSessionParams,
@@ -37,6 +41,7 @@ export class ReadingSessionService {
     private readonly achievementEvents: AchievementEventsService,
     private readonly userStatistics: UserStatisticsService,
     private readonly koreaderDevices: KoreaderDeviceDirectoryService,
+    private readonly relink: ReadingSessionRelinkService,
   ) {}
 
   private resolveUserTimeZone(user: RequestUser): string {
@@ -196,46 +201,35 @@ export class ReadingSessionService {
       const endProgress = dto.endProgress ?? null;
       if (endProgress !== null) {
         const previous = (await this.repo.findLatestEndProgressBefore(user.id, bookId, startedAt)) ?? 0;
-        progressDelta = Math.round(Math.max(-100, Math.min(100, endProgress - previous)) * 100) / 100;
+        progressDelta = progressGain(previous, endProgress);
       }
 
-      const created = await this.repo.insertManualSession({
-        userId: user.id,
-        bookId,
-        libraryId: context.libraryId,
-        bookFileId,
-        sessionId: `manual:${randomUUID()}`,
-        startedAt,
-        endedAt,
-        durationSeconds,
-        progressDelta,
-        endProgress,
-        timeZone: this.resolveUserTimeZone(user),
+      const scope = { userId: user.id, bookId, timeZone: this.resolveUserTimeZone(user) };
+      let createdId = 0;
+      await this.relink.recordChange(scope, async (tx) => {
+        const created = await this.repo.insertManualSession(tx, scope, {
+          bookFileId,
+          sessionId: `manual:${randomUUID()}`,
+          startedAt,
+          endedAt,
+          durationSeconds,
+          progressDelta,
+          endProgress,
+        });
+        createdId = created.id;
+        return [created];
       });
-      this.userStatistics.invalidateUser(user.id);
+      const stored = await this.repo.findBookSession(user.id, bookId, createdId);
+      if (!stored) throw new NotFoundException('Reading session not found');
 
       // No achievement event: the payload requires a non-null bookFileId, and retroactive
       // manual entries would allow farming time-based achievements.
 
       this.logger.log(
-        `[${event}] [end] bookId=${bookId} userId=${user.id} sessionId=${created.id} durationMs=${Date.now() - startedAtMs} - create manual reading session completed`,
+        `[${event}] [end] bookId=${bookId} userId=${user.id} sessionId=${createdId} durationMs=${Date.now() - startedAtMs} - create manual reading session completed`,
       );
 
-      const format = bookFileId !== null ? (context.files.find((f) => f.id === bookFileId)?.format ?? null) : null;
-
-      return {
-        id: created.id,
-        bookFileId,
-        startedAt: startedAt.toISOString(),
-        endedAt: endedAt.toISOString(),
-        durationSeconds,
-        progressDelta,
-        endProgress,
-        format,
-        source: 'manual',
-        attemptId: created.attemptId,
-        sessionType: 'read',
-      };
+      return stored.session;
     } catch (error) {
       const errorClass = error instanceof Error ? error.constructor.name : 'UnknownError';
       this.logger.warn(
@@ -295,22 +289,77 @@ export class ReadingSessionService {
     }
   }
 
-  async deleteSessionByBook(bookId: number, sessionId: number, user: RequestUser): Promise<void> {
-    const event = 'book.reading_session.delete';
-    const startedAtMs = Date.now();
-    this.logger.log(`[${event}] [start] bookId=${bookId} sessionId=${sessionId} userId=${user.id} - delete reading session started`);
-    try {
+  /** Changes when a session was, how long it took or where it ended. It never touches the book's status or position. */
+  async updateSession(bookId: number, sessionId: number, dto: UpdateBookReadingSessionDto, user: RequestUser): Promise<BookReadingSession> {
+    return this.logged('book.reading_session.update', `bookId=${bookId} sessionId=${sessionId} userId=${user.id}`, async () => {
       await this.bookService.verifyBookAccess(bookId, user);
-      const result = await this.repo.deleteSessionByBook(user.id, bookId, sessionId, this.resolveUserTimeZone(user));
-      if (!result.found) throw new NotFoundException('Reading session not found');
-      this.userStatistics.invalidateUser(user.id);
-      this.logger.log(
-        `[${event}] [end] bookId=${bookId} sessionId=${sessionId} userId=${user.id} durationMs=${Date.now() - startedAtMs} - delete reading session completed`,
-      );
+      const startedAt = dto.startedAt == null ? undefined : this.parseStart(dto.startedAt);
+      const scope = { userId: user.id, bookId, timeZone: this.resolveUserTimeZone(user) };
+      await this.relink.recordChange(scope, async (tx) => {
+        const change = await this.repo.changeSession(tx, scope, sessionId, {
+          startedAt,
+          durationSeconds: dto.durationSeconds ?? undefined,
+          endProgress: dto.endProgress,
+        });
+        if (!change) throw new NotFoundException('Reading session not found');
+        return [change];
+      });
+      const stored = await this.repo.findBookSession(user.id, bookId, sessionId);
+      if (!stored) throw new NotFoundException('Reading session not found');
+      const { session, koreaderSessionId } = stored;
+      if (koreaderSessionId === null) return session;
+      const devices = await this.describeSessionDevices(user.id, bookId, new Map([[session.id, koreaderSessionId]]));
+      return { ...session, device: devices.get(koreaderSessionId) ?? null };
+    });
+  }
+
+  /** Moves a sitting: every named session by the same amount, so the first starts at `startedAt`. */
+  async moveSessions(bookId: number, dto: MoveBookReadingSessionsDto, user: RequestUser): Promise<void> {
+    await this.logged('book.reading_sessions.move', `bookId=${bookId} sessions=${dto.sessionIds.length} userId=${user.id}`, async () => {
+      await this.bookService.verifyBookAccess(bookId, user);
+      const startedAt = this.parseStart(dto.startedAt);
+      const scope = { userId: user.id, bookId, timeZone: this.resolveUserTimeZone(user) };
+      await this.relink.recordChange(scope, async (tx) => {
+        const sessions = await this.repo.moveSessions(tx, scope, dto.sessionIds, startedAt);
+        if (!sessions) throw new NotFoundException('Reading session not found');
+        if (sessions.some(({ after }) => after && after.startedAt.getTime() > Date.now())) {
+          throw new BadRequestException('Sessions cannot start in the future');
+        }
+        return sessions;
+      });
+    });
+  }
+
+  async deleteSessions(bookId: number, sessionIds: number[], user: RequestUser): Promise<void> {
+    await this.logged('book.reading_sessions.delete', `bookId=${bookId} sessions=${sessionIds.length} userId=${user.id}`, async () => {
+      await this.bookService.verifyBookAccess(bookId, user);
+      const scope = { userId: user.id, bookId, timeZone: this.resolveUserTimeZone(user) };
+      await this.relink.recordChange(scope, async (tx) => {
+        const sessions = await this.repo.deleteSessions(tx, scope, sessionIds);
+        if (!sessions) throw new NotFoundException('Reading session not found');
+        return sessions;
+      });
+    });
+  }
+
+  private parseStart(value: string): Date {
+    const startedAt = new Date(value);
+    if (Number.isNaN(startedAt.getTime())) throw new BadRequestException('Invalid startedAt timestamp');
+    if (startedAt.getTime() > Date.now()) throw new BadRequestException('startedAt cannot be in the future');
+    return startedAt;
+  }
+
+  private async logged<T>(event: string, keys: string, operation: () => Promise<T>): Promise<T> {
+    const startedAtMs = Date.now();
+    this.logger.log(`[${event}] [start] ${keys} - reading session change started`);
+    try {
+      const result = await operation();
+      this.logger.log(`[${event}] [end] ${keys} durationMs=${Date.now() - startedAtMs} - reading session change completed`);
+      return result;
     } catch (error) {
       const errorClass = error instanceof Error ? error.constructor.name : 'UnknownError';
       this.logger.warn(
-        `[${event}] [fail] bookId=${bookId} sessionId=${sessionId} userId=${user.id} durationMs=${Date.now() - startedAtMs} errorClass=${errorClass} error="${sanitizeLogValue(error instanceof Error ? error.message : 'unknown error')}" - delete reading session failed`,
+        `[${event}] [fail] ${keys} durationMs=${Date.now() - startedAtMs} errorClass=${errorClass} error="${sanitizeLogValue(error instanceof Error ? error.message : 'unknown error')}" - reading session change failed`,
       );
       throw error;
     }

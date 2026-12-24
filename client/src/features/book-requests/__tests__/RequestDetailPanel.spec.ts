@@ -60,3 +60,60 @@ it('keeps the saved library and folder when the approver switches back from a vi
   const approval = vi.mocked(api).mock.calls.find(([url]) => url === '/api/v1/admin/book-requests/7/approve')
   expect(JSON.parse(String(approval?.[1]?.body))).toEqual(destination)
 })
+
+it('stores an edited narrator before the approval, which may start the automatic search', async () => {
+  const request = {
+    id: 7,
+    userId: 2,
+    title: 'Dune',
+    authors: [],
+    mediaKind: 'audiobook',
+    status: 'pending',
+    narrator: 'Scott Brick',
+    targetLibraryId: 3,
+    targetLibraryName: 'Books',
+    targetFolderId: 5,
+    targetBookId: null,
+    subscribers: [],
+    preferredFormats: [],
+  }
+  let narratorSaves = true
+  vi.mocked(api).mockReset()
+  vi.mocked(api).mockImplementation(async (url) => {
+    if (url === '/api/v1/libraries') return Response.json([{ id: 3, name: 'Books', folders: [{ id: 5 }] }])
+    if (url === '/api/v1/book-requests/7') return Response.json(request)
+    if (url === '/api/v1/book-requests/7/narrator') {
+      return narratorSaves ? Response.json({ ...request, narrator: 'Simon Vance' }) : Response.json({ message: 'No' }, { status: 400 })
+    }
+    if (url === '/api/v1/admin/book-requests/7/approve') return Response.json({ ...request, narrator: 'Simon Vance', status: 'approved' })
+    return Response.json({})
+  })
+  const wrapper = shallowMount(RequestDetailPanel, {
+    global: { renderStubDefaultSlot: true, stubs: { RouterLink: true, Button: false, Primitive: false } },
+  })
+  onTestFinished(() => wrapper.unmount())
+  await flushPromises()
+  const posted = () =>
+    vi
+      .mocked(api)
+      .mock.calls.filter(([, init]) => init?.method === 'POST')
+      .map(([url]) => url)
+
+  const field = wrapper.get<HTMLInputElement>('#request-narrator')
+  expect(field.element.value).toBe('Scott Brick')
+  await field.setValue('  Simon   Vance ')
+  expect(posted()).toEqual([])
+
+  // Approving anyway would let the search start for a recording nobody asked for.
+  narratorSaves = false
+  await wrapper.get('button[aria-keyshortcuts="a"]').trigger('click')
+  await flushPromises()
+  expect(posted()).toEqual(['/api/v1/book-requests/7/narrator'])
+
+  narratorSaves = true
+  await wrapper.get('button[aria-keyshortcuts="a"]').trigger('click')
+  await flushPromises()
+  expect(posted().slice(1)).toEqual(['/api/v1/book-requests/7/narrator', '/api/v1/admin/book-requests/7/approve'])
+  const change = vi.mocked(api).mock.calls.find(([url]) => url === '/api/v1/book-requests/7/narrator')
+  expect(JSON.parse(String(change?.[1]?.body))).toEqual({ narrator: 'Simon Vance' })
+})

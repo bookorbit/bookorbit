@@ -10,24 +10,56 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     }
   }
 
-  if (typeof document === 'undefined' || !document.body) return false
-  const textarea = document.createElement('textarea')
+  return copyWithSelection(text)
+}
+
+/**
+ * For addresses without the async clipboard, such as a server opened over plain http. Never moves
+ * focus: an open dialog pulls focus straight back, and `execCommand` then reports success after
+ * copying whatever is selected there, or nothing. The copy event carries the text itself, so only
+ * its delivery counts as success.
+ */
+function copyWithSelection(text: string): boolean {
+  const selection = typeof document === 'undefined' ? null : document.getSelection()
+  if (!selection || !document.body) return false
+
+  const focused = document.activeElement
+  const previousRanges = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index))
+  const holder = document.createElement('span')
+  let delivered = false
+
+  function handleCopy(event: ClipboardEvent) {
+    if (!event.clipboardData) return
+    event.clipboardData.setData('text/plain', text)
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    delivered = true
+  }
+
+  window.addEventListener('copy', handleCopy, true)
   try {
-    textarea.value = text
-    textarea.setAttribute('readonly', '')
-    textarea.style.position = 'fixed'
-    textarea.style.top = '-9999px'
-    textarea.style.left = '-9999px'
-    textarea.style.opacity = '0'
-    document.body.appendChild(textarea)
-    textarea.focus()
-    textarea.select()
-    textarea.setSelectionRange(0, text.length)
-    return document.execCommand('copy')
+    holder.textContent = text
+    holder.setAttribute('aria-hidden', 'true')
+    holder.style.position = 'fixed'
+    holder.style.top = '0'
+    holder.style.clipPath = 'inset(50%)'
+    holder.style.whiteSpace = 'pre'
+    holder.style.setProperty('-webkit-user-select', 'text')
+    holder.style.userSelect = 'text'
+    document.body.appendChild(holder)
+    selection.removeAllRanges()
+    const range = document.createRange()
+    range.selectNodeContents(holder)
+    selection.addRange(range)
+    return document.execCommand('copy') && delivered
   } catch {
     return false
   } finally {
-    textarea.remove()
+    window.removeEventListener('copy', handleCopy, true)
+    selection.removeAllRanges()
+    holder.remove()
+    for (const range of previousRanges) selection.addRange(range)
+    if (focused instanceof HTMLElement && document.activeElement !== focused) focused.focus({ preventScroll: true })
   }
 }
 

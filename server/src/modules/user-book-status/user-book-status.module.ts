@@ -11,6 +11,7 @@ import { ReadingAttemptService } from './reading-attempt.service';
 import { ReadingAttemptBackfillService } from './reading-attempt-backfill.service';
 import { ReadingAttemptEventsModule } from './reading-attempt-events.module';
 import { ReadingSessionLinkBackfillService } from './reading-session-link-backfill.service';
+import { ReadingSessionRelinkService } from './reading-session-relink.service';
 
 @Module({
   imports: [AchievementModule, AppSettingsModule, ReadingAttemptEventsModule],
@@ -23,7 +24,8 @@ import { ReadingSessionLinkBackfillService } from './reading-session-link-backfi
     ReadingAttemptRepository,
     ReadingAttemptBackfillService,
     ReadingSessionLinkBackfillService,
+    ReadingSessionRelinkService,
   ],
-  exports: [KoreaderReadingAttemptService, UserBookStatusService, ReadingAttemptService, ReadingAttemptEventsModule],
+  exports: [KoreaderReadingAttemptService, UserBookStatusService, ReadingAttemptService, ReadingSessionRelinkService, ReadingAttemptEventsModule],
 })
 export class UserBookStatusModule {}

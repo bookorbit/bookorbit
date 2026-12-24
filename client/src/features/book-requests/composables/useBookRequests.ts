@@ -475,6 +475,8 @@ export function useBookRequestActions(canManage: () => boolean) {
     deleteMany,
     /** The language the request asks for, which decides which releases can match it at all. */
     setLanguage: (id: number, language: string | null) => run(id, `/api/v1/book-requests/${id}/language`, { language }),
+    /** Who should read the audiobook a request asks for; null accepts any recording. */
+    setNarrator: (id: number, narrator: string | null) => run(id, `/api/v1/book-requests/${id}/narrator`, { narrator }),
     cancelDownload: (id: number, downloadId: number, body?: RemoveBookRequestDownloadPayload) =>
       run(id, `/api/v1/book-requests/${id}/downloads/${downloadId}/cancel`, body),
     cancel: (id: number, body?: RemoveBookRequestDownloadPayload) => run(id, `/api/v1/book-requests/${id}/cancel`, body),

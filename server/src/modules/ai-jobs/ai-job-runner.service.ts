@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AiJobFailureReason, AiJobModels, AiJobPauseReason, AiJobSkipReason } from '@bookorbit/types';
+import type { AiDailyHours, AiJobFailureReason, AiJobModels, AiJobPauseReason, AiJobSkipReason } from '@bookorbit/types';
 
+import { dailyHoursOpenAt } from '../../common/utils/daily-hours.utils';
 import type { AiJobRow, NewAiArtifactRow, NewAiStepTimingRow } from '../../db/schema';
 import {
   AiJobFailure,
@@ -43,6 +44,8 @@ export type AiRunOutcome =
   | { kind: 'paused'; reason: AiJobPauseReason; detail: string | null; stalled?: boolean }
   /** `providerMessage`: the provider's own words when it refused a request, for those who manage AI. */
   | { kind: 'failed'; reason: AiJobFailureReason; detail: string | null; step: string | null; providerMessage?: string }
+  /** The allowed hours ended; the job waits in the queue for the next ones. */
+  | { kind: 'outside-hours' }
   /** Cancelled, or no longer this worker's: whoever moved the job owns what happens next. */
   | { kind: 'stopped' };
 
@@ -52,6 +55,19 @@ const PROGRESS_EVERY_MS = 1_000;
 /** Stops the run without a state change: the job was cancelled or another worker owns it now. */
 class AiRunStopped extends Error {
   override readonly name = 'AiRunStopped';
+}
+
+/** Ends the run where it is: the feature's allowed hours are over. */
+class AiOutsideHours extends Error {
+  override readonly name = 'AiOutsideHours';
+}
+
+/** What one unit's requests have used, and whether any went out. */
+interface UnitUsage {
+  tokens: number;
+  costMicros: number | null;
+  model: string | null;
+  sent: boolean;
 }
 
 /** A failure inside one step, so the outcome can name it. */
@@ -220,7 +236,7 @@ export class AiJobRunner {
   }
 
   private async runUnit(run: JobRun, step: AiStep, unit: AiUnit, fingerprint: string, scope: CacheScope, model: string | null): Promise<void> {
-    const usage = { tokens: 0, costMicros: null as number | null, model };
+    const usage: UnitUsage = { tokens: 0, costMicros: null, model, sent: false };
     const context: AiStepContext = {
       ...run.context(),
       step: step.id,
@@ -250,12 +266,7 @@ export class AiJobRunner {
     if (step.slot) await run.finished.add();
   }
 
-  private async request(
-    run: JobRun,
-    step: AiStep,
-    request: AiStepRequest,
-    usage: { tokens: number; costMicros: number | null; model: string | null },
-  ): Promise<AiResult> {
+  private async request(run: JobRun, step: AiStep, request: AiStepRequest, usage: UnitUsage): Promise<AiResult> {
     if (!step.slot) throw new Error(`Step ${step.id} runs code only and cannot send requests`);
     await run.ensureStillRunning();
     if (run.overCap()) throw new AiJobPause('over-estimate');
@@ -267,6 +278,7 @@ export class AiJobRunner {
         slot: step.slot,
         jobId: run.row.id,
         signal: run.signal,
+        beforeSend: () => this.beforeSend(run, usage),
         use: run.models[step.slot],
       });
     } catch (error) {
@@ -280,8 +292,26 @@ export class AiJobRunner {
     return result;
   }
 
+  /**
+   * Outside the allowed hours a unit that has sent nothing yet is left for the next ones. One already
+   * under way sends the rest, so a unit of many requests gets done however short the hours are.
+   */
+  private async beforeSend(run: JobRun, usage: UnitUsage): Promise<void> {
+    if (!usage.sent && dailyHoursOpenAt(await this.allowedHours(run))) throw new AiOutsideHours();
+    usage.sent = true;
+  }
+
+  private async allowedHours(run: JobRun): Promise<AiDailyHours | null> {
+    const now = Date.now();
+    if (!run.hours || now - run.hours.readAt >= AI_JOBS_STATE_CHECK_MS) {
+      const { allowedHours } = await this.ports.settings.get(run.feature.id);
+      run.hours = { readAt: now, value: allowedHours };
+    }
+    return run.hours.value;
+  }
+
   /** Adds what a request was billed to the unit, the job and the over-estimate cap. */
-  private async count(run: JobRun, usage: { tokens: number; costMicros: number | null }, spent: AiUsage): Promise<void> {
+  private async count(run: JobRun, usage: UnitUsage, spent: AiUsage): Promise<void> {
     const tokens = spent.input + spent.output + (spent.reasoning ?? 0);
     const costMicros = spent.cost == null ? null : Math.round(spent.cost * 1_000_000);
     usage.tokens += tokens;
@@ -337,6 +367,8 @@ class JobRun {
   private readonly ok = new Map<string, Map<string, unknown>>();
   private readonly left = new Map<string, Map<string, AiJobSkipReason>>();
   private lastStateCheck = 0;
+  /** The feature's allowed hours as last read. */
+  hours: { readAt: number; value: AiDailyHours | null } | null = null;
   costMicros: number | null;
 
   constructor(
@@ -492,6 +524,7 @@ function outcomeOf(error: unknown, signal: AbortSignal, progress: { finishedAny:
   const step = error instanceof AiStepError ? error.step : null;
   const cause = error instanceof AiStepError ? error.cause : error;
   if (cause instanceof AiRunStopped) return { kind: 'stopped' };
+  if (cause instanceof AiOutsideHours) return { kind: 'outside-hours' };
   if (cause instanceof AiJobPause) return { kind: 'paused', reason: cause.reason, detail: cause.message };
   if (cause instanceof AiJobFailure) return { kind: 'failed', reason: cause.reason, detail: cause.message, step };
   const code = aiErrorCode(cause);

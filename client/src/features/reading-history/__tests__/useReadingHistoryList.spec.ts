@@ -34,7 +34,15 @@ function setup(initial: ReadingHistoryListParams) {
   return { params, list, stop: () => scope.stop() }
 }
 
-const base: ReadingHistoryListParams = { year: 2026, quarter: null, outcomes: ['completed'], search: '', bookId: null, sort: 'newest' }
+const base: ReadingHistoryListParams = {
+  year: 2026,
+  quarter: null,
+  outcomes: ['completed'],
+  search: '',
+  bookId: null,
+  libraryId: null,
+  sort: 'newest',
+}
 
 describe('useReadingHistoryList', () => {
   beforeEach(() => {

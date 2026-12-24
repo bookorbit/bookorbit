@@ -11,6 +11,7 @@ export const SCROLLER_TYPE = {
   UP_NEXT_IN_SERIES: "up-next-in-series",
   RANDOM: "random",
   SMART_SCOPE: "smart-scope",
+  COLLECTION: "collection",
 } as const;
 
 export type ScrollerType = (typeof SCROLLER_TYPE)[keyof typeof SCROLLER_TYPE];
@@ -52,6 +53,7 @@ export interface DashboardScrollerBatchItem {
   type: ScrollerType;
   limit: number;
   smartScopeId?: number;
+  collectionId?: number;
   /** For `recently-added`: issues of one magazine that arrived together take one place, and the answer names them in `stacks`. */
   stackIssues?: boolean;
 }
@@ -93,6 +95,7 @@ export interface ScrollerConfig {
   limit: number;
   rows: number;
   smartScopeId?: number;
+  collectionId?: number;
   /** How many cards stand before this shelf. Absent until the reader arranges the page; cards and shelves then take turns. */
   after?: number;
 }

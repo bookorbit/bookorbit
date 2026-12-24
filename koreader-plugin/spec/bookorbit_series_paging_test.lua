@@ -1,21 +1,23 @@
-package.path = "koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
+package.path = "koreader-plugin/spec/?.lua;koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
 package.loaded["gettext"] = function(text) return text end
 package.loaded["ffi/util"] = { template = function(text, value) return (text:gsub("%%1", value or "")) end }
 package.loaded["document/documentregistry"] = {}
 package.loaded["util"] = {}
 for _, name in ipairs({ "device", "ui/widget/infomessage", "ui/network/manager", "ui/uimanager",
     "datetime", "logger", "bookorbit_board_data", "bookorbit_board_metrics",
-    "bookorbit_list_cache", "bookorbit_list_data",
+    "bookorbit_list_data",
     "bookorbit_list_pages", "bookorbit_list_view" }) do package.loaded[name] = {} end
 
 local Lists = require("bookorbit_catalog_lists")
 local Capabilities = require("bookorbit_capabilities")
 
-local requested, saved = {}, {}
-local catalog = setmetatable({
+local requested = {}
+local failure
+local catalog = require("helpers/online_catalog")(setmetatable({
     client = {
         catalogBooks = function(_, query)
             table.insert(requested, query.page)
+            if failure and query.page > 1 then return nil, failure end
             local first = (query.page - 1) * 100 + 1
             local last = math.min(135, first + 99)
             local items = {}
@@ -23,10 +25,8 @@ local catalog = setmetatable({
             return { items = items, total = 135, page = query.page, size = 100, hasNext = last < 135 }
         end,
     },
-}, { __index = Lists })
+}, { __index = Lists }))
 function catalog:fetch(_label, fn) return fn() end
-function catalog:listSavePage(query) table.insert(saved, query.page) end
-function catalog:listSavedPage() return nil end
 
 local first = catalog.client:catalogBooks({ page = 1 })
 local complete = assert(catalog:listFetchCompleteSeries({ page = 1, size = 100, seriesId = 42, sort = "title" }, first, "Series"))
@@ -34,7 +34,15 @@ assert(#complete.items == 135, "a series joins every API page")
 assert(complete.items[101].title == "Volume 101", "the next page keeps title order")
 assert(complete.hasNext == false and complete.nextUrl == nil, "the joined response is complete")
 assert(#requested == 2 and requested[2] == 2, "only the missing page is requested")
-assert(#saved == 1 and saved[1] == 2, "the added page is cached independently")
+
+-- Half a series is never shown as the whole of it: what went wrong goes back to
+-- the caller, which retries or answers from this device.
+for _, err in ipairs({ 503, "timeout", "cancelled" }) do
+    failure = err
+    local partial, partial_err = catalog:listFetchCompleteSeries({ page = 1, size = 100, seriesId = 42, sort = "title" }, first, "Series")
+    assert(partial == nil and partial_err == err, "a page that failed fails the series with its own error")
+end
+failure = nil
 
 requested = {}
 local ordinary = { items = { { id = 1 } }, total = 200, page = 1, size = 100, hasNext = true }
@@ -65,7 +73,7 @@ assert(model.selected(second_book) == false, "a series page leaves unselected bo
 function catalog:updateItems() end
 function catalog:runConnected(fn) return fn() end
 local applied
-function catalog:fetchBookPage(params, title, push) applied = { params = params, title = title, push = push } end
+function catalog:loadBooks(params, title, push) applied = { params = params, title = title, push = push } end
 
 Capabilities.reset()
 Capabilities.remember(catalog.client, { capabilities = { Lists.CAPABILITY, Lists.PUBLISHED_SORT_CAPABILITY } })
@@ -92,6 +100,20 @@ catalog:listOpenSheet("sort", "sort")
 sheet_model = catalog:listSortSheetModel(catalog.current_context.list_sheet)
 assert(table.concat(sheet_model.sorts.labels, "|") == "Series order|Title|Last read|Added to library",
     "an older server is never offered the unsupported publication sort")
+
+-- Without the server it is this device that sorts, by the dates the server sent
+-- along, so only a device that has them offers the sort.
+local has_dates = false
+function catalog:isOffline() return true end
+function catalog:offlineHasDates() return has_dates end
+local function offersPublished()
+    return table.concat(catalog:listSortSheetModel(catalog.current_context.list_sheet).sorts.labels, "|"):find("Publication date", 1, true) ~= nil
+end
+assert(not offersPublished(), "a device without publication dates does not offer to sort by them")
+has_dates = true
+assert(offersPublished(), "one that has them does, whatever the server supports")
+function catalog:isOffline() return false end
+
 catalog.current_context.list_sheet.staged = { sort = "title", order = "desc", readStatus = "finished" }
 catalog:listResetSheet()
 assert(catalog.current_context.list_sheet.staged.sort == "series" and catalog.current_context.list_sheet.staged.order == "asc",

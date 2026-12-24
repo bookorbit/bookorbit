@@ -14,6 +14,7 @@ overrides:
   "@typescript-eslint/utils": ^8.76.0
   "brace-expansion@>=2.0.0 <2.1.6": ^2.1.8
   "brace-expansion@>=5.0.0 <5.0.11": ^5.1.6
+  "domutils@<4.1.0": ^4.1.2
   engine.io: ^6.6.13
   esbuild: ^0.28.2
   fastify: ^5.12.10
@@ -23,6 +24,7 @@ overrides:
   form-data: ^4.0.7
   "glob@<14.0.6": ^14.0.9
   "minimatch@>=7.0.0 <11.0.10": ^11.0.13
+  "parse5@>=7.0.0 <8.1.1": ^8.1.1
   piscina: ^4.9.4
   qs: ^6.17.2
   tar: ^8.1.9
@@ -70,3 +72,5 @@ allowBuilds:
   vue-demi: false
 patchedDependencies:
   "@storyteller/ghost-story@0.3.5": patches/@storyteller__ghost-story@0.3.5.patch
+  # cheerio 1.2.0 still takes node checks such as isTag from domutils, which version 4 dropped.
+  "domutils@4.1.2": patches/domutils@4.1.2.patch

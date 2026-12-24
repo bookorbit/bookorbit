@@ -20,6 +20,7 @@ import { BOOK_LINK_MAX_MEMBERS, Permission } from '@bookorbit/types';
 
 import { sanitizeLogValue } from '../src/common/utils/log-sanitize.utils';
 import * as schema from '../src/db/schema';
+import { ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, AchievementEventsService } from '../src/modules/achievement/achievement-events.service';
 import { BookConsolidationService } from '../src/modules/book-consolidation/book-consolidation.service';
 import { BookMergeRecoveryService } from '../src/modules/book-merge/book-merge-recovery.service';
 import { ScanGateway } from '../src/modules/scanner/scan.gateway';
@@ -285,6 +286,70 @@ describe('Book merge (e2e)', () => {
       const merged = await ctx.app.inject({ method: 'GET', url: `/api/v1/books/${sourceId}`, headers: authHeader(ctx.adminToken) });
       expect(merged.statusCode).toBe(404);
       expect(merged.json()).toMatchObject({ errorCode: 'BOOK_MERGED', errorMeta: { targetBookId: keptId } });
+    },
+    SCENARIO_TIMEOUT_MS,
+  );
+
+  it(
+    'keeps half stars when the read that had them folds into the same read on the kept book',
+    async () => {
+      const { library, ids } = await libraryWithBooks([
+        { folder: 'Persuasion', file: 'Persuasion.epub', kind: 'epub', title: 'Persuasion' },
+        { folder: 'Persuasion Scan', file: 'Persuasion.pdf', kind: 'pdf', title: 'Persuasion (scan)' },
+      ]);
+      const [keptId, sourceId] = ids;
+      const send = (user: TestUserSession, method: 'PUT' | 'PATCH' | 'GET', url: string, payload?: Record<string, unknown>) =>
+        ctx.app.inject({ method, url: `/api/v1${url}`, headers: authHeader(user.accessToken), payload });
+      const nines = { c: 9, a: 9, w: 9, p: 9, i: 9, l: 9, e: 9 };
+
+      /** One read recorded on both books, rated only on the one that is merged away. */
+      const readerWho = async (rate: (user: TestUserSession, readId: number) => Promise<{ statusCode: number }>) => {
+        const user = await createUserAndLogin(ctx, { permissions: [] });
+        await grantLibraryAccess(ctx, user.userId, library.libraryId, 'viewer');
+        const sameRead = { userId: user.userId, startedOn: '2024-06-01', endedOn: '2024-06-20', outcome: 'completed', origin: 'manual' } as const;
+        const [rated, survivor] = await ctx.db
+          .insert(schema.readingAttempts)
+          .values([
+            { ...sameRead, bookId: sourceId },
+            { ...sameRead, bookId: keptId },
+          ])
+          .returning({ id: schema.readingAttempts.id });
+        expect((await rate(user, rated!.id)).statusCode).toBeLessThan(300);
+        return { user, survivorId: survivor!.id };
+      };
+      const byHand = await readerWho((user, readId) => send(user, 'PATCH', `/reading-history/${readId}/rating`, { rating: 3.5 }));
+      const byScores = await readerWho((user, readId) =>
+        send(user, 'PUT', `/reading-history/${readId}/cawpile`, { variant: 'fiction', scores: nines }),
+      );
+      const wholeStars = await readerWho((user, readId) => send(user, 'PATCH', `/reading-history/${readId}/rating`, { rating: 4 }));
+
+      const announced = vi.spyOn(ctx.app.get(AchievementEventsService), 'emit');
+      const { job } = await previewAndMerge(ctx.adminToken, { targetBookId: keptId, sourceBookIds: [sourceId] });
+      expect(job.status).toBe('done');
+
+      for (const [{ user, survivorId }, rating, ratingExact] of [
+        [byHand, 4, 3.5],
+        [byScores, 5, 4.5],
+        [wholeStars, 4, null],
+      ] as const) {
+        const reads = await ctx.db
+          .select({ id: schema.readingAttempts.id, rating: schema.readingAttempts.rating, ratingExact: schema.readingAttempts.ratingExact })
+          .from(schema.readingAttempts)
+          .where(and(eq(schema.readingAttempts.userId, user.userId), isNull(schema.readingAttempts.deletedAt)));
+        expect(reads).toEqual([{ id: survivorId, rating, ratingExact }]);
+        const books = await ctx.db
+          .select({ bookId: schema.userBookRatings.bookId, rating: schema.userBookRatings.rating, ratingExact: schema.userBookRatings.ratingExact })
+          .from(schema.userBookRatings)
+          .where(eq(schema.userBookRatings.userId, user.userId));
+        expect(books).toEqual([{ bookId: keptId, rating, ratingExact }]);
+        // A 4.5 announced as 5 would earn the reader the achievement for a perfect rating.
+        expect(announced).toHaveBeenCalledWith(ACHIEVEMENT_EVENT_BOOK_RATING_CHANGED, {
+          userId: user.userId,
+          bookIds: [keptId],
+          rating: ratingExact ?? rating,
+        });
+      }
+      announced.mockRestore();
     },
     SCENARIO_TIMEOUT_MS,
   );

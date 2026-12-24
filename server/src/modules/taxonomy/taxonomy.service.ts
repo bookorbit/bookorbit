@@ -15,6 +15,7 @@ import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pag
 import type { RequestUser } from '../../common/types/request-user';
 import { resolveTimeZone } from '../../common/utils/timezone.utils';
 import { BookService } from '../book/book.service';
+import type { BookListingQuery, ResolvedBookListing } from '../book/book-listing.registry';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
 import { BookCoverStore, pickCoverVersions } from '../book-cover-store/book-cover-store.service';
 import { LibraryService } from '../library/library.service';
@@ -154,7 +155,19 @@ export class TaxonomyService {
     });
   }
 
-  private async buildBooksWhere(kind: TaxonomyKind, id: number, user: RequestUser, query: BookQuery, libraryId?: number) {
+  /** The books the genre's or tag's page lists, for a request that acts on all of them. */
+  async resolveListing(
+    kind: TaxonomyKind,
+    id: number,
+    user: RequestUser,
+    query: BookListingQuery,
+    libraryId?: number,
+  ): Promise<ResolvedBookListing | null> {
+    const where = await this.buildBooksWhere(kind, id, user, query, libraryId);
+    return where ? { where, sort: query.sort } : null;
+  }
+
+  private async buildBooksWhere(kind: TaxonomyKind, id: number, user: RequestUser, query: Pick<BookQuery, 'filter' | 'q'>, libraryId?: number) {
     const visibility = await this.visibility(user, libraryId);
     if (visibility.libraryIds.length === 0) return null;
     const where = this.queryBuilder.buildWhere(query.filter, {

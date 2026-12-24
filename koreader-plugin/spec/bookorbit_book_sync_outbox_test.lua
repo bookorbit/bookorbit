@@ -269,4 +269,23 @@ assert(last_annotation_opts.key_annotations == current, "deletion checks use cur
 assert(last_annotation_opts.keys_complete == true, "a current live key set remains authoritative")
 assert(last_annotation_opts.apply_mode == "live", "recovery applies to the current reader rather than acknowledging disk-only changes")
 
+-- What the server answered earlier and could not be applied yet gives way to
+-- what the reader has set by hand since; the server is asked again instead.
+local function withPendingState(edit)
+    scheduler = FakeScheduler.new()
+    calls = {}
+    book = { fileId = "file-1", bookId = "book-1", statusEdit = edit }
+    local applied = {}
+    assert(BookSync.run{
+        api = {}, snap = snapshot, reason = "recovery", plugin = {},
+        acknowledged = { match = true, stats = true, annotations = true, state = false, progress = false },
+        remote_pending = { state = { status_known = true, status = "reading" } },
+        on_remote_applied = function(kind) table.insert(applied, kind) return true end,
+    })
+    scheduler:drain()
+    return table.concat(calls, ",") .. "/" .. table.concat(applied, ",")
+end
+assert(withPendingState(nil) == "progress/", "an answer whose book is missing waits for it")
+assert(withPendingState({ value = "complete", at = 1 }) == "state,progress/state", "one the reader has overruled does not")
+
 print("bookorbit_book_sync_outbox_test.lua: ok")

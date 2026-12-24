@@ -137,7 +137,27 @@ assertEqual(single.labels[1], "Download · 305 KB", "one usable file needs no fo
 assertEqual(DetailData.primary({ on_device = true, pct = 34 }, usable, other).kind, "continue", "a started book continues")
 assertEqual(DetailData.primary({ on_device = true, pct = 0 }, usable, other).kind, "start", "an untouched book starts")
 assertEqual(DetailData.primary({ on_device = true, status = "read", pct = 100 }, usable, other).kind, "again", "a finished book reads again")
-assertEqual(DetailData.primary({ offline = true }, usable, other).kind, "offline", "offline cannot download")
+
+-- Offline a book that is not here can be asked for: it waits for a connection.
+local later = DetailData.primary({ offline = true }, usable, other)
+assertEqual(later.kind, "later", "offline the download is left for later")
+assertEqual(table.concat(later.labels, "|"), "Download when online|Download later", "and says so, at both widths")
+assertEqual(later.entry, nil, "without a file to start on")
+local queued = DetailData.primary({ offline = true, waiting = true }, usable, other)
+assertEqual(queued.kind, "queued", "a book asked for already is waiting")
+assertEqual(table.concat(queued.labels, "|"), "Waiting for Wi-Fi|Waiting", "and says that")
+assertEqual(DetailData.primary({ waiting = true }, usable, other).kind, "download", "with a connection it downloads instead of waiting")
+assertEqual(DetailData.primary({ offline = true, waiting = true, on_device = true, pct = 34 }, usable, other).kind, "continue",
+    "a book that is here opens, whatever was asked for")
+assertEqual(DetailData.primary({ offline = true, waiting = true, downloading = { pct = 1 } }, usable, other).kind, "downloading",
+    "a download that is still running keeps its button")
+-- A book known only from a list says nothing about its files, which is not the
+-- same as having none.
+assertEqual(DetailData.primary({ offline = true, files_unknown = true }, {}, {}).kind, "later", "a book whose files are unknown can be asked for")
+assertEqual(DetailData.primary({ offline = true, files_unknown = true, waiting = true }, {}, {}).kind, "queued", "and waits like any other")
+assertEqual(DetailData.primary({ offline = true }, {}, { { audio = true } }).labels[1], "Audiobook · listen in BookOrbit",
+    "an audiobook is not something to wait for")
+assertEqual(DetailData.primary({ offline = true }, {}, { { audio = false } }).kind, "none", "nor is a file this reader cannot open")
 local audio_only = DetailData.primary({}, {}, { { audio = true } })
 assertEqual(audio_only.labels[1], "Audiobook · listen in BookOrbit", "an audiobook-only book points to BookOrbit")
 assertEqual(DetailData.primary({}, {}, { { audio = false } }).labels[1], "No file KOReader can open", "nothing usable says so")

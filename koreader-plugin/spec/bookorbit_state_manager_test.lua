@@ -90,6 +90,16 @@ assertEqual(maps.byBookId[1], "/books/a.epub", "book id map")
 assertEqual(maps.byFileId[22], "/books/b.epub", "book file id map")
 assertEqual(maps.byBookId[3], nil, "missing file is not on device")
 
+-- A file on the device leads back to the digest it was matched by.
+disk.files["/books/moved.epub"] = "aaa"
+StateManager.reset()
+assertEqual(StateManager.digestOf("/books/moved.epub"), "aaa", "by the file it was seen under last")
+assertEqual(StateManager.digestOf("/books/b.epub"), "bbb", "or the one its match names")
+assertEqual(StateManager.digestOf("/books/unknown.epub"), nil, "a file that was never matched has none")
+disk.files["/books/moved.epub"] = nil
+StateManager.reset()
+maps = StateManager.onDeviceMaps()
+
 -- A repaint reuses the cached maps: no rescan, no filesystem probe.
 attribute_calls = 0
 local repeated = StateManager.onDeviceMaps()
@@ -244,6 +254,19 @@ book_session:flush()
 assertEqual(disk.books.aaa.annCount, 7, "session field is committed")
 assertEqual(disk.books.aaa.fileId, 99, "newer concurrent field is preserved")
 
+-- What the catalog asks of every book on the device: what was last exchanged.
+StateManager.mutateScoped({ digests = { "aaa" }, global = false }, function(current)
+    local synced = current.books.aaa
+    synced.sidecarMtime, synced.progressPushedPct, synced.statusSynced, synced.ratingSynced = 5000, 0.4, "reading", 3
+    synced.ratingEdit = { value = 5, at = 77 }
+end)
+local exchanged = StateManager.lastExchange("/books/a.epub")
+assertEqual(exchanged.sidecarMtime .. "/" .. exchanged.progressPushedPct .. "/" .. exchanged.statusSynced .. "/" .. exchanged.ratingSynced, "5000/0.4/reading/3", "by the book's file")
+assertEqual(tostring(exchanged.statusEdit) .. exchanged.ratingEdit.value .. exchanged.ratingEdit.at, "nil577", "with what waits to be sent")
+exchanged.ratingEdit.value = 1
+assertEqual(StateManager.lastExchange("/books/a.epub").ratingEdit.value, 5, "as a copy")
+assertEqual(StateManager.lastExchange("/books/nowhere.epub"), nil, "a file nobody synced has none")
+
 -- A caller that prepared its change before another path published is refused.
 local stale_generation = StateManager.generation()
 StateManager.mutate(function(current)
@@ -301,5 +324,34 @@ local invalid_maps, invalid_maps_err = StateManager.adoptOnDeviceMaps({
 })
 assertEqual(invalid_maps, nil, "malformed transport records are refused")
 assertEqual(invalid_maps_err, "invalid_maps", "malformed maps report their error")
+
+-- "Not in BookOrbit" kept counting books deleted from the device (#2710). Their
+-- records stay: they keep a sweep from asking about them again.
+disk = {
+    books = { aaa = { bookId = 1, fileId = 11, file = "/books/a.epub" } },
+    unmatched = { kept = 10, copied = 10, deleted = 10, only_in_statistics = 10 },
+    files = {
+        ["/books/a.epub"] = "aaa",
+        ["/books/kept.epub"] = "kept",
+        ["/books/copied.epub"] = "copied",
+        ["/card/copied.epub"] = "copied",
+        ["/books/deleted.epub"] = "deleted",
+    },
+    global = {},
+}
+for _, path in ipairs({ "/books/kept.epub", "/books/copied.epub", "/card/copied.epub", "/books/deleted.epub" }) do
+    existing_files[path] = true
+end
+StateManager.reset()
+assertEqual(StateManager.summary().unmatched, 3, "a book counts once however many copies it has, and only with a file here")
+assertEqual(StateManager.summary().matched, 1, "matched books are counted as before")
+existing_files["/books/deleted.epub"] = nil
+existing_files["/books/copied.epub"] = nil
+assertEqual(StateManager.summary().unmatched, 2, "a deleted book is not counted, one with a copy left is")
+assertEqual(StateManager.session().unmatched.deleted, 10, "what the server said of it is kept")
+existing_files["/card/copied.epub"] = nil
+assertEqual(StateManager.summary().unmatched, 1, "a card that is out takes its books with it")
+existing_files["/card/copied.epub"] = true
+assertEqual(StateManager.summary().unmatched, 2, "and brings them back")
 
 print("bookorbit_state_manager_test.lua: ok")

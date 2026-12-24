@@ -66,12 +66,20 @@ describe('readSeriesLine', () => {
 
 describe('reading history filters in the URL', () => {
   it('reads defaults from an empty query: this year, finished reads, newest first', () => {
-    expect(filtersFromQuery({}, 2026)).toMatchObject({ year: 2026, quarter: null, outcomes: ['completed'], sort: 'newest', bookId: null, search: '' })
+    expect(filtersFromQuery({}, 2026)).toMatchObject({
+      year: 2026,
+      quarter: null,
+      outcomes: ['completed'],
+      sort: 'newest',
+      bookId: null,
+      libraryId: null,
+      search: '',
+    })
   })
 
   it('round-trips every filter and leaves defaults out of the URL', () => {
     const filters = filtersFromQuery(
-      { year: '2024', q: '3', outcomes: 'completed,abandoned', sort: 'oldest', book: '42', search: 'harry', view: 'covers' },
+      { year: '2024', q: '3', outcomes: 'completed,abandoned', sort: 'oldest', book: '42', library: '3', search: 'harry', view: 'covers' },
       2026,
     )
     expect(filters).toMatchObject({
@@ -80,6 +88,7 @@ describe('reading history filters in the URL', () => {
       outcomes: ['completed', 'abandoned'],
       sort: 'oldest',
       bookId: 42,
+      libraryId: 3,
       search: 'harry',
       view: 'covers',
     })
@@ -89,24 +98,26 @@ describe('reading history filters in the URL', () => {
       outcomes: 'completed,abandoned',
       sort: 'oldest',
       book: '42',
+      library: '3',
       search: 'harry',
       view: 'covers',
     })
     expect(
       queryFromFilters(
-        { ...filters, year: 2026, quarter: null, outcomes: ['completed'], sort: 'newest', bookId: null, search: '', view: 'list' },
+        { ...filters, year: 2026, quarter: null, outcomes: ['completed'], sort: 'newest', bookId: null, libraryId: null, search: '', view: 'list' },
         2026,
       ),
     ).toEqual({})
   })
 
   it('ignores malformed values instead of failing the page', () => {
-    expect(filtersFromQuery({ year: 'abc', q: '9', outcomes: 'bogus', sort: 'sideways', book: '-1' }, 2026)).toMatchObject({
+    expect(filtersFromQuery({ year: 'abc', q: '9', outcomes: 'bogus', sort: 'sideways', book: '-1', library: 'Novels' }, 2026)).toMatchObject({
       year: 2026,
       quarter: null,
       outcomes: ['completed'],
       sort: 'newest',
       bookId: null,
+      libraryId: null,
     })
     expect(filtersFromQuery({ year: 'all', q: '2' }, 2026)).toMatchObject({ year: null, quarter: null })
   })

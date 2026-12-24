@@ -40,6 +40,7 @@ function request(overrides: Partial<BookRequestItem> = {}): BookRequestItem {
     mediaKind: 'ebook',
     status: 'approved',
     preferredFormats: ['epub'],
+    narrator: null,
     note: null,
     targetLibraryId: 1,
     targetLibraryName: 'Books',
@@ -230,11 +231,11 @@ function editFields(wrapper: VueWrapper): DOMWrapper<Element> {
   return wrapper.findAll('button').find((button) => button.text().includes('Edit fields'))!
 }
 
-async function render(search: unknown = MIXED) {
+async function render(search: unknown = MIXED, asked: Partial<BookRequestItem> = {}) {
   api.mockImplementation((input: string) => {
     if (input.includes('/releases')) return respond(search)
     if (input.includes('download-clients')) return respond([])
-    return respond(request())
+    return respond(request(asked))
   })
 
   const wrapper = mount(ReleasePickerPanel, { global: { stubs: STUBS } })
@@ -919,6 +920,15 @@ describe('ReleasePickerPanel', () => {
       expect(chip(rows[0]).attributes('title')).toBe('Narrated by Andy Serkis')
       expect(chip(rows[1]).attributes('title')).toBe('Narrated by Rob Inglis')
       expect(chip(rows[3]).exists()).toBe(false)
+    })
+
+    it('says which narrator was asked for and marks the releases that name them', async () => {
+      const wrapper = await render(HOBBIT, { mediaKind: 'audiobook', narrator: 'rob inglis' })
+      const rows = releaseRows(wrapper)
+
+      expect(wrapper.get('[data-testid="release-asked-narrator"]').text()).toBe('Narrator asked for: rob inglis')
+      expect(chip(rows[1]).classes()).toContain('text-primary')
+      expect(chip(rows[0]).classes()).not.toContain('text-primary')
     })
 
     /** One name and the rest counted on a phone, two names and the rest counted on a wide box. */

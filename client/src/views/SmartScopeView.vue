@@ -47,6 +47,7 @@ const page = useBookListPage({
   scopeId: smartScopeId,
   listEndpoint: (id) => `/api/v1/smart-scopes/${id}/books/query`,
   bucketsEndpoint: (id) => `/api/v1/smart-scopes/${id}/books/jump-buckets`,
+  listing: (id) => ({ kind: 'smartScope', id }),
   defaultSort: scopeDefaultSort,
   collapseScope: (id) => ({ smartScopeId: id }),
   coverAspectRatio,

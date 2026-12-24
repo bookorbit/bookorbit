@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-22 16:45+0000\n"
+"POT-Creation-Date: 2026-12-24 15:12+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -1224,6 +1224,11 @@ msgstr ""
 msgid "Insights"
 msgstr ""
 
+#: bookorbit_board_ui.lua bookorbit_board_widgets.lua bookorbit_menu_sheet.lua
+#: bookorbit_status_page.lua
+msgid "Offline"
+msgstr ""
+
 #: bookorbit_board_widgets.lua
 msgid "Pick a book to start"
 msgstr ""
@@ -1534,12 +1539,6 @@ msgstr ""
 msgid "not yet"
 msgstr ""
 
-#: bookorbit_board_widgets.lua bookorbit_catalog_board.lua
-#: bookorbit_detail_data.lua bookorbit_detail_view.lua bookorbit_list_view.lua
-#: bookorbit_menu_sheet.lua bookorbit_status_page.lua
-msgid "Offline"
-msgstr ""
-
 #: bookorbit_board_widgets.lua bookorbit_main_menu.lua
 #: bookorbit_settings_page.lua
 msgid "Sync"
@@ -1554,7 +1553,8 @@ msgstr ""
 msgid "saved %1"
 msgstr ""
 
-#: bookorbit_board_widgets.lua bookorbit_menu_sheet.lua
+#: bookorbit_board_widgets.lua bookorbit_catalog_lists.lua
+#: bookorbit_menu_sheet.lua
 msgid "Connect"
 msgstr ""
 
@@ -1697,6 +1697,7 @@ msgstr ""
 #: bookorbit_book_peek.lua bookorbit_bulk_sheet.lua bookorbit_catalog.lua
 #: bookorbit_catalog_bulk_download.lua bookorbit_catalog_util.lua
 #: bookorbit_catalog_widgets.lua bookorbit_detail_data.lua
+#: bookorbit_waiting_sheet.lua
 msgid "Untitled"
 msgstr ""
 
@@ -1709,17 +1710,29 @@ msgid "%1 · %2%"
 msgstr ""
 
 #: bookorbit_book_peek.lua bookorbit_catalog_lists.lua
-msgid "Not on this device"
-msgstr ""
-
-#: bookorbit_book_peek.lua bookorbit_catalog_lists.lua
 #: bookorbit_detail_data.lua bookorbit_update_sheet.lua
 msgid "On this device"
 msgstr ""
 
 #: bookorbit_book_peek.lua bookorbit_detail_data.lua
+msgid "Waiting for Wi-Fi"
+msgstr ""
+
+#: bookorbit_book_peek.lua bookorbit_catalog_lists.lua
+msgid "Not on this device"
+msgstr ""
+
+#: bookorbit_book_peek.lua bookorbit_detail_data.lua
 msgctxt "Action"
 msgid "Read"
+msgstr ""
+
+#: bookorbit_book_peek.lua
+msgid "Cancel download"
+msgstr ""
+
+#: bookorbit_book_peek.lua bookorbit_detail_data.lua
+msgid "Download later"
 msgstr ""
 
 #: bookorbit_book_peek.lua bookorbit_detail_view.lua
@@ -1763,13 +1776,14 @@ msgstr ""
 msgid "Unselect"
 msgstr ""
 
+#: bookorbit_book_peek.lua bookorbit_catalog_detail.lua
+#: bookorbit_download_sheet.lua
+msgid "Download cancelled"
+msgstr ""
+
 #: bookorbit_book_peek.lua bookorbit_catalog_board.lua
 #: bookorbit_catalog_detail.lua
 msgid "Open the file browser to remove this book."
-msgstr ""
-
-#: bookorbit_book_sheet.lua
-msgid "%1, page %2 of %3"
 msgstr ""
 
 #: bookorbit_book_sheet.lua
@@ -1780,8 +1794,22 @@ msgstr ""
 msgid "No position yet"
 msgstr ""
 
+#. TRANSLATORS: Shown beside "BookOrbit" when the server could not be asked for the reading position.
+#: bookorbit_book_sheet.lua
+msgid "Could not check"
+msgstr ""
+
+#: bookorbit_book_sheet.lua
+msgid "%1, page %2 of %3"
+msgstr ""
+
 #: bookorbit_book_sheet.lua
 msgid "Not checked yet"
+msgstr ""
+
+#. TRANSLATORS: Button beside "Not checked yet": asks BookOrbit for the reading position, turning on Wi-Fi if needed.
+#: bookorbit_book_sheet.lua
+msgid "Check now"
 msgstr ""
 
 #: bookorbit_book_sheet.lua bookorbit_main_menu.lua
@@ -2059,10 +2087,6 @@ msgstr ""
 msgid "Refreshing..."
 msgstr ""
 
-#: bookorbit_catalog.lua bookorbit_catalog_detail.lua
-msgid "Offline cache"
-msgstr ""
-
 #: bookorbit_catalog.lua
 msgid "Filter: %1"
 msgstr ""
@@ -2308,6 +2332,10 @@ msgstr ""
 
 #: bookorbit_catalog.lua
 msgid "This BookOrbit server does not support catalog edits."
+msgstr ""
+
+#: bookorbit_catalog.lua
+msgid "Connect to see the rest of this list"
 msgstr ""
 
 #: bookorbit_catalog.lua
@@ -2670,7 +2698,19 @@ msgid "Added"
 msgstr ""
 
 #: bookorbit_catalog_detail.lua
+msgid "Connect to open this book"
+msgstr ""
+
+#: bookorbit_catalog_detail.lua
 msgid "Opening the book…"
+msgstr ""
+
+#: bookorbit_catalog_detail.lua
+msgid "Saved. It syncs when you're online"
+msgstr ""
+
+#: bookorbit_catalog_detail.lua
+msgid "Connect to change this book"
 msgstr ""
 
 #: bookorbit_catalog_detail.lua
@@ -2746,10 +2786,6 @@ msgstr ""
 msgid "Remove from device"
 msgstr ""
 
-#: bookorbit_catalog_detail.lua bookorbit_download_sheet.lua
-msgid "Download cancelled"
-msgstr ""
-
 #: bookorbit_catalog_detail.lua
 msgid "No highlights in this book yet"
 msgstr ""
@@ -2778,7 +2814,7 @@ msgid ""
 "%2"
 msgstr ""
 
-#: bookorbit_catalog_download.lua bookorbit_catalog_lists.lua
+#: bookorbit_catalog_download.lua
 msgid "This book is not on this device. Connect to BookOrbit to download it."
 msgstr ""
 
@@ -2929,10 +2965,6 @@ msgid "Loading libraries…"
 msgstr ""
 
 #: bookorbit_catalog_lists.lua
-msgid "Marking %1 of %2 read…"
-msgstr ""
-
-#: bookorbit_catalog_lists.lua
 msgid "Marked %1 read. %2 could not be updated."
 msgstr ""
 
@@ -2940,8 +2972,56 @@ msgstr ""
 msgid "Marked %1 read"
 msgstr ""
 
+#: bookorbit_catalog_lists.lua
+msgid "Marking %1 of %2 read…"
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "No books on this device yet"
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "Connect to see your whole library. Books you download open here without Wi-Fi."
+msgstr ""
+
 #: bookorbit_catalog_lists.lua bookorbit_list_pages.lua
 msgid "Nothing matches “%1”"
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "Only the books on this device are searched while you are offline."
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "Connect to see every author in your library."
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "No authors on this device"
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "Connect to see every series in your library."
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "No series on this device"
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "Connect to see your libraries, collections and scopes."
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "No shelves on this device"
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "Connect to see the whole list."
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "None of these books are on this device"
 msgstr ""
 
 #: bookorbit_catalog_lists.lua
@@ -3041,6 +3121,48 @@ msgid "Name Z–A"
 msgstr ""
 
 #: bookorbit_catalog_lists.lua
+msgid "Books on this device"
+msgstr ""
+
+#: bookorbit_catalog_lists.lua
+msgid "%1 author on this device"
+msgid_plural "%1 authors on this device"
+msgstr[0] ""
+msgstr[1] ""
+
+#: bookorbit_catalog_lists.lua
+msgid "%1 series on this device"
+msgid_plural "%1 series on this device"
+msgstr[0] ""
+msgstr[1] ""
+
+#: bookorbit_catalog_lists.lua
+msgid "%1 result for “%2” on this device"
+msgid_plural "%1 results for “%2” on this device"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TRANSLATORS: the same line where a small screen has no room for the searched words, which are shown below it.
+#: bookorbit_catalog_lists.lua
+msgid "%1 result on this device"
+msgid_plural "%1 results on this device"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TRANSLATORS: a series with some of its books downloaded; %1 is how many are here, %2 how many it has.
+#: bookorbit_catalog_lists.lua
+msgid "%1 of %2 book on this device"
+msgid_plural "%1 of %2 books on this device"
+msgstr[0] ""
+msgstr[1] ""
+
+#: bookorbit_catalog_lists.lua
+msgid "%1 book on this device"
+msgid_plural "%1 books on this device"
+msgstr[0] ""
+msgstr[1] ""
+
+#: bookorbit_catalog_lists.lua
 msgid "Tap books to add or remove"
 msgstr ""
 
@@ -3127,15 +3249,11 @@ msgid "Books %1 – %2"
 msgstr ""
 
 #: bookorbit_catalog_lists.lua
-msgid "saved list from %1. Books on this device open."
-msgstr ""
-
-#: bookorbit_catalog_lists.lua bookorbit_list_view.lua
-msgid "saved list. Books on this device open."
-msgstr ""
-
-#: bookorbit_catalog_lists.lua
 msgid "Mark read"
+msgstr ""
+
+#: bookorbit_catalog_offline.lua
+msgid "Waiting books"
 msgstr ""
 
 #: bookorbit_catalog_util.lua
@@ -3543,6 +3661,11 @@ msgid "Unavailable"
 msgstr ""
 
 #: bookorbit_detail_data.lua
+msgctxt "Download"
+msgid "Waiting"
+msgstr ""
+
+#: bookorbit_detail_data.lua
 msgid "Download when online"
 msgstr ""
 
@@ -3594,10 +3717,6 @@ msgstr ""
 
 #: bookorbit_detail_view.lua bookorbit_list_pages.lua bookorbit_text_pages.lua
 msgid "Back"
-msgstr ""
-
-#: bookorbit_detail_view.lua
-msgid "Changes sync when you're back."
 msgstr ""
 
 #: bookorbit_detail_view.lua
@@ -3666,6 +3785,10 @@ msgstr ""
 
 #: bookorbit_detail_view.lua
 msgid "Next: Book %1"
+msgstr ""
+
+#: bookorbit_detail_view.lua
+msgid "Connect to see the description."
 msgstr ""
 
 #: bookorbit_detail_view.lua
@@ -3767,6 +3890,10 @@ msgstr ""
 
 #: bookorbit_detail_view.lua
 msgid "Status"
+msgstr ""
+
+#: bookorbit_detail_view.lua
+msgid "Status · gray ones need Wi-Fi"
 msgstr ""
 
 #: bookorbit_detail_view.lua
@@ -4065,6 +4192,12 @@ msgstr ""
 #: bookorbit_list_data.lua bookorbit_list_pages.lua
 msgid "%1 read"
 msgstr ""
+
+#: bookorbit_list_pages.lua
+msgid "1 more shelf has no books on this device"
+msgid_plural "%1 more shelves have no books on this device"
+msgstr[0] ""
+msgstr[1] ""
 
 #: bookorbit_list_pages.lua
 msgid "%1 in progress"
@@ -5215,7 +5348,7 @@ msgstr ""
 msgid "Sign in"
 msgstr ""
 
-#: bookorbit_signin_page.lua
+#: bookorbit_signin_page.lua bookorbit_waiting_sheet.lua
 msgid "Not now"
 msgstr ""
 
@@ -5611,6 +5744,35 @@ msgstr ""
 
 #: bookorbit_updater.lua
 msgid "Update failed: %1"
+msgstr ""
+
+#: bookorbit_waiting_sheet.lua
+msgid "You asked for this while offline"
+msgid_plural "You asked for these while offline"
+msgstr[0] ""
+msgstr[1] ""
+
+#: bookorbit_waiting_sheet.lua
+msgid "Download the %1 waiting book?"
+msgid_plural "Download the %1 waiting books?"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TRANSLATORS: Books asked for while the device was offline. %1 is how many.
+#: bookorbit_waiting_sheet.lua
+msgid "Download the waiting book?"
+msgstr ""
+
+#: bookorbit_waiting_sheet.lua
+msgid "and %1 more"
+msgid_plural "and %1 more"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TRANSLATORS: A button. %1 is how many books it downloads.
+#: bookorbit_waiting_sheet.lua
+msgctxt "Number of books"
+msgid "Download %1"
 msgstr ""
 
 #: main.lua

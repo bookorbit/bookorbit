@@ -76,6 +76,18 @@ describe('StatisticsBooksService', () => {
     expect(queryBuilder.buildWhere).toHaveBeenCalledWith(filter, expect.objectContaining({ accessibleLibraryIds: [2] }));
   });
 
+  it('resolves the lens as a listing over the same books the page lists', async () => {
+    const { service, bookService } = makeService();
+    await service.queryBooks(reader(), { lens: 'year:unknown' }, query);
+
+    const listing = await service.resolveListing(reader(), { lens: 'year:unknown' }, query);
+
+    expect(listing!.sort).toBe(query.sort);
+    expect(dialect.sqlToQuery(listing!.where)).toEqual(dialect.sqlToQuery(bookService.executeBooksQuery.mock.calls[0]![1] as SQL));
+    await expect(service.resolveListing(reader(), { lens: 'missing:rating' }, query)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(makeService([]).service.resolveListing(reader(), { lens: 'year:unknown' }, query)).resolves.toBeNull();
+  });
+
   it('answers an empty page when no Statistics library is left', async () => {
     const { service, bookService } = makeService([]);
 

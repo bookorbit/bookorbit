@@ -28,6 +28,7 @@ import type {
   KoreaderYearAgo,
   KoreaderCatalogDashboardSection,
   KoreaderCatalogDashboardSectionResponse,
+  KoreaderCatalogDeviceBooksResponse,
   KoreaderCatalogDiscoverResponse,
   KoreaderDashboardSectionConfig,
   KoreaderCatalogEntry,
@@ -453,6 +454,40 @@ export class KoreaderCatalogService {
     return this.loadBooksPage(user, query, await this.resolveVisibility(user));
   }
 
+  /**
+   * The books on one of the reader's devices, with everything the plugin needs to list them while it
+   * has no connection. It answers only for the ids it is given: the server never learns or stores what
+   * a device holds.
+   */
+  async getDeviceBooks(user: RequestUser, bookIds: number[]): Promise<KoreaderCatalogDeviceBooksResponse> {
+    const ids = [...new Set(bookIds)];
+    const narrowing = this.narrowing(await this.resolveVisibility(user));
+    const [{ entries }, facts, shelves, progressMap, statusMap] = await Promise.all([
+      this.opdsBookService.getBooksPage(user.id, 'recent', 1, ids.length, { ids, ...narrowing }, user.isSuperuser, user.contentFilters),
+      this.opdsBookService.getDeviceBookFacts(user.id, ids, user.isSuperuser, user.contentFilters, narrowing),
+      this.opdsBookService.getShelfNames(user.id, user.isSuperuser, narrowing),
+      this.findBestProgressMap(user.id, ids),
+      this.userBookStatusService.findByBookIds(user.id, ids),
+    ]);
+    const entryById = new Map(entries.map((entry) => [entry.id, entry]));
+    const items = facts.flatMap(({ authors, series, ...fact }) => {
+      const entry = entryById.get(fact.id);
+      if (!entry) return [];
+      const status = statusMap.get(fact.id);
+      return [
+        {
+          ...this.mapBookListItem(entry, progressMap.get(fact.id) ?? null, status?.status ?? null),
+          ...fact,
+          statusUpdatedAt: status?.updatedAt ?? null,
+          finishedAt: status?.finishedAt ?? null,
+          authorEntries: authors,
+          seriesEntries: series,
+        },
+      ];
+    });
+    return { items, shelves };
+  }
+
   private async loadBooksPage(
     user: RequestUser,
     query: KoreaderCatalogBooksSearchDto,
@@ -628,6 +663,7 @@ export class KoreaderCatalogService {
         format: extension,
         downloadVariant,
         sizeBytes: downloadVariant === 'audioless_epub' ? null : file.sizeBytes,
+        sourceSizeBytes: file.sizeBytes,
         contentVersion: file.contentVersion.toISOString(),
         fileHash: downloadVariant === 'audioless_epub' ? null : file.fileHash,
         requestedVariant: variant,
@@ -735,6 +771,7 @@ export class KoreaderCatalogService {
     const selectedPattern = groupedPattern.trim() || effectiveDefaultPattern;
     const mapped = this.mapBookDetail(detail, progress, related.sections, selectedPattern, sanitizeForCrossPlatform, variant, user.id);
     mapped.seriesMembers = related.seriesMembers;
+    await this.addCoverVersions([mapped, ...related.sections.flatMap((section) => section.books)]);
     if (variant) await this.enrichDeliveryFiles(user.id, mapped.files);
     return mapped;
   }
@@ -952,6 +989,7 @@ export class KoreaderCatalogService {
       lastReadAt: progress?.lastReadAt ?? null,
       addedAt: row.addedAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
+      coverVersion: row.hasCover ? row.coverVersion.toISOString() : null,
     };
   }
 
@@ -1192,6 +1230,7 @@ export class KoreaderCatalogService {
       detailUrl: `${CATALOG_BASE}/books/${entry.id}`,
       addedAt: entry.addedAt.toISOString(),
       updatedAt: entry.updatedAt.toISOString(),
+      coverVersion: entry.hasCover ? entry.coverVersion.toISOString() : null,
     };
   }
 
@@ -1295,6 +1334,11 @@ export class KoreaderCatalogService {
       files,
       relatedSections,
     };
+  }
+
+  private async addCoverVersions(payloads: { id: number; hasCover: boolean; coverVersion?: string | null }[]): Promise<void> {
+    const versions = await this.opdsBookService.getCoverVersions([...new Set(payloads.map((payload) => payload.id))]);
+    for (const payload of payloads) payload.coverVersion = payload.hasCover ? (versions.get(payload.id)?.toISOString() ?? null) : null;
   }
 
   private async enrichDeliveryFiles(userId: number, files: (KoreaderCatalogFile | KoreaderCatalogManifestFile)[]) {

@@ -1,6 +1,6 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { EMPTY_CONTENT_FILTER_RULES } from '@bookorbit/types';
-import type { SQL } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 import { authors, bookSeries, bookSeriesMemberships } from '../../../db/schema';
@@ -764,6 +764,7 @@ describe('OpdsBookService', () => {
     });
 
     it('attaches the top series and preview books to each author and sums the bucket counts into the total', async () => {
+      const coverChangedAt = new Date('2026-05-20T00:00:00.000Z');
       const { service } = authorPage(
         [
           { id: 1, name: 'Frank Herbert', hasPhoto: true, letter: 'H', bookCount: 3, readingCount: 1, finishedCount: 1 },
@@ -775,8 +776,28 @@ describe('OpdsBookService', () => {
           { key: 'H', index: 4, count: 2 },
         ],
         [
-          { groupId: 1, id: 10, title: 'Dune', folderPath: '/lib/dune', coverSource: 'extracted', seriesIndex: '1', addedAt: at, updatedAt: at },
-          { groupId: 1, id: 11, title: null, folderPath: '/lib/Dune Messiah', coverSource: null, seriesIndex: null, addedAt: at, updatedAt: at },
+          {
+            groupId: 1,
+            id: 10,
+            title: 'Dune',
+            folderPath: '/lib/dune',
+            coverSource: 'extracted',
+            coverUpdatedAt: coverChangedAt,
+            seriesIndex: '1',
+            addedAt: at,
+            updatedAt: at,
+          },
+          {
+            groupId: 1,
+            id: 11,
+            title: null,
+            folderPath: '/lib/Dune Messiah',
+            coverSource: null,
+            coverUpdatedAt: null,
+            seriesIndex: null,
+            addedAt: at,
+            updatedAt: at,
+          },
         ],
         [{ authorId: 1, name: 'Dune' }],
       );
@@ -795,8 +816,8 @@ describe('OpdsBookService', () => {
           id: 1,
           seriesName: 'Dune',
           previews: [
-            { id: 10, title: 'Dune', hasCover: true, seriesIndex: '1', addedAt: at, updatedAt: at },
-            { id: 11, title: 'Dune Messiah', hasCover: false, seriesIndex: null, addedAt: at, updatedAt: at },
+            { id: 10, title: 'Dune', hasCover: true, seriesIndex: '1', addedAt: at, updatedAt: at, coverVersion: coverChangedAt },
+            { id: 11, title: 'Dune Messiah', hasCover: false, seriesIndex: null, addedAt: at, updatedAt: at, coverVersion: at },
           ],
         }),
         expect.objectContaining({ id: 2, seriesName: null, previews: [] }),
@@ -901,6 +922,82 @@ describe('OpdsBookService', () => {
     });
   });
 
+  describe('books on a device', () => {
+    it('asks for nothing more when the reader can see none of the books', async () => {
+      const { service, db } = makeService([[]]);
+
+      await expect(service.getDeviceBookFacts(7, [10, 11])).resolves.toEqual([]);
+      expect(db.select).toHaveBeenCalledTimes(1);
+      expect(renderSql(selectChains(db)[0]!.where.mock.calls[0]![0]).params).toEqual(expect.arrayContaining(['present', 2, 3, 10, 11]));
+    });
+
+    it('answers nothing for a reader with no library', async () => {
+      const { service, db } = makeService();
+      vi.spyOn(service, 'getAccessibleLibraryIds').mockResolvedValueOnce([]);
+
+      await expect(service.getDeviceBookFacts(7, [10])).resolves.toEqual([]);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('gathers authors, series, collections and SmartScopes for the visible books only', async () => {
+      const { service, collectionRepository } = makeService([[{ id: 10, libraryId: 2 }]]);
+      const memberships = vi.spyOn(collectionRepository, 'findVisibleMemberships').mockResolvedValue([
+        { bookId: 10, collectionId: 4 },
+        { bookId: 10, collectionId: 9 },
+      ]);
+      const internals = service as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+      const authorLinks = vi.spyOn(internals, 'findDeviceBookAuthors').mockResolvedValue(new Map([[10, [{ id: 1, name: 'Frank Herbert' }]]]));
+      vi.spyOn(internals, 'findDeviceBookSeries').mockResolvedValue(new Map());
+      vi.spyOn(internals, 'findDeviceBookSmartScopes').mockResolvedValue(new Map([[10, [3]]]));
+
+      await expect(service.getDeviceBookFacts(7, [10, 11])).resolves.toEqual([
+        { id: 10, libraryId: 2, authors: [{ id: 1, name: 'Frank Herbert' }], series: [], collectionIds: [4, 9], smartScopeIds: [3] },
+      ]);
+      expect(authorLinks).toHaveBeenCalledWith([10]);
+      expect(memberships).toHaveBeenCalledWith(7, [10]);
+    });
+
+    it('checks each SmartScope against the asked-for books alone', async () => {
+      const { service, db } = makeService([[{ id: 10 }]]);
+      vi.spyOn(service, 'getUserSmartScopes').mockResolvedValue([
+        { id: 3, name: 'Unread', icon: null },
+        { id: 5, name: 'Deleted meanwhile', icon: null },
+        { id: 6, name: 'Rules that no longer validate', icon: null },
+      ] as never);
+      vi.spyOn(testable(service), 'buildSmartScopeWhere').mockImplementation((_user, scopeId) => {
+        if (scopeId === 6) return Promise.reject(new BadRequestException('Unknown filter field'));
+        return Promise.resolve(scopeId === 5 ? null : sql`scope_rules`);
+      });
+      const internals = service as unknown as { findDeviceBookSmartScopes(...args: unknown[]): Promise<Map<number, number[]>> };
+
+      await expect(internals.findDeviceBookSmartScopes(7, [10, 11], false, undefined)).resolves.toEqual(new Map([[10, [3]]]));
+      expect(db.select).toHaveBeenCalledTimes(1);
+      const where = renderSql(selectChains(db)[0]!.where.mock.calls[0]![0]);
+      expect(where.sql).toBe('("books"."id" in ($1, $2) and scope_rules)');
+      expect(where.params).toEqual([10, 11]);
+    });
+
+    it('stamps a cover with the day it changed, or the day its book was added', async () => {
+      const added = new Date('2026-01-01T00:00:00.000Z');
+      const changed = new Date('2026-03-03T00:00:00.000Z');
+      const { service, db } = makeService([
+        [
+          { id: 10, addedAt: added, coverUpdatedAt: changed },
+          { id: 11, addedAt: added, coverUpdatedAt: null },
+        ],
+      ]);
+
+      await expect(service.getCoverVersions([10, 11])).resolves.toEqual(
+        new Map([
+          [10, changed],
+          [11, added],
+        ]),
+      );
+      await expect(service.getCoverVersions([])).resolves.toEqual(new Map());
+      expect(db.select).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('book summaries and buckets', () => {
     it('counts a scope with reading and finished buckets and takes the newest books as previews', async () => {
       const at = new Date('2026-04-15T00:00:00.000Z');
@@ -914,7 +1011,7 @@ describe('OpdsBookService', () => {
         total: 12,
         reading: 3,
         finished: 4,
-        previews: [{ id: 9, title: 'Dune', hasCover: false, seriesIndex: null, addedAt: at, updatedAt: at }],
+        previews: [{ id: 9, title: 'Dune', hasCover: false, seriesIndex: null, addedAt: at, updatedAt: at, coverVersion: at }],
       });
       const [counts, previews] = selectChains(db);
       expect(collectValues(counts!.where.mock.calls[0]![0])).toEqual(expect.arrayContaining([1, 'present']));

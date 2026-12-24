@@ -724,12 +724,29 @@ function BoardUI.collectHits(fn)
     return result, sink
 end
 
--- Wi-Fi, battery and the clock: the device status both full pages show.
+local function offlineButton()
+    local _ = require("bookorbit_gettext")
+    local h, b = px(30), math.max(1, px(1.5))
+    local label = BoardUI.text(_("Offline"), { s = 12, b = true })
+    local w = px(9) + px(15) + px(6) + label:getSize().w + px(11)
+    return BoardUI.box({ w = w, h = h, radius = math.floor(h / 2), border = b, border_col = INK.black, bg = INK.white },
+        BoardUI.hstack({ w = w - 2 * b, h = h - 2 * b }, {
+            BoardUI.space(px(9) - b, 1), BoardUI.icon("cloud-off", px(15), { sw = 2.25 }), BoardUI.space(px(6), 1), label, BoardUI.flex(0),
+        }))
+end
+
+-- Wi-Fi, battery and the clock: the device status every full page shows.
+-- d.clock; d.connect(button), on a page shown without the server: makes the
+-- Offline button, which stands where the Wi-Fi icon does, the page's own control.
 function BoardUI.statusCluster(d)
     local wifi_on = require("ui/network/manager"):isWifiOn() and require("ui/network/manager"):isConnected()
     local powerd = require("device"):getPowerDevice()
     local items = {}
-    table.insert(items, BoardUI.icon(wifi_on and "wifi" or "wifi-off", px(15), { col = wifi_on and "black" or "g4", sw = 2.25 }))
+    if d.connect then
+        table.insert(items, BoardUI.hstack({}, { d.connect(offlineButton()), BoardUI.space(px(3), 1) }))
+    else
+        table.insert(items, BoardUI.icon(wifi_on and "wifi" or "wifi-off", px(15), { col = wifi_on and "black" or "g4", sw = 2.25 }))
+    end
     if require("device"):hasBattery() then
         local capacity = powerd:getCapacity() or 0
         local bw, bh = px(21), px(11)

@@ -30,6 +30,7 @@ const PUBLIC_DEMO_ROUTE_NAMES: ReadonlySet<string> = new Set([
   'statistics-books',
   'annotations',
   'reading-history',
+  'reading-timeline',
   'achievements',
   'book-detail',
   'reader',

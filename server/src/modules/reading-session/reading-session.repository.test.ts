@@ -1,14 +1,35 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { koreaderSessionTombstones, readingSessions, userReadingDailyStats } from '../../db/schema';
+import { SQL } from 'drizzle-orm';
+
+import { books, koreaderSessionTombstones, readingSessionDeletions, readingSessions, userReadingDailyStats } from '../../db/schema';
 import { ReadingSessionRepository } from './reading-session.repository';
+
+/** The query for the libraries with a part in the touched days. */
+function selectLibraries(ids: number[]) {
+  const answer = vi.fn().mockResolvedValue(ids.map((id) => ({ id })));
+  const chain: Record<string, unknown> = { union: answer };
+  for (const step of ['from', 'innerJoin', 'where']) chain[step] = vi.fn().mockReturnValue(chain);
+  return vi.fn(() => chain);
+}
 
 function makeDbHarness(options?: {
   fileRow?: { bookId: number; libraryId: number } | null;
   insertedIds?: Array<{ id: number }>;
   /// The row a conflicting sessionId already occupies. `saveSession` reads it to decide whether the
   /// incoming write supersedes a checkpoint or is a sync-queue retry of one already stored.
-  existingSession?: { id: number; durationSeconds: number; progressDelta: number | null } | null;
+  existingSession?: {
+    id: number;
+    durationSeconds: number;
+    progressDelta: number | null;
+    startedAt?: Date;
+    endedAt?: Date;
+    editedAt?: Date | null;
+  } | null;
+  /** What the daily totals of the touched days are made of, before and after the write. */
+  dailyTotals?: unknown[];
+  dailySessions?: unknown[];
+  deletedSessionIds?: string[];
 }) {
   const fileRow = options?.fileRow === undefined ? { bookId: 7, libraryId: 11 } : options.fileRow;
   const insertedIds = options?.insertedIds ?? [{ id: 1 }];
@@ -27,10 +48,19 @@ function makeDbHarness(options?: {
   const dailyConflictUpdate = vi.fn().mockResolvedValue(undefined);
   const dailyValues = vi.fn().mockReturnValue({ onConflictDoUpdate: dailyConflictUpdate });
 
-  const existingLimit = vi.fn().mockResolvedValue(existingSession == null ? [] : [existingSession]);
-  const existingWhere = vi.fn().mockReturnValue({ limit: existingLimit });
-  const existingFrom = vi.fn().mockReturnValue({ where: existingWhere });
-  const txSelect = vi.fn().mockReturnValue({ from: existingFrom });
+  const existingLock = vi.fn().mockResolvedValue(existingSession == null ? [] : [existingSession]);
+  const existingWhere = vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: existingLock }) });
+  const deletionWhere = vi.fn().mockResolvedValue((options?.deletedSessionIds ?? []).map((sessionId) => ({ sessionId })));
+  const dailySessionsWhere = vi.fn().mockResolvedValue(options?.dailySessions ?? []);
+  const txSelect = vi.fn().mockReturnValue({
+    from: vi.fn((table: unknown) => {
+      if (table === readingSessionDeletions) return { where: deletionWhere };
+      if (table === books) return { where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(fileRow == null ? [] : [fileRow]) }) };
+      if (table === userReadingDailyStats) return { where: vi.fn().mockResolvedValue(options?.dailyTotals ?? []) };
+      return { where: existingWhere, innerJoin: vi.fn().mockReturnValue({ where: dailySessionsWhere }) };
+    }),
+  });
+  const deleteFn = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
 
   const updateWhere = vi.fn().mockResolvedValue(undefined);
   const updateSet = vi.fn().mockReturnValue({ where: updateWhere });
@@ -39,7 +69,9 @@ function makeDbHarness(options?: {
   const tx = {
     execute: vi.fn().mockResolvedValue(undefined),
     select: txSelect,
+    selectDistinct: selectLibraries([]),
     update: txUpdate,
+    delete: deleteFn,
     insert: vi.fn((table: unknown) => {
       if (table === readingSessions) return { values: sessionValues };
       if (table === userReadingDailyStats) return { values: dailyValues };
@@ -63,6 +95,8 @@ function makeDbHarness(options?: {
     dailyConflictUpdate,
     updateSet,
     updateWhere,
+    existingLock,
+    deleteFn,
     tx,
   };
 }
@@ -130,7 +164,23 @@ describe('ReadingSessionRepository', () => {
     const { repo, dailyValues, updateSet } = makeDbHarness({
       fileRow: { bookId: 9, libraryId: 3 },
       insertedIds: [],
-      existingSession: { id: 77, durationSeconds: 17, progressDelta: 1.0 },
+      existingSession: {
+        id: 77,
+        durationSeconds: 17,
+        progressDelta: 1.0,
+        startedAt: new Date('2026-04-15T10:00:00.000Z'),
+        endedAt: new Date('2026-04-15T10:00:17.000Z'),
+      },
+      dailyTotals: [{ libraryId: 3, day: '2026-04-15', readingSeconds: 17, progressDelta: 1, sessionsCount: 1 }],
+      dailySessions: [
+        {
+          libraryId: 3,
+          startedAt: new Date('2026-04-15T10:00:00.000Z'),
+          endedAt: new Date('2026-04-15T10:01:00.000Z'),
+          durationSeconds: 56,
+          progressDelta: 4,
+        },
+      ],
     });
 
     const result = await repo.saveSession(
@@ -146,12 +196,10 @@ describe('ReadingSessionRepository', () => {
 
     expect(result).toEqual({ kind: 'superseded', addedSeconds: 39 });
     expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ durationSeconds: 56 }));
-    // Daily stats accumulate, so only the difference may be added or the checkpoint's seconds are
-    // counted twice.
-    expect(dailyValues).toHaveBeenCalled();
-    const segments = dailyValues.mock.calls[0][0] as Array<{ readingSeconds: number }>;
-    const added = segments.reduce((sum, segment) => sum + segment.readingSeconds, 0);
-    expect(added).toBe(39);
+    // The day is counted again from its sessions, so the checkpoint's seconds are not in it twice.
+    expect(dailyValues).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ day: '2026-04-15', libraryId: 3, readingSeconds: 56, progressDelta: 4, sessionsCount: 1 }),
+    ]);
   });
 
   it('does not let a stale retry shrink a session', async () => {
@@ -173,6 +221,48 @@ describe('ReadingSessionRepository', () => {
 
     expect(result).toEqual({ kind: 'skipped', reason: 'duplicate_session_id' });
     expect(updateSet).not.toHaveBeenCalled();
+    expect(dailyValues).not.toHaveBeenCalled();
+  });
+
+  it('leaves a session its reader changed as it is, however long the later write is', async () => {
+    const { repo, dailyValues, updateSet, existingLock } = makeDbHarness({
+      insertedIds: [],
+      existingSession: { id: 79, durationSeconds: 90, progressDelta: 2.0, editedAt: new Date('2026-04-16T08:00:00.000Z') },
+    });
+
+    const result = await repo.saveSession(
+      5,
+      8,
+      'changed-by-reader',
+      new Date('2026-04-15T10:00:00.000Z'),
+      new Date('2026-04-15T11:00:00.000Z'),
+      3600,
+      20.0,
+      50.0,
+    );
+
+    expect(result).toEqual({ kind: 'skipped', reason: 'changed_by_reader' });
+    expect(existingLock).toHaveBeenCalledWith('update');
+    expect(updateSet).not.toHaveBeenCalled();
+    expect(dailyValues).not.toHaveBeenCalled();
+  });
+
+  it('takes a session its reader deleted out again and counts none of its time', async () => {
+    const { repo, dailyValues, deleteFn } = makeDbHarness({ insertedIds: [{ id: 80 }], deletedSessionIds: ['deleted-by-reader'] });
+
+    const result = await repo.saveSession(
+      5,
+      8,
+      'deleted-by-reader',
+      new Date('2026-04-15T10:00:00.000Z'),
+      new Date('2026-04-15T10:10:00.000Z'),
+      600,
+      2.0,
+      5.0,
+    );
+
+    expect(result).toEqual({ kind: 'skipped', reason: 'deleted_by_reader' });
+    expect(deleteFn).toHaveBeenCalledExactlyOnceWith(readingSessions);
     expect(dailyValues).not.toHaveBeenCalled();
   });
 
@@ -243,69 +333,118 @@ describe('ReadingSessionRepository', () => {
   });
 });
 
+type SessionRow = typeof readingSessions.$inferSelect;
+
+function sessionRow(overrides: Partial<SessionRow> = {}): SessionRow {
+  return {
+    id: 5,
+    userId: 1,
+    bookFileId: 16,
+    bookId: 2,
+    attemptId: 30,
+    sessionId: 'web-5',
+    source: 'web',
+    sourceDeviceKey: null,
+    sessionType: 'read',
+    fileFormatSnapshot: null,
+    startedAt: new Date('2026-04-15T10:00:00.000Z'),
+    endedAt: new Date('2026-04-15T10:30:00.000Z'),
+    durationSeconds: 1800,
+    progressDelta: 5,
+    endProgress: 25,
+    syncIntervalStartedAt: null,
+    editedAt: null,
+    originalStartedAt: null,
+    originalEndedAt: null,
+    originalDurationSeconds: null,
+    ...overrides,
+  } as SessionRow;
+}
+
+/** A transaction whose reads of the sessions answer from `sessionReads` in call order, then with nothing. */
+function makeChangeHarness(sessionReads: unknown[][], dailyTotals: unknown[] = []) {
+  const answers = [...sessionReads];
+  const query = (rows: unknown[]) => {
+    const chain: Record<string, unknown> = {};
+    for (const step of ['innerJoin', 'where', 'orderBy', 'limit', 'for']) chain[step] = vi.fn().mockReturnValue(chain);
+    chain['then'] = (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
+    return chain;
+  };
+  const select = vi.fn(() => ({
+    from: vi.fn((table: unknown) =>
+      query(table === books ? [{ libraryId: 3 }] : table === userReadingDailyStats ? dailyTotals : (answers.shift() ?? [])),
+    ),
+  }));
+
+  const inserted = new Map<unknown, unknown[]>();
+  const insert = vi.fn((table: unknown) => ({
+    values: vi.fn((values: unknown) => {
+      inserted.set(table, [...(inserted.get(table) ?? []), values]);
+      return {
+        onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
+        onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
+        returning: vi.fn().mockResolvedValue([sessionRow({ ...(values as Partial<SessionRow>), id: 321, attemptId: null })]),
+      };
+    }),
+  }));
+  const updates: Record<string, unknown>[] = [];
+  const update = vi.fn(() => ({
+    set: vi.fn((values: Record<string, unknown>) => {
+      updates.push(values);
+      return { where: vi.fn().mockResolvedValue(undefined) };
+    }),
+  }));
+  const deleteFn = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+  const tx = { execute: vi.fn().mockResolvedValue(undefined), select, selectDistinct: selectLibraries([3]), insert, update, delete: deleteFn };
+  return { repo: new ReadingSessionRepository({} as never), tx: tx as never, execute: tx.execute, inserted, updates, deleteFn, insert };
+}
+
+const READER = { userId: 1, bookId: 2, timeZone: 'UTC' };
+
 describe('ReadingSessionRepository - insertManualSession', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  const session = {
+    bookFileId: null,
+    sessionId: 'manual:abc',
+    startedAt: new Date('2026-04-15T10:00:00.000Z'),
+    endedAt: new Date('2026-04-15T10:30:00.000Z'),
+    durationSeconds: 1800,
+    progressDelta: 12.5,
+    endProgress: 60,
+  };
+
+  it('stores it as entered by hand, without a read, and adds its time to the day', async () => {
+    const { repo, tx, inserted, updates } = makeChangeHarness([[], [{ ...session, libraryId: 3 }]]);
+
+    const result = await repo.insertManualSession(tx, READER, session);
+
+    expect(result).toEqual({
+      id: 321,
+      sessionId: 'manual:abc',
+      attemptId: null,
+      before: null,
+      after: { startedAt: session.startedAt, endedAt: session.endedAt },
+    });
+    expect(inserted.get(readingSessions)).toEqual([{ ...session, userId: 1, bookId: 2, source: 'manual' }]);
+    expect(inserted.get(userReadingDailyStats)).toEqual([
+      [expect.objectContaining({ userId: 1, libraryId: 3, day: '2026-04-15', readingSeconds: 1800, progressDelta: 12.5, sessionsCount: 1 })],
+    ]);
+    expect(updates).toEqual([]);
   });
 
-  function makeManualHarness() {
-    const sessionReturning = vi.fn().mockResolvedValue([{ id: 321 }]);
-    const sessionValues = vi.fn().mockReturnValue({ returning: sessionReturning });
-
-    const dailyConflictUpdate = vi.fn().mockResolvedValue(undefined);
-    const dailyValues = vi.fn().mockReturnValue({ onConflictDoUpdate: dailyConflictUpdate });
-
-    const tx = {
-      execute: vi.fn().mockResolvedValue(undefined),
-      insert: vi.fn((table: unknown) => {
-        if (table === readingSessions) return { values: sessionValues };
-        if (table === userReadingDailyStats) return { values: dailyValues };
-        throw new Error('Unexpected table in insert');
-      }),
-    };
-
-    const transaction = vi.fn(async (callback: (trx: typeof tx) => Promise<unknown>) => callback(tx));
-    const db = { transaction };
-    const repo = new ReadingSessionRepository(db as never);
-
-    return { repo, sessionValues, dailyValues, dailyConflictUpdate, tx };
-  }
-
-  it('inserts with manual source and upserts daily stats in one transaction', async () => {
-    const { repo, sessionValues, dailyValues, dailyConflictUpdate, tx } = makeManualHarness();
-
-    const result = await repo.insertManualSession({
-      userId: 5,
-      bookId: 10,
-      libraryId: 3,
-      bookFileId: null,
-      sessionId: 'manual:abc',
-      startedAt: new Date('2026-04-15T10:00:00.000Z'),
-      endedAt: new Date('2026-04-15T10:30:00.000Z'),
-      durationSeconds: 1800,
-      progressDelta: 12.5,
-      endProgress: 60,
-      timeZone: 'UTC',
+  it('works out the gain of the next one entered by hand again', async () => {
+    const next = sessionRow({
+      id: 9,
+      source: 'manual',
+      startedAt: new Date('2026-04-16T10:00:00.000Z'),
+      endedAt: new Date('2026-04-16T10:30:00.000Z'),
+      endProgress: 80,
+      progressDelta: 80,
     });
+    const { repo, tx, updates } = makeChangeHarness([[next], [{ endProgress: 60 }]]);
 
-    expect(result).toEqual({ id: 321, attemptId: null });
-    expect(sessionValues).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: 5,
-        bookId: 10,
-        bookFileId: null,
-        sessionId: 'manual:abc',
-        source: 'manual',
-        durationSeconds: 1800,
-        progressDelta: 12.5,
-        endProgress: 60,
-      }),
-    );
-    expect(dailyValues).toHaveBeenCalledWith([
-      expect.objectContaining({ userId: 5, libraryId: 3, day: '2026-04-15', readingSeconds: 1800, progressDelta: 12.5, sessionsCount: 1 }),
-    ]);
-    expect(tx.execute).toHaveBeenCalledOnce();
-    expect(dailyConflictUpdate).toHaveBeenCalledOnce();
+    await repo.insertManualSession(tx, READER, session);
+
+    expect(updates).toEqual([{ progressDelta: 20 }]);
   });
 });
 
@@ -708,208 +847,229 @@ describe('ReadingSessionRepository - findLatestEndProgress', () => {
   });
 });
 
-describe('ReadingSessionRepository - deleteSessionByBook', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+describe('ReadingSessionRepository - changeSession', () => {
+  const lockedReads = (row: SessionRow) => [[{ source: row.source, bookFileId: row.bookFileId, sourceDeviceKey: row.sourceDeviceKey }], [row]];
+
+  it('answers null for a session that is not the reader’s or not on the book', async () => {
+    const { repo, tx, updates, deleteFn } = makeChangeHarness([[], []]);
+
+    await expect(repo.changeSession(tx, READER, 5, { durationSeconds: 60 })).resolves.toBeNull();
+    expect(updates).toEqual([]);
+    expect(deleteFn).not.toHaveBeenCalled();
   });
 
-  function makeDeleteHarness(
-    sessionRow: {
-      id: number;
-      startedAt: Date;
-      endedAt: Date;
-      durationSeconds: number;
-      progressDelta: number | null;
-      libraryId: number;
-      sessionId?: string | null;
-      source?: string | null;
-      bookFileId?: number | null;
-    } | null,
-    recomputeRows: Array<{ startedAt: Date; endedAt: Date; durationSeconds: number; progressDelta: number | null }> = [],
-  ) {
-    const limit = vi.fn().mockResolvedValue(sessionRow ? [sessionRow] : []);
-    const lookupWhere = vi.fn().mockReturnValue({ limit });
-    const lookupInnerJoin = vi.fn().mockReturnValue({ where: lookupWhere });
-    const lookupFrom = vi.fn().mockReturnValue({ innerJoin: lookupInnerJoin });
+  it('writes nothing when the values are the ones it has', async () => {
+    const row = sessionRow();
+    const { repo, tx, updates, deleteFn } = makeChangeHarness(lockedReads(row));
 
-    const recomputeWhere = vi.fn().mockResolvedValue(recomputeRows);
-    const recomputeInnerJoin = vi.fn().mockReturnValue({ where: recomputeWhere });
-    const recomputeFrom = vi.fn().mockReturnValue({ innerJoin: recomputeInnerJoin });
-    const select = vi.fn().mockReturnValueOnce({ from: lookupFrom }).mockReturnValue({ from: recomputeFrom });
+    const change = await repo.changeSession(tx, READER, 5, { startedAt: row.startedAt, durationSeconds: 1800, endProgress: 25 });
 
-    const deleteWhere = vi.fn().mockResolvedValue(undefined);
-    const deleteFn = vi.fn().mockReturnValue({ where: deleteWhere });
-    const dailyConflictUpdate = vi.fn().mockResolvedValue(undefined);
-    const dailyValues = vi.fn().mockReturnValue({ onConflictDoUpdate: dailyConflictUpdate });
-    const tombstoneValues = vi.fn().mockResolvedValue(undefined);
-    const insert = vi.fn((table: unknown) => {
-      if (table === userReadingDailyStats) return { values: dailyValues };
-      if (table === koreaderSessionTombstones) return { values: tombstoneValues };
-      throw new Error('Unexpected table in insert');
+    expect(change).toEqual({
+      id: 5,
+      sessionId: 'web-5',
+      attemptId: 30,
+      before: { startedAt: row.startedAt, endedAt: row.endedAt },
+      after: { startedAt: row.startedAt, endedAt: row.endedAt },
     });
-
-    const tx = { execute: vi.fn().mockResolvedValue(undefined), select, delete: deleteFn, insert };
-    const transaction = vi.fn(async (cb: (trx: typeof tx) => Promise<unknown>) => cb(tx));
-    const db = { transaction, insert: vi.fn() };
-    const repo = new ReadingSessionRepository(db as never);
-
-    return { repo, innerJoin: lookupInnerJoin, deleteFn, dailyValues, tombstoneValues, transaction, tx, db };
-  }
-
-  const KOREADER_ROW = {
-    id: 5,
-    sessionId: 'kor:abcdef12:16:1791594307',
-    source: 'koreader',
-    bookFileId: 16,
-    startedAt: new Date(1_791_594_307_000),
-    endedAt: new Date(1_791_595_507_000),
-    durationSeconds: 1200,
-    progressDelta: 6.67,
-    libraryId: 3,
-  };
-
-  it('tombstones the span of a deleted KOReader session so derivation cannot rebuild it', async () => {
-    const { repo, tombstoneValues, tx, db } = makeDeleteHarness(KOREADER_ROW);
-
-    await expect(repo.deleteSessionByBook(1, 2, 5)).resolves.toEqual({ found: true });
-
-    expect(tx.insert).toHaveBeenCalledWith(koreaderSessionTombstones);
-    expect(db.insert).not.toHaveBeenCalled();
-    expect(tombstoneValues).toHaveBeenCalledExactlyOnceWith({
-      userId: 1,
-      bookFileId: 16,
-      deviceKey: 'abcdef12',
-      startTime: 1_791_594_307,
-      endTime: 1_791_595_507,
-    });
+    expect(updates).toEqual([]);
+    expect(deleteFn).not.toHaveBeenCalled();
   });
 
-  it('widens a fractional span outward so no event of the session escapes it', async () => {
-    const { repo, tombstoneValues } = makeDeleteHarness({
-      ...KOREADER_ROW,
-      startedAt: new Date(1_791_594_307_400),
-      endedAt: new Date(1_791_595_507_200),
+  it('moves the end with the start and keeps the pauses inside the session', async () => {
+    const row = sessionRow({ endedAt: new Date('2026-04-15T11:00:00.000Z') });
+    const { repo, tx, updates } = makeChangeHarness(lockedReads(row));
+
+    await repo.changeSession(tx, READER, 5, { startedAt: new Date('2026-04-14T09:00:00.000Z') });
+
+    expect(updates[0]).toMatchObject({
+      startedAt: new Date('2026-04-14T09:00:00.000Z'),
+      endedAt: new Date('2026-04-14T10:00:00.000Z'),
+      durationSeconds: 1800,
+      endProgress: 25,
+      progressDelta: 5,
     });
-
-    await repo.deleteSessionByBook(1, 2, 5);
-
-    expect(tombstoneValues).toHaveBeenCalledWith(expect.objectContaining({ startTime: 1_791_594_307, endTime: 1_791_595_508 }));
+    for (const column of ['editedAt', 'originalStartedAt', 'originalEndedAt', 'originalDurationSeconds']) {
+      expect(updates[0]![column]).toBeInstanceOf(SQL);
+    }
   });
 
-  it('keeps the tombstone on the file the session row points at', async () => {
-    const { repo, tombstoneValues } = makeDeleteHarness({ ...KOREADER_ROW, bookFileId: 99 });
+  it('ends a session whose time changed at its start plus that time', async () => {
+    const row = sessionRow({ endedAt: new Date('2026-04-15T11:00:00.000Z') });
+    const { repo, tx, updates } = makeChangeHarness(lockedReads(row));
 
-    await repo.deleteSessionByBook(1, 2, 5);
+    await repo.changeSession(tx, READER, 5, { durationSeconds: 600 });
 
-    expect(tombstoneValues).toHaveBeenCalledWith(expect.objectContaining({ bookFileId: 99 }));
+    expect(updates[0]).toMatchObject({ startedAt: row.startedAt, endedAt: new Date('2026-04-15T10:10:00.000Z'), durationSeconds: 600 });
+  });
+
+  it('counts a new end from where the device said the session began', async () => {
+    const { repo, tx, updates } = makeChangeHarness(lockedReads(sessionRow({ endProgress: 25, progressDelta: 5 })));
+
+    await repo.changeSession(tx, READER, 5, { endProgress: 32 });
+
+    expect(updates[0]).toMatchObject({ endProgress: 32, progressDelta: 12 });
+  });
+
+  it('counts a session entered by hand from the one before it', async () => {
+    const row = sessionRow({ source: 'manual', sessionId: 'manual:5', endProgress: 25, progressDelta: 25 });
+    const { repo, tx, updates } = makeChangeHarness([...lockedReads(row), [{ endProgress: 10 }]]);
+
+    await repo.changeSession(tx, READER, 5, { startedAt: new Date('2026-04-20T10:00:00.000Z') });
+
+    expect(updates[0]).toMatchObject({ endProgress: 25, progressDelta: 15 });
+  });
+
+  it('drops the gain with the progress', async () => {
+    const { repo, tx, updates } = makeChangeHarness(lockedReads(sessionRow()));
+
+    await repo.changeSession(tx, READER, 5, { endProgress: null });
+
+    expect(updates[0]).toMatchObject({ endProgress: null, progressDelta: null });
   });
 
   it.each([
-    ['a web reader session', { source: 'web', sessionId: '3f1c2f9e-0d6b-4d5e-9a51-2b2c1d8e7f60' }],
-    ['a manual session', { source: 'manual', sessionId: null }],
-    ['a legacy KOReader estimate', { source: 'koreader', sessionId: `ks-${'a'.repeat(12)}-${'b'.repeat(32)}` }],
-    ['a KOReader-shaped id from another source', { source: 'kobo', sessionId: 'kor:abcdef12:16:1791594307' }],
-    ['a session whose file is gone', { bookFileId: null }],
-    ['a session with no duration span', { endedAt: KOREADER_ROW.startedAt }],
-  ])('writes no tombstone for %s', async (_label, overrides) => {
-    const { repo, tx, tombstoneValues } = makeDeleteHarness({ ...KOREADER_ROW, ...overrides });
+    ['one entered by hand', 'manual' as const, [{ progressDelta: 48 }]],
+    ['one a device measured', 'kobo' as const, []],
+  ])('recomputes the next gain only for %s', async (_label, source, expected) => {
+    const next = sessionRow({ id: 9, source, startedAt: new Date('2026-04-16T10:00:00.000Z'), endProgress: 80, progressDelta: 55 });
+    const reads = [...lockedReads(sessionRow()), [next], ...(source === 'manual' ? [[{ endProgress: 32 }]] : [])];
+    const { repo, tx, updates } = makeChangeHarness(reads);
 
-    await expect(repo.deleteSessionByBook(1, 2, 5)).resolves.toEqual({ found: true });
+    await repo.changeSession(tx, READER, 5, { endProgress: 32 });
 
-    expect(tx.insert).not.toHaveBeenCalledWith(koreaderSessionTombstones);
-    expect(tombstoneValues).not.toHaveBeenCalled();
+    expect(updates.slice(1)).toEqual(expected);
+  });
+});
+
+describe('ReadingSessionRepository - moveSessions', () => {
+  const first = sessionRow({ id: 5 });
+  const second = sessionRow({
+    id: 6,
+    sessionId: 'web-6',
+    startedAt: new Date('2026-04-15T10:35:00.000Z'),
+    endedAt: new Date('2026-04-15T10:50:00.000Z'),
+    durationSeconds: 900,
   });
 
-  it('writes no tombstone when the session is not found', async () => {
-    const { repo, tx } = makeDeleteHarness(null);
+  it('moves them by one distance, so the earliest starts at the given time', async () => {
+    const { repo, tx, updates } = makeChangeHarness([[], [first, second]]);
 
-    await repo.deleteSessionByBook(1, 2, 5);
+    const moved = await repo.moveSessions(tx, READER, [6, 5], new Date('2026-04-10T20:00:00.000Z'));
 
-    expect(tx.insert).not.toHaveBeenCalled();
+    expect(moved?.map(({ id, after }) => [id, after?.startedAt.toISOString(), after?.endedAt.toISOString()])).toEqual([
+      [5, '2026-04-10T20:00:00.000Z', '2026-04-10T20:30:00.000Z'],
+      [6, '2026-04-10T20:35:00.000Z', '2026-04-10T20:50:00.000Z'],
+    ]);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).not.toHaveProperty('durationSeconds');
+    expect(updates[0]!['editedAt']).toBeInstanceOf(SQL);
   });
 
-  it('returns { found: false } when session not found', async () => {
-    const { repo } = makeDeleteHarness(null);
+  it('moves none when one of them is gone', async () => {
+    const { repo, tx, updates, deleteFn } = makeChangeHarness([[], [first]]);
 
-    const result = await repo.deleteSessionByBook(1, 2, 99);
-
-    expect(result).toEqual({ found: false });
+    await expect(repo.moveSessions(tx, READER, [5, 6], new Date('2026-04-10T20:00:00.000Z'))).resolves.toBeNull();
+    expect(updates).toEqual([]);
+    expect(deleteFn).not.toHaveBeenCalled();
   });
 
-  it('looks up the session with a single books join', async () => {
-    const { repo, innerJoin } = makeDeleteHarness(null);
+  it('marks nothing as changed when they already start there', async () => {
+    const { repo, tx, updates } = makeChangeHarness([[], [first, second]]);
 
-    await repo.deleteSessionByBook(1, 2, 99);
-
-    expect(innerJoin).toHaveBeenCalledOnce();
+    await expect(repo.moveSessions(tx, READER, [5, 6], first.startedAt)).resolves.toEqual([]);
+    expect(updates).toEqual([]);
   });
+});
 
-  it('returns { found: true } and deletes when session found', async () => {
-    const { repo, deleteFn, tx } = makeDeleteHarness({
-      id: 5,
-      startedAt: new Date('2026-04-15T10:00:00.000Z'),
-      endedAt: new Date('2026-04-15T10:30:00.000Z'),
-      durationSeconds: 1800,
-      progressDelta: null,
+describe('ReadingSessionRepository - deleteSessions', () => {
+  const recorded = {
+    userId: 1,
+    bookId: 2,
+    sessionId: 'web-5',
+    source: 'web',
+    sourceDeviceKey: null,
+    startedAt: new Date('2026-04-15T10:00:00.000Z'),
+    endedAt: new Date('2026-04-15T10:30:00.000Z'),
+    durationSeconds: 1800,
+  };
+
+  it('writes the deletion down, removes the session and recounts its day from what is left', async () => {
+    const left = {
       libraryId: 3,
-    });
+      startedAt: new Date('2026-04-15T11:00:00.000Z'),
+      endedAt: new Date('2026-04-15T11:20:00.000Z'),
+      durationSeconds: 1200,
+      progressDelta: 2,
+    };
+    const { repo, tx, inserted, deleteFn } = makeChangeHarness([[], [sessionRow()], [], [left]]);
 
-    const result = await repo.deleteSessionByBook(1, 2, 5);
+    await expect(repo.deleteSessions(tx, READER, [5])).resolves.toEqual([
+      { id: 5, sessionId: 'web-5', attemptId: 30, before: { startedAt: recorded.startedAt, endedAt: recorded.endedAt }, after: null },
+    ]);
 
-    expect(result).toEqual({ found: true });
-    expect(deleteFn).toHaveBeenCalledWith(readingSessions);
-    expect(tx.execute).toHaveBeenCalledOnce();
-  });
-
-  it('re-inserts re-aggregated daily stats after deletion when other sessions remain', async () => {
-    const { repo, dailyValues } = makeDeleteHarness(
-      {
-        id: 5,
-        startedAt: new Date('2026-04-15T10:00:00.000Z'),
-        endedAt: new Date('2026-04-15T10:30:00.000Z'),
-        durationSeconds: 1800,
-        progressDelta: null,
-        libraryId: 3,
-      },
-      [
-        {
-          startedAt: new Date('2026-04-15T11:00:00.000Z'),
-          endedAt: new Date('2026-04-15T11:20:00.000Z'),
-          durationSeconds: 1200,
-          progressDelta: 2,
-        },
-      ],
-    );
-
-    await repo.deleteSessionByBook(1, 2, 5);
-
-    expect(dailyValues).toHaveBeenCalledWith([
-      expect.objectContaining({ day: '2026-04-15', readingSeconds: 1200, progressDelta: 2, sessionsCount: 1 }),
+    expect(inserted.get(readingSessionDeletions)).toEqual([[recorded]]);
+    expect(deleteFn).toHaveBeenNthCalledWith(1, readingSessions);
+    expect(deleteFn).toHaveBeenNthCalledWith(2, userReadingDailyStats);
+    expect(inserted.get(userReadingDailyStats)).toEqual([
+      [expect.objectContaining({ day: '2026-04-15', readingSeconds: 1200, progressDelta: 2, sessionsCount: 1 })],
     ]);
   });
 
-  it('deletes the userReadingDailyStats row for the session day', async () => {
-    const { repo, deleteFn } = makeDeleteHarness({
-      id: 5,
-      startedAt: new Date('2026-04-15T10:00:00.000Z'),
-      endedAt: new Date('2026-04-15T10:30:00.000Z'),
-      durationSeconds: 1800,
-      progressDelta: null,
-      libraryId: 3,
-    });
+  it('leaves the time of a removed book on the day', async () => {
+    const total = { libraryId: 3, day: '2026-04-15', readingSeconds: 5400, progressDelta: 11, sessionsCount: 2 };
+    const { repo, tx, inserted } = makeChangeHarness([[], [sessionRow()], []], [total]);
 
-    await repo.deleteSessionByBook(1, 2, 5);
+    await repo.deleteSessions(tx, READER, [5]);
 
-    expect(deleteFn).toHaveBeenCalledWith(userReadingDailyStats);
-    expect(deleteFn).toHaveBeenCalledTimes(2);
+    expect(inserted.get(userReadingDailyStats)).toEqual([
+      [expect.objectContaining({ libraryId: 3, day: '2026-04-15', readingSeconds: 3600, progressDelta: 6, sessionsCount: 1 })],
+    ]);
   });
 
-  it('uses a transaction for the entire delete', async () => {
-    const { repo, transaction } = makeDeleteHarness(null);
+  it('records a changed session as it was first sent', async () => {
+    const changed = sessionRow({
+      startedAt: new Date('2026-04-01T08:00:00.000Z'),
+      endedAt: new Date('2026-04-01T08:05:00.000Z'),
+      durationSeconds: 300,
+      editedAt: new Date('2026-04-16T08:00:00.000Z'),
+      originalStartedAt: recorded.startedAt,
+      originalEndedAt: recorded.endedAt,
+      originalDurationSeconds: 1800,
+    });
+    const { repo, tx, inserted } = makeChangeHarness([[], [changed]]);
 
-    await repo.deleteSessionByBook(1, 2, 99);
+    await repo.deleteSessions(tx, READER, [5]);
 
-    expect(transaction).toHaveBeenCalledOnce();
+    expect(inserted.get(readingSessionDeletions)).toEqual([[recorded]]);
+  });
+
+  it('records a KOReader session like any other and writes no tombstone for its file', async () => {
+    const kor = sessionRow({ source: 'koreader', sessionId: 'kor:abcdef12:16:1791594307' });
+    const { repo, tx, inserted, insert, execute } = makeChangeHarness([[{ source: 'koreader', bookFileId: 16, sourceDeviceKey: null }], [kor]]);
+
+    await repo.deleteSessions(tx, READER, [5]);
+
+    expect(inserted.get(readingSessionDeletions)).toEqual([[{ ...recorded, source: 'koreader', sessionId: kor.sessionId }]]);
+    expect(insert).not.toHaveBeenCalledWith(koreaderSessionTombstones);
+    // The lock of the file's derivation, then the one of the daily stats.
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('records nothing for a session entered by hand', async () => {
+    const { repo, tx, insert, deleteFn } = makeChangeHarness([[], [sessionRow({ source: 'manual', sessionId: 'manual:5' })]]);
+
+    await repo.deleteSessions(tx, READER, [5]);
+
+    expect(insert).not.toHaveBeenCalledWith(readingSessionDeletions);
+    expect(deleteFn).toHaveBeenCalledWith(readingSessions);
+  });
+
+  it('deletes none when one of them is gone', async () => {
+    const { repo, tx, insert, deleteFn } = makeChangeHarness([[], [sessionRow()]]);
+
+    await expect(repo.deleteSessions(tx, READER, [5, 6])).resolves.toBeNull();
+    expect(insert).not.toHaveBeenCalled();
+    expect(deleteFn).not.toHaveBeenCalled();
   });
 });
 

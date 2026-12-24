@@ -31,7 +31,7 @@ local function hOf(widget) return widget:getSize().h end
 function DialogUI.sheet(page, sw, sh, build, o)
     o = o or {}
     local ListView = require("bookorbit_list_view")
-    local layers, rect = ListView.sheet(sw, sh, { build = build, pop_w = o.pop_w or 460 })
+    local layers, rect = ListView.sheet(sw, sh, { build = build, pop_w = o.pop_w or 460, home = o.home })
     page.panel_rect = Geom:new{ x = rect.x, y = rect.y, w = rect.w, h = rect.h }
     return BoardUI.overlay(sw, sh, layers)
 end

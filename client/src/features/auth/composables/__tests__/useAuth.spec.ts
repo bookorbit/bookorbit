@@ -152,6 +152,31 @@ describe('useAuth', () => {
     expect(setAccessTokenMock).toHaveBeenCalledWith(null)
     expect(routerPushMock).toHaveBeenCalledWith('/login')
   })
+
+  it('applies the clock of the signed-in account and returns to Automatic on logout', async () => {
+    const answerWithClock = (clockFormat: string | null) =>
+      apiMock.mockResolvedValueOnce(new Response(JSON.stringify({ id: 7, settings: { clockFormat } }), { status: 200 }))
+    const { useAuth } = await import('../useAuth')
+    const { activeClockFormat } = await import('@/i18n/clock-format')
+    const { init, me, logout } = useAuth()
+    refreshAccessTokenMock.mockResolvedValue('token')
+
+    answerWithClock('24h')
+    await init()
+    expect(activeClockFormat()).toBe('24h')
+
+    answerWithClock(null)
+    await me()
+    expect(activeClockFormat()).toBeNull()
+
+    answerWithClock('12h')
+    await me()
+    expect(activeClockFormat()).toBe('12h')
+
+    await logout()
+    expect(activeClockFormat()).toBeNull()
+  })
+
   it('finishes local sign-out when the server is unavailable', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new TypeError('network unavailable')))
     const { useAuth } = await import('../useAuth')

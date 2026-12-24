@@ -99,6 +99,32 @@ describe('HistoryReadNotes', () => {
   })
 })
 
+describe('HistoryReadNotes link to the Timeline', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+  })
+
+  const timeline = (read: Partial<ReadingHistoryItem>) =>
+    mountNotes(item(read))
+      .findAllComponents(RouterLinkStub)
+      .find((link) => link.text() === 'Timeline')
+      ?.props('to') as unknown
+
+  it('opens on the day the read began and runs forwards to its end', () => {
+    expect(timeline({})).toEqual({ name: 'reading-timeline', query: { book: '10', order: 'oldest', day: '2025-12-15' } })
+  })
+
+  it('opens on the finish when the start is not known, and on the book alone without any date', () => {
+    expect(timeline({ startedOn: null })).toEqual({ name: 'reading-timeline', query: { book: '10', order: 'oldest', day: '2026-01-10' } })
+    expect(timeline({ startedOn: null, endedOn: null })).toEqual({ name: 'reading-timeline', query: { book: '10', order: 'oldest' } })
+  })
+
+  it('opens on the finish day of a read whose book was removed, and is left out when that has none', () => {
+    expect(timeline({ bookId: null })).toEqual({ name: 'reading-timeline', query: { day: '2026-01-10' } })
+    expect(timeline({ bookId: null, endedOn: null })).toBeUndefined()
+  })
+})
+
 describe('HistoryReadNotes CAWPILE', () => {
   const scored: CawpileRating = { variant: 'fiction', scores: { c: 9, a: 8, w: 9, p: 7, i: 8, l: 8, e: 10 }, score: 8.4 }
   const persist = vi.fn<CawpilePersist>().mockResolvedValue(true)

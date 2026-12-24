@@ -1,4 +1,4 @@
-import type { AiEffort, AiJobModels, AiJobPauseReason, AiJobSlotModel } from '@bookorbit/types';
+import type { AiDailyHours, AiEffort, AiJobModels, AiJobPauseReason, AiJobSlotModel } from '@bookorbit/types';
 
 /**
  * What the jobs engine needs from the AI connection: requests, the models each slot uses, their
@@ -24,6 +24,8 @@ export interface AiRequest {
   effort?: AiEffort;
   jobId?: string;
   signal?: AbortSignal;
+  /** Called each time the request is about to go out; throwing ends it with that error and nothing is sent. */
+  beforeSend?: () => Promise<void>;
   /** The connection, model and effort the job recorded for this slot, so a slot changed mid-build does not move it. */
   use?: AiJobSlotModel;
 }
@@ -154,6 +156,8 @@ export interface AiFeatureSettings {
   enabled: boolean;
   /** Jobs of this feature allowed to run at once, server-wide. */
   buildsAtOnce: number;
+  /** When its jobs may run, in the server's time; null for any time. */
+  allowedHours: AiDailyHours | null;
 }
 
 export interface AiFeatureSettingsPort {
@@ -178,5 +182,5 @@ export const DISCONNECTED_AI_JOBS_PORTS: AiJobsPorts = {
   slots: { resolve: (_feature, slots) => Promise.resolve({ models: {}, missing: [...slots] }) },
   health: { check: () => Promise.resolve('slot-empty'), retest: () => Promise.resolve('slot-empty'), quota: () => Promise.resolve(null) },
   budget: { reserve: () => Promise.resolve({ ok: true }), release: () => Promise.resolve() },
-  settings: { get: () => Promise.resolve({ enabled: false, buildsAtOnce: 1 }) },
+  settings: { get: () => Promise.resolve({ enabled: false, buildsAtOnce: 1, allowedHours: null }) },
 };

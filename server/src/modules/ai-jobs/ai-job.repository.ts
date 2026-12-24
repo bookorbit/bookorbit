@@ -340,6 +340,19 @@ export class AiJobRepository {
     return this.announce(row ?? null, 'state');
   }
 
+  /**
+   * Back to the queue from a run the allowed hours ended, with its place, progress and models kept.
+   * The attempt count starts over: closing every night must not count toward a job that keeps failing.
+   */
+  async requeue(id: string, owner: string): Promise<AiJobRow | null> {
+    const [row] = await this.db
+      .update(aiJobs)
+      .set({ status: 'queued', reason: null, attempts: 0, ...LEASE_CLEARED })
+      .where(this.runningFor(id, owner))
+      .returning();
+    return this.announce(row ?? null, 'state');
+  }
+
   /** A unit finished: the job is no longer stalled. */
   async clearStalledRuns(id: string, owner: string): Promise<void> {
     await this.db.update(aiJobs).set({ stalledRuns: 0 }).where(this.runningFor(id, owner));

@@ -1,7 +1,8 @@
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
-import { bookFiles, readingSessionSyncCursors, readingSessions, userReadingDailyStats } from '../../db/schema';
+import { bookFiles, readingSessionDeletions, readingSessionSyncCursors, readingSessions, userReadingDailyStats } from '../../db/schema';
+import type { RecordedSession } from '../../db/reading-session-edits';
 import { ReadingSessionRepository, type RecordCumulativeReadingSessionParams } from './reading-session.repository';
 
 function makeLimitChain(rows: unknown[]) {
@@ -14,18 +15,24 @@ function makeHarness(
   options: {
     cursor?: { counter: number; generation: number; lastModified: Date } | null;
     measuredSeconds?: number;
+    edited?: RecordedSession[];
+    deleted?: RecordedSession[];
     file?: { bookId: number; libraryId: number } | null;
     inserted?: boolean;
   } = {},
 ) {
   const cursorChain = makeLimitChain(options.cursor ? [options.cursor] : []);
-  const measuredWhere = vi.fn().mockResolvedValue([{ seconds: options.measuredSeconds ?? 0 }]);
+  const measuredWhere = vi
+    .fn()
+    .mockResolvedValueOnce([{ seconds: options.measuredSeconds ?? 0 }])
+    .mockResolvedValue(options.edited ?? []);
   const fileChain = makeLimitChain(options.file === null ? [] : [options.file ?? { bookId: 46, libraryId: 9 }]);
 
   const select = vi.fn().mockImplementation(() => ({
     from: vi.fn().mockImplementation((table: unknown) => {
       if (table === readingSessionSyncCursors) return { where: cursorChain.where };
       if (table === readingSessions) return { where: measuredWhere };
+      if (table === readingSessionDeletions) return { where: vi.fn().mockResolvedValue(options.deleted ?? []) };
       if (table === bookFiles) return { innerJoin: vi.fn().mockReturnValue({ where: fileChain.where }) };
       throw new Error('Unexpected table in select');
     }),
@@ -165,6 +172,54 @@ describe('ReadingSessionRepository.recordCumulativeSyncedSession', () => {
     expect(dailyValues).toHaveBeenCalledWith([expect.objectContaining({ readingSeconds: 2100, progressDelta: 4.08 })]);
   });
 
+  describe('sessions their reader changed or deleted', () => {
+    const cursor = { counter: 800, generation: 0, lastModified: new Date('2026-08-19T10:00:00.000Z') };
+    const recorded = (overrides: Partial<RecordedSession> = {}): RecordedSession => ({
+      sessionId: 'event-1',
+      sourceDeviceKey: '30',
+      startedAt: new Date('2026-08-19T20:00:00.000Z'),
+      endedAt: new Date('2026-08-19T20:30:00.000Z'),
+      durationSeconds: 1500,
+      ...overrides,
+    });
+
+    it('takes them off the counter as the device measured them', async () => {
+      const { repo, sessionValues } = makeHarness({
+        cursor,
+        measuredSeconds: 600,
+        edited: [recorded()],
+        deleted: [recorded({ sessionId: 'event-2', durationSeconds: 900 })],
+      });
+
+      await expect(repo.recordCumulativeSyncedSession(params())).resolves.toMatchObject({ kind: 'saved', durationSeconds: 600 });
+      expect(sessionValues).toHaveBeenCalledWith(expect.objectContaining({ durationSeconds: 600 }));
+    });
+
+    it('derives no estimate when they account for all of it', async () => {
+      const { repo, sessionValues } = makeHarness({ cursor, deleted: [recorded({ durationSeconds: 3580 })] });
+
+      await expect(repo.recordCumulativeSyncedSession(params())).resolves.toEqual({ kind: 'skipped', reason: 'measured_session_present' });
+      expect(sessionValues).not.toHaveBeenCalled();
+    });
+
+    it('takes only the share that falls inside the counter interval', async () => {
+      const { repo } = makeHarness({
+        cursor,
+        deleted: [
+          recorded({ startedAt: new Date('2026-08-19T09:50:00.000Z'), endedAt: new Date('2026-08-19T10:10:00.000Z'), durationSeconds: 1200 }),
+        ],
+      });
+
+      await expect(repo.recordCumulativeSyncedSession(params())).resolves.toMatchObject({ kind: 'saved', durationSeconds: 3000 });
+    });
+
+    it('leaves out another device and this one’s own estimates', async () => {
+      const { repo } = makeHarness({ cursor, edited: [recorded({ sourceDeviceKey: '31' })], deleted: [recorded({ sessionId: 'kst:30:53:0:790' })] });
+
+      await expect(repo.recordCumulativeSyncedSession(params())).resolves.toMatchObject({ kind: 'saved', durationSeconds: 3600 });
+    });
+  });
+
   it('measures against the whole counter interval rather than the minutes before the push', async () => {
     const { repo, measuredWhere } = makeHarness({
       cursor: { counter: 800, generation: 0, lastModified: new Date('2026-08-19T10:00:00.000Z') },
@@ -226,8 +281,13 @@ describe('ReadingSessionRepository measured-session reconciliation', () => {
   const survivingLookup = (rows: SurvivingRow[]) => ({
     from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }) }),
   });
-  const existingLookup = (rows: { id: number; durationSeconds: number; progressDelta: number | null }[]) => ({
-    from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) }),
+  const existingLookup = (rows: { id: number; durationSeconds: number; progressDelta: number | null; editedAt?: Date }[]) => ({
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue(rows) }) }),
+    }),
+  });
+  const deletionLookup = (sessionIds: string[]) => ({
+    from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(sessionIds.map((sessionId) => ({ sessionId }))) }),
   });
 
   const measured = {
@@ -279,6 +339,7 @@ describe('ReadingSessionRepository measured-session reconciliation', () => {
       progressDelta: 7,
     };
     const { saveMeasured, transaction, sessionValues, dailyValues, updateSet, deleteFn } = makeMeasuredHarness([
+      deletionLookup([]),
       estimateLookup([legacyEstimate]),
       intervalLookup([]),
       survivingLookup([measured]),
@@ -305,6 +366,7 @@ describe('ReadingSessionRepository measured-session reconciliation', () => {
       syncIntervalStartedAt: new Date('2026-08-20T07:00:00.000Z'),
     };
     const { saveMeasured, dailyValues, updateSet, deleteFn } = makeMeasuredHarness([
+      deletionLookup([]),
       estimateLookup([]),
       intervalLookup([lateEstimate]),
       survivingLookup([measured]),
@@ -336,6 +398,7 @@ describe('ReadingSessionRepository measured-session reconciliation', () => {
       progressDelta: 5,
     };
     const { saveMeasured, dailyValues, updateSet, deleteFn } = makeMeasuredHarness([
+      deletionLookup([]),
       estimateLookup([]),
       intervalLookup([lateEstimate]),
       survivingLookup([measured, shortened]),
@@ -369,6 +432,7 @@ describe('ReadingSessionRepository measured-session reconciliation', () => {
       syncIntervalStartedAt: pushedMidSession,
     };
     const { saveMeasured, updateSet, deleteFn } = makeMeasuredHarness([
+      deletionLookup([]),
       estimateLookup([]),
       intervalLookup([before, after]),
       survivingLookup([measured]),
@@ -394,5 +458,19 @@ describe('ReadingSessionRepository measured-session reconciliation', () => {
     expect(updateSet).toHaveBeenCalledOnce();
     expect(updateSet).toHaveBeenCalledWith({ sourceDeviceKey: '30' });
     expect(deleteFn).not.toHaveBeenCalled();
+  });
+
+  it('takes nothing off an estimate when its reader deleted the measured session', async () => {
+    const { saveMeasured, txSelect, dailyValues, updateSet, deleteFn } = makeMeasuredHarness([
+      deletionLookup(['measured-event']),
+      estimateLookup([]),
+    ]);
+
+    await expect(saveMeasured()).resolves.toEqual({ kind: 'skipped', reason: 'deleted_by_reader' });
+
+    expect(txSelect).toHaveBeenCalledTimes(2);
+    expect(deleteFn).toHaveBeenCalledExactlyOnceWith(readingSessions);
+    expect(updateSet).not.toHaveBeenCalledWith(expect.objectContaining({ durationSeconds: expect.anything() }));
+    expect(dailyValues).not.toHaveBeenCalled();
   });
 });

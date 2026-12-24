@@ -144,8 +144,7 @@ function ListView.frame(screen_w, screen_h, o)
     local w = screen_w - 2 * mx
     local top, bottom = px(6), px(8)
     local tb = o.toolbar and px(44) or 0
-    local band = o.offline and (px(32) + px(8)) or 0
-    local content_h = screen_h - top - bottom - px(64) - tb - band - px(8) - px(40)
+    local content_h = screen_h - top - bottom - px(64) - tb - px(8) - px(40)
     return { mx = mx, w = w, content_h = content_h, top = top, bottom = bottom }
 end
 
@@ -159,11 +158,16 @@ end
 
 -- The board's 64dp header: back, title over one sub line, device status,
 -- search and the menu. While selecting: no back, no search, ✕ ends it.
+-- o.connect: the page is shown without the server, and says so with a button
+-- that connects.
 function ListView.header(w, o)
     local box = px(44)
     local tap = math.floor((box - px(24)) / 2)
     local select = o.select
-    local status = BoardUI.statusCluster({ clock = o.clock })
+    local status = BoardUI.statusCluster({
+        clock = o.clock,
+        connect = o.connect and function(button) return region(button, { kind = "connect" }, "header", "connect") end or nil,
+    })
     local right = {}
     table.insert(right, space(px(8), 1))
     table.insert(right, status)
@@ -187,7 +191,10 @@ function ListView.header(w, o)
     local sub
     if o.sub then
         if type(o.sub) == "table" then sub = runs(o.sub, { s = 13, col = INK.g4, w = title_w, data = true })
-        else sub = text(o.sub, { s = 13, col = INK.g4, w = title_w, data = true }) end
+        else
+            local line = o.sub_short and textWidth(o.sub, { s = 13 }) > title_w and o.sub_short or o.sub
+            sub = text(line, { s = 13, col = INK.g4, w = title_w, data = true })
+        end
     end
     local col = vstack({ w = title_w }, { title, sub or false })
     local items = { space(lead, 1), col, flex(0) }
@@ -346,14 +353,12 @@ ListView.RAIL_W = function() return px(30) + px(12) end
 
 -- -------------------------------------------------------------- the covers
 -- A cover in a hairline frame. Covers within 30% of 2:3 are cropped to fill;
--- other shapes sit centred on a gray plate. Dimmed when offline and not on
--- this device, since it cannot open until the server is back.
+-- other shapes sit centred on a gray plate.
 local function cover(book, w, h, o)
     o = o or {}
     local path = env and env.thumb and env.thumb(book) or nil
-    local dim = env and env.offline and not (env.on_device and env.on_device(book))
     if path then
-        return BoardUI.cover(book, w, h, { path = path, border = math.max(1, px(0.75)), border_col = INK.gb, crop_tol = 0.3, plate = true, dim = dim })
+        return BoardUI.cover(book, w, h, { path = path, border = math.max(1, px(0.75)), border_col = INK.gb, crop_tol = 0.3, plate = true })
     end
     return BoardUI.box({ w = w, h = h, border = math.max(1, px(0.75)), border_col = INK.gb, bg = INK.ge }, space(1, 1))
 end
@@ -990,7 +995,7 @@ function ListView.pill(label, o)
     if o.icon then table.insert(items, icon(o.icon, px(o.icon_size or 18), { col = fg, sw = 2.5 })) end
     table.insert(items, text(label, { s = o.s or 15, b = true, col = o.disabled and INK.gb or dark and INK.white or INK.black }))
     local content = hstack({ gap = px(8) }, items)
-    local w = wOf(content) + 2 * px(o.pad_x or 18)
+    local w = o.w or wOf(content) + 2 * px(o.pad_x or 18)
     local border = kind == "outline" and math.max(1, px(1.5)) or 0
     local body = hstack({ w = w - 2 * border, h = h - 2 * border }, { flex(0), content, flex(0) })
     return BoardUI.box({ w = w, h = h, radius = math.floor(h / 2), border = border, border_col = o.disabled and INK.gb or INK.black, bg = dark and INK.black or INK.white }, body)
@@ -998,7 +1003,8 @@ end
 
 -- --------------------------------------------------------------- states
 function ListView.empty(w, hh, o)
-    local action = o.action and region(ListView.pill(o.action.label, { kind = "outline", h = 40, s = 14 }), o.action.action, "empty", "empty-action") or nil
+    local style = o.action and o.action.solid and { h = 44, s = 15, pad_x = 22 } or { kind = "outline", h = 40, s = 14 }
+    local action = o.action and region(ListView.pill(o.action.label, style), o.action.action, "empty", "empty-action") or nil
     local items = {
         flex(0),
         BoardUI.circle(px(64), { bg = INK.ge }, icon(o.icon, px(28), { sw = 2 })),
@@ -1015,14 +1021,6 @@ function ListView.empty(w, hh, o)
     return vstack({ w = w, h = hh, align = "center" }, items)
 end
 
-function ListView.offlineBand(w, note)
-    local inner = hstack({ h = px(32), gap = px(8) }, {
-        space(px(12) - px(8), 1),
-        icon("cloud-off", px(16), { sw = 2.25, col = "g3" }),
-        runs({ { t = _("Offline"), b = true, col = INK.black }, { t = " · " .. (note or _("saved list. Books on this device open.")), col = INK.g3 } }, { s = 12, w = w - px(48) }),
-    })
-    return BoardUI.box({ w = w, h = px(32), radius = px(16), bg = INK.ge }, inner)
-end
 
 -- Replaces the pager while books are chosen.
 function ListView.selectBar(w, count, actions)
@@ -1144,10 +1142,11 @@ ListView.groupCard = groupCard
 
 -- The sheet's frame: a top sheet (from the toolbar) or a bottom sheet (from
 -- the pager); a popover on wide screens.
--- o: kind ("top"/"bottom"), pop_w (dp), top (px, popover), build(inner_w).
+-- o: kind ("top"/"bottom"), pop_w (dp), top (px, popover), build(inner_w);
+-- home, for a sheet over Home: the frame of its Add a widget sheet.
 function ListView.sheet(screen_w, screen_h, o)
     local mx = ListView.mx()
-    local pad = px(16)
+    local pad = px(o.home and 18 or 16)
     local wide = screenW() >= 760
     local pw = wide and math.min(px(o.pop_w or 460), screen_w - 2 * mx) or screen_w
     local pad_x = wide and pad or mx
@@ -1225,8 +1224,8 @@ function ListView.sheet(screen_w, screen_h, o)
             body = stack(o.build(inner, max_body), inner)
         end
     end
-    local line = math.max(1, px(1.5))
-    local r = px(16)
+    local line = math.max(1, px(o.home and 2 or 1.5))
+    local r = px(o.home and 18 or 16)
     local layers, x, y, ph
     if wide then
         ph = hOf(body) + 2 * pad
@@ -1243,7 +1242,7 @@ function ListView.sheet(screen_w, screen_h, o)
         layers = { { widget = panel, x = x, y = y } }
     else
         local pad_t = o.kind == "top" and px(10) or pad
-        local pad_b = o.kind == "top" and pad or px(14)
+        local pad_b = (o.kind == "top" or o.home) and pad or px(14)
         ph = pad_t + hOf(body) + pad_b
         local content = vstack({ w = pw, pad = { pad_t, pad_x, pad_b, pad_x } }, { body })
         x = 0
@@ -1318,8 +1317,8 @@ end
 
 -- ------------------------------------------------------------- the screen
 -- Builds one page. ctx: screen_w, screen_h, run, marks, env (thumb, photo,
--- on_device, minutes_left, offline, now), header ({ title, sub, title_data,
--- select, clock }), toolbar ({ buttons, view }), body(f) -> widget, pager
+-- on_device, minutes_left, now), header ({ title, sub, title_data, select,
+-- clock, connect }), toolbar ({ buttons, view }), body(f) -> widget, pager
 -- ({ page, pages, range, jump, has_prev, has_next }) or select_bar, sheet
 -- (function(screen_w, screen_h) -> layers).
 -- Returns the screen, the focus rows (top to bottom) and regions by key.
@@ -1329,18 +1328,12 @@ function ListView.build(ctx)
     env = {
         rows = {}, row_seen = {}, row_list = {}, regions = {}, run = ctx.run, marks = ctx.marks,
         thumb = ctx.env and ctx.env.thumb, photo = ctx.env and ctx.env.photo, on_device = ctx.env and ctx.env.on_device,
-        minutes_left = ctx.env and ctx.env.minutes_left, offline = ctx.env and ctx.env.offline, now = ctx.env and ctx.env.now,
+        minutes_left = ctx.env and ctx.env.minutes_left, now = ctx.env and ctx.env.now,
     }
     local ok, result = pcall(function()
-        local f = ListView.frame(screen_w, screen_h, { toolbar = ctx.toolbar ~= nil, offline = ctx.offline ~= nil })
+        local f = ListView.frame(screen_w, screen_h, { toolbar = ctx.toolbar ~= nil })
         local items = { mark("header", ListView.header(f.w, ctx.header)) }
         if ctx.toolbar then table.insert(items, ListView.toolbar(f.w, ctx.toolbar.buttons, ctx.toolbar.view)) end
-        if ctx.offline then
-            table.insert(items, space(nil, px(4)))
-            local band = ListView.offlineBand(f.w, ctx.offline.note)
-            table.insert(items, ctx.offline.action and region(band, ctx.offline.action, "offline", "offline-band") or band)
-            table.insert(items, space(nil, px(4)))
-        end
         table.insert(items, mark("content", ctx.body(f)))
         table.insert(items, flex(px(8)))
         if ctx.select_bar then

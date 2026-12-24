@@ -53,7 +53,7 @@ local BookOrbitSweep = require("bookorbit_sweep")
 local BookOrbitUpdater = require("bookorbit_updater")
 local BookOrbitWifiSession = require("bookorbit_wifi_session")
 
-local PLUGIN_VERSION = "2.6.6"
+local PLUGIN_VERSION = "2.7.0"
 
 local SYNC_STRATEGY = {
     PROMPT = 1,
@@ -111,7 +111,6 @@ BookOrbit.default_settings = {
     menu_bar_icon = true,
     ui_scale = 1.05,
     catalog_dashboard_cache = nil,
-    catalog_detail_cache = nil,
     update_check_last_at = 0,
     custom_headers = {},
 }
@@ -590,6 +589,32 @@ function BookOrbit:enqueueLifecycleSnapshot(snap, reason)
     return entry
 end
 
+-- A status or a rating the catalog sets without the server goes into KOReader's
+-- own record of the book, and is queued like the changes of a book just closed.
+-- state: see BookOrbitSidecar.stateFromServerResult.
+function BookOrbit:saveBookState(file, state)
+    local ui = self.ui
+    local digest = BookOrbitStateManager.digestOf(file)
+    state.edited = true
+    if digest then
+        BookOrbitStateManager.mutateScoped({ digests = { digest }, global = false }, function(session)
+            BookOrbitSidecar.rememberEdit(session:getBook(digest), state, os.time())
+        end)
+    end
+    local snap
+    if ui and ui.document and ui.document.file == file then
+        BookOrbitSidecar.applyServerStateLive(ui, state)
+        snap = BookOrbitBookSync.capture(self)
+    else
+        BookOrbitSidecar.applyServerStateSidecar(file, state)
+        local queued = digest and self:getLifecycleOutbox():queuedEntry(digest, file)
+        snap = digest and BookOrbitBookSync.captureClosed(file, digest, queued and queued.snapshot)
+    end
+    -- Not queued, the change is still in the record, where the next full sync
+    -- finds it.
+    if snap then self:enqueueLifecycleSnapshot(snap, "close") end
+end
+
 -- `interactive` drains may bring Wi-Fi up (and prompt); lifecycle and
 -- background drains only run when a connection already exists, so closing or
 -- suspending never triggers a connectivity prompt or leaves the radio on.
@@ -603,6 +628,8 @@ function BookOrbit:requestLifecycleOutboxDrain(source, interactive)
             local entry = outbox:nextEntry{ include_blocked = interactive == true }
             if not entry then
                 self:scheduleLifecycleOutboxRetry()
+                if self.catalog_edits_sent and self.catalog_browser then self.catalog_browser:offlineChangesSent() end
+                self.catalog_edits_sent = nil
                 return
             end
             self:submitSyncJob{
@@ -613,7 +640,7 @@ function BookOrbit:requestLifecycleOutboxDrain(source, interactive)
                 interactive = false,
                 async = true,
                 run = function(done)
-                    local current = outbox:readLatest(entry.id)
+                    local current = not outbox:isSending(entry.id) and outbox:readLatest(entry.id)
                         or outbox:nextEntry{ include_blocked = interactive == true }
                     if not current then
                         done()
@@ -639,8 +666,9 @@ function BookOrbit:requestLifecycleOutboxDrain(source, interactive)
 
                     local snap = started.snapshot
                     snap.stats_ids = snap.stats_ids or {}
+                    local state_book = BookOrbitStateManager.getBook(snap.digest)
+                    local edited = state_book ~= nil and (state_book.statusEdit ~= nil or state_book.ratingEdit ~= nil)
                     if (not snap.file or lfs.attributes(snap.file, "mode") ~= "file") then
-                        local state_book = BookOrbitStateManager.getBook(snap.digest)
                         if state_book and state_book.file
                                 and lfs.attributes(state_book.file, "mode") == "file" then
                             snap.file = state_book.file
@@ -683,6 +711,7 @@ function BookOrbit:requestLifecycleOutboxDrain(source, interactive)
                             end
                         end
                         done()
+                        if complete and edited then self.catalog_edits_sent = true end
                         if complete and (not err or unmatched) then
                             self:requestLifecycleOutboxDrain("recovery")
                         end
@@ -1135,7 +1164,7 @@ function BookOrbit:maybeAutoOpenCatalog(mode)
     if mode == "filemanager" and not (self.ui and self.ui.file_chooser ~= nil) then
         return
     end
-    self:browseCatalog(true)
+    self:browseCatalog()
 end
 
 local function promptLogin()
@@ -1388,7 +1417,7 @@ end
 
 -- Catalog browser
 
-function BookOrbit:openCatalogBrowser(prefer_cached_dashboard)
+function BookOrbit:openCatalogBrowser()
     if self.catalog_browser ~= nil then return end
     self.catalog_browser = BookOrbitCatalog:new{
         title = _("BookOrbit"),
@@ -1398,7 +1427,6 @@ function BookOrbit:openCatalogBrowser(prefer_cached_dashboard)
         api = self:apiOpts(true),
         settings = self.settings,
         path = self.path,
-        prefer_cached_dashboard = prefer_cached_dashboard,
         save_settings = function()
             G_reader_settings:flush()
         end,
@@ -1415,16 +1443,15 @@ function BookOrbit:openCatalogBrowser(prefer_cached_dashboard)
     UIManager:show(self.catalog_browser)
 end
 
--- Opening never waits for a connection: the catalog shows the cached dashboard
--- at once and asks for one itself when it refreshes. An offline-tolerant open
--- (the auto-open) does not ask at all.
-function BookOrbit:browseCatalog(prefer_cached_dashboard)
+-- Opening never waits for a connection and never asks for one: the catalog shows
+-- the cached dashboard at once and refreshes it when there is a connection.
+function BookOrbit:browseCatalog()
     if not self:isLoggedIn() then
         self:promptLogin()
         return
     end
 
-    self:openCatalogBrowser(prefer_cached_dashboard == true)
+    self:openCatalogBrowser()
 end
 
 -- Manual sync triggers
@@ -1466,6 +1493,7 @@ function BookOrbit:onBookOrbitSyncBook(opts)
     local snap = BookOrbitBookSync.capture(self)
     if not snap then
         Toast.error(_("Could not read this book's data"))
+        if opts and opts.on_done then opts.on_done("capture") end
         return
     end
 
@@ -1584,7 +1612,7 @@ function BookOrbit:onBookOrbitOpenDashboard()
         if UIManager:getTopmostVisibleWidget() == self.catalog_browser then self:openMenuSheet(self.catalog_browser) end
         return true
     end
-    self:browseCatalog(false)
+    self:browseCatalog()
     return true
 end
 
@@ -1608,7 +1636,7 @@ function BookOrbit:onShow()
     PluginShare.bookorbit_return_home = nil
     if os.time() - closed_at > RETURN_HOME_WINDOW then return end
     if self.settings.catalog_auto_open ~= "home" or not self:isLoggedIn() or self.catalog_browser then return end
-    self:openCatalogBrowser(true)
+    self:openCatalogBrowser()
 end
 
 -- quiet: toggled from a BookOrbit page, which shows the result itself, so the

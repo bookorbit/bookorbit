@@ -2,11 +2,12 @@
 import { Button } from '@/components/ui/button'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { OidcProviderPublic, UserSettings } from '@bookorbit/types'
-import { Clock, KeyRound, Link, LinkIcon, MapPin, Save, Trash2, Trophy, Upload } from '@lucide/vue'
+import type { ClockFormat, OidcProviderPublic, UserSettings } from '@bookorbit/types'
+import { Clock, KeyRound, Link, LinkIcon, MapPin, Save, Trash2, Trophy, Upload, WatchIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { api } from '@/lib/api'
+import { parseClockFormat } from '@/i18n/clock-format'
 import { generateNonce, generatePkce } from '@/features/auth/composables/useOidc'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
@@ -37,6 +38,9 @@ const formName = ref('')
 const formTimezone = ref('UTC')
 const savedTimezone = computed(() => (user.value?.settings as UserSettings | undefined)?.timezone ?? 'UTC')
 const timezoneChanged = computed(() => formTimezone.value !== savedTimezone.value)
+const formClockFormat = ref<ClockFormat | 'auto'>('auto')
+const savedClockFormat = computed(() => parseClockFormat(user.value?.settings?.clockFormat) ?? 'auto')
+const clockFormatChanged = computed(() => formClockFormat.value !== savedClockFormat.value)
 const savingAchievements = ref(false)
 const achievementsEnabled = computed(() => (user.value?.settings as UserSettings | undefined)?.achievementPreferences?.enabled !== false)
 
@@ -53,6 +57,7 @@ watch(
   (current) => {
     formName.value = current?.name ?? ''
     formTimezone.value = (current?.settings as UserSettings | undefined)?.timezone ?? 'UTC'
+    formClockFormat.value = savedClockFormat.value
   },
   { immediate: true },
 )
@@ -65,7 +70,7 @@ const nameChanged = computed(() => {
   if (!current) return false
   return formName.value.trim() !== current.name
 })
-const profileChanged = computed(() => nameChanged.value || timezoneChanged.value)
+const profileChanged = computed(() => nameChanged.value || timezoneChanged.value || clockFormatChanged.value)
 const accountEditBlocked = computed(() => isDemoRestrictedAccount.value)
 const canChangePassword = computed(
   () =>
@@ -147,7 +152,7 @@ function errorMessage(payload: { message?: string | string[] } | null, fallback:
   return payload?.message ?? fallback
 }
 
-/** Name and timezone live on different endpoints but save together as one action. */
+/** The name and the preferences live on different endpoints but save together as one action. */
 async function saveProfile() {
   if (shouldBlockAccountEdit()) return
   if (!user.value || !profileChanged.value) return
@@ -177,11 +182,15 @@ async function saveProfile() {
       }
     }
 
-    if (timezoneChanged.value) {
+    // Only what changed: sending the timezone rebuilds the reading stats.
+    const changedSettings: Pick<UserSettings, 'timezone' | 'clockFormat'> = {}
+    if (timezoneChanged.value) changedSettings.timezone = formTimezone.value
+    if (clockFormatChanged.value) changedSettings.clockFormat = parseClockFormat(formClockFormat.value)
+    if (timezoneChanged.value || clockFormatChanged.value) {
       const res = await api('/api/v1/users/me/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings: { timezone: formTimezone.value } }),
+        body: JSON.stringify({ settings: changedSettings }),
       })
       if (!res.ok) {
         const payload = (await res.json().catch(() => null)) as { message?: string | string[] } | null
@@ -202,6 +211,7 @@ async function saveProfile() {
 function discardProfileChanges() {
   formName.value = user.value?.name ?? ''
   formTimezone.value = savedTimezone.value
+  formClockFormat.value = savedClockFormat.value
   profileError.value = null
 }
 
@@ -230,7 +240,7 @@ async function handleAchievementsToggle(enabled: boolean) {
   }
 }
 
-watch([formName, formTimezone], () => {
+watch([formName, formTimezone, formClockFormat], () => {
   if (profileError.value) profileError.value = null
 })
 
@@ -468,6 +478,21 @@ function closeUnlinkDialog() {
           </div>
           <select id="account-timezone" v-model="formTimezone" class="select-field w-full md:w-64">
             <option v-for="tz in timezones" :key="tz" :value="tz">{{ tz }}</option>
+          </select>
+        </div>
+
+        <div class="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-5 md:py-5">
+          <div class="flex min-w-0 max-w-2xl items-start gap-2.5">
+            <WatchIcon :size="16" class="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div class="min-w-0">
+              <label for="account-clock-format" class="settings-label">{{ t('settings.account.readingPreferences.clock') }}</label>
+              <p class="settings-hint">{{ t('settings.account.readingPreferences.clockHint') }}</p>
+            </div>
+          </div>
+          <select id="account-clock-format" v-model="formClockFormat" class="select-field w-full md:w-64">
+            <option value="auto">{{ t('settings.account.readingPreferences.clockAutomatic') }}</option>
+            <option value="12h">{{ t('settings.account.readingPreferences.clock12Hour') }}</option>
+            <option value="24h">{{ t('settings.account.readingPreferences.clock24Hour') }}</option>
           </select>
         </div>
 

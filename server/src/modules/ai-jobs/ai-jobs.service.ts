@@ -94,6 +94,11 @@ export class AiJobsService {
     @Inject(AI_JOBS_PORTS) private readonly ports: AiJobsPorts,
   ) {}
 
+  /** Looks for jobs to start now: a feature's settings changed, such as when its jobs may run. */
+  wake(): void {
+    this.worker.wake();
+  }
+
   /**
    * Queues a build, update or rebuild. An update needs an artifact a job made, from an older pipeline or
    * older models, a rebuild any artifact. A rebuild starts a new generation, which no cached unit matches.

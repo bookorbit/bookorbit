@@ -25,6 +25,7 @@ import {
   REQUEST_LANGUAGE_CODES,
   SETTLED_BOOK_REQUEST_STATUSES,
   toRequestLanguage,
+  toRequestNarrator,
 } from '@bookorbit/types';
 import type {
   BookRequestAvailability,
@@ -103,11 +104,11 @@ const SUMMARY_CACHE_TTL_MS = 5_000;
 const SUMMARY_CACHE_MAX_ENTRIES = 200;
 
 /**
- * Everything but `available`: once the book is filed, the language already decided what was
- * imported, and changing it now would describe the request as having asked for something it did
- * not get.
+ * Everything but `available`: once the book is filed, the language and the narrator already decided
+ * what was imported, and changing one now would describe the request as having asked for something
+ * it did not get.
  */
-const LANGUAGE_EDITABLE_STATUSES: readonly BookRequestStatus[] = BOOK_REQUEST_STATUSES.filter((status) => status !== 'available');
+const ASK_EDITABLE_STATUSES: readonly BookRequestStatus[] = BOOK_REQUEST_STATUSES.filter((status) => status !== 'available');
 
 /**
  * How many times a submission will re-attempt its insert. Two, because the only reason a retry
@@ -178,12 +179,20 @@ function withView(
   return { ...filters, statuses: BOOK_REQUEST_VIEW_STATUSES[view], excludeDismissedFor: viewerId };
 }
 
+/** What a request asks for that somebody driving it may still change after it was made. */
+type EditableAsk = 'language' | 'narrator';
+
+function filedAskMessage(field: EditableAsk): string {
+  return `A request that has already been filed can no longer change ${field}`;
+}
+
 /** What one medium of a submission decides for itself; the work is shared. */
 interface SubmitHalf {
   mediaKind: BookRequestMediaKind;
   targetLibraryId: number | null;
   targetFolderId: number | null;
   preferredFormats: string[];
+  narrator: string | null;
   coverUrl: string | null;
   /** The book a missing format was requested from, already checked against the requester. */
   targetBook: BookPlacement | null;
@@ -317,6 +326,7 @@ export class BookRequestService {
       targetLibraryId: dto.targetLibraryId ?? null,
       targetFolderId: dto.targetFolderId ?? null,
       preferredFormats: dto.preferredFormats ?? [],
+      narrator: dto.narrator ?? null,
       coverUrl: dto.coverUrl ?? null,
       targetBook: dto.targetBookId === undefined ? null : await this.resolveTargetBook(dto.targetBookId, dto.mediaKind, subject),
     };
@@ -392,6 +402,7 @@ export class BookRequestService {
         targetLibraryId: half?.targetLibraryId ?? null,
         targetFolderId: half?.targetFolderId ?? null,
         preferredFormats: half?.preferredFormats ?? [],
+        narrator: dto.audiobook?.narrator ?? null,
         coverUrl: half?.coverUrl ?? dto.coverUrl ?? null,
         targetBook: null,
       };
@@ -620,6 +631,7 @@ export class BookRequestService {
       providerId: dto.providerId ?? null,
       metadataSources,
       preferredFormats: half.preferredFormats,
+      narrator: half.mediaKind === 'audiobook' ? toRequestNarrator(half.narrator) : null,
       note: dto.note ?? null,
       targetLibraryId,
       targetFolderId,
@@ -1126,15 +1138,7 @@ export class BookRequestService {
    * approver looking at a picker full of the wrong language has no way to correct it.
    */
   async setLanguage(id: number, language: string | null, user: RequestUser): Promise<BookRequestItem> {
-    const joined = await this.repo.findById(id);
-    if (!joined) throw new NotFoundException('Book request not found');
-
-    if (!this.canDrive(joined.request, user)) throw new ForbiddenException('You cannot change this book request');
-    // Once the book is filed the language already decided what was imported, and changing it now
-    // would describe the request as having asked for something it did not get.
-    if (joined.request.status === 'available') {
-      throw new BadRequestException('A request that has already been filed can no longer change language');
-    }
+    const request = await this.requireEditableAsk(id, user, 'language');
 
     // Normalised rather than stored as given, because a request created before this existed may
     // hold "spa" or "English", and the picker's facets compare codes.
@@ -1146,15 +1150,35 @@ export class BookRequestService {
       throw new BadRequestException(`"${language}" is not a language releases can be matched against`);
     }
 
-    const updated = await this.repo.updateIf(id, LANGUAGE_EDITABLE_STATUSES, { language: normalized });
-    if (!updated) throw await this.staleTransition(id, () => 'A request that has already been filed can no longer change language');
+    return this.changeAsk(request, user, 'language', normalized);
+  }
+
+  /** The reader an audiobook request asks for, changed after it was made. Null accepts any recording. */
+  async setNarrator(id: number, narrator: string | null, user: RequestUser): Promise<BookRequestItem> {
+    const request = await this.requireEditableAsk(id, user, 'narrator');
+    if (request.mediaKind !== 'audiobook') throw new BadRequestException('Only an audiobook request can ask for a narrator');
+    return this.changeAsk(request, user, 'narrator', toRequestNarrator(narrator));
+  }
+
+  private async requireEditableAsk(id: number, user: RequestUser, field: EditableAsk): Promise<BookRequestRow> {
+    const joined = await this.repo.findById(id);
+    if (!joined) throw new NotFoundException('Book request not found');
+
+    if (!this.canDrive(joined.request, user)) throw new ForbiddenException('You cannot change this book request');
+    if (joined.request.status === 'available') throw new BadRequestException(filedAskMessage(field));
+    return joined.request;
+  }
+
+  private async changeAsk(request: BookRequestRow, user: RequestUser, field: EditableAsk, value: string | null): Promise<BookRequestItem> {
+    const updated = await this.repo.updateIf(request.id, ASK_EDITABLE_STATUSES, { [field]: value });
+    if (!updated) throw await this.staleTransition(request.id, () => filedAskMessage(field));
 
     this.logger.log(
-      `[book_request.set_language] [end] requestId=${id} userId=${user.id} from=${joined.request.language ?? 'any'} to=${normalized ?? 'any'} - request language changed`,
+      `[book_request.set_${field}] [end] requestId=${request.id} userId=${user.id} from="${sanitizeLogValue(request[field] ?? 'any')}" to="${sanitizeLogValue(value ?? 'any')}" - request ${field} changed`,
     );
 
     this.gateway.emitChanged();
-    return this.getOne(id, user);
+    return this.getOne(request.id, user);
   }
 
   /**

@@ -64,6 +64,7 @@ function makeRouter() {
       { path: '/settings/admin/requests', name: 'settings-admin-requests', component: blank },
       { path: '/settings/appearance/behavior', name: 'settings-appearance-behavior', component: blank },
       { path: '/annotations', name: 'annotations', component: blank },
+      { path: '/timeline', name: 'reading-timeline', component: blank },
       { path: '/statistics', name: 'statistics', component: blank },
       { path: '/settings/reader/ebook', name: 'settings-reader-ebook', component: blank },
     ],
@@ -93,7 +94,7 @@ describe('auth guard: unreachable server at boot', () => {
     expect(router.currentRoute.value.fullPath).toBe('/book/42?tab=details')
     await router.push('/book/42?tab=highlights')
     expect(router.currentRoute.value.fullPath).toBe('/book/42?tab=highlights')
-    for (const path of ['/annotations', '/statistics?tab=user', '/settings/reader/ebook']) {
+    for (const path of ['/annotations', '/timeline?order=oldest', '/statistics?tab=user', '/settings/reader/ebook']) {
       await router.push(path)
       expect(router.currentRoute.value.fullPath).toBe(path)
     }

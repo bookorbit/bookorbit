@@ -32,7 +32,7 @@ vi.mock('@vueuse/core', async (importOriginal) => {
 })
 
 import { SHARED_VIEW_SCOPE } from '@/lib/view-scope'
-import { BOOK_WINDOW_BLOCK_SIZE } from '../useBookWindow'
+import { BLOCK_SETTLE_MS, BOOK_WINDOW_BLOCK_SIZE } from '../useBookWindow'
 import { useBookViewWindow } from '../useBookViewWindow'
 import { useEffectiveSeriesCollapse } from '../useEffectiveSeriesCollapse'
 
@@ -298,13 +298,17 @@ describe('useBookViewWindow', () => {
     expect(win.hasMorePrefix.value).toBe(true)
   })
 
-  it('handleRange loads far blocks and handleFirstVisibleIndex tracks the viewport', async () => {
+  it('handleRange loads far blocks once they settle and handleFirstVisibleIndex tracks the viewport', async () => {
+    vi.useFakeTimers()
     mockApi(500)
     const { win } = setup()
     await flush()
     fetchMock.mockClear()
 
     win.handleRange(300, 320)
+    await flush()
+    expect(listRequests()).toEqual([])
+    vi.advanceTimersByTime(BLOCK_SETTLE_MS)
     await flush()
     expect(listRequests()).toEqual([3])
 

@@ -93,6 +93,7 @@ describe('sidebar nav registry', () => {
       'dashboard',
       'statistics',
       'reading-history',
+      'reading-timeline',
       'achievements',
       'authors',
       'series',
@@ -134,10 +135,10 @@ describe('sidebar nav registry', () => {
     expect(entry('jobs').to).toEqual({ name: 'jobs-activity' })
   })
 
-  it('groups Statistics, History, Achievements and Annotations in the Reading zone', () => {
+  it('groups Statistics, History, Timeline, Achievements and Annotations in the Reading zone', () => {
     const reading = SIDEBAR_NAV_REGISTRY.filter((candidate) => candidate.zone === 'reading').map((candidate) => candidate.id)
 
-    expect(reading).toEqual(['statistics', 'reading-history', 'achievements', 'annotations'])
+    expect(reading).toEqual(['statistics', 'reading-history', 'reading-timeline', 'achievements', 'annotations'])
   })
 
   it('shows a public demo visitor only the browsing and reading entries, whatever the account holds', () => {
@@ -154,9 +155,16 @@ describe('sidebar nav registry', () => {
       'genres',
       'magazines',
       'reading-history',
+      'reading-timeline',
       'series',
       'statistics',
     ])
+  })
+
+  it('opens the Timeline and keeps it lit there, not on History', () => {
+    expect(entry('reading-timeline').to).toEqual({ name: 'reading-timeline' })
+    expect(entry('reading-timeline').isActive(makeRoute('reading-timeline'))).toBe(true)
+    expect(entry('reading-timeline').isActive(makeRoute('reading-history'))).toBe(false)
   })
 
   it('hides Achievements when the user has turned achievements off', () => {

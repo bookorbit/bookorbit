@@ -36,9 +36,10 @@ const listParams = computed<ReadingHistoryListParams>(() => ({
   outcomes: [...filters.outcomes],
   search: search.value,
   bookId: filters.bookId,
+  libraryId: filters.libraryId,
   sort: filters.sort,
 }))
-const period = computed(() => ({ year: filters.year, quarter: filters.quarter }))
+const period = computed(() => ({ year: filters.year, quarter: filters.quarter, libraryId: filters.libraryId }))
 
 const list = useReadingHistoryList(listParams)
 const { summary, refresh: refreshSummary } = useReadingHistorySummary(period)
@@ -68,7 +69,12 @@ const selectedItem = computed(() => (filters.view === 'covers' && openId.value !
 const bookTitle = computed(() => (filters.bookId === null ? null : (list.itemAt(0)?.title ?? t('readingHistory.toolbar.oneBook'))))
 const outcomeCounts = computed(() => summary.value?.outcomes ?? null)
 const filtered = computed(
-  () => !!search.value.trim() || filters.bookId !== null || filters.quarter !== null || filters.outcomes.join(',') !== 'completed',
+  () =>
+    !!search.value.trim() ||
+    filters.bookId !== null ||
+    filters.libraryId !== null ||
+    filters.quarter !== null ||
+    filters.outcomes.join(',') !== 'completed',
 )
 const showEmpty = computed(() => list.loaded.value && !list.loading.value && !list.error.value && list.total.value === 0)
 
@@ -224,6 +230,10 @@ async function handleView(view: ReadingHistoryView) {
   else shell?.scrollTo({ top, behavior: 'instant' })
 }
 
+function handleLibrary(libraryId: number | null) {
+  filters.libraryId = libraryId
+}
+
 function handleClearBook() {
   clearBook()
 }
@@ -300,10 +310,12 @@ function refreshHistory() {
           :sort="filters.sort"
           :view="filters.view"
           :book-title="bookTitle"
+          :library-id="filters.libraryId"
           @outcome="handleOutcome"
           @sort="handleSort"
           @view="handleView"
           @clear-book="handleClearBook"
+          @library="handleLibrary"
         />
         <div class="relative h-0.5" aria-hidden="true">
           <span v-if="list.loading.value && list.loaded.value" class="history-progress absolute inset-y-0 start-0 w-1/3 rounded-full bg-primary" />
@@ -385,7 +397,7 @@ function refreshHistory() {
       </div>
     </div>
 
-    <ShareImageDialog v-model:open="shareOpen" :year="filters.year ?? currentYear" :quarter="filters.quarter" />
+    <ShareImageDialog v-model:open="shareOpen" :year="filters.year ?? currentYear" :quarter="filters.quarter" :library-id="filters.libraryId" />
     <ExportHistoryDialog v-model:open="exportOpen" :params="listParams" :period-label="periodLabel" :total="list.total.value" />
     <ConfirmDialog
       :open="pendingRemoval !== null"

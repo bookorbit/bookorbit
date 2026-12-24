@@ -1,7 +1,8 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
-import { EMPTY_CONTENT_FILTER_RULES } from '@bookorbit/types';
+import { EMPTY_CONTENT_FILTER_RULES, type SortSpec } from '@bookorbit/types';
 import { TaxonomyService } from './taxonomy.service';
 
 function reqUser(overrides: Record<string, unknown> = {}) {
@@ -204,6 +205,25 @@ describe('TaxonomyService', () => {
 
       await expect(service.queryBooks('genre', 5, reqUser(), BOOK_QUERY, 42)).resolves.toEqual({ items: [], total: 0, page: 0, size: 50 });
       expect(bookService.executeBooksQuery).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resolveListing', () => {
+    const sort: SortSpec[] = [{ field: 'title', dir: 'asc' }];
+
+    it('covers the visible members, within one library when the page is', async () => {
+      const { service, repo, queryBuilder } = makeService();
+
+      const listing = await service.resolveListing('genre', 5, reqUser(), { q: 'dune', sort }, 1);
+
+      expect(listing!.sort).toBe(sort);
+      expect(new PgDialect().sqlToQuery(listing!.where).sql).toBe('(visible and member)');
+      expect(repo.membershipClause).toHaveBeenCalledWith('genre', 5);
+      expect(queryBuilder.buildWhere).toHaveBeenCalledWith(undefined, expect.objectContaining({ accessibleLibraryIds: [1], q: 'dune' }));
+    });
+
+    it('answers nothing for a library outside the viewer scope', async () => {
+      await expect(makeService().service.resolveListing('tag', 5, reqUser(), { sort }, 42)).resolves.toBeNull();
     });
   });
 

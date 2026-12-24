@@ -109,6 +109,24 @@ export function useReadingAttempts(bookIdRef: Ref<number>) {
     return true
   }
 
+  /** Merges a read with the one before it. The list is loaded again even when that fails: a refusal means it was out of date. */
+  async function merge(attemptId: number, previousAttemptId: number): Promise<boolean> {
+    saving.value = true
+    try {
+      const res = await api(`/api/v1/books/${bookIdRef.value}/reading-attempts/${attemptId}/merge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ previousAttemptId }),
+      })
+      return res.ok
+    } catch {
+      return false
+    } finally {
+      await load({ silent: true })
+      saving.value = false
+    }
+  }
+
   /**
    * Rates one finished read. Resolves true when it was the book's latest finish, so the book's
    * own rating changed with it, and null when the rating could not be saved.
@@ -169,5 +187,5 @@ export function useReadingAttempts(bookIdRef: Ref<number>) {
 
   watch(bookIdRef, () => void load(), { immediate: true })
 
-  return { attempts, total, loading, saving, error, ratingBusyIds, byId, ordinalById, load, save, startReread, remove, rate, saveCawpile }
+  return { attempts, total, loading, saving, error, ratingBusyIds, byId, ordinalById, load, save, startReread, remove, merge, rate, saveCawpile }
 }

@@ -45,6 +45,15 @@ describe('job copy', () => {
     expect(jobPlaceText(job({ type: 'story-guide', status: 'running', position: 1 }))).toBeNull()
   })
 
+  it('adds when queued builds may start while the allowed hours hold them', () => {
+    const soon = new Date(Date.now() + 3_600_000)
+    const held = { type: 'story-guide' as const, status: 'queued' as const, extra: { startsAt: soon.toISOString() } }
+    expect(jobPlaceText(job({ ...held, position: 1 }))).toMatch(/^Next in story guides, at \d+:\d\d.[AP]M$/)
+    expect(jobPlaceText(job({ ...held, position: 4 }))).toMatch(/^#4 in story guides, from \d+:\d\d.[AP]M$/)
+    const passed = { startsAt: new Date(Date.now() - 1000).toISOString() }
+    expect(jobPlaceText(job({ ...held, position: 1, extra: passed }))).toBe('Next in story guides')
+  })
+
   it('words read-aloud jobs the way the book page does', () => {
     expect(jobTypeLabel('read-along')).toBe('Read-aloud')
     expect(jobPlaceText(job({ type: 'read-along', status: 'queued', position: 2 }))).toBe('#2 in read-alouds')

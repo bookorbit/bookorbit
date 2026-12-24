@@ -15,7 +15,10 @@ import {
 const mocks = vi.hoisted(() => ({
   api: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(),
   hasPermission: vi.fn<(...args: unknown[]) => boolean>(),
+  toastError: vi.fn<(message: string) => void>(),
 }))
+
+vi.mock('vue-sonner', () => ({ toast: { error: mocks.toastError } }))
 
 vi.mock('@/lib/api', () => ({
   api: mocks.api,
@@ -44,6 +47,18 @@ import { i18n } from '@/i18n'
 import ReadingLogAttempts from '../../reading-log/ReadingLogAttempts.vue'
 import ReadingLogTab from '../ReadingLogTab.vue'
 import ResetReadingStateDialog from '@/features/book/components/ResetReadingStateDialog.vue'
+import {
+  dialogButton,
+  dialogError,
+  dialogOpen,
+  dialogText,
+  dialogTitle,
+  field,
+  hasDialogButton,
+  hasField,
+  noteOf,
+  submitDialog,
+} from '@/features/book/components/session/__tests__/dialog'
 
 function makeHeldDevice(overrides: Partial<KoreaderBookSyncInfo['heldByReset'][number]> = {}) {
   return { device: 'Kindle Paperwhite', deviceId: 'kindle-device', percentage: 42, updatedAt: '2026-09-10T12:00:00.000Z', ...overrides }
@@ -266,6 +281,7 @@ describe('ReadingLogTab', () => {
     mocks.api.mockImplementation(routeApi())
     mocks.hasPermission.mockReset()
     mocks.hasPermission.mockReturnValue(true)
+    mocks.toastError.mockReset()
     localStorage.clear()
     i18n.global.locale.value = 'en'
   })
@@ -812,6 +828,200 @@ describe('ReadingLogTab', () => {
     await flushPromises()
     expect(wrapper.get('[role="status"]').text()).toContain('Kindle Paperwhite')
     expect(releaseButtons(wrapper)).toHaveLength(1)
+  })
+
+  describe('adding and changing sessions', () => {
+    const RECORDED = { startedAt: '2026-04-15T10:00:00.000Z', endedAt: '2026-04-15T10:30:00.000Z' }
+
+    async function mountLogged(session: Partial<BookReadingSession> = {}, book: Partial<BookDetail> = {}) {
+      mocks.api.mockImplementation(routeApi({ sessions: [makeSession({ ...RECORDED, ...session })] }))
+      const wrapper = mountTab(makeBook({ title: 'Dune', pageCount: 400, ...book }))
+      await flushPromises()
+      mocks.api.mockClear()
+      return wrapper
+    }
+
+    const edit = (wrapper: ReturnType<typeof mountTab>) => wrapper.get('button[aria-label="Edit session"]').trigger('click')
+
+    const add = (wrapper: ReturnType<typeof mountTab>) =>
+      wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Add session')!
+        .trigger('click')
+
+    /** Answers a change with a refusal, and everything else as before. */
+    function refuse(message: string) {
+      const before = mocks.api.getMockImplementation()!
+      mocks.api.mockImplementation((input, init) =>
+        init?.method ? Promise.resolve({ ok: false, status: 400, json: async () => ({ message }) } as Response) : before(input, init),
+      )
+    }
+
+    const changes = () =>
+      mocks.api.mock.calls.filter(([, init]) => init?.method).map(([url, init]) => [init!.method, url, JSON.parse(init!.body as string) as unknown])
+
+    const asked = (part: string) => mocks.api.mock.calls.filter(([url, init]) => !init?.method && String(url).includes(part))
+
+    it('adds a session to this book without asking which one', async () => {
+      const wrapper = await mountLogged()
+      await add(wrapper)
+      expect(dialogTitle()).toBe('Add session')
+      expect(hasField('Book')).toBe(false)
+
+      const startedAt = new Date(2026, 3, 1, 21, 15)
+      await field('Date').setValue('2026-04-01')
+      await field('Started at').setValue('21:15')
+      await field('Progress at the end').setValue('30')
+      await submitDialog()
+      await flushPromises()
+      expect(changes()).toEqual([['POST', '/api/v1/books/10/sessions', { startedAt: startedAt.toISOString(), durationMinutes: 30, endProgress: 30 }]])
+      expect(dialogOpen()).toBe(false)
+    })
+
+    it('offers the formats of the book, once each', async () => {
+      const files = [
+        makeBookFile({ id: 1, format: 'epub', filename: 'a.epub', absolutePath: '/a.epub' }),
+        makeBookFile({ id: 2, format: 'pdf', filename: 'a.pdf', absolutePath: '/a.pdf' }),
+      ]
+      await add(await mountLogged({}, { files }))
+      const options = [...(field('Format').element as unknown as HTMLSelectElement).options].map((option) => option.text)
+      expect(options).toEqual(['No specific format', 'EPUB', 'PDF'])
+    })
+
+    it('changes a session from its row with the page count of the book', async () => {
+      await edit(await mountLogged())
+      expect(dialogTitle()).toBe('Edit session')
+      expect(field('Minutes').element.value).toBe('30')
+      expect(field('Progress at the end').element.value).toBe('42')
+      await dialogButton('Page').trigger('click')
+      expect(field('Pages in this copy').element.value).toBe('400')
+
+      await field('Page').setValue('200')
+      await submitDialog()
+      await flushPromises()
+      expect(changes()).toEqual([['PATCH', '/api/v1/books/10/sessions/1', { endProgress: 50 }]])
+      expect(dialogOpen()).toBe(false)
+    })
+
+    it('reads the start in the zone the ledger shows it in', async () => {
+      const originalTimeZone = process.env.TZ
+      process.env.TZ = 'America/Sao_Paulo'
+      try {
+        await edit(await mountLogged())
+        expect(field('Started at').element.value).toBe('07:00')
+        await field('Started at').setValue('08:00')
+        await submitDialog()
+        expect(changes()).toEqual([['PATCH', '/api/v1/books/10/sessions/1', { startedAt: '2026-04-15T11:00:00.000Z' }]])
+      } finally {
+        process.env.TZ = originalTimeZone
+      }
+    })
+
+    it.each(['add', 'edit', 'delete'] as const)('fetches the attempts and the book again after an %s, whose dates may follow', async (kind) => {
+      const wrapper = await mountLogged()
+      if (kind === 'delete') {
+        await wrapper.get('button[aria-label="Delete session"]').trigger('click')
+        await wrapper.get('button[aria-label="Confirm delete session"]').trigger('click')
+      } else {
+        await (kind === 'add' ? add : edit)(wrapper)
+        await field('Minutes').setValue('20')
+        await submitDialog()
+      }
+      await flushPromises()
+      expect(asked('/sessions?')).toHaveLength(1)
+      expect(asked('/reading-attempts')).toHaveLength(1)
+      expect(wrapper.emitted('refetch')).toHaveLength(1)
+    })
+
+    it.each([
+      ['add', 'The session could not be added. Try again.'],
+      ['edit', 'The session could not be changed. Try again.'],
+    ] as const)('says that an %s failed, keeps what was typed, and fetches nothing', async (kind, message) => {
+      const wrapper = await mountLogged()
+      refuse('startedAt cannot be in the future')
+      await (kind === 'add' ? add : edit)(wrapper)
+      await field('Minutes').setValue('20')
+      await submitDialog()
+      await flushPromises()
+      expect(dialogError()).toBe(message)
+      expect(field('Minutes').element.value).toBe('20')
+      expect(wrapper.emitted('refetch')).toBeUndefined()
+      expect(asked('/')).toHaveLength(0)
+
+      await dialogButton('Cancel').trigger('click')
+      await (kind === 'add' ? add : edit)(wrapper)
+      expect(dialogError()).toBeNull()
+    })
+
+    it.each([
+      ['kobo', null, 'Kobo'],
+      ['ios', null, 'iOS app'],
+      ['koreader', null, 'KOReader'],
+      ['koreader', { deviceId: 'a', model: null, name: 'Bedside reader' }, 'Bedside reader'],
+    ] as const)('names the device of a session from %s (%j), which may send it again', async (source, device, name) => {
+      await edit(await mountLogged({ source, device }))
+      expect(noteOf('Progress at the end')).toBe(`Came from ${name}. This change stays, even when the device syncs again.`)
+    })
+
+    it.each(['web', 'manual', null] as const)('names no device for a session from %s', async (source) => {
+      await edit(await mountLogged({ source }))
+      expect(dialogText()).not.toContain('Came from')
+    })
+
+    it('has no pages for a session that was listened to', async () => {
+      await edit(await mountLogged({ sessionType: 'listen', format: 'm4b' }))
+      expect(hasDialogButton('Page')).toBe(false)
+    })
+  })
+
+  it('leads to this book on the Timeline once it has sessions', async () => {
+    mocks.api.mockImplementation(routeApi({ sessions: [makeSession()] }))
+    const wrapper = mountTab()
+    await flushPromises()
+    const link = wrapper.findAllComponents(RouterLinkStub).find((candidate) => candidate.text() === 'Timeline')
+    expect(link?.props('to')).toEqual({ name: 'reading-timeline', query: { book: '10' } })
+
+    mocks.api.mockImplementation(routeApi())
+    const blank = mountTab()
+    await flushPromises()
+    expect(blank.findAllComponents(RouterLinkStub).some((candidate) => candidate.text() === 'Timeline')).toBe(false)
+  })
+
+  describe('merging attempts', () => {
+    const reads = [makeAttempt({ id: 5, startedOn: '2026-09-01' }), makeAttempt({ id: 6, startedOn: '2026-09-21' })]
+
+    async function mergeWith(status: number) {
+      mocks.api.mockImplementation((input) =>
+        String(input).endsWith('/merge')
+          ? Promise.resolve(new Response(null, { status }))
+          : routeApi({ sessions: [makeSession()], attempts: reads })(input),
+      )
+      const wrapper = mountTab()
+      await flushPromises()
+      mocks.api.mockClear()
+      wrapper.findComponent(ReadingLogAttempts).vm.$emit('merge', 6, 5)
+      await flushPromises()
+      return { wrapper, urls: mocks.api.mock.calls.map(([input]) => String(input)) }
+    }
+
+    it('fetches the attempts, the sessions and the book again', async () => {
+      const { wrapper, urls } = await mergeWith(204)
+
+      expect(urls[0]).toBe('/api/v1/books/10/reading-attempts/6/merge')
+      expect(urls.some((url) => url.includes('/reading-attempts?'))).toBe(true)
+      expect(urls.some((url) => url.includes('/sessions?'))).toBe(true)
+      expect(wrapper.emitted('refetch')).toHaveLength(1)
+      expect(mocks.toastError).not.toHaveBeenCalled()
+    })
+
+    it('says that it was refused, and fetches it all again since the page was out of date', async () => {
+      const { wrapper, urls } = await mergeWith(409)
+
+      expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith('The attempts could not be merged. Check the list and try again.')
+      expect(urls.some((url) => url.includes('/reading-attempts?'))).toBe(true)
+      expect(urls.some((url) => url.includes('/sessions?'))).toBe(true)
+      expect(wrapper.emitted('refetch')).toHaveLength(1)
+    })
   })
 
   describe('CAWPILE on a read', () => {

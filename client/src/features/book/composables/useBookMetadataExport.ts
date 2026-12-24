@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { GroupRule, SortSpec } from '@bookorbit/types'
+import type { BookListingRef, GroupRule, SortSpec } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { fileNameFromContentDisposition, triggerBlobDownload } from '@/lib/download'
 
@@ -29,6 +29,8 @@ export type MetadataExportRequest = {
   viewType: MetadataExportViewType
   selectedBookIds: number[]
   allMatchingQuery?: MetadataExportQuery
+  /** The page asked from, when it is not a library: its books are what `allMatchingQuery` narrows. */
+  listing?: BookListingRef
   sort?: SortSpec[]
   options: MetadataExportOptions
 }
@@ -46,6 +48,7 @@ export type MetadataExportPreflight = {
 type MetadataExportPayload = {
   bookIds?: number[]
   query?: MetadataExportQuery
+  listing?: BookListingRef
   sort?: SortSpec[]
   format: MetadataExportFormat
   viewType: MetadataExportViewType
@@ -73,6 +76,7 @@ function toPayload(request: MetadataExportRequest): MetadataExportPayload {
     }
     return {
       query: request.allMatchingQuery,
+      listing: request.listing,
       format: request.format,
       viewType: request.viewType,
       options: request.options,
@@ -81,6 +85,7 @@ function toPayload(request: MetadataExportRequest): MetadataExportPayload {
 
   return {
     bookIds: request.selectedBookIds,
+    listing: request.listing,
     sort: request.sort,
     format: request.format,
     viewType: request.viewType,

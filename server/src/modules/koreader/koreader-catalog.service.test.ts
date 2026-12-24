@@ -43,6 +43,7 @@ function makeDetail(overrides: Record<string, unknown> = {}) {
     folderPath: '/books/dune',
     addedAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-02-01T00:00:00.000Z'),
+    coverVersion: new Date('2026-01-01T00:00:00.000Z'),
     title: 'Dune',
     subtitle: null,
     description: 'Desert planet',
@@ -125,6 +126,7 @@ function makePreviewRow(overrides: Record<string, unknown> = {}) {
     seriesIndex: '1',
     addedAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-02-01T00:00:00.000Z'),
+    coverVersion: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
   };
 }
@@ -203,6 +205,9 @@ function makeService(
     countVisibleSeries: vi.fn().mockResolvedValue(0),
     findAudioOnlyLibraryIds: vi.fn().mockResolvedValue([]),
     findAudioOnlyBookIds: vi.fn().mockResolvedValue(new Set<number>()),
+    getCoverVersions: vi.fn((ids: number[]) => Promise.resolve(new Map(ids.map((id) => [id, new Date('2026-01-01T00:00:00.000Z')])))),
+    getDeviceBookFacts: vi.fn().mockResolvedValue([]),
+    getShelfNames: vi.fn().mockResolvedValue({ libraries: [], collections: [], smartScopes: [] }),
   };
   const bookService = {
     getDetail: vi.fn().mockResolvedValue(makeDetail()),
@@ -415,6 +420,7 @@ describe('KoreaderCatalogService', () => {
           folderPath: '/books/dune',
           addedAt: new Date('2026-01-01T00:00:00.000Z'),
           updatedAt: new Date('2026-02-01T00:00:00.000Z'),
+          coverVersion: new Date('2026-01-01T00:00:00.000Z'),
           description: null,
           seriesId: 42,
           seriesName: 'Dune',
@@ -437,6 +443,7 @@ describe('KoreaderCatalogService', () => {
         folderPath: '/books/neuromancer',
         addedAt: new Date('2026-01-05T00:00:00.000Z'),
         updatedAt: new Date('2026-02-05T00:00:00.000Z'),
+        coverVersion: new Date('2026-01-05T00:00:00.000Z'),
         description: null,
         seriesId: null,
         seriesName: null,
@@ -530,6 +537,7 @@ describe('KoreaderCatalogService', () => {
       folderPath: `/books/${id}`,
       addedAt: new Date('2026-01-05T00:00:00.000Z'),
       updatedAt: new Date('2026-02-05T00:00:00.000Z'),
+      coverVersion: new Date('2026-01-05T00:00:00.000Z'),
       description: null,
       seriesId: null,
       seriesName: null,
@@ -784,6 +792,123 @@ describe('KoreaderCatalogService', () => {
     expect(opdsBookService.getBooksPage).not.toHaveBeenCalled();
   });
 
+  describe('books on a device', () => {
+    const facts = {
+      id: 10,
+      libraryId: 1,
+      rating: 8,
+      publishedDate: '1965-08-01',
+      publishedYear: 1965,
+      isbn13: '9780441172719',
+      isbn10: null,
+      titleKey: 'dune',
+      authorKey: 'herbert, frank',
+      authors: [{ id: 1, name: 'Frank Herbert', sortKey: 'herbert, frank', hasPhoto: true }],
+      series: [{ id: 42, name: 'Dune', sortKey: 'dune', seriesIndex: '1', position: 1, bookCount: 6 }],
+      collectionIds: [2],
+      smartScopeIds: [3],
+    };
+
+    it('joins each list row with the facts the plugin orders and shelves it by', async () => {
+      const { service, opdsBookService, bookReadService, userBookStatusService } = makeService();
+      const user = makeUser({ id: 7 });
+      const shelves = { libraries: [{ id: 1, name: 'Main' }], collections: [{ id: 2, name: 'Favorites' }], smartScopes: [{ id: 3, name: 'Unread' }] };
+      opdsBookService.getBooksPage.mockResolvedValueOnce({ total: 1, entries: [makeEntry(10, 'Dune')] });
+      opdsBookService.getDeviceBookFacts.mockResolvedValueOnce([facts]);
+      opdsBookService.getShelfNames.mockResolvedValueOnce(shelves);
+
+      const result = await service.getDeviceBooks(user, [10, 11, 10]);
+
+      expect(result.shelves).toEqual(shelves);
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0]).toEqual(
+        expect.objectContaining({
+          id: 10,
+          title: 'Dune',
+          progressPercentage: 47.4,
+          readStatus: 'reading',
+          coverVersion: '2026-01-05T00:00:00.000Z',
+          libraryId: 1,
+          rating: 8,
+          publishedDate: '1965-08-01',
+          publishedYear: 1965,
+          titleKey: 'dune',
+          authorKey: 'herbert, frank',
+          authorEntries: facts.authors,
+          seriesEntries: facts.series,
+          collectionIds: [2],
+          smartScopeIds: [3],
+        }),
+      );
+      expect(result.items[0]).not.toHaveProperty('series');
+      // A repeated id is one book, looked up once.
+      expect(opdsBookService.getBooksPage).toHaveBeenCalledWith(
+        7,
+        'recent',
+        1,
+        2,
+        expect.objectContaining({ ids: [10, 11] }),
+        false,
+        user.contentFilters,
+      );
+      expect(opdsBookService.getDeviceBookFacts).toHaveBeenCalledWith(7, [10, 11], false, user.contentFilters, {});
+      expect(opdsBookService.getShelfNames).toHaveBeenCalledWith(7, false, {});
+      expect(bookReadService.findProgressByBooks).toHaveBeenCalledWith(7, [10, 11]);
+      expect(userBookStatusService.findByBookIds).toHaveBeenCalledWith(7, [10, 11]);
+    });
+
+    it('hides the audiobooks its lists hide, on shelves too', async () => {
+      const { service, opdsBookService } = makeService(null, undefined, true);
+      const user = makeUser({ id: 7 });
+
+      await service.getDeviceBooks(user, [10]);
+
+      const narrowed = { excludeAudioOnly: true };
+      expect(opdsBookService.getBooksPage).toHaveBeenCalledWith(7, 'recent', 1, 1, { ids: [10], ...narrowed }, false, user.contentFilters);
+      expect(opdsBookService.getDeviceBookFacts).toHaveBeenCalledWith(7, [10], false, user.contentFilters, narrowed);
+      expect(opdsBookService.getShelfNames).toHaveBeenCalledWith(7, false, narrowed);
+    });
+
+    it('says when the status changed and when the book was finished, and nothing without a status', async () => {
+      const { service, opdsBookService, userBookStatusService } = makeService();
+      opdsBookService.getBooksPage.mockResolvedValueOnce({
+        total: 3,
+        entries: [makeEntry(10, 'Dune'), makeEntry(11, 'Emma'), makeEntry(12, 'Ulysses')],
+      });
+      opdsBookService.getDeviceBookFacts.mockResolvedValueOnce([facts, { ...facts, id: 11 }, { ...facts, id: 12 }]);
+      userBookStatusService.findByBookIds.mockResolvedValueOnce(
+        new Map([
+          [10, { status: 'read', finishedAt: '2026-03-02T00:00:00.000Z', updatedAt: '2026-03-04T09:30:00.000Z' }],
+          [11, { status: 'reading', finishedAt: null, updatedAt: '2026-03-05T09:30:00.000Z' }],
+        ]),
+      );
+
+      const { items } = await service.getDeviceBooks(makeUser({ id: 7 }), [10, 11, 12]);
+
+      expect(items.map(({ id, readStatus, statusUpdatedAt, finishedAt }) => ({ id, readStatus, statusUpdatedAt, finishedAt }))).toEqual([
+        { id: 10, readStatus: 'read', statusUpdatedAt: '2026-03-04T09:30:00.000Z', finishedAt: '2026-03-02T00:00:00.000Z' },
+        { id: 11, readStatus: 'reading', statusUpdatedAt: '2026-03-05T09:30:00.000Z', finishedAt: null },
+        { id: 12, readStatus: null, statusUpdatedAt: null, finishedAt: null },
+      ]);
+    });
+
+    it('leaves out a book that went away between the two queries', async () => {
+      const { service, opdsBookService } = makeService();
+      opdsBookService.getDeviceBookFacts.mockResolvedValueOnce([facts]);
+
+      await expect(service.getDeviceBooks(makeUser({ id: 7 }), [10])).resolves.toEqual(expect.objectContaining({ items: [] }));
+    });
+  });
+
+  it('gives a book page and its related books the version of each cover', async () => {
+    const { service, opdsBookService } = makeService();
+    opdsBookService.getCoverVersions.mockResolvedValueOnce(new Map([[10, new Date('2026-04-04T00:00:00.000Z')]]));
+
+    const detail = await service.getBookDetail(makeUser({ id: 7 }), 10);
+
+    expect(detail.coverVersion).toBe('2026-04-04T00:00:00.000Z');
+  });
+
   it('rerolls discover books via getDiscover', async () => {
     const { service, opdsBookService } = makeService();
     const user = makeUser({ id: 7 });
@@ -794,6 +919,7 @@ describe('KoreaderCatalogService', () => {
         folderPath: '/books/frankenstein',
         addedAt: new Date('2026-01-09T00:00:00.000Z'),
         updatedAt: new Date('2026-02-09T00:00:00.000Z'),
+        coverVersion: new Date('2026-01-09T00:00:00.000Z'),
         description: null,
         seriesName: null,
         seriesIndex: null,
@@ -937,6 +1063,7 @@ describe('KoreaderCatalogService', () => {
           folderPath: '/books/dune',
           addedAt: new Date('2026-01-01T00:00:00.000Z'),
           updatedAt: new Date('2026-02-01T00:00:00.000Z'),
+          coverVersion: new Date('2026-01-01T00:00:00.000Z'),
           hasCover: true,
           authors: ['Frank Herbert'],
           files: [{ id: 100, format: 'epub' }],
@@ -1084,6 +1211,7 @@ describe('KoreaderCatalogService', () => {
           folderPath: '/books/dune',
           addedAt: new Date('2026-01-01T00:00:00.000Z'),
           updatedAt: new Date('2026-02-01T00:00:00.000Z'),
+          coverVersion: new Date('2026-01-01T00:00:00.000Z'),
           description: null,
           seriesId: 42,
           seriesName: 'Dune',
@@ -1452,6 +1580,7 @@ describe('KoreaderCatalogService', () => {
             lastReadAt: '2026-03-01T00:00:00.000Z',
             addedAt: '2026-01-01T00:00:00.000Z',
             updatedAt: '2026-02-01T00:00:00.000Z',
+            coverVersion: '2026-01-01T00:00:00.000Z',
           },
           {
             id: 11,
@@ -1464,6 +1593,7 @@ describe('KoreaderCatalogService', () => {
             lastReadAt: null,
             addedAt: '2026-01-01T00:00:00.000Z',
             updatedAt: '2026-02-01T00:00:00.000Z',
+            coverVersion: null,
           },
         ],
       });
@@ -1869,11 +1999,12 @@ describe('KoreaderCatalogService', () => {
       const result = await service.getBulkManifest(makeUser({ id: 7 }), makeQuery());
 
       expect(result.items[0]!.files).toEqual([
-        expect.objectContaining({ id: 100, downloadVariant: 'original', sizeBytes: 1234, fileHash: 'standard-hash' }),
+        expect.objectContaining({ id: 100, downloadVariant: 'original', sizeBytes: 1234, sourceSizeBytes: 1234, fileHash: 'standard-hash' }),
         expect.objectContaining({
           id: 101,
           downloadVariant: 'audioless_epub',
           sizeBytes: null,
+          sourceSizeBytes: 9_999_999,
           fileHash: null,
           devicePath: 'Series/Dune/01.00 - Dune - Read Along.epub',
         }),

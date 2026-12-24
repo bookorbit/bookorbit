@@ -49,6 +49,7 @@ const page = useBookListPage({
   scopeId: collectionId,
   listEndpoint: (id) => `/api/v1/collections/${id}/books/query`,
   bucketsEndpoint: (id) => `/api/v1/collections/${id}/books/jump-buckets`,
+  listing: (id) => ({ kind: 'collection', id }),
   defaultSort: COLLECTION_DEFAULT_SORT,
   initialSort: COLLECTION_DEFAULT_SORT,
   collapseScope: (id) => ({ collectionId: id }),

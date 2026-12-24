@@ -109,13 +109,20 @@ describe('storyGuidePresentation', () => {
 
   it('shows a queued build with the books ahead and Cancel build', () => {
     const result = present(status({ job: job({ state: 'queued', phase: null, position: 3 }) }))
-    expect(result.rows).toEqual([{ kind: 'waiting', title: 'storyGuide', ahead: 2 }])
+    expect(result.rows).toEqual([{ kind: 'waiting', title: 'storyGuide', ahead: 2, startsAt: null }])
     expect(result.menu).toEqual(['cancelBuild'])
+  })
+
+  it('carries when a held build may start', () => {
+    const startsAt = '2026-12-23T01:00:00.000Z'
+    expect(present(status({ job: job({ state: 'queued', phase: null, position: 1, startsAt }) })).rows).toEqual([
+      { kind: 'waiting', title: 'storyGuide', ahead: null, startsAt },
+    ])
   })
 
   it('leaves out the books ahead when the build is next', () => {
     expect(present(status({ job: job({ state: 'queued', phase: null, position: 1 }) })).rows).toEqual([
-      { kind: 'waiting', title: 'storyGuide', ahead: null },
+      { kind: 'waiting', title: 'storyGuide', ahead: null, startsAt: null },
     ])
   })
 
@@ -304,7 +311,7 @@ describe('storyGuidePresentation', () => {
     ['update', 'updating'],
   ] as const)('titles a %s beside the guide in use, which stays deletable', (kind, title) => {
     const queued = present(status({ guide: GUIDE, job: job({ kind, state: 'queued', phase: null, position: 1 }) }))
-    expect(queued.rows).toEqual([{ kind: 'waiting', title, ahead: null }])
+    expect(queued.rows).toEqual([{ kind: 'waiting', title, ahead: null, startsAt: null }])
     expect(queued.menu).toEqual(['cancelBuild', 'delete'])
     const running = present(status({ guide: GUIDE, job: job({ kind, state: 'running', phase: 'ties', done: 1, total: 2, minutesLeft: 1 }) }))
     expect(running.rows[0]).toMatchObject({ kind: 'progress', title })

@@ -60,6 +60,7 @@ const page = useBookListPage({
   scopeId: entityId,
   listEndpoint: (id) => scoped(`/api/v1/${segment}/${id}/books/query`),
   bucketsEndpoint: (id) => scoped(`/api/v1/${segment}/${id}/books/jump-buckets`),
+  listing: (id) => ({ kind: props.kind, id, libraryId: libraryId.value ?? undefined }),
   collapseScope: () => ({ taxonomyPages: true }),
   backupFilePrefix: props.kind,
   refreshTotals: load,

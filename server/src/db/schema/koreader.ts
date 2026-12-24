@@ -338,6 +338,8 @@ export type NewKoreaderPageStat = typeof koreaderPageStats.$inferInsert;
  *
  * Keyed on the device key a KOReader session id carries rather than the full device id, because
  * that is all a deleted session row records about the device that produced it.
+ *
+ * Read but no longer written: deletions of every source now go to `reading_session_deletions`.
  */
 export const koreaderSessionTombstones = pgTable(
   'koreader_session_tombstones',

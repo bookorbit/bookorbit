@@ -3,6 +3,7 @@ import type { JobActionKind, JobListItem, JobStatus } from '@bookorbit/types'
 import { i18n } from '@/i18n'
 import { formatDate, formatNumber } from '@/i18n/formatters'
 import { quotaResetTime } from '@/features/ai/lib/ai-format'
+import { buildsStartTime } from '@/features/ai/lib/ai-hours'
 import { jobErrorMessageKey, stageLabelKey } from '@/features/read-aloud/lib/read-aloud'
 import { storyGuidePhaseText } from '@/features/story-guide/lib/story-guide-copy'
 import { storyGuidePhase } from '@/features/story-guide/lib/story-guide-presentation'
@@ -93,14 +94,22 @@ export function jobSubjectLabel(item: Pick<JobListItem, 'type' | 'kind' | 'subje
   return t(codeKey(item.type, 'titles', item.kind) ?? typeKey(item.type, 'title') ?? 'jobsArea.unavailable')
 }
 
-/** A queued job's place in its type's lane, or what a waiting queue holds or waits for. */
-export function jobPlaceText(item: Pick<JobListItem, 'type' | 'shape' | 'status' | 'reason' | 'position' | 'done' | 'total'>): string | null {
+/** A queued job's place in its type's lane, with when that lane runs again if it is held, or what a waiting queue holds or waits for. */
+export function jobPlaceText(
+  item: Pick<JobListItem, 'type' | 'shape' | 'status' | 'reason' | 'position' | 'done' | 'total' | 'extra'>,
+): string | null {
   if (item.status !== 'queued') return null
   if (item.shape === 'queue') {
     const waitsFor = reasonKey(item.type, item.reason)
     return waitsFor ? t(waitsFor) : remainingText(item)
   }
   if (item.position === null) return null
+  const time = item.type === 'story-guide' ? buildsStartTime(item.extra?.startsAt) : null
+  if (time) {
+    return item.position === 1
+      ? t('jobsArea.types.story-guide.nextAt', { time })
+      : t('jobsArea.types.story-guide.positionFrom', { position: formatNumber(item.position), time })
+  }
   if (item.position === 1) return t(typeKey(item.type, 'next') ?? 'aiArea.activity.nextUp')
   const key = typeKey(item.type, 'position') ?? 'aiArea.activity.position'
   return t(key, { position: formatNumber(item.position) })

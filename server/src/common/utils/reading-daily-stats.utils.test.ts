@@ -5,6 +5,7 @@ import {
   getDayRangeForDateKeys,
   getReadingSessionDayKeys,
   mergeReadingDailyStatsSegments,
+  settleReadingDailyStats,
   sortReadingDailyStatsSegments,
   splitReadingSessionByDay,
   type ReadingDailyStatsSegment,
@@ -216,5 +217,59 @@ describe('reading daily stats utils', () => {
 
   it('returns null for an empty affected-day range', () => {
     expect(getDayRangeForDateKeys([], 'UTC')).toBeNull();
+  });
+});
+
+describe('settleReadingDailyStats', () => {
+  const DAY = '2026-04-15';
+  type Total = [seconds: number, progress?: number, count?: number];
+  const on = (total: Total | undefined): Map<string, ReadingDailyStatsSegment> =>
+    new Map(total ? [[DAY, { day: DAY, readingSeconds: total[0], progressDelta: total[1] ?? 0, sessionsCount: total[2] ?? 1 }]] : []);
+  const byLibrary = (totals: Record<number, Total>) => new Map(Object.entries(totals).map(([id, total]) => [Number(id), on(total)]));
+  const settle = (stored: Record<number, Total>, sessions: Record<number, Total>, change: { before?: Total; after?: Total }) => {
+    const settled = settleReadingDailyStats({
+      days: [DAY],
+      libraryId: 1,
+      stored: byLibrary(stored),
+      sessions: byLibrary(sessions),
+      before: on(change.before),
+      after: on(change.after),
+    });
+    return Object.fromEntries([...settled].map(([id, rows]) => [id, rows.map((row) => [row.readingSeconds, row.progressDelta, row.sessionsCount])]));
+  };
+
+  it('counts what the sessions add up to', () => {
+    expect(settle({ 1: [1800, 5] }, { 1: [600, 2] }, { before: [1800, 5], after: [600, 2] })).toEqual({ 1: [[600, 2, 1]] });
+    expect(settle({}, { 1: [600, 2] }, { after: [600, 2] })).toEqual({ 1: [[600, 2, 1]] });
+    expect(settle({ 1: [1800, 5] }, {}, { before: [1800, 5] })).toEqual({ 1: [] });
+  });
+
+  it('keeps the time no session explained before', () => {
+    expect(settle({ 1: [5400, 12, 3] }, { 1: [600, 2] }, { before: [1800, 5], after: [600, 2] })).toEqual({ 1: [[4200, 9, 3]] });
+    expect(settle({ 1: [5400, 12, 3] }, {}, { before: [1800, 5] })).toEqual({ 1: [[3600, 7, 2]] });
+  });
+
+  it('drops a rounding difference', () => {
+    expect(settle({ 1: [1859, 5] }, { 1: [600, 2] }, { before: [1800, 5], after: [600, 2] })).toEqual({ 1: [[600, 2, 1]] });
+    expect(settle({ 1: [1860, 5] }, { 1: [600, 2] }, { before: [1800, 5], after: [600, 2] })).toEqual({ 1: [[660, 2, 2]] });
+  });
+
+  it('takes the time of a book that changed library along', () => {
+    expect(settle({ 2: [3600, 5] }, { 1: [600, 2] }, { before: [3600, 5], after: [600, 2] })).toEqual({ 1: [[600, 2, 1]], 2: [] });
+    expect(settle({ 2: [7200, 10, 2] }, { 1: [600, 2], 2: [3600, 5] }, { before: [3600, 5], after: [600, 2] })).toEqual({
+      1: [[600, 2, 1]],
+      2: [[3600, 5, 1]],
+    });
+  });
+
+  it('leaves removed time with the library it was in', () => {
+    expect(settle({ 1: [1800, 5], 2: [900, 3] }, { 1: [600, 2] }, { before: [1800, 5], after: [600, 2] })).toEqual({
+      1: [[600, 2, 1]],
+      2: [[900, 3, 1]],
+    });
+  });
+
+  it('adds up days that were never counted', () => {
+    expect(settle({}, { 1: [2400, 7, 2] }, { before: [1800, 5], after: [600, 2] })).toEqual({ 1: [[2400, 7, 2]] });
   });
 });
