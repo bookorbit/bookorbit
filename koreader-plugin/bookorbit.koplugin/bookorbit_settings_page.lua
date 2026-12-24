@@ -522,6 +522,13 @@ end
 
 local function headersBody(page, w, embedded)
     local settings = page.plugin.settings
+    if settings.server_url and not tostring(settings.server_url):lower():match("^https://") then
+        return {
+            embedded and text(_("Custom headers"), { s = 18, b = true, w = w }) or false,
+            embedded and space(nil, px(12)) or false,
+            text(_("Custom headers are only sent to an HTTPS server. Change the server address to start with https:// to add them."), { s = 15, w = w, lines = 4 }),
+        }
+    end
     local iw = MenuUI.rowsIn(w)
     local detected_gate, partials = HeadersFile.gateOf(settings.custom_headers)
     local gate_id = page.header_gate_mode or detected_gate
@@ -579,10 +586,6 @@ local function headersBody(page, w, embedded)
         embedded and space(nil, px(12)) or false,
         MenuUI.group(w, gate_rows),
     }
-    if settings.server_url and not tostring(settings.server_url):lower():match("^https://") then
-        table.insert(out, space(nil, px(8)))
-        table.insert(out, text(_("These headers are only sent to an HTTPS server. Change the server address to start with https://, then enter the headers again."), { s = 13, col = INK.g3, w = w, lines = 3 }))
-    end
     if #partials > 0 then
         local lines = {}
         for _i, partial in ipairs(partials) do

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-24 15:55+0000\n"
+"POT-Creation-Date: 2026-12-24 16:00+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -5125,15 +5125,15 @@ msgid "This device stops syncing until you sign in again"
 msgstr ""
 
 #: bookorbit_settings_page.lua
+msgid "Custom headers are only sent to an HTTPS server. Change the server address to start with https:// to add them."
+msgstr ""
+
+#: bookorbit_settings_page.lua
 msgid "Add header"
 msgstr ""
 
 #: bookorbit_settings_page.lua
 msgid "e.g. CF-Access-Client-Id: your-token"
-msgstr ""
-
-#: bookorbit_settings_page.lua
-msgid "These headers are only sent to an HTTPS server. Change the server address to start with https://, then enter the headers again."
 msgstr ""
 
 #: bookorbit_settings_page.lua

@@ -259,7 +259,9 @@ local function warnsAboutHttps(server_url)
     end
     return false
 end
-assert(warnsAboutHttps("http://books.example"), "an http server address warns that headers are not sent")
+assert(warnsAboutHttps("http://books.example"), "an http server address explains that headers are not sent")
+local _http_subs, http_body = subsFor({}, "http://books.example")
+assert(#collectRows(http_body) == 0, "an http server address offers no gate or header fields to fill in")
 assert(not warnsAboutHttps("https://books.example"), "an https server address shows no warning")
 
 -- Leaving the view after browsing to another gate, then reopening it, shows
