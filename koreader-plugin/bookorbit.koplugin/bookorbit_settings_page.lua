@@ -526,7 +526,7 @@ local function headersBody(page, w, embedded)
     local gate = gateOf(gate_id)
 
     local gate_rows = {}
-    for _, choice in ipairs(HEADER_GATES) do
+    for _i, choice in ipairs(HEADER_GATES) do
         table.insert(gate_rows, MenuUI.row(iw, {
             label = choice.label,
             sub = choice.sub,
@@ -539,7 +539,7 @@ local function headersBody(page, w, embedded)
     local blocks = {}
     if gate.fields then
         local rows = {}
-        for _, field in ipairs(gate.fields) do
+        for _i, field in ipairs(gate.fields) do
             local stored = storedHeaderKey(settings.custom_headers, field.name)
             local value = stored and settings.custom_headers[stored] or nil
             table.insert(rows, MenuUI.row(iw, {
@@ -579,14 +579,14 @@ local function headersBody(page, w, embedded)
     }
     if #partials > 0 then
         local lines = {}
-        for _, partial in ipairs(partials) do
+        for _i, partial in ipairs(partials) do
             table.insert(lines, T(_("%1 is set without %2. Sent as custom headers; check they are correct."), partial.present, partial.missing))
         end
         table.insert(out, space(nil, px(8)))
         table.insert(out, text(table.concat(lines, " "), { s = 13, col = INK.g3, w = w, lines = 4 }))
     end
     table.insert(out, space(nil, px(12)))
-    for _, block in ipairs(blocks) do
+    for _i, block in ipairs(blocks) do
         table.insert(out, block)
         table.insert(out, space(nil, px(12)))
     end
