@@ -6,11 +6,12 @@ lines and lines starting with # are ignored. File headers win over saved ones.
 --]]
 
 local BookOrbitApi = require("bookorbit_api")
-local logger = require("logger")
 
 local HeadersFile = {}
 
 local FILE_NAME = "bookorbit_headers.txt"
+local MAX_FILE_BYTES = 16 * 1024
+local MAX_HEADERS = 32
 
 function HeadersFile.path()
     local DataStorage = require("datastorage")
@@ -26,7 +27,7 @@ function HeadersFile.serverUrl(text)
         local clean = line:gsub("\r$", "")
         if clean:match("^%s*#%s*[Ss]erver%s*:") then
             if found then return nil end
-            local server = clean:match("^%s*#%s*[Ss]erver%s*:%s*(.-)%s*$")
+            local server = clean:match("^%s*#%s*[Ss]erver%s*:(.*)$")
             local normalized = BookOrbitApi.normalizeServerUrl(server)
             if not normalized or not normalized:match("^https://") then return nil end
             found = normalized
@@ -35,38 +36,38 @@ function HeadersFile.serverUrl(text)
     return found
 end
 
--- Returns a list of { name, value } pairs in file order. Lines that fail
--- validation are skipped with a warning rather than failing the whole file.
+-- Reject a whole import before merging any fields. Otherwise a malformed
+-- token rotation can pair a new ID with a previously saved secret.
 function HeadersFile.parse(text)
-    local entries = {}
-    if type(text) ~= "string" then return entries end
+    if type(text) ~= "string" or #text > MAX_FILE_BYTES then return nil end
+    local entries, seen = {}, {}
     for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-        local trimmed = line:gsub("\r$", ""):match("^%s*(.-)%s*$")
-        if trimmed ~= "" and trimmed:sub(1, 1) ~= "#" then
-            local name, value = trimmed:match("^([^:]+):(.*)$")
+        local clean = line:gsub("\r$", "")
+        if not clean:match("^[ \t]*$") and not clean:match("^[ \t]*#") then
+            if #entries >= MAX_HEADERS then return nil end
+            local name, value = clean:match("^([^:]+):(.*)$")
             local clean_name, clean_value = BookOrbitApi.validateCustomHeader(name, value)
-            if clean_name and clean_value then
-                entries[#entries + 1] = { name = clean_name, value = clean_value }
-            else
-                logger.warn("BookOrbit: ignoring an invalid line in the headers file")
-            end
+            if not clean_name or seen[clean_name:lower()] then return nil end
+            seen[clean_name:lower()] = clean_value
+            entries[#entries + 1] = { name = clean_name, value = clean_value }
         end
     end
+    local _, partials = HeadersFile.gateOf(seen)
+    if #entries == 0 or #partials > 0 then return nil end
     return entries
 end
 
 function HeadersFile.readText(path)
-    local file = io.open(path or HeadersFile.path(), "r")
-    if not file then return nil end
-    local text = file:read("*a")
+    path = path or HeadersFile.path()
+    local mode = require("libs/libkoreader-lfs").symlinkattributes(path, "mode")
+    if not mode then return nil, "missing" end
+    if mode ~= "file" then return nil, "invalid" end
+    local file = io.open(path, "rb")
+    if not file then return nil, "invalid" end
+    local text = file:read(MAX_FILE_BYTES + 1)
     file:close()
+    if not text or #text > MAX_FILE_BYTES then return nil, "invalid" end
     return text
-end
-
-function HeadersFile.load(path)
-    local text = HeadersFile.readText(path)
-    if text == nil then return {} end
-    return HeadersFile.parse(text)
 end
 
 -- Saved headers first, then file headers, so a file entry replaces a saved

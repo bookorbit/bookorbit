@@ -206,16 +206,23 @@ end
 local RESERVED_HEADER_NAMES = {
     ["accept"] = true,
     ["accept-encoding"] = true,
+    ["connection"] = true,
     ["content-length"] = true,
     ["content-type"] = true,
     ["host"] = true,
+    ["keep-alive"] = true,
     ["proxy-authorization"] = true,
+    ["proxy-connection"] = true,
+    ["te"] = true,
+    ["trailer"] = true,
     ["transfer-encoding"] = true,
+    ["upgrade"] = true,
     ["x-auth-key"] = true,
     ["x-auth-user"] = true,
     ["x-bookorbit-device-id"] = true,
     ["x-bookorbit-plugin-version"] = true,
 }
+
 local function hasDisallowedControl(value)
     for index = 1, #value do
         local byte = value:byte(index)
@@ -223,6 +230,7 @@ local function hasDisallowedControl(value)
     end
     return false
 end
+
 function BookOrbitApi.validateCustomHeader(name, value)
     if type(name) ~= "string" or hasDisallowedControl(name) then
         return nil, nil, "invalid_name"
@@ -272,20 +280,6 @@ function BookOrbitApi.normalizeCustomHeaders(raw)
     return out
 end
 
-local function canApplyCustomHeaders(url, server_url)
-    return sameOrigin(url, server_url) and tostring(url):lower():match("^https://") ~= nil
-end
-
-local function applyCustomHeaders(target_headers, custom_headers)
-    if type(custom_headers) ~= "table" then return end
-    for name, value in pairs(custom_headers) do
-        local clean_name, clean_value = BookOrbitApi.validateCustomHeader(name, value)
-        if clean_name and clean_value then
-            target_headers[clean_name] = clean_value
-        end
-    end
-end
-
 function BookOrbitApi.new(opts)
     opts = opts or {}
     return setmetatable({
@@ -322,15 +316,21 @@ function BookOrbitApi:getProxy(target_url)
     return nil
 end
 
-local function sendHttpRequest(request)
+local function sendHttpRequest(request, client)
     if not request.url:lower():match("^https://") then
         return http.request(request)
     end
 
     local transport_request = {}
     for key, value in pairs(request) do transport_request[key] = value end
-    if request.proxy then
-        transport_request.create = Proxy.connectSocket(request.proxy)
+    local verify = next(client.custom_headers) ~= nil and sameOrigin(request.url, client.server_url)
+    if verify then
+        for name, value in pairs(client.custom_headers) do
+            transport_request.headers[name] = value
+        end
+    end
+    if request.proxy or verify then
+        transport_request.create = Proxy.connectSocket(request.proxy, verify)
         transport_request.proxy = nil
     end
     -- LuaSocket's global proxy overrides a custom HTTPS socket unless cleared.
@@ -376,9 +376,6 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
             ["x-auth-user"] = self.username,
             ["x-auth-key"] = self.userkey,
         }
-        if canApplyCustomHeaders(current_url, self.server_url) then
-            applyCustomHeaders(headers, self.custom_headers)
-        end
         for name, value in pairs(extra_headers or {}) do
             headers[name] = value
         end
@@ -394,7 +391,7 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
         request.proxy = self:getProxy(current_url)
 
         socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
-        local code, headers, status = socket.skip(1, sendHttpRequest(request))
+        local code, headers, status = socket.skip(1, sendHttpRequest(request, self))
         socketutil:reset_timeout()
 
         if type(code) ~= "number" then
@@ -577,16 +574,12 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
             },
         }
 
-        if canApplyCustomHeaders(current_url, self.server_url) then
-            applyCustomHeaders(request.headers, self.custom_headers)
-        end
-
         request.proxy = self:getProxy(current_url)
 
         socketutil:set_timeout(
             opts.block_timeout or socketutil.FILE_BLOCK_TIMEOUT,
             opts.total_timeout or socketutil.FILE_TOTAL_TIMEOUT)
-        local code, headers, status = socket.skip(1, sendHttpRequest(request))
+        local code, headers, status = socket.skip(1, sendHttpRequest(request, self))
         socketutil:reset_timeout()
 
         if too_large then return fail(out, "response_too_large") end

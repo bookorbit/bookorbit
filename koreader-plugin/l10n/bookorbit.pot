@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-24 16:00+0000\n"
+"POT-Creation-Date: 2026-12-25 03:48+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -113,6 +113,10 @@ msgstr ""
 
 #: bookorbit_activity.lua
 msgid "lifecycle sync could not be saved"
+msgstr ""
+
+#: bookorbit_activity.lua
+msgid "Could not verify the server certificate. Check the server address, certificate and device clock."
 msgstr ""
 
 #: bookorbit_activity.lua
@@ -4580,6 +4584,10 @@ msgstr ""
 msgid "Enter a valid http:// or https:// server address."
 msgstr ""
 
+#: bookorbit_main_menu.lua
+msgid "Changing the server address removes saved custom headers."
+msgstr ""
+
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
 msgid "The address you open BookOrbit at in a browser."
 msgstr ""
@@ -5144,8 +5152,9 @@ msgstr ""
 msgid "Sent only to the configured server over HTTPS."
 msgstr ""
 
+#. TRANSLATORS: %1 is the file path and %2 is the required server directive.
 #: bookorbit_settings_page.lua
-msgid "Or copy them to %1, starting with # Server: https://books.example.com, then one Name: Value per line. Use the final HTTPS address; it is imported on start, replacing saved headers with the same names, then removed."
+msgid "Or copy headers to %1. Start with %2 using the final HTTPS address, then one Name: Value per line. The file is deleted after import."
 msgstr ""
 
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
@@ -5222,6 +5231,10 @@ msgstr ""
 
 #: bookorbit_settings_page.lua
 msgid "Add custom header"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Header name and value"
 msgstr ""
 
 #: bookorbit_settings_page.lua
@@ -5785,6 +5798,10 @@ msgstr ""
 
 #: main.lua
 msgid "BookOrbit is set up as %1"
+msgstr ""
+
+#: main.lua
+msgid "Check bookorbit_headers.txt. No headers were imported."
 msgstr ""
 
 #: main.lua

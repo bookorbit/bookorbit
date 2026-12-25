@@ -583,7 +583,7 @@ local control_name, _control_v, control_err = BookOrbitApi.validateCustomHeader(
 assertEqual(control_name, nil, "a control character in a header value is rejected")
 assertEqual(control_err, "invalid_value", "control character returns invalid_value")
 
-for _, reserved in ipairs({ "Transfer-Encoding", "Proxy-Authorization", "X-BookOrbit-Device-Id", "X-BookOrbit-Plugin-Version" }) do
+for _, reserved in ipairs({ "Connection", "TE", "Keep-Alive", "Proxy-Connection", "Upgrade", "Trailer", "Transfer-Encoding", "Proxy-Authorization", "X-BookOrbit-Device-Id", "X-BookOrbit-Plugin-Version" }) do
     local reserved_name, _reserved_v, reserved_err = BookOrbitApi.validateCustomHeader(reserved, "value")
     assertEqual(reserved_name, nil, reserved .. " is reserved")
     assertEqual(reserved_err, "reserved_name", reserved .. " returns reserved_name")
@@ -663,5 +663,32 @@ assertEqual(request_history[before_origin_redirect + 1].headers["CF-Access-Clien
 assertEqual(request_history[before_origin_redirect + 2].headers["CF-Access-Client-Id"], nil,
     "custom headers are omitted after an origin-changing redirect")
 mock_http_queue = nil
+
+-- Both callers must use the verified socket factory, even with a global proxy.
+local factory_calls = 0
+local expected_proxy
+require("bookorbit_proxy").connectSocket = function(proxy, verify)
+    assertEqual(proxy, expected_proxy, "forward only the configured proxy")
+    assertEqual(verify, true, "require certificate verification for custom headers")
+    factory_calls = factory_calls + 1
+    return function() return nil, "tls_verification_failed" end
+end
+mock_http.request = function(request)
+    assertEqual(request.proxy, nil, "the transport owns the tunnel")
+    return request.create()
+end
+package.loaded["util"].removeFile = os.remove
+for _, via in ipairs({ false, "http://127.0.0.1:3128" }) do
+    expected_proxy = via or nil
+    custom_client.proxy = expected_proxy
+    local _, auth_err = custom_client:auth()
+    assertEqual(auth_err, "tls_verification_failed", "failed verification blocks authentication")
+    local target = os.tmpname()
+    local _, download_err = custom_client:downloadBlocking("/books/1/download", target)
+    os.remove(target)
+    assertEqual(download_err, "tls_verification_failed", "failed verification blocks downloads")
+    assertEqual(io.open(target .. ".part", "rb"), nil, "failed download leaves no partial file")
+end
+assertEqual(factory_calls, 4, "both paths verify on direct and proxied connections")
 
 print("bookorbit_api_test.lua: ok")

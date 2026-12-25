@@ -29,7 +29,7 @@ local BookOrbitApi = {
     normalizeServerUrl = function(value) return value end,
 }
 package.loaded["logger"] = { warn = function() end, info = function() end, dbg = function() end }
-package.loaded["datastorage"] = { getSettingsDir = function() return "/tmp/bookorbit-headers-gate-spec" end }
+package.loaded["datastorage"] = { getSettingsDir = function() return "settings" end }
 package.loaded["bookorbit_api"] = BookOrbitApi
 local HeadersFile = dofile("koreader-plugin/bookorbit.koplugin/bookorbit_headers_file.lua")
 
@@ -250,7 +250,7 @@ local function subsFor(headers, server_url)
 end
 local subs = subsFor({ ["CF-Access-Client-Id"] = "abcd5efgh", ["CF-Access-Client-Secret"] = "0123456789abcdefWXYZ" }, "https://books.example")
 assert(subs["Client ID"] == "********", "a short header value shows none of its characters")
-assert(subs["Client secret"] == "****WXYZ", "a long header value shows only its last four characters")
+assert(subs["Client secret"] == "********", "a long header value is fully masked")
 
 local function warnsAboutHttps(server_url)
     local _subs, body = subsFor({}, server_url)
@@ -277,5 +277,12 @@ local browsed = {
 action(browsed, { kind = "view", view = "headers" })
 assert(renderedGate(browsed) == "cloudflare", "reopening Custom headers shows the saved gate")
 assert(browsed.header_replace_on_save == false, "reopening Custom headers drops a pending replacement")
+
+local entry
+package.loaded["bookorbit_text_entry"] = { open = function(opts) entry = opts end }
+action(page, { kind = "header-add" })
+assert(entry.password, "adding a header masks the input by default")
+action(page, { kind = "header-edit", name = "CF-Access-Client-Secret" })
+assert(entry.password, "editing a header masks the input by default")
 
 print("bookorbit_headers_gate_test.lua: ok")

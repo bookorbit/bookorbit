@@ -476,13 +476,7 @@ local function customHeadersSummary(custom_headers)
     return gateOf(gate).label
 end
 
--- Only long values show a tail: on a short token, a few characters are most of it.
-local function maskHeaderValue(value)
-    local s = tostring(value or "")
-    if s == "" then return "" end
-    if #s < 20 then return "********" end
-    return "****" .. s:sub(-4)
-end
+local HEADER_MASK = "********"
 
 local function accountBody(page, w, embedded)
     local settings = page.plugin.settings
@@ -503,15 +497,14 @@ local function accountBody(page, w, embedded)
     }
 end
 
-local function headerRows(page, iw, names)
-    local settings = page.plugin.settings
+local function headerRows(iw, names)
     local rows = {}
     for _i, name in ipairs(names) do
         table.insert(rows, MenuUI.row(iw, {
             icon = "key-round",
             label = name,
             data = true,
-            sub = maskHeaderValue(settings.custom_headers[name]),
+            sub = HEADER_MASK,
             sub_data = true,
             chevron = true,
             action = { kind = "header-edit", name = name },
@@ -550,11 +543,10 @@ local function headersBody(page, w, embedded)
         local rows = {}
         for _i, field in ipairs(gate.fields) do
             local stored = storedHeaderKey(settings.custom_headers, field.name)
-            local value = stored and settings.custom_headers[stored] or nil
             table.insert(rows, MenuUI.row(iw, {
                 icon = "key-round",
                 label = field.label,
-                sub = value and maskHeaderValue(value) or _("Not set"),
+                sub = stored and HEADER_MASK or _("Not set"),
                 sub_data = true,
                 chevron = true,
                 action = { kind = "header-edit", name = stored or field.name },
@@ -568,7 +560,7 @@ local function headersBody(page, w, embedded)
         for first = 1, #names, 3 do
             local chunk = {}
             for index = first, math.min(first + 2, #names) do table.insert(chunk, names[index]) end
-            table.insert(blocks, MenuUI.group(w, headerRows(page, iw, chunk)))
+            table.insert(blocks, MenuUI.group(w, headerRows(iw, chunk)))
         end
         table.insert(blocks, MenuUI.group(w, {
             MenuUI.row(iw, {
@@ -601,7 +593,8 @@ local function headersBody(page, w, embedded)
     end
     table.insert(out, text(_("Sent only to the configured server over HTTPS."), { s = 13, col = INK.g3, w = w, lines = 2 }))
     table.insert(out, space(nil, px(8)))
-    table.insert(out, text(T(_("Or copy them to %1, starting with # Server: https://books.example.com, then one Name: Value per line. Use the final HTTPS address; it is imported on start, replacing saved headers with the same names, then removed."), HeadersFile.path()), { s = 13, col = INK.g3, w = w, lines = 4 }))
+    -- TRANSLATORS: %1 is the file path and %2 is the required server directive.
+    table.insert(out, text(T(_("Or copy headers to %1. Start with %2 using the final HTTPS address, then one Name: Value per line. The file is deleted after import."), HeadersFile.path(), "# Server: https://books.example.com"), { s = 13, col = INK.g3, w = w, lines = 4 }))
     return out
 end
 
@@ -1111,7 +1104,8 @@ local function onAction(page, action)
         require("bookorbit_text_entry").open{
             title = _("Add custom header"),
             value = "",
-            hint = "CF-Access-Client-Id: value",
+            hint = _("Header name and value"),
+            password = true,
             icon = "key-round",
             validate = function(value)
                 local clean_name, _clean_value, err = parseHeaderInput(value)

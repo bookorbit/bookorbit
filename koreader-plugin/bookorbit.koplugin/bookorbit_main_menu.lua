@@ -672,7 +672,9 @@ function MainMenu:setServerAddress(on_done)
         end,
         below = function(_page, w)
             return {
-                DialogUI.note(w, "info", _("The address you open BookOrbit at in a browser."), { col = INK.g3 }),
+                DialogUI.note(w, "info", next(self.settings.custom_headers or {})
+                    and _("Changing the server address removes saved custom headers.")
+                    or _("The address you open BookOrbit at in a browser."), { col = INK.g3 }),
                 DialogUI.pillRow(w, {
                     { label = _("Cancel"), kind = "outline", action = { kind = "close" } },
                     { label = _("Save"), icon = "check", action = { kind = "submit" } },

@@ -316,25 +316,37 @@ local function editableHeaders(settings)
     return nil
 end
 
--- Returns parsed entries, fingerprint and state: "missing", "wrong_server",
--- "already_imported", "no_headers" or "pending".
 function BookOrbit:readHeadersFile(server_url)
-    local text = BookOrbitHeadersFile.readText()
-    if text == nil then return nil, nil, "missing" end
-    if BookOrbitHeadersFile.serverUrl(text) ~= server_url then
-        logger.warn("BookOrbit: ignoring headers file for another server")
-        return nil, nil, "wrong_server"
-    end
-    local fingerprint = md5(text)
-    if self.settings.headers_file_fingerprint == fingerprint then
+    local text, err = BookOrbitHeadersFile.readText()
+    if not text and err ~= "invalid" then return nil, nil, "missing" end
+    local destination = BookOrbitHeadersFile.serverUrl(text)
+    if destination and destination ~= server_url then return nil, nil, "wrong_server" end
+    local fingerprint = text and md5(text)
+    if fingerprint and self.settings.headers_file_fingerprint == fingerprint then
         return nil, fingerprint, "already_imported"
     end
-    local entries = BookOrbitHeadersFile.parse(text)
-    if #entries == 0 then
-        logger.warn("BookOrbit: headers file has no valid Name: Value lines; leaving it in place")
-        return nil, fingerprint, "no_headers"
+    local entries = destination and BookOrbitHeadersFile.parse(text)
+    if not entries then
+        logger.warn("BookOrbit: invalid headers file left in place")
+        UIManager:nextTick(function()
+            Toast.error(_("Check bookorbit_headers.txt. No headers were imported."))
+        end)
+        return nil, nil, "invalid"
     end
     return entries, fingerprint, "pending"
+end
+
+-- Only consume the exact file that was imported, including after a sign-in
+-- request or a previous failure to remove it.
+function BookOrbit:finishHeadersImport(fingerprint)
+    local text = BookOrbitHeadersFile.readText()
+    if not text or md5(text) ~= fingerprint then return end
+    self.settings.headers_file_fingerprint = fingerprint
+    G_reader_settings:flush()
+    if os.remove(BookOrbitHeadersFile.path()) then
+        self.settings.headers_file_fingerprint = nil
+        G_reader_settings:flush()
+    end
 end
 
 -- Headers for a sign-in attempt, without committing them. Saved headers for
@@ -375,17 +387,7 @@ function BookOrbit:commitHeadersForServer(server_url)
         self:clearCustomHeaders()
     end
     G_reader_settings:flush()
-    if pending.file_fingerprint then
-        local text = BookOrbitHeadersFile.readText()
-        if text ~= nil and md5(text) == pending.file_fingerprint then
-            self.settings.headers_file_fingerprint = pending.file_fingerprint
-            G_reader_settings:flush()
-            if os.remove(BookOrbitHeadersFile.path()) then
-                self.settings.headers_file_fingerprint = nil
-                G_reader_settings:flush()
-            end
-        end
-    end
+    if pending.file_fingerprint then self:finishHeadersImport(pending.file_fingerprint) end
 end
 
 -- Imports headers copied into the headers text file into saved settings, so
@@ -403,29 +405,16 @@ function BookOrbit:applyHeadersFile(server_url)
             G_reader_settings:flush()
         end
         return
-    elseif state == "wrong_server" or state == "no_headers" then
-        return
     elseif state == "already_imported" then
-        -- Left over from a build that did not remove the file after import.
-        if os.remove(BookOrbitHeadersFile.path()) then
-            self.settings.headers_file_fingerprint = nil
-            G_reader_settings:flush()
-        end
+        self:finishHeadersImport(fingerprint)
+        return
+    elseif state ~= "pending" then
         return
     end
-    local existing = self.settings.custom_headers_server_url == target_url
-        and self.settings.custom_headers or nil
-    self.settings.custom_headers = BookOrbitHeadersFile.merge(existing, headers)
+    self.settings.custom_headers = BookOrbitHeadersFile.merge(self:headersForServer(target_url), headers)
     self.settings.custom_headers_server_url = target_url
-    -- Persist the imported headers and marker before removing the file, then
-    -- clear the marker only once removal succeeds. A failed removal keeps the
-    -- fingerprint so the leftover file is not imported again over later edits.
-    self.settings.headers_file_fingerprint = fingerprint
     G_reader_settings:flush()
-    if os.remove(BookOrbitHeadersFile.path()) then
-        self.settings.headers_file_fingerprint = nil
-        G_reader_settings:flush()
-    end
+    self:finishHeadersImport(fingerprint)
     logger.info("BookOrbit: imported headers from the headers file")
 end
 

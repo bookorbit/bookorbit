@@ -38,15 +38,17 @@ Inside BookOrbit, the menu button (or a swipe down from the top edge, on any Boo
 
 ### Behind an access gateway
 
-If your BookOrbit server is behind Cloudflare Access, Pangolin or another zero-trust gateway, open Settings > Account > Custom headers. Pick a preset and fill in its fields, or add your own header names and values. Saved headers are sent only to the server address they were configured for, and changing the server address clears them. Headers are only sent over HTTPS, so the server address must start with `https://`.
+If your BookOrbit server is behind Cloudflare Access, Pangolin or another zero-trust gateway, open Settings > Account > Custom headers. Pick a preset and fill in its fields, or add your own header names and values. Saved headers are sent only to the server address they were configured for, and changing the server address clears them. Headers are only sent over HTTPS, so the server address must start with `https://`. For requests with custom headers, the certificate must match the server name and be trusted by KOReader's CA bundle, including when using an HTTP proxy. Connections without custom headers keep the usual KOReader TLS settings.
 
-To avoid typing tokens on the device, put a `bookorbit_headers.txt` file in KOReader's settings folder. The file must contain one `Name: Value` header pair per line and exactly one `# Server:` line naming the final HTTPS server address. Other lines starting with `#` are ignored. For example:
+To avoid typing tokens on the device, put a `bookorbit_headers.txt` file in KOReader's settings folder. The file must contain one `Name: Value` header pair per line and exactly one `# Server:` line naming the final HTTPS server address. Other lines starting with `#` are ignored. The following example configures Cloudflare Access.
 
 ```text
 # Server: https://books.example.com
 CF-Access-Client-Id: your-client-id
 CF-Access-Client-Secret: your-client-secret
 ```
+
+Keep the file within 16 KiB and 32 headers. Include both fields of each Cloudflare or Pangolin token, even when updating a saved token. Duplicate names, invalid lines and incomplete tokens leave the entire file in place and the saved headers unchanged.
 
 The file is imported when the plugin starts, or at sign-in when no server is set yet. It replaces any saved headers with the same names, then is deleted after import. If the `# Server:` line is missing, or multiple are present, the file is ignored and left in place. Files for another server are also ignored.
 

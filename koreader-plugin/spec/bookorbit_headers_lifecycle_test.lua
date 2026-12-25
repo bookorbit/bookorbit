@@ -16,35 +16,8 @@ local fingerprint_at_headers_remove
 local settings = {}
 local provision
 
-local BookOrbitHeadersFile = {
-    path = function() return "/tmp/bookorbit_headers.txt" end,
-    readText = function() return headers_text end,
-    serverUrl = function(text)
-        local found
-        for line in tostring(text or ""):gmatch("[^\n]+") do
-            local url = line:match("^#%s*[Ss]erver%s*:%s*(%S+)%s*$")
-            if url then
-                if found then return nil end
-                found = url
-            end
-        end
-        return found
-    end,
-    parse = function(text)
-        local entries = {}
-        for line in tostring(text or ""):gmatch("[^\n]+") do
-            local name, value = line:match("^([^:]+):%s*(.-)%s*$")
-            if name and line:sub(1, 1) ~= "#" then entries[#entries + 1] = { name = name, value = value } end
-        end
-        return entries
-    end,
-    merge = function(saved, file_headers)
-        local out = {}
-        for name, value in pairs(saved or {}) do out[name] = value end
-        for _, entry in ipairs(file_headers or {}) do out[entry.name] = entry.value end
-        return out
-    end,
-}
+local warnings = 0
+local BookOrbitHeadersFile
 
 local function md5(value)
     return "md5:" .. tostring(value)
@@ -54,7 +27,6 @@ local BookOrbit = {}
 
 local env = setmetatable({
     BookOrbit = BookOrbit,
-    BookOrbitHeadersFile = BookOrbitHeadersFile,
     G_reader_settings = {
         flush = function() flush_count = flush_count + 1 end,
     },
@@ -62,7 +34,7 @@ local env = setmetatable({
     md5 = md5,
     _ = function(value, ...) return value end,
     T = function(template, ...) return template end,
-    Toast = { show = function() end },
+    Toast = { show = function() end, error = function() warnings = warnings + 1 end },
     UIManager = { nextTick = function(_, callback) callback() end },
     PROVISION_FILE = "bookorbit_provision.lua",
     setfenv = function() end,
@@ -76,7 +48,7 @@ local env = setmetatable({
                 headers_text = nil
                 return true
             end
-            if path == "/plugin/bookorbit_provision.lua" then
+            if path == "plugin/bookorbit_provision.lua" then
                 provision_removed = provision_removed + 1
                 return true
             end
@@ -85,28 +57,16 @@ local env = setmetatable({
     },
 }, { __index = _G })
 
-env.BookOrbitApi = {
-    normalizeServerUrl = function(value) return value end,
-    normalizeCustomHeaders = function(raw)
-        local out = {}
-        for name, value in pairs(raw or {}) do
-            if type(name) == "string" and type(value) == "string" then out[name] = value end
-        end
-        return out
-    end,
-    validateCustomHeader = function(name, value)
-        if type(name) ~= "string" or type(value) ~= "string" then return nil, nil, "invalid" end
-        return name, value
-    end,
-    findCustomHeader = function(headers, name)
-        if type(headers) ~= "table" or type(name) ~= "string" then return nil end
-        local wanted = name:lower()
-        for key in pairs(headers) do
-            if type(key) == "string" and key:lower() == wanted then return key end
-        end
-        return nil
-    end,
-}
+package.path = "koreader-plugin/bookorbit.koplugin/?.lua;" .. package.path
+package.loaded["util"] = { trim = function(value) return value:match("^%s*(.-)%s*$") end }
+for _, name in ipairs({ "socketutil", "socket", "ltn12", "socket.http", "rapidjson", "logger", "libs/libkoreader-lfs" }) do
+    package.loaded[name] = {}
+end
+env.BookOrbitApi = require("bookorbit_api")
+package.loaded["datastorage"] = { getSettingsDir = function() return "settings" end }
+BookOrbitHeadersFile = dofile("koreader-plugin/bookorbit.koplugin/bookorbit_headers_file.lua")
+BookOrbitHeadersFile.readText = function() return headers_text end
+env.BookOrbitHeadersFile = BookOrbitHeadersFile
 
 local chunk = assert(loadstring(extract("function BookOrbit:headersForServer", "function BookOrbit:newClient") .. "\nreturn BookOrbit"))
 setfenv(chunk, env)
@@ -124,7 +84,7 @@ end
 
 local function newPlugin(values)
     settings = values or {}
-    local plugin = setmetatable({ settings = settings, path = "/plugin", refreshes = 0 }, { __index = BookOrbit })
+    local plugin = setmetatable({ settings = settings, path = "plugin", refreshes = 0 }, { __index = BookOrbit })
     function plugin:clearCustomHeaders()
         self.settings.custom_headers = nil
         self.settings.custom_headers_server_url = nil
@@ -206,6 +166,27 @@ assertEqual(plugin.settings.headers_file_fingerprint, nil, "a file with no valid
 plugin:headersForSignIn("https://a.example/api/v1")
 assertEqual(plugin.pending_headers and plugin.pending_headers.file_fingerprint or nil, nil,
     "sign-in does not plan to consume a file with no valid headers")
+
+-- A malformed rotation must not mix a new ID with an old secret, even during sign-in.
+local server = "https://a.example/api/v1"
+local saved = { ["CF-Access-Client-Id"] = "old", ["CF-Access-Client-Secret"] = "old-secret" }
+plugin = newPlugin({ server_url = server, custom_headers = saved, custom_headers_server_url = server })
+for _, bad_line in ipairs({ "CF-Access-Client-Secret = typo", "" }) do
+    headers_text = "# Server: " .. server .. "\nCF-Access-Client-Id: new\n" .. bad_line .. "\n"
+    local before = warnings
+    plugin:applyHeadersFile()
+    assertEqual(warnings, before + 1, "a rejected import warns the user")
+    assertEqual(plugin.settings.custom_headers["CF-Access-Client-Id"], "old", "no partial replacement")
+    local preview = plugin:headersForSignIn(server)
+    assertEqual(preview["CF-Access-Client-Id"], "old", "sign-in keeps the saved ID")
+    plugin:commitHeadersForServer(server)
+    assertEqual(headers_removed, 0, "a malformed rotation stays on disk")
+end
+headers_text = "# Server: " .. server .. "\nX-Gate: first\n"
+plugin:headersForSignIn(server)
+headers_text = "# Server: " .. server .. "\nX-Gate: second\n"
+plugin:commitHeadersForServer(server)
+assertEqual(headers_removed, 0, "a file changed during sign-in is not deleted")
 
 -- A failed removal keeps the fingerprint and does not re-import the leftover file over later edits.
 headers_text = "# Server: https://a.example/api/v1\nX-Gate: original\n"
