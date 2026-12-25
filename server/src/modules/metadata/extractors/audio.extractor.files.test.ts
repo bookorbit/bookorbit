@@ -109,10 +109,41 @@ describe('extractAudioMetadata with real ID3 tags', () => {
     const modernTag = id3Tag([id3Frame('TALB', encodedAlbum)]);
     await writeFile(path, Buffer.concat([modernTag, constantBitrateFrames(40), id3v1Tag()]));
 
-    expect(await extractAudioMetadata(path)).toMatchObject({ title: modernAlbum });
+    expect(await extractAudioMetadata(path)).toMatchObject({ title: modernAlbum, authors: [] });
   });
 
-  it('does not use a comment named by its descriptor, such as application data, as the description', async () => {
+  it('keeps a current title and excludes stale album, narrator and volume data from the footer', async () => {
+    const path = join(dir, 'legacy-footer.mp3');
+    const tag = id3Tag([id3Frame('TIT2', Buffer.from('\0Current title')), id3Frame('TPE2', Buffer.from('\0Current author'))]);
+    await writeFile(path, Buffer.concat([tag, constantBitrateFrames(40), id3v1Tag('000010DF 00000B5A 00007784')]));
+
+    expect(await extractAudioMetadata(path)).toMatchObject({
+      title: 'Current title',
+      authors: [{ name: 'Current author' }],
+      narrators: [],
+      description: null,
+      publishedYear: null,
+    });
+  });
+
+  it('does not turn identical slash-separated ID3v2.3 credits into narrators', async () => {
+    const path = join(dir, 'people.mp3');
+    const people = Buffer.from('\0First Author/Second Author');
+    const tag = id3Tag([id3Frame('TPE1', people), id3Frame('TPE2', people)]);
+    await writeFile(path, Buffer.concat([tag, constantBitrateFrames(40)]));
+
+    expect(await extractAudioMetadata(path)).toMatchObject({ authors: [{ name: 'First Author' }, { name: 'Second Author' }], narrators: [] });
+  });
+
+  it.each(['description', 'COMMENT', 'Synopsis', 'Lyrics'])('keeps a COMM frame named %s', async (descriptor) => {
+    const path = join(dir, 'described.mp3');
+    const frame = id3Frame('COMM', Buffer.from('\0eng' + descriptor + '\0Book summary'));
+    await writeFile(path, Buffer.concat([id3Tag([frame]), constantBitrateFrames(40)]));
+
+    expect((await extractAudioMetadata(path))?.description).toBe('Book summary');
+  });
+
+  it('ignores application-specific COMM descriptors', async () => {
     const path = join(dir, 'itunes.mp3');
     const comment = (descriptor: string, text: string) => id3Frame('COMM', Buffer.from(`\0eng${descriptor}\0${text}`, 'latin1'));
     const volumeData = ' 000002D4 000002D4 00002E6E 00002E6E 0001A3C4 0001A3C4 00007E2B 00007E2B 00024CA8';

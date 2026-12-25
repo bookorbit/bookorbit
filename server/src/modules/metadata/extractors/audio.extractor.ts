@@ -1,10 +1,11 @@
 import { execFile as execFileCallback, spawn } from 'child_process';
+import { open } from 'node:fs/promises';
 import { extname } from 'path';
 import { promisify } from 'util';
-import sharp from 'sharp';
 import { parseSeriesIndex as parseSeriesIndexLabel, type AudiobookChapter } from '@bookorbit/types';
-import type { IAudioMetadata, IChapter, IFormat, IOptions } from 'music-metadata';
+import type { IAudioMetadata, IFormat, IOptions } from 'music-metadata';
 import { parsePublishedDateKey, parsePublishedYear, publishedYearFromDateKey } from '../../../common/utils/published-date.utils';
+import { prepareEmbeddedCover } from '../lib/cover';
 
 const execFile = promisify(execFileCallback);
 
@@ -115,7 +116,7 @@ async function extractAudioMetadataInProcess(absolutePath: string, options: { co
     // and the tags stay the parser's, which decodes ID3v1 text that ffprobe garbles.
     const seconds = hasNoLength(metadata.format) ? await ffprobeLengthSeconds(absolutePath) : plausibleLengthSeconds(metadata.format);
     if (seconds === undefined) return null;
-    const chapters = mapParsedChapters(metadata.format.chapters ?? [], seconds);
+    const chapters = await readParsedChapters(absolutePath, metadata.format, seconds);
     if (!chapters) return null;
 
     const tags = parsedTags(metadata);
@@ -192,6 +193,8 @@ const IN_PROCESS_TAG_OPTIONS: IOptions = {
   // An MP3 with a constant bitrate but no length header is estimated from its size; one without a
   // header and a varying bitrate gets no length, and goes to ffprobe instead of being read to its end.
   estimateCbrDuration: true,
+  // Skip legacy footers when a leading tag exists. Otherwise ID3v1 is still read, including Latin-1 text.
+  skipPostHeaders: true,
   includeChapters: true,
   maxChapterCount: IN_PROCESS_MAX_CHAPTERS,
 };
@@ -203,8 +206,8 @@ async function ffprobeLengthSeconds(absolutePath: string): Promise<number | unde
       killSignal: 'SIGKILL',
       maxBuffer: FFPROBE_OUTPUT_MAX_BUFFER_BYTES,
     });
-    const seconds = parseDurationSeconds((JSON.parse(stdout) as FfprobeOutput).format?.duration);
-    return seconds !== null && seconds > 0 && seconds <= MAX_PLAUSIBLE_LENGTH_SECONDS ? seconds : undefined;
+    const seconds = Number.parseFloat((JSON.parse(stdout) as FfprobeOutput).format?.duration ?? '');
+    return seconds > 0 && seconds <= MAX_PLAUSIBLE_LENGTH_SECONDS ? seconds : undefined;
   } catch {
     return undefined;
   }
@@ -254,7 +257,7 @@ async function probeAudioFileInProcess(absolutePath: string): Promise<AudioFileP
     if (!parsed) return null;
     const seconds = plausibleLengthSeconds(parsed.format);
     if (seconds === undefined) return null;
-    const chapters = mapParsedChapters(parsed.format.chapters ?? [], seconds);
+    const chapters = await readParsedChapters(absolutePath, parsed.format, seconds);
     if (!chapters) return null;
     return { chapters, durationMs: Math.round(seconds * 1000), durationSeconds: Math.round(seconds) };
   } catch {
@@ -273,8 +276,32 @@ function plausibleLengthSeconds(format: IFormat): number | undefined {
   return seconds !== undefined && seconds <= MAX_PLAUSIBLE_LENGTH_SECONDS ? seconds : undefined;
 }
 
-/** Null when the chapter table looks misread, so that ffprobe gets the file. */
-function mapParsedChapters(chapters: IChapter[], seconds: number): AudiobookChapter[] | null {
+// music-metadata reads Vorbis chapter comments but skips FLAC's binary CUESHEET block.
+// Seek over payloads and defer unfamiliar layouts to ffprobe rather than declaring them chapterless.
+async function needsFlacChapterProbe(absolutePath: string): Promise<boolean> {
+  const file = await open(absolutePath, 'r');
+  try {
+    const header = Buffer.alloc(4);
+    if ((await file.read(header, 0, 4, 0)).bytesRead !== 4 || header.toString('latin1') !== 'fLaC') return true;
+    let offset = 4;
+    for (let block = 0; block < 64; block++) {
+      if ((await file.read(header, 0, 4, offset)).bytesRead !== 4) return true;
+      const type = header[0]! & 0x7f;
+      if (type === 5) return true; // CUESHEET
+      if (header[0]! & 0x80) return false;
+      offset += 4 + header.readUIntBE(1, 3);
+    }
+    return true;
+  } finally {
+    await file.close();
+  }
+}
+
+async function readParsedChapters(absolutePath: string, format: IFormat, seconds: number): Promise<AudiobookChapter[] | null> {
+  const chapters = format.chapters ?? [];
+  if (format.container === 'FLAC' && !chapters.length && (await needsFlacChapterProbe(absolutePath))) {
+    return (await probeAudioFileWithFfprobe(absolutePath))?.chapters ?? null;
+  }
   if (chapters.length >= IN_PROCESS_MAX_CHAPTERS) return null;
   const mapped: AudiobookChapter[] = [];
   for (const chapter of chapters) {
@@ -322,7 +349,7 @@ function mapChapters(chapters: FfprobeChapter[]): AudiobookChapter[] {
 
 /** Reads only the embedded picture, for callers that need a cover without the rest of the tags. */
 export async function extractAudioCover(absolutePath: string): Promise<Buffer | null> {
-  const metadata = await parseAudioFileInProcess(absolutePath, { duration: false });
+  const metadata = await parseAudioFileInProcess(absolutePath, { duration: false, skipPostHeaders: true });
   if (metadata && metadata.format.hasAudio !== false) return inProcessCoverBytes(absolutePath, metadata);
   try {
     const { stdout } = await execFile(FFPROBE_PATH, ['-v', 'quiet', '-print_format', 'json', '-show_streams', absolutePath], {
@@ -339,33 +366,21 @@ export async function extractAudioCover(absolutePath: string): Promise<Buffer | 
 
 /** The stored picture; ffmpeg's first video frame when the parser found none it could use. */
 async function inProcessCoverBytes(absolutePath: string, metadata: IAudioMetadata): Promise<Buffer | null> {
-  const cover = await parsedCoverBytes(metadata);
-  if (cover || !(await hasCoverForFfmpeg(metadata))) return cover;
-  return readFirstVideoFrame(absolutePath);
-}
-
-/** The stored picture as is, when sharp decodes it; ffmpeg converts the others to JPEG. */
-async function parsedCoverBytes(metadata: IAudioMetadata): Promise<Buffer | null> {
-  try {
-    const { selectCover } = await loadMusicMetadata();
-    const cover = selectCover(metadata.common.picture);
-    if (!cover || cover.data.byteLength === 0 || cover.data.byteLength > MAX_EMBEDDED_COVER_BYTES) return null;
-    const bytes = Buffer.from(cover.data);
-    // Reading the header alone would let a truncated picture through; shrinking makes the decode cheap.
-    await sharp(bytes, { failOn: 'error' }).resize(16, 16, { fit: 'inside' }).raw().toBuffer();
-    return bytes;
-  } catch {
-    return null;
+  const { selectCover, TrackType } = await loadMusicMetadata();
+  const cover = selectCover(metadata.common.picture);
+  if (cover) {
+    if (!cover.data.byteLength || cover.data.byteLength > MAX_EMBEDDED_COVER_BYTES) return null;
+    try {
+      const bytes = await prepareEmbeddedCover(Buffer.from(cover.data));
+      return bytes && bytes.length <= MAX_EMBEDDED_COVER_BYTES ? bytes : null;
+    } catch {
+      // FFmpeg can recover damaged pictures and formats Sharp cannot read, including BMP.
+      return readFirstVideoFrame(absolutePath);
+    }
   }
-}
-
-// A picture sharp can't use, such as a BMP, or a video track as cover (an MP4 without covr). An Ogg
-// video stream is a film, not a cover.
-async function hasCoverForFfmpeg(metadata: IAudioMetadata): Promise<boolean> {
-  if ((metadata.common.picture?.length ?? 0) > 0) return true;
-  if (metadata.format.container?.toLowerCase().includes('ogg')) return false;
-  const { TrackType } = await loadMusicMetadata();
-  return (metadata.format.trackInfo ?? []).some((track) => track.type === TrackType.video);
+  // An Ogg video stream is a film, not a cover.
+  if (metadata.format.container?.toLowerCase().includes('ogg')) return null;
+  return metadata.format.trackInfo?.some((track) => track.type === TrackType.video) ? readFirstVideoFrame(absolutePath) : null;
 }
 
 async function extractCoverBytes(absolutePath: string, streams: FfprobeStream[]): Promise<Buffer | null> {
@@ -381,6 +396,8 @@ function readFirstVideoFrame(absolutePath: string): Promise<Buffer | null> {
     let settled = false;
     const proc = spawn(FFMPEG_PATH, ['-y', '-i', absolutePath, '-map', '0:v', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1'], {
       stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 30_000,
+      killSignal: 'SIGKILL',
     });
 
     const finish = (value: Buffer | null) => {
@@ -439,6 +456,8 @@ const DESCRIPTION_TAGS = new Set(['comment', 'description', 'lyrics', 'synopsis'
 function parsedTags(metadata: IAudioMetadata): Record<string, string> {
   const { common } = metadata;
   const tags: Record<string, string> = Object.create(null) as Record<string, string>;
+  // ID3v2.4 maps recording time to date. Other formats must retain the date written by BookOrbit.
+  const release = metadata.native['ID3v2.4']?.find(({ id }) => id === 'TDRL')?.value;
   const commonTags = {
     title: common.title,
     album: common.album,
@@ -447,10 +466,14 @@ function parsedTags(metadata: IAudioMetadata): Record<string, string> {
     composer: common.composers?.join(';'),
     publisher: (common.publishers ?? common.labels)?.join(';'),
     subtitle: common.subtitles?.join(';'),
-    // The release date is the publication date; a general date or year (ID3v2.4 TDRC is the recording time) comes after it.
-    date: [common.releaseDate, common.date, common.year?.toString(), common.recordingDate].find((value) => value?.trim()),
-    // Taggers name their own fields with the descriptor, such as iTunNORM or Songs-DB_Custom1; the comment is the one without.
-    comment: resolveDescription(...(common.comments ?? []).filter(({ descriptor }) => !descriptor).map(({ text }) => text)),
+    date: [typeof release === 'string' ? release : undefined, common.date, common.year?.toString(), common.releaseDate, common.recordingDate].find(
+      (value) => value?.trim(),
+    ),
+    comment: resolveDescription(
+      ...(common.comments ?? [])
+        .filter(({ descriptor }) => !descriptor?.trim() || DESCRIPTION_TAGS.has(descriptor.trim().toLowerCase()))
+        .map(({ text }) => text),
+    ),
     description: resolveDescription(...(common.description ?? [])),
     lyrics: resolveDescription(...(common.lyrics ?? []).map((lyrics) => lyrics.text)),
     synopsis: common.longDescription,
@@ -466,7 +489,6 @@ function parsedTags(metadata: IAudioMetadata): Record<string, string> {
   }
   // Common tags do not cover application-specific fields such as series and Libro.fm ISBN.
   for (const [source, entries] of Object.entries(metadata.native)) {
-    // The common tags use ID3v1 where a newer tag has no value. Its comment can hold volume levels of iTunes.
     if (source === 'ID3v1') continue;
     for (const { id, value } of entries) {
       if (typeof value !== 'string') continue;
@@ -532,7 +554,7 @@ function splitNarrators(raw: string): string[] {
 }
 
 function normalizePersonTag(raw: string): string {
-  return raw.trim().toLowerCase();
+  return splitArtists(raw).join(';').toLowerCase();
 }
 
 function splitTagList(raw: string | null, separators: string): string[] {

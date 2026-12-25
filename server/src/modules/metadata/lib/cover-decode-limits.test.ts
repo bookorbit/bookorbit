@@ -1,7 +1,7 @@
 import { deflateSync } from 'node:zlib';
 import sharp from 'sharp';
 
-import { generateDisplayCover, generateThumbnail, normalizeProgressiveJpeg, withoutPngText } from './cover';
+import { generateDisplayCover, generateThumbnail, normalizeProgressiveJpeg, prepareEmbeddedCover, withoutPngText } from './cover';
 import { compressedTextChunks, jpegScanCount, pngChunk, pngChunkTypes, pngClaimingSize, progressiveJpeg, withPngChunks } from './cover-test-fixtures';
 
 /** How many sharp pipelines are writing their output at once, and the most there ever were. */
@@ -111,6 +111,7 @@ describe('cover conversion of hostile images', () => {
       // A text chunk before the header is a fault the decoder refuses; dropped first, it is never read.
       const early = withPngChunks(png, [pngChunk('tEXt', Buffer.from('Comment\u0000before the header', 'latin1'))], true);
       await expect(sharp(early).toBuffer()).rejects.toThrow();
+      expect(await prepareEmbeddedCover(early)).toEqual(png);
       expect(isColour(await pixelAt(await generateThumbnail(early), 5, 5))).toBe(true);
 
       const turned = await solid(900, 600).withMetadata({ orientation: 6 }).png().toBuffer();
@@ -140,11 +141,15 @@ describe('cover conversion of hostile images', () => {
     );
     decoding.peak = 0;
 
-    const thumbnails = await Promise.all([...covers.slice(0, 6).map(generateThumbnail), ...covers.slice(6).map(normalizeProgressiveJpeg)]);
+    const thumbnails = await Promise.all([
+      ...covers.slice(0, 3).map(prepareEmbeddedCover),
+      ...covers.slice(3, 6).map(generateThumbnail),
+      ...covers.slice(6).map(normalizeProgressiveJpeg),
+    ]);
 
     expect(decoding.peak).toBe(2);
     expect(thumbnails).toHaveLength(8);
-    for (const thumbnail of thumbnails) expect((await sharp(thumbnail).metadata()).format).toBe('jpeg');
+    for (const thumbnail of thumbnails) expect((await sharp(thumbnail!).metadata()).format).toBe('jpeg');
   });
 
   it("leaves no decoder in libvips's operation cache once a conversion ends, and keeps the cache's limits", async () => {

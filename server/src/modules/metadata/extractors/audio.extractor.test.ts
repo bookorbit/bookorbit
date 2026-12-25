@@ -11,7 +11,8 @@ vi.mock('music-metadata', async (importOriginal) => {
 
 import { execFile as execFileCallback, spawn } from 'child_process';
 import { parseFile, TrackType } from 'music-metadata';
-import { extractAudioMetadata, probeAudioChapters, probeAudioFile } from './audio.extractor';
+import { pngClaimingSize, progressiveJpeg } from '../lib/cover-test-fixtures';
+import { extractAudioCover, extractAudioMetadata, probeAudioChapters, probeAudioFile } from './audio.extractor';
 import { EventEmitter } from 'events';
 
 const mockExecFile = execFileCallback as unknown as Mock;
@@ -133,6 +134,13 @@ describe('extractAudioMetadata falling back to ffprobe', () => {
     );
   });
 
+  it('validates chapters against the fractional length before rounding to stored seconds', async () => {
+    makeParsed({ chapters: [{ title: 'Closing', start: 11.3 }] });
+    makeExecFileSuccess(makeProbeOutput({ format: { duration: '10.4' } }));
+    expect(await extractAudioMetadata('/path/book.mp3')).toMatchObject({ durationSeconds: 10, chapters: [{ title: 'Closing', startMs: 11300 }] });
+    expect(mockExecFile).toHaveBeenCalledOnce();
+  });
+
   it('reads the file with ffprobe when neither the parser nor ffprobe states a length', async () => {
     makeParsed({});
     makeExecFileSuccess(makeProbeOutput({ format: { duration: undefined, tags: { album: 'From ffprobe' } } }));
@@ -185,6 +193,17 @@ describe('extractAudioMetadata cover from ffmpeg after the parser', () => {
 
     expect((await extractAudioMetadata('/path/book.ogg'))?.coverBytes).toBeNull();
     expect(mockSpawn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['image/jpeg', progressiveJpeg(64, 101)],
+    ['image/png', pngClaimingSize(10000, 10000)],
+  ])('does not retry a refused %s in ffmpeg', async (format, data) => {
+    parsedWith({}, [{ format, data }]);
+    expect(await extractAudioMetadata('/path/book.mp3')).toMatchObject({ durationSeconds: 60, coverBytes: null });
+    expect(await extractAudioCover('/path/book.mp3')).toBeNull();
+    expect(mockSpawn).not.toHaveBeenCalled();
+    expect(mockExecFile).not.toHaveBeenCalled();
   });
 
   it('reads the length to the end only for formats which keep it there', async () => {

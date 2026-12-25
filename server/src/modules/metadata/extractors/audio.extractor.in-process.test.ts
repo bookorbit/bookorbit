@@ -1,12 +1,12 @@
 import { execFile } from 'child_process';
-import { chmod, copyFile, mkdtemp, rm, writeFile } from 'fs/promises';
+import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { resolve, join } from 'path';
 import { promisify } from 'util';
 import { createRequire } from 'module';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseFile, TrackType, type IAudioMetadata, type ICommonTagsResult, type IFormat } from 'music-metadata';
+import { LyricsContentType, parseFile, TimestampFormat, TrackType, type IAudioMetadata, type ICommonTagsResult, type IFormat } from 'music-metadata';
 import { extractAudioCover, extractAudioMetadata, probeAudioChapters, probeAudioFile } from './audio.extractor';
 
 // Without ffprobe, a hand-over to it shows up as a failed read.
@@ -29,7 +29,8 @@ function metadata(tags: Record<string, string> = {}, common: Partial<ICommonTags
   return {
     format: { tagTypes: [], trackInfo: [], hasAudio: true, duration: 3600, ...format },
     native: { iTunes: Object.entries(tags).map(([id, value]) => ({ id: `mdta:${id}`, value })) },
-    common: { track: { no: null, of: null }, disk: { no: null, of: null }, movementIndex: { no: null, of: null }, ...common },
+    nativeTyped: {},
+    common: { ...common, getArtist: () => common.artist, getArtists: () => common.artists },
     quality: { warnings: [] },
   };
 }
@@ -310,7 +311,14 @@ describe('audio metadata field policies', () => {
           {
             comments: [{ text: 'Short' }],
             description: ['Medium text'],
-            lyrics: [{ text: 'A much longer description' }],
+            lyrics: [
+              {
+                text: 'A much longer description',
+                contentType: LyricsContentType.lyrics,
+                timeStampFormat: TimestampFormat.notSynchronized,
+                syncText: [],
+              },
+            ],
             longDescription: 'Synopsis',
           },
         )
@@ -333,17 +341,24 @@ describe('audio metadata field policies', () => {
   it.each([
     ['a release date', { releaseDate: '2020-06-29T00:00:00.000Z' }, '2020-06-29', 2020],
     ['a recording date', { recordingDate: '2017-01-16' }, '2017-01-16', 2017],
-    [
-      'the release date before the general date, which ID3v2.4 takes from the recording time',
-      { date: '2019-05-01', releaseDate: '2021-03-02', recordingDate: '2017-01-16' },
-      '2021-03-02',
-      2021,
-    ],
+    ['the explicit date before a separate release year', { date: '2019-05-01', releaseDate: '1998' }, '2019-05-01', 2019],
     ['the general date when the release date is blank', { date: '2021-03-04', releaseDate: ' ' }, '2021-03-04', 2021],
     ['the general date before a recording date', { date: '2021-03-04', recordingDate: '2017-01-16' }, '2021-03-04', 2021],
     ['a release year before a recording date', { year: 2024, recordingDate: '2017-01-16' }, null, 2024],
   ])('uses %s as the publication date', async (_source, common, publishedDate, publishedYear) => {
     expect(await extract({}, common)).toMatchObject({ publishedDate, publishedYear });
+  });
+
+  it('prefers the ID3v2.4 release frame to the recording frame', async () => {
+    const input = metadata({}, { date: '2019-05-01', releaseDate: '2021-03-02' });
+    input.native = {
+      'ID3v2.4': [
+        { id: 'TDRC', value: '2019-05-01' },
+        { id: 'TDRL', value: '2021-03-02' },
+      ],
+    };
+    mockParseFile.mockResolvedValue(input);
+    expect(await extractAudioMetadata('/books/book.mp3')).toMatchObject({ publishedDate: '2021-03-02', publishedYear: 2021 });
   });
 
   it('takes the language of the audio track when no tag names one', async () => {
@@ -471,6 +486,17 @@ describe('embedded pictures and failures', () => {
     expect(mockParseFile).toHaveBeenLastCalledWith('/books/book', expect.objectContaining({ duration: false }));
   });
 
+  it('converts TIFF to JPEG for both full and cover-only reads', async () => {
+    const data = await sharp({ create: { width: 64, height: 48, channels: 3, background: 'red' } })
+      .tiff()
+      .toBuffer();
+    const result = await extract({}, { picture: [{ format: 'image/tiff', data }] });
+    for (const bytes of [result?.coverBytes, await extractAudioCover('/books/book')]) {
+      expect(bytes).toBeTruthy();
+      expect(await sharp(bytes!).metadata()).toMatchObject({ format: 'jpeg', width: 64, height: 48 });
+    }
+  });
+
   it('does not pass a truncated JPEG on as the cover', async () => {
     const jpeg = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#123456' } })
       .jpeg()
@@ -539,6 +565,30 @@ describe('real audio metadata', () => {
     });
   });
 
+  it('uses ffprobe for a binary FLAC cue sheet while retaining repeated credits from the parser', async () => {
+    const file = join(dir, 'cue.flac');
+    const flac = await readFile(fixture('person-tags-repeated.flac'));
+    // Insert a CUESHEET block after STREAMINFO. Only ffprobe interprets its payload.
+    const streamInfoEnd = 8 + flac.readUIntBE(5, 3);
+    const cue = Buffer.alloc(4 + 396);
+    cue[0] = 5;
+    cue.writeUIntBE(cue.length - 4, 1, 3);
+    await writeFile(file, Buffer.concat([flac.subarray(0, streamInfoEnd), cue, flac.subarray(streamInfoEnd)]));
+    const report = (...args: unknown[]) => {
+      const callback = args.at(-1) as (error: null, result: { stdout: string }) => void;
+      callback(null, { stdout: JSON.stringify({ chapters: [{ start_time: '0' }, { start_time: '0.05' }] }) });
+      return {} as ReturnType<typeof execFile>;
+    };
+    vi.mocked(execFile).mockImplementationOnce(report).mockImplementationOnce(report);
+    const chapters = [
+      { title: '', startMs: 0 },
+      { title: '', startMs: 50 },
+    ];
+
+    expect(await extractAudioMetadata(file)).toMatchObject({ chapters, authors: [{ name: 'First Author' }, { name: 'Second Author' }] });
+    expect((await probeAudioFile(file, 'builtin'))?.chapters).toEqual(chapters);
+  });
+
   it('reads ID3v2 chapter starts in seconds and names untitled chapters after their element ID', async () => {
     expect((await extractAudioMetadata(fixture('id3v2.3-untitled-chapters.mp3')))?.chapters).toEqual([
       { title: 'bare', startMs: 0 },
@@ -597,7 +647,7 @@ describe('real audio metadata', () => {
   let ffmpeg: string;
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'bookorbit-audio-metadata-'));
-    const requirePackage = createRequire(import.meta.url);
+    const requirePackage = createRequire(__filename);
     const installer = requirePackage('@ffmpeg-installer/ffmpeg') as { path: string };
     ffmpeg = join(dir, 'ffmpeg');
     await copyFile(installer.path, ffmpeg);
