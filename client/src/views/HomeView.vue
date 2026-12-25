@@ -66,6 +66,7 @@ import { formatRelativeTimeFromNow } from '@/i18n/formatters'
 import { useEffectiveViewMode } from '@/composables/useEffectiveViewMode'
 import { useViewDisplaySettings } from '@/composables/useViewDisplaySettings'
 import { useLibraries } from '@/features/library/composables/useLibraries'
+import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { useLibraryUploadEvents } from '@/features/library/composables/useLibraryUploadEvents'
 import { useScrollRestoreOnActivate } from '@/features/book/composables/useScrollRestoreOnActivate'
 import { useScanProgress } from '@/features/scanner/composables/useScanProgress'
@@ -92,6 +93,7 @@ const router = useRouter()
 const { viewMode, effectiveViewMode } = useEffectiveViewMode()
 const { libraries, loaded: librariesLoaded } = useLibraries()
 const { hasPermission, isDemoRestrictedAccount } = usePermissions()
+const { hasLibraryPermission } = useLibraryPermissions()
 
 const libraryId = shallowRef<number | null>(route.params.id ? Number(route.params.id) : null)
 const currentLibrary = computed(() => libraries.value.find((l) => l.id === libraryId.value))
@@ -376,7 +378,9 @@ const selectedFormatsLabel = computed(() => (selectedFormats.value.length > 0 ? 
 const isNarrowed = computed(() => filterRuleCount.value > 0 || debouncedQuery.value.trim().length > 0)
 
 const canManageLibraries = computed(() => hasPermission('manage_libraries'))
-const canUpload = computed(() => hasPermission('library_upload'))
+const canUpload = computed(
+  () => !!currentLibrary.value && !currentLibrary.value.readOnly && hasLibraryPermission('library_upload', libraryId.value, 'editor'),
+)
 const canExport = computed(() => hasPermission('library_download') && !isDemoRestrictedAccount.value)
 const hasPageMenu = computed(() => canExport.value || ((canManageLibraries.value || canUpload.value) && currentLibrary.value !== undefined))
 

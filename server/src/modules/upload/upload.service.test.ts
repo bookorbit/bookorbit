@@ -96,7 +96,7 @@ describe('UploadService', () => {
   };
 
   const appSettings = { getUploadPattern: vi.fn(), getUploadPatternBookPerFolder: vi.fn(), isCrossPlatformPathSanitizationEnabled: vi.fn() };
-  const libraryService = { verifyAccess: vi.fn(), verifyAccessLevel: vi.fn() };
+  const libraryService = { verifyAccessLevel: vi.fn() };
   const validator = {
     sanitizeFilename: vi.fn(),
     validateFormat: vi.fn(),
@@ -156,7 +156,6 @@ describe('UploadService', () => {
     storage.cleanup.mockResolvedValue(undefined);
     processor.createBookRecord.mockResolvedValue({ bookId: 99, created: true });
     processor.withFolderBookLock.mockImplementation((_libraryId: number, _folderPath: string, work: () => Promise<unknown>) => work());
-    libraryService.verifyAccess.mockResolvedValue(undefined);
     libraryService.verifyAccessLevel.mockResolvedValue(undefined);
     appSettings.getUploadPattern.mockResolvedValue(null);
     appSettings.getUploadPatternBookPerFolder.mockResolvedValue(null);
@@ -914,7 +913,7 @@ describe('UploadService', () => {
 
   it('throws when user has no access to library', async () => {
     db.select.mockReturnValueOnce(selectChain([{ id: 1, allowedFormats: ['epub'], fileNamingPattern: null }]));
-    libraryService.verifyAccess.mockRejectedValue(new ForbiddenException('No access'));
+    libraryService.verifyAccessLevel.mockRejectedValue(new ForbiddenException('No access'));
 
     await expect(service.upload(1, undefined, 'raw.epub', {} as any, user)).rejects.toBeInstanceOf(ForbiddenException);
     expect(storage.streamToTemp).not.toHaveBeenCalled();
@@ -1518,7 +1517,7 @@ describe('UploadService', () => {
 
     it('throws ForbiddenException when user has no library access', async () => {
       db.select.mockReturnValueOnce(selectJoinChain([makeBookRow()])).mockReturnValueOnce(selectJoinChain([makeBookRow()]));
-      libraryService.verifyAccess.mockRejectedValue(new ForbiddenException('No access'));
+      libraryService.verifyAccessLevel.mockRejectedValue(new ForbiddenException('No access'));
 
       await expect(service.addFileToBook(10, 'book.epub', {} as any, user)).rejects.toBeInstanceOf(ForbiddenException);
       expect(storage.streamToTemp).not.toHaveBeenCalled();

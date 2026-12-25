@@ -12,6 +12,7 @@ import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { SUPPORTED_FORMATS, SUPPORTED_FORMATS_ACCEPT, useBookUpload, type FileUploadStatus } from '../composables/useBookUpload'
 import { emitLibraryUploadCompleted } from '../composables/useLibraryUploadEvents'
 import { useBookDestination } from '../composables/useBookDestination'
+import { useLibraryPermissions } from '../composables/useLibraryPermissions'
 import BookDestinationFields from './BookDestinationFields.vue'
 import { formatBytes } from '@/lib/formatting'
 import { droppedBookFiles, pickedBookFiles, uploadableSize } from '@/lib/packaged-epub'
@@ -26,7 +27,11 @@ const emit = defineEmits<{
 
 const router = useRouter()
 const { t } = useI18n()
-const destination = useBookDestination({ libraryId: props.libraryId })
+const { hasLibraryPermission } = useLibraryPermissions()
+const destination = useBookDestination({
+  libraryId: props.libraryId,
+  filterLibrary: (library) => hasLibraryPermission(Permission.LibraryUpload, library.id, 'editor'),
+})
 const { libraryId: selectedLibraryId, folderId: selectedFolderId, selectedLibrary, hasDestination, fetchLibraries } = destination
 const { maxUploadSizeMb } = useAppInfo()
 
