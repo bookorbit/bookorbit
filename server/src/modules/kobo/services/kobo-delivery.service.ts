@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { open } from 'fs/promises';
 import { ConflictException, HttpException, Injectable, NotFoundException, Logger } from '@nestjs/common';
-import type { ReadAloudDeliveryPreference } from '@bookorbit/types';
+import type { DeliveryArtifactMetadata, ReadAloudDeliveryPreference } from '@bookorbit/types';
 import { DeliveryArtifactService, type DeliveryArtifact } from '../../book/delivery-artifact.service';
 import { KoboDeliveryRepository } from '../kobo-delivery.repository';
 import { KoboDownloadRepository } from '../kobo-download.repository';
@@ -37,6 +37,19 @@ export function deliveryErrorCode(error: unknown): string | null {
   if (!(error instanceof HttpException)) return null;
   const response = error.getResponse();
   return typeof response === 'object' && response !== null && 'code' in response && typeof response.code === 'string' ? response.code : null;
+}
+
+async function kepubArchiveMetadata(path: string, offered?: DeliveryArtifactMetadata) {
+  const handle = await open(path, 'r');
+  try {
+    const hash = createHash('sha256');
+    for await (const chunk of handle.createReadStream({ start: 0, autoClose: false })) hash.update(chunk);
+    const sha256 = hash.digest('hex');
+    const fileHash = offered?.sha256 === sha256 ? offered.fileHash : await computeFileHashFromHandle(handle);
+    return { format: 'kepub', artifactId: sha256, sha256, fileHash, sizeBytes: (await handle.stat()).size };
+  } finally {
+    await handle.close();
+  }
 }
 
 @Injectable()
@@ -109,19 +122,9 @@ export class KoboDeliveryService {
             audioless: artifact.actualVariant === 'audioless_epub',
           });
           conversionRelease = converted.release;
-          const handle = await open(converted.path, 'r');
-          try {
-            const hash = createHash('sha256');
-            for await (const chunk of handle.createReadStream({ start: 0, autoClose: false })) hash.update(chunk);
-            artifact.sha256 = hash.digest('hex');
-            artifact.fileHash = await computeFileHashFromHandle(handle);
-            artifact.sizeBytes = (await handle.stat()).size;
-            artifact.format = 'kepub';
-            artifact.artifactId = artifact.sha256;
-          } finally {
-            await handle.close();
-          }
+          const archive = await kepubArchiveMetadata(converted.path);
           contentDigest = await kepubContentDigest(converted.path);
+          Object.assign(artifact, archive);
         } catch (error) {
           converterVersion = null;
           contentDigest = undefined;
@@ -230,6 +233,8 @@ export class KoboDeliveryService {
     );
     let conversionRelease: (() => Promise<void>) | undefined;
     try {
+      let path = artifact.path;
+      let metadata = record.metadata;
       if (record.metadata.format === 'kepub' && file.format !== 'kepub') {
         // Another converter may still write the same content, which the digest can confirm; without one it cannot be told.
         if ((await this.binary.getVersion()) !== record.options.converterVersion && !record.options.kepubContentDigest)
@@ -242,25 +247,22 @@ export class KoboDeliveryService {
           hyphenate: record.options.hyphenate,
           audioless: artifact.actualVariant === 'audioless_epub',
         });
-        artifact.path = converted.path;
         conversionRelease = converted.release;
-        const handle = await open(artifact.path, 'r');
-        try {
-          const hash = createHash('sha256');
-          for await (const chunk of handle.createReadStream({ start: 0, autoClose: false })) hash.update(chunk);
-          artifact.sha256 = hash.digest('hex');
-        } finally {
-          await handle.close();
+        path = converted.path;
+        const archive = await kepubArchiveMetadata(path, record.metadata);
+        if (archive.sha256 !== record.metadata.sha256) {
+          if (!(await this.holdsDeliveredContent(record, path))) throw new ConflictException({ code: 'DELIVERY_ARTIFACT_UNAVAILABLE' });
+        } else if (!record.options.kepubContentDigest) {
+          await this.rememberContentDigest(record, path);
         }
-      }
-      if (artifact.sha256 !== record.metadata.sha256) {
-        if (!(await this.holdsDeliveredContent(record, artifact.path))) throw new ConflictException({ code: 'DELIVERY_ARTIFACT_UNAVAILABLE' });
-      } else if (record.metadata.format === 'kepub' && file.format !== 'kepub' && !record.options.kepubContentDigest) {
-        await this.rememberContentDigest(record, artifact.path);
+        // Positions keep the offered identity, but range requests and hash registration need the archive on disk.
+        metadata = { ...record.metadata, ...archive };
+      } else if (artifact.sha256 !== record.metadata.sha256) {
+        throw new ConflictException({ code: 'DELIVERY_ARTIFACT_UNAVAILABLE' });
       }
       return {
-        ...artifact,
-        ...record.metadata,
+        ...metadata,
+        path,
         release: async () => {
           await conversionRelease?.();
           await artifact.release();

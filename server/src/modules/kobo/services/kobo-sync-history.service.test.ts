@@ -1,3 +1,5 @@
+import { ConflictException, Logger } from '@nestjs/common';
+
 import { KoboSyncHistoryService } from './kobo-sync-history.service';
 
 function makeSelectChain(rows: unknown[]) {
@@ -160,6 +162,24 @@ describe('KoboSyncHistoryService', () => {
         error: 'bad \\"thing\\"\\\\path next line',
       }),
     );
+  });
+
+  it('reports a structured download failure in the activity log and server log without the exception payload', async () => {
+    const values = vi.fn().mockResolvedValue(undefined);
+    const db = { insert: vi.fn().mockReturnValue({ values }), execute: vi.fn().mockResolvedValue(undefined) };
+    const service = new KoboSyncHistoryService(db as never, makeBookAccessService() as never);
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    try {
+      await service.recordFailure(
+        { userId: 7, deviceId: 3, event: 'book_download', durationMs: 15 },
+        new ConflictException({ code: 'DELIVERY_SOURCE_CHANGED', message: 'internal details' }),
+      );
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ errorClass: 'ConflictException', error: 'DELIVERY_SOURCE_CHANGED' }));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('DELIVERY_SOURCE_CHANGED'));
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('internal details'));
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('records failed events from non-Error values', async () => {

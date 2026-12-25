@@ -2,10 +2,13 @@ import { createHash } from 'crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { buffer } from 'stream/consumers';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ZipArchive } from 'archiver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { computeFileHash } from '../../../common/utils/file-hash.utils';
+import { openDeliveryStream } from '../../book/delivery-stream';
 import { kepubContentDigest } from './kepub-content-digest';
 
 import {
@@ -379,17 +382,29 @@ describe('KoboDeliveryService.resolve with a rebuilt KEPUB', () => {
     });
   }
 
-  it('accepts a rebuild that holds the delivered conversion in another entry order, under the delivered sha', async () => {
+  it('streams a reordered conversion under its own hashes and keeps the original delivery intact', async () => {
     const delivered = await writeKepub('delivered.kepub.epub', [...BASE, chapter('One.')]);
     const rebuilt = await writeKepub('rebuilt.kepub.epub', [BASE[0], chapter('One.'), BASE[2], BASE[1]]);
     const deliveredSha = await sha256Of(delivered);
-    expect(await sha256Of(rebuilt)).not.toBe(deliveredSha);
+    const rebuiltSha = await sha256Of(rebuilt);
+    expect(rebuiltSha).not.toBe(deliveredSha);
     const { service } = makeResolver(rebuilt);
+    const offer = kepubRecord(deliveredSha, { kepubContentDigest: await kepubContentDigest(delivered) });
+    offer.metadata.sizeBytes = (await readFile(delivered)).length;
+    const original = { ...offer.metadata };
 
-    const artifact = await service.resolve(1, 2, kepubRecord(deliveredSha, { kepubContentDigest: await kepubContentDigest(delivered) }));
+    const artifact = await service.resolve(1, 2, offer);
 
-    expect(artifact.path).toBe(rebuilt);
-    expect(artifact.sha256).toBe(deliveredSha);
+    expect(await buffer(await openDeliveryStream(artifact))).toEqual(await readFile(rebuilt));
+    expect(artifact).toMatchObject({
+      path: rebuilt,
+      sha256: rebuiltSha,
+      artifactId: rebuiltSha,
+      fileHash: await computeFileHash(rebuilt),
+      format: 'kepub',
+      actualVariant: 'audioless_epub',
+    });
+    expect(offer.metadata).toEqual(original);
   });
 
   it('refuses a rebuild whose text differs from the delivered conversion', async () => {

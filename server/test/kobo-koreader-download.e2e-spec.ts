@@ -1,7 +1,8 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { readFile, readdir } from 'fs/promises';
 import { join } from 'path';
 import { and, eq, sql } from 'drizzle-orm';
+import * as unzipper from 'unzipper';
 import { Permission } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
@@ -15,7 +16,7 @@ import { AppSettingsService } from '../src/modules/app-settings/app-settings.ser
 import { KoboDownloadRepository } from '../src/modules/kobo/kobo-download.repository';
 import { KoboDownloadHashBackfillService } from '../src/modules/kobo/services/kobo-download-hash-backfill.service';
 import { KepubConversionService } from '../src/modules/kobo/services/kepub-conversion.service';
-import { createEpubFixture } from './e2e/reader-state-isolation/reader-state-isolation-fixture-builder';
+import { createEpubFixture, createZipArchiveFixture } from './e2e/reader-state-isolation/reader-state-isolation-fixture-builder';
 import {
   authHeader,
   closeReaderStateIsolationE2EContext,
@@ -538,6 +539,55 @@ describe('Kobo download identity in KOReader (e2e)', { timeout: 180_000 }, () =>
     const after = await match(hash);
     expect(after.libraryVersion).not.toBe(before);
     expect(after.matches).toEqual([]);
+  });
+
+  it('serves a repacked KEPUB on the same offer and resumes only with the new ETag', async () => {
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/kobo/devices',
+      headers: authHeader(user.accessToken),
+      payload: { name: 'Repacked KEPUB device' },
+    });
+    const device = created.json() as { id: number; token: string };
+    const deliveries = ctx.app.get(KoboDeliveryService);
+    const conversion = vi.spyOn(ctx.app.get(KepubConversionService), 'getKepubPath').mockResolvedValue(downloadPath);
+    const offer = await deliveries.offer(user.userId, device.id, source.bookId);
+    const url = `/api/v1/kobo/${device.token}/v1/books/${source.bookId}/download?delivery=${offer.id}`;
+    const archive = await unzipper.Open.file(downloadPath);
+    const entries = await Promise.all(archive.files.map(async (entry) => ({ path: entry.path, content: await entry.buffer(), store: true })));
+    const rebuilt = await createZipArchiveFixture(ctx.fixture.rootPath, 'repacked.kepub.epub', entries);
+    const bytes = await readFile(rebuilt);
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    const hash = await computeFileHash(rebuilt);
+    expect(bytes.length).not.toBe(offer.metadata.sizeBytes);
+    expect(hash).not.toBe(offer.metadata.fileHash);
+    conversion.mockResolvedValue(rebuilt);
+    try {
+      const response = await ctx.app.inject({ method: 'GET', url });
+      expect(response.statusCode).toBe(200);
+      expect(response.rawPayload).toEqual(bytes);
+      expect(response.headers).toMatchObject({
+        'content-length': String(bytes.length),
+        etag: `"${sha}"`,
+        'x-bookorbit-artifact': sha,
+        'x-bookorbit-file-hash': hash,
+      });
+      expect((await match(hash)).matches).toEqual([{ hash, bookId: source.bookId, bookFileId: source.bookFileId }]);
+      const retry = (etag: string) => ctx.app.inject({ method: 'GET', url, headers: { range: 'bytes=32-', 'if-range': `"${etag}"` } });
+      const restart = await retry(offer.metadata.sha256);
+      expect(restart.statusCode).toBe(200);
+      expect(restart.rawPayload).toEqual(bytes);
+      const resumed = await retry(sha);
+      expect(resumed.statusCode).toBe(206);
+      expect(resumed.rawPayload).toEqual(bytes.subarray(32));
+      expect(await deliveries.current(user.userId, device.id, source.bookId)).toMatchObject({
+        id: offer.id,
+        metadata: offer.metadata,
+        state: 'transfer_observed',
+      });
+    } finally {
+      conversion.mockResolvedValue(downloadPath);
+    }
   });
 
   it('replaces an offer its source can no longer rebuild instead of failing every download of the book', async () => {
