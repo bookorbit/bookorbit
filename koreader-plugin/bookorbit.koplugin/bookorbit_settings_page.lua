@@ -18,7 +18,10 @@ local T = require("ffi/util").template
 local BoardMetrics = require("bookorbit_board_metrics")
 local BoardStore = require("bookorbit_board_store")
 local BoardUI = require("bookorbit_board_ui")
+local BookOrbitApi = require("bookorbit_api")
+local DialogUI = require("bookorbit_dialog_ui")
 local DownloadRoot = require("bookorbit_download_root")
+local HeadersFile = require("bookorbit_headers_file")
 local MenuPage = require("bookorbit_menu_page")
 local MenuUI = require("bookorbit_menu_ui")
 local Shortcut = require("bookorbit_shortcut")
@@ -102,6 +105,7 @@ local function titleOf(view)
         if cat.id == view then return cat.label() end
     end
     if view == "account" then return _("Account") end
+    if view == "headers" then return _("Custom headers") end
     if view == "about" then return _("About & updates") end
     if view == "shortcut" then return _("Shortcut") end
     return _("Settings")
@@ -422,6 +426,58 @@ local function testRow(page)
     return o
 end
 
+local function sortedHeaderNames(custom_headers)
+    local names = {}
+    if type(custom_headers) ~= "table" then return names end
+    for k, v in pairs(custom_headers) do
+        if type(k) == "string" and type(v) == "string" then
+            table.insert(names, k)
+        end
+    end
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+    return names
+end
+
+local function storedHeaderKey(custom_headers, name)
+    local key = BookOrbitApi.findCustomHeader(custom_headers, name)
+    if key and type(custom_headers[key]) == "string" and custom_headers[key] ~= "" then
+        return key
+    end
+    return nil
+end
+
+-- Access gates the user can pick; the header names are what identifies the
+-- gate, so a headers text file needs no type field of its own.
+local HEADER_GATES = {
+    { id = "none", label = _("None"), sub = _("Send no extra headers") },
+    { id = "cloudflare", label = _("Cloudflare Access"), sub = _("Service token Client ID and secret"), fields = {
+        { name = "CF-Access-Client-Id", label = _("Client ID") },
+        { name = "CF-Access-Client-Secret", label = _("Client secret") },
+    } },
+    { id = "pangolin", label = _("Pangolin"), sub = _("Access token ID and token"), fields = {
+        { name = "P-Access-Token-Id", label = _("Token ID") },
+        { name = "P-Access-Token", label = _("Token") },
+    } },
+    { id = "headers", label = _("Custom headers"), sub = _("Your own header names and values") },
+}
+
+local function gateOf(id)
+    for _, gate in ipairs(HEADER_GATES) do
+        if gate.id == id then return gate end
+    end
+end
+
+local function customHeadersSummary(custom_headers)
+    local gate = HeadersFile.gateOf(custom_headers)
+    if gate == "headers" then
+        local count = #sortedHeaderNames(custom_headers)
+        return T(_.ngettext("%1 header", "%1 headers", count), count)
+    end
+    return gateOf(gate).label
+end
+
+local HEADER_MASK = "********"
+
 local function accountBody(page, w, embedded)
     local settings = page.plugin.settings
     local iw = MenuUI.rowsIn(w)
@@ -431,6 +487,7 @@ local function accountBody(page, w, embedded)
         MenuUI.group(w, {
             MenuUI.row(iw, { icon = "globe", label = _("Server"), sub = MenuUI.serverHost(settings.server_url) or _("Not set"), sub_data = true, chevron = true, action = { kind = "server" } }),
             MenuUI.row(iw, { icon = "circle-user-round", label = _("Signed in as"), sub = settings.username or _("Nobody"), sub_data = true }),
+            MenuUI.row(iw, { icon = "key-round", label = _("Custom headers"), sub = customHeadersSummary(settings.custom_headers), sub_data = true, chevron = true, action = { kind = "view", view = "headers" } }),
             MenuUI.row(iw, testRow(page)),
         }),
         space(nil, px(16)),
@@ -438,6 +495,107 @@ local function accountBody(page, w, embedded)
             MenuUI.row(iw, { icon = "log-out", label = _("Sign out"), sub = _("This device stops syncing until you sign in again"), action = { kind = "sign-out" } }),
         }),
     }
+end
+
+local function headerRows(iw, names)
+    local rows = {}
+    for _i, name in ipairs(names) do
+        table.insert(rows, MenuUI.row(iw, {
+            icon = "key-round",
+            label = name,
+            data = true,
+            sub = HEADER_MASK,
+            sub_data = true,
+            chevron = true,
+            action = { kind = "header-edit", name = name },
+        }))
+    end
+    return rows
+end
+
+local function headersBody(page, w, embedded)
+    local settings = page.plugin.settings
+    if settings.server_url and not tostring(settings.server_url):lower():match("^https://") then
+        return {
+            embedded and text(_("Custom headers"), { s = 18, b = true, w = w }) or false,
+            embedded and space(nil, px(12)) or false,
+            text(_("Custom headers are only sent to an HTTPS server. Change the server address to start with https:// to add them."), { s = 15, w = w, lines = 4 }),
+        }
+    end
+    local iw = MenuUI.rowsIn(w)
+    local detected_gate, partials = HeadersFile.gateOf(settings.custom_headers)
+    local gate_id = page.header_gate_mode or detected_gate
+    local gate = gateOf(gate_id)
+
+    local gate_rows = {}
+    for _i, choice in ipairs(HEADER_GATES) do
+        table.insert(gate_rows, MenuUI.row(iw, {
+            label = choice.label,
+            sub = choice.sub,
+            radio = choice.id == gate_id,
+            h = 60,
+            action = { kind = "headers-gate", mode = choice.id },
+        }))
+    end
+
+    local blocks = {}
+    if gate.fields then
+        local rows = {}
+        for _i, field in ipairs(gate.fields) do
+            local stored = storedHeaderKey(settings.custom_headers, field.name)
+            table.insert(rows, MenuUI.row(iw, {
+                icon = "key-round",
+                label = field.label,
+                sub = stored and HEADER_MASK or _("Not set"),
+                sub_data = true,
+                chevron = true,
+                action = { kind = "header-edit", name = stored or field.name },
+            }))
+        end
+        table.insert(blocks, MenuUI.group(w, rows))
+    else
+        local names = sortedHeaderNames(settings.custom_headers)
+        -- Rows go in small groups so a long list can turn pages instead of
+        -- running past the bottom of the screen.
+        for first = 1, #names, 3 do
+            local chunk = {}
+            for index = first, math.min(first + 2, #names) do table.insert(chunk, names[index]) end
+            table.insert(blocks, MenuUI.group(w, headerRows(iw, chunk)))
+        end
+        table.insert(blocks, MenuUI.group(w, {
+            MenuUI.row(iw, {
+                icon = "plus",
+                label = _("Add header"),
+                sub = _("e.g. CF-Access-Client-Id: your-token"),
+                chevron = true,
+                action = { kind = "header-add" },
+            }),
+        }))
+    end
+
+    local out = {
+        embedded and text(_("Custom headers"), { s = 18, b = true, w = w }) or false,
+        embedded and space(nil, px(12)) or false,
+        MenuUI.group(w, gate_rows),
+    }
+    if #partials > 0 then
+        local lines = {}
+        for _i, partial in ipairs(partials) do
+            table.insert(lines, T(_("%1 is set without %2. Sent as custom headers; check they are correct."), partial.present, partial.missing))
+        end
+        table.insert(out, space(nil, px(8)))
+        table.insert(out, text(table.concat(lines, " "), { s = 13, col = INK.g3, w = w, lines = 4 }))
+    end
+    table.insert(out, space(nil, px(12)))
+    for _i, block in ipairs(blocks) do
+        table.insert(out, block)
+        table.insert(out, space(nil, px(12)))
+    end
+    table.insert(out, text(_("Sent only to the configured server over HTTPS."), { s = 13, col = INK.g3, w = w, lines = 2 }))
+    table.insert(out, space(nil, px(8)))
+    -- TRANSLATORS: %1 is the file path and %2 is the required server directive.
+    table.insert(out, text(T(_("Or copy headers to %1. Start with %2 using the final HTTPS address, then one Name: Value per line. The file is deleted after import."), HeadersFile.path(), "# Server: https://books.example.com"), { s = 13, col = INK.g3, w = w, lines = 4 }))
+    return out
 end
 
 -- Recheck all books runs in place: progress, then the outcome, on its row.
@@ -481,7 +639,7 @@ local function aboutBody(page, w, embedded)
     }
 end
 
-local BODIES = { opening = openingBody, home = homeBody, downloads = downloadsBody, account = accountBody, about = aboutBody }
+local BODIES = { opening = openingBody, home = homeBody, downloads = downloadsBody, account = accountBody, headers = headersBody, about = aboutBody }
 
 local function bodyFor(page, view, w, avail, embedded)
     if view == "sync" then return syncBody(page, w, avail, embedded) end
@@ -738,7 +896,7 @@ local function build(page, sw, sh)
         local header = MenuUI.pageHeader(w, _("Shortcut"), { sub = _("Choose where to open BookOrbit") })
         items = { header, space(nil, px(8)) }
         for _i, item in ipairs(shortcutBody(page, w, avail - header:getSize().h - px(8))) do table.insert(items, item) end
-    elseif two_pane then
+    elseif two_pane and view ~= "headers" then
         page.detail = view ~= "root" and view or page.detail or "opening"
         local left_w, gutter, right_w = paneWidths(w)
         local left = vstack({ w = left_w }, settingsList(page, left_w, true))
@@ -818,7 +976,19 @@ local function onAction(page, action)
     if kind == "page" then
         turn(page, action.delta)
     elseif kind == "view" then
-        if page._two_pane and action.view ~= "shortcut" then
+        if action.view == "headers" and not settings.server_url then
+            plugin:setServerAddress(function()
+                if settings.server_url then table.insert(page.stack, "headers") end
+                page:refresh()
+            end)
+            return true
+        end
+        if action.view == "headers" then
+            -- A gate browsed to earlier was never saved; reopen on the saved one.
+            page.header_gate_mode = nil
+            page.header_replace_on_save = false
+        end
+        if page._two_pane and action.view ~= "shortcut" and action.view ~= "headers" then
             page.detail = action.view
             page.stack = { "root" }
         else
@@ -891,6 +1061,130 @@ local function onAction(page, action)
         plugin:chooseDownloadFolder(catalog, function() page:refresh() end)
     elseif kind == "server" then
         plugin:setServerAddress(function() page:refresh() end)
+    elseif kind == "headers-gate" then
+        local target = action.mode
+        local detected = HeadersFile.gateOf(settings.custom_headers)
+        local current_mode = page.header_gate_mode or detected
+        local has_headers = #sortedHeaderNames(settings.custom_headers) > 0
+        if current_mode == target and not (target == "none" and has_headers) then return true end
+        local function remove_headers()
+            plugin:clearCustomHeaders()
+            G_reader_settings:flush()
+            plugin:refreshActiveCatalogApi(false)
+            page.header_gate_mode = "none"
+            page.header_replace_on_save = false
+            page:refresh()
+        end
+        local function select_mode()
+            page.header_gate_mode = target
+            page.header_replace_on_save = target ~= "headers" and target ~= "none" and detected ~= target
+            page:refresh()
+        end
+        if target == "none" then
+            if has_headers then
+                confirm(_("Turn off the access gate?"), _("Saved headers are removed from this device."), _("Remove"), remove_headers)
+            else
+                remove_headers()
+            end
+        elseif target ~= "headers" and has_headers and detected ~= target then
+            confirm(T(_("Use %1?"), gateOf(target).label), _("Saved headers are replaced by this gate's fields."), _("Replace"), function()
+                page.header_gate_mode = target
+                page.header_replace_on_save = true
+                page:refresh()
+            end)
+        else
+            select_mode()
+        end
+    elseif kind == "header-add" then
+        local function parseHeaderInput(raw)
+            local name, value = tostring(raw or ""):match("^([^:]+):(.*)$")
+            if not name then return nil, nil, "format" end
+            return BookOrbitApi.validateCustomHeader(name, value)
+        end
+        require("bookorbit_text_entry").open{
+            title = _("Add custom header"),
+            value = "",
+            hint = _("Header name and value"),
+            password = true,
+            icon = "key-round",
+            validate = function(value)
+                local clean_name, _clean_value, err = parseHeaderInput(value)
+                if clean_name then return nil end
+                if err == "reserved_name" then return _("That header is managed by BookOrbit.") end
+                if err == "invalid_value" then return _("Enter a non-empty header value.") end
+                return _("Enter as Name: Value (for example CF-Access-Client-Id: token).")
+            end,
+            below = function(_entry, w)
+                return {
+                    DialogUI.note(w, "info", _("Format: Header-Name: value"), { col = INK.g3 }),
+                    DialogUI.pillRow(w, {
+                        { label = _("Cancel"), kind = "outline", action = { kind = "close" } },
+                        { label = _("Save"), icon = "check", action = { kind = "submit" } },
+                    }),
+                }
+            end,
+            on_submit = function(value)
+                local name, val = parseHeaderInput(value)
+                if name and plugin:setCustomHeader(name, val) then
+                    page.header_gate_mode = "headers"
+                    page.header_replace_on_save = false
+                    require("bookorbit_toast").show(T(_("Saved %1"), name))
+                    page:refresh()
+                end
+            end,
+        }
+    elseif kind == "header-edit" and action.name then
+        local header_name = action.name
+        local current_value = type(settings.custom_headers) == "table" and settings.custom_headers[header_name] or ""
+        require("bookorbit_text_entry").open{
+            title = header_name,
+            value = current_value,
+            hint = _("Header value"),
+            icon = "key-round",
+            password = true,
+            validate = function(value)
+                local clean_name = BookOrbitApi.validateCustomHeader(header_name, value)
+                if not clean_name then return _("Enter a non-empty header value.") end
+            end,
+            below = function(entry, w)
+                return {
+                    DialogUI.pillRow(w, {
+                        { label = _("Remove"), kind = "outline", icon = "trash", action = { kind = "remove-header" } },
+                        { label = _("Cancel"), kind = "outline", action = { kind = "close" } },
+                        { label = _("Save"), icon = "check", action = { kind = "submit" } },
+                    }),
+                }
+            end,
+            on_action = function(entry, act)
+                if act.kind == "remove-header" then
+                    entry:close()
+                    plugin:removeCustomHeader(header_name)
+                    require("bookorbit_toast").show(T(_("Removed %1"), header_name))
+                    page:refresh()
+                end
+            end,
+            on_submit = function(value)
+                if page.header_replace_on_save then
+                    local gate = gateOf(page.header_gate_mode)
+                    local kept = {}
+                    if gate and gate.fields then
+                        local allowed = {}
+                        for _, field in ipairs(gate.fields) do allowed[field.name:lower()] = true end
+                        for name, field_value in pairs(settings.custom_headers or {}) do
+                            if type(name) == "string" and allowed[name:lower()] then
+                                kept[name] = field_value
+                            end
+                        end
+                    end
+                    settings.custom_headers = kept
+                    page.header_replace_on_save = false
+                end
+                if plugin:setCustomHeader(header_name, value) then
+                    require("bookorbit_toast").show(T(_("Saved %1"), header_name))
+                    page:refresh()
+                end
+            end,
+        }
     elseif kind == "test" then
         plugin:startPageTest(page, function() page:refresh() end)
     elseif kind == "sign-out" then
@@ -939,7 +1233,7 @@ function Settings.open(plugin, catalog, view)
     -- The shortcut picker is always a page of its own; other groups open
     -- beside the list when it is two panes (see twoPane).
     local stack = { "root" }
-    if view == "shortcut" then table.insert(stack, view) end
+    if view == "shortcut" or view == "headers" then table.insert(stack, view) end
     local page = MenuPage:new{
         name = "bookorbit_settings",
         build = build,
@@ -954,7 +1248,7 @@ function Settings.open(plugin, catalog, view)
         plugin = plugin,
         catalog = catalog,
         stack = stack,
-        open_view = view and view ~= "root" and view ~= "shortcut" and view or nil,
+        open_view = view and view ~= "root" and view ~= "shortcut" and view ~= "headers" and view or nil,
         gestures_data = plugin:gesturesData(),
     }
     UIManager:show(page, "ui")

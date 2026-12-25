@@ -1437,13 +1437,14 @@ export class BookService {
     const titleOrder = await this.resolveTitleOrder(userId);
 
     let queuedMs = 0;
-    const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
-      if (options?.namesBooks) return run();
+    const inTurn = <T>(run: (cancellation: { signal?: AbortSignal }) => Promise<T>): Promise<T> => {
+      if (options?.namesBooks) return run({});
+      const signal = currentRequestSignal();
       const queuedAt = Date.now();
       return this.listingLimiter.run(() => {
         queuedMs = Date.now() - queuedAt;
-        return run();
-      }, currentRequestSignal());
+        return run(signal ? { signal } : {});
+      }, signal);
     };
 
     if (shouldCollapse) {
@@ -1460,8 +1461,9 @@ export class BookService {
         total,
         workTotal,
         bookTotal,
-      } = await inTurn(() =>
+      } = await inTurn((cancellation) =>
         this.bookRepo.findCardsCollapsed({
+          ...cancellation,
           where,
           sort: query.sort,
           limit: size,
@@ -1517,13 +1519,13 @@ export class BookService {
     let cardPage: Awaited<ReturnType<BookRepository['findCards']>>;
     if (collapseLinked) {
       const sortByRepresentative = query.sort.some(({ field }) => field === 'lastReadAt');
-      const folded = await inTurn(() =>
-        this.bookRepo.findCardsLinkCollapsed({ ...cardQuery, ...(sortByRepresentative ? { sortByRepresentative } : {}) }),
+      const folded = await inTurn((cancellation) =>
+        this.bookRepo.findCardsLinkCollapsed({ ...cardQuery, ...cancellation, ...(sortByRepresentative ? { sortByRepresentative } : {}) }),
       );
       cardPage = folded;
       bookTotal = folded.bookTotal;
     } else {
-      cardPage = await inTurn(() => this.bookRepo.findCards(cardQuery));
+      cardPage = await inTurn((cancellation) => this.bookRepo.findCards({ ...cardQuery, ...cancellation }));
     }
     const { rows, authorRows, fileRows, genreRows, tagRows, progressRows, statusRows, narratorRows, seriesMembershipRows, total } = cardPage;
     const bookIds = rows.map((r) => r.id);

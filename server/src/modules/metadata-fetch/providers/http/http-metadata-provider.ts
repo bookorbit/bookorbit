@@ -22,7 +22,7 @@ import type { MetadataSearchParams } from '../metadata-search-params';
 import { providerCacheContext } from '../provider-cache';
 
 /** Bump when the spec-to-candidate mapping below changes, so cached answers mapped the old way expire. */
-const MAPPING_VERSION = 3;
+const MAPPING_VERSION = 4;
 const MAX_MATCHES = 50;
 const MAX_TITLE = 1_000;
 const MAX_DESCRIPTION = 50_000;
@@ -53,6 +53,7 @@ interface SpecBookMetadata {
   series?: unknown;
   languageCode?: unknown;
   duration?: unknown;
+  abridged?: unknown;
   pages?: unknown;
   rating?: unknown;
   ratingCount?: unknown;
@@ -231,6 +232,7 @@ export class HttpMetadataProvider implements MetadataProvider {
       seriesIndex: series[0]?.seriesIndex ?? undefined,
       seriesMemberships: series.length > 0 ? series : undefined,
       durationSeconds: integerIn(raw.duration, 1, 10_000_000),
+      abridged: typeof raw.abridged === 'boolean' ? raw.abridged : undefined,
       communityRating: rating,
       communityRatingCount: rating !== undefined ? ratingCount : undefined,
       // Only a medium the provider declared counts: a record cannot claim one its provider never serves.

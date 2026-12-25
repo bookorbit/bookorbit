@@ -247,6 +247,28 @@ assertEqual(#requests, 1, "cross-origin target is never requested")
 assertEqual(exists(final_path), false, "unsafe redirect publishes nothing")
 response.queue = nil
 
+local gated = BookOrbitApi.new{
+    server_url = "https://books.example.com/api/v1",
+    username = "reader",
+    userkey = "key",
+    custom_headers = { ["X-Gate"] = "token" },
+}
+for _, location in ipairs({ "/other", "/api/v10/file", "/api/v1/../../other", "/api/v1/%2Fother" }) do
+    requests = {}
+    response.queue = {
+        { code = 302, headers = { location = "/api/v1/file" } },
+        { code = 302, headers = { location = location } },
+    }
+    local _, err = gated:downloadBlocking("/thumb", final_path, { temp_path = temp_path })
+    assertEqual(err, "unsafe_redirect", "reject unsafe download redirect to " .. location)
+    assertEqual(#requests, 2, "stop before sending credentials outside the API")
+    assertEqual(requests[2].headers["X-Gate"], "token", "in-scope download retains gateway headers")
+    assertEqual(requests[2].headers["x-auth-key"], "key", "in-scope download retains the login")
+    assertEqual(exists(temp_path), false, "unsafe redirect leaves no partial download")
+    assertEqual(exists(final_path), false, "unsafe redirect publishes no file")
+end
+response.queue = nil
+
 -- Outside a Trapper coroutine nothing forks; the call stays blocking.
 wrapped = false
 forks = 0

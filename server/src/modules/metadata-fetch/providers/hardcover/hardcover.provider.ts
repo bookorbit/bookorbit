@@ -4,6 +4,7 @@ import { MetadataCandidate, MetadataProviderKey, type CoverMedium } from '@booko
 import { ProviderConfigService } from '../../../metadata-preferences/provider-config.service';
 import { markProviderFailed } from '../../../../common/provider-cache/provider-call-context';
 import type { ProviderCacheSpec } from '../../../../common/provider-cache/provider-cache-spec';
+import { parseHardcoverEditionId } from '../../../../common/utils/hardcover-id.utils';
 import { candidateHasNormalizedIsbn, normalizeMetadataIsbn } from '../../isbn-match';
 import { IdentifiableProvider } from '../metadata-provider';
 import { MetadataSearchParams } from '../metadata-search-params';
@@ -46,7 +47,7 @@ export class HardcoverProvider implements IdentifiableProvider {
   private readonly logger = new Logger(HardcoverProvider.name);
 
   readonly cache: ProviderCacheSpec<MetadataSearchParams> = {
-    version: 3,
+    version: 4,
     trustEmpty: true,
     context: async () => {
       const { enabled, apiKey } = (await this.providerConfig.getConfig()).hardcover;
@@ -81,12 +82,11 @@ export class HardcoverProvider implements IdentifiableProvider {
     const signal = params.signal;
 
     if (params.isbn) {
-      const books = signal ? await this.client.searchByIsbn(params.isbn, apiKey, signal) : await this.client.searchByIsbn(params.isbn, apiKey);
+      const pinnedEditionId = parseHardcoverEditionId(params.hardcoverEditionId) ?? undefined;
+      const books = await this.client.searchByIsbn(params.isbn, apiKey, signal, pinnedEditionId);
       if (books.length > 0) {
         const candidates = books.flatMap((book) => mapBook(book, editionMedium(params)));
-        const pinned = params.hardcoverEditionId
-          ? candidates.find((candidate) => candidate.hardcoverEditionId === params.hardcoverEditionId)
-          : undefined;
+        const pinned = pinnedEditionId ? candidates.find((candidate) => candidate.hardcoverEditionId === String(pinnedEditionId)) : undefined;
         return pinned ? [pinned] : candidates;
       }
     }
@@ -115,13 +115,14 @@ export class HardcoverProvider implements IdentifiableProvider {
     const { enabled, apiKey } = await this.providerConfig.getConfig().then((c) => c.hardcover);
     if (!enabled || !apiKey) return null;
 
-    const book = signal ? await this.client.lookupBySlug(providerId, apiKey, signal) : await this.client.lookupBySlug(providerId, apiKey);
+    const pinnedEditionId = parseHardcoverEditionId(params?.hardcoverEditionId) ?? undefined;
+    const book = await this.client.lookupBySlug(providerId, apiKey, signal, pinnedEditionId);
     if (!book) return null;
 
     const candidates = mapBook(book, editionMedium(params));
 
-    if (params?.hardcoverEditionId) {
-      const pinned = candidates.find((candidate) => candidate.hardcoverEditionId === params.hardcoverEditionId);
+    if (pinnedEditionId) {
+      const pinned = candidates.find((candidate) => candidate.hardcoverEditionId === String(pinnedEditionId));
       if (pinned) return pinned;
     }
 

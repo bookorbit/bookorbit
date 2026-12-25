@@ -1,9 +1,9 @@
+import { buildHardcoverMatchBasis } from '../../common/utils/hardcover-id.utils';
 import { READING_ATTEMPT_CHANGED, ReadingAttemptEventsService } from '../user-book-status/reading-attempt-events.service';
 import type { ReadingAttemptService } from '../user-book-status/reading-attempt.service';
 import { BadRequestException, Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildHardcoverMatchBasis } from './hardcover-id.utils';
 import { HardcoverImportService } from './hardcover-import.service';
 
 const mockRepo = {

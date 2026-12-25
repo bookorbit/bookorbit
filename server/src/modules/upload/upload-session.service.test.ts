@@ -57,8 +57,10 @@ describe('UploadSessionService', () => {
       findProcessing: vi.fn(() => []),
       findExpiredReceiving: vi.fn(() => []),
       deleteTerminalBefore: vi.fn(() => undefined),
-      findCapabilityLibraries: vi.fn(() => [{ id: 1, name: 'Main', allowedFormats: ['epub', 'pdf'], organizationMode: 'book_per_folder' }]),
-      findCapabilityFolders: vi.fn(() => [{ id: 2, libraryId: 1, path: '/books/Main Shelf' }]),
+      findCapabilityLibraries: vi.fn((ids: number[]) =>
+        ids.includes(1) ? [{ id: 1, name: 'Main', allowedFormats: ['epub', 'pdf'], organizationMode: 'book_per_folder' }] : [],
+      ),
+      findCapabilityFolders: vi.fn((ids: number[]) => (ids.includes(1) ? [{ id: 2, libraryId: 1, path: '/books/Main Shelf' }] : [])),
       findLibrary: vi.fn((id: number) => {
         if (id === 1) return { id: 1, allowedFormats: ['epub', 'pdf'], organizationMode: 'book_per_folder' };
         return null;
@@ -101,8 +103,8 @@ describe('UploadSessionService', () => {
       addFileToBook: vi.fn(() => ({ id: 22 })),
     };
     library = {
-      findAccessibleLibraryIds: vi.fn(() => [1]),
-      verifyAccess: vi.fn(() => undefined),
+      findEditableLibraryIds: vi.fn(() => [1]),
+      verifyAccessLevel: vi.fn(() => undefined),
     };
     bookDockIngest = { ingestUpload: vi.fn(() => 31) };
     receiver = {
@@ -330,6 +332,18 @@ describe('UploadSessionService', () => {
     await expect(service.complete(response.id, user)).rejects.toMatchObject({
       response: { errorCode: UploadErrorCode.SessionStateInvalid },
     });
+  });
+
+  it('keeps a staged library upload pending when global upload permission is revoked', async () => {
+    const content = Buffer.from('%PDF-1.7');
+    const response = await service.create({ ...createDto(), sizeBytes: content.length }, user);
+    const row = rows.get(response.id);
+    await writeFile(row.stagingPath, content);
+    rows.set(response.id, { ...row, receivedBytes: content.length });
+
+    await expect(service.complete(response.id, { ...user, permissions: [] })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(rows.get(response.id)).toMatchObject({ status: 'receiving' });
+    expect(upload.uploadForSession).not.toHaveBeenCalled();
   });
 
   it('validates and adds a completed session to an existing book', async () => {

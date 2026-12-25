@@ -130,7 +130,7 @@ export class UploadService {
     );
 
     const library = await this.findLibraryOrFail(libraryId);
-    await this.libraryService.verifyAccess(user, libraryId);
+    await this.libraryService.verifyAccessLevel(user, libraryId, 'editor');
     using _write = libraryFilePolicy.beginWrite(libraryId, library.readOnly);
 
     const folder = await this.resolveFolder(libraryId, folderId);
@@ -235,7 +235,7 @@ export class UploadService {
 
     if (!bookRow) throw new NotFoundException(`Book ${bookId} not found`);
 
-    await this.libraryService.verifyAccess(user, bookRow.libraryId);
+    await this.libraryService.verifyAccessLevel(user, bookRow.libraryId, 'editor');
     using _write = libraryFilePolicy.beginWrite(bookRow.libraryId, bookRow.readOnly);
 
     if (bookRow.organizationMode === 'book_per_file') {

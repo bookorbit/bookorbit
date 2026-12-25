@@ -304,7 +304,7 @@ describe('provider cache declarations', () => {
         [MetadataProviderKey.AUDIBLE]: 2,
         [MetadataProviderKey.COMICVINE]: 4,
         [MetadataProviderKey.GOODREADS]: 2,
-        [MetadataProviderKey.HARDCOVER]: 3,
+        [MetadataProviderKey.HARDCOVER]: 4,
         [MetadataProviderKey.OPEN_LIBRARY]: 2,
       };
       expect(specOf(testCase.key).version).toBe(bumped[testCase.key] ?? 1);

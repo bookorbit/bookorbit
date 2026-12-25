@@ -1,11 +1,9 @@
+import { Test } from '@nestjs/testing';
 import { XMLParser } from 'fast-xml-parser';
 
 import { OpdsService } from '../opds.service';
 import type { OpdsBookEntry } from '../opds-book.service';
-
-function makeService() {
-  return new OpdsService();
-}
+import { OPDS_FACET_SORTS } from '../opds-sort.helpers';
 
 const BASE = '/api/v1/opds';
 
@@ -31,9 +29,15 @@ function sampleBook(overrides?: Partial<OpdsBookEntry>): OpdsBookEntry {
 }
 
 describe('OpdsService', () => {
+  let service: OpdsService;
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({ providers: [OpdsService] }).compile();
+    service = module.get(OpdsService);
+  });
+
   describe('generateRootNavigation', () => {
     it('produces valid OPDS navigation XML', () => {
-      const service = makeService();
       const xml = service.generateRootNavigation();
 
       expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
@@ -43,7 +47,6 @@ describe('OpdsService', () => {
     });
 
     it('contains all expected navigation entries', () => {
-      const service = makeService();
       const xml = service.generateRootNavigation();
 
       expect(xml).toContain('All Books');
@@ -57,13 +60,11 @@ describe('OpdsService', () => {
     });
 
     it('includes search link', () => {
-      const service = makeService();
       const xml = service.generateRootNavigation();
       expect(xml).toContain(`href="${BASE}/search.opds"`);
     });
 
     it('uses relative paths for all links', () => {
-      const service = makeService();
       const xml = service.generateRootNavigation();
       expect(xml).not.toContain('http://localhost');
       expect(xml).toContain(`href="${BASE}"`);
@@ -75,13 +76,13 @@ describe('OpdsService', () => {
   // only from a rel="search" href that already carries {searchTerms} (issue #860).
   describe('inline templated search link', () => {
     const feeds: [string, () => string][] = [
-      ['root', () => makeService().generateRootNavigation()],
-      ['libraries', () => makeService().generateLibrariesNavigation([{ id: 1, name: 'Main', bookCount: 2 }])],
-      ['collections', () => makeService().generateCollectionsNavigation([{ id: 1, name: 'Favourites', bookCount: 2 }])],
-      ['smart scopes', () => makeService().generateSmartScopesNavigation([{ id: 1, name: 'Unread', icon: null }])],
-      ['authors', () => makeService().generateAuthorsNavigation([{ name: 'Brandon Sanderson', bookCount: 2 }])],
-      ['series', () => makeService().generateSeriesNavigation([{ id: 1, name: 'Mistborn', bookCount: 2 }])],
-      ['acquisition', () => makeService().generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 0, 1, 50, `${BASE}/catalog`, 'tok')],
+      ['root', () => service.generateRootNavigation()],
+      ['libraries', () => service.generateLibrariesNavigation([{ id: 1, name: 'Main', bookCount: 2 }])],
+      ['collections', () => service.generateCollectionsNavigation([{ id: 1, name: 'Favourites', bookCount: 2 }])],
+      ['smart scopes', () => service.generateSmartScopesNavigation([{ id: 1, name: 'Unread', icon: null }])],
+      ['authors', () => service.generateAuthorsNavigation([{ name: 'Brandon Sanderson', bookCount: 2 }])],
+      ['series', () => service.generateSeriesNavigation([{ id: 1, name: 'Mistborn', bookCount: 2 }])],
+      ['acquisition', () => service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 0, 1, 50, `${BASE}/catalog`, 'tok')],
     ];
 
     it.each(feeds)('%s feed advertises both search links', (_name, generate) => {
@@ -92,14 +93,14 @@ describe('OpdsService', () => {
     });
 
     it('leaves the searchTerms placeholder unescaped so clients can substitute it', () => {
-      const xml = makeService().generateRootNavigation();
+      const xml = service.generateRootNavigation();
 
       expect(xml).toContain('{searchTerms}');
       expect(xml).not.toContain('%7BsearchTerms%7D');
     });
 
     it('keeps the templated link type free of profile and kind parameters', () => {
-      const xml = makeService().generateRootNavigation();
+      const xml = service.generateRootNavigation();
       const templated = xml.split('\n').find((line) => line.includes('{searchTerms}'))!;
 
       expect(templated).toContain('type="application/atom+xml"');
@@ -107,7 +108,6 @@ describe('OpdsService', () => {
     });
 
     it('matches the template advertised by the OpenSearch description', () => {
-      const service = makeService();
       const templated = service
         .generateRootNavigation()
         .split('\n')
@@ -120,7 +120,6 @@ describe('OpdsService', () => {
 
   describe('generateLibrariesNavigation', () => {
     it('generates entries for each library', () => {
-      const service = makeService();
       const xml = service.generateLibrariesNavigation([
         { id: 1, name: 'Fiction', bookCount: 42 },
         { id: 2, name: 'Non-Fiction', bookCount: 13 },
@@ -133,7 +132,6 @@ describe('OpdsService', () => {
     });
 
     it('handles empty libraries list', () => {
-      const service = makeService();
       const xml = service.generateLibrariesNavigation([]);
       expect(xml).toContain('<title>Libraries</title>');
       expect(xml).not.toContain('<entry>');
@@ -142,7 +140,6 @@ describe('OpdsService', () => {
 
   describe('generateCollectionsNavigation', () => {
     it('generates entries for each collection', () => {
-      const service = makeService();
       const xml = service.generateCollectionsNavigation([{ id: 5, name: 'Favorites', bookCount: 7 }]);
 
       expect(xml).toContain('<title>Favorites</title>');
@@ -152,7 +149,6 @@ describe('OpdsService', () => {
 
   describe('generateAuthorsNavigation', () => {
     it('URL-encodes author names', () => {
-      const service = makeService();
       const xml = service.generateAuthorsNavigation([{ name: 'J.R.R. Tolkien', bookCount: 12 }]);
 
       expect(xml).toContain('<title>J.R.R. Tolkien</title>');
@@ -162,14 +158,12 @@ describe('OpdsService', () => {
 
   describe('generateSeriesNavigation', () => {
     it('URL-encodes series names', () => {
-      const service = makeService();
       const xml = service.generateSeriesNavigation([{ name: 'The Lord of the Rings', bookCount: 3 }]);
 
       expect(xml).toContain(encodeURIComponent('The Lord of the Rings'));
     });
 
     it('uses stable series ids when available', () => {
-      const service = makeService();
       const xml = service.generateSeriesNavigation([{ id: 42, name: 'The Lord of the Rings', bookCount: 3 }]);
 
       expect(xml).toContain('urn:bookorbit:series:42');
@@ -180,7 +174,6 @@ describe('OpdsService', () => {
 
   describe('generateAcquisitionFeed', () => {
     it('includes book entry with title, author, and acquisition link', () => {
-      const service = makeService();
       const book = sampleBook();
       const xml = service.generateAcquisitionFeed(
         'Catalog',
@@ -200,7 +193,6 @@ describe('OpdsService', () => {
     });
 
     it('includes cover and thumbnail links with relative paths', () => {
-      const service = makeService();
       const book = sampleBook();
       const xml = service.generateAcquisitionFeed(
         'Catalog',
@@ -221,7 +213,6 @@ describe('OpdsService', () => {
     });
 
     it('omits cover and thumbnail links when hasCover is false', () => {
-      const service = makeService();
       const book = sampleBook({ hasCover: false });
       const xml = service.generateAcquisitionFeed(
         'Catalog',
@@ -240,7 +231,6 @@ describe('OpdsService', () => {
     });
 
     it('includes series link when seriesName is set', () => {
-      const service = makeService();
       const book = sampleBook();
       const xml = service.generateAcquisitionFeed(
         'Catalog',
@@ -258,7 +248,6 @@ describe('OpdsService', () => {
     });
 
     it('omits series link when seriesName is null', () => {
-      const service = makeService();
       const book = sampleBook({ seriesId: null, seriesName: null, seriesIndex: null });
       const xml = service.generateAcquisitionFeed(
         'Catalog',
@@ -275,7 +264,6 @@ describe('OpdsService', () => {
     });
 
     it('includes Dublin Core metadata', () => {
-      const service = makeService();
       const book = sampleBook();
       const xml = service.generateAcquisitionFeed(
         'Catalog',
@@ -294,14 +282,12 @@ describe('OpdsService', () => {
     });
 
     it('includes totalResults element', () => {
-      const service = makeService();
       const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 42, 1, 50, `${BASE}/catalog?page=1&size=50`, 'test-token');
 
       expect(xml).toContain('<opensearch:totalResults>42</opensearch:totalResults>');
     });
 
     it('adds pagination links for multi-page results', () => {
-      const service = makeService();
       const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 100, 2, 10, `${BASE}/catalog?size=10&page=2`, 'test-token');
 
       expect(xml).toContain('rel="previous"');
@@ -311,7 +297,6 @@ describe('OpdsService', () => {
     });
 
     it('generates correct pagination URLs', () => {
-      const service = makeService();
       const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 100, 2, 10, `${BASE}/catalog?size=10&page=2`, 'test-token');
 
       expect(xml).toContain(`${BASE}/catalog?size=10&amp;page=1`);
@@ -320,7 +305,6 @@ describe('OpdsService', () => {
     });
 
     it('generates correct pagination URLs with filters', () => {
-      const service = makeService();
       const xml = service.generateAcquisitionFeed(
         'Catalog',
         'urn:bookorbit:catalog',
@@ -338,7 +322,6 @@ describe('OpdsService', () => {
     });
 
     it('omits previous/first links on page 1', () => {
-      const service = makeService();
       const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 100, 1, 10, `${BASE}/catalog?size=10&page=1`, 'test-token');
 
       expect(xml).not.toContain('rel="previous"');
@@ -347,7 +330,6 @@ describe('OpdsService', () => {
     });
 
     it('omits next/last links on last page', () => {
-      const service = makeService();
       const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 20, 2, 10, `${BASE}/catalog?size=10&page=2`, 'test-token');
 
       expect(xml).not.toContain('rel="next"');
@@ -356,7 +338,6 @@ describe('OpdsService', () => {
     });
 
     it('handles multiple file formats per book', () => {
-      const service = makeService();
       const book = sampleBook({
         files: [
           { id: 10, format: 'epub' },
@@ -379,11 +360,225 @@ describe('OpdsService', () => {
       expect(xml).toContain('fileId=10');
       expect(xml).toContain('fileId=11');
     });
+
+    type FeedLink = { rel: string; href: string };
+
+    function feedLinks(xml: string) {
+      const parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(xml);
+      return parsed.feed.link as FeedLink[];
+    }
+
+    function linkParams(links: FeedLink[], rel: string) {
+      const matches = links.filter((link) => link.rel === rel);
+      expect(matches, rel).toHaveLength(1);
+      return new URL(matches[0].href, 'http://localhost').searchParams;
+    }
+
+    it('emits one Sort facet link per option when activeSort is provided', () => {
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog',
+        [],
+        100,
+        2,
+        10,
+        `${BASE}/catalog?page=2&size=10&sort=title_asc`,
+        'test-token',
+        undefined,
+        'title_asc',
+      );
+
+      const facetLinks = xml.match(/<link rel="http:\/\/opds-spec\.org\/facet"[^>]*opds:facetGroup="Sort"[^>]*\/>/g) ?? [];
+      expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
+    });
+
+    it('marks exactly one facet active matching activeSort', () => {
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog',
+        [],
+        100,
+        2,
+        10,
+        `${BASE}/catalog?page=2&size=10&sort=published_desc`,
+        'test-token',
+        undefined,
+        'published_desc',
+      );
+
+      const activeLinks = xml.match(/opds:activeFacet="true"/g) ?? [];
+      expect(activeLinks).toHaveLength(1);
+
+      const activeFacet = OPDS_FACET_SORTS.find((f) => f.sort === 'published_desc')!;
+      const activeLinkRe = new RegExp(`<link[^>]*sort=${activeFacet.value}[^>]*opds:activeFacet="true"[^>]*/>`);
+      expect(xml).toMatch(activeLinkRe);
+    });
+
+    it('facet links reset to page 1 and preserve existing filters', () => {
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog',
+        [],
+        100,
+        3,
+        10,
+        `${BASE}/catalog?libraryId=5&page=3&size=10&sort=title_asc`,
+        'test-token',
+        undefined,
+        'title_asc',
+      );
+
+      const facetLinks = feedLinks(xml).filter((link) => link.rel === 'http://opds-spec.org/facet');
+      expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
+      for (const link of facetLinks) {
+        const params = new URL(link.href, 'http://localhost').searchParams;
+        expect(params.getAll('page')).toEqual(['1']);
+        expect(params.getAll('libraryId')).toEqual(['5']);
+      }
+    });
+
+    it('self and pagination links retain the active sort', () => {
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog',
+        [],
+        100,
+        2,
+        10,
+        `${BASE}/catalog?page=2&size=10&sort=author_desc`,
+        'test-token',
+        undefined,
+        'author_desc',
+      );
+
+      const links = feedLinks(xml);
+      for (const rel of ['self', 'next', 'previous', 'first', 'last']) {
+        const params = linkParams(links, rel);
+        expect(params.getAll('sort')).toEqual(['author_desc']);
+        if (rel === 'last') expect(params.getAll('page')).toEqual(['10']);
+      }
+    });
+
+    it('per-collection feed emits the full Sort facet group', () => {
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog:collectionId:7',
+        [],
+        100,
+        1,
+        10,
+        `${BASE}/catalog?collectionId=7&page=1&size=10&sort=title_asc`,
+        'test-token',
+        undefined,
+        'title_asc',
+      );
+
+      const facetLinks = xml.match(/<link rel="http:\/\/opds-spec\.org\/facet"[^>]*opds:facetGroup="Sort"[^>]*\/>/g) ?? [];
+      expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
+    });
+
+    it('per-collection feed preserves collectionId and resets page on every facet href', () => {
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog:collectionId:7',
+        [],
+        100,
+        3,
+        10,
+        `${BASE}/catalog?collectionId=7&page=3&size=10&sort=title_asc`,
+        'test-token',
+        undefined,
+        'title_asc',
+      );
+
+      const facetLinks = feedLinks(xml).filter((link) => link.rel === 'http://opds-spec.org/facet');
+      expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
+      for (const link of facetLinks) {
+        const params = new URL(link.href, 'http://localhost').searchParams;
+        expect(params.getAll('collectionId')).toEqual(['7']);
+        expect(params.getAll('page')).toEqual(['1']);
+      }
+    });
+
+    it('per-collection feed keeps collectionId and sort on self and pagination links', () => {
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog:collectionId:7',
+        [],
+        100,
+        2,
+        10,
+        `${BASE}/catalog?collectionId=7&page=2&size=10&sort=author_desc`,
+        'test-token',
+        undefined,
+        'author_desc',
+      );
+
+      const links = feedLinks(xml);
+      for (const rel of ['self', 'next', 'previous', 'first', 'last']) {
+        const params = linkParams(links, rel);
+        expect(params.getAll('collectionId')).toEqual(['7']);
+        expect(params.getAll('sort')).toEqual(['author_desc']);
+      }
+    });
+
+    it('per-collection feed marks the active facet from the sort override', () => {
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog:collectionId:7',
+        [],
+        100,
+        1,
+        10,
+        `${BASE}/catalog?collectionId=7&page=1&size=10&sort=published_desc`,
+        'test-token',
+        undefined,
+        'published_desc',
+      );
+
+      const activeLinks = xml.match(/opds:activeFacet="true"/g) ?? [];
+      expect(activeLinks).toHaveLength(1);
+      const activeFacet = OPDS_FACET_SORTS.find((f) => f.sort === 'published_desc')!;
+      const activeLinkRe = new RegExp(`<link[^>]*collectionId=7[^>]*sort=${activeFacet.value}[^>]*opds:activeFacet="true"[^>]*/>`);
+      expect(xml).toMatch(activeLinkRe);
+    });
+
+    it.each([
+      ['collectionId', '7'],
+      ['libraryId', '3'],
+      ['seriesId', '4'],
+      ['smartScopeId', '9'],
+      ['author', 'Frank Herbert'],
+      ['series', 'Dune'],
+      ['q', 'dune'],
+    ])('shared /catalog route carries the %s filter through facet and pagination links', (parameter, value) => {
+      const selfPath = `${BASE}/catalog?${parameter}=${encodeURIComponent(value)}&page=2&size=10&sort=title_asc`;
+      const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 100, 2, 10, selfPath, 'test-token', undefined, 'title_asc');
+
+      const links = feedLinks(xml);
+      const facetLinks = links.filter((link) => link.rel === 'http://opds-spec.org/facet');
+      expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
+      for (const link of facetLinks) {
+        const params = new URL(link.href, 'http://localhost').searchParams;
+        expect(params.getAll(parameter)).toEqual([value]);
+        expect(params.getAll('page')).toEqual(['1']);
+      }
+
+      const next = linkParams(links, 'next');
+      expect(next.getAll(parameter)).toEqual([value]);
+      expect(next.getAll('page')).toEqual(['3']);
+      expect(next.getAll('sort')).toEqual(['title_asc']);
+    });
+
+    it('omits Sort facets when activeSort is not provided', () => {
+      const xml = service.generateAcquisitionFeed('Recent', 'urn:bookorbit:recent', [], 100, 1, 10, `${BASE}/recent?page=1&size=10`, 'test-token');
+
+      expect(xml).not.toContain('opds:facetGroup="Sort"');
+    });
   });
 
   describe('generateOpenSearchDescription', () => {
     it('produces valid OpenSearch XML with search template', () => {
-      const service = makeService();
       const xml = service.generateOpenSearchDescription();
 
       expect(xml).toContain('<OpenSearchDescription');
@@ -412,8 +607,6 @@ describe('OpdsService', () => {
     }
 
     it('strips control characters from metadata so each title keeps its own download link', () => {
-      const service = makeService();
-
       // Recent feed, newest first. "Children of Dune" was imported just before
       // "Empire of AI"; its extracted metadata carries the exact junk that
       // corrupted the feed in issue #260: a vertical tab and a lone surrogate in
@@ -457,7 +650,6 @@ describe('OpdsService', () => {
     });
 
     it('produces well-formed entries when titles, authors, and publisher contain control characters', () => {
-      const service = makeService();
       const book = sampleBook({
         title: 'Bad \u000BTitle',
         authors: ['Jane\u0000 Doe'],
@@ -484,7 +676,6 @@ describe('OpdsService', () => {
 
   describe('XML escaping', () => {
     it('escapes special characters in titles', () => {
-      const service = makeService();
       const book = sampleBook({ title: 'Rock & Roll <Vol. 1> "Greatest"' });
       const xml = service.generateAcquisitionFeed(
         'Catalog',
@@ -505,7 +696,6 @@ describe('OpdsService', () => {
     });
 
     it('escapes special characters in author names', () => {
-      const service = makeService();
       const book = sampleBook({ authors: ["O'Brien & Sons"] });
       const xml = service.generateAcquisitionFeed(
         'Catalog',
@@ -525,7 +715,7 @@ describe('OpdsService', () => {
 
   describe('book descriptions', () => {
     function feedFor(description: string | null): string {
-      return makeService().generateAcquisitionFeed(
+      return service.generateAcquisitionFeed(
         'Catalog',
         'urn:bookorbit:catalog',
         [sampleBook({ description })],

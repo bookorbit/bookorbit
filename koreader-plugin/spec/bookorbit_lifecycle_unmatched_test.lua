@@ -27,9 +27,14 @@ local entry = {
 for _, name in ipairs({ "device", "dispatcher", "ui/widget/infomessage", "pluginshare",
     "ui/trapper", "logger", "ffi/sha2", "bookorbit_api", "bookorbit_catalog",
     "bookorbit_lifecycle_outbox", "bookorbit_open_annotation_scheduler", "bookorbit_state", "bookorbit_stats_reader",
-    "bookorbit_sync_coordinator", "bookorbit_sync_job_runner", "bookorbit_menu_pin" }) do
+    "bookorbit_sync_coordinator", "bookorbit_sync_job_runner", "bookorbit_menu_pin",
+    "bookorbit_headers_file" }) do
     package.loaded[name] = {}
 end
+package.loaded["bookorbit_headers_file"] = {
+    load = function() return {} end,
+    merge = function(saved) return saved or {} end,
+}
 package.loaded["gettext"] = function(text) return text end
 package.loaded["ffi/util"] = {
     template = function(text, ...)
