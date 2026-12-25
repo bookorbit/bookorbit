@@ -118,6 +118,19 @@ describe('verifyAgainstRequest', () => {
     expect(outcome).toMatchObject({ passed: false, score: 0 });
   });
 
+  it.each(['v08', 'v01-10', 'Vol. 4-10'])('does not file an ambiguous or wrong volume from the title alone (%s)', (suffix) => {
+    const asked = request({ title: 'Example Title', seriesName: 'Example Title', seriesIndex: 4 });
+    const outcome = verifyAgainstRequest(asked, metadata({ title: `Example Title ${suffix}` }), null, 0);
+    expect(outcome).toMatchObject({ passed: false, score: 0, code: 'below_threshold' });
+  });
+
+  it('lets a specific volume in the metadata identify a file from a pack', () => {
+    const asked = request({ title: 'Example Title', seriesName: 'Example Title', seriesIndex: 4 });
+    const book = metadata({ title: 'Example Title v01-10', seriesName: 'Example Title', seriesIndex: '4' });
+    expect(verifyAgainstRequest(asked, book, null, 0).passed).toBe(true);
+    expect(verifyAgainstRequest(asked, { ...book, seriesIndex: '8' }, null, 0).passed).toBe(false);
+  });
+
   it('keeps an unnumbered matching title eligible for normal verification', () => {
     const outcome = verifyAgainstRequest(
       request({ title: 'Example Title', authors: ['Author Name'], seriesName: 'Example Title', seriesIndex: 1 }),

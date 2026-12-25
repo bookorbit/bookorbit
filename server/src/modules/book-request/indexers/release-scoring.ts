@@ -11,12 +11,7 @@ import type { BookRequestMediaKind, ReleaseCandidateItem, ReleaseScoreReason, Re
 
 import { normalizeIsbn, normalizeMetadataIsbn } from '../../../common/text-match/isbn-normalize';
 import { spellOutUmlauts, toPlainLatin } from '../../../common/text-match/latin-spelling';
-import {
-  inferSeriesPositionFromTitle,
-  parseSeriesPosition,
-  sameSeriesName,
-  sameSeriesPosition,
-} from '../../../common/text-match/series-position-match';
+import { inferSeriesPositionFromTitle, parseSeriesPosition, sameSeriesName } from '../../../common/text-match/series-position-match';
 import { normalizeTitleText, significantTokens, symmetricTitleSimilarity, tokenizeTitleText } from '../../../common/text-match/title-match';
 import type { ReleaseCandidate } from './indexer-adapter';
 
@@ -263,16 +258,6 @@ function matchReason(candidate: ReleaseCandidate, request: ScoringRequest): Rele
   const titleScore = Math.max(titleSimilarity(candidate, request), titleSimilarity(plainCandidate, plainRequest));
   const authorScore =
     authors.length > 0 ? Math.max(authorSimilarity(candidate, authors), authorSimilarity(plainCandidate, plainRequest.authors)) : null;
-  const candidateSeriesIndex = [candidate.bookTitle, candidate.title]
-    .filter((title): title is string => Boolean(title?.trim()))
-    .map((title) => inferSeriesPositionFromTitle(title, request.seriesName))
-    .find((position) => position !== null);
-  // What the source states wins over what the title suggests: "Books 1-16" in a pack's name reads
-  // as book one, while the stated range says the requested book is in there.
-  const seriesMismatch =
-    statedSeriesMismatch(candidate, request) ??
-    (request.seriesIndex !== null && candidateSeriesIndex !== undefined && !sameSeriesPosition(request.seriesIndex, candidateSeriesIndex));
-
   const requestedIsbns = [...request.isbns, normalizeMetadataIsbn(request.isbn13), normalizeMetadataIsbn(request.isbn10)].filter(Boolean);
   if (requestedIsbns.length > 0 && (titleScore > 0 || (authorScore ?? 0) > 0)) {
     // The stated field first, then the release name. Both go through `extractIsbns`, which is what
@@ -286,7 +271,7 @@ function matchReason(candidate: ReleaseCandidate, request: ScoringRequest): Rele
 
   // A known different volume must stay below the minimum auto-grab floor even when every other
   // signal is perfect. It remains visible in the picker for a person who deliberately wants it.
-  if (seriesMismatch) return { code: 'titleMatch', points: 0 };
+  if (statedSeriesMismatch(candidate, request) ?? inferredSeriesMismatch(candidate, request)) return { code: 'titleMatch', points: 0 };
 
   const combined = authorScore === null ? titleScore : titleScore * TITLE_WEIGHT + authorScore * AUTHOR_WEIGHT;
   return {
@@ -311,6 +296,16 @@ function inPlainSpelling(candidate: ReleaseCandidate): ReleaseCandidate {
     bookTitle: candidate.bookTitle && plainSpelling(candidate.bookTitle),
     author: candidate.author && plainSpelling(candidate.author),
   };
+}
+
+function inferredSeriesMismatch(candidate: ReleaseCandidate, request: ScoringRequest): boolean {
+  if (request.seriesIndex === null) return false;
+  for (const title of [candidate.bookTitle, candidate.title]) {
+    if (!title?.trim()) continue;
+    const position = inferSeriesPositionFromTitle(title, request.seriesName);
+    if (position) return !holdsRequested(position.from, position.to, request.seriesIndex);
+  }
+  return false;
 }
 
 /**

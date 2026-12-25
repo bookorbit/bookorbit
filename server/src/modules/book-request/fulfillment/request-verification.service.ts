@@ -33,7 +33,7 @@ import {
   inferSeriesPositionFromTitle,
   parseSeriesPosition,
   sameSeriesName,
-  sameSeriesPosition,
+  type SeriesPositionRange,
 } from '../../../common/text-match/series-position-match';
 import { mainTitlePart, symmetricTitleSimilarity } from '../../../common/text-match/title-match';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -736,12 +736,16 @@ export function verifyAgainstRequest(
 
   const isbnVerdict: BookRequestVerificationVerdict = requestedIsbn && importedIsbn ? 'mismatch' : 'unknown';
 
-  const importedSeriesIndex = resolveImportedSeriesIndex(request.seriesName, importedTitle, fetched, embedded);
-  if (request.seriesIndex !== null && importedSeriesIndex !== null && !sameSeriesPosition(request.seriesIndex, importedSeriesIndex)) {
+  const position = resolveImportedSeriesPosition(request.seriesName, importedTitle, fetched, embedded);
+  // A release can contain the requested volume without identifying which book this file is.
+  if (request.seriesIndex !== null && position && (position.from !== request.seriesIndex || position.to !== request.seriesIndex)) {
     return {
       score: 0,
       passed: false,
-      reason: `imported series position ${importedSeriesIndex} does not match requested position ${request.seriesIndex}`,
+      reason:
+        position.from === position.to
+          ? `imported series position ${position.from} does not match requested position ${request.seriesIndex}`
+          : `imported series range ${position.from}-${position.to} does not identify a single volume`,
       code: 'below_threshold',
       rows: rows(isbnVerdict),
     };
@@ -840,30 +844,30 @@ function statedYear(metadata: BookDockMetadata | null): number | null {
   return parsePublishedYear(metadata?.publishedYear) ?? parsePublishedYear(metadata?.publishedDate) ?? null;
 }
 
-function resolveImportedSeriesIndex(
+function resolveImportedSeriesPosition(
   requestedSeriesName: string | null,
   importedTitle: string,
   fetched: BookDockMetadata | null,
   embedded: BookDockMetadata | null,
-): number | null {
+): SeriesPositionRange | null {
   for (const metadata of [fetched, embedded]) {
     if (!metadata) continue;
 
     if (requestedSeriesName) {
       const membership = metadata.seriesMemberships?.find((item) => sameSeriesName(item.seriesName, requestedSeriesName));
       const membershipIndex = parseSeriesPosition(membership?.seriesIndex);
-      if (membershipIndex !== null) return membershipIndex;
+      if (membershipIndex !== null) return { from: membershipIndex, to: membershipIndex };
 
       if (sameSeriesName(metadata.seriesName, requestedSeriesName)) {
         const primaryIndex = parseSeriesPosition(metadata.seriesIndex);
-        if (primaryIndex !== null) return primaryIndex;
+        if (primaryIndex !== null) return { from: primaryIndex, to: primaryIndex };
       }
 
       if (metadata.seriesName || metadata.seriesMemberships?.length) continue;
     }
 
     const unnamedIndex = parseSeriesPosition(metadata.seriesIndex);
-    if (unnamedIndex !== null) return unnamedIndex;
+    if (unnamedIndex !== null) return { from: unnamedIndex, to: unnamedIndex };
   }
 
   return inferSeriesPositionFromTitle(importedTitle, requestedSeriesName);

@@ -257,6 +257,44 @@ describe('scoreRelease', () => {
     });
   });
 
+  describe('a volume or pack in a release name', () => {
+    const seriesName = 'Sousou no Frieren';
+    const asked = request({ title: seriesName, authors: [], seriesName, seriesIndex: 4 });
+    const score = (suffix: string, overrides: Partial<ReleaseCandidate> = {}) =>
+      scoreRelease(release({ title: `${seriesName} ${suffix}`, seeders: 60, ...overrides }), asked);
+
+    it('keeps the requested volume eligible and puts a different one below the auto-grab floor', () => {
+      const right = score('v04 (2023) (Digital)');
+      const wrong = score('v08 (2023) (Digital)');
+      expect(pointsFor(right, 'titleMatch')).toBe(61);
+      expect(pointsFor(wrong, 'titleMatch')).toBe(0);
+      expect(wrong.score).toBeLessThan(50);
+    });
+
+    it.each(['v01-10 (Digital)', 'Vol. 1-10', '01-10', 'V.04-08', 'v01-04', 'Vol. 3.5 - 4.5', 'v4.5'])('keeps match points for %s', (suffix) => {
+      expect(pointsFor(score(suffix), 'titleMatch')).toBeGreaterThan(0);
+    });
+
+    it.each(['v05-10 (Digital)', 'Vol. 1-3', '01-03', 'V.08', 'v5.5', 'v08 (2023) (Digital) (1r0n)'])('removes match points for %s', (suffix) => {
+      expect(pointsFor(score(suffix), 'titleMatch')).toBe(0);
+    });
+
+    it('prefers a stated position over the title in either direction', () => {
+      expect(pointsFor(score('v08', { series: [{ name: seriesName, position: '1-10' }] }), 'titleMatch')).toBe(61);
+      expect(pointsFor(score('v01-10', { series: [{ name: seriesName, position: '8' }] }), 'titleMatch')).toBe(0);
+    });
+
+    it('still gives a matching ISBN priority over a conflicting volume', () => {
+      const scored = scoreRelease(release({ title: `${seriesName} v08`, isbn: '9780441013593' }), { ...asked, isbn13: '9780441013593' });
+      expect(pointsFor(scored, 'isbnMatch')).toBe(61);
+    });
+
+    it('checks the book title before the decorated release name', () => {
+      expect(pointsFor(score('v04', { bookTitle: `${seriesName} v08` }), 'titleMatch')).toBe(0);
+      expect(pointsFor(score('v08', { bookTitle: seriesName }), 'titleMatch')).toBe(0);
+    });
+  });
+
   describe('a series position the source states', () => {
     const asked = request({ title: 'Be Still My Vampire Heart', authors: ['Kerrelyn Sparks'], seriesName: 'Love at Stake', seriesIndex: 3 });
     const title = 'Kerrelyn Sparks - Be Still My Vampire Heart [M4B]';
@@ -271,17 +309,18 @@ describe('scoreRelease', () => {
       expect(pointsFor(scored, 'authorMatch')).toBe(61);
     });
 
-    it('keeps them for a pack whose stated range holds the requested book, whatever its name suggests', () => {
+    it('scores the same pack range equally in the title and in the stated position', () => {
       const pack = release({
         title: 'Love at Stake Book 1-16 - Kerrelyn Sparks [M4B]',
         format: 'm4b',
         series: [{ name: 'Love at Stake', position: '1-16, 13.5' }],
       });
-      const unstated = release({ title: 'Love at Stake Book 1-16 - Kerrelyn Sparks [M4B]', format: 'm4b' });
+      const unstated = release({ title: pack.title, format: 'm4b' });
       const packAsked = request({ ...asked, title: 'Love at Stake' });
 
-      expect(pointsFor(scoreRelease(pack, packAsked), 'titleMatch') ?? pointsFor(scoreRelease(pack, packAsked), 'authorMatch')).toBeGreaterThan(0);
-      expect(pointsFor(scoreRelease(unstated, packAsked), 'titleMatch')).toBe(0);
+      const statedPoints = pointsFor(scoreRelease(pack, packAsked), 'authorMatch');
+      expect(statedPoints).toBeGreaterThan(0);
+      expect(pointsFor(scoreRelease(unstated, packAsked), 'authorMatch')).toBe(statedPoints);
     });
 
     it('removes them from a pack whose stated range leaves the requested book out', () => {
