@@ -111,7 +111,19 @@ describe('audio metadata round-trip', () => {
     ['mp3', Mp3AudioFormatWriter],
   ] as const)('reads back the edited date despite an older RELEASEDATE tag in %s', async (extension, Writer) => {
     const filePath = join(tempDir, 'date.' + extension);
-    await execFile(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono:d=1', '-metadata', 'releasedate=1998', filePath]);
+    await execFile(ffmpegPath, [
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=44100:cl=mono',
+      '-t',
+      '1',
+      '-metadata',
+      'releasedate=1998',
+      filePath,
+    ]);
     const writer = new Writer(new AudioMetadataEmbedder({ ffmpegPath, ffprobePath, scanReader: 'builtin' }));
     await writer.write(
       filePath,
