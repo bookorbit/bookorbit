@@ -134,6 +134,12 @@ local function parseHttpUrl(value)
     }
 end
 
+local function sameOrigin(first, second)
+    local a, b = parseHttpUrl(first), parseHttpUrl(second)
+    return a ~= nil and b ~= nil
+        and a.scheme == b.scheme and a.host == b.host and a.port == b.port
+end
+
 local function absoluteUrl(base, location)
     if location:match("^https?://") then return location end
     local parsed = parseHttpUrl(base)
@@ -149,19 +155,36 @@ local function absoluteUrl(base, location)
     end
     local origin = parsed.scheme .. "://" .. parsed.authority
     if location:sub(1, 1) == "/" then return origin .. location end
-    local directory = base:match("^(.*)/") or origin
+    local directory = base:gsub("[?#].*$", ""):match("^(.*)/") or origin
     return directory .. "/" .. location
 end
 
-local function safeRequestRedirect(initial_url, current_url, location)
-    if type(location) ~= "string" or location == "" then return nil end
-    local resolved = absoluteUrl(current_url, location:gsub("%s", ""))
-    local initial = parseHttpUrl(initial_url)
+local function apiPath(url)
+    return url:match("^https?://[^/?#]+(/[^?#]*)")
+end
+
+-- Reject ambiguous redirect paths before either transport can forward login
+-- or gateway credentials. Proxies can decode escapes and collapse segments.
+local function withinApiPath(server_url, target_url)
+    local base, path = apiPath(server_url), apiPath(target_url)
+    if not base or not path or path:find("[^%w._~/-]") or path:find("//", 1, true) then return false end
+    for segment in path:gmatch("[^/]+") do
+        if segment == "." or segment == ".." then return false end
+    end
+    return path == base or path:sub(1, #base + 1) == base .. "/"
+end
+
+local function safeRequestRedirect(server_url, current_url, location)
+    if type(location) ~= "string" or location == "" or location:find("[%s%c]") then return nil end
+    local resolved = absoluteUrl(current_url, location)
+    local initial = parseHttpUrl(server_url)
     local current = parseHttpUrl(current_url)
     local target = parseHttpUrl(resolved)
     if not initial or not current or not target or target.host ~= initial.host then return nil end
+    if not withinApiPath(server_url, resolved) then return nil end
     if target.scheme == current.scheme and target.port == current.port then return resolved end
-    if current.scheme == "http" and target.scheme == "https" then return resolved end
+    if current.scheme == "http" and target.scheme == "https"
+            and (target.port == 443 or target.port == current.port) then return resolved end
     return nil
 end
 
@@ -197,6 +220,98 @@ function BookOrbitApi.normalizeServerUrl(input)
     return url
 end
 
+-- Separate deployments can share an origin, so the API path must also match.
+function BookOrbitApi.sameServer(first, second)
+    local a = BookOrbitApi.normalizeServerUrl(first)
+    local b = BookOrbitApi.normalizeServerUrl(second)
+    if not a or not b then return false end
+    if a == b then return true end
+    return sameOrigin(a, b) and apiPath(a) == apiPath(b)
+end
+
+local RESERVED_HEADER_NAMES = {
+    ["accept"] = true,
+    ["accept-encoding"] = true,
+    ["connection"] = true,
+    ["content-length"] = true,
+    ["content-type"] = true,
+    ["host"] = true,
+    ["keep-alive"] = true,
+    ["proxy-authorization"] = true,
+    ["proxy-connection"] = true,
+    ["te"] = true,
+    ["trailer"] = true,
+    ["transfer-encoding"] = true,
+    ["upgrade"] = true,
+    ["x-auth-key"] = true,
+    ["x-auth-user"] = true,
+    ["x-bookorbit-device-id"] = true,
+    ["x-bookorbit-plugin-version"] = true,
+}
+
+local function hasDisallowedControl(value)
+    for index = 1, #value do
+        local byte = value:byte(index)
+        if (byte < 32 and byte ~= 9) or byte == 127 then return true end
+    end
+    return false
+end
+
+function BookOrbitApi.validateCustomHeader(name, value)
+    if type(name) ~= "string" or hasDisallowedControl(name) then
+        return nil, nil, "invalid_name"
+    end
+    local clean_name = util.trim(name)
+    if clean_name == "" or not clean_name:match("^[!#$%%&'*+%-%.^_`|~0-9A-Za-z]+$") then
+        return nil, nil, "invalid_name"
+    end
+    if RESERVED_HEADER_NAMES[clean_name:lower()] then
+        return nil, nil, "reserved_name"
+    end
+    if type(value) ~= "string" or hasDisallowedControl(value) then
+        return nil, nil, "invalid_value"
+    end
+    local clean_value = util.trim(value)
+    if clean_value == "" then
+        return nil, nil, "invalid_value"
+    end
+    return clean_name, clean_value
+end
+
+function BookOrbitApi.findCustomHeader(headers, name)
+    if type(headers) ~= "table" or type(name) ~= "string" then return nil end
+    local wanted = name:lower()
+    for key in pairs(headers) do
+        if type(key) == "string" and key:lower() == wanted then return key end
+    end
+    return nil
+end
+
+function BookOrbitApi.normalizeCustomHeaders(raw, strict)
+    if type(raw) ~= "table" then
+        if strict then return nil end
+        return {}
+    end
+    local out = {}
+    for k, v in pairs(raw) do
+        local name, value
+        if type(k) == "number" and type(v) == "table" then
+            name, value = BookOrbitApi.validateCustomHeader(v.name, v.value)
+        elseif type(k) == "string" then
+            name, value = BookOrbitApi.validateCustomHeader(k, v)
+        end
+        if name and value then
+            local existing = BookOrbitApi.findCustomHeader(out, name)
+            if strict and existing then return nil end
+            if existing and existing ~= name then out[existing] = nil end
+            out[name] = value
+        elseif strict then
+            return nil
+        end
+    end
+    return out
+end
+
 function BookOrbitApi.new(opts)
     opts = opts or {}
     return setmetatable({
@@ -208,6 +323,7 @@ function BookOrbitApi.new(opts)
         plugin_version = opts.plugin_version,
         background_requests = opts.background_requests == true,
         proxy = opts.proxy,
+        custom_headers = BookOrbitApi.normalizeCustomHeaders(opts.custom_headers),
     }, BookOrbitApi)
 end
 
@@ -232,15 +348,21 @@ function BookOrbitApi:getProxy(target_url)
     return nil
 end
 
-local function sendHttpRequest(request)
+local function sendHttpRequest(request, client)
     if not request.url:lower():match("^https://") then
         return http.request(request)
     end
 
     local transport_request = {}
     for key, value in pairs(request) do transport_request[key] = value end
-    if request.proxy then
-        transport_request.create = Proxy.connectSocket(request.proxy)
+    local verify = next(client.custom_headers) ~= nil and sameOrigin(request.url, client.server_url)
+    if verify then
+        for name, value in pairs(client.custom_headers) do
+            transport_request.headers[name] = value
+        end
+    end
+    if request.proxy or verify then
+        transport_request.create = Proxy.connectSocket(request.proxy, verify)
         transport_request.proxy = nil
     end
     -- LuaSocket's global proxy overrides a custom HTTPS socket unless cleared.
@@ -259,24 +381,16 @@ end
 -- Returns decoded_body on success, or nil, err_code, decoded_error_body.
 -- err_code is a number for HTTP errors and a string for transport errors.
 function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
-    local initial_url = self.server_url .. path
+    local current_url = self.server_url .. path
     local request = {
-        url = initial_url,
         method = method,
         redirect = false,
-        headers = {
-            ["accept"] = "application/json",
-            ["x-auth-user"] = self.username,
-            ["x-auth-key"] = self.userkey,
-        },
     }
 
-    for name, value in pairs(extra_headers or {}) do
-        request.headers[name] = value
-    end
-
+    local body_json
     if body then
-        local body_json, encode_err = rapidjson.encode(body, ENCODE_OPTIONS)
+        local encode_err
+        body_json, encode_err = rapidjson.encode(body, ENCODE_OPTIONS)
         if not body_json then
             return nil, "encode_error: " .. tostring(encode_err)
         end
@@ -284,19 +398,30 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
             return nil, "body_too_large"
         end
         request.source = ltn12.source.string(body_json)
-        request.headers["Content-Type"] = "application/json"
-        request.headers["Content-Length"] = #body_json
     end
 
-    local current_url = initial_url
     for redirect_count = 0, MAX_DOWNLOAD_REDIRECTS do
+        local headers = {
+            ["accept"] = "application/json",
+            ["x-auth-user"] = self.username,
+            ["x-auth-key"] = self.userkey,
+        }
+        for name, value in pairs(extra_headers or {}) do
+            headers[name] = value
+        end
+        if body_json then
+            headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = #body_json
+        end
+        request.headers = headers
+
         local sink = {}
         request.url = current_url
         request.sink = ltn12.sink.table(sink)
         request.proxy = self:getProxy(current_url)
 
         socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
-        local code, headers, status = socket.skip(1, sendHttpRequest(request))
+        local code, headers, status = socket.skip(1, sendHttpRequest(request, self))
         socketutil:reset_timeout()
 
         if type(code) ~= "number" then
@@ -310,7 +435,7 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
                 return nil, "too_many_redirects"
             end
             local location = headers and (headers.location or headers.Location)
-            local redirected = safeRequestRedirect(initial_url, current_url, location)
+            local redirected = safeRequestRedirect(self.server_url, current_url, location)
             if not redirected then return nil, "unsafe_redirect" end
             current_url = redirected
         else
@@ -433,8 +558,7 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
         generation = opts.progress_generation,
         total = tonumber(opts.expected_bytes) or 0,
     })
-    local initial_url = self.server_url .. path
-    local current_url = initial_url
+    local current_url = self.server_url .. path
     local total_received = 0
 
     local function fail(out, err)
@@ -484,7 +608,7 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
         socketutil:set_timeout(
             opts.block_timeout or socketutil.FILE_BLOCK_TIMEOUT,
             opts.total_timeout or socketutil.FILE_TOTAL_TIMEOUT)
-        local code, headers, status = socket.skip(1, sendHttpRequest(request))
+        local code, headers, status = socket.skip(1, sendHttpRequest(request, self))
         socketutil:reset_timeout()
 
         if too_large then return fail(out, "response_too_large") end
@@ -499,7 +623,7 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
                 return nil, "too_many_redirects"
             end
             local location = headers and (headers.location or headers.Location)
-            local redirected = safeRequestRedirect(initial_url, current_url, location)
+            local redirected = safeRequestRedirect(self.server_url, current_url, location)
             if not redirected then return nil, "unsafe_redirect" end
             current_url = redirected
         else

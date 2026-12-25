@@ -21,7 +21,7 @@ package.loaded["bookorbit_api"] = {
         return (value:gsub("/+$", "")) .. "/api/v1"
     end,
     new = function(opts)
-        return { auth = function() return auth_result[1], auth_result[2] end, opts = opts }
+        return { auth = function() return auth_result[1], auth_result[2], auth_result[3] end, opts = opts }
     end,
 }
 package.loaded["bookorbit_menu_page"] = {
@@ -71,8 +71,42 @@ assertEqual(page.closed, nil, "a rejected login leaves the page open")
 assertEqual(page.form.error ~= nil, true, "and says why on the page")
 assertEqual(signed_in, nil, "nothing is stored")
 
+-- An unrelated JSON response from a gateway does not count as sign-in.
+auth_result = { { message = "gateway login" } }
+page.on_action(page, { kind = "edit", field = "password" })
+entries[#entries].on_submit("secret")
+assertEqual(page.closed, nil, "gateway JSON leaves the sign-in page open")
+assertEqual(signed_in, nil, "gateway JSON does not commit sign-in")
+assertEqual(page.form.error, "That address is not a BookOrbit server",
+    "gateway JSON reports that it is not a BookOrbit server")
+
+-- BookOrbit's own refusal blames the login; a refusal without BookOrbit's
+-- JSON error blames whatever sits in front of it.
+local GATEWAY = "Something in front of BookOrbit refused the request, such as Cloudflare Access. Check your custom headers."
+local function bookorbitError(status, message)
+    return { statusCode = status, message = message, path = "/api/v1/koreader/users/auth", timestamp = "2026-12-24T15:00:00.000Z" }
+end
+auth_result = { nil, 401, bookorbitError(401, "Invalid credentials") }
+page.on_action(page, { kind = "sign-in" })
+assertEqual(page.form.error:find("username and password were not accepted", 1, true) ~= nil, true,
+    "BookOrbit's 401 reports a wrong login")
+auth_result = { nil, 403, nil }
+page.on_action(page, { kind = "sign-in" })
+assertEqual(page.form.error, GATEWAY, "a gateway's 403 reports the custom headers")
+auth_result = { nil, 403, { statusCode = 403, message = "Forbidden" } }
+page.on_action(page, { kind = "sign-in" })
+assertEqual(page.form.error, GATEWAY, "a gateway's JSON 403 with a statusCode still reports the custom headers")
+auth_result = { nil, 403, nil }
+assertEqual(signed_in, nil, "a gateway refusal does not commit sign-in")
+page.on_action(page, { kind = "test" })
+assertEqual(page.form.test, "failed", "Test does not report a gateway refusal as found")
+assertEqual(page.form.test_message, GATEWAY, "Test points at the custom headers")
+auth_result = { nil, 401, bookorbitError(401, "Missing KOReader credentials") }
+page.on_action(page, { kind = "test" })
+assertEqual(page.form.test, "found", "Test still finds BookOrbit when it refuses an empty login")
+
 -- Editing a field clears the problem; a good password signs in.
-auth_result = { { ok = true } }
+auth_result = { { authorized = "OK", username = "reader" } }
 page.on_action(page, { kind = "edit", field = "password" })
 entries[#entries].on_submit("secret")
 assertEqual(page.form.error, nil, "a new value clears the old problem")

@@ -88,6 +88,7 @@ package.loaded["socket.http"] = {
         last_request_proxy = request.proxy
         table.insert(request_history, {
             url = request.url,
+            headers = request.headers,
             proxy = request.proxy,
             global_proxy = last_global_proxy,
             redirect = request.redirect,
@@ -150,6 +151,17 @@ for _, value in ipairs({ "not a url", "https://", "ftp://bookorbit.example.com",
         "http://host:65536", "https://user:secret@host", "https://host?token=test", "https://host#part" }) do
     assertEqual(BookOrbitApi.normalizeServerUrl(value), nil, "malformed server URL is rejected")
 end
+
+local base = "https://books.example/Library"
+assertEqual(BookOrbitApi.sameServer(base, "https://BOOKS.example:443/Library/api/v1/koreader/"), true,
+    "normalized API paths on the same HTTPS origin match")
+assertEqual(BookOrbitApi.sameServer("http://[::1]:80", "http://[::1]/api/v1"), true, "default HTTP port")
+for _, other in ipairs({ "http://books.example:443/Library", "https://other.example/Library",
+        "https://books.example:8443/Library", "https://books.example/library", "https://books.example" }) do
+    assertEqual(BookOrbitApi.sameServer(base, other), false, "different server or API path")
+end
+assertEqual(BookOrbitApi.sameServer(nil, nil), false, "missing servers never match")
+assertEqual(BookOrbitApi.sameServer("invalid", "invalid"), false, "invalid servers never match")
 
 local decoded, err = BookOrbitApi.decodeResponse({ "" })
 assertEqual(type(decoded), "table", "empty body decodes to table")
@@ -536,6 +548,14 @@ mock_settings.http_proxy_enabled = false
 assertEqual(http_client:getProxy(), nil,
     "G_reader_settings proxy is ignored when disabled")
 
+mock_http_queue = {
+    { code = 301, headers = { location = "https://bookorbit.example.com:9443/api/v1/other" } },
+    { code = 200, body = "{}" },
+}
+local _, port_error = http_client:auth()
+assertEqual(port_error, "unsafe_redirect", "an HTTPS upgrade cannot choose an unrelated port")
+mock_http_queue = nil
+
 -- The moment of a change made by hand goes only to a server that takes it.
 local function sentState(capabilities, version_error)
     require("bookorbit_capabilities").reset()
@@ -556,5 +576,179 @@ assertEqual(sentState({}), "completeniltruenil/1", "an older one gets the change
 assertEqual(sentState(nil, "timeout"), "completeniltruenil/1", "and so does one that did not say")
 
 G_reader_settings = nil
+
+-- Custom HTTP headers tests
+local valid_name, valid_value = BookOrbitApi.validateCustomHeader(" CF-Access-Client-Id ", " abc123 ")
+assertEqual(valid_name, "CF-Access-Client-Id", "validateCustomHeader trims header name")
+assertEqual(valid_value, "abc123", "validateCustomHeader trims header value")
+
+local bad_name, _bad_v, bad_err = BookOrbitApi.validateCustomHeader("x-auth-key", "override")
+assertEqual(bad_name, nil, "reserved header name is rejected")
+assertEqual(bad_err, "reserved_name", "reserved header returns reserved_name error")
+
+local crlf_name, _crlf_v, crlf_err = BookOrbitApi.validateCustomHeader("X-Test", "bad\r\nvalue")
+assertEqual(crlf_name, nil, "CRLF in header value is rejected")
+assertEqual(crlf_err, "invalid_value", "CRLF in header value returns invalid_value")
+
+local padded_crlf, _padded_v, padded_err = BookOrbitApi.validateCustomHeader("X-Test", "\r\nvalue\r\n")
+assertEqual(padded_crlf, nil, "CRLF around a header value is rejected before trimming")
+assertEqual(padded_err, "invalid_value", "trimmed CRLF returns invalid_value")
+
+local newline_name, _newline_v, newline_err = BookOrbitApi.validateCustomHeader("X-Test\r\n", "value")
+assertEqual(newline_name, nil, "CRLF in a header name is rejected before trimming")
+assertEqual(newline_err, "invalid_name", "trimmed header name returns invalid_name")
+
+local control_name, _control_v, control_err = BookOrbitApi.validateCustomHeader("X-Test", "bad\1value")
+assertEqual(control_name, nil, "a control character in a header value is rejected")
+assertEqual(control_err, "invalid_value", "control character returns invalid_value")
+
+for _, reserved in ipairs({ "Connection", "TE", "Keep-Alive", "Proxy-Connection", "Upgrade", "Trailer", "Transfer-Encoding", "Proxy-Authorization", "X-BookOrbit-Device-Id", "X-BookOrbit-Plugin-Version" }) do
+    local reserved_name, _reserved_v, reserved_err = BookOrbitApi.validateCustomHeader(reserved, "value")
+    assertEqual(reserved_name, nil, reserved .. " is reserved")
+    assertEqual(reserved_err, "reserved_name", reserved .. " returns reserved_name")
+end
+
+local normalized_headers = BookOrbitApi.normalizeCustomHeaders{
+    ["CF-Access-Client-Id"] = "client-id-1",
+    ["CF-Access-Client-Secret"] = "client-secret-2",
+    ["x-auth-user"] = "spoof",
+}
+assertEqual(normalized_headers["CF-Access-Client-Id"], "client-id-1", "normalizeCustomHeaders keeps valid header")
+assertEqual(normalized_headers["x-auth-user"], nil, "normalizeCustomHeaders drops reserved header")
+
+local custom_client = BookOrbitApi.new{
+    server_url = "https://bookorbit.example.com/api/v1",
+    username = "reader",
+    userkey = "secret",
+    custom_headers = {
+        ["CF-Access-Client-Id"] = "client-id-1",
+        ["CF-Access-Client-Secret"] = "client-secret-2",
+        ["x-auth-key"] = "spoofed",
+    },
+}
+
+custom_client:auth()
+assertEqual(last_request_headers["CF-Access-Client-Id"], "client-id-1",
+    "requestBlocking attaches custom CF-Access-Client-Id header")
+assertEqual(last_request_headers["CF-Access-Client-Secret"], "client-secret-2",
+    "requestBlocking attaches custom CF-Access-Client-Secret header")
+assertEqual(last_request_headers["x-auth-key"], "secret",
+    "custom_headers cannot override x-auth-key")
+
+local http_custom_client = BookOrbitApi.new{
+    server_url = "http://bookorbit.example.com/api/v1",
+    username = "reader",
+    userkey = "secret",
+    custom_headers = { ["CF-Access-Client-Id"] = "client-id-1" },
+}
+mock_http_body = "{\"ok\":true}"
+mock_http_code = 200
+http_custom_client:auth()
+assertEqual(last_request_headers["CF-Access-Client-Id"], nil,
+    "custom headers are not sent over plain HTTP")
+
+mock_http_queue = {
+    { code = 200, body = "book-bytes", headers = { ["content-length"] = "10" } },
+}
+local tmp_download = os.tmpname()
+local dl_ok, dl_err = custom_client:downloadBlocking("/books/1/download", tmp_download)
+os.remove(tmp_download)
+mock_http_queue = nil
+assertEqual(dl_ok, true, "downloadBlocking succeeds with custom headers")
+assertEqual(dl_err, nil, "downloadBlocking returns no error with custom headers")
+assertEqual(last_request_headers["CF-Access-Client-Id"], "client-id-1",
+    "downloadBlocking attaches custom CF-Access-Client-Id header")
+assertEqual(last_request_headers["CF-Access-Client-Secret"], "client-secret-2",
+    "downloadBlocking attaches custom CF-Access-Client-Secret header")
+assertEqual(last_request_headers["x-auth-key"], "secret",
+    "downloadBlocking preserves x-auth-key")
+
+mock_http_queue = {
+    { code = 301, headers = { location = "https://bookorbit.example.com/api/v1/redirected" } },
+    { code = 200, body = "{\"ok\":true}" },
+}
+local http_custom_client = BookOrbitApi.new{
+    server_url = "http://bookorbit.example.com/api/v1",
+    username = "reader",
+    userkey = "secret",
+    custom_headers = { ["CF-Access-Client-Id"] = "client-id-1" },
+}
+local before_origin_redirect = #request_history
+local upgraded_custom_body, upgraded_custom_err = http_custom_client:auth()
+assertEqual(upgraded_custom_err, nil, "same-host HTTPS upgrade authenticates")
+assertEqual(upgraded_custom_body.ok, true, "same-host HTTPS upgrade decodes the final body")
+assertEqual(request_history[before_origin_redirect + 1].headers["CF-Access-Client-Id"], nil,
+    "custom headers are not sent over plain HTTP")
+assertEqual(request_history[before_origin_redirect + 2].headers["CF-Access-Client-Id"], nil,
+    "custom headers are omitted after an origin-changing redirect")
+mock_http_queue = nil
+
+local scoped = BookOrbitApi.new{
+    server_url = "https://books.example/Library/api/v1",
+    username = "reader",
+    userkey = "key",
+    custom_headers = { ["X-Gate"] = "token" },
+}
+for _, location in ipairs({
+    "/other/api/v1", "/library/api/v1", "/Library/api/v10", "/Library/api/v1/../outside",
+    "/Library/api/v1/%2e%2e/outside", "/Library/api/v1/%252e%252e/outside",
+    "/Library/api/v1/..\\outside", "/Library/api/v1//outside", "../outside",
+    "https://books.example:8443/Library/api/v1", "//books.example/other",
+}) do
+    mock_http_queue = {
+        { code = 302, headers = { location = location } },
+        { code = 200, body = "{}" },
+    }
+    local before = #request_history
+    local _, redirect_error = scoped:auth()
+    assertEqual(redirect_error, "unsafe_redirect", "reject unsafe API redirect to " .. location)
+    assertEqual(#request_history, before + 1, "no second request with credentials")
+end
+for _, location in ipairs({ "/Library/api/v1", "https://BOOKS.example:443/Library/api/v1/next?x=/other",
+        "next", "?refresh=1" }) do
+    mock_http_queue = {
+        { code = 307, headers = { location = location } },
+        { code = 200, body = "{}" },
+    }
+    local _, redirect_error = scoped:auth()
+    assertEqual(redirect_error, nil, "follow a safe API redirect to " .. location)
+    assertEqual(last_request_headers["X-Gate"], "token", "keep gateway credentials within the API")
+    assertEqual(last_request_headers["x-auth-key"], "key", "keep login credentials within the API")
+end
+mock_http_queue = {
+    { code = 302, headers = { location = "/Library/api/v1/file?next=/unrelated/path" } },
+    { code = 302, headers = { location = "sibling" } },
+    { code = 200, body = "{}" },
+}
+scoped:auth()
+assertEqual(last_request_url, "https://books.example/Library/api/v1/sibling", "resolve relative to the path only")
+mock_http_queue = nil
+
+-- Both callers must use the verified socket factory, even with a global proxy.
+local factory_calls = 0
+local expected_proxy
+require("bookorbit_proxy").connectSocket = function(proxy, verify)
+    assertEqual(proxy, expected_proxy, "forward only the configured proxy")
+    assertEqual(verify, true, "require certificate verification for custom headers")
+    factory_calls = factory_calls + 1
+    return function() return nil, "tls_verification_failed" end
+end
+mock_http.request = function(request)
+    assertEqual(request.proxy, nil, "the transport owns the tunnel")
+    return request.create()
+end
+package.loaded["util"].removeFile = os.remove
+for _, via in ipairs({ false, "http://127.0.0.1:3128" }) do
+    expected_proxy = via or nil
+    custom_client.proxy = expected_proxy
+    local _, auth_err = custom_client:auth()
+    assertEqual(auth_err, "tls_verification_failed", "failed verification blocks authentication")
+    local target = os.tmpname()
+    local _, download_err = custom_client:downloadBlocking("/books/1/download", target)
+    os.remove(target)
+    assertEqual(download_err, "tls_verification_failed", "failed verification blocks downloads")
+    assertEqual(io.open(target .. ".part", "rb"), nil, "failed download leaves no partial file")
+end
+assertEqual(factory_calls, 4, "both paths verify on direct and proxied connections")
 
 print("bookorbit_api_test.lua: ok")

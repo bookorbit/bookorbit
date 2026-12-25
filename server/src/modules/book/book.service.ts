@@ -27,6 +27,8 @@ import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { isUniqueViolation } from '../../common/utils/db-error.utils';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
 import { chunk, mapWithConcurrency } from '../../common/utils/batch.utils';
+import { ConcurrencyLimiter } from '../../common/utils/concurrency-limiter';
+import { currentRequestSignal } from '../../common/utils/request-abort.utils';
 import { ratingColumns } from '../../common/utils/rating.utils';
 import type { CawpileInput } from '../../common/utils/cawpile.utils';
 import { SelfWriteRegistry } from '../../common/services/self-write-registry.service';
@@ -185,6 +187,8 @@ type BookQueryExecutionOptions = Partial<SeriesCollapseQueryOptions> & {
   defaultCollectionId?: number;
   /** Who the cards are for. When set, each card lists the linked books this user can see. */
   viewer?: RequestUser;
+  /** The where clause names its books, so the query is cheap and does not wait behind whole listings. */
+  namesBooks?: boolean;
 };
 
 const METADATA_UPDATE_FAILPOINTS = [
@@ -204,6 +208,7 @@ const EXPLICIT_REFRESH_DIRECTIVE: CacheDirective = { policy: 'refresh', allowFal
 const BOOK_ID_QUERY_CHUNK = 1000;
 /** Asked of a letter or category rail to get it whole; real rails hold a few dozen buckets. */
 const JUMP_RAIL_WHOLE_MAX_BUCKETS = 1000;
+const LISTING_CONCURRENCY = 4;
 const JUMP_RAIL_KEY_DIALECT = new PgDialect();
 
 /** Why one book of a bulk run was passed over without being worked on. */
@@ -376,6 +381,12 @@ export class BookService {
   private embeddingRun: Promise<void> | null = null;
   private metadataUpdateFailpoint: MetadataUpdateFailpoint | null = null;
   private readonly activeExportCounts = new Map<number, number>();
+  /**
+   * Shared by every reader's listings and jump rails. Each one sorts the whole matching set, and
+   * scrolling sends them in bursts: left unbounded, one reader takes every pooled connection and
+   * enough database memory to bring it down.
+   */
+  private readonly listingLimiter = new ConcurrencyLimiter(LISTING_CONCURRENCY);
 
   constructor(
     private readonly paths: PathService,
@@ -968,7 +979,7 @@ export class BookService {
         sort,
         pagination: { page: 0, size: uniqueIds.length },
       },
-      { defaultCollectionId: listing?.defaultCollectionId },
+      { defaultCollectionId: listing?.defaultCollectionId, namesBooks: true },
     );
     return {
       rows: page.items,
@@ -1393,7 +1404,7 @@ export class BookService {
         sort: [{ field: 'title', dir: 'asc' }],
         pagination: { page: 0, size: unique.length },
       },
-      { viewer: user },
+      { viewer: user, namesBooks: true },
     );
     const byId = new Map(page.items.map((card) => [card.id, card]));
     return unique.flatMap((id) => byId.get(id) ?? []);
@@ -1425,6 +1436,16 @@ export class BookService {
     const customFieldTypes = await this.resolveCustomSortFieldTypes(query.sort);
     const titleOrder = await this.resolveTitleOrder(userId);
 
+    let queuedMs = 0;
+    const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
+      if (options?.namesBooks) return run();
+      const queuedAt = Date.now();
+      return this.listingLimiter.run(() => {
+        queuedMs = Date.now() - queuedAt;
+        return run();
+      }, currentRequestSignal());
+    };
+
     if (shouldCollapse) {
       const {
         rows,
@@ -1439,18 +1460,20 @@ export class BookService {
         total,
         workTotal,
         bookTotal,
-      } = await this.bookRepo.findCardsCollapsed({
-        where,
-        sort: query.sort,
-        limit: size,
-        offset: page * size,
-        userId,
-        customFieldTypes,
-        titleOrder,
-        ...(options?.defaultCollectionId !== undefined ? { defaultCollectionId: options.defaultCollectionId } : {}),
-        ...(query.randomSeed !== undefined ? { randomSeed: query.randomSeed } : {}),
-        ...(collapseLinked ? { collapseLinked: true } : {}),
-      });
+      } = await inTurn(() =>
+        this.bookRepo.findCardsCollapsed({
+          where,
+          sort: query.sort,
+          limit: size,
+          offset: page * size,
+          userId,
+          customFieldTypes,
+          titleOrder,
+          ...(options?.defaultCollectionId !== undefined ? { defaultCollectionId: options.defaultCollectionId } : {}),
+          ...(query.randomSeed !== undefined ? { randomSeed: query.randomSeed } : {}),
+          ...(collapseLinked ? { collapseLinked: true } : {}),
+        }),
+      );
       // Collapsed rows render BookTableCollapsedSeriesCell which does not display custom metadata.
       const cards = assembleCollapsedBookCards(
         rows,
@@ -1477,7 +1500,7 @@ export class BookService {
       const durationMs = Date.now() - start;
       if (durationMs >= 500) {
         this.logger.warn(
-          `[book.list_query] [end] userId=${userId} page=${page} size=${size} filterCount=${query.filter?.rules?.length ?? 0} sortFields=${query.sort?.length ?? 0} collapseSeries=true collapseLinked=${collapseLinked} resultCount=${result.items.length} durationMs=${durationMs} - slow query`,
+          `[book.list_query] [end] userId=${userId} page=${page} size=${size} filterCount=${query.filter?.rules?.length ?? 0} sortFields=${query.sort?.length ?? 0} collapseSeries=true collapseLinked=${collapseLinked} resultCount=${result.items.length} queuedMs=${queuedMs} durationMs=${durationMs} - slow query`,
         );
       }
       return result;
@@ -1494,11 +1517,13 @@ export class BookService {
     let cardPage: Awaited<ReturnType<BookRepository['findCards']>>;
     if (collapseLinked) {
       const sortByRepresentative = query.sort.some(({ field }) => field === 'lastReadAt');
-      const folded = await this.bookRepo.findCardsLinkCollapsed({ ...cardQuery, ...(sortByRepresentative ? { sortByRepresentative } : {}) });
+      const folded = await inTurn(() =>
+        this.bookRepo.findCardsLinkCollapsed({ ...cardQuery, ...(sortByRepresentative ? { sortByRepresentative } : {}) }),
+      );
       cardPage = folded;
       bookTotal = folded.bookTotal;
     } else {
-      cardPage = await this.bookRepo.findCards(cardQuery);
+      cardPage = await inTurn(() => this.bookRepo.findCards(cardQuery));
     }
     const { rows, authorRows, fileRows, genreRows, tagRows, progressRows, statusRows, narratorRows, seriesMembershipRows, total } = cardPage;
     const bookIds = rows.map((r) => r.id);
@@ -1529,7 +1554,7 @@ export class BookService {
     const durationMs = Date.now() - start;
     if (durationMs >= 500) {
       this.logger.warn(
-        `[book.list_query] [end] userId=${userId} page=${page} size=${size} filterCount=${query.filter?.rules?.length ?? 0} sortFields=${query.sort?.length ?? 0} collapseSeries=false collapseLinked=${collapseLinked} resultCount=${result.items.length} durationMs=${durationMs} - slow query`,
+        `[book.list_query] [end] userId=${userId} page=${page} size=${size} filterCount=${query.filter?.rules?.length ?? 0} sortFields=${query.sort?.length ?? 0} collapseSeries=false collapseLinked=${collapseLinked} resultCount=${result.items.length} queuedMs=${queuedMs} durationMs=${durationMs} - slow query`,
       );
     }
     return result;
@@ -1603,8 +1628,10 @@ export class BookService {
     const strategy = jumpRailStrategyForSort(query.sort);
     if (!strategy) throw new BadRequestException('jump buckets are not available for this sort');
     const titleOrder = await this.resolveTitleOrder(userId);
-    if (!this.jumpBucketsCache || !isCacheableJumpSort(query.sort))
-      return this.computeJumpBuckets(userId, where, query, titleOrder, timeZone, collapseOptions);
+    // Waits its turn with the listings but never on the request's signal: other requests share a cached rail.
+    const compute = (asked: JumpBucketsQuery) =>
+      this.listingLimiter.run(() => this.computeJumpBuckets(userId, where, asked, titleOrder, timeZone, collapseOptions));
+    if (!this.jumpBucketsCache || !isCacheableJumpSort(query.sort)) return compute(query);
 
     const whole = strategy.kind !== 'temporal';
     const asked: JumpBucketsQuery = whole ? { ...query, maxBuckets: JUMP_RAIL_WHOLE_MAX_BUCKETS } : query;
@@ -1615,13 +1642,10 @@ export class BookService {
       timeZone,
       seriesSelectionFilter: collapseOptions ? (collapseOptions.seriesSelectionFilter ?? null) : 'query',
     });
-    const response = await this.jumpBucketsCache.get(userId, key, () =>
-      this.computeJumpBuckets(userId, where, asked, titleOrder, timeZone, collapseOptions),
-    );
+    const response = await this.jumpBucketsCache.get(userId, key, () => compute(asked));
     if (!whole) return response;
     // A rail too long to hold whole came back already thinned, which a second thinning would not reproduce.
-    if (response.buckets.length >= JUMP_RAIL_WHOLE_MAX_BUCKETS)
-      return this.computeJumpBuckets(userId, where, query, titleOrder, timeZone, collapseOptions);
+    if (response.buckets.length >= JUMP_RAIL_WHOLE_MAX_BUCKETS) return compute(query);
     return { ...response, buckets: thinJumpBuckets(response.buckets, query.maxBuckets) };
   }
 

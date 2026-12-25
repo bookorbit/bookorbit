@@ -36,6 +36,26 @@ Inside BookOrbit, the menu button (or a swipe down from the top edge, on any Boo
 4. Optional: customize Home. It is a board of widgets over four pages (Home, Insights, Library, Decor): the first time it opens, pick a starting layout (Reader, Stats or Library), which only changes which of the first three comes first. Hold any widget, or use Customize in the BookOrbit menu, to move, resize, remove and add widgets; changes are kept per screen layout, so portrait and landscape can differ. Settings > Home also changes the starting layout, tile style and BookOrbit interface size (1.0x to 1.2x in 0.05x steps), or resets the board. Interface size scales text, controls, spacing and tap targets together; every screen keeps its device's layout (columns, margins, one or two column pages) at each size. A Home page that runs out of room hides its last widgets until a smaller size, and Edit Home says how many. Want to read and Up next in series need a server that advertises the dashboard-section capability, and A year ago needs a server that sends it; against an older server they show as empty, and Year in reading counts only this device's reading. "Tap Continue reading" (on by default) resumes an on-device book in one tap; hold for its actions. The Decor page holds the picture widgets: a reading buddy that reacts to your reading, the Chapter line (your current book as a metro line, with the time to each chapter; it appears after the book has been opened and closed once on this device), Next badge (needs a server that sends achievements, and achievements turned on), Gathering dust (one never-opened book on this device a day), Pages turned, Tree rings, Glyph of the day, an analog clock and the moon.
 5. Optional: assign "BookOrbit: open", "BookOrbit: this book", "sync this book" or "sync all books" to gestures yourself.
 
+### Behind an access gateway
+
+If your BookOrbit server is behind Cloudflare Access, Pangolin or another zero-trust gateway, open Settings > Account > Custom headers. Pick a preset and fill in its fields, or add your own header names and values. Switching to another server or API path in Account signs you out and clears the previous server’s custom headers. Host names are case-insensitive and HTTPS port 443 can be omitted. The API path is case-sensitive. Headers are only sent over HTTPS, so the server address must start with `https://`. For requests with custom headers, the certificate must match the server name and be trusted by KOReader's CA bundle, including when using an HTTP proxy. Connections without custom headers keep the usual KOReader TLS settings.
+
+To avoid typing tokens on the device, put a `bookorbit_headers.txt` file in KOReader's settings folder. The file must contain one `Name: Value` header pair per line and exactly one `# Server:` line naming the final HTTPS server address. Other lines starting with `#` are ignored. The following example configures Cloudflare Access.
+
+```text
+# Server: https://books.example.com
+CF-Access-Client-Id: your-client-id
+CF-Access-Client-Secret: your-client-secret
+```
+
+Keep the file within 16 KiB and 32 headers. Include both fields of each Cloudflare or Pangolin token, even when updating a saved token. Duplicate names, invalid lines and incomplete tokens leave the entire file in place and the saved headers unchanged.
+
+The file is imported when the plugin starts, or at sign-in when no server is set yet. It replaces any saved headers with the same names, then is deleted after import. If the `# Server:` line is missing, or multiple are present, the file is ignored and left in place. Files for another server are also ignored.
+
+The plugin rejects redirects outside the configured API path, even on the same host. Redirect paths with encoded characters, repeated slashes or dot segments are also rejected. Use the final HTTPS address to avoid redirects.
+
+If the gateway rejects the headers, sign-in says that something in front of BookOrbit refused the request: check the header names and values. Some gateways redirect to their own login page instead, which shows as the server redirecting to an unsafe address. If you see that, the server is probably behind a gateway that needs a service token: create one in the gateway and add its headers as above.
+
 Interface size defaults to 1.05x when no preference is saved. Existing scale choices are preserved.
 
 To add a companion, choose Customize > Add widget > Decor: Reading dog, Reading rabbit, Reading owl, Reading penguin, Reading robot, Reading vampire, Reading dragon, Reading ghost, Reading mimic, Reading mummy, Reading witch, Reading skeleton, Reading candle or Reading alien. The original Reading buddy is the cat. Each companion reacts to reading, idle time, streak milestones, finishing a book and late-night sessions, with six distinct pixel-art poses, in colour on a colour screen and in shades of grey on any other. All support small, medium and large tiles; each widget keeps its selected character when the dashboard is saved.
