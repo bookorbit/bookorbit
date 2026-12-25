@@ -1,3 +1,4 @@
+import { Test } from '@nestjs/testing';
 import { XMLParser } from 'fast-xml-parser';
 
 import { OpdsService } from '../opds.service';
@@ -14,6 +15,7 @@ const OPENSEARCH_NS = 'http://a9.com/-/spec/opensearch/1.1/';
 const ACQ_REL = 'http://opds-spec.org/acquisition';
 const IMAGE_REL = 'http://opds-spec.org/image';
 const THUMBNAIL_REL = 'http://opds-spec.org/image/thumbnail';
+const FACET_REL = 'http://opds-spec.org/facet';
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -122,8 +124,15 @@ function assertNavigationFeed(xml: string, expectedEntryTypes: Record<string, st
 }
 
 describe('OPDS 1.2 conformance', () => {
+  let service: OpdsService;
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({ providers: [OpdsService] }).compile();
+    service = module.get(OpdsService);
+  });
+
   it('generates a conformant root navigation feed', () => {
-    const xml = new OpdsService().generateRootNavigation();
+    const xml = service.generateRootNavigation();
     assertNavigationFeed(xml, {
       'All Books': OPDS_MIME_ACQ,
       'Recent Books': OPDS_MIME_ACQ,
@@ -137,7 +146,7 @@ describe('OPDS 1.2 conformance', () => {
   });
 
   it('generates a conformant libraries navigation feed', () => {
-    const xml = new OpdsService().generateLibrariesNavigation([
+    const xml = service.generateLibrariesNavigation([
       { id: 1, name: 'Fiction', bookCount: 42 },
       { id: 2, name: 'Non-Fiction', bookCount: 13 },
     ]);
@@ -145,27 +154,27 @@ describe('OPDS 1.2 conformance', () => {
   });
 
   it('generates a conformant collections navigation feed', () => {
-    const xml = new OpdsService().generateCollectionsNavigation([{ id: 5, name: 'Favorites', bookCount: 7 }]);
+    const xml = service.generateCollectionsNavigation([{ id: 5, name: 'Favorites', bookCount: 7 }]);
     assertNavigationFeed(xml, { Favorites: OPDS_MIME_ACQ });
   });
 
   it('generates a conformant smart-scopes navigation feed', () => {
-    const xml = new OpdsService().generateSmartScopesNavigation([{ id: 3, name: 'Unread', icon: null }]);
+    const xml = service.generateSmartScopesNavigation([{ id: 3, name: 'Unread', icon: null }]);
     assertNavigationFeed(xml, { Unread: OPDS_MIME_ACQ });
   });
 
   it('generates a conformant authors navigation feed', () => {
-    const xml = new OpdsService().generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }]);
+    const xml = service.generateAuthorsNavigation([{ name: 'Frank Herbert', bookCount: 3 }]);
     assertNavigationFeed(xml, { 'Frank Herbert': OPDS_MIME_ACQ });
   });
 
   it('generates a conformant series navigation feed', () => {
-    const xml = new OpdsService().generateSeriesNavigation([{ id: 42, name: 'The Lord of the Rings', bookCount: 3 }]);
+    const xml = service.generateSeriesNavigation([{ id: 42, name: 'The Lord of the Rings', bookCount: 3 }]);
     assertNavigationFeed(xml, { 'The Lord of the Rings': OPDS_MIME_ACQ });
   });
 
   it('generates a conformant acquisition feed and entry', () => {
-    const xml = new OpdsService().generateAcquisitionFeed(
+    const xml = service.generateAcquisitionFeed(
       'Catalog',
       'urn:bookorbit:catalog',
       [sampleBook()],
@@ -200,7 +209,7 @@ describe('OPDS 1.2 conformance', () => {
   });
 
   it('generates a conformant OpenSearch descriptor', () => {
-    const xml = new OpdsService().generateOpenSearchDescription();
+    const xml = service.generateOpenSearchDescription();
     const description = parser.parse(xml).OpenSearchDescription;
 
     expect(description).toBeDefined();
@@ -210,5 +219,32 @@ describe('OPDS 1.2 conformance', () => {
     const urls = Array.isArray(description.Url) ? description.Url : [description.Url];
     const acquisitionUrl = urls.find((url: Record<string, string>) => url['@_type'] === OPDS_MIME_ACQ);
     expect(acquisitionUrl?.['@_template']).toContain('{searchTerms}');
+  });
+
+  it('generates conformant sort facets on an acquisition feed', () => {
+    const xml = service.generateAcquisitionFeed(
+      'Catalog',
+      'urn:bookorbit:catalog',
+      [sampleBook()],
+      100,
+      2,
+      10,
+      `${BASE}/catalog?page=2&size=10&sort=title_asc`,
+      'test-token',
+      undefined,
+      'title_asc',
+    );
+    const feed = parseFeed(xml);
+
+    assertFeedEssentials(xml, feed);
+    const facetLinks = links(feed).filter((link) => link['@_rel'] === FACET_REL);
+    expect(facetLinks).toHaveLength(10);
+    expect(xml).toContain('xmlns:opds="http://opds-spec.org/2010/catalog"');
+    for (const facet of facetLinks) {
+      expect(facet['@_type']).toBe(OPDS_MIME_ACQ);
+      expect(facet['@_title']).toBeTruthy();
+      expect(facet['@_opds:facetGroup']).toBe('Sort');
+    }
+    expect(facetLinks.filter((link) => link['@_opds:activeFacet'] === 'true')).toHaveLength(1);
   });
 });
