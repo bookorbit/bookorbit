@@ -4,6 +4,7 @@ import { basename, join } from 'path';
 
 import type { BookRequestDownloadRow, BookRequestRow } from '../../../db/schema';
 import { PathService } from '../../path/path.service';
+import { UploadValidatorService } from '../../upload/upload-validator.service';
 import { PathMappingService } from '../download-clients/path-mapping.service';
 import { RequestImportService } from './request-import.service';
 
@@ -99,7 +100,7 @@ async function makeHarness(options: { useHardlinks?: boolean; stagesLocally?: bo
     pathMappings as never,
     dockRepo as never,
     dockIngest as never,
-    { sanitizeFilename: (name: string) => name } as never,
+    new UploadValidatorService(),
     fulfillment as never,
     removal as never,
     audit as never,
@@ -207,6 +208,19 @@ describe('RequestImportService.importDownload', () => {
       [],
     );
     expect(harness.fulfillment.failDownload).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sanitized release name for filing even when the dock path needs a suffix', async () => {
+    const harness = await makeHarness();
+    const source = await makeFile(harness.downloadsPath, 'request-7-Dune:Part-2.epub');
+    const taken = await makeFile(harness.bookDockPath, 'request-7-request-7-Dune_Part-2.epub', 'other import');
+
+    await expect(harness.service.importDownload(download(source))).resolves.toBe(true);
+
+    const absolutePath = join(harness.bookDockPath, 'request-7-request-7-Dune_Part-2-2.epub');
+    expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'request-7-Dune_Part-2.epub', absolutePath }), []);
+    expect(await readFile(absolutePath, 'utf8')).toBe('book');
+    expect(await readFile(taken, 'utf8')).toBe('other import');
   });
 
   it('hardlinks rather than copying, so the torrent keeps seeding from the same bytes', async () => {
@@ -507,6 +521,7 @@ describe('RequestImportService.importDownload', () => {
       await expect(harness.service.importDownload(sabDownload(folder))).resolves.toBe(true);
 
       expect(await readdir(harness.bookDockPath)).toEqual(['request-7-Author-Title.2025.EPUB.epub']);
+      expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'Author-Title.2025.EPUB.epub' }), []);
     });
 
     it('does not reach the list of books to choose from, whose paths still name the real files', async () => {
@@ -716,7 +731,10 @@ describe('RequestImportService.importDownload', () => {
 
       await harness.service.importChosenUnit(7, 11, 1);
 
-      expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'request-7-Small Gods.epub' }), []);
+      expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(
+        expect.objectContaining({ fileName: 'Small Gods.epub', absolutePath: join(harness.bookDockPath, 'request-7-Small Gods.epub') }),
+        [],
+      );
     });
 
     it('refuses an index that is not one of the books on offer', async () => {
@@ -764,7 +782,10 @@ describe('RequestImportService.importDownload', () => {
     await expect(harness.service.importDownload(download(source))).resolves.toBe(true);
 
     expect(harness.dockRepo.createUnit).toHaveBeenCalledTimes(2);
-    expect(harness.dockRepo.createUnit).toHaveBeenLastCalledWith(expect.objectContaining({ fileName: 'request-7-dune-2.epub' }), []);
+    expect(harness.dockRepo.createUnit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fileName: 'dune.epub', absolutePath: join(harness.bookDockPath, 'request-7-dune-2.epub') }),
+      [],
+    );
   });
 
   it('takes the next free name on EEXIST without deleting the file that won the race', async () => {
@@ -801,7 +822,10 @@ describe('RequestImportService.importDownload', () => {
     await makeFile(join(folder, 'Sample'), 'preview.pdf');
 
     await expect(harness.service.importDownload(download(folder))).resolves.toBe(true);
-    expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'request-7-dune.epub', unitDirectory: null }), []);
+    expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(
+      expect.objectContaining({ fileName: 'dune.epub', absolutePath: join(harness.bookDockPath, 'request-7-dune.epub'), unitDirectory: null }),
+      [],
+    );
   });
 
   /** RAR packaging is normal on private trackers, so a broken one must say what is actually wrong. */
@@ -822,7 +846,7 @@ describe('RequestImportService.importDownload', () => {
 
     await expect(harness.service.importDownload(download(folder))).resolves.toBe(true);
 
-    expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'request-7-Dune.epub' }), []);
+    expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'Dune.epub' }), []);
     expect(await readFile(join(harness.bookDockPath, 'request-7-Dune.epub'), 'utf8')).toBe('book bytes');
   });
 
@@ -854,7 +878,7 @@ describe('RequestImportService.importDownload', () => {
 
     await expect(harness.service.importDownload(download(folder))).resolves.toBe(true);
 
-    expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'request-7-Dune.epub' }), []);
+    expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'Dune.epub' }), []);
     expect(await readFile(join(harness.bookDockPath, 'request-7-Dune.epub'), 'utf8')).toBe('book bytes');
   });
 
@@ -882,7 +906,10 @@ describe('RequestImportService.importDownload', () => {
     await writeFile(join(folder, 'Saga 001.cbz'), zipOf([{ name: '01.jpg', contents: 'page' }]));
 
     await expect(harness.service.importDownload(download(folder))).resolves.toBe(true);
-    expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(expect.objectContaining({ fileName: 'request-7-Saga 001.cbz', format: 'cbz' }), []);
+    expect(harness.dockRepo.createUnit).toHaveBeenCalledWith(
+      expect.objectContaining({ fileName: 'Saga 001.cbz', absolutePath: join(harness.bookDockPath, 'request-7-Saga 001.cbz'), format: 'cbz' }),
+      [],
+    );
   });
 
   it('rejects a release with no supported book file', async () => {

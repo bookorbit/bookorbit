@@ -83,6 +83,8 @@ interface PlacedFile {
 /** Null `unitDirectory` is the loose single file the dock has always handled. */
 interface UnitPlacement {
   unitDirectory: string | null;
+  /** The name used for filing. Only the staging path carries the request ID and collision suffix. */
+  primaryFileName: string;
   primaryDestPath: string;
   files: PlacedFile[];
 }
@@ -541,7 +543,7 @@ export class RequestImportService implements OnApplicationBootstrap {
       try {
         const dockRow = await this.dockRepo.createUnit(
           {
-            fileName: basename(placement.primaryDestPath),
+            fileName: placement.primaryFileName,
             absolutePath: placement.primaryDestPath,
             fileSize: size,
             format,
@@ -588,16 +590,22 @@ export class RequestImportService implements OnApplicationBootstrap {
     const requestId = download.requestId;
     if (unit.files.length === 1) {
       const file = unit.files[0]!;
-      const destPath = await this.resolveFreeName(requestId, withoutJobPrefix(basename(file.path), download), { directory: false }, taken);
+      const { destPath, safeName } = await this.resolveFreeName(
+        requestId,
+        withoutJobPrefix(basename(file.path), download),
+        { directory: false },
+        taken,
+      );
       return {
         unitDirectory: null,
+        primaryFileName: safeName,
         primaryDestPath: destPath,
         files: [{ sourcePath: join(root, file.path), destPath, sizeBytes: file.sizeBytes ?? 0, format: file.format, role: file.role, sortOrder: 0 }],
       };
     }
 
     const title = withoutJobPrefix(unit.title ?? basename(unit.primaryPath), download);
-    const unitDirectory = await this.resolveFreeName(requestId, title, { directory: true }, taken);
+    const { destPath: unitDirectory } = await this.resolveFreeName(requestId, title, { directory: true }, taken);
     const kept = download.source === 'upload' ? unit.files : unit.files.filter((file) => !isReleaseJunk(file));
     const names = this.unitDestinationNames(unit, kept, download);
     const files = kept.map((file) => ({
@@ -609,7 +617,8 @@ export class RequestImportService implements OnApplicationBootstrap {
       sortOrder: file.sortOrder,
     }));
 
-    return { unitDirectory, primaryDestPath: join(unitDirectory, names.get(unit.primaryPath)!), files };
+    const primaryDestPath = join(unitDirectory, names.get(unit.primaryPath)!);
+    return { unitDirectory, primaryFileName: basename(primaryDestPath), primaryDestPath, files };
   }
 
   /**
@@ -713,7 +722,12 @@ export class RequestImportService implements OnApplicationBootstrap {
    * A free name here is a snapshot, not a reservation: `claimDestination` is what holds one, and
    * `from` is how it asks for the next candidate after losing a race for this one.
    */
-  private async resolveFreeName(requestId: number, sourceName: string, options: { directory: boolean }, from = 0): Promise<string> {
+  private async resolveFreeName(
+    requestId: number,
+    sourceName: string,
+    options: { directory: boolean },
+    from = 0,
+  ): Promise<{ destPath: string; safeName: string }> {
     const safeName = this.validator.sanitizeFilename(sourceName);
     const ext = options.directory ? '' : extname(safeName);
     const stem = ext ? safeName.slice(0, -ext.length) : safeName;
@@ -725,7 +739,7 @@ export class RequestImportService implements OnApplicationBootstrap {
         exists(candidate),
         options.directory ? this.dockRepo.findByUnitDirectory(candidate) : this.dockRepo.findByAbsolutePath(candidate),
       ]);
-      if (!onDisk && !claimed) return candidate;
+      if (!onDisk && !claimed) return { destPath: candidate, safeName };
     }
 
     throw new Error('Could not find a free destination filename in the Library Dock');
