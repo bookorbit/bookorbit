@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-25 04:17+0000\n"
+"POT-Creation-Date: 2026-12-25 04:32+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -4585,11 +4585,11 @@ msgid "Turn on KOReader's Gestures plugin first: Settings, Taps and gestures."
 msgstr ""
 
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
-msgid "Server address"
+msgid "The address you open BookOrbit at in a browser."
 msgstr ""
 
-#: bookorbit_main_menu.lua bookorbit_signin_page.lua
-msgid "Enter a valid http:// or https:// server address."
+#: bookorbit_main_menu.lua
+msgid "Switching servers signs you out and removes any saved custom headers."
 msgstr ""
 
 #: bookorbit_main_menu.lua
@@ -4597,7 +4597,11 @@ msgid "Changing the server address removes saved custom headers."
 msgstr ""
 
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
-msgid "The address you open BookOrbit at in a browser."
+msgid "Server address"
+msgstr ""
+
+#: bookorbit_main_menu.lua bookorbit_signin_page.lua
+msgid "Enter a valid http:// or https:// server address."
 msgstr ""
 
 #: bookorbit_main_menu.lua

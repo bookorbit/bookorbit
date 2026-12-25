@@ -255,7 +255,7 @@ function BookOrbit:applyProvision()
     end
     local fingerprint = md5(table.concat(fingerprint_parts, "\0"))
     if self.settings.provision_fingerprint ~= fingerprint then
-        if not custom_headers and self.settings.server_url ~= server_url then
+        if not custom_headers and not BookOrbitApi.sameServer(self.settings.server_url, server_url) then
             self:clearCustomHeaders()
         end
         self.settings.server_url = server_url
@@ -294,10 +294,11 @@ end
 -- server address never receives gateway credentials saved for another one.
 function BookOrbit:headersForServer(server_url)
     local target_url = server_url or self.settings.server_url
-    if not target_url or self.settings.custom_headers_server_url ~= target_url then
-        return nil
+    local bound_url = self.settings.custom_headers_server_url
+    if not bound_url or not target_url then return nil end
+    if bound_url == target_url or BookOrbitApi.sameServer(bound_url, target_url) then
+        return self.settings.custom_headers
     end
-    return self.settings.custom_headers
 end
 
 function BookOrbit:adoptUnassignedHeaders(server_url)
@@ -313,7 +314,7 @@ end
 
 local function editableHeaders(settings)
     if settings.server_url then
-        if settings.custom_headers_server_url == settings.server_url then
+        if BookOrbitApi.sameServer(settings.custom_headers_server_url, settings.server_url) then
             return settings.custom_headers
         end
         return nil
@@ -328,7 +329,7 @@ function BookOrbit:readHeadersFile(server_url)
     local text, err = BookOrbitHeadersFile.readText()
     if not text and err ~= "invalid" then return nil, nil, "missing" end
     local destination = BookOrbitHeadersFile.serverUrl(text)
-    if destination and destination ~= server_url then return nil, nil, "wrong_server" end
+    if destination and not BookOrbitApi.sameServer(destination, server_url) then return nil, nil, "wrong_server" end
     local fingerprint = text and md5(text)
     if fingerprint and self.settings.headers_file_fingerprint == fingerprint then
         return nil, fingerprint, "already_imported"
@@ -362,11 +363,7 @@ end
 -- once sign-in succeeds.
 function BookOrbit:headersForSignIn(server_url)
     if not server_url then return nil end
-    local settings = self.settings
-    local base = nil
-    if settings.custom_headers_server_url == server_url then
-        base = settings.custom_headers
-    end
+    local base = self:headersForServer(server_url)
     local file_headers, fingerprint, state = self:readHeadersFile(server_url)
     local file_fingerprint
     if state == "pending" or state == "already_imported" then

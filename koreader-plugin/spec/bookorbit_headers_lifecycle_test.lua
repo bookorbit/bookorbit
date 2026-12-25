@@ -155,6 +155,17 @@ assertEqual(headers_removed, 0, "a file for another server is not removed")
 local mismatch_headers = plugin:headersForSignIn("https://a.example/api/v1")
 assertEqual(mismatch_headers, nil, "sign-in does not send a file for another server")
 
+headers_text = "# Server: https://A.example:443/Library/api/v1/koreader/\nX-Gate: imported\n"
+plugin = newPlugin({ server_url = "https://a.example/Library/api/v1" })
+assertEqual(plugin:headersForSignIn("https://a.example/library/api/v1"), nil, "paths are case-sensitive")
+assertEqual(plugin:headersForSignIn("https://a.example:8443/Library/api/v1"), nil, "ports must match")
+plugin:applyHeadersFile()
+assertEqual(plugin.settings.custom_headers["X-Gate"], "imported", "an explicit default port matches")
+assertEqual(headers_text, nil, "a matching file is consumed")
+local preview = plugin:headersForSignIn("https://A.example:443/Library/api/v1")
+assertEqual(preview["X-Gate"], "imported", "equivalent sign-in addresses share saved headers")
+assertEqual(plugin:headersForServer("https://a.example/other/api/v1"), nil, "headers stay within the API base")
+
 -- A file for this server with no valid header lines is left in place to be corrected.
 headers_text = "# Server: https://a.example/api/v1\nX-Gate = typo\n"
 headers_removed = 0

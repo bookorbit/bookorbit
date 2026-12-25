@@ -643,7 +643,12 @@ end
 
 function MainMenu:applyServerAddress(server_url)
     local previous_server = self.settings.server_url
-    if previous_server ~= server_url then
+    if BookOrbitApi.sameServer(previous_server, server_url) then
+        server_url = previous_server
+    else
+        self.settings.username = nil
+        self.settings.userkey = nil
+        self.pending_headers = nil
         self:clearAccountCaches()
         if previous_server ~= nil then
             self:clearCustomHeaders()
@@ -662,6 +667,12 @@ function MainMenu:setServerAddress(on_done)
     local DialogUI = require("bookorbit_dialog_ui")
     local INK = require("bookorbit_board_metrics").INK
     local current = self.settings.server_url
+    local note = _("The address you open BookOrbit at in a browser.")
+    if hasCredentials(self.settings) then
+        note = _("Switching servers signs you out and removes any saved custom headers.")
+    elseif current and next(self.settings.custom_headers or {}) then
+        note = _("Changing the server address removes saved custom headers.")
+    end
     require("bookorbit_text_entry").open{
         title = _("Server address"),
         value = current and (current:gsub("/api/v1/?$", "")) or "https://",
@@ -672,9 +683,7 @@ function MainMenu:setServerAddress(on_done)
         end,
         below = function(_page, w)
             return {
-                DialogUI.note(w, "info", next(self.settings.custom_headers or {})
-                    and _("Changing the server address removes saved custom headers.")
-                    or _("The address you open BookOrbit at in a browser."), { col = INK.g3 }),
+                DialogUI.note(w, "info", note, { col = INK.g3 }),
                 DialogUI.pillRow(w, {
                     { label = _("Cancel"), kind = "outline", action = { kind = "close" } },
                     { label = _("Save"), icon = "check", action = { kind = "submit" } },
@@ -740,11 +749,12 @@ end
 -- Stores credentials the sign-in page verified.
 function MainMenu:completeSignIn(server_url, username, userkey)
     local previous_server = self.settings.server_url
-    if previous_server ~= server_url or self.settings.username ~= username then
+    local changed = not BookOrbitApi.sameServer(previous_server, server_url)
+    if changed or self.settings.username ~= username then
         self:clearAccountCaches()
     end
-    if previous_server ~= nil and previous_server ~= server_url
-            and self.settings.custom_headers_server_url ~= server_url then
+    if previous_server ~= nil and changed
+            and not BookOrbitApi.sameServer(self.settings.custom_headers_server_url, server_url) then
         self:clearCustomHeaders()
     end
     local has_pending = self.pending_headers and self.pending_headers.server_url == server_url

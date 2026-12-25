@@ -203,6 +203,15 @@ function BookOrbitApi.normalizeServerUrl(input)
     return url
 end
 
+-- Separate deployments can share an origin, so the API path must also match.
+function BookOrbitApi.sameServer(first, second)
+    local a = BookOrbitApi.normalizeServerUrl(first)
+    local b = BookOrbitApi.normalizeServerUrl(second)
+    if not a or not b then return false end
+    if a == b then return true end
+    return sameOrigin(a, b) and a:match("^https?://[^/]+(/.*)$") == b:match("^https?://[^/]+(/.*)$")
+end
+
 local RESERVED_HEADER_NAMES = {
     ["accept"] = true,
     ["accept-encoding"] = true,

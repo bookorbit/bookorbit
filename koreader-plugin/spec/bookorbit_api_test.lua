@@ -152,6 +152,17 @@ for _, value in ipairs({ "not a url", "https://", "ftp://bookorbit.example.com",
     assertEqual(BookOrbitApi.normalizeServerUrl(value), nil, "malformed server URL is rejected")
 end
 
+local base = "https://books.example/Library"
+assertEqual(BookOrbitApi.sameServer(base, "https://BOOKS.example:443/Library/api/v1/koreader/"), true,
+    "normalized API paths on the same HTTPS origin match")
+assertEqual(BookOrbitApi.sameServer("http://[::1]:80", "http://[::1]/api/v1"), true, "default HTTP port")
+for _, other in ipairs({ "http://books.example:443/Library", "https://other.example/Library",
+        "https://books.example:8443/Library", "https://books.example/library", "https://books.example" }) do
+    assertEqual(BookOrbitApi.sameServer(base, other), false, "different server or API path")
+end
+assertEqual(BookOrbitApi.sameServer(nil, nil), false, "missing servers never match")
+assertEqual(BookOrbitApi.sameServer("invalid", "invalid"), false, "invalid servers never match")
+
 local decoded, err = BookOrbitApi.decodeResponse({ "" })
 assertEqual(type(decoded), "table", "empty body decodes to table")
 assertEqual(err, nil, "empty body has no error")
