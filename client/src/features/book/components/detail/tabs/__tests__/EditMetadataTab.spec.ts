@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AuthUser, BookDetail, CoverMedium } from '@bookorbit/types'
+import type { AuthUser, BookDetail, BookDetailFile, CoverMedium } from '@bookorbit/types'
 import { toast } from 'vue-sonner'
 import { api } from '@/lib/api'
 import EditMetadataTab from '../EditMetadataTab.vue'
@@ -101,6 +101,19 @@ function makeBook(overrides: Partial<BookDetail> = {}): BookDetail {
     collections: [],
     ...overrides,
   } as unknown as BookDetail
+}
+
+function makeFile(id: number, format: string, role: string): BookDetailFile {
+  return {
+    id,
+    format,
+    role,
+    sizeBytes: 1,
+    absolutePath: `/books/Dune/Dune.${format}`,
+    createdAt: '2024-01-01T00:00:00.000Z',
+    filename: `Dune.${format}`,
+    durationSeconds: null,
+  }
 }
 
 const IsbnCandidatesPopoverStub = defineComponent({
@@ -652,21 +665,83 @@ describe('EditMetadataTab cover tiles', () => {
   })
 })
 
+describe('EditMetadataTab comic details', () => {
+  const issueNumberInput = '[data-field="comicIssueNumber"] input'
+  const volumeInput = '[data-field="comicVolumeName"] input'
+  let savedBook: BookDetail
+
+  beforeEach(() => {
+    panel.hasPending.value = false
+    panel.pendingMedia.value = []
+    panel.busy.value = false
+    panel.confirm.mockResolvedValue(true)
+    savedBook = makeBook()
+    vi.mocked(api).mockReset()
+    vi.mocked(api).mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') return json({ book: savedBook, write: null, libraryAutoWriteEnabled: false })
+      if (String(url).includes('/metadata-fetch/providers')) return json([])
+      return json({})
+    })
+  })
+
+  it.each(['pdf', 'epub'])('loads and clears existing comic metadata on a %s', async (format) => {
+    const files = [makeFile(1, format, 'primary')]
+    const wrapper = mountTab(makeBook({ files, comicMetadata: { issueNumber: '7', volumeName: 'Signal City', pencillers: ['Mara Chen'] } }))
+    await flushPromises()
+    const issueNumber = wrapper.get<HTMLInputElement>(issueNumberInput)
+    const volume = wrapper.get<HTMLInputElement>(volumeInput)
+    expect(issueNumber.element.value).toBe('7')
+    expect(volume.element.value).toBe('Signal City')
+    const pencillers = wrapper.get('[data-field="comicPencillers"]').getComponent({ name: 'ChipInput' })
+    expect(pencillers.props('modelValue')).toEqual(['Mara Chen'])
+
+    await issueNumber.setValue('')
+    await volume.setValue('')
+    pencillers.vm.$emit('update:modelValue', [])
+    await flushPromises()
+    expect(wrapper.find(issueNumberInput).exists()).toBe(true)
+
+    savedBook = makeBook({ files, comicMetadata: { pencillers: [] } })
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(patchCalls()).toHaveLength(1)
+    const body = JSON.parse(patchCalls()[0]![1]!.body as string)
+    expect(body.metadata).toEqual({ comicMetadata: { issueNumber: null, volumeName: null, pencillers: [] } })
+    await wrapper.setProps({ book: savedBook })
+    expect(wrapper.find(issueNumberInput).exists()).toBe(false)
+  })
+
+  it('shows staged provider metadata before save and hides it after resetting the draft', async () => {
+    const wrapper = mountTab(makeBook({ files: [makeFile(1, 'pdf', 'primary')] }))
+    await flushPromises()
+    expect(wrapper.find(issueNumberInput).exists()).toBe(false)
+    await wrapper.get('[aria-label="common.search"]').trigger('click')
+    const drawer = wrapper.getComponent(MetadataSearchDrawerStub)
+    drawer.vm.$emit('apply', { formPatch: { comicMetadata: { pencillers: ['Mara Chen'] } } })
+    drawer.vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.get('[data-field="comicPencillers"]').getComponent({ name: 'ChipInput' }).props('modelValue')).toEqual(['Mara Chen'])
+    expect(patchCalls()).toHaveLength(0)
+
+    await wrapper.get('[aria-label="common.cancel"]').trigger('click')
+    expect(wrapper.find(issueNumberInput).exists()).toBe(false)
+  })
+
+  it('shows comic details for a comic archive with no stored metadata', async () => {
+    const wrapper = mountTab(makeBook({ files: [makeFile(1, 'cbz', 'primary')] }))
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>(issueNumberInput).element.value).toBe('')
+  })
+
+  it('hides empty comic metadata on an EPUB even if a row was previously saved', async () => {
+    const wrapper = mountTab(makeBook({ files: [makeFile(1, 'epub', 'primary')], comicMetadata: { issueNumber: '', pencillers: [] } }))
+    await flushPromises()
+    expect(wrapper.find(issueNumberInput).exists()).toBe(false)
+  })
+})
+
 describe('EditMetadataTab audiobook fields', () => {
   const AUDIO_FIELDS = ['narrators', 'durationSeconds', 'abridged']
-
-  function makeFile(id: number, format: string, role: string) {
-    return {
-      id,
-      format,
-      role,
-      sizeBytes: 1,
-      absolutePath: `/books/Dune/Dune.${format}`,
-      createdAt: '2024-01-01T00:00:00.000Z',
-      filename: `Dune.${format}`,
-      durationSeconds: null,
-    }
-  }
 
   function renderedAudioFields(wrapper: ReturnType<typeof mountTab>) {
     return AUDIO_FIELDS.filter((field) => wrapper.find(`[data-field="${field}"]`).exists())

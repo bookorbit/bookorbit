@@ -396,8 +396,9 @@ export function useMetadataEditor() {
 
     const comicMetadata: Record<string, unknown> = {}
     for (const [payloadKey, formKey] of Object.entries(COMIC_FIELDS)) {
-      if (JSON.stringify(form[formKey]) !== JSON.stringify(previous[formKey])) {
-        comicMetadata[payloadKey] = form[formKey]
+      const value = form[formKey]
+      if (JSON.stringify(value) !== JSON.stringify(previous[formKey])) {
+        comicMetadata[payloadKey] = value === '' ? null : value
       }
     }
     if (Object.keys(comicMetadata).length > 0) {
