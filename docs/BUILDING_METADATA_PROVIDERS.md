@@ -333,6 +333,7 @@ a match, or `404` when it does not exist.
 | `isbn13`, `isbn10`                   | Or a single `isbn` of either length                                |
 | `pages`                              | Page count                                                         |
 | `duration`                           | Audiobook length in seconds                                        |
+| `abridged`                           | `true` for abridged, `false` for unabridged. Omit if unknown       |
 | `genres`                             | List of names                                                      |
 | `series`                             | `[{ "series": "Earthsea Cycle", "sequence": "1" }]`                |
 | `cover`, `coverWidth`, `coverHeight` | A public `http(s)` image URL, and its size in pixels               |
