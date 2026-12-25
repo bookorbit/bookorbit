@@ -60,8 +60,50 @@ h1 { font-size: 1.5em; }`)
   )
 
   it('leaves other properties alone, including longer names that end in font-size', () => {
-    const css = 'p { font-size-adjust: 0.5; --title-font-size: 12px; line-height: 12px; font: bold 12px serif; }'
+    const css = 'p { font-size-adjust: 0.5; --title-font-size: 12px; line-height: 12px; font-weight: bold; }'
     expect(makePublisherFontSizesScalable(css)).toBe(css)
+  })
+
+  it.each([
+    ['font: 12pt serif;', `font: ${scaled('12pt')} serif;`],
+    ['FONT: oblique 14deg 14pt/1.4 serif', `FONT: oblique 14deg ${scaled('14pt')}/1.4 serif`],
+    ['font : 600 condensed .75in/20px "A; {Font}", serif ! IMPORTANT', `font : 600 condensed ${scaled('.75in')}/20px "A; {Font}", serif ! IMPORTANT`],
+    ['font /* publisher note */ : bold 12px/normal serif', `font /* publisher note */ : bold ${scaled('12px')}/normal serif`],
+    [
+      'font: italic small-caps /* size */ Small "Example", serif',
+      'font: italic small-caps /* size */ var(--bookorbit-font-small, Small) "Example", serif',
+    ],
+  ])('rewrites only the size component of %s', (declaration, expected) => {
+    expect(makePublisherFontSizesScalable(`body { ${declaration} }`)).toBe(`body { ${expected} }`)
+  })
+
+  it.each([
+    '1em/12px serif',
+    '90% small serif',
+    'larger/12pt serif',
+    'caption',
+    'inherit',
+    'var(--book-font)',
+    '12px/var(--height) serif',
+    '12px',
+    '12px no-family()',
+    '12px serif !typo',
+    '-12px serif',
+  ])('preserves the original shorthand value %s', (value) => {
+    const css = `p { font: ${value}; }`
+    expect(makePublisherFontSizesScalable(css)).toBe(css)
+  })
+
+  it('preserves feature queries, comments, strings and custom property values', () => {
+    const css = `/* font: 10pt serif; */
+@supports (font: 12px serif) {
+  p[data-note="font: 10pt serif"] {
+    --fallback: { font: 10pt serif; };
+    content: "font: 10pt serif;";
+    font: 12pt serif;
+  }
+}`
+    expect(makePublisherFontSizesScalable(css)).toBe(css.replace('    font: 12pt serif;', `    font: ${scaled('12pt')} serif;`))
   })
 
   it('does not touch font-size text inside comments or strings', () => {
@@ -72,7 +114,7 @@ p::before { content: "font-size: 12px"; }
   })
 
   it('is idempotent', () => {
-    const once = makePublisherFontSizesScalable('body { font-size: medium } p { font-size: 10pt !important }')
+    const once = makePublisherFontSizesScalable('body { font-size: medium; font: bold 12pt serif } p { font-size: 10pt !important }')
     expect(makePublisherFontSizesScalable(once)).toBe(once)
   })
 
