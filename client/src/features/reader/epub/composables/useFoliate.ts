@@ -6,6 +6,7 @@ import { getSelectionAnchor, useFoliateSelection, type SelectionDetail } from '.
 import { useFoliateInput } from './useFoliateInput'
 import { ensureMediaOverlayActiveClass } from '../../media-overlay/lib/media-overlay-highlight'
 import { scalePublisherFontSizes } from '../lib/publisher-font-sizes'
+import { fixPublisherUnitlessLengths } from '../lib/publisher-unitless-lengths'
 import { markBookAlignment } from '../lib/book-alignment'
 import type { EpubBookInfo, EpubReaderSettings } from '@bookorbit/types'
 
@@ -278,6 +279,7 @@ export function useFoliate(
         applyEpubOpenOptions(book, options)
         shouldRestoreByFraction = isFixedLayoutBook(book)
         isFixedLayout.value = shouldRestoreByFraction
+        fixPublisherUnitlessLengths(book)
         if (!shouldRestoreByFraction) scalePublisherFontSizes(book)
         await view.open(book as never)
       } else {
