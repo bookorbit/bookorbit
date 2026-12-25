@@ -100,6 +100,11 @@ p::before { content: "a; height: 770;"; }
       "p { background: url(it's) } .a { width: 600 } b { content: 'x' }",
       "p { background: url(it's) } .a { width: 600px } b { content: 'x' }",
     ],
+    [
+      'after an escaped url() that contains an apostrophe',
+      "p { background: u\\72l(it's) } .a { width: 600 } b { content: 'x' }",
+      "p { background: u\\72l(it's) } .a { width: 600px } b { content: 'x' }",
+    ],
   ])('fixes a declaration %s', (_position, css, fixed) => {
     expect(addPxToUnitlessLengths(css)).toBe(fixed)
   })
@@ -109,7 +114,25 @@ p::before { content: "a; height: 770;"; }
     expect(addPxToUnitlessLengths(css('600'))).toBe(css('600px'))
   })
 
-  it.each(['url(a\\);width:600;)', 'url( "a);width:600;" )'])('leaves the contents of %s alone', (url) => {
+  it.each(['"', "'"])('fixes a declaration after an unclosed %s string that contains a comment opener', (quote) => {
+    const css = (width: string) => `p { font-family: ${quote}/*\n} .a { width: ${width} }`
+    expect(addPxToUnitlessLengths(css('600'))).toBe(css('600px'))
+  })
+
+  it.each(['"', "'"])('leaves an unclosed %s string at the end of the stylesheet alone', (quote) => {
+    const css = `p::before { content: ${quote}a; width: 600;`
+    expect(addPxToUnitlessLengths(css)).toBe(css)
+  })
+
+  it.each([
+    'url(a\\);width:600;)',
+    'url( "a);width:600;" )',
+    'u\\72l(a;width:600;)',
+    '\\75\\72\\6c(a;width:600;)',
+    '\\000055\\000052\\00004C(a;width:600;)',
+    '\\75 \\72\t\\6C\r\n(a;width:600;)',
+    '\\u\\r\\l(a;width:600;)',
+  ])('leaves the contents of %s alone', (url) => {
     const css = `p { background: ${url} }`
     expect(addPxToUnitlessLengths(css)).toBe(css)
   })
@@ -123,6 +146,8 @@ p::before { content: "a; height: 770;"; }
     ['a comment that repeats a property and a comment opener', `/*${'width/*'.repeat(40_000)}*/`],
     ['an unclosed comment', `a { width: 1px } ${'/* '.repeat(120_000)}`],
     ['an unclosed url()', `a { width: 1px } ${'url('.repeat(120_000)}`],
+    ['an unclosed url() that ends in a backslash', `a { width: 1px } ${"url(a'".repeat(40_000)}\\`],
+    ['an unclosed escaped url() that ends in a backslash', `a { width: 1px } ${"u\\72l(a'".repeat(40_000)}\\`],
     ['a very long number', `a { width: ${'1'.repeat(80_000)}x }`],
   ])('stays fast on %s', (_name, css) => {
     const start = performance.now()
