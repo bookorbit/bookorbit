@@ -9,10 +9,12 @@
 const COMMENT = String.raw`\/\*[^*]*(?:\*+[^/*][^*]*)*(?:\*+\/|\**$)`
 const GAP = String.raw`(?:\s|${COMMENT})*`
 const PROPERTY = '(?:(?:min|max)-)?(?:width|height)|top|right|bottom|left'
-// An unclosed string ends at the line break or the end of the stylesheet, as it does in the browser.
-const STRING = String.raw`"(?:\\(?:\r\n|[\s\S])|[^"\\\n\r\f])*"?|'(?:\\(?:\r\n|[\s\S])|[^'\\\n\r\f])*'?`
-// CSS allows any letter of a function name to be escaped, so `u\72l(` is also `url(`.
+// One whitespace character, even a line break, belongs to the character code before it.
 const ESCAPE_END = String.raw`(?:\r\n|[ \t\n\r\f])?`
+const STRING_ESCAPE = String.raw`\\(?:[0-9a-f]{1,6}${ESCAPE_END}|\r\n|[\s\S])`
+// An unclosed string ends at the line break or the end of the stylesheet, as it does in the browser.
+const STRING = String.raw`"(?:${STRING_ESCAPE}|[^"\\\n\r\f])*"?|'(?:${STRING_ESCAPE}|[^'\\\n\r\f])*'?`
+// CSS allows any letter of a function name to be escaped, so `u\72l(` is also `url(`.
 const URL_NAME =
   String.raw`(?:u|\\(?:u|0{0,4}[57]5${ESCAPE_END}))` +
   String.raw`(?:r|\\(?:r|0{0,4}[57]2${ESCAPE_END}))` +

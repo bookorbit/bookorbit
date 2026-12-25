@@ -119,6 +119,11 @@ p::before { content: "a; height: 770;"; }
     expect(addPxToUnitlessLengths(css('600'))).toBe(css('600px'))
   })
 
+  it.each(['"', "'"])('fixes a declaration after a %s string with a line break ending a character code', (quote) => {
+    const css = (width: string) => `.a { font-family: ${quote}\\31\nx${quote}; width: ${width}; }`
+    expect(addPxToUnitlessLengths(css('600'))).toBe(css('600px'))
+  })
+
   it.each(['"', "'"])('leaves an unclosed %s string at the end of the stylesheet alone', (quote) => {
     const css = `p::before { content: ${quote}a; width: 600;`
     expect(addPxToUnitlessLengths(css)).toBe(css)
@@ -137,8 +142,8 @@ p::before { content: "a; height: 770;"; }
     expect(addPxToUnitlessLengths(css)).toBe(css)
   })
 
-  it.each(['\n', '\r\n'])('leaves a string continued over an escaped line break %j alone', (lineBreak) => {
-    const css = `p::before { content: "a\\${lineBreak}; width: 600;" }`
+  it.each(['\\\n', '\\\r\n', '\\a\n', '\\00201C\r\n'])('leaves a string continued over the escape %j alone', (escape) => {
+    const css = `p::before { content: "a${escape}; width: 600;" }`
     expect(addPxToUnitlessLengths(css)).toBe(css)
   })
 
