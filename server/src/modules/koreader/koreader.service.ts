@@ -1023,7 +1023,7 @@ export function isResetStartPosition(format: string | null | undefined, percenta
     // wherever it happens to be sitting. Paged formats need no such guard, because a page
     // number says exactly where the reader is however short the book.
     if (trimmed) {
-      return /^\/body\/DocFragment\[1\](\/|$)/.test(trimmed) && percentage <= RESET_CONVERGED_PERCENTAGE_FALLBACK;
+      return /^\/body(?:\[1\])?\/DocFragment\[1\](\/|$)/.test(trimmed) && percentage <= RESET_CONVERGED_PERCENTAGE_FALLBACK;
     }
   }
   return percentage <= RESET_CONVERGED_PERCENTAGE_FALLBACK;

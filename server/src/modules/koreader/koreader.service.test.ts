@@ -1006,14 +1006,17 @@ describe('KoreaderService', () => {
       expect(mockBookService.autoUpdateReadStatusForProgress).not.toHaveBeenCalled();
     });
 
-    it('lets a push that reports the start position through, and marks that device converged', async () => {
+    it.each([
+      { progress: '/body/DocFragment[1]/body', percentage: 0.004 },
+      { progress: '/body[1]/DocFragment[1]/body/p[1]/text().0', percentage: 0.01 },
+    ])('accepts a push at $progress and marks the device converged', async ({ progress, percentage }) => {
       mockRepo.resolveBookFileByHash.mockResolvedValue({ id: 10, bookId: 20, libraryId: 1, format: 'epub' });
       mockRepo.getProgressReset.mockResolvedValue(resetAt);
 
       await service.saveProgress(syncUser(7), {
         document: 'doc-hash',
-        percentage: 0.004,
-        progress: '/body/DocFragment[1]/body',
+        percentage,
+        progress,
         device_id: 'device-1',
       });
 
@@ -1114,6 +1117,25 @@ describe('KoreaderService', () => {
       });
 
       expect(mockRepo.upsertReadingProgress).toHaveBeenCalledTimes(1);
+    });
+
+    it('requires the first body, first fragment and low progress for indexed XPointers in bulk sync', async () => {
+      mockRepo.getProgressResetsForFiles.mockResolvedValue(new Map([10, 11, 12, 13].map((id) => [id, resetAt])));
+
+      const result = await service.applyBulkProgress(
+        7,
+        [
+          { bookFile: bookFile(10), percentage: 0, progress: '/body[1]/DocFragment[1]/body' },
+          { bookFile: bookFile(11), percentage: 0.0101, progress: '/body[1]/DocFragment[1]/body' },
+          { bookFile: bookFile(12), percentage: 0, progress: '/body[1]/DocFragment[2]/body' },
+          { bookFile: bookFile(13), percentage: 0, progress: '/body[2]/DocFragment[1]/body' },
+        ],
+        device,
+      );
+
+      expect(result).toEqual({ shared: 1, stale: 0, held: 3 });
+      expect(mockRepo.recordResetConvergence).toHaveBeenCalledExactlyOnceWith(10, 7, device.deviceId);
+      expect(mockRepo.clearProgressReset).not.toHaveBeenCalled();
     });
 
     it('holds swept positions behind a pending reset and reports them separately from stale ones', async () => {
