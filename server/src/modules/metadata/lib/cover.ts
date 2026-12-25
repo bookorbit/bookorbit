@@ -127,6 +127,29 @@ async function inDecodeSlot<T>(convert: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * A policy refusal returns null so callers never retry it in another decoder.
+ * Decode errors propagate to allow recovery from the original media stream.
+ */
+export async function prepareEmbeddedCover(bytes: Buffer): Promise<Buffer | null> {
+  return inDecodeSlot(async () => {
+    try {
+      const clean = withoutPngText(bytes);
+      const image = openCoverImage(clean, 'error');
+      const { format } = await image.metadata();
+      if (format !== 'jpeg' && format !== 'png' && format !== 'gif' && format !== 'webp') {
+        return await image.rotate().jpeg({ quality: 92 }).toBuffer();
+      }
+      // Header inspection alone accepts truncated images.
+      await image.resize(16, 16, { fit: 'inside' }).raw().toBuffer();
+      return clean;
+    } catch (error) {
+      if (error instanceof CoverImageRefusedError || (error instanceof Error && error.message.includes('pixel limit'))) return null;
+      throw error;
+    }
+  });
+}
+
 /** Returns extension based on magic bytes, defaulting to 'jpg'. */
 export function imageExt(bytes: Buffer): string {
   if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';

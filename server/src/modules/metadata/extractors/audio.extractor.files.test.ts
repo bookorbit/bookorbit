@@ -3,7 +3,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-// Most tests only need the in-process reader. Tag recovery tests supply the ffprobe output.
+// These tests cover the in-process reader; without ffprobe, a fallback shows up as a failed read.
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>();
   return {
@@ -12,7 +12,6 @@ vi.mock('child_process', async (importOriginal) => {
   };
 });
 
-import { execFile } from 'child_process';
 import { extractAudioMetadata, probeAudioFile } from './audio.extractor';
 
 const SAMPLE_RATE = 44_100;
@@ -68,24 +67,15 @@ const legacyAlbum = 'Azt meséld el, Pista!';
 const legacyArtist = 'Örkény István';
 const legacyComment = 'Olvasópróba';
 
-function id3v1Tag(): Buffer {
+function id3v1Tag(comment = legacyComment): Buffer {
   const tag = Buffer.alloc(128);
   tag.write('TAGTrack title', 0, 'latin1');
   tag.write(legacyArtist, 33, 'latin1');
   tag.write(legacyAlbum, 63, 'latin1');
   tag.write('1996', 93, 'latin1');
-  tag.write(legacyComment, 97, 'latin1');
+  tag.write(comment, 97, 'latin1');
   tag[127] = 255;
   return tag;
-}
-
-function reportMp3Tags(tags: Record<string, string>) {
-  vi.mocked(execFile).mockImplementationOnce((...args: unknown[]) => {
-    const callback = args.at(-1) as (error: null, result: { stdout: string; stderr: string }) => void;
-    const stdout = JSON.stringify({ format: { format_name: 'mp3', duration: '1.0', tags } });
-    callback(null, { stdout, stderr: '' });
-    return {} as ReturnType<typeof execFile>;
-  });
 }
 
 describe('extractAudioMetadata with real ID3 tags', () => {
@@ -99,16 +89,9 @@ describe('extractAudioMetadata with real ID3 tags', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('repairs damaged ID3v1 text in an extensionless MP3 upload', async () => {
+  it('reads Latin-1 ID3v1 text in an extensionless MP3 upload', async () => {
     const path = join(dir, 'upload');
     await writeFile(path, Buffer.concat([constantBitrateFrames(40), id3v1Tag()]));
-    reportMp3Tags({
-      title: 'Track title',
-      album: 'Azt mes\ufffdld el, Pista!',
-      artist: '\ufffdrk\ufffdny Istv\ufffdn',
-      comment: 'Olvas\ufffdpr\ufffdba',
-      date: '1996',
-    });
 
     expect(await extractAudioMetadata(path)).toMatchObject({
       title: legacyAlbum,
@@ -125,9 +108,65 @@ describe('extractAudioMetadata with real ID3 tags', () => {
     const encodedAlbum = Buffer.concat([Buffer.from([1, 0xff, 0xfe]), Buffer.from(modernAlbum, 'utf16le')]);
     const modernTag = id3Tag([id3Frame('TALB', encodedAlbum)]);
     await writeFile(path, Buffer.concat([modernTag, constantBitrateFrames(40), id3v1Tag()]));
-    reportMp3Tags({ album: modernAlbum });
 
     expect(await extractAudioMetadata(path)).toMatchObject({ title: modernAlbum, authors: [] });
+  });
+
+  it('keeps a current title and excludes stale album, narrator and volume data from the footer', async () => {
+    const path = join(dir, 'legacy-footer.mp3');
+    const tag = id3Tag([id3Frame('TIT2', Buffer.from('\0Current title')), id3Frame('TPE2', Buffer.from('\0Current author'))]);
+    await writeFile(path, Buffer.concat([tag, constantBitrateFrames(40), id3v1Tag('000010DF 00000B5A 00007784')]));
+
+    expect(await extractAudioMetadata(path)).toMatchObject({
+      title: 'Current title',
+      authors: [{ name: 'Current author' }],
+      narrators: [],
+      description: null,
+      publishedYear: null,
+    });
+  });
+
+  it('does not turn identical slash-separated ID3v2.3 credits into narrators', async () => {
+    const path = join(dir, 'people.mp3');
+    const people = Buffer.from('\0First Author/Second Author');
+    const tag = id3Tag([id3Frame('TPE1', people), id3Frame('TPE2', people)]);
+    await writeFile(path, Buffer.concat([tag, constantBitrateFrames(40)]));
+
+    expect(await extractAudioMetadata(path)).toMatchObject({ authors: [{ name: 'First Author' }, { name: 'Second Author' }], narrators: [] });
+  });
+
+  it.each(['description', 'COMMENT', 'Synopsis', 'Lyrics'])('keeps a COMM frame named %s', async (descriptor) => {
+    const path = join(dir, 'described.mp3');
+    const frame = id3Frame('COMM', Buffer.from('\0eng' + descriptor + '\0Book summary'));
+    await writeFile(path, Buffer.concat([id3Tag([frame]), constantBitrateFrames(40)]));
+
+    expect((await extractAudioMetadata(path))?.description).toBe('Book summary');
+  });
+
+  it('ignores application-specific COMM descriptors', async () => {
+    const path = join(dir, 'itunes.mp3');
+    const comment = (descriptor: string, text: string) => id3Frame('COMM', Buffer.from(`\0eng${descriptor}\0${text}`, 'latin1'));
+    const volumeData = ' 000002D4 000002D4 00002E6E 00002E6E 0001A3C4 0001A3C4 00007E2B 00007E2B 00024CA8';
+    const audio = constantBitrateFrames(40);
+
+    await writeFile(path, Buffer.concat([id3Tag([comment('iTunNORM', volumeData), comment('', 'A short blurb')]), audio]));
+    expect((await extractAudioMetadata(path))?.description).toBe('A short blurb');
+
+    await writeFile(path, Buffer.concat([id3Tag([comment('iTunNORM', volumeData)]), audio]));
+    expect(await extractAudioMetadata(path)).toMatchObject({ description: null });
+  });
+
+  it('does not let an ID3v1 comment replace the comment of a newer tag', async () => {
+    const path = join(dir, 'itunes-id3v1.mp3');
+    const comment = (descriptor: string, text: string) => id3Frame('COMM', Buffer.from(`\0eng${descriptor}\0${text}`, 'latin1'));
+    // iTunes also leaves volume levels in the ID3v1 comment.
+    const audio = Buffer.concat([constantBitrateFrames(40), id3v1Tag('000010DF 00000B5A 00007784')]);
+
+    await writeFile(path, Buffer.concat([id3Tag([comment('', 'A short blurb')]), audio]));
+    expect((await extractAudioMetadata(path))?.description).toBe('A short blurb');
+
+    await writeFile(path, Buffer.concat([id3Tag([comment('iTunNORM', ' 000010DF 00000B5A 00007784')]), audio]));
+    expect(await extractAudioMetadata(path)).toMatchObject({ description: null });
   });
 });
 
