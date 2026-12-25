@@ -15,6 +15,7 @@ import {
 } from './profiles-step';
 import { applyReview, reviewGroups } from './review-step';
 import { fakeStepContext, syntheticNames, syntheticText } from './step-context.testing';
+import { storyLexicon } from './story-lexicon';
 import type { StoryProfilesResult } from './story-guide.types';
 
 /** The cabman is Jeff until chapter 3 shows he is Jefferson Hope. */
@@ -218,5 +219,85 @@ describe('profilesAiStep', () => {
   it('chains the lines units in order on the fast slot after the review', () => {
     const step = profilesAiStep();
     expect(step).toMatchObject({ id: 'profiles', slot: 'fast', sequential: true, dependsOn: ['text', 'merge', 'review'] });
+  });
+});
+
+describe('French canonical profile response keys', () => {
+  const french = storyLexicon('fr');
+  const through = { chapter: 1, part: null };
+  const makeRow = (name: string, entity = 0) => ({ entity, name, aliases: [], current: 'Elle attend.', joined: [] });
+  const replyWith = (...profiles: { name: string; profile: string }[]) => JSON.stringify({ profiles });
+  const forms = ['NFC', 'NFD'] as const;
+
+  it.each(forms.flatMap((stored) => forms.map((model) => [stored, model] as const)))(
+    'accepts initial and rewritten profiles with %s rows and %s responses',
+    async (stored, model) => {
+      const row = makeRow('Élodie'.normalize(stored));
+      const name = 'Élodie'.normalize(model);
+      const profile = 'Elle veille au port.';
+      const later = { lexicon: french, visible: [], later: [{ text: 'Épervier', pattern: /Épervier|E\u0301pervier/gu }] };
+      const initial = fakeStepContext({}, () => replyWith({ name, profile }));
+      expect((await writeProfiles(initial, through, '', [row], later)).profiles).toEqual([{ entity: 0, name: row.name, text: profile }]);
+      const rewrite = fakeStepContext({}, (_, index) =>
+        index === 0 ? replyWith({ name: row.name, profile: 'Elle est Épervier.' }) : replyWith({ name, profile }),
+      );
+      expect(await writeProfiles(rewrite, through, '', [row], later)).toEqual({
+        through,
+        profiles: [{ entity: 0, name: row.name, text: profile }],
+        dropped: [],
+        rewritten: 1,
+      });
+    },
+  );
+
+  it('accepts redundant identical answers, rejects conflicting keys and keeps accent distinctions', async () => {
+    const rows = [makeRow('Élodie'), makeRow('Elodie', 1)];
+    const later = { lexicon: french, visible: [], later: [] };
+    const exact = { name: 'Élodie', profile: 'Elle veille au port.' };
+    const equivalent = { name: 'E\u0301lodie', profile: exact.profile };
+    const unaccented = { name: 'Elodie', profile: 'Elle reste en ville.' };
+    const compatible = fakeStepContext({}, () => replyWith(exact, equivalent, unaccented));
+    expect((await writeProfiles(compatible, through, '', rows, later)).profiles.map(({ entity }) => entity)).toEqual([0, 1]);
+    const conflict = { ...equivalent, profile: 'Elle arrive demain.' };
+    for (const answers of [
+      [exact, conflict, exact, unaccented],
+      [conflict, exact, unaccented],
+    ]) {
+      const ctx = fakeStepContext({}, () => replyWith(...answers));
+      expect((await writeProfiles(ctx, through, '', rows, later)).profiles.map(({ entity }) => entity)).toEqual([1]);
+    }
+    const ambiguous = fakeStepContext({}, () => replyWith(exact));
+    expect((await writeProfiles(ambiguous, through, '', [rows[0], makeRow(equivalent.name, 1)], later)).profiles).toEqual([]);
+  });
+
+  it('keeps prior profile state when the reply is missing, invalid, a placeholder or an ambiguous rewrite', async () => {
+    const row = makeRow('E\u0301lodie');
+    const name = 'Élodie';
+    const later = { lexicon: french, visible: [], later: [{ text: 'Épervier', pattern: /Épervier/gu }] };
+    for (const raw of [replyWith(), JSON.stringify({ profiles: [{ name, profile: 42 }] }), replyWith({ name, profile: 'Inconnue' })]) {
+      const ctx = fakeStepContext({}, () => raw);
+      expect(await writeProfiles(ctx, through, '', [row], later)).toEqual({ through, profiles: [], dropped: [], rewritten: 0 });
+    }
+    const invalid = 'Elle est Épervier.';
+    for (const [raw, rejected] of [
+      ['{}', invalid],
+      [replyWith({ name, profile: 'Inconnue' }), 'Inconnue'],
+      [replyWith({ name, profile: 'Elle arrive.' }, { name: row.name, profile: 'Elle repart.' }), invalid],
+    ]) {
+      const ctx = fakeStepContext({}, (_, index) => (index === 0 ? replyWith({ name, profile: invalid }) : raw));
+      expect(await writeProfiles(ctx, through, '', [row], later)).toEqual({
+        through,
+        profiles: [],
+        dropped: [{ entity: 0, name: row.name, text: rejected, reason: 'names-later-entity' }],
+        rewritten: 1,
+      });
+    }
+  });
+
+  it.each(['en', 'es', 'hu'])('keeps the existing %s name key and ignores canonical-only matches', async (language) => {
+    const row = makeRow('E\u0301lodie');
+    const later = { lexicon: storyLexicon(language), visible: [], later: [] };
+    const ctx = fakeStepContext({}, () => replyWith({ name: 'Élodie', profile: 'Elle veille au port.' }));
+    expect((await writeProfiles(ctx, through, '', [row], later)).profiles).toEqual([]);
   });
 });

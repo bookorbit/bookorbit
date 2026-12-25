@@ -146,20 +146,32 @@ export function profilesRequest(chapter: string, rows: readonly ProfilesRow[], l
   };
 }
 
+function profileKey(name: string, lexicon: StoryLexicon): string {
+  const key = nameKey(name);
+  return lexicon.canonicalNameMatches ? lexicon.nameFold(key) : key;
+}
+
 /**
  * The answer's profiles by name key, or null when it has no `profiles` list. A closing brace or
  * bracket left at the end of a profile is dropped: a schema-bound answer once ended one with `}`.
  */
-export function readProfilesAnswer(answer: Record<string, unknown>): Map<string, string> | null {
+export function readProfilesAnswer(answer: Record<string, unknown>, lexicon: StoryLexicon = ENGLISH_STORY_LEXICON): Map<string, string> | null {
   const profiles = answer.profiles;
   if (!Array.isArray(profiles)) return null;
-  return new Map(
-    profiles.flatMap((item: unknown) => {
-      if (item === null || typeof item !== 'object') return [];
-      const { name, profile } = item as Record<string, unknown>;
-      return typeof name === 'string' && typeof profile === 'string' ? [[nameKey(name), profile.replace(/[\s}\]]+$/u, '')] as const] : [];
-    }),
-  );
+  const keyed = new Map<string, string>();
+  const conflicts = new Set<string>();
+  for (const item of profiles as unknown[]) {
+    if (item === null || typeof item !== 'object') continue;
+    const { name, profile } = item as Record<string, unknown>;
+    if (typeof name !== 'string' || typeof profile !== 'string') continue;
+    const key = profileKey(name, lexicon);
+    const value = profile.replace(/[\s}\]]+$/u, '');
+    const prior = keyed.get(key);
+    if (lexicon.canonicalNameMatches && prior !== undefined && prior.trim() !== value.trim()) conflicts.add(key);
+    keyed.set(key, value);
+  }
+  for (const key of conflicts) keyed.delete(key);
+  return keyed;
 }
 
 /** Why a profile fails the checks, with what to tell the model, or null when it passes. */
@@ -207,7 +219,21 @@ export async function writeProfiles(
   const result: StoryProfilesResult = { through, profiles: [], dropped: [], rewritten: 0 };
   if (rows.length === 0) return result;
   const lexicon = later.lexicon ?? ENGLISH_STORY_LEXICON;
-  const answer = await askForJson(ctx, profilesRequest(chapter, rows, lexicon), readProfilesAnswer);
+  const owners = new Map<string, number>();
+  const ambiguous = new Set<string>();
+  if (lexicon.canonicalNameMatches) {
+    for (const row of rows) {
+      const key = profileKey(row.name, lexicon);
+      const owner = owners.get(key);
+      if (owner !== undefined && owner !== row.entity) ambiguous.add(key);
+      owners.set(key, row.entity);
+    }
+  }
+  const lookup = (reply: ReadonlyMap<string, string>, row: ProfilesRow) => {
+    const key = profileKey(row.name, lexicon);
+    return ambiguous.has(key) ? undefined : reply.get(key)?.trim();
+  };
+  const answer = await askForJson(ctx, profilesRequest(chapter, rows, lexicon), (reply) => readProfilesAnswer(reply, lexicon));
   const failed: { row: ProfilesRow; profile: string; detail: string; reason: StoryProfileDropReason }[] = [];
   const written = new Set<number>();
   const accept = (row: ProfilesRow, profile: string) => {
@@ -215,7 +241,7 @@ export async function writeProfiles(
     if (profile !== row.current) result.profiles.push({ entity: row.entity, name: row.name, text: profile });
   };
   for (const row of rows) {
-    const profile = answer.get(nameKey(row.name))?.trim();
+    const profile = lookup(answer, row);
     if (!profile || isPlaceholder(profile, later.lexicon)) continue;
     const problem = profileProblem(profile, later);
     if (problem) failed.push({ row, profile, ...problem });
@@ -226,9 +252,9 @@ export async function writeProfiles(
     result.rewritten = failed.length;
     const reply = await ctx.complete(profilesRewriteRequest(failed, lexicon));
     const parsed = parseJsonReply(reply.text);
-    const rewritten = (parsed && readProfilesAnswer(parsed)) ?? new Map<string, string>();
+    const rewritten = (parsed && readProfilesAnswer(parsed, lexicon)) ?? new Map<string, string>();
     for (const item of failed) {
-      const profile = rewritten.get(nameKey(item.row.name))?.trim();
+      const profile = lookup(rewritten, item.row);
       const problem = profile && !isPlaceholder(profile, later.lexicon) ? profileProblem(profile, later) : null;
       if (profile && !isPlaceholder(profile, later.lexicon) && !problem) accept(item.row, profile);
       else {
@@ -277,7 +303,8 @@ export function profilesAiStep(): AiStep<StoryGuideSubject> {
       const { rows, chapter } = prepare(ctx, unit.id);
       const lexicon = storyLexicon(ctx.subject.text.language);
       const request = profilesRequest(chapter, rows, lexicon);
-      return hashOf('profiles', unit.id, request.system, request.user, profilesRewriteSystem(lexicon), PROFILES_SCHEMA);
+      const inputs = [unit.id, request.system, request.user, profilesRewriteSystem(lexicon), PROFILES_SCHEMA];
+      return lexicon.language === 'fr' ? hashOf('profiles', ...inputs, 'fr-validation-4') : hashOf('profiles', ...inputs);
     },
     async run(ctx, unit) {
       const { unit: profilesUnit, text, merge, rows, chapter } = prepare(ctx, unit.id);

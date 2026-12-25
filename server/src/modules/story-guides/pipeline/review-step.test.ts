@@ -1,3 +1,4 @@
+import type { BookFileTextRow } from '../../../db/schema';
 import { createHash } from 'crypto';
 
 import { AiJobPause, AiUnitSkipped } from '../../ai-jobs/ai-feature';
@@ -17,6 +18,7 @@ import {
   reviewRequests,
 } from './review-step';
 import { passageOrder } from './step-context';
+import { storyLexicon } from './story-lexicon';
 import { fakeStepContext, syntheticNames, syntheticText, type SyntheticEntry } from './step-context.testing';
 import type { StoryMergedEntity } from './story-guide.types';
 
@@ -394,4 +396,42 @@ describe('the saved public-domain review', () => {
       { id: 202, reason: 'honorific' },
     ]);
   });
+});
+
+it('keeps a French title on its own out of a review join even with identical upstream cast entries', async () => {
+  const { text, merge } = book([['Mme. On attend Mme Caron.']], { c1p1: [['Mme'], ['Mme Caron']] });
+  const step = reviewAiStep();
+  const inputs = { text: { book: text }, merge: { book: merge } };
+  const ctx = (language: string) => fakeStepContext(inputs, () => '{"groups":[{"ids":[0,1]}]}', { text: { language } as BookFileTextRow });
+  const unit = { id: 'cast' };
+  const en = ctx('en');
+  const fr = ctx('fr');
+  expect(await step.run(en, unit)).toMatchObject({ cast: [{ members: [0, 1] }] });
+  expect(await step.run(fr, unit)).toMatchObject({ blocked: [{ id: 0, reason: 'honorific' }] });
+  expect(step.fingerprint(fr, unit)).not.toBe(step.fingerprint(en, unit));
+  expect(step.fingerprint(ctx('es'), unit)).toBe(step.fingerprint(en, unit));
+});
+
+it('keeps co-present French characters with distinct surname particles apart when the model joins them', () => {
+  const { text, merge } = book([['Luc de La Perrière retrouve Luc Perrière, son voisin.']], {
+    c1p1: [['Luc de La Perrière'], ['Luc Perrière']],
+  });
+  const result = applyReview(reviewGroups([{ ids: [0, 1] }], merge, text), merge, text, storyLexicon('fr'));
+  expect(result.cast.map((person) => person.members)).toEqual([[0], [1]]);
+  expect(result.blocked).toEqual([{ id: 1, reason: 'another-person' }]);
+});
+
+it('keeps a particle difference conservative in one passage and permits an explicit cross-passage join', () => {
+  const french = storyLexicon('fr');
+  const same = book([['Charles de Montfort signe aussi Charles Montfort.']], { c1p1: [['Charles de Montfort'], ['Charles Montfort']] });
+  const review = applyReview(reviewGroups([{ ids: [0, 1] }], same.merge, same.text), same.merge, same.text, french);
+  expect(review.cast.map(({ members }) => members)).toEqual([[0], [1]]);
+
+  const later = book([['Charles de Montfort cache sa signature.'], ['Charles Montfort montre sa signature : il se nomme Charles de Montfort.']], {
+    c1p1: [['Charles de Montfort']],
+    c2p1: [['Charles Montfort']],
+  });
+  const reveal = applyReview(reviewGroups([{ ids: [0, 1], from: 2 }], later.merge, later.text), later.merge, later.text, french);
+  expect(reveal.cast.map(({ members }) => members)).toEqual([[0, 1]]);
+  expect(reveal.joins).toMatchObject([{ chapter: 2, at: { passage: 'c2p1', offset: 0 } }]);
 });

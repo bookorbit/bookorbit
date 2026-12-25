@@ -1,9 +1,12 @@
+import type { BookFileTextRow } from '../../../db/schema';
 import { createHash } from 'crypto';
 
 import { STORY_GUIDE_TIE_TYPES, storyGuideTieType } from '@bookorbit/types';
 
 import { labReplay } from './lab-replay.testing';
 import { mergeNames } from './merge-step';
+import { toldInFirstPerson } from './names-step';
+import { storyLexicon } from './story-lexicon';
 import { applyReview } from './review-step';
 import { passageOrder } from './step-context';
 import { fakeStepContext, syntheticNames, syntheticText, type SyntheticEntry } from './step-context.testing';
@@ -23,11 +26,17 @@ import {
   type PlacedTie,
 } from './ties-step';
 
-function passage(text: string, entries: readonly SyntheticEntry[], narrator?: string, fill?: FilledNarrator) {
+function passage(
+  text: string,
+  entries: readonly SyntheticEntry[],
+  narrator?: string,
+  fill?: FilledNarrator,
+  lexicon?: ReturnType<typeof storyLexicon>,
+) {
   const book = syntheticText([[text]]);
   const names = syntheticNames(book, { c1p1: entries }, narrator ? { c1p1: narrator } : {});
-  const merge = mergeNames(book.passages, names);
-  const cast = tiesCast(names.get('c1p1')!, text, fill);
+  const merge = mergeNames(book.passages, names, lexicon);
+  const cast = tiesCast(names.get('c1p1')!, text, fill, lexicon);
   return {
     cast,
     merge,
@@ -344,5 +353,82 @@ describe('the saved public-domain ties', () => {
       expect(info.from).toContain(kindOf(relation.a));
       expect(info.to).toContain(kindOf(relation.b));
     }
+  });
+});
+
+it('rejects a French family title as sole evidence without reusing the Spanish result', async () => {
+  const text = syntheticText([['Joël sourit à Tante Irène quand la lampe s’allume.']]);
+  const names = syntheticNames(text, { c1p1: [['Joël'], ['Tante Irène']] });
+  const merge = mergeNames(text.passages, names);
+  const review = applyReview([], merge, text);
+  const inputs = { text: { book: text }, names: Object.fromEntries(names), merge: { book: merge }, review: { cast: review } };
+  const reply = () => JSON.stringify({ relations: [{ a: 'Tante Irène', b: 'Joël', type: 'aunt_or_uncle_of', quote: 'Joël sourit à Tante Irène' }] });
+  const ctx = (language: string) => fakeStepContext(inputs, reply, { text: { language } as BookFileTextRow });
+  const unit = { id: 'c1p1' };
+  const step = tiesAiStep();
+  const es = ctx('es');
+  const fr = ctx('fr');
+  expect(await step.run(es, unit)).toMatchObject({ kept: [{ type: 'aunt_or_uncle_of' }] });
+  expect(await step.run(fr, unit)).toMatchObject({ kept: [], dropped: [{ reason: 'family only by a title' }] });
+  expect(step.fingerprint(fr, unit)).not.toBe(step.fingerprint(es, unit));
+  expect(step.fingerprint(ctx('en'), unit)).toBe(step.fingerprint(es, unit));
+});
+
+describe('French relationship evidence', () => {
+  const french = storyLexicon('fr');
+
+  it.each([
+    ['quote', '🌿 Élodie et Zoé sont sœurs.', 'Élodie et Zoé sont sœurs'],
+    ['paragraph', '🌿 Élodie salua Zoé. Elles étaient sœurs.', 'Elles étaient sœurs'],
+    ['nearby', '🌿 Élodie arriva.\n\nLa porte grince.\n\nZoé rejoint sa sœur.', 'Zoé rejoint sa sœur'],
+  ] as const)('compares canonical names in %s evidence and keeps the raw quote span', (evidence, source, quote) => {
+    const names = [['Élodie'], ['Zoé']] as const;
+    for (const form of ['NFC', 'NFD'] as const) {
+      const other = form === 'NFC' ? 'NFD' : 'NFC';
+      const text = source.replace(/[ÉZ]\p{L}+/gu, (word) => word.normalize(form));
+      const printed = quote.replace(/[ÉZ]\p{L}+/gu, (word) => word.normalize(form));
+      const castNames: SyntheticEntry[] = names.map(([name]) => [name.normalize(other)]);
+      // Build the cast from a passage with the model's spellings, then validate against the original evidence.
+      const mock = passage(
+        source.replace(/[ÉZ]\p{L}+/gu, (word) => word.normalize(other)),
+        castNames,
+        undefined,
+        undefined,
+        french,
+      );
+      const result = checkTies(
+        [tie(castNames[0][0], 'sibling_of', castNames[1][0], printed)],
+        { id: 'c1p1', text },
+        mock.cast,
+        mock.merge.placement.c1p1,
+      );
+      expect(result.dropped).toEqual([]);
+      expect(result.kept).toMatchObject([
+        { aEntity: 0, bEntity: 1, evidence, quote: { passage: 'c1p1', offset: text.indexOf(printed), text: printed } },
+      ]);
+    }
+  });
+
+  it('does not use an unaccented name as evidence for a distinct person', () => {
+    const mock = passage('Élodie et Zoé attendent.', [['Élodie'], ['Zoé']], undefined, undefined, french);
+    const text = 'Elodie et Zoe étaient sœurs.';
+    const result = checkTies(
+      [tie('Élodie', 'sibling_of', 'Zoé', 'Elodie et Zoe étaient sœurs')],
+      { id: 'c1p1', text },
+      mock.cast,
+      mock.merge.placement.c1p1,
+    );
+    expect(result.kept).toEqual([]);
+    expect(result.dropped.map(({ reason }) => reason)).toEqual(['a side is not named near the quote']);
+  });
+
+  it.each(["'", '’'])('grounds first-person ties with the %s elision', (apostrophe) => {
+    const text = `J${apostrophe}aime Zoé. J${apostrophe}habite ici. J${apostrophe}attends. J${apostrophe}accompagne Zoé. J${apostrophe}ignore la suite.`;
+    const { cast, merge } = passage('Élodie et Zoé.', [['Élodie'], ['Zoé']], undefined, undefined, french);
+    const quote = `J${apostrophe}aime Zoé`;
+    expect(toldInFirstPerson(text, french)).toBe(true);
+    const result = checkTies([tie('Élodie', 'friend_of', 'Zoé', quote)], { id: 'c1p1', text }, { ...cast, narrator: 'Élodie' }, merge.placement.c1p1);
+    expect(result.kept).toMatchObject([{ evidence: 'quote' }]);
+    expect(toldInFirstPerson(`Elle se retourne. « ${text} » Elle sourit.`, french)).toBe(false);
   });
 });

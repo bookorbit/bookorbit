@@ -1,3 +1,4 @@
+import type { BookFileTextRow } from '../../../db/schema';
 import { AiUnitSkipped } from '../../ai-jobs/ai-feature';
 import { laterNames, linesUnits } from './lines-step';
 import { mergeNames } from './merge-step';
@@ -246,4 +247,22 @@ describe('summariesAiStep', () => {
     expect(await step.run(ctx(), { id: 'c1' })).toMatchObject({ text: null, dropped: { reason: 'names-later-entity' } });
     expect(await step.run(ctx(), { id: 'c3' })).toMatchObject({ text: 'Jefferson Hope tells Holmes the truth.', dropped: null });
   });
+});
+
+it('repairs a French summary containing a decomposed spelling of a name that appears later', async () => {
+  const text = syntheticText([['Zoé attend au quai.'], ['Églantine arrive avec le courrier.']]);
+  const names = syntheticNames(text, { c1p1: [['Zoé']], c2p1: [['Églantine']] });
+  const merge = mergeNames(text.passages, names);
+  const step = summariesAiStep();
+  const reply = (_request: unknown, index: number) =>
+    JSON.stringify({ summary: index === 0 ? 'Zoé attend E\u0301glantine.' : 'Zoé attend au quai.' });
+  const ctx = (language: string) =>
+    fakeStepContext({ text: { book: text }, merge: { book: merge } }, reply, { text: { language } as BookFileTextRow });
+  const unit = { id: 'c1' };
+  const french = ctx('fr');
+  expect(await step.run(french, unit)).toMatchObject({ text: 'Zoé attend au quai.', dropped: null });
+  expect(french.requests).toHaveLength(2);
+  expect(french.requests.every((request) => request.system.includes(' in French.'))).toBe(true);
+  const fingerprints = ['en', 'es', 'hu', 'fr'].map((language) => step.fingerprint(ctx(language), unit));
+  expect(new Set(fingerprints).size).toBe(4);
 });

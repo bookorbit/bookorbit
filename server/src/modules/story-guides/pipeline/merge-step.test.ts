@@ -1,3 +1,5 @@
+import type { BookFileTextRow } from '../../../db/schema';
+import { storyLexicon } from './story-lexicon';
 import { labReplay } from './lab-replay.testing';
 import { entityKind, mergeAiStep, mergeNames } from './merge-step';
 import { fakeStepContext, syntheticNames, syntheticText, type SyntheticEntry } from './step-context.testing';
@@ -152,4 +154,72 @@ describe('the saved public-domain run', () => {
       ['Jefferson Hope', 1],
     ]);
   });
+});
+
+it('merges canonical French spellings while preserving their spans and keeping different accents distinct', async () => {
+  const decomposed = 'E\u0301milie';
+  const text = syntheticText([['Émilie prend la clef.'], [decomposed + ' sort. Jeanne Coté et Jeanne Côté attendent.']]);
+  const cast = syntheticNames(text, { c1p1: [['Émilie']], c2p1: [[decomposed], ['Jeanne Coté'], ['Jeanne Côté']] });
+  const result = mergeNames(text.passages, cast, storyLexicon('fr'));
+  expect(result.entities.map((entity) => entity.name)).toEqual(['Émilie', 'Jeanne Coté', 'Jeanne Côté']);
+  expect(result.entities[0].names.map(({ at }) => at.text)).toEqual(['Émilie']);
+  expect(result.placement.c2p1[decomposed.toLowerCase()]).toBe(0);
+  expect(cast.get('c2p1')!.entries[0].at[decomposed]).toEqual({ passage: 'c2p1', offset: 0, text: decomposed });
+
+  const step = mergeAiStep();
+  const inputs = { text: { book: text }, names: Object.fromEntries(cast) };
+  const ctx = (language: string) => fakeStepContext(inputs, undefined, { text: { language } as BookFileTextRow });
+  const unit = { id: 'book' };
+  const english = ctx('en');
+  const french = ctx('fr');
+  expect(await step.run(english, unit)).toMatchObject({
+    entities: [{ name: 'Émilie' }, { name: decomposed }, { name: 'Jeanne Coté' }, { name: 'Jeanne Côté' }],
+  });
+  expect(await step.run(french, unit)).toEqual(result);
+  expect(step.fingerprint(french, unit)).not.toBe(step.fingerprint(english, unit));
+  expect(step.fingerprint(ctx('es'), unit)).toBe(step.fingerprint(english, unit));
+});
+
+it.each(['NFC', 'NFD'] as const)('merges through a French alias across canonical spellings with %s first', (form) => {
+  const other = form === 'NFC' ? 'NFD' : 'NFC';
+  const first = 'Étoile'.normalize(form);
+  const alias = 'Étoile'.normalize(other);
+  const text = syntheticText([[`🌟 ${first} sort.`], [`Le Guet, alias ${alias}, salue Etoile.`]]);
+  const names = syntheticNames(text, {
+    c1p1: [[first, [], 'group']],
+    c2p1: [
+      ['Le Guet', [alias], 'group'],
+      ['Etoile', [], 'group'],
+    ],
+  });
+  const result = mergeNames(text.passages, names, storyLexicon('fr'));
+  expect(result.entities.map(({ name, passages }) => [name, passages])).toEqual([
+    [first, ['c1p1', 'c2p1']],
+    ['Etoile', ['c2p1']],
+  ]);
+  expect(result.entities[0].names.map(({ at }) => at)).toEqual([
+    { passage: 'c1p1', offset: text.passages[0].text.indexOf(first), text: first },
+    { passage: 'c2p1', offset: 0, text: 'Le Guet' },
+  ]);
+  expect(result.placement.c2p1[alias.toLowerCase()]).toBe(0);
+  expect(names.get('c2p1')!.entries[0].at[alias]).toEqual({
+    passage: 'c2p1',
+    offset: text.passages[1].text.indexOf(alias),
+    text: alias,
+  });
+});
+
+it('does not join through a canonically shared French alias with two owners', () => {
+  const alternate = 'E\u0301toile';
+  const text = syntheticText([['La Ronde, alias Étoile, arrive.'], [`Le Guet, alias ${alternate}, sort.`], ['Étoile attend.']]);
+  const names = syntheticNames(text, {
+    c1p1: [['La Ronde', ['Étoile'], 'group']],
+    c2p1: [['Le Guet', [alternate], 'group']],
+    c3p1: [['Étoile', [], 'group']],
+  });
+  expect(mergeNames(text.passages, names, storyLexicon('fr')).entities.map(({ name, passages }) => [name, passages])).toEqual([
+    ['La Ronde', ['c1p1']],
+    ['Le Guet', ['c2p1']],
+    ['Étoile', ['c3p1']],
+  ]);
 });
