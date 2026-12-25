@@ -329,6 +329,27 @@ describe('Discover page', () => {
     expect(recent.findAll('[data-testid="discover-card-label"]')[1]!.text()).toBe('Jan 2, 2020')
   })
 
+  it('shows cached releases until a click updates the cover and date on the same card', async () => {
+    const path = '/api/v1/discover/releases'
+    const cached = suggestion('Upcoming', { releaseDate: '2099-01-02' })
+    const coverUrl = '/api/v1/discover/covers/audible/art'
+    routes[path + '?cached=true'] = { suggestions: [cached], outcome: 'ok', partial: false, nextCursor: 'next' }
+    routes[path + '?cursor=next'] = { suggestions: [{ ...cached, coverUrl, releaseDate: '2099-02-03' }], outcome: 'ok', partial: false }
+    const { wrapper } = await open('/discover?tab=soon')
+    const releaseCalls = () => calls().filter(([url]) => url.startsWith(path))
+    expect(releaseCalls()).toEqual([[path + '?cached=true', undefined]])
+    expect(wrapper.find('[data-work-key="upcoming"] img').exists()).toBe(false)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Check more authors')!
+      .trigger('click')
+    await flushPromises()
+    expect(releaseCalls()).toHaveLength(2)
+    expect(wrapper.findAll('[data-work-key="upcoming"]')).toHaveLength(1)
+    expect(wrapper.get('[data-work-key="upcoming"] img').attributes('src')).toBe(coverUrl)
+    expect(wrapper.get('[data-testid="discover-card-label"]').text()).toBe('Feb 3, 2099')
+  })
+
   describe('the Saved count', () => {
     const COUNT = '/api/v1/discover/saved/count'
     const shown = (wrapper: Awaited<ReturnType<typeof open>>['wrapper']) => wrapper.find('[data-testid="discover-saved-count"]')

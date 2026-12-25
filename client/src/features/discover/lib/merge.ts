@@ -11,6 +11,17 @@ function sourceRank(source: string) {
  * server prefers, as they would had both answers arrived together.
  */
 function mergeSuggestion(earlier: DiscoverSuggestion, later: DiscoverSuggestion): DiscoverSuggestion {
+  // A refreshed catalog can correct a cover or release date. The same seeds add no new votes.
+  if (
+    earlier.links.length === 1 &&
+    later.links.length === 1 &&
+    earlier.links[0]?.source === later.links[0]?.source &&
+    earlier.reasons.length > 0 &&
+    earlier.reasons.length === later.reasons.length &&
+    earlier.reasons.every((reason, index) => reason.bookId === later.reasons[index]?.bookId)
+  ) {
+    return later
+  }
   const [primary, secondary] =
     sourceRank(later.links[0]?.source ?? '') < sourceRank(earlier.links[0]?.source ?? '') ? [later, earlier] : [earlier, later]
   const links = [...earlier.links, ...later.links.filter((link) => !earlier.links.some((known) => known.source === link.source))].sort(

@@ -10,8 +10,8 @@ export interface DiscoverySeedBook {
   language?: string | null;
 }
 
-/** `miss`: nothing cached and the request was cache-only. `unavailable`: the site failed. */
-export type DiscoveryLookup = MetadataCandidate[] | 'miss' | 'noMatch' | 'unavailable';
+/** Stale candidates can be shown while their seed stays eligible for the next live check. */
+export type DiscoveryLookup = MetadataCandidate[] | { stale: MetadataCandidate[] } | 'miss' | 'noMatch' | 'unavailable';
 
 export interface DiscoverySourceService {
   readonly source: DiscoverySource;

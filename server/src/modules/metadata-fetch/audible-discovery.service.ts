@@ -151,6 +151,7 @@ export class AudibleDiscoveryService implements OnModuleInit, DiscoverySourceSer
       classifyError: classifyBookProviderError,
     });
     if (result.liveOutcome === 'throttled') this.tracker.record(AUDIBLE, result.retryAfterSeconds);
+    if (result.stale && result.value) return { stale: result.value };
     return result.value ?? (cacheOnly ? 'miss' : 'unavailable');
   }
 

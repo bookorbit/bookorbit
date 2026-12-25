@@ -350,8 +350,8 @@ export class DiscoverService {
   }
 
   /**
-   * Asks each task's site, saved answers first. A site with nothing saved to show asks about a few
-   * seeds live; the rest wait in the cursor for "More". One seed (a book page) is always asked live.
+   * Show saved answers first. A live request can refresh stale releases or, with nothing saved
+   * to show, check a few new seeds. The rest wait in the cursor for "More".
    */
   private async gather(
     tasks: Task[],
@@ -361,47 +361,49 @@ export class DiscoverService {
     const fingerprint = createHash('sha256').update(JSON.stringify(key)).digest('hex').slice(0, 16);
     const [previous, bits] = cursor?.split('.') ?? [];
     if (cursor && previous !== fingerprint) throw new ConflictException('Discovery sources changed');
-    const pending = bits ? Number.parseInt(bits, 16) : (1 << tasks.length) - 1;
-    const remaining = tasks.filter((task) => pending & (1 << task.bit));
+    const mask = bits ? Number.parseInt(bits, 16) : (1 << tasks.length) - 1;
+    const remaining = tasks.filter((task) => mask & (1 << task.bit));
+    const pending = new Set(remaining);
     const sources = [...new Set(tasks.map((task) => task.source))];
     const signal = AbortSignal.timeout(12_000);
-    const found: Array<{ task: Task; candidates: Answer['candidates'] }> = [];
+    const found = new Map<Task, Answer['candidates']>();
     const failures: Task[] = [];
     const collect = async (batch: Task[], cacheOnly: boolean) => {
-      const missing: Task[] = [];
       await Promise.all(
         sources.map(async (source) => {
           const own = batch.filter((task) => task.source === source);
-          const results = await mapWithConcurrency(own, source.concurrency, (task) => task.lookup(cacheOnly, signal));
-          for (const [index, result] of results.entries()) {
-            const task = own[index];
-            if (result === 'miss') missing.push(task);
-            else if (result === 'unavailable') failures.push(task);
-            else if (Array.isArray(result)) found.push({ task, candidates: result });
-          }
+          await mapWithConcurrency(own, source.concurrency, async (task) => {
+            const result = await task.lookup(cacheOnly, signal);
+            if (result === 'miss') return;
+            if (result === 'unavailable') failures.push(task);
+            else if (typeof result === 'object' && !Array.isArray(result)) {
+              found.set(task, result.stale);
+              if (!cacheOnly) failures.push(task);
+            } else {
+              if (Array.isArray(result)) found.set(task, result);
+              pending.delete(task);
+            }
+          });
         }),
       );
-      return missing.sort((a, b) => a.bit - b.bit);
     };
-    let missing = cachedOnly || !(single || cursor) ? await collect(remaining, true) : remaining;
-    const live = (cachedOnly ? [] : sources).flatMap((source) =>
-      found.some(({ task, candidates }) => task.source === source && candidates.length)
-        ? []
-        : missing.filter((task) => task.source === source).slice(0, 3),
-    );
-    if (live.length) {
-      await collect(live, false);
-      missing = missing.filter((task) => !live.includes(task));
+    if (cachedOnly || !(single || cursor)) await collect(remaining, true);
+    if (!cachedOnly) {
+      const live = sources.flatMap((source) => {
+        const hasResults = remaining.some((task) => task.source === source && found.get(task)?.length);
+        return [...pending].filter((task) => task.source === source && (!hasResults || found.has(task))).slice(0, 3);
+      });
+      if (live.length) await collect(live, false);
     }
-    if (!single) missing.push(...failures);
-    const mask = missing.reduce((value, task) => value | (1 << task.bit), 0);
+    const nextMask = single ? 0 : [...pending].reduce((value, task) => value | (1 << task.bit), 0);
     const waits = [...new Set(failures.map((task) => task.source))].flatMap((source) => source.retryAfterSeconds ?? []);
     return {
-      answers: found
-        .sort((a, b) => a.task.bit - b.task.bit)
-        .map(({ task, candidates }) => ({ seed: task.seed, source: task.source.source, candidates })),
+      answers: remaining.flatMap((task) => {
+        const candidates = found.get(task);
+        return candidates ? [{ seed: task.seed, source: task.source.source, candidates }] : [];
+      }),
       failed: failures.length > 0,
-      nextCursor: mask ? fingerprint + '.' + mask.toString(16) : undefined,
+      nextCursor: nextMask ? fingerprint + '.' + nextMask.toString(16) : undefined,
       retryAfterSeconds: waits.length ? Math.min(...waits) : undefined,
     };
   }
