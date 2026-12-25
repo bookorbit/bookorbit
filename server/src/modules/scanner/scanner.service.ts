@@ -315,6 +315,16 @@ function fileStem(absolutePath: string): string {
   return (index > 0 ? name.slice(0, index) : name).toLowerCase();
 }
 
+async function isFileMissingOnDisk(absolutePath: string): Promise<boolean> {
+  try {
+    const fileStat = await stat(absolutePath);
+    return !fileStat.isFile();
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR';
+  }
+}
+
 function hasMetadataSourceChanged(file: RegisteredFile): boolean {
   return file.isNew || file.wasReassigned || file.wasChanged;
 }
@@ -1814,11 +1824,6 @@ export class ScannerService implements OnApplicationBootstrap {
             `[scanner.walk_candidates] [end] libraryId=${libraryId} jobId=${jobId} libraryFolderId=${folder.id} ownedElsewhereCount=${ownedElsewhere.size} - folders inside this one belong to another library folder and are left to it`,
           );
         }
-        let candidates: BookCandidate[] = [];
-        let skippedDirs = new Set<string>();
-        let unchangedDirs = new Set<string>();
-        let dirMtimes = new Map<string, number>();
-
         // Load stored dir mtimes for incremental scanning (unless forced full)
         let knownDirMtimes: Map<string, number> | undefined;
         let scanStateVersion: number | undefined;
@@ -1836,25 +1841,25 @@ export class ScannerService implements OnApplicationBootstrap {
           scanStateVersion = (await this.scannerRepo.clearDirScanState(folder.id).catch(() => null)) ?? undefined;
         }
 
+        let walkResult: WalkResult;
         try {
           const walkLogger = (msg: string) =>
             this.logger.warn(
               `[scanner.walk_candidates] [fail] libraryId=${libraryId} path="${sanitizeLogValue(folder.path)}" error="${sanitizeLogValue(msg)}" - candidate walk warning`,
             );
-          const walkResult: WalkResult =
+          walkResult =
             organizationMode === 'book_per_file'
               ? await findLooseFileCandidates(folder.path, excludePatterns, walkLogger, knownDirMtimes, ownedElsewhere)
               : await findBookCandidates(folder.path, excludePatterns, walkLogger, knownDirMtimes, ownedElsewhere);
-          candidates = walkResult.candidates;
-          skippedDirs = walkResult.skippedDirs;
-          unchangedDirs = walkResult.unchangedDirs;
-          dirMtimes = walkResult.dirMtimes;
         } catch (err) {
           this.logger.warn(
             `[${event}] [fail] libraryId=${libraryId} jobId=${jobId} path="${sanitizeLogValue(folder.path)}" durationMs=${Date.now() - startedAt} errorClass=${err instanceof Error ? err.name : 'Error'} error="${sanitizeLogValue(err instanceof Error ? err.message : String(err))}" - cannot walk folder`,
           );
+          continue;
         }
 
+        const { skippedDirs, unchangedDirs, dirMtimes } = walkResult;
+        let candidates = walkResult.candidates;
         if (allowed) {
           candidates = candidates
             .map((c) => ({
@@ -3031,18 +3036,8 @@ export class ScannerService implements OnApplicationBootstrap {
 
     for (let i = 0; i < files.length; i += MISSING_FILE_STAT_BATCH_SIZE) {
       const batch = files.slice(i, i + MISSING_FILE_STAT_BATCH_SIZE);
-      const missing = await Promise.all(
-        batch.map(async (file) => {
-          try {
-            const fileStat = await stat(file.absolutePath);
-            return !fileStat.isFile();
-          } catch (err) {
-            const code = (err as NodeJS.ErrnoException).code;
-            return code === 'ENOENT' || code === 'ENOTDIR';
-          }
-        }),
-      );
-      if (missing.some((value) => !value)) return false;
+      const missing = await Promise.all(batch.map((file) => isFileMissingOnDisk(file.absolutePath)));
+      if (missing.includes(false)) return false;
     }
 
     return true;
@@ -3052,19 +3047,18 @@ export class ScannerService implements OnApplicationBootstrap {
     if (bookIds.length === 0) return [];
 
     const files = (await this.scannerRepo.findBookFilesByBookIds(bookIds)).filter((file) => file.role === 'content');
-    const presentBookIds = new Set<number>();
+    const missingBookIds = new Set(bookIds);
 
     for (let i = 0; i < files.length; i += MISSING_FILE_STAT_BATCH_SIZE) {
       const batch = files.slice(i, i + MISSING_FILE_STAT_BATCH_SIZE);
       await Promise.all(
         batch.map(async (file) => {
-          const fileStat = await stat(file.absolutePath).catch(() => null);
-          if (fileStat?.isFile()) presentBookIds.add(file.bookId);
+          if (!(await isFileMissingOnDisk(file.absolutePath))) missingBookIds.delete(file.bookId);
         }),
       );
     }
 
-    return bookIds.filter((bookId) => !presentBookIds.has(bookId));
+    return [...missingBookIds];
   }
 
   private async tryTransferMissingBook(

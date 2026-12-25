@@ -453,6 +453,69 @@ describe('library operation gate: deferred scans', () => {
 // ── Missing book detection ────────────────────────────────────────────────────
 
 describe('missing book detection', () => {
+  it.each([
+    ['book_per_folder', 'EIO'],
+    ['book_per_file', 'ETIMEDOUT'],
+  ])('skips reconciliation for a failed %s walk (%s) and scans the next folder', async (organizationMode, code) => {
+    const walk = await vi.importActual<typeof import('./lib/walk')>('./lib/walk');
+    mockFindCandidates.mockImplementation(walk.findBookCandidates);
+    mockFindLooseCandidates.mockImplementation(walk.findLooseFileCandidates);
+    const entry = { name: 'book.epub', isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false } as Dirent;
+    mockReaddir.mockResolvedValueOnce([entry]);
+    const file = makeBookFile({ absolutePath: '/library/book.epub', relPath: 'book.epub' });
+    const book = { id: file.bookId, folderPath: file.absolutePath, status: 'present' };
+    mockStat.mockRejectedValue(Object.assign(new Error(code), { code }));
+    const repo = makeRepo({
+      findLibrarySettings: vi.fn().mockResolvedValue({ organizationMode, readOnly: true }),
+      findLibraryFolders: vi.fn().mockResolvedValue([
+        { id: 1, libraryId: 1, path: '/library' },
+        { id: 2, libraryId: 1, path: '/other' },
+      ]),
+      findBooksByLibraryFolder: vi.fn((id: number) => Promise.resolve(id === 1 ? [book] : [])),
+      findBookFilesByLibraryFolder: vi.fn((id: number) => Promise.resolve(id === 1 ? [file] : [])),
+      findBookFilesByBookIds: vi.fn().mockResolvedValue([file]),
+    });
+
+    const done = awaitScan(repo);
+    const { service } = makeService(repo);
+    await service.startScan(1, 'manual');
+    await done;
+
+    expect(mockStat).toHaveBeenCalledWith(file.absolutePath, { bigint: true });
+    expect(repo.markBooksAsMissing).not.toHaveBeenCalled();
+    expect(repo.findBooksByLibraryFolder).toHaveBeenCalledExactlyOnceWith(2);
+    expect(mockGateway.emitBookMissing).not.toHaveBeenCalled();
+    expect(repo.completeScanJob).toHaveBeenCalledWith(100, expect.objectContaining({ missingCount: 0 }));
+  });
+
+  it.each(['EIO', 'ETIMEDOUT', 'EACCES'])('keeps a book when one content file returns %s while marking confirmed losses', async (code) => {
+    const repo = makeRepo({
+      findBooksByLibraryFolder: vi.fn().mockResolvedValue([
+        { id: 5, folderPath: '/library/Book', status: 'present' },
+        { id: 6, folderPath: '/library/Gone', status: 'present' },
+      ]),
+      findBookFilesByBookIds: vi
+        .fn()
+        .mockResolvedValue([
+          makeBookFile({ id: 10, bookId: 5, absolutePath: '/library/Book/book.epub' }),
+          makeBookFile({ id: 11, bookId: 5, absolutePath: '/library/Book/book.pdf' }),
+          makeBookFile({ id: 12, bookId: 6, absolutePath: '/library/Gone/book.epub' }),
+        ]),
+    });
+    mockStat.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+    mockStat.mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+    mockStat.mockRejectedValueOnce(Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' }));
+
+    const done = awaitScan(repo);
+    const { service } = makeService(repo);
+    await service.startScan(1, 'manual');
+    await done;
+
+    expect(repo.markBooksAsMissing).toHaveBeenCalledExactlyOnceWith([6]);
+    expect(mockGateway.emitBookMissing).toHaveBeenCalledExactlyOnceWith({ libraryId: 1, bookIds: [6] });
+    expect(repo.completeScanJob).toHaveBeenCalledWith(100, expect.objectContaining({ missingCount: 1 }));
+  });
+
   it('marks books as missing when they are in the DB but not found in candidates', async () => {
     const repo = makeRepo({
       findBooksByLibraryFolder: vi.fn().mockResolvedValue([
