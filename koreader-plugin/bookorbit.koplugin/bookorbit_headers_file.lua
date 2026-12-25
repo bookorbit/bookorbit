@@ -132,4 +132,20 @@ function HeadersFile.gateOf(custom_headers)
     return "headers", partials
 end
 
+function HeadersFile.forProvision(raw, server_url)
+    if type(raw) ~= "table" then return nil end
+    if not next(raw) then return {} end
+    if not server_url:match("^https://") then return nil end
+    local count = 0
+    for _ in pairs(raw) do
+        count = count + 1
+        if count > MAX_HEADERS then return nil end
+    end
+    local headers = BookOrbitApi.normalizeCustomHeaders(raw, true)
+    if not headers then return nil end
+    local _, partials = HeadersFile.gateOf(headers)
+    if #partials > 0 then return nil end
+    return headers
+end
+
 return HeadersFile

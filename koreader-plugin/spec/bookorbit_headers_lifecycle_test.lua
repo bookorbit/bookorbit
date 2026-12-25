@@ -252,4 +252,44 @@ assertEqual(plugin.settings.provision_fingerprint,
     md5(table.concat({ "https://a.example/api/v1", "reader", "key", "100", "headers" }, "\0")),
     "an explicitly empty header set differs from an absent field")
 
+local old = { ["X-Gate"] = "saved" }
+plugin = newPlugin({
+    server_url = server, username = "reader", userkey = "old-key",
+    custom_headers = old, custom_headers_server_url = server, provision_fingerprint = "original",
+})
+local oversized = {}
+for index = 1, 33 do oversized["X-" .. index] = "value" end
+for _, invalid in ipairs({
+    { "http://a.example", { ["X-New"] = "value" } },
+    { server, false },
+    { server, { ["X-New"] = "value", ["X-Auth-Key"] = "reserved" } },
+    { server, { ["X-New"] = "value", ["x-new"] = "duplicate" } },
+    { server, { { name = "X-New", value = "value" }, { name = "Bad Name", value = "bad" } } },
+    { server, { ["CF-Access-Client-Id"] = "partial" } },
+    { server, oversized },
+}) do
+    local removed, flushed, warned = provision_removed, flush_count, warnings
+    provision = {
+        server_url = invalid[1], username = "new-user", userkey = "new-key",
+        generated_at = 101, custom_headers = invalid[2],
+    }
+    plugin:applyProvision()
+    assertEqual(plugin.settings.server_url, server, "invalid provision preserves server")
+    assertEqual(plugin.settings.username, "reader", "invalid provision preserves account")
+    assertEqual(plugin.settings.userkey, "old-key", "invalid provision preserves key")
+    assertEqual(plugin.settings.custom_headers, old, "invalid provision preserves saved headers")
+    assertEqual(plugin.settings.provision_fingerprint, "original", "invalid provision stays pending")
+    assertEqual(provision_removed, removed, "invalid provision is left on disk")
+    assertEqual(flush_count, flushed, "invalid provision writes nothing")
+    assertEqual(warnings, warned + 1, "invalid provision warns the user")
+end
+provision.custom_headers = { { name = "X-New", value = "new" } }
+plugin:applyProvision()
+assertEqual(plugin.settings.custom_headers["X-New"], "new", "a corrected list applies")
+provision.server_url = "http://a.example"
+provision.custom_headers = {}
+plugin:applyProvision()
+assertEqual(next(plugin.settings.custom_headers), nil, "explicit clearing works even on HTTP")
+assertEqual(plugin.settings.server_url, "http://a.example/api/v1", "no gateway headers required on HTTP")
+
 print("bookorbit_headers_lifecycle_test.lua: ok")

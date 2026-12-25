@@ -230,13 +230,21 @@ function BookOrbit:applyProvision()
         return
     end
 
-    local has_custom_headers = type(provision.custom_headers) == "table"
-    local custom_headers = has_custom_headers
-        and BookOrbitApi.normalizeCustomHeaders(provision.custom_headers) or nil
+    local custom_headers
+    if provision.custom_headers ~= nil then
+        custom_headers = BookOrbitHeadersFile.forProvision(provision.custom_headers, server_url)
+        if not custom_headers then
+            logger.warn("BookOrbit: invalid custom headers in provision file; settings unchanged")
+            UIManager:nextTick(function()
+                Toast.error(_("Check the HTTPS address and headers in bookorbit_provision.lua. Settings were unchanged."))
+            end)
+            return
+        end
+    end
     local fingerprint_parts = {
         server_url, provision.username, provision.userkey, tostring(provision.generated_at),
     }
-    if has_custom_headers then
+    if custom_headers then
         table.insert(fingerprint_parts, "headers")
         local keys = {}
         for k in pairs(custom_headers) do table.insert(keys, k) end

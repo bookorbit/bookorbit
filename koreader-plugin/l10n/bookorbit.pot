@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-25 03:48+0000\n"
+"POT-Creation-Date: 2026-12-25 04:17+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -113,6 +113,14 @@ msgstr ""
 
 #: bookorbit_activity.lua
 msgid "lifecycle sync could not be saved"
+msgstr ""
+
+#: bookorbit_activity.lua
+msgid "the connection timed out"
+msgstr ""
+
+#: bookorbit_activity.lua
+msgid "the connection closed unexpectedly"
 msgstr ""
 
 #: bookorbit_activity.lua
@@ -5794,6 +5802,10 @@ msgstr ""
 
 #: main.lua
 msgid "Login to BookOrbit"
+msgstr ""
+
+#: main.lua
+msgid "Check the HTTPS address and headers in bookorbit_provision.lua. Settings were unchanged."
 msgstr ""
 
 #: main.lua

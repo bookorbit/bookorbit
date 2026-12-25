@@ -33,11 +33,22 @@ end
 
 local function handshake(conn, host, verify)
     local is_ip = host:find(":", 1, true) or host:match("^%d+%.%d+%.%d+%.%d+$")
-    local tls, err = require("ssl").wrap(conn.sock, {
+    local ssl = require("ssl")
+    local cafile
+    if verify then
+        if type(ssl.get_system_ca) == "function" then
+            cafile = ssl.get_system_ca()
+            if type(cafile) ~= "string" or cafile == "" then return nil, "tls_verification_failed" end
+        else
+            -- Older KOReader builds ship the bundle without the discovery API.
+            cafile = "data/ca-bundle.crt"
+        end
+    end
+    local tls, err = ssl.wrap(conn.sock, {
         protocol = "any",
         options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1" },
         verify = verify and "peer" or "none",
-        cafile = verify and "data/ca-bundle.crt" or nil,
+        cafile = cafile,
         mode = "client",
     })
     if not tls then return nil, err end
@@ -63,7 +74,11 @@ function Tls.wrap(conn, host, verify)
     if verify then host = host:lower():gsub("%.$", "") end
     local ok, connected, err = pcall(handshake, conn, host, verify)
     if ok and connected then return 1 end
-    return nil, verify and "tls_verification_failed" or tostring(err or connected)
+    local reason = tostring(err or connected)
+    if not verify then return nil, reason end
+    if reason == "timeout" or reason == "wantread" or reason == "wantwrite" then return nil, "timeout" end
+    if reason == "closed" then return nil, "closed" end
+    return nil, "tls_verification_failed"
 end
 
 return Tls

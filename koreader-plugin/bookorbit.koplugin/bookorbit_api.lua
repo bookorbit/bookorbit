@@ -261,8 +261,11 @@ function BookOrbitApi.findCustomHeader(headers, name)
     return nil
 end
 
-function BookOrbitApi.normalizeCustomHeaders(raw)
-    if type(raw) ~= "table" then return {} end
+function BookOrbitApi.normalizeCustomHeaders(raw, strict)
+    if type(raw) ~= "table" then
+        if strict then return nil end
+        return {}
+    end
     local out = {}
     for k, v in pairs(raw) do
         local name, value
@@ -273,8 +276,11 @@ function BookOrbitApi.normalizeCustomHeaders(raw)
         end
         if name and value then
             local existing = BookOrbitApi.findCustomHeader(out, name)
+            if strict and existing then return nil end
             if existing and existing ~= name then out[existing] = nil end
             out[name] = value
+        elseif strict then
+            return nil
         end
     end
     return out
