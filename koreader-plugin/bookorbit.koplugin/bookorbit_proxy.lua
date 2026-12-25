@@ -40,10 +40,41 @@ local function readLine(sock, remaining)
     return nil, "proxy_response_too_large"
 end
 
-function Proxy.connectSocket(proxy_url)
+local function connectTunnel(sock, config, tls_host, target_port)
+    local connected, connect_err = sock:connect(config.host, config.port)
+    if not connected then return nil, connect_err end
+    local authority = tls_host:find(":", 1, true)
+        and "[" .. tls_host .. "]:" .. tostring(target_port)
+        or tls_host .. ":" .. tostring(target_port)
+    local sent, send_err = sock:send("CONNECT " .. authority .. " HTTP/1.1\r\nHost: "
+        .. authority .. "\r\n" .. config.authorization .. "\r\n")
+    if not sent then return nil, send_err end
+
+    local status, status_err = readLine(sock, 8192)
+    if not status then return nil, status_err end
+    if status:match("^HTTP/%d+%.%d+%s+(%d%d%d)") ~= "200" then
+        return nil, "proxy_connect_failed"
+    end
+    local header_bytes = #status + 2
+    local headers_complete = false
+    for _ = 1, 64 do
+        local line, line_err = readLine(sock, 8192 - header_bytes)
+        if not line then return nil, line_err end
+        header_bytes = header_bytes + #line + 2
+        if header_bytes > 8192 then return nil, "proxy_response_too_large" end
+        if line == "" then
+            headers_complete = true
+            break
+        end
+    end
+    if not headers_complete then return nil, "proxy_response_too_large" end
+    return 1
+end
+
+function Proxy.connectSocket(proxy_url, verify)
     return function()
         local config = proxyConfig(proxy_url)
-        if not config then error("invalid_http_proxy") end
+        if proxy_url and not config then error("invalid_http_proxy") end
 
         local socket = require("socket")
         local conn = { sock = assert(socket.tcp()) }
@@ -60,56 +91,15 @@ function Proxy.connectSocket(proxy_url)
                     or target_port ~= math.floor(target_port) then
                 return nil, "invalid_https_target"
             end
-            local connected, connect_err = self.sock:connect(config.host, config.port)
-            if not connected then return nil, connect_err end
             local tls_host = host:match("^%[(.*)%]$") or host
-            local authority = tls_host:find(":", 1, true)
-                and "[" .. tls_host .. "]:" .. tostring(target_port)
-                or tls_host .. ":" .. tostring(target_port)
-            local sent, send_err = self.sock:send("CONNECT " .. authority .. " HTTP/1.1\r\nHost: "
-                .. authority .. "\r\n" .. config.authorization .. "\r\n")
-            if not sent then return nil, send_err end
-
-            local status, status_err = readLine(self.sock, 8192)
-            if not status then return nil, status_err end
-            if status:match("^HTTP/%d+%.%d+%s+(%d%d%d)") ~= "200" then
-                return nil, "proxy_connect_failed"
+            local connected, connect_err
+            if config then
+                connected, connect_err = connectTunnel(self.sock, config, tls_host, target_port)
+            else
+                connected, connect_err = self.sock:connect(tls_host, target_port)
             end
-            local header_bytes = #status + 2
-            local headers_complete = false
-            for _ = 1, 64 do
-                local line, line_err = readLine(self.sock, 8192 - header_bytes)
-                if not line then return nil, line_err end
-                header_bytes = header_bytes + #line + 2
-                if header_bytes > 8192 then return nil, "proxy_response_too_large" end
-                if line == "" then
-                    headers_complete = true
-                    break
-                end
-            end
-            if not headers_complete then return nil, "proxy_response_too_large" end
-
-            -- Keep the same TLS policy as KOReader's LuaSec HTTPS transport.
-            local tls, tls_err = require("ssl").wrap(self.sock, {
-                protocol = "any",
-                options = { "all", "no_sslv2", "no_sslv3", "no_tlsv1" },
-                verify = "none",
-                mode = "client",
-            })
-            if not tls then return nil, tls_err end
-            tls:sni(tls_host)
-            tls:settimeout(require("ssl.https").TIMEOUT)
-            self.sock = tls
-            local handshook, handshake_err = tls:dohandshake()
-            if not handshook then return nil, handshake_err end
-            for name, method in pairs(getmetatable(tls).__index) do
-                if type(method) == "function" then
-                    self[name] = function(_, ...)
-                        return method(self.sock, ...)
-                    end
-                end
-            end
-            return 1
+            if not connected then return nil, connect_err end
+            return require("bookorbit_tls").wrap(self, tls_host, verify)
         end
         return conn
     end

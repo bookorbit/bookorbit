@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: bookorbit.koplugin\n"
 "Report-Msgid-Bugs-To: https://github.com/bookorbit/bookorbit/issues\n"
-"POT-Creation-Date: 2026-12-23 04:16+0000\n"
+"POT-Creation-Date: 2026-12-25 04:32+0000\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -113,6 +113,22 @@ msgstr ""
 
 #: bookorbit_activity.lua
 msgid "lifecycle sync could not be saved"
+msgstr ""
+
+#: bookorbit_activity.lua
+msgid "the connection timed out"
+msgstr ""
+
+#: bookorbit_activity.lua
+msgid "the connection closed unexpectedly"
+msgstr ""
+
+#: bookorbit_activity.lua
+msgid "Could not verify the server certificate. Check the server address, certificate and device clock."
+msgstr ""
+
+#: bookorbit_activity.lua
+msgid "the server redirected to an unsafe address"
 msgstr ""
 
 #: bookorbit_activity.lua
@@ -2376,7 +2392,7 @@ msgstr ""
 msgid "Page"
 msgstr ""
 
-#: bookorbit_catalog_board.lua
+#: bookorbit_catalog_board.lua bookorbit_settings_page.lua
 msgid "Remove"
 msgstr ""
 
@@ -3620,7 +3636,7 @@ msgstr ""
 msgid "Not downloaded"
 msgstr ""
 
-#: bookorbit_detail_data.lua
+#: bookorbit_detail_data.lua bookorbit_settings_page.lua
 msgid "None"
 msgstr ""
 
@@ -3939,7 +3955,7 @@ msgid "Technical details"
 msgstr ""
 
 #: bookorbit_dialog_ui.lua bookorbit_download_sheet.lua bookorbit_main_menu.lua
-#: bookorbit_signin_page.lua
+#: bookorbit_settings_page.lua bookorbit_signin_page.lua
 msgid "Cancel"
 msgstr ""
 
@@ -4053,6 +4069,7 @@ msgid "Saved as .%1 in %2"
 msgstr ""
 
 #: bookorbit_download_sheet.lua bookorbit_main_menu.lua
+#: bookorbit_settings_page.lua
 msgid "Save"
 msgstr ""
 
@@ -4568,15 +4585,23 @@ msgid "Turn on KOReader's Gestures plugin first: Settings, Taps and gestures."
 msgstr ""
 
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
+msgid "The address you open BookOrbit at in a browser."
+msgstr ""
+
+#: bookorbit_main_menu.lua
+msgid "Switching servers signs you out and removes any saved custom headers."
+msgstr ""
+
+#: bookorbit_main_menu.lua
+msgid "Changing the server address removes saved custom headers."
+msgstr ""
+
+#: bookorbit_main_menu.lua bookorbit_signin_page.lua
 msgid "Server address"
 msgstr ""
 
 #: bookorbit_main_menu.lua bookorbit_signin_page.lua
 msgid "Enter a valid http:// or https:// server address."
-msgstr ""
-
-#: bookorbit_main_menu.lua bookorbit_signin_page.lua
-msgid "The address you open BookOrbit at in a browser."
 msgstr ""
 
 #: bookorbit_main_menu.lua
@@ -4809,6 +4834,10 @@ msgstr ""
 
 #: bookorbit_settings_page.lua
 msgid "Downloads"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Custom headers"
 msgstr ""
 
 #: bookorbit_settings_page.lua
@@ -5050,6 +5079,52 @@ msgid "Books you download from BookOrbit are saved here. KOReader uses the same 
 msgstr ""
 
 #: bookorbit_settings_page.lua
+msgid "Send no extra headers"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Cloudflare Access"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Service token Client ID and secret"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Client ID"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Client secret"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Access token ID and token"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Pangolin"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Token ID"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Token"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Your own header names and values"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "%1 header"
+msgid_plural "%1 headers"
+msgstr[0] ""
+msgstr[1] ""
+
+#: bookorbit_settings_page.lua
 msgid "Not set"
 msgstr ""
 
@@ -5067,6 +5142,31 @@ msgstr ""
 
 #: bookorbit_settings_page.lua
 msgid "This device stops syncing until you sign in again"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Custom headers are only sent to an HTTPS server. Change the server address to start with https:// to add them."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Add header"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "e.g. CF-Access-Client-Id: your-token"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "%1 is set without %2. Sent as custom headers; check they are correct."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Sent only to the configured server over HTTPS."
+msgstr ""
+
+#. TRANSLATORS: %1 is the file path and %2 is the required server directive.
+#: bookorbit_settings_page.lua
+msgid "Or copy headers to %1. Start with %2 using the final HTTPS address, then one Name: Value per line. The file is deleted after import."
 msgstr ""
 
 #: bookorbit_settings_page.lua bookorbit_status_page.lua
@@ -5123,6 +5223,58 @@ msgstr ""
 
 #: bookorbit_settings_page.lua
 msgid "Your pages and tile style go back to how they started."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Saved headers are removed from this device."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Turn off the access gate?"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Saved headers are replaced by this gate's fields."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Use %1?"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Add custom header"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Header name and value"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "That header is managed by BookOrbit."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Enter a non-empty header value."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Enter as Name: Value (for example CF-Access-Client-Id: token)."
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Format: Header-Name: value"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Saved %1"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Header value"
+msgstr ""
+
+#: bookorbit_settings_page.lua
+msgid "Removed %1"
 msgstr ""
 
 #: bookorbit_settings_page.lua
@@ -5246,6 +5398,10 @@ msgid "Next"
 msgstr ""
 
 #: bookorbit_signin_page.lua
+msgid "Something in front of BookOrbit refused the request, such as Cloudflare Access. Check your custom headers."
+msgstr ""
+
+#: bookorbit_signin_page.lua
 msgid "Type the server's address first"
 msgstr ""
 
@@ -5254,11 +5410,11 @@ msgid "Looking for BookOrbit…"
 msgstr ""
 
 #: bookorbit_signin_page.lua
-msgid "Could not reach it: %1"
+msgid "That address is not a BookOrbit server"
 msgstr ""
 
 #: bookorbit_signin_page.lua
-msgid "That address is not a BookOrbit server"
+msgid "Could not reach it: %1"
 msgstr ""
 
 #: bookorbit_signin_page.lua
@@ -5653,7 +5809,15 @@ msgid "Login to BookOrbit"
 msgstr ""
 
 #: main.lua
+msgid "Check the HTTPS address and headers in bookorbit_provision.lua. Settings were unchanged."
+msgstr ""
+
+#: main.lua
 msgid "BookOrbit is set up as %1"
+msgstr ""
+
+#: main.lua
+msgid "Check bookorbit_headers.txt. No headers were imported."
 msgstr ""
 
 #: main.lua
