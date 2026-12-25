@@ -297,6 +297,13 @@ end
 provision.custom_headers = { { name = "X-New", value = "new" } }
 plugin:applyProvision()
 assertEqual(plugin.settings.custom_headers["X-New"], "new", "a corrected list applies")
+provision.server_url = "https://A.example:443"
+provision.custom_headers = nil
+provision.userkey = "rotated"
+plugin:applyProvision()
+assertEqual(plugin.settings.server_url, server, "equivalent provisioning keeps the original sync file")
+assertEqual(plugin.settings.userkey, "rotated", "equivalent provisioning updates the key")
+assertEqual(plugin:headersForServer()["X-New"], "new", "equivalent provisioning keeps the headers")
 provision.server_url = "http://a.example"
 provision.custom_headers = {}
 plugin:applyProvision()

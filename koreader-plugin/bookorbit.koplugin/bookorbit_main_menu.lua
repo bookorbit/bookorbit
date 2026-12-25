@@ -761,7 +761,8 @@ function MainMenu:completeSignIn(server_url, username, userkey)
     if not has_pending and self.adoptUnassignedHeaders then
         self:adoptUnassignedHeaders(server_url)
     end
-    self.settings.server_url = server_url
+    -- Sync files use the stored URL verbatim. The preview belongs to the attempted URL.
+    self.settings.server_url = changed and server_url or previous_server
     self.settings.username = username
     self.settings.userkey = userkey
     if self.commitHeadersForServer then self:commitHeadersForServer(server_url) end

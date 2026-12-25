@@ -548,6 +548,14 @@ mock_settings.http_proxy_enabled = false
 assertEqual(http_client:getProxy(), nil,
     "G_reader_settings proxy is ignored when disabled")
 
+mock_http_queue = {
+    { code = 301, headers = { location = "https://bookorbit.example.com:9443/api/v1/other" } },
+    { code = 200, body = "{}" },
+}
+local _, port_error = http_client:auth()
+assertEqual(port_error, "unsafe_redirect", "an HTTPS upgrade cannot choose an unrelated port")
+mock_http_queue = nil
+
 -- The moment of a change made by hand goes only to a server that takes it.
 local function sentState(capabilities, version_error)
     require("bookorbit_capabilities").reset()
@@ -673,6 +681,47 @@ assertEqual(request_history[before_origin_redirect + 1].headers["CF-Access-Clien
     "custom headers are not sent over plain HTTP")
 assertEqual(request_history[before_origin_redirect + 2].headers["CF-Access-Client-Id"], nil,
     "custom headers are omitted after an origin-changing redirect")
+mock_http_queue = nil
+
+local scoped = BookOrbitApi.new{
+    server_url = "https://books.example/Library/api/v1",
+    username = "reader",
+    userkey = "key",
+    custom_headers = { ["X-Gate"] = "token" },
+}
+for _, location in ipairs({
+    "/other/api/v1", "/library/api/v1", "/Library/api/v10", "/Library/api/v1/../outside",
+    "/Library/api/v1/%2e%2e/outside", "/Library/api/v1/%252e%252e/outside",
+    "/Library/api/v1/..\\outside", "/Library/api/v1//outside", "../outside",
+    "https://books.example:8443/Library/api/v1", "//books.example/other",
+}) do
+    mock_http_queue = {
+        { code = 302, headers = { location = location } },
+        { code = 200, body = "{}" },
+    }
+    local before = #request_history
+    local _, redirect_error = scoped:auth()
+    assertEqual(redirect_error, "unsafe_redirect", "reject unsafe API redirect to " .. location)
+    assertEqual(#request_history, before + 1, "no second request with credentials")
+end
+for _, location in ipairs({ "/Library/api/v1", "https://BOOKS.example:443/Library/api/v1/next?x=/other",
+        "next", "?refresh=1" }) do
+    mock_http_queue = {
+        { code = 307, headers = { location = location } },
+        { code = 200, body = "{}" },
+    }
+    local _, redirect_error = scoped:auth()
+    assertEqual(redirect_error, nil, "follow a safe API redirect to " .. location)
+    assertEqual(last_request_headers["X-Gate"], "token", "keep gateway credentials within the API")
+    assertEqual(last_request_headers["x-auth-key"], "key", "keep login credentials within the API")
+end
+mock_http_queue = {
+    { code = 302, headers = { location = "/Library/api/v1/file?next=/unrelated/path" } },
+    { code = 302, headers = { location = "sibling" } },
+    { code = 200, body = "{}" },
+}
+scoped:auth()
+assertEqual(last_request_url, "https://books.example/Library/api/v1/sibling", "resolve relative to the path only")
 mock_http_queue = nil
 
 -- Both callers must use the verified socket factory, even with a global proxy.

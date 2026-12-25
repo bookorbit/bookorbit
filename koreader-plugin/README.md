@@ -52,6 +52,8 @@ Keep the file within 16 KiB and 32 headers. Include both fields of each Cloudfla
 
 The file is imported when the plugin starts, or at sign-in when no server is set yet. It replaces any saved headers with the same names, then is deleted after import. If the `# Server:` line is missing, or multiple are present, the file is ignored and left in place. Files for another server are also ignored.
 
+The plugin rejects redirects outside the configured API path, even on the same host. Redirect paths with encoded characters, repeated slashes or dot segments are also rejected. Use the final HTTPS address to avoid redirects.
+
 If the gateway rejects the headers, sign-in says that something in front of BookOrbit refused the request: check the header names and values. Some gateways redirect to their own login page instead, which shows as the server redirecting to an unsafe address. If you see that, the server is probably behind a gateway that needs a service token: create one in the gateway and add its headers as above.
 
 Interface size defaults to 1.05x when no preference is saved. Existing scale choices are preserved.

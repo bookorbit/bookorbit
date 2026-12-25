@@ -155,19 +155,36 @@ local function absoluteUrl(base, location)
     end
     local origin = parsed.scheme .. "://" .. parsed.authority
     if location:sub(1, 1) == "/" then return origin .. location end
-    local directory = base:match("^(.*)/") or origin
+    local directory = base:gsub("[?#].*$", ""):match("^(.*)/") or origin
     return directory .. "/" .. location
 end
 
-local function safeRequestRedirect(initial_url, current_url, location)
-    if type(location) ~= "string" or location == "" then return nil end
-    local resolved = absoluteUrl(current_url, location:gsub("%s", ""))
-    local initial = parseHttpUrl(initial_url)
+local function apiPath(url)
+    return url:match("^https?://[^/?#]+(/[^?#]*)")
+end
+
+-- Reject ambiguous redirect paths before either transport can forward login
+-- or gateway credentials. Proxies can decode escapes and collapse segments.
+local function withinApiPath(server_url, target_url)
+    local base, path = apiPath(server_url), apiPath(target_url)
+    if not base or not path or path:find("[^%w._~/-]") or path:find("//", 1, true) then return false end
+    for segment in path:gmatch("[^/]+") do
+        if segment == "." or segment == ".." then return false end
+    end
+    return path == base or path:sub(1, #base + 1) == base .. "/"
+end
+
+local function safeRequestRedirect(server_url, current_url, location)
+    if type(location) ~= "string" or location == "" or location:find("[%s%c]") then return nil end
+    local resolved = absoluteUrl(current_url, location)
+    local initial = parseHttpUrl(server_url)
     local current = parseHttpUrl(current_url)
     local target = parseHttpUrl(resolved)
     if not initial or not current or not target or target.host ~= initial.host then return nil end
+    if not withinApiPath(server_url, resolved) then return nil end
     if target.scheme == current.scheme and target.port == current.port then return resolved end
-    if current.scheme == "http" and target.scheme == "https" then return resolved end
+    if current.scheme == "http" and target.scheme == "https"
+            and (target.port == 443 or target.port == current.port) then return resolved end
     return nil
 end
 
@@ -209,7 +226,7 @@ function BookOrbitApi.sameServer(first, second)
     local b = BookOrbitApi.normalizeServerUrl(second)
     if not a or not b then return false end
     if a == b then return true end
-    return sameOrigin(a, b) and a:match("^https?://[^/]+(/.*)$") == b:match("^https?://[^/]+(/.*)$")
+    return sameOrigin(a, b) and apiPath(a) == apiPath(b)
 end
 
 local RESERVED_HEADER_NAMES = {
@@ -364,9 +381,8 @@ end
 -- Returns decoded_body on success, or nil, err_code, decoded_error_body.
 -- err_code is a number for HTTP errors and a string for transport errors.
 function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
-    local initial_url = self.server_url .. path
+    local current_url = self.server_url .. path
     local request = {
-        url = initial_url,
         method = method,
         redirect = false,
     }
@@ -384,7 +400,6 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
         request.source = ltn12.source.string(body_json)
     end
 
-    local current_url = initial_url
     for redirect_count = 0, MAX_DOWNLOAD_REDIRECTS do
         local headers = {
             ["accept"] = "application/json",
@@ -420,7 +435,7 @@ function BookOrbitApi:requestBlocking(method, path, body, extra_headers)
                 return nil, "too_many_redirects"
             end
             local location = headers and (headers.location or headers.Location)
-            local redirected = safeRequestRedirect(initial_url, current_url, location)
+            local redirected = safeRequestRedirect(self.server_url, current_url, location)
             if not redirected then return nil, "unsafe_redirect" end
             current_url = redirected
         else
@@ -543,8 +558,7 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
         generation = opts.progress_generation,
         total = tonumber(opts.expected_bytes) or 0,
     })
-    local initial_url = self.server_url .. path
-    local current_url = initial_url
+    local current_url = self.server_url .. path
     local total_received = 0
 
     local function fail(out, err)
@@ -609,7 +623,7 @@ function BookOrbitApi:downloadBlocking(path, local_path, opts)
                 return nil, "too_many_redirects"
             end
             local location = headers and (headers.location or headers.Location)
-            local redirected = safeRequestRedirect(initial_url, current_url, location)
+            local redirected = safeRequestRedirect(self.server_url, current_url, location)
             if not redirected then return nil, "unsafe_redirect" end
             current_url = redirected
         else

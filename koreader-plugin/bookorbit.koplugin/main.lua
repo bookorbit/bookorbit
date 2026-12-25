@@ -255,7 +255,9 @@ function BookOrbit:applyProvision()
     end
     local fingerprint = md5(table.concat(fingerprint_parts, "\0"))
     if self.settings.provision_fingerprint ~= fingerprint then
-        if not custom_headers and not BookOrbitApi.sameServer(self.settings.server_url, server_url) then
+        if BookOrbitApi.sameServer(self.settings.server_url, server_url) then
+            server_url = self.settings.server_url
+        elseif not custom_headers then
             self:clearCustomHeaders()
         end
         self.settings.server_url = server_url

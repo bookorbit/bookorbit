@@ -185,7 +185,22 @@ end
 
 plugin, applied_api, refreshCount = newPlugin()
 package.loaded["bookorbit_toast"] = { show = function() end }
+local attempted = "https://OLD.example:443/api/v1"
+plugin.pending_headers = { server_url = attempted, headers = headers }
+local committed
+function plugin:commitHeadersForServer(url)
+    committed = url
+end
+plugin:completeSignIn(attempted, "old-user", "renewed-key")
+assertEqual(committed, attempted, "sign-in commits headers for the attempted address")
+assertEqual(plugin.settings.server_url, original, "equivalent sign-in preserves the sync file")
+assertEqual(applied_api[1].server_url, original, "the catalog retains the account URL")
+assertEqual(applied_api[1].userkey, "renewed-key", "the verified key still updates")
+assertEqual(plugin.settings.catalog_dashboard_cache.displayName, "Previous account", "keep the cache")
+
+plugin, applied_api, refreshCount = newPlugin()
 plugin:completeSignIn("https://new.example/api/v1", "verified", "verified-key")
+assertEqual(applied_api[1].server_url, "https://new.example/api/v1", "a different server replaces the URL")
 assertEqual(applied_api[1].username, "verified", "successful sign-in uses the verified account")
 assertEqual(applied_api[1].userkey, "verified-key", "successful sign-in uses the new key")
 assertEqual(refreshCount(), 1, "verified sign-in refreshes the catalog")
