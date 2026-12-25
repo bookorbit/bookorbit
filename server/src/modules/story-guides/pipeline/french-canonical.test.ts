@@ -1,9 +1,10 @@
 import { assembleStoryGuide } from './assemble-step';
+import { laterNames, lineProblem, writeLines } from './lines-step';
 import { mergeNames } from './merge-step';
 import { locateName, nameKey, ownWords } from './name-text';
 import { checkNames, type RawNameEntry } from './names-step';
 import { applyReview, reviewGroups } from './review-step';
-import { syntheticText } from './step-context.testing';
+import { fakeStepContext, syntheticText } from './step-context.testing';
 import { storyLexicon } from './story-lexicon';
 import { checkTies, findQuote, narratorFill, tiesCast, type FilledNarrator } from './ties-step';
 
@@ -111,7 +112,12 @@ describe('French canonical observations', () => {
       ['Habite à côté', 'character', []],
       ['Habite à côté', 'place', []],
     ]);
-    expect(fixture.merge.entities[0].names.map(({ text }) => text)).toEqual(['Élodie', 'La Factrice', 'La Voisine']);
+    expect(fixture.merge.entities.map(({ names }) => names.map(({ text }) => text))).toEqual([
+      ['Élodie', 'La Factrice'],
+      ['Élodie', 'La Voisine'],
+      ['E\u0301lodie'],
+      ['Élodie'],
+    ]);
   });
 
   it('retains separately identified characters sharing a visible first name', () => {
@@ -526,5 +532,183 @@ describe('French article elision in Ties evidence', () => {
     for (const name of ['Léon Évrard', 'Paul Évrard']) {
       expect(relationship(fixture, 'Joël', name, quote, 'friend_of').dropped).toMatchObject([{ reason: 'a side is not named near the quote' }]);
     }
+  });
+});
+
+describe('French identity and relationship validation', () => {
+  it('preserves two canonically equivalent co-present namesakes from Names to Merge', () => {
+    const fixture = book(
+      ['Élodie, la factrice, parle à E\u0301lodie, la voisine.'],
+      [[person('Élodie', 'La factrice'), person('E\u0301lodie', 'La voisine')]],
+    );
+    expect(fixture.names.get('c1p1')!.entries).toHaveLength(2);
+    expect(fixture.merge.entities.map(({ what }) => what.map(({ text }) => text))).toEqual([['La factrice'], ['La voisine']]);
+  });
+
+  it('anchors both namesakes and carries a qualified appearance to its own entry', () => {
+    const text = 'Élodie dite La Factrice parle à E\u0301lodie dite La Voisine.';
+    const fixture = book(
+      [text, 'Élodie attend.', 'Élodie, dite La Voisine, arrive.'],
+      [
+        [person('Élodie', 'Livre le courrier', ['La Factrice']), person('E\u0301lodie', 'Habite à côté', ['La Voisine'])],
+        [person('Élodie', 'Attend')],
+        [person('Élodie', 'Arrive', ['La Voisine'])],
+      ],
+    );
+    expect(fixture.merge.entities.map(({ what }) => what.map(({ text: note }) => note))).toEqual([
+      ['Livre le courrier'],
+      ['Habite à côté', 'Arrive'],
+    ]);
+    expect(fixture.merge.placement.c1p1).toEqual({ 'la factrice': 0, 'la voisine': 1 });
+    const payload = fixture.payload([{ ids: [0, 1] }]);
+    expect(payload.entities.map(({ names }) => names[0].at)).toMatchObject([
+      { s: 0, o: 0, q: 'Élodie' },
+      { s: 0, o: text.indexOf('E\u0301lodie'), q: 'E\u0301lodie' },
+    ]);
+  });
+
+  it.each(['Élodie a appelé Zoé.', '« Élodie », dit Zoé.', 'Élodie est appelée par Zoé.'])(
+    'rejects %s as grounds for an identity join',
+    (passage) => {
+      const fixture = book(['Élodie arrive.', passage], [[person('Élodie')], [person('Zoé')]]);
+      expect(fixture.payload([{ ids: [0, 1] }]).entities.map(({ name }) => name)).toEqual(['Élodie', 'Zoé']);
+    },
+  );
+
+  it('dates a proposed alias join at the explicit wording instead of an earlier co-mention', () => {
+    const cue = 'Élodie, appelée Zoé';
+    const fixture = book(['Élodie arrive.', 'Élodie a appelé Zoé.', `${cue}, entre dans la pièce.`], [[person('Élodie')], [person('Zoé')], []]);
+    expect(fixture.review([{ ids: [0, 1] }]).joins).toMatchObject([{ chapter: 3, at: { passage: 'c3p1', text: cue } }]);
+    expect(fixture.review([{ ids: [0, 1], from: 3 }]).joins).toMatchObject([{ chapter: 3, at: { passage: 'c3p1', text: cue } }]);
+    const onlyActive = book(['Élodie arrive.', 'Zoé part.', 'Élodie a appelé Zoé.'], [[person('Élodie')], [person('Zoé')], []]);
+    expect(onlyActive.review([{ ids: [0, 1], from: 3 }]).joins).toEqual([]);
+  });
+
+  it('blocks the ambiguous surname regardless of the exact normalization form', () => {
+    const doReview = (leon: string) => {
+      const fixture = book(
+        ['Évrard arrive.', `${leon} attend.`, 'Paul Évrard parle.'],
+        [[person('Évrard')], [person(leon)], [person('Paul Évrard')]],
+      );
+      return fixture.review([{ ids: [0, 1] }]);
+    };
+    expect(doReview('Léon Évrard').blocked).toContainEqual({ id: 0, reason: 'shared-surname' });
+    expect(doReview('Léon Évrard'.normalize('NFD')).blocked).toContainEqual({ id: 0, reason: 'shared-surname' });
+  });
+
+  it('grounds an ordinary shared surname in the character the quote actually names', () => {
+    const quote = 'Joël est le frère de Paul Évrard';
+    const source = `Léon Évrard attend.\n\n${'Une longue pause. '.repeat(130)}\n\n${quote}.`;
+    const fixture = book([source], [[person('Joël'), person('Léon Évrard'), person('Paul Évrard')]]);
+    expect(relationship(fixture, 'Joël', 'Paul Évrard', quote).kept).toMatchObject([{ bEntity: 2, evidence: 'quote' }]);
+    expect(relationship(fixture, 'Joël', 'Léon Évrard', quote).dropped).toMatchObject([{ reason: 'a side is not named near the quote' }]);
+  });
+
+  it('keeps raw offsets for partially composed and Hangul-equivalent spellings', () => {
+    for (const [literal, alternate] of [
+      ['Lữ', 'Lư\u0303'],
+      ['김', '김'.normalize('NFD')],
+    ]) {
+      for (const [written, source] of [
+        [literal, alternate],
+        [alternate, literal],
+      ]) {
+        expect.soft(locateName(`😀 ${source} arrive.`, written, null, true)).toEqual({ offset: 3, text: source });
+        expect.soft(findQuote(`${written} arrive`, `😀 ${source} arrive.`, french)).toEqual([3, 3 + `${source} arrive`.length]);
+      }
+    }
+  });
+
+  it('blocks a later name spelled in a partially composed form', () => {
+    const fixture = book(['Zoé arrive.', 'Lữ entre.'], [[person('Zoé')], [person('Lữ')]]);
+    const names = laterNames(0, fixture.text, fixture.merge, french);
+    expect(lineProblem('Amie de Lư\u0303.', names)).toMatchObject({ reason: 'names-later-entity' });
+  });
+
+  it('does not overwrite and publish a conflicting model line for equivalent reply keys', async () => {
+    const through = { chapter: 1, part: null };
+    const rows = [{ entity: 0, name: 'Élodie', current: 'La factrice du village.', notes: ['Elle distribue le courrier.'] }];
+    const model = { lines: { Élodie: 'La factrice du village.', 'E\u0301lodie': 'La voisine de Zoé.' } };
+    const actual = await writeLines(
+      fakeStepContext({}, () => JSON.stringify(model)),
+      through,
+      rows,
+      { later: [], visible: [], lexicon: french },
+    );
+    expect(actual.lines).toEqual([]);
+  });
+
+  it.each(['J’aime Zoé depuis des années', 'Zoé est ma sœur'])(
+    'uses elided or ordinary first person to ground a filled narrator tie (%s)',
+    (quote) => {
+      const source = `Je reste ici. Je sais où je vais.\n\n${'Une longue pause. '.repeat(130)}\n\n${quote}.`;
+      const fixture = book(['Élodie arrive. Je sais où je vais et je reste.', source], [[person('Élodie')], [person('Zoé')]], ['Élodie']);
+      const fill = narratorFill(fixture.text.passages, fixture.names, fixture.merge, fixture.review(), french).get('c2p1');
+      expect(fill).toMatchObject({ entity: 0, name: 'Élodie' });
+      expect(relationship(fixture, 'Élodie', 'Zoé', quote, quote.startsWith('Zoé') ? 'sibling_of' : 'loves', fill).kept).toMatchObject([
+        { aEntity: 0, bEntity: 1, evidence: 'quote' },
+      ]);
+    },
+  );
+
+  it('does not attribute first person in dialogue to a filled narrator', () => {
+    const quote = 'J’aime Zoé depuis des années';
+    const source = `Je reste ici. Je sais où je vais.\n\n${'Une longue pause. '.repeat(130)}\n\n« ${quote} », dit Irène.`;
+    const fixture = book(
+      ['Élodie arrive. Je sais où je vais et je reste.', source],
+      [[person('Élodie')], [person('Zoé'), person('Irène')]],
+      ['Élodie'],
+    );
+    const fill = narratorFill(fixture.text.passages, fixture.names, fixture.merge, fixture.review(), french).get('c2p1');
+    expect(fill?.name).toBe('Élodie');
+    expect(relationship(fixture, 'Élodie', 'Zoé', quote, 'loves', fill).dropped).toMatchObject([{ reason: 'a side is not named near the quote' }]);
+  });
+
+  it('uses first person for each placed member of the same reviewed narrator', () => {
+    const quote = 'Zoé est ma sœur';
+    const source = `Élodie et Épervier arrivent. Je reste ici. Je sais où je vais.\n\n${'Une longue pause. '.repeat(130)}\n\n${quote}.`;
+    const fixture = book(
+      ['Élodie arrive. Je sais où je vais et je reste.', 'Épervier attend.', 'Élodie est surnommée Épervier.', source, 'Élodie repart.'],
+      [[person('Élodie')], [person('Épervier')], [], [person('Élodie'), person('Épervier'), person('Zoé')], [person('Élodie')]],
+      ['Élodie'],
+    );
+    const groups = [{ ids: [0, 1], from: 3 }];
+    const review = fixture.review(groups);
+    const fill = narratorFill(fixture.text.passages, fixture.names, fixture.merge, review, french).get('c4p1');
+    expect(fill).toMatchObject({ entity: 0, name: 'Élodie', members: [0, 1] });
+    const passage = fixture.text.passages[3];
+    const cast = tiesCast(fixture.names.get(passage.id)!, passage.text, fill, french);
+    const ties = checkTies([{ a: 'Épervier', b: 'Zoé', type: 'sibling_of', quote }], passage, cast, fixture.merge.placement[passage.id]);
+    expect(ties.kept).toMatchObject([{ aEntity: 1, bEntity: 2, evidence: 'quote' }]);
+  });
+  it('rejects a post-reveal tie from a filled canonical narrator to one of its local aliases', () => {
+    const quote = 'Épervier est ma sœur';
+    const passageText = `Épervier et Corbeau attendent. Je crois que je sais où je vais. ${quote}.`;
+    const fixture = book(
+      [
+        'Élodie arrive. Je sais où je vais et je reste.',
+        'Épervier attend. Corbeau parle.',
+        'Élodie est surnommée Épervier, alias Corbeau.',
+        passageText,
+        'Élodie repart.',
+        'Élodie attend.',
+      ],
+      [
+        [person('Élodie')],
+        [person('Épervier'), person('Corbeau')],
+        [],
+        [person('Épervier'), person('Corbeau')],
+        [person('Élodie')],
+        [person('Élodie')],
+      ],
+      ['Élodie'],
+    );
+    const review = fixture.review([{ ids: [0, 1, 2], from: 3 }]);
+    const fill = narratorFill(fixture.text.passages, fixture.names, fixture.merge, review, french).get('c4p1');
+    expect(fill).toMatchObject({ entity: 0, name: 'Élodie', members: [0, 1, 2] });
+    const passage = fixture.text.passages[3];
+    const cast = tiesCast(fixture.names.get(passage.id)!, passage.text, fill, french);
+    const ties = checkTies([{ a: 'Élodie', b: 'Épervier', type: 'sibling_of', quote }], passage, cast, fixture.merge.placement[passage.id]);
+    expect(ties.dropped).toMatchObject([{ reason: 'points at itself' }]);
   });
 });

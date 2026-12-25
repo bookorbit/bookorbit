@@ -7,6 +7,7 @@ import type { StoryLexicon } from './story-lexicon';
  */
 
 export const WORD_CHAR = '[\\p{L}\\p{N}_]';
+export const CANONICAL_WORD_CHAR = '[\\p{L}\\p{M}\\p{N}_]';
 /** Python's `\b`, which JavaScript's `\b` only matches for ASCII words. */
 export const WORD_EDGE = `(?:(?<=${WORD_CHAR})(?!${WORD_CHAR})|(?<!${WORD_CHAR})(?=${WORD_CHAR}))`;
 
@@ -264,25 +265,48 @@ type NameInflection = StoryLexicon['nameInflection'];
  * whose names inflect.
  */
 export function namePattern(name: string, inflection: NameInflection = null, flags = 'gu', canonical = false): RegExp {
-  const target = name.replace(/’/g, "'");
-  const escaped = canonical ? canonicalLiteralPattern(target) : escapeRegExp(target);
-  const word = canonical ? '[\\p{L}\\p{M}\\p{N}_]' : WORD_CHAR;
+  const escaped = escapeRegExp(nameComparison(name, canonical));
+  const word = canonical ? CANONICAL_WORD_CHAR : WORD_CHAR;
   return new RegExp(`(?<!${word})${inflection ? inflection(escaped) : escaped}(?!${word})`, flags);
 }
 
-// Expand the pattern rather than normalizing the source, so matches still carry raw UTF-16 offsets.
-export function canonicalLiteralPattern(text: string): string {
-  const decomposed = text.normalize('NFD');
-  const clusters = decomposed.match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
-  const composed = clusters.map((cluster) => cluster.normalize('NFC'));
-  const expanded = clusters
-    .map((cluster, index) => {
-      const nfc = composed[index];
-      return nfc === cluster ? escapeRegExp(cluster) : `(?:${escapeRegExp(nfc)}|${escapeRegExp(cluster)})`;
-    })
-    .join('');
-  if (text === decomposed || text === composed.join('') || new RegExp(`^(?:${expanded})$`, 'u').test(text)) return expanded;
-  return `(?:${escapeRegExp(text)}|${expanded})`;
+export function nameComparison(text: string, canonical: boolean): string {
+  const folded = text.replace(/’/g, "'");
+  return canonical ? folded.normalize('NFC') : folded;
+}
+
+export interface NameSearchText {
+  text: string;
+  rawSpan(start: number, end: number): [number, number];
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** Search normalized text and translate matches back to exact UTF-16 spans in the source. */
+export function nameSearchText(raw: string, canonical: boolean): NameSearchText {
+  const folded = nameComparison(raw, false);
+  const text = canonical ? folded.normalize('NFC') : folded;
+  if (text === folded) return { text, rawSpan: (start, end) => [start, end] };
+
+  const starts: number[] = [];
+  const ends: number[] = [0];
+  let offset = 0;
+  for (const { segment, index } of graphemes.segment(folded)) {
+    const normalized = segment.normalize('NFC');
+    if (segment === normalized) {
+      for (let i = 0; i < segment.length; i++) {
+        starts[offset] = index + i;
+        ends[++offset] = index + i + 1;
+      }
+    } else {
+      for (let i = 0; i < normalized.length; i++) {
+        starts[offset] = index;
+        ends[++offset] = index + segment.length;
+      }
+    }
+  }
+  starts[offset] = folded.length;
+  return { text, rawSpan: (start, end) => [starts[start], ends[end]] };
 }
 
 /**
@@ -295,12 +319,17 @@ export function locateName(
   name: string,
   inflection: NameInflection = null,
   canonical = false,
+  search = nameSearchText(text, canonical),
 ): { offset: number; text: string } | null {
-  const target = name.replace(/’/g, "'");
-  if (!target) return null;
-  const folded = text.replace(/’/g, "'");
-  const bounded = namePattern(target, null, 'u', canonical).exec(folded);
-  if (canonical) return bounded ? { offset: bounded.index, text: text.slice(bounded.index, bounded.index + bounded[0].length) } : null;
+  if (!name) return null;
+  const target = nameComparison(name, canonical);
+  const bounded = namePattern(target, null, 'u', canonical).exec(search.text);
+  if (canonical) {
+    if (!bounded) return null;
+    const [offset, end] = search.rawSpan(bounded.index, bounded.index + bounded[0].length);
+    return { offset, text: text.slice(offset, end) };
+  }
+  const folded = search.text;
   let offset = bounded ? bounded.index : folded.indexOf(target);
   if (offset < 0 && inflection) offset = namePattern(target, inflection, 'u').exec(folded)?.index ?? -1;
   return offset < 0 ? null : { offset, text: text.slice(offset, offset + target.length) };

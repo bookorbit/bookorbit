@@ -46,6 +46,23 @@ export function mergeNames(
   const firstNames = new Map<string, Set<number>>();
   const lastSeen = new Map<number, { chapter: number; index: number }>();
   const placement: Record<string, Record<string, number>> = {};
+  const passageNamesakes = new Map<string, Set<string>>();
+  const sharedNames = new Set<string>();
+  if (lexicon.canonicalNameMatches) {
+    for (const [id, result] of bare) {
+      const seen = new Set<string>();
+      const duplicates = new Set<string>();
+      for (const entry of result.entries) {
+        const key = matchKey(entry.name);
+        if (seen.has(key)) {
+          duplicates.add(key);
+          sharedNames.add(key);
+        }
+        seen.add(key);
+      }
+      if (duplicates.size > 0) passageNamesakes.set(id, duplicates);
+    }
+  }
   const person = (id: number) => entities[id].kinds.filter((item) => item.kind === 'character').length * 2 > entities[id].kinds.length;
   const groupOnly = (id: number) => entityKind(entities[id]) === 'group';
 
@@ -54,15 +71,29 @@ export function mergeNames(
     if (!result) return;
     const placed: Record<string, number> = (placement[passage.id] = {});
     const cast = result.entries.flatMap((entry) => [entry.name, ...entry.aliases]);
+    const identified = new Map<string, Set<number>>();
     for (const [at, entry] of result.entries.entries()) {
       // The name the model wrote ("Kunt"), which the passage's ties and narrator still use.
       const written = names.get(passage.id)!.entries[at].name;
       let all = [entry.name, ...entry.aliases];
-      let target = byName.get(matchKey(entry.name));
+      const primary = matchKey(entry.name);
+      const shared = sharedNames.has(primary);
+      const aliases = shared ? entry.aliases.map(matchKey).filter((key) => !sharedNames.has(key)) : [];
+      const localOwners = identified.get(primary);
+      let target = byName.get(primary);
+      if (shared) {
+        const matches = new Set(aliases.flatMap((key) => [...(byAlias.get(key) ?? [])]));
+        if (matches.size === 1) {
+          const [candidate] = matches;
+          if (!localOwners?.has(candidate) && entityKind(entities[candidate]) === entry.kind) target = candidate;
+        }
+        // An unqualified mention between appearances of namesakes cannot identify one of them.
+        if (target === undefined && !passageNamesakes.get(passage.id)?.has(primary) && (aliases.length === 0 || matches.size > 0)) continue;
+      }
       const own = ownWords(entry.name);
       // A title before the one word ("Mr. Drake") marks a family name, which the namesake seen last does not settle.
       const titled = either && nameKey(entry.name).split(' ').length > own.length;
-      if (own.length === 1 && entry.kind === 'character') {
+      if (!shared && own.length === 1 && entry.kind === 'character') {
         const specific = new Set(
           entry.aliases.flatMap((alias) => {
             const id = byName.get(matchKey(alias));
@@ -76,7 +107,7 @@ export function mergeNames(
           target = recent.reduce((best, id) => (lastSeen.get(id)!.index > lastSeen.get(best)!.index ? id : best));
         }
       }
-      if (target === undefined) {
+      if (!shared && target === undefined) {
         const hits = new Set(entry.aliases.flatMap((alias) => (byName.has(matchKey(alias)) ? [byName.get(matchKey(alias))!] : [])));
         for (const id of byAlias.get(matchKey(entry.name)) ?? []) hits.add(id);
         target = hits.size === 1 ? [...hits][0] : undefined;
@@ -85,12 +116,14 @@ export function mergeNames(
           if (namesConflict(own, theirs.length > 0 ? theirs : own)) target = undefined;
         }
       }
-      if (target === undefined && entry.kind === 'group') target = houseOf(matchKey(entry.name), byName, byAlias, groupOnly, lexicon.houseWords);
+      if (!shared && target === undefined && entry.kind === 'group')
+        target = houseOf(matchKey(entry.name), byName, byAlias, groupOnly, lexicon.houseWords);
       if (target === undefined) {
         target = entities.length;
         entities.push({ id: target, name: entry.name, first: passage.id, names: new Map(), kinds: [], what: [], passages: [] });
-        byName.set(matchKey(entry.name), target);
+        if (!shared) byName.set(primary, target);
       }
+      if (shared) add(identified, primary, target);
       const entity = entities[target];
       // An alias written only inside a longer name ("Drake" in "Sir Francis Drake") gives no one another person's name.
       const joined = target;
@@ -123,17 +156,28 @@ export function mergeNames(
             either && other !== undefined && other !== target && person(other) && theirs.length === 1 && ownWords(entities[other].name).length === 1;
           if (anotherPerson || anotherFirstName || anotherPersonsWord) continue;
         }
-        if (!entity.names.has(matchKey(name))) {
+        const match = matchKey(name);
+        if (!entity.names.has(match)) {
           const at = entry.at[name];
           // Found only with an ending that changes the name ("Boká" in "Bokát"): show the name, not the printed stem.
           const shown = at.text.replace(/’/g, "'") === name.replace(/’/g, "'") ? at.text : name;
-          entity.names.set(matchKey(name), { key, text: shown, at });
-          add(byAlias, matchKey(name), target);
+          entity.names.set(match, { key, text: shown, at });
+          if (!sharedNames.has(match)) add(byAlias, match, target);
         }
       }
       lastSeen.set(target, { chapter: passage.chapter, index });
-      for (const name of [...all, written]) placed[nameKey(name)] ??= target;
-      if (result.narrator === entry.name || result.narrator === written) entity.narrated = (entity.narrated ?? 0) + 1;
+      for (const name of [...all, written]) {
+        if (!sharedNames.has(matchKey(name))) placed[nameKey(name)] ??= target;
+      }
+      const narrator = result.narrator;
+      if (
+        narrator &&
+        (lexicon.canonicalNameMatches
+          ? all.some((name) => !sharedNames.has(matchKey(name)) && matchKey(name) === matchKey(narrator))
+          : narrator === entry.name || narrator === written)
+      ) {
+        entity.narrated = (entity.narrated ?? 0) + 1;
+      }
       entity.kinds.push({ passage: passage.id, kind: entry.kind });
       entity.what.push({ passage: passage.id, text: entry.what });
       if (entity.passages.at(-1) !== passage.id) entity.passages.push(passage.id);
@@ -229,7 +273,7 @@ export function mergeAiStep(): AiStep<StoryGuideSubject> {
     slot: null,
     dependsOn: ['text', 'names'],
     units: () => [{ id: 'book' }],
-    fingerprint: (ctx) => (storyLexicon(ctx.subject.text.language).canonicalNameMatches ? hashOf('merge', 'fr-validation-2') : hashOf('merge')),
+    fingerprint: (ctx) => (storyLexicon(ctx.subject.text.language).canonicalNameMatches ? hashOf('merge', 'fr-validation-3') : hashOf('merge')),
     run: (ctx) => Promise.resolve(mergeNames(textResult(ctx).passages, namesResults(ctx), storyLexicon(ctx.subject.text.language))),
   };
 }

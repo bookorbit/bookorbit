@@ -304,7 +304,7 @@ export function profilesAiStep(): AiStep<StoryGuideSubject> {
       const lexicon = storyLexicon(ctx.subject.text.language);
       const request = profilesRequest(chapter, rows, lexicon);
       const inputs = [unit.id, request.system, request.user, profilesRewriteSystem(lexicon), PROFILES_SCHEMA];
-      return lexicon.language === 'fr' ? hashOf('profiles', ...inputs, 'fr-validation-3') : hashOf('profiles', ...inputs);
+      return lexicon.language === 'fr' ? hashOf('profiles', ...inputs, 'fr-validation-4') : hashOf('profiles', ...inputs);
     },
     async run(ctx, unit) {
       const { unit: profilesUnit, text, merge, rows, chapter } = prepare(ctx, unit.id);

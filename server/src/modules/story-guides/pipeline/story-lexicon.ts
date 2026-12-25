@@ -490,7 +490,10 @@ const FR_GRANDPARENT = '(?:arrière[- ])?grand[- ](?:pères?|mères?)|papi|mamie
 const FR_KIN = `(?:${FR_AUNT_OR_UNCLE}|${FR_GRANDPARENT}|pères?|mères?|parents?|papa|maman|frères?|s(?:œur|oeur)s?|fils|filles?|enfants?|cousins?|cousines?|neveux?|nièces?|belles?[- ]s(?:œur|oeur)s?|beaux?[- ]frères?|demi[- ]frères?|demi[- ]s(?:œur|oeur)s?)`;
 const FR_FAMILY = `${FR_KIN}|époux|épouses?|maris?|conjoints?|conjointes?|mariages?|marié(?:e)?s?|fiancé(?:e)?s?|veuf|veuves?|familles?|parenté`;
 const FR_POSSESSIVE_KIN = `${WORD_EDGE}(?:mon|ma|mes|ton|ta|tes|son|sa|ses|nos|vos|leurs?|notre|votre)\\s+${FR_KIN}${WORD_EDGE}|${WORD_EDGE}${FR_KIN}\\s+(?:(?:de|du|des)${WORD_EDGE}|d['’])`;
-const FR_ALIAS_CUE = "(?:surnommé|appelé|né)(?:e|s|es)?|alias|sous le nom de|connu(?:e|s|es)? sous le nom de|on m['’]appelle|c['’]est moi";
+const FR_ALIAS_CUE =
+  '(?:(?:est|était|fut|sera|a été|avait été)\\s+)?(?:(?:aussi|plus)\\s+)?(?:surnommé|appelé)(?:e|s|es)?|' +
+  "né(?:e|s|es)?|dit(?:e|s|es)|dit aussi|sous le nom de|connu(?:e|s|es)? sous le nom de|on m['’]appelle|s['’]appell(?:e|ait)|" +
+  "c['’]est moi|(?:est|était) (?:en fait|en réalité)|n['’]est autre que|de son vrai nom|(?:est le surnom,\\s*)?alias";
 const FR_FIRST_PERSON_WORDS = ['je', 'me', 'moi', 'mon', 'ma', 'mes', "j'ai", "j'avais", "j'étais"];
 
 const FR_NAME_WORD = "\\p{Lu}[\\p{L}\\p{M}\\p{N}'’_-]*";
@@ -523,7 +526,7 @@ export const FRENCH_STORY_LEXICON: StoryLexicon = {
   dialogue: /“[^”]*”|"[^"\n]*"|«[^»]*»|^[ \t]*[\u2014\u2013\u2015].*$/gmu,
   firstPerson: new RegExp(`${WORD_EDGE}(?:je|j(?=['’])|me|m(?=['’])|moi|mon|ma|mes)${WORD_EDGE}`, 'giu'),
   thirdPerson: new RegExp(`${WORD_EDGE}(?:il|elle|ils|elles|lui|eux|leur|leurs|son|sa|ses)${WORD_EDGE}`, 'giu'),
-  aliasCue: new RegExp(`${WORD_EDGE}(?:${EN_ALIAS_CUE}|${FR_ALIAS_CUE})${WORD_EDGE}`, 'iu'),
+  aliasCue: new RegExp(`^[\\s,:«»“”"]*(?:${FR_ALIAS_CUE}|(?:also )?known as|(?:is|was) (?:also )?(?:called|nicknamed)|aka)[\\s,:«»“”"]*$`, 'iu'),
   narrator: new RegExp(`${WORD_EDGE}(?:the narrator|(?:le |la )?narrat(?:eur|rice))${WORD_EDGE}`, 'iu'),
   hedge: new RegExp(`${WORD_EDGE}(?:ou|peut-être|il se peut|semble|semblait)${WORD_EDGE}`, 'iu'),
   placeholder:

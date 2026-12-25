@@ -2,7 +2,7 @@ import type { AiStep, AiStepContext, AiStepRequest } from '../../ai-jobs/ai-feat
 import { hashOf } from '../../ai-jobs/ai-fingerprint';
 import { askForJson, parseJsonReply } from './json-reply';
 import { entityKind } from './merge-step';
-import { isNumberOnly, nameKey, namePattern, splitWords, stripChars } from './name-text';
+import { isNumberOnly, nameComparison, nameKey, namePattern, splitWords, stripChars } from './name-text';
 import { mergeResult, passageOrder, reviewResult, textResult } from './step-context';
 import { ENGLISH_STORY_LEXICON, storyLexicon, writingIn, type StoryLexicon } from './story-lexicon';
 import type { StoryGuideSubject } from './story-guide-subject';
@@ -142,11 +142,17 @@ function lineKey(name: string, lexicon: StoryLexicon): string {
 export function readLinesAnswer(answer: Record<string, unknown>, lexicon: StoryLexicon = ENGLISH_STORY_LEXICON): Map<string, string> | null {
   const lines = answer.lines;
   if (lines === null || typeof lines !== 'object' || Array.isArray(lines)) return null;
-  return new Map(
-    Object.entries(lines as Record<string, unknown>).flatMap(([name, line]) =>
-      typeof line === 'string' ? [[lineKey(name, lexicon), line] as const] : [],
-    ),
-  );
+  const keyed = new Map<string, string>();
+  const conflicts = new Set<string>();
+  for (const [name, line] of Object.entries(lines as Record<string, unknown>)) {
+    if (typeof line !== 'string') continue;
+    const key = lineKey(name, lexicon);
+    const prior = keyed.get(key);
+    if (lexicon.canonicalNameMatches && prior !== undefined && prior.trim().normalize('NFC') !== line.trim().normalize('NFC')) conflicts.add(key);
+    keyed.set(key, line);
+  }
+  for (const key of conflicts) keyed.delete(key);
+  return keyed;
 }
 
 /** "none", "unknown" and the like are not lines. */
@@ -190,8 +196,9 @@ export function laterNames(
   for (const entity of merge.entities) {
     for (const name of entity.names) {
       const unit = unitOf.get(name.at.passage)!;
-      const known = firstUnit.get(name.key);
-      if (!known || unit < known.unit) firstUnit.set(name.key, { unit, text: name.text });
+      const key = lexicon.canonicalNameMatches ? lexicon.nameFold(name.key) : name.key;
+      const known = firstUnit.get(key);
+      if (!known || unit < known.unit) firstUnit.set(key, { unit, text: name.text });
     }
   }
   const generic = new Set([...lexicon.titles, ...lexicon.namePrefixWords, ...lexicon.honorificOnly, ...lexicon.familyAndRoleWords]);
@@ -199,9 +206,10 @@ export function laterNames(
   for (const entity of merge.entities) {
     if (unitOf.get(entity.first)! <= index) continue;
     for (const name of entity.names) {
-      if (firstUnit.get(name.key)!.unit <= index || isNumberOnly(name.text, lexicon.numberOnly)) continue;
-      if (name.key.split(' ').every((word) => generic.has(word))) continue;
-      if (!later.has(name.key)) later.set(name.key, name.text);
+      const key = lexicon.canonicalNameMatches ? lexicon.nameFold(name.key) : name.key;
+      if (firstUnit.get(key)!.unit <= index || isNumberOnly(name.text, lexicon.numberOnly)) continue;
+      if (key.split(' ').every((word) => generic.has(word))) continue;
+      if (!later.has(key)) later.set(key, name.text);
     }
   }
   return {
@@ -213,8 +221,8 @@ export function laterNames(
 
 /** The later names a line uses, other than inside a name seen by then. */
 export function namedLater(line: string, names: LineNames): string[] {
-  const folded = line.replace(/’/g, "'");
-  const spelling = (name: string) => (names.lexicon?.canonicalNameMatches ? name.normalize('NFC') : name);
+  const spelling = (name: string) => nameComparison(name, !!names.lexicon?.canonicalNameMatches);
+  const folded = spelling(line);
   let visible: { start: number; end: number; exact: boolean }[] | null = null;
   return names.later
     .filter((name) =>
@@ -225,11 +233,11 @@ export function namedLater(line: string, names: LineNames): string[] {
           [...folded.matchAll(seen.pattern)].map((hit) => ({
             start: hit.index,
             end: hit.index + hit[0].length,
-            exact: spelling(hit[0]) === spelling(seen.text.replace(/’/g, "'")),
+            exact: spelling(hit[0]) === spelling(seen.text),
           })),
         );
         // An inferred ending on "Moldova" must not hide the distinct later name "Moldován".
-        const exact = spelling(match[0]) === spelling(name.text.replace(/’/g, "'"));
+        const exact = spelling(match[0]) === spelling(name.text);
         return !visible.some((hit) => hit.start <= start && end <= hit.end && (!exact || hit.exact));
       }),
     )
@@ -280,13 +288,26 @@ export async function writeLines(
   const result: StoryLinesResult = { through, lines: [], dropped: [], rewritten: 0 };
   if (rows.length === 0) return result;
   const lexicon = later.lexicon ?? ENGLISH_STORY_LEXICON;
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+  if (lexicon.canonicalNameMatches) {
+    for (const row of rows) {
+      const key = lineKey(row.name, lexicon);
+      if (seen.has(key)) ambiguous.add(key);
+      seen.add(key);
+    }
+  }
+  const lookup = (reply: ReadonlyMap<string, string>, row: LinesRow) => {
+    const key = lineKey(row.name, lexicon);
+    return ambiguous.has(key) ? undefined : reply.get(key)?.trim();
+  };
   const answer = await askForJson(ctx, linesRequest(rows, lexicon), (answer) => readLinesAnswer(answer, lexicon));
   const failed: { row: LinesRow; line: string; detail: string; reason: StoryLineDropReason }[] = [];
   const accept = (row: LinesRow, line: string) => {
     if (line !== row.current) result.lines.push({ entity: row.entity, name: row.name, text: line });
   };
   for (const row of rows) {
-    const line = answer.get(lineKey(row.name, lexicon))?.trim();
+    const line = lookup(answer, row);
     if (!line || isPlaceholder(line, lexicon)) continue;
     const problem = lineProblem(line, later);
     if (problem) failed.push({ row, line, ...problem });
@@ -299,7 +320,7 @@ export async function writeLines(
   const parsed = parseJsonReply(reply.text);
   const rewritten = (parsed && readLinesAnswer(parsed, lexicon)) ?? new Map<string, string>();
   for (const item of failed) {
-    const line = rewritten.get(lineKey(item.row.name, lexicon))?.trim();
+    const line = lookup(rewritten, item.row);
     const problem = line && !isPlaceholder(line, lexicon) ? lineProblem(line, later) : null;
     if (line && !isPlaceholder(line, lexicon) && !problem) accept(item.row, line);
     else {
@@ -344,7 +365,7 @@ export function linesAiStep(): AiStep<StoryGuideSubject> {
       const lexicon = storyLexicon(ctx.subject.text.language);
       const request = linesRequest(rows, lexicon);
       return lexicon.language === 'fr'
-        ? hashOf('lines', unit.id, request.system, request.user, 'fr-validation-3')
+        ? hashOf('lines', unit.id, request.system, request.user, 'fr-validation-4')
         : hashOf('lines', unit.id, request.system, request.user);
     },
     async run(ctx, unit) {

@@ -4,7 +4,18 @@ import type { AiStep, AiStepRequest } from '../../ai-jobs/ai-feature';
 import { hashOf } from '../../ai-jobs/ai-fingerprint';
 import { splitWhileTooLong } from '../../ai-jobs/ai-split';
 import { askForJson } from './json-reply';
-import { locateName, namePattern, namesConflict, ownWords, splitWords, startsUpper, stripChars } from './name-text';
+import {
+  locateName,
+  nameComparison,
+  nameKey,
+  namePattern,
+  nameSearchText,
+  namesConflict,
+  ownWords,
+  splitWords,
+  startsUpper,
+  stripChars,
+} from './name-text';
 import { ENGLISH_STORY_LEXICON, storyLexicon, type StoryLexicon } from './story-lexicon';
 import type { StoryGuideSubject } from './story-guide-subject';
 import { passageById, textResult } from './step-context';
@@ -194,7 +205,7 @@ export function validateEntries(
   passageText: string,
   lexicon: StoryLexicon = ENGLISH_STORY_LEXICON,
 ): RawNameEntry[] {
-  const inText = passageText.replace(/’/g, "'");
+  const inText = nameComparison(passageText, !!lexicon.canonicalNameMatches);
   const inflection = lexicon.nameInflection;
   const fold = lexicon.canonicalNameMatches ? lexicon.nameFold : (word: string) => word;
   const present = (name: string) =>
@@ -248,12 +259,13 @@ export function validateEntries(
   }
 
   const key = (name: string) => fold(name.replace(/’/g, "'").replace(/\./g, '').toLowerCase().trim());
+  const repeated = repeatedNames(checked, key, !!lexicon.canonicalNameMatches);
   const merged: RawNameEntry[] = [];
   for (const entry of checked) {
     const aliases = lexicon.canonicalNameMatches ? new Set(entry.aliases.map(fold)) : undefined;
     const home = merged.find(
       (other) =>
-        other.aliases.some((alias) => key(alias) === key(entry.name)) ||
+        (!repeated.has(key(entry.name)) && other.aliases.some((alias) => key(alias) === key(entry.name))) ||
         (aliases &&
           fold(other.name) === fold(entry.name) &&
           other.kind === entry.kind &&
@@ -278,6 +290,18 @@ export function validateEntries(
     });
   }
   return merged;
+}
+
+function repeatedNames(entries: readonly RawNameEntry[], keyOf: (name: string) => string, enabled: boolean): Set<string> {
+  const repeated = new Set<string>();
+  if (!enabled) return repeated;
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const key = keyOf(entry.name);
+    if (seen.has(key)) repeated.add(key);
+    seen.add(key);
+  }
+  return repeated;
 }
 
 const WORDS = /[\p{L}\p{N}_']+/gu;
@@ -335,18 +359,44 @@ export function checkNames(
   lexicon: StoryLexicon = ENGLISH_STORY_LEXICON,
 ): StoryNamesResult {
   const kept = dropRoleNames(bookFilter(validateEntries(answer.entries, passage.text, lexicon), book, lexicon), lexicon);
+  const canonical = !!lexicon.canonicalNameMatches;
+  const search = nameSearchText(passage.text, canonical);
+  const keyOf = (name: string) => nameKey(name).normalize('NFC');
+  const repeated = repeatedNames(kept, keyOf, canonical);
   const entries = kept.flatMap((entry): StoryNameEntry[] => {
     const at: Record<string, PassageSpan> = {};
     for (const name of [entry.name, ...entry.aliases]) {
-      const found = locateName(passage.text, name, lexicon.nameInflection, lexicon.canonicalNameMatches);
+      const found = locateName(passage.text, name, lexicon.nameInflection, lexicon.canonicalNameMatches, search);
       if (found) at[name] = { passage: passage.id, offset: found.offset, text: found.text };
     }
     if (!at[entry.name]) return [];
+    if (repeated.has(keyOf(entry.name))) {
+      const matches = [...search.text.matchAll(namePattern(entry.name, null, 'gu', true))].map((match) => {
+        const [offset, end] = search.rawSpan(match.index, match.index + match[0].length);
+        return { passage: passage.id, offset, text: passage.text.slice(offset, end) };
+      });
+      const aliases = entry.aliases.map((alias) => at[alias]).filter(Boolean);
+      const distance = (span: PassageSpan) => Math.min(...aliases.map((alias) => Math.abs(alias.offset - span.offset)));
+      const chosen = aliases.length
+        ? matches.reduce((nearest, match) => (distance(match) < distance(nearest) ? match : nearest))
+        : matches.find((match) => nameComparison(match.text, false) === nameComparison(entry.name, false));
+      if (chosen) at[entry.name] = chosen;
+    }
     return [{ name: entry.name, aliases: entry.aliases.filter((alias) => at[alias]), kind: entryKind(entry.kind), what: entry.what, at }];
   });
   const byName = new Map<string, string>();
-  for (const entry of entries) for (const name of [entry.name, ...entry.aliases]) byName.set(plainWords(name, lexicon), entry.name);
-  const narrator = toldInFirstPerson(passage.text, lexicon) ? (byName.get(plainWords(answer.narrator ?? '', lexicon)) ?? null) : null;
+  const ambiguous = new Set<string>();
+  for (const entry of entries) {
+    for (const name of new Set([entry.name, ...entry.aliases].map((name) => plainWords(name, lexicon)))) {
+      if (lexicon.canonicalNameMatches && byName.has(name)) ambiguous.add(name);
+      byName.set(name, entry.name);
+    }
+  }
+  for (const name of ambiguous) byName.delete(name);
+  const replyName = answer.narrator ?? '';
+  const narratorEntry = byName.get(plainWords(replyName, lexicon));
+  const named = narratorEntry && lexicon.canonicalNameMatches && ambiguous.has(plainWords(narratorEntry, lexicon)) ? replyName : narratorEntry;
+  const narrator = named && toldInFirstPerson(passage.text, lexicon) ? named : null;
   return { passage: passage.id, chapter: passage.chapter, part: passage.part, narrator, entries };
 }
 
@@ -366,7 +416,7 @@ export function namesAiStep(): AiStep<StoryGuideSubject> {
       const lexicon = storyLexicon(ctx.subject.text.language);
       const request = namesRequest(bookOf(ctx.subject), passageById(textResult(ctx), unit.id).text, lexicon);
       return lexicon.language === 'fr'
-        ? hashOf('names', request.system, request.user, 'fr-validation-3')
+        ? hashOf('names', request.system, request.user, 'fr-validation-4')
         : hashOf('names', request.system, request.user);
     },
     async run(ctx, unit) {

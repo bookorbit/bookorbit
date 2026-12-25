@@ -422,13 +422,13 @@ describe('French relationship evidence', () => {
     expect(result.dropped.map(({ reason }) => reason)).toEqual(['a side is not named near the quote']);
   });
 
-  it.each(["'", '’'])('shows that generic %s elisions do not yet establish narrator evidence', (apostrophe) => {
+  it.each(["'", '’'])('grounds first-person ties with the %s elision', (apostrophe) => {
     const text = `J${apostrophe}aime Zoé. J${apostrophe}habite ici. J${apostrophe}attends. J${apostrophe}accompagne Zoé. J${apostrophe}ignore la suite.`;
     const { cast, merge } = passage('Élodie et Zoé.', [['Élodie'], ['Zoé']], undefined, undefined, french);
     const quote = `J${apostrophe}aime Zoé`;
     expect(toldInFirstPerson(text, french)).toBe(true);
     const result = checkTies([tie('Élodie', 'friend_of', 'Zoé', quote)], { id: 'c1p1', text }, { ...cast, narrator: 'Élodie' }, merge.placement.c1p1);
-    expect(result.dropped.map(({ reason }) => reason)).toEqual(['a side is not named near the quote']);
+    expect(result.kept).toMatchObject([{ evidence: 'quote' }]);
     expect(toldInFirstPerson(`Elle se retourne. « ${text} » Elle sourit.`, french)).toBe(false);
   });
 });
