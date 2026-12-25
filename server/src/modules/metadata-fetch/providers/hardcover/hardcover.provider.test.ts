@@ -111,7 +111,7 @@ describe('HardcoverProvider', () => {
 
       const results = await provider.search({ isbn: '9780756404079' });
 
-      expect(client.searchByIsbn).toHaveBeenCalledWith('9780756404079', 'test-key');
+      expect(client.searchByIsbn).toHaveBeenCalledWith('9780756404079', 'test-key', undefined, undefined);
       expect(client.searchBooks).not.toHaveBeenCalled();
       expect(results).toHaveLength(1);
       expect(results[0].providerId).toBe('the-name-of-the-wind');
@@ -139,21 +139,24 @@ describe('HardcoverProvider', () => {
       expect(results[1].pageCount).toBeUndefined();
     });
 
-    it('returns only the pinned edition from an ISBN search when hardcoverEditionId is provided', async () => {
+    it('returns the pinned audiobook even when only the print edition has the requested ISBN', async () => {
       vi.spyOn(client, 'searchByIsbn').mockResolvedValue([
         {
           ...mockBook,
           editions: [
             { id: 1001, isbn_13: '9780756404079', reading_format_id: 1 },
-            { id: 1002, isbn_13: '9780756404079', reading_format_id: 2 },
+            { id: 1002, reading_format_id: 2, audio_seconds: 3600 },
           ],
         },
       ]);
 
-      const results = await provider.search({ isbn: '9780756404079', hardcoverEditionId: '1002' });
+      const signal = new AbortController().signal;
+      const results = await provider.search({ isbn: '9780756404079', hardcoverEditionId: '1002', isAudiobook: true, signal });
 
+      expect(client.searchByIsbn).toHaveBeenCalledWith('9780756404079', 'test-key', signal, 1002);
       expect(results).toHaveLength(1);
       expect(results[0].hardcoverEditionId).toBe('1002');
+      expect(results[0].isbn13).toBeUndefined();
     });
 
     it('returns all candidates from an ISBN search when the pinned edition is not among them', async () => {
@@ -179,7 +182,7 @@ describe('HardcoverProvider', () => {
 
       const results = await provider.search({ isbn: '9780756404079', title: 'The Name of the Wind' });
 
-      expect(client.searchByIsbn).toHaveBeenCalledWith('9780756404079', 'test-key');
+      expect(client.searchByIsbn).toHaveBeenCalledWith('9780756404079', 'test-key', undefined, undefined);
       expect(client.searchBooks).toHaveBeenCalled();
       expect(results).toHaveLength(1);
     });
@@ -279,7 +282,7 @@ describe('HardcoverProvider', () => {
 
       const result = await provider.lookupById('the-name-of-the-wind');
 
-      expect(client.lookupBySlug).toHaveBeenCalledWith('the-name-of-the-wind', 'test-key');
+      expect(client.lookupBySlug).toHaveBeenCalledWith('the-name-of-the-wind', 'test-key', undefined, undefined);
       expect(result).not.toBeNull();
       expect(result?.providerId).toBe('the-name-of-the-wind');
       expect(result?.isbn13).toBe('9780756404079');
@@ -394,6 +397,7 @@ describe('HardcoverProvider', () => {
         hardcoverEditionId: '1002',
       });
 
+      expect(client.lookupBySlug).toHaveBeenCalledWith('the-name-of-the-wind', 'test-key', undefined, 1002);
       expect(result?.hardcoverEditionId).toBe('1002');
     });
 
