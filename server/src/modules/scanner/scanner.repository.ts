@@ -698,8 +698,15 @@ export class ScannerRepository {
   async findMissingBooksForLibraries(libraryIds: number[]) {
     if (libraryIds.length === 0) return [];
     return this.db
-      .select()
+      .select({
+        id: books.id,
+        libraryId: books.libraryId,
+        libraryFolderId: books.libraryFolderId,
+        folderPath: books.folderPath,
+        libraryFolderPath: libraryFolders.path,
+      })
       .from(books)
+      .innerJoin(libraryFolders, eq(libraryFolders.id, books.libraryFolderId))
       .where(and(inArray(books.libraryId, libraryIds), eq(books.status, 'missing')));
   }
 

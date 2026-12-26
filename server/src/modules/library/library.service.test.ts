@@ -500,15 +500,23 @@ describe('LibraryService', () => {
 
   it('create starts watcher immediately when watch is enabled', async () => {
     libraryRepo.findByName.mockResolvedValue([]);
-    libraryRepo.insert.mockResolvedValue([{ id: 6, name: 'Watched', icon: 'BookOpen', watch: true }]);
+    libraryRepo.insert.mockResolvedValue([
+      { id: 6, name: 'Watched', icon: 'BookOpen', watch: true, readOnly: false, excludePatterns: ['#SyncVersion'] },
+    ]);
     libraryRepo.insertFolders.mockResolvedValue([
       { id: 21, path: '/watch-a' },
       { id: 22, path: '/watch-b' },
     ]);
 
-    await service.create({ name: 'Watched', icon: 'BookOpen', folders: ['/watch-a', '/watch-b'], watch: true } as any);
+    await service.create({
+      name: 'Watched',
+      icon: 'BookOpen',
+      folders: ['/watch-a', '/watch-b'],
+      watch: true,
+      excludePatterns: ['#SyncVersion'],
+    } as any);
 
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(6, ['/watch-a', '/watch-b'], undefined);
+    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(6, ['/watch-a', '/watch-b'], false, ['#SyncVersion']);
     expect(scannerService.startScanAsync).toHaveBeenCalledWith(6);
   });
 
@@ -656,13 +664,26 @@ describe('LibraryService', () => {
 
   it('update starts watcher when watch toggles on', async () => {
     libraryRepo.findById.mockResolvedValue([{ id: 7, name: 'Current', icon: 'BookOpen', watch: false }]);
-    libraryRepo.update.mockResolvedValue([{ id: 7, name: 'Current', watch: true }]);
+    libraryRepo.update.mockResolvedValue([{ id: 7, name: 'Current', watch: true, readOnly: false, excludePatterns: [] }]);
     libraryRepo.findFoldersByLibrary.mockResolvedValue([{ id: 31, path: '/watched' }]);
 
     await service.update(7, { watch: true } as any);
 
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(7, ['/watched'], undefined);
+    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(7, ['/watched'], false, []);
     expect(fileWatcherService.stopWatcher).not.toHaveBeenCalled();
+  });
+
+  it('reconfigures a running polling watcher when only the exclusions change', async () => {
+    const library = { id: 7, name: 'Current', icon: 'BookOpen', watch: true, readOnly: true, excludePatterns: [] };
+    const excludePatterns = ['**/#SyncVersion/**'];
+    libraryRepo.findById.mockResolvedValue([library]);
+    libraryRepo.update.mockResolvedValue([{ ...library, excludePatterns }]);
+    libraryRepo.findFoldersByLibrary.mockResolvedValue([{ id: 31, path: '/watched' }]);
+
+    await service.update(7, { excludePatterns });
+
+    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(7, ['/watched'], true, excludePatterns);
+    expect(scannerService.startScanAsync).toHaveBeenCalledWith(7);
   });
 
   it('update stops watcher when watch toggles off', async () => {
@@ -678,7 +699,7 @@ describe('LibraryService', () => {
 
   it('update rebinds watcher when folders change and watch remains on', async () => {
     libraryRepo.findById.mockResolvedValue([{ id: 9, name: 'Current', icon: 'BookOpen', watch: true }]);
-    libraryRepo.update.mockResolvedValue([{ id: 9, name: 'Current', watch: true }]);
+    libraryRepo.update.mockResolvedValue([{ id: 9, name: 'Current', watch: true, readOnly: false, excludePatterns: [] }]);
     libraryRepo.findFoldersByLibrary
       .mockResolvedValueOnce([
         { id: 1, path: '/keep' },
@@ -691,7 +712,7 @@ describe('LibraryService', () => {
 
     await service.update(9, { folders: ['/keep', '/add'] } as any);
 
-    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(9, ['/keep', '/add'], undefined);
+    expect(fileWatcherService.startWatcher).toHaveBeenCalledWith(9, ['/keep', '/add'], false, []);
   });
 
   it('update triggers a background scan when format selection settings change', async () => {

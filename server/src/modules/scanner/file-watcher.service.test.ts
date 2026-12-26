@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { buildPathExcludeMatcher } from '../../common/fs-walk.utils';
 import { SelfWriteRegistry } from '../../common/services/self-write-registry.service';
 
 import { FileWatcherService, WATCHER_DEBOUNCE_MS } from './file-watcher.service';
@@ -52,7 +53,9 @@ describe('onApplicationBootstrap()', () => {
     const db = {
       select: vi
         .fn()
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ id: 42, readOnly: true }]) }) })
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ id: 42, readOnly: true, excludePatterns: ['#SyncVersion'] }]) }),
+        })
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ path: '/books' }]) }) }),
     };
     const { service } = makeService(db);
@@ -60,7 +63,7 @@ describe('onApplicationBootstrap()', () => {
 
     await expect(service.onApplicationBootstrap()).resolves.toBeUndefined();
 
-    expect(startWatcher).toHaveBeenCalledWith(42, ['/books'], true);
+    expect(startWatcher).toHaveBeenCalledWith(42, ['/books'], true, ['#SyncVersion']);
     await service.onModuleDestroy();
   });
 });
@@ -103,8 +106,8 @@ describe('process()', () => {
 
     await (service as any).process('delete', '/books/Author', 3);
 
-    expect(processor.handleUnlink).toHaveBeenCalledWith('/books/Author', 3);
-    expect(processor.handleUnlinkDir).toHaveBeenCalledWith('/books/Author', 3);
+    expect(processor.handleUnlink).toHaveBeenCalledWith('/books/Author', 3, undefined);
+    expect(processor.handleUnlinkDir).toHaveBeenCalledWith('/books/Author', 3, undefined);
     expect(gateway.emitBookMissing).not.toHaveBeenCalled();
     expect((scannerService as any).bufferBookMissingEvent).toHaveBeenCalledWith(3, [20]);
     expect((scannerService as any).bufferBooksUnavailableNotification).toHaveBeenCalledWith(3, [20]);
@@ -117,7 +120,7 @@ describe('process()', () => {
 
     await (service as any).process('create', '/books/Author/book.epub', 1);
 
-    expect(processor.handleCreate).toHaveBeenCalledWith('/books/Author/book.epub', 1);
+    expect(processor.handleCreate).toHaveBeenCalledWith('/books/Author/book.epub', 1, undefined);
     expect((gateway as any).emitBookRestored).toHaveBeenCalledWith({ libraryId: 1, bookIds: [7] });
     expect((scannerService as any).bufferBooksRestoredNotification).toHaveBeenCalledWith(1, [7]);
     expect((scannerService as any).reconcileCoverSlotsAsync).toHaveBeenCalledWith([7]);
@@ -255,7 +258,7 @@ describe('schedule() debounce', () => {
   it("ignores a hidden entry below the library root - the write path's own temp file", async () => {
     const { service } = makeService();
     (service as any).subscriptions.set(1, []);
-    (service as any).watchedLibraryPaths.set(1, ['/books']);
+    (service as any).watchedRoots.set(1, new Map([['/books', buildPathExcludeMatcher('/books', [], true)]]));
     const processSpy = vi.spyOn(service as any, 'process').mockResolvedValue(undefined);
 
     (service as any).schedule('create', '/books/Author/Book/.bookorbit-write-abc.mp3', 1);
@@ -272,7 +275,7 @@ describe('schedule() debounce', () => {
   it('still processes events under a library root that is itself hidden', async () => {
     const { service } = makeService();
     (service as any).subscriptions.set(1, []);
-    (service as any).watchedLibraryPaths.set(1, ['/mnt/.private/books']);
+    (service as any).watchedRoots.set(1, new Map([['/mnt/.private/books', buildPathExcludeMatcher('/mnt/.private/books', [], true)]]));
     const processSpy = vi.spyOn(service as any, 'process').mockResolvedValue(undefined);
 
     (service as any).schedule('create', '/mnt/.private/books/Author/book.mp3', 1);
@@ -472,7 +475,7 @@ describe('scheduleFolderScan() debounce', () => {
 
   it('fires separate scans for root-level files because each file is its own book candidate', async () => {
     const { service, scannerService } = makeService();
-    (service as any).watchedLibraryPaths.set(1, ['/books']);
+    (service as any).watchedRoots.set(1, new Map([['/books', buildPathExcludeMatcher('/books', [], true)]]));
 
     (service as any).scheduleFolderScan('/books/first.epub', 1);
     (service as any).scheduleFolderScan('/books/second.epub', 1);

@@ -3,7 +3,7 @@ import { readdir, stat } from 'fs/promises';
 import { basename, dirname, join, relative } from 'path';
 
 import { compareBookFilePaths } from '../../../common/utils/audio-track-order.utils';
-import { buildNameExcludeMatcher, walkDirectoryTree, WALK_MAX_PATH_LENGTH } from '../../../common/fs-walk.utils';
+import { buildPathExcludeMatcher, walkDirectoryTree, WALK_MAX_PATH_LENGTH } from '../../../common/fs-walk.utils';
 import { classifyFile, isPrimaryFormat, isAudioFormat, type FileRole } from './classify';
 
 export interface FileStat {
@@ -115,28 +115,26 @@ async function statFilesIntoAcc(
 // shared walker; what stays here is the book-shaped part: which directories may be skipped on an
 // unchanged mtime, and turning the surviving files into FileStat rows.
 async function collectByDir(
+  walkRoot: string,
   libraryRoot: string,
-  acc: Map<string, FileStat[]>,
-  shouldExclude: (name: string) => boolean,
+  excludePatterns: string[],
   logger?: (msg: string) => void,
   knownDirMtimes?: Map<string, number>,
-  unchangedDirs?: Set<string>,
-  dirMtimes?: Map<string, number>,
   skipDirectories?: ReadonlySet<string>,
-): Promise<Set<string>> {
-  const { skippedDirs } = await walkDirectoryTree(libraryRoot, {
-    shouldExclude,
+) {
+  const byDir = new Map<string, FileStat[]>();
+  const unchangedDirs = new Set<string>();
+  const dirMtimes = new Map<string, number>();
+  const { skippedDirs } = await walkDirectoryTree(walkRoot, {
+    excludePath: buildPathExcludeMatcher(libraryRoot, excludePatterns),
     skipDirectories,
     logger,
     visit: async ({ path: dir, filePaths, subdirectoryPaths }) => {
-      // Record this directory's mtime for incremental scan state
-      if (dirMtimes) {
-        try {
-          const dirStat = await stat(dir);
-          dirMtimes.set(dir, Math.round(dirStat.mtimeMs));
-        } catch {
-          // Dir was readable (readdir succeeded) but stat failed - unusual, just skip mtime tracking
-        }
+      try {
+        const dirStat = await stat(dir);
+        dirMtimes.set(dir, Math.round(dirStat.mtimeMs));
+      } catch {
+        // A readable directory without an mtime cannot be skipped on the next scan.
       }
 
       // Leaf-level mtime skip: if this dir has files, check if its mtime is unchanged.
@@ -147,18 +145,18 @@ async function collectByDir(
       // 3. Never skip non-root dirs if parent dir's mtime changed (parent may have new files
       //    that turn this dir into a stem-named subdir needing flattening).
       //    Root is exempt: root-level files are never stem-merged into a parent (see
-      //    buildBookCandidates: parent === libraryFolderPath is explicitly skipped).
+      //    buildBookCandidates: parent === walkRoot is explicitly skipped).
       // A disc-named library folder is no longer flattened, but it stays unskippable: libraries
       // scanned while it was are regrouped by their next scan, whatever its mtime.
       const hasDiscSubdirs = subdirectoryPaths.some((s) => isDiscDirectory(basename(s)));
-      const canSkip = knownDirMtimes && unchangedDirs && dirMtimes && filePaths.length > 0 && !isDiscDirectory(basename(dir)) && !hasDiscSubdirs;
+      const canSkip = knownDirMtimes && filePaths.length > 0 && !isDiscDirectory(basename(dir)) && !hasDiscSubdirs;
 
       if (canSkip) {
         // For non-root dirs, also require parent mtime to be unchanged (guards stem-named merging).
         // Root has no library parent, so this check is skipped; root-level files are never
         // stem-merged and the stem-flattening loop explicitly skips root children.
         let parentChanged = false;
-        if (dir !== libraryRoot) {
+        if (dir !== walkRoot) {
           const parentDir = dirname(dir);
           const parentStoredMtime = knownDirMtimes.get(parentDir);
           const parentCurrentMtime = dirMtimes.get(parentDir);
@@ -170,14 +168,14 @@ async function collectByDir(
         if (!parentChanged && storedMtime !== undefined && currentMtime !== undefined && storedMtime === currentMtime) {
           unchangedDirs.add(dir);
         } else {
-          await statFilesIntoAcc(filePaths, dir, libraryRoot, acc, logger);
+          await statFilesIntoAcc(filePaths, dir, libraryRoot, byDir, logger);
         }
       } else if (filePaths.length > 0) {
-        await statFilesIntoAcc(filePaths, dir, libraryRoot, acc, logger);
+        await statFilesIntoAcc(filePaths, dir, libraryRoot, byDir, logger);
       }
     },
   });
-  return skippedDirs;
+  return { byDir, skippedDirs, unchangedDirs, dirMtimes };
 }
 
 /**
@@ -198,17 +196,21 @@ async function collectByDir(
  *  - Directories with no primary files are skipped (author/grouping folders).
  */
 export async function findBookCandidates(
-  libraryFolderPath: string,
+  walkRoot: string,
   excludePatterns: string[] = [],
   logger?: (msg: string) => void,
   knownDirMtimes?: Map<string, number>,
   skipDirectories?: ReadonlySet<string>,
+  libraryRoot = walkRoot,
 ): Promise<WalkResult> {
-  const byDir = new Map<string, FileStat[]>();
-  const shouldExclude = buildNameExcludeMatcher(excludePatterns);
-  const unchangedDirs = new Set<string>();
-  const dirMtimes = new Map<string, number>();
-  const skippedDirs = await collectByDir(libraryFolderPath, byDir, shouldExclude, logger, knownDirMtimes, unchangedDirs, dirMtimes, skipDirectories);
+  const { byDir, skippedDirs, unchangedDirs, dirMtimes } = await collectByDir(
+    walkRoot,
+    libraryRoot,
+    excludePatterns,
+    logger,
+    knownDirMtimes,
+    skipDirectories,
+  );
 
   // Flatten disc subdirectories (e.g. "CD 1", "Disc 2") into their parent.
   // Collect disc dirs first to avoid mutating the map while iterating.
@@ -216,7 +218,7 @@ export async function findBookCandidates(
   // as /mnt/disk1, and folding one would file its books under the folder above the library.
   const discDirs: string[] = [];
   for (const [dir] of byDir) {
-    if (dir !== libraryFolderPath && isDiscDirectory(basename(dir))) {
+    if (dir !== walkRoot && isDiscDirectory(basename(dir))) {
       discDirs.push(dir);
     }
   }
@@ -237,7 +239,7 @@ export async function findBookCandidates(
   const stemNamedDirs: string[] = [];
   for (const [dir] of byDir) {
     const parent = dirname(dir);
-    if (parent === libraryFolderPath || !byDir.has(parent)) continue;
+    if (parent === walkRoot || !byDir.has(parent)) continue;
     const parentStems = new Set(byDir.get(parent)!.map((f) => stemOf(basename(f.absolutePath))));
     if (parentStems.has(basename(dir))) stemNamedDirs.push(dir);
   }
@@ -255,7 +257,7 @@ export async function findBookCandidates(
     const primaryFiles = files.filter((f) => isPrimaryFormat(f.absolutePath));
     if (primaryFiles.length === 0) continue;
 
-    if (dir === libraryFolderPath) {
+    if (dir === walkRoot) {
       // Root-level: each primary file is its own book. Sidecar files (non-primary)
       // are grouped with their primary by matching stem (e.g. book.epub + book.opf + book.jpg).
       const sidecarsByStem = new Map<string, FileStat[]>();
@@ -308,17 +310,21 @@ export async function findBookCandidates(
  * a specific book without folder co-location.
  */
 export async function findLooseFileCandidates(
-  libraryFolderPath: string,
+  walkRoot: string,
   excludePatterns: string[] = [],
   logger?: (msg: string) => void,
   knownDirMtimes?: Map<string, number>,
   skipDirectories?: ReadonlySet<string>,
+  libraryRoot = walkRoot,
 ): Promise<WalkResult> {
-  const byDir = new Map<string, FileStat[]>();
-  const shouldExclude = buildNameExcludeMatcher(excludePatterns);
-  const unchangedDirs = new Set<string>();
-  const dirMtimes = new Map<string, number>();
-  const skippedDirs = await collectByDir(libraryFolderPath, byDir, shouldExclude, logger, knownDirMtimes, unchangedDirs, dirMtimes, skipDirectories);
+  const { byDir, skippedDirs, unchangedDirs, dirMtimes } = await collectByDir(
+    walkRoot,
+    libraryRoot,
+    excludePatterns,
+    logger,
+    knownDirMtimes,
+    skipDirectories,
+  );
 
   const candidates: BookCandidate[] = [];
 
@@ -347,6 +353,8 @@ export async function buildSingleBookCandidate(
   excludePatterns: string[] = [],
   logger?: (msg: string) => void,
 ): Promise<BookCandidate | null> {
+  const excludePath = buildPathExcludeMatcher(libraryFolderPath, excludePatterns);
+  if (excludePath(folderPath)) return null;
   let entries;
   try {
     entries = await readdir(folderPath, { withFileTypes: true });
@@ -356,15 +364,14 @@ export async function buildSingleBookCandidate(
     return null;
   }
 
-  const shouldExclude = buildNameExcludeMatcher(excludePatterns);
   const filePaths: string[] = [];
   const discDirs: string[] = [];
   const nonDiscDirs: { name: string; path: string }[] = [];
 
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
-    if (shouldExclude(entry.name)) continue;
     const full = join(folderPath, entry.name);
+    if (excludePath(full)) continue;
     if (entry.isDirectory() && !entry.isSymbolicLink()) {
       if (isDiscDirectory(entry.name)) {
         discDirs.push(full);
@@ -380,8 +387,8 @@ export async function buildSingleBookCandidate(
     const discEntries = await readdir(discDir, { withFileTypes: true }).catch(() => []);
     for (const entry of discEntries) {
       if (!entry.isFile() || entry.isSymbolicLink() || entry.name.startsWith('.')) continue;
-      if (shouldExclude(entry.name)) continue;
       const full = join(discDir, entry.name);
+      if (excludePath(full)) continue;
       if (full.length <= MAX_PATH_LENGTH) filePaths.push(full);
     }
   }
@@ -396,8 +403,8 @@ export async function buildSingleBookCandidate(
     const stemEntries = await readdir(stemDir, { withFileTypes: true }).catch(() => []);
     for (const entry of stemEntries) {
       if (!entry.isFile() || entry.name.startsWith('.')) continue;
-      if (shouldExclude(entry.name)) continue;
       const full = join(stemDir, entry.name);
+      if (excludePath(full)) continue;
       if (full.length <= MAX_PATH_LENGTH) filePaths.push(full);
     }
   }

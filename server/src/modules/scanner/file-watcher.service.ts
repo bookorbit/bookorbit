@@ -3,6 +3,7 @@ import { watch, type FSWatcher } from 'chokidar';
 import { eq } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { dirname, sep } from 'path';
+import { buildPathExcludeMatcher, type PathExcludeMatcher } from '../../common/fs-walk.utils';
 import { SelfWriteRegistry } from '../../common/services/self-write-registry.service';
 import { normalizeWatchEvent, waitForWatcherReady, type WatchEventType } from '../../common/utils/fs-watch.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
@@ -28,7 +29,7 @@ const RECONCILE_MS = 30 * 60 * 1_000;
 export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(FileWatcherService.name);
   private readonly subscriptions = new Map<number, FSWatcher[]>();
-  private readonly watchedLibraryPaths = new Map<number, string[]>();
+  private readonly watchedRoots = new Map<number, Map<string, PathExcludeMatcher>>();
   private readonly pendingTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; type: EventType; libraryId: number }>();
   private readonly pendingFolderScanTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; libraryId: number }>();
   private readonly pendingCrossLibraryReconcileLibraryIds = new Set<number>();
@@ -61,6 +62,7 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
             lib.id,
             folders.map((f) => f.path),
             lib.readOnly,
+            lib.excludePatterns,
           );
         } catch (err) {
           failedWatcherCount += 1;
@@ -117,7 +119,7 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
       }
       this.pausedWatchers.clear();
       this.subscriptions.clear();
-      this.watchedLibraryPaths.clear();
+      this.watchedRoots.clear();
       this.logger.log(`[${event}] [end] durationMs=${Date.now() - startedAt} - watcher destroy completed`);
     } catch (err) {
       const errorClass = err instanceof Error ? err.name : 'Error';
@@ -168,7 +170,7 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
-  async startWatcher(libraryId: number, paths: string[], polling = false): Promise<void> {
+  async startWatcher(libraryId: number, paths: string[], polling = false, excludePatterns: string[] = []): Promise<void> {
     const event = 'scanner.watcher.start';
     const startedAt = Date.now();
     this.logger.log(`[${event}] [start] libraryId=${libraryId} pathCount=${paths.length} - watcher start requested`);
@@ -177,15 +179,19 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
     try {
       await this.stopWatcher(libraryId);
       if (paths.length === 0) {
-        this.watchedLibraryPaths.delete(libraryId);
+        this.watchedRoots.delete(libraryId);
         this.logger.log(`[${event}] [end] libraryId=${libraryId} durationMs=${Date.now() - startedAt} pathCount=0 - watcher start completed`);
         return;
       }
 
+      const roots = new Map<string, PathExcludeMatcher>();
       for (const path of paths) {
         currentPath = path;
+        const excludePath = buildPathExcludeMatcher(path, excludePatterns, true);
+        roots.set(path, excludePath);
         const sub = watch(path, {
           ignoreInitial: true,
+          ignored: excludePath,
           ...(polling && { backend: 'polling' as const, pollingInterval: 5000, pollingBinaryInterval: 5000 }),
         });
         if (polling && !sub.options.backendCapabilities.polling) {
@@ -221,7 +227,7 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
       }
 
       this.subscriptions.set(libraryId, subs);
-      this.watchedLibraryPaths.set(libraryId, [...paths]);
+      this.watchedRoots.set(libraryId, roots);
       currentPath = null;
       this.logger.log(
         `[${event}] [end] libraryId=${libraryId} durationMs=${Date.now() - startedAt} pathCount=${paths.length} - watcher start completed`,
@@ -256,7 +262,7 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
     const startedAt = Date.now();
     this.logger.log(`[${event}] [start] libraryId=${libraryId} - watcher stop requested`);
     try {
-      this.watchedLibraryPaths.delete(libraryId);
+      this.watchedRoots.delete(libraryId);
       const paused = this.pausedWatchers.get(libraryId) ?? [];
       this.pausedWatchers.delete(libraryId);
       const existing = [...(this.subscriptions.get(libraryId) ?? []), ...paused];
@@ -264,7 +270,6 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
         this.logger.log(`[${event}] [end] libraryId=${libraryId} durationMs=${Date.now() - startedAt} hadWatcher=false - watcher stop completed`);
         return;
       }
-      for (const sub of existing) await sub.close();
       this.subscriptions.delete(libraryId);
       this.clearPendingTimersForLibrary(libraryId);
       this.pendingCrossLibraryReconcileLibraryIds.delete(libraryId);
@@ -273,6 +278,7 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
         this.pendingCrossLibraryReconcileTimer = null;
       }
       this.clearLibraryFolderScanSuppressions(libraryId);
+      for (const sub of existing) await sub.close();
       this.logger.log(`[${event}] [end] libraryId=${libraryId} durationMs=${Date.now() - startedAt} hadWatcher=true - watcher stop completed`);
     } catch (err) {
       const errorClass = err instanceof Error ? err.name : 'Error';
@@ -327,7 +333,7 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
     const bookFolder = dirname(filePath);
     // A root-level file is the book candidate, so debouncing by the library root
     // would drop sibling files moved into the root in the same burst.
-    const isRootLevelFile = (this.watchedLibraryPaths.get(libraryId) ?? []).some((libraryPath) => bookFolder === libraryPath);
+    const isRootLevelFile = this.watchedRoots.get(libraryId)?.has(bookFolder);
     const key = `${libraryId}:${isRootLevelFile ? filePath : bookFolder}`;
     const existing = this.pendingFolderScanTimers.get(key);
     if (existing) clearTimeout(existing.timer);
@@ -433,26 +439,22 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
     return false;
   }
 
-  // The candidate walk skips every hidden entry, so an event for one can never describe a book
-  // file. Reacting to them only produces spurious work, and the write path's own
-  // .bookorbit-write-* temp file would otherwise schedule a rescan of the very book being written.
-  private isHiddenLibraryPath(path: string, libraryId: number): boolean {
-    for (const root of this.watchedLibraryPaths.get(libraryId) ?? []) {
-      if (path === root) return false;
-      if (!path.startsWith(root + sep)) continue;
-      return path
-        .slice(root.length + 1)
-        .split(sep)
-        .some((segment) => segment.startsWith('.'));
+  private matcherFor(path: string, libraryId: number): PathExcludeMatcher | undefined {
+    let depth = -1;
+    let matcher: PathExcludeMatcher | undefined;
+    for (const [root, excludePath] of this.watchedRoots.get(libraryId) ?? []) {
+      if (root.length <= depth || (path !== root && !path.startsWith(root.endsWith(sep) ? root : root + sep))) continue;
+      depth = root.length;
+      matcher = excludePath;
     }
-    return false;
+    return matcher;
   }
 
   private schedule(type: EventType, path: string, libraryId: number): void {
     // Guard orphaned timers - ignore events for unwatched libraries
     if (!this.subscriptions.has(libraryId)) return;
 
-    if (this.isHiddenLibraryPath(path, libraryId)) return;
+    if (this.matcherFor(path, libraryId)?.(path)) return;
 
     // Dir-level coalescing - if there's already a pending folder scan
     // for this file's directory, don't schedule individual file processing
@@ -491,9 +493,11 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
   private async process(type: EventType, path: string, libraryId: number): Promise<void> {
     // A folder of another library nested inside this one is that library's to handle.
     if (!(await this.scannerService.ownsPath(libraryId, path))) return;
+    const excludePath = this.matcherFor(path, libraryId);
+    if (excludePath?.(path)) return;
     let result: FileEventResult;
     if (type === 'create') {
-      result = await this.processor.handleCreate(path, libraryId);
+      result = await this.processor.handleCreate(path, libraryId, excludePath);
       if (result.type === 'scan-required') {
         if (result.scope === 'directory') {
           this.suppressFolderScansForDir(path, libraryId);
@@ -505,9 +509,9 @@ export class FileWatcherService implements OnApplicationBootstrap, OnModuleDestr
         return;
       }
     } else {
-      result = await this.processor.handleUnlink(path, libraryId);
+      result = await this.processor.handleUnlink(path, libraryId, excludePath);
       if (result.type === 'noop') {
-        result = await this.processor.handleUnlinkDir(path, libraryId);
+        result = await this.processor.handleUnlinkDir(path, libraryId, excludePath);
       }
     }
 

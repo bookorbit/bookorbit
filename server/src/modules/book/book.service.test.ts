@@ -3361,7 +3361,7 @@ describe('BookService', () => {
         expect(paths.every((path) => !selfWriteRegistry.isSuppressed(path))).toBe(true);
 
         await vi.advanceTimersByTimeAsync(WATCHER_DEBOUNCE_MS);
-        expect(processor.handleUnlink).toHaveBeenCalledExactlyOnceWith(paths[0], 7);
+        expect(processor.handleUnlink).toHaveBeenCalledExactlyOnceWith(paths[0], 7, undefined);
         if (fails) {
           expect(scanner.bufferBookMissingEvent).toHaveBeenCalledExactlyOnceWith(7, [3]);
           expect(scanner.bufferBooksUnavailableNotification).toHaveBeenCalledExactlyOnceWith(7, [3]);

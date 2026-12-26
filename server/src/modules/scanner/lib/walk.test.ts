@@ -241,6 +241,32 @@ describe('hidden files and folders', () => {
 // ── EXCLUDE PATTERNS ─────────────────────────────────────────────────────────
 
 describe('excludePatterns', () => {
+  it.each([findBookCandidates, findLooseFileCandidates])('prunes excluded directories during full and targeted walks with %s', async (walk) => {
+    const author = await dir('Author');
+    const archive = await dir('Author', '#SyncVersion');
+    await file('Author/#SyncVersion/Old/old.epub');
+    const kept = await file('Author/#SyncVersion2/Book/kept.epub');
+    const patterns = ['Author/#SyncVersion/**'];
+    for (const start of [root, author, archive]) {
+      const result = await walk(start, patterns, undefined, undefined, undefined, root);
+      expect(result.dirMtimes.has(archive)).toBe(false);
+      if (start === author) expect(result.candidates[0].files[0].relPath).toBe(join('Author', '#SyncVersion2', 'Book', 'kept.epub'));
+      expect(result.candidates.flatMap(filePaths)).toEqual(start === archive ? [] : [kept]);
+    }
+  });
+
+  it('checks ancestors and paths in disc and stem folders during a single-book scan', async () => {
+    const book = await dir('Author', 'Book');
+    const kept = await file('Author/Book/Title.epub');
+    await file('Author/Book/CD 1/track.mp3');
+    await file('Author/Book/Title/track.mp3');
+    await file('Author/Book/cover.jpg');
+    expect(await buildSingleBookCandidate(book, root, ['Author'])).toBeNull();
+    expect(await buildSingleBookCandidate(book, root, ['**/Book/**'])).toBeNull();
+    const result = await buildSingleBookCandidate(book, root, ['Author/*/CD 1/*.mp3', '**/Title/*.mp3', 'Author/Book/*.jpg']);
+    expect(filePaths(result!)).toEqual([kept]);
+  });
+
   it('excludes directories matching an exact pattern', async () => {
     await file('#recycle/book.epub');
     await file('Books/book.epub');

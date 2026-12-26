@@ -226,6 +226,7 @@ export class LibraryService {
         library.id,
         folders.map((folder) => folder.path),
         library.readOnly,
+        library.excludePatterns,
       );
     }
 
@@ -237,7 +238,7 @@ export class LibraryService {
 
   async update(id: number, dto: UpdateLibraryDto) {
     using roots =
-      dto.folders !== undefined || dto.readOnly !== undefined || dto.watch !== undefined
+      dto.folders !== undefined || dto.readOnly !== undefined || dto.watch !== undefined || dto.excludePatterns !== undefined
         ? libraryFilePolicy.beginRootChange(dto.folders !== undefined ? id : undefined)
         : null;
     const [existing] = await this.libraryRepo.findById(id);
@@ -320,14 +321,16 @@ export class LibraryService {
     const folders = await this.libraryRepo.findFoldersByLibrary(id);
 
     const watchChanged = dto.watch !== undefined && dto.watch !== existing.watch;
+    const exclusionsChanged = dto.excludePatterns !== undefined && !isDeepStrictEqual(dto.excludePatterns, existing.excludePatterns);
     const nextWatch = dto.watch ?? existing.watch;
     if (watchChanged && !nextWatch) {
       await this.fileWatcherService.stopWatcher(id);
-    } else if (nextWatch && (watchChanged || folderPaths !== undefined || modeChanged)) {
+    } else if (nextWatch && (watchChanged || folderPaths !== undefined || modeChanged || exclusionsChanged)) {
       await this.fileWatcherService.startWatcher(
         id,
         folders.map((f) => f.path),
         updated.readOnly,
+        updated.excludePatterns,
       );
     }
 

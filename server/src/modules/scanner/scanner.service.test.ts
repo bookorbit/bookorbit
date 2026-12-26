@@ -650,6 +650,28 @@ describe('folders the walk could not read', () => {
     role: 'content',
   });
 
+  it('preserves registered files and progress under a newly excluded disc while pruning genuinely removed tracks', async () => {
+    const repo = makeRepo({
+      findLibrarySettings: vi.fn().mockResolvedValue({ excludePatterns: ['**/CD 1/**'] }),
+      findBooksByLibraryFolder: vi.fn().mockResolvedValue([book]),
+      findBookFilesByLibraryFolder: vi.fn().mockResolvedValue([discOneTrack, discTwoTrack, discTwoTrackGone]),
+    });
+    mockFindCandidates.mockResolvedValue({
+      candidates: [makeCandidate(bookPath, [discTwoTrackOnDisk])],
+      skippedDirs: new Set(),
+      unchangedDirs: new Set(),
+      dirMtimes: new Map(),
+    });
+
+    const done = awaitScan(repo);
+    const { service } = makeService(repo);
+    await service.startScan(1, 'manual');
+    await done;
+
+    expect(repo.deleteBookFile).toHaveBeenCalledExactlyOnceWith(discTwoTrackGone.id);
+    expect(repo.markBooksAsMissing).not.toHaveBeenCalled();
+  });
+
   it('keeps the files of a partly read book that sit under an unreadable folder', async () => {
     const repo = makeRepo({
       findBooksByLibraryFolder: vi.fn().mockResolvedValue([book]),
@@ -965,6 +987,24 @@ describe('scan completed notification significance', () => {
 // ── excludePatterns wiring ────────────────────────────────────────────────────
 
 describe('excludePatterns', () => {
+  it.each(['book_per_folder', 'book_per_file'])(
+    'rechecks pending %s events against current exclusions before reading files',
+    async (organizationMode) => {
+      const repo = makeRepo({
+        findLibrarySettings: vi.fn().mockResolvedValue({ organizationMode, excludePatterns: ['**/#SyncVersion/**', '*.bak.epub'] }),
+      });
+      const { service } = makeService(repo);
+      await (service as any).scanBookFolder('/library/A/#SyncVersion/Book/old.epub', 1);
+      await (service as any).scanBookFolder('/library/old.bak.epub', 1);
+      await (service as any).scanBookDirectory('/library/A/#SyncVersion/Book', 1);
+      expect(mockFindCandidates).not.toHaveBeenCalled();
+      expect(mockFindLooseCandidates).not.toHaveBeenCalled();
+      expect(mockBuildSingleCandidate).not.toHaveBeenCalled();
+      expect(mockStat).not.toHaveBeenCalled();
+      expect(repo.createBook).not.toHaveBeenCalled();
+    },
+  );
+
   it('passes excludePatterns from library settings to findBookCandidates', async () => {
     const repo = makeRepo({
       findLibrarySettings: vi.fn().mockResolvedValue({
@@ -4357,7 +4397,7 @@ describe('targeted book scan', () => {
   it('recursively scans a created grouping directory for child book folders', async () => {
     const fileStat = makeFileStat({
       absolutePath: '/library/AJ Carter/Book/book.epub',
-      relPath: 'Book/book.epub',
+      relPath: 'AJ Carter/Book/book.epub',
     });
     mockBuildSingleCandidate.mockResolvedValue(null);
     mockFindCandidates.mockResolvedValue({
@@ -4374,14 +4414,14 @@ describe('targeted book scan', () => {
     await (service as any).scanBookDirectory('/library/AJ Carter', 1);
 
     expect(mockBuildSingleCandidate).toHaveBeenCalledWith('/library/AJ Carter', '/library', expect.any(Array), expect.any(Function));
-    expect(mockFindCandidates).toHaveBeenCalledWith('/library/AJ Carter', expect.any(Array), expect.any(Function), undefined, new Set());
+    expect(mockFindCandidates).toHaveBeenCalledWith('/library/AJ Carter', expect.any(Array), expect.any(Function), undefined, new Set(), '/library');
     expect(repo.createBook).toHaveBeenCalledWith(expect.objectContaining({ folderPath: '/library/AJ Carter/Book', libraryId: 1 }));
     expect(repo.createBookFile).toHaveBeenCalledWith(expect.objectContaining({ relPath: 'AJ Carter/Book/book.epub' }));
   });
 
   it('keeps loose books and their sidecars when the targeted directory is the library root', async () => {
-    const audio = makeFileStat({ absolutePath: '/library/Book.m4b', format: 'm4b', role: 'content' });
-    const cue = makeFileStat({ absolutePath: '/library/Book.cue', ino: 1002n, format: 'cue', role: 'supplement' });
+    const audio = makeFileStat({ absolutePath: '/library/Book.m4b', relPath: 'Book.m4b', format: 'm4b', role: 'content' });
+    const cue = makeFileStat({ absolutePath: '/library/Book.cue', relPath: 'Book.cue', ino: 1002n, format: 'cue', role: 'supplement' });
     mockFindCandidates.mockResolvedValue({
       candidates: [makeCandidate(audio.absolutePath, [audio, cue])],
       skippedDirs: new Set(),
@@ -4400,8 +4440,8 @@ describe('targeted book scan', () => {
 
   it('keeps direct files under the folder book when a retry finds files missed by the first folder read', async () => {
     const path = '/library/Book';
-    const audio = makeFileStat({ absolutePath: `${path}/Book.m4b`, format: 'm4b', role: 'content' });
-    const cue = makeFileStat({ absolutePath: `${path}/Book.cue`, ino: 1002n, format: 'cue', role: 'supplement' });
+    const audio = makeFileStat({ absolutePath: `${path}/Book.m4b`, relPath: 'Book/Book.m4b', format: 'm4b', role: 'content' });
+    const cue = makeFileStat({ absolutePath: `${path}/Book.cue`, relPath: 'Book/Book.cue', ino: 1002n, format: 'cue', role: 'supplement' });
     mockFindCandidates.mockResolvedValue({
       candidates: [makeCandidate(audio.absolutePath, [audio, cue])],
       skippedDirs: new Set(),
