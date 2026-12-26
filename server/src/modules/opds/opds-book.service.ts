@@ -49,6 +49,7 @@ type OpdsBookFilters = {
   collectionId?: number;
   smartScopeId?: number;
   author?: string;
+  authorId?: number;
   series?: string;
   seriesId?: number;
   q?: string;
@@ -502,6 +503,10 @@ export class OpdsBookService {
       );
     }
 
+    if (filters?.authorId !== undefined) {
+      clauses.push(sql`${books.id} IN (SELECT ${bookAuthors.bookId} FROM ${bookAuthors} WHERE ${bookAuthors.authorId} = ${filters.authorId})`);
+    }
+
     const seriesFilter = this.resolveSeriesFilter(filters);
     if (seriesFilter) clauses.push(this.buildSeriesMembershipClause(seriesFilter));
 
@@ -758,25 +763,6 @@ export class OpdsBookService {
     return this.fetchBookEntries(ids);
   }
 
-  async getDistinctAuthors(userId: number, isSuperuser = false, contentFilters?: ContentFilterRules): Promise<{ name: string; bookCount: number }[]> {
-    const accessibleIds = await this.getAccessibleLibraryIds(userId, isSuperuser);
-    if (accessibleIds.length === 0) return [];
-
-    const filterClauses = !isSuperuser && contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
-
-    return this.db
-      .select({
-        name: authors.name,
-        bookCount: sql<number>`count(DISTINCT ${bookAuthors.bookId})::int`,
-      })
-      .from(authors)
-      .innerJoin(bookAuthors, eq(bookAuthors.authorId, authors.id))
-      .innerJoin(books, and(eq(books.id, bookAuthors.bookId), eq(books.status, 'present'), ...filterClauses))
-      .where(inArray(books.libraryId, accessibleIds))
-      .groupBy(authors.name, authors.sortName)
-      .orderBy(sql`${authors.sortName} ASC NULLS LAST`);
-  }
-
   async getDistinctSeries(
     userId: number,
     isSuperuser = false,
@@ -804,7 +790,15 @@ export class OpdsBookService {
 
   async getDistinctAuthorsPage(
     userId: number,
-    opts: { q?: string; limit: number; offset: number; sort?: CatalogListSort; filter?: CatalogListFilter } & CatalogVisibilityOptions,
+    opts: {
+      q?: string;
+      limit: number;
+      offset: number;
+      sort?: CatalogListSort;
+      filter?: CatalogListFilter;
+      // false skips the top-series and preview lookups, for callers that only list names.
+      details?: boolean;
+    } & CatalogVisibilityOptions,
     isSuperuser = false,
     contentFilters?: ContentFilterRules,
   ): Promise<OpdsCatalogListPage<OpdsAuthorPageRow>> {
@@ -865,6 +859,15 @@ export class OpdsBookService {
 
     const hasNext = rows.length > opts.limit;
     const pageRows = hasNext ? rows.slice(0, opts.limit) : rows;
+    if (opts.details === false) {
+      return {
+        items: pageRows.map((row) => ({ ...row, seriesName: null, previews: [] })),
+        hasNext,
+        total: summary.total,
+        buckets: summary.buckets,
+      };
+    }
+
     const authorIds = pageRows.map((row) => row.id);
     const titleOrder = authorIds.length ? await this.userPreferences.getTitleOrderMode(userId) : undefined;
     const [seriesNames, previews] = await Promise.all([

@@ -727,6 +727,130 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
         );
       }
     });
+    it('paginates authors with a restriction-aware count and links filtered feeds up', async () => {
+      // A second visible author guarantees at least two pages at size=1.
+      await linkBookAuthor(visibleBookBeta.bookId, `Second Visible Author ${randomUUID().slice(0, 8)}`);
+
+      const allAuthors = await opdsGet('/api/v1/opds/authors?page=1&size=100', ownerCredentials);
+      expect(allAuthors.statusCode).toBe(200);
+      expect(allAuthors.body).toContain(visibleAuthorName);
+      expect(allAuthors.body).not.toContain(hiddenAuthorName);
+      const authorCount = (allAuthors.body.match(/<id>urn:bookorbit:author:/g) ?? []).length;
+      expect(authorCount).toBeGreaterThanOrEqual(2);
+
+      // The count query must agree with the list query, or `last` points past the real end.
+      const firstPage = await opdsGet('/api/v1/opds/authors?page=1&size=1', ownerCredentials);
+      expect(firstPage.statusCode).toBe(200);
+      expect((firstPage.body.match(/<id>urn:bookorbit:author:/g) ?? []).length).toBe(1);
+      expect(firstPage.body).toContain(`<link rel="last" href="/api/v1/opds/authors?page=${authorCount}&amp;size=1"`);
+      expect(firstPage.body).toContain('<link rel="next" href="/api/v1/opds/authors?page=2&amp;size=1"');
+
+      const lastPage = await opdsGet(`/api/v1/opds/authors?page=${authorCount}&size=1`, ownerCredentials);
+      expect(lastPage.body).not.toContain('rel="next"');
+
+      const tooDeep = await opdsGet('/api/v1/opds/authors?page=1000000&size=100', ownerCredentials);
+      expect(tooDeep.statusCode).toBe(400);
+
+      const authorFeed = await opdsGet(`/api/v1/opds/catalog?author=${encodeURIComponent(visibleAuthorName)}`, ownerCredentials);
+      expect(authorFeed.statusCode).toBe(200);
+      expect(authorFeed.body).toContain('Visible Alpha');
+      expect(authorFeed.body).toContain(
+        '<link rel="up" href="/api/v1/opds/authors" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>',
+      );
+
+      const allBooks = await opdsGet('/api/v1/opds/catalog', ownerCredentials);
+      expect(allBooks.body).toContain('<link rel="up" href="/api/v1/opds" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>');
+    });
+
+    it('links authors by id and keeps an author id scoped to the books the user can reach', async () => {
+      const authorIdFor = async (name: string): Promise<number> => {
+        const [row] = await ctx.db.select({ id: schema.authors.id }).from(schema.authors).where(eq(schema.authors.name, name)).limit(1);
+        return row!.id;
+      };
+      const visibleAuthorId = await authorIdFor(visibleAuthorName);
+      const hiddenAuthorId = await authorIdFor(hiddenAuthorName);
+
+      const authorsFeed = await opdsGet('/api/v1/opds/authors?page=1&size=100', ownerCredentials);
+      expect(authorsFeed.body).toContain(`<id>urn:bookorbit:author:${visibleAuthorId}</id>`);
+      expect(authorsFeed.body).toContain(`href="/api/v1/opds/catalog?authorId=${visibleAuthorId}"`);
+      expect(authorsFeed.body).not.toContain('catalog?author=');
+
+      const byId = await opdsGet(`/api/v1/opds/catalog?authorId=${visibleAuthorId}`, ownerCredentials);
+      expect(byId.statusCode).toBe(200);
+      expect(byId.body).toContain('Visible Alpha');
+      expect(byId.body).toContain('Visible Beta');
+      expect(byId.body).not.toContain('Hidden Gamma');
+      expect(byId.body).toContain('<link rel="up" href="/api/v1/opds/authors" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>');
+      expect(byId.body).toContain(`/api/v1/opds/catalog?authorId=${visibleAuthorId}&amp;page=1&amp;size=50&amp;sort=title_asc`);
+
+      // Guessing the id of an author whose only book sits in a library the user cannot reach yields nothing.
+      const guessed = await opdsGet(`/api/v1/opds/catalog?authorId=${hiddenAuthorId}`, ownerCredentials);
+      expect(guessed.statusCode).toBe(200);
+      expect(guessed.body).not.toContain('Hidden Gamma');
+      expect(guessed.body).toContain('<opensearch:totalResults>0</opensearch:totalResults>');
+
+      expect((await opdsGet('/api/v1/opds/catalog?authorId=abc', ownerCredentials)).statusCode).toBe(400);
+      expect((await opdsGet('/api/v1/opds/catalog?authorId=0', ownerCredentials)).statusCode).toBe(400);
+    });
+
+    it('applies content restrictions to author pages, their count, and authorId feeds', async () => {
+      // An author whose only book a tag rule hides from one reader, in a library that reader can reach.
+      const restrictedAuthorName = `Restricted Author ${randomUUID().slice(0, 8)}`;
+      await linkBookAuthor(visibleBookAlpha.bookId, restrictedAuthorName);
+      const [restrictedAuthor] = await ctx.db
+        .select({ id: schema.authors.id })
+        .from(schema.authors)
+        .where(eq(schema.authors.name, restrictedAuthorName))
+        .limit(1);
+      const [visibleAuthor] = await ctx.db
+        .select({ id: schema.authors.id })
+        .from(schema.authors)
+        .where(eq(schema.authors.name, visibleAuthorName))
+        .limit(1);
+
+      const reader = await createUserAndLogin(ctx, { permissions: [Permission.OpdsAccess] });
+      await grantLibraryAccess(ctx, reader.userId, visibleLibrary.libraryId);
+      const readerOpds = await createOpdsUserCredential(ctx, { userId: reader.userId });
+      const readerCredentials = { username: readerOpds.row.username, password: readerOpds.password };
+      const [restrictedTag] = await ctx.db
+        .insert(schema.tags)
+        .values({ name: `opds-author-restricted-${randomUUID()}` })
+        .returning();
+      await ctx.db.insert(schema.bookTags).values({ bookId: visibleBookAlpha.bookId, tagId: restrictedTag.id });
+      await ctx.db.insert(schema.userContentFilterTags).values({ userId: reader.userId, tagId: restrictedTag.id, filterType: 'exclude' });
+
+      try {
+        const ownerAuthors = await opdsGet('/api/v1/opds/authors?page=1&size=100', ownerCredentials);
+        expect(ownerAuthors.body).toContain(restrictedAuthorName);
+
+        const readerAuthors = await opdsGet('/api/v1/opds/authors?page=1&size=100', readerCredentials);
+        expect(readerAuthors.statusCode).toBe(200);
+        expect(readerAuthors.body).not.toContain(restrictedAuthorName);
+        const visibleEntry = readerAuthors.body.split('<entry>').find((entry) => entry.includes(`urn:bookorbit:author:${visibleAuthor!.id}<`));
+        expect(visibleEntry).toContain('<content type="text">1 books</content>');
+
+        // The total behind `last` must leave the restricted author out too.
+        const readerAuthorCount = (readerAuthors.body.match(/<id>urn:bookorbit:author:/g) ?? []).length;
+        const firstPage = await opdsGet('/api/v1/opds/authors?page=1&size=1', readerCredentials);
+        expect(firstPage.body).toContain(`<link rel="last" href="/api/v1/opds/authors?page=${readerAuthorCount}&amp;size=1"`);
+
+        const restrictedFeed = await opdsGet(`/api/v1/opds/catalog?authorId=${restrictedAuthor!.id}`, readerCredentials);
+        expect(restrictedFeed.statusCode).toBe(200);
+        expect(restrictedFeed.body).toContain('<opensearch:totalResults>0</opensearch:totalResults>');
+        expect(restrictedFeed.body).not.toContain('Visible Alpha');
+
+        const ownerRestrictedFeed = await opdsGet(`/api/v1/opds/catalog?authorId=${restrictedAuthor!.id}`, ownerCredentials);
+        expect(ownerRestrictedFeed.body).toContain('Visible Alpha');
+
+        const sharedAuthorFeed = await opdsGet(`/api/v1/opds/catalog?authorId=${visibleAuthor!.id}`, readerCredentials);
+        expect(sharedAuthorFeed.body).toContain('Visible Beta');
+        expect(sharedAuthorFeed.body).not.toContain('Visible Alpha');
+      } finally {
+        await ctx.db.delete(schema.userContentFilterTags).where(eq(schema.userContentFilterTags.userId, reader.userId));
+        await ctx.db.delete(schema.bookTags).where(eq(schema.bookTags.tagId, restrictedTag.id));
+        await ctx.db.delete(schema.bookAuthors).where(eq(schema.bookAuthors.authorId, restrictedAuthor!.id));
+      }
+    });
   });
 
   describe('tokenized image access and download behavior', () => {
