@@ -7,6 +7,7 @@ import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { ensureSafeUrl, PrivateAddressException } from '../../common/utils/ssrf.utils';
 import { OidcProviderRepository } from './oidc-provider.repository';
 
+const MAX_REDIRECTS = 5;
 const OIDC_TEST_TIMEOUT_MS = 10_000;
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/;
 const TLS_TRUST_ERROR_CODES = new Set([
@@ -132,6 +133,12 @@ export class OidcProviderService {
       throw err;
     }
 
+    const ssrfOpts = {
+      allowLocal: allowPrivateOidcIssuers,
+      allowPrivate: allowPrivateOidcIssuers,
+      blockCleartextProtocols: parsed.protocol === 'https:',
+    };
+
     const normalized = parsed.href.replace(/\/$/, '');
     const discoveryUrl = `${normalized}/.well-known/openid-configuration`;
 
@@ -141,27 +148,44 @@ export class OidcProviderService {
 
     try {
       // codeql[js/request-forgery] - issuerUri is validated by ensureSafeUrl before this point
-      const res = await fetch(discoveryUrl, { signal: controller.signal, redirect: 'manual' });
-      if (!res.ok) throw new BadRequestException(`Provider returned HTTP ${res.status}`);
+      let current = discoveryUrl;
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        const res = await fetch(current, { signal: controller.signal, redirect: 'manual' });
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get('location');
+          void res.body?.cancel().catch(() => undefined);
+          if (!location) throw new Error(`That URL answered ${res.status} without saying where to go`);
+          const absolute = new URL(location, current);
+          const target = new URL(await ensureSafeUrl(absolute.href, ssrfOpts));
+          if (target.origin !== parsed.origin) {
+            throw new Error('Cross-origin redirect not allowed for OIDC discovery');
+          }
+          current = target.href;
 
-      const json: unknown = await res.json();
-      if (!isOidcDiscoveryDoc(json)) throw new BadRequestException('Provider returned an invalid discovery document');
+          continue;
+        }
+        if (!res.ok) throw new BadRequestException(`Provider returned HTTP ${res.status}`);
 
-      this.logger.log(
-        `[oidc_provider.test_connection] [end] issuerUri="${sanitizeLogValue(issuerUri)}" durationMs=${Date.now() - start} - connection test succeeded`,
-      );
-      return {
-        success: true,
-        issuer: json.issuer,
-        authorizationEndpoint: json.authorization_endpoint,
-        tokenEndpoint: (json as Record<string, unknown>).token_endpoint as string | undefined,
-        userinfoEndpoint: (json as Record<string, unknown>).userinfo_endpoint as string | undefined,
-        jwksUri: (json as Record<string, unknown>).jwks_uri as string | undefined,
-        supportedScopes: (json as Record<string, unknown>).scopes_supported as string[] | undefined,
-        supportedGrantTypes: (json as Record<string, unknown>).grant_types_supported as string[] | undefined,
-        codeChallengeMethodsSupported: (json as Record<string, unknown>).code_challenge_methods_supported as string[] | undefined,
-        backchannelLogoutSupported: (json as Record<string, unknown>).backchannel_logout_supported as boolean | undefined,
-      };
+        const json: unknown = await res.json();
+        if (!isOidcDiscoveryDoc(json)) throw new BadRequestException('Provider returned an invalid discovery document');
+
+        this.logger.log(
+          `[oidc_provider.test_connection] [end] issuerUri="${sanitizeLogValue(issuerUri)}" durationMs=${Date.now() - start} - connection test succeeded`,
+        );
+        return {
+          success: true,
+          issuer: json.issuer,
+          authorizationEndpoint: json.authorization_endpoint,
+          tokenEndpoint: (json as Record<string, unknown>).token_endpoint as string | undefined,
+          userinfoEndpoint: (json as Record<string, unknown>).userinfo_endpoint as string | undefined,
+          jwksUri: (json as Record<string, unknown>).jwks_uri as string | undefined,
+          supportedScopes: (json as Record<string, unknown>).scopes_supported as string[] | undefined,
+          supportedGrantTypes: (json as Record<string, unknown>).grant_types_supported as string[] | undefined,
+          codeChallengeMethodsSupported: (json as Record<string, unknown>).code_challenge_methods_supported as string[] | undefined,
+          backchannelLogoutSupported: (json as Record<string, unknown>).backchannel_logout_supported as boolean | undefined,
+        };
+      }
+      throw new Error(`That provider link redirected more than ${MAX_REDIRECTS} times`);
     } catch (err) {
       const durationMs = Date.now() - start;
       const errorClass = err instanceof Error ? err.constructor.name : 'UnknownError';
