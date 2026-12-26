@@ -424,7 +424,7 @@ describe('OpdsService', () => {
       expect(xml).toContain('fileId=11');
     });
 
-    type FeedLink = { rel: string; href: string };
+    type FeedLink = { rel: string; href: string; 'opds:activeFacet'?: string };
 
     function feedLinks(xml: string) {
       const parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(xml);
@@ -623,11 +623,7 @@ describe('OpdsService', () => {
       const facetLinks = links.filter((link) => link.rel === 'http://opds-spec.org/facet');
       const facetParams = facetLinks.map((link) => new URL(link.href, 'http://localhost').searchParams);
       const sorts = facetParams.map((params) => params.get('sort'));
-      if (parameter === 'author' || parameter === 'authorId') {
-        expect(sorts).toEqual(['title_asc', 'title_desc', 'recent', 'recent_asc', 'published_desc', 'published_asc', 'series_asc', 'series_desc']);
-      } else {
-        expect(sorts).toEqual(OPDS_FACET_SORTS.map((facet) => facet.value));
-      }
+      expect(sorts).toEqual(OPDS_FACET_SORTS.map((facet) => facet.value));
       for (const params of facetParams) {
         expect(params.getAll(parameter)).toEqual([value]);
         expect(params.getAll('page')).toEqual(['1']);
@@ -637,6 +633,17 @@ describe('OpdsService', () => {
       expect(next.getAll(parameter)).toEqual([value]);
       expect(next.getAll('page')).toEqual(['3']);
       expect(next.getAll('sort')).toEqual(['title_asc']);
+    });
+
+    it.each([
+      ['authorId=12', 'author_asc'],
+      ['author=Frank+Herbert&sort=author_desc', 'author_desc'],
+    ] as const)('marks the active author sort on an author feed with %s', (query, sort) => {
+      const selfPath = `${BASE}/catalog?${query}&page=1&size=10`;
+      const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 3, 1, 10, selfPath, 'test-token', undefined, sort);
+      const active = feedLinks(xml).filter((link) => link['opds:activeFacet'] === 'true');
+      expect(active).toHaveLength(1);
+      expect(new URL(active[0].href, 'http://localhost').searchParams.get('sort')).toBe(sort);
     });
 
     it('omits Sort facets when activeSort is not provided', () => {

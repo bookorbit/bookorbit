@@ -836,6 +836,8 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
 
       expect((await opdsGet('/api/v1/opds/catalog?authorId=abc', ownerCredentials)).statusCode).toBe(400);
       expect((await opdsGet('/api/v1/opds/catalog?authorId=0', ownerCredentials)).statusCode).toBe(400);
+      expect((await opdsGet('/api/v1/opds/catalog?authorId=2147483647', ownerCredentials)).statusCode).toBe(200);
+      expect((await opdsGet('/api/v1/opds/catalog?authorId=2147483648', ownerCredentials)).statusCode).toBe(400);
     });
 
     it('applies content restrictions to author pages, their count, and authorId feeds', async () => {

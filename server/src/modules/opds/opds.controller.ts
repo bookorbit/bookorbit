@@ -41,6 +41,8 @@ import { BookService } from '../book/book.service';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 
+const MAX_AUTHOR_ID = 2_147_483_647;
+
 @Controller('opds')
 @Public()
 @UseGuards(OpdsEnabledGuard, OpdsAuthGuard)
@@ -151,6 +153,9 @@ export class OpdsController {
     const smartScopeId = this.parseOptionalPositiveInt('smartScopeId', smartScopeIdStr);
     const seriesId = this.parseOptionalPositiveInt('seriesId', seriesIdStr);
     const authorId = this.parseOptionalPositiveInt('authorId', authorIdStr);
+    if (authorId !== undefined && authorId > MAX_AUTHOR_ID) {
+      throw new BadRequestException(`authorId must be at most ${MAX_AUTHOR_ID}`);
+    }
 
     if (libraryId !== undefined) filters.libraryId = libraryId;
     if (collectionId !== undefined) filters.collectionId = collectionId;

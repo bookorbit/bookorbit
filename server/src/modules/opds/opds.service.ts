@@ -173,10 +173,8 @@ export class OpdsService {
 
     // Pagination links are already serialized. Changing a facet starts at page 1.
     if (activeSort !== undefined) {
-      const byAuthor = url.searchParams.has('authorId') || url.searchParams.has('author');
       url.searchParams.set('page', '1');
       for (const facet of OPDS_FACET_SORTS) {
-        if (byAuthor && (facet.sort === 'author_asc' || facet.sort === 'author_desc')) continue;
         url.searchParams.set('sort', facet.value);
         const href = `${url.pathname}?${url.searchParams.toString()}`;
         links.push(xmlFacetLink(href, facet.label, 'Sort', facet.sort === activeSort));

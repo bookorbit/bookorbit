@@ -459,7 +459,7 @@ describe('OpdsController', () => {
     expect(call[10]).toBe('/api/v1/opds/authors');
   });
 
-  it.each(['abc', '0', '-3', '1.5'])('rejects a non-positive-integer authorId (%s)', async (authorId) => {
+  it.each(['abc', '0', '-3', '1.5', '2147483648', '9007199254740991'])('rejects an invalid authorId (%s)', async (authorId) => {
     const { controller, opdsBookService } = await makeController();
     const user = { userId: 7, isSuperuser: false, sortOrder: 'recent', coverToken: 'token' } as never;
 
