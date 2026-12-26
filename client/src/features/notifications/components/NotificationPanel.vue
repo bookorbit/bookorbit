@@ -7,6 +7,7 @@ import type { NotificationItem } from '@bookorbit/types'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import AuthorEnrichmentReportModal from '@/features/book-metadata-fetch/components/AuthorEnrichmentReportModal.vue'
 import { useNotifications } from '../composables/useNotifications'
 import NotificationCard from './NotificationCard.vue'
 import NotificationItemRow from './NotificationItem.vue'
@@ -43,6 +44,8 @@ const {
   undoClear,
 } = useNotifications()
 
+const showAuthorReport = ref(false)
+const notificationList = ref<HTMLElement | null>(null)
 const showAllNeeds = ref(false)
 const shownNeeds = computed(() => (showAllNeeds.value ? needsYou.value : needsYou.value.slice(0, NEEDS_PREVIEW)))
 const hasHiddenNeeds = computed(() => needsYou.value.length > NEEDS_PREVIEW)
@@ -65,6 +68,16 @@ const groups = computed(() => {
   for (const item of others.value) byDay[dayGroup(item.updatedAt)].push(item)
   return DAY_GROUPS.map((id) => ({ id, items: byDay[id] })).filter((group) => group.items.length > 0)
 })
+
+function handleOpenAuthorReport() {
+  // Reading a warning removes its card, so give the dialog a stable place to return focus.
+  notificationList.value?.focus({ preventScroll: true })
+  showAuthorReport.value = true
+}
+
+function handleCloseAuthorReport() {
+  showAuthorReport.value = false
+}
 
 function handleRead(id: number) {
   void markAsRead(id)
@@ -175,7 +188,13 @@ function handleClose() {
     </div>
   </SheetHeader>
 
-  <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2">
+  <div
+    ref="notificationList"
+    role="region"
+    :aria-label="t('notifications.title')"
+    tabindex="-1"
+    class="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+  >
     <div v-if="isEmpty && loading" role="status" class="flex justify-center py-16">
       <span class="size-6 animate-spin rounded-full border-2 border-primary border-t-transparent motion-reduce:animate-none" />
       <span class="sr-only">{{ t('common.loading') }}</span>
@@ -203,7 +222,13 @@ function handleClose() {
         </h3>
         <ul class="flex flex-col gap-2 px-2.5">
           <li v-for="item in shownNeeds" :key="item.id">
-            <NotificationCard :notification="item" @read="handleRead" @dismiss="handleDismiss" @navigate="handleNavigate" />
+            <NotificationCard
+              :notification="item"
+              @read="handleRead"
+              @dismiss="handleDismiss"
+              @navigate="handleNavigate"
+              @open-author-report="handleOpenAuthorReport"
+            />
           </li>
         </ul>
         <button
@@ -223,7 +248,13 @@ function handleClose() {
         </h3>
         <ul>
           <li v-for="item in group.items" :key="item.id">
-            <NotificationItemRow :notification="item" @read="handleRead" @dismiss="handleDismiss" @navigate="handleNavigate" />
+            <NotificationItemRow
+              :notification="item"
+              @read="handleRead"
+              @dismiss="handleDismiss"
+              @navigate="handleNavigate"
+              @open-author-report="handleOpenAuthorReport"
+            />
           </li>
         </ul>
       </section>
@@ -246,4 +277,6 @@ function handleClose() {
       <button type="button" :class="OUTLINE_BUTTON" @click="handleUndo">{{ t('common.undo') }}</button>
     </div>
   </div>
+
+  <AuthorEnrichmentReportModal v-if="showAuthorReport" @close="handleCloseAuthorReport" />
 </template>

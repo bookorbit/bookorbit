@@ -5,7 +5,7 @@ import { useNotificationPresentation, type NotificationTone } from '../composabl
 import NotificationCount from './NotificationCount.vue'
 
 const props = defineProps<{ notification: NotificationItem }>()
-const emit = defineEmits<{ read: [id: number]; dismiss: [id: number]; navigate: [] }>()
+const emit = defineEmits<{ read: [id: number]; dismiss: [id: number]; navigate: []; openAuthorReport: [] }>()
 
 const CARD_CLASSES: Record<NotificationTone, string> = {
   error: 'border-s-destructive bg-destructive/6',
@@ -18,11 +18,12 @@ const TILE_CLASSES: Record<NotificationTone, string> = {
   success: 'bg-success/14 text-success',
 }
 
-const { copy, icon, tone, time, link, actionLabel, follow } = useNotificationPresentation(() => props.notification)
+const { copy, icon, tone, time, link, opensAuthorReport, actionLabel, follow } = useNotificationPresentation(() => props.notification)
 
 function handleOpen() {
   emit('read', props.notification.id)
-  if (follow()) emit('navigate')
+  if (opensAuthorReport.value) emit('openAuthorReport')
+  else if (follow()) emit('navigate')
 }
 
 function handleDismiss() {
@@ -46,9 +47,10 @@ function handleDismiss() {
         <button
           type="button"
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/45 px-2.5 py-1 text-[12.5px] font-semibold text-primary transition-colors after:absolute after:inset-0 after:rounded-lg hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          :aria-haspopup="opensAuthorReport ? 'dialog' : undefined"
           @click="handleOpen"
         >
-          <template v-if="link">
+          <template v-if="link || opensAuthorReport">
             {{ actionLabel }}
             <ArrowRight :size="13" class="rtl:rotate-180" aria-hidden="true" />
           </template>

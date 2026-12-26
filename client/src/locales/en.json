@@ -11605,6 +11605,8 @@
     "report": {
       "bookTitle": "Failed Metadata Fetches",
       "authorTitle": "Failed Author Enrichments",
+      "authorScope": "Retrying includes all current failures across all runs and pages.",
+      "authorLoadFailed": "Couldn’t load failed authors.",
       "noFailedItems": "No failed items.",
       "retryAllFailed": "Retry all failed",
       "bookFallback": "Book #{id}",
@@ -16412,6 +16414,7 @@
       "viewRequests": "View requests",
       "openLibrary": "Open library",
       "openBook": "Open book",
+      "viewFailedAuthors": "View failed authors",
       "emailSettings": "Email settings"
     },
     "empty": "No notifications yet",
