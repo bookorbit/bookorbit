@@ -115,7 +115,7 @@ describe('EPUB media overlay duration', () => {
     chapters: [Clip[], Clip[]],
     durationMetas: string,
     packageXml = opf(durationMetas),
-    smilOverrides: Partial<Record<number, string>> = {},
+    smilOverrides: Partial<Record<number, { name?: string; content?: string }>> = {},
   ): Promise<string> {
     const path = join(fixtureRoot, `${Math.random().toString(36).slice(2)}.epub`);
     const archive = new ZipArchive({ zlib: { level: 0 } });
@@ -133,7 +133,9 @@ describe('EPUB media overlay duration', () => {
       archive.append(`<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Chapter ${chapter}</p></body></html>`, {
         name: `OEBPS/chapter-${chapter}.xhtml`,
       });
-      archive.append(smilOverrides[chapter] ?? smil(chapter, clips), { name: `OEBPS/MediaOverlays/chapter-${chapter}.smil` });
+      const overlay = smilOverrides[chapter];
+      const overlayName = overlay?.name ?? `chapter-${chapter}.smil`;
+      archive.append(overlay?.content ?? smil(chapter, clips), { name: `OEBPS/MediaOverlays/${overlayName}` });
       archive.append(Buffer.alloc(16, chapter), { name: `OEBPS/Audio/0000${chapter}.mp4` });
     }
     await archive.finalize();
@@ -146,6 +148,18 @@ describe('EPUB media overlay duration', () => {
     const [first, second] = MEASURABLE_CHAPTERS;
     return [[first[0]!, clip], second];
   }
+
+  it('keeps both chapters and their offsets when only one overlay name contains a comma', async () => {
+    const packageXml = opf('').replace('chapter-1.smil', 'Author%2C%20Title.smil');
+    const path = await writeReadAlongEpub(MEASURABLE_CHAPTERS, '', packageXml, { 1: { name: 'Author, Title.smil' } });
+
+    const playlist = await buildEpubMediaOverlayPlaylistFromFile(path, 1, 2);
+
+    expect(playlist.items.map((item) => item.sectionIndex)).toEqual([0, 0, 1, 1]);
+    expect(playlist.sections.map((section) => section.startSeconds)).toEqual([0, expect.closeTo(11.96)]);
+    expect(playlist.resources).toHaveLength(2);
+    expect(await inspectEpubMediaOverlayFile(path)).toEqual({ available: true, durationSeconds: expect.closeTo(MEASURABLE_TOTAL_SECONDS) });
+  });
 
   it.each([false, true])('reads prefixed package duration metadata and narration resources with fullyPrefixed=%s', async (fullyPrefixed) => {
     const packageXml = opf(STORYTELLER_PACKAGE_DURATION)
@@ -371,7 +385,7 @@ describe('EPUB media overlay duration', () => {
     </seq>
   </body>
 </smil>`;
-    const path = await writeReadAlongEpub(MEASURABLE_CHAPTERS, '', undefined, { 1: interleaved });
+    const path = await writeReadAlongEpub(MEASURABLE_CHAPTERS, '', undefined, { 1: { content: interleaved } });
 
     const playlist = await buildEpubMediaOverlayPlaylistFromFile(path, 1, 2);
     const chapterOne = playlist.items.filter((item) => item.sectionIndex === 0);
@@ -402,12 +416,32 @@ describe('findEpubZipEntry', () => {
     expect(findEpubZipEntry([literalAt, literalEscape], 'OPS/@chapter.smil')).toBe(literalAt);
   });
 
-  it('does not apply the at-sign fallback to an escaped percent or to URL delimiters', () => {
-    const files = [entry('OPS/@chapter.smil'), entry('OPS/@name%40chapter.smil'), entry('OPS/chapter#1.smil')];
+  it('keeps the previous at-sign match when another escape is literal in the entry name', () => {
+    const mixed = entry('OPS/@chapter%2C1.smil');
+    const decoded = entry('OPS/@chapter,1.smil');
+
+    expect(findEpubZipEntry([decoded, mixed], 'OPS/%40chapter%2C1.smil')).toBe(mixed);
+  });
+
+  it.each([',', ';', ':', '&', '=', '+', '$', '#', '?'])('matches an escaped %s in an archive filename only after existing matches', (char) => {
+    const literal = entry(`OPS/author${char}title.smil`);
+    const escaped = entry(`OPS/author${encodeURIComponent(char)}title.smil`);
+
+    expect(findEpubZipEntry([literal], escaped.path)).toBe(literal);
+    expect(findEpubZipEntry([literal], escaped.path.toLowerCase())).toBe(literal);
+    expect(findEpubZipEntry([literal, escaped], escaped.path)).toBe(escaped);
+    expect(findEpubZipEntry([literal, escaped], escaped.path.toLowerCase())).toBe(escaped);
+  });
+
+  it('does not reinterpret an escaped percent or turn encoded separators into directories', () => {
+    const files = [entry('OPS/@chapter.smil'), entry('OPS/@name%40chapter.smil'), entry('OPS/sub/chapter,1.smil')];
 
     expect(findEpubZipEntry(files, 'OPS/%2540chapter.smil')).toBeUndefined();
     expect(findEpubZipEntry(files, 'OPS/%40name%2540chapter.smil')).toBe(files[1]);
-    expect(findEpubZipEntry(files, 'OPS/chapter%231.smil')).toBeUndefined();
+    expect(findEpubZipEntry(files, 'OPS/sub/chapter%252C1.smil')).toBeUndefined();
+    expect(findEpubZipEntry(files, 'OPS/sub%2Fchapter%2C1.smil')).toBeUndefined();
+    expect(findEpubZipEntry(files, 'OPS/sub%5Cchapter%2C1.smil')).toBeUndefined();
+    expect(findEpubZipEntry(files, 'OPS/sub%2F..%2Fsub/chapter%2C1.smil')).toBeUndefined();
   });
 
   it('prefers the entry named exactly over an earlier one whose literal escape decodes to it', () => {

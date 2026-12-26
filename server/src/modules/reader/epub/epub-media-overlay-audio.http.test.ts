@@ -55,6 +55,7 @@ const AUDIO = [
   { entry: 'OEBPS/Audio/日本 語.mp4', href: 'Audio/%E6%97%A5%E6%9C%AC%20%E8%AA%9E.mp4', inManifest: true, store: true, bytes: audioBytes(3) },
   { entry: 'OEBPS/Audio/unlisted.bin', href: 'Audio/unlisted.bin', inManifest: false, store: true, bytes: audioBytes(4) },
   { entry: 'OEBPS/Audio/@chapter.mp4', href: 'Audio/%40chapter.mp4', inManifest: true, store: true, bytes: audioBytes(5) },
+  { entry: 'OEBPS/Audio/A&B,1.mp4', href: 'Audio/A%26B%2C1.mp4', inManifest: true, store: false, bytes: audioBytes(6) },
 ] as const;
 
 async function writeNarratedEpub(path: string): Promise<void> {
@@ -63,7 +64,7 @@ async function writeNarratedEpub(path: string): Promise<void> {
     .join('\n    ');
   const pars = AUDIO.map(
     (audio, index) =>
-      `<par id="p${index}"><text src="../%40chapter.xhtml#s${index}"/><audio src="../${audio.href}" clipBegin="0s" clipEnd="1s"/></par>`,
+      `<par id="p${index}"><text src="../%40Author%2C%23Title%3F.xhtml#s${index}"/><audio src="../${audio.href}" clipBegin="0s" clipEnd="1s"/></par>`,
   ).join('\n      ');
   const archive = new ZipArchive({ zlib: { level: 9 } });
   const chunks: Buffer[] = [];
@@ -82,10 +83,12 @@ async function writeNarratedEpub(path: string): Promise<void> {
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:uuid:narrated</dc:identifier><dc:title>Narrated</dc:title></metadata>
   <manifest>
-    <item id="chapter" href="%40chapter.xhtml" media-type="application/xhtml+xml" media-overlay="overlay"/>
-    <item id="overlay" href="MediaOverlays/%40chapter.smil" media-type="application/smil+xml"/>
+    <item id="chapter" href="%40Author%2C%23Title%3F.xhtml" media-type="application/xhtml+xml" media-overlay="overlay"/>
+    <item id="overlay" href="MediaOverlays/%40Author%2C%23Title%3F.smil" media-type="application/smil+xml"/>
     <item id="script" href="e.js" media-type="text/javascript"/>
     <item id="at-style" href="CSS/@layout.css" media-type="text/css"/>
+    <item id="comma-style" href="CSS/,layout.css" media-type="text/css"/>
+    <item id="encoded-comma-style" href="CSS/%2Clayout.css" media-type="text/css"/>
     <item id="percent-style" href="CSS/%2540layout.css" media-type="text/css"/>
     ${manifestAudio}
   </manifest>
@@ -94,17 +97,20 @@ async function writeNarratedEpub(path: string): Promise<void> {
     { name: 'OEBPS/content.opf' },
   );
   const text = AUDIO.map((_, index) => `<p id="s${index}">Sentence ${index}</p>`).join('');
-  archive.append(`<html xmlns="http://www.w3.org/1999/xhtml"><body>${text}</body></html>`, { name: 'OEBPS/@chapter.xhtml' });
+  archive.append(`<html xmlns="http://www.w3.org/1999/xhtml"><body>${text}</body></html>`, { name: 'OEBPS/@Author,#Title?.xhtml' });
   archive.append(
     `<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0"><body><seq>
       ${pars}
     </seq></body></smil>`,
-    { name: 'OEBPS/MediaOverlays/@chapter.smil' },
+    { name: 'OEBPS/MediaOverlays/@Author,#Title?.smil' },
   );
   archive.append('document.title = "ran";', { name: 'OEBPS/e.js' });
   archive.append('body { margin: 0; }', { name: 'OEBPS/CSS/@layout.css' });
   archive.append('body { margin: 1em; }', { name: 'OEBPS/CSS/%40layout.css' });
+  archive.append('body { margin: 2em; }', { name: 'OEBPS/CSS/,layout.css' });
+  archive.append('body { margin: 3em; }', { name: 'OEBPS/CSS/%2Clayout.css' });
   archive.append('Outside the manifest', { name: 'OEBPS/@unlisted.xhtml' });
+  archive.append('Outside the manifest', { name: 'OEBPS/,unlisted.xhtml' });
   for (const audio of AUDIO) archive.append(audio.bytes, { name: audio.entry, store: audio.store });
   await archive.finalize();
   await complete;
@@ -117,7 +123,7 @@ function encodePath(href: string): string {
 }
 
 const requestPath = (href: string) => `/epub/1/media-overlay/file/${encodePath(href)}`;
-const audioHref = (audio: (typeof AUDIO)[number]) => audio.entry.replace('@', '%40');
+const audioHref = (audio: (typeof AUDIO)[number]) => `OEBPS/${decodeURI(audio.href)}`;
 
 describe('media-overlay audio over HTTP', () => {
   let app: NestFastifyApplication;
@@ -162,9 +168,9 @@ describe('media-overlay audio over HTTP', () => {
 
   it('serves the referenced chapter and SMIL from the reader resource route', async () => {
     expect(playlist.items[0]).toMatchObject({
-      textHref: 'OEBPS/%40chapter.xhtml',
+      textHref: 'OEBPS/%40Author%2C%23Title%3F.xhtml',
       textFragment: 's0',
-      smilHref: 'OEBPS/MediaOverlays/%40chapter.smil',
+      smilHref: 'OEBPS/MediaOverlays/%40Author%2C%23Title%3F.smil',
     });
     const item = playlist.items[0]!;
     const [chapter, smil] = await Promise.all(
@@ -174,11 +180,11 @@ describe('media-overlay audio over HTTP', () => {
     expect(chapter.statusCode).toBe(200);
     expect(chapter.body).toContain('<p id="s0">Sentence 0</p>');
     expect(smil.statusCode).toBe(200);
-    expect(smil.body).toContain('../%40chapter.xhtml#s0');
+    expect(smil.body).toContain('../%40Author%2C%23Title%3F.xhtml#s0');
   });
 
-  it('keeps unlisted at-sign entries outside the reader resource allowlist', async () => {
-    const response = await app.inject({ method: 'GET', url: `/epub/1/file/${encodePath('OEBPS/%40unlisted.xhtml')}` });
+  it.each(['OEBPS/%40unlisted.xhtml', 'OEBPS/%2Cunlisted.xhtml'])('keeps %s outside the reader resource allowlist', async (href) => {
+    const response = await app.inject({ method: 'GET', url: `/epub/1/file/${encodePath(href)}` });
 
     expect(response.statusCode).toBe(404);
   });
@@ -186,6 +192,8 @@ describe('media-overlay audio over HTTP', () => {
   it.each([
     ['OEBPS/CSS/@layout.css', 'body { margin: 0; }'],
     ['OEBPS/CSS/%40layout.css', 'body { margin: 1em; }'],
+    ['OEBPS/CSS/,layout.css', 'body { margin: 2em; }'],
+    ['OEBPS/CSS/%2Clayout.css', 'body { margin: 3em; }'],
   ])('streams the exact declared reader resource %s when both spellings exist', async (href, css) => {
     const response = await app.inject({ method: 'GET', url: `/epub/1/file/${encodePath(href)}` });
 
@@ -210,6 +218,7 @@ describe('media-overlay audio over HTTP', () => {
     ['a stored entry', AUDIO[0]],
     ['a deflated entry', AUDIO[1]],
     ['an entry with an escaped at sign in the playlist', AUDIO[4]],
+    ['an entry with an escaped ampersand and comma', AUDIO[5]],
   ])('serves a byte range of %s', async (_case, audio) => {
     const response = await app.inject({ method: 'GET', url: requestPath(audioHref(audio)), headers: { range: 'bytes=12000-15999' } });
 

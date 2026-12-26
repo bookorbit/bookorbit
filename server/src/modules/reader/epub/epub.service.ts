@@ -416,9 +416,9 @@ export class EpubService {
 
     const epubPath = await this.resolveEpubPath(bookId, fileId, user);
     const cached = await this.getCachedEntry(epubPath);
-    // The router has already unwrapped the manifest href. Decoding %40 again can select a different declared file.
-    const escapedAtPath = routerPath?.includes('%40') ? normalizeZipPath(routerPath) : null;
-    const normalizedPath = escapedAtPath && cached.validPaths.has(escapedAtPath) ? escapedAtPath : decodedPath;
+    // The router already unwrapped the manifest href. Decoding it again can select a different declared file.
+    const manifestPath = routerPath?.includes('%') ? normalizeZipPath(routerPath) : null;
+    const normalizedPath = manifestPath && cached.validPaths.has(manifestPath) ? manifestPath : decodedPath;
     if (!cached.validPaths.has(normalizedPath)) {
       throw new NotFoundException(`Entry not in archive: ${normalizedPath}`);
     }
