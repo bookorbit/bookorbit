@@ -74,3 +74,5 @@ patchedDependencies:
   "@storyteller/ghost-story@0.3.5": patches/@storyteller__ghost-story@0.3.5.patch
   # cheerio 1.2.0 still takes node checks such as isTag from domutils, which version 4 dropped.
   "domutils@4.1.2": patches/domutils@4.1.2.patch
+  # PDF names allow lowercase hex escapes. Double-escaping them on save corrupts font encodings (#2783).
+  "pdf-lib@1.17.1": patches/pdf-lib@1.17.1.patch

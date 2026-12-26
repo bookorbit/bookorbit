@@ -217,6 +217,7 @@ overrides:
 patchedDependencies:
   '@storyteller/ghost-story@0.3.5': 91a1ebe59a4b361b5132765b589a803d2a9de1dff815f4f40ec7c1079d4df4e2
   domutils@4.1.2: b3a4ecd9b22005bd7de5c270703df317e95ca2a1e2fc7497450cf8a24ec54f3c
+  pdf-lib@1.17.1: f258cfeef047cfdc94173e7e3a6127840fc20d36e4f9d32132de380c4f49805f
 
 importers:
 
@@ -640,7 +641,7 @@ importers:
         version: 4.0.1
       pdf-lib:
         specifier: ^1.17.1
-        version: 1.17.1
+        version: 1.17.1(patch_hash=f258cfeef047cfdc94173e7e3a6127840fc20d36e4f9d32132de380c4f49805f)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -16890,7 +16891,7 @@ snapshots:
 
   pause@0.0.1: {}
 
-  pdf-lib@1.17.1:
+  pdf-lib@1.17.1(patch_hash=f258cfeef047cfdc94173e7e3a6127840fc20d36e4f9d32132de380c4f49805f):
     dependencies:
       '@pdf-lib/standard-fonts': 1.0.0
       '@pdf-lib/upng': 1.0.1

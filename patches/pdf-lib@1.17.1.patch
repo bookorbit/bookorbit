@@ -1,0 +1,26 @@
+diff --git a/cjs/core/objects/PDFName.js b/cjs/core/objects/PDFName.js
+index ed8d717aa447cfe2dd634ce411fd22dcf9cdc9d3..2e01198e4b94cab09102c6706e2e86b7dbe74139 100644
+--- a/cjs/core/objects/PDFName.js
++++ b/cjs/core/objects/PDFName.js
+@@ -7,7 +7,7 @@ var CharCodes_1 = tslib_1.__importDefault(require("../syntax/CharCodes"));
+ var Irregular_1 = require("../syntax/Irregular");
+ var utils_1 = require("../../utils");
+ var decodeName = function (name) {
+-    return name.replace(/#([\dABCDEF]{2})/g, function (_, hex) { return utils_1.charFromHexCode(hex); });
++    return name.replace(/#([\dABCDEF]{2})/gi, function (_, hex) { return utils_1.charFromHexCode(hex); });
+ };
+ var isRegularChar = function (charCode) {
+     return charCode >= CharCodes_1.default.ExclamationPoint &&
+diff --git a/es/core/objects/PDFName.js b/es/core/objects/PDFName.js
+index 30916a2223b856418d2e100f128122488524c899..be74819c5e7fec582334cf513fb92faece5c4d71 100644
+--- a/es/core/objects/PDFName.js
++++ b/es/core/objects/PDFName.js
+@@ -5,7 +5,7 @@ import CharCodes from "../syntax/CharCodes";
+ import { IsIrregular } from "../syntax/Irregular";
+ import { charFromHexCode, copyStringIntoBuffer, toCharCode, toHexString, } from "../../utils";
+ var decodeName = function (name) {
+-    return name.replace(/#([\dABCDEF]{2})/g, function (_, hex) { return charFromHexCode(hex); });
++    return name.replace(/#([\dABCDEF]{2})/gi, function (_, hex) { return charFromHexCode(hex); });
+ };
+ var isRegularChar = function (charCode) {
+     return charCode >= CharCodes.ExclamationPoint &&

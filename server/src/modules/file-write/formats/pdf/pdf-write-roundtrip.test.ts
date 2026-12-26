@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFInvalidObject, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
 
 import { PdfFormatExtractor } from '../../../metadata/extractors/pdf-format.extractor';
 import { createBookWriteFieldMask } from '../../file-write.constants';
@@ -168,7 +168,46 @@ async function write(filePath: string, payload: BookWritePayload): Promise<void>
   expect(result.status).toBe('success');
 }
 
+// Keep the input spelling verbatim. PDFName.of would decode the escapes before the writer sees them.
+function rawName(name: string): PDFInvalidObject {
+  return PDFInvalidObject.of(Buffer.from(`/${name}`));
+}
+
+async function roundTripFont(doc: PDFDocument, font: PDFDict, useObjectStreams: boolean): Promise<PDFDict> {
+  const key = PDFName.of('F1');
+  doc.addPage().node.setFontDictionary(key, doc.context.register(font));
+  const filePath = join(testRoot, 'font.pdf');
+  await writeFile(filePath, await doc.save({ useObjectStreams }));
+
+  const result = await new PdfFormatWriter().write(filePath, { title: 'Revised' }, { fieldMask: new Set(['title']), dryRun: false });
+  expect(result.status).toBe('success');
+
+  const saved = await open(filePath);
+  expect(saved.getTitle()).toBe('Revised');
+  return saved.getPage(0).node.Resources()!.lookup(PDFName.Font, PDFDict).lookup(key, PDFDict);
+}
+
 describe('PDF metadata round trip', () => {
+  it.each(['Identity-H', 'Identity#2DH', 'Identity#2dH'])('preserves the font encoding /%s when editing the title', async (encoding) => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const font = doc.context.obj({ Type: 'Font', Subtype: 'Type0', Encoding: rawName(encoding) });
+
+    const savedFont = await roundTripFont(doc, font, false);
+
+    expect(savedFont.lookup(PDFName.of('Encoding'), PDFName).decodeText()).toBe('Identity-H');
+  });
+
+  it('decodes glyph name escapes exactly once in compressed objects', async () => {
+    const doc = await PDFDocument.create({ updateMetadata: false });
+    const encoding = doc.context.obj({ Type: 'Encoding', Differences: [0, rawName('#2enotdef'), rawName('f#5fi'), rawName('f#235fi')] });
+    const font = doc.context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: encoding });
+
+    const savedFont = await roundTripFont(doc, font, true);
+
+    const differences = savedFont.lookup(PDFName.of('Encoding'), PDFDict).lookup(PDFName.of('Differences'), PDFArray);
+    expect(differences.asArray().map(String)).toEqual(['0', '/.notdef', '/f_i', '/f#235fi']);
+  });
+
   it('changes nothing in a fully tagged PDF when nothing was edited', async () => {
     const filePath = await createPdf({ info: FULL_INFO, packet: FULL_PACKET });
     const before = await tagsOf(filePath);
