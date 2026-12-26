@@ -99,16 +99,18 @@ export class OpdsController {
   ) {
     const clampedSize = Math.min(Math.max(size, 1), 100);
     const clampedPage = Math.max(page, 1);
-    this.assertPaginationWindow(clampedPage, clampedSize);
+    const offset = (clampedPage - 1) * clampedSize;
+    if (!Number.isSafeInteger(offset)) throw new BadRequestException('Invalid author page');
 
     // The page query counts the same grouped rows it returns, so `last` always
     // matches the entries a client can actually page through.
     const { items, hasNext, total } = await this.opdsBookService.getDistinctAuthorsPage(
       user.userId,
-      { limit: clampedSize, offset: (clampedPage - 1) * clampedSize, details: false },
+      { limit: clampedSize, offset, details: false },
       user.isSuperuser,
       user.contentFilters,
     );
+    if (!isOffsetWithinLimit(offset) && offset >= total) throw new BadRequestException('Author page exceeds the available results');
     const xml = this.opdsService.generateAuthorsNavigation(items, clampedPage, clampedSize, hasNext, total);
     this.sendXml(reply, xml, OPDS_MIME_NAV);
   }

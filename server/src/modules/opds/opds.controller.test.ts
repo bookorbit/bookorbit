@@ -155,6 +155,11 @@ describe('OpdsController', () => {
     expect(opdsBookService.getDistinctAuthorsPage).toHaveBeenLastCalledWith(8, { limit: 100, offset: 0, details: false }, false, undefined);
 
     await expect(controller.authors(user, 1_000_000, 100, makeReply())).rejects.toThrow(BadRequestException);
+
+    const items = [{ id: 12, name: 'Frank Herbert', bookCount: 3 }];
+    opdsBookService.getDistinctAuthorsPage.mockResolvedValueOnce({ items, hasNext: false, total: 50_002 });
+    await controller.authors(user, 50_002, 1, makeReply());
+    expect(opdsService.generateAuthorsNavigation).toHaveBeenLastCalledWith(items, 50_002, 1, false, 50_002);
   });
 
   it('per-author catalog carries the sort facet group and an up link back to /authors', async () => {

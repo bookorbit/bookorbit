@@ -170,7 +170,7 @@ describe('OPDS 1.2 conformance', () => {
   });
 
   it('links author entries to an id-keyed acquisition feed', () => {
-    const feed = parseFeed(new OpdsService().generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }]));
+    const feed = parseFeed(service.generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }]));
     const [entry] = (feed.entry ?? []) as Array<Record<string, any>>;
     const [subsection] = (Array.isArray(entry.link) ? entry.link : [entry.link]) as Array<Record<string, string>>;
 
@@ -252,6 +252,13 @@ describe('OPDS 1.2 conformance', () => {
 
       for (const rel of ['first', 'previous', 'next', 'last']) {
         expect(linkByRel(feed, rel)).toBeUndefined();
+      }
+    });
+
+    it('links to the final author beyond the SQL offset window', () => {
+      const feed = parseFeed(service.generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 50_001, 1, true, 50_002));
+      for (const rel of ['next', 'last']) {
+        expect(linkByRel(feed, rel)?.['@_href']).toBe(`${BASE}/authors?page=50002&size=1`);
       }
     });
 

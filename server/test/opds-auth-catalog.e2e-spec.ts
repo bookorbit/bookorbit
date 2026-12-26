@@ -789,6 +789,14 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
       expect(guessed.body).not.toContain('Hidden Gamma');
       expect(guessed.body).toContain('<opensearch:totalResults>0</opensearch:totalResults>');
 
+      const scoped = await opdsGet(`/api/v1/opds/catalog?smartScopeId=${ownerSmartScopeId}&authorId=${hiddenAuthorId}`, ownerCredentials);
+      expect(scoped.statusCode).toBe(200);
+      expect(scoped.body).toContain('<opensearch:totalResults>0</opensearch:totalResults>');
+
+      const matching = await opdsGet(`/api/v1/opds/catalog?smartScopeId=${ownerSmartScopeId}&authorId=${visibleAuthorId}`, ownerCredentials);
+      expect(matching.statusCode).toBe(200);
+      expect(matching.body).toContain('<opensearch:totalResults>2</opensearch:totalResults>');
+
       expect((await opdsGet('/api/v1/opds/catalog?authorId=abc', ownerCredentials)).statusCode).toBe(400);
       expect((await opdsGet('/api/v1/opds/catalog?authorId=0', ownerCredentials)).statusCode).toBe(400);
     });
