@@ -41,6 +41,8 @@ import { BookService } from '../book/book.service';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 
+const MAX_AUTHOR_ID = 2_147_483_647;
+
 @Controller('opds')
 @Public()
 @UseGuards(OpdsEnabledGuard, OpdsAuthGuard)
@@ -91,9 +93,27 @@ export class OpdsController {
   }
 
   @Get('authors')
-  async authors(@OpdsUser() user: OpdsRequestUser, @Res() reply: FastifyReply) {
-    const items = await this.opdsBookService.getDistinctAuthors(user.userId, user.isSuperuser, user.contentFilters);
-    const xml = this.opdsService.generateAuthorsNavigation(items);
+  async authors(
+    @OpdsUser() user: OpdsRequestUser,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('size', new DefaultValuePipe(50), ParseIntPipe) size: number,
+    @Res() reply: FastifyReply,
+  ) {
+    const clampedSize = Math.min(Math.max(size, 1), 100);
+    const clampedPage = Math.max(page, 1);
+    const offset = (clampedPage - 1) * clampedSize;
+    if (!Number.isSafeInteger(offset)) throw new BadRequestException('Invalid author page');
+
+    // The page query counts the same grouped rows it returns, so `last` always
+    // matches the entries a client can actually page through.
+    const { items, hasNext, total } = await this.opdsBookService.getDistinctAuthorsPage(
+      user.userId,
+      { limit: clampedSize, offset, details: false },
+      user.isSuperuser,
+      user.contentFilters,
+    );
+    if (!isOffsetWithinLimit(offset) && offset >= total) throw new BadRequestException('Author page exceeds the available results');
+    const xml = this.opdsService.generateAuthorsNavigation(items, clampedPage, clampedSize, hasNext, total);
     this.sendXml(reply, xml, OPDS_MIME_NAV);
   }
 
@@ -118,6 +138,7 @@ export class OpdsController {
     @Res() reply?: FastifyReply,
     @Query('seriesId') seriesIdStr?: string,
     @Query('sort') sortStr?: string,
+    @Query('authorId') authorIdStr?: string,
   ) {
     const clampedSize = Math.min(Math.max(size, 1), 100);
     const clampedPage = Math.max(page, 1);
@@ -131,11 +152,16 @@ export class OpdsController {
     const collectionId = this.parseOptionalPositiveInt('collectionId', collectionIdStr);
     const smartScopeId = this.parseOptionalPositiveInt('smartScopeId', smartScopeIdStr);
     const seriesId = this.parseOptionalPositiveInt('seriesId', seriesIdStr);
+    const authorId = this.parseOptionalPositiveInt('authorId', authorIdStr);
+    if (authorId !== undefined && authorId > MAX_AUTHOR_ID) {
+      throw new BadRequestException(`authorId must be at most ${MAX_AUTHOR_ID}`);
+    }
 
     if (libraryId !== undefined) filters.libraryId = libraryId;
     if (collectionId !== undefined) filters.collectionId = collectionId;
     if (smartScopeId !== undefined) filters.smartScopeId = smartScopeId;
     if (seriesId !== undefined) filters.seriesId = seriesId;
+    if (authorId !== undefined) filters.authorId = authorId;
     if (author) filters.author = author;
     if (series) filters.series = series;
     if (q) filters.q = q;
@@ -164,6 +190,7 @@ export class OpdsController {
     const feedId = filterSuffix ? `urn:bookorbit:catalog:${filterSuffix}` : 'urn:bookorbit:catalog';
 
     const feedTitle = q ? `Search: ${q}` : 'Catalog';
+    const upPath = this.resolveUpPath(filters);
     const xml = this.opdsService.generateAcquisitionFeed(
       feedTitle,
       feedId,
@@ -175,6 +202,7 @@ export class OpdsController {
       user.coverToken,
       user,
       sortOrder,
+      upPath,
     );
     this.sendXml(reply!, xml, OPDS_MIME_ACQ);
   }
@@ -398,6 +426,17 @@ export class OpdsController {
 
   private sendXml(reply: FastifyReply, xml: string, mimeType: string) {
     reply.type(`${mimeType}; charset=utf-8`).send(xml);
+  }
+
+  // Combined filters link back to the most specific browse dimension.
+  private resolveUpPath(filters: Record<string, string | number>): string {
+    const BASE = '/api/v1/opds';
+    if (filters.author || filters.authorId !== undefined) return `${BASE}/authors`;
+    if (filters.series || filters.seriesId !== undefined) return `${BASE}/series`;
+    if (filters.collectionId !== undefined) return `${BASE}/collections`;
+    if (filters.smartScopeId !== undefined) return `${BASE}/smart-scopes`;
+    if (filters.libraryId !== undefined) return `${BASE}/libraries`;
+    return BASE;
   }
 
   private parseOptionalPositiveInt(name: string, value?: string): number | undefined {

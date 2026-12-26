@@ -80,7 +80,7 @@ describe('OpdsService', () => {
       ['libraries', () => service.generateLibrariesNavigation([{ id: 1, name: 'Main', bookCount: 2 }])],
       ['collections', () => service.generateCollectionsNavigation([{ id: 1, name: 'Favourites', bookCount: 2 }])],
       ['smart scopes', () => service.generateSmartScopesNavigation([{ id: 1, name: 'Unread', icon: null }])],
-      ['authors', () => service.generateAuthorsNavigation([{ name: 'Brandon Sanderson', bookCount: 2 }])],
+      ['authors', () => service.generateAuthorsNavigation([{ id: 1, name: 'Brandon Sanderson', bookCount: 2 }])],
       ['series', () => service.generateSeriesNavigation([{ id: 1, name: 'Mistborn', bookCount: 2 }])],
       ['acquisition', () => service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 0, 1, 50, `${BASE}/catalog`, 'tok')],
     ];
@@ -148,11 +148,49 @@ describe('OpdsService', () => {
   });
 
   describe('generateAuthorsNavigation', () => {
-    it('URL-encodes author names', () => {
-      const xml = service.generateAuthorsNavigation([{ name: 'J.R.R. Tolkien', bookCount: 12 }]);
+    it('links each author by id, never by name', () => {
+      const xml = service.generateAuthorsNavigation([{ id: 7, name: 'Gabriel García Márquez', bookCount: 4 }]);
 
-      expect(xml).toContain('<title>J.R.R. Tolkien</title>');
-      expect(xml).toContain(encodeURIComponent('J.R.R. Tolkien'));
+      expect(xml).toContain('<title>Gabriel García Márquez</title>');
+      expect(xml).toContain(`<id>urn:bookorbit:author:7</id>`);
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=7"`);
+      expect(xml).not.toContain('author=');
+    });
+
+    it('escapes reserved characters in the title and keeps them out of the href', () => {
+      const xml = service.generateAuthorsNavigation([{ id: 3, name: 'AC/DC & Friends', bookCount: 1 }]);
+
+      expect(xml).toContain('<title>AC/DC &amp; Friends</title>');
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=3"`);
+      expect(xml).not.toContain('AC%2FDC');
+    });
+
+    it('keeps two authors whose names differ only by case or accents as separate links', () => {
+      const xml = service.generateAuthorsNavigation([
+        { id: 1, name: 'Jose Saramago', bookCount: 1 },
+        { id: 2, name: 'José Saramago', bookCount: 2 },
+      ]);
+
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=1"`);
+      expect(xml).toContain(`href="${BASE}/catalog?authorId=2"`);
+    });
+
+    it('emits self/first/previous/next links reflecting the current page and hasNext', () => {
+      const xml = service.generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 2, 10, true);
+
+      expect(xml).toContain(`<link rel="self" href="${BASE}/authors?page=2&amp;size=10"`);
+      expect(xml).toContain(`<link rel="first" href="${BASE}/authors?page=1&amp;size=10"`);
+      expect(xml).toContain(`<link rel="previous" href="${BASE}/authors?page=1&amp;size=10"`);
+      expect(xml).toContain(`<link rel="next" href="${BASE}/authors?page=3&amp;size=10"`);
+    });
+
+    it('omits previous/first on page 1 and omits next when hasNext is false', () => {
+      const xml = service.generateAuthorsNavigation([{ id: 12, name: 'Frank Herbert', bookCount: 3 }], 1, 10, false);
+
+      expect(xml).toContain(`<link rel="self" href="${BASE}/authors?page=1&amp;size=10"`);
+      expect(xml).not.toContain('rel="previous"');
+      expect(xml).not.toContain('rel="first"');
+      expect(xml).not.toContain('rel="next"');
     });
   });
 
@@ -296,6 +334,31 @@ describe('OpdsService', () => {
       expect(xml).toContain('rel="last"');
     });
 
+    it('emits an up link back to the authors feed when upPath is provided', () => {
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog:author:Frank%20Herbert',
+        [],
+        3,
+        1,
+        50,
+        `${BASE}/catalog?author=Frank+Herbert&page=1&size=50`,
+        'test-token',
+        undefined,
+        'author_asc',
+        `${BASE}/authors`,
+      );
+
+      expect(xml).toContain(`<link rel="up" href="${BASE}/authors"`);
+      expect(xml).toContain('opds:facetGroup="Sort"');
+    });
+
+    it('omits the up link when upPath is absent', () => {
+      const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 3, 1, 50, `${BASE}/catalog?page=1&size=50`, 'test-token');
+
+      expect(xml).not.toContain('rel="up"');
+    });
+
     it('generates correct pagination URLs', () => {
       const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 100, 2, 10, `${BASE}/catalog?size=10&page=2`, 'test-token');
 
@@ -361,7 +424,7 @@ describe('OpdsService', () => {
       expect(xml).toContain('fileId=11');
     });
 
-    type FeedLink = { rel: string; href: string };
+    type FeedLink = { rel: string; href: string; 'opds:activeFacet'?: string };
 
     function feedLinks(xml: string) {
       const parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(xml);
@@ -549,6 +612,7 @@ describe('OpdsService', () => {
       ['seriesId', '4'],
       ['smartScopeId', '9'],
       ['author', 'Frank Herbert'],
+      ['authorId', '12'],
       ['series', 'Dune'],
       ['q', 'dune'],
     ])('shared /catalog route carries the %s filter through facet and pagination links', (parameter, value) => {
@@ -557,9 +621,10 @@ describe('OpdsService', () => {
 
       const links = feedLinks(xml);
       const facetLinks = links.filter((link) => link.rel === 'http://opds-spec.org/facet');
-      expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
-      for (const link of facetLinks) {
-        const params = new URL(link.href, 'http://localhost').searchParams;
+      const facetParams = facetLinks.map((link) => new URL(link.href, 'http://localhost').searchParams);
+      const sorts = facetParams.map((params) => params.get('sort'));
+      expect(sorts).toEqual(OPDS_FACET_SORTS.map((facet) => facet.value));
+      for (const params of facetParams) {
         expect(params.getAll(parameter)).toEqual([value]);
         expect(params.getAll('page')).toEqual(['1']);
       }
@@ -568,6 +633,17 @@ describe('OpdsService', () => {
       expect(next.getAll(parameter)).toEqual([value]);
       expect(next.getAll('page')).toEqual(['3']);
       expect(next.getAll('sort')).toEqual(['title_asc']);
+    });
+
+    it.each([
+      ['authorId=12', 'author_asc'],
+      ['author=Frank+Herbert&sort=author_desc', 'author_desc'],
+    ] as const)('marks the active author sort on an author feed with %s', (query, sort) => {
+      const selfPath = `${BASE}/catalog?${query}&page=1&size=10`;
+      const xml = service.generateAcquisitionFeed('Catalog', 'urn:bookorbit:catalog', [], 3, 1, 10, selfPath, 'test-token', undefined, sort);
+      const active = feedLinks(xml).filter((link) => link['opds:activeFacet'] === 'true');
+      expect(active).toHaveLength(1);
+      expect(new URL(active[0].href, 'http://localhost').searchParams.get('sort')).toBe(sort);
     });
 
     it('omits Sort facets when activeSort is not provided', () => {
