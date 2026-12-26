@@ -781,9 +781,15 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
         SELECT ${visibleBookAlpha.bookId}, id FROM added
       `);
       try {
-        const tail = await ctx.db.select({ id: schema.authors.id }).from(schema.authors).where(names).orderBy(schema.authors.id).limit(3);
+        const expected = await ctx.db
+          .select({ id: schema.authors.id })
+          .from(schema.authors)
+          .where(names)
+          .orderBy(schema.authors.name)
+          .offset(offset)
+          .limit(2);
         const page = await service.getDistinctAuthorsPage(owner.userId, { q: prefix, offset, limit: 2, details: false });
-        expect(page.items.map((author) => author.id)).toEqual([tail[2]!.id, tail[1]!.id]);
+        expect(page.items.map((author) => author.id)).toEqual(expected.map((author) => author.id));
         expect(page.hasNext).toBe(true);
         expect(page.total).toBe(offset + 3);
       } finally {
