@@ -3,12 +3,14 @@ import { mkdir, readFile, stat, utimes, writeFile } from 'fs/promises';
 import { dirname, join, relative } from 'path';
 
 import { load } from 'cheerio';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, like, sql } from 'drizzle-orm';
 import { Permission } from '@bookorbit/types';
 import { ConfigService } from '@nestjs/config';
 
+import { MAX_OFFSET_ROWS } from '../src/common/constants/pagination.constants';
 import { normalizeMetadataTextKey } from '../src/common/utils/metadata-text-normalize.utils';
 import { createCoverToken } from '../src/modules/opds/opds-auth.guard';
+import { OpdsBookService } from '../src/modules/opds/opds-book.service';
 import * as schema from '../src/db/schema';
 import { createEpubFixture, createFb2Fixture, writeFixtureFile } from './e2e/opds/opds-fixture-builder';
 import {
@@ -760,6 +762,35 @@ describe('OPDS auth and catalog (e2e)', { timeout: 120_000 }, () => {
 
       const allBooks = await opdsGet('/api/v1/opds/catalog', ownerCredentials);
       expect(allBooks.body).toContain('<link rel="up" href="/api/v1/opds" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>');
+    });
+
+    it('selects deep author pages by name rank rather than author ID', async () => {
+      const service = ctx.app.get(OpdsBookService);
+      const prefix = `Deep${randomUUID()}`;
+      const offset = MAX_OFFSET_ROWS + 1;
+      const names = like(schema.authors.name, `${prefix}%`);
+      // Insert in reverse alphabetical order, leaving three rows beyond the requested offset.
+      await ctx.db.execute(sql`
+        WITH added AS (
+          INSERT INTO authors (name)
+          SELECT ${prefix}::text || lpad(n::text, 8, '0')
+          FROM generate_series(1, ${offset + 3}::int) AS n ORDER BY n DESC
+          RETURNING id
+        )
+        INSERT INTO book_authors (book_id, author_id)
+        SELECT ${visibleBookAlpha.bookId}, id FROM added
+      `);
+      try {
+        const tail = await ctx.db.select({ id: schema.authors.id }).from(schema.authors).where(names).orderBy(schema.authors.id).limit(3);
+        const page = await service.getDistinctAuthorsPage(owner.userId, { q: prefix, offset, limit: 2, details: false });
+        expect(page.items.map((author) => author.id)).toEqual([tail[2]!.id, tail[1]!.id]);
+        expect(page.hasNext).toBe(true);
+        expect(page.total).toBe(offset + 3);
+      } finally {
+        const ids = ctx.db.select({ id: schema.authors.id }).from(schema.authors).where(names);
+        await ctx.db.delete(schema.bookAuthors).where(inArray(schema.bookAuthors.authorId, ids));
+        await ctx.db.delete(schema.authors).where(names);
+      }
     });
 
     it('links authors by id and keeps an author id scoped to the books the user can reach', async () => {
