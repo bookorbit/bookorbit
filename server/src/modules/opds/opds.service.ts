@@ -171,15 +171,14 @@ export class OpdsService {
       links.push(xmlLink('last', pageUrl(totalPages), OPDS_MIME_ACQ));
     }
 
-    // Facet URLs change sort and reset to page 1, so build a fresh URL per link
-    // from selfPath (which preserves existing filters) rather than mutating the
-    // shared `url` above, whose sort/page must stay intact for next/prev/first/last.
+    // Pagination links are already serialized. Changing a facet starts at page 1.
     if (activeSort !== undefined) {
+      const byAuthor = url.searchParams.has('authorId') || url.searchParams.has('author');
+      url.searchParams.set('page', '1');
       for (const facet of OPDS_FACET_SORTS) {
-        const facetUrl = new URL(selfPath, 'http://localhost');
-        facetUrl.searchParams.set('sort', facet.value);
-        facetUrl.searchParams.set('page', '1');
-        const href = `${facetUrl.pathname}?${facetUrl.searchParams.toString()}`;
+        if (byAuthor && (facet.sort === 'author_asc' || facet.sort === 'author_desc')) continue;
+        url.searchParams.set('sort', facet.value);
+        const href = `${url.pathname}?${url.searchParams.toString()}`;
         links.push(xmlFacetLink(href, facet.label, 'Sort', facet.sort === activeSort));
       }
     }

@@ -612,6 +612,7 @@ describe('OpdsService', () => {
       ['seriesId', '4'],
       ['smartScopeId', '9'],
       ['author', 'Frank Herbert'],
+      ['authorId', '12'],
       ['series', 'Dune'],
       ['q', 'dune'],
     ])('shared /catalog route carries the %s filter through facet and pagination links', (parameter, value) => {
@@ -620,9 +621,14 @@ describe('OpdsService', () => {
 
       const links = feedLinks(xml);
       const facetLinks = links.filter((link) => link.rel === 'http://opds-spec.org/facet');
-      expect(facetLinks).toHaveLength(OPDS_FACET_SORTS.length);
-      for (const link of facetLinks) {
-        const params = new URL(link.href, 'http://localhost').searchParams;
+      const facetParams = facetLinks.map((link) => new URL(link.href, 'http://localhost').searchParams);
+      const sorts = facetParams.map((params) => params.get('sort'));
+      if (parameter === 'author' || parameter === 'authorId') {
+        expect(sorts).toEqual(['title_asc', 'title_desc', 'recent', 'recent_asc', 'published_desc', 'published_asc', 'series_asc', 'series_desc']);
+      } else {
+        expect(sorts).toEqual(OPDS_FACET_SORTS.map((facet) => facet.value));
+      }
+      for (const params of facetParams) {
         expect(params.getAll(parameter)).toEqual([value]);
         expect(params.getAll('page')).toEqual(['1']);
       }
