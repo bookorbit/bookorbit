@@ -68,7 +68,8 @@ const gapsLink = computed(() => seriesGapsLink(libraryIds.value))
 
 function dotTitle(slot: LibraryStatsSeriesSlot): string {
   const status = statusLabels.value[slot.status]
-  return slot.index === null ? status : t('statistics.library.series.dotTip', { index: formatNumber(slot.index), status })
+  const index = slot.index === null ? slot.seriesIndex : formatNumber(slot.index)
+  return index === undefined ? status : t('statistics.library.series.dotTip', { index, status })
 }
 
 function showDot(event: MouseEvent, series: string, slot: LibraryStatsSeriesSlot) {

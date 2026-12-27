@@ -61,7 +61,8 @@ const label = computed(() => {
 })
 
 function segmentTitle(slot: SeriesVolumeSlot): string {
-  const number = slot.index === null ? null : ladderNumberToken(t, slot.index, props.series.unitCounts, slot.volumeIndex)
+  const index = slot.index ?? slot.seriesIndex
+  const number = index === undefined ? null : ladderNumberToken(t, index, props.series.unitCounts, slot.volumeIndex)
   if (slot.status === 'missing') return t('series.track.slotMissing', { number: number ?? '' }).trim()
   const name = slot.title ?? t('series.track.untitled')
   return [number, name].filter(Boolean).join(' ')

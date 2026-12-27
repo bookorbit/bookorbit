@@ -11,12 +11,18 @@ export type SeriesVolumeStatus = "read" | "reading" | "unread" | "missing";
 
 /**
  * One position on a series' volume ladder. A `missing` slot is a number the series should
- * have and the library does not; every other slot has a book behind it. Slots with no usable
- * index sit at the end with `index: null`. The ladder holds volumes and unclassified books only;
- * chapters and issues are counted in `SeriesSummary.unitCounts`.
+ * have and the library does not; every other slot has a book behind it. Slots come in series order:
+ * a book numbered between two whole numbers, such as 3.1, sits between them with `index: null` and
+ * its number in `seriesIndex`, and books with no number follow the numbered ones. The ladder holds
+ * volumes and unclassified books only; chapters and issues are counted in `SeriesSummary.unitCounts`.
  */
 export type SeriesVolumeSlot = {
   index: number | null;
+  /**
+   * The number of a book that has one `index` cannot hold. Text, because 5.10 and 5.1 are different
+   * positions. Absent from every other slot, and from older servers, which put these books last.
+   */
+  seriesIndex?: SeriesIndex;
   /**
    * The run a chapter or issue slot belongs to, in a series whose numbers restart in each volume.
    * Absent from servers without `series-runs`.

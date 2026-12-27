@@ -1,5 +1,5 @@
 import type { SeriesGapPosition, SeriesIndex, SeriesUnit, SeriesVolumeSlot, SeriesVolumeStatus } from '@bookorbit/types';
-import { SERIES_VOLUME_SLOT_LIMIT, isUnplacedInSeries, seriesRunOf, seriesUnitClass } from '@bookorbit/types';
+import { SERIES_VOLUME_SLOT_LIMIT, compareSeriesIndices, isUnplacedInSeries, seriesRunOf, seriesUnitClass } from '@bookorbit/types';
 
 import type { SeriesMemberRow, SeriesVolumeMember } from '../series.repository';
 import { computeSeriesClassGaps, computeSeriesGaps, hasOnlyChapters, resolveLadderRange, splitSeriesRuns } from './series-gaps.utils';
@@ -42,8 +42,16 @@ type GroupedRun<T> = {
   gaps: number[];
   range: { from: number; to: number } | undefined;
   byIndex: Map<number, T>;
+  /** Books numbered between the rungs, such as 3.1, or in a run no range could be drawn for; in number order. */
+  offRung: NumberedMember<T>[];
   unnumbered: T[];
 };
+
+type NumberedMember<T> = T & { seriesIndex: string };
+
+function isNumbered<T extends SeriesVolumeMember>(member: T): member is NumberedMember<T> {
+  return member.seriesIndex !== null;
+}
 
 function groupRun<T extends SeriesVolumeMember>(
   run: string | null,
@@ -51,16 +59,17 @@ function groupRun<T extends SeriesVolumeMember>(
   bookCount: number,
   expectedBookCount: number | null,
 ): GroupedRun<T> {
-  const indices = members.map((member) => member.seriesIndex).filter((index): index is string => index !== null);
+  const numbered = members.filter(isNumbered);
+  const indices = numbered.map((member) => member.seriesIndex);
   const gaps = computeSeriesGaps(indices, bookCount, expectedBookCount);
   const range = resolveLadderRange(indices, bookCount, expectedBookCount);
   const byIndex = new Map<number, T>();
-  const unnumbered: T[] = [];
+  const offRung: NumberedMember<T>[] = [];
 
-  for (const member of members) {
+  for (const member of numbered) {
     const index = integerIndexOf(member.seriesIndex);
     if (index === null || !range || index < range.from || index > range.to) {
-      unnumbered.push(member);
+      offRung.push(member);
       continue;
     }
     const held = byIndex.get(index);
@@ -69,7 +78,8 @@ function groupRun<T extends SeriesVolumeMember>(
     }
   }
 
-  return { run, gaps, range, byIndex, unnumbered };
+  offRung.sort((a, b) => compareSeriesIndices(a.seriesIndex, b.seriesIndex));
+  return { run, gaps, range, byIndex, offRung, unnumbered: members.filter((member) => !isNumbered(member)) };
 }
 
 /**
@@ -89,7 +99,7 @@ function groupSeriesMembers<T extends SeriesVolumeMember>(params: {
   gaps: number[];
 } {
   const unplaced = params.unplaced?.length
-    ? [{ run: null, gaps: [], range: undefined, byIndex: new Map<number, T>(), unnumbered: params.unplaced }]
+    ? [{ run: null, gaps: [], range: undefined, byIndex: new Map<number, T>(), offRung: [], unnumbered: params.unplaced }]
     : [];
   const split = splitSeriesRuns(params.members);
   if (split.length <= 1) {
@@ -100,7 +110,9 @@ function groupSeriesMembers<T extends SeriesVolumeMember>(params: {
 }
 
 function tallyVolumes(grouped: { runs: readonly GroupedRun<SeriesVolumeMember>[] }): SeriesVolumeCounts {
-  const statuses = grouped.runs.flatMap((run) => [...run.byIndex.values(), ...run.unnumbered]).map((member) => memberStatus(member.status));
+  const statuses = grouped.runs
+    .flatMap((run) => [...run.byIndex.values(), ...run.offRung, ...run.unnumbered])
+    .map((member) => memberStatus(member.status));
 
   return {
     ownedVolumeCount: statuses.length,
@@ -149,8 +161,37 @@ export function countSeriesVolumes(params: {
 }
 
 /**
- * The volume ladder a list row draws: one slot per number the series should have, plus the books
- * that carry no usable number, at the end.
+ * One run in series order: a rung per whole number, the books numbered between two rungs in their
+ * place, then the books with no number.
+ */
+function* runSlots({ run, range, byIndex, offRung, unnumbered }: GroupedRun<SeriesMemberRow>): Generator<SeriesVolumeSlot> {
+  const bookSlot = (member: SeriesMemberRow, position: Pick<SeriesVolumeSlot, 'index' | 'seriesIndex'>): SeriesVolumeSlot => ({
+    ...position,
+    ...(run === null ? {} : { volumeIndex: run }),
+    bookId: member.bookId,
+    title: member.title,
+    status: memberStatus(member.status),
+  });
+
+  const offRungSlot = (member: NumberedMember<SeriesMemberRow>) => bookSlot(member, { index: null, seriesIndex: member.seriesIndex });
+
+  let drawn = 0;
+  for (let index = range?.from ?? 0; range && index <= range.to; index++) {
+    while (drawn < offRung.length && compareSeriesIndices(offRung[drawn]!.seriesIndex, String(index)) < 0) {
+      yield offRungSlot(offRung[drawn++]!);
+    }
+    const member = byIndex.get(index);
+    yield member
+      ? bookSlot(member, { index })
+      : { index, ...(run === null ? {} : { volumeIndex: run }), bookId: null, title: null, status: 'missing' };
+  }
+  for (const member of offRung.slice(drawn)) yield offRungSlot(member);
+  for (const member of unnumbered) yield bookSlot(member, { index: null });
+}
+
+/**
+ * The volume ladder a list row draws, in the order the series page lists its books: one slot per
+ * number the series should have, with the books between those numbers in their place.
  *
  * Two books can sit on the same number - the same volume held in two libraries, or in two formats -
  * and the slot then shows the furthest the user got with either, because that is what "have I read
@@ -180,38 +221,13 @@ export function buildVolumeLadder(params: {
 
   const volumes: SeriesVolumeSlot[] = [];
   let truncated = false;
-  const push = (slot: SeriesVolumeSlot): boolean => {
-    if (volumes.length >= slotLimit) {
-      truncated = true;
-      return false;
-    }
-    volumes.push(slot);
-    return true;
-  };
-
-  // Each run's rungs in run order, then every book that carries no usable number.
-  fill: for (const { run, range, byIndex } of grouped.runs) {
-    if (!range) continue;
-    const inRun = run === null ? {} : { volumeIndex: run };
-    for (let i = range.from; i <= range.to; i++) {
-      const member = byIndex.get(i);
-      const slot: SeriesVolumeSlot = member
-        ? { index: i, ...inRun, bookId: member.bookId, title: member.title, status: memberStatus(member.status) }
-        : { index: i, ...inRun, bookId: null, title: null, status: 'missing' };
-      if (!push(slot)) break fill;
-    }
-  }
-  if (!truncated) {
-    for (const member of grouped.runs.flatMap((run) => run.unnumbered)) {
-      const run = seriesRunOf(member.unit, member.volumeIndex);
-      const slot: SeriesVolumeSlot = {
-        index: null,
-        ...(run === null ? {} : { volumeIndex: run }),
-        bookId: member.bookId,
-        title: member.title,
-        status: memberStatus(member.status),
-      };
-      if (!push(slot)) break;
+  fill: for (const run of grouped.runs) {
+    for (const slot of runSlots(run)) {
+      if (volumes.length >= slotLimit) {
+        truncated = true;
+        break fill;
+      }
+      volumes.push(slot);
     }
   }
 

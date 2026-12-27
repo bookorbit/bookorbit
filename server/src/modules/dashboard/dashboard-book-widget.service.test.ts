@@ -293,6 +293,20 @@ describe('DashboardBookWidgetService', () => {
       ]);
     });
 
+    it('numbers a book by its place in this series, not by the series it leads with', async () => {
+      const { service, series } = makeService([row(1, { status: 'read' }), row(3, { seriesIndex: '7' }), row(4, { seriesIndex: '8' })]);
+      const slots = [
+        { index: 1, bookId: 1, title: null, status: 'read' },
+        { index: null, seriesIndex: '1.5', bookId: 3, title: null, status: 'unread' },
+        { index: null, bookId: 4, title: null, status: 'unread' },
+      ];
+      series.findLadders.mockResolvedValue([entry(9, { slots, ownedCount: 3, missingCount: 0 })]);
+
+      const { series: shown } = await service.getYourSeries(user);
+
+      expect(shown[0]!.slots.map((slot) => slot.seriesIndex)).toEqual(['1', '1.5', null]);
+    });
+
     it('passes over a series with one owned book and leaves finished series to the end', async () => {
       const { service, series } = makeService([row(1), row(3)]);
       series.findLadders.mockResolvedValue([entry(1, { ownedCount: 1 }), entry(2, { nextBookId: null }), entry(3), entry(4)]);

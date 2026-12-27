@@ -472,6 +472,16 @@ describe('YourSeriesWidget', () => {
     expect((await show(YourSeriesWidget)).text()).toContain(note)
   })
 
+  it('names a decimal position as it is written', async () => {
+    const slots = [
+      { seriesIndex: '5', book: opened(1, 100) },
+      { seriesIndex: '5.10', book: opened(2, 0) },
+    ]
+    api.fetchYourSeries.mockResolvedValue({ series: [entry({ slots, currentStarted: false, missingCount: 0 })] })
+
+    expect((await show(YourSeriesWidget)).text()).toContain('Book 5.10 is next')
+  })
+
   it('draws the book a series stands at large', async () => {
     api.fetchYourSeries.mockResolvedValue({ series: [entry()] })
     const wrapper = await show(YourSeriesWidget)

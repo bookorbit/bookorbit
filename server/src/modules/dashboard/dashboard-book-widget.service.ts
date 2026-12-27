@@ -323,7 +323,7 @@ export class DashboardBookWidgetService extends DashboardWidgetSource {
           slots: windows[index]!.map((slot) => {
             const row = slot.bookId === null ? undefined : rows.get(slot.bookId);
             return {
-              seriesIndex: slot.index === null ? (row?.seriesIndex ?? null) : String(slot.index),
+              seriesIndex: slot.index === null ? (slot.seriesIndex ?? null) : String(slot.index),
               book: row ? { ...row.book, progress: finishedProgress(row) } : null,
             };
           }),

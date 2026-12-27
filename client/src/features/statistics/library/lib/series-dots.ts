@@ -1,7 +1,7 @@
 import type { LibraryStatsSeriesSlot } from '@bookorbit/types'
 
 export interface SeriesDots {
-  /** The first positions of the ladder, in its order: missing numbers in place, unnumbered books last. */
+  /** The first positions of the ladder, in its order: missing numbers and decimals in place, unnumbered books last. */
   dots: LibraryStatsSeriesSlot[]
   /** Positions past the ones drawn; a lower bound when the ladder itself was cut short. */
   more: number

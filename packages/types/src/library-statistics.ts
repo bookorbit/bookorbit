@@ -2,6 +2,7 @@ import type { ReadStatus } from "./book";
 import { languageSubtagOf } from "./language";
 import type { BookIssue } from "./periodical";
 import type { SeriesVolumeStatus } from "./series";
+import type { SeriesIndex } from "./series-index";
 import type { LibraryStatisticsChartId } from "./statistics";
 
 /**
@@ -408,8 +409,10 @@ export interface LibraryStatsGenresResponse extends LibraryStatsScoped {
 // ---------- series ----------
 
 export interface LibraryStatsSeriesSlot {
-  /** The series number, or null for a book with no usable number; those come last. */
+  /** The whole series number, or null for a book numbered between two of them or not at all. */
   index: number | null;
+  /** The number of a book `index` cannot hold, such as "3.1". */
+  seriesIndex?: SeriesIndex;
   /** `missing` is a number the series should have and the libraries lack. */
   status: SeriesVolumeStatus;
 }
@@ -423,8 +426,8 @@ export interface LibraryStatsSeries {
   /** Missing numbers, uncapped: the Series page's `gapCount`. */
   missingCount: number;
   /**
-   * The start of the Series page's volume ladder, in its order (missing numbers in place, unnumbered
-   * books last), at most `LIBRARY_STATS_LIMITS.seriesLadder` positions.
+   * The start of the Series page's volume ladder, in its order (missing numbers and decimals in place,
+   * unnumbered books last), at most `LIBRARY_STATS_LIMITS.seriesLadder` positions.
    */
   ladder: LibraryStatsSeriesSlot[];
   /** The ladder goes on past `ladder`, or the series could not be read in full and `ladder` is empty. */

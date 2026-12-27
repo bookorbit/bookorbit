@@ -61,9 +61,11 @@ const tally = computed(() => {
 /** The book being read, else the one to read next, else that all are read. */
 function noteOf({ unit, currentBookId, currentStarted, finishedCount }: YourSeriesEntry, slot: YourSeriesSlot | null): string {
   if (currentBookId === null) return t('dashboard.widgets.yourSeries.finished', { count: finishedCount }, finishedCount)
-  const position = Number(slot?.seriesIndex ?? Number.NaN)
-  if (Number.isNaN(position)) return slot?.book?.title ?? ''
-  return t(`dashboard.widgets.yourSeries.${currentStarted ? 'reading' : 'next'}.${unit ?? 'book'}`, { index: formatNumber(position) })
+  const position = slot?.seriesIndex ?? null
+  if (position === null) return slot?.book?.title ?? ''
+  // Kept as written: 5.10 is not 5.1, though they are one number.
+  const index = position.includes('.') ? position : formatNumber(Number(position))
+  return t(`dashboard.widgets.yourSeries.${currentStarted ? 'reading' : 'next'}.${unit ?? 'book'}`, { index })
 }
 
 function slotKey(slot: YourSeriesSlot, place: number): string {

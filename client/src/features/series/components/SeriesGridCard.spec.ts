@@ -69,6 +69,19 @@ describe('SeriesGridCard', () => {
     expect(wrapper.emitted('open')).toEqual([[4]])
   })
 
+  it('names a decimal volume on the strip, and leaves out the number of a book without one', () => {
+    const wrapper = mountCard({
+      volumes: [
+        { index: 3, bookId: 10, title: 'Three', status: 'read' },
+        { index: null, seriesIndex: '3.10', bookId: 11, title: 'Between', status: 'read' },
+        { index: 4, bookId: 12, title: 'Four', status: 'unread' },
+        { index: null, bookId: 13, title: 'Special', status: 'unread' },
+      ],
+    })
+
+    expect(wrapper.findAll('.volume-seg').map((segment) => segment.attributes('title'))).toEqual(['#3 Three', '#3.10 Between', '#4 Four', 'Special'])
+  })
+
   describe('cover urls', () => {
     function coverSrcs(wrapper: ReturnType<typeof mountCard>) {
       return wrapper

@@ -323,7 +323,11 @@ export class LibraryStatsService implements OnModuleInit, OnModuleDestroy {
           name: item.name,
           books: item.bookCount,
           missingCount: item.gapCount,
-          ladder: item.volumes.slice(0, LIBRARY_STATS_LIMITS.seriesLadder).map((slot) => ({ index: slot.index, status: slot.status })),
+          ladder: item.volumes.slice(0, LIBRARY_STATS_LIMITS.seriesLadder).map((slot) => ({
+            index: slot.index,
+            ...(slot.seriesIndex === undefined ? {} : { seriesIndex: slot.seriesIndex }),
+            status: slot.status,
+          })),
           truncated: item.volumesTruncated || item.volumes.length > LIBRARY_STATS_LIMITS.seriesLadder,
         })),
       };

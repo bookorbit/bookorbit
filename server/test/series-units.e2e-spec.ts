@@ -422,6 +422,43 @@ describe('Series units (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     });
   });
 
+  describe('numbers between two whole numbers', () => {
+    it('draws the list ladder in the order of the series page, and goes on to the first unread book in it', async () => {
+      const decimalsLibrary = await createLibraryWithFolder(ctx, { name: `series-decimals-${randomUUID()}` });
+      const name = 'Decimal Voyages';
+      const seriesId = await createSeries(name);
+      const book: Record<string, number> = {};
+      // Seeded out of order, so neither an id nor an age gives the order away.
+      for (const index of ['4', '3.10', '1', '3.2', '0.5', '3', '3.1', '2']) {
+        book[index] = await seedBook(decimalsLibrary, seriesId, name, `${index}.epub`, index, null);
+      }
+      const special = await seedBook(decimalsLibrary, seriesId, name, 'Special.epub', null, null);
+      const read = ['0.5', '1', '2', '3', '3.1'];
+      await ctx.db
+        .insert(schema.userBookStatus)
+        .values(read.map((index) => ({ userId: admin.userId, bookId: book[index]!, status: 'read' as const, source: 'manual' as const })));
+
+      const { items } = await seriesBooks(seriesId);
+      const list = await get<SeriesPage>(`/series?size=100&libraryId=${decimalsLibrary.libraryId}`);
+      const summary = list.items.find((item) => item.id === seriesId)!;
+
+      expect(summary.volumes.map((slot) => slot.bookId)).toEqual(items.map((item) => item.id));
+      expect(summary.volumes.map((slot) => (slot.index === null ? (slot.seriesIndex ?? null) : String(slot.index)))).toEqual([
+        '0.5',
+        '1',
+        '2',
+        '3',
+        '3.1',
+        '3.2',
+        '3.10',
+        '4',
+        null,
+      ]);
+      expect(summary.volumes.at(-1)?.bookId).toBe(special);
+      expect(summary).toMatchObject({ nextBookId: book['3.2'], nextIndex: '3.2', gapCount: 0, ownedVolumeCount: 9, readVolumeCount: 5 });
+    });
+  });
+
   describe('specials with neither a unit nor a number', () => {
     let specialsLibrary!: CreatedLibrary;
     let issues = 0;

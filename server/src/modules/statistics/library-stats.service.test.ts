@@ -378,6 +378,28 @@ describe('LibraryStatsService', () => {
     expect(result.series[1]).toMatchObject({ id: 8, books: 2, missingCount: 0, truncated: false });
   });
 
+  it('keeps a decimal number beside its place on a series ladder', async () => {
+    const { service, seriesService } = makeService();
+    const volumes = [
+      { index: 3, bookId: 1, title: null, status: 'read' as const },
+      { index: null, seriesIndex: '3.10', bookId: 2, title: null, status: 'unread' as const },
+      { index: null, bookId: 3, title: null, status: 'unread' as const },
+    ];
+    seriesService.findPageForLibraries.mockResolvedValue({
+      items: [{ id: 9, name: 'Tenths', bookCount: 3, gapCount: 0, volumes, volumesTruncated: false }],
+      facets: { all: 1, hasGaps: 0, notStarted: 0, inProgress: 1, complete: 0 },
+      total: 1,
+      page: 0,
+      size: 50,
+    });
+
+    expect((await service.getSeries(reader(), {})).series[0]!.ladder).toEqual([
+      { index: 3, status: 'read' },
+      { index: null, seriesIndex: '3.10', status: 'unread' },
+      { index: null, status: 'unread' },
+    ]);
+  });
+
   it('counts each length bin with its own lens', async () => {
     const { service, repo } = makeService();
     repo.scopeSummary.mockResolvedValue(
