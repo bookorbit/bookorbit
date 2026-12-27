@@ -329,9 +329,9 @@ export class ReadAloudWorkerService {
     const publishing = await this.jobs.beginPublishing(job.id);
     if (!publishing) throw new ReadAloudCancelledError();
     await this.notifier.pushUpdate(publishing);
-    let fileId: number;
+    let fileId: number | null;
     try {
-      fileId = await this.publisher.withHeartbeat(job.id, () => this.publisher.publish(job, user));
+      fileId = await this.publisher.withHeartbeat(job.id, () => this.publisher.publish(job, user, validation.sourceTracks));
     } catch (error) {
       throw new ReadAloudJobError(publicationErrorCode(error), errorMessage(error), { cause: error });
     }
@@ -343,7 +343,7 @@ export class ReadAloudWorkerService {
       await this.notifier.notify(completed, 'ready');
     }
     this.logger.log(
-      `[${event}] [end] jobId=${job.id} bookId=${job.bookId} status=${completed?.status ?? 'unknown'} fileId=${fileId} durationMs=${Date.now() - startedAt} - read-aloud job completed`,
+      `[${event}] [end] jobId=${job.id} bookId=${job.bookId} status=${completed?.status ?? 'unknown'} fileId=${fileId ?? 'none'} durationMs=${Date.now() - startedAt} - read-aloud job completed`,
     );
   }
 

@@ -9,6 +9,8 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
+  serial,
   smallint,
   timestamp,
   uniqueIndex,
@@ -26,6 +28,7 @@ import type {
 
 import { users } from './auth';
 import { bookFiles, books } from './books';
+import { bytea } from './columns';
 
 export type ReadAloudSourceTrack = {
   name: string;
@@ -162,6 +165,61 @@ export const readAloudJobReports = pgTable('read_aloud_job_reports', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 export type NewReadAloudJobEventRow = typeof readAloudJobEvents.$inferInsert;
+
+/**
+ * Where each narrated sentence of a plain EPUB is spoken in its audiobook, saved by a read-aloud job
+ * so a reader's place can follow them between the two without a narrated EPUB in the library. One per
+ * EPUB; a new job replaces it. Readers' positions and sync choices live in their own tables.
+ *
+ * The hashes are those of the files that were aligned. A different one is accepted only for a file
+ * BookOrbit itself rewrote, or an EPUB whose narrated chapters still read the same.
+ */
+export const readAloudAlignments = pgTable(
+  'read_aloud_alignments',
+  {
+    id: serial('id').primaryKey(),
+    epubFileId: integer('epub_file_id')
+      .notNull()
+      .references(() => bookFiles.id, { onDelete: 'cascade' }),
+    epubHash: varchar('epub_hash', { length: 32 }).notNull(),
+    jobId: uuid('job_id').references(() => readAloudJobs.id, { onDelete: 'set null' }),
+    /** How many audio files were aligned; fewer rows left in the child table means one was deleted. */
+    audioFileCount: integer('audio_file_count').notNull(),
+    /** Gzipped JSON, see `encodeAlignment`. */
+    chapters: bytea('chapters').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('read_aloud_alignments_epub_file_uidx').on(t.epubFileId),
+    index('read_aloud_alignments_job_idx').on(t.jobId),
+    check('read_aloud_alignments_audio_file_count_chk', sql`${t.audioFileCount} > 0`),
+  ],
+);
+
+export type ReadAloudAlignmentRow = typeof readAloudAlignments.$inferSelect;
+
+export const readAloudAlignmentAudioFiles = pgTable(
+  'read_aloud_alignment_audio_files',
+  {
+    alignmentId: integer('alignment_id')
+      .notNull()
+      .references(() => readAloudAlignments.id, { onDelete: 'cascade' }),
+    /** The place the timings refer to the file by, in listening order. */
+    position: integer('position').notNull(),
+    audioFileId: integer('audio_file_id')
+      .notNull()
+      .references(() => bookFiles.id, { onDelete: 'cascade' }),
+    fileHash: varchar('file_hash', { length: 32 }).notNull(),
+    durationSeconds: doublePrecision('duration_seconds').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.alignmentId, t.position] }),
+    uniqueIndex('read_aloud_alignment_audio_files_file_uidx').on(t.alignmentId, t.audioFileId),
+    index('read_aloud_alignment_audio_files_audio_idx').on(t.audioFileId),
+  ],
+);
+
+export type ReadAloudAlignmentAudioFileRow = typeof readAloudAlignmentAudioFiles.$inferSelect;
 
 /**
  * The length of the audio timeline a read-along EPUB carries, as the book page compares it with

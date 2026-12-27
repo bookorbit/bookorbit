@@ -2,6 +2,8 @@
 
 BookOrbit can combine a plain EPUB with one or more audiobook files and produce an EPUB 3 Media Overlays edition. Generation uses STAlign from `@storyteller/align` with the QuartzNet15x5 CTC model, or the MMS model for languages QuartzNet15x5 does not cover.
 
+It can also keep only the timings, so the plain EPUB and the audiobook share one position without a second copy of the narration; see [Progress sync only](#progress-sync-only).
+
 The API server does not run machine learning work in its own process. It stores and authorizes jobs, validates sources and output, and publishes the generated EPUB. A separate worker performs audio preparation, speech model inference, text alignment, and EPUB generation.
 
 ## Supported languages
@@ -207,7 +209,7 @@ If the GPU cannot be reached, the worker refuses to start and its log says why; 
 
 ## Disk space
 
-Before each run the worker checks the free space in its data folder and fails the job with `insufficient_storage` if there is not enough. A run needs about four times the size of the selected audio, plus seven times the EPUB, plus the speech model's emissions (about 3 KB per second of audio, roughly 115 MB for a 10 hour book), plus a 512 MB margin. Stages already cached in the job folder do not count again. Publishing the result needs one more copy of the output on the library volume, which BookOrbit checks separately.
+Before each run the worker checks the free space in its data folder and fails the job with `insufficient_storage` if there is not enough. A run needs about four times the size of the selected audio, plus seven times the EPUB, plus the speech model's emissions (about 3 KB per second of audio, roughly 115 MB for a 10 hour book), plus a 512 MB margin. Stages already cached in the job folder do not count again. A [progress sync only](#progress-sync-only) run needs about twice the audio instead of four times, because its temporary EPUBs leave the narration out. Publishing the result needs one more copy of the output on the library volume, which BookOrbit checks separately.
 
 ## Logs
 
@@ -223,6 +225,7 @@ Job, stage, cancellation and startup lines carry the job id and durations; STAli
 
 - Choose **Create Read-Aloud** from a book's menu or its Files tab. The book menu opens the setup dialog in place. When a book cannot qualify right now, the Files tab shows the reason under its toolbar.
 - Select up to 50 books and choose **Create read-alouds** to queue them together. A batch uses each book's language and the saved language fallback for missing metadata, plus the saved highlighting setting. The dialog offers a language override and a highlighting choice for the batch. Books that need an EPUB or language choice, already have a read-aloud or an active job, or are missing a required source are skipped with a reason in the batch results.
+- Choose what to make: a read-aloud EPUB (the default), or [progress sync only](#progress-sync-only). A batch has the same choice.
 - The dialog picks the plain EPUB, the audio tracks in the book's own order (change it under "Change order"), and the spoken language. One job takes at most 2,000 audio files. Sentence highlighting is the default; word highlighting is under Advanced and is experimental.
 - If the book already has a read-along, the dialog offers to replace it or keep both. Replace is the default when BookOrbit generated the existing one, and Keep both when it was imported, for example from Storyteller. A replacement overwrites the file in place, so reading progress, sessions and highlights tied to it are kept, and it happens only after the new output has been validated. Because the old content is gone for good, replacing needs the Delete books permission, like deleting a file does; without it the new read-along is always added as another file. The permission is checked again when the output is published, and a job whose publisher no longer has it adds a new file instead.
 - Jobs run one at a time in the background and survive page navigation. The job card shows the current step, the track or chapter it is on, elapsed time, the place in the queue, and an activity log.
@@ -240,6 +243,20 @@ Publishing copies the output into the book's folder as `<book>.readaloud.epub` (
 Just before that copy, if the book has an audiobook cover, BookOrbit writes it into the generated EPUB as its square audiobook cover, the way Storyteller does (see [READ_ALOUD_AUDIO_COVER.md](READ_ALOUD_AUDIO_COVER.md)). The EPUB is rewritten in the job folder, which needs one more copy of the output there while it runs. A book with no audiobook cover, an unusable image or a full disk leaves the EPUB as the worker made it, the job still publishes, and the job's activity log says so.
 
 The source EPUB and audiobook are not modified.
+
+## Progress sync only
+
+A book with a plain EPUB and an audiobook can keep one position between the two without gaining a file. Choose **Progress sync only** in the dialog. The job runs the same steps as a read-aloud, then saves where each sentence is spoken in the database (tens of kilobytes for a novel) instead of publishing an EPUB. The temporary EPUB the aligner writes has no narration in it and is removed with the job folder.
+
+- Listening moves the place in the EPUB, and reading moves the place in the audiobook, to the sentence. Web reader, Kobo and KOReader positions take part as they do with a read-aloud EPUB.
+- There is one set of timings for each EPUB, shared by everyone who can open the book. Each reader keeps their own position and can turn syncing off for the book.
+- Nothing is written to the library, so it also works in a read-only library and in one that does not accept EPUB files. Libraries that keep one file per book cannot use it, as they cannot hold both files.
+- An audiobook split into several files works the same as a single file.
+- Generating a read-aloud EPUB saves the same timings. If that EPUB is deleted later, the plain EPUB and the audiobook stay in sync.
+- When BookOrbit writes metadata into the EPUB or the audio, the timings stay valid. When the audio changes in any other way, a track goes missing or the EPUB's text changes, syncing stops, positions stay where they are, and the book page says to set it up again.
+- Highlighting the text as it is spoken needs a read-aloud EPUB; the timings alone do not add it.
+
+A worker from before this option still completes these jobs, with the disk space of a read-aloud run. A worker too old to report where its tracks came from fails them with a message to update it.
 
 ## Credits
 

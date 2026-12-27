@@ -50,6 +50,7 @@ export type FingerprintSource = {
   granularity: ReadAloudGranularity;
   model: string;
   decisions: ReadAloudDecisions;
+  omitAudio: boolean;
 };
 
 export function stageInputs(stage: MarkerStage, source: FingerprintSource): Record<string, unknown> {
@@ -72,6 +73,8 @@ export function stageInputs(stage: MarkerStage, source: FingerprintSource): Reco
         locale,
         granularity: source.granularity,
         decisions: canonicalDecisions(source.decisions),
+        // Left out when false, so outputs cached before this existed keep their fingerprint.
+        ...(source.omitAudio ? { omitAudio: true } : {}),
       };
   }
 }
@@ -153,6 +156,8 @@ export type DiskInput = {
   audioBytes: number;
   epubBytes: number;
   audioDurationSeconds: number | null;
+  /** The aligned EPUB carries no narration, so none of its copies grow with the audiobook. */
+  omitAudio: boolean;
   /** Cached stages whose outputs already sit in the job folder. */
   skipped: ReadonlySet<MarkerStage>;
 };
@@ -167,13 +172,16 @@ export function estimateEmissionsBytes(audioDurationSeconds: number | null, audi
  * are two copies of the EPUB. At its peak alignment holds three copies of EPUB plus audio at once:
  * the unpacked working copy, the repacked scratch EPUB and the output. The unpacked copy's text
  * counts twice, since it is no longer compressed. A stage whose output is cached is not needed again.
+ *
+ * Without the narration those copies are text only, and the peak moves to preparing: splitting a file
+ * holds the finished tracks and the copy they are cut from. In a full run alignment's share covers that.
  */
 export function requiredDiskBytes(input: DiskInput): { required: number; shares: Record<MarkerStage, number> } {
   const shares: Record<MarkerStage, number> = {
-    preparing_audio: input.audioBytes,
+    preparing_audio: (input.omitAudio ? 2 : 1) * input.audioBytes,
     generating_emissions: estimateEmissionsBytes(input.audioDurationSeconds, input.audioBytes),
     marking_up_ebook: 2 * input.epubBytes,
-    aligning: 3 * input.audioBytes + 5 * input.epubBytes,
+    aligning: (input.omitAudio ? 0 : 3) * input.audioBytes + 5 * input.epubBytes,
   };
   let required = DISK_MARGIN_BYTES;
   for (const stage of MARKER_STAGES) if (!input.skipped.has(stage)) required += shares[stage];

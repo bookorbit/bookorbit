@@ -30,7 +30,11 @@ export async function resolveReadAloudSourceTimeline(
   epub: ReadAloudSyncFile,
   audiobook: readonly AudioSyncFile[],
   source: Source,
+  /** Earlier hashes of a file that BookOrbit alone has rewritten since, see `findRewrittenFileHashes`. */
+  rewrittenHashes: ReadonlyMap<number, ReadonlySet<string>> = new Map(),
 ): Promise<MappedAudioTimeline | null | undefined> {
+  const isSameContent = (fileId: number, storedHash: string | null | undefined, fileHash: string | null) =>
+    !!storedHash && !!fileHash && (storedHash === fileHash || rewrittenHashes.get(fileId)?.has(storedHash) === true);
   const hrefs = [...new Set(playlist.items.map((item) => item.audioHref))];
   const numberedTracks = hrefs.map((href) => {
     const [, file, track] = /(?:^|\/)Audio\/(\d{5})-(\d{5})\.[a-z0-9]+$/i.exec(href) ?? [];
@@ -45,8 +49,7 @@ export async function resolveReadAloudSourceTimeline(
   for (const file of audiobook) {
     const { id, durationSeconds, fileHash } = file;
     if (
-      !fileHash ||
-      source.input.sourceHashes[id] !== fileHash ||
+      !isSameContent(id, source.input.sourceHashes[id], fileHash) ||
       durationSeconds === null ||
       !Number.isFinite(durationSeconds) ||
       durationSeconds <= 0
@@ -60,7 +63,7 @@ export async function resolveReadAloudSourceTimeline(
 
   const tracks = new Map<string, AudioTimelineTrack>();
   if (source.map) {
-    if (source.map.outputHash !== epub.fileHash) return null;
+    if (!isSameContent(epub.id, source.map.outputHash, epub.fileHash)) return null;
     const byName = new Map(source.map.tracks.map((track) => [track.name, track]));
     if (byName.size !== source.map.tracks.length) return null;
     for (const href of hrefs) {

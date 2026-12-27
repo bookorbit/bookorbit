@@ -57,13 +57,15 @@ export function classifyReadAloudError(error: unknown): ReadAloudErrorCode {
   return 'unknown';
 }
 
+const PUBLICATION_ERROR_CODES = new Set<ReadAloudErrorCode>(['insufficient_storage', 'invalid_output', 'worker_incompatible']);
+
 /**
- * A failure while adding the output to the book. Disk space and bad output have their own messages;
- * anything else is a publication failure.
+ * A failure while adding the output to the book. Disk space, bad output and an outdated worker have
+ * their own messages; anything else is a publication failure.
  */
 export function publicationErrorCode(error: unknown): ReadAloudErrorCode {
   const code = classifyReadAloudError(error);
-  return code === 'insufficient_storage' || code === 'invalid_output' ? code : 'publication_failed';
+  return PUBLICATION_ERROR_CODES.has(code) ? code : 'publication_failed';
 }
 
 export function errorMessage(error: unknown): string {

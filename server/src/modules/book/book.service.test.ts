@@ -6372,6 +6372,71 @@ describe('BookService', () => {
       });
     });
 
+    describe('from timings saved without a read-along', () => {
+      const ALIGNED_AT = new Date('2026-03-01T00:00:00.000Z');
+
+      async function statusOf(params: {
+        alignment: { current: boolean } | null;
+        mode?: string;
+        keepReadAlong?: boolean;
+        audioSeconds?: number | null;
+      }) {
+        const alignmentStatus = vi.fn().mockResolvedValue(params.alignment && { ...params.alignment, alignedAt: ALIGNED_AT });
+        const audiobookEbookProgressSync = { supportsGeneratedSync: vi.fn().mockResolvedValue(null), alignmentStatus };
+        const { service, bookRepo } = makeService({ audiobookEbookProgressSync });
+        vi.spyOn(service, 'verifyBookAccess').mockResolvedValue(undefined);
+        mockReadAlongDetail(
+          bookRepo,
+          params.keepReadAlong
+            ? { mediaOverlayDurationSeconds: 15000, mediaOverlayCheckedAt: new Date('2026-09-30T00:00:00.000Z') }
+            : { mediaOverlayAvailable: false, mediaOverlayDurationSeconds: null, mediaOverlayCheckedAt: new Date('2026-09-30T00:00:00.000Z') },
+        );
+        mockReadAudioTimelineSeconds.mockResolvedValue(15000);
+        const { files, primaryFileId } = await bookRepo.findAudioEbookProgressSyncFiles(31);
+        if (params.audioSeconds !== undefined) files[1].durationSeconds = params.audioSeconds;
+        bookRepo.findAudioEbookProgressSyncFiles.mockResolvedValue({ files, primaryFileId });
+        bookRepo.findReadAloudSyncMode.mockResolvedValue(params.mode ?? 'auto');
+        return (await service.getDetail(31, makeUser())).readAloudSync;
+      }
+
+      it('is on, and says where it comes from', async () => {
+        await expect(statusOf({ alignment: { current: true } })).resolves.toMatchObject({
+          state: 'enabled',
+          unavailableReason: null,
+          source: 'alignment',
+          overlayFileId: null,
+        });
+      });
+
+      it('keeps a reader who switched it off, off', async () => {
+        await expect(statusOf({ alignment: { current: true }, mode: 'disabled' })).resolves.toMatchObject({ state: 'disabled', source: 'alignment' });
+      });
+
+      it('says the files changed rather than going quiet', async () => {
+        await expect(statusOf({ alignment: { current: false } })).resolves.toMatchObject({
+          state: 'unavailable',
+          unavailableReason: 'source_changed',
+          source: 'alignment',
+        });
+      });
+
+      it('takes over from a read-along that cannot be mapped to the audiobook', async () => {
+        await expect(statusOf({ alignment: { current: true }, keepReadAlong: true })).resolves.toMatchObject({
+          state: 'enabled',
+          source: 'alignment',
+        });
+        await expect(statusOf({ alignment: { current: false }, keepReadAlong: true })).resolves.toMatchObject({
+          state: 'unavailable',
+          unavailableReason: 'duration_mismatch',
+          source: 'read_along',
+        });
+      });
+
+      it('is absent for a book never aligned', async () => {
+        await expect(statusOf({ alignment: null })).resolves.toMatchObject({ state: 'unavailable', source: null });
+      });
+    });
+
     it('inspects a read-along EPUB again once its check is cleared, and bridges to the audiobook with the fresh duration', async () => {
       const { service, bookRepo } = makeService();
       vi.spyOn(service, 'verifyBookAccess').mockResolvedValue(undefined);

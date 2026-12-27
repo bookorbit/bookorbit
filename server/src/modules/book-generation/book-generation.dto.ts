@@ -1,4 +1,11 @@
-import { BOOK_GENERATION_MAX, READ_ALOUD_LANGUAGES, type ReadAloudLanguage, type ReadAloudGranularity } from '@bookorbit/types';
+import {
+  BOOK_GENERATION_MAX,
+  READ_ALOUD_LANGUAGES,
+  READ_ALOUD_OUTPUTS,
+  type ReadAloudGranularity,
+  type ReadAloudLanguage,
+  type ReadAloudOutput,
+} from '@bookorbit/types';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
 export class BookGenerationDto {
@@ -23,4 +30,8 @@ export class ReadAloudBatchDto extends BookGenerationDto {
   @IsOptional()
   @IsIn(['sentence', 'word'])
   granularity?: ReadAloudGranularity;
+
+  @IsOptional()
+  @IsIn(READ_ALOUD_OUTPUTS)
+  output?: ReadAloudOutput;
 }

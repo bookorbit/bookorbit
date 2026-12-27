@@ -1,6 +1,7 @@
 import {
   isReadAloudErrorCode,
   READ_ALOUD_ACTIVE_JOB_STATUSES,
+  readAloudOutputOf,
   type ReadAloudCapability,
   type ReadAloudChapterStatus,
   type ReadAloudEligibilityReason,
@@ -9,6 +10,7 @@ import {
   type ReadAloudJobEvent,
   type ReadAloudJobStage,
   type ReadAloudJobStatus,
+  type ReadAloudOutput,
   type ReadAloudStageUnit,
 } from '@bookorbit/types'
 import { formatNumber } from '@/i18n/formatters'
@@ -26,6 +28,22 @@ export function isRunningJob(job: ReadAloudJob | null | undefined): job is ReadA
 
 export function isCompletedJob(job: ReadAloudJob | null | undefined): job is ReadAloudJob {
   return job != null && (job.status === 'completed' || job.status === 'completed_with_warnings')
+}
+
+/** Keeps only the timings: no file joins the book, so nothing about it depends on what the library accepts. */
+export function isSyncOnlyJob(job: Pick<ReadAloudJob, 'input'> | null | undefined): boolean {
+  return job != null && readAloudOutputOf(job.input) === 'sync_only'
+}
+
+/**
+ * A finished job with nothing left to show: its file was deleted, or its timings no longer fit the
+ * files. An answer from before the job finished cannot know its timings yet, so it does not count.
+ */
+export function completedJobIsObsolete(job: ReadAloudJob, capability: ReadAloudCapability | null): boolean {
+  if (!isCompletedJob(job)) return false
+  if (!isSyncOnlyJob(job)) return job.outputFileId === null
+  const latest = capability?.latestJob
+  return latest?.id === job.id && isCompletedJob(latest) && !capability?.alignedAt
 }
 
 export type ReadAloudCoverageSummary = {
@@ -75,6 +93,24 @@ const REASON_KEYS: Record<Exclude<ReadAloudEligibilityReason, 'worker_not_config
 const NO_EPUB_WITH_EXISTING_KEY = 'book.detail.files.readAloud.reasons.no_epub_existing'
 const UNKNOWN_REASON_KEY = 'book.detail.files.readAloud.reasons.unknown'
 
+/** Reasons that rule out adding a file, and so leave a job that adds none to its own answer. */
+const FILE_ONLY_REASONS = new Set<ReadAloudEligibilityReason>(['library_read_only', 'epub_not_allowed'])
+
+/** Why a job cannot start, by what it makes. An older server does not answer for sync alone. */
+export function readAloudReason(capability: ReadAloudCapability, output: ReadAloudOutput): ReadAloudEligibilityReason | null {
+  const reason = capability.reason
+  if (output === 'read_along' || reason === null || !FILE_ONLY_REASONS.has(reason)) return reason
+  return capability.syncOnly?.eligible ? null : (capability.syncOnly?.reason ?? reason)
+}
+
+export function isOutputAvailable(capability: ReadAloudCapability, output: ReadAloudOutput): boolean {
+  return output === 'read_along' ? capability.eligible : capability.syncOnly?.eligible === true
+}
+
+export function reasonMessageKey(reason: ReadAloudEligibilityReason): string {
+  return (REASON_KEYS as Partial<Record<ReadAloudEligibilityReason, string>>)[reason] ?? UNKNOWN_REASON_KEY
+}
+
 export type ReadAloudEntryState =
   | { kind: 'hidden' }
   | { kind: 'available' }
@@ -91,17 +127,16 @@ export function resolveReadAloudEntry(input: {
   if (!enabled) return { kind: 'hidden' }
   if (!capability) return loadFailed ? { kind: 'loadFailed' } : { kind: 'hidden' }
   if (!capability.workerConfigured) return { kind: 'hidden' }
-  const reason = capability.reason
+  const reason = readAloudReason(capability, 'sync_only')
   if (reason !== null && HIDDEN_REASONS.has(reason)) return { kind: 'hidden' }
   if (isActiveJob(job)) return { kind: 'unavailable', reason: 'job_active', reasonKey: REASON_KEYS.job_active }
   if (reason === 'no_epub' && capability.existingReadAlongs.length > 0) {
     return { kind: 'unavailable', reason, reasonKey: NO_EPUB_WITH_EXISTING_KEY }
   }
   if (reason !== null) {
-    const key = (REASON_KEYS as Partial<Record<ReadAloudEligibilityReason, string>>)[reason] ?? UNKNOWN_REASON_KEY
-    return { kind: 'unavailable', reason, reasonKey: key }
+    return { kind: 'unavailable', reason, reasonKey: reasonMessageKey(reason) }
   }
-  if (!capability.eligible) return { kind: 'unavailable', reason: null, reasonKey: UNKNOWN_REASON_KEY }
+  if (!capability.eligible && !capability.syncOnly?.eligible) return { kind: 'unavailable', reason: null, reasonKey: UNKNOWN_REASON_KEY }
   return { kind: 'available' }
 }
 
@@ -147,9 +182,18 @@ const ERROR_KEYS: Record<ReadAloudErrorCode, string> = {
   unknown: 'book.detail.files.readAloud.errors.job.unknown',
 }
 
+/** Failures whose usual wording is about the EPUB a sync-only job never adds. */
+const SYNC_ONLY_ERROR_KEYS: Partial<Record<ReadAloudErrorCode, string>> = {
+  invalid_output: 'book.detail.files.readAloud.errors.syncOnlyJob.invalid_output',
+  publication_failed: 'book.detail.files.readAloud.errors.syncOnlyJob.publication_failed',
+  discarded: 'book.detail.files.readAloud.errors.syncOnlyJob.discarded',
+  unknown: 'book.detail.files.readAloud.errors.syncOnlyJob.unknown',
+}
+
 /** A code this build does not know reads as `unknown` rather than as a raw translation key. */
-export function jobErrorMessageKey(code: string | null, te: (key: string) => boolean): string {
-  const key = isReadAloudErrorCode(code) ? ERROR_KEYS[code] : ERROR_KEYS.unknown
+export function jobErrorMessageKey(code: string | null, te: (key: string) => boolean, syncOnly = false): string {
+  const known = isReadAloudErrorCode(code) ? code : 'unknown'
+  const key = (syncOnly ? SYNC_ONLY_ERROR_KEYS[known] : undefined) ?? ERROR_KEYS[known]
   return te(key) ? key : ERROR_KEYS.unknown
 }
 
@@ -166,8 +210,11 @@ const STAGE_KEYS: Record<ReadAloudJobStage, string> = {
   completed: 'book.detail.files.readAloud.stages.completed',
 }
 
+const SYNC_ONLY_PUBLISHING_KEY = 'book.detail.files.readAloud.stages.savingTimings'
+
 /** Unknown stages from a newer server fall back to the generic "working" label. */
-export function stageLabelKey(stage: string | null): string {
+export function stageLabelKey(stage: string | null, syncOnly = false): string {
+  if (syncOnly && stage === 'publishing') return SYNC_ONLY_PUBLISHING_KEY
   return (stage && (STAGE_KEYS as Record<string, string>)[stage]) || 'book.detail.files.readAloud.stages.working'
 }
 
@@ -256,6 +303,7 @@ const EVENT_CODES = new Set([
   'file_added',
   'file_replaced',
   'file_already_attached',
+  'alignment_saved',
   'audio_cover_embedded',
   'audio_cover_failed',
   'replace_target_missing',
@@ -272,6 +320,9 @@ const EVENT_CODES = new Set([
   'review_reminder_sent',
   'review_expired',
 ])
+
+/** Steps whose usual wording says a file joined the book. */
+const SYNC_ONLY_EVENT_CODES = new Set(['publish_requested', 'published'])
 
 export type ReadAloudEventText = {
   /** Localized summary from the event code. */
@@ -292,14 +343,16 @@ export function eventText(
   event: ReadAloudJobEvent,
   t: (key: string, values?: Record<string, unknown>) => string,
   te: (key: string) => boolean,
+  syncOnly = false,
 ): ReadAloudEventText {
   const detail = event.level === 'info' ? null : event.message
+  if (syncOnly && SYNC_ONLY_EVENT_CODES.has(event.code)) return { text: t(`${EVENTS}.syncOnly.${event.code}`), detail }
   if (EVENT_CODES.has(event.code)) {
     const durationMs = typeof event.data?.durationMs === 'number' ? event.data.durationMs : null
     if (event.code === 'stage_finished' && durationMs === null) return { text: t(`${EVENTS}.stage_finished_plain`), detail }
     return { text: t(`${EVENTS}.${event.code}`, durationMs === null ? {} : { duration: formatStepDuration(durationMs) }), detail }
   }
-  if (isReadAloudErrorCode(event.code)) return { text: t(jobErrorMessageKey(event.code, te)), detail: event.message }
+  if (isReadAloudErrorCode(event.code)) return { text: t(jobErrorMessageKey(event.code, te, syncOnly)), detail: event.message }
   return { text: t('book.detail.files.readAloud.log.other'), detail: event.message ?? event.code }
 }
 
@@ -321,18 +374,20 @@ export function readAloudNotificationCopy(
   if (!meta || !Object.hasOwn(meta, 'bookTitle')) return null
   const stored = typeof meta.bookTitle === 'string' ? meta.bookTitle.trim() : ''
   const title = stored || t(`${NOTIFICATIONS}.untitledBook`)
+  const syncOnly = meta.output === 'sync_only'
+  const copy = syncOnly ? `${NOTIFICATIONS}.syncOnly` : NOTIFICATIONS
   switch (notification.type) {
     case 'read_aloud_ready':
-      return { title: t(`${NOTIFICATIONS}.readyTitle`, { title }), message: null }
+      return { title: t(`${copy}.readyTitle`, { title }), message: null }
     case 'read_aloud_needs_review':
-      return { title: t(`${NOTIFICATIONS}.needsReviewTitle`, { title }), message: t(`${NOTIFICATIONS}.needsReviewMessage`) }
+      return { title: t(`${copy}.needsReviewTitle`, { title }), message: t(`${copy}.needsReviewMessage`) }
     case 'read_aloud_failed':
       return {
-        title: t(`${NOTIFICATIONS}.failedTitle`, { title }),
-        message: t(jobErrorMessageKey(typeof meta.errorCode === 'string' ? meta.errorCode : null, te)),
+        title: t(`${copy}.failedTitle`, { title }),
+        message: t(jobErrorMessageKey(typeof meta.errorCode === 'string' ? meta.errorCode : null, te, syncOnly)),
       }
     case 'read_aloud_review_expiring':
-      return { title: t(`${NOTIFICATIONS}.reviewExpiringTitle`, { title }), message: t(`${NOTIFICATIONS}.reviewExpiringMessage`) }
+      return { title: t(`${copy}.reviewExpiringTitle`, { title }), message: t(`${copy}.reviewExpiringMessage`) }
     default:
       return null
   }
@@ -349,12 +404,17 @@ export function formatReadAloudDuration(seconds: number, t: (key: string, values
 
 export const READ_ALOUD_I18N_KEYS = {
   reasons: [...Object.values(REASON_KEYS), NO_EPUB_WITH_EXISTING_KEY, UNKNOWN_REASON_KEY],
-  errors: Object.values(ERROR_KEYS),
-  stages: [...Object.values(STAGE_KEYS), 'book.detail.files.readAloud.stages.working'],
+  errors: [...Object.values(ERROR_KEYS), ...Object.values(SYNC_ONLY_ERROR_KEYS)],
+  stages: [...Object.values(STAGE_KEYS), SYNC_ONLY_PUBLISHING_KEY, 'book.detail.files.readAloud.stages.working'],
   stageUnits: [...Object.values(STAGE_UNIT_KEYS), 'book.detail.files.readAloud.stageDetail.step'],
   devices: [...Object.values(DEVICE_KEYS), 'book.detail.files.readAloud.devices.other'],
   chapterStatuses: [...Object.values(CHAPTER_STATUS_KEYS), OUTSIDE_NARRATION_STATUS_KEY, 'book.detail.files.readAloud.review.status.unknown'],
-  events: [...[...EVENT_CODES].map((code) => `${EVENTS}.${code}`), `${EVENTS}.stage_finished_plain`, 'book.detail.files.readAloud.log.other'],
+  events: [
+    ...[...EVENT_CODES].map((code) => `${EVENTS}.${code}`),
+    ...[...SYNC_ONLY_EVENT_CODES].map((code) => `${EVENTS}.syncOnly.${code}`),
+    `${EVENTS}.stage_finished_plain`,
+    'book.detail.files.readAloud.log.other',
+  ],
   notifications: [
     'readyTitle',
     'needsReviewTitle',
@@ -363,5 +423,11 @@ export const READ_ALOUD_I18N_KEYS = {
     'reviewExpiringTitle',
     'reviewExpiringMessage',
     'untitledBook',
+    'syncOnly.readyTitle',
+    'syncOnly.needsReviewTitle',
+    'syncOnly.needsReviewMessage',
+    'syncOnly.failedTitle',
+    'syncOnly.reviewExpiringTitle',
+    'syncOnly.reviewExpiringMessage',
   ].map((key) => `${NOTIFICATIONS}.${key}`),
 }

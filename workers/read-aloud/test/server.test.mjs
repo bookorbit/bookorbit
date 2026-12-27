@@ -42,6 +42,7 @@ describe("HTTP surface", () => {
     assert.equal(body.status, "ok");
     assert.equal(body.protocol, 1);
     assert.deepEqual(body.models, ["quartznet15x5", "mms"]);
+    assert.equal(body.omitsAudio, true);
     assert.equal(body.activeJobId, null);
     assert.equal(body.activeJobs, 0);
     assert.equal(body.capacity, 1);
@@ -91,6 +92,7 @@ describe("HTTP surface", () => {
     ["an unknown model", () => ({ ...jobRequest(sandbox), model: "citrinet512" }), "worker_incompatible"],
     ["an invalid language tag", () => ({ ...jobRequest(sandbox), language: "not a tag" }), "unsupported_language"],
     ["a bad decision", () => ({ ...jobRequest(sandbox), decisions: { chapters: { "a.xhtml": "maybe" }, audio: [] } }), "worker_incompatible"],
+    ["a request to omit audio that is not a boolean", () => ({ ...jobRequest(sandbox), omitAudio: "yes" }), "worker_incompatible"],
     // Paths are joined by hand below: path.join would resolve the `..` before the worker sees it.
     [
       "an EPUB reached through `..`",
@@ -454,6 +456,16 @@ describe("resume from the work folder", () => {
     const { stages, job } = await rerun({ decisions: { chapters: { "chapter-1.xhtml": "excluded" }, audio: [] } });
     assert.deepEqual(stages, ["aligning"]);
     assert.equal(job.progress, 100);
+  });
+
+  test("asking for no narration reruns only alignment, which is told to leave it out", async () => {
+    const decisions = { chapters: { "chapter-1.xhtml": "excluded" }, audio: [] };
+    const omitted = await rerun({ decisions, omitAudio: true });
+    assert.deepEqual(omitted.stages, ["aligning"]);
+    assert.equal(stagesRun(sandbox, request.jobId).at(-1).omitAudio, true);
+    const full = await rerun({ decisions });
+    assert.deepEqual(full.stages, ["aligning"]);
+    assert.equal(stagesRun(sandbox, request.jobId).at(-1).omitAudio, false);
   });
 
   test("resumeFrom forces that stage and every later one", async () => {

@@ -213,6 +213,7 @@ async function run(job: RunnerJob): Promise<void> {
       granularity: job.granularity,
       model: job.model,
       decisions: job.decisions,
+      omitAudio: job.omitAudio,
     };
     const plan = planStages(await markerStates(job.workDir, source), job.resumeFrom);
     const decisionFor = (stage: MarkerStage): StageDecision => plan.find((entry) => entry.stage === stage)!;

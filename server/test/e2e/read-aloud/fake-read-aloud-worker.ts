@@ -21,7 +21,6 @@ const TOTALS = {
   matchedSeconds: 30,
   interpolatedSeconds: 0,
   looseSeconds: 0,
-  tracks: 1,
   unalignedTracks: 0,
   spine: { aligned: 3 },
 };
@@ -92,6 +91,7 @@ export class FakeReadAloudWorker {
         freeBytes: 1e12,
         platform: 'linux',
         architecture: 'x64',
+        omitsAudio: true,
       });
     }
     if (request.method === 'POST' && url.pathname === '/v1/jobs' && body) {
@@ -141,7 +141,7 @@ export class FakeReadAloudWorker {
     job.progress = 80;
     job.stageDetail = { current: 2, total: 3, unit: 'chapter' };
     this.event(job, 'stage_started', 'aligning');
-    await writeOutput(job.request.workDir, outcome === 'weak');
+    await writeOutput(job.request, outcome === 'weak');
     job.stage = 'validating';
     job.progress = 100;
     job.status = 'completed';
@@ -167,8 +167,12 @@ export class FakeReadAloudWorker {
   }
 }
 
-async function writeOutput(workDir: string, weak: boolean): Promise<void> {
+/** Three one-sentence chapters of ten seconds each, one to an audio file while there are files, then the rest on the last. */
+async function writeOutput({ workDir, audioPaths, omitAudio }: ReadAloudWorkerRequest, weak: boolean): Promise<void> {
   const chapters = [1, 2, 3];
+  const fileOf = (n: number) => Math.min(n, audioPaths.length);
+  const track = (file: number) => `0000${file}-00001.mp3`;
+  const files = [...new Set(chapters.map(fileOf))];
   const entries = [
     { path: 'mimetype', content: 'application/epub+zip', store: true },
     {
@@ -196,7 +200,7 @@ ${chapters
     <item id="s${n}" href="c${n}.smil" media-type="application/smil+xml" />`,
   )
   .join('\n')}
-    <item id="audio" href="Audio/00001-00001.mp3" media-type="audio/mpeg" />
+${files.map((file) => `    <item id="audio${file}" href="Audio/${track(file)}" media-type="audio/mpeg" />`).join('\n')}
   </manifest>
   <spine>${chapters.map((n) => `<itemref idref="c${n}" />`).join('')}</spine>
 </package>`,
@@ -210,14 +214,14 @@ ${chapters
         path: `OPS/c${n}.smil`,
         content: `<?xml version="1.0" encoding="UTF-8"?>
 <smil xmlns="http://www.w3.org/ns/SMIL" xmlns:epub="http://www.idpf.org/2007/ops" version="3.0">
-  <body><seq epub:textref="c${n}.xhtml"><par><text src="c${n}.xhtml#c${n}-s1" /><audio src="Audio/00001-00001.mp3" clipBegin="${(n - 1) * 10}s" clipEnd="${n * 10}s" /></par></seq></body>
+  <body><seq epub:textref="c${n}.xhtml"><par><text src="c${n}.xhtml#c${n}-s1" /><audio src="Audio/${track(fileOf(n))}" clipBegin="${(n - fileOf(n)) * 10}s" clipEnd="${(n - fileOf(n) + 1) * 10}s" /></par></seq></body>
 </smil>`,
       },
     ]),
-    { path: 'OPS/Audio/00001-00001.mp3', content: Buffer.alloc(4096, 7) },
+    ...files.map((file) => ({ path: `OPS/Audio/${track(file)}`, content: Buffer.alloc(omitAudio ? 0 : 4096, 7) })),
   ];
   await createZipArchiveFixture(workDir, 'output.epub', entries);
-  const totals = weak ? { ...TOTALS, matchedSentences: 1, unmatchedSentences: 2 } : TOTALS;
+  const totals = { ...TOTALS, tracks: files.length, ...(weak ? { matchedSentences: 1, unmatchedSentences: 2 } : {}) };
   const spine = chapters.map((n) => ({
     index: n - 1,
     href: `OPS/c${n}.xhtml`,
@@ -236,15 +240,13 @@ ${chapters
     lastMatch: null,
   }));
   const { writeFile } = await import('node:fs/promises');
-  const tracks = [
-    {
-      name: '00001-00001.mp3',
-      duration: 30,
-      matchedSeconds: 30,
-      interpolatedSeconds: 0,
-      source: { file: '0001.mp3', start: 0, end: 30 },
-    },
-  ];
+  const tracks = files.map((file) => ({
+    name: track(file),
+    duration: 30,
+    matchedSeconds: 30,
+    interpolatedSeconds: 0,
+    source: { file: `000${file}.mp3`, start: 0, end: 30 },
+  }));
   await writeFile(`${workDir}/report.json`, JSON.stringify({ version: 4, aligner: 'ctc', autoExclude: true, spine, totals, tracks }));
 }
 

@@ -76,6 +76,15 @@ describe('job copy', () => {
     expect(jobOutcomeText(job({ type: 'read-along', status: 'cancelled', reason: 'cancelled' }))).toBe('Cancelled')
   })
 
+  it('never speaks of a file for a job that only sets up progress sync', () => {
+    const sync = { type: 'read-along' as const, kind: 'sync-only' }
+    expect(jobPhaseText(job({ ...sync, status: 'running', phase: 'publishing' }))).toBe('Saving the timings')
+    expect(jobOutcomeText(job({ ...sync, status: 'completed', reason: null }))).toBe('Progress sync is ready.')
+    expect(jobOutcomeText(job({ ...sync, status: 'completed', reason: 'warnings' }))).toBe('Progress sync is ready, with warnings.')
+    expect(jobReasonText(job({ ...sync, status: 'failed', reason: 'publication_failed' }))).toBe("The timings couldn't be saved.")
+    expect(jobOutcomeText(job({ ...sync, status: 'cancelled', reason: 'discarded' }))).toBe('The timings were discarded at review.')
+  })
+
   it('words merges, chapter changes, duplicate scans and downloads in their own terms', () => {
     expect(jobPhaseText(job({ type: 'book-merge', status: 'running', phase: 'moving' }))).toBe('Moving files')
     expect(jobReasonText(job({ type: 'book-merge', status: 'failed', reason: 'FILE_CHANGED' }))).toBe('A file changed on disk while the merge ran.')

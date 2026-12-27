@@ -215,6 +215,7 @@ overrides:
   zod@>=4.0.0 <4.6.6: ^4.6.7
 
 patchedDependencies:
+  '@storyteller/align@0.2.19': 7497dc41a0f39e83a0b0d787689024f5e5f63b49a38f68dc1184061f7e684969
   '@storyteller/ghost-story@0.3.5': 91a1ebe59a4b361b5132765b589a803d2a9de1dff815f4f40ec7c1079d4df4e2
   domutils@4.1.2: b3a4ecd9b22005bd7de5c270703df317e95ca2a1e2fc7497450cf8a24ec54f3c
   pdf-lib@1.17.1: f258cfeef047cfdc94173e7e3a6127840fc20d36e4f9d32132de380c4f49805f
@@ -792,7 +793,7 @@ importers:
         version: link:../../packages/types
       '@storyteller/align':
         specifier: 0.2.19
-        version: 0.2.19(@types/node@26.6.12)(supports-color@11.0.0)(ws@8.23.3)
+        version: 0.2.19(patch_hash=7497dc41a0f39e83a0b0d787689024f5e5f63b49a38f68dc1184061f7e684969)(@types/node@26.6.12)(supports-color@11.0.0)(ws@8.23.3)
       '@storyteller/ghost-story':
         specifier: 0.3.5
         version: 0.3.5(patch_hash=91a1ebe59a4b361b5132765b589a803d2a9de1dff815f4f40ec7c1079d4df4e2)(@types/node@26.6.12)(supports-color@11.0.0)(ws@8.23.3)
@@ -12804,7 +12805,7 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@storyteller/align@0.2.19(@types/node@26.6.12)(supports-color@11.0.0)(ws@8.23.3)':
+  '@storyteller/align@0.2.19(patch_hash=7497dc41a0f39e83a0b0d787689024f5e5f63b49a38f68dc1184061f7e684969)(@types/node@26.6.12)(supports-color@11.0.0)(ws@8.23.3)':
     dependencies:
       '@echogarden/icu-segmentation-wasm': 0.2.2
       '@echogarden/text-segmentation': 0.4.1(@echogarden/icu-segmentation-wasm@0.2.2)

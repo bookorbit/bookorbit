@@ -9,18 +9,20 @@ import {
   Permission,
   READ_ALOUD_LANGUAGES,
   readAloudModelFor,
+  readAloudOutputOf,
   type CreateReadAloudJobRequest,
   type ReadAloudCapability,
   type ReadAloudGranularity,
   type ReadAloudJobInput,
+  type ReadAloudOutput,
 } from '@bookorbit/types'
 import { formatBytes } from '@/lib/formatting'
-import { formatLanguageName } from '@/i18n/formatters'
+import { formatDate, formatLanguageName } from '@/i18n/formatters'
 import { Select } from '@/components/ui/select'
 import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { useReadAloudPreferences } from '../composables/useReadAloudPreferences'
-import { deviceLabel, formatReadAloudDuration } from '../lib/read-aloud'
+import { deviceLabel, formatReadAloudDuration, isOutputAvailable, readAloudReason, reasonMessageKey } from '../lib/read-aloud'
 import ReadAloudTrackList from './ReadAloudTrackList.vue'
 
 const MODEL_NAMES = { quartznet15x5: 'QuartzNet15x5', mms: 'MMS' } as const
@@ -33,6 +35,8 @@ const props = defineProps<{
   defaultLanguage: string | null
   /** A previous job's input, for "Start over"; null starts from the book's defaults. */
   initial: ReadAloudJobInput | null
+  /** What a fresh start has selected when the dialog opens. */
+  defaultOutput?: ReadAloudOutput
   busy: boolean
   /** A translation key for the last failed start, owned by the dialog's caller. */
   error: string | null
@@ -62,10 +66,39 @@ const language = ref('')
 const defaultSaved = ref(false)
 const defaultSaveFailed = ref(false)
 const granularity = ref<ReadAloudGranularity>('sentence')
+const output = ref<ReadAloudOutput>('read_along')
 /** The read-along to overwrite, or "keep" to add the new one beside it. */
 const existingChoice = ref<number | 'keep'>('keep')
 /** Replacing deletes the old file, so the server only accepts it from someone who may delete books. */
 const canReplace = computed(() => hasPermission(Permission.LibraryDeleteBooks))
+
+const syncOnly = computed(() => output.value === 'sync_only')
+/** An older server cannot keep timings on their own, so it is offered the one thing it makes. */
+const offersChoice = computed(() => props.capability.syncOnly !== undefined)
+const outputs = computed(() =>
+  (['read_along', 'sync_only'] as const).map((value) => {
+    const reason = readAloudReason(props.capability, value)
+    const available = isOutputAvailable(props.capability, value)
+    return {
+      value,
+      available,
+      label:
+        value === 'read_along' ? t('book.detail.files.readAloud.dialog.output.readAlong') : t('book.detail.files.readAloud.dialog.output.syncOnly'),
+      hint:
+        value === 'read_along'
+          ? t('book.detail.files.readAloud.dialog.output.readAlongHint')
+          : t('book.detail.files.readAloud.dialog.output.syncOnlyHint'),
+      reason: !available && reason ? t(reasonMessageKey(reason)) : null,
+    }
+  }),
+)
+const alignedNote = computed(() =>
+  props.capability.alignedAt
+    ? t('book.detail.files.readAloud.dialog.output.syncOnlyDone', {
+        date: formatDate(new Date(props.capability.alignedAt), { day: 'numeric', month: 'short', year: 'numeric' }),
+      })
+    : null,
+)
 
 const bookOrder = computed(() => props.capability.audioFiles.map((file) => file.id))
 const skippedSet = computed(() => new Set(skippedTracks.value))
@@ -137,7 +170,7 @@ const canSetDefaultLanguage = computed(
 
 const deviceLine = computed(() => deviceLabel(props.capability.workerDevice, t))
 const estimatedSize = computed(() =>
-  props.capability.estimatedOutputBytes != null
+  !syncOnly.value && props.capability.estimatedOutputBytes != null
     ? t('book.detail.files.readAloud.dialog.estimatedSize', { size: formatBytes(props.capability.estimatedOutputBytes) })
     : null,
 )
@@ -152,6 +185,7 @@ const lowDiskWarning = computed(() => {
     audioBytes: audio.reduce((total, file) => total + (file.sizeBytes ?? 0), 0),
     epubBytes: props.capability.epubFiles.find((file) => file.id === epubFileId.value)?.sizeBytes ?? 0,
     audioDurationSeconds: audio.every((file) => file.durationSeconds != null) ? includedDuration.value : null,
+    omitAudio: syncOnly.value && props.capability.workerOmitsAudio,
   })
   if (needed <= free) return null
   return t('book.detail.files.readAloud.dialog.lowDisk', { needed: formatBytes(needed), free: formatBytes(free) })
@@ -161,9 +195,10 @@ const canSubmit = computed(
   () =>
     epubFileId.value !== null &&
     includedTrackIds.value.length > 0 &&
+    isOutputAvailable(props.capability, output.value) &&
     language.value.length > 0 &&
     !props.busy &&
-    (!canSaveHighlighting.value || props.initial !== null || preferences.loaded.value),
+    (syncOnly.value || !canSaveHighlighting.value || props.initial !== null || preferences.loaded.value),
 )
 
 function isSupportedLanguage(code: string): boolean {
@@ -182,6 +217,12 @@ function defaultExistingChoice(): number | 'keep' {
   if (!canReplace.value) return 'keep'
   const generated = props.capability.existingReadAlongs.find((file) => file.generatedByJobId !== null)
   return generated ? generated.fileId : 'keep'
+}
+
+/** What a previous job made, then a read-along, moving to the other only where the first cannot run. */
+function preferredOutput(wanted: ReadAloudOutput): ReadAloudOutput {
+  const other = wanted === 'read_along' ? 'sync_only' : 'read_along'
+  return !isOutputAvailable(props.capability, wanted) && isOutputAvailable(props.capability, other) ? other : wanted
 }
 
 function initialise(): void {
@@ -208,6 +249,7 @@ function initialise(): void {
   defaultSaved.value = false
   defaultSaveFailed.value = false
   granularity.value = initial?.granularity ?? preferences.defaultGranularity.value ?? 'sentence'
+  output.value = preferredOutput(initial ? readAloudOutputOf(initial) : (props.defaultOutput ?? 'read_along'))
   highlightingChanged = false
   highlightingSaveFailed.value = false
 
@@ -234,6 +276,7 @@ function reconcileWithCapability(): void {
   if (choice !== 'keep' && (!canReplace.value || !capability.existingReadAlongs.some((file) => file.fileId === choice))) {
     existingChoice.value = defaultExistingChoice()
   }
+  output.value = preferredOutput(output.value)
   if (language.value && !isSupportedLanguage(language.value)) language.value = ''
 }
 
@@ -333,9 +376,9 @@ function handleSubmit(): void {
     epubFileId: epubFileId.value,
     audioFileIds: includedTrackIds.value,
     language: language.value,
-    granularity: granularity.value,
+    ...(syncOnly.value ? { output: output.value } : { granularity: granularity.value }),
   }
-  if (canReplace.value && existingChoice.value !== 'keep') input.replaceFileId = existingChoice.value
+  if (!syncOnly.value && canReplace.value && existingChoice.value !== 'keep') input.replaceFileId = existingChoice.value
   emit('create', input)
 }
 </script>
@@ -356,7 +399,7 @@ function handleSubmit(): void {
             <DialogTitle class="text-base font-semibold text-foreground">{{ t('book.detail.files.readAloud.dialog.title') }}</DialogTitle>
             <DialogDescription class="mt-1 text-sm text-muted-foreground">
               <span v-if="bookTitle" class="mb-1 block break-words font-medium text-foreground">{{ bookTitle }}</span>
-              {{ t('book.detail.files.readAloud.dialog.description') }}
+              {{ offersChoice ? t('book.detail.files.readAloud.dialog.descriptionChoice') : t('book.detail.files.readAloud.dialog.description') }}
             </DialogDescription>
           </div>
           <button
@@ -371,6 +414,40 @@ function handleSubmit(): void {
         </header>
 
         <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+          <!-- What to make -->
+          <fieldset v-if="offersChoice" data-test="read-aloud-output">
+            <legend class="text-sm font-semibold text-foreground">{{ t('book.detail.files.readAloud.dialog.output.legend') }}</legend>
+            <div class="mt-2 grid gap-1.5 sm:grid-cols-2">
+              <label
+                v-for="option in outputs"
+                :key="option.value"
+                class="flex items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors"
+                :class="[
+                  output === option.value ? 'border-primary bg-primary/5' : 'border-border',
+                  option.available ? 'cursor-pointer' : 'cursor-not-allowed',
+                  option.available && output !== option.value ? 'hover:bg-muted' : '',
+                ]"
+              >
+                <input
+                  v-model="output"
+                  type="radio"
+                  :name="`${ids}-output`"
+                  :value="option.value"
+                  :disabled="!option.available"
+                  :aria-describedby="`${ids}-output-${option.value}`"
+                  class="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm" :class="option.available ? 'text-foreground' : 'text-muted-foreground'">{{ option.label }}</span>
+                  <span :id="`${ids}-output-${option.value}`" class="mt-0.5 block text-xs text-muted-foreground">{{
+                    option.reason ?? option.hint
+                  }}</span>
+                </span>
+              </label>
+            </div>
+            <p v-if="syncOnly && alignedNote" class="mt-2 text-xs text-muted-foreground">{{ alignedNote }}</p>
+          </fieldset>
+
           <!-- Sources -->
           <section class="rounded-lg border border-border" :aria-labelledby="`${ids}-sources`">
             <h3 :id="`${ids}-sources`" class="px-3.5 pt-3 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -454,7 +531,7 @@ function handleSubmit(): void {
           </section>
 
           <!-- Existing read-alongs -->
-          <fieldset v-if="existingReadAlongs.length > 0 && canReplace" class="rounded-lg border border-border bg-muted/40 p-3.5">
+          <fieldset v-if="!syncOnly && existingReadAlongs.length > 0 && canReplace" class="rounded-lg border border-border bg-muted/40 p-3.5">
             <legend class="sr-only">
               {{ t('book.detail.files.readAloud.dialog.existing.title', { count: existingReadAlongs.length }) }}
             </legend>
@@ -504,7 +581,7 @@ function handleSubmit(): void {
             </p>
           </fieldset>
           <section
-            v-else-if="existingReadAlongs.length > 0"
+            v-else-if="!syncOnly && existingReadAlongs.length > 0"
             class="rounded-lg border border-border bg-muted/40 p-3.5"
             :aria-labelledby="`${ids}-existing`"
             data-test="read-aloud-existing"
@@ -555,7 +632,7 @@ function handleSubmit(): void {
           </div>
 
           <!-- Highlighting -->
-          <fieldset>
+          <fieldset v-if="!syncOnly">
             <legend class="text-sm font-semibold text-foreground">{{ t('book.detail.files.readAloud.dialog.granularity') }}</legend>
             <div class="mt-2 grid gap-1.5">
               <label class="flex cursor-pointer items-start gap-3 rounded-md px-1 py-1">

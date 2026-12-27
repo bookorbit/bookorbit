@@ -1,15 +1,17 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
-import type { ReadAloudNarrationCoverage, ReadAloudReportSummary, ReadAloudWarningCode } from '@bookorbit/types';
+import { readAloudOutputOf, type ReadAloudNarrationCoverage, type ReadAloudReportSummary, type ReadAloudWarningCode } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
+import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { readAloudConfig } from '../../config/config';
 import type { ReadAloudJobRow, ReadAloudSourceTrack } from '../../db/schema';
-import { buildEpubMediaOverlayPlaylistFromFile } from '../reader/epub/epub-media-overlay';
 import { FileWriteService } from '../file-write/file-write.service';
+import { type AlignmentSummary, ReadAloudAlignmentService } from '../read-aloud-alignment/read-aloud-alignment.service';
+import { buildEpubMediaOverlayPlaylistFromFile } from '../reader/epub/epub-media-overlay';
 import { GENERATED_FILENAME_MAX_BYTES, GeneratedBookFileService, truncateUtf8 } from '../upload/generated-book-file.service';
 import { ReadAloudActivityService } from './read-aloud-activity.service';
-import { ReadAloudJobError } from './read-aloud-errors';
+import { errorMessage, ReadAloudJobError } from './read-aloud-errors';
 import { ReadAloudJobRepository, type ReadAloudJobPayload } from './read-aloud-job.repository';
 import { canReplaceReadAlong } from './read-aloud-presenter.service';
 import { assessCoverage, parseAlignmentReport, reportWarnings } from './read-aloud-report';
@@ -29,6 +31,8 @@ export type ReadAloudValidation = {
 
 @Injectable()
 export class ReadAloudPublisher {
+  private readonly logger = new Logger(ReadAloudPublisher.name);
+
   constructor(
     @Inject(readAloudConfig.KEY) private readonly config: ConfigType<typeof readAloudConfig>,
     private readonly jobs: ReadAloudJobRepository,
@@ -36,6 +40,7 @@ export class ReadAloudPublisher {
     private readonly files: GeneratedBookFileService,
     private readonly activity: ReadAloudActivityService,
     private readonly fileWrite: FileWriteService,
+    private readonly alignments: ReadAloudAlignmentService,
   ) {}
 
   /** Checks the worker's output on the server side before anything reaches the library. */
@@ -45,7 +50,8 @@ export class ReadAloudPublisher {
     if (!output?.isFile() || output.size <= 0 || output.size > this.config.maxOutputBytes) {
       throw new ReadAloudJobError('invalid_output', 'The generated EPUB is missing, empty, or exceeds the configured size limit');
     }
-    const playlist = await buildEpubMediaOverlayPlaylistFromFile(outputPath, row.bookId, null).catch((error: unknown) => {
+    const timingsOnly = readAloudOutputOf(row.input) === 'sync_only';
+    const playlist = await buildEpubMediaOverlayPlaylistFromFile(outputPath, row.bookId, null, { timingsOnly }).catch((error: unknown) => {
       throw new ReadAloudJobError('invalid_output', 'The generated EPUB could not be read', { cause: error });
     });
     if (playlist.items.length === 0 || playlist.resources.length === 0) {
@@ -70,8 +76,57 @@ export class ReadAloudPublisher {
     }
   }
 
-  /** Adds the output to the book, or overwrites the read-along the user chose to replace. */
-  async publish(row: ReadAloudJobRow, user: RequestUser): Promise<number> {
+  /**
+   * Adds the output to the book and saves its timings for progress sync. A sync-only job adds no file
+   * and has only the timings to show for itself, so there it returns null and fails without them.
+   */
+  async publish(row: ReadAloudJobRow, user: RequestUser, sourceTracks: ReadAloudSourceTrack[] | null): Promise<number | null> {
+    if (readAloudOutputOf(row.input) === 'sync_only') {
+      const saved = await this.saveAlignment(row, sourceTracks);
+      await this.activity.record(row.id, 'info', 'publishing', 'alignment_saved', 'Saved the timings for progress sync', saved);
+      return null;
+    }
+    const fileId = await this.addToBook(row, user);
+    await this.saveAlignment(row, sourceTracks).catch((error: unknown) => {
+      this.logger.warn(
+        `[read_aloud.save_alignment] [fail] jobId=${row.id} bookId=${row.bookId} errorClass=${error instanceof Error ? error.name : 'Error'} error="${sanitizeLogValue(errorMessage(error))}" - read-along added without its timings`,
+      );
+    });
+    return fileId;
+  }
+
+  private async saveAlignment(row: ReadAloudJobRow, sourceTracks: ReadAloudSourceTrack[] | null): Promise<AlignmentSummary> {
+    if (!sourceTracks) {
+      throw new ReadAloudJobError('worker_incompatible', 'Update the read-aloud worker: this one does not report where its tracks came from');
+    }
+    const { epubFileId, audioFileIds, sourceHashes } = row.input as ReadAloudJobPayload;
+    const files = new Map((await this.jobs.findSourceFiles(row.bookId, [epubFileId, ...audioFileIds])).map((file) => [file.id, file]));
+    const source = (id: number) => {
+      const file = files.get(id);
+      if (!file) throw new ReadAloudJobError('source_missing', 'A selected source file no longer exists');
+      // The hash of the file that was aligned, so one changed since is noticed.
+      const hash = sourceHashes[String(id)];
+      if (!hash) throw new ReadAloudJobError('invalid_source', 'A selected source file has no content hash to recognise it by');
+      return { ...file, hash };
+    };
+    const epub = source(epubFileId);
+    const saved = await this.alignments.save({
+      jobId: row.id,
+      epub: { id: epub.id, hash: epub.hash, path: epub.absolutePath },
+      audio: audioFileIds.map((id) => {
+        const file = source(id);
+        if (file.durationSeconds == null) throw new ReadAloudJobError('invalid_source', 'A selected audiobook file has no known length');
+        return { audioFileId: id, fileHash: file.hash, durationSeconds: file.durationSeconds };
+      }),
+      alignedEpubPath: this.workspace.outputPath(row.id),
+      sourceTracks,
+    });
+    if (!saved) throw new ReadAloudJobError('invalid_output', 'No sentence of the generated EPUB could be found in the source EPUB');
+    return saved;
+  }
+
+  /** Copies the output into the library, or over the read-along the user chose to replace. */
+  private async addToBook(row: ReadAloudJobRow, user: RequestUser): Promise<number> {
     await this.embedAudioCover(row);
     const source = {
       bookId: row.bookId,

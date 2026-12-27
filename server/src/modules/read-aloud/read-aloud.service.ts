@@ -19,6 +19,7 @@ import type {
   ReadAloudJobEvent,
   ReadAloudJobReport,
   ReadAloudLanguage,
+  ReadAloudOutput,
   ReadAloudWorkerRequest,
 } from '@bookorbit/types';
 import {
@@ -30,6 +31,7 @@ import {
   READ_ALOUD_LANGUAGES,
   READ_ALOUD_MAX_AUDIO_FILES,
   readAloudModelFor,
+  readAloudOutputOf,
   readAloudWorkerModels,
 } from '@bookorbit/types';
 
@@ -39,6 +41,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import type { ReadAloudJobRow } from '../../db/schema';
 import { BookService } from '../book/book.service';
 import { LibraryService } from '../library/library.service';
+import { ReadAloudAlignmentService } from '../read-aloud-alignment/read-aloud-alignment.service';
 import { UserService } from '../user/user.service';
 import { CreateReadAloudJobDto } from './dto/create-read-aloud-job.dto';
 import { ResyncReadAloudJobDto } from './dto/resync-read-aloud-job.dto';
@@ -84,7 +87,21 @@ export interface ReadAloudBatchOptions {
   language?: string;
   fallbackLanguage?: string;
   granularity: ReadAloudGranularity;
+  output?: ReadAloudOutput;
 }
+
+type EligibilityState = {
+  readOnly: boolean;
+  health: WorkerHealthState;
+  mounted: boolean;
+  bookMissing: boolean;
+  singleFileLibrary: boolean;
+  hasAudio: boolean;
+  tooManyAudioFiles: boolean;
+  epubAllowed: boolean;
+  hasEpub: boolean;
+  hasActiveJob: boolean;
+};
 
 @Injectable()
 export class ReadAloudService {
@@ -101,22 +118,24 @@ export class ReadAloudService {
     private readonly notifier: ReadAloudNotifier,
     private readonly publisher: ReadAloudPublisher,
     private readonly workspace: ReadAloudWorkspace,
+    private readonly alignments: ReadAloudAlignmentService,
   ) {}
 
   async capability(bookId: number, user: RequestUser): Promise<ReadAloudCapability> {
     const book = await this.books.getDetail(bookId, user);
-    const [library, placement, readAlongs, health] = await Promise.all([
+    const [library, placement, readAlongs, health, alignedAt] = await Promise.all([
       this.libraries.findOne(book.libraryId),
       this.jobs.findBookPlacement(bookId),
       this.jobs.findReadAlongFiles(bookId),
       this.worker.lastKnownHealthState(),
+      this.alignedAt(book),
     ]);
     const epubFiles = this.epubCandidates(book).map((file) => this.candidate(file, 'epub'));
     const audioFiles = this.audioCandidates(book).map((file) => this.candidate(file, file.format!.toLowerCase()));
     const active = await this.jobs.findActiveForBook(bookId);
     const latest = active ?? (await this.jobs.findLatestFinishedForViewer(bookId, user));
     const mounted = health.state === 'ok' && placement ? await this.isMounted(placement.folderPath, health.health.libraryRoots) : false;
-    const reason = this.eligibility({
+    const state: EligibilityState = {
       readOnly: libraryFilePolicy.isReadOnly(book.libraryId, library.readOnly),
       health,
       mounted,
@@ -127,7 +146,9 @@ export class ReadAloudService {
       epubAllowed: libraryAllowsEpub(placement?.allowedFormats ?? []),
       hasEpub: epubFiles.length > 0,
       hasActiveJob: active != null,
-    });
+    };
+    const reason = this.eligibility(state, 'read_along');
+    const syncReason = this.eligibility(state, 'sync_only');
     const sourceBytes = [...epubFiles.slice(0, 1), ...audioFiles].reduce((total, file) => total + (file.sizeBytes ?? 0), 0);
     return {
       supportedLanguages: workerLanguages(health),
@@ -147,6 +168,9 @@ export class ReadAloudService {
       })),
       estimatedOutputBytes: sourceBytes > 0 ? Math.ceil(sourceBytes * OUTPUT_ESTIMATE_FACTOR) : null,
       latestJob: latest ? await this.presenter.present(latest, user) : null,
+      syncOnly: { eligible: syncReason === null, reason: syncReason },
+      workerOmitsAudio: health.state === 'ok' && health.health.omitsAudio === true,
+      alignedAt: alignedAt?.toISOString() ?? null,
     };
   }
 
@@ -171,21 +195,26 @@ export class ReadAloudService {
     ]);
     if (active) return 'job_active';
     if (existing.length > 0) return 'already-read-along';
+    const output = options.output ?? 'read_along';
+    if (output === 'sync_only' && (await this.alignedAt(book))) return 'already-aligned';
 
     const epubs = this.epubCandidates(book);
     const audio = this.audioCandidates(book);
-    const reason = this.eligibility({
-      readOnly: libraryFilePolicy.isReadOnly(book.libraryId, library.readOnly),
-      health,
-      mounted: health.state === 'ok' && !!placement && (await this.isMounted(placement.folderPath, health.health.libraryRoots)),
-      bookMissing: book.status === 'missing',
-      singleFileLibrary: library.organizationMode === 'book_per_file',
-      hasAudio: audio.length > 0,
-      tooManyAudioFiles: audio.length > READ_ALOUD_MAX_AUDIO_FILES,
-      epubAllowed: libraryAllowsEpub(placement?.allowedFormats ?? []),
-      hasEpub: epubs.length > 0,
-      hasActiveJob: false,
-    });
+    const reason = this.eligibility(
+      {
+        readOnly: libraryFilePolicy.isReadOnly(book.libraryId, library.readOnly),
+        health,
+        mounted: health.state === 'ok' && !!placement && (await this.isMounted(placement.folderPath, health.health.libraryRoots)),
+        bookMissing: book.status === 'missing',
+        singleFileLibrary: library.organizationMode === 'book_per_file',
+        hasAudio: audio.length > 0,
+        tooManyAudioFiles: audio.length > READ_ALOUD_MAX_AUDIO_FILES,
+        epubAllowed: libraryAllowsEpub(placement?.allowedFormats ?? []),
+        hasEpub: epubs.length > 0,
+        hasActiveJob: false,
+      },
+      output,
+    );
     if (reason === 'no_audiobook' && epubs.length === 0) return 'no-read-aloud-sources';
     if (reason) return reason;
     if (epubs.length !== 1) return 'choose-epub';
@@ -202,7 +231,7 @@ export class ReadAloudService {
     if (!supported.has(language)) return 'unsupported_language';
 
     try {
-      await this.createForBook(book, { language, granularity: options.granularity }, user, jobId);
+      await this.createForBook(book, { language, granularity: options.granularity, output }, user, jobId);
       return null;
     } catch (error) {
       if (error instanceof ConflictException) return 'job-or-read-along-exists';
@@ -219,12 +248,14 @@ export class ReadAloudService {
       this.jobs.findBookPlacement(bookId),
       this.worker.healthState(!batchJobId),
     ]);
-    libraryFilePolicy.assertWritable(book.libraryId, library.readOnly);
+    const output = dto.output ?? 'read_along';
+    const addsFile = output === 'read_along';
+    if (addsFile) libraryFilePolicy.assertWritable(book.libraryId, library.readOnly);
     if (health.state !== 'ok') throw new ServiceUnavailableException('Read-aloud worker is unavailable');
     if (book.status === 'missing') throw new BadRequestException('Read-aloud generation requires files that are present');
     if (library.organizationMode === 'book_per_file')
       throw new BadRequestException('Read-aloud generation is not available in single-file libraries');
-    if (!libraryAllowsEpub(placement?.allowedFormats ?? [])) {
+    if (addsFile && !libraryAllowsEpub(placement?.allowedFormats ?? [])) {
       throw new BadRequestException('This library does not allow EPUB files');
     }
     if (!placement || !(await this.isMounted(placement.folderPath, health.health.libraryRoots))) {
@@ -247,6 +278,7 @@ export class ReadAloudService {
     }
     let replaceFileId: number | null = null;
     if (dto.replaceFileId !== undefined) {
+      if (!addsFile) throw new BadRequestException('Progress sync adds no file, so there is nothing to replace');
       if (!canReplaceReadAlong(user)) throw new ForbiddenException('Replacing a read-along needs permission to delete books');
       const readAlongs = await this.jobs.findReadAlongFiles(bookId);
       if (!readAlongs.some((file) => file.fileId === dto.replaceFileId))
@@ -262,13 +294,18 @@ export class ReadAloudService {
     const sourceRows = await this.jobs.findSourceFiles(bookId, selectedIds);
     if (sourceRows.length !== selectedIds.length) throw new BadRequestException('One or more selected files no longer exist');
     const byId = new Map(sourceRows.map((file) => [file.id, file]));
+    if (!addsFile && sourceRows.some((file) => !file.fileHash || (file.id !== epubFileId && file.durationSeconds == null))) {
+      throw new BadRequestException('One or more selected files have not been fully scanned. Rescan the library and try again');
+    }
     const input: ReadAloudJobPayload = {
       epubFileId,
       audioFileIds,
       language: locale.toString(),
-      granularity: dto.granularity ?? 'sentence',
+      // Progress sync works by the sentence, so word timings would only slow the job down.
+      granularity: addsFile ? (dto.granularity ?? 'sentence') : 'sentence',
       sourceBytes: selectedIds.reduce((total, id) => total + (byId.get(id)?.sizeBytes ?? 0), 0),
       replaceFileId,
+      output,
       sourceHashes: Object.fromEntries(sourceRows.map((file) => [String(file.id), file.fileHash])),
     };
     const values = { bookId, requestedByUserId: user.id, input, replaceFileId };
@@ -279,9 +316,10 @@ export class ReadAloudService {
       language: input.language,
       granularity: input.granularity,
       replace: replaceFileId != null,
+      output,
     });
     this.logger.log(
-      `[read_aloud.create] [end] jobId=${row.id} bookId=${bookId} userId=${user.id} tracks=${audioFileIds.length} - read-aloud job queued`,
+      `[read_aloud.create] [end] jobId=${row.id} bookId=${bookId} userId=${user.id} output=${output} tracks=${audioFileIds.length} - read-aloud job queued`,
     );
     this.notifier.jobsChanged(user.id);
     return row;
@@ -499,6 +537,7 @@ export class ReadAloudService {
         audioDurationSeconds: durations.every((value) => value != null) ? durations.reduce<number>((total, value) => total + value!, 0) : null,
         decisions: row.decisions,
         resumeFrom: (row.resumeFrom as ReadAloudWorkerRequest['resumeFrom']) ?? null,
+        ...(readAloudOutputOf(input) === 'sync_only' ? { omitAudio: true } : {}),
       },
     };
   }
@@ -520,7 +559,7 @@ export class ReadAloudService {
     try {
       const { validation, fileId } = await this.publisher.withHeartbeat(row.id, async () => {
         const validation = await this.publisher.validate(row);
-        return { validation, fileId: await this.publisher.publish(row, user) };
+        return { validation, fileId: await this.publisher.publish(row, user, validation.sourceTracks) };
       });
       const completed = await this.jobs.complete(
         row.id,
@@ -550,25 +589,25 @@ export class ReadAloudService {
     }
   }
 
-  private eligibility(state: {
-    readOnly: boolean;
-    health: WorkerHealthState;
-    mounted: boolean;
-    bookMissing: boolean;
-    singleFileLibrary: boolean;
-    hasAudio: boolean;
-    tooManyAudioFiles: boolean;
-    epubAllowed: boolean;
-    hasEpub: boolean;
-    hasActiveJob: boolean;
-  }): ReadAloudEligibilityReason | null {
+  /** When the timings progress sync can use for this book were saved, or null without any that still fit its files. */
+  private async alignedAt(book: BookDetail): Promise<Date | null> {
+    const files = await this.jobs.findSourceFiles(
+      book.id,
+      book.files.map((file) => file.id),
+    );
+    const alignments = await this.alignments.findForBook(book.id, files, null);
+    return alignments.find((alignment) => alignment.current)?.createdAt ?? null;
+  }
+
+  private eligibility(state: EligibilityState, output: ReadAloudOutput): ReadAloudEligibilityReason | null {
+    const addsFile = output === 'read_along';
     if (state.health.state === 'not_configured') return 'worker_not_configured';
     if (state.singleFileLibrary) return 'single_file_library';
     if (!state.hasAudio) return 'no_audiobook';
-    if (state.readOnly) return 'library_read_only';
+    if (addsFile && state.readOnly) return 'library_read_only';
     if (state.tooManyAudioFiles) return 'too_many_audio_files';
     if (state.bookMissing) return 'book_missing';
-    if (!state.epubAllowed) return 'epub_not_allowed';
+    if (addsFile && !state.epubAllowed) return 'epub_not_allowed';
     if (!state.hasEpub) return 'no_epub';
     if (state.hasActiveJob) return 'job_active';
     if (state.health.state === 'unreachable') return 'worker_unavailable';

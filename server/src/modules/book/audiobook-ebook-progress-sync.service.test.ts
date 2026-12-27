@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 
+import { AlignmentTimeline } from '../read-aloud-alignment/alignment-timeline';
 import { buildEpubMediaOverlayPlaylistFromFile } from '../reader/epub/epub-media-overlay';
 import { AudiobookEbookProgressSyncService } from './audiobook-ebook-progress-sync.service';
 
@@ -156,6 +157,7 @@ function makeFilesWithoutAudio() {
 function makeFixture(audioDuration = 100, syncFiles: ReturnType<typeof makeFiles> = makeFiles(audioDuration)) {
   const bookRepo = {
     findReadAloudAudioSource: vi.fn().mockResolvedValue(null),
+    findRewrittenHashes: vi.fn().mockResolvedValue(new Map()),
     findReadAloudSyncMode: vi.fn().mockResolvedValue('auto'),
     findAudioEbookProgressSyncFiles: vi.fn().mockResolvedValue(syncFiles),
     upsertSyncedEpubProgressIfNewer: vi.fn().mockResolvedValue(true),
@@ -168,10 +170,16 @@ function makeFixture(audioDuration = 100, syncFiles: ReturnType<typeof makeFiles
     ),
     nearestFragmentForPosition: vi.fn().mockResolvedValue({ status: 'exact', fragment: 'second', chapterIndex: 0 }),
   };
+  const alignments = {
+    findForBook: vi.fn().mockResolvedValue([]),
+    timelineOf: vi.fn().mockResolvedValue(null),
+    audioAt: vi.fn().mockResolvedValue(null),
+  };
   return {
     bookRepo,
     positionConverter,
-    service: new AudiobookEbookProgressSyncService(bookRepo as never, positionConverter as never),
+    alignments,
+    service: new AudiobookEbookProgressSyncService(bookRepo as never, positionConverter as never, alignments as never),
   };
 }
 
@@ -614,6 +622,32 @@ describe('AudiobookEbookProgressSyncService', () => {
       ).resolves.toBe(false);
       expect(bookRepo.upsertSyncedEpubProgressIfNewer).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ['the audiobook', { 10: 'audio-hash-before-metadata' }, 'read-aloud-epub-hash', 10, 'audio-hash-before-metadata'],
+    ['the read-along', { 10: 'audio-hash' }, 'epub-hash-before-metadata', 30, 'epub-hash-before-metadata'],
+  ])('keeps a generated read-along in sync after BookOrbit writes metadata into %s', async (_, sourceHashes, outputHash, fileId, oldHash) => {
+    const { service, bookRepo } = makeFixture();
+    bookRepo.findReadAloudAudioSource.mockResolvedValue({
+      id: 'job',
+      input: { audioFileIds: [10], sourceHashes },
+      map: { outputHash, tracks: [{ name: '00001-00001.mp4', sourceFileId: 10, startSeconds: 0, endSeconds: 100 }] },
+    });
+    const playlist = makePlaylist();
+    playlist.items = playlist.items.map((item) => ({ ...item, audioHref: 'OPS/Audio/00001-00001.mp4' }));
+    mockBuildPlaylist.mockResolvedValue(playlist);
+    const listen = () =>
+      service.syncFromAudioProgress({ userId: 7, bookId: 5, currentFileId: 10, positionSeconds: 75, percentage: 75, syncKobo: false });
+
+    await expect(listen()).resolves.toBe(false);
+    expect(bookRepo.findRewrittenHashes).toHaveBeenCalledWith([fileId]);
+
+    mockBuildPlaylist.mockResolvedValue({ ...playlist });
+    mockStat.mockResolvedValue({ mtimeMs: 5678 } as never);
+    bookRepo.findRewrittenHashes.mockResolvedValue(new Map([[fileId, new Set([oldHash])]]));
+    await expect(listen()).resolves.toBe(true);
+    expect(bookRepo.upsertSyncedEpubProgressIfNewer).toHaveBeenCalledWith(expect.objectContaining({ fileId: 30, positionSeconds: 75 }));
   });
 
   it('rejects mapping when audiobook and overlay durations exceed tolerance', async () => {
@@ -1096,5 +1130,165 @@ describe('AudiobookEbookProgressSyncService narration after a reset', () => {
 
     await expect(service.startNarrationAfterReset({ userId: 7, bookId: 5, resetAt: RESET_AT })).resolves.toBeUndefined();
     expect(startNarrationAfterReset).not.toHaveBeenCalled();
+  });
+});
+
+describe('AudiobookEbookProgressSyncService with timings saved without a read-along', () => {
+  const chapter = (name: string, chapterIndex: number, audio: number, begins: number[]) => ({
+    href: `${name}.xhtml`,
+    chapterIndex,
+    textHash: name,
+    starts: begins.map((_, index) => index * 50),
+    audio: begins.map(() => audio),
+    begins: begins.map((begin) => begin * 1000),
+    durations: begins.map(() => 10_000),
+  });
+  const timeline = new AlignmentTimeline([chapter('one', 1, 0, [5, 20]), chapter('two', 2, 1, [0, 30])]);
+  const alignment = (overrides: Record<string, unknown> = {}) => ({
+    id: 1,
+    epubFileId: 20,
+    current: true,
+    createdAt: SOURCE_TIME,
+    audio: [
+      { position: 0, audioFileId: 10 },
+      { position: 1, audioFileId: 11 },
+    ],
+    ...overrides,
+  });
+  const POINT = { href: 'two.xhtml', chapterIndex: 2, textHash: 'two', cp: 60 };
+
+  function makeAlignedFixture(edit: (files: ReturnType<typeof makeFiles>['files']) => ReturnType<typeof makeFiles>['files'] = (files) => files) {
+    const [audio, epub] = makeFiles().files;
+    const files = [audio!, { ...audio!, id: 11, absolutePath: '/library/audio-2.mp3', sortOrder: 1, durationSeconds: 60 }, epub!];
+    const fixture = makeFixture(100, { primaryFileId: 20, files: edit(files) });
+    fixture.alignments.findForBook.mockResolvedValue([alignment()]);
+    fixture.alignments.timelineOf.mockResolvedValue(timeline);
+    const positionConverter = Object.assign(fixture.positionConverter, {
+      textPointToPositions: vi.fn(({ bookFileId, point }: { bookFileId: number; point: typeof POINT }) =>
+        Promise.resolve({ cfi: `cfi-${bookFileId}-${point.textHash}:${point.cp}`, koreaderProgress: `x-${bookFileId}` }),
+      ),
+      locateTextPoint: vi.fn().mockResolvedValue(POINT),
+    });
+    return { ...fixture, positionConverter };
+  }
+  const listen = (fixture: ReturnType<typeof makeAlignedFixture>, currentFileId: number, positionSeconds: number) =>
+    fixture.service.syncFromAudioProgress({ userId: 7, bookId: 5, currentFileId, positionSeconds, percentage: 1, syncKobo: true, savedFrom: 'iOS' });
+  const read = (fixture: ReturnType<typeof makeAlignedFixture>, extra: Record<string, unknown> = {}) =>
+    fixture.service.syncFromEbookProgress({
+      userId: 7,
+      bookId: 5,
+      bookFileId: 20,
+      percentage: 80,
+      koreaderProgress: '/body/DocFragment[3]/body/p/text().60',
+      sourceUpdatedAt: SOURCE_TIME,
+      ...extra,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockStat.mockResolvedValue({ mtimeMs: 1234, size: 1 } as never);
+    mockBuildPlaylist.mockResolvedValue(makePlaylist());
+  });
+
+  it('follows the audiobook into the plain EPUB, from any of its files', async () => {
+    const fixture = makeAlignedFixture();
+    await expect(listen(fixture, 11, 33)).resolves.toBe(true);
+    expect(fixture.bookRepo.upsertSyncedEpubProgressIfNewer).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        fileId: 20,
+        cfi: 'cfi-20-two:50',
+        koreaderProgress: 'x-20',
+        percentage: (33 / 40) * 100,
+        positionSeconds: null,
+        mediaOverlayFragment: null,
+        mediaOverlaySectionIndex: null,
+        savedFrom: 'iOS',
+      }),
+    );
+    expect(fixture.bookRepo.syncKoboReadingStateFromProgress).toHaveBeenCalledWith(7, 20, (33 / 40) * 100, null, null, null, null);
+    expect(mockBuildPlaylist).not.toHaveBeenCalled();
+  });
+
+  it('follows the text into the right file of the audiobook', async () => {
+    const fixture = makeAlignedFixture();
+    fixture.alignments.audioAt.mockResolvedValue({ audio: 1, seconds: 30, narratedSeconds: 30 });
+    await expect(read(fixture)).resolves.toBe(true);
+    expect(fixture.alignments.audioAt).toHaveBeenCalledWith(timeline, 20, POINT);
+    expect(fixture.bookRepo.upsertAudioProgress).toHaveBeenCalledWith(7, 5, 11, 30, (130 / 160) * 100, SOURCE_TIME);
+    expect(fixture.bookRepo.upsertSyncedEpubProgressIfNewer).not.toHaveBeenCalled();
+  });
+
+  it('carries the place on to the other EPUBs of the book, when asked to', async () => {
+    const fixture = makeAlignedFixture((files) => [...files, { ...files[2]!, id: 21 }]);
+    fixture.alignments.audioAt.mockResolvedValue({ audio: 1, seconds: 30, narratedSeconds: 30 });
+    await read(fixture);
+    expect(fixture.bookRepo.upsertSyncedEpubProgressIfNewer).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ fileId: 21, cfi: 'cfi-21-two:60', percentage: 75 }),
+    );
+    fixture.bookRepo.upsertSyncedEpubProgressIfNewer.mockClear();
+    await expect(read(fixture, { syncSiblingEpubs: false })).resolves.toBe(true);
+    expect(fixture.bookRepo.upsertSyncedEpubProgressIfNewer).not.toHaveBeenCalled();
+  });
+
+  it('moves nobody by a stale alignment', async () => {
+    const fixture = makeAlignedFixture();
+    fixture.alignments.findForBook.mockResolvedValue([alignment({ current: false })]);
+    await expect(listen(fixture, 11, 33)).resolves.toBe(false);
+    await expect(read(fixture)).resolves.toBe(false);
+    expect(fixture.bookRepo.upsertSyncedEpubProgressIfNewer).not.toHaveBeenCalled();
+    expect(fixture.bookRepo.upsertAudioProgress).not.toHaveBeenCalled();
+    expect(fixture.alignments.timelineOf).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for audio that was never aligned', async () => {
+    const fixture = makeAlignedFixture();
+    fixture.alignments.findForBook.mockResolvedValue([alignment({ audio: [{ position: 0, audioFileId: 10 }] })]);
+    await expect(listen(fixture, 11, 33)).resolves.toBe(false);
+  });
+
+  it('serves the same recording in another format', async () => {
+    const m4b = { id: 12, format: 'm4b', absolutePath: '/library/audio.m4b', fileHash: 'm4b-hash' };
+    const fixture = makeAlignedFixture((files) => [files[0]!, { ...files[0]!, ...m4b }, files[2]!]);
+    fixture.alignments.findForBook.mockResolvedValue([alignment({ audio: [{ position: 0, audioFileId: 10 }] })]);
+    await expect(listen(fixture, 12, 22)).resolves.toBe(true);
+    expect(fixture.bookRepo.upsertSyncedEpubProgressIfNewer).toHaveBeenCalledWith(expect.objectContaining({ cfi: 'cfi-20-one:50' }));
+    fixture.alignments.audioAt.mockResolvedValue({ audio: 0, seconds: 20, narratedSeconds: 10 });
+    await expect(read(fixture)).resolves.toBe(true);
+    expect(fixture.bookRepo.upsertAudioProgress).toHaveBeenCalledWith(7, 5, 12, 20, 20, SOURCE_TIME);
+  });
+
+  it('steps in for a read-along that cannot place the audio, and keeps its narration marker on the page', async () => {
+    const readAlong = makeFiles().files[2]!;
+    const fixture = makeAlignedFixture((files) => [...files, readAlong]);
+    fixture.bookRepo.findReadAloudAudioSource.mockResolvedValue({
+      id: 'job',
+      input: { audioFileIds: [10], sourceHashes: { 10: 'replaced-since' } },
+      map: { outputHash: 'read-aloud-epub-hash', tracks: [] },
+    });
+    fixture.alignments.audioAt.mockResolvedValue({ audio: 1, seconds: 30, narratedSeconds: 30 });
+    await expect(listen(fixture, 11, 33)).resolves.toBe(true);
+    expect(fixture.bookRepo.upsertSyncedEpubProgressIfNewer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fileId: 30, positionSeconds: 50, mediaOverlayFragment: 'OPS/chapter.xhtml#second', mediaOverlaySectionIndex: 0 }),
+    );
+    await expect(read(fixture)).resolves.toBe(true);
+    expect(fixture.bookRepo.upsertAudioProgress).toHaveBeenCalledWith(7, 5, 11, 30, (130 / 160) * 100, SOURCE_TIME);
+  });
+
+  it('leaves a working read-along in charge', async () => {
+    const readAlong = makeFiles().files[2]!;
+    const fixture = makeAlignedFixture((files) => [files[0]!, files[2]!, readAlong]);
+    await expect(listen(fixture, 10, 75)).resolves.toBe(true);
+    expect(fixture.alignments.findForBook).not.toHaveBeenCalled();
+  });
+
+  it('reports the alignment in use, or that the only one is stale', async () => {
+    const { service, alignments } = makeAlignedFixture();
+    const older = new Date('2026-01-01T00:00:00.000Z');
+    alignments.findForBook.mockResolvedValue([alignment({ current: false }), alignment({ id: 2, createdAt: older })]);
+    await expect(service.alignmentStatus(5, [])).resolves.toEqual({ current: true, alignedAt: older });
+    alignments.findForBook.mockResolvedValue([alignment({ current: false })]);
+    await expect(service.alignmentStatus(5, [])).resolves.toEqual({ current: false, alignedAt: SOURCE_TIME });
+    alignments.findForBook.mockResolvedValue([]);
+    await expect(service.alignmentStatus(5, [])).resolves.toBeNull();
   });
 });

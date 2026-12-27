@@ -36,6 +36,8 @@ export const BOOK_FILE_RETIRE_RULES: Readonly<Record<string, BookFileRetireRuleK
   'email_send_log.book_file_id': 'repoint',
   'file_write_log.book_file_id': 'repoint',
   'kobo_device_deliveries.source_file_id': 'drop',
+  'read_aloud_alignment_audio_files.audio_file_id': 'survivor-wins',
+  'read_aloud_alignments.epub_file_id': 'survivor-wins',
   'read_aloud_jobs.output_file_id': 'repoint',
   'read_aloud_jobs.replace_file_id': 'repoint',
   'story_guide_imports.file_id': 'repoint',

@@ -1626,13 +1626,16 @@ export const E2E_SUITES = Object.freeze({
     timeout: 60,
     lane: "full",
     description:
-      "Read-along generation lifecycle against a fake worker: publish, review and re-sync, replace in place, ownership, retry, cancel, resume, and the fair queue with pause and reorder",
+      "Read-along generation lifecycle against a fake worker: publish, review and re-sync, replace in place, ownership, retry, cancel, resume, the fair queue with pause and reorder, and progress sync without a read-along",
     vitestTarget: "test/read-aloud-jobs.e2e-spec.ts",
     junitOutput: `${TEST_RESULTS_DIR}/read-aloud-jobs-e2e-junit.xml`,
     prepareDedicatedDatabase: true,
     useDedicatedDatabase: true,
     changedPaths: [
       "server/src/modules/read-aloud/**",
+      "server/src/modules/read-aloud-alignment/**",
+      "server/src/modules/position-converter/**",
+      "server/src/modules/book/audiobook-ebook-progress-sync.service.ts",
       "server/src/modules/jobs/**",
       "server/src/modules/book/book-job-subjects.*",
       "server/src/modules/upload/generated-book-file.service.ts",

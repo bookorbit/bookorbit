@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { chapterIndexFromSpineStep, compareCfi, findElementById, parseCfi } from './cfi.utils';
+import { chapterTextHash, namesakeIndex } from './chapter-match';
 import { EpubDomService } from './epub-dom.service';
 import {
   CfiToXPointerResult,
@@ -64,6 +65,18 @@ export interface NearestFragmentOutcome extends Record<string, unknown> {
   reason?: string;
 }
 
+/** A chapter named so that any copy of the book can be asked for it: only one with the same text answers. */
+export interface ChapterRef {
+  href: string;
+  chapterIndex: number;
+  textHash: string;
+}
+
+/** A place in a book's text, `cp` code points into the chapter. */
+export interface TextPoint extends ChapterRef {
+  cp: number;
+}
+
 @Injectable()
 export class PositionConverterService {
   readonly version = CONVERTER_VERSION;
@@ -109,17 +122,19 @@ export class PositionConverterService {
     const chapterIndex = chapterIndexFromSpineStep(parsed.spineStep);
     if (chapterIndex == null) return { status: 'failed', reason: 'missing_spine_step' };
 
-    const doc = await this.epubDom.getChapter(params.bookFileId, chapterIndex);
-    if (!doc) return { status: 'failed', reason: 'chapter_unavailable', chapterIndex };
-
     if (params.sourceBookFileId != null && params.sourceBookFileId !== params.bookFileId) {
       const source = await this.epubDom.getChapter(params.sourceBookFileId, chapterIndex);
       const point = source ? cfiPointToCollapsedCp(source, params.cfi) : null;
-      const mapped = source && point != null ? this.mapEquivalentChapterPoint(source, doc, point) : null;
-      if (mapped == null) return { status: 'failed', reason: 'chapter_text_mismatch', chapterIndex };
-      const pos = collapsedPointToXPointer(doc, chapterIndex, mapped);
-      return pos ? { status: 'repaired', pos0: pos, chapterIndex } : { status: 'failed', reason: 'unresolvable_structure', chapterIndex };
+      const target = source && point != null ? await this.findSameChapter(params.sourceBookFileId, chapterIndex, source, params.bookFileId) : null;
+      if (!target || point == null) return { status: 'failed', reason: 'chapter_text_mismatch', chapterIndex };
+      const pos = collapsedPointToXPointer(target.doc, target.chapterIndex, clampToChapter(target.doc, point));
+      return pos
+        ? { status: 'repaired', pos0: pos, chapterIndex: target.chapterIndex }
+        : { status: 'failed', reason: 'unresolvable_structure', chapterIndex: target.chapterIndex };
     }
+
+    const doc = await this.epubDom.getChapter(params.bookFileId, chapterIndex);
+    if (!doc) return { status: 'failed', reason: 'chapter_unavailable', chapterIndex };
 
     const pos = cfiPointToXPointer(doc, chapterIndex, params.cfi);
     if (!pos) return { status: 'failed', reason: 'unresolvable_structure', chapterIndex };
@@ -186,9 +201,8 @@ export class PositionConverterService {
     if (!fragment) return { status: 'failed', reason: 'missing_fragment' };
     if (params.chapterIndex < 0) return { status: 'failed', reason: 'invalid_chapter_index' };
 
-    const doc = await this.epubDom.getChapter(params.bookFileId, params.chapterIndex);
-    if (!doc) return { status: 'failed', reason: 'chapter_unavailable', chapterIndex: params.chapterIndex };
-
+    let doc: ChapterDocument | null;
+    let chapterIndex = params.chapterIndex;
     let cp: number | null;
     let status: 'exact' | 'repaired' = 'exact';
     if (params.sourceBookFileId != null && params.sourceBookFileId !== params.bookFileId) {
@@ -198,10 +212,14 @@ export class PositionConverterService {
       if (!sourceDoc || !sourceRun || sourceRun.collapsedLength <= 0) {
         return { status: 'failed', reason: 'source_fragment_not_found', chapterIndex: params.chapterIndex };
       }
-      cp = this.mapEquivalentChapterPoint(sourceDoc, doc, sourceRun.collapsedStart);
-      if (cp == null) return { status: 'failed', reason: 'chapter_text_mismatch', chapterIndex: params.chapterIndex };
+      const target = await this.findSameChapter(params.sourceBookFileId, params.chapterIndex, sourceDoc, params.bookFileId);
+      if (!target) return { status: 'failed', reason: 'chapter_text_mismatch', chapterIndex: params.chapterIndex };
+      ({ doc, chapterIndex } = target);
+      cp = clampToChapter(doc, sourceRun.collapsedStart);
       status = 'repaired';
     } else {
+      doc = await this.epubDom.getChapter(params.bookFileId, chapterIndex);
+      if (!doc) return { status: 'failed', reason: 'chapter_unavailable', chapterIndex };
       const element = findElementById(doc.root, fragment);
       const run = element ? doc.index.firstRunWithin(element) : null;
       if (element && (!run || run.collapsedLength <= 0)) {
@@ -209,17 +227,47 @@ export class PositionConverterService {
       }
       cp = run?.collapsedStart ?? null;
     }
-    if (cp == null) return { status: 'failed', reason: 'fragment_not_found', chapterIndex: params.chapterIndex };
+    if (cp == null) return { status: 'failed', reason: 'fragment_not_found', chapterIndex };
 
-    const cfi = collapsedPointToCfi(doc, params.chapterIndex, cp);
-    if (!cfi) return { status: 'failed', reason: 'cfi_generation_failed', chapterIndex: params.chapterIndex };
+    const cfi = collapsedPointToCfi(doc, chapterIndex, cp);
+    if (!cfi) return { status: 'failed', reason: 'cfi_generation_failed', chapterIndex };
 
-    return {
-      status,
-      cfi,
-      koreaderProgress: collapsedPointToXPointer(doc, params.chapterIndex, cp),
-      chapterIndex: params.chapterIndex,
-    };
+    return { status, cfi, koreaderProgress: collapsedPointToXPointer(doc, chapterIndex, cp), chapterIndex };
+  }
+
+  /** The place a CFI or xpointer names, in terms another copy of the book can be asked about. */
+  async locateTextPoint(params: { bookFileId: number; cfi: string | null; xpointer: string | null }): Promise<TextPoint | null> {
+    const [position, hrefs] = await Promise.all([
+      this.resolvePositionCp(params.bookFileId, params.cfi, params.xpointer),
+      this.epubDom.getSpineHrefs(params.bookFileId),
+    ]);
+    if (position.status === 'failed') return null;
+    const href = hrefs?.[position.chapterIndex];
+    if (href === undefined) return null;
+    return { href, chapterIndex: position.chapterIndex, textHash: chapterTextHash(position.doc), cp: position.cp };
+  }
+
+  /** The positions readers store for a place in the text, or null when this file does not hold that chapter word for word. */
+  async textPointToPositions(params: { bookFileId: number; point: TextPoint }): Promise<{ cfi: string; koreaderProgress: string | null } | null> {
+    const chapter = await this.findChapter(params.bookFileId, params.point);
+    if (!chapter) return null;
+    const cp = clampToChapter(chapter.doc, params.point.cp);
+    const cfi = collapsedPointToCfi(chapter.doc, chapter.chapterIndex, cp);
+    return cfi ? { cfi, koreaderProgress: collapsedPointToXPointer(chapter.doc, chapter.chapterIndex, cp) } : null;
+  }
+
+  /** Where in this file's spine the chapter is, or null when the file does not hold it word for word. */
+  async findChapterIndex(bookFileId: number, chapter: ChapterRef): Promise<number | null> {
+    return (await this.findChapter(bookFileId, chapter))?.chapterIndex ?? null;
+  }
+
+  async getSpineHrefs(bookFileId: number): Promise<string[] | null> {
+    return this.epubDom.getSpineHrefs(bookFileId);
+  }
+
+  /** Changes whenever the file on disk does, for anything remembered about its contents. */
+  async getFileVersion(bookFileId: number): Promise<string | null> {
+    return this.epubDom.getFileVersion(bookFileId);
   }
 
   async nearestFragmentForPosition(params: {
@@ -232,21 +280,24 @@ export class PositionConverterService {
     const resolved = await this.resolvePositionCp(params.bookFileId, params.cfi ?? null, params.xpointer ?? null);
     if (resolved.status === 'failed') return resolved;
 
-    const candidates = params.candidates.filter((candidate) => candidate.chapterIndex === resolved.chapterIndex);
-    if (candidates.length === 0) return { status: 'failed', reason: 'no_candidate_fragments', chapterIndex: resolved.chapterIndex };
-
     let candidateDoc = resolved.doc;
     let candidateCp = resolved.cp;
+    let chapterIndex = resolved.chapterIndex;
     let status: 'exact' | 'repaired' = 'exact';
     if (params.sourceBookFileId != null && params.sourceBookFileId !== params.bookFileId) {
-      const sourceDoc = await this.epubDom.getChapter(params.sourceBookFileId, resolved.chapterIndex);
-      if (!sourceDoc) return { status: 'failed', reason: 'source_chapter_unavailable', chapterIndex: resolved.chapterIndex };
-      const mappedCp = this.mapEquivalentChapterPoint(resolved.doc, sourceDoc, resolved.cp);
-      if (mappedCp == null) return { status: 'failed', reason: 'chapter_text_mismatch', chapterIndex: resolved.chapterIndex };
-      candidateDoc = sourceDoc;
-      candidateCp = mappedCp;
-      status = 'repaired';
+      const source = await this.findSameChapter(params.bookFileId, resolved.chapterIndex, resolved.doc, params.sourceBookFileId);
+      // The candidates are the source file's, so a chapter it words differently is still placed in its order.
+      chapterIndex = source?.chapterIndex ?? (await this.namesake(params.bookFileId, chapterIndex, params.sourceBookFileId)) ?? chapterIndex;
+      if (source) {
+        candidateDoc = source.doc;
+        candidateCp = clampToChapter(source.doc, resolved.cp);
+        status = 'repaired';
+      } else if (params.candidates.some((candidate) => candidate.chapterIndex === chapterIndex)) {
+        return { status: 'failed', reason: 'chapter_text_mismatch', chapterIndex };
+      }
     }
+    const candidates = params.candidates.filter((candidate) => candidate.chapterIndex === chapterIndex);
+    if (candidates.length === 0) return { status: 'failed', reason: 'no_candidate_fragments', chapterIndex };
 
     let bestBefore: { fragment: string; distance: number } | null = null;
     let bestAfter: { fragment: string; distance: number } | null = null;
@@ -265,13 +316,36 @@ export class PositionConverterService {
     }
 
     const best = bestBefore ?? bestAfter;
-    if (!best) return { status: 'failed', reason: 'candidate_fragment_not_found', chapterIndex: resolved.chapterIndex };
-    return { status, fragment: best.fragment, chapterIndex: resolved.chapterIndex };
+    if (!best) return { status: 'failed', reason: 'candidate_fragment_not_found', chapterIndex };
+    return { status, fragment: best.fragment, chapterIndex };
   }
 
-  private mapEquivalentChapterPoint(source: ChapterDocument, target: ChapterDocument, sourceCp: number): number | null {
-    if (source.index.collapsed !== target.index.collapsed) return null;
-    return Math.max(0, Math.min(sourceCp, target.index.collapsedCpLength));
+  /** The chapter of another copy of the book that reads word for word the same as this one. */
+  private async findSameChapter(
+    fromFileId: number,
+    chapterIndex: number,
+    doc: ChapterDocument,
+    toFileId: number,
+  ): Promise<{ doc: ChapterDocument; chapterIndex: number } | null> {
+    const href = (await this.epubDom.getSpineHrefs(fromFileId))?.[chapterIndex];
+    return this.findChapter(toFileId, { href: href ?? '', chapterIndex, textHash: chapterTextHash(doc) });
+  }
+
+  /** By name first: two chapters can share a text as short as a blank page, and an index can be off by an added one. */
+  private async findChapter(bookFileId: number, chapter: ChapterRef): Promise<{ doc: ChapterDocument; chapterIndex: number } | null> {
+    const hrefs = await this.epubDom.getSpineHrefs(bookFileId);
+    const named = hrefs && chapter.href ? namesakeIndex(hrefs, chapter.href) : null;
+    for (const chapterIndex of new Set([named ?? chapter.chapterIndex, chapter.chapterIndex])) {
+      const doc = await this.epubDom.getChapter(bookFileId, chapterIndex);
+      if (doc && chapterTextHash(doc) === chapter.textHash) return { doc, chapterIndex };
+    }
+    return null;
+  }
+
+  private async namesake(fromFileId: number, chapterIndex: number, toFileId: number): Promise<number | null> {
+    const [from, to] = await Promise.all([this.epubDom.getSpineHrefs(fromFileId), this.epubDom.getSpineHrefs(toFileId)]);
+    const href = from?.[chapterIndex];
+    return href !== undefined && to ? namesakeIndex(to, href) : null;
   }
 
   private async resolvePositionCp(
@@ -307,4 +381,8 @@ export class PositionConverterService {
 
     return { status: 'failed', reason: 'missing_position' };
   }
+}
+
+function clampToChapter(doc: ChapterDocument, cp: number): number {
+  return Math.max(0, Math.min(cp, doc.index.collapsedCpLength));
 }

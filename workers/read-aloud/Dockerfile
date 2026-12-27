@@ -37,6 +37,14 @@ RUN cd /deploy && \
       echo "ghost-story in the image lacks patches/@storyteller__ghost-story@0.3.5.patch" >&2; exit 1; \
     fi
 
+# Without the align patch a sync-only job would still embed the whole audiobook in its work files,
+# while the worker reports that it leaves the narration out and checks for free space on that basis.
+RUN cd /deploy && \
+    patched="$(find node_modules/.pnpm -path '*/node_modules/@storyteller/align/dist/align/ctc/align.js')" && \
+    if [ -z "$patched" ] || grep -L 'options.embedAudio' $patched | grep -q .; then \
+      echo "align in the image lacks patches/@storyteller__align@0.2.19.patch" >&2; exit 1; \
+    fi
+
 FROM ${NODE_IMAGE} AS runtime
 ARG TARGETARCH
 WORKDIR /app

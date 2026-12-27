@@ -135,9 +135,9 @@ describe('BookCreateMenuItems', () => {
     expect(labels(mountItems(EPUB_AND_AUDIO))).toEqual([])
   })
 
-  it('leaves the read-aloud out of a read-only library, which could not take the new file', () => {
+  it('keeps the read-aloud in a read-only library, which can still take progress sync', () => {
     appInfo.storyGuides = { building: false, served: false }
-    expect(labels(mountItems({ ...EPUB_AND_AUDIO, libraryId: 2 }))).toEqual([])
+    expect(labels(mountItems({ ...EPUB_AND_AUDIO, libraryId: 2 }))).toEqual(['Create Read-Aloud…'])
   })
 
   it('asks for the story guide dialog for this book', async () => {

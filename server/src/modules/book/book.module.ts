@@ -19,6 +19,7 @@ import { MetadataScoreModule } from '../metadata-score/metadata-score.module';
 import { NarratorModule } from '../narrator/narrator.module';
 import { UserBookNoteModule } from '../user-book-note/user-book-note.module';
 import { PositionConverterModule } from '../position-converter/position-converter.module';
+import { ReadAloudAlignmentModule } from '../read-aloud-alignment/read-aloud-alignment.module';
 import { UserBookStatusModule } from '../user-book-status/user-book-status.module';
 import { UserPreferencesModule } from '../user-preferences/user-preferences.module';
 import { AudiobookEbookProgressSyncService } from './audiobook-ebook-progress-sync.service';
@@ -71,6 +72,7 @@ import { ReadingProgressService } from './reading-progress.service';
     UserBookStatusModule,
     AchievementModule,
     PositionConverterModule,
+    ReadAloudAlignmentModule,
     UserPreferencesModule,
   ],
   controllers: [BookController, ReadingAttemptController, ReadingProgressController],

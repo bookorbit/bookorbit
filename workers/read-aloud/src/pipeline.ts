@@ -139,6 +139,7 @@ export const pipeline: Pipeline = {
       outFormat: "epub",
       primaryLocale: new Intl.Locale(job.language),
       autoExclude: true,
+      embedAudio: !job.omitAudio,
       decisions: job.decisions,
       signal: context.signal,
       logger: context.createLogger(),

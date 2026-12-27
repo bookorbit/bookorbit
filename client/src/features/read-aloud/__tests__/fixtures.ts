@@ -64,6 +64,9 @@ export function makeCapability(overrides: Partial<ReadAloudCapability> = {}): Re
     existingReadAlongs: [],
     estimatedOutputBytes: 650,
     latestJob: null,
+    syncOnly: { eligible: true, reason: null },
+    workerOmitsAudio: true,
+    alignedAt: null,
     ...overrides,
   }
 }

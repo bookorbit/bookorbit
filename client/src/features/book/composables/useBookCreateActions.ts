@@ -2,7 +2,6 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { Permission, type BookCard } from '@bookorbit/types'
 
 import { usePermissions } from '@/features/auth/composables/usePermissions'
-import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { useAppInfo } from '@/features/settings/composables/useAppInfo'
 import { useReadAloudMenuRequest } from '@/features/read-aloud/composables/useReadAloudMenuRequest'
 import { useStoryGuideBuildRequest } from '@/features/story-guide/composables/useStoryGuideBuildRequest'
@@ -19,7 +18,6 @@ type CreateActionBook = Pick<BookCard, 'id' | 'title' | 'status' | 'libraryId' |
 export function useBookCreateActions(book: MaybeRefOrGetter<CreateActionBook | null | undefined>) {
   const { openReadAloudMenu } = useReadAloudMenuRequest()
   const { hasPermission, isDemoRestrictedAccount } = usePermissions()
-  const { isReadOnlyLibrary } = useLibraryPermissions()
   const { storyGuides, readAloud, supportsFeature } = useAppInfo()
   const { openStoryGuideBuild } = useStoryGuideBuildRequest()
 
@@ -31,13 +29,12 @@ export function useBookCreateActions(book: MaybeRefOrGetter<CreateActionBook | n
     return hasStoryGuideText(current.files)
   })
 
-  /** Demo accounts are refused by every read-aloud route, and a read-only library cannot take the new file. */
+  /** Demo accounts are refused by every read-aloud route. A read-only library still takes progress sync, which adds no file. */
   const offersReadAloud = computed(() => {
     const current = toValue(book)
     if (!current || current.status === 'missing') return false
     if (readAloud.value?.workerConfigured !== true) return false
     if (!hasPermission(Permission.LibraryGenerateReadAloud) || isDemoRestrictedAccount.value) return false
-    if (isReadOnlyLibrary(current.libraryId)) return false
     return hasReadAloudSources(current.files)
   })
 

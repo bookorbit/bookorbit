@@ -353,11 +353,17 @@ async function parseSmilItems(
     .filter((item): item is NonNullable<typeof item> => item != null);
 }
 
+export type MediaOverlayPlaylistOptions = {
+  /** Read an EPUB made without its narration, whose clips are wanted for their timings and not to be played. */
+  timingsOnly?: boolean;
+};
+
 export async function buildEpubMediaOverlayPlaylist(
   epubPath: string,
   info: EpubBookInfo,
   bookId: number,
   fileId: number | null,
+  options: MediaOverlayPlaylistOptions = {},
 ): Promise<EpubMediaOverlayPlaylist> {
   const manifestById = new Map(info.manifest.map((item) => [item.id, item]));
   const manifestByHref = new Map(info.manifest.map((item) => [item.href, item]));
@@ -443,7 +449,7 @@ export async function buildEpubMediaOverlayPlaylist(
 
   // Keep the original clip offsets for partially damaged books. Removing individual clips
   // would shift saved narration positions, even on chapters whose audio still plays.
-  if (resources.length > 0 && resources.every(({ size }) => size === 0)) {
+  if (!options.timingsOnly && resources.length > 0 && resources.every(({ size }) => size === 0)) {
     return { bookId, fileId, durationSeconds: null, items: [], sections: [], resources: [] };
   }
 
@@ -461,9 +467,10 @@ export async function buildEpubMediaOverlayPlaylistFromFile(
   epubPath: string,
   bookId: number,
   fileId: number | null,
+  options: MediaOverlayPlaylistOptions = {},
 ): Promise<EpubMediaOverlayPlaylist> {
   const info = await parseEpubMediaOverlayBookInfo(epubPath);
-  return buildEpubMediaOverlayPlaylist(epubPath, info, bookId, fileId);
+  return buildEpubMediaOverlayPlaylist(epubPath, info, bookId, fileId, options);
 }
 
 export async function inspectEpubMediaOverlay(epubPath: string, info: EpubBookInfo): Promise<EpubMediaOverlayCapability> {

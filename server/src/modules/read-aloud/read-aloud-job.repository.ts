@@ -8,6 +8,7 @@ import type {
   ReadAloudJobInput,
   ReadAloudJobStage,
   ReadAloudNarrationCoverage,
+  ReadAloudOutput,
   ReadAloudReportSummary,
   ReadAloudStageDetail,
   ReadAloudWarningCode,
@@ -84,8 +85,12 @@ const PAGE_COLUMNS = {
   expiresAt: readAloudJobs.expiresAt,
   workExpiresAt: readAloudJobs.workExpiresAt,
 };
+/** Read out of the input rather than with it, which also carries every source file's hash. */
+const OUTPUT = sql<ReadAloudOutput | null>`${readAloudJobs.input} ->> 'output'`;
 
 export type ReadAloudPageRow = Pick<ReadAloudJobRow, keyof typeof PAGE_COLUMNS> & {
+  /** Null on jobs made before the choice existed, which all made a read-along. */
+  output: ReadAloudOutput | null;
   requesterName: string | null;
   /** 1-based place in the fair order for a queued job that can run; 0 otherwise. */
   rank: number;
@@ -580,7 +585,7 @@ export class ReadAloudJobRepository {
 
   async complete(
     id: string,
-    outputFileId: number,
+    outputFileId: number | null,
     report: ReadAloudReportSummary,
     warnings: ReadAloudWarningCode[],
     coverage: ReadAloudNarrationCoverage | null,
@@ -597,11 +602,12 @@ export class ReadAloudJobRepository {
         stageTotal: null,
         stageUnit: null,
         outputFileId,
-        audioSourceMap: sourceTracks
-          ? sql`(select jsonb_build_object('outputHash', ${bookFiles.fileHash}, 'tracks', ${JSON.stringify(sourceTracks)}::jsonb)
+        audioSourceMap:
+          outputFileId !== null && sourceTracks
+            ? sql`(select jsonb_build_object('outputHash', ${bookFiles.fileHash}, 'tracks', ${JSON.stringify(sourceTracks)}::jsonb)
               from ${bookFiles}
               where ${bookFiles.id} = ${outputFileId} and ${bookFiles.bookId} = ${readAloudJobs.bookId} and ${bookFiles.fileHash} is not null)`
-          : null,
+            : null,
         report,
         warnings,
         coverage,
@@ -869,6 +875,7 @@ export class ReadAloudJobRepository {
       .with(fair)
       .select({
         ...PAGE_COLUMNS,
+        output: OUTPUT,
         group: sql<number>`${group}`.mapWith(Number),
         rank: sql<number>`${rank}`.mapWith(Number),
         at,
@@ -898,7 +905,7 @@ export class ReadAloudJobRepository {
     const at = query.view === 'needs-you' ? sql`${readAloudJobs.updatedAt}` : FINISH;
     const columns: KeysetColumns = { prefix: [{ kind: 'time', expr: at }], suffix: [], id: { kind: 'uuid', expr: sql`${readAloudJobs.id}` } };
     const rows = await this.db
-      .select({ ...PAGE_COLUMNS, finish: microseconds(at), requesterName: users.name })
+      .select({ ...PAGE_COLUMNS, output: OUTPUT, finish: microseconds(at), requesterName: users.name })
       .from(readAloudJobs)
       .leftJoin(users, eq(users.id, readAloudJobs.requestedByUserId))
       .where(

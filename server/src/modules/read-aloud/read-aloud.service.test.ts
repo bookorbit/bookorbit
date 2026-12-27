@@ -16,7 +16,14 @@ import { ReadAloudService } from './read-aloud.service';
 import { ADMIN, bookDetail, COVERAGE, DELETER, JOB_ID, jobRow, okHealth, OTHER, OWNER, REPORT_TOTALS, sourceFiles } from './test-helpers';
 
 function makeService(
-  options: { book?: ReturnType<typeof bookDetail>; health?: unknown; organizationMode?: string; allowedFormats?: string[]; folderPath?: string } = {},
+  options: {
+    book?: ReturnType<typeof bookDetail>;
+    health?: unknown;
+    organizationMode?: string;
+    allowedFormats?: string[];
+    folderPath?: string;
+    readOnly?: boolean;
+  } = {},
 ) {
   const jobs = {
     findActiveForBook: vi.fn().mockResolvedValue(null),
@@ -59,7 +66,9 @@ function makeService(
   };
   const books = { getDetail: vi.fn().mockResolvedValue(options.book ?? bookDetail()), verifyBookAccess: vi.fn().mockResolvedValue(undefined) };
   const users = { findByIdWithPermissions: vi.fn().mockResolvedValue(OWNER) };
-  const libraries = { findOne: vi.fn().mockResolvedValue({ organizationMode: options.organizationMode ?? 'book_per_folder' }) };
+  const libraries = {
+    findOne: vi.fn().mockResolvedValue({ organizationMode: options.organizationMode ?? 'book_per_folder', readOnly: options.readOnly ?? false }),
+  };
   const activity = { record: vi.fn().mockResolvedValue(undefined), list: vi.fn().mockResolvedValue([]) };
   const notifier = { pushUpdate: vi.fn().mockResolvedValue(undefined), notify: vi.fn().mockResolvedValue(undefined), jobsChanged: vi.fn() };
   const publisher = {
@@ -74,6 +83,7 @@ function makeService(
     remove: vi.fn().mockResolvedValue(undefined),
     readReport: vi.fn().mockResolvedValue(null),
   };
+  const alignments = { findForBook: vi.fn().mockResolvedValue([]) };
   const presenter = new ReadAloudPresenter(jobs as never);
   const service = new ReadAloudService(
     jobs as never,
@@ -86,8 +96,9 @@ function makeService(
     notifier as never,
     publisher as never,
     workspace as never,
+    alignments as never,
   );
-  return { service, jobs, worker, books, activity, notifier, publisher, workspace };
+  return { service, jobs, worker, books, activity, notifier, publisher, workspace, alignments };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -127,6 +138,8 @@ describe('read-aloud HTTP contract', () => {
       }),
     );
     expect(bad.map((error) => error.property)).toEqual(expect.arrayContaining(['audioFileIds', 'language', 'replaceFileId']));
+    expect(await validate(plainToInstance(CreateReadAloudJobDto, { output: 'sync_only' }))).toEqual([]);
+    expect(await validate(plainToInstance(CreateReadAloudJobDto, { output: 'audio_only' }))).toHaveLength(1);
   });
 
   it('accepts only known chapter decisions for a re-sync', async () => {
@@ -208,6 +221,85 @@ describe('ReadAloudService.capability', () => {
   });
 });
 
+describe('ReadAloudService.capability for progress sync only', () => {
+  it.each([
+    ['is read-only', { readOnly: true }, 'library_read_only'],
+    ['takes no EPUB uploads', { allowedFormats: ['mp3'] }, 'epub_not_allowed'],
+  ])('allows it in a library that %s, where a read-along is refused', async (_, options, reason) => {
+    const capability = await makeService(options).service.capability(12, OWNER);
+    expect(capability).toMatchObject({ eligible: false, reason, syncOnly: { eligible: true, reason: null } });
+  });
+
+  it.each([
+    [{ health: { state: 'not_configured' } }, 'worker_not_configured'],
+    [{ organizationMode: 'book_per_file' }, 'single_file_library'],
+    [{ folderPath: '/elsewhere/novel' }, 'library_not_mounted'],
+  ])('refuses it like a read-along for %j', async (options, reason) => {
+    const capability = await makeService(options as never).service.capability(12, OWNER);
+    expect(capability.syncOnly).toEqual({ eligible: false, reason });
+  });
+
+  it('says when the timings in use were saved, and nothing of stale ones', async () => {
+    const { service, jobs, alignments } = makeService({ health: okHealth({ omitsAudio: true }) });
+    const stale = { current: false, createdAt: new Date('2026-05-01T00:00:00Z') };
+    alignments.findForBook.mockResolvedValue([stale, { current: true, createdAt: new Date('2026-04-01T00:00:00Z') }]);
+    await expect(service.capability(12, OWNER)).resolves.toMatchObject({ workerOmitsAudio: true, alignedAt: '2026-04-01T00:00:00.000Z' });
+    expect(jobs.findSourceFiles).toHaveBeenCalledWith(12, [101, 102]);
+    alignments.findForBook.mockResolvedValue([stale]);
+    await expect(service.capability(12, OWNER)).resolves.toMatchObject({ alignedAt: null });
+  });
+});
+
+describe('ReadAloudService.create for progress sync only', () => {
+  const create = (t: ReturnType<typeof makeService>, dto: Partial<CreateReadAloudJobDto> = {}, user = OWNER) =>
+    t.service.create(12, Object.assign(new CreateReadAloudJobDto(), { output: 'sync_only', ...dto }), user);
+
+  it('starts one in a library a read-along may not be added to, always by the sentence', async () => {
+    const t = makeService({ readOnly: true, allowedFormats: ['mp3'] });
+    await expect(create(t, { granularity: 'word' })).resolves.toMatchObject({ input: { output: 'sync_only', granularity: 'sentence' } });
+    expect(t.jobs.create).toHaveBeenCalledWith(
+      expect.objectContaining({ replaceFileId: null, input: expect.objectContaining({ output: 'sync_only', granularity: 'sentence' }) }),
+    );
+    await expect(t.service.create(12, new CreateReadAloudJobDto(), OWNER)).rejects.toThrow();
+  });
+
+  it('refuses a file to replace, having none to put in its place', async () => {
+    const t = makeService();
+    t.jobs.findReadAlongFiles.mockResolvedValue([{ fileId: 300, filename: 'x', sizeBytes: 1, generatedByJobId: null }]);
+    await expect(create(t, { replaceFileId: 300 }, DELETER)).rejects.toThrow(BadRequestException);
+    expect(t.jobs.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['EPUB has no hash', 101, { fileHash: null }],
+    ['audio has no hash', 102, { fileHash: null }],
+    ['audio has no length', 102, { durationSeconds: null }],
+  ])('refuses up front when the %s, since its timings could never be used', async (_, id, change) => {
+    const t = makeService();
+    t.jobs.findSourceFiles.mockResolvedValue(sourceFiles().map((file) => (file.id === id ? { ...file, ...change } : file)));
+    await expect(create(t)).rejects.toThrow('Rescan the library');
+    await expect(t.service.create(12, new CreateReadAloudJobDto(), OWNER)).resolves.toBeDefined();
+  });
+
+  it('asks the worker to leave the narration out, and only then', async () => {
+    const { service } = makeService();
+    const syncOnly = await service.resolveProcessingContext(jobRow({ input: { ...jobRow().input, output: 'sync_only' } }));
+    expect(syncOnly.request.omitAudio).toBe(true);
+    expect((await service.resolveProcessingContext(jobRow())).request).not.toHaveProperty('omitAudio');
+  });
+
+  it('completes a reviewed job without a file', async () => {
+    const { service, jobs, publisher } = makeService();
+    const row = jobRow({ status: 'processing', stage: 'publishing', input: { ...jobRow().input, output: 'sync_only' } });
+    jobs.claimForPublishing.mockResolvedValue(row);
+    publisher.publish.mockResolvedValue(null);
+    await service.publish(JOB_ID, OWNER);
+    await flush();
+    expect(jobs.complete).toHaveBeenCalledWith(JOB_ID, null, REPORT_TOTALS, [], COVERAGE, null);
+    expect(jobs.fail).not.toHaveBeenCalled();
+  });
+});
+
 describe('ReadAloudService.create', () => {
   it('defaults to one encoding but accepts an explicitly selected alternate source', async () => {
     const [epub, mp3] = sourceFiles();
@@ -242,6 +334,7 @@ describe('ReadAloudService.create', () => {
         granularity: 'sentence',
         sourceBytes: 7_000,
         replaceFileId: 300,
+        output: 'read_along',
         sourceHashes: { '101': 'epub-hash', '102': 'audio-hash' },
       },
     });
@@ -638,5 +731,18 @@ describe('ReadAloudService.queueBatchItem', () => {
     await expect(service.queueBatchItem(12, JOB_ID, options, OWNER)).resolves.toBeNull();
     const created = await service.resolveProcessingContext(await jobs.createForBatch.mock.results[0]!.value);
     expect(created.request.model).toBe('quartznet15x5');
+  });
+
+  it('queues progress sync for a read-only library, and skips a book whose timings still fit', async () => {
+    const { service, jobs, alignments } = makeService({ readOnly: true });
+    jobs.findById.mockResolvedValue(null);
+    const syncOnly = { ...options, output: 'sync_only' as const };
+    await expect(service.queueBatchItem(12, JOB_ID, options, OWNER)).resolves.toBe('library_read_only');
+    alignments.findForBook.mockResolvedValue([{ current: true, createdAt: new Date() }]);
+    await expect(service.queueBatchItem(12, JOB_ID, syncOnly, OWNER)).resolves.toBe('already-aligned');
+    expect(jobs.createForBatch).not.toHaveBeenCalled();
+    alignments.findForBook.mockResolvedValue([{ current: false, createdAt: new Date() }]);
+    await expect(service.queueBatchItem(12, JOB_ID, syncOnly, OWNER)).resolves.toBeNull();
+    expect(jobs.createForBatch).toHaveBeenCalledWith(JOB_ID, expect.objectContaining({ input: expect.objectContaining({ output: 'sync_only' }) }));
   });
 });

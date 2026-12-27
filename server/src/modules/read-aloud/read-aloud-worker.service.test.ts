@@ -135,6 +135,26 @@ describe('ReadAloudWorkerService', () => {
     expect(t.notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ status: 'completed' }), 'ready');
   });
 
+  it('completes a sync-only job without a file, and hands its track map on for the timings', async () => {
+    const t = setup();
+    const sourceTracks = [{ name: '00001-00001.mp4', sourceFileId: 102, startSeconds: 0, endSeconds: 300 }];
+    t.worker.status.mockResolvedValue(workerJob({ status: 'completed', stage: 'validating', progress: 100 }));
+    t.publisher.validate.mockResolvedValue({
+      report: REPORT_TOTALS,
+      coverage: COVERAGE,
+      warnings: [],
+      requiresReview: false,
+      outputBytes: 10,
+      sourceTracks,
+    });
+    t.publisher.publish.mockResolvedValue(null);
+    await drive(t.run());
+
+    expect(t.publisher.publish).toHaveBeenCalledWith(expect.objectContaining({ id: JOB_ID }), OWNER, sourceTracks);
+    expect(t.jobs.complete).toHaveBeenCalledWith(JOB_ID, null, REPORT_TOTALS, [], COVERAGE, sourceTracks);
+    expect(t.notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ status: 'completed' }), 'ready');
+  });
+
   it('stores only worker events it has not seen, across runs of the same job', async () => {
     const t = setup();
     const event = (seq: number) => ({

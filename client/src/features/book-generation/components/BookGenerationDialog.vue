@@ -3,7 +3,13 @@ import { computed, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
-import { BOOK_GENERATION_MAX, READ_ALOUD_LANGUAGES, STORY_GUIDE_TEXT_FORMATS, type ReadAloudGranularity } from '@bookorbit/types'
+import {
+  BOOK_GENERATION_MAX,
+  READ_ALOUD_LANGUAGES,
+  STORY_GUIDE_TEXT_FORMATS,
+  type ReadAloudGranularity,
+  type ReadAloudOutput,
+} from '@bookorbit/types'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { useReadAloudPreferences } from '@/features/read-aloud/composables/useReadAloudPreferences'
@@ -19,11 +25,18 @@ const { run, preview, error, submitting, queue, refresh, loadPreview } = useBook
 const preferences = useReadAloudPreferences()
 const language = ref('')
 const granularity = ref<ReadAloudGranularity>('sentence')
+const output = ref<ReadAloudOutput>('read_along')
+const syncOnly = computed(() => output.value === 'sync_only')
 const isReadAloud = computed(() => (props.selection?.kind ?? run.value?.kind) === 'book-read-aloud')
 const count = props.selection?.bookIds.length ?? 0
 const tooMany = count > BOOK_GENERATION_MAX
 const confirming = computed(() => props.selection && !run.value)
 const preparing = computed(() => run.value?.status === 'queued' || run.value?.status === 'running')
+const queueLabel = computed(() => {
+  if (submitting.value) return 'book.generation.submitting'
+  if (!isReadAloud.value) return 'book.generation.queueStoryGuide'
+  return syncOnly.value ? 'book.generation.queueSyncOnly' : 'book.generation.queueReadAloud'
+})
 const ready = computed(() => !isReadAloud.value || preferences.loaded.value)
 const fallback = computed(() => READ_ALOUD_LANGUAGES.find((code) => code === preferences.defaultLanguage.value))
 const title = computed(() =>
@@ -78,7 +91,13 @@ function handleOpenChange(open: boolean) {
 function handleQueue() {
   if (!ready.value || tooMany) return
   void queue(
-    isReadAloud.value ? { language: language.value || undefined, fallbackLanguage: fallback.value ?? null, granularity: granularity.value } : {},
+    isReadAloud.value
+      ? {
+          language: language.value || undefined,
+          fallbackLanguage: fallback.value ?? null,
+          ...(syncOnly.value ? { output: output.value } : { granularity: granularity.value }),
+        }
+      : {},
   )
 }
 
@@ -111,6 +130,20 @@ function issueText(reason: string): string {
           <template v-else-if="confirming">
             <template v-if="isReadAloud">
               <div class="grid gap-1.5">
+                <label :for="`${id}-output`" class="font-medium text-foreground">{{ t('book.detail.files.readAloud.dialog.output.legend') }}</label>
+                <Select :id="`${id}-output`" v-model="output" :disabled="!ready || submitting" :aria-describedby="`${id}-output-hint`">
+                  <option value="read_along">{{ t('book.detail.files.readAloud.dialog.output.readAlong') }}</option>
+                  <option value="sync_only">{{ t('book.detail.files.readAloud.dialog.output.syncOnly') }}</option>
+                </Select>
+                <p :id="`${id}-output-hint`" class="text-xs text-muted-foreground">
+                  {{
+                    syncOnly
+                      ? t('book.detail.files.readAloud.dialog.output.syncOnlyHint')
+                      : t('book.detail.files.readAloud.dialog.output.readAlongHint')
+                  }}
+                </p>
+              </div>
+              <div class="grid gap-1.5">
                 <label :for="`${id}-language`" class="font-medium text-foreground">{{ t('book.detail.files.readAloud.dialog.language') }}</label>
                 <Select :id="`${id}-language`" v-model="language" :disabled="!ready || submitting">
                   <option value="">{{ t('book.generation.useBookLanguage') }}</option>
@@ -123,7 +156,7 @@ function issueText(reason: string): string {
                   {{ fallback ? t('book.generation.fallback', { language: formatLanguageName(fallback) }) : t('book.generation.noFallback') }}
                 </p>
               </div>
-              <div class="grid gap-1.5">
+              <div v-if="!syncOnly" class="grid gap-1.5">
                 <label :for="`${id}-highlighting`" class="font-medium text-foreground">{{
                   t('book.detail.files.readAloud.dialog.granularity')
                 }}</label>
@@ -132,7 +165,7 @@ function issueText(reason: string): string {
                   <option value="word">{{ t('book.generation.wordHighlighting') }}</option>
                 </Select>
               </div>
-              <p class="text-muted-foreground">{{ t('book.generation.readAloudDetails') }}</p>
+              <p class="text-muted-foreground">{{ syncOnly ? t('book.generation.syncOnlyDetails') : t('book.generation.readAloudDetails') }}</p>
             </template>
             <template v-else>
               <p class="text-muted-foreground">
@@ -199,7 +232,7 @@ function issueText(reason: string): string {
             t(confirming ? 'common.cancel' : 'common.close')
           }}</Button>
           <Button v-if="confirming && !tooMany" :disabled="submitting || !ready" @click="handleQueue">
-            {{ t(submitting ? 'book.generation.submitting' : isReadAloud ? 'book.generation.queueReadAloud' : 'book.generation.queueStoryGuide') }}
+            {{ t(queueLabel) }}
           </Button>
           <Button v-else-if="error === 'refresh'" variant="outline" @click="refresh">{{ t('common.retry') }}</Button>
           <Button v-if="run" as-child>

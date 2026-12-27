@@ -35,6 +35,8 @@ export type RunnerJob = {
   maxOutputBytes: number;
   decisions: ReadAloudDecisions;
   resumeFrom: ReadAloudWorkerStage | null;
+  /** Leave the narration out of the output EPUB; only its timings are wanted. */
+  omitAudio: boolean;
   device: ResolvedCtcDevice;
   dtype: "fp32" | "fp16" | null;
   batchSize: number | null;

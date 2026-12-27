@@ -78,6 +78,7 @@ export class BookGenerationModule implements OnModuleInit {
               language: typeof options.language === 'string' ? options.language : undefined,
               fallbackLanguage: typeof options.fallbackLanguage === 'string' ? options.fallbackLanguage : undefined,
               granularity: options.granularity === 'word' ? 'word' : 'sentence',
+              output: options.output === 'sync_only' ? 'sync_only' : 'read_along',
             },
             actor,
           ),

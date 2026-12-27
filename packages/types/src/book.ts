@@ -312,7 +312,16 @@ export type ReadAloudProgressSyncMode = "auto" | "disabled";
 
 export type ReadAloudProgressSyncState = "enabled" | "disabled" | "unavailable";
 
-export type ReadAloudProgressSyncUnavailableReason = "no_media_overlay_epub" | "no_audio_files" | "missing_duration" | "duration_mismatch";
+export type ReadAloudProgressSyncUnavailableReason =
+  | "no_media_overlay_epub"
+  | "no_audio_files"
+  | "missing_duration"
+  | "duration_mismatch"
+  /** The EPUB or the audiobook changed since the timings were made, so they are not used until it is aligned again. */
+  | "source_changed";
+
+/** What links the text to the audiobook: a narrated EPUB in the book, or timings saved without one. */
+export type ReadAloudProgressSyncSource = "read_along" | "alignment";
 
 export type ReadAloudProgressSync = {
   mode: ReadAloudProgressSyncMode;
@@ -324,6 +333,8 @@ export type ReadAloudProgressSync = {
   durationDifferenceSeconds: number | null;
   durationDifferenceRatio: number | null;
   koreaderDownloadAvailable: boolean;
+  /** Null when neither exists. A playable narrated EPUB is `overlayFileId`; sync alone may come from saved timings. */
+  source?: ReadAloudProgressSyncSource | null;
 };
 
 /** Returned only for an opted-in book detail request when sync status requires a separate read. */

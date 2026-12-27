@@ -4160,7 +4160,7 @@ export class BookService {
     const readAloudSyncDeferred = options?.deferReadAloudSync === true && overlayFile != null && hasAudioFiles && readAloudSyncMode !== 'disabled';
     const readAloudSync = readAloudSyncDeferred
       ? this.buildReadAloudProgressSync(fileRows, overlayFile, null, readAloudSyncMode)
-      : await this.resolveReadAloudProgressSync(id, fileRows, overlayFile, readAloudSyncMode);
+      : await this.resolveReadAloudProgressSync(id, fileRows, overlayFile, readAloudSyncMode, book.books.primaryFileId);
 
     return {
       id: book.books.id,
@@ -4274,7 +4274,7 @@ export class BookService {
     if (!book) throw new NotFoundException(`Book ${bookId} not found`);
     const capabilities = await this.resolveMediaOverlayCapabilities(book.files);
     const overlayFile = this.selectReadAloudOverlay(book.files, capabilities, book.primaryFileId);
-    return this.resolveReadAloudProgressSync(bookId, book.files, overlayFile, mode);
+    return this.resolveReadAloudProgressSync(bookId, book.files, overlayFile, mode, book.primaryFileId);
   }
 
   /** Other books shown as this one, only those this user may see. Empty when it is not linked. */
@@ -4338,15 +4338,42 @@ export class BookService {
     fileRows: AudioSyncFile[],
     overlayFile: AudioSyncFile | null,
     mode: ReadAloudProgressSyncMode,
+    primaryFileId: number | null,
   ): Promise<ReadAloudProgressSync> {
     const hasAudio = fileRows.some((file) => file.format && isAudioFormat(file.format));
-    if (!overlayFile || !hasAudio || mode === 'disabled') return this.buildReadAloudProgressSync(fileRows, overlayFile, null, mode);
+    if (!hasAudio) return this.buildReadAloudProgressSync(fileRows, overlayFile, null, mode);
 
-    const [timelineSeconds, generatedSync] = await Promise.all([
-      this.measureReadAloudTimeline(overlayFile),
-      this.audiobookEbookProgressSync?.supportsGeneratedSync(bookId, overlayFile, fileRows).catch(() => false),
-    ]);
-    return this.buildReadAloudProgressSync(fileRows, overlayFile, timelineSeconds, mode, generatedSync);
+    const [timelineSeconds, generatedSync] =
+      overlayFile && mode !== 'disabled'
+        ? await Promise.all([
+            this.measureReadAloudTimeline(overlayFile),
+            this.audiobookEbookProgressSync?.supportsGeneratedSync(bookId, overlayFile, fileRows).catch(() => false),
+          ])
+        : [null, undefined];
+    const readAlong = this.buildReadAloudProgressSync(fileRows, overlayFile, timelineSeconds, mode, generatedSync);
+    if (readAlong.state === 'enabled' || (overlayFile && mode === 'disabled')) return readAlong;
+
+    // Timings saved on their own take over where a read-along is missing or cannot place the audio.
+    const alignment = await this.findAlignmentStatus(bookId, fileRows, primaryFileId);
+    if (!alignment || (overlayFile && !alignment.current)) return readAlong;
+    const base = { ...readAlong, source: 'alignment' as const };
+    if (mode === 'disabled') return base;
+    return alignment.current
+      ? { ...base, state: 'enabled', unavailableReason: null }
+      : { ...base, state: 'unavailable', unavailableReason: 'source_changed' };
+  }
+
+  /** The book page still opens when this cannot be told; it then says no more than the read-along alone would. */
+  private async findAlignmentStatus(bookId: number, fileRows: AudioSyncFile[], primaryFileId: number | null) {
+    try {
+      return (await this.audiobookEbookProgressSync?.alignmentStatus(bookId, fileRows, primaryFileId)) ?? null;
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.logger.warn(
+        `[book.read_aloud_alignment] [fail] bookId=${bookId} errorClass=${error.constructor.name} error="${sanitizeLogValue(error.message)}" - saved alignment could not be checked`,
+      );
+      return null;
+    }
   }
 
   /**
@@ -4398,6 +4425,7 @@ export class BookService {
       durationDifferenceSeconds,
       durationDifferenceRatio,
       koreaderDownloadAvailable: overlayFile != null,
+      source: overlayFile ? 'read_along' : null,
     };
 
     if (mode === 'disabled') {
@@ -4410,7 +4438,9 @@ export class BookService {
       return { ...base, state: 'unavailable', unavailableReason: 'no_audio_files' };
     }
     if (generatedSync === true) return { ...base, state: 'enabled', unavailableReason: null };
-    if (generatedSync === false) return { ...base, state: 'unavailable', unavailableReason: null };
+    if (generatedSync === false) {
+      return { ...base, state: 'unavailable', unavailableReason: audioDurationSeconds == null ? 'missing_duration' : 'source_changed' };
+    }
 
     if (audioDurationSeconds == null || overlayDurationSeconds == null || overlayDurationSeconds <= 0) {
       return { ...base, state: 'unavailable', unavailableReason: 'missing_duration' };

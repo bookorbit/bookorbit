@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useElementSize } from '@vueuse/core'
 import { FilePlus, Files, X } from '@lucide/vue'
-import type { BookDetail, CreateReadAloudJobRequest, ReadAloudDecisions, ReadAloudJobInput } from '@bookorbit/types'
+import type { BookDetail, CreateReadAloudJobRequest, ReadAloudDecisions, ReadAloudJobInput, ReadAloudOutput } from '@bookorbit/types'
 import { Permission } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -22,7 +22,7 @@ import AddBookFileModal from './AddBookFileModal.vue'
 import ReadAloudDialog from '@/features/read-aloud/components/ReadAloudDialog.vue'
 import ReadAloudJobCard from '@/features/read-aloud/components/ReadAloudJobCard.vue'
 import { useReadAloud } from '@/features/read-aloud/composables/useReadAloud'
-import { isCompletedJob, readAloudEntryNote, resolveReadAloudEntry } from '@/features/read-aloud/lib/read-aloud'
+import { completedJobIsObsolete, readAloudEntryNote, resolveReadAloudEntry } from '@/features/read-aloud/lib/read-aloud'
 
 const props = defineProps<{ book: BookDetail }>()
 const emit = defineEmits<{ refetch: [] }>()
@@ -72,6 +72,7 @@ const readAloud = useReadAloud({
 const readAloudDialogOpen = ref(false)
 /** A previous job's input when the dialog opens for "Start over"; null for a fresh start. */
 const readAloudDialogInitial = ref<ReadAloudJobInput | null>(null)
+const readAloudDialogOutput = ref<ReadAloudOutput>('read_along')
 const readAloudCreateError = ref<string | null>(null)
 
 const readAloudEntry = computed(() =>
@@ -85,12 +86,12 @@ const readAloudEntry = computed(() =>
 
 /**
  * The card a job earns on this tab: dismissed jobs are gone everywhere, and a finished job whose
- * file was deleted has nothing left to point at.
+ * file was deleted, or whose timings no longer fit the files, has nothing left to point at.
  */
 const readAloudCardJob = computed(() => {
   const job = readAloud.job.value
   if (!job || job.dismissedAt !== null) return null
-  if (isCompletedJob(job) && job.outputFileId === null) return null
+  if (completedJobIsObsolete(job, readAloud.capability.value)) return null
   return job
 })
 
@@ -216,6 +217,7 @@ function openAddFileModal() {
 function openReadAloudDialog() {
   if (readAloudEntry.value.kind !== 'available') return
   readAloudDialogInitial.value = null
+  readAloudDialogOutput.value = 'read_along'
   readAloudCreateError.value = null
   readAloudDialogOpen.value = true
 }
@@ -237,7 +239,8 @@ function closeReadAloudDialog() {
  * once the availability answer is in, only when it says yes, and the request is consumed either way
  * so a reload or a later visit does not reopen it.
  */
-let pendingReadAloudCreate = route.query.readAloud === 'create'
+let pendingReadAloudCreate = route.query.readAloud === 'create' || route.query.readAloud === 'sync'
+const requestedReadAloudOutput: ReadAloudOutput = route.query.readAloud === 'sync' ? 'sync_only' : 'read_along'
 
 function consumeReadAloudRequest() {
   pendingReadAloudCreate = false
@@ -257,6 +260,7 @@ watch(
     if (kind === 'available') {
       consumeReadAloudRequest()
       openReadAloudDialog()
+      readAloudDialogOutput.value = requestedReadAloudOutput
       return
     }
     if (capability !== null || failed) consumeReadAloudRequest()
@@ -519,6 +523,7 @@ async function confirmDelete() {
       :capability="readAloud.capability.value"
       :default-language="book.language"
       :initial="readAloudDialogInitial"
+      :default-output="readAloudDialogOutput"
       :busy="readAloud.action.value === 'create'"
       :error="readAloudCreateError"
       @close="closeReadAloudDialog"

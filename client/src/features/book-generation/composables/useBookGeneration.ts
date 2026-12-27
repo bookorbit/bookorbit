@@ -1,5 +1,5 @@
 import { onDeactivated, onScopeDispose, ref, shallowRef } from 'vue'
-import type { BookGenerationKind, BookGenerationRun, ReadAloudGranularity, StoryGuideBatchPreview } from '@bookorbit/types'
+import type { BookGenerationKind, BookGenerationRun, ReadAloudGranularity, ReadAloudOutput, StoryGuideBatchPreview } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import { menuOpenerOf } from '@/lib/menu-opener'
 
@@ -74,7 +74,9 @@ export function useBookGenerationRun(selection?: BookGenerationSelection, initia
     }
   }
 
-  async function queue(options: { language?: string; fallbackLanguage?: string | null; granularity?: ReadAloudGranularity } = {}) {
+  async function queue(
+    options: { language?: string; fallbackLanguage?: string | null; granularity?: ReadAloudGranularity; output?: ReadAloudOutput } = {},
+  ) {
     if (!selection || submitting.value || runId) return
     submitting.value = true
     error.value = null

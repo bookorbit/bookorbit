@@ -23,6 +23,7 @@ function source(overrides = {}) {
     granularity: "sentence",
     model: "quartznet15x5",
     decisions: { chapters: {}, audio: [] },
+    omitAudio: false,
     ...overrides,
   };
 }
@@ -35,6 +36,14 @@ test("disk rule: 4 x audio + 7 x EPUB + emissions + 512 MB for a fresh run", () 
 test("disk rule: the server's estimate for a fresh run matches the worker's", () => {
   const input = { audioBytes: 2 * GB, epubBytes: 10_000_000, audioDurationSeconds: 36_000 };
   assert.equal(estimateReadAloudWorkBytes(input), requiredDiskBytes({ ...input, skipped: new Set() }).required);
+});
+
+test("disk rule: a run without narration in its output needs 2 x audio, as the server estimates", () => {
+  const input = { audioBytes: 2 * GB, epubBytes: 10_000_000, audioDurationSeconds: 36_000, omitAudio: true };
+  const { required, shares } = requiredDiskBytes({ ...input, skipped: new Set() });
+  assert.equal(required, 2 * 2 * GB + 7 * 10_000_000 + 36_000 * EMISSION_BYTES_PER_SECOND + DISK_MARGIN_BYTES);
+  assert.equal(estimateReadAloudWorkBytes(input), required);
+  assert.equal(shares.aligning, 5 * 10_000_000);
 });
 
 test("disk rule: cached stages no longer count", () => {
@@ -120,4 +129,13 @@ test("weights: skipped stages are renormalized so a run still ends at 100", () =
   const resync = normalizedWeights(["aligning", "validating"]);
   assert.equal(resync.get("aligning"), 80);
   assert.equal(resync.get("validating"), 20);
+});
+
+test("leaving the narration out reruns only alignment, and a full run keeps its old fingerprint", () => {
+  const omitted = source({ omitAudio: true });
+  for (const stage of ["preparing_audio", "generating_emissions", "marking_up_ebook"]) {
+    assert.equal(fingerprint(stageInputs(stage, source())), fingerprint(stageInputs(stage, omitted)), stage);
+  }
+  assert.notEqual(fingerprint(stageInputs("aligning", source())), fingerprint(stageInputs("aligning", omitted)));
+  assert.ok(!("omitAudio" in stageInputs("aligning", source())));
 });

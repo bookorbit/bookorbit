@@ -82,9 +82,27 @@ test(
         first.events.filter((event) => event.code === "stage_finished").map((event) => [event.stage, event.data.durationMs]),
       );
 
+      const timingsOnly = await runJob(worker.base, { ...request, omitAudio: true });
+      assert.equal(timingsOnly.status, "completed");
+      const entriesOf = (name) =>
+        execFileSync("unzip", ["-Z", "-l", join(workDir, "output.epub")], { encoding: "utf8" })
+          .split("\n")
+          .filter((line) => line.includes(name))
+          .map((line) => Number(line.trim().split(/\s+/)[3]));
+      const smilOf = () => execFileSync("unzip", ["-p", join(workDir, "output.epub"), "*.smil"], { encoding: "utf8" });
+      const omittedSmil = smilOf();
+      assert.ok(entriesOf("Audio/").length > 0 && entriesOf("Audio/").every((bytes) => bytes === 0), "every narration entry is empty");
+      assert.ok(timingsOnly.outputBytes < first.outputBytes / 2, `${timingsOnly.outputBytes} of ${first.outputBytes}`);
+      assert.equal(readFileSync(join(workDir, "report.json"), "utf8"), JSON.stringify(report, null, 2));
+
+      const full = await runJob(worker.base, request);
+      assert.equal(full.status, "completed");
+      assert.equal(smilOf(), omittedSmil, "the same timings with and without the narration");
+      assert.ok(entriesOf("Audio/").every((bytes) => bytes > 0));
+
       const second = await runJob(worker.base, request);
       assert.equal(second.status, "completed");
-      const fresh = second.events.filter((event) => event.seq > first.events.at(-1).seq);
+      const fresh = second.events.filter((event) => event.seq > full.events.at(-1).seq);
       assert.deepEqual(
         fresh.filter((event) => event.code === "stage_skipped").map((event) => event.stage),
         ["preparing_audio", "generating_emissions", "marking_up_ebook", "aligning"],

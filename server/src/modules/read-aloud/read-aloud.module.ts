@@ -6,6 +6,7 @@ import { FileWriteModule } from '../file-write/file-write.module';
 import { JobsModule } from '../jobs/jobs.module';
 import { LibraryModule } from '../library/library.module';
 import { NotificationModule } from '../notification/notification.module';
+import { ReadAloudAlignmentModule } from '../read-aloud-alignment/read-aloud-alignment.module';
 import { UploadModule } from '../upload/upload.module';
 import { UserModule } from '../user/user.module';
 import { ReadAlongJobSource } from './read-along-job-source';
@@ -24,7 +25,17 @@ import { ReadAloudWorkerService } from './read-aloud-worker.service';
 import { ReadAloudWorkspace } from './read-aloud-workspace.service';
 
 @Module({
-  imports: [AuthModule, BookModule, FileWriteModule, JobsModule, LibraryModule, NotificationModule, UploadModule, UserModule],
+  imports: [
+    AuthModule,
+    BookModule,
+    FileWriteModule,
+    JobsModule,
+    LibraryModule,
+    NotificationModule,
+    ReadAloudAlignmentModule,
+    UploadModule,
+    UserModule,
+  ],
   controllers: [ReadAloudController],
   providers: [
     ReadAloudActivityService,

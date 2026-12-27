@@ -982,6 +982,15 @@ export class BookConsolidationRepository {
     await tx.execute(sql`update read_aloud_jobs set output_file_id = ${w} where output_file_id = ${l}`);
     await tx.execute(sql`update read_aloud_jobs set replace_file_id = ${w} where replace_file_id = ${l}`);
     await tx.execute(sql`update story_guide_imports set file_id = ${w} where file_id = ${l}`);
+    await tx.execute(sql`
+      update read_aloud_alignments set epub_file_id = ${w}
+      where epub_file_id = ${l} and not exists (select 1 from read_aloud_alignments y where y.epub_file_id = ${w})
+    `);
+    await tx.execute(sql`
+      update read_aloud_alignment_audio_files x set audio_file_id = ${w}
+      where x.audio_file_id = ${l}
+        and not exists (select 1 from read_aloud_alignment_audio_files y where y.alignment_id = x.alignment_id and y.audio_file_id = ${w})
+    `);
     await tx.execute(sql`delete from kobo_device_deliveries where source_file_id = ${l}`);
     await deleteBookFilesWithHashInvalidation(tx, eq(schema.bookFiles.id, l));
   }

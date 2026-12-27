@@ -28,6 +28,7 @@ const DIFFERENT_ANCHORED_CHAPTER = parseChapterDocument(`
 function makeService(chapters: Record<number, ReturnType<typeof parseChapterDocument>>) {
   const epubDom = {
     getChapter: vi.fn((bookFileId: number) => Promise.resolve(chapters[bookFileId] ?? null)),
+    getSpineHrefs: vi.fn(() => Promise.resolve(['chapter.xhtml'])),
   };
   return { service: new PositionConverterService(epubDom as never), epubDom };
 }
@@ -117,6 +118,89 @@ describe('PositionConverterService cross-edition read-aloud positions', () => {
         candidates: [{ chapterIndex: 0, fragment: 'sentence-1' }],
       }),
     ).resolves.toEqual({ status: 'failed', reason: 'chapter_text_mismatch', chapterIndex: 0 });
+  });
+});
+
+describe('PositionConverterService copies with a different number of pages', () => {
+  const plain = (text: string) => parseChapterDocument(`<html><head><title>T</title></head><body><p>${text}</p></body></html>`);
+  const marked = (id: string, first: string, second: string) =>
+    parseChapterDocument(
+      `<html><head><title>T</title></head><body><p><span id="${id}-1">${first}</span> <span id="${id}-2">${second}</span></p></body></html>`,
+    );
+  // The read-along gained a page for narration with no text of its own, as Storyteller's aligner adds one.
+  const BOOKS: Record<number, { hrefs: string[]; chapters: Array<ReturnType<typeof parseChapterDocument>> }> = {
+    1: {
+      hrefs: ['text/cover.xhtml', 'text/one.xhtml', 'text/two.xhtml', 'text/notes.xhtml'],
+      chapters: [plain('Cover'), plain('One starts. One ends.'), plain('Two starts. Two ends.'), plain('Notes')],
+    },
+    2: {
+      hrefs: ['text/cover.xhtml', 'text/audio-1.xhtml', 'text/one.xhtml', 'text/two.xhtml', 'text/notes.xhtml'],
+      chapters: [
+        plain('Cover'),
+        plain('Narration'),
+        marked('one', 'One starts.', 'One ends.'),
+        marked('two', 'Two starts.', 'Two ends.'),
+        plain('Notes'),
+      ],
+    },
+  };
+  const epubDom = {
+    getSpineHrefs: vi.fn((id: number) => Promise.resolve(BOOKS[id]?.hrefs ?? null)),
+    getChapter: vi.fn((id: number, index: number) => Promise.resolve(BOOKS[id]?.chapters[index] ?? null)),
+    getFileVersion: vi.fn(),
+  };
+  const service = new PositionConverterService(epubDom as never);
+  const candidates = [
+    { chapterIndex: 2, fragment: 'one-1' },
+    { chapterIndex: 2, fragment: 'one-2' },
+    { chapterIndex: 3, fragment: 'two-1' },
+    { chapterIndex: 3, fragment: 'two-2' },
+  ];
+
+  it('places a read-along sentence in the chapter of the same name, at its own index', async () => {
+    const placed = await service.fragmentToPositions({ bookFileId: 1, sourceBookFileId: 2, chapterIndex: 3, fragment: 'two-2' });
+    expect(placed).toMatchObject({ status: 'repaired', chapterIndex: 2, koreaderProgress: '/body/DocFragment[3]/body/p/text().12' });
+    expect(placed.cfi).toMatch(/^epubcfi\(\/6\/6!/);
+  });
+
+  it('finds the read-along sentence for a place in the plain EPUB', async () => {
+    const xpointer = '/body/DocFragment[3]/body/p/text().14';
+    await expect(service.nearestFragmentForPosition({ bookFileId: 1, sourceBookFileId: 2, xpointer, candidates })).resolves.toEqual({
+      status: 'repaired',
+      fragment: 'two-2',
+      chapterIndex: 3,
+    });
+  });
+
+  it('reports a section nobody narrates by its place in the read-along', async () => {
+    const xpointer = '/body/DocFragment[4]/body/p/text().1';
+    await expect(service.nearestFragmentForPosition({ bookFileId: 1, sourceBookFileId: 2, xpointer, candidates })).resolves.toEqual({
+      status: 'failed',
+      reason: 'no_candidate_fragments',
+      chapterIndex: 4,
+    });
+  });
+
+  it('carries a bookmark both ways', async () => {
+    const there = await service.cfiPointToXpointer({ bookFileId: 2, sourceBookFileId: 1, cfi: 'epubcfi(/6/6!/4/2/1:14)' });
+    expect(there).toEqual({ status: 'repaired', pos0: '/body/DocFragment[4]/body/p/span[2]/text().2', chapterIndex: 3 });
+    const cfi = (await service.xpointerPointToCfi({ bookFileId: 2, pos: there.pos0! })).cfi!;
+    await expect(service.cfiPointToXpointer({ bookFileId: 1, sourceBookFileId: 2, cfi })).resolves.toEqual({
+      status: 'repaired',
+      pos0: '/body/DocFragment[3]/body/p/text().14',
+      chapterIndex: 2,
+    });
+  });
+
+  it('describes a place so another copy can be asked for it, and answers only word for word', async () => {
+    const point = (await service.locateTextPoint({ bookFileId: 1, cfi: null, xpointer: '/body/DocFragment[3]/body/p/text().14' }))!;
+    expect(point).toMatchObject({ href: 'text/two.xhtml', chapterIndex: 2, cp: 14 });
+    await expect(service.textPointToPositions({ bookFileId: 2, point })).resolves.toMatchObject({
+      koreaderProgress: '/body/DocFragment[4]/body/p/span[2]/text().2',
+    });
+    await expect(service.findChapterIndex(2, point)).resolves.toBe(3);
+    await expect(service.textPointToPositions({ bookFileId: 2, point: { ...point, textHash: 'other' } })).resolves.toBeNull();
+    await expect(service.locateTextPoint({ bookFileId: 1, cfi: null, xpointer: '/body/DocFragment[9]/body/p/text().1' })).resolves.toBeNull();
   });
 });
 

@@ -36,6 +36,14 @@ export type ReadAloudJobStage = (typeof READ_ALOUD_JOB_STAGES)[number];
 
 export type ReadAloudGranularity = "sentence" | "word";
 
+/**
+ * What a job makes. `read_along` adds a narrated EPUB to the book; `sync_only` keeps just the timings,
+ * so the book's own EPUB and audiobook share one position and nothing is added to the library.
+ */
+export const READ_ALOUD_OUTPUTS = ["read_along", "sync_only"] as const;
+
+export type ReadAloudOutput = (typeof READ_ALOUD_OUTPUTS)[number];
+
 export const READ_ALOUD_QUARTZNET_LANGUAGES = [
   "ar",
   "ca",
@@ -264,7 +272,13 @@ export type ReadAloudJobInput = {
   sourceBytes: number;
   /** The existing read-along this job overwrites when it publishes, or null to add a new file. */
   replaceFileId: number | null;
+  /** Missing on jobs made before the choice existed, which all made a read-along; see `readAloudOutputOf`. */
+  output?: ReadAloudOutput;
 };
+
+export function readAloudOutputOf(input: Pick<ReadAloudJobInput, "output">): ReadAloudOutput {
+  return input.output ?? "read_along";
+}
 
 export type ReadAloudStageUnit = "file" | "track" | "chapter";
 
@@ -405,6 +419,15 @@ export type ReadAloudCapability = {
   existingReadAlongs: ReadAloudExistingFile[];
   estimatedOutputBytes: number | null;
   latestJob: ReadAloudJob | null;
+  /**
+   * The same check for a `sync_only` job. It adds no file, so a library that is read-only or takes no
+   * EPUB uploads allows it where a read-along is refused.
+   */
+  syncOnly: { eligible: boolean; reason: ReadAloudEligibilityReason | null };
+  /** Whether the worker can leave the narration out of a `sync_only` run's temporary files, which decides the space it needs. */
+  workerOmitsAudio: boolean;
+  /** When the saved alignment behind this book's progress sync was made, or null without one. */
+  alignedAt: string | null;
 };
 
 /** What a user's read-alouds start with, under `/user-preferences/read-aloud`. */
@@ -425,6 +448,8 @@ export type CreateReadAloudJobRequest = {
   language?: string;
   granularity?: ReadAloudGranularity;
   replaceFileId?: number;
+  /** Defaults to `read_along`. */
+  output?: ReadAloudOutput;
 };
 
 export type ResyncReadAloudJobRequest = {
@@ -498,11 +523,17 @@ export function estimateReadAloudEmissionsBytes(audioDurationSeconds: number | n
  * Free space a fresh run needs on the worker's volume: `4 x audio + 7 x EPUB + emissions + 512 MB`.
  * Processed audio is one copy of the audio, the upgraded and marked EPUBs two copies of the EPUB,
  * and alignment peaks at three copies of EPUB plus audio: the unpacked working copy (its text
- * counted twice, uncompressed), the repacked scratch EPUB and the output.
+ * counted twice, uncompressed), the repacked scratch EPUB and the output. A run that leaves the audio
+ * out of those copies needs two: the processed audio, and the copy it is split from while preparing.
  */
-export function estimateReadAloudWorkBytes(input: { audioBytes: number; epubBytes: number; audioDurationSeconds: number | null }): number {
+export function estimateReadAloudWorkBytes(input: {
+  audioBytes: number;
+  epubBytes: number;
+  audioDurationSeconds: number | null;
+  omitAudio?: boolean;
+}): number {
   return (
-    4 * input.audioBytes +
+    (input.omitAudio ? 2 : 4) * input.audioBytes +
     7 * input.epubBytes +
     estimateReadAloudEmissionsBytes(input.audioDurationSeconds, input.audioBytes) +
     READ_ALOUD_DISK_MARGIN_BYTES
@@ -546,6 +577,11 @@ export type ReadAloudWorkerRequest = {
   decisions: ReadAloudDecisions;
   /** Rerun from this stage even if later stages are cached, e.g. "aligning" for a re-sync. */
   resumeFrom: ReadAloudWorkerStage | null;
+  /**
+   * Leave the narration out of the output EPUB, for a job that only needs its timings. A worker released
+   * before this ignores it and embeds the audio, so the output is larger but its timings are the same.
+   */
+  omitAudio?: boolean;
 };
 
 export type ReadAloudWorkerEvent = {
@@ -597,4 +633,6 @@ export type ReadAloudWorkerHealth = {
   architecture: string;
   /** Speech models the worker runs. Workers released before MMS support omit it and run only QuartzNet15x5. */
   models?: ReadAloudModel[];
+  /** Whether `omitAudio` is honoured. Missing on workers released before it existed. */
+  omitsAudio?: boolean;
 };

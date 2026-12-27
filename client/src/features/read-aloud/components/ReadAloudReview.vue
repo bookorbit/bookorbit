@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { AudioLines, ChevronDown, CircleCheck, CircleMinus, CircleHelp, Loader2, TriangleAlert } from '@lucide/vue'
 import { readAloudChapterLabel, type ReadAloudChapterReport, type ReadAloudDecisions, type ReadAloudJob } from '@bookorbit/types'
 import { formatPercent } from '@/i18n/formatters'
-import { chapterStatusKey, OUTSIDE_NARRATION_STATUS_KEY } from '../lib/read-aloud'
+import { chapterStatusKey, isSyncOnlyJob, OUTSIDE_NARRATION_STATUS_KEY } from '../lib/read-aloud'
 import type { ReadAloudAction } from '../composables/useReadAloud'
 import { useReadAloudReport } from '../composables/useReadAloudReport'
 import ReadAloudInlineConfirm from './ReadAloudInlineConfirm.vue'
@@ -34,6 +34,7 @@ watch(jobId, () => {
 
 const canManage = computed(() => props.job.canManage && !props.readonly)
 const busy = computed(() => props.action !== null)
+const syncOnly = computed(() => isSyncOnlyJob(props.job))
 
 function baselineIncluded(chapter: ReadAloudChapterReport): boolean {
   const decision = props.job.decisions.chapters[chapter.href] ?? chapter.decision
@@ -287,7 +288,7 @@ function handleReload(): void {
           @click="handlePublish"
         >
           <Loader2 v-if="action === 'publish'" class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {{ t('book.detail.files.readAloud.review.publishAnyway') }}
+          {{ syncOnly ? t('book.detail.files.readAloud.review.useAnyway') : t('book.detail.files.readAloud.review.publishAnyway') }}
         </button>
         <button
           type="button"

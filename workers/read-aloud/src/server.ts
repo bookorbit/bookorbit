@@ -92,6 +92,7 @@ async function handle(request: IncomingMessage, response: ServerResponse, option
       platform: process.platform,
       architecture: process.arch,
       models: [...READ_ALOUD_MODELS],
+      omitsAudio: true,
     };
     return sendJson(response, 200, health);
   }

@@ -59,6 +59,8 @@ export function validateRequest(value: unknown): ReadAloudWorkerRequest {
   if (resumeFrom !== null && !(READ_ALOUD_WORKER_STAGES as readonly unknown[]).includes(resumeFrom)) {
     throw incompatible(`resumeFrom must be null or one of: ${READ_ALOUD_WORKER_STAGES.join(", ")}`);
   }
+  const omitAudio = body.omitAudio ?? false;
+  if (typeof omitAudio !== "boolean") throw incompatible("omitAudio must be a boolean");
   assertSupportedLanguage(body.language, model);
   return {
     jobId,
@@ -73,6 +75,7 @@ export function validateRequest(value: unknown): ReadAloudWorkerRequest {
     maxOutputBytes: body.maxOutputBytes,
     decisions: validateDecisions(body.decisions),
     resumeFrom: resumeFrom as ReadAloudWorkerStage | null,
+    omitAudio,
   };
 }
 

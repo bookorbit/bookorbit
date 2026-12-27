@@ -1,5 +1,10 @@
 import { patternSeriesMemberships } from '../../db/book-pattern-series';
-import { recordBookFileHashHistory, deleteBookFilesWithHashInvalidation, deleteBooksWithHashInvalidation } from '../../db/book-file-hash-history';
+import {
+  recordBookFileHashHistory,
+  deleteBookFilesWithHashInvalidation,
+  deleteBooksWithHashInvalidation,
+  findRewrittenFileHashes,
+} from '../../db/book-file-hash-history';
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { SUPPORTED_BOOK_FORMATS } from '../upload/upload-validator.service';
@@ -2085,6 +2090,10 @@ export class BookRepository {
       .orderBy(desc(jobs.completedAt), desc(jobs.id))
       .limit(1);
     return row ?? null;
+  }
+
+  async findRewrittenHashes(fileIds: readonly number[]): Promise<Map<number, Set<string>>> {
+    return findRewrittenFileHashes(this.db, fileIds);
   }
 
   async findAudioEbookProgressSyncFiles(bookId: number) {

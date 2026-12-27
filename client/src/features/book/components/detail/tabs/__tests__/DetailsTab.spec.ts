@@ -1339,6 +1339,67 @@ describe('DetailsTab cover surface', () => {
       expect(wrapper.find('[data-test="read-aloud-sync"]').exists()).toBe(false)
     })
 
+    describe('progress sync from saved timings', () => {
+      const plainEpub = { ...epub, id: 103, absolutePath: '/books/other.epub', filename: 'other.epub' }
+      const saved = (overrides: Partial<BookDetail['readAloudSync']> = {}): BookDetail['readAloudSync'] => ({
+        mode: 'auto',
+        state: 'enabled',
+        unavailableReason: null,
+        overlayFileId: null,
+        audioDurationSeconds: 3600,
+        overlayDurationSeconds: null,
+        durationDifferenceSeconds: null,
+        durationDifferenceRatio: null,
+        koreaderDownloadAvailable: false,
+        source: 'alignment',
+        ...overrides,
+      })
+      const mountSynced = async (readAloudSync: BookDetail['readAloudSync'], capability: Record<string, unknown>) => {
+        answerCapability(capability)
+        const wrapper = mountDetails(makeBook({ files: [epub, plainEpub, m4b], readAloudSync }))
+        await flushPromises()
+        return wrapper
+      }
+
+      it('shows the book as synced, and can be turned off, without a read-aloud EPUB', async () => {
+        const wrapper = await mountSynced(saved(), { ...canCreate, alignedAt: '2026-11-20T12:00:00.000Z' })
+        expect(wrapper.get('[data-test="read-aloud-sync-trigger"]').text()).toBe('Synced')
+        expect(wrapper.find('[data-test="read-aloud-sync-toggle"]').exists()).toBe(true)
+        expect(wrapper.findComponent(ReadAloudInviteChip).exists()).toBe(false)
+      })
+
+      it('says a source changed and offers to set it up again, never claiming the EPUB copies are in sync', async () => {
+        const stale = saved({ state: 'unavailable', unavailableReason: 'source_changed' })
+        const wrapper = await mountSynced(stale, { ...canCreate, alignedAt: null })
+        const panel = wrapper.get('[data-test="read-aloud-sync"]')
+        expect(wrapper.get('[data-test="read-aloud-sync-trigger"]').text()).toBe('Sync issue')
+        expect(panel.text()).toContain('The ebook or the audiobook changed after they were matched')
+        expect(panel.text()).not.toContain('EPUB copies')
+
+        const again = wrapper.get('[data-test="read-aloud-sync-create"]')
+        expect(again.text()).toBe('Set up again')
+        await again.trigger('click')
+        expect(mocks.push).toHaveBeenLastCalledWith({ ...createRoute, query: { tab: 'files', readAloud: 'sync' } })
+        expect(wrapper.findComponent(ReadAloudInviteChip).exists()).toBe(false)
+      })
+
+      it('leaves the reason without a button for someone who cannot set it up again', async () => {
+        const offline = { ...canCreate, eligible: false, reason: 'worker_unavailable' }
+        const wrapper = await mountSynced(saved({ state: 'unavailable', unavailableReason: 'source_changed' }), offline)
+        expect(wrapper.find('[data-test="read-aloud-sync-create"]').exists()).toBe(false)
+        expect(wrapper.get('[data-test="read-aloud-sync"]').text()).toContain('changed after they were matched')
+      })
+
+      it('offers progress sync, not a read-aloud, where the library takes no new file', async () => {
+        answerCapability({ ...canCreate, eligible: false, reason: 'library_read_only', syncOnly: { eligible: true, reason: null } })
+        const wrapper = mountDetails(makeBook({ files: [epub, m4b] }))
+        await flushPromises()
+        expect(wrapper.getComponent(ReadAloudInviteChip).props('syncOnly')).toBe(true)
+        expect(wrapper.get('[data-test="read-aloud-sync-create"]').text()).toBe('Set up progress sync')
+        expect(wrapper.get('[data-test="read-aloud-sync"]').text()).toContain('Nothing links the audiobook and the text yet.')
+      })
+    })
+
     it('does not ask, or offer, without the permission', async () => {
       mocks.hasPermission.mockImplementation((name) => name !== 'library_generate_read_aloud')
       answerCapability(canCreate)

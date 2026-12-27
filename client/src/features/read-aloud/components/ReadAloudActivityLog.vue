@@ -6,7 +6,7 @@ import type { ReadAloudJobEvent } from '@bookorbit/types'
 import { formatDateTime, formatRelativeFromNow } from '@/i18n/formatters'
 import { eventText, stageLabelKey } from '../lib/read-aloud'
 
-const props = defineProps<{ events: ReadAloudJobEvent[]; loading: boolean; failed: boolean }>()
+const props = defineProps<{ events: ReadAloudJobEvent[]; loading: boolean; failed: boolean; syncOnly?: boolean }>()
 const emit = defineEmits<{ retry: [] }>()
 
 const { t, te } = useI18n()
@@ -17,14 +17,14 @@ const rows = computed(() => {
   return [...props.events].reverse().map((event) => {
     const at = new Date(event.at)
     const valid = !Number.isNaN(at.getTime())
-    const { text, detail } = eventText(event, t, te)
+    const { text, detail } = eventText(event, t, te, props.syncOnly)
     return {
       id: event.id,
       at: event.at,
       relative: valid ? formatRelativeFromNow(at, now) : '',
       absolute: valid ? formatDateTime(at) : '',
       level: event.level,
-      stage: event.stage ? t(stageLabelKey(event.stage)) : null,
+      stage: event.stage ? t(stageLabelKey(event.stage, props.syncOnly)) : null,
       message: text,
       detail,
     }
