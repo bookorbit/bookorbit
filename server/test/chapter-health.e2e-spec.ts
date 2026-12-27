@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 
 import { HttpException, HttpStatus } from '@nestjs/common';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import {
   BOOK_CHAPTERS_ERROR_CODES,
   Permission,
@@ -649,6 +649,28 @@ describe('Chapter health (e2e)', { timeout: 60_000 }, () => {
     expect(waiting.status).toBe('processing');
     await repo.finish(book, { status: 'failed', reason: null, result: null }, second!.claimToken);
   });
+  it('hands out a book the moment it is queued, whichever way the app and database clocks disagree', async () => {
+    const repo = ctx.app.get(ChapterHealthRepository);
+    const book = await seedBook({ title: 'Clock skew', audibleId: 'B0CLOCK' });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+    try {
+      await repo.enqueue([book], editor.userId);
+      const first = await repo.claimNext();
+      expect(first?.bookId).toBe(book);
+
+      await repo.retryLater(book, 'unreachable', 30_000, first!.claimToken);
+      const [waiting] = await ctx.db
+        .select({ seconds: sql<number>`extract(epoch from ${schema.chapterLookupQueue.availableAt} - now())`.mapWith(Number) })
+        .from(schema.chapterLookupQueue)
+        .where(eq(schema.chapterLookupQueue.bookId, book));
+      expect(waiting.seconds).toBeGreaterThan(0);
+      expect(waiting.seconds).toBeLessThanOrEqual(30);
+    } finally {
+      vi.useRealTimers();
+      await ctx.db.delete(schema.chapterLookupQueue).where(eq(schema.chapterLookupQueue.bookId, book));
+    }
+  });
+
   it('advances category batches past 5000 completed candidates in a large library', async () => {
     const large = await createLibraryWithFolder(ctx, { name: `large-health-${randomUUID()}` });
     const seededIds: number[] = [];

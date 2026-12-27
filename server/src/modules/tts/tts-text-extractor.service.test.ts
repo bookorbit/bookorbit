@@ -155,23 +155,22 @@ describe('htmlToBlocks script, style and body handling', () => {
 
 // Chapter HTML comes from the EPUB and is not size-capped. Each of these inputs made a regex rescan
 // to the end of the string from every opener (quadratic). Growth is asserted instead of an absolute
-// time because the absolute time depends on the runner: quadratic growth is 16x for a 4x input,
-// linear is 4x, so the bound sits between them with room for timer noise.
+// time because the absolute time depends on the runner: quadratic growth is 64x for an 8x input,
+// linear is 8x, so the bound sits between them with room for noise. Time is this thread's CPU time,
+// which leaves out the time a busy machine keeps it waiting, and the two sizes take turns so that a
+// slow spell reaches both.
 describe('htmlToBlocks on adversarial input', () => {
-  const BASE_REPEATS = 10000;
-  const INPUT_GROWTH = 4;
-  const MAX_TIME_GROWTH = 10;
+  const BASE_REPEATS = 5000;
+  const INPUT_GROWTH = 8;
+  const MAX_TIME_GROWTH = 24;
   const MIN_BASELINE_MS = 1;
-  const RUNS = 3;
+  const RUNS = 4;
 
-  const bestTimeMs = (html: string) => {
-    let best = Infinity;
-    for (let run = 0; run < RUNS; run++) {
-      const start = performance.now();
-      htmlToBlocks(html);
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
+  const cpuTimeMs = (html: string) => {
+    const start = process.threadCpuUsage();
+    htmlToBlocks(html);
+    const { user, system } = process.threadCpuUsage(start);
+    return (user + system) / 1000;
   };
 
   it.each([
@@ -181,8 +180,14 @@ describe('htmlToBlocks on adversarial input', () => {
     ['body openers that never close', '<body>'],
     ['block openers with no closing bracket', '<p '],
   ])('stays linear for %s', (_name, unit) => {
-    const baseline = bestTimeMs(unit.repeat(BASE_REPEATS));
-    const grown = bestTimeMs(unit.repeat(BASE_REPEATS * INPUT_GROWTH));
+    const small = unit.repeat(BASE_REPEATS);
+    const large = unit.repeat(BASE_REPEATS * INPUT_GROWTH);
+    let baseline = Infinity;
+    let grown = Infinity;
+    for (let run = 0; run < RUNS; run++) {
+      baseline = Math.min(baseline, cpuTimeMs(small));
+      grown = Math.min(grown, cpuTimeMs(large));
+    }
     expect(grown / Math.max(baseline, MIN_BASELINE_MS)).toBeLessThan(MAX_TIME_GROWTH);
   });
 

@@ -34,6 +34,13 @@ export interface ChapterHealthRow {
   reviewResult: ChapterLookupReviewSummary | null;
 }
 
+/**
+ * The database's clock, which `claimNext` checks. Stamping a book with the server's clock instead
+ * left one queued a moment ago looking not yet due whenever that clock ran ahead, and the worker
+ * then backed off as if the queue were empty.
+ */
+const DB_NOW = sql`now()`;
+
 const FINISHED_STATUSES: ChapterLookupQueueStatus[] = ['applied', 'review', 'not_found', 'failed', 'skipped'];
 
 /**
@@ -253,7 +260,7 @@ export class ChapterHealthRepository {
     const now = new Date();
     const queued = await this.db
       .insert(chapterLookupQueue)
-      .values(bookIds.map((bookId) => ({ bookId, userId, status: 'queued' as const, createdAt: now, updatedAt: now, availableAt: now })))
+      .values(bookIds.map((bookId) => ({ bookId, userId, status: 'queued' as const, createdAt: now, updatedAt: now, availableAt: DB_NOW })))
       .onConflictDoUpdate({
         target: chapterLookupQueue.bookId,
         setWhere: sql`${chapterLookupQueue.status} NOT IN ('queued', 'processing')`,
@@ -267,7 +274,7 @@ export class ChapterHealthRepository {
           createdAt: now,
           updatedAt: now,
           finishedAt: null,
-          availableAt: now,
+          availableAt: DB_NOW,
         },
       })
       .returning({ bookId: chapterLookupQueue.bookId });
@@ -407,7 +414,7 @@ export class ChapterHealthRepository {
         createdAt: now,
         updatedAt: now,
         finishedAt: null,
-        availableAt: now,
+        availableAt: DB_NOW,
       })
       .where(
         and(
@@ -501,10 +508,9 @@ export class ChapterHealthRepository {
 
   /** Puts a book back to wait after a failure worth retrying; it keeps its place but is not tried before `delayMs`. */
   async retryLater(bookId: number, lastError: string, delayMs: number, claimToken: string): Promise<void> {
-    const now = new Date();
     await this.db
       .update(chapterLookupQueue)
-      .set({ status: 'queued', lastError, updatedAt: now, availableAt: new Date(now.getTime() + delayMs) })
+      .set({ status: 'queued', lastError, updatedAt: new Date(), availableAt: sql`now() + ${delayMs} * interval '1 millisecond'` })
       .where(and(eq(chapterLookupQueue.bookId, bookId), eq(chapterLookupQueue.status, 'processing'), eq(chapterLookupQueue.claimToken, claimToken)));
   }
 }

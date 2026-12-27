@@ -10,6 +10,7 @@ import * as schema from '../src/db/schema';
 import { LibraryService } from '../src/modules/library/library.service';
 import { createEpubFile } from './e2e/file-rename/file-rename-fixture-builder';
 import { WATCHER_DEBOUNCE_MS } from '../src/modules/scanner/file-watcher.service';
+import { ScannerService } from '../src/modules/scanner/scanner.service';
 import { createM4bFixture } from './e2e/metadata-write/metadata-write-fixture-builder';
 import type { FixtureEntry, FixtureTree } from './e2e/scanner/scanner-fixture-builder';
 import { jpeg, writeEpubWithCover, writeImage } from './e2e/scanner/cover-slot-fixtures';
@@ -24,6 +25,7 @@ import {
   stopLibraryWatcher,
   triggerAndWaitForLibraryScan,
   waitForCondition,
+  waitForScanCompletion,
   type LibraryBookState,
   type ScannerE2EContext,
 } from './e2e/scanner/scanner-harness';
@@ -1952,6 +1954,44 @@ describe('Scanner file operations (e2e)', () => {
               { folderPath: join(outerRoot, 'Loose'), libraryFolderId: expect.any(Number), status: 'present' },
             ]);
             expect(rows[1].libraryFolderId).not.toBe(innerFolder.id);
+          },
+          { seedInner: false },
+        );
+      },
+      SCENARIO_TIMEOUT_MS,
+    );
+
+    it(
+      'keeps one record per book when two libraries share a folder, whichever is scanned last (#1094)',
+      async () => {
+        await withNestedLibraries(
+          async ({ outerRoot, innerRoot, outerId: olderId, ctx }) => {
+            const { libraryId: newerId } = await seedLibrary(ctx.db, {
+              rootPath: outerRoot,
+              mode: 'book_per_folder',
+              name: `scanner-file-ops-shared-${randomUUID()}`,
+            });
+            const scanner = ctx.app.get(ScannerService);
+            const booksOf = async (libraryId: number) =>
+              (await loadLibraryBookState(ctx.db, libraryId))
+                .map(({ id, folderPath, status, primaryFileId }) => ({ id, folderPath, status, primaryFileId }))
+                .sort((a, b) => a.folderPath.localeCompare(b.folderPath));
+
+            await triggerAndWaitForLibraryScan(ctx, olderId);
+            const first = await booksOf(olderId);
+            expect(first).toMatchObject([
+              { folderPath: join(innerRoot, 'Dune'), status: 'present' },
+              { folderPath: join(outerRoot, 'Loose'), status: 'present' },
+            ]);
+
+            // A forced scan reads every folder again, which is what used to move the files across.
+            for (const libraryId of [newerId, olderId, newerId]) {
+              const { jobId } = await scanner.startScan(libraryId, 'manual', true);
+              await waitForScanCompletion(ctx.db, jobId);
+              expect(await booksOf(newerId)).toEqual([]);
+              expect(await booksOf(olderId)).toEqual(first);
+            }
+            expect(await ownerLibraryOf(ctx.db, join(outerRoot, 'Loose', 'loose.epub'))).toBe(olderId);
           },
           { seedInner: false },
         );
