@@ -1047,10 +1047,10 @@ describe('BookController', () => {
     const { controller, bookService } = makeController();
     const user = makeUser();
 
-    await controller.saveFileProgress(9, { percentage: 25 } as never, user);
+    await controller.saveFileProgress(9, { percentage: 25 } as never, user, 'Chrome (Windows)');
     await controller.clearFileProgress(9, user);
 
-    expect(bookService.saveProgress).toHaveBeenCalledWith(user.id, 9, { percentage: 25 }, user);
+    expect(bookService.saveProgress).toHaveBeenCalledWith(user.id, 9, { percentage: 25 }, user, undefined, 'Chrome (Windows)');
     expect(bookService.clearFileProgress).toHaveBeenCalledWith(user.id, 9, user);
   });
 

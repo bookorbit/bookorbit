@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Put, Query } from '@nestjs/common';
+import { ClientLabel } from '../../common/decorators/client-label.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { ReadingProgressQueryDto, ReadingProgressWritesDto } from './dto/reading-progress.dto';
@@ -16,8 +17,8 @@ export class ReadingProgressController {
   }
 
   @Put()
-  save(@Body() dto: ReadingProgressWritesDto, @CurrentUser() user: RequestUser) {
-    return this.progress.save(dto.writes, user);
+  save(@Body() dto: ReadingProgressWritesDto, @CurrentUser() user: RequestUser, @ClientLabel() savedFrom: string | null) {
+    return this.progress.save(dto.writes, user, savedFrom);
   }
 
   @Delete(':fileId')

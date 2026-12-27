@@ -1287,8 +1287,9 @@ describe('KoreaderRepository', () => {
 
       await repo.upsertReadingProgress({ bookFileId: 44, userId: 12, percentage: 30, xpointer: '117', pageNumber: 117 });
 
-      expect(values).toHaveBeenCalledWith(expect.objectContaining({ pageNumber: 117, cfi: null, koreaderProgress: '117' }));
-      expect(conflictSet(onConflictDoUpdate)).toEqual(expect.objectContaining({ pageNumber: 117, cfi: null, koreaderProgress: '117' }));
+      const position = { pageNumber: 117, cfi: null, koreaderProgress: '117', savedFrom: 'KOReader' };
+      expect(values).toHaveBeenCalledWith(expect.objectContaining(position));
+      expect(conflictSet(onConflictDoUpdate)).toEqual(expect.objectContaining(position));
     });
 
     it('stamps the text position with when the device read to it', async () => {

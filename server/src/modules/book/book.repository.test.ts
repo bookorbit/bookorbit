@@ -774,6 +774,7 @@ describe('BookRepository', () => {
         mediaOverlaySectionIndex: 1,
         koreaderProgress: '/body/p[2]',
         sourceUpdatedAt,
+        savedFrom: 'iPhone',
       }),
     ).resolves.toBe(true);
 
@@ -789,7 +790,7 @@ describe('BookRepository', () => {
     );
     expect(onConflictDoUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        set: expect.objectContaining({ percentage: 42, updatedAt: sourceUpdatedAt }),
+        set: expect.objectContaining({ percentage: 42, updatedAt: sourceUpdatedAt, savedFrom: 'iPhone' }),
         setWhere: expect.anything(),
       }),
     );
@@ -1427,6 +1428,23 @@ describe('BookRepository', () => {
     await expect(repo.findPrimaryFilesByBookIds([])).resolves.toEqual([]);
     await expect(repo.findAllFilesByBookIds([])).resolves.toEqual([]);
     expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('names the client only on a write that moves the text position', async () => {
+    const onConflictDoUpdate = vi.fn().mockResolvedValue(undefined);
+    const values = vi.fn().mockReturnValue({ onConflictDoUpdate });
+    const db = { insert: vi.fn().mockReturnValue({ values }), delete: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) };
+    const repo = new BookRepository(db as never);
+    const save = (textUpdatedAt: Date | null, savedFrom?: string | null) =>
+      repo.upsertProgress(5, 9, null, null, 80, 1, null, null, null, null, null, null, null, null, textUpdatedAt, undefined, savedFrom);
+    const written = () => onConflictDoUpdate.mock.lastCall![0].set as Record<string, unknown>;
+
+    await save(new Date(), 'iPhone');
+    expect(written()).toMatchObject({ savedFrom: 'iPhone' });
+    await save(new Date());
+    expect(written()).toMatchObject({ savedFrom: null });
+    await save(null, 'iPhone');
+    expect(written()).not.toHaveProperty('savedFrom');
   });
 
   it('upserts reading progress with an idempotent conflict update', async () => {

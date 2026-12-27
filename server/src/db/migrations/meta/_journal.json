@@ -1352,6 +1352,13 @@
       "when": 1797980978210,
       "tag": "0192_add_book_request_narrator",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1798344110778,
+      "tag": "0193_add_reading_progress_saved_from",
+      "breakpoints": true
     }
   ]
 }

@@ -104,6 +104,7 @@ describe('ReadingProgressService', () => {
         },
       ],
       user,
+      'iPhone',
     );
     expect(books.saveProgress).toHaveBeenCalledWith(
       7,
@@ -124,6 +125,7 @@ describe('ReadingProgressService', () => {
       },
       user,
       undefined,
+      'iPhone',
     );
     expect(result.results).toEqual([expect.objectContaining({ fileId: 64, status: 'saved' })]);
   });
@@ -152,7 +154,7 @@ describe('ReadingProgressService', () => {
 
     const result = await service.save([{ fileId: 64, kind: 'text', percentage: 8, editedAt }], user);
 
-    expect(books.saveProgress).toHaveBeenCalledWith(7, 64, expect.objectContaining({ source: 'text' }), user, new Date(editedAt));
+    expect(books.saveProgress).toHaveBeenCalledWith(7, 64, expect.objectContaining({ source: 'text' }), user, new Date(editedAt), null);
     expect(result.results[0]).toEqual({ fileId: 64, status: 'superseded', progress: toReadingProgressEntry(64, storedRow()) });
   });
 

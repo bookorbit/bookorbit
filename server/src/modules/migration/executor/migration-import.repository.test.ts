@@ -485,6 +485,8 @@ describe('MigrationImportRepository', () => {
     const setReadingProgress = onConflictDoUpdate.mock.calls[1][0].set as Record<string, unknown>;
     expect(setReadingProgress).not.toHaveProperty('bookFileId');
     expect(setReadingProgress).not.toHaveProperty('userId');
+    // An import that replaces a position must not leave the last client's name on it.
+    expect(setReadingProgress).toHaveProperty('savedFrom', null);
 
     const setAudiobookProgress = onConflictDoUpdate.mock.calls[2][0].set as Record<string, unknown>;
     expect(setAudiobookProgress).not.toHaveProperty('userId');

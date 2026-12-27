@@ -93,10 +93,10 @@ export class ReadingProgressService {
    * changes nothing. Saving a position twice is harmless, so a batch that fails partway can be sent
    * again whole.
    */
-  async save(writes: ReadingProgressWriteDto[], user: RequestUser): Promise<ReadingProgressWriteResponse> {
+  async save(writes: ReadingProgressWriteDto[], user: RequestUser, savedFrom: string | null = null): Promise<ReadingProgressWriteResponse> {
     for (const write of writes) await this.books.verifyFileAccess(write.fileId, user);
     const results: ReadingProgressWriteResult[] = [];
-    for (const write of writes) results.push(await this.saveOne(write, user));
+    for (const write of writes) results.push(await this.saveOne(write, user, savedFrom));
     return { results };
   }
 
@@ -104,10 +104,10 @@ export class ReadingProgressService {
     await this.books.clearFileProgress(user.id, fileId, user);
   }
 
-  private async saveOne(write: ReadingProgressWriteDto, user: RequestUser): Promise<ReadingProgressWriteResult> {
+  private async saveOne(write: ReadingProgressWriteDto, user: RequestUser, savedFrom: string | null): Promise<ReadingProgressWriteResult> {
     const timestamp = write.editedAt ? Date.parse(write.editedAt) : NaN;
     const editedAt = Number.isFinite(timestamp) ? new Date(timestamp) : undefined;
-    const applied = await this.books.saveProgress(user.id, write.fileId, toSaveProgressDto(write), user, editedAt);
+    const applied = await this.books.saveProgress(user.id, write.fileId, toSaveProgressDto(write), user, editedAt, savedFrom);
     const stored = await this.bookRepo.findProgress(user.id, write.fileId);
     return { fileId: write.fileId, status: applied ? 'saved' : 'superseded', progress: toReadingProgressEntry(write.fileId, stored) };
   }

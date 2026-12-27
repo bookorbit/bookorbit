@@ -304,7 +304,7 @@ export class MigrationImportRepository {
       .values(values)
       .onConflictDoUpdate({
         target: [schema.readingProgress.bookFileId, schema.readingProgress.userId],
-        set: omitKeys(values, 'bookFileId', 'userId'),
+        set: { savedFrom: null, ...omitKeys(values, 'bookFileId', 'userId') },
       });
   }
 
@@ -635,6 +635,7 @@ export class MigrationImportRepository {
             cfi: sql`excluded.cfi`,
             pageNumber: sql`excluded.page_number`,
             positionSeconds: sql`excluded.position_seconds`,
+            savedFrom: sql`excluded.saved_from`,
             updatedAt: sql`excluded.updated_at`,
             lastReadAt: sql`excluded.last_read_at`,
           },

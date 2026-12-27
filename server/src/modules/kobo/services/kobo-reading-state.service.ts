@@ -22,6 +22,7 @@ import { KoboBookAccessService } from './kobo-book-access.service';
 import { KoboBookIdentityService } from './kobo-book-identity.service';
 import { KoboProgressBridgeService, type CanonicalProgressPoint } from './kobo-progress-bridge.service';
 import { KoboSettingsService } from './kobo-settings.service';
+import { normalizeClientLabel } from '../../../common/utils/client-label.utils';
 import { advanceIsoTimestamp, maxIsoTimestamp } from '../../../common/utils/iso-timestamp.utils';
 import { hasReachedProgressThreshold } from '../../../common/utils/progress-threshold.utils';
 import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
@@ -237,6 +238,7 @@ export class KoboReadingStateService {
         point,
         guardBackwards,
         delivery,
+        sourceDeviceId,
       );
       protectedRegression = outcome === 'regressed';
       if (outcome === 'applied' && locationSource && locationValue) {
@@ -814,6 +816,7 @@ export class KoboReadingStateService {
     precise: { cfi: string; xpointer: string } | null,
     uncertainDelivery: boolean,
     delivery: KoboDeliveryRecord | null | undefined,
+    sourceDeviceId: number,
   ): Promise<'applied' | 'kept' | 'regressed'> {
     const fileId = await this.progressFileFor(bookId, delivery);
     if (!fileId) return 'kept';
@@ -835,6 +838,7 @@ export class KoboReadingStateService {
     const nextCfi = precise?.cfi ?? (samePercent ? (existing?.cfi ?? null) : null);
     const nextXpointer = precise?.xpointer ?? (samePercent ? (existing?.koreaderProgress ?? null) : null);
 
+    const savedFrom = normalizeClientLabel(await this.progressRepository.findDeviceName(userId, sourceDeviceId));
     const saved = await this.progressRepository.save(
       {
         userId,
@@ -851,6 +855,7 @@ export class KoboReadingStateService {
         updatedAt: sourceUpdatedAt,
         lastReadAt: sourceUpdatedAt,
         textUpdatedAt: sourceUpdatedAt,
+        savedFrom,
       },
       uncertainDelivery,
     );
@@ -864,6 +869,7 @@ export class KoboReadingStateService {
       cfi: nextCfi,
       koreaderProgress: nextXpointer,
       sourceUpdatedAt,
+      savedFrom,
     });
     return 'applied';
   }

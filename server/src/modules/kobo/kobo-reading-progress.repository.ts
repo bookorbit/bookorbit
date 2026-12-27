@@ -49,8 +49,17 @@ export class KoboReadingProgressRepository {
     return progress;
   }
 
+  async findDeviceName(userId: number, deviceId: number): Promise<string | null> {
+    const [device] = await this.db
+      .select({ name: schema.koboDevices.name })
+      .from(schema.koboDevices)
+      .where(and(eq(schema.koboDevices.id, deviceId), eq(schema.koboDevices.userId, userId)))
+      .limit(1);
+    return device?.name ?? null;
+  }
+
   async save(
-    values: typeof schema.readingProgress.$inferInsert & { percentage: number; updatedAt: Date },
+    values: typeof schema.readingProgress.$inferInsert & { percentage: number; updatedAt: Date; savedFrom: string | null },
     uncertainDelivery: boolean,
   ): Promise<boolean> {
     const rows = await this.db

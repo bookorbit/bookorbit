@@ -3029,6 +3029,8 @@ export class BookRepository {
     /** Set when this write moved the text position, so clients can tell which one is fresher. */
     textUpdatedAt?: Date | null,
     editedAt?: Date,
+    /** The client that moved the text position. Ignored on a row whose text position stays put. */
+    savedFrom: string | null = null,
   ): Promise<boolean> {
     const now = new Date();
     const normalizedKoboLocationSource = this.normalizeKoboLocationPart(koboLocationSource);
@@ -3039,7 +3041,7 @@ export class BookRepository {
     const narrationColumns = narration
       ? { narrationPercentage: this.clampProgressPercentage(narration.percentage), narrationUpdatedAt: narration.updatedAt }
       : {};
-    const textColumns = textUpdatedAt ? { textUpdatedAt } : {};
+    const textColumns = textUpdatedAt ? { textUpdatedAt, savedFrom } : {};
     // A write that leaves out the narration marker keeps the one stored: a client that saves only
     // its text position used to erase the marker another client had left. An explicit null clears.
     const markerColumns = {
@@ -3116,6 +3118,7 @@ export class BookRepository {
     mediaOverlaySectionIndex: number | null;
     koreaderProgress: string | null;
     sourceUpdatedAt: Date;
+    savedFrom: string | null;
   }): Promise<boolean> {
     // A marker moved here moves the narration's stamp with it, or a comparison of stamps would
     // prefer the text position over a newer marker.
@@ -3138,6 +3141,7 @@ export class BookRepository {
         updatedAt: params.sourceUpdatedAt,
         lastReadAt: params.sourceUpdatedAt,
         textUpdatedAt: params.sourceUpdatedAt,
+        savedFrom: params.savedFrom,
         ...narrationColumns,
       })
       .onConflictDoUpdate({
@@ -3153,6 +3157,7 @@ export class BookRepository {
           updatedAt: params.sourceUpdatedAt,
           lastReadAt: params.sourceUpdatedAt,
           textUpdatedAt: params.sourceUpdatedAt,
+          savedFrom: params.savedFrom,
           ...narrationColumns,
         },
         setWhere: lte(readingProgress.updatedAt, params.sourceUpdatedAt),

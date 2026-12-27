@@ -47,9 +47,9 @@ export class AuthSessionRepository {
     return this.db.query.authSessions.findFirst({ where: eq(schema.authSessions.id, id) });
   }
 
-  async isActive(id: number, userId: number, tokenVersion: number, authenticationMethod: string) {
+  async findActive(id: number, userId: number, tokenVersion: number, authenticationMethod: string) {
     const [row] = await this.db
-      .select({ id: schema.authSessions.id })
+      .select({ id: schema.authSessions.id, deviceLabel: schema.authSessions.deviceLabel })
       .from(schema.authSessions)
       .where(
         and(
@@ -62,7 +62,7 @@ export class AuthSessionRepository {
         ),
       )
       .limit(1);
-    return !!row;
+    return row ?? null;
   }
 
   async exchange(params: {

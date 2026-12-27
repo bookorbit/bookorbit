@@ -5,6 +5,8 @@ import type { ContentFilterRules } from '@bookorbit/types';
 export interface SessionCredential {
   kind: 'session';
   sessionId: number;
+  /** What the client called itself when it signed in. The web app sends nothing. */
+  deviceLabel?: string | null;
 }
 
 /**

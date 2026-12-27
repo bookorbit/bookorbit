@@ -721,6 +721,7 @@ describe('AudiobookEbookProgressSyncService sibling EPUBs without an audiobook',
         cfi: 'epubcfi(/6/4)',
         koreaderProgress: KOREADER_XPOINTER,
         sourceUpdatedAt: SOURCE_TIME,
+        savedFrom: 'Kitchen Kobo',
       }),
     ).resolves.toBe(true);
 
@@ -740,6 +741,7 @@ describe('AudiobookEbookProgressSyncService sibling EPUBs without an audiobook',
       mediaOverlayFragment: 'OPS/chapter.xhtml#second',
       mediaOverlaySectionIndex: 0,
       sourceUpdatedAt: SOURCE_TIME,
+      savedFrom: 'Kitchen Kobo',
     });
   });
 
@@ -771,6 +773,7 @@ describe('AudiobookEbookProgressSyncService sibling EPUBs without an audiobook',
       mediaOverlayFragment: null,
       mediaOverlaySectionIndex: null,
       sourceUpdatedAt: SOURCE_TIME,
+      savedFrom: null,
     });
   });
 

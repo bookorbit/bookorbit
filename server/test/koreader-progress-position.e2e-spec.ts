@@ -301,6 +301,74 @@ describe('KOReader progress position routing (e2e)', { timeout: 180_000 }, () =>
     });
   });
 
+  describe('naming where a position came from', () => {
+    const iphone = 'BookOrbit/1.17.0 (iPhone; iOS 26.2)';
+    const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36';
+
+    async function save(userAgent: string, position: Record<string, unknown>, route: 'grouped' | 'per-file' = 'grouped') {
+      const fileId = handoff.bookFileId;
+      const response = await ctx.app.inject({
+        method: route === 'grouped' ? 'PUT' : 'POST',
+        url: route === 'grouped' ? '/api/v1/reading-progress' : `/api/v1/books/files/${fileId}/progress`,
+        headers: { ...authHeader(ctx.adminToken), 'user-agent': userAgent },
+        payload: route === 'grouped' ? { writes: [{ fileId, ...position }] } : position,
+      });
+      expect([200, 201]).toContain(response.statusCode);
+    }
+
+    async function pull() {
+      const response = await ctx.app.inject({
+        method: 'GET',
+        url: `/api/v1/koreader/syncs/progress/${handoffHash}`,
+        headers: deviceHeaders(),
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json() as { device: string; device_id: string; device_name?: string; percentage: number };
+    }
+
+    it('names the app or browser that saved it and keeps the identity older plugins know', async () => {
+      await save(iphone, { percentage: 21 });
+      await expect(pull()).resolves.toMatchObject({ device: 'web', device_id: 'bookorbit-web', device_name: 'iPhone', percentage: 0.21 });
+
+      await save(chrome, { percentage: 22 }, 'per-file');
+      await expect(pull()).resolves.toMatchObject({ device: 'web', device_id: 'bookorbit-web', device_name: 'Chrome (Windows)' });
+    });
+
+    it('drops the name once a client that cannot be told moves the position', async () => {
+      await save(iphone, { percentage: 23 });
+      await save('curl/8.7.1', { percentage: 24 });
+      const reply = await pull();
+      expect(reply).toMatchObject({ device: 'web', percentage: 0.24 });
+      expect(reply).not.toHaveProperty('device_name');
+    });
+
+    it('keeps the name of whoever moved the text when narration saves without moving it', async () => {
+      await save(iphone, { percentage: 60 });
+      await save(chrome, { percentage: 5, kind: 'narration' });
+      await expect(pull()).resolves.toMatchObject({ device_name: 'iPhone', percentage: 0.6 });
+    });
+
+    it('names released app builds by the label they signed in with', async () => {
+      const labelled = eq(schema.authSessions.deviceLabel, 'iOS');
+      await ctx.db.update(schema.authSessions).set({ deviceLabel: 'iOS' });
+      try {
+        await save('BookOrbit/412 CFNetwork/1568.100.1 Darwin/24.0.0', { percentage: 61 });
+        await expect(pull()).resolves.toMatchObject({ device_name: 'iOS' });
+      } finally {
+        await ctx.db.update(schema.authSessions).set({ deviceLabel: null }).where(labelled);
+      }
+    });
+
+    it('answers with the reading device again after it pushes', async () => {
+      await save(iphone, { percentage: 62 });
+      await delay(5);
+      await syncFromDevice(handoffHash, 0.64, '/body/DocFragment[1]/body/p[1]/text().2');
+      const reply = await pull();
+      expect(reply).toMatchObject({ device: 'Regression device', device_id: DEVICE_ID, percentage: 0.64 });
+      expect(reply).not.toHaveProperty('device_name');
+    });
+  });
+
   it('stores a paged position as a page number the web reader can resume from', async () => {
     await syncFromDevice(comicHash, 0.4, '117');
 

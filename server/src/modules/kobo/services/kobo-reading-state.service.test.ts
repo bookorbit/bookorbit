@@ -87,6 +87,7 @@ describe('KoboReadingStateService', () => {
     vi.spyOn(progressRepository, 'findKnownPosition').mockImplementation(knownPositions.find);
     vi.spyOn(progressRepository, 'recordKnownPosition').mockImplementation(knownPositions.record);
     vi.spyOn(progressRepository, 'findFinishThreshold').mockImplementation(finishThreshold);
+    vi.spyOn(progressRepository, 'findDeviceName').mockResolvedValue('Kitchen Kobo');
     return new KoboReadingStateService(
       db as never,
       bookAccessService as never,
@@ -385,6 +386,7 @@ describe('KoboReadingStateService', () => {
         koboContentSourceProgressPercent: 12.25,
         // A page turn on the Kobo is a text move; clients compare it with the narration stamp.
         textUpdatedAt: new Date('2026-01-01T00:00:00.000Z'),
+        savedFrom: 'Kitchen Kobo',
       }),
     );
     expect(db.execute).toHaveBeenCalledTimes(1);
@@ -392,6 +394,7 @@ describe('KoboReadingStateService', () => {
       cfi: null,
       koreaderProgress: null,
       sourceUpdatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      savedFrom: 'Kitchen Kobo',
     });
   });
 

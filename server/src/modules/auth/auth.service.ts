@@ -446,9 +446,10 @@ export class AuthService {
 
   async validateSessionUser(userId: number, tokenVersion: number, authenticationMethod: AuthenticationMethodValue, sessionId?: number) {
     if (!Number.isSafeInteger(sessionId) || !sessionId || sessionId < 1) throw new UnauthorizedException();
-    if (!(await this.sessionRepo.isActive(sessionId, userId, tokenVersion, authenticationMethod))) throw new UnauthorizedException();
+    const session = await this.sessionRepo.findActive(sessionId, userId, tokenVersion, authenticationMethod);
+    if (!session) throw new UnauthorizedException();
     const user = await this.validateUser(userId, tokenVersion, authenticationMethod);
-    return { ...user, sessionId, credential: { kind: 'session' as const, sessionId } };
+    return { ...user, sessionId, credential: { kind: 'session' as const, sessionId, deviceLabel: session.deviceLabel } };
   }
 
   async validateUser(userId: number, tokenVersion: number, authenticationMethod: AuthenticationMethodValue) {

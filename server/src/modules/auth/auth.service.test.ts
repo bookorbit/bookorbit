@@ -97,7 +97,7 @@ function makeService(dbOverrides?: Record<string, unknown>) {
     sessionId: 1,
   };
   const sessions = { issue: vi.fn().mockResolvedValue(credentials), refresh: vi.fn().mockResolvedValue(credentials) };
-  const sessionRepo = { list: vi.fn(), findSession: vi.fn(), revoke: vi.fn(), isActive: vi.fn() };
+  const sessionRepo = { list: vi.fn(), findSession: vi.fn(), revoke: vi.fn(), findActive: vi.fn() };
 
   const magicLinkRepo = {
     hasActiveByUserId: vi.fn().mockResolvedValue(true),

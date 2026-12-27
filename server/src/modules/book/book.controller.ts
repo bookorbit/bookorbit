@@ -28,6 +28,7 @@ import { stat } from 'fs/promises';
 import type { FastifyReply } from 'fastify';
 import { RouteConfig } from '@nestjs/platform-fastify';
 import { KeyReadSafe } from '../../common/decorators/api-key-policy.decorator';
+import { ClientLabel } from '../../common/decorators/client-label.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequestAbortInterceptor } from '../../common/interceptors/request-abort.interceptor';
 import { SaveCawpileDto } from '../../common/dto/save-cawpile.dto';
@@ -575,8 +576,13 @@ export class BookController {
   }
 
   @Post('files/:fileId/progress')
-  async saveFileProgress(@Param('fileId', ParseIntPipe) fileId: number, @Body() dto: SaveProgressDto, @CurrentUser() user: RequestUser) {
-    await this.bookService.saveProgress(user.id, fileId, dto, user);
+  async saveFileProgress(
+    @Param('fileId', ParseIntPipe) fileId: number,
+    @Body() dto: SaveProgressDto,
+    @CurrentUser() user: RequestUser,
+    @ClientLabel() savedFrom: string | null,
+  ) {
+    await this.bookService.saveProgress(user.id, fileId, dto, user, undefined, savedFrom);
   }
 
   @Delete('files/:fileId/progress')
@@ -615,8 +621,13 @@ export class BookController {
 
   @Patch(':id/audio-progress')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async saveAudioProgress(@Param('id', ParseIntPipe) id: number, @Body() dto: UpsertAudioProgressDto, @CurrentUser() user: RequestUser) {
-    await this.bookService.saveAudioProgress(user.id, id, dto, user);
+  async saveAudioProgress(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpsertAudioProgressDto,
+    @CurrentUser() user: RequestUser,
+    @ClientLabel() savedFrom: string | null,
+  ) {
+    await this.bookService.saveAudioProgress(user.id, id, dto, user, savedFrom);
   }
 
   @ResolvesMergedBook({ params: ['id'] })

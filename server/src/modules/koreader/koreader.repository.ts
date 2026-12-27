@@ -71,6 +71,13 @@ function addUnambiguousHashMatches(rows: HashedResolvedBookFile[], result: Map<s
   }
 }
 
+/**
+ * What a shared position pushed by KOReader is called. A pull normally answers from the device's own
+ * row, which carries its name; this covers the shared row once something other than reading made it
+ * the newer of the two, such as a released reset, and the copies of a book the push carried along.
+ */
+export const KOREADER_CLIENT_LABEL = 'KOReader';
+
 export interface ReadingProgressUpsert {
   bookFileId: number;
   userId: number;
@@ -809,6 +816,7 @@ export class KoreaderRepository {
         cfi,
         pageNumber,
         koreaderProgress: xpointer,
+        savedFrom: KOREADER_CLIENT_LABEL,
         updatedAt: receivedAt,
         textUpdatedAt: readAt,
         lastReadAt,
@@ -835,6 +843,7 @@ export class KoreaderRepository {
           koboLocationType: null,
           koboLocationValue: null,
           koboContentSourceProgressPercent: null,
+          savedFrom: KOREADER_CLIENT_LABEL,
           textUpdatedAt: readAt,
           updatedAt: sql`"reading_progress"."updated_at"`,
           // The device's reading time, not the write's: a sweep pushes a whole shelf at once and

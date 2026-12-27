@@ -19,7 +19,7 @@ async function fixture(publicDemo = false) {
     findRefresh: vi.fn().mockResolvedValue({ id: 10, sessionId: 7, userId: 2, authenticationMethod: 'password' }),
     findSession: vi.fn().mockResolvedValue({ id: 7, userId: 2, clientKind: 'native' }),
     revoke: vi.fn(),
-    isActive: vi.fn().mockResolvedValue(true),
+    findActive: vi.fn().mockResolvedValue({ id: 7, deviceLabel: 'iOS' }),
     list: vi.fn(),
   };
   const sessions = { issue: vi.fn().mockResolvedValue(credentials), refresh: vi.fn().mockResolvedValue(credentials) };
@@ -160,20 +160,24 @@ describe('Auth native and web transports', () => {
   it.each([undefined, 0, -1, 0.5])('rejects access tokens without a valid session ID: %s', async (id) => {
     const { service, repository } = await fixture();
     await expect(service.validateSessionUser(2, 3, 'password', id)).rejects.toThrow(UnauthorizedException);
-    expect(repository.isActive).not.toHaveBeenCalled();
+    expect(repository.findActive).not.toHaveBeenCalled();
   });
 
   it('checks the session and account on every authenticated request', async () => {
     const { service, repository } = await fixture();
-    expect(await service.validateSessionUser(2, 3, 'password', 7)).toMatchObject({ id: 2, sessionId: 7 });
-    expect(repository.isActive).toHaveBeenCalledWith(7, 2, 3, 'password');
-    repository.isActive.mockResolvedValue(false);
+    expect(await service.validateSessionUser(2, 3, 'password', 7)).toMatchObject({
+      id: 2,
+      sessionId: 7,
+      credential: { kind: 'session', sessionId: 7, deviceLabel: 'iOS' },
+    });
+    expect(repository.findActive).toHaveBeenCalledWith(7, 2, 3, 'password');
+    repository.findActive.mockResolvedValue(null);
     await expect(service.validateSessionUser(2, 3, 'password', 7)).rejects.toThrow(UnauthorizedException);
   });
 
   it('keeps resource-ticket account validation independent of login session IDs', async () => {
     const { service, repository } = await fixture();
     expect(await service.validateUser(2, 3, 'password')).toMatchObject({ id: 2 });
-    expect(repository.isActive).not.toHaveBeenCalled();
+    expect(repository.findActive).not.toHaveBeenCalled();
   });
 });

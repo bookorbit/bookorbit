@@ -2788,7 +2788,7 @@ export class BookService {
     return this.bookRepo.findAudioProgress(userId, bookId);
   }
 
-  async saveAudioProgress(userId: number, bookId: number, dto: UpsertAudioProgressDto, user: RequestUser) {
+  async saveAudioProgress(userId: number, bookId: number, dto: UpsertAudioProgressDto, user: RequestUser, savedFrom: string | null = null) {
     const libraryId = await this.bookRepo.findLibraryIdByBookId(bookId);
     if (libraryId === null) throw new NotFoundException(`Book ${bookId} not found`);
     await this.libraryService.verifyAccess(user, libraryId);
@@ -2807,6 +2807,7 @@ export class BookService {
       percentage: dto.percentage,
       syncKobo: this.hasPermission(user, Permission.KoboSync),
       sourceUpdatedAt: saved.capturedAt,
+      savedFrom,
     });
     const strongRereadEvidence = previous != null && previous.percentage - dto.percentage >= 10;
     await this.autoUpdateReadStatusForProgress(userId, { bookId, libraryId }, dto.percentage, {
@@ -2826,6 +2827,7 @@ export class BookService {
     positionSeconds: number,
     percentage: number,
     sourceUpdatedAt: Date,
+    savedFrom: string | null = null,
   ): Promise<void> {
     await this.audiobookEbookProgressSync?.syncFromAudioProgress({
       userId: user.id,
@@ -2835,6 +2837,7 @@ export class BookService {
       percentage,
       syncKobo: this.hasPermission(user, Permission.KoboSync),
       sourceUpdatedAt,
+      savedFrom,
     });
   }
 
@@ -2936,7 +2939,14 @@ export class BookService {
     return Math.abs(narrated - dto.percentage) > NARRATION_PERCENT_TOLERANCE ? { ...dto, percentage: narrated } : dto;
   }
 
-  async saveProgress(userId: number, fileId: number, request: SaveProgressDto, user: RequestUser, editedAt?: Date): Promise<boolean> {
+  async saveProgress(
+    userId: number,
+    fileId: number,
+    request: SaveProgressDto,
+    user: RequestUser,
+    editedAt?: Date,
+    savedFrom: string | null = null,
+  ): Promise<boolean> {
     const file = await this.verifyFileAccess(fileId, user);
     const dto = this.withNarrationPercentage(file, request);
     const previous = await this.bookRepo.findProgress(userId, fileId);
@@ -2960,6 +2970,7 @@ export class BookService {
       dto.source === 'narration' ? { percentage: dto.percentage, updatedAt: now } : null,
       text.moved ? now : null,
       editedAt,
+      savedFrom,
     );
     if (!saved) return false;
     if (progressStage(previous?.percentage) !== progressStage(text.percentage)) this.bookChanges?.notify({ userId });
@@ -2993,6 +3004,7 @@ export class BookService {
       mediaOverlaySectionIndex: dto.source === 'text' ? null : (dto.mediaOverlaySectionIndex ?? null),
       sourceUpdatedAt: now,
       syncSiblingEpubs: text.moved,
+      savedFrom,
     });
     if (dto.source !== 'narration') {
       await this.audiobookEbookProgressSync?.advanceNarrationToText({
@@ -3026,6 +3038,7 @@ export class BookService {
       mediaOverlaySectionIndex?: number | null;
       sourceUpdatedAt?: Date;
       syncSiblingEpubs?: boolean;
+      savedFrom?: string | null;
     } = {},
   ): Promise<void> {
     await this.audiobookEbookProgressSync?.syncFromEbookProgress({
@@ -3040,6 +3053,7 @@ export class BookService {
       mediaOverlaySectionIndex: locators.mediaOverlaySectionIndex ?? null,
       sourceUpdatedAt: locators.sourceUpdatedAt,
       syncSiblingEpubs: locators.syncSiblingEpubs,
+      savedFrom: locators.savedFrom,
     });
     await this.audiobookEbookProgressSync?.advanceNarrationToText({
       userId,

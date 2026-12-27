@@ -176,7 +176,7 @@ describe('AudiobookService', () => {
     const dto = { ...writeFor(current, oldRevision, previous.operationId), assetId: oldAsset, positionMs: 12000, baseRevision: 4 };
     expect(await service.putPlaybackState(30, dto, makeUser())).toMatchObject(expected);
     expect(repo.updatePlaybackState).not.toHaveBeenCalled();
-    expect(bookService.syncEbookProgressForAudiobookPlayback).toHaveBeenCalledWith(makeUser(), 30, 12, 12, 60, previous.capturedAt);
+    expect(bookService.syncEbookProgressForAudiobookPlayback).toHaveBeenCalledWith(makeUser(), 30, 12, 12, 60, previous.capturedAt, null);
 
     repo.updatePlaybackState.mockResolvedValue({ revision: 5, capturedAt: previous.capturedAt, percentage: 60 });
     for (const manifestRevision of [
@@ -352,6 +352,7 @@ describe('AudiobookService', () => {
       5,
       saved.percentage,
       new Date('2026-02-01T00:00:00.000Z'),
+      null,
     );
   });
 
@@ -391,6 +392,7 @@ describe('AudiobookService', () => {
       5,
       saved.percentage,
       new Date('2026-02-01T00:00:00.000Z'),
+      null,
     );
   });
 
@@ -542,12 +544,14 @@ describe('AudiobookService', () => {
         manifestRevision: manifest.revision,
       },
       makeUser(),
+      undefined,
+      'iPhone',
     );
 
     expect(result).toMatchObject({ revision: 4, positionMs: 2_000 });
     expect(repo.createPlaybackState).not.toHaveBeenCalled();
     expect(repo.updatePlaybackState).not.toHaveBeenCalled();
-    expect(bookService.syncEbookProgressForAudiobookPlayback).toHaveBeenCalledWith(makeUser(), 30, 11, 2, 6.63, capturedAt);
+    expect(bookService.syncEbookProgressForAudiobookPlayback).toHaveBeenCalledWith(makeUser(), 30, 11, 2, 6.63, capturedAt, 'iPhone');
   });
 
   it('stores which kind of client saved a position and hands it back', async () => {

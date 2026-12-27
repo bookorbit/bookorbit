@@ -96,6 +96,7 @@ export class AudiobookEbookProgressSyncService {
     percentage: number;
     syncKobo: boolean;
     sourceUpdatedAt?: Date;
+    savedFrom?: string | null;
   }): Promise<boolean> {
     const startedAt = Date.now();
     try {
@@ -118,6 +119,7 @@ export class AudiobookEbookProgressSyncService {
             mediaOverlaySectionIndex: target.mediaOverlaySectionIndex,
             koreaderProgress: target.koreaderProgress,
             sourceUpdatedAt,
+            savedFrom: params.savedFrom ?? null,
           })
         ) {
           acceptedTargets.push(target);
@@ -156,6 +158,7 @@ export class AudiobookEbookProgressSyncService {
     mediaOverlaySectionIndex?: number | null;
     sourceUpdatedAt?: Date;
     syncSiblingEpubs?: boolean;
+    savedFrom?: string | null;
   }): Promise<boolean> {
     const startedAt = Date.now();
     try {
@@ -193,6 +196,7 @@ export class AudiobookEbookProgressSyncService {
           mediaOverlaySectionIndex: target.mediaOverlaySectionIndex,
           koreaderProgress: target.koreaderProgress,
           sourceUpdatedAt,
+          savedFrom: params.savedFrom ?? null,
         });
         siblingSynced ||= accepted;
       }

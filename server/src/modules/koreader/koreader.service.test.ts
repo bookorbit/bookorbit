@@ -477,7 +477,7 @@ describe('KoreaderService', () => {
         55,
         44,
         70,
-        expect.objectContaining({ sourceUpdatedAt: new Date('2026-10-10T17:00:00Z') }),
+        expect.objectContaining({ sourceUpdatedAt: new Date('2026-10-10T17:00:00Z'), savedFrom: 'KOReader' }),
       );
     });
 
@@ -1313,6 +1313,18 @@ describe('KoreaderService', () => {
         device: 'web',
         device_id: 'bookorbit-web',
         timestamp: Math.floor(readerTime.getTime() / 1000),
+      });
+    });
+
+    it('names the client a BookOrbit position came from, beside the identity the plugin knows a reset by', async () => {
+      mockRepo.resolveBookFileByHash.mockResolvedValue({ id: 10, bookId: 20, libraryId: 1 });
+      mockRepo.getLatestDeviceProgress.mockResolvedValue(null);
+      mockRepo.getReadingProgress.mockResolvedValue({ percentage: 50, cfi: null, savedFrom: 'iPhone', updatedAt: new Date('2026-02-01T11:00:00Z') });
+
+      await expect(service.getProgress(7, 'doc-hash')).resolves.toMatchObject({
+        device: 'web',
+        device_id: 'bookorbit-web',
+        device_name: 'iPhone',
       });
     });
 
