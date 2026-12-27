@@ -3,8 +3,10 @@ import { customSortField } from '@bookorbit/types'
 import { readingDateToDateKey } from '@/features/book/lib/reading-date'
 import { formatBytes } from '@/lib/formatting'
 
-function getPrimaryFile(book: BookCard) {
-  return book.files.find((f) => f.role === 'primary') ?? book.files[0] ?? null
+/** Every file of the book, as the File Size sort counts it; null while no file has a known size. */
+function totalFileBytes(book: BookCard): number | null {
+  const sizes = book.files.flatMap((file) => file.sizeBytes ?? [])
+  return sizes.length > 0 ? sizes.reduce((total, size) => total + size, 0) : null
 }
 
 export type StaticColumnId =
@@ -400,7 +402,7 @@ export const COLUMN_DEFS: ColumnDef[] = [
     minWidth: 84,
     defaultVisible: true,
     pinned: null,
-    accessor: (book) => formatBytes(getPrimaryFile(book)?.sizeBytes ?? null),
+    accessor: (book) => formatBytes(totalFileBytes(book)),
   },
   {
     id: 'updatedAt',

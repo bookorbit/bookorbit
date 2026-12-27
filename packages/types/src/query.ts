@@ -276,7 +276,8 @@ export type GroupRule = {
  *
  * Most fields map directly to `book_metadata` columns. The exceptions:
  * - `author` - sorts by first author's `sort_name` via `book_authors` → `authors` join
- * - `fileSize` - fetched from `book_files.size_bytes` for the primary file (correlated subquery)
+ * - `fileSize` - sum of `book_files.size_bytes` over every file of the book (correlated subquery); the `fileSize` rule
+ *   field still reads the primary file only
  * - `readProgress` - aggregated from `reading_progress.percentage` (per-user, correlated subquery)
  * - `readStatus` - from `user_book_status.status` (per-user, correlated subquery)
  * - `lastReadAt` - latest session start or saved reading progress across all files (per-user, correlated subquery)

@@ -130,7 +130,7 @@ export class BookSortBuilder {
         result.push(sql`${books.primaryAuthorSortName} ${sql.raw(D)} NULLS LAST`);
         break;
       case 'fileSize':
-        result.push(sql.raw(`(SELECT bf.size_bytes FROM book_files bf WHERE bf.id = books.primary_file_id) ${D} NULLS LAST`));
+        result.push(sql.raw(`(SELECT sum(bf.size_bytes) FROM book_files bf WHERE bf.book_id = books.id) ${D} NULLS LAST`));
         break;
       case 'readProgress':
         if (userId === undefined) throw new BadRequestException('readProgress sort requires an authenticated user');

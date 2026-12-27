@@ -116,13 +116,13 @@ describe('BookSortBuilder', () => {
     expect(raw).toHaveBeenCalledWith('ASC');
   });
 
-  it('builds fileSize sort with a correlated subquery', () => {
+  it('builds fileSize sort over every file of the book', () => {
     const raw = (sql as unknown as { raw: vi.Mock }).raw;
 
     const result = service.build([{ field: 'fileSize', dir: 'desc' }]);
 
     expect(result).toHaveLength(2);
-    expect(raw).toHaveBeenCalledWith(expect.stringContaining('SELECT bf.size_bytes FROM book_files'));
+    expect(raw).toHaveBeenCalledWith('(SELECT sum(bf.size_bytes) FROM book_files bf WHERE bf.book_id = books.id) DESC NULLS LAST');
   });
 
   it('builds format sort with a correlated subquery', () => {

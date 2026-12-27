@@ -1567,7 +1567,7 @@ export class BookQueryBuilder {
           parts.push(`author_sort_name ${D} NULLS LAST`);
           break;
         case 'fileSize':
-          parts.push(`(SELECT bf.size_bytes FROM book_files bf WHERE bf.id = r.primary_file_id) ${D} NULLS LAST`);
+          parts.push(`(SELECT sum(bf.size_bytes) FROM book_files bf WHERE bf.book_id = r.id) ${D} NULLS LAST`);
           break;
         case 'readProgress':
           parts.push(

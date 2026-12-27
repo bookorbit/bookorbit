@@ -12,6 +12,7 @@ import { appSettings } from '../src/db/schema/auth';
 import { bookCovers } from '../src/db/schema/book-covers';
 import { bookFiles, books } from '../src/db/schema/books';
 import { authors, bookAuthors, bookMetadata } from '../src/db/schema/metadata';
+import { bookSeries, bookSeriesMemberships } from '../src/db/schema/series';
 import { CoverSlotBackfillService } from '../src/modules/cover/cover-slot-backfill.service';
 
 import {
@@ -452,6 +453,98 @@ describe('Book API contract (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
         total: 1,
         items: [{ id: visibleEpub.bookId, files: [{ id: visibleEpub.bookFileId, role: 'primary', sizeBytes: primaryFileSize }] }],
       });
+    });
+
+    it('sorts by the size of every file a book has, while the size filter reads the primary file', async () => {
+      const reader = await createUserAndLogin(ctx);
+      const library = await createLibraryWithFolder(ctx, { name: `Size sort ${randomUUID()}` });
+      await grantLibraryAccess(ctx, reader.userId, library.libraryId, 'viewer');
+
+      const [series] = await ctx.db
+        .insert(bookSeries)
+        .values({ name: 'Size Sort Series', normalizedName: `size sort series ${randomUUID()}` })
+        .returning({ id: bookSeries.id });
+
+      const fixtures: { title: string; sizes: (number | null)[]; seriesIndex?: string }[] = [
+        { title: 'One Large File', sizes: [900] },
+        { title: 'Many Tracks', sizes: [200, 200, 200], seriesIndex: '1' },
+        { title: 'One Medium File', sizes: [400] },
+        { title: 'Two Formats', sizes: [10, null, 300] },
+        { title: 'Unknown Size', sizes: [null] },
+      ];
+      let ino = 971_000_000n;
+      for (const { title, sizes, seriesIndex } of fixtures) {
+        const [{ id: bookId }] = await ctx.db
+          .insert(books)
+          .values({
+            libraryId: library.libraryId,
+            libraryFolderId: library.libraryFolderId,
+            folderPath: join(library.folderPath, title),
+            status: 'present',
+          })
+          .returning({ id: books.id });
+        await ctx.db.insert(bookMetadata).values({
+          bookId,
+          title,
+          ...(seriesIndex ? { seriesId: series!.id, seriesName: 'Size Sort Series', seriesIndex } : {}),
+        });
+        if (seriesIndex) await ctx.db.insert(bookSeriesMemberships).values({ bookId, seriesId: series!.id, seriesIndex });
+        const files = await ctx.db
+          .insert(bookFiles)
+          .values(
+            sizes.map((sizeBytes, index) => ({
+              bookId,
+              libraryFolderId: library.libraryFolderId,
+              absolutePath: join(library.folderPath, title, `${index}.mp3`),
+              relPath: join(title, `${index}.mp3`),
+              ino: ino++,
+              sizeBytes,
+              format: 'mp3',
+              role: 'content',
+              sortOrder: index,
+            })),
+          )
+          .returning({ id: bookFiles.id, sortOrder: bookFiles.sortOrder });
+        await ctx.db
+          .update(books)
+          .set({ primaryFileId: files.find((file) => file.sortOrder === 0)!.id })
+          .where(eq(books.id, bookId));
+      }
+
+      async function titles(payload: Record<string, unknown>): Promise<(string | null)[]> {
+        const response = await ctx.app.inject({
+          method: 'POST',
+          url: `/api/v1/libraries/${library.libraryId}/books`,
+          headers: authHeader(reader.accessToken),
+          payload: { pagination: { page: 0, size: 10 }, ...payload },
+        });
+        expect(response.statusCode).toBe(201);
+        return (response.json() as BooksPage).items.map((item) => item.title);
+      }
+
+      for (const collapseSeries of [false, true]) {
+        expect(await titles({ collapseSeries, sort: [{ field: 'fileSize', dir: 'desc' }] })).toEqual([
+          'One Large File',
+          'Many Tracks',
+          'One Medium File',
+          'Two Formats',
+          'Unknown Size',
+        ]);
+        expect(await titles({ collapseSeries, sort: [{ field: 'fileSize', dir: 'asc' }] })).toEqual([
+          'Two Formats',
+          'One Medium File',
+          'Many Tracks',
+          'One Large File',
+          'Unknown Size',
+        ]);
+      }
+
+      expect(
+        await titles({
+          filter: { type: 'group', join: 'AND', rules: [{ type: 'rule', field: 'fileSize', operator: 'gte', value: 300 }] },
+          sort: [{ field: 'fileSize', dir: 'desc' }],
+        }),
+      ).toEqual(['One Large File', 'One Medium File']);
     });
 
     it('filters books with audiobook media by whether their audio cover slot is filled', async () => {

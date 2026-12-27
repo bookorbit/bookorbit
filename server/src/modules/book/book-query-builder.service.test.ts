@@ -2451,9 +2451,9 @@ describe('BookQueryBuilder.buildCollapseOrderBy', () => {
     expect(collapseOrderBy([{ field, dir: 'desc' }], 1)).not.toBe('sort_title COLLATE "C" ASC NULLS LAST, r.id ASC');
   });
 
-  it('generates fileSize sort using the primary file', () => {
+  it('generates fileSize sort over every file of the representative book', () => {
     expect(collapseOrderBy([{ field: 'fileSize', dir: 'desc' }], 1)).toBe(
-      '(SELECT bf.size_bytes FROM book_files bf WHERE bf.id = r.primary_file_id) DESC NULLS LAST, r.id ASC',
+      '(SELECT sum(bf.size_bytes) FROM book_files bf WHERE bf.book_id = r.id) DESC NULLS LAST, r.id ASC',
     );
   });
 
