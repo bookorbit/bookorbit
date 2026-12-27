@@ -27,6 +27,7 @@ import { BookDockGateway } from './book-dock.gateway';
 import { isIgnoredDockPath } from './book-dock-ignored-entries';
 import { normalizeBookDockMetadata, normalizeBookDockMetadataSources } from './book-dock-metadata.utils';
 import { BookDockProcessingStateService } from './book-dock-processing-state.service';
+import { keepsStoppingServer } from './book-dock-unfinished-reads';
 import { BookDockWorkQueue, type BookDockWorkPriority } from './book-dock-work-queue';
 import { LibraryDockRegistry } from './library-dock-registry.service';
 import { BookDockKeptFilesService } from './book-dock-kept-files.service';
@@ -155,7 +156,7 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
   async retryFetch(fileId: number): Promise<void> {
     const row = await this.repo.findById(fileId);
     if (!row || row.status !== 'error' || !row.format) return;
-    await this.repo.update(fileId, { status: 'pending', errorMessage: null });
+    await this.repo.update(fileId, { status: 'pending', errorMessage: null, unfinishedReads: 0 });
     this.extractMetadataAsync(fileId, row.format, metadataQueuePriority(row));
   }
 
@@ -167,7 +168,7 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
     if (!format) return false;
 
     this.forcedAutoFetchFileIds.add(fileId);
-    const updated = await this.repo.update(fileId, { status: 'pending', errorMessage: null });
+    const updated = await this.repo.update(fileId, { status: 'pending', errorMessage: null, unfinishedReads: 0 });
     if (!updated) {
       this.forcedAutoFetchFileIds.delete(fileId);
       return false;
@@ -176,7 +177,7 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
     const queued = this.extractMetadataAsync(fileId, format, metadataQueuePriority(row));
     if (!queued) {
       this.forcedAutoFetchFileIds.delete(fileId);
-      await this.repo.update(fileId, { status: row.status, errorMessage: row.errorMessage });
+      await this.repo.update(fileId, { status: row.status, errorMessage: row.errorMessage, unfinishedReads: row.unfinishedReads });
     }
     return queued;
   }
@@ -447,16 +448,31 @@ export class BookDockIngestService implements OnApplicationBootstrap, OnModuleDe
         this.reportedUnplacedFileIds.delete(fileId);
       }
 
-      // What it waited on is worked out again once its metadata is in.
-      await this.repo.update(fileId, { status: 'extracting', holdReason: null });
-      this.emitChange();
-      await this.metadataService.extractAndSave(fileId, row.absolutePath, format, this.coversPath);
-      await this.autoFetchMetadataAsync(fileId, forceAutoFetch);
+      if (keepsStoppingServer(row)) {
+        await this.setAside(row);
+      } else {
+        // What it waited on is worked out again once its metadata is in.
+        await this.repo.update(fileId, { status: 'extracting', holdReason: null, unfinishedReads: row.unfinishedReads + 1 });
+        this.emitChange();
+        await this.metadataService.extractAndSave(fileId, row.absolutePath, format, this.coversPath);
+        await this.autoFetchMetadataAsync(fileId, forceAutoFetch);
+      }
       this.emitChange();
       this.events.emit(BOOK_DOCK_FILE_INGESTED, fileId);
     } finally {
       this.forcedAutoFetchFileIds.delete(fileId);
     }
+  }
+
+  /** Fails a file the server never survived reading, so the files behind it and the server itself can carry on. */
+  private async setAside(row: BookDockFileRow): Promise<void> {
+    this.logger.warn(
+      `[book_dock.unfinished_reads] [fail] fileId=${row.id} format=${row.format} sizeBytes=${row.fileSize} unfinishedReads=${row.unfinishedReads} errorClass=UnfinishedReads error="server stopped every time this file was read" path="${sanitizeLogValue(row.absolutePath)}" - file set aside until someone retries it`,
+    );
+    await this.repo.update(row.id, {
+      status: 'error',
+      errorMessage: 'The server stopped every time it read this file. The file may need more memory than the server has.',
+    });
   }
 
   private logMetadataQueueFailure(fileId: number, err: unknown): void {

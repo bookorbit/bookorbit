@@ -35,6 +35,7 @@ export class BookDockMetadataService {
         embeddedMetadata: metadata,
         coverPath,
         status: 'ready',
+        unfinishedReads: 0,
       });
     } catch (err) {
       const errorClass = err instanceof Error ? err.name : 'Error';
@@ -45,6 +46,7 @@ export class BookDockMetadataService {
       await this.repo.update(fileId, {
         status: 'error',
         errorMessage: err instanceof Error ? err.message : 'Metadata extraction failed',
+        unfinishedReads: 0,
       });
     }
   }

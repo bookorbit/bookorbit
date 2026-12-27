@@ -4,11 +4,10 @@ import { PDFDocument } from 'pdf-lib';
 import { BOOKORBIT_NS_PREFIX } from '../../../common/bookorbit-ns';
 import { sanitizeLogValue } from '../../../common/utils/log-sanitize.utils';
 import { splitPdfInfoList } from '../../../common/utils/pdf-info.utils';
-import { parsePdfFileInWorker } from './pdf-parse-worker-runner';
 import { pickSingleIsbn } from './isbn-detect';
 import { extractPdfCover } from './pdf-cover';
 import { readPdfIsbnHits } from './pdf-isbn-scan';
-import { extractPopplerPdfMetadata, type PopplerPdfMetadata } from './pdf-poppler-metadata';
+import { extractPopplerPdfMetadata, needsPdfPassword, type PdfSourceMetadata } from './pdf-poppler-metadata';
 import { extractXmpXml, parseXmp, type XmpParsed } from './pdf-xmp-reader';
 
 export interface PdfParsed {
@@ -43,12 +42,10 @@ export interface PdfParsed {
 }
 
 export interface PdfParseWarning {
-  code: 'buffered-large-pdf' | 'cover-extraction-failed' | 'encrypted-metadata-fallback-failed' | 'parse-failed';
+  code: 'cover-extraction-failed' | 'encrypted-metadata-fallback-failed' | 'parse-failed';
   absolutePath: string;
-  errorClass?: string;
-  errorMessage?: string;
-  sizeBytes?: number;
-  thresholdBytes?: number;
+  errorClass: string;
+  errorMessage: string;
 }
 
 export interface PdfParseOptions {
@@ -58,7 +55,8 @@ export interface PdfParseOptions {
   onWarning?: (warning: PdfParseWarning) => void;
 }
 
-export const PDF_BUFFER_WARNING_BYTES = 25 * 1024 * 1024;
+/** A PDF from this size up is read with poppler alone, because pdf-lib holds the whole file, and every object in it, in memory. */
+export const PDF_LIB_MAX_BYTES = 25 * 1024 * 1024;
 
 function clean(value: string | undefined): string | null {
   if (!value) return null;
@@ -72,66 +70,66 @@ function createWarning(code: PdfParseWarning['code'], absolutePath: string, erro
   return { code, absolutePath, errorClass, errorMessage };
 }
 
-function createLargeBufferWarning(absolutePath: string, sizeBytes: number): PdfParseWarning {
-  return {
-    code: 'buffered-large-pdf',
-    absolutePath,
-    sizeBytes,
-    thresholdBytes: PDF_BUFFER_WARNING_BYTES,
-  };
-}
-
 export async function parsePdfFile(absolutePath: string, options: PdfParseOptions = {}): Promise<PdfParsed | null> {
   try {
-    const fileStats = await stat(absolutePath);
-    if (fileStats.size >= PDF_BUFFER_WARNING_BYTES) {
-      options.onWarning?.(createLargeBufferWarning(absolutePath, fileStats.size));
-      const result = await parsePdfFileInWorker({
-        absolutePath,
-        extractCover: options.extractCover === true,
-        scanIsbn: options.scanIsbn !== false,
-      });
-      for (const warning of result.warnings) {
-        options.onWarning?.(warning);
-      }
-      return result.parsed;
-    }
-
-    const buf = await readFile(absolutePath);
-    return await parsePdfBuffer(absolutePath, buf, options);
+    const { size } = await stat(absolutePath);
+    const source = size < PDF_LIB_MAX_BYTES ? await readWithPdfLib(absolutePath, options) : await readLargePdf(absolutePath, options);
+    return await toPdfParsed(absolutePath, source, options);
   } catch (error) {
     options.onWarning?.(createWarning('parse-failed', absolutePath, error));
     return null;
   }
 }
 
-export async function parsePdfBuffer(absolutePath: string, buf: Buffer, options: PdfParseOptions = {}): Promise<PdfParsed | null> {
-  const doc = await PDFDocument.load(buf, { ignoreEncryption: true, updateMetadata: false });
-  const isEncrypted = doc.isEncrypted === true;
-  let popplerMetadata: PopplerPdfMetadata | null = null;
+async function readWithPdfLib(absolutePath: string, options: PdfParseOptions): Promise<PdfSourceMetadata> {
+  const doc = await PDFDocument.load(await readFile(absolutePath), { ignoreEncryption: true, updateMetadata: false });
+  if (doc.isEncrypted) return readEncrypted(absolutePath, doc.getPageCount(), options);
 
-  if (isEncrypted) {
-    try {
-      popplerMetadata = await extractPopplerPdfMetadata(absolutePath);
-    } catch (error) {
-      options.onWarning?.(createWarning('encrypted-metadata-fallback-failed', absolutePath, error));
-    }
+  return {
+    title: clean(doc.getTitle()),
+    author: clean(doc.getAuthor()),
+    subject: clean(doc.getSubject()),
+    keywords: clean(doc.getKeywords()),
+    creator: clean(doc.getCreator()),
+    producer: clean(doc.getProducer()),
+    pageCount: doc.getPageCount(),
+    xmpXml: extractXmpXml(doc),
+  };
+}
+
+/** With nothing known but, perhaps, how many pages there are. */
+function lockedPdf(absolutePath: string, pageCount: number | null, error: unknown, options: PdfParseOptions): PdfSourceMetadata {
+  options.onWarning?.(createWarning('encrypted-metadata-fallback-failed', absolutePath, error));
+  return { title: null, author: null, subject: null, keywords: null, creator: null, producer: null, pageCount, xmpXml: null };
+}
+
+async function readLargePdf(absolutePath: string, options: PdfParseOptions): Promise<PdfSourceMetadata> {
+  try {
+    return await extractPopplerPdfMetadata(absolutePath);
+  } catch (error) {
+    if (needsPdfPassword(error)) return lockedPdf(absolutePath, null, error, options);
+    throw error;
   }
+}
 
+/** pdf-lib reads an encrypted file's texts without decrypting them, so only its page count is of use. */
+async function readEncrypted(absolutePath: string, pageCount: number, options: PdfParseOptions): Promise<PdfSourceMetadata> {
+  try {
+    const source = await extractPopplerPdfMetadata(absolutePath);
+    return { ...source, pageCount: source.pageCount ?? pageCount };
+  } catch (error) {
+    return lockedPdf(absolutePath, pageCount, error, options);
+  }
+}
+
+async function toPdfParsed(absolutePath: string, source: PdfSourceMetadata, options: PdfParseOptions): Promise<PdfParsed> {
   // XMP is the authoritative source; Info Dictionary is fallback-only.
-  const xmpXml = popplerMetadata?.xmpXml ?? (isEncrypted ? null : extractXmpXml(doc));
-  const xmp: XmpParsed | null = xmpXml ? parseXmp(xmpXml) : null;
+  const xmp: XmpParsed | null = source.xmpXml ? parseXmp(source.xmpXml) : null;
   const hasXmp = xmp !== null;
 
-  const canTrustPdfLibInfo = !isEncrypted || popplerMetadata !== null;
-  const infoTitle = popplerMetadata ? popplerMetadata.title : canTrustPdfLibInfo ? clean(doc.getTitle()) : null;
-  const infoAuthorRaw = popplerMetadata ? popplerMetadata.author : canTrustPdfLibInfo ? clean(doc.getAuthor()) : null;
-  const infoCreator = popplerMetadata ? popplerMetadata.creator : canTrustPdfLibInfo ? clean(doc.getCreator()) : null;
-  const infoProducer = popplerMetadata ? popplerMetadata.producer : canTrustPdfLibInfo ? clean(doc.getProducer()) : null;
-  const infoSubject = popplerMetadata ? popplerMetadata.subject : canTrustPdfLibInfo ? clean(doc.getSubject()) : null;
-  const infoKeywords = splitPdfInfoList(popplerMetadata ? popplerMetadata.keywords : canTrustPdfLibInfo ? clean(doc.getKeywords()) : null);
-  const isBookorbitInfo = infoCreator === BOOKORBIT_NS_PREFIX;
-  const infoAuthors = splitPdfInfoList(infoAuthorRaw).map((name) => ({ name, sortName: null }));
+  const infoKeywords = splitPdfInfoList(source.keywords);
+  const isBookorbitInfo = source.creator === BOOKORBIT_NS_PREFIX;
+  const infoAuthors = splitPdfInfoList(source.author).map((name) => ({ name, sortName: null }));
 
   // With no ISBN in the XMP, the one ISBN the first and last pages print, if they print exactly one.
   const isbn =
@@ -139,7 +137,7 @@ export async function parsePdfBuffer(absolutePath: string, buf: Buffer, options:
       ? { isbn10: xmp.isbn10 ?? null, isbn13: xmp.isbn13 ?? null }
       : options.scanIsbn === false
         ? { isbn10: null, isbn13: null }
-        : pickSingleIsbn((await readPdfIsbnHits(absolutePath, popplerMetadata?.pageCount ?? doc.getPageCount())) ?? []);
+        : pickSingleIsbn((await readPdfIsbnHits(absolutePath, source.pageCount)) ?? []);
 
   let coverBuffer: Buffer | null = null;
   if (options.extractCover === true) {
@@ -151,11 +149,11 @@ export async function parsePdfBuffer(absolutePath: string, buf: Buffer, options:
   }
 
   return {
-    title: hasXmp ? xmp.title : infoTitle,
+    title: hasXmp ? xmp.title : source.title,
     subtitle: xmp?.subtitle ?? null,
     authors: hasXmp ? xmp.authors : infoAuthors,
-    description: hasXmp ? xmp.description : infoSubject,
-    publisher: hasXmp ? (xmp.publisher ?? null) : isBookorbitInfo ? infoProducer : null,
+    description: hasXmp ? xmp.description : source.subject,
+    publisher: hasXmp ? (xmp.publisher ?? null) : isBookorbitInfo ? source.producer : null,
     publishedDate: xmp?.publishedDate ?? null,
     publishedYear: xmp?.publishedYear ?? null,
     language: xmp?.language ?? null,
@@ -167,9 +165,7 @@ export async function parsePdfBuffer(absolutePath: string, buf: Buffer, options:
     seriesName: xmp?.seriesName ?? null,
     seriesIndex: xmp?.seriesIndex ?? null,
     rating: xmp?.rating ?? null,
-    pageCount: hasXmp
-      ? (xmp.pageCount ?? (xmp.pageCountCleared || isBookorbitInfo ? null : (popplerMetadata?.pageCount ?? doc.getPageCount())))
-      : (popplerMetadata?.pageCount ?? doc.getPageCount()),
+    pageCount: hasXmp ? (xmp.pageCount ?? (xmp.pageCountCleared || isBookorbitInfo ? null : source.pageCount)) : source.pageCount,
     googleBooksId: xmp?.googleBooksId ?? null,
     goodreadsId: xmp?.goodreadsId ?? null,
     amazonId: xmp?.amazonId ?? null,

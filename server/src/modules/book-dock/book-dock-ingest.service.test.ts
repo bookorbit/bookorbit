@@ -478,6 +478,7 @@ describe('BookDockIngestService', () => {
       fileSize: 6_675_220,
       unitDirectory: null,
       autoFinalizeSuppressed: true,
+      unfinishedReads: 0,
       ...overrides,
     });
 
@@ -525,7 +526,7 @@ describe('BookDockIngestService', () => {
 
       await (service as any).processMetadataJob(21);
 
-      expect(repo.update).toHaveBeenCalledWith(21, { status: 'extracting', holdReason: null });
+      expect(repo.update).toHaveBeenCalledWith(21, { status: 'extracting', holdReason: null, unfinishedReads: 1 });
       expect(metadataService.extractAndSave).toHaveBeenCalledWith(21, row.absolutePath, 'm4b', '/data/book-dock-covers');
     });
 
@@ -698,6 +699,60 @@ describe('BookDockIngestService', () => {
     });
   });
 
+  describe('a file the server does not survive reading', () => {
+    const dockRow = { id: 21, status: 'extracting', format: 'cbr', absolutePath: '/books/book-dock/huge.cbr', fileSize: 1, unfinishedReads: 0 };
+
+    async function process(service: BookDockIngestService): Promise<void> {
+      await (service as any).processMetadataJob(21);
+    }
+
+    it('counts the read before it starts, so a server that stops during it has left a trace', async () => {
+      const { service, repo, metadataService } = makeService();
+      repo.findById.mockResolvedValue({ ...dockRow, unfinishedReads: 1 });
+      metadataService.extractAndSave.mockImplementation(() => {
+        expect(repo.update).toHaveBeenCalledWith(21, { status: 'extracting', holdReason: null, unfinishedReads: 2 });
+        return Promise.resolve();
+      });
+
+      await process(service);
+
+      expect(metadataService.extractAndSave).toHaveBeenCalledTimes(1);
+    });
+
+    it('still reads it after two starts that never finished', async () => {
+      const { service, repo, metadataService } = makeService();
+      repo.findById.mockResolvedValue({ ...dockRow, unfinishedReads: 2 });
+
+      await process(service);
+
+      expect(metadataService.extractAndSave).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails it unread after the third, and tells whoever is waiting on it', async () => {
+      const { service, repo, metadataService, events, gateway } = makeService();
+      repo.findById.mockResolvedValue({ ...dockRow, unfinishedReads: 3 });
+
+      await process(service);
+
+      expect(metadataService.extractAndSave).not.toHaveBeenCalled();
+      expect(repo.update).toHaveBeenCalledTimes(1);
+      expect(repo.update).toHaveBeenCalledWith(21, { status: 'error', errorMessage: expect.stringContaining('memory') });
+      expect(gateway.emitChanged).toHaveBeenCalled();
+      expect(events.emit).toHaveBeenCalledWith('book-dock.file.ingested', 21);
+    });
+
+    it('leaves it alone when the folder is scanned again', async () => {
+      const { service, repo } = makeService();
+      repo.findByAbsolutePath.mockResolvedValue({ ...dockRow, status: 'error', unfinishedReads: 3 });
+      const extractSpy = vi.spyOn(service as any, 'extractMetadataAsync');
+
+      await service.ingestFromWatchedFolder(dockRow.absolutePath);
+
+      expect((service as any).metadataQueue.isIdle()).toBe(true);
+      expect(extractSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe('retryFetch', () => {
     it('ignores missing, non-error, or formatless rows', async () => {
       const { service, repo } = makeService();
@@ -721,7 +776,7 @@ describe('BookDockIngestService', () => {
 
       await service.retryFetch(3);
 
-      expect(repo.update).toHaveBeenCalledWith(3, { status: 'pending', errorMessage: null });
+      expect(repo.update).toHaveBeenCalledWith(3, { status: 'pending', errorMessage: null, unfinishedReads: 0 });
       expect(extractSpy).toHaveBeenCalledWith(3, 'epub', { primary: 3, secondary: 3 });
     });
   });
@@ -743,7 +798,7 @@ describe('BookDockIngestService', () => {
       await expect(service.refetchMetadata(4)).resolves.toBe(true);
       await (service as any).metadataQueue.waitForIdle();
 
-      expect(repo.update).toHaveBeenCalledWith(4, { status: 'pending', errorMessage: null });
+      expect(repo.update).toHaveBeenCalledWith(4, { status: 'pending', errorMessage: null, unfinishedReads: 0 });
       expect(autoFetchSpy).toHaveBeenCalledWith(4, true);
       expect((service as any).forcedAutoFetchFileIds.has(4)).toBe(false);
     });
@@ -770,6 +825,7 @@ describe('BookDockIngestService', () => {
         format: 'epub',
         absolutePath: '/bucket/7.epub',
         errorMessage: null,
+        unfinishedReads: 3,
       };
       repo.findById.mockResolvedValue(dockRow);
       repo.update.mockResolvedValue(dockRow);
@@ -777,8 +833,8 @@ describe('BookDockIngestService', () => {
 
       await expect(service.refetchMetadata(7)).resolves.toBe(false);
 
-      expect(repo.update).toHaveBeenNthCalledWith(1, 7, { status: 'pending', errorMessage: null });
-      expect(repo.update).toHaveBeenNthCalledWith(2, 7, { status: 'ready', errorMessage: null });
+      expect(repo.update).toHaveBeenNthCalledWith(1, 7, { status: 'pending', errorMessage: null, unfinishedReads: 0 });
+      expect(repo.update).toHaveBeenNthCalledWith(2, 7, { status: 'ready', errorMessage: null, unfinishedReads: 3 });
       expect((service as any).forcedAutoFetchFileIds.has(7)).toBe(false);
     });
   });
@@ -1454,14 +1510,14 @@ describe('BookDockIngestService', () => {
     const { service, repo, metadataService, events } = makeService();
     const autoFetchSpy = vi.spyOn(service as any, 'autoFetchMetadataAsync').mockResolvedValue(undefined);
     const emitSummarySpy = vi.spyOn(service as any, 'emitChange').mockReturnValue(undefined);
-    repo.findById.mockResolvedValue({ id: 12, status: 'pending', format: 'epub', absolutePath: '/bucket/12.epub' });
+    repo.findById.mockResolvedValue({ id: 12, status: 'pending', format: 'epub', absolutePath: '/bucket/12.epub', unfinishedReads: 0 });
 
     (service as any).extractMetadataAsync(12, 'epub');
     await (service as any).metadataQueue.waitForIdle();
 
     expect(metadataService.extractAndSave).toHaveBeenCalledWith(12, '/bucket/12.epub', 'epub', '/data/book-dock-covers');
     expect(autoFetchSpy).toHaveBeenCalledWith(12, false);
-    expect(repo.update).toHaveBeenCalledWith(12, { status: 'extracting', holdReason: null });
+    expect(repo.update).toHaveBeenCalledWith(12, { status: 'extracting', holdReason: null, unfinishedReads: 1 });
     expect(emitSummarySpy).toHaveBeenCalledTimes(2);
     expect(events.emit).toHaveBeenCalledWith('book-dock.file.ingested', 12);
   });

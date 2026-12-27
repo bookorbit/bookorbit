@@ -1,11 +1,10 @@
-import { readFile } from 'fs/promises';
 import { XMLParser } from 'fast-xml-parser';
 import { parseSeriesIndex } from '@bookorbit/types';
 
 import { BOOKORBIT_NS_PREFIX } from '../../../common/bookorbit-ns';
 import { canonicalIsbn13 } from '../../../common/text-match/isbn-normalize';
-import { decodeFb2Document } from '../../../common/utils/fb2-encoding.utils';
 import { parsePublishedDateKey } from '../../../common/utils/published-date.utils';
+import { Fb2Document } from './fb2-document';
 import { findIsbnInText, type IsbnHit, markupToScanText, mergeIsbnHits, pickSingleIsbn } from './isbn-detect';
 
 // Characters of body markup read from each end; the copyright notice sits at the start or the end.
@@ -151,33 +150,39 @@ function parseCustomInfo(description: Record<string, unknown> | undefined): Part
   return custom;
 }
 
-/** Every ISBN printed at the start and end of an FB2 body. Embedded `<binary>` images are never read. */
-export function collectFb2IsbnHits(xml: string): IsbnHit[] {
-  const bodyStart = xml.search(/<body[\s>]/);
-  if (bodyStart < 0) return [];
-  const binaryStart = xml.indexOf('<binary', bodyStart);
-  const body = xml.slice(bodyStart, binaryStart < 0 ? xml.length : binaryStart);
-  const passages = body.length <= BODY_WINDOW_FRONT + BODY_WINDOW_BACK ? [body] : [body.slice(0, BODY_WINDOW_FRONT), body.slice(-BODY_WINDOW_BACK)];
+/** Every ISBN printed at the start and end of the body that follows. Embedded `<binary>` images are never read. */
+async function collectBodyIsbnHits(document: Fb2Document): Promise<IsbnHit[]> {
+  if ((await document.passTo(/<body[\s>]/)) === null) return [];
+
+  let length = 0;
+  let front = '';
+  let back = '';
+  await document.passTo(/<binary/, (text) => {
+    length += text.length;
+    if (front.length < BODY_WINDOW_FRONT + BODY_WINDOW_BACK) front += text;
+    back = (back + text).slice(-BODY_WINDOW_BACK);
+  });
+  const passages = length <= BODY_WINDOW_FRONT + BODY_WINDOW_BACK ? [front] : [front.slice(0, BODY_WINDOW_FRONT), back];
   return mergeIsbnHits(passages.map((passage) => findIsbnInText(markupToScanText(passage))));
 }
 
 /** Every ISBN printed at the start and end of an FB2 file's body, or null when the file cannot be read. */
 export async function readFb2IsbnHits(absolutePath: string): Promise<IsbnHit[] | null> {
   try {
-    return collectFb2IsbnHits(decodeFb2Document(await readFile(absolutePath)).text);
+    return await Fb2Document.read(absolutePath, collectBodyIsbnHits);
   } catch {
     return null;
   }
 }
 
 /** The description's ISBNs; with no usable one, the one ISBN the body prints, if exactly one. */
-function isbnFields(
+async function isbnFields(
   publishInfoIsbn: string | null,
   custom: Partial<Record<Fb2CustomInfoField, string>>,
-  xml: string,
-): Pick<Fb2Metadata, 'isbn13' | 'custom'> {
+  document: Fb2Document,
+): Promise<Pick<Fb2Metadata, 'isbn13' | 'custom'>> {
   if (canonicalIsbn13(publishInfoIsbn) || canonicalIsbn13(custom.isbn10)) return { isbn13: publishInfoIsbn, custom };
-  const found = pickSingleIsbn(collectFb2IsbnHits(xml));
+  const found = pickSingleIsbn(await collectBodyIsbnHits(document));
   return {
     isbn13: found.isbn13 ?? publishInfoIsbn,
     custom: found.isbn10 ? { ...custom, isbn10: found.isbn10 } : custom,
@@ -186,97 +191,98 @@ function isbnFields(
 
 export async function parseFb2File(absolutePath: string): Promise<Fb2Metadata | null> {
   try {
-    // FB2 is commonly published in windows-1251 or koi8-r, so honour the
-    // encoding declared in the file instead of assuming UTF-8.
-    const { text: xml } = decodeFb2Document(await readFile(absolutePath));
-    const doc = parser.parse(xml) as Record<string, unknown>;
-
-    const fb = (doc['FictionBook'] ?? doc['fictionbook']) as Record<string, unknown> | undefined;
-    if (!fb) return null;
-
-    const description = fb['description'] as Record<string, unknown> | undefined;
-    const titleInfo = description?.['title-info'] as Record<string, unknown> | undefined;
-    if (!titleInfo) return null;
-
-    const title = text(titleInfo['book-title']);
-
-    // Authors: each <author> has <first-name>, <middle-name>, <last-name>, <nickname>
-    const authors: { name: string; sortName: string | null }[] = [];
-    for (const a of toArray(titleInfo['author'])) {
-      const ao = a as Record<string, unknown>;
-      const parts = [text(ao['first-name']), text(ao['middle-name']), text(ao['last-name'])].filter(Boolean);
-      if (parts.length > 0) {
-        const name = parts.join(' ');
-        const last = text(ao['last-name']);
-        const first = text(ao['first-name']);
-        const sortName = last && first ? `${last}, ${first}` : null;
-        authors.push({ name, sortName });
-      } else {
-        const nick = text(ao['nickname']);
-        if (nick) authors.push({ name: nick, sortName: null });
-      }
-    }
-
-    // Genres
-    const genres = toArray(titleInfo['genre'])
-      .map((g) => text(g))
-      .filter((g): g is string => g !== null);
-
-    // Language
-    const language = text(titleInfo['lang']);
-
-    // Series: <sequence name="..." number="..."/>
-    let seriesName: string | null = null;
-    let seriesIndex: string | null = null;
-    const seqRaw = titleInfo['sequence'];
-    if (seqRaw != null) {
-      const seq = (Array.isArray(seqRaw) ? seqRaw[0] : seqRaw) as Record<string, unknown>;
-      seriesName = text(seq['@_name']);
-      const num = seq['@_number'];
-      if (typeof num === 'string' || typeof num === 'number') {
-        seriesIndex = parseSeriesIndex(String(num));
-      }
-    }
-
-    // <publish-info> usually carries only a year, so a full date in
-    // <title-info> wins when it is available.
-    const publishInfo = description?.['publish-info'] as Record<string, unknown> | undefined;
-    const titleInfoDate = titleInfo['date'];
-    const publishInfoYear = publishInfo?.['year'];
-    const publishedDate = parseFb2DateNode(titleInfoDate) ?? parseFb2DateNode(publishInfoYear);
-    const publishedYear = parseFb2YearNode(publishInfoYear) ?? parseFb2YearNode(titleInfoDate);
-
-    // Annotation (description)
-    let annotationDescription: string | null = null;
-    const annotRaw = titleInfo['annotation'];
-    if (annotRaw != null) {
-      const annotStr = annotRaw != null ? extractAnnotationText(annotRaw) : null;
-      if (annotStr) annotationDescription = stripHtml(annotStr) || null;
-    }
-
-    const keywords = text(titleInfo['keywords']);
-    const tags = keywords
-      ? keywords
-          .split(',')
-          .map((tag) => tag.trim())
-          .filter(Boolean)
-      : [];
-
-    return {
-      title,
-      description: annotationDescription,
-      language,
-      publishedDate,
-      publishedYear,
-      seriesName,
-      seriesIndex,
-      authors,
-      genres,
-      tags,
-      publisher: text(publishInfo?.['publisher']),
-      ...isbnFields(text(publishInfo?.['isbn']), parseCustomInfo(description), xml),
-    };
+    return await Fb2Document.read(absolutePath, parseFb2Document);
   } catch {
     return null;
   }
+}
+
+async function parseFb2Document(document: Fb2Document): Promise<Fb2Metadata | null> {
+  const doc = parser.parse(await document.readHead()) as Record<string, unknown>;
+
+  const fb = (doc['FictionBook'] ?? doc['fictionbook']) as Record<string, unknown> | undefined;
+  if (!fb) return null;
+
+  const description = fb['description'] as Record<string, unknown> | undefined;
+  const titleInfo = description?.['title-info'] as Record<string, unknown> | undefined;
+  if (!titleInfo) return null;
+
+  const title = text(titleInfo['book-title']);
+
+  // Authors: each <author> has <first-name>, <middle-name>, <last-name>, <nickname>
+  const authors: { name: string; sortName: string | null }[] = [];
+  for (const a of toArray(titleInfo['author'])) {
+    const ao = a as Record<string, unknown>;
+    const parts = [text(ao['first-name']), text(ao['middle-name']), text(ao['last-name'])].filter(Boolean);
+    if (parts.length > 0) {
+      const name = parts.join(' ');
+      const last = text(ao['last-name']);
+      const first = text(ao['first-name']);
+      const sortName = last && first ? `${last}, ${first}` : null;
+      authors.push({ name, sortName });
+    } else {
+      const nick = text(ao['nickname']);
+      if (nick) authors.push({ name: nick, sortName: null });
+    }
+  }
+
+  // Genres
+  const genres = toArray(titleInfo['genre'])
+    .map((g) => text(g))
+    .filter((g): g is string => g !== null);
+
+  // Language
+  const language = text(titleInfo['lang']);
+
+  // Series: <sequence name="..." number="..."/>
+  let seriesName: string | null = null;
+  let seriesIndex: string | null = null;
+  const seqRaw = titleInfo['sequence'];
+  if (seqRaw != null) {
+    const seq = (Array.isArray(seqRaw) ? seqRaw[0] : seqRaw) as Record<string, unknown>;
+    seriesName = text(seq['@_name']);
+    const num = seq['@_number'];
+    if (typeof num === 'string' || typeof num === 'number') {
+      seriesIndex = parseSeriesIndex(String(num));
+    }
+  }
+
+  // <publish-info> usually carries only a year, so a full date in
+  // <title-info> wins when it is available.
+  const publishInfo = description?.['publish-info'] as Record<string, unknown> | undefined;
+  const titleInfoDate = titleInfo['date'];
+  const publishInfoYear = publishInfo?.['year'];
+  const publishedDate = parseFb2DateNode(titleInfoDate) ?? parseFb2DateNode(publishInfoYear);
+  const publishedYear = parseFb2YearNode(publishInfoYear) ?? parseFb2YearNode(titleInfoDate);
+
+  // Annotation (description)
+  let annotationDescription: string | null = null;
+  const annotRaw = titleInfo['annotation'];
+  if (annotRaw != null) {
+    const annotStr = annotRaw != null ? extractAnnotationText(annotRaw) : null;
+    if (annotStr) annotationDescription = stripHtml(annotStr) || null;
+  }
+
+  const keywords = text(titleInfo['keywords']);
+  const tags = keywords
+    ? keywords
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter(Boolean)
+    : [];
+
+  return {
+    title,
+    description: annotationDescription,
+    language,
+    publishedDate,
+    publishedYear,
+    seriesName,
+    seriesIndex,
+    authors,
+    genres,
+    tags,
+    publisher: text(publishInfo?.['publisher']),
+    ...(await isbnFields(text(publishInfo?.['isbn']), parseCustomInfo(description), document)),
+  };
 }

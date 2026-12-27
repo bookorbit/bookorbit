@@ -4782,12 +4782,6 @@ export class BookService {
 
   private logPdfFileMetadataWarning(warning: PdfParseWarning): void {
     const pathValue = sanitizeLogValue(warning.absolutePath);
-    if (warning.code === 'buffered-large-pdf') {
-      this.logger.warn(
-        `[book.file_metadata_pdf] [end] path="${pathValue}" code=${warning.code} sizeBytes=${warning.sizeBytes ?? 0} thresholdBytes=${warning.thresholdBytes ?? 0} - large pdf buffered in memory`,
-      );
-      return;
-    }
     const errorMessage = sanitizeLogValue(warning.errorMessage);
     this.logger.warn(
       `[book.file_metadata_pdf] [fail] path="${pathValue}" code=${warning.code} errorClass=${warning.errorClass} error="${errorMessage}" - pdf file metadata warning emitted`,

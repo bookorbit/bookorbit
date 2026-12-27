@@ -1,65 +1,45 @@
-vi.mock('fs/promises', () => ({ readFile: vi.fn() }));
-vi.mock('node-unrar-js', () => ({ createExtractorFromData: vi.fn() }));
+import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
-import { readFile } from 'fs/promises';
-import { createExtractorFromData } from 'node-unrar-js';
-
+import { buildRar } from '../../../common/test-utils/archive-fixtures';
 import { extractCbrCover } from './cover-cbr';
 
-const mockReadFile = readFile as MockedFunction<typeof readFile>;
-const mockCreateExtractor = createExtractorFromData as MockedFunction<typeof createExtractorFromData>;
-
 describe('extractCbrCover', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mockReadFile.mockResolvedValue(Buffer.from('rar-bytes') as unknown as Awaited<ReturnType<typeof readFile>>);
+  let workspace: string;
+
+  beforeEach(async () => {
+    workspace = await mkdtemp(join(tmpdir(), 'bookorbit-cover-cbr-'));
   });
 
-  it('picks naturally-sorted first visible image and extracts only that file', async () => {
-    mockCreateExtractor
-      .mockResolvedValueOnce({
-        getFileList: () => ({
-          fileHeaders: [
-            { name: '10.jpg', flags: { directory: false } },
-            { name: '2.jpg', flags: { directory: false } },
-            { name: '.hidden.jpg', flags: { directory: false } },
-          ],
-        }),
-      } as any)
-      .mockResolvedValueOnce({
-        extract: () => ({ files: [{ fileHeader: { flags: { directory: false } }, extraction: Uint8Array.from([7, 7, 7]) }] }),
-      } as any);
+  afterEach(async () => {
+    await rm(workspace, { recursive: true, force: true });
+  });
 
-    await expect(extractCbrCover('/book.cbr')).resolves.toEqual(Buffer.from([7, 7, 7]));
+  /** Every file holds its own name, so a cover says which page it came from. */
+  async function coverOf(names: string[]): Promise<string | undefined> {
+    const path = join(workspace, 'book.cbr');
+    await writeFile(path, buildRar(names.map((name) => ({ name, data: name }))));
+    return (await extractCbrCover(path))?.toString();
+  }
+
+  it('picks the naturally-sorted first visible image', async () => {
+    expect(await coverOf(['10.jpg', '2.jpg', '.hidden.jpg', '__MACOSX/._1.jpg', 'ComicInfo.xml'])).toBe('2.jpg');
   });
 
   it('chooses a complete base filename before a filename that extends its stem', async () => {
-    const extract = vi.fn(() => ({ files: [{ fileHeader: { flags: { directory: false } }, extraction: Uint8Array.from([1]) }] }));
-    mockCreateExtractor
-      .mockResolvedValueOnce({
-        getFileList: () => ({
-          fileHeaders: [
-            { name: 'IMG_0004_Seite_001_1L.jpg', flags: { directory: false } },
-            { name: 'IMG.jpg', flags: { directory: false } },
-          ],
-        }),
-      } as any)
-      .mockResolvedValueOnce({ extract } as any);
-
-    await expect(extractCbrCover('/book.cbr')).resolves.toEqual(Buffer.from([1]));
-    expect(extract).toHaveBeenCalledWith({ files: ['IMG.jpg'] });
+    expect(await coverOf(['IMG_0004_Seite_001_1L.jpg', 'IMG.jpg'])).toBe('IMG.jpg');
   });
 
-  it('returns null when archive has no visible image files', async () => {
-    mockCreateExtractor.mockResolvedValue({
-      getFileList: () => ({ fileHeaders: [{ name: 'notes.txt', flags: { directory: false } }] }),
-    } as any);
-
-    await expect(extractCbrCover('/book.cbr')).resolves.toBeNull();
+  it('returns null when the archive has no visible image', async () => {
+    expect(await coverOf(['notes.txt', '.hidden.jpg'])).toBeUndefined();
   });
 
-  it('returns null when extraction errors', async () => {
-    mockCreateExtractor.mockRejectedValue(new Error('bad rar'));
-    await expect(extractCbrCover('/book.cbr')).resolves.toBeNull();
+  it('returns null for a file that is not a RAR, or is missing', async () => {
+    const path = join(workspace, 'broken.cbr');
+    await writeFile(path, 'not an archive');
+
+    await expect(extractCbrCover(path)).resolves.toBeNull();
+    await expect(extractCbrCover(join(workspace, 'missing.cbr'))).resolves.toBeNull();
   });
 });

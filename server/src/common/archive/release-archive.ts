@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, normalize, resolve, sep } from 'path';
 import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 
+import { withRarExtractor, type RarExtractor } from '../rar';
 import { createSevenZipTempId, getSevenZip } from '../sevenzip';
 
 /**
@@ -192,11 +193,14 @@ function meterBytes(budget: ArchiveBudget): Transform {
 }
 
 async function extractRar(archivePath: string, targetDirectory: string, budget: ArchiveBudget): Promise<void> {
-  const { createExtractorFromFile } = await import('node-unrar-js');
-  const extractor = await createExtractorFromFile({ filepath: archivePath, targetPath: targetDirectory }).catch(() => {
-    throw new ReleaseArchiveError('That RAR file could not be read');
+  await withRarExtractor({ filepath: archivePath, targetPath: targetDirectory }, (extractor) =>
+    extractRarEntries(extractor, targetDirectory, budget),
+  ).catch((error: unknown) => {
+    throw error instanceof ReleaseArchiveError ? error : new ReleaseArchiveError('That RAR file could not be read');
   });
+}
 
+function extractRarEntries(extractor: RarExtractor, targetDirectory: string, budget: ArchiveBudget): void {
   // Opening succeeds on any readable file; it is reading the header that rejects a non-RAR, and
   // the library's own wording ("File is not RAR archive") is not what an operator should be shown.
   const list = (() => {

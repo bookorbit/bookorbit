@@ -40,4 +40,28 @@ Pages:           unknown
       pageCount: null,
     });
   });
+
+  it('keeps a text that runs over several lines, and what looks like a field in it', () => {
+    const parsed = parsePdfInfoOutput(
+      [
+        'Title:           One',
+        'Two',
+        'Subject:         First\r',
+        '',
+        'Author: not a field',
+        'Author:          Someone',
+        'Custom Metadata: no',
+        'Pages:           3',
+      ].join('\n'),
+    );
+
+    expect(parsed).toMatchObject({ title: 'One\nTwo', subject: 'First\r\n\nAuthor: not a field', author: 'Someone', pageCount: 3 });
+  });
+
+  it('does not take the title of the standard a PDF/X file follows for its own', () => {
+    const block = 'PDF subtype:    PDF/X-3:2002\n    Title:         ISO 15930 - Electronic document file format\n';
+
+    expect(parsePdfInfoOutput(`Title:           Why\nPages:           35\n${block}`)).toMatchObject({ title: 'Why', pageCount: 35 });
+    expect(parsePdfInfoOutput(`Pages:           35\n${block}`).title).toBeNull();
+  });
 });

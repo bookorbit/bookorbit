@@ -1,80 +1,45 @@
-vi.mock('fs/promises', () => ({ readFile: vi.fn() }));
-vi.mock('../../../common/sevenzip', () => ({ getSevenZip: vi.fn(), createSevenZipTempId: (prefix: string) => `${prefix}_test` }));
+import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
-import { readFile } from 'fs/promises';
-
-import { getSevenZip } from '../../../common/sevenzip';
+import { buildSevenZip } from '../../../common/test-utils/archive-fixtures';
 import { extractCb7Cover } from './cover-cb7';
 
-const mockReadFile = readFile as MockedFunction<typeof readFile>;
-const mockGetSevenZip = getSevenZip as MockedFunction<typeof getSevenZip>;
-
 describe('extractCb7Cover', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mockReadFile.mockResolvedValue(Buffer.from('7z') as unknown as Awaited<ReturnType<typeof readFile>>);
+  let workspace: string;
+
+  beforeEach(async () => {
+    workspace = await mkdtemp(join(tmpdir(), 'bookorbit-cover-cb7-'));
   });
 
-  it('extracts first natural-sorted image and cleans wasm VFS artifacts', async () => {
-    const fsApi = {
-      open: vi.fn().mockReturnValue(1),
-      write: vi.fn(),
-      close: vi.fn(),
-      mkdir: vi.fn(),
-      readdir: vi.fn().mockReturnValue(['.', '..', '10.jpg', '2.jpg']),
-      readFile: vi.fn().mockReturnValue(Uint8Array.from([1, 2, 3])),
-      unlink: vi.fn(),
-      rmdir: vi.fn(),
-    };
-
-    mockGetSevenZip.mockResolvedValue({ FS: fsApi, callMain: vi.fn() } as any);
-
-    await expect(extractCb7Cover('/book.cb7')).resolves.toEqual(Buffer.from([1, 2, 3]));
-    expect(fsApi.unlink).toHaveBeenCalled();
-    expect(fsApi.rmdir).toHaveBeenCalled();
+  afterEach(async () => {
+    await rm(workspace, { recursive: true, force: true });
   });
 
-  it('returns null when extracted folder has no image files', async () => {
-    const fsApi = {
-      open: vi.fn().mockReturnValue(1),
-      write: vi.fn(),
-      close: vi.fn(),
-      mkdir: vi.fn(),
-      readdir: vi.fn().mockReturnValue(['.', '..', 'notes.txt']),
-      readFile: vi.fn(),
-      unlink: vi.fn(),
-      rmdir: vi.fn(),
-    };
+  /** Every file holds its own name, so a cover says which page it came from. */
+  async function coverOf(names: string[]): Promise<string | undefined> {
+    const path = join(workspace, 'book.cb7');
+    await writeFile(path, await buildSevenZip(Object.fromEntries(names.map((name) => [name, name]))));
+    return (await extractCb7Cover(path))?.toString();
+  }
 
-    mockGetSevenZip.mockResolvedValue({ FS: fsApi, callMain: vi.fn() } as any);
-
-    await expect(extractCb7Cover('/book.cb7')).resolves.toBeNull();
+  it('picks the naturally-sorted first visible image', async () => {
+    expect(await coverOf(['10.jpg', '2.jpg', '.hidden.jpg', '__MACOSX/._1.jpg', 'ComicInfo.xml'])).toBe('2.jpg');
   });
 
-  it('returns null on extraction failures', async () => {
-    mockGetSevenZip.mockRejectedValue(new Error('7z unavailable'));
-    await expect(extractCb7Cover('/book.cb7')).resolves.toBeNull();
+  it('orders by file name before folder, as the reader does', async () => {
+    expect(await coverOf(['a/2.jpg', 'b/1.jpg', 'c/1.jpg'])).toBe('b/1.jpg');
   });
 
-  it('cleans up VFS artifacts even when extraction command throws', async () => {
-    const fsApi = {
-      open: vi.fn().mockReturnValue(1),
-      write: vi.fn(),
-      close: vi.fn(),
-      mkdir: vi.fn(),
-      readdir: vi.fn().mockReturnValue(['.', '..']),
-      readFile: vi.fn(),
-      unlink: vi.fn(),
-      rmdir: vi.fn(),
-    };
-    const callMain = vi.fn().mockImplementation(() => {
-      throw new Error('extract failed');
-    });
+  it('returns null when the archive has no image', async () => {
+    expect(await coverOf(['notes.txt'])).toBeUndefined();
+  });
 
-    mockGetSevenZip.mockResolvedValue({ FS: fsApi, callMain } as any);
+  it('returns null for a file that is not a 7z, or is missing', async () => {
+    const path = join(workspace, 'broken.cb7');
+    await writeFile(path, 'not an archive');
 
-    await expect(extractCb7Cover('/book.cb7')).resolves.toBeNull();
-    expect(fsApi.rmdir).toHaveBeenCalled();
-    expect(fsApi.unlink).toHaveBeenCalled();
+    await expect(extractCb7Cover(path)).resolves.toBeNull();
+    await expect(extractCb7Cover(join(workspace, 'missing.cb7'))).resolves.toBeNull();
   });
 });

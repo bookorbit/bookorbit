@@ -7044,24 +7044,9 @@ describe('BookService', () => {
         (
           _path: string,
           options: {
-            onWarning: (warning: {
-              code: string;
-              updatedAt: Date;
-              absolutePath: string;
-              sizeBytes?: number;
-              thresholdBytes?: number;
-              errorClass?: string;
-              errorMessage?: string;
-            }) => void;
+            onWarning: (warning: { code: string; updatedAt: Date; absolutePath: string; errorClass?: string; errorMessage?: string }) => void;
           },
         ) => {
-          options.onWarning({
-            code: 'buffered-large-pdf',
-            updatedAt: new Date('2026-01-01'),
-            absolutePath: '/books/doc.pdf',
-            sizeBytes: 100,
-            thresholdBytes: 10,
-          });
           options.onWarning({
             code: 'parse-warning',
             updatedAt: new Date('2026-01-01'),

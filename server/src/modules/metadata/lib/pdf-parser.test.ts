@@ -18,12 +18,9 @@ vi.mock('./pdf-cover', () => ({
   extractPdfCover: vi.fn(),
 }));
 
-vi.mock('./pdf-poppler-metadata', () => ({
+vi.mock('./pdf-poppler-metadata', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./pdf-poppler-metadata')>()),
   extractPopplerPdfMetadata: vi.fn(),
-}));
-
-vi.mock('./pdf-parse-worker-runner', () => ({
-  parsePdfFileInWorker: vi.fn(),
 }));
 
 vi.mock('./pdf-isbn-scan', () => ({
@@ -35,9 +32,8 @@ import type { MockedFunction } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 
 import { extractPdfCover } from './pdf-cover';
-import { extractPopplerPdfMetadata } from './pdf-poppler-metadata';
-import { parsePdfFile, PDF_BUFFER_WARNING_BYTES, type PdfParsed } from './pdf-parser';
-import { parsePdfFileInWorker } from './pdf-parse-worker-runner';
+import { extractPopplerPdfMetadata, type PdfSourceMetadata } from './pdf-poppler-metadata';
+import { parsePdfFile, PDF_LIB_MAX_BYTES } from './pdf-parser';
 import { readPdfIsbnHits } from './pdf-isbn-scan';
 import { extractXmpXml, parseXmp } from './pdf-xmp-reader';
 
@@ -48,7 +44,6 @@ const mockExtractXmpXml = extractXmpXml as MockedFunction<typeof extractXmpXml>;
 const mockParseXmp = parseXmp as MockedFunction<typeof parseXmp>;
 const mockExtractPdfCover = extractPdfCover as MockedFunction<typeof extractPdfCover>;
 const mockExtractPopplerPdfMetadata = extractPopplerPdfMetadata as MockedFunction<typeof extractPopplerPdfMetadata>;
-const mockParsePdfFileInWorker = parsePdfFileInWorker as MockedFunction<typeof parsePdfFileInWorker>;
 const mockReadPdfIsbnHits = readPdfIsbnHits as MockedFunction<typeof readPdfIsbnHits>;
 
 function labeledHit(value: string) {
@@ -68,35 +63,16 @@ function makePdfDoc(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-function makeParsed(overrides: Partial<PdfParsed> = {}): PdfParsed {
+function makeSource(overrides: Partial<PdfSourceMetadata> = {}): PdfSourceMetadata {
   return {
-    title: 'Worker Title',
-    subtitle: null,
-    authors: [{ name: 'Worker Author', sortName: null }],
-    description: null,
-    publisher: null,
-    publishedYear: null,
-    language: null,
-    genres: [],
-    tags: [],
-    isbn10: null,
-    isbn13: null,
-    seriesName: null,
-    seriesIndex: null,
-    rating: null,
+    title: 'Large Title',
+    author: 'Large Author',
+    subject: null,
+    keywords: null,
+    creator: null,
+    producer: null,
     pageCount: 100,
-    googleBooksId: null,
-    goodreadsId: null,
-    amazonId: null,
-    hardcoverId: null,
-    hardcoverEditionId: null,
-    openLibraryId: null,
-    ranobedbId: null,
-    koboId: null,
-    lubimyczytacId: null,
-    aladinId: null,
-    itunesId: null,
-    coverBuffer: null,
+    xmpXml: null,
     ...overrides,
   };
 }
@@ -105,14 +81,13 @@ describe('parsePdfFile', () => {
   beforeEach(() => {
     vi.resetAllMocks();
 
-    mockStat.mockResolvedValue({ size: PDF_BUFFER_WARNING_BYTES - 1 } as never);
+    mockStat.mockResolvedValue({ size: PDF_LIB_MAX_BYTES - 1 } as never);
     mockReadFile.mockResolvedValue(Buffer.from('%PDF-1.7') as never);
     mockPdfLoad.mockResolvedValue(makePdfDoc() as never);
     mockExtractXmpXml.mockReturnValue(null);
     mockParseXmp.mockReturnValue(null);
     mockExtractPdfCover.mockResolvedValue(Buffer.from([0xff, 0xd8, 0xff]));
-    mockExtractPopplerPdfMetadata.mockResolvedValue(null);
-    mockParsePdfFileInWorker.mockResolvedValue({ parsed: makeParsed(), warnings: [] });
+    mockExtractPopplerPdfMetadata.mockResolvedValue(makeSource());
     mockReadPdfIsbnHits.mockResolvedValue([]);
   });
 
@@ -142,14 +117,6 @@ describe('parsePdfFile', () => {
     mockParseXmp.mockReturnValue({ authors: [], genres: [], tags: [], isbn10: null, isbn13: '9781635766264' } as never);
     expect(await parsePdfFile('/books/test.pdf', { scanIsbn: false })).toMatchObject({ isbn13: '9781635766264' });
     expect(mockReadPdfIsbnHits).not.toHaveBeenCalled();
-  });
-
-  it('passes the choice not to read the pages on to the worker of a large PDF', async () => {
-    mockStat.mockResolvedValue({ size: PDF_BUFFER_WARNING_BYTES } as never);
-
-    await parsePdfFile('/books/large.pdf', { scanIsbn: false });
-
-    expect(mockParsePdfFileInWorker).toHaveBeenCalledWith({ absolutePath: '/books/large.pdf', extractCover: false, scanIsbn: false });
   });
 
   it('fills no ISBN when the pages print several', async () => {
@@ -380,77 +347,54 @@ describe('parsePdfFile', () => {
     );
   });
 
-  it('emits a warning when a large PDF must be buffered in memory', async () => {
-    mockStat.mockResolvedValue({ size: PDF_BUFFER_WARNING_BYTES } as never);
-    const onWarning = vi.fn();
+  describe('a PDF too large to hold in memory', () => {
+    beforeEach(() => mockStat.mockResolvedValue({ size: PDF_LIB_MAX_BYTES } as never));
 
-    const parsed = await parsePdfFile('/books/large.pdf', { onWarning });
+    it('is described by poppler and never loaded', async () => {
+      mockReadPdfIsbnHits.mockResolvedValue([labeledHit('9780306406157')]);
 
-    expect(parsed).toEqual(expect.objectContaining({ title: 'Worker Title' }));
-    expect(onWarning).toHaveBeenCalledWith(
-      expect.objectContaining({
-        code: 'buffered-large-pdf',
-        absolutePath: '/books/large.pdf',
-        sizeBytes: PDF_BUFFER_WARNING_BYTES,
-        thresholdBytes: PDF_BUFFER_WARNING_BYTES,
-      }),
-    );
-    expect(mockParsePdfFileInWorker).toHaveBeenCalledWith({
-      absolutePath: '/books/large.pdf',
-      extractCover: false,
-      scanIsbn: true,
+      const parsed = await parsePdfFile('/books/large.pdf', { extractCover: true });
+
+      expect(parsed).toMatchObject({
+        title: 'Large Title',
+        authors: [{ name: 'Large Author', sortName: null }],
+        pageCount: 100,
+        isbn13: '9780306406157',
+        coverBuffer: Buffer.from([0xff, 0xd8, 0xff]),
+      });
+      expect(mockReadPdfIsbnHits).toHaveBeenCalledWith('/books/large.pdf', 100);
+      expect(mockReadFile).not.toHaveBeenCalled();
+      expect(mockPdfLoad).not.toHaveBeenCalled();
     });
-    expect(mockReadFile).not.toHaveBeenCalled();
-    expect(mockPdfLoad).not.toHaveBeenCalled();
-  });
 
-  it('replays large PDF worker warnings through the caller warning handler', async () => {
-    mockStat.mockResolvedValue({ size: PDF_BUFFER_WARNING_BYTES + 1 } as never);
-    mockParsePdfFileInWorker.mockResolvedValue({
-      parsed: makeParsed(),
-      warnings: [
-        {
-          code: 'cover-extraction-failed',
-          absolutePath: '/books/large.pdf',
-          errorClass: 'Error',
-          errorMessage: 'pdftoppm missing',
-        },
-      ],
+    it('prefers its XMP details, as a smaller one does', async () => {
+      mockExtractPopplerPdfMetadata.mockResolvedValue(makeSource({ xmpXml: '<xmp/>' }));
+      mockParseXmp.mockReturnValue({ title: 'XMP Title', authors: [], genres: [], tags: [], isbn13: '9781635766264' } as never);
+
+      expect(await parsePdfFile('/books/large.pdf')).toMatchObject({ title: 'XMP Title', authors: [], isbn13: '9781635766264', pageCount: 100 });
     });
-    const onWarning = vi.fn();
 
-    await parsePdfFile('/books/large.pdf', { extractCover: true, onWarning });
+    it('is still a PDF when it takes a password to open', async () => {
+      mockExtractPopplerPdfMetadata.mockRejectedValue(Object.assign(new Error('failed'), { stderr: 'Command Line Error: Incorrect password\n' }));
+      const onWarning = vi.fn();
 
-    expect(mockParsePdfFileInWorker).toHaveBeenCalledWith({
-      absolutePath: '/books/large.pdf',
-      extractCover: true,
-      scanIsbn: true,
+      expect(await parsePdfFile('/books/large.pdf', { onWarning })).toMatchObject({ title: null, authors: [], pageCount: null });
+      expect(onWarning).toHaveBeenCalledWith(expect.objectContaining({ code: 'encrypted-metadata-fallback-failed' }));
     });
-    expect(onWarning).toHaveBeenCalledWith(expect.objectContaining({ code: 'buffered-large-pdf' }));
-    expect(onWarning).toHaveBeenCalledWith(
-      expect.objectContaining({
-        code: 'cover-extraction-failed',
-        errorMessage: 'pdftoppm missing',
-      }),
-    );
-  });
 
-  it('returns null and emits a parse warning when the large PDF worker fails', async () => {
-    mockStat.mockResolvedValue({ size: PDF_BUFFER_WARNING_BYTES + 1 } as never);
-    mockParsePdfFileInWorker.mockRejectedValue(new Error('worker failed'));
-    const onWarning = vi.fn();
+    it('is null with a warning when poppler cannot read it', async () => {
+      mockExtractPopplerPdfMetadata.mockRejectedValue(new Error('pdfinfo failed'));
+      const onWarning = vi.fn();
 
-    await expect(parsePdfFile('/books/large.pdf', { onWarning })).resolves.toBeNull();
-    expect(onWarning).toHaveBeenCalledWith(
-      expect.objectContaining({
+      expect(await parsePdfFile('/books/large.pdf', { onWarning })).toBeNull();
+      expect(onWarning).toHaveBeenCalledWith({
         code: 'parse-failed',
         absolutePath: '/books/large.pdf',
         errorClass: 'Error',
-        errorMessage: 'worker failed',
-      }),
-    );
-    expect(mockReadFile).not.toHaveBeenCalled();
-    expect(mockPdfLoad).not.toHaveBeenCalled();
+        errorMessage: 'pdfinfo failed',
+      });
+      expect(mockReadFile).not.toHaveBeenCalled();
+    });
   });
 
   it('falls back to the native PDF page count when XMP omits bookorbit:pageCount', async () => {

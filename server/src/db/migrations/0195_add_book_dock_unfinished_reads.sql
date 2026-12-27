@@ -1,0 +1,1 @@
+ALTER TABLE "book_dock_files" ADD COLUMN "unfinished_reads" integer DEFAULT 0 NOT NULL;

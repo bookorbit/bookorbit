@@ -1,6 +1,6 @@
 import iconv from 'iconv-lite';
 
-import { decodeFb2, decodeFb2Document, detectFb2Encoding, encodeFb2, isFb2EncodingSupported } from './fb2-encoding.utils';
+import { decodeFb2, detectFb2Encoding, encodeFb2, isFb2EncodingSupported, openFb2Decoder } from './fb2-encoding.utils';
 
 function declaration(encoding: string | null): string {
   const attr = encoding ? ` encoding="${encoding}"` : '';
@@ -87,25 +87,31 @@ describe('decodeFb2 / encodeFb2', () => {
   });
 });
 
-describe('decodeFb2Document', () => {
+describe('openFb2Decoder', () => {
+  function decodeInPieces(bytes: Buffer, size: number): string {
+    const decoder = openFb2Decoder(bytes);
+    let text = '';
+    for (let at = 0; at < bytes.length; at += size) text += decoder.write(bytes.subarray(at, at + size));
+    return text + (decoder.end() ?? '');
+  }
+
   it('decodes a windows-1251 document using its declared encoding', () => {
     const xml = `<?xml version="1.0" encoding="windows-1251"?><FictionBook><book-title>Мастер</book-title></FictionBook>`;
-    const { text, encoding } = decodeFb2Document(iconv.encode(xml, 'win1251'));
-    expect(encoding.name).toBe('windows-1251');
-    expect(text).toContain('<book-title>Мастер</book-title>');
+    expect(decodeInPieces(iconv.encode(xml, 'win1251'), 7)).toBe(xml);
   });
 
-  it('decodes a plain utf-8 document', () => {
-    const xml = `<?xml version="1.0" encoding="utf-8"?><FictionBook><book-title>Über</book-title></FictionBook>`;
-    const { text, encoding } = decodeFb2Document(Buffer.from(xml, 'utf8'));
-    expect(encoding.name).toBe('utf-8');
-    expect(text).toContain('Über');
+  it('keeps a utf-8 character whose bytes are split between pieces, and drops the byte order mark', () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?><FictionBook><book-title>Über 東京 🚀</book-title></FictionBook>`;
+    for (const size of [1, 2, 3, 5]) expect(decodeInPieces(Buffer.from(`\ufeff${xml}`, 'utf8'), size)).toBe(xml);
+  });
+
+  it('decodes utf-16 by its byte order mark', () => {
+    const xml = '<FictionBook><book-title>Über</book-title></FictionBook>';
+    expect(decodeInPieces(Buffer.from(`\ufeff${xml}`, 'utf16le'), 3)).toBe(xml);
   });
 
   it('falls back to utf-8 when the declared encoding is unknown', () => {
     const xml = `<?xml version="1.0" encoding="made-up-codec-9000"?><FictionBook><book-title>Plain</book-title></FictionBook>`;
-    const { text, encoding } = decodeFb2Document(Buffer.from(xml, 'utf8'));
-    expect(encoding.name).toBe('utf-8');
-    expect(text).toContain('Plain');
+    expect(decodeInPieces(Buffer.from(xml, 'utf8'), 64)).toBe(xml);
   });
 });

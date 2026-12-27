@@ -43,6 +43,7 @@ import {
   proposedCoverUrl,
   proposedTitle,
 } from '../lib/file-display'
+import { fileErrorText } from '../lib/file-error'
 
 const props = defineProps<{
   file: BookDockFile
@@ -70,6 +71,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const errorText = computed(() => fileErrorText(props.file, t))
 
 const title = computed(() => proposedTitle(props.file) ?? displayTitle(props.file))
 const author = computed(() => displayAuthor(props.file))
@@ -514,7 +517,7 @@ async function onKeepBoth() {
           </div>
         </dl>
 
-        <p v-else-if="props.file.errorMessage" class="text-xs text-red-600 dark:text-red-400">{{ props.file.errorMessage }}</p>
+        <p v-else-if="errorText" class="text-xs text-red-600 dark:text-red-400">{{ errorText }}</p>
         <p v-else class="text-xs text-muted-foreground">{{ t('bookDock.layout.row.noChanges') }}</p>
 
         <!-- Searching providers and editing every field already live in the detail

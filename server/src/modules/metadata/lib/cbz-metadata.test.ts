@@ -1,14 +1,10 @@
 vi.mock('fs/promises');
-vi.mock('node-unrar-js');
-vi.mock('../../../common/sevenzip');
 
 import { open, readFile } from 'fs/promises';
-import { getSevenZip } from '../../../common/sevenzip';
-import { extractCb7Metadata, extractCbzMetadata } from './cbz-metadata';
+import { extractCbzMetadata } from './cbz-metadata';
 
 const mockOpen = open as MockedFunction<typeof open>;
 const mockReadFile = readFile as MockedFunction<typeof readFile>;
-const mockGetSevenZip = getSevenZip as MockedFunction<typeof getSevenZip>;
 
 // ── ZIP buffer builder ────────────────────────────────────────────────────────
 // Builds a ZIP buffer with local file headers + central directory + EOCD.
@@ -521,55 +517,5 @@ describe('extractCbzMetadata', () => {
       mockZipFile(buildZipWithComicInfo(xml));
       expect(await extractCbzMetadata('/bad.cbz')).toBeNull();
     });
-  });
-});
-
-describe('extractCb7Metadata', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mockReadFile.mockResolvedValue(Buffer.from('7z') as unknown as Buffer);
-  });
-
-  it('parses ComicInfo.xml and cleans up wasm VFS artifacts', async () => {
-    const fsApi = {
-      open: vi.fn().mockReturnValue(1),
-      write: vi.fn(),
-      close: vi.fn(),
-      mkdir: vi.fn(),
-      readFile: vi.fn().mockReturnValue(Uint8Array.from(Buffer.from('<ComicInfo><Title>CB7 Comic</Title></ComicInfo>'))),
-      readdir: vi.fn().mockReturnValue(['.', '..', 'ComicInfo.xml']),
-      unlink: vi.fn(),
-      rmdir: vi.fn(),
-    };
-
-    mockGetSevenZip.mockResolvedValue({ FS: fsApi, callMain: vi.fn() } as any);
-
-    const result = await extractCb7Metadata('/book.cb7');
-
-    expect(result?.title).toBe('CB7 Comic');
-    expect(fsApi.rmdir).toHaveBeenCalled();
-    expect(fsApi.unlink).toHaveBeenCalled();
-  });
-
-  it('cleans up artifacts even when extraction command throws', async () => {
-    const fsApi = {
-      open: vi.fn().mockReturnValue(1),
-      write: vi.fn(),
-      close: vi.fn(),
-      mkdir: vi.fn(),
-      readFile: vi.fn(),
-      readdir: vi.fn().mockReturnValue(['.', '..']),
-      unlink: vi.fn(),
-      rmdir: vi.fn(),
-    };
-    const callMain = vi.fn().mockImplementation(() => {
-      throw new Error('extract failed');
-    });
-
-    mockGetSevenZip.mockResolvedValue({ FS: fsApi, callMain } as any);
-
-    await expect(extractCb7Metadata('/book.cb7')).resolves.toBeNull();
-    expect(fsApi.rmdir).toHaveBeenCalled();
-    expect(fsApi.unlink).toHaveBeenCalled();
   });
 });

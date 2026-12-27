@@ -18,6 +18,8 @@ export type Fb2Encoding = {
 
 const XML_DECL_ENCODING_RE = /<\?xml[^>]*?encoding\s*=\s*["']([^"']+)["'][^>]*\?>/i;
 const DECLARATION_SCAN_BYTES = 512;
+/** The leading bytes that settle a file's encoding: the declaration, after the longest byte order mark. */
+export const FB2_ENCODING_PROBE_BYTES = DECLARATION_SCAN_BYTES + 3;
 
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const UTF16LE_BOM = Buffer.from([0xff, 0xfe]);
@@ -74,13 +76,10 @@ export function encodeFb2(text: string, encoding: Fb2Encoding): Buffer {
 }
 
 /**
- * Decodes a whole FB2 buffer for reading. Falls back to UTF-8 when the declared
- * encoding is unknown to iconv-lite so extraction still yields ASCII metadata.
+ * Decodes an FB2 file for reading, a piece at a time, from the encoding its leading bytes name.
+ * Falls back to UTF-8 when iconv-lite does not know it, so extraction still yields ASCII metadata.
  */
-export function decodeFb2Document(buffer: Buffer): { text: string; encoding: Fb2Encoding } {
-  const encoding = detectFb2Encoding(buffer.subarray(0, DECLARATION_SCAN_BYTES + 3));
-  if (!iconv.encodingExists(encoding.name)) {
-    return { text: buffer.toString('utf8'), encoding: { ...encoding, name: 'utf-8' } };
-  }
-  return { text: decodeFb2(buffer, encoding), encoding };
+export function openFb2Decoder(head: Buffer): iconv.DecoderStream {
+  const { name } = detectFb2Encoding(head.subarray(0, FB2_ENCODING_PROBE_BYTES));
+  return iconv.getDecoder(iconv.encodingExists(name) ? name : 'utf-8');
 }

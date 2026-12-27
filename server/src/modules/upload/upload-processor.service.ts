@@ -12,7 +12,6 @@ import { FileLockService, bookOperationLockKey } from '../../common/services/fil
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { selectPrimaryFileKeepingCurrent } from '../../common/utils/primary-file-selection.utils';
 import { naturalCompare } from '../../common/utils/natural-sort.utils';
-import { FORMATS_WITH_UNBOUNDED_METADATA_READS, MAX_BUFFERED_METADATA_BYTES } from '../../common/constants/upload.constants';
 
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
@@ -449,15 +448,6 @@ export class UploadProcessorService {
     volume?: FiledSeriesVolume,
   ): Promise<void> {
     try {
-      const fileSize = await stat(absolutePath)
-        .then((value) => value.size)
-        .catch(() => 0);
-      if (FORMATS_WITH_UNBOUNDED_METADATA_READS.has(format) && fileSize > MAX_BUFFERED_METADATA_BYTES) {
-        this.logger.warn(
-          `[${event}] [end] bookId=${bookId} format=${format} sizeBytes=${fileSize} durationMs=${Date.now() - startedAt} skipped=true - metadata extraction skipped because the parser is not bounded for this file size`,
-        );
-        return;
-      }
       // An upload records its own file, so no later scan would apply the library's regex rules to it.
       const extractedWithRules = (await this.scanner?.extractMetadataWithLibraryRules(bookId)) ?? false;
       if (!extractedWithRules) await this.metadataService.extractAndSave(bookId, absolutePath, format);

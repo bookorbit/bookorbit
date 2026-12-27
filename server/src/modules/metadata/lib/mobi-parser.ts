@@ -1,16 +1,14 @@
-import { readFile } from 'fs/promises';
-
 import { splitMetadataIsbn } from '../../../common/text-match/isbn-normalize';
 import { htmlToPlainText } from '../../../common/utils/html-to-text.utils';
+import { MAX_EMBEDDED_COVER_BYTES } from './embedded-cover';
 import { type IsbnHit, pickSingleIsbn } from './isbn-detect';
+import { type MobiRecords, parseRecordOffsets, withMobiRecords } from './mobi-records';
 import { collectMobiIsbnHits } from './mobi-text';
 
-// ── PalmDB / MOBI binary offsets ──────────────────────────────────────────────
-//
-// PalmDB header (file start):
-//   0  : name (32 bytes, null-terminated)
-//   76 : numRecords (uint16BE)
-//   78 : record list — each entry is 8 bytes: offset(uint32BE) + attrs/id(uint32BE)
+/** Record 0 holds the title, the details and little else; a few hundred kilobytes is already unusual. */
+const MAX_HEADER_RECORD_BYTES = 16 * 1024 * 1024;
+
+// ── MOBI binary offsets ──────────────────────────────────────────────
 //
 // Record 0 = MOBI header:
 //   0  : PalmDOC header (16 bytes)
@@ -62,15 +60,6 @@ interface MobiParsed {
   recordOffsets: number[];
 }
 
-function readRecords(buf: Buffer): number[] {
-  const numRecords = buf.readUInt16BE(76);
-  const offsets: number[] = [];
-  for (let i = 0; i < numRecords; i++) {
-    offsets.push(buf.readUInt32BE(78 + i * 8));
-  }
-  return offsets;
-}
-
 function parseExth(rec0: Buffer, mobiHeaderLength: number): ExthRecord[] {
   const exthStart = 16 + mobiHeaderLength;
   if (exthStart + 12 > rec0.length) return [];
@@ -114,13 +103,17 @@ function exthUint32(records: ExthRecord[], type: number): number | null {
 }
 
 export function parseMobiBuffer(buf: Buffer): MobiParsed {
-  const recordOffsets = readRecords(buf);
-  if (recordOffsets.length === 0) throw new Error('No records in PalmDB');
+  const recordOffsets = parseRecordOffsets(buf);
+  return parseHeaderRecord(buf.subarray(recordOffsets[0], recordOffsets[1] ?? buf.length), recordOffsets);
+}
 
-  const rec0Start = recordOffsets[0];
-  const rec0End = recordOffsets[1] ?? buf.length;
-  const rec0 = buf.slice(rec0Start, rec0End);
+async function readHeaderRecord(records: MobiRecords): Promise<Buffer> {
+  const record = await records.read(0, MAX_HEADER_RECORD_BYTES);
+  if (!record) throw new Error('MOBI header record is too large');
+  return record;
+}
 
+function parseHeaderRecord(rec0: Buffer, recordOffsets: number[]): MobiParsed {
   if (rec0.length < 20 || rec0.slice(16, 20).toString('ascii') !== 'MOBI') {
     throw new Error('MOBI magic not found');
   }
@@ -173,14 +166,16 @@ export function parseMobiBuffer(buf: Buffer): MobiParsed {
 /** Parse a MOBI/AZW3 file. With no usable EXTH ISBN, falls back to the one ISBN its text prints, if exactly one. */
 export async function parseMobiFile(absolutePath: string): Promise<MobiParsed | null> {
   try {
-    const buf = await readFile(absolutePath);
-    const parsed = parseMobiBuffer(buf);
-    const embedded = splitMetadataIsbn(parsed.isbn);
-    if (!embedded.isbn10 && !embedded.isbn13) {
-      const found = pickSingleIsbn(collectMobiIsbnHits(buf, parsed.recordOffsets) ?? []);
-      parsed.isbn = found.isbn13 ?? found.isbn10 ?? parsed.isbn;
-    }
-    return parsed;
+    return await withMobiRecords(absolutePath, async (records) => {
+      const header = await readHeaderRecord(records);
+      const parsed = parseHeaderRecord(header, records.offsets);
+      const embedded = splitMetadataIsbn(parsed.isbn);
+      if (!embedded.isbn10 && !embedded.isbn13) {
+        const found = pickSingleIsbn((await collectMobiIsbnHits(header, records)) ?? []);
+        parsed.isbn = found.isbn13 ?? found.isbn10 ?? parsed.isbn;
+      }
+      return parsed;
+    });
   } catch {
     return null;
   }
@@ -189,8 +184,11 @@ export async function parseMobiFile(absolutePath: string): Promise<MobiParsed | 
 /** Every ISBN printed in a MOBI/AZW3 file's front and back text, or null when its text cannot be read. */
 export async function readMobiIsbnHits(absolutePath: string): Promise<IsbnHit[] | null> {
   try {
-    const buf = await readFile(absolutePath);
-    return collectMobiIsbnHits(buf, parseMobiBuffer(buf).recordOffsets);
+    return await withMobiRecords(absolutePath, async (records) => {
+      const header = await readHeaderRecord(records);
+      parseHeaderRecord(header, records.offsets);
+      return collectMobiIsbnHits(header, records);
+    });
   } catch {
     return null;
   }
@@ -199,23 +197,19 @@ export async function readMobiIsbnHits(absolutePath: string): Promise<IsbnHit[] 
 /** Extract raw cover image bytes from a MOBI/AZW3 file. Returns null if not found. */
 export async function extractMobiCover(absolutePath: string): Promise<Buffer | null> {
   try {
-    const buf = await readFile(absolutePath);
-    const parsed = parseMobiBuffer(buf);
-    if (parsed.coverRecordIndex === null) return null;
+    return await withMobiRecords(absolutePath, async (records) => {
+      const { coverRecordIndex } = parseHeaderRecord(await readHeaderRecord(records), records.offsets);
+      if (coverRecordIndex === null) return null;
 
-    const idx = parsed.coverRecordIndex;
-    if (idx >= parsed.recordOffsets.length) return null;
+      const imageData = await records.read(coverRecordIndex, MAX_EMBEDDED_COVER_BYTES);
+      if (!imageData) return null;
 
-    const start = parsed.recordOffsets[idx];
-    const end = parsed.recordOffsets[idx + 1] ?? buf.length;
-    const imageData = buf.slice(start, end);
+      // Validate magic bytes: JPEG (FFD8) or PNG (89504E47)
+      const isJpeg = imageData[0] === 0xff && imageData[1] === 0xd8;
+      const isPng = imageData[0] === 0x89 && imageData[1] === 0x50 && imageData[2] === 0x4e && imageData[3] === 0x47;
 
-    // Validate magic bytes: JPEG (FFD8) or PNG (89504E47)
-    const isJpeg = imageData[0] === 0xff && imageData[1] === 0xd8;
-    const isPng = imageData[0] === 0x89 && imageData[1] === 0x50 && imageData[2] === 0x4e && imageData[3] === 0x47;
-
-    if (!isJpeg && !isPng) return null;
-    return imageData;
+      return isJpeg || isPng ? imageData : null;
+    });
   } catch {
     return null;
   }
