@@ -811,7 +811,7 @@ export class RequestFulfillmentService {
       const types = DOWNLOAD_CLIENT_TYPES.filter((type) => DOWNLOAD_CLIENT_DELIVERY[type] === delivery);
       const preferred = await this.clients.findPreferredEnabled(types);
       if (!preferred) {
-        throw grabError('GRAB_CLIENT_REFUSED', `No ${delivery} download client is configured. Add one under Settings > System > Requests.`);
+        throw grabError('GRAB_CLIENT_REFUSED', `No ${delivery} download client is configured. Add one under Settings > System > Book Radar.`);
       }
       const preferredClient = await this.clients.findOne(preferred.id);
       this.assertClientCanImport(preferredClient);

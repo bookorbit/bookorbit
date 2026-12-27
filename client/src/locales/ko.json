@@ -511,9 +511,7 @@
           "hint": "라이브러리 및 컬렉션에서 같은 시리즈의 책들을 하나의 카드로 그룹화"
         },
         "bookRequests": {
-          "label": "도서 요청 표시",
-          "hint": "이 계정의 요청 페이지, 프롬프트 및 설정을 표시합니다. 기존 요청은 숨겨져도 계속 실행됩니다.",
-          "saveFailed": "도서 요청 공개 상태를 업데이트할 수 없습니다."
+          "hint": "이 계정의 요청 페이지, 프롬프트 및 설정을 표시합니다. 기존 요청은 숨겨져도 계속 실행됩니다."
         }
       },
       "icons": {
@@ -3358,12 +3356,10 @@
       "tabs": {
         "file-naming": "파일 이름 명명",
         "book-dock": "책 창고",
-        "requests": "요청",
         "maintenance": "유지보수",
         "audit-log": "감사 로그"
       },
       "requests": {
-        "title": "요청",
         "subtitle": "배포본을 어디서 찾을지, 무엇으로 다운로드할지, 완료 뒤 어떻게 처리할지 설정합니다.",
         "tabs": {
           "sources": "출처",
@@ -4175,7 +4171,6 @@
         "notifications": "알림",
         "restrictions": "제한",
         "libraryBooks": "도서관 및 도서",
-        "bookRequests": "도서 요청",
         "bookDock": "책 창고",
         "devices": "장치",
         "readingIntegrations": "통합 읽기",
@@ -7303,8 +7298,6 @@
     }
   },
   "bookRequests": {
-    "title": "요청(베타)",
-    "subtitle": "도서관에 아직 없는 책을 요청하세요. 이 기능은 실험적이므로 사소한 버그가 있을 수 있습니다.",
     "tabs": {
       "search": "도서 요청",
       "mine": "내 요청",
@@ -11412,7 +11405,6 @@
     "system": {
       "file-naming": "파일 이름 명명",
       "book-dock": "책 창고",
-      "requests": "요청",
       "maintenance": "유지보수",
       "audit-log": "감사 로그"
     },
@@ -11425,7 +11417,6 @@
     "smartScopes": "스마트 스코프",
     "collections": "컬렉션",
     "missingResources": "누락된 리소스",
-    "bookRequests": "요청",
     "bookRequestDetail": "요청",
     "bookRequestReleases": "릴리스 선택",
     "tts": "텍스트 음성 변환"

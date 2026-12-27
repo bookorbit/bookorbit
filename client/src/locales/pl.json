@@ -525,9 +525,7 @@
           "hint": "Grupuj książki z tej samej serii w jedną kartę w widokach biblioteki i kolekcji"
         },
         "bookRequests": {
-          "label": "Pokaż prośby o książki",
-          "hint": "Pokaż strony próśb o książki, komunikaty i ustawienia tego konta. Złożone prośby będą nadal realizowane, nawet gdy ta opcja jest wyłączona.",
-          "saveFailed": "Nie udało się zmienić widoczności próśb o książki"
+          "hint": "Pokaż strony próśb o książki, komunikaty i ustawienia tego konta. Złożone prośby będą nadal realizowane, nawet gdy ta opcja jest wyłączona."
         }
       },
       "icons": {
@@ -4469,12 +4467,10 @@
       "tabs": {
         "file-naming": "Nazewnictwo plików",
         "book-dock": "Folder biblioteki",
-        "requests": "Żądania",
         "maintenance": "Konserwacja",
         "audit-log": "Dziennik audytu"
       },
       "requests": {
-        "title": "Żądania",
         "subtitle": "Gdzie znajdowane są wydania, jak są pobierane i co dzieje się po ich pobraniu.",
         "tabs": {
           "sources": "Klienci pobierania",
@@ -5547,7 +5543,6 @@
         "notifications": "Powiadomienia",
         "restrictions": "Ograniczenia",
         "libraryBooks": "Biblioteka i książki",
-        "bookRequests": "Prośby o książki",
         "bookDock": "Folder docelowy biblioteki",
         "devices": "Urządzenia",
         "readingIntegrations": "Integracje czytelnicze",
@@ -10931,8 +10926,6 @@
     }
   },
   "bookRequests": {
-    "title": "Prośby (beta)",
-    "subtitle": "Zgłaszaj książki, których biblioteka jeszcze nie ma. Ta funkcja jest eksperymentalna; mogą występować drobne błędy.",
     "tabs": {
       "search": "Zaproponuj książkę",
       "mine": "Moje prośby",
@@ -11894,8 +11887,6 @@
       "submittedAudiobook": "Zamówiono. Po otrzymaniu audiobook zostanie dodany do tej książki",
       "submittedEbook": "Zamówiono. Po otrzymaniu e-book zostanie dodany do tej książki"
     },
-    "pageTitle": "Prośby",
-    "betaTag": "Beta",
     "tagline": "Zaproponuj książki, których biblioteka jeszcze nie ma.",
     "tabsShort": {
       "search": "Prośba",
@@ -17432,7 +17423,6 @@
     "system": {
       "file-naming": "Nazewnictwo plików",
       "book-dock": "Folder biblioteki",
-      "requests": "zapytania",
       "maintenance": "Konserwacja",
       "audit-log": "Dziennik audytu"
     },
@@ -17446,7 +17436,6 @@
     "smartScopes": "Inteligentne zakresy",
     "collections": "Kolekcje",
     "missingResources": "Brakujące zasoby",
-    "bookRequests": "zapytania",
     "bookRequestDetail": "zapytanie",
     "bookRequestReleases": "Wybierz wydanie",
     "tts": "Synteza mowy",
@@ -18246,8 +18235,7 @@
       },
       "links": {
         "indexers": "Źródła",
-        "clients": "Klienci pobierania",
-        "requests": "Żądania"
+        "clients": "Klienci pobierania"
       },
       "map": {
         "asked": "Zapytano o",

@@ -765,9 +765,7 @@
           "hint": "Regroupe les livres d'une même série sur une seule carte dans les bibliothèques et les collections"
         },
         "bookRequests": {
-          "label": "Afficher les demandes de livres",
-          "hint": "Affiche les pages, les invitations et les paramètres de demandes de livres de ce compte. Les demandes existantes continuent d'être traitées même si cette fonctionnalité est masquée.",
-          "saveFailed": "Impossible de modifier l'affichage des demandes de livres"
+          "hint": "Affiche les pages, les invitations et les paramètres de demandes de livres de ce compte. Les demandes existantes continuent d'être traitées même si cette fonctionnalité est masquée."
         },
         "ratings": {
           "title": "Notes",
@@ -4781,12 +4779,10 @@
       "tabs": {
         "file-naming": "Nommage des fichiers",
         "book-dock": "Book Dock",
-        "requests": "Demandes",
         "maintenance": "Entretien",
         "audit-log": "Journal d'audit"
       },
       "requests": {
-        "title": "Demandes",
         "subtitle": "Où les versions sont trouvées, ce qui les récupère, et ce qui se passe une fois qu'elles sont arrivées.",
         "tabs": {
           "sources": "Sources",
@@ -5944,7 +5940,6 @@
         "notifications": "Notifications",
         "restrictions": "Restrictions",
         "libraryBooks": "Bibliothèque et livres",
-        "bookRequests": "Demandes de livres",
         "bookDock": "Book Dock",
         "devices": "Appareils",
         "readingIntegrations": "Intégrations de lecture",
@@ -11989,8 +11984,6 @@
     }
   },
   "bookRequests": {
-    "title": "Demandes (bêta)",
-    "subtitle": "Demandez des livres que la bibliothèque n'a pas encore. Cette fonctionnalité est expérimentale, attendez-vous à quelques anomalies.",
     "tabs": {
       "search": "Demander un livre",
       "mine": "Mes demandes",
@@ -13004,8 +12997,6 @@
       "submittedAudiobook": "Demandé. Le livre audio sera ajouté à ce livre lorsqu'il arrivera",
       "submittedEbook": "Demandé. Le livre numérique sera ajouté à ce livre lorsqu'il arrivera"
     },
-    "pageTitle": "Demandes",
-    "betaTag": "Bêta",
     "tagline": "Demandez les livres que la bibliothèque n'a pas encore.",
     "tabsShort": {
       "search": "Demander",
@@ -20375,7 +20366,6 @@
     "system": {
       "file-naming": "Nommage des fichiers",
       "book-dock": "Book Dock",
-      "requests": "Demandes",
       "maintenance": "Entretien",
       "audit-log": "Journal d'audit"
     },
@@ -20389,7 +20379,6 @@
     "smartScopes": "Listes intelligentes",
     "collections": "Collections",
     "missingResources": "Ressources manquantes",
-    "bookRequests": "Demandes",
     "bookRequestDetail": "Demande",
     "bookRequestReleases": "Choisir une version",
     "tts": "Synthèse vocale",
@@ -21200,8 +21189,7 @@
       },
       "links": {
         "indexers": "Sources",
-        "clients": "Clients de téléchargement",
-        "requests": "Demandes"
+        "clients": "Clients de téléchargement"
       },
       "map": {
         "asked": "Demandé",

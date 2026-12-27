@@ -506,9 +506,7 @@
           "hint": "Groepeer boeken uit dezelfde reeks in één kaart in bibliotheek- en collectieweergaven"
         },
         "bookRequests": {
-          "label": "Toon boekaanvragen",
-          "hint": "Toon verzoekpagina's, aanwijzingen en instellingen in dit account. Bestaande verzoeken blijven actief als ze verborgen zijn.",
-          "saveFailed": "Kan de zichtbaarheid van boekaanvragen niet bijwerken"
+          "hint": "Toon verzoekpagina's, aanwijzingen en instellingen in dit account. Bestaande verzoeken blijven actief als ze verborgen zijn."
         }
       },
       "icons": {
@@ -3676,12 +3674,10 @@
       "tabs": {
         "file-naming": "Bestandsnaamgeving",
         "book-dock": "Book Dock",
-        "requests": "Verzoeken",
         "maintenance": "Onderhoud",
         "audit-log": "Auditlogboek"
       },
       "requests": {
-        "title": "Verzoeken",
         "subtitle": "Waar releases worden gevonden, wat ze ophaalt en wat er gebeurt zodra ze landen.",
         "tabs": {
           "sources": "Bronnen",
@@ -4738,7 +4734,6 @@
         "notifications": "Meldingen",
         "restrictions": "Beperkingen",
         "libraryBooks": "Bibliotheek en boeken",
-        "bookRequests": "Boekaanvragen",
         "bookDock": "Book Dock",
         "devices": "Apparaten",
         "readingIntegrations": "Leesintegraties",
@@ -8100,8 +8095,6 @@
     }
   },
   "bookRequests": {
-    "title": "Verzoeken (bèta)",
-    "subtitle": "Vraag om boeken die de bibliotheek nog niet heeft. Deze functie is experimenteel, verwacht kleine bugs.",
     "tabs": {
       "search": "Vraag een boek aan",
       "mine": "Mijn verzoeken",
@@ -12886,7 +12879,6 @@
     "system": {
       "file-naming": "Bestandsnaamgeving",
       "book-dock": "Book Dock",
-      "requests": "Verzoeken",
       "maintenance": "Onderhoud",
       "audit-log": "Auditlogboek"
     },
@@ -12899,7 +12891,6 @@
     "smartScopes": "Smart Scopes",
     "collections": "Collecties",
     "missingResources": "Ontbrekende bronnen",
-    "bookRequests": "Verzoeken",
     "bookRequestDetail": "Verzoek",
     "bookRequestReleases": "Kies een release",
     "tts": "Tekst-naar-spraak"

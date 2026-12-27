@@ -765,9 +765,9 @@
           "hint": "Group books in the same series into a single card in library and collection views"
         },
         "bookRequests": {
-          "label": "Show Book Requests",
+          "showLabel": "Show Book Radar",
           "hint": "Show request pages, prompts, and settings in this account. Existing requests keep running when hidden.",
-          "saveFailed": "Could not update Book Requests visibility"
+          "updateFailed": "Could not update Book Radar visibility"
         },
         "ratings": {
           "title": "Ratings",
@@ -4781,12 +4781,12 @@
       "tabs": {
         "file-naming": "File Naming",
         "book-dock": "Library Dock",
-        "requests": "Requests",
+        "bookRadar": "Book Radar",
         "maintenance": "Maintenance",
         "audit-log": "Audit Log"
       },
       "requests": {
-        "title": "Requests",
+        "heading": "Book Radar",
         "subtitle": "Where releases are found, what fetches them, and what happens once they land.",
         "tabs": {
           "sources": "Sources",
@@ -5456,7 +5456,7 @@
         "appearance-book-covers": "How covers look across the app: placeholder art for books without one, how covers fit their slots, spine and gloss effects, and the cover tint on book pages.",
         "appearance-icons": "Upload your own icons to use alongside the built-in set for libraries, smart scopes and collections.",
         "appearance-layout": "Cover sizes and spacing for the library grid, the cover shown for a collapsed series, and how the author grid is laid out.",
-        "appearance-behavior": "What opening a book from a grid or list does, whether series collapse into one card, and whether Book Requests appear in this account.",
+        "appearance-behavior": "What opening a book from a grid or list does, whether series collapse into one card, and whether Book Radar appears in this account.",
         "appearance-library-visibility": "Which libraries show up in your reading shelves, the Series page and your stats.",
         "appearance-language": "The language BookOrbit uses for menus, labels and messages, and the regional formats for dates and numbers.",
         "reader-ebook": "Defaults for the eBook reader: whether new books start with your settings, page flow and columns, theme, and typography such as font, size and spacing.",
@@ -5944,7 +5944,7 @@
         "notifications": "Notifications",
         "restrictions": "Restrictions",
         "libraryBooks": "Library & Books",
-        "bookRequests": "Book Requests",
+        "bookRadar": "Book Radar",
         "bookDock": "Library Dock",
         "devices": "Devices",
         "readingIntegrations": "Reading Integrations",
@@ -12038,8 +12038,6 @@
     }
   },
   "bookRequests": {
-    "title": "Requests (Beta)",
-    "subtitle": "Ask for books the library does not have yet. This feature is experimental, expect minor bugs.",
     "tabs": {
       "search": "Request a book",
       "mine": "My requests",
@@ -13053,8 +13051,7 @@
       "submittedAudiobook": "Requested. The audiobook will join this book when it arrives",
       "submittedEbook": "Requested. The e-book will join this book when it arrives"
     },
-    "pageTitle": "Requests",
-    "betaTag": "Beta",
+    "featureName": "Book Radar",
     "tagline": "Ask for books the library does not have yet.",
     "tabsShort": {
       "search": "Request",
@@ -20439,7 +20436,7 @@
     "system": {
       "file-naming": "File Naming",
       "book-dock": "Library Dock",
-      "requests": "Requests",
+      "bookRadar": "Book Radar",
       "maintenance": "Maintenance",
       "audit-log": "Audit Log"
     },
@@ -20453,7 +20450,7 @@
     "smartScopes": "Smart Scopes",
     "collections": "Collections",
     "missingResources": "Missing Resources",
-    "bookRequests": "Requests",
+    "bookRadar": "Book Radar",
     "bookRequestDetail": "Request",
     "bookRequestReleases": "Pick a release",
     "tts": "Text-to-Speech",
@@ -21265,7 +21262,7 @@
       "links": {
         "indexers": "Sources",
         "clients": "Download clients",
-        "requests": "Requests"
+        "radar": "Book Radar"
       },
       "map": {
         "asked": "Asked for",

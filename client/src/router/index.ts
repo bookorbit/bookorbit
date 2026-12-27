@@ -546,7 +546,7 @@ export const routes: RouteRecordRaw[] = [
             name: 'settings-admin-requests',
             component: () => import('@/features/settings/RequestsSettings.vue'),
             props: { embedded: true },
-            meta: { maxWidth: 'max-w-5xl', title: () => t('titles.system.requests') },
+            meta: { maxWidth: 'max-w-5xl', title: () => t('titles.system.bookRadar') },
           },
           {
             path: 'admin/audit-log',
@@ -596,7 +596,7 @@ export const routes: RouteRecordRaw[] = [
         path: '/requests',
         name: 'book-requests',
         component: () => import('@/features/book-requests/BookRequestsPage.vue'),
-        meta: { titleRow: true, title: () => t('titles.bookRequests') },
+        meta: { titleRow: true, title: () => t('titles.bookRadar') },
         children: [
           {
             path: ':id',

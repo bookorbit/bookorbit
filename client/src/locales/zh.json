@@ -765,9 +765,7 @@
           "hint": "在书库和合集视图中，将同一系列的书分组为一张卡片"
         },
         "bookRequests": {
-          "label": "显示书籍请求",
-          "hint": "在此账户中显示请求页面、提示和设置。隐藏后，已有的请求仍会继续运行。",
-          "saveFailed": "无法更新书籍请求的可见性"
+          "hint": "在此账户中显示请求页面、提示和设置。隐藏后，已有的请求仍会继续运行。"
         },
         "ratings": {
           "title": "评分",
@@ -4781,12 +4779,10 @@
       "tabs": {
         "file-naming": "文件名称",
         "book-dock": "Library Dock",
-        "requests": "请求",
         "maintenance": "维护",
         "audit-log": "审计日志"
       },
       "requests": {
-        "title": "请求信息",
         "subtitle": "在哪里查找资源、由什么抓取它们，以及下载完成后会发生什么。",
         "tabs": {
           "sources": "来源",
@@ -5944,7 +5940,6 @@
         "notifications": "通知",
         "restrictions": "限制",
         "libraryBooks": "馆藏图书",
-        "bookRequests": "书籍请求",
         "bookDock": "Library Dock",
         "devices": "设备",
         "readingIntegrations": "阅读集成",
@@ -11989,8 +11984,6 @@
     }
   },
   "bookRequests": {
-    "title": "请求（Beta）",
-    "subtitle": "请求书库还没有的书籍。此功能为实验性，可能存在小问题。",
     "tabs": {
       "search": "请求书籍",
       "mine": "我的请求",
@@ -13004,8 +12997,6 @@
       "submittedAudiobook": "请求。音频簿将在到达时加入此书",
       "submittedEbook": "已请求。电子书将在到达时加入此书"
     },
-    "pageTitle": "请求",
-    "betaTag": "测试版",
     "tagline": "请求书库里还没有的书籍。",
     "tabsShort": {
       "search": "请求",
@@ -20375,7 +20366,6 @@
     "system": {
       "file-naming": "文件名称",
       "book-dock": "Library Dock",
-      "requests": "请求",
       "maintenance": "维护",
       "audit-log": "审计日志"
     },
@@ -20389,7 +20379,6 @@
     "smartScopes": "智能书架",
     "collections": "合集",
     "missingResources": "缺失资源",
-    "bookRequests": "请求",
     "bookRequestDetail": "请求",
     "bookRequestReleases": "选择发布",
     "tts": "文本转语音",
@@ -21200,8 +21189,7 @@
       },
       "links": {
         "indexers": "来源",
-        "clients": "下载客户端",
-        "requests": "请求"
+        "clients": "下载客户端"
       },
       "map": {
         "asked": "已提交请求",

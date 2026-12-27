@@ -23,7 +23,7 @@ async function handleGlobalCollapseToggle(value: boolean) {
 }
 
 async function handleBookRequestVisibilityToggle(value: boolean) {
-  if (!(await setShowBookRequests(value))) toast.error(t('settings.appearance.behavior.bookRequests.saveFailed'))
+  if (!(await setShowBookRequests(value))) toast.error(t('settings.appearance.behavior.bookRequests.updateFailed'))
 }
 
 async function handleCawpileToggle(value: boolean) {
@@ -91,13 +91,13 @@ async function handleCawpileToggle(value: boolean) {
       </div>
       <div class="flex items-center justify-between gap-3 px-4 py-3 md:px-5 md:py-3.5 bg-card">
         <div class="min-w-0">
-          <p class="settings-label">{{ t('settings.appearance.behavior.bookRequests.label') }}</p>
+          <p class="settings-label">{{ t('settings.appearance.behavior.bookRequests.showLabel') }}</p>
           <p class="settings-hint">{{ t('settings.appearance.behavior.bookRequests.hint') }}</p>
         </div>
         <ToggleSwitch
           :model-value="showBookRequests"
           :disabled="savingBookRequestVisibility"
-          :aria-label="t('settings.appearance.behavior.bookRequests.label')"
+          :aria-label="t('settings.appearance.behavior.bookRequests.showLabel')"
           @update:model-value="handleBookRequestVisibilityToggle"
         />
       </div>

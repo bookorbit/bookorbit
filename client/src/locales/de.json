@@ -765,9 +765,7 @@
           "hint": "Bücher derselben Reihe in Bibliotheks- und Sammlungsansichten zu einer einzigen Karte gruppieren"
         },
         "bookRequests": {
-          "label": "Buchanfragen anzeigen",
-          "hint": "Anfrageseiten, Hinweise und Einstellungen in diesem Konto anzeigen. Bestehende Anfragen laufen weiter, wenn sie ausgeblendet sind.",
-          "saveFailed": "Die Sichtbarkeit der Buchanfragen konnte nicht aktualisiert werden"
+          "hint": "Anfrageseiten, Hinweise und Einstellungen in diesem Konto anzeigen. Bestehende Anfragen laufen weiter, wenn sie ausgeblendet sind."
         },
         "ratings": {
           "title": "Bewertungen",
@@ -4781,12 +4779,10 @@
       "tabs": {
         "file-naming": "Dateibenennung",
         "book-dock": "Bücherablage",
-        "requests": "Anfragen",
         "maintenance": "Wartung",
         "audit-log": "Audit-Log"
       },
       "requests": {
-        "title": "Anfragen",
         "subtitle": "Wo Releases gefunden werden, wer sie herunterlädt und was passiert, sobald sie ankommen.",
         "tabs": {
           "sources": "Quellen",
@@ -5944,7 +5940,6 @@
         "notifications": "Benachrichtigungen",
         "restrictions": "Einschränkungen",
         "libraryBooks": "Bibliothek & Bücher",
-        "bookRequests": "Buchanfragen",
         "bookDock": "Bücherablage",
         "devices": "Geräte",
         "readingIntegrations": "Lese-Integrationen",
@@ -11989,8 +11984,6 @@
     }
   },
   "bookRequests": {
-    "title": "Anfragen (Beta)",
-    "subtitle": "Fragen Sie nach Büchern, die die Bibliothek noch nicht hat. Diese Funktion ist experimentell. Es können kleinere Fehler auftreten.",
     "tabs": {
       "search": "Buch anfragen",
       "mine": "Meine Anfragen",
@@ -13004,8 +12997,6 @@
       "submittedAudiobook": "Angefragt. Das Hörbuch wird diesem Buch hinzugefügt, sobald es eintrifft",
       "submittedEbook": "Angefragt. Das E-Book wird diesem Buch hinzugefügt, sobald es eintrifft"
     },
-    "pageTitle": "Anfragen",
-    "betaTag": "Beta",
     "tagline": "Fordern Sie Bücher an, die die Bibliothek noch nicht hat.",
     "tabsShort": {
       "search": "Anfragen",
@@ -20375,7 +20366,6 @@
     "system": {
       "file-naming": "Dateibenennung",
       "book-dock": "Bücherablage",
-      "requests": "Anfragen",
       "maintenance": "Wartung",
       "audit-log": "Audit-Log"
     },
@@ -20389,7 +20379,6 @@
     "smartScopes": "Smart-Scopes",
     "collections": "Sammlungen",
     "missingResources": "Fehlende Ressourcen",
-    "bookRequests": "Anfragen",
     "bookRequestDetail": "Anfrage",
     "bookRequestReleases": "Release wählen",
     "tts": "Text-zu-Sprache",
@@ -21200,8 +21189,7 @@
       },
       "links": {
         "indexers": "Quellen",
-        "clients": "Download-Clients",
-        "requests": "Anfragen"
+        "clients": "Download-Clients"
       },
       "map": {
         "asked": "Angefragt",

@@ -209,7 +209,7 @@ export const SIDEBAR_NAV_REGISTRY: readonly SidebarNavEntry[] = [
   },
   {
     id: 'book-requests',
-    labelKey: 'bookRequests.title',
+    labelKey: 'bookRequests.featureName',
     icon: BookPlus,
     zone: 'primary',
     to: { name: 'book-requests' },

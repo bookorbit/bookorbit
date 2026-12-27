@@ -26,7 +26,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     manage: [Permission.LibraryDeleteBooks, Permission.LibraryMergeBooks],
   },
   {
-    id: 'bookRequests',
+    id: 'bookRadar',
     use: [Permission.BookRequestAccess, Permission.BookRequestAutoApprove, Permission.BookRequestSelfFulfill],
     manage: [Permission.ManageBookRequests],
   },

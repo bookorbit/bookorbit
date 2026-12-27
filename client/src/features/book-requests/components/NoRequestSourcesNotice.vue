@@ -21,7 +21,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const { hasPermission } = usePermissions()
 
-/** Settings > System > Requests is gated on managing settings, not on managing requests. */
+/** Settings > System > Book Radar is gated on managing settings, not on managing requests. */
 const canFixSources = computed(() => hasPermission(Permission.ManageAppSettings))
 
 const title = computed(() => t(props.nothingConfigured ? 'bookRequests.sources.noneConfigured' : 'bookRequests.sources.allDisabled'))

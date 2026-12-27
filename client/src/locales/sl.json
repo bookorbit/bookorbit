@@ -486,9 +486,7 @@
           "hint": "Združi knjige iz iste serije v eno samo kartico v pogledih knjižnice in zbirk"
         },
         "bookRequests": {
-          "label": "Prikaži zahteve za knjigo",
-          "hint": "Prikaži strani z zahtevami, pozive in nastavitve na tem računu. Obstoječe zahteve naj tečejo, ko so skrite.",
-          "saveFailed": "Ni moč posodobiti vidnosti zahtev za knjige"
+          "hint": "Prikaži strani z zahtevami, pozive in nastavitve na tem računu. Obstoječe zahteve naj tečejo, ko so skrite."
         }
       },
       "icons": {
@@ -3597,12 +3595,10 @@
       "tabs": {
         "file-naming": "Poimenovanje datotek",
         "book-dock": "Odložišče knjig",
-        "requests": "Zahtevki",
         "maintenance": "Vzdrževanje",
         "audit-log": "Dnevnik revizije"
       },
       "requests": {
-        "title": "Zahtevki",
         "subtitle": "Kje so izpuščeni, kaj jih prinaša in kaj se zgodi, ko pristanejo.",
         "tabs": {
           "sources": "Viri",
@@ -4659,7 +4655,6 @@
         "notifications": "Obvestila",
         "restrictions": "Omejitve",
         "libraryBooks": "Knjižnice in knjige",
-        "bookRequests": "Zahtevki za knjigo",
         "bookDock": "Knjižna doka",
         "devices": "Naprave",
         "readingIntegrations": "Branje integracije",
@@ -8021,8 +8016,6 @@
     }
   },
   "bookRequests": {
-    "title": "Zahteve (Beta)",
-    "subtitle": "Vprašajte za knjige, ki jih knjižnica še nima. Ta funkcija je eksperimentalna, pričakujte manjše hrošče.",
     "tabs": {
       "search": "Zahtevaj knjigo",
       "mine": "Moje prošnje.",
@@ -12807,7 +12800,6 @@
     "system": {
       "file-naming": "Poimenovanje datotek",
       "book-dock": "Odložišče knjig",
-      "requests": "Zahtevki",
       "maintenance": "Vzdrževanje",
       "audit-log": "Dnevnik revizije"
     },
@@ -12820,7 +12812,6 @@
     "smartScopes": "Pametni obsegi",
     "collections": "Zbirke",
     "missingResources": "Manjkajoče vire",
-    "bookRequests": "Zahtevki",
     "bookRequestDetail": "Zahtevek",
     "bookRequestReleases": "Izberite sprostitev",
     "tts": "Besedilo v govor"

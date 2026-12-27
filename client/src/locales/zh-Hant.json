@@ -486,9 +486,7 @@
           "hint": "在書庫和收藏檢視中，將同一系列的書分組為一張卡片"
         },
         "bookRequests": {
-          "label": "顯示書籍請求",
-          "hint": "在此帳戶中顯示請求頁面、提示和設定。隱藏後，已有的請求仍會繼續執行。",
-          "saveFailed": "無法更新書籍請求的可見性"
+          "hint": "在此帳戶中顯示請求頁面、提示和設定。隱藏後，已有的請求仍會繼續執行。"
         }
       },
       "icons": {
@@ -3597,12 +3595,10 @@
       "tabs": {
         "file-naming": "檔名稱",
         "book-dock": "Book Dock",
-        "requests": "請求",
         "maintenance": "維護",
         "audit-log": "審計日誌"
       },
       "requests": {
-        "title": "請求資訊",
         "subtitle": "在哪裡查詢資源、由什麼抓取它們，以及下載完成後會發生什麼。",
         "tabs": {
           "sources": "來源",
@@ -4659,7 +4655,6 @@
         "notifications": "通知",
         "restrictions": "限制",
         "libraryBooks": "館藏圖書 ",
-        "bookRequests": "書籍請求",
         "bookDock": "Book Dock",
         "devices": "裝置",
         "readingIntegrations": "閱讀整合",
@@ -8021,8 +8016,6 @@
     }
   },
   "bookRequests": {
-    "title": "請求(Beta)",
-    "subtitle": "請求書庫裡還沒有的書。該功能為實驗性,可能存在小問題。",
     "tabs": {
       "search": "請求一本書",
       "mine": "我的請求",
@@ -12807,7 +12800,6 @@
     "system": {
       "file-naming": "檔名稱",
       "book-dock": "Book Dock",
-      "requests": "請求",
       "maintenance": "維護",
       "audit-log": "審計日誌"
     },
@@ -12820,7 +12812,6 @@
     "smartScopes": "智慧書架",
     "collections": "收藏夾",
     "missingResources": "缺失資源",
-    "bookRequests": "請求",
     "bookRequestDetail": "請求",
     "bookRequestReleases": "選擇釋出",
     "tts": "文本轉語音"

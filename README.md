@@ -200,7 +200,7 @@ The download is pre-configured with your server URL and credentials, so there is
 - **Multiple Libraries**: Per-library folders, scan rules, and format priorities, built to stay fast with tens of thousands of books.
 - **12 Built-in Metadata Providers**: Google Books, Open Library, Amazon, Goodreads, Kobo, Hardcover, Audible, Audnexus, Libro.fm, iTunes, ComicVine for comics, and RanobeDB for light novels, plus 15 ready-made [external providers](docs/METADATA_PROVIDERS.md) such as Douban, FantLab, BnF, and MangaBaka. Edits and covers are written back into EPUB, PDF, CBZ, MOBI, AZW, FB2, and audiobook files.
 - **Smart Scopes & Collections**: Curated lists and rule-based saved filters, such as "unread science fiction over 400 pages", that update themselves and can sync to Kobo as collections.
-- **Book Requests**: Ask for an ebook, an audiobook, or both, and BookOrbit searches your Torznab and Newznab indexers or Prowlarr, downloads through qBittorrent, Transmission, Deluge, rTorrent, NZBGet, SABnzbd, or TorBox, and files the book into the right library. Other users can request too, with an approval step you control.
+- **Book Radar**: Ask for an ebook, an audiobook, or both, and BookOrbit searches your Torznab and Newznab indexers or Prowlarr, downloads through qBittorrent, Transmission, Deluge, rTorrent, NZBGet, SABnzbd, or TorBox, and files the book into the right library. Other users can request too, with an approval step you control.
 - **Editions & Duplicate Merging**: The ebook, audiobook, and translation of a book show once in lists, series, and author pages, each keeping its own files and progress. Duplicates merge into one record with progress, highlights, and notes carried over.
 
 ### Platform & Delivery

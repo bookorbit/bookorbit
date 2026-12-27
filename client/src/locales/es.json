@@ -629,9 +629,7 @@
           "hint": "Agrupa los libros de la misma serie en una sola tarjeta en las vistas de biblioteca y colección"
         },
         "bookRequests": {
-          "label": "Mostrar solicitudes de libros",
-          "hint": "Mostrar páginas de solicitudes, peticiones y ajustes en esta cuenta. Las solicitudes existentes siguen ejecutándose cuando se ocultan.",
-          "saveFailed": "No se pudo actualizar la visibilidad de las solicitudes de libros"
+          "hint": "Mostrar páginas de solicitudes, peticiones y ajustes en esta cuenta. Las solicitudes existentes siguen ejecutándose cuando se ocultan."
         },
         "ratings": {
           "title": "Valoraciones"
@@ -3912,12 +3910,10 @@
       "tabs": {
         "file-naming": "Nomenclatura de archivos",
         "book-dock": "Library Dock",
-        "requests": "Solicitudes",
         "maintenance": "Mantenimiento",
         "audit-log": "Registro de auditoría"
       },
       "requests": {
-        "title": "Solicitudes",
         "subtitle": "Dónde se encuentran las versiones, qué las obtiene y qué sucede una vez que llegan.",
         "tabs": {
           "sources": "Fuentes",
@@ -4988,7 +4984,6 @@
         "notifications": "Notificaciones",
         "restrictions": "Restricciones",
         "libraryBooks": "Biblioteca y Libros",
-        "bookRequests": "Solicitudes de libros",
         "bookDock": "Library Dock",
         "devices": "Dispositivos",
         "readingIntegrations": "Integraciones de lectura",
@@ -9809,8 +9804,6 @@
     }
   },
   "bookRequests": {
-    "title": "Solicitudes (Beta)",
-    "subtitle": "Pide libros que la biblioteca no tenga todavía. Esta característica es experimental, espera errores menores.",
     "tabs": {
       "search": "Solicitar un libro",
       "mine": "Mis solicitudes",
@@ -15404,7 +15397,6 @@
     "system": {
       "file-naming": "Nomenclatura de archivos",
       "book-dock": "Library Dock",
-      "requests": "Solicitudes",
       "maintenance": "Mantenimiento",
       "audit-log": "Registro de auditoría"
     },
@@ -15418,7 +15410,6 @@
     "smartScopes": "Alcances Inteligentes",
     "collections": "Colecciones",
     "missingResources": "Faltan recursos",
-    "bookRequests": "Solicitudes",
     "bookRequestDetail": "Solicitar",
     "bookRequestReleases": "Elige una versión",
     "tts": "Texto a voz",

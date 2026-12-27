@@ -16,7 +16,7 @@ const MAX_PATH_LENGTH = 4096;
  * import time because either can be the first to notice the absence.
  */
 export const ADD_PATH_MAPPING_HINT =
-  'Add one under Settings > System > Requests; if the client and BookOrbit see the same filesystem, map the download directory to itself.';
+  'Add one under Settings > System > Book Radar; if the client and BookOrbit see the same filesystem, map the download directory to itself.';
 
 export interface ResolvedDownloadPath {
   localPath: string;

@@ -486,9 +486,7 @@
           "hint": "Grupează cărți în aceeași serie într-un singur card în bibliotecă și colectează puncte de vedere"
         },
         "bookRequests": {
-          "label": "Arată cererile de carte",
-          "hint": "Arată paginile solicitării, solicitările și setările din acest cont. Cererile existente continuă să ruleze atunci când sunt ascunse.",
-          "saveFailed": "Nu s-a putut actualiza vizibilitatea cererilor de carte"
+          "hint": "Arată paginile solicitării, solicitările și setările din acest cont. Cererile existente continuă să ruleze atunci când sunt ascunse."
         }
       },
       "icons": {
@@ -3597,12 +3595,10 @@
       "tabs": {
         "file-naming": "Nume Fişier",
         "book-dock": "Andocare carte",
-        "requests": "Cereri",
         "maintenance": "Mentenanţă",
         "audit-log": "Jurnal de audit"
       },
       "requests": {
-        "title": "Cereri",
         "subtitle": "Acolo unde se găsesc eliberările, ce le ia şi ce se întâmplă odată ce aterizează.",
         "tabs": {
           "sources": "Surse",
@@ -4659,7 +4655,6 @@
         "notifications": "Notificări",
         "restrictions": "Restricții",
         "libraryBooks": "Bibliotecă și Cărți",
-        "bookRequests": "Cereri de carte",
         "bookDock": "Andocare carte",
         "devices": "Dispozitive",
         "readingIntegrations": "Integrări în citire",
@@ -8021,8 +8016,6 @@
     }
   },
   "bookRequests": {
-    "title": "Cereri (Beta)",
-    "subtitle": "Solicitați cărți pe care biblioteca nu le are încă. Această caracteristică este experimentală, așteptați erori minore.",
     "tabs": {
       "search": "Solicită o carte",
       "mine": "Solicitările mele",
@@ -12807,7 +12800,6 @@
     "system": {
       "file-naming": "Nume Fişier",
       "book-dock": "Andocare carte",
-      "requests": "Cereri",
       "maintenance": "Mentenanţă",
       "audit-log": "Jurnal de audit"
     },
@@ -12820,7 +12812,6 @@
     "smartScopes": "Domenii inteligente",
     "collections": "Colecții",
     "missingResources": "Lipsesc resursele",
-    "bookRequests": "Cereri",
     "bookRequestDetail": "Solicitare",
     "bookRequestReleases": "Alege o versiune",
     "tts": "Text-pe-vorbire"

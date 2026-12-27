@@ -544,9 +544,7 @@
           "hint": "Raggruppa i libri della stessa serie in un'unica scheda nelle visualizzazioni della biblioteca e della raccolta"
         },
         "bookRequests": {
-          "label": "Mostra le richieste di libri",
-          "hint": "Mostra pagine di richiesta, richieste e impostazioni in questo account. Le richieste esistenti continuano a essere eseguite quando sono nascoste.",
-          "saveFailed": "Impossibile aggiornare la visibilità delle richieste di libri"
+          "hint": "Mostra pagine di richiesta, richieste e impostazioni in questo account. Le richieste esistenti continuano a essere eseguite quando sono nascoste."
         },
         "ratings": {
           "title": "Valutazioni",
@@ -4530,12 +4528,10 @@
       "tabs": {
         "file-naming": "Denominazione dei file",
         "book-dock": "Book Dock",
-        "requests": "Richieste",
         "maintenance": "Manutenzione",
         "audit-log": "Registro di controllo"
       },
       "requests": {
-        "title": "Richieste",
         "subtitle": "Dove vengono cercate le nuove versioni, come vengono recuperate e cosa succede dopo il download.",
         "tabs": {
           "sources": "Sorgenti",
@@ -5689,7 +5685,6 @@
         "notifications": "Notifiche",
         "restrictions": "Restrizioni",
         "libraryBooks": "Biblioteca e libri",
-        "bookRequests": "Richieste di libri",
         "bookDock": "Book Dock",
         "devices": "Dispositivi",
         "readingIntegrations": "Integrazioni di lettura",
@@ -11238,8 +11233,6 @@
     }
   },
   "bookRequests": {
-    "title": "Richieste (Beta)",
-    "subtitle": "Richiedi libri che la biblioteca non ha ancora. Questa funzionalità è sperimentale, si prevedono bug minori.",
     "tabs": {
       "search": "Richiedi un libro",
       "mine": "Le mie richieste",
@@ -17031,7 +17024,6 @@
     "system": {
       "file-naming": "Denominazione dei file",
       "book-dock": "Book Dock",
-      "requests": "Richieste",
       "maintenance": "Manutenzione",
       "audit-log": "Registro di controllo"
     },
@@ -17045,7 +17037,6 @@
     "smartScopes": "Filtri intelligenti",
     "collections": "Raccolte",
     "missingResources": "Risorse mancanti",
-    "bookRequests": "Richieste",
     "bookRequestDetail": "Richiedi",
     "bookRequestReleases": "Scegli una versione",
     "tts": "Sintesi vocale",

@@ -485,9 +485,7 @@
           "hint": "Skupiny knih ve stejné sérii do jedné karty v zobrazeních knihovny a sbírky"
         },
         "bookRequests": {
-          "label": "Zobrazit žádosti o knihy",
-          "hint": "Zobrazit stránky s žádostmi, výzvami a nastaveními v tomto účtu. Stávající žádosti dál běží i po skrytí.",
-          "saveFailed": "Nelze aktualizovat viditelnost Žádostí o knihy"
+          "hint": "Zobrazit stránky s žádostmi, výzvami a nastaveními v tomto účtu. Stávající žádosti dál běží i po skrytí."
         }
       },
       "icons": {

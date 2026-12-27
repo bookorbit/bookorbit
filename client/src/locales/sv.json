@@ -539,9 +539,7 @@
           "hint": "Gruppera böcker i samma serie till ett enda kort i biblioteks- och samlingsvyer"
         },
         "bookRequests": {
-          "label": "Visa bokförfrågningar",
-          "hint": "Visa förfrågningssidor, uppmaningar och inställningar på kontot. Pågående förfrågningar fortsätter även när de är dolda.",
-          "saveFailed": "Det gick inte att ändra om bokförfrågningar ska visas"
+          "hint": "Visa förfrågningssidor, uppmaningar och inställningar på kontot. Pågående förfrågningar fortsätter även när de är dolda."
         }
       },
       "icons": {
@@ -4507,12 +4505,10 @@
       "tabs": {
         "file-naming": "Namngivning av fil",
         "book-dock": "Bokinkorgen",
-        "requests": "Anrop",
         "maintenance": "Underhåll",
         "audit-log": "Revisionslogg"
       },
       "requests": {
-        "title": "Anrop",
         "subtitle": "Var utgåvorna hittas, vad som hämtar dem och vad som händer efter hämtningen.",
         "tabs": {
           "sources": "Källor",
@@ -5638,7 +5634,6 @@
         "notifications": "Aviseringar",
         "restrictions": "Begränsningar",
         "libraryBooks": "Bibliotek och böcker",
-        "bookRequests": "Bokförfrågningar",
         "bookDock": "Bokinkorgen",
         "devices": "Enheter",
         "readingIntegrations": "Läsintegrationer",
@@ -11081,8 +11076,6 @@
     }
   },
   "bookRequests": {
-    "title": "Bokförfrågningar (beta)",
-    "subtitle": "Efterfråga böcker som saknas i biblioteket. Funktionen är under utveckling och mindre fel kan förekomma.",
     "tabs": {
       "search": "Önska en bok",
       "mine": "Mina förfrågningar",
@@ -12059,8 +12052,6 @@
       "submittedAudiobook": "Förfrågan har skickats. Ljudboken kopplas till boken när den kommer",
       "submittedEbook": "Förfrågan har skickats. E-boken kopplas till boken när den kommer"
     },
-    "pageTitle": "Anrop",
-    "betaTag": "Beta",
     "tagline": "Önska böcker som saknas i biblioteket.",
     "tabsShort": {
       "search": "Skicka förfrågan",
@@ -17857,7 +17848,6 @@
     "system": {
       "file-naming": "Namngivning av fil",
       "book-dock": "Bokinkorgen",
-      "requests": "Anrop",
       "maintenance": "Underhåll",
       "audit-log": "Revisionslogg"
     },
@@ -17871,7 +17861,6 @@
     "smartScopes": "Smarta omfång",
     "collections": "Samlingar",
     "missingResources": "Saknade resurser",
-    "bookRequests": "Anrop",
     "bookRequestDetail": "Skicka förfrågan",
     "bookRequestReleases": "Välj en nedladdning",
     "tts": "Talsyntes",
@@ -18676,8 +18665,7 @@
       },
       "links": {
         "indexers": "Källor",
-        "clients": "Nedladdningsklienter",
-        "requests": "Anrop"
+        "clients": "Nedladdningsklienter"
       },
       "map": {
         "asked": "Önskad",

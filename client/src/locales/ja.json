@@ -489,9 +489,7 @@
           "hint": "ライブラリとコレクションビューで同じシリーズのブックを単一のカードにまとめます"
         },
         "bookRequests": {
-          "label": "ブックリクエストの表示",
-          "hint": "このアカウントにリクエストページ、プロンプト、設定を表示します。非表示の場合は既存のリクエストが実行され続けます。",
-          "saveFailed": "ブックリクエストの表示を更新できませんでした"
+          "hint": "このアカウントにリクエストページ、プロンプト、設定を表示します。非表示の場合は既存のリクエストが実行され続けます。"
         }
       },
       "icons": {
@@ -3606,12 +3604,10 @@
       "tabs": {
         "file-naming": "ファイル名",
         "book-dock": "Book Dock",
-        "requests": "リクエスト",
         "maintenance": "メンテナンス",
         "audit-log": "監査ログ"
       },
       "requests": {
-        "title": "リクエスト",
         "subtitle": "リリースが発見された場所, 何がそれらを取得します, そして、彼らが着陸したら何が起こります.",
         "tabs": {
           "sources": "ソース",
@@ -4668,7 +4664,6 @@
         "notifications": "通知",
         "restrictions": "制限",
         "libraryBooks": "ライブラリ＆ブック",
-        "bookRequests": "ブックリクエスト",
         "bookDock": "ブック・ドック",
         "devices": "デバイス",
         "readingIntegrations": "Reading Integrations",
@@ -8029,8 +8024,6 @@
     }
   },
   "bookRequests": {
-    "title": "リクエスト (ベータ版)",
-    "subtitle": "ライブラリがまだ持っていない本をリクエストしてください。この機能は実験的なものであり、マイナーなバグを期待しています。",
     "tabs": {
       "search": "本をリクエスト",
       "mine": "私のリクエスト",
@@ -12802,7 +12795,6 @@
     "system": {
       "file-naming": "ファイル名",
       "book-dock": "Book Dock",
-      "requests": "リクエスト",
       "maintenance": "メンテナンス",
       "audit-log": "監査ログ"
     },
@@ -12815,7 +12807,6 @@
     "smartScopes": "スマートスコープ",
     "collections": "コレクション",
     "missingResources": "不足しているリソース",
-    "bookRequests": "リクエスト",
     "bookRequestDetail": "リクエスト",
     "bookRequestReleases": "リリースを選択",
     "tts": "テキスト読み上げ"

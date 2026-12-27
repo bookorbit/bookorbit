@@ -764,9 +764,7 @@
           "hint": "Az azonos sorozatba tartozó könyveket egyetlen kártyába csoportosítja a könyvtár és a gyűjtemények nézeteiben"
         },
         "bookRequests": {
-          "label": "Könyvkérések megjelenítése",
-          "hint": "Megjeleníti a könyvkérési oldalakat, beviteli mezőket és beállításokat ebben a fiókban. A meglévő kérések elrejtve is tovább futnak.",
-          "saveFailed": "Nem sikerült frissíteni a könyvkérések láthatóságát"
+          "hint": "Megjeleníti a könyvkérési oldalakat, beviteli mezőket és beállításokat ebben a fiókban. A meglévő kérések elrejtve is tovább futnak."
         },
         "ratings": {
           "title": "Értékelések",
@@ -4778,12 +4776,10 @@
       "tabs": {
         "file-naming": "Fájlelnevezés",
         "book-dock": "Könyvtárdokk",
-        "requests": "Kérések",
         "maintenance": "Karbantartás",
         "audit-log": "Ellenőrzési napló"
       },
       "requests": {
-        "title": "Kérések",
         "subtitle": "Itt látható, hol találhatók a kiadásváltozatok, mi tölti le őket, és mi történik a megérkezésük után.",
         "tabs": {
           "sources": "Források",
@@ -5941,7 +5937,6 @@
         "notifications": "Értesítések",
         "restrictions": "Korlátozások",
         "libraryBooks": "Könyvtár és könyvek",
-        "bookRequests": "Könyvkérések",
         "bookDock": "Könyvtárdokk",
         "devices": "Eszközök",
         "readingIntegrations": "Olvasási integrációk",
@@ -11986,8 +11981,6 @@
     }
   },
   "bookRequests": {
-    "title": "Kérések (Béta)",
-    "subtitle": "Kérj olyan könyveket, amelyek még nincsenek meg a könyvtárban. Ez a funkció kísérleti, kisebb hibák előfordulhatnak.",
     "tabs": {
       "search": "Könyv kérése",
       "mine": "Saját kérések",
@@ -13001,8 +12994,6 @@
       "submittedAudiobook": "Kérve. A hangoskönyv beérkezésekor ehhez a könyvhöz fog kapcsolódni",
       "submittedEbook": "Kérve. Az e-könyv beérkezésekor ehhez a könyvhöz fog kapcsolódni"
     },
-    "pageTitle": "Kérések",
-    "betaTag": "Béta",
     "tagline": "Kérj olyan könyveket, amelyek még nincsenek meg a könyvtárban.",
     "tabsShort": {
       "search": "Kérés",
@@ -20372,7 +20363,6 @@
     "system": {
       "file-naming": "Fájlelnevezés",
       "book-dock": "Könyvtárdokk",
-      "requests": "Kérések",
       "maintenance": "Karbantartás",
       "audit-log": "Ellenőrzési napló"
     },
@@ -20386,7 +20376,6 @@
     "smartScopes": "Okos gyűjtőkörök",
     "collections": "Gyűjtemények",
     "missingResources": "Hiányzó erőforrások",
-    "bookRequests": "Kérések",
     "bookRequestDetail": "Kérés",
     "bookRequestReleases": "Válassz kiadásváltozatot",
     "tts": "Szövegfelolvasás",
@@ -21197,8 +21186,7 @@
       },
       "links": {
         "indexers": "Források",
-        "clients": "Letöltőkliensek",
-        "requests": "Kérések"
+        "clients": "Letöltőkliensek"
       },
       "map": {
         "asked": "Kért",

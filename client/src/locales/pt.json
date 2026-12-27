@@ -548,9 +548,7 @@
           "hint": "Agrupar livros da mesma série em um único cartão nas visualizações de biblioteca e coleção"
         },
         "bookRequests": {
-          "label": "Mostrar solicitações de livros",
-          "hint": "Mostrar páginas, avisos e configurações desta conta. Requisições existentes continuam sendo executadas quando ocultas.",
-          "saveFailed": "Não foi possível atualizar a visibilidade de solicitações de livros"
+          "hint": "Mostrar páginas, avisos e configurações desta conta. Requisições existentes continuam sendo executadas quando ocultas."
         },
         "ratings": {
           "title": "Avaliações",
@@ -4536,12 +4534,10 @@
       "tabs": {
         "file-naming": "Nomeação de Arquivos",
         "book-dock": "Doca de Livros",
-        "requests": "Solicitações",
         "maintenance": "Manutenção",
         "audit-log": "Registro de Auditoria"
       },
       "requests": {
-        "title": "Solicitações",
         "subtitle": "Onde as versões são encontradas, o que os busca e o que acontece quando chegam.",
         "tabs": {
           "sources": "Fontes",
@@ -5695,7 +5691,6 @@
         "notifications": "Notificações",
         "restrictions": "Restrições",
         "libraryBooks": "Biblioteca & Livros",
-        "bookRequests": "Solicitações de livros",
         "bookDock": "Doca de Livros",
         "devices": "Dispositivos",
         "readingIntegrations": "Lendo integrações",
@@ -11723,8 +11718,6 @@
     }
   },
   "bookRequests": {
-    "title": "Solicitações (Beta)",
-    "subtitle": "Busca por livros que a biblioteca ainda não tem. Este recurso é experimental, espere pequenos bugs.",
     "tabs": {
       "search": "Solicitar um livro",
       "mine": "Minhas solicitações",
@@ -12725,8 +12718,6 @@
       "submittedAudiobook": "Solicitado. O audiobook vai se juntar a este livro quando chegar",
       "submittedEbook": "Solicitado. O e-book se juntará a este livro quando chegar"
     },
-    "pageTitle": "Solicitações",
-    "betaTag": "Beta",
     "tagline": "Pedir livros que a biblioteca ainda não tem.",
     "tabsShort": {
       "search": "Solicitação",
@@ -19764,7 +19755,6 @@
     "system": {
       "file-naming": "Nomeação de Arquivos",
       "book-dock": "Doca de Livros",
-      "requests": "Solicitações",
       "maintenance": "Manutenção",
       "audit-log": "Registro de Auditoria"
     },
@@ -19778,7 +19768,6 @@
     "smartScopes": "Escopo inteligente",
     "collections": "Coleções",
     "missingResources": "Recursos faltando",
-    "bookRequests": "Solicitações",
     "bookRequestDetail": "Pedido",
     "bookRequestReleases": "Escolha uma versão",
     "tts": "Texto-para-voz",
@@ -20587,8 +20576,7 @@
       },
       "links": {
         "indexers": "Fontes",
-        "clients": "Clientes de Download",
-        "requests": "Solicitações"
+        "clients": "Clientes de Download"
       },
       "map": {
         "asked": "Solicitado",

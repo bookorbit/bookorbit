@@ -378,7 +378,7 @@ export class IndexerSearchService {
         config,
         releases: [],
         failure: 'error',
-        error: `This install has no "${config.adapterType}" adapter. Edit it or delete its plugin under Settings > System > Requests.`,
+        error: `This install has no "${config.adapterType}" adapter. Edit it or delete its plugin under Settings > System > Book Radar.`,
       };
     }
 

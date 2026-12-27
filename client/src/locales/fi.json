@@ -486,9 +486,7 @@
           "hint": "Ryhmittele samassa sarjassa kirjoja yhdeksi kortiksi kirjastossa ja kokoelmien näkymissä"
         },
         "bookRequests": {
-          "label": "Näytä Kirjan Pyynnöt",
-          "hint": "Näytä pyyntösivut, kehotukset ja asetukset tällä tilillä. Olemassa olevat pyynnöt pysyvät käynnissä, kun ne ovat piilossa.",
-          "saveFailed": "Kirjanpyyntöjen näkyvyyttä ei voitu päivittää"
+          "hint": "Näytä pyyntösivut, kehotukset ja asetukset tällä tilillä. Olemassa olevat pyynnöt pysyvät käynnissä, kun ne ovat piilossa."
         }
       },
       "icons": {
@@ -3595,12 +3593,10 @@
       "tabs": {
         "file-naming": "Tiedoston Nimeäminen",
         "book-dock": "Kirja Telakka",
-        "requests": "Pyynnöt",
         "maintenance": "Huolto",
         "audit-log": "Tarkastusloki"
       },
       "requests": {
-        "title": "Pyynnöt",
         "subtitle": "Mistä julkaisuja löytyy, mikä niitä hakee, ja mitä tapahtuu, kun ne laskevat.",
         "tabs": {
           "sources": "Lähteet",
@@ -4657,7 +4653,6 @@
         "notifications": "Ilmoitukset",
         "restrictions": "Rajoitukset",
         "libraryBooks": "Kirjasto Ja Kirjat",
-        "bookRequests": "Kirjan Pyynnöt",
         "bookDock": "Kirja Telakka",
         "devices": "Laitteet",
         "readingIntegrations": "Luetaan Integraatioita",
@@ -8019,8 +8014,6 @@
     }
   },
   "bookRequests": {
-    "title": "Pyynnöt (Beta)",
-    "subtitle": "Kysy kirjoja, joita kirjastolla ei vielä ole. Tämä ominaisuus on kokeellinen, odota pieniä vikoja.",
     "tabs": {
       "search": "Pyydä kirjaa",
       "mine": "Omat pyynnöt",
@@ -12803,7 +12796,6 @@
     "system": {
       "file-naming": "Tiedoston Nimeäminen",
       "book-dock": "Kirja Telakka",
-      "requests": "Pyynnöt",
       "maintenance": "Huolto",
       "audit-log": "Tarkastusloki"
     },
@@ -12816,7 +12808,6 @@
     "smartScopes": "Älykkäät Kohteet",
     "collections": "Kokoelmat",
     "missingResources": "Puuttuvat Resurssit",
-    "bookRequests": "Pyynnöt",
     "bookRequestDetail": "Pyyntö",
     "bookRequestReleases": "Valitse julkaisu",
     "tts": "Tekstistä Puheeksi"

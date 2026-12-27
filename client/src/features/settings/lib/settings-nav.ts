@@ -554,7 +554,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
       {
         id: 'requests',
         routeName: 'settings-admin-requests',
-        labelKey: 'settings.system.tabs.requests',
+        labelKey: 'settings.system.tabs.bookRadar',
         descriptionKey: 'settings.nav.descriptions.requests',
         icon: DownloadCloud,
         keywords: 'request download client qbittorrent torrent magnet path mapping hardlink',
