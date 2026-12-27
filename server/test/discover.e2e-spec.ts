@@ -223,8 +223,9 @@ describe('Beyond your library', { timeout: 60_000 }, () => {
     expect((await update({ book: false })).statusCode).toBe(200);
     expect((await get(user, path)).statusCode).toBe(403);
     expect((await update({ audible: { enabled: true, domain: 'audible.co.uk' }, dashboard: false })).statusCode).toBe(200);
-    expect((await get(user, 'library')).statusCode).toBe(403);
     expect((await get(user, 'status')).json()).toEqual({ enabled: true, book: true, dashboard: false, sources: ['audible'] });
+    // The Discover page starts from this list too, so hiding the dashboard shelf must not take it away.
+    expect((await get(user, 'library?cached=true')).statusCode).toBe(200);
     expect(catalog).not.toHaveBeenCalled();
     const metadata = await ctx.app.inject({ method: 'GET', url: '/api/v1/metadata-preferences/providers', headers: authHeader(manager.accessToken) });
     expect(metadata.json().config.audible.enabled).toBe(false);

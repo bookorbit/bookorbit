@@ -117,7 +117,7 @@ export class DiscoverService {
     return { enabled: !!config, book: !!config?.book, dashboard: !!config?.dashboard, sources };
   }
 
-  async requireAccess(user: RequestUser, surface?: 'book' | 'dashboard') {
+  async requireAccess(user: RequestUser, surface?: 'book') {
     const config = await this.available(user);
     if (!config || (surface && !config[surface]) || user.settings?.discoveryAcknowledged !== true) throw new ForbiddenException();
     return config;
@@ -174,8 +174,12 @@ export class DiscoverService {
     return this.suggest(user.id, [{ ...source, kind: 'book' }], libraryIds, config);
   }
 
+  /**
+   * Feeds the dashboard shelf and the Discover page's "Your reading" alike, so the dashboard location
+   * does not gate it: clients hide the shelf by `status.dashboard`.
+   */
   async forDashboard(user: RequestUser, cursor?: string, cachedOnly = false) {
-    const config = await this.requireAccess(user, 'dashboard');
+    const config = await this.requireAccess(user);
     const libraryIds = await this.libraries.findAccessibleLibraryIds(user);
     const access = { libraryIds: this.dashboard.discoveryLibraryIds(user, libraryIds) };
     const [favorites, finished, recent] = await Promise.all([
