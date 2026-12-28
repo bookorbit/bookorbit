@@ -46,7 +46,8 @@ const writeLabel = computed(() => {
 })
 
 const renameLabel = computed(() => {
-  const { status, reason, newPath } = props.result.rename
+  const { status, reason, newPath, code } = props.result.rename
+  if (code === 'target_folder_has_copy') return t('book.detail.writeRename.copyInFolder')
   if (status === 'success')
     return newPath ? t('book.detail.writeRename.renamedTo', { name: newPath.split('/').pop() }) : t('book.detail.writeRename.fileRenamed')
   if (status === 'failed') return reason ?? t('book.detail.writeRename.renameFailed')
@@ -76,10 +77,10 @@ function handleDismiss() {
           <span class="font-medium">{{ t('book.detail.writeRename.writeLabel') }}</span>
           <span class="text-muted-foreground truncate">{{ writeLabel }}</span>
         </div>
-        <div class="flex items-center gap-2">
-          <component :is="renameStatusIcon" :class="['size-3.5 shrink-0', renameStatusClass]" />
+        <div class="flex items-start gap-2">
+          <component :is="renameStatusIcon" :class="['size-3.5 shrink-0 mt-0.75', renameStatusClass]" />
           <span class="font-medium">{{ t('book.detail.writeRename.renameLabel') }}</span>
-          <span class="text-muted-foreground truncate">{{ renameLabel }}</span>
+          <span class="text-muted-foreground min-w-0 wrap-anywhere">{{ renameLabel }}</span>
         </div>
         <div v-if="hasWarning" class="flex items-start gap-1.5 text-amber-600 dark:text-amber-400 pt-0.5">
           <AlertTriangle class="size-3.5 shrink-0 mt-px" />

@@ -8367,6 +8367,7 @@
         "renamedTo": "Renamed to {name}",
         "fileRenamed": "File renamed",
         "renameFailed": "Rename failed",
+        "copyInFolder": "Files not renamed: another copy of this book uses that folder. Merge them with Duplicate Books if they are one book.",
         "autoWriteAndRenameDisabled": "Auto-write and rename are disabled in library settings. Changes won't sync automatically on future saves.",
         "autoWriteDisabled": "Auto-write is disabled in library settings. Changes won't sync automatically on future saves.",
         "autoRenameDisabled": "Auto-rename is disabled in library settings. Changes won't sync automatically on future saves.",
@@ -19869,6 +19870,9 @@
         "removedExplainer": "The naming pattern has no folder at this level, so {folder} is dropped and its contents move up.",
         "conflictTitle": "Another file already claims this destination.",
         "conflictBody": "Renaming would overwrite it, so this book is held back until the conflict is resolved.",
+        "copyTitle": "Another copy of this book uses that folder.",
+        "copyBody": "It has the same title and first author, and each book needs its own folder, so this book is held back. If they are one book, merge them with Duplicate Books.",
+        "copyOpenOther": "Open the other book",
         "siblings": "{count, plural, one {# more with the same change} other {# more with the same change}}",
         "siblingsMore": "+{count} more"
       },

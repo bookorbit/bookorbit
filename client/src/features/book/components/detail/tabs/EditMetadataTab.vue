@@ -469,6 +469,7 @@ async function saveFormAndCovers() {
   if (relockFields.length > 0) await replaceLocks(props.book.id, [...result.book.lockedFields, ...relockFields], 'all')
   emit('saved', result.book)
   showSaveResultToast(result.write, result.libraryAutoWriteEnabled)
+  if (result.rename?.code === 'target_folder_has_copy') toast.warning(t('book.detail.writeRename.copyInFolder'), { duration: 10_000 })
 
   const unlockedBySave = writeAfterSave.filter((medium) => !result.book.lockedFields.includes(coverLockField(medium)))
   if (panel && unlockedBySave.length > 0) {

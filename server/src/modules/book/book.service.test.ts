@@ -273,6 +273,7 @@ function makeService(
     scheduleRename: vi.fn(),
     cancelPendingRename: vi.fn(),
     performRename: vi.fn(),
+    notifyRenameSkipped: vi.fn(),
   };
   const achievementEvents = {
     emit: vi.fn(),
@@ -2417,6 +2418,21 @@ describe('BookService', () => {
         write: skippedWrite,
         libraryAutoWriteEnabled: true,
       });
+    });
+
+    it('updateMetadata reports a sync rename held back because another copy uses the folder', async () => {
+      const { service, fileWriteService, fileRenameService } = makeService();
+      const user = makeUser();
+      const rename = { status: 'skipped', code: 'target_folder_has_copy', reason: 'another copy of this book', durationMs: 4 };
+      vi.spyOn(service, 'verifyBookAccess').mockResolvedValue(undefined);
+      vi.spyOn(service, 'getDetail').mockResolvedValue({ id: 5 } as never);
+      fileWriteService.findLibraryWriteSettingsForBook.mockResolvedValue({ fileWriteEnabled: false, fileRenameEnabled: true });
+      fileRenameService.performRename.mockResolvedValue(rename);
+
+      const result = await service.updateMetadata(5, { title: 'Dune' }, user, { postSaveMode: 'sync' });
+
+      expect(fileRenameService.notifyRenameSkipped).toHaveBeenCalledWith(user.id, 5, 'another copy of this book');
+      expect(result).toEqual({ book: { id: 5 }, write: null, libraryAutoWriteEnabled: false, rename });
     });
 
     it('updateMetadata rejects manual writes to locked fields', async () => {

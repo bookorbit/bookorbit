@@ -1,7 +1,7 @@
 import { isInsideRoot } from '../../common/utils/file-move.utils';
 import { PathService } from '../path/path.service';
 import { libraryFilePolicy, READ_ONLY_LIBRARY_MESSAGE } from '../../common/services/library-file-policy';
-import { ConflictException, Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { access, mkdir, readdir, rename as fsRename, rmdir } from 'fs/promises';
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep } from 'path';
@@ -13,10 +13,6 @@ import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { pathsReferToSameEntry } from '../../common/utils/path-identity.utils';
 import { resolveSingleFileBookPath } from '../../common/utils/book-path.utils';
 import { AppSettingsService } from '../app-settings/app-settings.service';
-import { BookConsolidationService } from '../book-consolidation/book-consolidation.service';
-import type { BookCoverSlotRow } from '../book-cover-store/book-cover-store.repository';
-import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
-import { CoverSlotReconciler } from '../metadata/cover-slot-reconciler.service';
 import { NotificationService } from '../notification/notification.service';
 import type { BookFilePathUpdate, BookRenameData } from './file-rename.repository';
 import { FileRenameRepository } from './file-rename.repository';
@@ -56,9 +52,6 @@ export class FileRenameService implements OnModuleDestroy {
     private readonly notificationService: NotificationService,
     private readonly config: ConfigService,
     private readonly selfWriteRegistry: SelfWriteRegistry,
-    private readonly coverStore: BookCoverStore,
-    private readonly consolidation: BookConsolidationService,
-    @Optional() private readonly coverReconciler?: CoverSlotReconciler,
   ) {
     this.debounceMs = resolvePositiveInteger(this.config.get('fileWrite.debounceMs'), DEFAULT_RENAME_DEBOUNCE_MS);
   }
@@ -105,6 +98,11 @@ export class FileRenameService implements OnModuleDestroy {
 
   async performRename(bookId: number, userId: number, force = false, suppressNotification = false): Promise<FileRenameResult> {
     return this.lockService.withLock(bookOperationLockKey(bookId), () => this.performRenameLocked(bookId, userId, force, suppressNotification));
+  }
+
+  /** For a caller that suppressed this service's notifications and has no other way to report a skip. */
+  async notifyRenameSkipped(userId: number, bookId: number, reason: string): Promise<void> {
+    await this.notifyFailure(userId, bookId, `File rename skipped: ${reason}.`);
   }
 
   private async performRenameLocked(bookId: number, userId: number, force = false, suppressNotification = false): Promise<FileRenameResult> {
@@ -201,20 +199,26 @@ export class FileRenameService implements OnModuleDestroy {
       return this.logAndReturn(bookId, startedAt, { status: 'skipped', reason: 'path unchanged' });
     }
 
-    let mergeTargetBookId: number | null = null;
     if (isBookPerFolder && newBookPath === newFolderPath && newFolderPath !== currentFolderPath) {
       const owner = (await this.renameRepo.findFolderOwners(data.libraryId, [newFolderPath])).get(newFolderPath);
       if (owner && owner.bookId !== bookId) {
-        const sameWork = isSameWork({ title: data.metadata.title, primaryAuthor: data.authors[0] ?? null }, owner);
-        if (!sameWork || !(await this.pathExists(newFolderPath))) {
-          const reason = 'target folder belongs to another book';
-          this.logger.warn(
-            `[${FILE_RENAME_EVENT}] [end] bookId=${bookId} userId=${userId} durationMs=${Date.now() - startedAt} status=skipped reason="${sanitizeLogValue(reason)}" ownerBookId=${owner.bookId} newFolder="${sanitizeLogValue(newFolderPath)}" - rename skipped: target folder belongs to another book`,
-          );
-          await this.notifyFailure(userId, bookId, `File rename skipped: ${reason}.`, suppressNotification);
-          return { status: 'skipped', reason, oldPath: currentAbsolutePath, newPath: newAbsolutePath, durationMs: Date.now() - startedAt };
-        }
-        mergeTargetBookId = owner.bookId;
+        // Never merged, even for another copy of this book: a merge cannot be undone, so only the merge tools do it.
+        const copy = isSameWork({ title: data.metadata.title, primaryAuthor: data.authors[0] ?? null }, owner);
+        const reason = copy
+          ? 'another copy of this book uses the target folder; merge them with Duplicate Books if they are one book'
+          : 'target folder belongs to another book';
+        this.logger.warn(
+          `[${FILE_RENAME_EVENT}] [end] bookId=${bookId} userId=${userId} durationMs=${Date.now() - startedAt} status=skipped reason="${sanitizeLogValue(reason)}" ownerBookId=${owner.bookId} newFolder="${sanitizeLogValue(newFolderPath)}" - rename skipped: target folder belongs to another book`,
+        );
+        await this.notifyFailure(userId, bookId, `File rename skipped: ${reason}.`, suppressNotification);
+        return {
+          status: 'skipped',
+          reason,
+          ...(copy && { code: 'target_folder_has_copy' as const }),
+          oldPath: currentAbsolutePath,
+          newPath: newAbsolutePath,
+          durationMs: Date.now() - startedAt,
+        };
       }
     }
 
@@ -276,26 +280,7 @@ export class FileRenameService implements OnModuleDestroy {
     const suppressPaths = this.buildSuppressedRenamePaths(allFiles, fileTargets, currentFolderPath, newFolderPath, data.libraryFolderPath);
     this.selfWriteRegistry.begin(suppressPaths);
     try {
-      if (mergeTargetBookId !== null) {
-        const targetBookId = mergeTargetBookId;
-        // The lock is not re-entrant and this rename already holds its own book's, so waiting for
-        // the target's could deadlock against a merge that took the two in the other order.
-        const merging = this.lockService.tryWithLock(bookOperationLockKey(targetBookId), () =>
-          this.mergeBookIntoExistingFolder(
-            allFiles,
-            bookId,
-            userId,
-            data,
-            currentFolderPath,
-            newFolderPath,
-            fileTargets,
-            targetBookId,
-            sanitizeForCrossPlatform,
-          ),
-        );
-        if (!merging) throw new ConflictException('The book that owns the target folder is busy. Try the rename again shortly.');
-        await merging;
-      } else if (bookHasOwnFolder && newFolderPath !== currentFolderPath) {
+      if (bookHasOwnFolder && newFolderPath !== currentFolderPath) {
         if (moveIntoExistingFolder) {
           await this.renameBookIntoExistingFolder(allFiles, bookId, data, currentFolderPath, newFolderPath, fileTargets, sanitizeForCrossPlatform);
         } else {
@@ -525,85 +510,6 @@ export class FileRenameService implements OnModuleDestroy {
 
     await this.tryRemoveEmptyDir(oldFolderPath, data.libraryFolderPath);
     await this.tryRemoveEmptyDir(dirname(oldFolderPath), data.libraryFolderPath);
-  }
-
-  private async mergeBookIntoExistingFolder(
-    allFiles: RenameBookFile[],
-    bookId: number,
-    userId: number,
-    data: BookRenameData,
-    oldFolderPath: string,
-    newFolderPath: string,
-    fileTargets: Map<number, string>,
-    targetBookId: number,
-    sanitizeForCrossPlatform: boolean,
-  ): Promise<void> {
-    const updates = allFiles.map((file) => ({
-      fileId: file.id,
-      absolutePath: fileTargets.get(file.id)!,
-      relPath: relative(data.libraryFolderPath, fileTargets.get(file.id)!),
-    }));
-    // The merge deletes the source book and its slot rows with it, so they are read first.
-    const sourceSlots = await this.coverStore.slotsForAdoption(bookId);
-
-    const movedFiles: Array<{ from: string; to: string }> = [];
-    try {
-      await mkdir(newFolderPath, { recursive: true });
-
-      for (const file of allFiles) {
-        const newFilePath = fileTargets.get(file.id)!;
-        const newFileDir = dirname(newFilePath);
-        if (newFileDir !== newFolderPath) {
-          await mkdir(newFileDir, { recursive: true });
-        }
-
-        if (file.absolutePath !== newFilePath) {
-          const movedFrom = await this.lockService.withLock(file.absolutePath, () =>
-            this.renamePath(file.absolutePath, newFilePath, data.libraryFolderPath, sanitizeForCrossPlatform),
-          );
-          movedFiles.push({ from: movedFrom, to: newFilePath });
-        }
-      }
-
-      // The source's readers, shelves, Kobo state and history move onto the target, the way a book
-      // merge moves them; deleting the source outright here used to lose all of it.
-      await this.renameRepo.transaction((tx) =>
-        this.consolidation.consolidate(tx, {
-          targetBookId,
-          sourceBookId: bookId,
-          destination: null,
-          sourceFileUpdates: updates,
-          mergedByUserId: userId,
-        }),
-      );
-    } catch (error) {
-      for (const { from, to } of [...movedFiles].reverse()) {
-        try {
-          await mkdir(dirname(from), { recursive: true });
-          await fsRename(to, from);
-        } catch (rollbackError) {
-          this.logRollbackFailure(bookId, error, rollbackError);
-        }
-      }
-      throw error;
-    }
-
-    await this.handOverCovers(bookId, sourceSlots, targetBookId);
-    await this.tryRemoveEmptyDir(oldFolderPath, data.libraryFolderPath);
-    await this.tryRemoveEmptyDir(dirname(oldFolderPath), data.libraryFolderPath);
-  }
-
-  /** The target keeps its own art and takes the source's for any medium it had no cover for. */
-  private async handOverCovers(sourceBookId: number, sourceSlots: BookCoverSlotRow[], targetBookId: number): Promise<void> {
-    try {
-      await this.coverStore.adoptSlots(sourceBookId, sourceSlots, targetBookId);
-      await this.coverStore.removeCoverDirectory(sourceBookId);
-    } catch (error) {
-      this.logger.warn(
-        `[${FILE_RENAME_EVENT}] [fail] bookId=${sourceBookId} targetBookId=${targetBookId} errorClass=${error instanceof Error ? error.name : 'Error'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - merged book covers not handed over`,
-      );
-    }
-    void this.coverReconciler?.enqueue([targetBookId], { filesChanged: true });
   }
 
   private async moveBookFilesIndividually(

@@ -212,11 +212,6 @@ export class FileRenameRepository {
     return owners;
   }
 
-  /** Runs a rename-merge's database half: the caller passes the transaction to `BookConsolidationService`. */
-  transaction<T>(work: (tx: Parameters<Parameters<Db['transaction']>[0]>[0]) => Promise<T>): Promise<T> {
-    return this.db.transaction(work);
-  }
-
   async checkPathTakenByOtherBook(absolutePath: string, currentBookId: number): Promise<boolean> {
     const rows = await this.db
       .select({ bookId: books.id })

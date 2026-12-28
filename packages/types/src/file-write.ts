@@ -251,6 +251,8 @@ export type WriteLogEntry = {
 export interface FileRenameResult {
   status: "success" | "skipped" | "failed";
   reason?: string;
+  /** Names a skip the client words itself; `reason` stays readable for clients that do not know it. */
+  code?: "target_folder_has_copy";
   oldPath?: string;
   newPath?: string;
   durationMs: number;
@@ -274,6 +276,8 @@ export interface BulkRenamePreviewItem {
   newPath: string | null;
   status: BulkRenameStatus;
   reason?: string;
+  /** Set on a conflict where another copy of this book holds, or would share, the target folder. */
+  copyBookId?: number;
 }
 
 export interface BulkRenamePreviewPage {

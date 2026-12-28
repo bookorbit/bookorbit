@@ -135,7 +135,14 @@ function handleNext(): void {
         class="mb-4 flex items-start gap-2.5 rounded-md border border-warning/28 bg-warning/10 px-3.5 py-2.5 text-sm text-warning"
       >
         <ShieldAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <p>
+        <p v-if="item.copyBookId !== undefined">
+          <strong class="font-semibold">{{ t('tools.bulkRename.detail.copyTitle') }}</strong>
+          {{ t('tools.bulkRename.detail.copyBody') }}
+          <router-link :to="{ name: 'book-detail', params: { bookId: item.copyBookId } }" class="font-semibold underline underline-offset-2">
+            {{ t('tools.bulkRename.detail.copyOpenOther') }}
+          </router-link>
+        </p>
+        <p v-else>
           <strong class="font-semibold">{{ t('tools.bulkRename.detail.conflictTitle') }}</strong>
           {{ t('tools.bulkRename.detail.conflictBody') }}
         </p>

@@ -2,7 +2,7 @@ import type { BookCommunityRating, MetadataFetchDiagnostics, MetadataProviderKey
 import type { BookMetadataLockField } from "./metadata-lock";
 import type { AudiobookChapter, AudiobookChapterSource, NarratorRef } from "./audiobook";
 import type { ComicMetadataFields } from "./metadata-fetch";
-import type { BookFileWriteField, WriteResult } from "./file-write";
+import type { BookFileWriteField, FileRenameResult, WriteResult } from "./file-write";
 import type { CustomMetadataBookValue } from "./custom-metadata";
 import type { CoverAspectRatio } from "./library";
 import { DEFAULT_FORMAT_PRIORITY } from "./library";
@@ -463,6 +463,8 @@ export type BookMetadataSaveResult = {
   book: BookDetail;
   write: WriteResult | null;
   libraryAutoWriteEnabled: boolean;
+  /** Present only when the save held back a rename for a reason the client words itself. */
+  rename?: FileRenameResult;
 };
 
 export type BookMetadataRefreshPreviewFields = {

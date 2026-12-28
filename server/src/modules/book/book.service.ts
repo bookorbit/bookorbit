@@ -340,6 +340,7 @@ type MetadataSaveResult = {
   book: BookDetailDto;
   write: WriteResult | null;
   libraryAutoWriteEnabled: boolean;
+  rename?: FileRenameResult;
 };
 
 type LibraryWriteSettings = {
@@ -2310,14 +2311,14 @@ export class BookService {
     try {
       await this.verifyBookAccess(id, user, 'editor');
       await this.bookMetadataLockService.assertManualUpdateAllowed(id, dto);
-      const { detail, scalarFieldCount, write, libraryAutoWriteEnabled } = await this.persistMetadataUpdate(id, dto, user, {
+      const { detail, scalarFieldCount, write, libraryAutoWriteEnabled, rename } = await this.persistMetadataUpdate(id, dto, user, {
         postSaveMode: options.postSaveMode ?? 'schedule',
         chaptersSource: options.chaptersSource,
       });
       this.logger.log(
         `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} scalarFields=${scalarFieldCount} authorsUpdated=${dto.authors !== undefined} narratorsUpdated=${dto.audioMetadata?.narrators !== undefined} genresUpdated=${dto.genres !== undefined} tagsUpdated=${dto.tags !== undefined} audioMetadataUpdated=${dto.audioMetadata !== undefined} comicMetadataUpdated=${dto.comicMetadata !== undefined} customMetadataUpdated=${dto.customMetadata !== undefined} - metadata update completed`,
       );
-      return { book: detail, write, libraryAutoWriteEnabled };
+      return { book: detail, write, libraryAutoWriteEnabled, ...(rename && { rename }) };
     } catch (err) {
       const errorClass = err instanceof Error ? err.name : 'Error';
       const errorMessage = sanitizeLogValue(err instanceof Error ? err.message : String(err));
@@ -2355,7 +2356,7 @@ export class BookService {
       // request, so a field carried in the payload is always an intentional edit (the editor disables
       // locked inputs). Guarding on the final lock state would reject the legitimate unlock -> edit ->
       // re-lock flow (issue #328). Automated writes are filtered separately via filterAutomatedBookUpdate.
-      const { detail, scalarFieldCount, normalizedLockedFields, write, libraryAutoWriteEnabled } = await this.persistMetadataUpdate(
+      const { detail, scalarFieldCount, normalizedLockedFields, write, libraryAutoWriteEnabled, rename } = await this.persistMetadataUpdate(
         id,
         metadata,
         user,
@@ -2367,7 +2368,7 @@ export class BookService {
       this.logger.log(
         `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} scalarFields=${scalarFieldCount} customMetadataUpdated=${metadata.customMetadata !== undefined} lockFields=${normalizedLockedFields?.length ?? 0} - metadata and lock update completed`,
       );
-      return { book: detail, write, libraryAutoWriteEnabled };
+      return { book: detail, write, libraryAutoWriteEnabled, ...(rename && { rename }) };
     } catch (err) {
       const errorClass = err instanceof Error ? err.name : 'Error';
       const errorMessage = sanitizeLogValue(err instanceof Error ? err.message : String(err));
@@ -2389,6 +2390,7 @@ export class BookService {
     normalizedLockedFields?: BookMetadataLockField[];
     write: WriteResult | null;
     libraryAutoWriteEnabled: boolean;
+    rename?: FileRenameResult;
   }> {
     const externalIds = this.externalIdsToWrite(dto);
     const scalarFields: Parameters<BookRepository['updateMetadataFields']>[1] = {};
@@ -2465,6 +2467,7 @@ export class BookService {
     let normalizedLockedFields: BookMetadataLockField[] | undefined;
     let write: WriteResult | null = null;
     let libraryAutoWriteEnabled = false;
+    let rename: FileRenameResult | undefined;
 
     await this.bookRepo.withTransaction(async (tx) => {
       if (scalarFieldCount > 0) {
@@ -2578,7 +2581,7 @@ export class BookService {
 
         const syncWriteFailed = write?.status === 'failed';
         if (hasRenameRelevantField && !settings?.readOnly && settings?.fileRenameEnabled && !syncWriteFailed) {
-          await this.renameFileAfterSave(id, user);
+          rename = await this.renameFileAfterSave(id, user);
         }
       } else {
         this.fileWriteService?.scheduleWrite(id, 'auto', user.id);
@@ -2592,7 +2595,7 @@ export class BookService {
     }
 
     const detail = await this.getEditedDetail(id, user);
-    return { detail, scalarFieldCount, normalizedLockedFields, write, libraryAutoWriteEnabled };
+    return { detail, scalarFieldCount, normalizedLockedFields, write, libraryAutoWriteEnabled, rename };
   }
 
   private async findLibraryWriteSettingsAfterSave(bookId: number): Promise<LibraryWriteSettingsLookupResult> {
@@ -2640,10 +2643,14 @@ export class BookService {
     }
   }
 
-  private async renameFileAfterSave(bookId: number, user: RequestUser): Promise<void> {
+  private async renameFileAfterSave(bookId: number, user: RequestUser): Promise<FileRenameResult | undefined> {
     const startedAt = Date.now();
     try {
-      await this.fileRenameService?.performRename(bookId, user.id, false, true);
+      const rename = await this.fileRenameService?.performRename(bookId, user.id, false, true);
+      // The save answers without a rename outcome on screen in most clients, and this one needs the user to act.
+      if (rename?.code !== 'target_folder_has_copy') return undefined;
+      await this.fileRenameService.notifyRenameSkipped(user.id, bookId, rename.reason!);
+      return rename;
     } catch (err) {
       const errorClass = err instanceof Error ? err.name : 'Error';
       const errorMessage = sanitizeLogValue(err instanceof Error ? err.message : String(err));

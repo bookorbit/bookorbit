@@ -220,6 +220,29 @@ describe('EditMetadataTab cover tiles', () => {
     expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
   })
 
+  it('warns when the save could not rename because another copy uses the folder', async () => {
+    vi.mocked(toast.warning).mockClear()
+    vi.mocked(api).mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') {
+        return json({
+          book: savedBook,
+          write: null,
+          libraryAutoWriteEnabled: false,
+          rename: { status: 'skipped', code: 'target_folder_has_copy', durationMs: 1 },
+        })
+      }
+      if (String(url).includes('/metadata-fetch/providers')) return json([])
+      return json({})
+    })
+    const wrapper = mountTab(makeBook())
+    await flushPromises()
+    await wrapper.get('[data-field="isbn13"] input').setValue('9780306406157')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(toast.warning).toHaveBeenCalledWith('book.detail.writeRename.copyInFolder', { duration: 10_000 })
+  })
+
   it('applies preview ISBNs to the editor and saves them only after Save', async () => {
     vi.mocked(api).mockImplementation(async (url, init) => {
       if (String(url).includes('/refresh-metadata?preview=true')) {
