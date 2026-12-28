@@ -21,6 +21,7 @@ export class GenreStrategy extends JunctionEntityStrategy {
   protected readonly rawJunctionTable = 'book_genres';
   protected readonly rawEntityIdCol = 'genre_id';
   protected readonly hasCascade = true;
+  protected override readonly rawContentFilterTable = 'user_content_filter_genres';
 
   constructor(@Inject(DB) db: Db) {
     super(db);

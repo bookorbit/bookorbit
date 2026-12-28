@@ -16047,7 +16047,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Gestione Entità",
       "bulkRename": "Rinomina in blocco",
       "duplicateBooks": "Libri duplicati",
       "missingResources": "Risorse mancanti",
@@ -16462,124 +16461,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Sconosciuto",
       "bookCount": "{count, plural, =0 {nessun libro} one {# libro} other {# libri} many {# libri}}",
-      "sortPrefix": "· ordina: {sortName}",
       "selectTargetToKeep": "Seleziona l'obiettivo da mantenere",
-      "writeToFiles": "Scrivere su file",
       "writeChangesToFiles": "Scrivi modifiche sui file",
-      "mergeIntoTarget": "Unisci {count} nella destinazione",
-      "modes": {
-        "browse": "Sfoglia e gestisci",
-        "duplicates": "Trova duplicati"
-      },
       "actions": {
-        "rename": "Rinominare",
-        "split": "Diviso",
-        "merge": "Unisci"
-      },
-      "duplicates": {
-        "similarity": "Somiglianza:",
-        "scan": "Scansiona",
-        "scanning": "Scansione...",
-        "computing": "Candidati informatici...",
-        "computedAt": "I candidati hanno calcolato {date}",
-        "recompute": "Ricalcolare",
-        "noneComputed": "Nessun candidato ancora calcolato.",
-        "computeNow": "Calcola adesso",
-        "emptyTitle": "Trova entità duplicate",
-        "emptyDescription": "Regola la soglia di somiglianza e fai clic su Scansione per rilevare potenziali duplicati.",
-        "noneFoundTitle": "Nessun duplicato trovato",
-        "noneFoundDescription": "Non sono stati rilevati potenziali duplicati con le impostazioni attuali.",
-        "clustersFound": "{count, plural, =0 {nessun cluster trovato} one {# gruppo trovato} other {# cluster trovati} many {# cluster trovati}}",
-        "plusOthers": "{count, plural, =0 {+ # altro} one {+ # altro} other {+ # altri} many {+ # altri}}",
-        "percentSimilar": "{percent}% di somiglianza",
-        "pairDetails": "Dettagli della coppia",
-        "dismissEntityTitle": "Ignora tutte le coppie per questa entità",
-        "dismissPairTitle": "Ignora questa coppia",
-        "groupsLabel": "Possibili gruppi duplicati",
-        "keepThisOne": "Tieni questo",
-        "mergeAway": "Unisci",
-        "notAMatch": "Nessuna corrispondenza",
-        "notAMatchTitle": "Ignora ogni coppia in questo gruppo",
-        "selectPromptTitle": "Seleziona un gruppo da rivedere",
-        "selectPromptDescription": "Scegli un gruppo dall'elenco per confrontare le sue entità fianco a fianco.",
-        "backToList": "Torna ai gruppi",
-        "noBookTitles": "Nessun libro collegato a questo record",
-        "thresholdLabel": "Somiglianza minima",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# entità verrà unita e rimossa} many {# entità verranno unite e rimosse} other {# entità verranno unite e rimosse}}",
-        "chooseTargetHint": "Seleziona l'entità da conservare. Tutto il resto del gruppo si fonde in esso."
-      },
-      "dismissed": {
-        "loading": "Caricamento delle coppie ignorate...",
-        "empty": "Nessuna coppia licenziata",
-        "restore": "Ripristina",
-        "restoreTitle": "Ripristina questa coppia",
-        "hidePairs": "Nascondi le coppie ignorate",
-        "showPairs": "Mostra le coppie ignorate"
-      },
-      "browse": {
-        "searchPlaceholder": "Cerca...",
-        "emptyOnly": "Solo vuoto",
-        "clear": "Cancella",
-        "noEntities": "Nessuna entità trovata",
-        "mergeCount": "Unisci ({count})",
-        "deleteCount": "Elimina ({count})",
-        "totalCount": "{count} totale",
-        "sortLabel": "ordina: {sortName}",
-        "sort": {
-          "nameAsc": "Nome dalla A alla Z",
-          "nameDesc": "Nome ZA",
-          "fewestBooks": "Meno libri",
-          "mostBooks": "La maggior parte dei libri"
-        },
-        "sortByLabel": "Ordina per",
-        "entityTypeLabel": "Tipo di entità",
-        "resultCount": "{count, plural, =0 {nessuna entità} one {# entità} many {# entità} other {# entità}}",
-        "selectedCount": "{count, plural, one {# selezionato} many {# selezionato} other {# selezionato}}",
-        "columns": {
-          "name": "Nome",
-          "sortName": "Nome per ordinamento",
-          "books": "Libri",
-          "status": "Stato",
-          "actions": "Azioni"
-        },
-        "selectAllOnPage": "Seleziona tutte le entità in questa pagina",
-        "selectEntity": "Seleziona {name}",
-        "actionsFor": "Azioni per {name}",
-        "status": {
-          "noBooks": "Senza libri"
-        },
-        "filters": {
-          "all": "Tutti",
-          "noBooks": "Senza libri"
-        },
-        "density": {
-          "label": "Altezza riga",
-          "comfortable": "Confortevole",
-          "compact": "Compatto"
-        },
-        "rowsPerPage": "Righe per pagina",
-        "range": "Mostrando {from}-{to} di {total}",
-        "pagination": "Impaginazione",
-        "previousPage": "Pagina precedente",
-        "nextPage": "Pagina successiva",
-        "goToPage": "Vai alla pagina {page}",
-        "morePages": "Altre pagine",
-        "noEntitiesDescription": "Non è stato ancora aggiunto nulla a questo tipo di entità.",
-        "noMatchesTitle": "Nessuna corrispondenza",
-        "noMatchesDescription": "Nessuna entità corrisponde alla ricerca e ai filtri attuali.",
-        "clearFilters": "Cancella filtri"
+        "rename": "Rinominare"
       },
       "deleteMode": {
         "label": "Modalità Elimina",
         "softTitle": "Eliminazione temporanea",
         "softDescription": "Scollegati da tutti i libri ma conserva il record dell'entità",
-        "softDescriptionPlural": "Scollegati da tutti i libri ma conserva i record dell'entità",
         "hardTitle": "Eliminazione definitiva",
-        "hardDescription": "Rimuovi l'entità e tutte le associazioni in modo permanente",
-        "hardDescriptionPlural": "Rimuovi le entità e tutte le associazioni in modo permanente"
+        "hardDescription": "Rimuovi l'entità e tutte le associazioni in modo permanente"
       },
       "renameModal": {
         "title": "Rinomina entità",
@@ -16589,22 +16482,6 @@
       "deleteModal": {
         "title": "Elimina entità",
         "confirm": "Sei sicuro di voler eliminare {name}?"
-      },
-      "splitModal": {
-        "title": "Entità divisa",
-        "splitting": "Divisione",
-        "newNames": "Nuovi nomi (min 2)",
-        "namePlaceholder": "Inserisci il nome...",
-        "addAnother": "Aggiungine un altro"
-      },
-      "bulkDeleteModal": {
-        "title": "Eliminazione in blocco",
-        "confirm": "{count, plural, =0 {Sei sicuro di voler eliminare? # entità selezionata?} one {Sei sicuro di voler eliminare? # entità selezionata?} other {Sei sicuro di voler eliminare? # entità selezionate?} many {Sei sicuro di voler eliminare? # entità selezionate?}}",
-        "deleteButton": "Elimina {count}"
-      },
-      "mergeModal": {
-        "title": "Unisci entità",
-        "description": "Seleziona quale entità mantenere. Gli altri verranno uniti e rimossi."
       }
     },
     "missingResources": {
@@ -16956,7 +16833,6 @@
     "statistics": "Statistiche",
     "authors": "Autori",
     "series": "Serie",
-    "entityManager": "Gestione Entità",
     "bulkRename": "Rinomina in blocco",
     "duplicateBooks": "Libri duplicati",
     "notFound": "Non trovato",

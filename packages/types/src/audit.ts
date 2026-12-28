@@ -159,6 +159,10 @@ export enum AuditAction {
   EntityManagerSplit = "entity_manager.split",
   EntityManagerDismiss = "entity_manager.dismiss",
   EntityManagerUndismiss = "entity_manager.undismiss",
+  EntityManagerUndo = "entity_manager.undo",
+  EntityManagerSortName = "entity_manager.sort_name",
+  EntityManagerRuleChange = "entity_manager.rule_change",
+  EntityManagerGenreBlock = "entity_manager.genre_block",
 
   AppSettingsUpdate = "app_settings.update",
 

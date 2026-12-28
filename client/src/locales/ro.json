@@ -11999,7 +11999,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Manager de entități",
       "bulkRename": "Redenumire în bloc",
       "duplicateBooks": "Cărți duplicate",
       "missingResources": "Lipsesc resursele"
@@ -12304,124 +12303,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Necunoscut",
       "bookCount": "{count, plural, =0 {Nici o carte} one {# carte} few {# cărţi} other {# de cărţi}}",
-      "sortPrefix": "· sortare: {sortName}",
       "selectTargetToKeep": "Selectați ținta pentru a păstra",
-      "writeToFiles": "Scrie în fişiere",
       "writeChangesToFiles": "Scrie modificări în fişiere",
-      "mergeIntoTarget": "Îmbinați {count} în țintă",
-      "modes": {
-        "browse": "Răsfoiește și gestionează",
-        "duplicates": "Găsește duplicate"
-      },
       "actions": {
-        "rename": "Redenumire",
-        "split": "Împarte",
-        "merge": "Îmbinare"
-      },
-      "duplicates": {
-        "similarity": "Similaritate:",
-        "scan": "Scanare",
-        "scanning": "Scanare...",
-        "computing": "Se calculează candidații...",
-        "computedAt": "Candidații au calculat {date}",
-        "recompute": "Recomandare",
-        "noneComputed": "Nici un candidat calculat încă.",
-        "computeNow": "Calculează acum",
-        "emptyTitle": "Găsește entități duplicate",
-        "emptyDescription": "Reglaţi pragul de similaritate şi faceţi clic pe Scanare pentru a detecta dublurile potenţiale.",
-        "noneFoundTitle": "Nici o dublură găsită",
-        "noneFoundDescription": "Nu au fost detectate dubluri potențiale cu setările curente.",
-        "clustersFound": "{count, plural, =0 {niciun cluster nu a fost găsit} one {# cluster găsit} few {# clustere găsite} other {# de clustere găsite}}",
-        "plusOthers": "{count, plural, =0 {+ # altceva} one {+ # altele} few {+ # alții} other {+ # de alții}}",
-        "percentSimilar": "{percent}% similar",
-        "pairDetails": "Detalii pereche",
-        "dismissEntityTitle": "Renunță la toate perechile pentru această entitate",
-        "dismissPairTitle": "Respinge această pereche",
-        "groupsLabel": "Posibile grupuri duplicate",
-        "keepThisOne": "Păstraţi acesta",
-        "mergeAway": "Îmbinați departe",
-        "notAMatch": "Nu este un meci",
-        "notAMatchTitle": "Renunțați la fiecare pereche din acest grup",
-        "selectPromptTitle": "Selectează un grup pentru revizuire",
-        "selectPromptDescription": "Alegeți un grup din listă pentru a compara entitățile sale una lângă alta.",
-        "backToList": "Înapoi la grupuri",
-        "noBookTitles": "Nicio carte legată de această înregistrare",
-        "thresholdLabel": "Asemănare minimă",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# entitate va fi fuzionată şi eliminată} other {# entităţi vor fi îmbinate şi eliminate} few {# entităţi vor fi îmbinate şi eliminate}}",
-        "chooseTargetHint": "Selectaţi entitatea pentru a păstra. Toate celelalte lucruri din grup fuzionează în el."
-      },
-      "dismissed": {
-        "loading": "Se încarcă perechile respinse...",
-        "empty": "Nicio pereche respinsă",
-        "restore": "Restaurează",
-        "restoreTitle": "Restabilește această pereche",
-        "hidePairs": "Ascunde perechile respinse",
-        "showPairs": "Arată perechile respinse"
-      },
-      "browse": {
-        "searchPlaceholder": "Caută...",
-        "emptyOnly": "Doar gol",
-        "clear": "Curăță",
-        "noEntities": "Nicio entitate găsită",
-        "mergeCount": "Îmbinare ({count})",
-        "deleteCount": "Ștergere ({count})",
-        "totalCount": "{count} total",
-        "sortLabel": "sortare: {sortName}",
-        "sort": {
-          "nameAsc": "Nume A-Z",
-          "nameDesc": "Nume Z-A",
-          "fewestBooks": "Cele mai puține cărți",
-          "mostBooks": "Cele mai multe cărți"
-        },
-        "sortByLabel": "Sortează după",
-        "entityTypeLabel": "Tipul entității",
-        "resultCount": "{count, plural, =0 {Nici o entitate} one {# entitate} other {# entităţi} few {# entităţi}}",
-        "selectedCount": "{count, plural, one {# a selectat} other {# a selectat} few {# a selectat}}",
-        "columns": {
-          "name": "Nume",
-          "sortName": "Nume sortare",
-          "books": "Cărți",
-          "status": "Status",
-          "actions": "Acțiuni"
-        },
-        "selectAllOnPage": "Selectează toate entitățile de pe această pagină",
-        "selectEntity": "Selectați {name}",
-        "actionsFor": "Acțiuni pentru {name}",
-        "status": {
-          "noBooks": "Nicio carte"
-        },
-        "filters": {
-          "all": "Toate",
-          "noBooks": "Nicio carte"
-        },
-        "density": {
-          "label": "Înălțimea rândului",
-          "comfortable": "Comfortable",
-          "compact": "Compact"
-        },
-        "rowsPerPage": "Rânduri pe pagină",
-        "range": "Afișare {from}-{to} {total}",
-        "pagination": "Paginare",
-        "previousPage": "Pagina precedentă",
-        "nextPage": "Pagina următoare",
-        "goToPage": "Mergeți la pagina {page}",
-        "morePages": "Mai multe pagini",
-        "noEntitiesDescription": "Nimic nu a fost adăugat la acest tip de entitate încă.",
-        "noMatchesTitle": "Nicio potrivire",
-        "noMatchesDescription": "Nicio entitate nu corespunde căutării și filtrelor curente.",
-        "clearFilters": "Ștergeți filtrele"
+        "rename": "Redenumire"
       },
       "deleteMode": {
         "label": "Mod ștergere",
         "softTitle": "Ștergere soft",
         "softDescription": "Deconectaţi din toate cărţile, dar păstraţi înregistrările entităţii",
-        "softDescriptionPlural": "Deconectaţi din toate cărţile, dar păstraţi înregistrările entităţii",
         "hardTitle": "Ștergere dură",
-        "hardDescription": "Eliminați permanent entitatea și toate asociațiile",
-        "hardDescriptionPlural": "Eliminarea permanentă a entităților și a tuturor asociațiilor"
+        "hardDescription": "Eliminați permanent entitatea și toate asociațiile"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -12431,22 +12324,6 @@
       "deleteModal": {
         "title": "Șterge entitate",
         "confirm": "Sunteți sigur că doriți să ștergeți {name}?"
-      },
-      "splitModal": {
-        "title": "Entitate divizată",
-        "splitting": "Împărțirea",
-        "newNames": "Nume noi (min 2)",
-        "namePlaceholder": "Introduceți numele...",
-        "addAnother": "Adaugă altul"
-      },
-      "bulkDeleteModal": {
-        "title": "Ștergere în bloc",
-        "confirm": "{count,plural,one{Sunteţi sigur că doriţi să ştergeţi # entitate selectată?} few{Sunteţi sigur că doriţi să ştergeţi # entităţile selectate?} other{Sunteţi sigur că doriţi să ştergeţi # entităţile selectate?} =0{Sunteţi sigur că doriţi să ştergeţi # entitate selectată?}}",
-        "deleteButton": "Șterge {count}"
-      },
-      "mergeModal": {
-        "title": "Îmbinare Entități",
-        "description": "Selectează ce entitate să păstreze. Ceilalți vor fi fuzionați și eliminați."
       }
     },
     "missingResources": {
@@ -12735,7 +12612,6 @@
     "statistics": "Statistici",
     "authors": "Autori",
     "series": "Serii",
-    "entityManager": "Manager de entități",
     "bulkRename": "Redenumire în bloc",
     "duplicateBooks": "Cărți duplicate",
     "notFound": "Nu s-a găsit",

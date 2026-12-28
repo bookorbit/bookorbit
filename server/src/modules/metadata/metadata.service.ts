@@ -44,6 +44,7 @@ import { BookEmbedderService } from '../embedding/book-embedder.service';
 import { BookMetadataLockService } from '../book-metadata-lock/book-metadata-lock.service';
 import { ComicMetadataRepository } from './comic-metadata.repository';
 import { MetadataScoreService } from '../metadata-score/metadata-score.service';
+import { NameRulesService } from '../name-rules/name-rules.service';
 import { NarratorService } from '../narrator/narrator.service';
 import { bookSeries, authors, bookAuthors, bookGenres, bookMetadata, bookTags, genres, tags } from '../../db/schema';
 import {
@@ -194,6 +195,7 @@ export class MetadataService {
     @Optional() private readonly seriesMemberships?: SeriesMembershipService,
     @Optional() private readonly seriesExpectedCount?: SeriesExpectedCountService,
     @Optional() private readonly issueNaming?: IssueNamingService,
+    @Optional() private readonly nameRules?: NameRulesService,
   ) {}
 
   // ── Public API ───────────────────────────────────────────────────────────────
@@ -297,8 +299,9 @@ export class MetadataService {
     // rules lead would replace what it says, and an unchanged file is never re-read to repair that.
     if (!base && readFailed) return 'unreadable';
     const fields = (await this.issueNaming?.read(regex)) ?? regex;
-    const decided = decideRegexFields(base, fields, regexLeads(precedence, selected?.key), options);
-    if (Object.keys(decided).length === 0) return 'unchanged';
+    const read = decideRegexFields(base, fields, regexLeads(precedence, selected?.key), options);
+    if (Object.keys(read).length === 0) return 'unchanged';
+    const decided = (await this.nameRules?.apply(read)) ?? read;
     if (decided.issue) return this.applyIssueRules(bookId, decided, decided.issue, await this.withKnownNaming(fields, options), base);
 
     const [current] = await this.db
@@ -1315,7 +1318,8 @@ export class MetadataService {
 
   // ── Persistence ──────────────────────────────────────────────────────────────
 
-  private async persistMetadata(bookId: number, data: ParsedBookData, format: string, preserveAbsentRelations = false): Promise<void> {
+  private async persistMetadata(bookId: number, parsed: ParsedBookData, format: string, preserveAbsentRelations = false): Promise<void> {
+    const data = (await this.nameRules?.apply(parsed)) ?? parsed;
     if (isAudioFormat(format)) {
       await this.persistAudioMetadata(bookId, data, preserveAbsentRelations);
     } else {

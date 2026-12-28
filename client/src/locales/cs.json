@@ -6333,7 +6333,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Správce entit",
       "bulkRename": "Hromadné přejmenování",
       "duplicateBooks": "Duplikovat knihy"
     },
@@ -6435,73 +6434,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Neznámý",
       "bookCount": "{count, plural, =0 {Žádné knihy} one {# kniha} few {# knih} many {# knih} other {# knih}}",
-      "sortPrefix": "· řazení: {sortName}",
       "selectTargetToKeep": "Vyberte cíl pro zachování",
-      "writeToFiles": "Zapsat do souborů",
       "writeChangesToFiles": "Zapsat změny souborů",
-      "mergeIntoTarget": "Sloučit {count} do cíle",
-      "modes": {
-        "browse": "Procházet a spravovat",
-        "duplicates": "Najít duplikáty"
-      },
       "actions": {
-        "rename": "Přejmenovat",
-        "split": "Rozdělit"
-      },
-      "duplicates": {
-        "similarity": "Podobnost:",
-        "scan": "Skenovat",
-        "scanning": "Skenování...",
-        "computing": "Vypočítávání kandidátů...",
-        "computedAt": "Kandidáti vypočítali {date}",
-        "recompute": "Přepočítat",
-        "noneComputed": "Zatím nepočítali žádní kandidáti.",
-        "computeNow": "Vypočítat nyní",
-        "emptyTitle": "Najít duplicitní entity",
-        "emptyDescription": "Upravte práh podobnosti a klepněte na tlačítko Scan pro detekci potenciálních duplicit.",
-        "noneFoundTitle": "Nebyly nalezeny žádné duplikáty",
-        "noneFoundDescription": "V aktuálním nastavení nebyly zjištěny žádné potenciální duplicity.",
-        "clustersFound": "{count, plural, =0 {nenalezeny žádné clustery} one {Nalezen # cluster} few {# clusterů} many {# clusterů} other {# clusterů}}",
-        "plusOthers": "{count, plural, =0 {+ # other} one {+ # other} few {+ # další} many {+ # další} other {+ # další}}",
-        "percentSimilar": "{percent}% podobné",
-        "pairDetails": "Detaily párování",
-        "dismissEntityTitle": "Zrušit všechny páry pro tuto entitu",
-        "dismissPairTitle": "Zrušit tento pár"
-      },
-      "dismissed": {
-        "loading": "Načítání zamítnutých párů...",
-        "empty": "Žádné odmítnuté páry",
-        "restore": "Obnovit",
-        "restoreTitle": "Obnovit tento pár",
-        "hidePairs": "Skrýt zamítnuté páry",
-        "showPairs": "Zobrazit zrušené páry"
-      },
-      "browse": {
-        "searchPlaceholder": "Hledat...",
-        "emptyOnly": "Pouze prázdné",
-        "clear": "Vyčistit",
-        "noEntities": "Nebyly nalezeny žádné entity",
-        "mergeCount": "Sloučit ({count})",
-        "deleteCount": "Odstranit ({count})",
-        "totalCount": "{count} celkem",
-        "sortLabel": "Seřadit: {sortName}",
-        "sort": {
-          "nameAsc": "Název A-Z",
-          "nameDesc": "Jméno Z-A",
-          "fewestBooks": "Nejvíce knih",
-          "mostBooks": "Nejvíce knih"
-        }
+        "rename": "Přejmenovat"
       },
       "deleteMode": {
         "label": "Režim mazání",
         "softTitle": "Měkké smazání",
         "softDescription": "Odpojit od všech knih, ale uchovávat entitu",
-        "softDescriptionPlural": "Odpojit od všech knih, ale uchovávat záznamy entity",
         "hardTitle": "Těžké smazání",
-        "hardDescription": "Trvale odstranit entitu a všechny sdružení",
-        "hardDescriptionPlural": "Trvale odstranit entity a všechna sdružení"
+        "hardDescription": "Trvale odstranit entitu a všechny sdružení"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -6511,22 +6455,6 @@
       "deleteModal": {
         "title": "Odstranit entitu",
         "confirm": "Jste si jisti, že chcete odstranit {name}?"
-      },
-      "splitModal": {
-        "title": "Rozdělení entity",
-        "splitting": "Rozdělení",
-        "newNames": "Nová jména (min 2)",
-        "namePlaceholder": "Zadejte název...",
-        "addAnother": "Přidat další"
-      },
-      "bulkDeleteModal": {
-        "title": "Hromadné odstranění",
-        "confirm": "{count, plural, =0 {Are you sure you want to delete # selected entity?} one {Are you sure you want to delete # selected entity?} few {Are you sure you want to delete # selected entities?} many {Are you sure you want to delete # selected entities?} other {Are you sure you want to delete # selected entities?}}",
-        "deleteButton": "Odstranit {count}"
-      },
-      "mergeModal": {
-        "title": "Sloučit entity",
-        "description": "Vyberte, která entita má být zachována. Ostatní budou sloučeny a odstraněny."
       }
     }
   },
@@ -6729,7 +6657,6 @@
     "statistics": "Statistiky",
     "authors": "Autoři",
     "series": "Série",
-    "entityManager": "Správce entit",
     "bulkRename": "Hromadné přejmenování",
     "duplicateBooks": "Duplikovat knihy",
     "notFound": "Nenalezeno",

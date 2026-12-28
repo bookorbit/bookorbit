@@ -46,6 +46,7 @@ export abstract class JunctionEntityStrategy implements EntityStrategy {
   protected abstract readonly rawJunctionTable: string;
   protected abstract readonly rawEntityIdCol: string;
   protected abstract readonly hasCascade: boolean;
+  protected readonly rawContentFilterTable: string | null = null;
 
   constructor(@Inject(DB) protected readonly db: Db) {}
 
@@ -217,6 +218,7 @@ export abstract class JunctionEntityStrategy implements EntityStrategy {
           .onConflictDoNothing();
       }
 
+      await this.repointContentFilters(sourceIds, [targetId], tx as unknown as Db);
       await tx.delete(this.junctionTable).where(inArray(this.junctionEntityIdCol, sourceIds));
       await tx.delete(this.entityTable).where(inArray(this.entityIdCol, sourceIds));
     });
@@ -270,6 +272,17 @@ export abstract class JunctionEntityStrategy implements EntityStrategy {
     return { name: (entity as any).name, affectedBookIds };
   }
 
+  async deleteMany(ids: (number | string)[], libraryIds: number[]): Promise<number[]> {
+    const entityIds = ids as number[];
+    await this.assertMutationScope(entityIds, libraryIds);
+    const affectedBookIds = await this.findAffectedBookIds(entityIds);
+    await this.db.transaction(async (tx) => {
+      await tx.delete(this.junctionTable).where(inArray(this.junctionEntityIdCol, entityIds));
+      await tx.delete(this.entityTable).where(inArray(this.entityIdCol, entityIds));
+    });
+    return affectedBookIds;
+  }
+
   async split(input: SplitInput): Promise<StrategySplitResult> {
     await this.assertMutationScope([input.entityId], input.libraryIds ?? []);
     const [entity] = await this.db.select({ name: this.nameCol }).from(this.entityTable).where(eq(this.entityIdCol, input.entityId)).limit(1);
@@ -279,8 +292,7 @@ export abstract class JunctionEntityStrategy implements EntityStrategy {
     const newEntities: { id: number; name: string }[] = [];
 
     await this.db.transaction(async (tx) => {
-      for (const name of input.newNames) {
-        const trimmed = name.trim();
+      for (const trimmed of new Set(input.newNames.map((name) => name.trim()))) {
         const [existing] = await tx.select({ id: this.entityIdCol }).from(this.entityTable).where(eq(this.nameCol, trimmed)).limit(1);
         if (existing) {
           newEntities.push({ id: (existing as any).id, name: trimmed });
@@ -304,6 +316,11 @@ export abstract class JunctionEntityStrategy implements EntityStrategy {
         }
       }
 
+      await this.repointContentFilters(
+        [input.entityId],
+        newEntities.map((entity) => entity.id),
+        tx as unknown as Db,
+      );
       await tx.delete(this.junctionTable).where(eq(this.junctionEntityIdCol, input.entityId));
       await tx.delete(this.entityTable).where(eq(this.entityIdCol, input.entityId));
     });
@@ -358,6 +375,23 @@ export abstract class JunctionEntityStrategy implements EntityStrategy {
       .limit(1);
     if (!row) return null;
     return { id: (row as any).id, name: (row as any).name };
+  }
+
+  /**
+   * An account's content filter names genres and tags by id and goes with them when they are deleted.
+   * Without this, merging a genre an account must not see would quietly show it those books.
+   */
+  private async repointContentFilters(fromIds: number[], toIds: number[], db: Db): Promise<void> {
+    if (!this.rawContentFilterTable || fromIds.length === 0 || toIds.length === 0) return;
+    const table = sql.raw(this.rawContentFilterTable);
+    const key = sql.raw(this.rawEntityIdCol);
+    await db.execute(sql`
+      INSERT INTO ${table} (user_id, filter_type, ${key})
+      SELECT DISTINCT f.user_id, f.filter_type, kept.id
+      FROM ${table} f CROSS JOIN unnest(${sql.param(toIds)}::int[]) AS kept(id)
+      WHERE f.${key} = ANY(${sql.param(fromIds)}::int[])
+      ON CONFLICT DO NOTHING
+    `);
   }
 
   protected abstract buildJunctionRow(bookId: number, entityId: number): Record<string, unknown>;

@@ -12078,7 +12078,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Entiteitenbeheer",
       "bulkRename": "Bulk hernoemen",
       "duplicateBooks": "Dubbele boeken",
       "missingResources": "Ontbrekende bronnen"
@@ -12383,124 +12382,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Onbekend",
       "bookCount": "{count, plural, =0 {geen boeken} one {# boek} other {# boeken}}",
-      "sortPrefix": "· sorteer: {sortName}",
       "selectTargetToKeep": "Selecteer doel om te behouden",
-      "writeToFiles": "Naar bestanden schrijven",
       "writeChangesToFiles": "Wijzigingen naar bestanden schrijven",
-      "mergeIntoTarget": "{count} samenvoegen in doel",
-      "modes": {
-        "browse": "Bladeren & beheren",
-        "duplicates": "Duplicaten zoeken"
-      },
       "actions": {
-        "rename": "Hernoemen",
-        "split": "Splitsen",
-        "merge": "Samenvoegen"
-      },
-      "duplicates": {
-        "similarity": "Gelijkenis:",
-        "scan": "Scannen",
-        "scanning": "Scannen...",
-        "computing": "Kandidaten berekenen...",
-        "computedAt": "Kandidaten berekend op {date}",
-        "recompute": "Opnieuw berekenen",
-        "noneComputed": "Nog geen kandidaten berekend.",
-        "computeNow": "Nu berekenen",
-        "emptyTitle": "Dubbele entiteiten zoeken",
-        "emptyDescription": "Pas de gelijkenisdrempel aan en klik op Scannen om mogelijke duplicaten te detecteren.",
-        "noneFoundTitle": "Geen duplicaten gevonden",
-        "noneFoundDescription": "Er zijn geen mogelijke duplicaten gedetecteerd met de huidige instellingen.",
-        "clustersFound": "{count, plural, =0 {geen clusters gevonden} one {# cluster gevonden} other {# clusters gevonden}}",
-        "plusOthers": "{count, plural, =0 {+ # andere} one {+ # andere} other {+ # andere}}",
-        "percentSimilar": "{percent}% gelijk",
-        "pairDetails": "Paardetails",
-        "dismissEntityTitle": "Alle paren voor deze entiteit negeren",
-        "dismissPairTitle": "Dit paar negeren",
-        "groupsLabel": "Mogelijke dubbele groepen",
-        "keepThisOne": "Bewaar deze",
-        "mergeAway": "Samenvoegen",
-        "notAMatch": "Geen overeenkomst",
-        "notAMatchTitle": "Negeer elk paar in deze groep",
-        "selectPromptTitle": "Selecteer een groep om te beoordelen",
-        "selectPromptDescription": "Kies een groep uit de lijst om de entiteiten naast elkaar te vergelijken.",
-        "backToList": "Terug naar groepen",
-        "noBookTitles": "Er zijn geen boeken gekoppeld aan dit record",
-        "thresholdLabel": "Minimale gelijkenis",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# entiteit wordt samengevoegd en verwijderd} other {# entiteiten worden samengevoegd en verwijderd}}",
-        "chooseTargetHint": "Selecteer de entiteit die je wilt behouden. Al het andere in de groep gaat erin op."
-      },
-      "dismissed": {
-        "loading": "Genegeerde paren laden...",
-        "empty": "Geen genegeerde paren",
-        "restore": "Herstellen",
-        "restoreTitle": "Dit paar herstellen",
-        "hidePairs": "Genegeerde paren verbergen",
-        "showPairs": "Genegeerde paren tonen"
-      },
-      "browse": {
-        "searchPlaceholder": "Zoeken...",
-        "emptyOnly": "Alleen leeg",
-        "clear": "Wissen",
-        "noEntities": "Geen entiteiten gevonden",
-        "mergeCount": "Samenvoegen ({count})",
-        "deleteCount": "Verwijderen ({count})",
-        "totalCount": "{count} totaal",
-        "sortLabel": "sorteer: {sortName}",
-        "sort": {
-          "nameAsc": "Naam A-Z",
-          "nameDesc": "Naam Z-A",
-          "fewestBooks": "Minste boeken",
-          "mostBooks": "Meeste boeken"
-        },
-        "sortByLabel": "Sorteren op",
-        "entityTypeLabel": "Entiteitstype",
-        "resultCount": "{count, plural, =0 {geen entiteiten} one {# entiteit} other {# entiteiten}}",
-        "selectedCount": "{count, plural, one {# geselecteerd} other {# geselecteerd}}",
-        "columns": {
-          "name": "Naam",
-          "sortName": "Sorteernaam",
-          "books": "Boeken",
-          "status": "Status",
-          "actions": "Acties"
-        },
-        "selectAllOnPage": "Selecteer alle entiteiten op deze pagina",
-        "selectEntity": "Selecteer {name}",
-        "actionsFor": "Acties voor {name}",
-        "status": {
-          "noBooks": "Geen boeken"
-        },
-        "filters": {
-          "all": "Alles",
-          "noBooks": "Geen boeken"
-        },
-        "density": {
-          "label": "Rijhoogte",
-          "comfortable": "Comfortabel",
-          "compact": "Compact"
-        },
-        "rowsPerPage": "Rijen per pagina",
-        "range": "{from}-{to} van {total} weergegeven",
-        "pagination": "Paginering",
-        "previousPage": "Vorige pagina",
-        "nextPage": "Volgende pagina",
-        "goToPage": "Ga naar pagina {page}",
-        "morePages": "Meer pagina's",
-        "noEntitiesDescription": "Er is nog niets toegevoegd aan dit entiteitstype.",
-        "noMatchesTitle": "Geen overeenkomsten",
-        "noMatchesDescription": "Er zijn geen entiteiten die overeenkomen met je huidige zoekopdracht en filters.",
-        "clearFilters": "Filters wissen"
+        "rename": "Hernoemen"
       },
       "deleteMode": {
         "label": "Verwijdermodus",
         "softTitle": "Zacht verwijderen",
         "softDescription": "Loskoppelen van alle boeken maar het entiteitsrecord behouden",
-        "softDescriptionPlural": "Loskoppelen van alle boeken maar de entiteitsrecords behouden",
         "hardTitle": "Hard verwijderen",
-        "hardDescription": "Entiteit en alle koppelingen permanent verwijderen",
-        "hardDescriptionPlural": "Entiteiten en alle koppelingen permanent verwijderen"
+        "hardDescription": "Entiteit en alle koppelingen permanent verwijderen"
       },
       "renameModal": {
         "title": "Entiteit hernoemen",
@@ -12510,22 +12403,6 @@
       "deleteModal": {
         "title": "Entiteit verwijderen",
         "confirm": "Weet je zeker dat je {name} wilt verwijderen?"
-      },
-      "splitModal": {
-        "title": "Entiteit splitsen",
-        "splitting": "Splitsen",
-        "newNames": "Nieuwe namen (min. 2)",
-        "namePlaceholder": "Voer een naam in...",
-        "addAnother": "Nog een toevoegen"
-      },
-      "bulkDeleteModal": {
-        "title": "Bulk verwijderen",
-        "confirm": "{count, plural, =0 {Weet je zeker dat je # geselecteerde entiteit wilt verwijderen?} one {Weet je zeker dat je # geselecteerde entiteit wilt verwijderen?} other {Weet je zeker dat je # geselecteerde entiteiten wilt verwijderen?}}",
-        "deleteButton": "{count} verwijderen"
-      },
-      "mergeModal": {
-        "title": "Entiteiten samenvoegen",
-        "description": "Selecteer welke entiteit je wilt behouden. De andere worden erin samengevoegd en verwijderd."
       }
     },
     "missingResources": {
@@ -12814,7 +12691,6 @@
     "statistics": "Statistieken",
     "authors": "Auteurs",
     "series": "Reeksen",
-    "entityManager": "Entiteitenbeheer",
     "bulkRename": "Bulksgewijs hernoemen",
     "duplicateBooks": "Dubbele boeken",
     "notFound": "Niet gevonden",

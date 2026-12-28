@@ -803,13 +803,15 @@ export const routes: RouteRecordRaw[] = [
         path: '/tools',
         component: () => import('@/features/tools/views/ToolsView.vue'),
         children: [
-          { path: '', redirect: { name: 'tools-entity-manager' } },
+          { path: '', redirect: { name: 'tools-name-cleanup' } },
           {
-            path: 'entity-manager',
-            name: 'tools-entity-manager',
-            component: () => import('@/features/tools/entity-manager/views/EntityManagerView.vue'),
-            meta: { title: () => t('titles.entityManager') },
+            path: 'name-cleanup',
+            name: 'tools-name-cleanup',
+            component: () => import('@/features/tools/names/views/NamesView.vue'),
+            meta: { title: () => t('titles.nameCleanup') },
           },
+          // The Entity Manager became Name Cleanup; old links and bookmarks keep the kind and search they carry.
+          { path: 'entity-manager', redirect: (to) => ({ name: 'tools-name-cleanup', query: to.query }) },
           {
             path: 'bulk-rename',
             name: 'tools-bulk-rename',
@@ -836,7 +838,7 @@ export const routes: RouteRecordRaw[] = [
           },
           {
             path: ':pathMatch(.*)*',
-            redirect: { name: 'tools-entity-manager' },
+            redirect: { name: 'tools-name-cleanup' },
           },
         ],
       },

@@ -1373,6 +1373,13 @@
       "when": 1798408705602,
       "tag": "0195_add_book_dock_unfinished_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1798480371437,
+      "tag": "0196_add_name_rules",
+      "breakpoints": true
     }
   ]
 }

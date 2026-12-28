@@ -11,6 +11,7 @@ const REFRESHES_SORT_TEXT = [
   'modules/book-consolidation/book-consolidation.repository.ts',
   'modules/book-dock/book-dock-finalize.service.ts',
   'modules/book/book.repository.ts',
+  'modules/entity-manager/names/names.repository.ts',
   'modules/entity-manager/strategies/inline-entity.strategy.ts',
   'modules/metadata/metadata.service.ts',
   'modules/migration/executor/migration-import.repository.ts',

@@ -101,6 +101,7 @@ import { extractAudioMetadata, probeAudioChapters, probeAudioFile, type AudioFil
 import { METADATA_AUTHORS_REPLACED } from './metadata-events.service';
 import { MetadataService } from './metadata.service';
 import { MetadataExtractionService } from './metadata-extraction.service';
+import { NameRuleSet } from '../name-rules/name-rule-set';
 
 const mockReadFile = readFile as MockedFunction<typeof readFile>;
 const mockParseBookFilename = parseBookFilename as MockedFunction<typeof parseBookFilename>;
@@ -232,6 +233,7 @@ describe('MetadataService', () => {
       seriesIdentity?: { resolveMetadataPatch: ReturnType<typeof vi.fn> };
       seriesMemberships?: { syncPrimaryFromMetadata: ReturnType<typeof vi.fn>; syncOrderDates: ReturnType<typeof vi.fn> };
       issueNaming?: { read: ReturnType<typeof vi.fn>; noteStored: ReturnType<typeof vi.fn> };
+      nameRules?: { apply: (names: any) => Promise<any> };
       coverStore?: {
         mediaFor?: ReturnType<typeof vi.fn>;
         chooseWriteMedium?: ReturnType<typeof vi.fn>;
@@ -260,6 +262,7 @@ describe('MetadataService', () => {
       overrides?.seriesMemberships as never,
       overrides?.seriesExpectedCount as never,
       overrides?.issueNaming as never,
+      overrides?.nameRules as never,
     );
   }
 
@@ -293,6 +296,53 @@ describe('MetadataService', () => {
     });
     mockExtractEpubCover.mockResolvedValueOnce(cover);
   }
+
+  describe('remembered names and blocked genres', () => {
+    const set = new NameRuleSet(
+      [
+        { kind: 'author', fromKey: 'steve king', toNames: ['Stephen King'] },
+        { kind: 'series', fromKey: 'dt', toNames: ['The Dark Tower'] },
+      ],
+      new Set(['ebooks']),
+    );
+    const nameRules = { apply: (names: any) => Promise.resolve(set.apply(names)) };
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('saves what a file says under the remembered names, without blocked genres', async () => {
+      const { db } = makeDb();
+      const service = makeService(db, undefined, { nameRules });
+      vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({
+        authors: [{ name: 'Steve King', sortName: 'King, Steve' }],
+        genres: ['Ebooks', 'Western'],
+        cover: null,
+      });
+      const replaceAuthors = vi.spyOn(service, 'replaceAuthors').mockResolvedValue([]);
+      const replaceGenres = vi.spyOn(service, 'replaceGenres').mockResolvedValue(undefined);
+
+      await service.extractAndSaveWithRegex(9, [{ key: 'embedded', absolutePath: '/books/file.epub', format: 'epub' }], {}, ['embedded']);
+
+      expect(replaceAuthors).toHaveBeenCalledWith(9, [{ name: 'Stephen King', sortName: null }], AUTHORS_IN_RELATION_TRANSACTION);
+      expect(replaceGenres).toHaveBeenCalledWith(9, ['Western'], IN_RELATION_TRANSACTION);
+    });
+
+    it('applies them to what path rules decide for a book already in the library', async () => {
+      const { db, updateSet, selectLimit } = makeDb();
+      selectLimit.mockResolvedValueOnce([{ title: 'Stored', seriesName: null, seriesIndex: null, publishedYear: null, publishedDate: null }]);
+      const service = makeService(db, undefined, { nameRules });
+      vi.spyOn(MetadataExtractionService.prototype, 'extract').mockResolvedValueOnce({ authors: [], genres: [], cover: null });
+
+      const changed = await service.applyRegexMetadataRules(
+        9,
+        [{ key: 'embedded', absolutePath: '/books/file.cbz', format: 'cbz' }],
+        { seriesName: 'DT' },
+        ['embedded', 'regex'],
+      );
+
+      expect(changed).toBe('updated');
+      expect(updateSet.mock.calls[0][0]).toMatchObject({ seriesName: 'The Dark Tower' });
+    });
+  });
 
   describe('regex extraction persistence', () => {
     describe.each(['epub', 'm4b'])('%s relations', (format) => {

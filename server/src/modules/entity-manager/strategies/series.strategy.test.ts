@@ -326,12 +326,13 @@ describe('SeriesStrategy', () => {
     });
   });
 
-  it('does not create a target series row when rename affects no scoped books', async () => {
+  it('leaves a series that only other libraries use when rename affects no scoped books', async () => {
     const transaction = vi.fn();
     const strategy = makeStrategy({ transaction });
     vi.spyOn(strategy, 'findEntityById').mockResolvedValue({ id: 2, name: 'Old', kind: 'books' });
     const upsertSeries = vi.spyOn(strategy as never, 'upsertSeries').mockResolvedValue({ id: 5, name: 'New' });
     vi.spyOn(strategy as never, 'findAffectedBookIdsInLibraries').mockResolvedValue([]);
+    vi.spyOn(strategy as never, 'hasMembers').mockResolvedValue(true);
 
     const result = await strategy.rename({ entityId: 2, newName: ' New ', userId: 9, libraryIds: [1] });
 
@@ -382,6 +383,68 @@ describe('SeriesStrategy', () => {
     vi.spyOn(strategy, 'findEntityById').mockResolvedValue(null);
 
     await expect(strategy.deleteEntity({ entityId: 2, mode: 'hard', libraryIds: [1] })).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('renames the series row where it is and brings its books in line', async () => {
+    const { transaction, set, execute } = makeUpdateTx();
+    const strategy = makeStrategy({ transaction });
+    vi.spyOn(strategy as never, 'findAffectedBookIdsInLibraries').mockResolvedValue([10]);
+    const upsertSeries = vi.spyOn(strategy as never, 'upsertSeries');
+
+    await expect(strategy.renameRow(2, '  The   Dark Tower ', [1])).resolves.toEqual([10]);
+
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: 'The Dark Tower', normalizedName: 'the dark tower' }));
+    expect(upsertSeries).not.toHaveBeenCalled();
+    const statements = execute.mock.calls.map((call) => flattenSql(call[0]).replace(/\s+/g, ' '));
+    expect(statements.some((statement) => statement.includes('UPDATE book_metadata bm'))).toBe(true);
+  });
+
+  it('refuses to rename a series row to nothing', async () => {
+    const transaction = vi.fn();
+    const strategy = makeStrategy({ transaction });
+
+    await expect(strategy.renameRow(2, '   ', [1])).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('deletes several series by removing their memberships in the editable libraries', async () => {
+    const { transaction, deleteWhere, execute } = makeUpdateTx();
+    const strategy = makeStrategy({ transaction });
+    const affected = vi.spyOn(strategy as never, 'findAffectedBookIdsInLibraries').mockResolvedValue([10, 11]);
+    const unused = vi.spyOn(strategy as never, 'deleteUnusedSeriesRows').mockResolvedValue(undefined);
+
+    await expect(strategy.deleteMany([2, '3'], [1])).resolves.toEqual([10, 11]);
+
+    expect(affected).toHaveBeenCalledWith([2, 3], [1]);
+    expect(deleteWhere).toHaveBeenCalledTimes(1);
+    expect(unused).toHaveBeenCalledWith([2, 3], expect.anything());
+    const statements = execute.mock.calls.map((call) => flattenSql(call[0]).replace(/\s+/g, ' '));
+    expect(statements.some((statement) => statement.includes('UPDATE book_metadata bm'))).toBe(true);
+  });
+
+  it('cleans up series that have no books among the editable libraries', async () => {
+    const { transaction, deleteFrom } = makeUpdateTx();
+    const strategy = makeStrategy({ transaction });
+    vi.spyOn(strategy as never, 'findAffectedBookIdsInLibraries').mockResolvedValue([]);
+    const unused = vi.spyOn(strategy as never, 'deleteUnusedSeriesRows').mockResolvedValue(undefined);
+
+    await expect(strategy.deleteMany([2], [1])).resolves.toEqual([]);
+
+    expect(deleteFrom).not.toHaveBeenCalled();
+    expect(unused).toHaveBeenCalledWith([2], expect.anything());
+  });
+
+  it('merges a series without books into another', async () => {
+    const { transaction } = makeUpdateTx();
+    const strategy = makeStrategy({ transaction });
+    vi.spyOn(strategy, 'findEntityById').mockResolvedValue({ id: 1, name: 'Target', kind: 'books' });
+    vi.spyOn(strategy as never, 'findAffectedBookIdsInLibraries').mockResolvedValue([]);
+    const unused = vi.spyOn(strategy as never, 'deleteUnusedSeriesRows').mockResolvedValue(undefined);
+
+    await expect(strategy.merge({ targetId: 1, sourceIds: [2], userId: 9, libraryIds: [5] })).resolves.toEqual({ affectedBookIds: [] });
+
+    expect(unused).toHaveBeenCalledWith([2], expect.anything());
   });
 
   it('does not support splitting series', () => {

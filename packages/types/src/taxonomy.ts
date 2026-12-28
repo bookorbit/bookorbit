@@ -1,7 +1,7 @@
 /**
  * Genres and tags share one browse surface: an index of every name with books the viewer can see,
  * and a page per name listing those books. Both are read-only views over `book_genres` and
- * `book_tags`; renaming, merging and deleting stay with the Entity Manager.
+ * `book_tags`; renaming, merging and deleting stay with Name Cleanup.
  */
 export const TAXONOMY_KINDS = ["genre", "tag"] as const;
 export type TaxonomyKind = (typeof TAXONOMY_KINDS)[number];

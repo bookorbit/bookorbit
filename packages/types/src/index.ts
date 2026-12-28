@@ -86,6 +86,7 @@ export * from "./series-collapse";
 export * from "./taxonomy";
 export * from "./library-visibility";
 export * from "./entity-manager";
+export * from "./names";
 export * from "./font";
 export * from "./dictionary";
 export * from "./achievement";

@@ -42,6 +42,21 @@ export class EntityManagerRepository {
     `);
   }
 
+  async deletePairsOfNames(entityType: EntityType, ids: readonly (number | string)[]): Promise<void> {
+    if (ids.length === 0) return;
+    if (typeof ids[0] === 'string') {
+      await this.db.execute(sql`
+        DELETE FROM dismissed_inline_duplicate_pairs
+        WHERE entity_type = ${entityType} AND (value_a = ANY(${sql.param(ids)}::text[]) OR value_b = ANY(${sql.param(ids)}::text[]))
+      `);
+      return;
+    }
+    await this.db.execute(sql`
+      DELETE FROM dismissed_duplicate_pairs
+      WHERE entity_type = ${entityType} AND (entity_id_a = ANY(${sql.param(ids)}::int[]) OR entity_id_b = ANY(${sql.param(ids)}::int[]))
+    `);
+  }
+
   async findDismissedPairs(
     entityType: EntityType,
   ): Promise<{ id: number; entityIdA: number; entityIdB: number; reason: string | null; dismissedAt: Date }[]> {

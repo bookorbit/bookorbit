@@ -11999,7 +11999,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "實體管理器",
       "bulkRename": "批次重新命名",
       "duplicateBooks": "複製書",
       "missingResources": "缺失資源"
@@ -12304,124 +12303,18 @@
       }
     },
     "entityManager": {
-      "unknown": "未知的",
       "bookCount": "{count, plural, =0 {沒有書籍} one {# 書} other {# 書}}",
-      "sortPrefix": "・排序方式：{sortName}",
       "selectTargetToKeep": "選擇要保留的目標",
-      "writeToFiles": "寫入檔案",
       "writeChangesToFiles": "將更改寫入檔案",
-      "mergeIntoTarget": "將 {count} 條資料合併至目標項",
-      "modes": {
-        "browse": "瀏覽與管理",
-        "duplicates": "查詢重複項"
-      },
       "actions": {
-        "rename": "重新命名",
-        "split": "拆分",
-        "merge": "合併"
-      },
-      "duplicates": {
-        "similarity": "相似度：",
-        "scan": "掃描",
-        "scanning": "掃描中…",
-        "computing": "匹配候選項計算中…",
-        "computedAt": "候選匹配項計算完成：{date}",
-        "recompute": "重新計算",
-        "noneComputed": "尚未計算任何候選人。",
-        "computeNow": "立即計算",
-        "emptyTitle": "查詢重複的實體",
-        "emptyDescription": "調整相似度閾值並單擊掃描以檢測潛在的重複。",
-        "noneFoundTitle": "未找到重複項",
-        "noneFoundDescription": "在當前設定中沒有檢測到潛在的重複。",
-        "clustersFound": "{count, plural, =0 {沒有找到叢集} one {# 叢集找到} other {# 叢集找到}}",
-        "plusOthers": "{count, plural, =0 {+ # 其它} one {+ # 其它} other {+ # 其它}}",
-        "percentSimilar": "相似度 {percent}%",
-        "pairDetails": "配對詳情",
-        "dismissEntityTitle": "關閉此實體的所有對數",
-        "dismissPairTitle": "取消這個配對",
-        "groupsLabel": "疑似重複分組",
-        "keepThisOne": "保留此項",
-        "mergeAway": "將被併入",
-        "notAMatch": "不是重複",
-        "notAMatchTitle": "忽略此分組中的所有配對",
-        "selectPromptTitle": "選擇一個分組進行核查",
-        "selectPromptDescription": "從清單中選擇一個分組，對比其中的條目。",
-        "backToList": "返回分組清單",
-        "noBookTitles": "此記錄未關聯書籍",
-        "thresholdLabel": "最低相似度",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, other {# 個條目將被合併並移除}}",
-        "chooseTargetHint": "選擇要保留的條目，分組中的其餘條目都會併入它。"
-      },
-      "dismissed": {
-        "loading": "已忽略配對記錄載入中…",
-        "empty": "沒有被刪除的對",
-        "restore": "恢復",
-        "restoreTitle": "還原此配對",
-        "hidePairs": "隱藏已取消對的對",
-        "showPairs": "顯示已刪除對數"
-      },
-      "browse": {
-        "searchPlaceholder": "搜尋...",
-        "emptyOnly": "僅為空",
-        "clear": "清空",
-        "noEntities": "未找到實體",
-        "mergeCount": "合併（{count} 項）",
-        "deleteCount": "刪除（{count} 項）",
-        "totalCount": "總計 {count} 條",
-        "sortLabel": "排序：{sortName}",
-        "sort": {
-          "nameAsc": "名稱 A-Z",
-          "nameDesc": "名稱 Z-A",
-          "fewestBooks": "最熱門的書",
-          "mostBooks": "大部分書"
-        },
-        "sortByLabel": "排序依據",
-        "entityTypeLabel": "條目型別",
-        "resultCount": "{count, plural, =0 {無條目} other {# 個條目}}",
-        "selectedCount": "{count, plural, other {已選 # 項}}",
-        "columns": {
-          "name": "名稱",
-          "sortName": "排序名",
-          "books": "書籍",
-          "status": "狀態",
-          "actions": "操作"
-        },
-        "selectAllOnPage": "選取本頁全部條目",
-        "selectEntity": "選擇 {name}",
-        "actionsFor": "{name} 的操作",
-        "status": {
-          "noBooks": "無書籍"
-        },
-        "filters": {
-          "all": "全部",
-          "noBooks": "無書籍"
-        },
-        "density": {
-          "label": "行高",
-          "comfortable": "舒適",
-          "compact": "緊湊"
-        },
-        "rowsPerPage": "每頁行數",
-        "range": "顯示 {total} 中的 {from}-{to}",
-        "pagination": "分頁",
-        "previousPage": "上一頁",
-        "nextPage": "下一頁",
-        "goToPage": "前往第 {page} 頁",
-        "morePages": "更多頁",
-        "noEntitiesDescription": "此條目型別還沒有任何內容。",
-        "noMatchesTitle": "無匹配項",
-        "noMatchesDescription": "沒有條目符合當前的搜尋和篩選。",
-        "clearFilters": "清除篩選"
+        "rename": "重新命名"
       },
       "deleteMode": {
         "label": "刪除模式",
         "softTitle": "軟刪除",
         "softDescription": "從所有書籍中取消連結，但保留實體記錄",
-        "softDescriptionPlural": "從所有帳簿中取消連結，但保留實體記錄",
         "hardTitle": "硬刪除",
-        "hardDescription": "永久刪除實體和所有關聯",
-        "hardDescriptionPlural": "永久刪除實體和所有關聯"
+        "hardDescription": "永久刪除實體和所有關聯"
       },
       "renameModal": {
         "title": "重新命名條目",
@@ -12431,22 +12324,6 @@
       "deleteModal": {
         "title": "刪除實體",
         "confirm": "確定要刪除「{name}」嗎？"
-      },
-      "splitModal": {
-        "title": "分割實體",
-        "splitting": "拆分",
-        "newNames": "新名稱（最少填寫 2 個）",
-        "namePlaceholder": "請輸入名稱…",
-        "addAnother": "新增另一個"
-      },
-      "bulkDeleteModal": {
-        "title": "批次刪除",
-        "confirm": "{count, plural,=0 {確定要刪除 # 個已選取實體嗎？} one {確定要刪除 # 個已選取實體嗎？} other {確定要刪除 # 個已選取實體嗎？}}",
-        "deleteButton": "刪除 {count} 項"
-      },
-      "mergeModal": {
-        "title": "合併實體",
-        "description": "選擇要保留的實體。其他實體將被合併並刪除。"
       }
     },
     "missingResources": {
@@ -12735,7 +12612,6 @@
     "statistics": "統計",
     "authors": "作者",
     "series": "系列",
-    "entityManager": "實體管理器",
     "bulkRename": "批次重新命名",
     "duplicateBooks": "複製書",
     "notFound": "找不到",

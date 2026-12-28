@@ -18854,13 +18854,11 @@
       "findTag": "查找标签",
       "similarNames": "相似名称",
       "moreSimilar": "+{count} 个",
-      "tidyUp": "在实体管理器中整理",
       "manageGenre": "管理体裁",
       "manageTag": "管理标签",
       "rename": "重命名……",
       "mergeGenreEllipsis": "合并到其他体裁……",
       "mergeTagEllipsis": "合并到其他标签……",
-      "openInEntityManager": "在实体管理器中打开",
       "deleteGenre": "删除体裁……",
       "deleteTag": "删除标签……",
       "mergeGenre": "合并到其他体裁",
@@ -18882,7 +18880,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "实体管理器",
       "bulkRename": "批量重命名",
       "duplicateBooks": "复制书",
       "missingResources": "缺失资源",
@@ -19306,124 +19303,18 @@
       }
     },
     "entityManager": {
-      "unknown": "未知的",
       "bookCount": "{count, plural, =0 {没有书籍} other {# 书}}",
-      "sortPrefix": "・排序方式：{sortName}",
       "selectTargetToKeep": "选择要保留的目标",
-      "writeToFiles": "写入文件",
       "writeChangesToFiles": "将更改写入文件",
-      "mergeIntoTarget": "将 {count} 条数据合并至目标项",
-      "modes": {
-        "browse": "浏览与管理",
-        "duplicates": "查找重复项"
-      },
       "actions": {
-        "rename": "重命名",
-        "split": "拆分",
-        "merge": "合并"
-      },
-      "duplicates": {
-        "similarity": "相似度：",
-        "scan": "扫描",
-        "scanning": "扫描中……",
-        "computing": "匹配候选项计算中……",
-        "computedAt": "候选匹配项计算完成：{date}",
-        "recompute": "重新计算",
-        "noneComputed": "尚未计算任何候选人。",
-        "computeNow": "立即计算",
-        "emptyTitle": "查找重复的实体",
-        "emptyDescription": "调整相似度阈值并单击扫描以检测潜在的重复。",
-        "noneFoundTitle": "未找到重复项",
-        "noneFoundDescription": "在当前设置中没有检测到潜在的重复。",
-        "clustersFound": "{count, plural, =0 {没有找到集群} other {# 集群找到}}",
-        "plusOthers": "{count, plural, =0 {+ # 其它} other {+ # 其它}}",
-        "percentSimilar": "相似度 {percent}%",
-        "pairDetails": "配对详情",
-        "dismissEntityTitle": "关闭此实体的所有对数",
-        "dismissPairTitle": "取消这个配对",
-        "groupsLabel": "疑似重复分组",
-        "keepThisOne": "保留此项",
-        "mergeAway": "将被并入",
-        "notAMatch": "不是重复",
-        "notAMatchTitle": "忽略此分组中的所有配对",
-        "selectPromptTitle": "选择一个分组进行核查",
-        "selectPromptDescription": "从列表中选择一个分组，对比其中的条目。",
-        "backToList": "返回分组列表",
-        "noBookTitles": "此记录未关联书籍",
-        "thresholdLabel": "最低相似度",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, other {# 个条目将被合并并移除}}",
-        "chooseTargetHint": "选择要保留的条目，分组中的其余条目都会并入它。"
-      },
-      "dismissed": {
-        "loading": "已忽略配对记录加载中……",
-        "empty": "没有被删除的对",
-        "restore": "恢复",
-        "restoreTitle": "还原此配对",
-        "hidePairs": "隐藏已取消对的对",
-        "showPairs": "显示已删除对数"
-      },
-      "browse": {
-        "searchPlaceholder": "搜索……",
-        "emptyOnly": "仅为空",
-        "clear": "清空",
-        "noEntities": "未找到实体",
-        "mergeCount": "合并（{count} 项）",
-        "deleteCount": "删除（{count} 项）",
-        "totalCount": "总计 {count} 条",
-        "sortLabel": "排序：{sortName}",
-        "sort": {
-          "nameAsc": "名称 A-Z",
-          "nameDesc": "名称 Z-A",
-          "fewestBooks": "最热门的书",
-          "mostBooks": "大部分书"
-        },
-        "sortByLabel": "排序依据",
-        "entityTypeLabel": "条目类型",
-        "resultCount": "{count, plural, =0 {无条目} other {# 个条目}}",
-        "selectedCount": "{count, plural, other {已选 # 项}}",
-        "columns": {
-          "name": "名称",
-          "sortName": "排序名",
-          "books": "书籍",
-          "status": "状态",
-          "actions": "操作"
-        },
-        "selectAllOnPage": "选中本页全部条目",
-        "selectEntity": "选择 {name}",
-        "actionsFor": "{name} 的操作",
-        "status": {
-          "noBooks": "无书籍"
-        },
-        "filters": {
-          "all": "全部",
-          "noBooks": "无书籍"
-        },
-        "density": {
-          "label": "行高",
-          "comfortable": "舒适",
-          "compact": "紧凑"
-        },
-        "rowsPerPage": "每页行数",
-        "range": "显示 {total} 中的 {from}-{to}",
-        "pagination": "分页",
-        "previousPage": "上一页",
-        "nextPage": "下一页",
-        "goToPage": "前往第 {page} 页",
-        "morePages": "更多页",
-        "noEntitiesDescription": "此条目类型还没有任何内容。",
-        "noMatchesTitle": "无匹配项",
-        "noMatchesDescription": "没有条目符合当前的搜索和筛选。",
-        "clearFilters": "清除筛选"
+        "rename": "重命名"
       },
       "deleteMode": {
         "label": "删除模式",
         "softTitle": "软删除",
         "softDescription": "从所有书籍中取消链接，但保留实体记录",
-        "softDescriptionPlural": "从所有书籍中取消链接，但保留实体记录",
         "hardTitle": "硬删除",
-        "hardDescription": "永久删除实体和所有关联",
-        "hardDescriptionPlural": "永久删除实体和所有关联"
+        "hardDescription": "永久删除实体和所有关联"
       },
       "renameModal": {
         "title": "重命名条目",
@@ -19433,22 +19324,6 @@
       "deleteModal": {
         "title": "删除实体",
         "confirm": "确定要删除「{name}」吗？"
-      },
-      "splitModal": {
-        "title": "分割实体",
-        "splitting": "拆分",
-        "newNames": "新名称（最少填写 2 个）",
-        "namePlaceholder": "请输入名称……",
-        "addAnother": "添加另一个"
-      },
-      "bulkDeleteModal": {
-        "title": "批量删除",
-        "confirm": "{count, plural,=0 {确定要删除 # 个已选中实体吗？} one {确定要删除 # 个已选中实体吗？} other {确定要删除 # 个已选中实体吗？}}",
-        "deleteButton": "删除 {count} 项"
-      },
-      "mergeModal": {
-        "title": "合并实体",
-        "description": "选择要保留的实体。其他实体将被合并并删除。"
       }
     },
     "missingResources": {
@@ -20294,7 +20169,6 @@
     "statistics": "统计",
     "authors": "作者",
     "series": "系列",
-    "entityManager": "实体管理器",
     "bulkRename": "批量重命名",
     "duplicateBooks": "复制书",
     "notFound": "找不到",

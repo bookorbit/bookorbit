@@ -11999,7 +11999,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Διαχειριστής Οντότητας",
       "bulkRename": "Μαζική Μετονομασία",
       "duplicateBooks": "Διπλότυπα Βιβλία",
       "missingResources": "Λείπουν Πόροι"
@@ -12304,124 +12303,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Άγνωστο",
       "bookCount": "{count, plural, =0 {Δεν υπάρχουν βιβλία} one {# βιβλίο} other {# βιβλία}}",
-      "sortPrefix": "· ταξινόμηση: {sortName}",
       "selectTargetToKeep": "Επιλέξτε στόχο για διατήρηση",
-      "writeToFiles": "Εγγραφή σε αρχεία",
       "writeChangesToFiles": "Εγγραφή αλλαγών σε αρχεία",
-      "mergeIntoTarget": "Συγχώνευση {count} στο στόχο",
-      "modes": {
-        "browse": "Περιήγηση & Διαχείριση",
-        "duplicates": "Εύρεση Διπλότυπων"
-      },
       "actions": {
-        "rename": "Μετονομασία",
-        "split": "Διαχωρισμός",
-        "merge": "Συγχώνευση"
-      },
-      "duplicates": {
-        "similarity": "Ομοιότητα:",
-        "scan": "Σάρωση",
-        "scanning": "Σάρωση...",
-        "computing": "Υπολογισμός υποψηφίων...",
-        "computedAt": "Οι υποψήφιοι υπολόγισαν το {date}",
-        "recompute": "Προετοιμασία",
-        "noneComputed": "Κανένας υποψήφιος δεν έχει υπολογιστεί ακόμα.",
-        "computeNow": "Υπολογισμός τώρα",
-        "emptyTitle": "Εύρεση διπλότυπων οντοτήτων",
-        "emptyDescription": "Προσαρμόστε το όριο ομοιότητας και κάντε κλικ στην επιλογή Σάρωση για τον εντοπισμό πιθανών διπλότυπων.",
-        "noneFoundTitle": "Δεν βρέθηκαν διπλότυπα",
-        "noneFoundDescription": "Δεν εντοπίστηκαν πιθανά διπλότυπα με τις τρέχουσες ρυθμίσεις.",
-        "clustersFound": "{count, plural, =0 {Δεν βρέθηκαν συμπλέγματα} one {# βρέθηκε σύμπλεγμα} other {# βρέθηκαν συστάδες}}",
-        "plusOthers": "{count, plural, =0 {+ # άλλα} one {+ # άλλα} other {+ # άλλα}}",
-        "percentSimilar": "{percent}% παρόμοιο",
-        "pairDetails": "Λεπτομέρειες ζευγαρώματος",
-        "dismissEntityTitle": "Παράβλεψη όλων των ζευγών για αυτήν την οντότητα",
-        "dismissPairTitle": "Παράβλεψη αυτού του ζεύγους",
-        "groupsLabel": "Πιθανές διπλές ομάδες",
-        "keepThisOne": "Διατηρήστε αυτό",
-        "mergeAway": "Συγχώνευση μακριά",
-        "notAMatch": "Δεν είναι αντιστοιχία",
-        "notAMatchTitle": "Παράβλεψη κάθε ζεύγους σε αυτήν την ομάδα",
-        "selectPromptTitle": "Επιλέξτε μια ομάδα για αξιολόγηση",
-        "selectPromptDescription": "Επιλέξτε μια ομάδα από τη λίστα για να συγκρίνετε τις οντότητές της δίπλα-δίπλα.",
-        "backToList": "Πίσω στις ομάδες",
-        "noBookTitles": "Δεν υπάρχουν βιβλία συνδεδεμένα με αυτήν την εγγραφή",
-        "thresholdLabel": "Ελάχιστη ομοιότητα",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# οντότητα θα συγχωνευτεί και θα αφαιρεθεί} other {# οι οντότητες θα συγχωνευτούν και θα αφαιρεθούν}}",
-        "chooseTargetHint": "Επιλέξτε την οντότητα για να κρατήσετε. Όλα τα άλλα στην ομάδα συγχωνεύονται σε αυτήν."
-      },
-      "dismissed": {
-        "loading": "Φόρτωση απολεσθέντων ζευγαριών...",
-        "empty": "Δεν υπάρχουν απογοητευμένα ζεύγη",
-        "restore": "Επαναφορά",
-        "restoreTitle": "Επαναφορά αυτού του ζεύγους",
-        "hidePairs": "Απόκρυψη παρωχημένων ζευγών",
-        "showPairs": "Εμφάνιση παρωχημένων ζευγών"
-      },
-      "browse": {
-        "searchPlaceholder": "Αναζήτηση...",
-        "emptyOnly": "Μόνο κενό",
-        "clear": "Εκκαθάριση",
-        "noEntities": "Δεν βρέθηκαν οντότητες",
-        "mergeCount": "Συγχώνευση ({count})",
-        "deleteCount": "Διαγραφή ({count})",
-        "totalCount": "{count} σύνολο",
-        "sortLabel": "ταξινόμηση: {sortName}",
-        "sort": {
-          "nameAsc": "Όνομα Α-Ω",
-          "nameDesc": "Όνομα Ω-Α",
-          "fewestBooks": "Fewest βιβλία",
-          "mostBooks": "Περισσότερα βιβλία"
-        },
-        "sortByLabel": "Ταξινόμηση κατά",
-        "entityTypeLabel": "Τύπος οντότητας",
-        "resultCount": "{count, plural, =0 {Δεν υπάρχουν οντότητες} one {# οντότητα} other {# οντότητες}}",
-        "selectedCount": "{count, plural, one {# επιλεγμένα} other {# επιλεγμένα}}",
-        "columns": {
-          "name": "Όνομα",
-          "sortName": "Ταξινόμηση ονόματος",
-          "books": "Βιβλία",
-          "status": "Κατάσταση",
-          "actions": "Ενέργειες"
-        },
-        "selectAllOnPage": "Επιλέξτε όλες τις οντότητες σε αυτή τη σελίδα",
-        "selectEntity": "Επιλέξτε {name}",
-        "actionsFor": "Ενέργειες για το {name}",
-        "status": {
-          "noBooks": "Δεν υπάρχουν βιβλία"
-        },
-        "filters": {
-          "all": "Όλα",
-          "noBooks": "Δεν υπάρχουν βιβλία"
-        },
-        "density": {
-          "label": "Ύψος γραμμής",
-          "comfortable": "Άνετο",
-          "compact": "Συμπαγής"
-        },
-        "rowsPerPage": "Γραμμές ανά σελίδα",
-        "range": "Εμφάνιση {from}-{to} του {total}",
-        "pagination": "Σελιδοποίηση",
-        "previousPage": "Προηγούμενη σελίδα",
-        "nextPage": "Επόμενη σελίδα",
-        "goToPage": "Μετάβαση στη σελίδα {page}",
-        "morePages": "Περισσότερες σελίδες",
-        "noEntitiesDescription": "Τίποτα δεν έχει προστεθεί σε αυτόν τον τύπο οντότητας ακόμα.",
-        "noMatchesTitle": "Δεν υπάρχουν αντιστοιχίες",
-        "noMatchesDescription": "Καμία οντότητα δεν ταιριάζει με την τρέχουσα αναζήτηση και τα φίλτρα σας.",
-        "clearFilters": "Εκκαθάριση φίλτρων"
+        "rename": "Μετονομασία"
       },
       "deleteMode": {
         "label": "Λειτουργία διαγραφής",
         "softTitle": "Απαλή διαγραφή",
         "softDescription": "Αποσύνδεση από όλα τα βιβλία, αλλά διατήρηση του αρχείου οντότητας",
-        "softDescriptionPlural": "Αποσύνδεση από όλα τα βιβλία, αλλά διατήρηση των αρχείων οντότητας",
         "hardTitle": "Σκληρή διαγραφή",
-        "hardDescription": "Αφαίρεση οντότητας και όλων των συσχετίσεων μόνιμα",
-        "hardDescriptionPlural": "Κατάργηση οντοτήτων και όλων των συσχετίσεων μόνιμα"
+        "hardDescription": "Αφαίρεση οντότητας και όλων των συσχετίσεων μόνιμα"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -12431,22 +12324,6 @@
       "deleteModal": {
         "title": "Διαγραφή Οντότητας",
         "confirm": "Είστε βέβαιοι ότι θέλετε να διαγράψετε το {name};"
-      },
-      "splitModal": {
-        "title": "Διαχωρισμός Οντότητας",
-        "splitting": "Διαίρεση",
-        "newNames": "Νέα ονόματα (ελάχιστο 2)",
-        "namePlaceholder": "Εισάγετε όνομα...",
-        "addAnother": "Προσθήκη άλλου"
-      },
-      "bulkDeleteModal": {
-        "title": "Μαζική Διαγραφή",
-        "confirm": "{count,plural,one{Είστε βέβαιοι ότι θέλετε να διαγράψετε την επιλεγμένη οντότητα #;} other{Είστε βέβαιοι ότι θέλετε να διαγράψετε τις επιλεγμένες οντότητες #;} =0{Είστε βέβαιοι ότι θέλετε να διαγράψετε την επιλεγμένη οντότητα #;}}",
-        "deleteButton": "Διαγραφή {count}"
-      },
-      "mergeModal": {
-        "title": "Συγχώνευση Οντότητες",
-        "description": "Επιλέξτε ποια οντότητα θα κρατήσει. Οι άλλοι θα συγχωνευθούν σε αυτό και θα αφαιρεθούν."
       }
     },
     "missingResources": {
@@ -12735,7 +12612,6 @@
     "statistics": "Στατιστικά",
     "authors": "Συντάκτες",
     "series": "Σειρά",
-    "entityManager": "Διαχειριστής Οντότητας",
     "bulkRename": "Μαζική Μετονομασία",
     "duplicateBooks": "Διπλότυπα Βιβλία",
     "notFound": "Δεν Βρέθηκε",

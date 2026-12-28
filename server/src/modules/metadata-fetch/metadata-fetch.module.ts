@@ -4,6 +4,7 @@ import { AppSettingsModule } from '../app-settings/app-settings.module';
 import { MetadataCacheModule } from '../metadata-cache/metadata-cache.module';
 import { MetadataHttpProviderModule } from '../metadata-http-provider/metadata-http-provider.module';
 import { MetadataPreferencesModule } from '../metadata-preferences/metadata-preferences.module';
+import { NameRulesModule } from '../name-rules/name-rules.module';
 import { AudibleDiscoveryService } from './audible-discovery.service';
 import { BookProviderCacheRegistrar } from './book-provider-cache.registrar';
 import { GoodreadsDiscoveryService } from './goodreads-discovery.service';
@@ -49,7 +50,7 @@ const PROVIDER_CLASSES = [
 ];
 
 @Module({
-  imports: [AppSettingsModule, MetadataPreferencesModule, MetadataCacheModule, MetadataHttpProviderModule],
+  imports: [AppSettingsModule, MetadataPreferencesModule, MetadataCacheModule, MetadataHttpProviderModule, NameRulesModule],
   providers: [
     ...PROVIDER_CLASSES,
     {

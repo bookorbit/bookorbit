@@ -139,6 +139,25 @@ export class FileWriteRepository {
       .orderBy(asc(bookFiles.sortOrder), asc(bookFiles.id));
   }
 
+  /** The files of books whose library has write-back switched on, for counting what a write would touch. */
+  async findFilesOfWritableBooks(bookIds: readonly number[]) {
+    return this.db
+      .select({
+        id: bookFiles.id,
+        bookId: books.id,
+        libraryId: books.libraryId,
+        primaryFileId: books.primaryFileId,
+        format: bookFiles.format,
+        sizeBytes: bookFiles.sizeBytes,
+        role: bookFiles.role,
+        mediaOverlayAvailable: bookFiles.mediaOverlayAvailable,
+      })
+      .from(bookFiles)
+      .innerJoin(books, eq(books.id, bookFiles.bookId))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .where(and(inArray(books.id, [...bookIds]), eq(libraries.fileWriteEnabled, true), eq(libraries.readOnly, false)));
+  }
+
   /** The books among `bookIds` that hold a read-along EPUB, in the order given. Read in batches, since a selection can be a whole library. */
   async findBookIdsWithReadAlongFiles(bookIds: readonly number[]): Promise<number[]> {
     const withReadAlong = new Set<number>();

@@ -47,6 +47,8 @@ export interface MergeInput {
   sourceIds: (number | string)[];
   userId: number;
   libraryIds?: number[];
+  /** Leaves the pictures of the names that go on disk, for as long as the merge can be undone. */
+  keepImages?: boolean;
 }
 
 export interface StrategyMergeResult {
@@ -84,6 +86,8 @@ export interface SplitInput {
   entityId: number;
   newNames: string[];
   libraryIds?: number[];
+  /** Leaves the picture of the name that goes on disk, for as long as the split can be undone. */
+  keepImages?: boolean;
 }
 
 export interface StrategySplitResult {
@@ -107,6 +111,8 @@ export interface EntityStrategy {
   merge(input: MergeInput): Promise<StrategyMergeResult>;
   rename(input: RenameInput): Promise<StrategyRenameResult>;
   deleteEntity(input: DeleteInput): Promise<StrategyDeleteResult>;
+  /** Takes the names off their books and removes them. Returns the books that changed. */
+  deleteMany(ids: (number | string)[], libraryIds: number[]): Promise<number[]>;
   split(input: SplitInput): Promise<StrategySplitResult>;
 
   findAffectedBookIds(ids: (number | string)[]): Promise<number[]>;

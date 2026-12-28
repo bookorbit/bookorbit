@@ -18478,13 +18478,11 @@
       "findTag": "Найти тег",
       "similarNames": "Похожие названия",
       "moreSimilar": "Ещё +{count}",
-      "tidyUp": "Открыть для правки в менеджере сущностей",
       "manageGenre": "Управление жанром",
       "manageTag": "Управление тегом",
       "rename": "Переименовать…",
       "mergeGenreEllipsis": "Объединить с другим жанром…",
       "mergeTagEllipsis": "Объединить с другим тегом…",
-      "openInEntityManager": "Открыть в менеджере сущностей",
       "deleteGenre": "Удалить жанр…",
       "deleteTag": "Удалить тег…",
       "mergeGenre": "Объединить с другим жанром",
@@ -18506,7 +18504,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Управление объектами библиотеки",
       "bulkRename": "Массовое переименование",
       "duplicateBooks": "Дубликаты книг",
       "missingResources": "Отсутствующие ресурсы",
@@ -18930,124 +18927,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Неизвестно",
       "bookCount": "{count, plural, =0 {нет книг} one {# книга} few {# книги} many {# книги} other {# книги}}",
-      "sortPrefix": "Сортировка: {sortName}",
       "selectTargetToKeep": "Выберите запись, которую нужно сохранить",
-      "writeToFiles": "Записать данные в файлы",
       "writeChangesToFiles": "Записать изменения в файлы",
-      "mergeIntoTarget": "Объединить {count} записей с выбранной",
-      "modes": {
-        "browse": "Просмотр и управление",
-        "duplicates": "Найти дубликаты"
-      },
       "actions": {
-        "rename": "Переименовать",
-        "split": "Разделить",
-        "merge": "Объединить"
-      },
-      "duplicates": {
-        "similarity": "Сходство:",
-        "scan": "Сканировать",
-        "scanning": "Сканирование...",
-        "computing": "Вычисление кандидатов...",
-        "computedAt": "Кандидаты определены: {date}",
-        "recompute": "Пересчитать",
-        "noneComputed": "Кандидаты пока не найдены.",
-        "computeNow": "Найти кандидатов",
-        "emptyTitle": "Найти дубликаты объектов",
-        "emptyDescription": "Настройте порог сходства и нажмите «Сканировать», чтобы найти потенциальные дубликаты.",
-        "noneFoundTitle": "Дубликаты не найдены",
-        "noneFoundDescription": "При текущих настройках потенциальных дубликатов не найдено.",
-        "clustersFound": "{count, plural, =0 {Кластеры не найдены} one {# кластер найден} few {# кластеров найдено} many {# кластеров найдено} other {# кластеров найдено}}",
-        "plusOthers": "{count, plural, =0 {+ # другой} one {+ # другой} few {+ # другие} many {+ # другие} other {+ # другие}}",
-        "percentSimilar": "Сходство: {percent}%",
-        "pairDetails": "Сведения о паре",
-        "dismissEntityTitle": "Скрыть все пары для этого объекта",
-        "dismissPairTitle": "Скрыть эту пару",
-        "groupsLabel": "Группы возможных дубликатов",
-        "keepThisOne": "Оставить это",
-        "mergeAway": "Объединить",
-        "notAMatch": "Не совпадение",
-        "notAMatchTitle": "Закрыть каждую пару в этой группе",
-        "selectPromptTitle": "Выберите группу для проверки",
-        "selectPromptDescription": "Выберите группу из списка для сравнения сущностей по сторонам.",
-        "backToList": "Вернуться к группам",
-        "noBookTitles": "Нет книг, связанных с этой записью",
-        "thresholdLabel": "Минимальное сходство",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# сущность будет объединена и удалена} other {# сущности будут объединены и удалены} few {# сущности будут объединены и удалены} many {# сущности будут объединены и удалены}}",
-        "chooseTargetHint": "Выберите объект, чтобы сохранить его. Все остальное в группе объединяется в него."
-      },
-      "dismissed": {
-        "loading": "Загрузка уволенных пар...",
-        "empty": "Нет распущенных пар",
-        "restore": "Восстановить",
-        "restoreTitle": "Восстановить эту пару",
-        "hidePairs": "Скрыть уволенные пары",
-        "showPairs": "Показать пропущенные пары"
-      },
-      "browse": {
-        "searchPlaceholder": "Поиск...",
-        "emptyOnly": "Пусто",
-        "clear": "Очистить",
-        "noEntities": "Объекты не найдены",
-        "mergeCount": "Слияние ({count})",
-        "deleteCount": "Удалить ({count})",
-        "totalCount": "Всего: {count}",
-        "sortLabel": "сортировка: {sortName}",
-        "sort": {
-          "nameAsc": "Имя А-Я",
-          "nameDesc": "Имя Я-А",
-          "fewestBooks": "Меньше книг",
-          "mostBooks": "Большинство книг"
-        },
-        "sortByLabel": "Сортировать по",
-        "entityTypeLabel": "Тип объекта",
-        "resultCount": "{count, plural, =0 {нет сущностей} one {# сущность} other {# сущности} few {# сущности} many {# сущности}}",
-        "selectedCount": "{count, plural, one {# выбрано} other {# выбрано} few {# выбрано} many {# выбрано}}",
-        "columns": {
-          "name": "Наименование",
-          "sortName": "Критерий сортировки",
-          "books": "Книги",
-          "status": "Статус",
-          "actions": "Действия"
-        },
-        "selectAllOnPage": "Выбрать все сущности на этой странице",
-        "selectEntity": "Выберите {name}",
-        "actionsFor": "Действия для {name}",
-        "status": {
-          "noBooks": "Нет книг"
-        },
-        "filters": {
-          "all": "Все",
-          "noBooks": "Нет книг"
-        },
-        "density": {
-          "label": "Высота строки",
-          "comfortable": "Удобный",
-          "compact": "Компактный"
-        },
-        "rowsPerPage": "Строк на странице",
-        "range": "Показ {from}-{to} из {total}",
-        "pagination": "Навигация по страницам",
-        "previousPage": "Предыдущая страница",
-        "nextPage": "Следующая страница",
-        "goToPage": "Перейти на страницу {page}",
-        "morePages": "Другие страницы",
-        "noEntitiesDescription": "Для этого типа объектов пока ничего не добавлено.",
-        "noMatchesTitle": "Совпадений не найдено",
-        "noMatchesDescription": "По заданным фильтрам и запросу объекты не найдены.",
-        "clearFilters": "Очистить фильтры"
+        "rename": "Переименовать"
       },
       "deleteMode": {
         "label": "Режим удаления",
         "softTitle": "Удаление с возможностью восстановления",
         "softDescription": "Удалить связи со всеми книгами, сохранив запись объекта",
-        "softDescriptionPlural": "Удалить связи со всеми книгами, сохранив записи объектов",
         "hardTitle": "Полное удаление",
-        "hardDescription": "Безвозвратно удалить объект и все связанные с ним данные",
-        "hardDescriptionPlural": "Безвозвратно удалить объекты и все связанные с ними данные"
+        "hardDescription": "Безвозвратно удалить объект и все связанные с ним данные"
       },
       "renameModal": {
         "title": "Переименовать запись",
@@ -19057,22 +18948,6 @@
       "deleteModal": {
         "title": "Удалить объект",
         "confirm": "Вы уверены, что хотите удалить {name}?"
-      },
-      "splitModal": {
-        "title": "Разделить объект",
-        "splitting": "Разделение",
-        "newNames": "Новые имена (мин. 2)",
-        "namePlaceholder": "Введите имя...",
-        "addAnother": "Добавить еще"
-      },
-      "bulkDeleteModal": {
-        "title": "Массовое удаление",
-        "confirm": "{count, plural, =0 {Are you sure you want to delete # selected entity?} one {Are you sure you want to delete # selected entity?} few {Are you sure you want to delete # selected entities?} many {Are you sure you want to delete # selected entities?} other {Are you sure you want to delete # selected entities?}}",
-        "deleteButton": "Удалить {count}"
-      },
-      "mergeModal": {
-        "title": "Объединить объекты",
-        "description": "Выберите объект, который нужно сохранить. Остальные объекты будут объединены с ним и удалены."
       }
     },
     "missingResources": {
@@ -19916,7 +19791,6 @@
     "statistics": "Статистика",
     "authors": "Авторы",
     "series": "Серии",
-    "entityManager": "Управление объектами библиотеки",
     "bulkRename": "Массовое переименование",
     "duplicateBooks": "Дубликаты книг",
     "notFound": "Не найдено",

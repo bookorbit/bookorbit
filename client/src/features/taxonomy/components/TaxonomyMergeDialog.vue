@@ -7,7 +7,7 @@ import type { TaxonomyKind, TaxonomyName, TaxonomySummary } from '@bookorbit/typ
 import { fetchTaxonomyPage } from '../api/taxonomy'
 
 /**
- * Folds this name into another one picked from a search, the Entity Manager's merge from the
+ * Folds this name into another one picked from a search, Name Cleanup's merge from the
  * other side: here the name being merged away is fixed and the reader chooses where it goes.
  */
 const props = defineProps<{

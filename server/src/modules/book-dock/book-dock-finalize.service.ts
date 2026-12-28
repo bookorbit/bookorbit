@@ -60,6 +60,8 @@ import type { FileRole } from '../scanner/lib/classify';
 import type { RequestUser } from '../../common/types/request-user';
 import { ProviderIdStore } from '../metadata-fetch/provider-ids/provider-id.store';
 import { BookReadService } from '../book/book-read.service';
+import type { NameRuleSet } from '../name-rules/name-rule-set';
+import { NameRulesService } from '../name-rules/name-rules.service';
 import { NotificationService } from '../notification/notification.service';
 import { SeriesIdentityService } from '../../common/services/series-identity.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
@@ -99,6 +101,7 @@ import {
   type JoinSuggestionInput,
   type ResolvedJoinTarget,
 } from './book-dock-join.service';
+import { applyNameRulesToDock } from './book-dock-name-rules';
 import { normalizeBookDockMetadata } from './book-dock-metadata.utils';
 import { BookDockProcessingStateService } from './book-dock-processing-state.service';
 import { BookDockWorkQueue } from './book-dock-work-queue';
@@ -314,6 +317,12 @@ function pickedMetadata(row: FilingRow): BookDockMetadata | null {
   return row.pickedMetadata === undefined ? row.selectedMetadata : row.pickedMetadata;
 }
 
+/** The row filed under the names people asked to have kept. What was typed in the dock stays as typed. */
+function withNameRules(row: FilingRow, rules: NameRuleSet): FilingRow {
+  const metadata = applyNameRulesToDock(rules, row);
+  return metadata ? { ...row, selectedMetadata: metadata, pickedMetadata: pickedMetadata(row) } : row;
+}
+
 /** The dock's form sends back what the file says with what a person changed, and only the second is a pick. */
 function isPicked(row: FilingRow, key: keyof BookDockMetadata): boolean {
   const value = pickedMetadata(row)?.[key] ?? null;
@@ -455,6 +464,7 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     @Optional() private readonly seriesMemberships?: SeriesMembershipService,
     @Optional() private readonly providerIdStore?: ProviderIdStore,
     @Optional() private readonly joinService?: BookDockJoinService,
+    @Optional() private readonly nameRules?: NameRulesService,
   ) {
     this.autoFinalizeQueue = new BookDockWorkQueue(
       AUTO_FINALIZE_QUEUE_CONCURRENCY,
@@ -1079,7 +1089,9 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     requester?: RequestUser,
   ): Promise<{ analyses: FinalizeCandidateAnalysis[]; existingDestinations: Map<string, number> }> {
     const analyses: FinalizeCandidateAnalysis[] = [];
-    for (const row of rows) {
+    const nameRules = await this.nameRules?.current();
+    for (const incoming of rows) {
+      const row = nameRules ? withNameRules(incoming, nameRules) : incoming;
       analyses.push(await this.resolveFinalizeCandidate(row, defaultLibraryId, defaultFolderId, overrideMap, userId, isSuperuser, requester));
     }
 
@@ -1566,7 +1578,8 @@ export class BookDockFinalizeService implements OnModuleInit, OnApplicationBoots
     const keepBoth = row.holdDetail?.keepBoth === true;
     let join: DuplicateMatch | null = null;
     if (!keepBoth) {
-      const matches = await this.duplicates.findMatches([{ fileId: row.id, metadata, formats: placedContentFormats(analysis) }], [library.id]);
+      const named = metadata && analysis.row.selectedMetadata;
+      const matches = await this.duplicates.findMatches([{ fileId: row.id, metadata: named, formats: placedContentFormats(analysis) }], [library.id]);
       const match = matches.get(row.id)?.[0];
       if (match) {
         // Auto-join (D30) needs an identifier: a title and author alone also match an abridged

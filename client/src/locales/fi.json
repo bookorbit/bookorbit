@@ -11996,7 +11996,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Entiteetin Hallinta",
       "bulkRename": "Bulk Uudelleennimeä",
       "duplicateBooks": "Monista Kirjat",
       "missingResources": "Puuttuvat Resurssit"
@@ -12301,124 +12300,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Tuntematon",
       "bookCount": "{count, plural, =0 {ei kirjoja} one {# kirja} other {# kirjoja}}",
-      "sortPrefix": "· Lajittele: {sortName}",
       "selectTargetToKeep": "Valitse säilytettävä kohde",
-      "writeToFiles": "Kirjoita tiedostoihin",
       "writeChangesToFiles": "Kirjoita muutokset tiedostoihin",
-      "mergeIntoTarget": "Yhdistä {count} kohteeseen",
-      "modes": {
-        "browse": "Selaa & Hallitse",
-        "duplicates": "Etsi Kaksoiskappaleet"
-      },
       "actions": {
-        "rename": "Uudelleennimeä",
-        "split": "Jaa",
-        "merge": "Yhdistä"
-      },
-      "duplicates": {
-        "similarity": "Samankaltaisuus:",
-        "scan": "Skannaa",
-        "scanning": "Etsitään...",
-        "computing": "Käsittelee ehdokkaita...",
-        "computedAt": "Ehdokkaat lasketaan {date}",
-        "recompute": "Suosittele",
-        "noneComputed": "Ehdokkaita ei ole vielä laskettu.",
-        "computeNow": "Laske nyt",
-        "emptyTitle": "Etsi kaksoiskappaleita",
-        "emptyDescription": "Säädä samankaltaisuuden kynnystä ja napsauta Skannaa mahdollisten kaksoiskappaleiden havaitsemiseksi.",
-        "noneFoundTitle": "Kaksoiskappaleita ei löytynyt",
-        "noneFoundDescription": "Nykyisissä asetuksissa ei havaittu mahdollisia kaksoiskappaleita.",
-        "clustersFound": "{count, plural, =0 {klustereita ei löytynyt} one {# klusteria löytyi} other {# klusteria löytyi}}",
-        "plusOthers": "{count, plural, =0 {+ # muu} one {+ # muu} other {+ # muut}}",
-        "percentSimilar": "{percent}% samanlainen",
-        "pairDetails": "Parien tiedot",
-        "dismissEntityTitle": "Hylkää kaikki parit tälle entiteetille",
-        "dismissPairTitle": "Hylkää tämä pari",
-        "groupsLabel": "Mahdolliset kaksoisryhmät",
-        "keepThisOne": "Pidä tämä",
-        "mergeAway": "Yhdistä pois",
-        "notAMatch": "Ei täsmää",
-        "notAMatchTitle": "Hylkää jokainen pari tässä ryhmässä",
-        "selectPromptTitle": "Valitse arvosteltava ryhmä",
-        "selectPromptDescription": "Valitse luettelosta ryhmä vertaillaksesi sen kohteita rinnakkain.",
-        "backToList": "Takaisin ryhmiin",
-        "noBookTitles": "Ei linkitettyjä kirjoja tähän tietueeseen",
-        "thresholdLabel": "Samankaltaisuus vähintään",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# entiteetti yhdistetään ja poistetaan} other {# entiteetit yhdistetään ja poistetaan}}",
-        "chooseTargetHint": "Valitse entiteetti pitääksesi. Kaikki muu ryhmässä sulautuu siihen."
-      },
-      "dismissed": {
-        "loading": "Ladataan hylättyjä pareita...",
-        "empty": "Ei hylättyjä pareja",
-        "restore": "Palauta",
-        "restoreTitle": "Palauta tämä pari",
-        "hidePairs": "Piilota hylätyt parit",
-        "showPairs": "Näytä hylätyt parit"
-      },
-      "browse": {
-        "searchPlaceholder": "Etsi...",
-        "emptyOnly": "Vain tyhjä",
-        "clear": "Tyhjennä",
-        "noEntities": "Yksilöitä ei löytynyt",
-        "mergeCount": "Yhdistä ({count})",
-        "deleteCount": "Poista ({count})",
-        "totalCount": "{count} yhteensä",
-        "sortLabel": "Järjestä: {sortName}",
-        "sort": {
-          "nameAsc": "Nimi A-Z",
-          "nameDesc": "Nimi Z-A",
-          "fewestBooks": "Vähiten kirjoja",
-          "mostBooks": "Useimmat kirjat"
-        },
-        "sortByLabel": "Järjestä",
-        "entityTypeLabel": "Entiteetin tyyppi",
-        "resultCount": "{count, plural, =0 {ei yksiköitä} one {# entiteetti} other {# entiteetit}}",
-        "selectedCount": "{count, plural, one {# valittu} other {# valittu}}",
-        "columns": {
-          "name": "Nimi",
-          "sortName": "Lajittele nimi",
-          "books": "Kirjat",
-          "status": "Tila",
-          "actions": "Toiminnot"
-        },
-        "selectAllOnPage": "Valitse kaikki kohteet tällä sivulla",
-        "selectEntity": "Valitse {name}",
-        "actionsFor": "{name} toiminnot",
-        "status": {
-          "noBooks": "Ei kirjoja"
-        },
-        "filters": {
-          "all": "Kaikki",
-          "noBooks": "Ei kirjoja"
-        },
-        "density": {
-          "label": "Rivin korkeus",
-          "comfortable": "Mukava",
-          "compact": "Kompakti"
-        },
-        "rowsPerPage": "Rivejä per sivu",
-        "range": "Näytetään {from}-{to} jostakin {total}",
-        "pagination": "Sivutus",
-        "previousPage": "Edellinen sivu",
-        "nextPage": "Seuraava sivu",
-        "goToPage": "Siirry sivulle {page}",
-        "morePages": "Lisää sivuja",
-        "noEntitiesDescription": "Mitään ei ole vielä lisätty tähän entiteettityyppiin.",
-        "noMatchesTitle": "Ei osumia",
-        "noMatchesDescription": "Yksikään kohde ei vastaa nykyistä hakuasi ja suodattimiasi.",
-        "clearFilters": "Tyhjennä suodattimet"
+        "rename": "Uudelleennimeä"
       },
       "deleteMode": {
         "label": "Poista tila",
         "softTitle": "Pehmeä poistaminen",
         "softDescription": "Poista linkitys kaikista kirjoista, mutta säilytä tietue",
-        "softDescriptionPlural": "Poista yhteys kaikista kirjoista, mutta säilytä tietueet",
         "hardTitle": "Kova poisto",
-        "hardDescription": "Poista yhteisö ja kaikki assosiaatiot pysyvästi",
-        "hardDescriptionPlural": "Poista kohteet ja kaikki assosiaatiot pysyvästi"
+        "hardDescription": "Poista yhteisö ja kaikki assosiaatiot pysyvästi"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -12428,22 +12321,6 @@
       "deleteModal": {
         "title": "Poista Entiteetti",
         "confirm": "Oletko varma, että haluat poistaa {name}?"
-      },
-      "splitModal": {
-        "title": "Jaa Entiteetti",
-        "splitting": "Jakaminen",
-        "newNames": "Uudet nimet (min 2)",
-        "namePlaceholder": "Syötä nimi...",
-        "addAnother": "Lisää toinen"
-      },
-      "bulkDeleteModal": {
-        "title": "Bulk Poisto",
-        "confirm": "{count,plural,one{Oletko varma, että haluat poistaa # valittu yksikkö?} other{Oletko varma, että haluat poistaa # valitut yksiköt?} =0{Oletko varma, että haluat poistaa # valittu yksikkö?}}",
-        "deleteButton": "Poista {count}"
-      },
-      "mergeModal": {
-        "title": "Yhdistä Yksiköt",
-        "description": "Valitse mikä entiteetti pitää. Muut yhdistetään siihen ja poistetaan."
       }
     },
     "missingResources": {
@@ -12731,7 +12608,6 @@
     "statistics": "Tilastot",
     "authors": "Tekijät",
     "series": "Sarja",
-    "entityManager": "Entiteetin Hallinta",
     "bulkRename": "Bulk Uudelleennimeä",
     "duplicateBooks": "Monista Kirjat",
     "notFound": "Ei Löytynyt",

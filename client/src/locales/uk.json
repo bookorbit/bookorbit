@@ -15941,13 +15941,11 @@
       "findTag": "Знайти тег",
       "similarNames": "Схожі назви",
       "moreSimilar": "Ще +{count}",
-      "tidyUp": "Упорядкувати в менеджері сутностей",
       "manageGenre": "Керувати жанром",
       "manageTag": "Керувати тегом",
       "rename": "Перейменувати…",
       "mergeGenreEllipsis": "Об’єднати з іншим жанром…",
       "mergeTagEllipsis": "Об’єднати з іншим тегом…",
-      "openInEntityManager": "Відкрити в менеджері сутностей",
       "deleteGenre": "Видалити жанр…",
       "deleteTag": "Видалити тег…",
       "mergeGenre": "Об’єднати з іншим жанром",
@@ -15969,7 +15967,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Менеджер сутностей",
       "bulkRename": "Групова перейменування",
       "duplicateBooks": "Дублікати книг",
       "missingResources": "Відсутні ресурси",
@@ -16393,124 +16390,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Не вказано",
       "bookCount": "{count, plural, =0 {жодної книги} one {# книга} few {# книг} many {# книг} other {# книг}}",
-      "sortPrefix": "· Сортувати: {sortName}",
       "selectTargetToKeep": "Виберіть ціль для утримання",
-      "writeToFiles": "Запис до файлів",
       "writeChangesToFiles": "Записати зміни до файлів",
-      "mergeIntoTarget": "Об'єднати {count} в ціль",
-      "modes": {
-        "browse": "Перегляд і керування",
-        "duplicates": "Знайти дублікати"
-      },
       "actions": {
-        "rename": "Перейменувати",
-        "split": "Спліт",
-        "merge": "Об'єднати"
-      },
-      "duplicates": {
-        "similarity": "Подібність:",
-        "scan": "Сканування товару",
-        "scanning": "Сканування...",
-        "computing": "Обчислення кандидатів...",
-        "computedAt": "Кандидати обробили {date}",
-        "recompute": "Перерахувати",
-        "noneComputed": "Кандидати ще не розраховували.",
-        "computeNow": "Обчислити зараз",
-        "emptyTitle": "Знайти дубльовані об'єкти",
-        "emptyDescription": "Налаштуйте поріг подібності і натисніть Скан, щоб виявити потенційні дублікати.",
-        "noneFoundTitle": "Жодного дублікату не знайдено",
-        "noneFoundDescription": "З поточними налаштуваннями не виявлено жодних можливих дублікатів.",
-        "clustersFound": "{count, plural, =0 {no clusters found} one {# cluster found} few {# clusters found} many {# clusters found} other {# clusters found}}",
-        "plusOthers": "{count, plural, =0 {+ # інша} one {+ # інша} few {+ # інші} many {+ # інші} other {+ # інші}}",
-        "percentSimilar": "{percent}% аналогічно",
-        "pairDetails": "Деталі пари",
-        "dismissEntityTitle": "Закрити всі пари для цього об'єкта",
-        "dismissPairTitle": "Відхилити цю пару",
-        "groupsLabel": "Можливі дубльовані групи",
-        "keepThisOne": "Залишити це",
-        "mergeAway": "Об'єднати",
-        "notAMatch": "Не збіг",
-        "notAMatchTitle": "Відхилити кожну пару в цій групі",
-        "selectPromptTitle": "Виберіть групу для перегляду",
-        "selectPromptDescription": "Виберіть групу зі списку, щоб порівняти її сторону з боку об'єктів.",
-        "backToList": "Назад до груп",
-        "noBookTitles": "Немає книг, пов'язаних з цим записом",
-        "thresholdLabel": "Мінімальна подібність",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# сутність буде об’єднана та видалена} other {# сутностей будуть об'єднані та вилучені} few {# сутностей будуть об'єднані та вилучені} many {# сутностей будуть об'єднані та вилучені}}",
-        "chooseTargetHint": "Оберіть об'єкт для збереження. Все інше у групі поєднує його."
-      },
-      "dismissed": {
-        "loading": "Завантаження пропущених пар...",
-        "empty": "Немає відхилених пар",
-        "restore": "Відновити",
-        "restoreTitle": "Відновити цю пару",
-        "hidePairs": "Сховати відхилені пари",
-        "showPairs": "Показати відхилені пари"
-      },
-      "browse": {
-        "searchPlaceholder": "Пошук...",
-        "emptyOnly": "Лише порожні",
-        "clear": "Очистити",
-        "noEntities": "Сутності не знайдено",
-        "mergeCount": "Об'єднати ({count})",
-        "deleteCount": "Видалити ({count})",
-        "totalCount": "Усього {count}",
-        "sortLabel": "сортувати: {sortName}",
-        "sort": {
-          "nameAsc": "Ім'я А-Я",
-          "nameDesc": "Назва Z-A",
-          "fewestBooks": "Найменше книг",
-          "mostBooks": "Більшість книжок"
-        },
-        "sortByLabel": "Сортувати за",
-        "entityTypeLabel": "Тип сутності",
-        "resultCount": "{count, plural, =0 {Жодна сутність} one {# сутність} other {# сутності} few {# сутності} many {# сутності}}",
-        "selectedCount": "{count, plural, one {# вибрано} other {# вибрано} few {# вибрано} many {# вибрано}}",
-        "columns": {
-          "name": "Ім'я",
-          "sortName": "Сортувати за назвою",
-          "books": "Книжки",
-          "status": "Статус",
-          "actions": "Дії"
-        },
-        "selectAllOnPage": "Вибрати всі об'єкти на цій сторінці",
-        "selectEntity": "Вибрати {name}",
-        "actionsFor": "Дії для {name}",
-        "status": {
-          "noBooks": "Немає жодної книги"
-        },
-        "filters": {
-          "all": "Всі",
-          "noBooks": "Немає жодної книги"
-        },
-        "density": {
-          "label": "Висота рядка",
-          "comfortable": "Комфортний",
-          "compact": "Компактний"
-        },
-        "rowsPerPage": "Рядків на сторінку",
-        "range": "Показані {from}-{to} {total}",
-        "pagination": "Розбивка на сторінки",
-        "previousPage": "Попередня сторінка",
-        "nextPage": "Наступна сторінка",
-        "goToPage": "Перейти на сторінку {page}",
-        "morePages": "Більше сторінок",
-        "noEntitiesDescription": "Поки що нічого не було додано до цього типу об'єкту.",
-        "noMatchesTitle": "Збігів немає",
-        "noMatchesDescription": "Жодна сутність не відповідає поточному пошуку та фільтрів.",
-        "clearFilters": "Очистити фільтри"
+        "rename": "Перейменувати"
       },
       "deleteMode": {
         "label": "Видалити режим",
         "softTitle": "М'яке видалення",
         "softDescription": "Відв’язати від усіх книг, але зберегти запис сутності",
-        "softDescriptionPlural": "Відв’язати від усіх книг, але зберегти всі записи сутності",
         "hardTitle": "Тверде видалення",
-        "hardDescription": "Видалити об'єкт та всі асоціації назавжди",
-        "hardDescriptionPlural": "Видалити сутності і всі асоціації назавжди"
+        "hardDescription": "Видалити об'єкт та всі асоціації назавжди"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -16520,22 +16411,6 @@
       "deleteModal": {
         "title": "Видалити сутність",
         "confirm": "Ви дійсно бажаєте видалити {name}?"
-      },
-      "splitModal": {
-        "title": "Розділити сутність",
-        "splitting": "Поділ",
-        "newNames": "Нові імена (min 2)",
-        "namePlaceholder": "Введіть ім'я...",
-        "addAnother": "Додати ще"
-      },
-      "bulkDeleteModal": {
-        "title": "Масове видалення",
-        "confirm": "{count, plural, =0 {Are you sure you want to delete # selected entity?} one {Are you sure you want to delete # selected entity?} few {Are you sure you want to delete # selected entities?} many {Are you sure you want to delete # selected entities?} other {Are you sure you want to delete # selected entities?}}",
-        "deleteButton": "Видалити {count}"
-      },
-      "mergeModal": {
-        "title": "Об'єднати сутності",
-        "description": "Оберіть, який об'єкт для збереження. Інші будуть об'єднані та видалені."
       }
     },
     "missingResources": {
@@ -17356,7 +17231,6 @@
     "statistics": "Статистика",
     "authors": "Автори",
     "series": "Серія",
-    "entityManager": "Менеджер сутностей",
     "bulkRename": "Групова перейменування",
     "duplicateBooks": "Дублікати книг",
     "notFound": "Не знайдено",

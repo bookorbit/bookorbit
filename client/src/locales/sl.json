@@ -11999,7 +11999,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Upravitelj entitet",
       "bulkRename": "Množično preimenovanje",
       "duplicateBooks": "Podvojene knjige",
       "missingResources": "Manjkajoče vire"
@@ -12304,124 +12303,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Neznano",
       "bookCount": "{count, plural, =0 {ni knjig} one {# knjiga} two {# knjige} few {# knjige} other {# knjige}}",
-      "sortPrefix": "· razvrščanje: {sortName}",
       "selectTargetToKeep": "Izberi cilj za ohranitev",
-      "writeToFiles": "Zapiši v datoteke",
       "writeChangesToFiles": "Zapiši spremembe v datoteke",
-      "mergeIntoTarget": "Združi {count} v cilj",
-      "modes": {
-        "browse": "Brskanje in upravljanje",
-        "duplicates": "Najdi podvojene"
-      },
       "actions": {
-        "rename": "Preimenuj",
-        "split": "Razdeli",
-        "merge": "Združi"
-      },
-      "duplicates": {
-        "similarity": "Podobnost:",
-        "scan": "Preglej",
-        "scanning": "Pregledovanje...",
-        "computing": "Izračunavanje kandidatov...",
-        "computedAt": "Kandidati izračunani {date}",
-        "recompute": "Ponovno izračunaj",
-        "noneComputed": "Kandidati še niso izračunani.",
-        "computeNow": "Izračunaj zdaj",
-        "emptyTitle": "Najdi podvojene entitete",
-        "emptyDescription": "Prilagodite prag podobnosti in kliknite Preglej za zaznavo morebitnih podvojenih zapisov.",
-        "noneFoundTitle": "Ni najdenih podvojenih",
-        "noneFoundDescription": "Pri trenutnih nastavitvah niso bile zaznane morebitne podvojene entitete.",
-        "clustersFound": "{count, plural, =0 {ni najdenih gruč} one {# najdena gruča} two {# najdenih gruč} few {# najdenih gruč} other {# najdenih gruč}}",
-        "plusOthers": "{count, plural, =0 {+ # drugih} one {+ # drug} two {+ # druga} few {+ # druga} other {+ # druga}}",
-        "percentSimilar": "{percent} % podobno",
-        "pairDetails": "Podrobnosti para",
-        "dismissEntityTitle": "Opusti vse pare za to entiteto",
-        "dismissPairTitle": "Opusti ta par",
-        "groupsLabel": "Možni podvojeni skupini",
-        "keepThisOne": "Obdržite tega.",
-        "mergeAway": "Zlijte se",
-        "notAMatch": "Ne ujema se.",
-        "notAMatchTitle": "Razpusti vsak par v tej skupini",
-        "selectPromptTitle": "Izberite skupino za pregled",
-        "selectPromptDescription": "Izberite skupino s seznama, da primerjate njene entitete z ramo ob rami.",
-        "backToList": "Nazaj v skupine",
-        "noBookTitles": "Ni knjig, povezanih s tem zapisom",
-        "thresholdLabel": "Najmanjša podobnost",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count,plural,one{# subjekt bo združena in odstranjena} two{# subjekti bodo združeni in odstranjeni} few{# subjekti bodo združeni in odstranjeni} other{# subjekti bodo združeni in odstranjeni}}",
-        "chooseTargetHint": "Izberite entiteto, ki jo želite obdržati. Vse ostalo v skupini se združi vanj."
-      },
-      "dismissed": {
-        "loading": "Nalaganje opuščenih parov...",
-        "empty": "Ni opuščenih parov",
-        "restore": "Obnovi",
-        "restoreTitle": "Obnovi ta par",
-        "hidePairs": "Skrij opuščene pare",
-        "showPairs": "Prikaži opuščene pare"
-      },
-      "browse": {
-        "searchPlaceholder": "Išči...",
-        "emptyOnly": "Samo prazne",
-        "clear": "Počisti",
-        "noEntities": "Ni najdenih entitet",
-        "mergeCount": "Združi ({count})",
-        "deleteCount": "Izbriši ({count})",
-        "totalCount": "{count} skupaj",
-        "sortLabel": "razvrščanje: {sortName}",
-        "sort": {
-          "nameAsc": "Ime A-Ž",
-          "nameDesc": "Ime Ž-A",
-          "fewestBooks": "Najmanj knjig",
-          "mostBooks": "Največ knjig"
-        },
-        "sortByLabel": "Razvrsti po",
-        "entityTypeLabel": "Vrsta subjekta",
-        "resultCount": "{count,plural,one{# subjekt} two{# subjekti} few{# subjekti} other{# subjekti} =0{brez subjektov}}",
-        "selectedCount": "{count,plural,one{# izbrano} two{# izbrano} few{# izbrano} other{# izbrano}}",
-        "columns": {
-          "name": "Ime",
-          "sortName": "Razvrsti ime",
-          "books": "Knjige",
-          "status": "Stanje",
-          "actions": "Dejanja"
-        },
-        "selectAllOnPage": "Izberite vse entitete na tej strani",
-        "selectEntity": "Izberi {name}",
-        "actionsFor": "Ukrepi za {name}",
-        "status": {
-          "noBooks": "Brez knjig"
-        },
-        "filters": {
-          "all": "Vse",
-          "noBooks": "Brez knjig"
-        },
-        "density": {
-          "label": "Višina vrstice",
-          "comfortable": "Udobno",
-          "compact": "Kompakten"
-        },
-        "rowsPerPage": "Vrstice na stran",
-        "range": "Prikaz {from}-{to} m {total}",
-        "pagination": "Poklic",
-        "previousPage": "Prejšnja stran",
-        "nextPage": "Naslednja stran",
-        "goToPage": "Pojdi na stran {page}",
-        "morePages": "Več strani",
-        "noEntitiesDescription": "Ta vrsta entitete še ni bila dodana.",
-        "noMatchesTitle": "Ni ujemanja.",
-        "noMatchesDescription": "Noben subjekt se ne ujema z vašim trenutnim iskanjem in filtri.",
-        "clearFilters": "Počisti filtre"
+        "rename": "Preimenuj"
       },
       "deleteMode": {
         "label": "Način brisanja",
         "softTitle": "Mehko brisanje",
         "softDescription": "Odveže se od vseh knjig, a ohrani zapis entitete",
-        "softDescriptionPlural": "Odveže se od vseh knjig, a ohrani zapise entitet",
         "hardTitle": "Trajno brisanje",
-        "hardDescription": "Trajno odstrani entiteto in vse povezave",
-        "hardDescriptionPlural": "Trajno odstrani entitete in vse povezave"
+        "hardDescription": "Trajno odstrani entiteto in vse povezave"
       },
       "renameModal": {
         "title": "Preimenuj entiteto",
@@ -12431,22 +12324,6 @@
       "deleteModal": {
         "title": "Izbriši entiteto",
         "confirm": "Ali ste prepričani, da želite izbrisati {name}?"
-      },
-      "splitModal": {
-        "title": "Razdeli entiteto",
-        "splitting": "Razdeljevanje",
-        "newNames": "Nova imena (najmanj 2)",
-        "namePlaceholder": "Vnesite ime...",
-        "addAnother": "Dodaj še eno"
-      },
-      "bulkDeleteModal": {
-        "title": "Množično brisanje",
-        "confirm": "{count, plural, =0 {Ali ste prepričani, da želite izbrisati # izbranih entitet?} one {Ali ste prepričani, da želite izbrisati # izbrano entiteto?} two {Ali ste prepričani, da želite izbrisati # izbrani entiteti?} few {Ali ste prepričani, da želite izbrisati # izbrani entiteti?} other {Ali ste prepričani, da želite izbrisati # izbrani entiteti?}}",
-        "deleteButton": "Izbriši {count}"
-      },
-      "mergeModal": {
-        "title": "Združi entitete",
-        "description": "Izberite, katero entiteto želite ohraniti. Ostale bodo združene vanjo in odstranjene."
       }
     },
     "missingResources": {
@@ -12735,7 +12612,6 @@
     "statistics": "Statistika",
     "authors": "Avtorji",
     "series": "Serija",
-    "entityManager": "Upravitelj entitet",
     "bulkRename": "Množično preimenovanje",
     "duplicateBooks": "Podvojene knjige",
     "notFound": "Ni najdeno",

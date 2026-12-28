@@ -11997,7 +11997,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "エンティティマネージャー",
       "bulkRename": "一括名前の変更",
       "duplicateBooks": "本を複製",
       "missingResources": "不足しているリソース"
@@ -12301,124 +12300,18 @@
       }
     },
     "entityManager": {
-      "unknown": "不明",
       "bookCount": "{count, plural, =0 {本はありません} one {# 本} other {# 本}}",
-      "sortPrefix": "· 並べ替え: {sortName}",
       "selectTargetToKeep": "保持するターゲットを選択",
-      "writeToFiles": "ファイルに書き込み",
       "writeChangesToFiles": "ファイルに変更を書く",
-      "mergeIntoTarget": "{count} をターゲットにマージ",
-      "modes": {
-        "browse": "閲覧と管理",
-        "duplicates": "重複を見つける"
-      },
       "actions": {
-        "rename": "名前の変更",
-        "split": "分割",
-        "merge": "結合"
-      },
-      "duplicates": {
-        "similarity": "類似:",
-        "scan": "スキャン",
-        "scanning": "スキャン中...",
-        "computing": "候補を計算しています...",
-        "computedAt": "候補者は {date}を計算しました",
-        "recompute": "再計算する",
-        "noneComputed": "まだ計算された候補はありません。",
-        "computeNow": "今すぐ計算する",
-        "emptyTitle": "重複したエンティティを検索",
-        "emptyDescription": "類似度のしきい値を調整し、「スキャン」をクリックして重複の可能性がある項目を検出します。",
-        "noneFoundTitle": "重複が見つかりません",
-        "noneFoundDescription": "現在の設定で潜在的な重複は検出されませんでした。",
-        "clustersFound": "{count, plural, =0 {クラスターが} one {# cluster found} other {# clusters found}}",
-        "plusOthers": "{count, plural, =0 {+ # other} one {+ # other} other {+ # others}}",
-        "percentSimilar": "{percent}%が同様です",
-        "pairDetails": "ペアの詳細",
-        "dismissEntityTitle": "このエンティティのすべてのペアを閉じる",
-        "dismissPairTitle": "このペアを閉じる",
-        "groupsLabel": "重複する可能性のあるグループ",
-        "keepThisOne": "これを保持する",
-        "mergeAway": "統合する",
-        "notAMatch": "一致しません",
-        "notAMatchTitle": "このグループ内のすべてのペアを閉じる",
-        "selectPromptTitle": "レビューするグループを選択してください",
-        "selectPromptDescription": "リストからグループを選択して、エンティティを並べて比較します。",
-        "backToList": "グループに戻る",
-        "noBookTitles": "このレコードにリンクされている本はありません",
-        "thresholdLabel": "最小の類似度",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count,plural,one{# エンティティがマージされ削除されます} other{# エンティティはマージされ削除されます}}",
-        "chooseTargetHint": "保持するエンティティを選択します。グループ内の他のすべてがマージされます。"
-      },
-      "dismissed": {
-        "loading": "削除されたペアを読み込んでいます...",
-        "empty": "却下されたペアがありません",
-        "restore": "復元",
-        "restoreTitle": "このペアを復元",
-        "hidePairs": "却下されたペアを非表示",
-        "showPairs": "却下されたペアを表示"
-      },
-      "browse": {
-        "searchPlaceholder": "検索...",
-        "emptyOnly": "空のみです",
-        "clear": "クリア",
-        "noEntities": "エンティティが見つかりません",
-        "mergeCount": "マージ ({count})",
-        "deleteCount": "削除 ({count})",
-        "totalCount": "合計 {count}",
-        "sortLabel": "並べ替え: {sortName}",
-        "sort": {
-          "nameAsc": "名前 A-Z",
-          "nameDesc": "名前 Z-A",
-          "fewestBooks": "本数が少ない順",
-          "mostBooks": "ほとんどの本"
-        },
-        "sortByLabel": "並び替え",
-        "entityTypeLabel": "エンティティタイプ",
-        "resultCount": "{count, plural, =0 {エンティティはありません} one {# エンティティ} other {# entities}}",
-        "selectedCount": "{count, plural, one {# selected} other {# selected}}",
-        "columns": {
-          "name": "名前",
-          "sortName": "ソート名",
-          "books": "本",
-          "status": "ステータス",
-          "actions": "アクション"
-        },
-        "selectAllOnPage": "このページのすべてのエンティティを選択",
-        "selectEntity": "{name} を選択",
-        "actionsFor": "{name} のアクション",
-        "status": {
-          "noBooks": "本はありません"
-        },
-        "filters": {
-          "all": "すべて",
-          "noBooks": "本はありません"
-        },
-        "density": {
-          "label": "行の高さ",
-          "comfortable": "快適さ",
-          "compact": "コンパクト化"
-        },
-        "rowsPerPage": "ページあたりの行数",
-        "range": "{from}-{to} の {total} を表示",
-        "pagination": "改ページ",
-        "previousPage": "前のページ",
-        "nextPage": "次のページ",
-        "goToPage": "{page} ページに移動",
-        "morePages": "その他のページ",
-        "noEntitiesDescription": "まだこのエンティティタイプに追加されていません。",
-        "noMatchesTitle": "一致するものはありません",
-        "noMatchesDescription": "検索とフィルターに一致するエンティティはありません。",
-        "clearFilters": "フィルターをクリア"
+        "rename": "名前の変更"
       },
       "deleteMode": {
         "label": "削除モード",
         "softTitle": "ソフト削除",
         "softDescription": "すべての本のリンクを解除しますが、エンティティを記録してください",
-        "softDescriptionPlural": "すべての本のリンクを解除しますが、エンティティの記録は保持されます",
         "hardTitle": "ハード削除",
-        "hardDescription": "エンティティとすべての関連付けを永久に削除する",
-        "hardDescriptionPlural": "エンティティとすべての関連付けを永久に削除する"
+        "hardDescription": "エンティティとすべての関連付けを永久に削除する"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -12428,22 +12321,6 @@
       "deleteModal": {
         "title": "エンティティを削除",
         "confirm": "{name} を削除してもよろしいですか？"
-      },
-      "splitModal": {
-        "title": "エンティティを分割",
-        "splitting": "分割中",
-        "newNames": "新しい名前（最小2）",
-        "namePlaceholder": "名前を入力...",
-        "addAnother": "別のものを追加"
-      },
-      "bulkDeleteModal": {
-        "title": "一括削除",
-        "confirm": "{count,plural,one{削除してもよろしいですか？ # 選択されたエンティティ?} other{削除してもよろしいですか？ # 選択したエンティティ?} =0{削除してもよろしいですか？ # 選択されたエンティティ?}}",
-        "deleteButton": "{count} を削除"
-      },
-      "mergeModal": {
-        "title": "エンティティを結合",
-        "description": "保持するエンティティを選択します。その他のエンティティがマージされ、削除されます。"
       }
     },
     "missingResources": {
@@ -12730,7 +12607,6 @@
     "statistics": "統計情報",
     "authors": "著者",
     "series": "シリーズ",
-    "entityManager": "エンティティマネージャー",
     "bulkRename": "一括名前の変更",
     "duplicateBooks": "本を複製",
     "notFound": "見つかりませんでした",

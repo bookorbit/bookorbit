@@ -6959,6 +6959,10 @@
       "EntityManagerSplit": "Split entity",
       "EntityManagerDismiss": "Dismiss duplicate",
       "EntityManagerUndismiss": "Restore dismissed duplicate",
+      "EntityManagerUndo": "Undid a name merge",
+      "EntityManagerSortName": "Changed an author sort name",
+      "EntityManagerRuleChange": "Changed remembered merges",
+      "EntityManagerGenreBlock": "Changed blocked genres",
       "AppSettingsUpdate": "Update app settings",
       "KoboDeviceRegister": "Register Kobo device",
       "KoboDeviceRename": "Rename Kobo device",
@@ -18929,13 +18933,11 @@
       "findTag": "Find a tag",
       "similarNames": "Similar names",
       "moreSimilar": "+{count} more",
-      "tidyUp": "Tidy up in Entity Manager",
       "manageGenre": "Manage genre",
       "manageTag": "Manage tag",
       "rename": "Rename…",
       "mergeGenreEllipsis": "Merge into another genre…",
       "mergeTagEllipsis": "Merge into another tag…",
-      "openInEntityManager": "Open in Entity Manager",
       "deleteGenre": "Delete genre…",
       "deleteTag": "Delete tag…",
       "mergeGenre": "Merge into another genre",
@@ -18952,16 +18954,17 @@
       "deleteFailed": "The delete did not go through. Try again.",
       "noBooksInLibrary": "No books in this library",
       "noBooksInLibraryHint": "Pick another library, or all of them.",
-      "loadError": "This page could not be loaded."
+      "loadError": "This page could not be loaded.",
+      "openInNameCleanup": "Open in Name Cleanup"
     }
   },
   "tools": {
     "header": {
-      "entityManager": "Entity Manager",
       "bulkRename": "Bulk Rename",
       "duplicateBooks": "Duplicate Books",
       "missingResources": "Missing Resources",
-      "chapterHealth": "Chapter Health"
+      "chapterHealth": "Chapter Health",
+      "nameCleanup": "Name Cleanup"
     },
     "entityTypes": {
       "authors": "Authors",
@@ -19381,124 +19384,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Unknown",
       "bookCount": "{count, plural, =0 {no books} one {# book} other {# books}}",
-      "sortPrefix": "· sort: {sortName}",
       "selectTargetToKeep": "Select target to keep",
-      "writeToFiles": "Write to files",
       "writeChangesToFiles": "Write changes to files",
-      "mergeIntoTarget": "Merge {count} into target",
-      "modes": {
-        "browse": "Browse & Manage",
-        "duplicates": "Find Duplicates"
-      },
       "actions": {
-        "rename": "Rename",
-        "split": "Split",
-        "merge": "Merge"
-      },
-      "duplicates": {
-        "similarity": "Similarity:",
-        "scan": "Scan",
-        "scanning": "Scanning...",
-        "computing": "Computing candidates...",
-        "computedAt": "Candidates computed {date}",
-        "recompute": "Recompute",
-        "noneComputed": "No candidates computed yet.",
-        "computeNow": "Compute now",
-        "emptyTitle": "Find duplicate entities",
-        "emptyDescription": "Adjust the similarity threshold and click Scan to detect potential duplicates.",
-        "noneFoundTitle": "No duplicates found",
-        "noneFoundDescription": "No potential duplicates were detected with the current settings.",
-        "clustersFound": "{count, plural, =0 {no clusters found} one {# cluster found} other {# clusters found}}",
-        "plusOthers": "{count, plural, =0 {+ # other} one {+ # other} other {+ # others}}",
-        "percentSimilar": "{percent}% similar",
-        "pairDetails": "Pair details",
-        "dismissEntityTitle": "Dismiss all pairs for this entity",
-        "dismissPairTitle": "Dismiss this pair",
-        "groupsLabel": "Possible duplicate groups",
-        "keepThisOne": "Keep this one",
-        "mergeAway": "Merge away",
-        "notAMatch": "Not a match",
-        "notAMatchTitle": "Dismiss every pair in this group",
-        "selectPromptTitle": "Select a group to review",
-        "selectPromptDescription": "Choose a group from the list to compare its entities side by side.",
-        "backToList": "Back to groups",
-        "noBookTitles": "No books linked to this record",
-        "thresholdLabel": "Minimum similarity",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# entity will be merged and removed} other {# entities will be merged and removed}}",
-        "chooseTargetHint": "Select the entity to keep. Everything else in the group merges into it."
-      },
-      "dismissed": {
-        "loading": "Loading dismissed pairs...",
-        "empty": "No dismissed pairs",
-        "restore": "Restore",
-        "restoreTitle": "Restore this pair",
-        "hidePairs": "Hide dismissed pairs",
-        "showPairs": "Show dismissed pairs"
-      },
-      "browse": {
-        "searchPlaceholder": "Search...",
-        "emptyOnly": "Empty only",
-        "clear": "Clear",
-        "noEntities": "No entities found",
-        "mergeCount": "Merge ({count})",
-        "deleteCount": "Delete ({count})",
-        "totalCount": "{count} total",
-        "sortLabel": "sort: {sortName}",
-        "sort": {
-          "nameAsc": "Name A-Z",
-          "nameDesc": "Name Z-A",
-          "fewestBooks": "Fewest books",
-          "mostBooks": "Most books"
-        },
-        "sortByLabel": "Sort by",
-        "entityTypeLabel": "Entity type",
-        "resultCount": "{count, plural, =0 {no entities} one {# entity} other {# entities}}",
-        "selectedCount": "{count, plural, one {# selected} other {# selected}}",
-        "columns": {
-          "name": "Name",
-          "sortName": "Sort name",
-          "books": "Books",
-          "status": "Status",
-          "actions": "Actions"
-        },
-        "selectAllOnPage": "Select all entities on this page",
-        "selectEntity": "Select {name}",
-        "actionsFor": "Actions for {name}",
-        "status": {
-          "noBooks": "No books"
-        },
-        "filters": {
-          "all": "All",
-          "noBooks": "No books"
-        },
-        "density": {
-          "label": "Row height",
-          "comfortable": "Comfortable",
-          "compact": "Compact"
-        },
-        "rowsPerPage": "Rows per page",
-        "range": "Showing {from}-{to} of {total}",
-        "pagination": "Pagination",
-        "previousPage": "Previous page",
-        "nextPage": "Next page",
-        "goToPage": "Go to page {page}",
-        "morePages": "More pages",
-        "noEntitiesDescription": "Nothing has been added to this entity type yet.",
-        "noMatchesTitle": "No matches",
-        "noMatchesDescription": "No entities match your current search and filters.",
-        "clearFilters": "Clear filters"
+        "rename": "Rename"
       },
       "deleteMode": {
         "label": "Delete mode",
         "softTitle": "Soft delete",
         "softDescription": "Unlink from all books but keep the entity record",
-        "softDescriptionPlural": "Unlink from all books but keep the entity records",
         "hardTitle": "Hard delete",
-        "hardDescription": "Remove entity and all associations permanently",
-        "hardDescriptionPlural": "Remove entities and all associations permanently"
+        "hardDescription": "Remove entity and all associations permanently"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -19508,22 +19405,6 @@
       "deleteModal": {
         "title": "Delete Entity",
         "confirm": "Are you sure you want to delete {name}?"
-      },
-      "splitModal": {
-        "title": "Split Entity",
-        "splitting": "Splitting",
-        "newNames": "New names (min 2)",
-        "namePlaceholder": "Enter name...",
-        "addAnother": "Add another"
-      },
-      "bulkDeleteModal": {
-        "title": "Bulk Delete",
-        "confirm": "{count, plural, =0 {Are you sure you want to delete # selected entity?} one {Are you sure you want to delete # selected entity?} other {Are you sure you want to delete # selected entities?}}",
-        "deleteButton": "Delete {count}"
-      },
-      "mergeModal": {
-        "title": "Merge Entities",
-        "description": "Select which entity to keep. The others will be merged into it and removed."
       }
     },
     "missingResources": {
@@ -19669,6 +19550,472 @@
         "enqueue": "The lookups could not be queued.",
         "cancel": "The lookups could not be changed.",
         "dismiss": "The review could not be dismissed."
+      }
+    },
+    "names": {
+      "types": "Types",
+      "remembered": "Remembered",
+      "railLabel": "Kinds of names",
+      "show": "Show",
+      "rowsPerPage": "Rows per page",
+      "rowsPerPageValue": "Rows per page: {count}",
+      "clearSearch": "Clear search",
+      "closeSearch": "Close search",
+      "loadFailed": "The names could not be loaded",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "select": "Select {name}",
+      "moreFor": "More for {name}",
+      "renameName": "Rename {name}",
+      "splitName": "Split {name}",
+      "mergeWithName": "Merge with {name}",
+      "leaveOut": "Leave {name} out",
+      "addName": "Add a name",
+      "suggestions": "Names that match",
+      "updateFiles": "Also update the book files",
+      "rememberIt": "Remember this",
+      "alsoFiles": "{count, plural, one {Also update # book file} other {Also update # book files}}",
+      "deleteAll": "Delete all {count}",
+      "bookCount": "{count, plural, one {# book} other {# books}}",
+      "sections": {
+        "author": "Authors",
+        "genre": "Genres",
+        "tag": "Tags",
+        "narrator": "Narrators",
+        "series": "Series",
+        "publisher": "Publishers",
+        "language": "Languages",
+        "merges": "Merges",
+        "kept-apart": "Kept apart",
+        "blocked-genres": "Blocked genres"
+      },
+      "sectionsLong": {
+        "merges": "Remembered merges",
+        "kept-apart": "Kept apart",
+        "blocked-genres": "Blocked genres"
+      },
+      "kind": {
+        "author": "Author",
+        "genre": "Genre",
+        "tag": "Tag",
+        "narrator": "Narrator",
+        "series": "Series",
+        "publisher": "Publisher",
+        "language": "Language"
+      },
+      "count": {
+        "author": "{count, plural, one {# author} other {# authors}}",
+        "genre": "{count, plural, one {# genre} other {# genres}}",
+        "tag": "{count, plural, one {# tag} other {# tags}}",
+        "narrator": "{count, plural, one {# narrator} other {# narrators}}",
+        "series": "{count, plural, one {# series} other {# series}}",
+        "publisher": "{count, plural, one {# publisher} other {# publishers}}",
+        "language": "{count, plural, one {# language} other {# languages}}"
+      },
+      "search": {
+        "author": "Search authors",
+        "genre": "Search genres",
+        "tag": "Search tags",
+        "narrator": "Search narrators",
+        "series": "Search series",
+        "publisher": "Search publishers",
+        "language": "Search languages",
+        "merges": "Search merges",
+        "kept-apart": "Search names",
+        "blocked-genres": "Search genres"
+      },
+      "filters": {
+        "all": "All",
+        "same": "Same name",
+        "similar": "Look-alikes",
+        "several": "Several names in one",
+        "empty": "No books"
+      },
+      "states": {
+        "same": "Same name",
+        "similar": "Look-alike",
+        "several": "Several names",
+        "empty": "No books"
+      },
+      "columns": {
+        "name": "Name",
+        "sortName": "Sort name",
+        "books": "Books",
+        "status": "Status",
+        "actions": "Actions",
+        "becomes": "Becomes",
+        "keep": "Name to keep",
+        "joins": "Joins it",
+        "looksLike": "Looks like",
+        "arrivesAs": "Arrives as",
+        "kind": "Kind",
+        "since": "Since",
+        "keptApartFrom": "Kept apart from",
+        "neverAdded": "Never added again",
+        "takenOff": "Taken off"
+      },
+      "actions": {
+        "open": "Show details",
+        "rename": "Rename",
+        "sort-name": "Edit sort name",
+        "merge": "Merge into...",
+        "mergeNow": "Merge",
+        "split": "Split",
+        "keep-apart": "Keep apart",
+        "delete": "Delete"
+      },
+      "openPage": {
+        "author": "Open author page",
+        "genre": "Open genre page",
+        "tag": "Open tag page",
+        "narrator": "Show all books",
+        "series": "Open series page",
+        "publisher": "Show all books"
+      },
+      "panel": {
+        "similar": "Similar names",
+        "showBooks": "{count, plural, one {Show the book} other {Show all # books}}"
+      },
+      "sortName": {
+        "notSet": "Not set",
+        "use": "Use \"{sortName}\"",
+        "fieldFor": "Sort name for {name}",
+        "filledIn": "Filled in from the name. Lists sorted by author put {name} under {letter}.",
+        "place": "Lists sorted by author put {name} under {letter}."
+      },
+      "rename": {
+        "fieldFor": "New name for {name}",
+        "title": {
+          "author": "Rename author",
+          "genre": "Rename genre",
+          "tag": "Rename tag",
+          "narrator": "Rename narrator",
+          "series": "Rename series",
+          "publisher": "Rename publisher",
+          "language": "Rename language"
+        },
+        "joins": "{count, plural, =0 {{name} already exists with no books.} one {{name} already exists with # book.} other {{name} already exists with # books.}} {books, plural, =0 {This merges the two.} one {This merges the two, on # book.} other {This merges the two, on # books.}}",
+        "joinsOnSave": "{count, plural, =0 {{name} already exists with no books.} one {{name} already exists with # book.} other {{name} already exists with # books.}} {books, plural, =0 {Saving merges the two.} one {Saving merges the two, on # book.} other {Saving merges the two, on # books.}}"
+      },
+      "merge": {
+        "title": {
+          "author": "{count, plural, one {Merge # author} other {Merge # authors}}",
+          "genre": "{count, plural, one {Merge # genre} other {Merge # genres}}",
+          "tag": "{count, plural, one {Merge # tag} other {Merge # tags}}",
+          "narrator": "{count, plural, one {Merge # narrator} other {Merge # narrators}}",
+          "series": "{count, plural, one {Merge # series} other {Merge # series}}",
+          "publisher": "{count, plural, one {Merge # publisher} other {Merge # publishers}}",
+          "language": "{count, plural, one {Merge # language} other {Merge # languages}}"
+        },
+        "titleOne": "Merge \"{name}\"",
+        "leadOne": "Pick the name it joins.",
+        "lead": "{books, plural, =0 {No book changes.} one {# book gets {name}.} other {# books get {name}.}} {count, plural, one {The other name goes.} other {The other # names go.}}",
+        "leadTyped": "{books, plural, =0 {No book changes.} one {# book gets {name}.} other {# books get {name}.}} {count, plural, one {# name becomes one.} other {All # names become one.}}",
+        "joins": "{count, plural, =0 {{name} already exists with no books.} one {{name} already exists with # book.} other {{name} already exists with # books.}} {names, plural, =2 {Both names become one} one {# name becomes one} other {All # names become one}} {books, plural, =0 {on no book yet.} one {on # book.} other {on # books.}}",
+        "into": "Merge into {name}",
+        "confirmShort": "Merge {count}",
+        "suggested": "Suggested",
+        "another": "Another name",
+        "unknownName": "No name is written like this yet.",
+        "rememberHint": "The next import with one of these names gets the kept one"
+      },
+      "split": {
+        "title": {
+          "author": "{count, plural, one {Split into # author} other {Split into # authors}}",
+          "genre": "{count, plural, one {Split into # genre} other {Split into # genres}}",
+          "tag": "{count, plural, one {Split into # tag} other {Split into # tags}}",
+          "narrator": "{count, plural, one {Split into # narrator} other {Split into # narrators}}"
+        },
+        "titleMany": {
+          "author": "{count, plural, one {Split # author} other {Split # authors}}",
+          "genre": "{count, plural, one {Split # genre} other {Split # genres}}",
+          "tag": "{count, plural, one {Split # tag} other {Split # tags}}",
+          "narrator": "{count, plural, one {Split # narrator} other {Split # narrators}}"
+        },
+        "lead": "{names, plural, =2 {{books, plural, =0 {Both take the place of one long name.} one {The book lists both instead of one long name.} other {The books list both instead of one long name.}}} =3 {{books, plural, =0 {All three take the place of one long name.} one {The book lists all three instead of one long name.} other {The books list all three instead of one long name.}}} one {Each name gets a line of its own.} other {{books, plural, =0 {All of them take the place of one long name.} one {The book lists all of them instead of one long name.} other {The books list all of them instead of one long name.}}}}",
+        "leadMany": {
+          "author": "{count, plural, one {Into # author} other {Into # authors}} {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}",
+          "genre": "{count, plural, one {Into # genre} other {Into # genres}} {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}",
+          "tag": "{count, plural, one {Into # tag} other {Into # tags}} {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}",
+          "narrator": "{count, plural, one {Into # narrator} other {Into # narrators}} {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}"
+        },
+        "new": "New",
+        "confirm": "Split into {count}",
+        "shorten": "Shorten to \"{name}\"",
+        "shortenLead": "{count, plural, =0 {It takes the place of the long name.} one {The book lists it instead of the long name.} other {The books list it instead of the long name.}}",
+        "shortenConfirm": "Shorten",
+        "addBack": "Add {name}",
+        "correct": "Correct the names in {name}",
+        "done": "Done",
+        "pick": "Select a name to leave it out",
+        "toggleAll": "Tick every name",
+        "ticked": "{count, plural, one {{ticked} of # ticked} other {{ticked} of # ticked}}",
+        "firstOnes": "These are the first {shown} of {total}. The rest can follow after this.",
+        "rememberHint": "The next import with this name is split the same way",
+        "rememberHintShort": "The next import with this name gets the short one",
+        "rememberHintMany": "The next import with one of these names is split the same way"
+      },
+      "delete": {
+        "title": {
+          "author": "{count, plural, one {Delete # author?} other {Delete # authors?}}",
+          "genre": "{count, plural, one {Delete # genre?} other {Delete # genres?}}",
+          "tag": "{count, plural, one {Delete # tag?} other {Delete # tags?}}",
+          "narrator": "{count, plural, one {Delete # narrator?} other {Delete # narrators?}}",
+          "series": "{count, plural, one {Delete # series?} other {Delete # series?}}",
+          "publisher": "{count, plural, one {Delete # publisher?} other {Delete # publishers?}}",
+          "language": "{count, plural, one {Delete # language?} other {Delete # languages?}}"
+        },
+        "titleOne": "Delete \"{name}\"?",
+        "lead": {
+          "author": "{count, plural, one {{books, plural, one {# book loses this author. The book stays.} other {# books lose this author. The books stay.}}} other {{books, plural, one {# book loses these authors. The book stays.} other {# books lose these authors. The books stay.}}}}",
+          "genre": "{count, plural, one {{books, plural, one {# book loses this genre. The book stays.} other {# books lose this genre. The books stay.}}} other {{books, plural, one {# book loses these genres. The book stays.} other {# books lose these genres. The books stay.}}}}",
+          "tag": "{count, plural, one {{books, plural, one {# book loses this tag. The book stays.} other {# books lose this tag. The books stay.}}} other {{books, plural, one {# book loses these tags. The book stays.} other {# books lose these tags. The books stay.}}}}",
+          "narrator": "{count, plural, one {{books, plural, one {# book loses this narrator. The book stays.} other {# books lose this narrator. The books stay.}}} other {{books, plural, one {# book loses these narrators. The book stays.} other {# books lose these narrators. The books stay.}}}}",
+          "series": "{count, plural, one {{books, plural, one {# book leaves this series. The book stays.} other {# books leave this series. The books stay.}}} other {{books, plural, one {# book leaves these series. The book stays.} other {# books leave these series. The books stay.}}}}",
+          "publisher": "{count, plural, one {{books, plural, one {# book loses this publisher. The book stays.} other {# books lose this publisher. The books stay.}}} other {{books, plural, one {# book loses these publishers. The book stays.} other {# books lose these publishers. The books stay.}}}}",
+          "language": "{count, plural, one {{books, plural, one {# book loses this language. The book stays.} other {# books lose this language. The books stay.}}} other {{books, plural, one {# book loses these languages. The book stays.} other {# books lose these languages. The books stay.}}}}"
+        },
+        "unused": "{count, plural, one {It is on no book, so no book changes.} other {None of them is on a book, so no book changes.}}",
+        "confirmBlock": "Delete and block",
+        "confirmCount": "Delete {count}",
+        "block": "{count, plural, one {Block this genre} other {Block these genres}}",
+        "blockHint": "{count, plural, one {Imports and metadata fetches never add it again} other {Imports and metadata fetches never add them again}}"
+      },
+      "filesHint": {
+        "write": "{count, plural, one {Writes the new name into # file} other {Writes the new name into # files}}",
+        "writeNew": "{count, plural, one {Writes the new names into # file} other {Writes the new names into # files}}",
+        "writeKept": "{count, plural, one {Writes the kept names into # file} other {Writes the kept names into # files}}",
+        "remove": "{names, plural, one {{count, plural, one {Takes it out of # file} other {Takes it out of # files}}} other {{count, plural, one {Takes them out of # file} other {Takes them out of # files}}}}"
+      },
+      "same": {
+        "toggleAll": "Tick all groups",
+        "swap": "Swap the names in {name}",
+        "merge": "{count, plural, one {Merge # group} other {Merge # groups}}",
+        "noneTicked": "No group ticked.",
+        "allTicked": "{count, plural, one {The only group is ticked.} other {All # groups ticked.}}",
+        "someTicked": "{count, plural, one {{ticked} of # group ticked.} other {{ticked} of # groups ticked.}}",
+        "effect": "{names, plural, one {# name goes} other {# names go}} {books, plural, =0 {no book changes.} one {# book changes.} other {# books change.}}"
+      },
+      "similar": {
+        "selectPair": "Select {first} and {second}",
+        "keepPairApart": "Keep {first} and {second} apart"
+      },
+      "apart": {
+        "keep": "Keep {name} apart",
+        "matchAgain": "Match again",
+        "matchPair": "Match {first} and {second} again"
+      },
+      "rules": {
+        "remember": "Remember new merges",
+        "add": "Add",
+        "addTitle": "Add a merge",
+        "changeTitle": "Change a remembered merge",
+        "lead": "A name that arrives with a book is changed before it is saved.",
+        "change": "Change {name}",
+        "forget": "Forget {name}",
+        "from": "from {name}",
+        "changeAction": "Change",
+        "forgetAction": "Forget"
+      },
+      "blocked": {
+        "addTitle": "Block a genre",
+        "addLead": "Imports and metadata fetches never add it again.",
+        "confirm": "Block",
+        "allow": "Allow again",
+        "allowName": "Allow {name} again",
+        "takenOff": "{count, plural, one {Taken off # book} other {Taken off # books}}",
+        "noBooks": "No books",
+        "onBooks": "{count, plural, one {{name} is on # book. That book loses it.} other {{name} is on # books. They lose it.}}"
+      },
+      "checked": {
+        "today": "Checked today at {time}",
+        "yesterday": "Checked yesterday at {time}",
+        "on": "Checked {date} at {time}"
+      },
+      "selection": {
+        "togglePage": "Select all on this page",
+        "clear": "Clear the selection",
+        "page": "{count, plural, one {# on this page selected} other {# on this page selected}}",
+        "some": "{count, plural, one {# selected} other {# selected}}",
+        "all": "{count, plural, one {The only match is selected} other {All # matches selected}}",
+        "pickMatches": "{count, plural, one {Select the match} other {Select all # matches}}",
+        "pickAll": "{count, plural, one {Select it} other {Select all #}}",
+        "merge": "{count, plural, one {Merge #} other {Merge #}}",
+        "split": "{count, plural, one {Split #} other {Split #}}",
+        "delete": "{count, plural, one {Delete #} other {Delete #}}"
+      },
+      "foot": {
+        "short": "{from} to {to} of {total}",
+        "groups": "{count, plural, one {# group} other {# groups}}",
+        "all": {
+          "page": {
+            "author": "{count, plural, one {{from} to {to} of # author} other {{from} to {to} of # authors}}",
+            "genre": "{count, plural, one {{from} to {to} of # genre} other {{from} to {to} of # genres}}",
+            "tag": "{count, plural, one {{from} to {to} of # tag} other {{from} to {to} of # tags}}",
+            "narrator": "{count, plural, one {{from} to {to} of # narrator} other {{from} to {to} of # narrators}}",
+            "series": "{count, plural, one {{from} to {to} of # series} other {{from} to {to} of # series}}",
+            "publisher": "{count, plural, one {{from} to {to} of # publisher} other {{from} to {to} of # publishers}}",
+            "language": "{count, plural, one {{from} to {to} of # language} other {{from} to {to} of # languages}}"
+          },
+          "whole": {
+            "author": "{count, plural, one {# author} other {# authors}}",
+            "genre": "{count, plural, one {# genre} other {# genres}}",
+            "tag": "{count, plural, one {# tag} other {# tags}}",
+            "narrator": "{count, plural, one {# narrator} other {# narrators}}",
+            "series": "{count, plural, one {# series} other {# series}}",
+            "publisher": "{count, plural, one {# publisher} other {# publishers}}",
+            "language": "{count, plural, one {# language} other {# languages}}"
+          }
+        },
+        "match": {
+          "page": {
+            "author": "{count, plural, one {{from} to {to} of # author that matches \"{search}\"} other {{from} to {to} of # authors that match \"{search}\"}}",
+            "genre": "{count, plural, one {{from} to {to} of # genre that matches \"{search}\"} other {{from} to {to} of # genres that match \"{search}\"}}",
+            "tag": "{count, plural, one {{from} to {to} of # tag that matches \"{search}\"} other {{from} to {to} of # tags that match \"{search}\"}}",
+            "narrator": "{count, plural, one {{from} to {to} of # narrator that matches \"{search}\"} other {{from} to {to} of # narrators that match \"{search}\"}}",
+            "series": "{count, plural, one {{from} to {to} of # series that matches \"{search}\"} other {{from} to {to} of # series that match \"{search}\"}}",
+            "publisher": "{count, plural, one {{from} to {to} of # publisher that matches \"{search}\"} other {{from} to {to} of # publishers that match \"{search}\"}}",
+            "language": "{count, plural, one {{from} to {to} of # language that matches \"{search}\"} other {{from} to {to} of # languages that match \"{search}\"}}"
+          },
+          "whole": {
+            "author": "{count, plural, one {# author matches \"{search}\"} other {# authors match \"{search}\"}}",
+            "genre": "{count, plural, one {# genre matches \"{search}\"} other {# genres match \"{search}\"}}",
+            "tag": "{count, plural, one {# tag matches \"{search}\"} other {# tags match \"{search}\"}}",
+            "narrator": "{count, plural, one {# narrator matches \"{search}\"} other {# narrators match \"{search}\"}}",
+            "series": "{count, plural, one {# series matches \"{search}\"} other {# series match \"{search}\"}}",
+            "publisher": "{count, plural, one {# publisher matches \"{search}\"} other {# publishers match \"{search}\"}}",
+            "language": "{count, plural, one {# language matches \"{search}\"} other {# languages match \"{search}\"}}"
+          }
+        },
+        "empty": {
+          "page": {
+            "author": "{count, plural, one {{from} to {to} of # author with no books} other {{from} to {to} of # authors with no books}}",
+            "genre": "{count, plural, one {{from} to {to} of # genre with no books} other {{from} to {to} of # genres with no books}}",
+            "tag": "{count, plural, one {{from} to {to} of # tag with no books} other {{from} to {to} of # tags with no books}}",
+            "narrator": "{count, plural, one {{from} to {to} of # narrator with no books} other {{from} to {to} of # narrators with no books}}",
+            "series": "{count, plural, one {{from} to {to} of # series with no books} other {{from} to {to} of # series with no books}}",
+            "publisher": "{count, plural, one {{from} to {to} of # publisher with no books} other {{from} to {to} of # publishers with no books}}",
+            "language": "{count, plural, one {{from} to {to} of # language with no books} other {{from} to {to} of # languages with no books}}"
+          },
+          "whole": {
+            "author": "{count, plural, one {# author with no books} other {# authors with no books}}",
+            "genre": "{count, plural, one {# genre with no books} other {# genres with no books}}",
+            "tag": "{count, plural, one {# tag with no books} other {# tags with no books}}",
+            "narrator": "{count, plural, one {# narrator with no books} other {# narrators with no books}}",
+            "series": "{count, plural, one {# series with no books} other {# series with no books}}",
+            "publisher": "{count, plural, one {# publisher with no books} other {# publishers with no books}}",
+            "language": "{count, plural, one {# language with no books} other {# languages with no books}}"
+          }
+        },
+        "several": {
+          "page": {
+            "author": "{count, plural, one {{from} to {to} of # author that holds more than one name} other {{from} to {to} of # authors that hold more than one name}}",
+            "genre": "{count, plural, one {{from} to {to} of # genre that holds more than one name} other {{from} to {to} of # genres that hold more than one name}}",
+            "tag": "{count, plural, one {{from} to {to} of # tag that holds more than one name} other {{from} to {to} of # tags that hold more than one name}}",
+            "narrator": "{count, plural, one {{from} to {to} of # narrator that holds more than one name} other {{from} to {to} of # narrators that hold more than one name}}",
+            "series": "{count, plural, one {{from} to {to} of # series that holds more than one name} other {{from} to {to} of # series that hold more than one name}}",
+            "publisher": "{count, plural, one {{from} to {to} of # publisher that holds more than one name} other {{from} to {to} of # publishers that hold more than one name}}",
+            "language": "{count, plural, one {{from} to {to} of # language that holds more than one name} other {{from} to {to} of # languages that hold more than one name}}"
+          },
+          "whole": {
+            "author": "{count, plural, one {# author holds more than one name} other {# authors hold more than one name}}",
+            "genre": "{count, plural, one {# genre holds more than one name} other {# genres hold more than one name}}",
+            "tag": "{count, plural, one {# tag holds more than one name} other {# tags hold more than one name}}",
+            "narrator": "{count, plural, one {# narrator holds more than one name} other {# narrators hold more than one name}}",
+            "series": "{count, plural, one {# series holds more than one name} other {# series hold more than one name}}",
+            "publisher": "{count, plural, one {# publisher holds more than one name} other {# publishers hold more than one name}}",
+            "language": "{count, plural, one {# language holds more than one name} other {# languages hold more than one name}}"
+          }
+        },
+        "similar": {
+          "page": "{count, plural, one {{from} to {to} of # look-alike} other {{from} to {to} of # look-alikes}}",
+          "whole": "{count, plural, one {# look-alike} other {# look-alikes}}"
+        },
+        "merges": {
+          "page": "{count, plural, one {{from} to {to} of # remembered merge} other {{from} to {to} of # remembered merges}}",
+          "whole": "{count, plural, one {# remembered merge} other {# remembered merges}}"
+        },
+        "kept-apart": {
+          "page": "{count, plural, one {{from} to {to} of # pair} other {{from} to {to} of # pairs}}",
+          "whole": "{count, plural, one {# pair} other {# pairs}}"
+        },
+        "blocked-genres": {
+          "page": "{count, plural, one {{from} to {to} of # blocked genre, the same list as in Metadata settings} other {{from} to {to} of # blocked genres, the same list as in Metadata settings}}",
+          "whole": "{count, plural, one {# blocked genre, the same list as in Metadata settings} other {# blocked genres, the same list as in Metadata settings}}"
+        }
+      },
+      "empty": {
+        "search": "Nothing matches \"{search}\"",
+        "byThemselves": "New ones show up here by themselves.",
+        "all": "No names yet",
+        "allText": "They come in with the books.",
+        "same": {
+          "author": "Every author now has one name",
+          "genre": "Every genre now has one name",
+          "tag": "Every tag now has one name",
+          "narrator": "Every narrator now has one name",
+          "series": "Every series now has one name",
+          "publisher": "Every publisher now has one name",
+          "language": "Every language now has one name"
+        },
+        "similar": "No names look alike",
+        "several": "No name holds more than one",
+        "empty": "Every name is on a book",
+        "seeLookAlikes": "{count, plural, one {See # look-alike} other {See # look-alikes}}",
+        "merges": {
+          "title": "No merges remembered yet",
+          "text": "Merges made on this page are remembered here, and others can be added."
+        },
+        "kept-apart": {
+          "title": "No names kept apart",
+          "text": "Names that look alike but are not the same can be kept apart, and are listed here."
+        },
+        "blocked-genres": {
+          "title": "No blocked genres",
+          "text": "Imports and metadata fetches never add a blocked genre again."
+        }
+      },
+      "notice": {
+        "merged": "{count, plural, one {# group merged} other {# groups merged}}",
+        "mergedInto": "Merged into {name}",
+        "mergeDetail": "{names, plural, one {# name gone} other {# names gone}} {books, plural, =0 {no book changed} one {# book updated} other {# books updated}}",
+        "booksUpdated": "{count, plural, =0 {No book changed} one {# book updated} other {# books updated}}",
+        "skipped": "{count, plural, one {# name was left alone: it is used in a library or an account filter that cannot be changed from here} other {# names were left alone: they are used in a library or an account filter that cannot be changed from here}}",
+        "undone": "Merge undone",
+        "splitUndone": "Split undone",
+        "restored": "{names, plural, one {# name is back} other {# names are back}} {books, plural, =0 {no book changed} one {# book updated} other {# books updated}}",
+        "renamed": "Renamed to {name}",
+        "sortNameSet": "Sort name saved",
+        "sortNameCleared": "Sort name removed",
+        "sortNameDetail": "{name} is sorted as {sortName}",
+        "split": "{count, plural, one {Split into # name} other {Split into # names}}",
+        "splitMany": "{count, plural, one {# name split} other {# names split}}",
+        "deleted": "{count, plural, one {# name deleted} other {# names deleted}}",
+        "deletedAndBlocked": "{count, plural, one {# genre deleted and blocked} other {# genres deleted and blocked}}",
+        "keptApart": "Kept apart",
+        "keptApartDetail": "{count, plural, one {These two names no longer show up as the same} other {# pairs no longer show up as the same}}",
+        "matchAgain": "Matched again",
+        "pair": "{first} and {second}",
+        "ruleSaved": "Merge remembered",
+        "ruleForgotten": "Merge forgotten",
+        "ruleDetail": "{from} becomes {to}",
+        "ruleGone": "{from} stays as it arrives from now on",
+        "blocked": "{name} is blocked",
+        "allowed": "{name} is allowed again",
+        "allowedDetail": "Imports and metadata fetches can add it"
+      },
+      "errors": {
+        "unknown": "That did not work. Try again.",
+        "NAME_UNDO_GONE": "This can no longer be undone.",
+        "NAME_USED_ELSEWHERE": "This name is used in a library that cannot be edited with this account.",
+        "NAME_IN_CONTENT_FILTER": "An account uses this in its content filter, so it cannot be deleted.",
+        "NAME_SPLIT_KEEPS_ORIGINAL": "One of the new names is the long name itself.",
+        "NAME_EMPTY": "A name cannot be empty.",
+        "NAME_TOO_LONG": "This name is too long.",
+        "NAME_RULE_EXISTS": "There is already a remembered merge for this name.",
+        "NAME_RULE_SAME": "The two names are the same.",
+        "BLOCKLIST_FULL": "The list of blocked genres is full.",
+        "BLOCKED_GENRE_TOO_LONG": "This name is too long to block."
       }
     }
   },
@@ -20375,7 +20722,6 @@
     "statistics": "Statistics",
     "authors": "Authors",
     "series": "Series",
-    "entityManager": "Entity Manager",
     "bulkRename": "Bulk Rename",
     "duplicateBooks": "Duplicate Books",
     "notFound": "Not Found",
@@ -20474,7 +20820,8 @@
     "importedGuides": "Imported story guides",
     "magazines": "Magazines",
     "magazineItem": "Magazine",
-    "discover": "Discover"
+    "discover": "Discover",
+    "nameCleanup": "Name Cleanup"
   },
   "tts": {
     "readerControls": {

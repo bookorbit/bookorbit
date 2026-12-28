@@ -172,7 +172,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
 
     for (const sourceValue of sourceValues) {
       const affectedRows = await this.db.execute<{ bookId: number }>(sql`
-        UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = ${targetValue}
+        UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = ${targetValue}, updated_at = now()
         FROM books b
         WHERE bm.book_id = b.id
         AND b.library_id IN (${libraryIdList})
@@ -208,7 +208,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
     const wasImplicitMerge = (existingCount.rows[0]?.cnt ?? 0) > 0;
 
     const affectedRows = await this.db.execute<{ bookId: number }>(sql`
-      UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = ${trimmed}
+      UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = ${trimmed}, updated_at = now()
       FROM books b
       WHERE bm.book_id = b.id
       AND b.library_id IN ${idsLiteral}
@@ -232,7 +232,7 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
     const idsLiteral = sql.raw(`(${input.libraryIds.join(',')})`);
 
     const affectedRows = await this.db.execute<{ bookId: number }>(sql`
-      UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = NULL
+      UPDATE book_metadata bm SET ${sql.raw(this.rawFieldName)} = NULL, updated_at = now()
       FROM books b
       WHERE bm.book_id = b.id
       AND b.library_id IN ${idsLiteral}
@@ -242,6 +242,22 @@ export abstract class InlineEntityStrategy implements EntityStrategy {
 
     await this.afterBooksUpdated?.(affectedRows.rows.map((r) => r.bookId));
     return { name: value, affectedBookIds: affectedRows.rows.map((r) => r.bookId) };
+  }
+
+  async deleteMany(ids: (number | string)[], libraryIds: number[]): Promise<number[]> {
+    if (ids.length === 0 || libraryIds.length === 0) return [];
+    const field = sql.raw(this.rawFieldName);
+    const rows = await this.db.execute<{ bookId: number }>(sql`
+      UPDATE book_metadata bm SET ${field} = NULL, updated_at = now()
+      FROM books b
+      WHERE bm.book_id = b.id
+        AND b.library_id = ANY(${sql.param(libraryIds)}::int[])
+        AND bm.${field} = ANY(${sql.param(ids.map(String))}::text[])
+      RETURNING bm.book_id AS "bookId"
+    `);
+    const bookIds = rows.rows.map((row) => row.bookId);
+    await this.afterBooksUpdated?.(bookIds);
+    return bookIds;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars

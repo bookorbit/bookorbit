@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import {
   AudiobookChapter,
   BookCommunityRating,
@@ -25,6 +25,7 @@ import type { CacheDirective } from '../../common/provider-cache/provider-cache-
 import { MetadataPreferenceResolver } from '../metadata-preferences/metadata-preference-resolver';
 import { ProviderConfigService } from '../metadata-preferences/provider-config.service';
 import { MetadataPreferencesService } from '../metadata-preferences/metadata-preferences.service';
+import { NameRulesService } from '../name-rules/name-rules.service';
 import { SeriesExpectedCountService } from '../../common/services/series-expected-count.service';
 import { applyGenreFetchOptions, createGenreBlocklistTokenSet, mergeExistingGenres } from '../../common/utils/genre-fetch-options.utils';
 import { normalizeMetadataText, normalizeMetadataTextKey } from '../../common/utils/metadata-text-normalize.utils';
@@ -171,6 +172,7 @@ export class MetadataFetchPipeline {
     private readonly throttleTracker: ProviderThrottleTracker,
     private readonly providerConfig: ProviderConfigService,
     private readonly seriesExpectedCount: SeriesExpectedCountService,
+    @Optional() private readonly nameRules?: NameRulesService,
   ) {}
 
   async run(
@@ -247,7 +249,8 @@ export class MetadataFetchPipeline {
       ...(preferStoredAudibleId ? { preferStoredAudibleId } : {}),
     };
     const pass1 = await this.searchCandidates(searchParams, searchProviders, searchOptions);
-    const candidates = pass1.candidates;
+    const nameRules = await this.nameRules?.current();
+    const candidates = nameRules ? pass1.candidates.map((candidate) => nameRules.apply(candidate)) : pass1.candidates;
 
     // The service already swallows its own failures; this guards the invariant at the boundary so
     // that a future change there can never turn a series total into a failed metadata refresh.

@@ -18851,13 +18851,11 @@
       "findTag": "Címke keresése",
       "similarNames": "Hasonló nevek",
       "moreSimilar": "+ további {count}",
-      "tidyUp": "Rendezés az Entitáskezelőben",
       "manageGenre": "Zsáner kezelése",
       "manageTag": "Címke kezelése",
       "rename": "Átnevezés…",
       "mergeGenreEllipsis": "Egyesítés másik zsánerrel…",
       "mergeTagEllipsis": "Egyesítés másik címkével…",
-      "openInEntityManager": "Megnyitás az Entitáskezelőben",
       "deleteGenre": "Zsáner törlése…",
       "deleteTag": "Címke törlése…",
       "mergeGenre": "Egyesítés másik zsánerrel",
@@ -18879,7 +18877,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Entitáskezelő",
       "bulkRename": "Csoportos átnevezés",
       "duplicateBooks": "Duplikált könyvek",
       "missingResources": "Hiányzó erőforrások",
@@ -19303,124 +19300,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Ismeretlen",
       "bookCount": "{count, plural, =0 {nincsenek könyvek} one {# könyv} other {# könyv}}",
-      "sortPrefix": "· rendezés: {sortName}",
       "selectTargetToKeep": "Megtartandó célpéldány kiválasztása",
-      "writeToFiles": "Írás a fájlokba",
       "writeChangesToFiles": "Módosítások mentése a fájlokba",
-      "mergeIntoTarget": "{count} példány beolvasztása a célpontba",
-      "modes": {
-        "browse": "Böngészés és kezelés",
-        "duplicates": "Duplikátumok keresése"
-      },
       "actions": {
-        "rename": "Átnevezés",
-        "split": "Szétválasztás",
-        "merge": "Egyesítés"
-      },
-      "duplicates": {
-        "similarity": "Hasonlóság:",
-        "scan": "Beolvasás",
-        "scanning": "Beolvasás...",
-        "computing": "Jelöltek kiszámítása...",
-        "computedAt": "Jelöltek kiszámítva {date}",
-        "recompute": "Újraszámolás",
-        "noneComputed": "Még nincsenek jelöltek kiszámítva.",
-        "computeNow": "Kiszámítás most",
-        "emptyTitle": "Duplikált entitások keresése",
-        "emptyDescription": "Állítsd be a hasonlósági küszöbértéket, majd kattints a Beolvasás gombra a lehetséges duplikátumok felderítéséhez.",
-        "noneFoundTitle": "Nem találhatók duplikátumok",
-        "noneFoundDescription": "A jelenlegi beállításokkal nem találhatók lehetséges duplikátumok.",
-        "clustersFound": "{count, plural, =0 {nem találhatók klaszterek} one {# talált klaszter} other {# talált klaszter}}",
-        "plusOthers": "{count, plural, =0 {+ # további} one {+ # további} other {+ # további}}",
-        "percentSimilar": "{percent}% hasonlóság",
-        "pairDetails": "Pár részletei",
-        "dismissEntityTitle": "Az ehhez az entitáshoz tartozó összes pár elvetése",
-        "dismissPairTitle": "Pár elvetése",
-        "groupsLabel": "Lehetséges duplikátumcsoportok",
-        "keepThisOne": "Tartsa meg ezt",
-        "mergeAway": "Beolvasztás másba",
-        "notAMatch": "Nem egyezik",
-        "notAMatchTitle": "A csoportban található összes pár elvetése",
-        "selectPromptTitle": "Válassz ki egy csoportot az áttekintéshez",
-        "selectPromptDescription": "Válassz ki egy csoportot a listából az entitásai egymás melletti összehasonlításához.",
-        "backToList": "Vissza a csoportokhoz",
-        "noBookTitles": "Nincsenek könyvek társítva ehhez a bejegyzéshez",
-        "thresholdLabel": "Minimális hasonlóság",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {# entitás egyesítése és eltávolítása} other {# entitás egyesítése és eltávolítása}}",
-        "chooseTargetHint": "Válaszd ki a megőrzendő entitást. A csoportban lévő minden egyéb elem ebbe vonódik össze."
-      },
-      "dismissed": {
-        "loading": "Mellőzött párok betöltése...",
-        "empty": "Nincsenek mellőzött párok",
-        "restore": "Visszaállítás",
-        "restoreTitle": "Pár visszaállítása",
-        "hidePairs": "Mellőzött párok elrejtése",
-        "showPairs": "Mellőzött párok megjelenítése"
-      },
-      "browse": {
-        "searchPlaceholder": "Keresés...",
-        "emptyOnly": "Csak üres",
-        "clear": "Törlés",
-        "noEntities": "Nem találhatóak entitások",
-        "mergeCount": "Egyesítés ({count})",
-        "deleteCount": "Törlés ({count})",
-        "totalCount": "{count} összesen",
-        "sortLabel": "rendezés: {sortName}",
-        "sort": {
-          "nameAsc": "Név A-Z",
-          "nameDesc": "Név Z-A",
-          "fewestBooks": "Legkevesebb könyv",
-          "mostBooks": "Legtöbb könyv"
-        },
-        "sortByLabel": "Rendezés módja",
-        "entityTypeLabel": "Entitás típusa",
-        "resultCount": "{count, plural, =0 {nincsenek entitások} one {# entitás} other {# entitás}}",
-        "selectedCount": "{count, plural, one {# kiválasztva} other {# kiválasztva}}",
-        "columns": {
-          "name": "Név",
-          "sortName": "Rendezési név",
-          "books": "Könyvek",
-          "status": "Állapot",
-          "actions": "Műveletek"
-        },
-        "selectAllOnPage": "Minden entitás kiválasztása ezen az oldalon",
-        "selectEntity": "{name} kiválasztása",
-        "actionsFor": "Műveletek ehhez: {name}",
-        "status": {
-          "noBooks": "Nincsenek könyvek"
-        },
-        "filters": {
-          "all": "Összes",
-          "noBooks": "Nincsenek könyvek"
-        },
-        "density": {
-          "label": "Sormagasság",
-          "comfortable": "Kényelmes",
-          "compact": "Tömör"
-        },
-        "rowsPerPage": "Sorok oldalanként",
-        "range": "Megjelenítve {from}-{to} / {total}",
-        "pagination": "Oldalszámozás",
-        "previousPage": "Előző oldal",
-        "nextPage": "Következő oldal",
-        "goToPage": "Ugrás az oldalra {page}",
-        "morePages": "Több oldal",
-        "noEntitiesDescription": "Ehhez az entitástípushoz még semmi sincs hozzáadva.",
-        "noMatchesTitle": "Nincs találat",
-        "noMatchesDescription": "Egyetlen entitás sem felel meg az aktuális keresésnek és szűrőknek.",
-        "clearFilters": "Szűrők törlése"
+        "rename": "Átnevezés"
       },
       "deleteMode": {
         "label": "Törlési mód",
         "softTitle": "Logikai törlés",
         "softDescription": "Leválasztás az összes könyvről, de az entitásbejegyzés megtartása",
-        "softDescriptionPlural": "Leválasztás az összes könyvről, de az entitásbejegyzések megtartása",
         "hardTitle": "Fizikai törlés",
-        "hardDescription": "Az entitás és az összes hozzárendelés végleges eltávolítása",
-        "hardDescriptionPlural": "Az entitások és az összes hozzárendelés végleges eltávolítása"
+        "hardDescription": "Az entitás és az összes hozzárendelés végleges eltávolítása"
       },
       "renameModal": {
         "title": "Entitás átnevezése",
@@ -19430,22 +19321,6 @@
       "deleteModal": {
         "title": "Entitás törlése",
         "confirm": "Biztosan törölni szeretnéd a következőt: {name}?"
-      },
-      "splitModal": {
-        "title": "Entitás szétválasztása",
-        "splitting": "Szétválasztás",
-        "newNames": "Új nevek (minimum 2)",
-        "namePlaceholder": "Név megadása...",
-        "addAnother": "Újabb hozzáadása"
-      },
-      "bulkDeleteModal": {
-        "title": "Csoportos törlés",
-        "confirm": "{count, plural, =0 {Biztosan törölni szeretnél # kiválasztott entitást?} one {Biztosan törölni szeretnél # kiválasztott entitást?} other {Biztosan törölni szeretnél # kiválasztott entitást?}}",
-        "deleteButton": "{count} törlése"
-      },
-      "mergeModal": {
-        "title": "Entitások egyesítése",
-        "description": "Válaszd ki a megőrzendő entitást. A többi elem ebbe vonódik össze, majd eltávolításra kerül."
       }
     },
     "missingResources": {
@@ -20291,7 +20166,6 @@
     "statistics": "Statisztikák",
     "authors": "Szerzők",
     "series": "Sorozatok",
-    "entityManager": "Entitáskezelő",
     "bulkRename": "Csoportos átnevezés",
     "duplicateBooks": "Duplikált könyvek",
     "notFound": "Nem található",

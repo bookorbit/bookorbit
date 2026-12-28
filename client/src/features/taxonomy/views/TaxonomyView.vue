@@ -24,11 +24,11 @@ import BookListToolbar from '@/features/book/components/list-page/BookListToolba
 import { useBookListPage } from '@/features/book/composables/useBookListPage'
 import SaveAsSmartScopeDialog from '@/features/smart-scope/components/SaveAsSmartScopeDialog.vue'
 import { deleteEntity, mergeEntities, renameEntity } from '@/features/tools/api/entity-manager'
-import DeleteModal from '@/features/tools/entity-manager/components/DeleteModal.vue'
-import RenameModal from '@/features/tools/entity-manager/components/RenameModal.vue'
 import { formatNumber } from '@/i18n/formatters'
 import { cn } from '@/lib/utils'
+import TaxonomyDeleteModal from '../components/TaxonomyDeleteModal.vue'
 import TaxonomyMergeDialog from '../components/TaxonomyMergeDialog.vue'
+import TaxonomyRenameModal from '../components/TaxonomyRenameModal.vue'
 import TaxonomySimilarStrip from '../components/TaxonomySimilarStrip.vue'
 import TaxonomyTitleSwitcher from '../components/TaxonomyTitleSwitcher.vue'
 import { useTaxonomyDetail } from '../composables/useTaxonomyDetail'
@@ -84,7 +84,7 @@ const loadError = computed(() => detailError.value ?? page.booksError)
 
 const canManage = computed(() => hasPermission(Permission.LibraryEditMetadata))
 const hasPageMenu = computed(() => canManage.value || page.canExport || isPhone.value)
-const entityManagerRoute = computed(() => ({ name: 'tools-entity-manager', query: { type: props.kind, q: name.value } }))
+const namesRoute = computed(() => ({ name: 'tools-name-cleanup', query: { type: props.kind, q: name.value } }))
 
 /* ---------- Header ---------- */
 
@@ -120,7 +120,7 @@ function closeSaveScope() {
   saveScopeOpen.value = false
 }
 
-/* ---------- Manage: the Entity Manager's actions, on this one name ---------- */
+/* ---------- Manage: what Name Cleanup offers, on this one name ---------- */
 
 const renameOpen = ref(false)
 const mergeOpen = ref(false)
@@ -153,8 +153,8 @@ function closeDelete() {
   if (!managing.value) deleteOpen.value = false
 }
 
-function openEntityManager() {
-  void router.push(entityManagerRoute.value)
+function openInNameCleanup() {
+  void router.push(namesRoute.value)
 }
 
 async function handleRename(newName: string, writeFiles: boolean) {
@@ -229,8 +229,8 @@ defineOptions({ name: 'TaxonomyView' })
       :initial-icon="isTag ? 'Tag' : 'Shapes'"
       @close="closeSaveScope"
     />
-    <RenameModal v-if="renameOpen && detail" :current-name="detail.name" :loading="managing" @confirm="handleRename" @cancel="closeRename" />
-    <DeleteModal
+    <TaxonomyRenameModal v-if="renameOpen && detail" :current-name="detail.name" :loading="managing" @confirm="handleRename" @cancel="closeRename" />
+    <TaxonomyDeleteModal
       v-if="deleteOpen && detail"
       :entity-name="detail.name"
       :is-inline="false"
@@ -305,9 +305,9 @@ defineOptions({ name: 'TaxonomyView' })
                 <GitMerge :size="14" class="me-2" />
                 {{ isTag ? t('taxonomy.page.mergeTagEllipsis') : t('taxonomy.page.mergeGenreEllipsis') }}
               </DropdownMenuItem>
-              <DropdownMenuItem @click="openEntityManager">
+              <DropdownMenuItem @click="openInNameCleanup">
                 <Wrench :size="14" class="me-2" />
-                {{ t('taxonomy.page.openInEntityManager') }}
+                {{ t('taxonomy.page.openInNameCleanup') }}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem class="text-destructive focus:text-destructive" @click="openDelete">
@@ -319,7 +319,7 @@ defineOptions({ name: 'TaxonomyView' })
         </template>
 
         <template v-if="similar.length" #below>
-          <TaxonomySimilarStrip :kind="kind" :items="similar" :library-id="libraryId" :entity-manager-to="canManage ? entityManagerRoute : null" />
+          <TaxonomySimilarStrip :kind="kind" :items="similar" :library-id="libraryId" :names-to="canManage ? namesRoute : null" />
         </template>
 
         <template #bar>

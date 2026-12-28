@@ -6237,7 +6237,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Enheds Administrator",
       "bulkRename": "Masse Omdøb",
       "duplicateBooks": "Dupliker Bøger"
     },
@@ -6339,73 +6338,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Ukendt",
       "bookCount": "{count, plural, =0 {ingen bøger} one {# bog} other {# bøger}}",
-      "sortPrefix": "· sorter: {sortName}",
       "selectTargetToKeep": "Vælg mål for at beholde",
-      "writeToFiles": "Skriv til filer",
       "writeChangesToFiles": "Skriv ændringer til filer",
-      "mergeIntoTarget": "Flet {count} i mål",
-      "modes": {
-        "browse": "Gennemse & Håndtér",
-        "duplicates": "Find Duplikater"
-      },
       "actions": {
-        "rename": "Omdøb",
-        "split": "Opdel"
-      },
-      "duplicates": {
-        "similarity": "Lighed:",
-        "scan": "Skan",
-        "scanning": "Søger...",
-        "computing": "Beregner kandidater...",
-        "computedAt": "Kandidater Beregnet {date}",
-        "recompute": "Rekomputer",
-        "noneComputed": "Ingen kandidater beregnet endnu.",
-        "computeNow": "Beregn nu",
-        "emptyTitle": "Find duplikerede enheder",
-        "emptyDescription": "Juster lighedstærsklen og klik på Scan for at opdage potentielle dubletter.",
-        "noneFoundTitle": "Ingen dubletter fundet",
-        "noneFoundDescription": "Der blev ikke fundet nogen potentielle dubletter med de aktuelle indstillinger.",
-        "clustersFound": "{count, plural, =0 {ingen klynger fundet} one {# klynge fundet} other {# klynger fundet}}",
-        "plusOthers": "{count, plural, =0 {+ # andre} one {+ # andre} other {+ # andre}}",
-        "percentSimilar": "{percent}% lignende",
-        "pairDetails": "Par detaljer",
-        "dismissEntityTitle": "Afvis alle par for denne enhed",
-        "dismissPairTitle": "Afvis dette par"
-      },
-      "dismissed": {
-        "loading": "Indlæser afviste par...",
-        "empty": "Ingen afviste par",
-        "restore": "Gendan",
-        "restoreTitle": "Gendan dette par",
-        "hidePairs": "Skjul afviste par",
-        "showPairs": "Vis afviste par"
-      },
-      "browse": {
-        "searchPlaceholder": "Søg...",
-        "emptyOnly": "Kun tom",
-        "clear": "Ryd",
-        "noEntities": "Ingen enheder fundet",
-        "mergeCount": "Flet ({count})",
-        "deleteCount": "Slet ({count})",
-        "totalCount": "{count} i alt",
-        "sortLabel": "sorter: {sortName}",
-        "sort": {
-          "nameAsc": "Navn A-Z",
-          "nameDesc": "Navn Z-A",
-          "fewestBooks": "Færrest bøger",
-          "mostBooks": "Flest bøger"
-        }
+        "rename": "Omdøb"
       },
       "deleteMode": {
         "label": "Slet tilstand",
         "softTitle": "Blød sletning",
         "softDescription": "Fjern link fra alle bøger, men behold entity record",
-        "softDescriptionPlural": "Fjern link fra alle bøger, men opbevar enhedens optegnelser",
         "hardTitle": "Hård sletning",
-        "hardDescription": "Fjern enhed og alle associationer permanent",
-        "hardDescriptionPlural": "Fjern enheder og alle associationer permanent"
+        "hardDescription": "Fjern enhed og alle associationer permanent"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -6415,21 +6359,6 @@
       "deleteModal": {
         "title": "Slet Enhed",
         "confirm": "Er du sikker på, at du vil slette {name}?"
-      },
-      "splitModal": {
-        "title": "Opdel Enhed",
-        "splitting": "Opdeling",
-        "newNames": "Nye navne (min. 2)",
-        "namePlaceholder": "Indtast navn...",
-        "addAnother": "Tilføj en anden"
-      },
-      "bulkDeleteModal": {
-        "title": "Masse Slet",
-        "deleteButton": "Slet {count}"
-      },
-      "mergeModal": {
-        "title": "Flet Enheder",
-        "description": "Vælg hvilken enhed der skal beholdes. De andre vil blive flettet ind i den og fjernet."
       }
     }
   },
@@ -6632,7 +6561,6 @@
     "statistics": "Statistik",
     "authors": "Forfattere",
     "series": "Serie",
-    "entityManager": "Enheds Administrator",
     "bulkRename": "Masse Omdøb",
     "duplicateBooks": "Dupliker Bøger",
     "notFound": "Ikke Fundet",

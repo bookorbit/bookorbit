@@ -16355,13 +16355,11 @@
       "findTag": "Sök efter en tagg",
       "similarNames": "Liknande namn",
       "moreSimilar": "+{count} fler",
-      "tidyUp": "Rensa bland metadatavärdena",
       "manageGenre": "Hantera genre",
       "manageTag": "Hantera tagg",
       "rename": "Byt namn…",
       "mergeGenreEllipsis": "Slå ihop med en annan genre…",
       "mergeTagEllipsis": "Slå ihop med en annan tagg…",
-      "openInEntityManager": "Öppna hanteringen av metadatavärden",
       "deleteGenre": "Ta bort genre…",
       "deleteTag": "Ta bort tagg…",
       "mergeGenre": "Slå ihop med en annan genre",
@@ -16383,7 +16381,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "Hantering av metadatavärden",
       "bulkRename": "Bulk Byt namn",
       "duplicateBooks": "Duplicera böcker",
       "missingResources": "Saknade resurser",
@@ -16807,124 +16804,18 @@
       }
     },
     "entityManager": {
-      "unknown": "Okänd",
       "bookCount": "{count, plural, =0 {inga böcker} one {# bok} other {# böcker}}",
-      "sortPrefix": "· sortera: {sortName}",
       "selectTargetToKeep": "Välj mål att behålla",
-      "writeToFiles": "Skriv till filer",
       "writeChangesToFiles": "Skriv ändringar till filer",
-      "mergeIntoTarget": "Slå ihop {count} till mål",
-      "modes": {
-        "browse": "Bläddra och hantera",
-        "duplicates": "Hitta dubbletter"
-      },
       "actions": {
-        "rename": "Döp om",
-        "split": "Dela",
-        "merge": "Slå ihop"
-      },
-      "duplicates": {
-        "similarity": "Likhet:",
-        "scan": "Skanna",
-        "scanning": "Skannar...",
-        "computing": "Beräknar kandidater...",
-        "computedAt": "Kandidater beräknade {date}",
-        "recompute": "Omräkna",
-        "noneComputed": "Inga kandidater beräknade ännu.",
-        "computeNow": "Beräkna nu",
-        "emptyTitle": "Hitta duplicerade enheter",
-        "emptyDescription": "Justera likheten tröskel och klicka på Skanna för att upptäcka potentiella dubbletter.",
-        "noneFoundTitle": "Inga dubbletter hittades",
-        "noneFoundDescription": "Inga potentiella dubbletter upptäcktes med de aktuella inställningarna.",
-        "clustersFound": "{count, plural, =0 {inga kluster hittade} one {# kluster hittade} other {# kluster hittade}}",
-        "plusOthers": "{count, plural, =0 {+ # andra} one {+ # andra} other {+ # andra}}",
-        "percentSimilar": "{percent}% liknande",
-        "pairDetails": "Parinformation",
-        "dismissEntityTitle": "Avfärda alla par för denna enhet",
-        "dismissPairTitle": "Avfärda detta par",
-        "groupsLabel": "Grupper av möjliga dubbletter",
-        "keepThisOne": "Behåll den här",
-        "mergeAway": "Slå ihop med den som behålls",
-        "notAMatch": "Ingen träff",
-        "notAMatchTitle": "Avfärda alla par i gruppen",
-        "selectPromptTitle": "Välj en grupp att granska",
-        "selectPromptDescription": "Välj en grupp i listan för att jämföra posterna sida vid sida.",
-        "backToList": "Tillbaka till grupperna",
-        "noBookTitles": "Inga böcker är kopplade till posten",
-        "thresholdLabel": "Minsta likhet",
-        "thresholdValue": "{percent} %+",
-        "willBeMerged": "{count, plural, one {# post slås ihop och tas bort} other {# poster slås ihop och tas bort}}",
-        "chooseTargetHint": "Välj posten du vill behålla. Övriga poster i gruppen slås ihop med den."
-      },
-      "dismissed": {
-        "loading": "Laddar avfärdade par...",
-        "empty": "Inga sparade par",
-        "restore": "Återställ",
-        "restoreTitle": "Återställ detta par",
-        "hidePairs": "Dölj sparade par",
-        "showPairs": "Visa sparade par"
-      },
-      "browse": {
-        "searchPlaceholder": "Sök...",
-        "emptyOnly": "Endast tomt",
-        "clear": "Rensa",
-        "noEntities": "Inga enheter hittades",
-        "mergeCount": "Sammanfogning ({count})",
-        "deleteCount": "Radera ({count})",
-        "totalCount": "{count} totalt",
-        "sortLabel": "sortera: {sortName}",
-        "sort": {
-          "nameAsc": "Namn A-Ö",
-          "nameDesc": "Namn Ö-A",
-          "fewestBooks": "Fevästliga böcker",
-          "mostBooks": "De flesta böcker"
-        },
-        "sortByLabel": "Sortera efter",
-        "entityTypeLabel": "Posttyp",
-        "resultCount": "{count, plural, =0 {inga poster} one {# post} other {# poster}}",
-        "selectedCount": "{count, plural, one {# markerad} other {# markerade}}",
-        "columns": {
-          "name": "Namn",
-          "sortName": "Sorteringsnamn",
-          "books": "Böcker",
-          "status": "Status",
-          "actions": "Åtgärder"
-        },
-        "selectAllOnPage": "Välj alla poster på sidan",
-        "selectEntity": "Välj {name}",
-        "actionsFor": "Åtgärder för {name}",
-        "status": {
-          "noBooks": "Inga böcker"
-        },
-        "filters": {
-          "all": "Alla",
-          "noBooks": "Inga böcker"
-        },
-        "density": {
-          "label": "Radhöjd",
-          "comfortable": "Bekväm",
-          "compact": "Kompakt"
-        },
-        "rowsPerPage": "Rader per sida",
-        "range": "Visar {from}-{to} av {total}",
-        "pagination": "Paginering",
-        "previousPage": "Föregående sida",
-        "nextPage": "Nästa sida",
-        "goToPage": "Gå till sida {page}",
-        "morePages": "Fler sidor",
-        "noEntitiesDescription": "Inga poster av den här typen har lagts till ännu.",
-        "noMatchesTitle": "Inga träffar",
-        "noMatchesDescription": "Inga poster matchar sökningen och filtren.",
-        "clearFilters": "Rensa filter"
+        "rename": "Döp om"
       },
       "deleteMode": {
         "label": "Ta bort läge",
         "softTitle": "Mjuk ta bort",
         "softDescription": "Avlänka från alla böcker men håll enhets post",
-        "softDescriptionPlural": "Avlänka från alla böcker men håll enhets register",
         "hardTitle": "Svårt ta bort",
-        "hardDescription": "Ta bort entiteten och alla associationer permanent",
-        "hardDescriptionPlural": "Ta bort enheter och alla associationer permanent"
+        "hardDescription": "Ta bort entiteten och alla associationer permanent"
       },
       "renameModal": {
         "title": "Rename Entity",
@@ -16934,22 +16825,6 @@
       "deleteModal": {
         "title": "Ta bort enhet",
         "confirm": "Är du säker på att du vill radera {name}?"
-      },
-      "splitModal": {
-        "title": "Delad enhet",
-        "splitting": "Delning",
-        "newNames": "Nya namn (min 2)",
-        "namePlaceholder": "Ange namn...",
-        "addAnother": "Lägg till en annan"
-      },
-      "bulkDeleteModal": {
-        "title": "Radera massa",
-        "confirm": "{count, plural, =0 {Vill du radera # markerade poster?} one {Vill du radera # markerad post?} other {Vill du radera # markerade poster?}}",
-        "deleteButton": "Ta bort {count}"
-      },
-      "mergeModal": {
-        "title": "Slå ihop enheter",
-        "description": "Välj vilken enhet du vill behålla. De andra kommer att slås samman till den och tas bort."
       }
     },
     "missingResources": {
@@ -17776,7 +17651,6 @@
     "statistics": "Statistik",
     "authors": "Författare",
     "series": "Serie",
-    "entityManager": "Hantering av metadatavärden",
     "bulkRename": "Bulk Byt namn",
     "duplicateBooks": "Duplicera böcker",
     "notFound": "Hittades inte",

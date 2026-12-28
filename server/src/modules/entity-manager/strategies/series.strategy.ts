@@ -189,7 +189,6 @@ export class SeriesStrategy implements EntityStrategy {
     if (!target) throw new NotFoundException('series not found');
 
     const affectedBookIds = await this.findAffectedBookIdsInLibraries(sourceIds, input.libraryIds);
-    if (affectedBookIds.length === 0) return { affectedBookIds };
 
     await this.db.transaction(async (tx) => {
       await this.mergeMemberships(sourceIds, targetId, affectedBookIds, tx as unknown as Db);
@@ -210,7 +209,7 @@ export class SeriesStrategy implements EntityStrategy {
     if (!newName) throw new BadRequestException('Name cannot be empty');
 
     const affectedBookIds = await this.findAffectedBookIdsInLibraries([entityId], input.libraryIds);
-    if (affectedBookIds.length === 0) {
+    if (affectedBookIds.length === 0 && (await this.hasMembers(entityId, this.db))) {
       return {
         oldName: current.name,
         affectedBookIds,
@@ -230,7 +229,7 @@ export class SeriesStrategy implements EntityStrategy {
         await this.mergeMemberships([entityId], target.id, affectedBookIds, tx as unknown as Db);
       }
       await this.syncPrimaryMetadataForBooks(affectedBookIds, tx as unknown as Db);
-      await this.deleteUnusedSeriesRows([entityId], tx as unknown as Db);
+      if (wasImplicitMerge) await this.deleteUnusedSeriesRows([entityId], tx as unknown as Db);
       await refreshSeriesSortNames(tx, [target.id, ...(wasImplicitMerge ? [entityId] : [])], { renamed: !wasImplicitMerge });
     });
 
@@ -240,6 +239,24 @@ export class SeriesStrategy implements EntityStrategy {
       wasImplicitMerge,
       mergedEntityId: wasImplicitMerge ? target.id : undefined,
     };
+  }
+
+  /**
+   * Gives the series another name and keeps the row, with its page and its settings. For a name no
+   * other series has, and a series that no library outside `libraryIds` uses: `rename` has to leave
+   * the row to those.
+   */
+  async renameRow(seriesId: number, newName: string, libraryIds: number[]): Promise<number[]> {
+    const name = normalizeMetadataText(newName);
+    const normalizedName = normalizeMetadataTextKey(name);
+    if (!name || !normalizedName) throw new BadRequestException('Name cannot be empty');
+    const affectedBookIds = await this.findAffectedBookIdsInLibraries([seriesId], libraryIds);
+    await this.db.transaction(async (tx) => {
+      await tx.update(bookSeries).set({ name, normalizedName, updatedAt: new Date() }).where(eq(bookSeries.id, seriesId));
+      await this.syncPrimaryMetadataForBooks(affectedBookIds, tx as unknown as Db);
+      await refreshSeriesSortNames(tx, [seriesId], { renamed: true });
+    });
+    return affectedBookIds;
   }
 
   async deleteEntity(input: DeleteInput): Promise<StrategyDeleteResult> {
@@ -262,6 +279,29 @@ export class SeriesStrategy implements EntityStrategy {
     }
 
     return { name: entity.name, affectedBookIds };
+  }
+
+  async deleteMany(ids: (number | string)[], libraryIds: number[]): Promise<number[]> {
+    const seriesIds = numericIds(ids);
+    if (seriesIds.length === 0) return [];
+    const affectedBookIds = await this.findAffectedBookIdsInLibraries(seriesIds, libraryIds);
+    await this.db.transaction(async (tx) => {
+      if (affectedBookIds.length > 0) {
+        await tx
+          .delete(bookSeriesMemberships)
+          .where(and(inArray(bookSeriesMemberships.bookId, affectedBookIds), inArray(bookSeriesMemberships.seriesId, seriesIds)));
+        await this.syncPrimaryMetadataForBooks(affectedBookIds, tx as unknown as Db);
+      }
+      await this.deleteUnusedSeriesRows(seriesIds, tx as unknown as Db);
+      await refreshSeriesSortNames(tx, seriesIds);
+    });
+    return affectedBookIds;
+  }
+
+  /** Brings the books in line with series memberships that were written elsewhere. */
+  async refreshBooks(bookIds: number[], seriesIds: number[], tx: Db): Promise<void> {
+    await this.syncPrimaryMetadataForBooks(bookIds, tx);
+    await refreshSeriesSortNames(tx, seriesIds);
   }
 
   split(): Promise<StrategySplitResult> {

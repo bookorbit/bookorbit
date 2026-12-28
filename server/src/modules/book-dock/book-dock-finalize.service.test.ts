@@ -28,6 +28,7 @@ import type { BookDockFileRow } from '../../db/schema/book-dock';
 import { type IncomingIssue, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
 import { BookDockFinalizeService, mergeBookDockMetadata } from './book-dock-finalize.service';
 import { joinError } from './book-dock-join.service';
+import { NameRuleSet } from '../name-rules/name-rule-set';
 
 const mockAccess = vi.mocked(access);
 const mockLstat = vi.mocked(lstat);
@@ -36,7 +37,7 @@ const mockReadFile = vi.mocked(readFile);
 const mockStat = vi.mocked(stat);
 const mockUnlink = vi.mocked(unlink);
 
-function makeService() {
+function makeService(nameRules?: { current: () => Promise<NameRuleSet> }) {
   const db = {
     execute: vi.fn().mockResolvedValue({ rows: [] }),
     select: vi.fn(),
@@ -186,6 +187,7 @@ function makeService() {
     seriesMemberships as never,
     undefined as never,
     joinService as never,
+    nameRules as never,
   );
 
   return {
@@ -2013,6 +2015,31 @@ describe('BookDockFinalizeService', () => {
         '/library/conflict.epub',
         '/library/ready.epub',
       ]);
+    });
+
+    it('plans where a file goes by the remembered names, leaving typed names as typed', async () => {
+      const rules = new NameRuleSet([{ kind: 'author', fromKey: 'steve king', toNames: ['Stephen King'] }], new Set());
+      const { service, repo } = makeService({ current: vi.fn().mockResolvedValue(rules) });
+      const arrived = makeRow({ id: 1, targetLibraryId: 5, targetFolderId: 9, embeddedMetadata: { title: 'Carrie', authors: ['Steve King'] } });
+      const typed = makeRow({
+        id: 2,
+        targetLibraryId: 5,
+        targetFolderId: 9,
+        embeddedMetadata: { title: 'It', authors: ['Someone'] },
+        selectedMetadata: { title: 'It', authors: ['Steve King'] },
+      });
+      repo.findByIds.mockResolvedValue([arrived, typed]);
+      vi.spyOn(service as never, 'findLibraryOrFail').mockResolvedValue({ id: 5, allowedFormats: ['epub'], fileNamingPattern: null } as never);
+      vi.spyOn(service as never, 'findFolderOrFail').mockResolvedValue({ id: 9, libraryId: 5, path: '/library' } as never);
+      const resolveDestination = vi
+        .spyOn(service as never, 'resolveDestination')
+        .mockImplementation(((_: unknown, __: unknown, row: { id: number }) => Promise.resolve(`/library/${row.id}.epub`)) as never);
+
+      await service.previewFinalize(1, true, true, [1, 2], false, [], undefined, undefined);
+
+      const planned = resolveDestination.mock.calls.map((call) => call[2] as unknown as ReturnType<typeof makeRow>);
+      expect(planned[0]!.selectedMetadata).toEqual({ title: 'Carrie', authors: ['Stephen King'] });
+      expect(planned[1]!.selectedMetadata).toEqual({ title: 'It', authors: ['Steve King'] });
     });
 
     it('discards only duplicate candidates and cleans their files', async () => {

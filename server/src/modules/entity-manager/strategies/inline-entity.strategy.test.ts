@@ -316,6 +316,48 @@ describe('InlineEntityStrategy', () => {
   });
 });
 
+describe('InlineEntityStrategy deleteMany', () => {
+  const dialect = new PgDialect();
+
+  it('clears the values from books in the editable libraries only', async () => {
+    const execute = vi.fn().mockResolvedValue({ rows: [{ bookId: 4 }, { bookId: 5 }] });
+    const strategy = makeStrategy({ execute });
+
+    await expect(strategy.deleteMany(['Ann', 'Bo'], [1, 2])).resolves.toEqual([4, 5]);
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    const query = dialect.sqlToQuery(execute.mock.calls[0]![0] as SQL);
+    expect(query.sql).toContain('SET narrator = NULL');
+    expect(query.sql).toContain('b.library_id = ANY');
+    expect(query.params).toEqual([
+      [1, 2],
+      ['Ann', 'Bo'],
+    ]);
+  });
+
+  it.each([
+    ['no values', [], [1]],
+    ['no libraries', ['Ann'], []],
+  ])('changes nothing with %s', async (_label, ids, libraryIds) => {
+    const execute = vi.fn();
+
+    await expect(makeStrategy({ execute }).deleteMany(ids, libraryIds)).resolves.toEqual([]);
+
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('rebuilds Sort Titles after clearing a language', async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ bookId: 1 }] })
+      .mockResolvedValue({ rows: [] });
+
+    await new LanguageStrategy({ execute } as never).deleteMany(['de'], [1]);
+
+    expect(execute.mock.calls.length).toBeGreaterThan(1);
+  });
+});
+
 describe('LanguageStrategy', () => {
   const dialect = new PgDialect();
   const toSql = (query: SQL) => dialect.sqlToQuery(query);

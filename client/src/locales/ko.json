@@ -10606,7 +10606,6 @@
   },
   "tools": {
     "header": {
-      "entityManager": "개체 관리자",
       "bulkRename": "일괄 이름 변경",
       "duplicateBooks": "중복 도서",
       "missingResources": "누락된 리소스"
@@ -10911,124 +10910,18 @@
       }
     },
     "entityManager": {
-      "unknown": "알 수 없음",
       "bookCount": "{count, plural, =0 {책 없음} one {책 #권} other {책 #권}}",
-      "sortPrefix": "· 정렬: {sortName}",
       "selectTargetToKeep": "유지할 대상을 선택하세요",
-      "writeToFiles": "파일에 작성",
       "writeChangesToFiles": "파일에 변경 사항 작성",
-      "mergeIntoTarget": "{count}개 항목을 대상에 병합",
-      "modes": {
-        "browse": "탐색 및 관리",
-        "duplicates": "중복 항목 찾기"
-      },
       "actions": {
-        "rename": "이름 바꾸기",
-        "split": "분할",
-        "merge": "병합"
-      },
-      "duplicates": {
-        "similarity": "유사도:",
-        "scan": "스캔",
-        "scanning": "스캔 중...",
-        "computing": "후보 계산 중...",
-        "computedAt": "후보 계산 일시 {date}",
-        "recompute": "재계산",
-        "noneComputed": "후보가 아직 계산되지 않았습니다.",
-        "computeNow": "지금 계산",
-        "emptyTitle": "중복 개체 찾기",
-        "emptyDescription": "유사도 임계값을 조정하고 스캔을 클릭하여 잠재적인 중복 항목을 탐지하세요.",
-        "noneFoundTitle": "중복 항목을 찾지 못했습니다",
-        "noneFoundDescription": "현재 설정으로는 잠재적인 중복 데이터가 감지되지 않았습니다.",
-        "clustersFound": "{count, plural, =0 {그룹 미발견} one {#개 그룹 발견} other {#개 그룹 발견}}",
-        "plusOthers": "{count, plural, =0 {+#개 항목} one {+#개 항목} other {+#개 항목}}",
-        "percentSimilar": "{percent}% 유사",
-        "pairDetails": "개체 쌍 상세 정보",
-        "dismissEntityTitle": "이 개체에 연결된 모든 쌍 제거",
-        "dismissPairTitle": "이 쌍 제거",
-        "groupsLabel": "예상 중복 그룹",
-        "keepThisOne": "이 개체 유지하기",
-        "mergeAway": "병합 및 삭제",
-        "notAMatch": "일치하지 않음",
-        "notAMatchTitle": "이 그룹 내의 모든 쌍 제거",
-        "selectPromptTitle": "검토하려는 그룹을 선택하세요",
-        "selectPromptDescription": "리스트에서 그룹을 선택하여 개체를 나란히 비교하세요.",
-        "backToList": "그룹 목록으로 돌아가기",
-        "noBookTitles": "이 레코드와 연결된 책이 없습니다",
-        "thresholdLabel": "최소 유사도",
-        "thresholdValue": "{percent}%+",
-        "willBeMerged": "{count, plural, one {개체 #개가 병합 및 제거됩니다} other {개체 #개가 병합 및 제거됩니다}}",
-        "chooseTargetHint": "유지할 개체를 선택하세요. 선택한 개체에 그룹의 나머지 개체들이 병합됩니다."
-      },
-      "dismissed": {
-        "loading": "제거된 쌍 로딩 중...",
-        "empty": "제거된 쌍 없음",
-        "restore": "복원",
-        "restoreTitle": "이 쌍 복원",
-        "hidePairs": "제거된 쌍 숨기기",
-        "showPairs": "제거된 쌍 보기"
-      },
-      "browse": {
-        "searchPlaceholder": "검색...",
-        "emptyOnly": "빈 항목만",
-        "clear": "지우기",
-        "noEntities": "개체를 찾을 수 없습니다",
-        "mergeCount": "병합 ({count}개)",
-        "deleteCount": "삭제 ({count}개)",
-        "totalCount": "총 {count}개",
-        "sortLabel": "정렬: {sortName}",
-        "sort": {
-          "nameAsc": "이름 A-Z",
-          "nameDesc": "이름 Z-A",
-          "fewestBooks": "도서 적은 순",
-          "mostBooks": "도서 많은 순"
-        },
-        "sortByLabel": "정렬 기준",
-        "entityTypeLabel": "개체 타입",
-        "resultCount": "{count, plural, =0 {개체 없음} one {개체 #개} other {개체 #개}}",
-        "selectedCount": "{count, plural, one {#개 선택됨} other {#개 선택됨}}",
-        "columns": {
-          "name": "이름",
-          "sortName": "정렬용 이름",
-          "books": "책",
-          "status": "상태",
-          "actions": "작업"
-        },
-        "selectAllOnPage": "이 페이지의 모든 개체 선택",
-        "selectEntity": "{name} 선택",
-        "actionsFor": "{name}에 대한 작업",
-        "status": {
-          "noBooks": "책 없음"
-        },
-        "filters": {
-          "all": "전체",
-          "noBooks": "책 없음"
-        },
-        "density": {
-          "label": "행 높이",
-          "comfortable": "편하게",
-          "compact": "좁게"
-        },
-        "rowsPerPage": "페이지 당 줄 수",
-        "range": "총 {total}개 항목 중 {from}-{to} 범위 표시 중",
-        "pagination": "페이지 처리",
-        "previousPage": "이전 페이지",
-        "nextPage": "다음 페이지",
-        "goToPage": "{page}페이지로 이동",
-        "morePages": "페이지 더 보기",
-        "noEntitiesDescription": "아직 이 타입의 개체는 추가되지 않았습니다.",
-        "noMatchesTitle": "일치 항목 없음",
-        "noMatchesDescription": "현재 검색어와 필터에 일치하는 개체가 없습니다.",
-        "clearFilters": "필터 초기화"
+        "rename": "이름 바꾸기"
       },
       "deleteMode": {
         "label": "삭제 모드",
         "softTitle": "논리적 삭제",
         "softDescription": "모든 책과의 연결을 해제하되, 개체 레코드는 유지합니다.",
-        "softDescriptionPlural": "모든 책과의 연결을 해제하되, 개체 레코드는 유지합니다.",
         "hardTitle": "영구 삭제",
-        "hardDescription": "개체와 그 모든 연관 관계를 영구적으로 제거합니다.",
-        "hardDescriptionPlural": "개체와 그 모든 연관 관계를 영구적으로 제거합니다."
+        "hardDescription": "개체와 그 모든 연관 관계를 영구적으로 제거합니다."
       },
       "renameModal": {
         "title": "개체 이름 변경",
@@ -11038,22 +10931,6 @@
       "deleteModal": {
         "title": "개체 삭제",
         "confirm": "정말로 {name}을(를) 삭제하시겠습니까?"
-      },
-      "splitModal": {
-        "title": "개체 분할",
-        "splitting": "분할하는 중",
-        "newNames": "새 이름 (최소 2개)",
-        "namePlaceholder": "이름을 입력하세요...",
-        "addAnother": "항목 추가"
-      },
-      "bulkDeleteModal": {
-        "title": "일괄 삭제",
-        "confirm": "{count, plural, =0 {정말 선택된 #개의 개체를 삭제하시겠습니까?} one {정말 선택된 #개의 개체를 삭제하시겠습니까?} other {정말 선택된 #개의 개체를 삭제하시겠습니까?}}",
-        "deleteButton": "{count}개 항목 삭제"
-      },
-      "mergeModal": {
-        "title": "개체 병합",
-        "description": "유지할 개체를 선택하세요. 나머지 개체들은 선택된 개체에 병합된 후 제거됩니다."
       }
     },
     "missingResources": {
@@ -11342,7 +11219,6 @@
     "statistics": "통계",
     "authors": "저자",
     "series": "시리즈",
-    "entityManager": "개체 관리자",
     "bulkRename": "일괄 이름 변경",
     "duplicateBooks": "중복 도서",
     "notFound": "찾을 수 없음",

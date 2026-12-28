@@ -17,6 +17,7 @@ import { MetadataPreferencesService } from '../metadata-preferences/metadata-pre
 import { ProviderConfigService } from '../metadata-preferences/provider-config.service';
 import { MetadataFetchPipeline } from './metadata-fetch-pipeline';
 import { MetadataFetchService, type MetadataSearchEvent } from './metadata-fetch.service';
+import { NameRuleSet } from '../name-rules/name-rule-set';
 import { ProviderRegistry } from './provider-registry';
 import { ProviderThrottleTracker } from './provider-throttle.tracker';
 import type { MetadataProvider } from './providers/metadata-provider';
@@ -334,6 +335,35 @@ describe('MetadataFetchPipeline', () => {
 
     expect(resolved.title).toBe('Discovered Title');
     expect(fetchService.searchCandidates).toHaveBeenCalledWith({ title: 'Query' }, [MetadataProviderKey.GOOGLE, MetadataProviderKey.OPEN_LIBRARY]);
+  });
+
+  describe('remembered names', () => {
+    it('resolves a book under the names people asked to have kept, without blocked genres', async () => {
+      const global = createPreferences();
+      preferencesService.getGlobal.mockResolvedValue(global);
+      resolver.resolve.mockReturnValue(global);
+      resolver.withForwardCompatibility.mockReturnValue(global);
+      registry.all.mockReturnValue([{ key: MetadataProviderKey.GOOGLE }, { key: MetadataProviderKey.OPEN_LIBRARY }] as never);
+      fetchService.searchCandidates.mockReturnValue(
+        of(candidate(MetadataProviderKey.GOOGLE, 'g1', { authors: ['Steve King'], genres: ['Ebooks', 'Western'] })),
+      );
+      const rules = new NameRuleSet([{ kind: 'author', fromKey: 'steve king', toNames: ['Stephen King'] }], new Set(['ebooks']));
+      const withRules = new MetadataFetchPipeline(
+        fetchService,
+        preferencesService,
+        resolver,
+        registry,
+        throttleTracker as ProviderThrottleTracker,
+        providerConfig,
+        seriesExpectedCount as unknown as SeriesExpectedCountService,
+        { current: vi.fn().mockResolvedValue(rules) } as never,
+      );
+
+      const resolved = await withRules.run({ title: SHARED_CANDIDATE_TITLE }, {});
+
+      expect(resolved.authors).toEqual(['Stephen King']);
+      expect(resolved.genres).toEqual(['Western']);
+    });
   });
 
   describe('series expected counts', () => {
