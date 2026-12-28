@@ -1549,6 +1549,35 @@ describe('file identity resolution', () => {
     expect(repo.createBookFile).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { stored: 'hash-abc', reads: 0, outcome: 'does not read the file again when only its modification time changed' },
+    { stored: 'hash-old', reads: 1, outcome: 'reads the file again when the same size holds other contents' },
+    { stored: null, reads: 1, outcome: 'reads the file again when no fingerprint was recorded to compare' },
+  ])('$outcome', async ({ stored, reads }) => {
+    const newMtime = new Date('2024-06-01');
+    const fileStat = makeFileStat({ mtime: newMtime });
+    const repo = makeRepo({
+      findBookFilesByLibraryFolder: vi.fn().mockResolvedValue([makeBookFile({ fileHash: stored, mediaOverlayCheckedAt: newMtime })]),
+      findBooksByLibraryFolder: vi
+        .fn()
+        .mockResolvedValue([{ id: 1, libraryId: 1, libraryFolderId: 1, folderPath: '/library/Author/Book', status: 'present', primaryFileId: 1 }]),
+    });
+    mockFindCandidates.mockResolvedValue({
+      candidates: [makeCandidate('/library/Author/Book', [fileStat])],
+      skippedDirs: new Set(),
+      unchangedDirs: new Set(),
+      dirMtimes: new Map(),
+    });
+
+    const done = awaitScan(repo);
+    const { service } = makeService(repo);
+    await service.startScan(1, 'manual');
+    await done;
+
+    expect(repo.updateBookFile).toHaveBeenCalledWith(1, expect.objectContaining({ mtime: newMtime, fileHash: 'hash-abc' }));
+    expect(mockMetadata.extractAndSave).toHaveBeenCalledTimes(reads);
+  });
+
   it('does not update when path matches and file is unchanged', async () => {
     const mtime = new Date('2024-01-01');
     const fileStat = makeFileStat({ mtime });

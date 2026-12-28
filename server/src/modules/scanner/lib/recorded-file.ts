@@ -13,7 +13,7 @@ interface FoundFile {
 }
 
 /**
- * Whether the file at a new path can be the recorded one, moved. A matching inode is not enough:
+ * Whether the file found can be the recorded one, moved or only re-dated. A matching inode is not enough:
  * Linux gives a deleted file's inode to the next file created. A move keeps size and modification
  * time; where only the time differs, the content has to agree.
  */

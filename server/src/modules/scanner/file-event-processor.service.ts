@@ -188,6 +188,7 @@ export class FileEventProcessorService {
           absolutePath,
           relPath: libraryFolderPath ? relative(libraryFolderPath, absolutePath) : undefined,
           ...this.statToFileInfo(fileStat),
+          fileHash: await computeFileHash(absolutePath),
           format,
           role: 'content',
           ...(await this.inspectMediaOverlayFields(absolutePath, format)),

@@ -1160,6 +1160,7 @@ export class ScannerService implements OnApplicationBootstrap {
     if (row.file.mtime?.getTime() === before.mtime.getTime() && row.file.sizeBytes === Number(before.size) && row.file.ino === before.ino) return;
 
     const fileHash = await computeFileHash(source);
+    const contentUnchanged = row.file.sizeBytes === Number(before.size) && row.file.fileHash === fileHash;
     const overlay = await this.inspectMediaOverlayFields(source, row.file.format);
     const after = await stat(path, { bigint: true });
     if (before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs || before.size !== after.size) return;
@@ -1176,7 +1177,7 @@ export class ScannerService implements OnApplicationBootstrap {
       },
       row.file,
     );
-    if (!updated) return;
+    if (!updated || contentUnchanged) return;
 
     const files = await this.scannerRepo.findBookFilesByBookId(bookId);
     const sources = await mapWithConcurrency(files, FULL_SCAN_BOOK_READ_CONCURRENCY, (file) => this.resolveRegisteredSource(file, libraryId, roots));
@@ -3298,6 +3299,9 @@ export class ScannerService implements OnApplicationBootstrap {
     }
 
     const fileHash = !sizeUnchanged || !mtimeUnchanged ? await hashFile(fileStat.absolutePath) : byPath.fileHash;
+    // Copies and restores move the timestamp without touching a byte, and reading such a file again
+    // would replace the uploaded cover and hand edits with what it has always said.
+    const contentUnchanged = sizeUnchanged && (mtimeUnchanged || fileHash === byPath.fileHash);
     if (!sizeUnchanged || !mtimeUnchanged || !inoUnchanged || !relPathUnchanged || reassigned || !roleUnchanged) {
       await this.scannerRepo.updateBookFile(byPath.id, {
         fileHash,
@@ -3347,7 +3351,7 @@ export class ScannerService implements OnApplicationBootstrap {
     return {
       isNew: false,
       reassigned,
-      changed: !sizeUnchanged || !mtimeUnchanged || !roleUnchanged,
+      changed: !contentUnchanged || !roleUnchanged,
       pathChanged: !relPathUnchanged,
       fileId: byPath.id,
       previousBookId,
@@ -3373,9 +3377,8 @@ export class ScannerService implements OnApplicationBootstrap {
     if (await this.pathExistsAsDistinctEntry(oldAbsolutePath, fileStat.absolutePath)) return null;
     // Inside one book the inode is taken on its own, so a file edited as it was renamed keeps its record.
     const recorded = { ...byIno, fileHash: fileByPath.get(oldAbsolutePath)?.fileHash ?? null };
-    if (byIno.bookId !== bookId && !(await isRecordedFile(recorded, fileStat, hashFile))) return null;
-    const sizeUnchanged = fileStat.sizeBytes === byIno.sizeBytes;
-    const mtimeUnchanged = fileStat.mtime.getTime() === byIno.mtime?.getTime();
+    const contentUnchanged = await isRecordedFile(recorded, fileStat, hashFile);
+    if (byIno.bookId !== bookId && !contentUnchanged) return null;
     const mediaOverlayFields = await this.inspectMediaOverlayFields(fileStat.absolutePath, format);
     await this.scannerRepo.updateBookFile(byIno.id, {
       bookId,
@@ -3410,7 +3413,7 @@ export class ScannerService implements OnApplicationBootstrap {
     return {
       isNew: false,
       reassigned: byIno.bookId !== bookId,
-      changed: !sizeUnchanged || !mtimeUnchanged,
+      changed: !contentUnchanged,
       pathChanged: oldPathEntry?.relPath !== fileStat.relPath,
       previousRelPath: oldPathEntry?.relPath,
       fileId: byIno.id,
@@ -3447,11 +3450,10 @@ export class ScannerService implements OnApplicationBootstrap {
       return null;
     }
     if (await this.pathExistsAsDistinctEntry(globalByIno.file.absolutePath, fileStat.absolutePath)) return null;
-    if (globalByIno.file.bookId !== bookId && !(await isRecordedFile(globalByIno.file, fileStat, hashFile))) return null;
+    const contentUnchanged = await isRecordedFile(globalByIno.file, fileStat, hashFile);
+    if (globalByIno.file.bookId !== bookId && !contentUnchanged) return null;
 
     const oldAbsolutePath = globalByIno.file.absolutePath;
-    const sizeUnchanged = fileStat.sizeBytes === globalByIno.file.sizeBytes;
-    const mtimeUnchanged = fileStat.mtime.getTime() === globalByIno.file.mtime?.getTime();
     const mediaOverlayFields = await this.inspectMediaOverlayFields(fileStat.absolutePath, format);
     await this.scannerRepo.updateBookFile(globalByIno.file.id, {
       bookId,
@@ -3497,7 +3499,7 @@ export class ScannerService implements OnApplicationBootstrap {
     return {
       isNew: false,
       reassigned: globalByIno.file.bookId !== bookId,
-      changed: !sizeUnchanged || !mtimeUnchanged,
+      changed: !contentUnchanged,
       pathChanged: globalByIno.file.relPath !== fileStat.relPath,
       previousRelPath: globalByIno.file.relPath,
       fileId: globalByIno.file.id,

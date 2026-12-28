@@ -637,11 +637,18 @@ describe('handleCreate — file', () => {
       libraryId: 4,
       libraryFolderId: 10,
     } as any);
+    mockFingerprint.mockResolvedValue('restored-hash');
 
     const result = await makeService().handleCreate('/books/Author/book.epub');
 
     expect(mockRepo.createBookFile).toHaveBeenCalledWith(
-      expect.objectContaining({ bookId: 55, absolutePath: '/books/Author/book.epub', format: 'epub', role: 'content' }),
+      expect.objectContaining({
+        bookId: 55,
+        absolutePath: '/books/Author/book.epub',
+        format: 'epub',
+        role: 'content',
+        fileHash: 'restored-hash',
+      }),
     );
     expect(mockRepo.updateBookPrimaryFile).toHaveBeenCalled();
     expect(mockRepo.markBooksAsPresent).toHaveBeenCalledWith([55]);
