@@ -218,20 +218,20 @@ describe('ReadAloudJobCard', () => {
     expect(card.emitted('dismiss')).toHaveLength(1)
   })
 
-  describe('a job that only sets up progress sync', () => {
+  describe('a read-aloud without a new file', () => {
     const syncOnly = { ...makeJob().input, output: 'sync_only' as const }
 
     it('says so while it runs and when it is done, and offers no file to open', () => {
       const card = mountCard(makeJob({ input: syncOnly, stage: 'publishing' }))
-      expect(card.get('h3').text()).toBe('Progress sync')
+      expect(card.get('h3').text()).toBe('Read-aloud without a new file')
       expect(card.text()).toContain('Saving the timings')
       expect(card.text()).not.toContain('Publish')
       card.unmount()
 
       const done = mountCard(makeJob({ status: 'completed', input: syncOnly, outputFileId: null }))
-      expect(done.text()).toContain('Progress sync ready')
-      expect(done.text()).toContain('The ebook and the audiobook now share one position.')
-      expect(done.text()).not.toMatch(/read-aloud/i)
+      expect(done.text()).toContain('Read-aloud ready')
+      expect(done.text()).toContain('The ebook is now highlighted while the audiobook plays, and the two share one position.')
+      expect(done.text()).not.toMatch(/added/i)
       expect(buttonTexts(done)).not.toContain(t('book.detail.files.readAloud.job.openReadAlong'))
     })
 
@@ -263,7 +263,7 @@ describe('ReadAloudJobCard', () => {
 
     it('words its failures without mentioning an EPUB it never adds', () => {
       const card = mountCard(makeJob({ status: 'failed', errorCode: 'invalid_output', input: syncOnly }))
-      expect(card.text()).toContain('Progress sync failed')
+      expect(card.text()).toContain('Read-aloud failed')
       expect(card.text()).toContain("The timings couldn't be matched to this ebook.")
     })
   })

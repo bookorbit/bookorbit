@@ -16,6 +16,8 @@ export interface RelocateDetail {
   /** The view is still opening the book at its starting position. */
   restoring?: boolean
   cfi?: string | null
+  /** What the page shows; null in a fixed layout, whose pages are shown whole. */
+  range?: Range | null
   fraction?: number
   index?: number
   source?: string | null
@@ -36,7 +38,7 @@ export interface FoliateRenderer {
   setStyles?: (css: string) => void
   setAttribute: (name: string, value: string) => void
   removeAttribute: (name: string) => void
-  getContents?: () => { index: number }[]
+  getContents?: () => { index: number; doc?: Document }[]
 }
 
 export interface FoliateLocationContext {
@@ -354,8 +356,25 @@ export function useFoliate(
           destroy?: () => void
           mediaOverlay?: FoliateMediaOverlay | null
           startMediaOverlay?: () => unknown
+          lastLocation?: { range?: Range | null }
+          resolveCFI?: (cfi: string) => { index: number; anchor: (doc: Document) => Range | null } | undefined
         })
       | null
+  }
+
+  /** Whether the place a CFI points at is on the page now. */
+  function isShowing(cfi: string): boolean {
+    const view = getViewEl()
+    const page = view?.lastLocation?.range
+    if (!page) return false
+    try {
+      const target = view?.resolveCFI?.(cfi)
+      const content = view?.renderer?.getContents?.().find(({ index }) => index === target?.index)
+      const place = content?.doc && target?.anchor(content.doc)
+      return !!place && page.comparePoint(place.startContainer, place.startOffset) === 0
+    } catch {
+      return false
+    }
   }
 
   async function getLocationContext(target: string): Promise<FoliateLocationContext> {
@@ -416,6 +435,7 @@ export function useFoliate(
     getSectionFractions: (): number[] => getViewEl()?.getSectionFractions?.() ?? [],
     getChapters: (): unknown[] => getViewEl()?.book?.toc ?? [],
     getRenderer: (): FoliateRenderer | null => getViewEl()?.renderer ?? null,
+    isShowing,
     getLocationContext: (target: string): Promise<FoliateLocationContext> => getLocationContext(target),
     addAnnotation: (cfi: string, color = '#FACC15', style = 'highlight') => annotations.addAnnotation(viewRef.value, cfi, color, style),
     addAnnotations: (anns: { cfi: string; color: string; style: string }[]) => annotations.addAnnotations(viewRef.value, anns),
@@ -424,5 +444,6 @@ export function useFoliate(
     setTextSelectedHandler: selection.setHandler,
     setSelectionInteractionStartHandler: selection.setInteractionStartHandler,
     setAnnotationClickHandler,
+    setKeyInterceptor: input.setKeyInterceptor,
   }
 }

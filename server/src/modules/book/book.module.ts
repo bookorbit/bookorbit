@@ -46,6 +46,8 @@ import { BookAuthorSortKeyBackfillService } from './book-author-sort-key-backfil
 import { BookSortTitleBackfillService } from './book-sort-title-backfill.service';
 import { EpubMediaOverlayBackfillService } from './epub-media-overlay-backfill.service';
 import { JumpBucketsCache } from './jump-buckets-cache.service';
+import { NarrationTimingsController } from './narration-timings/narration-timings.controller';
+import { NarrationTimingsService } from './narration-timings/narration-timings.service';
 import { ReadingAttemptController } from './reading-attempt.controller';
 import { ReadingProgressController } from './reading-progress.controller';
 import { ReadingProgressService } from './reading-progress.service';
@@ -75,7 +77,7 @@ import { ReadingProgressService } from './reading-progress.service';
     ReadAloudAlignmentModule,
     UserPreferencesModule,
   ],
-  controllers: [BookController, ReadingAttemptController, ReadingProgressController],
+  controllers: [BookController, NarrationTimingsController, ReadingAttemptController, ReadingProgressController],
   providers: [
     BookService,
     BookRefreshMetadataBulkHandler,
@@ -93,6 +95,7 @@ import { ReadingProgressService } from './reading-progress.service';
     BookSortBuilder,
     BookQueryBuilder,
     JumpBucketsCache,
+    NarrationTimingsService,
     BookAuthorSortKeyBackfillService,
     BookSortTitleBackfillService,
     EpubMediaOverlayBackfillService,

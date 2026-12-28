@@ -1390,12 +1390,12 @@ describe('DetailsTab cover surface', () => {
         expect(wrapper.get('[data-test="read-aloud-sync"]').text()).toContain('changed after they were matched')
       })
 
-      it('offers progress sync, not a read-aloud, where the library takes no new file', async () => {
+      it('offers a read-aloud without a new file where the library takes none', async () => {
         answerCapability({ ...canCreate, eligible: false, reason: 'library_read_only', syncOnly: { eligible: true, reason: null } })
         const wrapper = mountDetails(makeBook({ files: [epub, m4b] }))
         await flushPromises()
         expect(wrapper.getComponent(ReadAloudInviteChip).props('syncOnly')).toBe(true)
-        expect(wrapper.get('[data-test="read-aloud-sync-create"]').text()).toBe('Set up progress sync')
+        expect(wrapper.get('[data-test="read-aloud-sync-create"]').text()).toBe('Set up read-aloud')
         expect(wrapper.get('[data-test="read-aloud-sync"]').text()).toContain('Nothing links the audiobook and the text yet.')
       })
     })

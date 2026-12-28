@@ -176,8 +176,8 @@ describe('eventText', () => {
     const read = (code: string) => eventText(event({ code }), t, te, true).text
     expect([read('publish_requested'), read('alignment_saved'), read('published')]).toEqual([
       'Saving the timings',
-      'Saved the timings for progress sync',
-      'Progress sync is ready',
+      'Saved the timings',
+      'The timings are ready',
     ])
     expect(eventText(event({ code: 'published' }), t, te).text).toBe('Added to the book')
   })
@@ -215,11 +215,11 @@ describe('readAloudNotificationCopy', () => {
   })
 
   it.each([
-    ['read_aloud_ready', 'Progress sync ready: Dune', null],
-    ['read_aloud_needs_review', 'Progress sync needs review: Dune', t('notifications.readAloud.syncOnly.needsReviewMessage')],
-    ['read_aloud_failed', 'Progress sync failed: Dune', "The timings couldn't be saved."],
-    ['read_aloud_review_expiring', 'Progress sync review expires soon: Dune', t('notifications.readAloud.syncOnly.reviewExpiringMessage')],
-  ])('phrases %s for a job that only set up progress sync', (type, title, message) => {
+    ['read_aloud_ready', 'Read-aloud ready: Dune', null],
+    ['read_aloud_needs_review', 'Read-aloud needs review: Dune', t('notifications.readAloud.syncOnly.needsReviewMessage')],
+    ['read_aloud_failed', 'Read-aloud failed: Dune', "The timings couldn't be saved."],
+    ['read_aloud_review_expiring', 'Read-aloud review expires soon: Dune', t('notifications.readAloud.syncOnly.reviewExpiringMessage')],
+  ])('phrases %s for a read-aloud without a new file', (type, title, message) => {
     const meta = { bookTitle: 'Dune', errorCode: 'publication_failed', output: 'sync_only' }
     expect(readAloudNotificationCopy(stored(type, meta), t, te)).toEqual({ title, message })
   })

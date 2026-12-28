@@ -6,6 +6,7 @@ import type { EpubMediaOverlayPlaylist, EpubMediaOverlayPlaylistItem } from '@bo
 import { audiobookLayout } from '../../common/utils/audiobook-chapters.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { PositionConverterService, type TextPoint } from '../position-converter/position-converter.service';
+import { alignedAudioIndex, trackIndexOfAligned } from '../read-aloud-alignment/aligned-audio';
 import { type AlignmentFile, type BookAlignment, ReadAloudAlignmentService } from '../read-aloud-alignment/read-aloud-alignment.service';
 import { buildEpubMediaOverlayPlaylistFromFile } from '../reader/epub/epub-media-overlay';
 import {
@@ -401,7 +402,7 @@ export class AudiobookEbookProgressSyncService {
       .filter((file) => file.format?.toLowerCase() === 'epub')
       .toSorted((a, b) => Number(b.id === syncFiles.primaryFileId) - Number(a.id === syncFiles.primaryFileId));
     for (const alignment of await this.currentAlignments(params.bookId, syncFiles)) {
-      const audio = this.alignedAudioIndex(alignment, layout, params.currentFileId);
+      const audio = alignedAudioIndex(alignment, layout, params.currentFileId);
       const timeline = audio < 0 ? null : await this.alignments.timelineOf(alignment);
       const spoken = timeline?.textAt(audio, Math.max(0, params.positionSeconds));
       if (!timeline || !spoken?.point) continue;
@@ -458,16 +459,8 @@ export class AudiobookEbookProgressSyncService {
     return alignments.filter((alignment) => alignment.current);
   }
 
-  /** Which aligned file a listener's file is: itself, or the one aligned file of the same recording in another format. */
-  private alignedAudioIndex(alignment: BookAlignment, layout: AudioLayout, fileId: number): number {
-    const own = alignment.audio.findIndex((file) => file.audioFileId === fileId);
-    if (own >= 0) return own;
-    return this.isAlignedInAnotherFormat(alignment, layout) && layout.files.some((file) => file.id === fileId) ? 0 : -1;
-  }
-
   private alignedAudioPosition(alignment: BookAlignment, layout: AudioLayout, audio: number, seconds: number): AudioPosition | null {
-    const alignedFileId = alignment.audio[audio]?.audioFileId;
-    const index = this.isAlignedInAnotherFormat(alignment, layout) ? 0 : layout.tracks.findIndex((file) => file.id === alignedFileId);
+    const index = trackIndexOfAligned(alignment, layout, audio);
     const file = layout.tracks[index];
     const totalSeconds = this.computeAudioTotalSeconds(layout.tracks);
     const absoluteSeconds = file ? this.computeAudioAbsoluteSeconds(layout.tracks, index, seconds) : null;
@@ -477,10 +470,6 @@ export class AudiobookEbookProgressSyncService {
       positionSeconds: Math.min(seconds, file.durationSeconds ?? seconds),
       percentage: this.clampPercentage((absoluteSeconds / totalSeconds) * 100),
     };
-  }
-
-  private isAlignedInAnotherFormat(alignment: BookAlignment, layout: AudioLayout): boolean {
-    return layout.preferred !== null && alignment.audio.length === 1 && layout.files.some((file) => file.id === alignment.audio[0]!.audioFileId);
   }
 
   /** A place in the text as this EPUB's own position, with the narration marker a read-along copy opens at. */

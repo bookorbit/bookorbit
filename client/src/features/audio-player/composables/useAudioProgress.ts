@@ -10,6 +10,8 @@ export interface AudioProgressOptions {
   manifestRevision: MaybeRef<string>
   assets?: MaybeRef<Pick<AudiobookManifestAsset, 'assetId' | 'durationMs'>[]>
   onManifestStale?: () => void
+  /** Told when the server took a position, with the time it did so by its own clock. */
+  onSaved?: (serverTime: number) => void
 }
 
 interface PendingWrite {
@@ -133,6 +135,8 @@ export function useAudioProgress(bookId: number, options: AudioProgressOptions) 
       if (res.ok) {
         applyState(await res.json())
         settle(write)
+        const serverTime = Date.parse(res.headers?.get('Date') ?? '')
+        if (Number.isFinite(serverTime)) options.onSaved?.(serverTime)
       } else if (res.status === 409) {
         const current = await api(url)
         if (!current.ok) return

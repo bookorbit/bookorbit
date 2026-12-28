@@ -198,7 +198,7 @@ const canSubmit = computed(
     isOutputAvailable(props.capability, output.value) &&
     language.value.length > 0 &&
     !props.busy &&
-    (syncOnly.value || !canSaveHighlighting.value || props.initial !== null || preferences.loaded.value),
+    (!canSaveHighlighting.value || props.initial !== null || preferences.loaded.value),
 )
 
 function isSupportedLanguage(code: string): boolean {
@@ -376,7 +376,8 @@ function handleSubmit(): void {
     epubFileId: epubFileId.value,
     audioFileIds: includedTrackIds.value,
     language: language.value,
-    ...(syncOnly.value ? { output: output.value } : { granularity: granularity.value }),
+    granularity: granularity.value,
+    ...(syncOnly.value ? { output: output.value } : {}),
   }
   if (!syncOnly.value && canReplace.value && existingChoice.value !== 'keep') input.replaceFileId = existingChoice.value
   emit('create', input)
@@ -632,7 +633,7 @@ function handleSubmit(): void {
           </div>
 
           <!-- Highlighting -->
-          <fieldset v-if="!syncOnly">
+          <fieldset>
             <legend class="text-sm font-semibold text-foreground">{{ t('book.detail.files.readAloud.dialog.granularity') }}</legend>
             <div class="mt-2 grid gap-1.5">
               <label class="flex cursor-pointer items-start gap-3 rounded-md px-1 py-1">
@@ -667,7 +668,9 @@ function handleSubmit(): void {
                       {{ t('book.detail.files.readAloud.dialog.experimental') }}
                     </span>
                   </span>
-                  <span class="mt-0.5 block text-xs text-muted-foreground">{{ t('book.detail.files.readAloud.dialog.wordHint') }}</span>
+                  <span class="mt-0.5 block text-xs text-muted-foreground">{{
+                    syncOnly ? t('book.detail.files.readAloud.dialog.wordHintNoFile') : t('book.detail.files.readAloud.dialog.wordHint')
+                  }}</span>
                 </span>
               </label>
             </div>

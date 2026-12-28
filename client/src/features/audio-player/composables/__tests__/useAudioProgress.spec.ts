@@ -35,12 +35,14 @@ function puts() {
 function setup() {
   const manifestRevision = ref(REVISION_A)
   const onManifestStale = vi.fn<() => void>()
+  const onSaved = vi.fn<(serverTime: number) => void>()
   const progress = useAudioProgress(1, {
     manifestRevision,
     assets: [{ assetId: ASSET_ID, durationMs: 20_000 }],
     onManifestStale,
+    onSaved,
   })
-  return { progress, manifestRevision, onManifestStale }
+  return { progress, manifestRevision, onManifestStale, onSaved }
 }
 
 describe('useAudioProgress', () => {
@@ -85,6 +87,18 @@ describe('useAudioProgress', () => {
 
     expect(puts()).toEqual([expect.objectContaining({ positionMs: 20_000, capturedAt: '2026-09-01T10:00:00.000Z', baseRevision: 0 })])
     expect(progress.revision.value).toBe(1)
+  })
+
+  it('tells when the server took a position, by the clock of the server', async () => {
+    const headers = new Headers({ Date: 'Tue, 01 Sep 2026 09:58:00 GMT' })
+    apiMock.mockResolvedValueOnce(response(503)).mockResolvedValue({ ...response(200, serverState()), headers })
+    const { progress, onSaved } = setup()
+
+    progress.update(ASSET_ID, 5)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(onSaved).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith(Date.parse('2026-09-01T09:58:00.000Z'))
   })
 
   it('retries a network failure with the same operationId and capturedAt', async () => {

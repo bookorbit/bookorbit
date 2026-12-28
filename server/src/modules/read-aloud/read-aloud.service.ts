@@ -301,8 +301,7 @@ export class ReadAloudService {
       epubFileId,
       audioFileIds,
       language: locale.toString(),
-      // Progress sync works by the sentence, so word timings would only slow the job down.
-      granularity: addsFile ? (dto.granularity ?? 'sentence') : 'sentence',
+      granularity: dto.granularity ?? 'sentence',
       sourceBytes: selectedIds.reduce((total, id) => total + (byId.get(id)?.sizeBytes ?? 0), 0),
       replaceFileId,
       output,

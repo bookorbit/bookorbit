@@ -1,3 +1,5 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
 import { Injectable } from '@nestjs/common';
 
 import { chapterIndexFromSpineStep, compareCfi, findElementById, parseCfi } from './cfi.utils';
@@ -13,6 +15,7 @@ import {
   cfiRangeToXPointer,
   collapsedPointToCfi,
   collapsedPointToXPointer,
+  collapsedRangeToCfi,
   xpointerPointToCollapsed,
   xpointerPointToCfi,
   xpointerRangeToCfi,
@@ -21,6 +24,8 @@ import { parseXPointer } from './xpointer.utils';
 
 /** How far back `textBefore` looks for chapters, so a book of very short files is not read whole. */
 const TEXT_BEFORE_MAX_SPINE_ITEMS = 12;
+/** How many ranges are placed before other requests get a turn: a chapter timed by the word holds thousands. */
+const RANGES_PER_TURN = 500;
 
 export interface XPointerToCfiParams {
   bookFileId: number;
@@ -70,6 +75,12 @@ export interface ChapterRef {
   href: string;
   chapterIndex: number;
   textHash: string;
+}
+
+/** A stretch of a chapter's text in code points, `end` excluded. */
+export interface TextRange {
+  start: number;
+  end: number;
 }
 
 /** A place in a book's text, `cp` code points into the chapter. */
@@ -254,6 +265,21 @@ export class PositionConverterService {
     const cp = clampToChapter(chapter.doc, params.point.cp);
     const cfi = collapsedPointToCfi(chapter.doc, chapter.chapterIndex, cp);
     return cfi ? { cfi, koreaderProgress: collapsedPointToXPointer(chapter.doc, chapter.chapterIndex, cp) } : null;
+  }
+
+  /**
+   * Many stretches of one chapter as this file's own CFI ranges, in the order given. Null for a
+   * stretch that holds no text, and for the whole when this file does not hold the chapter word for word.
+   */
+  async textRangesToCfis(params: { bookFileId: number; chapter: ChapterRef; ranges: readonly TextRange[] }): Promise<(string | null)[] | null> {
+    const chapter = await this.findChapter(params.bookFileId, params.chapter);
+    if (!chapter) return null;
+    const cfis: (string | null)[] = [];
+    for (const [index, { start, end }] of params.ranges.entries()) {
+      if (index > 0 && index % RANGES_PER_TURN === 0) await nextTurn();
+      cfis.push(end > start ? collapsedRangeToCfi(chapter.doc, chapter.chapterIndex, start, end) : null);
+    }
+    return cfis;
   }
 
   /** Where in this file's spine the chapter is, or null when the file does not hold it word for word. */

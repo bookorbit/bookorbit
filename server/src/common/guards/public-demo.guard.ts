@@ -133,6 +133,8 @@ export const PUBLIC_DEMO_READ_ROUTES: ReadonlySet<string> = new Set([
   'GET djvu/files/:fileId/pages',
   'GET djvu/files/:fileId/pages/:pageIndex',
   'GET djvu/files/:fileId/pages/:pageIndex/text',
+  'GET books/:id/narration-timings',
+  'GET books/:id/narration-timings/:sectionIndex',
   'GET audiobooks/:bookId/manifest',
   'GET audiobooks/:bookId/assets/:assetId/content',
   'GET reader/defaults',

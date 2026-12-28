@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { formatNumber } from '@/i18n/formatters'
 import { useAudiobookPlayer } from '../composables/useAudiobookPlayer'
 import { useAudiobookUpNext } from '../composables/useAudiobookUpNext'
+import { useTtsMiniPlayerUi } from '@/features/tts/composables/useTtsMiniPlayerUi'
 import { useJumpUndoToast } from '../composables/useJumpUndoToast'
 import { setNowPlayingClearance } from '../composables/useNowPlayingSlot'
 import { formatClock } from '../lib/timeline'
@@ -24,11 +25,17 @@ const { t } = useI18n()
 const router = useRouter()
 const player = useAudiobookPlayer()
 const upNext = useAudiobookUpNext()
+const { isReaderFooterVisible } = useTtsMiniPlayerUi()
 const root = ref<HTMLElement | null>(null)
 const coverFailed = ref(false)
 let observer: ResizeObserver | null = null
 
 const session = computed(() => player.session.value)
+const placement = computed(() => {
+  if (!props.floating) return 'w-full'
+  const above = isReaderFooterVisible.value ? 'bottom-[calc(1rem+2.5rem)] sm:bottom-[calc(1rem+2.75rem)]' : 'bottom-4'
+  return `fixed left-1/2 z-50 w-[min(480px,calc(100vw-16px))] -translate-x-1/2 transition-[bottom] duration-300 motion-reduce:transition-none ${above}`
+})
 const visible = computed(() => session.value !== null && player.status.value !== 'idle')
 const title = computed(() => session.value?.title || t('audioPlayer.untitled'))
 const subtitle = computed(() => {
@@ -83,7 +90,7 @@ watch(
     coverFailed.value = false
   },
 )
-watch(visible, () => void nextTick(measure))
+watch([visible, placement], () => void nextTick(measure))
 watch(root, (element) => {
   observer?.disconnect()
   if (element && typeof ResizeObserver !== 'undefined') {
@@ -107,14 +114,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Transition name="dock">
+  <Transition name="dock" @after-enter="measure">
     <div
       v-if="visible"
       ref="root"
       role="region"
       :aria-label="t('audioPlayer.dock.label')"
       data-testid="audiobook-dock"
-      :class="props.floating ? 'fixed bottom-4 left-1/2 z-50 w-[min(480px,calc(100vw-16px))] -translate-x-1/2' : 'w-full'"
+      :class="placement"
+      @transitionend.self="measure"
     >
       <div v-if="!props.floating" class="hidden h-20 items-center gap-4 rounded-[10px] border border-border bg-card px-4 shadow-xl md:flex lg:gap-5">
         <button
@@ -243,6 +251,21 @@ onBeforeUnmount(() => {
           <Play v-else class="ms-0.5 size-4 fill-current" aria-hidden="true" />
         </button>
         <SkipButton direction="forward" :seconds="player.skipForwardSeconds.value" size="md" @press="handleSkipForward" />
+        <template v-if="props.floating">
+          <div class="hidden shrink-0 items-center gap-0.5 sm:flex">
+            <SpeedControl variant="compact" />
+            <SleepControl variant="icon" />
+          </div>
+          <button
+            type="button"
+            :aria-label="t('audioPlayer.settings.closePlayer')"
+            :title="t('audioPlayer.settings.closePlayer')"
+            class="inline-flex size-[34px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            @click="handleClose"
+          >
+            <X class="size-[18px]" aria-hidden="true" />
+          </button>
+        </template>
       </div>
     </div>
   </Transition>

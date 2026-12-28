@@ -34,8 +34,7 @@ const confirming = computed(() => props.selection && !run.value)
 const preparing = computed(() => run.value?.status === 'queued' || run.value?.status === 'running')
 const queueLabel = computed(() => {
   if (submitting.value) return 'book.generation.submitting'
-  if (!isReadAloud.value) return 'book.generation.queueStoryGuide'
-  return syncOnly.value ? 'book.generation.queueSyncOnly' : 'book.generation.queueReadAloud'
+  return isReadAloud.value ? 'book.generation.queueReadAloud' : 'book.generation.queueStoryGuide'
 })
 const ready = computed(() => !isReadAloud.value || preferences.loaded.value)
 const fallback = computed(() => READ_ALOUD_LANGUAGES.find((code) => code === preferences.defaultLanguage.value))
@@ -95,7 +94,8 @@ function handleQueue() {
       ? {
           language: language.value || undefined,
           fallbackLanguage: fallback.value ?? null,
-          ...(syncOnly.value ? { output: output.value } : { granularity: granularity.value }),
+          granularity: granularity.value,
+          ...(syncOnly.value ? { output: output.value } : {}),
         }
       : {},
   )
@@ -156,7 +156,7 @@ function issueText(reason: string): string {
                   {{ fallback ? t('book.generation.fallback', { language: formatLanguageName(fallback) }) : t('book.generation.noFallback') }}
                 </p>
               </div>
-              <div v-if="!syncOnly" class="grid gap-1.5">
+              <div class="grid gap-1.5">
                 <label :for="`${id}-highlighting`" class="font-medium text-foreground">{{
                   t('book.detail.files.readAloud.dialog.granularity')
                 }}</label>

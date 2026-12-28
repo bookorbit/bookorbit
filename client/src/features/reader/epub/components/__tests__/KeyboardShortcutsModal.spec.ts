@@ -28,6 +28,16 @@ describe('KeyboardShortcutsModal', () => {
     expect(text).toContain('Previous/next page')
   })
 
+  it('lists the voice keys only for a book whose audiobook it can follow', () => {
+    const without = mount(KeyboardShortcutsModal, { global: globalStubs })
+    expect(without.text()).not.toContain('Previous/next sentence')
+
+    const text = mount(KeyboardShortcutsModal, { props: { followAlong: true }, global: globalStubs }).text()
+    expect(text).toContain('Play/pause')
+    expect(text).toContain('Previous/next sentence')
+    expect(text).toContain('Slower/faster')
+  })
+
   it('renders the title', () => {
     const wrapper = mount(KeyboardShortcutsModal, { global: globalStubs })
     expect(wrapper.text()).toContain('Keyboard Shortcuts')

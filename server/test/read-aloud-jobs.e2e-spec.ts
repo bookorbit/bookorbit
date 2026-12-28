@@ -8,6 +8,8 @@ import {
   type BookGenerationRun,
   type JobActionResponse,
   type JobList,
+  type NarrationChapterTimings,
+  type NarrationTimings,
   type ReadAloudCapability,
   type ReadAloudJob,
   type ReadAloudJobEventsResponse,
@@ -606,6 +608,8 @@ describe('Read-aloud jobs (e2e)', { timeout: 240_000 }, () => {
       (await call<{ cfi: string | null; percentage: number } | null>(user, 'GET', `/books/files/${book.epubFileId}/progress`)).body;
     const audioPlace = async (user: TestUserSession, book: SplitBook) =>
       (await call<{ currentFileId: number; positionSeconds: number } | null>(user, 'GET', `/books/${book.bookId}/audio-progress`)).body;
+    const timings = async (user: TestUserSession, book: SplitBook) =>
+      (await call<NarrationTimings>(user, 'GET', `/books/${book.bookId}/narration-timings?fileId=${book.epubFileId}`)).body;
     const syncStatus = async (user: TestUserSession, book: SplitBook) =>
       (await call<ReadAloudProgressSync>(user, 'GET', `/books/${book.bookId}/read-aloud-sync`)).body;
 
@@ -642,7 +646,7 @@ describe('Read-aloud jobs (e2e)', { timeout: 240_000 }, () => {
       expect((await call(owner, 'POST', jobs, { language: 'en', output: 'subtitles' })).status).toBe(400);
       const created = await call<ReadAloudJob>(owner, 'POST', jobs, { language: 'en', granularity: 'word', output: 'sync_only' });
       expect(created.status).toBe(201);
-      expect(created.body.input).toMatchObject({ output: 'sync_only', granularity: 'sentence', audioFileIds: book.audio });
+      expect(created.body.input).toMatchObject({ output: 'sync_only', granularity: 'word', audioFileIds: book.audio });
 
       const done = await waitForJob(created.body.id, (job) => job.status === 'completed');
       expect(done.outputFileId).toBeNull();
@@ -660,6 +664,24 @@ describe('Read-aloud jobs (e2e)', { timeout: 240_000 }, () => {
       });
       expect(await syncStatus(owner, book)).toMatchObject({ state: 'enabled', source: 'alignment', overlayFileId: null });
 
+      expect(await timings(owner, book)).toEqual({
+        status: 'ready',
+        syncsProgress: true,
+        spans: [
+          { sectionIndex: 1, startMs: 0, endMs: 10_000, hasText: true },
+          { sectionIndex: 2, startMs: 30_000, endMs: 40_000, hasText: true },
+          { sectionIndex: 3, startMs: 40_000, endMs: 50_000, hasText: true },
+        ],
+      });
+      const chapterUrl = `/books/${book.bookId}/narration-timings/3?fileId=${book.epubFileId}`;
+      const chapter = await call<NarrationChapterTimings>(owner, 'GET', chapterUrl);
+      expect(chapter.body).toEqual({
+        sectionIndex: 3,
+        cfis: [expect.stringMatching(/^epubcfi\(\/6\/8!/)],
+        startsMs: [40_000],
+        endsMs: [50_000],
+      });
+
       await listen(owner, book, 1, 12);
       await waitForCondition(async () => {
         const place = await ebookPlace(owner, book);
@@ -676,6 +698,7 @@ describe('Read-aloud jobs (e2e)', { timeout: 240_000 }, () => {
       expect((await audioPlace(other, book))?.currentFileId).toBeUndefined();
       expect((await call(other, 'PATCH', `/books/${book.bookId}/read-aloud-sync`, { mode: 'disabled' })).status).toBe(200);
       expect(await syncStatus(other, book)).toMatchObject({ state: 'disabled', source: 'alignment' });
+      expect(await timings(other, book)).toMatchObject({ status: 'ready', syncsProgress: false });
       expect(await syncStatus(owner, book)).toMatchObject({ state: 'enabled' });
     });
 
@@ -693,6 +716,7 @@ describe('Read-aloud jobs (e2e)', { timeout: 240_000 }, () => {
 
       await rewriteFile(book.audio[1]!, 'external_change');
       expect(await syncStatus(owner, book)).toMatchObject({ state: 'unavailable', unavailableReason: 'source_changed', source: 'alignment' });
+      expect(await timings(owner, book)).toEqual({ status: 'outdated' });
       const stale = await ebookPlace(owner, book);
       await listen(owner, book, 0, 1);
       await readTo(other, book, 3);

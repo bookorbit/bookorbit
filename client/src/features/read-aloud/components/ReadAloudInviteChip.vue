@@ -22,6 +22,6 @@ function handleClick() {
     @click="handleClick"
   >
     <ReadAloudSparkles class="size-3 text-primary" />
-    {{ syncOnly ? t('book.detail.details.readAloudInvite.syncOnlyChip') : t('book.detail.details.readAloudInvite.chip') }}
+    {{ t('book.detail.details.readAloudInvite.chip') }}
   </button>
 </template>

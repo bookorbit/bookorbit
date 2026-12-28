@@ -315,6 +315,18 @@ export class ChapterTextIndex {
     return null;
   }
 
+  /** Last text run inside the element (any depth). */
+  lastRunWithin(element: CfiNode): TextRun | null {
+    if (isTextNode(element)) {
+      return this.runInfoByNode.get(element)?.run ?? null;
+    }
+    for (const child of (element.children ?? []).toReversed()) {
+      const found = this.lastRunWithin(child);
+      if (found) return found;
+    }
+    return null;
+  }
+
   runOfTextNode(node: CfiNode): TextRun | null {
     return this.runInfoByNode.get(node)?.run ?? null;
   }

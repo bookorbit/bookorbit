@@ -72,6 +72,7 @@ export * from "./library-statistics";
 export * from "./user-list";
 export * from "./user-statistics";
 export * from "./migration";
+export * from "./narration-timings";
 export * from "./notification";
 export * from "./app-info";
 export * from "./release-notes";

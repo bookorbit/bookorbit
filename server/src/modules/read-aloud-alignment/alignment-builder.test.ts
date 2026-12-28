@@ -60,6 +60,7 @@ describe('buildAlignment', () => {
         chapterIndex: 1,
         textHash: expect.stringMatching(/^[0-9a-f]{32}$/),
         starts: [0, 12],
+        ends: [11, 21],
         audio: [0, 0],
         begins: [2000, 101_250],
         durations: [3500, 2750],
@@ -69,6 +70,7 @@ describe('buildAlignment', () => {
         chapterIndex: 2,
         textHash: expect.stringMatching(/^[0-9a-f]{32}$/),
         starts: [0],
+        ends: [11],
         audio: [1],
         begins: [0],
         durations: [3000],
@@ -80,7 +82,26 @@ describe('buildAlignment', () => {
     const path = await aligned('reworded.epub', [{ ...ONE, body: ONE.body.replace('One ends', 'It ends') }, TWO]);
     const [one, two] = await build(path);
     expect(one).toMatchObject({ textHash: null, starts: [], begins: [2000, 101_250] });
+    expect(one).not.toHaveProperty('ends');
     expect(two).toMatchObject({ starts: [0] });
+  });
+
+  it('keeps which word opens each sentence of a chapter timed by the word', async () => {
+    const path = await aligned('words.epub', [
+      {
+        file: 'one.xhtml',
+        body:
+          '<p><span id="one-s1"><span id="one-s1-w1">One</span> <span id="one-s1-w2">starts</span>.</span> ' +
+          '<span id="one-s2"><span id="one-s2-w1">One</span> <span id="one-s2-w2">ends</span>.</span></p>',
+        clips: ['one-s1-w1', 'one-s1-w2', 'one-s2-w1', 'one-s2-w2'].map((id, index) => ({
+          id,
+          track: '00001-00001.mp4',
+          begin: index,
+          end: index + 1,
+        })),
+      },
+    ]);
+    await expect(build(path)).resolves.toMatchObject([{ starts: [0, 4, 12, 16], ends: [3, 10, 15, 20], sentences: [0, 2] }]);
   });
 
   it('refuses timings on audio the job never had', async () => {

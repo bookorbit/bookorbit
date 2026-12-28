@@ -7,8 +7,12 @@ import type { CfiNode } from '../position-converter/cfi.utils';
 import { chapterTextHash, namesakeIndex } from '../position-converter/chapter-match';
 import { loadChapterFromZip, readEpubSpine } from '../position-converter/epub-dom.service';
 import type { ChapterDocument } from '../position-converter/position-converter.core';
+import type { TextRange } from '../position-converter/position-converter.service';
 import { buildEpubMediaOverlayPlaylistFromFile } from '../reader/epub/epub-media-overlay';
 import type { AlignmentChapter } from './alignment-timeline';
+
+/** The aligner numbers a word inside its sentence, so what is left of the id without it names the sentence. */
+const WORD_SUFFIX = /-w\d+$/;
 
 /**
  * Turns the EPUB a read-aloud job made into timings on the plain EPUB it was made from. The job's
@@ -40,44 +44,68 @@ export async function buildAlignment(params: {
     const href = spine.hrefs[chapterIndex]!;
     const [aligned, plain] = await Promise.all([loadChapterFromZip(alignedZip, alignedHref), loadChapterFromZip(zip, href)]);
     const sameText = aligned !== null && plain !== null && chapterTextHash(aligned) === chapterTextHash(plain);
-    const starts = sameText ? sentenceStarts(aligned) : null;
+    const places = sameText ? textPlaces(aligned) : null;
 
     const chapter: AlignmentChapter = {
       href,
       chapterIndex,
       textHash: sameText ? chapterTextHash(plain) : null,
       starts: [],
+      ...(sameText ? { ends: [] } : {}),
       audio: [],
       begins: [],
       durations: [],
     };
+    const sentences = new SentenceStarts();
     for (const item of playlist.items) {
       if (item.sectionIndex !== section.index || !item.durationSeconds) continue;
       const track = tracks.get(posix.basename(item.audioHref));
       if (!track || track.audio < 0) throw new Error('The alignment names audio the job was not given');
-      const start = starts && item.textFragment ? starts.get(item.textFragment) : undefined;
-      if (starts && start === undefined) continue;
-      if (start !== undefined) chapter.starts.push(start);
+      const place = places && item.textFragment ? places.get(item.textFragment) : undefined;
+      if (places && place === undefined) continue;
+      if (place) {
+        sentences.add(item.textFragment!, chapter.starts.length);
+        chapter.starts.push(place.start);
+        chapter.ends!.push(place.end);
+      }
       chapter.audio.push(track.audio);
       chapter.begins.push(Math.round((track.start + item.clipBeginSeconds) * 1000));
       chapter.durations.push(Math.round(item.durationSeconds * 1000));
     }
+    if (sentences.byWord) chapter.sentences = sentences.starts;
     if (chapter.begins.length > 0) chapters.push(chapter);
   }
   return chapters;
 }
 
-/** Where the text of every element with an id starts, read once: a chapter can hold thousands of sentences. */
-function sentenceStarts(doc: ChapterDocument): Map<string, number> {
-  const starts = new Map<string, number>();
+/** Notes which entry opens each sentence, for a chapter timed by the word. */
+class SentenceStarts {
+  readonly starts: number[] = [];
+  byWord = false;
+  private current: string | null = null;
+
+  add(fragment: string, index: number): void {
+    const sentence = fragment.replace(WORD_SUFFIX, '');
+    this.byWord ||= sentence !== fragment;
+    if (sentence === this.current) return;
+    this.current = sentence;
+    this.starts.push(index);
+  }
+}
+
+/** Where the text of every element with an id starts and ends, read once: a chapter can hold thousands of sentences. */
+function textPlaces(doc: ChapterDocument): Map<string, TextRange> {
+  const places = new Map<string, TextRange>();
   const pending: CfiNode[] = [doc.root];
   for (let node = pending.pop(); node; node = pending.pop()) {
     const id = node.attribs?.id;
-    if (id !== undefined && !starts.has(id)) {
-      const run = doc.index.firstRunWithin(node);
-      if (run && run.collapsedLength > 0) starts.set(id, run.collapsedStart);
+    if (id !== undefined && !places.has(id)) {
+      const first = doc.index.firstRunWithin(node);
+      const last = doc.index.lastRunWithin(node);
+      const end = last ? last.collapsedStart + last.collapsedLength : 0;
+      if (first && end > first.collapsedStart) places.set(id, { start: first.collapsedStart, end });
     }
     for (const child of (node.children ?? []).toReversed()) pending.push(child);
   }
-  return starts;
+  return places;
 }

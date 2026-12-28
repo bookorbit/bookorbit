@@ -55,7 +55,7 @@ async function handleCreate(input: CreateReadAloudJobRequest) {
   error.value = null
   const result = await create(input)
   if (result.ok) {
-    toast.success(t(input.output === 'sync_only' ? 'book.generation.singleSyncOnlyQueued' : 'book.generation.singleReadAloudQueued'))
+    toast.success(t('book.generation.singleReadAloudQueued'))
     emit('close')
   } else {
     error.value = result.errorKey

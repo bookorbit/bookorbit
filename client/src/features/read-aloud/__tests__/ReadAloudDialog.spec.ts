@@ -300,7 +300,7 @@ describe('ReadAloudDialog', () => {
         .setValue()
     const readOnly = { eligible: false, reason: 'library_read_only' as const, syncOnly: { eligible: true, reason: null } }
 
-    it('makes a read-aloud EPUB unless progress sync alone is picked, which adds and replaces nothing', async () => {
+    it('makes a read-aloud EPUB unless the one without a new file is picked, which adds and replaces nothing', async () => {
       const existing = { fileId: 300, filename: 'a.epub', sizeBytes: 1, generatedByJobId: 'job' }
       const dialog = mountDialog({ capability: makeCapability({ existingReadAlongs: [existing] }) })
       await flushPromises()
@@ -312,14 +312,16 @@ describe('ReadAloudDialog', () => {
       expect(dialog.text()).toContain('Estimated size')
 
       await choose(dialog, 'sync_only')
-      expect(dialog.text()).not.toContain(t('book.detail.files.readAloud.dialog.granularity'))
+      expect(dialog.text()).toContain('Highlights each word. Takes longer.')
       expect(dialog.text()).not.toContain('This book already has a read-aloud')
       expect(dialog.text()).not.toContain('Estimated size')
       await buttonByText(dialog, t('book.detail.files.readAloud.dialog.start')).trigger('click')
-      expect(dialog.emitted('create')!.at(-1)).toEqual([{ epubFileId: 101, audioFileIds: [102, 103, 104], language: 'en', output: 'sync_only' }])
+      expect(dialog.emitted('create')!.at(-1)).toEqual([
+        { epubFileId: 101, audioFileIds: [102, 103, 104], language: 'en', granularity: 'sentence', output: 'sync_only' },
+      ])
     })
 
-    it('offers only progress sync where the library takes no new file, and says why', async () => {
+    it('offers only the one without a new file where the library takes no new file, and says why', async () => {
       const dialog = mountDialog({ capability: makeCapability(readOnly) })
       await flushPromises()
       const [readAlong, syncOnly] = outputs(dialog)
@@ -330,14 +332,14 @@ describe('ReadAloudDialog', () => {
       expect((await submit(dialog)).output).toBe('sync_only')
     })
 
-    it('says when progress sync was already set up', async () => {
+    it('says when timings were already saved', async () => {
       const dialog = mountDialog({ capability: makeCapability({ alignedAt: '2026-11-20T12:00:00.000Z' }) })
       expect(dialog.text()).not.toContain('Already set up')
       await choose(dialog, 'sync_only')
       expect(dialog.text()).toContain('Already set up on Nov 20, 2026.')
     })
 
-    it('starts on progress sync when opened to set it up again', async () => {
+    it('starts on the one without a new file when opened to set it up again', async () => {
       expect((await submit(mountDialog({ defaultOutput: 'sync_only' }))).output).toBe('sync_only')
     })
 

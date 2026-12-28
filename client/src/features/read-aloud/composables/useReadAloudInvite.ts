@@ -5,7 +5,7 @@ import { usePermissions } from '@/features/auth/composables/usePermissions'
 import { resolveReadAloudEntry } from '../lib/read-aloud'
 
 /**
- * Whether a book can be offered a read-aloud, or progress sync alone, right now and has neither yet, for entry points outside
+ * Whether a book can be offered a read-aloud, with or without a new file, right now and has neither yet, for entry points outside
  * the Files tab. One lookup, no live updates: it asks again when the book's files change. A failed
  * or refused lookup simply offers nothing, since the Files tab explains the real state.
  */

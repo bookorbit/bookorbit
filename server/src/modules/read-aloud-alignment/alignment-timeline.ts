@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-import type { ChapterRef, TextPoint } from '../position-converter/position-converter.service';
+import type { TextPoint } from '../position-converter/position-converter.service';
 
 const PAYLOAD_VERSION = 1;
 /** Far above any real book: the longest take about 100,000 sentences, or some 5 MB. */
@@ -17,6 +17,10 @@ export type AlignmentChapter = {
   textHash: string | null;
   /** Code points into the chapter's text where each sentence starts. Empty without a `textHash`. */
   starts: number[];
+  /** Where each one ends, the end excluded. Missing from timings saved before ends were kept. */
+  ends?: number[];
+  /** For timings by the word, the index of the first word of each sentence. Missing when each entry is a sentence. */
+  sentences?: number[];
   /** Which of the aligned audio files each sentence is spoken in, then when and for how long, in milliseconds. */
   audio: number[];
   begins: number[];
@@ -49,8 +53,6 @@ type Spoken<T> = T & { narratedSeconds: number };
 /** Finds the sentence spoken at a moment, or the moment a place in the text is spoken. */
 export class AlignmentTimeline {
   readonly narratedSeconds: number;
-  /** The chapters whose text is known, which is what an EPUB is recognised by. */
-  readonly textChapters: ChapterRef[];
   /** Every sentence, by audio file and then by time. */
   private readonly byAudio: Sentence[] = [];
 
@@ -64,7 +66,6 @@ export class AlignmentTimeline {
     }
     this.narratedSeconds = elapsed;
     this.byAudio.sort((a, b) => this.audioOf(a) - this.audioOf(b) || this.beginOf(a) - this.beginOf(b) || a.narratedBefore - b.narratedBefore);
-    this.textChapters = chapters.flatMap(({ href, chapterIndex, textHash }) => (textHash === null ? [] : [{ href, chapterIndex, textHash }]));
   }
 
   /**

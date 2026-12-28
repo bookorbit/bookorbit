@@ -585,6 +585,32 @@
     "apiKey": "write"
   },
   {
+    "file": "server/src/modules/book/narration-timings/narration-timings.controller.ts",
+    "className": "NarrationTimingsController",
+    "methodName": "getTimings",
+    "httpMethod": "GET",
+    "path": "/books/:id/narration-timings",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
+    "file": "server/src/modules/book/narration-timings/narration-timings.controller.ts",
+    "className": "NarrationTimingsController",
+    "methodName": "getChapter",
+    "httpMethod": "GET",
+    "path": "/books/:id/narration-timings/:sectionIndex",
+    "permissions": [],
+    "libraryAccess": [],
+    "isPublic": false,
+    "allowDefault": false,
+    "useGuards": [],
+    "apiKey": "read"
+  },
+  {
     "file": "server/src/modules/achievement/achievement.controller.ts",
     "className": "AchievementController",
     "methodName": "getHints",

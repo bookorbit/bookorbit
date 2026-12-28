@@ -1,8 +1,8 @@
 import { onBeforeUnmount, onMounted, unref, type MaybeRef } from 'vue'
+import { SPEED_KEY_STEP } from '../lib/player-options'
 import { useAudiobookPlayer } from './useAudiobookPlayer'
 
 const VOLUME_STEP = 0.05
-const SPEED_KEY_STEP = 0.25
 
 interface ShortcutOptions {
   enabled: MaybeRef<boolean>

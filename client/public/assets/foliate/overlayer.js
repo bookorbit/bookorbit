@@ -45,6 +45,8 @@ export class Overlayer {
     // loop in reverse to hit more recently added items first
     for (let i = arr.length - 1; i >= 0; i--) {
       const [key, obj] = arr[i]
+      // BookOrbit: the sentence being read aloud is marked for the eye only, and a click on it belongs to the page.
+      if (obj.options?.passive) continue
       for (const { left, top, right, bottom } of obj.rects) if (top <= y && left <= x && bottom > y && right > x) return [key, obj.range]
     }
     return []

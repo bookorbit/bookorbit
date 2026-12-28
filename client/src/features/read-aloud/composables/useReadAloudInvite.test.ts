@@ -100,7 +100,7 @@ describe('useReadAloudInvite', () => {
     expect(available.value).toBe(true)
   })
 
-  it('invites to progress sync alone where the library takes no new file', async () => {
+  it('invites to a read-aloud without a new file where the library takes no new file', async () => {
     mocks.api.mockResolvedValue(jsonResponse(makeCapability({ eligible: false, reason: 'library_read_only' })))
     const { invite, syncOnly } = setup()
     await flushPromises()

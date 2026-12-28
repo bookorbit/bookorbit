@@ -253,6 +253,11 @@ export const SERVER_FEATURES = [
    * `POST /book-requests/:id/narrator`. Automation then grabs only a release that names them.
    */
   "book-request-narrator",
+  /**
+   * `GET /books/:id/narration-timings` and `/narration-timings/:sectionIndex` say which stretch of a
+   * plain EPUB is spoken when in the book's audiobook, for highlighting the text while it plays.
+   */
+  "narration-timings",
 ] as const;
 
 export type ServerFeature = (typeof SERVER_FEATURES)[number];

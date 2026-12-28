@@ -221,7 +221,7 @@ describe('ReadAloudService.capability', () => {
   });
 });
 
-describe('ReadAloudService.capability for progress sync only', () => {
+describe('ReadAloudService.capability without a new file', () => {
   it.each([
     ['is read-only', { readOnly: true }, 'library_read_only'],
     ['takes no EPUB uploads', { allowedFormats: ['mp3'] }, 'epub_not_allowed'],
@@ -250,15 +250,15 @@ describe('ReadAloudService.capability for progress sync only', () => {
   });
 });
 
-describe('ReadAloudService.create for progress sync only', () => {
+describe('ReadAloudService.create without a new file', () => {
   const create = (t: ReturnType<typeof makeService>, dto: Partial<CreateReadAloudJobDto> = {}, user = OWNER) =>
     t.service.create(12, Object.assign(new CreateReadAloudJobDto(), { output: 'sync_only', ...dto }), user);
 
-  it('starts one in a library a read-along may not be added to, always by the sentence', async () => {
+  it('starts one in a library a read-along may not be added to, timed as asked', async () => {
     const t = makeService({ readOnly: true, allowedFormats: ['mp3'] });
-    await expect(create(t, { granularity: 'word' })).resolves.toMatchObject({ input: { output: 'sync_only', granularity: 'sentence' } });
+    await expect(create(t, { granularity: 'word' })).resolves.toMatchObject({ input: { output: 'sync_only', granularity: 'word' } });
     expect(t.jobs.create).toHaveBeenCalledWith(
-      expect.objectContaining({ replaceFileId: null, input: expect.objectContaining({ output: 'sync_only', granularity: 'sentence' }) }),
+      expect.objectContaining({ replaceFileId: null, input: expect.objectContaining({ output: 'sync_only', granularity: 'word' }) }),
     );
     await expect(t.service.create(12, new CreateReadAloudJobDto(), OWNER)).rejects.toThrow();
   });

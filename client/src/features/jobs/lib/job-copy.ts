@@ -158,7 +158,7 @@ function summaryReasonText(item: Pick<JobListItem, 'type' | 'status' | 'reason' 
   }
 }
 
-/** The kind the server gives a read-aloud job that only sets up progress sync. */
+/** The kind the server gives a read-aloud job that adds no file. */
 const SYNC_ONLY_KIND = 'sync-only'
 
 function readAlongReasonText(item: Pick<JobListItem, 'kind' | 'status' | 'reason' | 'extra'>): string | null {

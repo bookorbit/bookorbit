@@ -7654,7 +7654,6 @@
       "readAloudTitle": "Create read-alouds",
       "storyGuideTitle": "Build story guides",
       "queueReadAloud": "Queue read-alouds",
-      "queueSyncOnly": "Queue progress sync",
       "queueStoryGuide": "Queue story guides",
       "resultsTitle": "Batch results",
       "resultsDescription": "See which books were queued for generation.",
@@ -7680,7 +7679,6 @@
       "checkingReadAloud": "Checking read-aloud availability…",
       "readAloudUnavailable": "Read-aloud creation is unavailable for this book.",
       "singleReadAloudQueued": "Read-aloud queued.",
-      "singleSyncOnlyQueued": "Progress sync queued.",
       "saveHighlighting": "Save highlighting as default",
       "highlightingDefault": "Saved highlighting default",
       "saveHighlightingFailed": "The highlighting default couldn’t be saved.",
@@ -7702,7 +7700,7 @@
       },
       "reasons": {
         "already-read-along": "Already has a read-aloud.",
-        "already-aligned": "Progress sync is already set up.",
+        "already-aligned": "The timings are already saved.",
         "no_audiobook": "No audiobook tracks on this book.",
         "single_file_library": "This library allows only one file per book.",
         "worker_not_configured": "A read-aloud worker hasn’t been configured.",
@@ -8499,8 +8497,7 @@
         "readAloudInvite": {
           "chip": "Read-aloud",
           "title": "Create a read-aloud from this book's EPUB and audiobook",
-          "syncOnlyChip": "Progress sync",
-          "syncOnlyTitle": "Keep one position between this book's EPUB and audiobook"
+          "syncOnlyTitle": "Highlight this book's EPUB while its audiobook plays"
         },
         "finished": "Finished",
         "resetFileProgress": "Reset file progress",
@@ -8530,8 +8527,8 @@
           "loadFailedShort": "Sync check failed",
           "loadFailed": "Could not check read-aloud progress sync.",
           "noneYet": "No read-aloud EPUB yet. Create one to sync positions between the audiobook and the text.",
-          "noneYetSyncOnly": "Nothing links the audiobook and the text yet. Set up progress sync to keep one position between them.",
-          "setUp": "Set up progress sync",
+          "noneYetSyncOnly": "Nothing links the audiobook and the text yet. Set up a read-aloud to keep one position between them and highlight the text as it is spoken.",
+          "setUp": "Set up read-aloud",
           "setUpAgain": "Set up again",
           "enabledDescription": "Audiobook, web reader, Kobo, and KOReader positions stay in sync.",
           "disabledDescription": "Each format keeps its own reading position.",
@@ -9150,8 +9147,8 @@
               "legend": "What to make",
               "readAlong": "Read-aloud EPUB",
               "readAlongHint": "Adds an EPUB that highlights along with the narration. Progress syncs too.",
-              "syncOnly": "Progress sync only",
-              "syncOnlyHint": "Keeps one position between this ebook and the audiobook. No file is added.",
+              "syncOnly": "Read-aloud without a new file",
+              "syncOnlyHint": "Highlights this ebook while its audiobook plays, and keeps one position between them. No file is added.",
               "syncOnlyDone": "Already set up on {date}. Running it again replaces the saved timings."
             },
             "sources": "Sources",
@@ -9194,6 +9191,7 @@
             "sentenceHint": "Highlights one sentence at a time. Recommended.",
             "word": "Word",
             "wordHint": "Highlights each word. Takes longer and makes a larger file.",
+            "wordHintNoFile": "Highlights each word. Takes longer.",
             "experimental": "Experimental",
             "model": "Speech model: {model}",
             "mmsNote": "MMS handles languages without a QuartzNet15x5 model. It is slower, especially on a CPU, and the first MMS job downloads up to 1.2 GB.",
@@ -9262,18 +9260,18 @@
             "warnings": "Warnings",
             "live": "Read-aloud: {status}",
             "syncOnly": {
-              "heading": "Progress sync",
-              "live": "Progress sync: {status}",
-              "progress": "Progress sync setup",
-              "reviewDescription": "{percent} of the text matched the narration. Check the chapters before using it to sync progress.",
-              "reviewDescriptionPlain": "Check the chapters before using it to sync progress.",
-              "completeTitle": "Progress sync ready",
-              "completeWarningsTitle": "Progress sync ready, with warnings",
-              "complete": "The ebook and the audiobook now share one position.",
-              "failedTitle": "Progress sync failed",
+              "heading": "Read-aloud without a new file",
+              "live": "Read-aloud: {status}",
+              "progress": "Read-aloud setup",
+              "reviewDescription": "{percent} of the text matched the narration. Check the chapters before using the timings.",
+              "reviewDescriptionPlain": "Check the chapters before using the timings.",
+              "completeTitle": "Read-aloud ready",
+              "completeWarningsTitle": "Read-aloud ready, with warnings",
+              "complete": "The ebook is now highlighted while the audiobook plays, and the two share one position.",
+              "failedTitle": "Read-aloud failed",
               "discardedTitle": "Timings discarded",
-              "nothingAdded": "Progress sync wasn't set up for this book.",
-              "expiredDescription": "It wasn't reviewed within 14 days, so progress sync wasn't set up."
+              "nothingAdded": "No timings were saved for this book.",
+              "expiredDescription": "The timings weren't reviewed within 14 days, so they weren't saved."
             }
           },
           "stageDetail": {
@@ -9383,7 +9381,7 @@
               "file_added": "Saved as a new file",
               "file_replaced": "Replaced the existing read-aloud",
               "file_already_attached": "The book already had this file",
-              "alignment_saved": "Saved the timings for progress sync",
+              "alignment_saved": "Saved the timings",
               "audio_cover_embedded": "Added the audiobook cover to the file",
               "audio_cover_failed": "The audiobook cover could not be added to the file",
               "replace_target_missing": "The read-aloud to replace was gone, so a new file was added",
@@ -9401,7 +9399,7 @@
               "review_expired": "Discarded after 14 days without review",
               "syncOnly": {
                 "publish_requested": "Saving the timings",
-                "published": "Progress sync is ready"
+                "published": "The timings are ready"
               }
             }
           },
@@ -9451,7 +9449,7 @@
               "invalid_output": "The timings couldn't be matched to this ebook.",
               "publication_failed": "The timings couldn't be saved.",
               "discarded": "The timings were discarded at review.",
-              "unknown": "Something went wrong while setting up progress sync."
+              "unknown": "Something went wrong while setting up the read-aloud."
             }
           }
         },
@@ -16481,11 +16479,11 @@
       "reviewExpiringTitle": "Read-aloud review expires soon: {title}",
       "reviewExpiringMessage": "The generated read-aloud will be discarded in a few days unless you review it.",
       "syncOnly": {
-        "readyTitle": "Progress sync ready: {title}",
-        "needsReviewTitle": "Progress sync needs review: {title}",
-        "needsReviewMessage": "Part of the text could not be matched to the audio. Review it before progress starts syncing.",
-        "failedTitle": "Progress sync failed: {title}",
-        "reviewExpiringTitle": "Progress sync review expires soon: {title}",
+        "readyTitle": "Read-aloud ready: {title}",
+        "needsReviewTitle": "Read-aloud needs review: {title}",
+        "needsReviewMessage": "Part of the text could not be matched to the audio. Review it before the timings are used.",
+        "failedTitle": "Read-aloud failed: {title}",
+        "reviewExpiringTitle": "Read-aloud review expires soon: {title}",
         "reviewExpiringMessage": "The timings will be discarded in a few days unless they are reviewed."
       },
       "untitledBook": "Untitled book"
@@ -17021,8 +17019,15 @@
       "groups": {
         "panels": "Panels",
         "reading": "Reading",
-        "actions": "Actions"
+        "actions": "Actions",
+        "followAlong": "While the audiobook plays"
       },
+      "keys": {
+        "space": "Space"
+      },
+      "playPause": "Play/pause",
+      "prevNextSentence": "Previous/next sentence",
+      "slowerFaster": "Slower/faster",
       "toggleToc": "Toggle table of contents",
       "toggleSearch": "Toggle search",
       "toggleHelp": "Show/hide this help",
@@ -17155,6 +17160,9 @@
     "sheet": {
       "expand": "Expand panel",
       "collapse": "Collapse panel"
+    },
+    "followAlong": {
+      "backToVoice": "Back to the voice"
     },
     "narration": {
       "fallbackTitle": "Narration",
@@ -20183,10 +20191,10 @@
         "completed": "Read-aloud added to the book.",
         "completedWarnings": "Read-aloud added, with warnings.",
         "completedKinds": {
-          "sync-only": "Progress sync is ready."
+          "sync-only": "Read-aloud ready."
         },
         "completedWarningsKinds": {
-          "sync-only": "Progress sync is ready, with warnings."
+          "sync-only": "Read-aloud ready, with warnings."
         },
         "review": "Ready for review on the book page.",
         "reviewUntil": "Ready for review on the book page until {date}."

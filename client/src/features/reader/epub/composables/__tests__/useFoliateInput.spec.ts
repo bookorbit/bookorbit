@@ -482,6 +482,24 @@ describe('useFoliateInput', () => {
     input.cleanup()
   })
 
+  it('offers a key elsewhere first, and turns no page for one that was taken', () => {
+    const next = vi.fn<() => void>()
+    const view: ViewLike = { prev: vi.fn<() => void>(), next, getBoundingClientRect: () => ({ left: 0, width: 100 }) as DOMRect }
+    const input = useFoliateInput(() => view, undefined, vi.fn<() => void>(), vi.fn<() => void>())
+    const interceptor = vi.fn<(event: KeyboardEvent) => boolean>(() => true)
+    input.setKeyInterceptor(interceptor)
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    expect(interceptor).toHaveBeenCalledOnce()
+    expect(next).not.toHaveBeenCalled()
+
+    interceptor.mockReturnValue(false)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    expect(next).toHaveBeenCalledOnce()
+
+    input.cleanup()
+  })
+
   it('blocks keyboard paging when canNavigate returns false', () => {
     const prev = vi.fn<() => void>()
     const next = vi.fn<() => void>()

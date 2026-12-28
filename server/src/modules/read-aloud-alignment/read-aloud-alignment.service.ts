@@ -8,7 +8,7 @@ import { AlignmentTimeline, decodeAlignment, encodeAlignment } from './alignment
 import { type AlignedAudioFile, ReadAloudAlignmentRepository, type SavedAlignment } from './read-aloud-alignment.repository';
 
 const TIMELINE_CACHE_MAX = 8;
-const TEXT_CHECK_CACHE_MAX = 100;
+const PLACEMENT_CACHE_MAX = 100;
 const DURATION_TOLERANCE_SECONDS = 1;
 
 export type AlignmentFile = { id: number; fileHash: string | null; durationSeconds: number | null };
@@ -18,13 +18,16 @@ export type BookAlignment = SavedAlignment & {
   current: boolean;
 };
 
+/** Where in an EPUB's spine a timed chapter is, and whether it reads word for word as when it was timed. */
+export type ChapterPlace = { sectionIndex: number | null; sameText: boolean };
+
 export type AlignmentSummary = { chapters: number; sentences: number };
 
 /** Keeps the timings a read-aloud job finds, and answers which sentence is spoken when. */
 @Injectable()
 export class ReadAloudAlignmentService {
   private readonly timelines = new Map<number, Promise<AlignmentTimeline | null>>();
-  private readonly textChecks = new Map<string, Promise<boolean>>();
+  private readonly placements = new Map<string, Promise<ChapterPlace[]>>();
 
   constructor(
     private readonly repository: ReadAloudAlignmentRepository,
@@ -137,18 +140,27 @@ export class ReadAloudAlignmentService {
     return next ? timeline.firstOf(neighbour.index) : timeline.lastOf(neighbour.index);
   }
 
-  /** Whether every aligned chapter of a changed EPUB still reads word for word as it did. */
-  private async readsTheSame(alignment: SavedAlignment): Promise<boolean> {
-    const version = await this.positionConverter.getFileVersion(alignment.epubFileId);
-    if (version === null) return false;
-    return remember(this.textChecks, `${alignment.id}:${version}`, TEXT_CHECK_CACHE_MAX, async () => {
-      const timeline = await this.timelineOf(alignment);
-      if (!timeline) return false;
-      for (const chapter of timeline.textChapters) {
-        if ((await this.positionConverter.findChapterIndex(alignment.epubFileId, chapter)) === null) return false;
+  /** Each timed chapter's place in any EPUB of the book, in the timeline's own order. Empty when either cannot be read. */
+  async placeChapters(alignment: Pick<SavedAlignment, 'id'>, epubFileId: number): Promise<ChapterPlace[]> {
+    const version = await this.positionConverter.getFileVersion(epubFileId);
+    if (version === null) return [];
+    return remember(this.placements, `${alignment.id}:${epubFileId}:${version}`, PLACEMENT_CACHE_MAX, async () => {
+      const [timeline, hrefs] = await Promise.all([this.timelineOf(alignment), this.positionConverter.getSpineHrefs(epubFileId)]);
+      if (!timeline || !hrefs) return [];
+      const places: ChapterPlace[] = [];
+      for (const { href, chapterIndex, textHash } of timeline.chapters) {
+        const found = textHash === null ? null : await this.positionConverter.findChapterIndex(epubFileId, { href, chapterIndex, textHash });
+        places.push({ sectionIndex: found ?? namesakeIndex(hrefs, href), sameText: found !== null });
       }
-      return true;
+      return places;
     });
+  }
+
+  /** Whether every chapter whose text was timed still reads word for word as it did in a changed EPUB. */
+  private async readsTheSame(alignment: SavedAlignment): Promise<boolean> {
+    const [timeline, places] = await Promise.all([this.timelineOf(alignment), this.placeChapters(alignment, alignment.epubFileId)]);
+    if (!timeline || places.length === 0) return false;
+    return timeline.chapters.every(({ textHash }, index) => textHash === null || places[index]!.sameText);
   }
 }
 

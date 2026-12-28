@@ -70,7 +70,6 @@ describe('AlignmentTimeline', () => {
   it('knows the audio of a chapter whose text it could not place, but no place in it', () => {
     const unplaced = new AlignmentTimeline([{ ...CHAPTERS[1]!, textHash: null, starts: [] }, CHAPTERS[2]!]);
     expect(unplaced.textAt(0, 33)).toEqual({ point: null, narratedSeconds: 11 });
-    expect(unplaced.textChapters).toEqual([{ href: 'text/two.xhtml', chapterIndex: 4, textHash: 'two' }]);
     expect(unplaced.audioAt(0, 10)).toBeNull();
   });
 

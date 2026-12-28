@@ -104,9 +104,13 @@ interface Routes {
   seriesNext?: unknown
 }
 
-function respond(body: unknown, status = 200) {
-  return Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
+const SAVED_AT = 'Tue, 01 Sep 2026 10:00:00 GMT'
+
+function respond(body: unknown, status = 200, headers: Record<string, string> = {}) {
+  return Promise.resolve({ ok: status >= 200 && status < 300, status, headers: new Headers(headers), json: () => Promise.resolve(body) })
 }
+
+const positionPuts = () => apiMock.mock.calls.filter(([url, init]) => url.endsWith('/playback-state') && init?.method === 'PUT')
 
 function route(routes: Routes) {
   apiMock.mockImplementation((url: string, init?: RequestInit) => {
@@ -129,7 +133,7 @@ function route(routes: Routes) {
     if (manifestMatch) return respond(manifest(Number(manifestMatch[1])))
     if (url.endsWith('/playback-state') && method === 'GET') return respond(routes.playbackState ?? null)
     if (url.endsWith('/playback-state') && method === 'PUT')
-      return respond({ revision: 2, manifestRevision: REVISION, assetId: ASSET_A, positionMs: 0 })
+      return respond({ revision: 2, manifestRevision: REVISION, assetId: ASSET_A, positionMs: 0 }, 200, { Date: SAVED_AT })
     if (url.endsWith('/bookmarks')) return respond([])
     if (url.startsWith('/api/v1/audiobooks/up-next')) return respond(routes.upNext ?? { items: [] })
     if (url.includes('/next?formatGroup=audio')) return respond(routes.seriesNext ?? { next: null })
@@ -373,6 +377,83 @@ describe('useAudiobookPlayer', () => {
     await player.checkHandoff(true)
 
     expect(player.handoff.value).toBeNull()
+  })
+
+  it('tells its exact place between two position updates, over file borders too', async () => {
+    route({})
+    const player = await loadPlayer()
+    await player.open(1, 11)
+    await settle()
+    player.play()
+    player.seekTo(90)
+    await settle()
+    current().currentTime = 31.25
+
+    expect(player.livePosition()).toBe(91.25)
+  })
+
+  it('speaks from an exact point, however long it was paused', async () => {
+    route({})
+    const player = await loadPlayer()
+    await player.open(1, 11)
+    await settle()
+    player.play()
+    player.seekTo(50)
+    player.pause()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+
+    player.playFrom(30)
+
+    expect(player.wantPlay.value).toBe(true)
+    expect(current().paused).toBe(false)
+    expect(player.livePosition()).toBe(30)
+  })
+
+  it('goes along with a reader while paused, without saving, and drops the offer of another place', async () => {
+    route({})
+    const player = await loadPlayer()
+    await player.open(1, 11)
+    await settle()
+    route({
+      playbackState: {
+        assetId: ASSET_B,
+        positionMs: 60_000,
+        percentage: 66,
+        completed: false,
+        capturedAt: new Date(Date.now() + 1_000).toISOString(),
+        revision: 7,
+        manifestRevision: REVISION,
+      },
+    })
+    await player.checkHandoff(true)
+    expect(player.handoff.value).not.toBeNull()
+
+    player.movePaused(40)
+    await settle()
+    expect(player.livePosition()).toBe(40)
+    expect(player.handoff.value).toBeNull()
+    expect(player.wantPlay.value).toBe(false)
+    expect(positionPuts()).toEqual([])
+
+    player.play()
+    player.movePaused(5)
+    expect(player.livePosition()).toBe(40)
+  })
+
+  it('tells when the server took its place', async () => {
+    route({})
+    const player = await loadPlayer()
+    await player.open(1, 11)
+    await settle()
+    expect(player.lastSave.value).toBeNull()
+
+    player.play()
+    player.seekTo(20)
+    player.pause()
+    await settle()
+
+    expect(positionPuts().length).toBeGreaterThan(0)
+    expect(player.lastSave.value).toEqual({ bookId: 1, at: Date.parse(SAVED_AT) })
   })
 
   it('saves nothing in peek until listening starts for real', async () => {

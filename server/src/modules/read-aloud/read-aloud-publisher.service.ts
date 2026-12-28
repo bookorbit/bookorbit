@@ -83,7 +83,7 @@ export class ReadAloudPublisher {
   async publish(row: ReadAloudJobRow, user: RequestUser, sourceTracks: ReadAloudSourceTrack[] | null): Promise<number | null> {
     if (readAloudOutputOf(row.input) === 'sync_only') {
       const saved = await this.saveAlignment(row, sourceTracks);
-      await this.activity.record(row.id, 'info', 'publishing', 'alignment_saved', 'Saved the timings for progress sync', saved);
+      await this.activity.record(row.id, 'info', 'publishing', 'alignment_saved', 'Saved the timings', saved);
       return null;
     }
     const fileId = await this.addToBook(row, user);

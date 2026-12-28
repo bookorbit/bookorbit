@@ -5,6 +5,8 @@
 export const SPEED_MIN = 0.5
 export const SPEED_MAX = 4
 export const SPEED_STEP = 0.05
+/** A key press moves further than the slider's buttons. */
+export const SPEED_KEY_STEP = 0.25
 export const SPEED_PRESETS = [1, 1.25, 1.5, 1.75, 2, 2.5] as const
 
 export const SKIP_CHOICES = [5, 10, 15, 30, 45, 60, 90] as const

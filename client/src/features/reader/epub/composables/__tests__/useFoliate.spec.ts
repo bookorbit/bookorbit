@@ -120,6 +120,33 @@ describe('useFoliate.open', () => {
     expect(mockGoToFraction).not.toHaveBeenCalled()
   })
 
+  it('tells whether a place is on the page, and does not mistake another chapter for this one', async () => {
+    const foliate = useFoliate(() => container)
+    expect(foliate.isShowing('any')).toBe(false)
+    await foliate.open(1, 1, 'epub', 'epubcfi(/6/2!)', undefined)
+
+    const text = document.createTextNode('One page. Another page.')
+    container.append(text)
+    const rangeFrom = (from: number, to: number) => {
+      const range = document.createRange()
+      range.setStart(text, from)
+      range.setEnd(text, to)
+      return range
+    }
+    Object.assign(viewEl!, {
+      lastLocation: { range: rangeFrom(0, 9) },
+      resolveCFI: (cfi: string) => {
+        const [index, offset] = cfi.split(':').map(Number)
+        return { index, anchor: () => rangeFrom(offset!, offset! + 1) }
+      },
+    })
+    Object.assign((viewEl as unknown as { renderer: object }).renderer, { getContents: () => [{ index: 3, doc: document }] })
+
+    expect(foliate.isShowing('3:4')).toBe(true)
+    expect(foliate.isShowing('3:12')).toBe(false)
+    expect(foliate.isShowing('4:4')).toBe(false)
+  })
+
   it('passes the authenticated api fetcher to the streaming book loader', async () => {
     const foliate = useFoliate(() => container)
 
