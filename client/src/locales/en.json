@@ -19734,10 +19734,10 @@
         },
         "lead": "{names, plural, =2 {{books, plural, =0 {Both take the place of one long name.} one {The book lists both instead of one long name.} other {The books list both instead of one long name.}}} =3 {{books, plural, =0 {All three take the place of one long name.} one {The book lists all three instead of one long name.} other {The books list all three instead of one long name.}}} one {Each name gets a line of its own.} other {{books, plural, =0 {All of them take the place of one long name.} one {The book lists all of them instead of one long name.} other {The books list all of them instead of one long name.}}}}",
         "leadMany": {
-          "author": "{count, plural, one {Into # author} other {Into # authors}} {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}",
-          "genre": "{count, plural, one {Into # genre} other {Into # genres}} {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}",
-          "tag": "{count, plural, one {Into # tag} other {Into # tags}} {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}",
-          "narrator": "{count, plural, one {Into # narrator} other {Into # narrators}} {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}"
+          "author": "{count, plural, one {Into # author} other {Into # authors}}, {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}",
+          "genre": "{count, plural, one {Into # genre} other {Into # genres}}, {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}",
+          "tag": "{count, plural, one {Into # tag} other {Into # tags}}, {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}",
+          "narrator": "{count, plural, one {Into # narrator} other {Into # narrators}}, {fresh, plural, =0 {none of them new.} one {# of them new.} other {# of them new.}} {books, plural, =0 {No book changes.} one {# book changes.} other {# books change.}}"
         },
         "new": "New",
         "confirm": "Split into {count}",
@@ -19794,7 +19794,7 @@
         "noneTicked": "No group ticked.",
         "allTicked": "{count, plural, one {The only group is ticked.} other {All # groups ticked.}}",
         "someTicked": "{count, plural, one {{ticked} of # group ticked.} other {{ticked} of # groups ticked.}}",
-        "effect": "{names, plural, one {# name goes} other {# names go}} {books, plural, =0 {no book changes.} one {# book changes.} other {# books change.}}"
+        "effect": "{names, plural, one {# name goes} other {# names go}}, {books, plural, =0 {no book changes.} one {# book changes.} other {# books change.}}"
       },
       "similar": {
         "selectPair": "Select {first} and {second}",
@@ -19978,12 +19978,12 @@
       "notice": {
         "merged": "{count, plural, one {# group merged} other {# groups merged}}",
         "mergedInto": "Merged into {name}",
-        "mergeDetail": "{names, plural, one {# name gone} other {# names gone}} {books, plural, =0 {no book changed} one {# book updated} other {# books updated}}",
+        "mergeDetail": "{names, plural, one {# name gone} other {# names gone}}, {books, plural, =0 {no book changed} one {# book updated} other {# books updated}}",
         "booksUpdated": "{count, plural, =0 {No book changed} one {# book updated} other {# books updated}}",
         "skipped": "{count, plural, one {# name was left alone: it is used in a library or an account filter that cannot be changed from here} other {# names were left alone: they are used in a library or an account filter that cannot be changed from here}}",
         "undone": "Merge undone",
         "splitUndone": "Split undone",
-        "restored": "{names, plural, one {# name is back} other {# names are back}} {books, plural, =0 {no book changed} one {# book updated} other {# books updated}}",
+        "restored": "{names, plural, one {# name is back} other {# names are back}}, {books, plural, =0 {no book changed} one {# book updated} other {# books updated}}",
         "renamed": "Renamed to {name}",
         "sortNameSet": "Sort name saved",
         "sortNameCleared": "Sort name removed",
