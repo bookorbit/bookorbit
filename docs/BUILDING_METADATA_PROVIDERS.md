@@ -233,6 +233,9 @@ GitHub Container Registry (GHCR) is free for public images and sits next to your
    To have it offered under **Available to install** in every BookOrbit, open a pull request that
    adds it to `directory.json` in
    [bookorbit-metadata-providers](https://github.com/bookorbit/bookorbit-metadata-providers).
+   If the container needs an API key, list the variable names under `env`, so **Copy Compose**
+   includes them. Each name starts with the provider's key in capitals (hyphens as underscores) and
+   ends in `_API_KEY`, such as `YES24_API_KEY`; other names are ignored.
 
 ### Versions
 

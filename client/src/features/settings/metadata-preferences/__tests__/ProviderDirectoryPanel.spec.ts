@@ -82,6 +82,12 @@ describe('ProviderDirectoryPanel', () => {
     expect(toastSuccess).toHaveBeenCalledWith(expect.stringContaining('Libris copied'))
   })
 
+  it('passes each API key variable through from .env', () => {
+    expect(composeServiceFor(entry('yes24', 'YES24', { env: ['YES24_API_KEY'] }))).toBe(
+      '  yes24:\n    image: ghcr.io/bookorbit/yes24-provider:0.1.0\n    restart: unless-stopped\n    environment:\n      YES24_API_KEY: ${YES24_API_KEY}\n',
+    )
+  })
+
   it('asks for the address the Compose service answers on, with private addresses allowed', async () => {
     const wrapper = await mountPanel()
 

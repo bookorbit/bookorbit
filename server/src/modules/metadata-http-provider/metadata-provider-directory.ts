@@ -3,6 +3,8 @@ import { EXTERNAL_METADATA_PROVIDER_KEY_PATTERN, type MetadataHttpProviderMediaT
 const REPOSITORY = 'https://github.com/bookorbit/bookorbit-metadata-providers';
 const MAX_ENTRIES = 100;
 const MAX_LANGUAGES = 10;
+const MAX_ENV = 4;
+const MAX_ENV_LENGTH = 64;
 const MEDIA_TYPES: readonly MetadataHttpProviderMediaType[] = ['book', 'audiobook', 'comic'];
 const IMAGE_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]{1,5})?(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)+$/;
 const VERSION_PATTERN = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
@@ -142,6 +144,17 @@ function httpsUrl(value: unknown): string | null {
   }
 }
 
+/**
+ * The Compose snippet passes these through from BookOrbit's own `.env`, so an entry may only name
+ * API keys prefixed with its own key, never a secret such as the database password.
+ */
+function apiKeyNames(value: unknown, key: string): string[] {
+  if (!Array.isArray(value)) return [];
+  const own = new RegExp(`^${key.toUpperCase().replaceAll('-', '_')}_(?:[A-Z0-9]+_)*API_KEY$`);
+  const names = value.filter((name): name is string => typeof name === 'string' && name.length <= MAX_ENV_LENGTH && own.test(name));
+  return [...new Set(names)].slice(0, MAX_ENV);
+}
+
 function parseEntry(raw: unknown): MetadataProviderDirectoryEntry | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const value = raw as Record<string, unknown>;
@@ -163,6 +176,7 @@ function parseEntry(raw: unknown): MetadataProviderDirectoryEntry | null {
   const languages = Array.isArray(value.languages)
     ? [...new Set(value.languages.filter((code): code is string => typeof code === 'string' && LANGUAGE_PATTERN.test(code)))].slice(0, MAX_LANGUAGES)
     : [];
+  const env = apiKeyNames(value.env, key);
   return {
     key,
     name,
@@ -175,6 +189,7 @@ function parseEntry(raw: unknown): MetadataProviderDirectoryEntry | null {
     color: typeof value.color === 'string' && COLOR_PATTERN.test(value.color) ? value.color.toLowerCase() : null,
     mediaTypes: mediaTypes.length ? mediaTypes : ['book'],
     languages,
+    ...(env.length ? { env } : {}),
   };
 }
 

@@ -61,6 +61,9 @@ for you, so steps 1 to 3 below are mostly done for you.
        restart: unless-stopped
    ```
 
+   A provider that needs an API key also gets an `environment` entry from **Copy Compose**. Put the
+   key itself in the `.env` file beside the Compose file.
+
    Start it with `docker compose up -d`.
 
 2. **Add it in BookOrbit.** Open **Settings > Metadata > Providers > External** and choose **Add** on
