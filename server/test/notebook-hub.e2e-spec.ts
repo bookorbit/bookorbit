@@ -323,6 +323,9 @@ describe('Notebook hub (e2e)', { timeout: 180_000 }, () => {
         chapterTitle: null,
         cfi: 'epubcfi(/6/2!/4/2/1:0)',
         positionStatus: 'repaired',
+        pageno: null,
+        jumpFileId: null,
+        jumpFileFormat: null,
         origin: 'kobo',
         starredAt: '2026-03-05T00:00:00.000Z',
       });
@@ -593,6 +596,72 @@ describe('Notebook hub (e2e)', { timeout: 180_000 }, () => {
       expect(second.body.items[0]).toMatchObject({ kind: 'highlight', deletedAt: '2026-03-07T00:00:00.000Z' });
       expect(second.body.nextCursor).toBeNull();
       expect((await get<NotebookTrashResponse>(outsider, '/notebook/trash')).body).toEqual({ items: [], books: {}, nextCursor: null });
+    });
+  });
+
+  describe('PDF highlights', () => {
+    let reader!: TestUserSession;
+    let fileId!: number;
+    let onPage!: number;
+    let fileGone!: number;
+    let unplaced!: number;
+
+    async function pdfHighlight(text: string, position?: { pageno: number; bookFileId: number | null }) {
+      const [row] = await ctx.db
+        .insert(schema.annotations)
+        .values({ userId: reader.userId, bookId: bookD.bookId, text, style: 'highlight', origin: 'web' })
+        .returning({ id: schema.annotations.id });
+      if (position) {
+        await ctx.db.insert(schema.annotationPositions).values({
+          annotationId: row!.id,
+          userId: reader.userId,
+          bookFileId: position.bookFileId,
+          format: 'pdf',
+          pos0: JSON.stringify({ page: position.pageno - 1, rect: {}, rects: [] }),
+          extras: { pageno: position.pageno },
+          status: 'exact',
+        });
+      }
+      return row!.id;
+    }
+
+    beforeAll(async () => {
+      reader = await createUserAndLogin(ctx);
+      await grantLibraryAccess(ctx, reader.userId, library.libraryId, 'viewer');
+      const relPath = `placed-${randomUUID()}.pdf`;
+      const [file] = await ctx.db
+        .insert(schema.bookFiles)
+        .values({
+          bookId: bookD.bookId,
+          libraryFolderId: library.libraryFolderId,
+          absolutePath: join(library.folderPath, relPath),
+          relPath,
+          ino: 0n,
+          format: 'pdf',
+          role: 'content',
+          sizeBytes: 10,
+        })
+        .returning({ id: schema.bookFiles.id });
+      fileId = file!.id;
+      onPage = await pdfHighlight('On page three', { pageno: 3, bookFileId: fileId });
+      fileGone = await pdfHighlight('Its file was removed', { pageno: 8, bookFileId: null });
+      unplaced = await pdfHighlight('No position at all');
+    });
+
+    it('returns the page and file of a PDF highlight', async () => {
+      const { status, body } = await get<NotebookEntriesResponse>(reader, '/notebook/entries');
+      expect(status).toBe(200);
+      const byId = new Map(body.items.map((item) => [item.id, item]));
+      expect(byId.get(onPage)).toMatchObject({ cfi: null, positionStatus: null, pageno: 3, jumpFileId: fileId, jumpFileFormat: 'pdf' });
+      expect(byId.get(fileGone)).toMatchObject({ pageno: 8, jumpFileId: null, jumpFileFormat: null });
+      expect(byId.get(unplaced)).toMatchObject({ pageno: null, jumpFileId: null, jumpFileFormat: null });
+    });
+
+    it('counts only the highlight with no position as approximate', async () => {
+      const { body } = await get<NotebookEntriesResponse>(reader, '/notebook/entries?approximate=true');
+      expect(body.items.map((item) => item.id)).toEqual([unplaced]);
+      const overview = await get<NotebookOverview>(reader, '/notebook/overview');
+      expect(overview.body).toMatchObject({ highlights: 3, approximate: 1 });
     });
   });
 });

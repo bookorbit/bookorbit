@@ -47,6 +47,9 @@ function highlightRow(id: number, bookId: number, overrides: Record<string, unkn
     starredAt: null,
     cfi: null,
     cfiStatus: null,
+    pageno: null,
+    jumpFileId: null,
+    jumpFileFormat: null,
     ...overrides,
   };
 }

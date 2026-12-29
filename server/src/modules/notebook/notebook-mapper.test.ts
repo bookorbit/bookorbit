@@ -28,6 +28,9 @@ function highlightRow(overrides: Partial<NotebookHighlightRow> = {}): NotebookHi
     starredAt: null,
     cfi: 'epubcfi(/6/4!/4/2/1:0)',
     cfiStatus: 'repaired',
+    pageno: null,
+    jumpFileId: null,
+    jumpFileFormat: null,
     ...overrides,
   };
 }
@@ -49,6 +52,9 @@ describe('toNotebookHighlight', () => {
       chapterTitle: 'One',
       cfi: 'epubcfi(/6/4!/4/2/1:0)',
       positionStatus: 'repaired',
+      pageno: null,
+      jumpFileId: null,
+      jumpFileFormat: null,
       origin: 'kobo',
       starredAt: '2026-01-12T08:30:00.000Z',
     });
@@ -59,6 +65,11 @@ describe('toNotebookHighlight', () => {
     expect(item.positionStatus).toBeNull();
     expect(item.cfi).toBeNull();
     expect(item).not.toHaveProperty('deletedAt');
+  });
+
+  it('places a PDF highlight by its page and file', () => {
+    const item = toNotebookHighlight(highlightRow({ cfi: null, cfiStatus: null, pageno: 3, jumpFileId: 12, jumpFileFormat: 'PDF' }));
+    expect(item).toMatchObject({ cfi: null, positionStatus: null, pageno: 3, jumpFileId: 12, jumpFileFormat: 'pdf' });
   });
 
   it('reads a CFI without a status as exact', () => {

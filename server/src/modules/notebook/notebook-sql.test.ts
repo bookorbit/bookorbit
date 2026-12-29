@@ -60,10 +60,10 @@ describe('filterSql', () => {
     expect(filterSql(NOTEBOOK_SOURCES.review, { origins: ['web', 'kobo'] })).toEqual([]);
   });
 
-  it('counts a highlight as approximate unless an exact, non-empty CFI anchors it', () => {
+  it('counts a highlight as approximate unless an exact, non-empty CFI or PDF position anchors it', () => {
     const { sql } = render(filterSql(NOTEBOOK_SOURCES.highlight, { approximate: true }));
     expect(sql).toContain('not exists');
-    expect(sql).toContain(`"annotation_positions"."format" = 'cfi'`);
+    expect(sql).toContain(`"annotation_positions"."format" in ('cfi', 'pdf')`);
     expect(sql).toContain(`"annotation_positions"."status" = 'exact'`);
     expect(sql).toContain(`"annotation_positions"."pos0" <> ''`);
   });

@@ -139,15 +139,15 @@ function sqlList(values: readonly (string | number)[]): SQL {
 }
 
 /**
- * Not anchored exactly: no canonical CFI, an empty one, or one whose status is anything but
- * `exact`. This is the rule the iOS notebook draws its badge by from `cfi` and `positionStatus`,
- * so the count and the badges agree. A PDF highlight has no CFI row and so counts here too.
+ * Not anchored exactly: neither a canonical CFI nor a PDF position, an empty one, or one whose
+ * status is anything but `exact`. This is the rule the iOS notebook draws its badge by, so the
+ * count and the badges agree. Builds up to 1.16.0 read no PDF page and still badge those.
  */
 export function approximateSql(): SQL {
   return sql`not exists (
     select 1 from ${annotationPositions}
     where ${annotationPositions.annotationId} = ${annotations.id}
-      and ${annotationPositions.format} = 'cfi'
+      and ${annotationPositions.format} in ('cfi', 'pdf')
       and ${annotationPositions.status} = 'exact'
       and ${annotationPositions.pos0} is not null
       and ${annotationPositions.pos0} <> ''
@@ -277,20 +277,25 @@ export function overviewSql(scope: NotebookScope, db: Db, filters: NotebookEntry
     return and(...(kinds.includes(kind) ? conditions : [...conditions, sql`false`]))!;
   };
   const { highlight, journal, bookmark, review } = NOTEBOOK_SOURCES;
-  // `approximateSql()` as a joined row rather than a NOT EXISTS in the select list: the planner
+  // `approximateSql()` as joined rows rather than a NOT EXISTS in the select list: the planner
   // prices a select-list subplan per row, which on a large library tips the statement over the JIT
-  // threshold and costs far more in compilation than the count itself. At most one CFI row exists
-  // per highlight, so the join cannot multiply the counts.
+  // threshold and costs far more in compilation than the count itself. At most one row per format
+  // exists for a highlight, so neither join can multiply the counts.
   return sql`
     with
       h as (
         select ${annotations.bookId} as book_id, ${annotations.color} as color, ${annotations.origin} as origin,
           ${annotations.starredAt} is not null as starred,
           coalesce(${hasTextSql(annotations.note)}, false) as has_note,
-          not coalesce(cfi_position.status = 'exact' and cfi_position.pos0 <> '', false) as approximate
+          not (
+            coalesce(cfi_position.status = 'exact' and cfi_position.pos0 <> '', false)
+            or coalesce(pdf_position.status = 'exact' and pdf_position.pos0 <> '', false)
+          ) as approximate
         from ${scopedFromSql(highlight)}
         left join ${annotationPositions} as cfi_position
           on cfi_position.annotation_id = ${annotations.id} and cfi_position.format = 'cfi'
+        left join ${annotationPositions} as pdf_position
+          on pdf_position.annotation_id = ${annotations.id} and pdf_position.format = 'pdf'
         where ${where('highlight')}
       ),
       j as (select ${bookJournalEntries.bookId} as book_id from ${scopedFromSql(journal)} where ${where('journal')}),
