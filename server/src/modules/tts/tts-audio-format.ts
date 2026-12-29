@@ -1,9 +1,10 @@
 /**
  * The audio formats a client may request, and how each one is announced.
  *
- * The format travels from the client to the upstream provider untouched, so this list is the set
- * both ends agree on. Announcing the wrong content type is worse than refusing an unknown format:
- * a player told it has MPEG audio when it holds AAC fails somewhere far from here.
+ * The format travels from the client to the upstream provider, so this list is the set both ends
+ * agree on. A provider that refuses one is asked for the default instead, and the answer announces
+ * what was actually sent: a player told it has MPEG audio when it holds AAC fails somewhere far
+ * from here.
  */
 export const TTS_AUDIO_FORMATS = ['mp3', 'aac', 'opus', 'flac', 'wav', 'pcm'] as const;
 

@@ -11,7 +11,7 @@ import type { ITtsProvider } from './providers/tts-provider.interface';
 import { TtsProviderFactory } from './providers/tts-provider.factory';
 import { DEFAULT_TTS_AUDIO_FORMAT } from './tts-audio-format';
 import { TtsRepository } from './tts.repository';
-import { TtsSynthesisService } from './tts-synthesis.service';
+import { TtsSynthesisService, type SynthesisResult } from './tts-synthesis.service';
 import { TtsTextExtractorService } from './tts-text-extractor.service';
 
 /**
@@ -46,7 +46,7 @@ export class TtsService {
 
   // ---- Synthesis ----
 
-  async synthesize(dto: SynthesizeDto, signal?: AbortSignal): Promise<Buffer> {
+  async synthesize(dto: SynthesizeDto, signal?: AbortSignal): Promise<SynthesisResult> {
     const resolved = await this.resolveProvider(dto.providerId);
     const voiceId = await this.resolveSynthesisVoiceId(dto.providerId, dto.voiceId, resolved);
     return this.synthesisService.synthesize(
@@ -70,7 +70,7 @@ export class TtsService {
     const resolved = await this.resolveProvider(dto.providerId);
     const voiceId = await this.resolveSynthesisVoiceId(dto.providerId, dto.voiceId, resolved);
     const result = await this.synthesisService.synthesizeCaptioned(resolved.provider, dto.providerId, voiceId, dto.speed, dto.text, format);
-    return { audio: result.buffer.toString('base64'), format, words: result.words };
+    return { audio: result.buffer.toString('base64'), format: result.format, words: result.words };
   }
 
   async previewVoice(providerId: string, voiceId: string): Promise<Buffer> {

@@ -5,7 +5,7 @@ import type { ITtsProvider } from './providers/tts-provider.interface';
 
 function makeProvider(): ITtsProvider {
   return {
-    synthesize: vi.fn().mockResolvedValue(Buffer.from('audio-data')),
+    synthesize: vi.fn().mockResolvedValue({ audio: Buffer.from('audio-data'), format: 'mp3' }),
     listVoices: vi.fn().mockResolvedValue([]),
     testConnection: vi.fn().mockResolvedValue({ connected: true }),
   };
@@ -23,8 +23,18 @@ describe('TtsSynthesisService', () => {
   describe('synthesize', () => {
     it('should call provider.synthesize and return audio buffer', async () => {
       const result = await service.synthesize(provider, '1', 'af_heart', 1.0, 'Hello world', 'mp3');
-      expect(result).toBeInstanceOf(Buffer);
+      expect(result.buffer.toString()).toBe('audio-data');
       expect(provider.synthesize).toHaveBeenCalledWith('Hello world', 'af_heart', 1.0, 'mp3', undefined);
+    });
+
+    it('keeps the format the provider sent with the audio, cached or not', async () => {
+      // The provider mock answers mp3 whatever is asked, as one that refuses AAC does.
+      const first = await service.synthesize(provider, '1', 'af_heart', 1.0, 'Hello', 'aac');
+      const cached = await service.synthesize(provider, '1', 'af_heart', 1.0, 'Hello', 'aac');
+
+      expect(first.format).toBe('mp3');
+      expect(cached.format).toBe('mp3');
+      expect(provider.synthesize).toHaveBeenCalledTimes(1);
     });
 
     it('should cache the result with provider+voice+speed+text as key', async () => {
@@ -84,6 +94,7 @@ describe('TtsSynthesisService', () => {
         ...makeProvider(),
         synthesizeCaptioned: vi.fn().mockResolvedValue({
           audio: Buffer.from('captioned-audio'),
+          format: 'mp3',
           words: [{ word: 'Hello', startTime: 0, endTime: 0.3 }],
         }),
       };
@@ -97,6 +108,17 @@ describe('TtsSynthesisService', () => {
       expect(result.buffer.toString()).toBe('captioned-audio');
       expect(result.words).toEqual([{ word: 'Hello', startTime: 0, endTime: 0.3 }]);
       expect(captioned.synthesizeCaptioned).toHaveBeenCalledWith('Hello', 'af_heart', 1.0, 'mp3');
+    });
+
+    it.each([
+      ['reports no captions', vi.fn().mockResolvedValue(null)],
+      ['fails to caption', vi.fn().mockRejectedValue(new Error('captioned failed'))],
+    ])('reports the plain fallback’s format when the provider %s', async (_case, synthesizeCaptioned) => {
+      const declining: ITtsProvider = { ...makeProvider(), synthesizeCaptioned };
+
+      const result = await service.synthesizeCaptioned(declining, '1', 'af_heart', 1.0, 'Hello', 'aac');
+
+      expect(result.format).toBe('mp3');
     });
 
     it('caches captioned results separately from audio-only ones', async () => {
