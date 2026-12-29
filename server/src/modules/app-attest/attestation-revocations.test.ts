@@ -18,6 +18,15 @@ describe('AttestationRevocations', () => {
     expect(await revocations.anyRevoked(['1001'])).toBe(false);
   });
 
+  it('finds a serial the live list writes as a decimal number, and still takes digits for hex too', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(statusList({ '6681152659205225094': { status: 'REVOKED' } }));
+    const revocations = new AttestationRevocations();
+
+    expect(await revocations.anyRevoked(['5CB838F1FE157A86'])).toBe(true);
+    expect(await revocations.anyRevoked(['6681152659205225094'])).toBe(true);
+    expect(await revocations.anyRevoked(['5CB838F1FE157A87'])).toBe(false);
+  });
+
   it('asks Google at most once a day, and shares one request', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(statusList({})));
     const revocations = new AttestationRevocations();
@@ -48,6 +57,17 @@ describe('AttestationRevocations', () => {
 
     expect(await revocations.anyRevoked([GOOGLE_REVOKED_SERIALS[0]])).toBe(true);
     expect(await revocations.anyRevoked([`00${GOOGLE_REVOKED_SERIALS.at(-1)!.toUpperCase()}`])).toBe(true);
+  });
+
+  it('refuses every shipped serial Google wrote as a decimal number, in the hex a certificate gives', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('blocked'));
+    const revocations = new AttestationRevocations();
+    const decimal = GOOGLE_REVOKED_SERIALS.filter((serial) => /^\d{17,20}$/.test(serial));
+    const missed: string[] = [];
+    for (const serial of decimal) if (!(await revocations.anyRevoked([BigInt(serial).toString(16).toUpperCase()]))) missed.push(serial);
+
+    expect(decimal.length).toBeGreaterThan(900);
+    expect(missed).toEqual([]);
   });
 
   it('keeps refusing a shipped serial the live list leaves out', async () => {
