@@ -1,8 +1,10 @@
 <div align="center">
 
 <h1>
-  <img src="docs/images/bookorbit-icon.png" alt="" width="128" height="128"><br>
-  BookOrbit
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/bookorbit-wordmark-dark.svg">
+    <img src="docs/images/bookorbit-wordmark-light.svg" alt="BookOrbit" width="360">
+  </picture>
 </h1>
 
 A self-hosted library and reading platform for ebooks, PDFs, audiobooks, and comics.
