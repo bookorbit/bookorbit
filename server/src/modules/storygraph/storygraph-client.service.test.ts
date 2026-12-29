@@ -57,6 +57,8 @@ describe('StorygraphClientService', () => {
           headers: expect.objectContaining({ Cookie: expect.stringContaining('remember_user_token=remember') }),
         }),
       );
+      const request = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+      expect(new Headers(request.headers).get('user-agent')).toBe('BookOrbit');
     });
 
     it('flags a redirect to the sign-in page as an expired session', async () => {
