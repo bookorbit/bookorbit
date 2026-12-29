@@ -37,7 +37,11 @@ const MAX_COVER_BYTES = 20 * 1024 * 1024;
 async function bootstrap() {
   const allowCloudflareInsights = parseBooleanEnv(process.env.CSP_ALLOW_CLOUDFLARE_INSIGHTS, false);
 
-  const adapter = new FastifyAdapter({ logger: false, trustProxy: parseTrustProxy(process.env.TRUST_PROXY), maxParamLength: 1000 });
+  const adapter = new FastifyAdapter({
+    logger: false,
+    trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+    routerOptions: { maxParamLength: 1000 },
+  });
   // Raw JSON bytes are what App Attest assertions hash for routes that take a body.
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, { bufferLogs: true, rawBody: true });
   app.useLogger(app.get(Logger));
@@ -82,7 +86,7 @@ async function bootstrap() {
   app.useWebSocketAdapter(new IoAdapter(app));
 
   app.setGlobalPrefix('api/v1', {
-    exclude: ['api/kobo/:deviceToken/(.*)', 'api/v3/(.*)', 'api/UserStorage/(.*)'],
+    exclude: ['api/kobo/:deviceToken/{*path}', 'api/v3/{*path}', 'api/UserStorage/{*path}'],
   });
 
   app.useGlobalPipes(

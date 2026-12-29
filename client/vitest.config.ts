@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { availableParallelism } from 'node:os'
 import { mergeConfig, defineConfig, configDefaults } from 'vitest/config'
-import viteConfig from './vite.config'
+import viteConfig from './vite.config.ts'
 
 // Concurrent agents sharing this worktree each start their own runner, and an uncapped pool
 // sizes itself to the whole machine. The lock wrapper raises this for the run that holds the

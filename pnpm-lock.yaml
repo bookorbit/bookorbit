@@ -213,6 +213,10 @@ overrides:
   uuid@<11.1.1: ^11.1.1
   ws: ^8.23.3
   zod@>=4.0.0 <4.6.6: ^4.6.7
+  '@angular-devkit/core>chokidar:peer': ^5.0.0 || ^6.0.0
+  '@nestjs/platform-fastify>@fastify/static:peer': ^10.1.10 || ^11.0.0
+  '@nestjs/swagger>@fastify/static:peer': ^8.0.0 || ^9.0.0 || ^10.0.0 || ^11.0.0
+  '@swc/cli>chokidar:peer': ^5.0.0 || ^6.0.0
 
 patchedDependencies:
   '@storyteller/align@0.2.19': 7497dc41a0f39e83a0b0d787689024f5e5f63b49a38f68dc1184061f7e684969
@@ -840,7 +844,7 @@ packages:
     resolution: {integrity: sha512-cchZAMsV4d76RDZBlWzPhYxM/Hb6bmq71oUngdrwehMbBbdQu3W9C2tGlvxuPxbRKru9ZlUa14YVXQ0+QnhFtw==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0, npm: ^6.11.0 || ^7.5.6 || >=8.0.0, yarn: '>= 1.13.0'}
     peerDependencies:
-      chokidar: ^5.0.0
+      chokidar: ^5.0.0 || ^6.0.0
     peerDependenciesMeta:
       chokidar:
         optional: true
@@ -2994,7 +2998,7 @@ packages:
     resolution: {integrity: sha512-XvepBstRlV2qZOjGBFQ8Plopbecgr4JreTu8dOoxGG/f/QOk/UlfF4ox4yevnFbpQPd9v1E0xU4nR02hZnLQnQ==}
     peerDependencies:
       '@fastify/multipart': ^10.1.0
-      '@fastify/static': ^10.1.10
+      '@fastify/static': ^10.1.10 || ^11.0.0
       '@fastify/view': ^10.0.0 || ^11.0.0 || ^12.0.0
       '@nestjs/common': ^12.0.0
       '@nestjs/core': ^12.0.0
@@ -3035,7 +3039,7 @@ packages:
     resolution: {integrity: sha512-YNzjqbqT/Nta3rRpM19P3wMZm/K9bnMYlLhEA+KtcTODATMZHqMaiHamMsnqrg5MFOnvl+6y4pfraHvBVRATww==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
-      '@fastify/static': ^8.0.0 || ^9.0.0 || ^10.0.0
+      '@fastify/static': ^8.0.0 || ^9.0.0 || ^10.0.0 || ^11.0.0
       '@nestjs/common': ^12.0.0
       '@nestjs/core': ^12.0.0
       class-transformer: '*'
@@ -3956,7 +3960,7 @@ packages:
     hasBin: true
     peerDependencies:
       '@swc/core': ^1.2.66
-      chokidar: ^5.0.0
+      chokidar: ^5.0.0 || ^6.0.0
     peerDependenciesMeta:
       chokidar:
         optional: true

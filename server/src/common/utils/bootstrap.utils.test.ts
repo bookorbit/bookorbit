@@ -263,7 +263,7 @@ describe('buildCspDirectives', () => {
       expect(mediaSrc).toEqual(["'self'", 'data:', 'blob:']);
     });
 
-    it('frameSrc allows the Guide Hub human check alongside local frames', () => {
+    it('frameSrc allows only local frames by default', () => {
       const { frameSrc } = buildCspDirectives();
       expect(frameSrc).toEqual(["'self'", 'blob:']);
     });
